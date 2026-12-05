@@ -1,5 +1,6 @@
 /*
  * IL2X console support implemented on the C standard I/O library.
+ * Text is UTF-8 in both directions, whatever the code page of the terminal is.
  */
 #include "il2x_console.h"
 
@@ -45,4 +46,54 @@ void il2x_console_write(const il2x_char* chars, il2x_i32 length)
 			putc((int)(0x80UL | (codePoint & 0x3FUL)), stdout);
 		}
 	}
+}
+
+/* Second half of a character outside the basic multilingual plane, returned by the next read; 0 when there is none. */
+static il2x_i32 il2x_console_pending_surrogate = 0;
+
+il2x_i32 il2x_console_read(void)
+{
+	unsigned long codePoint;
+	unsigned long minimum;
+	int continuationCount;
+	int value;
+
+	if (il2x_console_pending_surrogate != 0)
+	{
+		il2x_i32 surrogate = il2x_console_pending_surrogate;
+		il2x_console_pending_surrogate = 0;
+		return surrogate;
+	}
+
+	fflush(stdout);
+	value = getc(stdin);
+	if (value == EOF) return -1;
+	if (value < 0x80) return (il2x_i32)value;
+
+	if ((value & 0xE0) == 0xC0) { continuationCount = 1; codePoint = (unsigned long)(value & 0x1F); minimum = 0x80UL; }
+	else if ((value & 0xF0) == 0xE0) { continuationCount = 2; codePoint = (unsigned long)(value & 0x0F); minimum = 0x800UL; }
+	else if ((value & 0xF8) == 0xF0) { continuationCount = 3; codePoint = (unsigned long)(value & 0x07); minimum = 0x10000UL; }
+	else return 0xFFFD;
+
+	while (continuationCount != 0)
+	{
+		value = getc(stdin);
+		if (value == EOF) return 0xFFFD;
+		if ((value & 0xC0) != 0x80)
+		{
+			/* not part of this character: it starts the next one */
+			ungetc(value, stdin);
+			return 0xFFFD;
+		}
+		codePoint = (codePoint << 6) | (unsigned long)(value & 0x3F);
+		--continuationCount;
+	}
+
+	/* overlong encodings, surrogates and values past the end of Unicode are not valid UTF-8 */
+	if (codePoint < minimum || codePoint > 0x10FFFFUL || (codePoint >= 0xD800UL && codePoint <= 0xDFFFUL)) return 0xFFFD;
+	if (codePoint < 0x10000UL) return (il2x_i32)codePoint;
+
+	codePoint -= 0x10000UL;
+	il2x_console_pending_surrogate = (il2x_i32)(0xDC00UL + (codePoint & 0x3FFUL));
+	return (il2x_i32)(0xD800UL + (codePoint >> 10));
 }

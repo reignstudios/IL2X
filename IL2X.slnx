@@ -5,9 +5,11 @@
     <Project Path="Tests/Boxing/Boxing.csproj" />
     <Project Path="Tests/Classes/Classes.csproj" />
     <Project Path="Tests/CommandLineArguments/CommandLineArguments.csproj" />
+    <Project Path="Tests/ConsoleInput/ConsoleInput.csproj" />
     <Project Path="Tests/ControlFlow/ControlFlow.csproj" />
     <Project Path="Tests/Delegates/Delegates.csproj" />
     <Project Path="Tests/Exceptions/Exceptions.csproj" />
+    <Project Path="Tests/FileIO/FileIO.csproj" />
     <Project Path="Tests/FloatingPoint/FloatingPoint.csproj" />
     <Project Path="Tests/GarbageCollection/GarbageCollection.csproj" />
     <Project Path="Tests/Generics/Generics.csproj" />

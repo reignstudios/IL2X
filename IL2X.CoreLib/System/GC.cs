@@ -16,6 +16,15 @@ namespace System
 			return (long)HeapSize();
 		}
 
+		/// <summary>
+		/// Does nothing. Deviation from .NET: finalizers are never run, so there is nothing to suppress;
+		/// the method exists for the dispose pattern.
+		/// </summary>
+		public static void SuppressFinalize(object obj)
+		{
+			if (obj == null) throw new ArgumentNullException("obj");
+		}
+
 		[NativeExtern(NativeTarget.C, "il2x_gc_heap_size", Header = "il2x_gc.h")]
 		private static extern nuint HeapSize();
 	}

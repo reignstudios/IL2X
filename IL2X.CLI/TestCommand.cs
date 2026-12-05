@@ -19,7 +19,8 @@ internal static class TestCommand
 		Builds the test programs, compiles them with IL2X, runs them and checks exit code and output.
 		A test is a console project in the tests directory. Its project file states the expected exit
 		code (<IL2XExpectedExitCode>, default 0) and optional program arguments (<IL2XArguments>,
-		separated by ';'); a file ExpectedOutput.txt next to it holds the expected standard output.
+		separated by ';'); a file ExpectedOutput.txt next to it holds the expected standard output and
+		a file Input.txt what the program reads from its standard input (empty when there is no file).
 
 		Options:
 		  --tests <dir>            Directory with the test projects (default: 'Tests', found automatically).
@@ -37,7 +38,7 @@ internal static class TestCommand
 		  -v, --verbose            Print compiler warnings and the output of failed builds in full.
 		""";
 
-	private sealed record TestCase(string Name, string ProjectDirectory, string AssemblyPath, int ExpectedExitCode, string? ExpectedOutput, string[] Arguments);
+	private sealed record TestCase(string Name, string ProjectDirectory, string AssemblyPath, int ExpectedExitCode, string? ExpectedOutput, byte[] Input, string[] Arguments);
 
 	private sealed record Variant(CGarbageCollector GarbageCollector, bool SingleFile)
 	{
@@ -250,6 +251,7 @@ internal static class TestCommand
 			WorkingDirectory = Path.GetDirectoryName(executable)!,
 			UseShellExecute = false,
 			CreateNoWindow = true,
+			RedirectStandardInput = true,
 			RedirectStandardOutput = true,
 			RedirectStandardError = true,
 			StandardOutputEncoding = Encoding.UTF8,
@@ -269,6 +271,18 @@ internal static class TestCommand
 
 		var outputTask = process.StandardOutput.ReadToEndAsync();
 		var errorTask = process.StandardError.ReadToEndAsync();
+
+		// the input is always redirected and ended, so a test that reads more than it is given fails instead of waiting
+		try
+		{
+			process.StandardInput.BaseStream.Write(test.Input, 0, test.Input.Length);
+			process.StandardInput.Close();
+		}
+		catch (IOException)
+		{
+			// the program ended without reading all of its input
+		}
+
 		if (!process.WaitForExit(timeoutSeconds * 1000))
 		{
 			process.Kill(entireProcessTree: true);
@@ -422,9 +436,11 @@ internal static class TestCommand
 
 			string expectedOutputPath = Path.Combine(directory, "ExpectedOutput.txt");
 			string? expectedOutput = File.Exists(expectedOutputPath) ? Normalize(File.ReadAllText(expectedOutputPath)) : null;
+			string inputPath = Path.Combine(directory, "Input.txt");
+			byte[] input = File.Exists(inputPath) ? File.ReadAllBytes(inputPath) : [];
 			string[] programArguments = (Property("IL2XArguments") ?? "").Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 
-			tests.Add(new TestCase(name, directory, assembly, expectedExitCode, expectedOutput, programArguments));
+			tests.Add(new TestCase(name, directory, assembly, expectedExitCode, expectedOutput, input, programArguments));
 		}
 		return tests;
 	}

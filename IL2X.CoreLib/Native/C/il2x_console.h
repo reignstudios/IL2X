@@ -9,4 +9,11 @@
 /* Writes UTF-16 text to the standard output stream, encoded as UTF-8. */
 void il2x_console_write(const il2x_char* chars, il2x_i32 length);
 
+/*
+ * Reads the next UTF-16 code unit from the standard input stream, which is decoded as UTF-8; invalid input
+ * reads as U+FFFD. Returns -1 at the end of the input. Pending output is written first, so a prompt is
+ * visible before the program waits.
+ */
+il2x_i32 il2x_console_read(void);
+
 #endif

@@ -1,0 +1,8 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- the exit code is the number of lines read after the first one -->
+  <PropertyGroup>
+    <IL2XExpectedExitCode>9</IL2XExpectedExitCode>
+  </PropertyGroup>
+
+</Project>

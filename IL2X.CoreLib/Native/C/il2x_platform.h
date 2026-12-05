@@ -7,13 +7,27 @@
 
 /*
  * In strict ISO C mode (-std=c89) the system headers of POSIX platforms hide everything that is not part of
- * the C standard, including the clock and sleep functions il2x_time.c is built on. Asking for them only works
- * before the first system header is included, which is why it happens here: this header comes first in
- * every file of the runtime and of the generated code.
+ * the C standard, including the clock and sleep functions il2x_time.c is built on and the 64 bit file
+ * positions il2x_file.c uses. Asking for them only works before the first system header is included, which
+ * is why it happens here: this header comes first in every file of the runtime and of the generated code.
  */
-#if defined(__STRICT_ANSI__) && !defined(_POSIX_C_SOURCE) && !defined(_WIN32) \
-	&& (defined(__unix__) || defined(__unix) || defined(__APPLE__))
-#define _POSIX_C_SOURCE 199309L
+#if !defined(_WIN32) && (defined(__unix__) || defined(__unix) || defined(__APPLE__))
+#if defined(__STRICT_ANSI__) && !defined(_POSIX_C_SOURCE)
+#define _POSIX_C_SOURCE 200112L
+#endif
+
+/* file positions are 64 bits wide on 32 bit systems as well */
+#if !defined(_FILE_OFFSET_BITS)
+#define _FILE_OFFSET_BITS 64
+#endif
+#endif
+
+/*
+ * The C library of Windows declares the standard functions it has replacements of its own for (fopen, ...)
+ * as deprecated. The runtime is written against the C standard and uses them.
+ */
+#if defined(_WIN32) && !defined(_CRT_SECURE_NO_WARNINGS)
+#define _CRT_SECURE_NO_WARNINGS 1
 #endif
 
 #include <stddef.h>

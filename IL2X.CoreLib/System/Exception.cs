@@ -86,6 +86,36 @@ namespace System
 		public InvalidOperationException(string? message) : base(message) { }
 	}
 
+	public class ObjectDisposedException : InvalidOperationException
+	{
+		private readonly string? _objectName;
+
+		public ObjectDisposedException(string? objectName) : this(objectName, "Cannot access a disposed object.") { }
+
+		public ObjectDisposedException(string? objectName, string? message) : base(message)
+		{
+			_objectName = objectName;
+		}
+
+		public string ObjectName => _objectName ?? "";
+
+		public override string Message
+		{
+			get
+			{
+				string message = base.Message;
+				return string.IsNullOrEmpty(_objectName) ? message : message + "\nObject name: '" + _objectName + "'.";
+			}
+		}
+	}
+
+	public class UnauthorizedAccessException : SystemException
+	{
+		public UnauthorizedAccessException() : base("Attempted to perform an unauthorized operation.") { }
+		public UnauthorizedAccessException(string? message) : base(message) { }
+		public UnauthorizedAccessException(string? message, Exception? inner) : base(message, inner) { }
+	}
+
 	public class NotSupportedException : SystemException
 	{
 		public NotSupportedException() : base("Specified method is not supported.") { }
