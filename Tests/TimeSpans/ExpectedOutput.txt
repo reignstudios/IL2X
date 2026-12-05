@@ -1,0 +1,62 @@
+span = 1.02:03:04.0050000
+Ticks = 937840050000
+Days = 1
+Hours = 2
+Minutes = 3
+Seconds = 4
+Milliseconds = 5
+TotalDays = 1.0854630208333333
+TotalHours = 26.0511125
+TotalMinutes = 1563.06675
+TotalSeconds = 93784.005
+TotalMilliseconds = 93784005
+negative = -1.02:03:04.0050000
+negative: Hours = -2
+negative: Milliseconds = -5
+negative: TotalSeconds = -93784.005
+hours, minutes, seconds = 1.02:02:01
+days, hours, minutes, seconds = 10.00:00:00
+ticks = 00:00:00.0000001
+default = 00:00:00
+FromDays(1.5) = 1.12:00:00
+FromHours(2.25) = 02:15:00
+FromMinutes(90) = 01:30:00
+FromSeconds(4.55) = 00:00:04.5500000
+FromSeconds(-0.5) = -00:00:00.5000000
+FromMilliseconds(250) = 00:00:00.2500000
+FromMilliseconds(1.5) = 00:00:00.0015000
+FromTicks(12345678) = 00:00:01.2345678
+FromSeconds(1.5).Ticks = 15000000
+FromMilliseconds(250).TotalSeconds = 0.25
+Zero = 00:00:00
+MaxValue = 10675199.02:48:05.4775807
+MinValue = -10675199.02:48:05.4775808
+NaN is no time span
+too long
+sum = 00:01:01
+difference = -00:00:59
+negated = -00:01:00
+Add = 00:02:00
+Subtract = 00:00:59
+Duration = 00:00:59
+Negate = -00:00:01
+== = True
+!= = True
+< = True
+<= = False
+> = False
+>= = True
+CompareTo = -10
+Compare = 1
+Equals = True
+Equals (boxed) = False
+same hash = True
+sum too long
+duration too long
+negation too long
+new = 00:00:00
+slept about 50 ms = True
+Elapsed matches ElapsedMilliseconds = True
+stopped: time stands still = True
+slept a time span = True
+Render Time: 4.55s

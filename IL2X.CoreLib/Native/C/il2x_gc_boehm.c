@@ -1,14 +1,30 @@
 /*
  * IL2X GC backend: Boehm-Demers-Weiser conservative collector (3rdParty/bdwgc).
+ *
+ * For programs that start threads (IL2X_THREADS) the collector is built with thread support. Threads are
+ * created by the runtime, not by the wrappers of the collector, and register themselves.
  */
 #include "il2x_gc.h"
 
 #include <string.h>
+
+#if defined(IL2X_THREADS)
+#if !defined(GC_THREADS)
+#define GC_THREADS 1
+#endif
+/* keeps the collector from declaring its thread creation wrappers, for which it includes the system headers */
+#define GC_NO_THREAD_DECLS 1
+#define GC_NO_THREAD_REDIRECTS 1
+#endif
+
 #include <gc.h>
 
 void il2x_gc_init(void)
 {
 	GC_INIT();
+#if defined(IL2X_THREADS)
+	GC_allow_register_threads();
+#endif
 }
 
 void il2x_gc_shutdown(void)
@@ -43,4 +59,21 @@ void il2x_gc_collect(void)
 size_t il2x_gc_heap_size(void)
 {
 	return GC_get_heap_size();
+}
+
+il2x_bool il2x_gc_thread_attach(void)
+{
+#if defined(IL2X_THREADS)
+	struct GC_stack_base base;
+	return (il2x_bool)(GC_get_stack_base(&base) == GC_SUCCESS && GC_register_my_thread(&base) == GC_SUCCESS);
+#else
+	return 0;
+#endif
+}
+
+void il2x_gc_thread_detach(void)
+{
+#if defined(IL2X_THREADS)
+	GC_unregister_my_thread();
+#endif
 }

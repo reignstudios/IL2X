@@ -116,12 +116,12 @@ internal sealed class MsvcToolchain : CToolchain
 			string? directory = GetThirdPartyObjects(thirdParty, optimization, ".obj", out string thirdPartyOutput, cache =>
 			{
 				string responseFile = WriteResponseFile(Path.Combine(cache, "sources.rsp"), thirdParty.Sources);
-				string arguments = "/nologo /c /MP /W0 " + optimization + Options(thirdParty.IncludeDirectories, thirdParty.Defines)
+				string arguments = "/nologo /c /MP /W0 " + optimization + Options(thirdParty.IncludeDirectoriesFor(Compiler), thirdParty.DefinesFor(Compiler))
 					+ " /Fo\"" + cache + "\\\\\" /Fd\"" + Path.Combine(cache, "thirdparty.pdb") + "\" @\"" + responseFile + "\"";
 				var (exitCode, text) = Run(compiler, arguments, cache, environment.Variables);
 				return new CBuildResult(exitCode == 0, null, text);
 			});
-			output.Append(thirdPartyOutput);
+			output.Append(FilterCompilerOutput(thirdPartyOutput, thirdParty.Sources));
 			if (directory == null) return new CBuildResult(false, null, output.ToString());
 			objects.AddRange(thirdParty.Sources.Select(source => Path.Combine(directory, Path.GetFileNameWithoutExtension(source) + ".obj")));
 		}

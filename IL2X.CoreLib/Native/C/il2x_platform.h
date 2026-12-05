@@ -60,6 +60,21 @@
 #define IL2X_NORETURN
 #endif
 
+/*
+ * ---- threads ----
+ * The compiler defines IL2X_THREADS for programs that start threads; all other programs get a runtime without
+ * any locking. Variables every thread needs a copy of are not part of C89, so each compiler has its own keyword.
+ */
+#if !defined(IL2X_THREADS)
+#define IL2X_THREAD_LOCAL
+#elif defined(IL2X_COMPILER_MSVC)
+#define IL2X_THREAD_LOCAL __declspec(thread)
+#elif defined(IL2X_GNU_EXTENSIONS)
+#define IL2X_THREAD_LOCAL __thread
+#else
+#error "IL2X: no thread local storage known for this compiler, so programs that start threads are not supported"
+#endif
+
 /* ---- 8, 16 and 32 bit integers ---- */
 typedef signed char il2x_i8;
 typedef unsigned char il2x_u8;

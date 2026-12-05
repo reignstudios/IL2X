@@ -15,6 +15,12 @@ namespace System
 			get;
 		}
 
+		/// <summary>An array without elements. Every call returns the same array for the same element type.</summary>
+		public static T[] Empty<T>() => EmptyArray<T>.Value;
+
+		/// <summary>A new array of the same type with the same elements (references are copied, not the objects behind them).</summary>
+		public object Clone() => RuntimeNative.ArrayClone(this);
+
 		public static void Copy(Array sourceArray, Array destinationArray, int length)
 		{
 			Copy(sourceArray, 0, destinationArray, 0, length);
@@ -60,5 +66,10 @@ namespace System
 			}
 			array = oldArray;
 		}
+	}
+
+	internal static class EmptyArray<T>
+	{
+		internal static readonly T[] Value = new T[0];
 	}
 }

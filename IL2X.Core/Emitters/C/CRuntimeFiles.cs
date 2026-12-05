@@ -15,6 +15,12 @@ internal static class CRuntimeFiles
 	public const string RuntimeHeader = "il2x_runtime.h";
 	public const string RuntimeSource = "il2x_runtime.c";
 
+	/// <summary>Header of the functions that start threads. A program that uses it is built with <see cref="ThreadsDefine"/>.</summary>
+	public const string ThreadHeader = "il2x_thread.h";
+
+	/// <summary>Preprocessor definition that selects the thread safe variant of the runtime and of the generated code.</summary>
+	public const string ThreadsDefine = "IL2X_THREADS";
+
 	public static string GCSource(CGarbageCollector collector) => collector switch
 	{
 		CGarbageCollector.Boehm => "il2x_gc_boehm.c",

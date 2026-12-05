@@ -255,7 +255,7 @@ internal sealed class CMethodEmitter
 			}
 
 			case IREnsureStaticInit init:
-				Line(code, "if (!" + names.StaticInitFlag(init.Type) + ") " + names.StaticInitFunction(init.Type) + "()");
+				Line(code, "if (!IL2X_STATIC_INIT_DONE(" + names.StaticInitFlag(init.Type) + ")) " + names.StaticInitFunction(init.Type) + "()");
 				break;
 
 			default:
@@ -1057,6 +1057,9 @@ internal sealed class CMethodEmitter
 		var arguments = call.Operands;
 		var native = call.Kind == IRCallKind.Direct ? target.GetNativeExtern(NativeTarget.C) : null;
 		if (native != null && !target.IsStatic) throw new CompilationException($"[NativeExtern] methods must be static: {target.FullName}");
+
+		// C needs the complete type of a struct a function returns, also when the caller drops the result
+		if (target.ReturnType.Kind == ResolvedTypeKind.Struct) names.Uses?.Add(target.ReturnType);
 
 		var builder = new StringBuilder();
 		int first = 0;

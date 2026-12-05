@@ -87,16 +87,24 @@ namespace System
 			RuntimeNative.ConsoleWrite(&newLine, 1);
 		}
 
+		// A line is written with one call of the native runtime, so lines of different threads do not mix.
+
 		public static void WriteLine(string? value)
 		{
-			Write(value);
-			WriteLine();
+			if (value == null)
+			{
+				WriteLine();
+				return;
+			}
+			fixed (char* chars = &value.GetRawStringData())
+			{
+				RuntimeNative.ConsoleWriteLine(chars, value.Length);
+			}
 		}
 
 		public static void WriteLine(char value)
 		{
-			Write(value);
-			WriteLine();
+			RuntimeNative.ConsoleWriteLine(&value, 1);
 		}
 
 		public static void WriteLine(bool value) => WriteLine(value ? "True" : "False");

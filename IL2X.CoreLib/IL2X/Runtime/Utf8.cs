@@ -55,6 +55,46 @@ namespace IL2X.Runtime
 			return 4;
 		}
 
+		/// <summary>
+		/// Like the overload for arrays, for memory the caller has checked: when fewer than
+		/// <see cref="MaxBytesPerCodePoint"/> bytes are left, <see cref="EncodedSize"/> tells what the character needs.
+		/// </summary>
+		internal static int Encode(char* chars, int count, ref int index, byte* bytes)
+		{
+			uint codePoint = ReadCodePoint(chars, count, ref index);
+			if (codePoint < 0x80u)
+			{
+				bytes[0] = (byte)codePoint;
+				return 1;
+			}
+			if (codePoint < 0x800u)
+			{
+				bytes[0] = (byte)(0xC0u | (codePoint >> 6));
+				bytes[1] = (byte)(0x80u | (codePoint & 0x3Fu));
+				return 2;
+			}
+			if (codePoint < 0x10000u)
+			{
+				bytes[0] = (byte)(0xE0u | (codePoint >> 12));
+				bytes[1] = (byte)(0x80u | ((codePoint >> 6) & 0x3Fu));
+				bytes[2] = (byte)(0x80u | (codePoint & 0x3Fu));
+				return 3;
+			}
+
+			bytes[0] = (byte)(0xF0u | (codePoint >> 18));
+			bytes[1] = (byte)(0x80u | ((codePoint >> 12) & 0x3Fu));
+			bytes[2] = (byte)(0x80u | ((codePoint >> 6) & 0x3Fu));
+			bytes[3] = (byte)(0x80u | (codePoint & 0x3Fu));
+			return 4;
+		}
+
+		/// <summary>The number of bytes the character at <paramref name="index"/> is encoded with.</summary>
+		internal static int EncodedSize(char* chars, int count, int index)
+		{
+			uint codePoint = ReadCodePoint(chars, count, ref index);
+			return codePoint < 0x80u ? 1 : (codePoint < 0x800u ? 2 : (codePoint < 0x10000u ? 3 : 4));
+		}
+
 		private static uint ReadCodePoint(char* chars, int count, ref int index)
 		{
 			uint codePoint = chars[index++];

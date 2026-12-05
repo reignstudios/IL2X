@@ -6,7 +6,22 @@
 
 #include <stdio.h>
 
-void il2x_console_write(const il2x_char* chars, il2x_i32 length)
+/*
+ * In programs with threads the text of one call is written in one piece: the stream is locked for the
+ * whole call instead of once per byte, with what the C library of the platform offers for that.
+ */
+#if !defined(IL2X_THREADS)
+#define IL2X_CONSOLE_LOCK()
+#define IL2X_CONSOLE_UNLOCK()
+#elif defined(_WIN32)
+#define IL2X_CONSOLE_LOCK() _lock_file(stdout)
+#define IL2X_CONSOLE_UNLOCK() _unlock_file(stdout)
+#else
+#define IL2X_CONSOLE_LOCK() flockfile(stdout)
+#define IL2X_CONSOLE_UNLOCK() funlockfile(stdout)
+#endif
+
+static void il2x_console_put(const il2x_char* chars, il2x_i32 length)
 {
 	il2x_i32 i = 0;
 	while (i < length)
@@ -46,6 +61,21 @@ void il2x_console_write(const il2x_char* chars, il2x_i32 length)
 			putc((int)(0x80UL | (codePoint & 0x3FUL)), stdout);
 		}
 	}
+}
+
+void il2x_console_write(const il2x_char* chars, il2x_i32 length)
+{
+	IL2X_CONSOLE_LOCK();
+	il2x_console_put(chars, length);
+	IL2X_CONSOLE_UNLOCK();
+}
+
+void il2x_console_write_line(const il2x_char* chars, il2x_i32 length)
+{
+	IL2X_CONSOLE_LOCK();
+	il2x_console_put(chars, length);
+	putc('\n', stdout);
+	IL2X_CONSOLE_UNLOCK();
 }
 
 /* Second half of a character outside the basic multilingual plane, returned by the next read; 0 when there is none. */

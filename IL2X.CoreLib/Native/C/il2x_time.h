@@ -13,7 +13,10 @@ il2x_i64 il2x_time_ticks(void);
 /* Number of ticks il2x_time_ticks advances by in one second. */
 il2x_i64 il2x_time_ticks_per_second(void);
 
-/* Suspends the program for at least the given time. */
+/* Suspends the calling thread for at least the given time. */
 void il2x_time_sleep(il2x_i32 milliseconds);
+
+/* Lets another thread that is ready to run have the processor. Returns 0 when the system says none was. */
+il2x_bool il2x_time_yield(void);
 
 #endif

@@ -129,8 +129,8 @@ internal static class VisualStudioProjectGenerator
 				// third party code is built with its own settings and without warnings
 				xml.AppendLine($"    <ClCompile Include=\"{Relative(source)}\">");
 				xml.AppendLine("      <WarningLevel>TurnOffAllWarnings</WarningLevel>");
-				xml.AppendLine($"      <AdditionalIncludeDirectories>{List(thirdParty.IncludeDirectories.Select(path => Path.GetRelativePath(directory, path)), "AdditionalIncludeDirectories")}</AdditionalIncludeDirectories>");
-				xml.AppendLine($"      <PreprocessorDefinitions>{List(thirdParty.Defines, "PreprocessorDefinitions")}</PreprocessorDefinitions>");
+				xml.AppendLine($"      <AdditionalIncludeDirectories>{List(thirdParty.IncludeDirectoriesFor(CCompiler.Msvc).Select(path => Path.GetRelativePath(directory, path)), "AdditionalIncludeDirectories")}</AdditionalIncludeDirectories>");
+				xml.AppendLine($"      <PreprocessorDefinitions>{List(thirdParty.DefinesFor(CCompiler.Msvc), "PreprocessorDefinitions")}</PreprocessorDefinitions>");
 				xml.AppendLine("    </ClCompile>");
 			}
 		}

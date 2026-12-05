@@ -1,0 +1,71 @@
+all = 1 2 3 4 5 6
+middle = 2 3 4 5
+lengths = 64
+written through = 1 20 3 4 50 6
+by reference = 10
+doubled tail = 10 20 3 4 100 12
+sum = 149
+sum of a slice = 23
+cleared = 10 20 0 0 100 12
+filled = 10 20 0 0 9 9
+copied = 10 20 0 0 9 9 0 0
+too short = False
+long enough = True
+copied again = 10 20 10 20 0 0 9 9
+moved up = 10 20 10 20 10 20 0 0
+moved down = 10 20 10 20 0 0 0 0
+ToArray = -1 0 0
+the span stays = 10 20 0 0 9 9
+same = True
+other length = False
+other start = True
+empty = 0
+default = True
+no array = True
+end of the array = 0
+no elements = 0
+index after the end
+index before the start
+slice after the end
+span after the end
+destination too short
+a local = 61
+from a pointer = 2 30
+the array behind it = 1 2 30 4
+structs = 64540
+references: all all
+cleared references = True
+text = 'hello world'
+length = 11
+word = 'world'
+part = 'lo wo'
+rest = 'ld'
+no text = 0
+equal = True
+different = False
+shorter = False
+changed copy = 'jello'
+unchanged text = 'hello'
+SizeOf<byte> = 1
+SizeOf<int> = 4
+SizeOf<double> = 8
+SizeOf<Pair> = True
+Add = 1 2 30 4
+Subtract = 2
+AreSame = True
+AreSame (other) = False
+As = 4294967295
+As (written) = -1294967296
+NullRef = True
+no NullRef = False
+Read = True
+Write = 77
+AsRef = 78
+Empty = 0
+Empty: one instance = True
+clone = 100 2 3
+original = 1 2 3
+clone: other array = True
+clone: same elements = True
+clone: structs = 8
+clone: nothing = 0

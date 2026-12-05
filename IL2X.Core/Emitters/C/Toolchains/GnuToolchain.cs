@@ -61,6 +61,14 @@ internal sealed class GnuToolchain : CToolchain
 		// to assume never happens unless told otherwise.
 		string common = " -fno-strict-aliasing";
 
+		// A multiplication followed by an addition stays two operations that are each rounded, like in .NET. On
+		// processors with a combined instruction (ARM64, x86 with FMA) the compilers would use it otherwise,
+		// and floating point results would differ from those of other targets in the last bit.
+		common += " -ffp-contract=off";
+
+		// POSIX threads are an option of the compiler and the linker
+		string threadOption = OperatingSystem.IsWindows() ? "" : " -pthread";
+
 		// When targeting the Microsoft ABI, Clang gives volatile accesses atomic semantics like cl does. For the
 		// volatile structs of methods with exception handling that means calls to __atomic_load/__atomic_store,
 		// which no library provides there. Only the ISO C meaning of volatile is needed.
@@ -75,7 +83,8 @@ internal sealed class GnuToolchain : CToolchain
 			string? directory = GetThirdPartyObjects(thirdParty, optimization, ".o", out string thirdPartyOutput, cache =>
 			{
 				string responseFile = WriteResponseFile(Path.Combine(cache, "sources.rsp"), thirdParty.Sources);
-				string arguments = "-c -w " + optimization + common + Options(thirdParty.IncludeDirectories, thirdParty.Defines) + " @\"" + responseFile + "\"";
+				string arguments = "-c -w " + optimization + common + (thirdParty.Threads ? threadOption : "")
+					+ Options(thirdParty.IncludeDirectoriesFor(compiler), thirdParty.DefinesFor(compiler)) + " @\"" + responseFile + "\"";
 				var (exitCode, text) = Run(tool, arguments, cache, environment);
 				return new CBuildResult(exitCode == 0, null, text);
 			});
@@ -86,7 +95,8 @@ internal sealed class GnuToolchain : CToolchain
 
 		// ---- generated code: one compiler process per batch of files, batches in parallel ----
 		{
-			string options = "-c -std=c89 -pedantic -Wall " + optimization + common + Options(request.IncludeDirectories, request.Defines);
+			string options = "-c -std=c89 -pedantic -Wall " + optimization + common + (request.Threads ? threadOption : "")
+				+ Options(request.IncludeDirectories, request.Defines);
 			foreach (string directory in request.ThirdParty.SelectMany(thirdParty => thirdParty.PublicIncludeDirectories))
 			{
 				options += " -isystem \"" + directory.TrimEnd('\\', '/').Replace('\\', '/') + "\"";
@@ -114,6 +124,7 @@ internal sealed class GnuToolchain : CToolchain
 			string responseFile = WriteResponseFile(Path.Combine(request.ObjectDirectory, "objects.rsp"), objects);
 			string arguments = "@\"" + responseFile + "\" -o \"" + executablePath + "\""
 				+ (request.Configuration == CBuildConfiguration.Release ? "" : " -g")
+				+ (request.Threads ? threadOption : "")
 				+ string.Concat(request.Libraries.Select(library => " \"" + library + "\""))
 				+ (OperatingSystem.IsWindows() ? "" : " -lm");
 			var (exitCode, text) = Run(tool, arguments, request.ObjectDirectory, environment);

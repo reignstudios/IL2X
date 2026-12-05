@@ -34,4 +34,16 @@ void il2x_gc_collect(void);
 /* Bytes currently reserved for the managed heap. */
 size_t il2x_gc_heap_size(void);
 
+/*
+ * Threads. The thread that calls il2x_gc_init is known to the collector. Every other thread calls
+ * il2x_gc_thread_attach before it touches managed memory, so the collector can find the references on its
+ * stack, and il2x_gc_thread_detach when it is done with managed memory. In programs that start threads
+ * (IL2X_THREADS) the allocation functions are called by several threads at the same time.
+ *
+ * il2x_gc_thread_attach returns 0 when the collector cannot take the thread; backends for programs without
+ * threads may implement both functions as empty ones.
+ */
+il2x_bool il2x_gc_thread_attach(void);
+void il2x_gc_thread_detach(void);
+
 #endif

@@ -29,6 +29,18 @@ namespace System
 
 		public readonly T GetValueOrDefault(T defaultValue) => hasValue ? value : defaultValue;
 
+		public override bool Equals(object? other)
+		{
+			if (!hasValue) return other == null;
+			if (other == null) return false;
+			return value.Equals(other);
+		}
+
+		public override int GetHashCode() => hasValue ? value.GetHashCode() : 0;
+
+		/// <summary>The text of the value, and an empty string when there is none.</summary>
+		public override string ToString() => hasValue ? value.ToString() ?? "" : "";
+
 		public static implicit operator T?(T value) => new T?(value);
 
 		public static explicit operator T(T? value) => value!.Value;

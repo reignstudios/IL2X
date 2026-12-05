@@ -1,0 +1,64 @@
+main: same object = True
+main: id = True
+main: alive = True
+main: background = False
+processors = True
+new: alive = False
+joined: alive = False
+value = 7
+own id = True
+name: worker
+same object = True
+background = False
+threads start once
+parameter: argument
+join times out = True
+still alive = True
+join after the end = True
+ended: alive = False
+distinct ids = True
+Increment = 6
+Decrement = 5
+Add = 15
+Exchange = 15
+CompareExchange (equal) = 1
+CompareExchange (different) = 2
+after = 2
+Increment (long) = 9223372036854775807
+Add (long) = 0
+Exchange (long) = 0
+CompareExchange (long) = 1099511627776
+Read = -1
+Exchange (object): first
+CompareExchange (object): second
+after: second
+increments = 800000
+additions = 2400000000000000
+maximum = 80
+nodes = 8000
+node values = 31996000
+static constructor: values = 336
+static constructor: runs = 1
+caught = 400
+own exceptions = 400
+finally = 800
+allocated = 101242720
+For: every index once = True
+For: completed = True
+For: sum of squares = 437350
+For: at most 2 at once = True
+For: empty = True
+For: empty ranges = 0
+For: long = 400000004950
+For: nested = 100
+For: failures = 1
+iteration 37 failed
+One or more errors occurred. (iteration 37 failed)
+For: inner exception = True
+Invoke = 6
+first action
+Invoke: the others ran = 9
+no threads is not an option
+a loop needs a body
+Main returns
+the foreground thread ends after Main

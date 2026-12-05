@@ -6,8 +6,14 @@
 
 #include "il2x_platform.h"
 
-/* Writes UTF-16 text to the standard output stream, encoded as UTF-8. */
+/*
+ * Writes UTF-16 text to the standard output stream, encoded as UTF-8. In programs with threads the text of
+ * one call is never mixed with the text of another call.
+ */
 void il2x_console_write(const il2x_char* chars, il2x_i32 length);
+
+/* Writes the text followed by a line feed. */
+void il2x_console_write_line(const il2x_char* chars, il2x_i32 length);
 
 /*
  * Reads the next UTF-16 code unit from the standard input stream, which is decoded as UTF-8; invalid input

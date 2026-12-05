@@ -93,10 +93,12 @@ internal sealed class CTypeEmitter
 		{
 			// Deviation from .NET: a static constructor that throws is not run again and no
 			// TypeInitializationException is raised; the original exception propagates.
+			// IL2X_STATIC_INIT (il2x_runtime.h) sets the flag and calls the constructor; in programs with
+			// threads it also makes other threads wait until the constructor has finished.
 			Separate(code);
 			code.Append("il2x_bool ").Append(names.StaticInitFlag(type)).Append(";\n\n");
-			code.Append("void ").Append(names.StaticInitFunction(type)).Append("(void)\n{\n\t")
-				.Append(names.StaticInitFlag(type)).Append(" = 1;\n\t").Append(names.Method(staticConstructor)).Append("();\n}\n");
+			code.Append("void ").Append(names.StaticInitFunction(type)).Append("(void)\n{\n\tIL2X_STATIC_INIT(")
+				.Append(names.StaticInitFlag(type)).Append(", ").Append(names.Method(staticConstructor)).Append(");\n}\n");
 		}
 
 		if (type.RequiresRuntimeType)

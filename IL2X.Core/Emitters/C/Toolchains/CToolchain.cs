@@ -12,6 +12,19 @@ public sealed class CThirdPartySources
 	public List<string> IncludeDirectories { get; } = [];
 	public List<string> Defines { get; } = [];
 
+	/// <summary>Include directories and definitions only one compiler needs, on top of the common ones.</summary>
+	public Dictionary<CCompiler, List<string>> CompilerIncludeDirectories { get; } = [];
+	public Dictionary<CCompiler, List<string>> CompilerDefines { get; } = [];
+
+	/// <summary>The sources are built for a program with threads.</summary>
+	public bool Threads { get; set; }
+
+	public IEnumerable<string> IncludeDirectoriesFor(CCompiler compiler) =>
+		CompilerIncludeDirectories.TryGetValue(compiler, out var specific) ? IncludeDirectories.Concat(specific) : IncludeDirectories;
+
+	public IEnumerable<string> DefinesFor(CCompiler compiler) =>
+		CompilerDefines.TryGetValue(compiler, out var specific) ? Defines.Concat(specific) : Defines;
+
 	/// <summary>
 	/// Directories with the headers of the library that generated code includes. They are not held to the
 	/// strict C89 checks of generated code (compilers that can tell treat them as system headers).
@@ -32,6 +45,9 @@ public sealed class CBuildRequest
 	public List<string> IncludeDirectories { get; } = [];
 	public List<string> Defines { get; } = [];
 	public List<string> Libraries { get; } = [];
+
+	/// <summary>The program starts threads: compilers that need to be told (POSIX threads) are.</summary>
+	public bool Threads { get; set; }
 
 	public required string ObjectDirectory { get; init; }
 	public required string OutputDirectory { get; init; }
@@ -77,7 +93,7 @@ public abstract class CToolchain
 	{
 		var key = new StringBuilder(Name).Append('|').Append(settingsKey);
 		foreach (string source in sources.Sources) key.Append('|').Append(source).Append('|').Append(File.GetLastWriteTimeUtc(source).Ticks);
-		foreach (string define in sources.Defines) key.Append('|').Append(define);
+		foreach (string define in sources.DefinesFor(Compiler)) key.Append('|').Append(define);
 		string hash = System.Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(key.ToString())))[..16];
 		string directory = Path.Combine(Path.GetTempPath(), "IL2X", "cache", Name + "-" + sources.Name + "-" + hash);
 

@@ -22,6 +22,14 @@ namespace System
 
 		public Exception? InnerException => _innerException;
 
+		/// <summary>The exception at the end of the chain of inner exceptions: the root cause.</summary>
+		public virtual Exception GetBaseException()
+		{
+			Exception back = this;
+			for (Exception? inner = _innerException; inner != null; inner = inner._innerException) back = inner;
+			return back;
+		}
+
 		public override string ToString() => base.ToString() + ": " + Message;
 	}
 

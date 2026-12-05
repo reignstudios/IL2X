@@ -4,9 +4,6 @@ namespace System.Diagnostics
 {
 	/// <summary>
 	/// Measures elapsed time with the clock of the native runtime (il2x_time).
-	///
-	/// Deviation from .NET: there is no TimeSpan yet, so the Elapsed property is missing;
-	/// use ElapsedMilliseconds, or ElapsedTicks together with Frequency.
 	/// </summary>
 	public class Stopwatch
 	{
@@ -61,6 +58,9 @@ namespace System.Diagnostics
 		}
 
 		public long ElapsedTicks => isRunning ? elapsed + (GetTimestamp() - started) : elapsed;
+
+		/// <summary>The elapsed time. Computed like in .NET: the ticks of the clock are scaled to ticks of 100 nanoseconds.</summary>
+		public TimeSpan Elapsed => new TimeSpan((long)(ElapsedTicks * ((double)TimeSpan.TicksPerSecond / Frequency)));
 
 		public long ElapsedMilliseconds
 		{

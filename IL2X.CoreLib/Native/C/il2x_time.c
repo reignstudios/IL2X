@@ -20,6 +20,7 @@
 __declspec(dllimport) int __stdcall QueryPerformanceCounter(il2x_i64* count);
 __declspec(dllimport) int __stdcall QueryPerformanceFrequency(il2x_i64* frequency);
 __declspec(dllimport) void __stdcall Sleep(unsigned long milliseconds);
+__declspec(dllimport) int __stdcall SwitchToThread(void);
 #endif
 
 il2x_i64 il2x_time_ticks(void)
@@ -41,11 +42,24 @@ void il2x_time_sleep(il2x_i32 milliseconds)
 	if (milliseconds >= 0) Sleep((unsigned long)milliseconds);
 }
 
+il2x_bool il2x_time_yield(void)
+{
+	return (il2x_bool)(SwitchToThread() != 0);
+}
+
 #elif defined(__unix__) || defined(__unix) || defined(__APPLE__)
 
 /* il2x_platform.h asks for these declarations (_POSIX_C_SOURCE) when the compiler runs in strict ISO C mode */
 #include <time.h>
 #include <errno.h>
+#include <sched.h>
+
+il2x_bool il2x_time_yield(void)
+{
+	/* the system does not tell whether another thread ran */
+	sched_yield();
+	return 1;
+}
 
 il2x_i64 il2x_time_ticks(void)
 {
@@ -101,6 +115,11 @@ void il2x_time_sleep(il2x_i32 milliseconds)
 	while ((double)(clock() - start) < ticks)
 	{
 	}
+}
+
+il2x_bool il2x_time_yield(void)
+{
+	return 0;
 }
 
 #endif

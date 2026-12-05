@@ -197,7 +197,7 @@ public sealed class CEmitter : IEmitter
 		var entryType = entryPoint.DeclaringType;
 		if (entryType.StaticConstructor is { IsReachable: true } && !entryType.IsBeforeFieldInit)
 		{
-			code.Append("\tif (!").Append(names.StaticInitFlag(entryType)).Append(") ").Append(names.StaticInitFunction(entryType)).Append("();\n");
+			code.Append("\tif (!IL2X_STATIC_INIT_DONE(").Append(names.StaticInitFlag(entryType)).Append(")) ").Append(names.StaticInitFunction(entryType)).Append("();\n");
 		}
 
 		string arguments = "";
@@ -420,6 +420,15 @@ public sealed class CEmitter : IEmitter
 		request.Defines.AddRange(target.Defines);
 		request.Libraries.AddRange(target.Libraries);
 
+		// A program that can start threads gets the thread safe variant of the runtime; every other program
+		// is built without locks, thread local storage and the thread support of the garbage collector.
+		bool threads = units.Any(unit => unit.NativeHeaders.Contains(CRuntimeFiles.ThreadHeader));
+		if (threads)
+		{
+			request.Threads = true;
+			if (!request.Defines.Contains(CRuntimeFiles.ThreadsDefine)) request.Defines.Add(CRuntimeFiles.ThreadsDefine);
+		}
+
 		if (target.GarbageCollector == CGarbageCollector.Boehm)
 		{
 			string? thirdParty = FindThirdPartyDirectory(context.Compiler.ThirdPartyDirectory);
@@ -431,11 +440,37 @@ public sealed class CEmitter : IEmitter
 				return request;
 			}
 
-			// single threaded static build; interior pointers are needed for references into objects and arrays
+			// static build; interior pointers are needed for references into objects and arrays
 			var sources = new CThirdPartySources { Name = "bdwgc" };
 			sources.Sources.Add(Path.Combine(collector, "extra", "gc.c"));
 			sources.IncludeDirectories.Add(Path.Combine(collector, "include"));
 			sources.Defines.AddRange(["GC_NOT_DLL", "ALL_INTERIOR_POINTERS", "DONT_USE_USER32_DLL", "NO_DEBUGGING"]);
+
+			// with threads: the collector stops all threads to collect, and every thread allocates from lists of its own
+			if (threads)
+			{
+				sources.Defines.AddRange(["GC_THREADS", "THREAD_LOCAL_ALLOC"]);
+				if (!OperatingSystem.IsWindows()) sources.Defines.Add("_REENTRANT");
+				sources.Threads = true;
+
+				// The collector needs atomic operations for that. Clang and GCC have them built in; for other
+				// compilers they come from libatomic_ops, of which only the headers are used.
+				sources.CompilerDefines[CCompiler.Clang] = ["GC_BUILTIN_ATOMIC"];
+				sources.CompilerDefines[CCompiler.Gcc] = ["GC_BUILTIN_ATOMIC"];
+
+				string atomicOps = Path.Combine(thirdParty, "libatomic_ops", "src");
+				if (File.Exists(Path.Combine(atomicOps, "atomic_ops.h")))
+				{
+					sources.CompilerIncludeDirectories[CCompiler.Msvc] = [atomicOps];
+				}
+				else if (target.Compilers.Contains(CCompiler.Msvc) || target.IdeProjects.Contains(CIdeProject.VisualStudio))
+				{
+					thirdPartyProblem = "The program starts threads, for which the Boehm GC needs libatomic_ops when it is built with MSVC, "
+						+ "and its sources were not found (3rdParty/libatomic_ops). Run 'git submodule update --init', "
+						+ "build with Clang or GCC, or select another garbage collector.";
+					return request;
+				}
+			}
 			sources.PublicIncludeDirectories.Add(Path.Combine(collector, "include"));
 			request.ThirdParty.Add(sources);
 			request.Defines.Add("GC_NOT_DLL");
@@ -470,6 +505,7 @@ internal static class CBuildRequestExtensions
 		request.IncludeDirectories.AddRange(other.IncludeDirectories);
 		request.Defines.AddRange(other.Defines);
 		request.Libraries.AddRange(other.Libraries);
+		request.Threads = other.Threads;
 		return request;
 	}
 }

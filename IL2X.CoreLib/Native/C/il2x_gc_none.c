@@ -6,6 +6,12 @@
 
 #include <stdlib.h>
 
+#if defined(IL2X_THREADS)
+/* the C heap is safe to use from several threads, the counter needs the locks of the runtime */
+#include "il2x_runtime.h"
+static il2x_mutex il2x_gc_none_mutex = IL2X_MUTEX_INIT;
+#endif
+
 static size_t il2x_gc_none_allocated;
 
 void il2x_gc_init(void)
@@ -19,7 +25,16 @@ void il2x_gc_shutdown(void)
 void* il2x_gc_alloc(size_t size)
 {
 	void* memory = calloc(1, size != 0 ? size : 1);
-	if (memory != 0) il2x_gc_none_allocated += size;
+	if (memory != 0)
+	{
+#if defined(IL2X_THREADS)
+		il2x_mutex_lock(&il2x_gc_none_mutex);
+		il2x_gc_none_allocated += size;
+		il2x_mutex_unlock(&il2x_gc_none_mutex);
+#else
+		il2x_gc_none_allocated += size;
+#endif
+	}
 	return memory;
 }
 
@@ -40,5 +55,22 @@ void il2x_gc_collect(void)
 
 size_t il2x_gc_heap_size(void)
 {
-	return il2x_gc_none_allocated;
+	size_t allocated;
+#if defined(IL2X_THREADS)
+	il2x_mutex_lock(&il2x_gc_none_mutex);
+	allocated = il2x_gc_none_allocated;
+	il2x_mutex_unlock(&il2x_gc_none_mutex);
+#else
+	allocated = il2x_gc_none_allocated;
+#endif
+	return allocated;
+}
+
+il2x_bool il2x_gc_thread_attach(void)
+{
+	return 1;
+}
+
+void il2x_gc_thread_detach(void)
+{
 }

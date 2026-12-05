@@ -92,10 +92,11 @@ typedef struct il2x_exception_frame
 	jmp_buf context;
 } il2x_exception_frame;
 
-extern il2x_exception_frame* il2x_exception_frame_top;
+/* Every thread has its own chain of frames. */
+extern IL2X_THREAD_LOCAL il2x_exception_frame* il2x_exception_frame_top;
 
 /* The exception being dispatched; valid when a setjmp of an exception frame returns non zero. */
-extern il2x_object* il2x_exception_current;
+extern IL2X_THREAD_LOCAL il2x_object* il2x_exception_current;
 
 #define IL2X_EXCEPTION_FRAME_PUSH(frame) ((frame).previous = il2x_exception_frame_top, il2x_exception_frame_top = &(frame))
 #define IL2X_EXCEPTION_FRAME_POP(frame) (il2x_exception_frame_top = (frame).previous)
@@ -115,6 +116,78 @@ void il2x_throw_out_of_memory(void);
 
 void il2x_runtime_init(void);
 void il2x_runtime_shutdown(void);
+
+/* ---- static constructors ---- */
+
+/*
+ * Generated code keeps one flag per type with a static constructor and tests it before the type is used:
+ *
+ *     if (!IL2X_STATIC_INIT_DONE(flag)) run();     with     void run(void) { IL2X_STATIC_INIT(flag, constructor); }
+ *
+ * Without threads the flag is set before the constructor runs, so a constructor that needs its own type again
+ * carries on with what is initialized so far, like in .NET. With threads il2x_static_init also makes sure that
+ * the constructor runs once and that other threads wait until it has finished; there the flag is only set when
+ * the constructor is done.
+ */
+#if !defined(IL2X_THREADS)
+#define IL2X_STATIC_INIT_DONE(flag) (flag)
+#define IL2X_STATIC_INIT(flag, constructor) ((flag) = 1, constructor())
+#else
+void il2x_static_init(il2x_bool* flag, void (*constructor)(void));
+#define IL2X_STATIC_INIT(flag, constructor) il2x_static_init(&(flag), constructor)
+
+/* What the constructor wrote has to be visible to a thread that sees the flag set. */
+#if defined(IL2X_GNU_EXTENSIONS) && (defined(__clang__) || __GNUC__ > 4 || (__GNUC__ == 4 && __GNUC_MINOR__ >= 7))
+#define IL2X_STATIC_INIT_ATOMIC 1
+#define IL2X_STATIC_INIT_DONE(flag) __atomic_load_n(&(flag), __ATOMIC_ACQUIRE)
+#elif defined(IL2X_COMPILER_MSVC) && (defined(_M_IX86) || defined(_M_X64))
+/* these processors never reorder reads with other reads, or writes with other writes */
+#define IL2X_STATIC_INIT_ORDERED 1
+#define IL2X_STATIC_INIT_DONE(flag) (flag)
+#else
+/* reads the flag under the lock it is written under: correct everywhere, and slow */
+il2x_bool il2x_static_init_done(il2x_bool* flag);
+#define IL2X_STATIC_INIT_DONE(flag) il2x_static_init_done(&(flag))
+#endif
+#endif
+
+/* ---- threads ---- */
+
+/* The System.Threading.Thread object of the running thread; 0 until the core library has created it. */
+il2x_object* il2x_thread_get_object(void);
+void il2x_thread_set_object(il2x_object* thread);
+
+#if defined(IL2X_THREADS)
+
+/*
+ * Locks and conditions the runtime itself is built on. Variables with static storage are initialized with
+ * IL2X_MUTEX_INIT and IL2X_CONDITION_INIT and never destroyed. A mutex cannot be locked twice by one thread.
+ */
+#if defined(_WIN32)
+typedef struct il2x_mutex { void* state; } il2x_mutex;         /* a slim reader/writer lock */
+typedef struct il2x_condition { void* state; } il2x_condition; /* a condition variable */
+#define IL2X_MUTEX_INIT { 0 }
+#define IL2X_CONDITION_INIT { 0 }
+#else
+#include <pthread.h>
+typedef struct il2x_mutex { pthread_mutex_t state; } il2x_mutex;
+typedef struct il2x_condition { pthread_cond_t state; } il2x_condition;
+#define IL2X_MUTEX_INIT { PTHREAD_MUTEX_INITIALIZER }
+#define IL2X_CONDITION_INIT { PTHREAD_COND_INITIALIZER }
+#endif
+
+void il2x_mutex_lock(il2x_mutex* mutex);
+void il2x_mutex_unlock(il2x_mutex* mutex);
+
+/*
+ * Releases the mutex, waits until the condition is notified and takes the mutex again. Waits can end without
+ * a notification, so callers test what they are waiting for in a loop. A negative timeout waits without limit;
+ * the result is 0 when the time ran out.
+ */
+il2x_bool il2x_condition_wait(il2x_condition* condition, il2x_mutex* mutex, il2x_i32 timeoutMilliseconds);
+void il2x_condition_notify_all(il2x_condition* condition);
+
+#endif
 
 /* ---- allocation ---- */
 
@@ -167,6 +240,7 @@ il2x_f32 il2x_f32_from_bits(il2x_i32 bits);
 const char* il2x_object_type_name(il2x_object* object);
 il2x_i32 il2x_object_hash_code(il2x_object* object);
 il2x_bool il2x_array_copy(il2x_array* source, il2x_i32 sourceIndex, il2x_array* destination, il2x_i32 destinationIndex, il2x_i32 length);
+il2x_array* il2x_array_clone(il2x_array* array);
 void il2x_array_clear(il2x_array* array, il2x_i32 index, il2x_i32 length);
 
 #endif
