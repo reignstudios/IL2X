@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Arguments are ASCII only: how other characters reach a C program depends on the platform. -->
+  <PropertyGroup>
+    <IL2XArguments>alpha;two words;-x=1;42</IL2XArguments>
+    <IL2XExpectedExitCode>60</IL2XExpectedExitCode>
+  </PropertyGroup>
+
+</Project>

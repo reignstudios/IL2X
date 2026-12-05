@@ -1,0 +1,41 @@
+using IL2X.Core.Analysis;
+
+namespace IL2X.Core.Emitters;
+
+/// <summary>
+/// Translates an analyzed and optimized program into the output of one target (C, later Java, JS, ...).
+/// Everything target specific lives behind this interface, in the namespace of the target.
+/// </summary>
+public interface IEmitter
+{
+	EmitResult Emit(EmitContext context);
+}
+
+/// <summary>Input of one emitter run.</summary>
+public sealed class EmitContext
+{
+	public required CompiledProgram Program { get; init; }
+	public required CompilerDescription Compiler { get; init; }
+	public required TargetDescription Target { get; init; }
+
+	/// <summary>Absolute directory the target writes into.</summary>
+	public required string OutputDirectory { get; init; }
+
+	public required DiagnosticBag Diagnostics { get; init; }
+}
+
+/// <summary>An executable built from emitted code.</summary>
+public sealed record BuiltExecutable(string Toolchain, string Path);
+
+public sealed class EmitResult
+{
+	public required string TargetName { get; init; }
+	public required string OutputDirectory { get; init; }
+	public bool Success { get; set; }
+
+	/// <summary>Files written by the emitter, relative to <see cref="OutputDirectory"/>.</summary>
+	public List<string> GeneratedFiles { get; } = [];
+
+	/// <summary>One entry per native toolchain the output was built with.</summary>
+	public List<BuiltExecutable> Executables { get; } = [];
+}

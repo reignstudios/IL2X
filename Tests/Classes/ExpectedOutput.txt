@@ -1,0 +1,51 @@
+Shape ctor box
+Box ctor
+Shape ctor square
+Box ctor
+Square ctor
+Shape ctor circle
+box with area 6
+Shape box with area 6
+4
+1
+perfect square with area 16
+Shape perfect square with area 16
+4
+2
+circle with area 75
+Shape circle with area 75
+0
+3
+97
+3
+400
+4
+square
+300
+box 2
+square
+shape
+string text
+null
+object
+True
+True
+100
+True
+False
+True
+False
+100
+2
+True
+False
+True
+System.Object
+Outer+Inner
+55
+42
+Base
+Derived
+Derived
+MoreDerived
+321

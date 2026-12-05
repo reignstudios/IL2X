@@ -10,4 +10,12 @@
     <PackageReference Include="Mono.Cecil" Version="0.11.6" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- IL2X specific attributes are shared with IL2X.CoreLib as source so both sides agree on names and values. -->
+    <Compile Include="..\IL2X.CoreLib\IL2X\*.cs" Link="CoreLibShared\%(Filename)%(Extension)" />
+
+    <!-- The native half of the runtime is carried inside the compiler and written next to the generated code. -->
+    <EmbeddedResource Include="..\IL2X.CoreLib\Native\C\*" LogicalName="IL2X.Native.C.%(Filename)%(Extension)" />
+  </ItemGroup>
+
 </Project>

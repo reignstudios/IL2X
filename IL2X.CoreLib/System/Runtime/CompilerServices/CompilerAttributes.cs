@@ -1,0 +1,95 @@
+namespace System.Runtime.CompilerServices
+{
+	// Attributes and marker types the C# compiler binds against.
+
+	[AttributeUsage(AttributeTargets.All, Inherited = true)]
+	public sealed class CompilerGeneratedAttribute : Attribute
+	{
+	}
+
+	[AttributeUsage(AttributeTargets.Assembly | AttributeTargets.Class | AttributeTargets.Method)]
+	public sealed class ExtensionAttribute : Attribute
+	{
+	}
+
+	[AttributeUsage(AttributeTargets.Property, Inherited = true)]
+	public sealed class IndexerNameAttribute : Attribute
+	{
+		public IndexerNameAttribute(string indexerName) { }
+	}
+
+	[AttributeUsage(AttributeTargets.All, Inherited = false)]
+	public sealed class IsReadOnlyAttribute : Attribute
+	{
+	}
+
+	[AttributeUsage(AttributeTargets.Struct)]
+	public sealed class IsByRefLikeAttribute : Attribute
+	{
+	}
+
+	[AttributeUsage(AttributeTargets.Module | AttributeTargets.Class | AttributeTargets.Struct | AttributeTargets.Interface | AttributeTargets.Constructor | AttributeTargets.Method | AttributeTargets.Property | AttributeTargets.Event, Inherited = false)]
+	public sealed class SkipLocalsInitAttribute : Attribute
+	{
+	}
+
+	[AttributeUsage(AttributeTargets.Field)]
+	public sealed class FixedBufferAttribute : Attribute
+	{
+		public FixedBufferAttribute(Type elementType, int length) { }
+	}
+
+	[AttributeUsage(AttributeTargets.Struct)]
+	public sealed class UnsafeValueTypeAttribute : Attribute
+	{
+	}
+
+	/// <summary>Carries the element names of tuples in signatures; only read by compilers.</summary>
+	[AttributeUsage(AttributeTargets.Class | AttributeTargets.Struct | AttributeTargets.Property | AttributeTargets.Field
+		| AttributeTargets.Event | AttributeTargets.Parameter | AttributeTargets.ReturnValue)]
+	public sealed class TupleElementNamesAttribute : Attribute
+	{
+		public TupleElementNamesAttribute(string?[] transformNames) { }
+	}
+
+	public static class IsVolatile
+	{
+	}
+
+	public static class IsExternalInit
+	{
+	}
+
+	[Flags]
+	public enum MethodImplOptions
+	{
+		Unmanaged = 0x0004,
+		NoInlining = 0x0008,
+		ForwardRef = 0x0010,
+		Synchronized = 0x0020,
+		NoOptimization = 0x0040,
+		PreserveSig = 0x0080,
+		AggressiveInlining = 0x0100,
+		AggressiveOptimization = 0x0200,
+		InternalCall = 0x1000
+	}
+
+	[AttributeUsage(AttributeTargets.Method | AttributeTargets.Constructor, Inherited = false)]
+	public sealed class MethodImplAttribute : Attribute
+	{
+		public MethodImplAttribute(MethodImplOptions methodImplOptions) { Value = methodImplOptions; }
+		public MethodImplAttribute(short value) { Value = (MethodImplOptions)value; }
+		public MethodImplAttribute() { }
+
+		public MethodImplOptions Value { get; }
+	}
+
+	/// <summary>Runtime capabilities the C# compiler checks before enabling language features.</summary>
+	public static class RuntimeFeature
+	{
+		/// <summary>nint/nuint are IntPtr/UIntPtr.</summary>
+		public const string NumericIntPtr = nameof(NumericIntPtr);
+
+		public const string ByRefFields = nameof(ByRefFields);
+	}
+}

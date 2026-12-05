@@ -1,0 +1,35 @@
+dog says woof on 4 legs
+dog says yip on 4 legs
+parrot says squawk on 2 legs
+Alice: woof
+Alice: yip
+pirate: hello
+dog
+True
+False
+True
+parrot
+5
+5
+8
+5
+20
+30
+9
+zebra
+True
+False
+-1
+open outer
+open inner
+working
+close inner
+close outer
+enumerator disposed
+10
+30
+18
+one
+two
+three
+iterator finally

@@ -1,0 +1,41 @@
+none
+app 7
+fatal 99
+other invalid
+argument argument
+try
+inner done
+inner finally
+after inner
+outer finally
+1011
+try
+inner finally
+caught app
+outer finally
+1110
+try
+inner finally
+outer finally
+escaped: invalid
+finally 21
+42
+finally -5
+-1
+505
+rethrowing
+fatal: disk
+True
+wrapped 5
+depth 51 now 0
+37 703000000000 37
+38
+111111111
+in using
+dispose normal
+dispose second
+dispose first
+after using
+111
+Exception of type 'System.Exception' was thrown.
+Specified cast is not valid.

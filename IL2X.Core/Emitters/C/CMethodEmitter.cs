@@ -1,0 +1,1227 @@
+using System.Buffers.Binary;
+using System.Globalization;
+using System.Text;
+using IL2X.Core.IR;
+using IL2X.Core.TypeSystem;
+
+namespace IL2X.Core.Emitters.C;
+
+/// <summary>
+/// Translates the IR of one method into a C89 function.
+///
+/// Rules the generated code follows:
+///  - the C expression written for an IR expression has the C type of the IR expression's type; values are cast
+///    explicitly wherever they are stored or passed as another type
+///  - integer arithmetic is done on unsigned types so overflow wraps instead of being undefined
+///  - blocks become labels and terminators become gotos (jump points)
+///  - protected regions use setjmp/longjmp frames; locals that are written inside one are declared volatile so
+///    they keep their value when an exception unwinds to a handler
+/// </summary>
+internal sealed class CMethodEmitter
+{
+	private readonly CEmitState state;
+	private readonly CNames names;
+	private readonly TypeSystemContext types;
+	private readonly ResolvedMethod method;
+	private readonly IRMethod body;
+
+	private readonly Dictionary<IRVariable, string> variableNames = [];
+	private readonly HashSet<IRVariable> usedVariables = [];
+	private readonly HashSet<IRVariable> volatileVariables = [];
+	private readonly HashSet<IRHandler> handlersUsingException = [];
+	private readonly HashSet<IRBlock> referencedBlocks = [];
+	private readonly List<string> exceptionVariables = [];
+	private readonly HashSet<string> declaredExceptionVariables = [];
+	private readonly Dictionary<IRProtectedRegion, List<StringBuilder>> continuations = [];
+	private readonly Dictionary<IRLeave, LeavePlan> leavePlans = [];
+	private readonly HashSet<IRProtectedRegion> requestedStubs = [];
+	private readonly Queue<IRProtectedRegion> pendingStubs = new();
+	private readonly StringBuilder prelude = new();
+
+	private CMethodEmitter(CEmitState state, ResolvedMethod method)
+	{
+		this.state = state;
+		this.method = method;
+		names = state.Names;
+		types = state.Types;
+		body = method.Body!;
+	}
+
+	/// <summary>Appends the definition of the function for a method that has a body.</summary>
+	public static void Emit(CEmitState state, ResolvedMethod method, StringBuilder output)
+	{
+		new CMethodEmitter(state, method).Emit(output);
+	}
+
+	/// <summary>Where a jump goes: straight to a block, or first through the code that enters protected regions.</summary>
+	private readonly record struct JumpTarget(IRBlock Block, IRProtectedRegion? Stub);
+
+	/// <summary>A leave is either a plain jump or code that pops frames and runs finally handlers on the way.</summary>
+	private sealed record LeavePlan(JumpTarget? Jump, string? Code);
+
+	private void Emit(StringBuilder output)
+	{
+		AssignVariableNames();
+		FindVolatileVariables();
+		PlanLeaves();
+
+		var blocks = body.Blocks;
+		var blockCode = new List<StringBuilder>(blocks.Count);
+		for (int i = 0; i != blocks.Count; ++i)
+		{
+			var code = new StringBuilder();
+			foreach (var statement in blocks[i].Statements) EmitStatement(code, statement);
+			EmitTerminator(code, blocks[i], i + 1 != blocks.Count ? blocks[i + 1] : null);
+			blockCode.Add(code);
+		}
+
+		// the method may start inside a protected region
+		string? entryJump = null;
+		var entry = FindTarget(null, blocks[0]);
+		if (entry.Stub != null) entryJump = Label(entry);
+
+		var stubs = new StringBuilder();
+		while (pendingStubs.Count != 0) EmitRegionEntry(stubs, pendingStubs.Dequeue());
+
+		// ---- assemble ----
+		output.Append(prelude);
+		output.Append("/* ").Append(method.FullName.Replace("*/", "* /")).Append(" */\n");
+		output.Append(DefinitionSignature()).Append("\n{\n");
+
+		int declarationStart = output.Length;
+		EmitDeclarations(output);
+		if (output.Length != declarationStart) output.Append('\n');
+
+		if (entryJump != null) output.Append("\tgoto ").Append(entryJump).Append(";\n");
+		for (int i = 0; i != blocks.Count; ++i)
+		{
+			if (referencedBlocks.Contains(blocks[i])) output.Append(BlockLabel(blocks[i])).Append(":\n");
+			output.Append(blockCode[i]);
+		}
+		output.Append(stubs);
+		output.Append("}\n");
+	}
+
+	// ---- variables ----
+
+	private void AssignVariableNames()
+	{
+		var taken = new HashSet<string>(StringComparer.Ordinal);
+
+		foreach (var parameter in body.Parameters)
+		{
+			string name;
+			if (!method.IsStatic && parameter.Index == 0) name = "self";
+			else name = "p_" + (string.IsNullOrEmpty(parameter.Name) ? Number(parameter.Index) : CNames.Sanitize(parameter.Name));
+			variableNames.Add(parameter, CNames.MakeUnique(name, taken, int.MaxValue));
+		}
+		foreach (var local in body.Locals)
+		{
+			string name = "l_" + (string.IsNullOrEmpty(local.Name) ? Number(local.Index) : CNames.Sanitize(local.Name));
+			variableNames.Add(local, CNames.MakeUnique(name, taken, int.MaxValue));
+		}
+		foreach (var temp in body.Temps) variableNames.Add(temp, "t" + Number(temp.Index));
+		foreach (var slot in body.StackSlots) variableNames.Add(slot, "s" + Number(slot.Index));
+	}
+
+	/// <summary>
+	/// After longjmp, locals changed since the matching setjmp are indeterminate unless they are volatile.
+	/// That concerns parameters and locals written inside protected regions or handlers, and those whose address
+	/// is taken. Temps and stack slots never carry a value from a protected part into a handler.
+	/// </summary>
+	private void FindVolatileVariables()
+	{
+		if (body.Regions.Count == 0) return;
+
+		foreach (var node in body.AllNodes())
+		{
+			if (node is IRCaughtException caught) handlersUsingException.Add(caught.Handler);
+			else if (node is IRRethrow rethrow) handlersUsingException.Add(rethrow.Handler);
+		}
+
+		foreach (var block in body.Blocks)
+		{
+			if (block.Region == null) continue;
+			foreach (var statement in block.Statements)
+			{
+				if (statement is IRAssign { Target.Kind: IRVariableKind.Parameter or IRVariableKind.Local } assign) volatileVariables.Add(assign.Target);
+			}
+		}
+		foreach (var variable in body.Parameters.Concat(body.Locals))
+		{
+			if (variable.IsAddressTaken) volatileVariables.Add(variable);
+		}
+	}
+
+	private string Variable(IRVariable variable)
+	{
+		usedVariables.Add(variable);
+		return variableNames[variable];
+	}
+
+	private string DefinitionSignature()
+	{
+		var builder = new StringBuilder();
+		builder.Append(names.CType(method.ReturnType)).Append(' ').Append(names.Method(method)).Append('(');
+		for (int i = 0; i != body.Parameters.Count; ++i)
+		{
+			var parameter = body.Parameters[i];
+			if (i != 0) builder.Append(", ");
+			builder.Append(names.CType(parameter.Type));
+			if (volatileVariables.Contains(parameter)) builder.Append(" volatile");
+			builder.Append(' ').Append(variableNames[parameter]);
+		}
+		if (body.Parameters.Count == 0) builder.Append("void");
+		return builder.Append(')').ToString();
+	}
+
+	private void EmitDeclarations(StringBuilder output)
+	{
+		bool zeroLocals = body.InitLocals && !state.Program.Optimization.DisableStackNulling;
+
+		foreach (var variable in body.Locals.Concat(body.Temps).Concat(body.StackSlots))
+		{
+			if (!usedVariables.Contains(variable)) continue;
+
+			output.Append('\t').Append(names.CType(variable.Type));
+			if (volatileVariables.Contains(variable)) output.Append(" volatile");
+			output.Append(' ').Append(variableNames[variable]);
+			if (zeroLocals && variable.Kind == IRVariableKind.Local)
+			{
+				output.Append(variable.Type.Kind == ResolvedTypeKind.Struct ? " = {0}" : " = 0");
+			}
+			output.Append(";\n");
+		}
+
+		foreach (string declaration in exceptionVariables) output.Append('\t').Append(declaration).Append(";\n");
+	}
+
+	// ---- statements ----
+
+	private void EmitStatement(StringBuilder code, IRStatement statement)
+	{
+		switch (statement)
+		{
+			case IRAssign assign:
+				Line(code, Variable(assign.Target) + " = " + Strip(As(assign.Value, assign.Target.Type)));
+				break;
+
+			case IRStoreField store:
+				Line(code, FieldAccess(store.Target, store.Field, store.NullCheck) + " = " + Strip(As(store.Value, store.Field.FieldType)));
+				break;
+
+			case IRStoreStaticField store:
+				Line(code, names.StaticField(store.Field) + " = " + Strip(As(store.Value, store.Field.FieldType)));
+				break;
+
+			case IRStoreElement store:
+				Line(code, ElementAccess(store.Array, store.Index, store.ElementType, store.NullCheck, store.BoundsCheck)
+					+ " = " + Strip(As(store.Value, store.ElementType)));
+				break;
+
+			case IRStoreIndirect store:
+				Line(code, Dereference(store.Address, store.ValueType) + " = " + Strip(As(store.Value, store.ValueType)));
+				break;
+
+			case IREvaluate evaluate:
+			{
+				if (evaluate.Expression is IRCall call) Line(code, Strip(Call(call, resultUsed: false)));
+				else Line(code, "(void)" + Expr(evaluate.Expression));
+				break;
+			}
+
+			case IRInitObject init:
+				if (init.ValueType.Kind == ResolvedTypeKind.Struct)
+				{
+					string address = init.Address is IRVariableAddress variable ? "&" + Variable(variable.Variable) : Expr(init.Address);
+					Line(code, "memset((void*)" + address + ", 0, sizeof(" + names.CType(init.ValueType) + "))");
+				}
+				else
+				{
+					Line(code, Dereference(init.Address, init.ValueType) + " = 0");
+				}
+				break;
+
+			case IRInitArray init:
+			{
+				var elementType = init.Array.Type.IsArray ? init.Array.Type.ElementType : null;
+				string data = EmitData(init.DataField.InitialValue!, elementType);
+				Line(code, "memcpy(IL2X_ARRAY_DATA(il2x_u8, " + ArrayReference(init.Array) + "), " + data + ", sizeof(" + data + "))");
+				break;
+			}
+
+			case IREnsureStaticInit init:
+				Line(code, "if (!" + names.StaticInitFlag(init.Type) + ") " + names.StaticInitFunction(init.Type) + "()");
+				break;
+
+			default:
+				throw new CompilationException($"Statement '{statement.GetType().Name}' cannot be emitted as C");
+		}
+	}
+
+	private static void Line(StringBuilder code, string text) => code.Append('\t').Append(text).Append(";\n");
+
+	// ---- terminators ----
+
+	private void EmitTerminator(StringBuilder code, IRBlock block, IRBlock? next)
+	{
+		switch (block.Terminator)
+		{
+			case IRJump jump:
+				EmitJump(code, FindTarget(block, jump.Target), next);
+				break;
+
+			case IRBranch branch:
+			{
+				var ifTrue = FindTarget(block, branch.IfTrue);
+				var ifFalse = FindTarget(block, branch.IfFalse);
+				if (IsFallThrough(ifTrue, next) && !IsFallThrough(ifFalse, next))
+				{
+					Line(code, "if (!" + Expr(branch.Condition) + ") goto " + Label(ifFalse));
+				}
+				else
+				{
+					Line(code, "if (" + Strip(Expr(branch.Condition)) + ") goto " + Label(ifTrue));
+					EmitJump(code, ifFalse, next);
+				}
+				break;
+			}
+
+			case IRSwitch jumpTable:
+			{
+				code.Append("\tswitch ((il2x_u32)").Append(Stack(jumpTable.Value)).Append(")\n\t{\n");
+				for (int i = 0; i != jumpTable.Targets.Length; ++i)
+				{
+					code.Append("\t\tcase ").Append(i).Append(": goto ").Append(Label(FindTarget(block, jumpTable.Targets[i]))).Append(";\n");
+				}
+				code.Append("\t\tdefault: goto ").Append(Label(FindTarget(block, jumpTable.Default))).Append(";\n\t}\n");
+				break;
+			}
+
+			case IRReturn result:
+				Line(code, result.Value == null ? "return" : "return " + Strip(As(result.Value, method.ReturnType)));
+				break;
+
+			case IRThrow thrown:
+				Line(code, "il2x_throw(" + Strip(As(thrown.Exception, types.Object)) + ")");
+				break;
+
+			case IRRethrow rethrow:
+				Line(code, "il2x_throw(" + CaughtVariable(rethrow.Handler) + ")");
+				break;
+
+			case IRLeave leave:
+			{
+				var plan = leavePlans[leave];
+				if (plan.Jump != null) EmitJump(code, plan.Jump.Value, next);
+				else code.Append(plan.Code);
+				break;
+			}
+
+			case IREndFinally endFinally:
+				EmitEndFinally(code, endFinally.Handler.Region);
+				break;
+
+			default:
+				throw new CompilationException($"Terminator '{block.Terminator?.GetType().Name}' cannot be emitted as C");
+		}
+	}
+
+	private static bool IsFallThrough(JumpTarget target, IRBlock? next) => target.Stub == null && target.Block == next;
+
+	private void EmitJump(StringBuilder code, JumpTarget target, IRBlock? next)
+	{
+		if (!IsFallThrough(target, next)) Line(code, "goto " + Label(target));
+	}
+
+	private static string BlockLabel(IRBlock block) => "IL_" + block.ILOffset.ToString("x4", CultureInfo.InvariantCulture);
+
+	private string Label(JumpTarget target)
+	{
+		if (target.Stub != null)
+		{
+			if (requestedStubs.Add(target.Stub)) pendingStubs.Enqueue(target.Stub);
+			return "try_" + Number(target.Stub.Id);
+		}
+		referencedBlocks.Add(target.Block);
+		return BlockLabel(target.Block);
+	}
+
+	// ---- exception handling ----
+
+	/// <summary>The block is in the protected part of the region (possibly nested deeper inside it).</summary>
+	private static bool InTry(IRBlock block, IRProtectedRegion region)
+	{
+		var current = block.Region;
+		var handler = block.Handler;
+		while (current != null)
+		{
+			if (current == region) return handler == null;
+			handler = current.ParentHandler;
+			current = current.Parent;
+		}
+		return false;
+	}
+
+	/// <summary>The block is in the given part of the region: a handler, or the protected part when handler is null.</summary>
+	private static bool IsInside(IRBlock block, IRProtectedRegion region, IRHandler? handler)
+	{
+		var current = block.Region;
+		var currentHandler = block.Handler;
+		while (current != null)
+		{
+			if (current == region) return currentHandler == handler;
+			currentHandler = current.ParentHandler;
+			current = current.Parent;
+		}
+		return false;
+	}
+
+	/// <summary>
+	/// Finds where a jump has to go. Protected regions can only be entered through their first block; when the
+	/// jump comes from outside, the outermost region being entered sets up its frame first.
+	/// </summary>
+	private static JumpTarget FindTarget(IRBlock? from, IRBlock to)
+	{
+		IRProtectedRegion? outermost = null;
+		var region = to.Region;
+		var handler = to.Handler;
+		while (region != null)
+		{
+			if (handler == null && region.TryEntry == to && (from == null || !InTry(from, region))) outermost = region;
+			handler = region.ParentHandler;
+			region = region.Parent;
+		}
+		return new JumpTarget(to, outermost);
+	}
+
+	private string ExceptionVariable(string type, string name)
+	{
+		if (declaredExceptionVariables.Add(name)) exceptionVariables.Add(type + " " + name);
+		return name;
+	}
+
+	private string FrameVariable(IRProtectedRegion region) => ExceptionVariable("il2x_exception_frame", "frame" + Number(region.Id));
+	private string PendingVariable(IRProtectedRegion region) => ExceptionVariable("il2x_object*", "pending" + Number(region.Id));
+	private string ContinuationVariable(IRProtectedRegion region) => ExceptionVariable("int", "continuation" + Number(region.Id));
+
+	private string CaughtVariable(IRHandler handler)
+	{
+		return ExceptionVariable("il2x_object*", "caught" + Number(handler.Region.Id) + "_" + Number(handler.Region.Handlers.IndexOf(handler)));
+	}
+
+	/// <summary>Jump to the first block of a handler; the handler runs in the context its region is nested in.</summary>
+	private string HandlerLabel(IRHandler handler) => Label(FindTarget(handler.Region.TryEntry, handler.Entry));
+
+	private void PlanLeaves()
+	{
+		foreach (var block in body.Blocks)
+		{
+			if (block.Terminator is IRLeave leave) leavePlans.Add(leave, PlanLeave(block, leave.Target));
+		}
+	}
+
+	/// <summary>
+	/// A leave pops the frame of every protected part it exits. When it exits a try/finally, the handler runs
+	/// first: the leave stores which continuation to resume and jumps to the handler, and the rest of the leave
+	/// becomes that continuation at the end of the handler.
+	/// </summary>
+	private LeavePlan PlanLeave(IRBlock from, IRBlock to)
+	{
+		StringBuilder? first = null;
+		StringBuilder? current = null;
+
+		var region = from.Region;
+		var handler = from.Handler;
+		while (region != null && !IsInside(to, region, handler))
+		{
+			if (handler == null)
+			{
+				current ??= first = new StringBuilder();
+				Line(current, "IL2X_EXCEPTION_FRAME_POP(" + FrameVariable(region) + ")");
+
+				if (region.Kind == IRRegionKind.Finally)
+				{
+					if (!continuations.TryGetValue(region, out var list)) continuations.Add(region, list = []);
+					Line(current, ContinuationVariable(region) + " = " + Number(list.Count));
+					Line(current, "goto " + HandlerLabel(region.Handlers[0]));
+
+					current = new StringBuilder();
+					list.Add(current);
+				}
+			}
+			else if (handler.CatchType == null)
+			{
+				throw new CompilationException("A finally handler cannot be left with a jump");
+			}
+
+			handler = region.ParentHandler;
+			region = region.Parent;
+		}
+
+		var target = FindTarget(from, to);
+		if (current == null) return new LeavePlan(target, null);
+
+		Line(current, "goto " + Label(target));
+		return new LeavePlan(null, first!.ToString());
+	}
+
+	private void EmitEndFinally(StringBuilder code, IRProtectedRegion region)
+	{
+		string rethrow = "il2x_throw(" + PendingVariable(region) + ")";
+		if (!continuations.TryGetValue(region, out var list) || list.Count == 0)
+		{
+			Line(code, rethrow);
+			return;
+		}
+
+		code.Append("\tswitch (").Append(ContinuationVariable(region)).Append(")\n\t{\n");
+		for (int i = 0; i != list.Count; ++i)
+		{
+			code.Append("\t\tcase ").Append(i).Append(":\n");
+			foreach (string line in list[i].ToString().Split('\n', StringSplitOptions.RemoveEmptyEntries)) code.Append("\t\t").Append(line).Append('\n');
+		}
+		code.Append("\t\tdefault:\n\t\t\t").Append(rethrow).Append(";\n\t}\n");
+	}
+
+	/// <summary>
+	/// Code that enters a protected region: it pushes the frame and marks the point exceptions unwind to.
+	/// When an exception arrives the frame has already been popped; the code after setjmp picks the handler.
+	/// </summary>
+	private void EmitRegionEntry(StringBuilder code, IRProtectedRegion region)
+	{
+		string frame = FrameVariable(region);
+
+		// a region starting at the same block directly inside this one is entered right after
+		var inner = body.Regions.FirstOrDefault(candidate =>
+			candidate.Parent == region && candidate.ParentHandler == null && candidate.TryEntry == region.TryEntry);
+		string start = Label(new JumpTarget(region.TryEntry, inner));
+
+		code.Append("try_").Append(Number(region.Id)).Append(":\n");
+		Line(code, "IL2X_EXCEPTION_FRAME_PUSH(" + frame + ")");
+		Line(code, "if (setjmp(" + frame + ".context) == 0) goto " + start);
+
+		if (region.Kind == IRRegionKind.Catch)
+		{
+			bool catchesEverything = false;
+			foreach (var handler in region.Handlers)
+			{
+				var catchType = handler.CatchType!;
+				// handlers that ignore the exception object ('catch (X)' without a variable) do not need it stored
+				string enter = (handlersUsingException.Contains(handler) ? CaughtVariable(handler) + " = il2x_exception_current; " : "")
+					+ "goto " + HandlerLabel(handler) + ";";
+				if (catchType == types.Object)
+				{
+					code.Append('\t').Append(enter).Append('\n');
+					catchesEverything = true;
+					break;
+				}
+
+				string test = catchType.IsInterface ? "il2x_is_instance_of_interface" : "il2x_is_instance_of_class";
+				code.Append("\tif (").Append(test).Append("(il2x_exception_current, &").Append(names.TypeInfo(catchType)).Append(") != 0) { ")
+					.Append(enter).Append(" }\n");
+			}
+
+			// no handler matched: keep unwinding
+			if (!catchesEverything) Line(code, "il2x_throw(il2x_exception_current)");
+		}
+		else
+		{
+			// finally and fault handlers run, then the exception continues at the end of the handler
+			Line(code, PendingVariable(region) + " = il2x_exception_current");
+			if (region.Kind == IRRegionKind.Finally) Line(code, ContinuationVariable(region) + " = -1");
+			Line(code, "goto " + HandlerLabel(region.Handlers[0]));
+		}
+	}
+
+	// ---- values ----
+
+	/// <summary>The expression converted for storing into a location or passing as an argument of the given type.</summary>
+	private string As(IRExpression value, ResolvedType target)
+	{
+		if (value is IRConstNull && (target.IsObjectReference || target.IsPointerLike)) return "0";
+
+		string text = Expr(value);
+		if (value.Type == target) return text;
+
+		// values of struct types are never converted
+		if (target.Kind == ResolvedTypeKind.Struct || value.Type.Kind == ResolvedTypeKind.Struct) return text;
+
+		// small constants convert to any integer type without a cast
+		if (value is IRConstInt { Value: >= 0 and <= 127 } && target.IsIntegerLike) return text;
+
+		string targetType = names.CType(target);
+		return names.CType(value.Type) == targetType ? text : "((" + targetType + ")" + text + ")";
+	}
+
+	/// <summary>The expression as its evaluation stack type: small and unsigned integers become int32, int64 or native int.</summary>
+	private string Stack(IRExpression value)
+	{
+		var stackType = value.Type.StackType;
+		string text = Expr(value);
+		return value.Type == stackType ? text : "((" + names.CType(stackType) + ")" + text + ")";
+	}
+
+	private static bool IsAddress(ResolvedType type) => type.Kind is ResolvedTypeKind.Pointer or ResolvedTypeKind.ByRef;
+	private static bool IsReferenceOrAddress(ResolvedType type) => type.IsObjectReference || type.IsPointerLike;
+
+	/// <summary>The expression as the signed integer type <paramref name="integerType"/> (Int32, Int64 or IntPtr).</summary>
+	private string Signed(IRExpression value, ResolvedType integerType)
+	{
+		if (IsReferenceOrAddress(value.Type)) return "((" + names.CType(integerType) + ")" + Expr(value) + ")";
+		string text = Stack(value);
+		return value.Type.StackType == integerType ? text : "((" + names.CType(integerType) + ")" + text + ")";
+	}
+
+	/// <summary>The expression as the unsigned integer type of the same width as <paramref name="integerType"/>.</summary>
+	private string Unsigned(IRExpression value, ResolvedType integerType)
+	{
+		return "((" + CNames.UnsignedCType(integerType) + ")" + Signed(value, integerType) + ")";
+	}
+
+	private string Expr(IRExpression expression)
+	{
+		switch (expression)
+		{
+			case IRConstInt constant:
+				return constant.Type.StackType.Kind == ResolvedTypeKind.Int64
+					? CEmitState.Int64Literal(constant.Value)
+					: CEmitState.Int32Literal((int)constant.Value);
+
+			case IRConstFloat constant:
+				return FloatConstant(constant);
+
+			case IRConstNull:
+				return "((il2x_object*)0)";
+
+			case IRConstString constant:
+				return state.Strings.Reference(constant.Value);
+
+			case IRVariableRef reference:
+				return Variable(reference.Variable);
+
+			case IRVariableAddress address:
+				// the qualifier of volatile variables is cast away: it only exists to keep the variable in memory
+				return volatileVariables.Contains(address.Variable)
+					? "((" + names.CType(address.Type) + ")&" + Variable(address.Variable) + ")"
+					: "(&" + Variable(address.Variable) + ")";
+
+			case IRUnary unary:
+				return Unary(unary);
+
+			case IRBinary binary:
+				return Binary(binary);
+
+			case IRCompare compare:
+				return Compare(compare);
+
+			case IRConvert convert:
+				return Convert(convert);
+
+			case IRLoadField load:
+				return FieldAccess(load.Target, load.Field, load.NullCheck);
+
+			case IRFieldAddress address:
+			{
+				// like for the variable itself, the qualifier of a field inside a volatile variable is cast away
+				string location = FieldAccess(address.Target, address.Field, address.NullCheck);
+				return IsInVolatileVariable(address.Target, address.Field.DeclaringType)
+					? "((" + names.CType(address.Type) + ")&" + location + ")"
+					: "(&" + location + ")";
+			}
+
+			case IRLoadStaticField load:
+				return names.StaticField(load.Field);
+
+			case IRStaticFieldAddress address:
+				return "(&" + names.StaticField(address.Field) + ")";
+
+			case IRLoadElement load:
+				return ElementAccess(load.Array, load.Index, load.Type, load.NullCheck, load.BoundsCheck);
+
+			case IRElementAddress address:
+				return "(&" + ElementAccess(address.Array, address.Index, address.ElementType, address.NullCheck, address.BoundsCheck) + ")";
+
+			case IRArrayLength length:
+			{
+				string array = ArrayReference(length.Array);
+				return (length.NullCheck ? "IL2X_NULL_CHECK(" + array + ")" : array) + "->length";
+			}
+
+			case IRNewArray array:
+				return "il2x_new_array(&" + names.TypeInfo(array.Type) + ", " + Signed(array.Length, types.IntPtr) + ")";
+
+			case IRLoadIndirect load:
+				return Dereference(load.Address, load.Type);
+
+			case IRSizeOf size:
+				return "((il2x_i32)sizeof(" + names.CType(size.MeasuredType) + "))";
+
+			case IRCall call:
+				return Call(call);
+
+			case IRAllocateObject allocation:
+				return "((" + names.CType(allocation.Type) + ")il2x_new_object(&" + names.TypeInfo(allocation.Type) + "))";
+
+			case IRFunctionPointer function:
+				return "((il2x_fnptr)" + FunctionName(function.Method) + ")";
+
+			case IRVirtualFunctionPointer function:
+			{
+				string target = Expr(function.Target);
+				if (function.Method.DeclaringType.IsInterface)
+				{
+					return "il2x_interface_methods(" + Strip(As(function.Target, types.Object)) + ", &" + names.TypeInfo(function.Method.DeclaringType)
+						+ ")[" + Number(function.Method.VTableSlot) + "]";
+				}
+				return "IL2X_VTABLE(IL2X_NULL_CHECK(" + target + "))[" + Number(function.Method.VTableSlot) + "]";
+			}
+
+			case IRCastClass cast:
+				return TypeCheck(cast.Value, cast.TargetType, cast.Type, "il2x_cast");
+
+			case IRIsInstance test:
+				return TypeCheck(test.Value, test.TargetType, test.Type, "il2x_is_instance_of");
+
+			case IRBox box:
+				return names.BoxFunction(box.ValueType) + "(" + Strip(As(box.Value, box.ValueType)) + ")";
+
+			case IRUnbox unbox:
+				return "(&((" + names.Boxed(unbox.ValueType) + "*)il2x_unbox(" + Strip(As(unbox.Value, types.Object)) + ", &"
+					+ names.TypeInfo(unbox.ValueType) + "))->value)";
+
+			case IRCaughtException caught:
+			{
+				string variable = CaughtVariable(caught.Handler);
+				string type = names.CType(caught.Type);
+				return type == "il2x_object*" ? variable : "((" + type + ")" + variable + ")";
+			}
+
+			case IRLoadToken token:
+				throw new CompilationException($"Metadata tokens are not supported (typeof and reflection): {token.Description}");
+
+			default:
+				throw new CompilationException($"Expression '{expression.GetType().Name}' cannot be emitted as C");
+		}
+	}
+
+	private static string FloatConstant(IRConstFloat constant)
+	{
+		bool single = constant.Type.Kind == ResolvedTypeKind.Single;
+		string? literal = CEmitState.FloatLiteral(constant.Value, single);
+		if (literal != null) return literal;
+
+		// C89 has no literals for these
+		string value = double.IsNaN(constant.Value) ? "il2x_f64_nan()"
+			: constant.Value > 0 ? "il2x_f64_infinity()" : "(-il2x_f64_infinity())";
+		return single ? "((il2x_f32)" + value + ")" : value;
+	}
+
+	private string Unary(IRUnary unary)
+	{
+		var type = unary.Type;
+		if (type.IsFloatingPoint) return "(-" + Expr(unary.Operand) + ")";
+		if (type.Kind is not (ResolvedTypeKind.Int32 or ResolvedTypeKind.Int64 or ResolvedTypeKind.IntPtr))
+		{
+			throw new CompilationException($"Unary operator on '{type.FullName}' is not supported");
+		}
+
+		if (unary.Op == IRUnaryOp.Not) return "(~" + Signed(unary.Operand, type) + ")";
+
+		// negation as unsigned subtraction: negating the smallest integer is undefined for signed types
+		return "((" + names.CType(type) + ")(0 - " + Unsigned(unary.Operand, type) + "))";
+	}
+
+	private string Binary(IRBinary binary)
+	{
+		var type = binary.Type;
+		var left = binary.Left;
+		var right = binary.Right;
+
+		if (type.IsFloatingPoint)
+		{
+			string a = As(left, type), b = As(right, type);
+			switch (binary.Op)
+			{
+				case IRBinaryOp.Add: return "(" + a + " + " + b + ")";
+				case IRBinaryOp.Subtract: return "(" + a + " - " + b + ")";
+				case IRBinaryOp.Multiply: return "(" + a + " * " + b + ")";
+				case IRBinaryOp.Divide: return "(" + a + " / " + b + ")";
+				case IRBinaryOp.Remainder:
+					return type.Kind == ResolvedTypeKind.Single ? "((il2x_f32)il2x_rem_f64(" + a + ", " + b + "))" : "il2x_rem_f64(" + a + ", " + b + ")";
+				default: throw new CompilationException($"Operator '{binary.Op}' is not defined for floating point values");
+			}
+		}
+
+		if (IsAddress(type))
+		{
+			// address arithmetic counts in bytes
+			string pointerType = names.CType(type);
+			bool leftIsAddress = IsAddress(left.Type), rightIsAddress = IsAddress(right.Type);
+			if (binary.Op == IRBinaryOp.Add && leftIsAddress != rightIsAddress)
+			{
+				var address = leftIsAddress ? left : right;
+				var offset = leftIsAddress ? right : left;
+				return "((" + pointerType + ")((il2x_u8*)" + Expr(address) + " + " + Signed(offset, types.IntPtr) + "))";
+			}
+			if (binary.Op == IRBinaryOp.Subtract && leftIsAddress && !rightIsAddress)
+			{
+				return "((" + pointerType + ")((il2x_u8*)" + Expr(left) + " - " + Signed(right, types.IntPtr) + "))";
+			}
+			return "((" + pointerType + ")" + IntegerBinary(binary, types.IntPtr) + ")";
+		}
+
+		if (type.Kind is ResolvedTypeKind.Int32 or ResolvedTypeKind.Int64 or ResolvedTypeKind.IntPtr)
+		{
+			if (binary.Op == IRBinaryOp.Subtract && IsAddress(left.Type) && IsAddress(right.Type))
+			{
+				return "((" + names.CType(type) + ")((il2x_u8*)" + Expr(left) + " - (il2x_u8*)" + Expr(right) + "))";
+			}
+			return IntegerBinary(binary, type);
+		}
+
+		throw new CompilationException($"Arithmetic on '{type.FullName}' is not supported");
+	}
+
+	private string IntegerBinary(IRBinary binary, ResolvedType type)
+	{
+		string resultType = names.CType(type);
+		var left = binary.Left;
+		var right = binary.Right;
+
+		switch (binary.Op)
+		{
+			// unsigned arithmetic wraps around, which is what IL asks for
+			case IRBinaryOp.Add: return "((" + resultType + ")(" + Unsigned(left, type) + " + " + Unsigned(right, type) + "))";
+			case IRBinaryOp.Subtract: return "((" + resultType + ")(" + Unsigned(left, type) + " - " + Unsigned(right, type) + "))";
+			case IRBinaryOp.Multiply: return "((" + resultType + ")(" + Unsigned(left, type) + " * " + Unsigned(right, type) + "))";
+
+			// division goes through the runtime: it throws on zero and on overflow
+			case IRBinaryOp.Divide: return Divide("div", signed: true);
+			case IRBinaryOp.Remainder: return Divide("rem", signed: true);
+			case IRBinaryOp.DivideUnsigned: return Divide("div", signed: false);
+			case IRBinaryOp.RemainderUnsigned: return Divide("rem", signed: false);
+
+			case IRBinaryOp.And: return "(" + Signed(left, type) + " & " + Signed(right, type) + ")";
+			case IRBinaryOp.Or: return "(" + Signed(left, type) + " | " + Signed(right, type) + ")";
+			case IRBinaryOp.Xor: return "(" + Signed(left, type) + " ^ " + Signed(right, type) + ")";
+
+			case IRBinaryOp.ShiftLeft: return "((" + resultType + ")(" + Unsigned(left, type) + " << " + ShiftCount(right, type) + "))";
+			case IRBinaryOp.ShiftRight: return "(" + Signed(left, type) + " >> " + ShiftCount(right, type) + ")";
+			case IRBinaryOp.ShiftRightUnsigned: return "((" + resultType + ")(" + Unsigned(left, type) + " >> " + ShiftCount(right, type) + "))";
+
+			default: throw new CompilationException($"Operator '{binary.Op}' cannot be emitted as C");
+		}
+
+		string Divide(string operation, bool signed)
+		{
+			// native int uses the 64 bit helpers, which are at least as wide
+			string width = type.Kind == ResolvedTypeKind.Int32 ? "32" : "64";
+			string a = signed ? Signed(left, type) : Unsigned(left, type);
+			string b = signed ? Signed(right, type) : Unsigned(right, type);
+			string call = "il2x_" + operation + (signed ? "_i" : "_u") + width + "(" + Strip(a) + ", " + Strip(b) + ")";
+
+			bool exactType = signed && type.Kind != ResolvedTypeKind.IntPtr;
+			return exactType ? call : "((" + resultType + ")" + call + ")";
+		}
+	}
+
+	/// <summary>Shifting by the width of the type or more is undefined in C, so the count is masked unless it is a constant in range.</summary>
+	private string ShiftCount(IRExpression count, ResolvedType type)
+	{
+		int bits = type.Kind switch
+		{
+			ResolvedTypeKind.Int32 => 32,
+			ResolvedTypeKind.Int64 => 64,
+			_ => 0 // native int: only known to the C compiler
+		};
+		int knownBits = bits == 0 ? 32 : bits;
+
+		if (count is IRConstInt constant && constant.Value >= 0 && constant.Value < knownBits) return Number((int)constant.Value);
+
+		// C# compilers already emit 'count & 31'; no need to mask twice
+		if (count is IRBinary { Op: IRBinaryOp.And, Right: IRConstInt mask } && mask.Value >= 0 && mask.Value < knownBits)
+		{
+			return "(int)" + Stack(count);
+		}
+
+		string maskText = bits != 0 ? Number(bits - 1) : "(int)(sizeof(il2x_native_int) * 8 - 1)";
+		return "((int)" + Stack(count) + " & " + maskText + ")";
+	}
+
+	private string Compare(IRCompare compare)
+	{
+		var left = compare.Left;
+		var right = compare.Right;
+		var leftType = left.Type.StackType;
+		var rightType = right.Type.StackType;
+
+		string op = compare.Op switch
+		{
+			IRCompareOp.Equal => "==",
+			IRCompareOp.NotEqual => "!=",
+			IRCompareOp.Less => "<",
+			IRCompareOp.LessOrEqual => "<=",
+			IRCompareOp.Greater => ">",
+			_ => ">="
+		};
+		bool isEquality = compare.Op is IRCompareOp.Equal or IRCompareOp.NotEqual;
+
+		if (leftType.IsFloatingPoint || rightType.IsFloatingPoint)
+		{
+			string a = Expr(left), b = Expr(right);
+			if (!compare.Unsigned || isEquality) return "(" + a + " " + op + " " + b + ")";
+
+			// unordered comparison: also true when an operand is NaN, which is the negation of the opposite comparison
+			string opposite = compare.Op switch
+			{
+				IRCompareOp.Less => ">=",
+				IRCompareOp.LessOrEqual => ">",
+				IRCompareOp.Greater => "<=",
+				_ => "<"
+			};
+			return "(!(" + a + " " + opposite + " " + b + "))";
+		}
+
+		bool leftIsReference = IsReferenceOrAddress(leftType), rightIsReference = IsReferenceOrAddress(rightType);
+		if (leftIsReference || rightIsReference)
+		{
+			bool hasFunction = leftType.Kind == ResolvedTypeKind.FunctionPointer || rightType.Kind == ResolvedTypeKind.FunctionPointer;
+			if (isEquality && hasFunction)
+			{
+				return "(" + Strip(As(left, types.FunctionPointer)) + " " + op + " " + Strip(As(right, types.FunctionPointer)) + ")";
+			}
+			if (isEquality && (leftIsReference || left is IRConstNull) && (rightIsReference || right is IRConstNull))
+			{
+				return "(" + Pointer(left) + " " + op + " " + Pointer(right) + ")";
+			}
+
+			// 'x > null' is how IL spells 'x != null'
+			if (compare is { Op: IRCompareOp.Greater, Unsigned: true } && right is IRConstNull) return "(" + Expr(left) + " != 0)";
+
+			// anything else compares addresses as unsigned integers
+			return "(" + Unsigned(left, types.IntPtr) + " " + op + " " + Unsigned(right, types.IntPtr) + ")";
+		}
+
+		var common = leftType.Kind == ResolvedTypeKind.Int64 || rightType.Kind == ResolvedTypeKind.Int64 ? types.Int64
+			: leftType.Kind == ResolvedTypeKind.IntPtr || rightType.Kind == ResolvedTypeKind.IntPtr ? types.IntPtr
+			: types.Int32;
+		return compare.Unsigned
+			? "(" + Unsigned(left, common) + " " + op + " " + Unsigned(right, common) + ")"
+			: "(" + Signed(left, common) + " " + op + " " + Signed(right, common) + ")";
+
+		string Pointer(IRExpression value) => value is IRConstNull ? "0" : "(void*)" + Expr(value);
+	}
+
+	private string Convert(IRConvert convert)
+	{
+		var target = convert.Type;
+		var source = convert.Operand;
+		string targetType = names.CType(target);
+
+		// addresses convert through native int
+		var sourceType = IsReferenceOrAddress(source.Type) ? types.IntPtr : source.Type.StackType;
+		string value = IsReferenceOrAddress(source.Type) ? "((il2x_native_int)" + Expr(source) + ")" : Stack(source);
+
+		if (target.IsFloatingPoint)
+		{
+			if (sourceType.IsFloatingPoint) return sourceType == target ? value : "((" + targetType + ")" + value + ")";
+			return convert.SourceUnsigned
+				? "((" + targetType + ")(" + CNames.UnsignedCType(sourceType) + ")" + value + ")"
+				: "((" + targetType + ")" + value + ")";
+		}
+
+		if (sourceType.IsFloatingPoint)
+		{
+			// Deviation from .NET: converting a value that does not fit is undefined in C (.NET saturates).
+			bool small = target.Kind is ResolvedTypeKind.Boolean or ResolvedTypeKind.Char or ResolvedTypeKind.SByte or ResolvedTypeKind.Byte
+				or ResolvedTypeKind.Int16 or ResolvedTypeKind.UInt16;
+			return small ? "((" + targetType + ")(il2x_i32)" + value + ")" : "((" + targetType + ")" + value + ")";
+		}
+
+		// converting to an unsigned type zero extends, so the source is made unsigned first
+		bool unsignedTarget = target.Kind is ResolvedTypeKind.Boolean or ResolvedTypeKind.Char or ResolvedTypeKind.Byte or ResolvedTypeKind.UInt16
+			or ResolvedTypeKind.UInt32 or ResolvedTypeKind.UInt64 or ResolvedTypeKind.UIntPtr;
+		if (unsignedTarget)
+		{
+			string unsignedSource = CNames.UnsignedCType(sourceType);
+			return unsignedSource == targetType
+				? "((" + targetType + ")" + value + ")"
+				: "((" + targetType + ")(" + unsignedSource + ")" + value + ")";
+		}
+		return "((" + targetType + ")" + value + ")";
+	}
+
+	// ---- memory ----
+
+	private string FieldAccess(IRExpression target, ResolvedField field, bool nullCheck)
+	{
+		var declaringType = field.DeclaringType;
+		string name = names.Field(field);
+
+		// field of a struct held in a variable or produced as a value
+		if (target is IRVariableAddress address && address.Variable.Type == declaringType) return Variable(address.Variable) + "." + name;
+		if (target.Type == declaringType && declaringType.IsValueType) return Expr(target) + "." + name;
+
+		string pointerType = declaringType.IsValueType ? names.CType(declaringType) + "*" : names.CType(declaringType);
+		string pointer = Expr(target);
+		if (nullCheck) pointer = "IL2X_NULL_CHECK(" + pointer + ")";
+		if (names.CType(target.Type) != pointerType) pointer = "((" + pointerType + ")" + pointer + ")";
+		return pointer + "->" + name;
+	}
+
+	/// <summary>
+	/// Whether <see cref="FieldAccess"/> for a field of <paramref name="declaringType"/> names storage inside a
+	/// volatile variable (directly, or through fields of nested structs) instead of going through a pointer.
+	/// </summary>
+	private bool IsInVolatileVariable(IRExpression target, ResolvedType declaringType)
+	{
+		if (target is IRVariableAddress address) return address.Variable.Type == declaringType && volatileVariables.Contains(address.Variable);
+		if (target.Type != declaringType || !declaringType.IsValueType) return false;
+
+		return target switch
+		{
+			IRVariableRef reference => volatileVariables.Contains(reference.Variable),
+			IRLoadField load => IsInVolatileVariable(load.Target, load.Field.DeclaringType),
+			_ => false
+		};
+	}
+
+	/// <summary>The array as il2x_array*.</summary>
+	private string ArrayReference(IRExpression array)
+	{
+		string text = Expr(array);
+		return names.CType(array.Type) == "il2x_array*" ? text : "((il2x_array*)" + text + ")";
+	}
+
+	private string ElementAccess(IRExpression array, IRExpression index, ResolvedType elementType, bool nullCheck, bool boundsCheck)
+	{
+		string arrayText = ArrayReference(array);
+		string indexText = Stack(index);
+
+		if (boundsCheck)
+		{
+			indexText = (nullCheck ? "IL2X_ARRAY_NULL_INDEX_CHECK(" : "IL2X_ARRAY_INDEX_CHECK(") + arrayText + ", " + indexText + ")";
+		}
+		else if (nullCheck)
+		{
+			arrayText = "IL2X_NULL_CHECK(" + arrayText + ")";
+		}
+		return "IL2X_ARRAY_DATA(" + names.CType(elementType) + ", " + arrayText + ")[" + Strip(indexText) + "]";
+	}
+
+	/// <summary>The location of type <paramref name="type"/> an address points to.</summary>
+	private string Dereference(IRExpression address, ResolvedType type)
+	{
+		if (address is IRVariableAddress variable && variable.Variable.Type == type) return Variable(variable.Variable);
+
+		string pointerType = names.CType(type) + "*";
+		string pointer = Expr(address);
+		return names.CType(address.Type) == pointerType ? "(*" + pointer + ")" : "(*(" + pointerType + ")" + pointer + ")";
+	}
+
+	// ---- calls ----
+
+	/// <summary>Name of the C function to call for a method.</summary>
+	private string FunctionName(ResolvedMethod target)
+	{
+		var native = target.GetNativeExtern(NativeTarget.C);
+		if (native != null)
+		{
+			state.UseNativeHeader(native.Header);
+			return native.Name;
+		}
+		if (target.IntrinsicName == RuntimeIntrinsics.StringAllocate)
+		{
+			state.UsesStrings = true;
+			return CStringTable.AllocateFunction;
+		}
+		if (!CEmitState.HasFunction(target))
+		{
+			throw new CompilationException($"'{target.FullName}' has no body and is not mapped to a C function with [NativeExtern]");
+		}
+		return names.Method(target);
+	}
+
+	private string Call(IRCall call, bool resultUsed = true)
+	{
+		var target = call.Method;
+		var arguments = call.Operands;
+		var native = call.Kind == IRCallKind.Direct ? target.GetNativeExtern(NativeTarget.C) : null;
+		if (native != null && !target.IsStatic) throw new CompilationException($"[NativeExtern] methods must be static: {target.FullName}");
+
+		var builder = new StringBuilder();
+		int first = 0;
+
+		if (!target.IsStatic)
+		{
+			first = 1;
+			var receiver = arguments[0];
+			string receiverText = Expr(receiver);
+
+			switch (call.Kind)
+			{
+				case IRCallKind.Direct:
+				{
+					builder.Append(FunctionName(target)).Append('(');
+					string receiverType = names.CType(target.ThisType!);
+					string text = call.NullCheck ? "IL2X_NULL_CHECK(" + receiverText + ")" : receiverText;
+					builder.Append(names.CType(receiver.Type) != receiverType ? "(" + receiverType + ")" + text : Strip(text));
+					break;
+				}
+
+				case IRCallKind.Virtual:
+				{
+					// every implementation of a slot takes its own class as receiver; all object pointers are passed alike
+					string receiverType = names.CType(target.DeclaringType);
+					string table = "IL2X_VTABLE(" + (call.NullCheck ? "IL2X_NULL_CHECK(" + receiverText + ")" : receiverText) + ")";
+					builder.Append("((").Append(state.FunctionPointerType(target, receiverType)).Append(')').Append(table)
+						.Append('[').Append(Number(target.VTableSlot)).Append("])(").Append(Strip(As(receiver, target.DeclaringType)));
+					break;
+				}
+
+				default:
+				{
+					// il2x_interface_methods throws NullReferenceException for a null receiver
+					string receiverObject = Strip(As(receiver, types.Object));
+					builder.Append("((").Append(state.FunctionPointerType(target, "il2x_object*")).Append(")il2x_interface_methods(")
+						.Append(receiverObject).Append(", &").Append(names.TypeInfo(target.DeclaringType)).Append(")[")
+						.Append(Number(target.VTableSlot)).Append("])(").Append(receiverObject);
+					break;
+				}
+			}
+		}
+		else
+		{
+			builder.Append(FunctionName(target)).Append('(');
+		}
+
+		for (int i = first; i != arguments.Length; ++i)
+		{
+			if (i != 0) builder.Append(", ");
+			var parameterType = target.ParameterTypes[i - first];
+
+			// the declared parameter types of native functions are unknown; void* converts to any object pointer
+			if (native != null && IsAddress(parameterType)) builder.Append("(void*)").Append(Expr(arguments[i]));
+			else builder.Append(Strip(As(arguments[i], parameterType)));
+		}
+		builder.Append(')');
+
+		// native functions may declare another return type than the managed signature (const char*, size_t, ...)
+		bool castResult = resultUsed && native != null && target.ReturnType.Kind is not (ResolvedTypeKind.Void or ResolvedTypeKind.Struct);
+		return castResult ? "((" + names.CType(target.ReturnType) + ")" + builder + ")" : builder.ToString();
+	}
+
+	private string TypeCheck(IRExpression value, ResolvedType targetType, ResolvedType resultType, string function)
+	{
+		string text = Strip(As(value, types.Object));
+		string result;
+
+		if (targetType == types.Object)
+		{
+			result = As(value, types.Object);
+		}
+		else
+		{
+			// Deviation from .NET: arrays are matched by their exact type (no array covariance) and
+			// generic interface variance is not taken into account.
+			string kind = targetType.IsInterface ? "_interface"
+				: targetType.IsArray || targetType.IsValueType || targetType.IsEffectivelySealed ? "_exact"
+				: targetType.Kind == ResolvedTypeKind.Class ? "_class"
+				: throw new CompilationException($"Cannot test for type '{targetType.FullName}'");
+			result = function + kind + "(" + text + ", &" + names.TypeInfo(targetType) + ")";
+		}
+
+		string type = names.CType(resultType);
+		return type == "il2x_object*" ? result : "((" + type + ")" + result + ")";
+	}
+
+	// ---- constant data ----
+
+	/// <summary>
+	/// Writes the data of an array initializer as a typed constant table, so it is correct on big endian targets too.
+	/// Returns the name of the table.
+	/// </summary>
+	private string EmitData(byte[] data, ResolvedType? elementType)
+	{
+		string name = state.NewDataName();
+		var kind = elementType?.Kind ?? ResolvedTypeKind.Byte;
+		if (kind == ResolvedTypeKind.Enum) kind = elementType!.ElementType!.Kind;
+
+		int size = kind switch
+		{
+			ResolvedTypeKind.Boolean or ResolvedTypeKind.SByte or ResolvedTypeKind.Byte => 1,
+			ResolvedTypeKind.Char or ResolvedTypeKind.Int16 or ResolvedTypeKind.UInt16 => 2,
+			ResolvedTypeKind.Int32 or ResolvedTypeKind.UInt32 or ResolvedTypeKind.Single => 4,
+			ResolvedTypeKind.Int64 or ResolvedTypeKind.UInt64 or ResolvedTypeKind.Double => 8,
+			_ => 0
+		};
+
+		var values = new List<string>();
+		if (size != 0 && data.Length % size == 0)
+		{
+			for (int offset = 0; offset < data.Length; offset += size)
+			{
+				var bytes = data.AsSpan(offset, size);
+				string? value = kind switch
+				{
+					ResolvedTypeKind.Boolean or ResolvedTypeKind.Byte => Number(bytes[0]),
+					ResolvedTypeKind.SByte => CEmitState.Int32Literal((sbyte)bytes[0]),
+					ResolvedTypeKind.Char or ResolvedTypeKind.UInt16 => Number(BinaryPrimitives.ReadUInt16LittleEndian(bytes)),
+					ResolvedTypeKind.Int16 => CEmitState.Int32Literal(BinaryPrimitives.ReadInt16LittleEndian(bytes)),
+					ResolvedTypeKind.Int32 => CEmitState.Int32Literal(BinaryPrimitives.ReadInt32LittleEndian(bytes)),
+					ResolvedTypeKind.UInt32 => BinaryPrimitives.ReadUInt32LittleEndian(bytes).ToString(CultureInfo.InvariantCulture) + "U",
+					ResolvedTypeKind.Int64 => CEmitState.Int64Literal(BinaryPrimitives.ReadInt64LittleEndian(bytes)),
+					ResolvedTypeKind.UInt64 => "IL2X_U64_C(" + BinaryPrimitives.ReadUInt64LittleEndian(bytes).ToString(CultureInfo.InvariantCulture) + ")",
+					ResolvedTypeKind.Single => CEmitState.FloatLiteral(BinaryPrimitives.ReadSingleLittleEndian(bytes), single: true),
+					_ => CEmitState.FloatLiteral(BinaryPrimitives.ReadDoubleLittleEndian(bytes), single: false)
+				};
+				if (value == null)
+				{
+					values.Clear();
+					break;
+				}
+				values.Add(value);
+			}
+		}
+
+		string type;
+		if (values.Count != 0)
+		{
+			type = names.CType(types.GetPrimitiveType(kind));
+		}
+		else
+		{
+			// unknown element type, or values without a C literal: raw bytes in the little endian layout of IL
+			type = "il2x_u8";
+			foreach (byte b in data) values.Add(Number(b));
+		}
+
+		prelude.Append("static const ").Append(type).Append(' ').Append(name).Append('[').Append(values.Count).Append("] =\n{");
+		for (int i = 0; i != values.Count; ++i)
+		{
+			prelude.Append(i % 16 == 0 ? "\n\t" : " ").Append(values[i]);
+			if (i + 1 != values.Count) prelude.Append(',');
+		}
+		prelude.Append("\n};\n\n");
+		return name;
+	}
+
+	// ---- text helpers ----
+
+	private static string Number(int value) => value.ToString(CultureInfo.InvariantCulture);
+
+	/// <summary>Removes one pair of parentheses that encloses the whole expression.</summary>
+	private static string Strip(string text)
+	{
+		if (text.Length < 2 || text[0] != '(' || text[^1] != ')') return text;
+
+		int depth = 0;
+		for (int i = 0; i != text.Length - 1; ++i)
+		{
+			if (text[i] == '(') ++depth;
+			else if (text[i] == ')' && --depth == 0) return text;
+		}
+		return text[1..^1];
+	}
+}

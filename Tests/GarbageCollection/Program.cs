@@ -1,0 +1,130 @@
+using System;
+using System.Collections.Generic;
+
+// Garbage collection: lots of short lived objects while live data, reachable in different ways, must survive.
+internal sealed class Node
+{
+	public int Value;
+	public Node? Next;
+	public int[]? Payload;
+}
+
+internal struct Slot
+{
+	public long Id;
+	public string? Name;
+	public Node? Node;
+}
+
+internal static class Program
+{
+	private static Node? s_list;
+	private static readonly List<string> s_names = new List<string>();
+	private static Slot[] s_slots = new Slot[16];
+	private static object? s_boxed;
+
+	private static Node BuildList(int length, int payloadSize)
+	{
+		Node? head = null;
+		for (int i = 0; i < length; ++i)
+		{
+			Node node = new Node { Value = i, Next = head };
+			if (payloadSize != 0)
+			{
+				node.Payload = new int[payloadSize];
+				node.Payload[payloadSize - 1] = i;
+			}
+			head = node;
+		}
+		return head!;
+	}
+
+	private static long Checksum(Node? node)
+	{
+		long sum = 0;
+		for (; node != null; node = node.Next)
+		{
+			sum += node.Value;
+			if (node.Payload != null) sum += node.Payload[node.Payload.Length - 1];
+		}
+		return sum;
+	}
+
+	private static int Churn(int rounds)
+	{
+		// every round drops the previous list: about 100 MB of garbage in total
+		int survivors = 0;
+		for (int round = 0; round < rounds; ++round)
+		{
+			Node list = BuildList(1000, 20);
+			string text = "round " + round.ToString();
+			if (Checksum(list) == 999000 && text.Length >= 7) ++survivors;
+		}
+		return survivors;
+	}
+
+	private static int Main()
+	{
+		// live data reachable from static fields, through arrays of structs, lists and boxes
+		s_list = BuildList(2000, 8);
+		for (int i = 0; i < 100; ++i) s_names.Add("name " + i.ToString());
+		for (int i = 0; i < s_slots.Length; ++i)
+		{
+			s_slots[i].Id = i * 1000000007L;
+			s_slots[i].Name = "slot " + i.ToString();
+			s_slots[i].Node = BuildList(i + 1, 4);
+		}
+		s_boxed = 123456789L;
+
+		// live data reachable only from locals of this frame
+		Node local = BuildList(500, 0);
+		string[] words = new string[50];
+		for (int i = 0; i < words.Length; ++i) words[i] = new string((char)('a' + i % 26), i + 1);
+		int[][] jagged = new int[32][];
+		for (int i = 0; i < jagged.Length; ++i)
+		{
+			jagged[i] = new int[i * 10 + 1];
+			jagged[i][i * 10] = i;
+		}
+
+		Console.WriteLine(Churn(700));
+		GC.Collect();
+		Console.WriteLine(Churn(700));
+		GC.Collect();
+
+		// everything that was live is still intact
+		Console.WriteLine(Checksum(s_list));
+		Console.WriteLine(s_names.Count);
+		Console.WriteLine(s_names[99]);
+		long slots = 0;
+		for (int i = 0; i < s_slots.Length; ++i) slots += s_slots[i].Id % 1000 + s_slots[i].Name!.Length + Checksum(s_slots[i].Node);
+		Console.WriteLine(slots);
+		Console.WriteLine((long)s_boxed);
+		Console.WriteLine(Checksum(local));
+		int letters = 0;
+		for (int i = 0; i < words.Length; ++i) letters += words[i].Length + words[i][i] - 'a';
+		Console.WriteLine(letters);
+		int diagonal = 0;
+		for (int i = 0; i < jagged.Length; ++i) diagonal += jagged[i][i * 10] + jagged[i].Length;
+		Console.WriteLine(diagonal);
+
+		// growing structures that are rebuilt while older versions become garbage
+		List<int[]> blocks = new List<int[]>();
+		for (int i = 0; i < 2000; ++i)
+		{
+			blocks.Add(new int[64]);
+			blocks[blocks.Count - 1][63] = i;
+			if (blocks.Count == 200)
+			{
+				int kept = blocks[199][63];
+				blocks = new List<int[]>();
+				blocks.Add(new int[64]);
+				blocks[0][63] = kept;
+			}
+		}
+		Console.WriteLine(blocks.Count);
+		Console.WriteLine(blocks[0][63]);
+
+		return 0;
+	}
+}

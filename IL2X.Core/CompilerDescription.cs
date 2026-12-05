@@ -1,0 +1,64 @@
+using IL2X.Core.Emitters;
+
+namespace IL2X.Core;
+
+/// <summary>
+/// Everything the compiler needs for one publish run: the input, options shared by every emit target
+/// and one <see cref="TargetDescription"/> per target to emit. Targets are emitted one after the other.
+/// </summary>
+public sealed class CompilerDescription
+{
+	/// <summary>Assembly containing the program entry point.</summary>
+	public required string InputAssemblyPath { get; init; }
+
+	/// <summary>
+	/// Path of IL2X.CoreLib.dll. When null the copy next to the input assembly is used,
+	/// falling back to the one shipped next to the compiler.
+	/// </summary>
+	public string? CoreLibPath { get; init; }
+
+	/// <summary>Additional directories searched for referenced assemblies.</summary>
+	public List<string> ReferenceSearchPaths { get; } = [];
+
+	/// <summary>Root output directory; each target writes into its own sub directory unless it overrides it.</summary>
+	public required string OutputDirectory { get; init; }
+
+	/// <summary>Directory holding third party native libraries (3rdParty). Located automatically when null.</summary>
+	public string? ThirdPartyDirectory { get; init; }
+
+	public OptimizationDescription Optimization { get; } = new();
+
+	public List<TargetDescription> Targets { get; } = [];
+}
+
+/// <summary>Options applied to the shared IL pipeline, independent of the emit target and of project settings.</summary>
+public sealed class OptimizationDescription
+{
+	/// <summary>Run the IL optimizer before emitting. Turning it off is only useful to debug the compiler.</summary>
+	public bool OptimizeIL { get; set; } = true;
+
+	/// <summary>Do not check array indices. Out of range accesses become undefined behaviour.</summary>
+	public bool RemoveBoundsChecks { get; set; }
+
+	/// <summary>Do not check references for null. Null dereferences become undefined behaviour.</summary>
+	public bool RemoveNullChecks { get; set; }
+
+	/// <summary>
+	/// Never zero method locals, even when a method asks for it (.locals init).
+	/// Applies to every assembly regardless of how it was compiled.
+	/// </summary>
+	public bool DisableStackNulling { get; set; }
+}
+
+/// <summary>Base of the per target option sets (C, later Java, JS, ...).</summary>
+public abstract class TargetDescription
+{
+	/// <summary>Short name of the target, also the default output sub directory.</summary>
+	public abstract string TargetName { get; }
+
+	/// <summary>Output directory for this target; relative paths are relative to <see cref="CompilerDescription.OutputDirectory"/>.</summary>
+	public string? OutputDirectory { get; set; }
+
+	/// <summary>Creates the emitter that understands this description.</summary>
+	public abstract IEmitter CreateEmitter();
+}

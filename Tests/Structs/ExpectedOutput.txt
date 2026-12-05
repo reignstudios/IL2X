@@ -1,0 +1,52 @@
+a.X: 3
+b.X: 10
+length: 25
+(6, 8)
+(16, 12)
+(-6, -8)
+False
+True
+True
+after copy: 6
+after ref: 1000
+in: 1008
+x: 10
+y: 4
+x: 4
+y: 10
+(8, 1000)
+numbers[1]: -1
+numbers[3]: 107
+area: 50
+area: 200
+tag: 5
+(-8, -1000)
+holder area: 100
+local area: 200
+(24, 51)
+(7, 8)
+$1300
+default: 0
+-4999999803
+211
+True
+False
+True
+False
+True
+some: 5
+or default: 9
+sum: 12
+sum: -1
+True
+False
+True
+color: 10
+True
+other: 2
+False
+True
+access: 2
+inverted: 253
+4294967297
+True

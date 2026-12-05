@@ -1,0 +1,533 @@
+using IL2X.Core.TypeSystem;
+
+namespace IL2X.Core.IR;
+
+/// <summary>What evaluating a node can observe or change, used to decide whether evaluation order may be changed.</summary>
+[Flags]
+public enum IREffects
+{
+	None = 0,
+	ReadsMemory = 1,
+	WritesMemory = 2,
+	MayThrow = 4,
+	All = ReadsMemory | WritesMemory | MayThrow
+}
+
+/// <summary>Base of everything in a method body: expressions, statements and terminators.</summary>
+public abstract class IRNode
+{
+	private static readonly IRExpression[] noOperands = [];
+
+	/// <summary>Sub expressions in the order IL evaluates them.</summary>
+	public IRExpression[] Operands = noOperands;
+
+	/// <summary>Effects of the node itself once its operands have been evaluated.</summary>
+	public virtual IREffects Effects => IREffects.None;
+
+	/// <summary>
+	/// Effects of checks the node performs on its operands (null checks, table lookups).
+	/// IL performs them after all operands are evaluated; emitted code may interleave them with operand
+	/// evaluation, so operands that conflict with these effects must stay in their own statement.
+	/// </summary>
+	public virtual IREffects OperandCheckEffects => IREffects.None;
+
+	/// <summary>
+	/// The operand is evaluated more than once by emitted code (checks are macros in C),
+	/// so only variables and constants may appear in that position.
+	/// </summary>
+	public virtual bool RequiresSimpleOperand(int index) => false;
+
+	public IEnumerable<IRNode> SelfAndDescendants()
+	{
+		yield return this;
+		foreach (var operand in Operands)
+		{
+			foreach (var node in operand.SelfAndDescendants()) yield return node;
+		}
+	}
+}
+
+public abstract class IRExpression : IRNode
+{
+	protected IRExpression(ResolvedType type)
+	{
+		Type = type;
+	}
+
+	/// <summary>Type of the value the expression produces.</summary>
+	public ResolvedType Type { get; set; }
+
+	/// <summary>A variable or constant: free of side effects and safe to evaluate any number of times.</summary>
+	public virtual bool IsSimple => false;
+}
+
+// ---- constants ----
+
+public sealed class IRConstInt : IRExpression
+{
+	public IRConstInt(long value, ResolvedType type) : base(type)
+	{
+		Value = value;
+	}
+
+	public long Value { get; }
+	public override bool IsSimple => true;
+}
+
+public sealed class IRConstFloat : IRExpression
+{
+	public IRConstFloat(double value, ResolvedType type) : base(type)
+	{
+		Value = value;
+	}
+
+	public double Value { get; }
+	public override bool IsSimple => true;
+}
+
+public sealed class IRConstNull : IRExpression
+{
+	public IRConstNull(ResolvedType type) : base(type) { }
+	public override bool IsSimple => true;
+}
+
+public sealed class IRConstString : IRExpression
+{
+	public IRConstString(string value, ResolvedType type) : base(type)
+	{
+		Value = value;
+	}
+
+	public string Value { get; }
+	public override bool IsSimple => true;
+}
+
+/// <summary>
+/// A metadata token (ldtoken). Only field tokens consumed by array initialization are supported;
+/// any token that survives lowering is reported as an error.
+/// </summary>
+public sealed class IRLoadToken : IRExpression
+{
+	public IRLoadToken(ResolvedType type, string description) : base(type)
+	{
+		Description = description;
+	}
+
+	public ResolvedField? Field { get; init; }
+	public string Description { get; }
+	public override bool IsSimple => true;
+}
+
+// ---- variables ----
+
+public sealed class IRVariableRef : IRExpression
+{
+	public IRVariableRef(IRVariable variable) : base(variable.Type)
+	{
+		Variable = variable;
+	}
+
+	public IRVariable Variable { get; }
+	public override bool IsSimple => true;
+	public override IREffects Effects => Variable.IsAddressTaken ? IREffects.ReadsMemory : IREffects.None;
+}
+
+public sealed class IRVariableAddress : IRExpression
+{
+	public IRVariableAddress(IRVariable variable, ResolvedType type) : base(type)
+	{
+		Variable = variable;
+	}
+
+	public IRVariable Variable { get; }
+	public override bool IsSimple => true;
+}
+
+// ---- operators ----
+
+public enum IRUnaryOp
+{
+	Negate,
+	Not
+}
+
+public sealed class IRUnary : IRExpression
+{
+	public IRUnary(IRUnaryOp op, IRExpression operand) : base(operand.Type.StackType)
+	{
+		Op = op;
+		Operands = [operand];
+	}
+
+	public IRUnaryOp Op { get; }
+	public IRExpression Operand => Operands[0];
+}
+
+public enum IRBinaryOp
+{
+	Add,
+	Subtract,
+	Multiply,
+	Divide,
+	DivideUnsigned,
+	Remainder,
+	RemainderUnsigned,
+	And,
+	Or,
+	Xor,
+	ShiftLeft,
+	ShiftRight,
+	ShiftRightUnsigned
+}
+
+public sealed class IRBinary : IRExpression
+{
+	public IRBinary(IRBinaryOp op, IRExpression left, IRExpression right, ResolvedType type) : base(type)
+	{
+		Op = op;
+		Operands = [left, right];
+	}
+
+	public IRBinaryOp Op { get; }
+	public IRExpression Left => Operands[0];
+	public IRExpression Right => Operands[1];
+
+	public bool IsDivision => Op is IRBinaryOp.Divide or IRBinaryOp.DivideUnsigned or IRBinaryOp.Remainder or IRBinaryOp.RemainderUnsigned;
+
+	// integer division throws on a zero divisor and on overflow
+	public override IREffects Effects => IsDivision && !Type.IsFloatingPoint ? IREffects.MayThrow : IREffects.None;
+}
+
+public enum IRCompareOp
+{
+	Equal,
+	NotEqual,
+	Less,
+	LessOrEqual,
+	Greater,
+	GreaterOrEqual
+}
+
+/// <summary>Comparison producing 1 or 0.</summary>
+public sealed class IRCompare : IRExpression
+{
+	public IRCompare(IRCompareOp op, IRExpression left, IRExpression right, bool unsigned, ResolvedType int32) : base(int32)
+	{
+		Op = op;
+		Unsigned = unsigned;
+		Operands = [left, right];
+	}
+
+	public IRCompareOp Op { get; }
+
+	/// <summary>Integers compare as unsigned; floating point comparisons are also true when an operand is NaN.</summary>
+	public bool Unsigned { get; }
+
+	public IRExpression Left => Operands[0];
+	public IRExpression Right => Operands[1];
+}
+
+/// <summary>Numeric conversion to a primitive type (conv.*).</summary>
+public sealed class IRConvert : IRExpression
+{
+	public IRConvert(IRExpression operand, ResolvedType targetType, bool sourceUnsigned) : base(targetType)
+	{
+		SourceUnsigned = sourceUnsigned;
+		Operands = [operand];
+	}
+
+	/// <summary>Treat an integer operand as unsigned (conv.r.un).</summary>
+	public bool SourceUnsigned { get; }
+
+	public IRExpression Operand => Operands[0];
+}
+
+// ---- fields ----
+
+public sealed class IRLoadField : IRExpression
+{
+	public IRLoadField(IRExpression target, ResolvedField field) : base(field.FieldType)
+	{
+		Field = field;
+		Operands = [target];
+		NullCheck = target.Type.IsObjectReference;
+	}
+
+	public ResolvedField Field { get; }
+
+	/// <summary>Object reference, address of a value, or a value type value.</summary>
+	public IRExpression Target => Operands[0];
+
+	public bool NullCheck { get; set; }
+
+	public override IREffects Effects => IREffects.ReadsMemory | (NullCheck ? IREffects.MayThrow : IREffects.None);
+	public override bool RequiresSimpleOperand(int index) => NullCheck;
+}
+
+public sealed class IRFieldAddress : IRExpression
+{
+	public IRFieldAddress(IRExpression target, ResolvedField field, ResolvedType type) : base(type)
+	{
+		Field = field;
+		Operands = [target];
+		NullCheck = target.Type.IsObjectReference;
+	}
+
+	public ResolvedField Field { get; }
+	public IRExpression Target => Operands[0];
+	public bool NullCheck { get; set; }
+
+	public override IREffects Effects => NullCheck ? IREffects.MayThrow : IREffects.None;
+	public override bool RequiresSimpleOperand(int index) => NullCheck;
+}
+
+public sealed class IRLoadStaticField : IRExpression
+{
+	public IRLoadStaticField(ResolvedField field) : base(field.FieldType)
+	{
+		Field = field;
+	}
+
+	public ResolvedField Field { get; }
+	public override IREffects Effects => IREffects.ReadsMemory;
+}
+
+public sealed class IRStaticFieldAddress : IRExpression
+{
+	public IRStaticFieldAddress(ResolvedField field, ResolvedType type) : base(type)
+	{
+		Field = field;
+	}
+
+	public ResolvedField Field { get; }
+	public override bool IsSimple => true;
+}
+
+// ---- arrays ----
+
+public sealed class IRLoadElement : IRExpression
+{
+	public IRLoadElement(IRExpression array, IRExpression index, ResolvedType elementType) : base(elementType)
+	{
+		Operands = [array, index];
+	}
+
+	public IRExpression Array => Operands[0];
+	public IRExpression Index => Operands[1];
+	public bool NullCheck { get; set; } = true;
+	public bool BoundsCheck { get; set; } = true;
+
+	public override IREffects Effects => IREffects.ReadsMemory | (NullCheck || BoundsCheck ? IREffects.MayThrow : IREffects.None);
+	public override bool RequiresSimpleOperand(int index) => true;
+}
+
+public sealed class IRElementAddress : IRExpression
+{
+	public IRElementAddress(IRExpression array, IRExpression index, ResolvedType elementType, ResolvedType type) : base(type)
+	{
+		ElementType = elementType;
+		Operands = [array, index];
+	}
+
+	public ResolvedType ElementType { get; }
+	public IRExpression Array => Operands[0];
+	public IRExpression Index => Operands[1];
+	public bool NullCheck { get; set; } = true;
+	public bool BoundsCheck { get; set; } = true;
+
+	public override IREffects Effects => NullCheck || BoundsCheck ? IREffects.MayThrow : IREffects.None;
+	public override bool RequiresSimpleOperand(int index) => true;
+}
+
+public sealed class IRArrayLength : IRExpression
+{
+	public IRArrayLength(IRExpression array, ResolvedType int32) : base(int32)
+	{
+		Operands = [array];
+	}
+
+	public IRExpression Array => Operands[0];
+	public bool NullCheck { get; set; } = true;
+
+	// the length of an array never changes, so this does not count as a memory read
+	public override IREffects Effects => NullCheck ? IREffects.MayThrow : IREffects.None;
+	public override bool RequiresSimpleOperand(int index) => NullCheck;
+}
+
+public sealed class IRNewArray : IRExpression
+{
+	public IRNewArray(ResolvedType arrayType, IRExpression length) : base(arrayType)
+	{
+		Operands = [length];
+	}
+
+	public IRExpression Length => Operands[0];
+	public override IREffects Effects => IREffects.MayThrow;
+}
+
+// ---- memory ----
+
+/// <summary>Reads a value of <see cref="IRExpression.Type"/> through an address.</summary>
+public sealed class IRLoadIndirect : IRExpression
+{
+	public IRLoadIndirect(IRExpression address, ResolvedType type) : base(type)
+	{
+		Operands = [address];
+	}
+
+	public IRExpression Address => Operands[0];
+	public override IREffects Effects => IREffects.ReadsMemory;
+}
+
+public sealed class IRSizeOf : IRExpression
+{
+	public IRSizeOf(ResolvedType measuredType, ResolvedType int32) : base(int32)
+	{
+		MeasuredType = measuredType;
+	}
+
+	public ResolvedType MeasuredType { get; }
+}
+
+// ---- calls ----
+
+public enum IRCallKind
+{
+	/// <summary>The method is called directly.</summary>
+	Direct,
+
+	/// <summary>Dispatched through the virtual table of the receiver.</summary>
+	Virtual,
+
+	/// <summary>Dispatched through the interface map of the receiver.</summary>
+	Interface
+}
+
+public sealed class IRCall : IRExpression
+{
+	public IRCall(ResolvedMethod method, IRExpression[] arguments, IRCallKind kind) : base(method.ReturnType)
+	{
+		Method = method;
+		Kind = kind;
+		Operands = arguments;
+	}
+
+	public ResolvedMethod Method { get; set; }
+	public IRCallKind Kind { get; set; }
+
+	/// <summary>Throw NullReferenceException when the receiver is null (callvirt).</summary>
+	public bool NullCheck { get; set; }
+
+	private bool InspectsReceiver => NullCheck || Kind != IRCallKind.Direct;
+
+	public override IREffects Effects => IREffects.All;
+	public override IREffects OperandCheckEffects => InspectsReceiver ? IREffects.ReadsMemory | IREffects.MayThrow : IREffects.None;
+	public override bool RequiresSimpleOperand(int index) => index == 0 && InspectsReceiver;
+}
+
+/// <summary>Allocates a zeroed instance of a class; the constructor is called separately.</summary>
+public sealed class IRAllocateObject : IRExpression
+{
+	public IRAllocateObject(ResolvedType type) : base(type) { }
+	public override IREffects Effects => IREffects.MayThrow;
+}
+
+/// <summary>Address of a method (ldftn).</summary>
+public sealed class IRFunctionPointer : IRExpression
+{
+	public IRFunctionPointer(ResolvedMethod method, ResolvedType type) : base(type)
+	{
+		Method = method;
+	}
+
+	public ResolvedMethod Method { get; }
+	public override bool IsSimple => true;
+}
+
+/// <summary>Address of the method a virtual call on the object would run (ldvirtftn).</summary>
+public sealed class IRVirtualFunctionPointer : IRExpression
+{
+	public IRVirtualFunctionPointer(IRExpression target, ResolvedMethod method, ResolvedType type) : base(type)
+	{
+		Method = method;
+		Operands = [target];
+	}
+
+	public ResolvedMethod Method { get; }
+	public IRExpression Target => Operands[0];
+
+	public override IREffects Effects => IREffects.ReadsMemory | IREffects.MayThrow;
+	public override bool RequiresSimpleOperand(int index) => true;
+}
+
+// ---- type checks and boxing ----
+
+/// <summary>Checked reference conversion: throws InvalidCastException when the object is not of the type; null passes.</summary>
+public sealed class IRCastClass : IRExpression
+{
+	public IRCastClass(IRExpression value, ResolvedType targetType) : base(targetType)
+	{
+		TargetType = targetType;
+		Operands = [value];
+	}
+
+	public ResolvedType TargetType { get; }
+	public IRExpression Value => Operands[0];
+	public override IREffects Effects => IREffects.MayThrow;
+}
+
+/// <summary>Type test: produces the object when it is of the type, null otherwise.</summary>
+public sealed class IRIsInstance : IRExpression
+{
+	public IRIsInstance(IRExpression value, ResolvedType targetType, ResolvedType resultType) : base(resultType)
+	{
+		TargetType = targetType;
+		Operands = [value];
+	}
+
+	/// <summary>Type tested for; a value type tests for its boxed form.</summary>
+	public ResolvedType TargetType { get; }
+
+	public IRExpression Value => Operands[0];
+}
+
+public sealed class IRBox : IRExpression
+{
+	public IRBox(IRExpression value, ResolvedType valueType, ResolvedType objectType) : base(objectType)
+	{
+		ValueType = valueType;
+		Operands = [value];
+	}
+
+	public ResolvedType ValueType { get; }
+	public IRExpression Value => Operands[0];
+	public override IREffects Effects => IREffects.MayThrow;
+}
+
+/// <summary>Address of the value inside a boxed object; throws when the object is null or of another type.</summary>
+public sealed class IRUnbox : IRExpression
+{
+	public IRUnbox(IRExpression value, ResolvedType valueType, ResolvedType type) : base(type)
+	{
+		ValueType = valueType;
+		Operands = [value];
+	}
+
+	public ResolvedType ValueType { get; }
+	public IRExpression Value => Operands[0];
+	public override IREffects Effects => IREffects.MayThrow;
+}
+
+// ---- exceptions ----
+
+/// <summary>The exception object a catch handler was entered with.</summary>
+public sealed class IRCaughtException : IRExpression
+{
+	public IRCaughtException(IRHandler handler, ResolvedType type) : base(type)
+	{
+		Handler = handler;
+	}
+
+	public IRHandler Handler { get; }
+	public override IREffects Effects => IREffects.ReadsMemory;
+}

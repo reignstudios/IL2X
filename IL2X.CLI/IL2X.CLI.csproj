@@ -9,6 +9,10 @@
 
   <ItemGroup>
     <ProjectReference Include="..\IL2X.Core\IL2X.Core.csproj" />
+
+    <!-- IL2X.CoreLib is not referenced as code: it is the core library of compiled programs and ships next to the compiler. -->
+    <ProjectReference Include="..\IL2X.CoreLib\IL2X.CoreLib.csproj" ReferenceOutputAssembly="false" Private="false"
+                      OutputItemType="Content" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>

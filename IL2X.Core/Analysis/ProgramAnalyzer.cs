@@ -1,0 +1,316 @@
+using IL2X.Core.IR;
+using IL2X.Core.TypeSystem;
+
+namespace IL2X.Core.Analysis;
+
+/// <summary>
+/// Finds everything a program needs, starting from its roots (rapid type analysis):
+/// which methods can run, which types are used, which types are instantiated and which static fields are touched.
+/// Virtual and interface calls only pull in implementations of types that are actually instantiated.
+///
+/// The analysis runs twice: first while method bodies are lowered, and again after the IL optimizer,
+/// which usually makes more code unreachable (for example by devirtualizing calls).
+/// </summary>
+public sealed class ProgramAnalyzer
+{
+	private readonly TypeSystemContext types;
+	private readonly Func<ResolvedMethod, IRMethod?> getBody;
+
+	private readonly HashSet<ResolvedType> usedTypes = [];
+	private readonly HashSet<ResolvedType> runtimeTypes = [];
+	private readonly List<ResolvedType> constructedTypes = [];
+	private readonly HashSet<ResolvedMethod> reachableMethods = [];
+	private readonly HashSet<ResolvedMethod> calledVirtualSlots = [];
+	private readonly HashSet<ResolvedMethod> calledInterfaceMethods = [];
+	private readonly Queue<ResolvedMethod> queue = new();
+
+	/// <param name="getBody">Returns the body of a method, or null when it has none (extern, abstract, failed to lower).</param>
+	public ProgramAnalyzer(TypeSystemContext types, Func<ResolvedMethod, IRMethod?> getBody)
+	{
+		this.types = types;
+		this.getBody = getBody;
+	}
+
+	/// <summary>Used types, ordered by name so output is stable between runs.</summary>
+	public IReadOnlyList<ResolvedType> UsedTypes { get; private set; } = [];
+
+	/// <summary>Reachable methods, grouped by declaring type in declaration order.</summary>
+	public IReadOnlyList<ResolvedMethod> ReachableMethods { get; private set; } = [];
+
+	/// <summary>Types that are instantiated somewhere in the program.</summary>
+	public IReadOnlyList<ResolvedType> ConstructedTypes => constructedTypes;
+
+	public void Run(IEnumerable<ResolvedMethod> roots)
+	{
+		ResetFlags();
+
+		foreach (var root in roots) MarkMethod(root);
+
+		while (queue.Count != 0)
+		{
+			var body = getBody(queue.Dequeue());
+			if (body != null) ScanBody(body);
+		}
+
+		foreach (var type in usedTypes)
+		{
+			if (type.BaseType != null) type.BaseType.HasDerivedTypes = true;
+		}
+
+		UsedTypes = [.. usedTypes.OrderBy(type => type.FullName, StringComparer.Ordinal)];
+		ReachableMethods =
+		[
+			.. reachableMethods
+				.OrderBy(method => method.DeclaringType.FullName, StringComparer.Ordinal)
+				.ThenBy(method => method.Definition.MetadataToken.RID)
+				.ThenBy(method => method.FullName, StringComparer.Ordinal)
+		];
+	}
+
+	private void ResetFlags()
+	{
+		foreach (var type in types.AllTypes)
+		{
+			type.IsUsed = false;
+			type.IsConstructed = false;
+			type.IsBoxed = false;
+			type.RequiresRuntimeType = false;
+			type.HasDerivedTypes = false;
+			foreach (var method in type.InstantiatedMethods) method.IsReachable = false;
+			if (type.Definition != null)
+			{
+				foreach (var field in type.Fields) field.IsUsed = false;
+			}
+		}
+	}
+
+	// ---- marking ----
+
+	private void MarkType(ResolvedType type)
+	{
+		if (!usedTypes.Add(type)) return;
+		type.IsUsed = true;
+
+		if (type.BaseType != null) MarkType(type.BaseType);
+		if (type.ElementType != null) MarkType(type.ElementType);
+
+		// instance fields decide the layout, so their types are needed whenever the type is
+		if (type.Definition != null)
+		{
+			foreach (var field in type.InstanceFields) MarkType(field.FieldType);
+		}
+	}
+
+	/// <summary>The type needs a runtime description: it is instantiated, or used in a cast, type test or dispatch.</summary>
+	private void RequireRuntimeType(ResolvedType type)
+	{
+		if (type.IsPointerLike || type.Kind == ResolvedTypeKind.Void) return;
+		if (!runtimeTypes.Add(type)) return;
+		type.RequiresRuntimeType = true;
+		MarkType(type);
+
+		if (type.BaseType != null) RequireRuntimeType(type.BaseType);
+		if (type.IsArray) RequireRuntimeType(type.ElementType!);
+	}
+
+	private void MarkConstructed(ResolvedType type)
+	{
+		if (type.IsConstructed) return;
+		type.IsConstructed = true;
+		constructedTypes.Add(type);
+		RequireRuntimeType(type);
+
+		// implementations of everything that is already called dynamically
+		foreach (var slot in type.VTable)
+		{
+			if (calledVirtualSlots.Contains(slot.Declaration)) MarkMethod(slot.Implementation);
+		}
+		foreach (var interfaceMethod in calledInterfaceMethods)
+		{
+			if (type.Interfaces.Contains(interfaceMethod.DeclaringType)) MarkInterfaceImplementation(type, interfaceMethod);
+		}
+	}
+
+	private void MarkVirtualCall(ResolvedMethod method)
+	{
+		MarkSignature(method);
+		int slot = method.VTableSlot;
+		var declaration = method.DeclaringType.VTable[slot].Declaration;
+		if (!calledVirtualSlots.Add(declaration)) return;
+
+		// constructedTypes can grow while marking, so index instead of enumerating
+		for (int i = 0; i < constructedTypes.Count; ++i)
+		{
+			var table = constructedTypes[i].VTable;
+			if (slot < table.Count && table[slot].Declaration == declaration) MarkMethod(table[slot].Implementation);
+		}
+	}
+
+	private void MarkInterfaceCall(ResolvedMethod method)
+	{
+		MarkSignature(method);
+		RequireRuntimeType(method.DeclaringType);
+		if (!calledInterfaceMethods.Add(method)) return;
+
+		for (int i = 0; i < constructedTypes.Count; ++i)
+		{
+			if (constructedTypes[i].Interfaces.Contains(method.DeclaringType)) MarkInterfaceImplementation(constructedTypes[i], method);
+		}
+	}
+
+	private void MarkInterfaceImplementation(ResolvedType type, ResolvedMethod interfaceMethod)
+	{
+		var implementation = type.FindInterfaceImplementation(interfaceMethod);
+		if (implementation != null) MarkMethod(implementation);
+	}
+
+	private void MarkSignature(ResolvedMethod method)
+	{
+		MarkType(method.DeclaringType);
+		MarkType(method.ReturnType);
+		foreach (var parameter in method.ParameterTypes) MarkType(parameter);
+	}
+
+	private void MarkMethod(ResolvedMethod method)
+	{
+		if (!reachableMethods.Add(method)) return;
+		method.IsReachable = true;
+		MarkSignature(method);
+		queue.Enqueue(method);
+
+		// the runtime allocates strings on behalf of this method
+		if (method.IntrinsicName == RuntimeIntrinsics.StringAllocate) MarkConstructed(types.String);
+
+		// delegate constructors and Invoke are generated by emitters and work on the fields of System.Delegate
+		if (method.IsRuntimeImplemented) MarkType(types.Delegate);
+	}
+
+	private void MarkStaticField(ResolvedField field)
+	{
+		field.IsUsed = true;
+		MarkType(field.DeclaringType);
+		MarkType(field.FieldType);
+	}
+
+	// ---- scanning ----
+
+	private void ScanBody(IRMethod body)
+	{
+		foreach (var variable in body.Parameters) MarkType(variable.Type);
+		foreach (var variable in body.Locals) MarkType(variable.Type);
+		foreach (var variable in body.Temps) MarkType(variable.Type);
+		foreach (var variable in body.StackSlots) MarkType(variable.Type);
+
+		foreach (var region in body.Regions)
+		{
+			foreach (var handler in region.Handlers)
+			{
+				if (handler.CatchType != null) RequireRuntimeType(handler.CatchType);
+			}
+		}
+
+		foreach (var node in body.AllNodes())
+		{
+			if (node is IRExpression expression) MarkType(expression.Type);
+
+			switch (node)
+			{
+				case IRCall call:
+					switch (call.Kind)
+					{
+						case IRCallKind.Direct: MarkMethod(call.Method); break;
+						case IRCallKind.Virtual: MarkVirtualCall(call.Method); break;
+						default: MarkInterfaceCall(call.Method); break;
+					}
+					break;
+
+				case IRFunctionPointer function:
+					MarkMethod(function.Method);
+					break;
+
+				case IRVirtualFunctionPointer function:
+					if (function.Method.DeclaringType.IsInterface) MarkInterfaceCall(function.Method);
+					else MarkVirtualCall(function.Method);
+					break;
+
+				case IRAllocateObject allocation:
+					MarkConstructed(allocation.Type);
+					break;
+
+				case IRNewArray array:
+					MarkConstructed(array.Type);
+					break;
+
+				case IRConstString:
+					MarkConstructed(types.String);
+					break;
+
+				case IRBox box:
+					box.ValueType.IsBoxed = true;
+					MarkConstructed(box.ValueType);
+					break;
+
+				case IRUnbox unbox:
+					RequireRuntimeType(unbox.ValueType);
+					break;
+
+				case IRCastClass cast:
+					RequireRuntimeType(cast.TargetType);
+					break;
+
+				case IRIsInstance test:
+					RequireRuntimeType(test.TargetType);
+					break;
+
+				case IRLoadStaticField load:
+					MarkStaticField(load.Field);
+					break;
+
+				case IRStaticFieldAddress address:
+					MarkStaticField(address.Field);
+					break;
+
+				case IRStoreStaticField store:
+					MarkStaticField(store.Field);
+					break;
+
+				case IRLoadField load:
+					MarkType(load.Field.DeclaringType);
+					break;
+
+				case IRFieldAddress address:
+					MarkType(address.Field.DeclaringType);
+					break;
+
+				case IRStoreField store:
+					MarkType(store.Field.DeclaringType);
+					break;
+
+				case IRElementAddress address:
+					MarkType(address.ElementType);
+					break;
+
+				case IRStoreElement store:
+					MarkType(store.ElementType);
+					break;
+
+				case IRStoreIndirect store:
+					MarkType(store.ValueType);
+					break;
+
+				case IRInitObject init:
+					MarkType(init.ValueType);
+					break;
+
+				case IRSizeOf size:
+					MarkType(size.MeasuredType);
+					break;
+
+				case IREnsureStaticInit init:
+					MarkType(init.Type);
+					MarkMethod(init.Type.StaticConstructor!);
+					break;
+			}
+		}
+	}
+}

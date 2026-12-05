@@ -1,0 +1,95 @@
+using IL2X.Core;
+using IL2X.Core.Emitters.C;
+
+namespace IL2X.CLI;
+
+/// <summary>Thrown for invalid command line input; the message is shown to the user together with a hint to the help.</summary>
+internal sealed class UsageException : Exception
+{
+	public UsageException(string message) : base(message) { }
+}
+
+/// <summary>Reads command line arguments one option at a time.</summary>
+internal sealed class ArgumentReader
+{
+	private readonly string[] arguments;
+	private int position;
+
+	public ArgumentReader(string[] arguments, int start)
+	{
+		this.arguments = arguments;
+		position = start;
+	}
+
+	public bool HasMore => position < arguments.Length;
+
+	public string Next() => arguments[position++];
+
+	/// <summary>The value following an option.</summary>
+	public string Value(string option)
+	{
+		if (!HasMore) throw new UsageException($"Option '{option}' needs a value");
+		return arguments[position++];
+	}
+}
+
+/// <summary>Parsing of the options that are shared by the publish and test commands.</summary>
+internal static class CommandLine
+{
+	public static readonly CCompiler[] AllCompilers = [CCompiler.Msvc, CCompiler.Clang, CCompiler.Gcc];
+
+	/// <summary>Handles an option of the shared IL pipeline. Returns false when the option is not one of them.</summary>
+	public static bool TryParseOptimizationOption(string option, OptimizationDescription optimization)
+	{
+		switch (option)
+		{
+			case "--remove-bounds-checks": optimization.RemoveBoundsChecks = true; return true;
+			case "--remove-null-checks": optimization.RemoveNullChecks = true; return true;
+			case "--no-stack-nulling": optimization.DisableStackNulling = true; return true;
+			case "--no-optimize": optimization.OptimizeIL = false; return true;
+			default: return false;
+		}
+	}
+
+	public static List<CCompiler> ParseCompilers(string value)
+	{
+		var compilers = new List<CCompiler>();
+		foreach (string name in Split(value))
+		{
+			compilers.Add(name.ToLowerInvariant() switch
+			{
+				"msvc" or "vc" or "vc++" or "cl" => CCompiler.Msvc,
+				"clang" => CCompiler.Clang,
+				"gcc" => CCompiler.Gcc,
+				_ => throw new UsageException($"Unknown C compiler '{name}' (expected msvc, clang or gcc)")
+			});
+		}
+		return compilers;
+	}
+
+	public static CGarbageCollector ParseGarbageCollector(string value) => value.ToLowerInvariant() switch
+	{
+		"boehm" => CGarbageCollector.Boehm,
+		"none" => CGarbageCollector.None,
+		_ => throw new UsageException($"Unknown garbage collector '{value}' (expected boehm or none)")
+	};
+
+	public static CBuildConfiguration ParseConfiguration(string value) => value.ToLowerInvariant() switch
+	{
+		"debug" => CBuildConfiguration.Debug,
+		"release" => CBuildConfiguration.Release,
+		_ => throw new UsageException($"Unknown configuration '{value}' (expected debug or release)")
+	};
+
+	public static string[] Split(string value) => value.Split([',', ';'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
+	public static void PrintDiagnostics(DiagnosticBag diagnostics, bool verbose)
+	{
+		foreach (var diagnostic in diagnostics.All)
+		{
+			if (diagnostic.Severity != DiagnosticSeverity.Error && !verbose) continue;
+			var stream = diagnostic.Severity == DiagnosticSeverity.Error ? Console.Error : Console.Out;
+			stream.WriteLine(diagnostic.ToString());
+		}
+	}
+}

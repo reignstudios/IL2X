@@ -1,0 +1,50 @@
+<Project>
+
+  <!--
+    Shared settings of the IL2X test programs. Each test is a console program compiled against
+    IL2X.CoreLib instead of the .NET framework; 'IL2X.CLI test' compiles it with IL2X, runs it and
+    checks the exit code (IL2XExpectedExitCode) and the standard output (ExpectedOutput.txt).
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <RootNamespace />
+    <Optimize>true</Optimize>
+    <DebugType>none</DebugType>
+
+    <!-- no framework: IL2X.CoreLib is the core library -->
+    <NoStdLib>true</NoStdLib>
+    <NoConfig>true</NoConfig>
+    <DisableImplicitFrameworkReferences>true</DisableImplicitFrameworkReferences>
+    <RuntimeMetadataVersion>v4.0.30319</RuntimeMetadataVersion>
+    <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
+    <GenerateTargetFrameworkAttribute>false</GenerateTargetFrameworkAttribute>
+    <ProduceReferenceAssembly>false</ProduceReferenceAssembly>
+
+    <!-- the programs never run on .NET, so nothing of its hosting is needed -->
+    <UseAppHost>false</UseAppHost>
+    <GenerateRuntimeConfigurationFiles>false</GenerateRuntimeConfigurationFiles>
+    <GenerateDependencyFile>false</GenerateDependencyFile>
+
+    <!-- the test runner looks for Tests/bin/<Name>/<Name>.dll -->
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <AppendRuntimeIdentifierToOutputPath>false</AppendRuntimeIdentifierToOutputPath>
+    <OutputPath>$(MSBuildThisFileDirectory)bin\$(MSBuildProjectName)\</OutputPath>
+    <BaseIntermediateOutputPath>$(MSBuildThisFileDirectory)obj\$(MSBuildProjectName)\</BaseIntermediateOutputPath>
+
+    <IL2XExpectedExitCode>0</IL2XExpectedExitCode>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="$(MSBuildThisFileDirectory)..\IL2X.CoreLib\IL2X.CoreLib.csproj" />
+  </ItemGroup>
+
+  <!-- expectations and generated output are not part of the program -->
+  <ItemGroup>
+    <None Include="ExpectedOutput.txt" Condition="Exists('ExpectedOutput.txt')" />
+  </ItemGroup>
+
+</Project>

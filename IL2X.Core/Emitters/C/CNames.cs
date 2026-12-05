@@ -1,0 +1,256 @@
+using System.Text;
+using IL2X.Core.Analysis;
+using IL2X.Core.TypeSystem;
+
+namespace IL2X.Core.Emitters.C;
+
+/// <summary>
+/// Maps types, methods and fields to C identifiers and C types.
+///
+/// Base names never contain two underscores in a row, so names derived from them with a "__suffix"
+/// (type descriptions, boxed forms, static fields, ...) cannot collide with any base name.
+/// </summary>
+internal sealed class CNames
+{
+	/// <summary>Room kept for the suffixes of derived names when identifiers are length limited.</summary>
+	private const int SuffixReserve = 14;
+
+	private readonly Dictionary<ResolvedType, string> typeNames = [];
+	private readonly Dictionary<ResolvedMethod, string> methodNames = [];
+	private readonly Dictionary<ResolvedField, string> fieldNames = [];
+	private readonly Dictionary<ResolvedType, HashSet<string>> memberNames = [];
+	private readonly HashSet<string> globals = new(StringComparer.OrdinalIgnoreCase); // file names derive from these
+	private readonly int maxLength;
+
+	public CNames(CompiledProgram program, int maxIdentifierLength)
+	{
+		maxLength = maxIdentifierLength <= 0 ? int.MaxValue : Math.Max(24, maxIdentifierLength);
+
+		// fixed symbol names first, so no generated name can take them
+		foreach (var method in program.Methods)
+		{
+			string? exported = method.GetNativeExport(NativeTarget.C);
+			if (exported == null) continue;
+			globals.Add(exported);
+			methodNames.Add(method, exported);
+		}
+
+		// assign names in program order so output is the same on every run
+		foreach (var type in program.UsedTypes) Type(type);
+		foreach (var method in program.Methods) Method(method);
+	}
+
+	/// <summary>
+	/// Types whose full definition the code generated since this was set depends on.
+	/// The emitter swaps the set to learn which headers a file has to include.
+	/// </summary>
+	public HashSet<ResolvedType>? Uses { get; set; }
+
+	// ---- types ----
+
+	/// <summary>Whether values of the type are spelled with a name declared by a generated header.</summary>
+	public static bool HasDeclaredName(ResolvedType type)
+	{
+		return type.Kind switch
+		{
+			ResolvedTypeKind.Struct or ResolvedTypeKind.Enum => true,
+			ResolvedTypeKind.Class => !IsBuiltInClass(type) && !IsStaticClass(type),
+			_ => false
+		};
+	}
+
+	/// <summary>System.Object and System.Array are the runtime structs il2x_object and il2x_array.</summary>
+	public static bool IsBuiltInClass(ResolvedType type) => type == type.Context.Object || type == type.Context.Array;
+
+	public static bool IsStaticClass(ResolvedType type)
+	{
+		return type.Kind == ResolvedTypeKind.Class && type.Definition is { IsAbstract: true, IsSealed: true };
+	}
+
+	/// <summary>Identifier of the type itself: the struct name and the base of everything declared for the type.</summary>
+	public string Type(ResolvedType type)
+	{
+		Uses?.Add(type);
+		if (typeNames.TryGetValue(type, out string? name)) return name;
+
+		name = type.Kind switch
+		{
+			ResolvedTypeKind.Array => Type(type.ElementType!) + "_Array",
+			ResolvedTypeKind.Pointer => Type(type.ElementType!) + "_Ptr",
+			ResolvedTypeKind.ByRef => Type(type.ElementType!) + "_Ref",
+			ResolvedTypeKind.FunctionPointer => "Function_Ptr",
+			_ => Sanitize(type.FullName)
+		};
+
+		name = MakeGlobal(name);
+		typeNames.Add(type, name);
+		return name;
+	}
+
+	/// <summary>Name of the struct a class embeds as its first member for the given base type.</summary>
+	public string StructName(ResolvedType type)
+	{
+		if (type == type.Context.Object) return "il2x_object";
+		if (type == type.Context.Array) return "il2x_array";
+		return Type(type);
+	}
+
+	/// <summary>The C type of a value of the given type.</summary>
+	public string CType(ResolvedType type)
+	{
+		switch (type.Kind)
+		{
+			case ResolvedTypeKind.Void: return "void";
+			case ResolvedTypeKind.Boolean: return "il2x_bool";
+			case ResolvedTypeKind.Char: return "il2x_char";
+			case ResolvedTypeKind.SByte: return "il2x_i8";
+			case ResolvedTypeKind.Byte: return "il2x_u8";
+			case ResolvedTypeKind.Int16: return "il2x_i16";
+			case ResolvedTypeKind.UInt16: return "il2x_u16";
+			case ResolvedTypeKind.Int32: return "il2x_i32";
+			case ResolvedTypeKind.UInt32: return "il2x_u32";
+			case ResolvedTypeKind.Int64: return "il2x_i64";
+			case ResolvedTypeKind.UInt64: return "il2x_u64";
+			case ResolvedTypeKind.IntPtr: return "il2x_native_int";
+			case ResolvedTypeKind.UIntPtr: return "il2x_native_uint";
+			case ResolvedTypeKind.Single: return "il2x_f32";
+			case ResolvedTypeKind.Double: return "il2x_f64";
+
+			case ResolvedTypeKind.Class:
+				if (type == type.Context.Array) return "il2x_array*";
+				return HasDeclaredName(type) ? Type(type) + "*" : "il2x_object*";
+
+			case ResolvedTypeKind.Interface: return "il2x_object*";
+			case ResolvedTypeKind.Array: return "il2x_array*";
+			case ResolvedTypeKind.Struct:
+			case ResolvedTypeKind.Enum: return Type(type);
+			case ResolvedTypeKind.Pointer:
+			case ResolvedTypeKind.ByRef: return CType(type.ElementType!) + "*";
+			case ResolvedTypeKind.FunctionPointer: return "il2x_fnptr";
+			default: throw new ArgumentOutOfRangeException(nameof(type));
+		}
+	}
+
+	/// <summary>Unsigned C type of the same width as a stack type (Int32, Int64 or IntPtr).</summary>
+	public static string UnsignedCType(ResolvedType stackType) => stackType.Kind switch
+	{
+		ResolvedTypeKind.Int32 => "il2x_u32",
+		ResolvedTypeKind.Int64 => "il2x_u64",
+		ResolvedTypeKind.IntPtr => "il2x_native_uint",
+		_ => throw new ArgumentOutOfRangeException(nameof(stackType), stackType.FullName)
+	};
+
+	public string TypeInfo(ResolvedType type) => Type(type) + "__type";
+	public string Boxed(ResolvedType type) => Type(type) + "__boxed";
+	public string BoxFunction(ResolvedType type) => Type(type) + "__box";
+	public string StaticInitFlag(ResolvedType type) => Type(type) + "__cctor_ran";
+	public string StaticInitFunction(ResolvedType type) => Type(type) + "__cctor_run";
+
+	// ---- members ----
+
+	public string Method(ResolvedMethod method)
+	{
+		if (methodNames.TryGetValue(method, out string? name))
+		{
+			Uses?.Add(method.DeclaringType);
+			return name;
+		}
+
+		string memberName = method.Name switch
+		{
+			".ctor" => "ctor",
+			".cctor" => "cctor",
+			_ => Sanitize(method.Name)
+		};
+
+		var builder = new StringBuilder(Type(method.DeclaringType)).Append('_').Append(memberName);
+		var saved = Uses;
+		Uses = null; // generic arguments only take part in the name
+		foreach (var argument in method.GenericArguments) builder.Append('_').Append(Type(argument));
+		Uses = saved;
+
+		name = MakeGlobal(builder.ToString());
+		methodNames.Add(method, name);
+		return name;
+	}
+
+	/// <summary>Thunk that takes a boxed receiver and calls a value type method with the address of the value.</summary>
+	public string UnboxThunk(ResolvedMethod method) => Method(method) + "__unbox";
+
+	/// <summary>Member name of an instance field inside its struct.</summary>
+	public string Field(ResolvedField field)
+	{
+		if (!fieldNames.TryGetValue(field, out string? name))
+		{
+			name = MakeMember(field.DeclaringType, "f_" + Sanitize(field.Name));
+			fieldNames.Add(field, name);
+		}
+		return name;
+	}
+
+	/// <summary>Global variable holding a static field.</summary>
+	public string StaticField(ResolvedField field)
+	{
+		if (!fieldNames.TryGetValue(field, out string? name))
+		{
+			name = MakeMember(field.DeclaringType, "s_" + Sanitize(field.Name));
+			fieldNames.Add(field, name);
+		}
+		return Type(field.DeclaringType) + "__" + name;
+	}
+
+	// ---- helpers ----
+
+	/// <summary>Turns any text into identifier characters without leading, trailing or repeated underscores.</summary>
+	public static string Sanitize(string text)
+	{
+		var builder = new StringBuilder(text.Length);
+		bool separator = false;
+		foreach (char c in text)
+		{
+			bool valid = c is (>= 'a' and <= 'z') or (>= 'A' and <= 'Z') or (>= '0' and <= '9');
+			if (!valid)
+			{
+				separator = true;
+				continue;
+			}
+			if (separator && builder.Length != 0) builder.Append('_');
+			separator = false;
+			builder.Append(c);
+		}
+		return builder.Length == 0 ? "x" : builder.ToString();
+	}
+
+	private string MakeGlobal(string name)
+	{
+		// Names of the C library and of compilers are all lower case, all upper case or start with an underscore,
+		// and the runtime owns the il2x prefix. Anything else cannot collide with them.
+		bool hasLower = name.Any(char.IsAsciiLetterLower);
+		bool hasUpper = name.Any(char.IsAsciiLetterUpper);
+		bool safe = hasLower && hasUpper && !char.IsAsciiDigit(name[0])
+			&& !name.StartsWith("il2x", StringComparison.OrdinalIgnoreCase) && name != "L_tmpnam";
+		if (!safe) name = "m_" + name;
+
+		return MakeUnique(name, globals, maxLength == int.MaxValue ? maxLength : maxLength - SuffixReserve);
+	}
+
+	private string MakeMember(ResolvedType type, string name)
+	{
+		if (!memberNames.TryGetValue(type, out var names)) memberNames.Add(type, names = new HashSet<string>(StringComparer.Ordinal));
+		return MakeUnique(name, names, maxLength);
+	}
+
+	internal static string MakeUnique(string name, HashSet<string> taken, int limit)
+	{
+		if (name.Length > limit) name = name[..limit].TrimEnd('_');
+
+		string candidate = name;
+		for (int number = 2; !taken.Add(candidate); ++number)
+		{
+			string suffix = "_" + number;
+			string stem = name.Length + suffix.Length > limit ? name[..(limit - suffix.Length)].TrimEnd('_') : name;
+			candidate = stem + suffix;
+		}
+		return candidate;
+	}
+}

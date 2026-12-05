@@ -1,0 +1,78 @@
+namespace IL2X.Core.Emitters.C;
+
+/// <summary>C compilers the generated code can be built with. Add an entry and a toolchain to support another one.</summary>
+public enum CCompiler
+{
+	/// <summary>Microsoft Visual C++ (cl.exe).</summary>
+	Msvc,
+	Clang,
+	Gcc
+}
+
+/// <summary>Garbage collector backends. All of them implement the functions declared in il2x_gc.h.</summary>
+public enum CGarbageCollector
+{
+	/// <summary>Boehm-Demers-Weiser conservative collector (3rdParty/bdwgc).</summary>
+	Boehm,
+
+	/// <summary>Allocates and never frees. For short running programs and for bringing up new platforms.</summary>
+	None
+}
+
+public enum CBuildConfiguration
+{
+	Debug,
+	Release
+}
+
+/// <summary>IDE project formats that can be generated next to the C code.</summary>
+public enum CIdeProject
+{
+	/// <summary>Visual Studio solution and C++ project (.sln, .vcxproj).</summary>
+	VisualStudio
+}
+
+/// <summary>Options of the C89 target.</summary>
+public sealed class CTargetDescription : TargetDescription
+{
+	public override string TargetName => "c";
+
+	/// <summary>Compilers to build the generated code with, one executable each. Leave empty to only generate code.</summary>
+	public List<CCompiler> Compilers { get; } = [];
+
+	public CGarbageCollector GarbageCollector { get; set; } = CGarbageCollector.Boehm;
+
+	public CBuildConfiguration Configuration { get; set; } = CBuildConfiguration.Release;
+
+	/// <summary>
+	/// Emit all generated code and the IL2X runtime into one .c file instead of a header pair and a .c file per type.
+	/// Third party code (the Boehm collector) stays separate.
+	/// </summary>
+	public bool SingleFile { get; set; }
+
+	/// <summary>IDE projects to generate so the output can be built and debugged by hand.</summary>
+	public List<CIdeProject> IdeProjects { get; } = [];
+
+	/// <summary>Leave type names out of the runtime type descriptions to save space (unhandled exceptions then print no name).</summary>
+	public bool StripTypeNames { get; set; }
+
+	/// <summary>
+	/// Longest identifier to generate, for compilers and linkers with a limit. 0 means unlimited.
+	/// Values below 24 are raised to 24.
+	/// </summary>
+	public int MaxIdentifierLength { get; set; }
+
+	/// <summary>Additional include directories for native headers named by NativeExtern attributes.</summary>
+	public List<string> IncludeDirectories { get; } = [];
+
+	/// <summary>Additional preprocessor definitions (NAME or NAME=VALUE).</summary>
+	public List<string> Defines { get; } = [];
+
+	/// <summary>Additional C source files to compile and link, for example the implementation of NativeExtern functions.</summary>
+	public List<string> AdditionalSourceFiles { get; } = [];
+
+	/// <summary>Additional libraries to link.</summary>
+	public List<string> Libraries { get; } = [];
+
+	public override IEmitter CreateEmitter() => new CEmitter();
+}

@@ -1,0 +1,26 @@
+7
+15
+120
+42
+-15
+5
+21
+True
+named accumulator 1000
+NamedAccumulator
+26
+12
+47
+action 2
+action 1
+action 0
+62
+kiwifigplum
+same
+1099511627776
+4
+42
+null delegate
+109
+False
+True

@@ -1,0 +1,60 @@
+using IL2X.Core.TypeSystem;
+
+namespace IL2X.Core.Analysis;
+
+/// <summary>
+/// The analyzed and optimized program handed to emitters: only what is reachable, with all generics instantiated.
+/// </summary>
+public sealed class CompiledProgram
+{
+	private readonly Dictionary<ResolvedType, List<ResolvedMethod>> methodsByType = [];
+
+	public CompiledProgram(
+		string name,
+		TypeSystemContext types,
+		ResolvedMethod entryPoint,
+		ResolvedMethod? createArguments,
+		IReadOnlyList<ResolvedType> usedTypes,
+		IReadOnlyList<ResolvedMethod> methods,
+		OptimizationDescription optimization)
+	{
+		Name = name;
+		Types = types;
+		EntryPoint = entryPoint;
+		CreateArguments = createArguments;
+		UsedTypes = usedTypes;
+		Methods = methods;
+		Optimization = optimization;
+
+		foreach (var method in methods)
+		{
+			if (!methodsByType.TryGetValue(method.DeclaringType, out var list)) methodsByType.Add(method.DeclaringType, list = []);
+			list.Add(method);
+		}
+	}
+
+	/// <summary>Name of the program (the name of the input assembly).</summary>
+	public string Name { get; }
+
+	public TypeSystemContext Types { get; }
+
+	/// <summary>The managed Main method.</summary>
+	public ResolvedMethod EntryPoint { get; }
+
+	/// <summary>Runtime helper that builds the string[] for Main; null when Main takes no arguments.</summary>
+	public ResolvedMethod? CreateArguments { get; }
+
+	/// <summary>Every type the program uses, ordered by name.</summary>
+	public IReadOnlyList<ResolvedType> UsedTypes { get; }
+
+	/// <summary>Every method that can run.</summary>
+	public IReadOnlyList<ResolvedMethod> Methods { get; }
+
+	public OptimizationDescription Optimization { get; }
+
+	/// <summary>Reachable methods declared by a type.</summary>
+	public IReadOnlyList<ResolvedMethod> MethodsOf(ResolvedType type)
+	{
+		return methodsByType.TryGetValue(type, out var list) ? list : [];
+	}
+}

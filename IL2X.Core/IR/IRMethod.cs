@@ -1,0 +1,199 @@
+using IL2X.Core.TypeSystem;
+
+namespace IL2X.Core.IR;
+
+public enum IRVariableKind
+{
+	/// <summary>Method argument; index 0 is 'this' for instance methods.</summary>
+	Parameter,
+
+	/// <summary>Local declared by the method.</summary>
+	Local,
+
+	/// <summary>Holds one evaluation stack value. Assigned exactly once and only used inside the block that assigns it.</summary>
+	Temp,
+
+	/// <summary>Carries an evaluation stack value from one block to the next.</summary>
+	StackSlot
+}
+
+public sealed class IRVariable
+{
+	public IRVariable(IRVariableKind kind, int index, ResolvedType type, string? name = null)
+	{
+		Kind = kind;
+		Index = index;
+		Type = type;
+		Name = name;
+	}
+
+	public IRVariableKind Kind { get; }
+	public int Index { get; }
+	public ResolvedType Type { get; }
+
+	/// <summary>Source name when debug information is available.</summary>
+	public string? Name { get; }
+
+	/// <summary>The address of the variable is taken, so it can change through pointers.</summary>
+	public bool IsAddressTaken { get; set; }
+
+	public override string ToString() => Kind switch
+	{
+		IRVariableKind.Parameter => "arg" + Index,
+		IRVariableKind.Local => "loc" + Index,
+		IRVariableKind.Temp => "t" + Index,
+		_ => "s" + Index
+	};
+}
+
+/// <summary>
+/// A straight line sequence of statements ending in exactly one terminator.
+/// Control flow is expressed only through terminators that name their target blocks (jump points),
+/// which maps onto goto in C and onto a dispatch loop in targets without goto.
+/// </summary>
+public sealed class IRBlock
+{
+	public IRBlock(int id, int ilOffset)
+	{
+		Id = id;
+		ILOffset = ilOffset;
+	}
+
+	public int Id { get; }
+	public int ILOffset { get; }
+
+	public List<IRStatement> Statements { get; } = [];
+	public IRTerminator Terminator { get; set; } = null!;
+
+	/// <summary>Innermost protected region containing the block, or null.</summary>
+	public IRProtectedRegion? Region { get; internal set; }
+
+	/// <summary>The handler of <see cref="Region"/> the block belongs to; null when it is in the protected (try) part.</summary>
+	public IRHandler? Handler { get; internal set; }
+
+	public override string ToString() => "B" + Id;
+}
+
+public enum IRRegionKind
+{
+	/// <summary>try with one or more catch handlers.</summary>
+	Catch,
+
+	/// <summary>try/finally: the handler runs on every exit.</summary>
+	Finally,
+
+	/// <summary>try/fault: the handler runs only when an exception leaves the try part.</summary>
+	Fault
+}
+
+/// <summary>A try block together with its handlers.</summary>
+public sealed class IRProtectedRegion
+{
+	public IRProtectedRegion(int id, IRRegionKind kind, int tryStart, int tryEnd)
+	{
+		Id = id;
+		Kind = kind;
+		TryStart = tryStart;
+		TryEnd = tryEnd;
+	}
+
+	public int Id { get; }
+	public IRRegionKind Kind { get; }
+
+	/// <summary>IL offset range [TryStart, TryEnd) of the protected part.</summary>
+	public int TryStart { get; }
+	public int TryEnd { get; }
+
+	/// <summary>First block of the protected part; the only block control may enter the region through.</summary>
+	public IRBlock TryEntry { get; internal set; } = null!;
+
+	public List<IRHandler> Handlers { get; } = [];
+
+	/// <summary>Enclosing region, or null.</summary>
+	public IRProtectedRegion? Parent { get; internal set; }
+
+	/// <summary>The handler of <see cref="Parent"/> this region is nested in; null when nested in its protected part.</summary>
+	public IRHandler? ParentHandler { get; internal set; }
+
+	public bool ContainsInTry(int ilOffset) => ilOffset >= TryStart && ilOffset < TryEnd;
+}
+
+public sealed class IRHandler
+{
+	public IRHandler(IRProtectedRegion region, ResolvedType? catchType, int start, int end)
+	{
+		Region = region;
+		CatchType = catchType;
+		Start = start;
+		End = end;
+	}
+
+	public IRProtectedRegion Region { get; }
+
+	/// <summary>Exception type handled; null for finally and fault handlers.</summary>
+	public ResolvedType? CatchType { get; }
+
+	/// <summary>IL offset range [Start, End) of the handler.</summary>
+	public int Start { get; }
+	public int End { get; }
+
+	public IRBlock Entry { get; internal set; } = null!;
+
+	public bool Contains(int ilOffset) => ilOffset >= Start && ilOffset < End;
+}
+
+/// <summary>
+/// The body of a method lowered from stack based IL into typed statements over variables.
+/// This is what the IL optimizer transforms and what emitters translate.
+/// </summary>
+public sealed class IRMethod
+{
+	public IRMethod(ResolvedMethod method)
+	{
+		Method = method;
+	}
+
+	public ResolvedMethod Method { get; }
+
+	/// <summary>Arguments including 'this'.</summary>
+	public List<IRVariable> Parameters { get; } = [];
+
+	public List<IRVariable> Locals { get; } = [];
+	public List<IRVariable> Temps { get; } = [];
+	public List<IRVariable> StackSlots { get; } = [];
+
+	/// <summary>Blocks in layout order; the first one is the entry.</summary>
+	public List<IRBlock> Blocks { get; } = [];
+
+	public List<IRProtectedRegion> Regions { get; } = [];
+
+	/// <summary>The method asked for its locals to be zeroed (.locals init).</summary>
+	public bool InitLocals { get; set; }
+
+	public IRVariable NewTemp(ResolvedType type)
+	{
+		var temp = new IRVariable(IRVariableKind.Temp, Temps.Count, type);
+		Temps.Add(temp);
+		return temp;
+	}
+
+	public IRVariable NewStackSlot(ResolvedType type)
+	{
+		var slot = new IRVariable(IRVariableKind.StackSlot, StackSlots.Count, type);
+		StackSlots.Add(slot);
+		return slot;
+	}
+
+	/// <summary>Every node of the method: statements, terminators and all nested expressions.</summary>
+	public IEnumerable<IRNode> AllNodes()
+	{
+		foreach (var block in Blocks)
+		{
+			foreach (var statement in block.Statements)
+			{
+				foreach (var node in statement.SelfAndDescendants()) yield return node;
+			}
+			foreach (var node in block.Terminator.SelfAndDescendants()) yield return node;
+		}
+	}
+}

@@ -1,9 +1,45 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
 
+  <!--
+    IL2X.CoreLib is a standalone core library: it defines System.Object and friends itself and
+    references no other assembly. The framework references the SDK adds are stripped below.
+  -->
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
-    <ImplicitUsings>enable</ImplicitUsings>
+    <ImplicitUsings>disable</ImplicitUsings>
     <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <RootNamespace />
+
+    <NoStdLib>true</NoStdLib>
+    <NoConfig>true</NoConfig>
+    <DisableImplicitFrameworkReferences>true</DisableImplicitFrameworkReferences>
+    <RuntimeMetadataVersion>v4.0.30319</RuntimeMetadataVersion>
+    <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
+    <GenerateTargetFrameworkAttribute>false</GenerateTargetFrameworkAttribute>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <ProduceReferenceAssembly>false</ProduceReferenceAssembly>
+    <Deterministic>true</Deterministic>
+    <DebugType>portable</DebugType>
+
+    <!-- The IL of the core library ends up in every compiled program, so it is always built optimized. -->
+    <Optimize>true</Optimize>
+
+    <!-- CS0626/CS0824: extern members are implemented by the emitter or mapped with [NativeExtern]. -->
+    <!-- CS8632 etc. are left on: nullable annotations are part of the public surface. -->
+    <NoWarn>$(NoWarn);CS0626;CS0824;CS0169;CS0649;CA1050</NoWarn>
   </PropertyGroup>
+
+  <!-- The native half of the runtime ships inside IL2X.Core as embedded resources. -->
+  <ItemGroup>
+    <None Include="Native\**\*" />
+  </ItemGroup>
+
+  <Target Name="IL2XRemoveFrameworkReferences" BeforeTargets="BeforeCompile" AfterTargets="FindReferenceAssembliesForReferences">
+    <ItemGroup>
+      <ReferencePathWithRefAssemblies Remove="@(ReferencePathWithRefAssemblies)" />
+      <ReferencePath Remove="@(ReferencePath)" />
+    </ItemGroup>
+  </Target>
 
 </Project>

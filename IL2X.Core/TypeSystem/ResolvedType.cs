@@ -1,0 +1,444 @@
+using Mono.Cecil;
+
+namespace IL2X.Core.TypeSystem;
+
+public enum ResolvedTypeKind
+{
+	Void,
+
+	// primitives (order matters: see ResolvedType.IsPrimitive)
+	Boolean,
+	Char,
+	SByte,
+	Byte,
+	Int16,
+	UInt16,
+	Int32,
+	UInt32,
+	Int64,
+	UInt64,
+	IntPtr,
+	UIntPtr,
+	Single,
+	Double,
+
+	Class,
+	Struct,
+	Enum,
+	Interface,
+
+	/// <summary>Single dimensional zero based array.</summary>
+	Array,
+
+	/// <summary>Unmanaged pointer.</summary>
+	Pointer,
+
+	/// <summary>Managed pointer (ref, out, the 'this' of a value type method).</summary>
+	ByRef,
+
+	FunctionPointer
+}
+
+/// <summary>An entry of a virtual method table.</summary>
+public sealed class VTableSlot
+{
+	internal VTableSlot(int index, ResolvedMethod declaration, ResolvedMethod implementation)
+	{
+		Index = index;
+		Declaration = declaration;
+		Implementation = implementation;
+	}
+
+	public int Index { get; }
+
+	/// <summary>The method that introduced the slot.</summary>
+	public ResolvedMethod Declaration { get; }
+
+	/// <summary>The method the type owning this table runs for the slot; abstract when the type does not implement it.</summary>
+	public ResolvedMethod Implementation { get; internal set; }
+}
+
+/// <summary>
+/// A type with all generic parameters replaced by concrete types.
+/// There is exactly one instance per distinct type, so types can be compared by reference.
+/// </summary>
+public sealed class ResolvedType
+{
+	private readonly Dictionary<string, ResolvedMethod> methods = [];
+	private List<ResolvedField>? fields;
+	private List<ResolvedType>? interfaces;
+	private List<VTableSlot>? vtable;
+	private List<ResolvedMethod>? interfaceMethods;
+	private bool? containsReferences;
+	private bool? instanceContainsReferences;
+	private ResolvedMethod? staticConstructor;
+	private bool staticConstructorResolved;
+
+	internal ResolvedType(TypeSystemContext context, int id, ResolvedTypeKind kind, string fullName)
+	{
+		Context = context;
+		Id = id;
+		Kind = kind;
+		FullName = fullName;
+	}
+
+	public TypeSystemContext Context { get; }
+
+	/// <summary>Unique number in creation order.</summary>
+	public int Id { get; }
+
+	public ResolvedTypeKind Kind { get; }
+
+	/// <summary>Name in .NET reflection notation, for example <c>System.Collections.Generic.List`1[System.Int32]</c>.</summary>
+	public string FullName { get; }
+
+	/// <summary>Metadata definition; null for arrays, pointers, by-refs and function pointers.</summary>
+	public TypeDefinition? Definition { get; internal set; }
+
+	public ResolvedType? BaseType { get; internal set; }
+
+	/// <summary>Element of an array, pointer or by-ref; underlying integer type of an enum.</summary>
+	public ResolvedType? ElementType { get; internal set; }
+
+	public IReadOnlyList<ResolvedType> GenericArguments { get; internal set; } = [];
+
+	public GenericContext GenericContext => new(GenericArguments, []);
+
+	// ---- classification ----
+
+	public bool IsPrimitive => Kind >= ResolvedTypeKind.Boolean && Kind <= ResolvedTypeKind.Double;
+	public bool IsValueType => IsPrimitive || Kind is ResolvedTypeKind.Struct or ResolvedTypeKind.Enum;
+	public bool IsInterface => Kind == ResolvedTypeKind.Interface;
+	public bool IsArray => Kind == ResolvedTypeKind.Array;
+
+	/// <summary>Values of this type are references to objects on the managed heap.</summary>
+	public bool IsObjectReference => Kind is ResolvedTypeKind.Class or ResolvedTypeKind.Interface or ResolvedTypeKind.Array;
+
+	/// <summary>Values of this type are addresses (managed, unmanaged or function pointers).</summary>
+	public bool IsPointerLike => Kind is ResolvedTypeKind.Pointer or ResolvedTypeKind.ByRef or ResolvedTypeKind.FunctionPointer;
+
+	public bool IsIntegerLike => (Kind >= ResolvedTypeKind.Boolean && Kind <= ResolvedTypeKind.UIntPtr) || Kind == ResolvedTypeKind.Enum;
+	public bool IsFloatingPoint => Kind is ResolvedTypeKind.Single or ResolvedTypeKind.Double;
+
+	public bool IsAbstract => Definition != null && Definition.IsAbstract;
+
+	/// <summary>Sealed as declared in metadata. See <see cref="IsEffectivelySealed"/> for the result of auto sealing.</summary>
+	public bool IsSealed => Kind == ResolvedTypeKind.Array || IsValueType || (Definition != null && Definition.IsSealed);
+
+	public bool IsDelegate
+	{
+		get
+		{
+			if (Kind != ResolvedTypeKind.Class) return false;
+			for (var type = BaseType; type != null; type = type.BaseType)
+			{
+				if (type == Context.Delegate) return true;
+			}
+			return false;
+		}
+	}
+
+	public bool HasExplicitLayout => Definition != null && Definition.IsExplicitLayout;
+
+	/// <summary>The type this one is represented as on the evaluation stack and in arithmetic.</summary>
+	public ResolvedType StackType => Kind switch
+	{
+		ResolvedTypeKind.Boolean or ResolvedTypeKind.Char or ResolvedTypeKind.SByte or ResolvedTypeKind.Byte or
+		ResolvedTypeKind.Int16 or ResolvedTypeKind.UInt16 or ResolvedTypeKind.Int32 or ResolvedTypeKind.UInt32 => Context.Int32,
+		ResolvedTypeKind.Int64 or ResolvedTypeKind.UInt64 => Context.Int64,
+		ResolvedTypeKind.IntPtr or ResolvedTypeKind.UIntPtr => Context.IntPtr,
+		ResolvedTypeKind.Enum => ElementType!.StackType,
+		_ => this
+	};
+
+	// ---- members ----
+
+	/// <summary>Declared fields. Primitives and enums only list their static fields: their value is the type itself.</summary>
+	public IReadOnlyList<ResolvedField> Fields => fields ??= CreateFields();
+
+	public IEnumerable<ResolvedField> InstanceFields => Fields.Where(member => !member.IsStatic);
+	public IEnumerable<ResolvedField> StaticFields => Fields.Where(member => member.IsStatic && !member.IsLiteral);
+
+	/// <summary>Every interface the type implements, inherited ones included.</summary>
+	public IReadOnlyList<ResolvedType> Interfaces => interfaces ??= CreateInterfaces();
+
+	/// <summary>Virtual method table: the slots of the base type followed by the slots this type introduces.</summary>
+	public IReadOnlyList<VTableSlot> VTable => vtable ??= CreateVTable();
+
+	/// <summary>For interfaces: the instance methods in dispatch order.</summary>
+	public IReadOnlyList<ResolvedMethod> InterfaceMethods => interfaceMethods ??= CreateInterfaceMethods();
+
+	/// <summary>Methods of this type that have been instantiated so far.</summary>
+	public IReadOnlyCollection<ResolvedMethod> InstantiatedMethods => methods.Values;
+
+	public ResolvedMethod? StaticConstructor
+	{
+		get
+		{
+			if (!staticConstructorResolved)
+			{
+				staticConstructorResolved = true;
+				var definition = Definition?.Methods.FirstOrDefault(method => method.IsConstructor && method.IsStatic);
+				if (definition != null) staticConstructor = GetMethod(definition);
+			}
+			return staticConstructor;
+		}
+	}
+
+	/// <summary>The static constructor may run any time before the first static field access instead of at a precise point.</summary>
+	public bool IsBeforeFieldInit => Definition != null && Definition.IsBeforeFieldInit;
+
+	/// <summary>A value of this type stored in a field, element or local holds a reference to a managed object.</summary>
+	public bool ContainsReferences
+	{
+		get
+		{
+			if (containsReferences == null)
+			{
+				containsReferences = false; // guards against recursion through invalid metadata
+				containsReferences = IsObjectReference || (Kind == ResolvedTypeKind.Struct && InstanceFields.Any(member => member.FieldType.ContainsReferences));
+			}
+			return containsReferences.Value;
+		}
+	}
+
+	/// <summary>A heap instance of this type (object, array or boxed value) holds a reference to a managed object.</summary>
+	public bool InstanceContainsReferences
+	{
+		get
+		{
+			instanceContainsReferences ??= Kind switch
+			{
+				ResolvedTypeKind.Array => ElementType!.ContainsReferences,
+				ResolvedTypeKind.Class => InstanceFields.Any(member => member.FieldType.ContainsReferences) || (BaseType != null && BaseType.InstanceContainsReferences),
+				_ => ContainsReferences
+			};
+			return instanceContainsReferences.Value;
+		}
+	}
+
+	// ---- results of the program analysis ----
+
+	/// <summary>Referenced by reachable code.</summary>
+	public bool IsUsed { get; internal set; }
+
+	/// <summary>Instances are created somewhere in the program.</summary>
+	public bool IsConstructed { get; internal set; }
+
+	/// <summary>Value type that is boxed somewhere in the program.</summary>
+	public bool IsBoxed { get; internal set; }
+
+	/// <summary>A runtime type description is needed (instances exist, or the type takes part in casts or dispatch).</summary>
+	public bool RequiresRuntimeType { get; internal set; }
+
+	/// <summary>Another used type derives from this one.</summary>
+	public bool HasDerivedTypes { get; internal set; }
+
+	/// <summary>
+	/// No used type derives from this class, so it is treated as sealed even when it was not declared sealed (auto sealing).
+	/// Only valid after the program analysis has run.
+	/// </summary>
+	public bool IsEffectivelySealed => IsSealed || (Kind == ResolvedTypeKind.Class && !HasDerivedTypes);
+
+	// ---- queries ----
+
+	public bool IsSubclassOf(ResolvedType other)
+	{
+		for (var type = BaseType; type != null; type = type.BaseType)
+		{
+			if (type == other) return true;
+		}
+		return false;
+	}
+
+	/// <summary>An instance of this type can be referenced through <paramref name="other"/>.</summary>
+	public bool IsAssignableTo(ResolvedType other)
+	{
+		if (this == other) return true;
+		return other.IsInterface ? Interfaces.Contains(other) : IsSubclassOf(other);
+	}
+
+	/// <summary>Returns the instantiation of a method declared by this type.</summary>
+	public ResolvedMethod GetMethod(MethodDefinition definition, IReadOnlyList<ResolvedType>? methodArguments = null)
+	{
+		if (definition.DeclaringType != Definition) throw new ArgumentException($"{definition.FullName} is not declared by {FullName}");
+
+		methodArguments ??= [];
+		string key = methodArguments.Count == 0
+			? definition.MetadataToken.RID.ToString()
+			: definition.MetadataToken.RID + "<" + string.Join(",", methodArguments.Select(argument => argument.Id)) + ">";
+
+		if (!methods.TryGetValue(key, out var method))
+		{
+			method = new ResolvedMethod(this, definition, methodArguments);
+			methods.Add(key, method);
+		}
+		return method;
+	}
+
+	public ResolvedField GetField(FieldDefinition definition)
+	{
+		foreach (var field in Fields)
+		{
+			if (field.Definition == definition) return field;
+		}
+
+		// instance field of a primitive or enum (m_value, value__): not part of Fields, see CreateFields
+		if (definition.DeclaringType == Definition) return new ResolvedField(this, definition);
+		throw new ArgumentException($"{definition.FullName} is not declared by {FullName}");
+	}
+
+	public ResolvedField? FindField(string name)
+	{
+		return Fields.FirstOrDefault(field => field.Name == name);
+	}
+
+	/// <summary>Finds a non generic method by name and, when given, exact parameter types.</summary>
+	public ResolvedMethod? FindMethod(string name, IReadOnlyList<ResolvedType>? parameterTypes = null)
+	{
+		if (Definition == null) return null;
+		foreach (var definition in Definition.Methods)
+		{
+			if (definition.Name != name || definition.HasGenericParameters) continue;
+			var method = GetMethod(definition);
+			if (parameterTypes == null || method.ParameterTypes.SequenceEqual(parameterTypes)) return method;
+		}
+		return null;
+	}
+
+	/// <summary>Finds the method instances of this type run when <paramref name="interfaceMethod"/> is called on them.</summary>
+	public ResolvedMethod? FindInterfaceImplementation(ResolvedMethod interfaceMethod)
+	{
+		for (var type = this; type != null; type = type.BaseType)
+		{
+			if (type.Definition == null) continue;
+
+			// explicit implementations
+			foreach (var definition in type.Definition.Methods)
+			{
+				if (!definition.HasOverrides || definition.HasGenericParameters) continue;
+				foreach (var overridden in definition.Overrides)
+				{
+					if (overridden.Name != interfaceMethod.Name) continue;
+					if (Context.ResolveMethod(overridden, type.GenericContext) == interfaceMethod) return type.GetMethod(definition);
+				}
+			}
+
+			// implicit implementations: a public virtual method with the same name and signature
+			foreach (var definition in type.Definition.Methods)
+			{
+				if (definition.IsStatic || !definition.IsVirtual || !definition.IsPublic || definition.HasGenericParameters) continue;
+				if (definition.Name != interfaceMethod.Name) continue;
+
+				var candidate = type.GetMethod(definition);
+				if (!candidate.HasSameSignature(interfaceMethod)) continue;
+
+				// a more derived class may override the candidate
+				int slot = candidate.VTableSlot;
+				return slot >= 0 ? VTable[slot].Implementation : candidate;
+			}
+		}
+
+		// default interface method
+		return interfaceMethod.HasILBody ? interfaceMethod : null;
+	}
+
+	// ---- lazy member creation ----
+
+	private List<ResolvedField> CreateFields()
+	{
+		var result = new List<ResolvedField>();
+		if (Definition == null) return result;
+
+		bool valueIsTheType = IsPrimitive || Kind == ResolvedTypeKind.Enum;
+		foreach (var definition in Definition.Fields)
+		{
+			if (valueIsTheType && !definition.IsStatic) continue;
+			result.Add(new ResolvedField(this, definition));
+		}
+		return result;
+	}
+
+	private List<ResolvedType> CreateInterfaces()
+	{
+		var result = new List<ResolvedType>();
+		if (BaseType != null) result.AddRange(BaseType.Interfaces);
+		if (Definition == null) return result;
+
+		foreach (var implementation in Definition.Interfaces)
+		{
+			var type = Context.ResolveType(implementation.InterfaceType, GenericContext);
+			if (!result.Contains(type)) result.Add(type);
+			foreach (var inherited in type.Interfaces)
+			{
+				if (!result.Contains(inherited)) result.Add(inherited);
+			}
+		}
+		return result;
+	}
+
+	private List<VTableSlot> CreateVTable()
+	{
+		var slots = new List<VTableSlot>();
+		if (Kind == ResolvedTypeKind.Interface || Kind == ResolvedTypeKind.Void || IsPointerLike) return slots;
+
+		if (BaseType != null)
+		{
+			foreach (var slot in BaseType.VTable) slots.Add(new VTableSlot(slot.Index, slot.Declaration, slot.Implementation));
+		}
+		if (Definition == null) return slots;
+
+		foreach (var definition in Definition.Methods)
+		{
+			// generic virtual methods cannot be dispatched through a table; calling one is reported as an error
+			if (!definition.IsVirtual || definition.IsStatic || definition.HasGenericParameters) continue;
+
+			var method = GetMethod(definition);
+			VTableSlot? overridden = null;
+			if (!definition.IsNewSlot)
+			{
+				for (int i = slots.Count - 1; i >= 0; --i)
+				{
+					var declaration = slots[i].Declaration;
+					if (declaration.Name == method.Name && declaration.HasSameSignature(method))
+					{
+						overridden = slots[i];
+						break;
+					}
+				}
+			}
+
+			if (overridden != null) overridden.Implementation = method;
+			else slots.Add(new VTableSlot(slots.Count, method, method));
+		}
+
+		// explicit overrides of class methods (.override directives); interface methods are handled by FindInterfaceImplementation
+		foreach (var definition in Definition.Methods)
+		{
+			if (!definition.HasOverrides || !definition.IsVirtual || definition.IsStatic || definition.HasGenericParameters) continue;
+			foreach (var overriddenReference in definition.Overrides)
+			{
+				if (overriddenReference.DeclaringType.Resolve() is not { IsInterface: false }) continue;
+				int slot = Context.ResolveMethod(overriddenReference, GenericContext).VTableSlot;
+				if (slot >= 0 && slot < slots.Count) slots[slot].Implementation = GetMethod(definition);
+			}
+		}
+
+		return slots;
+	}
+
+	private List<ResolvedMethod> CreateInterfaceMethods()
+	{
+		var result = new List<ResolvedMethod>();
+		if (Kind != ResolvedTypeKind.Interface || Definition == null) return result;
+
+		foreach (var definition in Definition.Methods)
+		{
+			if (definition.IsStatic || definition.HasGenericParameters) continue;
+			result.Add(GetMethod(definition));
+		}
+		return result;
+	}
+
+	public override string ToString() => FullName;
+}

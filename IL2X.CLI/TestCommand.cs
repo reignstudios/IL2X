@@ -1,0 +1,430 @@
+using System.Diagnostics;
+using System.Text;
+using System.Xml.Linq;
+using IL2X.Core;
+using IL2X.Core.Emitters.C;
+using IL2X.Core.Emitters.C.Toolchains;
+
+namespace IL2X.CLI;
+
+/// <summary>
+/// The test command: builds the console programs under Tests/, compiles each with IL2X in every requested
+/// configuration, runs the result and compares its exit code and output with what the test expects.
+/// </summary>
+internal static class TestCommand
+{
+	public const string Help = """
+		IL2X.CLI test [options]
+
+		Builds the test programs, compiles them with IL2X, runs them and checks exit code and output.
+		A test is a console project in the tests directory. Its project file states the expected exit
+		code (<IL2XExpectedExitCode>, default 0) and optional program arguments (<IL2XArguments>,
+		separated by ';'); a file ExpectedOutput.txt next to it holds the expected standard output.
+
+		Options:
+		  --tests <dir>            Directory with the test projects (default: 'Tests', found automatically).
+		  --filter <text>          Only run tests whose name contains the text. Repeatable.
+		  --compiler <list>        C compilers to test: msvc, clang, gcc (default: every installed one).
+		  --gc <list>              Garbage collectors to test: boehm, none (default: boehm).
+		  --layout <list>          Output layouts to test: types, single (default: types).
+		  --configuration <cfg>    debug or release (default: release).
+		  --ide <vs>               Also generate IDE projects for every test.
+		  --no-build-tests         Do not rebuild the test programs with dotnet first.
+		  --timeout <seconds>      Time limit for one test run (default: 60).
+		  --3rdparty <dir>         The 3rdParty directory with native libraries (default: found automatically).
+		  --remove-bounds-checks, --remove-null-checks, --no-stack-nulling, --no-optimize
+		                           Compile the tests with these pipeline options.
+		  -v, --verbose            Print compiler warnings and the output of failed builds in full.
+		""";
+
+	private sealed record TestCase(string Name, string ProjectDirectory, string AssemblyPath, int ExpectedExitCode, string? ExpectedOutput, string[] Arguments);
+
+	private sealed record Variant(CGarbageCollector GarbageCollector, bool SingleFile)
+	{
+		public string Name => GarbageCollector.ToString().ToLowerInvariant() + "-" + (SingleFile ? "single" : "types");
+	}
+
+	public static int Run(string[] arguments)
+	{
+		var reader = new ArgumentReader(arguments, 1);
+		string? testsDirectory = null;
+		string? thirdParty = null;
+		var filters = new List<string>();
+		var compilers = new List<CCompiler>();
+		var collectors = new List<CGarbageCollector>();
+		var layouts = new List<bool>();
+		var configuration = CBuildConfiguration.Release;
+		var optimization = new OptimizationDescription();
+		bool visualStudio = false;
+		bool buildTests = true;
+		bool verbose = false;
+		int timeoutSeconds = 60;
+
+		while (reader.HasMore)
+		{
+			string option = reader.Next();
+			if (CommandLine.TryParseOptimizationOption(option, optimization)) continue;
+
+			switch (option)
+			{
+				case "--tests": testsDirectory = reader.Value(option); break;
+				case "--filter": filters.Add(reader.Value(option)); break;
+				case "--compiler": compilers.AddRange(CommandLine.ParseCompilers(reader.Value(option))); break;
+				case "--configuration": configuration = CommandLine.ParseConfiguration(reader.Value(option)); break;
+				case "--3rdparty": thirdParty = reader.Value(option); break;
+				case "--no-build-tests": buildTests = false; break;
+				case "-v" or "--verbose": verbose = true; break;
+
+				case "--gc":
+					foreach (string name in CommandLine.Split(reader.Value(option))) collectors.Add(CommandLine.ParseGarbageCollector(name));
+					break;
+
+				case "--layout":
+					foreach (string name in CommandLine.Split(reader.Value(option)))
+					{
+						layouts.Add(name.ToLowerInvariant() switch
+						{
+							"types" => false,
+							"single" => true,
+							_ => throw new UsageException($"Unknown layout '{name}' (expected types or single)")
+						});
+					}
+					break;
+
+				case "--ide":
+					foreach (string ide in CommandLine.Split(reader.Value(option)))
+					{
+						if (ide.ToLowerInvariant() is not ("vs" or "visualstudio")) throw new UsageException($"Unknown IDE '{ide}' (expected vs)");
+						visualStudio = true;
+					}
+					break;
+
+				case "--timeout":
+				{
+					string value = reader.Value(option);
+					if (!int.TryParse(value, out timeoutSeconds) || timeoutSeconds <= 0) throw new UsageException($"'{value}' is not a valid timeout");
+					break;
+				}
+
+				default: throw new UsageException($"Unknown option '{option}'");
+			}
+		}
+
+		// ---- what to run ----
+		testsDirectory = testsDirectory != null ? Path.GetFullPath(testsDirectory) : FindTestsDirectory();
+		if (testsDirectory == null || !Directory.Exists(testsDirectory))
+		{
+			Console.Error.WriteLine("error: The tests directory was not found. Pass it with --tests <dir>.");
+			return 1;
+		}
+
+		if (compilers.Count == 0)
+		{
+			foreach (var compiler in CommandLine.AllCompilers)
+			{
+				if (CToolchain.Create(compiler).IsAvailable(out string problem)) compilers.Add(compiler);
+				else Console.WriteLine($"Skipping {compiler.ToString().ToLowerInvariant()}: {problem}");
+			}
+			if (compilers.Count == 0)
+			{
+				Console.Error.WriteLine("error: No C compiler was found (looked for msvc, clang and gcc).");
+				return 1;
+			}
+		}
+		compilers = compilers.Distinct().ToList();
+
+		if (collectors.Count == 0) collectors.Add(CGarbageCollector.Boehm);
+		if (layouts.Count == 0) layouts.Add(false);
+		var variants = new List<Variant>();
+		foreach (var collector in collectors.Distinct())
+		{
+			foreach (bool singleFile in layouts.Distinct()) variants.Add(new Variant(collector, singleFile));
+		}
+
+		// ---- build the test programs ----
+		if (buildTests && !BuildTestPrograms(testsDirectory, verbose)) return 1;
+
+		var tests = FindTests(testsDirectory, filters);
+		if (tests.Count == 0)
+		{
+			Console.Error.WriteLine($"error: No tests were found in {testsDirectory}" + (filters.Count != 0 ? " that match the filter" : ""));
+			return 1;
+		}
+
+		// ---- compile and run ----
+		string compilerNames = string.Join(", ", compilers.Select(compiler => compiler.ToString().ToLowerInvariant()));
+		Console.WriteLine($"Running {tests.Count} tests with {compilerNames} in {variants.Count} configuration(s): {string.Join(", ", variants.Select(variant => variant.Name))}");
+		Console.WriteLine();
+
+		int passed = 0;
+		var failures = new List<string>();
+		var stopwatch = Stopwatch.StartNew();
+
+		foreach (var test in tests)
+		{
+			foreach (var variant in variants)
+			{
+				var target = new CTargetDescription
+				{
+					GarbageCollector = variant.GarbageCollector,
+					SingleFile = variant.SingleFile,
+					Configuration = configuration
+				};
+				target.Compilers.AddRange(compilers);
+				if (visualStudio) target.IdeProjects.Add(CIdeProject.VisualStudio);
+
+				var description = new CompilerDescription
+				{
+					InputAssemblyPath = test.AssemblyPath,
+					OutputDirectory = Path.Combine(testsDirectory, "out", test.Name, variant.Name),
+					ThirdPartyDirectory = thirdParty
+				};
+				description.Optimization.OptimizeIL = optimization.OptimizeIL;
+				description.Optimization.RemoveBoundsChecks = optimization.RemoveBoundsChecks;
+				description.Optimization.RemoveNullChecks = optimization.RemoveNullChecks;
+				description.Optimization.DisableStackNulling = optimization.DisableStackNulling;
+				description.Targets.Add(target);
+
+				CompilationResult result;
+				try
+				{
+					result = new Compiler().Compile(description);
+				}
+				catch (Exception exception)
+				{
+					// a crash of the compiler is a failure of this test, not of the test run
+					result = new CompilationResult();
+					result.Diagnostics.Error("Internal compiler error: " + exception);
+				}
+
+				var executables = result.Targets.SelectMany(emitted => emitted.Executables).ToDictionary(executable => executable.Toolchain, executable => executable.Path);
+				foreach (var compiler in compilers)
+				{
+					string toolchain = compiler.ToString().ToLowerInvariant();
+					string label = $"{test.Name} [{toolchain}, {variant.Name}]";
+					string? failure;
+
+					if (executables.TryGetValue(toolchain, out string? executable))
+					{
+						failure = RunTest(test, executable, timeoutSeconds);
+					}
+					else
+					{
+						failure = "did not compile\n" + DescribeErrors(result.Diagnostics, toolchain, verbose);
+					}
+
+					if (failure == null)
+					{
+						++passed;
+						Console.WriteLine($"PASS  {label}");
+					}
+					else
+					{
+						failures.Add(label);
+						Console.WriteLine($"FAIL  {label}: {Indent(failure)}");
+					}
+				}
+
+				if (verbose)
+				{
+					foreach (var diagnostic in result.Diagnostics.All.Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Warning))
+					{
+						Console.WriteLine("      " + Indent(diagnostic.ToString()));
+					}
+				}
+			}
+		}
+
+		Console.WriteLine();
+		Console.WriteLine($"{passed} passed, {failures.Count} failed in {stopwatch.Elapsed.TotalSeconds:F1}s");
+		foreach (string failure in failures) Console.WriteLine($"  failed: {failure}");
+		return failures.Count == 0 ? 0 : 1;
+	}
+
+	/// <summary>Runs one compiled test. Returns null when it behaved as expected, otherwise what went wrong.</summary>
+	private static string? RunTest(TestCase test, string executable, int timeoutSeconds)
+	{
+		var startInfo = new ProcessStartInfo(executable)
+		{
+			WorkingDirectory = Path.GetDirectoryName(executable)!,
+			UseShellExecute = false,
+			CreateNoWindow = true,
+			RedirectStandardOutput = true,
+			RedirectStandardError = true,
+			StandardOutputEncoding = Encoding.UTF8,
+			StandardErrorEncoding = Encoding.UTF8
+		};
+		foreach (string argument in test.Arguments) startInfo.ArgumentList.Add(argument);
+
+		using var process = new Process { StartInfo = startInfo };
+		try
+		{
+			process.Start();
+		}
+		catch (Exception exception) when (exception is System.ComponentModel.Win32Exception or IOException)
+		{
+			return $"could not be started: {exception.Message}";
+		}
+
+		var outputTask = process.StandardOutput.ReadToEndAsync();
+		var errorTask = process.StandardError.ReadToEndAsync();
+		if (!process.WaitForExit(timeoutSeconds * 1000))
+		{
+			process.Kill(entireProcessTree: true);
+			return $"did not finish within {timeoutSeconds} seconds";
+		}
+		process.WaitForExit();
+
+		string output = Normalize(outputTask.Result);
+		string error = Normalize(errorTask.Result);
+		var problems = new StringBuilder();
+
+		if (process.ExitCode != test.ExpectedExitCode)
+		{
+			problems.Append($"exit code {process.ExitCode} (0x{process.ExitCode:X8}), expected {test.ExpectedExitCode}\n");
+		}
+		if (test.ExpectedOutput != null && output != test.ExpectedOutput)
+		{
+			problems.Append(DescribeOutputDifference(test.ExpectedOutput, output));
+		}
+		if (problems.Length == 0) return null;
+
+		if (error.Length != 0) problems.Append("standard error:\n").Append(error).Append('\n');
+		return problems.ToString().TrimEnd();
+	}
+
+	private static string DescribeOutputDifference(string expected, string actual)
+	{
+		string[] expectedLines = expected.Split('\n');
+		string[] actualLines = actual.Split('\n');
+		int line = 0;
+		while (line < expectedLines.Length && line < actualLines.Length && expectedLines[line] == actualLines[line]) ++line;
+
+		var text = new StringBuilder($"output differs at line {line + 1}\n");
+		text.Append("  expected: ").Append(line < expectedLines.Length ? expectedLines[line] : "<end of output>").Append('\n');
+		text.Append("  actual:   ").Append(line < actualLines.Length ? actualLines[line] : "<end of output>").Append('\n');
+		return text.ToString();
+	}
+
+	/// <summary>The errors that explain why a toolchain produced no executable; long compiler output is cut unless verbose.</summary>
+	private static string DescribeErrors(DiagnosticBag diagnostics, string toolchain, bool verbose)
+	{
+		const int MaxLines = 25;
+		var errors = diagnostics.All.Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error).Select(diagnostic => diagnostic.ToString()).ToList();
+
+		// with several compilers, only show the build output of this one; errors of IL2X itself concern all of them
+		var own = errors.Where(error => error.Contains("with " + toolchain, StringComparison.Ordinal)).ToList();
+		var general = errors.Where(error => !error.Contains("Building with ", StringComparison.Ordinal) && !error.Contains("Cannot build with ", StringComparison.Ordinal)).ToList();
+		string[] lines = string.Join("\n", general.Concat(own)).Split('\n');
+
+		if (verbose || lines.Length <= MaxLines) return string.Join("\n", lines);
+		return string.Join("\n", lines.Take(MaxLines)) + $"\n... {lines.Length - MaxLines} more lines (use --verbose to see all)";
+	}
+
+	private static string Normalize(string text) => text.Replace("\r\n", "\n").Replace('\r', '\n');
+
+	private static string Indent(string text) => text.Replace("\n", "\n      ");
+
+	// ---- discovery ----
+
+	private static string? FindTestsDirectory()
+	{
+		foreach (string start in new[] { Directory.GetCurrentDirectory(), AppContext.BaseDirectory })
+		{
+			for (var directory = new DirectoryInfo(start); directory != null; directory = directory.Parent)
+			{
+				string candidate = Path.Combine(directory.FullName, "Tests");
+				if (File.Exists(Path.Combine(candidate, TestsProjectFileName))) return candidate;
+			}
+		}
+		return null;
+	}
+
+	private const string TestsProjectFileName = "Tests.proj";
+
+	/// <summary>Builds every test program with one msbuild invocation (Tests.proj builds all projects below it).</summary>
+	private static bool BuildTestPrograms(string testsDirectory, bool verbose)
+	{
+		string project = Path.Combine(testsDirectory, TestsProjectFileName);
+		if (!File.Exists(project))
+		{
+			Console.Error.WriteLine($"error: {project} was not found; it builds the test programs. Use --no-build-tests when they are built already.");
+			return false;
+		}
+
+		Console.WriteLine("Building the test programs...");
+		var startInfo = new ProcessStartInfo("dotnet")
+		{
+			WorkingDirectory = testsDirectory,
+			UseShellExecute = false,
+			CreateNoWindow = true,
+			RedirectStandardOutput = true,
+			RedirectStandardError = true
+		};
+		foreach (string argument in new[] { "msbuild", project, "-nologo", "-v:quiet", "-m" }) startInfo.ArgumentList.Add(argument);
+
+		// the SDK that runs this tool must not be forced onto the child build
+		startInfo.Environment.Remove("MSBuildSDKsPath");
+		startInfo.Environment.Remove("MSBUILD_EXE_PATH");
+		startInfo.Environment.Remove("MSBuildExtensionsPath");
+
+		try
+		{
+			using var process = Process.Start(startInfo)!;
+			var outputTask = process.StandardOutput.ReadToEndAsync();
+			var errorTask = process.StandardError.ReadToEndAsync();
+			process.WaitForExit();
+
+			string output = (outputTask.Result + errorTask.Result).Trim();
+			if (process.ExitCode != 0)
+			{
+				Console.Error.WriteLine(output);
+				Console.Error.WriteLine("error: Building the test programs failed.");
+				return false;
+			}
+			if (verbose && output.Length != 0) Console.WriteLine(output);
+			return true;
+		}
+		catch (Exception exception) when (exception is System.ComponentModel.Win32Exception or IOException)
+		{
+			Console.Error.WriteLine($"error: Could not run 'dotnet' to build the test programs: {exception.Message}");
+			return false;
+		}
+	}
+
+	private static List<TestCase> FindTests(string testsDirectory, List<string> filters)
+	{
+		var tests = new List<TestCase>();
+		foreach (string directory in Directory.EnumerateDirectories(testsDirectory).Order(StringComparer.OrdinalIgnoreCase))
+		{
+			string name = Path.GetFileName(directory);
+			string project = Path.Combine(directory, name + ".csproj");
+			if (!File.Exists(project)) continue;
+			if (filters.Count != 0 && !filters.Any(filter => name.Contains(filter, StringComparison.OrdinalIgnoreCase))) continue;
+
+			string assembly = Path.Combine(testsDirectory, "bin", name, name + ".dll");
+			if (!File.Exists(assembly))
+			{
+				Console.Error.WriteLine($"warning: Test '{name}' is skipped because it has not been built ({assembly} is missing)");
+				continue;
+			}
+
+			var properties = XDocument.Load(project).Descendants().Where(element => element.Parent?.Name.LocalName == "PropertyGroup").ToList();
+			string? Property(string propertyName) => properties.LastOrDefault(element => element.Name.LocalName == propertyName)?.Value.Trim();
+
+			int expectedExitCode = 0;
+			string? exitCodeText = Property("IL2XExpectedExitCode");
+			if (!string.IsNullOrEmpty(exitCodeText) && !int.TryParse(exitCodeText, out expectedExitCode))
+			{
+				throw new UsageException($"{project}: IL2XExpectedExitCode '{exitCodeText}' is not a number");
+			}
+
+			string expectedOutputPath = Path.Combine(directory, "ExpectedOutput.txt");
+			string? expectedOutput = File.Exists(expectedOutputPath) ? Normalize(File.ReadAllText(expectedOutputPath)) : null;
+			string[] programArguments = (Property("IL2XArguments") ?? "").Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
+			tests.Add(new TestCase(name, directory, assembly, expectedExitCode, expectedOutput, programArguments));
+		}
+		return tests;
+	}
+}

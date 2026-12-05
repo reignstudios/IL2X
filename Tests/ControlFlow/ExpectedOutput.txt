@@ -1,0 +1,31 @@
+3191
+other
+zero
+one
+two
+three or four
+three or four
+other
+six
+other
+1234500
+1
+8
+6
+-1
+-1
+7
+negative
+zero
+small
+medium
+large
+True
+4
+209
+7
+6765
+9
+True
+True
+111

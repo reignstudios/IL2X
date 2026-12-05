@@ -1,0 +1,65 @@
+Hello, World!
+13
+o
+44
+True
+False
+True
+True
+True
+True
+False
+True
+True
+False
+True
+True
+True
+0
+True
+World!
+World
+0
+7
+-1
+!dlroW ,olleH
+HELLO, WORLD!
+ababababab
+0
+------------
+bc
+6
+int 42
+long -9000000000
+char Z
+bool True
+null !
+42 and -9000000000 and Z and True
+abcde
+12345
+0
+-1
+2147483647
+-2147483648
+4294967295
+9223372036854775807
+-9223372036854775808
+18446744073709551615
+-123200-565535
+-11667
+True
+True
+True
+True
+q
+ab
+z
+tab	here "quoted" back\slash
+line one
+line two
+café π≈3.14 日本語
+2
+😀 ok
+??= trigraph ??/ safe
+1000
+56789

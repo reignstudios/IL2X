@@ -1,0 +1,21 @@
+<Project DefaultTargets="Build">
+
+  <!--
+    Builds every test program below this directory. Used by 'IL2X.CLI test':
+      dotnet msbuild Tests.proj
+  -->
+  <ItemGroup>
+    <TestProject Include="$(MSBuildThisFileDirectory)*\*.csproj" />
+  </ItemGroup>
+
+  <Target Name="Build">
+    <!-- restore runs with its own global property so the projects are evaluated again for the build -->
+    <MSBuild Projects="@(TestProject)" Targets="Restore" Properties="IL2XRestoring=true" BuildInParallel="true" />
+    <MSBuild Projects="@(TestProject)" Targets="Build" BuildInParallel="true" />
+  </Target>
+
+  <Target Name="Clean">
+    <RemoveDir Directories="$(MSBuildThisFileDirectory)bin;$(MSBuildThisFileDirectory)obj;$(MSBuildThisFileDirectory)out" />
+  </Target>
+
+</Project>

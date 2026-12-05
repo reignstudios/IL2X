@@ -1,0 +1,59 @@
+43
+43
+True
+False
+False
+True
+True
+False
+42
+True
+c
+42
+True
+False
+False
+True
+False
+3
+Point
+9
+25
+square 5
+5
+square 3
+33
+True
+False
+True
+False
+False
+False
+True
+True
+True
+False
+True
+False
+False
+True
+True
+84
+text
+True
+True
+9
+negative int
+int 5
+long 5
+yes
+char x
+string text
+point 7
+shape 25
+level 2
+double 25
+null
+unknown
+30
+3

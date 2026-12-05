@@ -1,0 +1,37 @@
+primes: 129
+bytes: 511
+longs: -2
+long max: 9223372036854775807
+IL2X
+doubles: 9999999999
+shorts: -2
+flags: 11
+zeros: 0
+True
+True
+empty: 0
+words: 60464
+signed: -2
+floats: 7
+unsigned: 4000000001
+cells: 97
+cell
+alphabravo
+names: 4
+kinds: 12304
+1 
+1 1 
+1 2 1 
+1 3 3 1 
+1 4 6 4 1 
+copy: 31
+overlap: 2129
+cleared: 31
+resized: 302
+bravo-
+-50,-3,0,4,7,7,9,100
+True
+prime count: 168
+last prime: 997
+params: 6
+caught: 4

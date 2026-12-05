@@ -1,0 +1,132 @@
+using System.Text;
+
+namespace IL2X.Core.Emitters.C.Toolchains;
+
+/// <summary>
+/// Clang and GCC, which share their command line. Generated code is compiled with -std=c89 -pedantic,
+/// which makes these compilers the check that the output really is C89.
+/// </summary>
+internal sealed class GnuToolchain : CToolchain
+{
+	private readonly CCompiler compiler;
+	private string? executable;
+	private bool located;
+
+	public GnuToolchain(CCompiler compiler)
+	{
+		this.compiler = compiler;
+	}
+
+	public override CCompiler Compiler => compiler;
+
+	private string? Locate()
+	{
+		if (located) return executable;
+		located = true;
+
+		string name = compiler == CCompiler.Clang ? "clang" : "gcc";
+		executable = FindOnPath(name, Environment.GetEnvironmentVariable("PATH"));
+
+		// Visual Studio ships Clang as an optional component
+		if (executable == null && compiler == CCompiler.Clang && VisualStudioEnvironment.Current is { } visualStudio)
+		{
+			string bundled = Path.Combine(visualStudio.InstallationPath, "VC", "Tools", "Llvm", "x64", "bin", "clang.exe");
+			if (File.Exists(bundled)) executable = bundled;
+		}
+		return executable;
+	}
+
+	/// <summary>On Windows, Clang uses the headers and libraries of Visual Studio, found through its environment.</summary>
+	private IReadOnlyDictionary<string, string>? ToolEnvironment =>
+		compiler == CCompiler.Clang && OperatingSystem.IsWindows() ? VisualStudioEnvironment.Current?.Variables : null;
+
+	public override bool IsAvailable(out string problem)
+	{
+		problem = Locate() == null ? $"'{(compiler == CCompiler.Clang ? "clang" : "gcc")}' was not found on PATH" : "";
+		return problem.Length == 0;
+	}
+
+	public override CBuildResult Build(CBuildRequest request)
+	{
+		if (!IsAvailable(out string problem)) return new CBuildResult(false, null, problem);
+
+		string tool = Locate()!;
+		var environment = ToolEnvironment;
+		var output = new StringBuilder();
+		var objects = new List<string>();
+
+		string optimization = request.Configuration == CBuildConfiguration.Release ? "-O2 -DNDEBUG" : "-O0 -g";
+
+		// Managed code may reinterpret memory through pointers of another type, which C compilers are allowed
+		// to assume never happens unless told otherwise.
+		string common = " -fno-strict-aliasing";
+
+		// When targeting the Microsoft ABI, Clang gives volatile accesses atomic semantics like cl does. For the
+		// volatile structs of methods with exception handling that means calls to __atomic_load/__atomic_store,
+		// which no library provides there. Only the ISO C meaning of volatile is needed.
+		if (compiler == CCompiler.Clang && OperatingSystem.IsWindows()) common += " -fno-ms-volatile";
+
+		Directory.CreateDirectory(request.ObjectDirectory);
+		Directory.CreateDirectory(request.OutputDirectory);
+
+		// ---- third party ----
+		foreach (var thirdParty in request.ThirdParty)
+		{
+			string? directory = GetThirdPartyObjects(thirdParty, optimization, ".o", out string thirdPartyOutput, cache =>
+			{
+				string responseFile = WriteResponseFile(Path.Combine(cache, "sources.rsp"), thirdParty.Sources);
+				string arguments = "-c -w " + optimization + common + Options(thirdParty.IncludeDirectories, thirdParty.Defines) + " @\"" + responseFile + "\"";
+				var (exitCode, text) = Run(tool, arguments, cache, environment);
+				return new CBuildResult(exitCode == 0, null, text);
+			});
+			output.Append(thirdPartyOutput);
+			if (directory == null) return new CBuildResult(false, null, output.ToString());
+			objects.AddRange(thirdParty.Sources.Select(source => Path.Combine(directory, Path.GetFileNameWithoutExtension(source) + ".o")));
+		}
+
+		// ---- generated code: one compiler process per batch of files, batches in parallel ----
+		{
+			string options = "-c -std=c89 -pedantic -Wall " + optimization + common + Options(request.IncludeDirectories, request.Defines);
+			foreach (string directory in request.ThirdParty.SelectMany(thirdParty => thirdParty.PublicIncludeDirectories))
+			{
+				options += " -isystem \"" + directory.TrimEnd('\\', '/').Replace('\\', '/') + "\"";
+			}
+			int batchCount = Math.Clamp(Environment.ProcessorCount, 1, Math.Max(1, request.Sources.Count));
+			var batches = Enumerable.Range(0, batchCount)
+				.Select(batch => request.Sources.Where((_, index) => index % batchCount == batch).ToList())
+				.ToList();
+			var results = new (int ExitCode, string Output)[batchCount];
+
+			Parallel.For(0, batchCount, batch =>
+			{
+				string responseFile = WriteResponseFile(Path.Combine(request.ObjectDirectory, "sources" + batch + ".rsp"), batches[batch]);
+				results[batch] = Run(tool, options + " @\"" + responseFile + "\"", request.ObjectDirectory, environment);
+			});
+
+			foreach (var result in results) output.Append(result.Output);
+			if (results.Any(result => result.ExitCode != 0)) return new CBuildResult(false, null, output.ToString());
+			objects.AddRange(request.Sources.Select(source => Path.Combine(request.ObjectDirectory, Path.GetFileNameWithoutExtension(source) + ".o")));
+		}
+
+		// ---- link ----
+		{
+			string executablePath = Path.Combine(request.OutputDirectory, request.Name + ExecutableExtension);
+			string responseFile = WriteResponseFile(Path.Combine(request.ObjectDirectory, "objects.rsp"), objects);
+			string arguments = "@\"" + responseFile + "\" -o \"" + executablePath + "\""
+				+ (request.Configuration == CBuildConfiguration.Release ? "" : " -g")
+				+ string.Concat(request.Libraries.Select(library => " \"" + library + "\""))
+				+ (OperatingSystem.IsWindows() ? "" : " -lm");
+			var (exitCode, text) = Run(tool, arguments, request.ObjectDirectory, environment);
+			output.Append(text);
+			return new CBuildResult(exitCode == 0, exitCode == 0 ? executablePath : null, output.ToString());
+		}
+	}
+
+	private static string Options(IEnumerable<string> includeDirectories, IEnumerable<string> defines)
+	{
+		var builder = new StringBuilder();
+		foreach (string directory in includeDirectories) builder.Append(" -I\"").Append(directory.TrimEnd('\\', '/').Replace('\\', '/')).Append('"');
+		foreach (string define in defines) builder.Append(" -D").Append(define);
+		return builder.ToString();
+	}
+}

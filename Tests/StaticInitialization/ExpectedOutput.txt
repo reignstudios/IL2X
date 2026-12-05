@@ -1,0 +1,26 @@
+Program initialized
+Main started
+1
+Second initialized
+First initialized
+11
+20
+21
+5
+Generic initialized: value
+Generic initialized: reference
+31
+value reference
+1120
+1
+124
+tables
+creating child
+Child initialized
+Parent initialized
+Parent constructed
+Child constructed
+Parent constructed
+Child constructed
+3
+13

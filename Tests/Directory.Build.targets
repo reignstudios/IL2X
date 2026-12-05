@@ -1,0 +1,11 @@
+<Project>
+
+  <!-- Drop the framework reference assemblies the SDK adds; only IL2X.CoreLib stays. -->
+  <Target Name="IL2XRemoveFrameworkReferences" BeforeTargets="BeforeCompile" AfterTargets="FindReferenceAssembliesForReferences">
+    <ItemGroup>
+      <ReferencePathWithRefAssemblies Remove="@(ReferencePathWithRefAssemblies)" Condition="'%(Filename)' != 'IL2X.CoreLib'" />
+      <ReferencePath Remove="@(ReferencePath)" Condition="'%(Filename)' != 'IL2X.CoreLib'" />
+    </ItemGroup>
+  </Target>
+
+</Project>
