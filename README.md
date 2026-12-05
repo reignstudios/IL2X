@@ -1,6 +1,6 @@
 # <a href="https://discord.gg/QmJEGER9An"><image src="https://theme.zdassets.com/theme_assets/678183/cc59daa07820943e943c2fc283b9079d7003ff76.svg"/></a>
 
-# IL2X (NOTE: CS2X will probably be a focus)
+# IL2X
 Translates .NET IL to supported and unsuported .NET platforms and architectures. (Powered by Cecil)<br>
 NOTE: <a href="https://github.com/reignstudios/CS2X">CS2X</a> will be another language subset for ultra performance, embedded or shader/compute targets
 
