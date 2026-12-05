@@ -24,6 +24,7 @@ public sealed class IRBuilder
 	private readonly HashSet<IRBlock> processed = [];
 
 	private List<IRExpression> stack = [];
+	private IRVariable?[] locals = [];
 	private IRBlock current = null!;
 	private ResolvedType? constrainedType;
 
@@ -87,10 +88,52 @@ public sealed class IRBuilder
 			ir.Parameters.Add(new IRVariable(IRVariableKind.Parameter, index++, method.ParameterTypes[i], method.Definition.Parameters[i].Name));
 		}
 
+		// Locals no instruction uses are left out, so their types do not have to exist. The C# compiler keeps
+		// the locals of code it removed as unreachable, which can name types the core library does not have.
+		locals = new IRVariable?[body.Variables.Count];
+		var used = new bool[locals.Length];
+		foreach (var instruction in body.Instructions)
+		{
+			int local = LocalIndex(instruction);
+			if (local >= 0 && local < used.Length) used[local] = true;
+		}
+
 		foreach (var variable in body.Variables)
 		{
+			if (!used[variable.Index]) continue;
 			string? name = method.Definition.DebugInformation.TryGetName(variable, out string debugName) ? debugName : null;
-			ir.Locals.Add(new IRVariable(IRVariableKind.Local, variable.Index, types.ResolveType(variable.VariableType, context), name));
+			var local = new IRVariable(IRVariableKind.Local, variable.Index, types.ResolveType(variable.VariableType, context), name);
+			locals[variable.Index] = local;
+			ir.Locals.Add(local);
+		}
+	}
+
+	/// <summary>Index of the local an instruction reads, writes or takes the address of; -1 for other instructions.</summary>
+	private static int LocalIndex(Instruction instruction)
+	{
+		switch (instruction.OpCode.Code)
+		{
+			case Code.Ldloc_0:
+			case Code.Stloc_0:
+				return 0;
+			case Code.Ldloc_1:
+			case Code.Stloc_1:
+				return 1;
+			case Code.Ldloc_2:
+			case Code.Stloc_2:
+				return 2;
+			case Code.Ldloc_3:
+			case Code.Stloc_3:
+				return 3;
+			case Code.Ldloc:
+			case Code.Ldloc_S:
+			case Code.Ldloca:
+			case Code.Ldloca_S:
+			case Code.Stloc:
+			case Code.Stloc_S:
+				return ((VariableDefinition)instruction.Operand).Index;
+			default:
+				return -1;
 		}
 	}
 
@@ -368,7 +411,8 @@ public sealed class IRBuilder
 
 	private IRVariable Parameter(int ilIndex) => ir.Parameters[ilIndex];
 	private IRVariable Parameter(object operand) => ir.Parameters[((ParameterDefinition)operand).Index + (method.IsStatic ? 0 : 1)];
-	private IRVariable Local(object operand) => ir.Locals[((VariableDefinition)operand).Index];
+	private IRVariable Local(object operand) => Local(((VariableDefinition)operand).Index);
+	private IRVariable Local(int ilIndex) => locals[ilIndex] ?? throw new CompilationException($"Local {ilIndex} is not declared");
 
 	private void LoadVariable(IRVariable variable) => Push(new IRVariableRef(variable));
 
@@ -412,18 +456,18 @@ public sealed class IRBuilder
 			case Code.Starg:
 			case Code.Starg_S: StoreVariable(Parameter(operand)); break;
 
-			case Code.Ldloc_0: LoadVariable(ir.Locals[0]); break;
-			case Code.Ldloc_1: LoadVariable(ir.Locals[1]); break;
-			case Code.Ldloc_2: LoadVariable(ir.Locals[2]); break;
-			case Code.Ldloc_3: LoadVariable(ir.Locals[3]); break;
+			case Code.Ldloc_0: LoadVariable(Local(0)); break;
+			case Code.Ldloc_1: LoadVariable(Local(1)); break;
+			case Code.Ldloc_2: LoadVariable(Local(2)); break;
+			case Code.Ldloc_3: LoadVariable(Local(3)); break;
 			case Code.Ldloc:
 			case Code.Ldloc_S: LoadVariable(Local(operand)); break;
 			case Code.Ldloca:
 			case Code.Ldloca_S: LoadVariableAddress(Local(operand)); break;
-			case Code.Stloc_0: StoreVariable(ir.Locals[0]); break;
-			case Code.Stloc_1: StoreVariable(ir.Locals[1]); break;
-			case Code.Stloc_2: StoreVariable(ir.Locals[2]); break;
-			case Code.Stloc_3: StoreVariable(ir.Locals[3]); break;
+			case Code.Stloc_0: StoreVariable(Local(0)); break;
+			case Code.Stloc_1: StoreVariable(Local(1)); break;
+			case Code.Stloc_2: StoreVariable(Local(2)); break;
+			case Code.Stloc_3: StoreVariable(Local(3)); break;
 			case Code.Stloc:
 			case Code.Stloc_S: StoreVariable(Local(operand)); break;
 

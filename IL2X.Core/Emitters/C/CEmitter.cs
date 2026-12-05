@@ -321,16 +321,17 @@ public sealed class CEmitter : IEmitter
 		var runtimeFiles = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 		AddRuntimeFiles(runtimeFiles);
 
-		// system headers named by NativeExtern attributes; runtime headers are merged below
-		foreach (string header in units.SelectMany(unit => unit.NativeHeaders).Distinct().Order(StringComparer.Ordinal))
-		{
-			if (!runtimeFiles.ContainsKey(header)) output.Append(CEmitState.IncludeDirective(header)).Append('\n');
-		}
-
+		// the platform header comes before any system header: it decides what those declare
 		Section(output, "IL2X runtime: declarations");
 		string[] firstHeaders = [CRuntimeFiles.PlatformHeader, CRuntimeFiles.GCHeader, CRuntimeFiles.RuntimeHeader];
 		var runtimeHeaders = firstHeaders.Concat(runtimeFiles.Keys.Where(file => file.EndsWith(".h", StringComparison.Ordinal) && !firstHeaders.Contains(file)).Order(StringComparer.Ordinal));
 		foreach (string header in runtimeHeaders) output.Append(CRuntimeFiles.ReadForMerging(header)).Append('\n');
+
+		// system headers named by NativeExtern attributes; the runtime headers they name are merged above
+		foreach (string header in units.SelectMany(unit => unit.NativeHeaders).Distinct().Order(StringComparer.Ordinal))
+		{
+			if (!runtimeFiles.ContainsKey(header)) output.Append(CEmitState.IncludeDirective(header)).Append('\n');
+		}
 
 		Section(output, "Type names");
 		foreach (var unit in units) output.Append(unit.ForwardDeclaration);

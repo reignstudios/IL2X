@@ -1,0 +1,16 @@
+Frequency > 0 = True
+timestamps do not go back = True
+new: running = False
+new: no time = True
+started: running = True
+stopped: running = False
+slept about 100 ms = True
+ticks match milliseconds = True
+stopped: time stands still = True
+accumulates = True
+reset: no time = True
+restarted: running = True
+StartNew: running = True
+running: time passes = True
+negative timeouts are rejected
+seconds: 1.5

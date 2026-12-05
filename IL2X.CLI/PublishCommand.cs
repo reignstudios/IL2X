@@ -21,6 +21,7 @@ internal static class PublishCommand
 		  --remove-bounds-checks       Do not check array indices.
 		  --remove-null-checks         Do not check references for null.
 		  --no-stack-nulling           Never zero locals, whatever the assemblies ask for.
+		  --no-inline                  Do not copy small and AggressiveInlining methods into their callers.
 		  --no-optimize                Skip the IL optimizer (for debugging the compiler).
 		  -v, --verbose                Print warnings, including those of the C compilers.
 

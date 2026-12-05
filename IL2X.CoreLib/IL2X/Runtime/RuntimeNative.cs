@@ -24,5 +24,14 @@ namespace IL2X.Runtime
 
 		[NativeExtern(NativeTarget.C, "il2x_console_write", Header = "il2x_console.h")]
 		internal static extern void ConsoleWrite(char* chars, int length);
+
+		[NativeExtern(NativeTarget.C, "il2x_time_ticks", Header = "il2x_time.h")]
+		internal static extern long TimeTicks();
+
+		[NativeExtern(NativeTarget.C, "il2x_time_ticks_per_second", Header = "il2x_time.h")]
+		internal static extern long TimeTicksPerSecond();
+
+		[NativeExtern(NativeTarget.C, "il2x_time_sleep", Header = "il2x_time.h")]
+		internal static extern void TimeSleep(int milliseconds);
 	}
 }

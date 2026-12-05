@@ -37,6 +37,12 @@ public sealed class OptimizationDescription
 	/// <summary>Run the IL optimizer before emitting. Turning it off is only useful to debug the compiler.</summary>
 	public bool OptimizeIL { get; set; } = true;
 
+	/// <summary>
+	/// Copy small methods, and methods marked [MethodImpl(MethodImplOptions.AggressiveInlining)], into their callers.
+	/// Part of the IL optimizer, so it works the same for every target, C compiler and output layout.
+	/// </summary>
+	public bool InlineMethods { get; set; } = true;
+
 	/// <summary>Do not check array indices. Out of range accesses become undefined behaviour.</summary>
 	public bool RemoveBoundsChecks { get; set; }
 

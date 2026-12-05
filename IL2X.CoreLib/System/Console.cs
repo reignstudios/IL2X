@@ -24,6 +24,8 @@ namespace System
 		public static void Write(uint value) => Write(value.ToString());
 		public static void Write(long value) => Write(value.ToString());
 		public static void Write(ulong value) => Write(value.ToString());
+		public static void Write(float value) => Write(value.ToString());
+		public static void Write(double value) => Write(value.ToString());
 		public static void Write(object? value) => Write(value?.ToString());
 
 		public static void WriteLine()
@@ -49,6 +51,8 @@ namespace System
 		public static void WriteLine(uint value) => WriteLine(value.ToString());
 		public static void WriteLine(long value) => WriteLine(value.ToString());
 		public static void WriteLine(ulong value) => WriteLine(value.ToString());
+		public static void WriteLine(float value) => WriteLine(value.ToString());
+		public static void WriteLine(double value) => WriteLine(value.ToString());
 		public static void WriteLine(object? value) => WriteLine(value?.ToString());
 	}
 }

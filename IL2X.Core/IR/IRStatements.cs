@@ -15,8 +15,9 @@ public sealed class IRAssign : IRStatement
 		Operands = [value];
 	}
 
-	public IRVariable Target { get; }
+	public IRVariable Target { get; private set; }
 	public IRExpression Value => Operands[0];
+	protected override void Remap(IRCloneMap map) => Target = map.Map(Target);
 }
 
 public sealed class IRStoreField : IRStatement
@@ -99,6 +100,22 @@ public sealed class IREvaluate : IRStatement
 	public IRExpression Expression => Operands[0];
 }
 
+/// <summary>
+/// Throws NullReferenceException when a reference is null. Calls check their receiver themselves;
+/// this is what remains of that check when the call is replaced by the body of the method (inlining).
+/// </summary>
+public sealed class IRNullCheck : IRStatement
+{
+	public IRNullCheck(IRExpression reference)
+	{
+		Operands = [reference];
+	}
+
+	public IRExpression Reference => Operands[0];
+	public override IREffects Effects => IREffects.MayThrow;
+	public override bool RequiresSimpleOperand(int index) => true;
+}
+
 /// <summary>Zeroes the value of <see cref="ValueType"/> at an address (initobj).</summary>
 public sealed class IRInitObject : IRStatement
 {
@@ -166,6 +183,8 @@ public sealed class IRJump : IRTerminator
 	{
 		if (Target == oldTarget) Target = newTarget;
 	}
+
+	protected override void Remap(IRCloneMap map) => Target = map.Map(Target);
 }
 
 /// <summary>Goes to <see cref="IfTrue"/> when the condition is non zero / non null, to <see cref="IfFalse"/> otherwise.</summary>
@@ -188,6 +207,12 @@ public sealed class IRBranch : IRTerminator
 		if (IfTrue == oldTarget) IfTrue = newTarget;
 		if (IfFalse == oldTarget) IfFalse = newTarget;
 	}
+
+	protected override void Remap(IRCloneMap map)
+	{
+		IfTrue = map.Map(IfTrue);
+		IfFalse = map.Map(IfFalse);
+	}
 }
 
 /// <summary>Jump table: goes to Targets[value], or to <see cref="Default"/> when the value is out of range.</summary>
@@ -201,7 +226,7 @@ public sealed class IRSwitch : IRTerminator
 	}
 
 	public IRExpression Value => Operands[0];
-	public IRBlock[] Targets { get; }
+	public IRBlock[] Targets { get; private set; }
 	public IRBlock Default { get; private set; }
 	public override IEnumerable<IRBlock> Successors => Targets.Append(Default);
 
@@ -212,6 +237,12 @@ public sealed class IRSwitch : IRTerminator
 			if (Targets[i] == oldTarget) Targets[i] = newTarget;
 		}
 		if (Default == oldTarget) Default = newTarget;
+	}
+
+	protected override void Remap(IRCloneMap map)
+	{
+		Targets = Array.ConvertAll(Targets, map.Map);
+		Default = map.Map(Default);
 	}
 }
 
@@ -263,6 +294,8 @@ public sealed class IRLeave : IRTerminator
 	{
 		if (Target == oldTarget) Target = newTarget;
 	}
+
+	protected override void Remap(IRCloneMap map) => Target = map.Map(Target);
 }
 
 /// <summary>Ends a finally or fault handler: continues where the handler was entered from, or keeps unwinding.</summary>

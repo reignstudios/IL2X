@@ -1,0 +1,65 @@
+-- values --
+Combine = 3004
+Clamp low = 0
+Clamp high = 10
+Clamp inside = 5
+SumTo = 55
+CountDown = 4
+Outer = 50
+NotInlined = 2
+Pick int = 1
+Pick string = b
+CountDown again = 4
+argument = 10
+-- evaluation order --
+[22][67]
+combined = 22067
+[202][607][1822]
+mixed = 91302
+[5467][16402][49207]
+nested = 16456207
+-- loops --
+fresh locals = 10
+clamped = 22
+sums = 35
+-- references --
+a = 2
+b = 1
+numbers[0] = 30
+numbers[2] = 10
+half of 10 = 5
+half of 7 = 3
+-- structs --
+c.X = 2
+c.Y = 2.5
+c.Z = 3.25
+Dot = 1.375
+LengthSquared = 11.578125
+scaled X = 3
+scaled Z = 9
+factor = 1.5
+sum.X = 3
+sum.Y = 6
+sum.Z = 9
+-- objects --
+Count = 8
+Constant = 42
+Twice = 16
+null receiver
+null receiver again
+-- exceptions --
+caught: division by zero
+result = 19
+handled = 1022
+-- recursion --
+Factorial = 3628800
+10 is even
+7 is odd
+-- static constructors --
+before
+Tracker initialized
+Next = 101
+Next = 102
+Value = 102
+-- delegates --
+through a delegate = 5006

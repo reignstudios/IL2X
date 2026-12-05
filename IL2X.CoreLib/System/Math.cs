@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using IL2X;
 
 namespace System
@@ -25,6 +26,39 @@ namespace System
 		public static int Max(int val1, int val2) => val1 >= val2 ? val1 : val2;
 		public static long Min(long val1, long val2) => val1 <= val2 ? val1 : val2;
 		public static long Max(long val1, long val2) => val1 >= val2 ? val1 : val2;
+
+		// Floating point Min and Max are the IEEE 754 minimum and maximum, like in .NET:
+		// NaN wins over everything else and -0 is smaller than +0.
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static float Min(float val1, float val2)
+		{
+			if (val1 != val2) return float.IsNaN(val1) ? val1 : (val1 < val2 ? val1 : val2);
+			return float.IsNegative(val1) ? val1 : val2;
+		}
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static float Max(float val1, float val2)
+		{
+			if (val1 != val2) return float.IsNaN(val1) ? val1 : (val2 < val1 ? val1 : val2);
+			return float.IsNegative(val2) ? val1 : val2;
+		}
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static double Min(double val1, double val2)
+		{
+			if (val1 != val2) return double.IsNaN(val1) ? val1 : (val1 < val2 ? val1 : val2);
+			return double.IsNegative(val1) ? val1 : val2;
+		}
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static double Max(double val1, double val2)
+		{
+			if (val1 != val2) return double.IsNaN(val1) ? val1 : (val2 < val1 ? val1 : val2);
+			return double.IsNegative(val2) ? val1 : val2;
+		}
+
+		public static float Abs(float value) => MathF.Abs(value);
 
 		// Floating point functions map straight onto the C standard library.
 

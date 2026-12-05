@@ -8,9 +8,11 @@
     <Project Path="Tests/ControlFlow/ControlFlow.csproj" />
     <Project Path="Tests/Delegates/Delegates.csproj" />
     <Project Path="Tests/Exceptions/Exceptions.csproj" />
+    <Project Path="Tests/FloatingPoint/FloatingPoint.csproj" />
     <Project Path="Tests/GarbageCollection/GarbageCollection.csproj" />
     <Project Path="Tests/Generics/Generics.csproj" />
     <Project Path="Tests/HelloWorld/HelloWorld.csproj" />
+    <Project Path="Tests/Inlining/Inlining.csproj" />
     <Project Path="Tests/Interfaces/Interfaces.csproj" />
     <Project Path="Tests/NativeInterop/NativeInterop.csproj" />
     <Project Path="Tests/Pointers/Pointers.csproj" />
@@ -18,6 +20,7 @@
     <Project Path="Tests/StaticInitialization/StaticInitialization.csproj" />
     <Project Path="Tests/Strings/Strings.csproj" />
     <Project Path="Tests/Structs/Structs.csproj" />
+    <Project Path="Tests/Timing/Timing.csproj" />
     <Project Path="Tests/UnhandledException/UnhandledException.csproj" />
   </Folder>
   <Project Path="IL2X.CLI/IL2X.CLI.csproj" />

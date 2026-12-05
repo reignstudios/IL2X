@@ -1,0 +1,179 @@
+-- double.ToString --
+0
+-0
+1
+-1
+0.5
+0.1
+0.25
+1.5
+100
+60
+123.456
+-98765.4321
+3.141592653589793
+0.001
+0.0001
+1E-05
+1.2345E-05
+100000000000000
+1000000000000000
+10000000000000000
+1E+17
+1E+18
+1.2345678901234568E+17
+1E+21
+1E+22
+1E+23
+1E+100
+1E-100
+1.7976931348623157E+308
+5E-324
+2.2250738585072014E-308
+9007199254740992
+9007199254740992
+4.35
+0.3
+2.5E-05
+1234567.890625
+299792458
+6.02214076E+23
+1.602176634E-19
+0.1 + 0.2 = 0.30000000000000004
+1 / 3 = 0.3333333333333333
+2 / 3 = 0.6666666666666666
+10 / 4 = 2.5
+1e308 * 10 = Infinity
+-1e308 * 10 = -Infinity
+0 / 0 = NaN
+-(0) = -0
+sum = 0.9999999999999999
+milliseconds / 1000d = 15.023
+boxed: 2.75
+concat: 0.125 and 0.125
+-- float.ToString --
+0
+-0
+1
+-1
+0.5
+0.1
+0.2
+0.3
+1.5
+100
+123.456
+-98765.43
+3.1415927
+0.001
+0.0001
+1E-05
+10000000
+100000000
+1E+09
+1E+10
+16777216
+16777216
+299792450
+3.4028235E+38
+1E-45
+1.1754944E-38
+0.8
+10000
+20480
+0.33333334
+0.1f + 0.2f = 0.3
+1f / 3f = 0.33333334
+16777216f + 1f = 16777216
+3e38f * 10f = Infinity
+0f / 0f = NaN
+(float)0.1 = 0.1
+(double)0.1f = 0.10000000149011612
+(float)1e40 = Infinity
+-- Math --
+Sqrt(2) = 1.4142135623730951
+Sqrt(144) = 12
+Sqrt(-1) = NaN
+Abs(-2.5) = 2.5
+Floor(-2.5) = -3
+Ceiling(-2.5) = -2
+Floor(2.5) = 2
+Ceiling(2.5) = 3
+Pow(2, 10) = 1024
+Pow(10, -2) * 1e6 = 10000
+Sin(1) * 1e6 = 841470
+Cos(1) * 1e6 = 540302
+Tan(0.5) * 1e6 = 546302
+Atan2(1, 1) * 1e6 = 785398
+Exp(1) * 1e6 = 2718281
+Log(10) * 1e6 = 2302585
+PI = 3.141592653589793
+E = 2.718281828459045
+-- MathF --
+Sqrt(2) = 1.4142135
+Sqrt(144) = 12
+Sqrt(0.01) = 0.1
+Sqrt(-1) = NaN
+Abs(-2.5) = 2.5
+Abs(float) = 7.25
+Floor(-2.5) = -3
+Ceiling(-2.5) = -2
+Pow(2, 10) = 1024
+Pow(3, 4) = 81
+Sin(1) * 1e4 = 8414
+Cos(1) * 1e4 = 5403
+Tan(0.5) * 1e4 = 5463
+Atan2(1, 1) * 1e4 = 7853
+Exp(1) * 1e4 = 27182
+Log(10) * 1e4 = 23025
+PI = 3.1415927
+E = 2.7182817
+-- Min and Max --
+Min(1.5, 2.5) = 1.5
+Max(1.5, 2.5) = 2.5
+Min(2.5, 1.5) = 1.5
+Max(2.5, 1.5) = 2.5
+Min(NaN, 1) = NaN
+Min(1, NaN) = NaN
+Max(NaN, 1) = NaN
+Max(1, NaN) = NaN
+Min(0, -0) = -0
+Min(-0, 0) = -0
+Max(0, -0) = 0
+Max(-0, 0) = 0
+Max(-Infinity, 3) = 3
+Min(Infinity, 3) = 3
+MinF(1.5, 2.5) = 1.5
+MaxF(1.5, 2.5) = 2.5
+MinF(NaN, 1) = NaN
+MinF(1, NaN) = NaN
+MaxF(NaN, 1) = NaN
+MaxF(1, NaN) = NaN
+MinF(0, -0) = -0
+MaxF(-0, 0) = 0
+Math.Min(float) = -3
+Math.Max(float) = 4
+clamped sum = 6.5
+-- classification --
+IsNaN(NaN) = True
+IsNaN(1) = False
+IsInfinity(Infinity) = True
+IsInfinity(-Infinity) = True
+IsInfinity(NaN) = False
+IsPositiveInfinity(-Infinity) = False
+IsNegativeInfinity(-Infinity) = True
+IsFinite(1) = True
+IsFinite(Infinity) = False
+IsFinite(NaN) = False
+IsNegative(-0) = True
+IsNegative(0) = False
+IsNegative(-1) = True
+float.IsNaN(NaN) = True
+float.IsInfinity(Infinity) = True
+float.IsFinite(1) = True
+float.IsNegative(-0) = True
+bits of 1.0 = 4607182418800017408
+bits of -2.0 = -4611686018427387904
+bits of 1.0f = 1065353216
+from bits = 3.141592653589793
+from bits (float) = 3.1415927

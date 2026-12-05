@@ -4,7 +4,8 @@ namespace IL2X.Core.Optimization.Passes;
 
 /// <summary>
 /// Simplifies the block graph: jumps to blocks that do nothing but jump on are redirected to the final target,
-/// and blocks that can no longer be reached are removed together with protected regions that became empty.
+/// blocks that can no longer be reached are removed together with protected regions that became empty,
+/// and a block that is only entered by the jump at the end of one other block becomes part of that block.
 /// </summary>
 public sealed class BlockCleanupPass : IOptimizationPass
 {
@@ -14,6 +15,48 @@ public sealed class BlockCleanupPass : IOptimizationPass
 
 		ThreadJumps(method);
 		RemoveUnreachable(method);
+		MergeBlocks(method);
+	}
+
+	/// <summary>
+	/// Joins straight line code that is spread over several blocks, which is what inlined calls leave behind.
+	/// Expressions are only folded inside a block, so this is what lets inlined code turn into expressions again.
+	/// </summary>
+	private static void MergeBlocks(IRMethod method)
+	{
+		var blocks = method.Blocks;
+		var predecessors = new Dictionary<IRBlock, int>();
+		foreach (var block in blocks)
+		{
+			foreach (var successor in block.Terminator.Successors) predecessors[successor] = predecessors.GetValueOrDefault(successor) + 1;
+		}
+
+		// blocks control reaches in other ways than through a terminator naming them
+		var entries = new HashSet<IRBlock> { blocks[0] };
+		foreach (var region in method.Regions)
+		{
+			entries.Add(region.TryEntry);
+			foreach (var handler in region.Handlers) entries.Add(handler.Entry);
+		}
+
+		HashSet<IRBlock>? merged = null;
+		foreach (var block in blocks)
+		{
+			if (merged != null && merged.Contains(block)) continue;
+
+			while (block.Terminator is IRJump jump)
+			{
+				var target = jump.Target;
+				if (target == block || predecessors[target] != 1 || entries.Contains(target)) break;
+				if (target.Region != block.Region || target.Handler != block.Handler) break;
+
+				block.Statements.AddRange(target.Statements);
+				block.Terminator = target.Terminator;
+				(merged ??= []).Add(target);
+			}
+		}
+
+		if (merged != null) blocks.RemoveAll(merged.Contains);
 	}
 
 	private static void ThreadJumps(IRMethod method)

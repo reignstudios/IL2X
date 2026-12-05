@@ -13,7 +13,11 @@ public enum IRVariableKind
 	/// <summary>Holds one evaluation stack value. Assigned exactly once and only used inside the block that assigns it.</summary>
 	Temp,
 
-	/// <summary>Carries an evaluation stack value from one block to the next.</summary>
+	/// <summary>
+	/// Carries a value from one block to another: evaluation stack values at block boundaries, and the
+	/// parameters, locals and result of inlined calls. Always assigned before it is read on the way from
+	/// the method entry or from the entry of an exception handler, so it never has to survive unwinding.
+	/// </summary>
 	StackSlot
 }
 
@@ -60,6 +64,8 @@ public sealed class IRBlock
 	}
 
 	public int Id { get; }
+
+	/// <summary>IL offset the block starts at; -1 for blocks created by the optimizer.</summary>
 	public int ILOffset { get; }
 
 	public List<IRStatement> Statements { get; } = [];
@@ -183,6 +189,23 @@ public sealed class IRMethod
 		StackSlots.Add(slot);
 		return slot;
 	}
+
+	/// <summary>
+	/// Creates a block that belongs to the same part of the same protected region as <paramref name="sibling"/>.
+	/// The caller inserts it into <see cref="Blocks"/>.
+	/// </summary>
+	public IRBlock NewBlock(IRBlock sibling)
+	{
+		if (nextBlockId < 0)
+		{
+			nextBlockId = 0;
+			foreach (var existing in Blocks) nextBlockId = Math.Max(nextBlockId, existing.Id + 1);
+		}
+		return new IRBlock(nextBlockId++, -1) { Region = sibling.Region, Handler = sibling.Handler };
+	}
+
+	// ids of the blocks created by lowering are known once the first block is added afterwards
+	private int nextBlockId = -1;
 
 	/// <summary>Every node of the method: statements, terminators and all nested expressions.</summary>
 	public IEnumerable<IRNode> AllNodes()

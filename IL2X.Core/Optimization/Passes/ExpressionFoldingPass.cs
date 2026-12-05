@@ -16,6 +16,9 @@ public sealed class ExpressionFoldingPass : IOptimizationPass
 {
 	public void Run(IRMethod method, OptimizationContext context)
 	{
+		foreach (var block in method.Blocks) PropagateConstants(block);
+
+		// counted after propagation, which changes how often temps are used
 		var useCounts = new Dictionary<IRVariable, int>();
 		foreach (var node in method.AllNodes())
 		{
@@ -27,13 +30,12 @@ public sealed class ExpressionFoldingPass : IOptimizationPass
 
 		foreach (var block in method.Blocks)
 		{
-			PropagateConstants(block);
 			FoldSingleUseTemps(block, useCounts);
 			RemoveUnusedTemps(block);
 		}
 	}
 
-	// ---- constants ----
+	// ---- constants and copies ----
 
 	/// <summary>A value that is the same wherever and however often it is evaluated.</summary>
 	private static bool IsConstant(IRExpression expression)
@@ -42,6 +44,13 @@ public sealed class ExpressionFoldingPass : IOptimizationPass
 			or IRFunctionPointer or IRStaticFieldAddress or IRVariableAddress;
 	}
 
+	/// <summary>Another temp that cannot change behind our back: temps are assigned once, before they are used.</summary>
+	private static bool IsTempCopy(IRExpression expression)
+	{
+		return expression is IRVariableRef { Variable: { Kind: IRVariableKind.Temp, IsAddressTaken: false } };
+	}
+
+	/// <summary>Uses of temps that only hold a constant or a copy of another temp are replaced by that value.</summary>
 	private static void PropagateConstants(IRBlock block)
 	{
 		Dictionary<IRVariable, IRExpression>? constants = null;
@@ -52,7 +61,7 @@ public sealed class ExpressionFoldingPass : IOptimizationPass
 			if (constants != null) ReplaceConstants(statement, constants);
 
 			if (statement is IRAssign { Target: { Kind: IRVariableKind.Temp, IsAddressTaken: false } } assign
-				&& IsConstant(assign.Value) && assign.Value.Type == assign.Target.Type)
+				&& (IsConstant(assign.Value) || IsTempCopy(assign.Value)) && assign.Value.Type == assign.Target.Type)
 			{
 				(constants ??= []).Add(assign.Target, assign.Value);
 				block.Statements.RemoveAt(i--);
@@ -69,7 +78,7 @@ public sealed class ExpressionFoldingPass : IOptimizationPass
 			var operand = node.Operands[i];
 			if (operand is IRVariableRef reference && constants.TryGetValue(reference.Variable, out var constant))
 			{
-				node.Operands[i] = constant;
+				node.Operands[i] = constant is IRVariableRef copied ? new IRVariableRef(copied.Variable) : constant;
 			}
 			else
 			{
@@ -110,8 +119,10 @@ public sealed class ExpressionFoldingPass : IOptimizationPass
 	/// <summary>'slot = temp' or 'slot = constant': has no effect other than setting the slot.</summary>
 	private static bool IsPlainSlotStore(IRStatement statement)
 	{
-		return statement is IRAssign { Target.Kind: IRVariableKind.StackSlot } assign
-			&& (IsConstant(assign.Value) || assign.Value is IRVariableRef { Variable.Kind: IRVariableKind.Temp });
+		// variables whose address is taken (such as parameters and locals of inlined methods) can be
+		// read and written through pointers by whatever is moved across the store
+		return statement is IRAssign { Target: { Kind: IRVariableKind.StackSlot, IsAddressTaken: false } } assign
+			&& (IsConstant(assign.Value) || IsTempCopy(assign.Value));
 	}
 
 	/// <summary>The value does not read any of the slots stored between its definition and its user.</summary>

@@ -46,6 +46,7 @@ internal static class CommandLine
 			case "--remove-bounds-checks": optimization.RemoveBoundsChecks = true; return true;
 			case "--remove-null-checks": optimization.RemoveNullChecks = true; return true;
 			case "--no-stack-nulling": optimization.DisableStackNulling = true; return true;
+			case "--no-inline": optimization.InlineMethods = false; return true;
 			case "--no-optimize": optimization.OptimizeIL = false; return true;
 			default: return false;
 		}

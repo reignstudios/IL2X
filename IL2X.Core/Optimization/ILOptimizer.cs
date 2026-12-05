@@ -34,17 +34,32 @@ public interface IOptimizationPass
 /// </summary>
 public sealed class ILOptimizer
 {
+	private readonly OptimizationDescription options;
+
+	/// <summary>Run on every method before anything else, so that inlining sees what calls finally look like.</summary>
+	private readonly List<IOptimizationPass> preparation = [];
+
 	private readonly List<IOptimizationPass> passes = [];
+
+	/// <summary>False while a method is being optimized, true once it is done.</summary>
+	private readonly Dictionary<IRMethod, bool> optimized = [];
+
+	private OptimizationContext context = null!;
+	private InliningPass? inlining;
 
 	public ILOptimizer(OptimizationDescription options)
 	{
+		this.options = options;
+
 		// requested removal of checks is not an optimization that can be switched off
-		passes.Add(new CheckRemovalPass());
+		preparation.Add(new CheckRemovalPass());
 
 		if (!options.OptimizeIL) return;
 
-		passes.Add(new DevirtualizationPass());
+		preparation.Add(new DevirtualizationPass());
+
 		passes.Add(new BlockCleanupPass());
+		passes.Add(new StackSlotPromotionPass());
 		passes.Add(new NullCheckEliminationPass());
 		passes.Add(new StaticInitCheckEliminationPass());
 		passes.Add(new ExpressionFoldingPass());
@@ -53,10 +68,37 @@ public sealed class ILOptimizer
 
 	public void Optimize(IEnumerable<ResolvedMethod> methods, OptimizationContext context)
 	{
+		var bodies = new List<IRMethod>();
 		foreach (var method in methods)
 		{
-			if (method.Body == null) continue;
-			foreach (var pass in passes) pass.Run(method.Body, context);
+			if (method.Body != null) bodies.Add(method.Body);
 		}
+
+		foreach (var body in bodies)
+		{
+			foreach (var pass in preparation) pass.Run(body, context);
+		}
+		if (!options.OptimizeIL) return;
+
+		this.context = context;
+		inlining = options.InlineMethods ? new InliningPass(context, Optimize) : null;
+		foreach (var body in bodies) Optimize(body);
+	}
+
+	/// <summary>
+	/// Optimizes one method. Inlining asks for the methods it wants to copy to be optimized first, which makes
+	/// this recursive: methods end up being optimized callee first. Returns false when the method is one that
+	/// is being optimized right now (recursion in the program), true when it is done.
+	/// </summary>
+	private bool Optimize(IRMethod body)
+	{
+		if (optimized.TryGetValue(body, out bool done)) return done;
+		optimized.Add(body, false);
+
+		inlining?.Run(body);
+		foreach (var pass in passes) pass.Run(body, context);
+
+		optimized[body] = true;
+		return true;
 	}
 }

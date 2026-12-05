@@ -45,6 +45,42 @@ public abstract class IRNode
 			foreach (var node in operand.SelfAndDescendants()) yield return node;
 		}
 	}
+
+	/// <summary>Deep copy of the node in which variables and blocks are replaced through the map.</summary>
+	public IRNode Clone(IRCloneMap map)
+	{
+		var copy = (IRNode)MemberwiseClone();
+		if (Operands.Length != 0)
+		{
+			var operands = new IRExpression[Operands.Length];
+			for (int i = 0; i != operands.Length; ++i) operands[i] = (IRExpression)Operands[i].Clone(map);
+			copy.Operands = operands;
+		}
+		copy.Remap(map);
+		return copy;
+	}
+
+	/// <summary>Replaces variables and blocks through the map, in this node and in everything below it.</summary>
+	public void Rewrite(IRCloneMap map)
+	{
+		foreach (var operand in Operands) operand.Rewrite(map);
+		Remap(map);
+	}
+
+	/// <summary>Replaces the variables and blocks the node itself refers to. Arrays shared with the original are copied.</summary>
+	protected virtual void Remap(IRCloneMap map)
+	{
+	}
+}
+
+/// <summary>Which variables and blocks stand in for others when code is copied (inlining) or rewritten.</summary>
+public sealed class IRCloneMap
+{
+	public Dictionary<IRVariable, IRVariable> Variables { get; } = [];
+	public Dictionary<IRBlock, IRBlock> Blocks { get; } = [];
+
+	public IRVariable Map(IRVariable variable) => Variables.TryGetValue(variable, out var replacement) ? replacement : variable;
+	public IRBlock Map(IRBlock block) => Blocks.TryGetValue(block, out var replacement) ? replacement : block;
 }
 
 public abstract class IRExpression : IRNode
@@ -127,9 +163,10 @@ public sealed class IRVariableRef : IRExpression
 		Variable = variable;
 	}
 
-	public IRVariable Variable { get; }
+	public IRVariable Variable { get; private set; }
 	public override bool IsSimple => true;
 	public override IREffects Effects => Variable.IsAddressTaken ? IREffects.ReadsMemory : IREffects.None;
+	protected override void Remap(IRCloneMap map) => Variable = map.Map(Variable);
 }
 
 public sealed class IRVariableAddress : IRExpression
@@ -139,8 +176,9 @@ public sealed class IRVariableAddress : IRExpression
 		Variable = variable;
 	}
 
-	public IRVariable Variable { get; }
+	public IRVariable Variable { get; private set; }
 	public override bool IsSimple => true;
+	protected override void Remap(IRCloneMap map) => Variable = map.Map(Variable);
 }
 
 // ---- operators ----

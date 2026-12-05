@@ -256,6 +256,36 @@ il2x_f64 il2x_f64_infinity(void)
 	return 1.0 / il2x_f64_zero;
 }
 
+/* memcpy is the one way of reinterpreting a value that is valid C for every compiler and aliasing rule */
+
+il2x_i64 il2x_f64_to_bits(il2x_f64 value)
+{
+	il2x_i64 bits;
+	memcpy(&bits, &value, sizeof(bits));
+	return bits;
+}
+
+il2x_f64 il2x_f64_from_bits(il2x_i64 bits)
+{
+	il2x_f64 value;
+	memcpy(&value, &bits, sizeof(value));
+	return value;
+}
+
+il2x_i32 il2x_f32_to_bits(il2x_f32 value)
+{
+	il2x_i32 bits;
+	memcpy(&bits, &value, sizeof(bits));
+	return bits;
+}
+
+il2x_f32 il2x_f32_from_bits(il2x_i32 bits)
+{
+	il2x_f32 value;
+	memcpy(&value, &bits, sizeof(value));
+	return value;
+}
+
 /* ---- helpers behind IL2X.Runtime.RuntimeNative ---- */
 
 const char* il2x_object_type_name(il2x_object* object)

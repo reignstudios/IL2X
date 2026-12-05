@@ -5,6 +5,17 @@
 #ifndef IL2X_PLATFORM_H
 #define IL2X_PLATFORM_H
 
+/*
+ * In strict ISO C mode (-std=c89) the system headers of POSIX platforms hide everything that is not part of
+ * the C standard, including the clock and sleep functions il2x_time.c is built on. Asking for them only works
+ * before the first system header is included, which is why it happens here: this header comes first in
+ * every file of the runtime and of the generated code.
+ */
+#if defined(__STRICT_ANSI__) && !defined(_POSIX_C_SOURCE) && !defined(_WIN32) \
+	&& (defined(__unix__) || defined(__unix) || defined(__APPLE__))
+#define _POSIX_C_SOURCE 199309L
+#endif
+
 #include <stddef.h>
 #include <limits.h>
 

@@ -156,6 +156,12 @@ il2x_f64 il2x_rem_f64(il2x_f64 left, il2x_f64 right);
 il2x_f64 il2x_f64_nan(void);
 il2x_f64 il2x_f64_infinity(void);
 
+/* The IEEE 754 bit pattern of a floating point value and back (System.BitConverter). */
+il2x_i64 il2x_f64_to_bits(il2x_f64 value);
+il2x_f64 il2x_f64_from_bits(il2x_i64 bits);
+il2x_i32 il2x_f32_to_bits(il2x_f32 value);
+il2x_f32 il2x_f32_from_bits(il2x_i32 bits);
+
 /* ---- helpers behind IL2X.Runtime.RuntimeNative ---- */
 
 const char* il2x_object_type_name(il2x_object* object);

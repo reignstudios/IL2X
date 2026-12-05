@@ -24,8 +24,10 @@ public sealed class NullCheckEliminationPass : IOptimizationPass
 		foreach (var block in method.Blocks)
 		{
 			checkedInBlock.Clear();
-			foreach (var statement in block.Statements)
+			var statements = block.Statements;
+			for (int i = 0; i < statements.Count; ++i)
 			{
+				var statement = statements[i];
 				Visit(statement, neverNull, checkedInBlock);
 
 				if (statement is IRAssign assign)
@@ -39,6 +41,17 @@ public sealed class NullCheckEliminationPass : IOptimizationPass
 					// temps are assigned once, so the fact holds everywhere; other variables only until reassigned
 					if (target.Kind == IRVariableKind.Temp) neverNull.Add(target);
 					else checkedInBlock.Add(target);
+				}
+				else if (statement is IRNullCheck check)
+				{
+					// the receiver check of an inlined call
+					if (IsNonNull(check.Reference, neverNull, checkedInBlock)) statements.RemoveAt(i--);
+					else if (check.Reference is IRVariableRef { Variable.IsAddressTaken: false } reference) checkedInBlock.Add(reference.Variable);
+				}
+				else if (statement is IRInitObject { Address: IRVariableAddress cleared })
+				{
+					// zeroed in place
+					checkedInBlock.Remove(cleared.Variable);
 				}
 			}
 			Visit(block.Terminator, neverNull, checkedInBlock);

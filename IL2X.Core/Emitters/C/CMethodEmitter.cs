@@ -230,6 +230,10 @@ internal sealed class CMethodEmitter
 				break;
 			}
 
+			case IRNullCheck check:
+				Line(code, "if (" + Expr(check.Reference) + " == 0) il2x_throw_null_reference()");
+				break;
+
 			case IRInitObject init:
 				if (init.ValueType.Kind == ResolvedTypeKind.Struct)
 				{
@@ -334,7 +338,11 @@ internal sealed class CMethodEmitter
 		if (!IsFallThrough(target, next)) Line(code, "goto " + Label(target));
 	}
 
-	private static string BlockLabel(IRBlock block) => "IL_" + block.ILOffset.ToString("x4", CultureInfo.InvariantCulture);
+	/// <summary>Blocks are named after their IL offset; blocks the optimizer created (inlined code) after their id.</summary>
+	private static string BlockLabel(IRBlock block)
+	{
+		return block.ILOffset >= 0 ? "IL_" + block.ILOffset.ToString("x4", CultureInfo.InvariantCulture) : "L_" + Number(block.Id);
+	}
 
 	private string Label(JumpTarget target)
 	{

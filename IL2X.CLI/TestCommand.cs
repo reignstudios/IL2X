@@ -32,7 +32,7 @@ internal static class TestCommand
 		  --no-build-tests         Do not rebuild the test programs with dotnet first.
 		  --timeout <seconds>      Time limit for one test run (default: 60).
 		  --3rdparty <dir>         The 3rdParty directory with native libraries (default: found automatically).
-		  --remove-bounds-checks, --remove-null-checks, --no-stack-nulling, --no-optimize
+		  --remove-bounds-checks, --remove-null-checks, --no-stack-nulling, --no-inline, --no-optimize
 		                           Compile the tests with these pipeline options.
 		  -v, --verbose            Print compiler warnings and the output of failed builds in full.
 		""";
@@ -180,6 +180,7 @@ internal static class TestCommand
 					ThirdPartyDirectory = thirdParty
 				};
 				description.Optimization.OptimizeIL = optimization.OptimizeIL;
+				description.Optimization.InlineMethods = optimization.InlineMethods;
 				description.Optimization.RemoveBoundsChecks = optimization.RemoveBoundsChecks;
 				description.Optimization.RemoveNullChecks = optimization.RemoveNullChecks;
 				description.Optimization.DisableStackNulling = optimization.DisableStackNulling;
