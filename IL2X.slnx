@@ -1,0 +1,5 @@
+<Solution>
+  <Project Path="IL2X.CLI/IL2X.CLI.csproj" />
+  <Project Path="IL2X.Core/IL2X.Core.csproj" />
+  <Project Path="IL2X.CoreLib/IL2X.CoreLib.csproj" />
+</Solution>
