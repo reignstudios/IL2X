@@ -131,7 +131,7 @@ internal sealed class MsvcToolchain : CToolchain
 			string responseFile = WriteResponseFile(Path.Combine(request.ObjectDirectory, "sources.rsp"), request.Sources);
 			// C4723 (potential divide by 0) is switched off: managed floating point division by zero is well defined
 			var includeDirectories = request.IncludeDirectories.Concat(request.ThirdParty.SelectMany(thirdParty => thirdParty.PublicIncludeDirectories));
-			string arguments = "/nologo /c /TC /MP /W3 /wd4723 /D_CRT_SECURE_NO_WARNINGS " + optimization + Options(includeDirectories, request.Defines)
+			string arguments = "/nologo /c /TC /MP /W3 /wd4723 /D_CRT_SECURE_NO_WARNINGS " + optimization + SimdOptions(request.Simd) + Options(includeDirectories, request.Defines)
 				+ " /Fo\"" + request.ObjectDirectory + "\\\\\" /Fd\"" + Path.Combine(request.ObjectDirectory, request.Name + ".pdb") + "\" @\"" + responseFile + "\"";
 			var (exitCode, text) = Run(compiler, arguments, request.ObjectDirectory, environment.Variables);
 			output.Append(FilterCompilerOutput(text, request.Sources));
@@ -150,6 +150,17 @@ internal sealed class MsvcToolchain : CToolchain
 			output.Append(text);
 			return new CBuildResult(exitCode == 0, exitCode == 0 ? executable : null, output.ToString());
 		}
+	}
+
+	/// <summary>
+	/// cl compiles every intrinsic regardless of options. /arch only decides what ordinary code may use, and with
+	/// AVX it makes the 128 bit intrinsics use the VEX encoding too, which avoids the cost of mixing encodings.
+	/// </summary>
+	private static string SimdOptions(SimdDescription simd)
+	{
+		if (simd.IsSupported(InstructionSet.Avx2)) return " /arch:AVX2";
+		if (simd.IsSupported(InstructionSet.Avx)) return " /arch:AVX";
+		return "";
 	}
 
 	private static string Options(IEnumerable<string> includeDirectories, IEnumerable<string> defines)

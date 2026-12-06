@@ -56,6 +56,13 @@ internal sealed class CTypeEmitter
 		if (type.RequiresRuntimeType) declarations.Append("extern const il2x_type ").Append(names.TypeInfo(type)).Append(";\n");
 		if (type.IsBoxed) declarations.Append("il2x_object* ").Append(names.BoxFunction(type)).Append('(').Append(names.CType(type)).Append(" value);\n");
 
+		// a vector struct that has a native vector type in this SIMD permutation gets its conversion functions
+		if (state.NativeVectorKind(type) is { } vectorKind)
+		{
+			unit.HeaderNativeHeaders.Add(CRuntimeFiles.SimdHeader);
+			declarations.Append("IL2X_SIMD_VECTOR_").Append(vectorKind).Append('(').Append(name).Append(")\n");
+		}
+
 		foreach (var field in staticFields)
 		{
 			declarations.Append("extern ").Append(names.CType(field.FieldType)).Append(' ').Append(names.StaticField(field)).Append(";\n");

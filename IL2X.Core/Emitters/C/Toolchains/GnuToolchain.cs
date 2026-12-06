@@ -95,7 +95,7 @@ internal sealed class GnuToolchain : CToolchain
 
 		// ---- generated code: one compiler process per batch of files, batches in parallel ----
 		{
-			string options = "-c -std=c89 -pedantic -Wall " + optimization + common + (request.Threads ? threadOption : "")
+			string options = "-c -std=c89 -pedantic -Wall " + optimization + common + SimdOptions(request.Simd) + (request.Threads ? threadOption : "")
 				+ Options(request.IncludeDirectories, request.Defines);
 			foreach (string directory in request.ThirdParty.SelectMany(thirdParty => thirdParty.PublicIncludeDirectories))
 			{
@@ -131,6 +131,40 @@ internal sealed class GnuToolchain : CToolchain
 			output.Append(text);
 			return new CBuildResult(exitCode == 0, exitCode == 0 ? executablePath : null, output.ToString());
 		}
+	}
+
+	/// <summary>
+	/// Clang and GCC only compile an intrinsic when its instruction set is switched on, and then also use the
+	/// instruction set for ordinary code. The permutation therefore has to match the CPUs the program runs on.
+	/// </summary>
+	internal static string SimdOptions(SimdDescription simd)
+	{
+		var builder = new StringBuilder();
+		foreach (var instructionSet in simd.InstructionSets)
+		{
+			string? option = instructionSet switch
+			{
+				InstructionSet.Sse => "-msse",
+				InstructionSet.Sse2 => "-msse2",
+				InstructionSet.Sse3 => "-msse3",
+				InstructionSet.Ssse3 => "-mssse3",
+				InstructionSet.Sse41 => "-msse4.1",
+				InstructionSet.Sse42 => "-msse4.2",
+				InstructionSet.Avx => "-mavx",
+				InstructionSet.Avx2 => "-mavx2",
+				InstructionSet.Fma => "-mfma",
+				InstructionSet.Bmi1 => "-mbmi",
+				InstructionSet.Bmi2 => "-mbmi2",
+				InstructionSet.Lzcnt => "-mlzcnt",
+				InstructionSet.Popcnt => "-mpopcnt",
+
+				// NEON is always there on ARM64 and an option of the floating point unit on 32 bit ARM
+				InstructionSet.AdvSimd when simd.Architecture == TargetArchitecture.Arm => "-mfpu=neon",
+				_ => null
+			};
+			if (option != null) builder.Append(' ').Append(option);
+		}
+		return builder.ToString();
 	}
 
 	private static string Options(IEnumerable<string> includeDirectories, IEnumerable<string> defines)

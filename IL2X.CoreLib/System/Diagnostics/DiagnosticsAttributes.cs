@@ -31,4 +31,19 @@ namespace System.Diagnostics.CodeAnalysis
 	public sealed class DoesNotReturnAttribute : Attribute
 	{
 	}
+
+	/// <summary>
+	/// The argument of the parameter should be a constant.
+	///
+	/// Deviation from .NET: for hardware intrinsics that map to a native function ([NativeExtern]) this is a
+	/// requirement, not a hint. The immediate operand of the instruction is part of the generated C code, so an
+	/// argument that is not a constant when the IL is compiled is reported as an error (.NET falls back to a
+	/// jump table over all possible values).
+	/// </summary>
+	[AttributeUsage(AttributeTargets.Parameter, Inherited = false)]
+	public sealed class ConstantExpectedAttribute : Attribute
+	{
+		public object? Min { get; set; }
+		public object? Max { get; set; }
+	}
 }

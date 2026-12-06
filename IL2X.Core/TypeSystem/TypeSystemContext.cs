@@ -38,9 +38,10 @@ public sealed class TypeSystemContext
 	private readonly List<ResolvedType> allTypes = [];
 	private readonly ValueTypeMethodSynthesizer valueTypeMethods;
 
-	public TypeSystemContext(AssemblyLoader loader)
+	public TypeSystemContext(AssemblyLoader loader, SimdDescription? simd = null)
 	{
 		Loader = loader;
+		Simd = simd ?? SimdDescription.None;
 		CoreLibModule = loader.CoreLib.MainModule;
 		valueTypeMethods = new ValueTypeMethodSynthesizer(CoreLibModule);
 
@@ -71,6 +72,12 @@ public sealed class TypeSystemContext
 	}
 
 	public AssemblyLoader Loader { get; }
+
+	/// <summary>
+	/// The SIMD permutation everything resolved here is compiled for. It is part of the type system because it
+	/// decides the size of System.Numerics.Vector&lt;T&gt; and the value of the constants code is specialized on.
+	/// </summary>
+	public SimdDescription Simd { get; }
 	public ModuleDefinition CoreLibModule { get; }
 
 	public ResolvedType Object { get; }

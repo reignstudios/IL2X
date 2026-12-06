@@ -40,6 +40,19 @@ public sealed class CTargetDescription : TargetDescription
 	/// <summary>Compilers to build the generated code with, one executable each. Leave empty to only generate code.</summary>
 	public List<CCompiler> Compilers { get; } = [];
 
+	/// <summary>
+	/// CPU family the output is for; decides which SIMD instruction sets exist and what the baseline is.
+	/// Defaults to the machine the compiler runs on. The bundled toolchains only build for that machine,
+	/// so another architecture can be generated (and built by hand or from an IDE project) but not built here.
+	/// </summary>
+	public TargetArchitecture Architecture { get; set; } = SimdDescription.HostArchitecture;
+
+	/// <summary>
+	/// Without explicit permutations the output uses what every CPU of the architecture has (SSE2 on x86/x64,
+	/// NEON on ARM64), like .NET does by default. Use <see cref="SimdDescription.None"/> for portable code only.
+	/// </summary>
+	public override SimdDescription DefaultSimd => SimdDescription.Baseline(Architecture);
+
 	public CGarbageCollector GarbageCollector { get; set; } = CGarbageCollector.Boehm;
 
 	public CBuildConfiguration Configuration { get; set; } = CBuildConfiguration.Release;

@@ -25,5 +25,13 @@ namespace IL2X.Runtime
 
 		[NativeExport(NativeTarget.C, "il2x_throw_out_of_memory")]
 		internal static void ThrowOutOfMemory() => throw new OutOfMemoryException();
+
+		// ---- called by code the compiler generates in place of something that cannot be compiled ----
+
+		/// <summary>Stands in for a hardware intrinsic of an instruction set the SIMD permutation was not built for.</summary>
+		internal static void ThrowPlatformNotSupported() => throw new PlatformNotSupportedException();
+
+		/// <summary>Stands in for a vector operation on an element type vectors do not exist for.</summary>
+		internal static void ThrowNotSupported() => throw new NotSupportedException("Specified type is not supported");
 	}
 }

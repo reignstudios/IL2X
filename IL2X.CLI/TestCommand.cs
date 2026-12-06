@@ -21,6 +21,8 @@ internal static class TestCommand
 		code (<IL2XExpectedExitCode>, default 0) and optional program arguments (<IL2XArguments>,
 		separated by ';'); a file ExpectedOutput.txt next to it holds the expected standard output and
 		a file Input.txt what the program reads from its standard input (empty when there is no file).
+		A test whose output depends on the SIMD permutation has one file per permutation instead,
+		named after its instruction sets: ExpectedOutput.none.txt, ExpectedOutput.sse2.txt, ...
 
 		Options:
 		  --tests <dir>            Directory with the test projects (default: 'Tests', found automatically).
@@ -28,6 +30,8 @@ internal static class TestCommand
 		  --compiler <list>        C compilers to test: msvc, clang, gcc (default: every installed one).
 		  --gc <list>              Garbage collectors to test: boehm, none (default: boehm).
 		  --layout <list>          Output layouts to test: types, single (default: types).
+		  --simd <list>            SIMD permutations to test, see 'help publish' (default: baseline). Permutations
+		                           the CPU of this machine cannot run are skipped.
 		  --configuration <cfg>    debug or release (default: release).
 		  --ide <vs>               Also generate IDE projects for every test.
 		  --no-build-tests         Do not rebuild the test programs with dotnet first.
@@ -38,11 +42,24 @@ internal static class TestCommand
 		  -v, --verbose            Print compiler warnings and the output of failed builds in full.
 		""";
 
-	private sealed record TestCase(string Name, string ProjectDirectory, string AssemblyPath, int ExpectedExitCode, string? ExpectedOutput, byte[] Input, string[] Arguments);
-
-	private sealed record Variant(CGarbageCollector GarbageCollector, bool SingleFile)
+	private sealed record TestCase(string Name, string ProjectDirectory, string AssemblyPath, int ExpectedExitCode, string? ExpectedOutput, byte[] Input, string[] Arguments)
 	{
-		public string Name => GarbageCollector.ToString().ToLowerInvariant() + "-" + (SingleFile ? "single" : "types");
+		/// <summary>The output expected from a SIMD permutation: its own file when the test has one, otherwise the common one.</summary>
+		public string? ExpectedOutputFor(SimdDescription simd)
+		{
+			foreach (string name in new[] { simd.Name, simd.CanonicalName })
+			{
+				string path = Path.Combine(ProjectDirectory, "ExpectedOutput." + name + ".txt");
+				if (File.Exists(path)) return Normalize(File.ReadAllText(path));
+			}
+			return ExpectedOutput;
+		}
+	}
+
+	/// <param name="Simd">The SIMD permutation, or null for the default of the target (not part of the name then).</param>
+	private sealed record Variant(CGarbageCollector GarbageCollector, bool SingleFile, SimdDescription? Simd)
+	{
+		public string Name => GarbageCollector.ToString().ToLowerInvariant() + "-" + (SingleFile ? "single" : "types") + (Simd != null ? "-" + Simd.Name : "");
 	}
 
 	public static int Run(string[] arguments)
@@ -54,6 +71,7 @@ internal static class TestCommand
 		var compilers = new List<CCompiler>();
 		var collectors = new List<CGarbageCollector>();
 		var layouts = new List<bool>();
+		string? simdList = null;
 		var configuration = CBuildConfiguration.Release;
 		var optimization = new OptimizationDescription();
 		bool visualStudio = false;
@@ -74,6 +92,7 @@ internal static class TestCommand
 				case "--configuration": configuration = CommandLine.ParseConfiguration(reader.Value(option)); break;
 				case "--3rdparty": thirdParty = reader.Value(option); break;
 				case "--no-build-tests": buildTests = false; break;
+				case "--simd": simdList = reader.Value(option); break;
 				case "-v" or "--verbose": verbose = true; break;
 
 				case "--gc":
@@ -136,10 +155,32 @@ internal static class TestCommand
 
 		if (collectors.Count == 0) collectors.Add(CGarbageCollector.Boehm);
 		if (layouts.Count == 0) layouts.Add(false);
+		var permutations = new List<SimdDescription?>();
+		if (simdList != null)
+		{
+			foreach (var permutation in CommandLine.ParseSimd(simdList, SimdDescription.HostArchitecture))
+			{
+				if (permutation.CanRunOnHost) permutations.Add(permutation);
+				else Console.WriteLine($"Skipping the SIMD permutation '{permutation.Name}': the CPU of this machine does not support it");
+			}
+			if (permutations.Count == 0)
+			{
+				Console.Error.WriteLine("error: None of the SIMD permutations can run on this machine.");
+				return 1;
+			}
+		}
+		else
+		{
+			permutations.Add(null);
+		}
+
 		var variants = new List<Variant>();
 		foreach (var collector in collectors.Distinct())
 		{
-			foreach (bool singleFile in layouts.Distinct()) variants.Add(new Variant(collector, singleFile));
+			foreach (bool singleFile in layouts.Distinct())
+			{
+				foreach (var permutation in permutations) variants.Add(new Variant(collector, singleFile, permutation));
+			}
 		}
 
 		// ---- build the test programs ----
@@ -172,6 +213,7 @@ internal static class TestCommand
 					Configuration = configuration
 				};
 				target.Compilers.AddRange(compilers);
+				if (variant.Simd != null) target.Simd.Add(variant.Simd);
 				if (visualStudio) target.IdeProjects.Add(CIdeProject.VisualStudio);
 
 				var description = new CompilerDescription
@@ -208,7 +250,7 @@ internal static class TestCommand
 
 					if (executables.TryGetValue(toolchain, out string? executable))
 					{
-						failure = RunTest(test, executable, timeoutSeconds);
+						failure = RunTest(test, executable, test.ExpectedOutputFor(variant.Simd ?? target.DefaultSimd), timeoutSeconds);
 					}
 					else
 					{
@@ -244,7 +286,7 @@ internal static class TestCommand
 	}
 
 	/// <summary>Runs one compiled test. Returns null when it behaved as expected, otherwise what went wrong.</summary>
-	private static string? RunTest(TestCase test, string executable, int timeoutSeconds)
+	private static string? RunTest(TestCase test, string executable, string? expectedOutput, int timeoutSeconds)
 	{
 		var startInfo = new ProcessStartInfo(executable)
 		{
@@ -298,9 +340,9 @@ internal static class TestCommand
 		{
 			problems.Append($"exit code {process.ExitCode} (0x{process.ExitCode:X8}), expected {test.ExpectedExitCode}\n");
 		}
-		if (test.ExpectedOutput != null && output != test.ExpectedOutput)
+		if (expectedOutput != null && output != expectedOutput)
 		{
-			problems.Append(DescribeOutputDifference(test.ExpectedOutput, output));
+			problems.Append(DescribeOutputDifference(expectedOutput, output));
 		}
 		if (problems.Length == 0) return null;
 

@@ -130,6 +130,12 @@ namespace System
 		public NotSupportedException(string? message) : base(message) { }
 	}
 
+	public class PlatformNotSupportedException : NotSupportedException
+	{
+		public PlatformNotSupportedException() : base("Operation is not supported on this platform.") { }
+		public PlatformNotSupportedException(string? message) : base(message) { }
+	}
+
 	public class NotImplementedException : SystemException
 	{
 		public NotImplementedException() : base("The method or operation is not implemented.") { }

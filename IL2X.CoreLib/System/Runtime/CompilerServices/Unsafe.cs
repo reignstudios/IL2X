@@ -73,5 +73,50 @@ namespace System.Runtime.CompilerServices
 
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		public static void Write<T>(void* destination, T value) => *(T*)destination = value;
+
+		// Unaligned access: generated C reads and writes whole values through a pointer of the value's type, which
+		// the supported compilers turn into unaligned loads and stores on the CPUs that allow them. A target that
+		// traps on unaligned access needs a different implementation here (a byte wise copy).
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static T ReadUnaligned<T>(void* source) => *(T*)source;
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static T ReadUnaligned<T>(scoped ref readonly byte source)
+		{
+			fixed (byte* pointer = &source) return *(T*)pointer;
+		}
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static void WriteUnaligned<T>(void* destination, T value) => *(T*)destination = value;
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static void WriteUnaligned<T>(ref byte destination, T value)
+		{
+			fixed (byte* pointer = &destination) *(T*)pointer = value;
+		}
+
+		/// <summary>Leaves the value uninitialized: tells the C# compiler it is assigned.</summary>
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static void SkipInit<T>(out T value)
+		{
+			fixed (T* pointer = &value) { }
+		}
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static ref T Add<T>(ref T source, nuint elementOffset)
+		{
+			fixed (T* pointer = &source) return ref pointer[elementOffset];
+		}
+
+		/// <summary>Reinterprets a value as a value of another type of the same size.</summary>
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static TTo BitCast<TFrom, TTo>(TFrom source)
+			where TFrom : struct
+			where TTo : struct
+		{
+			if (sizeof(TFrom) != sizeof(TTo)) IL2X.Runtime.ThrowHelper.ThrowNotSupported();
+			return *(TTo*)&source;
+		}
 	}
 }

@@ -18,7 +18,10 @@ public sealed class EmitContext
 	public required CompilerDescription Compiler { get; init; }
 	public required TargetDescription Target { get; init; }
 
-	/// <summary>Absolute directory the target writes into.</summary>
+	/// <summary>The SIMD permutation <see cref="Program"/> was compiled for.</summary>
+	public required SimdDescription Simd { get; init; }
+
+	/// <summary>Absolute directory the target writes this permutation into.</summary>
 	public required string OutputDirectory { get; init; }
 
 	public required DiagnosticBag Diagnostics { get; init; }
@@ -30,6 +33,10 @@ public sealed record BuiltExecutable(string Toolchain, string Path);
 public sealed class EmitResult
 {
 	public required string TargetName { get; init; }
+
+	/// <summary>The SIMD permutation this output was generated for.</summary>
+	public required SimdDescription Simd { get; init; }
+
 	public required string OutputDirectory { get; init; }
 	public bool Success { get; set; }
 

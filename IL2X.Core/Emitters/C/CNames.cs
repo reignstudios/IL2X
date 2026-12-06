@@ -143,6 +143,10 @@ internal sealed class CNames
 	public string TypeInfo(ResolvedType type) => Type(type) + "__type";
 	public string Boxed(ResolvedType type) => Type(type) + "__boxed";
 	public string BoxFunction(ResolvedType type) => Type(type) + "__box";
+	/// <summary>Functions that convert a vector struct to and from the vector type of the C compiler (il2x_simd.h).</summary>
+	public string ToNativeVector(ResolvedType type) => Type(type) + "__to_simd";
+	public string FromNativeVector(ResolvedType type) => Type(type) + "__from_simd";
+
 	public string StaticInitFlag(ResolvedType type) => Type(type) + "__cctor_ran";
 	public string StaticInitFunction(ResolvedType type) => Type(type) + "__cctor_run";
 

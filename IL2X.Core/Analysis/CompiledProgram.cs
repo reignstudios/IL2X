@@ -38,6 +38,9 @@ public sealed class CompiledProgram
 
 	public TypeSystemContext Types { get; }
 
+	/// <summary>The SIMD permutation the program was compiled for.</summary>
+	public SimdDescription Simd => Types.Simd;
+
 	/// <summary>The managed Main method.</summary>
 	public ResolvedMethod EntryPoint { get; }
 

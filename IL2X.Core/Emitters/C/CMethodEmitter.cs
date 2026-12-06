@@ -549,6 +549,12 @@ internal sealed class CMethodEmitter
 	{
 		if (value is IRConstNull && (target.IsObjectReference || target.IsPointerLike)) return "0";
 
+		if (IsAddress(target))
+		{
+			string? pointer = AddressThroughInteger(value);
+			if (pointer != null) return "((" + names.CType(target) + ")" + pointer + ")";
+		}
+
 		string text = Expr(value);
 		if (value.Type == target) return text;
 
@@ -1021,11 +1027,53 @@ internal sealed class CMethodEmitter
 	/// <summary>The location of type <paramref name="type"/> an address points to.</summary>
 	private string Dereference(IRExpression address, ResolvedType type)
 	{
+		while (address is IRConvert { Type.Kind: ResolvedTypeKind.IntPtr or ResolvedTypeKind.UIntPtr } convert && IsAddress(convert.Operand.Type))
+		{
+			address = convert.Operand;
+		}
+
 		if (address is IRVariableAddress variable && variable.Variable.Type == type) return Variable(variable.Variable);
 
 		string pointerType = names.CType(type) + "*";
+		string? throughInteger = AddressThroughInteger(address);
+		if (throughInteger != null) return "(*(" + pointerType + ")" + throughInteger + ")";
+
 		string pointer = Expr(address);
 		return names.CType(address.Type) == pointerType ? "(*" + pointer + ")" : "(*(" + pointerType + ")" + pointer + ")";
+	}
+
+	/// <summary>
+	/// The C pointer behind an address that IL carries as a native integer, or null when the expression is not
+	/// one. C# compiles '(T*)&amp;local' and 'fixed' to conv.u, and indexing such a pointer to additions of native
+	/// integers. The address is still the same, and so is the result of counting bytes from it; written as
+	/// pointer arithmetic, the variable stays visible to the C compiler. Through an integer it must assume the
+	/// pointer leads anywhere, and keeps every struct that is read through a pointer (the elements of a vector,
+	/// a Vector128&lt;int&gt; reinterpreted as Vector128&lt;float&gt;) in memory, copy by copy.
+	/// </summary>
+	private string? AddressThroughInteger(IRExpression expression)
+	{
+		switch (expression)
+		{
+			case IRConvert { Type.Kind: ResolvedTypeKind.IntPtr or ResolvedTypeKind.UIntPtr } convert:
+				return IsAddress(convert.Operand.Type) ? Expr(convert.Operand) : AddressThroughInteger(convert.Operand);
+
+			case IRBinary { Op: IRBinaryOp.Add, Type.Kind: ResolvedTypeKind.IntPtr or ResolvedTypeKind.UIntPtr } sum:
+			{
+				string? left = AddressThroughInteger(sum.Left);
+				if (left != null) return "((il2x_u8*)" + left + " + " + Signed(sum.Right, types.IntPtr) + ")";
+				string? right = AddressThroughInteger(sum.Right);
+				return right != null ? "((il2x_u8*)" + right + " + " + Signed(sum.Left, types.IntPtr) + ")" : null;
+			}
+
+			case IRBinary { Op: IRBinaryOp.Subtract, Type.Kind: ResolvedTypeKind.IntPtr or ResolvedTypeKind.UIntPtr } difference:
+			{
+				string? left = AddressThroughInteger(difference.Left);
+				return left != null ? "((il2x_u8*)" + left + " - " + Signed(difference.Right, types.IntPtr) + ")" : null;
+			}
+
+			default:
+				return null;
+		}
 	}
 
 	// ---- calls ----
@@ -1112,15 +1160,56 @@ internal sealed class CMethodEmitter
 			if (i != 0) builder.Append(", ");
 			var parameterType = target.ParameterTypes[i - first];
 
+			if (native != null && parameterType.IsNativeVector)
+			{
+				// vector structs are passed to native functions as the vector type of the C compiler
+				builder.Append(NativeVectorFunction(parameterType, toNative: true, target)).Append('(').Append(Strip(As(arguments[i], parameterType))).Append(')');
+			}
+			else if (native != null && IsConstantExpected(target, i - first))
+			{
+				// Deviation from .NET: there is no fallback for an immediate operand that is not a constant;
+				// the C intrinsic behind the method only compiles with a literal.
+				if (arguments[i] is not IRConstInt immediate)
+				{
+					throw new CompilationException($"Argument '{target.Definition.Parameters[i - first].Name}' of '{target.FullName}' must be a constant: "
+						+ "it is an immediate operand of the instruction");
+				}
+				builder.Append(immediate.Value.ToString(CultureInfo.InvariantCulture));
+			}
 			// the declared parameter types of native functions are unknown; void* converts to any object pointer
-			if (native != null && IsAddress(parameterType)) builder.Append("(void*)").Append(Expr(arguments[i]));
+			else if (native != null && IsAddress(parameterType)) builder.Append("(void*)").Append(Expr(arguments[i]));
 			else builder.Append(Strip(As(arguments[i], parameterType)));
 		}
 		builder.Append(')');
 
+		if (native != null && target.ReturnType.IsNativeVector)
+		{
+			return NativeVectorFunction(target.ReturnType, toNative: false, target) + "(" + builder + ")";
+		}
+
 		// native functions may declare another return type than the managed signature (const char*, size_t, ...)
 		bool castResult = resultUsed && native != null && target.ReturnType.Kind is not (ResolvedTypeKind.Void or ResolvedTypeKind.Struct);
 		return castResult ? "((" + names.CType(target.ReturnType) + ")" + builder + ")" : builder.ToString();
+	}
+
+	/// <summary>The function of il2x_simd.h that converts a vector struct to the vector type of the C compiler or back.</summary>
+	private string NativeVectorFunction(ResolvedType vectorType, bool toNative, ResolvedMethod target)
+	{
+		if (state.NativeVectorKind(vectorType) == null)
+		{
+			throw new CompilationException($"'{vectorType.FullName}' has no native vector type in the SIMD permutation '{state.Simd.Name}', "
+				+ $"so '{target.FullName}' cannot be called");
+		}
+		names.Uses?.Add(vectorType);
+		return toNative ? names.ToNativeVector(vectorType) : names.FromNativeVector(vectorType);
+	}
+
+	/// <summary>The parameter is marked [ConstantExpected]: an immediate operand the C intrinsic needs as a literal.</summary>
+	private static bool IsConstantExpected(ResolvedMethod method, int parameterIndex)
+	{
+		var parameter = method.Definition.Parameters[parameterIndex];
+		return parameter.HasCustomAttributes
+			&& parameter.CustomAttributes.Any(attribute => attribute.AttributeType.FullName == "System.Diagnostics.CodeAnalysis.ConstantExpectedAttribute");
 	}
 
 	private string TypeCheck(IRExpression value, ResolvedType targetType, ResolvedType resultType, string function)

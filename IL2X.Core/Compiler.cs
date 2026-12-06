@@ -12,13 +12,15 @@ public sealed class CompilationResult
 	public bool Success { get; internal set; }
 	public DiagnosticBag Diagnostics { get; } = new();
 
-	/// <summary>One result per target that was emitted, in the order of <see cref="CompilerDescription.Targets"/>.</summary>
+	/// <summary>One result per target and SIMD permutation that was emitted, in the order of <see cref="CompilerDescription.Targets"/>.</summary>
 	public List<EmitResult> Targets { get; } = [];
 }
 
 /// <summary>
 /// The IL2X pipeline: load assemblies, resolve and lower everything reachable from the entry point,
 /// run the IL optimizer over the whole program, then hand the result to the emitter of each target in turn.
+/// The pipeline runs once per SIMD permutation a target asks for, because the permutation decides which
+/// code paths exist (see <see cref="SimdDescription"/>).
 /// </summary>
 public sealed class Compiler
 {
@@ -28,104 +30,47 @@ public sealed class Compiler
 	{
 		var result = new CompilationResult();
 		var diagnostics = result.Diagnostics;
-		AssemblyLoader? loader = null;
+
+		// The metadata of a program is loaded once per SIMD permutation: resolved types carry the results of
+		// the analysis and the lowered code, both of which differ between permutations.
+		var loaders = new List<AssemblyLoader>();
+		var programs = new Dictionary<string, CompiledProgram?>(StringComparer.Ordinal);
 
 		try
 		{
-			// ---- load ----
-			string inputPath = Path.GetFullPath(description.InputAssemblyPath);
-			string inputDirectory = Path.GetDirectoryName(inputPath)!;
-			string? coreLibPath = FindCoreLib(description, inputDirectory);
-			if (coreLibPath == null)
-			{
-				diagnostics.Error($"{CoreLibFileName} was not found next to the input assembly or the compiler");
-				return result;
-			}
-
-			loader = new AssemblyLoader(coreLibPath);
-			loader.AddSearchDirectory(inputDirectory);
-			foreach (string directory in description.ReferenceSearchPaths) loader.AddSearchDirectory(directory);
-
-			var input = loader.Load(inputPath);
-			if (input.EntryPoint == null)
-			{
-				diagnostics.Error($"'{input.Name.Name}' has no entry point; IL2X compiles executables");
-				return result;
-			}
-			LoadReferences(loader, input, diagnostics);
-
-			// ---- resolve roots ----
-			var types = new TypeSystemContext(loader);
-			var entryPoint = types.ResolveMethod(input.EntryPoint, GenericContext.Empty);
-			var roots = new List<ResolvedMethod> { entryPoint };
-			ResolvedMethod? createArguments = null;
-			if (!CheckEntryPoint(types, entryPoint, diagnostics)) return result;
-
-			if (entryPoint.ParameterTypes.Count != 0)
-			{
-				createArguments = types.GetCoreType("IL2X.Runtime", "Startup").FindMethod("CreateArguments")
-					?? throw new CompilationException("IL2X.CoreLib does not define IL2X.Runtime.Startup.CreateArguments");
-				roots.Add(createArguments);
-			}
-
-			// nothing calls into the type of Main before Main runs, so a precise static constructor is started by the entry point
-			var entryType = entryPoint.DeclaringType;
-			if (entryType.StaticConstructor != null && !entryType.IsBeforeFieldInit) roots.Add(entryType.StaticConstructor);
-
-			// methods native code calls by name
-			roots.AddRange(FindNativeExports(loader, types));
-
-			// ---- lower and analyze ----
-			var attempted = new HashSet<ResolvedMethod>();
-			IRMethod? Lower(ResolvedMethod method)
-			{
-				if (!method.HasILBody) return null;
-				if (attempted.Add(method))
-				{
-					try
-					{
-						method.Body = IRBuilder.Build(method);
-					}
-					catch (CompilationException exception)
-					{
-						diagnostics.Error(exception.Message, method.FullName);
-					}
-				}
-				return method.Body;
-			}
-
-			var analyzer = new ProgramAnalyzer(types, Lower);
-			analyzer.Run(roots);
-			if (diagnostics.HasErrors) return result;
-
-			// ---- optimize, then find out what is still needed ----
-			var optimizer = new ILOptimizer(description.Optimization);
-			optimizer.Optimize(analyzer.ReachableMethods, new OptimizationContext(types, description.Optimization, analyzer.ConstructedTypes));
-
-			analyzer = new ProgramAnalyzer(types, method => method.Body);
-			analyzer.Run(roots);
-
-			var program = new CompiledProgram(input.Name.Name, types, entryPoint, createArguments, analyzer.UsedTypes, analyzer.ReachableMethods, description.Optimization);
-
-			// ---- emit each target ----
 			if (description.Targets.Count == 0) diagnostics.Warning("No emit targets were given; nothing was written");
 
 			bool success = true;
 			foreach (var target in description.Targets)
 			{
-				string outputDirectory = Path.GetFullPath(Path.Combine(description.OutputDirectory, target.OutputDirectory ?? target.TargetName));
-				Directory.CreateDirectory(outputDirectory);
+				string targetDirectory = Path.GetFullPath(Path.Combine(description.OutputDirectory, target.OutputDirectory ?? target.TargetName));
+				IReadOnlyList<SimdDescription> permutations = target.Simd.Count != 0 ? target.Simd : [target.DefaultSimd];
 
-				var emitResult = target.CreateEmitter().Emit(new EmitContext
+				foreach (var simd in permutations)
 				{
-					Program = program,
-					Compiler = description,
-					Target = target,
-					OutputDirectory = outputDirectory,
-					Diagnostics = diagnostics
-				});
-				result.Targets.Add(emitResult);
-				success &= emitResult.Success;
+					// targets that ask for the same instruction sets share one compiled program
+					if (!programs.TryGetValue(simd.Key, out var program))
+					{
+						program = CompileProgram(description, simd, diagnostics, loaders);
+						programs.Add(simd.Key, program);
+					}
+					if (program == null) return result;
+
+					string outputDirectory = permutations.Count == 1 ? targetDirectory : Path.Combine(targetDirectory, DirectoryName(simd));
+					Directory.CreateDirectory(outputDirectory);
+
+					var emitResult = target.CreateEmitter().Emit(new EmitContext
+					{
+						Program = program,
+						Compiler = description,
+						Target = target,
+						Simd = simd,
+						OutputDirectory = outputDirectory,
+						Diagnostics = diagnostics
+					});
+					result.Targets.Add(emitResult);
+					success &= emitResult.Success;
+				}
 			}
 
 			result.Success = success && !diagnostics.HasErrors;
@@ -143,8 +88,98 @@ public sealed class Compiler
 		}
 		finally
 		{
-			loader?.Dispose();
+			foreach (var loader in loaders) loader.Dispose();
 		}
+	}
+
+	/// <summary>Name of the output sub directory of a permutation.</summary>
+	private static string DirectoryName(SimdDescription simd)
+	{
+		char[] invalid = Path.GetInvalidFileNameChars();
+		return new string(simd.Name.Select(character => invalid.Contains(character) ? '_' : character).ToArray());
+	}
+
+	/// <summary>
+	/// Runs the shared pipeline for one SIMD permutation: load, resolve and lower everything reachable from the
+	/// entry point, optimize, and find out what is still needed. Returns null after reporting errors.
+	/// </summary>
+	private static CompiledProgram? CompileProgram(CompilerDescription description, SimdDescription simd, DiagnosticBag diagnostics, List<AssemblyLoader> loaders)
+	{
+		// ---- load ----
+		string inputPath = Path.GetFullPath(description.InputAssemblyPath);
+		string inputDirectory = Path.GetDirectoryName(inputPath)!;
+		string? coreLibPath = FindCoreLib(description, inputDirectory);
+		if (coreLibPath == null)
+		{
+			diagnostics.Error($"{CoreLibFileName} was not found next to the input assembly or the compiler");
+			return null;
+		}
+
+		var loader = new AssemblyLoader(coreLibPath);
+		loaders.Add(loader);
+		loader.AddSearchDirectory(inputDirectory);
+		foreach (string directory in description.ReferenceSearchPaths) loader.AddSearchDirectory(directory);
+
+		var input = loader.Load(inputPath);
+		if (input.EntryPoint == null)
+		{
+			diagnostics.Error($"'{input.Name.Name}' has no entry point; IL2X compiles executables");
+			return null;
+		}
+		LoadReferences(loader, input, diagnostics);
+
+		// ---- resolve roots ----
+		var types = new TypeSystemContext(loader, simd);
+		var entryPoint = types.ResolveMethod(input.EntryPoint, GenericContext.Empty);
+		var roots = new List<ResolvedMethod> { entryPoint };
+		ResolvedMethod? createArguments = null;
+		if (!CheckEntryPoint(types, entryPoint, diagnostics)) return null;
+
+		if (entryPoint.ParameterTypes.Count != 0)
+		{
+			createArguments = types.GetCoreType("IL2X.Runtime", "Startup").FindMethod("CreateArguments")
+				?? throw new CompilationException("IL2X.CoreLib does not define IL2X.Runtime.Startup.CreateArguments");
+			roots.Add(createArguments);
+		}
+
+		// nothing calls into the type of Main before Main runs, so a precise static constructor is started by the entry point
+		var entryType = entryPoint.DeclaringType;
+		if (entryType.StaticConstructor != null && !entryType.IsBeforeFieldInit) roots.Add(entryType.StaticConstructor);
+
+		// methods native code calls by name
+		roots.AddRange(FindNativeExports(loader, types));
+
+		// ---- lower and analyze ----
+		var attempted = new HashSet<ResolvedMethod>();
+		IRMethod? Lower(ResolvedMethod method)
+		{
+			if (!method.HasILBody) return null;
+			if (attempted.Add(method))
+			{
+				try
+				{
+					method.Body = IRBuilder.Build(method);
+				}
+				catch (CompilationException exception)
+				{
+					diagnostics.Error(exception.Message, method.FullName);
+				}
+			}
+			return method.Body;
+		}
+
+		var analyzer = new ProgramAnalyzer(types, Lower);
+		analyzer.Run(roots);
+		if (diagnostics.HasErrors) return null;
+
+		// ---- optimize, then find out what is still needed ----
+		var optimizer = new ILOptimizer(description.Optimization);
+		optimizer.Optimize(analyzer.ReachableMethods, new OptimizationContext(types, description.Optimization, analyzer.ConstructedTypes));
+
+		analyzer = new ProgramAnalyzer(types, method => method.Body);
+		analyzer.Run(roots);
+
+		return new CompiledProgram(input.Name.Name, types, entryPoint, createArguments, analyzer.UsedTypes, analyzer.ReachableMethods, description.Optimization);
 	}
 
 	private static string? FindCoreLib(CompilerDescription description, string inputDirectory)

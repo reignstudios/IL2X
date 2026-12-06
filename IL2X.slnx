@@ -13,6 +13,7 @@
     <Project Path="Tests/FloatingPoint/FloatingPoint.csproj" />
     <Project Path="Tests/GarbageCollection/GarbageCollection.csproj" />
     <Project Path="Tests/Generics/Generics.csproj" />
+    <Project Path="Tests/HardwareIntrinsics/HardwareIntrinsics.csproj" />
     <Project Path="Tests/HelloWorld/HelloWorld.csproj" />
     <Project Path="Tests/Inlining/Inlining.csproj" />
     <Project Path="Tests/Interfaces/Interfaces.csproj" />
@@ -20,6 +21,7 @@
     <Project Path="Tests/NativeInterop/NativeInterop.csproj" />
     <Project Path="Tests/Pointers/Pointers.csproj" />
     <Project Path="Tests/ReturnCode/ReturnCode.csproj" />
+    <Project Path="Tests/SimdSupport/SimdSupport.csproj" />
     <Project Path="Tests/Spans/Spans.csproj" />
     <Project Path="Tests/StaticInitialization/StaticInitialization.csproj" />
     <Project Path="Tests/Strings/Strings.csproj" />
@@ -30,6 +32,7 @@
     <Project Path="Tests/Timing/Timing.csproj" />
     <Project Path="Tests/UnhandledException/UnhandledException.csproj" />
     <Project Path="Tests/UnhandledThreadException/UnhandledThreadException.csproj" />
+    <Project Path="Tests/Vectors/Vectors.csproj" />
   </Folder>
   <Project Path="IL2X.CLI/IL2X.CLI.csproj" />
   <Project Path="IL2X.Core/IL2X.Core.csproj" />

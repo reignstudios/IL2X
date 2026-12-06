@@ -64,6 +64,10 @@ public sealed class VTableSlot
 /// </summary>
 public sealed class ResolvedType
 {
+	private static readonly string instructionSetAttributeName = typeof(InstructionSetAttribute).FullName!;
+	private static readonly string nativeVectorAttributeName = typeof(NativeVectorAttribute).FullName!;
+	private static readonly string vectorSizeFieldAttributeName = typeof(VectorSizeFieldAttribute).FullName!;
+
 	private readonly Dictionary<string, ResolvedMethod> methods = [];
 	private List<ResolvedField>? fields;
 	private List<ResolvedType>? interfaces;
@@ -73,6 +77,10 @@ public sealed class ResolvedType
 	private bool? instanceContainsReferences;
 	private ResolvedMethod? staticConstructor;
 	private bool staticConstructorResolved;
+	private bool simdAttributesRead;
+	private InstructionSet instructionSet;
+	private bool instructionSetIs64Bit;
+	private int declaredVectorBits = -1;
 
 	internal ResolvedType(TypeSystemContext context, int id, ResolvedTypeKind kind, string fullName)
 	{
@@ -150,6 +158,88 @@ public sealed class ResolvedType
 		ResolvedTypeKind.Enum => ElementType!.StackType,
 		_ => this
 	};
+
+	// ---- SIMD ----
+
+	/// <summary>The instruction set a hardware intrinsics class stands for ([InstructionSet]); None for every other type.</summary>
+	public InstructionSet InstructionSet
+	{
+		get
+		{
+			ReadSimdAttributes();
+			return instructionSet;
+		}
+	}
+
+	/// <summary>A hardware intrinsics class, whether its methods can be used in the SIMD permutation being compiled or not.</summary>
+	public bool IsInstructionSetClass => InstructionSet != InstructionSet.None;
+
+	/// <summary>The methods of this hardware intrinsics class can be used in the SIMD permutation being compiled.</summary>
+	public bool IsInstructionSetSupported
+	{
+		get
+		{
+			var simd = Context.Simd;
+			return IsInstructionSetClass && simd.IsSupported(instructionSet) && (!instructionSetIs64Bit || simd.Is64Bit);
+		}
+	}
+
+	/// <summary>A SIMD vector struct ([NativeVector]): Vector128&lt;T&gt;, Vector256&lt;T&gt; or System.Numerics.Vector&lt;T&gt;.</summary>
+	public bool IsVector
+	{
+		get
+		{
+			ReadSimdAttributes();
+			return declaredVectorBits >= 0;
+		}
+	}
+
+	/// <summary>Size of a vector struct in bits; for System.Numerics.Vector&lt;T&gt; the size the SIMD permutation gives it. 0 for other types.</summary>
+	public int VectorBits
+	{
+		get
+		{
+			ReadSimdAttributes();
+			return declaredVectorBits == 0 ? Context.Simd.VectorBits : Math.Max(declaredVectorBits, 0);
+		}
+	}
+
+	/// <summary>
+	/// A vector struct of a fixed size, which has a counterpart among the vector types of native compilers
+	/// and is converted to it where it is passed to or returned from a native function.
+	/// </summary>
+	public bool IsNativeVector
+	{
+		get
+		{
+			ReadSimdAttributes();
+			return declaredVectorBits > 0;
+		}
+	}
+
+	private void ReadSimdAttributes()
+	{
+		if (simdAttributesRead) return;
+		simdAttributesRead = true;
+		if (Definition == null || !Definition.HasCustomAttributes) return;
+
+		foreach (var attribute in Definition.CustomAttributes)
+		{
+			string name = attribute.AttributeType.FullName;
+			if (name == instructionSetAttributeName)
+			{
+				instructionSet = (InstructionSet)Convert.ToInt32(attribute.ConstructorArguments[0].Value);
+				foreach (var property in attribute.Properties)
+				{
+					if (property.Name == nameof(InstructionSetAttribute.Is64Bit)) instructionSetIs64Bit = property.Argument.Value is true;
+				}
+			}
+			else if (name == nativeVectorAttributeName)
+			{
+				declaredVectorBits = Convert.ToInt32(attribute.ConstructorArguments[0].Value);
+			}
+		}
+	}
 
 	// ---- members ----
 
@@ -284,7 +374,8 @@ public sealed class ResolvedType
 		}
 
 		// instance field of a primitive or enum (m_value, value__): not part of Fields, see CreateFields
-		if (definition.DeclaringType == Definition) return new ResolvedField(this, definition);
+		if (definition.DeclaringType == Definition && (IsPrimitive || Kind == ResolvedTypeKind.Enum)) return new ResolvedField(this, definition);
+		if (definition.DeclaringType == Definition) throw new CompilationException($"Field '{definition.FullName}' does not exist in the SIMD permutation being compiled");
 		throw new ArgumentException($"{definition.FullName} is not declared by {FullName}");
 	}
 
@@ -354,9 +445,22 @@ public sealed class ResolvedType
 		foreach (var definition in Definition.Fields)
 		{
 			if (valueIsTheType && !definition.IsStatic) continue;
+			if (!IsFieldInVectorSize(definition)) continue;
 			result.Add(new ResolvedField(this, definition));
 		}
 		return result;
+	}
+
+	/// <summary>Fields marked [VectorSizeField] only exist when the vectors of the SIMD permutation are large enough.</summary>
+	private bool IsFieldInVectorSize(FieldDefinition definition)
+	{
+		if (!definition.HasCustomAttributes) return true;
+		foreach (var attribute in definition.CustomAttributes)
+		{
+			if (attribute.AttributeType.FullName != vectorSizeFieldAttributeName) continue;
+			if (Context.Simd.VectorBits < Convert.ToInt32(attribute.ConstructorArguments[0].Value)) return false;
+		}
+		return true;
 	}
 
 	private List<ResolvedType> CreateInterfaces()

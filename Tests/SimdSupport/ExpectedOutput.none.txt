@@ -1,0 +1,66 @@
+---- instruction sets ----
+X86Base: no
+Sse: no
+Sse2: no
+Sse3: no
+Ssse3: no
+Sse41: no
+Sse42: no
+Avx: no
+Avx2: no
+Fma: no
+Bmi1: no
+Bmi2: no
+Lzcnt: no
+Popcnt: no
+ArmBase: no
+AdvSimd: no
+---- 64 bit instructions ----
+X86Base.X64: no
+Sse2.X64: no
+Sse41.X64: no
+Sse42.X64: no
+Bmi1.X64: no
+Bmi2.X64: no
+Lzcnt.X64: no
+Popcnt.X64: no
+ArmBase.Arm64: no
+AdvSimd.Arm64: no
+---- vectors ----
+Vector128.IsHardwareAccelerated: no
+Vector256.IsHardwareAccelerated: no
+Vector.IsHardwareAccelerated: no
+Vector<byte>.Count: 16
+Vector<short>.Count: 8
+Vector<int>.Count: 4
+Vector<float>.Count: 4
+Vector<long>.Count: 2
+Vector<double>.Count: 2
+Vector128<float>.Count: 4
+Vector256<float>.Count: 8
+---- calls without a check ----
+Sse: PlatformNotSupportedException
+Sse2: PlatformNotSupportedException
+Sse3: PlatformNotSupportedException
+Ssse3: PlatformNotSupportedException
+Sse41: PlatformNotSupportedException
+Sse42: PlatformNotSupportedException
+Avx: PlatformNotSupportedException
+Avx2: PlatformNotSupportedException
+Fma: PlatformNotSupportedException
+Bmi1: PlatformNotSupportedException
+Bmi2: PlatformNotSupportedException
+Lzcnt: PlatformNotSupportedException
+Popcnt: PlatformNotSupportedException
+Sse2.X64: PlatformNotSupportedException
+Sse42.X64: PlatformNotSupportedException
+Bmi1.X64: PlatformNotSupportedException
+Bmi2.X64: PlatformNotSupportedException
+Lzcnt.X64: PlatformNotSupportedException
+Popcnt.X64: PlatformNotSupportedException
+ArmBase: PlatformNotSupportedException
+AdvSimd: PlatformNotSupportedException
+ArmBase.Arm64: PlatformNotSupportedException
+AdvSimd.Arm64: PlatformNotSupportedException
+---- the path a program takes ----
+sum: 190 (portable)

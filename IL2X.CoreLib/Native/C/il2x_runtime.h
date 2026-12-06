@@ -104,13 +104,17 @@ extern IL2X_THREAD_LOCAL il2x_object* il2x_exception_current;
 /* Unwinds to the innermost exception frame, which is popped. Ends the program when there is none. */
 IL2X_NORETURN void il2x_throw(il2x_object* exception);
 
-/* Managed throw helpers (IL2X.Runtime.ThrowHelper in IL2X.CoreLib). */
-void il2x_throw_null_reference(void);
-void il2x_throw_index_out_of_range(void);
-void il2x_throw_invalid_cast(void);
-void il2x_throw_divide_by_zero(void);
-void il2x_throw_overflow(void);
-void il2x_throw_out_of_memory(void);
+/*
+ * Managed throw helpers (IL2X.Runtime.ThrowHelper in IL2X.CoreLib). They never return, and saying so matters
+ * for the code around every check: a C compiler that expects them to return keeps values in memory across the
+ * call that could stay in registers (all vector registers, for one).
+ */
+IL2X_NORETURN void il2x_throw_null_reference(void);
+IL2X_NORETURN void il2x_throw_index_out_of_range(void);
+IL2X_NORETURN void il2x_throw_invalid_cast(void);
+IL2X_NORETURN void il2x_throw_divide_by_zero(void);
+IL2X_NORETURN void il2x_throw_overflow(void);
+IL2X_NORETURN void il2x_throw_out_of_memory(void);
 
 /* ---- startup ---- */
 

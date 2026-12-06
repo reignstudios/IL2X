@@ -1,0 +1,1137 @@
+using System.Numerics;
+using System.Runtime.CompilerServices;
+using System.Runtime.Intrinsics.X86;
+using IL2X;
+
+#pragma warning disable CS8500 // pointers to generic types: vectors only hold primitive values
+
+namespace System.Runtime.Intrinsics
+{
+	/// <summary>
+	/// Operations on <see cref="Vector128{T}"/>, a vector of 128 bits: 16 bytes, 4 floats, 2 doubles and so on.
+	///
+	/// How vector code is compiled (the model of .NET Native AOT):
+	///  - <c>IsHardwareAccelerated</c>, the <c>IsSupported</c> of the hardware intrinsics classes, <c>Count</c> and
+	///    'typeof(T) == typeof(float)' are constants of the SIMD permutation a program is compiled for
+	///    (--simd on the command line). The compiler evaluates them while it lowers IL, and the side of a
+	///    branch that is not taken is never compiled. Nothing is tested when the program runs.
+	///  - What is left of a method is the one path for its element type and permutation: a hardware intrinsic
+	///    where the permutation has one, and plain element by element code otherwise (always with --simd none).
+	///  - The results are the same in every permutation; where .NET leaves a result to the CPU, the documentation
+	///    of the member says what it is here.
+	/// </summary>
+	public static unsafe class Vector128
+	{
+		/// <summary>
+		/// Operations on 128 bit vectors use vector instructions in the SIMD permutation being compiled: SSE2 on x86.
+		/// Deviation from .NET: false on ARM also with NEON, where the operations run their portable implementation
+		/// for now (the NEON instructions are available through System.Runtime.Intrinsics.Arm.AdvSimd).
+		/// </summary>
+		public static extern bool IsHardwareAccelerated { [RuntimeIntrinsic(RuntimeIntrinsics.Vector128IsHardwareAccelerated)] get; }
+
+		// ---- reinterpretation ----
+
+		/// <summary>The same bits as a vector of another element type.</summary>
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector128<TTo> As<TFrom, TTo>(this Vector128<TFrom> vector) => *(Vector128<TTo>*)&vector;
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector128<sbyte> AsSByte<T>(this Vector128<T> vector) => *(Vector128<sbyte>*)&vector;
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector128<byte> AsByte<T>(this Vector128<T> vector) => *(Vector128<byte>*)&vector;
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector128<short> AsInt16<T>(this Vector128<T> vector) => *(Vector128<short>*)&vector;
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector128<ushort> AsUInt16<T>(this Vector128<T> vector) => *(Vector128<ushort>*)&vector;
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector128<int> AsInt32<T>(this Vector128<T> vector) => *(Vector128<int>*)&vector;
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector128<uint> AsUInt32<T>(this Vector128<T> vector) => *(Vector128<uint>*)&vector;
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector128<long> AsInt64<T>(this Vector128<T> vector) => *(Vector128<long>*)&vector;
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector128<ulong> AsUInt64<T>(this Vector128<T> vector) => *(Vector128<ulong>*)&vector;
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector128<float> AsSingle<T>(this Vector128<T> vector) => *(Vector128<float>*)&vector;
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector128<double> AsDouble<T>(this Vector128<T> vector) => *(Vector128<double>*)&vector;
+
+		// ---- creation ----
+
+		/// <summary>A vector with all elements set to the same value.</summary>
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector128<T> Create<T>(T value)
+		{
+			if (Sse2.IsSupported)
+			{
+				if (typeof(T) == typeof(sbyte)) return Sse2.SetAllVector128((sbyte)(object)value!).As<sbyte, T>();
+				if (typeof(T) == typeof(byte)) return Sse2.SetAllVector128((sbyte)(byte)(object)value!).As<sbyte, T>();
+				if (typeof(T) == typeof(short)) return Sse2.SetAllVector128((short)(object)value!).As<short, T>();
+				if (typeof(T) == typeof(ushort)) return Sse2.SetAllVector128((short)(ushort)(object)value!).As<short, T>();
+				if (typeof(T) == typeof(int)) return Sse2.SetAllVector128((int)(object)value!).As<int, T>();
+				if (typeof(T) == typeof(uint)) return Sse2.SetAllVector128((int)(uint)(object)value!).As<int, T>();
+				if (typeof(T) == typeof(long)) return Sse2.SetAllVector128((long)(object)value!).As<long, T>();
+				if (typeof(T) == typeof(ulong)) return Sse2.SetAllVector128((long)(ulong)(object)value!).As<long, T>();
+				if (typeof(T) == typeof(float)) return Sse.SetAllVector128((float)(object)value!).As<float, T>();
+				if (typeof(T) == typeof(double)) return Sse2.SetAllVector128((double)(object)value!).As<double, T>();
+			}
+			Vector128<T> result = default;
+			for (int i = 0; i < Vector128<T>.Count; i++) ((T*)&result)[i] = value;
+			return result;
+		}
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector128<sbyte> Create(sbyte value) => Create<sbyte>(value);
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector128<byte> Create(byte value) => Create<byte>(value);
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector128<short> Create(short value) => Create<short>(value);
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector128<ushort> Create(ushort value) => Create<ushort>(value);
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector128<int> Create(int value) => Create<int>(value);
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector128<uint> Create(uint value) => Create<uint>(value);
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector128<long> Create(long value) => Create<long>(value);
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector128<ulong> Create(ulong value) => Create<ulong>(value);
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector128<float> Create(float value) => Create<float>(value);
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector128<double> Create(double value) => Create<double>(value);
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector128<sbyte> Create(sbyte e0, sbyte e1, sbyte e2, sbyte e3, sbyte e4, sbyte e5, sbyte e6, sbyte e7, sbyte e8, sbyte e9, sbyte e10, sbyte e11, sbyte e12, sbyte e13, sbyte e14, sbyte e15)
+		{
+			if (Sse2.IsSupported) return Sse2.SetVector128(e0, e1, e2, e3, e4, e5, e6, e7, e8, e9, e10, e11, e12, e13, e14, e15);
+			Vector128<sbyte> result = default;
+			sbyte* elements = (sbyte*)&result;
+			elements[0] = e0; elements[1] = e1; elements[2] = e2; elements[3] = e3;
+			elements[4] = e4; elements[5] = e5; elements[6] = e6; elements[7] = e7;
+			elements[8] = e8; elements[9] = e9; elements[10] = e10; elements[11] = e11;
+			elements[12] = e12; elements[13] = e13; elements[14] = e14; elements[15] = e15;
+			return result;
+		}
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector128<byte> Create(byte e0, byte e1, byte e2, byte e3, byte e4, byte e5, byte e6, byte e7, byte e8, byte e9, byte e10, byte e11, byte e12, byte e13, byte e14, byte e15)
+		{
+			if (Sse2.IsSupported) return Sse2.SetVector128((sbyte)e0, (sbyte)e1, (sbyte)e2, (sbyte)e3, (sbyte)e4, (sbyte)e5, (sbyte)e6, (sbyte)e7, (sbyte)e8, (sbyte)e9, (sbyte)e10, (sbyte)e11, (sbyte)e12, (sbyte)e13, (sbyte)e14, (sbyte)e15).AsByte();
+			Vector128<byte> result = default;
+			byte* elements = (byte*)&result;
+			elements[0] = e0; elements[1] = e1; elements[2] = e2; elements[3] = e3;
+			elements[4] = e4; elements[5] = e5; elements[6] = e6; elements[7] = e7;
+			elements[8] = e8; elements[9] = e9; elements[10] = e10; elements[11] = e11;
+			elements[12] = e12; elements[13] = e13; elements[14] = e14; elements[15] = e15;
+			return result;
+		}
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector128<short> Create(short e0, short e1, short e2, short e3, short e4, short e5, short e6, short e7)
+		{
+			if (Sse2.IsSupported) return Sse2.SetVector128(e0, e1, e2, e3, e4, e5, e6, e7);
+			Vector128<short> result = default;
+			short* elements = (short*)&result;
+			elements[0] = e0; elements[1] = e1; elements[2] = e2; elements[3] = e3;
+			elements[4] = e4; elements[5] = e5; elements[6] = e6; elements[7] = e7;
+			return result;
+		}
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector128<ushort> Create(ushort e0, ushort e1, ushort e2, ushort e3, ushort e4, ushort e5, ushort e6, ushort e7)
+		{
+			if (Sse2.IsSupported) return Sse2.SetVector128((short)e0, (short)e1, (short)e2, (short)e3, (short)e4, (short)e5, (short)e6, (short)e7).AsUInt16();
+			Vector128<ushort> result = default;
+			ushort* elements = (ushort*)&result;
+			elements[0] = e0; elements[1] = e1; elements[2] = e2; elements[3] = e3;
+			elements[4] = e4; elements[5] = e5; elements[6] = e6; elements[7] = e7;
+			return result;
+		}
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector128<int> Create(int e0, int e1, int e2, int e3)
+		{
+			if (Sse2.IsSupported) return Sse2.SetVector128(e0, e1, e2, e3);
+			Vector128<int> result = default;
+			int* elements = (int*)&result;
+			elements[0] = e0; elements[1] = e1; elements[2] = e2; elements[3] = e3;
+			return result;
+		}
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector128<uint> Create(uint e0, uint e1, uint e2, uint e3)
+		{
+			if (Sse2.IsSupported) return Sse2.SetVector128((int)e0, (int)e1, (int)e2, (int)e3).AsUInt32();
+			Vector128<uint> result = default;
+			uint* elements = (uint*)&result;
+			elements[0] = e0; elements[1] = e1; elements[2] = e2; elements[3] = e3;
+			return result;
+		}
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector128<long> Create(long e0, long e1)
+		{
+			if (Sse2.IsSupported) return Sse2.SetVector128Reversed(e1, e0);
+			Vector128<long> result = default;
+			long* elements = (long*)&result;
+			elements[0] = e0; elements[1] = e1;
+			return result;
+		}
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector128<ulong> Create(ulong e0, ulong e1)
+		{
+			if (Sse2.IsSupported) return Sse2.SetVector128Reversed((long)e1, (long)e0).AsUInt64();
+			Vector128<ulong> result = default;
+			ulong* elements = (ulong*)&result;
+			elements[0] = e0; elements[1] = e1;
+			return result;
+		}
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector128<float> Create(float e0, float e1, float e2, float e3)
+		{
+			if (Sse2.IsSupported) return Sse.SetVector128(e0, e1, e2, e3);
+			Vector128<float> result = default;
+			float* elements = (float*)&result;
+			elements[0] = e0; elements[1] = e1; elements[2] = e2; elements[3] = e3;
+			return result;
+		}
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector128<double> Create(double e0, double e1)
+		{
+			if (Sse2.IsSupported) return Sse2.SetVector128(e0, e1);
+			Vector128<double> result = default;
+			double* elements = (double*)&result;
+			elements[0] = e0; elements[1] = e1;
+			return result;
+		}
+
+		/// <summary>A vector with the first element set to a value and all others zero.</summary>
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector128<T> CreateScalar<T>(T value)
+		{
+			Vector128<T> result = default;
+			*(T*)&result = value;
+			return result;
+		}
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector128<T> CreateScalarUnsafe<T>(T value) => CreateScalar(value);
+
+		/// <summary>A vector whose elements are start, start + step, start + 2 * step and so on.</summary>
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector128<T> CreateSequence<T>(T start, T step)
+		{
+			Vector128<T> result = default;
+			for (int i = 0; i < Vector128<T>.Count; i++) ((T*)&result)[i] = Scalar<T>.Add(start, Scalar<T>.Multiply(Scalar<T>.FromInt32(i), step));
+			return result;
+		}
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector128<T> Create<T>(T[] values) => Create(values, 0);
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector128<T> Create<T>(T[] values, int index)
+		{
+			if (values == null) throw new NullReferenceException();
+			if ((uint)index > (uint)values.Length || values.Length - index < Vector128<T>.Count) throw new ArgumentOutOfRangeException("index");
+			return LoadUnsafe(ref values[index]);
+		}
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector128<T> Create<T>(ReadOnlySpan<T> values)
+		{
+			if (values.Length < Vector128<T>.Count) throw new ArgumentOutOfRangeException("values");
+			return LoadUnsafe(in values[0]);
+		}
+
+		// ---- elements ----
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static T GetElement<T>(this Vector128<T> vector, int index)
+		{
+			if ((uint)index >= (uint)Vector128<T>.Count) throw new ArgumentOutOfRangeException("index");
+			return ((T*)&vector)[index];
+		}
+
+		/// <summary>A copy of the vector with one element replaced.</summary>
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector128<T> WithElement<T>(this Vector128<T> vector, int index, T value)
+		{
+			if ((uint)index >= (uint)Vector128<T>.Count) throw new ArgumentOutOfRangeException("index");
+			Vector128<T> result = vector;
+			((T*)&result)[index] = value;
+			return result;
+		}
+
+		/// <summary>The first element.</summary>
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static T ToScalar<T>(this Vector128<T> vector) => *(T*)&vector;
+
+		/// <summary>A 256 bit vector with this vector as its lower half and zero as its upper half.</summary>
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector256<T> ToVector256<T>(this Vector128<T> vector) => Vector256.Create(vector, default);
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector256<T> ToVector256Unsafe<T>(this Vector128<T> vector) => Vector256.Create(vector, default);
+
+		// ---- memory ----
+
+		/// <summary>Reads a vector from memory, which does not have to be aligned.</summary>
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector128<T> Load<T>(T* source) => *(Vector128<T>*)source;
+
+		/// <summary>Deviation from .NET: the alignment of the address is not checked; the vector is read like <see cref="Load{T}(T*)"/> reads it.</summary>
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector128<T> LoadAligned<T>(T* source) => *(Vector128<T>*)source;
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector128<T> LoadUnsafe<T>(ref readonly T source)
+		{
+			fixed (T* pointer = &source) return *(Vector128<T>*)pointer;
+		}
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector128<T> LoadUnsafe<T>(ref readonly T source, nuint elementOffset)
+		{
+			fixed (T* pointer = &source) return *(Vector128<T>*)(pointer + elementOffset);
+		}
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static void Store<T>(this Vector128<T> source, T* destination)
+		{
+			*(Vector128<T>*)destination = source;
+		}
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static void StoreAligned<T>(this Vector128<T> source, T* destination)
+		{
+			*(Vector128<T>*)destination = source;
+		}
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static void StoreUnsafe<T>(this Vector128<T> source, ref T destination)
+		{
+			fixed (T* pointer = &destination) *(Vector128<T>*)pointer = source;
+		}
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static void StoreUnsafe<T>(this Vector128<T> source, ref T destination, nuint elementOffset)
+		{
+			fixed (T* pointer = &destination) *(Vector128<T>*)(pointer + elementOffset) = source;
+		}
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static void CopyTo<T>(this Vector128<T> vector, T[] destination)
+		{
+			CopyTo(vector, destination, 0);
+		}
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static void CopyTo<T>(this Vector128<T> vector, T[] destination, int startIndex)
+		{
+			if (destination == null) throw new NullReferenceException();
+			if ((uint)startIndex >= (uint)destination.Length) throw new ArgumentOutOfRangeException("startIndex");
+			if (destination.Length - startIndex < Vector128<T>.Count) throw new ArgumentException("Destination is too short.");
+			vector.StoreUnsafe(ref destination[startIndex]);
+		}
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static void CopyTo<T>(this Vector128<T> vector, Span<T> destination)
+		{
+			if (destination.Length < Vector128<T>.Count) throw new ArgumentException("Destination is too short.");
+			vector.StoreUnsafe(ref destination[0]);
+		}
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static bool TryCopyTo<T>(this Vector128<T> vector, Span<T> destination)
+		{
+			if (destination.Length < Vector128<T>.Count) return false;
+			vector.StoreUnsafe(ref destination[0]);
+			return true;
+		}
+
+		// ---- arithmetic ----
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector128<T> Add<T>(Vector128<T> left, Vector128<T> right)
+		{
+			if (Sse2.IsSupported)
+			{
+				if (typeof(T) == typeof(float)) return Sse.Add(left.AsSingle(), right.AsSingle()).As<float, T>();
+				if (typeof(T) == typeof(double)) return Sse2.Add(left.AsDouble(), right.AsDouble()).As<double, T>();
+				if (typeof(T) == typeof(sbyte) || typeof(T) == typeof(byte)) return Sse2.Add(left.AsByte(), right.AsByte()).As<byte, T>();
+				if (typeof(T) == typeof(short) || typeof(T) == typeof(ushort)) return Sse2.Add(left.AsUInt16(), right.AsUInt16()).As<ushort, T>();
+				if (typeof(T) == typeof(int) || typeof(T) == typeof(uint)) return Sse2.Add(left.AsUInt32(), right.AsUInt32()).As<uint, T>();
+				if (typeof(T) == typeof(long) || typeof(T) == typeof(ulong)) return Sse2.Add(left.AsUInt64(), right.AsUInt64()).As<ulong, T>();
+			}
+			Vector128<T> result = default;
+			for (int i = 0; i < Vector128<T>.Count; i++) ((T*)&result)[i] = Scalar<T>.Add(((T*)&left)[i], ((T*)&right)[i]);
+			return result;
+		}
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector128<T> Subtract<T>(Vector128<T> left, Vector128<T> right)
+		{
+			if (Sse2.IsSupported)
+			{
+				if (typeof(T) == typeof(float)) return Sse.Subtract(left.AsSingle(), right.AsSingle()).As<float, T>();
+				if (typeof(T) == typeof(double)) return Sse2.Subtract(left.AsDouble(), right.AsDouble()).As<double, T>();
+				if (typeof(T) == typeof(sbyte) || typeof(T) == typeof(byte)) return Sse2.Subtract(left.AsByte(), right.AsByte()).As<byte, T>();
+				if (typeof(T) == typeof(short) || typeof(T) == typeof(ushort)) return Sse2.Subtract(left.AsUInt16(), right.AsUInt16()).As<ushort, T>();
+				if (typeof(T) == typeof(int) || typeof(T) == typeof(uint)) return Sse2.Subtract(left.AsUInt32(), right.AsUInt32()).As<uint, T>();
+				if (typeof(T) == typeof(long) || typeof(T) == typeof(ulong)) return Sse2.Subtract(left.AsUInt64(), right.AsUInt64()).As<ulong, T>();
+			}
+			Vector128<T> result = default;
+			for (int i = 0; i < Vector128<T>.Count; i++) ((T*)&result)[i] = Scalar<T>.Subtract(((T*)&left)[i], ((T*)&right)[i]);
+			return result;
+		}
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector128<T> Multiply<T>(Vector128<T> left, Vector128<T> right)
+		{
+			if (Sse2.IsSupported)
+			{
+				if (typeof(T) == typeof(float)) return Sse.Multiply(left.AsSingle(), right.AsSingle()).As<float, T>();
+				if (typeof(T) == typeof(double)) return Sse2.Multiply(left.AsDouble(), right.AsDouble()).As<double, T>();
+				if (typeof(T) == typeof(short) || typeof(T) == typeof(ushort)) return Sse2.MultiplyLow(left.AsUInt16(), right.AsUInt16()).As<ushort, T>();
+				if (Sse41.IsSupported)
+				{
+					if (typeof(T) == typeof(int) || typeof(T) == typeof(uint)) return Sse41.MultiplyLow(left.AsUInt32(), right.AsUInt32()).As<uint, T>();
+				}
+			}
+			Vector128<T> result = default;
+			for (int i = 0; i < Vector128<T>.Count; i++) ((T*)&result)[i] = Scalar<T>.Multiply(((T*)&left)[i], ((T*)&right)[i]);
+			return result;
+		}
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector128<T> Multiply<T>(Vector128<T> left, T right) => Multiply(left, Create(right));
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector128<T> Multiply<T>(T left, Vector128<T> right) => Multiply(Create(left), right);
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector128<T> Divide<T>(Vector128<T> left, Vector128<T> right)
+		{
+			if (Sse2.IsSupported)
+			{
+				if (typeof(T) == typeof(float)) return Sse.Divide(left.AsSingle(), right.AsSingle()).As<float, T>();
+				if (typeof(T) == typeof(double)) return Sse2.Divide(left.AsDouble(), right.AsDouble()).As<double, T>();
+			}
+			Vector128<T> result = default;
+			for (int i = 0; i < Vector128<T>.Count; i++) ((T*)&result)[i] = Scalar<T>.Divide(((T*)&left)[i], ((T*)&right)[i]);
+			return result;
+		}
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector128<T> Divide<T>(Vector128<T> left, T right) => Divide(left, Create(right));
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector128<T> Negate<T>(Vector128<T> value)
+		{
+			if (Sse2.IsSupported)
+			{
+				if (typeof(T) == typeof(float)) return Sse.Xor(value.AsSingle(), Vector128.Create(-0.0f)).As<float, T>();
+				if (typeof(T) == typeof(double)) return Sse2.Xor(value.AsDouble(), Vector128.Create(-0.0)).As<double, T>();
+				return Subtract(default, value);
+			}
+			Vector128<T> result = default;
+			for (int i = 0; i < Vector128<T>.Count; i++) ((T*)&result)[i] = Scalar<T>.Negate(((T*)&value)[i]);
+			return result;
+		}
+
+		/// <summary>The absolute values; like in .NET, the smallest value of a signed integer type stays what it is.</summary>
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector128<T> Abs<T>(Vector128<T> value)
+		{
+			if (typeof(T) == typeof(byte) || typeof(T) == typeof(ushort) || typeof(T) == typeof(uint) || typeof(T) == typeof(ulong)) return value;
+			if (Sse2.IsSupported)
+			{
+				if (typeof(T) == typeof(float)) return Sse.And(value.AsSingle(), Vector128.Create(0x7FFFFFFF).AsSingle()).As<float, T>();
+				if (typeof(T) == typeof(double)) return Sse2.And(value.AsDouble(), Vector128.Create(0x7FFFFFFFFFFFFFFF).AsDouble()).As<double, T>();
+				if (Ssse3.IsSupported)
+				{
+					if (typeof(T) == typeof(sbyte)) return Ssse3.Abs(value.AsSByte()).As<byte, T>();
+					if (typeof(T) == typeof(short)) return Ssse3.Abs(value.AsInt16()).As<ushort, T>();
+					if (typeof(T) == typeof(int)) return Ssse3.Abs(value.AsInt32()).As<uint, T>();
+				}
+			}
+			Vector128<T> result = default;
+			for (int i = 0; i < Vector128<T>.Count; i++) ((T*)&result)[i] = Scalar<T>.Abs(((T*)&value)[i]);
+			return result;
+		}
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector128<T> Sqrt<T>(Vector128<T> value)
+		{
+			if (Sse2.IsSupported)
+			{
+				if (typeof(T) == typeof(float)) return Sse.Sqrt(value.AsSingle()).As<float, T>();
+				if (typeof(T) == typeof(double)) return Sse2.Sqrt(value.AsDouble()).As<double, T>();
+			}
+			Vector128<T> result = default;
+			for (int i = 0; i < Vector128<T>.Count; i++) ((T*)&result)[i] = Scalar<T>.Sqrt(((T*)&value)[i]);
+			return result;
+		}
+
+		/// <summary>The sum of all elements. The elements are added in pairs, (e0 + e1) + (e2 + e3), with the halves of wider vectors added last: the order in which .NET adds them on the CPUs it has vector instructions for. It is the same in every SIMD permutation, so the rounding of floating point sums does not depend on the permutation.</summary>
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static T Sum<T>(Vector128<T> vector)
+		{
+			T* elements = (T*)&vector;
+			T result = Scalar<T>.Add(elements[0], elements[1]);
+			for (int i = 2; i < Vector128<T>.Count; i += 2) result = Scalar<T>.Add(result, Scalar<T>.Add(elements[i], elements[i + 1]));
+			return result;
+		}
+
+		/// <summary>The sum of the products of the elements, added in the order of <see cref="Sum{T}(Vector128{T})"/>.</summary>
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static T Dot<T>(Vector128<T> left, Vector128<T> right) => Sum(Multiply(left, right));
+
+		// ---- minimum and maximum ----
+
+		/// <summary>The smaller elements. For floating point numbers this is the IEEE 754 minimum, like Math.Min: NaN wins and -0 is smaller than +0.</summary>
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector128<T> Min<T>(Vector128<T> left, Vector128<T> right)
+		{
+			if (Sse2.IsSupported)
+			{
+				if (typeof(T) == typeof(short)) return Sse2.Min(left.AsInt16(), right.AsInt16()).As<short, T>();
+				if (typeof(T) == typeof(byte)) return Sse2.Min(left.AsByte(), right.AsByte()).As<byte, T>();
+				if (Sse41.IsSupported)
+				{
+					if (typeof(T) == typeof(sbyte)) return Sse41.Min(left.AsSByte(), right.AsSByte()).As<sbyte, T>();
+					if (typeof(T) == typeof(ushort)) return Sse41.Min(left.AsUInt16(), right.AsUInt16()).As<ushort, T>();
+					if (typeof(T) == typeof(int)) return Sse41.Min(left.AsInt32(), right.AsInt32()).As<int, T>();
+					if (typeof(T) == typeof(uint)) return Sse41.Min(left.AsUInt32(), right.AsUInt32()).As<uint, T>();
+				}
+				if (typeof(T) == typeof(float) || typeof(T) == typeof(double)) return ConditionalSelect(BitwiseOr(BitwiseOr(LessThan(left, right), IsNaN(left)), BitwiseAnd(Equals(left, right), IsNegative(left))), left, right);
+				return ConditionalSelect(LessThan(left, right), left, right);
+			}
+			Vector128<T> result = default;
+			for (int i = 0; i < Vector128<T>.Count; i++) ((T*)&result)[i] = Scalar<T>.Min(((T*)&left)[i], ((T*)&right)[i]);
+			return result;
+		}
+
+		/// <summary>The larger elements. For floating point numbers this is the IEEE 754 maximum, like Math.Max: NaN wins and +0 is larger than -0.</summary>
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector128<T> Max<T>(Vector128<T> left, Vector128<T> right)
+		{
+			if (Sse2.IsSupported)
+			{
+				if (typeof(T) == typeof(short)) return Sse2.Max(left.AsInt16(), right.AsInt16()).As<short, T>();
+				if (typeof(T) == typeof(byte)) return Sse2.Max(left.AsByte(), right.AsByte()).As<byte, T>();
+				if (Sse41.IsSupported)
+				{
+					if (typeof(T) == typeof(sbyte)) return Sse41.Max(left.AsSByte(), right.AsSByte()).As<sbyte, T>();
+					if (typeof(T) == typeof(ushort)) return Sse41.Max(left.AsUInt16(), right.AsUInt16()).As<ushort, T>();
+					if (typeof(T) == typeof(int)) return Sse41.Max(left.AsInt32(), right.AsInt32()).As<int, T>();
+					if (typeof(T) == typeof(uint)) return Sse41.Max(left.AsUInt32(), right.AsUInt32()).As<uint, T>();
+				}
+				if (typeof(T) == typeof(float) || typeof(T) == typeof(double)) return ConditionalSelect(BitwiseOr(BitwiseOr(LessThan(right, left), IsNaN(left)), BitwiseAnd(Equals(left, right), IsNegative(right))), left, right);
+				return ConditionalSelect(GreaterThan(left, right), left, right);
+			}
+			Vector128<T> result = default;
+			for (int i = 0; i < Vector128<T>.Count; i++) ((T*)&result)[i] = Scalar<T>.Max(((T*)&left)[i], ((T*)&right)[i]);
+			return result;
+		}
+
+		/// <summary>'left &lt; right ? left : right' for every element, which is what the minimum instruction of x86 computes. Deviation from .NET, where the result for NaN and zeros of different sign depends on the CPU: it is the same on every target here.</summary>
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector128<T> MinNative<T>(Vector128<T> left, Vector128<T> right)
+		{
+			if (Sse2.IsSupported)
+			{
+				if (typeof(T) == typeof(float)) return Sse.Min(left.AsSingle(), right.AsSingle()).As<float, T>();
+				if (typeof(T) == typeof(double)) return Sse2.Min(left.AsDouble(), right.AsDouble()).As<double, T>();
+			}
+			if (typeof(T) == typeof(float) || typeof(T) == typeof(double)) return ConditionalSelect(LessThan(left, right), left, right);
+			return Min(left, right);
+		}
+
+		/// <summary>'left &gt; right ? left : right' for every element; see <see cref="MinNative{T}(Vector128{T}, Vector128{T})"/>.</summary>
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector128<T> MaxNative<T>(Vector128<T> left, Vector128<T> right)
+		{
+			if (Sse2.IsSupported)
+			{
+				if (typeof(T) == typeof(float)) return Sse.Max(left.AsSingle(), right.AsSingle()).As<float, T>();
+				if (typeof(T) == typeof(double)) return Sse2.Max(left.AsDouble(), right.AsDouble()).As<double, T>();
+			}
+			if (typeof(T) == typeof(float) || typeof(T) == typeof(double)) return ConditionalSelect(GreaterThan(left, right), left, right);
+			return Max(left, right);
+		}
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector128<T> Clamp<T>(Vector128<T> value, Vector128<T> min, Vector128<T> max) => Min(Max(value, min), max);
+
+		// ---- bits ----
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector128<T> BitwiseAnd<T>(Vector128<T> left, Vector128<T> right)
+		{
+			if (Sse2.IsSupported) return Sse2.And(left.AsUInt64(), right.AsUInt64()).As<ulong, T>();
+			return new Vector128<T>(left._lower & right._lower, left._upper & right._upper);
+		}
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector128<T> BitwiseOr<T>(Vector128<T> left, Vector128<T> right)
+		{
+			if (Sse2.IsSupported) return Sse2.Or(left.AsUInt64(), right.AsUInt64()).As<ulong, T>();
+			return new Vector128<T>(left._lower | right._lower, left._upper | right._upper);
+		}
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector128<T> Xor<T>(Vector128<T> left, Vector128<T> right)
+		{
+			if (Sse2.IsSupported) return Sse2.Xor(left.AsUInt64(), right.AsUInt64()).As<ulong, T>();
+			return new Vector128<T>(left._lower ^ right._lower, left._upper ^ right._upper);
+		}
+
+		/// <summary>left &amp; ~right</summary>
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector128<T> AndNot<T>(Vector128<T> left, Vector128<T> right)
+		{
+			if (Sse2.IsSupported) return Sse2.AndNot(right.AsUInt64(), left.AsUInt64()).As<ulong, T>();
+			return new Vector128<T>(left._lower & ~right._lower, left._upper & ~right._upper);
+		}
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector128<T> OnesComplement<T>(Vector128<T> vector)
+		{
+			if (Sse2.IsSupported) return Sse2.Xor(vector.AsUInt64(), Vector128.Create(ulong.MaxValue)).As<ulong, T>();
+			return new Vector128<T>(~vector._lower, ~vector._upper);
+		}
+
+		/// <summary>The bits of left where the bits of the condition are set and the bits of right where they are not.</summary>
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector128<T> ConditionalSelect<T>(Vector128<T> condition, Vector128<T> left, Vector128<T> right) => BitwiseOr(BitwiseAnd(left, condition), AndNot(right, condition));
+
+		/// <summary>Shifts the bits of every element; like in .NET, only as many bits of the count are used as it takes to shift an element.</summary>
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector128<T> ShiftLeft<T>(Vector128<T> value, int shiftCount)
+		{
+			shiftCount &= sizeof(T) * 8 - 1;
+			if (Sse2.IsSupported)
+			{
+				if (typeof(T) == typeof(short) || typeof(T) == typeof(ushort)) return Sse2.ShiftLeftLogical(value.AsUInt16(), (byte)shiftCount).As<ushort, T>();
+				if (typeof(T) == typeof(int) || typeof(T) == typeof(uint) || typeof(T) == typeof(float)) return Sse2.ShiftLeftLogical(value.AsUInt32(), (byte)shiftCount).As<uint, T>();
+				if (typeof(T) == typeof(long) || typeof(T) == typeof(ulong) || typeof(T) == typeof(double)) return Sse2.ShiftLeftLogical(value.AsUInt64(), (byte)shiftCount).As<ulong, T>();
+			}
+			Vector128<T> result = default;
+			for (int i = 0; i < Vector128<T>.Count; i++) ((T*)&result)[i] = Scalar<T>.ShiftLeft(((T*)&value)[i], shiftCount);
+			return result;
+		}
+
+		/// <summary>Shifts like the &gt;&gt; operator of the element type does: signed elements keep their sign.</summary>
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector128<T> ShiftRightArithmetic<T>(Vector128<T> value, int shiftCount)
+		{
+			shiftCount &= sizeof(T) * 8 - 1;
+			if (Sse2.IsSupported)
+			{
+				if (typeof(T) == typeof(short)) return Sse2.ShiftRightArithmetic(value.AsInt16(), (byte)shiftCount).As<short, T>();
+				if (typeof(T) == typeof(int) || typeof(T) == typeof(float)) return Sse2.ShiftRightArithmetic(value.AsInt32(), (byte)shiftCount).As<int, T>();
+				if (typeof(T) == typeof(ushort)) return Sse2.ShiftRightLogical(value.AsUInt16(), (byte)shiftCount).As<ushort, T>();
+				if (typeof(T) == typeof(uint)) return Sse2.ShiftRightLogical(value.AsUInt32(), (byte)shiftCount).As<uint, T>();
+				if (typeof(T) == typeof(ulong)) return Sse2.ShiftRightLogical(value.AsUInt64(), (byte)shiftCount).As<ulong, T>();
+			}
+			Vector128<T> result = default;
+			for (int i = 0; i < Vector128<T>.Count; i++) ((T*)&result)[i] = Scalar<T>.ShiftRightArithmetic(((T*)&value)[i], shiftCount);
+			return result;
+		}
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector128<T> ShiftRightLogical<T>(Vector128<T> value, int shiftCount)
+		{
+			shiftCount &= sizeof(T) * 8 - 1;
+			if (Sse2.IsSupported)
+			{
+				if (typeof(T) == typeof(short) || typeof(T) == typeof(ushort)) return Sse2.ShiftRightLogical(value.AsUInt16(), (byte)shiftCount).As<ushort, T>();
+				if (typeof(T) == typeof(int) || typeof(T) == typeof(uint) || typeof(T) == typeof(float)) return Sse2.ShiftRightLogical(value.AsUInt32(), (byte)shiftCount).As<uint, T>();
+				if (typeof(T) == typeof(long) || typeof(T) == typeof(ulong) || typeof(T) == typeof(double)) return Sse2.ShiftRightLogical(value.AsUInt64(), (byte)shiftCount).As<ulong, T>();
+			}
+			Vector128<T> result = default;
+			for (int i = 0; i < Vector128<T>.Count; i++) ((T*)&result)[i] = Scalar<T>.ShiftRightLogical(((T*)&value)[i], shiftCount);
+			return result;
+		}
+
+		/// <summary>One bit per element, set when the most significant bit of the element is set.</summary>
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static uint ExtractMostSignificantBits<T>(this Vector128<T> vector)
+		{
+			if (Sse2.IsSupported)
+			{
+				if (typeof(T) == typeof(float) || typeof(T) == typeof(int) || typeof(T) == typeof(uint)) return (uint)Sse.MoveMask(vector.AsSingle());
+				if (typeof(T) == typeof(double) || typeof(T) == typeof(long) || typeof(T) == typeof(ulong)) return (uint)Sse2.MoveMask(vector.AsDouble());
+				if (typeof(T) == typeof(sbyte) || typeof(T) == typeof(byte)) return (uint)Sse2.MoveMask(vector.AsByte());
+				// 16 bit elements: narrowed with signed saturation they keep their sign
+				if (typeof(T) == typeof(short) || typeof(T) == typeof(ushort)) return (uint)Sse2.MoveMask(Sse2.PackSignedSaturate(vector.AsInt16(), default));
+			}
+			uint result = 0;
+			for (int i = 0; i < Vector128<T>.Count; i++)
+			{
+				if (Scalar<T>.IsSignBitSet(((T*)&vector)[i])) result |= 1u << i;
+			}
+			return result;
+		}
+
+		// ---- comparison ----
+
+		/// <summary>Compares element by element: all bits of an element of the result are set where the comparison holds, and none where it does not.</summary>
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector128<T> Equals<T>(Vector128<T> left, Vector128<T> right)
+		{
+			if (Sse2.IsSupported)
+			{
+				if (typeof(T) == typeof(float)) return Sse.CompareEqual(left.AsSingle(), right.AsSingle()).As<float, T>();
+				if (typeof(T) == typeof(double)) return Sse2.CompareEqual(left.AsDouble(), right.AsDouble()).As<double, T>();
+				if (typeof(T) == typeof(sbyte) || typeof(T) == typeof(byte)) return Sse2.CompareEqual(left.AsByte(), right.AsByte()).As<byte, T>();
+				if (typeof(T) == typeof(short) || typeof(T) == typeof(ushort)) return Sse2.CompareEqual(left.AsUInt16(), right.AsUInt16()).As<ushort, T>();
+				if (typeof(T) == typeof(int) || typeof(T) == typeof(uint)) return Sse2.CompareEqual(left.AsUInt32(), right.AsUInt32()).As<uint, T>();
+				if (Sse41.IsSupported)
+				{
+					if (typeof(T) == typeof(long) || typeof(T) == typeof(ulong)) return Sse41.CompareEqual(left.AsUInt64(), right.AsUInt64()).As<ulong, T>();
+				}
+			}
+			Vector128<T> result = default;
+			for (int i = 0; i < Vector128<T>.Count; i++) ((T*)&result)[i] = Scalar<T>.Equals(((T*)&left)[i], ((T*)&right)[i]) ? Scalar<T>.AllBitsSet : default!;
+			return result;
+		}
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector128<T> GreaterThan<T>(Vector128<T> left, Vector128<T> right)
+		{
+			if (Sse2.IsSupported)
+			{
+				if (typeof(T) == typeof(float)) return Sse.CompareGreaterThan(left.AsSingle(), right.AsSingle()).As<float, T>();
+				if (typeof(T) == typeof(double)) return Sse2.CompareGreaterThan(left.AsDouble(), right.AsDouble()).As<double, T>();
+				if (typeof(T) == typeof(sbyte)) return Sse2.CompareGreaterThan(left.AsSByte(), right.AsSByte()).As<sbyte, T>();
+				if (typeof(T) == typeof(short)) return Sse2.CompareGreaterThan(left.AsInt16(), right.AsInt16()).As<short, T>();
+				if (typeof(T) == typeof(int)) return Sse2.CompareGreaterThan(left.AsInt32(), right.AsInt32()).As<int, T>();
+				if (typeof(T) == typeof(byte)) return Sse2.CompareGreaterThan(Sse2.Xor(left.AsSByte(), Vector128.Create(sbyte.MinValue)), Sse2.Xor(right.AsSByte(), Vector128.Create(sbyte.MinValue))).As<sbyte, T>();
+				if (typeof(T) == typeof(ushort)) return Sse2.CompareGreaterThan(Sse2.Xor(left.AsInt16(), Vector128.Create(short.MinValue)), Sse2.Xor(right.AsInt16(), Vector128.Create(short.MinValue))).As<short, T>();
+				if (typeof(T) == typeof(uint)) return Sse2.CompareGreaterThan(Sse2.Xor(left.AsInt32(), Vector128.Create(int.MinValue)), Sse2.Xor(right.AsInt32(), Vector128.Create(int.MinValue))).As<int, T>();
+				if (Sse42.IsSupported)
+				{
+					if (typeof(T) == typeof(long)) return Sse42.CompareGreaterThan(left.AsInt64(), right.AsInt64()).As<long, T>();
+					if (typeof(T) == typeof(ulong)) return Sse42.CompareGreaterThan(Sse42.Xor(left.AsInt64(), Vector128.Create(long.MinValue)), Sse42.Xor(right.AsInt64(), Vector128.Create(long.MinValue))).As<long, T>();
+				}
+			}
+			Vector128<T> result = default;
+			for (int i = 0; i < Vector128<T>.Count; i++) ((T*)&result)[i] = Scalar<T>.GreaterThan(((T*)&left)[i], ((T*)&right)[i]) ? Scalar<T>.AllBitsSet : default!;
+			return result;
+		}
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector128<T> GreaterThanOrEqual<T>(Vector128<T> left, Vector128<T> right)
+		{
+			if (Sse2.IsSupported)
+			{
+				if (typeof(T) == typeof(float)) return Sse.CompareGreaterThanOrEqual(left.AsSingle(), right.AsSingle()).As<float, T>();
+				if (typeof(T) == typeof(double)) return Sse2.CompareGreaterThanOrEqual(left.AsDouble(), right.AsDouble()).As<double, T>();
+				return OnesComplement(GreaterThan(right, left));
+			}
+			Vector128<T> result = default;
+			for (int i = 0; i < Vector128<T>.Count; i++) ((T*)&result)[i] = Scalar<T>.GreaterThanOrEqual(((T*)&left)[i], ((T*)&right)[i]) ? Scalar<T>.AllBitsSet : default!;
+			return result;
+		}
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector128<T> LessThan<T>(Vector128<T> left, Vector128<T> right)
+		{
+			if (Sse2.IsSupported)
+			{
+				if (typeof(T) == typeof(float)) return Sse.CompareLessThan(left.AsSingle(), right.AsSingle()).As<float, T>();
+				if (typeof(T) == typeof(double)) return Sse2.CompareLessThan(left.AsDouble(), right.AsDouble()).As<double, T>();
+				return GreaterThan(right, left);
+			}
+			Vector128<T> result = default;
+			for (int i = 0; i < Vector128<T>.Count; i++) ((T*)&result)[i] = Scalar<T>.LessThan(((T*)&left)[i], ((T*)&right)[i]) ? Scalar<T>.AllBitsSet : default!;
+			return result;
+		}
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector128<T> LessThanOrEqual<T>(Vector128<T> left, Vector128<T> right)
+		{
+			if (Sse2.IsSupported)
+			{
+				if (typeof(T) == typeof(float)) return Sse.CompareLessThanOrEqual(left.AsSingle(), right.AsSingle()).As<float, T>();
+				if (typeof(T) == typeof(double)) return Sse2.CompareLessThanOrEqual(left.AsDouble(), right.AsDouble()).As<double, T>();
+				return OnesComplement(GreaterThan(left, right));
+			}
+			Vector128<T> result = default;
+			for (int i = 0; i < Vector128<T>.Count; i++) ((T*)&result)[i] = Scalar<T>.LessThanOrEqual(((T*)&left)[i], ((T*)&right)[i]) ? Scalar<T>.AllBitsSet : default!;
+			return result;
+		}
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector128<T> IsNaN<T>(Vector128<T> vector)
+		{
+			if (typeof(T) == typeof(float) || typeof(T) == typeof(double)) return OnesComplement(Equals(vector, vector));
+			return default;
+		}
+
+		/// <summary>All bits set for the elements whose sign bit is set.</summary>
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector128<T> IsNegative<T>(Vector128<T> vector)
+		{
+			if (typeof(T) == typeof(float)) return LessThan(vector.AsInt32(), default).As<int, T>();
+			if (typeof(T) == typeof(double)) return LessThan(vector.AsInt64(), default).As<long, T>();
+			if (typeof(T) == typeof(byte) || typeof(T) == typeof(ushort) || typeof(T) == typeof(uint) || typeof(T) == typeof(ulong)) return default;
+			return LessThan(vector, default);
+		}
+
+		/// <summary>All bits of the vector are set: the result of a comparison that holds for every element.</summary>
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		internal static bool AllSet<T>(Vector128<T> mask) => (mask._lower & mask._upper) == ulong.MaxValue;
+
+		/// <summary>Some bit of the vector is set: the result of a comparison that holds for at least one element.</summary>
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		internal static bool AnySet<T>(Vector128<T> mask) => (mask._lower | mask._upper) != 0;
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static bool EqualsAll<T>(Vector128<T> left, Vector128<T> right) => AllSet(Equals(left, right));
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static bool EqualsAny<T>(Vector128<T> left, Vector128<T> right) => AnySet(Equals(left, right));
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static bool GreaterThanAll<T>(Vector128<T> left, Vector128<T> right) => AllSet(GreaterThan(left, right));
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static bool GreaterThanAny<T>(Vector128<T> left, Vector128<T> right) => AnySet(GreaterThan(left, right));
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static bool GreaterThanOrEqualAll<T>(Vector128<T> left, Vector128<T> right) => AllSet(GreaterThanOrEqual(left, right));
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static bool GreaterThanOrEqualAny<T>(Vector128<T> left, Vector128<T> right) => AnySet(GreaterThanOrEqual(left, right));
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static bool LessThanAll<T>(Vector128<T> left, Vector128<T> right) => AllSet(LessThan(left, right));
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static bool LessThanAny<T>(Vector128<T> left, Vector128<T> right) => AnySet(LessThan(left, right));
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static bool LessThanOrEqualAll<T>(Vector128<T> left, Vector128<T> right) => AllSet(LessThanOrEqual(left, right));
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static bool LessThanOrEqualAny<T>(Vector128<T> left, Vector128<T> right) => AnySet(LessThanOrEqual(left, right));
+
+		// ---- rounding and conversion ----
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector128<float> Floor(Vector128<float> vector)
+		{
+			if (Sse41.IsSupported) return Sse41.Floor(vector);
+			Vector128<float> result = default;
+			for (int i = 0; i < Vector128<float>.Count; i++) ((float*)&result)[i] = MathF.Floor(((float*)&vector)[i]);
+			return result;
+		}
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector128<double> Floor(Vector128<double> vector)
+		{
+			if (Sse41.IsSupported) return Sse41.Floor(vector);
+			Vector128<double> result = default;
+			for (int i = 0; i < Vector128<double>.Count; i++) ((double*)&result)[i] = Math.Floor(((double*)&vector)[i]);
+			return result;
+		}
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector128<float> Ceiling(Vector128<float> vector)
+		{
+			if (Sse41.IsSupported) return Sse41.Ceiling(vector);
+			Vector128<float> result = default;
+			for (int i = 0; i < Vector128<float>.Count; i++) ((float*)&result)[i] = MathF.Ceiling(((float*)&vector)[i]);
+			return result;
+		}
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector128<double> Ceiling(Vector128<double> vector)
+		{
+			if (Sse41.IsSupported) return Sse41.Ceiling(vector);
+			Vector128<double> result = default;
+			for (int i = 0; i < Vector128<double>.Count; i++) ((double*)&result)[i] = Math.Ceiling(((double*)&vector)[i]);
+			return result;
+		}
+
+		/// <summary>Rounds to the nearest integers, halfway cases to the even one.</summary>
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector128<float> Round(Vector128<float> vector)
+		{
+			if (Sse41.IsSupported) return Sse41.RoundToNearestInteger(vector);
+			Vector128<float> result = default;
+			for (int i = 0; i < Vector128<float>.Count; i++) ((float*)&result)[i] = MathF.Round(((float*)&vector)[i]);
+			return result;
+		}
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector128<double> Round(Vector128<double> vector)
+		{
+			if (Sse41.IsSupported) return Sse41.RoundToNearestInteger(vector);
+			Vector128<double> result = default;
+			for (int i = 0; i < Vector128<double>.Count; i++) ((double*)&result)[i] = Math.Round(((double*)&vector)[i]);
+			return result;
+		}
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector128<float> Truncate(Vector128<float> vector)
+		{
+			if (Sse41.IsSupported) return Sse41.RoundToZero(vector);
+			Vector128<float> result = default;
+			for (int i = 0; i < Vector128<float>.Count; i++) ((float*)&result)[i] = MathF.Truncate(((float*)&vector)[i]);
+			return result;
+		}
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector128<double> Truncate(Vector128<double> vector)
+		{
+			if (Sse41.IsSupported) return Sse41.RoundToZero(vector);
+			Vector128<double> result = default;
+			for (int i = 0; i < Vector128<double>.Count; i++) ((double*)&result)[i] = Math.Truncate(((double*)&vector)[i]);
+			return result;
+		}
+
+		/// <summary>Converts like a cast does in .NET: values out of range become the closest value of the type and NaN becomes 0.</summary>
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector128<int> ConvertToInt32(Vector128<float> vector)
+		{
+			Vector128<int> result = default;
+			for (int i = 0; i < Vector128<int>.Count; i++) ((int*)&result)[i] = Saturating.ToInt32(((float*)&vector)[i]);
+			return result;
+		}
+
+		/// <summary>Converts with the instruction of the CPU, which is faster than <see cref="ConvertToInt32(Vector128{float})"/> and differs from it for values out of range and NaN: on x86 they become int.MinValue. Deviation from .NET: that is also the result where no instruction is used.</summary>
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector128<int> ConvertToInt32Native(Vector128<float> vector)
+		{
+			if (Sse2.IsSupported) return Sse2.ConvertToVector128Int32WithTruncation(vector);
+			Vector128<int> result = default;
+			for (int i = 0; i < Vector128<int>.Count; i++) ((int*)&result)[i] = Saturating.ToInt32Native(((float*)&vector)[i]);
+			return result;
+		}
+
+		/// <summary>Converts like a cast does in .NET: values out of range become the closest value of the type and NaN becomes 0.</summary>
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector128<uint> ConvertToUInt32(Vector128<float> vector)
+		{
+			Vector128<uint> result = default;
+			for (int i = 0; i < Vector128<uint>.Count; i++) ((uint*)&result)[i] = Saturating.ToUInt32(((float*)&vector)[i]);
+			return result;
+		}
+
+		/// <summary>Converts like a cast does in .NET: values out of range become the closest value of the type and NaN becomes 0.</summary>
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector128<long> ConvertToInt64(Vector128<double> vector)
+		{
+			Vector128<long> result = default;
+			for (int i = 0; i < Vector128<long>.Count; i++) ((long*)&result)[i] = Saturating.ToInt64(((double*)&vector)[i]);
+			return result;
+		}
+
+		/// <summary>Converts like a cast does in .NET: values out of range become the closest value of the type and NaN becomes 0.</summary>
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector128<ulong> ConvertToUInt64(Vector128<double> vector)
+		{
+			Vector128<ulong> result = default;
+			for (int i = 0; i < Vector128<ulong>.Count; i++) ((ulong*)&result)[i] = Saturating.ToUInt64(((double*)&vector)[i]);
+			return result;
+		}
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector128<float> ConvertToSingle(Vector128<int> vector)
+		{
+			if (Sse2.IsSupported) return Sse2.ConvertToVector128Single(vector);
+			Vector128<float> result = default;
+			for (int i = 0; i < Vector128<float>.Count; i++) ((float*)&result)[i] = (float)((int*)&vector)[i];
+			return result;
+		}
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector128<float> ConvertToSingle(Vector128<uint> vector)
+		{
+			Vector128<float> result = default;
+			for (int i = 0; i < Vector128<float>.Count; i++) ((float*)&result)[i] = (float)((uint*)&vector)[i];
+			return result;
+		}
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector128<double> ConvertToDouble(Vector128<long> vector)
+		{
+			Vector128<double> result = default;
+			for (int i = 0; i < Vector128<double>.Count; i++) ((double*)&result)[i] = (double)((long*)&vector)[i];
+			return result;
+		}
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector128<double> ConvertToDouble(Vector128<ulong> vector)
+		{
+			Vector128<double> result = default;
+			for (int i = 0; i < Vector128<double>.Count; i++) ((double*)&result)[i] = (double)((ulong*)&vector)[i];
+			return result;
+		}
+
+		// ---- shuffle ----
+
+		/// <summary>Picks the elements of the result by index; an index out of range gives 0.</summary>
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector128<sbyte> Shuffle(Vector128<sbyte> vector, Vector128<sbyte> indices)
+		{
+			Vector128<sbyte> result = default;
+			for (int i = 0; i < Vector128<sbyte>.Count; i++)
+			{
+				ulong index = (ulong)((sbyte*)&indices)[i];
+				if (index < (ulong)Vector128<sbyte>.Count) ((sbyte*)&result)[i] = ((sbyte*)&vector)[index];
+			}
+			return result;
+		}
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector128<byte> Shuffle(Vector128<byte> vector, Vector128<byte> indices)
+		{
+			Vector128<byte> result = default;
+			for (int i = 0; i < Vector128<byte>.Count; i++)
+			{
+				ulong index = (ulong)((byte*)&indices)[i];
+				if (index < (ulong)Vector128<byte>.Count) ((byte*)&result)[i] = ((byte*)&vector)[index];
+			}
+			return result;
+		}
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector128<short> Shuffle(Vector128<short> vector, Vector128<short> indices)
+		{
+			Vector128<short> result = default;
+			for (int i = 0; i < Vector128<short>.Count; i++)
+			{
+				ulong index = (ulong)((short*)&indices)[i];
+				if (index < (ulong)Vector128<short>.Count) ((short*)&result)[i] = ((short*)&vector)[index];
+			}
+			return result;
+		}
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector128<ushort> Shuffle(Vector128<ushort> vector, Vector128<ushort> indices)
+		{
+			Vector128<ushort> result = default;
+			for (int i = 0; i < Vector128<ushort>.Count; i++)
+			{
+				ulong index = (ulong)((ushort*)&indices)[i];
+				if (index < (ulong)Vector128<ushort>.Count) ((ushort*)&result)[i] = ((ushort*)&vector)[index];
+			}
+			return result;
+		}
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector128<int> Shuffle(Vector128<int> vector, Vector128<int> indices)
+		{
+			Vector128<int> result = default;
+			for (int i = 0; i < Vector128<int>.Count; i++)
+			{
+				ulong index = (ulong)((int*)&indices)[i];
+				if (index < (ulong)Vector128<int>.Count) ((int*)&result)[i] = ((int*)&vector)[index];
+			}
+			return result;
+		}
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector128<uint> Shuffle(Vector128<uint> vector, Vector128<uint> indices)
+		{
+			Vector128<uint> result = default;
+			for (int i = 0; i < Vector128<uint>.Count; i++)
+			{
+				ulong index = (ulong)((uint*)&indices)[i];
+				if (index < (ulong)Vector128<uint>.Count) ((uint*)&result)[i] = ((uint*)&vector)[index];
+			}
+			return result;
+		}
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector128<long> Shuffle(Vector128<long> vector, Vector128<long> indices)
+		{
+			Vector128<long> result = default;
+			for (int i = 0; i < Vector128<long>.Count; i++)
+			{
+				ulong index = (ulong)((long*)&indices)[i];
+				if (index < (ulong)Vector128<long>.Count) ((long*)&result)[i] = ((long*)&vector)[index];
+			}
+			return result;
+		}
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector128<ulong> Shuffle(Vector128<ulong> vector, Vector128<ulong> indices)
+		{
+			Vector128<ulong> result = default;
+			for (int i = 0; i < Vector128<ulong>.Count; i++)
+			{
+				ulong index = (ulong)((ulong*)&indices)[i];
+				if (index < (ulong)Vector128<ulong>.Count) ((ulong*)&result)[i] = ((ulong*)&vector)[index];
+			}
+			return result;
+		}
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector128<float> Shuffle(Vector128<float> vector, Vector128<int> indices)
+		{
+			Vector128<float> result = default;
+			for (int i = 0; i < Vector128<float>.Count; i++)
+			{
+				ulong index = (ulong)((int*)&indices)[i];
+				if (index < (ulong)Vector128<float>.Count) ((float*)&result)[i] = ((float*)&vector)[index];
+			}
+			return result;
+		}
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector128<double> Shuffle(Vector128<double> vector, Vector128<long> indices)
+		{
+			Vector128<double> result = default;
+			for (int i = 0; i < Vector128<double>.Count; i++)
+			{
+				ulong index = (ulong)((long*)&indices)[i];
+				if (index < (ulong)Vector128<double>.Count) ((double*)&result)[i] = ((double*)&vector)[index];
+			}
+			return result;
+		}
+
+		// ---- System.Numerics.Vector<T> ----
+
+		/// <summary>The vector as a Vector&lt;T&gt;; when that is wider, the elements added are 0.</summary>
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector<T> AsVector<T>(this Vector128<T> value)
+		{
+			Vector<T> result = default;
+			*(Vector128<T>*)&result = value;
+			return result;
+		}
+
+		/// <summary>The first 128 bits of a Vector&lt;T&gt;.</summary>
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector128<T> AsVector128<T>(this Vector<T> value) => *(Vector128<T>*)&value;
+	}
+}

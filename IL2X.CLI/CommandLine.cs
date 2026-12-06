@@ -82,6 +82,28 @@ internal static class CommandLine
 		_ => throw new UsageException($"Unknown configuration '{value}' (expected debug or release)")
 	};
 
+	public static TargetArchitecture ParseArchitecture(string value) => value.ToLowerInvariant() switch
+	{
+		"x64" or "amd64" or "x86-64" or "x86_64" => TargetArchitecture.X64,
+		"x86" or "i386" or "i686" or "win32" => TargetArchitecture.X86,
+		"arm64" or "aarch64" => TargetArchitecture.Arm64,
+		"arm" or "arm32" => TargetArchitecture.Arm,
+		_ => throw new UsageException($"Unknown architecture '{value}' (expected x64, x86, arm64 or arm)")
+	};
+
+	/// <summary>Parses a list of SIMD permutations, for example "none,sse2,avx2+fma".</summary>
+	public static List<SimdDescription> ParseSimd(string value, TargetArchitecture architecture)
+	{
+		try
+		{
+			return SimdDescription.ParseList(value.Replace(';', ','), architecture);
+		}
+		catch (FormatException exception)
+		{
+			throw new UsageException(exception.Message);
+		}
+	}
+
 	public static string[] Split(string value) => value.Split([',', ';'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 
 	public static void PrintDiagnostics(DiagnosticBag diagnostics, bool verbose)

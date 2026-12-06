@@ -150,6 +150,13 @@ public sealed class IRLoadToken : IRExpression
 	}
 
 	public ResolvedField? Field { get; init; }
+
+	/// <summary>
+	/// The type a type token names, when it could be resolved. Tokens of types only exist while a method is
+	/// lowered: 'typeof(A) == typeof(B)' is folded there, every other use is reported as unsupported.
+	/// </summary>
+	public ResolvedType? TokenType { get; init; }
+
 	public string Description { get; }
 	public override bool IsSimple => true;
 }

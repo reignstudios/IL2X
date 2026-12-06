@@ -21,6 +21,9 @@ internal static class CRuntimeFiles
 	/// <summary>Preprocessor definition that selects the thread safe variant of the runtime and of the generated code.</summary>
 	public const string ThreadsDefine = "IL2X_THREADS";
 
+	/// <summary>Header with the vector types and intrinsics of the C compiler, and the conversions of vector structs to them.</summary>
+	public const string SimdHeader = "il2x_simd.h";
+
 	public static string GCSource(CGarbageCollector collector) => collector switch
 	{
 		CGarbageCollector.Boehm => "il2x_gc_boehm.c",

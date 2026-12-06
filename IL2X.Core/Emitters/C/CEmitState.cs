@@ -24,6 +24,9 @@ internal sealed class CEmitState
 	public CStringTable Strings { get; }
 	public TypeSystemContext Types => Program.Types;
 
+	/// <summary>The SIMD permutation the program was compiled for.</summary>
+	public SimdDescription Simd => Program.Simd;
+
 	/// <summary>Native headers needed by the code generated since this was set (from NativeExtern attributes).</summary>
 	public SortedSet<string>? NativeHeaders { get; set; }
 
@@ -38,6 +41,59 @@ internal sealed class CEmitState
 	public void UseNativeHeader(string? header)
 	{
 		if (!string.IsNullOrEmpty(header)) NativeHeaders?.Add(header);
+	}
+
+	// ---- SIMD vectors ----
+
+	/// <summary>
+	/// Name of the native vector type a vector struct converts to in the SIMD permutation being emitted, as used
+	/// by the IL2X_SIMD_VECTOR_* macros of il2x_simd.h; null when the permutation has no such type.
+	///
+	/// Vector128&lt;T&gt; and Vector256&lt;T&gt; are plain structs in generated code (so they need no SIMD support,
+	/// have no alignment requirements and can live in arrays and objects like any other struct). Only where one
+	/// is passed to a hardware intrinsic it is loaded into a register of the type the intrinsic takes; C compilers
+	/// remove the copies. il2x_simd.h defines the two conversion functions per vector type.
+	/// </summary>
+	public string? NativeVectorKind(ResolvedType type)
+	{
+		if (!type.IsNativeVector || type.GenericArguments.Count != 1) return null;
+		var simd = Simd;
+		var element = type.GenericArguments[0].Kind;
+		int bits = type.VectorBits;
+
+		if (simd.IsX86)
+		{
+			string suffix = element switch
+			{
+				ResolvedTypeKind.Single => "",
+				ResolvedTypeKind.Double => "D",
+				_ => "I"
+			};
+			if (bits == 128 && (simd.IsSupported(InstructionSet.Sse2) || (suffix.Length == 0 && simd.IsSupported(InstructionSet.Sse)))) return "M128" + suffix;
+			if (bits == 256 && simd.IsSupported(InstructionSet.Avx)) return "M256" + suffix;
+			return null;
+		}
+
+		if (simd.IsArm && bits == 128 && simd.IsSupported(InstructionSet.AdvSimd))
+		{
+			return element switch
+			{
+				ResolvedTypeKind.SByte => "S8X16",
+				ResolvedTypeKind.Byte => "U8X16",
+				ResolvedTypeKind.Int16 => "S16X8",
+				ResolvedTypeKind.UInt16 => "U16X8",
+				ResolvedTypeKind.Int32 => "S32X4",
+				ResolvedTypeKind.UInt32 => "U32X4",
+				ResolvedTypeKind.Int64 => "S64X2",
+				ResolvedTypeKind.UInt64 => "U64X2",
+				ResolvedTypeKind.IntPtr => simd.Is64Bit ? "S64X2" : "S32X4",
+				ResolvedTypeKind.UIntPtr => simd.Is64Bit ? "U64X2" : "U32X4",
+				ResolvedTypeKind.Single => "F32X4",
+				ResolvedTypeKind.Double => simd.Is64Bit ? "F64X2" : null,
+				_ => null
+			};
+		}
+		return null;
 	}
 
 	/// <summary>Turns the header of a NativeExtern attribute into an include directive.</summary>

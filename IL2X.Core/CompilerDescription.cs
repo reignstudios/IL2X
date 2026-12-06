@@ -65,6 +65,16 @@ public abstract class TargetDescription
 	/// <summary>Output directory for this target; relative paths are relative to <see cref="CompilerDescription.OutputDirectory"/>.</summary>
 	public string? OutputDirectory { get; set; }
 
+	/// <summary>
+	/// SIMD permutations to emit. The whole program is compiled and emitted once per permutation, each into a
+	/// sub directory named after the permutation; a single permutation is written to the target directory itself.
+	/// When empty, <see cref="DefaultSimd"/> is the only permutation.
+	/// </summary>
+	public List<SimdDescription> Simd { get; } = [];
+
+	/// <summary>The permutation used when <see cref="Simd"/> is empty. Targets without intrinsics support emit portable code.</summary>
+	public virtual SimdDescription DefaultSimd => SimdDescription.None;
+
 	/// <summary>Creates the emitter that understands this description.</summary>
 	public abstract IEmitter CreateEmitter();
 }

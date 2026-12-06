@@ -1,0 +1,96 @@
+using System;
+
+namespace IL2X
+{
+	/// <summary>
+	/// CPU instruction sets hardware intrinsic classes (System.Runtime.Intrinsics.X86.Sse2, ...) stand for.
+	///
+	/// IL2X decides at compile time which of them a program may use: every SIMD permutation a program is published
+	/// for names its instruction sets, and <c>IsSupported</c> of a class is a constant in the code of that
+	/// permutation. This is what .NET Native AOT does for the instruction sets it was told to target; unlike
+	/// Native AOT there are no checks left for run time, so a permutation must only run on CPUs that have
+	/// everything it was built for.
+	/// </summary>
+	public enum InstructionSet
+	{
+		None = 0,
+
+		// ---- x86 and x64 ----
+		/// <summary>Instructions every x86 CPU has; supported whenever intrinsics are compiled for x86 or x64.</summary>
+		X86Base = 1,
+		Sse,
+		Sse2,
+		Sse3,
+		Ssse3,
+		Sse41,
+		Sse42,
+		Avx,
+		Avx2,
+		Fma,
+		Bmi1,
+		Bmi2,
+		Lzcnt,
+		Popcnt,
+
+		// ---- ARM ----
+		/// <summary>Instructions every ARM CPU has; supported whenever intrinsics are compiled for ARM.</summary>
+		ArmBase = 64,
+
+		/// <summary>NEON.</summary>
+		AdvSimd
+	}
+
+	/// <summary>
+	/// Marks a hardware intrinsics class with the instruction set its methods need. The compiler answers
+	/// <c>IsSupported</c> from it and replaces calls to methods of a class that is not supported in the
+	/// permutation being compiled with code throwing <see cref="PlatformNotSupportedException"/>.
+	/// </summary>
+	[AttributeUsage(AttributeTargets.Class, AllowMultiple = false, Inherited = false)]
+	public sealed class InstructionSetAttribute : Attribute
+	{
+		public InstructionSetAttribute(InstructionSet instructionSet)
+		{
+			InstructionSet = instructionSet;
+		}
+
+		public InstructionSet InstructionSet { get; }
+
+		/// <summary>The class is only supported in 64 bit processes (the nested X64 and Arm64 classes).</summary>
+		public bool Is64Bit { get; set; }
+	}
+
+	/// <summary>
+	/// Marks a SIMD vector struct. <see cref="Bits"/> is its size, or 0 for System.Numerics.Vector&lt;T&gt;
+	/// whose size is chosen by the SIMD permutation being compiled.
+	///
+	/// Vectors are ordinary structs in generated code, so they work without any SIMD support. Vectors of a fixed
+	/// size are converted to and from the vector type of the C compiler (__m128, float32x4_t, ...) where they are
+	/// passed to or returned from a native function, which is what the methods of the hardware intrinsic classes
+	/// are mapped to with <see cref="NativeExternAttribute"/>.
+	/// </summary>
+	[AttributeUsage(AttributeTargets.Struct, AllowMultiple = false, Inherited = false)]
+	public sealed class NativeVectorAttribute : Attribute
+	{
+		public NativeVectorAttribute(int bits)
+		{
+			Bits = bits;
+		}
+
+		public int Bits { get; }
+	}
+
+	/// <summary>
+	/// The field only exists in SIMD permutations whose System.Numerics.Vector&lt;T&gt; has at least
+	/// <see cref="MinimumBits"/> bits. This is how Vector&lt;T&gt; has a different size per permutation.
+	/// </summary>
+	[AttributeUsage(AttributeTargets.Field, AllowMultiple = false, Inherited = false)]
+	public sealed class VectorSizeFieldAttribute : Attribute
+	{
+		public VectorSizeFieldAttribute(int minimumBits)
+		{
+			MinimumBits = minimumBits;
+		}
+
+		public int MinimumBits { get; }
+	}
+}

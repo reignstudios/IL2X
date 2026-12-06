@@ -26,7 +26,7 @@ public sealed class CEmitter : IEmitter
 			?? throw new ArgumentException($"The C emitter needs a {nameof(CTargetDescription)}", nameof(context));
 		state = new CEmitState(context.Program, target, context.Diagnostics);
 
-		var result = new EmitResult { TargetName = target.TargetName, OutputDirectory = context.OutputDirectory };
+		var result = new EmitResult { TargetName = target.TargetName, Simd = context.Simd, OutputDirectory = context.OutputDirectory };
 
 		// ---- generate ----
 		GenerateUnits();
@@ -69,6 +69,14 @@ public sealed class CEmitter : IEmitter
 			return result;
 		}
 
+		if (target.Architecture != SimdDescription.HostArchitecture)
+		{
+			context.Diagnostics.Error($"The C compilers are only driven for the architecture of this machine ({SimdDescription.HostArchitecture}); "
+				+ $"code for {target.Architecture} can be generated without naming a compiler and built on the target or from an IDE project");
+			result.Success = false;
+			return result;
+		}
+
 		foreach (var compiler in target.Compilers.Distinct())
 		{
 			var toolchain = CToolchain.Create(compiler);
@@ -84,7 +92,8 @@ public sealed class CEmitter : IEmitter
 				Name = request.Name,
 				ObjectDirectory = Path.Combine(context.OutputDirectory, "obj", toolchain.Name),
 				OutputDirectory = Path.Combine(context.OutputDirectory, "bin", toolchain.Name),
-				Configuration = request.Configuration
+				Configuration = request.Configuration,
+				Simd = request.Simd
 			}.CopyFrom(request));
 
 			if (build.Success)
@@ -281,6 +290,7 @@ public sealed class CEmitter : IEmitter
 
 				var included = new HashSet<string>(StringComparer.Ordinal) { name + ".h" };
 				header.Append("#include \"").Append(CRuntimeFiles.RuntimeHeader).Append("\"\n");
+				foreach (string nativeHeader in unit.HeaderNativeHeaders) header.Append(CEmitState.IncludeDirective(nativeHeader)).Append('\n');
 				if (unit.HasForwardDeclaration) AppendIncludes(header, [name + "_decl.h"], included);
 				AppendIncludes(header, unit.HeaderDependencies.Select(ForwardHeader), included);
 				AppendIncludes(header, unit.StructDependencies.Select(CompleteHeader), included);
@@ -328,7 +338,7 @@ public sealed class CEmitter : IEmitter
 		foreach (string header in runtimeHeaders) output.Append(CRuntimeFiles.ReadForMerging(header)).Append('\n');
 
 		// system headers named by NativeExtern attributes; the runtime headers they name are merged above
-		foreach (string header in units.SelectMany(unit => unit.NativeHeaders).Distinct().Order(StringComparer.Ordinal))
+		foreach (string header in units.SelectMany(unit => unit.AllNativeHeaders).Distinct().Order(StringComparer.Ordinal))
 		{
 			if (!runtimeFiles.ContainsKey(header)) output.Append(CEmitState.IncludeDirective(header)).Append('\n');
 		}
@@ -389,7 +399,7 @@ public sealed class CEmitter : IEmitter
 			CRuntimeFiles.GCSource(target.GarbageCollector)
 		};
 
-		foreach (string header in units.SelectMany(unit => unit.NativeHeaders).Distinct())
+		foreach (string header in units.SelectMany(unit => unit.AllNativeHeaders).Distinct())
 		{
 			if (!CRuntimeFiles.Exists(header)) continue;
 			needed.Add(header);
@@ -410,7 +420,8 @@ public sealed class CEmitter : IEmitter
 			Name = CNames.Sanitize(state.Program.Name),
 			ObjectDirectory = Path.Combine(context.OutputDirectory, "obj"),
 			OutputDirectory = Path.Combine(context.OutputDirectory, "bin"),
-			Configuration = target.Configuration
+			Configuration = target.Configuration,
+			Simd = context.Simd
 		};
 
 		request.Sources.AddRange(files.Where(file => file.EndsWith(".c", StringComparison.Ordinal)).Order(StringComparer.Ordinal).Select(file => Path.Combine(sourceDirectory, file)));

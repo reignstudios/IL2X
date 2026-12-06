@@ -705,7 +705,7 @@ public sealed class IRBuilder
 				Emit(new IRInitObject(Pop(), types.ResolveType((TypeReference)operand, context)));
 				break;
 			case Code.Sizeof:
-				Push(new IRSizeOf(types.ResolveType((TypeReference)operand, context), types.Int32));
+				Push(SizeOf(types.ResolveType((TypeReference)operand, context)));
 				break;
 
 			// ---- type checks and boxing ----
@@ -726,6 +726,15 @@ public sealed class IRBuilder
 				// boxing a reference type (possible through generics) leaves the reference unchanged
 				var type = types.ResolveType((TypeReference)operand, context);
 				if (!type.IsValueType) break;
+
+				// '(float)(object)value' in generic code whose T is float: the value itself. The conversion is
+				// how code specialized with 'typeof(T) == typeof(float)' gets from T to the type it tested for.
+				if (instruction.Next is { OpCode.Code: Code.Unbox_Any } unbox && !blocksByOffset.ContainsKey(unbox.Offset)
+					&& types.ResolveType((TypeReference)unbox.Operand, context) == type)
+				{
+					skipInstructions = 1;
+					break;
+				}
 
 				// Generic code tests values against null by boxing them ('value == null' with an unconstrained T).
 				// For a value type the answer is known, so no box is created and the dead branch is never compiled.
@@ -789,7 +798,87 @@ public sealed class IRBuilder
 	{
 		var right = Pop();
 		var left = Pop();
+		if (FoldBinary(op, left, right) is { } folded)
+		{
+			stack.Add(folded);
+			return;
+		}
 		Push(new IRBinary(op, left, right, BinaryResultType(op, left.Type.StackType, right.Type.StackType)));
+	}
+
+	// ---- constants known while lowering ----
+	// Code specialized on a SIMD permutation or on a generic argument tests constants: 'Vector<T>.Count >= 8',
+	// 'sizeof(T) == 4', 'Avx2.IsSupported & Bmi2.IsSupported'. Evaluating those here lets the branch on the result
+	// drop the path that is not taken before it is lowered, like the importer of the .NET JIT does.
+
+	private static bool IsInt32Constant(IRExpression value, out int constant)
+	{
+		if (value is IRConstInt { Type.Kind: ResolvedTypeKind.Int32 or ResolvedTypeKind.Boolean } integer)
+		{
+			constant = (int)integer.Value;
+			return true;
+		}
+		constant = 0;
+		return false;
+	}
+
+	private IRExpression? FoldBinary(IRBinaryOp op, IRExpression left, IRExpression right)
+	{
+		if (!IsInt32Constant(left, out int a) || !IsInt32Constant(right, out int b)) return null;
+
+		int? result = op switch
+		{
+			IRBinaryOp.Add => unchecked(a + b),
+			IRBinaryOp.Subtract => unchecked(a - b),
+			IRBinaryOp.Multiply => unchecked(a * b),
+			IRBinaryOp.And => a & b,
+			IRBinaryOp.Or => a | b,
+			IRBinaryOp.Xor => a ^ b,
+			IRBinaryOp.Divide when b != 0 && !(a == int.MinValue && b == -1) => a / b,
+			IRBinaryOp.ShiftLeft when b is >= 0 and < 32 => a << b,
+			IRBinaryOp.ShiftRight when b is >= 0 and < 32 => a >> b,
+			_ => null
+		};
+		return result == null ? null : new IRConstInt(result.Value, types.Int32);
+	}
+
+	private IRExpression? FoldCompare(IRCompareOp op, bool unsigned, IRExpression left, IRExpression right)
+	{
+		if (!IsInt32Constant(left, out int a) || !IsInt32Constant(right, out int b)) return null;
+
+		int order = unsigned ? ((uint)a).CompareTo((uint)b) : a.CompareTo(b);
+		bool? result = op switch
+		{
+			IRCompareOp.Equal => order == 0,
+			IRCompareOp.NotEqual => order != 0,
+			IRCompareOp.Less => order < 0,
+			IRCompareOp.LessOrEqual => order <= 0,
+			IRCompareOp.Greater => order > 0,
+			IRCompareOp.GreaterOrEqual => order >= 0,
+			_ => null
+		};
+		return result == null ? null : new IRConstInt(result.Value ? 1 : 0, types.Int32);
+	}
+
+	/// <summary>Size of a type whose size is the same on every target, or 0.</summary>
+	private static int FixedSize(ResolvedType type)
+	{
+		if (type.Kind == ResolvedTypeKind.Enum) type = type.ElementType!;
+		return type.Kind switch
+		{
+			ResolvedTypeKind.Boolean or ResolvedTypeKind.SByte or ResolvedTypeKind.Byte => 1,
+			ResolvedTypeKind.Char or ResolvedTypeKind.Int16 or ResolvedTypeKind.UInt16 => 2,
+			ResolvedTypeKind.Int32 or ResolvedTypeKind.UInt32 or ResolvedTypeKind.Single => 4,
+			ResolvedTypeKind.Int64 or ResolvedTypeKind.UInt64 or ResolvedTypeKind.Double => 8,
+			_ => type.IsVector ? type.VectorBits / 8 : 0
+		};
+	}
+
+	/// <summary>sizeof: a constant where the size does not depend on the target, otherwise left to the emitter.</summary>
+	private IRExpression SizeOf(ResolvedType type)
+	{
+		int size = FixedSize(type);
+		return size != 0 ? new IRConstInt(size, types.Int32) : new IRSizeOf(type, types.Int32);
 	}
 
 	private ResolvedType BinaryResultType(IRBinaryOp op, ResolvedType left, ResolvedType right)
@@ -831,6 +920,11 @@ public sealed class IRBuilder
 	{
 		var right = Pop();
 		var left = Pop();
+		if (FoldCompare(op, unsigned, left, right) is { } folded)
+		{
+			stack.Add(folded);
+			return;
+		}
 		Push(new IRCompare(op, left, right, unsigned, types.Int32));
 	}
 
@@ -873,7 +967,8 @@ public sealed class IRBuilder
 
 	private void Branch(IRExpression condition, IRBlock ifTrue, IRBlock ifFalse)
 	{
-		// a condition known while lowering (see FoldBoxedNullTest) leaves the other path unvisited
+		// a condition known while lowering (a constant of the SIMD permutation or of the generic instantiation,
+		// see also FoldBoxedNullTest) leaves the other path unvisited: its code is never compiled
 		if (condition is IRConstInt constant)
 		{
 			var taken = constant.Value != 0 ? ifTrue : ifFalse;
@@ -891,7 +986,7 @@ public sealed class IRBuilder
 	{
 		var right = Pop();
 		var left = Pop();
-		var condition = Spill(new IRCompare(op, left, right, unsigned, types.Int32));
+		var condition = FoldCompare(op, unsigned, left, right) ?? Spill(new IRCompare(op, left, right, unsigned, types.Int32));
 		Branch(condition, BlockAt(instruction.Operand), NextBlock(instruction));
 	}
 
@@ -941,6 +1036,63 @@ public sealed class IRBuilder
 				if (arguments[1] is not IRLoadToken { Field.InitialValue: not null } token) throw new CompilationException("RuntimeHelpers.InitializeArray needs the token of a field with constant data");
 				Emit(new IRInitArray(arguments[0], token.Field));
 				return;
+
+			// ---- constants of the SIMD permutation ----
+			case RuntimeIntrinsics.InstructionSetIsSupported:
+				PushInt32(target.DeclaringType.IsInstructionSetSupported ? 1 : 0);
+				return;
+			case RuntimeIntrinsics.Vector128IsHardwareAccelerated:
+			case RuntimeIntrinsics.VectorIsHardwareAccelerated:
+				PushInt32(types.Simd.IsVector128Accelerated ? 1 : 0);
+				return;
+			case RuntimeIntrinsics.Vector256IsHardwareAccelerated:
+				PushInt32(types.Simd.IsVector256Accelerated ? 1 : 0);
+				return;
+			case RuntimeIntrinsics.VectorIsSupported:
+				PushInt32(VectorElementType(target) != null ? 1 : 0);
+				return;
+			case RuntimeIntrinsics.VectorCount:
+			{
+				var vectorType = target.DeclaringType;
+				var elementType = VectorElementType(target);
+				if (elementType == null)
+				{
+					// as in .NET, vectors only exist for the primitive numeric types
+					EmitThrow("ThrowNotSupported");
+					PushInt32(0);
+					return;
+				}
+
+				PushInt32(vectorType.VectorBits / 8 / FixedSize(elementType));
+				return;
+			}
+
+			// ---- typeof(A) == typeof(B) ----
+			case RuntimeIntrinsics.TypeFromHandle:
+				if (arguments[0] is not IRLoadToken { TokenType: not null } typeToken) throw new CompilationException(TypeObjectsMessage);
+				stack.Add(new IRLoadToken(target.ReturnType, typeToken.Description) { TokenType = typeToken.TokenType });
+				return;
+			case RuntimeIntrinsics.TypeEquals:
+			case RuntimeIntrinsics.TypeNotEquals:
+			{
+				if (arguments[0] is not IRLoadToken { TokenType: { } leftType } || arguments[1] is not IRLoadToken { TokenType: { } rightType })
+				{
+					throw new CompilationException(TypeObjectsMessage);
+				}
+				bool equal = leftType == rightType;
+				PushInt32(equal == (target.IntrinsicName == RuntimeIntrinsics.TypeEquals) ? 1 : 0);
+				return;
+			}
+		}
+
+		// A hardware intrinsic of an instruction set the SIMD permutation does not have. Code that tests
+		// IsSupported first never gets here, because the branch on that constant is dropped; what is left are
+		// unguarded calls, which throw like they do in .NET on a CPU without the instruction set.
+		if (target.DeclaringType.IsInstructionSetClass && !target.DeclaringType.IsInstructionSetSupported)
+		{
+			EmitThrow("ThrowPlatformNotSupported");
+			if (target.ReturnType.Kind != ResolvedTypeKind.Void) stack.Add(DefaultValue(target.ReturnType));
+			return;
 		}
 
 		var kind = IRCallKind.Direct;
@@ -997,6 +1149,44 @@ public sealed class IRBuilder
 		var call = new IRCall(target, arguments, kind) { NullCheck = nullCheck };
 		if (target.ReturnType.Kind == ResolvedTypeKind.Void) Emit(new IREvaluate(call));
 		else Push(call);
+	}
+
+	private const string TypeObjectsMessage = "System.Type objects are not supported (there is no reflection); "
+		+ "only comparisons of the form typeof(A) == typeof(B) are, which are evaluated at compile time";
+
+	/// <summary>
+	/// The T of a vector type, when it is one of the primitive numeric types vectors exist for; otherwise null.
+	///
+	/// Deviation from .NET: nint and nuint are not among them. Their size is not known before the C compiler
+	/// runs, so the number of elements would not be a constant of the compiled program.
+	/// </summary>
+	private static ResolvedType? VectorElementType(ResolvedMethod member)
+	{
+		var arguments = member.DeclaringType.GenericArguments;
+		if (arguments.Count != 1) throw new CompilationException($"'{member.FullName}' must be a member of a vector type with one generic parameter");
+
+		var element = arguments[0];
+		bool supported = element.Kind is ResolvedTypeKind.SByte or ResolvedTypeKind.Byte or ResolvedTypeKind.Int16 or ResolvedTypeKind.UInt16
+			or ResolvedTypeKind.Int32 or ResolvedTypeKind.UInt32 or ResolvedTypeKind.Int64 or ResolvedTypeKind.UInt64
+			or ResolvedTypeKind.Single or ResolvedTypeKind.Double;
+		return supported ? element : null;
+	}
+
+	/// <summary>Calls a parameterless method of IL2X.Runtime.ThrowHelper, which never returns.</summary>
+	private void EmitThrow(string helperName)
+	{
+		var helper = types.GetCoreType("IL2X.Runtime", "ThrowHelper").FindMethod(helperName, [])
+			?? throw new CompilationException($"IL2X.CoreLib does not define IL2X.Runtime.ThrowHelper.{helperName}");
+		Emit(new IREvaluate(new IRCall(helper, [], IRCallKind.Direct)));
+	}
+
+	/// <summary>A zeroed value, for the result of code that cannot be reached.</summary>
+	private IRExpression DefaultValue(ResolvedType type)
+	{
+		var temp = ir.NewTemp(type.StackType);
+		temp.IsAddressTaken = true;
+		Emit(new IRInitObject(new IRVariableAddress(temp, types.GetByRefType(temp.Type)), temp.Type));
+		return new IRVariableRef(temp);
 	}
 
 	private void NewObject(MethodReference reference)
@@ -1175,8 +1365,19 @@ public sealed class IRBuilder
 				break;
 			}
 			case TypeReference typeReference:
-				stack.Add(new IRLoadToken(types.GetCoreType("System", "RuntimeTypeHandle"), typeReference.FullName));
+			{
+				// open generic types (typeof(List<>)) cannot be resolved; they are reported when the token is used
+				ResolvedType? tokenType = null;
+				try
+				{
+					tokenType = types.ResolveType(typeReference, context);
+				}
+				catch (CompilationException)
+				{
+				}
+				stack.Add(new IRLoadToken(types.GetCoreType("System", "RuntimeTypeHandle"), typeReference.FullName) { TokenType = tokenType });
 				break;
+			}
 			default:
 				stack.Add(new IRLoadToken(types.GetCoreType("System", "RuntimeMethodHandle"), ((MemberReference)operand).FullName));
 				break;

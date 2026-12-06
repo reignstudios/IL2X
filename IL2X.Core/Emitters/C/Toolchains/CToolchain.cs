@@ -52,6 +52,12 @@ public sealed class CBuildRequest
 	public required string ObjectDirectory { get; init; }
 	public required string OutputDirectory { get; init; }
 	public CBuildConfiguration Configuration { get; init; } = CBuildConfiguration.Release;
+
+	/// <summary>
+	/// The SIMD permutation the sources were generated for. Compilers are allowed to use its instruction sets
+	/// (which Clang and GCC need to compile the intrinsics at all); third party code is built without them.
+	/// </summary>
+	public SimdDescription Simd { get; init; } = SimdDescription.None;
 }
 
 public sealed record CBuildResult(bool Success, string? ExecutablePath, string Output);

@@ -12,22 +12,33 @@ namespace IL2X.Core.Emitters.C;
 internal static class VisualStudioProjectGenerator
 {
 	private static readonly string[] configurations = ["Debug", "Release"];
-	private static readonly string[] platforms = ["x64", "Win32"];
+	// portable code (no SIMD permutation) builds for every platform
+	private static readonly string[] allPlatforms = ["x64", "Win32", "ARM64"];
 
 	/// <summary>Writes NAME.sln and NAME.vcxproj into <paramref name="directory"/> and returns their paths.</summary>
 	public static IReadOnlyList<string> Generate(string directory, CBuildRequest request, IEnumerable<string> headers)
 	{
+		// code generated with hardware intrinsics only builds for the architecture of its SIMD permutation
+		string[] platforms = request.Simd.Architecture switch
+		{
+			TargetArchitecture.X64 => ["x64"],
+			TargetArchitecture.X86 => ["Win32"],
+			TargetArchitecture.Arm64 => ["ARM64"],
+			TargetArchitecture.Arm => ["ARM"],
+			_ => allPlatforms
+		};
+
 		string name = request.Name;
 		string projectGuid = "{" + new Guid(MD5.HashData(Encoding.UTF8.GetBytes("IL2X:" + name))).ToString().ToUpperInvariant() + "}";
 		string projectPath = Path.Combine(directory, name + ".vcxproj");
 		string solutionPath = Path.Combine(directory, name + ".sln");
 
-		File.WriteAllText(projectPath, CreateProject(directory, request, headers, projectGuid), new UTF8Encoding(true));
-		File.WriteAllText(solutionPath, CreateSolution(name, projectGuid), new UTF8Encoding(true));
+		File.WriteAllText(projectPath, CreateProject(directory, request, headers, projectGuid, platforms), new UTF8Encoding(true));
+		File.WriteAllText(solutionPath, CreateSolution(name, projectGuid, platforms), new UTF8Encoding(true));
 		return [solutionPath, projectPath];
 	}
 
-	private static string CreateProject(string directory, CBuildRequest request, IEnumerable<string> headers, string projectGuid)
+	private static string CreateProject(string directory, CBuildRequest request, IEnumerable<string> headers, string projectGuid, string[] platforms)
 	{
 		string Relative(string path) => SecurityElement.Escape(Path.GetRelativePath(directory, path));
 		string List(IEnumerable<string> values, string inherited) => string.Join(";", values.Select(SecurityElement.Escape).Append("%(" + inherited + ")"));
@@ -84,6 +95,8 @@ internal static class VisualStudioProjectGenerator
 		xml.AppendLine("      <MultiProcessorCompilation>true</MultiProcessorCompilation>");
 		var includeDirectories = request.IncludeDirectories.Concat(request.ThirdParty.SelectMany(thirdParty => thirdParty.PublicIncludeDirectories));
 		xml.AppendLine("      <DisableSpecificWarnings>4723;%(DisableSpecificWarnings)</DisableSpecificWarnings>");
+		if (request.Simd.IsSupported(InstructionSet.Avx2)) xml.AppendLine("      <EnableEnhancedInstructionSet>AdvancedVectorExtensions2</EnableEnhancedInstructionSet>");
+		else if (request.Simd.IsSupported(InstructionSet.Avx)) xml.AppendLine("      <EnableEnhancedInstructionSet>AdvancedVectorExtensions</EnableEnhancedInstructionSet>");
 		xml.AppendLine($"      <AdditionalIncludeDirectories>{List(includeDirectories.Select(path => Path.GetRelativePath(directory, path)), "AdditionalIncludeDirectories")}</AdditionalIncludeDirectories>");
 		xml.AppendLine($"      <PreprocessorDefinitions>{List(request.Defines.Append("_CRT_SECURE_NO_WARNINGS"), "PreprocessorDefinitions")}</PreprocessorDefinitions>");
 		xml.AppendLine("    </ClCompile>");
@@ -145,7 +158,7 @@ internal static class VisualStudioProjectGenerator
 		return xml.ToString();
 	}
 
-	private static string CreateSolution(string name, string projectGuid)
+	private static string CreateSolution(string name, string projectGuid, string[] platforms)
 	{
 		var text = new StringBuilder();
 		text.AppendLine();

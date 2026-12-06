@@ -1,0 +1,227 @@
+using System;
+using System.Numerics;
+using System.Runtime.Intrinsics;
+using System.Runtime.Intrinsics.Arm;
+using System.Runtime.Intrinsics.X86;
+
+// What a SIMD permutation is: the answers of IsSupported, IsHardwareAccelerated and Vector<T>.Count, which are
+// constants of the compiled program, and the code path each of them selects.
+//
+// The output differs per permutation: ExpectedOutput.<permutation>.txt holds it for the common ones. For all
+// others (and on .NET, where the CPU decides) the exit code counts the answers that contradict each other.
+internal static class Program
+{
+	private static int failures;
+
+	private static bool Report(string name, bool supported)
+	{
+		Console.WriteLine(name + ": " + (supported ? "yes" : "no"));
+		return supported;
+	}
+
+	/// <summary>An instruction set is only there together with the one it extends.</summary>
+	private static void Implies(string name, bool set, bool needed)
+	{
+		if (!set || needed) return;
+		Console.WriteLine("CONTRADICTION " + name);
+		failures++;
+	}
+
+	/// <summary>
+	/// Calls a method of a hardware intrinsics class without asking IsSupported: it gives its result (always 3)
+	/// where the instruction set is supported and throws everywhere else.
+	/// </summary>
+	private static void Call(string name, bool supported, Func<double> call)
+	{
+		string result;
+		bool thrown = false;
+		try
+		{
+			double value = call();
+			result = value.ToString();
+			if (value != 3) failures++;
+		}
+		catch (PlatformNotSupportedException)
+		{
+			result = "PlatformNotSupportedException";
+			thrown = true;
+		}
+
+		Console.WriteLine(name + ": " + result);
+		if (thrown == supported)
+		{
+			Console.WriteLine("CONTRADICTION " + name);
+			failures++;
+		}
+	}
+
+	/// <summary>The way code is written for several instruction sets: the checks cost nothing, one path is compiled.</summary>
+	private static unsafe float Sum(float[] values, out string path)
+	{
+		float sum = 0;
+		int i = 0;
+		fixed (float* source = values)
+		{
+			if (Avx.IsSupported)
+			{
+				path = "avx";
+				Vector256<float> total = Vector256<float>.Zero;
+				for (; i + 8 <= values.Length; i += 8) total = Avx.Add(total, Avx.LoadVector256(source + i));
+				Vector128<float> half = Sse.Add(total.GetLower(), total.GetUpper());
+				half = Sse.Add(half, Sse.MoveHighToLow(half, half));
+				sum = half.ToScalar() + half.GetElement(1);
+			}
+			else if (Sse.IsSupported)
+			{
+				path = "sse";
+				Vector128<float> total = Vector128<float>.Zero;
+				for (; i + 4 <= values.Length; i += 4) total = Sse.Add(total, Sse.LoadVector128(source + i));
+				total = Sse.Add(total, Sse.MoveHighToLow(total, total));
+				sum = total.ToScalar() + total.GetElement(1);
+			}
+			else if (AdvSimd.IsSupported)
+			{
+				path = "neon";
+				Vector128<float> total = Vector128<float>.Zero;
+				for (; i + 4 <= values.Length; i += 4) total = AdvSimd.Add(total, AdvSimd.LoadVector128(source + i));
+				sum = total.ToScalar() + total.GetElement(1) + total.GetElement(2) + total.GetElement(3);
+			}
+			else
+			{
+				path = "portable";
+			}
+		}
+
+		for (; i < values.Length; i++) sum += values[i];
+		return sum;
+	}
+
+	private static int Main()
+	{
+		Console.WriteLine("---- instruction sets ----");
+		bool x86 = Report("X86Base", X86Base.IsSupported);
+		bool sse = Report("Sse", Sse.IsSupported);
+		bool sse2 = Report("Sse2", Sse2.IsSupported);
+		bool sse3 = Report("Sse3", Sse3.IsSupported);
+		bool ssse3 = Report("Ssse3", Ssse3.IsSupported);
+		bool sse41 = Report("Sse41", Sse41.IsSupported);
+		bool sse42 = Report("Sse42", Sse42.IsSupported);
+		bool avx = Report("Avx", Avx.IsSupported);
+		bool avx2 = Report("Avx2", Avx2.IsSupported);
+		bool fma = Report("Fma", Fma.IsSupported);
+		bool bmi1 = Report("Bmi1", Bmi1.IsSupported);
+		bool bmi2 = Report("Bmi2", Bmi2.IsSupported);
+		bool lzcnt = Report("Lzcnt", Lzcnt.IsSupported);
+		bool popcnt = Report("Popcnt", Popcnt.IsSupported);
+		bool arm = Report("ArmBase", ArmBase.IsSupported);
+		bool neon = Report("AdvSimd", AdvSimd.IsSupported);
+
+		Console.WriteLine("---- 64 bit instructions ----");
+		bool x64 = Report("X86Base.X64", X86Base.X64.IsSupported);
+		bool sse2x64 = Report("Sse2.X64", Sse2.X64.IsSupported);
+		bool sse41x64 = Report("Sse41.X64", Sse41.X64.IsSupported);
+		bool sse42x64 = Report("Sse42.X64", Sse42.X64.IsSupported);
+		bool bmi1x64 = Report("Bmi1.X64", Bmi1.X64.IsSupported);
+		bool bmi2x64 = Report("Bmi2.X64", Bmi2.X64.IsSupported);
+		bool lzcntx64 = Report("Lzcnt.X64", Lzcnt.X64.IsSupported);
+		bool popcntx64 = Report("Popcnt.X64", Popcnt.X64.IsSupported);
+		bool arm64 = Report("ArmBase.Arm64", ArmBase.Arm64.IsSupported);
+		bool neon64 = Report("AdvSimd.Arm64", AdvSimd.Arm64.IsSupported);
+
+		Implies("Sse", sse, x86);
+		Implies("Sse2", sse2, sse);
+		Implies("Sse3", sse3, sse2);
+		Implies("Ssse3", ssse3, sse3);
+		Implies("Sse41", sse41, ssse3);
+		Implies("Sse42", sse42, sse41);
+		Implies("Avx", avx, sse42);
+		Implies("Avx2", avx2, avx);
+		Implies("Fma", fma, avx);
+		Implies("Bmi1", bmi1, x86);
+		Implies("Bmi2", bmi2, x86);
+		Implies("Lzcnt", lzcnt, x86);
+		Implies("Popcnt", popcnt, x86);
+		Implies("Popcnt of Sse42", sse42, popcnt);
+		Implies("AdvSimd", neon, arm);
+		Implies("X86Base and ArmBase", x86, !arm);
+		Implies("Sse2.X64", sse2x64, sse2 && x64);
+		Implies("Sse41.X64", sse41x64, sse41 && x64);
+		Implies("Sse42.X64", sse42x64, sse42 && x64);
+		Implies("Bmi1.X64", bmi1x64, bmi1 && x64);
+		Implies("Bmi2.X64", bmi2x64, bmi2 && x64);
+		Implies("Lzcnt.X64", lzcntx64, lzcnt && x64);
+		Implies("Popcnt.X64", popcntx64, popcnt && x64);
+		Implies("AdvSimd.Arm64", neon64, neon && arm64);
+		Implies("64 bit", x64 || arm64, IntPtr.Size == 8);
+
+		Console.WriteLine("---- vectors ----");
+		bool vector128 = Report("Vector128.IsHardwareAccelerated", Vector128.IsHardwareAccelerated);
+		bool vector256 = Report("Vector256.IsHardwareAccelerated", Vector256.IsHardwareAccelerated);
+		bool vector = Report("Vector.IsHardwareAccelerated", Vector.IsHardwareAccelerated);
+		Console.WriteLine("Vector<byte>.Count: " + Vector<byte>.Count.ToString());
+		Console.WriteLine("Vector<short>.Count: " + Vector<short>.Count.ToString());
+		Console.WriteLine("Vector<int>.Count: " + Vector<int>.Count.ToString());
+		Console.WriteLine("Vector<float>.Count: " + Vector<float>.Count.ToString());
+		Console.WriteLine("Vector<long>.Count: " + Vector<long>.Count.ToString());
+		Console.WriteLine("Vector<double>.Count: " + Vector<double>.Count.ToString());
+		Console.WriteLine("Vector128<float>.Count: " + Vector128<float>.Count.ToString());
+		Console.WriteLine("Vector256<float>.Count: " + Vector256<float>.Count.ToString());
+
+		Implies("Vector128", vector128, sse2 || neon);
+		Implies("Vector256", vector256, avx2);
+		Implies("Vector256 without Vector128", vector256, vector128);
+		Implies("Vector", vector, vector128);
+		Implies("Vector128 without Vector", vector128, vector);
+		Implies("Vector<byte>.Count", true, Vector<byte>.Count == (vector256 ? 32 : 16) || !x86);
+		Implies("Vector<short>.Count", true, Vector<short>.Count * 2 == Vector<byte>.Count);
+		Implies("Vector<int>.Count", true, Vector<int>.Count * 4 == Vector<byte>.Count);
+		Implies("Vector<float>.Count", true, Vector<float>.Count * 4 == Vector<byte>.Count);
+		Implies("Vector<long>.Count", true, Vector<long>.Count * 8 == Vector<byte>.Count);
+		Implies("Vector<double>.Count", true, Vector<double>.Count * 8 == Vector<byte>.Count);
+		Implies("Vector128<float>.Count", true, Vector128<float>.Count == 4 && Vector256<float>.Count == 8);
+
+		// vectors work the same with and without acceleration
+		Vector<int> sequence = Vector.Add(Vector<int>.One, Vector<int>.One);
+		int total = 0;
+		for (int i = 0; i < Vector<int>.Count; i++) total += sequence[i];
+		Implies("Vector<int>", true, total == 2 * Vector<int>.Count);
+		Implies("Vector128<int>", true, Vector128.Sum(Vector128.Create(1, 2, 3, 4) * Vector128.Create(2)) == 20);
+		Implies("Vector256<int>", true, Vector256.Sum(Vector256.Create(1, 2, 3, 4, 5, 6, 7, 8) * Vector256.Create(2)) == 72);
+
+		Console.WriteLine("---- calls without a check ----");
+		Call("Sse", sse, () => Sse.Add(Vector128.Create(1f), Vector128.Create(2f)).ToScalar());
+		Call("Sse2", sse2, () => Sse2.Add(Vector128.Create(1), Vector128.Create(2)).ToScalar());
+		Call("Sse3", sse3, () => Sse3.HorizontalAdd(Vector128.Create(1f, 2f, 3f, 4f), Vector128.Create(5f)).ToScalar());
+		Call("Ssse3", ssse3, () => Ssse3.Abs(Vector128.Create(-3)).ToScalar());
+		Call("Sse41", sse41, () => Sse41.Max(Vector128.Create(3), Vector128.Create(-5)).ToScalar());
+		Call("Sse42", sse42, () => Sse42.CompareGreaterThan(Vector128.Create(5L), Vector128.Create(2L)).ToScalar() + 4);
+		Call("Avx", avx, () => Avx.Add(Vector256.Create(1f), Vector256.Create(2f)).ToScalar());
+		Call("Avx2", avx2, () => Avx2.Add(Vector256.Create(1), Vector256.Create(2)).ToScalar());
+		Call("Fma", fma, () => Fma.MultiplyAdd(Vector128.Create(1f), Vector128.Create(1f), Vector128.Create(2f)).ToScalar());
+		Call("Bmi1", bmi1, () => Bmi1.TrailingZeroCount(8u));
+		Call("Bmi2", bmi2, () => Bmi2.ZeroHighBits(0xFFu, 2));
+		Call("Lzcnt", lzcnt, () => Lzcnt.LeadingZeroCount(0x1FFFFFFFu));
+		Call("Popcnt", popcnt, () => Popcnt.PopCount(7u));
+		Call("Sse2.X64", sse2x64, () => Sse2.X64.ConvertToInt64(Vector128.Create(3L)));
+		Call("Sse42.X64", sse42x64, () => Sse42.X64.Crc32(0ul, 0ul) + 3);
+		Call("Bmi1.X64", bmi1x64, () => Bmi1.X64.TrailingZeroCount(8ul));
+		Call("Bmi2.X64", bmi2x64, () => Bmi2.X64.ZeroHighBits(0xFFul, 2));
+		Call("Lzcnt.X64", lzcntx64, () => Lzcnt.X64.LeadingZeroCount(0x1FFFFFFFFFFFFFFFul));
+		Call("Popcnt.X64", popcntx64, () => Popcnt.X64.PopCount(7ul));
+		Call("ArmBase", arm, () => ArmBase.LeadingZeroCount(0x1FFFFFFF));
+		Call("AdvSimd", neon, () => AdvSimd.Add(Vector128.Create(1), Vector128.Create(2)).ToScalar());
+		Call("ArmBase.Arm64", arm64, () => ArmBase.Arm64.LeadingZeroCount(0x1FFFFFFFFFFFFFFFL));
+		Call("AdvSimd.Arm64", neon64, () => AdvSimd.Arm64.Sqrt(Vector128.Create(9f)).ToScalar());
+
+		Console.WriteLine("---- the path a program takes ----");
+		float[] values = new float[19];
+		for (int i = 0; i < values.Length; i++) values[i] = i + 1;
+		float sum = Sum(values, out string path);
+		Console.WriteLine("sum: " + sum.ToString() + " (" + path + ")");
+		Implies("sum", true, sum == 190);
+		Implies("path", true, path == (avx ? "avx" : (sse ? "sse" : (neon ? "neon" : "portable"))));
+
+		if (failures != 0) Console.WriteLine(failures.ToString() + " contradictions");
+		return failures;
+	}
+}

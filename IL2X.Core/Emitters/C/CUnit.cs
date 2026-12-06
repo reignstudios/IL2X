@@ -42,6 +42,12 @@ internal sealed class CUnit
 	/// <summary>Native headers named by NativeExtern attributes of functions the code calls.</summary>
 	public SortedSet<string> NativeHeaders { get; } = new(StringComparer.Ordinal);
 
+	/// <summary>Native headers the declarations in the header of the unit need (the vector types of il2x_simd.h).</summary>
+	public SortedSet<string> HeaderNativeHeaders { get; } = new(StringComparer.Ordinal);
+
+	/// <summary>Every native header the unit needs.</summary>
+	public IEnumerable<string> AllNativeHeaders => NativeHeaders.Union(HeaderNativeHeaders);
+
 	public bool HeaderUsesStrings { get; set; }
 	public bool CodeUsesStrings { get; set; }
 

@@ -32,6 +32,18 @@ internal static class PublishCommand
 		Options of the C target:
 		  --compiler <list>            C compilers to build with: msvc, clang, gcc (default: first one installed).
 		  --no-build                   Only generate C code.
+		  --simd <list>                SIMD permutations to publish, each a complete output of its own:
+		                                 none      no intrinsics: portable code that runs on any CPU
+		                                 baseline  what every CPU of the architecture has: sse2 on x64/x86, neon on arm64 (default)
+		                                 native    everything the CPU of this machine supports
+		                                 sse, sse2, sse3, ssse3, sse4.1, sse4.2, avx, avx2, x86-64-v2, x86-64-v3, neon
+		                               A level includes the ones before it. Single instruction sets are added with '+':
+		                               fma, bmi1, bmi2, lzcnt, popcnt (for example avx2+fma+bmi2). As in .NET Native AOT,
+		                               IsSupported checks are constants of a permutation and nothing is checked at run
+		                               time, so a permutation only runs on CPUs that have all of its instruction sets.
+		                               With more than one permutation each is written to a sub directory with its name.
+		  --arch <x64|x86|arm64|arm>   CPU family of the output (default: this machine). Code for another architecture
+		                               is generated but not built: build it on the target or from an IDE project.
 		  --gc <boehm|none>            Garbage collector (default: boehm).
 		  --configuration <cfg>        debug or release (default: release).
 		  --single-file                Emit one .c file instead of headers and a .c file per type.
@@ -56,6 +68,7 @@ internal static class PublishCommand
 		var optimization = new OptimizationDescription();
 		var targets = new List<CTargetDescription>();
 		var noBuild = new HashSet<CTargetDescription>();
+		var simdLists = new Dictionary<CTargetDescription, string>();
 		CTargetDescription? current = null;
 
 		CTargetDescription Target()
@@ -91,6 +104,8 @@ internal static class PublishCommand
 
 				case "--compiler": Target().Compilers.AddRange(CommandLine.ParseCompilers(reader.Value(option))); break;
 				case "--no-build": noBuild.Add(Target()); break;
+				case "--simd": simdLists[Target()] = reader.Value(option); break;
+				case "--arch": Target().Architecture = CommandLine.ParseArchitecture(reader.Value(option)); break;
 				case "--gc": Target().GarbageCollector = CommandLine.ParseGarbageCollector(reader.Value(option)); break;
 				case "--configuration": Target().Configuration = CommandLine.ParseConfiguration(reader.Value(option)); break;
 				case "--single-file": Target().SingleFile = true; break;
@@ -133,12 +148,22 @@ internal static class PublishCommand
 
 		foreach (var target in targets)
 		{
+			// parsed last: the names depend on the architecture, which may be given after them
+			if (simdLists.TryGetValue(target, out string? simdList)) target.Simd.AddRange(CommandLine.ParseSimd(simdList, target.Architecture));
+
 			if (noBuild.Contains(target))
 			{
 				target.Compilers.Clear();
 			}
 			else if (target.Compilers.Count == 0)
 			{
+				if (target.Architecture != SimdDescription.HostArchitecture)
+				{
+					// the C compilers are only driven for this machine
+					Console.WriteLine($"note: C code for {target.Architecture} is generated but not built here; build it on the target or from an IDE project (--ide vs)");
+					continue;
+				}
+
 				var available = FindDefaultCompiler();
 				if (available == null)
 				{
@@ -158,6 +183,7 @@ internal static class PublishCommand
 		};
 		description.ReferenceSearchPaths.AddRange(referencePaths);
 		description.Optimization.OptimizeIL = optimization.OptimizeIL;
+		description.Optimization.InlineMethods = optimization.InlineMethods;
 		description.Optimization.RemoveBoundsChecks = optimization.RemoveBoundsChecks;
 		description.Optimization.RemoveNullChecks = optimization.RemoveNullChecks;
 		description.Optimization.DisableStackNulling = optimization.DisableStackNulling;
@@ -168,7 +194,7 @@ internal static class PublishCommand
 
 		foreach (var target in result.Targets)
 		{
-			Console.WriteLine($"{target.TargetName}: {target.GeneratedFiles.Count} files written to {target.OutputDirectory}");
+			Console.WriteLine($"{target.TargetName} [simd {target.Simd.Name}]: {target.GeneratedFiles.Count} files written to {target.OutputDirectory}");
 			foreach (var executable in target.Executables) Console.WriteLine($"  {executable.Toolchain}: {executable.Path}");
 		}
 
