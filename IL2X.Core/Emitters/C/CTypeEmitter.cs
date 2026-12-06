@@ -218,6 +218,13 @@ internal sealed class CTypeEmitter
 			if (field.FieldType.Kind == ResolvedTypeKind.Struct) unit.StructDependencies.Add(field.FieldType);
 			output.Append('\t').Append(names.CType(field.FieldType)).Append(' ').Append(names.FieldMember(field)).Append(";\n");
 			empty = false;
+
+			// An inline array: the field is the first element, the others follow it. They have the type of the
+			// field, so nothing lies between them, and code reaches them from the address of the first one.
+			if (type.InlineArrayLength > 1)
+			{
+				output.Append('\t').Append(names.CType(field.FieldType)).Append(" il2x_more[").Append(type.InlineArrayLength - 1).Append("];\n");
+			}
 		}
 
 		// C has no empty structs

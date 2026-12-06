@@ -1438,6 +1438,14 @@ namespace System
 			return JoinCore(null, 0, values, 0, values.Length);
 		}
 
+		public static string Concat(params ReadOnlySpan<string?> values)
+		{
+			string?[] strings = values.ToArray();
+			return JoinCore(null, 0, strings, 0, strings.Length);
+		}
+
+		public static string Concat(params ReadOnlySpan<object?> args) => Concat(args.ToArray());
+
 		public static string Concat(object? arg0) => arg0?.ToString() ?? Empty;
 
 		public static string Concat(object? arg0, object? arg1) => Concat(arg0?.ToString(), arg1?.ToString());
@@ -1563,6 +1571,11 @@ namespace System
 			if (value == null) throw new ArgumentNullException("value");
 			return Join(separator, value, 0, value.Length);
 		}
+
+		public static string Join(string? separator, params ReadOnlySpan<string?> value) => Join(separator, value.ToArray());
+		public static string Join(char separator, params ReadOnlySpan<string?> value) => Join(separator, value.ToArray());
+		public static string Join(string? separator, params ReadOnlySpan<object?> values) => JoinObjects(separator, values.ToArray());
+		public static string Join(char separator, params ReadOnlySpan<object?> values) => JoinObjects(new string(separator, 1), values.ToArray());
 
 		public static string Join(string? separator, string?[] value, int startIndex, int count)
 		{
@@ -1698,6 +1711,10 @@ namespace System
 			if (args == null) throw new ArgumentNullException(format == null ? "format" : "args");
 			return FormatCore(provider, format, args);
 		}
+
+		// what the C# compiler calls for more than three arguments since C# 13
+		public static string Format(string format, params ReadOnlySpan<object?> args) => FormatCore(null, format, args.ToArray());
+		public static string Format(IFormatProvider? provider, string format, params ReadOnlySpan<object?> args) => FormatCore(provider, format, args.ToArray());
 
 		private static string FormatCore(IFormatProvider? provider, string format, object?[] args)
 		{

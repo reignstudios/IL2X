@@ -13,7 +13,7 @@ namespace System.Net.Sockets
 		InterNetworkV6 = 23
 	}
 
-	/// <summary>Sockets can be created for Stream and Dgram; only stream sockets have the functions to use them so far.</summary>
+	/// <summary>Sockets can be created for Stream (TCP) and Dgram (UDP).</summary>
 	public enum SocketType
 	{
 		Unknown = -1,
@@ -94,6 +94,15 @@ namespace System.Net.Sockets
 
 		// SocketOptionLevel.Tcp
 		NoDelay = 1,
+
+		// SocketOptionLevel.IP and, but for the last one, SocketOptionLevel.IPv6
+		IpTimeToLive = 4,
+		MulticastInterface = 9,
+		MulticastTimeToLive = 10,
+		MulticastLoopback = 11,
+		AddMembership = 12,
+		DropMembership = 13,
+		DontFragment = 14,
 
 		// SocketOptionLevel.IPv6
 		IPv6Only = 27

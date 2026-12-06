@@ -71,6 +71,20 @@ namespace System.Net.Sockets
 		[NativeExtern(NativeTarget.C, "il2x_socket_receive", Header = "il2x_socket.h")]
 		internal static extern int Receive(nint socket, byte* buffer, int count, int* received);
 
+		[NativeExtern(NativeTarget.C, "il2x_socket_send_to", Header = "il2x_socket.h")]
+		internal static extern int SendTo(nint socket, byte* buffer, int count, SocketAddressNative* address, int* sent);
+
+		[NativeExtern(NativeTarget.C, "il2x_socket_receive_from", Header = "il2x_socket.h")]
+		internal static extern int ReceiveFrom(nint socket, byte* buffer, int count, int* received, SocketAddressNative* remote);
+
+		/// <summary>The interface of the multicast datagrams of an IPv4 socket: the 4 bytes of its address.</summary>
+		[NativeExtern(NativeTarget.C, "il2x_socket_set_multicast_interface", Header = "il2x_socket.h")]
+		internal static extern int SetMulticastInterface(nint socket, byte* address);
+
+		/// <summary>Joins or leaves a multicast group, on the interface with an address (IPv4, 4 bytes or null) or an index (IPv6).</summary>
+		[NativeExtern(NativeTarget.C, "il2x_socket_set_membership", Header = "il2x_socket.h")]
+		internal static extern int SetMembership(nint socket, SocketAddressNative* group, byte* interfaceAddress, uint interfaceIndex, bool join);
+
 		[NativeExtern(NativeTarget.C, "il2x_socket_shutdown", Header = "il2x_socket.h")]
 		internal static extern int Shutdown(nint socket, int how);
 

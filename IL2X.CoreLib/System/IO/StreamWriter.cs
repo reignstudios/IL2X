@@ -7,19 +7,16 @@ namespace System.IO
 	/// Writes text to a stream of bytes.
 	///
 	/// Deviations from .NET:
-	/// - Text is written as UTF-8, or one byte per character for every other encoding (which is right for
-	///   ASCII, the only other encoding there is; characters that are not ASCII are written as '?').
-	/// - No byte order mark is ever written, also not for Encoding.UTF8, which writes one in .NET when the
-	///   stream is at its start.
-	/// - Half a surrogate pair without its other half is written as U+FFFD. The writers .NET creates without
-	///   an encoding throw an EncoderFallbackException instead, which does not exist here.
+	/// - Half a surrogate pair without its other half is written as U+FFFD ('?' in ASCII and Latin-1). The
+	///   writers .NET creates without an encoding throw an EncoderFallbackException instead, which does not
+	///   exist here.
 	/// - A writer that is not disposed is not flushed when the program ends: finalizers are never run.
 	/// - No overloads that format. The asynchronous operations are in AsyncIO.cs.
 	/// </summary>
 	public unsafe partial class StreamWriter : TextWriter
 	{
 		/// <summary>A writer that writes nowhere.</summary>
-		public static new readonly StreamWriter Null = new StreamWriter(Stream.Null, Encoding.UTF8, MinBufferSize, true);
+		public static new readonly StreamWriter Null = new StreamWriter(Stream.Null, Encoding.Default, MinBufferSize, true);
 
 		private const int DefaultBufferSize = 1024;
 		private const int DefaultFileStreamBufferSize = 4096;
@@ -35,13 +32,18 @@ namespace System.IO
 		private bool _autoFlush;
 		private bool _disposed;
 
-		public StreamWriter(Stream stream) : this(stream, Encoding.UTF8, -1, false) { }
+		// The byte order mark of the encoding is written before the first bytes, unless the stream is known
+		// to have something in it already. Encoding.Default is UTF-8 without one: what a writer writes when
+		// it is not given an encoding.
+		private bool _preambleWritten;
+
+		public StreamWriter(Stream stream) : this(stream, Encoding.Default, -1, false) { }
 
 		public StreamWriter(Stream stream, Encoding encoding) : this(stream, encoding, -1, false) { }
 
 		public StreamWriter(Stream stream, Encoding encoding, int bufferSize) : this(stream, encoding, bufferSize, false) { }
 
-		/// <param name="encoding">The encoding of the text; null is UTF-8.</param>
+		/// <param name="encoding">The encoding of the text; null is UTF-8 without a byte order mark.</param>
 		/// <param name="bufferSize">The size of the buffer in characters; -1 is the default size.</param>
 		/// <param name="leaveOpen">Whether the stream stays open when the writer is disposed.</param>
 		public StreamWriter(Stream stream, Encoding? encoding = null, int bufferSize = -1, bool leaveOpen = false)
@@ -53,21 +55,22 @@ namespace System.IO
 			else if (bufferSize <= 0) throw new ArgumentOutOfRangeException("bufferSize", "Positive number required.");
 			if (bufferSize < MinBufferSize) bufferSize = MinBufferSize;
 
-			if (encoding == null) encoding = Encoding.UTF8;
+			if (encoding == null) encoding = Encoding.Default;
 
 			_stream = stream;
 			_encoding = encoding;
 			_utf8 = encoding is UTF8Encoding;
 			_leaveOpen = leaveOpen;
 			_charBuffer = new char[bufferSize];
-			_byteBuffer = new byte[bufferSize + Utf8.MaxBytesPerCodePoint];
+			_byteBuffer = new byte[_utf8 ? bufferSize + Utf8.MaxBytesPerCodePoint : encoding.GetMaxByteCount(bufferSize)];
+			_preambleWritten = stream.CanSeek && stream.Position > 0;
 		}
 
-		/// <summary>A writer for the file, which is created or replaced.</summary>
-		public StreamWriter(string path) : this(path, false, Encoding.UTF8, DefaultBufferSize) { }
+		/// <summary>A writer of UTF-8 text for the file, which is created or replaced.</summary>
+		public StreamWriter(string path) : this(path, false, Encoding.Default, DefaultBufferSize) { }
 
 		/// <param name="append">Whether the text is added to the end of an existing file instead of replacing it.</param>
-		public StreamWriter(string path, bool append) : this(path, append, Encoding.UTF8, DefaultBufferSize) { }
+		public StreamWriter(string path, bool append) : this(path, append, Encoding.Default, DefaultBufferSize) { }
 
 		public StreamWriter(string path, bool append, Encoding encoding) : this(path, append, encoding, DefaultBufferSize) { }
 
@@ -154,9 +157,18 @@ namespace System.IO
 			int count = _charPos;
 			int kept = 0;
 
+			if (count == 0 && !flushStream && !closing) return;
+
+			if (!_preambleWritten)
+			{
+				_preambleWritten = true;
+				byte[] preamble = _encoding.GetPreamble();
+				if (preamble.Length != 0) WriteBytes(preamble, preamble.Length);
+			}
+
 			if (count != 0)
 			{
-				if (_utf8 && !closing && chars[count - 1] >= 0xD800 && chars[count - 1] <= 0xDBFF)
+				if (!closing && chars[count - 1] >= 0xD800 && chars[count - 1] <= 0xDBFF)
 				{
 					kept = 1;
 					--count;
@@ -179,19 +191,10 @@ namespace System.IO
 						}
 					}
 				}
-				else
+				else if (count != 0)
 				{
-					for (int index = 0; index != count; ++index)
-					{
-						if (used == bytes.Length)
-						{
-							WriteBytes(bytes, used);
-							used = 0;
-						}
-
-						char ch = chars[index];
-						bytes[used++] = ch < 0x80 ? (byte)ch : (byte)'?';
-					}
+					// the byte buffer holds what a full buffer of characters becomes in this encoding
+					used = _encoding.GetBytes(chars, 0, count, bytes, 0);
 				}
 				if (used != 0) WriteBytes(bytes, used);
 

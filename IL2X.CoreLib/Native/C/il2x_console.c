@@ -21,8 +21,13 @@
 #define IL2X_CONSOLE_UNLOCK(stream) funlockfile(stream)
 #endif
 
+/* Bytes that are handed to the stream in one piece: an unbuffered stream gets a few large writes. */
+#define IL2X_CONSOLE_CHUNK 512
+
 static void il2x_console_put(FILE* stream, const il2x_char* chars, il2x_i32 length)
 {
+	char bytes[IL2X_CONSOLE_CHUNK];
+	size_t used = 0;
 	il2x_i32 i = 0;
 	while (i < length)
 	{
@@ -38,35 +43,43 @@ static void il2x_console_put(FILE* stream, const il2x_char* chars, il2x_i32 leng
 			codePoint = 0xFFFDUL;
 		}
 
+		if (used > IL2X_CONSOLE_CHUNK - 4)
+		{
+			fwrite(bytes, 1, used, stream);
+			used = 0;
+		}
+
 		if (codePoint < 0x80UL)
 		{
-			putc((int)codePoint, stream);
+			bytes[used++] = (char)codePoint;
 		}
 		else if (codePoint < 0x800UL)
 		{
-			putc((int)(0xC0UL | (codePoint >> 6)), stream);
-			putc((int)(0x80UL | (codePoint & 0x3FUL)), stream);
+			bytes[used++] = (char)(0xC0UL | (codePoint >> 6));
+			bytes[used++] = (char)(0x80UL | (codePoint & 0x3FUL));
 		}
 		else if (codePoint < 0x10000UL)
 		{
-			putc((int)(0xE0UL | (codePoint >> 12)), stream);
-			putc((int)(0x80UL | ((codePoint >> 6) & 0x3FUL)), stream);
-			putc((int)(0x80UL | (codePoint & 0x3FUL)), stream);
+			bytes[used++] = (char)(0xE0UL | (codePoint >> 12));
+			bytes[used++] = (char)(0x80UL | ((codePoint >> 6) & 0x3FUL));
+			bytes[used++] = (char)(0x80UL | (codePoint & 0x3FUL));
 		}
 		else
 		{
-			putc((int)(0xF0UL | (codePoint >> 18)), stream);
-			putc((int)(0x80UL | ((codePoint >> 12) & 0x3FUL)), stream);
-			putc((int)(0x80UL | ((codePoint >> 6) & 0x3FUL)), stream);
-			putc((int)(0x80UL | (codePoint & 0x3FUL)), stream);
+			bytes[used++] = (char)(0xF0UL | (codePoint >> 18));
+			bytes[used++] = (char)(0x80UL | ((codePoint >> 12) & 0x3FUL));
+			bytes[used++] = (char)(0x80UL | ((codePoint >> 6) & 0x3FUL));
+			bytes[used++] = (char)(0x80UL | (codePoint & 0x3FUL));
 		}
 	}
+	if (used != 0) fwrite(bytes, 1, used, stream);
 }
 
 void il2x_console_write(const il2x_char* chars, il2x_i32 length)
 {
 	IL2X_CONSOLE_LOCK(stdout);
 	il2x_console_put(stdout, chars, length);
+	fflush(stdout);
 	IL2X_CONSOLE_UNLOCK(stdout);
 }
 
@@ -75,6 +88,7 @@ void il2x_console_write_line(const il2x_char* chars, il2x_i32 length)
 	IL2X_CONSOLE_LOCK(stdout);
 	il2x_console_put(stdout, chars, length);
 	putc('\n', stdout);
+	fflush(stdout);
 	IL2X_CONSOLE_UNLOCK(stdout);
 }
 

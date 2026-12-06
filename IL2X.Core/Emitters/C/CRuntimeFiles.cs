@@ -66,6 +66,47 @@ internal static class CRuntimeFiles
 		return reader.ReadToEnd().Replace("\r\n", "\n");
 	}
 
+	/// <summary>The runtime files a runtime file includes (<c>#include "il2x_name.h"</c>), in the order of its lines.</summary>
+	public static List<string> RuntimeIncludes(string fileName)
+	{
+		const string directive = "#include \"il2x_";
+		var result = new List<string>();
+		foreach (string line in Read(fileName).Split('\n'))
+		{
+			string trimmed = line.TrimStart();
+			if (!trimmed.StartsWith(directive, StringComparison.Ordinal)) continue;
+			int start = trimmed.IndexOf('"') + 1;
+			int end = trimmed.IndexOf('"', start);
+			if (end > start) result.Add(trimmed[start..end]);
+		}
+		return result;
+	}
+
+	/// <summary>
+	/// The headers in an order in which each one comes after the runtime headers it includes, for merging
+	/// everything into one file. Headers that do not depend on each other keep the order they are given in.
+	/// </summary>
+	public static List<string> OrderByIncludes(IEnumerable<string> headers)
+	{
+		var all = headers.ToList();
+		var known = new HashSet<string>(all, StringComparer.Ordinal);
+		var result = new List<string>();
+		var visited = new HashSet<string>(StringComparer.Ordinal);
+
+		void Visit(string header)
+		{
+			if (!visited.Add(header)) return;
+			foreach (string included in RuntimeIncludes(header))
+			{
+				if (known.Contains(included)) Visit(included);
+			}
+			result.Add(header);
+		}
+
+		foreach (string header in all) Visit(header);
+		return result;
+	}
+
 	/// <summary>The file without its includes of other runtime files, for merging everything into one file.</summary>
 	public static string ReadForMerging(string fileName)
 	{

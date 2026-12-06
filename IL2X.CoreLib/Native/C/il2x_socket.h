@@ -69,6 +69,7 @@
 
 /* Values of System.Net.Sockets.SocketOptionLevel and SocketOptionName of the options that are supported. */
 #define IL2X_SOCKET_LEVEL_SOCKET 0xFFFF
+#define IL2X_SOCKET_LEVEL_IP     0
 #define IL2X_SOCKET_LEVEL_TCP    6
 #define IL2X_SOCKET_LEVEL_IPV6   41
 
@@ -84,6 +85,13 @@
 #define IL2X_SOCKET_OPTION_EXCLUSIVE       (-5)   /* Windows only */
 #define IL2X_SOCKET_OPTION_TCP_NO_DELAY    1
 #define IL2X_SOCKET_OPTION_IPV6_ONLY       27
+
+/* Options of IL2X_SOCKET_LEVEL_IP and, but for the last one, of IL2X_SOCKET_LEVEL_IPV6. */
+#define IL2X_SOCKET_OPTION_TTL                 4  /* how many routers a packet passes */
+#define IL2X_SOCKET_OPTION_MULTICAST_INTERFACE 9  /* IL2X_SOCKET_LEVEL_IPV6 only: the index of the interface. For IPv4 see il2x_socket_set_multicast_interface. */
+#define IL2X_SOCKET_OPTION_MULTICAST_TTL       10
+#define IL2X_SOCKET_OPTION_MULTICAST_LOOPBACK  11 /* whether this machine receives the multicast packets it sends */
+#define IL2X_SOCKET_OPTION_DONT_FRAGMENT       14 /* IL2X_SOCKET_LEVEL_IP only; not on every system */
 
 /* What il2x_socket_poll waits for: the values of System.Net.Sockets.SelectMode. */
 #define IL2X_SOCKET_POLL_READ  0
@@ -129,6 +137,19 @@ il2x_i32 il2x_socket_send(il2x_native_int socket, const void* buffer, il2x_i32 c
 /* Receives up to count bytes and stores how many were received: 0 when the other side has closed the connection. */
 il2x_i32 il2x_socket_receive(il2x_native_int socket, void* buffer, il2x_i32 count, il2x_i32* received);
 
+/*
+ * Sends count bytes as one datagram to an address and stores how many were sent. For sockets of
+ * IL2X_SOCKET_TYPE_DATAGRAM.
+ */
+il2x_i32 il2x_socket_send_to(il2x_native_int socket, const void* buffer, il2x_i32 count, const il2x_socket_address* address, il2x_i32* sent);
+
+/*
+ * Receives one datagram of up to count bytes. Stores how many bytes were received and where they came from.
+ * Of a datagram that is longer than count bytes the rest is lost; Windows reports IL2X_SOCKET_ERROR_MESSAGE_SIZE
+ * then, other systems nothing.
+ */
+il2x_i32 il2x_socket_receive_from(il2x_native_int socket, void* buffer, il2x_i32 count, il2x_i32* received, il2x_socket_address* remote);
+
 /* Ends receiving (0), sending (1) or both (2): the values of System.Net.Sockets.SocketShutdown. */
 il2x_i32 il2x_socket_shutdown(il2x_native_int socket, il2x_i32 how);
 
@@ -139,6 +160,16 @@ il2x_i32 il2x_socket_remote_address(il2x_native_int socket, il2x_socket_address*
 /* Options with an integer value. Options that are not listed above are IL2X_SOCKET_ERROR_PROTOCOL_OPTION. */
 il2x_i32 il2x_socket_set_option(il2x_native_int socket, il2x_i32 level, il2x_i32 name, il2x_i32 value);
 il2x_i32 il2x_socket_get_option(il2x_native_int socket, il2x_i32 level, il2x_i32 name, il2x_i32* value);
+
+/* The interface the multicast datagrams of an IPv4 socket are sent from: the 4 bytes of its address (zeros: the choice of the system). */
+il2x_i32 il2x_socket_set_multicast_interface(il2x_native_int socket, const il2x_u8* address);
+
+/*
+ * Joins a multicast group, or leaves it. For a group of IPv4, interfaceAddress has the 4 bytes of the address
+ * of the interface to receive on, or is null for the choice of the system; for a group of IPv6,
+ * interfaceIndex is the index of the interface, or 0.
+ */
+il2x_i32 il2x_socket_set_membership(il2x_native_int socket, const il2x_socket_address* group, const il2x_u8* interfaceAddress, il2x_u32 interfaceIndex, il2x_bool join);
 
 /* Stores the number of bytes that can be received without waiting. */
 il2x_i32 il2x_socket_available(il2x_native_int socket, il2x_i32* available);

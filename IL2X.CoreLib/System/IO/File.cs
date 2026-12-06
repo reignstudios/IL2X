@@ -21,17 +21,29 @@ namespace System.IO
 			}
 		}
 
-		/// <summary>Deletes the file. Nothing happens when it does not exist.</summary>
+		/// <summary>
+		/// Deletes the file. Nothing happens when it does not exist; like in .NET it is an error when the
+		/// directory it would be in does not exist, and when the path is the one of a directory.
+		/// </summary>
 		public static void Delete(string path)
 		{
 			ValidatePath(path);
+			if (FileSystem.GetInfo(path, out FileInfoNative info) == FileStatus.Ok && (info.Attributes & (int)FileAttributes.Directory) != 0)
+			{
+				throw CreateException(FileStatus.AccessDenied, path, false);
+			}
 
 			int status;
 			fixed (char* chars = &path.GetRawStringData())
 			{
 				status = RuntimeNative.FileDelete(chars, path.Length);
 			}
-			if (status != FileStatus.Ok && status != FileStatus.NotFound) throw CreateException(status, path, false);
+			if (status == FileStatus.NotFound)
+			{
+				if (FileSystem.ParentMissing(path)) throw CreateException(status, path, false);
+				return;
+			}
+			if (status != FileStatus.Ok) throw CreateException(status, path, false);
 		}
 
 		public static FileStream Create(string path) => new FileStream(path, FileMode.Create, FileAccess.ReadWrite, FileShare.None);
@@ -94,7 +106,7 @@ namespace System.IO
 		}
 
 		/// <summary>Creates or replaces the file with the text as UTF-8. Null writes an empty file.</summary>
-		public static void WriteAllText(string path, string? contents) => WriteAllText(path, contents, Encoding.UTF8);
+		public static void WriteAllText(string path, string? contents) => WriteAllText(path, contents, Encoding.Default);
 
 		public static void WriteAllText(string path, string? contents, Encoding encoding)
 		{
@@ -108,7 +120,7 @@ namespace System.IO
 		}
 
 		/// <summary>Adds the text as UTF-8 to the end of the file, which is created when it does not exist.</summary>
-		public static void AppendAllText(string path, string? contents) => AppendAllText(path, contents, Encoding.UTF8);
+		public static void AppendAllText(string path, string? contents) => AppendAllText(path, contents, Encoding.Default);
 
 		public static void AppendAllText(string path, string? contents, Encoding encoding)
 		{
@@ -122,7 +134,7 @@ namespace System.IO
 		}
 
 		/// <summary>Creates or replaces the file with the lines as UTF-8, each followed by an end of line.</summary>
-		public static void WriteAllLines(string path, string[] contents) => WriteAllLines(path, contents, Encoding.UTF8);
+		public static void WriteAllLines(string path, string[] contents) => WriteAllLines(path, contents, Encoding.Default);
 
 		public static void WriteAllLines(string path, string[] contents, Encoding encoding)
 		{
@@ -136,7 +148,7 @@ namespace System.IO
 			}
 		}
 
-		public static void WriteAllLines(string path, IEnumerable<string> contents) => WriteAllLines(path, contents, Encoding.UTF8);
+		public static void WriteAllLines(string path, IEnumerable<string> contents) => WriteAllLines(path, contents, Encoding.Default);
 
 		public static void WriteAllLines(string path, IEnumerable<string> contents, Encoding encoding)
 		{
@@ -183,6 +195,39 @@ namespace System.IO
 			}
 		}
 
+		/// <summary>What the system says about a file or directory. Deviation from .NET: only on Windows and POSIX systems.</summary>
+		public static FileAttributes GetAttributes(string path)
+		{
+			ValidatePath(path);
+			int status = FileSystem.GetInfo(path, out FileInfoNative info);
+			if (status != FileStatus.Ok) throw CreateException(status, path, false);
+			return (FileAttributes)info.Attributes;
+		}
+
+		public static DateTime GetLastWriteTimeUtc(string path) => FileSystem.ToDateTime(GetTimes(path).LastWriteTime);
+		public static DateTime GetLastWriteTime(string path) => GetLastWriteTimeUtc(path).ToLocalTime();
+		public static DateTime GetCreationTimeUtc(string path) => FileSystem.ToDateTime(GetTimes(path).CreationTime);
+		public static DateTime GetCreationTime(string path) => GetCreationTimeUtc(path).ToLocalTime();
+		public static DateTime GetLastAccessTimeUtc(string path) => FileSystem.ToDateTime(GetTimes(path).LastAccessTime);
+		public static DateTime GetLastAccessTime(string path) => GetLastAccessTimeUtc(path).ToLocalTime();
+
+		/// <summary>What the system knows about a path; like .NET, the times of a path where nothing is are the start of the year 1601.</summary>
+		private static FileInfoNative GetTimes(string path)
+		{
+			ValidatePath(path);
+			int status = FileSystem.GetInfo(path, out FileInfoNative info);
+			if (status == FileStatus.NotFound)
+			{
+				info = default;
+				info.CreationTime = FileSystem.MissingTime;
+				info.LastAccessTime = FileSystem.MissingTime;
+				info.LastWriteTime = FileSystem.MissingTime;
+				return info;
+			}
+			if (status != FileStatus.Ok) throw CreateException(status, path, false);
+			return info;
+		}
+
 		private static void ValidatePath(string path)
 		{
 			if (path == null) throw new ArgumentNullException("path");
@@ -191,16 +236,19 @@ namespace System.IO
 		}
 
 		/// <summary>
-		/// The exception for a failed native file function.
-		/// Deviation from .NET: the C library reports a missing file and a missing directory alike. When the file
-		/// was to be created it is the directory that is missing; otherwise the file is reported as not found.
+		/// The exception for a failed native file function, with the full path in its message like in .NET.
+		/// The C library reports a missing file and a missing directory alike: it is the directory that is
+		/// missing when the file was to be created, and when the directory of the path is not there (on
+		/// platforms without directories nobody can tell, and the file is reported as not found).
 		/// </summary>
 		internal static Exception CreateException(int status, string path, bool creating)
 		{
+			bool directoryMissing = status == FileStatus.NotFound && (creating || FileSystem.ParentMissing(path));
+			path = FileSystem.FullPathOrGiven(path);
 			switch (status)
 			{
 				case FileStatus.NotFound:
-					if (creating) return new DirectoryNotFoundException("Could not find a part of the path '" + path + "'.");
+					if (directoryMissing) return new DirectoryNotFoundException("Could not find a part of the path '" + path + "'.");
 					return new FileNotFoundException("Could not find file '" + path + "'.", path);
 
 				case FileStatus.AccessDenied:

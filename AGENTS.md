@@ -51,6 +51,8 @@ You are working on **IL2X**, an ahead-of-time compiler that takes .NET IL and em
    - Multiple headers per type may be required to correctly resolve C dependency / include order issues.
    - There must be a compiler option to instead emit everything into a **single .c file** (this is not the default).
    - Generated C should remain as portable as possible while still allowing compiler-specific adjustments via the Description options.
+   - Strings are unicode following .NET
+   - Runtime type metadata in C should have a lazy load option that caches after load so as not to bloat program memory
 
 5. **Runtime & GC**
    - GC interaction must go through **agnostic C functions**.
@@ -82,6 +84,7 @@ You are working on **IL2X**, an ahead-of-time compiler that takes .NET IL and em
 - Keep shared code well-organized; isolate target-specific logic.
 - Design for extensibility (new emitters, new GC backends, additional C compilers).
 - When generating C, favor explicit control flow (jump points) that can later be adapted to languages without `goto` (Java, JS).
+- Some platform targets that don't support unsafe pointers or other advanced features may reduce the CoreLib and runtime into a subset using compiler directives etc. (Which may be required for Java, JS etc)
 - Document any intentional deviations from .NET Native AOT behavior.
 - IL2X.Core may reference IL2X-specific types, attributes, and helpers defined in IL2X.CoreLib when necessary.
 

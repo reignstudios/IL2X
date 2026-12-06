@@ -6,11 +6,12 @@ namespace System.IO
 	/// Reads text from a stream of bytes.
 	///
 	/// Deviations from .NET:
-	/// - Text is UTF-8, or one byte per character for every other encoding (which is right for ASCII, the
-	///   only other encoding there is; bytes that are not ASCII read as '?').
-	/// - A UTF-8 byte order mark at the start is always skipped. The byte order marks of UTF-16 and UTF-32
-	///   are not recognized: those encodings do not exist, so detectEncodingFromByteOrderMarks changes nothing
-	///   and <see cref="CurrentEncoding"/> is always the encoding the reader was created with.
+	/// - A reader that looks for byte order marks looks at the start of the stream only. When its first
+	///   read brings a single byte it waits for a second one before it decodes anything. .NET decodes a
+	///   single byte at once, and when a first read brings one or two bytes that are no mark it takes the
+	///   bytes of the next read for the start of the stream. Like in .NET the marks of other encodings
+	///   than the one of the reader are only found when all of the mark comes with the first read of two
+	///   bytes or more.
 	/// - The asynchronous operations are in AsyncIO.cs.
 	/// </summary>
 	public partial class StreamReader : TextReader
@@ -22,12 +23,22 @@ namespace System.IO
 		private const int DefaultFileStreamBufferSize = 4096;
 		private const int MinBufferSize = 128;
 
+		private const int KindUtf8 = 0;
+		private const int KindUtf16 = 1;
+		private const int KindUtf16BigEndian = 2;
+		private const int KindUtf32 = 3;
+		private const int KindOther = 4;
+
 		private readonly Stream _stream;
-		private readonly Encoding _encoding;
-		private readonly bool _utf8;
+		private Encoding _encoding;
+		private int _kind;
 		private readonly bool _leaveOpen;
 		private bool _disposed;
+
+		// Before the first characters are decoded: whether the byte order mark of the encoding is skipped,
+		// and whether the byte order mark of another encoding makes the reader change to that encoding.
 		private bool _checkPreamble;
+		private bool _detectEncoding;
 
 		// Bytes [_bytePos, _byteLen) are read from the stream and not decoded yet: at most the start of
 		// one character, whose rest is still in the stream.
@@ -52,7 +63,7 @@ namespace System.IO
 		public StreamReader(Stream stream, Encoding encoding, bool detectEncodingFromByteOrderMarks, int bufferSize) : this(stream, encoding, detectEncodingFromByteOrderMarks, bufferSize, false) { }
 
 		/// <param name="encoding">The encoding of the text; null is UTF-8.</param>
-		/// <param name="detectEncodingFromByteOrderMarks">Without effect, see the remarks of the class.</param>
+		/// <param name="detectEncodingFromByteOrderMarks">Whether a byte order mark of UTF-8, UTF-16 or UTF-32 at the start of the stream decides the encoding.</param>
 		/// <param name="bufferSize">The size of the buffer in bytes; -1 is the default size.</param>
 		/// <param name="leaveOpen">Whether the stream stays open when the reader is disposed.</param>
 		public StreamReader(Stream stream, Encoding? encoding = null, bool detectEncodingFromByteOrderMarks = true, int bufferSize = -1, bool leaveOpen = false)
@@ -68,11 +79,25 @@ namespace System.IO
 
 			_stream = stream;
 			_encoding = encoding;
-			_utf8 = encoding is UTF8Encoding;
+			_kind = KindOf(encoding);
 			_leaveOpen = leaveOpen;
-			_checkPreamble = _utf8;
+			_checkPreamble = encoding.GetPreamble().Length != 0;
+			_detectEncoding = detectEncodingFromByteOrderMarks;
 			_byteBuffer = new byte[bufferSize];
 			_charBuffer = new char[bufferSize];
+		}
+
+		private static int KindOf(Encoding encoding)
+		{
+			switch (encoding.CodePage)
+			{
+				case 65001: return KindUtf8;
+				case 1200: return KindUtf16;
+				case 1201: return KindUtf16BigEndian;
+				case 12000:
+				case 12001: return KindUtf32;
+				default: return KindOther;
+			}
 		}
 
 		public StreamReader(string path) : this(path, Encoding.UTF8, true, DefaultBufferSize) { }
@@ -101,7 +126,7 @@ namespace System.IO
 		/// <summary>The stream that is read from.</summary>
 		public virtual Stream BaseStream => _stream;
 
-		/// <summary>The encoding the reader was created with.</summary>
+		/// <summary>The encoding of the text: the one the reader was created with, or the one of the byte order mark that was found when the reader first read.</summary>
 		public virtual Encoding CurrentEncoding => _encoding;
 
 		/// <summary>Whether everything is read. Reads from the stream when nothing is buffered.</summary>
@@ -191,26 +216,89 @@ namespace System.IO
 			bool atEnd = read == 0;
 			_byteLen += read;
 
-			if (_checkPreamble)
+			if (_checkPreamble || _detectEncoding)
 			{
-				// EF BB BF; fewer than three bytes can only be told apart from it when they differ or the stream ends
-				if (_byteLen >= 3 || atEnd)
-				{
-					if (_byteLen >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF) _bytePos = 3;
-					_checkPreamble = false;
-				}
-				else if (bytes[0] != 0xEF || (_byteLen == 2 && bytes[1] != 0xBB))
-				{
-					_checkPreamble = false;
-				}
-				else
-				{
-					return false;
-				}
+				// fewer bytes than a byte order mark has can only be told apart from it when they differ or the stream ends
+				if (!SkipByteOrderMark(atEnd)) return false;
+				_checkPreamble = false;
+				_detectEncoding = false;
 			}
 
 			Decode(atEnd);
 			return atEnd || _charLen != 0;
+		}
+
+		private static readonly byte[] s_utf8Mark = { 0xEF, 0xBB, 0xBF };
+		private static readonly byte[] s_utf16Mark = { 0xFF, 0xFE };
+		private static readonly byte[] s_utf16BigEndianMark = { 0xFE, 0xFF };
+		private static readonly byte[] s_utf32Mark = { 0xFF, 0xFE, 0x00, 0x00 };
+		private static readonly byte[] s_utf32BigEndianMark = { 0x00, 0x00, 0xFE, 0xFF };
+
+		/// <summary>
+		/// Looks for a byte order mark at the start of the byte buffer, which is the start of the stream:
+		/// the one of the encoding, which may come in pieces, and with detection the ones of UTF-8, UTF-16
+		/// and UTF-32, which change the encoding. Returns false when more bytes are needed to tell.
+		/// </summary>
+		private bool SkipByteOrderMark(bool atEnd)
+		{
+			int length = _byteLen;
+			int found = 0;
+			Encoding? foundEncoding = null;
+			bool undecided = false;
+
+			if (_checkPreamble)
+			{
+				byte[] preamble = _encoding.GetPreamble();
+				int state = MatchMark(preamble, length);
+				if (state > 0) found = preamble.Length;
+				else if (state == 0) undecided = true;
+			}
+
+			if (_detectEncoding)
+			{
+				for (int i = 0; i < 5; ++i)
+				{
+					byte[] mark = i == 0 ? s_utf8Mark : i == 1 ? s_utf16Mark : i == 2 ? s_utf16BigEndianMark : i == 3 ? s_utf32Mark : s_utf32BigEndianMark;
+					int state = MatchMark(mark, length);
+					if (state > 0)
+					{
+						if (mark.Length > found)
+						{
+							found = mark.Length;
+							foundEncoding = i == 0 ? Encoding.UTF8 : i == 1 ? Encoding.Unicode : i == 2 ? Encoding.BigEndianUnicode : i == 3 ? Encoding.UTF32 : new UTF32Encoding(true, true);
+						}
+					}
+					else if (state == 0 && length < 2)
+					{
+						// with two bytes or more .NET decides with what is there: FF FE is UTF-16 when the
+						// two zeros of UTF-32 did not come with it
+						undecided = true;
+					}
+				}
+			}
+
+			if (undecided && !atEnd) return false;
+
+			_bytePos = found;
+			if (foundEncoding != null && foundEncoding.CodePage != _encoding.CodePage)
+			{
+				_encoding = foundEncoding;
+				_kind = KindOf(foundEncoding);
+			}
+			return true;
+		}
+
+		/// <summary>1 when the byte buffer starts with the mark, 0 when it may once more bytes are there, -1 when it does not.</summary>
+		private int MatchMark(byte[] mark, int length)
+		{
+			byte[] bytes = _byteBuffer;
+			int n = mark.Length < length ? mark.Length : length;
+			for (int i = 0; i < n; ++i)
+			{
+				if (bytes[i] != mark[i]) return -1;
+			}
+			if (mark.Length == 0) return -1;
+			return n == mark.Length ? 1 : 0;
 		}
 
 		/// <summary>Decodes the bytes in the buffer; the start of a character at their end is left for the next time unless the stream has ended.</summary>
@@ -222,14 +310,30 @@ namespace System.IO
 			int end = _byteLen;
 			int written = _charLen;
 
-			if (!_utf8)
+			if (_kind != KindUtf8)
 			{
-				for (; index < end; ++index)
+				// whole characters only: the bytes of half a character, and the first half of a surrogate
+				// pair, wait for the rest unless the stream has ended
+				int count = end - index;
+				if (!atEnd)
 				{
-					byte value = bytes[index];
-					chars[written++] = value < 0x80 ? (char)value : '?';
+					if (_kind == KindUtf16 || _kind == KindUtf16BigEndian)
+					{
+						count &= ~1;
+						if (count != 0)
+						{
+							int high = bytes[index + count - (_kind == KindUtf16 ? 1 : 2)];
+							if (high >= 0xD8 && high <= 0xDB) count -= 2;
+						}
+					}
+					else if (_kind == KindUtf32)
+					{
+						count &= ~3;
+					}
 				}
-				_bytePos = index;
+
+				if (count != 0) written += _encoding.GetChars(bytes, index, count, chars, written);
+				_bytePos = index + count;
 				_charLen = written;
 				return;
 			}

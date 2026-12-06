@@ -527,7 +527,7 @@ public sealed class CEmitter : IEmitter
 		Section(output, "IL2X runtime: declarations");
 		string[] firstHeaders = [CRuntimeFiles.PlatformHeader, CRuntimeFiles.GCHeader, CRuntimeFiles.RuntimeHeader];
 		var runtimeHeaders = firstHeaders.Concat(runtimeFiles.Keys.Where(file => file.EndsWith(".h", StringComparison.Ordinal) && !firstHeaders.Contains(file)).Order(StringComparer.Ordinal));
-		foreach (string header in runtimeHeaders) output.Append(CRuntimeFiles.ReadForMerging(header)).Append('\n');
+		foreach (string header in CRuntimeFiles.OrderByIncludes(runtimeHeaders)) output.Append(CRuntimeFiles.ReadForMerging(header)).Append('\n');
 
 		// system headers named by NativeExtern attributes; the runtime headers they name are merged above
 		foreach (string header in units.SelectMany(unit => unit.AllNativeHeaders).Distinct().Order(StringComparer.Ordinal))
@@ -601,6 +601,17 @@ public sealed class CEmitter : IEmitter
 			needed.Add(header);
 			string source = Path.ChangeExtension(header, ".c");
 			if (CRuntimeFiles.Exists(source)) needed.Add(source);
+		}
+
+		// A runtime file can include headers of other parts of the runtime for their types (the network
+		// interfaces use the address of the sockets). Those headers come along; the code behind them only
+		// when the program itself uses it.
+		for (int i = 0; i < needed.Count; i++)
+		{
+			foreach (string included in CRuntimeFiles.RuntimeIncludes(needed[i]))
+			{
+				if (!needed.Contains(included) && CRuntimeFiles.Exists(included)) needed.Add(included);
+			}
 		}
 
 		foreach (string file in needed.Distinct()) files[file] = CRuntimeFiles.Read(file);

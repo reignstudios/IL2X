@@ -1,0 +1,413 @@
+-- absolute
+'http://example.com'
+  http://example.com/ | http://example.com/ | http://example.com
+  scheme http host 'example.com' Dns port 80 default True authority 'example.com' user ''
+  path '/' query '' fragment '' path and query '/'
+  local '/' file False unc False loopback False dns 'example.com'
+  segments 1: /
+  left parts: http:// , http://example.com , http://example.com/ , http://example.com/
+'http://example.com/'
+  http://example.com/ | http://example.com/ | http://example.com/
+  scheme http host 'example.com' Dns port 80 default True authority 'example.com' user ''
+  path '/' query '' fragment '' path and query '/'
+  local '/' file False unc False loopback False dns 'example.com'
+  segments 1: /
+  left parts: http:// , http://example.com , http://example.com/ , http://example.com/
+'HTTP://Example.COM:80/Path/File.htm?Query=1&b=2#Frag'
+  http://example.com/Path/File.htm?Query=1&b=2#Frag | http://example.com/Path/File.htm?Query=1&b=2#Frag | HTTP://Example.COM:80/Path/File.htm?Query=1&b=2#Frag
+  scheme http host 'example.com' Dns port 80 default True authority 'example.com' user ''
+  path '/Path/File.htm' query '?Query=1&b=2' fragment '#Frag' path and query '/Path/File.htm?Query=1&b=2'
+  local '/Path/File.htm' file False unc False loopback False dns 'example.com'
+  segments 3: / | Path/ | File.htm
+  left parts: http:// , http://example.com , http://example.com/Path/File.htm , http://example.com/Path/File.htm?Query=1&b=2
+'https://user:secret@example.com:8443/a/b/c?x=y'
+  https://user:secret@example.com:8443/a/b/c?x=y | https://user:secret@example.com:8443/a/b/c?x=y | https://user:secret@example.com:8443/a/b/c?x=y
+  scheme https host 'example.com' Dns port 8443 default False authority 'example.com:8443' user 'user:secret'
+  path '/a/b/c' query '?x=y' fragment '' path and query '/a/b/c?x=y'
+  local '/a/b/c' file False unc False loopback False dns 'example.com'
+  segments 4: / | a/ | b/ | c
+  left parts: https:// , https://user:secret@example.com:8443 , https://user:secret@example.com:8443/a/b/c , https://user:secret@example.com:8443/a/b/c?x=y
+'http://localhost:8085/?files=$root$&pass=abc'
+  http://localhost:8085/?files=$root$&pass=abc | http://localhost:8085/?files=$root$&pass=abc | http://localhost:8085/?files=$root$&pass=abc
+  scheme http host 'localhost' Dns port 8085 default False authority 'localhost:8085' user ''
+  path '/' query '?files=$root$&pass=abc' fragment '' path and query '/?files=$root$&pass=abc'
+  local '/' file False unc False loopback True dns 'localhost'
+  segments 1: /
+  left parts: http:// , http://localhost:8085 , http://localhost:8085/ , http://localhost:8085/?files=$root$&pass=abc
+'http://127.0.0.1:8085/?download=D%3A%5CVideos%5Cfile%20name.mp4&pass=abc'
+  http://127.0.0.1:8085/?download=D%3A%5CVideos%5Cfile%20name.mp4&pass=abc | http://127.0.0.1:8085/?download=D%3A%5CVideos%5Cfile name.mp4&pass=abc | http://127.0.0.1:8085/?download=D%3A%5CVideos%5Cfile%20name.mp4&pass=abc
+  scheme http host '127.0.0.1' IPv4 port 8085 default False authority '127.0.0.1:8085' user ''
+  path '/' query '?download=D%3A%5CVideos%5Cfile%20name.mp4&pass=abc' fragment '' path and query '/?download=D%3A%5CVideos%5Cfile%20name.mp4&pass=abc'
+  local '/' file False unc False loopback True dns '127.0.0.1'
+  segments 1: /
+  left parts: http:// , http://127.0.0.1:8085 , http://127.0.0.1:8085/ , http://127.0.0.1:8085/?download=D%3A%5CVideos%5Cfile%20name.mp4&pass=abc
+'http://[::1]:8080/index.htm'
+  http://[::1]:8080/index.htm | http://[::1]:8080/index.htm | http://[::1]:8080/index.htm
+  scheme http host '[::1]' IPv6 port 8080 default False authority '[::1]:8080' user ''
+  path '/index.htm' query '' fragment '' path and query '/index.htm'
+  local '/index.htm' file False unc False loopback True dns '::1'
+  segments 2: / | index.htm
+  left parts: http:// , http://[::1]:8080 , http://[::1]:8080/index.htm , http://[::1]:8080/index.htm
+'http://[fe80::1%25eth0]/x'
+  http://[fe80::1]/x | http://[fe80::1]/x | http://[fe80::1%25eth0]/x
+  scheme http host '[fe80::1]' IPv6 port 80 default True authority '[fe80::1]' user ''
+  path '/x' query '' fragment '' path and query '/x'
+  local '/x' file False unc False loopback False dns 'fe80::1%25eth0'
+  segments 2: / | x
+  left parts: http:// , http://[fe80::1] , http://[fe80::1]/x , http://[fe80::1]/x
+'http://192.168.1.10/a%20b/c+d?e%20f=g+h'
+  http://192.168.1.10/a%20b/c+d?e%20f=g+h | http://192.168.1.10/a b/c+d?e f=g+h | http://192.168.1.10/a%20b/c+d?e%20f=g+h
+  scheme http host '192.168.1.10' IPv4 port 80 default True authority '192.168.1.10' user ''
+  path '/a%20b/c+d' query '?e%20f=g+h' fragment '' path and query '/a%20b/c+d?e%20f=g+h'
+  local '/a b/c+d' file False unc False loopback False dns '192.168.1.10'
+  segments 3: / | a%20b/ | c+d
+  left parts: http:// , http://192.168.1.10 , http://192.168.1.10/a%20b/c+d , http://192.168.1.10/a%20b/c+d?e%20f=g+h
+'http://example.com/a/../b/./c'
+  http://example.com/b/c | http://example.com/b/c | http://example.com/a/../b/./c
+  scheme http host 'example.com' Dns port 80 default True authority 'example.com' user ''
+  path '/b/c' query '' fragment '' path and query '/b/c'
+  local '/b/c' file False unc False loopback False dns 'example.com'
+  segments 3: / | b/ | c
+  left parts: http:// , http://example.com , http://example.com/b/c , http://example.com/b/c
+'http://example.com/a/b/../../../c'
+  http://example.com/c | http://example.com/c | http://example.com/a/b/../../../c
+  scheme http host 'example.com' Dns port 80 default True authority 'example.com' user ''
+  path '/c' query '' fragment '' path and query '/c'
+  local '/c' file False unc False loopback False dns 'example.com'
+  segments 2: / | c
+  left parts: http:// , http://example.com , http://example.com/c , http://example.com/c
+'http://example.com/caf\u00E9/\u65E5\u672C?q=\u00E9#\u00E9'
+  http://example.com/caf%C3%A9/%E6%97%A5%E6%9C%AC?q=%C3%A9#%C3%A9 | http://example.com/caf\u00E9/\u65E5\u672C?q=\u00E9#\u00E9 | http://example.com/caf\u00E9/\u65E5\u672C?q=\u00E9#\u00E9
+  scheme http host 'example.com' Dns port 80 default True authority 'example.com' user ''
+  path '/caf%C3%A9/%E6%97%A5%E6%9C%AC' query '?q=%C3%A9' fragment '#%C3%A9' path and query '/caf%C3%A9/%E6%97%A5%E6%9C%AC?q=%C3%A9'
+  local '/caf\u00E9/\u65E5\u672C' file False unc False loopback False dns 'example.com'
+  segments 3: / | caf%C3%A9/ | %E6%97%A5%E6%9C%AC
+  left parts: http:// , http://example.com , http://example.com/caf%C3%A9/%E6%97%A5%E6%9C%AC , http://example.com/caf%C3%A9/%E6%97%A5%E6%9C%AC?q=%C3%A9
+'http://example.com/a b?c d#e f'
+  http://example.com/a%20b?c%20d#e%20f | http://example.com/a b?c d#e f | http://example.com/a b?c d#e f
+  scheme http host 'example.com' Dns port 80 default True authority 'example.com' user ''
+  path '/a%20b' query '?c%20d' fragment '#e%20f' path and query '/a%20b?c%20d'
+  local '/a b' file False unc False loopback False dns 'example.com'
+  segments 2: / | a%20b
+  left parts: http:// , http://example.com , http://example.com/a%20b , http://example.com/a%20b?c%20d
+'http://example.com/%7Euser/%41%2f%2F%25'
+  http://example.com/~user/A%2f%2F%25 | http://example.com/~user/A%2f%2F%25 | http://example.com/%7Euser/%41%2f%2F%25
+  scheme http host 'example.com' Dns port 80 default True authority 'example.com' user ''
+  path '/~user/A%2f%2F%25' query '' fragment '' path and query '/~user/A%2f%2F%25'
+  local '/~user/A//%' file False unc False loopback False dns 'example.com'
+  segments 3: / | ~user/ | A%2f%2F%25
+  left parts: http:// , http://example.com , http://example.com/~user/A%2f%2F%25 , http://example.com/~user/A%2f%2F%25
+'http://example.com?query'
+  http://example.com/?query | http://example.com/?query | http://example.com?query
+  scheme http host 'example.com' Dns port 80 default True authority 'example.com' user ''
+  path '/' query '?query' fragment '' path and query '/?query'
+  local '/' file False unc False loopback False dns 'example.com'
+  segments 1: /
+  left parts: http:// , http://example.com , http://example.com/ , http://example.com/?query
+'http://example.com#fragment'
+  http://example.com/#fragment | http://example.com/#fragment | http://example.com#fragment
+  scheme http host 'example.com' Dns port 80 default True authority 'example.com' user ''
+  path '/' query '' fragment '#fragment' path and query '/'
+  local '/' file False unc False loopback False dns 'example.com'
+  segments 1: /
+  left parts: http:// , http://example.com , http://example.com/ , http://example.com/
+'http://example.com:8080'
+  http://example.com:8080/ | http://example.com:8080/ | http://example.com:8080
+  scheme http host 'example.com' Dns port 8080 default False authority 'example.com:8080' user ''
+  path '/' query '' fragment '' path and query '/'
+  local '/' file False unc False loopback False dns 'example.com'
+  segments 1: /
+  left parts: http:// , http://example.com:8080 , http://example.com:8080/ , http://example.com:8080/
+'https://example.com:443/'
+  https://example.com/ | https://example.com/ | https://example.com:443/
+  scheme https host 'example.com' Dns port 443 default True authority 'example.com' user ''
+  path '/' query '' fragment '' path and query '/'
+  local '/' file False unc False loopback False dns 'example.com'
+  segments 1: /
+  left parts: https:// , https://example.com , https://example.com/ , https://example.com/
+'http://example.com:443/'
+  http://example.com:443/ | http://example.com:443/ | http://example.com:443/
+  scheme http host 'example.com' Dns port 443 default False authority 'example.com:443' user ''
+  path '/' query '' fragment '' path and query '/'
+  local '/' file False unc False loopback False dns 'example.com'
+  segments 1: /
+  left parts: http:// , http://example.com:443 , http://example.com:443/ , http://example.com:443/
+'ftp://ftp.example.com/pub/file.txt'
+  ftp://ftp.example.com/pub/file.txt | ftp://ftp.example.com/pub/file.txt | ftp://ftp.example.com/pub/file.txt
+  scheme ftp host 'ftp.example.com' Dns port 21 default True authority 'ftp.example.com' user ''
+  path '/pub/file.txt' query '' fragment '' path and query '/pub/file.txt'
+  local '/pub/file.txt' file False unc False loopback False dns 'ftp.example.com'
+  segments 3: / | pub/ | file.txt
+  left parts: ftp:// , ftp://ftp.example.com , ftp://ftp.example.com/pub/file.txt , ftp://ftp.example.com/pub/file.txt
+'ws://example.com/socket'
+  ws://example.com/socket | ws://example.com/socket | ws://example.com/socket
+  scheme ws host 'example.com' Dns port 80 default True authority 'example.com' user ''
+  path '/socket' query '' fragment '' path and query '/socket'
+  local '/socket' file False unc False loopback False dns 'example.com'
+  segments 2: / | socket
+  left parts: ws:// , ws://example.com , ws://example.com/socket , ws://example.com/socket
+'mailto:someone@example.com'
+  mailto:someone@example.com | mailto:someone@example.com | mailto:someone@example.com
+  scheme mailto host 'example.com' Dns port 25 default True authority 'example.com' user 'someone'
+  path '' query '' fragment '' path and query ''
+  local '' file False unc False loopback False dns 'example.com'
+  segments 0: 
+  left parts: mailto: ,  , mailto:someone@example.com , mailto:someone@example.com
+'urn:uuid:6e8bc430-9c3a-11d9-9669-0800200c9a66'
+  urn:uuid:6e8bc430-9c3a-11d9-9669-0800200c9a66 | urn:uuid:6e8bc430-9c3a-11d9-9669-0800200c9a66 | urn:uuid:6e8bc430-9c3a-11d9-9669-0800200c9a66
+  scheme urn host '' Unknown port -1 default True authority '' user ''
+  path 'uuid:6e8bc430-9c3a-11d9-9669-0800200c9a66' query '' fragment '' path and query 'uuid:6e8bc430-9c3a-11d9-9669-0800200c9a66'
+  local 'uuid:6e8bc430-9c3a-11d9-9669-0800200c9a66' file False unc False loopback False dns ''
+  segments 1: uuid:6e8bc430-9c3a-11d9-9669-0800200c9a66
+  left parts: urn: ,  , urn:uuid:6e8bc430-9c3a-11d9-9669-0800200c9a66 , urn:uuid:6e8bc430-9c3a-11d9-9669-0800200c9a66
+'file:///C:/folder/file.txt'
+  file:///C:/folder/file.txt | file:///C:/folder/file.txt | file:///C:/folder/file.txt
+  scheme file host '' Basic port -1 default True authority '' user ''
+  path 'C:/folder/file.txt' query '' fragment '' path and query 'C:/folder/file.txt'
+  local 'C:\folder\file.txt' file True unc False loopback True dns ''
+  segments 4: / | C:/ | folder/ | file.txt
+  left parts: file:// ,  , file:///C:/folder/file.txt , file:///C:/folder/file.txt
+'file:///folder/file.txt'
+  file:///folder/file.txt | file:///folder/file.txt | file:///folder/file.txt
+  scheme file host '' Basic port -1 default True authority '' user ''
+  path '/folder/file.txt' query '' fragment '' path and query '/folder/file.txt'
+  local '/folder/file.txt' file True unc False loopback True dns ''
+  segments 3: / | folder/ | file.txt
+  left parts: file:// , file:// , file:///folder/file.txt , file:///folder/file.txt
+'http://example.com/path;params?q'
+  http://example.com/path;params?q | http://example.com/path;params?q | http://example.com/path;params?q
+  scheme http host 'example.com' Dns port 80 default True authority 'example.com' user ''
+  path '/path;params' query '?q' fragment '' path and query '/path;params?q'
+  local '/path;params' file False unc False loopback False dns 'example.com'
+  segments 2: / | path;params
+  left parts: http:// , http://example.com , http://example.com/path;params , http://example.com/path;params?q
+'http://example.com//double//slashes/'
+  http://example.com//double//slashes/ | http://example.com//double//slashes/ | http://example.com//double//slashes/
+  scheme http host 'example.com' Dns port 80 default True authority 'example.com' user ''
+  path '//double//slashes/' query '' fragment '' path and query '//double//slashes/'
+  local '//double//slashes/' file False unc False loopback False dns 'example.com'
+  segments 5: / | / | double/ | / | slashes/
+  left parts: http:// , http://example.com , http://example.com//double//slashes/ , http://example.com//double//slashes/
+'http://www.example.com./'
+  http://www.example.com./ | http://www.example.com./ | http://www.example.com./
+  scheme http host 'www.example.com.' Dns port 80 default True authority 'www.example.com.' user ''
+  path '/' query '' fragment '' path and query '/'
+  local '/' file False unc False loopback False dns 'www.example.com.'
+  segments 1: /
+  left parts: http:// , http://www.example.com. , http://www.example.com./ , http://www.example.com./
+'  http://example.com/trimmed  '
+  http://example.com/trimmed | http://example.com/trimmed |   http://example.com/trimmed  
+  scheme http host 'example.com' Dns port 80 default True authority 'example.com' user ''
+  path '/trimmed' query '' fragment '' path and query '/trimmed'
+  local '/trimmed' file False unc False loopback False dns 'example.com'
+  segments 2: / | trimmed
+  left parts: http:// , http://example.com , http://example.com/trimmed , http://example.com/trimmed
+'http://239.255.255.250:1900/'
+  http://239.255.255.250:1900/ | http://239.255.255.250:1900/ | http://239.255.255.250:1900/
+  scheme http host '239.255.255.250' IPv4 port 1900 default False authority '239.255.255.250:1900' user ''
+  path '/' query '' fragment '' path and query '/'
+  local '/' file False unc False loopback False dns '239.255.255.250'
+  segments 1: /
+  left parts: http:// , http://239.255.255.250:1900 , http://239.255.255.250:1900/ , http://239.255.255.250:1900/
+'http://example.com/a?b?c#d#e'
+  http://example.com/a?b?c#d#e | http://example.com/a?b?c#d#e | http://example.com/a?b?c#d#e
+  scheme http host 'example.com' Dns port 80 default True authority 'example.com' user ''
+  path '/a' query '?b?c' fragment '#d#e' path and query '/a?b?c'
+  local '/a' file False unc False loopback False dns 'example.com'
+  segments 2: / | a
+  left parts: http:// , http://example.com , http://example.com/a , http://example.com/a?b?c
+'http://example.com/?'
+  http://example.com/? | http://example.com/? | http://example.com/?
+  scheme http host 'example.com' Dns port 80 default True authority 'example.com' user ''
+  path '/' query '?' fragment '' path and query '/?'
+  local '/' file False unc False loopback False dns 'example.com'
+  segments 1: /
+  left parts: http:// , http://example.com , http://example.com/ , http://example.com/?
+'http://example.com/#'
+  http://example.com/# | http://example.com/# | http://example.com/#
+  scheme http host 'example.com' Dns port 80 default True authority 'example.com' user ''
+  path '/' query '' fragment '#' path and query '/'
+  local '/' file False unc False loopback False dns 'example.com'
+  segments 1: /
+  left parts: http:// , http://example.com , http://example.com/ , http://example.com/
+'custom-scheme://host:1234/path'
+  custom-scheme://host:1234/path | custom-scheme://host:1234/path | custom-scheme://host:1234/path
+  scheme custom-scheme host 'host' Dns port 1234 default False authority 'host:1234' user ''
+  path '/path' query '' fragment '' path and query '/path'
+  local '/path' file False unc False loopback False dns 'host'
+  segments 2: / | path
+  left parts: custom-scheme:// , custom-scheme://host:1234 , custom-scheme://host:1234/path , custom-scheme://host:1234/path
+'http://EXAMPLE.com/UPPER/lower'
+  http://example.com/UPPER/lower | http://example.com/UPPER/lower | http://EXAMPLE.com/UPPER/lower
+  scheme http host 'example.com' Dns port 80 default True authority 'example.com' user ''
+  path '/UPPER/lower' query '' fragment '' path and query '/UPPER/lower'
+  local '/UPPER/lower' file False unc False loopback False dns 'example.com'
+  segments 3: / | UPPER/ | lower
+  left parts: http:// , http://example.com , http://example.com/UPPER/lower , http://example.com/UPPER/lower
+-- relative
+base http://example.com/a/b/c.htm?q=1#f
+  'd.htm' -> http://example.com/a/b/d.htm
+  '/d.htm' -> http://example.com/d.htm
+  '../d.htm' -> http://example.com/a/d.htm
+  '../../../d.htm' -> http://example.com/d.htm
+  './d.htm' -> http://example.com/a/b/d.htm
+  'd/e/' -> http://example.com/a/b/d/e/
+  '?x=y' -> http://example.com/a/b/c.htm?x=y
+  '#top' -> http://example.com/a/b/c.htm?q=1#top
+  '' -> http://example.com/a/b/c.htm?q=1#f
+  '//other.com/p' -> http://other.com/p
+  'http://third.com/q?r' -> http://third.com/q?r
+  'ctl/IPConn' -> http://example.com/a/b/ctl/IPConn
+  '/ctl/IPConn' -> http://example.com/ctl/IPConn
+  'd e.htm' -> http://example.com/a/b/d%20e.htm
+  'a%20b?c=%26' -> http://example.com/a/b/a%20b?c=%26
+  '.' -> http://example.com/a/b/
+  '..' -> http://example.com/a/
+  'x/../y' -> http://example.com/a/b/y
+base http://example.com/a/b/
+  'd.htm' -> http://example.com/a/b/d.htm
+  '/d.htm' -> http://example.com/d.htm
+  '../d.htm' -> http://example.com/a/d.htm
+  '../../../d.htm' -> http://example.com/d.htm
+  './d.htm' -> http://example.com/a/b/d.htm
+  'd/e/' -> http://example.com/a/b/d/e/
+  '?x=y' -> http://example.com/a/b/?x=y
+  '#top' -> http://example.com/a/b/#top
+  '' -> http://example.com/a/b/
+  '//other.com/p' -> http://other.com/p
+  'http://third.com/q?r' -> http://third.com/q?r
+  'ctl/IPConn' -> http://example.com/a/b/ctl/IPConn
+  '/ctl/IPConn' -> http://example.com/ctl/IPConn
+  'd e.htm' -> http://example.com/a/b/d%20e.htm
+  'a%20b?c=%26' -> http://example.com/a/b/a%20b?c=%26
+  '.' -> http://example.com/a/b/
+  '..' -> http://example.com/a/
+  'x/../y' -> http://example.com/a/b/y
+base http://example.com/
+  'd.htm' -> http://example.com/d.htm
+  '/d.htm' -> http://example.com/d.htm
+  '../d.htm' -> http://example.com/d.htm
+  '../../../d.htm' -> http://example.com/d.htm
+  './d.htm' -> http://example.com/d.htm
+  'd/e/' -> http://example.com/d/e/
+  '?x=y' -> http://example.com/?x=y
+  '#top' -> http://example.com/#top
+  '' -> http://example.com/
+  '//other.com/p' -> http://other.com/p
+  'http://third.com/q?r' -> http://third.com/q?r
+  'ctl/IPConn' -> http://example.com/ctl/IPConn
+  '/ctl/IPConn' -> http://example.com/ctl/IPConn
+  'd e.htm' -> http://example.com/d%20e.htm
+  'a%20b?c=%26' -> http://example.com/a%20b?c=%26
+  '.' -> http://example.com/
+  '..' -> http://example.com/
+  'x/../y' -> http://example.com/y
+base http://192.168.1.1:5000/rootDesc.xml
+  'd.htm' -> http://192.168.1.1:5000/d.htm
+  '/d.htm' -> http://192.168.1.1:5000/d.htm
+  '../d.htm' -> http://192.168.1.1:5000/d.htm
+  '../../../d.htm' -> http://192.168.1.1:5000/d.htm
+  './d.htm' -> http://192.168.1.1:5000/d.htm
+  'd/e/' -> http://192.168.1.1:5000/d/e/
+  '?x=y' -> http://192.168.1.1:5000/rootDesc.xml?x=y
+  '#top' -> http://192.168.1.1:5000/rootDesc.xml#top
+  '' -> http://192.168.1.1:5000/rootDesc.xml
+  '//other.com/p' -> http://other.com/p
+  'http://third.com/q?r' -> http://third.com/q?r
+  'ctl/IPConn' -> http://192.168.1.1:5000/ctl/IPConn
+  '/ctl/IPConn' -> http://192.168.1.1:5000/ctl/IPConn
+  'd e.htm' -> http://192.168.1.1:5000/d%20e.htm
+  'a%20b?c=%26' -> http://192.168.1.1:5000/a%20b?c=%26
+  '.' -> http://192.168.1.1:5000/
+  '..' -> http://192.168.1.1:5000/
+  'x/../y' -> http://192.168.1.1:5000/y
+relative: absolute False original 'x/y?z' text 'x/y?z'
+combined with a relative Uri: http://example.com/a/b/x/y?z
+host of a relative address: InvalidOperationException
+either: True False, True True
+relative only: False, True
+-- invalid
+'': refused
+' ': refused
+'example.com': refused
+'/path/only': refused
+'http://': refused
+'http:///path': refused
+'http://host:port/': refused
+'http://host:99999/': refused
+'http://host:-1/': refused
+'://host': refused
+'1http://host': refused
+'http://ho st/': refused
+'http://[::1/': refused
+'http:host': refused
+'http://exa<mple.com/': refused
+'http://host:80:80/': refused
+'(null)': refused
+constructor: UriFormatException: Invalid URI: The format of the URI could not be determined.
+null: ArgumentNullException
+empty: UriFormatException: Invalid URI: The URI is empty.
+scheme names: True True False False False False
+well formed: True False True False False
+hex: True True False 10 15 7
+-- escaping
+'plain' -> 'plain' -> 'plain'
+'a b&c=d/e?f#g' -> 'a%20b%26c%3Dd%2Fe%3Ff%23g' -> 'a b&c=d/e?f#g'
+'D:\Videos\file name.mp4' -> 'D%3A%5CVideos%5Cfile%20name.mp4' -> 'D:\Videos\file name.mp4'
+'caf\u00E9 \u65E5\u672C \uD83D\uDE00' -> 'caf%C3%A9%20%E6%97%A5%E6%9C%AC%20%F0%9F%98%80' -> 'caf\u00E9 \u65E5\u672C \uD83D\uDE00'
+'-._~!*'()' -> '-._~%21%2A%27%28%29' -> '-._~!*'()'
+'100%' -> '100%25' -> '100%'
+'a+b' -> 'a%2Bb' -> 'a+b'
+'$root$' -> '%24root%24' -> '$root$'
+'' -> '' -> ''
+'\u0001\u007F' -> '%01%7F' -> '\u0001\u007F'
+'T\u00E9st \u2019quote\u2019 vid\u00E9o.bin' -> 'T%C3%A9st%20%E2%80%99quote%E2%80%99%20vid%C3%A9o.bin' -> 'T\u00E9st \u2019quote\u2019 vid\u00E9o.bin'
+unescape 'a%20b' -> 'a b'
+unescape 'a+b' -> 'a+b'
+unescape '%41%42%43' -> 'ABC'
+unescape '%zz' -> '%zz'
+unescape '%4' -> '%4'
+unescape '%' -> '%'
+unescape '100%25' -> '100%'
+unescape '%C3%A9' -> '\u00E9'
+unescape '%E6%97%A5' -> '\u65E5'
+unescape '%F0%9F%98%80' -> '\uD83D\uDE00'
+unescape '%C3' -> '%C3'
+unescape '%FF' -> '%FF'
+unescape '%C3%28' -> '%C3('
+unescape 'a%2Fb%2fc' -> 'a/b/c'
+unescape '%E2%80%99' -> '\u2019'
+unescape '%00' -> '\u0000'
+unescape '%u0041' -> '%u0041'
+uri string: http://example.com/a%20b?c=d%20e&f=%C3%A9#g%20h
+kept: path '/a%20b/c%2Fd' query '?e=%26%3D&f=g%20h' fragment '#i%20j' local '/a b/c/d'
+text: http://example.com/a b/c%2Fd?e=%26%3D&f=g h#i j | http://example.com/a%20b/c%2Fd?e=%26%3D&f=g%20h#i%20j
+-- comparing
+same: True True True
+port: True False
+path case: False, query: False, fragment: True
+scheme: False, null: False False True
+with text: True False
+escaped: True True
+-- builder
+http://example.com:8080/path/file.htm | http://example.com:8080/path/file.htm
+http://example.com:8080/path/file.htm?a=1&b=2#top | query '?a=1&b=2' fragment '#top'
+https://other.org:80/x%20y?a=1&b=2#top | port 80 path 'x%20y'
+https://user:pass@other.org/x%20y?a=1&b=2#top
+http localhost 5000 /api/items ?id=3 #x
+http://localhost:5000/api/items?id=4#y
+https://example.com:443/a | http://example.org:80/ | http://h/ | http://h:81/ | http://localhost/
+http://h:81/p?q#f
+-- name value collection
+empty: 0 (null) 0 False
+count: 5, keys: one,two,three,null value, True
+one: 1,uno | 1,uno | 1+uno | 1,uno | one
+null value: (null) True, no name: no name, missing: (null) True
+set: only second 5
+removed: 4, keys: one,three,null value,
+enumerated: [one][three][null value][(null)]
+by index: [one][three][null value][(null)]<one=only><three=3><null value=(null)><(null)=no name>
+copy: 6 4 only,again 5
+copied: |only,again|3||no name|4|5
+cleared: 0 0
+done

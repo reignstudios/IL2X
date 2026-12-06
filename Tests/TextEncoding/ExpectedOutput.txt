@@ -1,0 +1,141 @@
+-- writers
+none: 68 C3 A9 20 E2 82 AC 20 F0 9F 98 80 21
+UTF8: EF BB BF 68 C3 A9 20 E2 82 AC 20 F0 9F 98 80 21
+UTF8 without mark: 68 C3 A9 20 E2 82 AC 20 F0 9F 98 80 21
+UTF8 with mark: EF BB BF 68 C3 A9 20 E2 82 AC 20 F0 9F 98 80 21
+Unicode: FF FE 68 00 E9 00 20 00 AC 20 20 00 3D D8 00 DE 21 00
+BigEndianUnicode: FE FF 00 68 00 E9 00 20 20 AC 00 20 D8 3D DE 00 00 21
+Unicode without mark: 68 00 E9 00 20 00 AC 20 20 00 3D D8 00 DE 21 00
+UTF32: FF FE 00 00 68 00 00 00 E9 00 00 00 20 00 00 00 AC 20 00 00 20 00 00 00 00 F6 01 00 21 00 00 00
+UTF32 big endian: 00 00 FE FF 00 00 00 68 00 00 00 E9 00 00 00 20 00 00 20 AC 00 00 00 20 00 01 F6 00 00 00 00 21
+UTF32 without mark: 68 00 00 00 E9 00 00 00 20 00 00 00 AC 20 00 00 20 00 00 00 00 F6 01 00 21 00 00 00
+Latin1: 68 E9 20 3F 20 3F 3F 21
+ASCII: 68 3F 20 3F 20 3F 3F 21
+named utf-16: FF FE 61 00
+named utf-8: EF BB BF 61
+named iso-8859-1: FF
+nothing written, UTF8: EF BB BF
+nothing written, Unicode: FF FE
+nothing written, none: .
+encoding: utf-8 65001 mark 0
+encoding: utf-16 1200 mark 2
+encoding: iso-8859-1 28591 mark 0
+-- writer details
+created: 0
+written: 0
+flushed: EF BB BF 61
+again: EF BB BF 61 62
+flush without text: FF FE
+auto flush: FF FE 61 00 62 00
+auto flush alone: EF BB BF
+not at the start: 2A 61
+at the start of what is there: FF FE 61 00 00 00 00 00
+utf-8: 599 bytes, sum 3525263, 333 characters, replaced 0, question marks 0
+utf-16: 666 bytes, sum 2024789, 333 characters, replaced 0, question marks 0
+utf-16BE: 666 bytes, sum 12547979, 333 characters, replaced 0, question marks 0
+utf-32: 800 bytes, sum 16008193, 333 characters, replaced 0, question marks 0
+iso-8859-1: 333 bytes, sum 10856280, 333 characters, replaced 0, question marks 266
+half a pair, utf-16: 61 00 FD FF
+half a pair, utf-8: 61 EF BF BD
+second half alone, utf-8: EF BF BD 61
+lines: FE FF 00 61 00 0A 00 31 00 32 00 0A 00 31 00 2E 00 35
+-- readers
+utf-8 mark: 'h\u00E9 \u20AC \uD83D\uDE00!' utf-8 -> utf-8
+utf-16 mark: 'h\u00E9 \u20AC \uD83D\uDE00!' utf-8 -> utf-16
+utf-16 big endian mark: 'h\u00E9 \u20AC \uD83D\uDE00!' utf-8 -> utf-16BE
+utf-32 mark: 'h\u00E9 \u20AC \uD83D\uDE00!' utf-8 -> utf-32
+utf-32 big endian mark: 'h\u00E9 \u20AC \uD83D\uDE00!' utf-8 -> utf-32BE
+utf-16 mark, told Latin1: 'h\u00E9 \u20AC \uD83D\uDE00!' iso-8859-1 -> utf-16
+utf-8 mark, told Unicode: 'h\u00E9 \u20AC \uD83D\uDE00!' utf-16 -> utf-8
+utf-32 mark, told ASCII: 'h\u00E9 \u20AC \uD83D\uDE00!' us-ascii -> utf-32
+utf-16 mark, told Latin1, not looking: '\u00FF\u00FEa\u0000b\u0000' iso-8859-1 -> iso-8859-1
+utf-8 mark, told UTF8, not looking: 'h\u00E9 \u20AC \uD83D\uDE00!' utf-8 -> utf-8
+utf-8 mark, told UTF8 without mark, not looking: '\uFEFFh\u00E9 \u20AC \uD83D\uDE00!' utf-8 -> utf-8
+utf-8 mark, not looking: 'h\u00E9 \u20AC \uD83D\uDE00!' utf-8 -> utf-8
+utf-16 mark, told Unicode, not looking: 'h\u00E9 \u20AC \uD83D\uDE00!' utf-16 -> utf-16
+utf-16 mark, told Unicode without mark, not looking: '\uFEFFh\u00E9 \u20AC \uD83D\uDE00!' utf-16 -> utf-16
+utf-16 big endian mark, told Unicode, not looking: '\uFFFE\u6100' utf-16 -> utf-16
+utf-8: 'h\u00E9 \u20AC \uD83D\uDE00!' utf-8 -> utf-8
+utf-16, told Unicode: 'h\u00E9 \u20AC \uD83D\uDE00!' utf-16 -> utf-16
+utf-16 big endian, told so: 'h\u00E9 \u20AC \uD83D\uDE00!' utf-16BE -> utf-16BE
+utf-32, told UTF32: 'h\u00E9 \u20AC \uD83D\uDE00!' utf-32 -> utf-32
+utf-32 big endian, told so: 'h\u00E9 \u20AC \uD83D\uDE00!' utf-32BE -> utf-32BE
+latin1, told Latin1: 'h\u00E9\u00FF' iso-8859-1 -> iso-8859-1
+latin1, told ASCII: 'h??' us-ascii -> us-ascii
+latin1, told nothing: 'h\uFFFD\uFFFD' utf-8 -> utf-8
+utf-16, told nothing: 'a\u0000b\u0000' utf-8 -> utf-8
+empty: '' utf-8 -> utf-8
+one byte: 'A' utf-8 -> utf-8
+EF: '\uFFFD' utf-8 -> utf-8
+EF BB: '\uFFFD' utf-8 -> utf-8
+EF BB BF: '' utf-8 -> utf-8
+FF: '\uFFFD' utf-8 -> utf-8
+FF FE: '' utf-8 -> utf-16
+FE FF: '' utf-8 -> utf-16BE
+FF FE 41: '\uFFFD' utf-8 -> utf-16
+FF FE 41 00: 'A' utf-8 -> utf-16
+FF FE 00 00: '' utf-8 -> utf-32
+FF FE 00 00 41 00 00 00: 'A' utf-8 -> utf-32
+FF FE 00 00 41 00: '\uFFFD' utf-8 -> utf-32
+00 00 FE FF 00 00 00 41: 'A' utf-8 -> utf-32BE
+00 00 FE: '\u0000\u0000\uFFFD' utf-8 -> utf-8
+utf-16, odd length: 'A\uFFFD' utf-16 -> utf-16
+utf-16, half a pair: 'A\uFFFD' utf-16 -> utf-16
+utf-32, three bytes too many: 'A\uFFFD' utf-32 -> utf-32
+utf-32, too high: '\uFFFDA' utf-32 -> utf-32
+-- reader details
+utf-8 in steps of 3: same utf-8
+utf-8 in steps of 5: same utf-8
+utf-8 in steps of 7: same utf-8
+utf-8 in steps of 1000: same utf-8
+utf-16 in steps of 3: same utf-16
+utf-16 in steps of 5: same utf-16
+utf-16 in steps of 7: same utf-16
+utf-16 in steps of 1000: same utf-16
+utf-16BE in steps of 3: same utf-16BE
+utf-16BE in steps of 5: same utf-16BE
+utf-16BE in steps of 7: same utf-16BE
+utf-16BE in steps of 1000: same utf-16BE
+utf-32 in steps of 3: DIFFERENT, 1401 characters, starts '\u0000\uF600\u0001a\u0000a\u0000\u00E9\u0000a\u0000\u20AC' utf-16
+utf-32 in steps of 5: same utf-32
+utf-32 in steps of 7: same utf-32
+utf-32 in steps of 1000: same utf-32
+utf-32BE in steps of 3: DIFFERENT, 2804 characters, starts '\u0000\u0000\u00FE\u00FF\u0000\u0001\u00F6\u0000\u0000\u0000\u0000a' iso-8859-1
+utf-32BE in steps of 5: same utf-32BE
+utf-32BE in steps of 7: same utf-32BE
+utf-32BE in steps of 1000: same utf-32BE
+peek: o utf-16
+read: on
+line: 'e'
+line: 'tw\u00F6'
+line: 'three'
+line: 'four'
+end: True -1 -1
+before: utf-8
+after: utf-16BE 2 xy 'z'
+mark in the middle: 'a\uFEFFb' utf-8 -> utf-8
+two marks: '\uFEFFb' utf-8 -> utf-8
+round trip utf-8: True utf-8 16
+round trip utf-16: True utf-16 18
+round trip utf-16BE: True utf-16BE 18
+round trip utf-32: True utf-32 32
+-- files
+WriteAllText: 68 C3 A9 20 E2 82 AC 20 F0 9F 98 80 21
+WriteAllText UTF8: EF BB BF 68 C3 A9 20 E2 82 AC 20 F0 9F 98 80 21 'h\u00E9 \u20AC \uD83D\uDE00!'
+WriteAllText Unicode: FF FE 61 00 62 00 'ab' 'ab'
+WriteAllText BigEndianUnicode: FE FF 00 61 00 62 'ab'
+WriteAllText UTF32: FF FE 00 00 61 00 00 00 62 00 00 00 'ab'
+WriteAllText Latin1: 68 E9 'h\uFFFD' 'h\u00E9'
+empty UTF8: EF BB BF.
+empty: .
+AppendAllText UTF8: EF BB BF 61 62
+AppendAllText Unicode: FF FE 61 00 62 00
+AppendAllText: 61 62
+WriteAllLines: 6F 6E 65 0A 74 77 C3 B6 0A
+WriteAllLines Unicode: FF FE 6F 00 6E 00 65 00 0A 00 74 00 77 00 F6 00 0A 00 7
+writer on a file: 78 C3 A9
+writer on a file, UTF8: EF BB BF 78 C3 A9
+appending writer, UTF8: EF BB BF 78 C3 A9 79
+reader on a file: 'x\u00E9y' utf-8
+CreateText, AppendText, OpenText: C3 A9 C3 A9 '\u00E9\u00E9'
+done

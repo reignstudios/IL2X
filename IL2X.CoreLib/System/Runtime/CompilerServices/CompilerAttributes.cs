@@ -98,6 +98,9 @@ namespace System.Runtime.CompilerServices
 		/// <summary>Interface methods with a body.</summary>
 		public const string DefaultImplementationsOfInterfaces = nameof(DefaultImplementationsOfInterfaces);
 
+		/// <summary>Structs that are arrays of their one field (<see cref="InlineArrayAttribute"/>).</summary>
+		public const string InlineArrayTypes = nameof(InlineArrayTypes);
+
 		/// <summary>Function pointers with the calling conventions of native code.</summary>
 		public const string UnmanagedSignatureCallingConvention = nameof(UnmanagedSignatureCallingConvention);
 	}

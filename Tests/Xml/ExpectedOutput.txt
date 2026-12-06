@@ -1,0 +1,598 @@
+-- load
+Document #document
+  XmlDeclaration xml value='version="1.0" encoding="utf-8"'
+  Comment #comment value=' a library '
+  ProcessingInstruction layout value='wide'
+  Element library local=library prefix='' ns='urn:books' empty=False
+    @xmlns local=xmlns prefix='' ns='http://www.w3.org/2000/xmlns/' value='urn:books'
+    @xmlns:m local=m prefix='xmlns' ns='http://www.w3.org/2000/xmlns/' value='urn:meta'
+    @name local=name prefix='' ns='' value='City & County'
+    Element book local=book prefix='' ns='urn:books' empty=False
+      @id local=id prefix='' ns='' value='b1'
+      @m:rating local=rating prefix='m' ns='urn:meta' value='5'
+      @year local=year prefix='' ns='' value='1999'
+      Element title local=title prefix='' ns='urn:books' empty=False
+        Text #text value='The <First> Book'
+      Element author local=author prefix='' ns='urn:books' empty=False
+        Text #text value='Ann'
+      Element price local=price prefix='' ns='urn:books' empty=False
+        Text #text value='12.50'
+    Element book local=book prefix='' ns='urn:books' empty=False
+      @id local=id prefix='' ns='' value='b2'
+      @year local=year prefix='' ns='' value='2005'
+      Element title local=title prefix='' ns='urn:books' empty=False
+        Text #text value='Second'
+      Element author local=author prefix='' ns='urn:books' empty=False
+        Text #text value='Bob'
+      Element author local=author prefix='' ns='urn:books' empty=False
+        Text #text value='Cid'
+      Element price local=price prefix='' ns='urn:books' empty=False
+        Text #text value='8'
+      Element m:note local=note prefix='m' ns='urn:meta' empty=False
+        CDATA #cdata-section value='1 < 2 && 3 > 2'
+    Element magazine local=magazine prefix='' ns='urn:books' empty=False
+      @id local=id prefix='' ns='' value='m1'
+      @year local=year prefix='' ns='' value='2005'
+      Element title local=title prefix='' ns='urn:books' empty=False
+        Text #text value='Monthly'
+      Element price local=price prefix='' ns='urn:books' empty=False
+        Text #text value='3.25'
+      Element empty local=empty prefix='' ns='urn:books' empty=True
+      Element open local=open prefix='' ns='urn:books' empty=False
+declaration: 1.0 utf-8 '' 'version="1.0" encoding="utf-8"' 'version="1.0" encoding="utf-8"'
+instruction: layout 'wide'
+attribute: 'xAB"'\ty'
+text: 12 ' \u00A9\r\nline\r\n'
+doctype: note 'note.dtd' (null) '<!ELEMENT note (#PCDATA)>'
+outer: <!DOCTYPE note SYSTEM "note.dtd"[<!ELEMENT note (#PCDATA)>]><note>text</note>
+utf-8: 00E4 20AC
+utf-16: 00E4 20AC
+reader: <r><c /></r>
+-- properties
+document: #document Document owner null: True parent null: True
+root: root children 6 has True attributes 2 True
+owner: True parent: True True
+first: <item n="1" kind="x">one</item>
+last: <item n="10" kind="z" xml:lang="en-US">ten</item>
+next: 2 previous: group none: True True
+item: twodeep other True
+indexer:  4 |True|five|one
+inner text: 'onetwodeepthree 4 fiveten'
+inner xml: <item n="5" kind="y">five</item><!--note--><?pi data?>
+attributes: 1 two '' True False b="two" True a root
+attribute: Attribute a 1 1 parent null: True specified True
+text: Text #text one one one children 0 True
+comment: Comment #comment note <!--note--> 'note'
+pi: ProcessingInstruction pi data <?pi data?> data
+enumerated: item,item,item,other,group,item
+by tag name: 5 ten 8 1
+namespace of prefix: 'http://www.w3.org/XML/1998/namespace' '' ''
+note: m:note urn:meta urn:books 'm' '' CDATA #cdata-section 1 < 2 && 3 > 2 <![CDATA[1 < 2 && 3 > 2]]>
+-- whitespace
+default: '<a><b></b><c xml:space="preserve"> <d /> </c><e> x </e></a>'
+children: 1 3 0 False 3 SignificantWhitespace #significant-whitespace ' x '
+preserved: '<a>\r\n  <b> </b>\r\n  <c xml:space="preserve"> <d /> </c>\r\n  <e> x </e>\r\n</a>\r\n'
+children: 2 7 Whitespace #whitespace '\r\n  ' Whitespace '\r\n   \r\n    \r\n   x \r\n'
+-- xpath
+/ -> 1: (document)
+/root -> 1: root
+/root/item -> 4: item#1 item#2 item#3 item#10
+/item -> 0: 
+//item -> 5: item#1 item#2 item#3 item#5 item#10
+//item/sub -> 1: sub
+/root//item -> 5: item#1 item#2 item#3 item#5 item#10
+/* -> 1: root
+/*/* -> 6: item#1 item#2 item#3 other#4 group item#10
+//* -> 9: root item#1 item#2 sub item#3 other#4 group item#5 item#10
+item -> 4: item#1 item#2 item#3 item#10
+* -> 6: item#1 item#2 item#3 other#4 group item#10
+. -> 1: root
+.. -> 1: (document)
+./item -> 4: item#1 item#2 item#3 item#10
+group/item -> 1: item#5
+//group/* -> 1: item#5
+//sub/.. -> 1: item#2
+//@n -> 6: @n=1 @n=2 @n=3 @n=4 @n=5 @n=10
+/root/@* -> 2: @a=1 @b=two
+//item/@kind -> 5: @kind=x @kind=y @kind=x @kind=y @kind=z
+@a -> 1: @a=1
+@missing -> 0: 
+//item[@kind]/@n -> 5: @n=1 @n=2 @n=3 @n=5 @n=10
+//text() -> 7: Text:'one' Text:'two' Text:'deep' Text:'three' Text:' 4 ' Text:'five' Text:'ten'
+//comment() -> 1: Comment:'note'
+//processing-instruction() -> 1: ProcessingInstruction:'data'
+//processing-instruction('pi') -> 1: ProcessingInstruction:'data'
+//processing-instruction('other') -> 0: 
+//node() -> 18: root item#1 Text:'one' item#2 Text:'two' sub Text:'deep' item#3 Text:'three' other#4 Text:' 4 ' group item#5 Text:'five' Comment:'note' ProcessingInstruction:'data' item#10 Text:'ten'
+/root/node() -> 6: item#1 item#2 item#3 other#4 group item#10
+/node() -> 1: root
+//group/node() -> 3: item#5 Comment:'note' ProcessingInstruction:'data'
+item[1] -> 1: item#1
+item[2] -> 1: item#2
+item[last()] -> 1: item#10
+item[position() > 1] -> 3: item#2 item#3 item#10
+item[position() = 2 or position() = 4] -> 2: item#2 item#10
+//item[1] -> 2: item#1 item#5
+(//item)[1] -> 1: item#1
+(//item)[last()] -> 1: item#10
+(//item)[position() < 3] -> 2: item#1 item#2
+item[@kind='x'] -> 2: item#1 item#3
+item[@kind = 'x'][2] -> 1: item#3
+item[2][@kind='x'] -> 0: 
+item[@kind='x' and @n='3'] -> 1: item#3
+item[@kind='x' or @kind='z'] -> 3: item#1 item#3 item#10
+item[not(@kind='x')] -> 2: item#2 item#10
+item[@n > 2] -> 2: item#3 item#10
+item[@n >= 2][@n <= 3] -> 2: item#2 item#3
+item[sub] -> 1: item#2
+item[sub='deep'] -> 1: item#2
+item[.='three'] -> 1: item#3
+item[text()='one'] -> 1: item#1
+*[@n=4] -> 1: other#4
+*[@n!=4] -> 4: item#1 item#2 item#3 item#10
+//*[@n][not(self::item)] -> 1: other#4
+//item[../@a] -> 4: item#1 item#2 item#3 item#10
+//item[@kind=../item[1]/@kind] -> 3: item#1 item#3 item#5
+item | other -> 5: item#1 item#2 item#3 other#4 item#10
+other | item -> 5: item#1 item#2 item#3 other#4 item#10
+//sub | //group | /root/@a -> 3: @a=1 sub group
+(item | other)[last()] -> 1: item#10
+//item[@n=1] | //item[@n=1] -> 1: item#1
+child::item -> 4: item#1 item#2 item#3 item#10
+child::* -> 6: item#1 item#2 item#3 other#4 group item#10
+child::node() -> 6: item#1 item#2 item#3 other#4 group item#10
+descendant::item -> 5: item#1 item#2 item#3 item#5 item#10
+descendant-or-self::* -> 9: root item#1 item#2 sub item#3 other#4 group item#5 item#10
+self::root -> 1: root
+self::other -> 0: 
+attribute::a -> 1: @a=1
+attribute::* -> 2: @a=1 @b=two
+//sub/parent::* -> 1: item#2
+//sub/ancestor::* -> 2: root item#2
+//sub/ancestor-or-self::* -> 3: root item#2 sub
+//sub/ancestor::*[1] -> 1: item#2
+//sub/ancestor::*[last()] -> 1: root
+//group/following-sibling::* -> 1: item#10
+//group/preceding-sibling::* -> 4: item#1 item#2 item#3 other#4
+//group/preceding-sibling::*[1] -> 1: other#4
+//group/preceding-sibling::item[2] -> 1: item#2
+//other/following::* -> 3: group item#5 item#10
+//other/preceding::* -> 4: item#1 item#2 sub item#3
+//other/preceding::*[1] -> 1: item#3
+//sub/following::item[1] -> 1: item#3
+//item[@n=5]/following::node() -> 4: Comment:'note' ProcessingInstruction:'data' item#10 Text:'ten'
+//@kind[.='z']/.. -> 1: item#10
+//@n/parent::other -> 1: other#4
+//item/@n[. > 3]/../text() -> 2: Text:'five' Text:'ten'
+- from other nodes
+root/item[2] -> 1: item#2
+item -> 0: 
+. -> 1: (document)
+* -> 1: root
+. -> 1: item#2
+.. -> 1: root
+sub -> 1: sub
+/root/other -> 1: other#4
+//group -> 1: group
+following-sibling::item -> 2: item#3 item#10
+preceding-sibling::* -> 1: item#1
+@n | @kind -> 2: @n=2 @kind=y
+item/text() -> 1: Text:'five'
+ancestor::* -> 1: root
+.. -> 1: root
+../@b -> 1: @b=two
+. -> 1: @a=1
+.. -> 1: item#2
+following-sibling::* -> 1: sub
+- errors
+ -> XPathException
+// -> XPathException
+item[ -> XPathException
+item[1 -> XPathException
+item] -> XPathException
+//item[@n=] -> XPathException
+count(item) -> XPathException
+1 + 2 -> XPathException
+'text' -> XPathException
+item/ -> XPathException
+unknown(item) -> XPathException
+count() -> XPathException
+p:item -> XPathException
+$var -> XPathException
+item[1]] -> XPathException
+@ -> XPathException
+item | 1 -> XPathException
+..item -> XPathException
+-- xpath functions
+item[count(*) = 1] -> 1: item#2
+*[count(@*) = 1] -> 1: other#4
+*[count(@*) > 2] -> 1: item#10
+item[last() = 4] -> 4: item#1 item#2 item#3 item#10
+item[position() = last() - 1] -> 1: item#3
+item[position() mod 2 = 0] -> 2: item#2 item#10
+item[position() div 2 = 1] -> 1: item#2
+item[2 * position() - 1 = 3] -> 1: item#2
+item[-position() = -3] -> 1: item#3
+item[@n + 1 = 3] -> 1: item#2
+item[@n * 2 = 20] -> 1: item#10
+item[@n - 1 = 0] -> 1: item#1
+item[@n div 2 = 5] -> 1: item#10
+item[@n mod 3 = 1] -> 2: item#1 item#10
+item[sum(../item/@n) = 16] -> 4: item#1 item#2 item#3 item#10
+*[sum(@n) = 4] -> 1: other#4
+item[number(@n) = 3] -> 1: item#3
+item[number() != number()] -> 4: item#1 item#2 item#3 item#10
+item[floor(@n div 4) = 2] -> 1: item#10
+item[ceiling(@n div 4) = 1] -> 3: item#1 item#2 item#3
+item[round(@n div 4) = 1] -> 2: item#2 item#3
+item[round(2.5) = 3][1] -> 1: item#1
+item[round(-2.5) = -2][1] -> 1: item#1
+item[1 div 0 > 1000][1] -> 1: item#1
+item[0 div 0 = 0 div 0] -> 0: 
+item[.5 = 0.5][1] -> 1: item#1
+item[1. = 1][1] -> 1: item#1
+*[name() = 'other'] -> 1: other#4
+*[local-name() = 'group'] -> 1: group
+//*[name(..) = 'group'] -> 1: item#5
+//*[local-name(.) = 'sub'] -> 1: sub
+*[namespace-uri() = ''] -> 6: item#1 item#2 item#3 other#4 group item#10
+//@*[name() = 'kind'][1] -> 5: @kind=x @kind=y @kind=x @kind=y @kind=z
+item[string(@n) = '2'] -> 1: item#2
+item[string() = 'three'] -> 1: item#3
+item[string-length() = 3] -> 2: item#1 item#10
+item[string-length(@kind) = 1][3] -> 1: item#3
+item[concat(@n, '-', @kind) = '3-x'] -> 1: item#3
+item[starts-with(., 't')] -> 3: item#2 item#3 item#10
+item[contains(., 'e')] -> 4: item#1 item#2 item#3 item#10
+item[contains(@kind, '')][1] -> 1: item#1
+item[substring-before(., 'e') = 'on'] -> 1: item#1
+item[substring-after(., 'h') = 'ree'] -> 1: item#3
+item[substring(., 2) = 'wodeep'] -> 1: item#2
+item[substring(., 2, 2) = 'hr'] -> 1: item#3
+item[substring(., 0, 3) = 'te'] -> 1: item#10
+item[substring(., -1) = 'ten'] -> 1: item#10
+item[substring('12345', 1.5, 2.6) = '234'][1] -> 1: item#1
+item[substring('12345', 0 div 0) = ''][1] -> 1: item#1
+other[normalize-space() = '4'] -> 1: other#4
+other[. = ' 4 '] -> 1: other#4
+other[normalize-space('  a   b  ') = 'a b'] -> 1: other#4
+item[translate(., 'one', 'ONE') = 'ONE'] -> 1: item#1
+item[translate(., 'te', 'T') = 'Tn'] -> 1: item#10
+item[boolean(sub)] -> 1: item#2
+item[not(sub)][last()] -> 1: item#10
+item[true()][1] -> 1: item#1
+item[false()] -> 0: 
+item[boolean('')] -> 0: 
+item[boolean('x')][1] -> 1: item#1
+item[boolean(0)] -> 0: 
+item[boolean(-1)][1] -> 1: item#1
+item[lang('en')] -> 1: item#10
+item[lang('en-us')] -> 1: item#10
+item[lang('de')] -> 0: 
+item[lang('e')] -> 0: 
+item[@kind = ../other/@n] -> 0: 
+item[@n = ../*/@n][last()] -> 1: item#10
+item[@n != ../item/@n][1] -> 1: item#1
+item[@n < ../other/@n] -> 3: item#1 item#2 item#3
+item[../item/@n > 9][1] -> 1: item#1
+item[@kind = true()][1] -> 1: item#1
+item[@missing = false()][1] -> 1: item#1
+item[@missing != 'x'] -> 0: 
+item[not(@missing = 'x')][1] -> 1: item#1
+item[. = 'one' or . = 'ten'] -> 2: item#1 item#10
+item['one' = .] -> 1: item#1
+item[3 = @n] -> 1: item#3
+item[@n = '3'] -> 1: item#3
+item[@n = 3.0] -> 1: item#3
+item[@n = '3.0'] -> 0: 
+item[1 < 2 and 2 < 3][1] -> 1: item#1
+item[1 = 1 = 1][1] -> 1: item#1
+item[3 > 2 > 1] -> 0: 
+item[(1 = 1) = true()][1] -> 1: item#1
+item['a' < 'b'] -> 0: 
+item['2' > '1'][1] -> 1: item#1
+item[1 or unknown-element][1] -> 1: item#1
+item[div = 1] -> 0: 
+item[@n mod 2 = 1 and @kind = 'x'] -> 2: item#1 item#3
+*[self::item or self::other][last()] -> 1: item#10
+item[(@kind = 'x' or @kind = 'y') and @n > 1] -> 2: item#2 item#3
+item[@kind = 'x' or @kind = 'y' and @n > 1] -> 3: item#1 item#2 item#3
+item[count(. | ../item[1]) = 1] -> 1: item#1
+item[count(following-sibling::item) = 2] -> 1: item#2
+item[preceding-sibling::*[1]/@kind = 'y'] -> 1: item#3
+item[string(following-sibling::*) = ' 4 '] -> 1: item#3
+//item[ancestor::group] -> 1: item#5
+//*[not(*)][not(text())] -> 0: 
+//*[text() and *] -> 1: item#2
+//text()[. = 'deep'] -> 1: Text:'deep'
+//text()[contains(., 'e')][string-length() > 3] -> 3: Text:'deep' Text:'three' Text:'five'
+//comment()[. = 'note'] -> 1: Comment:'note'
+//processing-instruction()[name() = 'pi'] -> 1: ProcessingInstruction:'data'
+//node()[not(self::*)][not(self::text())] -> 2: Comment:'note' ProcessingInstruction:'data'
+id('none') -> 0: 
+item[lang('')] -> 3: item#1 item#2 item#3
+item[string(round(-0.4)) = '-0'][1] -> 1: item#1
+item[string(-0) = '-0'][1] -> 1: item#1
+item[string(0 - 0) = '0'][1] -> 1: item#1
+item[number('Infinity') > 1][1] -> 1: item#1
+item[number(' -0 ') = 0][1] -> 1: item#1
+--item -> 4: item#1 item#2 item#3 item#10
+item[- - 3 = 3][1] -> 1: item#1
+item[string(1 div 3) = '0.3333333333333333'][1] -> 1: item#1
+item[string(1 div 0) = 'Infinity'][1] -> 1: item#1
+item[string(0 div 0) = 'NaN'][1] -> 1: item#1
+item[string(12345678901234567890) = '1.2345678901234567E+19'][1] -> 1: item#1
+item[string(0.000001) = '1E-06'][1] -> 1: item#1
+item[string(-2.50) = '-2.5'][1] -> 1: item#1
+item[string(100 div 3) = '33.333333333333336'][1] -> 1: item#1
+-- xpath namespaces
+manager: urn:books http://www.w3.org/XML/1998/namespace '' True meta True True False ''
+scope: urn:shadow urn:inner True False True
+popped: True urn:books True False
+xml prefix: ArgumentException
+//book -> 0: 
+//b:book -> 2: book#b1 book#b2
+/b:library/b:book/b:title -> 2: title title
+//b:*[@id] -> 3: book#b1 book#b2 magazine#m1
+//meta:* -> 1: m:note
+//other:* -> 0: 
+//b:book/@meta:rating -> 1: @m:rating=5
+//@meta:* -> 1: @m:rating=5
+//b:book[@meta:rating] -> 1: book#b1
+//*[@year=2005] -> 2: book#b2 magazine#m1
+//b:book[b:author='Cid']/b:title -> 1: title
+//b:book[b:price > 10]/@id -> 1: @id=b1
+//b:*[b:price < 10] -> 2: book#b2 magazine#m1
+//*[local-name()='note'] -> 1: m:note
+//*[namespace-uri()='urn:meta'] -> 1: m:note
+//*[name()='m:note'] -> 1: m:note
+//b:book[count(b:author) = 2] -> 1: book#b2
+//b:title/text() -> 3: Text:'The <First> Book' Text:'Second' Text:'Monthly'
+/b:library/@name -> 1: @name=City & County
+/b:library/@* -> 1: @name=City & County
+//b:empty | //b:open -> 2: empty open
+//comment() -> 1: Comment:' a library '
+/processing-instruction('layout') -> 1: ProcessingInstruction:'wide'
+/node() -> 3: Comment:' a library ' ProcessingInstruction:'wide' library
+//b:magazine/*[last()] -> 1: open
+sum(//b:price) -> XPathException
+//b:book[last()]/meta:note/text() -> 1: CDATA:'1 < 2 && 3 > 2'
+//b:book[b:title = 'The <First> Book']/@year -> 1: @year=1999
+//*[string-length(namespace-uri()) = 0] -> 0: 
+//@*[namespace-uri() != ''] -> 1: @m:rating=5
+//none:book -> XPathException
+//b:book -> XPathException
+b:book[2]/b:author[2] -> 1: author
+-- changes
+created: <root /> True parent null: True owner: True
+<?xml version="1.0" encoding="utf-8"?><!-- made by hand --><root><zero /><first id="one" note="a &quot;quoted&quot; &lt;value&gt; &amp; more" /><?target some data?><second>a<![CDATA[<b>]]>c</second><third>text &amp; &lt;more&gt;</third></root>
+second: 3 'a<b>c' a<![CDATA[<b>]]>c 2 one
+<p:spaced xmlns:p="urn:p" p:flag="yes" plain="no"><p:child /><free /></p:spaced>
+spaced: p:spaced spaced p urn:p yes yes False urn:p '' p:flag
+removed: <second>a<![CDATA[<b>]]>c</second> parent null: True next null: True
+replaced: <third>text &amp; &lt;more&gt;</third> 5
+attributes: <first id="one" /> 1
+inner xml: <first id="one"><a x="1">text<b /></a><!--c-->tail</first> 3 1
+inner text: <first id="one">plain</first> 1
+emptied: <first id="one" />
+child removed: <first id="one"></first> False
+remove all: <first></first> False
+moved: first zero 4 3
+shallow: <p:spaced xmlns:p="urn:p" p:flag="yes" plain="no"></p:spaced>
+deep: <p:spaced xmlns:p="urn:p" p:flag="yes" plain="no"><p:child /><free /><zero /></p:spaced> True True
+imported: <o><p:spaced xmlns:p="urn:p" p:flag="yes" plain="no"><p:child /><free /><zero /></p:spaced></o> True
+document copy: True <?xml version="1.0" encoding="utf-8"?><!-- made by hand --><root><first /><?target some data?><replacement /><p:spaced xmlns:p="urn:p" p:flag="yes" plain="no"><p:child /><free /><zero /></p:spaced></root>
+text: '<< world' 8 wor &lt;&lt; world
+second root: InvalidOperationException
+text in document: InvalidOperationException
+other document: ArgumentException
+child of itself: ArgumentException
+child of text: InvalidOperationException
+remove a stranger: ArgumentException
+insert before a stranger: ArgumentException
+attribute of two: no exception
+empty name: ArgumentException
+version: ArgumentException
+value of an element: InvalidOperationException
+<?xml version="1.0" encoding="utf-8"?><!-- made by hand --><root><first p:flag="yes" xmlns:p="urn:p"></first><?target some data?><replacement /><p:spaced xmlns:p="urn:p" plain="no"><p:child /><free /><zero /></p:spaced></root>
+-- writer
+<root a="1 &lt; 2 &amp; &quot;q&quot; 'a' &gt;	tab&#xA;line"><text>a &lt; b &amp; c &gt; d "q" 'a'</text><none /><null /><full></full><short /><mixed>one <b>two</b> three</mixed><!-- a comment --><![CDATA[1 < 2]]><?pi data?><raw/>&#xE9;  42true</root>
+- indented
+<?xml version="1.0" encoding="utf-16"?>
+<!--top-->
+<root a="1">
+  <list>
+    <item>one</item>
+    <item>two</item>
+    <item />
+    <item>
+    </item>
+  </list>
+  <mixed>text<in><deep>x</deep></in></mixed>
+  <after><![CDATA[data]]><x>y</x></after>
+  <!--in root-->
+  <?pi ?>
+</root>
+<!--end-->
+- other indentation
+'<?xml version='1.0' encoding='utf-16' standalone='yes'?>\n<a q='it&apos;s "x"'>\n\t<b>\n\t\t<c>d</c>\n\t</b>\n</a>'
+- namespaces
+<root xmlns="urn:default"><same>x</same><p:prefixed p:attr="1" d2p1:attr="2" d2p1:other="3" plain="4" xmlns:d2p1="urn:q" xmlns:p="urn:p"><p:inner>y</p:inner><none xmlns="">z</none></p:prefixed><declared xmlns:d="urn:d" xmlns="urn:changed"><d:child>c</d:child><child>c</child></declared><x:again xmlns:x="urn:p"><x:nested /><x:shadow xmlns:x="urn:other"><deep xmlns="urn:p" /></x:shadow></x:again></root>
+prefix: (null)
+prefix: 'k'
+<a xmlns:k="urn:k"><k:b /></a>
+- states
+state: Start
+state: Prolog
+state: Element
+state: Attribute
+state: Element
+state: Content
+state: Content
+state: Closed
+<?xml version="1.0" encoding="utf-16"?><a b="v">t</a>
+ !InvalidOperationException (Error)
+<a /> !InvalidOperationException (Error)
+<?xml version="1.0" encoding="utf-16"?><a /> !InvalidOperationException (Error)
+<?xml version="1.0" encoding="utf-16"?> !InvalidOperationException (Error)
+<a !InvalidOperationException (Error)
+<a>t !InvalidOperationException (Error)
+<a /><b />text
+<a><b><c /></b></a>
+lonely="1"
+<a !ArgumentException (Error)
+<a> !ArgumentException (Error)
+< !ArgumentException (Error)
+<!DOCTYPE html>
+<html />
+<!DOCTYPE a PUBLIC "-//PUB" "a.dtd"[<!ELEMENT a EMPTY>]><a />
+-- saving
+<?xml version="1.0" encoding="utf-8"?><!-- a library --><?layout wide?><library xmlns="urn:books" xmlns:m="urn:meta" name="City &amp; County"><book id="b1" m:rating="5" year="1999"><title>The &lt;First&gt; Book</title><author>Ann</author><price>12.50</price></book><book id="b2" year="2005"><title>Second</title><author>Bob</author><author>Cid</author><price>8</price><m:note><![CDATA[1 < 2 && 3 > 2]]></m:note></book><magazine id="m1" year="2005"><title>Monthly</title><price>3.25</price><empty /><open></open></magazine></library>
+- inner of the root
+<title xmlns="urn:books">Monthly</title><price xmlns="urn:books">3.25</price><empty xmlns="urn:books" /><open xmlns="urn:books"></open>
+- save to a text writer
+<?xml version="1.0" encoding="utf-16"?>
+<!-- a library -->
+<?layout wide?>
+<library xmlns="urn:books" xmlns:m="urn:meta" name="City &amp; County">
+  <book id="b1" m:rating="5" year="1999">
+    <title>The &lt;First&gt; Book</title>
+    <author>Ann</author>
+    <price>12.50</price>
+  </book>
+  <book id="b2" year="2005">
+    <title>Second</title>
+    <author>Bob</author>
+    <author>Cid</author>
+    <price>8</price>
+    <m:note><![CDATA[1 < 2 && 3 > 2]]></m:note>
+  </book>
+  <magazine id="m1" year="2005">
+    <title>Monthly</title>
+    <price>3.25</price>
+    <empty />
+    <open>
+    </open>
+  </magazine>
+</library>
+- printable
+<?xml version="1.0" encoding="utf-8"?>
+<!-- a library -->
+<?layout wide?>
+<library xmlns="urn:books" xmlns:m="urn:meta" name="City &amp; County">
+  <book id="b1" m:rating="5" year="1999">
+    <title>The &lt;First&gt; Book</title>
+    <author>Ann</author>
+    <price>12.50</price>
+  </book>
+  <book id="b2" year="2005">
+    <title>Second</title>
+    <author>Bob</author>
+    <author>Cid</author>
+    <price>8</price>
+    <m:note><![CDATA[1 < 2 && 3 > 2]]></m:note>
+  </book>
+  <magazine id="m1" year="2005">
+    <title>Monthly</title>
+    <price>3.25</price>
+    <empty />
+    <open>
+    </open>
+  </magazine>
+</library>
+- save to a stream
+starts: EF BB BF 3C 3F 78 6D 6C, can still write: True
+<?xml version="1.0" encoding="utf-8"?>
+<!-- a library -->
+
+no declaration: starts 3C 61 3E
+<a>
+  <b>\u00E4</b>
+  <c />
+</a>
+utf-16: 0 starts FF FE 3C 00 3F 00
+<?xml version="1.0" encoding="utf-16" standalone="yes"?>
+<a>\u00E4</a>
+loaded again: <?xml version="1.0" encoding="utf-16" standalone="yes"?><a>\u00E4</a> 00E4
+file: starts EF BB BF 3C 3F, ends 65 73 3E
+loaded: <?xml version="1.0" encoding="utf-8"?><files><file name="a" /><file name="b">\u00FC</file></files> 2
+preserved: '<?xml version="1.0" encoding="utf-16"?><a>\n <b />\n</a>'
+-- errors
+'': XmlException at 0,0
+'   ': XmlException at 0,0
+'text': XmlException at 1,1
+'<a>': XmlException at 1,1
+'<a></b>': XmlException at 1,6
+'<a><b></a></b>': XmlException at 1,9
+'<a/><b/>': XmlException at 1,6
+'<a/>text': XmlException at 1,5
+'</a>': XmlException at 1,3
+'<a b="1" b="2"/>': XmlException at 1,10
+'<a b=1/>': XmlException at 1,6
+'<a b/>': XmlException at 1,5
+'<a b="1/>': XmlException at 1,10
+'<a b="<"/>': XmlException at 1,7
+'<a>&unknown;</a>': XmlException at 1,5
+'<a>&#0;</a>': loaded <a>&#x0;</a>
+'<a>&#xZZ;</a>': XmlException at 1,7
+'<a>& </a>': XmlException at 1,5
+'<p:a/>': XmlException at 1,2
+'<a p:b="1"/>': XmlException at 1,4
+'<1a/>': XmlException at 1,2
+'<a><!-- unclosed</a>': XmlException at 1,21
+'<a><![CDATA[unclosed</a>': XmlException at 1,25
+'<a><?pi unclosed</a>': XmlException at 1,21
+' <?xml version="1.0"?><a/>': XmlException at 1,4
+'<?xml version="1.0"?><?xml version="1.0"?><a/>': XmlException at 1,24
+'<?xml version="2.0"?><a/>': XmlException at 1,16
+'<?xml encoding="utf-8"?><a/>': XmlException at 1,7
+'<a/><!DOCTYPE a>': XmlException at 1,5
+'<a\n  b="1"\n  c="2"\n>\n<d>\n</e>\n</a>': XmlException at 6,3
+'<a>\n<b>\n': XmlException at 3,1
+'<a xmlns:p="urn:p"><p:b></p:c></a>': XmlException at 1,27
+'<a><![CDATA[ok]]></a><![CDATA[not ok]]>': XmlException at 1,22
+The 'a' start tag on line 1 position 2 does not match the end tag of 'b'. Line 1, position 6.
+Data at the root level is invalid. Line 1, position 1.
+Data at the root level is invalid. Line 1, position 1.
+There are multiple root elements. Line 1, position 6.
+'b' is a duplicate attribute name. Line 1, position 10.
+Reference to undeclared entity 'unknown'. Line 1, position 5.
+'p' is an undeclared prefix. Line 1, position 2.
+Root element is missing.
+null: ArgumentNullException
+after a failure: 0
+'<a/>': '<a />'
+'<a></a>': '<a></a>'
+'<a />': '<a />'
+'<a\n/>': '<a />'
+'<a b = '1'   c\t="2"/>': '<a b="1" c="2" />'
+'<a>&lt;&gt;&amp;&quot;&apos;</a>': '<a>&lt;&gt;&amp;"'</a>'
+'<a b="&lt;&gt;&amp;&quot;&apos;'"/>': '<a b="&lt;&gt;&amp;&quot;''" />'
+'<a b='"'/>': '<a b="&quot;" />'
+'<_a.b-c:d xmlns:_a.b-c="u"/>': '<_a.b-c:d xmlns:_a.b-c="u" />'
+'<a><!----><!-- - --></a>': '<a><!----><!-- - --></a>'
+'<a><?p?><?q  spaced  ?></a>': '<a><?p ?><?q spaced  ?></a>'
+'<a><![CDATA[]]><![CDATA[]]]]><![CDATA[>]]></a>': '<a><![CDATA[]]><![CDATA[]]]]><![CDATA[>]]></a>'
+'<a xmlns="u"><b xmlns=""><c/></b></a>': '<a xmlns="u"><b xmlns=""><c /></b></a>'
+'<a xmlns:p="u" xmlns:q="u"><p:b q:c="1"/></a>': '<a xmlns:p="u" xmlns:q="u"><p:b q:c="1" /></a>'
+'<?xml version='1.0' standalone='no'?><a/>': '<?xml version="1.0" standalone="no"?><a />'
+'<?xml version="1.0" ?>\n<a/>\n<!-- after -->\n': '<?xml version="1.0"?><a /><!-- after -->'
+'\uFEFF<a/>': XmlException at 1,1
+'<a>]]</a>': '<a>]]</a>'
+'<a>\u00E4\u4E2D</a>': '<a>\u00E4\u4E2D</a>'
+'<\u00E4 \u00F6="1"/>': '<\u00E4 \u00F6="1" />'
+-- upnp
+services: 2
+urn:schemas-upnp-org:service:Layer3Forwarding:1 -> /ctl/L3F ()
+urn:schemas-upnp-org:service:WANIPConnection:1 -> /ctl/IPConn ()
+error: False
+address: 203.0.113.7
+<?xml version="1.0"?>
+<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/">
+  <s:Body>
+    <u:GetExternalIPAddressResponse xmlns:u="urn:schemas-upnp-org:service:WANIPConnection:1">
+      <NewExternalIPAddress>203.0.113.7</NewExternalIPAddress>
+    </u:GetExternalIPAddressResponse>
+  </s:Body>
+</s:Envelope>
+error: 718 ConflictInMappingEntry

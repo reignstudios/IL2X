@@ -126,6 +126,8 @@ static struct il2x_ws_functions
 	int (__stdcall *connect)(il2x_ws_socket socket, const il2x_ws_sockaddr* address, int length);
 	int (__stdcall *send)(il2x_ws_socket socket, const char* buffer, int count, int flags);
 	int (__stdcall *receive)(il2x_ws_socket socket, char* buffer, int count, int flags);
+	int (__stdcall *sendTo)(il2x_ws_socket socket, const char* buffer, int count, int flags, const il2x_ws_sockaddr* address, int length);
+	int (__stdcall *receiveFrom)(il2x_ws_socket socket, char* buffer, int count, int flags, il2x_ws_sockaddr* address, int* length);
 	int (__stdcall *shutdown)(il2x_ws_socket socket, int how);
 	int (__stdcall *localName)(il2x_ws_socket socket, il2x_ws_sockaddr* address, int* length);
 	int (__stdcall *remoteName)(il2x_ws_socket socket, il2x_ws_sockaddr* address, int* length);
@@ -177,6 +179,8 @@ static il2x_i32 il2x_ws_load_library(void)
 		&& il2x_ws_load(library, "connect", &il2x_ws.connect)
 		&& il2x_ws_load(library, "send", &il2x_ws.send)
 		&& il2x_ws_load(library, "recv", &il2x_ws.receive)
+		&& il2x_ws_load(library, "sendto", &il2x_ws.sendTo)
+		&& il2x_ws_load(library, "recvfrom", &il2x_ws.receiveFrom)
 		&& il2x_ws_load(library, "shutdown", &il2x_ws.shutdown)
 		&& il2x_ws_load(library, "getsockname", &il2x_ws.localName)
 		&& il2x_ws_load(library, "getpeername", &il2x_ws.remoteName)
@@ -334,6 +338,9 @@ il2x_i32 il2x_socket_connect(il2x_native_int socket, const il2x_socket_address* 
 	return il2x_ws.connect((il2x_ws_socket)socket, &native, length) == 0 ? 0 : il2x_ws_error();
 }
 
+/* The most bytes that are handed to the system in one call of send. */
+#define IL2X_WS_SEND_PIECE (256L * 1024L)
+
 il2x_i32 il2x_socket_send(il2x_native_int socket, const void* buffer, il2x_i32 count, il2x_i32* sent)
 {
 	il2x_i32 total = 0;
@@ -343,7 +350,15 @@ il2x_i32 il2x_socket_send(il2x_native_int socket, const void* buffer, il2x_i32 c
 
 	do
 	{
-		int step = il2x_ws.send((il2x_ws_socket)socket, (const char*)buffer + total, (int)(count - total), 0);
+		/*
+		 * In pieces: a socket of Windows that does not block takes all of a buffer at once whatever its
+		 * size, when less than its send buffer is waiting. It would keep megabytes in the system, and a
+		 * program that sends a large buffer would be told that all is well when the other side has gone.
+		 */
+		il2x_i32 piece = count - total;
+		int step;
+		if (piece > IL2X_WS_SEND_PIECE) piece = IL2X_WS_SEND_PIECE;
+		step = il2x_ws.send((il2x_ws_socket)socket, (const char*)buffer + total, (int)piece, 0);
 		if (step < 0)
 		{
 			result = il2x_ws_error();
@@ -371,6 +386,41 @@ il2x_i32 il2x_socket_receive(il2x_native_int socket, void* buffer, il2x_i32 coun
 	step = il2x_ws.receive((il2x_ws_socket)socket, (char*)buffer, (int)count, 0);
 	if (step < 0) return il2x_ws_error();
 	*received = (il2x_i32)step;
+	return 0;
+}
+
+il2x_i32 il2x_socket_send_to(il2x_native_int socket, const void* buffer, il2x_i32 count, const il2x_socket_address* address, il2x_i32* sent)
+{
+	il2x_ws_sockaddr native;
+	int length;
+	int step;
+	il2x_i32 result = il2x_ws_start();
+	*sent = 0;
+	if (result != 0) return result;
+
+	length = il2x_ws_to_native(address, &native);
+	if (length == 0) return IL2X_SOCKET_ERROR_FAMILY;
+	step = il2x_ws.sendTo((il2x_ws_socket)socket, (const char*)buffer, (int)count, 0, &native, length);
+	if (step < 0) return il2x_ws_error();
+	*sent = (il2x_i32)step;
+	return 0;
+}
+
+il2x_i32 il2x_socket_receive_from(il2x_native_int socket, void* buffer, il2x_i32 count, il2x_i32* received, il2x_socket_address* remote)
+{
+	il2x_ws_sockaddr native;
+	int length = (int)sizeof(native);
+	int step;
+	il2x_i32 result = il2x_ws_start();
+	*received = 0;
+	memset(remote, 0, sizeof(*remote));
+	if (result != 0) return result;
+
+	memset(&native, 0, sizeof(native));
+	step = il2x_ws.receiveFrom((il2x_ws_socket)socket, (char*)buffer, (int)count, 0, &native, &length);
+	if (step < 0) return il2x_ws_error();
+	*received = (il2x_i32)step;
+	il2x_ws_from_native(&native, remote);
 	return 0;
 }
 
@@ -417,9 +467,62 @@ static il2x_bool il2x_ws_option_known(il2x_i32 level, il2x_i32 name)
 				|| name == IL2X_SOCKET_OPTION_RECEIVE_TIMEOUT || name == IL2X_SOCKET_OPTION_ERROR
 				|| name == IL2X_SOCKET_OPTION_TYPE || name == IL2X_SOCKET_OPTION_EXCLUSIVE);
 		case IL2X_SOCKET_LEVEL_TCP: return (il2x_bool)(name == IL2X_SOCKET_OPTION_TCP_NO_DELAY);
-		case IL2X_SOCKET_LEVEL_IPV6: return (il2x_bool)(name == IL2X_SOCKET_OPTION_IPV6_ONLY);
+		case IL2X_SOCKET_LEVEL_IP:
+			return (il2x_bool)(name == IL2X_SOCKET_OPTION_TTL || name == IL2X_SOCKET_OPTION_MULTICAST_TTL
+				|| name == IL2X_SOCKET_OPTION_MULTICAST_LOOPBACK || name == IL2X_SOCKET_OPTION_DONT_FRAGMENT);
+		case IL2X_SOCKET_LEVEL_IPV6:
+			return (il2x_bool)(name == IL2X_SOCKET_OPTION_IPV6_ONLY || name == IL2X_SOCKET_OPTION_TTL
+				|| name == IL2X_SOCKET_OPTION_MULTICAST_INTERFACE || name == IL2X_SOCKET_OPTION_MULTICAST_TTL
+				|| name == IL2X_SOCKET_OPTION_MULTICAST_LOOPBACK);
 		default: return 0;
 	}
+}
+
+il2x_i32 il2x_socket_set_multicast_interface(il2x_native_int socket, const il2x_u8* address)
+{
+	il2x_i32 result = il2x_ws_start();
+	if (result != 0) return result;
+
+	/* IP_MULTICAST_IF: the address as it is on the network */
+	return il2x_ws.setOption((il2x_ws_socket)socket, IL2X_SOCKET_LEVEL_IP, 9, (const char*)address, 4) == 0 ? 0 : il2x_ws_error();
+}
+
+il2x_i32 il2x_socket_set_membership(il2x_native_int socket, const il2x_socket_address* group, const il2x_u8* interfaceAddress, il2x_u32 interfaceIndex, il2x_bool join)
+{
+	/* IP_ADD_MEMBERSHIP and IP_DROP_MEMBERSHIP, IPV6_ADD_MEMBERSHIP and IPV6_DROP_MEMBERSHIP */
+	int name = join ? 12 : 13;
+	il2x_i32 result = il2x_ws_start();
+	if (result != 0) return result;
+
+	if (group->family == IL2X_SOCKET_FAMILY_IPV4)
+	{
+		/* struct ip_mreq: the address of the group and the one of the interface */
+		il2x_u8 request[8];
+		memcpy(request, group->bytes, 4);
+		memset(request + 4, 0, 4);
+		if (interfaceAddress != 0) memcpy(request + 4, interfaceAddress, 4);
+		else if (interfaceIndex != 0)
+		{
+			/* an address 0.x.x.x is the index of an interface */
+			request[5] = (il2x_u8)((interfaceIndex >> 16) & 0xFF);
+			request[6] = (il2x_u8)((interfaceIndex >> 8) & 0xFF);
+			request[7] = (il2x_u8)(interfaceIndex & 0xFF);
+		}
+		return il2x_ws.setOption((il2x_ws_socket)socket, IL2X_SOCKET_LEVEL_IP, name, (const char*)request, (int)sizeof(request)) == 0 ? 0 : il2x_ws_error();
+	}
+	if (group->family == IL2X_SOCKET_FAMILY_IPV6)
+	{
+		/* struct ipv6_mreq */
+		struct
+		{
+			il2x_u8 address[16];
+			il2x_u32 index;
+		} request;
+		memcpy(request.address, group->bytes, 16);
+		request.index = interfaceIndex;
+		return il2x_ws.setOption((il2x_ws_socket)socket, IL2X_SOCKET_LEVEL_IPV6, name, (const char*)&request, (int)sizeof(request)) == 0 ? 0 : il2x_ws_error();
+	}
+	return IL2X_SOCKET_ERROR_FAMILY;
 }
 
 il2x_i32 il2x_socket_set_option(il2x_native_int socket, il2x_i32 level, il2x_i32 name, il2x_i32 value)
@@ -653,6 +756,26 @@ il2x_i32 il2x_socket_host_name(char* buffer, il2x_i32 capacity)
 #if defined(__APPLE__) && !defined(SO_NOSIGPIPE)
 #define SO_NOSIGPIPE 0x1022
 #endif
+#endif
+
+/*
+ * The multicast options of IPv4 are not part of POSIX, and macOS hides them in strict ISO C mode. They have
+ * the numbers of BSD there.
+ */
+#if defined(__APPLE__) && !defined(IP_MULTICAST_IF)
+#define IP_MULTICAST_IF 9
+#define IP_MULTICAST_TTL 10
+#define IP_MULTICAST_LOOP 11
+#define IP_ADD_MEMBERSHIP 12
+#define IP_DROP_MEMBERSHIP 13
+#endif
+
+/* the names of POSIX and the older ones */
+#if !defined(IPV6_JOIN_GROUP) && defined(IPV6_ADD_MEMBERSHIP)
+#define IPV6_JOIN_GROUP IPV6_ADD_MEMBERSHIP
+#endif
+#if !defined(IPV6_LEAVE_GROUP) && defined(IPV6_DROP_MEMBERSHIP)
+#define IPV6_LEAVE_GROUP IPV6_DROP_MEMBERSHIP
 #endif
 
 typedef union il2x_posix_sockaddr
@@ -937,6 +1060,47 @@ il2x_i32 il2x_socket_receive(il2x_native_int socketHandle, void* buffer, il2x_i3
 	return 0;
 }
 
+il2x_i32 il2x_socket_send_to(il2x_native_int socketHandle, const void* buffer, il2x_i32 count, const il2x_socket_address* address, il2x_i32* sent)
+{
+	il2x_posix_sockaddr native;
+	long step;
+	socklen_t length = il2x_posix_to_native(address, &native);
+	*sent = 0;
+	if (length == 0) return IL2X_SOCKET_ERROR_FAMILY;
+
+	do
+	{
+		step = (long)sendto((int)socketHandle, buffer, (size_t)count, IL2X_SOCKET_SEND_FLAGS, &native.any, length);
+	}
+	while (step < 0 && errno == EINTR);
+	if (step < 0) return il2x_socket_last_error();
+
+	*sent = (il2x_i32)step;
+	return 0;
+}
+
+il2x_i32 il2x_socket_receive_from(il2x_native_int socketHandle, void* buffer, il2x_i32 count, il2x_i32* received, il2x_socket_address* remote)
+{
+	il2x_posix_sockaddr native;
+	socklen_t length;
+	long step;
+	*received = 0;
+	memset(remote, 0, sizeof(*remote));
+
+	do
+	{
+		length = (socklen_t)sizeof(native);
+		memset(&native, 0, sizeof(native));
+		step = (long)recvfrom((int)socketHandle, buffer, (size_t)count, 0, &native.any, &length);
+	}
+	while (step < 0 && errno == EINTR);
+	if (step < 0) return il2x_socket_last_error();
+
+	*received = (il2x_i32)step;
+	il2x_posix_from_native(&native.any, remote);
+	return 0;
+}
+
 il2x_i32 il2x_socket_shutdown(il2x_native_int socketHandle, il2x_i32 how)
 {
 	int nativeHow = how == 0 ? SHUT_RD : (how == 1 ? SHUT_WR : SHUT_RDWR);
@@ -965,6 +1129,7 @@ il2x_i32 il2x_socket_remote_address(il2x_native_int socketHandle, il2x_socket_ad
 #define IL2X_POSIX_OPTION_INT     1
 #define IL2X_POSIX_OPTION_TIMEOUT 2 /* a struct timeval */
 #define IL2X_POSIX_OPTION_ERROR   3 /* an error number */
+#define IL2X_POSIX_OPTION_BYTE    4 /* an unsigned char: the multicast options of IPv4 on the systems that come from BSD */
 
 static int il2x_posix_option(il2x_i32 level, il2x_i32 name, int* nativeLevel, int* nativeName)
 {
@@ -991,11 +1156,38 @@ static int il2x_posix_option(il2x_i32 level, il2x_i32 name, int* nativeLevel, in
 		*nativeName = TCP_NODELAY;
 		return IL2X_POSIX_OPTION_INT;
 	}
-	if (level == IL2X_SOCKET_LEVEL_IPV6 && name == IL2X_SOCKET_OPTION_IPV6_ONLY)
+	if (level == IL2X_SOCKET_LEVEL_IPV6)
 	{
 		*nativeLevel = IPPROTO_IPV6;
-		*nativeName = IPV6_V6ONLY;
-		return IL2X_POSIX_OPTION_INT;
+		switch (name)
+		{
+			case IL2X_SOCKET_OPTION_IPV6_ONLY: *nativeName = IPV6_V6ONLY; return IL2X_POSIX_OPTION_INT;
+			case IL2X_SOCKET_OPTION_TTL: *nativeName = IPV6_UNICAST_HOPS; return IL2X_POSIX_OPTION_INT;
+			case IL2X_SOCKET_OPTION_MULTICAST_INTERFACE: *nativeName = IPV6_MULTICAST_IF; return IL2X_POSIX_OPTION_INT;
+			case IL2X_SOCKET_OPTION_MULTICAST_TTL: *nativeName = IPV6_MULTICAST_HOPS; return IL2X_POSIX_OPTION_INT;
+			case IL2X_SOCKET_OPTION_MULTICAST_LOOPBACK: *nativeName = IPV6_MULTICAST_LOOP; return IL2X_POSIX_OPTION_INT;
+			default: return 0;
+		}
+	}
+	if (level == IL2X_SOCKET_LEVEL_IP)
+	{
+		*nativeLevel = IPPROTO_IP;
+		switch (name)
+		{
+#if defined(IP_TTL)
+			case IL2X_SOCKET_OPTION_TTL: *nativeName = IP_TTL; return IL2X_POSIX_OPTION_INT;
+#endif
+#if defined(IP_MULTICAST_TTL)
+			case IL2X_SOCKET_OPTION_MULTICAST_TTL: *nativeName = IP_MULTICAST_TTL; return IL2X_POSIX_OPTION_BYTE;
+#endif
+#if defined(IP_MULTICAST_LOOP)
+			case IL2X_SOCKET_OPTION_MULTICAST_LOOPBACK: *nativeName = IP_MULTICAST_LOOP; return IL2X_POSIX_OPTION_BYTE;
+#endif
+#if defined(IP_DONTFRAG)
+			case IL2X_SOCKET_OPTION_DONT_FRAGMENT: *nativeName = IP_DONTFRAG; return IL2X_POSIX_OPTION_INT;
+#endif
+			default: return 0;
+		}
 	}
 	return 0;
 }
@@ -1010,6 +1202,11 @@ il2x_i32 il2x_socket_set_option(il2x_native_int socketHandle, il2x_i32 level, il
 	if (kind == IL2X_POSIX_OPTION_INT)
 	{
 		int nativeValue = (int)value;
+		result = setsockopt((int)socketHandle, nativeLevel, nativeName, &nativeValue, (socklen_t)sizeof(nativeValue));
+	}
+	else if (kind == IL2X_POSIX_OPTION_BYTE)
+	{
+		unsigned char nativeValue = (unsigned char)(value < 0 ? 0 : (value > 255 ? 255 : value));
 		result = setsockopt((int)socketHandle, nativeLevel, nativeName, &nativeValue, (socklen_t)sizeof(nativeValue));
 	}
 	else if (kind == IL2X_POSIX_OPTION_TIMEOUT)
@@ -1045,6 +1242,20 @@ il2x_i32 il2x_socket_get_option(il2x_native_int socketHandle, il2x_i32 level, il
 		else *value = (il2x_i32)nativeValue;
 		return 0;
 	}
+	if (kind == IL2X_POSIX_OPTION_BYTE)
+	{
+		/* some systems store one byte, others an int */
+		union
+		{
+			int number;
+			unsigned char byte;
+		} nativeValue;
+		socklen_t length = (socklen_t)sizeof(nativeValue);
+		nativeValue.number = 0;
+		if (getsockopt((int)socketHandle, nativeLevel, nativeName, &nativeValue, &length) != 0) return il2x_socket_last_error();
+		*value = length == (socklen_t)sizeof(nativeValue.byte) ? (il2x_i32)nativeValue.byte : (il2x_i32)nativeValue.number;
+		return 0;
+	}
 	if (kind == IL2X_POSIX_OPTION_TIMEOUT)
 	{
 		struct timeval timeout;
@@ -1056,6 +1267,59 @@ il2x_i32 il2x_socket_get_option(il2x_native_int socketHandle, il2x_i32 level, il
 		return 0;
 	}
 	return IL2X_SOCKET_ERROR_PROTOCOL_OPTION;
+}
+
+il2x_i32 il2x_socket_set_multicast_interface(il2x_native_int socketHandle, const il2x_u8* address)
+{
+#if defined(IP_MULTICAST_IF)
+	/* a struct in_addr: the address as it is on the network */
+	struct in_addr native;
+	memcpy(&native, address, 4);
+	return setsockopt((int)socketHandle, IPPROTO_IP, IP_MULTICAST_IF, &native, (socklen_t)sizeof(native)) == 0 ? 0 : il2x_socket_last_error();
+#else
+	(void)socketHandle;
+	(void)address;
+	return IL2X_SOCKET_ERROR_PROTOCOL_OPTION;
+#endif
+}
+
+il2x_i32 il2x_socket_set_membership(il2x_native_int socketHandle, const il2x_socket_address* group, const il2x_u8* interfaceAddress, il2x_u32 interfaceIndex, il2x_bool join)
+{
+	if (group->family == IL2X_SOCKET_FAMILY_IPV4)
+	{
+#if defined(IP_ADD_MEMBERSHIP) && defined(IP_DROP_MEMBERSHIP)
+		/*
+		 * struct ip_mreq, which strict ISO C mode hides on some systems: the address of the group and the
+		 * one of the interface. An interface cannot be given by its index here; the system chooses then.
+		 */
+		struct in_addr request[2];
+		memcpy(&request[0], group->bytes, 4);
+		memset(&request[1], 0, sizeof(request[1]));
+		if (interfaceAddress != 0) memcpy(&request[1], interfaceAddress, 4);
+		return setsockopt((int)socketHandle, IPPROTO_IP, join ? IP_ADD_MEMBERSHIP : IP_DROP_MEMBERSHIP, request, (socklen_t)sizeof(request)) == 0 ? 0 : il2x_socket_last_error();
+#else
+		(void)socketHandle;
+		(void)interfaceAddress;
+		(void)join;
+		return IL2X_SOCKET_ERROR_PROTOCOL_OPTION;
+#endif
+	}
+	if (group->family == IL2X_SOCKET_FAMILY_IPV6)
+	{
+#if defined(IPV6_JOIN_GROUP) && defined(IPV6_LEAVE_GROUP)
+		struct ipv6_mreq request;
+		memset(&request, 0, sizeof(request));
+		memcpy(&request.ipv6mr_multiaddr, group->bytes, 16);
+		request.ipv6mr_interface = (unsigned int)interfaceIndex;
+		return setsockopt((int)socketHandle, IPPROTO_IPV6, join ? IPV6_JOIN_GROUP : IPV6_LEAVE_GROUP, &request, (socklen_t)sizeof(request)) == 0 ? 0 : il2x_socket_last_error();
+#else
+		(void)socketHandle;
+		(void)interfaceIndex;
+		(void)join;
+		return IL2X_SOCKET_ERROR_PROTOCOL_OPTION;
+#endif
+	}
+	return IL2X_SOCKET_ERROR_FAMILY;
 }
 
 il2x_i32 il2x_socket_available(il2x_native_int socketHandle, il2x_i32* available)
@@ -1289,10 +1553,47 @@ il2x_i32 il2x_socket_receive(il2x_native_int socket, void* buffer, il2x_i32 coun
 	return IL2X_SOCKET_ERROR_NOT_SUPPORTED;
 }
 
+il2x_i32 il2x_socket_send_to(il2x_native_int socket, const void* buffer, il2x_i32 count, const il2x_socket_address* address, il2x_i32* sent)
+{
+	(void)socket;
+	(void)buffer;
+	(void)count;
+	(void)address;
+	*sent = 0;
+	return IL2X_SOCKET_ERROR_NOT_SUPPORTED;
+}
+
+il2x_i32 il2x_socket_receive_from(il2x_native_int socket, void* buffer, il2x_i32 count, il2x_i32* received, il2x_socket_address* remote)
+{
+	(void)socket;
+	(void)buffer;
+	(void)count;
+	*received = 0;
+	memset(remote, 0, sizeof(*remote));
+	return IL2X_SOCKET_ERROR_NOT_SUPPORTED;
+}
+
 il2x_i32 il2x_socket_shutdown(il2x_native_int socket, il2x_i32 how)
 {
 	(void)socket;
 	(void)how;
+	return IL2X_SOCKET_ERROR_NOT_SUPPORTED;
+}
+
+il2x_i32 il2x_socket_set_multicast_interface(il2x_native_int socket, const il2x_u8* address)
+{
+	(void)socket;
+	(void)address;
+	return IL2X_SOCKET_ERROR_NOT_SUPPORTED;
+}
+
+il2x_i32 il2x_socket_set_membership(il2x_native_int socket, const il2x_socket_address* group, const il2x_u8* interfaceAddress, il2x_u32 interfaceIndex, il2x_bool join)
+{
+	(void)socket;
+	(void)group;
+	(void)interfaceAddress;
+	(void)interfaceIndex;
+	(void)join;
 	return IL2X_SOCKET_ERROR_NOT_SUPPORTED;
 }
 

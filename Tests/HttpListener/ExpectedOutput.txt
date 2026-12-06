@@ -1,0 +1,69 @@
+prefixes: 1, listening: False
+listening: True
+---- HttpClient ----
+string: Hello, World! [name=World][x=a b!ä][null=flag][empty=]
+chunked: 200 OK success=True type=text/plain body=one,two-two,three
+post: 200 chars=20 type=text/plain; charset=utf-8 length=29 body=echo: {"text":"päyload ✓"}
+missing: 404 NotFound success=False body=nothing here
+  Response status code does not indicate success: 404 (Not Found). status=404
+redirect: Hello, Redirected! [name=Redirected]
+headers: 204 reply=from the client twice=second other=False body=0
+large: 300000 bytes, sum 586450704
+error: 500 Custom Failure body=boom
+stream: one,two-two,three
+refused: HttpRequestException, inner SocketException
+---- WebRequest ----
+get: 200 OK length=22 type=text/plain; charset=utf-8 body=Hello, Web! [name=Web]
+post: 200 length=69 chars=63 body=echo: <?xml version="1.0"?><m:Action xmlns:m="urn:test">42</m:Action>
+missing: ProtocolError, The remote server returned an error: (404) Not Found. body=nothing here
+refused: WebException, response null
+---- raw ----
+first: HTTP/1.1 200 OK length=22 body=Hello, Raw! [name=Raw]
+second: HTTP/1.1 200 OK encoding=chunked length=(none)
+  4\r\none,\r\n8\r\ntwo-two,\r\n5\r\nthree\r\n0\r\n\r\n
+third: HTTP/1.1 200 OK length=24 rest=0
+old: HTTP/1.1 200 OK encoding=(none) body=one,two-two,three
+chunks: HTTP/1.1 200 OK body=echo: Hello, world!
+garbage: HTTP/1.1 400 Bad Request
+listening: False
+---- server ----
+GET /app/hello?name=World&x=a+b%21%C3%A4&flag&empty= path=/app/hello version=1.1 local=True body=False
+GET /app/chunked path=/app/chunked version=1.1 local=True body=False
+POST /app/echo path=/app/echo version=1.1 local=True body=True
+  type=application/json; charset=utf-8 length=23 action=(none)
+GET /app/missing path=/app/missing version=1.1 local=True body=False
+GET /app/redirect path=/app/redirect version=1.1 local=True body=False
+GET /app/hello?name=Redirected path=/app/hello version=1.1 local=True body=False
+GET /app/headers path=/app/headers version=1.1 local=True body=False
+GET /app/large path=/app/large version=1.1 local=True body=False
+GET /app/error path=/app/error version=1.1 local=True body=False
+GET /app/chunked path=/app/chunked version=1.1 local=True body=False
+GET /app/hello?name=Web path=/app/hello version=1.1 local=True body=False
+POST /app/echo path=/app/echo version=1.1 local=True body=True
+  type=text/xml; charset="utf-8" length=63 action="urn:test#Action"
+GET /app/missing path=/app/missing version=1.1 local=True body=False
+GET /app/hello?name=Raw path=/app/hello version=1.1 local=True body=False
+GET /app/chunked path=/app/chunked version=1.1 local=True body=False
+HEAD /app/hello?name=Head path=/app/hello version=1.1 local=True body=False
+GET /app/chunked path=/app/chunked version=1.0 local=True body=False
+POST /app/echo path=/app/echo version=1.1 local=True body=True
+  type=text/plain length=-1 action=(none)
+listener stopped
+stopped while waiting: HttpListenerException
+stop: fine
+closed while waiting: ObjectDisposedException
+stop: ObjectDisposedException
+---- header values ----
+'plain': taken, 5 characters
+' trimmed\u0009': taken, 7 characters
+'caf\u00E9': taken, 4 characters
+'tab\u0009here': taken, 8 characters
+'quote\u2019s': ArgumentException for value
+'\u0141\u00F3d\u017A': taken, 4 characters
+'\u0107': ArgumentException for value
+'bell\u0007': ArgumentException for value
+'delete\u007F': ArgumentException for value
+'\u017F': ArgumentException for value
+'line\u000Abreak': ArgumentException for value
+'return\u000Dhere': ArgumentException for value
+'': taken, 0 characters

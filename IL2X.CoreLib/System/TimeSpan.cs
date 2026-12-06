@@ -82,6 +82,32 @@ namespace System
 		public static TimeSpan FromMilliseconds(double value) => Interval(value, TicksPerMillisecond);
 		public static TimeSpan FromMicroseconds(double value) => Interval(value, TicksPerMicrosecond);
 
+		// The overloads for whole numbers (.NET 9), which are exact; the C# compiler prefers them for integers.
+		public static TimeSpan FromDays(int days) => FromUnits(days, 0, 0, 0, 0, 0);
+		public static TimeSpan FromDays(int days, int hours = 0, long minutes = 0, long seconds = 0, long milliseconds = 0, long microseconds = 0) => FromUnits(days, hours, minutes, seconds, milliseconds, microseconds);
+		public static TimeSpan FromHours(int hours) => FromUnits(0, hours, 0, 0, 0, 0);
+		public static TimeSpan FromHours(int hours, long minutes = 0, long seconds = 0, long milliseconds = 0, long microseconds = 0) => FromUnits(0, hours, minutes, seconds, milliseconds, microseconds);
+		public static TimeSpan FromMinutes(long minutes) => FromUnits(0, 0, minutes, 0, 0, 0);
+		public static TimeSpan FromMinutes(long minutes, long seconds = 0, long milliseconds = 0, long microseconds = 0) => FromUnits(0, 0, minutes, seconds, milliseconds, microseconds);
+		public static TimeSpan FromSeconds(long seconds) => FromUnits(0, 0, 0, seconds, 0, 0);
+		public static TimeSpan FromSeconds(long seconds, long milliseconds = 0, long microseconds = 0) => FromUnits(0, 0, 0, seconds, milliseconds, microseconds);
+		public static TimeSpan FromMilliseconds(long milliseconds, long microseconds = 0) => FromUnits(0, 0, 0, 0, milliseconds, microseconds);
+		public static TimeSpan FromMicroseconds(long microseconds) => FromUnits(0, 0, 0, 0, 0, microseconds);
+
+		private static TimeSpan FromUnits(long days, long hours, long minutes, long seconds, long milliseconds, long microseconds)
+		{
+			try
+			{
+				long ticks = checked(days * TicksPerDay + hours * TicksPerHour + minutes * TicksPerMinute + seconds * TicksPerSecond
+					+ milliseconds * TicksPerMillisecond + microseconds * TicksPerMicrosecond);
+				return new TimeSpan(ticks);
+			}
+			catch (OverflowException)
+			{
+				throw new ArgumentOutOfRangeException(null, "TimeSpan overflowed because the duration is too long.");
+			}
+		}
+
 		private static TimeSpan Interval(double value, double scale)
 		{
 			if (double.IsNaN(value)) throw new ArgumentException("TimeSpan does not accept floating point Not-a-Number values.");

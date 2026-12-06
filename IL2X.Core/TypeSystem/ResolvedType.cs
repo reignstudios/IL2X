@@ -258,6 +258,32 @@ public sealed class ResolvedType
 		}
 	}
 
+	/// <summary>
+	/// The number of elements of an inline array ([InlineArray(N)]: a struct whose one field is there N times,
+	/// one after the other), or 0 for every other type.
+	/// </summary>
+	public int InlineArrayLength
+	{
+		get
+		{
+			if (inlineArrayLength < 0)
+			{
+				inlineArrayLength = 0;
+				if (Kind == ResolvedTypeKind.Struct && Definition is { HasCustomAttributes: true })
+				{
+					foreach (var attribute in Definition.CustomAttributes)
+					{
+						if (attribute.AttributeType.FullName != "System.Runtime.CompilerServices.InlineArrayAttribute" || attribute.ConstructorArguments.Count != 1) continue;
+						inlineArrayLength = Math.Max(Convert.ToInt32(attribute.ConstructorArguments[0].Value), 0);
+					}
+				}
+			}
+			return inlineArrayLength;
+		}
+	}
+
+	private int inlineArrayLength = -1;
+
 	// ---- members ----
 
 	/// <summary>Declared fields. Primitives and enums only list their static fields: their value is the type itself.</summary>

@@ -398,6 +398,9 @@ namespace System.Text
 			return AppendFormatCore(null, format, args);
 		}
 
+		public StringBuilder AppendFormat(string format, params ReadOnlySpan<object?> args) => AppendFormatCore(null, format, args.ToArray());
+		public StringBuilder AppendFormat(IFormatProvider? provider, string format, params ReadOnlySpan<object?> args) => AppendFormatCore(provider, format, args.ToArray());
+
 		public StringBuilder AppendFormat(IFormatProvider? provider, string format, object? arg0) => AppendFormatCore(provider, format, new object?[] { arg0 });
 		public StringBuilder AppendFormat(IFormatProvider? provider, string format, object? arg0, object? arg1) => AppendFormatCore(provider, format, new object?[] { arg0, arg1 });
 		public StringBuilder AppendFormat(IFormatProvider? provider, string format, object? arg0, object? arg1, object? arg2) => AppendFormatCore(provider, format, new object?[] { arg0, arg1, arg2 });

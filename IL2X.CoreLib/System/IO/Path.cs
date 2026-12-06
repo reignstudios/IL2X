@@ -3,7 +3,8 @@ using IL2X.Runtime;
 namespace System.IO
 {
 	/// <summary>
-	/// Operations on strings that hold the path of a file or directory. Nothing here touches the file system.
+	/// Operations on strings that hold the path of a file or directory. Nothing here touches the file system;
+	/// GetFullPath asks for the current directory when a path is relative, and Exists asks for the path.
 	///
 	/// The rules are those of the system the program was compiled for, like in .NET: on Windows both '\' and
 	/// '/' separate directories, paths can start with a drive ("C:"), a server and share ("\\server\share") or
@@ -11,8 +12,9 @@ namespace System.IO
 	/// when it starts with it.
 	///
 	/// Deviations from .NET:
-	/// - What needs the system is missing: GetFullPath, GetRelativePath, GetTempPath, GetTempFileName,
-	///   GetRandomFileName and Exists.
+	/// - GetFullPath does not know the current directories of drives other than the current one ("D:x" is
+	///   taken as "D:\x" then), and leaves spaces and periods at the end of names alone.
+	/// - GetRelativePath, GetTempPath, GetTempFileName and GetRandomFileName are missing.
 	/// - Of the overloads for spans only GetFileName, GetExtension, GetFileNameWithoutExtension, GetDirectoryName,
 	///   HasExtension, IsPathRooted, EndsInDirectorySeparator and Join exist; TryJoin is missing.
 	/// </summary>
@@ -384,6 +386,119 @@ namespace System.IO
 
 			if (IsDirectorySeparator(first[first.Length - 1]) || IsDirectorySeparator(second[0])) return first + second;
 			return first + (s_windows ? "\\" : "/") + second;
+		}
+
+		// ---- full paths ----
+
+		/// <summary>
+		/// The path from its root, without "." and ".." in it: a relative path continues the current directory.
+		/// On Windows every separator becomes '\'.
+		/// </summary>
+		public static string GetFullPath(string path)
+		{
+			if (path == null) throw new ArgumentNullException("path");
+			if (IsEffectivelyEmpty(path.AsSpan())) throw new ArgumentException("The path is empty.", "path");
+			if (path.IndexOf('\0') >= 0) throw new ArgumentException("Null character in path.", "path");
+
+			// "\\?\": taken as it is
+			if (s_windows && IsExtended(path.AsSpan())) return path;
+
+			if (!IsPathFullyQualified(path))
+			{
+				string current = FileSystem.CurrentDirectory;
+				if (s_windows && path.Length >= 1 && IsDirectorySeparator(path[0]))
+				{
+					// "\x": from the root of the current drive
+					path = JoinTwo(GetPathRoot(current) ?? string.Empty, path.Substring(1));
+				}
+				else if (s_windows && path.Length >= 2 && path[1] == ':')
+				{
+					// "C:x": from the current directory of the drive, which is only known for the current drive
+					bool sameDrive = current.Length >= 2 && current[1] == ':' && char.ToUpperInvariant(current[0]) == char.ToUpperInvariant(path[0]);
+					path = JoinTwo(sameDrive ? current : path.Substring(0, 2) + "\\", path.Substring(2));
+				}
+				else
+				{
+					path = JoinTwo(current, path);
+				}
+			}
+			return RemoveRelativeSegments(path);
+		}
+
+		/// <summary>The path from a base path when it is relative; basePath has to be fully qualified.</summary>
+		public static string GetFullPath(string path, string basePath)
+		{
+			if (path == null) throw new ArgumentNullException("path");
+			if (basePath == null) throw new ArgumentNullException("basePath");
+			if (!IsPathFullyQualified(basePath)) throw new ArgumentException("Basepath argument is not fully qualified.", "basePath");
+			if (path.IndexOf('\0') >= 0 || basePath.IndexOf('\0') >= 0) throw new ArgumentException("Null character in path.");
+
+			if (IsPathFullyQualified(path)) return GetFullPath(path);
+			if (path.Length == 0) return RemoveRelativeSegments(basePath);
+
+			if (s_windows && IsDirectorySeparator(path[0])) return RemoveRelativeSegments(JoinTwo(GetPathRoot(basePath) ?? string.Empty, path.Substring(1)));
+			if (s_windows && path.Length >= 2 && path[1] == ':')
+			{
+				bool sameDrive = basePath.Length >= 2 && basePath[1] == ':' && char.ToUpperInvariant(basePath[0]) == char.ToUpperInvariant(path[0]);
+				return RemoveRelativeSegments(JoinTwo(sameDrive ? basePath : path.Substring(0, 2) + "\\", path.Substring(2)));
+			}
+			return RemoveRelativeSegments(JoinTwo(basePath, path));
+		}
+
+		/// <summary>Whether a file or directory is at the path.</summary>
+		public static bool Exists(string? path)
+		{
+			if (string.IsNullOrEmpty(path) || path!.IndexOf('\0') >= 0) return false;
+			return FileSystem.GetInfo(path, out _) == IL2X.Runtime.FileStatus.Ok;
+		}
+
+		/// <summary>A rooted path without "." and ".." segments and without runs of separators; ".." at the root stays at the root.</summary>
+		private static string RemoveRelativeSegments(string path)
+		{
+			int rootLength = GetRootLength(path.AsSpan());
+			char separator = s_windows ? '\\' : '/';
+
+			char[] result = new char[path.Length + 1];
+			int used = 0;
+			for (int i = 0; i != rootLength; ++i) result[used++] = IsDirectorySeparator(path[i]) ? separator : path[i];
+
+			// a root like "\\server\share" has no separator at its end
+			if (rootLength != 0 && rootLength < path.Length && !IsDirectorySeparator(path[rootLength - 1]) && IsDirectorySeparator(path[rootLength]))
+			{
+				result[used++] = separator;
+			}
+			int rootEnd = used;
+
+			int index = rootLength;
+			while (index < path.Length)
+			{
+				// one segment
+				while (index < path.Length && IsDirectorySeparator(path[index])) ++index;
+				int start = index;
+				while (index < path.Length && !IsDirectorySeparator(path[index])) ++index;
+				int length = index - start;
+				if (length == 0) break;
+
+				if (length == 1 && path[start] == '.') continue;
+				if (length == 2 && path[start] == '.' && path[start + 1] == '.')
+				{
+					// back to the separator in front of the last segment
+					if (used > rootEnd)
+					{
+						--used;
+						while (used > rootEnd && result[used - 1] != separator) --used;
+						if (used > rootEnd) --used;
+					}
+					continue;
+				}
+
+				if (used > rootEnd || (used != 0 && result[used - 1] != separator)) result[used++] = separator;
+				for (int i = 0; i != length; ++i) result[used++] = path[start + i];
+			}
+
+			// a separator at the end of the path stays there
+			if (path.Length > rootLength && IsDirectorySeparator(path[path.Length - 1]) && used > rootEnd) result[used++] = separator;
+			return new string(result, 0, used);
 		}
 
 		// ---- the rules of the system ----

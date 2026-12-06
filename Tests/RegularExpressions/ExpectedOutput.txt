@@ -1,0 +1,246 @@
+---- basics ----
+/abc/ "xabcabcx" => [1:"abc"] [4:"abc"]
+/a.c/ "abc a\nc a-c" => [0:"abc"] [8:"a-c"]
+/a|bc|d/ "abcd" => [0:"a"] [1:"bc"] [3:"d"]
+// "ab" => [0:""] [1:""] [2:""]
+/\.\*\+\?\(\)\[\]\{\}\|\^\$\\/ "x.*+?()[]{}|^$\x" => [1:".*+?()[]{}|^$\"]
+/\x41\u0042\103\cJ/ "ABC\n" => [0:"ABC\n"]
+/\t\n\r\f\v\a\e\0/ "\t\n\r\u000C\u000B\u0007\u001B\u0000" => [0:"\t\n\r\u000C\u000B\u0007\u001B\u0000"]
+/a{/ "a{ a{1 a{1," => [0:"a{"] [3:"a{"] [7:"a{"]
+/a{,2}/ "a{,2}" => [0:"a{,2}"]
+/x{2}y/ "xxy xy" => [0:"xxy"]
+/\/\-\#\ \!/ "/-# !" => [0:"/-# !"]
+/\u00E4+\u00F6/ "x\u00E4\u00E4\u00F6x" => [1:"\u00E4\u00E4\u00F6"]
+---- classes ----
+/[abc]+/ "xabcbax" => [1:"abcba"]
+/[^abc]+/ "xyzabcpq" => [0:"xyz"] [6:"pq"]
+/[a-fA-F0-9]+/ "xyz 1aF9 beef" => [4:"1aF9"] [9:"beef"]
+/[\d\s]+/ "ab 12 3c" => [2:" 12 3"]
+/\d+/ "a1 22 333" => [1:"1"] [3:"22"] [6:"333"]
+/\D+/ "a1 22 333" => [0:"a"] [2:" "] [5:" "]
+/\w+/ "hello_world 42! \u00E4\u00F6\u00FC" => [0:"hello_world"] [12:"42"] [16:"\u00E4\u00F6\u00FC"]
+/\W+/ "hello_world 42! \u00E4\u00F6\u00FC" => [11:" "] [14:"! "]
+/\s+/ "a b\t\n c" => [1:" "] [3:"\t\n "]
+/\S+/ "a b\t\n c" => [0:"a"] [2:"b"] [6:"c"]
+/[^\x20-\x7E]/ "na\u00EFve caf\u00E9 \u2615 ok" => [2:"\u00EF"] [9:"\u00E9"] [11:"\u2615"]
+/[]a]+/ "]a]b" => [0:"]a]"]
+/[a\-z]+/ "a-z b" => [0:"a-z"]
+/[a-]+/ "a-b" => [0:"a-"]
+/[\]\[]+/ "[]x" => [0:"[]"]
+/[a-z-[aeiou]]+/ "hello world" => [0:"h"] [2:"ll"] [6:"w"] [8:"rld"]
+/[\w-[\d]]+/ "abc123def" => [0:"abc"] [6:"def"]
+/\p{Lu}\p{Ll}+/ "Hello World abc" => [0:"Hello"] [6:"World"]
+/\P{L}+/ "ab12cd!" => [2:"12"] [6:"!"]
+/[\p{N}\p{P}]+/ "ab12,3.cd" => [2:"12,3."]
+/\p{IsGreek}+/ "abc \u03B1\u03B2\u03B3 def" => [4:"\u03B1\u03B2\u03B3"]
+/[\b]/ "a\u0008b" => [1:"\u0008"]
+/[.*+?]+/ "a.*+?b" => [1:".*+?"]
+/[^\n]+/ "one\ntwo" => [0:"one"] [4:"two"]
+---- anchors ----
+/^a/ "aa\naa" => [0:"a"]
+/^a/ 2 "aa\naa" => [0:"a"] [3:"a"]
+/a$/ "aa\naa\n" => [4:"a"]
+/a$/ 2 "aa\naa\n" => [1:"a"] [4:"a"]
+/\Aa/ 2 "aa\naa" => [0:"a"]
+/a\Z/ 2 "aa\naa\n" => [4:"a"]
+/a\z/ "aa\naa\n" => (none)
+/a\n\z/ "aa\naa\n" => [4:"a\n"]
+/\bfoo\b/ "foo foobar barfoo foo." => [0:"foo"] [18:"foo"]
+/\Boo\B/ "foo fooo boot" => [5:"oo"] [10:"oo"]
+/\b/ "ab cd" => [0:""] [2:""] [3:""] [5:""]
+/^/ 2 "a\nb" => [0:""] [2:""]
+/$/ 2 "a\nb" => [1:""] [3:""]
+/^$/ 2 "a\n\nb" => [2:""]
+/\G\d/ "123a45" => [0:"1"] [1:"2"] [2:"3"]
+/^/ "" => [0:""]
+---- quantifiers ----
+/a*/ "baaa" => [0:""] [1:"aaa"] [4:""]
+/a+/ "baaa" => [1:"aaa"]
+/a?/ "baa" => [0:""] [1:"a"] [2:"a"] [3:""]
+/a{2}/ "aaaaa" => [0:"aa"] [2:"aa"]
+/a{2,}/ "a aa aaaa" => [2:"aa"] [5:"aaaa"]
+/a{2,3}/ "a aa aaaa" => [2:"aa"] [5:"aaa"]
+/a*?/ "aa" => [0:""] [1:""] [2:""]
+/a+?/ "aaa" => [0:"a"] [1:"a"] [2:"a"]
+/a??b/ "ab b" => [0:"ab"] [3:"b"]
+/a{2,3}?/ "aaaa" => [0:"aa"] [2:"aa"]
+/<.+>/ "<a><b>" => [0:"<a><b>"]
+/<.+?>/ "<a><b>" => [0:"<a>"] [3:"<b>"]
+/(ab)+/ "ababab ab" => [0:"ababab"|"ab"] [7:"ab"|"ab"]
+/(ab)*c/ "ababc c abc" => [0:"ababc"|"ab"] [6:"c"|-] [8:"abc"|"ab"]
+/(a|b)*c/ "abbac" => [0:"abbac"|"a"]
+/(a*)*/ "b" => [0:""|""] [1:""|""]
+/(a*)+/ "aab" => [0:"aa"|""] [2:""|""] [3:""|""]
+/(a|)+/ "aa" => [0:"aa"|""] [2:""|""]
+/(a?)*b/ "aab" => [0:"aab"|""]
+/(?:a|ab)(?:c|bcd)(?:d*)/ "abcd" => [0:"abcd"]
+/(\d+)*x/ "123x" => [0:"123x"|"123"]
+/x*/ "" => [0:""]
+/.*/ "ab\ncd" => [0:"ab"] [2:""] [3:"cd"] [5:""]
+/.*?b/ "aab" => [0:"aab"]
+/a.*b/ "a1b2b3" => [0:"a1b2b"]
+/a.*?b/ "a1b2b3" => [0:"a1b"]
+/(a+)(a+)/ "aaaa" => [0:"aaaa"|"aaa"|"a"]
+/(a+?)(a+)/ "aaaa" => [0:"aaaa"|"a"|"aaa"]
+/(a{1,2}){2}/ "aaa" => [0:"aaa"|"a"]
+/\b*a/ "a" => [0:"a"]
+---- groups ----
+/(a)(b)?(c)/ "ac abc" => [0:"ac"|"a"|-|"c"] [3:"abc"|"a"|"b"|"c"]
+/(a(b(c)))/ "abc" => [0:"abc"|"abc"|"bc"|"c"]
+/(?:a)(b)/ "ab" => [0:"ab"|"b"]
+/(?<first>a)(b)(?<third>c)/ "abc" => [0:"abc"|"b"|"a"|"c"]
+/(?'x'a)(?<x>b)/ "ab" => [0:"ab"|"b"]
+/(\w)\1/ "aa bb cd ee" => [0:"aa"|"a"] [3:"bb"|"b"] [9:"ee"|"e"]
+/(?<c>\w)\k<c>/ "aa bb cd" => [0:"aa"|"a"] [3:"bb"|"b"]
+/(a)|b\1/ "b a" => [2:"a"|"a"]
+/\b(\w+)\s+\1\b/ "the the cat sat sat down" => [0:"the the"|"the"] [12:"sat sat"|"sat"]
+/(?i)(a)\1/ "aA Aa ab" => [0:"aA"|"a"] [3:"Aa"|"A"]
+/(a)(b)(c)(d)(e)(f)(g)(h)(i)(j)\10/ "abcdefghijj" => [0:"abcdefghijj"|"a"|"b"|"c"|"d"|"e"|"f"|"g"|"h"|"i"|"j"]
+/(a)\11/ "a\t" => [0:"a\t"|"a"]
+/(a)|(b)/ "ab" => [0:"a"|"a"|-] [1:"b"|-|"b"]
+/((a)|(b))+/ "ab" => [0:"ab"|"b"|"a"|"b"]
+/(?<year>\d{4})-(?<month>\d{2})-(?<day>\d{2})/ "born 1984-07-23, died 2051-12-01" => [5:"1984-07-23"|"1984"|"07"|"23"] [22:"2051-12-01"|"2051"|"12"|"01"]
+/()/ "a" => [0:""|""] [1:""|""]
+/(?:)*a/ "a" => [0:"a"]
+names: 0,1,key,value numbers: 0,1,2,3
+number of value: 3, of none: -1, name of 2: key, of 9: []
+  a -> [1] at 2 length 1, name key, 1=";"
+  bb -> [two] at 7 length 3, name key, 1=";"
+  c -> [] at 13 length 0, name key, 1=""
+failed: success=False value=[] index=0 groups=1 same=True
+unknown group: False [] False, captures 1 x, to string x
+---- looks ----
+/\w+(?=,)/ "one, two, three" => [0:"one"] [5:"two"]
+/\b\w+\b(?!,)/ "one, two, three" => [10:"three"]
+/(?<=\$)\d+/ "$10 20 $30" => [1:"10"] [8:"30"]
+/(?<!\$)\b\d+/ "$10 20 $30" => [4:"20"]
+/(?<=a)b(?=c)/ "abc abd xbc" => [1:"b"]
+/\d(?=(\d{3})+$)/ "1234567" => [0:"1"|"567"] [3:"4"|"567"]
+/(?=(\w+))\w/ "abc" => [0:"a"|"abc"] [1:"b"|"bc"] [2:"c"|"c"]
+/(?>a+)b/ "aaab aaa" => [0:"aaab"]
+/(?>a+)ab/ "aaab" => (none)
+/a+ab/ "aaab" => [0:"aaab"]
+/^(?=.*\d)(?=.*[a-z])(?=.*[A-Z]).{6,}$/ "Passw0rd" => [0:"Passw0rd"]
+/^(?=.*\d)(?=.*[a-z])(?=.*[A-Z]).{6,}$/ "password" => (none)
+/(?!^)\b/ "ab cd" => [2:""] [3:""] [5:""]
+/q(?!u)/ "qu qa q" => [3:"q"] [6:"q"]
+---- options ----
+/hello/ 1 "Hello HELLO hello" => [0:"Hello"] [6:"HELLO"] [12:"hello"]
+/[a-c]+/ 1 "ABCabcD" => [0:"ABCabc"]
+/[^a-c]+/ 1 "ABCxyzD" => [3:"xyzD"]
+/\u00C9+/ 1 "\u00E9\u00C9e" => [0:"\u00E9\u00C9"]
+/a.b/ 16 "a\nb" => [0:"a\nb"]
+/(?s)a.b/ "a\nb" => [0:"a\nb"]
+/(?i)abc/ "ABC" => [0:"ABC"]
+/a(?i)b/ "aB AB" => [0:"aB"]
+/a(?i:b)c/ "aBc aBC" => [0:"aBc"]
+/(?i)a(?-i)b/ "Ab AB" => [0:"Ab"]
+/((?i)a)b/ "Ab AB" => [0:"Ab"|"A"]
+/(a)(?<n>b)(c)/ 4 "abc" => [0:"abc"|"b"]
+/(?n)(a)(?<n>b)/ "ab" => [0:"ab"|"b"]
+/ a b # comment\n\t c / 32 "abc" => [0:"abc"]
+/a\ b[ ]c (?# inline )d/ 32 "a b cd" => [0:"a b cd"]
+/\d+ # digits\n\t\s* (?<unit> kg | g )/ 32 "12 kg, 7g" => [0:"12 kg"|"kg"] [7:"7g"|"g"]
+/a(?#comment)b/ "ab" => [0:"ab"]
+/\w+/ 256 "a\u00E9_1 \u0663" => [0:"a"] [2:"_1"]
+/\d+/ 256 "12\u0663" => [0:"12"]
+/^a.c$/ 3 "A\nC\nabc" => [4:"abc"]
+/abc/ 520 "abc" => [0:"abc"]
+---- replace ----
+na_ve caf_ _.mp4
+Smith, John
+17.05.2024
+a[b]c
+a[a|c]c
+<b>c
+a<abc>c
+a$1 $ $x $1 ${1} ${no} $c
+a$10 bx b0c
+a[b|][|c]
+xx
+-a-b-c-
+Hell0 W0rld
+a<2>b<44>c<666>
+Hello World
+trim   me
+a b c
+1,234,567.89
+no match
+bbaa
+abba
+aaab
+012a
+aaaa
+1a [x ] [ y] $
+---- split ----
+commas: 4 "a" "b" "c" "d"
+none: 1 "abc"
+captures: 5 "1" "-" "2" "+" "3"
+optional: 6 "a" "1" "b" "2" "2" "c"
+edges: 5 "" "a" "" "b" ""
+empty: 5 "" "a" "b" "c" ""
+lines: 3 "one" "two" "three"
+case: 3 "a" "b" "c"
+count 2: 2 "a" "b,c,d"
+count 1: 1 "a,b,c,d"
+count 0: 4 "a" "b" "c" "d"
+startat: 3 "a,b" "c" "d"
+words: 5 "The" "quick" "brown" "fox" ""
+---- api ----
+IsMatch: True False True False False
+email: True False
+ip: True False
+pattern: \d+ options: Multiline right to left: False timeout: True
+startat: 4 345 length 3
+part: True 1 bc
+part boundary: True
+startat anchor: False
+startat look behind: True
+matches: 3 first 1 last 333
+copied: 22
+sum: 50
+count: 4 3 2
+groups: ac,a,-,c
+escape: 1\+1=2\?\ \[yes]\ \(no\)\ \{x}\ a\.b\*c\ \^\$\ \|\ \#\ \\\ tab\tend / plain
+unescape: "a.b*\t\nAB\ -"
+round trip: True False
+static: key/value 3 key: value 0
+empty matches: 4 4 1
+---- errors ----
+/(/ "a" => error RegexParseException
+/)/ "a" => error RegexParseException
+/a)/ "a" => error RegexParseException
+/(a/ "a" => error RegexParseException
+/[a/ "a" => error RegexParseException
+/[z-a]/ "a" => error RegexParseException
+/*a/ "a" => error RegexParseException
+/a**/ "a" => error RegexParseException
+/a+*/ "a" => error RegexParseException
+/a{2,1}/ "a" => error RegexParseException
+/\/ "a" => error RegexParseException
+/\q/ "a" => error RegexParseException
+/\1/ "a" => error RegexParseException
+/(a)\2/ "a" => error RegexParseException
+/\k<x>/ "a" => error RegexParseException
+/\p{Xx}/ "a" => error RegexParseException
+/\x4/ "a" => error RegexParseException
+/\u12/ "a" => error RegexParseException
+/(?/ "a" => error RegexParseException
+/(?<>a)/ "a" => error RegexParseException
+/(?<1a>a)/ "a1a" => error RegexParseException
+/[a-\d]/ "a" => error RegexParseException
+/a{2}{3}/ "aaaaaa" => error RegexParseException
+/(?z)/ "a" => error RegexParseException
+null pattern: ArgumentNullException
+null input: ArgumentNullException
+startat: ArgumentOutOfRangeException
+options: ArgumentOutOfRangeException
+---- large ----
+alternation loop: True 100001 last a
+pairs: True 100000
+no x: False
+to x: 100001
+lazy words: True 100000
+count: 42857 7142 14287
+replace: 50000 babbabababab
+lines: 2000 sum 3998000

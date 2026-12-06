@@ -1,0 +1,147 @@
+-- create
+exists before: False
+created: c True <start>/il2x_file_system_test/a/b/c
+exists: True True True False
+created again: b True
+file exists: True False False True
+directory exists for a file: False
+with a separator at the end: True False
+empty and null: False False False False
+-- lists
+files: 4: il2x_file_system_test/one.txt il2x_file_system_test/three il2x_file_system_test/two.dat il2x_file_system_test/t(e)st (q)q(q).txt
+directories: 3: il2x_file_system_test/a il2x_file_system_test/empty il2x_file_system_test/with space
+entries: 7: il2x_file_system_test/a il2x_file_system_test/empty il2x_file_system_test/one.txt il2x_file_system_test/three il2x_file_system_test/two.dat il2x_file_system_test/t(e)st (q)q(q).txt il2x_file_system_test/with space
+files of a: 1: il2x_file_system_test/a/four.txt
+files of a/: 1: il2x_file_system_test/a/four.txt
+files of empty: 0:
+directories of empty: 0:
+all files: 8: il2x_file_system_test/a/b/c/six.text il2x_file_system_test/a/b/five.txt il2x_file_system_test/a/four.txt il2x_file_system_test/one.txt il2x_file_system_test/three il2x_file_system_test/two.dat il2x_file_system_test/t(e)st (q)q(q).txt il2x_file_system_test/with space/se ven.txt
+all directories: 6: il2x_file_system_test/a il2x_file_system_test/a/b il2x_file_system_test/a/b/c il2x_file_system_test/empty il2x_file_system_test/with space il2x_file_system_test/with space/inner
+all entries of a: 5: il2x_file_system_test/a/b il2x_file_system_test/a/b/c il2x_file_system_test/a/b/c/six.text il2x_file_system_test/a/b/five.txt il2x_file_system_test/a/four.txt
+from a full path: 1: <start>/il2x_file_system_test/a/four.txt
+enumerated: 5
+enumerated directories: 3
+-- patterns
+'*': 4: il2x_file_system_test/one.txt il2x_file_system_test/three il2x_file_system_test/two.dat il2x_file_system_test/t(e)st (q)q(q).txt
+'*.txt': 2: il2x_file_system_test/one.txt il2x_file_system_test/t(e)st (q)q(q).txt
+'*.dat': 1: il2x_file_system_test/two.dat
+'*.t*': 2: il2x_file_system_test/one.txt il2x_file_system_test/t(e)st (q)q(q).txt
+'t*': 3: il2x_file_system_test/three il2x_file_system_test/two.dat il2x_file_system_test/t(e)st (q)q(q).txt
+'?ne.txt': 1: il2x_file_system_test/one.txt
+'???.txt': 1: il2x_file_system_test/one.txt
+'o*e.txt': 1: il2x_file_system_test/one.txt
+'one.txt': 1: il2x_file_system_test/one.txt
+'three': 1: il2x_file_system_test/three
+'three.*': 1: il2x_file_system_test/three
+'*.': 1: il2x_file_system_test/three
+'*e*': 2: il2x_file_system_test/one.txt il2x_file_system_test/three
+'*.tx': 0:
+'nothing*': 0:
+'*.txt*': 2: il2x_file_system_test/one.txt il2x_file_system_test/t(e)st (q)q(q).txt
+'t?o.d?t': 1: il2x_file_system_test/two.dat
+'*.txt' everywhere: 5: il2x_file_system_test/a/b/five.txt il2x_file_system_test/a/four.txt il2x_file_system_test/one.txt il2x_file_system_test/t(e)st (q)q(q).txt il2x_file_system_test/with space/se ven.txt
+'f*' everywhere: 2: il2x_file_system_test/a/b/five.txt il2x_file_system_test/a/four.txt
+directories 'a*': 1: il2x_file_system_test/a
+directories '*p*' everywhere: 2: il2x_file_system_test/empty il2x_file_system_test/with space
+directories 'c' everywhere: 1: il2x_file_system_test/a/b/c
+entries '*i*' everywhere: 4: il2x_file_system_test/a/b/c/six.text il2x_file_system_test/a/b/five.txt il2x_file_system_test/with space il2x_file_system_test/with space/inner
+-- infos
+file: five.txt '.txt' 5 True <start>/il2x_file_system_test/a/b/five.txt
+  directory name: <start>/il2x_file_system_test/a/b, directory: b True
+  text: il2x_file_system_test/a/b/five.txt
+  is a directory: False, read only: False
+  written just now: True True True
+  created just now: True
+  content: 55555
+missing: nothing.bin '.bin' False 1601
+  length: FileNotFoundException
+  attributes: -1
+  created: True
+  refreshed: True 8
+  deleted: False False
+no extension: three '' 3
+a directory as a file: False True
+directory: b True <start>/il2x_file_system_test/a/b parent a <start>/il2x_file_system_test/a
+  is a directory: True
+  files: 1: five.txt
+  directories: 1: c/
+  infos: 2: c/ five.txt
+  all infos: 5: b/ c/ five.txt four.txt six.text
+  files '*.text' everywhere: 1: six.text
+  found: five.txt 5 <start>/il2x_file_system_test/a/b/five.txt <start>/il2x_file_system_test/a/b
+with a separator at the end: 'b' True parent a
+a file as a directory: False '.txt'
+missing directory: deeper False parent nowhere False
+subdirectory: y True <start>/il2x_file_system_test/empty/x/y
+created: True True
+parent of a path: b <start>/il2x_file_system_test/a/b
+parent of the parent: a
+attributes of a path: True False
+-- current directory
+is the start: True True
+now: <start>/il2x_file_system_test/a
+relative: True True True False
+full path: <start>/il2x_file_system_test/a/four.txt <start>/il2x_file_system_test/a/four.txt
+files of '.': 1: ./four.txt, of 'b': 1: b/five.txt, of '..': 4
+now: <start>/il2x_file_system_test
+back: True
+-- paths
+'folder/file.txt': name 'file.txt' extension '.txt' without 'file' directory 'folder' has extension True rooted False
+'file.tar.gz': name 'file.tar.gz' extension '.gz' without 'file.tar' directory '' has extension True rooted False
+'folder.with.dots/file': name 'file' extension '' without 'file' directory 'folder.with.dots' has extension False rooted False
+'folder/': name '' extension '' without '' directory 'folder' has extension False rooted False
+'/rooted/file.e': name 'file.e' extension '.e' without 'file' directory '/rooted' has extension True rooted True
+'.hidden': name '.hidden' extension '.hidden' without '' directory '' has extension True rooted False
+'name.': name 'name.' extension '' without 'name' directory '' has extension False rooted False
+'a/b/c/d.e.f': name 'd.e.f' extension '.f' without 'd.e' directory 'a/b/c' has extension True rooted False
+'': name '' extension '' without '' directory '(null)' has extension False rooted False
+'plain': name 'plain' extension '' without 'plain' directory '' has extension False rooted False
+'a//b.txt': name 'b.txt' extension '.txt' without 'b' directory 'a' has extension True rooted False
+'../up.txt': name 'up.txt' extension '.txt' without 'up' directory '..' has extension True rooted False
+'sp ace/na me.t x': name 'na me.t x' extension '.t x' without 'na me' directory 'sp ace' has extension True rooted False
+combine: a/b a/b /b b a a/b/c a/b/c/d a/b/c/d/e a/../b
+join: a/b a//b a/b/c b
+change extension: a/file.dat a/file.dat a/file.x a/file a/file. a.b/file.c
+ends in a separator: True False False, trimmed: a/b a/b /
+full: <start>/x/z/w.txt <start>/x/ <start> <start>/q
+full is rooted: True True False
+root of relative: '', root of full is its start: True True
+exists: True True False False
+separators: True /
+-- errors
+files of a missing directory: DirectoryNotFoundException
+directories of a missing directory: DirectoryNotFoundException
+files of a file: IOException
+files of null: ArgumentNullException
+files of '': ArgumentException
+pattern null: ArgumentNullException
+infos of a missing directory: DirectoryNotFoundException
+delete a directory that is not empty: IOException
+delete a missing directory: DirectoryNotFoundException
+delete a missing directory and all in it: DirectoryNotFoundException
+delete a missing file: fine
+delete a file in a missing directory: DirectoryNotFoundException
+delete a directory as a file: UnauthorizedAccessException
+delete a file as a directory: IOException
+create a directory where a file is: IOException
+create a directory below a file: IOException
+create a directory '': ArgumentException
+open a missing file: FileNotFoundException
+open a file in a missing directory: DirectoryNotFoundException
+create a file in a missing directory: DirectoryNotFoundException
+open a directory: UnauthorizedAccessException
+attributes of a missing file: FileNotFoundException
+attributes in a missing directory: DirectoryNotFoundException
+current directory that is missing: DirectoryNotFoundException
+file info of '': ArgumentException
+directory info of null: ArgumentNullException
+time of a missing file: 1601
+still the start: True
+-- remove
+empty directory: False True
+not empty: IOException
+with all in it: False False
+refreshed: False
+files: 2: il2x_file_system_test/three il2x_file_system_test/t(e)st (q)q(q).txt
+all: False False
+done

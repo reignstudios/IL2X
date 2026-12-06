@@ -6,12 +6,14 @@ namespace System.Net.Sockets
 	/// A network socket, built on the functions of il2x_socket.h.
 	///
 	/// Deviations from .NET:
-	/// - Only what a program needs for connections of the internet protocol is there: TCP over IPv4 and IPv6
-	///   with the calls that wait (Bind, Listen, Accept, Connect, Send, Receive, Shutdown, Poll) and their
-	///   asynchronous forms (AcceptAsync, ConnectAsync, SendAsync, ReceiveAsync; see SocketAsync.cs). There
-	///   are no Begin... methods and no SocketAsyncEventArgs, no datagram calls (SendTo, ReceiveFrom), no
-	///   Select for several sockets, and SocketFlags other than None are not supported.
-	/// - The options are those of <see cref="SocketOptionName"/>; they have integer values.
+	/// - Only what a program needs for the internet protocol is there: TCP and UDP over IPv4 and IPv6 with
+	///   the calls that wait (Bind, Listen, Accept, Connect, Send, Receive, Shutdown, Poll; for datagrams
+	///   SendTo and ReceiveFrom, see SocketDatagram.cs) and their asynchronous forms (AcceptAsync,
+	///   ConnectAsync, SendAsync, ReceiveAsync, SendToAsync, ReceiveFromAsync; see SocketAsync.cs). There
+	///   are no Begin... methods and no SocketAsyncEventArgs, no Select for several sockets, and
+	///   SocketFlags other than None are not supported.
+	/// - The options are those of <see cref="SocketOptionName"/>; they have integer values, but for the
+	///   multicast groups.
 	/// - A socket that was not closed stays open until the program ends: finalizers are never run.
 	/// - Closing a socket wakes up threads that wait in Accept or Receive for it where the operating system
 	///   can do that (Windows, Linux, and for connections everywhere). Which error their call ends with
@@ -530,7 +532,14 @@ namespace System.Net.Sockets
 
 		public void SetSocketOption(SocketOptionLevel optionLevel, SocketOptionName optionName, int optionValue)
 		{
-			int error = SocketNative.SetOption(OpenHandle(), (int)optionLevel, (int)optionName, optionValue);
+			nint handle = OpenHandle();
+			int error;
+			if (optionLevel == SocketOptionLevel.IP && optionName == SocketOptionName.MulticastInterface)
+			{
+				// the address of the interface in the order of the network, the way its bytes are in memory
+				error = SocketNative.SetMulticastInterface(handle, (byte*)&optionValue);
+			}
+			else error = SocketNative.SetOption(handle, (int)optionLevel, (int)optionName, optionValue);
 			if (error != 0) throw Failure(error);
 		}
 

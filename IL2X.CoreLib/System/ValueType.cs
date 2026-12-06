@@ -79,6 +79,64 @@ namespace System
 
 		public static string[] GetNames<TEnum>() where TEnum : struct, Enum => GetNames(typeof(TEnum));
 
+		/// <summary>
+		/// The name of the member of an enum with a value, or null when there is none. The value is one of the
+		/// enum or an integer.
+		/// </summary>
+		public static string? GetName(Type enumType, object value)
+		{
+			void* type = EnumHandle(enumType);
+			if (value == null) throw new ArgumentNullException("value");
+
+			long number;
+			if (value is Enum)
+			{
+				if (RuntimeNative.ObjectType(value) != type) throw new ArgumentException("Object must be the same type as the enum.", "value");
+				number = ReflectionNative.BoxedIntegerValue(value, (ReflectionNative.EnumTypeFlags(type) & ReflectionNative.EnumUnsigned) == 0);
+			}
+			else
+			{
+				switch (value)
+				{
+					case int i: number = i; break;
+					case uint u: number = u; break;
+					case long l: number = l; break;
+					case ulong ul: number = (long)ul; break;
+					case short s: number = s; break;
+					case ushort us: number = us; break;
+					case byte b: number = b; break;
+					case sbyte sb: number = sb; break;
+					default: throw new ArgumentException("The value passed in must be an enum base or an underlying type for an enum, such as an Int32.", "value");
+				}
+			}
+
+			int count = ReflectionNative.EnumCount(type);
+			for (int i = 0; i != count; ++i)
+			{
+				if (ReflectionNative.EnumValue(type, i) == number) return String.CreateFromUtf8(ReflectionNative.EnumName(type, i));
+			}
+			return null;
+		}
+
+		public static string? GetName<TEnum>(TEnum value) where TEnum : struct, Enum => GetName(typeof(TEnum), value);
+
+		/// <summary>Whether an enum has a member with the value (one of the enum or an integer) or, for a string, with that name.</summary>
+		public static bool IsDefined(Type enumType, object value)
+		{
+			if (value is string name)
+			{
+				string[] names = GetNames(enumType);
+				for (int i = 0; i != names.Length; ++i)
+				{
+					if (names[i] == name) return true;
+				}
+				return false;
+			}
+			return GetName(enumType, value) != null;
+		}
+
+		public static bool IsDefined<TEnum>(TEnum value) where TEnum : struct, Enum => GetName(typeof(TEnum), value) != null;
+
 		/// <summary>The values of the members of an enum, ordered as unsigned numbers, like in .NET.</summary>
 		public static TEnum[] GetValues<TEnum>() where TEnum : struct, Enum
 		{

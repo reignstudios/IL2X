@@ -1,0 +1,102 @@
+-- clients
+server bound: True, address 127.0.0.1, port set: True
+client bound: False, local null: True
+types: Dgram Udp InterNetwork
+sent: 14
+client bound: True, local 0.0.0.0
+readable: True, available: 14, 14
+received: 'hello datagram' from 127.0.0.1, client port: True
+available: 0
+sent: 6
+received: 'answer' from 127.0.0.1, server port: True
+received: 'part 0'
+received: 'part 1'
+received: 'part 2'
+sent: 0
+received: 0 bytes
+sent: 8
+received: 'datagram'
+sent: 5
+received: 'hello'
+send without a destination: InvalidOperationException
+receive after close: ObjectDisposedException
+-- clients async
+client local: 0.0.0.0, port set: True
+pending completed: False
+sent: 11
+received: 'first async' from 127.0.0.1, client port: True
+sent: 12
+received: 'second async', server port: True
+sent: 5
+received: 'first'
+received 20: number 0 .. number 19
+canceled
+received: 'first async'
+received: 'first'
+-- connected
+connected: True, remote port: True, local 127.0.0.1
+sent: 11
+received: 'to the peer'
+send with a destination: InvalidOperationException
+received: 'to the', from the peer: True
+more: False
+sent: 2
+received: 'to'
+-- sockets
+receive before bind: InvalidOperationException
+sent: 10
+received: 10 '0123456789' from 127.0.0.1 (IPEndPoint), client port: True
+sent: 5
+received: 5 '23456'
+sent: 3
+received: 3 '789'
+too long: MessageSize
+received: 3 '012'
+nothing there: WouldBlock
+time limit: TimedOut
+-- sockets async
+sent: 6
+received: 6 'memory' from 127.0.0.1, client port: True
+sent: 7
+received: 7 'segment'
+sent: 5
+received: 5 'short'
+-- options
+ttl: 42, 42, 42
+broadcast: False
+broadcast: True, True
+multicast loopback: True
+multicast loopback: False, False
+multicast ttl: 3
+dont fragment: False
+dont fragment: True, True
+receive buffer: 32768
+ipv6: True, ipv4: True
+multicast interface set
+order: 04030201 0201 0807060504030201
+membership of 3 bytes: SocketException
+-- multicast
+joined
+sent: 12
+received: 'to the group' from 127.0.0.1, sender port: True
+dropped
+more: False
+option: 239.77.12.9 127.0.0.1 0
+readable: True
+dropped twice: AddressNotAvailable
+not a group: AddressNotAvailable
+-- ipv6
+family: InterNetworkV6, address ::1
+sent: 3
+received: 'six' from ::1 InterNetworkV6, client port: True
+multicast interface set
+hops: 9
+-- interfaces
+some: True
+named: True, families: True, prefixes: True
+loopback: Loopback, Up, IPv4: True, hardware address: ''
+address: 127.0.0.1, mask 255.0.0.0, prefix 8
+index: True, gateways: 0
+up has loopback: True
+counted: True True
+physical: 001A2B3C4D5E, 6 bytes, equal: True, none: ''

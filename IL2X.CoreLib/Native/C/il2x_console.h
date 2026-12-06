@@ -8,7 +8,10 @@
 
 /*
  * Writes UTF-16 text to the standard output stream, encoded as UTF-8. In programs with threads the text of
- * one call is never mixed with the text of another call.
+ * one call is never mixed with the text of another call. The text is passed on before the call returns, as
+ * with the Console.Out of .NET, which flushes after every write: what a program reports is there at once
+ * for the pipe or the file that its output goes to, also when the program keeps running or is ended from
+ * the outside.
  */
 void il2x_console_write(const il2x_char* chars, il2x_i32 length);
 

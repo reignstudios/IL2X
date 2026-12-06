@@ -1,6 +1,8 @@
+using System.Runtime.Serialization;
+
 namespace System
 {
-	public class Exception
+	public class Exception : ISerializable
 	{
 		private readonly string? _message;
 		private readonly Exception? _innerException;
@@ -16,6 +18,20 @@ namespace System
 		{
 			_message = message;
 			_innerException = innerException;
+		}
+
+		/// <summary>
+		/// The constructor of serialization. Deviation from .NET: nothing serializes objects here (see
+		/// <see cref="SerializationInfo"/>); the constructor exists for exception classes that declare one.
+		/// </summary>
+		protected Exception(SerializationInfo info, StreamingContext context)
+		{
+			if (info == null) throw new ArgumentNullException("info");
+		}
+
+		public virtual void GetObjectData(SerializationInfo info, StreamingContext context)
+		{
+			if (info == null) throw new ArgumentNullException("info");
 		}
 
 		public virtual string Message => _message ?? "Exception of type '" + base.ToString() + "' was thrown.";
@@ -168,6 +184,16 @@ namespace System
 		}
 
 		public virtual string? ParamName => _paramName;
+
+		/// <summary>The message, followed by the name of the parameter when there is one.</summary>
+		public override string Message
+		{
+			get
+			{
+				string message = base.Message;
+				return string.IsNullOrEmpty(_paramName) ? message : message + " (Parameter '" + _paramName + "')";
+			}
+		}
 	}
 
 	public class ArgumentNullException : ArgumentException
