@@ -6,7 +6,7 @@ internal static class Program
 		IL2X - ahead-of-time compiler from .NET IL to portable C89 (and later other targets).
 
 		Commands:
-		  publish <assembly.dll> [options]   Compile an assembly for one or more targets.
+		  publish <program> [options]        Compile a program (.dll, .exe or single-file app) for one or more targets.
 		  test [options]                     Compile and run the validation test programs.
 		  help [command]                     Show help for a command.
 		""";

@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    The compiler is given the executable of this program (ProgramLauncher.exe on Windows, ProgramLauncher
+    elsewhere) instead of its assembly: the native launcher of .NET, which names the assembly next to it.
+    The SDK only creates the launcher for a project with a framework reference; its reference assemblies
+    are dropped again before the program is compiled (Directory.Build.targets).
+  -->
+  <PropertyGroup>
+    <UseAppHost>true</UseAppHost>
+    <DisableImplicitFrameworkReferences>false</DisableImplicitFrameworkReferences>
+    <IL2XInput>launcher</IL2XInput>
+    <IL2XArguments>one;two</IL2XArguments>
+    <IL2XExpectedExitCode>7</IL2XExpectedExitCode>
+  </PropertyGroup>
+
+</Project>

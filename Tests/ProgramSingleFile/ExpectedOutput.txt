@@ -1,0 +1,4 @@
+compiled from the single-file app
+2
+one
+two

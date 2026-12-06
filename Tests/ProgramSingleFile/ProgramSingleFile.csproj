@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    The compiler is given this program as a single-file app: the launcher of .NET with the assemblies of the
+    program inside (this one and IL2X.CoreLib). The build publishes it to the directory 'single' of the output.
+    The SDK only creates the launcher for a project with a framework reference; its reference assemblies
+    are dropped again before the program is compiled (Directory.Build.targets).
+  -->
+  <PropertyGroup>
+    <UseAppHost>true</UseAppHost>
+    <DisableImplicitFrameworkReferences>false</DisableImplicitFrameworkReferences>
+    <RuntimeIdentifier>$(NETCoreSdkRuntimeIdentifier)</RuntimeIdentifier>
+    <SelfContained>false</SelfContained>
+    <PublishSingleFile>true</PublishSingleFile>
+    <PublishDir>$(MSBuildThisFileDirectory)..\bin\$(MSBuildProjectName)\single\</PublishDir>
+    <IL2XInput>single-file</IL2XInput>
+    <IL2XArguments>one;two</IL2XArguments>
+    <IL2XExpectedExitCode>9</IL2XExpectedExitCode>
+  </PropertyGroup>
+
+  <Target Name="IL2XPublishSingleFile" AfterTargets="Build" Condition="'$(IL2XRestoring)' != 'true'">
+    <CallTarget Targets="Publish" />
+  </Target>
+
+</Project>

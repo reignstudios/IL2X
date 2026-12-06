@@ -40,6 +40,10 @@ public sealed class Compiler
 		{
 			if (description.Targets.Count == 0) diagnostics.Warning("No emit targets were given; nothing was written");
 
+			// what was given is the assembly of the program, its launcher, or a single-file app
+			var input = ProgramInput.Open(description.InputAssemblyPath);
+			DescribeInput(input, diagnostics);
+
 			bool success = true;
 			foreach (var target in description.Targets)
 			{
@@ -51,7 +55,7 @@ public sealed class Compiler
 					// targets that ask for the same instruction sets share one compiled program
 					if (!programs.TryGetValue(simd.Key, out var program))
 					{
-						program = CompileProgram(description, simd, diagnostics, loaders);
+						program = CompileProgram(description, input, simd, diagnostics, loaders);
 						programs.Add(simd.Key, program);
 					}
 					if (program == null) return result;
@@ -92,6 +96,27 @@ public sealed class Compiler
 		}
 	}
 
+	/// <summary>Says what is compiled when that is not the file that was given.</summary>
+	private static void DescribeInput(ProgramInput input, DiagnosticBag diagnostics)
+	{
+		string name = Path.GetFileName(input.Path);
+		switch (input.Kind)
+		{
+			case ProgramInputKind.Launcher:
+				diagnostics.Info($"'{name}' is the launcher of '{input.AssemblyName}': that assembly is compiled");
+				break;
+
+			case ProgramInputKind.SingleFile:
+				diagnostics.Info($"'{name}' is a single-file app: '{input.AssemblyName}' is compiled, one of the {input.Bundle!.Assemblies.Count()} assemblies in it");
+				break;
+		}
+
+		if (input.RuntimeAssemblies.Count != 0)
+		{
+			diagnostics.Info($"The program carries the .NET runtime with it (self-contained): {CoreLibFileName} is used in place of its {input.RuntimeAssemblies.Count} assemblies");
+		}
+	}
+
 	/// <summary>Name of the output sub directory of a permutation.</summary>
 	private static string DirectoryName(SimdDescription simd)
 	{
@@ -103,11 +128,10 @@ public sealed class Compiler
 	/// Runs the shared pipeline for one SIMD permutation: load, resolve and lower everything reachable from the
 	/// entry point, optimize, and find out what is still needed. Returns null after reporting errors.
 	/// </summary>
-	private static CompiledProgram? CompileProgram(CompilerDescription description, SimdDescription simd, DiagnosticBag diagnostics, List<AssemblyLoader> loaders)
+	private static CompiledProgram? CompileProgram(CompilerDescription description, ProgramInput program, SimdDescription simd, DiagnosticBag diagnostics, List<AssemblyLoader> loaders)
 	{
 		// ---- load ----
-		string inputPath = Path.GetFullPath(description.InputAssemblyPath);
-		string inputDirectory = Path.GetDirectoryName(inputPath)!;
+		string inputDirectory = program.Directory;
 		string? coreLibPath = FindCoreLib(description, inputDirectory);
 		if (coreLibPath == null)
 		{
@@ -117,10 +141,13 @@ public sealed class Compiler
 
 		var loader = new AssemblyLoader(coreLibPath);
 		loaders.Add(loader);
+		loader.AddRuntimeAssemblyNames(program.RuntimeAssemblies);
+		if (program.Bundle != null) loader.SetBundle(program.Bundle, inputDirectory);
 		loader.AddSearchDirectory(inputDirectory);
+		if (program.AssemblyPath != null) loader.AddSearchDirectory(Path.GetDirectoryName(program.AssemblyPath)!);
 		foreach (string directory in description.ReferenceSearchPaths) loader.AddSearchDirectory(directory);
 
-		var input = loader.Load(inputPath);
+		var input = program.Bundle != null ? loader.Load(program.BundleAssembly!) : loader.Load(program.AssemblyPath!);
 		if (input.EntryPoint == null)
 		{
 			diagnostics.Error($"'{input.Name.Name}' has no entry point; IL2X compiles executables");

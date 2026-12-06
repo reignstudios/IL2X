@@ -8,14 +8,17 @@ namespace IL2X.CLI;
 internal static class PublishCommand
 {
 	public const string Help = """
-		IL2X.CLI publish <assembly.dll> [options]
+		IL2X.CLI publish <program> [options]
 
-		Compiles a .NET executable assembly ahead of time. Targets are emitted one after the other;
-		options that follow a --target apply to that target.
+		Compiles a .NET program ahead of time. The program is given as the assembly with the entry point
+		(App.dll), as its executable (App.exe on Windows, App elsewhere), which starts the assembly next
+		to it, or as a single-file app, which has its assemblies inside. The .NET runtime a self-contained
+		program carries with it is not compiled: IL2X.CoreLib takes its place.
+		Targets are emitted one after the other; options that follow a --target apply to that target.
 
 		General options:
-		  -o, --output <dir>           Output directory (default: 'il2x' next to the assembly).
-		  --corelib <path>             IL2X.CoreLib.dll to use (default: next to the assembly, then next to the compiler).
+		  -o, --output <dir>           Output directory (default: 'il2x' next to the program).
+		  --corelib <path>             IL2X.CoreLib.dll to use (default: next to the program, then next to the compiler).
 		  --reference-path <dir>       Additional directory to search for referenced assemblies. Repeatable.
 		  --3rdparty <dir>             The 3rdParty directory with native libraries (default: found automatically).
 		  --remove-bounds-checks       Do not check array indices.
@@ -151,16 +154,16 @@ internal static class PublishCommand
 
 				default:
 					if (option.StartsWith('-')) throw new UsageException($"Unknown option '{option}'");
-					if (input != null) throw new UsageException($"Only one input assembly can be given (found '{input}' and '{option}')");
+					if (input != null) throw new UsageException($"Only one program can be given (found '{input}' and '{option}')");
 					input = option;
 					break;
 			}
 		}
 
-		if (input == null) throw new UsageException("No input assembly was given");
+		if (input == null) throw new UsageException("No program was given");
 		if (!File.Exists(input))
 		{
-			Console.Error.WriteLine($"error: Assembly not found: {Path.GetFullPath(input)}");
+			Console.Error.WriteLine($"error: File not found: {Path.GetFullPath(input)}");
 			return 1;
 		}
 		if (targets.Count == 0) Target();

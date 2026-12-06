@@ -8,7 +8,10 @@ namespace IL2X.Core;
 /// </summary>
 public sealed class CompilerDescription
 {
-	/// <summary>Assembly containing the program entry point.</summary>
+	/// <summary>
+	/// The program: the assembly containing the entry point, the native launcher of it (App.exe on Windows, App
+	/// elsewhere) or a single-file app, which has its assemblies inside (see <see cref="TypeSystem.ProgramInput"/>).
+	/// </summary>
 	public required string InputAssemblyPath { get; init; }
 
 	/// <summary>

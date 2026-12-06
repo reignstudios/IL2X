@@ -24,6 +24,9 @@ internal static class TestCommand
 		a file Input.txt what the program reads from its standard input (empty when there is no file).
 		A test whose output depends on the SIMD permutation has one file per permutation instead,
 		named after its instruction sets: ExpectedOutput.none.txt, ExpectedOutput.sse2.txt, ...
+		The compiler is given the assembly of a test; with <IL2XInput> in the project file it is given
+		the executable of the program instead ('launcher') or the program published as a single file
+		('single-file', which the project publishes to the directory 'single' of its output).
 
 		Options:
 		  --tests <dir>            Directory with the test projects (default: 'Tests', found automatically).
@@ -43,7 +46,8 @@ internal static class TestCommand
 		  -v, --verbose            Print compiler warnings and the output of failed builds in full.
 		""";
 
-	private sealed record TestCase(string Name, string ProjectDirectory, string AssemblyPath, int ExpectedExitCode, string? ExpectedOutput, byte[] Input, string[] Arguments)
+	/// <param name="ProgramPath">What the compiler is given: the assembly of the test, its launcher or its single-file app.</param>
+	private sealed record TestCase(string Name, string ProjectDirectory, string ProgramPath, int ExpectedExitCode, string? ExpectedOutput, byte[] Input, string[] Arguments)
 	{
 		/// <summary>The size limit of manifest resources that are part of the executable, or null for the default of the target.</summary>
 		public long? MaxEmbeddedResourceSize { get; init; }
@@ -223,7 +227,7 @@ internal static class TestCommand
 
 				var description = new CompilerDescription
 				{
-					InputAssemblyPath = test.AssemblyPath,
+					InputAssemblyPath = test.ProgramPath,
 					OutputDirectory = Path.Combine(testsDirectory, "out", test.Name, variant.Name),
 					ThirdPartyDirectory = thirdParty,
 					// a test must compile completely: code that would throw at run time is a failure here
@@ -483,6 +487,21 @@ internal static class TestCommand
 				throw new UsageException($"{project}: IL2XExpectedExitCode '{exitCodeText}' is not a number");
 			}
 
+			// the same program in the other forms a program has on disk
+			string executableName = name + (OperatingSystem.IsWindows() ? ".exe" : "");
+			string program = (Property("IL2XInput") ?? "").ToLowerInvariant() switch
+			{
+				"" or "assembly" => assembly,
+				"launcher" => Path.Combine(testsDirectory, "bin", name, executableName),
+				"single-file" => Path.Combine(testsDirectory, "bin", name, "single", executableName),
+				_ => throw new UsageException($"{project}: IL2XInput '{Property("IL2XInput")}' is not assembly, launcher or single-file")
+			};
+			if (!File.Exists(program))
+			{
+				Console.Error.WriteLine($"warning: Test '{name}' is skipped because it has not been built ({program} is missing)");
+				continue;
+			}
+
 			string expectedOutputPath = Path.Combine(directory, "ExpectedOutput.txt");
 			string? expectedOutput = File.Exists(expectedOutputPath) ? Normalize(File.ReadAllText(expectedOutputPath)) : null;
 			string inputPath = Path.Combine(directory, "Input.txt");
@@ -499,7 +518,7 @@ internal static class TestCommand
 				else throw new UsageException($"{project}: IL2XEmbedResources '{resourceLimitText}' is not a number of bytes, all or none");
 			}
 
-			tests.Add(new TestCase(name, directory, assembly, expectedExitCode, expectedOutput, input, programArguments) { MaxEmbeddedResourceSize = resourceLimit });
+			tests.Add(new TestCase(name, directory, program, expectedExitCode, expectedOutput, input, programArguments) { MaxEmbeddedResourceSize = resourceLimit });
 		}
 		return tests;
 	}
