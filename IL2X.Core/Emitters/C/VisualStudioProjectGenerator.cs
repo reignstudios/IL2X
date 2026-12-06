@@ -100,6 +100,7 @@ internal static class VisualStudioProjectGenerator
 		xml.AppendLine("      <MultiProcessorCompilation>true</MultiProcessorCompilation>");
 		var includeDirectories = request.IncludeDirectories.Concat(request.ThirdParty.SelectMany(thirdParty => thirdParty.PublicIncludeDirectories));
 		xml.AppendLine("      <DisableSpecificWarnings>4723;%(DisableSpecificWarnings)</DisableSpecificWarnings>");
+		xml.AppendLine($"      <AdditionalOptions>{MsvcToolchain.BigObjects} %(AdditionalOptions)</AdditionalOptions>");
 		if (request.Simd.IsSupported(InstructionSet.Avx512F)) xml.AppendLine("      <EnableEnhancedInstructionSet>AdvancedVectorExtensions512</EnableEnhancedInstructionSet>");
 		else if (request.Simd.IsSupported(InstructionSet.Avx2)) xml.AppendLine("      <EnableEnhancedInstructionSet>AdvancedVectorExtensions2</EnableEnhancedInstructionSet>");
 		else if (request.Simd.IsSupported(InstructionSet.Avx)) xml.AppendLine("      <EnableEnhancedInstructionSet>AdvancedVectorExtensions</EnableEnhancedInstructionSet>");
