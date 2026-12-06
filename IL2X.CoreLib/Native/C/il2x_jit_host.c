@@ -862,7 +862,9 @@ static il2x_host_u64 il2x_host_hash_start(void)
 static void il2x_host_prepare_cache(const char* program, size_t program_size)
 {
 	static const char digits[] = "0123456789abcdef";
+#if !defined(_WIN32)
 	static char user_directory[IL2X_HOST_PATH_MAX];
+#endif
 	const char* setting = getenv("IL2X_JIT_CACHE");
 	const char* temporary = 0;
 	char* cpu = llvm.GetHostCPUName();

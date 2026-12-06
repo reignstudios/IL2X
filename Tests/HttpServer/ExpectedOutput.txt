@@ -1,0 +1,180 @@
+
+-- addresses --
+Loopback = 127.0.0.1, Any = 0.0.0.0, Broadcast = 255.255.255.255
+IPv6Loopback = ::1, IPv6Any = ::
+'127.0.0.1' -> 127.0.0.1 (InterNetwork)
+'192.168.1.200' -> 192.168.1.200 (InterNetwork)
+'0.0.0.0' -> 0.0.0.0 (InterNetwork)
+'255.255.255.255' -> 255.255.255.255 (InterNetwork)
+'10.1' -> 10.0.0.1 (InterNetwork)
+'2130706433' -> 127.0.0.1 (InterNetwork)
+'0x7f.1' -> 127.0.0.1 (InterNetwork)
+'010.0.0.1' -> 8.0.0.1 (InterNetwork)
+'256.1.1.1' -> not an address
+'1.2.3.4.5' -> not an address
+'1.2.3.' -> not an address
+'' -> not an address
+'a.b.c.d' -> not an address
+' 1.2.3.4' -> not an address
+'::1' -> ::1 (InterNetworkV6)
+'::' -> :: (InterNetworkV6)
+'2001:db8::ff00:42:8329' -> 2001:db8::ff00:42:8329 (InterNetworkV6)
+'2001:0DB8:0000:0000:0000:FF00:0042:8329' -> 2001:db8::ff00:42:8329 (InterNetworkV6)
+'fe80::1%7' -> fe80::1%7 (InterNetworkV6)
+'[::1]' -> ::1 (InterNetworkV6)
+'::ffff:192.168.1.1' -> ::ffff:192.168.1.1 (InterNetworkV6)
+'1:0:0:2:0:0:0:3' -> 1:0:0:2::3 (InterNetworkV6)
+'1:2:3:4:5:6:7:8' -> 1:2:3:4:5:6:7:8 (InterNetworkV6)
+'0:0:1::' -> 0:0:1:: (InterNetworkV6)
+'::1.2.3.4' -> ::1.2.3.4 (InterNetworkV6)
+'64:ff9b::192.0.2.33' -> 64:ff9b::c000:221 (InterNetworkV6)
+'1::2::3' -> not an address
+'1:2:3:4:5:6:7' -> not an address
+'12345::' -> not an address
+':1' -> not an address
+'1:2:3:4:5:6:7:8:9' -> not an address
+'g::1' -> not an address
+bytes of 192.168.7.9 = 192 168 7 9
+from a number = 127.0.0.1
+equal = True, different = False, same hash = True
+mapped = ::ffff:192.168.7.9, is mapped = True, back = 192.168.7.9
+loopback: True True False True
+IPv6 bytes = 16, scope = 7, link local = True
+network order: 3412 78563412 1122334455667788
+Parse of nonsense: FormatException
+5 bytes: ArgumentException
+10.20.30.40:8080 InterNetwork equal = True, other port = False
+[::1]:443 InterNetworkV6
+'1.2.3.4:80' -> 1.2.3.4 port 80 -> 1.2.3.4:80
+'1.2.3.4' -> 1.2.3.4 port 0 -> 1.2.3.4:0
+'[::1]:8080' -> ::1 port 8080 -> [::1]:8080
+'::1' -> ::1 port 0 -> [::1]:0
+'[2001:db8::1]' -> 2001:db8::1 port 0 -> [2001:db8::1]:0
+'1.2.3.4:' -> not an end point
+'1.2.3.4:99999' -> not an end point
+'host:80' -> not an end point
+port 70000: ArgumentOutOfRangeException
+
+-- the server --
+listening on 127.0.0.1 (InterNetwork), has a port = True
+
+-- a request written and read as text --
+connected = True
+stream: read True, write True, seek False, timeout True
+| HTTP/1.1 200 OK
+| Server: IL2X-Test
+| Content-Type: text/plain; charset=utf-8
+| Content-Length: 32
+| Connection: close
+| 
+| Hello from the IL2X test server
+
+-- several requests on one connection --
+GET / -> 200 OK, keep-alive, "Hello from the IL2X test server\n"
+GET /echo -> 200 OK, keep-alive, "hello world\nhello world\nhello world\n"
+GET /echo decoded -> 200 OK, keep-alive, "äöü €!\n"
+POST /sum -> 200 OK, keep-alive, "sum of 6 = 500\n"
+POST /sum bad -> 400 Bad Request, keep-alive, "'two' is not a number\n"
+POST /upper -> 200 OK, keep-alive, "GRÜßE FROM A CLIENT"
+HEAD / -> 200, length header 32, body 0 bytes, server IL2X-Test
+GET /headers -> 200 OK, keep-alive, "x-first = one\nx-second = two\nx-third = 3\nhost is loopback: yes\n"
+GET / again -> 200 OK, keep-alive, "Hello from the IL2X test server\n"
+
+-- state on the server --
+GET missing -> 404 Not Found, keep-alive, "no entry colour\n"
+PUT -> 201 Created, keep-alive, "created colour\n"
+PUT again -> 200 OK, keep-alive, "replaced colour\n"
+PUT other -> 201 Created, keep-alive, "created a key\n"
+GET -> 200 OK, keep-alive, "green"
+GET other -> 200 OK, keep-alive, "with a space"
+count -> 200 OK, keep-alive, "entries = 2\n"
+DELETE -> 204 No Content, 0 bytes, type ''
+DELETE again -> 404 Not Found, keep-alive, "no entry colour\n"
+count -> 200 OK, keep-alive, "entries = 1\n"
+
+-- errors --
+unknown path -> 404 Not Found, keep-alive, "No such resource: /nothing/here\n"
+wrong method -> 405 Method Not Allowed, keep-alive, "Use GET, HEAD\n"
+allow = GET, HEAD
+still usable -> 200 OK, keep-alive, "Hello from the IL2X test server\n"
+malformed -> 400 Bad Request, close, "malformed request line\n"
+closed by the server = True
+HTTP/1.0 -> 200 OK, close, "old\n"
+closed by the server = True
+
+-- large bodies --
+download -> 200 OK, keep-alive, 300000 bytes
+content as expected = True, checksum = afab60c5
+upload -> 200 OK, keep-alive, "length = 250000, checksum = cce51fe5\n"
+checksum here = cce51fe5
+empty upload -> 200 OK, keep-alive, "length = 0, checksum = 811c9dc5\n"
+
+-- a response in chunks --
+chunked -> 200 OK, keep-alive, "part 1 of 4\npart 2 of 4\npart 3 of 4\npart 4 of 4\n"
+transfer encoding = chunked, has length = False
+none -> 200 OK, keep-alive, ""
+after chunks -> 200 OK, keep-alive, "Hello from the IL2X test server\n"
+
+-- requests that do not arrive one by one --
+first of two -> 200 OK, keep-alive, "sum of 3 = 6\n"
+second of two -> 200 OK, keep-alive, "second\n"
+in many pieces -> 200 OK, keep-alive, "SENT IN SMALL PIECES"
+
+-- a socket --
+InterNetwork Stream Tcp, connected = False, blocking = True
+end points before connecting: True True
+connected = True, local 127.0.0.1 with a port = True, remote 127.0.0.1 is the server = True
+no delay = True, available = 0, readable = False, writable = True
+type option = 1, buffers = True
+sent all = True
+became readable = True, first line = HTTP/1.1 200 OK, ends with = \r\n\r\nraw\n
+after Close: ObjectDisposedException
+
+-- time limits --
+receive timeout = 250
+Receive: SocketException TimedOut, waited = True
+read timeout before = -1
+read timeout = 250, of the client = 250
+Read: IOException with SocketException TimedOut
+MemoryStream.ReadTimeout: InvalidOperationException
+
+-- sockets that do not wait --
+blocking = False, pending = False
+Accept: SocketException WouldBlock
+readable = False
+readable after a connect = True, pending = True
+blocking = False
+nothing there: 0 WouldBlock, connected = True
+Receive: SocketException WouldBlock, connected = True
+readable = True, available = 3
+now: 3 Success 'abc'
+blocking = True
+readable = False, writable = True, error = False
+client after Shutdown: connected = False
+readable at the end = True, available = 0
+read at the end = 0, connected = True
+client got 'still open'
+Connect after Shutdown: InvalidOperationException
+
+-- nobody listens --
+pending = False
+Connect: SocketException ConnectionRefused, connected = False
+GetStream: InvalidOperationException
+second listener: SocketException AddressAlreadyInUse
+
+-- names --
+of an address: 1 127.0.0.1
+localhost is a loopback address = True
+this machine has a name = True
+connected by text = True, to the server = True
+
+-- many clients at once --
+correct answers = 400 of 400, failed clients = 0
+entries -> 200 OK, keep-alive, "entries = 41\n"
+last value -> 200 OK, keep-alive, "value 24"
+
+-- the end --
+stats -> 200 OK, keep-alive, "requests = 437, connections = 24\n"
+accept loop: stopped
+requests = 437, connections = 24
+accept after stop: InvalidOperationException = True

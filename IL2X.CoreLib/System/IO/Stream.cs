@@ -2,7 +2,7 @@ namespace System.IO
 {
 	/// <summary>
 	/// A sequence of bytes.
-	/// Deviations from .NET: there are no asynchronous operations, timeouts or Stream.Synchronized, and no
+	/// Deviations from .NET: there are no asynchronous operations and no Stream.Synchronized, and no
 	/// finalizer closes a stream that was not disposed (finalizers are never run).
 	/// </summary>
 	public abstract class Stream : IDisposable
@@ -18,8 +18,22 @@ namespace System.IO
 		public abstract long Length { get; }
 		public abstract long Position { get; set; }
 
-		/// <summary>Whether reading and writing can time out: never.</summary>
+		/// <summary>Whether reading and writing can time out: only streams of connections (NetworkStream) can.</summary>
 		public virtual bool CanTimeout => false;
+
+		/// <summary>How long a read waits, in milliseconds. Streams that cannot time out throw, like in .NET.</summary>
+		public virtual int ReadTimeout
+		{
+			get => throw new InvalidOperationException("Timeouts are not supported on this stream.");
+			set => throw new InvalidOperationException("Timeouts are not supported on this stream.");
+		}
+
+		/// <summary>How long a write waits, in milliseconds. Streams that cannot time out throw, like in .NET.</summary>
+		public virtual int WriteTimeout
+		{
+			get => throw new InvalidOperationException("Timeouts are not supported on this stream.");
+			set => throw new InvalidOperationException("Timeouts are not supported on this stream.");
+		}
 
 		public abstract void Flush();
 
