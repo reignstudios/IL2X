@@ -32,6 +32,21 @@ namespace IL2X
 		Lzcnt,
 		Popcnt,
 
+		/// <summary>
+		/// AVX-512 Foundation. IL2X only knows AVX-512 as the unit every CPU with 512 bit vectors has: F, BW, CD,
+		/// DQ and VL together, on top of AVX2 with FMA, BMI1, BMI2 and LZCNT (the 'avx512' level of --simd, which
+		/// is x86-64-v4). So the nested VL classes are supported exactly when their outer class is, and there is
+		/// no member for VL here. Deviation from the .NET versions that accept any combination of the AVX-512
+		/// instruction sets (.NET 10 treats them as one unit as well).
+		/// </summary>
+		Avx512F,
+		Avx512BW,
+		Avx512CD,
+		Avx512DQ,
+
+		/// <summary>AVX-512 VBMI, which is not part of the 'avx512' level: permutations name it in addition (avx512+vbmi).</summary>
+		Avx512Vbmi,
+
 		// ---- ARM ----
 		/// <summary>Instructions every ARM CPU has; supported whenever intrinsics are compiled for ARM.</summary>
 		ArmBase = 64,
@@ -60,11 +75,11 @@ namespace IL2X
 	}
 
 	/// <summary>
-	/// Marks a SIMD vector struct. <see cref="Bits"/> is its size, or 0 for System.Numerics.Vector&lt;T&gt;
+	/// Marks a SIMD vector struct. <see cref="Bits"/> is its size (128, 256 or 512), or 0 for System.Numerics.Vector&lt;T&gt;
 	/// whose size is chosen by the SIMD permutation being compiled.
 	///
 	/// Vectors are ordinary structs in generated code, so they work without any SIMD support. Vectors of a fixed
-	/// size are converted to and from the vector type of the C compiler (__m128, float32x4_t, ...) where they are
+	/// size are converted to and from the vector type of the C compiler (__m128, __m512i, float32x4_t, ...) where they are
 	/// passed to or returned from a native function, which is what the methods of the hardware intrinsic classes
 	/// are mapped to with <see cref="NativeExternAttribute"/>.
 	/// </summary>

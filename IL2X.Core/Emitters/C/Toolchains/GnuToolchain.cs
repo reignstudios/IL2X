@@ -158,6 +158,13 @@ internal sealed class GnuToolchain : CToolchain
 				InstructionSet.Lzcnt => "-mlzcnt",
 				InstructionSet.Popcnt => "-mpopcnt",
 
+				// AVX-512 is one unit in IL2X (see InstructionSet.Avx512F), which includes VL
+				InstructionSet.Avx512F => "-mavx512f -mavx512vl",
+				InstructionSet.Avx512BW => "-mavx512bw",
+				InstructionSet.Avx512CD => "-mavx512cd",
+				InstructionSet.Avx512DQ => "-mavx512dq",
+				InstructionSet.Avx512Vbmi => "-mavx512vbmi",
+
 				// NEON is always there on ARM64 and an option of the floating point unit on 32 bit ARM
 				InstructionSet.AdvSimd when simd.Architecture == TargetArchitecture.Arm => "-mfpu=neon",
 				_ => null

@@ -1048,6 +1048,9 @@ public sealed class IRBuilder
 			case RuntimeIntrinsics.Vector256IsHardwareAccelerated:
 				PushInt32(types.Simd.IsVector256Accelerated ? 1 : 0);
 				return;
+			case RuntimeIntrinsics.Vector512IsHardwareAccelerated:
+				PushInt32(types.Simd.IsVector512Accelerated ? 1 : 0);
+				return;
 			case RuntimeIntrinsics.VectorIsSupported:
 				PushInt32(VectorElementType(target) != null ? 1 : 0);
 				return;

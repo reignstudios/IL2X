@@ -66,6 +66,11 @@ internal static class VisualStudioProjectGenerator
 		xml.AppendLine($"    <ProjectGuid>{projectGuid}</ProjectGuid>");
 		xml.AppendLine($"    <RootNamespace>{SecurityElement.Escape(request.Name)}</RootNamespace>");
 		xml.AppendLine("    <WindowsTargetPlatformVersion>10.0</WindowsTargetPlatformVersion>");
+
+		// MSBuild takes the 32 bit compiler and linker unless told otherwise, and they run out of address space on
+		// large generated code (C1002 when the whole program is optimized). Hosts that are not x64 keep their default.
+		xml.AppendLine("    <PreferredToolArchitecture Condition=\"'$(PreferredToolArchitecture)'=='' and "
+			+ "'$([System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture)'=='X64'\">x64</PreferredToolArchitecture>");
 		xml.AppendLine("  </PropertyGroup>");
 		xml.AppendLine("  <Import Project=\"$(VCTargetsPath)\\Microsoft.Cpp.Default.props\" />");
 
@@ -95,7 +100,8 @@ internal static class VisualStudioProjectGenerator
 		xml.AppendLine("      <MultiProcessorCompilation>true</MultiProcessorCompilation>");
 		var includeDirectories = request.IncludeDirectories.Concat(request.ThirdParty.SelectMany(thirdParty => thirdParty.PublicIncludeDirectories));
 		xml.AppendLine("      <DisableSpecificWarnings>4723;%(DisableSpecificWarnings)</DisableSpecificWarnings>");
-		if (request.Simd.IsSupported(InstructionSet.Avx2)) xml.AppendLine("      <EnableEnhancedInstructionSet>AdvancedVectorExtensions2</EnableEnhancedInstructionSet>");
+		if (request.Simd.IsSupported(InstructionSet.Avx512F)) xml.AppendLine("      <EnableEnhancedInstructionSet>AdvancedVectorExtensions512</EnableEnhancedInstructionSet>");
+		else if (request.Simd.IsSupported(InstructionSet.Avx2)) xml.AppendLine("      <EnableEnhancedInstructionSet>AdvancedVectorExtensions2</EnableEnhancedInstructionSet>");
 		else if (request.Simd.IsSupported(InstructionSet.Avx)) xml.AppendLine("      <EnableEnhancedInstructionSet>AdvancedVectorExtensions</EnableEnhancedInstructionSet>");
 		xml.AppendLine($"      <AdditionalIncludeDirectories>{List(includeDirectories.Select(path => Path.GetRelativePath(directory, path)), "AdditionalIncludeDirectories")}</AdditionalIncludeDirectories>");
 		xml.AppendLine($"      <PreprocessorDefinitions>{List(request.Defines.Append("_CRT_SECURE_NO_WARNINGS"), "PreprocessorDefinitions")}</PreprocessorDefinitions>");

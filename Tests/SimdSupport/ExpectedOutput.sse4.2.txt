@@ -13,6 +13,11 @@ Bmi1: no
 Bmi2: no
 Lzcnt: no
 Popcnt: yes
+Avx512F: no
+Avx512BW: no
+Avx512CD: no
+Avx512DQ: no
+Avx512Vbmi: no
 ArmBase: no
 AdvSimd: no
 ---- 64 bit instructions ----
@@ -24,11 +29,19 @@ Bmi1.X64: no
 Bmi2.X64: no
 Lzcnt.X64: no
 Popcnt.X64: yes
+Avx512F.X64: no
 ArmBase.Arm64: no
 AdvSimd.Arm64: no
+---- 128 and 256 bit forms of AVX-512 ----
+Avx512F.VL: no
+Avx512BW.VL: no
+Avx512CD.VL: no
+Avx512DQ.VL: no
+Avx512Vbmi.VL: no
 ---- vectors ----
 Vector128.IsHardwareAccelerated: yes
 Vector256.IsHardwareAccelerated: no
+Vector512.IsHardwareAccelerated: no
 Vector.IsHardwareAccelerated: yes
 Vector<byte>.Count: 16
 Vector<short>.Count: 8
@@ -38,6 +51,7 @@ Vector<long>.Count: 2
 Vector<double>.Count: 2
 Vector128<float>.Count: 4
 Vector256<float>.Count: 8
+Vector512<float>.Count: 16
 ---- calls without a check ----
 Sse: 3
 Sse2: 3
@@ -52,12 +66,23 @@ Bmi1: PlatformNotSupportedException
 Bmi2: PlatformNotSupportedException
 Lzcnt: PlatformNotSupportedException
 Popcnt: 3
+Avx512F: PlatformNotSupportedException
+Avx512BW: PlatformNotSupportedException
+Avx512CD: PlatformNotSupportedException
+Avx512DQ: PlatformNotSupportedException
+Avx512Vbmi: PlatformNotSupportedException
+Avx512F.VL: PlatformNotSupportedException
+Avx512BW.VL: PlatformNotSupportedException
+Avx512CD.VL: PlatformNotSupportedException
+Avx512DQ.VL: PlatformNotSupportedException
+Avx512Vbmi.VL: PlatformNotSupportedException
 Sse2.X64: 3
 Sse42.X64: 3
 Bmi1.X64: PlatformNotSupportedException
 Bmi2.X64: PlatformNotSupportedException
 Lzcnt.X64: PlatformNotSupportedException
 Popcnt.X64: 3
+Avx512F.X64: PlatformNotSupportedException
 ArmBase: PlatformNotSupportedException
 AdvSimd: PlatformNotSupportedException
 ArmBase.Arm64: PlatformNotSupportedException

@@ -184,7 +184,7 @@ public sealed class ResolvedType
 		}
 	}
 
-	/// <summary>A SIMD vector struct ([NativeVector]): Vector128&lt;T&gt;, Vector256&lt;T&gt; or System.Numerics.Vector&lt;T&gt;.</summary>
+	/// <summary>A SIMD vector struct ([NativeVector]): Vector128&lt;T&gt;, Vector256&lt;T&gt;, Vector512&lt;T&gt; or System.Numerics.Vector&lt;T&gt;.</summary>
 	public bool IsVector
 	{
 		get

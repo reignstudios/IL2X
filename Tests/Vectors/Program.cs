@@ -2,9 +2,9 @@ using System;
 using System.Numerics;
 using System.Runtime.Intrinsics;
 
-// The vector types every program can use: Vector128<T>, Vector256<T> and System.Numerics.Vector<T>.
+// The vector types every program can use: Vector128<T>, Vector256<T>, Vector512<T> and System.Numerics.Vector<T>.
 //
-// The output is the same in every SIMD permutation (--simd none, sse2, avx2, ...) and the same as on .NET:
+// The output is the same in every SIMD permutation (--simd none, sse2, avx2, avx512, ...) and the same as on .NET:
 // ExpectedOutput.txt is what this file prints when it runs on .NET itself. Whether an operation is one
 // instruction or a loop over the elements must not show.
 internal static unsafe class Program
@@ -279,6 +279,127 @@ internal static unsafe class Program
 		catch (ArgumentOutOfRangeException) { Console.WriteLine("Create: ArgumentOutOfRangeException"); }
 	}
 
+	private static void Print<T>(string label, Vector512<T> vector) => Console.WriteLine(label + ": " + vector.ToString());
+
+	/// <param name="x">Values with the extremes of the type among them.</param>
+	/// <param name="y">Values of which some equal those of x.</param>
+	/// <param name="d">Small values greater than zero.</param>
+	/// <param name="p">Values that are not negative.</param>
+	private static void TestVector512<T>(string name, T[] x, T[] y, T[] d, T[] p)
+	{
+		int count = Vector512<T>.Count;
+		Console.WriteLine("---- Vector512<" + name + "> ----");
+		Console.WriteLine("count " + count.ToString() + ", supported " + Bool(Vector512<T>.IsSupported));
+
+		Vector512<T> a = Vector512.Create(x);
+		Vector512<T> b = Vector512.Create(y, 0);
+		Vector512<T> small = Vector512.Create(new ReadOnlySpan<T>(d));
+		Vector512<T> positive = Vector512.Create(p, p.Length - count);
+		Print("a", a);
+		Print("b", b);
+		Print("small", small);
+		Print("positive", positive);
+		Print("zero", Vector512<T>.Zero);
+		Print("one", Vector512<T>.One);
+		Print("all bits", Vector512<T>.AllBitsSet);
+		Print("indices", Vector512<T>.Indices);
+		Print("create", Vector512.Create(x[5]));
+		Print("scalar", Vector512.CreateScalar(x[5]));
+		Print("sequence", Vector512.CreateSequence(d[0], d[1]));
+
+		// arithmetic
+		Print("a + b", a + b);
+		Print("add", Vector512.Add(a, b));
+		Print("a - b", a - b);
+		Print("a * b", a * b);
+		Print("a * s", a * d[2]);
+		Print("s * a", d[3] * a);
+		Print("a / small", a / small);
+		Print("a / s", a / d[4]);
+		Print("-a", -a);
+		Print("+a", +a);
+		Print("abs", Vector512.Abs(a));
+		Print("sqrt", Vector512.Sqrt(positive));
+		Console.WriteLine("sum " + Vector512.Sum(small)!.ToString() + " " + Vector512.Sum(a + b - a - b)!.ToString());
+		Console.WriteLine("dot " + Vector512.Dot(small, small)!.ToString());
+
+		// minimum and maximum
+		Print("min", Vector512.Min(a, b));
+		Print("max", Vector512.Max(a, b));
+		Print("min native", Vector512.MinNative(a, b));
+		Print("max native", Vector512.MaxNative(a, b));
+		Print("clamp", Vector512.Clamp(a, Vector512.Min(b, positive), Vector512.Max(b, positive)));
+
+		// comparison
+		Print("==", Vector512.Equals(a, b));
+		Print(">", Vector512.GreaterThan(a, b));
+		Print(">=", Vector512.GreaterThanOrEqual(a, b));
+		Print("<", Vector512.LessThan(a, b));
+		Print("<=", Vector512.LessThanOrEqual(a, b));
+		Print("is nan", Vector512.IsNaN(a));
+		Print("is negative", Vector512.IsNegative(a));
+		Print("select", Vector512.ConditionalSelect(Vector512.GreaterThan(a, b), a, b));
+		Console.WriteLine("all " + Bool(Vector512.EqualsAll(a, a)) + Bool(Vector512.EqualsAll(a, b)) + Bool(Vector512.EqualsAll(small, small))
+			+ Bool(Vector512.GreaterThanAll(a, b)) + Bool(Vector512.GreaterThanAll(small, Vector512<T>.Zero))
+			+ Bool(Vector512.GreaterThanOrEqualAll(small, small)) + Bool(Vector512.GreaterThanOrEqualAll(a, b))
+			+ Bool(Vector512.LessThanAll(a, b)) + Bool(Vector512.LessThanAll(Vector512<T>.Zero, small))
+			+ Bool(Vector512.LessThanOrEqualAll(small, small)) + Bool(Vector512.LessThanOrEqualAll(a, b)));
+		Console.WriteLine("any " + Bool(Vector512.EqualsAny(a, b)) + Bool(Vector512.EqualsAny(small, Vector512<T>.Zero))
+			+ Bool(Vector512.GreaterThanAny(a, b)) + Bool(Vector512.GreaterThanAny(Vector512<T>.Zero, small))
+			+ Bool(Vector512.GreaterThanOrEqualAny(a, b)) + Bool(Vector512.GreaterThanOrEqualAny(Vector512<T>.Zero, small))
+			+ Bool(Vector512.LessThanAny(a, b)) + Bool(Vector512.LessThanAny(small, Vector512<T>.Zero))
+			+ Bool(Vector512.LessThanOrEqualAny(a, b)) + Bool(Vector512.LessThanOrEqualAny(small, Vector512<T>.Zero)));
+		Console.WriteLine("operators " + Bool(a == b) + Bool(a != b) + Bool(small == Vector512.Create(d)) + Bool(small != Vector512.Create(d)) + Bool(b == Vector512.Create(y)));
+		Console.WriteLine("equals " + Bool(a.Equals(a)) + Bool(a.Equals(b)) + Bool(a.Equals((object)Vector512.Create(x))) + Bool(a.Equals((object)name))
+			+ Bool(a.GetHashCode() == Vector512.Create(x).GetHashCode()));
+
+		// bits
+		Print("&", a & b);
+		Print("|", a | b);
+		Print("^", a ^ b);
+		Print("and not", Vector512.AndNot(a, b));
+		Print("~", ~a);
+		Print("<< 3", a << 3);
+		Print(">> 2", a >> 2);
+		Print(">>> 2", a >>> 2);
+		Print("<< 65", a << 65);
+		Print(">> 65", a >> 65);
+		Print(">>> 65", a >>> 65);
+		Console.WriteLine("sign bits " + a.ExtractMostSignificantBits().ToString() + " " + Vector512<T>.AllBitsSet.ExtractMostSignificantBits().ToString());
+
+		// elements
+		Console.WriteLine("elements " + a.GetElement(1)!.ToString() + " " + a[count - 1]!.ToString() + " " + a.ToScalar()!.ToString());
+		Print("with", a.WithElement(count - 1, y[1]).WithElement(0, d[0]));
+
+		// memory
+		T[] copy = new T[count + 2];
+		a.CopyTo(copy, 1);
+		Print("copy", copy);
+		b.CopyTo(copy);
+		Print("copy", copy);
+		Console.WriteLine("try copy " + Bool(small.TryCopyTo(new Span<T>(copy, 2, count))) + Bool(small.TryCopyTo(new Span<T>(copy, 3, count - 1))));
+		Print("copy", copy);
+		a.CopyTo(new Span<T>(copy));
+		Print("copy", copy);
+		Print("load", Vector512.LoadUnsafe(ref x[1]));
+		Print("load", Vector512.LoadUnsafe(ref x[0], 3));
+		small.StoreUnsafe(ref copy[2]);
+		positive.StoreUnsafe(ref copy[0], 1);
+		Print("store", copy);
+
+		// arguments that are out of range
+		try { a.GetElement(count); Console.WriteLine("no exception"); }
+		catch (ArgumentOutOfRangeException) { Console.WriteLine("GetElement: ArgumentOutOfRangeException"); }
+		try { a.WithElement(-1, x[0]); Console.WriteLine("no exception"); }
+		catch (ArgumentOutOfRangeException) { Console.WriteLine("WithElement: ArgumentOutOfRangeException"); }
+		try { a.CopyTo(new T[count - 1]); Console.WriteLine("no exception"); }
+		catch (ArgumentException) { Console.WriteLine("CopyTo: ArgumentException"); }
+		try { Vector512.Create(x, x.Length - count + 1); Console.WriteLine("no exception"); }
+		catch (ArgumentOutOfRangeException) { Console.WriteLine("Create: ArgumentOutOfRangeException"); }
+		try { Vector512.Create(new ReadOnlySpan<T>(x, 0, count - 1)); Console.WriteLine("no exception"); }
+		catch (ArgumentOutOfRangeException) { Console.WriteLine("Create: ArgumentOutOfRangeException"); }
+	}
+
 	private const int OperationCount = 31;
 
 	/// <summary>One operation on Vector&lt;T&gt;. The width of the vector depends on the SIMD permutation, the elements of the result do not.</summary>
@@ -405,6 +526,13 @@ internal static unsafe class Program
 		Print("round", Vector256.Round(f)); Print("round", Vector256.Round(d));
 		Print("truncate", Vector256.Truncate(f)); Print("truncate", Vector256.Truncate(d));
 
+		Vector512<float> wideFloats = Vector512.Create(f, Vector256.Create(f3, f1));
+		Vector512<double> wideDoubles = Vector512.Create(d, Vector256.Create(d3, d1));
+		Print("floor", Vector512.Floor(wideFloats)); Print("floor", Vector512.Floor(wideDoubles));
+		Print("ceiling", Vector512.Ceiling(wideFloats)); Print("ceiling", Vector512.Ceiling(wideDoubles));
+		Print("round", Vector512.Round(wideFloats)); Print("round", Vector512.Round(wideDoubles));
+		Print("truncate", Vector512.Truncate(wideFloats)); Print("truncate", Vector512.Truncate(wideDoubles));
+
 		float[] floats = { -2.5f, -1.5f, -0.5f, -0.25f, 0.5f, 1.5f, 2.5f, 2.4999998f };
 		double[] doubles = { -2.5, -0.5, 1.5, 2.5 };
 		float[] floatResult = new float[8];
@@ -454,6 +582,18 @@ internal static unsafe class Program
 		Print("to double", Vector256.ConvertToDouble(Vector256.Create(long.MaxValue, long.MinValue, 9007199254740993L, -1L)));
 		Print("to double", Vector256.ConvertToDouble(Vector256.Create(ulong.MaxValue, 9223372036854775808ul, 0ul, 18446744073709549568ul)));
 
+		Vector512<float> wideFloats = Vector512.Create(Vector256.Create(f1, f2), Vector256.Create(f3, f1));
+		Vector512<double> wideDoubles = Vector512.Create(Vector256.Create(d1, d2), Vector256.Create(d3, d1));
+		Print("to int", Vector512.ConvertToInt32(wideFloats));
+		Print("to int native", Vector512.ConvertToInt32Native(Vector512.Create(Vector256.Create(f3, f3), Vector256.Create(f3, f3))));
+		Print("to uint", Vector512.ConvertToUInt32(wideFloats));
+		Print("to long", Vector512.ConvertToInt64(wideDoubles));
+		Print("to ulong", Vector512.ConvertToUInt64(wideDoubles));
+		Print("to float", Vector512.ConvertToSingle(Vector512.Create(1, -1, int.MaxValue, int.MinValue, 16777217, -16777219, 123456789, 0, 33554433, -33554435, 7, -7, 2147483583, -2147483585, 1000000007, -5)));
+		Print("to float", Vector512.ConvertToSingle(Vector512.Create(1u, 4294967295u, 2147483648u, 16777217u, 0u, 5u, 4294967040u, 4294967168u, 33554433u, 2147483776u, 2147483777u, 4294967167u, 3000000000u, 16777219u, 9u, 4294967294u)));
+		Print("to double", Vector512.ConvertToDouble(Vector512.Create(long.MaxValue, long.MinValue, 9007199254740993L, -1L, -9007199254740993L, 0L, 4611686018427387905L, 123456789012345678L)));
+		Print("to double", Vector512.ConvertToDouble(Vector512.Create(ulong.MaxValue, 9223372036854775808ul, 0ul, 18446744073709549568ul, 9007199254740993ul, 9223372036854777857ul, 1ul, 18446744073709550592ul)));
+
 		float[] floats = { 1.9f, -1.9f, 3e9f, float.NaN, -3e9f, 0.5f, 2147483520f, float.NegativeInfinity };
 		int[] ints = new int[8];
 		for (int i = 0; i < 8; i += Vector<float>.Count) Vector.ConvertToInt32(new Vector<float>(floats, i)).CopyTo(ints, i);
@@ -476,6 +616,25 @@ internal static unsafe class Program
 		Print("as int", Vector256.Create(one, one).AsInt32());
 		Print("as double", Vector256.Create(one, one).AsDouble());
 		Print("as byte", Vector256.Create(1.5, -1.5, 2.0, 0.0).AsByte());
+		Vector512<float> wideOne = Vector512.Create(Vector256.Create(one, -one), Vector256.Create(one + one, one));
+		Print("as int", wideOne.AsInt32());
+		Print("as uint", wideOne.AsUInt32());
+		Print("as short", wideOne.AsInt16());
+		Print("as ushort", wideOne.AsUInt16());
+		Print("as sbyte", wideOne.AsSByte());
+		Print("as long", wideOne.AsInt64());
+		Print("as ulong", wideOne.As<float, ulong>());
+		Print("as double", wideOne.AsDouble());
+		Print("as float", wideOne.AsInt32().AsSingle());
+		Print("as byte", Vector512.Create(1.5, -1.5, 2.0, 0.0, 1e300, -1e-300, 0.1, 3.0).AsByte());
+
+		// Vector<T> is never wider than 256 bits: it is the lower part of a 512 bit vector
+		Vector512<int> numbers = Vector512.Create(11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26);
+		Vector<int> part = numbers.AsVector();
+		Vector512<int> widened = new Vector<int>(7).AsVector512();
+		Console.WriteLine("as vector " + part[0].ToString() + " " + Bool(part[Vector<int>.Count - 1] == 10 + Vector<int>.Count) + " " + widened.GetElement(0).ToString()
+			+ " " + widened.GetElement(Vector<int>.Count - 1).ToString() + " " + widened.GetElement(8).ToString() + " " + widened.GetElement(15).ToString()
+			+ " " + Bool(part.AsVector512().GetLower().GetLower() == numbers.GetLower().GetLower()));
 		Console.WriteLine("as int " + Vector.AsVectorInt32(new Vector<float>(-2f))[0].ToString() + " " + Vector.AsVectorByte(new Vector<int>(0x01020304))[1].ToString()
 			+ " " + Vector.AsVectorDouble(new Vector<long>(0x3FF8000000000000L))[0].ToString() + " " + new Vector<float>(1f).As<float, uint>()[0].ToString());
 	}
@@ -507,6 +666,21 @@ internal static unsafe class Program
 		Print("all", Vector128.Create(-7L)); Print("all", Vector128.Create(0.7f)); Print("all", Vector128.Create(-0.7));
 		Print("all", Vector256.Create((sbyte)-7)); Print("all", Vector256.Create((ushort)7)); Print("all", Vector256.Create(-7));
 		Print("all", Vector256.Create(7ul)); Print("all", Vector256.Create(0.7f)); Print("all", Vector256.Create(-0.7));
+		Print("sbyte", Vector512.Create((sbyte)-1, 2, -3, 4, -5, 6, -7, 8, -9, 10, -11, 12, -13, 14, -15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32,
+			-33, 34, -35, 36, -37, 38, -39, 40, -41, 42, -43, 44, -45, 46, -47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, -128));
+		Print("byte", Vector512.Create((byte)255, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32,
+			133, 134, 135, 136, 137, 138, 139, 140, 141, 142, 143, 144, 145, 146, 147, 148, 149, 150, 151, 152, 153, 154, 155, 156, 157, 158, 159, 160, 161, 162, 163, 0));
+		Print("short", Vector512.Create((short)-1, 2, -3, 4, -5, 6, -7, 32767, 9, 10, 11, 12, 13, 14, 15, -32768, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, -32));
+		Print("ushort", Vector512.Create((ushort)65535, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32768));
+		Print("int", Vector512.Create(-1, 2, -3, int.MaxValue, 5, 6, 7, int.MinValue, 9, 10, 11, 12, 13, 14, 15, -16));
+		Print("uint", Vector512.Create(1u, 2u, 3u, uint.MaxValue, 5u, 6u, 7u, 8u, 9u, 10u, 11u, 12u, 13u, 14u, 15u, 2147483648u));
+		Print("long", Vector512.Create(-1L, long.MaxValue, 3L, long.MinValue, 5L, 6L, 7L, -8L));
+		Print("ulong", Vector512.Create(1ul, ulong.MaxValue, 3ul, 4ul, 5ul, 6ul, 7ul, 9223372036854775808ul));
+		Print("float", Vector512.Create(1.5f, -2.5f, 3.25f, 1e-10f, 5f, 6f, 7f, 8f, 9f, 10f, 11f, 12f, 13f, 14f, 15f, -16.5f));
+		Print("double", Vector512.Create(1.5, -1e300, 3.0, 4.0, 5.0, 6.0, 7.0, -8.5));
+		Print("all", Vector512.Create((sbyte)-7)); Print("all", Vector512.Create((byte)7)); Print("all", Vector512.Create((short)-7)); Print("all", Vector512.Create((ushort)7));
+		Print("all", Vector512.Create(-7)); Print("all", Vector512.Create(7u)); Print("all", Vector512.Create(-7L)); Print("all", Vector512.Create(7ul));
+		Print("all", Vector512.Create(0.7f)); Print("all", Vector512.Create(-0.7));
 
 		// halves
 		Vector128<int> low = Vector128.Create(1, 2, 3, 4);
@@ -520,6 +694,17 @@ internal static unsafe class Program
 		Print("widened", high.ToVector256());
 		Print("halves", Vector256.Create(Vector128.Create(1.5, 2.5), Vector128.Create(3.5, 4.5)));
 		Print("halves", Vector256.Create(Vector128.Create((byte)1), Vector128.Create((byte)2)));
+		Vector512<int> all = Vector512.Create(both, Vector256.Create(high, low));
+		Print("halves", all);
+		Print("lower", all.GetLower());
+		Print("upper", all.GetUpper());
+		Print("with lower", all.WithLower(all.GetUpper()));
+		Print("with upper", all.WithUpper(all.GetLower()));
+		Print("widened", both.ToVector512());
+		Print("halves", Vector512.Create(Vector256.Create(1.5, 2.5, 3.5, 4.5), Vector256.Create(5.5, 6.5, 7.5, 8.5)));
+		Print("halves", Vector512.Create(Vector256.Create(1.5f), Vector256.Create(2.5f)));
+		Print("halves", Vector512.Create(Vector256.Create((short)1), Vector256.Create((short)2)));
+		Print("halves", Vector512.Create(Vector256.Create(1ul), Vector256.Create(2ul)));
 
 		// pointers
 		int[] storage = new int[16];
@@ -534,6 +719,18 @@ internal static unsafe class Program
 			Print("store", storage);
 			for (int i = 0; i < 16; i += Vector<int>.Count) (Vector.Load(memory + i) + Vector<int>.One).Store(memory + i);
 			Print("store", storage);
+		}
+
+		long[] wide = new long[20];
+		for (int i = 0; i < 20; i++) wide[i] = i * 1000000007L;
+		fixed (long* memory = wide)
+		{
+			Print("load", Vector512.Load(memory + 1));
+			Print("load", Vector512.Load(memory + 12));
+			Print("load", Vector512.Load((short*)memory + 5));
+			(Vector512.Load(memory + 2) - Vector512.Create(5L)).Store(memory + 9);
+			(Vector512.Load(memory) * Vector512.Create(-3L)).Store(memory + 4);
+			Print("store", wide);
 		}
 	}
 
@@ -555,6 +752,13 @@ internal static unsafe class Program
 		Print("double", Vector256.Shuffle(Vector256.Create(1.5, 2.5, 3.5, 4.5), Vector256.Create(3L, 0L, 4L, 2L)));
 		Print("byte", Vector256.Shuffle(Vector256.Create((byte)1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32),
 			Vector256.Create((byte)31, 30, 29, 28, 27, 26, 25, 24, 23, 22, 21, 20, 19, 18, 17, 16, 15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 32)));
+		Print("int", Vector512.Shuffle(Vector512.Create(10, 20, 30, 40, 50, 60, 70, 80, 90, 100, 110, 120, 130, 140, 150, 160), Vector512.Create(15, 0, 16, 1, 14, 5, -1, 4, 8, 8, 9, 31, 3, 12, 7, 2)));
+		Print("uint", Vector512.Shuffle(Vector512.Create(10u, 20u, 30u, 40u, 50u, 60u, 70u, 80u, 90u, 100u, 110u, 120u, 130u, 140u, 150u, 160u), Vector512.Create(15u, 14u, 13u, 12u, 11u, 10u, 9u, 8u, 7u, 6u, 5u, 4u, 3u, 2u, 1u, 4294967295u)));
+		Print("float", Vector512.Shuffle(Vector512.Create(1.5f, 2.5f, 3.5f, 4.5f, 5.5f, 6.5f, 7.5f, 8.5f, 9.5f, 10.5f, 11.5f, 12.5f, 13.5f, 14.5f, 15.5f, 16.5f), Vector512.Create(15, 14, 13, 12, 11, 10, 9, 8, 0, 0, 16, 1, 2, 3, -5, 7)));
+		Print("long", Vector512.Shuffle(Vector512.Create(10L, 20L, 30L, 40L, 50L, 60L, 70L, 80L), Vector512.Create(7L, 0L, 8L, 2L, -1L, 5L, 5L, 1L)));
+		Print("double", Vector512.Shuffle(Vector512.Create(1.5, 2.5, 3.5, 4.5, 5.5, 6.5, 7.5, 8.5), Vector512.Create(3L, 0L, 4L, 2L, 7L, 9L, 6L, 1L)));
+		Print("short", Vector512.Shuffle(Vector512.CreateSequence((short)100, (short)3), Vector512.CreateSequence((short)31, (short)-1)));
+		Print("byte", Vector512.Shuffle(Vector512.CreateSequence((byte)1, (byte)2), Vector512.CreateSequence((byte)66, (byte)255)));
 	}
 
 	/// <summary>What .NET does with floating point numbers where the instructions of CPUs differ.</summary>
@@ -574,6 +778,14 @@ internal static unsafe class Program
 			+ " " + Vector128.Dot(Vector128.Create(0.1, 0.2), Vector128.Create(0.3, 0.7)).ToString());
 		Console.WriteLine("dot " + Vector256.Dot(Vector256.Create(1e8f, 1f, 3f, 5f, -1e8f, 1f, 7f, 11f), Vector256<float>.One).ToString()
 			+ " " + Vector256.Dot(Vector256.Create(0.1, 0.2, 0.3, 0.4), Vector256.Create(0.5, 0.6, 0.7, 0.8)).ToString());
+		Console.WriteLine("sum " + Vector512.Sum(Vector512.Create(1e8f, 1f, -1e8f, 1f, 3f, 5f, 7f, 11f, 1e8f, 2f, 4f, 8f, -1e8f, 16f, 32f, 64f)).ToString()
+			+ " " + Vector512.Sum(Vector512.Create(1e8f, 1f, 3f, 5f, 7f, 11f, 13f, 17f, -1e8f, 1f, 3f, 5f, 7f, 11f, 13f, 17f)).ToString()
+			+ " " + Vector512.Sum(Vector512.Create(0.1f, 0.2f, 0.3f, 0.4f, 0.5f, 0.6f, 0.7f, 0.8f, 0.9f, 1.1f, 1.2f, 1.3f, 1.4f, 1.5f, 1.6f, 1.7f)).ToString());
+		Console.WriteLine("sum " + Vector512.Sum(Vector512.Create(1e16, 1.0, -1e16, 1.0, 1e16, 3.0, 5.0, -1e16)).ToString()
+			+ " " + Vector512.Sum(Vector512.Create(1e16, 1.0, 1.0, 1.0, -1e16, 1.0, 1.0, 1.0)).ToString()
+			+ " " + Vector512.Sum(Vector512.Create(0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8)).ToString());
+		Console.WriteLine("dot " + Vector512.Dot(Vector512.Create(1e8f, 1f, 3f, 5f, 7f, 11f, 13f, 17f, -1e8f, 1f, 3f, 5f, 7f, 11f, 13f, 17f), Vector512<float>.One).ToString()
+			+ " " + Vector512.Dot(Vector512.Create(0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8), Vector512.Create(0.9, 1.1, 1.2, 1.3, 1.4, 1.5, 1.6, 1.7)).ToString());
 
 		// NaN and the two zeros
 		Vector128<float> x = Vector128.Create(float.NaN, 1f, -0f, 0f);
@@ -586,6 +798,18 @@ internal static unsafe class Program
 		Print("min", Vector256.Min(Vector256.Create(x, y), Vector256.Create(y, x)));
 		Print("max native", Vector256.MaxNative(Vector256.Create(x, y), Vector256.Create(y, x)));
 		Print("min native", Vector256.MinNative(Vector256.Create(x, y), Vector256.Create(y, x)));
+		Vector512<float> wx = Vector512.Create(Vector256.Create(x, y), Vector256.Create(y, x));
+		Vector512<float> wy = Vector512.Create(Vector256.Create(y, x), Vector256.Create(y, y));
+		Print("max", Vector512.Max(wx, wy));
+		Print("min", Vector512.Min(wx, wy));
+		Print("max native", Vector512.MaxNative(wx, wy));
+		Print("min native", Vector512.MinNative(wx, wy));
+		Print("==", Vector512.Equals(wx, wy).AsInt32());
+		Print("<=", Vector512.LessThanOrEqual(wx, wy).AsInt32());
+		Print("is nan", Vector512.IsNaN(wx).AsInt32());
+		Print("is negative", Vector512.IsNegative(wx).AsInt32());
+		Print("abs", Vector512.Abs(-wx));
+		Print("sqrt", Vector512.Sqrt(Vector512.Create(2.0, 0.25, 1e300, 1e-300, -0.0, -1.0, double.PositiveInfinity, double.NaN)));
 		Vector128<double> dx = Vector128.Create(double.NaN, -0.0);
 		Vector128<double> dy = Vector128.Create(-1.0, 0.0);
 		Print("max", Vector128.Max(dx, dy)); Print("max", Vector128.Max(dy, dx));
@@ -715,12 +939,69 @@ internal static unsafe class Program
 		}
 		for (; index < length; index++) dot += (long)values[index] * bytes[index];
 		Console.WriteLine("dot " + dot.ToString());
+
+		// 512 bit vectors: clamp, scale and sum up floats, 16 at a time
+		Vector512<float> low = Vector512.Create(-4f);
+		Vector512<float> high = Vector512.Create(6.5f);
+		Vector512<float> sums = Vector512<float>.Zero;
+		index = 0;
+		for (; index <= length - Vector512<float>.Count; index += Vector512<float>.Count)
+		{
+			sums += Vector512.Clamp(Vector512.Create(floats, index), low, high) * 0.5f;
+		}
+		float clamped = Vector512.Sum(sums);
+		for (; index < length; index++) clamped += (floats[index] < -4f ? -4f : floats[index] > 6.5f ? 6.5f : floats[index]) * 0.5f;
+		Console.WriteLine("clamped " + clamped.ToString());
+
+		// the last byte with a value, 64 at a time: one bit per byte in a 64 bit mask
+		int last = -1;
+		Vector512<byte> target = Vector512.Create(bytes[17]);
+		index = length - 64;
+		for (; index >= 0 && last < 0; index -= 64)
+		{
+			ulong matches = Vector512.Equals(Vector512.Create(bytes, index), target).ExtractMostSignificantBits();
+			if (matches != 0)
+			{
+				int bit = 63;
+				while ((matches >> bit) == 0) bit--;
+				last = index + bit;
+			}
+		}
+		for (index += 63; index >= 0 && last < 0; index--)
+		{
+			if (bytes[index] == bytes[17]) last = index;
+		}
+		Console.WriteLine("last " + bytes[17].ToString() + " at " + last.ToString());
+
+		// widening sum of shorts held in ints, with a count of the negative ones
+		Vector512<int> total512 = Vector512<int>.Zero;
+		Vector512<int> negatives = Vector512<int>.Zero;
+		index = 0;
+		for (; index <= length - Vector512<int>.Count; index += Vector512<int>.Count)
+		{
+			Vector512<int> value = Vector512.Create(values, index);
+			total512 += value << 1;
+			negatives -= Vector512.LessThan(value, Vector512<int>.Zero);
+		}
+		int doubled = Vector512.Sum(total512);
+		int negative = Vector512.Sum(negatives);
+		for (; index < length; index++)
+		{
+			doubled += values[index] << 1;
+			if (values[index] < 0) negative++;
+		}
+		Console.WriteLine("doubled " + doubled.ToString() + ", negative " + negative.ToString());
 	}
 
 	private static void TestUnsupportedTypes()
 	{
 		Console.WriteLine("---- element types without vectors ----");
-		Console.WriteLine("supported " + Bool(Vector128<bool>.IsSupported) + Bool(Vector256<char>.IsSupported) + Bool(Vector<Guard>.IsSupported) + Bool(Vector128<float>.IsSupported));
+		Console.WriteLine("supported " + Bool(Vector128<bool>.IsSupported) + Bool(Vector256<char>.IsSupported) + Bool(Vector<Guard>.IsSupported) + Bool(Vector128<float>.IsSupported)
+			+ Bool(Vector512<char>.IsSupported) + Bool(Vector512<Guard>.IsSupported) + Bool(Vector512<double>.IsSupported));
+		try { Console.WriteLine(Vector512<bool>.Count.ToString()); }
+		catch (NotSupportedException) { Console.WriteLine("Count: NotSupportedException"); }
+		try { Console.WriteLine(Vector512.Create(new Guard { Value = 1 }).ToString()); }
+		catch (NotSupportedException) { Console.WriteLine("Create: NotSupportedException"); }
 		try { Console.WriteLine(Vector128<bool>.Count.ToString()); }
 		catch (NotSupportedException) { Console.WriteLine("Count: NotSupportedException"); }
 		try { Console.WriteLine(Vector<char>.Count.ToString()); }
@@ -737,8 +1018,8 @@ internal static unsafe class Program
 	private static int Main()
 	{
 		{
-			sbyte[] x = new sbyte[40], y = new sbyte[40], d = new sbyte[40], p = new sbyte[40];
-			for (int i = 0; i < 40; i++)
+			sbyte[] x = new sbyte[72], y = new sbyte[72], d = new sbyte[72], p = new sbyte[72];
+			for (int i = 0; i < 72; i++)
 			{
 				x[i] = (sbyte)Bits();
 				y[i] = i % 3 == 0 ? x[i] : (sbyte)Bits();
@@ -749,11 +1030,12 @@ internal static unsafe class Program
 			y[1] = sbyte.MaxValue; y[2] = 0; y[3] = sbyte.MinValue; y[4] = 1;
 			TestVector128("sbyte", x, y, d, p);
 			TestVector256("sbyte", x, y, d, p);
+			TestVector512("sbyte", x, y, d, p);
 			TestVector("sbyte", x, y, d, p);
 		}
 		{
-			byte[] x = new byte[40], y = new byte[40], d = new byte[40], p = new byte[40];
-			for (int i = 0; i < 40; i++)
+			byte[] x = new byte[72], y = new byte[72], d = new byte[72], p = new byte[72];
+			for (int i = 0; i < 72; i++)
 			{
 				x[i] = (byte)Bits();
 				y[i] = i % 3 == 0 ? x[i] : (byte)Bits();
@@ -764,11 +1046,12 @@ internal static unsafe class Program
 			y[1] = byte.MaxValue; y[2] = 0; y[3] = byte.MinValue; y[4] = 1;
 			TestVector128("byte", x, y, d, p);
 			TestVector256("byte", x, y, d, p);
+			TestVector512("byte", x, y, d, p);
 			TestVector("byte", x, y, d, p);
 		}
 		{
-			short[] x = new short[40], y = new short[40], d = new short[40], p = new short[40];
-			for (int i = 0; i < 40; i++)
+			short[] x = new short[72], y = new short[72], d = new short[72], p = new short[72];
+			for (int i = 0; i < 72; i++)
 			{
 				x[i] = (short)Bits();
 				y[i] = i % 3 == 0 ? x[i] : (short)Bits();
@@ -779,11 +1062,12 @@ internal static unsafe class Program
 			y[1] = short.MaxValue; y[2] = 0; y[3] = short.MinValue; y[4] = 1;
 			TestVector128("short", x, y, d, p);
 			TestVector256("short", x, y, d, p);
+			TestVector512("short", x, y, d, p);
 			TestVector("short", x, y, d, p);
 		}
 		{
-			ushort[] x = new ushort[40], y = new ushort[40], d = new ushort[40], p = new ushort[40];
-			for (int i = 0; i < 40; i++)
+			ushort[] x = new ushort[72], y = new ushort[72], d = new ushort[72], p = new ushort[72];
+			for (int i = 0; i < 72; i++)
 			{
 				x[i] = (ushort)Bits();
 				y[i] = i % 3 == 0 ? x[i] : (ushort)Bits();
@@ -794,11 +1078,12 @@ internal static unsafe class Program
 			y[1] = ushort.MaxValue; y[2] = 0; y[3] = ushort.MinValue; y[4] = 1;
 			TestVector128("ushort", x, y, d, p);
 			TestVector256("ushort", x, y, d, p);
+			TestVector512("ushort", x, y, d, p);
 			TestVector("ushort", x, y, d, p);
 		}
 		{
-			int[] x = new int[40], y = new int[40], d = new int[40], p = new int[40];
-			for (int i = 0; i < 40; i++)
+			int[] x = new int[72], y = new int[72], d = new int[72], p = new int[72];
+			for (int i = 0; i < 72; i++)
 			{
 				x[i] = (int)Bits();
 				y[i] = i % 3 == 0 ? x[i] : (int)Bits();
@@ -809,11 +1094,12 @@ internal static unsafe class Program
 			y[1] = int.MaxValue; y[2] = 0; y[3] = int.MinValue; y[4] = 1;
 			TestVector128("int", x, y, d, p);
 			TestVector256("int", x, y, d, p);
+			TestVector512("int", x, y, d, p);
 			TestVector("int", x, y, d, p);
 		}
 		{
-			uint[] x = new uint[40], y = new uint[40], d = new uint[40], p = new uint[40];
-			for (int i = 0; i < 40; i++)
+			uint[] x = new uint[72], y = new uint[72], d = new uint[72], p = new uint[72];
+			for (int i = 0; i < 72; i++)
 			{
 				x[i] = (uint)Bits();
 				y[i] = i % 3 == 0 ? x[i] : (uint)Bits();
@@ -824,11 +1110,12 @@ internal static unsafe class Program
 			y[1] = uint.MaxValue; y[2] = 0; y[3] = uint.MinValue; y[4] = 1;
 			TestVector128("uint", x, y, d, p);
 			TestVector256("uint", x, y, d, p);
+			TestVector512("uint", x, y, d, p);
 			TestVector("uint", x, y, d, p);
 		}
 		{
-			long[] x = new long[40], y = new long[40], d = new long[40], p = new long[40];
-			for (int i = 0; i < 40; i++)
+			long[] x = new long[72], y = new long[72], d = new long[72], p = new long[72];
+			for (int i = 0; i < 72; i++)
 			{
 				x[i] = (long)Bits();
 				y[i] = i % 3 == 0 ? x[i] : (long)Bits();
@@ -839,11 +1126,12 @@ internal static unsafe class Program
 			y[1] = long.MaxValue; y[2] = 0; y[3] = long.MinValue; y[4] = 1;
 			TestVector128("long", x, y, d, p);
 			TestVector256("long", x, y, d, p);
+			TestVector512("long", x, y, d, p);
 			TestVector("long", x, y, d, p);
 		}
 		{
-			ulong[] x = new ulong[40], y = new ulong[40], d = new ulong[40], p = new ulong[40];
-			for (int i = 0; i < 40; i++)
+			ulong[] x = new ulong[72], y = new ulong[72], d = new ulong[72], p = new ulong[72];
+			for (int i = 0; i < 72; i++)
 			{
 				x[i] = (ulong)Bits();
 				y[i] = i % 3 == 0 ? x[i] : (ulong)Bits();
@@ -854,11 +1142,12 @@ internal static unsafe class Program
 			y[1] = ulong.MaxValue; y[2] = 0; y[3] = ulong.MinValue; y[4] = 1;
 			TestVector128("ulong", x, y, d, p);
 			TestVector256("ulong", x, y, d, p);
+			TestVector512("ulong", x, y, d, p);
 			TestVector("ulong", x, y, d, p);
 		}
 		{
-			float[] x = new float[40], y = new float[40], d = new float[40], p = new float[40];
-			for (int i = 0; i < 40; i++)
+			float[] x = new float[72], y = new float[72], d = new float[72], p = new float[72];
+			for (int i = 0; i < 72; i++)
 			{
 				x[i] = (Next() % 129 - 64) * 0.25f;
 				y[i] = i % 3 == 0 ? x[i] : (Next() % 129 - 64) * 0.25f;
@@ -869,11 +1158,12 @@ internal static unsafe class Program
 			y[0] = float.NaN; y[2] = 0; y[3] = float.PositiveInfinity; y[10] = 0; y[11] = float.MinValue;
 			TestVector128("float", x, y, d, p);
 			TestVector256("float", x, y, d, p);
+			TestVector512("float", x, y, d, p);
 			TestVector("float", x, y, d, p);
 		}
 		{
-			double[] x = new double[40], y = new double[40], d = new double[40], p = new double[40];
-			for (int i = 0; i < 40; i++)
+			double[] x = new double[72], y = new double[72], d = new double[72], p = new double[72];
+			for (int i = 0; i < 72; i++)
 			{
 				x[i] = (Next() % 129 - 64) * 0.25;
 				y[i] = i % 3 == 0 ? x[i] : (Next() % 129 - 64) * 0.25;
@@ -884,6 +1174,7 @@ internal static unsafe class Program
 			y[0] = double.NaN; y[2] = 0; y[3] = double.PositiveInfinity; y[10] = 0; y[11] = double.MinValue;
 			TestVector128("double", x, y, d, p);
 			TestVector256("double", x, y, d, p);
+			TestVector512("double", x, y, d, p);
 			TestVector("double", x, y, d, p);
 		}
 		TestCreation();

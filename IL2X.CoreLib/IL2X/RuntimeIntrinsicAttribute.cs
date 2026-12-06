@@ -42,6 +42,9 @@ namespace IL2X
 		/// <summary><c>bool Vector256.IsHardwareAccelerated</c>.</summary>
 		public const string Vector256IsHardwareAccelerated = "Vector256.IsHardwareAccelerated";
 
+		/// <summary><c>bool Vector512.IsHardwareAccelerated</c>.</summary>
+		public const string Vector512IsHardwareAccelerated = "Vector512.IsHardwareAccelerated";
+
 		/// <summary><c>bool Vector.IsHardwareAccelerated</c>.</summary>
 		public const string VectorIsHardwareAccelerated = "Vector.IsHardwareAccelerated";
 

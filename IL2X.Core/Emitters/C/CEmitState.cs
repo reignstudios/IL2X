@@ -49,7 +49,7 @@ internal sealed class CEmitState
 	/// Name of the native vector type a vector struct converts to in the SIMD permutation being emitted, as used
 	/// by the IL2X_SIMD_VECTOR_* macros of il2x_simd.h; null when the permutation has no such type.
 	///
-	/// Vector128&lt;T&gt; and Vector256&lt;T&gt; are plain structs in generated code (so they need no SIMD support,
+	/// Vector128&lt;T&gt;, Vector256&lt;T&gt; and Vector512&lt;T&gt; are plain structs in generated code (so they need no SIMD support,
 	/// have no alignment requirements and can live in arrays and objects like any other struct). Only where one
 	/// is passed to a hardware intrinsic it is loaded into a register of the type the intrinsic takes; C compilers
 	/// remove the copies. il2x_simd.h defines the two conversion functions per vector type.
@@ -71,6 +71,7 @@ internal sealed class CEmitState
 			};
 			if (bits == 128 && (simd.IsSupported(InstructionSet.Sse2) || (suffix.Length == 0 && simd.IsSupported(InstructionSet.Sse)))) return "M128" + suffix;
 			if (bits == 256 && simd.IsSupported(InstructionSet.Avx)) return "M256" + suffix;
+			if (bits == 512 && simd.IsSupported(InstructionSet.Avx512F)) return "M512" + suffix;
 			return null;
 		}
 

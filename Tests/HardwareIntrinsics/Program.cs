@@ -9,7 +9,7 @@ using System.Runtime.Intrinsics.X86;
 // Every operation is computed twice: by plain code, whose result is printed, and by the intrinsic, when the
 // SIMD permutation the program is compiled for has it. The two must agree; the exit code is the number of
 // operations where they did not. The output is therefore the same in every permutation (and on .NET), while
-// each permutation runs a different part of the intrinsics: none of them with --simd none, all with avx2.
+// each permutation runs a different part of the intrinsics: none of them with --simd none, all of x86 with avx512+vbmi.
 internal static unsafe class Program
 {
 	private static int failures;
@@ -61,6 +61,11 @@ internal static unsafe class Program
 	private static void Check<T>(string name, T[] expected, Vector256<T> actual)
 	{
 		if (!actual.Equals(Vector256.Create(expected))) Fail(name + " " + actual.ToString());
+	}
+
+	private static void Check<T>(string name, T[] expected, Vector512<T> actual)
+	{
+		if (!actual.Equals(Vector512.Create(expected))) Fail(name + " " + actual.ToString());
 	}
 
 	private static void Check(string name, long expected, long actual)
@@ -738,6 +743,492 @@ internal static unsafe class Program
 		Check("Fma.MultiplyAdd", wide, Fma.MultiplyAdd(Vector256.Create(da), Vector256.Create(2.0), Vector256.Create(db)));
 	}
 
+	// ---- AVX-512 ----
+
+	// 512 bits of each element type, made from the values above
+	private static readonly int[] wi = Each(16, i => ia[i % 8] + i / 8 * 1000003);
+	private static readonly int[] wj = Each(16, i => ib[i % 8] - i / 8 * 7);
+	private static readonly uint[] wu = Each(16, i => ua[i % 8] ^ (uint)(i / 8 * 0x55AA));
+	private static readonly uint[] wv = Each(16, i => ub[(i + 3) % 8] + (uint)(i / 8));
+	private static readonly long[] wl = Each(8, i => la[i % 4] ^ (i / 4 * 0x123456789L));
+	private static readonly long[] wm = Each(8, i => lb[i % 4] * (i / 4 + 1));
+	private static readonly float[] wf = Each(16, i => fa[i % 8] * (i / 8 + 1));
+	private static readonly float[] wg = Each(16, i => fb[i % 8] - i / 8);
+	private static readonly double[] wd = Each(8, i => da[i % 4] + i / 4 * 0.75);
+	private static readonly double[] we = Each(8, i => db[i % 4] * (1 - i / 4 * 3));
+	private static readonly double[] wx = Each(8, i => we[i] * 2.5);
+	private static readonly short[] ws = Each(32, i => (short)(sa[i % 16] + i / 16 * 321));
+	private static readonly short[] wt = Each(32, i => (short)(sb[(i + 7) % 16] - i / 16 * 5));
+	private static readonly byte[] wb = Each(64, i => i == 3 ? (byte)255 : (i == 4 ? (byte)0 : (byte)(i * 37 + 11)));
+	private static readonly byte[] wc = Each(64, i => i == 3 ? (byte)255 : (i % 9 == 0 ? wb[i] : (byte)(255 - i * 13)));
+
+	private static T[] First<T>(T[] values, int count) => Each(count, i => values[i]);
+
+	/// <summary>Rounds to the nearest whole number and halves to the even one, as the instructions do.</summary>
+	private static double RoundEven(double value)
+	{
+		double whole = Math.Floor(value);
+		double rest = value - whole;
+		if (rest > 0.5 || (rest == 0.5 && whole % 2 != 0)) whole += 1;
+		return whole;
+	}
+
+	private static void TestAvx512F()
+	{
+		Console.WriteLine("---- AVX-512 F ----");
+		int[] add = Expect("add", Each(16, i => wi[i] + wj[i]));
+		long[] subtract = Expect("subtract", Each(8, i => wl[i] - wm[i]));
+		int[] multiplyLow = Expect("multiply low", Each(16, i => wi[i] * wj[i]));
+		long[] multiplyWide = Expect("multiply wide", Each(8, i => (long)wi[i * 2] * wj[i * 2]));
+		ulong[] abs = Expect("abs", Each(8, i => (ulong)(wl[i] < 0 ? -wl[i] : wl[i])));
+		long[] min = Expect("min", Each(8, i => wl[i] < wm[i] ? wl[i] : wm[i]));
+		uint[] max = Expect("max", Each(16, i => wu[i] > wv[i] ? wu[i] : wv[i]));
+		int[] andNot = Expect("and not", Each(16, i => ~wi[i] & wj[i]));
+		int[] equal = Expect("equal", Each(16, i => Mask(wi[i] == wj[i])));
+		int[] greater = Expect("greater", Each(16, i => Mask(wi[i] > wj[i])));
+		int[] lessOrEqual = Expect("less or equal", Each(16, i => Mask(wi[i] <= wj[i])));
+		uint[] less = Expect("less", Each(16, i => (uint)Mask(wu[i] < wv[i])));
+		long[] greaterOrEqual = Expect("greater or equal", Each(8, i => (long)Mask(wl[i] >= wm[i])));
+		ulong[] notEqual = Expect("not equal", Each(8, i => (ulong)(long)Mask(wl[i] != wm[i])));
+		int[] blend = Expect("blend", Each(16, i => i % 3 == 0 ? wj[i] : wi[i]));
+		long[] blendWide = Expect("blend", Each(8, i => i % 3 == 0 ? wm[i] : wl[i]));
+		int[] shiftLeft = Expect("shift left", Each(16, i => wi[i] << 3));
+		long[] shiftRight = Expect("shift right", Each(8, i => wl[i] >> 2));
+		uint[] shiftByVector = Expect("shift by vector", Each(16, i => wu[i] >> 5));
+		uint[] shiftVariable = Expect("shift variable", Each(16, i => wv[i] > 31 ? 0u : wu[i] << (int)wv[i]));
+		long[] shiftWideVariable = Expect("shift variable", Each(8, i => wl[i] >> (i * 9)));
+		int[] rotate = Expect("rotate", Each(16, i => (wi[i] << 5) | (int)((uint)wi[i] >> 27)));
+		uint[] rotateVariable = Expect("rotate variable", Each(16, i => (wu[i] >> (i * 2)) | (wu[i] << (32 - i * 2))));
+		int[] shuffle = Expect("shuffle", Each(16, i => wi[(i & 12) + 3 - (i & 3)]));
+		int[] shuffleLanes = Expect("shuffle lanes", Each(16, i => i < 8 ? wi[(i < 4 ? 12 : 8) + (i & 3)] : wj[(i < 12 ? 4 : 0) + (i & 3)]));
+		long[] permute = Expect("permute", Each(8, i => wl[(i & 4) + 3 - (i & 3)]));
+		int[] permuteVariable = Expect("permute variable", Each(16, i => wi[(i * 7 + 3) & 15]));
+		long[] permuteWide = Expect("permute variable", Each(8, i => wl[7 - i]));
+		int[] permuteTwo = Expect("permute two", Each(16, i => i % 2 == 0 ? wi[15 - i] : wj[i]));
+		long[] permuteTwoWide = Expect("permute two", Each(8, i => i < 4 ? wm[i + 4] : wl[i - 4]));
+		int[] select = Expect("select", Each(16, i => (wi[i] & wj[i]) | (~wi[i] & add[i])));
+		int[] parity = Expect("parity", Each(16, i => wi[i] ^ wj[i] ^ add[i]));
+		int[] align = Expect("align", Each(16, i => i + 3 < 16 ? wj[i + 3] : wi[i + 3 - 16]));
+		long[] alignWide = Expect("align", Each(8, i => i + 5 < 8 ? wm[i + 5] : wl[i + 5 - 8]));
+		int[] unpackLow = Expect("unpack low", Each(16, i => i % 2 == 0 ? wi[(i & 12) + (i & 3) / 2] : wj[(i & 12) + (i & 3) / 2]));
+		long[] unpackHigh = Expect("unpack high", Each(8, i => i % 2 == 0 ? wl[(i & 6) + 1] : wm[(i & 6) + 1]));
+		int[] broadcast = Expect("broadcast", Each(16, i => wi[0]));
+		int[] widen = Expect("widen", Each(16, i => (int)ws[i]));
+		long[] widenInts = Expect("widen", Each(8, i => (long)wi[i]));
+		ulong[] widenUnsigned = Expect("widen", Each(8, i => (ulong)wu[i]));
+		int[] widenBytes = Expect("widen", Each(16, i => (int)wb[i]));
+		int[] narrow = Expect("narrow", Each(8, i => (int)wl[i]));
+		int[] narrowSaturate = Expect("narrow saturate", Each(8, i => wl[i] > int.MaxValue ? int.MaxValue : (wl[i] < int.MinValue ? int.MinValue : (int)wl[i])));
+		short[] narrowShorts = Expect("narrow", Each(16, i => (short)wi[i]));
+		byte[] narrowBytes = Expect("narrow", Each(16, i => (byte)wi[i]));
+		byte[] narrowUnsigned = Expect("narrow saturate", Each(16, i => wu[i] > 255 ? (byte)255 : (byte)wu[i]));
+		int[] quarter = Expect("extract", Each(4, i => wi[8 + i]));
+		int[] upper = Expect("extract", Each(8, i => wi[8 + i]));
+		long[] upperWide = Expect("extract", Each(4, i => wl[4 + i]));
+		int[] inserted = Expect("insert", Each(16, i => i >= 4 && i < 8 ? wj[i - 4] : wi[i]));
+		long[] insertedWide = Expect("insert", Each(8, i => i < 4 ? wm[i] : wl[i]));
+		int[] stored = Expect("stored", Each(18, i => i == 0 || i == 17 ? 0 : wi[i - 1] - wj[i - 1]));
+
+		if (!Avx512F.IsSupported) return;
+
+		Vector512<int> a = Vector512.Create(wi);
+		Vector512<int> b = Vector512.Create(wj);
+		Vector512<int> c = Vector512.Create(add);
+		Vector512<uint> u = Vector512.Create(wu);
+		Vector512<uint> v = Vector512.Create(wv);
+		Vector512<long> l = Vector512.Create(wl);
+		Vector512<long> m = Vector512.Create(wm);
+		Check("Avx512F.Add", add, Avx512F.Add(a, b));
+		Check("Avx512F.Subtract", subtract, Avx512F.Subtract(l, m));
+		Check("Avx512F.MultiplyLow", multiplyLow, Avx512F.MultiplyLow(a, b));
+		Check("Avx512F.Multiply", multiplyWide, Avx512F.Multiply(a, b));
+		Check("Avx512F.Abs", abs, Avx512F.Abs(l));
+		Check("Avx512F.Min", min, Avx512F.Min(l, m));
+		Check("Avx512F.Max", max, Avx512F.Max(u, v));
+		Check("Avx512F.AndNot", andNot, Avx512F.AndNot(a, b));
+		Check("Avx512F.And/Or/Xor", andNot, Avx512F.And(Avx512F.Xor(a, Vector512.Create(-1)), Avx512F.Or(b, Vector512<int>.Zero)));
+		Check("Avx512F.CompareEqual", equal, Avx512F.CompareEqual(a, b));
+		Check("Avx512F.CompareGreaterThan", greater, Avx512F.CompareGreaterThan(a, b));
+		Check("Avx512F.CompareLessThanOrEqual", lessOrEqual, Avx512F.CompareLessThanOrEqual(a, b));
+		Check("Avx512F.CompareLessThan", less, Avx512F.CompareLessThan(u, v));
+		Check("Avx512F.CompareGreaterThanOrEqual", greaterOrEqual, Avx512F.CompareGreaterThanOrEqual(l, m));
+		Check("Avx512F.CompareNotEqual", notEqual, Avx512F.CompareNotEqual(l.AsUInt64(), m.AsUInt64()));
+		Check("Avx512F.BlendVariable", blend, Avx512F.BlendVariable(a, b, Vector512.Create(Each(16, i => Mask(i % 3 == 0)))));
+		Check("Avx512F.BlendVariable", blendWide, Avx512F.BlendVariable(l, m, Vector512.Create(Each(8, i => (long)Mask(i % 3 == 0)))));
+		Check("Avx512F.ShiftLeftLogical", shiftLeft, Avx512F.ShiftLeftLogical(a, 3));
+		Check("Avx512F.ShiftRightArithmetic", shiftRight, Avx512F.ShiftRightArithmetic(l, 2));
+		Check("Avx512F.ShiftRightLogical", shiftByVector, Avx512F.ShiftRightLogical(u, Vector128.CreateScalar(5u)));
+		Check("Avx512F.ShiftLeftLogicalVariable", shiftVariable, Avx512F.ShiftLeftLogicalVariable(u, v));
+		Check("Avx512F.ShiftRightArithmeticVariable", shiftWideVariable, Avx512F.ShiftRightArithmeticVariable(l, Vector512.Create(Each(8, i => (ulong)(i * 9)))));
+		Check("Avx512F.RotateLeft", rotate, Avx512F.RotateLeft(a, 5));
+		Check("Avx512F.RotateRightVariable", rotateVariable, Avx512F.RotateRightVariable(u, Vector512.Create(Each(16, i => (uint)(i * 2)))));
+		Check("Avx512F.Shuffle", shuffle, Avx512F.Shuffle(a, 0x1B));
+		Check("Avx512F.Shuffle4x128", shuffleLanes, Avx512F.Shuffle4x128(a, b, 0x1B));
+		Check("Avx512F.Permute4x64", permute, Avx512F.Permute4x64(l, 0x1B));
+		Check("Avx512F.PermuteVar16x32", permuteVariable, Avx512F.PermuteVar16x32(a, Vector512.Create(Each(16, i => (i * 7 + 3) & 15))));
+		Check("Avx512F.PermuteVar8x64", permuteWide, Avx512F.PermuteVar8x64(l, Vector512.Create(Each(8, i => 7L - i))));
+		Check("Avx512F.PermuteVar16x32x2", permuteTwo, Avx512F.PermuteVar16x32x2(a, Vector512.Create(Each(16, i => i % 2 == 0 ? 15 - i : 16 + i)), b));
+		Check("Avx512F.PermuteVar8x64x2", permuteTwoWide, Avx512F.PermuteVar8x64x2(l, Vector512.Create(Each(8, i => i < 4 ? 12L + i : i - 4L)), m));
+		Check("Avx512F.TernaryLogic", select, Avx512F.TernaryLogic(a, b, c, 0xCA));
+		Check("Avx512F.TernaryLogic", parity, Avx512F.TernaryLogic(a, b, c, 0x96));
+		Check("Avx512F.AlignRight32", align, Avx512F.AlignRight32(a, b, 3));
+		Check("Avx512F.AlignRight64", alignWide, Avx512F.AlignRight64(l, m, 5));
+		Check("Avx512F.UnpackLow", unpackLow, Avx512F.UnpackLow(a, b));
+		Check("Avx512F.UnpackHigh", unpackHigh, Avx512F.UnpackHigh(l, m));
+		Check("Avx512F.BroadcastScalarToVector512", broadcast, Avx512F.BroadcastScalarToVector512(Vector128.Create(wi)));
+		Check("Avx512F.ConvertToVector512Int32", widen, Avx512F.ConvertToVector512Int32(Vector256.Create(ws)));
+		Check("Avx512F.ConvertToVector512Int64", widenInts, Avx512F.ConvertToVector512Int64(Vector256.Create(wi)));
+		Check("Avx512F.ConvertToVector512UInt64", widenUnsigned, Avx512F.ConvertToVector512UInt64(Vector256.Create(wu)));
+		Check("Avx512F.ConvertToVector512Int32", widenBytes, Avx512F.ConvertToVector512Int32(Vector128.Create(wb)));
+		Check("Avx512F.ConvertToVector256Int32", narrow, Avx512F.ConvertToVector256Int32(l));
+		Check("Avx512F.ConvertToVector256Int32WithSaturation", narrowSaturate, Avx512F.ConvertToVector256Int32WithSaturation(l));
+		Check("Avx512F.ConvertToVector256Int16", narrowShorts, Avx512F.ConvertToVector256Int16(a));
+		Check("Avx512F.ConvertToVector128Byte", narrowBytes, Avx512F.ConvertToVector128Byte(a));
+		Check("Avx512F.ConvertToVector128ByteWithSaturation", narrowUnsigned, Avx512F.ConvertToVector128ByteWithSaturation(u));
+		Check("Avx512F.ExtractVector128", quarter, Avx512F.ExtractVector128(a, 2));
+		Check("Avx512F.ExtractVector256", upper, Avx512F.ExtractVector256(a, 1));
+		Check("Avx512F.ExtractVector256", upperWide, Avx512F.ExtractVector256(l, 1));
+		Check("Avx512F.InsertVector128", inserted, Avx512F.InsertVector128(a, Vector128.Create(wj), 1));
+		Check("Avx512F.InsertVector256", insertedWide, Avx512F.InsertVector256(l, Vector256.Create(wm), 0));
+
+		int[] memory = new int[18];
+		fixed (int* left = wi)
+		fixed (int* right = wj)
+		fixed (int* destination = memory)
+		{
+			Avx512F.Store(destination + 1, Avx512F.Subtract(Avx512F.LoadVector512(left), Avx512F.LoadVector512(right)));
+			Check("Avx512F.BroadcastVector128ToVector512", Each(16, i => wi[4 + (i & 3)]), Avx512F.BroadcastVector128ToVector512(left + 4));
+			if (Avx512DQ.IsSupported) Check("Avx512DQ.BroadcastVector256ToVector512", Each(16, i => wj[1 + (i & 7)]), Avx512DQ.BroadcastVector256ToVector512(right + 1));
+		}
+		Check("Avx512F.Store", stored, Vector512.Create(memory));
+		Check("Avx512F.Store", Each(16, i => stored[i + 2]), Vector512.Create(memory, 2));
+
+		// the 128 and 256 bit forms of the instructions AVX-512 added
+		Check("Avx512F.VL.Abs", First(abs, 4), Avx512F.VL.Abs(Vector256.Create(wl)));
+		Check("Avx512F.VL.Min", First(min, 2), Avx512F.VL.Min(Vector128.Create(wl), Vector128.Create(wm)));
+		Check("Avx512F.VL.Max", Each(4, i => wl[i] > wm[i] ? wl[i] : wm[i]), Avx512F.VL.Max(Vector256.Create(wl), Vector256.Create(wm)));
+		Check("Avx512F.VL.CompareLessThan", First(less, 4), Avx512F.VL.CompareLessThan(Vector128.Create(wu), Vector128.Create(wv)));
+		Check("Avx512F.VL.CompareGreaterThanOrEqual", First(greaterOrEqual, 4), Avx512F.VL.CompareGreaterThanOrEqual(Vector256.Create(wl), Vector256.Create(wm)));
+		Check("Avx512F.VL.CompareNotEqual", First(notEqual, 2), Avx512F.VL.CompareNotEqual(Vector128.Create(wl).AsUInt64(), Vector128.Create(wm).AsUInt64()));
+		Check("Avx512F.VL.ShiftRightArithmetic", First(shiftRight, 4), Avx512F.VL.ShiftRightArithmetic(Vector256.Create(wl), 2));
+		Check("Avx512F.VL.ShiftRightArithmeticVariable", First(shiftWideVariable, 2), Avx512F.VL.ShiftRightArithmeticVariable(Vector128.Create(wl), Vector128.Create(0ul, 9ul)));
+		Check("Avx512F.VL.RotateLeft", First(rotate, 4), Avx512F.VL.RotateLeft(Vector128.Create(wi), 5));
+		Check("Avx512F.VL.TernaryLogic", First(select, 8), Avx512F.VL.TernaryLogic(Vector256.Create(wi), Vector256.Create(wj), Vector256.Create(add), 0xCA));
+		Check("Avx512F.VL.PermuteVar8x32x2", Each(8, i => i % 2 == 0 ? wi[7 - i] : wj[i]),
+			Avx512F.VL.PermuteVar8x32x2(Vector256.Create(wi), Vector256.Create(Each(8, i => i % 2 == 0 ? 7 - i : 8 + i)), Vector256.Create(wj)));
+		Check("Avx512F.VL.AlignRight32", Each(8, i => i + 3 < 8 ? wj[i + 3] : wi[i + 3 - 8]), Avx512F.VL.AlignRight32(Vector256.Create(wi), Vector256.Create(wj), 3));
+		Check("Avx512F.VL.ConvertToVector128Int16", First(narrowShorts, 8), Avx512F.VL.ConvertToVector128Int16(Vector256.Create(wi)));
+		Check("Avx512F.VL.ConvertToVector128Int32WithSaturation", First(narrowSaturate, 4), Avx512F.VL.ConvertToVector128Int32WithSaturation(Vector256.Create(wl)));
+	}
+
+	private static void TestAvx512Floats()
+	{
+		Console.WriteLine("---- AVX-512 F on floating point numbers ----");
+		// small whole numbers: the products are exact, so fused and separate operations give the same
+		float[] x = Each(16, i => (float)(i - 5));
+		float[] y = Each(16, i => (float)(i % 4 + 1));
+		float[] z = Each(16, i => (float)(10 * i - 40));
+		float[] positive = Each(16, i => (i + 1) * 0.75f);
+		float[] multiply = Expect("multiply", Each(16, i => wf[i] * wg[i]));
+		double[] divide = Expect("divide", Each(8, i => wd[i] / we[i]));
+		float[] sqrt = Expect("sqrt", Each(16, i => MathF.Sqrt(positive[i])));
+		float[] min = Expect("min", Each(16, i => wf[i] < wg[i] ? wf[i] : wg[i]));
+		double[] max = Expect("max", Each(8, i => wd[i] > we[i] ? wd[i] : we[i]));
+		int[] less = Expect("less", Each(16, i => Mask(wf[i] < wg[i])));
+		int[] greaterOrEqual = Expect("greater or equal", Each(16, i => Mask(wf[i] >= wg[i])));
+		int[] equal = Expect("equal", Each(16, i => Mask(wf[i] == wg[i])));
+		long[] notEqual = Expect("not equal", Each(8, i => (long)Mask(wd[i] != we[i])));
+		long[] greater = Expect("greater", Each(8, i => (long)Mask(wd[i] > we[i])));
+		float[] blend = Expect("blend", Each(16, i => i % 3 == 0 ? wg[i] : wf[i]));
+		double[] blendWide = Expect("blend", Each(8, i => wd[i] > we[i] ? we[i] : wd[i]));
+		float[] shuffle = Expect("shuffle", Each(16, i => (i & 3) < 2 ? wf[(i & 12) + 3 - (i & 3)] : wg[(i & 12) + 3 - (i & 3)]));
+		float[] permute = Expect("permute", Each(16, i => wf[(i & 12) + 3 - (i & 3)]));
+		float[] permuteVariable = Expect("permute variable", Each(16, i => wf[(i * 7 + 3) & 15]));
+		double[] permuteTwo = Expect("permute two", Each(8, i => i < 4 ? we[i + 4] : wd[i - 4]));
+		float[] unpack = Expect("unpack low", Each(16, i => i % 2 == 0 ? wf[(i & 12) + (i & 3) / 2] : wg[(i & 12) + (i & 3) / 2]));
+		float[] upper = Expect("extract", Each(8, i => wf[8 + i]));
+		double[] quarter = Expect("extract", Each(2, i => wd[6 + i]));
+		float[] inserted = Expect("insert", Each(16, i => i >= 8 ? wg[i - 8] : wf[i]));
+		double[] insertedWide = Expect("insert", Each(8, i => i >= 2 && i < 4 ? we[i - 2] : wd[i]));
+		float[] broadcast = Expect("broadcast", Each(16, i => wf[0]));
+		float[] multiplyAdd = Expect("multiply add", Each(16, i => x[i] * y[i] + z[i]));
+		float[] multiplySubtract = Expect("multiply subtract", Each(16, i => x[i] * y[i] - z[i]));
+		double[] negated = Expect("negated", Each(8, i => -((double)x[i] * y[i]) + z[i]));
+		float[] floor = Expect("floor", Each(16, i => MathF.Floor(wg[i])));
+		float[] ceiling = Expect("ceiling", Each(16, i => MathF.Ceiling(wg[i])));
+		float[] nearest = Expect("nearest", Each(16, i => (float)RoundEven(wg[i])));
+		double[] towardZero = Expect("toward zero", Each(8, i => wx[i] < 0 ? Math.Ceiling(wx[i]) : Math.Floor(wx[i])));
+		float[] scale = Expect("scale", Each(16, i => wg[i] * (1 << (i % 5))));
+		float[] exponent = Expect("exponent", Each(16, i =>
+		{
+			float value = positive[i], result = 0;
+			for (; value >= 2; value /= 2) result++;
+			for (; value < 1; value *= 2) result--;
+			return result;
+		}));
+		float[] toFloat = Expect("to float", Each(16, i => (float)wi[i]));
+		float[] unsignedToFloat = Expect("to float", Each(16, i => (float)wu[i]));
+		int[] toInt = Expect("to int", Each(16, i => (int)RoundEven(wg[i])));
+		int[] truncated = Expect("truncated", Each(16, i => (int)wg[i]));
+		uint[] toUnsigned = Expect("to unsigned", Each(16, i => (uint)(positive[i] * 1000000)));
+		double[] toDouble = Expect("to double", Each(8, i => (double)wi[i]));
+		double[] unsignedToDouble = Expect("to double", Each(8, i => (double)wu[i]));
+		double[] widened = Expect("widened", Each(8, i => (double)wf[i]));
+		float[] narrowed = Expect("narrowed", Each(8, i => (float)we[i]));
+		int[] narrowedToInt = Expect("truncated", Each(8, i => (int)wx[i]));
+		long scalarToUnsigned = Expect("scalar", 3000000000L);
+		float[] scalarFromUnsigned = Expect("from scalar", new[] { 4000000000f, fa[1], fa[2], fa[3] });
+		long wideToUnsigned = Expect("wide scalar", unchecked((long)10000000000000000000ul));
+		double[] wideFromUnsigned = Expect("wide from scalar", new[] { 18446744073709549568.0, da[1] });
+
+		if (!Avx512F.IsSupported) return;
+
+		Vector512<float> a = Vector512.Create(wf);
+		Vector512<float> b = Vector512.Create(wg);
+		Vector512<double> d = Vector512.Create(wd);
+		Vector512<double> e = Vector512.Create(we);
+		Vector512<float> p = Vector512.Create(positive);
+		Check("Avx512F.Multiply", multiply, Avx512F.Multiply(a, b));
+		Check("Avx512F.Divide", divide, Avx512F.Divide(d, e));
+		Check("Avx512F.Add/Subtract", Each(16, i => wf[i] + wg[i] - wg[i]), Avx512F.Subtract(Avx512F.Add(a, b), b));
+		Check("Avx512F.Sqrt", sqrt, Avx512F.Sqrt(p));
+		Check("Avx512F.Min", min, Avx512F.Min(a, b));
+		Check("Avx512F.Max", max, Avx512F.Max(d, e));
+		Check("Avx512F.CompareLessThan", less, Avx512F.CompareLessThan(a, b).AsInt32());
+		Check("Avx512F.Compare", greaterOrEqual, Avx512F.Compare(a, b, FloatComparisonMode.OrderedGreaterThanOrEqualNonSignaling).AsInt32());
+		Check("Avx512F.CompareEqual", equal, Avx512F.CompareEqual(a, b).AsInt32());
+		Check("Avx512F.CompareNotEqual", notEqual, Avx512F.CompareNotEqual(d, e).AsInt64());
+		Check("Avx512F.CompareGreaterThan", greater, Avx512F.CompareGreaterThan(d, e).AsInt64());
+		Check("Avx512F.CompareOrdered", Each(16, i => -1), Avx512F.CompareOrdered(a, b).AsInt32());
+		Check("Avx512F.BlendVariable", blend, Avx512F.BlendVariable(a, b, Vector512.Create(Each(16, i => Mask(i % 3 == 0))).AsSingle()));
+		Check("Avx512F.BlendVariable", blendWide, Avx512F.BlendVariable(d, e, Avx512F.CompareGreaterThan(d, e)));
+		Check("Avx512F.Shuffle", shuffle, Avx512F.Shuffle(a, b, 0x1B));
+		Check("Avx512F.Permute4x32", permute, Avx512F.Permute4x32(a, 0x1B));
+		Check("Avx512F.PermuteVar16x32", permuteVariable, Avx512F.PermuteVar16x32(a, Vector512.Create(Each(16, i => (i * 7 + 3) & 15))));
+		Check("Avx512F.PermuteVar8x64x2", permuteTwo, Avx512F.PermuteVar8x64x2(d, Vector512.Create(Each(8, i => i < 4 ? 12L + i : i - 4L)), e));
+		Check("Avx512F.UnpackLow", unpack, Avx512F.UnpackLow(a, b));
+		Check("Avx512F.ExtractVector256", upper, Avx512F.ExtractVector256(a, 1));
+		Check("Avx512F.ExtractVector128", quarter, Avx512F.ExtractVector128(d, 3));
+		Check("Avx512F.InsertVector256", inserted, Avx512F.InsertVector256(a, Vector256.Create(wg), 1));
+		Check("Avx512F.InsertVector128", insertedWide, Avx512F.InsertVector128(d, Vector128.Create(we), 1));
+		Check("Avx512F.BroadcastScalarToVector512", broadcast, Avx512F.BroadcastScalarToVector512(Vector128.Create(wf)));
+		Check("Avx512F.FusedMultiplyAdd", multiplyAdd, Avx512F.FusedMultiplyAdd(Vector512.Create(x), Vector512.Create(y), Vector512.Create(z)));
+		Check("Avx512F.FusedMultiplySubtract", multiplySubtract, Avx512F.FusedMultiplySubtract(Vector512.Create(x), Vector512.Create(y), Vector512.Create(z)));
+		Check("Avx512F.FusedMultiplyAddNegated", negated, Avx512F.FusedMultiplyAddNegated(
+			Vector512.Create(Each(8, i => (double)x[i])), Vector512.Create(Each(8, i => (double)y[i])), Vector512.Create(Each(8, i => (double)z[i]))));
+		Check("Avx512F.RoundScale", floor, Avx512F.RoundScale(b, 9));
+		Check("Avx512F.RoundScale", ceiling, Avx512F.RoundScale(b, 10));
+		Check("Avx512F.RoundScale", nearest, Avx512F.RoundScale(b, 8));
+		Check("Avx512F.RoundScale", towardZero, Avx512F.RoundScale(Vector512.Create(wx), 11));
+		Check("Avx512F.Scale", scale, Avx512F.Scale(b, Vector512.Create(Each(16, i => (float)(i % 5)))));
+		Check("Avx512F.GetExponent", exponent, Avx512F.GetExponent(p));
+		Check("Avx512F.ConvertToVector512Single", toFloat, Avx512F.ConvertToVector512Single(Vector512.Create(wi)));
+		Check("Avx512F.ConvertToVector512Single", unsignedToFloat, Avx512F.ConvertToVector512Single(Vector512.Create(wu)));
+		Check("Avx512F.ConvertToVector512Int32", toInt, Avx512F.ConvertToVector512Int32(b));
+		Check("Avx512F.ConvertToVector512Int32WithTruncation", truncated, Avx512F.ConvertToVector512Int32WithTruncation(b));
+		Check("Avx512F.ConvertToVector512UInt32WithTruncation", toUnsigned, Avx512F.ConvertToVector512UInt32WithTruncation(Avx512F.Multiply(p, Vector512.Create(1000000f))));
+		Check("Avx512F.ConvertToVector512Double", toDouble, Avx512F.ConvertToVector512Double(Vector256.Create(wi)));
+		Check("Avx512F.ConvertToVector512Double", unsignedToDouble, Avx512F.ConvertToVector512Double(Vector256.Create(wu)));
+		Check("Avx512F.ConvertToVector512Double", widened, Avx512F.ConvertToVector512Double(Vector256.Create(wf)));
+		Check("Avx512F.ConvertToVector256Single", narrowed, Avx512F.ConvertToVector256Single(e));
+		Check("Avx512F.ConvertToVector256Int32WithTruncation", narrowedToInt, Avx512F.ConvertToVector256Int32WithTruncation(Vector512.Create(wx)));
+		Check("Avx512F.ConvertToUInt32", scalarToUnsigned, Avx512F.ConvertToUInt32(Vector128.CreateScalar(3e9f)));
+		Check("Avx512F.ConvertScalarToVector128Single", scalarFromUnsigned, Avx512F.ConvertScalarToVector128Single(Vector128.Create(fa), 4000000000u));
+
+		Check("Avx512F.VL.ConvertToVector256Single", First(unsignedToFloat, 8), Avx512F.VL.ConvertToVector256Single(Vector256.Create(wu)));
+		Check("Avx512F.VL.ConvertToVector128UInt32WithTruncation", First(toUnsigned, 4), Avx512F.VL.ConvertToVector128UInt32WithTruncation(Sse.Multiply(Vector128.Create(positive), Vector128.Create(1000000f))));
+		Check("Avx512F.VL.RoundScale", First(floor, 8), Avx512F.VL.RoundScale(Vector256.Create(wg), 9));
+		Check("Avx512F.VL.Scale", First(scale, 4), Avx512F.VL.Scale(Vector128.Create(wg), Vector128.Create(0f, 1f, 2f, 3f)));
+		Check("Avx512F.VL.PermuteVar4x64x2", First(permuteTwo, 4), Avx512F.VL.PermuteVar4x64x2(Vector256.Create(wd), Vector256.Create(4L, 5L, 6L, 7L), Vector256.Create(we, 4)));
+
+		if (Avx512F.X64.IsSupported)
+		{
+			Check("Avx512F.X64.ConvertToUInt64", wideToUnsigned, (long)Avx512F.X64.ConvertToUInt64(Vector128.CreateScalar(1e19)));
+			Check("Avx512F.X64.ConvertScalarToVector128Double", wideFromUnsigned, Avx512F.X64.ConvertScalarToVector128Double(Vector128.Create(da), 18446744073709549568ul));
+		}
+	}
+
+	private static int WideSumOfDifferences(int start)
+	{
+		int sum = 0;
+		for (int i = 0; i < 8; i++) sum += wb[start + i] > wc[start + i] ? wb[start + i] - wc[start + i] : wc[start + i] - wb[start + i];
+		return sum;
+	}
+
+	private static void TestAvx512BW()
+	{
+		Console.WriteLine("---- AVX-512 BW ----");
+		byte[] lane = { 15, 14, 13, 12, 0x80, 10, 9, 8, 7, 0xFF, 5, 4, 3, 2, 0x8F, 0 };
+		byte[] add = Expect("add", Each(64, i => (byte)(wb[i] + wc[i])));
+		short[] addSaturate = Expect("add saturate", Each(32, i => (short)Clamp(ws[i] + wt[i], short.MinValue, short.MaxValue)));
+		short[] subtract = Expect("subtract", Each(32, i => (short)(ws[i] - wt[i])));
+		byte[] subtractSaturate = Expect("subtract saturate", Each(64, i => (byte)Clamp(wb[i] - wc[i], 0, 255)));
+		byte[] average = Expect("average", Each(64, i => (byte)((wb[i] + wc[i] + 1) >> 1)));
+		short[] min = Expect("min", Each(32, i => ws[i] < wt[i] ? ws[i] : wt[i]));
+		byte[] max = Expect("max", Each(64, i => wb[i] > wc[i] ? wb[i] : wc[i]));
+		ushort[] abs = Expect("abs", Each(32, i => (ushort)(ws[i] < 0 ? -ws[i] : ws[i])));
+		short[] multiplyLow = Expect("multiply low", Each(32, i => (short)(ws[i] * wt[i])));
+		short[] multiplyHigh = Expect("multiply high", Each(32, i => (short)((ws[i] * wt[i]) >> 16)));
+		int[] multiplyAdd = Expect("multiply add", Each(16, i => ws[i * 2] * wt[i * 2] + ws[i * 2 + 1] * wt[i * 2 + 1]));
+		byte[] equal = Expect("equal", Each(64, i => (byte)Mask(wb[i] == wc[i])));
+		short[] greater = Expect("greater", Each(32, i => (short)Mask(ws[i] > wt[i])));
+		byte[] less = Expect("less", Each(64, i => (byte)Mask(wb[i] < wc[i])));
+		short[] notEqual = Expect("not equal", Each(32, i => (short)Mask(ws[i] != wt[i])));
+		byte[] blend = Expect("blend", Each(64, i => i % 3 == 0 ? wc[i] : wb[i]));
+		short[] shiftLeft = Expect("shift left", Each(32, i => (short)(ws[i] << 3)));
+		short[] shiftRight = Expect("shift right", Each(32, i => (short)(ws[i] >> 2)));
+		ushort[] shiftVariable = Expect("shift variable", Each(32, i => (ushort)((ushort)ws[i] << (i % 20))));
+		byte[] shuffle = Expect("shuffle", Each(64, i => (i & 15) % 5 == 4 ? (byte)0 : wb[(i & 48) + 15 - (i & 15)]));
+		short[] shuffleHigh = Expect("shuffle high", Each(32, i => (i & 7) < 4 ? ws[i] : ws[(i & 24) + 4 + 3 - (i & 3)]));
+		short[] permute = Expect("permute", Each(32, i => ws[(i * 5 + 1) & 31]));
+		byte[] unpack = Expect("unpack low", Each(64, i => i % 2 == 0 ? wb[(i & 48) + (i & 15) / 2] : wc[(i & 48) + (i & 15) / 2]));
+		sbyte[] pack = Expect("pack", Each(64, i => (sbyte)Clamp((i & 15) < 8 ? ws[(i & 48) / 2 + (i & 7)] : wt[(i & 48) / 2 + (i & 7)], sbyte.MinValue, sbyte.MaxValue)));
+		ushort[] packUnsigned = Expect("pack", Each(32, i => (ushort)Clamp((i & 7) < 4 ? wi[(i & 24) / 2 + (i & 3)] : wj[(i & 24) / 2 + (i & 3)], 0, 65535)));
+		ushort[] differences = Expect("differences", Each(32, i => i % 4 != 0 ? (ushort)0 : (ushort)WideSumOfDifferences(i * 2)));
+		short[] widen = Expect("widen", Each(32, i => (short)(sbyte)wb[i]));
+		ushort[] widenUnsigned = Expect("widen", Each(32, i => (ushort)wb[i]));
+		byte[] narrow = Expect("narrow", Each(32, i => (byte)ws[i]));
+		sbyte[] narrowSaturate = Expect("narrow saturate", Each(32, i => (sbyte)Clamp(ws[i], sbyte.MinValue, sbyte.MaxValue)));
+		byte[] align = Expect("align", Each(64, i => (i & 15) + 5 < 16 ? wc[i + 5] : wb[i + 5 - 16]));
+		byte[] shiftLanes = Expect("shift bytes", Each(64, i => (i & 15) < 3 ? (byte)0 : wb[i - 3]));
+		byte[] broadcast = Expect("broadcast", Each(64, i => wb[0]));
+		byte[] stored = Expect("stored", Each(66, i => i == 0 || i == 65 ? (byte)0 : (byte)(wb[i - 1] - wc[i - 1])));
+
+		if (!Avx512BW.IsSupported) return;
+
+		Vector512<byte> x = Vector512.Create(wb);
+		Vector512<byte> y = Vector512.Create(wc);
+		Vector512<short> s = Vector512.Create(ws);
+		Vector512<short> t = Vector512.Create(wt);
+		Check("Avx512BW.Add", add, Avx512BW.Add(x, y));
+		Check("Avx512BW.AddSaturate", addSaturate, Avx512BW.AddSaturate(s, t));
+		Check("Avx512BW.Subtract", subtract, Avx512BW.Subtract(s, t));
+		Check("Avx512BW.SubtractSaturate", subtractSaturate, Avx512BW.SubtractSaturate(x, y));
+		Check("Avx512BW.Average", average, Avx512BW.Average(x, y));
+		Check("Avx512BW.Min", min, Avx512BW.Min(s, t));
+		Check("Avx512BW.Max", max, Avx512BW.Max(x, y));
+		Check("Avx512BW.Abs", abs, Avx512BW.Abs(s));
+		Check("Avx512BW.MultiplyLow", multiplyLow, Avx512BW.MultiplyLow(s, t));
+		Check("Avx512BW.MultiplyHigh", multiplyHigh, Avx512BW.MultiplyHigh(s, t));
+		Check("Avx512BW.MultiplyAddAdjacent", multiplyAdd, Avx512BW.MultiplyAddAdjacent(s, t));
+		Check("Avx512BW.CompareEqual", equal, Avx512BW.CompareEqual(x, y));
+		Check("Avx512BW.CompareGreaterThan", greater, Avx512BW.CompareGreaterThan(s, t));
+		Check("Avx512BW.CompareLessThan", less, Avx512BW.CompareLessThan(x, y));
+		Check("Avx512BW.CompareNotEqual", notEqual, Avx512BW.CompareNotEqual(s, t));
+		Check("Avx512BW.BlendVariable", blend, Avx512BW.BlendVariable(x, y, Vector512.Create(Each(64, i => (byte)Mask(i % 3 == 0)))));
+		Check("Avx512BW.ShiftLeftLogical", shiftLeft, Avx512BW.ShiftLeftLogical(s, 3));
+		Check("Avx512BW.ShiftRightArithmetic", shiftRight, Avx512BW.ShiftRightArithmetic(s, 2));
+		Check("Avx512BW.ShiftLeftLogicalVariable", shiftVariable, Avx512BW.ShiftLeftLogicalVariable(s.AsUInt16(), Vector512.Create(Each(32, i => (ushort)(i % 20)))));
+		Check("Avx512BW.Shuffle", shuffle, Avx512BW.Shuffle(x, Vector512.Create(Each(64, i => lane[i & 15]))));
+		Check("Avx512BW.ShuffleHigh", shuffleHigh, Avx512BW.ShuffleHigh(s, 0x1B));
+		Check("Avx512BW.PermuteVar32x16", permute, Avx512BW.PermuteVar32x16(s, Vector512.Create(Each(32, i => (short)((i * 5 + 1) & 31)))));
+		Check("Avx512BW.UnpackLow", unpack, Avx512BW.UnpackLow(x, y));
+		Check("Avx512BW.PackSignedSaturate", pack, Avx512BW.PackSignedSaturate(s, t));
+		Check("Avx512BW.PackUnsignedSaturate", packUnsigned, Avx512BW.PackUnsignedSaturate(Vector512.Create(wi), Vector512.Create(wj)));
+		Check("Avx512BW.SumAbsoluteDifferences", differences, Avx512BW.SumAbsoluteDifferences(x, y));
+		Check("Avx512BW.ConvertToVector512Int16", widen, Avx512BW.ConvertToVector512Int16(Vector256.Create(wb).AsSByte()));
+		Check("Avx512BW.ConvertToVector512UInt16", widenUnsigned, Avx512BW.ConvertToVector512UInt16(Vector256.Create(wb)));
+		Check("Avx512BW.ConvertToVector256Byte", narrow, Avx512BW.ConvertToVector256Byte(s));
+		Check("Avx512BW.ConvertToVector256SByteWithSaturation", narrowSaturate, Avx512BW.ConvertToVector256SByteWithSaturation(s));
+		Check("Avx512BW.AlignRight", align, Avx512BW.AlignRight(x, y, 5));
+		Check("Avx512BW.ShiftLeftLogical128BitLane", shiftLanes, Avx512BW.ShiftLeftLogical128BitLane(x, 3));
+		Check("Avx512BW.BroadcastScalarToVector512", broadcast, Avx512BW.BroadcastScalarToVector512(Vector128.Create(wb)));
+
+		byte[] memory = new byte[66];
+		fixed (byte* left = wb)
+		fixed (byte* right = wc)
+		fixed (byte* destination = memory)
+		{
+			Avx512BW.Store(destination + 1, Avx512BW.Subtract(Avx512BW.LoadVector512(left), Avx512BW.LoadVector512(right)));
+		}
+		Check("Avx512BW.Store", stored, Vector512.Create(memory));
+		Check("Avx512BW.Store", Each(64, i => stored[i + 2]), Vector512.Create(memory, 2));
+
+		Check("Avx512BW.VL.CompareLessThan", First(less, 16), Avx512BW.VL.CompareLessThan(Vector128.Create(wb), Vector128.Create(wc)));
+		Check("Avx512BW.VL.CompareNotEqual", First(notEqual, 16), Avx512BW.VL.CompareNotEqual(Vector256.Create(ws), Vector256.Create(wt)));
+		Check("Avx512BW.VL.ShiftLeftLogicalVariable", First(shiftVariable, 16), Avx512BW.VL.ShiftLeftLogicalVariable(Vector256.Create(ws).AsUInt16(), Vector256.Create(Each(16, i => (ushort)i))));
+		Check("Avx512BW.VL.PermuteVar16x16", Each(16, i => ws[(i * 5 + 1) & 15]), Avx512BW.VL.PermuteVar16x16(Vector256.Create(ws), Vector256.Create(Each(16, i => (short)((i * 5 + 1) & 15)))));
+		Check("Avx512BW.VL.PermuteVar8x16", Each(8, i => ws[(i * 5 + 1) & 7]), Avx512BW.VL.PermuteVar8x16(Vector128.Create(ws), Vector128.Create(Each(8, i => (short)((i * 5 + 1) & 7)))));
+		Check("Avx512BW.VL.ConvertToVector128Byte", First(narrow, 16), Avx512BW.VL.ConvertToVector128Byte(Vector256.Create(ws)));
+	}
+
+	private static void TestAvx512Others()
+	{
+		Console.WriteLine("---- AVX-512 CD, DQ and VBMI ----");
+		int[] repeated = Each(16, i => i % 5);
+		int[] leadingZeros = Expect("leading zeros", Each(16, i => LeadingZeros((uint)wi[i], 32)));
+		ulong[] leadingZerosWide = Expect("leading zeros", Each(8, i => (ulong)LeadingZeros((ulong)wl[i], 64)));
+		int[] conflicts = Expect("conflicts", Each(16, i =>
+		{
+			int earlier = 0;
+			for (int j = 0; j < i; j++) earlier |= repeated[j] == repeated[i] ? 1 << j : 0;
+			return earlier;
+		}));
+		long[] multiplyLow = Expect("multiply low", Each(8, i => wl[i] * wm[i]));
+		int[] and = Expect("and", Each(16, i => FloatBits(wf[i]) & FloatBits(wg[i])));
+		long[] xor = Expect("xor", Each(8, i => BitConverter.DoubleToInt64Bits(wd[i]) ^ BitConverter.DoubleToInt64Bits(we[i])));
+		int[] andNot = Expect("and not", Each(16, i => ~FloatBits(wf[i]) & FloatBits(wg[i])));
+		double[] toDouble = Expect("to double", Each(8, i => (double)wm[i]));
+		float[] toFloat = Expect("to float", Each(8, i => (float)wm[i]));
+		long[] toLong = Expect("to long", Each(8, i => (long)RoundEven(wx[i])));
+		long[] truncated = Expect("truncated", Each(8, i => (long)wx[i]));
+		long[] floatsToLong = Expect("truncated", Each(8, i => (long)wg[i]));
+		ulong[] toUnsigned = Expect("to unsigned", Each(8, i => (ulong)(wx[i] < 0 ? -wx[i] : wx[i])));
+		double[] largest = Expect("range", Each(8, i => wd[i] > we[i] ? wd[i] : we[i]));
+		double[] reduced = Expect("reduce", Each(8, i => wx[i] - RoundEven(wx[i])));
+		long[] upper = Expect("extract", Each(2, i => wl[6 + i]));
+		float[] inserted = Expect("insert", Each(16, i => i >= 8 ? wg[i - 8] : wf[i]));
+		byte[] permute = Expect("permute", Each(64, i => wb[(i * 11 + 5) & 63]));
+		byte[] permuteTwo = Expect("permute two", Each(64, i => i % 2 == 0 ? wb[63 - i] : wc[i]));
+
+		if (Avx512CD.IsSupported)
+		{
+			Check("Avx512CD.LeadingZeroCount", leadingZeros, Avx512CD.LeadingZeroCount(Vector512.Create(wi)));
+			Check("Avx512CD.LeadingZeroCount", leadingZerosWide, Avx512CD.LeadingZeroCount(Vector512.Create(wl).AsUInt64()));
+			Check("Avx512CD.DetectConflicts", conflicts, Avx512CD.DetectConflicts(Vector512.Create(repeated)));
+			Check("Avx512CD.VL.LeadingZeroCount", First(leadingZeros, 4), Avx512CD.VL.LeadingZeroCount(Vector128.Create(wi)));
+			Check("Avx512CD.VL.DetectConflicts", First(conflicts, 8), Avx512CD.VL.DetectConflicts(Vector256.Create(repeated)));
+		}
+
+		if (Avx512DQ.IsSupported)
+		{
+			Vector512<float> a = Vector512.Create(wf);
+			Vector512<float> b = Vector512.Create(wg);
+			Vector512<double> d = Vector512.Create(wd);
+			Vector512<double> e = Vector512.Create(we);
+			Vector512<double> x = Vector512.Create(wx);
+			Check("Avx512DQ.MultiplyLow", multiplyLow, Avx512DQ.MultiplyLow(Vector512.Create(wl), Vector512.Create(wm)));
+			Check("Avx512DQ.And", and, Avx512DQ.And(a, b).AsInt32());
+			Check("Avx512DQ.Xor", xor, Avx512DQ.Xor(d, e).AsInt64());
+			Check("Avx512DQ.AndNot", andNot, Avx512DQ.AndNot(a, b).AsInt32());
+			Check("Avx512DQ.Or", wf, Avx512DQ.Or(a, Avx512DQ.And(a, b)));
+			Check("Avx512DQ.ConvertToVector512Double", toDouble, Avx512DQ.ConvertToVector512Double(Vector512.Create(wm)));
+			Check("Avx512DQ.ConvertToVector256Single", toFloat, Avx512DQ.ConvertToVector256Single(Vector512.Create(wm)));
+			Check("Avx512DQ.ConvertToVector512Int64", toLong, Avx512DQ.ConvertToVector512Int64(x));
+			Check("Avx512DQ.ConvertToVector512Int64WithTruncation", truncated, Avx512DQ.ConvertToVector512Int64WithTruncation(x));
+			Check("Avx512DQ.ConvertToVector512Int64WithTruncation", floatsToLong, Avx512DQ.ConvertToVector512Int64WithTruncation(Vector256.Create(wg)));
+			Check("Avx512DQ.ConvertToVector512UInt64WithTruncation", toUnsigned, Avx512DQ.ConvertToVector512UInt64WithTruncation(Avx512DQ.AndNot(Vector512.Create(-0.0), x)));
+			Check("Avx512DQ.Range", largest, Avx512DQ.Range(d, e, 5));
+			Check("Avx512DQ.Reduce", reduced, Avx512DQ.Reduce(x, 0));
+			Check("Avx512DQ.ExtractVector128", upper, Avx512DQ.ExtractVector128(Vector512.Create(wl), 3));
+			Check("Avx512DQ.InsertVector256", inserted, Avx512DQ.InsertVector256(a, Vector256.Create(wg), 1));
+			Check("Avx512DQ.VL.MultiplyLow", First(multiplyLow, 4), Avx512DQ.VL.MultiplyLow(Vector256.Create(wl), Vector256.Create(wm)));
+			Check("Avx512DQ.VL.ConvertToVector256Double", First(toDouble, 4), Avx512DQ.VL.ConvertToVector256Double(Vector256.Create(wm)));
+			Check("Avx512DQ.VL.ConvertToVector128Int64WithTruncation", First(truncated, 2), Avx512DQ.VL.ConvertToVector128Int64WithTruncation(Vector128.Create(wx)));
+		}
+
+		if (Avx512Vbmi.IsSupported)
+		{
+			Check("Avx512Vbmi.PermuteVar64x8", permute, Avx512Vbmi.PermuteVar64x8(Vector512.Create(wb), Vector512.Create(Each(64, i => (byte)((i * 11 + 5) & 63)))));
+			Check("Avx512Vbmi.PermuteVar64x8x2", permuteTwo,
+				Avx512Vbmi.PermuteVar64x8x2(Vector512.Create(wb), Vector512.Create(Each(64, i => (byte)(i % 2 == 0 ? 63 - i : 64 + i))), Vector512.Create(wc)));
+			Check("Avx512Vbmi.VL.PermuteVar32x8", Each(32, i => wb[(i * 11 + 5) & 31]),
+				Avx512Vbmi.VL.PermuteVar32x8(Vector256.Create(wb), Vector256.Create(Each(32, i => (byte)((i * 11 + 5) & 31)))));
+			Check("Avx512Vbmi.VL.PermuteVar16x8", Each(16, i => wb[(i * 11 + 5) & 15]),
+				Avx512Vbmi.VL.PermuteVar16x8(Vector128.Create(wb), Vector128.Create(Each(16, i => (byte)((i * 11 + 5) & 15)))));
+		}
+	}
+
 	// ---- ARM: NEON ----
 
 	private static ulong MultiplyHigh(ulong left, ulong right)
@@ -957,6 +1448,10 @@ internal static unsafe class Program
 		TestAvx();
 		TestAvx2();
 		TestFma();
+		TestAvx512F();
+		TestAvx512Floats();
+		TestAvx512BW();
+		TestAvx512Others();
 		TestArm();
 
 		Console.WriteLine(failures == 0 ? "all intrinsics agree" : failures.ToString() + " mismatches");

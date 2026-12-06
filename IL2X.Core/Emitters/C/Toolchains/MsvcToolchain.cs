@@ -158,6 +158,7 @@ internal sealed class MsvcToolchain : CToolchain
 	/// </summary>
 	private static string SimdOptions(SimdDescription simd)
 	{
+		if (simd.IsSupported(InstructionSet.Avx512F)) return " /arch:AVX512";
 		if (simd.IsSupported(InstructionSet.Avx2)) return " /arch:AVX2";
 		if (simd.IsSupported(InstructionSet.Avx)) return " /arch:AVX";
 		return "";

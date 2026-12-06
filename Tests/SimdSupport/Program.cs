@@ -62,7 +62,17 @@ internal static class Program
 		int i = 0;
 		fixed (float* source = values)
 		{
-			if (Avx.IsSupported)
+			if (Avx512F.IsSupported)
+			{
+				path = "avx512";
+				Vector512<float> total = Vector512<float>.Zero;
+				for (; i + 16 <= values.Length; i += 16) total = Avx512F.Add(total, Avx512F.LoadVector512(source + i));
+				Vector256<float> half = Avx.Add(total.GetLower(), total.GetUpper());
+				Vector128<float> quarter = Sse.Add(half.GetLower(), half.GetUpper());
+				quarter = Sse.Add(quarter, Sse.MoveHighToLow(quarter, quarter));
+				sum = quarter.ToScalar() + quarter.GetElement(1);
+			}
+			else if (Avx.IsSupported)
 			{
 				path = "avx";
 				Vector256<float> total = Vector256<float>.Zero;
@@ -113,6 +123,11 @@ internal static class Program
 		bool bmi2 = Report("Bmi2", Bmi2.IsSupported);
 		bool lzcnt = Report("Lzcnt", Lzcnt.IsSupported);
 		bool popcnt = Report("Popcnt", Popcnt.IsSupported);
+		bool avx512f = Report("Avx512F", Avx512F.IsSupported);
+		bool avx512bw = Report("Avx512BW", Avx512BW.IsSupported);
+		bool avx512cd = Report("Avx512CD", Avx512CD.IsSupported);
+		bool avx512dq = Report("Avx512DQ", Avx512DQ.IsSupported);
+		bool avx512vbmi = Report("Avx512Vbmi", Avx512Vbmi.IsSupported);
 		bool arm = Report("ArmBase", ArmBase.IsSupported);
 		bool neon = Report("AdvSimd", AdvSimd.IsSupported);
 
@@ -125,8 +140,16 @@ internal static class Program
 		bool bmi2x64 = Report("Bmi2.X64", Bmi2.X64.IsSupported);
 		bool lzcntx64 = Report("Lzcnt.X64", Lzcnt.X64.IsSupported);
 		bool popcntx64 = Report("Popcnt.X64", Popcnt.X64.IsSupported);
+		bool avx512fx64 = Report("Avx512F.X64", Avx512F.X64.IsSupported);
 		bool arm64 = Report("ArmBase.Arm64", ArmBase.Arm64.IsSupported);
 		bool neon64 = Report("AdvSimd.Arm64", AdvSimd.Arm64.IsSupported);
+
+		Console.WriteLine("---- 128 and 256 bit forms of AVX-512 ----");
+		bool avx512fvl = Report("Avx512F.VL", Avx512F.VL.IsSupported);
+		bool avx512bwvl = Report("Avx512BW.VL", Avx512BW.VL.IsSupported);
+		bool avx512cdvl = Report("Avx512CD.VL", Avx512CD.VL.IsSupported);
+		bool avx512dqvl = Report("Avx512DQ.VL", Avx512DQ.VL.IsSupported);
+		bool avx512vbmivl = Report("Avx512Vbmi.VL", Avx512Vbmi.VL.IsSupported);
 
 		Implies("Sse", sse, x86);
 		Implies("Sse2", sse2, sse);
@@ -142,6 +165,17 @@ internal static class Program
 		Implies("Lzcnt", lzcnt, x86);
 		Implies("Popcnt", popcnt, x86);
 		Implies("Popcnt of Sse42", sse42, popcnt);
+		Implies("Avx512F", avx512f, avx2 && fma);
+		Implies("Avx512BW", avx512bw, avx512f);
+		Implies("Avx512CD", avx512cd, avx512f);
+		Implies("Avx512DQ", avx512dq, avx512f);
+		Implies("Avx512Vbmi", avx512vbmi, avx512bw);
+		Implies("Avx512F.VL", avx512fvl, avx512f);
+		Implies("Avx512BW.VL", avx512bwvl, avx512bw && avx512fvl);
+		Implies("Avx512CD.VL", avx512cdvl, avx512cd && avx512fvl);
+		Implies("Avx512DQ.VL", avx512dqvl, avx512dq && avx512fvl);
+		Implies("Avx512Vbmi.VL", avx512vbmivl, avx512vbmi && avx512bwvl);
+		Implies("Avx512F.X64", avx512fx64, avx512f && x64);
 		Implies("AdvSimd", neon, arm);
 		Implies("X86Base and ArmBase", x86, !arm);
 		Implies("Sse2.X64", sse2x64, sse2 && x64);
@@ -157,6 +191,7 @@ internal static class Program
 		Console.WriteLine("---- vectors ----");
 		bool vector128 = Report("Vector128.IsHardwareAccelerated", Vector128.IsHardwareAccelerated);
 		bool vector256 = Report("Vector256.IsHardwareAccelerated", Vector256.IsHardwareAccelerated);
+		bool vector512 = Report("Vector512.IsHardwareAccelerated", Vector512.IsHardwareAccelerated);
 		bool vector = Report("Vector.IsHardwareAccelerated", Vector.IsHardwareAccelerated);
 		Console.WriteLine("Vector<byte>.Count: " + Vector<byte>.Count.ToString());
 		Console.WriteLine("Vector<short>.Count: " + Vector<short>.Count.ToString());
@@ -166,10 +201,13 @@ internal static class Program
 		Console.WriteLine("Vector<double>.Count: " + Vector<double>.Count.ToString());
 		Console.WriteLine("Vector128<float>.Count: " + Vector128<float>.Count.ToString());
 		Console.WriteLine("Vector256<float>.Count: " + Vector256<float>.Count.ToString());
+		Console.WriteLine("Vector512<float>.Count: " + Vector512<float>.Count.ToString());
 
 		Implies("Vector128", vector128, sse2 || neon);
 		Implies("Vector256", vector256, avx2);
 		Implies("Vector256 without Vector128", vector256, vector128);
+		Implies("Vector512", vector512, avx512f && avx512bw && avx512cd && avx512dq && avx512fvl);
+		Implies("Vector512 without Vector256", vector512, vector256);
 		Implies("Vector", vector, vector128);
 		Implies("Vector128 without Vector", vector128, vector);
 		Implies("Vector<byte>.Count", true, Vector<byte>.Count == (vector256 ? 32 : 16) || !x86);
@@ -179,6 +217,7 @@ internal static class Program
 		Implies("Vector<long>.Count", true, Vector<long>.Count * 8 == Vector<byte>.Count);
 		Implies("Vector<double>.Count", true, Vector<double>.Count * 8 == Vector<byte>.Count);
 		Implies("Vector128<float>.Count", true, Vector128<float>.Count == 4 && Vector256<float>.Count == 8);
+		Implies("Vector512<float>.Count", true, Vector512<float>.Count == 16);
 
 		// vectors work the same with and without acceleration
 		Vector<int> sequence = Vector.Add(Vector<int>.One, Vector<int>.One);
@@ -187,6 +226,7 @@ internal static class Program
 		Implies("Vector<int>", true, total == 2 * Vector<int>.Count);
 		Implies("Vector128<int>", true, Vector128.Sum(Vector128.Create(1, 2, 3, 4) * Vector128.Create(2)) == 20);
 		Implies("Vector256<int>", true, Vector256.Sum(Vector256.Create(1, 2, 3, 4, 5, 6, 7, 8) * Vector256.Create(2)) == 72);
+		Implies("Vector512<int>", true, Vector512.Sum(Vector512.Create(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16) * Vector512.Create(2)) == 272);
 
 		Console.WriteLine("---- calls without a check ----");
 		Call("Sse", sse, () => Sse.Add(Vector128.Create(1f), Vector128.Create(2f)).ToScalar());
@@ -202,12 +242,23 @@ internal static class Program
 		Call("Bmi2", bmi2, () => Bmi2.ZeroHighBits(0xFFu, 2));
 		Call("Lzcnt", lzcnt, () => Lzcnt.LeadingZeroCount(0x1FFFFFFFu));
 		Call("Popcnt", popcnt, () => Popcnt.PopCount(7u));
+		Call("Avx512F", avx512f, () => Avx512F.Add(Vector512.Create(1f), Vector512.Create(2f)).ToScalar());
+		Call("Avx512BW", avx512bw, () => Avx512BW.Add(Vector512.Create((short)1), Vector512.Create((short)2)).ToScalar());
+		Call("Avx512CD", avx512cd, () => Avx512CD.LeadingZeroCount(Vector512.Create(0x1FFFFFFFu)).ToScalar());
+		Call("Avx512DQ", avx512dq, () => Avx512DQ.MultiplyLow(Vector512.Create(1L), Vector512.Create(3L)).ToScalar());
+		Call("Avx512Vbmi", avx512vbmi, () => Avx512Vbmi.PermuteVar64x8(Vector512.Create((byte)3), Vector512.Create((byte)5)).ToScalar());
+		Call("Avx512F.VL", avx512fvl, () => Avx512F.VL.Abs(Vector128.Create(-3L)).ToScalar());
+		Call("Avx512BW.VL", avx512bwvl, () => Avx512BW.VL.CompareGreaterThan(Vector128.Create((byte)5), Vector128.Create((byte)2)).ToScalar() - 252);
+		Call("Avx512CD.VL", avx512cdvl, () => Avx512CD.VL.LeadingZeroCount(Vector128.Create(0x1FFFFFFFu)).ToScalar());
+		Call("Avx512DQ.VL", avx512dqvl, () => Avx512DQ.VL.MultiplyLow(Vector128.Create(1L), Vector128.Create(3L)).ToScalar());
+		Call("Avx512Vbmi.VL", avx512vbmivl, () => Avx512Vbmi.VL.PermuteVar16x8(Vector128.Create((byte)3), Vector128.Create((byte)5)).ToScalar());
 		Call("Sse2.X64", sse2x64, () => Sse2.X64.ConvertToInt64(Vector128.Create(3L)));
 		Call("Sse42.X64", sse42x64, () => Sse42.X64.Crc32(0ul, 0ul) + 3);
 		Call("Bmi1.X64", bmi1x64, () => Bmi1.X64.TrailingZeroCount(8ul));
 		Call("Bmi2.X64", bmi2x64, () => Bmi2.X64.ZeroHighBits(0xFFul, 2));
 		Call("Lzcnt.X64", lzcntx64, () => Lzcnt.X64.LeadingZeroCount(0x1FFFFFFFFFFFFFFFul));
 		Call("Popcnt.X64", popcntx64, () => Popcnt.X64.PopCount(7ul));
+		Call("Avx512F.X64", avx512fx64, () => Avx512F.X64.ConvertToUInt64(Vector128.Create(3.0)));
 		Call("ArmBase", arm, () => ArmBase.LeadingZeroCount(0x1FFFFFFF));
 		Call("AdvSimd", neon, () => AdvSimd.Add(Vector128.Create(1), Vector128.Create(2)).ToScalar());
 		Call("ArmBase.Arm64", arm64, () => ArmBase.Arm64.LeadingZeroCount(0x1FFFFFFFFFFFFFFFL));
@@ -219,7 +270,7 @@ internal static class Program
 		float sum = Sum(values, out string path);
 		Console.WriteLine("sum: " + sum.ToString() + " (" + path + ")");
 		Implies("sum", true, sum == 190);
-		Implies("path", true, path == (avx ? "avx" : (sse ? "sse" : (neon ? "neon" : "portable"))));
+		Implies("path", true, path == (avx512f ? "avx512" : avx ? "avx" : (sse ? "sse" : (neon ? "neon" : "portable"))));
 
 		if (failures != 0) Console.WriteLine(failures.ToString() + " contradictions");
 		return failures;

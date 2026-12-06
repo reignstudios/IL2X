@@ -231,6 +231,13 @@ namespace System.Runtime.Intrinsics
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		public static Vector256<T> WithUpper<T>(this Vector256<T> vector, Vector128<T> value) => Create(vector._lower, value);
 
+		/// <summary>A 512 bit vector with this vector as its lower half and zero as its upper half.</summary>
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector512<T> ToVector512<T>(this Vector256<T> vector) => Vector512.Create(vector, default);
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector512<T> ToVector512Unsafe<T>(this Vector256<T> vector) => Vector512.Create(vector, default);
+
 		// ---- memory ----
 
 		/// <summary>Reads a vector from memory, which does not have to be aligned.</summary>

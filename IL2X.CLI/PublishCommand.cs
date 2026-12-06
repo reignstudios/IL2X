@@ -36,9 +36,11 @@ internal static class PublishCommand
 		                                 none      no intrinsics: portable code that runs on any CPU
 		                                 baseline  what every CPU of the architecture has: sse2 on x64/x86, neon on arm64 (default)
 		                                 native    everything the CPU of this machine supports
-		                                 sse, sse2, sse3, ssse3, sse4.1, sse4.2, avx, avx2, x86-64-v2, x86-64-v3, neon
-		                               A level includes the ones before it. Single instruction sets are added with '+':
-		                               fma, bmi1, bmi2, lzcnt, popcnt (for example avx2+fma+bmi2). As in .NET Native AOT,
+		                                 sse, sse2, sse3, ssse3, sse4.1, sse4.2, avx, avx2, avx512,
+		                                 x86-64-v2, x86-64-v3, x86-64-v4, neon
+		                               A level includes the ones before it; avx512 is x86-64-v4 (AVX-512 F, BW, CD, DQ, VL).
+		                               Single instruction sets are added with '+': fma, bmi1, bmi2, lzcnt, popcnt,
+		                               vbmi (for example avx2+fma+bmi2). As in .NET Native AOT,
 		                               IsSupported checks are constants of a permutation and nothing is checked at run
 		                               time, so a permutation only runs on CPUs that have all of its instruction sets.
 		                               With more than one permutation each is written to a sub directory with its name.
