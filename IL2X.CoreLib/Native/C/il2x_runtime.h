@@ -10,6 +10,20 @@
 #include <setjmp.h>
 #include <string.h>
 
+/*
+ * Programs that run in the LLVM JIT (IL2X_JIT, see il2x_jit.h) on 64 bit Windows: the longjmp of that system
+ * leaves the functions between it and the setjmp one by one, with the unwind tables a linker puts into an
+ * executable. Code in the JIT has no such tables registered. A setjmp that is given no stack frame makes
+ * longjmp restore the registers directly instead, which is all C code needs. il2x_jit_setjmp is the setjmp
+ * of the system with that second parameter spelled out (the compiler would fill it in itself under the
+ * usual name); the JIT launcher provides it.
+ */
+#if defined(IL2X_JIT) && defined(_WIN32) && (defined(_M_X64) || defined(__x86_64__))
+int il2x_jit_setjmp(jmp_buf context, void* frame) __attribute__((returns_twice));
+#undef setjmp
+#define setjmp(context) il2x_jit_setjmp((context), 0)
+#endif
+
 /* ---- object model ---- */
 
 typedef struct il2x_type il2x_type;

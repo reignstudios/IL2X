@@ -5,19 +5,25 @@ namespace IL2X.Core.Emitters.C.Toolchains;
 /// <summary>
 /// Clang and GCC, which share their command line. Generated code is compiled with -std=c89 -pedantic,
 /// which makes these compilers the check that the output really is C89.
+/// Clang can build a package for the JIT of LLVM instead of an executable, see GnuToolchain.LlvmJit.cs.
 /// </summary>
-internal sealed class GnuToolchain : CToolchain
+internal sealed partial class GnuToolchain : CToolchain
 {
 	private readonly CCompiler compiler;
+	private readonly LlvmJitOptions? jit;
 	private string? executable;
 	private bool located;
 
-	public GnuToolchain(CCompiler compiler)
+	public GnuToolchain(CCompiler compiler, LlvmJitOptions? jit = null)
 	{
+		if (jit != null && compiler != CCompiler.Clang) throw new ArgumentException("Only Clang compiles to LLVM bitcode", nameof(jit));
 		this.compiler = compiler;
+		this.jit = jit;
 	}
 
 	public override CCompiler Compiler => compiler;
+
+	public override string Name => jit != null ? JitName : base.Name;
 
 	private string? Locate()
 	{
@@ -43,6 +49,7 @@ internal sealed class GnuToolchain : CToolchain
 	public override bool IsAvailable(out string problem)
 	{
 		problem = Locate() == null ? $"'{(compiler == CCompiler.Clang ? "clang" : "gcc")}' was not found on PATH" : "";
+		if (problem.Length == 0 && jit != null && LocateLlvmLibrary() == null) problem = LlvmLibraryProblem();
 		return problem.Length == 0;
 	}
 
@@ -55,7 +62,10 @@ internal sealed class GnuToolchain : CToolchain
 		var output = new StringBuilder();
 		var objects = new List<string>();
 
-		string optimization = request.Configuration == CBuildConfiguration.Release ? "-O2 -DNDEBUG" : "-O0 -g";
+		// Programs for the JIT of LLVM carry no debug information: the JIT does not make its code known to
+		// debuggers, and the description of a thread local variable refers to the variable itself, which
+		// does not exist where thread local storage is emulated (see il2x_jit.h).
+		string optimization = request.Configuration == CBuildConfiguration.Release ? "-O2 -DNDEBUG" : jit != null ? "-O0" : "-O0 -g";
 
 		// Managed code may reinterpret memory through pointers of another type, which C compilers are allowed
 		// to assume never happens unless told otherwise.
@@ -74,29 +84,40 @@ internal sealed class GnuToolchain : CToolchain
 		// which no library provides there. Only the ISO C meaning of volatile is needed.
 		if (compiler == CCompiler.Clang && OperatingSystem.IsWindows()) common += " -fno-ms-volatile";
 
+		// For the JIT of LLVM the compiler stops before it generates machine code: its output is LLVM bitcode
+		string objectExtension = jit != null ? ".bc" : ".o";
+		string compile = jit != null ? "-c -emit-llvm" : "-c";
+
+		// The JIT places the program anywhere in memory, possibly far from the C library: its variables (stdout,
+		// errno of some systems) must be reached the way a shared library reaches them. Windows has its own
+		// mechanism for that, which the headers of its C library use.
+		if (jit != null && !OperatingSystem.IsWindows()) common += " -fPIC";
+
 		Directory.CreateDirectory(request.ObjectDirectory);
 		Directory.CreateDirectory(request.OutputDirectory);
 
 		// ---- third party ----
 		foreach (var thirdParty in request.ThirdParty)
 		{
-			string? directory = GetThirdPartyObjects(thirdParty, optimization, ".o", out string thirdPartyOutput, cache =>
+			var defines = jit != null ? thirdParty.DefinesFor(compiler).Concat(thirdParty.JitDefines).ToList() : thirdParty.DefinesFor(compiler).ToList();
+			string settings = optimization + (jit != null ? "|" + string.Join('|', thirdParty.JitDefines) : "");
+			string? directory = GetThirdPartyObjects(thirdParty, settings, objectExtension, out string thirdPartyOutput, cache =>
 			{
 				string responseFile = WriteResponseFile(Path.Combine(cache, "sources.rsp"), thirdParty.Sources);
-				string arguments = "-c -w " + optimization + common + (thirdParty.Threads ? threadOption : "")
-					+ Options(thirdParty.IncludeDirectoriesFor(compiler), thirdParty.DefinesFor(compiler)) + " @\"" + responseFile + "\"";
+				string arguments = compile + " -w " + optimization + common + (thirdParty.Threads ? threadOption : "")
+					+ Options(thirdParty.IncludeDirectoriesFor(compiler), defines) + " @\"" + responseFile + "\"";
 				var (exitCode, text) = Run(tool, arguments, cache, environment);
 				return new CBuildResult(exitCode == 0, null, text);
 			});
 			output.Append(thirdPartyOutput);
 			if (directory == null) return new CBuildResult(false, null, output.ToString());
-			objects.AddRange(thirdParty.Sources.Select(source => Path.Combine(directory, Path.GetFileNameWithoutExtension(source) + ".o")));
+			objects.AddRange(thirdParty.Sources.Select(source => Path.Combine(directory, Path.GetFileNameWithoutExtension(source) + objectExtension)));
 		}
 
 		// ---- generated code: one compiler process per batch of files, batches in parallel ----
 		{
-			string options = "-c -std=c89 -pedantic -Wall " + optimization + common + SimdOptions(request.Simd) + (request.Threads ? threadOption : "")
-				+ Options(request.IncludeDirectories, request.Defines);
+			string options = compile + " -std=c89 -pedantic -Wall " + optimization + common + SimdOptions(request.Simd) + (request.Threads ? threadOption : "")
+				+ Options(request.IncludeDirectories, jit != null ? request.Defines.Append(CRuntimeFiles.JitDefine) : request.Defines);
 			foreach (string directory in request.ThirdParty.SelectMany(thirdParty => thirdParty.PublicIncludeDirectories))
 			{
 				options += " -isystem \"" + directory.TrimEnd('\\', '/').Replace('\\', '/') + "\"";
@@ -115,10 +136,11 @@ internal sealed class GnuToolchain : CToolchain
 
 			foreach (var result in results) output.Append(result.Output);
 			if (results.Any(result => result.ExitCode != 0)) return new CBuildResult(false, null, output.ToString());
-			objects.AddRange(request.Sources.Select(source => Path.Combine(request.ObjectDirectory, Path.GetFileNameWithoutExtension(source) + ".o")));
+			objects.AddRange(request.Sources.Select(source => Path.Combine(request.ObjectDirectory, Path.GetFileNameWithoutExtension(source) + objectExtension)));
 		}
 
 		// ---- link ----
+		if (jit != null) return BuildJitPackage(request, tool, environment, objects, output);
 		{
 			string executablePath = Path.Combine(request.OutputDirectory, request.Name + ExecutableExtension);
 			string responseFile = WriteResponseFile(Path.Combine(request.ObjectDirectory, "objects.rsp"), objects);

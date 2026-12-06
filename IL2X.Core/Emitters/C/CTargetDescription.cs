@@ -85,6 +85,41 @@ public sealed class CTargetDescription : TargetDescription
 	/// </summary>
 	public long MaxEmbeddedResourceSize { get; set; } = 1024 * 1024;
 
+	/// <summary>
+	/// Clang only: instead of an executable with the machine code of the program, Clang compiles the C code to
+	/// LLVM bitcode, and the output is a package that runs it in the JIT compiler of LLVM (directory
+	/// "bin/clang-jit"): the bitcode of the whole program ("NAME.bc": generated code, IL2X runtime and garbage
+	/// collector), a small native launcher ("NAME" / "NAME.exe") and the LLVM library the launcher loads. The
+	/// launcher compiles the program when it starts and keeps the result in a cache file ("NAME.bc.jitcache"
+	/// next to it, or in the directory for temporary files when it cannot write there), so later starts do
+	/// not compile again. Other compilers of <see cref="Compilers"/> build their executables as always.
+	///
+	/// What is different from a linked executable:
+	///  - Bitcode is not portable: it is for the operating system, CPU family and SIMD permutation it was
+	///    compiled for, like an executable. What the package gains is that machine code is generated on
+	///    the machine the program runs on.
+	///  - Libraries to link (<see cref="Libraries"/>) are not supported; P/Invoke loads libraries at run time.
+	///  - Debuggers do not see the code: the debug configuration is built without optimizations, but also
+	///    without debug information. On 64 bit Windows the code has no unwind information registered with
+	///    the system either, so crash handlers cannot walk its stack. Managed exceptions do not depend on it.
+	///  - Thread local variables of the runtime are reached through a function call instead of the storage
+	///    of the operating system, which makes exception handling in programs that start threads slower.
+	/// </summary>
+	public bool LlvmJit { get; set; }
+
+	/// <summary>
+	/// The LLVM shared library with the C API to ship with <see cref="LlvmJit"/> packages ("LLVM-C.dll",
+	/// "libLLVM.so", "libLLVM.dylib"). By default the one of the Clang installation that compiles the program.
+	/// </summary>
+	public string? LlvmLibraryPath { get; set; }
+
+	/// <summary>
+	/// Whether the LLVM library (tens of megabytes) is copied into <see cref="LlvmJit"/> packages. Without it
+	/// the launcher uses the library where it is on this machine, so the package only runs here, or where
+	/// a library with the same file name is found by the system or named by the variable IL2X_JIT_LLVM.
+	/// </summary>
+	public bool ShipLlvmLibrary { get; set; } = true;
+
 	/// <summary>Additional include directories for native headers named by NativeExtern attributes.</summary>
 	public List<string> IncludeDirectories { get; } = [];
 

@@ -16,6 +16,9 @@ public sealed class CThirdPartySources
 	public Dictionary<CCompiler, List<string>> CompilerIncludeDirectories { get; } = [];
 	public Dictionary<CCompiler, List<string>> CompilerDefines { get; } = [];
 
+	/// <summary>Definitions on top of the others when the sources are compiled for the JIT of LLVM (see CTargetDescription.LlvmJit).</summary>
+	public List<string> JitDefines { get; } = [];
+
 	/// <summary>The sources are built for a program with threads.</summary>
 	public bool Threads { get; set; }
 
@@ -66,7 +69,11 @@ public sealed class CBuildRequest
 	public SimdDescription Simd { get; init; } = SimdDescription.None;
 }
 
-public sealed record CBuildResult(bool Success, string? ExecutablePath, string Output);
+public sealed record CBuildResult(bool Success, string? ExecutablePath, string Output)
+{
+	/// <summary>What was built when it is more than the one executable (the files of a package), for the user to read.</summary>
+	public string? Note { get; init; }
+}
 
 /// <summary>
 /// Drives one C compiler. To support another compiler, derive from this class and add it to <see cref="Create"/>.
@@ -75,17 +82,19 @@ public abstract class CToolchain
 {
 	public abstract CCompiler Compiler { get; }
 
-	/// <summary>Short lower case name, used for output directories.</summary>
-	public string Name => Compiler.ToString().ToLowerInvariant();
+	/// <summary>Short lower case name, used for output directories. Differs from the compiler when a compiler has more than one way to build.</summary>
+	public virtual string Name => Compiler.ToString().ToLowerInvariant();
 
 	/// <summary>Whether the compiler is installed; <paramref name="problem"/> says what is missing when it is not.</summary>
 	public abstract bool IsAvailable(out string problem);
 
 	public abstract CBuildResult Build(CBuildRequest request);
 
-	public static CToolchain Create(CCompiler compiler) => compiler switch
+	/// <summary>The toolchain of a compiler; with a target, the one for the options of the target that are specific to the compiler.</summary>
+	public static CToolchain Create(CCompiler compiler, CTargetDescription? target = null) => compiler switch
 	{
 		CCompiler.Msvc => new MsvcToolchain(),
+		CCompiler.Clang when target is { LlvmJit: true } => new GnuToolchain(CCompiler.Clang, new LlvmJitOptions(target.LlvmLibraryPath, target.ShipLlvmLibrary)),
 		CCompiler.Clang => new GnuToolchain(CCompiler.Clang),
 		CCompiler.Gcc => new GnuToolchain(CCompiler.Gcc),
 		_ => throw new ArgumentOutOfRangeException(nameof(compiler))

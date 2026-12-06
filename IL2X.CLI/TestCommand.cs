@@ -38,6 +38,9 @@ internal static class TestCommand
 		                           the CPU of this machine cannot run are skipped.
 		  --configuration <cfg>    debug or release (default: release).
 		  --ide <vs>               Also generate IDE projects for every test.
+		  --llvm-jit               Clang runs the tests in the JIT of LLVM instead of building executables (see
+		                           'help publish'; listed as clang-jit). The packages of the tests are built without
+		                           the LLVM library and use the one of the Clang installation.
 		  --no-build-tests         Do not rebuild the test programs with dotnet first.
 		  --timeout <seconds>      Time limit for one test run (default: 60).
 		  --3rdparty <dir>         The 3rdParty directory with native libraries (default: found automatically).
@@ -83,6 +86,7 @@ internal static class TestCommand
 		var configuration = CBuildConfiguration.Release;
 		var optimization = new OptimizationDescription();
 		bool visualStudio = false;
+		bool llvmJit = false;
 		bool buildTests = true;
 		bool verbose = false;
 		int timeoutSeconds = 60;
@@ -100,6 +104,7 @@ internal static class TestCommand
 				case "--configuration": configuration = CommandLine.ParseConfiguration(reader.Value(option)); break;
 				case "--3rdparty": thirdParty = reader.Value(option); break;
 				case "--no-build-tests": buildTests = false; break;
+				case "--llvm-jit": llvmJit = true; break;
 				case "--simd": simdList = reader.Value(option); break;
 				case "-v" or "--verbose": verbose = true; break;
 
@@ -146,12 +151,17 @@ internal static class TestCommand
 			return 1;
 		}
 
+		// the options that decide how a compiler builds (and what its results are listed as)
+		var options = new CTargetDescription { LlvmJit = llvmJit, ShipLlvmLibrary = false };
+		string ToolchainName(CCompiler compiler) => CToolchain.Create(compiler, options).Name;
+
 		if (compilers.Count == 0)
 		{
 			foreach (var compiler in CommandLine.AllCompilers)
 			{
-				if (CToolchain.Create(compiler).IsAvailable(out string problem)) compilers.Add(compiler);
-				else Console.WriteLine($"Skipping {compiler.ToString().ToLowerInvariant()}: {problem}");
+				var toolchain = CToolchain.Create(compiler, options);
+				if (toolchain.IsAvailable(out string problem)) compilers.Add(compiler);
+				else Console.WriteLine($"Skipping {toolchain.Name}: {problem}");
 			}
 			if (compilers.Count == 0)
 			{
@@ -202,7 +212,7 @@ internal static class TestCommand
 		}
 
 		// ---- compile and run ----
-		string compilerNames = string.Join(", ", compilers.Select(compiler => compiler.ToString().ToLowerInvariant()));
+		string compilerNames = string.Join(", ", compilers.Select(ToolchainName));
 		Console.WriteLine($"Running {tests.Count} tests with {compilerNames} in {variants.Count} configuration(s): {string.Join(", ", variants.Select(variant => variant.Name))}");
 		Console.WriteLine();
 
@@ -218,7 +228,9 @@ internal static class TestCommand
 				{
 					GarbageCollector = variant.GarbageCollector,
 					SingleFile = variant.SingleFile,
-					Configuration = configuration
+					Configuration = configuration,
+					LlvmJit = options.LlvmJit,
+					ShipLlvmLibrary = options.ShipLlvmLibrary
 				};
 				target.Compilers.AddRange(compilers);
 				if (test.MaxEmbeddedResourceSize is long resourceLimit) target.MaxEmbeddedResourceSize = resourceLimit;
@@ -255,7 +267,7 @@ internal static class TestCommand
 				var executables = result.Targets.SelectMany(emitted => emitted.Executables).ToDictionary(executable => executable.Toolchain, executable => executable.Path);
 				foreach (var compiler in compilers)
 				{
-					string toolchain = compiler.ToString().ToLowerInvariant();
+					string toolchain = ToolchainName(compiler);
 					string label = $"{test.Name} [{toolchain}, {variant.Name}]";
 					string? failure;
 

@@ -65,6 +65,27 @@ internal static class PublishCommand
 		  --include-dir <dir>          Include directory for native headers. Repeatable.
 		  --source <file.c>            Additional C source to compile and link. Repeatable.
 		  --lib <library>              Additional library to link. Repeatable.
+
+		Options of the C target that are specific to Clang:
+		  --llvm-jit                   Build a package that runs the program in the JIT compiler of LLVM instead of an
+		                               executable (directory bin/clang-jit): Clang compiles the C code to LLVM bitcode
+		                               (<name>.bc, the whole program), and a small launcher (<name> / <name>.exe) hands
+		                               it to the LLVM library that is copied next to it. The program is compiled to
+		                               machine code when it first starts on a machine; the launcher keeps the result in
+		                               <name>.bc.jitcache (or in the directory for temporary files when it cannot write
+		                               next to itself), so later starts are fast. The three files are shipped together,
+		                               with the data files of the program. Bitcode is as specific to an operating
+		                               system, CPU family and SIMD permutation as an executable is. Selects Clang when
+		                               no compiler is named; other compilers that are named build executables.
+		                               --lib is not supported. The launcher reads the environment variables
+		                               IL2X_JIT_VERBOSE (1: print what it does and how long it takes), IL2X_JIT_CACHE
+		                               (0: no cache, otherwise the directory to keep it in) and IL2X_JIT_LLVM (the LLVM
+		                               library to use in place of the shipped one).
+		  --llvm-library <file>        The LLVM shared library to ship: LLVM-C.dll, libLLVM.so, libLLVM.dylib
+		                               (default: the one of the Clang installation).
+		  --no-llvm-library            Do not copy the LLVM library into the package (tens of megabytes): the launcher
+		                               uses the one of this machine. For trying things out, and for packages that get
+		                               the library some other way.
 		""";
 
 	public static int Run(string[] arguments)
@@ -136,6 +157,9 @@ internal static class PublishCommand
 				case "--include-dir": Target().IncludeDirectories.Add(reader.Value(option)); break;
 				case "--source": Target().AdditionalSourceFiles.Add(reader.Value(option)); break;
 				case "--lib": Target().Libraries.Add(reader.Value(option)); break;
+				case "--llvm-jit": Target().LlvmJit = true; break;
+				case "--llvm-library": Target().LlvmLibraryPath = reader.Value(option); break;
+				case "--no-llvm-library": Target().ShipLlvmLibrary = false; break;
 
 				case "--max-identifier-length":
 				{
@@ -183,6 +207,13 @@ internal static class PublishCommand
 				{
 					// the C compilers are only driven for this machine
 					Console.WriteLine($"note: C code for {target.Architecture} is generated but not built here; build it on the target or from an IDE project (--ide vs)");
+					continue;
+				}
+
+				if (target.LlvmJit)
+				{
+					// an option of Clang: asking for it asks for Clang (which reports what is missing when it is not there)
+					target.Compilers.Add(CCompiler.Clang);
 					continue;
 				}
 

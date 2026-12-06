@@ -34,6 +34,17 @@ internal static class CRuntimeFiles
 	/// <summary>Header of the multi-dimensional arrays (T[,]); generated code that creates or accesses one includes it.</summary>
 	public const string MultiDimArrayHeader = "il2x_mdarray.h";
 
+	/// <summary>Runtime support for programs that run in the LLVM JIT; they are compiled with <see cref="JitDefine"/>.</summary>
+	public const string JitHeader = "il2x_jit.h";
+	public const string JitSource = "il2x_jit.c";
+	public const string JitDefine = "IL2X_JIT";
+
+	/// <summary>
+	/// Source of the JIT launcher and of the bitcode linker. Not a file of the runtime: no program contains it,
+	/// the Clang toolchain builds the two tools from it.
+	/// </summary>
+	public const string JitHostSource = "il2x_jit_host.c";
+
 	public static string GCSource(CGarbageCollector collector) => collector switch
 	{
 		CGarbageCollector.Boehm => "il2x_gc_boehm.c",

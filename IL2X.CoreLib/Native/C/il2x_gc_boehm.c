@@ -5,6 +5,7 @@
  * created by the runtime, not by the wrappers of the collector, and register themselves.
  */
 #include "il2x_gc.h"
+#include "il2x_jit.h"
 
 #include <string.h>
 
@@ -19,11 +20,25 @@
 
 #include <gc.h>
 
+#if defined(IL2X_JIT)
+static void il2x_gc_boehm_add_roots(void* start, void* end)
+{
+	GC_add_roots(start, end);
+}
+#endif
+
 void il2x_gc_init(void)
 {
 	GC_INIT();
 #if defined(IL2X_THREADS)
 	GC_allow_register_threads();
+#endif
+#if defined(IL2X_JIT)
+	/*
+	 * The collector finds static data by asking the operating system for the data of the executable and of
+	 * the loaded libraries. A program in the LLVM JIT is neither, so its static data is registered here.
+	 */
+	il2x_jit_add_roots(il2x_gc_boehm_add_roots);
 #endif
 }
 
