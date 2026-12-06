@@ -13,7 +13,7 @@ namespace System.Runtime.InteropServices
 	/// library code cannot ask the compiler whether a type contains references), and everything around Memory&lt;T&gt;,
 	/// ArraySegment&lt;T&gt; and IEnumerable&lt;T&gt; is missing.
 	/// </summary>
-	public static unsafe class MemoryMarshal
+	public static unsafe partial class MemoryMarshal
 	{
 		/// <summary>The bytes of the elements.</summary>
 		public static Span<byte> AsBytes<T>(Span<T> span) where T : struct

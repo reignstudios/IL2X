@@ -1,6 +1,7 @@
 using System;
 
-// Exceptions: throw, catch by type, finally, nesting, rethrow, runtime exceptions and unwinding.
+// Exceptions: throw, catch by type and with filters (when), finally, nesting, rethrow, runtime exceptions
+// and unwinding.
 internal class AppException : Exception
 {
 	public int Code { get; }
@@ -247,6 +248,190 @@ internal static class Program
 		return caught;
 	}
 
+	// ---- filters: catch ... when ----
+
+	private static bool Check(string name, bool result)
+	{
+		Log("filter " + name + " = " + result);
+		return result;
+	}
+
+	private static bool Failing(Exception exception)
+	{
+		// an exception that leaves a filter means "no", and is gone
+		throw new InvalidOperationException("thrown in a filter for " + exception.Message);
+	}
+
+	private static bool Guarded(AppException exception)
+	{
+		// a filter with exception handling of its own
+		try
+		{
+			if (exception.Code > 5) Throw(3);
+			return false;
+		}
+		catch (InvalidOperationException)
+		{
+			return true;
+		}
+		finally
+		{
+			Log("filter finally");
+		}
+	}
+
+	private static string FilterByCode(int code)
+	{
+		try
+		{
+			throw new AppException("coded", code);
+		}
+		catch (AppException exception) when (exception.Code == 1)
+		{
+			return "one";
+		}
+		catch (AppException exception) when (exception.Code == 2 || exception.Code == 3)
+		{
+			return "two or three: " + exception.Code;
+		}
+		catch (AppException exception) when (exception.Code > 100)
+		{
+			return "large";
+		}
+		catch (AppException exception)
+		{
+			return "other: " + exception.Code;
+		}
+	}
+
+	private static string FilterByKind(int kind, bool flag)
+	{
+		int attempts = 0;
+		string state = "start";
+		try
+		{
+			try
+			{
+				++attempts;
+				state = "thrown";
+				Throw(kind);
+				return "nothing thrown";
+			}
+			catch (FatalException) when (Check("fatal", flag))
+			{
+				return "fatal taken";
+			}
+			catch (AppException exception) when (Check("app " + state + " " + attempts, exception.Code == 7 && flag))
+			{
+				return "app taken";
+			}
+			catch (InvalidOperationException) when (flag)
+			{
+				return "invalid taken";
+			}
+			catch when (kind == 4 && Check("anything", flag))
+			{
+				return "anything taken";
+			}
+		}
+		catch (Exception exception)
+		{
+			// no filter said yes: the exception went on
+			return "outer: " + exception.GetType().Name;
+		}
+	}
+
+	private static void Filters()
+	{
+		for (int code = 0; code <= 4; ++code) Log(FilterByCode(code));
+		Log(FilterByCode(1000));
+
+		for (int kind = 0; kind <= 4; ++kind)
+		{
+			Log(FilterByKind(kind, true));
+			Log(FilterByKind(kind, false));
+		}
+
+		// a filter that throws
+		try
+		{
+			Throw(1);
+		}
+		catch (AppException exception) when (Failing(exception))
+		{
+			Log("not reached");
+		}
+		catch (AppException exception)
+		{
+			Log("after a filter that threw: " + exception.Message);
+		}
+
+		// a filter that handles exceptions itself; the exception of the handler is still the first one
+		try
+		{
+			Throw(1);
+		}
+		catch (AppException exception) when (Guarded(exception))
+		{
+			Log("guarded: " + exception.Message + " " + exception.Code);
+		}
+
+		// throw; in a handler with a filter, and a filter in a loop
+		int taken = 0;
+		int passed = 0;
+		for (int i = 0; i < 10; ++i)
+		{
+			try
+			{
+				try
+				{
+					throw new AppException("loop", i);
+				}
+				catch (AppException exception) when (exception.Code % 2 == 0)
+				{
+					++taken;
+					if (i == 4) throw;
+				}
+			}
+			catch (AppException exception) when (exception.Code == 4)
+			{
+				Log("thrown again: " + exception.Code);
+			}
+			catch (AppException)
+			{
+				++passed;
+			}
+		}
+		Log("taken " + taken + ", passed " + passed);
+
+		// a filter sees what the try block did, and what it does itself stays
+		int seen = 0;
+		string where = "before";
+		try
+		{
+			where = "inside";
+			Throw(3);
+		}
+		catch (Exception exception) when ((seen = where.Length + exception.Message.Length) < 0)
+		{
+			Log("not reached");
+		}
+		catch (InvalidOperationException)
+		{
+			Log("seen " + seen + " " + where);
+		}
+
+		// a filter far up the stack
+		try
+		{
+			Recurse(20);
+		}
+		catch (AppException exception) when (exception.Code == 21)
+		{
+			Log("depth " + exception.Code + " now " + s_depth);
+		}
+	}
+
 	private static int Main()
 	{
 		for (int kind = 0; kind <= 4; ++kind) Log(Classify(kind));
@@ -338,6 +523,8 @@ internal static class Program
 			stage += 100;
 		}
 		Log(stage.ToString());
+
+		Filters();
 
 		Log(new Exception().Message);
 		Log(new InvalidCastException().Message);

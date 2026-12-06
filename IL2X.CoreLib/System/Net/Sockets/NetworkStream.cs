@@ -6,10 +6,10 @@ namespace System.Net.Sockets
 	/// The data of a connection as a stream. Errors of the socket are IOExceptions with the SocketException
 	/// as their inner exception, like in .NET.
 	///
-	/// Deviations from .NET: there are no asynchronous operations, and the stream is not closed by a
-	/// finalizer. Reading and writing have no buffer of their own: every call is one of the socket.
+	/// Deviations from .NET: the stream is not closed by a finalizer. Reading and writing have no buffer
+	/// of their own: every call is one of the socket. The asynchronous operations are in SocketAsync.cs.
 	/// </summary>
-	public class NetworkStream : Stream
+	public partial class NetworkStream : Stream
 	{
 		private readonly Socket _socket;
 		private readonly bool _ownsSocket;

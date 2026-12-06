@@ -4,8 +4,9 @@ namespace System.IO
 	/// A stream over an array of bytes: one that grows as it is written to, or one the caller supplies, which
 	/// has a fixed size.
 	///
-	/// Deviations from .NET: TryGetBuffer is missing (there is no ArraySegment), as are the asynchronous
-	/// operations; CopyTo always copies straight from the array, also for a derived class that overrides Read.
+	/// Deviations from .NET: TryGetBuffer is missing; the asynchronous operations are the synchronous ones
+	/// (see AsyncIO.cs); CopyTo always copies straight from the array, also for a derived class that
+	/// overrides Read.
 	/// </summary>
 	public class MemoryStream : Stream
 	{

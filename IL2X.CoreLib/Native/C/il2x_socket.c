@@ -6,6 +6,7 @@
 #include "il2x_socket.h"
 #include "il2x_runtime.h"
 
+#include <stdlib.h>
 #include <string.h>
 
 #if defined(IL2X_NO_SOCKETS)
@@ -482,6 +483,102 @@ il2x_i32 il2x_socket_poll(il2x_native_int socket, il2x_i32 microseconds, il2x_i3
 	if (count < 0) return il2x_ws_error();
 	*ready = (il2x_bool)(count > 0);
 	return 0;
+}
+
+/* Whether the set, which select has reduced to the sockets that are ready, has the socket. */
+static il2x_bool il2x_ws_set_has(const il2x_ws_fd_set* set, il2x_ws_socket socket)
+{
+	unsigned int i;
+	for (i = 0; i < set->count; ++i)
+	{
+		if (set->sockets[i] == socket) return 1;
+	}
+	return 0;
+}
+
+il2x_i32 il2x_socket_select(const il2x_native_int* sockets, il2x_i32* events, il2x_i32 count, il2x_i32 milliseconds, il2x_i32* ready)
+{
+	il2x_ws_fd_set fixedSets[3];
+	il2x_ws_fd_set* sets[3];
+	void* memory = 0;
+	il2x_ws_timeval timeout;
+	size_t size;
+	int selected;
+	il2x_i32 i;
+	il2x_i32 result = il2x_ws_start();
+	*ready = 0;
+	if (result != 0) return result;
+	if (count <= 0) return 0;
+
+	/* the sets of Winsock are arrays of sockets with their number in front, of any length */
+	if (count <= 64)
+	{
+		sets[0] = &fixedSets[0];
+		sets[1] = &fixedSets[1];
+		sets[2] = &fixedSets[2];
+	}
+	else
+	{
+		size = sizeof(il2x_ws_fd_set) + ((size_t)count - 64) * sizeof(il2x_ws_socket);
+		memory = malloc(size * 3);
+		if (memory == 0) return IL2X_SOCKET_ERROR_NO_BUFFERS;
+		sets[0] = (il2x_ws_fd_set*)memory;
+		sets[1] = (il2x_ws_fd_set*)((char*)memory + size);
+		sets[2] = (il2x_ws_fd_set*)((char*)memory + size * 2);
+	}
+	sets[0]->count = 0;
+	sets[1]->count = 0;
+	sets[2]->count = 0;
+
+	for (i = 0; i < count; ++i)
+	{
+		il2x_ws_socket handle = (il2x_ws_socket)sockets[i];
+		if ((events[i] & IL2X_SOCKET_SELECT_READ) != 0) sets[0]->sockets[sets[0]->count++] = handle;
+		if ((events[i] & IL2X_SOCKET_SELECT_WRITE) != 0) sets[1]->sockets[sets[1]->count++] = handle;
+
+		/* a connection that could not be made is reported here only */
+		if ((events[i] & (IL2X_SOCKET_SELECT_READ | IL2X_SOCKET_SELECT_WRITE)) != 0) sets[2]->sockets[sets[2]->count++] = handle;
+	}
+	if (sets[2]->count == 0)
+	{
+		if (memory != 0) free(memory);
+		return 0;
+	}
+
+	timeout.seconds = (long)(milliseconds / 1000);
+	timeout.microseconds = (long)(milliseconds % 1000) * 1000;
+
+	/* the first argument is there for other systems and ignored */
+	selected = il2x_ws.select(0,
+		sets[0]->count != 0 ? sets[0] : 0,
+		sets[1]->count != 0 ? sets[1] : 0,
+		sets[2],
+		milliseconds < 0 ? 0 : &timeout);
+	if (selected < 0)
+	{
+		result = il2x_ws_error();
+		for (i = 0; i < count; ++i) events[i] = 0;
+	}
+	else
+	{
+		for (i = 0; i < count; ++i)
+		{
+			il2x_ws_socket handle = (il2x_ws_socket)sockets[i];
+			il2x_i32 wanted = events[i];
+			il2x_i32 found = 0;
+			if (selected != 0 && wanted != 0)
+			{
+				if ((wanted & IL2X_SOCKET_SELECT_READ) != 0 && il2x_ws_set_has(sets[0], handle)) found |= IL2X_SOCKET_SELECT_READ;
+				if ((wanted & IL2X_SOCKET_SELECT_WRITE) != 0 && il2x_ws_set_has(sets[1], handle)) found |= IL2X_SOCKET_SELECT_WRITE;
+				if (il2x_ws_set_has(sets[2], handle)) found |= IL2X_SOCKET_SELECT_ERROR;
+			}
+			events[i] = found;
+			if (found != 0) ++*ready;
+		}
+	}
+
+	if (memory != 0) free(memory);
+	return result;
 }
 
 il2x_i32 il2x_socket_resolve(const char* host, il2x_socket_address* addresses, il2x_i32 capacity, il2x_i32* count)
@@ -1012,6 +1109,71 @@ il2x_i32 il2x_socket_poll(il2x_native_int socketHandle, il2x_i32 microseconds, i
 	return 0;
 }
 
+il2x_i32 il2x_socket_select(const il2x_native_int* sockets, il2x_i32* events, il2x_i32 count, il2x_i32 milliseconds, il2x_i32* ready)
+{
+	struct pollfd fixedEntries[64];
+	struct pollfd* entries = fixedEntries;
+	il2x_i32 result = 0;
+	il2x_i32 i;
+	int selected;
+	*ready = 0;
+	if (count <= 0) return 0;
+
+	if (count > 64)
+	{
+		entries = (struct pollfd*)malloc((size_t)count * sizeof(struct pollfd));
+		if (entries == 0) return IL2X_SOCKET_ERROR_NO_BUFFERS;
+	}
+
+	selected = 0;
+	for (i = 0; i < count; ++i)
+	{
+		/* an entry with a negative number is left out by the system */
+		entries[i].fd = events[i] != 0 ? (int)sockets[i] : -1;
+		entries[i].events = (short)(((events[i] & IL2X_SOCKET_SELECT_READ) != 0 ? POLLIN : 0) | ((events[i] & IL2X_SOCKET_SELECT_WRITE) != 0 ? POLLOUT : 0));
+		entries[i].revents = 0;
+		if (events[i] != 0) ++selected;
+	}
+
+	if (selected != 0)
+	{
+		/* a signal starts the wait over with the whole time: the garbage collector stops threads with one */
+		do
+		{
+			selected = poll(entries, (nfds_t)count, milliseconds < 0 ? -1 : (int)milliseconds);
+		}
+		while (selected < 0 && errno == EINTR);
+	}
+
+	if (selected < 0)
+	{
+		result = il2x_socket_last_error();
+		for (i = 0; i < count; ++i) events[i] = 0;
+	}
+	else
+	{
+		for (i = 0; i < count; ++i)
+		{
+			il2x_i32 wanted = events[i];
+			short got = entries[i].revents;
+			il2x_i32 found = 0;
+			if (wanted != 0 && got != 0)
+			{
+				/* a connection that has ended can be read: the read finds the end */
+				if ((wanted & IL2X_SOCKET_SELECT_READ) != 0 && (got & (POLLIN | POLLHUP)) != 0) found |= IL2X_SOCKET_SELECT_READ;
+				if ((wanted & IL2X_SOCKET_SELECT_WRITE) != 0 && (got & POLLOUT) != 0) found |= IL2X_SOCKET_SELECT_WRITE;
+				if ((got & (POLLERR | POLLNVAL)) != 0) found |= IL2X_SOCKET_SELECT_ERROR;
+				if ((wanted & IL2X_SOCKET_SELECT_WRITE) != 0 && (got & POLLHUP) != 0) found |= IL2X_SOCKET_SELECT_ERROR;
+			}
+			events[i] = found;
+			if (found != 0) ++*ready;
+		}
+	}
+
+	if (entries != fixedEntries) free(entries);
+	return result;
+}
+
 il2x_i32 il2x_socket_resolve(const char* host, il2x_socket_address* addresses, il2x_i32 capacity, il2x_i32* count)
 {
 	struct addrinfo hints;
@@ -1185,6 +1347,16 @@ il2x_i32 il2x_socket_poll(il2x_native_int socket, il2x_i32 microseconds, il2x_i3
 	(void)socket;
 	(void)microseconds;
 	(void)mode;
+	*ready = 0;
+	return IL2X_SOCKET_ERROR_NOT_SUPPORTED;
+}
+
+il2x_i32 il2x_socket_select(const il2x_native_int* sockets, il2x_i32* events, il2x_i32 count, il2x_i32 milliseconds, il2x_i32* ready)
+{
+	(void)sockets;
+	(void)events;
+	(void)count;
+	(void)milliseconds;
 	*ready = 0;
 	return IL2X_SOCKET_ERROR_NOT_SUPPORTED;
 }

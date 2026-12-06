@@ -665,7 +665,7 @@ namespace System
 	/// StringComparison, an IComparer or an IEqualityComparer do not exist (IL2X.CoreLib does not have those types
 	/// yet), and nothing is vectorized.
 	/// </summary>
-	public static class MemoryExtensions
+	public static partial class MemoryExtensions
 	{
 		// ---- spans over arrays and strings ----
 

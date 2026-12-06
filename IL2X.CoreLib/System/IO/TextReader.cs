@@ -2,9 +2,10 @@ namespace System.IO
 {
 	/// <summary>
 	/// A reader of a sequence of characters.
-	/// Deviations from .NET: there are no asynchronous operations and no TextReader.Synchronized.
+	/// Deviations from .NET: there is no TextReader.Synchronized, and the asynchronous operations of a
+	/// reader that has none of its own are the synchronous ones (see AsyncIO.cs).
 	/// </summary>
-	public abstract class TextReader : IDisposable
+	public abstract partial class TextReader : IDisposable
 	{
 		/// <summary>A reader without text.</summary>
 		public static readonly TextReader Null = new NullTextReader();

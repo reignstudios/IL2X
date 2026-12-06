@@ -336,3 +336,20 @@ public sealed class IREndFinally : IRTerminator
 
 	public IRHandler Handler { get; }
 }
+
+/// <summary>
+/// Ends the filter of a catch handler: the handler takes the exception when the value is not zero, otherwise
+/// the exception goes on to the handlers after this one.
+/// </summary>
+public sealed class IREndFilter : IRTerminator
+{
+	public IREndFilter(IRHandler handler, IRExpression value)
+	{
+		Handler = handler;
+		Operands = [value];
+	}
+
+	public IRHandler Handler { get; }
+	public IRExpression Value => Operands[0];
+	public override IEnumerable<IRBlock> Successors => [Handler.Entry];
+}

@@ -152,6 +152,22 @@ il2x_i32 il2x_socket_set_blocking(il2x_native_int socket, il2x_bool blocking);
  */
 il2x_i32 il2x_socket_poll(il2x_native_int socket, il2x_i32 microseconds, il2x_i32 mode, il2x_bool* ready);
 
+/* What il2x_socket_select waits for and reports, per socket. */
+#define IL2X_SOCKET_SELECT_READ  1
+#define IL2X_SOCKET_SELECT_WRITE 2
+#define IL2X_SOCKET_SELECT_ERROR 4
+
+/*
+ * Waits up to the given number of milliseconds (without limit when it is negative) until one of count sockets
+ * is ready. events[i] says what to wait for with sockets[i] (IL2X_SOCKET_SELECT_READ, IL2X_SOCKET_SELECT_WRITE
+ * or both; 0 leaves the socket out) and receives what the socket is ready for: those values, and
+ * IL2X_SOCKET_SELECT_ERROR for a socket with an error (a connection that could not be made or has broken).
+ * Stores how many sockets are ready for something. Without a socket to wait for the function returns at once.
+ *
+ * This is what asynchronous socket operations are built on (System.Net.Sockets.SocketAsyncEngine).
+ */
+il2x_i32 il2x_socket_select(const il2x_native_int* sockets, il2x_i32* events, il2x_i32 count, il2x_i32 milliseconds, il2x_i32* ready);
+
 /*
  * Looks up the addresses of a host name (zero terminated, ASCII). Stores up to capacity addresses, with
  * port 0, and how many were stored.

@@ -13,7 +13,9 @@ namespace System.IO
 	///   exception messages show them unchanged instead of as full paths.
 	/// - A missing directory is only told apart from a missing file when the file is to be created.
 	/// - A stream that is not disposed is not flushed when the program ends: finalizers are never run.
-	/// - No asynchronous operations, file handles, FileOptions or locking.
+	/// - The asynchronous operations are the synchronous ones: they are complete when the call returns
+	///   (see AsyncIO.cs), and <see cref="IsAsync"/> is always false.
+	/// - No file handles, FileOptions or locking.
 	/// </summary>
 	public unsafe class FileStream : Stream
 	{
@@ -114,7 +116,7 @@ namespace System.IO
 		public override bool CanWrite => _canWrite && _handle != null;
 		public override bool CanSeek => _canSeek && _handle != null;
 
-		/// <summary>Always false: there are no asynchronous operations.</summary>
+		/// <summary>Always false: the asynchronous operations are the synchronous ones (see AsyncIO.cs).</summary>
 		public virtual bool IsAsync => false;
 
 		public override long Length

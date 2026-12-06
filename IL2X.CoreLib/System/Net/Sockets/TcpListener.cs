@@ -5,10 +5,10 @@ namespace System.Net.Sockets
 	/// <summary>
 	/// Waits for TCP connections on an address and a port.
 	///
-	/// Deviations from .NET: there are no asynchronous operations (BeginAccept..., Accept...Async), and
-	/// AllowNatTraversal is not there.
+	/// Deviations from .NET: there are no Begin... methods (the Accept...Async methods are in
+	/// SocketAsync.cs), and AllowNatTraversal is not there.
 	/// </summary>
-	public class TcpListener : IDisposable
+	public partial class TcpListener : IDisposable
 	{
 		private readonly IPEndPoint _serverSocketEP;
 		private Socket? _serverSocket;

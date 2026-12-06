@@ -14,12 +14,13 @@ namespace System.Net
 	/// Looks up the addresses of host names with the resolver of the operating system (il2x_socket.c).
 	///
 	/// Deviations from .NET:
-	/// - There are no asynchronous lookups, and no lookup of the name of an address: GetHostEntry returns
-	///   the name it was given.
+	/// - The asynchronous lookups run the synchronous ones on the thread pool (see SocketAsync.cs), and
+	///   there are no Begin... methods.
+	/// - There is no lookup of the name of an address: GetHostEntry returns the name it was given.
 	/// - Host names are ASCII text; names with other characters are not converted and not found.
 	/// - At most 64 addresses of a host are returned.
 	/// </summary>
-	public static unsafe class Dns
+	public static unsafe partial class Dns
 	{
 		private const int MaxAddresses = 64;
 		private const int MaxHostNameLength = 255;

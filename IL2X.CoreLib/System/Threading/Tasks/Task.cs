@@ -31,6 +31,17 @@ namespace System.Threading.Tasks
 		RunContinuationsAsynchronously = 64
 	}
 
+	/// <summary>The result of tasks that have none: the task of an async method that returns Task is a Task&lt;VoidTaskResult&gt;.</summary>
+	internal struct VoidTaskResult
+	{
+	}
+
+	/// <summary>Something a task tells when it completes, on the thread that completes it. Must be short and must not block.</summary>
+	internal interface ITaskCompletionAction
+	{
+		void Invoke(Task completedTask);
+	}
+
 	/// <summary>A task was cancelled: what waiting for a cancelled task throws, inside an AggregateException.</summary>
 	public class TaskCanceledException : OperationCanceledException
 	{
@@ -50,15 +61,19 @@ namespace System.Threading.Tasks
 	}
 
 	/// <summary>
-	/// A piece of work that runs on a thread of the <see cref="ThreadPool"/>, and that other threads can wait
-	/// for.
+	/// A piece of work that runs on a thread of the <see cref="ThreadPool"/>, or the promise of a result that
+	/// other code delivers (an async method, a TaskCompletionSource, Task.Delay, ...). Other threads can wait
+	/// for a task, and async methods can await it.
 	///
 	/// Deviations from .NET:
-	/// - There is no async/await: no awaiters, no Task.Delay, Task.Yield or WhenAll/WhenAny, no ValueTask.
-	///   Tasks are started, waited for (Wait, Result, WaitAll, WaitAny) and continued (ContinueWith).
 	/// - There are no task schedulers: every task runs on the thread pool, or on a thread of its own when it is
-	///   created with TaskCreationOptions.LongRunning. Continuations are queued to the pool when their task
-	///   completes; ContinueWith has no overloads with options, tokens or schedulers.
+	///   created with TaskCreationOptions.LongRunning. Continuations of ContinueWith are queued to the pool
+	///   when their task completes; ContinueWith has no overloads with options, tokens or schedulers.
+	/// - The code after an await runs on the thread that completes the awaited task, like in .NET, but only
+	///   up to a fixed depth of such completions inside each other (.NET looks at the room on the stack
+	///   instead); beyond that, and for tasks created with RunContinuationsAsynchronously, it is queued to
+	///   the thread pool. With a SynchronizationContext it is posted to the context.
+	/// - There is no ExecutionContext, so nothing flows with it (no AsyncLocal&lt;T&gt;).
 	/// - A thread of the pool that waits for a task that has not started runs it itself. .NET does so only
 	///   when the task is in the queue of the waiting thread; here it is what keeps tasks that wait for tasks
 	///   from using up the threads of the pool, which does not grow (see ThreadPool).
@@ -67,11 +82,13 @@ namespace System.Threading.Tasks
 	/// - An exception of a task that nobody looks at is dropped silently (as in .NET since 4.5).
 	/// - Task.CurrentId is not available.
 	/// </summary>
-	public class Task : IDisposable, IThreadPoolWorkItem
+	public partial class Task : IDisposable, IThreadPoolWorkItem
 	{
 		// what _continuations holds once the task has completed and its continuations have been taken
 		private static readonly object s_completedMark = new object();
-		private static readonly Task s_completedTask = new Task(TaskStatus.RanToCompletion, null, default);
+
+		// also what an async method that returns Task and never waits returns, like in .NET
+		internal static readonly Task<VoidTaskResult> s_completedTask = new Task<VoidTaskResult>(default(VoidTaskResult));
 		private static readonly TaskFactory s_factory = new TaskFactory();
 		private static int s_lastId;
 
@@ -79,7 +96,9 @@ namespace System.Threading.Tasks
 		private Action<object?>? _actionWithState;
 		private object? _state;
 		private readonly TaskCreationOptions _options;
-		private readonly CancellationToken _token;
+
+		// the token the task was created with; for a task that was cancelled, the token it was cancelled through
+		private CancellationToken _token;
 
 		// a TaskStatus; changed with Interlocked until the task completes
 		private int _status;
@@ -91,10 +110,13 @@ namespace System.Threading.Tasks
 		private Exception[]? _faults;
 		private AggregateException? _exception;
 
-		// the tasks to start when this one completes, newest first (a Task, linked through _nextContinuation),
-		// or s_completedMark
+		// the exception a cancelled task was cancelled with, which awaiting the task throws again; set before the status says so
+		private OperationCanceledException? _cancellation;
+
+		// What happens when the task completes: nothing (null), one continuation, several (a ContinuationList),
+		// or s_completedMark. A continuation is an Action (the rest of an async method that awaits the task), an
+		// ITaskCompletionAction, or a Task to start (ContinueWith).
 		private object? _continuations;
-		private Task? _nextContinuation;
 
 		private int _id;
 
@@ -214,6 +236,7 @@ namespace System.Threading.Tasks
 
 		internal CancellationToken Token => _token;
 
+		/// <summary>A task that has completed. Always the same one, like in .NET.</summary>
 		public static Task CompletedTask => s_completedTask;
 
 		public static TaskFactory Factory => s_factory;
@@ -346,26 +369,47 @@ namespace System.Threading.Tasks
 			Volatile.Write(ref _status, (int)status);
 			SyncNative.CountSet(ref _done, 1);
 
-			// continuations added from here on are started by the thread that adds them
+			// continuations added from here on are run by the thread that adds them
 			object? continuations = Interlocked.Exchange(ref _continuations, s_completedMark);
 			if (continuations == null) return;
 
-			// started in the order they were added
-			Task? first = null;
-			Task? current = (Task)continuations;
-			while (current != null)
+			ContinuationList? list = continuations as ContinuationList;
+			if (list == null)
 			{
-				Task? next = current._nextContinuation;
-				current._nextContinuation = first;
-				first = current;
-				current = next;
+				RunContinuation(continuations);
+				return;
 			}
-			while (first != null)
+
+			// a thread that was adding to the list when the mark was set has finished once the lock is free
+			object?[] items;
+			int count;
+			lock (list)
 			{
-				Task? next = first._nextContinuation;
-				first._nextContinuation = null;
-				first.Activate();
-				first = next;
+				items = list.Items;
+				count = list.Count;
+			}
+
+			// in the order they were added
+			for (int i = 0; i != count; ++i)
+			{
+				object? continuation = items[i];
+				if (continuation != null) RunContinuation(continuation);
+			}
+		}
+
+		private void RunContinuation(object continuation)
+		{
+			if (continuation is Action action)
+			{
+				AwaitContinuation.Run(action, (_options & TaskCreationOptions.RunContinuationsAsynchronously) == 0);
+			}
+			else if (continuation is ITaskCompletionAction completionAction)
+			{
+				completionAction.Invoke(this);
+			}
+			else
+			{
+				((Task)continuation).Activate();
 			}
 		}
 
@@ -661,17 +705,111 @@ namespace System.Threading.Tasks
 		/// <summary>Has the task (which waits for activation) started when this one completes: right away when it has.</summary>
 		internal void AddContinuation(Task continuation)
 		{
+			if (!TryAddContinuation(continuation)) continuation.Activate();
+		}
+
+		/// <summary>Has the action called when this task completes: right away, by the calling thread, when it has.</summary>
+		internal void AddCompletionAction(ITaskCompletionAction action)
+		{
+			if (!TryAddContinuation(action)) action.Invoke(this);
+		}
+
+		/// <summary>Adds a continuation (see _continuations). Returns false when the task has completed: the caller runs it then.</summary>
+		private bool TryAddContinuation(object continuation)
+		{
 			while (true)
 			{
-				object? head = Volatile.ReadObject(ref _continuations);
-				if (head == s_completedMark)
+				object? current = Volatile.ReadObject(ref _continuations);
+				if (current == s_completedMark) return false;
+
+				if (current == null)
 				{
-					continuation.Activate();
-					return;
+					if (Interlocked.CompareExchange(ref _continuations, continuation, null) == null) return true;
+					continue;
 				}
 
-				continuation._nextContinuation = head != null ? (Task)head : null;
-				if (Interlocked.CompareExchange(ref _continuations, continuation, head) == head) return;
+				ContinuationList? list = current as ContinuationList;
+				if (list == null)
+				{
+					// the second continuation: from here on there is a list
+					list = new ContinuationList(current);
+					if (Interlocked.CompareExchange(ref _continuations, list, current) != current) continue;
+				}
+
+				lock (list)
+				{
+					// Finish sets the mark first and reads the list under this lock afterwards
+					if (Volatile.ReadObject(ref _continuations) == s_completedMark) return false;
+					list.Add(continuation);
+					return true;
+				}
+			}
+		}
+
+		/// <summary>Takes a continuation back that has not run; for those that wait for the first of several tasks.</summary>
+		internal void RemoveContinuation(object continuation)
+		{
+			object? current = Volatile.ReadObject(ref _continuations);
+			if (current == s_completedMark) return;
+
+			if (current == continuation)
+			{
+				if (Interlocked.CompareExchange(ref _continuations, null, continuation) == continuation) return;
+				current = Volatile.ReadObject(ref _continuations);
+			}
+
+			if (current is ContinuationList list)
+			{
+				lock (list) list.Remove(continuation);
+			}
+		}
+
+		/// <summary>The continuations of a task that has more than one; guarded by its lock.</summary>
+		private sealed class ContinuationList
+		{
+			internal object?[] Items = new object?[4];
+			internal int Count;
+
+			internal ContinuationList(object first)
+			{
+				Items[0] = first;
+				Count = 1;
+			}
+
+			internal void Add(object continuation)
+			{
+				// room that Remove left behind is used again, so a task that many wait for in turn does not grow
+				if (Count == Items.Length)
+				{
+					int used = 0;
+					for (int i = 0; i != Count; ++i)
+					{
+						object? item = Items[i];
+						if (item != null) Items[used++] = item;
+					}
+					for (int i = used; i != Count; ++i) Items[i] = null;
+					Count = used;
+
+					if (Count > Items.Length / 2)
+					{
+						var items = new object?[Items.Length * 2];
+						Array.Copy(Items, items, Count);
+						Items = items;
+					}
+				}
+				Items[Count++] = continuation;
+			}
+
+			internal void Remove(object continuation)
+			{
+				for (int i = 0; i != Count; ++i)
+				{
+					if (Items[i] == continuation)
+					{
+						Items[i] = null;
+						return;
+					}
+				}
 			}
 		}
 
@@ -711,7 +849,7 @@ namespace System.Threading.Tasks
 	}
 
 	/// <summary>A task that produces a result. See <see cref="Task"/> for the deviations from .NET.</summary>
-	public class Task<TResult> : Task
+	public partial class Task<TResult> : Task
 	{
 		private static readonly TaskFactory<TResult> s_factory = new TaskFactory<TResult>();
 
@@ -806,6 +944,18 @@ namespace System.Threading.Tasks
 		{
 			_result = result;
 		}
+
+		/// <summary>Completes a task without work of its own with the result. Returns false when it has been completed before.</summary>
+		internal bool TrySetResult(TResult result)
+		{
+			if (!TryBeginCompletion()) return false;
+			_result = result;
+			Finish(TaskStatus.RanToCompletion, null);
+			return true;
+		}
+
+		/// <summary>The result of a task that is known to have run to its end.</summary>
+		internal TResult ResultOnSuccess => _result!;
 
 		/// <summary>
 		/// Has the action run on the thread pool once this task has completed, however it ended. Returns the
@@ -1035,77 +1185,6 @@ namespace System.Threading.Tasks
 			var task = new Task<TResult>(function, state, cancellationToken, creationOptions);
 			task.Activate();
 			return task;
-		}
-	}
-
-	/// <summary>
-	/// Hands out a task that other code completes: with a result, an exception or as cancelled.
-	/// </summary>
-	public class TaskCompletionSource<TResult>
-	{
-		private readonly Task<TResult> _task;
-
-		public TaskCompletionSource()
-		{
-			_task = new Task<TResult>(TaskCreationOptions.None, null);
-		}
-
-		public TaskCompletionSource(TaskCreationOptions creationOptions)
-		{
-			_task = new Task<TResult>(creationOptions, null);
-		}
-
-		public TaskCompletionSource(object? state)
-		{
-			_task = new Task<TResult>(TaskCreationOptions.None, state);
-		}
-
-		public TaskCompletionSource(object? state, TaskCreationOptions creationOptions)
-		{
-			_task = new Task<TResult>(creationOptions, state);
-		}
-
-		public Task<TResult> Task => _task;
-
-		/// <summary>Completes the task with the result. Returns false when the task has been completed before.</summary>
-		public bool TrySetResult(TResult result)
-		{
-			if (!_task.TryBeginCompletion()) return false;
-			_task.SetResult(result);
-			_task.Finish(TaskStatus.RanToCompletion, null);
-			return true;
-		}
-
-		public void SetResult(TResult result)
-		{
-			if (!TrySetResult(result)) throw new InvalidOperationException("An attempt was made to transition a task to a final state when it had already completed.");
-		}
-
-		/// <summary>Completes the task as failed. Returns false when the task has been completed before.</summary>
-		public bool TrySetException(Exception exception)
-		{
-			if (exception == null) throw new ArgumentNullException("exception");
-			if (!_task.TryBeginCompletion()) return false;
-			_task.Finish(TaskStatus.Faulted, new[] { exception });
-			return true;
-		}
-
-		public void SetException(Exception exception)
-		{
-			if (!TrySetException(exception)) throw new InvalidOperationException("An attempt was made to transition a task to a final state when it had already completed.");
-		}
-
-		/// <summary>Completes the task as cancelled. Returns false when the task has been completed before.</summary>
-		public bool TrySetCanceled()
-		{
-			if (!_task.TryBeginCompletion()) return false;
-			_task.Finish(TaskStatus.Canceled, null);
-			return true;
-		}
-
-		public void SetCanceled()
-		{
-			if (!TrySetCanceled()) throw new InvalidOperationException("An attempt was made to transition a task to a final state when it had already completed.");
 		}
 	}
 }

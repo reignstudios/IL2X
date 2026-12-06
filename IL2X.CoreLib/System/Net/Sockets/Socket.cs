@@ -7,9 +7,10 @@ namespace System.Net.Sockets
 	///
 	/// Deviations from .NET:
 	/// - Only what a program needs for connections of the internet protocol is there: TCP over IPv4 and IPv6
-	///   with the calls that wait (Bind, Listen, Accept, Connect, Send, Receive, Shutdown, Poll). There are
-	///   no asynchronous operations (Begin..., ...Async, SocketAsyncEventArgs), no datagram calls (SendTo,
-	///   ReceiveFrom), no Select for several sockets, and SocketFlags other than None are not supported.
+	///   with the calls that wait (Bind, Listen, Accept, Connect, Send, Receive, Shutdown, Poll) and their
+	///   asynchronous forms (AcceptAsync, ConnectAsync, SendAsync, ReceiveAsync; see SocketAsync.cs). There
+	///   are no Begin... methods and no SocketAsyncEventArgs, no datagram calls (SendTo, ReceiveFrom), no
+	///   Select for several sockets, and SocketFlags other than None are not supported.
 	/// - The options are those of <see cref="SocketOptionName"/>; they have integer values.
 	/// - A socket that was not closed stays open until the program ends: finalizers are never run.
 	/// - Closing a socket wakes up threads that wait in Accept or Receive for it where the operating system
@@ -18,7 +19,7 @@ namespace System.Net.Sockets
 	/// - After a Connect that failed the socket may not be usable for another attempt on systems other than
 	///   Windows and Linux; .NET replaces the socket of the system behind the object there.
 	/// </summary>
-	public unsafe class Socket : IDisposable
+	public unsafe partial class Socket : IDisposable
 	{
 		private const string TypeName = "System.Net.Sockets.Socket";
 
@@ -33,6 +34,15 @@ namespace System.Net.Sockets
 		private bool _isListening;
 		private bool _blocking = true;
 		private EndPoint? _remoteEndPoint;
+
+		// Since the first asynchronous operation of the socket, the socket of the system does not wait any
+		// more (see SocketAsync.cs). The calls that wait then do so themselves: they wait until the socket
+		// is ready and try again.
+		private bool _nativeNonBlocking;
+
+		// Tells the engine of the asynchronous operations that a socket is closed. Set when the first such
+		// operation of the program starts: programs without them have nothing of the engine.
+		private static Action<Socket>? s_abandon;
 
 		private static int s_supportsIPv4; // 0 not known yet, 1 yes, 2 no
 		private static int s_supportsIPv6;
@@ -109,7 +119,7 @@ namespace System.Net.Sockets
 		}
 
 		/// <summary>The exception of a function of the system that failed, after recording what the failure means for the socket.</summary>
-		private SocketException Failure(int error)
+		internal SocketException Failure(int error)
 		{
 			// where the system has no error of its own for a time limit, a call that waits ends as if it could not wait
 			if (error == (int)SocketError.WouldBlock && _blocking) error = (int)SocketError.TimedOut;
@@ -128,8 +138,12 @@ namespace System.Net.Sockets
 			get => _blocking;
 			set
 			{
-				int error = SocketNative.SetBlocking(OpenHandle(), value);
-				if (error != 0) throw Failure(error);
+				nint handle = OpenHandle();
+				if (!_nativeNonBlocking)
+				{
+					int error = SocketNative.SetBlocking(handle, value);
+					if (error != 0) throw Failure(error);
+				}
 				_blocking = value;
 			}
 		}
@@ -234,8 +248,49 @@ namespace System.Net.Sockets
 			nint accepted = SocketNative.InvalidHandle;
 			SocketAddressNative remote = default;
 			int error = SocketNative.Accept(handle, &accepted, &remote);
+			while (error == (int)SocketError.WouldBlock && WaitsItself)
+			{
+				error = WaitUntilReady(handle, SelectMode.SelectRead, 0);
+				if (error == 0) error = SocketNative.Accept(handle, &accepted, &remote);
+			}
 			if (error != 0) throw Failure(error);
-			return new Socket(accepted, this, SocketAddressNative.ToEndPoint(&remote));
+			return _nativeNonBlocking ? CreateAccepted(accepted, &remote) : new Socket(accepted, this, SocketAddressNative.ToEndPoint(&remote));
+		}
+
+		/// <summary>Whether a call that waits has to do the waiting: the socket of the system does not wait any more, see <see cref="_nativeNonBlocking"/>.</summary>
+		private bool WaitsItself => _nativeNonBlocking && _blocking;
+
+		/// <summary>
+		/// Waits until the socket can be read from or written to, for at most the given number of
+		/// milliseconds (0: without limit). Returns 0, or the error: TimedOut when the time is over.
+		/// </summary>
+		private static int WaitUntilReady(nint handle, SelectMode mode, int milliseconds)
+		{
+			bool ready = false;
+			int microseconds = milliseconds <= 0 || milliseconds > int.MaxValue / 1000 ? -1 : milliseconds * 1000;
+			int error = SocketNative.Poll(handle, microseconds, (int)mode, &ready);
+			if (error != 0) return error;
+			return ready ? 0 : (int)SocketError.TimedOut;
+		}
+
+		/// <summary>Waits until a connection that is being made is there or has failed. Returns 0 or the error.</summary>
+		private static int WaitUntilConnected(nint handle)
+		{
+			while (true)
+			{
+				// a connection that could not be made is an error of the socket on some systems, and makes it writable on others
+				bool ready = false;
+				int error = SocketNative.Poll(handle, 20000, (int)SelectMode.SelectWrite, &ready);
+				if (error != 0) return error;
+				if (ready) break;
+				error = SocketNative.Poll(handle, 0, (int)SelectMode.SelectError, &ready);
+				if (error != 0) return error;
+				if (ready) break;
+			}
+
+			int pending = 0;
+			int optionError = SocketNative.GetOption(handle, (int)SocketOptionLevel.Socket, (int)SocketOptionName.Error, &pending);
+			return optionError != 0 ? optionError : pending;
 		}
 
 		// ---- clients ----
@@ -250,6 +305,7 @@ namespace System.Net.Sockets
 
 			SocketAddressNative address = ToNative(remoteEP, "remoteEP");
 			int error = SocketNative.Connect(handle, &address);
+			if (error == (int)SocketError.WouldBlock && WaitsItself) error = WaitUntilConnected(handle);
 			if (error != 0) throw Failure(error);
 
 			_isConnected = true;
@@ -319,6 +375,19 @@ namespace System.Net.Sockets
 			nint handle = OpenHandle();
 			int sent = 0;
 			int error = SocketNative.Send(handle, buffer, count, &sent);
+			if (WaitsItself)
+			{
+				// all of the bytes are sent, however many the system takes at a time
+				int total = sent;
+				while (error == (int)SocketError.WouldBlock || (error == 0 && total < count))
+				{
+					error = WaitUntilReady(handle, SelectMode.SelectWrite, SendTimeout);
+					if (error != 0) break;
+					error = SocketNative.Send(handle, buffer + total, count - total, &sent);
+					total += sent;
+				}
+				sent = total;
+			}
 			if (error != 0)
 			{
 				errorCode = Failure(error).SocketErrorCode;
@@ -333,6 +402,11 @@ namespace System.Net.Sockets
 			nint handle = OpenHandle();
 			int received = 0;
 			int error = SocketNative.Receive(handle, buffer, count, &received);
+			while (error == (int)SocketError.WouldBlock && WaitsItself)
+			{
+				error = WaitUntilReady(handle, SelectMode.SelectRead, ReceiveTimeout);
+				if (error == 0) error = SocketNative.Receive(handle, buffer, count, &received);
+			}
 			if (error != 0)
 			{
 				errorCode = Failure(error).SocketErrorCode;
@@ -595,6 +669,11 @@ namespace System.Net.Sockets
 			if (Interlocked.Exchange(ref _closed, 1) != 0) return;
 			_isConnected = false;
 			_isListening = false;
+
+			// asynchronous operations that wait for the socket end first
+			Action<Socket>? abandon = Volatile.Read(ref s_abandon);
+			if (abandon != null) abandon(this);
+
 			SocketNative.Close(_handle);
 		}
 	}

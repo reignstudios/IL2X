@@ -36,7 +36,11 @@ public sealed class BlockCleanupPass : IOptimizationPass
 		foreach (var region in method.Regions)
 		{
 			entries.Add(region.TryEntry);
-			foreach (var handler in region.Handlers) entries.Add(handler.Entry);
+			foreach (var handler in region.Handlers)
+			{
+				entries.Add(handler.Entry);
+				if (handler.Filter != null) entries.Add(handler.Filter);
+			}
 		}
 
 		HashSet<IRBlock>? merged = null;
@@ -110,7 +114,11 @@ public sealed class BlockCleanupPass : IOptimizationPass
 			{
 				if (handler == null)
 				{
-					foreach (var regionHandler in region.Handlers) Visit(regionHandler.Entry);
+					foreach (var regionHandler in region.Handlers)
+					{
+						Visit(regionHandler.Entry);
+						if (regionHandler.Filter != null) Visit(regionHandler.Filter);
+					}
 				}
 				handler = region.ParentHandler;
 				region = region.Parent;

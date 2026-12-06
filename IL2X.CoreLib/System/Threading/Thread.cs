@@ -62,6 +62,11 @@ namespace System.Threading
 		private ThreadPriority _priority = ThreadPriority.Normal;
 		private bool _threadPoolThread;
 
+		// What a thread has of its own for async code; only read and written by the thread itself.
+		// How many completions of awaited tasks are running inside each other on this thread (see AwaitContinuation).
+		internal int ContinuationDepth;
+		internal SynchronizationContext? SynchronizationContext;
+
 		// Read and written by the native runtime under its lock (il2x_thread.c).
 		private bool _started;
 		private bool _finished;

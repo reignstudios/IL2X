@@ -1,3 +1,5 @@
+using System.Threading.Tasks;
+
 namespace System.Threading
 {
 	/// <summary>
@@ -118,8 +120,10 @@ namespace System.Threading
 	/// Lets a limited number of threads in at the same time; the light semaphore for use within one program.
 	/// Threads are let in in the order they started to wait.
 	///
-	/// Deviations from .NET: no WaitAsync (there is no async/await), no AvailableWaitHandle, and Dispose only
-	/// marks the semaphore as disposed.
+	/// Async code waits with <see cref="WaitAsync()"/>, which takes no thread; those waits are served in their
+	/// order too, before threads that wait.
+	///
+	/// Deviations from .NET: no AvailableWaitHandle, and Dispose only marks the semaphore as disposed.
 	/// </summary>
 	public class SemaphoreSlim : IDisposable
 	{
@@ -127,6 +131,11 @@ namespace System.Threading
 		private int _count;
 		private readonly int _maximumCount;
 		private bool _disposed;
+
+		// The waits of WaitAsync that have not been let in, oldest first; guarded by the lock of this object.
+		// Read without the lock by Release, which only takes the lock when there are such waits.
+		private AsyncWaiter? _firstWaiter;
+		private AsyncWaiter? _lastWaiter;
 
 		public SemaphoreSlim(int initialCount) : this(initialCount, int.MaxValue)
 		{
@@ -201,7 +210,170 @@ namespace System.Threading
 
 			int previous = SyncNative.CountAdd(ref _count, releaseCount, _maximumCount);
 			if (previous < 0) throw new SemaphoreFullException();
+
+			// WaitAsync adds its wait before it looks at the count, and the count was raised before this
+			// looks for waits: one of the two sees the other
+			if (Volatile.Read(ref _firstWaiter) != null) ServeWaiters();
 			return previous;
+		}
+
+		/// <summary>Lets waits of WaitAsync in for as long as the count allows.</summary>
+		private void ServeWaiters()
+		{
+			while (true)
+			{
+				AsyncWaiter? waiter;
+				lock (this)
+				{
+					waiter = _firstWaiter;
+					if (waiter == null) return;
+					if (SyncNative.CountWait(ref _count, 1, 0) != SyncNative.Ok) return;
+					RemoveWaiter(waiter);
+				}
+				waiter.Complete(true);
+			}
+		}
+
+		/// <summary>Takes a wait out of the list. Called with the lock held. Returns false when it is not in the list any more.</summary>
+		private bool RemoveWaiter(AsyncWaiter waiter)
+		{
+			if (!waiter.Queued) return false;
+
+			if (waiter.Previous != null) waiter.Previous.Next = waiter.Next;
+			else _firstWaiter = waiter.Next;
+			if (waiter.Next != null) waiter.Next.Previous = waiter.Previous;
+			else _lastWaiter = waiter.Previous;
+
+			waiter.Next = null;
+			waiter.Previous = null;
+			waiter.Queued = false;
+			return true;
+		}
+
+		/// <summary>A task that completes when the semaphore lets the caller in.</summary>
+		public Task WaitAsync() => WaitAsync(Timeout.Infinite, CancellationToken.None);
+
+		public Task WaitAsync(CancellationToken cancellationToken) => WaitAsync(Timeout.Infinite, cancellationToken);
+
+		public Task<bool> WaitAsync(int millisecondsTimeout) => WaitAsync(millisecondsTimeout, CancellationToken.None);
+
+		public Task<bool> WaitAsync(TimeSpan timeout) => WaitAsync(SyncNative.ToMilliseconds(timeout, "timeout"), CancellationToken.None);
+
+		public Task<bool> WaitAsync(TimeSpan timeout, CancellationToken cancellationToken) => WaitAsync(SyncNative.ToMilliseconds(timeout, "timeout"), cancellationToken);
+
+		/// <summary>
+		/// A task that completes with true when the semaphore lets the caller in, with false when the time is
+		/// over first, and as cancelled when the token is cancelled first.
+		/// </summary>
+		public Task<bool> WaitAsync(int millisecondsTimeout, CancellationToken cancellationToken)
+		{
+			ThrowIfDisposed();
+			if (millisecondsTimeout < Timeout.Infinite) throw new ArgumentOutOfRangeException("millisecondsTimeout");
+			if (cancellationToken.IsCancellationRequested) return Task.FromCanceled<bool>(cancellationToken);
+
+			AsyncWaiter waiter;
+			lock (this)
+			{
+				// in line behind the waits that are there already
+				if (_firstWaiter == null && SyncNative.CountWait(ref _count, 1, 0) == SyncNative.Ok) return s_entered;
+				if (millisecondsTimeout == 0) return s_notEntered;
+
+				waiter = new AsyncWaiter(this, cancellationToken);
+				waiter.Previous = _lastWaiter;
+				if (_lastWaiter != null) _lastWaiter.Next = waiter;
+				else Volatile.Write(ref _firstWaiter, waiter);
+				_lastWaiter = waiter;
+				waiter.Queued = true;
+			}
+
+			// a Release that came before the wait was in the list did not see it
+			ServeWaiters();
+			waiter.Begin(millisecondsTimeout);
+			return waiter;
+		}
+
+		private static readonly Task<bool> s_entered = Task.FromResult(true);
+		private static readonly Task<bool> s_notEntered = Task.FromResult(false);
+
+		/// <summary>A wait of WaitAsync that could not be let in at once; also its task.</summary>
+		private sealed class AsyncWaiter : Task<bool>
+		{
+			private static readonly Action<object?> s_canceled = Canceled;
+
+			private readonly SemaphoreSlim _semaphore;
+			private readonly CancellationToken _cancellationToken;
+			private Limit? _limit;
+			private CancellationTokenRegistration _registration;
+
+			// the list of the semaphore, guarded by its lock
+			internal AsyncWaiter? Next;
+			internal AsyncWaiter? Previous;
+			internal bool Queued;
+
+			// the code that awaits is not run by the thread that calls Release, like in .NET
+			internal AsyncWaiter(SemaphoreSlim semaphore, CancellationToken cancellationToken) : base(TaskCreationOptions.RunContinuationsAsynchronously, null)
+			{
+				_semaphore = semaphore;
+				_cancellationToken = cancellationToken;
+			}
+
+			/// <summary>Starts the time limit and listens to the token.</summary>
+			internal void Begin(int millisecondsTimeout)
+			{
+				if (millisecondsTimeout != Timeout.Infinite)
+				{
+					_limit = new Limit(this);
+					TimerQueue.Schedule(_limit, millisecondsTimeout, 0);
+				}
+				if (_cancellationToken.CanBeCanceled) _registration = _cancellationToken.UnsafeRegister(s_canceled, this);
+
+				// the wait may have ended before everything was in place
+				if (IsCompleted) Release();
+			}
+
+			private void Release()
+			{
+				Limit? limit = _limit;
+				if (limit != null) TimerQueue.Cancel(limit);
+				_registration.Dispose();
+			}
+
+			/// <summary>Ends the wait, which has been taken out of the list.</summary>
+			internal void Complete(bool entered)
+			{
+				if (TrySetResult(entered)) Release();
+			}
+
+			private bool Leave()
+			{
+				lock (_semaphore) return _semaphore.RemoveWaiter(this);
+			}
+
+			private static void Canceled(object? state)
+			{
+				var waiter = (AsyncWaiter)state!;
+				if (waiter.Leave() && waiter.TrySetCanceled(waiter._cancellationToken, null))
+				{
+					Limit? limit = waiter._limit;
+					if (limit != null) TimerQueue.Cancel(limit);
+				}
+			}
+
+			private sealed class Limit : TimerQueueEntry
+			{
+				private readonly AsyncWaiter _waiter;
+
+				internal Limit(AsyncWaiter waiter)
+				{
+					_waiter = waiter;
+				}
+
+				internal override void Fire()
+				{
+					AsyncWaiter waiter = _waiter;
+					if (waiter.Leave() && waiter.TrySetResult(false)) waiter._registration.Dispose();
+				}
+			}
 		}
 
 		public void Dispose()

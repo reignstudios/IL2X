@@ -1,0 +1,90 @@
+
+-- memory --
+slice: 4 30 6, rest 2, empty True 0
+read only: 4 4, array 4 5 6
+copied: 0 30 4 5 6 0, too small False
+equal: True False
+segment: 1 3 4, sum 36, slice 2, array 2 30 4
+back to the array: True True 2 2
+chars: world hello
+
+-- streams --
+written: 1000
+read: 1000, checksum 126516, at the end 0
+copied: 1000, the same = True
+exactly: 81
+exactly, past the end: EndOfStreamException
+completed at once: True 10
+with a cancelled token: Canceled Canceled
+bad arguments: ArgumentOutOfRangeException
+await using: can write = False
+closed: ObjectDisposedException
+
+-- readers and writers --
+in the buffer of the writer: True
+bytes: 502, the stream is still open = True
+lines: 6
+  first line
+  second line
+  größer als 128 Zeichen: ääääää... (226)
+  with 
+   in it
+  and the end without a line break
+after the end: True ''
+all: 298 True
+chars: 5 250 first line
+line ends: 16 of 16
+StringReader: True one two|three
+StringWriter: ab|c
+Console.Out.WriteLineAsync
+
+-- sockets --
+AcceptAsync waits: True
+connected: True True, the same ports = True True
+ReceiveAsync waits: True
+sent 5, received 5: hello
+with segments: answer
+in order: ABC
+large: sent 8388608, received 8388608, the same = True
+cancelled: OperationCanceledException = True, its token = True
+with a cancelled token: cancelled
+after that: 3
+Send and Receive: sync, blocking = True True
+Receive with a time limit: TimedOut
+Receive that waits: 1 9
+Accept: 1 7, blocking = True
+the other side closed: 0
+after Shutdown: 0
+at the end again: 0
+closed while receiving: SocketException OperationAborted
+receiving when closed: ObjectDisposedException
+the other side sees the end: True
+closed while accepting: SocketException OperationAborted
+nobody listens: ConnectionRefused, connected = False
+AcceptAsync without Bind: InvalidOperationException
+Dns.GetHostAddressesAsync: True
+
+-- connections as streams --
+3: CLIENT 1 LINE 2 / bye after 3 / closed
+100 clients with 20 lines each: 100 right
+bytes: 1: BYTES|bye after 1|, then 0
+a read that waits: True
+given up: completed = True
+time limit: cancelled
+connections: 103, all served = True
+accepting with a cancelled token: cancelled
+accepting when stopped: InvalidOperationException
+connecting when stopped: ConnectionRefused
+
+-- an HTTP server --
+200 OK: 144
+404 Not Found: nothing at /missing
+200 OK: count 1
+closed by the server: True
+40 slow requests: 40 right, at the same time = True
+300 connections with 3 requests each: 27135750
+count: 51
+served 391 connections
+
+-- the end --
+done

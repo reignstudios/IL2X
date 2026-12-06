@@ -344,6 +344,13 @@ internal sealed partial class CMethodEmitter
 				EmitEndFinally(code, endFinally.Handler.Region);
 				break;
 
+			case IREndFilter endFilter:
+				// the filter ran with a frame of its own, see EmitRegionEntry
+				Line(code, "IL2X_EXCEPTION_FRAME_POP(" + FilterFrameVariable(endFilter.Handler) + ")");
+				Line(code, "if (" + Strip(Expr(endFilter.Value)) + ") goto " + HandlerLabel(endFilter.Handler));
+				Line(code, "goto " + FilterEndLabel(endFilter.Handler));
+				break;
+
 			default:
 				throw new CompilationException($"Terminator '{block.Terminator?.GetType().Name}' cannot be emitted as C");
 		}
@@ -439,6 +446,12 @@ internal sealed partial class CMethodEmitter
 	/// <summary>Jump to the first block of a handler; the handler runs in the context its region is nested in.</summary>
 	private string HandlerLabel(IRHandler handler) => Label(FindTarget(handler.Region.TryEntry, handler.Entry));
 
+	private string HandlerNumber(IRHandler handler) => Number(handler.Region.Id) + "_" + Number(handler.Region.Handlers.IndexOf(handler));
+	private string FilterFrameVariable(IRHandler handler) => ExceptionVariable("il2x_exception_frame", "filterframe" + HandlerNumber(handler));
+
+	/// <summary>Where the search for a handler goes on when a filter has turned the exception down.</summary>
+	private string FilterEndLabel(IRHandler handler) => "nofilter_" + HandlerNumber(handler);
+
 	private void PlanLeaves()
 	{
 		foreach (var block in body.Blocks)
@@ -529,12 +542,30 @@ internal sealed partial class CMethodEmitter
 
 		if (region.Kind == IRRegionKind.Catch)
 		{
+			// where the exception is: a filter can throw and catch exceptions of its own, after it the exception
+			// is taken from the variable of its handler
+			string exception = "il2x_exception_current";
 			bool catchesEverything = false;
 			foreach (var handler in region.Handlers)
 			{
+				if (handler.Filter != null)
+				{
+					// The filter runs with a frame of its own: an exception that leaves a filter means that the
+					// handler does not take the exception, like in .NET. The filter ends with IREndFilter.
+					// (Filters run when the exception arrives here, not before the unwinding: see IRHandler.Filter.)
+					string caught = CaughtVariable(handler);
+					string filterFrame = FilterFrameVariable(handler);
+					Line(code, caught + " = " + exception);
+					Line(code, "IL2X_EXCEPTION_FRAME_PUSH(" + filterFrame + ")");
+					Line(code, "if (setjmp(" + filterFrame + ".context) == 0) goto " + Label(FindTarget(region.TryEntry, handler.Filter)));
+					code.Append(FilterEndLabel(handler)).Append(":\n");
+					exception = caught;
+					continue;
+				}
+
 				var catchType = handler.CatchType!;
 				// handlers that ignore the exception object ('catch (X)' without a variable) do not need it stored
-				string enter = (handlersUsingException.Contains(handler) ? CaughtVariable(handler) + " = il2x_exception_current; " : "")
+				string enter = (handlersUsingException.Contains(handler) ? CaughtVariable(handler) + " = " + exception + "; " : "")
 					+ "goto " + HandlerLabel(handler) + ";";
 				if (catchType == types.Object)
 				{
@@ -544,12 +575,12 @@ internal sealed partial class CMethodEmitter
 				}
 
 				string test = catchType.IsInterface ? "il2x_is_instance_of_interface" : "il2x_is_instance_of_class";
-				code.Append("\tif (").Append(test).Append("(il2x_exception_current, &").Append(names.TypeInfo(catchType)).Append(") != 0) { ")
+				code.Append("\tif (").Append(test).Append("(").Append(exception).Append(", &").Append(names.TypeInfo(catchType)).Append(") != 0) { ")
 					.Append(enter).Append(" }\n");
 			}
 
 			// no handler matched: keep unwinding
-			if (!catchesEverything) Line(code, "il2x_throw(il2x_exception_current)");
+			if (!catchesEverything) Line(code, "il2x_throw(" + exception + ")");
 		}
 		else
 		{

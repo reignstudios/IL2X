@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Threading.Tasks;
 
 namespace System.Threading
 {
@@ -119,10 +120,8 @@ namespace System.Threading
 	/// Cancels the operations that were given its <see cref="Token"/>.
 	///
 	/// Deviations from .NET:
-	/// - No cancellation after a time (CancelAfter and the constructors with a delay): the runtime has no timers.
-	/// - No asynchronous cancellation (CancelAsync) and no TryReset.
-	/// - The source holds nothing that has to be released: Dispose does nothing, and a disposed source can
-	///   still be used.
+	/// - No TryReset.
+	/// - Dispose only stops the time of CancelAfter: a disposed source can still be used.
 	/// </summary>
 	public class CancellationTokenSource : IDisposable
 	{
@@ -139,8 +138,23 @@ namespace System.Threading
 		// the callbacks to call, newest first; guarded by the lock of this object
 		private Callback? _callbacks;
 
+		// what cancels the source after a time, once CancelAfter was called
+		private TimeLimit? _timeLimit;
+
 		public CancellationTokenSource()
 		{
+		}
+
+		/// <summary>A source that is cancelled after the given number of milliseconds; see <see cref="CancelAfter(int)"/>.</summary>
+		public CancellationTokenSource(int millisecondsDelay)
+		{
+			if (millisecondsDelay < -1) throw new ArgumentOutOfRangeException("millisecondsDelay");
+			CancelAfter(millisecondsDelay);
+		}
+
+		public CancellationTokenSource(TimeSpan delay)
+		{
+			CancelAfter(SyncNative.ToMilliseconds(delay, "delay"));
 		}
 
 		private CancellationTokenSource(bool canceled)
@@ -195,6 +209,39 @@ namespace System.Threading
 			if (exceptions != null) throw new AggregateException(exceptions.ToArray());
 		}
 
+		/// <summary>
+		/// Cancels the source in the given number of milliseconds, on a thread of the thread pool; -1 takes
+		/// a time that was set before back. Calling it again sets the time anew.
+		/// </summary>
+		public void CancelAfter(int millisecondsDelay)
+		{
+			if (millisecondsDelay < -1) throw new ArgumentOutOfRangeException("millisecondsDelay");
+			if (IsCancellationRequested) return;
+
+			TimeLimit? limit = Volatile.Read(ref _timeLimit);
+			if (limit == null)
+			{
+				if (millisecondsDelay == Timeout.Infinite) return;
+				limit = new TimeLimit(this);
+				limit = Interlocked.CompareExchange(ref _timeLimit, limit, null) ?? limit;
+			}
+
+			if (millisecondsDelay == Timeout.Infinite) TimerQueue.Cancel(limit);
+			else TimerQueue.Schedule(limit, millisecondsDelay, 0);
+		}
+
+		public void CancelAfter(TimeSpan delay)
+		{
+			CancelAfter(SyncNative.ToMilliseconds(delay, "delay"));
+		}
+
+		/// <summary>Cancels the source on a thread of the thread pool. The task completes when the callbacks have run.</summary>
+		public Task CancelAsync()
+		{
+			if (IsCancellationRequested) return Task.CompletedTask;
+			return Task.Run(new Action(Cancel));
+		}
+
 		public void Dispose()
 		{
 			Dispose(true);
@@ -203,6 +250,30 @@ namespace System.Threading
 
 		protected virtual void Dispose(bool disposing)
 		{
+			TimeLimit? limit = Volatile.Read(ref _timeLimit);
+			if (limit != null) TimerQueue.Cancel(limit);
+		}
+
+		/// <summary>The entry of the timer queue that cancels the source.</summary>
+		private sealed class TimeLimit : TimerQueueEntry, IThreadPoolWorkItem
+		{
+			private readonly CancellationTokenSource _source;
+
+			internal TimeLimit(CancellationTokenSource source)
+			{
+				_source = source;
+			}
+
+			// the callbacks of the tokens are code of the program: not for the thread of the timers
+			internal override void Fire()
+			{
+				ThreadPool.Queue(this);
+			}
+
+			public void Execute()
+			{
+				_source.Cancel();
+			}
 		}
 
 		/// <summary>A source that is cancelled when the token is (or when it is cancelled itself).</summary>

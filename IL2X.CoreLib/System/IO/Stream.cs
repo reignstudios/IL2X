@@ -2,10 +2,11 @@ namespace System.IO
 {
 	/// <summary>
 	/// A sequence of bytes.
-	/// Deviations from .NET: there are no asynchronous operations and no Stream.Synchronized, and no
-	/// finalizer closes a stream that was not disposed (finalizers are never run).
+	/// Deviations from .NET: there is no Stream.Synchronized, no finalizer closes a stream that was not
+	/// disposed (finalizers are never run), and the asynchronous operations of a stream that has none of
+	/// its own are the synchronous ones (see AsyncIO.cs).
 	/// </summary>
-	public abstract class Stream : IDisposable
+	public abstract partial class Stream : IDisposable
 	{
 		private const int CopyBufferSize = 81920;
 

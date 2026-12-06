@@ -1,0 +1,116 @@
+
+-- async methods --
+AddAsync: 5, status RanToCompletion
+without waiting: completed = True, status RanToCompletion, result 41
+a Task without waiting is Task.CompletedTask = True
+0:0 1:2 2:4 3:6 4:8 total 20, point (11, 2), half 16, last even 4
+generic: 42 text (3, 4) False
+tuple: 3 remainder 2
+struct method: 103, the struct is unchanged = True
+lambda: 20, local function: 40
+Task.Run: 7, RanToCompletion
+Unwrap: 2
+generic class: second, nothing, count 2 2
+
+-- exceptions --
+early: status Faulted, InvalidOperationException: early
+late: completed at the call = False
+await throws InvalidOperationException: late, the same object = True
+Wait throws AggregateException with 1 InvalidOperationException
+GetAwaiter().GetResult() throws late
+outer caught ArgumentException after caught inner, finally
+finally without exception: 22 after finally 0, finally 1, finally 2
+through two methods: deep, outer finally
+
+-- TaskCompletionSource --
+waiting, status WaitingForActivation, setting, got 5, set
+again: False, result 5
+completed yet = False, then: from a thread
+on the thread that set the result = True
+SetException: bad, status Faulted
+SetCanceled: TaskCanceledException, status Canceled
+RunContinuationsAsynchronously: on another thread = True
+own awaiter: waiting = True
+own awaiter: 42, again 42
+await of a TimeSpan: waited = True
+
+-- time --
+Delay: completed at once = False
+Delay: waited = True, status RanToCompletion
+Delay(0) is completed = True
+three delays: True
+order: 10 60 120 240
+Timer: at least three ticks = True, stopped by Dispose = True, Change after Dispose = False
+Timer once: the state
+PeriodicTimer: 4 ticks, took their time = True
+
+-- WhenAll and WhenAny --
+WhenAll: 1 2 3
+WhenAll of a list: 4950
+WhenAll of nothing: True 0
+WhenAll that fails: await throws 'first', the task has 2 exceptions, status Faulted
+WhenAll with results that fails: await throws 'first of the tasks'
+WhenAll with a cancelled task: TaskCanceledException, status Canceled
+WhenAny: the fast one = True, result 2, the slow one still runs = True
+WhenAny with a task that fails: RanToCompletion, the task Faulted
+WhenAny with a completed task: True
+time limit with WhenAny: the work won = False
+WaitAsync: TimeoutException, the work still runs = True
+WaitAsync in time: 8
+
+-- cancellation --
+a method that gives up: OperationCanceledException, its token = True, status Canceled
+Wait: TaskCanceledException
+Delay: TaskCanceledException, its token = True, status Canceled
+Delay with a cancelled token: Canceled
+CancelAfter: True, requested = True
+a source with a time: callback
+CancelAfter taken back: requested = False
+WaitAsync: the wait is Canceled, the work goes on: 3
+linked to a cancelled one: True
+
+-- ValueTask --
+first: completed = False, 49
+second: completed = True, 49
+without a result: 3, completed = True
+AsTask: 64 64, of a completed one: 5
+made of a result: direct, of a task: 6, default: True
+failed: value, True
+a thousand: 28500
+
+-- async iterators --
+await foreach: 55 (start, finally)
+before the loop: 0
+left early: start, finally
+mixed: abcd
+cancelled after 4: TaskCanceledException (start, finally)
+element 1
+thrown in the iterator
+by hand: the first element is there at once = True, True a
+await using: open outer, open inner, work, close inner, close outer
+
+-- many at once --
+SemaphoreSlim.WaitAsync: 400, at most 1 inside, count 1
+WaitAsync with a time: True False False
+WaitAsync cancelled: Canceled
+WaitAsync let in by Release: True, count 0
+producers and a consumer: 619800
+2000 tasks: 1999000
+awaits in a loop: 19999900000, 20000
+depth: 400
+chain: 5000
+
+-- synchronization context --
+without one: True
+has the context = True
+after Delay: back on the thread = True, context = True
+after Yield: back on the thread = True
+Task.Run ran elsewhere = True, back = True
+after a ValueTask: back = True
+ConfigureAwait(false): elsewhere = True, no context = True
+posted = True, restored = True
+async void: failing, fired; started 2, completed 2; InvalidOperationException: from async void
+base class: sent 1, posted 2
+
+-- the end --
+Main is async and returns the exit code

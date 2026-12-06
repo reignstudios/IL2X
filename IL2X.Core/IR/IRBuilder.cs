@@ -282,14 +282,27 @@ public sealed partial class IRBuilder
 			int tryEnd = handler.TryEnd?.Offset ?? body.CodeSize;
 			int handlerStart = handler.HandlerStart.Offset;
 			int handlerEnd = handler.HandlerEnd?.Offset ?? body.CodeSize;
+			int rangeStart = handlerStart;
+			IRBlock? filter = null;
 
 			IRProtectedRegion region;
 			ResolvedType? catchType = null;
 			switch (handler.HandlerType)
 			{
 				case ExceptionHandlerType.Catch:
+				case ExceptionHandlerType.Filter:
 					// consecutive catch clauses of one try share a region
-					catchType = types.ResolveType(handler.CatchType, context);
+					if (handler.HandlerType == ExceptionHandlerType.Filter)
+					{
+						// the filter decides: the handler is one for every exception, and the filter comes first in it
+						catchType = types.Object;
+						rangeStart = handler.FilterStart.Offset;
+						filter = blocksByOffset[rangeStart];
+					}
+					else
+					{
+						catchType = types.ResolveType(handler.CatchType, context);
+					}
 					region = ir.Regions.FirstOrDefault(candidate => candidate.Kind == IRRegionKind.Catch && candidate.TryStart == tryStart && candidate.TryEnd == tryEnd)
 						?? AddRegion(IRRegionKind.Catch, tryStart, tryEnd);
 					break;
@@ -300,10 +313,10 @@ public sealed partial class IRBuilder
 					region = AddRegion(IRRegionKind.Fault, tryStart, tryEnd);
 					break;
 				default:
-					throw new CompilationException("Exception filters (catch ... when) are not supported");
+					throw new CompilationException($"Exception handlers of the kind '{handler.HandlerType}' are not supported");
 			}
 
-			region.Handlers.Add(new IRHandler(region, catchType, handlerStart, handlerEnd) { Entry = blocksByOffset[handlerStart] });
+			region.Handlers.Add(new IRHandler(region, catchType, rangeStart, handlerEnd) { Entry = blocksByOffset[handlerStart], Filter = filter });
 		}
 
 		// nesting: the parent of a region is the smallest range of another region that contains all of it
@@ -399,6 +412,9 @@ public sealed partial class IRBuilder
 			{
 				IRExpression[] handlerStack = handler.CatchType != null ? [new IRCaughtException(handler, handler.CatchType)] : [];
 				Schedule(handler.Entry, handlerStack);
+
+				// a filter starts with the exception too
+				if (handler.Filter != null) Schedule(handler.Filter, [new IRCaughtException(handler, handler.CatchType!)]);
 			}
 		}
 
@@ -981,6 +997,13 @@ public sealed partial class IRBuilder
 				stack.Clear();
 				current.Terminator = new IREndFinally(FindEnclosingHandler(catchHandler: false));
 				break;
+			case Code.Endfilter:
+			{
+				var decision = Pop();
+				stack.Clear();
+				current.Terminator = new IREndFilter(FindEnclosingFilter(), decision);
+				break;
+			}
 
 			default:
 				throw new CompilationException($"IL instruction '{instruction.OpCode.Name}' is not supported");
@@ -1935,5 +1958,19 @@ public sealed partial class IRBuilder
 			region = region.Parent;
 		}
 		throw new CompilationException(catchHandler ? "rethrow outside of a catch handler" : "endfinally outside of a finally handler");
+	}
+
+	/// <summary>The handler whose filter the current block is in.</summary>
+	private IRHandler FindEnclosingFilter()
+	{
+		var region = current.Region;
+		var handler = current.Handler;
+		while (region != null)
+		{
+			if (handler != null && handler.Filter != null && current.ILOffset < handler.Entry.ILOffset) return handler;
+			handler = region.ParentHandler;
+			region = region.Parent;
+		}
+		throw new CompilationException("endfilter outside of a filter");
 	}
 }

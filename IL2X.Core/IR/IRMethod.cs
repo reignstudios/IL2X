@@ -145,6 +145,19 @@ public sealed class IRHandler
 
 	public IRBlock Entry { get; internal set; } = null!;
 
+	/// <summary>
+	/// First block of the filter of a handler with one (catch ... when): the code that decides, with the
+	/// exception at hand, whether the handler takes it. It ends with <see cref="IREndFilter"/>. The filter is
+	/// part of the handler: its blocks come before <see cref="Entry"/> in the range of the handler, and the
+	/// catch type of such a handler is System.Object.
+	///
+	/// Deviation from .NET: there the filters of all handlers on the stack run before anything is unwound, so
+	/// a filter runs before the finally blocks between the throw and the handler. Here the stack is unwound
+	/// handler by handler, and a filter runs when the exception arrives at its try block: after those finally
+	/// blocks.
+	/// </summary>
+	public IRBlock? Filter { get; internal set; }
+
 	public bool Contains(int ilOffset) => ilOffset >= Start && ilOffset < End;
 }
 

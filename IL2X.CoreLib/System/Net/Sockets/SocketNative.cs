@@ -95,6 +95,10 @@ namespace System.Net.Sockets
 		[NativeExtern(NativeTarget.C, "il2x_socket_poll", Header = "il2x_socket.h")]
 		internal static extern int Poll(nint socket, int microseconds, int mode, bool* ready);
 
+		/// <summary>Waits for several sockets; events holds what to wait for (1 read, 2 write) and receives what is ready (also 4: an error).</summary>
+		[NativeExtern(NativeTarget.C, "il2x_socket_select", Header = "il2x_socket.h")]
+		internal static extern int Select(nint* sockets, int* events, int count, int milliseconds, int* ready);
+
 		/// <summary>The host name is zero terminated ASCII text.</summary>
 		[NativeExtern(NativeTarget.C, "il2x_socket_resolve", Header = "il2x_socket.h")]
 		internal static extern int Resolve(byte* host, SocketAddressNative* addresses, int capacity, int* count);

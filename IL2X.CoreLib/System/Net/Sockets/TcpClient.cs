@@ -4,14 +4,14 @@ namespace System.Net.Sockets
 	/// A TCP connection.
 	///
 	/// Deviations from .NET:
-	/// - There are no asynchronous operations (BeginConnect, ConnectAsync).
+	/// - There is no BeginConnect; ConnectAsync is in SocketAsync.cs.
 	/// - A client that was created without an address family gets its socket when it connects or when
 	///   <see cref="Client"/> is first asked for, not when it is created. As in .NET it is a socket for
 	///   both versions of the protocol (see <see cref="Socket.DualMode"/>), so an IPv4 address it is
 	///   connected to is reported in its IPv6 form. Connecting to a host with several addresses uses a new
 	///   socket for every attempt: on some systems a socket is of no use after a connection that failed.
 	/// </summary>
-	public class TcpClient : IDisposable
+	public partial class TcpClient : IDisposable
 	{
 		private AddressFamily _family;
 		private Socket? _clientSocket;

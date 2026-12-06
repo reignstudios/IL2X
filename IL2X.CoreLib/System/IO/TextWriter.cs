@@ -7,10 +7,12 @@ namespace System.IO
 	///
 	/// Deviations from .NET:
 	/// - No overloads that format (Write(string format, ...)), none for decimal and StringBuilder, no
-	///   FormatProvider, no asynchronous operations and no TextWriter.Synchronized.
+	///   FormatProvider and no TextWriter.Synchronized.
+	/// - The asynchronous operations of a writer that has none of its own are the synchronous ones (see
+	///   AsyncIO.cs).
 	/// - The default <see cref="NewLine"/> is Environment.NewLine, which is "\n" on every target here.
 	/// </summary>
-	public abstract class TextWriter : IDisposable
+	public abstract partial class TextWriter : IDisposable
 	{
 		/// <summary>A writer that writes nowhere.</summary>
 		public static readonly TextWriter Null = new NullTextWriter();
@@ -206,5 +208,71 @@ namespace System.IO
 			public override void WriteLine(string? value) { }
 			public override void WriteLine(object? value) { }
 		}
+	}
+
+	/// <summary>A writer that collects what is written in a <see cref="StringBuilder"/>.</summary>
+	public class StringWriter : TextWriter
+	{
+		private readonly StringBuilder _builder;
+		private bool _disposed;
+
+		public StringWriter() : this(new StringBuilder())
+		{
+		}
+
+		public StringWriter(StringBuilder sb)
+		{
+			if (sb == null) throw new ArgumentNullException("sb");
+			_builder = sb;
+		}
+
+		/// <summary>Strings are UTF-16.</summary>
+		public override Encoding Encoding => Encoding.Unicode;
+
+		public virtual StringBuilder GetStringBuilder() => _builder;
+
+		public override void Close() => Dispose(true);
+
+		protected override void Dispose(bool disposing)
+		{
+			_disposed = true;
+			base.Dispose(disposing);
+		}
+
+		private void ThrowIfDisposed()
+		{
+			if (_disposed) throw new ObjectDisposedException(null, "Cannot write to a closed TextWriter.");
+		}
+
+		public override void Write(char value)
+		{
+			ThrowIfDisposed();
+			_builder.Append(value);
+		}
+
+		public override void Write(char[] buffer, int index, int count)
+		{
+			if (buffer == null) throw new ArgumentNullException("buffer");
+			if (index < 0) throw new ArgumentOutOfRangeException("index", "Non-negative number required.");
+			if (count < 0) throw new ArgumentOutOfRangeException("count", "Non-negative number required.");
+			if (buffer.Length - index < count) throw new ArgumentException("Offset and length were out of bounds for the array or count is greater than the number of elements from index to the end of the source collection.");
+			ThrowIfDisposed();
+			_builder.Append(new ReadOnlySpan<char>(buffer, index, count));
+		}
+
+		public override void Write(ReadOnlySpan<char> buffer)
+		{
+			ThrowIfDisposed();
+			_builder.Append(buffer);
+		}
+
+		public override void Write(string? value)
+		{
+			ThrowIfDisposed();
+			if (value != null) _builder.Append(value);
+		}
+
+		/// <summary>What was written so far.</summary>
+		public override string ToString() => _builder.ToString();
 	}
 }

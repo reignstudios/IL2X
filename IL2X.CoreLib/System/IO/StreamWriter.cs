@@ -14,9 +14,9 @@ namespace System.IO
 	/// - Half a surrogate pair without its other half is written as U+FFFD. The writers .NET creates without
 	///   an encoding throw an EncoderFallbackException instead, which does not exist here.
 	/// - A writer that is not disposed is not flushed when the program ends: finalizers are never run.
-	/// - No asynchronous operations and no overloads that format.
+	/// - No overloads that format. The asynchronous operations are in AsyncIO.cs.
 	/// </summary>
-	public unsafe class StreamWriter : TextWriter
+	public unsafe partial class StreamWriter : TextWriter
 	{
 		/// <summary>A writer that writes nowhere.</summary>
 		public static new readonly StreamWriter Null = new StreamWriter(Stream.Null, Encoding.UTF8, MinBufferSize, true);
@@ -172,7 +172,7 @@ namespace System.IO
 						{
 							if (used > bytes.Length - Utf8.MaxBytesPerCodePoint)
 							{
-								_stream.Write(bytes, 0, used);
+								WriteBytes(bytes, used);
 								used = 0;
 							}
 							used += Utf8.Encode(first, count, ref index, bytes, used);
@@ -185,7 +185,7 @@ namespace System.IO
 					{
 						if (used == bytes.Length)
 						{
-							_stream.Write(bytes, 0, used);
+							WriteBytes(bytes, used);
 							used = 0;
 						}
 
@@ -193,13 +193,24 @@ namespace System.IO
 						bytes[used++] = ch < 0x80 ? (byte)ch : (byte)'?';
 					}
 				}
-				if (used != 0) _stream.Write(bytes, 0, used);
+				if (used != 0) WriteBytes(bytes, used);
 
 				if (kept != 0) chars[0] = chars[count];
 				_charPos = kept;
 			}
 
-			if (flushStream) _stream.Flush();
+			if (flushStream)
+			{
+				if (_collecting) _collectedFlush = true;
+				else _stream.Flush();
+			}
+		}
+
+		/// <summary>Encoded bytes on their way to the stream; the asynchronous methods collect them (see AsyncIO.cs).</summary>
+		private void WriteBytes(byte[] bytes, int count)
+		{
+			if (_collecting) _collected!.Write(bytes, 0, count);
+			else _stream.Write(bytes, 0, count);
 		}
 
 		// ---- Write ----

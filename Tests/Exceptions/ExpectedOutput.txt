@@ -37,5 +37,35 @@ dispose second
 dispose first
 after using
 111
+other: 0
+one
+two or three: 2
+two or three: 3
+other: 4
+large
+nothing thrown
+nothing thrown
+filter app thrown 1 = True
+app taken
+filter app thrown 1 = False
+outer: AppException
+filter fatal = True
+fatal taken
+filter fatal = False
+filter app thrown 1 = False
+outer: FatalException
+invalid taken
+outer: InvalidOperationException
+filter anything = True
+anything taken
+filter anything = False
+outer: ArgumentNullException
+after a filter that threw: app
+filter finally
+guarded: app 7
+thrown again: 4
+taken 5, passed 5
+seen 13 inside
+depth 21 now 0
 Exception of type 'System.Exception' was thrown.
 Specified cast is not valid.

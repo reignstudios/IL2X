@@ -20,8 +20,8 @@ namespace System.Threading
 	///   not 32767: it does not add threads when all of them are blocked. Work that blocks its pool thread
 	///   until other queued work has run can therefore bring the pool to a halt. Waiting for a task that has
 	///   not started runs the task on the waiting thread instead, as in .NET, which covers the common case.
-	/// - There is one queue, no work stealing, no I/O completion threads, no timers and no
-	///   RegisterWaitForSingleObject.
+	/// - There is one queue, no work stealing, no I/O completion threads and no RegisterWaitForSingleObject.
+	///   Timers have a thread of their own (see Timer).
 	/// - The minimum number of threads is only remembered: threads are started when there is work for them.
 	/// - An exception that is not handled by a work item ends the program, like in .NET.
 	/// </summary>
@@ -29,8 +29,9 @@ namespace System.Threading
 	{
 		private static readonly object s_lock = new object();
 
-		// the work that waits for a thread: a ring that grows when it is full; guarded by s_lock like all that follows
-		private static IThreadPoolWorkItem?[] s_items = new IThreadPoolWorkItem?[64];
+		// the work that waits for a thread, each an IThreadPoolWorkItem or an Action: a ring that grows when it
+		// is full; guarded by s_lock like all that follows
+		private static object?[] s_items = new object?[64];
 		private static int s_first;
 		private static int s_count;
 
@@ -169,6 +170,17 @@ namespace System.Threading
 		/// <summary>Adds work to the queue and makes sure a thread will take it.</summary>
 		internal static void Queue(IThreadPoolWorkItem item)
 		{
+			QueueObject(item);
+		}
+
+		/// <summary>Has a thread of the pool call the action: how the code after an await gets to the pool.</summary>
+		internal static void Queue(Action action)
+		{
+			QueueObject(action);
+		}
+
+		private static void QueueObject(object item)
+		{
 			bool start = false;
 			lock (s_lock)
 			{
@@ -198,7 +210,7 @@ namespace System.Threading
 
 		private static void Grow()
 		{
-			var items = new IThreadPoolWorkItem?[s_items.Length * 2];
+			var items = new object?[s_items.Length * 2];
 			for (int i = 0; i != s_count; ++i)
 			{
 				int index = s_first + i;
@@ -232,7 +244,7 @@ namespace System.Threading
 		{
 			while (true)
 			{
-				IThreadPoolWorkItem item;
+				object item;
 				lock (s_lock)
 				{
 					while (s_count == 0)
@@ -248,7 +260,8 @@ namespace System.Threading
 					--s_count;
 				}
 
-				item.Execute();
+				if (item is Action action) action();
+				else ((IThreadPoolWorkItem)item).Execute();
 
 				Interlocked.Increment(ref s_completed);
 			}

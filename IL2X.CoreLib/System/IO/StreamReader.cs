@@ -11,9 +11,9 @@ namespace System.IO
 	/// - A UTF-8 byte order mark at the start is always skipped. The byte order marks of UTF-16 and UTF-32
 	///   are not recognized: those encodings do not exist, so detectEncodingFromByteOrderMarks changes nothing
 	///   and <see cref="CurrentEncoding"/> is always the encoding the reader was created with.
-	/// - No asynchronous operations.
+	/// - The asynchronous operations are in AsyncIO.cs.
 	/// </summary>
-	public class StreamReader : TextReader
+	public partial class StreamReader : TextReader
 	{
 		/// <summary>A reader without text.</summary>
 		public static new readonly StreamReader Null = new StreamReader(Stream.Null, Encoding.UTF8, false, MinBufferSize, true);
@@ -160,42 +160,57 @@ namespace System.IO
 			_charLen = 0;
 
 			byte[] bytes = _byteBuffer;
-			do
+			while (true)
 			{
-				// the start of a character whose rest was not there yet moves to the front
-				int kept = _byteLen - _bytePos;
-				if (kept != 0 && _bytePos != 0) Array.Copy(bytes, _bytePos, bytes, 0, kept);
-				_bytePos = 0;
-				_byteLen = kept;
-
-				int read = _stream.Read(bytes, kept, bytes.Length - kept);
-				bool atEnd = read == 0;
-				_byteLen += read;
-
-				if (_checkPreamble)
-				{
-					// EF BB BF; fewer than three bytes can only be told apart from it when they differ or the stream ends
-					if (_byteLen >= 3 || atEnd)
-					{
-						if (_byteLen >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF) _bytePos = 3;
-						_checkPreamble = false;
-					}
-					else if (bytes[0] != 0xEF || (_byteLen == 2 && bytes[1] != 0xBB))
-					{
-						_checkPreamble = false;
-					}
-					else
-					{
-						continue;
-					}
-				}
-
-				Decode(atEnd);
-				if (atEnd) break;
+				int kept = BeginFill();
+				if (EndFill(_stream.Read(bytes, kept, bytes.Length - kept))) return _charLen;
 			}
-			while (_charLen == 0);
+		}
 
-			return _charLen;
+		/// <summary>
+		/// Makes room in the byte buffer for a read from the stream, which goes behind the bytes that are
+		/// kept: the start of a character whose rest was not there yet. Returns how many those are.
+		/// </summary>
+		private int BeginFill()
+		{
+			byte[] bytes = _byteBuffer;
+			int kept = _byteLen - _bytePos;
+			if (kept != 0 && _bytePos != 0) Array.Copy(bytes, _bytePos, bytes, 0, kept);
+			_bytePos = 0;
+			_byteLen = kept;
+			return kept;
+		}
+
+		/// <summary>
+		/// Takes in the bytes a read from the stream brought. Returns whether the reading is done: there are
+		/// characters, or the stream has ended.
+		/// </summary>
+		private bool EndFill(int read)
+		{
+			byte[] bytes = _byteBuffer;
+			bool atEnd = read == 0;
+			_byteLen += read;
+
+			if (_checkPreamble)
+			{
+				// EF BB BF; fewer than three bytes can only be told apart from it when they differ or the stream ends
+				if (_byteLen >= 3 || atEnd)
+				{
+					if (_byteLen >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF) _bytePos = 3;
+					_checkPreamble = false;
+				}
+				else if (bytes[0] != 0xEF || (_byteLen == 2 && bytes[1] != 0xBB))
+				{
+					_checkPreamble = false;
+				}
+				else
+				{
+					return false;
+				}
+			}
+
+			Decode(atEnd);
+			return atEnd || _charLen != 0;
 		}
 
 		/// <summary>Decodes the bytes in the buffer; the start of a character at their end is left for the next time unless the stream has ended.</summary>
