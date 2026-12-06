@@ -222,7 +222,15 @@ public enum IRBinaryOp
 	Xor,
 	ShiftLeft,
 	ShiftRight,
-	ShiftRightUnsigned
+	ShiftRightUnsigned,
+
+	// throw OverflowException when the result does not fit the type (add.ovf, ...)
+	AddChecked,
+	AddCheckedUnsigned,
+	SubtractChecked,
+	SubtractCheckedUnsigned,
+	MultiplyChecked,
+	MultiplyCheckedUnsigned
 }
 
 public sealed class IRBinary : IRExpression
@@ -238,9 +246,10 @@ public sealed class IRBinary : IRExpression
 	public IRExpression Right => Operands[1];
 
 	public bool IsDivision => Op is IRBinaryOp.Divide or IRBinaryOp.DivideUnsigned or IRBinaryOp.Remainder or IRBinaryOp.RemainderUnsigned;
+	public bool IsChecked => Op >= IRBinaryOp.AddChecked;
 
 	// integer division throws on a zero divisor and on overflow
-	public override IREffects Effects => IsDivision && !Type.IsFloatingPoint ? IREffects.MayThrow : IREffects.None;
+	public override IREffects Effects => IsChecked || (IsDivision && !Type.IsFloatingPoint) ? IREffects.MayThrow : IREffects.None;
 }
 
 public enum IRCompareOp
@@ -281,10 +290,14 @@ public sealed class IRConvert : IRExpression
 		Operands = [operand];
 	}
 
-	/// <summary>Treat an integer operand as unsigned (conv.r.un).</summary>
+	/// <summary>Treat an integer operand as unsigned (conv.r.un, conv.ovf.*.un).</summary>
 	public bool SourceUnsigned { get; }
 
+	/// <summary>Throw OverflowException when the value does not fit the target type (conv.ovf.*).</summary>
+	public bool Checked { get; init; }
+
 	public IRExpression Operand => Operands[0];
+	public override IREffects Effects => Checked ? IREffects.MayThrow : IREffects.None;
 }
 
 // ---- fields ----
@@ -445,7 +458,13 @@ public enum IRCallKind
 	Virtual,
 
 	/// <summary>Dispatched through the interface map of the receiver.</summary>
-	Interface
+	Interface,
+
+	/// <summary>
+	/// A generic virtual method (of a class or an interface). Tables cannot hold a slot per instantiation, so the
+	/// call goes through a dispatcher that compares the type of the receiver with every type that can reach it.
+	/// </summary>
+	GenericVirtual
 }
 
 public sealed class IRCall : IRExpression
@@ -470,6 +489,73 @@ public sealed class IRCall : IRExpression
 	public override bool RequiresSimpleOperand(int index) => index == 0 && InspectsReceiver;
 }
 
+/// <summary>How the arguments of a call through a function pointer are passed.</summary>
+public enum IRCallingConvention
+{
+	/// <summary>The convention of generated code (the default of the C compiler).</summary>
+	Managed,
+
+	/// <summary>The default convention of the platform for native code.</summary>
+	Unmanaged,
+	Cdecl,
+	StdCall,
+	ThisCall,
+	FastCall
+}
+
+/// <summary>Call through a function pointer (calli). The signature comes with the call site.</summary>
+public sealed class IRCallIndirect : IRExpression
+{
+	public IRCallIndirect(IRExpression function, IRExpression[] arguments, ResolvedType returnType, IReadOnlyList<ResolvedType> parameterTypes, IRCallingConvention convention)
+		: base(returnType)
+	{
+		ParameterTypes = parameterTypes;
+		Convention = convention;
+		Operands = [.. arguments, function];
+	}
+
+	public IReadOnlyList<ResolvedType> ParameterTypes { get; }
+	public IRCallingConvention Convention { get; }
+
+	/// <summary>The function pointer: the last operand, as IL evaluates it after the arguments.</summary>
+	public IRExpression Function => Operands[^1];
+
+	public override IREffects Effects => IREffects.All;
+}
+
+/// <summary>
+/// Memory on the stack of the method that lives until the method returns (localloc, 'stackalloc').
+/// Only ever the value of an assignment: C compilers do not allow the allocation in the middle of an expression.
+/// </summary>
+public sealed class IRLocalAlloc : IRExpression
+{
+	public IRLocalAlloc(IRExpression size, ResolvedType type, bool zeroed) : base(type)
+	{
+		Zeroed = zeroed;
+		Operands = [size];
+	}
+
+	public IRExpression Size => Operands[0];
+
+	/// <summary>The method asked for zeroed locals, which includes this memory.</summary>
+	public bool Zeroed { get; }
+
+	public override IREffects Effects => IREffects.All;
+	public override bool RequiresSimpleOperand(int index) => true;
+}
+
+/// <summary>The System.Type object of a type (typeof).</summary>
+public sealed class IRTypeObject : IRExpression
+{
+	public IRTypeObject(ResolvedType described, ResolvedType type) : base(type)
+	{
+		Described = described;
+	}
+
+	public ResolvedType Described { get; }
+	public override IREffects Effects => IREffects.MayThrow; // the object is created on first use
+}
+
 /// <summary>Allocates a zeroed instance of a class; the constructor is called separately.</summary>
 public sealed class IRAllocateObject : IRExpression
 {
@@ -486,6 +572,13 @@ public sealed class IRFunctionPointer : IRExpression
 	}
 
 	public ResolvedMethod Method { get; }
+
+	/// <summary>
+	/// The method is an instance method of a value type and the pointer is for a delegate, which calls it with the
+	/// boxed value as receiver: the pointer is that of a thunk that passes the address of the value in the box.
+	/// </summary>
+	public bool Unboxing { get; init; }
+
 	public override bool IsSimple => true;
 }
 

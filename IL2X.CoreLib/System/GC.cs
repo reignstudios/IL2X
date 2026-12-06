@@ -1,13 +1,51 @@
+using System.Runtime.CompilerServices;
 using IL2X;
 
 namespace System
 {
 	/// <summary>Managed view of the pluggable garbage collector.</summary>
+	public enum GCCollectionMode
+	{
+		Default = 0,
+		Forced = 1,
+		Optimized = 2,
+		Aggressive = 3
+	}
+
 	public static class GC
 	{
 		/// <summary>Forces a full collection. A no-op on GC backends that never collect.</summary>
 		[NativeExtern(NativeTarget.C, "il2x_gc_collect", Header = "il2x_gc.h")]
 		public static extern void Collect();
+
+		/// <summary>
+		/// Forces a collection. Deviation from .NET: the collectors IL2X supports have no generations the
+		/// program can name, so every overload does what <see cref="Collect()"/> does: a full, blocking collection.
+		/// </summary>
+		public static void Collect(int generation) => Collect(generation, GCCollectionMode.Default, true, false);
+
+		public static void Collect(int generation, GCCollectionMode mode) => Collect(generation, mode, true, false);
+
+		public static void Collect(int generation, GCCollectionMode mode, bool blocking) => Collect(generation, mode, blocking, false);
+
+		public static void Collect(int generation, GCCollectionMode mode, bool blocking, bool compacting)
+		{
+			if (generation < 0) throw new ArgumentOutOfRangeException("generation", "Value must be positive.");
+			if (mode < GCCollectionMode.Default || mode > GCCollectionMode.Aggressive) throw new ArgumentOutOfRangeException("mode", "Enum value was out of legal range.");
+			Collect();
+		}
+
+		/// <summary>
+		/// Keeps an object alive up to this call. The call is never inlined, so the reference is in use until
+		/// here, which is what the collectors IL2X supports go by.
+		/// </summary>
+		[MethodImpl(MethodImplOptions.NoInlining)]
+		public static void KeepAlive(object? obj)
+		{
+		}
+
+		/// <summary>Always 0: there are no generations (see <see cref="Collect(int)"/>).</summary>
+		public static int MaxGeneration => 0;
 
 		/// <summary>Number of bytes currently reserved by the managed heap.</summary>
 		public static long GetTotalMemory(bool forceFullCollection)

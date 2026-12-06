@@ -17,7 +17,7 @@ namespace IL2X.Core.Emitters.C;
 ///  - protected regions use setjmp/longjmp frames; locals that are written inside one are declared volatile so
 ///    they keep their value when an exception unwinds to a handler
 /// </summary>
-internal sealed class CMethodEmitter
+internal sealed partial class CMethodEmitter
 {
 	private readonly CEmitState state;
 	private readonly CNames names;
@@ -89,8 +89,10 @@ internal sealed class CMethodEmitter
 		output.Append(DefinitionSignature()).Append("\n{\n");
 
 		int declarationStart = output.Length;
-		EmitDeclarations(output);
+		var zeroing = new StringBuilder();
+		EmitDeclarations(output, zeroing);
 		if (output.Length != declarationStart) output.Append('\n');
+		output.Append(zeroing);
 
 		if (entryJump != null) output.Append("\tgoto ").Append(entryJump).Append(";\n");
 		for (int i = 0; i != blocks.Count; ++i)
@@ -162,7 +164,7 @@ internal sealed class CMethodEmitter
 	private string DefinitionSignature()
 	{
 		var builder = new StringBuilder();
-		builder.Append(names.CType(method.ReturnType)).Append(' ').Append(names.Method(method)).Append('(');
+		builder.Append(names.CType(method.ReturnType)).Append(' ').Append(CEmitState.CallingConvention(method)).Append(names.Method(method)).Append('(');
 		for (int i = 0; i != body.Parameters.Count; ++i)
 		{
 			var parameter = body.Parameters[i];
@@ -175,7 +177,7 @@ internal sealed class CMethodEmitter
 		return builder.Append(')').ToString();
 	}
 
-	private void EmitDeclarations(StringBuilder output)
+	private void EmitDeclarations(StringBuilder output, StringBuilder zeroing)
 	{
 		bool zeroLocals = body.InitLocals && !state.Program.Optimization.DisableStackNulling;
 
@@ -188,7 +190,15 @@ internal sealed class CMethodEmitter
 			output.Append(' ').Append(variableNames[variable]);
 			if (zeroLocals && variable.Kind == IRVariableKind.Local)
 			{
-				output.Append(variable.Type.Kind == ResolvedTypeKind.Struct ? " = {0}" : " = 0");
+				if (names.ContainsUnion(variable.Type))
+				{
+					// an initializer only reaches the first member of a union
+					zeroing.Append("\tmemset((void*)&").Append(variableNames[variable]).Append(", 0, sizeof(").Append(names.CType(variable.Type)).Append("));\n");
+				}
+				else
+				{
+					output.Append(variable.Type.Kind == ResolvedTypeKind.Struct ? " = {0}" : " = 0");
+				}
 			}
 			output.Append(";\n");
 		}
@@ -250,12 +260,20 @@ internal sealed class CMethodEmitter
 			{
 				var elementType = init.Array.Type.IsArray ? init.Array.Type.ElementType : null;
 				string data = EmitData(init.DataField.InitialValue!, elementType);
-				Line(code, "memcpy(IL2X_ARRAY_DATA(il2x_u8, " + ArrayReference(init.Array) + "), " + data + ", sizeof(" + data + "))");
+				Line(code, "memcpy(" + ArrayElementBytes(init.Array) + ", " + data + ", sizeof(" + data + "))");
 				break;
 			}
 
 			case IREnsureStaticInit init:
 				Line(code, "if (!IL2X_STATIC_INIT_DONE(" + names.StaticInitFlag(init.Type) + ")) " + names.StaticInitFunction(init.Type) + "()");
+				break;
+
+			case IRCopyBlock copy:
+				Line(code, "memcpy((void*)" + Expr(copy.Destination) + ", (const void*)" + Expr(copy.Source) + ", (size_t)" + Unsigned(copy.Size, types.IntPtr) + ")");
+				break;
+
+			case IRInitBlock init:
+				Line(code, "memset((void*)" + Expr(init.Address) + ", (int)(il2x_u8)" + Stack(init.Value) + ", (size_t)" + Unsigned(init.Size, types.IntPtr) + ")");
 				break;
 
 			default:
@@ -665,6 +683,12 @@ internal sealed class CMethodEmitter
 			case IRNewArray array:
 				return "il2x_new_array(&" + names.TypeInfo(array.Type) + ", " + Signed(array.Length, types.IntPtr) + ")";
 
+			case IRMultiDimElementAddress address:
+				return MultiDimElementAddress(address);
+
+			case IRNewMultiDimArray array:
+				return NewMultiDimArray(array);
+
 			case IRLoadIndirect load:
 				return Dereference(load.Address, load.Type);
 
@@ -674,11 +698,26 @@ internal sealed class CMethodEmitter
 			case IRCall call:
 				return Call(call);
 
+			case IRCallIndirect indirect:
+				return CallIndirect(indirect);
+
+			case IRLocalAlloc allocation:
+			{
+				bool zeroed = allocation.Zeroed && !state.Program.Optimization.DisableStackNulling;
+				return (zeroed ? "IL2X_STACK_ALLOC_ZEROED(" : "IL2X_STACK_ALLOC(") + Unsigned(allocation.Size, types.IntPtr) + ")";
+			}
+
+			case IRTypeObject typeObject:
+			{
+				string factory = names.Method(types.TypeObjectFactory) + "((void*)&" + names.TypeInfo(typeObject.Described) + ")";
+				return types.TypeObjectFactory.ReturnType == typeObject.Type ? factory : "((" + names.CType(typeObject.Type) + ")" + factory + ")";
+			}
+
 			case IRAllocateObject allocation:
 				return "((" + names.CType(allocation.Type) + ")il2x_new_object(&" + names.TypeInfo(allocation.Type) + "))";
 
 			case IRFunctionPointer function:
-				return "((il2x_fnptr)" + FunctionName(function.Method) + ")";
+				return "((il2x_fnptr)" + (function.Unboxing ? names.UnboxThunk(function.Method) : FunctionName(function.Method)) + ")";
 
 			case IRVirtualFunctionPointer function:
 			{
@@ -824,7 +863,29 @@ internal sealed class CMethodEmitter
 			case IRBinaryOp.ShiftRight: return "(" + Signed(left, type) + " >> " + ShiftCount(right, type) + ")";
 			case IRBinaryOp.ShiftRightUnsigned: return "((" + resultType + ")(" + Unsigned(left, type) + " >> " + ShiftCount(right, type) + "))";
 
+			// checked arithmetic goes through the runtime, which throws OverflowException
+			case IRBinaryOp.AddChecked: return Checked("add", signed: true);
+			case IRBinaryOp.AddCheckedUnsigned: return Checked("add", signed: false);
+			case IRBinaryOp.SubtractChecked: return Checked("sub", signed: true);
+			case IRBinaryOp.SubtractCheckedUnsigned: return Checked("sub", signed: false);
+			case IRBinaryOp.MultiplyChecked: return Checked("mul", signed: true);
+			case IRBinaryOp.MultiplyCheckedUnsigned: return Checked("mul", signed: false);
+
 			default: throw new CompilationException($"Operator '{binary.Op}' cannot be emitted as C");
+		}
+
+		string Checked(string operation, bool signed)
+		{
+			string suffix = type.Kind switch
+			{
+				ResolvedTypeKind.Int32 => signed ? "i32" : "u32",
+				ResolvedTypeKind.Int64 => signed ? "i64" : "u64",
+				_ => signed ? "native_int" : "native_uint"
+			};
+			string a = signed ? Signed(left, type) : Unsigned(left, type);
+			string b = signed ? Signed(right, type) : Unsigned(right, type);
+			string call = "il2x_" + operation + "_ovf_" + suffix + "(" + Strip(a) + ", " + Strip(b) + ")";
+			return signed ? call : "((" + resultType + ")" + call + ")";
 		}
 
 		string Divide(string operation, bool signed)
@@ -936,6 +997,29 @@ internal sealed class CMethodEmitter
 		// addresses convert through native int
 		var sourceType = IsReferenceOrAddress(source.Type) ? types.IntPtr : source.Type.StackType;
 		string value = IsReferenceOrAddress(source.Type) ? "((il2x_native_int)" + Expr(source) + ")" : Stack(source);
+
+		if (convert.Checked)
+		{
+			// the runtime checks the value against the range of the target type and throws OverflowException
+			string range = target.Kind switch
+			{
+				ResolvedTypeKind.SByte => "IL2X_CONV_I1",
+				ResolvedTypeKind.Byte or ResolvedTypeKind.Boolean => "IL2X_CONV_U1",
+				ResolvedTypeKind.Int16 => "IL2X_CONV_I2",
+				ResolvedTypeKind.UInt16 or ResolvedTypeKind.Char => "IL2X_CONV_U2",
+				ResolvedTypeKind.Int32 => "IL2X_CONV_I4",
+				ResolvedTypeKind.UInt32 => "IL2X_CONV_U4",
+				ResolvedTypeKind.Int64 => "IL2X_CONV_I8",
+				ResolvedTypeKind.UInt64 => "IL2X_CONV_U8",
+				ResolvedTypeKind.IntPtr => "IL2X_CONV_I",
+				ResolvedTypeKind.UIntPtr => "IL2X_CONV_U",
+				_ => throw new CompilationException($"Checked conversion to '{target.FullName}' is not supported")
+			};
+			string check = sourceType.IsFloatingPoint ? "il2x_conv_ovf_f64((il2x_f64)" + value
+				: convert.SourceUnsigned ? "il2x_conv_ovf_u64((il2x_u64)(" + CNames.UnsignedCType(sourceType) + ")" + value
+				: "il2x_conv_ovf_i64((il2x_i64)" + value;
+			return "((" + targetType + ")" + check + ", " + range + "))";
+		}
 
 		if (target.IsFloatingPoint)
 		{
@@ -1139,6 +1223,11 @@ internal sealed class CMethodEmitter
 					break;
 				}
 
+				case IRCallKind.GenericVirtual:
+					// the dispatcher checks the receiver for null and calls the implementation of its type
+					builder.Append(names.GenericVirtualDispatcher(target)).Append('(').Append(Strip(As(receiver, types.Object)));
+					break;
+
 				default:
 				{
 					// il2x_interface_methods throws NullReferenceException for a null receiver
@@ -1190,6 +1279,42 @@ internal sealed class CMethodEmitter
 		// native functions may declare another return type than the managed signature (const char*, size_t, ...)
 		bool castResult = resultUsed && native != null && target.ReturnType.Kind is not (ResolvedTypeKind.Void or ResolvedTypeKind.Struct);
 		return castResult ? "((" + names.CType(target.ReturnType) + ")" + builder + ")" : builder.ToString();
+	}
+
+	/// <summary>
+	/// Call through a function pointer. The pointer is cast to the signature of the call site; pointers that
+	/// IL keeps in integers or data pointers (the tables of native interfaces) are cast the same way.
+	/// </summary>
+	private string CallIndirect(IRCallIndirect call)
+	{
+		if (call.Type.Kind == ResolvedTypeKind.Struct) names.Uses?.Add(call.Type);
+
+		string convention = call.Convention switch
+		{
+			IRCallingConvention.Managed => "",
+			IRCallingConvention.Cdecl => "IL2X_CDECL ",
+			IRCallingConvention.StdCall => "IL2X_STDCALL ",
+			IRCallingConvention.ThisCall => "IL2X_THISCALL ",
+			IRCallingConvention.FastCall => "IL2X_FASTCALL ",
+			_ => "IL2X_CALL_UNMANAGED "
+		};
+
+		var builder = new StringBuilder();
+		builder.Append("((").Append(names.CType(call.Type)).Append(" (").Append(convention).Append("*)(");
+		if (call.ParameterTypes.Count == 0) builder.Append("void");
+		for (int i = 0; i != call.ParameterTypes.Count; ++i)
+		{
+			if (i != 0) builder.Append(", ");
+			builder.Append(names.CType(call.ParameterTypes[i]));
+		}
+		builder.Append("))").Append(Expr(call.Function)).Append(")(");
+
+		for (int i = 0; i != call.ParameterTypes.Count; ++i)
+		{
+			if (i != 0) builder.Append(", ");
+			builder.Append(Strip(As(call.Operands[i], call.ParameterTypes[i])));
+		}
+		return builder.Append(')').ToString();
 	}
 
 	/// <summary>The function of il2x_simd.h that converts a vector struct to the vector type of the C compiler or back.</summary>

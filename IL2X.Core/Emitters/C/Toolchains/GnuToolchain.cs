@@ -126,7 +126,9 @@ internal sealed class GnuToolchain : CToolchain
 				+ (request.Configuration == CBuildConfiguration.Release ? "" : " -g")
 				+ (request.Threads ? threadOption : "")
 				+ string.Concat(request.Libraries.Select(library => " \"" + library + "\""))
-				+ (OperatingSystem.IsWindows() ? "" : " -lm");
+				+ (OperatingSystem.IsWindows() ? "" : " -lm")
+				// dlopen of il2x_interop.c: a library of its own before glibc 2.34, an empty one since
+				+ (OperatingSystem.IsLinux() ? " -ldl" : "");
 			var (exitCode, text) = Run(tool, arguments, request.ObjectDirectory, environment);
 			output.Append(text);
 			return new CBuildResult(exitCode == 0, exitCode == 0 ? executablePath : null, output.ToString());

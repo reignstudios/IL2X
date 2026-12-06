@@ -2,18 +2,24 @@ namespace System.IO
 {
 	/// <summary>
 	/// A sequence of bytes.
-	/// Deviations from .NET: there are no asynchronous and no Span based operations, no Stream.Null, and no
+	/// Deviations from .NET: there are no asynchronous operations, timeouts or Stream.Synchronized, and no
 	/// finalizer closes a stream that was not disposed (finalizers are never run).
 	/// </summary>
 	public abstract class Stream : IDisposable
 	{
 		private const int CopyBufferSize = 81920;
 
+		/// <summary>A stream without data: reading finds the end at once, writing does nothing.</summary>
+		public static readonly Stream Null = new NullStream();
+
 		public abstract bool CanRead { get; }
 		public abstract bool CanSeek { get; }
 		public abstract bool CanWrite { get; }
 		public abstract long Length { get; }
 		public abstract long Position { get; set; }
+
+		/// <summary>Whether reading and writing can time out: never.</summary>
+		public virtual bool CanTimeout => false;
 
 		public abstract void Flush();
 
@@ -23,6 +29,72 @@ namespace System.IO
 		public abstract long Seek(long offset, SeekOrigin origin);
 		public abstract void SetLength(long value);
 		public abstract void Write(byte[] buffer, int offset, int count);
+
+		/// <summary>
+		/// Reads up to as many bytes as the span holds; returns how many were read, 0 at the end of the stream.
+		/// Streams should override this: it reads into an array first and copies.
+		/// </summary>
+		public virtual int Read(Span<byte> buffer)
+		{
+			if (buffer.Length == 0) return Read(Array.Empty<byte>(), 0, 0);
+
+			byte[] array = new byte[buffer.Length];
+			int read = Read(array, 0, array.Length);
+			if ((uint)read > (uint)buffer.Length) throw new IOException("Stream was too long.");
+
+			new ReadOnlySpan<byte>(array, 0, read).CopyTo(buffer);
+			return read;
+		}
+
+		/// <summary>Writes the bytes. Streams should override this: it copies into an array first.</summary>
+		public virtual void Write(ReadOnlySpan<byte> buffer)
+		{
+			byte[] array = buffer.ToArray();
+			Write(array, 0, array.Length);
+		}
+
+		/// <summary>Reads exactly count bytes, in as many steps as the stream needs. EndOfStreamException when it ends before.</summary>
+		public void ReadExactly(byte[] buffer, int offset, int count)
+		{
+			ValidateBufferArguments(buffer, offset, count);
+
+			int total = 0;
+			while (total < count)
+			{
+				int read = Read(buffer, offset + total, count - total);
+				if (read == 0) throw new EndOfStreamException("Unable to read beyond the end of the stream.");
+				total += read;
+			}
+		}
+
+		/// <summary>Fills the span, in as many steps as the stream needs. EndOfStreamException when it ends before.</summary>
+		public void ReadExactly(Span<byte> buffer)
+		{
+			ReadAtLeast(buffer, buffer.Length, true);
+		}
+
+		/// <summary>
+		/// Reads until at least minimumBytes bytes are there and returns how many were read. When the stream
+		/// ends before, that is an EndOfStreamException or, with throwOnEndOfStream false, a smaller result.
+		/// </summary>
+		public int ReadAtLeast(Span<byte> buffer, int minimumBytes, bool throwOnEndOfStream = true)
+		{
+			if (minimumBytes < 0) throw new ArgumentOutOfRangeException("minimumBytes", "Non-negative number required.");
+			if (buffer.Length < minimumBytes) throw new ArgumentOutOfRangeException("minimumBytes", "Must not be greater than the length of the buffer.");
+
+			int total = 0;
+			while (total < minimumBytes)
+			{
+				int read = Read(buffer.Slice(total));
+				if (read == 0)
+				{
+					if (throwOnEndOfStream) throw new EndOfStreamException("Unable to read beyond the end of the stream.");
+					return total;
+				}
+				total += read;
+			}
+			return total;
+		}
 
 		/// <summary>The next byte, or -1 at the end of the stream. Streams should override this: it allocates.</summary>
 		public virtual int ReadByte()
@@ -43,11 +115,10 @@ namespace System.IO
 
 		public virtual void CopyTo(Stream destination, int bufferSize)
 		{
-			if (destination == null) throw new ArgumentNullException("destination");
-			if (bufferSize <= 0) throw new ArgumentOutOfRangeException("bufferSize", "Positive number required.");
-			if (!destination.CanWrite)
+			ValidateCopyToArguments(destination, bufferSize);
+			if (!CanRead)
 			{
-				if (destination.CanRead) throw new NotSupportedException("Stream does not support writing.");
+				if (CanWrite) throw new NotSupportedException("Stream does not support reading.");
 				throw new ObjectDisposedException(null, "Cannot access a closed Stream.");
 			}
 
@@ -67,6 +138,17 @@ namespace System.IO
 		/// <summary>Releases the stream. Called more than once when the stream is closed or disposed repeatedly.</summary>
 		protected virtual void Dispose(bool disposing) { }
 
+		protected static void ValidateCopyToArguments(Stream destination, int bufferSize)
+		{
+			if (destination == null) throw new ArgumentNullException("destination");
+			if (bufferSize <= 0) throw new ArgumentOutOfRangeException("bufferSize", "Positive number required.");
+			if (!destination.CanWrite)
+			{
+				if (destination.CanRead) throw new NotSupportedException("Stream does not support writing.");
+				throw new ObjectDisposedException(null, "Cannot access a closed Stream.");
+			}
+		}
+
 		protected static void ValidateBufferArguments(byte[] buffer, int offset, int count)
 		{
 			if (buffer == null) throw new ArgumentNullException("buffer");
@@ -76,6 +158,32 @@ namespace System.IO
 			{
 				throw new ArgumentOutOfRangeException("count", "Offset and length were out of bounds for the array or count is greater than the number of elements from index to the end of the source collection.");
 			}
+		}
+
+		/// <summary>The stream behind <see cref="Null"/>. It has no state, so every thread may use it.</summary>
+		private sealed class NullStream : Stream
+		{
+			public override bool CanRead => true;
+			public override bool CanSeek => true;
+			public override bool CanWrite => true;
+			public override long Length => 0;
+
+			public override long Position
+			{
+				get => 0;
+				set { }
+			}
+
+			public override void CopyTo(Stream destination, int bufferSize) { }
+			public override void Flush() { }
+			public override int Read(byte[] buffer, int offset, int count) => 0;
+			public override int Read(Span<byte> buffer) => 0;
+			public override int ReadByte() => -1;
+			public override long Seek(long offset, SeekOrigin origin) => 0;
+			public override void SetLength(long value) { }
+			public override void Write(byte[] buffer, int offset, int count) { }
+			public override void Write(ReadOnlySpan<byte> buffer) { }
+			public override void WriteByte(byte value) { }
 		}
 	}
 }

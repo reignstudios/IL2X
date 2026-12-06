@@ -13,6 +13,14 @@ namespace IL2X.Runtime
 		[NativeExtern(NativeTarget.C, "il2x_object_hash_code", Header = "il2x_runtime.h")]
 		internal static extern int ObjectHashCode(object obj);
 
+		/// <summary>The runtime description of the type of the object (il2x_type).</summary>
+		[NativeExtern(NativeTarget.C, "il2x_object_type", Header = "il2x_runtime.h")]
+		internal static extern void* ObjectType(object obj);
+
+		/// <summary>A new object of the same type with the same field values (arrays: the same elements).</summary>
+		[NativeExtern(NativeTarget.C, "il2x_object_clone", Header = "il2x_runtime.h")]
+		internal static extern object ObjectClone(object obj);
+
 		[NativeExtern(NativeTarget.C, "il2x_array_copy", Header = "il2x_runtime.h")]
 		internal static extern bool ArrayCopy(Array source, int sourceIndex, Array destination, int destinationIndex, int length);
 
@@ -32,6 +40,9 @@ namespace IL2X.Runtime
 		/// <summary>Writes the text and a line feed in one piece, also when other threads write at the same time.</summary>
 		[NativeExtern(NativeTarget.C, "il2x_console_write_line", Header = "il2x_console.h")]
 		internal static extern void ConsoleWriteLine(char* chars, int length);
+
+		[NativeExtern(NativeTarget.C, "il2x_console_write_error", Header = "il2x_console.h")]
+		internal static extern void ConsoleWriteError(char* chars, int length);
 
 		/// <summary>The next UTF-16 code unit of the standard input, or -1 at its end.</summary>
 		[NativeExtern(NativeTarget.C, "il2x_console_read", Header = "il2x_console.h")]

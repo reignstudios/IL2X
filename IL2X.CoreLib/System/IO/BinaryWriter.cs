@@ -1,3 +1,4 @@
+using System.Text;
 using IL2X.Runtime;
 
 namespace System.IO
@@ -5,9 +6,9 @@ namespace System.IO
 	/// <summary>
 	/// Writes primitive values to a stream in the binary format of .NET: integers and floating point values in
 	/// little endian byte order on every target, text as UTF-8, strings prefixed with their length in bytes.
-	/// Deviations from .NET: text is always UTF-8 and the stream is always closed with the writer (there is no
-	/// Encoding class for the constructors that choose otherwise), and decimal, Half and Span values are not
-	/// supported.
+	/// Deviations from .NET: text is written as UTF-8 whatever encoding the writer is created with (the only
+	/// other encoding there is, ASCII, differs for characters it cannot represent only), and decimal and Half
+	/// values are not supported.
 	/// </summary>
 	public unsafe class BinaryWriter : IDisposable
 	{
@@ -16,14 +17,31 @@ namespace System.IO
 		/// <summary>The stream that is written to.</summary>
 		protected Stream OutStream;
 
-		private readonly byte[] _buffer = new byte[BufferSize];
+		/// <summary>A writer that writes nowhere.</summary>
+		public static readonly BinaryWriter Null = new BinaryWriter();
 
-		public BinaryWriter(Stream output)
+		private readonly byte[] _buffer = new byte[BufferSize];
+		private readonly bool _leaveOpen;
+
+		/// <summary>A writer on <see cref="Stream.Null"/>, for derived classes that set the stream themselves.</summary>
+		protected BinaryWriter()
+		{
+			OutStream = Stream.Null;
+		}
+
+		public BinaryWriter(Stream output) : this(output, Encoding.UTF8, false) { }
+
+		public BinaryWriter(Stream output, Encoding encoding) : this(output, encoding, false) { }
+
+		/// <param name="leaveOpen">Whether the stream stays open when the writer is disposed.</param>
+		public BinaryWriter(Stream output, Encoding encoding, bool leaveOpen)
 		{
 			if (output == null) throw new ArgumentNullException("output");
+			if (encoding == null) throw new ArgumentNullException("encoding");
 			if (!output.CanWrite) throw new ArgumentException("Stream was not writable.");
 
 			OutStream = output;
+			_leaveOpen = leaveOpen;
 		}
 
 		/// <summary>The stream that is written to, after flushing it.</summary>
@@ -44,10 +62,17 @@ namespace System.IO
 			GC.SuppressFinalize(this);
 		}
 
-		/// <summary>Closes the stream, which writes everything that is still buffered.</summary>
+		/// <summary>
+		/// Closes the stream, which writes everything that is still buffered. A writer that was told to leave
+		/// the stream open only flushes it.
+		/// </summary>
 		protected virtual void Dispose(bool disposing)
 		{
-			if (disposing) OutStream.Close();
+			if (disposing)
+			{
+				if (_leaveOpen) OutStream.Flush();
+				else OutStream.Close();
+			}
 		}
 
 		public virtual void Flush() => OutStream.Flush();
@@ -67,6 +92,8 @@ namespace System.IO
 		}
 
 		public virtual void Write(byte[] buffer, int index, int count) => OutStream.Write(buffer, index, count);
+
+		public virtual void Write(ReadOnlySpan<byte> buffer) => OutStream.Write(buffer);
 
 		public virtual void Write(short value) => WriteUInt16((ushort)value);
 
@@ -111,6 +138,17 @@ namespace System.IO
 			fixed (char* first = &chars[index])
 			{
 				WriteChars(first, count);
+			}
+		}
+
+		/// <summary>Writes the characters as UTF-8, without a length in front of them.</summary>
+		public virtual void Write(ReadOnlySpan<char> chars)
+		{
+			if (chars.Length == 0) return;
+
+			fixed (char* first = &chars[0])
+			{
+				WriteChars(first, chars.Length);
 			}
 		}
 

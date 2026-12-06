@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    The program ends with a failing Debug.Assert when it gets an argument: 255 is IL2X_FAIL_FAST_EXIT_CODE
+    of the C runtime (il2x_osinfo.c). ExpectedOutput.txt is the output of the same program on .NET without
+    an argument, where everything up to the assertion is the same.
+  -->
+  <PropertyGroup>
+    <IL2XArguments>assert</IL2XArguments>
+    <IL2XExpectedExitCode>255</IL2XExpectedExitCode>
+  </PropertyGroup>
+
+</Project>

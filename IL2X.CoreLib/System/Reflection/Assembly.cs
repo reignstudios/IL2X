@@ -1,0 +1,218 @@
+using System.IO;
+using IL2X;
+using IL2X.Runtime;
+
+namespace System.Reflection
+{
+	/// <summary>
+	/// One of the assemblies the program was compiled from.
+	///
+	/// Deviations from .NET: a compiled program is one executable; its assemblies are not files and cannot be
+	/// loaded, listed or inspected. What is left of an assembly is its name and its manifest resources:
+	/// - <see cref="Location"/> is empty, like for an assembly that was loaded from memory in .NET.
+	/// - There is no way to list the types of an assembly, to load an assembly or to read its attributes.
+	/// - Manifest resources are only part of a program that reads resources. Small ones are part of the
+	///   executable; large ones are files the compiler writes into the directory "NAME.resources" next to the
+	///   executable (NAME is the name of the program), which has to be shipped with it. The limit is an option
+	///   of the emit target (C: CTargetDescription.MaxEmbeddedResourceSize, --embed-resources).
+	/// </summary>
+	public abstract class Assembly
+	{
+		internal Assembly() { }
+
+		/// <summary>"Name, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null"</summary>
+		public abstract string FullName { get; }
+
+		public abstract AssemblyName GetName();
+
+		/// <summary>Always empty: the assembly is not a file.</summary>
+		public virtual string Location => string.Empty;
+
+		public abstract Module ManifestModule { get; }
+
+		/// <summary>The names of the manifest resources of the assembly.</summary>
+		public abstract string[] GetManifestResourceNames();
+
+		/// <summary>
+		/// Opens a manifest resource for reading, or returns null when the assembly has no resource of that
+		/// name. The name is case sensitive.
+		/// </summary>
+		public abstract Stream? GetManifestResourceStream(string name);
+
+		/// <summary>The resource whose name is the namespace of the type, a dot and the given name.</summary>
+		public virtual Stream? GetManifestResourceStream(Type type, string name)
+		{
+			if (type == null)
+			{
+				if (name == null) throw new ArgumentNullException("type");
+				return GetManifestResourceStream(name);
+			}
+
+			string? prefix = type.Namespace;
+			return GetManifestResourceStream(string.IsNullOrEmpty(prefix) ? name : prefix + "." + name);
+		}
+
+		/// <summary>The assembly of the method that calls this; known to the compiler, nothing is looked up at run time.</summary>
+		[RuntimeIntrinsic(RuntimeIntrinsics.AssemblyGetExecutingAssembly)]
+		public static extern Assembly GetExecutingAssembly();
+
+		/// <summary>The assembly with the entry point of the program.</summary>
+		public static Assembly? GetEntryAssembly() => RuntimeAssembly.Get(AssemblyNative.Entry());
+
+		public override string ToString() => FullName;
+	}
+
+	/// <summary>The one implementation of <see cref="Assembly"/>: an entry of the assembly table of the program.</summary>
+	internal sealed unsafe class RuntimeAssembly : Assembly
+	{
+		private static RuntimeAssembly?[]? s_assemblies;
+
+		private readonly int _index;
+		private RuntimeModule? _module;
+
+		private RuntimeAssembly(int index)
+		{
+			_index = index;
+		}
+
+		/// <summary>The object of an assembly; there is one per assembly, so assemblies compare by reference.</summary>
+		internal static Assembly Get(int index)
+		{
+			RuntimeAssembly?[]? assemblies = s_assemblies;
+			if (assemblies == null)
+			{
+				// when two threads get here at once one array is lost, and with it at most a few objects that
+				// were handed out; the next calls agree on the array that was stored last
+				assemblies = new RuntimeAssembly?[AssemblyNative.Count()];
+				s_assemblies = assemblies;
+			}
+
+			RuntimeAssembly? assembly = assemblies[index];
+			if (assembly == null)
+			{
+				assembly = new RuntimeAssembly(index);
+				assemblies[index] = assembly;
+			}
+			return assembly;
+		}
+
+		public override string FullName => String.CreateFromUtf8(AssemblyNative.FullName(_index));
+
+		public override AssemblyName GetName() => new AssemblyName(FullName);
+
+		public override Module ManifestModule => _module ??= new RuntimeModule(this, String.CreateFromUtf8(AssemblyNative.ModuleName(_index)));
+
+		public override string[] GetManifestResourceNames()
+		{
+			int count = AssemblyNative.ResourceCount(_index);
+			string[] names = new string[count];
+			for (int i = 0; i != count; ++i) names[i] = String.CreateFromUtf8(AssemblyNative.ResourceName(_index, i));
+			return names;
+		}
+
+		public override Stream? GetManifestResourceStream(string name)
+		{
+			if (name == null) throw new ArgumentNullException("name");
+			if (name.Length == 0) throw new ArgumentException("String cannot have zero length.", "name");
+
+			int count = AssemblyNative.ResourceCount(_index);
+			for (int i = 0; i != count; ++i)
+			{
+				if (String.CreateFromUtf8(AssemblyNative.ResourceName(_index, i)) != name) continue;
+
+				byte* data = AssemblyNative.ResourceData(_index, i);
+				if (data != null) return new UnmanagedMemoryStream(data, AssemblyNative.ResourceSize(_index, i));
+
+				// a resource the compiler wrote next to the executable; '/' separates directories on every platform
+				string file = String.CreateFromUtf8(AssemblyNative.ResourceFile(_index, i));
+				string path = AppContext.BaseDirectory + file;
+				if (!File.Exists(path))
+				{
+					throw new FileNotFoundException("The file of manifest resource '" + name + "' was not found. It has to be next to the executable: " + file, path);
+				}
+				return new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+			}
+			return null;
+		}
+	}
+
+	/// <summary>
+	/// The name of an assembly.
+	/// Deviation from .NET: only the simple name and the version are kept apart; culture and public key token
+	/// are part of <see cref="FullName"/> as text.
+	/// </summary>
+	public sealed class AssemblyName
+	{
+		private string? _fullName;
+
+		public AssemblyName() { }
+
+		/// <summary>"Name" or "Name, Version=1.0.0.0, ..."</summary>
+		public AssemblyName(string assemblyName)
+		{
+			if (assemblyName == null) throw new ArgumentNullException("assemblyName");
+
+			int comma = assemblyName.IndexOf(',');
+			Name = (comma < 0 ? assemblyName : assemblyName.Substring(0, comma)).Trim();
+			if (comma < 0) return;
+
+			_fullName = assemblyName;
+			const string versionKey = "Version=";
+			int start = assemblyName.IndexOf(versionKey, comma);
+			if (start < 0) return;
+
+			start += versionKey.Length;
+			int end = assemblyName.IndexOf(',', start);
+			if (Version.TryParse(assemblyName.Substring(start, (end < 0 ? assemblyName.Length : end) - start).Trim(), out Version? version)) Version = version;
+		}
+
+		public string? Name { get; set; }
+
+		public Version? Version { get; set; }
+
+		public string FullName
+		{
+			get
+			{
+				if (_fullName != null) return _fullName;
+				if (Name == null) return string.Empty;
+				return Version != null ? Name + ", Version=" + Version.ToString() : Name;
+			}
+		}
+
+		public override string ToString() => FullName;
+	}
+
+	/// <summary>
+	/// The file an assembly was compiled into. Deviation from .NET: only the name is kept; every assembly has
+	/// one module.
+	/// </summary>
+	public abstract class Module
+	{
+		internal Module() { }
+
+		public abstract Assembly Assembly { get; }
+
+		/// <summary>The file name of the module, like "Program.dll".</summary>
+		public abstract string Name { get; }
+
+		public virtual string ScopeName => Name;
+
+		public override string ToString() => ScopeName;
+	}
+
+	internal sealed class RuntimeModule : Module
+	{
+		private readonly Assembly _assembly;
+		private readonly string _name;
+
+		internal RuntimeModule(Assembly assembly, string name)
+		{
+			_assembly = assembly;
+			_name = name;
+		}
+
+		public override Assembly Assembly => _assembly;
+		public override string Name => _name;
+	}
+}

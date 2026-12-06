@@ -20,7 +20,7 @@ namespace System.Numerics
 	///  - The results are the same in every permutation; where .NET leaves a result to the CPU, the documentation
 	///    of the member says what it is here.
 	/// </summary>
-	public static unsafe class Vector
+	public static unsafe partial class Vector
 	{
 		/// <summary>Operations on Vector&lt;T&gt; use vector instructions in the SIMD permutation being compiled.</summary>
 		public static extern bool IsHardwareAccelerated { [RuntimeIntrinsic(RuntimeIntrinsics.VectorIsHardwareAccelerated)] get; }
@@ -60,6 +60,12 @@ namespace System.Numerics
 
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		public static Vector<double> AsVectorDouble<T>(Vector<T> value) => *(Vector<double>*)&value;
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector<nint> AsVectorNInt<T>(Vector<T> value) => *(Vector<nint>*)&value;
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector<nuint> AsVectorNUInt<T>(Vector<T> value) => *(Vector<nuint>*)&value;
 
 		// ---- creation ----
 
@@ -120,6 +126,10 @@ namespace System.Numerics
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		public static Vector<T> LoadAligned<T>(T* source) => *(Vector<T>*)source;
 
+		/// <summary>Deviation from .NET: the alignment of the address is not checked and the read is an ordinary one; the vector is read like <see cref="Load{T}(T*)"/> reads it.</summary>
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector<T> LoadAlignedNonTemporal<T>(T* source) => *(Vector<T>*)source;
+
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		public static Vector<T> LoadUnsafe<T>(ref readonly T source)
 		{
@@ -140,6 +150,13 @@ namespace System.Numerics
 
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		public static void StoreAligned<T>(this Vector<T> source, T* destination)
+		{
+			*(Vector<T>*)destination = source;
+		}
+
+		/// <summary>Deviation from .NET: the alignment of the address is not checked and the write is an ordinary one that goes through the cache.</summary>
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static void StoreAlignedNonTemporal<T>(this Vector<T> source, T* destination)
 		{
 			*(Vector<T>*)destination = source;
 		}
@@ -330,6 +347,103 @@ namespace System.Numerics
 			if (Vector256.IsHardwareAccelerated) return Vector256.ShiftRightLogical(value.AsVector256(), shiftCount).AsVector();
 			return Vector128.ShiftRightLogical(value.AsVector128(), shiftCount).AsVector();
 		}
+
+		// The overloads .NET has for every element type. The pointer sized types are shifted as the integers of their size.
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector<byte> ShiftLeft(Vector<byte> value, int shiftCount) => ShiftLeft<byte>(value, shiftCount);
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector<short> ShiftLeft(Vector<short> value, int shiftCount) => ShiftLeft<short>(value, shiftCount);
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector<int> ShiftLeft(Vector<int> value, int shiftCount) => ShiftLeft<int>(value, shiftCount);
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector<long> ShiftLeft(Vector<long> value, int shiftCount) => ShiftLeft<long>(value, shiftCount);
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector<nint> ShiftLeft(Vector<nint> value, int shiftCount)
+		{
+			if (sizeof(nint) == 8) return ShiftLeft<long>(value.As<nint, long>(), shiftCount).As<long, nint>();
+			return ShiftLeft<int>(value.As<nint, int>(), shiftCount).As<int, nint>();
+		}
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector<nuint> ShiftLeft(Vector<nuint> value, int shiftCount)
+		{
+			if (sizeof(nuint) == 8) return ShiftLeft<ulong>(value.As<nuint, ulong>(), shiftCount).As<ulong, nuint>();
+			return ShiftLeft<uint>(value.As<nuint, uint>(), shiftCount).As<uint, nuint>();
+		}
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector<sbyte> ShiftLeft(Vector<sbyte> value, int shiftCount) => ShiftLeft<sbyte>(value, shiftCount);
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector<ushort> ShiftLeft(Vector<ushort> value, int shiftCount) => ShiftLeft<ushort>(value, shiftCount);
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector<uint> ShiftLeft(Vector<uint> value, int shiftCount) => ShiftLeft<uint>(value, shiftCount);
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector<ulong> ShiftLeft(Vector<ulong> value, int shiftCount) => ShiftLeft<ulong>(value, shiftCount);
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector<short> ShiftRightArithmetic(Vector<short> value, int shiftCount) => ShiftRightArithmetic<short>(value, shiftCount);
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector<int> ShiftRightArithmetic(Vector<int> value, int shiftCount) => ShiftRightArithmetic<int>(value, shiftCount);
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector<long> ShiftRightArithmetic(Vector<long> value, int shiftCount) => ShiftRightArithmetic<long>(value, shiftCount);
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector<nint> ShiftRightArithmetic(Vector<nint> value, int shiftCount)
+		{
+			if (sizeof(nint) == 8) return ShiftRightArithmetic<long>(value.As<nint, long>(), shiftCount).As<long, nint>();
+			return ShiftRightArithmetic<int>(value.As<nint, int>(), shiftCount).As<int, nint>();
+		}
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector<sbyte> ShiftRightArithmetic(Vector<sbyte> value, int shiftCount) => ShiftRightArithmetic<sbyte>(value, shiftCount);
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector<byte> ShiftRightLogical(Vector<byte> value, int shiftCount) => ShiftRightLogical<byte>(value, shiftCount);
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector<short> ShiftRightLogical(Vector<short> value, int shiftCount) => ShiftRightLogical<short>(value, shiftCount);
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector<int> ShiftRightLogical(Vector<int> value, int shiftCount) => ShiftRightLogical<int>(value, shiftCount);
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector<long> ShiftRightLogical(Vector<long> value, int shiftCount) => ShiftRightLogical<long>(value, shiftCount);
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector<nint> ShiftRightLogical(Vector<nint> value, int shiftCount)
+		{
+			if (sizeof(nint) == 8) return ShiftRightLogical<long>(value.As<nint, long>(), shiftCount).As<long, nint>();
+			return ShiftRightLogical<int>(value.As<nint, int>(), shiftCount).As<int, nint>();
+		}
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector<nuint> ShiftRightLogical(Vector<nuint> value, int shiftCount)
+		{
+			if (sizeof(nuint) == 8) return ShiftRightLogical<ulong>(value.As<nuint, ulong>(), shiftCount).As<ulong, nuint>();
+			return ShiftRightLogical<uint>(value.As<nuint, uint>(), shiftCount).As<uint, nuint>();
+		}
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector<sbyte> ShiftRightLogical(Vector<sbyte> value, int shiftCount) => ShiftRightLogical<sbyte>(value, shiftCount);
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector<ushort> ShiftRightLogical(Vector<ushort> value, int shiftCount) => ShiftRightLogical<ushort>(value, shiftCount);
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector<uint> ShiftRightLogical(Vector<uint> value, int shiftCount) => ShiftRightLogical<uint>(value, shiftCount);
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector<ulong> ShiftRightLogical(Vector<ulong> value, int shiftCount) => ShiftRightLogical<ulong>(value, shiftCount);
 
 		// ---- comparison ----
 
@@ -581,6 +695,260 @@ namespace System.Numerics
 		{
 			if (Vector256.IsHardwareAccelerated) return Vector256.ConvertToDouble(vector.AsVector256()).AsVector();
 			return Vector128.ConvertToDouble(vector.AsVector128()).AsVector();
+		}
+
+		// ---- widening and narrowing ----
+
+		// These are loops over the elements in every SIMD permutation: the number of elements is a constant, which
+		// lets the C compiler unroll them and use the vector instructions of the target.
+
+		/// <summary>Converts every element to the type of twice the size: the lower half of the elements goes to low and the upper half to high.</summary>
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static void Widen(Vector<byte> source, out Vector<ushort> low, out Vector<ushort> high)
+		{
+			low = WidenLower(source);
+			high = WidenUpper(source);
+		}
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static void Widen(Vector<ushort> source, out Vector<uint> low, out Vector<uint> high)
+		{
+			low = WidenLower(source);
+			high = WidenUpper(source);
+		}
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static void Widen(Vector<uint> source, out Vector<ulong> low, out Vector<ulong> high)
+		{
+			low = WidenLower(source);
+			high = WidenUpper(source);
+		}
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static void Widen(Vector<sbyte> source, out Vector<short> low, out Vector<short> high)
+		{
+			low = WidenLower(source);
+			high = WidenUpper(source);
+		}
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static void Widen(Vector<short> source, out Vector<int> low, out Vector<int> high)
+		{
+			low = WidenLower(source);
+			high = WidenUpper(source);
+		}
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static void Widen(Vector<int> source, out Vector<long> low, out Vector<long> high)
+		{
+			low = WidenLower(source);
+			high = WidenUpper(source);
+		}
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static void Widen(Vector<float> source, out Vector<double> low, out Vector<double> high)
+		{
+			low = WidenLower(source);
+			high = WidenUpper(source);
+		}
+
+		/// <summary>Converts the lower half of the elements to the type of twice the size.</summary>
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector<ushort> WidenLower(Vector<byte> source)
+		{
+			Vector<ushort> result = default;
+			for (int i = 0; i < Vector<ushort>.Count; i++) ((ushort*)&result)[i] = ((byte*)&source)[i];
+			return result;
+		}
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector<uint> WidenLower(Vector<ushort> source)
+		{
+			Vector<uint> result = default;
+			for (int i = 0; i < Vector<uint>.Count; i++) ((uint*)&result)[i] = ((ushort*)&source)[i];
+			return result;
+		}
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector<ulong> WidenLower(Vector<uint> source)
+		{
+			Vector<ulong> result = default;
+			for (int i = 0; i < Vector<ulong>.Count; i++) ((ulong*)&result)[i] = ((uint*)&source)[i];
+			return result;
+		}
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector<short> WidenLower(Vector<sbyte> source)
+		{
+			Vector<short> result = default;
+			for (int i = 0; i < Vector<short>.Count; i++) ((short*)&result)[i] = ((sbyte*)&source)[i];
+			return result;
+		}
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector<int> WidenLower(Vector<short> source)
+		{
+			Vector<int> result = default;
+			for (int i = 0; i < Vector<int>.Count; i++) ((int*)&result)[i] = ((short*)&source)[i];
+			return result;
+		}
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector<long> WidenLower(Vector<int> source)
+		{
+			Vector<long> result = default;
+			for (int i = 0; i < Vector<long>.Count; i++) ((long*)&result)[i] = ((int*)&source)[i];
+			return result;
+		}
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector<double> WidenLower(Vector<float> source)
+		{
+			Vector<double> result = default;
+			for (int i = 0; i < Vector<double>.Count; i++) ((double*)&result)[i] = ((float*)&source)[i];
+			return result;
+		}
+
+		/// <summary>Converts the upper half of the elements to the type of twice the size.</summary>
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector<ushort> WidenUpper(Vector<byte> source)
+		{
+			Vector<ushort> result = default;
+			for (int i = 0; i < Vector<ushort>.Count; i++) ((ushort*)&result)[i] = ((byte*)&source)[i + Vector<ushort>.Count];
+			return result;
+		}
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector<uint> WidenUpper(Vector<ushort> source)
+		{
+			Vector<uint> result = default;
+			for (int i = 0; i < Vector<uint>.Count; i++) ((uint*)&result)[i] = ((ushort*)&source)[i + Vector<uint>.Count];
+			return result;
+		}
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector<ulong> WidenUpper(Vector<uint> source)
+		{
+			Vector<ulong> result = default;
+			for (int i = 0; i < Vector<ulong>.Count; i++) ((ulong*)&result)[i] = ((uint*)&source)[i + Vector<ulong>.Count];
+			return result;
+		}
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector<short> WidenUpper(Vector<sbyte> source)
+		{
+			Vector<short> result = default;
+			for (int i = 0; i < Vector<short>.Count; i++) ((short*)&result)[i] = ((sbyte*)&source)[i + Vector<short>.Count];
+			return result;
+		}
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector<int> WidenUpper(Vector<short> source)
+		{
+			Vector<int> result = default;
+			for (int i = 0; i < Vector<int>.Count; i++) ((int*)&result)[i] = ((short*)&source)[i + Vector<int>.Count];
+			return result;
+		}
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector<long> WidenUpper(Vector<int> source)
+		{
+			Vector<long> result = default;
+			for (int i = 0; i < Vector<long>.Count; i++) ((long*)&result)[i] = ((int*)&source)[i + Vector<long>.Count];
+			return result;
+		}
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector<double> WidenUpper(Vector<float> source)
+		{
+			Vector<double> result = default;
+			for (int i = 0; i < Vector<double>.Count; i++) ((double*)&result)[i] = ((float*)&source)[i + Vector<double>.Count];
+			return result;
+		}
+
+		/// <summary>Converts every element to the type of half the size, like a cast does that is not checked: integers keep their low bits. The elements of low come first.</summary>
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector<float> Narrow(Vector<double> low, Vector<double> high)
+		{
+			Vector<float> result = default;
+			for (int i = 0; i < Vector<double>.Count; i++)
+			{
+				((float*)&result)[i] = (float)((double*)&low)[i];
+				((float*)&result)[i + Vector<double>.Count] = (float)((double*)&high)[i];
+			}
+			return result;
+		}
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector<sbyte> Narrow(Vector<short> low, Vector<short> high)
+		{
+			Vector<sbyte> result = default;
+			for (int i = 0; i < Vector<short>.Count; i++)
+			{
+				((sbyte*)&result)[i] = (sbyte)((short*)&low)[i];
+				((sbyte*)&result)[i + Vector<short>.Count] = (sbyte)((short*)&high)[i];
+			}
+			return result;
+		}
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector<short> Narrow(Vector<int> low, Vector<int> high)
+		{
+			Vector<short> result = default;
+			for (int i = 0; i < Vector<int>.Count; i++)
+			{
+				((short*)&result)[i] = (short)((int*)&low)[i];
+				((short*)&result)[i + Vector<int>.Count] = (short)((int*)&high)[i];
+			}
+			return result;
+		}
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector<int> Narrow(Vector<long> low, Vector<long> high)
+		{
+			Vector<int> result = default;
+			for (int i = 0; i < Vector<long>.Count; i++)
+			{
+				((int*)&result)[i] = (int)((long*)&low)[i];
+				((int*)&result)[i + Vector<long>.Count] = (int)((long*)&high)[i];
+			}
+			return result;
+		}
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector<byte> Narrow(Vector<ushort> low, Vector<ushort> high)
+		{
+			Vector<byte> result = default;
+			for (int i = 0; i < Vector<ushort>.Count; i++)
+			{
+				((byte*)&result)[i] = (byte)((ushort*)&low)[i];
+				((byte*)&result)[i + Vector<ushort>.Count] = (byte)((ushort*)&high)[i];
+			}
+			return result;
+		}
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector<ushort> Narrow(Vector<uint> low, Vector<uint> high)
+		{
+			Vector<ushort> result = default;
+			for (int i = 0; i < Vector<uint>.Count; i++)
+			{
+				((ushort*)&result)[i] = (ushort)((uint*)&low)[i];
+				((ushort*)&result)[i + Vector<uint>.Count] = (ushort)((uint*)&high)[i];
+			}
+			return result;
+		}
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector<uint> Narrow(Vector<ulong> low, Vector<ulong> high)
+		{
+			Vector<uint> result = default;
+			for (int i = 0; i < Vector<ulong>.Count; i++)
+			{
+				((uint*)&result)[i] = (uint)((ulong*)&low)[i];
+				((uint*)&result)[i + Vector<ulong>.Count] = (uint)((ulong*)&high)[i];
+			}
+			return result;
 		}
 
 		// ---- comparisons and selection with integer masks ----

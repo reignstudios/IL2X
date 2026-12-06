@@ -17,6 +17,17 @@ namespace System.Diagnostics.CodeAnalysis
 		public bool ReturnValue { get; }
 	}
 
+	[AttributeUsage(AttributeTargets.Parameter, Inherited = false)]
+	public sealed class MaybeNullWhenAttribute : Attribute
+	{
+		public MaybeNullWhenAttribute(bool returnValue)
+		{
+			ReturnValue = returnValue;
+		}
+
+		public bool ReturnValue { get; }
+	}
+
 	[AttributeUsage(AttributeTargets.Field | AttributeTargets.Parameter | AttributeTargets.Property | AttributeTargets.ReturnValue, Inherited = false)]
 	public sealed class NotNullAttribute : Attribute
 	{

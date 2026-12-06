@@ -10,6 +10,9 @@
  *
  * On 32 bit targets without 64 bit atomic instructions GCC and Clang call into libatomic for the 64 bit
  * functions; add it to the libraries of the build (-latomic) when the linker asks for it.
+ *
+ * The end of the file has what does not depend on the compiler as much: the functions behind the volatile
+ * accesses of il2x_atomic.h, for the compilers and types that have no macro there, and il2x_atomic_spin.
  */
 #include "il2x_atomic.h"
 
@@ -257,3 +260,141 @@ void il2x_atomic_memory_barrier(void)
 }
 
 #endif
+
+/* ---- volatile accesses that are functions (see il2x_atomic.h) ---- */
+
+#if !defined(IL2X_VOLATILE_LOAD)
+
+/* A full barrier is more than the access needs, and it is what every compiler above has. */
+#define IL2X_VOLATILE_FUNCTIONS(name, type) \
+	type il2x_volatile_read_##name(type* location) \
+	{ \
+		type value = *(type volatile*)location; \
+		il2x_atomic_memory_barrier(); \
+		return value; \
+	} \
+	void il2x_volatile_write_##name(type* location, type value) \
+	{ \
+		il2x_atomic_memory_barrier(); \
+		*(type volatile*)location = value; \
+	}
+
+IL2X_VOLATILE_FUNCTIONS(i8, il2x_i8)
+IL2X_VOLATILE_FUNCTIONS(u8, il2x_u8)
+IL2X_VOLATILE_FUNCTIONS(i16, il2x_i16)
+IL2X_VOLATILE_FUNCTIONS(u16, il2x_u16)
+IL2X_VOLATILE_FUNCTIONS(i32, il2x_i32)
+IL2X_VOLATILE_FUNCTIONS(u32, il2x_u32)
+IL2X_VOLATILE_FUNCTIONS(native_int, il2x_native_int)
+IL2X_VOLATILE_FUNCTIONS(native_uint, il2x_native_uint)
+
+void* il2x_volatile_read_pointer(void** location)
+{
+	void* value = *(void* volatile*)location;
+	il2x_atomic_memory_barrier();
+	return value;
+}
+
+void il2x_volatile_write_pointer(void** location, void* value)
+{
+	il2x_atomic_memory_barrier();
+	*(void* volatile*)location = value;
+}
+
+#endif
+
+#if defined(IL2X_VOLATILE_FUNCTIONS_INT64)
+
+/* in one piece on 32 bit processors as well, and with a full barrier */
+
+il2x_i64 il2x_volatile_read_i64(il2x_i64* location)
+{
+	return il2x_atomic_compare_exchange_i64(location, 0, 0);
+}
+
+void il2x_volatile_write_i64(il2x_i64* location, il2x_i64 value)
+{
+	il2x_atomic_exchange_i64(location, value);
+}
+
+#endif
+
+#if defined(IL2X_VOLATILE_FUNCTIONS_FLOATS)
+#if defined(IL2X_GNU_EXTENSIONS) && (defined(__clang__) || __GNUC__ > 4 || (__GNUC__ == 4 && __GNUC_MINOR__ >= 7))
+
+/* the builtins for values of any type */
+
+il2x_f32 il2x_volatile_read_f32(il2x_f32* location)
+{
+	il2x_f32 value;
+	__atomic_load(location, &value, __ATOMIC_ACQUIRE);
+	return value;
+}
+
+il2x_f64 il2x_volatile_read_f64(il2x_f64* location)
+{
+	il2x_f64 value;
+	__atomic_load(location, &value, __ATOMIC_ACQUIRE);
+	return value;
+}
+
+void il2x_volatile_write_f32(il2x_f32* location, il2x_f32 value)
+{
+	__atomic_store(location, &value, __ATOMIC_RELEASE);
+}
+
+void il2x_volatile_write_f64(il2x_f64* location, il2x_f64 value)
+{
+	__atomic_store(location, &value, __ATOMIC_RELEASE);
+}
+
+#else
+
+il2x_f32 il2x_volatile_read_f32(il2x_f32* location)
+{
+	il2x_f32 value = *(il2x_f32 volatile*)location;
+	il2x_atomic_memory_barrier();
+	return value;
+}
+
+il2x_f64 il2x_volatile_read_f64(il2x_f64* location)
+{
+	il2x_f64 value = *(il2x_f64 volatile*)location;
+	il2x_atomic_memory_barrier();
+	return value;
+}
+
+void il2x_volatile_write_f32(il2x_f32* location, il2x_f32 value)
+{
+	il2x_atomic_memory_barrier();
+	*(il2x_f32 volatile*)location = value;
+}
+
+void il2x_volatile_write_f64(il2x_f64* location, il2x_f64 value)
+{
+	il2x_atomic_memory_barrier();
+	*(il2x_f64 volatile*)location = value;
+}
+
+#endif
+#endif
+
+/* ---- spinning ---- */
+
+#if defined(IL2X_GNU_EXTENSIONS) && (defined(__i386__) || defined(__x86_64__))
+#define IL2X_ATOMIC_PAUSE() __builtin_ia32_pause()
+#elif defined(IL2X_GNU_EXTENSIONS) && (defined(__aarch64__) || (defined(__arm__) && defined(__ARM_ARCH) && __ARM_ARCH >= 7))
+#define IL2X_ATOMIC_PAUSE() __asm__ __volatile__("yield")
+#elif defined(IL2X_COMPILER_MSVC) && (defined(_M_IX86) || defined(_M_X64))
+#define IL2X_ATOMIC_PAUSE() _mm_pause()
+#elif defined(IL2X_COMPILER_MSVC) && (defined(_M_ARM) || defined(_M_ARM64))
+#define IL2X_ATOMIC_PAUSE() __yield()
+#else
+#define IL2X_ATOMIC_PAUSE() il2x_atomic_memory_barrier()
+#endif
+
+void il2x_atomic_spin(il2x_i32 iterations)
+{
+	il2x_i32 i;
+	for (i = 0; i < iterations; ++i) IL2X_ATOMIC_PAUSE();
+}

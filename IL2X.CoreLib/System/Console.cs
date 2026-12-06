@@ -1,4 +1,6 @@
 using IL2X.Runtime;
+using System.IO;
+using System.Text;
 
 namespace System
 {
@@ -11,6 +13,20 @@ namespace System
 	{
 		// A character that was read while looking for the end of a line, plus one; 0 when there is none.
 		private static int s_pendingInput;
+
+		// The writers are created when they are asked for, so programs that only call Write and WriteLine
+		// do not carry the TextWriter classes.
+		private static TextWriter? s_out;
+		private static TextWriter? s_error;
+
+		/// <summary>
+		/// A writer of the standard output stream.
+		/// Deviation from .NET: there are no SetOut and SetError; the writers always write to the streams of the process.
+		/// </summary>
+		public static TextWriter Out => s_out ??= new ConsoleWriter(false);
+
+		/// <summary>A writer of the standard error stream. It is not buffered.</summary>
+		public static TextWriter Error => s_error ??= new ConsoleWriter(true);
 
 		/// <summary>The next character of the standard input, or -1 at its end. Waits until input is available.</summary>
 		public static int Read()
@@ -115,5 +131,57 @@ namespace System
 		public static void WriteLine(float value) => WriteLine(value.ToString());
 		public static void WriteLine(double value) => WriteLine(value.ToString());
 		public static void WriteLine(object? value) => WriteLine(value?.ToString());
+
+		private sealed class ConsoleWriter : TextWriter
+		{
+			private readonly bool _error;
+
+			internal ConsoleWriter(bool error)
+			{
+				_error = error;
+			}
+
+			public override Encoding Encoding => Encoding.UTF8;
+
+			private void WriteChars(char* chars, int length)
+			{
+				if (length == 0) return;
+				if (_error) RuntimeNative.ConsoleWriteError(chars, length);
+				else RuntimeNative.ConsoleWrite(chars, length);
+			}
+
+			public override void Write(char value)
+			{
+				WriteChars(&value, 1);
+			}
+
+			public override void Write(char[] buffer, int index, int count)
+			{
+				if (buffer == null) throw new ArgumentNullException("buffer");
+				if (index < 0) throw new ArgumentOutOfRangeException("index", "Non-negative number required.");
+				if (count < 0 || buffer.Length - index < count) throw new ArgumentOutOfRangeException("count");
+				if (count == 0) return;
+				fixed (char* chars = &buffer[index])
+				{
+					WriteChars(chars, count);
+				}
+			}
+
+			public override void Write(string? value)
+			{
+				if (value == null || value.Length == 0) return;
+				fixed (char* chars = &value.GetRawStringData())
+				{
+					WriteChars(chars, value.Length);
+				}
+			}
+
+			public override void WriteLine(string? value)
+			{
+				// one call of the native runtime per line, so lines of different threads do not mix
+				if (_error) Write(value + "\n");
+				else Console.WriteLine(value);
+			}
+		}
 	}
 }

@@ -49,6 +49,12 @@ public sealed class CBuildRequest
 	/// <summary>The program starts threads: compilers that need to be told (POSIX threads) are.</summary>
 	public bool Threads { get; set; }
 
+	/// <summary>
+	/// Files the program reads at run time (large manifest resources): where the emitter wrote them, and their
+	/// path relative to the directory of the executable, where they are copied after a build.
+	/// </summary>
+	public List<(string Source, string RelativePath)> DataFiles { get; } = [];
+
 	public required string ObjectDirectory { get; init; }
 	public required string OutputDirectory { get; init; }
 	public CBuildConfiguration Configuration { get; init; } = CBuildConfiguration.Release;

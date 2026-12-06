@@ -5,8 +5,14 @@ namespace System.Threading
 	/// <summary>
 	/// Atomic operations on variables shared between threads, implemented by il2x_atomic.c.
 	///
-	/// Deviation from .NET: only int, uint, long, ulong, nint and references are supported (no smaller
-	/// integers, float or double).
+	/// Deviations from .NET:
+	/// - Exchange and CompareExchange have no overloads for the integers smaller than int (.NET 9), and their
+	///   generic forms throw NotSupportedException for value types that are not 4 or 8 bytes large. They do
+	///   not check what else .NET rejects: other value types of these sizes are exchanged as their bits, and
+	///   Nullable&lt;T&gt; must not be used.
+	/// - MemoryBarrierProcessWide is the barrier of the calling thread only: the runtime has no way of
+	///   interrupting the other threads. Code that pairs it with plain reads on other threads (instead of
+	///   volatile ones) is not safe here.
 	/// </summary>
 	public static unsafe class Interlocked
 	{
@@ -93,6 +99,113 @@ namespace System.Threading
 			fixed (nint* address = &location1) return (nint)RuntimeNative.AtomicCompareExchangePointer((void**)address, (void*)value, (void*)comparand);
 		}
 
+		public static nuint Exchange(ref nuint location1, nuint value)
+		{
+			fixed (nuint* address = &location1) return (nuint)RuntimeNative.AtomicExchangePointer((void**)address, (void*)value);
+		}
+
+		public static nuint CompareExchange(ref nuint location1, nuint value, nuint comparand)
+		{
+			fixed (nuint* address = &location1) return (nuint)RuntimeNative.AtomicCompareExchangePointer((void**)address, (void*)value, (void*)comparand);
+		}
+
+		// ---- floating point numbers: exchanged and compared as their bits, like in .NET ----
+		// (a variable that holds a NaN is only replaced when the comparand is the same NaN, and 0.0 is not -0.0)
+
+		public static float Exchange(ref float location1, float value)
+		{
+			int result;
+			fixed (float* address = &location1) result = RuntimeNative.AtomicExchange(ref *(int*)address, *(int*)&value);
+			return *(float*)&result;
+		}
+
+		public static double Exchange(ref double location1, double value)
+		{
+			long result;
+			fixed (double* address = &location1) result = RuntimeNative.AtomicExchange(ref *(long*)address, *(long*)&value);
+			return *(double*)&result;
+		}
+
+		public static float CompareExchange(ref float location1, float value, float comparand)
+		{
+			int result;
+			fixed (float* address = &location1) result = RuntimeNative.AtomicCompareExchange(ref *(int*)address, *(int*)&value, *(int*)&comparand);
+			return *(float*)&result;
+		}
+
+		public static double CompareExchange(ref double location1, double value, double comparand)
+		{
+			long result;
+			fixed (double* address = &location1) result = RuntimeNative.AtomicCompareExchange(ref *(long*)address, *(long*)&value, *(long*)&comparand);
+			return *(double*)&result;
+		}
+
+		// ---- bitwise operations: they return what the variable held before ----
+
+		public static int And(ref int location1, int value)
+		{
+			int current = location1;
+			while (true)
+			{
+				int previous = RuntimeNative.AtomicCompareExchange(ref location1, current & value, current);
+				if (previous == current) return previous;
+				current = previous;
+			}
+		}
+
+		public static int Or(ref int location1, int value)
+		{
+			int current = location1;
+			while (true)
+			{
+				int previous = RuntimeNative.AtomicCompareExchange(ref location1, current | value, current);
+				if (previous == current) return previous;
+				current = previous;
+			}
+		}
+
+		public static long And(ref long location1, long value)
+		{
+			long current = Read(ref location1);
+			while (true)
+			{
+				long previous = RuntimeNative.AtomicCompareExchange(ref location1, current & value, current);
+				if (previous == current) return previous;
+				current = previous;
+			}
+		}
+
+		public static long Or(ref long location1, long value)
+		{
+			long current = Read(ref location1);
+			while (true)
+			{
+				long previous = RuntimeNative.AtomicCompareExchange(ref location1, current | value, current);
+				if (previous == current) return previous;
+				current = previous;
+			}
+		}
+
+		public static uint And(ref uint location1, uint value)
+		{
+			fixed (uint* address = &location1) return (uint)And(ref *(int*)address, (int)value);
+		}
+
+		public static uint Or(ref uint location1, uint value)
+		{
+			fixed (uint* address = &location1) return (uint)Or(ref *(int*)address, (int)value);
+		}
+
+		public static ulong And(ref ulong location1, ulong value)
+		{
+			fixed (ulong* address = &location1) return (ulong)And(ref *(long*)address, (long)value);
+		}
+
+		public static ulong Or(ref ulong location1, ulong value)
+		{
+			fixed (ulong* address = &location1) return (ulong)Or(ref *(long*)address, (long)value);
+		}
+
 		// ---- references ----
 
 		public static object? Exchange(ref object? location1, object? value) => RuntimeNative.AtomicExchangeObject(ref location1, value);
@@ -101,23 +214,62 @@ namespace System.Threading
 
 #pragma warning disable CS8500 // pointers to references: objects never move and a reference is one pointer, whatever its type
 
-		public static T Exchange<T>(ref T location1, T value) where T : class?
+		/// <summary>
+		/// Stores value in the variable and returns what it held before. T is a reference type or, like in
+		/// .NET 9, a value type of 4 or 8 bytes without references (int, an enum, a struct of two floats, ...).
+		/// </summary>
+		public static T Exchange<T>(ref T location1, T value)
 		{
 			T result = default!;
 			fixed (T* address = &location1)
 			{
-				// stored through a pointer so the result needs no cast back to T, which would be checked at run time
-				*(object?*)&result = RuntimeNative.AtomicExchangeObject(ref *(object?*)address, value);
+				// which branch is taken is known when the method is compiled for a T
+				if (default(T) == null)
+				{
+					// stored through a pointer so the result needs no cast back to T, which would be checked at run time
+					*(object?*)&result = RuntimeNative.AtomicExchangeObject(ref *(object?*)address, *(object?*)&value);
+				}
+				else if (sizeof(T) == sizeof(int))
+				{
+					*(int*)&result = RuntimeNative.AtomicExchange(ref *(int*)address, *(int*)&value);
+				}
+				else if (sizeof(T) == sizeof(long))
+				{
+					*(long*)&result = RuntimeNative.AtomicExchange(ref *(long*)address, *(long*)&value);
+				}
+				else
+				{
+					throw new NotSupportedException("The specified type must be a reference type, a primitive type, or an enum type.");
+				}
 			}
 			return result;
 		}
 
-		public static T CompareExchange<T>(ref T location1, T value, T comparand) where T : class?
+		/// <summary>
+		/// Stores value in the variable when it holds comparand; references are compared by identity and values
+		/// by their bits. Returns what the variable held before. For the types see <see cref="Exchange{T}(ref T, T)"/>.
+		/// </summary>
+		public static T CompareExchange<T>(ref T location1, T value, T comparand)
 		{
 			T result = default!;
 			fixed (T* address = &location1)
 			{
-				*(object?*)&result = RuntimeNative.AtomicCompareExchangeObject(ref *(object?*)address, value, comparand);
+				if (default(T) == null)
+				{
+					*(object?*)&result = RuntimeNative.AtomicCompareExchangeObject(ref *(object?*)address, *(object?*)&value, *(object?*)&comparand);
+				}
+				else if (sizeof(T) == sizeof(int))
+				{
+					*(int*)&result = RuntimeNative.AtomicCompareExchange(ref *(int*)address, *(int*)&value, *(int*)&comparand);
+				}
+				else if (sizeof(T) == sizeof(long))
+				{
+					*(long*)&result = RuntimeNative.AtomicCompareExchange(ref *(long*)address, *(long*)&value, *(long*)&comparand);
+				}
+				else
+				{
+					throw new NotSupportedException("The specified type must be a reference type, a primitive type, or an enum type.");
+				}
 			}
 			return result;
 		}
@@ -126,5 +278,8 @@ namespace System.Threading
 
 		/// <summary>Makes the processor finish pending reads and writes of memory in program order.</summary>
 		public static void MemoryBarrier() => RuntimeNative.AtomicMemoryBarrier();
+
+		/// <summary>The same as <see cref="MemoryBarrier"/>; see the deviations of the class.</summary>
+		public static void MemoryBarrierProcessWide() => RuntimeNative.AtomicMemoryBarrier();
 	}
 }

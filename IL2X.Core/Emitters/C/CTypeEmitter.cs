@@ -78,12 +78,18 @@ internal sealed class CTypeEmitter
 			if (CEmitState.HasFunction(method))
 			{
 				declarations.Append(state.Prototype(method)).Append(";\n");
+
+				// the entry a delegate calls an instance method of the value type through
+				if (method.NeedsUnboxingEntry) declarations.Append(UnboxThunkPrototype(method)).Append(";\n");
 			}
 			else if (!method.IsAbstract && method.GetNativeExtern(NativeTarget.C) == null && method.IntrinsicName == null)
 			{
 				state.Diagnostics.Error("The method has no body and is not mapped to a C function with [NativeExtern]", method.FullName);
 			}
 		}
+
+		var dispatchers = state.Program.GenericVirtualCalls.Where(method => method.DeclaringType == type).ToList();
+		foreach (var method in dispatchers) declarations.Append(state.DispatcherPrototype(method)).Append(";\n");
 		unit.Declarations = declarations.ToString();
 
 		// ---- code ----
@@ -94,7 +100,17 @@ internal sealed class CTypeEmitter
 
 		foreach (var field in staticFields)
 		{
-			code.Append(names.CType(field.FieldType)).Append(' ').Append(names.StaticField(field)).Append(";\n");
+			code.Append(names.CType(field.FieldType)).Append(' ').Append(names.StaticField(field));
+
+			// constant data the C# compiler keeps in a field (array and stackalloc initializers, ReadOnlySpan<byte> literals)
+			if (field.InitialValue is { } data && names.IsDataBlock(field.FieldType, data.Length))
+			{
+				// the bytes are the first member of the union of the struct
+				code.Append(" =\n{{{\n");
+				AppendBytes(code, data);
+				code.Append("}}}");
+			}
+			code.Append(";\n");
 		}
 		if (staticConstructor != null)
 		{
@@ -108,10 +124,17 @@ internal sealed class CTypeEmitter
 				.Append(names.StaticInitFlag(type)).Append(", ").Append(names.Method(staticConstructor)).Append(");\n}\n");
 		}
 
+		var emittedThunks = new HashSet<ResolvedMethod>();
 		if (type.RequiresRuntimeType)
 		{
 			Separate(code);
-			EmitRuntimeType(type, code);
+			EmitRuntimeType(type, code, emittedThunks);
+		}
+		foreach (var method in methods)
+		{
+			if (!method.NeedsUnboxingEntry || !CEmitState.HasFunction(method) || !emittedThunks.Add(method)) continue;
+			Separate(code);
+			EmitUnboxThunk(method, code);
 		}
 		if (type.IsBoxed)
 		{
@@ -140,6 +163,12 @@ internal sealed class CTypeEmitter
 			code.Append(function);
 		}
 
+		foreach (var method in dispatchers)
+		{
+			Separate(code);
+			EmitGenericVirtualDispatcher(method, code);
+		}
+
 		unit.Code = code.ToString();
 		unit.CodeUsesStrings = state.UsesStrings;
 		names.Uses = null;
@@ -152,17 +181,23 @@ internal sealed class CTypeEmitter
 		if (code.Length != 0) code.Append('\n');
 	}
 
-	private static string Comment(string text) => text.Replace("*/", "* /");
+	public static string Comment(string text) => text.Replace("*/", "* /");
 
 	// ---- struct ----
 
 	private void EmitStruct(ResolvedType type, string name, CUnit unit, StringBuilder output)
 	{
-		// the C# compiler gives structs without fields an explicit size of 1; those are emitted with a placeholder member
-		bool emptyStruct = type.Definition is { ClassSize: 1 } && !type.InstanceFields.Any();
-		if (type.HasExplicitLayout || (type.Definition is { HasLayoutInfo: true, ClassSize: > 0 } && !emptyStruct))
+		if (type.Kind == ResolvedTypeKind.Class && type.HasExplicitLayout)
 		{
-			state.Diagnostics.Error("Types with explicit layout or explicit size (including fixed size buffers) are not supported yet", type.FullName);
+			// Deviation from .NET: the fields are laid out one after the other. Only matters to code that relies on fields overlapping.
+			state.Diagnostics.Warning("Explicit layout of classes is not supported; the fields do not overlap", type.FullName);
+		}
+
+		var layout = names.Layout(type);
+		if (layout != null)
+		{
+			EmitLayoutStruct(type, name, layout, unit, output);
+			return;
 		}
 
 		output.Append("/* ").Append(Comment(type.FullName)).Append(" */\n");
@@ -181,7 +216,7 @@ internal sealed class CTypeEmitter
 		foreach (var field in type.InstanceFields)
 		{
 			if (field.FieldType.Kind == ResolvedTypeKind.Struct) unit.StructDependencies.Add(field.FieldType);
-			output.Append('\t').Append(names.CType(field.FieldType)).Append(' ').Append(names.Field(field)).Append(";\n");
+			output.Append('\t').Append(names.CType(field.FieldType)).Append(' ').Append(names.FieldMember(field)).Append(";\n");
 			empty = false;
 		}
 
@@ -190,13 +225,101 @@ internal sealed class CTypeEmitter
 		output.Append("};\n");
 	}
 
+	/// <summary>The longest string literal every C89 compiler has to accept (translation limits of the standard).</summary>
+	private const int MaxStringLiteralLength = 509;
+
+	public static void AppendBytes(StringBuilder output, byte[] data)
+	{
+		for (int i = 0; i != data.Length; ++i)
+		{
+			if (i % 32 == 0) output.Append('\t');
+			output.Append(data[i].ToString(System.Globalization.CultureInfo.InvariantCulture));
+			if (i + 1 != data.Length) output.Append(i % 32 == 31 ? ",\n" : ", ");
+		}
+		output.Append('\n');
+	}
+
+	/// <summary>A struct with [StructLayout] information (explicit offsets, size or packing) or a fixed size buffer; see <see cref="CStructLayout"/>.</summary>
+	private void EmitLayoutStruct(ResolvedType type, string name, CStructLayout layout, CUnit unit, StringBuilder output)
+	{
+		foreach (var field in type.InstanceFields)
+		{
+			if (field.FieldType.Kind == ResolvedTypeKind.Struct) unit.StructDependencies.Add(field.FieldType);
+		}
+		string Declaration(ResolvedField field) => names.CType(field.FieldType) + " " + names.FieldMember(field) + ";\n";
+
+		output.Append("/* ").Append(Comment(type.FullName)).Append(" */\n");
+
+		if (!layout.UsesUnion)
+		{
+			// only packed
+			output.Append("#pragma pack(push, ").Append(layout.Pack).Append(")\n");
+			output.Append("struct ").Append(name).Append("\n{\n");
+			foreach (var field in type.InstanceFields) output.Append('\t').Append(Declaration(field));
+			output.Append("};\n#pragma pack(pop)\n");
+			return;
+		}
+
+		if (!layout.IsExplicit)
+		{
+			// the fields in order, in a union with as many bytes as the size the struct was given
+			if (layout.Pack != 0) output.Append("#pragma pack(push, ").Append(layout.Pack).Append(")\n");
+			output.Append("struct ").Append(name).Append("\n{\n\tunion\n\t{\n");
+			output.Append("\t\til2x_u8 ").Append(CStructLayout.Size).Append('[').Append(layout.ExplicitSize).Append("];\n");
+			if (type.InstanceFields.Any())
+			{
+				output.Append("\t\tstruct\n\t\t{\n");
+				foreach (var field in type.InstanceFields) output.Append("\t\t\t").Append(Declaration(field));
+				output.Append("\t\t} ").Append(CStructLayout.Fields).Append(";\n");
+			}
+			output.Append("\t} ").Append(CStructLayout.Union).Append(";\n};\n");
+			if (layout.Pack != 0) output.Append("#pragma pack(pop)\n");
+			return;
+		}
+
+		// explicit offsets: a struct per field that starts with as many bytes as its offset
+		foreach (var member in layout.Members)
+		{
+			if (member.Wrapper == null) continue;
+			if (member.Packed) output.Append("#pragma pack(push, 1)\n");
+			output.Append("struct ").Append(name).Append("__").Append(member.Wrapper).Append(" { il2x_u8 ").Append(CStructLayout.Padding).Append('[')
+				.Append(member.Offset).Append("]; ").Append(Declaration(member.Field).TrimEnd('\n')).Append(" };\n");
+			if (member.Packed) output.Append("#pragma pack(pop)\n");
+		}
+
+		output.Append("struct ").Append(name).Append("\n{\n\tunion\n\t{\n");
+		if (layout.ExplicitSize != 0) output.Append("\t\til2x_u8 ").Append(CStructLayout.Size).Append('[').Append(layout.ExplicitSize).Append("];\n");
+
+		// a block of constant data (the C# compiler declares those without fields) is aligned like the elements it holds
+		if (layout.Members.Count == 0 && type.Definition is { HasLayoutInfo: true } definition)
+		{
+			string? aligned = definition.PackingSize switch { 2 => "il2x_i16", 4 => "il2x_i32", 8 => "il2x_i64", _ => null };
+			if (aligned != null) output.Append("\t\t").Append(aligned).Append(" il2x_align;\n");
+		}
+		foreach (var member in layout.Members)
+		{
+			if (member.Wrapper == null)
+			{
+				output.Append("\t\t").Append(Declaration(member.Field));
+				continue;
+			}
+			output.Append("\t\tstruct ").Append(name).Append("__").Append(member.Wrapper).Append(' ').Append(member.Wrapper).Append("; /* offset ")
+				.Append(member.Offset).Append(" */\n");
+
+			// a packed struct has no alignment of its own
+			if (member.Packed) output.Append("\t\t").Append(names.CType(member.Field.FieldType)).Append(' ').Append(member.Alignment).Append(";\n");
+		}
+		if (layout.Members.Count == 0 && layout.ExplicitSize == 0) output.Append("\t\til2x_u8 il2x_empty;\n");
+		output.Append("\t} ").Append(CStructLayout.Union).Append(";\n};\n");
+	}
+
 	// ---- runtime type description ----
 
 	/// <summary>
 	/// Emits the il2x_type constant of a type together with its virtual table, interface maps and the thunks
 	/// they need. Also used for array types.
 	/// </summary>
-	public void EmitRuntimeType(ResolvedType type, StringBuilder output)
+	public void EmitRuntimeType(ResolvedType type, StringBuilder output, HashSet<ResolvedMethod>? emittedThunks = null)
 	{
 		string name = names.Type(type);
 		var thunks = new List<ResolvedMethod>();
@@ -249,30 +372,226 @@ internal sealed class CTypeEmitter
 			}
 		}
 
-		foreach (var method in thunks) EmitUnboxThunk(method, output);
+		foreach (var method in thunks)
+		{
+			EmitUnboxThunk(method, output);
+			emittedThunks?.Add(method);
+		}
 		output.Append(tables);
+		string info = EmitTypeInfo(type, name, output);
 
 		string size = "0";
 		if (type.IsArray) size = "(il2x_u32)sizeof(il2x_array_header)";
 		else if (type.IsValueType) size = "(il2x_u32)sizeof(" + names.Boxed(type) + ")";
 		else if (type.Kind == ResolvedTypeKind.Class && !CNames.IsStaticClass(type)) size = "(il2x_u32)sizeof(" + names.StructName(type) + ")";
 
+		// the size of an array type is where the elements start: behind the lengths of the dimensions in a multi-dimensional array
+		if (type.IsMultiDimArray) size = "(il2x_u32)IL2X_MDARRAY_DATA_OFFSET(" + type.ArrayRank + ")";
+
 		var flags = new List<string>();
 		if (!type.IsInterface && !type.InstanceContainsReferences) flags.Add("IL2X_TYPE_NO_REFERENCES");
 		if (type.IsValueType) flags.Add("IL2X_TYPE_VALUE_TYPE");
 		if (type.IsInterface) flags.Add("IL2X_TYPE_INTERFACE");
 		if (type.IsArray) flags.Add("IL2X_TYPE_ARRAY");
+		if (type.IsMultiDimArray) flags.Add("IL2X_TYPE_ARRAY_RANK(" + type.ArrayRank + ")");
+		if (type.Kind == ResolvedTypeKind.Enum) flags.Add("IL2X_TYPE_ENUM");
+		if (type.IsAbstract && !type.IsInterface) flags.Add("IL2X_TYPE_ABSTRACT");
+		if (type.GenericArguments.Count != 0 && !type.IsArray) flags.Add("IL2X_TYPE_GENERIC");
+		if (IsPrimitive(type)) flags.Add("IL2X_TYPE_PRIMITIVE");
+
+		// which assembly defined the type, for programs that ask (System.Type.Assembly)
+		int assembly = state.AssemblyIndex(type);
+		if (assembly != 0) flags.Add("((il2x_u32)" + assembly.ToString(System.Globalization.CultureInfo.InvariantCulture) + " << IL2X_TYPE_ASSEMBLY_SHIFT)");
+
+		string typeName = "0";
+		if (!state.Target.StripTypeNames)
+		{
+			typeName = CEmitState.StringLiteral(type.FullName);
+			if (typeName.Length - 2 > MaxStringLiteralLength)
+			{
+				// the names of deeply nested generic instances: written as an array of characters instead
+				typeName = name + "__name";
+				output.Append("static const char ").Append(typeName).Append("[] =\n{\n");
+				AppendBytes(output, Encoding.UTF8.GetBytes(type.FullName + "\0"));
+				output.Append("};\n\n");
+			}
+		}
 
 		output.Append("const il2x_type ").Append(names.TypeInfo(type)).Append(" =\n{\n");
 		output.Append('\t').Append(TypeInfoReference(type.BaseType)).Append(", /* base type */\n");
 		output.Append('\t').Append(type.IsArray ? TypeInfoReference(type.ElementType) : "0").Append(", /* element type */\n");
-		output.Append('\t').Append(state.Target.StripTypeNames ? "0" : CEmitState.StringLiteral(type.FullName)).Append(",\n");
+		output.Append('\t').Append(typeName).Append(",\n");
 		output.Append('\t').Append(size).Append(", /* size */\n");
 		output.Append('\t').Append(type.IsArray ? "(il2x_u32)sizeof(" + names.CType(type.ElementType!) + ")" : "0").Append(", /* element size */\n");
 		output.Append('\t').Append(flags.Count == 0 ? "0" : string.Join(" | ", flags)).Append(",\n");
 		output.Append('\t').Append(interfaceCount).Append(",\n");
 		output.Append('\t').Append(interfaces).Append(",\n");
-		output.Append('\t').Append(vtable).Append("\n};\n");
+		output.Append('\t').Append(vtable).Append(",\n");
+		output.Append('\t').Append(info).Append(" /* reflection */\n};\n");
+	}
+
+	/// <summary>
+	/// What System.Type and System.Enum need beyond the runtime type description: the size of a value, the
+	/// members of an enum, the GUID. Only programs that create System.Type objects carry it.
+	/// Returns the expression for the info member of il2x_type.
+	/// </summary>
+	private string EmitTypeInfo(ResolvedType type, string name, StringBuilder output)
+	{
+		if (!state.UsesReflection || type.Definition == null) return "0";
+
+		bool isEnum = type.Kind == ResolvedTypeKind.Enum;
+		string? guid = null;
+		bool flagsEnum = false;
+		foreach (var attribute in type.Definition.CustomAttributes)
+		{
+			string attributeName = attribute.AttributeType.FullName;
+			if (attributeName == "System.Runtime.InteropServices.GuidAttribute" && attribute.ConstructorArguments.Count == 1) guid = attribute.ConstructorArguments[0].Value as string;
+			else if (attributeName == "System.FlagsAttribute") flagsEnum = true;
+		}
+		// the function that makes a delegate of this type from a native function, where the program looks for it
+		var delegateFactory = type.NativeDelegateFactory is { IsReachable: true } factory && CEmitState.HasFunction(factory) ? factory : null;
+		bool hasFields = state.ListsFields && (type.Fields.Count != 0 || isEnum);
+		if (!type.IsValueType && guid == null && delegateFactory == null && !hasFields) return "0";
+
+		// the fields the type declares, for programs that list them
+		string fields = "0";
+		int fieldCount = hasFields ? type.Fields.Count : 0;
+		if (hasFields)
+		{
+			fields = name + "__fields";
+			output.Append("static const il2x_field ").Append(fields).Append("[] =\n{\n");
+			if (isEnum)
+			{
+				// the value of an enum is its one instance field; it is not a field of the C type
+				var underlying = type.ElementType!;
+				output.Append("\t{ ").Append(state.Target.StripTypeNames ? "0" : "\"value__\"").Append(", ")
+					.Append(underlying.RequiresRuntimeType ? "&" + names.TypeInfo(underlying) : "0").Append(", IL2X_FIELD_PUBLIC }").Append(type.Fields.Count != 0 ? ",\n" : "\n");
+				++fieldCount;
+			}
+			for (int i = 0; i != type.Fields.Count; ++i)
+			{
+				var field = type.Fields[i];
+				var definition = field.Definition;
+
+				// types without a runtime description (pointers, and what the analysis did not get to) have no entry
+				ResolvedType? fieldType = null;
+				try
+				{
+					fieldType = field.FieldType;
+				}
+				catch (CompilationException)
+				{
+				}
+				if (fieldType != null && (!fieldType.RequiresRuntimeType || fieldType.IsPointerLike)) fieldType = null;
+
+				var fieldFlags = new List<string>();
+				if (definition.IsPublic) fieldFlags.Add("IL2X_FIELD_PUBLIC");
+				if (definition.IsPrivate) fieldFlags.Add("IL2X_FIELD_PRIVATE");
+				if (definition.IsInitOnly) fieldFlags.Add("IL2X_FIELD_INITONLY");
+				if (definition.IsStatic) fieldFlags.Add("IL2X_FIELD_STATIC");
+				if (definition.IsLiteral) fieldFlags.Add("IL2X_FIELD_LITERAL");
+
+				output.Append("\t{ ").Append(state.Target.StripTypeNames ? "0" : CEmitState.StringLiteral(field.Name)).Append(", ")
+					.Append(fieldType != null ? "&" + names.TypeInfo(fieldType) : "0").Append(", ")
+					.Append(fieldFlags.Count == 0 ? "0" : string.Join(" | ", fieldFlags)).Append(i + 1 != type.Fields.Count ? " },\n" : " }\n");
+			}
+			output.Append("};\n\n");
+		}
+
+		string enumNames = "0", enumValues = "0";
+		int enumCount = 0;
+		if (isEnum && !state.Target.StripTypeNames)
+		{
+			var members = type.Definition.Fields.Where(field => field.IsStatic && field.IsLiteral && field.HasConstant).ToList();
+			enumCount = members.Count;
+			if (enumCount != 0)
+			{
+				enumNames = name + "__enum_names";
+				enumValues = name + "__enum_values";
+				output.Append("static const char* const ").Append(enumNames).Append("[] = { ")
+					.Append(string.Join(", ", members.Select(member => CEmitState.StringLiteral(member.Name)))).Append(" };\n");
+				output.Append("static const il2x_i64 ").Append(enumValues).Append("[] = { ")
+					.Append(string.Join(", ", members.Select(member => CEmitState.Int64Literal(EnumValue(member.Constant))))).Append(" };\n\n");
+			}
+		}
+
+		string infoName = name + "__info";
+		output.Append("static const il2x_type_info ").Append(infoName).Append(" =\n{\n");
+		output.Append('\t').Append(type.IsValueType ? "(il2x_u32)sizeof(" + names.CType(type) + ")" : "0").Append(", /* value size */\n");
+		output.Append('\t').Append(type.IsValueType ? "(il2x_u32)offsetof(" + names.Boxed(type) + ", value)" : "0").Append(", /* value offset */\n");
+		string enumFlags = (flagsEnum ? "IL2X_ENUM_FLAGS" : "0") + (isEnum && IsUnsignedInteger(type.ElementType!) ? " | IL2X_ENUM_UNSIGNED" : "");
+		output.Append('\t').Append(enumCount).Append(", ").Append(enumNames).Append(", ").Append(enumValues).Append(", ").Append(enumFlags).Append(", /* enum members */\n");
+		output.Append('\t').Append(guid != null ? CEmitState.StringLiteral(guid) : "0").Append(", /* GUID */\n");
+		output.Append('\t').Append(delegateFactory != null ? "(il2x_fnptr)" + names.Method(delegateFactory) : "0").Append(", /* delegate factory */\n");
+		output.Append('\t').Append(fieldCount.ToString(System.Globalization.CultureInfo.InvariantCulture)).Append(", ").Append(fields).Append(" /* fields */\n};\n\n");
+		return "&" + infoName;
+	}
+
+	/// <summary>What System.Type.IsPrimitive says.</summary>
+	private static bool IsPrimitive(ResolvedType type) => type.Kind is ResolvedTypeKind.Boolean or ResolvedTypeKind.Char
+		or ResolvedTypeKind.SByte or ResolvedTypeKind.Byte or ResolvedTypeKind.Int16 or ResolvedTypeKind.UInt16
+		or ResolvedTypeKind.Int32 or ResolvedTypeKind.UInt32 or ResolvedTypeKind.Int64 or ResolvedTypeKind.UInt64
+		or ResolvedTypeKind.IntPtr or ResolvedTypeKind.UIntPtr or ResolvedTypeKind.Single or ResolvedTypeKind.Double;
+
+	private static bool IsUnsignedInteger(ResolvedType type) => type.Kind is ResolvedTypeKind.Boolean or ResolvedTypeKind.Char or ResolvedTypeKind.Byte
+		or ResolvedTypeKind.UInt16 or ResolvedTypeKind.UInt32 or ResolvedTypeKind.UInt64 or ResolvedTypeKind.UIntPtr;
+
+	/// <summary>The value of an enum member as the runtime keeps it: sign extended, or zero extended for unsigned types.</summary>
+	private static long EnumValue(object constant) => constant switch
+	{
+		ulong value => unchecked((long)value),
+		uint value => value,
+		ushort value => value,
+		byte value => value,
+		char value => value,
+		bool value => value ? 1 : 0,
+		_ => Convert.ToInt64(constant, System.Globalization.CultureInfo.InvariantCulture)
+	};
+
+	/// <summary>
+	/// The function a generic virtual method is called through: compares the type of the receiver with every
+	/// instantiated type the receiver can be and calls the implementation of that type. (Tables cannot have a
+	/// slot per instantiation of a generic method; the whole program is known, so the set of types is closed.)
+	/// </summary>
+	private void EmitGenericVirtualDispatcher(ResolvedMethod declaration, StringBuilder output)
+	{
+		// implementation -> the types that run it
+		var targets = new List<(ResolvedMethod Implementation, List<ResolvedType> Types)>();
+		foreach (var candidate in state.Program.UsedTypes)
+		{
+			if (!candidate.IsConstructed || !candidate.IsAssignableTo(declaration.DeclaringType)) continue;
+			var implementation = candidate.FindGenericVirtualImplementation(declaration);
+			if (implementation == null || !implementation.IsReachable || !CEmitState.HasFunction(implementation)) continue;
+
+			var entry = targets.FirstOrDefault(target => target.Implementation == implementation);
+			if (entry.Implementation == null) targets.Add(entry = (implementation, []));
+			entry.Types.Add(candidate);
+		}
+
+		bool returnsValue = declaration.ReturnType.Kind != ResolvedTypeKind.Void;
+		if (declaration.ReturnType.Kind == ResolvedTypeKind.Struct) names.Uses?.Add(declaration.ReturnType);
+		string arguments = string.Concat(Enumerable.Range(0, declaration.ParameterTypes.Count).Select(i => ", p" + i));
+
+		output.Append("/* ").Append(Comment(declaration.FullName)).Append(": dispatch on the type of the receiver */\n");
+		output.Append(state.DispatcherPrototype(declaration)).Append("\n{\n");
+		output.Append("\tconst il2x_type* type;\n");
+		output.Append("\tif (self == 0) il2x_throw_null_reference();\n");
+		output.Append("\ttype = self->type;\n");
+
+		foreach (var (implementation, implementingTypes) in targets)
+		{
+			string receiver = implementation.DeclaringType.IsValueType
+				? "&((" + names.Boxed(implementation.DeclaringType) + "*)self)->value"
+				: "(" + names.CType(implementation.ThisType!) + ")self";
+			string call = names.Method(implementation) + "(" + receiver + arguments + ")";
+
+			output.Append("\tif (").Append(string.Join(" || ", implementingTypes.Select(candidate => "type == &" + names.TypeInfo(candidate)))).Append(")\n");
+			if (returnsValue) output.Append("\t\treturn ").Append(call).Append(";\n");
+			else output.Append("\t{\n\t\t").Append(call).Append(";\n\t\treturn;\n\t}\n");
+		}
+
+		// not reached: every type the receiver can be is listed above
+		output.Append("\til2x_throw_invalid_cast();\n}\n");
 	}
 
 	private string TypeInfoReference(ResolvedType? type)
@@ -297,12 +616,22 @@ internal sealed class CTypeEmitter
 	/// Methods of value types take the address of the value. Tables are called with the boxed object,
 	/// so they point at a thunk that passes the address of the value inside the box.
 	/// </summary>
+	private string UnboxThunkPrototype(ResolvedMethod method)
+	{
+		var builder = new StringBuilder();
+		builder.Append(names.CType(method.ReturnType)).Append(' ').Append(names.UnboxThunk(method)).Append("(il2x_object* self");
+		for (int i = 0; i != method.ParameterTypes.Count; ++i) builder.Append(", ").Append(names.CType(method.ParameterTypes[i])).Append(" p").Append(i);
+		return builder.Append(')').ToString();
+	}
+
 	private void EmitUnboxThunk(ResolvedMethod method, StringBuilder output)
 	{
 		var valueType = method.DeclaringType;
-		output.Append("static ").Append(names.CType(method.ReturnType)).Append(' ').Append(names.UnboxThunk(method)).Append("(il2x_object* self");
-		for (int i = 0; i != method.ParameterTypes.Count; ++i) output.Append(", ").Append(names.CType(method.ParameterTypes[i])).Append(" p").Append(i);
-		output.Append(")\n{\n\t");
+
+		// thunks only tables refer to stay private to the file; one a delegate is created from is declared in the header
+		if (!method.NeedsUnboxingEntry) output.Append("static ");
+		output.Append(UnboxThunkPrototype(method));
+		output.Append("\n{\n\t");
 		if (method.ReturnType.Kind != ResolvedTypeKind.Void) output.Append("return ");
 		output.Append(names.Method(method)).Append("(&((").Append(names.Boxed(valueType)).Append("*)self)->value");
 		for (int i = 0; i != method.ParameterTypes.Count; ++i) output.Append(", p").Append(i);
@@ -343,6 +672,21 @@ internal sealed class CTypeEmitter
 			string function = "instance->" + names.Field(functionField);
 			string target = "instance->" + names.Field(targetField);
 			string result = method.ReturnType.Kind == ResolvedTypeKind.Void ? "" : "return ";
+
+			// a combined delegate calls the delegates of its list in order; the result is that of the last one
+			if (types.Delegate.FindField("_invocationList") is { } listField)
+			{
+				string self = names.CType(delegateType);
+				string item = "(" + self + ")IL2X_ARRAY_DATA(il2x_object*, list)[i]";
+				string rest = arguments.Length == 0 ? "" : ", " + arguments;
+				output.Append("\tif (instance->").Append(names.Field(listField)).Append(" != 0)\n\t{\n");
+				output.Append("\t\til2x_array* list = (il2x_array*)instance->").Append(names.Field(listField)).Append(";\n");
+				output.Append("\t\til2x_i32 last = list->length - 1;\n\t\til2x_i32 i;\n");
+				output.Append("\t\tfor (i = 0; i < last; ++i) ").Append(names.Method(method)).Append('(').Append(item).Append(rest).Append(");\n");
+				output.Append("\t\t").Append(result).Append(names.Method(method)).Append('(').Append(item).Append(rest).Append(");\n");
+				if (result.Length == 0) output.Append("\t\treturn;\n");
+				output.Append("\t}\n");
+			}
 
 			output.Append("\tif (").Append(target).Append(" != 0) ").Append(result).Append("((").Append(withTarget).Append(')').Append(function).Append(")(")
 				.Append(target).Append(arguments.Length == 0 ? "" : ", " + arguments).Append(");\n");

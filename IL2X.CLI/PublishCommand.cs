@@ -23,6 +23,8 @@ internal static class PublishCommand
 		  --no-stack-nulling           Never zero locals, whatever the assemblies ask for.
 		  --no-inline                  Do not copy small and AggressiveInlining methods into their callers.
 		  --no-optimize                Skip the IL optimizer (for debugging the compiler).
+		  --strict                     Code IL2X cannot compile is an error. By default such a place throws
+		                               NotSupportedException when it is reached and is listed as a warning.
 		  -v, --verbose                Print warnings, including those of the C compilers.
 
 		Targets:
@@ -52,6 +54,10 @@ internal static class PublishCommand
 		  --ide <vs>                   Also generate IDE projects: vs (Visual Studio solution and project).
 		  --strip-type-names           Leave type names out of the binary.
 		  --max-identifier-length <n>  Limit the length of generated identifiers.
+		  --embed-resources <limit>    Manifest resources up to this many bytes become part of the executable; larger
+		                               ones are written to the directory <name>.resources next to it, which has to be
+		                               shipped with the executable (default: 1048576). 'all' embeds every resource,
+		                               'none' no resource. Only programs that read manifest resources carry them.
 		  --define <NAME[=VALUE]>      Preprocessor definition. Repeatable.
 		  --include-dir <dir>          Include directory for native headers. Repeatable.
 		  --source <file.c>            Additional C source to compile and link. Repeatable.
@@ -66,6 +72,7 @@ internal static class PublishCommand
 		string? coreLib = null;
 		string? thirdParty = null;
 		bool verbose = false;
+		bool strict = false;
 		var referencePaths = new List<string>();
 		var optimization = new OptimizationDescription();
 		var targets = new List<CTargetDescription>();
@@ -91,6 +98,7 @@ internal static class PublishCommand
 				case "--reference-path": referencePaths.Add(reader.Value(option)); break;
 				case "--3rdparty": thirdParty = reader.Value(option); break;
 				case "-v" or "--verbose": verbose = true; break;
+				case "--strict": strict = true; break;
 
 				case "--target":
 				{
@@ -112,6 +120,15 @@ internal static class PublishCommand
 				case "--configuration": Target().Configuration = CommandLine.ParseConfiguration(reader.Value(option)); break;
 				case "--single-file": Target().SingleFile = true; break;
 				case "--strip-type-names": Target().StripTypeNames = true; break;
+				case "--embed-resources":
+				{
+					string value = reader.Value(option);
+					if (value.Equals("all", StringComparison.OrdinalIgnoreCase)) Target().MaxEmbeddedResourceSize = -1;
+					else if (value.Equals("none", StringComparison.OrdinalIgnoreCase)) Target().MaxEmbeddedResourceSize = 0;
+					else if (long.TryParse(value, out long limit) && limit >= 0) Target().MaxEmbeddedResourceSize = limit;
+					else throw new UsageException($"'{value}' is not a valid resource size limit (expected a number of bytes, all or none)");
+					break;
+				}
 				case "--define": Target().Defines.Add(reader.Value(option)); break;
 				case "--include-dir": Target().IncludeDirectories.Add(reader.Value(option)); break;
 				case "--source": Target().AdditionalSourceFiles.Add(reader.Value(option)); break;
@@ -184,6 +201,7 @@ internal static class PublishCommand
 			ThirdPartyDirectory = thirdParty
 		};
 		description.ReferenceSearchPaths.AddRange(referencePaths);
+		description.TreatUnsupportedCodeAsError = strict;
 		description.Optimization.OptimizeIL = optimization.OptimizeIL;
 		description.Optimization.InlineMethods = optimization.InlineMethods;
 		description.Optimization.RemoveBoundsChecks = optimization.RemoveBoundsChecks;

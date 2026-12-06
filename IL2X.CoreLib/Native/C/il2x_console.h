@@ -15,6 +15,9 @@ void il2x_console_write(const il2x_char* chars, il2x_i32 length);
 /* Writes the text followed by a line feed. */
 void il2x_console_write_line(const il2x_char* chars, il2x_i32 length);
 
+/* Writes UTF-16 text to the standard error stream, encoded as UTF-8. */
+void il2x_console_write_error(const il2x_char* chars, il2x_i32 length);
+
 /*
  * Reads the next UTF-16 code unit from the standard input stream, which is decoded as UTF-8; invalid input
  * reads as U+FFFD. Returns -1 at the end of the input. Pending output is written first, so a prompt is

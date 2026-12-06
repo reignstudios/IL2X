@@ -33,6 +33,10 @@ public sealed class CheckRemovalPass : IOptimizationPass
 					if (removeNullChecks) store.NullCheck = false;
 					if (removeBoundsChecks) store.BoundsCheck = false;
 					break;
+				case IRMultiDimElementAddress address:
+					if (removeNullChecks) address.NullCheck = false;
+					if (removeBoundsChecks) address.BoundsCheck = false;
+					break;
 			}
 		}
 	}

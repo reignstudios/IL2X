@@ -1,3 +1,4 @@
+using IL2X.Core.Interop;
 using Mono.Cecil;
 
 namespace IL2X.Core.TypeSystem;
@@ -6,7 +7,7 @@ namespace IL2X.Core.TypeSystem;
 /// Turns Cecil metadata references into resolved, fully instantiated types and members.
 /// Generic parameters are substituted here, so every later stage works on concrete types only.
 /// </summary>
-public sealed class TypeSystemContext
+public sealed partial class TypeSystemContext
 {
 	/// <summary>Deeper nesting of generic arguments than this means a type that would expand forever.</summary>
 	private const int MaxGenericDepth = 24;
@@ -67,11 +68,27 @@ public sealed class TypeSystemContext
 		Array = GetCoreType("System", "Array");
 		Delegate = GetCoreType("System", "Delegate");
 		Exception = GetCoreType("System", "Exception");
+		TypeClass = GetCoreType("System", "Type");
 
 		FunctionPointer = Register(new ResolvedType(this, allTypes.Count, ResolvedTypeKind.FunctionPointer, "method*"), []);
 	}
 
 	public AssemblyLoader Loader { get; }
+
+	/// <summary>
+	/// When set, a type that does not exist in the loaded assemblies does not stop the compilation: it is
+	/// reported here once and resolves to the class IL2X.Runtime.MissingType of IL2X.CoreLib, which has no
+	/// members and no instances. A field of such a type is a reference that stays null, a cast to it fails,
+	/// and using a member of it is code that cannot be compiled (it throws when it is reached).
+	/// Programs carry such types in code for platforms and features they never use at run time.
+	/// </summary>
+	public Action<string>? MissingTypeReporter { get; set; }
+
+	private readonly HashSet<string> missingTypes = [];
+	private TypeDefinition? missingTypeDefinition;
+
+	/// <summary>Whether the type is the stand-in for a type that does not exist (see <see cref="MissingTypeReporter"/>).</summary>
+	public bool IsMissingType(ResolvedType type) => missingTypeDefinition != null && type.Definition == missingTypeDefinition;
 
 	/// <summary>
 	/// The SIMD permutation everything resolved here is compiled for. It is part of the type system because it
@@ -103,11 +120,102 @@ public sealed class TypeSystemContext
 	public ResolvedType Delegate { get; }
 	public ResolvedType Exception { get; }
 
+	/// <summary>System.Type.</summary>
+	public ResolvedType TypeClass { get; }
+
 	/// <summary>
 	/// The one function pointer type. Signatures are not tracked: a function pointer is cast to the
 	/// signature of the call site, which always knows it.
 	/// </summary>
 	public ResolvedType FunctionPointer { get; }
+
+	private InteropStubGenerator? interop;
+
+	/// <summary>Generates the methods that call native functions and the entry points native code calls (P/Invoke, delegates as function pointers).</summary>
+	internal InteropStubGenerator Interop => interop ??= new InteropStubGenerator(this);
+
+	private ActivationStubGenerator? activation;
+
+	/// <summary>Generates the methods that create objects of a type from an array of arguments (Activator.CreateInstance(Type, object[])).</summary>
+	internal ActivationStubGenerator Activation => activation ??= new ActivationStubGenerator(this);
+
+	/// <summary>
+	/// The type a name refers to the way Type.GetType(string) reads it: "Namespace.Name" is looked for in the
+	/// given assembly and then in the core library, "Namespace.Name, Assembly" in the named assembly. Nested
+	/// types are written "Outer+Inner". Returns null when there is no such type, like Type.GetType does.
+	/// </summary>
+	public ResolvedType? FindTypeByName(string name, AssemblyDefinition callingAssembly)
+	{
+		if (name.Contains('[') || name.Contains('`') || name.Contains('*') || name.Contains('&'))
+		{
+			throw new CompilationException($"Type.GetType(\"{name}\"): names of generic types, arrays, pointers and references are not supported");
+		}
+
+		string typeName = name;
+		string? assemblyName = null;
+		int comma = name.IndexOf(',');
+		if (comma >= 0)
+		{
+			typeName = name[..comma];
+			string rest = name[(comma + 1)..];
+			int next = rest.IndexOf(',');
+			assemblyName = (next < 0 ? rest : rest[..next]).Trim();
+		}
+		typeName = typeName.Trim().Replace('+', '/');
+		if (typeName.Length == 0) return null;
+
+		IEnumerable<AssemblyDefinition> candidates;
+		if (assemblyName != null)
+		{
+			candidates = Loader.Assemblies.Where(assembly => string.Equals(assembly.Name.Name, assemblyName, StringComparison.OrdinalIgnoreCase));
+			// the names of the framework assemblies all mean the core library
+			if (!candidates.Any() && Loader.IsFrameworkAssemblyName(assemblyName)) candidates = [Loader.CoreLib];
+		}
+		else
+		{
+			candidates = [callingAssembly, Loader.CoreLib];
+		}
+
+		foreach (var assembly in candidates)
+		{
+			foreach (var module in assembly.Modules)
+			{
+				var definition = module.GetType(typeName);
+				if (definition == null) continue;
+				if (definition.HasGenericParameters) return null;
+				return GetDefinitionType(definition, []);
+			}
+		}
+		return null;
+	}
+
+	private ResolvedMethod? typeObjectFactory;
+
+	/// <summary>System.RuntimeType.FromHandle(void*): returns the System.Type object for the runtime description of a type.</summary>
+	public ResolvedMethod TypeObjectFactory => typeObjectFactory ??= GetCoreType("System", "RuntimeType").FindMethod("FromHandle")
+		?? throw new CompilationException("IL2X.CoreLib does not define System.RuntimeType.FromHandle");
+
+	private CustomAttributeIndex? customAttributes;
+
+	/// <summary>Which attribute types are applied somewhere in the program.</summary>
+	internal CustomAttributeIndex CustomAttributes => customAttributes ??= new CustomAttributeIndex(this);
+
+	private ResolvedMethod? fieldTableLookup;
+
+	/// <summary>
+	/// IL2X.Runtime.ReflectionNative.FieldCount(void*): a program that calls it lists the fields of types
+	/// (System.Type.GetFields) and needs the field tables of its types. Null when the core library has no such method.
+	/// </summary>
+	public ResolvedMethod? FieldTableLookup => fieldTableLookup ??= GetCoreType("IL2X.Runtime", "ReflectionNative").FindMethod("FieldCount");
+
+	private ResolvedMethod? delegateFactoryLookup;
+
+	/// <summary>
+	/// IL2X.Runtime.ReflectionNative.DelegateFactory(void*): finds the function that makes a delegate of a type
+	/// given as an object from a native function. A program that calls it needs those functions for the
+	/// delegate types it creates type objects of. Null when the core library has no such method.
+	/// </summary>
+	public ResolvedMethod? DelegateFactoryLookup => delegateFactoryLookup ??= GetCoreType("IL2X.Runtime", "ReflectionNative").FindMethod("DelegateFactory");
 
 	/// <summary>Every type resolved so far, in creation order.</summary>
 	public IReadOnlyList<ResolvedType> AllTypes => allTypes;
@@ -154,6 +262,19 @@ public sealed class TypeSystemContext
 		return type;
 	}
 
+	/// <summary>
+	/// The class of IL2X.CoreLib whose methods implement the generic collection interfaces for arrays of the
+	/// element type (IL2X.Runtime.SZArrayHelper&lt;T&gt;); null when arrays of the type implement none.
+	/// The methods are compiled like those of any class, but only ever run with an array as 'this'.
+	/// </summary>
+	public ResolvedType? GetArrayInterfaceHelper(ResolvedType elementType)
+	{
+		// pointers cannot be type arguments
+		if (elementType.IsPointerLike) return null;
+		var definition = CoreLibModule.GetType("IL2X.Runtime", "SZArrayHelper`1");
+		return definition != null ? GetDefinitionType(definition, [elementType]) : null;
+	}
+
 	public ResolvedType GetPointerType(ResolvedType elementType)
 	{
 		if (!pointerTypes.TryGetValue(elementType, out var type))
@@ -187,7 +308,7 @@ public sealed class TypeSystemContext
 			}
 
 			case ArrayType array:
-				if (!array.IsVector) throw new CompilationException($"Multi dimensional arrays are not supported: {reference.FullName}");
+				if (!array.IsVector) return GetMultiDimArrayType(array, ResolveType(array.ElementType, context));
 				return GetArrayType(ResolveType(array.ElementType, context));
 
 			case PointerType pointer:
@@ -212,6 +333,7 @@ public sealed class TypeSystemContext
 			case GenericInstanceType instance:
 			{
 				var definition = ResolveDefinition(instance.ElementType);
+				if (definition == missingTypeDefinition) return GetDefinitionType(definition, []);
 				var arguments = new ResolvedType[instance.GenericArguments.Count];
 				for (int i = 0; i != arguments.Length; ++i) arguments[i] = ResolveType(instance.GenericArguments[i], context);
 				return GetDefinitionType(definition, arguments);
@@ -238,7 +360,7 @@ public sealed class TypeSystemContext
 		}
 
 		var declaringType = ResolveType(reference.DeclaringType, context);
-		if (declaringType.IsArray) throw new CompilationException($"Multi dimensional arrays are not supported: {reference.FullName}");
+		if (declaringType.IsArray) throw new CompilationException($"The methods of array types have no definition; they can only be called (Get, Set, Address) or used with newobj (.ctor): {reference.FullName}");
 
 		MethodDefinition? definition;
 		try
@@ -288,18 +410,53 @@ public sealed class TypeSystemContext
 		return null;
 	}
 
-	private static TypeDefinition ResolveDefinition(TypeReference reference)
+	private TypeDefinition ResolveDefinition(TypeReference reference)
 	{
-		TypeDefinition? definition;
+		TypeDefinition? definition = null;
+		string problem;
 		try
 		{
 			definition = reference.Resolve();
+			problem = $"Type not found: {reference.FullName}";
 		}
 		catch (AssemblyResolutionException exception)
 		{
-			throw new CompilationException($"Cannot resolve '{reference.FullName}': {exception.Message}");
+			problem = $"Cannot resolve '{reference.FullName}': {exception.Message}";
 		}
-		return definition ?? throw new CompilationException($"Type not found: {reference.FullName}");
+		if (definition != null) return definition;
+
+		if (MissingTypeReporter != null && (missingTypeDefinition ??= CoreLibModule.GetType("IL2X.Runtime", "MissingType")) != null)
+		{
+			if (missingTypes.Add(reference.FullName)) MissingTypeReporter(problem);
+			return missingTypeDefinition;
+		}
+		throw new CompilationException(problem);
+	}
+
+	/// <summary>The definition a method reference names, or null when it (or the assembly it is in) does not exist.</summary>
+	internal static MethodDefinition? TryResolve(MethodReference reference)
+	{
+		try
+		{
+			return reference.Resolve();
+		}
+		catch (AssemblyResolutionException)
+		{
+			return null;
+		}
+	}
+
+	/// <summary>The definition a type reference names, or null when it (or the assembly it is in) does not exist.</summary>
+	internal static TypeDefinition? TryResolve(TypeReference reference)
+	{
+		try
+		{
+			return reference.Resolve();
+		}
+		catch (AssemblyResolutionException)
+		{
+			return null;
+		}
 	}
 
 	private ResolvedType GetDefinitionType(TypeDefinition definition, IReadOnlyList<ResolvedType> arguments)

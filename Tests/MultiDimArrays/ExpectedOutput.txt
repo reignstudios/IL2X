@@ -1,0 +1,114 @@
+12 2 3 4 0 0 2 3 12 4
+[ 0 0 0 0 | 0 0 0 0 | 0 0 0 0 ]
+[ 0 1 2 3 | 10 11 12 13 | 20 21 22 23 ]
+[ -1 1 2 48 | 10 11 112 13 | 140 -21 23 24 ] 22
+362 -1,1,2,48,10,11,112,13,140,-21,23,24,
+24 3 2 3 4 3 123 21 100
+24 True
+[ 0 1 2 252 | 10 11 12 13 | 20 21 22 23 # 100 101 102 103 | 110 -889 112 113 | 120 121 122 123 ]
+[ 2 101.5 | 4.5 -0.25 ]
+[ 0 0 0 | -2.5 0 0 # 0 -2.375 0 | 0 0 0.125 ] -4.75
+12 2 4 2:3x4=12 3:2x3x4=24 3:2x2x3=12
+5 1 5 0 4 1:5=5 1:0=0
+3 6 6
+0:0:0:0:0 6
+2:1:2:3000000000:1.5 12:2.25:0:-1:-0.5 42:1.5:9:0:0 0:0:0:0:0
+22 12 51
+[ 12:2.25:0:-1:-0.5 2:1:2:3000000000:1.5 0:0:0:0:0 | 42:1.5:9:0:0 0:0:0:0:0 -1:-1:1:-1:-1 ]
+55 3.75
+3:2:2:3000000000:1.5 3:2:200:3000000000:1.5 0:0:0:-9223372036854775808:0 0 230
+1624 213 24
+2:3x5=15 18 28 5
+True 6
+a;az;-;5;-;z!; 2
+[ z! az slot | 5  a ]
+[   | deeper  #  deep |   ] True
+5 five True True 1
+[ null=0 first=1 | second=2 first+second=3 ] True 3 True
+[ null=0 layer=0 # null=0 first+second=3 ]
+True 500 False
+4 3 9 9
+True
+11 0.75
+[ 0 3 | 6 9 # 12 15 | 18 21 ]
+12 77 1100 True True
+[ 1 2 3 | 4 5 6 ] 2:2x3=6
+[ 1.5 2.5 | 3.5 4.5 | -5.5 6.25 ] 2:3x2=6
+[ 1 2 | 3 4 | 5 6 # 7 8 | 9 10 | 11 255 ] 3:2x3x2=12
+[ 1 -2 3000000000 | -9223372036854775808 5 9223372036854775807 ]
+[ a b c | x y z ] [ 1 -2 | 300 -400 | 32767 -32768 ]
+[ 0.5 1.5 -2.5 | 1024 0.25 3 ] [ True False True | False False True ]
+[ Red Green Blue | Blue Green Red ] [ a b | c d ] [ 1 2 | 3 4 # 5 6 | 7 4000000000 ]
+[ 1 0 0 | 0 1 0 | 0 0 1 ] [ north east | south west ] 1south
+[ 3 6 | 9 -1 ]
+[ 4.5 1 -2 | 9.5 3 -4 | 14.5 5 -6 ] 2:3x3=9
+[ -1 -4 | -2 -5 | -3 -6 ] [ 1 2 3 | 4 5 6 ]
+[ 1 6 ] [  label ]
+48 [ 3 0 100 | 0 40 0 | 0 0 5 ] [  label ] True
+[ 0.5 0 | 10 9.5 ] True
+[ 0 5 ] [ 1 2 | 3 4 ] 10 True 3
+42 [ 0 42 | 6 0 ]
+[ 7 7 7 | 7 8 7 ] [ t u | t t ] [ 3:0.5:1:2:4 4:0.5:1:2:4 ]
+5 3 0 9
+[ 8 7 7 | 7 7 7 ] [ u t | t t ] [ 4:0.5:1:2:4 3:0.5:1:2:4 ]
+[ 0 1 | 10 11 # 100 101 | 110 111 ] [ 000 001 | 010 011 ] 2 3:2x1x2=4
+Int32/Int32[,]/Int32/6 Handle/Handle[,]/Handle/1 Particle/Particle[,]/Particle/2
+Int32 2x3: 14 4 4 5 4 9 14 6
+String 2x2:  x yx  True String[,]
+Tagged 1x2: null=24 tag=12 1 2
+[ 100 2 3 | 4 5 6 ] [ 1 2 3 | 4 5 6 ] 2:2x3=6 False Int32[,]
+[  added | kept  ] [   | changed  ] 3:1x2x2=4
+True 6
+[ 100 0 0 | 0 5 6 ]
+[ 0 0 0 | 0 0 0 ]
+[   |   ]
+[ 1 2 3 | 4 0 0 ]
+[ 1 2 3 | 2 3 4 ]
+[ 1 2 | 3 4 | 5 6 ]
+[   | changed  ]
+1 4 6 24 64
+[ 4 50 6 | 2 3 4 ]
+RankException
+RankException
+RankException
+ArrayTypeMismatchException
+int[] Array ICloneable (Int32[])
+int[,] Array ICloneable (Int32[,])
+int[,,] Array ICloneable (Int32[,,])
+long[,] Array ICloneable (Int64[,])
+string[,] Array ICloneable (String[,])
+Handle[,] Array ICloneable (Handle[,])
+int[][,] Array ICloneable (Int32[,][])
+int[,][] Array ICloneable (Int32[][,])
+ValueType (Int32)
+True True True True 0 2
+ok InvalidCastException InvalidCastException InvalidCastException ok ok
+12 True
+Int32[,] System.Int32[,] System.Int32[,] System.Int32[,]
+True 2 Int32 Array False False True 1
+True False False False True
+String[,,] Particle[,] Double[,,,] 4 Tagged[,,]
+System.Int32[,][] System.Int32[][,] 1 Int32[,] 2 Int32[]
+Handle[,] List`1[,]
+4:2x3x2x2=24 300 200 1 Byte[,,,]
+True True True False False False
+1,2,3,4,5,6, null,b,c,null, 0:0:0:0:0,5:0:0:0:0,  0,0,0,0,
+-;b;c;-; 21 True 1
+6 False True True False
+ArgumentException ArgumentException RankException RankException NotSupportedException NotSupportedException NotSupportedException NotSupportedException
+RankException ArgumentException
+[ 0 0 0 | 0 0 0 ]
+7,8,9, 3 8 2 False 7,8,9,
+2:0x5=0 2:3x0=0 3:0x0x0=0 3:2x0x3=0
+-1 4 -1 2
+0 [ ] [ | | ] [ # ]
+2:3x0=0 False 0 String[,]
+3:1x0x2=0
+OverflowException OverflowException OverflowException OverflowException OverflowException OverflowException
+OutOfMemoryException OutOfMemoryException OutOfMemoryException OverflowException OutOfMemoryException OutOfMemoryException
+NullReferenceException NullReferenceException NullReferenceException NullReferenceException NullReferenceException NullReferenceException NullReferenceException
+IndexOutOfRangeException IndexOutOfRangeException IndexOutOfRangeException IndexOutOfRangeException IndexOutOfRangeException none IndexOutOfRangeException IndexOutOfRangeException none
+IndexOutOfRangeException none ArgumentNullException
+2 True
+33 of 33 [ 0 0 0 | 0 0 0 ]
+True 11 2:2x1=2 2:1x2=2 n19 t17=17

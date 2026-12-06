@@ -9,7 +9,7 @@ namespace IL2X.Core.TypeSystem;
 /// </summary>
 public sealed class AssemblyLoader : IAssemblyResolver
 {
-	private static readonly string[] frameworkAssemblyNames = ["mscorlib", "netstandard", "System", "System.Private.CoreLib"];
+	private static readonly string[] frameworkAssemblyNames = ["mscorlib", "netstandard", "System", "System.Private.CoreLib", "Microsoft.Win32.Primitives"];
 
 	private readonly Dictionary<string, AssemblyDefinition> assemblies = new(StringComparer.OrdinalIgnoreCase);
 	private readonly List<string> searchDirectories = [];
@@ -75,6 +75,9 @@ public sealed class AssemblyLoader : IAssemblyResolver
 	}
 
 	public AssemblyDefinition Resolve(AssemblyNameReference name, ReaderParameters parameters) => Resolve(name);
+
+	/// <summary>Whether a name is one of the assemblies of the .NET base class library, which all resolve to the core library.</summary>
+	public bool IsFrameworkAssemblyName(string name) => IsFrameworkAssembly(name);
 
 	private static bool IsFrameworkAssembly(string name)
 	{

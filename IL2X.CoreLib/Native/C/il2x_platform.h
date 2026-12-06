@@ -61,6 +61,25 @@
 #endif
 
 /*
+ * ---- calling conventions of native code ----
+ * Only 32 bit x86 Windows has more than one; everywhere else these are empty and all calls look the same.
+ * IL2X_CALL_UNMANAGED is the convention of the platform's own interfaces (what P/Invoke uses by default).
+ */
+#if defined(_WIN32) && (defined(_M_IX86) || defined(__i386__))
+#define IL2X_CDECL __cdecl
+#define IL2X_STDCALL __stdcall
+#define IL2X_THISCALL __thiscall
+#define IL2X_FASTCALL __fastcall
+#define IL2X_CALL_UNMANAGED __stdcall
+#else
+#define IL2X_CDECL
+#define IL2X_STDCALL
+#define IL2X_THISCALL
+#define IL2X_FASTCALL
+#define IL2X_CALL_UNMANAGED
+#endif
+
+/*
  * ---- threads ----
  * The compiler defines IL2X_THREADS for programs that start threads; all other programs get a runtime without
  * any locking. Variables every thread needs a copy of are not part of C89, so each compiler has its own keyword.

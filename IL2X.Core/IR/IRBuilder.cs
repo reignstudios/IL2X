@@ -1,3 +1,4 @@
+using IL2X.Core.Interop;
 using IL2X.Core.TypeSystem;
 using Mono.Cecil;
 using Mono.Cecil.Cil;
@@ -10,13 +11,14 @@ namespace IL2X.Core.IR;
 /// Every value pushed on the evaluation stack is stored in a temp, so the result is a correct but verbose
 /// sequence of simple statements. Folding temps back into expressions is the job of the IL optimizer.
 /// </summary>
-public sealed class IRBuilder
+public sealed partial class IRBuilder
 {
 	private readonly TypeSystemContext types;
 	private readonly ResolvedMethod method;
 	private readonly MethodBody body;
 	private readonly GenericContext context;
 	private readonly IRMethod ir;
+	private readonly Action<string>? reportUnsupported;
 
 	private readonly SortedDictionary<int, IRBlock> blocksByOffset = [];
 	private readonly Dictionary<IRBlock, IRExpression[]> entryStacks = [];
@@ -28,24 +30,58 @@ public sealed class IRBuilder
 	private IRBlock current = null!;
 	private ResolvedType? constrainedType;
 
+	// the volatile. prefix was seen / applies to the instruction being processed, see VolatileAccessor
+	private bool volatilePrefix;
+	private bool volatileAccess;
+
 	// set by an instruction that also covers the instructions following it: how many to skip and what they leave on the stack
 	private int skipInstructions;
 	private IRExpression? pendingReplacement;
 
-	private IRBuilder(ResolvedMethod method)
+	private IRBuilder(ResolvedMethod method, Action<string>? reportUnsupported)
 	{
 		this.method = method;
+		this.reportUnsupported = reportUnsupported;
 		types = method.DeclaringType.Context;
 		body = method.Definition.Body;
 		context = method.GenericContext;
 		ir = new IRMethod(method);
 	}
 
-	/// <summary>Lowers the IL body of a method. Throws <see cref="CompilationException"/> for unsupported IL.</summary>
-	public static IRMethod Build(ResolvedMethod method)
+	/// <summary>
+	/// Lowers the IL body of a method.
+	///
+	/// Code that cannot be compiled (an unsupported instruction, a member that does not exist) is handled the way
+	/// .NET Native AOT handles it when <paramref name="reportUnsupported"/> is given: the place is reported and
+	/// replaced by code that throws NotSupportedException when it is reached, and everything else is compiled.
+	/// Without it, and for problems that concern the method as a whole, <see cref="CompilationException"/> is thrown.
+	/// </summary>
+	public static IRMethod Build(ResolvedMethod method, Action<string>? reportUnsupported = null)
 	{
 		if (!method.HasILBody) throw new ArgumentException($"{method.FullName} has no IL body");
-		return new IRBuilder(method).Build();
+		return new IRBuilder(method, reportUnsupported).Build();
+	}
+
+	/// <summary>A body that only throws NotSupportedException with the given message: stands in for a method that cannot be compiled.</summary>
+	public static IRMethod BuildStub(ResolvedMethod method, string message)
+	{
+		var types = method.DeclaringType.Context;
+		var ir = new IRMethod(method);
+		CreateParameters(ir, method);
+
+		var block = new IRBlock(0, 0);
+		var exception = ir.NewTemp(types.Exception);
+		block.Statements.Add(new IRAssign(exception, NotCompiledException(types, message)));
+		block.Terminator = new IRThrow(new IRVariableRef(exception));
+		ir.Blocks.Add(block);
+		return ir;
+	}
+
+	private static IRExpression NotCompiledException(TypeSystemContext types, string message)
+	{
+		var helper = types.GetCoreType("IL2X.Runtime", "ThrowHelper").FindMethod("CreateNotCompiled", [types.String])
+			?? throw new CompilationException("IL2X.CoreLib does not define IL2X.Runtime.ThrowHelper.CreateNotCompiled");
+		return new IRCall(helper, [new IRConstString(message, types.String)], IRCallKind.Direct);
 	}
 
 	private IRMethod Build()
@@ -70,16 +106,77 @@ public sealed class IRBuilder
 		}
 		ir.Regions.RemoveAll(region => !processed.Contains(region.TryEntry));
 
-		foreach (var node in ir.AllNodes())
-		{
-			if (node is IRLoadToken token) throw new CompilationException($"Metadata tokens are not supported (typeof and reflection): {token.Description}");
-		}
+		ZeroSkippedLocals();
+		MaterializeTypeObjects();
 		return ir;
+	}
+
+	/// <summary>Locals passed to Unsafe.SkipInit, in the order they were found.</summary>
+	private readonly List<IRVariable> skippedLocals = [];
+
+	/// <summary>
+	/// Unsafe.SkipInit(out local) is how a method says that it does not care what is in a local, and such a
+	/// method usually has no zeroed locals either ([SkipLocalsInit]). In C the read of a variable that was
+	/// never written is not merely an unknown value, so these locals start zeroed like the locals of any other
+	/// method do. A store that is always overwritten is removed again by the optimizer.
+	/// </summary>
+	private void ZeroSkippedLocals()
+	{
+		if (ir.InitLocals || skippedLocals.Count == 0) return;
+		var entry = blocksByOffset[0];
+		for (int i = 0; i != skippedLocals.Count; ++i)
+		{
+			var local = skippedLocals[i];
+			entry.Statements.Insert(i, new IRInitObject(new IRVariableAddress(local, types.GetByRefType(local.Type)), local.Type));
+		}
+	}
+
+	/// <summary>
+	/// typeof(X) stays a token while a method is lowered, so comparisons of two of them fold (see Call).
+	/// Tokens that are still there at the end are the uses of types as objects: those get their System.Type here.
+	/// </summary>
+	private void MaterializeTypeObjects()
+	{
+		foreach (var block in ir.Blocks)
+		{
+			var statements = block.Statements;
+			for (int i = 0; i <= statements.Count; ++i)
+			{
+				IRNode node = i < statements.Count ? statements[i] : block.Terminator;
+				i += MaterializeTypeObjects(node, statements, i);
+			}
+		}
+	}
+
+	private int MaterializeTypeObjects(IRNode node, List<IRStatement> statements, int index)
+	{
+		int inserted = 0;
+		for (int i = 0; i != node.Operands.Length; ++i)
+		{
+			var operand = node.Operands[i];
+			if (operand is not IRLoadToken token)
+			{
+				inserted += MaterializeTypeObjects(operand, statements, index + inserted);
+				continue;
+			}
+
+			// (typed as System.Type, or as TypeInfo after GetTypeInfo())
+			if (token.TokenType == null || (token.Type != types.TypeClass && token.Type.BaseType != types.TypeClass))
+			{
+				throw new CompilationException($"Metadata tokens can only be used for typeof and array initializers: {token.Description}");
+			}
+
+			// in a statement of its own: the object is created on first use, which is a call
+			var temp = ir.NewTemp(token.Type);
+			statements.Insert(index + inserted++, new IRAssign(temp, new IRTypeObject(token.TokenType, token.Type)));
+			node.Operands[i] = new IRVariableRef(temp);
+		}
+		return inserted;
 	}
 
 	// ---- setup ----
 
-	private void CreateVariables()
+	private static void CreateParameters(IRMethod ir, ResolvedMethod method)
 	{
 		int index = 0;
 		if (!method.IsStatic) ir.Parameters.Add(new IRVariable(IRVariableKind.Parameter, index++, method.ThisType!, "this"));
@@ -87,6 +184,11 @@ public sealed class IRBuilder
 		{
 			ir.Parameters.Add(new IRVariable(IRVariableKind.Parameter, index++, method.ParameterTypes[i], method.Definition.Parameters[i].Name));
 		}
+	}
+
+	private void CreateVariables()
+	{
+		CreateParameters(ir, method);
 
 		// Locals no instruction uses are left out, so their types do not have to exist. The C# compiler keeps
 		// the locals of code it removed as unreachable, which can name types the core library does not have.
@@ -282,6 +384,7 @@ public sealed class IRBuilder
 		if (!processed.Add(block)) return;
 		current = block;
 		constrainedType = null;
+		volatilePrefix = false;
 
 		// Values that arrive on the stack are copied into temps first, so storing into the
 		// stack slots of a successor can never overwrite a value that is still needed.
@@ -302,23 +405,38 @@ public sealed class IRBuilder
 		var instruction = FindInstruction(block.ILOffset);
 		while (instruction != null)
 		{
-			ProcessInstruction(instruction);
-			if (block.Terminator != null) return;
-
-			// instructions folded into the one just processed
-			for (; skipInstructions > 0; --skipInstructions) instruction = instruction!.Next;
-			if (pendingReplacement != null)
+			try
 			{
-				stack.Add(pendingReplacement);
-				pendingReplacement = null;
+				ProcessInstruction(instruction);
+				if (block.Terminator != null) return;
+
+				// instructions folded into the one just processed
+				for (; skipInstructions > 0; --skipInstructions) instruction = instruction!.Next;
+				if (pendingReplacement != null)
+				{
+					stack.Add(pendingReplacement);
+					pendingReplacement = null;
+				}
+
+				instruction = instruction!.Next;
+				if (instruction != null && blocksByOffset.TryGetValue(instruction.Offset, out var next))
+				{
+					// fall through into the next block
+					FlowTo(next);
+					block.Terminator = new IRJump(next);
+					return;
+				}
 			}
-
-			instruction = instruction!.Next;
-			if (instruction != null && blocksByOffset.TryGetValue(instruction.Offset, out var next))
+			catch (CompilationException exception) when (reportUnsupported != null)
 			{
-				// fall through into the next block
-				FlowTo(next);
-				block.Terminator = new IRJump(next);
+				// This place cannot be compiled: it throws when it is reached. Nothing after it in the block
+				// can run, and code only reachable through it is not compiled at all.
+				reportUnsupported(exception.Message);
+				stack.Clear();
+				skipInstructions = 0;
+				pendingReplacement = null;
+				constrainedType = null;
+				block.Terminator = new IRThrow(Spill(NotCompiledException(types, exception.Message)));
 				return;
 			}
 		}
@@ -429,12 +547,23 @@ public sealed class IRBuilder
 	private void ProcessInstruction(Instruction instruction)
 	{
 		object operand = instruction.Operand;
+
+		// volatile. marks the access of the next instruction that is not a prefix itself
+		if (instruction.OpCode.OpCodeType != OpCodeType.Prefix)
+		{
+			volatileAccess = volatilePrefix;
+			volatilePrefix = false;
+		}
+
 		switch (instruction.OpCode.Code)
 		{
+			case Code.Volatile:
+				volatilePrefix = true;
+				break;
+
 			case Code.Nop:
 			case Code.Break:
 			// prefixes that do not change what the instruction computes
-			case Code.Volatile:
 			case Code.Unaligned:
 			case Code.Readonly:
 			case Code.Tail:
@@ -516,6 +645,12 @@ public sealed class IRBuilder
 			case Code.Shl: Binary(IRBinaryOp.ShiftLeft); break;
 			case Code.Shr: Binary(IRBinaryOp.ShiftRight); break;
 			case Code.Shr_Un: Binary(IRBinaryOp.ShiftRightUnsigned); break;
+			case Code.Add_Ovf: Binary(IRBinaryOp.AddChecked); break;
+			case Code.Add_Ovf_Un: Binary(IRBinaryOp.AddCheckedUnsigned); break;
+			case Code.Sub_Ovf: Binary(IRBinaryOp.SubtractChecked); break;
+			case Code.Sub_Ovf_Un: Binary(IRBinaryOp.SubtractCheckedUnsigned); break;
+			case Code.Mul_Ovf: Binary(IRBinaryOp.MultiplyChecked); break;
+			case Code.Mul_Ovf_Un: Binary(IRBinaryOp.MultiplyCheckedUnsigned); break;
 			case Code.Neg: Push(new IRUnary(IRUnaryOp.Negate, Pop())); break;
 			case Code.Not: Push(new IRUnary(IRUnaryOp.Not, Pop())); break;
 
@@ -533,6 +668,27 @@ public sealed class IRBuilder
 			case Code.Conv_R4: Convert(types.Single); break;
 			case Code.Conv_R8: Convert(types.Double); break;
 			case Code.Conv_R_Un: Push(new IRConvert(Pop(), types.Double, sourceUnsigned: true)); break;
+
+			case Code.Conv_Ovf_I1: ConvertChecked(types.SByte, false); break;
+			case Code.Conv_Ovf_I2: ConvertChecked(types.Int16, false); break;
+			case Code.Conv_Ovf_I4: ConvertChecked(types.Int32, false); break;
+			case Code.Conv_Ovf_I8: ConvertChecked(types.Int64, false); break;
+			case Code.Conv_Ovf_U1: ConvertChecked(types.Byte, false); break;
+			case Code.Conv_Ovf_U2: ConvertChecked(types.UInt16, false); break;
+			case Code.Conv_Ovf_U4: ConvertChecked(types.UInt32, false); break;
+			case Code.Conv_Ovf_U8: ConvertChecked(types.UInt64, false); break;
+			case Code.Conv_Ovf_I: ConvertChecked(types.IntPtr, false); break;
+			case Code.Conv_Ovf_U: ConvertChecked(types.UIntPtr, false); break;
+			case Code.Conv_Ovf_I1_Un: ConvertChecked(types.SByte, true); break;
+			case Code.Conv_Ovf_I2_Un: ConvertChecked(types.Int16, true); break;
+			case Code.Conv_Ovf_I4_Un: ConvertChecked(types.Int32, true); break;
+			case Code.Conv_Ovf_I8_Un: ConvertChecked(types.Int64, true); break;
+			case Code.Conv_Ovf_U1_Un: ConvertChecked(types.Byte, true); break;
+			case Code.Conv_Ovf_U2_Un: ConvertChecked(types.UInt16, true); break;
+			case Code.Conv_Ovf_U4_Un: ConvertChecked(types.UInt32, true); break;
+			case Code.Conv_Ovf_U8_Un: ConvertChecked(types.UInt64, true); break;
+			case Code.Conv_Ovf_I_Un: ConvertChecked(types.IntPtr, true); break;
+			case Code.Conv_Ovf_U_Un: ConvertChecked(types.UIntPtr, true); break;
 
 			// ---- comparisons ----
 			case Code.Ceq: Compare(IRCompareOp.Equal, false); break;
@@ -597,6 +753,7 @@ public sealed class IRBuilder
 			// ---- calls ----
 			case Code.Call: Call((MethodReference)operand, false); break;
 			case Code.Callvirt: Call((MethodReference)operand, true); break;
+			case Code.Calli: CallIndirect((CallSite)operand); break;
 			case Code.Newobj: NewObject((MethodReference)operand); break;
 			case Code.Ldftn: LoadFunction((MethodReference)operand, null); break;
 			case Code.Ldvirtftn: LoadFunction((MethodReference)operand, Pop()); break;
@@ -609,7 +766,14 @@ public sealed class IRBuilder
 			{
 				var field = types.ResolveField((FieldReference)operand, context);
 				EnsureStaticInitForField(field);
-				Push(new IRLoadStaticField(field));
+				if (volatileAccess && VolatileAccessor(field.FieldType, false) is { } read)
+				{
+					PushVolatileRead(read, new IRStaticFieldAddress(field, types.GetByRefType(field.FieldType)), field.FieldType);
+				}
+				else
+				{
+					Push(new IRLoadStaticField(field));
+				}
 				break;
 			}
 			case Code.Ldsflda:
@@ -624,7 +788,14 @@ public sealed class IRBuilder
 				var field = types.ResolveField((FieldReference)operand, context);
 				var value = Pop();
 				EnsureStaticInitForField(field);
-				Emit(new IRStoreStaticField(field, value));
+				if (volatileAccess && VolatileAccessor(field.FieldType, true) is { } write)
+				{
+					EmitVolatileWrite(write, new IRStaticFieldAddress(field, types.GetByRefType(field.FieldType)), value);
+				}
+				else
+				{
+					Emit(new IRStoreStaticField(field, value));
+				}
 				break;
 			}
 
@@ -707,6 +878,30 @@ public sealed class IRBuilder
 			case Code.Sizeof:
 				Push(SizeOf(types.ResolveType((TypeReference)operand, context)));
 				break;
+			case Code.Localloc:
+			{
+				// The memory lives until the method returns, so the method is never copied into a caller.
+				// Deviation from .NET: there is no check against exhausting the stack.
+				ir.HasLocalAlloc = true;
+				Push(new IRLocalAlloc(Pop(), types.GetPointerType(types.Void), body.InitLocals));
+				break;
+			}
+			case Code.Cpblk:
+			{
+				var size = Pop();
+				var source = Pop();
+				var destination = Pop();
+				Emit(new IRCopyBlock(destination, source, size));
+				break;
+			}
+			case Code.Initblk:
+			{
+				var size = Pop();
+				var value = Pop();
+				var address = Pop();
+				Emit(new IRInitBlock(address, value, size));
+				break;
+			}
 
 			// ---- type checks and boxing ----
 			case Code.Castclass:
@@ -916,6 +1111,11 @@ public sealed class IRBuilder
 		Push(new IRConvert(value, targetType, sourceUnsigned: false));
 	}
 
+	private void ConvertChecked(ResolvedType targetType, bool sourceUnsigned)
+	{
+		Push(new IRConvert(Pop(), targetType, sourceUnsigned) { Checked = true });
+	}
+
 	private void Compare(IRCompareOp op, bool unsigned)
 	{
 		var right = Pop();
@@ -1020,16 +1220,47 @@ public sealed class IRBuilder
 
 	private void Call(MethodReference reference, bool callvirt)
 	{
+		if (reference.DeclaringType is ArrayType)
+		{
+			CallArrayAccessor(reference);
+			return;
+		}
+
 		var target = types.ResolveMethod(reference, context);
 		var constrained = constrainedType;
 		constrainedType = null;
+
+		if (constrained != null && target.IsStatic)
+		{
+			// a static member of an interface called on a type argument (static abstract): the type is known here
+			target = constrained.FindInterfaceImplementation(target)
+				?? throw new CompilationException($"'{constrained.FullName}' does not implement '{target.FullName}'");
+			constrained = null;
+		}
 
 		var arguments = PopArguments(target.ParameterTypes.Count + (target.IsStatic ? 0 : 1));
 
 		switch (target.IntrinsicName)
 		{
+			case RuntimeIntrinsics.ActivatorCreateInstance:
+				CreateDefaultInstance(target.GenericArguments[0]);
+				return;
+
+			case RuntimeIntrinsics.IsReferenceOrContainsReferences:
+				PushInt32(target.GenericArguments[0].ContainsReferences ? 1 : 0);
+				return;
+
 			case RuntimeIntrinsics.ArrayLength:
 				Push(new IRArrayLength(arguments[0], types.Int32));
+				return;
+
+			case RuntimeIntrinsics.UnsafeSkipInit:
+				// A local of this method may be read without ever having been written, which C does not
+				// define: see ZeroSkippedLocals. Memory reached through any other reference has a value already.
+				if (arguments[0] is IRVariableAddress { Variable: { Kind: IRVariableKind.Local } local } && !skippedLocals.Contains(local))
+				{
+					skippedLocals.Add(local);
+				}
 				return;
 
 			case RuntimeIntrinsics.InitializeArray:
@@ -1070,22 +1301,178 @@ public sealed class IRBuilder
 				return;
 			}
 
-			// ---- typeof(A) == typeof(B) ----
+			// ---- typeof ----
+			// typeof(X) stays a token as long as it is on the evaluation stack, so 'typeof(A) == typeof(B)' is a
+			// constant in every instantiation of generic code and the branch not taken is never compiled.
+			// A token that is used in any other way becomes the System.Type object (see MaterializeTypeObjects).
 			case RuntimeIntrinsics.TypeFromHandle:
-				if (arguments[0] is not IRLoadToken { TokenType: not null } typeToken) throw new CompilationException(TypeObjectsMessage);
-				stack.Add(new IRLoadToken(target.ReturnType, typeToken.Description) { TokenType = typeToken.TokenType });
+			{
+				// a handle that is not a token of this method: the method has a body for that
+				if (arguments[0] is not IRLoadToken { TokenType: { } tokenType } typeToken) break;
+				if (tokenType.IsPointerLike || tokenType.Kind == ResolvedTypeKind.Void)
+				{
+					throw new CompilationException($"typeof({tokenType.FullName}): pointer types and void have no System.Type object");
+				}
+				stack.Add(new IRLoadToken(target.ReturnType, typeToken.Description) { TokenType = tokenType });
 				return;
+			}
 			case RuntimeIntrinsics.TypeEquals:
 			case RuntimeIntrinsics.TypeNotEquals:
 			{
-				if (arguments[0] is not IRLoadToken { TokenType: { } leftType } || arguments[1] is not IRLoadToken { TokenType: { } rightType })
-				{
-					throw new CompilationException(TypeObjectsMessage);
-				}
+				// anything else compares the objects: the method has a body for that
+				if (arguments[0] is not IRLoadToken { TokenType: { } leftType } || arguments[1] is not IRLoadToken { TokenType: { } rightType }) break;
 				bool equal = leftType == rightType;
 				PushInt32(equal == (target.IntrinsicName == RuntimeIntrinsics.TypeEquals) ? 1 : 0);
 				return;
 			}
+			case RuntimeIntrinsics.TypeIsValueType:
+				if (arguments[0] is not IRLoadToken { TokenType: { } valueTypeToken }) break;
+				PushInt32(valueTypeToken.IsValueType ? 1 : 0);
+				return;
+			case RuntimeIntrinsics.TypeGetTypeInfo:
+				// typeof(X).GetTypeInfo() is the same object: it stays a token
+				if (arguments[0] is not IRLoadToken { TokenType: { } infoType } infoToken) break;
+				stack.Add(new IRLoadToken(target.ReturnType, infoToken.Description) { TokenType = infoType });
+				return;
+			case RuntimeIntrinsics.TypeGetType:
+			{
+				// A constant name is looked up here, which makes the result the same as typeof(X) (or null, like
+				// in .NET, when there is no such type). Any other name: the method has a body that throws.
+				if (arguments[0] is not IRConstString typeName) break;
+				var named = types.FindTypeByName(typeName.Value, method.Definition.Module?.Assembly ?? types.Loader.CoreLib);
+				if (named == null || named.IsPointerLike || named.Kind == ResolvedTypeKind.Void) stack.Add(new IRConstNull(target.ReturnType));
+				else stack.Add(new IRLoadToken(target.ReturnType, named.FullName) { TokenType = named });
+				return;
+			}
+			case RuntimeIntrinsics.AssemblyGetExecutingAssembly:
+			{
+				// the assembly of the code that is being compiled: the one that defined the type of this method
+				var assemblyOfType = types.TypeClass.FindMethod("get_Assembly", [])
+					?? throw new CompilationException("IL2X.CoreLib does not define System.Type.Assembly");
+				var self = new IRLoadToken(types.TypeClass, method.DeclaringType.FullName) { TokenType = method.DeclaringType };
+				Push(new IRCall(assemblyOfType, [self], IRCallKind.Direct));
+				return;
+			}
+			case RuntimeIntrinsics.CustomAttributesOfType:
+			{
+				// Custom attributes are not part of a compiled program. The question still has an answer when no
+				// attribute of the type that is asked for exists anywhere in the program: none.
+				ResolvedType? attributeType = null;
+				if (target.GenericArguments.Count == 1) attributeType = target.GenericArguments[0];
+				else
+				{
+					foreach (var argument in arguments)
+					{
+						if (argument is IRLoadToken { TokenType: { } attributeToken }) attributeType = attributeToken;
+					}
+				}
+				if (attributeType == null)
+				{
+					throw new CompilationException("Custom attributes are not part of a compiled program; a question about them is only supported with an attribute type that is known when the program is compiled (typeof(X))");
+				}
+
+				string? reason = types.CustomAttributes.WhyNotEmpty(attributeType);
+				if (reason != null) throw new CompilationException("Custom attributes are not part of a compiled program: " + reason);
+
+				var answer = target.ReturnType;
+				if (answer.Kind == ResolvedTypeKind.Boolean) PushInt32(0);
+				else if (answer.IsArray || answer.IsInterface) Push(new IRNewArray(types.GetArrayType(attributeType), new IRConstInt(0, types.Int32)));
+				else Push(new IRConstNull(answer));
+				return;
+			}
+			case RuntimeIntrinsics.EnumGetValues:
+			{
+				// typeof(E): the array of E is made by the generic method. Any other type: the method has a body that throws.
+				if (arguments[0] is not IRLoadToken { TokenType: { Kind: ResolvedTypeKind.Enum, Definition: { } enumDefinition, GenericArguments.Count: 0 } }) break;
+				var generic = target.DeclaringType.Definition!.Methods.FirstOrDefault(candidate => candidate.Name == target.Name && candidate.HasGenericParameters && !candidate.HasParameters);
+				if (generic == null) break;
+
+				var instance = new GenericInstanceMethod(generic);
+				instance.GenericArguments.Add(enumDefinition);
+				Push(new IRCall(types.ResolveMethod(instance, GenericContext.Empty), [], IRCallKind.Direct));
+				return;
+			}
+			case RuntimeIntrinsics.ActivatorCreateInstanceOfType:
+			{
+				// typeof(X): the code that picks the constructor is generated for X. Any other type: the method has a body that throws.
+				if (arguments[0] is not IRLoadToken { TokenType: { } createdType }) break;
+				var factory = types.Activation.GetFactory(createdType);
+				Push(new IRCall(factory, [arguments.Length > 1 ? arguments[1] : new IRConstNull(factory.ParameterTypes[0])], IRCallKind.Direct));
+				return;
+			}
+
+			// ---- structures in native memory ----
+			// A type with another layout in native code (bool, text and delegate fields, classes with a layout)
+			// is converted by code that is generated for it, so the type has to be known here: as the type
+			// argument, as typeof(X), or as the type of the value that is boxed for the call. For every other
+			// type, and when the type is not known, the bodies of the methods copy the bytes as they are.
+			case RuntimeIntrinsics.MarshalSizeOf:
+			{
+				var measured = MarshalledType(target, arguments.Length == 1 ? arguments[0] : null, out _);
+				var sizeOf = measured != null ? types.Interop.GetStructureMethod(measured, StructureOperation.SizeOf) : null;
+				if (sizeOf == null) break;
+				Push(new IRCall(sizeOf, [], IRCallKind.Direct));
+				return;
+			}
+			case RuntimeIntrinsics.MarshalPtrToStructure:
+			{
+				// the overload that takes the type as an object returns the structure as an object
+				var structureType = MarshalledType(target, arguments.Length == 2 ? arguments[1] : null, out _);
+				var read = structureType != null
+					? types.Interop.GetStructureMethod(structureType, target.GenericArguments.Count == 0 ? StructureOperation.ReadObject : StructureOperation.Read)
+					: null;
+				if (read == null) break;
+
+				Push(new IRCall(read, [arguments[0]], IRCallKind.Direct));
+				return;
+			}
+			case RuntimeIntrinsics.MarshalStructureToPtr:
+			{
+				var structureType = MarshalledType(target, arguments[0], out var unboxed);
+				var write = structureType != null ? types.Interop.GetStructureMethod(structureType, StructureOperation.Write) : null;
+				if (write == null) break;
+				Emit(new IREvaluate(new IRCall(write, [unboxed ?? arguments[0], arguments[1]], IRCallKind.Direct)));
+				return;
+			}
+			case RuntimeIntrinsics.MarshalDestroyStructure:
+			{
+				var structureType = MarshalledType(target, arguments.Length == 2 ? arguments[1] : null, out _);
+				var destroy = structureType != null ? types.Interop.GetStructureMethod(structureType, StructureOperation.Destroy) : null;
+				if (destroy == null) break;
+				Emit(new IREvaluate(new IRCall(destroy, [arguments[0]], IRCallKind.Direct)));
+				return;
+			}
+
+			// ---- delegates as native function pointers ----
+			// The code that converts the arguments is generated per delegate type, so the type has to be known
+			// here: as the type argument, or as the type of the argument of the overloads without one.
+			case RuntimeIntrinsics.MarshalGetFunctionPointerForDelegate:
+			{
+				var delegateType = target.GenericArguments.Count == 1 ? target.GenericArguments[0] : arguments[0].Type;
+				var factory = types.Interop.GetFunctionPointerFactory(delegateType, true);
+				Push(new IRCall(factory, [arguments[0]], IRCallKind.Direct));
+				return;
+			}
+			case RuntimeIntrinsics.MarshalGetDelegateForFunctionPointer:
+			{
+				ResolvedType delegateType;
+				if (target.GenericArguments.Count == 1) delegateType = target.GenericArguments[0];
+				else if (arguments[1] is IRLoadToken { TokenType: { } delegateToken }) delegateType = delegateToken;
+				else break; // a type only known at run time: the core library finds the generated code through the type object
+
+				var factory = types.Interop.GetDelegateFactory(delegateType);
+				Push(new IRCall(factory, [arguments[0]], IRCallKind.Direct));
+				return;
+			}
+		}
+
+		// an extern method nothing implements
+		if (!target.IsAbstract && !target.HasILBody && !target.IsRuntimeImplemented && target.IntrinsicName == null && !target.HasNativeExterns)
+		{
+			if (!target.Definition.IsPInvokeImpl) throw new CompilationException($"'{target.FullName}' is extern and has no implementation");
+
+			// P/Invoke: the call goes to a generated method with the same signature that calls the native function
+			target = types.Interop.GetPInvokeStub(target);
 		}
 
 		// A hardware intrinsic of an instruction set the SIMD permutation does not have. Code that tests
@@ -1100,11 +1487,6 @@ public sealed class IRBuilder
 
 		var kind = IRCallKind.Direct;
 		bool nullCheck = false;
-
-		if (constrained != null && target.IsStatic)
-		{
-			throw new CompilationException($"Static abstract interface members are not supported yet: {target.FullName}");
-		}
 
 		if (constrained != null)
 		{
@@ -1136,13 +1518,19 @@ public sealed class IRBuilder
 		if (callvirt && !target.IsStatic)
 		{
 			nullCheck = arguments[0].Type.IsObjectReference;
-			if (target.DeclaringType.IsInterface) kind = IRCallKind.Interface;
-			else if (target.IsVirtual && !target.IsFinal && !target.DeclaringType.IsSealed && !target.IsRuntimeImplemented) kind = IRCallKind.Virtual;
+			bool dispatched = target.DeclaringType.IsInterface
+				|| (target.IsVirtual && !target.IsFinal && !target.DeclaringType.IsSealed && !target.IsRuntimeImplemented);
+			if (dispatched)
+			{
+				// tables have no slots for the instantiations of generic methods; those calls go through a dispatcher
+				kind = target.GenericArguments.Count != 0 ? IRCallKind.GenericVirtual
+					: target.DeclaringType.IsInterface ? IRCallKind.Interface : IRCallKind.Virtual;
+			}
 		}
 
-		if (kind != IRCallKind.Direct && target.VTableSlot < 0)
+		if (kind is IRCallKind.Virtual or IRCallKind.Interface && target.VTableSlot < 0)
 		{
-			throw new CompilationException($"Generic virtual methods cannot be compiled ahead of time yet: {target.FullName}");
+			throw new CompilationException($"'{target.FullName}' is called virtually but has no slot in a method table");
 		}
 
 		// besides static methods, constructors (base constructor calls) and instance methods of value types
@@ -1154,8 +1542,76 @@ public sealed class IRBuilder
 		else Push(call);
 	}
 
-	private const string TypeObjectsMessage = "System.Type objects are not supported (there is no reflection); "
-		+ "only comparisons of the form typeof(A) == typeof(B) are, which are evaluated at compile time";
+	/// <summary>
+	/// The type a member of Marshal that works on structures is called for, when it is known here: the type
+	/// argument of the generic overloads; otherwise typeof(X), the type of a value that was boxed to be passed
+	/// as an object (<paramref name="unboxed"/> is that value then), or the class of an object.
+	/// </summary>
+	private ResolvedType? MarshalledType(ResolvedMethod target, IRExpression? typeOrValue, out IRExpression? unboxed)
+	{
+		unboxed = null;
+		if (target.GenericArguments.Count == 1) return target.GenericArguments[0];
+		if (typeOrValue == null) return null;
+		if (typeOrValue is IRLoadToken { TokenType: { } tokenType }) return tokenType;
+
+		// a boxed value is in a temp by now: the statement that boxed it is in this block
+		if (typeOrValue is IRVariableRef { Variable: { Kind: IRVariableKind.Temp } temp })
+		{
+			for (int i = current.Statements.Count - 1; i >= 0; --i)
+			{
+				if (current.Statements[i] is not IRAssign assign || assign.Target != temp) continue;
+				if (assign.Value is not IRBox box || !box.Value.IsSimple) break;
+				unboxed = Duplicate(box.Value);
+				return box.ValueType;
+			}
+		}
+
+		var type = typeOrValue.Type;
+		return type.Kind == ResolvedTypeKind.Class && type != types.Object && type != types.TypeClass ? type : null;
+	}
+
+	/// <summary>calli: the signature of the call site says what the function pointer on top of the stack takes.</summary>
+	private void CallIndirect(CallSite site)
+	{
+		if (site.HasThis && !site.ExplicitThis) throw new CompilationException("calli with an implicit 'this' is not supported");
+
+		var convention = site.CallingConvention switch
+		{
+			MethodCallingConvention.Default => IRCallingConvention.Managed,
+			MethodCallingConvention.C => IRCallingConvention.Cdecl,
+			MethodCallingConvention.StdCall => IRCallingConvention.StdCall,
+			MethodCallingConvention.ThisCall => IRCallingConvention.ThisCall,
+			MethodCallingConvention.FastCall => IRCallingConvention.FastCall,
+			MethodCallingConvention.Unmanaged => IRCallingConvention.Unmanaged,
+			_ => throw new CompilationException($"calli with the calling convention '{site.CallingConvention}' is not supported")
+		};
+
+		var parameterTypes = new ResolvedType[site.Parameters.Count];
+		for (int i = 0; i != parameterTypes.Length; ++i) parameterTypes[i] = types.ResolveType(site.Parameters[i].ParameterType, context);
+		var returnType = types.ResolveType(site.ReturnType, context);
+
+		var function = Pop();
+		var arguments = PopArguments(parameterTypes.Length);
+		var call = new IRCallIndirect(function, arguments, returnType, parameterTypes, convention);
+		if (returnType.Kind == ResolvedTypeKind.Void) Emit(new IREvaluate(call));
+		else Push(call);
+	}
+
+	/// <summary>
+	/// Activator.CreateInstance&lt;T&gt;(), which is what 'new T()' compiles to. T is known here, so this is
+	/// the same as 'new X()'; no reflection is involved.
+	/// </summary>
+	private void CreateDefaultInstance(ResolvedType type)
+	{
+		var constructor = type.Definition?.Methods.FirstOrDefault(candidate => candidate.IsConstructor && !candidate.IsStatic && !candidate.HasParameters);
+		if (type.IsValueType && constructor == null)
+		{
+			stack.Add(DefaultValue(type));
+			return;
+		}
+		if (constructor == null) throw new CompilationException($"'{type.FullName}' has no parameterless constructor (Activator.CreateInstance)");
+		NewObject(type.GetMethod(constructor), []);
+	}
 
 	/// <summary>
 	/// The T of a vector type, when it is one of the primitive numeric types vectors exist for; otherwise null.
@@ -1194,9 +1650,19 @@ public sealed class IRBuilder
 
 	private void NewObject(MethodReference reference)
 	{
+		if (reference.DeclaringType is ArrayType)
+		{
+			NewArrayObject(reference);
+			return;
+		}
+
 		var constructor = types.ResolveMethod(reference, context);
+		NewObject(constructor, PopArguments(constructor.ParameterTypes.Count));
+	}
+
+	private void NewObject(ResolvedMethod constructor, IRExpression[] arguments)
+	{
 		var type = constructor.DeclaringType;
-		var arguments = PopArguments(constructor.ParameterTypes.Count);
 
 		if (type == types.String)
 		{
@@ -1231,23 +1697,35 @@ public sealed class IRBuilder
 	private void LoadFunction(MethodReference reference, IRExpression? virtualTarget)
 	{
 		var target = types.ResolveMethod(reference, context);
+		var constrained = constrainedType;
+		constrainedType = null;
 
-		if (!target.IsStatic && target.DeclaringType.IsValueType)
+		if (constrained != null && target.IsStatic)
 		{
-			throw new CompilationException($"Delegates to instance methods of value types are not supported yet: {target.FullName}");
+			target = constrained.FindInterfaceImplementation(target)
+				?? throw new CompilationException($"'{constrained.FullName}' does not implement '{target.FullName}'");
+		}
+
+		if (!target.IsAbstract && !target.HasILBody && !target.IsRuntimeImplemented && !target.HasNativeExterns)
+		{
+			if (!target.Definition.IsPInvokeImpl) throw new CompilationException($"'{target.FullName}' has no implementation its address could be taken of");
+			target = types.Interop.GetPInvokeStub(target);
 		}
 
 		// a delegate may call into the type without passing a call site that triggers its static constructor
-		if (target.IsStatic) EnsureStaticInitForMember(target.DeclaringType);
+		if (target.IsStatic || target.DeclaringType.IsValueType) EnsureStaticInitForMember(target.DeclaringType);
 
 		bool dispatched = virtualTarget != null && target.IsVirtual && !target.IsFinal && !target.DeclaringType.IsSealed;
 		if (!dispatched)
 		{
-			Push(new IRFunctionPointer(target, types.FunctionPointer));
+			// The only use of the address of a value type's instance method is a delegate, whose target is the
+			// boxed value: the function gets the box and has to pass the address of the value inside it.
+			bool unboxing = !target.IsStatic && target.DeclaringType.IsValueType;
+			Push(new IRFunctionPointer(target, types.FunctionPointer) { Unboxing = unboxing });
 			return;
 		}
 
-		if (target.VTableSlot < 0) throw new CompilationException($"Generic virtual methods cannot be compiled ahead of time yet: {target.FullName}");
+		if (target.VTableSlot < 0) throw new CompilationException($"Delegates to generic virtual methods are not supported: {target.FullName}");
 		Push(new IRVirtualFunctionPointer(virtualTarget!, target, types.FunctionPointer));
 	}
 
@@ -1272,6 +1750,11 @@ public sealed class IRBuilder
 		else if (IsValueOfItsType(field))
 		{
 			Push(target.Type.IsValueType ? target : new IRLoadIndirect(target, field.DeclaringType));
+		}
+		else if (volatileAccess && !target.Type.IsValueType && VolatileAccessor(field.FieldType, false) is { } read)
+		{
+			// (a struct that is a value on the stack is a copy no other thread can see)
+			PushVolatileRead(read, new IRFieldAddress(target, field, types.GetByRefType(field.FieldType)), field.FieldType);
 		}
 		else
 		{
@@ -1314,10 +1797,68 @@ public sealed class IRBuilder
 		{
 			Emit(new IRStoreIndirect(target, value, field.DeclaringType));
 		}
+		else if (volatileAccess && VolatileAccessor(field.FieldType, true) is { } write)
+		{
+			EmitVolatileWrite(write, new IRFieldAddress(target, field, types.GetByRefType(field.FieldType)), value);
+		}
 		else
 		{
 			Emit(new IRStoreField(target, field, value));
 		}
+	}
+
+	// ---- volatile accesses ----
+
+	/// <summary>
+	/// The method of System.Threading.Volatile that reads or writes a variable of the type. An access with the
+	/// volatile. prefix (a field declared volatile in C#) becomes a call of it, which the emitters map to what
+	/// their target has for such accesses; nothing else in the compiler has to know about them.
+	///
+	/// Null for variables that are accessed like any other, also with the prefix: structs (which C# does not
+	/// allow to be volatile), function pointers, and everything when the core library has no Volatile class
+	/// (a runtime subset without threads).
+	/// </summary>
+	private ResolvedMethod? VolatileAccessor(ResolvedType type, bool write)
+	{
+		if (type.Kind == ResolvedTypeKind.Enum) type = type.ElementType!;
+
+		string name = write ? "Write" : "Read";
+		if (type.IsObjectReference)
+		{
+			name += "Object";
+			type = types.Object;
+		}
+		else if (type.Kind == ResolvedTypeKind.Char)
+		{
+			type = types.UInt16;
+		}
+		else if (type.Kind == ResolvedTypeKind.Pointer)
+		{
+			type = types.IntPtr;
+		}
+		else if (!type.IsPrimitive)
+		{
+			return null;
+		}
+
+		if (types.CoreLibModule.GetType("System.Threading", "Volatile") == null) return null;
+
+		var byRefType = types.GetByRefType(type);
+		return types.GetCoreType("System.Threading", "Volatile").FindMethod(name, write ? [byRefType, type] : [byRefType])
+			?? throw new CompilationException($"IL2X.CoreLib does not define System.Threading.Volatile.{name} for {type.FullName}");
+	}
+
+	private void PushVolatileRead(ResolvedMethod read, IRExpression address, ResolvedType type)
+	{
+		// the temp has the type of the variable: references are read as object and pointers as nint
+		var temp = ir.NewTemp(type.StackType);
+		Emit(new IRAssign(temp, new IRCall(read, [address], IRCallKind.Direct)));
+		stack.Add(new IRVariableRef(temp));
+	}
+
+	private void EmitVolatileWrite(ResolvedMethod write, IRExpression address, IRExpression value)
+	{
+		Emit(new IREvaluate(new IRCall(write, [address, value], IRCallKind.Direct)));
 	}
 
 	// ---- arrays and indirect access ----
@@ -1346,7 +1887,8 @@ public sealed class IRBuilder
 	{
 		var address = Pop();
 		type ??= address.Type.Kind is ResolvedTypeKind.ByRef or ResolvedTypeKind.Pointer ? address.Type.ElementType! : types.Object;
-		Push(new IRLoadIndirect(address, type));
+		if (volatileAccess && VolatileAccessor(type, false) is { } read) PushVolatileRead(read, address, type);
+		else Push(new IRLoadIndirect(address, type));
 	}
 
 	private void StoreIndirect(ResolvedType? type)
@@ -1354,7 +1896,8 @@ public sealed class IRBuilder
 		var value = Pop();
 		var address = Pop();
 		type ??= address.Type.Kind is ResolvedTypeKind.ByRef or ResolvedTypeKind.Pointer ? address.Type.ElementType! : types.Object;
-		Emit(new IRStoreIndirect(address, value, type));
+		if (volatileAccess && VolatileAccessor(type, true) is { } write) EmitVolatileWrite(write, address, value);
+		else Emit(new IRStoreIndirect(address, value, type));
 	}
 
 	private void LoadToken(object operand)
@@ -1369,21 +1912,13 @@ public sealed class IRBuilder
 			}
 			case TypeReference typeReference:
 			{
-				// open generic types (typeof(List<>)) cannot be resolved; they are reported when the token is used
-				ResolvedType? tokenType = null;
-				try
-				{
-					tokenType = types.ResolveType(typeReference, context);
-				}
-				catch (CompilationException)
-				{
-				}
+				// Deviation from .NET: open generic types (typeof(List<>)) have no System.Type object
+				var tokenType = types.ResolveType(typeReference, context);
 				stack.Add(new IRLoadToken(types.GetCoreType("System", "RuntimeTypeHandle"), typeReference.FullName) { TokenType = tokenType });
 				break;
 			}
 			default:
-				stack.Add(new IRLoadToken(types.GetCoreType("System", "RuntimeMethodHandle"), ((MemberReference)operand).FullName));
-				break;
+				throw new CompilationException($"Method tokens are not supported (reflection): {((MemberReference)operand).FullName}");
 		}
 	}
 

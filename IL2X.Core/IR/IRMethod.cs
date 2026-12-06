@@ -176,6 +176,9 @@ public sealed class IRMethod
 	/// <summary>The method asked for its locals to be zeroed (.locals init).</summary>
 	public bool InitLocals { get; set; }
 
+	/// <summary>The method allocates memory on its stack (localloc) that lives until it returns, so it cannot be inlined.</summary>
+	public bool HasLocalAlloc { get; set; }
+
 	public IRVariable NewTemp(ResolvedType type)
 	{
 		var temp = new IRVariable(IRVariableKind.Temp, Temps.Count, type);

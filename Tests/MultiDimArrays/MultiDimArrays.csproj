@@ -1,0 +1,5 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <IL2XExpectedExitCode>17</IL2XExpectedExitCode>
+  </PropertyGroup>
+</Project>

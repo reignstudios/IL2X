@@ -37,6 +37,11 @@ public sealed class DevirtualizationPass : IOptimizationPass
 				if (!type.Interfaces.Contains(receiverType)) continue;
 				implementation = type.FindInterfaceImplementation(method);
 			}
+			else if (kind == IRCallKind.GenericVirtual)
+			{
+				if (!type.IsAssignableTo(receiverType)) continue;
+				implementation = type.FindGenericVirtualImplementation(method);
+			}
 			else
 			{
 				if (!type.IsAssignableTo(receiverType)) continue;

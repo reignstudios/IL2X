@@ -137,6 +137,16 @@ public sealed class ResolvedMethod
 		return nativeExports != null && nativeExports.TryGetValue(target, out var name) ? name : null;
 	}
 
+	/// <summary>The method is mapped to a native function on at least one target.</summary>
+	public bool HasNativeExterns
+	{
+		get
+		{
+			ReadAttributes();
+			return nativeExterns != null;
+		}
+	}
+
 	public bool HasNativeExports
 	{
 		get
@@ -151,6 +161,12 @@ public sealed class ResolvedMethod
 
 	/// <summary>Set by the program analysis.</summary>
 	public bool IsReachable { get; internal set; }
+
+	/// <summary>
+	/// Set by the program analysis for an instance method of a value type whose address is taken for a delegate:
+	/// the delegate calls it with the boxed value, through an entry that passes the address of the value in the box.
+	/// </summary>
+	public bool NeedsUnboxingEntry { get; internal set; }
 
 	public bool HasSameSignature(ResolvedMethod other)
 	{

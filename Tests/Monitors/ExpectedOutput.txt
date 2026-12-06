@@ -1,0 +1,87 @@
+-- contention --
+counter = 160000
+total balance = 16000
+no monitor left behind = True
+-- recursion --
+entered before = False
+depth = 6
+entered after = False
+entered after one exit of two = True
+other thread got in = False
+entered after both exits = False
+other thread got in then = True
+-- TryEnter --
+TryEnter while held = False
+TryEnter(30) while held = False
+TryEnter(TimeSpan) while held = False
+lockTaken while held = False
+lockTaken with timeout while held = False
+IsEntered while held by another thread = False
+TryEnter(10000) got the released monitor = True
+TryEnter when free = True
+lockTaken when free = True
+Enter sets lockTaken = True
+ArgumentException for a lockTaken that is true
+free at the end = True
+-- Wait and Pulse --
+items consumed = 6000
+sum is right = True
+queue never held more than its capacity = True
+turns = ABABABABABABABABABAB
+Wait(20) without a pulse = False
+monitor held after the timeout = True
+Wait(TimeSpan) without a pulse = False
+Wait(0) without a pulse = False
+still entered after the inner lock = True
+pulsed while waiting in a nested lock = True
+the pulsing thread got the monitor = True
+free after the outer lock = True
+Wait after a lost pulse = False
+threads waiting = 8
+threads woken by PulseAll = 8
+tokens taken after three pulses = 3
+-- misuse --
+Exit without Enter: SynchronizationLockException: Object synchronization method was called from an unsynchronized block of code.
+Wait without Enter: SynchronizationLockException: Object synchronization method was called from an unsynchronized block of code.
+Wait(10) without Enter: SynchronizationLockException: Object synchronization method was called from an unsynchronized block of code.
+Pulse without Enter: SynchronizationLockException: Object synchronization method was called from an unsynchronized block of code.
+PulseAll without Enter: SynchronizationLockException: Object synchronization method was called from an unsynchronized block of code.
+Pulse with Enter: no exception
+Exit on another thread: SynchronizationLockException: Object synchronization method was called from an unsynchronized block of code.
+Pulse on another thread: SynchronizationLockException: Object synchronization method was called from an unsynchronized block of code.
+Wait on another thread: SynchronizationLockException: Object synchronization method was called from an unsynchronized block of code.
+still entered = True
+Exit after the lock: SynchronizationLockException: Object synchronization method was called from an unsynchronized block of code.
+Enter(null): ArgumentNullException
+Exit(null): ArgumentNullException
+TryEnter(null): ArgumentNullException
+Wait(null): ArgumentNullException
+Pulse(null): ArgumentNullException
+IsEntered(null): ArgumentNullException
+TryEnter(-2): ArgumentOutOfRangeException
+Wait(-2): ArgumentOutOfRangeException
+caught = thrown inside the lock
+free after the exception = True
+-- many objects --
+entered at once = 1000
+other threads kept out of all of them = True
+entered after the exits = 0
+sum of the private objects = 2940000
+sum of the shared objects = 2400
+waiting thread woken after collections = True
+-- Lock --
+held before = False
+held after Enter = True
+TryEnter by the owner = True
+held after one exit of two = True
+TryEnter by another thread = False
+held by the other thread = False
+TryEnter(20) by another thread timed out = True
+held after both exits = False
+held in the scope = True
+held after the scope = False
+held in the lock statement = True
+held after the lock statement = False
+SynchronizationLockException for Exit without Enter
+counter = 80000
+done

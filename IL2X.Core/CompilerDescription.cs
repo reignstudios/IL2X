@@ -28,6 +28,13 @@ public sealed class CompilerDescription
 
 	public OptimizationDescription Optimization { get; } = new();
 
+	/// <summary>
+	/// By default, code IL2X cannot compile (an unsupported IL instruction, a missing member, P/Invoke on a target
+	/// without it) is replaced by code that throws NotSupportedException when it is reached and is reported as a
+	/// warning, the way .NET Native AOT treats code it cannot compile. With this option it is an error instead.
+	/// </summary>
+	public bool TreatUnsupportedCodeAsError { get; set; }
+
 	public List<TargetDescription> Targets { get; } = [];
 }
 

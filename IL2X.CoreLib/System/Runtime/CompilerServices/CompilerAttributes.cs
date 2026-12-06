@@ -91,5 +91,14 @@ namespace System.Runtime.CompilerServices
 		public const string NumericIntPtr = nameof(NumericIntPtr);
 
 		public const string ByRefFields = nameof(ByRefFields);
+
+		/// <summary>Static abstract and static virtual members of interfaces; the compiler resolves them per type argument.</summary>
+		public const string VirtualStaticsInInterfaces = nameof(VirtualStaticsInInterfaces);
+
+		/// <summary>Interface methods with a body.</summary>
+		public const string DefaultImplementationsOfInterfaces = nameof(DefaultImplementationsOfInterfaces);
+
+		/// <summary>Function pointers with the calling conventions of native code.</summary>
+		public const string UnmanagedSignatureCallingConvention = nameof(UnmanagedSignatureCallingConvention);
 	}
 }

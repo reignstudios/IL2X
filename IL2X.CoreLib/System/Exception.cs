@@ -22,6 +22,18 @@ namespace System
 
 		public Exception? InnerException => _innerException;
 
+		/// <summary>
+		/// The error code native code knows the exception by.
+		/// Deviation from .NET: every exception starts with the code of System.Exception (COR_E_EXCEPTION);
+		/// the exception classes do not set the codes .NET gives each of them.
+		/// </summary>
+		public int HResult { get; set; } = unchecked((int)0x80131500);
+
+		/// <summary>Deviation from .NET: always null, the program keeps no information about its call stack.</summary>
+		public virtual string? StackTrace => null;
+
+		public virtual string? Source { get; set; }
+
 		/// <summary>The exception at the end of the chain of inner exceptions: the root cause.</summary>
 		public virtual Exception GetBaseException()
 		{
@@ -92,6 +104,7 @@ namespace System
 	{
 		public InvalidOperationException() : base("Operation is not valid due to the current state of the object.") { }
 		public InvalidOperationException(string? message) : base(message) { }
+		public InvalidOperationException(string? message, Exception? innerException) : base(message, innerException) { }
 	}
 
 	public class ObjectDisposedException : InvalidOperationException

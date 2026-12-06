@@ -75,6 +75,16 @@ public sealed class CTargetDescription : TargetDescription
 	/// </summary>
 	public int MaxIdentifierLength { get; set; }
 
+	/// <summary>
+	/// The largest manifest resource, in bytes, that becomes part of the executable (as a constant array in a C
+	/// file of its own). Larger resources are written as files into the directory "NAME.resources" next to the
+	/// executable, where the program opens them when the resource is read; that directory has to be shipped
+	/// with the executable. The default is 1 MiB: C compilers get slow and memory hungry with large arrays,
+	/// and some have limits. -1 makes every resource part of the executable, 0 none.
+	/// Resources are only kept at all in programs that read manifest resources.
+	/// </summary>
+	public long MaxEmbeddedResourceSize { get; set; } = 1024 * 1024;
+
 	/// <summary>Additional include directories for native headers named by NativeExtern attributes.</summary>
 	public List<string> IncludeDirectories { get; } = [];
 

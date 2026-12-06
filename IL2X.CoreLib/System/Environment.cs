@@ -15,5 +15,10 @@ namespace System
 		public static int ProcessorCount => RuntimeNative.EnvironmentProcessorCount();
 
 		public static string NewLine => "\n";
+
+		/// <summary>Milliseconds on a clock that only moves forward. Deviation from .NET: counted from an arbitrary point, not from the start of the system.</summary>
+		public static long TickCount64 => RuntimeNative.TimeTicks() / RuntimeNative.TimeTicksPerSecond() * 1000 + RuntimeNative.TimeTicks() % RuntimeNative.TimeTicksPerSecond() * 1000 / RuntimeNative.TimeTicksPerSecond();
+
+		public static int TickCount => (int)TickCount64;
 	}
 }

@@ -2,12 +2,17 @@
  * IL2X time support. C89 has no wall clock with a useful resolution and no way to wait, so this is one of
  * the few runtime files that talks to the operating system:
  *
- *   Windows        QueryPerformanceCounter and Sleep
+ *   Windows        QueryPerformanceCounter, GetSystemTimeAsFileTime and Sleep
  *   POSIX systems  clock_gettime and nanosleep
- *   anything else  clock() of the C library: processor time instead of elapsed time, and waiting keeps the
- *                  processor busy. Platforms that can do better add their own block below.
+ *   anything else  clock() and time() of the C library: processor time instead of elapsed time, a wall
+ *                  clock that advances in seconds, and waiting keeps the processor busy. Platforms that can
+ *                  do better add their own block below.
+ *
+ * The offset of local time is taken from localtime and gmtime of the C library on every platform.
  */
 #include "il2x_time.h"
+
+#include <time.h>
 
 #if defined(_WIN32)
 
@@ -21,6 +26,7 @@ __declspec(dllimport) int __stdcall QueryPerformanceCounter(il2x_i64* count);
 __declspec(dllimport) int __stdcall QueryPerformanceFrequency(il2x_i64* frequency);
 __declspec(dllimport) void __stdcall Sleep(unsigned long milliseconds);
 __declspec(dllimport) int __stdcall SwitchToThread(void);
+__declspec(dllimport) void __stdcall GetSystemTimeAsFileTime(unsigned long* fileTime);
 #endif
 
 il2x_i64 il2x_time_ticks(void)
@@ -47,10 +53,22 @@ il2x_bool il2x_time_yield(void)
 	return (il2x_bool)(SwitchToThread() != 0);
 }
 
+il2x_i64 il2x_time_utc_now(void)
+{
+	/* a FILETIME: two 32 bit halves, low one first, of the time in units of 100 nanoseconds since 1601-01-01 */
+	unsigned long parts[2];
+	il2x_i64 fileTime;
+	parts[0] = 0;
+	parts[1] = 0;
+	GetSystemTimeAsFileTime((void*)parts);
+
+	fileTime = (il2x_i64)(((il2x_u64)parts[1] << 32) | (il2x_u64)parts[0]);
+	return fileTime - IL2X_I64_C(116444736000000000);
+}
+
 #elif defined(__unix__) || defined(__unix) || defined(__APPLE__)
 
 /* il2x_platform.h asks for these declarations (_POSIX_C_SOURCE) when the compiler runs in strict ISO C mode */
-#include <time.h>
 #include <errno.h>
 #include <sched.h>
 
@@ -78,6 +96,13 @@ il2x_i64 il2x_time_ticks_per_second(void)
 	return 1000000000L;
 }
 
+il2x_i64 il2x_time_utc_now(void)
+{
+	struct timespec now;
+	if (clock_gettime(CLOCK_REALTIME, &now) != 0) return 0;
+	return (il2x_i64)now.tv_sec * 10000000L + (il2x_i64)(now.tv_nsec / 100L);
+}
+
 void il2x_time_sleep(il2x_i32 milliseconds)
 {
 	struct timespec request;
@@ -92,8 +117,6 @@ void il2x_time_sleep(il2x_i32 milliseconds)
 }
 
 #else
-
-#include <time.h>
 
 il2x_i64 il2x_time_ticks(void)
 {
@@ -122,4 +145,38 @@ il2x_bool il2x_time_yield(void)
 	return 0;
 }
 
+il2x_i64 il2x_time_utc_now(void)
+{
+	/* C89 does not say what a time_t counts; on every system this fallback is likely to meet it is seconds since 1970 */
+	time_t now = time((time_t*)0);
+	return now == (time_t)-1 ? 0 : (il2x_i64)now * 10000000L;
+}
+
 #endif
+
+il2x_i32 il2x_time_utc_offset(il2x_i64 unixSeconds)
+{
+	time_t moment = (time_t)unixSeconds;
+	struct tm* broken;
+	struct tm local;
+	struct tm utc;
+	long days;
+
+	/* both functions return the same static storage, so each result is copied before the next call */
+	broken = localtime(&moment);
+	if (broken == 0) return 0;
+	local = *broken;
+
+	broken = gmtime(&moment);
+	if (broken == 0) return 0;
+	utc = *broken;
+
+	/* the two dates are the same or one day apart */
+	if (local.tm_year != utc.tm_year) days = local.tm_year > utc.tm_year ? 1L : -1L;
+	else days = (long)(local.tm_yday - utc.tm_yday);
+
+	return (il2x_i32)(days * 86400L
+		+ (long)(local.tm_hour - utc.tm_hour) * 3600L
+		+ (long)(local.tm_min - utc.tm_min) * 60L
+		+ (long)(local.tm_sec - utc.tm_sec));
+}

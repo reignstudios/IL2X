@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <IL2XExpectedExitCode>7</IL2XExpectedExitCode>
+    <!-- resources over 1024 bytes are files next to the executable in this test: Large.bin is one -->
+    <IL2XEmbedResources>1024</IL2XEmbedResources>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="Small.txt" LogicalName="Reflection.Small.txt" />
+    <EmbeddedResource Include="Large.bin" LogicalName="Reflection.Data.Large.bin" />
+    <EmbeddedResource Include="Empty.dat" LogicalName="Reflection.Empty.dat" />
+  </ItemGroup>
+
+</Project>

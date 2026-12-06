@@ -16,6 +16,7 @@ public sealed class CompiledProgram
 		ResolvedMethod? createArguments,
 		IReadOnlyList<ResolvedType> usedTypes,
 		IReadOnlyList<ResolvedMethod> methods,
+		IReadOnlyList<ResolvedMethod> genericVirtualCalls,
 		OptimizationDescription optimization)
 	{
 		Name = name;
@@ -24,6 +25,7 @@ public sealed class CompiledProgram
 		CreateArguments = createArguments;
 		UsedTypes = usedTypes;
 		Methods = methods;
+		GenericVirtualCalls = genericVirtualCalls;
 		Optimization = optimization;
 
 		foreach (var method in methods)
@@ -52,6 +54,12 @@ public sealed class CompiledProgram
 
 	/// <summary>Every method that can run.</summary>
 	public IReadOnlyList<ResolvedMethod> Methods { get; }
+
+	/// <summary>
+	/// Generic virtual methods that are called through a dispatcher: the instantiations of the declarations
+	/// call sites name. They have no table slot; emitters generate the dispatch (see IRCallKind.GenericVirtual).
+	/// </summary>
+	public IReadOnlyList<ResolvedMethod> GenericVirtualCalls { get; }
 
 	public OptimizationDescription Optimization { get; }
 

@@ -113,6 +113,9 @@ public sealed class InliningPass
 		if (definition.NoInlining || target.IsStaticConstructor) return null;
 		if (body.Regions.Count != 0 || call.Operands.Length != body.Parameters.Count) return null;
 
+		// memory from localloc lives until the method returns; in a caller it would pile up with every iteration of a loop
+		if (body.HasLocalAlloc) return null;
+
 		bool requested = definition.AggressiveInlining;
 		if (!requested && definition.Body.CodeSize > SmallMethodILSize) return null;
 

@@ -40,6 +40,38 @@ internal struct Vec3
 	}
 }
 
+// four numbers, like one SIMD vector
+internal struct Wide
+{
+	public float A, B, C, D;
+
+	public static Wide Zero
+	{
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		get => default;
+	}
+
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public Wide(float a, float b, float c, float d)
+	{
+		A = a;
+		B = b;
+		C = c;
+		D = d;
+	}
+
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public static Wide operator +(Wide a, Wide b) => new Wide(a.A + b.A, a.B + b.B, a.C + b.C, a.D + b.D);
+
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public static Wide operator -(Wide a) => new Wide(-a.A, -a.B, -a.C, -a.D);
+}
+
+internal struct Wide3
+{
+	public Wide X, Y, Z;
+}
+
 internal class Counter
 {
 	private int count;
@@ -195,6 +227,74 @@ internal static class Program
 	[MethodImpl(MethodImplOptions.NoInlining)]
 	private static int NotInlined(int value) => value + 1;
 
+	// One output is always zero, and the callers decide which of their fields that is. The zero is a value of
+	// its own that is copied to where the reference points, here and in the copies of this method in its callers.
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	private static void Cross(in Wide y, in Wide z, out Wide resultX, out Wide resultY, out Wide resultZ)
+	{
+		resultX = Wide.Zero;
+		resultY = z;
+		resultZ = -y;
+	}
+
+	// the same for the C compiler to inline, or not
+	private static void CrossCalled(in Wide y, in Wide z, out Wide resultX, out Wide resultY, out Wide resultZ)
+	{
+		resultX = Wide.Zero;
+		resultY = z;
+		resultZ = -y;
+	}
+
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	private static void Accumulate(ref Wide3 sum, in Wide3 value)
+	{
+		sum.X = sum.X + value.X;
+		sum.Y = sum.Y + value.Y;
+		sum.Z = sum.Z + value.Z;
+	}
+
+	// every call writes its zero to another field of the same variable
+	private static void CrossAll(in Wide3 value, bool inline, out Wide3 sum)
+	{
+		Wide3 candidate;
+		if (inline)
+		{
+			Cross(value.Y, value.Z, out sum.X, out sum.Y, out sum.Z);
+			Cross(value.X, value.Z, out candidate.Y, out candidate.X, out candidate.Z);
+			Accumulate(ref sum, candidate);
+			Cross(value.X, value.Y, out candidate.Z, out candidate.X, out candidate.Y);
+			Accumulate(ref sum, candidate);
+		}
+		else
+		{
+			CrossCalled(value.Y, value.Z, out sum.X, out sum.Y, out sum.Z);
+			CrossCalled(value.X, value.Z, out candidate.Y, out candidate.X, out candidate.Z);
+			Accumulate(ref sum, candidate);
+			CrossCalled(value.X, value.Y, out candidate.Z, out candidate.X, out candidate.Y);
+			Accumulate(ref sum, candidate);
+		}
+	}
+
+	[MethodImpl(MethodImplOptions.NoInlining)]
+	private static void AddOne(ref Wide value)
+	{
+		value.A += 1f;
+		value.D += 1f;
+	}
+
+	private static void Print(string label, in Wide value)
+	{
+		Console.Write(label);
+		Console.Write(" = ");
+		Console.Write(value.A);
+		Console.Write(' ');
+		Console.Write(value.B);
+		Console.Write(' ');
+		Console.Write(value.C);
+		Console.Write(' ');
+		Console.WriteLine(value.D);
+	}
+
 	private static void Values()
 	{
 		Log("-- values --");
@@ -290,6 +390,42 @@ internal static class Program
 		Print("sum.X", sum.X);
 		Print("sum.Y", sum.Y);
 		Print("sum.Z", sum.Z);
+	}
+
+	private static unsafe void DefaultValues()
+	{
+		Log("-- default values --");
+		Wide3 value;
+		value.X = new Wide(1f, 2f, 3f, 4f);
+		value.Y = new Wide(5f, 6f, 7f, 8f);
+		value.Z = new Wide(9f, 10f, 11f, 12f);
+
+		CrossAll(value, true, out var sum);
+		Print("inlined X", sum.X);
+		Print("inlined Y", sum.Y);
+		Print("inlined Z", sum.Z);
+		CrossAll(value, false, out sum);
+		Print("called X", sum.X);
+		Print("called Y", sum.Y);
+		Print("called Z", sum.Z);
+
+		// a zero that replaces a value which is used through its address
+		var changing = new Wide(1f, 1f, 1f, 1f);
+		for (int i = 0; i != 3; ++i)
+		{
+			AddOne(ref changing);
+			if (i == 1) changing = Wide.Zero;
+		}
+		Print("changing", changing);
+
+		// through a pointer, and the zero itself stays usable
+		Wide target = new Wide(4f, 3f, 2f, 1f);
+		Wide* pointer = &target;
+		Wide zero = Wide.Zero;
+		*pointer = zero;
+		AddOne(ref zero);
+		Print("target", target);
+		Print("zero", zero);
 	}
 
 	private static void Objects()
@@ -390,6 +526,7 @@ internal static class Program
 		Loops();
 		References();
 		Structs();
+		DefaultValues();
 		Objects();
 		Exceptions();
 		Recursion();

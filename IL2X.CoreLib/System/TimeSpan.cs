@@ -3,9 +3,10 @@ namespace System
 	/// <summary>
 	/// A length of time, counted in ticks of 100 nanoseconds.
 	///
-	/// Deviation from .NET: ToString only has the default ("c") format, and there are no Parse methods.
+	/// Deviations from .NET: ToString has the standard formats ("c", "g" and "G", always with the invariant
+	/// culture) but no custom ones, and there are no Parse methods.
 	/// </summary>
-	public readonly struct TimeSpan : IEquatable<TimeSpan>, IComparable<TimeSpan>
+	public readonly struct TimeSpan : IEquatable<TimeSpan>, IComparable<TimeSpan>, IFormattable, ISpanFormattable
 	{
 		public const long TicksPerMicrosecond = 10;
 		public const long TicksPerMillisecond = 10000;
@@ -123,6 +124,35 @@ namespace System
 		public static TimeSpan operator -(TimeSpan t) => t.Negate();
 		public static TimeSpan operator +(TimeSpan t) => t;
 
+		public TimeSpan Multiply(double factor) => this * factor;
+		public TimeSpan Divide(double divisor) => this / divisor;
+		public double Divide(TimeSpan ts) => this / ts;
+
+		public static TimeSpan operator *(TimeSpan timeSpan, double factor)
+		{
+			if (double.IsNaN(factor)) throw new ArgumentException("TimeSpan does not accept floating point Not-a-Number values.", "factor");
+
+			// rounded to the nearest tick, like .NET
+			return FromRoundedTicks(Math.Round(timeSpan._ticks * factor));
+		}
+
+		public static TimeSpan operator *(double factor, TimeSpan timeSpan) => timeSpan * factor;
+
+		public static TimeSpan operator /(TimeSpan timeSpan, double divisor)
+		{
+			if (double.IsNaN(divisor)) throw new ArgumentException("TimeSpan does not accept floating point Not-a-Number values.", "divisor");
+			return FromRoundedTicks(Math.Round(timeSpan._ticks / divisor));
+		}
+
+		public static double operator /(TimeSpan t1, TimeSpan t2) => t1._ticks / (double)t2._ticks;
+
+		private static TimeSpan FromRoundedTicks(double ticks)
+		{
+			if (ticks > long.MaxValue || ticks < long.MinValue || double.IsNaN(ticks)) throw new OverflowException("TimeSpan overflowed because the duration is too long.");
+			if (ticks == long.MaxValue) return MaxValue;
+			return new TimeSpan((long)ticks);
+		}
+
 		public static bool operator ==(TimeSpan t1, TimeSpan t2) => t1._ticks == t2._ticks;
 		public static bool operator !=(TimeSpan t1, TimeSpan t2) => t1._ticks != t2._ticks;
 		public static bool operator <(TimeSpan t1, TimeSpan t2) => t1._ticks < t2._ticks;
@@ -132,6 +162,14 @@ namespace System
 
 		public static int Compare(TimeSpan t1, TimeSpan t2) => t1._ticks > t2._ticks ? 1 : (t1._ticks < t2._ticks ? -1 : 0);
 		public int CompareTo(TimeSpan other) => Compare(this, other);
+
+		public int CompareTo(object? value)
+		{
+			if (value == null) return 1;
+			if (value is TimeSpan other) return Compare(this, other);
+			throw new ArgumentException("Object must be of type TimeSpan.", "value");
+		}
+
 		public bool Equals(TimeSpan other) => _ticks == other._ticks;
 		public static bool Equals(TimeSpan t1, TimeSpan t2) => t1._ticks == t2._ticks;
 		public override bool Equals(object? obj) => obj is TimeSpan other && _ticks == other._ticks;
@@ -180,6 +218,75 @@ namespace System
 
 			if (_ticks < 0) buffer[--position] = '-';
 			return new string(buffer, position, buffer.Length - position);
+		}
+
+		public string ToString(string? format) => ToString(format, null);
+
+		/// <summary>
+		/// "c", "t" and "T": the constant format, see ToString(). "g": [-][d:]h:mm:ss[.FFFFFFF], the short general
+		/// format. "G": [-]d:hh:mm:ss.fffffff, the long general format. The provider is ignored.
+		/// </summary>
+		public string ToString(string? format, IFormatProvider? formatProvider)
+		{
+			if (string.IsNullOrEmpty(format)) return ToString();
+			if (format.Length != 1) throw new FormatException("Input string was not in a correct format.");
+
+			char specifier = format[0];
+			if (specifier == 'c' || specifier == 't' || specifier == 'T') return ToString();
+			if (specifier != 'g' && specifier != 'G') throw new FormatException("Input string was not in a correct format.");
+
+			bool full = specifier == 'G';
+			char[] buffer = new char[40];
+			int position = buffer.Length;
+
+			long ticks = _ticks > 0 ? -_ticks : _ticks;
+			long days = ticks / TicksPerDay;
+			long rest = ticks % TicksPerDay;
+
+			int fraction = (int)-(rest % TicksPerSecond);
+			int seconds = (int)-(rest / TicksPerSecond);
+
+			if (full || fraction != 0)
+			{
+				// the short format leaves out the zeros at the end
+				bool significant = full;
+				for (int i = 0; i != 7; ++i)
+				{
+					int digit = fraction % 10;
+					fraction /= 10;
+					if (digit != 0) significant = true;
+					if (significant) buffer[--position] = (char)('0' + digit);
+				}
+				buffer[--position] = '.';
+			}
+
+			WriteTwoDigits(buffer, ref position, seconds % 60);
+			buffer[--position] = ':';
+			WriteTwoDigits(buffer, ref position, seconds / 60 % 60);
+			buffer[--position] = ':';
+
+			int hours = seconds / 3600;
+			if (full || hours >= 10) WriteTwoDigits(buffer, ref position, hours);
+			else buffer[--position] = (char)('0' + hours);
+
+			if (full || days != 0)
+			{
+				buffer[--position] = ':';
+				do
+				{
+					buffer[--position] = (char)('0' - (int)(days % 10));
+					days /= 10;
+				}
+				while (days != 0);
+			}
+
+			if (_ticks < 0) buffer[--position] = '-';
+			return new string(buffer, position, buffer.Length - position);
+		}
+
+		public bool TryFormat(Span<char> destination, out int charsWritten, ReadOnlySpan<char> format = default, IFormatProvider? formatProvider = null)
+		{
+			return Number.TryCopyTo(ToString(format.IsEmpty ? null : new string(format), formatProvider), destination, out charsWritten);
 		}
 
 		private static void WriteTwoDigits(char[] buffer, ref int position, int value)

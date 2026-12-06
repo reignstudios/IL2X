@@ -41,6 +41,16 @@ factor = 1.5
 sum.X = 3
 sum.Y = 6
 sum.Z = 9
+-- default values --
+inlined X = 14 16 18 20
+inlined Y = 8 8 8 8
+inlined Z = -6 -8 -10 -12
+called X = 14 16 18 20
+called Y = 8 8 8 8
+called Z = -6 -8 -10 -12
+changing = 1 0 0 1
+target = 0 0 0 0
+zero = 1 0 0 1
 -- objects --
 Count = 8
 Constant = 42

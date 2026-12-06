@@ -130,6 +130,34 @@ public sealed class IRInitObject : IRStatement
 	public override IREffects Effects => IREffects.WritesMemory;
 }
 
+/// <summary>Copies a number of bytes from one address to another (cpblk); the ranges must not overlap.</summary>
+public sealed class IRCopyBlock : IRStatement
+{
+	public IRCopyBlock(IRExpression destination, IRExpression source, IRExpression size)
+	{
+		Operands = [destination, source, size];
+	}
+
+	public IRExpression Destination => Operands[0];
+	public IRExpression Source => Operands[1];
+	public IRExpression Size => Operands[2];
+	public override IREffects Effects => IREffects.ReadsMemory | IREffects.WritesMemory;
+}
+
+/// <summary>Sets a number of bytes at an address to a value (initblk).</summary>
+public sealed class IRInitBlock : IRStatement
+{
+	public IRInitBlock(IRExpression address, IRExpression value, IRExpression size)
+	{
+		Operands = [address, value, size];
+	}
+
+	public IRExpression Address => Operands[0];
+	public IRExpression Value => Operands[1];
+	public IRExpression Size => Operands[2];
+	public override IREffects Effects => IREffects.WritesMemory;
+}
+
 /// <summary>Fills an array from the constant data of a field (array initializers).</summary>
 public sealed class IRInitArray : IRStatement
 {

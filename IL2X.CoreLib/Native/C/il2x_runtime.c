@@ -263,13 +263,43 @@ void il2x_static_init(il2x_bool* flag, void (*constructor)(void))
 
 /* ---- exceptions ---- */
 
+il2x_exception_message_function il2x_exception_message = 0;
+
 static void il2x_unhandled_exception(il2x_object* exception)
 {
 #ifndef IL2X_NO_STDIO
 	const char* name = exception->type->name;
+	il2x_i32 length = 0;
+	const il2x_char* message = il2x_exception_message != 0 ? il2x_exception_message(exception, &length) : 0;
 	fflush(stdout);
 	fputs("Unhandled exception. ", stderr);
 	fputs(name != 0 ? name : "(type names are stripped)", stderr);
+	if (message != 0 && length > 0)
+	{
+		il2x_i32 i;
+		fputs(": ", stderr);
+		for (i = 0; i != length; ++i)
+		{
+			/* UTF-8 of each code unit; the halves of a surrogate pair are not combined, they show as '?' */
+			unsigned long c = message[i];
+			if (c >= 0xD800UL && c <= 0xDFFFUL) c = '?';
+			if (c < 0x80UL)
+			{
+				fputc((int)c, stderr);
+			}
+			else if (c < 0x800UL)
+			{
+				fputc((int)(0xC0UL | (c >> 6)), stderr);
+				fputc((int)(0x80UL | (c & 0x3FUL)), stderr);
+			}
+			else
+			{
+				fputc((int)(0xE0UL | (c >> 12)), stderr);
+				fputc((int)(0x80UL | ((c >> 6) & 0x3FUL)), stderr);
+				fputc((int)(0x80UL | (c & 0x3FUL)), stderr);
+			}
+		}
+	}
 	fputc('\n', stderr);
 	fflush(stderr);
 #else
@@ -474,6 +504,190 @@ il2x_u64 il2x_rem_u64(il2x_u64 left, il2x_u64 right)
 	return left % right;
 }
 
+/* ---- checked arithmetic ---- */
+
+#define IL2X_I32_MAX 2147483647
+#define IL2X_I32_MIN (-2147483647 - 1)
+#define IL2X_U32_MAX 0xFFFFFFFFU
+#define IL2X_I64_MAX IL2X_I64_C(9223372036854775807)
+#define IL2X_I64_MIN (-IL2X_I64_C(9223372036854775807) - 1)
+#define IL2X_U64_MAX IL2X_U64_C(18446744073709551615)
+
+il2x_i32 il2x_add_ovf_i32(il2x_i32 left, il2x_i32 right)
+{
+	if (right >= 0 ? left > IL2X_I32_MAX - right : left < IL2X_I32_MIN - right) il2x_throw_overflow();
+	return left + right;
+}
+
+il2x_i32 il2x_sub_ovf_i32(il2x_i32 left, il2x_i32 right)
+{
+	if (right >= 0 ? left < IL2X_I32_MIN + right : left > IL2X_I32_MAX + right) il2x_throw_overflow();
+	return left - right;
+}
+
+il2x_i32 il2x_mul_ovf_i32(il2x_i32 left, il2x_i32 right)
+{
+	il2x_i64 result = (il2x_i64)left * (il2x_i64)right;
+	if (result > IL2X_I32_MAX || result < IL2X_I32_MIN) il2x_throw_overflow();
+	return (il2x_i32)result;
+}
+
+il2x_u32 il2x_add_ovf_u32(il2x_u32 left, il2x_u32 right)
+{
+	if (left > IL2X_U32_MAX - right) il2x_throw_overflow();
+	return left + right;
+}
+
+il2x_u32 il2x_sub_ovf_u32(il2x_u32 left, il2x_u32 right)
+{
+	if (left < right) il2x_throw_overflow();
+	return left - right;
+}
+
+il2x_u32 il2x_mul_ovf_u32(il2x_u32 left, il2x_u32 right)
+{
+	il2x_u64 result = (il2x_u64)left * (il2x_u64)right;
+	if (result > IL2X_U32_MAX) il2x_throw_overflow();
+	return (il2x_u32)result;
+}
+
+il2x_i64 il2x_add_ovf_i64(il2x_i64 left, il2x_i64 right)
+{
+	if (right >= 0 ? left > IL2X_I64_MAX - right : left < IL2X_I64_MIN - right) il2x_throw_overflow();
+	return left + right;
+}
+
+il2x_i64 il2x_sub_ovf_i64(il2x_i64 left, il2x_i64 right)
+{
+	if (right >= 0 ? left < IL2X_I64_MIN + right : left > IL2X_I64_MAX + right) il2x_throw_overflow();
+	return left - right;
+}
+
+il2x_i64 il2x_mul_ovf_i64(il2x_i64 left, il2x_i64 right)
+{
+	if (left == 0 || right == 0) return 0;
+	if (left > 0)
+	{
+		if (right > 0 ? left > IL2X_I64_MAX / right : right < IL2X_I64_MIN / left) il2x_throw_overflow();
+	}
+	else
+	{
+		if (right > 0 ? left < IL2X_I64_MIN / right : right < IL2X_I64_MAX / left) il2x_throw_overflow();
+	}
+	return left * right;
+}
+
+il2x_u64 il2x_add_ovf_u64(il2x_u64 left, il2x_u64 right)
+{
+	if (left > IL2X_U64_MAX - right) il2x_throw_overflow();
+	return left + right;
+}
+
+il2x_u64 il2x_sub_ovf_u64(il2x_u64 left, il2x_u64 right)
+{
+	if (left < right) il2x_throw_overflow();
+	return left - right;
+}
+
+il2x_u64 il2x_mul_ovf_u64(il2x_u64 left, il2x_u64 right)
+{
+	if (left != 0 && right > IL2X_U64_MAX / left) il2x_throw_overflow();
+	return left * right;
+}
+
+/* native integers are as wide as one of the two fixed sizes; the test is a constant the C compiler folds */
+il2x_native_int il2x_add_ovf_native_int(il2x_native_int left, il2x_native_int right)
+{
+	return sizeof(il2x_native_int) == 4 ? (il2x_native_int)il2x_add_ovf_i32((il2x_i32)left, (il2x_i32)right) : (il2x_native_int)il2x_add_ovf_i64((il2x_i64)left, (il2x_i64)right);
+}
+
+il2x_native_int il2x_sub_ovf_native_int(il2x_native_int left, il2x_native_int right)
+{
+	return sizeof(il2x_native_int) == 4 ? (il2x_native_int)il2x_sub_ovf_i32((il2x_i32)left, (il2x_i32)right) : (il2x_native_int)il2x_sub_ovf_i64((il2x_i64)left, (il2x_i64)right);
+}
+
+il2x_native_int il2x_mul_ovf_native_int(il2x_native_int left, il2x_native_int right)
+{
+	return sizeof(il2x_native_int) == 4 ? (il2x_native_int)il2x_mul_ovf_i32((il2x_i32)left, (il2x_i32)right) : (il2x_native_int)il2x_mul_ovf_i64((il2x_i64)left, (il2x_i64)right);
+}
+
+il2x_native_uint il2x_add_ovf_native_uint(il2x_native_uint left, il2x_native_uint right)
+{
+	return sizeof(il2x_native_uint) == 4 ? (il2x_native_uint)il2x_add_ovf_u32((il2x_u32)left, (il2x_u32)right) : (il2x_native_uint)il2x_add_ovf_u64((il2x_u64)left, (il2x_u64)right);
+}
+
+il2x_native_uint il2x_sub_ovf_native_uint(il2x_native_uint left, il2x_native_uint right)
+{
+	return sizeof(il2x_native_uint) == 4 ? (il2x_native_uint)il2x_sub_ovf_u32((il2x_u32)left, (il2x_u32)right) : (il2x_native_uint)il2x_sub_ovf_u64((il2x_u64)left, (il2x_u64)right);
+}
+
+il2x_native_uint il2x_mul_ovf_native_uint(il2x_native_uint left, il2x_native_uint right)
+{
+	return sizeof(il2x_native_uint) == 4 ? (il2x_native_uint)il2x_mul_ovf_u32((il2x_u32)left, (il2x_u32)right) : (il2x_native_uint)il2x_mul_ovf_u64((il2x_u64)left, (il2x_u64)right);
+}
+
+/* The smallest and largest value of the integer type a checked conversion goes to. */
+static il2x_i64 il2x_conv_minimum(int range)
+{
+	switch (range)
+	{
+		case IL2X_CONV_I1: return -128;
+		case IL2X_CONV_I2: return -32768;
+		case IL2X_CONV_I4: return IL2X_I32_MIN;
+		case IL2X_CONV_I8: return IL2X_I64_MIN;
+		case IL2X_CONV_I: return sizeof(il2x_native_int) == 4 ? (il2x_i64)IL2X_I32_MIN : IL2X_I64_MIN;
+		default: return 0;
+	}
+}
+
+static il2x_u64 il2x_conv_maximum(int range)
+{
+	switch (range)
+	{
+		case IL2X_CONV_I1: return 127;
+		case IL2X_CONV_U1: return 255;
+		case IL2X_CONV_I2: return 32767;
+		case IL2X_CONV_U2: return 65535;
+		case IL2X_CONV_I4: return IL2X_I32_MAX;
+		case IL2X_CONV_U4: return IL2X_U32_MAX;
+		case IL2X_CONV_I8: return (il2x_u64)IL2X_I64_MAX;
+		case IL2X_CONV_I: return sizeof(il2x_native_int) == 4 ? (il2x_u64)IL2X_I32_MAX : (il2x_u64)IL2X_I64_MAX;
+		case IL2X_CONV_U: return sizeof(il2x_native_uint) == 4 ? (il2x_u64)IL2X_U32_MAX : IL2X_U64_MAX;
+		default: return IL2X_U64_MAX;
+	}
+}
+
+il2x_i64 il2x_conv_ovf_i64(il2x_i64 value, int range)
+{
+	if (value < il2x_conv_minimum(range) || (value > 0 && (il2x_u64)value > il2x_conv_maximum(range))) il2x_throw_overflow();
+	return value;
+}
+
+il2x_u64 il2x_conv_ovf_u64(il2x_u64 value, int range)
+{
+	if (value > il2x_conv_maximum(range)) il2x_throw_overflow();
+	return value;
+}
+
+il2x_f64 il2x_conv_ovf_f64(il2x_f64 value, int range)
+{
+	/* the bounds are the first values outside of the range that a double represents exactly; NaN fails both tests */
+	il2x_f64 minimum = (il2x_f64)il2x_conv_minimum(range);
+	il2x_f64 maximum = (il2x_f64)il2x_conv_maximum(range);
+	il2x_bool fits;
+	if (range == IL2X_CONV_I8 || range == IL2X_CONV_U8 || ((range == IL2X_CONV_I || range == IL2X_CONV_U) && sizeof(il2x_native_int) == 8))
+	{
+		/* the largest value rounds up to a power of two as a double, which is already outside */
+		fits = (il2x_bool)(value < maximum && (minimum == 0 ? value > -1.0 : value >= minimum));
+	}
+	else
+	{
+		fits = (il2x_bool)(value < maximum + 1.0 && value > minimum - 1.0);
+	}
+	if (!fits) il2x_throw_overflow();
+	return value;
+}
+
 il2x_f64 il2x_rem_f64(il2x_f64 left, il2x_f64 right)
 {
 	return fmod(left, right);
@@ -537,6 +751,27 @@ il2x_i32 il2x_object_hash_code(il2x_object* object)
 	return (il2x_i32)((address >> 3) ^ (address >> 19));
 }
 
+const il2x_type* il2x_object_type(il2x_object* object)
+{
+	return object->type;
+}
+
+il2x_object* il2x_object_clone(il2x_object* object)
+{
+	const il2x_type* type = object->type;
+	il2x_object* result;
+
+	if ((type->flags & IL2X_TYPE_ARRAY) != 0) return (il2x_object*)il2x_array_clone((il2x_array*)object);
+
+	/* the size of the type is the size of the allocation: everything behind the header is copied */
+	result = il2x_new_object(type);
+	if (type->size > sizeof(il2x_object))
+	{
+		memcpy((il2x_u8*)result + sizeof(il2x_object), (il2x_u8*)object + sizeof(il2x_object), type->size - sizeof(il2x_object));
+	}
+	return result;
+}
+
 il2x_bool il2x_array_copy(il2x_array* source, il2x_i32 sourceIndex, il2x_array* destination, il2x_i32 destinationIndex, il2x_i32 length)
 {
 	size_t elementSize;
@@ -544,21 +779,24 @@ il2x_bool il2x_array_copy(il2x_array* source, il2x_i32 sourceIndex, il2x_array* 
 
 	elementSize = source->object.type->elementSize;
 	memmove(
-		IL2X_ARRAY_DATA(il2x_u8, destination) + (size_t)destinationIndex * elementSize,
-		IL2X_ARRAY_DATA(il2x_u8, source) + (size_t)sourceIndex * elementSize,
+		IL2X_ARRAY_ELEMENTS(destination) + (size_t)destinationIndex * elementSize,
+		IL2X_ARRAY_ELEMENTS(source) + (size_t)sourceIndex * elementSize,
 		(size_t)length * elementSize);
 	return 1;
 }
 
 il2x_array* il2x_array_clone(il2x_array* array)
 {
-	il2x_array* clone = il2x_new_array(array->object.type, array->length);
-	memcpy(IL2X_ARRAY_DATA(il2x_u8, clone), IL2X_ARRAY_DATA(il2x_u8, array), (size_t)array->length * array->object.type->elementSize);
+	/* an array of either kind: everything in front of the elements (header, lengths of the dimensions) is copied with them */
+	const il2x_type* type = array->object.type;
+	size_t size = type->size + (size_t)array->length * type->elementSize;
+	il2x_array* clone = (il2x_array*)il2x_allocate(size, (type->flags & IL2X_TYPE_NO_REFERENCES) != 0);
+	memcpy(clone, array, size);
 	return clone;
 }
 
 void il2x_array_clear(il2x_array* array, il2x_i32 index, il2x_i32 length)
 {
 	size_t elementSize = array->object.type->elementSize;
-	memset(IL2X_ARRAY_DATA(il2x_u8, array) + (size_t)index * elementSize, 0, (size_t)length * elementSize);
+	memset(IL2X_ARRAY_ELEMENTS(array) + (size_t)index * elementSize, 0, (size_t)length * elementSize);
 }

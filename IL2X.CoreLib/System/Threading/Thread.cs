@@ -5,6 +5,9 @@ namespace System.Threading
 	public static class Timeout
 	{
 		public const int Infinite = -1;
+
+		/// <summary>The timeout of -1 milliseconds: wait without limit.</summary>
+		public static readonly TimeSpan InfiniteTimeSpan = new TimeSpan(-TimeSpan.TicksPerMillisecond);
 	}
 
 	public delegate void ThreadStart();
@@ -23,14 +26,22 @@ namespace System.Threading
 	/// static constructors, ...) when it can reach <see cref="Start()"/>; everything else in this class also
 	/// works in programs that only ever have their main thread.
 	///
+	/// What threads coordinate with is in this namespace as well: Monitor (the C# lock statement), Lock, the
+	/// wait handles (events, semaphores, mutexes) and their slim variants, SpinLock, SpinWait, Interlocked and
+	/// Volatile; ThreadPool and System.Threading.Tasks build on them. Only starting a thread makes a program
+	/// one with threads: a program that locks but never starts a thread does not pay for thread safety.
+	///
 	/// Deviations from .NET:
-	/// - Threads cannot be interrupted or aborted, and there are no priorities, apartment states or cultures.
+	/// - Threads cannot be interrupted or aborted, and there are no apartment states, cultures or execution
+	///   contexts.
+	/// - <see cref="Priority"/> is remembered and has no effect: all threads run with the priority the
+	///   operating system gives them.
 	/// - An exception that is not handled on a thread ends the program, like in .NET, but without running
 	///   the finally blocks of other threads.
-	/// - There is no thread pool; see System.Threading.Tasks.Parallel.
-	/// - Interlocked is what threads have to coordinate: there is no Monitor (the C# lock statement), no
-	///   Volatile class and there are no wait handles yet, and fields declared volatile are read and written
-	///   like any other field.
+	/// - There are no thread static fields ([ThreadStatic]) and no ThreadLocal&lt;T&gt;: the compiler has no
+	///   support for them yet.
+	/// - There is no ThreadState property; <see cref="IsAlive"/> and <see cref="IsBackground"/> tell what a
+	///   program usually asks it for.
 	/// </summary>
 	public sealed unsafe class Thread
 	{
@@ -48,6 +59,8 @@ namespace System.Threading
 		private string? _name;
 		private readonly int _id;
 		private readonly int _maxStackSize;
+		private ThreadPriority _priority = ThreadPriority.Normal;
+		private bool _threadPoolThread;
 
 		// Read and written by the native runtime under its lock (il2x_thread.c).
 		private bool _started;
@@ -107,6 +120,27 @@ namespace System.Threading
 
 		public int ManagedThreadId => _id;
 
+		/// <summary>The number of the thread, like in .NET.</summary>
+		public override int GetHashCode() => _id;
+
+		/// <summary>Remembered and otherwise ignored; see the deviations of the class.</summary>
+		public ThreadPriority Priority
+		{
+			get => _priority;
+			set
+			{
+				if (value < ThreadPriority.Lowest || value > ThreadPriority.Highest) throw new ArgumentOutOfRangeException("value");
+				_priority = value;
+			}
+		}
+
+		/// <summary>The thread is one of the threads of <see cref="ThreadPool"/>.</summary>
+		public bool IsThreadPoolThread
+		{
+			get => _threadPoolThread;
+			internal set => _threadPoolThread = value;
+		}
+
 		public string? Name
 		{
 			get => _name;
@@ -139,6 +173,18 @@ namespace System.Threading
 			int status = RuntimeNative.ThreadStart(this, &Run, _maxStackSize, ref _started, ref _background);
 			if (status == ThreadStartStatus.Again) throw new ThreadStateException("Thread is running or terminated; it cannot restart.");
 			if (status != ThreadStartStatus.Ok) throw new OutOfMemoryException("The system could not create the thread.");
+		}
+
+		/// <summary>The same as <see cref="Start()"/>: there is no execution context that could flow or not.</summary>
+		public void UnsafeStart()
+		{
+			Start();
+		}
+
+		/// <summary>The same as <see cref="Start(object)"/>: there is no execution context that could flow or not.</summary>
+		public void UnsafeStart(object? parameter)
+		{
+			Start(parameter);
 		}
 
 		/// <summary>Starts the thread and passes the parameter to its ParameterizedThreadStart.</summary>
@@ -220,11 +266,58 @@ namespace System.Threading
 		/// <summary>Lets another thread that is ready to run have the processor. Returns false when there was none.</summary>
 		public static bool Yield() => RuntimeNative.TimeYield();
 
-		/// <summary>Keeps the processor busy for a moment, for loops that wait for another thread without giving up the processor.</summary>
+		/// <summary>
+		/// Keeps the processor busy for a moment, for loops that wait for another thread without giving up the
+		/// processor. An iteration is the instruction processors have for such loops (pause on x86, yield on
+		/// ARM), and a memory barrier where the runtime knows of none.
+		/// Deviation from .NET: iterations are not scaled to take the same time on every processor.
+		/// </summary>
 		public static void SpinWait(int iterations)
 		{
-			// a barrier per iteration takes about as long as the pause instruction .NET uses, and cannot be optimized away
-			for (int i = 0; i < iterations; ++i) Interlocked.MemoryBarrier();
+			if (iterations > 0) SyncNative.Spin(iterations);
 		}
+
+		/// <summary>Makes the processor finish pending reads and writes of memory in program order.</summary>
+		public static void MemoryBarrier() => Interlocked.MemoryBarrier();
+
+		// ---- the volatile accesses of the .NET Framework, for code that predates the Volatile class ----
+
+		public static byte VolatileRead(ref byte address) => Volatile.Read(ref address);
+		public static sbyte VolatileRead(ref sbyte address) => Volatile.Read(ref address);
+		public static short VolatileRead(ref short address) => Volatile.Read(ref address);
+		public static ushort VolatileRead(ref ushort address) => Volatile.Read(ref address);
+		public static int VolatileRead(ref int address) => Volatile.Read(ref address);
+		public static uint VolatileRead(ref uint address) => Volatile.Read(ref address);
+		public static long VolatileRead(ref long address) => Volatile.Read(ref address);
+		public static ulong VolatileRead(ref ulong address) => Volatile.Read(ref address);
+		public static nint VolatileRead(ref nint address) => Volatile.Read(ref address);
+		public static nuint VolatileRead(ref nuint address) => Volatile.Read(ref address);
+		public static float VolatileRead(ref float address) => Volatile.Read(ref address);
+		public static double VolatileRead(ref double address) => Volatile.Read(ref address);
+		public static object? VolatileRead(ref object? address) => Volatile.ReadObject(ref address);
+
+		public static void VolatileWrite(ref byte address, byte value) => Volatile.Write(ref address, value);
+		public static void VolatileWrite(ref sbyte address, sbyte value) => Volatile.Write(ref address, value);
+		public static void VolatileWrite(ref short address, short value) => Volatile.Write(ref address, value);
+		public static void VolatileWrite(ref ushort address, ushort value) => Volatile.Write(ref address, value);
+		public static void VolatileWrite(ref int address, int value) => Volatile.Write(ref address, value);
+		public static void VolatileWrite(ref uint address, uint value) => Volatile.Write(ref address, value);
+		public static void VolatileWrite(ref long address, long value) => Volatile.Write(ref address, value);
+		public static void VolatileWrite(ref ulong address, ulong value) => Volatile.Write(ref address, value);
+		public static void VolatileWrite(ref nint address, nint value) => Volatile.Write(ref address, value);
+		public static void VolatileWrite(ref nuint address, nuint value) => Volatile.Write(ref address, value);
+		public static void VolatileWrite(ref float address, float value) => Volatile.Write(ref address, value);
+		public static void VolatileWrite(ref double address, double value) => Volatile.Write(ref address, value);
+		public static void VolatileWrite(ref object? address, object? value) => Volatile.WriteObject(ref address, value);
+	}
+
+	/// <summary>The priorities of .NET. They are accepted and have no effect, see <see cref="Thread.Priority"/>.</summary>
+	public enum ThreadPriority
+	{
+		Lowest = 0,
+		BelowNormal = 1,
+		Normal = 2,
+		AboveNormal = 3,
+		Highest = 4
 	}
 }

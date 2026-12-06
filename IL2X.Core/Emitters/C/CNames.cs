@@ -19,6 +19,8 @@ internal sealed class CNames
 	private readonly Dictionary<ResolvedMethod, string> methodNames = [];
 	private readonly Dictionary<ResolvedField, string> fieldNames = [];
 	private readonly Dictionary<ResolvedType, HashSet<string>> memberNames = [];
+	private readonly Dictionary<ResolvedType, CStructLayout?> layouts = [];
+	private readonly Dictionary<ResolvedType, bool> containsUnion = [];
 	private readonly HashSet<string> globals = new(StringComparer.OrdinalIgnoreCase); // file names derive from these
 	private readonly int maxLength;
 
@@ -75,7 +77,7 @@ internal sealed class CNames
 
 		name = type.Kind switch
 		{
-			ResolvedTypeKind.Array => Type(type.ElementType!) + "_Array",
+			ResolvedTypeKind.Array => Type(type.ElementType!) + (type.IsMultiDimArray ? "_Array" + type.ArrayRank + "D" : "_Array"),
 			ResolvedTypeKind.Pointer => Type(type.ElementType!) + "_Ptr",
 			ResolvedTypeKind.ByRef => Type(type.ElementType!) + "_Ref",
 			ResolvedTypeKind.FunctionPointer => "Function_Ptr",
@@ -181,8 +183,11 @@ internal sealed class CNames
 	/// <summary>Thunk that takes a boxed receiver and calls a value type method with the address of the value.</summary>
 	public string UnboxThunk(ResolvedMethod method) => Method(method) + "__unbox";
 
-	/// <summary>Member name of an instance field inside its struct.</summary>
-	public string Field(ResolvedField field)
+	/// <summary>Function that calls the implementation of a generic virtual method for the type of the receiver.</summary>
+	public string GenericVirtualDispatcher(ResolvedMethod method) => Method(method) + "__dispatch";
+
+	/// <summary>Name of the member that holds an instance field, as it is declared.</summary>
+	public string FieldMember(ResolvedField field)
 	{
 		if (!fieldNames.TryGetValue(field, out string? name))
 		{
@@ -190,6 +195,62 @@ internal sealed class CNames
 			fieldNames.Add(field, name);
 		}
 		return name;
+	}
+
+	/// <summary>
+	/// What follows '.' or '->' to reach an instance field. Usually the member itself; fields of structs with
+	/// layout information are members of members (see <see cref="CStructLayout"/>).
+	/// </summary>
+	public string Field(ResolvedField field)
+	{
+		string member = FieldMember(field);
+		var layout = Layout(field.DeclaringType);
+		if (layout == null || !layout.UsesUnion) return member;
+		if (!layout.IsExplicit) return CStructLayout.Union + "." + CStructLayout.Fields + "." + member;
+
+		foreach (var placed in layout.Members)
+		{
+			if (placed.Field != field) continue;
+			return placed.Wrapper == null ? CStructLayout.Union + "." + member : CStructLayout.Union + "." + placed.Wrapper + "." + member;
+		}
+		throw new CompilationException($"Field '{field.FullName}' has no place in the layout of its type");
+	}
+
+	/// <summary>The C representation of a struct with layout information; null for plain structs and all other types.</summary>
+	public CStructLayout? Layout(ResolvedType type)
+	{
+		if (!layouts.TryGetValue(type, out var layout))
+		{
+			layout = CStructLayout.Create(type);
+			layouts.Add(type, layout);
+		}
+		return layout;
+	}
+
+	/// <summary>
+	/// The type is one of the structs the C# compiler declares for constant data: no fields, only a size.
+	/// Static fields of such a type are initialized where they are defined; the data of all other fields is
+	/// copied into them when the program starts (see CEmitter.GenerateMain).
+	/// </summary>
+	public bool IsDataBlock(ResolvedType type, int dataLength)
+	{
+		return Layout(type) is { ExplicitSize: > 0 } layout && layout.ExplicitSize >= dataLength && !type.InstanceFields.Any();
+	}
+
+	/// <summary>
+	/// A value of the type contains a union, directly or in a nested struct. C only says what '= {0}' does
+	/// to the first member of a union, so such values are zeroed with memset instead.
+	/// </summary>
+	public bool ContainsUnion(ResolvedType type)
+	{
+		if (type.Kind != ResolvedTypeKind.Struct) return false;
+		if (!containsUnion.TryGetValue(type, out bool result))
+		{
+			containsUnion.Add(type, false); // guards against recursion through invalid metadata
+			result = Layout(type) is { UsesUnion: true } || type.InstanceFields.Any(field => ContainsUnion(field.FieldType));
+			containsUnion[type] = result;
+		}
+		return result;
 	}
 
 	/// <summary>Global variable holding a static field.</summary>

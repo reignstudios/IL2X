@@ -1,0 +1,329 @@
+-- events --
+auto: set at first = True
+auto: reset by the wait = False
+auto: set twice, first wait = True
+auto: set twice, second wait = False
+auto: after Reset = False
+auto: WaitOne(TimeSpan) times out = True
+manual: not set at first = False
+manual: set, first wait = True
+manual: set, second wait = True
+manual: after Reset = False
+EventWaitHandle manual = True
+EventWaitHandle auto = True
+manual: threads through before Set = 0
+manual: threads through after Set = 8
+auto: one thread per Set = True
+auto: nothing left over = True
+ping pong = 2000
+WaitOne after Dispose: ObjectDisposedException
+Set after Dispose: ObjectDisposedException
+WaitOne after Close: ObjectDisposedException
+WaitOne(-2): ArgumentOutOfRangeException
+-- worker pool --
+total = 29702400
+jobs done = 19200
+every worker took part in every round = True
+dispatcher disposed
+-- WaitAny and WaitAll --
+WaitAny: nothing set = 258
+WaitAny: nothing set is WaitTimeout = True
+WaitAny: b set = 1
+WaitAny: b was reset = 258
+WaitAny: a and c set = 0
+WaitAny: c still set = 2
+WaitAny: c set later = 2
+WaitAny: a set later, no timeout = 0
+WaitAny: free mutex = 2
+WaitAny: semaphore released = 0
+WaitAny: semaphore taken = False
+WaitAny: mutex free again = 2
+WaitAll: all set = True
+WaitAll: the events that reset themselves were reset = True
+WaitAll: one missing = False
+WaitAll: a is still set after the timeout = True
+WaitAll: set one by one = True
+WaitAny(null): ArgumentNullException
+WaitAll(empty): ArgumentException
+-- Semaphore --
+first = True
+second = True
+third = False
+third with a timeout = False
+Release returns the count before = 0
+Release(2) returns the count before = 1
+Release beyond the maximum: SemaphoreFullException
+Release(0): ArgumentOutOfRangeException
+new Semaphore(3, 2): ArgumentException
+new Semaphore(-1, 2): ArgumentOutOfRangeException
+count is unchanged after the failed Release = True
+visits = 1600
+never more than three inside = True
+all permits back = True
+woken by Release = True
+-- Mutex --
+WaitOne = True
+WaitOne again by the owner = True
+ReleaseMutex by a thread that does not own it: ApplicationException
+other thread got in = False
+other thread got in after one release of two = False
+ReleaseMutex once too often: ApplicationException
+other thread got in after both = True
+initially owned mutex is taken = True
+counter = 16000
+-- ManualResetEventSlim --
+IsSet at first = False
+Wait(0) = False
+Wait(20) = False
+Wait(TimeSpan) = False
+IsSet after Set = True
+Wait(0) after Set = True
+IsSet after Reset = False
+initially set = True
+spin count = 123
+threads through before Set = 0
+threads through after Set = 8
+requests served = 2000
+Wait after Dispose: ObjectDisposedException
+-- SemaphoreSlim --
+CurrentCount = 2
+first = True
+second = True
+third = False
+third with a timeout = False
+CurrentCount when empty = 0
+Release returns the count before = 0
+Release(2) returns the count before = 1
+CurrentCount when full = 3
+Release beyond the maximum: SemaphoreFullException
+Release(0): ArgumentOutOfRangeException
+new SemaphoreSlim(3, 2): ArgumentOutOfRangeException
+without a maximum = True
+visits = 2400
+never more than two inside = True
+CurrentCount at the end = 2
+-- CountdownEvent --
+InitialCount = 3
+IsSet at first = False
+Signal = False
+CurrentCount = 2
+Wait(10) = False
+CurrentCount after AddCount = 3
+Signal(2) = False
+last Signal = True
+IsSet = True
+Wait(0) = True
+TryAddCount when set = False
+AddCount when set: InvalidOperationException
+Signal when set: InvalidOperationException
+CurrentCount after Reset = 3
+Signal(4) of three: InvalidOperationException
+sum when the countdown is over = 36
+-- Barrier --
+phases = 5
+post-phase actions = 5
+every thread arrived before each post-phase action = True
+participants = 4
+participants remaining = 4
+SignalAndWait(20) without the other thread = False
+SignalAndWait as the only participant = True
+phase of the lonely barrier = 1
+-- SpinLock --
+tracking by default = True
+IsHeld at first = False
+lockTaken = True
+IsHeld = True
+IsHeldByCurrentThread = True
+LockRecursionException for entering twice
+lockTaken of the second Enter = False
+ArgumentException for a lockTaken that is true
+IsHeld after Exit = False
+SynchronizationLockException for Exit without Enter
+TryEnter when free = True
+tracking disabled = True
+IsHeld without tracking = True
+TryEnter when held = False
+TryEnter(20) when held = False
+TryEnter(TimeSpan) when held = False
+InvalidOperationException for IsHeldByCurrentThread without tracking
+IsHeld after Exit without tracking = False
+counter = 160000
+counter with tracking = 80000
+-- SpinWait --
+Count at first = 0
+Count after ten spins = 10
+NextSpinWillYield after ten spins = True
+Count after more = 36
+Count after Reset = 0
+SpinOnce(-2): ArgumentOutOfRangeException
+SpinUntil saw the flag = 1
+SpinUntil with a timeout = False
+SpinUntil(0) = False
+SpinUntil that holds = True
+Thread.SpinWait returned
+-- Volatile --
+bool = True
+sbyte = -8
+byte = 200
+short = -16000
+ushort = 60000
+int = -2000000000
+uint = 4000000000
+long = -9000000000000000000
+ulong = 18000000000000000000
+nint = -123456
+nuint = 123456
+float = 1.5
+double = -2.25
+string at first = null
+string = written
+array = 3
+array element = 154
+barriers passed
+-- volatile fields --
+byte = 200
+sbyte = -8
+short = -16000
+ushort = 60000
+char = x
+int = -2000000000
+uint = 4000000000
+float = 1.5
+nint = -123456
+nuint = 123456
+enum is Working = True
+enum as a number = 1
+string = text
+array = 9
+object = 11
+static int = 42
+static string = static
+int after ++ and += 10 = -1999999989
+byte after ++ = 201
+short after -= 1 = -16001
+float after *= 2 = 3
+enum is Done = True
+static int after *= 2 = 84
+string after += = text!
+object is null = True
+struct field in an object = 7
+struct flag in an object = True
+struct field in a local = 21
+loop on a volatile field ended = True
+loop on a static volatile field ended = True
+loop on Volatile.Read ended = True
+published array seen by the readers = 492
+-- Interlocked --
+And returns the value before = 12
+after And = 8
+Or returns the value before = 8
+after Or = 11
+And uint = 4042322160
+after And uint = 4026593280
+Or uint = 4026593280
+after Or uint = 4026593295
+And long = 17587891142655
+after And long = 1095216660735
+Or long = 1095216660735
+after Or long = 18687402705151
+And ulong = 18446744073709551615
+after And ulong = 18374686479671623935
+Or ulong = 18374686479671623935
+after Or ulong = 18374686479671689215
+Increment uint wraps = 0
+Decrement uint wraps = 4294967295
+Add uint = 4
+Increment ulong wraps = 0
+Decrement ulong wraps = 18446744073709551615
+Add ulong = 5
+Read ulong = 5
+Exchange uint = 4
+CompareExchange uint = 15
+Exchange ulong = 5
+CompareExchange ulong that fails = 18
+Exchange nint = 5
+CompareExchange nint = -6
+after CompareExchange nint = 7
+Exchange nuint = 5
+CompareExchange nuint = 6
+CompareExchange nuint that fails = 7
+after CompareExchange nuint = 7
+Exchange float = 1.5
+CompareExchange float = 2.5
+CompareExchange float that fails = 3.5
+after CompareExchange float = 3.5
+Exchange double = -1.25
+CompareExchange double = 2.75
+CompareExchange double that fails = 1E+100
+after CompareExchange double = 1E+100
+Exchange<string> = first
+CompareExchange<string> = second
+after CompareExchange<string> = third
+Exchange<enum> = 1
+CompareExchange<enum> = 2
+CompareExchange<enum> that fails = 3
+after CompareExchange<enum> = 3
+Exchange<long enum> = 1
+CompareExchange<long enum> = 4294967296
+after CompareExchange<long enum> = 1
+Exchange<int> = 11
+CompareExchange<long> = True
+after the generic exchanges = 300
+bits = 255
+changes seen = 80000
+-- Thread --
+main is alive = True
+main is a background thread = False
+main is a pool thread = False
+main is the current thread = True
+main id is the environment's = True
+default priority = 2
+priority before Start = 3
+alive before Start = False
+alive after Start = True
+priority while it runs = 3
+a pool thread = False
+Join(20) while it runs = False
+Join(TimeSpan) while it runs = False
+Join(0) when it has finished = True
+alive after Join = False
+name = worker
+id inside is the id outside = True
+id differs from main = True
+CurrentThread inside = True
+lowest priority = 0
+highest priority = 4
+background = True
+infinite time span in milliseconds = -1
+Timeout.Infinite = -1
+-- cancellation --
+None can be canceled = False
+None is canceled = False
+default equals None = True
+canceled from the start = True
+ThrowIfCancellationRequested on None: no exception
+ThrowIfCancellationRequested when canceled: OperationCanceledException
+can be canceled = True
+canceled at first = False
+tokens of one source are equal = True
+tokens of two sources differ = True
+unregister = True
+unregister again = False
+canceled = True
+callbacks, newest first = ca
+registered when canceled = cad
+canceled twice = cad
+exception carries the token = True
+exceptions of the callbacks = 2
+first is the newest callback's = True
+linked canceled at first = False
+linked canceled with its parent = True
+linked to a canceled token = True
+ManualResetEventSlim.Wait(token): OperationCanceledException
+ManualResetEventSlim.Wait with a canceled token: OperationCanceledException
+SemaphoreSlim.Wait(10000, token): OperationCanceledException
+SemaphoreSlim.Wait(20, token) times out = True
+SemaphoreSlim.Wait(token) when available = True
+CountdownEvent.Wait(token): OperationCanceledException
+disposed
+done

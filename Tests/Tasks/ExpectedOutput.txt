@@ -1,0 +1,173 @@
+-- ThreadPool --
+sum of the states = 20100
+items on pool threads = 200
+items on background threads = 200
+QueueUserWorkItem without state = True
+state is null = True
+UnsafeQueueUserWorkItem = True
+state = unsafe
+typed state = 42
+nested work items = 50
+QueueUserWorkItem(null): ArgumentNullException
+maximum is at least one = True
+minimum is at most the maximum = True
+available is at most the maximum = True
+SetMaxThreads(0, 0) = False
+SetMinThreads(-1, -1) = False
+SetMinThreads to what it is = True
+SetMaxThreads to what it is = True
+main is not a pool thread = True
+-- Task --
+Run ran the action = 1
+status after Wait = 5
+IsCompleted = True
+IsCompletedSuccessfully = True
+IsFaulted = False
+IsCanceled = False
+Exception is null = True
+Wait(0) when completed = True
+Result = 42
+Result again = 42
+string result = from a task
+status when created = 0
+IsCompleted when created = False
+status after Start and Wait = 5
+action ran = 2
+Start twice: InvalidOperationException
+Start of the completed task: InvalidOperationException
+Task<int> started by hand = 123
+AsyncState = s
+function with state = state: s
+RunSynchronously ran on the calling thread = True
+RunSynchronously completed = True
+StartNew ran the action = 3
+StartNew with a result = 10
+StartNew with state = 42
+Task<int>.Factory = 77
+tasks run on pool threads = True
+long running task on a pool thread = False
+long running task on a background thread = True
+creation options = 2
+CompletedTask = True
+FromResult is completed = True
+FromResult = 99
+FromResult of a string = ready
+FromException: AggregateException with 1: InvalidOperationException (made up)
+FromException<int>: AggregateException with 1: ArgumentException (also made up)
+FromCanceled: AggregateException with 1: TaskCanceledException (A task was canceled.)
+Wait(20) of a blocked task = False
+Wait(TimeSpan) of a blocked task = False
+IsCompleted of a blocked task = False
+Wait(10000) once released = True
+sum of 500 results = 20833250
+tasks that wait for tasks = 610
+task ids differ = True
+task id is stable = True
+-- exceptions --
+Wait of a failed task: AggregateException with 1: InvalidOperationException (boom)
+Wait again: AggregateException with 1: InvalidOperationException (boom)
+IsFaulted = True
+IsCompleted = True
+IsCompletedSuccessfully = False
+status = 7
+Exception message = One or more errors occurred. (boom)
+inner exceptions = 1
+InnerException = InvalidOperationException
+Wait(0) of a failed task throws = True
+Result threw = NotSupportedException (no result)
+GetBaseException = no result
+nested AggregateException: AggregateException with 1: AggregateException (One or more errors occurred. (inner))
+WaitAll(20) of blocked tasks = False
+WaitAny(20) of blocked tasks = -1
+sum after WaitAll = 36
+WaitAll(0) of completed tasks = True
+WaitAny of completed tasks = 0
+WaitAll failures = 3
+  failure = InvalidOperationException (first failure)
+  failure = ArgumentException (second failure)
+  failure = TaskCanceledException (A task was canceled.)
+WaitAll(null): ArgumentNullException
+WaitAll with a null task: ArgumentException
+WaitAny: second released = 1
+WaitAny: the failing one released = 2
+WaitAny does not throw, the task is faulted = True
+WaitAny: first of several completed = 0
+-- ContinueWith --
+chain = 42
+order = abc
+status of a waiting continuation = 1
+Start of a continuation: InvalidOperationException
+continuation = after completion
+continuation of a completed task = 6
+continuation of a failed task = antecedent failed
+failing continuation: AggregateException with 1: ArgumentException (continuation failed)
+sum of five continuations = 150
+continuation without a result = 11
+-- TaskCompletionSource --
+status at first = 1
+Wait(10) at first = False
+result set by another thread = 1234
+TrySetResult when set = False
+SetResult when set: InvalidOperationException
+result is unchanged = 1234
+SetException: AggregateException with 1: InvalidOperationException (set by hand)
+TrySetException when set = False
+TrySetCanceled = True
+IsCanceled = True
+SetCanceled: AggregateException with 1: TaskCanceledException (A task was canceled.)
+continuation of a completion source = 42
+-- canceled tasks --
+task with a canceled token: AggregateException with 1: TaskCanceledException (A task was canceled.)
+IsCanceled = True
+IsFaulted = False
+IsCompleted = True
+status = 6
+Exception is null = True
+the action did not run = 0
+task that throws for its token: AggregateException with 1: TaskCanceledException (A task was canceled.)
+status of the cooperative task = 6
+task that throws for another token: AggregateException with 1: OperationCanceledException (The operation was canceled.)
+status of that task = 7
+Wait(token) that is canceled: OperationCanceledException
+the task still runs = True
+WaitAll(token) that is canceled: OperationCanceledException
+the task completed = True
+-- Parallel --
+For with local state = 49995000
+completed = True
+no break = True
+localFinally ran = True
+For with long indexes and local state = 4950
+For with options and local state = 499500
+Break: completed = False
+Break: lowest break iteration = 500
+Break: every iteration up to it ran = True
+Stop: completed = False
+Stop: no break iteration = True
+Stop: IsStopped = True
+Stop: stopped at = 10
+state of a loop that runs to its end = 4950
+completed = True
+one thread = 01234567
+ForEach over an array = 20100
+completed = True
+ForEach over a list = 190
+ForEach over an iterator = 344850
+ForEach over nothing = 0
+ForEach with index: items = 1725
+ForEach with index: indexes = 1225
+ForEach with Break: completed = False
+ForEach with Break: lowest break iteration = 99
+ForEach with local state = 190
+ForEach over an array with local state = 20100
+Invoke = 111
+Invoke with options = 1111
+Invoke that fails: AggregateException with 2, first InvalidOperationException
+Invoke ran the action that did not fail = 11111
+For with local state that fails: AggregateException with 1, first InvalidOperationException
+ForEach that fails: AggregateException with 1, first ArgumentException
+For with a canceled token: OperationCanceledException
+iterations of the canceled loop = 0
+For canceled while it runs: OperationCanceledException
+ForEach(null): ArgumentNullException
+done

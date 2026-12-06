@@ -150,6 +150,23 @@ public sealed class Compiler
 		roots.AddRange(FindNativeExports(loader, types));
 
 		// ---- lower and analyze ----
+		// Code that cannot be compiled does not stop the build unless asked to: like .NET Native AOT, the place
+		// is replaced by code that throws when it is reached, and reported as a warning. Programs carry code
+		// for platforms and features they never use at run time (the backends of a windowing library, ...).
+		bool strict = description.TreatUnsupportedCodeAsError;
+		int unsupportedPlaces = 0;
+		void ReportUnsupported(string message, ResolvedMethod method)
+		{
+			++unsupportedPlaces;
+			if (strict) diagnostics.Error(message, method.FullName);
+			else diagnostics.Warning(message + " (throws NotSupportedException when reached)", method.FullName);
+		}
+
+		if (!strict)
+		{
+			types.MissingTypeReporter = message => diagnostics.Warning(message + " (code that uses the type throws NotSupportedException when reached)");
+		}
+
 		var attempted = new HashSet<ResolvedMethod>();
 		IRMethod? Lower(ResolvedMethod method)
 		{
@@ -158,11 +175,13 @@ public sealed class Compiler
 			{
 				try
 				{
-					method.Body = IRBuilder.Build(method);
+					method.Body = IRBuilder.Build(method, message => ReportUnsupported(message, method));
 				}
 				catch (CompilationException exception)
 				{
-					diagnostics.Error(exception.Message, method.FullName);
+					// the method as a whole cannot be compiled: it throws when it is called
+					ReportUnsupported(exception.Message, method);
+					if (!strict) method.Body = IRBuilder.BuildStub(method, exception.Message);
 				}
 			}
 			return method.Body;
@@ -171,6 +190,11 @@ public sealed class Compiler
 		var analyzer = new ProgramAnalyzer(types, Lower);
 		analyzer.Run(roots);
 		if (diagnostics.HasErrors) return null;
+		if (unsupportedPlaces != 0)
+		{
+			diagnostics.Info($"{unsupportedPlaces} place(s) in the program use something IL2X cannot compile; they throw NotSupportedException "
+				+ "when reached. The warnings list them (--verbose); --strict turns them into errors.");
+		}
 
 		// ---- optimize, then find out what is still needed ----
 		var optimizer = new ILOptimizer(description.Optimization);
@@ -179,7 +203,8 @@ public sealed class Compiler
 		analyzer = new ProgramAnalyzer(types, method => method.Body);
 		analyzer.Run(roots);
 
-		return new CompiledProgram(input.Name.Name, types, entryPoint, createArguments, analyzer.UsedTypes, analyzer.ReachableMethods, description.Optimization);
+		return new CompiledProgram(input.Name.Name, types, entryPoint, createArguments, analyzer.UsedTypes, analyzer.ReachableMethods,
+			analyzer.GenericVirtualCalls, description.Optimization);
 	}
 
 	private static string? FindCoreLib(CompilerDescription description, string inputDirectory)

@@ -9,10 +9,22 @@ namespace System
 
 		~Object() { }
 
+		/// <summary>The type of the object. See <see cref="Type"/> for what IL2X knows about types at run time.</summary>
+		public unsafe Type GetType()
+		{
+			return RuntimeType.FromHandle(RuntimeNative.ObjectType(this));
+		}
+
 		/// <summary>Returns the full name of the runtime type (empty when type names are stripped from the build).</summary>
 		public virtual unsafe string ToString()
 		{
 			return String.CreateFromUtf8(RuntimeNative.ObjectTypeName(this));
+		}
+
+		/// <summary>A new object of the same type with the same field values.</summary>
+		protected object MemberwiseClone()
+		{
+			return RuntimeNative.ObjectClone(this);
 		}
 
 		public virtual bool Equals(object? obj)

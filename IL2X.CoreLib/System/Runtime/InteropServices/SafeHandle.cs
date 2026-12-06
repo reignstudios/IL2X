@@ -1,0 +1,111 @@
+using System.Threading;
+
+namespace System.Runtime.InteropServices
+{
+	/// <summary>
+	/// Owner of a handle of the operating system: counts who uses the handle and releases it when the last
+	/// user is gone after the handle has been closed.
+	///
+	/// Deviations from .NET:
+	/// - Finalizers do not run in IL2X, so a handle that is neither disposed nor closed is never released.
+	/// - The class does not derive from CriticalFinalizerObject, which does not exist.
+	/// </summary>
+	public abstract class SafeHandle : IDisposable
+	{
+		// the state: bit 0 closed, bit 1 disposed, the number of users in the bits above (the owner counts as one)
+		private const int StateClosed = 1;
+		private const int StateDisposed = 2;
+		private const int StateCountOne = 4;
+		private const int StateCountMask = ~(StateClosed | StateDisposed);
+
+		/// <summary>The handle. Derived classes set it; nothing else may change it.</summary>
+		protected IntPtr handle;
+
+		private int _state;
+		private readonly bool _ownsHandle;
+
+		protected SafeHandle(IntPtr invalidHandleValue, bool ownsHandle)
+		{
+			handle = invalidHandleValue;
+			_state = StateCountOne;
+			_ownsHandle = ownsHandle;
+		}
+
+		/// <summary>Whether the handle is a value that stands for "no handle".</summary>
+		public abstract bool IsInvalid { get; }
+
+		/// <summary>Releases the handle. Called once, and only for a valid handle the object owns.</summary>
+		protected abstract bool ReleaseHandle();
+
+		public bool IsClosed => (Volatile(ref _state) & StateClosed) == StateClosed;
+
+		protected void SetHandle(IntPtr handle) => this.handle = handle;
+
+		/// <summary>The handle, which may be released by someone else at any time unless <see cref="DangerousAddRef"/> was called.</summary>
+		public IntPtr DangerousGetHandle() => handle;
+
+		public void Close() => Dispose();
+
+		public void Dispose()
+		{
+			Dispose(true);
+			GC.SuppressFinalize(this);
+		}
+
+		protected virtual void Dispose(bool disposing) => InternalRelease(true);
+
+		/// <summary>Marks the handle as closed without releasing it.</summary>
+		public void SetHandleAsInvalid()
+		{
+			int state;
+			do
+			{
+				state = _state;
+			}
+			while (Interlocked.CompareExchange(ref _state, state | StateClosed, state) != state);
+			GC.SuppressFinalize(this);
+		}
+
+		/// <summary>Keeps the handle from being released until <see cref="DangerousRelease"/> is called.</summary>
+		public void DangerousAddRef(ref bool success)
+		{
+			int state;
+			do
+			{
+				state = _state;
+				if ((state & StateClosed) != 0) throw new ObjectDisposedException("SafeHandle", "Safe handle has been closed.");
+			}
+			while (Interlocked.CompareExchange(ref _state, state + StateCountOne, state) != state);
+			success = true;
+		}
+
+		public void DangerousRelease() => InternalRelease(false);
+
+		private void InternalRelease(bool disposeOperation)
+		{
+			bool performRelease;
+			int state;
+			int newState;
+			do
+			{
+				state = _state;
+
+				// the owner gives up its use only once
+				if (disposeOperation && (state & StateDisposed) != 0) return;
+				if ((state & StateCountMask) == 0) throw new ObjectDisposedException("SafeHandle", "Safe handle has been closed.");
+
+				// the handle is released by the last user, unless it was marked as closed before
+				performRelease = (state & (StateCountMask | StateClosed)) == StateCountOne && _ownsHandle && !IsInvalid;
+
+				newState = state - StateCountOne;
+				if ((state & StateCountMask) == StateCountOne) newState |= StateClosed;
+				if (disposeOperation) newState |= StateDisposed;
+			}
+			while (Interlocked.CompareExchange(ref _state, newState, state) != state);
+
+			if (performRelease) ReleaseHandle();
+		}
+
+		private static int Volatile(ref int location) => Interlocked.CompareExchange(ref location, 0, 0);
+	}
+}

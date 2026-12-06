@@ -1,0 +1,210 @@
+using System.Text;
+
+namespace System.IO
+{
+	/// <summary>
+	/// A writer of a sequence of characters.
+	///
+	/// Deviations from .NET:
+	/// - No overloads that format (Write(string format, ...)), none for decimal and StringBuilder, no
+	///   FormatProvider, no asynchronous operations and no TextWriter.Synchronized.
+	/// - The default <see cref="NewLine"/> is Environment.NewLine, which is "\n" on every target here.
+	/// </summary>
+	public abstract class TextWriter : IDisposable
+	{
+		/// <summary>A writer that writes nowhere.</summary>
+		public static readonly TextWriter Null = new NullTextWriter();
+
+		/// <summary>The characters that end a line.</summary>
+		protected char[] CoreNewLine = Environment.NewLine.ToCharArray();
+
+		private string _newLine = Environment.NewLine;
+
+		protected TextWriter() { }
+
+		/// <summary>The encoding the characters are written in.</summary>
+		public abstract Encoding Encoding { get; }
+
+		/// <summary>The text that ends a line; setting null selects the default.</summary>
+		public virtual string NewLine
+		{
+			get => _newLine;
+			set
+			{
+				if (value == null) value = Environment.NewLine;
+				_newLine = value;
+				CoreNewLine = value.ToCharArray();
+			}
+		}
+
+		public virtual void Close()
+		{
+			Dispose(true);
+			GC.SuppressFinalize(this);
+		}
+
+		public void Dispose()
+		{
+			Dispose(true);
+			GC.SuppressFinalize(this);
+		}
+
+		protected virtual void Dispose(bool disposing) { }
+
+		/// <summary>Writes what is buffered to where the text goes.</summary>
+		public virtual void Flush() { }
+
+		// ---- Write ----
+
+		/// <summary>Writes a character. Every other method ends up here unless a writer overrides more.</summary>
+		public virtual void Write(char value) { }
+
+		public virtual void Write(char[]? buffer)
+		{
+			if (buffer != null) Write(buffer, 0, buffer.Length);
+		}
+
+		public virtual void Write(char[] buffer, int index, int count)
+		{
+			if (buffer == null) throw new ArgumentNullException("buffer");
+			if (index < 0) throw new ArgumentOutOfRangeException("index", "Non-negative number required.");
+			if (count < 0) throw new ArgumentOutOfRangeException("count", "Non-negative number required.");
+			if (buffer.Length - index < count) throw new ArgumentException("Offset and length were out of bounds for the array or count is greater than the number of elements from index to the end of the source collection.");
+
+			for (int i = 0; i < count; ++i) Write(buffer[index + i]);
+		}
+
+		public virtual void Write(ReadOnlySpan<char> buffer)
+		{
+			char[] array = buffer.ToArray();
+			Write(array, 0, array.Length);
+		}
+
+		public virtual void Write(bool value) => Write(value ? "True" : "False");
+
+		public virtual void Write(int value) => Write(value.ToString());
+
+		public virtual void Write(uint value) => Write(value.ToString());
+
+		public virtual void Write(long value) => Write(value.ToString());
+
+		public virtual void Write(ulong value) => Write(value.ToString());
+
+		public virtual void Write(float value) => Write(value.ToString());
+
+		public virtual void Write(double value) => Write(value.ToString());
+
+		public virtual void Write(string? value)
+		{
+			if (value != null) Write(value.ToCharArray());
+		}
+
+		public virtual void Write(object? value)
+		{
+			if (value != null) Write(value.ToString());
+		}
+
+		// ---- WriteLine ----
+
+		public virtual void WriteLine() => Write(CoreNewLine);
+
+		public virtual void WriteLine(char value)
+		{
+			Write(value);
+			WriteLine();
+		}
+
+		public virtual void WriteLine(char[]? buffer)
+		{
+			Write(buffer);
+			WriteLine();
+		}
+
+		public virtual void WriteLine(char[] buffer, int index, int count)
+		{
+			Write(buffer, index, count);
+			WriteLine();
+		}
+
+		public virtual void WriteLine(ReadOnlySpan<char> buffer)
+		{
+			Write(buffer);
+			WriteLine();
+		}
+
+		public virtual void WriteLine(bool value)
+		{
+			Write(value);
+			WriteLine();
+		}
+
+		public virtual void WriteLine(int value)
+		{
+			Write(value);
+			WriteLine();
+		}
+
+		public virtual void WriteLine(uint value)
+		{
+			Write(value);
+			WriteLine();
+		}
+
+		public virtual void WriteLine(long value)
+		{
+			Write(value);
+			WriteLine();
+		}
+
+		public virtual void WriteLine(ulong value)
+		{
+			Write(value);
+			WriteLine();
+		}
+
+		public virtual void WriteLine(float value)
+		{
+			Write(value);
+			WriteLine();
+		}
+
+		public virtual void WriteLine(double value)
+		{
+			Write(value);
+			WriteLine();
+		}
+
+		public virtual void WriteLine(string? value)
+		{
+			if (value != null) Write(value);
+			Write(CoreNewLine);
+		}
+
+		public virtual void WriteLine(object? value)
+		{
+			if (value == null)
+			{
+				WriteLine();
+			}
+			else
+			{
+				WriteLine(value.ToString());
+			}
+		}
+
+		private sealed class NullTextWriter : TextWriter
+		{
+			public override Encoding Encoding => Encoding.UTF8;
+
+			public override void Write(char value) { }
+			public override void Write(char[]? buffer) { }
+			public override void Write(char[] buffer, int index, int count) { }
+			public override void Write(ReadOnlySpan<char> buffer) { }
+			public override void Write(string? value) { }
+			public override void Write(object? value) { }
+			public override void WriteLine() { }
+			public override void WriteLine(string? value) { }
+			public override void WriteLine(object? value) { }
+		}
+	}
+}

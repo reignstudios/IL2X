@@ -1,0 +1,112 @@
+using System;
+
+namespace IL2X.Runtime
+{
+	/// <summary>
+	/// Functions of il2x_reflection.h: what System.Type, System.Enum and Object.GetType are built on.
+	/// A program that calls none of them carries no reflection data. Types are passed as pointers to their
+	/// runtime description (il2x_type).
+	/// </summary>
+	internal static unsafe class ReflectionNative
+	{
+		// the IL2X_TYPE flags of il2x_runtime.h
+		internal const uint FlagValueType = 0x2;
+		internal const uint FlagInterface = 0x4;
+		internal const uint FlagArray = 0x8;
+		internal const uint FlagEnum = 0x10;
+		internal const uint FlagAbstract = 0x20;
+		internal const uint FlagGeneric = 0x40;
+		internal const uint FlagPrimitive = 0x80;
+
+		// the IL2X_ENUM flags of il2x_runtime.h
+		internal const uint EnumFlags = 0x1;
+		internal const uint EnumUnsigned = 0x2;
+
+		[NativeExtern(NativeTarget.C, "il2x_type_object_get", Header = "il2x_reflection.h")]
+		internal static extern object? TypeObjectGet(void* type);
+
+		/// <summary>Stores the Type object of a type and returns the one every caller has to use from then on.</summary>
+		[NativeExtern(NativeTarget.C, "il2x_type_object_add", Header = "il2x_reflection.h")]
+		internal static extern object TypeObjectAdd(void* type, object typeObject);
+
+		[NativeExtern(NativeTarget.C, "il2x_type_name", Header = "il2x_reflection.h")]
+		internal static extern byte* TypeName(void* type);
+
+		[NativeExtern(NativeTarget.C, "il2x_type_flags", Header = "il2x_reflection.h")]
+		internal static extern uint TypeFlags(void* type);
+
+		[NativeExtern(NativeTarget.C, "il2x_type_base", Header = "il2x_reflection.h")]
+		internal static extern void* TypeBase(void* type);
+
+		[NativeExtern(NativeTarget.C, "il2x_type_element", Header = "il2x_reflection.h")]
+		internal static extern void* TypeElement(void* type);
+
+		/// <summary>The size of a value of a value type; 0 for reference types.</summary>
+		[NativeExtern(NativeTarget.C, "il2x_type_value_size", Header = "il2x_reflection.h")]
+		internal static extern int TypeValueSize(void* type);
+
+		/// <summary>
+		/// The generated function 'static D (IntPtr function)' that makes a delegate of this type from the
+		/// address of a native function, or null. A program that calls this gets such a function for every
+		/// delegate type it creates a System.Type object of (the compiler looks for calls of this method).
+		/// </summary>
+		[NativeExtern(NativeTarget.C, "il2x_type_delegate_factory", Header = "il2x_reflection.h")]
+		internal static extern void* DelegateFactory(void* type);
+
+		// ---- fields ----
+		internal const uint FieldPublic = 0x1;
+		internal const uint FieldPrivate = 0x2;
+		internal const uint FieldInitOnly = 0x4;
+		internal const uint FieldStatic = 0x8;
+		internal const uint FieldLiteral = 0x10;
+
+		/// <summary>
+		/// The number of fields the type declares. A program that calls this has the names and types of the
+		/// fields of every type it has a runtime description of (the compiler looks for calls of this method).
+		/// </summary>
+		[NativeExtern(NativeTarget.C, "il2x_type_field_count", Header = "il2x_reflection.h")]
+		internal static extern int FieldCount(void* type);
+
+		/// <summary>The name of a field as UTF-8; null when names are stripped.</summary>
+		[NativeExtern(NativeTarget.C, "il2x_type_field_name", Header = "il2x_reflection.h")]
+		internal static extern byte* FieldName(void* type, int index);
+
+		/// <summary>The type of a field; null for a type without a runtime description (pointers).</summary>
+		[NativeExtern(NativeTarget.C, "il2x_type_field_type", Header = "il2x_reflection.h")]
+		internal static extern void* FieldType(void* type, int index);
+
+		[NativeExtern(NativeTarget.C, "il2x_type_field_flags", Header = "il2x_reflection.h")]
+		internal static extern uint FieldFlags(void* type, int index);
+
+		/// <summary>The text of the GuidAttribute of the type as UTF-8, or null.</summary>
+		[NativeExtern(NativeTarget.C, "il2x_type_guid", Header = "il2x_reflection.h")]
+		internal static extern byte* TypeGuid(void* type);
+
+		[NativeExtern(NativeTarget.C, "il2x_type_is_assignable", Header = "il2x_reflection.h")]
+		internal static extern bool TypeIsAssignable(void* target, void* type);
+
+		/// <summary>The number of named members of an enum; 0 when member names are stripped from the build.</summary>
+		[NativeExtern(NativeTarget.C, "il2x_type_enum_count", Header = "il2x_reflection.h")]
+		internal static extern int EnumCount(void* type);
+
+		[NativeExtern(NativeTarget.C, "il2x_type_enum_name", Header = "il2x_reflection.h")]
+		internal static extern byte* EnumName(void* type, int index);
+
+		/// <summary>The value of a member: sign extended, or zero extended when the underlying type is unsigned.</summary>
+		[NativeExtern(NativeTarget.C, "il2x_type_enum_value", Header = "il2x_reflection.h")]
+		internal static extern long EnumValue(void* type, int index);
+
+		[NativeExtern(NativeTarget.C, "il2x_type_enum_flags", Header = "il2x_reflection.h")]
+		internal static extern uint EnumTypeFlags(void* type);
+
+		[NativeExtern(NativeTarget.C, "il2x_boxed_integer_value", Header = "il2x_reflection.h")]
+		internal static extern long BoxedIntegerValue(object boxed, bool isSigned);
+
+		[NativeExtern(NativeTarget.C, "il2x_box_bytes", Header = "il2x_reflection.h")]
+		internal static extern object BoxBytes(void* type, void* value, int size);
+
+		/// <summary>The address of the value in a box; null when the object is not a boxed value.</summary>
+		[NativeExtern(NativeTarget.C, "il2x_boxed_value", Header = "il2x_reflection.h")]
+		internal static extern void* BoxedValue(object boxed);
+	}
+}

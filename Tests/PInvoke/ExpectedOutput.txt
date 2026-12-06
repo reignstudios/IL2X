@@ -1,0 +1,38 @@
+abs: 42 17
+bool argument: 1 0
+bool result: True False
+text argument: -1234
+UTF-8 text: 17
+struct result: 9 2
+out pointer: 35 3
+struct by reference: 11 22
+StringBuilder: copied text 11
+callback: 1 2 3 5 7 9
+callback by reference: 9 7 5 3 2 1
+function pointer: True True
+called through pointer: 42 -6 calls 2
+delegate from pointer: 15 True
+delegate from pointer and type: 18
+default convention: 42
+bool and text: 1 0 1
+bool and text, both ways: True False True
+library function as delegate: 99
+missing export: False True
+native structure: 01000000 12015634 61006200 63006400 65006600 67000000 01000000 DEBC9A78 04030201
+unchanged: True abcdefg True 16909060
+managed structure: True 18 False 13398 Xb False 2023406814 16909183
+native class: 10000000 01000000 6C6F6E67 65000B0A
+class without [Out]: 16 True longer tag
+class with [Out]: 99 False Zonge 2571
+class without conversion: 30 40
+delegate field: 42 True
+text field: 8 label
+missing library: DllNotFoundException
+missing function: EntryPointNotFoundException
+null delegate: ArgumentNullException
+last error: 1234
+name with suffix: 5 5
+exact spelling: 1
+UTF-16 StringBuilder: 3 233
+null text: True
+callback from the system: False 1

@@ -1,0 +1,162 @@
+using Mono.Cecil;
+using Mono.Cecil.Cil;
+
+namespace IL2X.Core.TypeSystem;
+
+/// <summary>
+/// Generates what Activator.CreateInstance(Type, object[]) does with reflection in .NET: for a type that is
+/// known when the program is compiled (typeof(X) at the call), a method 'static object Create(object[] args)'
+/// that picks the public constructor whose parameters match the arguments and calls it.
+///
+/// The method is generated as IL like the code of <see cref="ValueTypeMethodSynthesizer"/>, so every emitter
+/// gets it without knowing about it. It makes every public constructor of the type part of the program.
+///
+/// Deviations from .NET (also documented with System.Activator of IL2X.CoreLib): arguments are not converted
+/// (an int does not match a long parameter), the first constructor that matches is taken instead of the best
+/// one, constructors with by-ref or pointer parameters are never chosen, and instantiations of generic types
+/// are not supported.
+/// </summary>
+internal sealed class ActivationStubGenerator
+{
+	// row ids of real methods are far below this; ids only have to be unique within their type
+	private const uint FirstSyntheticRowId = 0x00D00000;
+
+	private readonly TypeSystemContext types;
+	private readonly Dictionary<ResolvedType, MethodDefinition> factories = [];
+	private uint nextRowId = FirstSyntheticRowId;
+
+	public ActivationStubGenerator(TypeSystemContext types)
+	{
+		this.types = types;
+	}
+
+	/// <summary>The method 'static object Create(object[] args)' of a type; args may be null for no arguments.</summary>
+	public ResolvedMethod GetFactory(ResolvedType type)
+	{
+		if (!factories.TryGetValue(type, out var factory))
+		{
+			factory = CreateFactory(type);
+			factories.Add(type, factory);
+		}
+		return types.ResolveMethod(factory, GenericContext.Empty);
+	}
+
+	private MethodDefinition CreateFactory(ResolvedType type)
+	{
+		var definition = type.Definition;
+		if (definition == null || type.IsArray || type.IsPointerLike || types.IsMissingType(type))
+		{
+			throw new CompilationException($"Activator.CreateInstance cannot create instances of '{type.FullName}'");
+		}
+		if (type.GenericArguments.Count != 0 || definition.HasGenericParameters)
+		{
+			throw new CompilationException($"Activator.CreateInstance(Type) is not supported for instantiations of generic types: '{type.FullName}'");
+		}
+
+		var coreLib = types.CoreLibModule;
+		var objectType = coreLib.TypeSystem.Object;
+		var fail = coreLib.GetType("System", "Activator")?.Methods.FirstOrDefault(method => method.Name == "ThrowMissingConstructor")
+			?? throw new CompilationException("IL2X.CoreLib does not define System.Activator.ThrowMissingConstructor");
+
+		var holder = new TypeDefinition("IL2X.Reflection", "Activation_" + type.FullName,
+			TypeAttributes.Abstract | TypeAttributes.Sealed | TypeAttributes.BeforeFieldInit, types.Object.Definition!);
+		var factory = SyntheticCode.CreateStaticMethod("Create", objectType, ref nextRowId);
+		var arguments = new ParameterDefinition("args", ParameterAttributes.None, new ArrayType(objectType));
+		factory.Parameters.Add(arguments);
+		holder.Methods.Add(factory);
+
+		var il = factory.Body.GetILProcessor();
+		var count = SyntheticCode.Local(il, coreLib.TypeSystem.Int32);
+
+		// the number of arguments; null is no arguments
+		var counted = il.Create(OpCodes.Nop);
+		il.Emit(OpCodes.Ldc_I4_0);
+		il.Emit(OpCodes.Stloc, count);
+		il.Emit(OpCodes.Ldarg, arguments);
+		il.Emit(OpCodes.Brfalse, counted);
+		il.Emit(OpCodes.Ldarg, arguments);
+		il.Emit(OpCodes.Ldlen);
+		il.Emit(OpCodes.Conv_I4);
+		il.Emit(OpCodes.Stloc, count);
+		il.Append(counted);
+
+		// abstract classes, interfaces, strings and delegates have no constructor that could be called like this
+		bool creatable = type.IsValueType || (!type.IsAbstract && !type.IsInterface && type != types.String && !type.IsDelegate);
+		if (creatable)
+		{
+			var constructors = definition.Methods
+				.Where(method => method.IsConstructor && !method.IsStatic && method.IsPublic && method.Parameters.All(parameter => IsSupported(parameter.ParameterType)))
+				.OrderBy(method => method.Parameters.Count);
+
+			foreach (var constructor in constructors)
+			{
+				var next = il.Create(OpCodes.Nop);
+				il.Emit(OpCodes.Ldloc, count);
+				il.Emit(OpCodes.Ldc_I4, constructor.Parameters.Count);
+				il.Emit(OpCodes.Bne_Un, next);
+
+				// every argument has to be of the type of its parameter; null goes with every reference type
+				foreach (var parameter in constructor.Parameters)
+				{
+					bool isValue = types.ResolveType(parameter.ParameterType, GenericContext.Empty).IsValueType;
+					var matches = il.Create(OpCodes.Nop);
+					if (!isValue)
+					{
+						EmitLoadArgument(il, arguments, parameter.Index);
+						il.Emit(OpCodes.Brfalse, matches);
+					}
+					EmitLoadArgument(il, arguments, parameter.Index);
+					il.Emit(OpCodes.Isinst, parameter.ParameterType);
+					il.Emit(OpCodes.Brfalse, next);
+					il.Append(matches);
+				}
+
+				foreach (var parameter in constructor.Parameters)
+				{
+					bool isValue = types.ResolveType(parameter.ParameterType, GenericContext.Empty).IsValueType;
+					EmitLoadArgument(il, arguments, parameter.Index);
+					il.Emit(isValue ? OpCodes.Unbox_Any : OpCodes.Castclass, parameter.ParameterType);
+				}
+				il.Emit(OpCodes.Newobj, constructor);
+				if (type.IsValueType) il.Emit(OpCodes.Box, definition);
+				il.Emit(OpCodes.Ret);
+				il.Append(next);
+			}
+
+			if (type.IsValueType)
+			{
+				// every value type can be created without arguments: the zeroed value
+				var withArguments = il.Create(OpCodes.Nop);
+				var value = SyntheticCode.Local(il, definition);
+				il.Emit(OpCodes.Ldloc, count);
+				il.Emit(OpCodes.Brtrue, withArguments);
+				il.Emit(OpCodes.Ldloca, value);
+				il.Emit(OpCodes.Initobj, definition);
+				il.Emit(OpCodes.Ldloc, value);
+				il.Emit(OpCodes.Box, definition);
+				il.Emit(OpCodes.Ret);
+				il.Append(withArguments);
+			}
+		}
+
+		il.Emit(OpCodes.Ldstr, type.FullName);
+		il.Emit(OpCodes.Call, fail);
+		il.Emit(OpCodes.Ret);
+		SyntheticCode.Finish(factory);
+		return factory;
+	}
+
+	private static void EmitLoadArgument(ILProcessor il, ParameterDefinition arguments, int index)
+	{
+		il.Emit(OpCodes.Ldarg, arguments);
+		il.Emit(OpCodes.Ldc_I4, index);
+		il.Emit(OpCodes.Ldelem_Ref);
+	}
+
+	/// <summary>Types an element of the argument array can be converted to.</summary>
+	private static bool IsSupported(TypeReference type)
+	{
+		return type is not (ByReferenceType or PointerType or FunctionPointerType or GenericParameter or RequiredModifierType or OptionalModifierType)
+			&& !type.ContainsGenericParameter;
+	}
+}

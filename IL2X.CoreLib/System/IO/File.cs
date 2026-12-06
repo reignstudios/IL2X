@@ -1,11 +1,14 @@
+using System.Collections.Generic;
+using System.Text;
 using IL2X.Runtime;
 
 namespace System.IO
 {
 	/// <summary>
 	/// Operations on files by path.
-	/// Deviation from .NET: only what the C library of the target can do is available; paths are used as given,
-	/// relative to the current directory of the process.
+	/// Deviations from .NET: only what the C library of the target can do is available; paths are used as given,
+	/// relative to the current directory of the process. Text is UTF-8 (or ASCII), a byte order mark is skipped
+	/// when reading and never written, and lines written end with Environment.NewLine, which is "\n" here.
 	/// </summary>
 	public static unsafe class File
 	{
@@ -36,6 +39,116 @@ namespace System.IO
 		public static FileStream OpenRead(string path) => new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
 
 		public static FileStream OpenWrite(string path) => new FileStream(path, FileMode.OpenOrCreate, FileAccess.Write, FileShare.None);
+
+		public static FileStream Open(string path, FileMode mode) => new FileStream(path, mode, mode == FileMode.Append ? FileAccess.Write : FileAccess.ReadWrite, FileShare.None);
+
+		public static FileStream Open(string path, FileMode mode, FileAccess access) => new FileStream(path, mode, access, FileShare.None);
+
+		public static FileStream Open(string path, FileMode mode, FileAccess access, FileShare share) => new FileStream(path, mode, access, share);
+
+		/// <summary>A reader for the UTF-8 text of the file.</summary>
+		public static StreamReader OpenText(string path) => new StreamReader(path);
+
+		/// <summary>A writer of UTF-8 text for the file, which is created or replaced.</summary>
+		public static StreamWriter CreateText(string path) => new StreamWriter(path, false);
+
+		/// <summary>A writer of UTF-8 text that adds to the end of the file, which is created when it does not exist.</summary>
+		public static StreamWriter AppendText(string path) => new StreamWriter(path, true);
+
+		/// <summary>The UTF-8 text of the file.</summary>
+		public static string ReadAllText(string path) => ReadAllText(path, Encoding.UTF8);
+
+		public static string ReadAllText(string path, Encoding encoding)
+		{
+			ValidatePath(path);
+			if (encoding == null) throw new ArgumentNullException("encoding");
+
+			using (var reader = new StreamReader(path, encoding, true))
+			{
+				return reader.ReadToEnd();
+			}
+		}
+
+		/// <summary>The lines of the UTF-8 text of the file, without their ends.</summary>
+		public static string[] ReadAllLines(string path) => ReadAllLines(path, Encoding.UTF8);
+
+		public static string[] ReadAllLines(string path, Encoding encoding)
+		{
+			ValidatePath(path);
+			if (encoding == null) throw new ArgumentNullException("encoding");
+
+			string[] lines = new string[16];
+			int count = 0;
+			using (var reader = new StreamReader(path, encoding, true))
+			{
+				string? line;
+				while ((line = reader.ReadLine()) != null)
+				{
+					if (count == lines.Length) Array.Resize(ref lines, count * 2);
+					lines[count++] = line;
+				}
+			}
+
+			if (count != lines.Length) Array.Resize(ref lines, count);
+			return lines;
+		}
+
+		/// <summary>Creates or replaces the file with the text as UTF-8. Null writes an empty file.</summary>
+		public static void WriteAllText(string path, string? contents) => WriteAllText(path, contents, Encoding.UTF8);
+
+		public static void WriteAllText(string path, string? contents, Encoding encoding)
+		{
+			ValidatePath(path);
+			if (encoding == null) throw new ArgumentNullException("encoding");
+
+			using (var writer = new StreamWriter(path, false, encoding))
+			{
+				writer.Write(contents);
+			}
+		}
+
+		/// <summary>Adds the text as UTF-8 to the end of the file, which is created when it does not exist.</summary>
+		public static void AppendAllText(string path, string? contents) => AppendAllText(path, contents, Encoding.UTF8);
+
+		public static void AppendAllText(string path, string? contents, Encoding encoding)
+		{
+			ValidatePath(path);
+			if (encoding == null) throw new ArgumentNullException("encoding");
+
+			using (var writer = new StreamWriter(path, true, encoding))
+			{
+				writer.Write(contents);
+			}
+		}
+
+		/// <summary>Creates or replaces the file with the lines as UTF-8, each followed by an end of line.</summary>
+		public static void WriteAllLines(string path, string[] contents) => WriteAllLines(path, contents, Encoding.UTF8);
+
+		public static void WriteAllLines(string path, string[] contents, Encoding encoding)
+		{
+			ValidatePath(path);
+			if (contents == null) throw new ArgumentNullException("contents");
+			if (encoding == null) throw new ArgumentNullException("encoding");
+
+			using (var writer = new StreamWriter(path, false, encoding))
+			{
+				for (int i = 0; i < contents.Length; ++i) writer.WriteLine(contents[i]);
+			}
+		}
+
+		public static void WriteAllLines(string path, IEnumerable<string> contents) => WriteAllLines(path, contents, Encoding.UTF8);
+
+		public static void WriteAllLines(string path, IEnumerable<string> contents, Encoding encoding)
+		{
+			ValidatePath(path);
+			if (contents == null) throw new ArgumentNullException("contents");
+			if (encoding == null) throw new ArgumentNullException("encoding");
+
+			using (var writer = new StreamWriter(path, false, encoding))
+			{
+				foreach (string line in contents) writer.WriteLine(line);
+			}
+		}
 
 		public static byte[] ReadAllBytes(string path)
 		{

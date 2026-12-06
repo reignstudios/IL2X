@@ -116,6 +116,74 @@ internal sealed class CEmitState
 		return builder.Length == 0 ? "void" : builder.ToString();
 	}
 
+	/// <summary>Parameters of the function that dispatches a generic virtual method: the receiver as an object, then the declared parameters.</summary>
+	public string DispatcherPrototype(ResolvedMethod method)
+	{
+		var builder = new StringBuilder();
+		builder.Append(Names.CType(method.ReturnType)).Append(' ').Append(Names.GenericVirtualDispatcher(method)).Append("(il2x_object* self");
+		for (int i = 0; i != method.ParameterTypes.Count; ++i)
+		{
+			builder.Append(", ").Append(Names.CType(method.ParameterTypes[i])).Append(" p").Append(i.ToString(CultureInfo.InvariantCulture));
+		}
+		return builder.Append(')').ToString();
+	}
+
+	/// <summary>The program uses System.Type or the members of enums, so runtime type descriptions carry the details reflection needs.</summary>
+	public bool UsesReflection => usesReflection ??= Program.Methods.Any(method => method.GetNativeExtern(NativeTarget.C)?.Header == CRuntimeFiles.ReflectionHeader);
+
+	private bool? usesReflection;
+
+	/// <summary>The program lists the fields of types (System.Type.GetFields), so the types carry field tables.</summary>
+	public bool ListsFields => listsFields ??= Types.FieldTableLookup is { } lookup && Program.Methods.Contains(lookup);
+
+	private bool? listsFields;
+
+	// ---- assemblies ----
+
+	/// <summary>The program uses System.Reflection.Assembly, so it carries the table of its assemblies and types say which one defined them.</summary>
+	public bool UsesAssemblies => usesAssemblies ??= Program.Methods.Any(method => method.GetNativeExtern(NativeTarget.C)?.Header == CRuntimeFiles.AssemblyHeader);
+
+	/// <summary>The program reads manifest resources, so it carries them.</summary>
+	public bool UsesResources => usesResources ??= Program.Methods.Any(method =>
+		method.GetNativeExtern(NativeTarget.C) is { Header: CRuntimeFiles.AssemblyHeader } native && native.Name.StartsWith(CRuntimeFiles.ResourceFunctionPrefix, StringComparison.Ordinal));
+
+	private bool? usesAssemblies;
+	private bool? usesResources;
+	private List<Mono.Cecil.AssemblyDefinition>? assemblies;
+
+	/// <summary>The assemblies of the program in the order of the assembly table: the core library first, the others by name.</summary>
+	public IReadOnlyList<Mono.Cecil.AssemblyDefinition> Assemblies
+	{
+		get
+		{
+			if (assemblies == null)
+			{
+				var loader = Types.Loader;
+				assemblies = [loader.CoreLib];
+				assemblies.AddRange(loader.Assemblies.Where(assembly => assembly != loader.CoreLib).OrderBy(assembly => assembly.Name.Name, StringComparer.Ordinal));
+			}
+			return assemblies;
+		}
+	}
+
+	/// <summary>
+	/// The index of the assembly that defined a type in the assembly table; 0 (the core library) in programs
+	/// without the table and for types the compiler made up. Arrays belong to the assembly of their elements.
+	/// </summary>
+	public int AssemblyIndex(ResolvedType type)
+	{
+		if (!UsesAssemblies) return 0;
+		while (type.Definition == null && type.ElementType != null) type = type.ElementType;
+
+		var assembly = type.Definition?.Module?.Assembly;
+		if (assembly == null) return 0;
+		for (int i = 0; i != Assemblies.Count; ++i)
+		{
+			if (Assemblies[i] == assembly) return i;
+		}
+		return 0;
+	}
+
 	/// <summary>The C function pointer type to cast to before calling a method through a table.</summary>
 	public string FunctionPointerType(ResolvedMethod method, string? receiverType = null)
 	{
@@ -124,8 +192,22 @@ internal sealed class CEmitState
 
 	public string Prototype(ResolvedMethod method)
 	{
-		return Names.CType(method.ReturnType) + " " + Names.Method(method) + "(" + ParameterTypes(method) + ")";
+		return Names.CType(method.ReturnType) + " " + CallingConvention(method) + Names.Method(method) + "(" + ParameterTypes(method) + ")";
 	}
+
+	/// <summary>
+	/// The calling convention keyword of a function native code calls (the entry points generated for delegates
+	/// that are passed to native code, see InteropStubGenerator); empty for every other method.
+	/// </summary>
+	public static string CallingConvention(ResolvedMethod method) => method.Definition.CallingConvention switch
+	{
+		Mono.Cecil.MethodCallingConvention.C => "IL2X_CDECL ",
+		Mono.Cecil.MethodCallingConvention.StdCall => "IL2X_STDCALL ",
+		Mono.Cecil.MethodCallingConvention.ThisCall => "IL2X_THISCALL ",
+		Mono.Cecil.MethodCallingConvention.FastCall => "IL2X_FASTCALL ",
+		Mono.Cecil.MethodCallingConvention.Unmanaged => "IL2X_CALL_UNMANAGED ",
+		_ => ""
+	};
 
 	/// <summary>
 	/// Whether the emitter writes a C function for the method. Methods mapped to native functions, intrinsics
@@ -133,7 +215,9 @@ internal sealed class CEmitState
 	/// </summary>
 	public static bool HasFunction(ResolvedMethod method)
 	{
-		if (method.GetNativeExtern(NativeTarget.C) != null || method.IntrinsicName != null) return false;
+		if (method.GetNativeExtern(NativeTarget.C) != null) return false;
+
+		// an intrinsic with a body is an optional one: calls the compiler did not replace run the body
 		return method.HasILBody || method.IsRuntimeImplemented;
 	}
 

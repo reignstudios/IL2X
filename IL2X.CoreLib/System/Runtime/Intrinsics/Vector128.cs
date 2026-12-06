@@ -1133,5 +1133,63 @@ namespace System.Runtime.Intrinsics
 		/// <summary>The first 128 bits of a Vector&lt;T&gt;.</summary>
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		public static Vector128<T> AsVector128<T>(this Vector<T> value) => *(Vector128<T>*)&value;
+
+		// ---- System.Numerics.Vector2, Vector3, Vector4, Plane and Quaternion ----
+
+		// These have the layout of the first elements of a Vector128<float>: the conversions copy the elements,
+		// which the C compiler turns into one load or store.
+
+		/// <summary>The elements of the vector, followed by two elements that are 0.</summary>
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector128<float> AsVector128(this Vector2 value)
+		{
+			Vector128<float> result = default;
+			*(Vector2*)&result = value;
+			return result;
+		}
+
+		/// <summary>The elements of the vector, followed by one element that is 0.</summary>
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector128<float> AsVector128(this Vector3 value)
+		{
+			Vector128<float> result = default;
+			*(Vector3*)&result = value;
+			return result;
+		}
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector128<float> AsVector128(this Vector4 value) => *(Vector128<float>*)&value;
+
+		/// <summary>The normal of the plane and its distance as the four elements.</summary>
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector128<float> AsVector128(this Plane value) => *(Vector128<float>*)&value;
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector128<float> AsVector128(this Quaternion value) => *(Vector128<float>*)&value;
+
+		/// <summary>The elements of the vector, followed by two elements .NET leaves undefined. Deviation from .NET: here they are always 0, so that results do not depend on what happens to be in memory.</summary>
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector128<float> AsVector128Unsafe(this Vector2 value) => AsVector128(value);
+
+		/// <summary>The elements of the vector, followed by one element .NET leaves undefined. Deviation from .NET: here it is always 0, so that results do not depend on what happens to be in memory.</summary>
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector128<float> AsVector128Unsafe(this Vector3 value) => AsVector128(value);
+
+		/// <summary>The first two elements.</summary>
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector2 AsVector2(this Vector128<float> value) => *(Vector2*)&value;
+
+		/// <summary>The first three elements.</summary>
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector3 AsVector3(this Vector128<float> value) => *(Vector3*)&value;
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector4 AsVector4(this Vector128<float> value) => *(Vector4*)&value;
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Plane AsPlane(this Vector128<float> value) => *(Plane*)&value;
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Quaternion AsQuaternion(this Vector128<float> value) => *(Quaternion*)&value;
 	}
 }

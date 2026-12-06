@@ -1,0 +1,807 @@
+-- comparers
+int equal: true
+int different: false
+same default: true
+string equal: true
+string hash equal: true
+string null null: true
+string null: false
+string null hash: 0
+point equal: true
+point different: false
+point typed calls: 2
+point hash: 33
+plain equal: true
+plain different: false
+plain hash equal: true
+label equal: true
+label different: false
+label null: false
+enum equal: true
+enum different: false
+nan equals nan: true
+double equal: true
+created equal: true
+created different: false
+created hash: 1
+int order: -1
+int order min: -1
+long order: 1
+uint order: 1
+byte order: 1
+char order: -1
+bool order: -1
+double order: 1
+nan first: -1
+nan last: 1
+nan nan: 0
+string order: -1
+string null order: -1
+string order null: 1
+release order: -1
+person order: 1
+person null: -1
+legacy order: -1
+unordered: At least one object must implement IComparable.
+created order: 1
+pair: [one, 1] one 1
+deconstructed: two 2
+-- list
+capacities: 0 4 8 16 32 64
+count: 40
+ensure: 128
+ensure less: 128
+trimmed: 40
+insert: [0, 1, 2, 99, 3, 4, 5, 6]
+add range: [0, 1, 2, 99, 3, 4, 5, 6, 7, 8, 3, 2, 1]
+insert range: [0, 1, -1, -2, 2, 99, 3, 4, 5, 6, 7, 8, 3, 2, 1]
+insert iterator: [0, 2, 1, 1, -1, -2, 2, 99, 3, 4, 5, 6, 7, 8, 3, 2, 1]
+insert self: [1, 1, 2, 3, 2, 3]
+add self: [1, 1, 2, 3, 2, 3, 1, 1, 2, 3, 2, 3]
+remove: true
+remove missing: false
+removed: [2, 1, 1, -1, -2, 2, 3, 4, 5, 6, 7, 8, 3, 2, 1]
+remove all: 4
+after remove all: [2, 1, 1, 2, 3, 4, 5, 6, 3, 2, 1]
+after remove range: [2, 3, 4, 5, 6, 3, 2, 1]
+get range: [12, 13, 14]
+slice: [14, 15]
+reverse: [15, 14, 13, 12, 11, 10]
+reverse part: [15, 11, 12, 13, 14, 10]
+to array: [15, 11, 12, 13, 14, 10]
+copy: [15, 11, 12, 13, 14, 10, 0, 0]
+copy at: [15, 11, 15, 11, 12, 13, 14, 10]
+copy part: [11, 12, 15, 11, 12, 13, 14, 10]
+convert: [#15, #11, #12, #13, #14, #10]
+from list: [15, 11, 12, 13, 14, 10]
+from iterator: [5, 4, 3, 2, 1]
+from iterator capacity: 8
+from list capacity: 6
+for each: 75
+modified: Collection was modified; enumeration operation may not execute.
+modified in ForEach: Collection was modified; enumeration operation may not execute.
+index: ArgumentOutOfRangeException
+insert: ArgumentOutOfRangeException
+get range: ArgumentException
+interface: [a, b, z]
+interface count: 3
+interface index: 2
+interface contains: true
+interface read only: false
+interface remove: true
+interface after: [z]
+read only list: y2
+non generic add: 0
+non generic add: 1
+non generic contains: true
+non generic index: 1
+non generic item: first
+struct contains: true
+struct index: 2
+struct remove: true
+structs: [(2,2), (3,3)]
+null index: 1
+null last index: 3
+null contains: true
+null remove: true
+nulls: [a, b, null]
+cleared: 0
+cleared capacity: true
+-- list search and sort
+contains: true
+contains missing: false
+index of: 2
+index of from: 6
+index of range: -1
+last index of: 3
+last index of from: 1
+last index of range: -1
+find: 8
+find missing: 0
+find last: 8
+find index: 1
+find index from: 3
+find index range: -1
+find last index: 3
+find last index from: 1
+find last index range: -1
+find all: [5, 3, 3, 9, 1]
+exists: true
+true for all: true
+true for all not: false
+sorted: [1, 2, 3, 3, 5, 8, 8, 9]
+binary search: 5
+binary search missing: -5
+binary search above: -9
+binary search below: -1
+sorted by comparison: [9, 8, 8, 5, 3, 3, 2, 1]
+binary search comparer: 3
+sorted part: [9, 3, 3, 5, 8, 8, 2, 1]
+sorted by comparer: [9, 8, 8, 5, 3, 3, 2, 1]
+sorted part by comparer: [9, 8, 8, 5, 3, 3, 2, 1]
+words: [apple, banana, date, fig, kiwi, pear]
+words by length: [fig, date, kiwi, pear, apple, banana]
+word search: 5
+big sorted: true
+big first: 1
+big middle: 467
+big last: 998
+as read only: [1000, 8, 8, 5, 3, 3, 2, 1]
+-- array
+index of: 1
+index of from: 6
+index of range: -1
+index of missing: -1
+last index of: 4
+last index of from: 0
+last index of range: -1
+find: 7
+find last: 5
+find index: 0
+find index from: 4
+find index range: -1
+find last index: 6
+find last index from: 1
+find all: [7, 9, 7, 5]
+exists: true
+true for all: true
+convert: [2, 3.5, 0.5, 4.5, 2, 1, 3.5, 2.5]
+for each: 39
+reverse: [5, 7, 2, 4, 9, 1, 7, 4]
+reverse part: [5, 7, 1, 9, 4, 2, 7, 4]
+reverse untyped: [4, 7, 2, 4, 9, 1, 7, 5]
+reverse untyped part: [2, 7, 4, 4, 9, 1, 7, 5]
+reverse strings: [a, e, d, c, b]
+sort: [1, 2, 4, 4, 5, 7, 7, 9]
+binary search: 4
+binary search missing: -6
+binary search range: -7
+binary search comparer: -3
+sort part: [4, 7, 1, 2, 4, 7, 9, 5]
+sort comparer: [9, 7, 7, 5, 4, 4, 2, 1]
+sort comparison: [4, 4, 9, 5, 1, 2, 7, 7]
+sort part comparer: [4, 9, 7, 5, 4, 2, 1, 7]
+sorted keys: [1, 2, 3, 4, 5]
+sorted items: [one, two, three, four, five]
+sorted items descending: [five, four, three, two, one]
+fill: [7, 7, 7, 7, 7, 7]
+fill part: [7, 7, 1, 1, 1, 7]
+copy: [1, 2, 3, 1, 1, 7]
+copy overlapping: [1, 2, 2, 3, 4, 5]
+copy long: [2, 3, 3, 1, 1, 7]
+constrained copy: [2, 3, 3, 1, 1, 2]
+copy to: [1, 2, 2, 3, 4, 5]
+clear: [0, 0, 0, 0, 0, 0]
+resize: 3
+long length: 3
+rank: 1
+get length: 3
+upper bound: 2
+empty: 0
+as read only: [1, 2, 2, 3, 4, 5]
+as read only count: 6
+as read only index: -1
+struct index: 1
+struct last index: 2
+null index: 1
+string index: 2
+copy: ArgumentException
+-- sorting
+by comparison: [p39:0, p22:0, p37:0, p21:0, p18:0, p32:0, p31:0, p14:0, p10:0, p13:0, p25:1, p27:1, p24:1, p1:1, p11:2, p9:2, p29:2, p7:2, p35:2, p4:2, p36:2, p23:2, p28:3, p26:3, p30:3, p19:3, p17:3, p16:3, p12:3, p20:3, p0:3, p38:4, p15:4, p8:4, p6:4, p33:4, p34:4, p5:4, p3:4, p2:4]
+by default order: [p27:0, p22:0, p20:0, p38:0, p8:0, p34:0, p10:0, p18:0, p28:0, p19:1, p26:1, p30:1, p23:1, p29:1, p11:1, p7:1, p5:1, p2:1, p33:1, p12:2, p15:2, p16:2, p21:2, p36:2, p24:2, p3:2, p31:3, p35:3, p37:3, p32:3, p0:3, p17:3, p14:3, p13:3, p9:3, p6:3, p4:3, p1:3, p25:3, p39:3]
+by comparer: [p3:1, p11:1, p10:1, p9:1, p15:1, p0:0, p14:0, p13:0, p12:0, p8:0, p6:0, p5:0, p4:0, p2:0, p1:0, p7:0, p16:0]
+list by default order: [p16:0, p17:0, p24:0, p19:0, p26:0, p27:0, p10:0, p29:0, p4:0, p28:0, p7:1, p3:1, p11:1, p25:1, p13:1, p2:1, p15:1, p30:1, p22:1, p23:2, p21:2, p0:2, p18:2, p31:2, p14:2, p12:2, p9:2, p8:2, p6:2, p5:2, p1:2, p20:2, p32:2]
+list by comparison: [p32:2, p1:2, p5:2, p6:2, p8:2, p9:2, p12:2, p14:2, p31:2, p18:2, p0:2, p21:2, p23:2, p20:2, p22:1, p30:1, p15:1, p13:1, p25:1, p11:1, p3:1, p7:1, p2:1, p28:0, p4:0, p29:0, p10:0, p27:0, p26:0, p19:0, p24:0, p17:0, p16:0]
+thousand by comparison: 1472572669
+thousand by default order: 801129375
+part of many: 2113133817
+keys and items: 588070145
+ascending in tens: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 19, 18, 17, 16, 15, 12, 13, 11, 10, 14, 26, 29, 28, 27, 25, 21, 23, 22, 20, 24, 39, 38, 37, 36, 35, 34, 32, 31, 30, 33, 46, 48, 47, 45, 49, 43, 42, 41, 40, 44, 58, 57, 56, 55, 59, 53, 52, 51, 50, 54, 69, 68, 67, 66, 65, 64, 62, 61, 60, 63, 76, 78, 77, 79, 75, 72, 73, 71, 70, 74, 89, 88, 86, 85, 87, 83, 82, 81, 80, 84, 98, 90, 91, 92, 93, 94, 95, 96, 97, 99]
+descending in tens: [0, 9, 8, 7, 6, 1, 4, 3, 2, 5, 19, 18, 17, 16, 15, 14, 13, 12, 11, 10, 29, 27, 26, 28, 25, 23, 22, 21, 20, 24, 39, 38, 36, 35, 37, 33, 32, 31, 30, 34, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 52, 53, 54, 55, 56, 57, 58, 59, 51, 69, 68, 67, 66, 63, 64, 62, 61, 60, 65, 79, 78, 77, 75, 76, 73, 72, 71, 70, 74, 89, 87, 86, 85, 88, 83, 82, 81, 80, 84, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99]
+releases: [1.2, 1.10, 2.0, 2.1, 3.0]
+release search: 2
+doubles: [NaN, NaN, -1, 0.25, 2.5, 100]
+words: [apple, banana, cherry, date, elderberry, fig, grape, kiwi, lemon, mango, nectarine, orange, papaya, pear, quince, raspberry, strawberry, tangerine, ugli, vanilla]
+words by length: [fig, pear, ugli, date, kiwi, apple, lemon, mango, grape, cherry, orange, papaya, banana, quince, vanilla, nectarine, raspberry, tangerine, elderberry, strawberry]
+longs: [-5000000000, -1, 0, 3, 5000000000]
+chars: [a, m, q, z]
+bytes: [0, 3, 17, 200, 255]
+unordered: Failed to compare two elements in the array.
+-- dictionary
+added: {0=v0, 7=v1, 14=v2, 21=v3, 28=v4, 35=v5, 42=v6, 49=v7, 56=v8, 63=v9} 10
+capacity: 17
+remove: true
+remove: true
+remove: true
+remove missing: false
+removed: {7=v1, 21=v3, 28=v4, 35=v5, 42=v6, 56=v8, 63=v9} 7
+try add: true
+try add: true
+try add existing: false
+added again: {100=a, 7=v1, 300=c, 21=v3, 28=v4, 35=v5, 42=v6, 200=b, 56=v8, 63=v9, 400=d} 11
+overwritten: seven
+contains key: true
+contains key missing: false
+contains value: true
+contains value missing: false
+try get: true
+try get value: v3
+try get missing: false
+try get missing value: null
+remove with value: true
+removed value: v4
+remove missing with value: false
+removed missing value: null
+keys: [100, 7, 300, 21, 35, 42, 200, 56, 63, 400]
+values: [a, seven, c, v3, v5, v6, b, v8, v9, d]
+keys count: 10
+keys copied: [0, 100, 7, 300, 21, 35, 42, 200, 56, 63, 400]
+values copied: [a, seven, c, v3, v5, v6, b, v8, v9, d]
+keys contain: true
+values contain: false
+missing: The given key '5' was not present in the dictionary.
+duplicate: An item with the same key has already been added. Key: 7
+modified: Collection was modified; enumeration operation may not execute.
+after modification: {100=a, 7=seven, 300=c, 21=v3, 1100=a, 35=v5, 42=v6, 200=b, 56=v8, 63=v9, 400=d} 11
+removed while enumerating: {100=a!, 300=c!, 1100=a!, 42=v6!, 200=b!, 56=v8!, 400=d!} 7
+copy: {100=a!, 300=c!, 1100=a!, 42=v6!, 200=b!, 56=v8!, 400=d!} 7
+copy added: {100=a!, 300=c!, 1100=a!, 42=v6!, 200=b!, 56=v8!, 400=d!, 5=five, 6=six} 9
+original: {100=a!, 300=c!, 1100=a!, 42=v6!, 200=b!, 56=v8!, 400=d!} 7
+from pairs: {3=c, 1=a, 2=b} 3
+capacities:  3 7 17 37 89 197 431 919
+in order: true
+sum: 41541750
+left: 100
+trimmed: 107
+after trim:  0 5 10 495 -1 -2
+ensure: 1103
+trimmed to: 239
+still there: 245025
+cleared: 0
+cleared lookup: false
+after clear: {9=81, 8=64} 2
+sized: 11
+sized ensure: 17
+empty: 0
+empty lookup: false
+empty remove: false
+empty: {} 0
+interface count: 3
+interface contains: true
+interface contains other value: false
+interface remove other value: false
+interface remove: true
+interface keys: [two, three]
+interface values: [2, 3]
+interface pairs: [[two, 2], [three, 3]]
+interface copied: [[two, 2], [three, 3]]
+read only: 3
+read only keys: [two, three]
+read only try get: false
+read only value: 0
+-- dictionary keys
+words: {the=3, quick=1, brown=1, fox=2, jumps=1, over=1, lazy=1, dog=1} 8
+built key: 2
+words changed: {cat=9, brown=1, fox=2, jumps=1, over=1, lazy=1, dog=1} 7
+points: 20
+point: center
+point other: p19
+point missing: false
+point typed equality: true
+point remove: true
+point keys: [(1,0), (2,0), (3,0), (4,0), (0,1), (1,1), (2,1), (3,1), (4,1), (0,2), (1,2), (2,2), (3,2), (4,2), (0,3), (1,3), (2,3), (3,3), (4,3)]
+plain: {0/0=0, 0/1=1, 1/2=2, 1/0=3, 2/1=4, 2/2=5, 3/0=6, 3/1=7, 4/2=8, 4/0=9, 5/1=10, 5/2=11} 12
+plain lookup: 6
+plain missing: true
+labels: 30
+label: 7
+label: 13
+label: 29
+label remove: true
+label remove: true
+label removed: false
+label other: 6
+label keys: [label5, label1, label2, label3, label4, label6, label7, label8, label9, label0x, label1x, label2x, label3x, label4x, label5x, label6x, label7x, label8x, label9x, label0yy, label1yy, label2yy, label3yy, label4yy, label5yy, label6yy, label7yy, label8yy, label9yy]
+colors: 2
+color: navy
+color missing: false
+digits: {13=b, 4=c} 2
+digit lookup: b
+digit comparer: true
+default comparer: true
+copy default comparer: {13=b, 4=c, 24=x} 3
+copy with comparer: {13=y, 4=c} 2
+clash: An item with the same key has already been added. Key: 24
+the: [0, 6, 9]
+quick: [1]
+brown: [2]
+fox: [3, 10]
+jumps: [4]
+over: [5]
+lazy: [7]
+dog: [8]
+null key: ArgumentNullException
+longs: 100
+long: 42
+chars: {h=1, e=1, l=3, o=2,  =1, w=1, r=1, d=1} 8
+doubles: 2
+nan: 2
+bools: {True=yes, False=no} 2
+-- hash set
+add: true
+add: true
+add: true
+add: true
+add: true
+add: true
+add: true
+add: true
+add: false
+add: false
+set: [0, 3, 6, 1, 4, 7, 2, 5]
+count: 8
+contains: true
+contains missing: false
+remove: true
+remove: true
+remove missing: false
+reused: [0, 60, 6, 50, 4, 7, 2, 5, 70]
+remove where: 7
+odd: [7, 5]
+try get: true
+try get value: 5
+try get missing: false
+a: [1, 2, 3, 4, 5]
+b: [4, 5, 6, 7]
+union: [1, 2, 3, 4, 5, 6, 7]
+union iterator: [1, 2, 3, 4, 5, 6, 7, 9, 8]
+intersection: [4, 5]
+intersection list: [1, 5]
+intersection empty: []
+difference: [1, 2, 3]
+difference self: []
+symmetric: [1, 2, 3, 7, 6]
+symmetric list: [2, 3, 4, 9, 8]
+subset: true
+subset list: true
+subset not: false
+subset self: true
+proper subset: true
+proper subset list: false
+proper subset bigger list: true
+proper subset self: false
+superset: true
+superset list: true
+superset not: false
+proper superset: true
+proper superset list: false
+proper superset self: false
+overlaps: true
+overlaps not: false
+set equals: true
+set equals set: true
+set equals not: false
+empty subset: true
+empty proper superset: true
+copy: [1, 2, 3, 4, 5, 0, 0]
+copy at: [1, 2, 1, 2, 3, 4, 5]
+copy some: [1, 2, 1, 2, 3, 4, 5]
+words: [the, quick, brown, fox, jumps, over, lazy, dog]
+word: true
+word stored: true
+words changed: [quick, brown, cat, jumps, over, lazy, dog]
+initials: [quick, brown, cat, jumps, over, lazy, dog]
+initials comparer: true
+initial: false
+initial: true
+other comparer equals: true
+other comparer subset: true
+other comparer intersection: [jumps, dog]
+points: 12
+point: true
+point missing: false
+labels: [l0, l1, l2, l3, l4, l5, l6, l7, l8, l9, l10, l11]
+capacities:  3 7 17 37 89 197 431
+left: 100
+trimmed: 107
+after trim:  0 51 102 4998 5049 1
+ensure: 521
+copy of holes: [1, 30, 3, 4, 5, 6, 20, 8, 40]
+holes: [1, 30, 3, 4, 5, 6, 20, 8, 40]
+cleared: 0
+after clear: [3]
+modified: Collection was modified; enumeration operation may not execute.
+interface add: true
+interface add again: false
+interface count: 2
+interface read only: false
+-- stack
+stack: [36, 25, 16, 9, 4, 1]
+count: 6
+peek: 36
+pop: 36
+pop: 25
+contains: true
+contains popped: false
+to array: [16, 9, 4, 1]
+copy: [0, 16, 9, 4, 1, 0]
+try pop: true
+popped: 16
+try peek: true
+peeked: 9
+cleared: 0
+try pop empty: false
+try peek empty: false
+pop empty: Stack empty.
+peek empty: Stack empty.
+from list: [c, b, a]
+from list pop: c
+from iterator: [1, 2, 3, 4, 5]
+ensure: 10
+ensure: 16
+after trim: [1, 2, 3, 4, 5]
+modified: Collection was modified after the enumerator was instantiated.
+-- queue
+queue: [10, 20, 30, 40, 50]
+count: 5
+peek: 10
+dequeue: 10
+dequeue: 20
+wrapped: [30, 40, 50, 60, 70, 80]
+contains: true
+contains first: true
+contains dequeued: false
+to array: [30, 40, 50, 60, 70, 80]
+copy: [0, 30, 40, 50, 60, 70, 80, 0]
+grown: [30, 40, 50, 60, 70, 80, 90, 100, 110, 120]
+try dequeue: true
+dequeued: 30
+try peek: true
+peeked: 40
+sum: 490
+after trim: [110, 120, 1]
+ensure: 20
+cleared: 0
+try dequeue empty: false
+try peek empty: false
+ensure empty: 4
+dequeue empty: Queue empty.
+peek empty: Queue empty.
+from list: [x, y, z, w]
+from list dequeue: x
+from iterator: [5, 4, 3, 2, 1, 0, -1, -2]
+breadth first:  1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20
+modified: Collection was modified; enumeration operation may not execute.
+-- linked list
+list: [1, 2, 3, 4]
+count: 4
+first: 1
+last: 4
+inserted: [1, 15, 2, 25, 3, 4]
+next: 25
+previous: 15
+owner: true
+first has previous: false
+last has next: false
+remove: true
+remove missing: false
+removed node owner: true
+removed: [15, 3]
+contains: true
+contains removed: false
+find: true
+find last: true
+find missing: true
+copy: [0, 15, 3, 15, 3, 0]
+backwards:  3 15 3 15
+moved: [3, 15, 3, 15]
+node in list: InvalidOperationException
+modified: Collection was modified after the enumerator was instantiated.
+from list: [z, b, c]
+cleared: 0
+cleared first: true
+remove empty: The LinkedList is empty.
+-- wrappers
+read only: [a, b, c]
+count: 3
+item: b
+contains: true
+index: 2
+follows the list: [a, b, c, d]
+copy: [null, a, b, c, d]
+empty: 0
+is read only: true
+add: NotSupportedException
+set: NotSupportedException
+clear: NotSupportedException
+collection: [2, 3, 5]
+collection remove: true
+collection index: 1
+collection contains: true
+collection count: 1
+wrapped list: [1, 2, 3]
+logging:
+  insert x at 0
+  insert y at 1
+  insert z at 1
+  set 0 to w
+  remove at 2
+logged: [w, z]
+  clear
+logged count: 0
+-- linq
+select: [10, 6, 16, 2, 18, 4, 16]
+select index: [0, 3, 16, 3, 36, 10, 48]
+select strings: [n5, n3, n8, n1, n9, n2, n8]
+where: [5, 8, 9, 8]
+where index: [5, 8, 9, 8]
+where select: [25, 9, 1, 81]
+select many: [5, 5, 3, 3, 8, 8]
+select many index: [3, 8, 9]
+select many result: [50, 51, 30, 31]
+take: [5, 3, 8]
+take more: [5, 3, 8, 1, 9, 2, 8]
+take none: []
+skip: [9, 2, 8]
+skip more: []
+skip none: [5, 3, 8, 1, 9, 2, 8]
+take last: [2, 8]
+skip last: [5, 3, 8, 1, 9]
+take while: [5, 3, 8]
+take while index: [5, 3]
+skip while: [1, 9, 2, 8]
+skip while index: [2, 8]
+concat: [5, 3, 2, 8]
+append: [-100, 5, 3, 100]
+reverse: [8, 2, 9, 1, 8, 3, 5]
+range: [-2, -1, 0, 1, 2]
+repeat: [ab, ab, ab]
+empty: []
+zip: [a5, b3, c8]
+zip tuples: [15, 6, 8]
+default if empty: [0]
+default if empty value: [-1]
+default if not empty: [9]
+iterator source: [50, 40, 20, 10]
+to array: [3, 1, 2]
+to array of list: [5, 3, 8, 1, 9, 2, 8]
+to array empty: []
+to list: [6, 4, 9, 2, 10, 3, 9, 0]
+to hash set: [5, 3, 8, 1, 9, 2]
+to dictionary: {5=v5, 3=v3, 8=v8, 1=v1, 9=v9, 2=v2} 6
+to dictionary keys: {k5=5, k3=3, k8=8, k1=1, k9=9, k2=2} 6
+to dictionary duplicate: An item with the same key has already been added. Key: 8
+calls before: 0
+query: [6, 9, 10, 9]
+calls after: 7
+query again: [6, 9, 10, 9, 101]
+calls after again: 15
+calls of first: 6
+take stops: [5, 3]
+take calls: 2
+of type string: [text, more]
+of type int: [42, 7]
+of type label: [label]
+cast: [4, 4]
+cast: InvalidCastException
+query syntax: [900, 800, 800, 500, 300]
+query syntax many: [5, 10, 3, 6]
+null source: ArgumentNullException
+range: ArgumentOutOfRangeException
+-- linq elements
+first: 5
+first lazy: 5
+first match: 8
+first or default: 0
+first or default lazy: 0
+first or default value: -1
+first or default match: 0
+first or default match value: -2
+last: 8
+last lazy: 8
+last match: 2
+last match lazy: 2
+last or default: 0
+last or default lazy: -3
+last or default match: 0
+single: 9
+single list: 4
+single match: 1
+single or default: 0
+single or default lazy: -4
+single or default match: 0
+element at: 8
+element at lazy: 8
+element at or default: 0
+element at or default lazy: 0
+first string: null
+last string: y
+first: Sequence contains no elements
+first match: Sequence contains no matching element
+last: Sequence contains no elements
+single: Sequence contains more than one element
+single or default: Sequence contains more than one element
+single match: Sequence contains more than one matching element
+single none: Sequence contains no elements
+element at: ArgumentOutOfRangeException
+any: true
+any none: false
+any lazy: false
+any match: true
+any match none: false
+all: true
+all not: false
+all none: true
+count: 7
+count lazy: 7
+count match: 2
+long count: 7
+contains: true
+contains lazy: false
+contains comparer: true
+contains string: true
+sequence equal: true
+sequence equal shorter: false
+sequence equal longer: false
+sequence equal different: false
+sequence equal comparer: true
+non enumerated count: true
+known count: 7
+non enumerated count lazy: false
+-- linq aggregates
+sum: 36
+sum long: 5000000005
+sum float: -0.25
+sum double: 10
+sum selector: 17
+sum long selector: 36000000000
+sum float selector: 18
+sum double selector: 9
+sum empty: 0
+min: 1
+max: 9
+min long: -3
+max long: 5000000000
+min float: -2
+max float: 1.5
+min double: -1
+max double: 8
+min selector: 3
+max selector: 6
+max double selector: 2.25
+min long selector: -9000000000
+min string: banana
+max string: pear
+max generic selector: iwi
+min release: 1.3
+max release: 2.1
+max comparer: 1
+min comparer: fig
+max of nulls: b
+min of nothing: null
+min nan: true
+max nan: 1
+max only nan: true
+min float nan: true
+max float nan: 3
+average: 2.5
+average long: 30
+average float: -0.083333336
+average double: 2.5
+average selector: 4.25
+average big: 2147483646
+aggregate: 600
+aggregate seed: pfbk
+aggregate result: total 36
+aggregate seed empty: 7
+sum overflow: OverflowException
+sum long overflow: OverflowException
+sum to the limit: 9223372036854775802
+sum int to the limit: -2147483645
+min empty: Sequence contains no elements
+average empty: Sequence contains no elements
+max empty: Sequence contains no elements
+aggregate empty: Sequence contains no elements
+-- linq sets
+distinct: [5, 3, 8, 1, 9]
+distinct comparer: [15, 3, 4]
+union: [5, 3, 8, 1, 9, 4, 7]
+union comparer: [5, 3, 8, 1, 9, 14]
+intersect: [3, 9]
+intersect comparer: [3, 9]
+except: [5, 8, 1]
+except comparer: [5, 8, 1]
+distinct strings: [b, a, c]
+distinct points: [(1,1), (2,2)]
+distinct lazy: [2, 0, 1]
+distinct nulls: [a, null]
+union strings: 3
+-- linq ordering
+order by: [1, 2, 3, 5, 8, 8, 9]
+order by descending: [9, 8, 8, 5, 3, 2, 1]
+order: [1, 2, 3, 5, 8, 8, 9]
+order descending: [9, 8, 8, 5, 3, 2, 1]
+order by comparer: [9, 8, 8, 5, 3, 2, 1]
+order by descending comparer: [1, 2, 3, 5, 8, 8, 9]
+order by key: [3, 9, 1, 5, 8, 2, 8]
+order by key descending: [5, 8, 2, 8, 1, 3, 9]
+then by: [3, 9, 1, 2, 5, 8, 8]
+then by descending: [9, 3, 1, 8, 8, 5, 2]
+then by twice: [8, 8, 2, 9, 3, 1, 5]
+descending then by: [9, 5, 3, 1, 8, 8, 2]
+stable: [p10:0, p15:0, p20:0, p21:0, p24:0, p25:0, p26:0, p12:1, p23:1, p27:1, p29:1, p30:1, p36:1, p37:1, p0:2, p2:2, p6:2, p8:2, p13:2, p14:2, p16:2, p17:2, p19:2, p28:2, p31:2, p32:2, p33:2, p39:2, p1:3, p3:3, p4:3, p5:3, p7:3, p9:3, p11:3, p18:3, p22:3, p34:3, p35:3, p38:3]
+stable descending: [p1:3, p3:3, p4:3, p5:3, p7:3, p9:3, p11:3, p18:3, p22:3, p34:3, p35:3, p38:3, p0:2, p2:2, p6:2, p8:2, p13:2, p14:2, p16:2, p17:2, p19:2, p28:2, p31:2, p32:2, p33:2, p39:2, p12:1, p23:1, p27:1, p29:1, p30:1, p36:1, p37:1, p10:0, p15:0, p20:0, p21:0, p24:0, p25:0, p26:0]
+stable then by: [p0:2, p2:2, p6:2, p8:2, p10:0, p13:2, p14:2, p15:0, p16:2, p17:2, p19:2, p20:0, p21:0, p24:0, p25:0, p26:0, p28:2, p31:2, p32:2, p33:2, p39:2, p1:3, p3:3, p4:3, p5:3, p7:3, p9:3, p11:3, p12:1, p18:3, p22:3, p23:1, p27:1, p29:1, p30:1, p34:3, p35:3, p36:1, p37:1, p38:3]
+by name: [p0, p1, p10, p11, p2, p3, p4, p5, p6, p7, p8, p9]
+by default order: [2, 2, 2, 2, 3, 3, 3, 3, 3, 3]
+words: [apple, banana, date, fig, kiwi, pear]
+words by length: [fig, pear, kiwi, date, apple, banana]
+words by length then name: [fig, date, kiwi, pear, apple, banana]
+words by length descending then name: [banana, apple, date, kiwi, pear, fig]
+words by comparer: [fig, pear, kiwi, date, apple, banana]
+ordered first: apple
+ordered last: pear
+ordered take: [fig, pear]
+ordered to array: [pear, kiwi, fig, date, banana, apple]
+ordered count: 6
+ordered empty: []
+ordered doubles: [nan, -1, 2.5]
+key calls before: 0
+ordered: [9, 8, 8, 5, 3, 2, 1]
+key calls: 7
+-- linq grouping
+p: [pear, plum, peach]
+f: [fig, fennel]
+b: [banana, blueberry]
+k: [kiwi, kale]
+4 (4): [pear, plum, kiwi, kale]
+3 (1): [fig]
+6 (2): [banana, fennel]
+5 (1): [peach]
+9 (1): [blueberry]
+short: [4, 3, 4, 4, 4]
+long: [6, 5, 9, 6]
+group result: [p3, f2, b2, k2]
+group element result: [p13, f9, b15, k8]
+group comparer: [pear+2, fig+1, banana+1, kiwi+1]
+group keys: [7, 14, 3]
+group sizes: [15, 15, 14, 14, 14, 14, 14]
+group max: [98, 99, 93, 94, 95, 96, 97]
+group null key: [a1, null2, b1]
+group empty: 0
+query syntax: [p5, f6, b9, k4]
+lookup count: 5
+lookup: [pear, plum, kiwi, kale]
+lookup missing: []
+lookup contains: true
+lookup contains missing: false
+lookup 4: [pear, plum, kiwi, kale]
+lookup 3: [fig]
+lookup 6: [banana, fennel]
+lookup 5: [peach]
+lookup 9: [blueberry]
+lookup elements: [4, 4, 5]
+many groups: 250
+many group: [249, 499, 749, 999]
+many in order: true
+done

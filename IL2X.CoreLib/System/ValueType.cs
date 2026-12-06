@@ -1,3 +1,7 @@
+using System.Runtime.CompilerServices;
+using IL2X;
+using IL2X.Runtime;
+
 namespace System
 {
 	/// <summary>
@@ -12,11 +16,136 @@ namespace System
 
 	/// <summary>
 	/// Base of all enums. Equals and GetHashCode are generated like those of other value types.
-	/// Deviation from .NET: ToString returns the type name, not the name of the member, because member
-	/// names are not kept in the program.
+	/// Deviations from .NET: the names of the members are part of the program only when it uses them (ToString,
+	/// GetNames, ...), and not at all when type names are stripped from the build: ToString returns the number then.
+	/// GetNames and GetValues return nothing then. GetValues(Type) needs a type the compiler knows (typeof(E)),
+	/// because the array it returns is of that type. Parsing and the format strings of ToString are not supported.
 	/// </summary>
-	public abstract class Enum : ValueType
+	public abstract unsafe class Enum : ValueType
 	{
+		/// <summary>The name of the member with the value, the names of the set members of a [Flags] enum, or the number.</summary>
+		public override string ToString()
+		{
+			void* type = RuntimeNative.ObjectType(this);
+			uint flags = ReflectionNative.EnumTypeFlags(type);
+			bool isUnsigned = (flags & ReflectionNative.EnumUnsigned) != 0;
+			long value = ReflectionNative.BoxedIntegerValue(this, !isUnsigned);
+			int count = ReflectionNative.EnumCount(type);
+
+			for (int i = 0; i != count; ++i)
+			{
+				if (ReflectionNative.EnumValue(type, i) == value) return String.CreateFromUtf8(ReflectionNative.EnumName(type, i));
+			}
+
+			if ((flags & ReflectionNative.EnumFlags) != 0 && value != 0)
+			{
+				// like .NET: the members with the largest values first, as long as all of their bits are set
+				string? result = null;
+				ulong remaining = (ulong)value;
+				while (remaining != 0)
+				{
+					int best = -1;
+					ulong bestValue = 0;
+					for (int i = 0; i != count; ++i)
+					{
+						ulong member = (ulong)ReflectionNative.EnumValue(type, i);
+						if (member > bestValue && (remaining & member) == member)
+						{
+							best = i;
+							bestValue = member;
+						}
+					}
+					if (best < 0) break;
+
+					string name = String.CreateFromUtf8(ReflectionNative.EnumName(type, best));
+					result = result == null ? name : name + ", " + result;
+					remaining &= ~bestValue;
+				}
+				if (remaining == 0 && result != null) return result;
+			}
+
+			return isUnsigned ? ((ulong)value).ToString() : value.ToString();
+		}
+
+		/// <summary>The names of the members of an enum, ordered by their values taken as unsigned numbers, like in .NET.</summary>
+		public static string[] GetNames(Type enumType)
+		{
+			void* type = EnumHandle(enumType);
+			int[] order = MembersByValue(type);
+			string[] names = new string[order.Length];
+			for (int i = 0; i != order.Length; ++i) names[i] = String.CreateFromUtf8(ReflectionNative.EnumName(type, order[i]));
+			return names;
+		}
+
+		public static string[] GetNames<TEnum>() where TEnum : struct, Enum => GetNames(typeof(TEnum));
+
+		/// <summary>The values of the members of an enum, ordered as unsigned numbers, like in .NET.</summary>
+		public static TEnum[] GetValues<TEnum>() where TEnum : struct, Enum
+		{
+			void* type = EnumHandle(typeof(TEnum));
+			int[] order = MembersByValue(type);
+			TEnum[] values = new TEnum[order.Length];
+			for (int i = 0; i != order.Length; ++i)
+			{
+				long value = ReflectionNative.EnumValue(type, order[i]);
+				switch (Unsafe.SizeOf<TEnum>())
+				{
+					case 1: Unsafe.As<TEnum, byte>(ref values[i]) = (byte)value; break;
+					case 2: Unsafe.As<TEnum, ushort>(ref values[i]) = (ushort)value; break;
+					case 4: Unsafe.As<TEnum, uint>(ref values[i]) = (uint)value; break;
+					default: Unsafe.As<TEnum, long>(ref values[i]) = value; break;
+				}
+			}
+			return values;
+		}
+
+		/// <summary>
+		/// The values of the members of an enum as an array of the enum type.
+		/// Deviation from .NET: only supported where the argument is typeof(E); the compiler calls
+		/// <see cref="GetValues{TEnum}()"/> then. An array of a type that is only known when the program runs cannot be created.
+		/// </summary>
+		[RuntimeIntrinsic(RuntimeIntrinsics.EnumGetValues)]
+		public static Array GetValues(Type enumType)
+		{
+			EnumHandle(enumType);
+			throw new NotSupportedException("Enum.GetValues(Type) is only supported where the type is known when the program is compiled (typeof(X)); use Enum.GetValues<TEnum>().");
+		}
+
+		private static void* EnumHandle(Type enumType)
+		{
+			if (enumType == null) throw new ArgumentNullException("enumType");
+			if (!enumType.IsEnum) throw new ArgumentException("Type provided must be an Enum.", "enumType");
+			return enumType._handle;
+		}
+
+		/// <summary>The indices of the members of an enum, ordered by value; members with the same value stay in declaration order.</summary>
+		private static int[] MembersByValue(void* type)
+		{
+			int count = ReflectionNative.EnumCount(type);
+			int[] order = new int[count];
+			for (int i = 0; i != count; ++i)
+			{
+				ulong value = (ulong)ReflectionNative.EnumValue(type, i);
+				int position = i;
+				while (position != 0 && (ulong)ReflectionNative.EnumValue(type, order[position - 1]) > value)
+				{
+					order[position] = order[position - 1];
+					--position;
+				}
+				order[position] = i;
+			}
+			return order;
+		}
+
+		/// <summary>All bits of the flag are set in this value.</summary>
+		public bool HasFlag(Enum flag)
+		{
+			if (flag == null) throw new ArgumentNullException(nameof(flag));
+			if (RuntimeNative.ObjectType(flag) != RuntimeNative.ObjectType(this)) throw new ArgumentException("The flag is of another enum type.", nameof(flag));
+
+			long bits = ReflectionNative.BoxedIntegerValue(flag, false);
+			return (ReflectionNative.BoxedIntegerValue(this, false) & bits) == bits;
+		}
 	}
 
 	public struct Void

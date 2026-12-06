@@ -1,3 +1,4 @@
+using System.Text;
 using IL2X.Runtime;
 
 namespace System.Runtime.CompilerServices
@@ -7,12 +8,33 @@ namespace System.Runtime.CompilerServices
 	{
 	}
 
+	/// <summary>Names the arguments of a method that are passed on to the constructor of an interpolated string handler.</summary>
+	[AttributeUsage(AttributeTargets.Parameter, AllowMultiple = false, Inherited = false)]
+	public sealed class InterpolatedStringHandlerArgumentAttribute : Attribute
+	{
+		public InterpolatedStringHandlerArgumentAttribute(string argument)
+		{
+			Arguments = new string[] { argument };
+		}
+
+		public InterpolatedStringHandlerArgumentAttribute(params string[] arguments)
+		{
+			Arguments = arguments;
+		}
+
+		public string[] Arguments { get; }
+	}
+
 	/// <summary>
 	/// Builds the string of an interpolated string expression ($"..."); the C# compiler generates the calls.
 	///
-	/// Deviations from .NET: values are converted with ToString(), so format specifiers ($"{value:F2}") and
-	/// format providers are not supported (IL2X reports the missing method when the program is compiled), and
-	/// the buffer is a plain array instead of one rented from a pool.
+	/// Deviations from .NET:
+	/// - A value is formatted by IFormattable.ToString(format, provider) when its type implements the interface,
+	///   like in .NET, and by ToString() otherwise; ISpanFormattable is not used. The numeric types are
+	///   formatted without boxing, other value types are boxed for the test for the interface.
+	/// - Format providers are passed on but ignored by the types of this library, and a provider is never asked
+	///   for an ICustomFormatter, see IFormatProvider.
+	/// - The buffer is a plain array instead of one rented from a pool, and an initial buffer is not used.
 	/// </summary>
 	[InterpolatedStringHandler]
 	public unsafe ref struct DefaultInterpolatedStringHandler
@@ -23,12 +45,30 @@ namespace System.Runtime.CompilerServices
 
 		private char[] _chars;
 		private int _length;
+		private readonly IFormatProvider? _provider;
 
 		public DefaultInterpolatedStringHandler(int literalLength, int formattedCount)
 		{
 			int capacity = literalLength + formattedCount * GuessedLengthPerHole;
 			_chars = new char[capacity < MinimumCapacity ? MinimumCapacity : capacity];
 			_length = 0;
+			_provider = null;
+		}
+
+		public DefaultInterpolatedStringHandler(int literalLength, int formattedCount, IFormatProvider? provider)
+		{
+			int capacity = literalLength + formattedCount * GuessedLengthPerHole;
+			_chars = new char[capacity < MinimumCapacity ? MinimumCapacity : capacity];
+			_length = 0;
+			_provider = provider;
+		}
+
+		public DefaultInterpolatedStringHandler(int literalLength, int formattedCount, IFormatProvider? provider, Span<char> initialBuffer)
+		{
+			int capacity = literalLength + formattedCount * GuessedLengthPerHole;
+			_chars = new char[capacity < MinimumCapacity ? MinimumCapacity : capacity];
+			_length = 0;
+			_provider = provider;
 		}
 
 		public override string ToString() => new string(_chars, 0, _length);
@@ -54,14 +94,25 @@ namespace System.Runtime.CompilerServices
 
 		public void AppendFormatted<T>(T value)
 		{
-			string? text = value?.ToString();
+			string? text = ValueFormatter.Format(value, null, _provider);
+			if (text != null) AppendLiteral(text);
+		}
+
+		public void AppendFormatted<T>(T value, string? format)
+		{
+			string? text = ValueFormatter.Format(value, format, _provider);
 			if (text != null) AppendLiteral(text);
 		}
 
 		/// <summary>Pads the value with spaces to a minimum width: on the left for a positive alignment, on the right for a negative one.</summary>
 		public void AppendFormatted<T>(T value, int alignment)
 		{
-			AppendAligned((value?.ToString()).AsSpan(), alignment);
+			AppendAligned(ValueFormatter.Format(value, null, _provider).AsSpan(), alignment);
+		}
+
+		public void AppendFormatted<T>(T value, int alignment, string? format)
+		{
+			AppendAligned(ValueFormatter.Format(value, format, _provider).AsSpan(), alignment);
 		}
 
 		/// <summary>Strings have no formats, so the format is ignored like in .NET.</summary>
@@ -72,8 +123,7 @@ namespace System.Runtime.CompilerServices
 
 		public void AppendFormatted(object? value, int alignment = 0, string? format = null)
 		{
-			if (format != null && format.Length != 0) throw new NotSupportedException("Format strings are not supported.");
-			AppendAligned((value?.ToString()).AsSpan(), alignment);
+			AppendAligned(ValueFormatter.Format(value, format, _provider).AsSpan(), alignment);
 		}
 
 		public void AppendFormatted(scoped ReadOnlySpan<char> value)

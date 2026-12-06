@@ -34,6 +34,52 @@ typedef struct il2x_interface_map
 #define IL2X_TYPE_VALUE_TYPE    0x2
 #define IL2X_TYPE_INTERFACE     0x4
 #define IL2X_TYPE_ARRAY         0x8
+#define IL2X_TYPE_ENUM          0x10
+#define IL2X_TYPE_ABSTRACT      0x20
+#define IL2X_TYPE_GENERIC       0x40 /* an instantiation of a generic type */
+#define IL2X_TYPE_PRIMITIVE     0x80 /* bool, char, the integers and floating point numbers of fixed and native size */
+
+/*
+ * The upper half of the flags of a type is the index of the assembly that defined it (il2x_assembly.h).
+ * Only set in programs that use System.Reflection.Assembly; 0 everywhere else.
+ */
+#define IL2X_TYPE_ASSEMBLY_SHIFT 16
+
+#define IL2X_ENUM_FLAGS    0x1 /* the enum has the [Flags] attribute */
+#define IL2X_ENUM_UNSIGNED 0x2 /* the underlying type is unsigned */
+
+#define IL2X_FIELD_PUBLIC   0x1
+#define IL2X_FIELD_PRIVATE  0x2
+#define IL2X_FIELD_INITONLY 0x4  /* readonly */
+#define IL2X_FIELD_STATIC   0x8
+#define IL2X_FIELD_LITERAL  0x10 /* const */
+
+/* A field a type declares, for programs that list fields (System.Type.GetFields). */
+typedef struct il2x_field
+{
+	const char* name;                      /* UTF-8, or 0 when names are stripped */
+	const il2x_type* type;                 /* 0 for types without a runtime description (pointers) */
+	il2x_u32 flags;                        /* IL2X_FIELD constants */
+} il2x_field;
+
+/*
+ * What reflection (System.Type, System.Enum) needs to know about a type beyond its runtime description.
+ * Only emitted for programs that create System.Type objects, and only for value types, types with a GUID,
+ * delegate types with a factory and, in programs that list fields, types with fields.
+ */
+typedef struct il2x_type_info
+{
+	il2x_u32 valueSize;                    /* size of a value outside of a box; 0 for reference types */
+	il2x_u32 valueOffset;                  /* where the value starts in its box */
+	il2x_u32 enumCount;                    /* enums: the named members in declaration order */
+	const char* const* enumNames;
+	const il2x_i64* enumValues;            /* sign extended, zero extended for unsigned underlying types */
+	il2x_u32 enumFlags;                    /* IL2X_ENUM constants */
+	const char* guid;                      /* text of the GuidAttribute, or 0 */
+	il2x_fnptr delegateFactory;            /* delegate types: 'D* (void* function)', a delegate that calls a native function; 0 when there is none */
+	il2x_u32 fieldCount;                   /* the fields the type declares, in declaration order; only in programs that list fields */
+	const il2x_field* fields;
+} il2x_type_info;
 
 /* Runtime description of a managed type. Instances are constant data emitted by the compiler. */
 struct il2x_type
@@ -47,6 +93,7 @@ struct il2x_type
 	il2x_u32 interfaceCount;
 	const il2x_interface_map* interfaces;  /* every implemented interface, inherited ones included */
 	const il2x_fnptr* vtable;
+	const il2x_type_info* info;            /* 0 when the program does not need it */
 };
 
 /* Single dimensional zero based array. The elements follow the header. */
@@ -67,6 +114,18 @@ typedef union il2x_array_header
 } il2x_array_header;
 
 #define IL2X_ARRAY_DATA(elementType, array) ((elementType*)((il2x_u8*)(array) + sizeof(il2x_array_header)))
+
+/*
+ * Multi-dimensional arrays (T[,], see il2x_mdarray.h) are arrays as well: the same header, where length is the
+ * number of all elements, but the lengths of the dimensions lie between the header and the elements. What is
+ * common to both kinds is in the description of the array type: its size is the offset of the first element
+ * and the bits IL2X_TYPE_RANK_MASK of its flags hold the number of dimensions (0 for T[]).
+ */
+#define IL2X_TYPE_RANK_SHIFT 24
+#define IL2X_TYPE_RANK_MASK  0xFF000000UL
+
+/* The first element of an array of either kind as il2x_u8*; the array must not be null. */
+#define IL2X_ARRAY_ELEMENTS(array) ((il2x_u8*)(array) + ((const il2x_array*)(array))->object.type->size)
 
 /* ---- checks (operands are evaluated more than once, the compiler only passes side effect free operands) ---- */
 
@@ -103,6 +162,15 @@ extern IL2X_THREAD_LOCAL il2x_object* il2x_exception_current;
 
 /* Unwinds to the innermost exception frame, which is popped. Ends the program when there is none. */
 IL2X_NORETURN void il2x_throw(il2x_object* exception);
+
+/*
+ * The message an exception was created with as UTF-16 text, or 0 when it has none. The generated program sets
+ * the function at startup; the report of an unhandled exception shows the message behind the type name.
+ * Deviation from .NET: it is the text given to the constructor, not what the Message property returns (no
+ * managed code runs for the report), and there is no stack trace.
+ */
+typedef const il2x_char* (*il2x_exception_message_function)(il2x_object* exception, il2x_i32* length);
+extern il2x_exception_message_function il2x_exception_message;
 
 /*
  * Managed throw helpers (IL2X.Runtime.ThrowHelper in IL2X.CoreLib). They never return, and saying so matters
@@ -217,7 +285,62 @@ il2x_object* il2x_unbox(il2x_object* object, const il2x_type* type);
 /* Method table object provides for the interface; object must implement it. */
 const il2x_fnptr* il2x_interface_methods(il2x_object* object, const il2x_type* interfaceType);
 
+/*
+ * ---- memory on the stack (localloc, 'stackalloc') ----
+ * Lives until the function returns. Not part of C89, but every supported compiler has it; a compiler without
+ * gets memory of the garbage collector instead, which the collector releases some time after the function returned.
+ */
+#if defined(IL2X_GNU_EXTENSIONS)
+#define IL2X_STACK_ALLOC(size) __builtin_alloca(size)
+#elif defined(IL2X_COMPILER_MSVC)
+#include <malloc.h>
+#define IL2X_STACK_ALLOC(size) _alloca(size)
+#else
+#define IL2X_STACK_ALLOC(size) il2x_allocate((size), 0)
+#endif
+
+/* The size is evaluated twice; the compiler only passes side effect free operands. */
+#define IL2X_STACK_ALLOC_ZEROED(size) memset(IL2X_STACK_ALLOC(size), 0, (size))
+
 /* ---- arithmetic with managed semantics ---- */
+
+/* Checked arithmetic: OverflowException when the result does not fit the type. */
+il2x_i32 il2x_add_ovf_i32(il2x_i32 left, il2x_i32 right);
+il2x_i32 il2x_sub_ovf_i32(il2x_i32 left, il2x_i32 right);
+il2x_i32 il2x_mul_ovf_i32(il2x_i32 left, il2x_i32 right);
+il2x_u32 il2x_add_ovf_u32(il2x_u32 left, il2x_u32 right);
+il2x_u32 il2x_sub_ovf_u32(il2x_u32 left, il2x_u32 right);
+il2x_u32 il2x_mul_ovf_u32(il2x_u32 left, il2x_u32 right);
+il2x_i64 il2x_add_ovf_i64(il2x_i64 left, il2x_i64 right);
+il2x_i64 il2x_sub_ovf_i64(il2x_i64 left, il2x_i64 right);
+il2x_i64 il2x_mul_ovf_i64(il2x_i64 left, il2x_i64 right);
+il2x_u64 il2x_add_ovf_u64(il2x_u64 left, il2x_u64 right);
+il2x_u64 il2x_sub_ovf_u64(il2x_u64 left, il2x_u64 right);
+il2x_u64 il2x_mul_ovf_u64(il2x_u64 left, il2x_u64 right);
+il2x_native_int il2x_add_ovf_native_int(il2x_native_int left, il2x_native_int right);
+il2x_native_int il2x_sub_ovf_native_int(il2x_native_int left, il2x_native_int right);
+il2x_native_int il2x_mul_ovf_native_int(il2x_native_int left, il2x_native_int right);
+il2x_native_uint il2x_add_ovf_native_uint(il2x_native_uint left, il2x_native_uint right);
+il2x_native_uint il2x_sub_ovf_native_uint(il2x_native_uint left, il2x_native_uint right);
+il2x_native_uint il2x_mul_ovf_native_uint(il2x_native_uint left, il2x_native_uint right);
+
+/*
+ * Checked conversions: return the value when it fits the integer type named by the range (after truncating
+ * a floating point value towards zero) and throw OverflowException otherwise. The caller casts the result.
+ */
+#define IL2X_CONV_I1 0
+#define IL2X_CONV_U1 1
+#define IL2X_CONV_I2 2
+#define IL2X_CONV_U2 3
+#define IL2X_CONV_I4 4
+#define IL2X_CONV_U4 5
+#define IL2X_CONV_I8 6
+#define IL2X_CONV_U8 7
+#define IL2X_CONV_I 8
+#define IL2X_CONV_U 9
+il2x_i64 il2x_conv_ovf_i64(il2x_i64 value, int range);
+il2x_u64 il2x_conv_ovf_u64(il2x_u64 value, int range);
+il2x_f64 il2x_conv_ovf_f64(il2x_f64 value, int range);
 
 il2x_i32 il2x_div_i32(il2x_i32 left, il2x_i32 right);
 il2x_i32 il2x_rem_i32(il2x_i32 left, il2x_i32 right);
@@ -243,6 +366,8 @@ il2x_f32 il2x_f32_from_bits(il2x_i32 bits);
 
 const char* il2x_object_type_name(il2x_object* object);
 il2x_i32 il2x_object_hash_code(il2x_object* object);
+il2x_object* il2x_object_clone(il2x_object* object);
+const il2x_type* il2x_object_type(il2x_object* object);
 il2x_bool il2x_array_copy(il2x_array* source, il2x_i32 sourceIndex, il2x_array* destination, il2x_i32 destinationIndex, il2x_i32 length);
 il2x_array* il2x_array_clone(il2x_array* array);
 void il2x_array_clear(il2x_array* array, il2x_i32 index, il2x_i32 length);

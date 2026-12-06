@@ -210,6 +210,7 @@ namespace System.IO
 			EnsureCanRead();
 
 			int available = _readLength - _readPosition;
+			bool endReached = false;
 			if (available == 0)
 			{
 				if (count == 0) return 0;
@@ -223,13 +224,25 @@ namespace System.IO
 				}
 				if (!FillReadBuffer()) return 0;
 				available = _readLength;
+
+				// less than was asked for: the end of the file, or a device that has no more at the moment
+				endReached = available < _bufferSize;
 			}
 
-			// like .NET, hand out what is there instead of reading again
-			if (count > available) count = available;
-			Array.Copy(_buffer!, _readPosition, buffer, offset, count);
-			_readPosition += count;
-			return count;
+			int copied = count < available ? count : available;
+			Array.Copy(_buffer!, _readPosition, buffer, offset, copied);
+			_readPosition += copied;
+
+			// Like .NET: a file gives the caller everything it asked for unless it ends before, so the rest is
+			// read straight into the caller's buffer. Devices (pipes, the console) hand out what is there
+			// instead, because reading again could wait for data that never comes.
+			if (copied < count && _canSeek && !endReached)
+			{
+				_readPosition = 0;
+				_readLength = 0;
+				copied += ReadCore(buffer, offset + copied, count - copied);
+			}
+			return copied;
 		}
 
 		public override void WriteByte(byte value)

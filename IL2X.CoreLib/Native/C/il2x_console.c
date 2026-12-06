@@ -11,17 +11,17 @@
  * whole call instead of once per byte, with what the C library of the platform offers for that.
  */
 #if !defined(IL2X_THREADS)
-#define IL2X_CONSOLE_LOCK()
-#define IL2X_CONSOLE_UNLOCK()
+#define IL2X_CONSOLE_LOCK(stream)
+#define IL2X_CONSOLE_UNLOCK(stream)
 #elif defined(_WIN32)
-#define IL2X_CONSOLE_LOCK() _lock_file(stdout)
-#define IL2X_CONSOLE_UNLOCK() _unlock_file(stdout)
+#define IL2X_CONSOLE_LOCK(stream) _lock_file(stream)
+#define IL2X_CONSOLE_UNLOCK(stream) _unlock_file(stream)
 #else
-#define IL2X_CONSOLE_LOCK() flockfile(stdout)
-#define IL2X_CONSOLE_UNLOCK() funlockfile(stdout)
+#define IL2X_CONSOLE_LOCK(stream) flockfile(stream)
+#define IL2X_CONSOLE_UNLOCK(stream) funlockfile(stream)
 #endif
 
-static void il2x_console_put(const il2x_char* chars, il2x_i32 length)
+static void il2x_console_put(FILE* stream, const il2x_char* chars, il2x_i32 length)
 {
 	il2x_i32 i = 0;
 	while (i < length)
@@ -40,42 +40,51 @@ static void il2x_console_put(const il2x_char* chars, il2x_i32 length)
 
 		if (codePoint < 0x80UL)
 		{
-			putc((int)codePoint, stdout);
+			putc((int)codePoint, stream);
 		}
 		else if (codePoint < 0x800UL)
 		{
-			putc((int)(0xC0UL | (codePoint >> 6)), stdout);
-			putc((int)(0x80UL | (codePoint & 0x3FUL)), stdout);
+			putc((int)(0xC0UL | (codePoint >> 6)), stream);
+			putc((int)(0x80UL | (codePoint & 0x3FUL)), stream);
 		}
 		else if (codePoint < 0x10000UL)
 		{
-			putc((int)(0xE0UL | (codePoint >> 12)), stdout);
-			putc((int)(0x80UL | ((codePoint >> 6) & 0x3FUL)), stdout);
-			putc((int)(0x80UL | (codePoint & 0x3FUL)), stdout);
+			putc((int)(0xE0UL | (codePoint >> 12)), stream);
+			putc((int)(0x80UL | ((codePoint >> 6) & 0x3FUL)), stream);
+			putc((int)(0x80UL | (codePoint & 0x3FUL)), stream);
 		}
 		else
 		{
-			putc((int)(0xF0UL | (codePoint >> 18)), stdout);
-			putc((int)(0x80UL | ((codePoint >> 12) & 0x3FUL)), stdout);
-			putc((int)(0x80UL | ((codePoint >> 6) & 0x3FUL)), stdout);
-			putc((int)(0x80UL | (codePoint & 0x3FUL)), stdout);
+			putc((int)(0xF0UL | (codePoint >> 18)), stream);
+			putc((int)(0x80UL | ((codePoint >> 12) & 0x3FUL)), stream);
+			putc((int)(0x80UL | ((codePoint >> 6) & 0x3FUL)), stream);
+			putc((int)(0x80UL | (codePoint & 0x3FUL)), stream);
 		}
 	}
 }
 
 void il2x_console_write(const il2x_char* chars, il2x_i32 length)
 {
-	IL2X_CONSOLE_LOCK();
-	il2x_console_put(chars, length);
-	IL2X_CONSOLE_UNLOCK();
+	IL2X_CONSOLE_LOCK(stdout);
+	il2x_console_put(stdout, chars, length);
+	IL2X_CONSOLE_UNLOCK(stdout);
 }
 
 void il2x_console_write_line(const il2x_char* chars, il2x_i32 length)
 {
-	IL2X_CONSOLE_LOCK();
-	il2x_console_put(chars, length);
+	IL2X_CONSOLE_LOCK(stdout);
+	il2x_console_put(stdout, chars, length);
 	putc('\n', stdout);
-	IL2X_CONSOLE_UNLOCK();
+	IL2X_CONSOLE_UNLOCK(stdout);
+}
+
+void il2x_console_write_error(const il2x_char* chars, il2x_i32 length)
+{
+	/* what the program wrote to the standard output so far comes first when both go to the same place */
+	fflush(stdout);
+	IL2X_CONSOLE_LOCK(stderr);
+	il2x_console_put(stderr, chars, length);
+	IL2X_CONSOLE_UNLOCK(stderr);
 }
 
 /* Second half of a character outside the basic multilingual plane, returned by the next read; 0 when there is none. */

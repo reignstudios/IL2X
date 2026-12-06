@@ -62,7 +62,7 @@ public sealed class NullCheckEliminationPass : IOptimizationPass
 	{
 		return expression switch
 		{
-			IRConstString or IRAllocateObject or IRNewArray or IRBox => true,
+			IRConstString or IRAllocateObject or IRNewArray or IRNewMultiDimArray or IRBox => true,
 			IRVariableRef reference => neverNull.Contains(reference.Variable) || checkedInBlock.Contains(reference.Variable),
 			_ => false
 		};
@@ -81,6 +81,7 @@ public sealed class NullCheckEliminationPass : IOptimizationPass
 			IRLoadElement load => load.NullCheck,
 			IRElementAddress address => address.NullCheck,
 			IRStoreElement store => store.NullCheck,
+			IRMultiDimElementAddress address => address.NullCheck,
 			IRArrayLength length => length.NullCheck,
 			IRCall call => call.NullCheck,
 			_ => false
@@ -98,6 +99,7 @@ public sealed class NullCheckEliminationPass : IOptimizationPass
 				case IRLoadElement load: load.NullCheck = false; break;
 				case IRElementAddress address: address.NullCheck = false; break;
 				case IRStoreElement store: store.NullCheck = false; break;
+				case IRMultiDimElementAddress address: address.NullCheck = false; break;
 				case IRArrayLength length: length.NullCheck = false; break;
 				case IRCall call: call.NullCheck = false; break;
 			}

@@ -119,6 +119,23 @@ public sealed class ResolvedType
 	public bool IsInterface => Kind == ResolvedTypeKind.Interface;
 	public bool IsArray => Kind == ResolvedTypeKind.Array;
 
+	/// <summary>Set for multi-dimensional array types only, see <see cref="TypeSystemContext.GetMultiDimArrayType"/>.</summary>
+	internal int MultiDimArrayRank { get; init; }
+
+	/// <summary>The number of dimensions of an array type: 1 for T[], 2 for T[,], ...; 0 for every other type.</summary>
+	public int ArrayRank => IsArray ? Math.Max(MultiDimArrayRank, 1) : 0;
+
+	/// <summary>A single dimensional, zero based array (T[]): what <c>newarr</c> creates and <c>ldelem</c>, <c>stelem</c> and <c>ldlen</c> work on.</summary>
+	public bool IsSZArray => IsArray && MultiDimArrayRank == 0;
+
+	/// <summary>
+	/// A multi-dimensional array (T[,], T[,,], ...). Same <see cref="Kind"/> as T[] (a reference to an array
+	/// object whose base type is System.Array), but another type with another layout: created with newobj and
+	/// accessed through the methods Get, Set and Address, and it implements none of the generic collection interfaces
+	/// (only the non generic IList, see <see cref="TypeSystemContext.GetInterfaceHelperOfArray"/>).
+	/// </summary>
+	public bool IsMultiDimArray => IsArray && MultiDimArrayRank != 0;
+
 	/// <summary>Values of this type are references to objects on the managed heap.</summary>
 	public bool IsObjectReference => Kind is ResolvedTypeKind.Class or ResolvedTypeKind.Interface or ResolvedTypeKind.Array;
 
@@ -318,6 +335,13 @@ public sealed class ResolvedType
 	/// <summary>Value type that is boxed somewhere in the program.</summary>
 	public bool IsBoxed { get; internal set; }
 
+	/// <summary>
+	/// Delegate types: the generated method 'static D (IntPtr function)' the runtime finds through the type
+	/// object, for Marshal.GetDelegateForFunctionPointer(IntPtr, Type) with a type only known at run time.
+	/// Null when the program does not do that or the type has no type object.
+	/// </summary>
+	public ResolvedMethod? NativeDelegateFactory { get; internal set; }
+
 	/// <summary>A runtime type description is needed (instances exist, or the type takes part in casts or dispatch).</summary>
 	public bool RequiresRuntimeType { get; internal set; }
 
@@ -397,9 +421,21 @@ public sealed class ResolvedType
 		return null;
 	}
 
-	/// <summary>Finds the method instances of this type run when <paramref name="interfaceMethod"/> is called on them.</summary>
+	/// <summary>
+	/// Finds the method instances of this type run when <paramref name="interfaceMethod"/> is called on them.
+	/// For a static interface method (static abstract/virtual) that is the method the type implements it with.
+	/// Generic interface methods are answered for the instantiation asked about.
+	/// </summary>
 	public ResolvedMethod? FindInterfaceImplementation(ResolvedMethod interfaceMethod)
 	{
+		var methodArguments = interfaceMethod.GenericArguments;
+
+		// arrays: IList<T> and the other generic interfaces are implemented by a class of the core library
+		if (IsArray && Context.GetInterfaceHelperOfArray(this) is { } helper && helper.Interfaces.Contains(interfaceMethod.DeclaringType))
+		{
+			return helper.FindInterfaceImplementation(interfaceMethod);
+		}
+
 		for (var type = this; type != null; type = type.BaseType)
 		{
 			if (type.Definition == null) continue;
@@ -407,31 +443,74 @@ public sealed class ResolvedType
 			// explicit implementations
 			foreach (var definition in type.Definition.Methods)
 			{
-				if (!definition.HasOverrides || definition.HasGenericParameters) continue;
+				if (!definition.HasOverrides || definition.GenericParameters.Count != methodArguments.Count) continue;
 				foreach (var overridden in definition.Overrides)
 				{
 					if (overridden.Name != interfaceMethod.Name) continue;
-					if (Context.ResolveMethod(overridden, type.GenericContext) == interfaceMethod) return type.GetMethod(definition);
+					if (!type.IsOverrideOf(overridden, interfaceMethod)) continue;
+					var implementation = type.GetMethod(definition, methodArguments);
+					return implementation.IsStatic ? implementation : FindMostDerivedOverride(implementation);
 				}
 			}
 
-			// implicit implementations: a public virtual method with the same name and signature
+			// implicit implementations: a public method with the same name and signature (virtual unless static)
 			foreach (var definition in type.Definition.Methods)
 			{
-				if (definition.IsStatic || !definition.IsVirtual || !definition.IsPublic || definition.HasGenericParameters) continue;
-				if (definition.Name != interfaceMethod.Name) continue;
+				if (definition.IsStatic != interfaceMethod.IsStatic || !definition.IsPublic) continue;
+				if (!definition.IsStatic && !definition.IsVirtual) continue;
+				if (definition.Name != interfaceMethod.Name || definition.GenericParameters.Count != methodArguments.Count) continue;
 
-				var candidate = type.GetMethod(definition);
+				var candidate = type.GetMethod(definition, methodArguments);
 				if (!candidate.HasSameSignature(interfaceMethod)) continue;
 
 				// a more derived class may override the candidate
-				int slot = candidate.VTableSlot;
-				return slot >= 0 ? VTable[slot].Implementation : candidate;
+				return candidate.IsStatic ? candidate : FindMostDerivedOverride(candidate);
 			}
 		}
 
 		// default interface method
 		return interfaceMethod.HasILBody ? interfaceMethod : null;
+	}
+
+	/// <summary>Whether an .override directive of a method of this type names the given interface method.</summary>
+	private bool IsOverrideOf(MethodReference overridden, ResolvedMethod interfaceMethod)
+	{
+		// compared by definition and declaring type: the reference to a generic method is open and cannot be resolved as a whole
+		if (TypeSystemContext.TryResolve(overridden) != interfaceMethod.Definition) return false;
+		return Context.ResolveType(overridden.DeclaringType, GenericContext) == interfaceMethod.DeclaringType;
+	}
+
+	/// <summary>The method instances of this type run for a virtual method declared by this type or one of its base types.</summary>
+	private ResolvedMethod FindMostDerivedOverride(ResolvedMethod method)
+	{
+		if (!method.IsVirtual) return method;
+
+		int slot = method.VTableSlot;
+		if (slot >= 0) return VTable[slot].Implementation;
+		return method.GenericArguments.Count != 0 ? FindGenericVirtualImplementation(method) ?? method : method;
+	}
+
+	/// <summary>
+	/// Finds the method instances of this type run for a call of a generic virtual method (of a class or an
+	/// interface). There are no table slots for those: the hierarchy is searched for the override.
+	/// </summary>
+	public ResolvedMethod? FindGenericVirtualImplementation(ResolvedMethod declaration)
+	{
+		if (declaration.DeclaringType.IsInterface) return FindInterfaceImplementation(declaration);
+
+		for (var type = this; type != null && type != declaration.DeclaringType; type = type.BaseType)
+		{
+			if (type.Definition == null) continue;
+			foreach (var definition in type.Definition.Methods)
+			{
+				if (!definition.IsVirtual || definition.IsStatic || definition.IsNewSlot) continue;
+				if (definition.Name != declaration.Name || definition.GenericParameters.Count != declaration.GenericArguments.Count) continue;
+
+				var candidate = type.GetMethod(definition, declaration.GenericArguments);
+				if (candidate.HasSameSignature(declaration)) return candidate;
+			}
+		}
+		return IsAssignableTo(declaration.DeclaringType) ? declaration : null;
 	}
 
 	// ---- lazy member creation ----
@@ -467,11 +546,22 @@ public sealed class ResolvedType
 	{
 		var result = new List<ResolvedType>();
 		if (BaseType != null) result.AddRange(BaseType.Interfaces);
+		if (IsArray && Context.GetInterfaceHelperOfArray(this) is { } helper)
+		{
+			// Deviation from .NET: an array only implements the interfaces of its own element type, not those
+			// of the base types of the element (a string[] is no IEnumerable<object>).
+			foreach (var implemented in helper.Interfaces)
+			{
+				if (!result.Contains(implemented)) result.Add(implemented);
+			}
+		}
 		if (Definition == null) return result;
 
 		foreach (var implementation in Definition.Interfaces)
 		{
 			var type = Context.ResolveType(implementation.InterfaceType, GenericContext);
+			// an interface that does not exist is not implemented: nothing can call through it
+			if (Context.IsMissingType(type)) continue;
 			if (!result.Contains(type)) result.Add(type);
 			foreach (var inherited in type.Interfaces)
 			{
@@ -522,7 +612,7 @@ public sealed class ResolvedType
 			if (!definition.HasOverrides || !definition.IsVirtual || definition.IsStatic || definition.HasGenericParameters) continue;
 			foreach (var overriddenReference in definition.Overrides)
 			{
-				if (overriddenReference.DeclaringType.Resolve() is not { IsInterface: false }) continue;
+				if (TypeSystemContext.TryResolve(overriddenReference.DeclaringType) is not { IsInterface: false }) continue;
 				int slot = Context.ResolveMethod(overriddenReference, GenericContext).VTableSlot;
 				if (slot >= 0 && slot < slots.Count) slots[slot].Implementation = GetMethod(definition);
 			}

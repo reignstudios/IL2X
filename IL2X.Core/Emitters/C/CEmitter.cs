@@ -11,6 +11,9 @@ namespace IL2X.Core.Emitters.C;
 public sealed class CEmitter : IEmitter
 {
 	private const string ArraysUnitName = "il2x_arrays";
+	private const string AssembliesUnitName = "il2x_assemblies";
+	private const string ResourceUnitPrefix = "il2x_resource_";
+	private const string DataDirectoryName = "data";
 	private const string MainUnitName = "il2x_main";
 
 	private CEmitState state = null!;
@@ -19,6 +22,9 @@ public sealed class CEmitter : IEmitter
 	private readonly List<CUnit> units = [];
 	private CUnit? arraysUnit;
 	private CUnit? stringsUnit;
+
+	// large manifest resources: content and path relative to the executable
+	private readonly List<(string RelativePath, byte[] Data)> dataFiles = [];
 
 	public EmitResult Emit(EmitContext context)
 	{
@@ -47,8 +53,23 @@ public sealed class CEmitter : IEmitter
 			result.GeneratedFiles.Add(Path.Combine("src", file.Key));
 		}
 
+		// files the program reads at run time; builds copy them next to the executable
+		string dataDirectory = Path.Combine(context.OutputDirectory, DataDirectoryName);
+		if (Directory.Exists(dataDirectory)) Directory.Delete(dataDirectory, recursive: true);
+		foreach (var (relativePath, data) in dataFiles)
+		{
+			string path = Path.Combine(dataDirectory, relativePath.Replace('/', Path.DirectorySeparatorChar));
+			Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+			File.WriteAllBytes(path, data);
+			result.GeneratedFiles.Add(Path.GetRelativePath(context.OutputDirectory, path));
+		}
+
 		// ---- IDE projects and build ----
 		var request = CreateBuildRequest(context, sourceDirectory, files.Keys, out string? thirdPartyProblem);
+		foreach (var (relativePath, _) in dataFiles)
+		{
+			request.DataFiles.Add((Path.Combine(dataDirectory, relativePath.Replace('/', Path.DirectorySeparatorChar)), relativePath));
+		}
 		foreach (var ide in target.IdeProjects.Distinct())
 		{
 			if (ide != CIdeProject.VisualStudio) continue;
@@ -98,6 +119,7 @@ public sealed class CEmitter : IEmitter
 
 			if (build.Success)
 			{
+				CopyDataFiles(request, Path.GetDirectoryName(build.ExecutablePath!)!);
 				result.Executables.Add(new BuiltExecutable(toolchain.Name, build.ExecutablePath!));
 				string warnings = build.Output.Trim();
 				if (warnings.Length != 0) context.Diagnostics.Warning($"{toolchain.Name} reported:\n{warnings}");
@@ -109,6 +131,17 @@ public sealed class CEmitter : IEmitter
 			}
 		}
 		return result;
+	}
+
+	/// <summary>Copies the files the program reads at run time next to an executable.</summary>
+	private static void CopyDataFiles(CBuildRequest request, string executableDirectory)
+	{
+		foreach (var (source, relativePath) in request.DataFiles)
+		{
+			string destination = Path.Combine(executableDirectory, relativePath.Replace('/', Path.DirectorySeparatorChar));
+			Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
+			File.Copy(source, destination, overwrite: true);
+		}
 	}
 
 	// ---- generation ----
@@ -132,6 +165,7 @@ public sealed class CEmitter : IEmitter
 		if (arrayTypes.Count != 0)
 		{
 			arraysUnit = new CUnit(ArraysUnitName);
+			if (arrayTypes.Any(type => type.IsMultiDimArray)) arraysUnit.NativeHeaders.Add(CRuntimeFiles.MultiDimArrayHeader); // their descriptions use its macros
 			var declarations = new StringBuilder();
 			var code = new StringBuilder();
 			state.Names.Uses = arraysUnit.CodeDependencies;
@@ -147,6 +181,7 @@ public sealed class CEmitter : IEmitter
 			units.Add(arraysUnit);
 		}
 
+		if (state.UsesAssemblies) GenerateAssemblies();
 		units.Add(GenerateMain());
 
 		// ---- string table: last, when every literal is known ----
@@ -173,6 +208,119 @@ public sealed class CEmitter : IEmitter
 		}
 	}
 
+	/// <summary>
+	/// The tables of il2x_assembly.h: the name of every assembly of the program and, in programs that read
+	/// manifest resources, the resources. A resource up to the size limit of the target is a constant array in
+	/// a unit of its own; a larger one becomes a file next to the executable (see CTargetDescription.MaxEmbeddedResourceSize).
+	/// </summary>
+	private void GenerateAssemblies()
+	{
+		var invariant = System.Globalization.CultureInfo.InvariantCulture;
+		var assemblies = state.Assemblies;
+		string programName = CNames.Sanitize(state.Program.Name);
+		var tables = new StringBuilder();
+		var rows = new StringBuilder();
+		var declarations = new StringBuilder();
+		var usedFiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+		int resourceId = 0;
+
+		for (int i = 0; i != assemblies.Count; ++i)
+		{
+			var assembly = assemblies[i];
+			var resources = state.UsesResources
+				? assembly.Modules.SelectMany(module => module.Resources).OfType<Mono.Cecil.EmbeddedResource>().ToList()
+				: [];
+
+			string resourceTable = "0";
+			if (resources.Count != 0)
+			{
+				resourceTable = "il2x_assembly_" + i.ToString(invariant) + "_resources";
+				tables.Append("/* ").Append(CTypeEmitter.Comment(assembly.Name.Name)).Append(" */\n");
+				tables.Append("static const il2x_resource ").Append(resourceTable).Append("[] =\n{\n");
+				for (int r = 0; r != resources.Count; ++r)
+				{
+					var resource = resources[r];
+					byte[] data = resource.GetResourceData();
+					string dataReference = "0";
+					string fileReference = "0";
+
+					if (target.MaxEmbeddedResourceSize < 0 || data.LongLength <= target.MaxEmbeddedResourceSize)
+					{
+						// C has no arrays without elements: an empty resource is one byte that is never read
+						string dataName = ResourceUnitPrefix + resourceId++.ToString(invariant);
+						string length = Math.Max(data.Length, 1).ToString(invariant);
+						var code = new StringBuilder();
+						code.Append("/* manifest resource ").Append(CTypeEmitter.Comment(resource.Name)).Append(" of ").Append(CTypeEmitter.Comment(assembly.Name.Name)).Append(" */\n");
+						code.Append("const il2x_u8 ").Append(dataName).Append('[').Append(length).Append("] =\n{\n");
+						CTypeEmitter.AppendBytes(code, data.Length != 0 ? data : [0]);
+						code.Append("};\n");
+						units.Add(new CUnit(dataName) { Code = code.ToString() });
+
+						declarations.Append("extern const il2x_u8 ").Append(dataName).Append('[').Append(length).Append("];\n");
+						dataReference = dataName;
+					}
+					else
+					{
+						// '/' separates directories on every platform; the file is named like the resource where a file can be
+						string fileName = new string(resource.Name.Select(character => character < 0x20 || InvalidFileNameCharacters.Contains(character) ? '_' : character).ToArray());
+						string directory = programName + ".resources/" + assembly.Name.Name + "/";
+						string relativePath = directory + fileName;
+						for (int n = 1; !usedFiles.Add(relativePath); ++n) relativePath = directory + n.ToString(invariant) + "_" + fileName;
+						dataFiles.Add((relativePath, data));
+						fileReference = CEmitState.StringLiteral(relativePath);
+					}
+
+					tables.Append("\t{ ").Append(CEmitState.StringLiteral(resource.Name)).Append(", ").Append(dataReference).Append(", ")
+						.Append(CEmitState.Int64Literal(data.LongLength)).Append(", ").Append(fileReference).Append(r + 1 != resources.Count ? " },\n" : " }\n");
+				}
+				tables.Append("};\n\n");
+			}
+
+			rows.Append("\t{ ").Append(CEmitState.StringLiteral(assembly.Name.Name)).Append(", ").Append(CEmitState.StringLiteral(assembly.Name.FullName)).Append(", ")
+				.Append(CEmitState.StringLiteral(assembly.MainModule.Name)).Append(", ").Append(resources.Count.ToString(invariant))
+				.Append(", ").Append(resourceTable).Append(i + 1 != assemblies.Count ? " },\n" : " }\n");
+		}
+
+		int entryIndex = 0;
+		var entryAssembly = state.Program.EntryPoint.DeclaringType.Definition?.Module?.Assembly;
+		for (int i = 0; i != assemblies.Count; ++i)
+		{
+			if (assemblies[i] == entryAssembly) entryIndex = i;
+		}
+
+		var unit = new CUnit(AssembliesUnitName);
+		unit.NativeHeaders.Add(CRuntimeFiles.AssemblyHeader);
+		var output = new StringBuilder();
+		if (declarations.Length != 0) output.Append(declarations).Append('\n');
+		output.Append(tables);
+		output.Append("const il2x_assembly il2x_assemblies[] =\n{\n").Append(rows).Append("};\n\n");
+		output.Append("const il2x_u32 il2x_assembly_count = ").Append(assemblies.Count.ToString(invariant)).Append(";\n");
+		output.Append("const il2x_u32 il2x_assembly_entry_index = ").Append(entryIndex.ToString(invariant)).Append(";\n");
+		unit.Code = output.ToString();
+		units.Add(unit);
+	}
+
+	/// <summary>Characters that cannot be part of a file name on one of the supported systems.</summary>
+	private const string InvalidFileNameCharacters = "\\/:*?\"<>|";
+
+	private bool EmitExceptionMessage(StringBuilder code, ResolvedField messageField, ResolvedField lengthField, ResolvedField firstCharField)
+	{
+		var names = state.Names;
+		var exceptionType = state.Types.Exception;
+		var stringType = state.Types.String;
+		names.Uses?.Add(exceptionType);
+		names.Uses?.Add(stringType);
+		code.Append("static const il2x_char* il2x_main_exception_message(il2x_object* exception, il2x_i32* length)\n{\n");
+		code.Append('\t').Append(names.Type(stringType)).Append("* message;\n");
+		// IL can throw objects of any class
+		code.Append("\tif (il2x_is_instance_of_class(exception, &").Append(names.TypeInfo(exceptionType)).Append(") == 0) return 0;\n");
+		code.Append("\tmessage = ((").Append(names.Type(exceptionType)).Append("*)exception)->").Append(names.Field(messageField)).Append(";\n");
+		code.Append("\tif (message == 0) return 0;\n");
+		code.Append("\t*length = message->").Append(names.Field(lengthField)).Append(";\n");
+		code.Append("\treturn &message->").Append(names.Field(firstCharField)).Append(";\n}\n\n");
+		return true;
+	}
+
 	/// <summary>The C entry point: starts the runtime, registers static fields as GC roots and calls the managed Main.</summary>
 	private CUnit GenerateMain()
 	{
@@ -186,9 +334,44 @@ public sealed class CEmitter : IEmitter
 		bool takesArguments = entryPoint.ParameterTypes.Count != 0;
 
 		var code = new StringBuilder();
+
+		// Constant data of static fields that are not initialized where they are defined (see CNames.IsDataBlock):
+		// fields of primitive types. The bytes are copied as they are in the assembly, which is the memory of the
+		// value on a little endian machine.
+		var dataFields = new List<(ResolvedField Field, string Data)>();
+		foreach (var type in program.UsedTypes)
+		{
+			if (type.Definition == null) continue;
+			foreach (var field in type.StaticFields)
+			{
+				if (!field.IsUsed || field.InitialValue is not { } data || names.IsDataBlock(field.FieldType, data.Length)) continue;
+				string dataName = state.NewDataName();
+				code.Append("static const il2x_u8 ").Append(dataName).Append("[] =\n{\n");
+				CTypeEmitter.AppendBytes(code, data);
+				code.Append("};\n\n");
+				dataFields.Add((field, dataName));
+			}
+		}
+
+		// The message of an exception for the report of an unhandled one: read from the fields, no managed code runs.
+		var exceptionType = state.Types.Exception;
+		var stringType = state.Types.String;
+		bool reportsMessage = exceptionType.IsUsed && stringType.IsUsed
+			&& exceptionType.FindField("_message") is { IsStatic: false } messageField && messageField.FieldType == stringType
+			&& stringType.FindField("_length") is { } lengthField && stringType.FindField("_firstChar") is { } firstCharField
+			&& EmitExceptionMessage(code, messageField, lengthField, firstCharField);
+
 		code.Append("int main(int argc, char** argv)\n{\n");
 		if (returnsValue) code.Append("\til2x_i32 result;\n");
 		code.Append("\til2x_runtime_init();\n");
+		if (reportsMessage) code.Append("\til2x_exception_message = il2x_main_exception_message;\n");
+		foreach (var (field, dataName) in dataFields)
+		{
+			string variable = names.StaticField(field);
+			if (field.FieldType.Kind == ResolvedTypeKind.Struct) names.Uses?.Add(field.FieldType);
+			code.Append("\tmemcpy(&").Append(variable).Append(", ").Append(dataName).Append(", sizeof(").Append(variable).Append(") < sizeof(").Append(dataName)
+				.Append(") ? sizeof(").Append(variable).Append(") : sizeof(").Append(dataName).Append("));\n");
+		}
 
 		// collectors that do not scan the data segment on their own learn about static fields here
 		foreach (var type in program.UsedTypes)

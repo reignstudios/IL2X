@@ -23,6 +23,16 @@ internal static class CRuntimeFiles
 
 	/// <summary>Header with the vector types and intrinsics of the C compiler, and the conversions of vector structs to them.</summary>
 	public const string SimdHeader = "il2x_simd.h";
+	public const string ReflectionHeader = "il2x_reflection.h";
+
+	/// <summary>Header of the assembly tables (System.Reflection.Assembly). A program that uses it gets the tables.</summary>
+	public const string AssemblyHeader = "il2x_assembly.h";
+
+	/// <summary>The functions of <see cref="AssemblyHeader"/> that read manifest resources start with this; a program that calls one gets the resources.</summary>
+	public const string ResourceFunctionPrefix = "il2x_assembly_resource_";
+
+	/// <summary>Header of the multi-dimensional arrays (T[,]); generated code that creates or accesses one includes it.</summary>
+	public const string MultiDimArrayHeader = "il2x_mdarray.h";
 
 	public static string GCSource(CGarbageCollector collector) => collector switch
 	{

@@ -1,0 +1,120 @@
+-- Monitor --
+entered inside two locks = True
+entered inside one lock = True
+depth = 2
+entered outside = False
+TryEnter = True
+TryEnter again = True
+TryEnter with lockTaken = True
+Wait(10) without a pulse = False
+still entered after Wait = True
+entered after two of three exits = True
+entered after the last exit = False
+Exit without Enter: SynchronizationLockException
+Wait without Enter: SynchronizationLockException
+Pulse without Enter: SynchronizationLockException
+PulseAll without Enter: SynchronizationLockException
+Enter(null): ArgumentNullException
+monitors entered = 300
+monitors entered after the exits = 0
+-- Lock --
+held at first = False
+held in a scope = True
+held in a lock statement = True
+held after the scope = False
+TryEnter = True
+TryEnter(0) = True
+held after the exits = False
+Exit without Enter: SynchronizationLockException
+-- events --
+WaitOne(0) when not set = False
+WaitOne(10) when not set = False
+Set = True
+Set again = True
+WaitOne(0) when set = True
+WaitOne(0) once it was taken = False
+WaitOne() when set = True
+Reset = True
+manual: WaitOne() when set = True
+manual: WaitOne(0) stays set = True
+manual: WaitOne(TimeSpan) after Reset = False
+WaitAny of nothing set = True
+WaitAny = 2
+WaitAll when one is not set = False
+WaitAll = True
+WaitAll took the auto reset event = True
+Set when disposed: ObjectDisposedException
+-- Semaphore and Mutex --
+WaitOne(0) = True
+WaitOne(0) when empty = False
+WaitOne(10) when empty = False
+Release() = 0
+Release(2) = 1
+Release() when full: SemaphoreFullException
+WaitOne() three times = True
+WaitOne(0) after that = False
+WaitOne() = True
+WaitOne(0) again = True
+ReleaseMutex when not owned: ApplicationException
+ReleaseMutex of one owned from the start, twice: ApplicationException
+-- slim --
+IsSet = False
+Wait(0) = False
+Wait(10) = False
+IsSet after Set = True
+Wait(TimeSpan) when set = True
+IsSet after Reset = False
+CurrentCount = 2
+Wait(0) = True
+Wait(0) when empty = False
+Wait(10) when empty = False
+Release() = 0
+Release(3) = 1
+CurrentCount after the releases = 4
+Release() when full: SemaphoreFullException
+Signal() = False
+Wait(5) = False
+Signal(2) = True
+IsSet = True
+CurrentCount = 0
+Signal() when set: InvalidOperationException
+TryAddCount = True
+CurrentCount after Reset(1) and TryAddCount = 2
+SpinLock taken = True
+SpinLock held after Exit = False
+SpinLock.Exit when not held: SynchronizationLockException
+anonymous SpinLock = True
+anonymous SpinLock held after Exit = False
+SpinWait.Count = 25
+NextSpinWillYield = True
+Count after Reset = 0
+SpinUntil that is true = True
+SpinUntil that never is = False
+-- Volatile and Interlocked --
+int = 6
+long is MinValue + 1 = True
+double is 3 = True
+string = ab
+volatile int = 42
+volatile string = volatile
+volatile bool = True
+Increment = 1000
+Add = 600
+Exchange = 600
+CompareExchange = 7
+after CompareExchange = 8
+Or = 8
+And = 56
+after And = 24
+Read = True
+CompareExchange of a reference = True
+-- cancellation --
+canceled at first = False
+canceled = True
+callbacks = ca
+ThrowIfCancellationRequested: OperationCanceledException
+ManualResetEventSlim.Wait(token): OperationCanceledException
+SemaphoreSlim.Wait(100, token): OperationCanceledException
+SemaphoreSlim.Wait(10, token) times out = True
+SemaphoreSlim.Wait(token) when available = True
+done

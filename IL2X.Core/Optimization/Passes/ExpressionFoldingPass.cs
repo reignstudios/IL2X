@@ -149,6 +149,9 @@ public sealed class ExpressionFoldingPass : IOptimizationPass
 		var (parent, parentIndex) = path[0];
 		if (parent.RequiresSimpleOperand(parentIndex) && !value.IsSimple) return false;
 
+		// stack memory can only be allocated by a statement of its own, not in the middle of an expression
+		if (value is IRLocalAlloc && !(path.Count == 1 && user is IRAssign)) return false;
+
 		var valueEffects = TotalEffects(value);
 		if (valueEffects != IREffects.None)
 		{

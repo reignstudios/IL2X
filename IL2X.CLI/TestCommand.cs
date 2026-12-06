@@ -18,8 +18,9 @@ internal static class TestCommand
 
 		Builds the test programs, compiles them with IL2X, runs them and checks exit code and output.
 		A test is a console project in the tests directory. Its project file states the expected exit
-		code (<IL2XExpectedExitCode>, default 0) and optional program arguments (<IL2XArguments>,
-		separated by ';'); a file ExpectedOutput.txt next to it holds the expected standard output and
+		code (<IL2XExpectedExitCode>, default 0), optional program arguments (<IL2XArguments>,
+		separated by ';') and an optional size limit for manifest resources that become part of the
+		executable (<IL2XEmbedResources>, see --embed-resources of 'help publish'); a file ExpectedOutput.txt next to it holds the expected standard output and
 		a file Input.txt what the program reads from its standard input (empty when there is no file).
 		A test whose output depends on the SIMD permutation has one file per permutation instead,
 		named after its instruction sets: ExpectedOutput.none.txt, ExpectedOutput.sse2.txt, ...
@@ -44,6 +45,9 @@ internal static class TestCommand
 
 	private sealed record TestCase(string Name, string ProjectDirectory, string AssemblyPath, int ExpectedExitCode, string? ExpectedOutput, byte[] Input, string[] Arguments)
 	{
+		/// <summary>The size limit of manifest resources that are part of the executable, or null for the default of the target.</summary>
+		public long? MaxEmbeddedResourceSize { get; init; }
+
 		/// <summary>The output expected from a SIMD permutation: its own file when the test has one, otherwise the common one.</summary>
 		public string? ExpectedOutputFor(SimdDescription simd)
 		{
@@ -213,6 +217,7 @@ internal static class TestCommand
 					Configuration = configuration
 				};
 				target.Compilers.AddRange(compilers);
+				if (test.MaxEmbeddedResourceSize is long resourceLimit) target.MaxEmbeddedResourceSize = resourceLimit;
 				if (variant.Simd != null) target.Simd.Add(variant.Simd);
 				if (visualStudio) target.IdeProjects.Add(CIdeProject.VisualStudio);
 
@@ -220,7 +225,9 @@ internal static class TestCommand
 				{
 					InputAssemblyPath = test.AssemblyPath,
 					OutputDirectory = Path.Combine(testsDirectory, "out", test.Name, variant.Name),
-					ThirdPartyDirectory = thirdParty
+					ThirdPartyDirectory = thirdParty,
+					// a test must compile completely: code that would throw at run time is a failure here
+					TreatUnsupportedCodeAsError = true
 				};
 				description.Optimization.OptimizeIL = optimization.OptimizeIL;
 				description.Optimization.InlineMethods = optimization.InlineMethods;
@@ -482,7 +489,17 @@ internal static class TestCommand
 			byte[] input = File.Exists(inputPath) ? File.ReadAllBytes(inputPath) : [];
 			string[] programArguments = (Property("IL2XArguments") ?? "").Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 
-			tests.Add(new TestCase(name, directory, assembly, expectedExitCode, expectedOutput, input, programArguments));
+			long? resourceLimit = null;
+			string? resourceLimitText = Property("IL2XEmbedResources");
+			if (!string.IsNullOrEmpty(resourceLimitText))
+			{
+				if (resourceLimitText.Equals("all", StringComparison.OrdinalIgnoreCase)) resourceLimit = -1;
+				else if (resourceLimitText.Equals("none", StringComparison.OrdinalIgnoreCase)) resourceLimit = 0;
+				else if (long.TryParse(resourceLimitText, out long limit) && limit >= 0) resourceLimit = limit;
+				else throw new UsageException($"{project}: IL2XEmbedResources '{resourceLimitText}' is not a number of bytes, all or none");
+			}
+
+			tests.Add(new TestCase(name, directory, assembly, expectedExitCode, expectedOutput, input, programArguments) { MaxEmbeddedResourceSize = resourceLimit });
 		}
 		return tests;
 	}

@@ -77,6 +77,14 @@ internal sealed class VisualStudioEnvironment
 /// <summary>Microsoft Visual C++. MSVC has no strict C89 mode that works with its own headers, so sources are compiled as C (/TC).</summary>
 internal sealed class MsvcToolchain : CToolchain
 {
+	/// <summary>
+	/// cl silently compiles a function without any optimization once it is larger than some limit (warning C4883,
+	/// which is off by default). Generated functions get that large where the program asks for a lot of inlining,
+	/// and unoptimized they are slower by an order of magnitude and need a stack frame of hundreds of kilobytes.
+	/// This option of the code generator lifts the limit.
+	/// </summary>
+	internal const string OptimizeHugeFunctions = "/d2OptimizeHugeFunctions";
+
 	public override CCompiler Compiler => CCompiler.Msvc;
 
 	public override bool IsAvailable(out string problem)
@@ -131,7 +139,9 @@ internal sealed class MsvcToolchain : CToolchain
 			string responseFile = WriteResponseFile(Path.Combine(request.ObjectDirectory, "sources.rsp"), request.Sources);
 			// C4723 (potential divide by 0) is switched off: managed floating point division by zero is well defined
 			var includeDirectories = request.IncludeDirectories.Concat(request.ThirdParty.SelectMany(thirdParty => thirdParty.PublicIncludeDirectories));
-			string arguments = "/nologo /c /TC /MP /W3 /wd4723 /D_CRT_SECURE_NO_WARNINGS " + optimization + SimdOptions(request.Simd) + Options(includeDirectories, request.Defines)
+			string arguments = "/nologo /c /TC /MP /W3 /wd4723 /D_CRT_SECURE_NO_WARNINGS " + optimization
+				+ (request.Configuration == CBuildConfiguration.Release ? " " + OptimizeHugeFunctions : "")
+				+ SimdOptions(request.Simd) + Options(includeDirectories, request.Defines)
 				+ " /Fo\"" + request.ObjectDirectory + "\\\\\" /Fd\"" + Path.Combine(request.ObjectDirectory, request.Name + ".pdb") + "\" @\"" + responseFile + "\"";
 			var (exitCode, text) = Run(compiler, arguments, request.ObjectDirectory, environment.Variables);
 			output.Append(FilterCompilerOutput(text, request.Sources));

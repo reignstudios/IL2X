@@ -1,0 +1,549 @@
+using System.Runtime.CompilerServices;
+using System.Text;
+using IL2X;
+using IL2X.Runtime;
+
+#pragma warning disable CS8500 // pointers to managed types: objects never move, so values can be addressed like native memory
+
+namespace System.Runtime.InteropServices
+{
+	/// <summary>
+	/// Native memory, and the conversion of values and strings between managed and native memory.
+	///
+	/// Deviations from .NET:
+	/// - Structures are converted by code the compiler generates for the type, so the type has to be known
+	///   where a structure is read, written or measured: as a type argument, as typeof(X), or as the type of
+	///   a value that is boxed for the call. For a type that is only known at run time the bytes are copied
+	///   as they are and the size is the managed size, which is right for blittable types only (see
+	///   <see cref="SizeOf{T}()"/>).
+	/// - HGlobal and CoTaskMem memory both come from the C heap (il2x_memory.c) on every platform, like in
+	///   .NET on Unix. Memory of one kind must still be released with the function of the same kind.
+	/// - "Ansi" text is UTF-8 on every platform, like in .NET on Unix; on Windows .NET uses the code page of
+	///   the system. The "Auto" methods of this class use UTF-16 on Windows and UTF-8 everywhere else, like
+	///   in .NET. (Text that P/Invoke converts for CharSet.Auto is UTF-16 on every platform, because the
+	///   generated code is the same for all of them; see InteropMarshal.)
+	/// - The last P/Invoke error is one value of the whole program instead of one per thread.
+	/// </summary>
+	public static unsafe class Marshal
+	{
+		/// <summary>The size of a character of the system: 2, a UTF-16 code unit.</summary>
+		public static readonly int SystemDefaultCharSize = 2;
+
+		/// <summary>The most bytes one UTF-16 code unit needs as "Ansi" text, which is UTF-8 here: 3.</summary>
+		public static readonly int SystemMaxDBCSCharSize = 3;
+
+		// Deviation from .NET: not a value per thread. A threading primitive for thread local data has to exist first.
+		private static int s_lastPInvokeError;
+
+		// ---- memory ----
+
+		public static IntPtr AllocHGlobal(int cb) => AllocHGlobal((nint)cb);
+
+		/// <summary>Allocates memory that is not initialized. A negative size cannot be allocated: OutOfMemoryException.</summary>
+		public static IntPtr AllocHGlobal(IntPtr cb)
+		{
+			void* result = cb < 0 ? null : InteropNative.Alloc((nuint)cb);
+			if (result == null) ThrowHelper.ThrowOutOfMemory();
+			return (IntPtr)result;
+		}
+
+		/// <summary>Releases memory of <see cref="AllocHGlobal(nint)"/>. Zero is ignored.</summary>
+		public static void FreeHGlobal(IntPtr hglobal) => InteropNative.Free((void*)hglobal);
+
+		/// <summary>Changes the size of a block, which may move. When there is not enough memory the block stays as it is.</summary>
+		public static IntPtr ReAllocHGlobal(IntPtr pv, IntPtr cb)
+		{
+			void* result = cb < 0 ? null : InteropNative.Realloc((void*)pv, (nuint)cb);
+			if (result == null) ThrowHelper.ThrowOutOfMemory();
+			return (IntPtr)result;
+		}
+
+		public static IntPtr AllocCoTaskMem(int cb)
+		{
+			// like .NET, the size is taken as an unsigned number
+			void* result = InteropNative.Alloc((nuint)(uint)cb);
+			if (result == null) ThrowHelper.ThrowOutOfMemory();
+			return (IntPtr)result;
+		}
+
+		/// <summary>Releases memory of <see cref="AllocCoTaskMem"/>. Zero is ignored.</summary>
+		public static void FreeCoTaskMem(IntPtr ptr) => InteropNative.Free((void*)ptr);
+
+		public static IntPtr ReAllocCoTaskMem(IntPtr pv, int cb)
+		{
+			void* result = InteropNative.Realloc((void*)pv, (nuint)(uint)cb);
+			if (result == null) ThrowHelper.ThrowOutOfMemory();
+			return (IntPtr)result;
+		}
+
+		// ---- arrays to native memory ----
+
+		public static void Copy(byte[] source, int startIndex, IntPtr destination, int length) => CopyToNative(source, startIndex, destination, length);
+		public static void Copy(char[] source, int startIndex, IntPtr destination, int length) => CopyToNative(source, startIndex, destination, length);
+		public static void Copy(short[] source, int startIndex, IntPtr destination, int length) => CopyToNative(source, startIndex, destination, length);
+		public static void Copy(int[] source, int startIndex, IntPtr destination, int length) => CopyToNative(source, startIndex, destination, length);
+		public static void Copy(long[] source, int startIndex, IntPtr destination, int length) => CopyToNative(source, startIndex, destination, length);
+		public static void Copy(float[] source, int startIndex, IntPtr destination, int length) => CopyToNative(source, startIndex, destination, length);
+		public static void Copy(double[] source, int startIndex, IntPtr destination, int length) => CopyToNative(source, startIndex, destination, length);
+		public static void Copy(IntPtr[] source, int startIndex, IntPtr destination, int length) => CopyToNative(source, startIndex, destination, length);
+
+		private static void CopyToNative<T>(T[] source, int startIndex, IntPtr destination, int length)
+		{
+			if (source == null) throw new ArgumentNullException("source");
+			if (destination == 0) throw new ArgumentNullException("destination");
+
+			// the span checks the range, like in .NET
+			new Span<T>(source, startIndex, length).CopyTo(new Span<T>((void*)destination, length));
+		}
+
+		// ---- native memory to arrays ----
+
+		public static void Copy(IntPtr source, byte[] destination, int startIndex, int length) => CopyToManaged(source, destination, startIndex, length);
+		public static void Copy(IntPtr source, char[] destination, int startIndex, int length) => CopyToManaged(source, destination, startIndex, length);
+		public static void Copy(IntPtr source, short[] destination, int startIndex, int length) => CopyToManaged(source, destination, startIndex, length);
+		public static void Copy(IntPtr source, int[] destination, int startIndex, int length) => CopyToManaged(source, destination, startIndex, length);
+		public static void Copy(IntPtr source, long[] destination, int startIndex, int length) => CopyToManaged(source, destination, startIndex, length);
+		public static void Copy(IntPtr source, float[] destination, int startIndex, int length) => CopyToManaged(source, destination, startIndex, length);
+		public static void Copy(IntPtr source, double[] destination, int startIndex, int length) => CopyToManaged(source, destination, startIndex, length);
+		public static void Copy(IntPtr source, IntPtr[] destination, int startIndex, int length) => CopyToManaged(source, destination, startIndex, length);
+
+		private static void CopyToManaged<T>(IntPtr source, T[] destination, int startIndex, int length)
+		{
+			if (source == 0) throw new ArgumentNullException("source");
+			if (destination == null) throw new ArgumentNullException("destination");
+			if (startIndex < 0) throw new ArgumentOutOfRangeException("startIndex", "StartIndex cannot be less than zero.");
+			if (length < 0) throw new ArgumentOutOfRangeException("length", "Non-negative number required.");
+
+			new Span<T>((void*)source, length).CopyTo(new Span<T>(destination, startIndex, length));
+		}
+
+		/// <summary>
+		/// The address of an element. Objects never move in IL2X, so the array does not have to be pinned; it
+		/// has to stay referenced for as long as the address is used. Like in .NET the index is not checked.
+		/// </summary>
+		public static IntPtr UnsafeAddrOfPinnedArrayElement<T>(T[] arr, int index)
+		{
+			if (arr == null) throw new ArgumentNullException("arr");
+			return (IntPtr)((byte*)InteropNative.ArrayData(arr) + (nuint)(uint)index * (nuint)sizeof(T));
+		}
+
+		/// <summary>The address of an element of an array of values without references to objects.</summary>
+		public static IntPtr UnsafeAddrOfPinnedArrayElement(Array arr, int index)
+		{
+			if (arr == null) throw new ArgumentNullException("arr");
+
+			int elementSize = InteropNative.ArrayValueSize(arr);
+			if (elementSize == 0) throw new ArgumentException("Object contains references to objects.", "arr");
+			return (IntPtr)((byte*)InteropNative.ArrayData(arr) + (nuint)(uint)index * (nuint)elementSize);
+		}
+
+		// ---- single values: the address need not be aligned for the value ----
+
+		public static byte ReadByte(IntPtr ptr) => ReadByte(ptr, 0);
+		public static byte ReadByte(IntPtr ptr, int ofs) => *Address(ptr, ofs);
+
+		public static short ReadInt16(IntPtr ptr) => ReadInt16(ptr, 0);
+		public static short ReadInt16(IntPtr ptr, int ofs) => Unsafe.ReadUnaligned<short>(Address(ptr, ofs));
+
+		public static int ReadInt32(IntPtr ptr) => ReadInt32(ptr, 0);
+		public static int ReadInt32(IntPtr ptr, int ofs) => Unsafe.ReadUnaligned<int>(Address(ptr, ofs));
+
+		public static long ReadInt64(IntPtr ptr) => ReadInt64(ptr, 0);
+		public static long ReadInt64(IntPtr ptr, int ofs) => Unsafe.ReadUnaligned<long>(Address(ptr, ofs));
+
+		public static IntPtr ReadIntPtr(IntPtr ptr) => ReadIntPtr(ptr, 0);
+		public static IntPtr ReadIntPtr(IntPtr ptr, int ofs) => Unsafe.ReadUnaligned<IntPtr>(Address(ptr, ofs));
+
+		public static void WriteByte(IntPtr ptr, byte val) => WriteByte(ptr, 0, val);
+		public static void WriteByte(IntPtr ptr, int ofs, byte val) => *Address(ptr, ofs) = val;
+
+		public static void WriteInt16(IntPtr ptr, short val) => WriteInt16(ptr, 0, val);
+		public static void WriteInt16(IntPtr ptr, int ofs, short val) => Unsafe.WriteUnaligned(Address(ptr, ofs), val);
+		public static void WriteInt16(IntPtr ptr, char val) => WriteInt16(ptr, 0, (short)val);
+		public static void WriteInt16(IntPtr ptr, int ofs, char val) => WriteInt16(ptr, ofs, (short)val);
+
+		public static void WriteInt32(IntPtr ptr, int val) => WriteInt32(ptr, 0, val);
+		public static void WriteInt32(IntPtr ptr, int ofs, int val) => Unsafe.WriteUnaligned(Address(ptr, ofs), val);
+
+		public static void WriteInt64(IntPtr ptr, long val) => WriteInt64(ptr, 0, val);
+		public static void WriteInt64(IntPtr ptr, int ofs, long val) => Unsafe.WriteUnaligned(Address(ptr, ofs), val);
+
+		public static void WriteIntPtr(IntPtr ptr, IntPtr val) => WriteIntPtr(ptr, 0, val);
+		public static void WriteIntPtr(IntPtr ptr, int ofs, IntPtr val) => Unsafe.WriteUnaligned(Address(ptr, ofs), val);
+
+		/// <summary>
+		/// The address ofs bytes behind ptr. Deviation from .NET: a null pointer is reported as
+		/// NullReferenceException; .NET reports the failed access as AccessViolationException.
+		/// </summary>
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		private static byte* Address(IntPtr ptr, int ofs)
+		{
+			if (ptr == 0) ThrowHelper.ThrowNullReference();
+			return (byte*)ptr + ofs;
+		}
+
+		// ---- native text to strings ----
+
+		/// <summary>The zero terminated UTF-8 text at the address, or null for a null address.</summary>
+		public static string? PtrToStringAnsi(IntPtr ptr) => PtrToStringUTF8(ptr);
+
+		public static string PtrToStringAnsi(IntPtr ptr, int len) => PtrToStringUTF8(ptr, len);
+
+		/// <summary>The zero terminated UTF-16 text at the address, or null for a null address.</summary>
+		public static string? PtrToStringUni(IntPtr ptr)
+		{
+			if (ptr == 0) return null;
+			return new string((char*)ptr);
+		}
+
+		/// <summary>A string of len UTF-16 code units, which may contain zeroes.</summary>
+		public static string PtrToStringUni(IntPtr ptr, int len)
+		{
+			if (ptr == 0) throw new ArgumentNullException("ptr");
+			if (len < 0) throw new ArgumentOutOfRangeException("len", "Non-negative number required.");
+			return new string((char*)ptr, 0, len);
+		}
+
+		/// <summary>The zero terminated UTF-8 text at the address, or null for a null address. Invalid bytes become U+FFFD.</summary>
+		public static string? PtrToStringUTF8(IntPtr ptr)
+		{
+			if (ptr == 0) return null;
+
+			byte* bytes = (byte*)ptr;
+			int length = 0;
+			while (bytes[length] != 0) ++length;
+			return length == 0 ? string.Empty : Encoding.UTF8.GetString(bytes, length);
+		}
+
+		/// <summary>A string decoded from byteLen bytes of UTF-8, which may contain zeroes.</summary>
+		public static string PtrToStringUTF8(IntPtr ptr, int byteLen)
+		{
+			if (ptr == 0) throw new ArgumentNullException("ptr");
+			if (byteLen < 0) throw new ArgumentOutOfRangeException("byteLen", "Non-negative number required.");
+			return byteLen == 0 ? string.Empty : Encoding.UTF8.GetString((byte*)ptr, byteLen);
+		}
+
+		/// <summary>The zero terminated text in the encoding of the platform: UTF-16 on Windows, UTF-8 everywhere else.</summary>
+		public static string? PtrToStringAuto(IntPtr ptr) => IsWindows ? PtrToStringUni(ptr) : PtrToStringUTF8(ptr);
+
+		/// <summary>A string of len characters of the platform: UTF-16 code units on Windows, bytes of UTF-8 everywhere else.</summary>
+		public static string? PtrToStringAuto(IntPtr ptr, int len) => IsWindows ? PtrToStringUni(ptr, len) : PtrToStringUTF8(ptr, len);
+
+		// ---- strings to native text: zero terminated copies; a null string gives a null address ----
+
+		public static IntPtr StringToHGlobalAnsi(string? s) => StringToUtf8(s);
+		public static IntPtr StringToHGlobalUni(string? s) => StringToUtf16(s);
+		public static IntPtr StringToHGlobalAuto(string? s) => IsWindows ? StringToUtf16(s) : StringToUtf8(s);
+
+		public static IntPtr StringToCoTaskMemAnsi(string? s) => StringToUtf8(s);
+		public static IntPtr StringToCoTaskMemUni(string? s) => StringToUtf16(s);
+		public static IntPtr StringToCoTaskMemUTF8(string? s) => StringToUtf8(s);
+		public static IntPtr StringToCoTaskMemAuto(string? s) => IsWindows ? StringToUtf16(s) : StringToUtf8(s);
+
+		/// <summary>Zeroes the UTF-16 text of <see cref="StringToCoTaskMemUni"/> and releases it.</summary>
+		public static void ZeroFreeCoTaskMemUnicode(IntPtr s)
+		{
+			if (s == 0) return;
+
+			char* chars = (char*)s;
+			while (*chars != '\0') *chars++ = '\0';
+			FreeCoTaskMem(s);
+		}
+
+		/// <summary>Zeroes the UTF-8 text of <see cref="StringToCoTaskMemUTF8"/> and releases it.</summary>
+		public static void ZeroFreeCoTaskMemUTF8(IntPtr s)
+		{
+			if (s == 0) return;
+
+			byte* bytes = (byte*)s;
+			while (*bytes != 0) *bytes++ = 0;
+			FreeCoTaskMem(s);
+		}
+
+		public static void ZeroFreeGlobalAllocUnicode(IntPtr s) => ZeroFreeCoTaskMemUnicode(s);
+		public static void ZeroFreeGlobalAllocAnsi(IntPtr s) => ZeroFreeCoTaskMemUTF8(s);
+
+		private static bool IsWindows => InteropNative.OSPlatform() == OSInfoPlatform.Windows;
+
+		private static IntPtr StringToUtf8(string? s)
+		{
+			if (s == null) return 0;
+
+			fixed (char* chars = &s.GetRawStringData())
+			{
+				Encoding utf8 = Encoding.UTF8;
+				int byteCount = utf8.GetByteCount(chars, s.Length);
+				byte* bytes = (byte*)InteropNative.Alloc((nuint)byteCount + 1);
+				if (bytes == null) ThrowHelper.ThrowOutOfMemory();
+
+				if (byteCount != 0) utf8.GetBytes(chars, s.Length, bytes, byteCount);
+				bytes[byteCount] = 0;
+				return (IntPtr)bytes;
+			}
+		}
+
+		private static IntPtr StringToUtf16(string? s)
+		{
+			if (s == null) return 0;
+
+			nuint byteCount = ((nuint)s.Length + 1) * sizeof(char);
+			char* result = (char*)InteropNative.Alloc(byteCount);
+			if (result == null) ThrowHelper.ThrowOutOfMemory();
+
+			// a string is always followed by a terminating zero, which is copied along
+			fixed (char* chars = &s.GetRawStringData())
+			{
+				RuntimeNative.MemoryCopy(result, chars, byteCount);
+			}
+			return (IntPtr)result;
+		}
+
+		// ---- structures ----
+
+		// The compiler replaces calls of the members below when the type has another layout in native code
+		// than in managed code: structures with bool, text or delegate fields and classes with a layout get a
+		// native structure and the code that copies field by field (InteropStubGenerator of IL2X.Core), the
+		// same that is used when such a value is passed to a P/Invoke method. The bodies here are what runs
+		// for every other type and for types the compiler does not know at the call.
+
+		/// <summary>
+		/// The size of a value in native memory, in bytes.
+		/// Deviation from .NET: for a type that is only known at run time (a System.Type that is not typeof(X)
+		/// at the call) this is the managed size, which is the native size for blittable types only.
+		/// </summary>
+		[RuntimeIntrinsic(RuntimeIntrinsics.MarshalSizeOf)]
+		public static int SizeOf<T>() => Unsafe.SizeOf<T>();
+
+		[RuntimeIntrinsic(RuntimeIntrinsics.MarshalSizeOf)]
+		public static int SizeOf<T>(T structure)
+		{
+			if (structure == null) throw new ArgumentNullException("structure");
+			return Unsafe.SizeOf<T>();
+		}
+
+		[RuntimeIntrinsic(RuntimeIntrinsics.MarshalSizeOf)]
+		public static int SizeOf(Type t)
+		{
+			if (t == null) throw new ArgumentNullException("t");
+
+			int size = ReflectionNative.TypeValueSize(t._handle);
+			if (size == 0) throw new ArgumentException("Type '" + t.FullName + "' cannot be marshaled as an unmanaged structure; no meaningful size or offset can be computed.", "t");
+			return size;
+		}
+
+		[RuntimeIntrinsic(RuntimeIntrinsics.MarshalSizeOf)]
+		public static int SizeOf(object structure)
+		{
+			if (structure == null) throw new ArgumentNullException("structure");
+
+			int size = ReflectionNative.TypeValueSize(RuntimeNative.ObjectType(structure));
+			if (size == 0) throw new ArgumentException("Type cannot be marshaled as an unmanaged structure; no meaningful size or offset can be computed.", "structure");
+			return size;
+		}
+
+		/// <summary>
+		/// Reads a structure from native memory.
+		/// Deviation from .NET: for a type the compiler does not convert (see above) the bytes are copied as
+		/// they are, which is what .NET does for blittable types; classes without a layout throw
+		/// NotSupportedException.
+		/// </summary>
+		[RuntimeIntrinsic(RuntimeIntrinsics.MarshalPtrToStructure)]
+		public static T? PtrToStructure<T>(IntPtr ptr)
+		{
+			if (default(T) == null)
+			{
+				// like .NET: a null address gives null for a reference type
+				if (ptr == 0) return default;
+				throw new NotSupportedException("Marshalling to classes is not supported.");
+			}
+
+			if (ptr == 0) ThrowHelper.ThrowNullReference();
+			return Unsafe.ReadUnaligned<T>((void*)ptr);
+		}
+
+		/// <summary>
+		/// Reads a structure of a type given as an object and returns it boxed; a null address gives null.
+		/// Deviation from .NET: when the type is not typeof(X) at the call the bytes are copied as they are.
+		/// </summary>
+		[RuntimeIntrinsic(RuntimeIntrinsics.MarshalPtrToStructure)]
+		public static object? PtrToStructure(IntPtr ptr, Type structureType)
+		{
+			if (ptr == 0) return null;
+			if (structureType == null) throw new ArgumentNullException("structureType");
+
+			int size = ReflectionNative.TypeValueSize(structureType._handle);
+			if (size == 0) throw new NotSupportedException("Marshalling to '" + structureType.FullName + "' is only supported where the type is known when the program is compiled (typeof(X)).");
+			return ReflectionNative.BoxBytes(structureType._handle, (void*)ptr, size);
+		}
+
+		/// <summary>
+		/// Writes a structure to native memory.
+		/// Deviation from .NET: for a type the compiler does not convert the bytes are copied as they are, see
+		/// <see cref="PtrToStructure{T}(nint)"/>. fDeleteOld has no effect: what the old content owns (text) is
+		/// not released; use <see cref="DestroyStructure{T}(nint)"/> before writing.
+		/// </summary>
+		[RuntimeIntrinsic(RuntimeIntrinsics.MarshalStructureToPtr)]
+		public static void StructureToPtr<T>([System.Diagnostics.CodeAnalysis.NotNull] T structure, IntPtr ptr, bool fDeleteOld)
+		{
+			if (ptr == 0) throw new ArgumentNullException("ptr");
+			if (structure == null) throw new ArgumentNullException("structure");
+			if (default(T) == null) throw new NotSupportedException("Marshalling of classes is not supported.");
+
+			Unsafe.WriteUnaligned((void*)ptr, structure);
+		}
+
+		/// <summary>
+		/// Writes a boxed structure to native memory.
+		/// Deviation from .NET: when the compiler does not see the value being boxed for the call, the bytes
+		/// are copied as they are.
+		/// </summary>
+		[RuntimeIntrinsic(RuntimeIntrinsics.MarshalStructureToPtr)]
+		public static void StructureToPtr(object structure, IntPtr ptr, bool fDeleteOld)
+		{
+			if (ptr == 0) throw new ArgumentNullException("ptr");
+			if (structure == null) throw new ArgumentNullException("structure");
+
+			void* value = ReflectionNative.BoxedValue(structure);
+			int size = ReflectionNative.TypeValueSize(RuntimeNative.ObjectType(structure));
+			if (value == null || size == 0) throw new NotSupportedException("Marshalling of classes is only supported where the type is known when the program is compiled.");
+			RuntimeNative.MemoryCopy((void*)ptr, value, (nuint)size);
+		}
+
+		/// <summary>
+		/// Releases what a structure in native memory owns: the copies of its text. Does nothing for types
+		/// that are copied as they are.
+		/// </summary>
+		[RuntimeIntrinsic(RuntimeIntrinsics.MarshalDestroyStructure)]
+		public static void DestroyStructure<T>(IntPtr ptr)
+		{
+			if (ptr == 0) throw new ArgumentNullException("ptr");
+		}
+
+		[RuntimeIntrinsic(RuntimeIntrinsics.MarshalDestroyStructure)]
+		public static void DestroyStructure(IntPtr ptr, Type structuretype)
+		{
+			if (ptr == 0) throw new ArgumentNullException("ptr");
+			if (structuretype == null) throw new ArgumentNullException("structuretype");
+		}
+
+		// ---- the error of the last native call ----
+
+		/// <summary>
+		/// The error stored with <see cref="SetLastPInvokeError"/>.
+		/// Deviation from .NET: one value for the whole program, not one per thread, and it is not thread safe.
+		/// </summary>
+		public static int GetLastPInvokeError() => s_lastPInvokeError;
+
+		public static void SetLastPInvokeError(int error) => s_lastPInvokeError = error;
+
+		/// <summary>The same value as <see cref="GetLastPInvokeError"/>.</summary>
+		public static int GetLastWin32Error() => s_lastPInvokeError;
+
+		/// <summary>The last error as an HRESULT: unchanged when it is one already, otherwise as a Win32 error (0x8007xxxx).</summary>
+		public static int GetHRForLastWin32Error()
+		{
+			int error = s_lastPInvokeError;
+			if ((error & unchecked((int)0x80000000)) == unchecked((int)0x80000000)) return error;
+			return (error & 0x0000FFFF) | unchecked((int)0x80070000);
+		}
+
+		/// <summary>
+		/// The error code of the last call into the operating system made by this thread: GetLastError() on
+		/// Windows, errno everywhere else.
+		/// </summary>
+		public static int GetLastSystemError() => InteropMarshal.GetLastSystemError();
+
+		public static void SetLastSystemError(int error) => InteropMarshal.SetLastSystemError(error);
+
+		// ---- delegates and native function pointers ----
+
+		/// <summary>
+		/// A native function pointer that calls the delegate.
+		///
+		/// Deviations from .NET (see <see cref="InteropMarshal.RegisterCallback"/>): the code that converts the
+		/// arguments is generated by the compiler for the type argument, the pointer stays valid for the rest of
+		/// the program and keeps the delegate alive, and the number of different delegates of one type that can
+		/// be converted is limited.
+		/// </summary>
+		[RuntimeIntrinsic(RuntimeIntrinsics.MarshalGetFunctionPointerForDelegate)]
+		public static extern IntPtr GetFunctionPointerForDelegate<TDelegate>(TDelegate d) where TDelegate : notnull;
+
+		/// <summary>
+		/// Deviation from .NET: only supported where the compiler knows the type of the delegate, which is when
+		/// the argument is a value of a delegate type (not of System.Delegate or object).
+		/// </summary>
+		[RuntimeIntrinsic(RuntimeIntrinsics.MarshalGetFunctionPointerForDelegate)]
+		public static extern IntPtr GetFunctionPointerForDelegate(Delegate d);
+
+		/// <summary>
+		/// A delegate that calls a native function. The code that converts the arguments is generated by the
+		/// compiler for the type argument. Deviation from .NET: every call returns a new delegate.
+		/// </summary>
+		[RuntimeIntrinsic(RuntimeIntrinsics.MarshalGetDelegateForFunctionPointer)]
+		public static extern TDelegate GetDelegateForFunctionPointer<TDelegate>(IntPtr ptr);
+
+		/// <summary>
+		/// A delegate of the given type that calls a native function.
+		/// Deviation from .NET: the code that converts the arguments is generated when the program is compiled.
+		/// Where the argument is typeof(X) the compiler uses the code of X directly. Otherwise the type is
+		/// looked up when the program runs, among the delegate types that appear as typeof(X) somewhere in the
+		/// program; for any other type (one that only exists as the type of an object, or whose signature cannot
+		/// be converted) this throws NotSupportedException.
+		/// </summary>
+		[RuntimeIntrinsic(RuntimeIntrinsics.MarshalGetDelegateForFunctionPointer)]
+		public static Delegate GetDelegateForFunctionPointer(IntPtr ptr, Type t)
+		{
+			if (ptr == 0) throw new ArgumentNullException("ptr");
+			if (t == null) throw new ArgumentNullException("t");
+
+			void* factory = ReflectionNative.DelegateFactory(t._handle);
+			if (factory == null)
+			{
+				if (!typeof(Delegate).IsAssignableFrom(t) || t == typeof(Delegate) || t == typeof(MulticastDelegate))
+				{
+					throw new ArgumentException("Type must derive from Delegate.", "t");
+				}
+				throw new NotSupportedException("Marshal.GetDelegateForFunctionPointer: '" + t.FullName
+					+ "' is not a delegate type the program names with typeof, or its signature cannot be converted for native code.");
+			}
+			return ((delegate*<IntPtr, Delegate>)factory)(ptr);
+		}
+
+		// ---- COM: the three functions every interface starts with ----
+		// A COM interface pointer is the address of a pointer to a table of functions; the first three are
+		// QueryInterface, AddRef and Release of IUnknown.
+
+		/// <summary>IUnknown::AddRef. Returns the new reference count.</summary>
+		public static int AddRef(IntPtr pUnk)
+		{
+			if (pUnk == 0) throw new ArgumentNullException("pUnk");
+			return (int)((delegate* unmanaged[Stdcall]<IntPtr, uint>)(*(void***)pUnk)[1])(pUnk);
+		}
+
+		/// <summary>IUnknown::Release. Returns the new reference count.</summary>
+		public static int Release(IntPtr pUnk)
+		{
+			if (pUnk == 0) throw new ArgumentNullException("pUnk");
+			return (int)((delegate* unmanaged[Stdcall]<IntPtr, uint>)(*(void***)pUnk)[2])(pUnk);
+		}
+
+		/// <summary>IUnknown::QueryInterface. Returns the HRESULT.</summary>
+		public static int QueryInterface(IntPtr pUnk, in Guid iid, out IntPtr ppv)
+		{
+			if (pUnk == 0) throw new ArgumentNullException("pUnk");
+			fixed (Guid* id = &iid)
+			fixed (IntPtr* result = &ppv)
+			{
+				return ((delegate* unmanaged[Stdcall]<IntPtr, Guid*, IntPtr*, int>)(*(void***)pUnk)[0])(pUnk, id, result);
+			}
+		}
+
+		#region Not implemented
+		// These members of .NET need more than the compiler provides so far:
+		//
+		//   OffsetOf(Type, string), OffsetOf<T>(string): need the names of fields
+		//   PtrToStructure(IntPtr, object), PtrToStructure<T>(IntPtr, T): copy into an existing object
+		//   GetExceptionForHR, ThrowExceptionForHR, GetHRForException: need Exception.HResult
+		#endregion
+	}
+}
