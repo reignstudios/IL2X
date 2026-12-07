@@ -1,3 +1,5 @@
+using System.Collections;
+using System.Collections.Generic;
 using System.Threading;
 
 namespace System.Net.Sockets
@@ -528,6 +530,108 @@ namespace System.Net.Sockets
 			return Poll(microseconds < 0 ? -1 : (int)microseconds, mode);
 		}
 
+		/// <summary>
+		/// Waits until at least one of the sockets is ready. Each list is replaced with the sockets that are
+		/// ready for that kind of event. <paramref name="microSeconds"/> is the time to wait (negative: no limit).
+		/// </summary>
+		public static void Select(IList? checkRead, IList? checkWrite, IList? checkError, int microSeconds)
+		{
+			int count = 0;
+			if (checkRead != null) count += checkRead.Count;
+			if (checkWrite != null) count += checkWrite.Count;
+			if (checkError != null) count += checkError.Count;
+			if (count == 0) throw new ArgumentNullException("checkRead");
+
+			nint* handles = stackalloc nint[count];
+			int* events = stackalloc int[count];
+			Socket?[] sockets = new Socket[count];
+			int index = 0;
+
+			if (checkRead != null)
+			{
+				for (int i = 0; i != checkRead.Count; ++i)
+				{
+					Socket? socket = checkRead[i] as Socket;
+					if (socket == null) throw new ArgumentException("The list may only contain Socket instances.");
+					handles[index] = socket.OpenHandle();
+					events[index] = 1;
+					sockets[index] = socket;
+					++index;
+				}
+			}
+			if (checkWrite != null)
+			{
+				for (int i = 0; i != checkWrite.Count; ++i)
+				{
+					Socket? socket = checkWrite[i] as Socket;
+					if (socket == null) throw new ArgumentException("The list may only contain Socket instances.");
+					handles[index] = socket.OpenHandle();
+					events[index] = 2;
+					sockets[index] = socket;
+					++index;
+				}
+			}
+			if (checkError != null)
+			{
+				for (int i = 0; i != checkError.Count; ++i)
+				{
+					Socket? socket = checkError[i] as Socket;
+					if (socket == null) throw new ArgumentException("The list may only contain Socket instances.");
+					handles[index] = socket.OpenHandle();
+					events[index] = 4;
+					sockets[index] = socket;
+					++index;
+				}
+			}
+
+			int milliseconds = microSeconds < 0 ? -1 : microSeconds / 1000;
+			int ready = 0;
+			int error = SocketNative.Select(handles, events, count, milliseconds, &ready);
+			if (error != 0) throw new SocketException(error);
+
+			List<Socket> readReady = new List<Socket>();
+			List<Socket> writeReady = new List<Socket>();
+			List<Socket> errorReady = new List<Socket>();
+			for (int i = 0; i != count; ++i)
+			{
+				int found = events[i];
+				if (found == 0) continue;
+				Socket socket = sockets[i]!;
+				if ((found & 1) != 0) readReady.Add(socket);
+				if ((found & 2) != 0) writeReady.Add(socket);
+				if ((found & 4) != 0) errorReady.Add(socket);
+			}
+
+			if (checkRead != null)
+			{
+				checkRead.Clear();
+				for (int i = 0; i != readReady.Count; ++i) checkRead.Add(readReady[i]);
+			}
+			if (checkWrite != null)
+			{
+				checkWrite.Clear();
+				for (int i = 0; i != writeReady.Count; ++i) checkWrite.Add(writeReady[i]);
+			}
+			if (checkError != null)
+			{
+				checkError.Clear();
+				for (int i = 0; i != errorReady.Count; ++i) checkError.Add(errorReady[i]);
+			}
+		}
+
+		/// <summary>
+		/// Low-level control of the socket. Deviation from .NET: only the Windows SIO_UDP_CONNRESET
+		/// request (-1744830452) is accepted (as a no-op); other codes throw <see cref="SocketException"/>.
+		/// </summary>
+		public int IOControl(int ioControlCode, byte[]? optionInValue, byte[]? optionOutValue)
+		{
+			_ = optionInValue;
+			_ = optionOutValue;
+			OpenHandle();
+			if (ioControlCode == -1744830452) return 0;
+			throw new SocketException(SocketError.InvalidArgument);
+		}
+
 		// ---- options ----
 
 		public void SetSocketOption(SocketOptionLevel optionLevel, SocketOptionName optionName, int optionValue)
@@ -618,6 +722,13 @@ namespace System.Net.Sockets
 		{
 			get => GetOption(SocketOptionLevel.Socket, SocketOptionName.Broadcast) != 0;
 			set => SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.Broadcast, value);
+		}
+
+		/// <summary>Deviation from .NET: stored only; the native runtime has no SO_DONTROUTE.</summary>
+		public bool DontRoute
+		{
+			get => false;
+			set { _ = value; }
 		}
 
 		/// <summary>Whether no other socket can be bound to the same port. An option of Windows; elsewhere a SocketException.</summary>

@@ -63,6 +63,17 @@ namespace System
 			if (obj == null) throw new ArgumentNullException("obj");
 		}
 
+		/// <summary>
+		/// An array of the given length. Deviation from .NET: the array is always zeroed; pinned is ignored.
+		/// </summary>
+		public static T[] AllocateUninitializedArray<T>(int length, bool pinned = false)
+		{
+			_ = pinned;
+			if (length < 0) throw new ArgumentOutOfRangeException("length");
+			if (length == 0) return Array.Empty<T>();
+			return new T[length];
+		}
+
 		[NativeExtern(NativeTarget.C, "il2x_gc_heap_size", Header = "il2x_gc.h")]
 		private static extern nuint HeapSize();
 	}

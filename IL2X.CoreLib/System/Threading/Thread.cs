@@ -13,6 +13,14 @@ namespace System.Threading
 	public delegate void ThreadStart();
 	public delegate void ParameterizedThreadStart(object? obj);
 
+	/// <summary>Kept for catch clauses of libraries; threads are never aborted in IL2X.</summary>
+	public class ThreadAbortException : SystemException
+	{
+		public ThreadAbortException() : base("Thread was being aborted.") { }
+		public ThreadAbortException(string? message) : base(message) { }
+		public ThreadAbortException(string? message, Exception? innerException) : base(message, innerException) { }
+	}
+
 	public class ThreadStateException : SystemException
 	{
 		public ThreadStateException() : base("Thread was in an invalid state for the operation being executed.") { }

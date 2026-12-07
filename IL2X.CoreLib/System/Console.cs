@@ -132,6 +132,15 @@ namespace System
 		public static void WriteLine(double value) => WriteLine(value.ToString());
 		public static void WriteLine(object? value) => WriteLine(value?.ToString());
 
+		public static void WriteLine(string format, object? arg0) => WriteLine(string.Format(format, arg0));
+		public static void WriteLine(string format, object? arg0, object? arg1) => WriteLine(string.Format(format, arg0, arg1));
+		public static void WriteLine(string format, object? arg0, object? arg1, object? arg2) => WriteLine(string.Format(format, arg0, arg1, arg2));
+		public static void WriteLine(string format, params object?[]? arg)
+		{
+			if (arg == null) WriteLine(format);
+			else WriteLine(string.Format(format, arg));
+		}
+
 		private sealed class ConsoleWriter : TextWriter
 		{
 			private readonly bool _error;

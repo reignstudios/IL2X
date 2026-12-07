@@ -82,6 +82,7 @@ namespace System.Net.Sockets
 	{
 		// SocketOptionLevel.Socket
 		ReuseAddress = 0x0004,
+		DontRoute = 0x0010,
 		KeepAlive = 0x0008,
 		Broadcast = 0x0020,
 		SendBuffer = 0x1001,

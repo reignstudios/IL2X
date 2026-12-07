@@ -3,12 +3,17 @@ using System.Net.Sockets;
 namespace System.Net
 {
 	/// <summary>
-	/// A network address. Deviation from .NET: there is no SocketAddress, so no Serialize and Create;
-	/// <see cref="IPEndPoint"/> is the only kind of end point sockets work with.
+	/// A network address. <see cref="IPEndPoint"/> is the only kind of end point sockets work with.
 	/// </summary>
 	public abstract class EndPoint
 	{
 		public virtual AddressFamily AddressFamily => throw new NotImplementedException();
+
+		/// <summary>The socket address of this end point.</summary>
+		public virtual SocketAddress Serialize() => throw new NotImplementedException();
+
+		/// <summary>An end point of the same kind for a serialized address.</summary>
+		public virtual EndPoint Create(SocketAddress socketAddress) => throw new NotImplementedException();
 	}
 
 	/// <summary>An address of the internet protocol with a port.</summary>
@@ -56,6 +61,21 @@ namespace System.Net
 				if (value < MinPort || value > MaxPort) throw new ArgumentOutOfRangeException("value");
 				_port = value;
 			}
+		}
+
+		public override SocketAddress Serialize()
+		{
+			var address = new SocketAddress(AddressFamily);
+			address.WritePort(_port);
+			if (AddressFamily == AddressFamily.InterNetwork) address.WriteIPv4(_address);
+			else address.WriteIPv6(_address);
+			return address;
+		}
+
+		public override EndPoint Create(SocketAddress socketAddress)
+		{
+			if (socketAddress == null) throw new ArgumentNullException("socketAddress");
+			return new IPEndPoint(socketAddress.ReadAddress(), socketAddress.ReadPort());
 		}
 
 		/// <summary>"address:port"; IPv6 addresses are put in square brackets.</summary>

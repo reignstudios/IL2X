@@ -298,6 +298,50 @@ namespace System.Net.Sockets
 			}
 		}
 
+		/// <summary>Receives a datagram and writes the remote address into <paramref name="socketAddress"/>.</summary>
+		public int ReceiveFrom(Span<byte> buffer, SocketFlags socketFlags, SocketAddress socketAddress)
+		{
+			if (socketAddress == null) throw new ArgumentNullException("socketAddress");
+			CheckFlags(socketFlags);
+			nint handle = OpenHandle();
+			if (!_isBound) throw new InvalidOperationException("You must call the Bind method before performing this operation.");
+
+			int received = 0;
+			SocketAddressNative remote = default;
+			fixed (byte* start = buffer)
+			{
+				int error = SocketNative.ReceiveFrom(handle, start, buffer.Length, &received, &remote);
+				while (error == (int)SocketError.WouldBlock && WaitsItself)
+				{
+					error = WaitUntilReady(handle, SelectMode.SelectRead, ReceiveTimeout);
+					if (error == 0) error = SocketNative.ReceiveFrom(handle, start, buffer.Length, &received, &remote);
+				}
+				if (error != 0) throw Failure(error);
+			}
+			socketAddress.CopyFromNative(remote);
+			return received;
+		}
+
+		public int SendTo(ReadOnlySpan<byte> buffer, SocketFlags socketFlags, SocketAddress socketAddress)
+		{
+			if (socketAddress == null) throw new ArgumentNullException("socketAddress");
+			CheckFlags(socketFlags);
+			nint handle = OpenHandle();
+			SocketAddressNative address = socketAddress.ToNative();
+			int sent = 0;
+			fixed (byte* start = buffer)
+			{
+				int error = SocketNative.SendTo(handle, start, buffer.Length, &address, &sent);
+				while (error == (int)SocketError.WouldBlock && WaitsItself)
+				{
+					error = WaitUntilReady(handle, SelectMode.SelectWrite, SendTimeout);
+					if (error == 0) error = SocketNative.SendTo(handle, start, buffer.Length, &address, &sent);
+				}
+				if (error != 0) throw Failure(error);
+			}
+			return sent;
+		}
+
 		// ---- asynchronous ----
 
 		/// <summary>A task for the number of bytes sent as one datagram to an address.</summary>
