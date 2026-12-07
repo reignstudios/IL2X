@@ -1,0 +1,36 @@
+-- defaults
+PortName=COM1
+BaudRate=9600
+DataBits=8
+Parity=None
+StopBits=One
+Handshake=None
+ReadTimeout=-1
+WriteTimeout=-1
+ReadBufferSize=4096
+WriteBufferSize=2048
+DtrEnable=False
+RtsEnable=False
+DiscardNull=False
+ParityReplace=63
+NewLine=\n
+IsOpen=False
+Encoding=us-ascii
+-- validation
+Baud0=ArgumentOutOfRangeException
+Data3=ArgumentOutOfRangeException
+Data9=ArgumentOutOfRangeException
+StopNone=ArgumentOutOfRangeException
+ReadTo=ArgumentOutOfRangeException
+EmptyName=ArgumentException
+NullName=ArgumentNullException
+BytesToReadClosed=InvalidOperationException
+BaseStreamClosed=InvalidOperationException
+WriteClosed=InvalidOperationException
+setWhileClosed BaudRate=115200 PortName=COM2
+-- port names
+GetPortNames ok=True allNonEmptyUnique=True
+-- open missing
+OpenBad=ArgumentException
+OpenCOM199=FileNotFoundException
+done
