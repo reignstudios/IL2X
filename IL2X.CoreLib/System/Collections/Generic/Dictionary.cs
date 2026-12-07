@@ -187,6 +187,25 @@ namespace System.Collections.Generic
 			return false;
 		}
 
+		/// <summary>
+		/// A reference to the value of the key. When the key was missing it is added with the default value
+		/// and <paramref name="exists"/> is false. Used by <see cref="System.Runtime.InteropServices.CollectionsMarshal"/>.
+		/// </summary>
+		internal ref TValue GetValueRefOrAddDefault(TKey key, out bool exists)
+		{
+			int index = FindEntry(key);
+			if (index >= 0)
+			{
+				exists = true;
+				return ref _entries![index].value;
+			}
+
+			exists = false;
+			TryInsert(key, default!, InsertionBehavior.None);
+			index = FindEntry(key);
+			return ref _entries![index].value;
+		}
+
 		public void Clear()
 		{
 			int count = _count;
