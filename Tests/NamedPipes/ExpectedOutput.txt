@@ -1,0 +1,15 @@
+-- round trip
+server created connected=False canRead=True canWrite=True canSeek=False
+client before connect connected=False canRead=True canWrite=True
+client connected=True canRead=True canWrite=True
+client received: hello-from-server
+server connected after wait=True
+server received: hello-from-client
+-- server writes first
+client received: ping
+server received: pong
+-- reconnect
+first: one
+disconnected connected=False
+second: two
+done
