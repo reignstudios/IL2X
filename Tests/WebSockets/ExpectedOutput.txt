@@ -1,0 +1,14 @@
+-- httplistener
+upgrade=True
+state=Open
+handshake=ok
+Text len=10 ok=True
+Binary len=5 ok=True
+fragment=frag-ment
+large len=71680 ok=True
+close=Closed status=NormalClosure
+-- minimal
+state=Open
+Text len=7 ok=True
+close=Closed
+done

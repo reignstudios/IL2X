@@ -17,16 +17,40 @@ namespace System.Net
 		/// <summary>The longest head (first line and headers) of a message that is taken.</summary>
 		private const int MaxHeadLength = 64 * 1024;
 
-		internal readonly Stream Stream;
+		internal Stream Stream;
 
 		private byte[] _buffer = new byte[4096];
 		private int _start;
 		private int _end;
+		private bool _detached;
 
 		internal HttpWire(Stream stream)
 		{
 			Stream = stream;
 		}
+
+		/// <summary>Bytes that were read past the HTTP head, for a protocol that continues on the same connection.</summary>
+		internal byte[] TakeLeftover()
+		{
+			int count = _end - _start;
+			if (count <= 0) return Array.Empty<byte>();
+			byte[] leftover = new byte[count];
+			Buffer.BlockCopy(_buffer, _start, leftover, 0, count);
+			_start = 0;
+			_end = 0;
+			return leftover;
+		}
+
+		/// <summary>Hands the stream to the caller; the wire must not be used afterwards.</summary>
+		internal Stream DetachStream()
+		{
+			_detached = true;
+			Stream stream = Stream;
+			Stream = Stream.Null;
+			return stream;
+		}
+
+		internal bool IsDetached => _detached;
 
 		/// <summary>The number of bytes that were read from the stream and not used yet.</summary>
 		internal int Buffered => _end - _start;

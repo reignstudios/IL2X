@@ -448,6 +448,11 @@ namespace Microsoft.AspNetCore.Builder
 		}
 
 		/// <summary>Everything a request passes: the routes, then the middleware, then the endpoint.</summary>
+		private bool PropertiesHasWebSockets()
+		{
+			return _middleware.Properties.ContainsKey("__WebSocketsEnabled");
+		}
+
 		private RequestDelegate BuildPipeline()
 		{
 			RequestDelegate middleware = _middleware.Build(Endpoint);
@@ -626,7 +631,9 @@ namespace Microsoft.AspNetCore.Builder
 			{
 				var context = new DefaultHttpContext();
 				Fill(context, request.Request);
+				context.ListenerContext = request;
 				context.RequestAborted = stopping;
+				if (PropertiesHasWebSockets()) context.WebSocketsEnabled = true;
 
 				scope = _services.CreateScope();
 				context.RequestServices = scope.ServiceProvider;
@@ -640,11 +647,18 @@ namespace Microsoft.AspNetCore.Builder
 					_loggerFactory.CreateLogger("Microsoft.AspNetCore.Server").LogError(13, error, "An unhandled exception was thrown by the application.");
 
 					// like ASP.NET Core: what the application did to the response before it failed is not sent
-					context.DefaultResponse.Reset();
-					context.Response.StatusCode = 500;
+					if (!context.WebSocketAccepted)
+					{
+						context.DefaultResponse.Reset();
+						context.Response.StatusCode = 500;
+					}
 				}
 
-				if (context.Aborted) request.Response.Abort();
+				if (context.WebSocketAccepted)
+				{
+					// the connection belongs to the WebSocket now
+				}
+				else if (context.Aborted) request.Response.Abort();
 				else await SendAsync(context, request.Response).ConfigureAwait(false);
 			}
 			catch (Exception)

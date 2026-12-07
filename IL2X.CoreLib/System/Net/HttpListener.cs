@@ -17,8 +17,8 @@ using System.Threading.Tasks;
 //
 // Deviations from .NET:
 // - HTTP/1.1 and HTTP/1.0 only, no HTTPS (a prefix with https is refused), no authentication, no client
-//   certificates, no WebSockets, no cookies collection, no BeginGetContext/EndGetContext and no timeout
-//   manager.
+//   certificates, no cookies collection, no BeginGetContext/EndGetContext and no timeout manager.
+//   WebSockets are supported through HttpListenerContext.AcceptWebSocketAsync (RFC 6455, no wss).
 // - The host of a prefix says which addresses of the machine are listened on: "+", "*" and names stand for
 //   all of them, "localhost" for the loopback addresses, an address for itself. The Host header of a request
 //   is not compared with the prefixes; the port and the path are.
@@ -550,6 +550,7 @@ namespace System.Net
 
 		private readonly Socket _socket;
 		private int _closed;
+		private int _hijacked;
 
 		internal HttpListenerConnection(HttpListener listener, Socket socket)
 		{
@@ -578,10 +579,21 @@ namespace System.Net
 
 		internal bool IsClosed => _closed != 0;
 
+		internal bool IsHijacked => _hijacked != 0;
+
+		/// <summary>The connection is taken by a WebSocket: the stream is no longer closed with the listener.</summary>
+		internal Stream HijackStream(out byte[] leftover)
+		{
+			if (Interlocked.Exchange(ref _hijacked, 1) != 0) throw new InvalidOperationException("The connection has already been upgraded.");
+			leftover = Wire.TakeLeftover();
+			return Wire.DetachStream();
+		}
+
 		internal void Close()
 		{
 			if (Interlocked.Exchange(ref _closed, 1) != 0) return;
 			Listener.Forget(this);
+			if (_hijacked != 0) return;
 			try
 			{
 				Wire.Stream.Dispose();

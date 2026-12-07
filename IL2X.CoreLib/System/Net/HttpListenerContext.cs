@@ -1,6 +1,7 @@
 using System.Collections.Specialized;
 using System.IO;
 using System.Net.Sockets;
+using System.Net.WebSockets;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
@@ -12,14 +13,96 @@ namespace System.Net
 	/// <summary>A request an <see cref="HttpListener"/> received, and the response to it.</summary>
 	public sealed class HttpListenerContext
 	{
+		private readonly HttpListenerConnection _connection;
+
 		internal HttpListenerContext(HttpListenerConnection connection, HttpListenerRequest request)
 		{
+			_connection = connection;
 			Request = request;
 			Response = new HttpListenerResponse(connection, request);
 		}
 
 		public HttpListenerRequest Request { get; }
 		public HttpListenerResponse Response { get; }
+
+		/// <summary>
+		/// Accepts a WebSocket upgrade: sends 101 Switching Protocols and returns a WebSocket on the same
+		/// connection. The response must not have been started. Deviation from .NET: no wss, no extensions.
+		/// </summary>
+		public Task<HttpListenerWebSocketContext> AcceptWebSocketAsync(string? subProtocol)
+		{
+			return AcceptWebSocketAsync(subProtocol, keepAliveInterval: Timeout.InfiniteTimeSpan);
+		}
+
+		public async Task<HttpListenerWebSocketContext> AcceptWebSocketAsync(string? subProtocol, TimeSpan keepAliveInterval)
+		{
+			_ = keepAliveInterval;
+			if (!Request.IsWebSocketRequest)
+			{
+				throw new InvalidOperationException("The request is not a valid WebSocket upgrade request.");
+			}
+			if (Response.HeadSent || Response.Completion.Task.IsCompleted)
+			{
+				throw new InvalidOperationException("The response has already been started.");
+			}
+
+			string? key = Request.Headers.Get("Sec-WebSocket-Key");
+			if (string.IsNullOrEmpty(key)) throw new WebSocketException(WebSocketError.HeaderError, "Sec-WebSocket-Key is missing.");
+
+			string? requested = Request.Headers.Get("Sec-WebSocket-Protocol");
+			string? chosen = null;
+			if (!string.IsNullOrEmpty(subProtocol))
+			{
+				chosen = subProtocol;
+			}
+			else if (!string.IsNullOrEmpty(requested))
+			{
+				// take the first offered protocol when the program does not choose one
+				int comma = requested!.IndexOf(',');
+				chosen = (comma < 0 ? requested : requested.Substring(0, comma)).Trim();
+				if (chosen.Length == 0) chosen = null;
+			}
+
+			string accept = ManagedWebSocket.ComputeAccept(key!);
+			var head = new StringBuilder(256);
+			head.Append("HTTP/1.1 101 Switching Protocols\r\n");
+			head.Append("Upgrade: websocket\r\n");
+			head.Append("Connection: Upgrade\r\n");
+			head.Append("Sec-WebSocket-Accept: ").Append(accept).Append("\r\n");
+			if (!string.IsNullOrEmpty(chosen)) head.Append("Sec-WebSocket-Protocol: ").Append(chosen).Append("\r\n");
+			head.Append("\r\n");
+
+			byte[] bytes = Encoding.ASCII.GetBytes(head.ToString());
+			await _connection.Wire.Stream.WriteAsync(bytes, 0, bytes.Length).ConfigureAwait(false);
+
+			Stream stream = _connection.HijackStream(out byte[] leftover);
+			Response.FinishUpgrade();
+
+			var webSocket = new ManagedWebSocket(stream, isServer: true, leftover, chosen, ownsStream: true);
+			return new HttpListenerWebSocketContext(webSocket, Request, chosen);
+		}
+	}
+
+	/// <summary>What <see cref="HttpListenerContext.AcceptWebSocketAsync"/> returns.</summary>
+	public sealed class HttpListenerWebSocketContext
+	{
+		internal HttpListenerWebSocketContext(WebSocket webSocket, HttpListenerRequest request, string? secWebSocketProtocol)
+		{
+			WebSocket = webSocket;
+			Request = request;
+			SecWebSocketProtocol = secWebSocketProtocol ?? string.Empty;
+		}
+
+		public WebSocket WebSocket { get; }
+		public string SecWebSocketProtocol { get; }
+		public string SecWebSocketKey => Request.Headers.Get("Sec-WebSocket-Key") ?? string.Empty;
+		public string SecWebSocketVersion => Request.Headers.Get("Sec-WebSocket-Version") ?? string.Empty;
+		public System.Collections.Specialized.NameValueCollection Headers => Request.Headers;
+		public Uri? RequestUri => Request.Url;
+		public bool IsLocal => Request.IsLocal;
+		public string UserAgent => Request.UserAgent ?? string.Empty;
+
+		private HttpListenerRequest Request { get; }
 	}
 
 	/// <summary>A request of a client.</summary>
@@ -88,7 +171,22 @@ namespace System.Net
 
 		public bool IsSecureConnection => false;
 		public bool IsAuthenticated => false;
-		public bool IsWebSocketRequest => false;
+
+		/// <summary>Whether the request asks to upgrade to a WebSocket (RFC 6455).</summary>
+		public bool IsWebSocketRequest
+		{
+			get
+			{
+				if (!string.Equals(HttpMethod, "GET", StringComparison.OrdinalIgnoreCase)) return false;
+				if (ProtocolVersion < HttpVersion.Version11) return false;
+				if (!HttpWire.HasToken(_headers.Get("Connection"), "Upgrade")) return false;
+				string? upgrade = _headers.Get("Upgrade");
+				if (upgrade == null || upgrade.IndexOf("websocket", StringComparison.OrdinalIgnoreCase) < 0) return false;
+				if (string.IsNullOrEmpty(_headers.Get("Sec-WebSocket-Key"))) return false;
+				string? version = _headers.Get("Sec-WebSocket-Version");
+				return version != null && version.Trim() == "13";
+			}
+		}
 
 		public Uri? UrlReferrer
 		{
@@ -505,6 +603,16 @@ namespace System.Net
 			_closed = true;
 			Completion.TrySetResult(reuse);
 		}
+
+		/// <summary>The connection was upgraded to a WebSocket: the HTTP response is done without closing the stream.</summary>
+		internal void FinishUpgrade()
+		{
+			_closed = true;
+			_headSent = true;
+			Completion.TrySetResult(false);
+		}
+
+		internal bool CompletionCompleted => Completion.Task.IsCompleted;
 	}
 
 	/// <summary>The body of a response, to write to.</summary>

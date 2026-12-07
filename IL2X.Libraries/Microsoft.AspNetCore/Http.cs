@@ -23,7 +23,7 @@ using Microsoft.Extensions.Primitives;
 //   then (no streaming, no trailers): HttpResponse.HasStarted is false as long as the application runs, and
 //   headers can be changed after the body was written.
 // - There are no features (HttpContext.Features), no cookies, no forms and uploaded files, no sessions and
-//   no WebSockets.
+//   WebSockets: UseWebSockets + context.WebSockets.AcceptWebSocketAsync (see WebSockets.cs).
 // - JSON is read and written with the metadata of a JsonSerializerContext (there is no reflection): the
 //   options of the application (ConfigureHttpJsonOptions) need a context that knows the types of the
 //   program in their TypeInfoResolverChain.
@@ -730,6 +730,9 @@ namespace Microsoft.AspNetCore.Http
 
 		public abstract string TraceIdentifier { get; set; }
 
+		/// <summary>WebSocket upgrades of the request.</summary>
+		public abstract WebSocketManager WebSockets { get; }
+
 		public abstract void Abort();
 	}
 
@@ -956,6 +959,13 @@ namespace Microsoft.AspNetCore.Http
 		/// <summary>What the authentication of the application found out about the request (an AuthenticateResult).</summary>
 		internal object? Authentication;
 
+		/// <summary>The HttpListenerContext of the request; set by the host so WebSockets can upgrade.</summary>
+		internal System.Net.HttpListenerContext? ListenerContext;
+
+		internal WebSocketManager? _webSocketManager;
+		internal bool WebSocketsEnabled;
+		internal bool WebSocketAccepted;
+
 		public override HttpRequest Request => _request;
 		public override HttpResponse Response => _response;
 		public override ConnectionInfo Connection => _connection;
@@ -986,6 +996,15 @@ namespace Microsoft.AspNetCore.Http
 		{
 			get => _services ?? EmptyServices.Instance;
 			set => _services = value;
+		}
+
+		public override WebSocketManager WebSockets
+		{
+			get
+			{
+				if (_webSocketManager == null) _webSocketManager = new WebSocketManager(this);
+				return _webSocketManager;
+			}
 		}
 
 		public override void Abort()
