@@ -10,4 +10,6 @@ Scratch, capture, and bring-up artifacts for hosted C targets (WASM, asm.js, NaC
 
 **Do not** write new scratch or suite Tee-Object logs into the repo root — put them under `Tests_Hosted/logs` or `Tests_Hosted/scratch`.
 
+Run one compiler suite at a time (shared `Tests/out` layout); see `AGENTS.md` Testing Requirements.
+
 Canonical per-test expected output files remain in `Tests/<Name>/ExpectedOutput*.txt`.

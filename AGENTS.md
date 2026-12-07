@@ -94,6 +94,9 @@ You are working on **IL2X**, an ahead-of-time compiler that takes .NET IL and em
 - IL2X.CLI must include console application tests.
 - Tests must return expected results to validate core emitter behavior.
 - Tests should cover fundamental language features after IL optimization and emission.
+- Run **one compiler's test suite at a time**. Suites for different compilers (clang, MSVC, clang-jit, wasm, asmjs, nacl) share `Tests/out/<Test>/<gc>-<layout>`, so parallel runs cause false failures.
+- Scratch files, suite logs, and other test by-products for the hosted targets go under `Tests_Hosted`, never the repo root.
+- WASM is tested with Node only; there are no Edge-specific WASM tests.
 
 ## Coding Guidelines
 
