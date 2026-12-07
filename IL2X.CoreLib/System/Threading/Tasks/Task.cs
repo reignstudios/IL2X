@@ -84,6 +84,12 @@ namespace System.Threading.Tasks
 	/// </summary>
 	public partial class Task : IDisposable, IThreadPoolWorkItem
 	{
+		/// <summary>
+		/// The result of a task that has run to its end, for code that has a task of a type it does not know
+		/// (a handler of a web request that is called by its description); null for a task without a result.
+		/// </summary>
+		internal virtual object? ResultAsObject => null;
+
 		// what _continuations holds once the task has completed and its continuations have been taken
 		private static readonly object s_completedMark = new object();
 
@@ -956,6 +962,8 @@ namespace System.Threading.Tasks
 
 		/// <summary>The result of a task that is known to have run to its end.</summary>
 		internal TResult ResultOnSuccess => _result!;
+
+		internal override object? ResultAsObject => _result;
 
 		/// <summary>
 		/// Has the action run on the thread pool once this task has completed, however it ended. Returns the

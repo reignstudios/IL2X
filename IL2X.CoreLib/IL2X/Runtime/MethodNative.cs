@@ -1,0 +1,63 @@
+using System;
+
+namespace IL2X.Runtime
+{
+	/// <summary>
+	/// Functions of il2x_method.h: the table of the methods delegates are made of, which System.Delegate.Method
+	/// and DynamicInvoke are built on. Only a program that calls <see cref="Find"/> carries the table (the
+	/// compiler looks for calls of that method); methods are named by their index in it.
+	/// </summary>
+	internal static unsafe class MethodNative
+	{
+		// the IL2X_METHOD flags of il2x_method.h
+		internal const uint FlagStatic = 0x1;
+		internal const uint FlagPublic = 0x2;
+
+		// the IL2X_PARAMETER flags of il2x_method.h
+		internal const uint ParameterHasDefault = 0x1;
+		internal const uint ParameterOptional = 0x2;
+		internal const uint ParameterNullable = 0x4;
+		internal const uint ParameterNotNull = 0x8;
+
+		/// <summary>The index of the method a delegate with this function is made of, or -1 when the method is not described.</summary>
+		[NativeExtern(NativeTarget.C, "il2x_method_find", Header = "il2x_method.h")]
+		internal static extern int Find(delegate*<void> function);
+
+		/// <summary>The name as UTF-8; null when names are stripped.</summary>
+		[NativeExtern(NativeTarget.C, "il2x_method_name", Header = "il2x_method.h")]
+		internal static extern byte* Name(int index);
+
+		[NativeExtern(NativeTarget.C, "il2x_method_declaring_type", Header = "il2x_method.h")]
+		internal static extern void* DeclaringType(int index);
+
+		[NativeExtern(NativeTarget.C, "il2x_method_return_type", Header = "il2x_method.h")]
+		internal static extern void* ReturnType(int index);
+
+		[NativeExtern(NativeTarget.C, "il2x_method_flags", Header = "il2x_method.h")]
+		internal static extern uint Flags(int index);
+
+		[NativeExtern(NativeTarget.C, "il2x_method_parameter_count", Header = "il2x_method.h")]
+		internal static extern int ParameterCount(int index);
+
+		[NativeExtern(NativeTarget.C, "il2x_method_parameter_type", Header = "il2x_method.h")]
+		internal static extern void* ParameterType(int index, int parameter);
+
+		/// <summary>The name as UTF-8; null when names are stripped.</summary>
+		[NativeExtern(NativeTarget.C, "il2x_method_parameter_name", Header = "il2x_method.h")]
+		internal static extern byte* ParameterName(int index, int parameter);
+
+		[NativeExtern(NativeTarget.C, "il2x_method_parameter_flags", Header = "il2x_method.h")]
+		internal static extern uint ParameterFlags(int index, int parameter);
+
+		/// <summary>The generated function that calls the method with objects as arguments.</summary>
+		[NativeExtern(NativeTarget.C, "il2x_method_invoker", Header = "il2x_method.h")]
+		internal static extern delegate*<object?, object?[], object?> Invoker(int index);
+
+		/// <summary>
+		/// The generated function that creates the attributes of the method, the attributes of each parameter
+		/// and the default values of the parameters; null when there are none.
+		/// </summary>
+		[NativeExtern(NativeTarget.C, "il2x_method_details", Header = "il2x_method.h")]
+		internal static extern delegate*<object?[]?[]> Details(int index);
+	}
+}

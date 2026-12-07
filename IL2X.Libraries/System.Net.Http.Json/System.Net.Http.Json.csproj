@@ -1,0 +1,8 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- JSON over HTTP: the extension methods of HttpClient and HttpContent, and JsonContent (see HttpJson.cs). -->
+  <ItemGroup>
+    <ProjectReference Include="..\System.Text.Json\System.Text.Json.csproj" />
+  </ItemGroup>
+
+</Project>

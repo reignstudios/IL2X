@@ -141,6 +141,7 @@ public sealed class Compiler
 
 		var loader = new AssemblyLoader(coreLibPath);
 		loaders.Add(loader);
+		loader.AddLibraryDirectory(Path.Combine(AppContext.BaseDirectory, AssemblyLoader.LibraryDirectoryName));
 		loader.AddRuntimeAssemblyNames(program.RuntimeAssemblies);
 		if (program.Bundle != null) loader.SetBundle(program.Bundle, inputDirectory);
 		loader.AddSearchDirectory(inputDirectory);

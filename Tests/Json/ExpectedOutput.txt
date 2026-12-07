@@ -1,0 +1,175 @@
+-- writer
+depth 0, pending True, committed 0
+pending 0, committed True
+{"text":"plain","escaped":"quote \u0022 backslash \\ tab \t newline \n \u003Ctag\u003E \u0026 \u0027apos\u0027 \u002B caf\u00E9 \u20AC \uD83D\uDE00 \u0001","int":-42,"long":-9223372036854775808,"ulong":18446744073709551615,"double":1.5,"small":0.1,"large":1E+20,"float":2.25,"yes":true,"no":false,"nothing":null,"null string":null,"bytes":"AQID/v8=","utc":"2024-05-17T08:30:00Z","unspecified":"2024-05-17T08:30:00.25","date":"2024-12-31T00:00:00","offset":"2024-05-17T08:30:00+02:00","guid":"01234567-89ab-cdef-0123-456789abcdef","array":[1,"two",{},[],null],"raw":{"a": [1, 2]},"encoded name \u003C\u003E":{}}
+{
+  "relaxed": "quote \" <tag> & 'apos' + caf{00E9} {20AC} \u0001",
+  "empty": [],
+  "none": {},
+  "list": [
+    1,
+    {
+      "deep": true
+    }
+  ]
+}
+[
+<tab>[
+<tab><tab>1
+<tab>]
+]
+value in object: InvalidOperationException
+two roots: InvalidOperationException
+wrong end: InvalidOperationException
+NaN: ArgumentException
+bad raw: JsonException
+a\u0022b\u003Cc
+urlValue firstName id
+first_name2_url_value FIRST_NAME xml-http-request IO-STREAM
+-- reader
+StartObject@0 PropertyName(a)@1 Number(1)@1 PropertyName(b)@1 StartArray@1 True@2 False@2 Null@2 String(x{0009}yA{D83D}{DE00})@2 EndArray@1 PropertyName(c)@1 StartObject@1 PropertyName(d)@2 Number(-1.5e3)@2 EndObject@1 EndObject@0 | consumed 80
+StartArray@0 EndArray@0 | consumed 7
+Number(42)@0 | consumed 2
+String(only)@0 | consumed 6
+StartArray@0 Number(1)@1 Number(2)@1 EndArray@0 | consumed 26
+StartArray@0 Number(1)@1 Comment( inner )@1 Number(2)@1 EndArray@0 Comment( tail)@0 | consumed 26
+StartArray@0 Number(1)@1 Number(2)@1 EndArray@0 | consumed 7
+StartObject@0 PropertyName(a)@1 Number(1)@1 EndObject@0 | consumed 9
+StartArray@0 StartArray@1 ! The maximum configured depth of 2 has been exceeded. Cannot read next JSON array. LineNumber: 0 | BytePositionInLine: 2.
+! The input does not contain any JSON tokens. Expected the input to start with a valid JSON token, when isFinalBlock is true. LineNumber: 0 | BytePositionInLine: 0.
+StartArray@0 Number(1)@1 Number(2)@1 ! The JSON array contains a trailing comma at the end which is not supported in this mode. Change the reader options. LineNumber: 0 | BytePositionInLine: 6.
+StartObject@0 PropertyName(a)@1 Number(1)@1 ! The JSON object contains a trailing comma at the end which is not supported in this mode. Change the reader options. LineNumber: 0 | BytePositionInLine: 8.
+StartObject@0 ! '1' is invalid after a property name. Expected a ':'. LineNumber: 0 | BytePositionInLine: 5.
+StartObject@0 ! 'a' is an invalid start of a property name. Expected a '"'. LineNumber: 0 | BytePositionInLine: 1.
+StartArray@0 Number(1)@1 ! '2' is invalid after a value. Expected either ',', '}', or ']'. LineNumber: 0 | BytePositionInLine: 3.
+StartArray@0 ! Invalid leading zero before '1'. LineNumber: 0 | BytePositionInLine: 2.
+StartArray@0 ! ']' is invalid within a number, immediately after a decimal point ('.'). Expected a digit ('0'-'9'). LineNumber: 0 | BytePositionInLine: 3.
+StartArray@0 ! ']' is invalid within a number, immediately after a sign character ('+' or '-'). Expected a digit ('0'-'9'). LineNumber: 0 | BytePositionInLine: 2.
+StartArray@0 ! 'tru]' is an invalid JSON literal. Expected the literal 'true'. LineNumber: 0 | BytePositionInLine: 4.
+StartArray@0 ! 'nul' is an invalid JSON literal. Expected the literal 'null'. LineNumber: 0 | BytePositionInLine: 4.
+! Expected end of string, but instead reached end of data. LineNumber: 0 | BytePositionInLine: 5.
+! 'q' is an invalid escapable character within a JSON string. The string should be correctly escaped. LineNumber: 0 | BytePositionInLine: 6.
+! '0x0A' is invalid within a JSON string. The string should be correctly escaped. LineNumber: 0 | BytePositionInLine: 5.
+StartObject@0 PropertyName(a)@1 Number(1)@1 EndObject@0 ! '2' is invalid after a single JSON value. Expected end of data. LineNumber: 0 | BytePositionInLine: 9.
+StartArray@0 Number(1)@1 ! '2' is an invalid end of a number. Expected a delimiter. LineNumber: 0 | BytePositionInLine: 5.
+StartObject@0 PropertyName(a)@1 ! Expected depth to be zero at the end of the JSON payload. There is an open JSON object or array that should be closed. LineNumber: 0 | BytePositionInLine: 5.
+StartArray@0 Number(1)@1 EndArray@0 ! '/' is invalid after a single JSON value. Expected end of data. LineNumber: 0 | BytePositionInLine: 4.
+StartObject@0 PropertyName(a)@1 Number(1)@1 PropertyName(b)@1 ! '?' is an invalid start of a value. LineNumber: 2 | BytePositionInLine: 7.
+! ']' is an invalid start of a value. LineNumber: 0 | BytePositionInLine: 0.
+True False
+EndObject 1
+False 12345678901 12345678901
+2.5 2.5 False
+text False False
+01234567-89ab-cdef-0123-456789abcdef
+638515314000000000 Utc
+1,2,3
+False 100
+Cannot get the value of a token type 'Number' as a string.
+True
+StartArray String | Number StartObject PropertyName True EndObject EndArray |
+-- document
+Object 7
+caf{00E9} "caf\u00E9" True
+4 1 2.5 -300 18446744073709551615
+False False -3e2 [1, 2.5, -3e2, 18446744073709551615]
+Number:1 Number:2.5 Number:-3e2 Number:18446744073709551615 
+t=True/True/true f=False/False/false z=Null//null 
+True 2 False 0 [] True
+{"t": true, "f": false, "z": null}
+name,n,o,dup,dup,e,s
+missing property: KeyNotFoundException
+wrong kind: InvalidOperationException
+index: IndexOutOfRangeException
+format: FormatException
+parse: JsonException
+comments: JsonException
+2 [1, /* c */ 2,]
+False Undefined
+{
+  "name": "caf\u00E9",
+  "n": [
+    1,
+    2.5,
+    -3e2,
+    18446744073709551615
+  ],
+  "o": {
+    "t": true,
+    "f": false,
+    "z": null
+  },
+  "dup": 1,
+  "dup": 2,
+  "e": [],
+  "s": ""
+}
+String text
+True
+-- serializer
+{"name":"Ada \u003CLovelace\u003E","age":36,"score":91.5,"mail":"ada@example.org","priority":2,"tags":["math","engine"],"counts":{"notes":7,"Papers":1},"todos":[{"id":1,"title":"Write","done":true,"due":null},{"id":2,"title":"Publish","done":false,"due":"1843-09-01T00:00:00Z"}],"friend":{"name":"Charles","age":0,"score":null,"mail":null,"priority":0,"tags":[],"counts":{"myKey":1},"todos":null,"friend":null,"key":"00000000-0000-0000-0000-000000000000","twice":0,"included":0},"key":"01234567-89ab-cdef-0123-456789abcdef","twice":72,"included":9}
+Ada <Lovelace> 36 91.5 ada@example.org hidden High math+engine 7 2 Todo { Id = 1, Title = Write, Done = True, Due =  } Publish/581488416000000000/Utc Charles True 0 9 01234567-89ab-cdef-0123-456789abcdef
+True
+{
+  "name": "Charles",
+  "age": 0,
+  "priority": "Low",
+  "tags": [],
+  "counts": {
+    "MY_KEY": 1
+  },
+  "key": "00000000-0000-0000-0000-000000000000",
+  "twice": 0,
+  "included": 0
+}
+"Read, Admin" 64 Read, Write Admin
+Upper 41 Normal
+[{"id":1,"title":"a","done":false,"due":null},{"id":2,"title":"b","done":true,"due":"2024-05-17T00:00:00"}]
+2 Todo { Id = 1, Title = a, Done = False, Due =  } b/638515008000000000/Unspecified
+Todo { Id = 0, Title = , Done = False, Due =  } | Todo { Id = 3, Title = partial, Done = False, Due =  }
+3,4 {"x":3,"y":4}
+Grace 100 vip {"owner":"Grace","balance":100,"note":"vip"}
+{"text":"t","number":1.5,"flag":true,"point":{"x":1,"y":2},"nothing":null,"list":[{"id":7,"title":"x","done":true,"due":null}]}
+text:JsonElement/String number:JsonElement/Number flag:JsonElement/True point:JsonElement/Object nothing:null list:JsonElement/Array
+{"Second":"b","Third":"c","Quoted":"12","Level":"Normal","Access":3,"Duration":"1.02:03:04.0050000","When":"2024-05-17T08:30:00.123-02:30","Data":"AQID","Letter":"x","Anything":{"Id":5,"Title":"boxed","Done":true,"Due":null},"Raw":[1,{"k":null}],"Link":"https://example.org/a b?q=1","Heat":"21.5C","First":"a"}
+12 Normal Read, Write 1.02:03:04.0050000 638515314001230000/-02:30:00 3 x JsonElement 2 https://example.org/a b?q=1 21.5
+7 High m 3 True 233 a
+element that is no value: InvalidOperationException
+{"Second":"b","Third":"c","Maybe":"m","Count":3,"Quoted":"7","Level":"High","Access":0,"Duration":"00:00:00","When":"0001-01-01T00:00:00+00:00","Data":null,"Letter":"\u00E9","Anything":null,"Raw":7,"Link":null,"Heat":null,"First":"a"}
+{"Named":{"a":{"X":1,"Y":0}},"ById":{"7":"seven","-1":"minus"},"ByPriority":{"High":true},"Numbers":[1,2,3],"Words":["x","y"],"Set":[5],"Queue":[1,2],"Grid":[[1,2],[],[3]],"Maybe":[{"X":0,"Y":2},null],"Origin":{"X":-1,"Y":-2}}
+True
+1 seven True 3 3 2 True 1 True
+{"Value":3} serializing serialized 
+deserializing deserialized(8) 
+{"Id":1,"Title":"by type","Done":false,"Due":null}
+{"Id":2,"Title":"by options","Done":false,"Due":null}
+{"Id":3,"Title":"as object","Done":false,"Due":null}
+Todo { Id = 4, Title = generic, Done = True, Due =  }
+Todo { Id = 5, Title = typeof, Done = True, Due =  }
+[1,2,3] true "s\u0022q" 0.30000000000000004 2 True
+element Todo { Id = 6, Title = element, Done = True, Due =  }
+Todo { Id = 1, Title = r1, Done = False, Due =  } EndObject Todo { Id = 2, Title = r2, Done = True, Due =  } EndObject
+{"todo":{"Id":7,"Title":"writer","Done":false,"Due":null}}
+wrong type: JsonException: The JSON value could not be converted to System.Int32. Path: $.age | LineNumber: 0 | BytePositionInLine: 74. [$.age]
+nested: JsonException: The JSON value could not be converted to System.Int32. Path: $.todos[1].id | LineNumber: 1 | BytePositionInLine: 36. [$.todos[1].id]
+dictionary: JsonException: The JSON value could not be converted to System.Int32. Path: $.counts.c | LineNumber: 0 | BytePositionInLine: 80. [$.counts.c]
+required: JsonException: JSON deserialization for type 'Person' was missing required properties including: 'key'. [$]
+not an object: JsonException: The JSON value could not be converted to Person. Path: $ | LineNumber: 0 | BytePositionInLine: 1. [$]
+syntax: JsonException: '}' is an invalid start of a value. Path: $.age | LineNumber: 0 | BytePositionInLine: 21. [$.age]
+trailing: JsonException: 'x' is invalid after a single JSON value. Expected end of data. Path: $ | LineNumber: 0 | BytePositionInLine: 9. [$]
+empty: JsonException: The input does not contain any JSON tokens. Expected the input to start with a valid JSON token, when isFinalBlock is true. Path: $ | LineNumber: 0 | BytePositionInLine: 0. [$]
+null struct: JsonException: The JSON value could not be converted to Point. Path: $ | LineNumber: 0 | BytePositionInLine: 4. [$]
+enum text: JsonException: The JSON value could not be converted to Priority. Path: $.priority | LineNumber: 0 | BytePositionInLine: 67. [$.priority]
+enum name: JsonException: The JSON value could not be converted to Access. Path: $ | LineNumber: 0 | BytePositionInLine: 9. [$]
+guid: JsonException: The JSON value could not be converted to System.Guid. Path: $.key | LineNumber: 0 | BytePositionInLine: 14. [$.key]
+converter: JsonException: A temperature ends with C. [$.Heat]
+overflow: JsonException: The JSON value could not be converted to System.Int32. Path: $.x | LineNumber: 0 | BytePositionInLine: 16. [$.x]
+fraction: JsonException: The JSON value could not be converted to System.Int32. Path: $.x | LineNumber: 0 | BytePositionInLine: 9. [$.x]
+char: JsonException: The JSON value could not be converted to System.Char. Path: $.Letter | LineNumber: 0 | BytePositionInLine: 15. [$.Letter]
+no metadata: InvalidOperationException
+cycle: JsonException
+-- streams
+[{"id":1,"title":"async","done":true,"due":null}]
+1 Todo { Id = 1, Title = async, Done = True, Due =  }
+1
+{"x":1,"y":2}

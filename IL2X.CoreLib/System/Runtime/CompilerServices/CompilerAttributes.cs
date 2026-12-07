@@ -12,6 +12,19 @@ namespace System.Runtime.CompilerServices
 	{
 	}
 
+	/// <summary>Lets another assembly use the internal members of this one. Only the C# compiler reads it.</summary>
+	[AttributeUsage(AttributeTargets.Assembly, AllowMultiple = true, Inherited = false)]
+	public sealed class InternalsVisibleToAttribute : Attribute
+	{
+		public InternalsVisibleToAttribute(string assemblyName)
+		{
+			AssemblyName = assemblyName;
+		}
+
+		public string AssemblyName { get; }
+		public bool AllInternalsVisible { get; set; } = true;
+	}
+
 	[AttributeUsage(AttributeTargets.Property, Inherited = true)]
 	public sealed class IndexerNameAttribute : Attribute
 	{

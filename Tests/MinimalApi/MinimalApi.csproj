@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\IL2X.Libraries\System.Text.Json\System.Text.Json.csproj" />
+    <ProjectReference Include="..\..\IL2X.Libraries\System.Net.Http.Json\System.Net.Http.Json.csproj" />
+    <ProjectReference Include="..\..\IL2X.Libraries\Microsoft.IdentityModel.Tokens\Microsoft.IdentityModel.Tokens.csproj" />
+    <ProjectReference Include="..\..\IL2X.Libraries\Microsoft.AspNetCore\Microsoft.AspNetCore.csproj" />
+  </ItemGroup>
+
+</Project>

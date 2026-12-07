@@ -1,10 +1,33 @@
 <Project>
 
-  <!-- Drop the framework reference assemblies the SDK adds; only IL2X.CoreLib stays. -->
+  <!-- Drop the framework reference assemblies the SDK adds; IL2X.CoreLib and the IL2X libraries a test references stay. -->
   <Target Name="IL2XRemoveFrameworkReferences" BeforeTargets="BeforeCompile" AfterTargets="FindReferenceAssembliesForReferences">
     <ItemGroup>
-      <ReferencePathWithRefAssemblies Remove="@(ReferencePathWithRefAssemblies)" Condition="'%(Filename)' != 'IL2X.CoreLib'" />
-      <ReferencePath Remove="@(ReferencePath)" Condition="'%(Filename)' != 'IL2X.CoreLib'" />
+      <ReferencePathWithRefAssemblies Remove="@(ReferencePathWithRefAssemblies)" Condition="'%(ReferencePathWithRefAssemblies.ReferenceSourceTarget)' != 'ProjectReference'" />
+      <ReferencePath Remove="@(ReferencePath)" Condition="'%(ReferencePath.ReferenceSourceTarget)' != 'ProjectReference'" />
+    </ItemGroup>
+  </Target>
+
+  <!--
+    The JSON source generator of the .NET SDK, for tests that reference System.Text.Json (the one of IL2X,
+    IL2X.Libraries): it writes the metadata the serializer needs into the JsonSerializerContext classes of
+    the program, which is the only way the serializer of IL2X learns about types (there is no reflection).
+    The SDK adds the generator with the framework reference the tests do not have, so it is taken from the
+    targeting pack here.
+  -->
+  <Target Name="IL2XAddJsonSourceGenerator" BeforeTargets="CoreCompile" DependsOnTargets="IL2XRemoveFrameworkReferences">
+    <ItemGroup>
+      <_IL2XJsonReference Include="@(ReferencePath)" Condition="'%(Filename)' == 'System.Text.Json'" />
+      <_IL2XCoreFramework Include="@(KnownFrameworkReference)" Condition="'%(Identity)' == 'Microsoft.NETCore.App' and '%(TargetFramework)' == '$(TargetFramework)'" />
+    </ItemGroup>
+    <PropertyGroup>
+      <_IL2XTargetingPackVersion>@(_IL2XCoreFramework->'%(TargetingPackVersion)')</_IL2XTargetingPackVersion>
+      <_IL2XTargetingPackVersion Condition="'$(_IL2XTargetingPackVersion)' == ''">$(BundledNETCoreAppPackageVersion)</_IL2XTargetingPackVersion>
+      <_IL2XJsonGenerator>$(NetCoreTargetingPackRoot)\Microsoft.NETCore.App.Ref\$(_IL2XTargetingPackVersion)\analyzers\dotnet\cs\System.Text.Json.SourceGeneration.dll</_IL2XJsonGenerator>
+    </PropertyGroup>
+    <Error Condition="'@(_IL2XJsonReference)' != '' and !Exists('$(_IL2XJsonGenerator)')" Text="The JSON source generator was not found at '$(_IL2XJsonGenerator)'." />
+    <ItemGroup Condition="'@(_IL2XJsonReference)' != ''">
+      <Analyzer Include="$(_IL2XJsonGenerator)" />
     </ItemGroup>
   </Target>
 

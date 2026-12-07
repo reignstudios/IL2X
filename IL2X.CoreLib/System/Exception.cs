@@ -157,6 +157,7 @@ namespace System
 	{
 		public NotSupportedException() : base("Specified method is not supported.") { }
 		public NotSupportedException(string? message) : base(message) { }
+		public NotSupportedException(string? message, Exception? innerException) : base(message, innerException) { }
 	}
 
 	public class PlatformNotSupportedException : NotSupportedException
@@ -177,8 +178,14 @@ namespace System
 
 		public ArgumentException() : base("Value does not fall within the expected range.") { }
 		public ArgumentException(string? message) : base(message) { }
+		public ArgumentException(string? message, Exception? innerException) : base(message, innerException) { }
 
 		public ArgumentException(string? message, string? paramName) : base(message)
+		{
+			_paramName = paramName;
+		}
+
+		public ArgumentException(string? message, string? paramName, Exception? innerException) : base(message, innerException)
 		{
 			_paramName = paramName;
 		}

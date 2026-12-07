@@ -110,6 +110,13 @@ namespace IL2X
 		/// </summary>
 		public const string ActivatorCreateInstanceOfType = "Activator.CreateInstance(Type)";
 
+		/// <summary>
+		/// <c>object ServiceActivator.Create(Type, ServiceResolver)</c> (optional): for typeof(X) the compiler
+		/// generates the code that picks the constructor and asks the resolver for its arguments. The body
+		/// runs for types only known at run time.
+		/// </summary>
+		public const string ServiceActivatorCreate = "ServiceActivator.Create";
+
 		// ---- native interop ----
 		// The compiler generates the code that converts between a delegate type and a native function pointer
 		// (IL2X.Core/Interop/InteropStubGenerator.cs), so the delegate type has to be known where these are called.

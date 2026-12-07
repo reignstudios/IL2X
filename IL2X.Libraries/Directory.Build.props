@@ -1,0 +1,40 @@
+<Project>
+
+  <!--
+    Shared settings of the IL2X libraries: the parts of .NET that are not in its core library either
+    (System.Text.Json, ...). Each one is an assembly with the name of its .NET counterpart, compiled against
+    IL2X.CoreLib instead of the .NET framework. A program that references such an assembly, whether it was
+    compiled against the one of IL2X or the one of .NET, gets the one of IL2X (see AssemblyLoader).
+
+    They are separate assemblies because tools of the .NET SDK look for them by name: the JSON source
+    generator only reads attributes like [JsonPropertyName] when they are defined in "System.Text.Json".
+  -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <RootNamespace />
+
+    <!-- no framework: IL2X.CoreLib is the core library -->
+    <NoStdLib>true</NoStdLib>
+    <NoConfig>true</NoConfig>
+    <DisableImplicitFrameworkReferences>true</DisableImplicitFrameworkReferences>
+    <RuntimeMetadataVersion>v4.0.30319</RuntimeMetadataVersion>
+    <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
+    <GenerateTargetFrameworkAttribute>false</GenerateTargetFrameworkAttribute>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <ProduceReferenceAssembly>false</ProduceReferenceAssembly>
+    <GenerateDependencyFile>false</GenerateDependencyFile>
+    <Deterministic>true</Deterministic>
+    <DebugType>portable</DebugType>
+
+    <!-- The IL of a library ends up in the compiled programs that use it, so it is always built optimized. -->
+    <Optimize>true</Optimize>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="$(MSBuildThisFileDirectory)..\IL2X.CoreLib\IL2X.CoreLib.csproj" />
+  </ItemGroup>
+
+</Project>

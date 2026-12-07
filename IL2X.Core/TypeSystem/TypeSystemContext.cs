@@ -217,6 +217,35 @@ public sealed partial class TypeSystemContext
 	/// </summary>
 	public ResolvedMethod? DelegateFactoryLookup => delegateFactoryLookup ??= GetCoreType("IL2X.Runtime", "ReflectionNative").FindMethod("DelegateFactory");
 
+	private ResolvedMethod? methodTableLookup;
+	private bool methodTableLookupSearched;
+
+	/// <summary>
+	/// IL2X.Runtime.MethodNative.Find(delegate*): finds the description of the method a delegate is made of
+	/// (System.Delegate.Method). A program that calls it needs the descriptions of the methods it makes
+	/// delegates of. Null when the core library has no such method.
+	/// </summary>
+	public ResolvedMethod? MethodTableLookup
+	{
+		get
+		{
+			if (!methodTableLookupSearched)
+			{
+				methodTableLookupSearched = true;
+				if (CoreLibModule.GetType("IL2X.Runtime", "MethodNative") != null) methodTableLookup = GetCoreType("IL2X.Runtime", "MethodNative").FindMethod("Find");
+			}
+			return methodTableLookup;
+		}
+	}
+
+	private MethodDescriptionGenerator? methodDescriptions;
+
+	/// <summary>Generates the code behind the descriptions of methods.</summary>
+	internal MethodDescriptionGenerator MethodDescriptions => methodDescriptions ??= new MethodDescriptionGenerator(this);
+
+	/// <summary>System.Nullable&lt;T&gt; for some T.</summary>
+	public static bool IsNullable(ResolvedType type) => type.GenericArguments.Count == 1 && type.Definition is { Name: "Nullable`1", Namespace: "System" };
+
 	/// <summary>Every type resolved so far, in creation order.</summary>
 	public IReadOnlyList<ResolvedType> AllTypes => allTypes;
 

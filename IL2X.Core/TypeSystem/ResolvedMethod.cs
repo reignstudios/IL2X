@@ -168,6 +168,18 @@ public sealed class ResolvedMethod
 	/// </summary>
 	public bool NeedsUnboxingEntry { get; internal set; }
 
+	/// <summary>
+	/// Set by the program analysis for a method a delegate is made of, in a program that asks delegates for
+	/// their methods (System.Delegate.Method): emitters write the name and the parameters of the method.
+	/// </summary>
+	public bool IsDescribed { get; internal set; }
+
+	/// <summary>Of a described method: the generated method that calls it with arguments that are objects (see MethodDescriptionGenerator).</summary>
+	public ResolvedMethod? DescriptionInvoker { get; internal set; }
+
+	/// <summary>Of a described method: the generated method that creates its attributes and default values; null when it has none.</summary>
+	public ResolvedMethod? DescriptionDetails { get; internal set; }
+
 	public bool HasSameSignature(ResolvedMethod other)
 	{
 		return ReturnType == other.ReturnType && ParameterTypes.SequenceEqual(other.ParameterTypes);

@@ -17,6 +17,7 @@ namespace IL2X.Runtime
 		internal const uint FlagAbstract = 0x20;
 		internal const uint FlagGeneric = 0x40;
 		internal const uint FlagPrimitive = 0x80;
+		internal const uint FlagNullable = 0x100;
 
 		// the IL2X_ENUM flags of il2x_runtime.h
 		internal const uint EnumFlags = 0x1;

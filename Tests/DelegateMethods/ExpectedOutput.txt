@@ -1,0 +1,72 @@
+-- nullable boxes --
+Int32 null True 5
+Int32 null Money null
+True True False False True False False True
+True 5 False 7 False 1.20 EUR
+string to int?: InvalidCastException
+long to int?: InvalidCastException
+Int32 5 [] True True 5 0
+GetType of no value: NullReferenceException
+1 Double True
+Int32=5 null=null Source=Query null=null Money=Money(1) Boolean=True
+True True 0 5||c
+System.Int32 Money True True True Nullable`1 True True System.Int32
+-- descriptions --
+Program.Price returns Money static non-public (0:Int32 id, 1:String filter, 2:Double factor optional = Double 1.5, 3:Source source optional = Source Body, 4:String note optional = null, 5:Nullable`1 limit optional = null, 6:Int64 big optional = Int64 9223372036854775807, 7:Char mark optional = Char x, 8:Boolean flag optional = Boolean True, 9:Money money optional = null)
+Program.Log returns Void static public (0:String message, 1:Object detail)
+Greeter.Greet returns String instance public (0:String name, 1:Int32 times optional = Int32 2, 2:Boolean shout optional = Boolean False)
+LoudGreeter.Kind returns String instance public ()
+Money.Show returns String instance public (0:String currency)
+Program.Suffix returns String static non-public (0:Int32 number, 1:String suffix)
+Money.ToString returns String instance public ()
+Int32 Fail(Int32) | Void Log(System.String, System.Object) | System.String Show(System.String) | True True False | True True Void | Fail Int32 value
+Ignore 2
+id=NotNull filter=Nullable factor=NotNull source=NotNull note=Nullable limit=Nullable big=NotNull mark=NotNull flag=NotNull money=NotNull message=NotNull detail=Nullable
+-- attributes --
+method 1: Route("/items/{id}", [GET,HEAD], typeof(Money), Int32 12, 0.5, Char ;, Int64 5000000000)
+id 1: From(Route, null, 0) | From 1 True Marker False Attribute 1 Route False
+filter 2: From(Query, "q", 3) MarkerAttribute | From 1 True Marker True Attribute 2 Route False
+new objects: True 0 0
+-- invocation --
+Money Money(607)
+Money Money(300)
+Money Money(0)
+TargetParameterCountException
+ArgumentException
+Money Money(607)
+ArgumentException
+ArgumentException
+Money Money(607) | Money Money(24257) | ArgumentException | ArgumentException | ArgumentException | ArgumentException | Money Money(607) | Money Money(607)
+String HI ANN HI ANN HI ANN
+String loud String loud
+String 12.34 USD | String Money(7)
+log: first 5
+log: second null
+null null
+Int32 42 TargetInvocationException(InvalidOperationException: negative -3) TargetParameterCountException TargetParameterCountException ArgumentException
+String 4th String 4?
+String greeter
+yo bob | HEY bob HEY bob
+no target: TargetException
+wrong target: TargetException
+9.99 GBP | 8 | True
+arguments: True
+log: twice 2
+log: twice 2
+null
+-- lambdas --
+/ () -> String root
+/add (Int32 a, Int32 b) -> Int32 42
+/count () -> Int32 1
+/greet (String name from Query who, Int32 times) -> String hello ann hello ann
+/price (Money money, Nullable`1 source) -> String 42.50 Route
+nothing: called
+/nothing (String text) -> Void null
+/ () -> String root
+/add (Int32 a, Int32 b) -> Int32 0
+/count () -> Int32 2
+/greet (String name from Query who, Int32 times) -> String hello nobody
+/price (Money money, Nullable`1 source) -> String 0.00 none
+nothing: 
+/nothing (String text) -> Void null
+calls: 2

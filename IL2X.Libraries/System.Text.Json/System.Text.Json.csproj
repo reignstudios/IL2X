@@ -1,0 +1,8 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    System.Text.Json of IL2X. Programs describe their types with the JSON source generator of the .NET SDK
+    (JsonSerializerContext); there is no serialization by reflection.
+  -->
+
+</Project>

@@ -15,6 +15,10 @@ namespace IL2X.Core.TypeSystem;
 /// (an int does not match a long parameter), the first constructor that matches is taken instead of the best
 /// one, constructors with by-ref or pointer parameters are never chosen, and instantiations of generic types
 /// are not supported.
+///
+/// The same for IL2X.Runtime.ServiceActivator.Create(Type, ServiceResolver), which is what dependency
+/// injection is built on: a method 'static object Create(ServiceResolver resolver)' that calls the public
+/// constructor with the most parameters among the ones the resolver has an object for every parameter of.
 /// </summary>
 internal sealed class ActivationStubGenerator
 {
@@ -23,6 +27,7 @@ internal sealed class ActivationStubGenerator
 
 	private readonly TypeSystemContext types;
 	private readonly Dictionary<ResolvedType, MethodDefinition> factories = [];
+	private readonly Dictionary<ResolvedType, MethodDefinition> serviceFactories = [];
 	private uint nextRowId = FirstSyntheticRowId;
 
 	public ActivationStubGenerator(TypeSystemContext types)
@@ -41,17 +46,115 @@ internal sealed class ActivationStubGenerator
 		return types.ResolveMethod(factory, GenericContext.Empty);
 	}
 
-	private MethodDefinition CreateFactory(ResolvedType type)
+	/// <summary>The method 'static object Create(ServiceResolver resolver)' of a type.</summary>
+	public ResolvedMethod GetServiceFactory(ResolvedType type)
+	{
+		if (!serviceFactories.TryGetValue(type, out var factory))
+		{
+			factory = CreateServiceFactory(type);
+			serviceFactories.Add(type, factory);
+		}
+		return types.ResolveMethod(factory, GenericContext.Empty);
+	}
+
+	private TypeDefinition CheckCreatable(ResolvedType type, string what)
 	{
 		var definition = type.Definition;
 		if (definition == null || type.IsArray || type.IsPointerLike || types.IsMissingType(type))
 		{
-			throw new CompilationException($"Activator.CreateInstance cannot create instances of '{type.FullName}'");
+			throw new CompilationException($"{what} cannot create instances of '{type.FullName}'");
 		}
 		if (type.GenericArguments.Count != 0 || definition.HasGenericParameters)
 		{
-			throw new CompilationException($"Activator.CreateInstance(Type) is not supported for instantiations of generic types: '{type.FullName}'");
+			throw new CompilationException($"{what} is not supported for instantiations of generic types: '{type.FullName}'");
 		}
+		return definition;
+	}
+
+	private MethodDefinition CreateServiceFactory(ResolvedType type)
+	{
+		var definition = CheckCreatable(type, "ServiceActivator.Create");
+		var coreLib = types.CoreLibModule;
+		var objectType = coreLib.TypeSystem.Object;
+		var typeType = coreLib.GetType("System", "Type") ?? throw new CompilationException("IL2X.CoreLib does not define System.Type");
+		var fromHandle = typeType.Methods.FirstOrDefault(method => method.Name == "GetTypeFromHandle")
+			?? throw new CompilationException("IL2X.CoreLib does not define System.Type.GetTypeFromHandle");
+		var resolverType = coreLib.GetType("IL2X.Runtime", "ServiceResolver") ?? throw new CompilationException("IL2X.CoreLib does not define IL2X.Runtime.ServiceResolver");
+		var canResolve = resolverType.Methods.First(method => method.Name == "CanResolve");
+		var resolve = resolverType.Methods.First(method => method.Name == "Resolve");
+		var fail = coreLib.GetType("IL2X.Runtime", "ServiceActivator")?.Methods.FirstOrDefault(method => method.Name == "ThrowNoConstructor")
+			?? throw new CompilationException("IL2X.CoreLib does not define IL2X.Runtime.ServiceActivator.ThrowNoConstructor");
+
+		var holder = new TypeDefinition("IL2X.Reflection", "ServiceActivation_" + type.FullName,
+			TypeAttributes.Abstract | TypeAttributes.Sealed | TypeAttributes.BeforeFieldInit, types.Object.Definition!);
+		var factory = SyntheticCode.CreateStaticMethod("Create", objectType, ref nextRowId);
+		var resolver = new ParameterDefinition("resolver", ParameterAttributes.None, resolverType);
+		factory.Parameters.Add(resolver);
+		holder.Methods.Add(factory);
+
+		var il = factory.Body.GetILProcessor();
+
+		// the type of the first parameter nothing is there for, of the constructor that is tried first: what the error names
+		var missing = SyntheticCode.Local(il, typeType);
+		il.Emit(OpCodes.Ldnull);
+		il.Emit(OpCodes.Stloc, missing);
+
+		bool creatable = !type.IsValueType && !type.IsAbstract && !type.IsInterface && type != types.String && !type.IsDelegate;
+		if (creatable)
+		{
+			var constructors = definition.Methods
+				.Where(method => method.IsConstructor && !method.IsStatic && method.IsPublic && method.Parameters.All(parameter => IsSupported(parameter.ParameterType)))
+				.OrderByDescending(method => method.Parameters.Count)
+				.ToList();
+
+			foreach (var constructor in constructors)
+			{
+				var next = il.Create(OpCodes.Nop);
+				foreach (var parameter in constructor.Parameters)
+				{
+					var available = il.Create(OpCodes.Nop);
+					il.Emit(OpCodes.Ldarg, resolver);
+					il.Emit(OpCodes.Ldtoken, parameter.ParameterType);
+					il.Emit(OpCodes.Call, fromHandle);
+					il.Emit(OpCodes.Callvirt, canResolve);
+					il.Emit(OpCodes.Brtrue, available);
+					if (constructor == constructors[0])
+					{
+						il.Emit(OpCodes.Ldtoken, parameter.ParameterType);
+						il.Emit(OpCodes.Call, fromHandle);
+						il.Emit(OpCodes.Stloc, missing);
+					}
+					il.Emit(OpCodes.Br, next);
+					il.Append(available);
+				}
+
+				foreach (var parameter in constructor.Parameters)
+				{
+					bool isValue = types.ResolveType(parameter.ParameterType, GenericContext.Empty).IsValueType;
+					il.Emit(OpCodes.Ldarg, resolver);
+					il.Emit(OpCodes.Ldtoken, parameter.ParameterType);
+					il.Emit(OpCodes.Call, fromHandle);
+					il.Emit(OpCodes.Callvirt, resolve);
+					il.Emit(isValue ? OpCodes.Unbox_Any : OpCodes.Castclass, parameter.ParameterType);
+				}
+				il.Emit(OpCodes.Newobj, constructor);
+				il.Emit(OpCodes.Ret);
+				il.Append(next);
+			}
+		}
+
+		il.Emit(OpCodes.Ldtoken, definition);
+		il.Emit(OpCodes.Call, fromHandle);
+		il.Emit(OpCodes.Ldloc, missing);
+		il.Emit(OpCodes.Call, fail);
+		il.Emit(OpCodes.Ret);
+		SyntheticCode.Finish(factory);
+		return factory;
+	}
+
+	private MethodDefinition CreateFactory(ResolvedType type)
+	{
+		var definition = CheckCreatable(type, "Activator.CreateInstance(Type)");
 
 		var coreLib = types.CoreLibModule;
 		var objectType = coreLib.TypeSystem.Object;

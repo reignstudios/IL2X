@@ -29,6 +29,13 @@ public sealed class ProgramAnalyzer
 	private readonly List<ResolvedType> describedDelegateTypes = [];
 	private bool findsDelegateFactories;
 
+	// the methods delegates are made of, which are described in a program that asks delegates for their methods
+	private readonly List<ResolvedMethod> delegateTargets = [];
+	private readonly HashSet<ResolvedMethod> knownDelegateTargets = [];
+	private readonly HashSet<ResolvedMethod> delegatedVirtualSlots = [];
+	private readonly HashSet<ResolvedMethod> delegatedInterfaceMethods = [];
+	private bool describesMethods;
+
 	// the program lists the fields of types: the types of the fields of every described type are described too
 	private bool listsFields;
 	private int fieldTypeDepth;
@@ -95,6 +102,9 @@ public sealed class ProgramAnalyzer
 			{
 				method.IsReachable = false;
 				method.NeedsUnboxingEntry = false;
+				method.IsDescribed = false;
+				method.DescriptionInvoker = null;
+				method.DescriptionDetails = null;
 			}
 			if (type.Definition != null)
 			{
@@ -123,13 +133,16 @@ public sealed class ProgramAnalyzer
 	/// <summary>The type needs a runtime description: it is instantiated, or used in a cast, type test or dispatch.</summary>
 	private void RequireRuntimeType(ResolvedType type)
 	{
-		if (type.IsPointerLike || type.Kind == ResolvedTypeKind.Void) return;
+		if (type.IsPointerLike) return;
 		if (!runtimeTypes.Add(type)) return;
 		type.RequiresRuntimeType = true;
 		MarkType(type);
 
 		if (type.BaseType != null) RequireRuntimeType(type.BaseType);
 		if (type.IsArray) RequireRuntimeType(type.ElementType!);
+
+		// the description of a Nullable<T> names T (Nullable.GetUnderlyingType)
+		if (TypeSystemContext.IsNullable(type)) RequireRuntimeType(type.GenericArguments[0]);
 		if (listsFields) RequireFieldTypes(type);
 	}
 
@@ -177,6 +190,47 @@ public sealed class ProgramAnalyzer
 			if (type.Interfaces.Contains(interfaceMethod.DeclaringType)) MarkInterfaceImplementation(type, interfaceMethod);
 		}
 		foreach (var declaration in calledGenericVirtuals) MarkGenericVirtualImplementation(type, declaration);
+
+		// implementations of everything delegates are made of through the tables of their receivers
+		if (delegatedVirtualSlots.Count != 0)
+		{
+			foreach (var slot in type.VTable)
+			{
+				if (delegatedVirtualSlots.Contains(slot.Declaration)) MarkDelegateTarget(slot.Implementation);
+			}
+		}
+		foreach (var interfaceMethod in delegatedInterfaceMethods)
+		{
+			if (type.Interfaces.Contains(interfaceMethod.DeclaringType) && type.FindInterfaceImplementation(interfaceMethod) is { } implementation) MarkDelegateTarget(implementation);
+		}
+	}
+
+	/// <summary>
+	/// A delegate of a virtual or interface method: the method it calls is the implementation of the type its
+	/// receiver has, so every implementation of an instantiated type is one a delegate can be made of.
+	/// </summary>
+	private void MarkVirtualDelegateTarget(ResolvedMethod method)
+	{
+		if (method.DeclaringType.IsInterface)
+		{
+			if (!delegatedInterfaceMethods.Add(method)) return;
+			for (int i = 0; i < constructedTypes.Count; ++i)
+			{
+				var type = constructedTypes[i];
+				if (type.Interfaces.Contains(method.DeclaringType) && type.FindInterfaceImplementation(method) is { } implementation) MarkDelegateTarget(implementation);
+			}
+			return;
+		}
+
+		int slot = method.VTableSlot;
+		if (slot < 0) return;
+		var declaration = method.DeclaringType.VTable[slot].Declaration;
+		if (!delegatedVirtualSlots.Add(declaration)) return;
+		for (int i = 0; i < constructedTypes.Count; ++i)
+		{
+			var table = constructedTypes[i].VTable;
+			if (slot < table.Count && table[slot].Declaration == declaration) MarkDelegateTarget(table[slot].Implementation);
+		}
 	}
 
 	/// <summary>A call of a generic virtual method can reach its implementation in every instantiated type the receiver can be.</summary>
@@ -261,6 +315,57 @@ public sealed class ProgramAnalyzer
 			findsDelegateFactories = true;
 			for (int i = 0; i < describedDelegateTypes.Count; ++i) MarkDelegateFactory(describedDelegateTypes[i]);
 		}
+
+		// the program asks delegates for their methods
+		if (!describesMethods && method == types.MethodTableLookup)
+		{
+			describesMethods = true;
+			for (int i = 0; i < delegateTargets.Count; ++i) DescribeMethod(delegateTargets[i]);
+		}
+	}
+
+	/// <summary>A method whose address is taken, which is what a delegate is made of.</summary>
+	private void MarkDelegateTarget(ResolvedMethod method)
+	{
+		if (!knownDelegateTargets.Add(method)) return;
+		delegateTargets.Add(method);
+		if (describesMethods) DescribeMethod(method);
+	}
+
+	/// <summary>
+	/// Makes the code that calls the method with objects as arguments and the code that creates its attributes
+	/// part of the program, and the types of its signature types the program has objects of.
+	/// </summary>
+	private void DescribeMethod(ResolvedMethod method)
+	{
+		var generator = types.MethodDescriptions;
+		if (!generator.CanDescribe(method)) return;
+
+		ResolvedMethod invoker;
+		ResolvedMethod? details;
+		try
+		{
+			invoker = generator.GetInvoker(method);
+			details = generator.GetDetails(method);
+		}
+		catch (CompilationException)
+		{
+			// asking a delegate of this method for its method throws at run time
+			return;
+		}
+
+		// a delegate of a method of a value type has the box as its receiver; the table names the function such delegates hold
+		if (method.DeclaringType.IsValueType && !method.IsStatic) method.NeedsUnboxingEntry = true;
+
+		method.IsDescribed = true;
+		method.DescriptionInvoker = invoker;
+		method.DescriptionDetails = details;
+		MarkMethod(invoker);
+		if (details != null) MarkMethod(details);
+
+		RequireRuntimeType(method.DeclaringType);
+		RequireRuntimeType(method.ReturnType);
+		foreach (var parameter in method.ParameterTypes) RequireRuntimeType(parameter);
 	}
 
 	/// <summary>
@@ -342,6 +447,7 @@ public sealed class ProgramAnalyzer
 						function.Method.NeedsUnboxingEntry = true;
 						RequireRuntimeType(function.Method.DeclaringType);
 					}
+					MarkDelegateTarget(function.Method);
 					break;
 
 				case IRTypeObject typeObject:
@@ -354,6 +460,7 @@ public sealed class ProgramAnalyzer
 				case IRVirtualFunctionPointer function:
 					if (function.Method.DeclaringType.IsInterface) MarkInterfaceCall(function.Method);
 					else MarkVirtualCall(function.Method);
+					MarkVirtualDelegateTarget(function.Method);
 					break;
 
 				case IRAllocateObject allocation:

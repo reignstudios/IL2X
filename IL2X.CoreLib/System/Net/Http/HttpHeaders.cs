@@ -101,6 +101,59 @@ namespace System.Net.Http.Headers
 	}
 
 	/// <summary>Headers: names, each with one or more values. See the top of this file.</summary>
+	/// <summary>The value of an Authorization header: a scheme and what it needs ("Bearer eyJ...").</summary>
+	public class AuthenticationHeaderValue
+	{
+		public AuthenticationHeaderValue(string scheme) : this(scheme, null)
+		{
+		}
+
+		public AuthenticationHeaderValue(string scheme, string? parameter)
+		{
+			if (string.IsNullOrEmpty(scheme)) throw new ArgumentException("The value cannot be null or empty.", "scheme");
+			if (!WebHeaderCollection.IsValidName(scheme)) throw new FormatException("The format of value '" + scheme + "' is invalid.");
+			if (parameter != null && (parameter.Contains('\r') || parameter.Contains('\n'))) throw new FormatException("New-line characters are not allowed in header values.");
+
+			Scheme = scheme;
+			Parameter = parameter;
+		}
+
+		public string Scheme { get; }
+		public string? Parameter { get; }
+
+		public static AuthenticationHeaderValue Parse(string? input)
+		{
+			AuthenticationHeaderValue? result;
+			if (!TryParse(input, out result)) throw new FormatException("The format of value '" + input + "' is invalid.");
+			return result!;
+		}
+
+		public static bool TryParse(string? input, out AuthenticationHeaderValue? parsedValue)
+		{
+			parsedValue = null;
+			if (input == null) return false;
+
+			string text = input.Trim();
+			int space = text.IndexOf(' ');
+			string scheme = space < 0 ? text : text.Substring(0, space);
+			if (scheme.Length == 0 || !WebHeaderCollection.IsValidName(scheme)) return false;
+
+			string? parameter = space < 0 ? null : text.Substring(space + 1).Trim();
+			parsedValue = new AuthenticationHeaderValue(scheme, string.IsNullOrEmpty(parameter) ? null : parameter);
+			return true;
+		}
+
+		public override string ToString() => string.IsNullOrEmpty(Parameter) ? Scheme : Scheme + " " + Parameter;
+
+		public override bool Equals(object? obj)
+		{
+			return obj is AuthenticationHeaderValue other && string.Equals(Scheme, other.Scheme, StringComparison.OrdinalIgnoreCase)
+				&& string.Equals(Parameter ?? string.Empty, other.Parameter ?? string.Empty, StringComparison.Ordinal);
+		}
+
+		public override int GetHashCode() => StringComparer.OrdinalIgnoreCase.GetHashCode(Scheme) ^ (Parameter ?? string.Empty).GetHashCode();
+	}
+
 	public abstract class HttpHeaders : IEnumerable<KeyValuePair<string, IEnumerable<string>>>
 	{
 		internal readonly WebHeaderCollection Store = new WebHeaderCollection();
@@ -216,6 +269,17 @@ namespace System.Net.Http.Headers
 	{
 		internal HttpRequestHeaders()
 		{
+		}
+
+		/// <summary>The Authorization header: who sends the request ("Bearer" and a token, "Basic" and a name with a password).</summary>
+		public AuthenticationHeaderValue? Authorization
+		{
+			get
+			{
+				AuthenticationHeaderValue? result;
+				return AuthenticationHeaderValue.TryParse(GetText("Authorization"), out result) ? result : null;
+			}
+			set => SetText("Authorization", value == null ? null : value.ToString());
 		}
 
 		public string? Host

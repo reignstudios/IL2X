@@ -34,6 +34,12 @@
     <Project Path="Tests/UnhandledThreadException/UnhandledThreadException.csproj" />
     <Project Path="Tests/Vectors/Vectors.csproj" />
   </Folder>
+  <Folder Name="/Libraries/">
+    <Project Path="IL2X.Libraries/Microsoft.AspNetCore/Microsoft.AspNetCore.csproj" />
+    <Project Path="IL2X.Libraries/Microsoft.IdentityModel.Tokens/Microsoft.IdentityModel.Tokens.csproj" />
+    <Project Path="IL2X.Libraries/System.Net.Http.Json/System.Net.Http.Json.csproj" />
+    <Project Path="IL2X.Libraries/System.Text.Json/System.Text.Json.csproj" />
+  </Folder>
   <Project Path="IL2X.CLI/IL2X.CLI.csproj" />
   <Project Path="IL2X.Core/IL2X.Core.csproj" />
   <Project Path="IL2X.CoreLib/IL2X.CoreLib.csproj" />

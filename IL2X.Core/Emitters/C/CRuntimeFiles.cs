@@ -25,6 +25,9 @@ internal static class CRuntimeFiles
 	public const string SimdHeader = "il2x_simd.h";
 	public const string ReflectionHeader = "il2x_reflection.h";
 
+	/// <summary>Header of the table of described methods (System.Delegate.Method). A program that uses it gets the table.</summary>
+	public const string MethodHeader = "il2x_method.h";
+
 	/// <summary>Header of the assembly tables (System.Reflection.Assembly). A program that uses it gets the tables.</summary>
 	public const string AssemblyHeader = "il2x_assembly.h";
 

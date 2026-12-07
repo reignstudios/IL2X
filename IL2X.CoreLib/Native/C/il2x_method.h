@@ -1,0 +1,55 @@
+/*
+ * IL2X method descriptions: what System.Delegate.Method and DynamicInvoke are built on.
+ *
+ * The compiler keeps no metadata about methods. A program that asks a delegate for its method (it calls
+ * il2x_method_find, which the compiler looks for) carries a table of the methods it makes delegates of:
+ * their names, the names and types of their parameters, and two generated functions per method that call
+ * it with objects as arguments and create its attributes. The table is emitted with the program.
+ */
+#ifndef IL2X_METHOD_H
+#define IL2X_METHOD_H
+
+#include "il2x_runtime.h"
+
+#define IL2X_METHOD_STATIC 0x1
+#define IL2X_METHOD_PUBLIC 0x2
+
+#define IL2X_PARAMETER_HAS_DEFAULT 0x1 /* a default value; the generated details function creates it */
+#define IL2X_PARAMETER_OPTIONAL    0x2
+#define IL2X_PARAMETER_NULLABLE    0x4 /* a reference type annotated as nullable ("string?") */
+#define IL2X_PARAMETER_NOT_NULL    0x8 /* a reference type annotated as not nullable */
+
+typedef struct il2x_method
+{
+	il2x_fnptr function;                      /* what a delegate of the method holds */
+	const char* name;                         /* UTF-8, or 0 when names are stripped */
+	const il2x_type* declaringType;
+	const il2x_type* returnType;              /* 0 for void */
+	il2x_u32 flags;                           /* IL2X_METHOD constants */
+	il2x_u32 parameterCount;
+	const il2x_type* const* parameterTypes;
+	const char* const* parameterNames;        /* 0 when names are stripped */
+	const il2x_u8* parameterFlags;            /* IL2X_PARAMETER constants */
+	il2x_fnptr invoker;                       /* 'object (object target, object[] arguments)': calls the method */
+	il2x_fnptr details;                       /* 'object[][] (void)': attributes and default values; 0 when there are none */
+} il2x_method;
+
+/* Emitted with the program. */
+extern const il2x_method il2x_methods[];
+extern const il2x_u32 il2x_method_count;
+
+/* The index of the method a delegate with this function is made of, or -1 when the method is not described. */
+il2x_i32 il2x_method_find(il2x_fnptr function);
+
+const char* il2x_method_name(il2x_i32 index);                                  /* 0 when names are stripped */
+const il2x_type* il2x_method_declaring_type(il2x_i32 index);
+const il2x_type* il2x_method_return_type(il2x_i32 index);                      /* 0 for void */
+il2x_u32 il2x_method_flags(il2x_i32 index);
+il2x_i32 il2x_method_parameter_count(il2x_i32 index);
+const il2x_type* il2x_method_parameter_type(il2x_i32 index, il2x_i32 parameter);
+const char* il2x_method_parameter_name(il2x_i32 index, il2x_i32 parameter);    /* 0 when names are stripped */
+il2x_u32 il2x_method_parameter_flags(il2x_i32 index, il2x_i32 parameter);
+il2x_fnptr il2x_method_invoker(il2x_i32 index);
+il2x_fnptr il2x_method_details(il2x_i32 index);                                /* 0 when there are none */
+
+#endif

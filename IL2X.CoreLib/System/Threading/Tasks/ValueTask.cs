@@ -173,6 +173,12 @@ namespace System.Threading.Tasks.Sources
 
 namespace System.Threading.Tasks
 {
+	/// <summary>A ValueTask of a result of any type in a box, as a task (see <see cref="Task.ResultAsObject"/>).</summary>
+	internal interface IValueTaskObject
+	{
+		Task AsTaskObject();
+	}
+
 	/// <summary>
 	/// The result of an operation that often completes without waiting: unlike a Task it needs no object
 	/// then. It is to be awaited (or looked at) once.
@@ -357,8 +363,10 @@ namespace System.Threading.Tasks
 
 	/// <summary>A <see cref="ValueTask"/> with a result.</summary>
 	[AsyncMethodBuilder(typeof(AsyncValueTaskMethodBuilder<>))]
-	public readonly struct ValueTask<TResult> : IEquatable<ValueTask<TResult>>
+	public readonly struct ValueTask<TResult> : IEquatable<ValueTask<TResult>>, IValueTaskObject
 	{
+		Task IValueTaskObject.AsTaskObject() => AsTask();
+
 		// null for an operation that has completed with _result, a Task<TResult>, or an IValueTaskSource<TResult>
 		internal readonly object? _obj;
 		internal readonly TResult? _result;

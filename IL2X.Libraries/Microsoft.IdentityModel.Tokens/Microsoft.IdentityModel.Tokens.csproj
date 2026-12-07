@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    JSON Web Tokens with HMAC signatures: what .NET has in Microsoft.IdentityModel.Tokens,
+    Microsoft.IdentityModel.JsonWebTokens and System.IdentityModel.Tokens.Jwt (see Tokens.cs).
+  -->
+  <ItemGroup>
+    <ProjectReference Include="..\System.Text.Json\System.Text.Json.csproj" />
+  </ItemGroup>
+
+</Project>

@@ -52,6 +52,7 @@ typedef struct il2x_interface_map
 #define IL2X_TYPE_ABSTRACT      0x20
 #define IL2X_TYPE_GENERIC       0x40 /* an instantiation of a generic type */
 #define IL2X_TYPE_PRIMITIVE     0x80 /* bool, char, the integers and floating point numbers of fixed and native size */
+#define IL2X_TYPE_NULLABLE      0x100 /* a System.Nullable<T>; elementType is T */
 
 /*
  * The upper half of the flags of a type is the index of the assembly that defined it (il2x_assembly.h).
@@ -99,7 +100,7 @@ typedef struct il2x_type_info
 struct il2x_type
 {
 	const il2x_type* baseType;
-	const il2x_type* elementType;          /* arrays only */
+	const il2x_type* elementType;          /* of an array; the T of a System.Nullable<T> */
 	const char* name;                      /* full name in UTF-8, or 0 when names are stripped */
 	il2x_u32 size;                         /* allocation size of an instance (boxed size for value types) */
 	il2x_u32 elementSize;                  /* arrays only */

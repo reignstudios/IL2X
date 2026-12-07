@@ -25,6 +25,9 @@ public sealed partial class IRBuilder
 	private readonly SortedSet<int> pending = [];
 	private readonly HashSet<IRBlock> processed = [];
 
+	/// <summary>The temps that hold the box of a Nullable&lt;T&gt;, which is null when there is no value.</summary>
+	private readonly HashSet<IRVariable> nullableBoxes = [];
+
 	private List<IRExpression> stack = [];
 	private IRVariable?[] locals = [];
 	private IRBlock current = null!;
@@ -929,6 +932,9 @@ public sealed partial class IRBuilder
 			case Code.Isinst:
 			{
 				var type = types.ResolveType((TypeReference)operand, context);
+
+				// like .NET: what is in a box is never a Nullable<T>, but its value
+				if (TypeSystemContext.IsNullable(type)) type = type.GenericArguments[0];
 				Push(new IRIsInstance(Pop(), type, type.IsValueType ? types.Object : type));
 				break;
 			}
@@ -949,25 +955,40 @@ public sealed partial class IRBuilder
 
 				// Generic code tests values against null by boxing them ('value == null' with an unconstrained T).
 				// For a value type the answer is known, so no box is created and the dead branch is never compiled.
-				// Nullable<T> is excluded to keep the test and the box (see System.Nullable) consistent.
-				if (type.Definition?.FullName != "System.Nullable`1" && FoldBoxedNullTest(instruction))
+				// The box of a Nullable<T> can be null.
+				if (!TypeSystemContext.IsNullable(type) && FoldBoxedNullTest(instruction))
 				{
 					Pop();
 					break;
 				}
-				Push(new IRBox(Pop(), type, types.Object));
+				Push(Box(Pop(), type));
+
+				// the box of a Nullable<T> can be null, unlike every other box: a 'call' on it has to look
+				if (TypeSystemContext.IsNullable(type) && stack[^1] is IRVariableRef { Variable: var boxTemp }) nullableBoxes.Add(boxTemp);
 				break;
 			}
 			case Code.Unbox:
 			{
 				var type = types.ResolveType((TypeReference)operand, context);
+				if (TypeSystemContext.IsNullable(type) && type.FindMethod("Unbox") is { } unboxNullable)
+				{
+					// the address of a Nullable<T> made of the box of a T, or of null
+					var unboxed = ir.NewTemp(type);
+					Emit(new IRAssign(unboxed, new IRCall(unboxNullable, [Pop()], IRCallKind.Direct)));
+					unboxed.IsAddressTaken = true;
+					Push(new IRVariableAddress(unboxed, types.GetByRefType(type)));
+					break;
+				}
 				Push(new IRUnbox(Pop(), type, types.GetByRefType(type)));
 				break;
 			}
 			case Code.Unbox_Any:
 			{
 				var type = types.ResolveType((TypeReference)operand, context);
-				if (type.IsValueType) Push(new IRLoadIndirect(new IRUnbox(Pop(), type, types.GetByRefType(type)), type));
+
+				// like .NET: a Nullable<T> comes out of the box of a T, and an empty one out of null
+				if (TypeSystemContext.IsNullable(type) && type.FindMethod("Unbox") is { } unboxNullable) Push(new IRCall(unboxNullable, [Pop()], IRCallKind.Direct));
+				else if (type.IsValueType) Push(new IRLoadIndirect(new IRUnbox(Pop(), type, types.GetByRefType(type)), type));
 				else Push(new IRCastClass(Pop(), type));
 				break;
 			}
@@ -1156,6 +1177,16 @@ public sealed partial class IRBuilder
 	/// 'box; brtrue/brfalse' and 'box; ldnull; ceq/cgt.un'. The known result replaces the box on the stack
 	/// and the instructions that would compute it are skipped. Returns false when the box is needed.
 	/// </summary>
+	/// <summary>
+	/// The value as an object. Like .NET, the box of a Nullable&lt;T&gt; is the box of its value, or null when
+	/// it has none: System.Nullable&lt;T&gt;.Box of the core library does that.
+	/// </summary>
+	private IRExpression Box(IRExpression value, ResolvedType type)
+	{
+		if (TypeSystemContext.IsNullable(type) && type.FindMethod("Box") is { } boxNullable) return new IRCall(boxNullable, [value], IRCallKind.Direct);
+		return new IRBox(value, type, types.Object);
+	}
+
 	private bool FoldBoxedNullTest(Instruction box)
 	{
 		var next = box.Next;
@@ -1332,9 +1363,9 @@ public sealed partial class IRBuilder
 			{
 				// a handle that is not a token of this method: the method has a body for that
 				if (arguments[0] is not IRLoadToken { TokenType: { } tokenType } typeToken) break;
-				if (tokenType.IsPointerLike || tokenType.Kind == ResolvedTypeKind.Void)
+				if (tokenType.IsPointerLike)
 				{
-					throw new CompilationException($"typeof({tokenType.FullName}): pointer types and void have no System.Type object");
+					throw new CompilationException($"typeof({tokenType.FullName}): pointer types have no System.Type object");
 				}
 				stack.Add(new IRLoadToken(target.ReturnType, typeToken.Description) { TokenType = tokenType });
 				return;
@@ -1421,6 +1452,13 @@ public sealed partial class IRBuilder
 				if (arguments[0] is not IRLoadToken { TokenType: { } createdType }) break;
 				var factory = types.Activation.GetFactory(createdType);
 				Push(new IRCall(factory, [arguments.Length > 1 ? arguments[1] : new IRConstNull(factory.ParameterTypes[0])], IRCallKind.Direct));
+				return;
+			}
+			case RuntimeIntrinsics.ServiceActivatorCreate:
+			{
+				// typeof(X): the code that picks the constructor and asks for its arguments is generated for X
+				if (arguments[0] is not IRLoadToken { TokenType: { } serviceType }) break;
+				Push(new IRCall(types.Activation.GetServiceFactory(serviceType), [arguments[1]], IRCallKind.Direct));
 				return;
 			}
 
@@ -1526,16 +1564,24 @@ public sealed partial class IRBuilder
 				if (implementation.DeclaringType != constrained)
 				{
 					// implemented by a base class (Object, ValueType, Enum) or by the interface itself: those take a boxed receiver
-					arguments[0] = Spill(new IRBox(new IRLoadIndirect(arguments[0], constrained), constrained, types.Object));
+					arguments[0] = Spill(Box(new IRLoadIndirect(arguments[0], constrained), constrained));
 				}
 				target = implementation;
-				callvirt = false;
+
+				// the box of a Nullable<T> without a value is null: the call checks its receiver like any other
+				callvirt = implementation.DeclaringType != constrained && TypeSystemContext.IsNullable(constrained) && !implementation.IsStatic;
 			}
 			else
 			{
 				// the receiver is the address of a reference: load the reference and dispatch as usual
 				arguments[0] = Spill(new IRLoadIndirect(arguments[0], constrained));
 			}
+		}
+
+		if (!callvirt && !target.IsStatic && arguments.Length != 0 && arguments[0] is IRVariableRef { Variable: var receiver } && nullableBoxes.Contains(receiver))
+		{
+			// 'box Nullable<T>; call Object::GetType()': compilers call directly because a box is never null, but this one can be
+			nullCheck = true;
 		}
 
 		if (callvirt && !target.IsStatic)

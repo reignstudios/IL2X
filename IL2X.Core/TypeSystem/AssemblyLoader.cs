@@ -7,9 +7,16 @@ namespace IL2X.Core.TypeSystem;
 /// References to the .NET base class library are redirected to IL2X.CoreLib, which is what lets
 /// assemblies compiled against the regular framework be consumed.
 ///
-/// A reference is looked for in this order: the assemblies loaded so far, the assemblies of the .NET runtime
-/// a self-contained program carries with it (they mean IL2X.CoreLib, see <see cref="ProgramInput"/>), the
-/// files inside a single-file app, the search directories, and the names of the base class library.
+/// A reference is looked for in this order: the assemblies loaded so far, the IL2X libraries, the assemblies
+/// of the .NET runtime a self-contained program carries with it (they mean IL2X.CoreLib, see
+/// <see cref="ProgramInput"/>), the files inside a single-file app, the search directories, and the names of
+/// the base class library.
+///
+/// An IL2X library is an assembly with the name of an assembly of .NET that is compiled against IL2X.CoreLib
+/// (System.Text.Json, ...): the parts of .NET that are not in the core library of IL2X. It takes the place of
+/// the assembly of .NET whether the program was compiled against it or against the one of .NET. Libraries are
+/// looked for where the core library is, in a "libraries" directory next to it, and in the directories
+/// given to <see cref="AddLibraryDirectory"/>.
 /// </summary>
 public sealed class AssemblyLoader : IAssemblyResolver
 {
@@ -17,6 +24,8 @@ public sealed class AssemblyLoader : IAssemblyResolver
 
 	private readonly Dictionary<string, AssemblyDefinition> assemblies = new(StringComparer.OrdinalIgnoreCase);
 	private readonly List<string> searchDirectories = [];
+	private readonly List<string> libraryDirectories = [];
+	private readonly Dictionary<string, bool> libraryFiles = new(StringComparer.OrdinalIgnoreCase);
 	private readonly HashSet<string> runtimeAssemblies = new(StringComparer.OrdinalIgnoreCase);
 	private SingleFileBundle? bundle;
 	private string? bundleSymbolDirectory;
@@ -24,7 +33,14 @@ public sealed class AssemblyLoader : IAssemblyResolver
 	public AssemblyLoader(string coreLibPath)
 	{
 		CoreLib = Load(coreLibPath);
+
+		string directory = Path.GetDirectoryName(Path.GetFullPath(coreLibPath))!;
+		AddLibraryDirectory(directory);
+		AddLibraryDirectory(Path.Combine(directory, LibraryDirectoryName));
 	}
+
+	/// <summary>Name of the directory next to the core library (and next to the compiler) that holds the IL2X libraries.</summary>
+	public const string LibraryDirectoryName = "libraries";
 
 	public AssemblyDefinition CoreLib { get; }
 
@@ -35,6 +51,13 @@ public sealed class AssemblyLoader : IAssemblyResolver
 	{
 		string fullPath = Path.GetFullPath(directory);
 		if (!searchDirectories.Contains(fullPath, StringComparer.OrdinalIgnoreCase)) searchDirectories.Add(fullPath);
+	}
+
+	/// <summary>A directory IL2X libraries are looked for in (see the remarks of the class).</summary>
+	public void AddLibraryDirectory(string directory)
+	{
+		string fullPath = Path.GetFullPath(directory);
+		if (!libraryDirectories.Contains(fullPath, StringComparer.OrdinalIgnoreCase)) libraryDirectories.Add(fullPath);
 	}
 
 	/// <summary>
@@ -115,6 +138,7 @@ public sealed class AssemblyLoader : IAssemblyResolver
 	public AssemblyDefinition Resolve(AssemblyNameReference name)
 	{
 		if (assemblies.TryGetValue(name.Name, out var assembly)) return assembly;
+		if (FindLibrary(name.Name) is { } library) return Load(library);
 		if (runtimeAssemblies.Contains(name.Name)) return CoreLib;
 		if (bundle?.FindAssembly(name.Name) is { } file) return Load(file);
 
@@ -130,6 +154,40 @@ public sealed class AssemblyLoader : IAssemblyResolver
 	}
 
 	public AssemblyDefinition Resolve(AssemblyNameReference name, ReaderParameters parameters) => Resolve(name);
+
+	/// <summary>The file of the IL2X library with a name, or null when there is none.</summary>
+	private string? FindLibrary(string name)
+	{
+		foreach (string directory in libraryDirectories)
+		{
+			string candidate = Path.Combine(directory, name + ".dll");
+			if (!libraryFiles.TryGetValue(candidate, out bool isLibrary))
+			{
+				isLibrary = File.Exists(candidate) && ReferencesCoreLib(candidate);
+				libraryFiles.Add(candidate, isLibrary);
+			}
+			if (isLibrary) return candidate;
+		}
+		return null;
+	}
+
+	/// <summary>
+	/// Whether an assembly is compiled against the core library of IL2X. Next to the core library there can be
+	/// assemblies of .NET with the same names as IL2X libraries (a program published with its runtime).
+	/// </summary>
+	private bool ReferencesCoreLib(string path)
+	{
+		try
+		{
+			using var module = ModuleDefinition.ReadModule(path, new ReaderParameters { InMemory = true });
+			return module.AssemblyReferences.Any(reference => string.Equals(reference.Name, CoreLib.Name.Name, StringComparison.OrdinalIgnoreCase));
+		}
+		catch (Exception exception) when (exception is BadImageFormatException or IOException or UnauthorizedAccessException)
+		{
+			// not an assembly
+			return false;
+		}
+	}
 
 	/// <summary>Whether a name is one of the assemblies of the .NET base class library, which all resolve to the core library.</summary>
 	public bool IsFrameworkAssemblyName(string name) => IsFrameworkAssembly(name) || runtimeAssemblies.Contains(name);

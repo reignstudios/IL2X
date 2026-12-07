@@ -165,6 +165,14 @@ namespace System
 			throw new NotSupportedException("Type.GetType is only supported with a name that is a constant where it is called: '" + typeName + "'");
 		}
 
+		// ---- members that are not described ----
+
+		/// <summary>Deviation from .NET: properties are not described, so none is found. See <see cref="PropertyInfo"/>.</summary>
+		public PropertyInfo? GetProperty(string name, BindingFlags bindingAttr, Binder? binder, Type? returnType, Type[] types, ParameterModifier[]? modifiers) => null;
+
+		/// <summary>Deviation from .NET: constructors are not described, so none is found. See <see cref="ConstructorInfo"/>.</summary>
+		public ConstructorInfo? GetConstructor(BindingFlags bindingAttr, Binder? binder, Type[] types, ParameterModifier[]? modifiers) => null;
+
 		// ---- fields ----
 
 		/// <summary>The public fields of the type and of its base classes (static fields only of the type itself).</summary>
@@ -249,8 +257,23 @@ namespace System
 		/// <summary>The element type of an array; null for every other type.</summary>
 		public Type? GetElementType()
 		{
+			if (!IsArray) return null;
 			void* element = ReflectionNative.TypeElement(_handle);
 			return element != null ? RuntimeType.FromHandle(element) : null;
+		}
+
+		/// <summary>The integer type the values of this enum are stored as; see <see cref="Enum"/> for the limits.</summary>
+		public Type GetEnumUnderlyingType() => Enum.GetUnderlyingType(this);
+
+		/// <summary>The T of a Nullable&lt;T&gt;; null for every other type.</summary>
+		internal Type? NullableUnderlyingType
+		{
+			get
+			{
+				if ((ReflectionNative.TypeFlags(_handle) & ReflectionNative.FlagNullable) == 0) return null;
+				void* element = ReflectionNative.TypeElement(_handle);
+				return element != null ? RuntimeType.FromHandle(element) : null;
+			}
 		}
 
 		/// <summary>The number of dimensions of an array type: 1 for T[], 2 for T[,], ...</summary>

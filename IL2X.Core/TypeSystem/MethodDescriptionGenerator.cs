@@ -1,0 +1,496 @@
+using Mono.Cecil;
+using Mono.Cecil.Cil;
+
+namespace IL2X.Core.TypeSystem;
+
+/// <summary>
+/// Generates what System.Delegate.Method and DynamicInvoke do with reflection in .NET. A program that asks a
+/// delegate for its method gets, for every method a delegate is made of:
+///  - 'static object Invoke(object target, object[] arguments)': converts the arguments, calls the method and
+///    returns its result as an object;
+///  - 'static object[][] Describe()' when the method or its parameters have custom attributes or default
+///    values: the attributes of the method, the attributes of each parameter, then the default values.
+///
+/// The methods are generated as IL like the code of <see cref="ActivationStubGenerator"/>, so every emitter
+/// gets them without knowing about them. Names, types and flags of the parameters are data emitters write.
+///
+/// Deviations from .NET (also documented with System.Reflection.MethodInfo of IL2X.CoreLib): methods of
+/// generic types, generic methods and methods with by-ref, pointer or ref struct parameters are not
+/// described; attributes of the namespaces the compilers use for themselves are left out, as are attributes
+/// with arguments that cannot be written as code.
+/// </summary>
+internal sealed class MethodDescriptionGenerator
+{
+	// row ids of real methods are far below this; ids only have to be unique within their type
+	private const uint FirstSyntheticRowId = 0x00C00000;
+
+	/// <summary>The parameter has a default value (IL2X_PARAMETER_HAS_DEFAULT of il2x_method.h).</summary>
+	public const int ParameterHasDefault = 0x1;
+	public const int ParameterOptional = 0x2;
+
+	/// <summary>A reference type that is annotated as nullable ("string?").</summary>
+	public const int ParameterNullable = 0x4;
+
+	/// <summary>A reference type that is annotated as not nullable ("string" where nullable annotations are on).</summary>
+	public const int ParameterNotNull = 0x8;
+
+	private static readonly string[] skippedAttributeNamespaces =
+	[
+		"System.Runtime.CompilerServices",
+		"System.Runtime.InteropServices",
+		"System.Diagnostics",
+		"System.Diagnostics.CodeAnalysis"
+	];
+
+	private readonly TypeSystemContext types;
+	private readonly Dictionary<ResolvedType, TypeDefinition> holders = [];
+	private readonly Dictionary<ResolvedMethod, MethodDefinition> invokers = [];
+	private readonly Dictionary<ResolvedMethod, MethodDefinition?> details = [];
+	private uint nextRowId = FirstSyntheticRowId;
+
+	public MethodDescriptionGenerator(TypeSystemContext types)
+	{
+		this.types = types;
+	}
+
+	/// <summary>Whether a delegate of the method can say which method it is of.</summary>
+	public bool CanDescribe(ResolvedMethod method)
+	{
+		var definition = method.Definition;
+		if (method.GenericArguments.Count != 0 || method.DeclaringType.GenericArguments.Count != 0) return false;
+		if (definition.HasGenericParameters || definition.DeclaringType.HasGenericParameters) return false;
+		if (!method.HasILBody || definition.IsConstructor) return false;
+
+		// code the compiler made up (entry points for native code), and functions native code calls
+		if (definition.DeclaringType.Module == null || definition.CallingConvention is not (MethodCallingConvention.Default or MethodCallingConvention.Generic)) return false;
+		if (method.HasNativeExports) return false;
+
+		try
+		{
+			if (types.IsMissingType(method.DeclaringType)) return false;
+			if (method.ReturnType.Kind != ResolvedTypeKind.Void && !IsSupported(method.ReturnType)) return false;
+			foreach (var parameter in method.ParameterTypes)
+			{
+				if (parameter.Kind == ResolvedTypeKind.Void || !IsSupported(parameter)) return false;
+			}
+		}
+		catch (CompilationException)
+		{
+			return false;
+		}
+		return true;
+	}
+
+	/// <summary>A value of the type can be an object.</summary>
+	private bool IsSupported(ResolvedType type)
+	{
+		if (type.IsPointerLike || types.IsMissingType(type)) return false;
+		if (type.Kind == ResolvedTypeKind.Struct && type.Definition is { HasCustomAttributes: true } definition)
+		{
+			foreach (var attribute in definition.CustomAttributes)
+			{
+				if (attribute.AttributeType.FullName == "System.Runtime.CompilerServices.IsByRefLikeAttribute") return false;
+			}
+		}
+		return true;
+	}
+
+	/// <summary>The IL2X_PARAMETER flags of a parameter of a described method.</summary>
+	public int ParameterFlags(ResolvedMethod method, int index)
+	{
+		var parameter = method.Definition.Parameters[index];
+		int flags = 0;
+		if (parameter.HasConstant) flags |= ParameterHasDefault;
+		if (parameter.IsOptional) flags |= ParameterOptional;
+
+		if (!method.ParameterTypes[index].IsValueType)
+		{
+			int annotation = NullableAnnotation(parameter) ?? NullableContext(method.Definition);
+			if (annotation == 2) flags |= ParameterNullable;
+			else if (annotation == 1) flags |= ParameterNotNull;
+		}
+		return flags;
+	}
+
+	/// <summary>The first byte of a NullableAttribute: 1 for not null, 2 for nullable.</summary>
+	private static int? NullableAnnotation(Mono.Cecil.ICustomAttributeProvider provider)
+	{
+		if (!provider.HasCustomAttributes) return null;
+		foreach (var attribute in provider.CustomAttributes)
+		{
+			if (attribute.AttributeType.FullName != "System.Runtime.CompilerServices.NullableAttribute" || attribute.ConstructorArguments.Count != 1) continue;
+			object value = attribute.ConstructorArguments[0].Value;
+			if (value is byte single) return single;
+			if (value is CustomAttributeArgument[] { Length: > 0 } several && several[0].Value is byte first) return first;
+		}
+		return null;
+	}
+
+	/// <summary>What the NullableContextAttribute of the method or of the types around it says; 0 without one.</summary>
+	private static int NullableContext(MethodDefinition method)
+	{
+		if (Context(method) is { } ofMethod) return ofMethod;
+		for (var type = method.DeclaringType; type != null; type = type.DeclaringType)
+		{
+			if (Context(type) is { } ofType) return ofType;
+		}
+		return 0;
+
+		static int? Context(Mono.Cecil.ICustomAttributeProvider provider)
+		{
+			if (!provider.HasCustomAttributes) return null;
+			foreach (var attribute in provider.CustomAttributes)
+			{
+				if (attribute.AttributeType.FullName == "System.Runtime.CompilerServices.NullableContextAttribute"
+					&& attribute.ConstructorArguments.Count == 1 && attribute.ConstructorArguments[0].Value is byte value)
+				{
+					return value;
+				}
+			}
+			return null;
+		}
+	}
+
+	private TypeDefinition Holder(ResolvedType declaringType)
+	{
+		if (!holders.TryGetValue(declaringType, out var holder))
+		{
+			holder = new TypeDefinition("IL2X.Reflection", "Methods_" + declaringType.FullName.Replace('/', '+'),
+				TypeAttributes.Abstract | TypeAttributes.Sealed | TypeAttributes.BeforeFieldInit, types.Object.Definition!);
+			holders.Add(declaringType, holder);
+		}
+		return holder;
+	}
+
+	private static TypeReference WithoutModifiers(TypeReference type)
+	{
+		while (type is IModifierType modified) type = modified.ElementType;
+		return type;
+	}
+
+	// ---- calling ----
+
+	/// <summary>The method 'static object Invoke(object target, object[] arguments)' of a method that can be described.</summary>
+	public ResolvedMethod GetInvoker(ResolvedMethod method)
+	{
+		if (!invokers.TryGetValue(method, out var invoker))
+		{
+			invoker = CreateInvoker(method);
+			invokers.Add(method, invoker);
+		}
+		return types.ResolveMethod(invoker, GenericContext.Empty);
+	}
+
+	private MethodDefinition CreateInvoker(ResolvedMethod method)
+	{
+		var definition = method.Definition;
+		var objectType = types.CoreLibModule.TypeSystem.Object;
+
+		var invoker = SyntheticCode.CreateStaticMethod("Invoke_" + definition.Name + "_" + definition.MetadataToken.RID, objectType, ref nextRowId);
+		var target = new ParameterDefinition("target", ParameterAttributes.None, objectType);
+		var arguments = new ParameterDefinition("arguments", ParameterAttributes.None, new ArrayType(objectType));
+		invoker.Parameters.Add(target);
+		invoker.Parameters.Add(arguments);
+		Holder(method.DeclaringType).Methods.Add(invoker);
+
+		var il = invoker.Body.GetILProcessor();
+		if (!definition.IsStatic)
+		{
+			// a value is called through its box
+			il.Emit(OpCodes.Ldarg, target);
+			il.Emit(method.DeclaringType.IsValueType ? OpCodes.Unbox : OpCodes.Castclass, definition.DeclaringType);
+		}
+		foreach (var parameter in definition.Parameters)
+		{
+			il.Emit(OpCodes.Ldarg, arguments);
+			il.Emit(OpCodes.Ldc_I4, parameter.Index);
+			il.Emit(OpCodes.Ldelem_Ref);
+			il.Emit(OpCodes.Unbox_Any, WithoutModifiers(parameter.ParameterType));
+		}
+		il.Emit(OpCodes.Call, definition);
+
+		if (method.ReturnType.Kind == ResolvedTypeKind.Void) il.Emit(OpCodes.Ldnull);
+		else if (method.ReturnType.IsValueType) il.Emit(OpCodes.Box, WithoutModifiers(definition.ReturnType));
+		il.Emit(OpCodes.Ret);
+		SyntheticCode.Finish(invoker);
+		return invoker;
+	}
+
+	// ---- attributes and default values ----
+
+	/// <summary>
+	/// The method 'static object[][] Describe()' of a method that can be described, or null when the method
+	/// and its parameters have neither attributes nor default values. The array has an element for the method
+	/// (its attributes), one for each parameter (its attributes) and a last one (the default values of the
+	/// parameters); elements without content are null.
+	/// </summary>
+	public ResolvedMethod? GetDetails(ResolvedMethod method)
+	{
+		if (!details.TryGetValue(method, out var describer))
+		{
+			describer = CreateDetails(method);
+			details.Add(method, describer);
+		}
+		return describer != null ? types.ResolveMethod(describer, GenericContext.Empty) : null;
+	}
+
+	private MethodDefinition? CreateDetails(ResolvedMethod method)
+	{
+		var definition = method.Definition;
+		var objectType = types.CoreLibModule.TypeSystem.Object;
+		var objectArray = new ArrayType(objectType);
+		int parameterCount = definition.Parameters.Count;
+
+		var rows = new List<CustomAttribute>?[parameterCount + 1];
+		rows[0] = Attributes(definition);
+		for (int i = 0; i != parameterCount; ++i) rows[i + 1] = Attributes(definition.Parameters[i]);
+		bool hasDefaults = definition.Parameters.Any(parameter => parameter.HasConstant && parameter.Constant != null);
+		if (!hasDefaults && rows.All(row => row == null)) return null;
+
+		var describer = SyntheticCode.CreateStaticMethod("Describe_" + definition.Name + "_" + definition.MetadataToken.RID, new ArrayType(objectArray), ref nextRowId);
+		Holder(method.DeclaringType).Methods.Add(describer);
+		var il = describer.Body.GetILProcessor();
+
+		il.Emit(OpCodes.Ldc_I4, parameterCount + 2);
+		il.Emit(OpCodes.Newarr, objectArray);
+		for (int row = 0; row != rows.Length; ++row)
+		{
+			if (rows[row] is not { } attributes) continue;
+			il.Emit(OpCodes.Dup);
+			il.Emit(OpCodes.Ldc_I4, row);
+			il.Emit(OpCodes.Ldc_I4, attributes.Count);
+			il.Emit(OpCodes.Newarr, objectType);
+			for (int i = 0; i != attributes.Count; ++i)
+			{
+				il.Emit(OpCodes.Dup);
+				il.Emit(OpCodes.Ldc_I4, i);
+				EmitAttribute(il, attributes[i]);
+				il.Emit(OpCodes.Stelem_Ref);
+			}
+			il.Emit(OpCodes.Stelem_Ref);
+		}
+
+		if (hasDefaults)
+		{
+			il.Emit(OpCodes.Dup);
+			il.Emit(OpCodes.Ldc_I4, parameterCount + 1);
+			il.Emit(OpCodes.Ldc_I4, parameterCount);
+			il.Emit(OpCodes.Newarr, objectType);
+			foreach (var parameter in definition.Parameters)
+			{
+				if (!parameter.HasConstant || parameter.Constant == null) continue;
+				il.Emit(OpCodes.Dup);
+				il.Emit(OpCodes.Ldc_I4, parameter.Index);
+				EmitConstant(il, parameter.Constant, method.ParameterTypes[parameter.Index], WithoutModifiers(parameter.ParameterType));
+				il.Emit(OpCodes.Stelem_Ref);
+			}
+			il.Emit(OpCodes.Stelem_Ref);
+		}
+
+		il.Emit(OpCodes.Ret);
+		SyntheticCode.Finish(describer);
+		return describer;
+	}
+
+	/// <summary>The attributes that can be created by generated code; null when there are none.</summary>
+	private List<CustomAttribute>? Attributes(Mono.Cecil.ICustomAttributeProvider provider)
+	{
+		if (!provider.HasCustomAttributes) return null;
+
+		List<CustomAttribute>? result = null;
+		foreach (var attribute in provider.CustomAttributes)
+		{
+			if (CanCreate(attribute)) (result ??= []).Add(attribute);
+		}
+		return result;
+	}
+
+	private bool CanCreate(CustomAttribute attribute)
+	{
+		if (skippedAttributeNamespaces.Contains(attribute.AttributeType.Namespace) || attribute.AttributeType.FullName == "System.ParamArrayAttribute") return false;
+
+		try
+		{
+			var constructor = types.ResolveMethod(attribute.Constructor, GenericContext.Empty);
+			var type = constructor.DeclaringType;
+			if (types.IsMissingType(type) || type.IsAbstract || type.GenericArguments.Count != 0 || !constructor.HasILBody) return false;
+
+			foreach (var argument in attribute.ConstructorArguments)
+			{
+				if (!CanEmit(argument)) return false;
+			}
+			foreach (var property in attribute.Properties)
+			{
+				if (!CanEmit(property.Argument) || FindSetter(type, property.Name) == null) return false;
+			}
+			foreach (var field in attribute.Fields)
+			{
+				if (!CanEmit(field.Argument) || FindField(type, field.Name) == null) return false;
+			}
+		}
+		catch (Exception exception) when (exception is CompilationException or AssemblyResolutionException or InvalidOperationException)
+		{
+			// an attribute of a type the program cannot contain
+			return false;
+		}
+		return true;
+	}
+
+	private static MethodDefinition? FindSetter(ResolvedType type, string name)
+	{
+		for (var current = type; current?.Definition != null; current = current.BaseType)
+		{
+			if (current.GenericArguments.Count != 0) return null;
+			var property = current.Definition.Properties.FirstOrDefault(candidate => candidate.Name == name);
+			if (property != null) return property.SetMethod is { IsStatic: false } setter ? setter : null;
+		}
+		return null;
+	}
+
+	private static FieldDefinition? FindField(ResolvedType type, string name)
+	{
+		for (var current = type; current?.Definition != null; current = current.BaseType)
+		{
+			if (current.GenericArguments.Count != 0) return null;
+			var field = current.Definition.Fields.FirstOrDefault(candidate => candidate.Name == name);
+			if (field != null) return field.IsStatic ? null : field;
+		}
+		return null;
+	}
+
+	private bool CanEmit(CustomAttributeArgument argument)
+	{
+		switch (argument.Value)
+		{
+			case null:
+				return !types.ResolveType(argument.Type, GenericContext.Empty).IsValueType;
+			case CustomAttributeArgument boxed:
+				return CanEmit(boxed);
+			case CustomAttributeArgument[] elements:
+				return argument.Type is ArrayType && elements.All(CanEmit);
+			case TypeReference type:
+				return !type.ContainsGenericParameter && !types.IsMissingType(types.ResolveType(type, GenericContext.Empty));
+			case string:
+				return true;
+			default:
+				return argument.Value.GetType().IsPrimitive;
+		}
+	}
+
+	private void EmitAttribute(ILProcessor il, CustomAttribute attribute)
+	{
+		var type = types.ResolveMethod(attribute.Constructor, GenericContext.Empty).DeclaringType;
+		foreach (var argument in attribute.ConstructorArguments) EmitArgument(il, argument);
+		il.Emit(OpCodes.Newobj, attribute.Constructor);
+
+		foreach (var property in attribute.Properties)
+		{
+			il.Emit(OpCodes.Dup);
+			EmitArgument(il, property.Argument);
+			il.Emit(OpCodes.Callvirt, FindSetter(type, property.Name)!);
+		}
+		foreach (var field in attribute.Fields)
+		{
+			il.Emit(OpCodes.Dup);
+			EmitArgument(il, field.Argument);
+			il.Emit(OpCodes.Stfld, FindField(type, field.Name)!);
+		}
+	}
+
+	/// <summary>Leaves the value of an attribute argument on the stack, as a value of the type of the argument.</summary>
+	private void EmitArgument(ILProcessor il, CustomAttributeArgument argument)
+	{
+		switch (argument.Value)
+		{
+			case null:
+				il.Emit(OpCodes.Ldnull);
+				break;
+
+			case CustomAttributeArgument boxed:
+				// an argument of type object: the value with its own type
+				EmitArgument(il, boxed);
+				if (boxed.Value != null && types.ResolveType(boxed.Type, GenericContext.Empty).IsValueType) il.Emit(OpCodes.Box, boxed.Type);
+				break;
+
+			case CustomAttributeArgument[] elements:
+			{
+				var elementType = ((ArrayType)argument.Type).ElementType;
+				il.Emit(OpCodes.Ldc_I4, elements.Length);
+				il.Emit(OpCodes.Newarr, elementType);
+				for (int i = 0; i != elements.Length; ++i)
+				{
+					il.Emit(OpCodes.Dup);
+					il.Emit(OpCodes.Ldc_I4, i);
+					EmitArgument(il, elements[i]);
+					il.Emit(OpCodes.Stelem_Any, elementType);
+				}
+				break;
+			}
+
+			case TypeReference type:
+				EmitTypeObject(il, type);
+				break;
+
+			default:
+				EmitPrimitive(il, argument.Value);
+				break;
+		}
+	}
+
+	private void EmitTypeObject(ILProcessor il, TypeReference type)
+	{
+		var fromHandle = types.CoreLibModule.GetType("System", "Type")?.Methods.FirstOrDefault(method => method.Name == "GetTypeFromHandle")
+			?? throw new CompilationException("IL2X.CoreLib does not define System.Type.GetTypeFromHandle");
+		il.Emit(OpCodes.Ldtoken, type);
+		il.Emit(OpCodes.Call, fromHandle);
+	}
+
+	private static void EmitPrimitive(ILProcessor il, object value)
+	{
+		switch (value)
+		{
+			case string text: il.Emit(OpCodes.Ldstr, text); break;
+			case bool flag: il.Emit(OpCodes.Ldc_I4, flag ? 1 : 0); break;
+			case char character: il.Emit(OpCodes.Ldc_I4, character); break;
+			case sbyte number: il.Emit(OpCodes.Ldc_I4, number); break;
+			case byte number: il.Emit(OpCodes.Ldc_I4, number); break;
+			case short number: il.Emit(OpCodes.Ldc_I4, number); break;
+			case ushort number: il.Emit(OpCodes.Ldc_I4, number); break;
+			case int number: il.Emit(OpCodes.Ldc_I4, number); break;
+			case uint number: il.Emit(OpCodes.Ldc_I4, unchecked((int)number)); break;
+			case long number: il.Emit(OpCodes.Ldc_I8, number); break;
+			case ulong number: il.Emit(OpCodes.Ldc_I8, unchecked((long)number)); break;
+			case float number: il.Emit(OpCodes.Ldc_R4, number); break;
+			case double number: il.Emit(OpCodes.Ldc_R8, number); break;
+			default: throw new CompilationException($"A constant of type '{value.GetType()}' cannot be written as code");
+		}
+	}
+
+	/// <summary>
+	/// Leaves the default value of a parameter on the stack as an object: of the type of the parameter when
+	/// that is an enum, otherwise of the type of the constant.
+	/// </summary>
+	private void EmitConstant(ILProcessor il, object value, ResolvedType parameterType, TypeReference parameterReference)
+	{
+		EmitPrimitive(il, value);
+		if (value is string) return;
+
+		var system = types.CoreLibModule.TypeSystem;
+		TypeReference boxed = value switch
+		{
+			bool => system.Boolean,
+			char => system.Char,
+			sbyte => system.SByte,
+			byte => system.Byte,
+			short => system.Int16,
+			ushort => system.UInt16,
+			int => system.Int32,
+			uint => system.UInt32,
+			long => system.Int64,
+			ulong => system.UInt64,
+			float => system.Single,
+			_ => system.Double
+		};
+		il.Emit(OpCodes.Box, parameterType.Kind == ResolvedTypeKind.Enum ? parameterReference : boxed);
+	}
+}

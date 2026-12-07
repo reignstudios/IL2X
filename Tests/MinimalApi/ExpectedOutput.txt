@@ -1,0 +1,104 @@
+started, urls: 1, environment: Production
+-- anonymous
+GET / -> 200 OK [text/plain; charset=utf-8] | Hello from a Minimal API!
+GET /health -> 200 OK [application/json; charset=utf-8] | {"status":"ok","checks":3}
+GET /nothing -> 404 NotFound
+GET /todos -> 401 Unauthorized {WWW-Authenticate: Bearer}
+GET /me -> 401 Unauthorized {WWW-Authenticate: Bearer}
+POST /login -> 401 Unauthorized
+POST /login (broken JSON) -> 400 BadRequest
+POST /login (text) -> 415 UnsupportedMediaType
+POST /login (no body) -> 400 BadRequest
+GET /login -> 405 MethodNotAllowed {Allow: POST}
+-- tokens
+login alice -> 200 Bearer 1800 [application/json; charset=utf-8]
+parts: 3, header: {"alg":"HS256","typ":"JWT"}
+claims: sub,unique_name,role,nbf,exp,iss,aud
+sub=id-alice unique_name=alice role="user" iss=https://il2x.example aud=minimal-api lifetime=1800
+signature: True
+login bob -> 200 Bearer 1800 [application/json; charset=utf-8]
+parts: 3, header: {"alg":"HS256","typ":"JWT"}
+claims: sub,unique_name,role,nbf,exp,iss,aud
+sub=id-bob unique_name=bob role=["user","admin"] iss=https://il2x.example aud=minimal-api lifetime=1800
+signature: True
+-- alice
+GET /me -> 200 OK [application/json; charset=utf-8] | {"name":"alice","id":"id-alice","roles":["user"],"isAdmin":false,"authenticationType":"AuthenticationTypes.Federation"}
+GET /todos -> 200 OK [application/json; charset=utf-8] | [{"id":1,"title":"Buy milk","done":true,"owner":"system"},{"id":2,"title":"Write the compiler","done":false,"owner":"system"},{"id":3,"title":"Milk the compiler","done":false,"owner":"system"}]
+GET /todos/?done=true -> 200 OK [application/json; charset=utf-8] | [{"id":1,"title":"Buy milk","done":true,"owner":"system"}]
+GET /todos?done=maybe -> 400 BadRequest
+GET /todos/2 -> 200 OK [application/json; charset=utf-8] | {"id":2,"title":"Write the compiler","done":false,"owner":"system"}
+GET /todos/99 -> 404 NotFound [application/json; charset=utf-8] | {"error":"no todo 99"}
+GET /todos/two -> 404 NotFound
+POST /todos -> 201 Created [application/json; charset=utf-8] {Location: /todos/4} | {"id":4,"title":"Test the server","done":false,"owner":"alice"}
+POST /todos -> 400 BadRequest [application/json; charset=utf-8] | {"error":"a title is required"}
+POST /todos -> 400 BadRequest [application/json; charset=utf-8] | {"error":"a title is required"}
+PUT /todos/4 -> 200 OK [application/json; charset=utf-8] | {"id":4,"title":"Test the server twice","done":true,"owner":"alice"}
+PUT /todos/40 -> 404 NotFound
+PATCH /todos/4 -> 405 MethodNotAllowed {Allow: DELETE, GET, PUT}
+DELETE /todos/1 -> 403 Forbidden
+GET /admin -> 403 Forbidden
+-- bob
+GET /me -> 200 OK [application/json; charset=utf-8] | {"name":"bob","id":"id-bob","roles":["user","admin"],"isAdmin":true,"authenticationType":"AuthenticationTypes.Federation"}
+DELETE /todos/1 -> 204 NoContent
+DELETE /todos/1 -> 404 NotFound
+GET /todos -> 200 OK [application/json; charset=utf-8] | [{"id":2,"title":"Write the compiler","done":false,"owner":"system"},{"id":3,"title":"Milk the compiler","done":false,"owner":"system"},{"id":4,"title":"Test the server twice","done":true,"owner":"alice"}]
+GET /admin -> 403 Forbidden
+-- tokens that are refused
+GET /me (fixed token) -> 200 OK [application/json; charset=utf-8] | {"name":"carol","id":"id-carol","roles":["user"],"isAdmin":false,"authenticationType":"AuthenticationTypes.Federation"}
+GET /me (other signature) -> 401 Unauthorized {WWW-Authenticate: Bearer error="invalid_token", error_description="The signature key was not found"}
+GET /me (forged payload) -> 401 Unauthorized {WWW-Authenticate: Bearer error="invalid_token", error_description="The signature key was not found"}
+GET /me (no token) -> 401 Unauthorized {WWW-Authenticate: Bearer error="invalid_token"}
+GET /me (expired) -> 401 Unauthorized {WWW-Authenticate: Bearer error="invalid_token", error_description="The token expired at '02/03/2001 05:05:06'"}
+GET /me (not yet valid) -> 401 Unauthorized {WWW-Authenticate: Bearer error="invalid_token", error_description="The token is not valid before '01/01/2100 00:00:00'"}
+GET /me (other audience) -> 401 Unauthorized {WWW-Authenticate: Bearer error="invalid_token", error_description="The audience '(null)' is invalid"}
+GET /me (other key) -> 401 Unauthorized {WWW-Authenticate: Bearer error="invalid_token", error_description="The signature key was not found"}
+GET /me (HS384) -> 200 OK [application/json; charset=utf-8] | {"name":"carol","id":"id-carol","roles":["user"],"isAdmin":false,"authenticationType":"AuthenticationTypes.Federation"}
+GET /me (basic) -> 401 Unauthorized {WWW-Authenticate: Bearer}
+-- binding and results
+GET /search?q=milk -> 200 OK [application/json; charset=utf-8] | {"total":1,"done":0,"titles":["Milk the compiler"]}
+GET /search?q=MILK&limit=1 -> 200 OK [application/json; charset=utf-8] | {"total":1,"done":0,"titles":["Milk the compiler"]}
+GET /search?limit=1 -> 400 BadRequest
+GET /search?q=milk&limit=many -> 400 BadRequest
+GET /echo -> 200 OK [text/plain; charset=utf-8] | GET /echo/a/b%20c/d rest=a/b c/d q=1,2 agent=il2x-test query=?q=1&q=2&r=x%26y
+GET /echo/ -> 400 BadRequest
+GET /typed/2 -> 200 OK [application/json; charset=utf-8] | {"id":2,"title":"Write the compiler","done":false,"owner":"system"}
+GET /typed/2/full -> 200 OK [application/json; charset=utf-8] | {"id":2,"title":"Write the compiler","done":false,"owner":"system"}
+GET /typed/2/short -> 400 BadRequest [application/json; charset=utf-8] | {"error":"unknown kind short"}
+GET /typed/77 -> 404 NotFound
+GET /typed/0 -> 404 NotFound
+GET /slow -> 200 OK [application/json; charset=utf-8] | {"total":3,"done":1,"titles":[]}
+GET /number/21000000000 -> 200 OK [application/json; charset=utf-8] | 42000000000
+GET /raw -> 202 Accepted [text/plain] | raw without agent
+GET /json -> 200 OK [application/json; charset=utf-8] | {"status":"written","checks":1}
+POST /upper -> 201 Created [text/plain; charset=utf-8] | SHOUT
+GET /boom -> 500 InternalServerError {no X-Served-By}
+GET /problem -> 409 Conflict [application/problem+json] | {"type":"https://tools.ietf.org/html/rfc9110#section-15.5.10","title":"Conflict of interests","status":409,"detail":"It did not work."}
+HEAD /health -> 405 MethodNotAllowed {Allow: GET}
+GET /redirect -> 302 Found {Location: /health}
+GetFromJsonAsync of a missing page: failed
+todos read as objects: 3, last: Todo { Id = 4, Title = Test the server twice, Done = True, Owner = alice }
+stopped
+no longer answering
+-- token handlers
+eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJpZC1kYXZlIiwidW5pcXVlX25hbWUiOiJkYXZlIiwicm9sZSI6WyJ1c2VyIiwiYWRtaW4iXSwibGV2ZWwiOjcsImFjdGl2ZSI6dHJ1ZSwibm90ZSI6InF1b3RlIFwiIGFuZCA8dGFnPiBjYWbDqSIsIm5iZiI6MTU3NzgzNjgwMCwiZXhwIjo0MTAyNDQ0ODAwLCJpc3MiOiJodHRwczovL2lsMnguZXhhbXBsZSIsImF1ZCI6Im1pbmltYWwtYXBpIn0.m25PIZaJNjAcRGxnNz-HKj4MyEhHcUxzme5p0Inq-SE
+HS256 JWT https://il2x.example minimal-api id-dave 637134336000000000 662380416000000000 HS256
+sub=id-dave unique_name=dave role=user role=admin level=7(integer32) active=true(boolean) note=quote " and <tag> café nbf=1577836800(integer64) exp=4102444800(integer64) iss=https://il2x.example aud=minimal-api
+4102444800 1577836800 43 True True False
+dave True AuthenticationTypes.Federation True False id-dave True True https://il2x.example 2100
+valid: accepted
+changed: ArgumentException
+two parts: SecurityTokenMalformedException
+expired: SecurityTokenExpiredException
+not yet valid: SecurityTokenNotYetValidException
+audience: SecurityTokenInvalidAudienceException
+issuer: SecurityTokenInvalidIssuerException
+no issuer check, more audiences: accepted
+other key: SecurityTokenSignatureKeyNotFoundException
+short key: ArgumentOutOfRangeException
+eyJhbGciOiJIUzUxMiIsInR5cCI6IkpXVCJ9.eyJhdWQiOiJtaW5pbWFsLWFwaSIsImlzcyI6Imh0dHBzOi8vaWwyeC5leGFtcGxlIiwiZXhwIjo0MTAyNDQ0ODAwLCJpYXQiOjE1Nzc4MzY4MDAsIm5iZiI6MTU3NzgzNjgwMCwicm9sZSI6InVzZXIiLCJsZXZlbCI6Mywic3ViIjoiaWQtZnJhbmsiLCJodHRwOi8vc2NoZW1hcy54bWxzb2FwLm9yZy93cy8yMDA1LzA1L2lkZW50aXR5L2NsYWltcy9uYW1lIjoiZnJhbmsifQ.IU_Tml5YZN8YnNNKDk1203Qy-L1_lbEedaPDFQlVMYc-aL9AJ8L2i5BXOfr2pehBCA8Xn0uSrhOEZIE6VH5S0g
+HS512 JWT https://il2x.example minimal-api id-frank 2100 user False 3
+True True id-frank 3 True
+False SecurityTokenSignatureKeyNotFoundException
+False SecurityTokenMalformedException
+True dave
+id-frank True

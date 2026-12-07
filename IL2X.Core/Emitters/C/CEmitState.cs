@@ -138,6 +138,11 @@ internal sealed class CEmitState
 
 	private bool? listsFields;
 
+	/// <summary>The program asks delegates for their methods (System.Delegate.Method), so it carries the table of the methods delegates are made of.</summary>
+	public bool DescribesMethods => describesMethods ??= Types.MethodTableLookup is { } lookup && Program.Methods.Contains(lookup);
+
+	private bool? describesMethods;
+
 	// ---- assemblies ----
 
 	/// <summary>The program uses System.Reflection.Assembly, so it carries the table of its assemblies and types say which one defined them.</summary>

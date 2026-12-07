@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    A subset of ASP.NET Core for IL2X: Minimal APIs (WebApplication, routes, handlers, results), services,
+    logging, configuration, JWT bearer authentication and authorization, on System.Net.HttpListener.
+    One assembly with the namespaces of the assemblies of ASP.NET Core (see WebApplication.cs).
+  -->
+  <ItemGroup>
+    <ProjectReference Include="..\System.Text.Json\System.Text.Json.csproj" />
+    <ProjectReference Include="..\Microsoft.IdentityModel.Tokens\Microsoft.IdentityModel.Tokens.csproj" />
+  </ItemGroup>
+
+</Project>

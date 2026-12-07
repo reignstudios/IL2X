@@ -12,6 +12,8 @@ public sealed class CEmitter : IEmitter
 {
 	private const string ArraysUnitName = "il2x_arrays";
 	private const string AssembliesUnitName = "il2x_assemblies";
+	private const string MethodsUnitName = "il2x_methods";
+	private const string VoidUnitName = "il2x_void";
 	private const string ResourceUnitPrefix = "il2x_resource_";
 	private const string DataDirectoryName = "data";
 	private const string MainUnitName = "il2x_main";
@@ -190,7 +192,23 @@ public sealed class CEmitter : IEmitter
 			units.Add(arraysUnit);
 		}
 
+		// ---- typeof(void): the one type without values a program can have a runtime description of ----
+		var voidType = state.Types.Void;
+		if (voidType.RequiresRuntimeType)
+		{
+			var voidUnit = new CUnit(VoidUnitName, voidType);
+			var code = new StringBuilder();
+			state.Names.Uses = voidUnit.CodeDependencies;
+			typeEmitter.EmitRuntimeType(voidType, code);
+			state.Names.Uses = null;
+			voidUnit.Declarations = "extern const il2x_type " + state.Names.TypeInfo(voidType) + ";\n";
+			voidUnit.Code = code.ToString();
+			units.Add(voidUnit);
+			unitsByType.Add(voidType, voidUnit);
+		}
+
 		if (state.UsesAssemblies) GenerateAssemblies();
+		if (state.DescribesMethods) GenerateMethods();
 		units.Add(GenerateMain());
 
 		// ---- string table: last, when every literal is known ----
@@ -309,6 +327,79 @@ public sealed class CEmitter : IEmitter
 		units.Add(unit);
 	}
 
+	/// <summary>
+	/// The table of il2x_method.h: the methods delegates are made of, with the names and types of their
+	/// parameters and the generated functions that call them and create their attributes (see
+	/// MethodDescriptionGenerator). Only programs that ask a delegate for its method have it.
+	/// </summary>
+	private void GenerateMethods()
+	{
+		var invariant = System.Globalization.CultureInfo.InvariantCulture;
+		var names = state.Names;
+		var generator = state.Types.MethodDescriptions;
+		bool withNames = !target.StripTypeNames;
+		var unit = new CUnit(MethodsUnitName);
+		unit.NativeHeaders.Add(CRuntimeFiles.MethodHeader);
+		names.Uses = unit.CodeDependencies;
+
+		var tables = new StringBuilder();
+		var rows = new StringBuilder();
+		int count = 0;
+		foreach (var method in state.Program.Methods)
+		{
+			if (!method.IsDescribed || method.DescriptionInvoker is not { IsReachable: true } invoker) continue;
+			if (!CEmitState.HasFunction(method) || !CEmitState.HasFunction(invoker)) continue;
+
+			string prefix = "il2x_method_" + count.ToString(invariant);
+			int parameterCount = method.ParameterTypes.Count;
+			string parameterTypes = "0", parameterNames = "0", parameterFlags = "0";
+			if (parameterCount != 0)
+			{
+				parameterTypes = prefix + "_types";
+				tables.Append("static const il2x_type* const ").Append(parameterTypes).Append("[] = { ")
+					.Append(string.Join(", ", method.ParameterTypes.Select(type => type.RequiresRuntimeType ? "&" + names.TypeInfo(type) : "0"))).Append(" };\n");
+				if (withNames)
+				{
+					parameterNames = prefix + "_names";
+					tables.Append("static const char* const ").Append(parameterNames).Append("[] = { ")
+						.Append(string.Join(", ", method.Definition.Parameters.Select(parameter => CEmitState.StringLiteral(parameter.Name)))).Append(" };\n");
+				}
+				parameterFlags = prefix + "_flags";
+				tables.Append("static const il2x_u8 ").Append(parameterFlags).Append("[] = { ")
+					.Append(string.Join(", ", Enumerable.Range(0, parameterCount).Select(index => generator.ParameterFlags(method, index).ToString(invariant)))).Append(" };\n");
+			}
+
+			var flags = new List<string>();
+			if (method.IsStatic) flags.Add("IL2X_METHOD_STATIC");
+			if (method.Definition.IsPublic) flags.Add("IL2X_METHOD_PUBLIC");
+
+			// a delegate of a method of a value type holds the entry that takes the boxed value
+			string function = method.NeedsUnboxingEntry ? names.UnboxThunk(method) : names.Method(method);
+			var details = method.DescriptionDetails is { IsReachable: true } reachable && CEmitState.HasFunction(reachable) ? reachable : null;
+			var returnType = method.ReturnType;
+
+			if (count != 0) rows.Append(",\n");
+			rows.Append("\t{ (il2x_fnptr)").Append(function).Append(", ").Append(withNames ? CEmitState.StringLiteral(method.Name) : "0").Append(", &")
+				.Append(names.TypeInfo(method.DeclaringType)).Append(", ")
+				.Append(returnType.RequiresRuntimeType ? "&" + names.TypeInfo(returnType) : "0").Append(", ")
+				.Append(flags.Count == 0 ? "0" : string.Join(" | ", flags)).Append(", ").Append(parameterCount.ToString(invariant)).Append(", ")
+				.Append(parameterTypes).Append(", ").Append(parameterNames).Append(", ").Append(parameterFlags).Append(", (il2x_fnptr)").Append(names.Method(invoker)).Append(", ")
+				.Append(details != null ? "(il2x_fnptr)" + names.Method(details) : "0").Append(" }");
+			++count;
+		}
+		names.Uses = null;
+
+		// C has no arrays without elements
+		if (count == 0) rows.Append("\t{ 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 }");
+
+		var output = new StringBuilder();
+		if (tables.Length != 0) output.Append(tables).Append('\n');
+		output.Append("const il2x_method il2x_methods[] =\n{\n").Append(rows).Append("\n};\n\n");
+		output.Append("const il2x_u32 il2x_method_count = ").Append(count.ToString(invariant)).Append(";\n");
+		unit.Code = output.ToString();
+		units.Add(unit);
+	}
+
 	/// <summary>Characters that cannot be part of a file name on one of the supported systems.</summary>
 	private const string InvalidFileNameCharacters = "\\/:*?\"<>|";
 
@@ -390,6 +481,8 @@ public sealed class CEmitter : IEmitter
 			{
 				if (!field.IsUsed || !field.FieldType.ContainsReferences) continue;
 				string variable = names.StaticField(field);
+				// the size of a struct is part of the range, so its definition has to be known here
+				if (field.FieldType.Kind == ResolvedTypeKind.Struct) names.Uses?.Add(field.FieldType);
 				code.Append("\til2x_gc_add_roots(&").Append(variable).Append(", &").Append(variable).Append(" + 1);\n");
 			}
 		}

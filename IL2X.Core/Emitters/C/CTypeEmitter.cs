@@ -397,7 +397,7 @@ internal sealed class CTypeEmitter
 
 		var flags = new List<string>();
 		if (!type.IsInterface && !type.InstanceContainsReferences) flags.Add("IL2X_TYPE_NO_REFERENCES");
-		if (type.IsValueType) flags.Add("IL2X_TYPE_VALUE_TYPE");
+		if (type.IsValueType || type.Kind == ResolvedTypeKind.Void) flags.Add("IL2X_TYPE_VALUE_TYPE");
 		if (type.IsInterface) flags.Add("IL2X_TYPE_INTERFACE");
 		if (type.IsArray) flags.Add("IL2X_TYPE_ARRAY");
 		if (type.IsMultiDimArray) flags.Add("IL2X_TYPE_ARRAY_RANK(" + type.ArrayRank + ")");
@@ -405,6 +405,10 @@ internal sealed class CTypeEmitter
 		if (type.IsAbstract && !type.IsInterface) flags.Add("IL2X_TYPE_ABSTRACT");
 		if (type.GenericArguments.Count != 0 && !type.IsArray) flags.Add("IL2X_TYPE_GENERIC");
 		if (IsPrimitive(type)) flags.Add("IL2X_TYPE_PRIMITIVE");
+
+		// a Nullable<T> names T where an array names its elements
+		bool isNullable = TypeSystemContext.IsNullable(type);
+		if (isNullable) flags.Add("IL2X_TYPE_NULLABLE");
 
 		// which assembly defined the type, for programs that ask (System.Type.Assembly)
 		int assembly = state.AssemblyIndex(type);
@@ -426,7 +430,7 @@ internal sealed class CTypeEmitter
 
 		output.Append("const il2x_type ").Append(names.TypeInfo(type)).Append(" =\n{\n");
 		output.Append('\t').Append(TypeInfoReference(type.BaseType)).Append(", /* base type */\n");
-		output.Append('\t').Append(type.IsArray ? TypeInfoReference(type.ElementType) : "0").Append(", /* element type */\n");
+		output.Append('\t').Append(type.IsArray ? TypeInfoReference(type.ElementType) : isNullable ? TypeInfoReference(type.GenericArguments[0]) : "0").Append(", /* element type */\n");
 		output.Append('\t').Append(typeName).Append(",\n");
 		output.Append('\t').Append(size).Append(", /* size */\n");
 		output.Append('\t').Append(type.IsArray ? "(il2x_u32)sizeof(" + names.CType(type.ElementType!) + ")" : "0").Append(", /* element size */\n");

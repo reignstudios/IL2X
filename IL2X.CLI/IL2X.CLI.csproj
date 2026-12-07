@@ -13,6 +13,25 @@
     <!-- IL2X.CoreLib is not referenced as code: it is the core library of compiled programs and ships next to the compiler. -->
     <ProjectReference Include="..\IL2X.CoreLib\IL2X.CoreLib.csproj" ReferenceOutputAssembly="false" Private="false"
                       OutputItemType="Content" CopyToOutputDirectory="PreserveNewest" />
+
+    <!-- The IL2X libraries are not referenced as code either; they ship in "libraries" next to the compiler (see the target below). -->
+    <IL2XLibrary Include="..\IL2X.Libraries\System.Text.Json\System.Text.Json.csproj" />
+    <IL2XLibrary Include="..\IL2X.Libraries\System.Net.Http.Json\System.Net.Http.Json.csproj" />
+    <IL2XLibrary Include="..\IL2X.Libraries\Microsoft.IdentityModel.Tokens\Microsoft.IdentityModel.Tokens.csproj" />
+    <IL2XLibrary Include="..\IL2X.Libraries\Microsoft.AspNetCore\Microsoft.AspNetCore.csproj" />
+    <ProjectReference Include="@(IL2XLibrary)" ReferenceOutputAssembly="false" Private="false" />
   </ItemGroup>
+
+  <!--
+    The libraries have the names of assemblies of .NET the compiler itself uses, so they must not be next
+    to the compiler, where .NET could load them in place of its own.
+  -->
+  <Target Name="IL2XCopyLibraries" AfterTargets="Build">
+    <ItemGroup>
+      <_IL2XLibraryFile Include="@(IL2XLibrary->'%(RootDir)%(Directory)bin\$(Configuration)\$(TargetFramework)\%(Filename).dll')" />
+      <_IL2XLibraryFile Include="@(IL2XLibrary->'%(RootDir)%(Directory)bin\$(Configuration)\$(TargetFramework)\%(Filename).pdb')" />
+    </ItemGroup>
+    <Copy SourceFiles="@(_IL2XLibraryFile)" DestinationFolder="$(OutDir)libraries" SkipUnchangedFiles="true" />
+  </Target>
 
 </Project>
