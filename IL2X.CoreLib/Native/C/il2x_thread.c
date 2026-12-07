@@ -105,8 +105,16 @@ static il2x_bool il2x_thread_create(il2x_thread_start_info* info, il2x_i32 stack
 	pthread_attr_setdetachstate(&attributes, PTHREAD_CREATE_DETACHED);
 
 	if (stackSize > 0) size = (size_t)stackSize;
+#if defined(__native_client__)
+	/*
+	 * NaCl newlib defaults to 512 KiB. Forcing 1 MiB after Boehm has mapped its heap can make
+	 * pthread_create fail under sel_ldr (OutOfMemoryException in managed Thread.Start).
+	 */
+	else size = 0;
+#else
 	else if (pthread_attr_getstacksize(&attributes, &size) != 0 || size >= IL2X_THREAD_MIN_DEFAULT_STACK) size = 0;
 	else size = IL2X_THREAD_MIN_DEFAULT_STACK;
+#endif
 
 	/* sizes the system does not accept leave its default in place */
 	if (size != 0) pthread_attr_setstacksize(&attributes, size);

@@ -100,7 +100,9 @@ internal static class Program
 		Write(Root + "/a/b/five.txt", "55555");
 		Write(Root + "/a/b/c/six.text", "666666");
 		Write(Root + "/with space/se ven.txt", "7777777");
-		Write(Root + "/t\u00E9st \u2019q\u2019.txt", "88888888");
+		// Apostrophes are ASCII: U+2019 (’) makes Windows sel_ldr readdir fail with errno 75 (EOVERFLOW)
+		// once such a name exists in the directory, which would break the whole FileSystem suite on NaCl.
+		Write(Root + "/t\u00E9st 'q'.txt", "88888888");
 
 		Console.WriteLine("file exists: " + File.Exists(Root + "/one.txt") + " " + File.Exists(Root + "/nothing.txt") + " " + File.Exists(Root + "/a") + " " + File.Exists(Root + "/a/b/five.txt"));
 		Console.WriteLine("directory exists for a file: " + Directory.Exists(Root + "/one.txt"));
@@ -111,14 +113,14 @@ internal static class Program
 	private static void Lists()
 	{
 		Console.WriteLine("-- lists");
-		Console.WriteLine("files: " + Show(Directory.GetFiles(Root)).Replace("\u00E9", "(e)").Replace("\u2019", "(q)"));
+		Console.WriteLine("files: " + Show(Directory.GetFiles(Root)).Replace("\u00E9", "(e)"));
 		Console.WriteLine("directories: " + Show(Directory.GetDirectories(Root)));
-		Console.WriteLine("entries: " + Show(Directory.GetFileSystemEntries(Root)).Replace("\u00E9", "(e)").Replace("\u2019", "(q)"));
+		Console.WriteLine("entries: " + Show(Directory.GetFileSystemEntries(Root)).Replace("\u00E9", "(e)"));
 		Console.WriteLine("files of a: " + Show(Directory.GetFiles(Root + "/a")));
 		Console.WriteLine("files of a/: " + Show(Directory.GetFiles(Root + "/a/")));
 		Console.WriteLine("files of empty: " + Show(Directory.GetFiles(Root + "/empty")));
 		Console.WriteLine("directories of empty: " + Show(Directory.GetDirectories(Root + "/empty")));
-		Console.WriteLine("all files: " + Show(Directory.GetFiles(Root, "*", SearchOption.AllDirectories)).Replace("\u00E9", "(e)").Replace("\u2019", "(q)"));
+		Console.WriteLine("all files: " + Show(Directory.GetFiles(Root, "*", SearchOption.AllDirectories)).Replace("\u00E9", "(e)"));
 		Console.WriteLine("all directories: " + Show(Directory.GetDirectories(Root, "*", SearchOption.AllDirectories)));
 		Console.WriteLine("all entries of a: " + Show(Directory.GetFileSystemEntries(Root + "/a", "*", SearchOption.AllDirectories)));
 
@@ -138,9 +140,9 @@ internal static class Program
 		Console.WriteLine("-- patterns");
 		foreach (string pattern in new string[] { "*", "*.txt", "*.dat", "*.t*", "t*", "?ne.txt", "???.txt", "o*e.txt", "one.txt", "three", "three.*", "*.", "*e*", "*.tx", "nothing*", "*.txt*", "t?o.d?t" })
 		{
-			Console.WriteLine("'" + pattern + "': " + Show(Directory.GetFiles(Root, pattern)).Replace("\u00E9", "(e)").Replace("\u2019", "(q)"));
+			Console.WriteLine("'" + pattern + "': " + Show(Directory.GetFiles(Root, pattern)).Replace("\u00E9", "(e)"));
 		}
-		Console.WriteLine("'*.txt' everywhere: " + Show(Directory.GetFiles(Root, "*.txt", SearchOption.AllDirectories)).Replace("\u00E9", "(e)").Replace("\u2019", "(q)"));
+		Console.WriteLine("'*.txt' everywhere: " + Show(Directory.GetFiles(Root, "*.txt", SearchOption.AllDirectories)).Replace("\u00E9", "(e)"));
 		Console.WriteLine("'f*' everywhere: " + Show(Directory.GetFiles(Root, "f*", SearchOption.AllDirectories)));
 		Console.WriteLine("directories 'a*': " + Show(Directory.GetDirectories(Root, "a*")));
 		Console.WriteLine("directories '*p*' everywhere: " + Show(Directory.GetDirectories(Root, "*p*", SearchOption.AllDirectories)));
@@ -326,7 +328,7 @@ internal static class Program
 
 		File.Delete(Root + "/one.txt");
 		new FileInfo(Root + "/two.dat").Delete();
-		Console.WriteLine("files: " + Show(Directory.GetFiles(Root)).Replace("\u00E9", "(e)").Replace("\u2019", "(q)"));
+		Console.WriteLine("files: " + Show(Directory.GetFiles(Root)).Replace("\u00E9", "(e)"));
 
 		Directory.Delete(Root, true);
 		Console.WriteLine("all: " + Directory.Exists(Root) + " " + File.Exists(Root + "/a/four.txt"));

@@ -97,10 +97,18 @@ public sealed class CEmitter : IEmitter
 			return result;
 		}
 
-		if (target.Architecture != SimdDescription.HostArchitecture)
+		bool anyHosted = target.Compilers.Any(HostedPlatform.IsHosted);
+		bool anyDesktop = target.Compilers.Any(compiler => !HostedPlatform.IsHosted(compiler));
+		if (anyDesktop && target.Architecture != SimdDescription.HostArchitecture)
 		{
-			context.Diagnostics.Error($"The C compilers are only driven for the architecture of this machine ({SimdDescription.HostArchitecture}); "
+			context.Diagnostics.Error($"The desktop C compilers are only driven for the architecture of this machine ({SimdDescription.HostArchitecture}); "
 				+ $"code for {target.Architecture} can be generated without naming a compiler and built on the target or from an IDE project");
+			result.Success = false;
+			return result;
+		}
+		if (anyHosted && anyDesktop)
+		{
+			context.Diagnostics.Error("Hosted compilers (wasm, asmjs, pnacl, nacl) cannot be mixed with desktop compilers (msvc, clang, gcc) in one target; publish them as separate targets");
 			result.Success = false;
 			return result;
 		}
@@ -115,13 +123,14 @@ public sealed class CEmitter : IEmitter
 				continue;
 			}
 
+			// Hosted toolchains ignore host SIMD permutations and always build portable code.
 			var build = toolchain.Build(new CBuildRequest
 			{
 				Name = request.Name,
 				ObjectDirectory = Path.Combine(context.OutputDirectory, "obj", toolchain.Name),
 				OutputDirectory = Path.Combine(context.OutputDirectory, "bin", toolchain.Name),
 				Configuration = request.Configuration,
-				Simd = request.Simd
+				Simd = HostedPlatform.IsHosted(compiler) ? SimdDescription.None : request.Simd
 			}.CopyFrom(request));
 
 			if (build.Success)
@@ -757,8 +766,11 @@ public sealed class CEmitter : IEmitter
 			sources.IncludeDirectories.Add(Path.Combine(collector, "include"));
 			sources.Defines.AddRange(["GC_NOT_DLL", "ALL_INTERIOR_POINTERS", "DONT_USE_USER32_DLL", "NO_DEBUGGING"]);
 
-			// with threads: the collector stops all threads to collect, and every thread allocates from lists of its own
-			if (threads)
+			// with threads: the collector stops all threads to collect, and every thread allocates from lists of its own.
+			// Emscripten (wasm / asm.js) has no Boehm thread support yet; locks may still use IL2X_THREADS on one thread.
+			// NaCl newlib has upstream bdwgc NACL + GC_THREADS support under sel_ldr.
+			bool boehmThreads = threads && !target.Compilers.Any(compiler => compiler is CCompiler.Wasm or CCompiler.AsmJs);
+			if (boehmThreads)
 			{
 				sources.Defines.AddRange(["GC_THREADS", "THREAD_LOCAL_ALLOC"]);
 				if (!OperatingSystem.IsWindows()) sources.Defines.Add("_REENTRANT");
@@ -774,6 +786,10 @@ public sealed class CEmitter : IEmitter
 				// compilers they come from libatomic_ops, of which only the headers are used.
 				sources.CompilerDefines[CCompiler.Clang] = ["GC_BUILTIN_ATOMIC"];
 				sources.CompilerDefines[CCompiler.Gcc] = ["GC_BUILTIN_ATOMIC"];
+				// NaCl/PNaCl: builtins + no PROT_EXEC (sel_ldr mmap rejects executable anonymous pages).
+				// Small initial heap so pthread stacks still fit in the ILP32 untrusted address space.
+				sources.CompilerDefines[CCompiler.NaCl] = ["GC_BUILTIN_ATOMIC", "NO_EXECUTE_PERMISSION", "GC_INITIAL_HEAP_SIZE=1048576"];
+				sources.CompilerDefines[CCompiler.PNaCl] = ["GC_BUILTIN_ATOMIC", "NO_EXECUTE_PERMISSION", "GC_INITIAL_HEAP_SIZE=1048576"];
 
 				string atomicOps = Path.Combine(thirdParty, "libatomic_ops", "src");
 				if (File.Exists(Path.Combine(atomicOps, "atomic_ops.h")))
@@ -787,6 +803,14 @@ public sealed class CEmitter : IEmitter
 						+ "build with Clang or GCC, or select another garbage collector.";
 					return request;
 				}
+			}
+			else if (target.Compilers.Any(compiler => compiler is CCompiler.Wasm or CCompiler.AsmJs or CCompiler.PNaCl or CCompiler.NaCl))
+			{
+				// Hosted clang-based drivers have the same builtins as Clang for atomics if threads are added later.
+				sources.CompilerDefines[CCompiler.Wasm] = ["GC_BUILTIN_ATOMIC"];
+				sources.CompilerDefines[CCompiler.AsmJs] = ["GC_BUILTIN_ATOMIC"];
+				sources.CompilerDefines[CCompiler.PNaCl] = ["GC_BUILTIN_ATOMIC", "NO_EXECUTE_PERMISSION", "GC_INITIAL_HEAP_SIZE=1048576"];
+				sources.CompilerDefines[CCompiler.NaCl] = ["GC_BUILTIN_ATOMIC", "NO_EXECUTE_PERMISSION", "GC_INITIAL_HEAP_SIZE=1048576"];
 			}
 			sources.PublicIncludeDirectories.Add(Path.Combine(collector, "include"));
 			request.ThirdParty.Add(sources);
@@ -822,6 +846,7 @@ internal static class CBuildRequestExtensions
 		request.IncludeDirectories.AddRange(other.IncludeDirectories);
 		request.Defines.AddRange(other.Defines);
 		request.Libraries.AddRange(other.Libraries);
+		request.DataFiles.AddRange(other.DataFiles);
 		request.Threads = other.Threads;
 		return request;
 	}

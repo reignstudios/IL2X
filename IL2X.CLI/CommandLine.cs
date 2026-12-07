@@ -36,7 +36,11 @@ internal sealed class ArgumentReader
 /// <summary>Parsing of the options that are shared by the publish and test commands.</summary>
 internal static class CommandLine
 {
+	/// <summary>Desktop compilers discovered when <c>--compiler</c> is omitted.</summary>
 	public static readonly CCompiler[] AllCompilers = [CCompiler.Msvc, CCompiler.Clang, CCompiler.Gcc];
+
+	/// <summary>Hosted / sandbox compilers; only used when named explicitly with <c>--compiler</c>.</summary>
+	public static readonly CCompiler[] HostedCompilers = [CCompiler.Wasm, CCompiler.AsmJs, CCompiler.PNaCl, CCompiler.NaCl];
 
 	/// <summary>Handles an option of the shared IL pipeline. Returns false when the option is not one of them.</summary>
 	public static bool TryParseOptimizationOption(string option, OptimizationDescription optimization)
@@ -62,7 +66,11 @@ internal static class CommandLine
 				"msvc" or "vc" or "vc++" or "cl" => CCompiler.Msvc,
 				"clang" => CCompiler.Clang,
 				"gcc" => CCompiler.Gcc,
-				_ => throw new UsageException($"Unknown C compiler '{name}' (expected msvc, clang or gcc)")
+				"wasm" or "emcc" or "emscripten" => CCompiler.Wasm,
+				"asmjs" or "asm.js" => CCompiler.AsmJs,
+				"pnacl" => CCompiler.PNaCl,
+				"nacl" => CCompiler.NaCl,
+				_ => throw new UsageException($"Unknown C compiler '{name}' (expected msvc, clang, gcc, wasm, asmjs, pnacl or nacl)")
 			});
 		}
 		return compilers;

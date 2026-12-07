@@ -1,0 +1,3 @@
+mmap0=0xfefd0000 errno=0
+mmap1 hint=0xfefe0000 got=0xfefc0000 errno=0
+mmap16m=0xfdfc0000 errno=0

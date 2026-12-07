@@ -1,0 +1,11 @@
+-- create
+exists before: False
+created: c True <start>/il2x_file_system_test/a/b/c
+exists: True True True False
+created again: b True
+file exists: True False False True
+directory exists for a file: False
+with a separator at the end: False False
+empty and null: False False False False
+-- lists
+FAILED: System.IO.IOException: The directory 'il2x_file_system_test' could not be read.

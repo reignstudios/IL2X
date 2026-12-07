@@ -1,0 +1,63 @@
+/*
+ * IL2X reflection support: what System.Type, System.Enum and Object.GetType are built on.
+ *
+ * Only part of a program that uses one of them. The compiler keeps no metadata about members; a type is
+ * known to the program by its runtime description (il2x_type) and, for value types, its il2x_type_info.
+ */
+#ifndef IL2X_REFLECTION_H
+#define IL2X_REFLECTION_H
+
+#include "il2x_runtime.h"
+
+/*
+ * The System.Type object of every type that was asked for: there is one per type, so types compare by reference.
+ * il2x_type_object_get returns 0 when the type has none yet. il2x_type_object_add stores the object and returns
+ * the one that is in the table afterwards, which is another one when a second thread was faster.
+ */
+il2x_object* il2x_type_object_get(const il2x_type* type);
+il2x_object* il2x_type_object_add(const il2x_type* type, il2x_object* object);
+
+/* ---- what a type description says ---- */
+
+const char* il2x_type_name(const il2x_type* type);          /* "" when names are stripped */
+il2x_u32 il2x_type_flags(const il2x_type* type);
+const il2x_type* il2x_type_base(const il2x_type* type);
+const il2x_type* il2x_type_element(const il2x_type* type);
+il2x_i32 il2x_type_value_size(const il2x_type* type);       /* 0 for reference types and when unknown */
+const char* il2x_type_guid(const il2x_type* type);          /* 0 when the type has none */
+
+/*
+ * The function that makes a delegate of this type from the address of a native function, or 0. Only delegate
+ * types whose System.Type object the program creates (typeof) have one, and only in programs that ask for it.
+ */
+void* il2x_type_delegate_factory(const il2x_type* type);
+
+/*
+ * The fields a type declares (not the inherited ones), in declaration order. Only programs that call
+ * il2x_type_field_count have them; the compiler looks for calls of that function.
+ */
+il2x_i32 il2x_type_field_count(const il2x_type* type);
+const char* il2x_type_field_name(const il2x_type* type, il2x_i32 index);          /* 0 when names are stripped */
+const il2x_type* il2x_type_field_type(const il2x_type* type, il2x_i32 index);     /* 0 for pointers */
+il2x_u32 il2x_type_field_flags(const il2x_type* type, il2x_i32 index);            /* IL2X_FIELD constants */
+
+/* A variable of type 'target' can hold an instance of 'type' (same type, base class or implemented interface). */
+il2x_bool il2x_type_is_assignable(const il2x_type* target, const il2x_type* type);
+
+/* ---- enums ---- */
+
+il2x_i32 il2x_type_enum_count(const il2x_type* type);
+const char* il2x_type_enum_name(const il2x_type* type, il2x_i32 index);
+il2x_i64 il2x_type_enum_value(const il2x_type* type, il2x_i32 index);
+il2x_u32 il2x_type_enum_flags(const il2x_type* type);       /* IL2X_ENUM constants */
+
+/* The value in a boxed enum (or other boxed integer of 1, 2, 4 or 8 bytes), sign extended when the type is signed. */
+il2x_i64 il2x_boxed_integer_value(il2x_object* boxed, il2x_bool isSigned);
+
+/* A new boxed value of the type with the given bytes; 'size' is checked against the type when it is known. */
+il2x_object* il2x_box_bytes(const il2x_type* type, const void* value, il2x_i32 size);
+
+/* The address of the value in a box, or 0 when the object is not a boxed value. */
+void* il2x_boxed_value(il2x_object* boxed);
+
+#endif

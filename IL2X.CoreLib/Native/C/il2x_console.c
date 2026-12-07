@@ -16,6 +16,10 @@
 #elif defined(_WIN32)
 #define IL2X_CONSOLE_LOCK(stream) _lock_file(stream)
 #define IL2X_CONSOLE_UNLOCK(stream) _unlock_file(stream)
+#elif defined(__native_client__)
+/* NaCl newlib has no flockfile; console writes stay unlocked (tests are single-threaded under sel_ldr). */
+#define IL2X_CONSOLE_LOCK(stream)
+#define IL2X_CONSOLE_UNLOCK(stream)
 #else
 #define IL2X_CONSOLE_LOCK(stream) flockfile(stream)
 #define IL2X_CONSOLE_UNLOCK(stream) funlockfile(stream)

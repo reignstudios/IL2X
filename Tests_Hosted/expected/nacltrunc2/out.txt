@@ -1,0 +1,3 @@
+before=0
+truncate=0 errno=0 size=2
+read n=2 'he'

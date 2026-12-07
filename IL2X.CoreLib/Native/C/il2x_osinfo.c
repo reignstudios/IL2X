@@ -38,6 +38,10 @@
 #elif defined(__EMSCRIPTEN__)
 #define IL2X_OSINFO_PLATFORM IL2X_OSINFO_PLATFORM_BROWSER
 #define IL2X_OSINFO_DESCRIPTION "Browser"
+#elif defined(__native_client__)
+/* sel_ldr / Pepper: newlib looks like Unix but is not Linux; report Linux so IsOSPlatform finds one known host. */
+#define IL2X_OSINFO_PLATFORM IL2X_OSINFO_PLATFORM_LINUX
+#define IL2X_OSINFO_DESCRIPTION "Native Client"
 #elif defined(__linux__) || defined(__linux) || defined(linux)
 #define IL2X_OSINFO_PLATFORM IL2X_OSINFO_PLATFORM_LINUX
 #define IL2X_OSINFO_DESCRIPTION "Linux"
@@ -195,6 +199,66 @@ il2x_i32 il2x_osinfo_executable_path(il2x_char* buffer, il2x_i32 capacity)
 #endif
 
 	return il2x_osinfo_decode_utf8((const unsigned char*)path, length, buffer, capacity);
+}
+
+#elif defined(__EMSCRIPTEN__) || defined(__native_client__)
+
+#include <unistd.h>
+
+/*
+ * Emscripten and NaCl sel_ldr have no /proc/self/exe. AppContext.BaseDirectory needs a directory that ends
+ * with a separator (like .NET); the working directory plus a dummy file name gives that under Node
+ * (NODERAWFS), MEMFS, and NaCl's relative FS.
+ */
+il2x_i32 il2x_osinfo_executable_path(il2x_char* buffer, il2x_i32 capacity)
+{
+	char path[4096];
+	size_t length = 0;
+	size_t i;
+	il2x_i32 result;
+
+	/*
+	 * Prefer a stable path with more than one character before the trailing separator: AppContext and tests
+	 * treat a lone "/" as too short. getcwd under MEMFS is often just "/".
+	 */
+	if (getcwd(path, sizeof(path) - 16) == 0 || (path[0] == '/' && path[1] == 0))
+	{
+		path[0] = '/';
+		path[1] = 'i';
+		path[2] = 'l';
+		path[3] = '2';
+		path[4] = 'x';
+		path[5] = 0;
+	}
+#if defined(__native_client__)
+	/* Windows sel_ldr getcwd uses '\\'; keep "D:/..." for the host FS. */
+	{
+		size_t n;
+		for (n = 0; path[n] != 0; ++n)
+		{
+			if (path[n] == '\\') path[n] = '/';
+		}
+	}
+#endif
+	while (path[length] != 0) ++length;
+	if (length == 0 || path[length - 1] != '/')
+	{
+		path[length++] = '/';
+		path[length] = 0;
+	}
+	/* dummy file name so AppContext keeps the trailing separator */
+	path[length++] = 'a';
+	path[length++] = 'p';
+	path[length++] = 'p';
+	path[length] = 0;
+
+	result = 0;
+	for (i = 0; i < length; ++i)
+	{
+		if (result >= capacity) return 0;
+		buffer[result++] = (il2x_char)(unsigned char)path[i];
+	}
+	return result;
 }
 
 #else

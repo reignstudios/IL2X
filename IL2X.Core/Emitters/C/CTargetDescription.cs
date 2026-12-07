@@ -6,7 +6,19 @@ public enum CCompiler
 	/// <summary>Microsoft Visual C++ (cl.exe).</summary>
 	Msvc,
 	Clang,
-	Gcc
+	Gcc,
+
+	/// <summary>Emscripten (emcc) to WebAssembly; run with Node (suite runner).</summary>
+	Wasm,
+
+	/// <summary>Emscripten (emcc) to asm.js (<c>-sWASM=0</c>); run with Node or Firefox.</summary>
+	AsmJs,
+
+	/// <summary>Portable Native Client (pnacl-clang → .pexe / translated .nexe); run with sel_ldr or Chrome.</summary>
+	PNaCl,
+
+	/// <summary>Native Client (x86-64 nacl-clang/gcc → .nexe); run with sel_ldr or Chrome.</summary>
+	NaCl
 }
 
 /// <summary>Garbage collector backends. All of them implement the functions declared in il2x_gc.h.</summary>

@@ -1449,12 +1449,13 @@ internal static unsafe class Program
 	{
 		Section("RuntimeInformation");
 
-		// which system this is must not show in the output: exactly one of the four it can be built for
+		// which system this is must not show in the output: exactly one of the platforms it can be built for
 		int platforms = 0;
 		if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows)) ++platforms;
 		if (RuntimeInformation.IsOSPlatform(OSPlatform.Linux)) ++platforms;
 		if (RuntimeInformation.IsOSPlatform(OSPlatform.OSX)) ++platforms;
 		if (RuntimeInformation.IsOSPlatform(OSPlatform.FreeBSD)) ++platforms;
+		if (RuntimeInformation.IsOSPlatform(OSPlatform.Create("BROWSER"))) ++platforms;
 		Console.WriteLine(platforms);
 		Console.WriteLine(RuntimeInformation.IsOSPlatform(OSPlatform.Create("IL2X-NO-SUCH-SYSTEM")));
 		Console.WriteLine(RuntimeInformation.IsOSPlatform(OSPlatform.Windows) == RuntimeInformation.IsOSPlatform(OSPlatform.Create("windows")));

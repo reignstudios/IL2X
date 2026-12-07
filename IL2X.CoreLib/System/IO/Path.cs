@@ -22,6 +22,13 @@ namespace System.IO
 	{
 		private static readonly bool s_windows = InteropNative.OSPlatform() == OSInfoPlatform.Windows;
 
+		/// <summary>
+		/// Drive letters and '\' as separators. Windows only for the general case; Windows-hosted NaCl also
+		/// sees "D:/..." paths, which <see cref="IsDriveAbsolute"/> / <see cref="IsDriveRooted"/> handle
+		/// even when this flag is false (Emscripten MEMFS stays Unix-only).
+		/// </summary>
+		private static readonly bool s_driveLetters = s_windows;
+
 		/// <summary>The character between directories: '\' on Windows, '/' everywhere else.</summary>
 		public static readonly char DirectorySeparatorChar = s_windows ? '\\' : '/';
 
@@ -193,7 +200,8 @@ namespace System.IO
 		{
 			if (path == null || IsEffectivelyEmpty(path.AsSpan())) return null;
 
-			if (!s_windows) return IsPathRooted(path) ? "/" : string.Empty;
+			if (!s_driveLetters && !IsHostDriveAbsolute(path.AsSpan()))
+				return IsPathRooted(path) ? "/" : string.Empty;
 
 			int rootLength = GetRootLength(path.AsSpan());
 			return NormalizeDirectorySeparators(rootLength == path.Length ? path : path.Substring(0, rootLength));
@@ -203,7 +211,8 @@ namespace System.IO
 		{
 			if (IsEffectivelyEmpty(path)) return ReadOnlySpan<char>.Empty;
 
-			if (!s_windows) return IsPathRooted(path) ? "/".AsSpan() : ReadOnlySpan<char>.Empty;
+			if (!s_driveLetters && !IsHostDriveAbsolute(path))
+				return IsPathRooted(path) ? "/".AsSpan() : ReadOnlySpan<char>.Empty;
 			return path.Slice(0, GetRootLength(path));
 		}
 
@@ -233,7 +242,10 @@ namespace System.IO
 		public static bool IsPathRooted(ReadOnlySpan<char> path)
 		{
 			int length = path.Length;
-			if (!s_windows) return length >= 1 && path[0] == '/';
+			// Windows sel_ldr NaCl normalizes cwd to "D:/...". Only that slash form is rooted here so
+			// Unix Combine tests that pass "C:\b" as a literal segment still join (not replace).
+			if (IsHostDriveAbsolute(path)) return true;
+			if (!s_driveLetters) return length >= 1 && path[0] == '/';
 
 			return (length >= 1 && IsDirectorySeparator(path[0])) ||
 				(length >= 2 && IsValidDriveChar(path[0]) && path[1] == ':');
@@ -251,7 +263,9 @@ namespace System.IO
 
 		public static bool IsPathFullyQualified(ReadOnlySpan<char> path)
 		{
-			if (!s_windows) return IsPathRooted(path);
+			// "D:/x" from Windows sel_ldr is fully qualified on NaCl too.
+			if (IsHostDriveAbsolute(path)) return true;
+			if (!s_driveLetters) return IsPathRooted(path);
 
 			if (path.Length < 2) return false;
 			if (IsDirectorySeparator(path[0]))
@@ -406,16 +420,18 @@ namespace System.IO
 			if (!IsPathFullyQualified(path))
 			{
 				string current = FileSystem.CurrentDirectory;
-				if (s_windows && path.Length >= 1 && IsDirectorySeparator(path[0]))
+				bool driveAware = s_driveLetters || IsHostDriveAbsolute(current.AsSpan());
+				if (driveAware && path.Length >= 1 && IsDirectorySeparator(path[0]))
 				{
-					// "\x": from the root of the current drive
+					// "\x" or "/x": from the root of the current drive
 					path = JoinTwo(GetPathRoot(current) ?? string.Empty, path.Substring(1));
 				}
-				else if (s_windows && path.Length >= 2 && path[1] == ':')
+				else if (driveAware && path.Length >= 2 && path[1] == ':' && (path.Length == 2 || path[2] != '\\'))
 				{
-					// "C:x": from the current directory of the drive, which is only known for the current drive
+					// "C:x" / "C:/x": from the current directory of the drive (NaCl host uses '/')
 					bool sameDrive = current.Length >= 2 && current[1] == ':' && char.ToUpperInvariant(current[0]) == char.ToUpperInvariant(path[0]);
-					path = JoinTwo(sameDrive ? current : path.Substring(0, 2) + "\\", path.Substring(2));
+					string driveRoot = path.Substring(0, 2) + DirectorySeparatorChar;
+					path = JoinTwo(sameDrive ? current : driveRoot, path.Substring(2));
 				}
 				else
 				{
@@ -436,11 +452,13 @@ namespace System.IO
 			if (IsPathFullyQualified(path)) return GetFullPath(path);
 			if (path.Length == 0) return RemoveRelativeSegments(basePath);
 
-			if (s_windows && IsDirectorySeparator(path[0])) return RemoveRelativeSegments(JoinTwo(GetPathRoot(basePath) ?? string.Empty, path.Substring(1)));
-			if (s_windows && path.Length >= 2 && path[1] == ':')
+			bool driveAware = s_driveLetters || IsHostDriveAbsolute(basePath.AsSpan());
+			if (driveAware && IsDirectorySeparator(path[0])) return RemoveRelativeSegments(JoinTwo(GetPathRoot(basePath) ?? string.Empty, path.Substring(1)));
+			if (driveAware && path.Length >= 2 && path[1] == ':' && (path.Length == 2 || path[2] != '\\'))
 			{
 				bool sameDrive = basePath.Length >= 2 && basePath[1] == ':' && char.ToUpperInvariant(basePath[0]) == char.ToUpperInvariant(path[0]);
-				return RemoveRelativeSegments(JoinTwo(sameDrive ? basePath : path.Substring(0, 2) + "\\", path.Substring(2)));
+				string driveRoot = path.Substring(0, 2) + DirectorySeparatorChar;
+				return RemoveRelativeSegments(JoinTwo(sameDrive ? basePath : driveRoot, path.Substring(2)));
 			}
 			return RemoveRelativeSegments(JoinTwo(basePath, path));
 		}
@@ -503,11 +521,18 @@ namespace System.IO
 
 		// ---- the rules of the system ----
 
-		private static bool IsDirectorySeparator(char c) => c == '/' || (s_windows && c == '\\');
+		private static bool IsDirectorySeparator(char c) => c == '/' || (s_driveLetters && c == '\\');
 
-		private static bool IsDirectoryOrVolumeSeparator(char c) => c == '/' || (s_windows && (c == '\\' || c == ':'));
+		private static bool IsDirectoryOrVolumeSeparator(char c) => c == '/' || (s_driveLetters && (c == '\\' || c == ':'));
 
 		private static bool IsValidDriveChar(char c) => (uint)((c | 0x20) - 'a') <= (uint)('z' - 'a');
+
+		/// <summary>
+		/// Absolute host drive path as Windows sel_ldr presents it after '/' normalization ("D:/x").
+		/// Backslash forms like "C:\b" stay unrooted on Unix so Path.Combine tests keep joining.
+		/// </summary>
+		private static bool IsHostDriveAbsolute(ReadOnlySpan<char> path) =>
+			path.Length >= 3 && IsValidDriveChar(path[0]) && path[1] == ':' && path[2] == '/';
 
 		/// <summary>Windows ignores a path of nothing but spaces like an empty one.</summary>
 		private static bool IsEffectivelyEmpty(ReadOnlySpan<char> path)
@@ -545,7 +570,11 @@ namespace System.IO
 		private static int GetRootLength(ReadOnlySpan<char> path)
 		{
 			int length = path.Length;
-			if (!s_windows) return length > 0 && path[0] == '/' ? 1 : 0;
+			if (!s_driveLetters)
+			{
+				if (IsHostDriveAbsolute(path)) return 3;
+				return length > 0 && path[0] == '/' ? 1 : 0;
+			}
 
 			int i = 0;
 			bool deviceSyntax = IsDevice(path);
@@ -598,7 +627,8 @@ namespace System.IO
 				if (!IsDirectorySeparator(c)) continue;
 
 				bool followedBySeparator = i + 1 < path.Length && IsDirectorySeparator(path[i + 1]);
-				if (s_windows ? (c != '\\' || (i > 0 && followedBySeparator)) : followedBySeparator)
+				char preferred = DirectorySeparatorChar;
+				if (s_driveLetters ? (c != preferred || (i > 0 && followedBySeparator)) : followedBySeparator)
 				{
 					normalized = false;
 					break;
@@ -621,7 +651,7 @@ namespace System.IO
 				if (IsDirectorySeparator(c))
 				{
 					if (i + 1 < path.Length && IsDirectorySeparator(path[i + 1])) continue;
-					if (s_windows) c = '\\';
+					c = DirectorySeparatorChar;
 				}
 				result[used++] = c;
 			}

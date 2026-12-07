@@ -1,0 +1,1 @@
+mkdir=0 open=4 wr=2 ftruncate=-1

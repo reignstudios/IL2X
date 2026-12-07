@@ -97,6 +97,7 @@ public abstract class CToolchain
 		CCompiler.Clang when target is { LlvmJit: true } => new GnuToolchain(CCompiler.Clang, new LlvmJitOptions(target.LlvmLibraryPath, target.ShipLlvmLibrary)),
 		CCompiler.Clang => new GnuToolchain(CCompiler.Clang),
 		CCompiler.Gcc => new GnuToolchain(CCompiler.Gcc),
+		CCompiler.Wasm or CCompiler.AsmJs or CCompiler.PNaCl or CCompiler.NaCl => new HostedToolchain(compiler),
 		_ => throw new ArgumentOutOfRangeException(nameof(compiler))
 	};
 
@@ -141,6 +142,10 @@ public abstract class CToolchain
 			return null;
 		}
 	}
+
+	/// <summary>Looks for an executable on the process PATH (and the usual Windows extensions).</summary>
+	public static string? FindExecutableOnPath(string fileName) =>
+		FindOnPath(fileName, Environment.GetEnvironmentVariable("PATH"));
 
 	/// <summary>Searches a PATH style list for an executable.</summary>
 	protected static string? FindOnPath(string fileName, string? pathVariable)

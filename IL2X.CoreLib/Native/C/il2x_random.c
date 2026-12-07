@@ -62,6 +62,51 @@ il2x_bool il2x_random_bytes(il2x_u8* buffer, il2x_i32 count)
 	return 0;
 }
 
+#elif defined(__EMSCRIPTEN__) && !defined(IL2X_NO_RANDOM)
+
+#include <unistd.h>
+
+/*
+ * Node under Windows has no /dev/urandom even with NODERAWFS. Emscripten's libc maps getentropy to the
+ * environment's CSPRNG (Node crypto / Web Crypto).
+ */
+il2x_bool il2x_random_bytes(il2x_u8* buffer, il2x_i32 count)
+{
+	il2x_i32 done = 0;
+	if (count <= 0) return 1;
+	while (done != count)
+	{
+		il2x_i32 chunk = count - done;
+		if (chunk > 256) chunk = 256; /* getentropy limit on several systems */
+		if (getentropy(buffer + done, (size_t)chunk) != 0) return 0;
+		done += chunk;
+	}
+	return 1;
+}
+
+#elif defined(__native_client__) && !defined(IL2X_NO_RANDOM)
+
+#include <stddef.h>
+#include <nacl/nacl_random.h>
+
+/*
+ * IRT nacl-irt-random-0.1 via libnacl (nacl_secure_random). Requires an IRT matched to sel_ldr
+ * (pepper_37 irt_core with pepper_37 sel_ldr); a mismatched irt_core can query the interface but
+ * return EINVAL from get_random_bytes.
+ */
+il2x_bool il2x_random_bytes(il2x_u8* buffer, il2x_i32 count)
+{
+	il2x_i32 done = 0;
+	if (count <= 0) return 1;
+	while (done != count)
+	{
+		size_t written = 0;
+		if (nacl_secure_random(buffer + done, (size_t)(count - done), &written) != 0 || written == 0) return 0;
+		done += (il2x_i32)written;
+	}
+	return 1;
+}
+
 #elif (defined(__unix__) || defined(__unix) || defined(__APPLE__)) && !defined(IL2X_NO_RANDOM)
 
 #include <errno.h>

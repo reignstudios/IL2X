@@ -1,0 +1,6 @@
+[5124,23204:10:08:56.284000] BYPASSING ALL ACL CHECKS
+DEBUG MODE ENABLED (bypass acl)
+Error while loading "D:\Dev\Reign\IL2X\_hosted_expected\HelloWorldNaCl\c\bin\nacl\HelloWorld.nexe": ELF executable text/rodata segment has wrong starting address
+Using the wrong type of nexe (nacl-x86-32 on an x86-64 or vice versa)
+or a corrupt nexe file may be responsible for this error.
+[5124,23204:10:08:56.285000] NaClAppStartModule: error loading module

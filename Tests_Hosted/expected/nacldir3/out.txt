@@ -1,0 +1,9 @@
+mkdir nested=-1 errno=2 No such file or directory
+mkdir root=0 errno=2
+mkdir a=0
+mkdir b=0
+mkdir c=0
+open root=0xfefe0898
+ .
+ ..
+ a

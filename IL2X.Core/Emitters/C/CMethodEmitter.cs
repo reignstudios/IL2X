@@ -230,7 +230,10 @@ internal sealed partial class CMethodEmitter
 				break;
 
 			case IRStoreIndirect store:
-				Line(code, Dereference(store.Address, store.ValueType) + " = " + Strip(As(store.Value, store.ValueType)));
+				// Stores that must survive longjmp have to go through a volatile lvalue. Taking &volatileLocal
+				// and casting to T* (see IRVariableAddress) would otherwise let -O2 drop the store relative to
+				// setjmp (C undefined behaviour), so lock { throw; } finally skipped Monitor.Exit.
+				Line(code, VolatileAwareDereference(store.Address, store.ValueType) + " = " + Strip(As(store.Value, store.ValueType)));
 				break;
 
 			case IREvaluate evaluate:
@@ -664,10 +667,10 @@ internal sealed partial class CMethodEmitter
 				return Variable(reference.Variable);
 
 			case IRVariableAddress address:
-				// the qualifier of volatile variables is cast away: it only exists to keep the variable in memory
-				return volatileVariables.Contains(address.Variable)
-					? "((" + names.CType(address.Type) + ")&" + Variable(address.Variable) + ")"
-					: "(&" + Variable(address.Variable) + ")";
+				// Keep the volatile qualifier on the pointer when the variable is volatile. Casting it away
+				// (to T*) made stores through that pointer undefined for setjmp/longjmp: at -O2 the store to
+				// lockTaken after Monitor.Enter could vanish, so a lock-finally skipped Exit after a throw.
+				return "(&" + Variable(address.Variable) + ")";
 
 			case IRUnary unary:
 				return Unary(unary);
@@ -686,11 +689,9 @@ internal sealed partial class CMethodEmitter
 
 			case IRFieldAddress address:
 			{
-				// like for the variable itself, the qualifier of a field inside a volatile variable is cast away
+				// Keep &field as-is (including when the outer local is volatile); stores use VolatileAwareDereference.
 				string location = FieldAccess(address.Target, address.Field, address.NullCheck);
-				return IsInVolatileVariable(address.Target, address.Field.DeclaringType)
-					? "((" + names.CType(address.Type) + ")&" + location + ")"
-					: "(&" + location + ")";
+				return "(&" + location + ")";
 			}
 
 			case IRLoadStaticField load:
@@ -1155,6 +1156,30 @@ internal sealed partial class CMethodEmitter
 
 		string pointer = Expr(address);
 		return names.CType(address.Type) == pointerType ? "(*" + pointer + ")" : "(*(" + pointerType + ")" + pointer + ")";
+	}
+
+	/// <summary>
+	/// Like <see cref="Dereference"/>, but when this method has protected regions the access goes through a
+	/// <c>volatile</c> pointer so stores stay visible after <c>longjmp</c> even if the address was copied into
+	/// a non-volatile temp (e.g. <c>s = &amp;lockTaken; *s = 1</c>).
+	/// </summary>
+	private string VolatileAwareDereference(IRExpression address, ResolvedType type)
+	{
+		while (address is IRConvert { Type.Kind: ResolvedTypeKind.IntPtr or ResolvedTypeKind.UIntPtr } convert && IsAddress(convert.Operand.Type))
+		{
+			address = convert.Operand;
+		}
+
+		// Direct &local: write the variable itself (already volatile when FindVolatileVariables marked it).
+		if (address is IRVariableAddress variable && variable.Variable.Type == type) return Variable(variable.Variable);
+
+		if (body.Regions.Count == 0) return Dereference(address, type);
+
+		string pointerType = "volatile " + names.CType(type) + "*";
+		string? throughInteger = AddressThroughInteger(address);
+		if (throughInteger != null) return "(*(" + pointerType + ")" + throughInteger + ")";
+
+		return "(*(" + pointerType + ")(void*)" + Expr(address) + ")";
 	}
 
 	/// <summary>

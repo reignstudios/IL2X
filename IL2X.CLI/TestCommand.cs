@@ -31,7 +31,8 @@ internal static class TestCommand
 		Options:
 		  --tests <dir>            Directory with the test projects (default: 'Tests', found automatically).
 		  --filter <text>          Only run tests whose name contains the text. Repeatable.
-		  --compiler <list>        C compilers to test: msvc, clang, gcc (default: every installed one).
+		  --compiler <list>        C compilers to test: msvc, clang, gcc, wasm, asmjs, pnacl, nacl
+		                           (default: every installed desktop one). Hosted compilers are only used when named.
 		  --gc <list>              Garbage collectors to test: boehm, none (default: boehm).
 		  --layout <list>          Output layouts to test: types, single (default: types).
 		  --simd <list>            SIMD permutations to test, see 'help publish' (default: baseline). Permutations
@@ -56,8 +57,19 @@ internal static class TestCommand
 		public long? MaxEmbeddedResourceSize { get; init; }
 
 		/// <summary>The output expected from a SIMD permutation: its own file when the test has one, otherwise the common one.</summary>
-		public string? ExpectedOutputFor(SimdDescription simd)
+		public string? ExpectedOutputFor(SimdDescription simd) => ExpectedOutputFor(simd, compiler: null);
+
+		/// <summary>Hosted compilers may have ExpectedOutput.wasm.txt / .hosted.txt / .unix.txt before the desktop file.</summary>
+		public string? ExpectedOutputFor(SimdDescription simd, CCompiler? compiler, bool singleFile = false)
 		{
+			if (compiler is CCompiler hosted && HostedPlatform.IsHosted(hosted))
+			{
+				foreach (string suffix in HostedPlatform.ExpectedOutputSuffixes(hosted, singleFile))
+				{
+					string hostedPath = Path.Combine(ProjectDirectory, "ExpectedOutput." + suffix + ".txt");
+					if (File.Exists(hostedPath)) return Normalize(File.ReadAllText(hostedPath));
+				}
+			}
 			foreach (string name in new[] { simd.Name, simd.CanonicalName })
 			{
 				string path = Path.Combine(ProjectDirectory, "ExpectedOutput." + name + ".txt");
@@ -217,13 +229,28 @@ internal static class TestCommand
 		Console.WriteLine();
 
 		int passed = 0;
+		int skipped = 0;
 		var failures = new List<string>();
+		var skipReasons = new Dictionary<string, int>(StringComparer.Ordinal);
 		var stopwatch = Stopwatch.StartNew();
+		bool hostedRun = compilers.All(HostedPlatform.IsHosted);
 
 		foreach (var test in tests)
 		{
 			foreach (var variant in variants)
 			{
+				// Skip before compiling when every requested compiler cannot run this test.
+				var runnable = compilers.Where(compiler => HostedPlatform.CanRunTest(test.Name, compiler, variant.GarbageCollector, out _)).ToList();
+				foreach (var compiler in compilers.Except(runnable))
+				{
+					HostedPlatform.CanRunTest(test.Name, compiler, variant.GarbageCollector, out string reason);
+					string label = $"{test.Name} [{ToolchainName(compiler)}, {variant.Name}]";
+					++skipped;
+					skipReasons[reason] = skipReasons.GetValueOrDefault(reason) + 1;
+					Console.WriteLine($"SKIP  {label}: {reason}");
+				}
+				if (runnable.Count == 0) continue;
+
 				var target = new CTargetDescription
 				{
 					GarbageCollector = variant.GarbageCollector,
@@ -232,9 +259,10 @@ internal static class TestCommand
 					LlvmJit = options.LlvmJit,
 					ShipLlvmLibrary = options.ShipLlvmLibrary
 				};
-				target.Compilers.AddRange(compilers);
+				target.Compilers.AddRange(runnable);
 				if (test.MaxEmbeddedResourceSize is long resourceLimit) target.MaxEmbeddedResourceSize = resourceLimit;
-				if (variant.Simd != null) target.Simd.Add(variant.Simd);
+				if (hostedRun) target.Simd.Add(SimdDescription.None);
+				else if (variant.Simd != null) target.Simd.Add(variant.Simd);
 				if (visualStudio) target.IdeProjects.Add(CIdeProject.VisualStudio);
 
 				var description = new CompilerDescription
@@ -265,7 +293,7 @@ internal static class TestCommand
 				}
 
 				var executables = result.Targets.SelectMany(emitted => emitted.Executables).ToDictionary(executable => executable.Toolchain, executable => executable.Path);
-				foreach (var compiler in compilers)
+				foreach (var compiler in runnable)
 				{
 					string toolchain = ToolchainName(compiler);
 					string label = $"{test.Name} [{toolchain}, {variant.Name}]";
@@ -273,7 +301,8 @@ internal static class TestCommand
 
 					if (executables.TryGetValue(toolchain, out string? executable))
 					{
-						failure = RunTest(test, executable, test.ExpectedOutputFor(variant.Simd ?? target.DefaultSimd), timeoutSeconds);
+						var expectedSimd = hostedRun ? SimdDescription.None : (variant.Simd ?? target.DefaultSimd);
+						failure = RunTest(test, compiler, executable, test.ExpectedOutputFor(expectedSimd, compiler, variant.SingleFile), timeoutSeconds);
 					}
 					else
 					{
@@ -303,26 +332,36 @@ internal static class TestCommand
 		}
 
 		Console.WriteLine();
-		Console.WriteLine($"{passed} passed, {failures.Count} failed in {stopwatch.Elapsed.TotalSeconds:F1}s");
+		Console.WriteLine($"{passed} passed, {failures.Count} failed, {skipped} skipped in {stopwatch.Elapsed.TotalSeconds:F1}s");
+		foreach (var pair in skipReasons.OrderByDescending(pair => pair.Value)) Console.WriteLine($"  skipped ({pair.Value}): {pair.Key}");
 		foreach (string failure in failures) Console.WriteLine($"  failed: {failure}");
 		return failures.Count == 0 ? 0 : 1;
 	}
 
 	/// <summary>Runs one compiled test. Returns null when it behaved as expected, otherwise what went wrong.</summary>
-	private static string? RunTest(TestCase test, string executable, string? expectedOutput, int timeoutSeconds)
+	private static string? RunTest(TestCase test, CCompiler compiler, string executable, string? expectedOutput, int timeoutSeconds)
 	{
-		var startInfo = new ProcessStartInfo(executable)
+		ProcessStartInfo startInfo = HostedPlatform.CreateStartInfo(compiler, executable, test.Arguments)
+			?? new ProcessStartInfo(executable)
+			{
+				WorkingDirectory = Path.GetDirectoryName(executable)!,
+				UseShellExecute = false,
+				CreateNoWindow = true,
+				RedirectStandardInput = true,
+				RedirectStandardOutput = true,
+				RedirectStandardError = true,
+				StandardOutputEncoding = Encoding.UTF8,
+				StandardErrorEncoding = Encoding.UTF8
+			};
+		if (HostedPlatform.IsHosted(compiler))
 		{
-			WorkingDirectory = Path.GetDirectoryName(executable)!,
-			UseShellExecute = false,
-			CreateNoWindow = true,
-			RedirectStandardInput = true,
-			RedirectStandardOutput = true,
-			RedirectStandardError = true,
-			StandardOutputEncoding = Encoding.UTF8,
-			StandardErrorEncoding = Encoding.UTF8
-		};
-		foreach (string argument in test.Arguments) startInfo.ArgumentList.Add(argument);
+			startInfo.StandardOutputEncoding = Encoding.UTF8;
+			startInfo.StandardErrorEncoding = Encoding.UTF8;
+		}
+		else
+		{
+			foreach (string argument in test.Arguments) startInfo.ArgumentList.Add(argument);
+		}
 
 		using var process = new Process { StartInfo = startInfo };
 		try

@@ -1,0 +1,220 @@
+/*
+ * IL2X threads. C89 has no threads, so this file talks to the operating system:
+ *
+ *   Windows        CreateThread
+ *   POSIX systems  pthread_create
+ *
+ * Other platforms add their own block for il2x_thread_create below, together with locks in il2x_runtime.c
+ * and thread local storage in il2x_platform.h.
+ */
+#include "il2x_thread.h"
+
+/* What a new thread needs to get going. Lives on the stack of the thread that starts it, which waits until done is set. */
+typedef struct il2x_thread_start_info
+{
+	il2x_object* thread;
+	void (*run)(il2x_object* thread);
+	il2x_bool attached;
+	il2x_bool done;
+} il2x_thread_start_info;
+
+/* Guards the fields of all Thread objects that are passed to the functions of this file, and the counter. */
+static il2x_mutex il2x_thread_mutex = IL2X_MUTEX_INIT;
+
+/* Notified when a thread has started, has finished or stopped being a foreground thread. */
+static il2x_condition il2x_thread_changed = IL2X_CONDITION_INIT;
+
+/* Number of running threads that keep the program alive, not counting the main thread. */
+static il2x_i32 il2x_thread_foreground_count = 0;
+
+/* First function of every thread but the main one. */
+static void il2x_thread_main(il2x_thread_start_info* info)
+{
+	/*
+	 * From here on the collector finds the references on the stack of this thread. This copy of the reference
+	 * to the Thread object is the one that keeps the object alive while the thread runs.
+	 */
+	il2x_bool attached = il2x_gc_thread_attach();
+	il2x_object* thread = info->thread;
+	void (*run)(il2x_object*) = info->run;
+
+	il2x_thread_set_object(thread);
+
+	il2x_mutex_lock(&il2x_thread_mutex);
+	info->attached = attached;
+	info->done = 1;
+	il2x_condition_notify_all(&il2x_thread_changed);
+	il2x_mutex_unlock(&il2x_thread_mutex);
+
+	/* info is gone now: the starting thread carries on */
+	if (!attached) return;
+
+	run(thread);
+	il2x_thread_set_object(0);
+	il2x_gc_thread_detach();
+}
+
+/* ---- the operating system ---- */
+
+#if defined(_WIN32)
+
+/* Declared here instead of including <windows.h>, see il2x_time.c. */
+#if !defined(_WINDOWS_) && !defined(_WINDOWS_H)
+__declspec(dllimport) void* __stdcall CreateThread(void* attributes, size_t stackSize, unsigned long (__stdcall *start)(void*), void* parameter, unsigned long flags, unsigned long* id);
+__declspec(dllimport) int __stdcall CloseHandle(void* handle);
+#endif
+
+static unsigned long __stdcall il2x_thread_entry(void* parameter)
+{
+	il2x_thread_main((il2x_thread_start_info*)parameter);
+	return 0;
+}
+
+static il2x_bool il2x_thread_create(il2x_thread_start_info* info, il2x_i32 stackSize)
+{
+	/* 0x00010000 is STACK_SIZE_PARAM_IS_A_RESERVATION: the size is the room for the stack, not what is committed up front */
+	void* handle = CreateThread(0, stackSize > 0 ? (size_t)stackSize : 0, il2x_thread_entry, info, stackSize > 0 ? 0x00010000UL : 0UL, 0);
+	if (handle == 0) return 0;
+
+	/* nothing waits for the thread through its handle */
+	CloseHandle(handle);
+	return 1;
+}
+
+#else
+
+/* Stacks are at least this large by default, as on Windows; some C libraries default to much less. */
+#define IL2X_THREAD_MIN_DEFAULT_STACK ((size_t)1024 * 1024)
+
+static void* il2x_thread_entry(void* parameter)
+{
+	il2x_thread_main((il2x_thread_start_info*)parameter);
+	return 0;
+}
+
+static il2x_bool il2x_thread_create(il2x_thread_start_info* info, il2x_i32 stackSize)
+{
+	pthread_attr_t attributes;
+	pthread_t id;
+	size_t size = 0;
+	int result;
+
+	if (pthread_attr_init(&attributes) != 0) return 0;
+
+	/* nothing waits for the thread through its id */
+	pthread_attr_setdetachstate(&attributes, PTHREAD_CREATE_DETACHED);
+
+	if (stackSize > 0) size = (size_t)stackSize;
+	else if (pthread_attr_getstacksize(&attributes, &size) != 0 || size >= IL2X_THREAD_MIN_DEFAULT_STACK) size = 0;
+	else size = IL2X_THREAD_MIN_DEFAULT_STACK;
+
+	/* sizes the system does not accept leave its default in place */
+	if (size != 0) pthread_attr_setstacksize(&attributes, size);
+
+	result = pthread_create(&id, &attributes, il2x_thread_entry, info);
+	pthread_attr_destroy(&attributes);
+	return (il2x_bool)(result == 0);
+}
+
+#endif
+
+/* ---- the state of threads ---- */
+
+il2x_i32 il2x_thread_start(il2x_object* thread, il2x_fnptr run, il2x_i32 stackSize, il2x_bool* started, il2x_bool* background)
+{
+	il2x_thread_start_info info;
+	il2x_bool created;
+
+	/* from here on the thread counts as running: il2x_thread_set_background keeps the counter right */
+	il2x_mutex_lock(&il2x_thread_mutex);
+	if (*started)
+	{
+		il2x_mutex_unlock(&il2x_thread_mutex);
+		return IL2X_THREAD_START_AGAIN;
+	}
+	*started = 1;
+	if (!*background) ++il2x_thread_foreground_count;
+	il2x_mutex_unlock(&il2x_thread_mutex);
+
+	info.thread = thread;
+	info.run = (void (*)(il2x_object*))run;
+	info.attached = 0;
+	info.done = 0;
+	created = il2x_thread_create(&info, stackSize);
+
+	il2x_mutex_lock(&il2x_thread_mutex);
+	if (created)
+	{
+		while (!info.done) il2x_condition_wait(&il2x_thread_changed, &il2x_thread_mutex, -1);
+		created = info.attached;
+	}
+	if (!created)
+	{
+		/* the thread never ran: it can be started again, and it does not keep the program alive */
+		*started = 0;
+		if (!*background) --il2x_thread_foreground_count;
+		il2x_condition_notify_all(&il2x_thread_changed);
+	}
+	il2x_mutex_unlock(&il2x_thread_mutex);
+
+	return created ? IL2X_THREAD_START_OK : IL2X_THREAD_START_FAILED;
+}
+
+void il2x_thread_finish(il2x_bool* finished, il2x_bool* background)
+{
+	il2x_mutex_lock(&il2x_thread_mutex);
+	*finished = 1;
+	if (!*background) --il2x_thread_foreground_count;
+	il2x_condition_notify_all(&il2x_thread_changed);
+	il2x_mutex_unlock(&il2x_thread_mutex);
+}
+
+il2x_bool il2x_thread_join(il2x_bool* finished, il2x_i32 timeoutMilliseconds)
+{
+	il2x_bool result;
+
+	il2x_mutex_lock(&il2x_thread_mutex);
+	if (timeoutMilliseconds < 0)
+	{
+		while (!*finished) il2x_condition_wait(&il2x_thread_changed, &il2x_thread_mutex, -1);
+	}
+	else if (!*finished && timeoutMilliseconds != 0)
+	{
+		il2x_condition_wait(&il2x_thread_changed, &il2x_thread_mutex, timeoutMilliseconds);
+	}
+	result = *finished;
+	il2x_mutex_unlock(&il2x_thread_mutex);
+	return result;
+}
+
+il2x_bool il2x_thread_is_alive(il2x_bool* started, il2x_bool* finished)
+{
+	il2x_bool result;
+
+	il2x_mutex_lock(&il2x_thread_mutex);
+	result = (il2x_bool)(*started && !*finished);
+	il2x_mutex_unlock(&il2x_thread_mutex);
+	return result;
+}
+
+void il2x_thread_set_background(il2x_bool* background, il2x_bool* started, il2x_bool* finished, il2x_bool value)
+{
+	il2x_mutex_lock(&il2x_thread_mutex);
+	if ((*background != 0) != (value != 0))
+	{
+		*background = (il2x_bool)(value != 0);
+		if (*started && !*finished)
+		{
+			il2x_thread_foreground_count += value ? -1 : 1;
+			il2x_condition_notify_all(&il2x_thread_changed);
+		}
+	}
+	il2x_mutex_unlock(&il2x_thread_mutex);
+}
+
+void il2x_thread_shutdown(void)
+{
+	il2x_mutex_lock(&il2x_thread_mutex);
+	while (il2x_thread_foreground_count > 0) il2x_condition_wait(&il2x_thread_changed, &il2x_thread_mutex, -1);
+	il2x_mutex_unlock(&il2x_thread_mutex);
+}

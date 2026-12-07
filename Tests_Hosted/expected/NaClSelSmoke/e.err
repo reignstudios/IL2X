@@ -1,0 +1,4 @@
+[22552,3376:10:09:26.501000] BYPASSING ALL ACL CHECKS
+[22552,3376:10:09:26.524000] Native Client module will be loaded at base address 0x0000039e00000000
+DEBUG MODE ENABLED (bypass acl)
+[22552,21816:10:09:26.713000] NaClRuntimeHostInterfaceReportExitStatus(0x229717509e0, 0x7)

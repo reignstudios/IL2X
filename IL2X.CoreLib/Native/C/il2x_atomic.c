@@ -381,7 +381,13 @@ void il2x_volatile_write_f64(il2x_f64* location, il2x_f64 value)
 
 /* ---- spinning ---- */
 
-#if defined(IL2X_GNU_EXTENSIONS) && (defined(__i386__) || defined(__x86_64__))
+/*
+ * NaCl's clang reports x86_64 but rejects __builtin_ia32_pause (and the pause insn is not in the NaCl
+ * x86-64 ISA whitelist). Prefer a compiler barrier there.
+ */
+#if defined(__native_client__)
+#define IL2X_ATOMIC_PAUSE() il2x_atomic_memory_barrier()
+#elif defined(IL2X_GNU_EXTENSIONS) && (defined(__i386__) || defined(__x86_64__))
 #define IL2X_ATOMIC_PAUSE() __builtin_ia32_pause()
 #elif defined(IL2X_GNU_EXTENSIONS) && (defined(__aarch64__) || (defined(__arm__) && defined(__ARM_ARCH) && __ARM_ARCH >= 7))
 #define IL2X_ATOMIC_PAUSE() __asm__ __volatile__("yield")

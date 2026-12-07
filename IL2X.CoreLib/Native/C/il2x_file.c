@@ -75,9 +75,30 @@ struct il2x_file
 {
 	FILE* stream;
 	int lastOperation; /* C wants a positioning call between reading and writing the same stream */
+#if defined(__native_client__)
+	/* sel_ldr implements truncate(path) but not ftruncate(fd); keep the path for SetLength. */
+	il2x_file_path_char* path;
+#endif
 };
 
 /* ---- paths ---- */
+
+/* Drop trailing directory separators except for a root path ("/" or "C:\"). */
+static void il2x_file_trim_trailing_separators(il2x_file_path_char* path)
+{
+	size_t n;
+	if (path == 0) return;
+	n = 0;
+	while (path[n] != 0) ++n;
+	while (n > 1)
+	{
+		il2x_file_path_char c = path[n - 1];
+		if (c != '/' && c != '\\') break;
+		/* keep "C:\" */
+		if (n == 3 && path[1] == ':') break;
+		path[--n] = 0;
+	}
+}
 
 /* The path in the form the platform opens files with; released with free. Returns 0 when out of memory. */
 static il2x_file_path_char* il2x_file_native_path(const il2x_char* path, il2x_i32 length)
@@ -89,6 +110,7 @@ static il2x_file_path_char* il2x_file_native_path(const il2x_char* path, il2x_i3
 
 	for (i = 0; i < length; ++i) result[i] = (wchar_t)path[i];
 	result[length] = 0;
+	/* Do not trim on Windows: File.Exists("file/") must stay false like .NET. */
 	return result;
 #else
 	/* UTF-8 needs at most three bytes per UTF-16 code unit */
@@ -135,6 +157,10 @@ static il2x_file_path_char* il2x_file_native_path(const il2x_char* path, il2x_i3
 		}
 	}
 	result[size] = 0;
+#if defined(__native_client__) || defined(__EMSCRIPTEN__)
+	/* Hosted POSIX-like FS: Directory.Exists("dir/") needs the trailing slash dropped. */
+	il2x_file_trim_trailing_separators((char*)result);
+#endif
 	return (char*)result;
 #endif
 }
@@ -305,13 +331,17 @@ il2x_i32 il2x_file_open(const il2x_char* path, il2x_i32 pathLength, il2x_i32 mod
 		}
 	}
 
-	free(nativePath);
-	if (stream == 0) return status;
+	if (stream == 0)
+	{
+		free(nativePath);
+		return status;
+	}
 
 	result = (il2x_file*)malloc(sizeof(il2x_file));
 	if (result == 0)
 	{
 		fclose(stream);
+		free(nativePath);
 		return IL2X_FILE_ERROR;
 	}
 
@@ -321,12 +351,18 @@ il2x_i32 il2x_file_open(const il2x_char* path, il2x_i32 pathLength, il2x_i32 mod
 	if (mode == IL2X_FILE_MODE_APPEND && il2x_file_stream_seek(stream, 0, SEEK_END) != 0)
 	{
 		fclose(stream);
+		free(nativePath);
 		free(result);
 		return IL2X_FILE_ERROR;
 	}
 
 	result->stream = stream;
 	result->lastOperation = IL2X_FILE_LAST_NONE;
+#if defined(__native_client__)
+	result->path = nativePath;
+#else
+	free(nativePath);
+#endif
 	*file = result;
 	return IL2X_FILE_OK;
 }
@@ -334,6 +370,9 @@ il2x_i32 il2x_file_open(const il2x_char* path, il2x_i32 pathLength, il2x_i32 mod
 il2x_bool il2x_file_close(il2x_file* file)
 {
 	int failed = fclose(file->stream);
+#if defined(__native_client__)
+	free(file->path);
+#endif
 	free(file);
 	return (il2x_bool)(failed == 0);
 }
@@ -404,6 +443,11 @@ il2x_i32 il2x_file_set_length(il2x_file* file, il2x_i64 length)
 
 #if defined(IL2X_FILE_WINDOWS)
 	return _chsize_s(_fileno(file->stream), length) == 0 ? IL2X_FILE_OK : IL2X_FILE_ERROR;
+#elif defined(__native_client__)
+	/* NaCl sel_ldr: ftruncate is ENOSYS; truncate(path) works. */
+	if (file->path == 0) return IL2X_FILE_UNSUPPORTED;
+	if ((il2x_i64)(off_t)length != length) return IL2X_FILE_ERROR;
+	return truncate(file->path, (off_t)length) == 0 ? IL2X_FILE_OK : IL2X_FILE_ERROR;
 #elif defined(IL2X_FILE_POSIX_2001)
 	if ((il2x_i64)(off_t)length != length) return IL2X_FILE_ERROR;
 	return ftruncate(fileno(file->stream), (off_t)length) == 0 ? IL2X_FILE_OK : IL2X_FILE_ERROR;
@@ -956,6 +1000,18 @@ il2x_i32 il2x_directory_get_current(il2x_char* buffer, il2x_i32 capacity)
 		errno = 0;
 		if (getcwd(text, size) != 0)
 		{
+#if defined(__native_client__)
+			/* Windows sel_ldr returns host paths with '\\'; Path on NaCl uses '/'. Keep "D:/..." so the
+			 * host FS still opens the real path; Path.cs treats drive letters as rooted on NaCl. */
+			{
+				char* p = text;
+				while (*p != 0)
+				{
+					if (*p == '\\') *p = '/';
+					++p;
+				}
+			}
+#endif
 			result = il2x_file_from_native(text, buffer, capacity);
 			free(text);
 			return result;

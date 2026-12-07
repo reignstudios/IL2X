@@ -35,7 +35,8 @@ internal static class PublishCommand
 		  --target-output <dir>        Output directory of the target, relative to --output (default: target name).
 
 		Options of the C target:
-		  --compiler <list>            C compilers to build with: msvc, clang, gcc (default: first one installed).
+		  --compiler <list>            C compilers to build with: msvc, clang, gcc, wasm, asmjs, pnacl, nacl
+		                               (default: first desktop one installed). Hosted compilers are only used when named.
 		  --no-build                   Only generate C code.
 		  --simd <list>                SIMD permutations to publish, each a complete output of its own:
 		                                 none      no intrinsics: portable code that runs on any CPU

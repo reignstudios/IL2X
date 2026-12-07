@@ -57,8 +57,14 @@ You are working on **IL2X**, an ahead-of-time compiler that takes .NET IL and em
 5. **Runtime & GC**
    - GC interaction must go through **agnostic C functions**.
    - GC backends must be interchangeable.
-   - First supported GC: **Boehm GC**.
-   - Later: custom portable, CPU-agnostic GC implementations.
+   - First supported GC for native targets without their own GC: **Boehm GC**.
+   - Second supported GC for native targets without their own GC: a custom, portable, CPU-agnostic, precise, non-moving collector.
+     * Use a shadow stack that grows with active calls and exposes only live managed reference slots at each GC safepoint. Keep caller roots visible while callees can trigger GC.
+     * Trace heap references using compiler-generated type layout metadata. Keep the owning object alive for each live managed interior reference.
+     * Optionally scan registers on supported CPU architectures when exact safepoint maps identify live roots in registers and native stack slots to avoid maintaining a shadow stack on those platforms (which should include well documented archs like x86, x64, 286, 386, 486, ARM, ARM64, AVR, SPARC, MIPS, MIPS64, SuperH (SHx), PowerPC and Intel Itanium etc or other server archs).
+     * Check for collection on managed allocation and skip it when memory pressure is low. Defer collection while GC is suspended and run a collection when GC resumes.
+     * Offer an unsafe compiler option for per-thread collection without a global stop-the-world pause. Each thread collects its own heap and finds its roots using the platforms selected root discovery mechanism. The programmer must keep any object accessed by another thread rooted on its owning heap for the duration of that access.
+   - For Java, JS or any future target with its own GC, just use the target langs built in GC.
    - Support options for building a reduced runtime subset (especially for C89) aimed at low-memory embedded or retro platforms with custom GCs.
    - Non-C emitter targets may receive a generated runtime subset.
 
@@ -71,6 +77,17 @@ You are working on **IL2X**, an ahead-of-time compiler that takes .NET IL and em
    - Auto-seal classes that are not further implemented.
    - CoreLib types must be AOT-optimized.
    - Prefer static resolution wherever possible.
+
+## Cooperative Threading on Targets Without Native Threads
+
+- Provide an opt-in single-threaded threading backend for targets without native threads, including asm.js and legacy operating systems. Aim to run existing code that uses threads for queued work and coordination.
+  * Share one cooperative scheduler across `Thread.Start`, `ThreadPool`, and task scheduling. Use host-specific dispatch to run ready work. Synchronous callbacks run to completion or enter a supported cooperative wait.
+  * Support `Thread.Join`, `Task.Wait` and its related APIs, and managed wait handles through a shared cooperative wait path. Check completion immediately. If the wait is pending, dispatch ready work and recheck completion, cancellation, and the deadline between work items. Zero-timeout waits only probe state.
+  * Reuse CoreLib's completion flags, wait-handle state, and timeout logic. Preserve existing return values, task exceptions, and cancellation behavior. If a multi-handle wait acquires handles incrementally, release them on any unsuccessful exit, including an unsupported wait.
+  * Give emulated threads distinct logical identities for `Thread.CurrentThread` and lock ownership. Restore the caller's identity when nested dispatch returns. Do not dispatch callbacks while holding internal scheduler or synchronization locks.
+  * Detect self-joins and wait cycles when the dependency is known. If no ready work or host-supported polling can make progress, report the unsupported wait explicitly. Do not busy-spin or report a timeout before the deadline. On browser targets, a synchronous wait cannot rely on events that require returning control to the host.
+  * Keep ordinary methods on the normal C call stack. Put the scheduling overhead at dispatch and wait points, and keep the native threading backend unchanged. Treat stack suspension as a separate feature if broader compatibility is needed.
+  * Document reentrancy and wait limitations. Add CLI tests for start-and-join, task waits, a queued worker signaling a wait handle, zero-timeout probes, cancellation, lock ownership during nested dispatch, and waits that cannot make progress.
 
 ## Testing Requirements
 

@@ -8,25 +8,25 @@ directory exists for a file: False
 with a separator at the end: True False
 empty and null: False False False False
 -- lists
-files: 4: il2x_file_system_test/one.txt il2x_file_system_test/three il2x_file_system_test/two.dat il2x_file_system_test/t(e)st (q)q(q).txt
+files: 4: il2x_file_system_test/one.txt il2x_file_system_test/three il2x_file_system_test/two.dat il2x_file_system_test/t(e)st 'q'.txt
 directories: 3: il2x_file_system_test/a il2x_file_system_test/empty il2x_file_system_test/with space
-entries: 7: il2x_file_system_test/a il2x_file_system_test/empty il2x_file_system_test/one.txt il2x_file_system_test/three il2x_file_system_test/two.dat il2x_file_system_test/t(e)st (q)q(q).txt il2x_file_system_test/with space
+entries: 7: il2x_file_system_test/a il2x_file_system_test/empty il2x_file_system_test/one.txt il2x_file_system_test/three il2x_file_system_test/two.dat il2x_file_system_test/t(e)st 'q'.txt il2x_file_system_test/with space
 files of a: 1: il2x_file_system_test/a/four.txt
 files of a/: 1: il2x_file_system_test/a/four.txt
 files of empty: 0:
 directories of empty: 0:
-all files: 8: il2x_file_system_test/a/b/c/six.text il2x_file_system_test/a/b/five.txt il2x_file_system_test/a/four.txt il2x_file_system_test/one.txt il2x_file_system_test/three il2x_file_system_test/two.dat il2x_file_system_test/t(e)st (q)q(q).txt il2x_file_system_test/with space/se ven.txt
+all files: 8: il2x_file_system_test/a/b/c/six.text il2x_file_system_test/a/b/five.txt il2x_file_system_test/a/four.txt il2x_file_system_test/one.txt il2x_file_system_test/three il2x_file_system_test/two.dat il2x_file_system_test/t(e)st 'q'.txt il2x_file_system_test/with space/se ven.txt
 all directories: 6: il2x_file_system_test/a il2x_file_system_test/a/b il2x_file_system_test/a/b/c il2x_file_system_test/empty il2x_file_system_test/with space il2x_file_system_test/with space/inner
 all entries of a: 5: il2x_file_system_test/a/b il2x_file_system_test/a/b/c il2x_file_system_test/a/b/c/six.text il2x_file_system_test/a/b/five.txt il2x_file_system_test/a/four.txt
 from a full path: 1: <start>/il2x_file_system_test/a/four.txt
 enumerated: 5
 enumerated directories: 3
 -- patterns
-'*': 4: il2x_file_system_test/one.txt il2x_file_system_test/three il2x_file_system_test/two.dat il2x_file_system_test/t(e)st (q)q(q).txt
-'*.txt': 2: il2x_file_system_test/one.txt il2x_file_system_test/t(e)st (q)q(q).txt
+'*': 4: il2x_file_system_test/one.txt il2x_file_system_test/three il2x_file_system_test/two.dat il2x_file_system_test/t(e)st 'q'.txt
+'*.txt': 2: il2x_file_system_test/one.txt il2x_file_system_test/t(e)st 'q'.txt
 '*.dat': 1: il2x_file_system_test/two.dat
-'*.t*': 2: il2x_file_system_test/one.txt il2x_file_system_test/t(e)st (q)q(q).txt
-'t*': 3: il2x_file_system_test/three il2x_file_system_test/two.dat il2x_file_system_test/t(e)st (q)q(q).txt
+'*.t*': 2: il2x_file_system_test/one.txt il2x_file_system_test/t(e)st 'q'.txt
+'t*': 3: il2x_file_system_test/three il2x_file_system_test/two.dat il2x_file_system_test/t(e)st 'q'.txt
 '?ne.txt': 1: il2x_file_system_test/one.txt
 '???.txt': 1: il2x_file_system_test/one.txt
 'o*e.txt': 1: il2x_file_system_test/one.txt
@@ -37,9 +37,9 @@ enumerated directories: 3
 '*e*': 2: il2x_file_system_test/one.txt il2x_file_system_test/three
 '*.tx': 0:
 'nothing*': 0:
-'*.txt*': 2: il2x_file_system_test/one.txt il2x_file_system_test/t(e)st (q)q(q).txt
+'*.txt*': 2: il2x_file_system_test/one.txt il2x_file_system_test/t(e)st 'q'.txt
 't?o.d?t': 1: il2x_file_system_test/two.dat
-'*.txt' everywhere: 5: il2x_file_system_test/a/b/five.txt il2x_file_system_test/a/four.txt il2x_file_system_test/one.txt il2x_file_system_test/t(e)st (q)q(q).txt il2x_file_system_test/with space/se ven.txt
+'*.txt' everywhere: 5: il2x_file_system_test/a/b/five.txt il2x_file_system_test/a/four.txt il2x_file_system_test/one.txt il2x_file_system_test/t(e)st 'q'.txt il2x_file_system_test/with space/se ven.txt
 'f*' everywhere: 2: il2x_file_system_test/a/b/five.txt il2x_file_system_test/a/four.txt
 directories 'a*': 1: il2x_file_system_test/a
 directories '*p*' everywhere: 2: il2x_file_system_test/empty il2x_file_system_test/with space
@@ -142,6 +142,6 @@ empty directory: False True
 not empty: IOException
 with all in it: False False
 refreshed: False
-files: 2: il2x_file_system_test/three il2x_file_system_test/t(e)st (q)q(q).txt
+files: 2: il2x_file_system_test/three il2x_file_system_test/t(e)st 'q'.txt
 all: False False
 done

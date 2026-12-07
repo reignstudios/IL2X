@@ -1,0 +1,4 @@
+mkdir=0 opendir=0xfefe06a8 errno=0 Success
+entry=.
+entry=..
+entry=a.txt
