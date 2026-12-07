@@ -31,6 +31,23 @@ internal sealed partial class GnuToolchain : CToolchain
 		located = true;
 
 		string name = compiler == CCompiler.Clang ? "clang" : "gcc";
+
+		// Explicit override (portable across Windows MinGW and Linux): IL2X_GCC / IL2X_CLANG, then CC when it names this tool.
+		string? fromEnv = Environment.GetEnvironmentVariable(compiler == CCompiler.Clang ? "IL2X_CLANG" : "IL2X_GCC");
+		if (!string.IsNullOrWhiteSpace(fromEnv) && File.Exists(fromEnv))
+		{
+			executable = fromEnv;
+			return executable;
+		}
+		string? cc = Environment.GetEnvironmentVariable("CC");
+		if (!string.IsNullOrWhiteSpace(cc)
+			&& Path.GetFileNameWithoutExtension(cc).Equals(name, StringComparison.OrdinalIgnoreCase)
+			&& File.Exists(cc))
+		{
+			executable = cc;
+			return executable;
+		}
+
 		executable = FindOnPath(name, Environment.GetEnvironmentVariable("PATH"));
 
 		// Visual Studio ships Clang as an optional component
@@ -39,12 +56,71 @@ internal sealed partial class GnuToolchain : CToolchain
 			string bundled = Path.Combine(visualStudio.InstallationPath, "VC", "Tools", "Llvm", "x64", "bin", "clang.exe");
 			if (File.Exists(bundled)) executable = bundled;
 		}
+
+		// Windows: MinGW-w64 GCC from a typical MSYS2 install when it is not on PATH (same binary Linux finds via PATH).
+		if (executable == null && compiler == CCompiler.Gcc && OperatingSystem.IsWindows())
+		{
+			executable = FindWindowsMingwGcc();
+		}
 		return executable;
 	}
 
-	/// <summary>On Windows, Clang uses the headers and libraries of Visual Studio, found through its environment.</summary>
-	private IReadOnlyDictionary<string, string>? ToolEnvironment =>
-		compiler == CCompiler.Clang && OperatingSystem.IsWindows() ? VisualStudioEnvironment.Current?.Variables : null;
+	/// <summary>
+	/// Looks under IL2X_MSYS2 / MSYS2_PATH and the usual <c>C:\msys64\{ucrt64,mingw64,clang64}\bin\gcc.exe</c> locations.
+	/// Preference order matches MSYS2 recommendations (UCRT64 first). Does not assume MSYS shell semantics.
+	/// </summary>
+	private static string? FindWindowsMingwGcc()
+	{
+		var roots = new List<string>();
+		foreach (string? env in new[] { Environment.GetEnvironmentVariable("IL2X_MSYS2"), Environment.GetEnvironmentVariable("MSYS2_PATH") })
+		{
+			if (!string.IsNullOrWhiteSpace(env)) roots.Add(env);
+		}
+		roots.Add(@"C:\msys64");
+		roots.Add(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "msys64"));
+
+		string[] environments = ["ucrt64", "mingw64", "clang64"];
+		foreach (string root in roots.Distinct(StringComparer.OrdinalIgnoreCase))
+		{
+			foreach (string environment in environments)
+			{
+				string candidate = Path.Combine(root, environment, "bin", "gcc.exe");
+				if (File.Exists(candidate)) return candidate;
+			}
+		}
+		return null;
+	}
+
+	/// <summary>
+	/// On Windows, Clang uses the headers and libraries of Visual Studio. For GCC, when the compiler was found
+	/// outside PATH (e.g. MSYS2 MinGW-w64), put its <c>bin</c> first so as/ld and runtime DLLs resolve the same
+	/// way they do when gcc is installed on PATH on Linux.
+	/// </summary>
+	private IReadOnlyDictionary<string, string>? ToolEnvironment
+	{
+		get
+		{
+			if (compiler == CCompiler.Clang && OperatingSystem.IsWindows()) return VisualStudioEnvironment.Current?.Variables;
+			if (compiler != CCompiler.Gcc || !OperatingSystem.IsWindows()) return null;
+			string? gcc = Locate();
+			if (gcc == null) return null;
+			string? bin = Path.GetDirectoryName(gcc);
+			if (string.IsNullOrEmpty(bin)) return null;
+			string path = Environment.GetEnvironmentVariable("PATH") ?? "";
+			if (path.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries)
+				.Any(entry => string.Equals(entry.Trim().Trim('"'), bin, StringComparison.OrdinalIgnoreCase)))
+			{
+				return null; // already on PATH; inherit the process environment
+			}
+			var variables = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+			foreach (System.Collections.DictionaryEntry entry in Environment.GetEnvironmentVariables())
+			{
+				variables[entry.Key.ToString()!] = entry.Value?.ToString() ?? "";
+			}
+			variables["PATH"] = bin + Path.PathSeparator + path;
+			return variables;
+		}
+	}
 
 	public override bool IsAvailable(out string problem)
 	{

@@ -7,6 +7,17 @@
 #include "il2x_platform.h"
 #include "il2x_gc.h"
 
+/*
+ * MinGW-w64 (GCC on Windows): the default setjmp records a SEH frame so longjmp runs RtlUnwind.
+ * Goto-heavy IL2X methods often lack unwind data that RtlVirtualUnwind accepts, which aborts in
+ * ntdll during throws (seen with async/thread-pool tests). MinGW documents __USE_MINGW_SETJMP_NON_SEH
+ * to pass a null frame so longjmp only restores registers — the same approach as IL2X_JIT below.
+ * Linux GCC is unchanged (no SEH). Do not define this for Clang-on-Windows, which already works with SEH.
+ */
+#if defined(_WIN32) && defined(__GNUC__) && !defined(__clang__) && !defined(__USE_MINGW_SETJMP_NON_SEH)
+#define __USE_MINGW_SETJMP_NON_SEH 1
+#endif
+
 #include <setjmp.h>
 #include <string.h>
 
