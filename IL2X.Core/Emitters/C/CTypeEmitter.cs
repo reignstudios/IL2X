@@ -428,6 +428,36 @@ internal sealed class CTypeEmitter
 			}
 		}
 
+		string gcRefs = "0";
+		int gcRefCount = 0;
+		string gcBoxOffset = "0";
+		if (state.Target.GarbageCollector == CGarbageCollector.Portable)
+		{
+			var offsetExpressions = new List<string>();
+			if (type.IsArray)
+			{
+				CollectValueRefOffsets(type.ElementType!, names.CType(type.ElementType!), offsetExpressions);
+			}
+			else if (type.IsValueType)
+			{
+				CollectValueRefOffsets(type, names.CType(type), offsetExpressions);
+				if (type.IsBoxed || type.RequiresRuntimeType)
+					gcBoxOffset = "(il2x_u32)offsetof(" + names.Boxed(type) + ", value)";
+			}
+			else if (type.Kind == ResolvedTypeKind.Class && !CNames.IsStaticClass(type))
+			{
+				CollectClassRefOffsets(type, offsetExpressions);
+			}
+
+			gcRefCount = offsetExpressions.Count;
+			if (gcRefCount != 0)
+			{
+				gcRefs = name + "__gc_refs";
+				output.Append("static const il2x_u32 ").Append(gcRefs).Append("[] = { ")
+					.Append(string.Join(", ", offsetExpressions)).Append(" };\n\n");
+			}
+		}
+
 		output.Append("const il2x_type ").Append(names.TypeInfo(type)).Append(" =\n{\n");
 		output.Append('\t').Append(TypeInfoReference(type.BaseType)).Append(", /* base type */\n");
 		output.Append('\t').Append(type.IsArray ? TypeInfoReference(type.ElementType) : isNullable ? TypeInfoReference(type.GenericArguments[0]) : "0").Append(", /* element type */\n");
@@ -438,7 +468,60 @@ internal sealed class CTypeEmitter
 		output.Append('\t').Append(interfaceCount).Append(",\n");
 		output.Append('\t').Append(interfaces).Append(",\n");
 		output.Append('\t').Append(vtable).Append(",\n");
-		output.Append('\t').Append(info).Append(" /* reflection */\n};\n");
+		output.Append('\t').Append(info).Append(", /* reflection */\n");
+		output.Append('\t').Append(gcRefCount.ToString(System.Globalization.CultureInfo.InvariantCulture)).Append(", ")
+			.Append(gcRefCount == 0 ? "0" : gcRefs).Append(", ").Append(gcBoxOffset).Append(" /* PortableGC */\n};\n");
+	}
+
+	/// <summary>Flattened managed-reference offsets within a class instance (object layout, <c>base</c> first).</summary>
+	private void CollectClassRefOffsets(ResolvedType type, List<string> offsets)
+	{
+		if (type.Kind != ResolvedTypeKind.Class) return;
+		if (type.BaseType is { Kind: ResolvedTypeKind.Class } parent && !ReferenceEquals(parent, types.Object))
+		{
+			var nested = new List<string>();
+			CollectClassRefOffsets(parent, nested);
+			string derivedStruct = names.StructName(type);
+			foreach (string inner in nested)
+				offsets.Add("(il2x_u32)offsetof(" + derivedStruct + ", base) + (" + inner + ")");
+		}
+
+		AppendStructFieldRefOffsets(type, names.StructName(type), offsets);
+	}
+
+	/// <summary>Flattened managed-reference offsets within an unboxed value (struct or array element).</summary>
+	private void CollectValueRefOffsets(ResolvedType type, string cTypeName, List<string> offsets)
+	{
+		if (type.IsObjectReference)
+		{
+			offsets.Add("0");
+			return;
+		}
+		if (type.Kind != ResolvedTypeKind.Struct || !type.ContainsReferences) return;
+		AppendStructFieldRefOffsets(type, cTypeName, offsets);
+	}
+
+	private void AppendStructFieldRefOffsets(ResolvedType structType, string cTypeName, List<string> offsets)
+	{
+		foreach (var field in structType.InstanceFields)
+		{
+			if (field.FieldType.IsObjectReference)
+			{
+				offsets.Add("(il2x_u32)offsetof(" + cTypeName + ", " + names.FieldMember(field) + ")");
+			}
+			else if (field.FieldType.Kind == ResolvedTypeKind.Struct && field.FieldType.ContainsReferences)
+			{
+				foreach (string leaf in StructRefOffsetLeaves(field.FieldType))
+					offsets.Add("(il2x_u32)offsetof(" + cTypeName + ", " + names.FieldMember(field) + ") + (" + leaf + ")");
+			}
+		}
+	}
+
+	private List<string> StructRefOffsetLeaves(ResolvedType structType)
+	{
+		var leaves = new List<string>();
+		AppendStructFieldRefOffsets(structType, names.CType(structType), leaves);
+		return leaves;
 	}
 
 	/// <summary>

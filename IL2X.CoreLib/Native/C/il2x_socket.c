@@ -318,7 +318,9 @@ il2x_i32 il2x_socket_accept(il2x_native_int socket, il2x_native_int* accepted, i
 	if (result != 0) return result;
 
 	memset(&native, 0, sizeof(native));
+	il2x_gc_blocking_enter();
 	handle = il2x_ws.accept((il2x_ws_socket)socket, &native, &length);
+	il2x_gc_blocking_leave();
 	if (handle == IL2X_WS_INVALID_SOCKET) return il2x_ws_error();
 
 	*accepted = (il2x_native_int)handle;
@@ -331,11 +333,15 @@ il2x_i32 il2x_socket_connect(il2x_native_int socket, const il2x_socket_address* 
 	il2x_ws_sockaddr native;
 	int length;
 	il2x_i32 result = il2x_ws_start();
+	int connected;
 	if (result != 0) return result;
 
 	length = il2x_ws_to_native(address, &native);
 	if (length == 0) return IL2X_SOCKET_ERROR_FAMILY;
-	return il2x_ws.connect((il2x_ws_socket)socket, &native, length) == 0 ? 0 : il2x_ws_error();
+	il2x_gc_blocking_enter();
+	connected = il2x_ws.connect((il2x_ws_socket)socket, &native, length);
+	il2x_gc_blocking_leave();
+	return connected == 0 ? 0 : il2x_ws_error();
 }
 
 /* The most bytes that are handed to the system in one call of send. */
@@ -358,7 +364,9 @@ il2x_i32 il2x_socket_send(il2x_native_int socket, const void* buffer, il2x_i32 c
 		il2x_i32 piece = count - total;
 		int step;
 		if (piece > IL2X_WS_SEND_PIECE) piece = IL2X_WS_SEND_PIECE;
+		il2x_gc_blocking_enter();
 		step = il2x_ws.send((il2x_ws_socket)socket, (const char*)buffer + total, (int)piece, 0);
+		il2x_gc_blocking_leave();
 		if (step < 0)
 		{
 			result = il2x_ws_error();
@@ -383,7 +391,9 @@ il2x_i32 il2x_socket_receive(il2x_native_int socket, void* buffer, il2x_i32 coun
 	*received = 0;
 	if (result != 0) return result;
 
+	il2x_gc_blocking_enter();
 	step = il2x_ws.receive((il2x_ws_socket)socket, (char*)buffer, (int)count, 0);
+	il2x_gc_blocking_leave();
 	if (step < 0) return il2x_ws_error();
 	*received = (il2x_i32)step;
 	return 0;
@@ -417,7 +427,9 @@ il2x_i32 il2x_socket_receive_from(il2x_native_int socket, void* buffer, il2x_i32
 	if (result != 0) return result;
 
 	memset(&native, 0, sizeof(native));
+	il2x_gc_blocking_enter();
 	step = il2x_ws.receiveFrom((il2x_ws_socket)socket, (char*)buffer, (int)count, 0, &native, &length);
+	il2x_gc_blocking_leave();
 	if (step < 0) return il2x_ws_error();
 	*received = (il2x_i32)step;
 	il2x_ws_from_native(&native, remote);
@@ -578,11 +590,13 @@ il2x_i32 il2x_socket_poll(il2x_native_int socket, il2x_i32 microseconds, il2x_i3
 	timeout.microseconds = (long)(microseconds % 1000000);
 
 	/* the first argument is there for other systems and ignored */
+	il2x_gc_blocking_enter();
 	count = il2x_ws.select(0,
 		mode == IL2X_SOCKET_POLL_READ ? &set : 0,
 		mode == IL2X_SOCKET_POLL_WRITE ? &set : 0,
 		mode == IL2X_SOCKET_POLL_ERROR ? &set : 0,
 		microseconds < 0 ? 0 : &timeout);
+	il2x_gc_blocking_leave();
 	if (count < 0) return il2x_ws_error();
 	*ready = (il2x_bool)(count > 0);
 	return 0;
@@ -652,11 +666,13 @@ il2x_i32 il2x_socket_select(const il2x_native_int* sockets, il2x_i32* events, il
 	timeout.microseconds = (long)(milliseconds % 1000) * 1000;
 
 	/* the first argument is there for other systems and ignored */
+	il2x_gc_blocking_enter();
 	selected = il2x_ws.select(0,
 		sets[0]->count != 0 ? sets[0] : 0,
 		sets[1]->count != 0 ? sets[1] : 0,
 		sets[2],
 		milliseconds < 0 ? 0 : &timeout);
+	il2x_gc_blocking_leave();
 	if (selected < 0)
 	{
 		result = il2x_ws_error();
@@ -968,6 +984,7 @@ il2x_i32 il2x_socket_accept(il2x_native_int socketHandle, il2x_native_int* accep
 	*accepted = -1;
 
 	/* signals interrupt waiting calls: the garbage collector stops threads with one */
+	il2x_gc_blocking_enter();
 	do
 	{
 		length = (socklen_t)sizeof(native);
@@ -975,6 +992,7 @@ il2x_i32 il2x_socket_accept(il2x_native_int socketHandle, il2x_native_int* accep
 		handle = accept((int)socketHandle, &native.any, &length);
 	}
 	while (handle < 0 && errno == EINTR);
+	il2x_gc_blocking_leave();
 	if (handle < 0) return il2x_socket_last_error();
 
 	il2x_posix_prepare(handle);
@@ -1049,11 +1067,13 @@ il2x_i32 il2x_socket_receive(il2x_native_int socketHandle, void* buffer, il2x_i3
 	long step;
 	*received = 0;
 
+	il2x_gc_blocking_enter();
 	do
 	{
 		step = (long)recv((int)socketHandle, buffer, (size_t)count, 0);
 	}
 	while (step < 0 && errno == EINTR);
+	il2x_gc_blocking_leave();
 	if (step < 0) return il2x_socket_last_error();
 
 	*received = (il2x_i32)step;

@@ -112,6 +112,16 @@ public sealed class CEmitter : IEmitter
 			result.Success = false;
 			return result;
 		}
+		if (anyHosted)
+		{
+			foreach (var compiler in target.Compilers.Where(HostedPlatform.IsHosted).Distinct())
+			{
+				if (HostedPlatform.CanUseGarbageCollector(compiler, target.GarbageCollector, out string gcReason)) continue;
+				context.Diagnostics.Error(gcReason);
+				result.Success = false;
+				return result;
+			}
+		}
 
 		foreach (var compiler in target.Compilers.Distinct())
 		{
@@ -696,6 +706,7 @@ public sealed class CEmitter : IEmitter
 			CRuntimeFiles.JitHeader
 		};
 		if (target.LlvmJit) needed.Add(CRuntimeFiles.JitSource);
+		if (target.GarbageCollector == CGarbageCollector.Portable) needed.Add(CRuntimeFiles.PortableGCHeader);
 
 		foreach (string header in units.SelectMany(unit => unit.AllNativeHeaders).Distinct())
 		{
@@ -708,10 +719,18 @@ public sealed class CEmitter : IEmitter
 		// A runtime file can include headers of other parts of the runtime for their types (the network
 		// interfaces use the address of the sockets). Those headers come along; the code behind them only
 		// when the program itself uses it.
+		// PortableGC's header is listed from il2x_runtime.h behind #if IL2X_PORTABLE_GC; RuntimeIncludes is
+		// textual and would pull it into every GC. Keep it opt-in so boehm/none single-file does not see the
+		// il2x_gc_safepoint() macro (which breaks void il2x_gc_safepoint(void) stubs).
 		for (int i = 0; i < needed.Count; i++)
 		{
 			foreach (string included in CRuntimeFiles.RuntimeIncludes(needed[i]))
 			{
+				if (included == CRuntimeFiles.PortableGCHeader
+					&& target.GarbageCollector != CGarbageCollector.Portable)
+				{
+					continue;
+				}
 				if (!needed.Contains(included) && CRuntimeFiles.Exists(included)) needed.Add(included);
 			}
 		}
@@ -747,6 +766,13 @@ public sealed class CEmitter : IEmitter
 		{
 			request.Threads = true;
 			if (!request.Defines.Contains(CRuntimeFiles.ThreadsDefine)) request.Defines.Add(CRuntimeFiles.ThreadsDefine);
+		}
+
+		if (target.GarbageCollector == CGarbageCollector.Portable)
+		{
+			request.Defines.Add("IL2X_PORTABLE_GC");
+			if (target.GcStress) request.Defines.Add("IL2X_GC_STRESS");
+			if (target.UnsafePerThreadGc) request.Defines.Add("IL2X_GC_UNSAFE_PER_THREAD");
 		}
 
 		if (target.GarbageCollector == CGarbageCollector.Boehm)

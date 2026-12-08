@@ -41,6 +41,14 @@ public sealed class IRVariable
 	/// <summary>The address of the variable is taken, so it can change through pointers.</summary>
 	public bool IsAddressTaken { get; set; }
 
+	/// <summary>
+	/// Cecil <c>pinned</c> local from a C# <c>fixed</c> statement. The object (or byref into an object)
+	/// must stay rooted from each store until the next store — typically a null/zero write at the end of
+	/// the fixed block — even when the local is never read again. A raw <c>char*</c>/<c>byte*</c> derived
+	/// from it is not a managed reference the collector can follow.
+	/// </summary>
+	public bool IsPinned { get; set; }
+
 	public override string ToString() => Kind switch
 	{
 		IRVariableKind.Parameter => "arg" + Index,

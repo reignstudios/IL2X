@@ -27,6 +27,11 @@ public enum CGarbageCollector
 	/// <summary>Boehm-Demers-Weiser conservative collector (3rdParty/bdwgc).</summary>
 	Boehm,
 
+	/// <summary>
+	/// Precise, non-moving PortableGC: shadow-stack roots and compiler-emitted type reference maps (see AGENTS.md).
+	/// </summary>
+	Portable,
+
 	/// <summary>Allocates and never frees. For short running programs and for bringing up new platforms.</summary>
 	None
 }
@@ -65,7 +70,13 @@ public sealed class CTargetDescription : TargetDescription
 	/// </summary>
 	public override SimdDescription DefaultSimd => SimdDescription.Baseline(Architecture);
 
-	public CGarbageCollector GarbageCollector { get; set; } = CGarbageCollector.Boehm;
+	public CGarbageCollector GarbageCollector { get; set; } = CGarbageCollector.Portable;
+
+	/// <summary>PortableGC only: collect on every managed allocation (compile-time <c>IL2X_GC_STRESS</c>).</summary>
+	public bool GcStress { get; set; }
+
+	/// <summary>PortableGC only: per-thread heaps without a global stop-the-world pause (unsafe).</summary>
+	public bool UnsafePerThreadGc { get; set; }
 
 	public CBuildConfiguration Configuration { get; set; } = CBuildConfiguration.Release;
 

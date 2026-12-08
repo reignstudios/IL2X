@@ -15,11 +15,26 @@ void il2x_gc_init(void);
 /* Called once when the program exits normally. */
 void il2x_gc_shutdown(void);
 
-/* Allocates zeroed memory that may contain references to managed objects. Returns 0 when out of memory. */
+/*
+ * Allocates a managed object instance (il2x_object header + payload). PortableGC traces it with the
+ * type's gc_ref_offsets. Boehm treats this like GC_MALLOC. Returns 0 when out of memory.
+ */
 void* il2x_gc_alloc(size_t size);
 
 /* Allocates zeroed memory that never contains references to managed objects. Returns 0 when out of memory. */
 void* il2x_gc_alloc_atomic(size_t size);
+
+/*
+ * Allocates a block whose payload is only managed-reference slots (pointer-sized). PortableGC traces
+ * every aligned word. Use for runtime pointer tables (e.g. reflection Type caches). Returns 0 when OOM.
+ */
+void* il2x_gc_alloc_refs(size_t size);
+
+/*
+ * Allocates a raw runtime blob with an explicit reference descriptor (byte offsets of managed refs
+ * within the payload). PortableGC traces only those slots — never guesses from contents. Returns 0 when OOM.
+ */
+void* il2x_gc_alloc_raw(size_t size, const il2x_u32* ref_offsets, il2x_u32 ref_count);
 
 /*
  * Tells the collector that [start, end) is static storage that may hold references to managed objects.
@@ -45,5 +60,37 @@ size_t il2x_gc_heap_size(void);
  */
 il2x_bool il2x_gc_thread_attach(void);
 void il2x_gc_thread_detach(void);
+
+/*
+ * Suspend / resume collections (PortableGC). While suspended, allocations must not collect; a collection
+ * may be deferred and runs when GC resumes. Boehm and none treat these as no-ops.
+ */
+void il2x_gc_suspend(void);
+void il2x_gc_resume(void);
+
+/*
+ * Shadow-stack checkpoint for exception unwinding. PortableGC returns the current shadow-stack top;
+ * other backends return 0. il2x_gc_unwind_shadow restores that top after longjmp past C frames.
+ */
+void* il2x_gc_shadow_checkpoint(void);
+void il2x_gc_unwind_shadow(void* checkpoint);
+
+/*
+ * Blocking-region transitions for stop-the-world (PortableGC). A thread in native wait/sleep/I/O calls
+ * enter before blocking (counts as stopped) and leave on return (polls). Other backends no-op.
+ */
+void il2x_gc_blocking_enter(void);
+void il2x_gc_blocking_leave(void);
+
+/*
+ * Mutex acquire helpers (PortableGC). Contended il2x_mutex_lock waits must count as blocking; the collector
+ * thread (already SAFEPOINT) must not nest blocking_leave or it deadlocks on stop_requested.
+ * Returns 1 when leave must be paired. Other backends return 0 / no-op.
+ */
+int il2x_gc_mutex_block_enter(void);
+void il2x_gc_mutex_block_leave(int entered);
+
+/* Managed safepoint poll (loop back-edges / calls). Other backends no-op. */
+void il2x_gc_safepoint(void);
 
 #endif

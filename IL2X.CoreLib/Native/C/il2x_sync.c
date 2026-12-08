@@ -46,6 +46,12 @@ typedef struct il2x_sync_monitor
 	il2x_i32 users;                 /* threads that wait to take the monitor or for a pulse */
 } il2x_sync_monitor;
 
+/* Precise PortableGC descriptor: only next and object hold managed / heap refs. */
+static const il2x_u32 il2x_sync_monitor_gc_refs[] = {
+	(il2x_u32)offsetof(il2x_sync_monitor, next),
+	(il2x_u32)offsetof(il2x_sync_monitor, object)
+};
+
 #if defined(IL2X_THREADS)
 
 /* A thread that waits. Lives on the stack of that thread. */
@@ -293,7 +299,10 @@ static il2x_sync_monitor* il2x_monitor_create(il2x_sync_stripe* stripe, il2x_obj
 	}
 	else
 	{
-		monitor = (il2x_sync_monitor*)il2x_gc_alloc(sizeof(il2x_sync_monitor));
+		monitor = (il2x_sync_monitor*)il2x_gc_alloc_raw(
+			sizeof(il2x_sync_monitor),
+			il2x_sync_monitor_gc_refs,
+			(il2x_u32)(sizeof(il2x_sync_monitor_gc_refs) / sizeof(il2x_sync_monitor_gc_refs[0])));
 		if (monitor == 0) return 0;
 
 #if defined(IL2X_THREADS)

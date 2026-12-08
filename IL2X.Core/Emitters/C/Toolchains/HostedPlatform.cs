@@ -58,6 +58,30 @@ public static class HostedPlatform
 		_ => HostedCapabilities.None
 	};
 
+	/// <summary>
+	/// GC used when a hosted publish/test names no <c>--gc</c>. Stays Boehm until the PortableGC hosted
+	/// phase lands so wasm/asm.js/nacl do not silently pick up an untested collector.
+	/// </summary>
+	public static CGarbageCollector DefaultGarbageCollector => CGarbageCollector.Boehm;
+
+	/// <summary>
+	/// Whether PortableGC may be selected for a hosted compiler. False until the hosted PortableGC suite is green.
+	/// </summary>
+	public static bool PortableGcValidated => false;
+
+	/// <summary>
+	/// Rejects PortableGC on hosted targets until <see cref="PortableGcValidated"/>. Boehm/none remain allowed
+	/// (Boehm still cannot run OS-thread tests on Emscripten — see <see cref="CanRunTest"/>).
+	/// </summary>
+	public static bool CanUseGarbageCollector(CCompiler compiler, CGarbageCollector gc, out string reason)
+	{
+		reason = "";
+		if (!IsHosted(compiler)) return true;
+		if (gc != CGarbageCollector.Portable || PortableGcValidated) return true;
+		reason = "PortableGC is not validated on hosted targets yet (wasm/asmjs/nacl); use --gc boehm or --gc none";
+		return false;
+	}
+
 	/// <summary>Whether a test project of this name can run on the hosted compiler; <paramref name="reason"/> explains a skip.</summary>
 	public static bool CanRunTest(string testName, CCompiler compiler, out string reason) =>
 		CanRunTest(testName, compiler, CGarbageCollector.None, out reason);
@@ -66,7 +90,16 @@ public static class HostedPlatform
 	public static bool CanRunTest(string testName, CCompiler compiler, CGarbageCollector gc, out string reason)
 	{
 		reason = "";
+		// Precise dead-local / live-slot checks are PortableGC-only (Boehm may still see stack slots; none never frees).
+		if (testName == "LiveSlots" && gc != CGarbageCollector.Portable)
+		{
+			reason = "LiveSlots requires PortableGC precise shadow-stack liveness";
+			return false;
+		}
+
 		if (!IsHosted(compiler)) return true;
+
+		if (!CanUseGarbageCollector(compiler, gc, out reason)) return false;
 
 		HostedCapabilities have = Capabilities(compiler);
 		HostedCapabilities need = RequiredCapabilities(testName);
@@ -76,12 +109,14 @@ public static class HostedPlatform
 			reason = "unsupported on asm.js: no pthreads (wasm2js); use wasm for OS-thread tests";
 			return false;
 		}
-		// Boehm on Emscripten has no GC_THREADS: programs that start OS threads must use the none collector.
+		// Boehm on Emscripten has no GC_THREADS: programs that start OS threads must use none
+		// (or PortableGC once hosted PortableGC is validated).
 		if (need.HasFlag(HostedCapabilities.Threads) && StartsOsThreads(testName)
 			&& compiler == CCompiler.Wasm
 			&& gc == CGarbageCollector.Boehm)
 		{
-			reason = "unsupported with Boehm on Emscripten: no GC_THREADS (use --gc none for thread tests)";
+			reason = "unsupported with Boehm on Emscripten: no GC_THREADS (use --gc none"
+				+ (PortableGcValidated ? " or --gc portable" : "") + " for thread tests)";
 			return false;
 		}
 

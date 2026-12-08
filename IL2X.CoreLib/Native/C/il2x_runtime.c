@@ -65,14 +65,37 @@ void il2x_runtime_shutdown(void)
 /* Declared here instead of including <windows.h>, see il2x_time.c. Slim locks need Windows Vista or later. */
 #if !defined(_WINDOWS_) && !defined(_WINDOWS_H)
 __declspec(dllimport) void __stdcall AcquireSRWLockExclusive(void* lock);
+__declspec(dllimport) int __stdcall TryAcquireSRWLockExclusive(void* lock);
 __declspec(dllimport) void __stdcall ReleaseSRWLockExclusive(void* lock);
 __declspec(dllimport) int __stdcall SleepConditionVariableSRW(void* condition, void* lock, unsigned long milliseconds, unsigned long flags);
 __declspec(dllimport) void __stdcall WakeAllConditionVariable(void* condition);
 #endif
 
-void il2x_mutex_lock(il2x_mutex* mutex)
+void il2x_raw_mutex_lock(il2x_raw_mutex* mutex)
 {
 	AcquireSRWLockExclusive((void*)mutex);
+}
+
+void il2x_raw_mutex_unlock(il2x_raw_mutex* mutex)
+{
+	ReleaseSRWLockExclusive((void*)mutex);
+}
+
+int il2x_raw_mutex_try_lock(il2x_raw_mutex* mutex)
+{
+	return TryAcquireSRWLockExclusive((void*)mutex) != 0;
+}
+
+void il2x_mutex_lock(il2x_mutex* mutex)
+{
+	/*
+	 * Contended waits are OS blocks — PortableGC counts them as BLOCKING for STW. After acquire,
+	 * blocking_leave parks until !stop_requested before returning to RUNNING (never resume a mutator
+	 * mid-collection). Do not use this for GC-internal locks; use il2x_raw_mutex instead.
+	 */
+	int block = il2x_gc_mutex_block_enter();
+	AcquireSRWLockExclusive((void*)mutex);
+	il2x_gc_mutex_block_leave(block);
 }
 
 void il2x_mutex_unlock(il2x_mutex* mutex)
@@ -84,7 +107,11 @@ il2x_bool il2x_condition_wait(il2x_condition* condition, il2x_mutex* mutex, il2x
 {
 	/* 0xFFFFFFFF is INFINITE */
 	unsigned long timeout = timeoutMilliseconds < 0 ? 0xFFFFFFFFUL : (unsigned long)timeoutMilliseconds;
-	return (il2x_bool)(SleepConditionVariableSRW((void*)condition, (void*)mutex, timeout, 0) != 0);
+	il2x_bool ok;
+	il2x_gc_blocking_enter();
+	ok = (il2x_bool)(SleepConditionVariableSRW((void*)condition, (void*)mutex, timeout, 0) != 0);
+	il2x_gc_blocking_leave();
+	return ok;
 }
 
 void il2x_condition_notify_all(il2x_condition* condition)
@@ -97,9 +124,26 @@ void il2x_condition_notify_all(il2x_condition* condition)
 #include <time.h>
 #include <errno.h>
 
-void il2x_mutex_lock(il2x_mutex* mutex)
+void il2x_raw_mutex_lock(il2x_raw_mutex* mutex)
 {
 	pthread_mutex_lock(&mutex->state);
+}
+
+void il2x_raw_mutex_unlock(il2x_raw_mutex* mutex)
+{
+	pthread_mutex_unlock(&mutex->state);
+}
+
+int il2x_raw_mutex_try_lock(il2x_raw_mutex* mutex)
+{
+	return pthread_mutex_trylock(&mutex->state) == 0;
+}
+
+void il2x_mutex_lock(il2x_mutex* mutex)
+{
+	int block = il2x_gc_mutex_block_enter();
+	pthread_mutex_lock(&mutex->state);
+	il2x_gc_mutex_block_leave(block);
 }
 
 void il2x_mutex_unlock(il2x_mutex* mutex)
@@ -110,10 +154,13 @@ void il2x_mutex_unlock(il2x_mutex* mutex)
 il2x_bool il2x_condition_wait(il2x_condition* condition, il2x_mutex* mutex, il2x_i32 timeoutMilliseconds)
 {
 	struct timespec end;
+	il2x_bool ok;
 
+	il2x_gc_blocking_enter();
 	if (timeoutMilliseconds < 0 || clock_gettime(CLOCK_REALTIME, &end) != 0)
 	{
 		pthread_cond_wait(&condition->state, &mutex->state);
+		il2x_gc_blocking_leave();
 		return 1;
 	}
 
@@ -124,7 +171,9 @@ il2x_bool il2x_condition_wait(il2x_condition* condition, il2x_mutex* mutex, il2x
 		end.tv_sec += 1;
 		end.tv_nsec -= 1000000000L;
 	}
-	return (il2x_bool)(pthread_cond_timedwait(&condition->state, &mutex->state, &end) != ETIMEDOUT);
+	ok = (il2x_bool)(pthread_cond_timedwait(&condition->state, &mutex->state, &end) != ETIMEDOUT);
+	il2x_gc_blocking_leave();
+	return ok;
 }
 
 void il2x_condition_notify_all(il2x_condition* condition)
@@ -328,6 +377,7 @@ void il2x_throw(il2x_object* exception)
 
 	il2x_exception_frame_top = frame->previous;
 	il2x_exception_current = exception;
+	il2x_gc_unwind_shadow(frame->gc_shadow);
 	longjmp(frame->context, 1);
 }
 

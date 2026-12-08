@@ -79,8 +79,9 @@ internal static class CommandLine
 	public static CGarbageCollector ParseGarbageCollector(string value) => value.ToLowerInvariant() switch
 	{
 		"boehm" => CGarbageCollector.Boehm,
+		"portable" or "portablegc" => CGarbageCollector.Portable,
 		"none" => CGarbageCollector.None,
-		_ => throw new UsageException($"Unknown garbage collector '{value}' (expected boehm or none)")
+		_ => throw new UsageException($"Unknown garbage collector '{value}' (expected boehm, portable or none)")
 	};
 
 	public static CBuildConfiguration ParseConfiguration(string value) => value.ToLowerInvariant() switch

@@ -33,7 +33,9 @@ internal static class TestCommand
 		  --filter <text>          Only run tests whose name contains the text. Repeatable.
 		  --compiler <list>        C compilers to test: msvc, clang, gcc, wasm, asmjs, pnacl, nacl
 		                           (default: every installed desktop one). Hosted compilers are only used when named.
-		  --gc <list>              Garbage collectors to test: boehm, none (default: boehm).
+		  --gc <list>              Garbage collectors to test: portable, boehm, none
+		                           (default: portable on desktop; boehm on hosted until PortableGC is validated there).
+		  --gc-stress              PortableGC: collect on every managed allocation (compile-time).
 		  --layout <list>          Output layouts to test: types, single (default: types).
 		  --simd <list>            SIMD permutations to test, see 'help publish' (default: baseline). Permutations
 		                           the CPU of this machine cannot run are skipped.
@@ -101,6 +103,7 @@ internal static class TestCommand
 		bool llvmJit = false;
 		bool buildTests = true;
 		bool verbose = false;
+		bool gcStress = false;
 		int timeoutSeconds = 60;
 
 		while (reader.HasMore)
@@ -123,6 +126,7 @@ internal static class TestCommand
 				case "--gc":
 					foreach (string name in CommandLine.Split(reader.Value(option))) collectors.Add(CommandLine.ParseGarbageCollector(name));
 					break;
+				case "--gc-stress": gcStress = true; break;
 
 				case "--layout":
 					foreach (string name in CommandLine.Split(reader.Value(option)))
@@ -164,7 +168,7 @@ internal static class TestCommand
 		}
 
 		// the options that decide how a compiler builds (and what its results are listed as)
-		var options = new CTargetDescription { LlvmJit = llvmJit, ShipLlvmLibrary = false };
+		var options = new CTargetDescription { LlvmJit = llvmJit, ShipLlvmLibrary = false, GcStress = gcStress };
 		string ToolchainName(CCompiler compiler) => CToolchain.Create(compiler, options).Name;
 
 		if (compilers.Count == 0)
@@ -183,7 +187,12 @@ internal static class TestCommand
 		}
 		compilers = compilers.Distinct().ToList();
 
-		if (collectors.Count == 0) collectors.Add(CGarbageCollector.Boehm);
+		if (collectors.Count == 0)
+		{
+			// Hosted suites must not silently inherit the desktop Portable default before that GC is validated there.
+			bool hostedOnly = compilers.Count != 0 && compilers.All(HostedPlatform.IsHosted);
+			collectors.Add(hostedOnly ? HostedPlatform.DefaultGarbageCollector : CGarbageCollector.Portable);
+		}
 		if (layouts.Count == 0) layouts.Add(false);
 		var permutations = new List<SimdDescription?>();
 		if (simdList != null)
@@ -257,7 +266,8 @@ internal static class TestCommand
 					SingleFile = variant.SingleFile,
 					Configuration = configuration,
 					LlvmJit = options.LlvmJit,
-					ShipLlvmLibrary = options.ShipLlvmLibrary
+					ShipLlvmLibrary = options.ShipLlvmLibrary,
+					GcStress = options.GcStress
 				};
 				target.Compilers.AddRange(runnable);
 				if (test.MaxEmbeddedResourceSize is long resourceLimit) target.MaxEmbeddedResourceSize = resourceLimit;

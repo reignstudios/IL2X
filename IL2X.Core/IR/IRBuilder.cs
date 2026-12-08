@@ -208,6 +208,8 @@ public sealed partial class IRBuilder
 			if (!used[variable.Index]) continue;
 			string? name = method.Definition.DebugInformation.TryGetName(variable, out string debugName) ? debugName : null;
 			var local = new IRVariable(IRVariableKind.Local, variable.Index, types.ResolveType(variable.VariableType, context), name);
+			// PinnedType is stripped by ResolveType; VariableDefinition.IsPinned is the durable signal.
+			local.IsPinned = variable.IsPinned;
 			locals[variable.Index] = local;
 			ir.Locals.Add(local);
 		}

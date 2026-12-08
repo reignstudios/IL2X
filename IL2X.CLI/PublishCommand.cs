@@ -52,7 +52,10 @@ internal static class PublishCommand
 		                               With more than one permutation each is written to a sub directory with its name.
 		  --arch <x64|x86|arm64|arm>   CPU family of the output (default: this machine). Code for another architecture
 		                               is generated but not built: build it on the target or from an IDE project.
-		  --gc <boehm|none>            Garbage collector (default: boehm).
+		  --gc <portable|boehm|none>   Garbage collector (default: portable on desktop;
+		                               boehm on hosted until PortableGC is validated there).
+		  --gc-stress                  PortableGC: collect on every managed allocation (compile-time).
+		  --gc-unsafe-per-thread       PortableGC: per-thread heaps without a global STW (unsafe).
 		  --configuration <cfg>        debug or release (default: release).
 		  --single-file                Emit one .c file instead of headers and a .c file per type.
 		  --ide <vs>                   Also generate IDE projects: vs (Visual Studio solution and project).
@@ -103,6 +106,7 @@ internal static class PublishCommand
 		var targets = new List<CTargetDescription>();
 		var noBuild = new HashSet<CTargetDescription>();
 		var simdLists = new Dictionary<CTargetDescription, string>();
+		var gcExplicit = new HashSet<CTargetDescription>();
 		CTargetDescription? current = null;
 
 		CTargetDescription Target()
@@ -141,7 +145,12 @@ internal static class PublishCommand
 				case "--no-build": noBuild.Add(Target()); break;
 				case "--simd": simdLists[Target()] = reader.Value(option); break;
 				case "--arch": Target().Architecture = CommandLine.ParseArchitecture(reader.Value(option)); break;
-				case "--gc": Target().GarbageCollector = CommandLine.ParseGarbageCollector(reader.Value(option)); break;
+				case "--gc":
+					Target().GarbageCollector = CommandLine.ParseGarbageCollector(reader.Value(option));
+					gcExplicit.Add(Target());
+					break;
+				case "--gc-stress": Target().GcStress = true; break;
+				case "--gc-unsafe-per-thread": Target().UnsafePerThreadGc = true; break;
 				case "--configuration": Target().Configuration = CommandLine.ParseConfiguration(reader.Value(option)); break;
 				case "--single-file": Target().SingleFile = true; break;
 				case "--strip-type-names": Target().StripTypeNames = true; break;
@@ -225,6 +234,16 @@ internal static class PublishCommand
 					return 1;
 				}
 				target.Compilers.Add(available.Value);
+			}
+
+			// Hosted compilers: keep Boehm as the implicit default until PortableGC is validated there.
+			bool hosted = target.Compilers.Count != 0 && target.Compilers.All(HostedPlatform.IsHosted);
+			if (hosted && !gcExplicit.Contains(target)
+				&& target.GarbageCollector == CGarbageCollector.Portable
+				&& !HostedPlatform.PortableGcValidated)
+			{
+				target.GarbageCollector = HostedPlatform.DefaultGarbageCollector;
+				Console.WriteLine($"note: hosted target default GC is {target.GarbageCollector.ToString().ToLowerInvariant()} until PortableGC is validated on wasm/asmjs/nacl; pass --gc to override");
 			}
 		}
 

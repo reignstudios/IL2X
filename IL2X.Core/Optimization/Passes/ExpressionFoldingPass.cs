@@ -47,7 +47,7 @@ public sealed class ExpressionFoldingPass : IOptimizationPass
 	/// <summary>Another temp that cannot change behind our back: temps are assigned once, before they are used.</summary>
 	private static bool IsTempCopy(IRExpression expression)
 	{
-		return expression is IRVariableRef { Variable: { Kind: IRVariableKind.Temp, IsAddressTaken: false } };
+		return expression is IRVariableRef { Variable: { Kind: IRVariableKind.Temp, IsAddressTaken: false, IsPinned: false } };
 	}
 
 	/// <summary>Uses of temps that only hold a constant or a copy of another temp are replaced by that value.</summary>
@@ -60,7 +60,7 @@ public sealed class ExpressionFoldingPass : IOptimizationPass
 			var statement = block.Statements[i];
 			if (constants != null) ReplaceConstants(statement, constants);
 
-			if (statement is IRAssign { Target: { Kind: IRVariableKind.Temp, IsAddressTaken: false } } assign
+			if (statement is IRAssign { Target: { Kind: IRVariableKind.Temp, IsAddressTaken: false, IsPinned: false } } assign
 				&& (IsConstant(assign.Value) || IsTempCopy(assign.Value)) && assign.Value.Type == assign.Target.Type)
 			{
 				(constants ??= []).Add(assign.Target, assign.Value);
@@ -105,7 +105,7 @@ public sealed class ExpressionFoldingPass : IOptimizationPass
 				while (definitionIndex >= 0 && IsPlainSlotStore(statements[definitionIndex])) --definitionIndex;
 				if (definitionIndex < 0) break;
 
-				if (statements[definitionIndex] is not IRAssign { Target: { Kind: IRVariableKind.Temp, IsAddressTaken: false } } definition) break;
+				if (statements[definitionIndex] is not IRAssign { Target: { Kind: IRVariableKind.Temp, IsAddressTaken: false, IsPinned: false } } definition) break;
 				if (useCounts.GetValueOrDefault(definition.Target) != 1) break;
 				if (!CanStepOverSlotStores(definition.Value, statements, definitionIndex + 1, i)) break;
 				if (!TryFold(user, definition.Target, definition.Value)) break;
@@ -121,7 +121,7 @@ public sealed class ExpressionFoldingPass : IOptimizationPass
 	{
 		// variables whose address is taken (such as parameters and locals of inlined methods) can be
 		// read and written through pointers by whatever is moved across the store
-		return statement is IRAssign { Target: { Kind: IRVariableKind.StackSlot, IsAddressTaken: false } } assign
+		return statement is IRAssign { Target: { Kind: IRVariableKind.StackSlot, IsAddressTaken: false, IsPinned: false } } assign
 			&& (IsConstant(assign.Value) || IsTempCopy(assign.Value));
 	}
 
@@ -211,7 +211,7 @@ public sealed class ExpressionFoldingPass : IOptimizationPass
 		for (int i = 0; i < block.Statements.Count; ++i)
 		{
 			if (block.Statements[i] is not IRAssign { Target.Kind: IRVariableKind.Temp } assign) continue;
-			if (used.Contains(assign.Target) || assign.Target.IsAddressTaken) continue;
+			if (used.Contains(assign.Target) || assign.Target.IsAddressTaken || assign.Target.IsPinned) continue;
 
 			// the value is not needed, but what computing it does (calls, checks that throw) still is
 			var effects = TotalEffects(assign.Value);

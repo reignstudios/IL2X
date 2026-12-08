@@ -15,6 +15,7 @@
  * accesses of il2x_atomic.h, for the compilers and types that have no macro there, and il2x_atomic_spin.
  */
 #include "il2x_atomic.h"
+#include "il2x_gc.h"
 
 #if defined(IL2X_GNU_EXTENSIONS) && (defined(__clang__) || __GNUC__ > 4 || (__GNUC__ == 4 && __GNUC_MINOR__ >= 7))
 
@@ -402,5 +403,10 @@ void il2x_volatile_write_f64(il2x_f64* location, il2x_f64 value)
 void il2x_atomic_spin(il2x_i32 iterations)
 {
 	il2x_i32 i;
-	for (i = 0; i < iterations; ++i) IL2X_ATOMIC_PAUSE();
+	for (i = 0; i < iterations; ++i)
+	{
+		IL2X_ATOMIC_PAUSE();
+		/* SpinWait busy steps must still observe STW (no managed back-edge inside this native loop). */
+		if ((i & 15) == 0) il2x_gc_safepoint();
+	}
 }
