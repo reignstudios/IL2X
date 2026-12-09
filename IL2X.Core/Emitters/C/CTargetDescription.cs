@@ -96,11 +96,10 @@ public sealed class CTargetDescription : TargetDescription
 	public bool UnsafePerThreadGc { get; set; }
 
 	/// <summary>
-	/// PortableGC only: rooting strategy. Default is <see cref="PortableGcRootingMode.Optimized"/>
-	/// (live-slot clearing, slot sharing) after desktop stress + emitter verifier proof.
-	/// Pass <c>--portable-gc-rooting baseline</c> for the conservative spill-everything mode.
+	/// PortableGC only: rooting strategy. Default is <see cref="PortableGcRootingMode.Baseline"/> until
+	/// optimizations are proven under the emitter verifier and <c>--gc-stress</c>.
 	/// </summary>
-	public PortableGcRootingMode PortableGcRooting { get; set; } = PortableGcRootingMode.Optimized;
+	public PortableGcRootingMode PortableGcRooting { get; set; } = PortableGcRootingMode.Baseline;
 
 	/// <summary>
 	/// PortableGC only: walk IR before emit and fail the build on incomplete typed roots (including

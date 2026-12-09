@@ -36,7 +36,7 @@ internal static class TestCommand
 		  --gc <list>              Garbage collectors to test: portable, boehm, none
 		                           (default: portable on desktop; boehm on hosted until PortableGC is validated there).
 		  --gc-stress              PortableGC: collect on every managed allocation (compile-time).
-		  --portable-gc-rooting <mode>  PortableGC: optimized (default) or baseline.
+		  --portable-gc-rooting <mode>  PortableGC: baseline (default) or optimized.
 		  --verify-gc-rooting / --no-verify-gc-rooting  PortableGC rooting verifier (default on for baseline).
 		  --layout <list>          Output layouts to test: types, single (default: types).
 		  --simd <list>            SIMD permutations to test, see 'help publish' (default: baseline). Permutations
@@ -106,7 +106,7 @@ internal static class TestCommand
 		bool buildTests = true;
 		bool verbose = false;
 		bool gcStress = false;
-		PortableGcRootingMode portableGcRooting = PortableGcRootingMode.Optimized;
+		PortableGcRootingMode portableGcRooting = PortableGcRootingMode.Baseline;
 		bool? verifyGcRooting = null;
 		int timeoutSeconds = 60;
 
