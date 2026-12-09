@@ -1656,9 +1656,15 @@ void il2x_gc_retain_elide_check(const il2x_gc_frame* frame)
 	if (il2x_gc_self == 0 || frame == 0) return;
 	count = il2x_gc_self->retain_count;
 	base = frame->retain_base;
-	if (count == base) return;
+	/*
+	 * Elision is only wrong when retains remain above the frame base (RESET would
+	 * have truncated them). count < base is normal after publish removes a value
+	 * that sat at/below the base (outer bridge / compacted stack); RESET is a no-op
+	 * then, so skipping it is fine.
+	 */
+	if (count <= base) return;
 	fprintf(stderr,
-		"PortableGC: retain elide check failed (count=%u base=%u) — emitter skipped RESET while retain depth != frame base\n",
+		"PortableGC: retain elide check failed (count=%u base=%u) — emitter skipped RESET while retains remain above frame base\n",
 		count, base);
 	fflush(stderr);
 	abort();

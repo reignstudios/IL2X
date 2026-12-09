@@ -52,8 +52,9 @@ void il2x_gc_retain_reset(il2x_gc_frame* frame);
 
 /*
  * Emitter may skip IL2X_GC_RETAIN_RESET when it believes nothing was retained. Under IL2X_GC_STRESS
- * every elided site still calls this: abort if retain_count != frame->retain_base (wrong "clean").
- * Without stress the macro is a no-op so release builds stay free of the check call.
+ * every elided site still calls this: abort if retain_count > frame->retain_base (wrong "clean" —
+ * leftovers the RESET would have truncated). count < base after publish is allowed; RESET is a no-op
+ * then. Without stress the macro is a no-op so release builds stay free of the check call.
  */
 #if defined(IL2X_GC_STRESS)
 void il2x_gc_retain_elide_check(const il2x_gc_frame* frame);
