@@ -499,7 +499,12 @@ internal sealed partial class CMethodEmitter
 			output.Append('\t').Append(names.CType(variable.Type));
 			if (volatileVariables.Contains(variable)) output.Append(" volatile");
 			output.Append(' ').Append(variableNames[variable]);
-			if (zeroLocals && variable.Kind == IRVariableKind.Local)
+			// Locals follow InitLocals. Stack slots also get a definite store: under dense
+			// IL2X_GC_RETAIN_RESET call barriers, GCC may reload an address-taken SIMD stack
+			// home (e.g. Vectors Clamp Vector128 UInt64 s6166) without a completed store of the
+			// preceding assignment, so pattern-init / NaN appears in the type-pun reload. Temps
+			// stay uninitialized — they are SSA-like and not the named home in that bisect.
+			if (zeroLocals && variable.Kind is IRVariableKind.Local or IRVariableKind.StackSlot)
 			{
 				if (names.ContainsUnion(variable.Type))
 				{
