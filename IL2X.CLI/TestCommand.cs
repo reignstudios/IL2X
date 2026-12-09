@@ -36,6 +36,8 @@ internal static class TestCommand
 		  --gc <list>              Garbage collectors to test: portable, boehm, none
 		                           (default: portable on desktop; boehm on hosted until PortableGC is validated there).
 		  --gc-stress              PortableGC: collect on every managed allocation (compile-time).
+		  --portable-gc-rooting <mode>  PortableGC: baseline (default) or optimized.
+		  --verify-gc-rooting / --no-verify-gc-rooting  PortableGC rooting verifier (default on for baseline).
 		  --layout <list>          Output layouts to test: types, single (default: types).
 		  --simd <list>            SIMD permutations to test, see 'help publish' (default: baseline). Permutations
 		                           the CPU of this machine cannot run are skipped.
@@ -104,6 +106,8 @@ internal static class TestCommand
 		bool buildTests = true;
 		bool verbose = false;
 		bool gcStress = false;
+		PortableGcRootingMode portableGcRooting = PortableGcRootingMode.Baseline;
+		bool? verifyGcRooting = null;
 		int timeoutSeconds = 60;
 
 		while (reader.HasMore)
@@ -127,6 +131,11 @@ internal static class TestCommand
 					foreach (string name in CommandLine.Split(reader.Value(option))) collectors.Add(CommandLine.ParseGarbageCollector(name));
 					break;
 				case "--gc-stress": gcStress = true; break;
+				case "--portable-gc-rooting":
+					portableGcRooting = CommandLine.ParsePortableGcRooting(reader.Value(option));
+					break;
+				case "--verify-gc-rooting": verifyGcRooting = true; break;
+				case "--no-verify-gc-rooting": verifyGcRooting = false; break;
 
 				case "--layout":
 					foreach (string name in CommandLine.Split(reader.Value(option)))
@@ -249,10 +258,10 @@ internal static class TestCommand
 			foreach (var variant in variants)
 			{
 				// Skip before compiling when every requested compiler cannot run this test.
-				var runnable = compilers.Where(compiler => HostedPlatform.CanRunTest(test.Name, compiler, variant.GarbageCollector, out _)).ToList();
+				var runnable = compilers.Where(compiler => HostedPlatform.CanRunTest(test.Name, compiler, variant.GarbageCollector, portableGcRooting, out _)).ToList();
 				foreach (var compiler in compilers.Except(runnable))
 				{
-					HostedPlatform.CanRunTest(test.Name, compiler, variant.GarbageCollector, out string reason);
+					HostedPlatform.CanRunTest(test.Name, compiler, variant.GarbageCollector, portableGcRooting, out string reason);
 					string label = $"{test.Name} [{ToolchainName(compiler)}, {variant.Name}]";
 					++skipped;
 					skipReasons[reason] = skipReasons.GetValueOrDefault(reason) + 1;
@@ -267,7 +276,9 @@ internal static class TestCommand
 					Configuration = configuration,
 					LlvmJit = options.LlvmJit,
 					ShipLlvmLibrary = options.ShipLlvmLibrary,
-					GcStress = options.GcStress
+					GcStress = options.GcStress,
+					PortableGcRooting = portableGcRooting,
+					VerifyGcRooting = verifyGcRooting ?? true
 				};
 				target.Compilers.AddRange(runnable);
 				if (test.MaxEmbeddedResourceSize is long resourceLimit) target.MaxEmbeddedResourceSize = resourceLimit;

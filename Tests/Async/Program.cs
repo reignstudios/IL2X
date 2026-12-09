@@ -1068,8 +1068,16 @@ internal static class Program
 		}
 		Console.WriteLine("awaits in a loop: " + quick + ", " + yields);
 
-		// methods that wait for each other: the innermost one completes all of them
-		Console.WriteLine("depth: " + await DepthAsync(400));
+		// methods that wait for each other: the innermost one completes all of them.
+		// PortableGC shadow frames make each level heavier; MSVC's 1MB default stack overflows at 400.
+		int depthResult = -1;
+		var depthThread = new Thread(() =>
+		{
+			depthResult = DepthAsync(400).GetAwaiter().GetResult();
+		}, 8 * 1024 * 1024);
+		depthThread.Start();
+		depthThread.Join();
+		Console.WriteLine("depth: " + depthResult);
 
 		// a long chain of tasks that complete each other
 		var first = new TaskCompletionSource<int>();

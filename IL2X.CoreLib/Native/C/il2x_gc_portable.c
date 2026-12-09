@@ -10,6 +10,13 @@
  * enter/leave. Collector waits until every other thread is SAFEPOINT or BLOCKING,
  * then mark/sweep under the heap mutex. Does not use an RW-lock (shared acquirers
  * can starve the writer on SRWLOCK).
+ *
+ * IL2X_GC_STRESS diagnostic modes (do not change what a non-stress build frees):
+ *   - Poison + quarantine: unmarked payloads are filled with IL2X_GC_POISON_BYTE and
+ *     never reused; each block keeps alloc serial/kind/type/site for UAF attribution.
+ *   - Precise-vs-conservative report: after the precise mark, native stacks/registers
+ *     of stopped threads are scanned only to log blocks the conservative scan reaches
+ *     that precise marking missed (missing roots). Nothing is kept alive by that scan.
  */
 #include "il2x_gc_portable.h"
 #include "il2x_runtime.h"
@@ -17,6 +24,25 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#if defined(IL2X_GC_STRESS)
+#include <setjmp.h>
+#if defined(IL2X_COMPILER_MSVC)
+#include <intrin.h>
+#endif
+#if defined(__linux__) || defined(__APPLE__)
+#include <execinfo.h>
+#endif
+#if (defined(__linux__) || defined(__APPLE__)) && defined(IL2X_THREADS)
+#include <pthread.h>
+#endif
+#endif
+
+/* No volatile/noinline: -fno-strict-aliasing + escaped shadow frames already make slot stores
+ * observable. Uninit IR temps/slots caused Vectors GCC NaN; emitter now zeros them with InitLocals.
+ * Keep helpers inlineable; load/store as void* through void**. */
+#define IL2X_GC_NOINLINE
+#define IL2X_GC_STORE_PTR(dest, value) do { *(void**)(dest) = (void*)(value); } while (0)
+#define IL2X_GC_LOAD_PTR(src) (*(void**)(src))
 
 #define IL2X_GC_PAGE_SHIFT 12
 #define IL2X_GC_PAGE_SIZE ((size_t)1 << IL2X_GC_PAGE_SHIFT)
@@ -33,6 +59,11 @@
 #define IL2X_GC_STATE_SAFEPOINT 1u
 #define IL2X_GC_STATE_BLOCKING 2u
 
+#if defined(IL2X_GC_STRESS)
+#define IL2X_GC_POISON_BYTE 0xD1
+#define IL2X_GC_DIAG_FRAMES 8
+#endif
+
 typedef struct il2x_gc_object
 {
 	struct il2x_gc_object* next_all;
@@ -40,6 +71,15 @@ typedef struct il2x_gc_object
 	il2x_u32 flags;
 	il2x_u32 ref_count;              /* KIND_RAW only */
 	const il2x_u32* ref_offsets;     /* KIND_RAW only */
+#if defined(IL2X_GC_STRESS)
+	unsigned long alloc_serial;
+	void* alloc_site;                /* immediate caller of the alloc entry */
+	void* alloc_frames[IL2X_GC_DIAG_FRAMES];
+	unsigned alloc_frame_count;
+	const char* type_name;           /* snapshot before poison (managed name or kind tag) */
+	unsigned long poison_collect_serial; /* collection that unmarked and quarantined this block */
+	void* hint_stack_slot;           /* conservative-diff stack address from that collection, if any */
+#endif
 } il2x_gc_object;
 
 typedef struct il2x_gc_page_ref
@@ -62,13 +102,35 @@ typedef struct il2x_gc_root_range
 	struct il2x_gc_root_range* next;
 } il2x_gc_root_range;
 
+/*
+ * In-flight alloc/return bridges. Grows with nesting (realloc); never age-drops. Abort only when
+ * the heap cannot grow the buffer (OOM) — a fixed cap would reject valid deep recursion.
+ */
+#define IL2X_GC_RETAIN_INITIAL 8
+
 typedef struct il2x_gc_thread
 {
 	il2x_gc_frame* shadow;
-	void* retained; /* newest alloc until publish roots it (covers arg-eval→publish gap) */
+	void* retained; /* newest alloc/return until publish roots it (covers arg-eval→publish and return gaps) */
+	void** retain_stack;
+	unsigned retain_count;
+	unsigned retain_capacity;
+	void* thrown; /* in-flight exception across longjmp until the catch publishes it */
 	volatile il2x_u32 state;
 	struct il2x_gc_thread* next;
+#if defined(IL2X_GC_STRESS)
+	void* stack_lo;                  /* lowest address of the stack reservation */
+	void* stack_hi;                  /* one past the highest stack address */
+	void* parked_sp;                 /* SP captured when entering SAFEPOINT/BLOCKING */
+	void* diag_above;                /* collector: only scan stack strictly above this (exclude alloc/collect frames) */
+	jmp_buf parked_jmp;              /* register spills only — never longjmp'd */
+	void* parked_frames[IL2X_GC_DIAG_FRAMES];
+	unsigned parked_frame_count;
+#endif
 } il2x_gc_thread;
+
+/* Peak retain_count observed on any thread (reported at shutdown). */
+static unsigned il2x_gc_retain_high_water;
 
 static il2x_gc_object* il2x_gc_all;
 static il2x_gc_page* il2x_gc_pages[IL2X_GC_PAGE_HASH];
@@ -89,6 +151,36 @@ volatile int il2x_gc_stop_requested;
 static size_t il2x_gc_explicit_floor; /* coalesce rapid GC.Collect under threads */
 static unsigned il2x_gc_stw_timeout_count; /* bug signal: should stay 0 with correct polls/blocking */
 static size_t il2x_gc_stw_backoff_until;  /* skip pressure collects until allocated reaches this */
+
+#if defined(IL2X_GC_STRESS)
+static il2x_gc_object* il2x_gc_quarantine;
+static unsigned long il2x_gc_alloc_serial;
+static unsigned long il2x_gc_collect_serial;
+static unsigned long il2x_gc_quarantine_count;
+static unsigned long il2x_gc_missing_root_reports;
+static unsigned il2x_gc_poison_fault_reports; /* cap AV stories printed */
+#if defined(_WIN32)
+/* Layout matches MEMORY_BASIC_INFORMATION; keep a private typedef so we never include windows.h. */
+typedef struct il2x_gc_memory_basic_information
+{
+	void* BaseAddress;
+	void* AllocationBase;
+	unsigned long AllocationProtect;
+	size_t RegionSize;
+	unsigned long State;
+	unsigned long Protect;
+	unsigned long Type;
+} il2x_gc_memory_basic_information;
+#if !defined(_WINDOWS_) && !defined(_WINDOWS_H)
+__declspec(dllimport) size_t __stdcall VirtualQuery(const void* address, void* buffer, size_t length);
+__declspec(dllimport) unsigned short __stdcall RtlCaptureStackBackTrace(unsigned long framesToSkip, unsigned long framesToCapture, void** backTrace, unsigned long* backTraceHash);
+#endif
+#endif
+#endif
+
+#if defined(IL2X_GC_STRESS)
+static void il2x_gc_diag_park_capture(il2x_gc_thread* self);
+#endif
 
 #if defined(IL2X_THREADS)
 #if defined(_WIN32)
@@ -129,7 +221,13 @@ static void il2x_gc_heap_lock(void)
 	for (;;)
 	{
 		il2x_gc_cooperate();
-		if (il2x_gc_self != 0) il2x_gc_self->state = IL2X_GC_STATE_BLOCKING;
+		if (il2x_gc_self != 0)
+		{
+			il2x_gc_self->state = IL2X_GC_STATE_BLOCKING;
+#if defined(IL2X_GC_STRESS)
+			il2x_gc_diag_park_capture(il2x_gc_self);
+#endif
+		}
 		il2x_raw_mutex_lock(&il2x_gc_heap_mutex);
 		if (il2x_gc_stop_requested)
 		{
@@ -175,6 +273,9 @@ static void il2x_gc_cooperate(void)
 	if (il2x_gc_collecting && self->state == IL2X_GC_STATE_SAFEPOINT) return;
 
 	self->state = IL2X_GC_STATE_SAFEPOINT;
+#if defined(IL2X_GC_STRESS)
+	il2x_gc_diag_park_capture(self);
+#endif
 	while (il2x_gc_stop_requested)
 		il2x_gc_yield();
 	self->state = IL2X_GC_STATE_RUNNING;
@@ -189,6 +290,540 @@ static void* il2x_gc_payload(il2x_gc_object* object)
 {
 	return (void*)(object + 1);
 }
+
+#if defined(IL2X_GC_STRESS)
+static il2x_gc_object* il2x_gc_find_object(void* pointer);
+
+static const char* il2x_gc_kind_name(il2x_u32 kind)
+{
+	if (kind == IL2X_GC_KIND_MANAGED) return "managed";
+	if (kind == IL2X_GC_KIND_ATOMIC) return "atomic";
+	if (kind == IL2X_GC_KIND_REFS) return "refs";
+	if (kind == IL2X_GC_KIND_RAW) return "raw";
+	return "unknown";
+}
+
+static void il2x_gc_diag_capture_frames(void** frames, unsigned* count, unsigned max_frames, unsigned skip)
+{
+	unsigned captured = 0;
+	unsigned i;
+	for (i = 0; i != max_frames; ++i) frames[i] = 0;
+#if defined(_WIN32)
+	{
+		unsigned long hash = 0;
+		captured = (unsigned)RtlCaptureStackBackTrace((unsigned long)skip, (unsigned long)max_frames, frames, &hash);
+		(void)hash;
+	}
+#elif defined(__linux__) || defined(__APPLE__)
+	{
+		int n;
+		void* tmp[IL2X_GC_DIAG_FRAMES + 8];
+		unsigned take = max_frames + skip;
+		if (take > (unsigned)(sizeof(tmp) / sizeof(tmp[0]))) take = (unsigned)(sizeof(tmp) / sizeof(tmp[0]));
+		n = backtrace(tmp, (int)take);
+		if (n < 0) n = 0;
+		for (i = skip; i < (unsigned)n && captured < max_frames; ++i)
+			frames[captured++] = tmp[i];
+	}
+#else
+	(void)skip;
+#endif
+#if defined(IL2X_GNU_EXTENSIONS)
+	if (captured == 0 && max_frames != 0)
+	{
+		frames[0] = __builtin_return_address(0);
+		captured = frames[0] != 0 ? 1u : 0u;
+	}
+#elif defined(IL2X_COMPILER_MSVC)
+	if (captured == 0 && max_frames != 0)
+	{
+		frames[0] = _ReturnAddress();
+		captured = frames[0] != 0 ? 1u : 0u;
+	}
+#endif
+	*count = captured;
+}
+
+#if defined(_WIN32) && defined(IL2X_GC_STRESS)
+#if !defined(_WINDOWS_) && !defined(_WINDOWS_H)
+__declspec(dllimport) int __stdcall GetModuleHandleExA(unsigned long flags, const char* name, void** module);
+__declspec(dllimport) unsigned long __stdcall GetModuleFileNameA(void* module, char* fileName, unsigned long size);
+#endif
+#ifndef IL2X_GC_GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS
+#define IL2X_GC_GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS 0x00000004u
+#endif
+#endif
+
+static void il2x_gc_diag_print_pc(unsigned index, void* pc)
+{
+#if defined(__linux__) || defined(__APPLE__)
+	{
+		char** symbols = backtrace_symbols(&pc, 1);
+		if (symbols != 0 && symbols[0] != 0)
+		{
+			fprintf(stderr, "    #%u %s\n", index, symbols[0]);
+			free(symbols);
+			return;
+		}
+	}
+#endif
+#if defined(_WIN32)
+	if (pc != 0)
+	{
+		il2x_gc_memory_basic_information info;
+		void* module = 0;
+		/* VirtualQuery is more reliable than GetModuleHandleEx for return addresses. */
+		if (VirtualQuery(pc, (void*)&info, sizeof(info)) != 0)
+			module = info.AllocationBase;
+		if (module == 0)
+			(void)GetModuleHandleExA(IL2X_GC_GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, (const char*)pc, &module);
+		if (module != 0)
+		{
+			char path[260];
+			unsigned long len = GetModuleFileNameA(module, path, (unsigned long)sizeof(path));
+			const char* name = path;
+			unsigned long i;
+			if (len == 0 || len >= sizeof(path)) path[0] = 0;
+			for (i = 0; path[i] != 0; ++i)
+				if (path[i] == '\\' || path[i] == '/') name = &path[i + 1];
+			fprintf(stderr, "    #%u %s+0x%lx (%p)\n",
+				index,
+				name[0] != 0 ? name : "?",
+				(unsigned long)((il2x_u8*)pc - (il2x_u8*)module),
+				pc);
+			return;
+		}
+	}
+#endif
+	fprintf(stderr, "    #%u %p\n", index, pc);
+}
+
+static void il2x_gc_diag_print_frames(const void* const* frames, unsigned count)
+{
+	unsigned i;
+	for (i = 0; i != count; ++i)
+		il2x_gc_diag_print_pc(i, (void*)frames[i]);
+}
+
+static void il2x_gc_diag_stack_bounds(void** lo, void** hi)
+{
+	volatile char probe;
+	void* sp = (void*)&probe;
+	*lo = 0;
+	*hi = 0;
+#if defined(_WIN32)
+	{
+		il2x_gc_memory_basic_information info;
+		void* walk = sp;
+		if (VirtualQuery(walk, (void*)&info, sizeof(info)) != 0)
+		{
+			void* base = info.AllocationBase;
+			void* end = (il2x_u8*)info.BaseAddress + info.RegionSize;
+			/* Walk upward through committed/reserved stack pages to the reservation top. */
+			for (;;)
+			{
+				il2x_gc_memory_basic_information next;
+				void* next_addr = end;
+				if (VirtualQuery(next_addr, (void*)&next, sizeof(next)) == 0) break;
+				if (next.AllocationBase != base) break;
+				end = (il2x_u8*)next.BaseAddress + next.RegionSize;
+			}
+			*lo = base;
+			*hi = end;
+			return;
+		}
+	}
+#elif defined(__APPLE__) && defined(IL2X_THREADS)
+	{
+		pthread_t self = pthread_self();
+		void* addr = pthread_get_stackaddr_np(self);
+		size_t size = pthread_get_stacksize_np(self);
+		/* Darwin: stackaddr is the top (high address). */
+		*hi = addr;
+		*lo = (il2x_u8*)addr - size;
+		(void)sp;
+		return;
+	}
+#elif defined(__linux__) && defined(IL2X_THREADS)
+	{
+		pthread_t self = pthread_self();
+		pthread_attr_t attr;
+		void* addr = 0;
+		size_t size = 0;
+		if (pthread_getattr_np(self, &attr) == 0)
+		{
+			if (pthread_attr_getstack(&attr, &addr, &size) == 0 && addr != 0 && size != 0)
+			{
+				*lo = addr;
+				*hi = (il2x_u8*)addr + size;
+				pthread_attr_destroy(&attr);
+				(void)sp;
+				return;
+			}
+			pthread_attr_destroy(&attr);
+		}
+	}
+#endif
+	/* Fallback: assume downward growth and a 1MiB window above SP. */
+	*lo = sp;
+	*hi = (il2x_u8*)sp + 1024 * 1024;
+}
+
+static void il2x_gc_diag_park_capture(il2x_gc_thread* self)
+{
+	volatile char probe;
+	if (self == 0) return;
+	self->parked_sp = (void*)&probe;
+	if (self->stack_lo == 0 || self->stack_hi == 0)
+		il2x_gc_diag_stack_bounds(&self->stack_lo, &self->stack_hi);
+	/*
+	 * Capture callee-saved register spills into jmp_buf. The buffer is never longjmp'd —
+	 * bytes are scanned as potential conservative roots only.
+	 */
+	(void)setjmp(self->parked_jmp);
+	il2x_gc_diag_capture_frames(self->parked_frames, &self->parked_frame_count, IL2X_GC_DIAG_FRAMES, 1u);
+}
+
+static const char* il2x_gc_diag_object_type_name(il2x_gc_object* object)
+{
+	il2x_u32 kind;
+	if (object == 0) return "?";
+	if (object->type_name != 0) return object->type_name;
+	kind = object->flags & IL2X_GC_KIND_MASK;
+	if (kind == IL2X_GC_KIND_MANAGED)
+	{
+		il2x_object* managed = (il2x_object*)il2x_gc_payload(object);
+		if (managed != 0 && managed->type != 0 && managed->type->name != 0)
+			return managed->type->name;
+	}
+	return il2x_gc_kind_name(kind);
+}
+
+static void il2x_gc_diag_snapshot_type(il2x_gc_object* object)
+{
+	object->type_name = il2x_gc_diag_object_type_name(object);
+}
+
+static void il2x_gc_diag_report_object(const char* tag, il2x_gc_object* object, void* slot_addr, il2x_gc_thread* thread)
+{
+	il2x_u32 kind = object->flags & IL2X_GC_KIND_MASK;
+	fprintf(stderr,
+		"PortableGC %s: payload=%p size=%lu kind=%s type=%s serial=%lu alloc_site=%p slot=%p\n",
+		tag,
+		il2x_gc_payload(object),
+		(unsigned long)object->size,
+		il2x_gc_kind_name(kind),
+		il2x_gc_diag_object_type_name(object),
+		object->alloc_serial,
+		object->alloc_site,
+		slot_addr);
+	if (object->alloc_frame_count != 0)
+	{
+		fprintf(stderr, "  alloc frames:\n");
+		il2x_gc_diag_print_frames((const void* const*)object->alloc_frames, object->alloc_frame_count);
+	}
+	if (thread != 0)
+	{
+		fprintf(stderr, "  thread stop frames (state=%u sp=%p stack=%p..%p):\n",
+			(unsigned)thread->state, thread->parked_sp, thread->stack_lo, thread->stack_hi);
+		il2x_gc_diag_print_frames((const void* const*)thread->parked_frames, thread->parked_frame_count);
+	}
+	fflush(stderr);
+}
+
+static void il2x_gc_diag_scan_words(void* start, void* end, il2x_gc_thread* thread, unsigned* reported)
+{
+	il2x_u8* p;
+	il2x_u8* stop;
+	if (start == 0 || end == 0) return;
+	if ((il2x_u8*)start > (il2x_u8*)end)
+	{
+		void* tmp = start;
+		start = end;
+		end = tmp;
+	}
+	p = (il2x_u8*)(((size_t)start + (sizeof(void*) - 1)) & ~(sizeof(void*) - 1));
+	stop = (il2x_u8*)end;
+	for (; p + sizeof(void*) <= stop; p += sizeof(void*))
+	{
+		void* value = *(void**)p;
+		il2x_gc_object* object;
+		if (value == 0) continue;
+		object = il2x_gc_find_object(value);
+		if (object == 0) continue;
+		if ((object->flags & IL2X_GC_MARK) != 0) continue;
+		/*
+		 * Hint only: stale dead pointers on the stack are expected under stress and are not
+		 * proof of a missing root. Authoritative signal is poison (AV / 0xD1) on a quarantined block.
+		 */
+		if (object->hint_stack_slot == 0) object->hint_stack_slot = p;
+		if (*reported < 64u)
+		{
+			il2x_gc_diag_report_object("missing-root-hint", object, p, thread);
+			*reported += 1u;
+		}
+		il2x_gc_missing_root_reports += 1u;
+		/* Mark locally so we do not spam the same object from every slot; clear after the report pass. */
+		object->flags |= IL2X_GC_MARK;
+		object->flags |= 0x100u; /* temporary DIAG_SEEN bit — cleared below */
+	}
+}
+
+static void il2x_gc_diag_conservative_report(void)
+{
+	il2x_gc_thread* thread;
+	il2x_gc_object* object;
+	unsigned reported = 0;
+
+	for (thread = il2x_gc_threads; thread != 0; thread = thread->next)
+	{
+		void* sp = thread->parked_sp;
+		void* hi = thread->stack_hi;
+		void* lo;
+		if (thread == il2x_gc_self && sp == 0)
+			il2x_gc_diag_park_capture(thread);
+		sp = thread->parked_sp;
+		hi = thread->stack_hi;
+		if (sp == 0 && thread->diag_above == 0)
+		{
+			il2x_gc_diag_scan_words((void*)&thread->parked_jmp,
+				(il2x_u8*)&thread->parked_jmp + sizeof(thread->parked_jmp),
+				thread, &reported);
+			continue;
+		}
+		/*
+		 * Stacks grow down. Scan from SP upward. On the collecting thread, raise the floor to
+		 * diag_above so stale locals inside alloc_common/collect_world are not reported.
+		 */
+		lo = sp;
+		if (thread->diag_above != 0
+			&& (lo == 0 || (il2x_u8*)thread->diag_above > (il2x_u8*)lo))
+			lo = thread->diag_above;
+		if (lo != 0 && hi != 0 && (il2x_u8*)lo < (il2x_u8*)hi)
+		{
+			void* hot = (il2x_u8*)lo + 128 * 1024;
+			if ((il2x_u8*)hot > (il2x_u8*)hi) hot = hi;
+			il2x_gc_diag_scan_words(lo, hot, thread, &reported);
+		}
+		else if (lo != 0)
+			il2x_gc_diag_scan_words(lo, (il2x_u8*)lo + 64 * 1024, thread, &reported);
+		il2x_gc_diag_scan_words((void*)&thread->parked_jmp,
+			(il2x_u8*)&thread->parked_jmp + sizeof(thread->parked_jmp),
+			thread, &reported);
+	}
+
+	/* Clear temporary DIAG_SEEN marks so sweep still sees true reachability. */
+	for (object = il2x_gc_all; object != 0; object = object->next_all)
+	{
+		if ((object->flags & 0x100u) != 0)
+			object->flags &= ~(IL2X_GC_MARK | 0x100u);
+	}
+
+	if (reported != 0)
+	{
+		fprintf(stderr,
+			"PortableGC: precise-vs-conservative hint: %u unmarked stack-reachable object(s) this collection (lifetime hints=%lu collect=%lu) — stale dead pointers expected; use poison AV as authority\n",
+			reported, il2x_gc_missing_root_reports, il2x_gc_collect_serial);
+		fflush(stderr);
+	}
+}
+
+static void il2x_gc_diag_quarantine(il2x_gc_object* object)
+{
+	void* payload = il2x_gc_payload(object);
+	il2x_gc_diag_snapshot_type(object);
+	object->poison_collect_serial = il2x_gc_collect_serial;
+	if (payload != 0 && object->size != 0)
+		memset(payload, IL2X_GC_POISON_BYTE, object->size);
+	object->next_all = il2x_gc_quarantine;
+	il2x_gc_quarantine = object;
+	il2x_gc_quarantine_count += 1u;
+}
+
+/* Find a quarantined block whose header or payload contains addr (for AV attribution). */
+static il2x_gc_object* il2x_gc_diag_find_quarantined(void* addr)
+{
+	il2x_gc_object* object;
+	il2x_u8* p = (il2x_u8*)addr;
+	if (p == 0) return 0;
+	for (object = il2x_gc_quarantine; object != 0; object = object->next_all)
+	{
+		il2x_u8* start = (il2x_u8*)object;
+		il2x_u8* end = (il2x_u8*)il2x_gc_payload(object) + object->size;
+		if (p >= start && p < end) return object;
+	}
+	return 0;
+}
+
+static int il2x_gc_diag_is_poison_pattern(void* addr)
+{
+	il2x_native_uint v = (il2x_native_uint)addr;
+	il2x_native_uint poison = 0;
+	size_t i;
+	for (i = 0; i != sizeof(v); ++i) poison = (poison << 8) | (il2x_native_uint)IL2X_GC_POISON_BYTE;
+	return v == poison || v == ~(il2x_native_uint)0;
+}
+
+static void il2x_gc_diag_report_poison_fault(void* fault_addr, void* ip, unsigned long code)
+{
+	il2x_gc_object* object;
+	il2x_u32 kind;
+	if (il2x_gc_poison_fault_reports >= 3u) return;
+
+	fprintf(stderr, "PortableGC AV: fault=%p ip=%p code=0x%lx quarantine=%lu\n",
+		fault_addr, ip, code, il2x_gc_quarantine_count);
+	fflush(stderr);
+
+	object = il2x_gc_diag_find_quarantined(fault_addr);
+	if (object == 0 && ip != 0) object = il2x_gc_diag_find_quarantined(ip);
+	if (object == 0)
+	{
+		/* Poisoned object* often becomes 0xD1D1D1D1… — not inside a block. Prefer the newest
+		 * quarantine that still has a conservative hint_slot (the missing-root story). */
+		il2x_gc_object* q;
+		il2x_gc_object* hinted = 0;
+		unsigned n = 0;
+		if (il2x_gc_diag_is_poison_pattern(fault_addr))
+		{
+			fprintf(stderr,
+				"PortableGC poison-fault: fault address is poison/all-ones (stale ref load), not a payload byte\n");
+		}
+		else
+		{
+			fprintf(stderr, "PortableGC poison-fault: no quarantined block contains fault/ip; recent quarantines:\n");
+		}
+		for (q = il2x_gc_quarantine; q != 0 && n < 8u; q = q->next_all, ++n)
+		{
+			if (hinted == 0 && q->hint_stack_slot != 0) hinted = q;
+			fprintf(stderr,
+				"  #%u payload=%p size=%lu type=%s alloc_serial=%lu poison_collect=%lu hint_slot=%p\n",
+				n + 1u,
+				il2x_gc_payload(q),
+				(unsigned long)q->size,
+				q->type_name != 0 ? q->type_name : "?",
+				q->alloc_serial,
+				q->poison_collect_serial,
+				q->hint_stack_slot);
+		}
+		if (hinted != 0)
+		{
+			fprintf(stderr,
+				"PortableGC poison-fault: likeliest block payload=%p type=%s alloc_serial=%lu poison_collect=%lu hint_slot=%p\n",
+				il2x_gc_payload(hinted),
+				hinted->type_name != 0 ? hinted->type_name : "?",
+				hinted->alloc_serial,
+				hinted->poison_collect_serial,
+				hinted->hint_stack_slot);
+		}
+		fflush(stderr);
+		il2x_gc_poison_fault_reports += 1u;
+		return;
+	}
+
+	il2x_gc_poison_fault_reports += 1u;
+	kind = object->flags & IL2X_GC_KIND_MASK;
+	fprintf(stderr,
+		"PortableGC poison-fault #%u: fault=%p code=0x%lx\n"
+		"  block: payload=%p size=%lu kind=%s type=%s alloc_serial=%lu poison_collect=%lu alloc_site=%p hint_slot=%p\n",
+		il2x_gc_poison_fault_reports,
+		fault_addr,
+		code,
+		il2x_gc_payload(object),
+		(unsigned long)object->size,
+		il2x_gc_kind_name(kind),
+		object->type_name != 0 ? object->type_name : "?",
+		object->alloc_serial,
+		object->poison_collect_serial,
+		object->alloc_site,
+		object->hint_stack_slot);
+	if (object->alloc_frame_count != 0)
+	{
+		fprintf(stderr, "  alloc frames:\n");
+		il2x_gc_diag_print_frames((const void* const*)object->alloc_frames, object->alloc_frame_count);
+	}
+	fprintf(stderr,
+		"  story: live at alloc #%lu; unmarked and poisoned at collect #%lu; touched after free (missing root or mutator-during-mark).\n",
+		object->alloc_serial, object->poison_collect_serial);
+	fflush(stderr);
+}
+
+#if defined(_WIN32)
+/*
+ * EXCEPTION_RECORD layout with fixed-width fields (do not include windows.h — it conflicts with
+ * il2x_platform's hand declarations). Matches Win32/Win64 LLP64 EXCEPTION_RECORD.
+ */
+typedef struct il2x_gc_exception_record
+{
+	il2x_u32 ExceptionCode;
+	il2x_u32 ExceptionFlags;
+	struct il2x_gc_exception_record* ExceptionRecord;
+	void* ExceptionAddress;
+	il2x_u32 NumberParameters;
+#if defined(_WIN64) || defined(__x86_64__) || defined(_M_X64)
+	il2x_u32 __unusedAlignment;
+#endif
+	il2x_native_uint ExceptionInformation[15];
+} il2x_gc_exception_record;
+
+typedef struct il2x_gc_exception_pointers
+{
+	il2x_gc_exception_record* ExceptionRecord;
+	void* ContextRecord;
+} il2x_gc_exception_pointers;
+
+typedef long (__stdcall *il2x_gc_veh)(il2x_gc_exception_pointers*);
+__declspec(dllimport) void* __stdcall AddVectoredExceptionHandler(unsigned long first, il2x_gc_veh handler);
+
+static long __stdcall il2x_gc_diag_veh(il2x_gc_exception_pointers* info)
+{
+	il2x_gc_exception_record* record;
+	void* fault = 0;
+	il2x_u8* raw;
+	if (info == 0 || info->ExceptionRecord == 0) return 0; /* EXCEPTION_CONTINUE_SEARCH */
+	record = info->ExceptionRecord;
+	if (record->ExceptionCode != 0xC0000005u) return 0;
+	/* ExceptionInformation[1] is the virtual address that could not be accessed. */
+	if (record->NumberParameters >= 2u)
+		fault = (void*)(il2x_native_uint)record->ExceptionInformation[1];
+	/* Layout sanity: if NumberParameters looks absurd, read ExceptionInformation at byte offset 32 (x64). */
+	if (record->NumberParameters > 15u
+		|| (fault == 0 && record->NumberParameters >= 2u)
+		|| fault == (void*)~(il2x_native_uint)0)
+	{
+		raw = (il2x_u8*)record;
+#if defined(_WIN64) || defined(__x86_64__) || defined(_M_X64)
+		/* EXCEPTION_RECORD: ExceptionInformation at +32 on x64. */
+		fault = *(void**)(raw + 32 + sizeof(il2x_native_uint)); /* [1] */
+		fprintf(stderr,
+			"PortableGC AV layout: code=0x%x flags=0x%x n=%u info0=%p info1=%p raw+32=%p raw+40=%p\n",
+			(unsigned)record->ExceptionCode,
+			(unsigned)record->ExceptionFlags,
+			(unsigned)record->NumberParameters,
+			(void*)(il2x_native_uint)record->ExceptionInformation[0],
+			(void*)(il2x_native_uint)record->ExceptionInformation[1],
+			*(void**)(raw + 32),
+			*(void**)(raw + 40));
+		fflush(stderr);
+#endif
+	}
+	il2x_gc_diag_report_poison_fault(fault, record->ExceptionAddress, (unsigned long)record->ExceptionCode);
+	return 0;
+}
+
+static void il2x_gc_diag_install_fault_handler(void)
+{
+	void* handle = AddVectoredExceptionHandler(1, il2x_gc_diag_veh);
+	fprintf(stderr, "PortableGC stress: vectored AV handler %s\n", handle != 0 ? "installed" : "FAILED");
+	fflush(stderr);
+}
+#else
+static void il2x_gc_diag_install_fault_handler(void)
+{
+	/* POSIX: poison AV still terminates; extend with sigaction if needed on hosted. */
+}
+#endif
+
+#endif /* IL2X_GC_STRESS */
 
 static void* il2x_gc_page_key(void* pointer)
 {
@@ -395,12 +1030,29 @@ static void il2x_gc_mark_roots(void)
 	for (thread = il2x_gc_threads; thread != 0; thread = thread->next)
 	{
 		il2x_gc_frame* frame;
+		unsigned r;
 		il2x_gc_mark_pointer(thread->retained);
+		il2x_gc_mark_pointer(thread->thrown);
+		for (r = 0; r != thread->retain_count; ++r)
+			il2x_gc_mark_pointer(IL2X_GC_LOAD_PTR(&thread->retain_stack[r]));
 		for (frame = thread->shadow; frame != 0; frame = frame->previous)
 		{
 			il2x_u32 i;
 			for (i = 0; i != frame->count; ++i)
-				il2x_gc_mark_pointer(frame->slots[i]);
+				il2x_gc_mark_pointer(IL2X_GC_LOAD_PTR(&frame->slots[i]));
+			for (i = 0; i != frame->typed_count; ++i)
+			{
+				il2x_gc_typed_root* typed = &frame->typed[i];
+				il2x_u32 r;
+				if (typed->address == 0) continue;
+				if (typed->type != 0)
+				{
+					il2x_gc_mark_refs_at((il2x_u8*)typed->address, typed->type);
+					continue;
+				}
+				for (r = 0; r != typed->ref_count; ++r)
+					il2x_gc_mark_pointer(IL2X_GC_LOAD_PTR((il2x_u8*)typed->address + typed->ref_offsets[r]));
+			}
 		}
 	}
 
@@ -408,8 +1060,75 @@ static void il2x_gc_mark_roots(void)
 	{
 		void** slot;
 		for (slot = range->start; slot != range->end; ++slot)
-			il2x_gc_mark_pointer(*slot);
+			il2x_gc_mark_pointer(IL2X_GC_LOAD_PTR(slot));
 	}
+}
+
+static int il2x_gc_retain_grow(il2x_gc_thread* self)
+{
+	unsigned next;
+	void** grown;
+	next = self->retain_capacity == 0 ? IL2X_GC_RETAIN_INITIAL : self->retain_capacity * 2u;
+	if (next < self->retain_capacity) return 0; /* overflow */
+	grown = (void**)realloc(self->retain_stack, (size_t)next * sizeof(void*));
+	if (grown == 0) return 0;
+	self->retain_stack = grown;
+	self->retain_capacity = next;
+	return 1;
+}
+
+static void il2x_gc_retain_push(il2x_gc_thread* self, void* value)
+{
+	unsigned i;
+	if (self == 0 || value == 0) return;
+	self->retained = value;
+	for (i = 0; i != self->retain_count; ++i)
+	{
+		if (self->retain_stack[i] == value) return;
+	}
+	if (self->retain_count >= self->retain_capacity && !il2x_gc_retain_grow(self))
+	{
+		fprintf(stderr,
+			"PortableGC: retain stack OOM (count=%u, high-water=%u) — aborting\n",
+			self->retain_count,
+			il2x_gc_retain_high_water);
+		fflush(stderr);
+		abort();
+	}
+	IL2X_GC_STORE_PTR(&self->retain_stack[self->retain_count], value);
+	self->retain_count++;
+	if (self->retain_count > il2x_gc_retain_high_water)
+		il2x_gc_retain_high_water = self->retain_count;
+}
+
+static void il2x_gc_retain_remove(il2x_gc_thread* self, void* value)
+{
+	unsigned i;
+	unsigned w;
+	if (self == 0 || value == 0) return;
+	if (self->retained == value) self->retained = 0;
+	w = 0;
+	for (i = 0; i != self->retain_count; ++i)
+	{
+		if (self->retain_stack[i] != value)
+			self->retain_stack[w++] = self->retain_stack[i];
+	}
+	self->retain_count = w;
+	if (self->retained == 0 && self->retain_count != 0)
+		self->retained = self->retain_stack[self->retain_count - 1];
+}
+
+IL2X_GC_NOINLINE
+void il2x_gc_retain(void* value)
+{
+	if (il2x_gc_self == 0) il2x_gc_thread_attach();
+	il2x_gc_retain_push(il2x_gc_self, value);
+}
+
+void il2x_gc_set_thrown(void* exception)
+{
+	if (il2x_gc_self == 0) il2x_gc_thread_attach();
+	if (il2x_gc_self != 0) il2x_gc_self->thrown = exception;
 }
 
 static void il2x_gc_pages_clear(void)
@@ -457,7 +1176,12 @@ static void il2x_gc_sweep(void)
 		{
 			*link = object->next_all;
 			il2x_gc_allocated -= object->size;
+#if defined(IL2X_GC_STRESS)
+			/* Poison payload and quarantine — never reuse under stress so UAFs show the pattern. */
+			il2x_gc_diag_quarantine(object);
+#else
 			free(object);
+#endif
 		}
 	}
 
@@ -541,16 +1265,26 @@ static void il2x_gc_collect_world(void)
 
 	IL2X_GC_HEAP_LOCK();
 
+#if defined(IL2X_GC_STRESS)
+	il2x_gc_collect_serial += 1u;
+#endif
 	{
 		size_t walked = 0;
 		for (object = il2x_gc_all; object != 0; object = object->next_all)
 		{
 			object->flags &= ~IL2X_GC_MARK;
+#if defined(IL2X_GC_STRESS)
+			object->hint_stack_slot = 0;
+#endif
 			if (++walked > 100000000) break; /* corrupt next_all cycle guard */
 		}
 	}
 
 	il2x_gc_gray_count = 0;
+#if defined(IL2X_GC_STRESS)
+	/* Collector may hold C temps across this collect (alloc stress path); capture its stack too. */
+	if (il2x_gc_self != 0) il2x_gc_diag_park_capture(il2x_gc_self);
+#endif
 	il2x_gc_mark_roots();
 	{
 		size_t steps = 0;
@@ -561,6 +1295,13 @@ static void il2x_gc_collect_world(void)
 			if (++steps > 100000000) break;
 		}
 	}
+#if defined(IL2X_GC_STRESS)
+	/*
+	 * Report-only: anything a conservative stack/register scan reaches that precise mark missed
+	 * is a missing root. Must run before sweep. Never sets lasting marks / never keeps objects alive.
+	 */
+	il2x_gc_diag_conservative_report();
+#endif
 	il2x_gc_sweep();
 
 	if (il2x_gc_allocated * 2 > il2x_gc_threshold)
@@ -581,8 +1322,11 @@ static void il2x_gc_collect_world(void)
 
 static void* il2x_gc_alloc_common(size_t size, il2x_u32 kind, const il2x_u32* ref_offsets, il2x_u32 ref_count)
 {
-	il2x_gc_object* object;
+	il2x_gc_object* object = 0;
 	size_t bytes;
+#if defined(IL2X_GC_STRESS)
+	volatile char diag_probe;
+#endif
 
 	if (size == 0) size = 1;
 	bytes = sizeof(il2x_gc_object) + size;
@@ -590,7 +1334,13 @@ static void* il2x_gc_alloc_common(size_t size, il2x_u32 kind, const il2x_u32* re
 	il2x_gc_cooperate();
 
 #if defined(IL2X_GC_STRESS)
+	/*
+	 * Exclude this frame and collect_world from the conservative report (stale object/payload
+	 * slots from the previous alloc_common call look like missing roots otherwise).
+	 */
+	if (il2x_gc_self != 0) il2x_gc_self->diag_above = (void*)&diag_probe;
 	il2x_gc_collect_world();
+	if (il2x_gc_self != 0) il2x_gc_self->diag_above = 0;
 #else
 	if (il2x_gc_allocated + size > il2x_gc_threshold
 		&& il2x_gc_allocated >= il2x_gc_stw_backoff_until)
@@ -611,6 +1361,13 @@ static void* il2x_gc_alloc_common(size_t size, il2x_u32 kind, const il2x_u32* re
 	object->flags = kind;
 	object->ref_count = ref_count;
 	object->ref_offsets = ref_offsets;
+#if defined(IL2X_GC_STRESS)
+	il2x_gc_alloc_serial += 1u;
+	object->alloc_serial = il2x_gc_alloc_serial;
+	object->type_name = 0;
+	il2x_gc_diag_capture_frames(object->alloc_frames, &object->alloc_frame_count, IL2X_GC_DIAG_FRAMES, 2u);
+	object->alloc_site = object->alloc_frame_count != 0 ? object->alloc_frames[0] : 0;
+#endif
 	{
 		void* payload = il2x_gc_payload(object);
 		memset(payload, 0, size);
@@ -625,25 +1382,30 @@ static void* il2x_gc_alloc_common(size_t size, il2x_u32 kind, const il2x_u32* re
 		 * allocate and the caller's IL2X_GC_STORE/field store sweeps the object —
 		 * C locals are not roots. REFS/RAW table blocks have the same gap.
 		 */
-		if (il2x_gc_self != 0)
-			il2x_gc_self->retained = payload;
+		il2x_gc_retain_push(il2x_gc_self, payload);
 		IL2X_GC_HEAP_UNLOCK();
 		return payload;
 	}
 }
 
+IL2X_GC_NOINLINE
 void il2x_gc_publish(void** local, void** slot, void* value)
 {
+	/* Install the shadow root before cooperating — value must be rooted at the safepoint. */
+	if (slot != 0) IL2X_GC_STORE_PTR(slot, value);
+	if (local != 0) IL2X_GC_STORE_PTR(local, value);
+	il2x_gc_retain_remove(il2x_gc_self, value);
+	if (il2x_gc_self != 0 && il2x_gc_self->thrown == value)
+		il2x_gc_self->thrown = 0;
 	if (il2x_gc_stop_requested) il2x_gc_cooperate();
-	if (slot != 0) *slot = value;
-	if (local != 0) *local = value;
-	if (il2x_gc_self != 0 && il2x_gc_self->retained == value)
-		il2x_gc_self->retained = 0;
 }
 
 void il2x_gc_init(void)
 {
 	il2x_gc_thread_attach();
+#if defined(IL2X_GC_STRESS)
+	il2x_gc_diag_install_fault_handler();
+#endif
 }
 
 void il2x_gc_shutdown(void)
@@ -655,6 +1417,18 @@ void il2x_gc_shutdown(void)
 			il2x_gc_stw_timeout_count);
 		fflush(stderr);
 	}
+	fprintf(stderr, "PortableGC: retain high-water=%u\n", il2x_gc_retain_high_water);
+	fflush(stderr);
+#if defined(IL2X_GC_STRESS)
+	if (il2x_gc_missing_root_reports != 0 || il2x_gc_quarantine_count != 0)
+	{
+		fprintf(stderr,
+			"PortableGC stress diag: missing-root reports=%lu quarantined blocks=%lu allocs=%lu retain-high-water=%u\n",
+			il2x_gc_missing_root_reports, il2x_gc_quarantine_count, il2x_gc_alloc_serial,
+			il2x_gc_retain_high_water);
+		fflush(stderr);
+	}
+#endif
 }
 
 void* il2x_gc_alloc(size_t size)
@@ -693,6 +1467,9 @@ void il2x_gc_add_roots(void* start, void* end)
 
 void il2x_gc_collect(void)
 {
+#if defined(IL2X_GC_STRESS)
+	volatile char diag_probe;
+#endif
 #if defined(IL2X_THREADS)
 	/*
 	 * Tests/Threading Allocation hammers GC.Collect from a dedicated thread. Stopping the world
@@ -702,7 +1479,13 @@ void il2x_gc_collect(void)
 	if (il2x_gc_allocated < il2x_gc_explicit_floor) return;
 	il2x_gc_explicit_floor = il2x_gc_allocated + 1024 * 1024;
 #endif
+#if defined(IL2X_GC_STRESS)
+	if (il2x_gc_self != 0) il2x_gc_self->diag_above = (void*)&diag_probe;
+#endif
 	il2x_gc_collect_world();
+#if defined(IL2X_GC_STRESS)
+	if (il2x_gc_self != 0) il2x_gc_self->diag_above = 0;
+#endif
 }
 
 size_t il2x_gc_heap_size(void)
@@ -721,6 +1504,9 @@ il2x_bool il2x_gc_thread_attach(void)
 	thread = (il2x_gc_thread*)calloc(1, sizeof(il2x_gc_thread));
 	if (thread == 0) return 0;
 	thread->state = IL2X_GC_STATE_RUNNING;
+#if defined(IL2X_GC_STRESS)
+	il2x_gc_diag_stack_bounds(&thread->stack_lo, &thread->stack_hi);
+#endif
 	IL2X_GC_HEAP_LOCK();
 	if (il2x_gc_stop_requested) thread->state = IL2X_GC_STATE_SAFEPOINT;
 	thread->next = il2x_gc_threads;
@@ -747,6 +1533,7 @@ void il2x_gc_thread_detach(void)
 		}
 		link = &(*link)->next;
 	}
+	free(il2x_gc_self->retain_stack);
 	free(il2x_gc_self);
 	il2x_gc_self = 0;
 	IL2X_GC_HEAP_UNLOCK();
@@ -776,13 +1563,27 @@ void* il2x_gc_shadow_checkpoint(void)
 
 void il2x_gc_unwind_shadow(void* checkpoint)
 {
-	if (il2x_gc_self != 0) il2x_gc_self->shadow = (il2x_gc_frame*)checkpoint;
+	if (il2x_gc_self == 0) return;
+	il2x_gc_self->shadow = (il2x_gc_frame*)checkpoint;
+	/* Same bound as statement-end reset: drop retains from frames longjmp skipped. */
+	if (il2x_gc_self->shadow != 0) il2x_gc_retain_reset(il2x_gc_self->shadow);
+	else
+	{
+		il2x_gc_self->retain_count = 0;
+		il2x_gc_self->retained = 0;
+	}
 }
 
 void il2x_gc_blocking_enter(void)
 {
 #if defined(IL2X_THREADS)
-	if (il2x_gc_self != 0) il2x_gc_self->state = IL2X_GC_STATE_BLOCKING;
+	if (il2x_gc_self != 0)
+	{
+		il2x_gc_self->state = IL2X_GC_STATE_BLOCKING;
+#if defined(IL2X_GC_STRESS)
+		il2x_gc_diag_park_capture(il2x_gc_self);
+#endif
+	}
 #endif
 }
 
@@ -808,6 +1609,9 @@ int il2x_gc_mutex_block_enter(void)
 	il2x_gc_cooperate();
 	if (il2x_gc_self->state != IL2X_GC_STATE_RUNNING) return 0;
 	il2x_gc_self->state = IL2X_GC_STATE_BLOCKING;
+#if defined(IL2X_GC_STRESS)
+	il2x_gc_diag_park_capture(il2x_gc_self);
+#endif
 	return 1;
 #else
 	return 0;
@@ -836,17 +1640,37 @@ void il2x_gc_safepoint(void)
 	il2x_gc_safepoint_slow();
 }
 
+IL2X_GC_NOINLINE
+void il2x_gc_retain_reset(il2x_gc_frame* frame)
+{
+	if (il2x_gc_self == 0 || frame == 0) return;
+	if (il2x_gc_self->retain_count > frame->retain_base)
+		il2x_gc_self->retain_count = frame->retain_base;
+	if (il2x_gc_self->retain_count == 0) il2x_gc_self->retained = 0;
+	else il2x_gc_self->retained = IL2X_GC_LOAD_PTR(&il2x_gc_self->retain_stack[il2x_gc_self->retain_count - 1]);
+}
+
+IL2X_GC_NOINLINE
 void il2x_gc_frame_push(il2x_gc_frame* frame)
 {
+	/*
+	 * Link first; do not safepoint here. Callers install parameter/local slots after
+	 * push (IL2X_GC_SLOT / STORE). A cooperate before that — or before the link —
+	 * frees managed args that exist only in C registers after the caller's frame_pop
+	 * (e.g. return SocketAddressNative.Create(address, port)). The first publish/alloc
+	 * after slot install is the defined safepoint with roots present.
+	 */
 	if (il2x_gc_self == 0) il2x_gc_thread_attach();
-	il2x_gc_cooperate();
 	frame->previous = il2x_gc_self->shadow;
+	frame->retain_base = il2x_gc_self->retain_count;
 	il2x_gc_self->shadow = frame;
 }
 
+IL2X_GC_NOINLINE
 void il2x_gc_frame_pop(il2x_gc_frame* frame)
 {
 	if (il2x_gc_self == 0) return;
+	/* Cooperate while this frame is still linked so its slots are scanned. */
 	il2x_gc_cooperate();
 	if (il2x_gc_self->shadow == frame) il2x_gc_self->shadow = frame->previous;
 }

@@ -41,11 +41,18 @@ internal sealed partial class CMethodEmitter
 	private readonly Dictionary<IRVariable, int> gcRootSlots = [];
 	/// <summary>Flattened managed-ref leaf slots for struct locals/params/temps (variable → slot indices).</summary>
 	private readonly Dictionary<IRVariable, List<GcStructLeaf>> gcStructLeaves = [];
+	/// <summary>Address-taken object/byref variables whose storage is their own shadow slot cell.</summary>
+	private readonly HashSet<IRVariable> gcFrameBacked = [];
+	/// <summary>Address-taken structs with refs, stored in frame-registered typed roots (variable → storage name).</summary>
+	private readonly Dictionary<IRVariable, string> gcStructStorageNames = [];
+	private readonly List<GcTypedStructRoot> gcTypedStructRoots = [];
 	private IRGcLiveness? gcLiveness;
 	private HashSet<IRVariable>? gcLiveSlots;
 	private bool portableGc;
+	private bool portableGcBaseline;
 
-	private readonly record struct GcStructLeaf(int Slot, ResolvedField[] Path);
+	private readonly record struct GcStructLeaf(int Slot, string AccessSuffix);
+	private sealed record GcTypedStructRoot(IRVariable Variable, string StorageName, List<string> OffsetExpressions);
 
 	private CMethodEmitter(CEmitState state, ResolvedMethod method)
 	{
@@ -55,6 +62,7 @@ internal sealed partial class CMethodEmitter
 		types = state.Types;
 		body = method.Body!;
 		portableGc = state.Target.GarbageCollector == CGarbageCollector.Portable;
+		portableGcBaseline = portableGc && state.Target.PortableGcRooting == PortableGcRootingMode.Baseline;
 	}
 
 	/// <summary>Appends the definition of the function for a method that has a body.</summary>
@@ -71,13 +79,20 @@ internal sealed partial class CMethodEmitter
 
 	private void Emit(StringBuilder output)
 	{
+		if (portableGcBaseline) IRGcRootFlatten.Apply(body);
 		AssignVariableNames();
 		FindVolatileVariables();
 		PlanLeaves();
 		if (portableGc)
 		{
 			CollectGcRoots();
-			gcLiveness = IRGcLiveness.Analyze(body, gcRootVariables);
+			if (!portableGcBaseline) gcLiveness = IRGcLiveness.Analyze(body, gcRootVariables);
+			if (state.Target.VerifyGcRooting)
+			{
+				var typedLeafCounts = new List<(IRVariable, int)>(gcTypedStructRoots.Count);
+				foreach (var root in gcTypedStructRoots) typedLeafCounts.Add((root.Variable, root.OffsetExpressions.Count));
+				IRGcRootVerifier.Verify(method, body, gcFrameBacked, gcStructStorageNames, typedLeafCounts, gcLiveness, gcRootVariables, portableGcBaseline);
+			}
 		}
 
 		var blocks = body.Blocks;
@@ -139,6 +154,7 @@ internal sealed partial class CMethodEmitter
 	private void CollectGcRoots()
 	{
 		int nextSlot = 0;
+		int nextTypedRoot = 0;
 		foreach (var variable in body.Parameters.Concat(body.Locals).Concat(body.Temps).Concat(body.StackSlots))
 		{
 			// Object refs, and any byref: a byref may be a heap interior (char&/byte& into a string
@@ -148,35 +164,37 @@ internal sealed partial class CMethodEmitter
 			{
 				gcRootSlots[variable] = nextSlot++;
 				gcRootVariables.Add(variable);
+				// Writes through a byref to an address-taken local bypass any shadow copy, so the slot
+				// cell itself is the variable's storage.
+				if (variable.IsAddressTaken) gcFrameBacked.Add(variable);
 				continue;
 			}
-			if (variable.Type.Kind == ResolvedTypeKind.Struct && variable.Type.ContainsReferences)
+			if (variable.Type.Kind != ResolvedTypeKind.Struct || !variable.Type.ContainsReferences) continue;
+
+			if (variable.IsAddressTaken)
 			{
-				var leaves = new List<GcStructLeaf>();
-				CollectStructRefLeaves(variable.Type, [], leaves, ref nextSlot);
-				if (leaves.Count == 0) continue;
-				gcStructLeaves[variable] = leaves;
+				// Byref writes (including InlineArray elements past f_t) land in the struct storage directly;
+				// the marker scans that storage through the typed root's offsets on every collection.
+				string storage = "il2x_gc_st_" + Number(nextTypedRoot++);
+				var offsets = new List<string>();
+				IRGcStructRefLayout.AppendOffsetExpressions(variable.Type, names.CType(variable.Type), names, offsets);
+				gcStructStorageNames[variable] = storage;
+				gcTypedStructRoots.Add(new GcTypedStructRoot(variable, storage, offsets));
 				gcRootVariables.Add(variable);
+				continue;
 			}
+
+			var accesses = new List<string>();
+			IRGcStructRefLayout.AppendFieldAccesses(variable.Type, "", names, accesses);
+			if (accesses.Count == 0) continue;
+			var leaves = new List<GcStructLeaf>(accesses.Count);
+			foreach (string access in accesses) leaves.Add(new GcStructLeaf(nextSlot++, access));
+			gcStructLeaves[variable] = leaves;
+			gcRootVariables.Add(variable);
 		}
 	}
 
-	private static void CollectStructRefLeaves(ResolvedType type, List<ResolvedField> path, List<GcStructLeaf> leaves, ref int nextSlot)
-	{
-		foreach (var field in type.InstanceFields)
-		{
-			path.Add(field);
-			if (field.FieldType.IsObjectReference)
-			{
-				leaves.Add(new GcStructLeaf(nextSlot++, path.ToArray()));
-			}
-			else if (field.FieldType.Kind == ResolvedTypeKind.Struct && field.FieldType.ContainsReferences)
-			{
-				CollectStructRefLeaves(field.FieldType, path, leaves, ref nextSlot);
-			}
-			path.RemoveAt(path.Count - 1);
-		}
-	}
+	private static bool IsGcTrackedField(ResolvedType fieldType) => IRGcStructRefLayout.IsGcTrackedField(fieldType);
 
 	private int GcSlotCount
 	{
@@ -188,22 +206,76 @@ internal sealed partial class CMethodEmitter
 		}
 	}
 
+	private bool HasGcFrame => portableGc && (GcSlotCount != 0 || gcTypedStructRoots.Count != 0);
+
 	private void EmitGcFrameDeclarations(StringBuilder output, StringBuilder zeroing)
 	{
+		if (!HasGcFrame) return;
 		int count = GcSlotCount;
-		if (!portableGc || count == 0) return;
-		output.Append("\tvoid* il2x_gc_slots[").Append(count).Append("];\n");
+		int typedCount = gcTypedStructRoots.Count;
+		if (count != 0) output.Append("\tvoid* il2x_gc_slots[").Append(count).Append("];\n");
+		foreach (var root in gcTypedStructRoots)
+		{
+			output.Append('\t').Append(names.CType(root.Variable.Type));
+			if (volatileVariables.Contains(root.Variable)) output.Append(" volatile");
+			output.Append(' ').Append(root.StorageName).Append(";\n");
+			// Types with runtime metadata are scanned through their il2x_type map instead.
+			if (root.Variable.Type.RequiresRuntimeType || root.OffsetExpressions.Count == 0) continue;
+			output.Append("\tconst il2x_u32 ").Append(root.StorageName).Append("_offs[").Append(root.OffsetExpressions.Count).Append("] = { ");
+			for (int i = 0; i != root.OffsetExpressions.Count; ++i)
+			{
+				if (i != 0) output.Append(", ");
+				output.Append(root.OffsetExpressions[i]);
+			}
+			output.Append(" };\n");
+		}
+		if (typedCount != 0) output.Append("\til2x_gc_typed_root il2x_gc_typed[").Append(typedCount).Append("];\n");
 		output.Append("\til2x_gc_frame il2x_gc_frame;\n");
-		zeroing.Append("\tmemset(il2x_gc_slots, 0, sizeof(il2x_gc_slots));\n");
+
+		if (count != 0) zeroing.Append("\tmemset(il2x_gc_slots, 0, sizeof(il2x_gc_slots));\n");
+		foreach (var root in gcTypedStructRoots)
+			zeroing.Append("\tmemset((void*)&").Append(root.StorageName).Append(", 0, sizeof(").Append(root.StorageName).Append("));\n");
+		for (int i = 0; i != gcTypedStructRoots.Count; ++i)
+		{
+			var root = gcTypedStructRoots[i];
+			zeroing.Append("\til2x_gc_typed[").Append(i).Append("].address = (void*)&").Append(root.StorageName).Append(";\n");
+			if (root.Variable.Type.RequiresRuntimeType)
+			{
+				zeroing.Append("\til2x_gc_typed[").Append(i).Append("].type = &").Append(names.TypeInfo(root.Variable.Type)).Append(";\n");
+				zeroing.Append("\til2x_gc_typed[").Append(i).Append("].ref_offsets = 0;\n");
+				zeroing.Append("\til2x_gc_typed[").Append(i).Append("].ref_count = 0;\n");
+				continue;
+			}
+			zeroing.Append("\til2x_gc_typed[").Append(i).Append("].type = 0;\n");
+			if (root.OffsetExpressions.Count == 0)
+			{
+				zeroing.Append("\til2x_gc_typed[").Append(i).Append("].ref_offsets = 0;\n");
+				zeroing.Append("\til2x_gc_typed[").Append(i).Append("].ref_count = 0;\n");
+			}
+			else
+			{
+				zeroing.Append("\til2x_gc_typed[").Append(i).Append("].ref_offsets = ").Append(root.StorageName).Append("_offs;\n");
+				zeroing.Append("\til2x_gc_typed[").Append(i).Append("].ref_count = ").Append(root.OffsetExpressions.Count).Append(";\n");
+			}
+		}
 		zeroing.Append("\til2x_gc_frame.previous = 0;\n");
 		zeroing.Append("\til2x_gc_frame.count = ").Append(count).Append(";\n");
-		zeroing.Append("\til2x_gc_frame.slots = il2x_gc_slots;\n");
+		zeroing.Append("\til2x_gc_frame.slots = ").Append(count != 0 ? "il2x_gc_slots" : "0").Append(";\n");
+		zeroing.Append("\til2x_gc_frame.typed_count = ").Append(typedCount).Append(";\n");
+		zeroing.Append("\til2x_gc_frame.typed = ").Append(typedCount != 0 ? "il2x_gc_typed" : "0").Append(";\n");
+		zeroing.Append("\til2x_gc_frame.retain_base = 0;\n");
 	}
 
 	private void EmitGcFramePush(StringBuilder output)
 	{
-		if (!portableGc || GcSlotCount == 0) return;
+		if (!HasGcFrame) return;
 		output.Append("\til2x_gc_frame_push(&il2x_gc_frame);\n");
+	}
+
+	private void EmitGcRetainReset(StringBuilder code)
+	{
+		if (!HasGcFrame) return;
+		Line(code, "IL2X_GC_RETAIN_RESET(il2x_gc_frame)");
 	}
 
 	private void EmitGcParameterRoots(StringBuilder output)
@@ -211,8 +283,13 @@ internal sealed partial class CMethodEmitter
 		if (!portableGc) return;
 		foreach (var parameter in body.Parameters)
 		{
-			if (!gcRootSlots.ContainsKey(parameter) && !gcStructLeaves.ContainsKey(parameter)) continue;
-			EmitGcPublishVariable(output, parameter);
+			// Frame-backed parameters move into their slot cell / typed root storage on entry.
+			if (gcFrameBacked.Contains(parameter) && gcRootSlots.TryGetValue(parameter, out int slot))
+				EmitGcSlotWrite(output, slot, variableNames[parameter]);
+			else if (gcStructStorageNames.TryGetValue(parameter, out string? storage))
+				output.Append('\t').Append(storage).Append(" = ").Append(variableNames[parameter]).Append(";\n");
+			else if (gcRootSlots.ContainsKey(parameter) || gcStructLeaves.ContainsKey(parameter))
+				EmitGcPublishVariable(output, parameter);
 		}
 	}
 
@@ -223,7 +300,7 @@ internal sealed partial class CMethodEmitter
 
 	private void EmitGcStore(StringBuilder code, IRVariable variable, int slot, string valueExpression)
 	{
-		string name = variableNames[variable];
+		string name = Variable(variable);
 		code.Append("\tIL2X_GC_STORE(").Append(name).Append(", il2x_gc_frame, ").Append(slot).Append(", ")
 			.Append(valueExpression).Append(");\n");
 		NoteGcLive(variable);
@@ -242,7 +319,7 @@ internal sealed partial class CMethodEmitter
 		if (gcStructLeaves.TryGetValue(variable, out var leaves))
 		{
 			foreach (var leaf in leaves)
-				EmitGcSlotWrite(code, leaf.Slot, StructLeafExpression(variable, leaf.Path));
+				EmitGcSlotWrite(code, leaf.Slot, StructLeafExpression(variable, leaf.AccessSuffix));
 			NoteGcLive(variable);
 		}
 	}
@@ -260,11 +337,27 @@ internal sealed partial class CMethodEmitter
 		}
 	}
 
-	private string StructLeafExpression(IRVariable variable, ResolvedField[] path)
+	private string StructLeafExpression(IRVariable variable, string accessSuffix) => Variable(variable) + accessSuffix;
+
+	/// <summary>Bridges a struct's ref leaves across a frame pop (struct return) via the caller-visible retain stack.</summary>
+	private void EmitGcRetainStructLeaves(StringBuilder code, ResolvedType structType, string valueExpression)
 	{
-		var text = new StringBuilder(Variable(variable));
-		foreach (var field in path) text.Append('.').Append(names.FieldMember(field));
-		return text.ToString();
+		foreach (string access in StructRefFieldAccesses(structType, valueExpression))
+			Line(code, "il2x_gc_retain((void*)(" + access + "))");
+	}
+
+	/// <summary>Struct values are now held by their destination, so release the callee's bridge retains for each leaf.</summary>
+	private void EmitGcDropStructLeafRetains(StringBuilder code, ResolvedType structType, string valueExpression)
+	{
+		foreach (string access in StructRefFieldAccesses(structType, valueExpression))
+			Line(code, "il2x_gc_publish(0, 0, (void*)(" + access + "))");
+	}
+
+	private List<string> StructRefFieldAccesses(ResolvedType structType, string prefix)
+	{
+		var accesses = new List<string>();
+		IRGcStructRefLayout.AppendFieldAccesses(structType, prefix, names, accesses);
+		return accesses;
 	}
 
 	private void EmitGcLiveAfter(StringBuilder code, IReadOnlyCollection<IRVariable> liveAfter)
@@ -301,7 +394,7 @@ internal sealed partial class CMethodEmitter
 
 	private void EmitGcFramePop(StringBuilder code)
 	{
-		if (!portableGc || GcSlotCount == 0) return;
+		if (!HasGcFrame) return;
 		Line(code, "il2x_gc_frame_pop(&il2x_gc_frame)");
 	}
 
@@ -365,6 +458,12 @@ internal sealed partial class CMethodEmitter
 	private string Variable(IRVariable variable)
 	{
 		usedVariables.Add(variable);
+		if (portableGc && gcFrameBacked.Contains(variable) && gcRootSlots.TryGetValue(variable, out int slot))
+		{
+			string volatileQualifier = volatileVariables.Contains(variable) ? " volatile" : "";
+			return "(*(" + names.CType(variable.Type) + volatileQualifier + "*)&il2x_gc_slots[" + slot + "])";
+		}
+		if (portableGc && gcStructStorageNames.TryGetValue(variable, out string? storage)) return storage;
 		return variableNames[variable];
 	}
 
@@ -390,12 +489,15 @@ internal sealed partial class CMethodEmitter
 
 		foreach (var variable in body.Locals.Concat(body.Temps).Concat(body.StackSlots))
 		{
-			if (!usedVariables.Contains(variable)) continue;
+			if (!usedVariables.Contains(variable) || gcFrameBacked.Contains(variable) || gcStructStorageNames.ContainsKey(variable)) continue;
 
 			output.Append('\t').Append(names.CType(variable.Type));
 			if (volatileVariables.Contains(variable)) output.Append(" volatile");
 			output.Append(' ').Append(variableNames[variable]);
-			if (zeroLocals && variable.Kind == IRVariableKind.Local)
+			// Zero temps and stack slots too: GCC -O2 single-file can read an auto before any store
+			// (Vector512 Clamp NaN lanes under PortableGC retain_reset call boundaries / gc-stress).
+			// Locals-only zeroing matched the CLR InitLocals surface but left IR temps/slots uninit.
+			if (zeroLocals)
 			{
 				if (names.ContainsUnion(variable.Type))
 				{
@@ -411,6 +513,14 @@ internal sealed partial class CMethodEmitter
 		}
 
 		foreach (string declaration in exceptionVariables) output.Append('\t').Append(declaration).Append(";\n");
+
+		// Return values are staged so the retain stack can be reset (and a bridge retain installed) before the frame pops.
+		if (portableGc && method.ReturnType.IsObjectReference)
+			output.Append('\t').Append(names.CType(method.ReturnType)).Append(" il2x_gc_ret;\n");
+		if (portableGc && method.ReturnType.Kind == ResolvedTypeKind.Struct && method.ReturnType.ContainsReferences)
+			output.Append('\t').Append(names.CType(method.ReturnType)).Append(" il2x_gc_ret_st;\n");
+		else if (portableGc && method.ReturnType.Kind != ResolvedTypeKind.Void && !method.ReturnType.IsObjectReference)
+			output.Append('\t').Append(names.CType(method.ReturnType)).Append(" il2x_gc_ret_val;\n");
 	}
 
 	// ---- statements ----
@@ -429,22 +539,28 @@ internal sealed partial class CMethodEmitter
 					Line(code, Variable(assign.Target) + " = " + Strip(As(assign.Value, assign.Target.Type)));
 					if (portableGc && gcStructLeaves.ContainsKey(assign.Target))
 						EmitGcPublishVariable(code, assign.Target);
+					else if (portableGc && gcStructStorageNames.ContainsKey(assign.Target))
+						EmitGcDropStructLeafRetains(code, assign.Target.Type, Variable(assign.Target));
 				}
 				break;
 
 			case IRStoreField store:
+			{
+				string field = FieldAccess(store.Target, store.Field, store.NullCheck);
 				if (portableGc && store.Field.FieldType.IsObjectReference)
 				{
-					string field = FieldAccess(store.Target, store.Field, store.NullCheck);
 					code.Append("\til2x_gc_publish((void**)&(").Append(field).Append("), 0, (void*)")
 						.Append(Strip(As(store.Value, store.Field.FieldType))).Append(");\n");
 				}
 				else
 				{
-					Line(code, FieldAccess(store.Target, store.Field, store.NullCheck) + " = " + Strip(As(store.Value, store.Field.FieldType)));
+					Line(code, field + " = " + Strip(As(store.Value, store.Field.FieldType)));
+					if (portableGc && store.Field.FieldType.Kind == ResolvedTypeKind.Struct && store.Field.FieldType.ContainsReferences)
+						EmitGcDropStructLeafRetains(code, store.Field.FieldType, field);
 				}
 				if (portableGc) EmitGcStructFieldStore(code, store);
 				break;
+			}
 
 			case IRStoreStaticField store:
 				if (portableGc && store.Field.FieldType.IsObjectReference)
@@ -457,26 +573,66 @@ internal sealed partial class CMethodEmitter
 				else
 				{
 					Line(code, names.StaticField(store.Field) + " = " + Strip(As(store.Value, store.Field.FieldType)));
+					if (portableGc && store.Field.FieldType.Kind == ResolvedTypeKind.Struct && store.Field.FieldType.ContainsReferences)
+						EmitGcDropStructLeafRetains(code, store.Field.FieldType, names.StaticField(store.Field));
 				}
 				break;
 
 			case IRStoreElement store:
-				Line(code, ElementAccess(store.Array, store.Index, store.ElementType, store.NullCheck, store.BoundsCheck)
-					+ " = " + Strip(As(store.Value, store.ElementType)));
+			{
+				string element = ElementAccess(store.Array, store.Index, store.ElementType, store.NullCheck, store.BoundsCheck);
+				string value = Strip(As(store.Value, store.ElementType));
+				if (portableGc && store.ElementType.IsObjectReference)
+				{
+					code.Append("\til2x_gc_publish((void**)&(").Append(element).Append("), 0, (void*)").Append(value).Append(");\n");
+				}
+				else
+				{
+					Line(code, element + " = " + value);
+					if (portableGc && store.ElementType.Kind == ResolvedTypeKind.Struct && store.ElementType.ContainsReferences)
+						EmitGcDropStructLeafRetains(code, store.ElementType, element);
+				}
 				break;
+			}
 
 			case IRStoreIndirect store:
+			{
 				// Stores that must survive longjmp have to go through a volatile lvalue. Taking &volatileLocal
 				// and casting to T* (see IRVariableAddress) would otherwise let -O2 drop the store relative to
 				// setjmp (C undefined behaviour), so lock { throw; } finally skipped Monitor.Exit.
-				Line(code, VolatileAwareDereference(store.Address, store.ValueType) + " = " + Strip(As(store.Value, store.ValueType)));
+				string target = VolatileAwareDereference(store.Address, store.ValueType);
+				string value = Strip(As(store.Value, store.ValueType));
+				if (portableGc && store.ValueType.IsObjectReference)
+				{
+					code.Append("\til2x_gc_publish((void**)&(").Append(target).Append("), 0, (void*)").Append(value).Append(");\n");
+				}
+				else
+				{
+					Line(code, target + " = " + value);
+					if (portableGc && store.ValueType.Kind == ResolvedTypeKind.Struct && store.ValueType.ContainsReferences)
+						EmitGcDropStructLeafRetains(code, store.ValueType, target);
+				}
 				if (portableGc && store.Address is IRVariableAddress indirect && gcStructLeaves.ContainsKey(indirect.Variable))
 					EmitGcPublishVariable(code, indirect.Variable);
 				break;
+			}
 
 			case IREvaluate evaluate:
 			{
-				if (evaluate.Expression is IRCall call) Line(code, Strip(Call(call, resultUsed: false)));
+				// A discarded ref result still holds the callee's bridge retain; publish(0, 0, value) drops it.
+				if (portableGc && evaluate.Expression.Type.IsObjectReference)
+				{
+					string value = evaluate.Expression is IRCall refCall ? Strip(Call(refCall)) : Strip(Expr(evaluate.Expression));
+					Line(code, "il2x_gc_publish(0, 0, (void*)(" + value + "))");
+				}
+				else if (portableGc && evaluate.Expression.Type.Kind == ResolvedTypeKind.Struct && evaluate.Expression.Type.ContainsReferences)
+				{
+					string value = evaluate.Expression is IRCall structCall ? Strip(Call(structCall)) : Strip(Expr(evaluate.Expression));
+					Line(code, "{ " + names.CType(evaluate.Expression.Type) + " il2x_gc_discard_st = " + value + ";");
+					EmitGcDropStructLeafRetains(code, evaluate.Expression.Type, "il2x_gc_discard_st");
+					Line(code, "}");
+				}
+				else if (evaluate.Expression is IRCall call) Line(code, Strip(Call(call, resultUsed: false)));
 				else Line(code, "(void)" + Expr(evaluate.Expression));
 				break;
 			}
@@ -526,12 +682,13 @@ internal sealed partial class CMethodEmitter
 		}
 
 		if (gcLiveness != null) EmitGcLiveAfter(code, gcLiveness.LiveAfter(statement));
+		EmitGcRetainReset(code);
 	}
 
 	/// <summary>When a ref field of a tracked struct local is stored, refresh that leaf shadow slot.</summary>
 	private void EmitGcStructFieldStore(StringBuilder code, IRStoreField store)
 	{
-		if (!store.Field.FieldType.IsObjectReference
+		if (!IsGcTrackedField(store.Field.FieldType)
 			&& !(store.Field.FieldType.Kind == ResolvedTypeKind.Struct && store.Field.FieldType.ContainsReferences))
 		{
 			return;
@@ -541,16 +698,22 @@ internal sealed partial class CMethodEmitter
 			return;
 		if (!gcStructLeaves.TryGetValue(variable, out var leaves)) return;
 
+		string storedMember = names.FieldMember(store.Field);
+		string storedPath = "";
+		foreach (var field in prefix) storedPath += "." + names.FieldMember(field);
+		storedPath += "." + storedMember;
+
 		foreach (var leaf in leaves)
 		{
-			if (leaf.Path.Length < prefix.Count + 1) continue;
-			bool match = true;
-			for (int i = 0; i != prefix.Count; ++i)
+			// Match the stored member and everything under it (nested fields or InlineArray il2x_more[] elements).
+			if (!leaf.AccessSuffix.StartsWith(storedPath, StringComparison.Ordinal)) continue;
+			if (leaf.AccessSuffix.Length != storedPath.Length
+				&& leaf.AccessSuffix[storedPath.Length] != '.'
+				&& leaf.AccessSuffix[storedPath.Length] != '[')
 			{
-				if (leaf.Path[i] != prefix[i]) { match = false; break; }
+				continue;
 			}
-			if (!match || leaf.Path[prefix.Count] != store.Field) continue;
-			EmitGcSlotWrite(code, leaf.Slot, StructLeafExpression(variable, leaf.Path));
+			EmitGcSlotWrite(code, leaf.Slot, StructLeafExpression(variable, leaf.AccessSuffix));
 			NoteGcLive(variable);
 		}
 	}
@@ -621,8 +784,42 @@ internal sealed partial class CMethodEmitter
 			}
 
 			case IRReturn result:
-				EmitGcFramePop(code);
-				Line(code, result.Value == null ? "return" : "return " + Strip(As(result.Value, method.ReturnType)));
+				if (result.Value == null)
+				{
+					EmitGcRetainReset(code);
+					EmitGcFramePop(code);
+					Line(code, "return");
+				}
+				else if (portableGc && method.ReturnType.IsObjectReference)
+				{
+					// The caller has not rooted the result yet: bridge it with a retain installed after the reset.
+					Line(code, "il2x_gc_ret = " + Strip(As(result.Value, method.ReturnType)));
+					EmitGcRetainReset(code);
+					Line(code, "il2x_gc_retain((void*)il2x_gc_ret)");
+					EmitGcFramePop(code);
+					Line(code, "return il2x_gc_ret");
+				}
+				else if (portableGc && method.ReturnType.Kind == ResolvedTypeKind.Struct && method.ReturnType.ContainsReferences)
+				{
+					Line(code, "il2x_gc_ret_st = " + Strip(As(result.Value, method.ReturnType)));
+					EmitGcRetainReset(code);
+					EmitGcRetainStructLeaves(code, method.ReturnType, "il2x_gc_ret_st");
+					EmitGcFramePop(code);
+					Line(code, "return il2x_gc_ret_st");
+				}
+				else if (portableGc && method.ReturnType.Kind != ResolvedTypeKind.Void)
+				{
+					Line(code, "il2x_gc_ret_val = " + Strip(As(result.Value, method.ReturnType)));
+					EmitGcRetainReset(code);
+					EmitGcFramePop(code);
+					Line(code, "return il2x_gc_ret_val");
+				}
+				else
+				{
+					EmitGcRetainReset(code);
+					EmitGcFramePop(code);
+					Line(code, "return " + Strip(As(result.Value, method.ReturnType)));
+				}
 				break;
 
 			case IRThrow thrown:

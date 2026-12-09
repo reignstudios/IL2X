@@ -84,16 +84,26 @@ public static class HostedPlatform
 
 	/// <summary>Whether a test project of this name can run on the hosted compiler; <paramref name="reason"/> explains a skip.</summary>
 	public static bool CanRunTest(string testName, CCompiler compiler, out string reason) =>
-		CanRunTest(testName, compiler, CGarbageCollector.None, out reason);
+		CanRunTest(testName, compiler, CGarbageCollector.None, PortableGcRootingMode.Baseline, out reason);
 
 	/// <summary>Like <see cref="CanRunTest(string, CCompiler, out string)"/>, with the GC the suite is using.</summary>
-	public static bool CanRunTest(string testName, CCompiler compiler, CGarbageCollector gc, out string reason)
+	public static bool CanRunTest(string testName, CCompiler compiler, CGarbageCollector gc, out string reason) =>
+		CanRunTest(testName, compiler, gc, PortableGcRootingMode.Baseline, out reason);
+
+	/// <summary>Like <see cref="CanRunTest(string, CCompiler, CGarbageCollector, out string)"/>, with PortableGC rooting mode.</summary>
+	public static bool CanRunTest(string testName, CCompiler compiler, CGarbageCollector gc, PortableGcRootingMode portableGcRooting, out string reason)
 	{
 		reason = "";
 		// Precise dead-local / live-slot checks are PortableGC-only (Boehm may still see stack slots; none never frees).
+		// Baseline rooting keeps every published slot until frame pop, so the dead-local assertion cannot pass there.
 		if (testName == "LiveSlots" && gc != CGarbageCollector.Portable)
 		{
 			reason = "LiveSlots requires PortableGC precise shadow-stack liveness";
+			return false;
+		}
+		if (testName == "LiveSlots" && gc == CGarbageCollector.Portable && portableGcRooting != PortableGcRootingMode.Optimized)
+		{
+			reason = "LiveSlots requires PortableGcRooting=Optimized (live-slot clearing)";
 			return false;
 		}
 

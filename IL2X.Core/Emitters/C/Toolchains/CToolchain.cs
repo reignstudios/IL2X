@@ -204,10 +204,11 @@ public abstract class CToolchain
 
 		process.BeginOutputReadLine();
 		process.BeginErrorReadLine();
-		if (!process.WaitForExit(15 * 60 * 1000))
+		/* Single-file layouts (e.g. Vectors) can exceed 15 minutes under --gc-stress / PortableGC. */
+		if (!process.WaitForExit(45 * 60 * 1000))
 		{
 			process.Kill(entireProcessTree: true);
-			return (-1, output + "\nThe compiler did not finish within 15 minutes.");
+			return (-1, output + "\nThe compiler did not finish within 45 minutes.");
 		}
 		process.WaitForExit(); // flushes the output handlers
 		return (process.ExitCode, output.ToString());

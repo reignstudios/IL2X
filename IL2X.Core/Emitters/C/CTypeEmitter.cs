@@ -139,9 +139,23 @@ internal sealed class CTypeEmitter
 		if (type.IsBoxed)
 		{
 			Separate(code);
+			bool portableGc = state.Target.GarbageCollector == CGarbageCollector.Portable;
 			code.Append("il2x_object* ").Append(names.BoxFunction(type)).Append('(').Append(names.CType(type)).Append(" value)\n{\n");
+			/* PortableGC: new_object may collect before value is installed — retain ref leaves across the alloc. */
+			if (portableGc && type.ContainsReferences)
+			{
+				foreach (string access in StructRefFieldAccesses(type, "value"))
+					code.Append("\til2x_gc_retain((void*)(").Append(access).Append("));\n");
+			}
 			code.Append('\t').Append(names.Boxed(type)).Append("* box = (").Append(names.Boxed(type)).Append("*)il2x_new_object(&")
-				.Append(names.TypeInfo(type)).Append(");\n\tbox->value = value;\n\treturn (il2x_object*)box;\n}\n");
+				.Append(names.TypeInfo(type)).Append(");\n\tbox->value = value;\n");
+			if (portableGc && type.ContainsReferences)
+			{
+				/* Box (on retain) now roots the leaves via the type map — drop the per-field retains. */
+				foreach (string access in StructRefFieldAccesses(type, "value"))
+					code.Append("\til2x_gc_publish(0, 0, (void*)(").Append(access).Append("));\n");
+			}
+			code.Append("\treturn (il2x_object*)box;\n}\n");
 		}
 
 		foreach (var method in methods)
@@ -489,6 +503,17 @@ internal sealed class CTypeEmitter
 		AppendStructFieldRefOffsets(type, names.StructName(type), offsets);
 	}
 
+	/// <summary>C expressions for each managed-ref leaf of a struct value (e.g. value.f_Tag).</summary>
+	private List<string> StructRefFieldAccesses(ResolvedType structType, string valueExpression)
+	{
+		var accesses = new List<string>();
+		CollectStructRefFieldAccesses(structType, valueExpression, accesses);
+		return accesses;
+	}
+
+	private void CollectStructRefFieldAccesses(ResolvedType structType, string prefix, List<string> accesses) =>
+		IRGcStructRefLayout.AppendFieldAccesses(structType, prefix, names, accesses);
+
 	/// <summary>Flattened managed-reference offsets within an unboxed value (struct or array element).</summary>
 	private void CollectValueRefOffsets(ResolvedType type, string cTypeName, List<string> offsets)
 	{
@@ -501,21 +526,8 @@ internal sealed class CTypeEmitter
 		AppendStructFieldRefOffsets(type, cTypeName, offsets);
 	}
 
-	private void AppendStructFieldRefOffsets(ResolvedType structType, string cTypeName, List<string> offsets)
-	{
-		foreach (var field in structType.InstanceFields)
-		{
-			if (field.FieldType.IsObjectReference)
-			{
-				offsets.Add("(il2x_u32)offsetof(" + cTypeName + ", " + names.FieldMember(field) + ")");
-			}
-			else if (field.FieldType.Kind == ResolvedTypeKind.Struct && field.FieldType.ContainsReferences)
-			{
-				foreach (string leaf in StructRefOffsetLeaves(field.FieldType))
-					offsets.Add("(il2x_u32)offsetof(" + cTypeName + ", " + names.FieldMember(field) + ") + (" + leaf + ")");
-			}
-		}
-	}
+	private void AppendStructFieldRefOffsets(ResolvedType structType, string cTypeName, List<string> offsets) =>
+		IRGcStructRefLayout.AppendOffsetExpressions(structType, cTypeName, names, offsets);
 
 	private List<string> StructRefOffsetLeaves(ResolvedType structType)
 	{

@@ -64,6 +64,13 @@ public sealed class OptimizationDescription
 	/// Applies to every assembly regardless of how it was compiled.
 	/// </summary>
 	public bool DisableStackNulling { get; set; }
+
+	/// <summary>
+	/// PortableGC baseline: do not fold managed ref/byref temps back into surrounding expressions, so every
+	/// ref-typed value stays in a shadow slot across may-safepoint evaluations. Set automatically when any C
+	/// target uses <c>PortableGcRootingMode.Baseline</c>.
+	/// </summary>
+	public bool PreciseGcBaselineRooting { get; set; }
 }
 
 /// <summary>Base of the per target option sets (C, later Java, JS, ...).</summary>

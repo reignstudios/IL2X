@@ -57,13 +57,13 @@ You are working on **IL2X**, an ahead-of-time compiler that takes .NET IL and em
 5. **Runtime & GC**
    - GC interaction must go through **agnostic C functions**.
    - GC backends must be interchangeable.
-   - First supported GC for native targets without their own GC: **Boehm GC**.
-   - Second supported GC for native targets without their own GC: a custom, portable, CPU-agnostic, precise, non-moving collector.
+   - Default GC for native targets without their own GC: **PortableGC** (custom, portable, CPU-agnostic, precise, non-moving).
      * Use a shadow stack that grows with active calls and exposes only live managed reference slots at each GC safepoint. Keep caller roots visible while callees can trigger GC.
      * Trace heap references using compiler-generated type layout metadata. Keep the owning object alive for each live managed interior reference.
      * Optionally scan registers on supported CPU architectures when exact safepoint maps identify live roots in registers and native stack slots to avoid maintaining a shadow stack on those platforms (which should include well documented archs like x86, x64, 286, 386, 486, ARM, ARM64, AVR, SPARC, MIPS, MIPS64, SuperH (SHx), PowerPC and Intel Itanium etc or other server archs).
      * Check for collection on managed allocation and skip it when memory pressure is low. Defer collection while GC is suspended and run a collection when GC resumes.
      * Offer an unsafe compiler option for per-thread collection without a global stop-the-world pause. Each thread collects its own heap and finds its roots using the platforms selected root discovery mechanism. The programmer must keep any object accessed by another thread rooted on its owning heap for the duration of that access.
+   - Optional alternate GC: **Boehm GC** (`--gc boehm`), kept for comparison and platforms where it remains useful.
    - For Java, JS or any future target with its own GC, just use the target langs built in GC.
    - Support options for building a reduced runtime subset (especially for C89) aimed at low-memory embedded or retro platforms with custom GCs.
    - Non-C emitter targets may receive a generated runtime subset.

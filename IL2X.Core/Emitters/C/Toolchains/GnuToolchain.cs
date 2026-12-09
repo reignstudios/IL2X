@@ -146,6 +146,9 @@ internal sealed partial class GnuToolchain : CToolchain
 		// Managed code may reinterpret memory through pointers of another type, which C compilers are allowed
 		// to assume never happens unless told otherwise.
 		string common = " -fno-strict-aliasing";
+		// Diagnostic / experiment hook (Vectors GCC probe, etc.): space-separated flags from the environment.
+		string? extraCFlags = Environment.GetEnvironmentVariable("IL2X_EXTRA_CFLAGS");
+		if (!string.IsNullOrWhiteSpace(extraCFlags)) common += " " + extraCFlags.Trim();
 
 		// A multiplication followed by an addition stays two operations that are each rounded, like in .NET. On
 		// processors with a combined instruction (ARM64, x86 with FMA) the compilers would use it otherwise,

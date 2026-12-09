@@ -292,6 +292,7 @@ static il2x_sync_monitor* il2x_monitor_find(il2x_sync_stripe* stripe, il2x_objec
 static il2x_sync_monitor* il2x_monitor_create(il2x_sync_stripe* stripe, il2x_object* object)
 {
 	il2x_sync_monitor* monitor = stripe->unused;
+	int fresh_alloc = 0;
 
 	if (monitor != 0)
 	{
@@ -304,6 +305,7 @@ static il2x_sync_monitor* il2x_monitor_create(il2x_sync_stripe* stripe, il2x_obj
 			il2x_sync_monitor_gc_refs,
 			(il2x_u32)(sizeof(il2x_sync_monitor_gc_refs) / sizeof(il2x_sync_monitor_gc_refs[0])));
 		if (monitor == 0) return 0;
+		fresh_alloc = 1;
 
 #if defined(IL2X_THREADS)
 		il2x_mutex_lock(&il2x_sync_mutex);
@@ -324,6 +326,10 @@ static il2x_sync_monitor* il2x_monitor_create(il2x_sync_stripe* stripe, il2x_obj
 	monitor->users = 0;
 	monitor->next = stripe->monitors;
 	stripe->monitors = monitor;
+#if defined(IL2X_PORTABLE_GC)
+	/* Stripe table roots the monitor list; drop the alloc retain so depth stays nesting-bounded. */
+	if (fresh_alloc) il2x_gc_publish(0, 0, (void*)monitor);
+#endif
 	return monitor;
 }
 

@@ -36,6 +36,23 @@ public enum CGarbageCollector
 	None
 }
 
+/// <summary>
+/// How PortableGC roots managed references in generated C. Baseline ignores cost and satisfies the shadow-stack
+/// invariant by construction; Optimized re-enables live-slot clearing, slot sharing and folding once verified.
+/// </summary>
+public enum PortableGcRootingMode
+{
+	/// <summary>
+	/// Spill every ref-typed IR value to its own rooted slot as soon as it is produced; disable live-slot
+	/// clearing and ref-related expression folding. Retain is only a callee→caller return bridge.
+	/// Runs <c>IRGcRootFlatten</c> before emit.
+	/// </summary>
+	Baseline,
+
+	/// <summary>Allow live-slot clearing, slot sharing and skipping slots for values that cannot span a safepoint.</summary>
+	Optimized
+}
+
 public enum CBuildConfiguration
 {
 	Debug,
@@ -77,6 +94,19 @@ public sealed class CTargetDescription : TargetDescription
 
 	/// <summary>PortableGC only: per-thread heaps without a global stop-the-world pause (unsafe).</summary>
 	public bool UnsafePerThreadGc { get; set; }
+
+	/// <summary>
+	/// PortableGC only: rooting strategy. Default is <see cref="PortableGcRootingMode.Baseline"/> until
+	/// optimizations are proven under the emitter verifier and <c>--gc-stress</c>.
+	/// </summary>
+	public PortableGcRootingMode PortableGcRooting { get; set; } = PortableGcRootingMode.Baseline;
+
+	/// <summary>
+	/// PortableGC only: walk IR before emit and fail the build on incomplete typed roots (including
+	/// InlineArray leaf coverage), Optimized use-after-live-slot-clear, and — in baseline — unrooted
+	/// refs held across may-safepoint evaluation. Defaults to on.
+	/// </summary>
+	public bool VerifyGcRooting { get; set; } = true;
 
 	public CBuildConfiguration Configuration { get; set; } = CBuildConfiguration.Release;
 

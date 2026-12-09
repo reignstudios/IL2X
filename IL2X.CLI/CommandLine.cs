@@ -84,6 +84,13 @@ internal static class CommandLine
 		_ => throw new UsageException($"Unknown garbage collector '{value}' (expected boehm, portable or none)")
 	};
 
+	public static PortableGcRootingMode ParsePortableGcRooting(string value) => value.ToLowerInvariant() switch
+	{
+		"baseline" => PortableGcRootingMode.Baseline,
+		"optimized" or "optimised" => PortableGcRootingMode.Optimized,
+		_ => throw new UsageException($"Unknown PortableGC rooting mode '{value}' (expected baseline or optimized)")
+	};
+
 	public static CBuildConfiguration ParseConfiguration(string value) => value.ToLowerInvariant() switch
 	{
 		"debug" => CBuildConfiguration.Debug,

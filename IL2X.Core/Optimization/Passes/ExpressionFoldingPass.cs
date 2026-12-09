@@ -1,4 +1,5 @@
 using IL2X.Core.IR;
+using IL2X.Core.TypeSystem;
 
 namespace IL2X.Core.Optimization.Passes;
 
@@ -30,10 +31,13 @@ public sealed class ExpressionFoldingPass : IOptimizationPass
 
 		foreach (var block in method.Blocks)
 		{
-			FoldSingleUseTemps(block, useCounts);
+			FoldSingleUseTemps(block, useCounts, context.Options.PreciseGcBaselineRooting);
 			RemoveUnusedTemps(block);
 		}
 	}
+
+	private static bool IsGcRef(ResolvedType type) =>
+		type.IsObjectReference || type.Kind == ResolvedTypeKind.ByRef;
 
 	// ---- constants and copies ----
 
@@ -89,7 +93,7 @@ public sealed class ExpressionFoldingPass : IOptimizationPass
 
 	// ---- single use temps ----
 
-	private static void FoldSingleUseTemps(IRBlock block, Dictionary<IRVariable, int> useCounts)
+	private static void FoldSingleUseTemps(IRBlock block, Dictionary<IRVariable, int> useCounts, bool preciseGcBaselineRooting)
 	{
 		var statements = block.Statements;
 
@@ -107,6 +111,8 @@ public sealed class ExpressionFoldingPass : IOptimizationPass
 
 				if (statements[definitionIndex] is not IRAssign { Target: { Kind: IRVariableKind.Temp, IsAddressTaken: false, IsPinned: false } } definition) break;
 				if (useCounts.GetValueOrDefault(definition.Target) != 1) break;
+				// PortableGC baseline: leave every managed ref/byref in its own temp so the emitter can root it.
+				if (preciseGcBaselineRooting && IsGcRef(definition.Target.Type)) break;
 				if (!CanStepOverSlotStores(definition.Value, statements, definitionIndex + 1, i)) break;
 				if (!TryFold(user, definition.Target, definition.Value)) break;
 

@@ -377,6 +377,10 @@ void il2x_throw(il2x_object* exception)
 
 	il2x_exception_frame_top = frame->previous;
 	il2x_exception_current = exception;
+#if defined(IL2X_PORTABLE_GC)
+	/* Shadow unwind may drop the thrower's frame; keep the object rooted across longjmp. */
+	il2x_gc_set_thrown(exception);
+#endif
 	il2x_gc_unwind_shadow(frame->gc_shadow);
 	longjmp(frame->context, 1);
 }
