@@ -137,6 +137,8 @@ static il2x_gc_page_ref* il2x_gc_ref_free;    /* recycled page→object links */
 static il2x_gc_root_range* il2x_gc_roots;
 static il2x_gc_thread* il2x_gc_threads;
 static IL2X_THREAD_LOCAL il2x_gc_thread* il2x_gc_self;
+/* Public TLS mirror for IL2X_GC_RETAIN_RESET fast path (see il2x_gc_portable.h). */
+IL2X_THREAD_LOCAL unsigned il2x_gc_tls_retain_count;
 
 static size_t il2x_gc_allocated;
 static size_t il2x_gc_threshold = 1024 * 1024;
@@ -1075,6 +1077,12 @@ static int il2x_gc_retain_grow(il2x_gc_thread* self)
 	return 1;
 }
 
+static void il2x_gc_retain_set_count(il2x_gc_thread* self, unsigned count)
+{
+	self->retain_count = count;
+	il2x_gc_tls_retain_count = count;
+}
+
 static void il2x_gc_retain_push(il2x_gc_thread* self, void* value)
 {
 	unsigned i;
@@ -1094,7 +1102,7 @@ static void il2x_gc_retain_push(il2x_gc_thread* self, void* value)
 		abort();
 	}
 	IL2X_GC_STORE_PTR(&self->retain_stack[self->retain_count], value);
-	self->retain_count++;
+	il2x_gc_retain_set_count(self, self->retain_count + 1);
 	if (self->retain_count > il2x_gc_retain_high_water)
 		il2x_gc_retain_high_water = self->retain_count;
 }
@@ -1111,7 +1119,7 @@ static void il2x_gc_retain_remove(il2x_gc_thread* self, void* value)
 		if (self->retain_stack[i] != value)
 			self->retain_stack[w++] = self->retain_stack[i];
 	}
-	self->retain_count = w;
+	il2x_gc_retain_set_count(self, w);
 	if (self->retained == 0 && self->retain_count != 0)
 		self->retained = self->retain_stack[self->retain_count - 1];
 }
@@ -1510,6 +1518,7 @@ il2x_bool il2x_gc_thread_attach(void)
 	thread->next = il2x_gc_threads;
 	il2x_gc_threads = thread;
 	il2x_gc_self = thread;
+	il2x_gc_tls_retain_count = 0;
 	IL2X_GC_HEAP_UNLOCK();
 	il2x_gc_cooperate();
 	return 1;
@@ -1534,6 +1543,7 @@ void il2x_gc_thread_detach(void)
 	free(il2x_gc_self->retain_stack);
 	free(il2x_gc_self);
 	il2x_gc_self = 0;
+	il2x_gc_tls_retain_count = 0;
 	IL2X_GC_HEAP_UNLOCK();
 }
 
@@ -1567,7 +1577,7 @@ void il2x_gc_unwind_shadow(void* checkpoint)
 	if (il2x_gc_self->shadow != 0) il2x_gc_retain_reset(il2x_gc_self->shadow);
 	else
 	{
-		il2x_gc_self->retain_count = 0;
+		il2x_gc_retain_set_count(il2x_gc_self, 0);
 		il2x_gc_self->retained = 0;
 	}
 }
@@ -1643,33 +1653,11 @@ void il2x_gc_retain_reset(il2x_gc_frame* frame)
 {
 	if (il2x_gc_self == 0 || frame == 0) return;
 	if (il2x_gc_self->retain_count > frame->retain_base)
-		il2x_gc_self->retain_count = frame->retain_base;
+		il2x_gc_retain_set_count(il2x_gc_self, frame->retain_base);
 	if (il2x_gc_self->retain_count == 0) il2x_gc_self->retained = 0;
 	else il2x_gc_self->retained = IL2X_GC_LOAD_PTR(&il2x_gc_self->retain_stack[il2x_gc_self->retain_count - 1]);
+	il2x_gc_tls_retain_count = il2x_gc_self->retain_count;
 }
-
-#if defined(IL2X_GC_STRESS)
-void il2x_gc_retain_elide_check(const il2x_gc_frame* frame)
-{
-	unsigned count;
-	unsigned base;
-	if (il2x_gc_self == 0 || frame == 0) return;
-	count = il2x_gc_self->retain_count;
-	base = frame->retain_base;
-	/*
-	 * Elision is only wrong when retains remain above the frame base (RESET would
-	 * have truncated them). count < base is normal after publish removes a value
-	 * that sat at/below the base (outer bridge / compacted stack); RESET is a no-op
-	 * then, so skipping it is fine.
-	 */
-	if (count <= base) return;
-	fprintf(stderr,
-		"PortableGC: retain elide check failed (count=%u base=%u) — emitter skipped RESET while retains remain above frame base\n",
-		count, base);
-	fflush(stderr);
-	abort();
-}
-#endif
 
 IL2X_GC_NOINLINE
 void il2x_gc_frame_push(il2x_gc_frame* frame)

@@ -43,25 +43,16 @@ void il2x_gc_frame_push(il2x_gc_frame* frame);
 void il2x_gc_frame_pop(il2x_gc_frame* frame);
 
 /*
- * Truncate the thread retain stack to frame->retain_base. Emitter calls this after statements that
- * may have pushed retains (alloc / managed call / explicit retain), and before installing a
- * return-bridge retain. Pure non-allocating statements skip it so live SIMD values are not forced
- * across an empty call boundary. longjmp unwind uses the catching frame the same way.
+ * Truncate the thread retain stack to frame->retain_base. Emitter emits IL2X_GC_RETAIN_RESET after
+ * every statement and before a return-bridge retain; longjmp unwind uses the catching frame the
+ * same way. The macro fast-path loads il2x_gc_tls_retain_count and skips the out-of-line call when
+ * depth <= base (keeps SIMD live across statement ends). Define IL2X_GC_FORCE_RETAIN_RESET_CALL
+ * (e.g. IL2X_EXTRA_CFLAGS) to always call — reproduces Vectors Clamp uninit under dense call barriers.
  */
 void il2x_gc_retain_reset(il2x_gc_frame* frame);
 
-/*
- * Emitter may skip IL2X_GC_RETAIN_RESET when it believes nothing was retained. Under IL2X_GC_STRESS
- * every elided site still calls this: abort if retain_count > frame->retain_base (wrong "clean" —
- * leftovers the RESET would have truncated). count < base after publish is allowed; RESET is a no-op
- * then. Without stress the macro is a no-op so release builds stay free of the check call.
- */
-#if defined(IL2X_GC_STRESS)
-void il2x_gc_retain_elide_check(const il2x_gc_frame* frame);
-#define IL2X_GC_RETAIN_ELIDE_CHECK(frame) il2x_gc_retain_elide_check(&(frame))
-#else
-#define IL2X_GC_RETAIN_ELIDE_CHECK(frame) ((void)0)
-#endif
+/* Mirror of the thread retain_count for the statement-end fast path (synced on push/remove/reset). */
+extern IL2X_THREAD_LOCAL unsigned il2x_gc_tls_retain_count;
 
 /*
  * Install a managed reference into a destination (local and/or shadow slot), then drop it from the
@@ -84,7 +75,14 @@ void il2x_gc_set_thrown(void* exception);
 
 #define IL2X_GC_SLOT(frame, index, pointer) il2x_gc_publish(0, &(frame).slots[(index)], (void*)(pointer))
 #define IL2X_GC_STORE(local, frame, index, pointer) il2x_gc_publish((void**)&(local), &(frame).slots[(index)], (void*)(pointer))
+#if defined(IL2X_GC_FORCE_RETAIN_RESET_CALL)
 #define IL2X_GC_RETAIN_RESET(frame) il2x_gc_retain_reset(&(frame))
+#else
+/* No local decl: callers often expand this after labels / in C89 statement lists. */
+#define IL2X_GC_RETAIN_RESET(frame) do { \
+	if (il2x_gc_tls_retain_count > (frame).retain_base) il2x_gc_retain_reset(&(frame)); \
+} while (0)
+#endif
 
 /*
  * Runtime C helpers that allocate more than once (or allocate while a managed pointer lives only in a C
