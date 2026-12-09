@@ -53,6 +53,7 @@ You are working on **IL2X**, an ahead-of-time compiler that takes .NET IL and em
    - Generated C should remain as portable as possible while still allowing compiler-specific adjustments via the Description options.
    - Strings are unicode following .NET
    - Runtime type metadata in C should have a lazy load option that caches after load so as not to bloat program memory
+   - **GCC-only** `-fno-ipa-ra`: GnuToolchain passes it for `CCompiler.Gcc` (not Clang, clang-jit, or HostedToolchain Emscripten/NaCl). Needed because GCC IPA register allocation across dense same-TU `il2x_gc_retain_reset` barriers in large single-file methods can keep caller-saved XMM values live incorrectly (PortableGC Vectors Clamp under stress). MSVC has no equivalent switch; Clang has not shown the failure.
 
 5. **Runtime & GC**
    - GC interaction must go through **agnostic C functions**.
