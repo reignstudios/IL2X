@@ -1648,6 +1648,23 @@ void il2x_gc_retain_reset(il2x_gc_frame* frame)
 	else il2x_gc_self->retained = IL2X_GC_LOAD_PTR(&il2x_gc_self->retain_stack[il2x_gc_self->retain_count - 1]);
 }
 
+#if defined(IL2X_GC_STRESS)
+void il2x_gc_retain_elide_check(const il2x_gc_frame* frame)
+{
+	unsigned count;
+	unsigned base;
+	if (il2x_gc_self == 0 || frame == 0) return;
+	count = il2x_gc_self->retain_count;
+	base = frame->retain_base;
+	if (count == base) return;
+	fprintf(stderr,
+		"PortableGC: retain elide check failed (count=%u base=%u) — emitter skipped RESET while retain depth != frame base\n",
+		count, base);
+	fflush(stderr);
+	abort();
+}
+#endif
+
 IL2X_GC_NOINLINE
 void il2x_gc_frame_push(il2x_gc_frame* frame)
 {

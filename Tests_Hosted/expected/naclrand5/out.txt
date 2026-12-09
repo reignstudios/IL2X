@@ -1,1 +1,0 @@
-ra=0 na=32 rb=0 nb=32 diff=32

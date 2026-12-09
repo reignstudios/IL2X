@@ -51,6 +51,18 @@ void il2x_gc_frame_pop(il2x_gc_frame* frame);
 void il2x_gc_retain_reset(il2x_gc_frame* frame);
 
 /*
+ * Emitter may skip IL2X_GC_RETAIN_RESET when it believes nothing was retained. Under IL2X_GC_STRESS
+ * every elided site still calls this: abort if retain_count != frame->retain_base (wrong "clean").
+ * Without stress the macro is a no-op so release builds stay free of the check call.
+ */
+#if defined(IL2X_GC_STRESS)
+void il2x_gc_retain_elide_check(const il2x_gc_frame* frame);
+#define IL2X_GC_RETAIN_ELIDE_CHECK(frame) il2x_gc_retain_elide_check(&(frame))
+#else
+#define IL2X_GC_RETAIN_ELIDE_CHECK(frame) ((void)0)
+#endif
+
+/*
  * Install a managed reference into a destination (local and/or shadow slot), then drop it from the
  * retain set. Writes before cooperating so the value is rooted at the next safepoint. Used for
  * locals, fields, and array elements — retain removal is required even when heap maps already

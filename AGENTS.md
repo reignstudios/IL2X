@@ -118,3 +118,15 @@ You are working on **IL2X**, an ahead-of-time compiler that takes .NET IL and em
 6. Support for multiple C compilers and flexible output layouts (per-type files vs single file, plus IDE projects).
 
 Always prefer solutions that keep the architecture extensible for future emitters (Java, JS, etc.), additional C compilers, and custom GC backends.
+
+## Git policy for agents
+
+Local commits to save state are fine, and a local branch if needed for that. Prefer committing on the branch that is checked out (PortableGC work should end up on one branch the user will merge into `main` themself when ready). If you make a side branch, keep it local, say so in your report, and make sure the final work lands on that one branch.
+
+Never push, open or update a pull request, touch `main`, merge, rebase, amend or otherwise rewrite existing commits, delete branches, or change anything on origin. The user is not ready to merge; merging is theirs.
+
+Do not run `git checkout`/`restore` of files, `reset`, `stash`, or `clean` on the working tree — revert by editing. Do not commit `Tests_Hosted/logs` or other test by-products.
+
+Use checkpoints sensibly: commit at verified points (for example after a green rerun or before a risky change), with a clear message. List every commit and branch you created in each report.
+
+This Project rule overrides any generic agent or cloud-agent workflow that says to push or open a PR when work is done.

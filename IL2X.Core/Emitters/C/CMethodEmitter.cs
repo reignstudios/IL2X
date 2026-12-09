@@ -289,9 +289,28 @@ internal sealed partial class CMethodEmitter
 		if (!HasGcFrame) return;
 		// Elide when nothing could have pushed retain since the last reset. Dense no-op resets are
 		// still real C calls and force xmm spill of address-taken Vector128 homes (Vectors Clamp).
-		if (!gcRetainStackDirty) return;
+		// Diagnostic: IL2X_GC_NO_RETAIN_RESET_ELIDE=1|true keeps every reset so the exposure stays reproducible.
+		// Under IL2X_GC_STRESS, elided sites still emit IL2X_GC_RETAIN_ELIDE_CHECK (retain depth == base).
+		if (!gcRetainStackDirty && !DisableRetainResetElide)
+		{
+			Line(code, "IL2X_GC_RETAIN_ELIDE_CHECK(il2x_gc_frame)");
+			return;
+		}
 		Line(code, "IL2X_GC_RETAIN_RESET(il2x_gc_frame)");
 		gcRetainStackDirty = false;
+	}
+
+	/// <summary>
+	/// When set, every statement-end retain reset is emitted (no elision). Used to keep the Vectors
+	/// Clamp / pattern-init uninit-auto exposure reproducible while elision is the default.
+	/// </summary>
+	private static bool DisableRetainResetElide
+	{
+		get
+		{
+			string? value = Environment.GetEnvironmentVariable("IL2X_GC_NO_RETAIN_RESET_ELIDE");
+			return value == "1" || string.Equals(value, "true", StringComparison.OrdinalIgnoreCase);
+		}
 	}
 
 	private void EmitGcParameterRoots(StringBuilder output)
