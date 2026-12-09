@@ -50,6 +50,13 @@ internal sealed partial class CMethodEmitter
 	private HashSet<IRVariable>? gcLiveSlots;
 	private bool portableGc;
 	private bool portableGcBaseline;
+	/// <summary>
+	/// True when the active GC frame may have pushed retain entries since the last
+	/// <see cref="EmitGcRetainReset"/>. Pure SIMD / non-allocating statements leave this false so
+	/// the emitter can skip <c>IL2X_GC_RETAIN_RESET</c> call boundaries that would otherwise force
+	/// spill/reload of live address-taken vector temps across every statement.
+	/// </summary>
+	private bool gcRetainStackDirty;
 
 	private readonly record struct GcStructLeaf(int Slot, string AccessSuffix);
 	private sealed record GcTypedStructRoot(IRVariable Variable, string StorageName, List<string> OffsetExpressions);
@@ -272,10 +279,19 @@ internal sealed partial class CMethodEmitter
 		output.Append("\til2x_gc_frame_push(&il2x_gc_frame);\n");
 	}
 
+	private void NoteGcRetainStackDirty()
+	{
+		if (HasGcFrame) gcRetainStackDirty = true;
+	}
+
 	private void EmitGcRetainReset(StringBuilder code)
 	{
 		if (!HasGcFrame) return;
+		// Elide when nothing could have pushed retain since the last reset. Dense no-op resets are
+		// still real C calls and force xmm spill of address-taken Vector128 homes (Vectors Clamp).
+		if (!gcRetainStackDirty) return;
 		Line(code, "IL2X_GC_RETAIN_RESET(il2x_gc_frame)");
+		gcRetainStackDirty = false;
 	}
 
 	private void EmitGcParameterRoots(StringBuilder output)
@@ -343,7 +359,10 @@ internal sealed partial class CMethodEmitter
 	private void EmitGcRetainStructLeaves(StringBuilder code, ResolvedType structType, string valueExpression)
 	{
 		foreach (string access in StructRefFieldAccesses(structType, valueExpression))
+		{
 			Line(code, "il2x_gc_retain((void*)(" + access + "))");
+			NoteGcRetainStackDirty();
+		}
 	}
 
 	/// <summary>Struct values are now held by their destination, so release the callee's bridge retains for each leaf.</summary>
@@ -494,10 +513,7 @@ internal sealed partial class CMethodEmitter
 			output.Append('\t').Append(names.CType(variable.Type));
 			if (volatileVariables.Contains(variable)) output.Append(" volatile");
 			output.Append(' ').Append(variableNames[variable]);
-			// Zero temps and stack slots too: GCC -O2 single-file can read an auto before any store
-			// (Vector512 Clamp NaN lanes under PortableGC retain_reset call boundaries / gc-stress).
-			// Locals-only zeroing matched the CLR InitLocals surface but left IR temps/slots uninit.
-			if (zeroLocals)
+			if (zeroLocals && variable.Kind == IRVariableKind.Local)
 			{
 				if (names.ContainsUnion(variable.Type))
 				{
@@ -796,6 +812,8 @@ internal sealed partial class CMethodEmitter
 					Line(code, "il2x_gc_ret = " + Strip(As(result.Value, method.ReturnType)));
 					EmitGcRetainReset(code);
 					Line(code, "il2x_gc_retain((void*)il2x_gc_ret)");
+					// Bridge retain is for the caller; this frame is about to pop.
+					gcRetainStackDirty = false;
 					EmitGcFramePop(code);
 					Line(code, "return il2x_gc_ret");
 				}
@@ -1208,12 +1226,14 @@ internal sealed partial class CMethodEmitter
 			}
 
 			case IRNewArray array:
+				NoteGcRetainStackDirty();
 				return "il2x_new_array(&" + names.TypeInfo(array.Type) + ", " + Signed(array.Length, types.IntPtr) + ")";
 
 			case IRMultiDimElementAddress address:
 				return MultiDimElementAddress(address);
 
 			case IRNewMultiDimArray array:
+				NoteGcRetainStackDirty();
 				return NewMultiDimArray(array);
 
 			case IRLoadIndirect load:
@@ -1236,11 +1256,13 @@ internal sealed partial class CMethodEmitter
 
 			case IRTypeObject typeObject:
 			{
+				NoteGcRetainStackDirty();
 				string factory = names.Method(types.TypeObjectFactory) + "((void*)&" + names.TypeInfo(typeObject.Described) + ")";
 				return types.TypeObjectFactory.ReturnType == typeObject.Type ? factory : "((" + names.CType(typeObject.Type) + ")" + factory + ")";
 			}
 
 			case IRAllocateObject allocation:
+				NoteGcRetainStackDirty();
 				return "((" + names.CType(allocation.Type) + ")il2x_new_object(&" + names.TypeInfo(allocation.Type) + "))";
 
 			case IRFunctionPointer function:
@@ -1264,6 +1286,7 @@ internal sealed partial class CMethodEmitter
 				return TypeCheck(test.Value, test.TargetType, test.Type, "il2x_is_instance_of");
 
 			case IRBox box:
+				NoteGcRetainStackDirty();
 				return names.BoxFunction(box.ValueType) + "(" + Strip(As(box.Value, box.ValueType)) + ")";
 
 			case IRUnbox unbox:
@@ -1741,6 +1764,9 @@ internal sealed partial class CMethodEmitter
 		var native = call.Kind == IRCallKind.Direct ? target.GetNativeExtern(NativeTarget.C) : null;
 		if (native != null && !target.IsStatic) throw new CompilationException($"[NativeExtern] methods must be static: {target.FullName}");
 
+		// Managed calls may allocate or leave a return-bridge retain; native SIMD/math intrinsics do not.
+		if (native == null) NoteGcRetainStackDirty();
+
 		// C needs the complete type of a struct a function returns, also when the caller drops the result
 		if (target.ReturnType.Kind == ResolvedTypeKind.Struct) names.Uses?.Add(target.ReturnType);
 
@@ -1838,6 +1864,7 @@ internal sealed partial class CMethodEmitter
 	/// </summary>
 	private string CallIndirect(IRCallIndirect call)
 	{
+		NoteGcRetainStackDirty();
 		if (call.Type.Kind == ResolvedTypeKind.Struct) names.Uses?.Add(call.Type);
 
 		string convention = call.Convention switch

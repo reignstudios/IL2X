@@ -43,9 +43,10 @@ void il2x_gc_frame_push(il2x_gc_frame* frame);
 void il2x_gc_frame_pop(il2x_gc_frame* frame);
 
 /*
- * Truncate the thread retain stack to frame->retain_base. Emitter calls this after every statement
- * (results are in slots/heap or discarded) and before installing a return-bridge retain. longjmp
- * unwind uses the catching frame the same way. Bounds retain lifetime by construction.
+ * Truncate the thread retain stack to frame->retain_base. Emitter calls this after statements that
+ * may have pushed retains (alloc / managed call / explicit retain), and before installing a
+ * return-bridge retain. Pure non-allocating statements skip it so live SIMD values are not forced
+ * across an empty call boundary. longjmp unwind uses the catching frame the same way.
  */
 void il2x_gc_retain_reset(il2x_gc_frame* frame);
 

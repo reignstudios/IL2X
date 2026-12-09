@@ -37,9 +37,7 @@
 #endif
 #endif
 
-/* No volatile/noinline: -fno-strict-aliasing + escaped shadow frames already make slot stores
- * observable. Uninit IR temps/slots caused Vectors GCC NaN; emitter now zeros them with InitLocals.
- * Keep helpers inlineable; load/store as void* through void**. */
+/* Empty by default: noinline was a Vectors bisect probe and must not ship. */
 #define IL2X_GC_NOINLINE
 #define IL2X_GC_STORE_PTR(dest, value) do { *(void**)(dest) = (void*)(value); } while (0)
 #define IL2X_GC_LOAD_PTR(src) (*(void**)(src))
