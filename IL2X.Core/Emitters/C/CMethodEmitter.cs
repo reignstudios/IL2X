@@ -290,7 +290,7 @@ internal sealed partial class CMethodEmitter
 		// Elide when nothing could have pushed retain since the last reset. Dense no-op resets are
 		// still real C calls and force xmm spill of address-taken Vector128 homes (Vectors Clamp).
 		// Diagnostic: IL2X_GC_NO_RETAIN_RESET_ELIDE=1|true keeps every reset so the exposure stays reproducible.
-		// Under IL2X_GC_STRESS, elided sites still emit IL2X_GC_RETAIN_ELIDE_CHECK (retain depth == base).
+		// Under IL2X_GC_STRESS, elided sites still emit IL2X_GC_RETAIN_ELIDE_CHECK (abort if count > base).
 		if (!gcRetainStackDirty && !DisableRetainResetElide)
 		{
 			Line(code, "IL2X_GC_RETAIN_ELIDE_CHECK(il2x_gc_frame)");
