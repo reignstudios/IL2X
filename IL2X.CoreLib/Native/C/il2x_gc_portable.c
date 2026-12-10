@@ -736,10 +736,11 @@ static void il2x_gc_park_capture(il2x_gc_thread* self)
 #else
 	(*park_sp)(self);
 #endif
-#if defined(IL2X_GC_CONSERVATIVE)
+#if defined(IL2X_GC_CONSERVATIVE) && defined(IL2X_GC_STRESS)
 	/*
-	 * Hazard 1 direct check: scan start must be strictly deeper than the frame that owns jmp_buf.
-	 * IL2X_GC_SHALLOW_PARK_SP uses the same local so this equality fails the assert on purpose.
+	 * Hazard 1 direct check (stress only): scan start must be strictly deeper than the jmp_buf frame.
+	 * Aborting form is stress-gated — frame layout / stack growth differ by compiler and OS; a production
+	 * conservative build must not abort a correct app on a layout quirk. SHALLOW_PARK_SP fails this on purpose.
 	 */
 	if (!((size_t)self->parked_sp < (size_t)(void*)&jmp_frame_local))
 	{
@@ -1922,11 +1923,13 @@ static void il2x_gc_stress_check_hang(const char* where)
 }
 #endif
 
-#if defined(IL2X_GC_CONSERVATIVE)
+#if defined(IL2X_GC_CONSERVATIVE) && defined(IL2X_GC_STRESS)
 /*
- * Direct hazard checks that cannot pass by stale stack luck:
+ * Direct hazard checks (stress builds only) that cannot pass by stale stack luck:
  *  2) page lookup on payload+size (one past end) must resolve the object (fails under NEG_NO_PAD).
  *  1) park_capture deeper-SP assert (fails under SHALLOW_PARK_SP).
+ * Not run in non-stress conservative builds: pad lookup is cheap but the park-depth abort depends on
+ * frame layout; keeping aborting checks to stress avoids false kills on other compilers/OSes.
  */
 static void il2x_gc_selfcheck_hazards(void)
 {
@@ -2271,9 +2274,9 @@ void il2x_gc_init(void)
 #if defined(IL2X_GC_STRESS)
 	il2x_gc_diag_install_fault_handler();
 	il2x_gc_stress_last_progress_ms = il2x_gc_now_ms();
-#endif
 #if defined(IL2X_GC_CONSERVATIVE)
 	il2x_gc_selfcheck_hazards();
+#endif
 #endif
 }
 

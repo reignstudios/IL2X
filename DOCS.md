@@ -48,12 +48,7 @@ Targets are emitted one after another. Options that follow a `--target` apply to
 |--------|--------|---------|---------|
 | `--target` | `c` | `c` when no target is given | Start a new emit target (backend). |
 | `--target-output` | directory | the target name | Output subdirectory under `--output` for this target. |
-
-### Planned (not implemented yet)
-
-| Option | Planned values | Meaning |
-|--------|----------------|---------|
-| `--platform` | e.g. `win-11`, `win-10`, `win-7`, later `classic_mac-os9`; host-inferred when omitted | OS / API floor for every emitter. **Not a working CLI flag yet.** `--target` stays the emit backend. |
+| `--platform` | `win-11`, `win-10`, `win-7`, `classic_mac-os9`, `linux`, `macos` | inferred from the host OS (Windows 11 build ≥22000 → `win-11`, else `win-10` / `win-7`; macOS → `macos`; Linux → `linux`) | OS / API floor for every emitter. Orthogonal to `--target` (emit backend), `--compiler`, and `--arch`. Emits `IL2X_PLATFORM_*` (e.g. `IL2X_PLATFORM_WIN_11`). |
 
 ### C target options
 
@@ -126,8 +121,7 @@ Each test is a console project under the tests directory. Project metadata can s
 | `--3rdparty` | directory | found automatically | Native third-party libraries. |
 | `--remove-bounds-checks`, `--remove-null-checks`, `--no-stack-nulling`, `--no-inline`, `--no-optimize` | flags | off | Same IL pipeline options as publish. |
 | `-v`, `--verbose` | flag | off | Print compiler warnings and full failed-build output. |
-
-**Planned:** `--platform` — same meaning as under publish; **not implemented** on the test command yet.
+| `--platform` | same as publish | host-inferred | OS / API floor (see publish). |
 
 Root mode follows the same internal platform table as publish (no user rooting flags). Until that table fully owns selection, the test harness may keep an **undocumented internal** override for suite cells only; it is not part of the product CLI.
 

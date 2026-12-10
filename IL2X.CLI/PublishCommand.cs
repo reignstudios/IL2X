@@ -33,6 +33,8 @@ internal static class PublishCommand
 		Targets:
 		  --target <name>              Start a new emit target. Supported: c (default when no target is given).
 		  --target-output <dir>        Output directory of the target, relative to --output (default: target name).
+		  --platform <name>            OS / API floor for this target: win-11, win-10, win-7, classic_mac-os9,
+		                               linux, macos (default: inferred from the host OS). Orthogonal to --target.
 
 		Options of the C target:
 		  --compiler <list>            C compilers to build with: msvc, clang, gcc, wasm, asmjs, pnacl, nacl
@@ -140,6 +142,7 @@ internal static class PublishCommand
 					break;
 				}
 				case "--target-output": Target().OutputDirectory = reader.Value(option); break;
+				case "--platform": Target().Platform = CommandLine.ParsePlatform(reader.Value(option)); break;
 
 				case "--compiler": Target().Compilers.AddRange(CommandLine.ParseCompilers(reader.Value(option))); break;
 				case "--no-build": noBuild.Add(Target()); break;

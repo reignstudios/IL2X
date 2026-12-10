@@ -111,6 +111,18 @@ internal static class CommandLine
 		_ => throw new UsageException($"Unknown architecture '{value}' (expected x64, x86, arm64 or arm)")
 	};
 
+	public static PlatformDescription ParsePlatform(string value)
+	{
+		try
+		{
+			return PlatformDescription.Parse(value);
+		}
+		catch (FormatException exception)
+		{
+			throw new UsageException(exception.Message);
+		}
+	}
+
 	/// <summary>Parses a list of SIMD permutations, for example "none,sse2,avx2+fma".</summary>
 	public static List<SimdDescription> ParseSimd(string value, TargetArchitecture architecture)
 	{

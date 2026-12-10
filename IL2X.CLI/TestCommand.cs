@@ -36,6 +36,8 @@ internal static class TestCommand
 		  --gc <list>              Garbage collectors to test: portable, boehm, none
 		                           (default: portable on desktop; boehm on hosted until PortableGC is validated there).
 		  --gc-stress              PortableGC: collect on every managed allocation (compile-time).
+		  --platform <name>        OS / API floor: win-11, win-10, win-7, classic_mac-os9, linux, macos
+		                           (default: inferred from the host OS). Same meaning as publish --platform.
 		  --layout <list>          Output layouts to test: types, single (default: types).
 		  --simd <list>            SIMD permutations to test, see 'help publish' (default: baseline). Permutations
 		                           the CPU of this machine cannot run are skipped.
@@ -109,6 +111,7 @@ internal static class TestCommand
 		bool buildTests = true;
 		bool verbose = false;
 		bool gcStress = false;
+		PlatformDescription? platform = null;
 		PortableGcRootingMode? portableGcRootingOverride = null;
 		bool? verifyGcRooting = null;
 		int timeoutSeconds = 60;
@@ -129,6 +132,7 @@ internal static class TestCommand
 				case "--llvm-jit": llvmJit = true; break;
 				case "--simd": simdList = reader.Value(option); break;
 				case "-v" or "--verbose": verbose = true; break;
+				case "--platform": platform = CommandLine.ParsePlatform(reader.Value(option)); break;
 
 				case "--gc":
 					foreach (string name in CommandLine.Split(reader.Value(option))) collectors.Add(CommandLine.ParseGarbageCollector(name));
@@ -283,7 +287,8 @@ internal static class TestCommand
 					LlvmJit = options.LlvmJit,
 					ShipLlvmLibrary = options.ShipLlvmLibrary,
 					GcStress = options.GcStress,
-					VerifyGcRooting = verifyGcRooting ?? true
+					VerifyGcRooting = verifyGcRooting ?? true,
+					Platform = platform ?? PlatformDescription.HostDefault
 				};
 				target.Compilers.AddRange(runnable);
 				if (portableGcRootingOverride is { } rootingOverride)

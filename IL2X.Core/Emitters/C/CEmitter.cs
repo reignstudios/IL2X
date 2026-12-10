@@ -758,6 +758,8 @@ public sealed class CEmitter : IEmitter
 		request.IncludeDirectories.AddRange(target.IncludeDirectories.Select(Path.GetFullPath));
 		request.Defines.AddRange(target.Defines);
 		request.Libraries.AddRange(target.Libraries);
+		if (!request.Defines.Contains(target.Platform.Define))
+			request.Defines.Add(target.Platform.Define);
 
 		// A program that can start threads gets the thread safe variant of the runtime; every other program
 		// is built without locks, thread local storage and the thread support of the garbage collector.

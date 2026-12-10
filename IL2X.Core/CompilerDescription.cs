@@ -83,6 +83,12 @@ public abstract class TargetDescription
 	public string? OutputDirectory { get; set; }
 
 	/// <summary>
+	/// OS / API floor (<c>--platform</c>). Defaults to <see cref="PlatformDescription.HostDefault"/> so everyday
+	/// commands need no flag. Orthogonal to the emit backend name and to <c>--arch</c> / <c>--compiler</c>.
+	/// </summary>
+	public PlatformDescription Platform { get; set; } = PlatformDescription.HostDefault;
+
+	/// <summary>
 	/// SIMD permutations to emit. The whole program is compiled and emitted once per permutation, each into a
 	/// sub directory named after the permutation; a single permutation is written to the target directory itself.
 	/// When empty, <see cref="DefaultSimd"/> is the only permutation.
