@@ -2463,6 +2463,11 @@ int il2x_gc_stress_active(void)
 
 il2x_bool il2x_gc_thread_attach(void)
 {
+	return il2x_gc_thread_attach_below(0);
+}
+
+il2x_bool il2x_gc_thread_attach_below(const volatile void* stack_marker)
+{
 	il2x_gc_thread* thread;
 	if (il2x_gc_self != 0) return 1;
 	thread = (il2x_gc_thread*)calloc(1, sizeof(il2x_gc_thread));
@@ -2473,7 +2478,30 @@ il2x_bool il2x_gc_thread_attach(void)
 #endif
 #if defined(IL2X_GC_HAS_STACK_SCAN)
 	il2x_gc_stack_bounds(&thread->stack_lo, &thread->stack_hi);
+#if defined(__native_client__)
+	/*
+	 * pthread_get_stack_end_np reports the end of the whole stack block, and newlib hands a freed larger
+	 * block to a thread that asked for less, so for started threads the end can lie far above the real
+	 * stack. The marker is exact; the API end stays as the upper sanity bound. Set before linking, so no
+	 * collection ever scans this thread with the overshooting end.
+	 */
+	if (stack_marker != 0)
+	{
+		if ((size_t)stack_marker > (size_t)thread->stack_hi)
+		{
+			fprintf(stderr, "PortableGC: thread stack marker %p above pthread_get_stack_end_np end %p\n",
+				(const void*)stack_marker, thread->stack_hi);
+			fflush(stderr);
+			abort();
+		}
+#if !defined(IL2X_GC_NEG_NO_STACK_CLAMP)
+		/* Negative control: keep the overshooting API end; GcStackReuse under stress must abort. */
+		thread->stack_hi = (void*)stack_marker;
 #endif
+	}
+#endif
+#endif
+	(void)stack_marker;
 #if defined(IL2X_GC_STRESS_ATTACH_RACE_HOOK) && defined(IL2X_THREADS)
 	/*
 	 * Proof: poll under the raw heap mutex for stop/collecting, then link as SAFEPOINT in

@@ -68,6 +68,14 @@ il2x_bool il2x_gc_thread_attach(void);
 void il2x_gc_thread_detach(void);
 
 /*
+ * Like il2x_gc_thread_attach for a thread the runtime started. stack_marker is a local of an outer function
+ * that holds no managed references and calls the rest of the thread through a call that is not inlined, so
+ * every word that can hold a reference lies below it. PortableGC uses it as the stack end on platforms
+ * whose stack-end call can overshoot (NaCl reports the end of a reused, larger stack block).
+ */
+il2x_bool il2x_gc_thread_attach_below(const volatile void* stack_marker);
+
+/*
  * Suspend / resume collections (PortableGC). While suspended, allocations must not collect; a collection
  * may be deferred and runs when GC resumes. Boehm and none treat these as no-ops.
  */

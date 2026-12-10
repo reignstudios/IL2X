@@ -165,7 +165,7 @@ public static class HostedPlatform
 	public static HostedCapabilities RequiredCapabilities(string testName) => testName switch
 	{
 		"Threading" or "UnhandledThreadException" or "WaitHandles" or "Monitors" or "Tasks" or "Async"
-			or "SyncWithoutThreads"
+			or "SyncWithoutThreads" or "GcStackReuse"
 			=> HostedCapabilities.Threads,
 
 		// AsyncIO exercises Memory/stream async and also TCP AcceptAsync / TcpListener — needs host sockets.
@@ -198,7 +198,8 @@ public static class HostedPlatform
 
 	/// <summary>Tests that create OS threads (need a GC that can see every thread's stack).</summary>
 	public static bool StartsOsThreads(string testName) => testName is
-		"Threading" or "UnhandledThreadException" or "WaitHandles" or "Monitors" or "Tasks" or "Async" or "AsyncIO";
+		"Threading" or "UnhandledThreadException" or "WaitHandles" or "Monitors" or "Tasks" or "Async" or "AsyncIO"
+			or "GcStackReuse";
 
 	/// <summary>File names to try for hosted ExpectedOutput (before the desktop ExpectedOutput.txt).</summary>
 	public static IEnumerable<string> ExpectedOutputSuffixes(CCompiler compiler, bool singleFile = false)

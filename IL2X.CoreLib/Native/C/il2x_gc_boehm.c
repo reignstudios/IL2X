@@ -120,6 +120,12 @@ il2x_bool il2x_gc_thread_attach(void)
 #endif
 }
 
+il2x_bool il2x_gc_thread_attach_below(const volatile void* stack_marker)
+{
+	(void)stack_marker;
+	return il2x_gc_thread_attach();
+}
+
 void il2x_gc_thread_detach(void)
 {
 #if defined(IL2X_THREADS) && defined(GC_THREADS)

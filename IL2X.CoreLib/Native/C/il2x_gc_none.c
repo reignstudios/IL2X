@@ -93,6 +93,12 @@ il2x_bool il2x_gc_thread_attach(void)
 	return 1;
 }
 
+il2x_bool il2x_gc_thread_attach_below(const volatile void* stack_marker)
+{
+	(void)stack_marker;
+	return 1;
+}
+
 void il2x_gc_thread_detach(void)
 {
 }
