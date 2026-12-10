@@ -2,8 +2,8 @@ using System;
 using System.Threading;
 
 /// <summary>
-/// Regression: start threads while the main thread allocates under PortableGC --gc-stress.
-/// Interleaved Start+alloc forces attach during STW (HttpServer null-slots class:
+/// Regression: start threads while the main thread keeps allocating under PortableGC --gc-stress.
+/// Interleaved Start+alloc and alloc-during-join force attach during STW (HttpServer null-slots:
 /// cooperate early-return on collecting&amp;&amp;SAFEPOINT → Thread_Run → frame_push).
 /// </summary>
 internal static class Program
@@ -26,6 +26,15 @@ internal static class Program
 		}
 	}
 
+	private static void AllocBurst(int count)
+	{
+		for (int i = 0; i < count; i++)
+		{
+			object o = new byte[16];
+			if (o == null) throw new Exception("burst");
+		}
+	}
+
 	private static int Main()
 	{
 		for (int round = 0; round < Rounds; round++)
@@ -36,20 +45,25 @@ internal static class Program
 				threads[t] = new Thread(Worker);
 				threads[t].IsBackground = false;
 				threads[t].Start();
-				/* STW while CreateThread/attach is in flight. */
-				for (int i = 0; i < AllocsBetweenStarts; i++)
-				{
-					object o = new byte[16];
-					if (o == null) return 2;
-				}
+				AllocBurst(AllocsBetweenStarts);
 			}
-			for (int i = 0; i < AllocsPerThread; i++)
+			AllocBurst(AllocsPerThread);
+			/* Join without stalling STW: keep allocating until every worker finishes. */
+			for (;;)
 			{
-				object o = new byte[16];
-				if (o == null) return 3;
+				bool alive = false;
+				for (int t = 0; t < ThreadsPerRound; t++)
+				{
+					if (threads[t].IsAlive)
+					{
+						alive = true;
+						break;
+					}
+				}
+				if (!alive) break;
+				AllocBurst(4);
+				Thread.Sleep(0);
 			}
-			for (int t = 0; t < ThreadsPerRound; t++)
-				threads[t].Join();
 		}
 		Console.WriteLine("rounds " + Rounds.ToString() + " threads " + ThreadsPerRound.ToString() + " ok");
 		return 0;

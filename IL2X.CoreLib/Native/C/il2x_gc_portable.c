@@ -2301,14 +2301,15 @@ void il2x_gc_stress_wait_for_stw(void)
 {
 #if defined(IL2X_GC_STRESS_ATTACH_RACE_HOOK) && defined(IL2X_THREADS)
 	/*
-	 * Proof only: park this OS thread until a collection publishes stop, then attach into it.
+	 * Proof only: brief wait for stop_requested so attach can land mid-STW. Bounded so a
+	 * parent stuck in Join (not allocating) cannot deadlock forever with this wait.
 	 * OLD cooperate early-return then runs Thread_Run mid-mark; NEW parks until !stop.
 	 */
 	unsigned spins = 0;
 	while (!il2x_gc_stop_requested)
 	{
 		il2x_gc_yield();
-		if (++spins == 200000000u) return;
+		if (++spins == 2000000u) return;
 	}
 #endif
 }
