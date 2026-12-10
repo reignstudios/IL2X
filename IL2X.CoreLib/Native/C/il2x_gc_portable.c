@@ -251,15 +251,25 @@ static void il2x_gc_stress_leave_race_pause(void)
 /* Leave-side: pause only when a collection is already in flight (widens TOCTOU; skips idle leaves). */
 static void il2x_gc_stress_leave_race_pause_if_collecting(void)
 {
-	volatile unsigned spins;
 	if (!il2x_gc_collecting)
 	{
 		il2x_gc_yield();
 		if (!il2x_gc_collecting) return;
 	}
-	spins = 200000u;
-	while (spins != 0u)
-		spins -= 1u;
+#if defined(IL2X_GC_STRESS_LEAVE_RACE_OLD)
+	/* OLD proof needs a wide window; Sleep is OK because the run aborts on first hit. */
+#if defined(_WIN32)
+	Sleep((unsigned long)IL2X_GC_STRESS_LEAVE_RACE_MS);
+#else
+	usleep((unsigned int)IL2X_GC_STRESS_LEAVE_RACE_MS * 1000u);
+#endif
+#else
+	{
+		volatile unsigned spins = 200000u;
+		while (spins != 0u)
+			spins -= 1u;
+	}
+#endif
 }
 #endif
 
