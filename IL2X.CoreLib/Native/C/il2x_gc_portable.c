@@ -25,6 +25,7 @@
  */
 #include "il2x_gc_portable.h"
 #include "il2x_runtime.h"
+#include "il2x_atomic.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -46,6 +47,22 @@
 #define IL2X_GC_NOINLINE
 #define IL2X_GC_STORE_PTR(dest, value) do { *(void**)(dest) = (void*)(value); } while (0)
 #define IL2X_GC_LOAD_PTR(src) (*(void**)(src))
+
+/*
+ * Full barrier for the STW Dekker handshake (store state/stop then load the other).
+ * volatile alone is not a store-load barrier on x86 (gcc/clang/MSVC) or weaker ARM.
+ * Chosen over locking leave: uncontended path stays fence-only (no kernel lock).
+ * Backing: il2x_atomic_memory_barrier — MSVC InterlockedExchange, gcc/clang
+ * __atomic_thread_fence(seq_cst) / __sync_synchronize. Threaded builds already require
+ * that atomic backend; single-threaded hosted builds are a no-op. C89-without-atomics
+ * cannot enable IL2X_THREADS today (il2x_atomic.c #error); if that ever changes, the
+ * stop publish and RUNNING flip must share one runtime lock instead.
+ */
+#if defined(IL2X_THREADS)
+#define IL2X_GC_FULL_BARRIER() il2x_atomic_memory_barrier()
+#else
+#define IL2X_GC_FULL_BARRIER() ((void)0)
+#endif
 
 #define IL2X_GC_PAGE_SHIFT 12
 #define IL2X_GC_PAGE_SIZE ((size_t)1 << IL2X_GC_PAGE_SHIFT)
@@ -247,6 +264,10 @@ static void il2x_gc_stress_leave_race_pause_if_collecting(void)
 #endif
 
 static void il2x_gc_cooperate(void); /* defined below; heap lock polls through it */
+#if defined(IL2X_THREADS)
+static void il2x_gc_set_running(il2x_gc_thread* self);
+static void il2x_gc_set_blocking(il2x_gc_thread* self);
+#endif
 
 /*
  * Heap lock is raw (not il2x_mutex): parking in blocking_leave while holding it deadlocks STW — the
@@ -275,7 +296,7 @@ static void il2x_gc_heap_lock(void)
 		il2x_gc_cooperate();
 		if (il2x_gc_self != 0)
 		{
-			il2x_gc_self->state = IL2X_GC_STATE_BLOCKING;
+			il2x_gc_set_blocking(il2x_gc_self);
 #if defined(IL2X_GC_STRESS)
 			il2x_gc_diag_park_capture(il2x_gc_self);
 #endif
@@ -318,6 +339,23 @@ static int il2x_gc_all_mutators_stopped(void)
 	return 1;
 }
 
+/* RUNNING flip outside the heap lock: store then full barrier before any load of stop_requested. */
+static void il2x_gc_set_running(il2x_gc_thread* self)
+{
+	self->state = IL2X_GC_STATE_RUNNING;
+	IL2X_GC_FULL_BARRIER();
+}
+
+/*
+ * Enter stopped: prior shadow/frame publishes must be visible before BLOCKING is observed.
+ * Full barrier before the state store (release of prior writes).
+ */
+static void il2x_gc_set_blocking(il2x_gc_thread* self)
+{
+	IL2X_GC_FULL_BARRIER();
+	self->state = IL2X_GC_STATE_BLOCKING;
+}
+
 static void il2x_gc_cooperate(void)
 {
 	il2x_gc_thread* self = il2x_gc_self;
@@ -329,7 +367,7 @@ static void il2x_gc_cooperate(void)
 #if defined(IL2X_GC_STRESS_LEAVE_RACE_OLD)
 	/*
 	 * Intentionally broken cooperate (proof only): after !stop, sleep while still SAFEPOINT
-	 * then flip to RUNNING and return with no re-check — same TOCTOU as production crashes.
+	 * then flip to RUNNING and return with no re-check and no barrier — same TOCTOU class.
 	 */
 	if (!il2x_gc_stop_requested) return;
 	self->state = IL2X_GC_STATE_SAFEPOINT;
@@ -339,13 +377,13 @@ static void il2x_gc_cooperate(void)
 	while (il2x_gc_stop_requested)
 		il2x_gc_yield();
 	il2x_gc_stress_leave_race_pause_if_collecting();
-	self->state = IL2X_GC_STATE_RUNNING;
+	self->state = IL2X_GC_STATE_RUNNING; /* no barrier, no re-check — proof only */
 #else
 	/*
 	 * Loop: SAFEPOINT→RUNNING after !stop has the same TOCTOU as the old blocking_leave.
 	 * A new collection can set stop_requested, observe SAFEPOINT, and mark while we flip to
-	 * RUNNING and return into mutator code. Re-check stop after the flip; only return when
-	 * still clear. No frame push/pop runs inside this function.
+	 * RUNNING and return into mutator code. Store RUNNING, full barrier, then re-check stop;
+	 * only return when still clear. No frame push/pop runs inside this function.
 	 */
 	for (;;)
 	{
@@ -359,7 +397,7 @@ static void il2x_gc_cooperate(void)
 #if defined(IL2X_GC_STRESS_LEAVE_RACE)
 		il2x_gc_stress_leave_race_pause_if_collecting(); /* still SAFEPOINT */
 #endif
-		self->state = IL2X_GC_STATE_RUNNING;
+		il2x_gc_set_running(self);
 	}
 #endif
 }
@@ -1482,6 +1520,8 @@ static void il2x_gc_collect_world(void)
 
 #if defined(IL2X_THREADS)
 	il2x_gc_stop_requested = 1;
+	/* Stop must be globally visible before any load of mutator state (Dekker with set_running). */
+	IL2X_GC_FULL_BARRIER();
 	if (il2x_gc_self != 0)
 	{
 		previous_state = il2x_gc_self->state;
@@ -1908,7 +1948,8 @@ void il2x_gc_blocking_enter(void)
 #if defined(IL2X_THREADS)
 	if (il2x_gc_self != 0)
 	{
-		il2x_gc_self->state = IL2X_GC_STATE_BLOCKING;
+		/* Frame top already published while RUNNING; barrier then BLOCKING so mark sees it. */
+		il2x_gc_set_blocking(il2x_gc_self);
 #if defined(IL2X_GC_STRESS)
 		il2x_gc_diag_park_capture(il2x_gc_self);
 #endif
@@ -1923,13 +1964,13 @@ void il2x_gc_blocking_leave(void)
 #if defined(IL2X_GC_STRESS_LEAVE_RACE_OLD)
 	/*
 	 * Intentionally broken leave (proof only): wait for !stop while BLOCKING, sleep in that
-	 * window when a collection is in flight, flip to RUNNING, then sleep again before cooperate
-	 * so mark begin can observe RUNNING (cooperate would otherwise re-park at SAFEPOINT).
+	 * window when a collection is in flight, flip to RUNNING without SAFEPOINT/barrier, then
+	 * sleep again before cooperate so mark begin can observe RUNNING.
 	 */
 	while (il2x_gc_stop_requested)
 		il2x_gc_yield();
 	il2x_gc_stress_leave_race_pause_if_collecting();
-	il2x_gc_self->state = IL2X_GC_STATE_RUNNING;
+	il2x_gc_self->state = IL2X_GC_STATE_RUNNING; /* no barrier — proof only */
 	il2x_gc_stress_leave_race_pause_if_collecting();
 	il2x_gc_cooperate();
 #else
@@ -1939,8 +1980,8 @@ void il2x_gc_blocking_leave(void)
 	 * BLOCKING, and begin mark_roots while we flip to RUNNING and push/pop shadow frames. That
 	 * overwrites the C stack under the collector's frame walk (garbage count/slots → AV on an
 	 * unmapped page-aligned address inside the slots load). Stay "stopped" by moving to SAFEPOINT
-	 * first, wait out the collection, then RUNNING; cooperate covers a collection that starts in
-	 * the RUNNING window.
+	 * first, wait out the collection, then RUNNING with a full barrier before re-checking stop
+	 * via cooperate.
 	 */
 	il2x_gc_self->state = IL2X_GC_STATE_SAFEPOINT;
 #if defined(IL2X_GC_STRESS)
@@ -1952,7 +1993,7 @@ void il2x_gc_blocking_leave(void)
 	/* Same pre-flip pause as OLD, but state is still SAFEPOINT — mark must not see RUNNING. */
 	il2x_gc_stress_leave_race_pause_if_collecting();
 #endif
-	il2x_gc_self->state = IL2X_GC_STATE_RUNNING;
+	il2x_gc_set_running(il2x_gc_self);
 	il2x_gc_cooperate();
 #endif
 #endif
@@ -1968,7 +2009,7 @@ int il2x_gc_mutex_block_enter(void)
 	if (il2x_gc_self == 0 || il2x_gc_self->state != IL2X_GC_STATE_RUNNING) return 0;
 	il2x_gc_cooperate();
 	if (il2x_gc_self->state != IL2X_GC_STATE_RUNNING) return 0;
-	il2x_gc_self->state = IL2X_GC_STATE_BLOCKING;
+	il2x_gc_set_blocking(il2x_gc_self);
 #if defined(IL2X_GC_STRESS)
 	il2x_gc_diag_park_capture(il2x_gc_self);
 #endif
