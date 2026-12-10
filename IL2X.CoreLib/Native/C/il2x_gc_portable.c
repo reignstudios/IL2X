@@ -103,8 +103,6 @@
 #error IL2X_GC_STRESS_ATTACH_RACE* requires IL2X_GC_STRESS (--gc-stress)
 #endif
 #define IL2X_GC_STRESS_ATTACH_RACE_HOOK 1
-/* 1 = this thread observed stop_requested in wait_for_stw before attach (proof rendezvous). */
-static IL2X_THREAD_LOCAL int il2x_gc_stress_attach_saw_stop;
 #endif
 
 typedef struct il2x_gc_object
@@ -2103,11 +2101,11 @@ il2x_bool il2x_gc_thread_attach(void)
 	IL2X_GC_HEAP_UNLOCK();
 #if defined(IL2X_GC_STRESS_ATTACH_RACE_OLD) && defined(IL2X_THREADS)
 	/*
-	 * Deterministic broken path: if wait_for_stw saw stop, skip cooperate and trip the
-	 * same mutator-while-stopped detector Thread_Run→frame_push would hit (SAFEPOINT
-	 * mid-collection). Mirrors the old collecting&&SAFEPOINT early-return hole.
+	 * Deterministic broken path: joining mid-STW as SAFEPOINT then skipping cooperate
+	 * (same class as collecting&&SAFEPOINT early-return). Trip mutator-while-stopped
+	 * here — Thread_Run→frame_push would hit the same detector next.
 	 */
-	if (il2x_gc_stress_attach_saw_stop && thread->state == IL2X_GC_STATE_SAFEPOINT)
+	if (thread->state == IL2X_GC_STATE_SAFEPOINT)
 	{
 		il2x_gc_diag_require_running("attach_race_old");
 		return 1;
@@ -2315,17 +2313,15 @@ void il2x_gc_stress_wait_for_stw(void)
 {
 #if defined(IL2X_GC_STRESS_ATTACH_RACE_HOOK) && defined(IL2X_THREADS)
 	/*
-	 * Proof only: wait for stop_requested so attach can land mid-STW. Bounded so a parent
-	 * stuck in Join cannot deadlock forever. Sets a TLS flag when stop was seen.
+	 * Proof only: short wait for stop_requested so attach is more likely to join mid-STW.
+	 * Bounded — parent must keep allocating (see GcThreadAttachStress) so STW still happens.
 	 */
 	unsigned spins = 0;
-	il2x_gc_stress_attach_saw_stop = 0;
 	while (!il2x_gc_stop_requested)
 	{
 		il2x_gc_yield();
-		if (++spins == 50000000u) return;
+		if (++spins == 500000u) return;
 	}
-	il2x_gc_stress_attach_saw_stop = 1;
 #endif
 }
 
