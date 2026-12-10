@@ -82,6 +82,8 @@ Hosted guests (wasm / asm.js / NaCl / PNaCl) define `IL2X_SKIP_NATIVE_ARCH_CHECK
 
 PortableGC **root mode is not a user option.** An internal compiler table maps platform → root recipe: current shadow-stack platforms (WASM, asm.js — list may grow) use a fixed **optimized** shadow stack (live-slot clearing); everyone else uses conservative native stack+register scan (precise heap) once that path is green. There is no `--portable-gc-rooting` / `--verify-gc-rooting` on publish. The shadow rooting verifier may run as an internal emit check on shadow-stack platforms only. Precise stack maps are LLVM-only later, never C.
 
+The conservative scan reads `[saved SP, stack end)` for each thread. The stack end comes from the platform at thread attach: Windows `VirtualQuery`, macOS `pthread_get_stackaddr_np`, Linux `pthread_getattr_np`, NaCl `pthread_get_stack_end_np` (main thread only; NaCl reuses freed thread stack blocks, so started threads use a marker in their entry frame, checked against the API end), Emscripten `emscripten_stack_get_base`. A failed call aborts with its name; there is no guessed window. A platform not on this list fails to compile (`#error`) in `il2x_gc_portable.c` until a stack-end method is added. Under `--gc-stress`, each thread also checks that its stack end is above its entry frame and no more than 4MiB above it.
+
 #### `--simd` values
 
 - `none` — no intrinsics; portable on any CPU of the architecture  
