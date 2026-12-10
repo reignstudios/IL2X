@@ -117,6 +117,7 @@ typedef struct il2x_gc_thread
 	volatile il2x_u32 state;
 	struct il2x_gc_thread* next;
 #if defined(IL2X_GC_STRESS)
+	unsigned long native_id;         /* OS thread id at attach (GetCurrentThreadId / gettid) */
 	void* stack_lo;                  /* lowest address of the stack reservation */
 	void* stack_hi;                  /* one past the highest stack address */
 	void* parked_sp;                 /* SP captured when entering SAFEPOINT/BLOCKING */
@@ -187,10 +188,22 @@ static void il2x_gc_diag_park_capture(il2x_gc_thread* self);
 /* Must match il2x_time.c (BOOL/int return) — single-file merges both translation units. */
 #if !defined(_WINDOWS_) && !defined(_WINDOWS_H)
 __declspec(dllimport) int __stdcall SwitchToThread(void);
+__declspec(dllimport) unsigned long __stdcall GetCurrentThreadId(void);
 #endif
 static void il2x_gc_yield(void) { (void)SwitchToThread(); }
+static unsigned long il2x_gc_native_thread_id(void) { return GetCurrentThreadId(); }
 #else
 #include <sched.h>
+#if defined(__linux__)
+#include <sys/syscall.h>
+#include <unistd.h>
+static unsigned long il2x_gc_native_thread_id(void) { return (unsigned long)syscall(SYS_gettid); }
+#elif defined(__APPLE__)
+#include <pthread.h>
+static unsigned long il2x_gc_native_thread_id(void) { return (unsigned long)pthread_mach_thread_np(pthread_self()); }
+#else
+static unsigned long il2x_gc_native_thread_id(void) { return 0; }
+#endif
 static void il2x_gc_yield(void) { sched_yield(); }
 #endif
 
@@ -504,6 +517,61 @@ static void il2x_gc_diag_snapshot_type(il2x_gc_object* object)
 	object->type_name = il2x_gc_diag_object_type_name(object);
 }
 
+static const char* il2x_gc_diag_state_name(il2x_u32 state)
+{
+	if (state == IL2X_GC_STATE_RUNNING) return "RUNNING";
+	if (state == IL2X_GC_STATE_SAFEPOINT) return "SAFEPOINT";
+	if (state == IL2X_GC_STATE_BLOCKING) return "BLOCKING";
+	return "?";
+}
+
+/*
+ * Extra missing-root context (IL2X_GC_STRESS only): return-looking words near the stack slot so the
+ * holding function can be named once the binary is built with -g / COFF symbols.
+ */
+static void il2x_gc_diag_print_slot_neighbors(void* slot_addr)
+{
+	il2x_u8* base;
+	il2x_u8* p;
+	il2x_u8* end;
+	unsigned printed = 0;
+	if (slot_addr == 0) return;
+	base = (il2x_u8*)(((size_t)slot_addr) & ~(sizeof(void*) - 1));
+	/* ±4 pointer words around the hint slot (inclusive of the slot itself). */
+	p = base > (il2x_u8*)(sizeof(void*) * 4) ? base - sizeof(void*) * 4 : (il2x_u8*)0;
+	end = base + sizeof(void*) * 5;
+	fprintf(stderr, "  slot neighborhood (return-looking words near %p):\n", slot_addr);
+	for (; p + sizeof(void*) <= end && printed < 12u; p += sizeof(void*))
+	{
+		void* word = 0;
+#if defined(_WIN32)
+		{
+			il2x_gc_memory_basic_information info;
+			if (VirtualQuery(p, (void*)&info, sizeof(info)) == 0) continue;
+			if (info.State != 0x1000u) continue; /* MEM_COMMIT */
+			if ((info.Protect & 0xEEu) == 0) continue; /* no PAGE_*READ* */
+			word = *(void**)p;
+			if (word == 0) continue;
+			if (VirtualQuery(word, (void*)&info, sizeof(info)) == 0) continue;
+			/* MEM_COMMIT|PAGE_EXECUTE* — likely a return address / code pointer. */
+			if (info.State != 0x1000u) continue;
+			if ((info.Protect & 0xF0u) == 0) continue; /* PAGE_EXECUTE* nibble */
+		}
+#else
+		word = *(void**)p;
+		if (word == 0) continue;
+#endif
+		fprintf(stderr, "    @%p word=%p%s\n",
+			(void*)p,
+			word,
+			p == base ? " (hint slot)" : "");
+		il2x_gc_diag_print_pc(printed, word);
+		printed += 1u;
+	}
+	if (printed == 0)
+		fprintf(stderr, "    (none)\n");
+}
+
 static void il2x_gc_diag_report_object(const char* tag, il2x_gc_object* object, void* slot_addr, il2x_gc_thread* thread)
 {
 	il2x_u32 kind = object->flags & IL2X_GC_KIND_MASK;
@@ -517,6 +585,11 @@ static void il2x_gc_diag_report_object(const char* tag, il2x_gc_object* object, 
 		object->alloc_serial,
 		object->alloc_site,
 		slot_addr);
+	if (object->alloc_site != 0)
+	{
+		fprintf(stderr, "  allocating function (alloc_site):\n");
+		il2x_gc_diag_print_pc(0, object->alloc_site);
+	}
 	if (object->alloc_frame_count != 0)
 	{
 		fprintf(stderr, "  alloc frames:\n");
@@ -524,10 +597,19 @@ static void il2x_gc_diag_report_object(const char* tag, il2x_gc_object* object, 
 	}
 	if (thread != 0)
 	{
-		fprintf(stderr, "  thread stop frames (state=%u sp=%p stack=%p..%p):\n",
-			(unsigned)thread->state, thread->parked_sp, thread->stack_lo, thread->stack_hi);
+		fprintf(stderr,
+			"  holding thread: state=%s (%u) slot=%p parked_sp=%p stack=%p..%p shadow=%p\n",
+			il2x_gc_diag_state_name(thread->state),
+			(unsigned)thread->state,
+			slot_addr,
+			thread->parked_sp,
+			thread->stack_lo,
+			thread->stack_hi,
+			(void*)thread->shadow);
+		fprintf(stderr, "  thread stop frames:\n");
 		il2x_gc_diag_print_frames((const void* const*)thread->parked_frames, thread->parked_frame_count);
 	}
+	il2x_gc_diag_print_slot_neighbors(slot_addr);
 	fflush(stderr);
 }
 
@@ -1035,23 +1117,121 @@ static void il2x_gc_mark_roots(void)
 		il2x_gc_mark_pointer(thread->thrown);
 		for (r = 0; r != thread->retain_count; ++r)
 			il2x_gc_mark_pointer(IL2X_GC_LOAD_PTR(&thread->retain_stack[r]));
-		for (frame = thread->shadow; frame != 0; frame = frame->previous)
 		{
-			il2x_u32 i;
-			for (i = 0; i != frame->count; ++i)
-				il2x_gc_mark_pointer(IL2X_GC_LOAD_PTR(&frame->slots[i]));
-			for (i = 0; i != frame->typed_count; ++i)
+			il2x_gc_frame* toward_top = 0; /* previous node in the walk (closer to shadow top) */
+			for (frame = thread->shadow; frame != 0; toward_top = frame, frame = frame->previous)
 			{
-				il2x_gc_typed_root* typed = &frame->typed[i];
-				il2x_u32 r;
-				if (typed->address == 0) continue;
-				if (typed->type != 0)
+				il2x_gc_frame* previous = frame->previous;
+				il2x_u32 i;
+#if defined(IL2X_GC_STRESS) && defined(_WIN32)
 				{
-					il2x_gc_mark_refs_at((il2x_u8*)typed->address, typed->type);
-					continue;
+					il2x_u8* frame_bytes = (il2x_u8*)frame;
+					int frame_in_stack = 0;
+					int stack_mapped = 0;
+					int still_registered = 0;
+					il2x_gc_thread* walk;
+					unsigned long collector_id = 0;
+					il2x_gc_memory_basic_information info;
+					for (walk = il2x_gc_threads; walk != 0; walk = walk->next)
+						if (walk == thread) { still_registered = 1; break; }
+					if (thread->stack_lo != 0 && thread->stack_hi != 0
+						&& frame_bytes >= (il2x_u8*)thread->stack_lo
+						&& frame_bytes < (il2x_u8*)thread->stack_hi)
+						frame_in_stack = 1;
+					if (thread->stack_lo != 0
+						&& VirtualQuery(thread->stack_lo, (void*)&info, sizeof(info)) != 0
+						&& info.State == 0x1000u)
+						stack_mapped = 1;
+					else if (VirtualQuery(frame, (void*)&info, sizeof(info)) != 0 && info.State == 0x1000u)
+						stack_mapped = 1;
+#if defined(IL2X_THREADS)
+					collector_id = il2x_gc_native_thread_id();
+#endif
+					/*
+					 * HttpServer stress AVs faulted on this slots load at a page-aligned unmapped
+					 * address — stale/corrupt frame metadata under a concurrent mutator, not a
+					 * poison payload byte. Probe so the story names the thread/frame.
+					 */
+					if (frame->count != 0 && frame->slots != 0)
+					{
+						void* first = &frame->slots[0];
+						void* last = &frame->slots[frame->count - 1];
+						if (VirtualQuery(first, (void*)&info, sizeof(info)) == 0
+							|| info.State != 0x1000u
+							|| (info.Protect & 0xEEu) == 0
+							|| VirtualQuery(last, (void*)&info, sizeof(info)) == 0
+							|| info.State != 0x1000u)
+						{
+							fprintf(stderr,
+								"PortableGC mark-slots-fault: collector_tid=%lu owning_tid=%lu state=%s registered=%d "
+								"stack_mapped=%d stack=%p..%p frame=%p frame_in_stack=%d count=%u slots=%p "
+								"index=0 typed_count=%u prev=%p next=%p shadow=%p\n",
+								collector_id,
+								thread->native_id,
+								il2x_gc_diag_state_name(thread->state),
+								still_registered,
+								stack_mapped,
+								thread->stack_lo,
+								thread->stack_hi,
+								(void*)frame,
+								frame_in_stack,
+								(unsigned)frame->count,
+								(void*)frame->slots,
+								(unsigned)frame->typed_count,
+								(void*)previous,
+								(void*)toward_top,
+								(void*)thread->shadow);
+							fflush(stderr);
+							continue;
+						}
+					}
 				}
-				for (r = 0; r != typed->ref_count; ++r)
-					il2x_gc_mark_pointer(IL2X_GC_LOAD_PTR((il2x_u8*)typed->address + typed->ref_offsets[r]));
+#endif
+				for (i = 0; i != frame->count; ++i)
+				{
+#if defined(IL2X_GC_STRESS) && defined(_WIN32) && defined(IL2X_THREADS)
+					{
+						il2x_gc_memory_basic_information info;
+						void* slot = &frame->slots[i];
+						if (VirtualQuery(slot, (void*)&info, sizeof(info)) == 0 || info.State != 0x1000u)
+						{
+							fprintf(stderr,
+								"PortableGC mark-slots-fault: collector_tid=%lu owning_tid=%lu state=%s "
+								"frame=%p count=%u slots=%p index=%u slot_addr=%p prev=%p next=%p "
+								"shadow=%p stack=%p..%p\n",
+								il2x_gc_native_thread_id(),
+								thread->native_id,
+								il2x_gc_diag_state_name(thread->state),
+								(void*)frame,
+								(unsigned)frame->count,
+								(void*)frame->slots,
+								(unsigned)i,
+								slot,
+								(void*)previous,
+								(void*)toward_top,
+								(void*)thread->shadow,
+								thread->stack_lo,
+								thread->stack_hi);
+							fflush(stderr);
+							break;
+						}
+					}
+#endif
+					il2x_gc_mark_pointer(IL2X_GC_LOAD_PTR(&frame->slots[i]));
+				}
+				for (i = 0; i != frame->typed_count; ++i)
+				{
+					il2x_gc_typed_root* typed = &frame->typed[i];
+					il2x_u32 tr;
+					if (typed->address == 0) continue;
+					if (typed->type != 0)
+					{
+						il2x_gc_mark_refs_at((il2x_u8*)typed->address, typed->type);
+						continue;
+					}
+					for (tr = 0; tr != typed->ref_count; ++tr)
+						il2x_gc_mark_pointer(IL2X_GC_LOAD_PTR((il2x_u8*)typed->address + typed->ref_offsets[tr]));
+				}
 			}
 		}
 	}
@@ -1511,6 +1691,9 @@ il2x_bool il2x_gc_thread_attach(void)
 	if (thread == 0) return 0;
 	thread->state = IL2X_GC_STATE_RUNNING;
 #if defined(IL2X_GC_STRESS)
+#if defined(IL2X_THREADS)
+	thread->native_id = il2x_gc_native_thread_id();
+#endif
 	il2x_gc_diag_stack_bounds(&thread->stack_lo, &thread->stack_hi);
 #endif
 	IL2X_GC_HEAP_LOCK();
@@ -1598,7 +1781,20 @@ void il2x_gc_blocking_enter(void)
 void il2x_gc_blocking_leave(void)
 {
 #if defined(IL2X_THREADS)
+	/*
+	 * BLOCKING counts as stopped for STW. Going BLOCKING→RUNNING after only observing
+	 * !stop_requested is a TOCTOU: the collector can set stop_requested, see this thread still
+	 * BLOCKING, and begin mark_roots while we flip to RUNNING and push/pop shadow frames. That
+	 * overwrites the C stack under the collector's frame walk (garbage count/slots → AV on an
+	 * unmapped page-aligned address inside the slots load). Stay "stopped" by moving to SAFEPOINT
+	 * first, wait out the collection, then RUNNING; cooperate covers a collection that starts in
+	 * the RUNNING window.
+	 */
 	if (il2x_gc_self == 0) return;
+	il2x_gc_self->state = IL2X_GC_STATE_SAFEPOINT;
+#if defined(IL2X_GC_STRESS)
+	il2x_gc_diag_park_capture(il2x_gc_self);
+#endif
 	while (il2x_gc_stop_requested)
 		il2x_gc_yield();
 	il2x_gc_self->state = IL2X_GC_STATE_RUNNING;
