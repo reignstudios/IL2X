@@ -66,7 +66,7 @@ Targets are emitted one after another. Options that follow a `--target` apply to
 | `--gc` | `portable` (`portablegc`), `boehm`, `none` | `portable` on desktop; `boehm` on hosted until PortableGC is validated there | Garbage collector. |
 | `--gc-stress` | flag | off | PortableGC: collect on every managed allocation (`IL2X_GC_STRESS`). |
 | `--gc-unsafe-per-thread` | flag | off | PortableGC: per-thread heaps without a global STW (unsafe). |
-| `--portable-gc-rooting` | `conservative`, `optimized` (`optimised`), `baseline` | `conservative` on native once that mode is green; until then `optimized` (shadow). Shadow-required platforms default to `optimized`/`baseline` only | PortableGC root mode. `conservative` = scan native stack + register spills, precise heap (native default; one recipe per arch). `optimized` / `baseline` = shadow-stack live-slot clearing vs spill-everything. Shadow is for platforms that cannot scan a native stack (e.g. asm.js); not the x64 native matrix once conservative is default. Precise stack maps are LLVM-only later, never C. |
+| `--portable-gc-rooting` | `conservative`, `optimized` (`optimised`), `baseline` | `conservative` where that platform’s default is conservative (once green); `optimized`/`baseline` on current shadow-stack platforms (WASM, asm.js — list may grow) | PortableGC root mode, selectable per platform. `conservative` = native stack + register spills, precise heap. `optimized` / `baseline` = shadow stack. Current shadow-stack platforms (at least for now): WASM and asm.js — only root mode tested there. Elsewhere: conservative once green (no shadow cells). Precise stack maps are LLVM-only later, never C. |
 | `--verify-gc-rooting` | flag | on (`true`) for shadow modes; **N/A / off** for `conservative` | PortableGC shadow mode: fail the build if a ref is held unrooted across a safepoint. Does not apply to conservative stack scan. |
 | `--no-verify-gc-rooting` | flag | — | Turn the shadow rooting verifier off. |
 | `--configuration` | `debug`, `release` | `release` | Build configuration. |
@@ -117,7 +117,7 @@ Each test is a console project under the tests directory. Project metadata can s
 | `--compiler` | same list as publish | every installed **desktop** compiler | Compilers to test. Hosted ones only when named. |
 | `--gc` | `portable`, `boehm`, `none` (list) | `portable` on desktop; `boehm` on hosted until PortableGC is validated there | GCs to test. |
 | `--gc-stress` | flag | off | PortableGC stress collects (compile-time). |
-| `--portable-gc-rooting` | `conservative`, `optimized`, `baseline` | native default `conservative` once green; else `optimized` (shadow) | See publish table. Conservative is the native stress matrix; shadow modes are for platforms that require a shadow stack. |
+| `--portable-gc-rooting` | `conservative`, `optimized`, `baseline` | per-platform default (see publish) | See publish table. Current shadow-stack platforms (may grow): WASM, asm.js. Others → conservative once green. |
 | `--verify-gc-rooting` / `--no-verify-gc-rooting` | flags | verifier on for shadow; N/A for conservative | Shadow rooting verifier only. |
 | `--layout` | `types`, `single` (list) | `types` | Output layouts to test. |
 | `--simd` | same as publish | `baseline` | SIMD permutations; ones this CPU cannot run are skipped at run time. |
