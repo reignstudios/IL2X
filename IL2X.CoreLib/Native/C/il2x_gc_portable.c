@@ -37,6 +37,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #if defined(IL2X_GC_CONSERVATIVE) || defined(IL2X_GC_STRESS)
 #include <setjmp.h>
 #define IL2X_GC_HAS_STACK_SCAN 1
@@ -51,6 +52,11 @@
 #endif
 #if defined(IL2X_GC_HAS_STACK_SCAN) && (defined(__linux__) || defined(__APPLE__)) && defined(IL2X_THREADS)
 #include <pthread.h>
+#endif
+#if defined(_WIN32)
+#if !defined(_WINDOWS_) && !defined(_WINDOWS_H)
+__declspec(dllimport) unsigned long __stdcall GetTickCount(void);
+#endif
 #endif
 #if defined(IL2X_GC_CONSERVATIVE)
 /* Trailing pad so one-past-end payload pointers still hit the page directory (Boehm-style).
@@ -226,6 +232,7 @@ volatile int il2x_gc_stop_requested;
 static size_t il2x_gc_explicit_floor; /* coalesce rapid GC.Collect under threads */
 static unsigned il2x_gc_stw_timeout_count; /* bug signal: should stay 0 with correct polls/blocking */
 static size_t il2x_gc_stw_backoff_until;  /* skip pressure collects until allocated reaches this */
+static unsigned long il2x_gc_collections_completed; /* completed full collections (always) */
 
 #if defined(IL2X_GC_STRESS)
 static il2x_gc_object* il2x_gc_quarantine;
@@ -234,6 +241,11 @@ static unsigned long il2x_gc_collect_serial;
 static unsigned long il2x_gc_quarantine_count;
 static unsigned long il2x_gc_missing_root_reports;
 static unsigned il2x_gc_poison_fault_reports; /* cap AV stories printed */
+static unsigned long il2x_gc_stress_last_progress_ms;
+static unsigned long il2x_gc_stress_collect_begin_ms;
+#ifndef IL2X_GC_STRESS_HANG_MS
+#define IL2X_GC_STRESS_HANG_MS 120000ul
+#endif
 #endif
 #if defined(IL2X_GC_HAS_STACK_SCAN) && defined(_WIN32)
 /* Layout matches MEMORY_BASIC_INFORMATION; keep a private typedef so we never include windows.h. */
@@ -708,6 +720,8 @@ static void il2x_gc_park_capture(il2x_gc_thread* self)
 {
 	typedef void (*il2x_gc_park_sp_fn)(il2x_gc_thread*);
 	static volatile il2x_gc_park_sp_fn park_sp = il2x_gc_park_capture_sp;
+	/* Marker in the jmp_buf-owning frame; deeper SP must be strictly below this (downward stacks). */
+	volatile char jmp_frame_local;
 	if (self == 0) return;
 	if (self->stack_lo == 0 || self->stack_hi == 0)
 		il2x_gc_stack_bounds(&self->stack_lo, &self->stack_hi);
@@ -715,16 +729,34 @@ static void il2x_gc_park_capture(il2x_gc_thread* self)
 	(void)setjmp(self->parked_jmp);
 #if defined(IL2X_GC_SHALLOW_PARK_SP)
 	/*
-	 * Negative control: take SP in this frame after setjmp (above callee-saved spill slots
-	 * that a deeper probe would cover). GcConservativeHazards test 1 should fail under this.
+	 * Negative control: record SP in this same frame (not deeper). The deeper-than-jmp_buf
+	 * assert below must fail — proves hazard 1 is not held up by luck.
 	 */
-	{
-		volatile char shallow;
-		self->parked_sp = (void*)&shallow;
-	}
+	self->parked_sp = (void*)&jmp_frame_local;
 #else
 	(*park_sp)(self);
 #endif
+#if defined(IL2X_GC_CONSERVATIVE)
+	/*
+	 * Hazard 1 direct check: scan start must be strictly deeper than the frame that owns jmp_buf.
+	 * IL2X_GC_SHALLOW_PARK_SP uses the same local so this equality fails the assert on purpose.
+	 */
+	if (!((size_t)self->parked_sp < (size_t)(void*)&jmp_frame_local))
+	{
+		fprintf(stderr,
+			"PortableGC selfcheck: parked_sp %p not deeper than jmp_buf frame local %p%s\n",
+			self->parked_sp, (void*)&jmp_frame_local,
+#if defined(IL2X_GC_SHALLOW_PARK_SP)
+			" (IL2X_GC_SHALLOW_PARK_SP)"
+#else
+			""
+#endif
+		);
+		fflush(stderr);
+		abort();
+	}
+#endif
+	(void)jmp_frame_local;
 #if defined(IL2X_GC_STRESS)
 	il2x_gc_diag_capture_frames(self->parked_frames, &self->parked_frame_count, IL2X_GC_DIAG_FRAMES, 1u);
 #endif
@@ -1817,6 +1849,135 @@ static void il2x_gc_sweep(void)
 		il2x_gc_page_add(live);
 }
 
+static unsigned long il2x_gc_now_ms(void)
+{
+#if defined(_WIN32)
+	return (unsigned long)GetTickCount();
+#else
+	return (unsigned long)time(0) * 1000ul;
+#endif
+}
+
+#if defined(IL2X_GC_STRESS)
+static void il2x_gc_stress_dump_threads(const char* why)
+{
+	il2x_gc_thread* stuck;
+	fprintf(stderr, "PortableGC hang dump: %s collect=%lu alloc=%lu quarantine=%lu\n",
+		why != 0 ? why : "?",
+		(unsigned long)il2x_gc_collect_serial,
+		(unsigned long)il2x_gc_alloc_serial,
+		(unsigned long)il2x_gc_quarantine_count);
+	for (stuck = il2x_gc_threads; stuck != 0; stuck = stuck->next)
+	{
+		fprintf(stderr, "  tid=%lu state=%s shadow=%p parked_sp=%p blocking_depth=%u%s\n",
+			(unsigned long)stuck->native_id,
+			il2x_gc_diag_state_name(stuck->state),
+			(void*)stuck->shadow,
+			stuck->parked_sp,
+			(unsigned)stuck->blocking_depth,
+			stuck == il2x_gc_self ? " (collector)" : "");
+#if defined(IL2X_GC_HAS_STACK_SCAN)
+		if (stuck->parked_frame_count != 0)
+		{
+			unsigned i;
+			fprintf(stderr, "    parked frames:");
+			for (i = 0; i < stuck->parked_frame_count && i < IL2X_GC_DIAG_FRAMES; ++i)
+				fprintf(stderr, " %p", stuck->parked_frames[i]);
+			fprintf(stderr, "\n");
+		}
+#endif
+	}
+	fflush(stderr);
+}
+
+static void il2x_gc_stress_progress(const char* where)
+{
+	unsigned long now = il2x_gc_now_ms();
+	if (il2x_gc_collect_serial == 1ul
+		|| (il2x_gc_collect_serial % 1000ul) == 0ul
+		|| (now - il2x_gc_stress_last_progress_ms) >= 5000ul)
+	{
+		fprintf(stderr,
+			"PortableGC stress progress: collect=%lu alloc=%lu quarantine=%lu where=%s elapsed_ms=%lu\n",
+			(unsigned long)il2x_gc_collect_serial,
+			(unsigned long)il2x_gc_alloc_serial,
+			(unsigned long)il2x_gc_quarantine_count,
+			where != 0 ? where : "?",
+			now);
+		fflush(stderr);
+		il2x_gc_stress_last_progress_ms = now;
+	}
+}
+
+static void il2x_gc_stress_check_hang(const char* where)
+{
+	unsigned long now = il2x_gc_now_ms();
+	if (il2x_gc_stress_collect_begin_ms == 0ul) return;
+	if ((now - il2x_gc_stress_collect_begin_ms) < IL2X_GC_STRESS_HANG_MS) return;
+	il2x_gc_stress_dump_threads(where);
+	fprintf(stderr, "PortableGC: single collection exceeded %lu ms — treating as hang\n",
+		(unsigned long)IL2X_GC_STRESS_HANG_MS);
+	fflush(stderr);
+	abort();
+}
+#endif
+
+#if defined(IL2X_GC_CONSERVATIVE)
+/*
+ * Direct hazard checks that cannot pass by stale stack luck:
+ *  2) page lookup on payload+size (one past end) must resolve the object (fails under NEG_NO_PAD).
+ *  1) park_capture deeper-SP assert (fails under SHALLOW_PARK_SP).
+ */
+static void il2x_gc_selfcheck_hazards(void)
+{
+	static const size_t sizes[] = { 1u, 7u, 8u, 15u, 16u, 64u, 128u, 4096u };
+	size_t i;
+	for (i = 0; i < sizeof(sizes) / sizeof(sizes[0]); ++i)
+	{
+		void* payload = il2x_gc_alloc_atomic(sizes[i]);
+		il2x_gc_object* object;
+		void* one_past;
+		il2x_gc_object* found;
+		if (payload == 0)
+		{
+			fprintf(stderr, "PortableGC selfcheck: alloc_atomic(%zu) failed\n", sizes[i]);
+			fflush(stderr);
+			abort();
+		}
+		object = (il2x_gc_object*)((il2x_u8*)payload - sizeof(il2x_gc_object));
+		one_past = (il2x_u8*)payload + sizes[i];
+		found = il2x_gc_find_object(one_past);
+#if defined(IL2X_GC_NEG_NO_PAD)
+		if (found == object)
+		{
+			fprintf(stderr,
+				"PortableGC selfcheck: NEG_NO_PAD still maps one-past-end size=%zu (control broken)\n",
+				sizes[i]);
+			fflush(stderr);
+			abort();
+		}
+		fprintf(stderr,
+			"PortableGC selfcheck: NEG_NO_PAD correctly misses one-past-end size=%zu (forced failure)\n",
+			sizes[i]);
+		fflush(stderr);
+		abort();
+#else
+		if (found != object)
+		{
+			fprintf(stderr,
+				"PortableGC selfcheck: pad lookup missed one-past-end size=%zu payload=%p end=%p\n",
+				sizes[i], payload, one_past);
+			fflush(stderr);
+			abort();
+		}
+#endif
+	}
+#if defined(IL2X_GC_HAS_STACK_SCAN)
+	if (il2x_gc_self != 0) il2x_gc_park_capture(il2x_gc_self);
+#endif
+}
+#endif
+
 static void il2x_gc_collect_world(void)
 {
 	il2x_gc_object* object;
@@ -1903,8 +2064,11 @@ static void il2x_gc_collect_world(void)
 
 	IL2X_GC_HEAP_LOCK();
 
+	il2x_gc_collections_completed += 1u;
 #if defined(IL2X_GC_STRESS)
-	il2x_gc_collect_serial += 1u;
+	il2x_gc_collect_serial = il2x_gc_collections_completed;
+	il2x_gc_stress_collect_begin_ms = il2x_gc_now_ms();
+	il2x_gc_stress_progress("collect_begin");
 #endif
 	{
 		size_t walked = 0;
@@ -1913,6 +2077,7 @@ static void il2x_gc_collect_world(void)
 			object->flags &= ~IL2X_GC_MARK;
 #if defined(IL2X_GC_STRESS)
 			object->hint_stack_slot = 0;
+			if ((walked & 0xFFFFu) == 0u) il2x_gc_stress_check_hang("clear_marks");
 #endif
 			if (++walked > 100000000) break; /* corrupt next_all cycle guard */
 		}
@@ -1988,6 +2153,9 @@ static void il2x_gc_collect_world(void)
 	 */
 	il2x_gc_diag_conservative_report();
 #endif
+#if defined(IL2X_GC_STRESS)
+	il2x_gc_stress_check_hang("before_sweep");
+#endif
 	il2x_gc_sweep();
 
 	if (il2x_gc_allocated * 2 > il2x_gc_threshold)
@@ -2000,6 +2168,11 @@ static void il2x_gc_collect_world(void)
 	il2x_gc_stw_owner = 0;
 	il2x_gc_stw_backoff_until = 0; /* a completed collect clears timeout backoff */
 	IL2X_GC_HEAP_UNLOCK();
+
+#if defined(IL2X_GC_STRESS)
+	il2x_gc_stress_progress("collect_end");
+	il2x_gc_stress_collect_begin_ms = 0;
+#endif
 
 #if defined(IL2X_THREADS)
 	il2x_gc_stop_requested = 0;
@@ -2097,6 +2270,10 @@ void il2x_gc_init(void)
 	il2x_gc_thread_attach();
 #if defined(IL2X_GC_STRESS)
 	il2x_gc_diag_install_fault_handler();
+	il2x_gc_stress_last_progress_ms = il2x_gc_now_ms();
+#endif
+#if defined(IL2X_GC_CONSERVATIVE)
+	il2x_gc_selfcheck_hazards();
 #endif
 }
 
@@ -2109,17 +2286,16 @@ void il2x_gc_shutdown(void)
 			il2x_gc_stw_timeout_count);
 		fflush(stderr);
 	}
-	fprintf(stderr, "PortableGC: retain high-water=%u\n", il2x_gc_retain_high_water);
+	fprintf(stderr, "PortableGC: collections=%lu retain high-water=%u\n",
+		(unsigned long)il2x_gc_collections_completed, il2x_gc_retain_high_water);
 	fflush(stderr);
 #if defined(IL2X_GC_STRESS)
-	if (il2x_gc_missing_root_reports != 0 || il2x_gc_quarantine_count != 0)
-	{
-		fprintf(stderr,
-			"PortableGC stress diag: missing-root reports=%lu quarantined blocks=%lu allocs=%lu retain-high-water=%u\n",
-			il2x_gc_missing_root_reports, il2x_gc_quarantine_count, il2x_gc_alloc_serial,
-			il2x_gc_retain_high_water);
-		fflush(stderr);
-	}
+	fprintf(stderr,
+		"PortableGC stress diag: collections=%lu missing-root reports=%lu quarantined blocks=%lu allocs=%lu retain-high-water=%u\n",
+		(unsigned long)il2x_gc_collections_completed,
+		il2x_gc_missing_root_reports, il2x_gc_quarantine_count, il2x_gc_alloc_serial,
+		il2x_gc_retain_high_water);
+	fflush(stderr);
 #endif
 }
 
@@ -2187,6 +2363,20 @@ size_t il2x_gc_heap_size(void)
 	size = il2x_gc_allocated;
 	IL2X_GC_HEAP_UNLOCK();
 	return size;
+}
+
+unsigned long il2x_gc_collection_count(void)
+{
+	return il2x_gc_collections_completed;
+}
+
+int il2x_gc_stress_active(void)
+{
+#if defined(IL2X_GC_STRESS)
+	return 1;
+#else
+	return 0;
+#endif
 }
 
 il2x_bool il2x_gc_thread_attach(void)

@@ -49,6 +49,12 @@ void il2x_gc_collect(void);
 /* Bytes currently reserved for the managed heap. */
 size_t il2x_gc_heap_size(void);
 
+/* Number of full collections completed since process start (PortableGC; 0 on other backends). */
+unsigned long il2x_gc_collection_count(void);
+
+/* 1 when this binary was built with IL2X_GC_STRESS (PortableGC); else 0. */
+int il2x_gc_stress_active(void);
+
 /*
  * Threads. The thread that calls il2x_gc_init is known to the collector. Every other thread calls
  * il2x_gc_thread_attach before it touches managed memory, so the collector can find the references on its

@@ -108,6 +108,16 @@ void il2x_gc_collect(void)
 	GC_gcollect();
 }
 
+unsigned long il2x_gc_collection_count(void)
+{
+	return 0;
+}
+
+int il2x_gc_stress_active(void)
+{
+	return 0;
+}
+
 size_t il2x_gc_heap_size(void)
 {
 	return GC_get_heap_size();

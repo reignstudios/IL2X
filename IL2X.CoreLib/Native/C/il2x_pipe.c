@@ -643,28 +643,36 @@ il2x_bool il2x_pipe_is_connected(il2x_pipe* pipe)
 il2x_i32 il2x_pipe_read(il2x_pipe* pipe, void* buffer, il2x_i32 count)
 {
 	ssize_t readCount;
+	volatile void* keep = buffer;
 
 	if (pipe == 0 || pipe->fd < 0 || !pipe->connected || buffer == 0 || count < 0) return -1;
 	if (count == 0) return 0;
 
-	readCount = read(pipe->fd, buffer, (size_t)count);
+	il2x_gc_set_blocking_root((void*)keep);
+	il2x_gc_blocking_enter();
+	readCount = read(pipe->fd, (void*)keep, (size_t)count);
 	if (readCount < 0)
 	{
-		if (errno == EINTR) return il2x_pipe_read(pipe, buffer, count);
-		if (errno == EPIPE || errno == ECONNRESET || errno == ENOTCONN)
+		int err = errno;
+		il2x_gc_blocking_leave();
+		(void)keep;
+		if (err == EINTR) return il2x_pipe_read(pipe, buffer, count);
+		if (err == EPIPE || err == ECONNRESET || err == ENOTCONN)
 		{
 			pipe->connected = 0;
 			return 0;
 		}
 		return -1;
 	}
+	il2x_gc_blocking_leave();
+	(void)keep;
 	if (readCount == 0) pipe->connected = 0;
 	return (il2x_i32)readCount;
 }
 
 il2x_bool il2x_pipe_write(il2x_pipe* pipe, const void* buffer, il2x_i32 count)
 {
-	const unsigned char* bytes;
+	volatile const unsigned char* bytes;
 	il2x_i32 total;
 
 	if (pipe == 0 || pipe->fd < 0 || !pipe->connected || (buffer == 0 && count != 0) || count < 0) return 0;
@@ -674,16 +682,23 @@ il2x_bool il2x_pipe_write(il2x_pipe* pipe, const void* buffer, il2x_i32 count)
 	total = 0;
 	while (total < count)
 	{
-		ssize_t written = write(pipe->fd, bytes + total, (size_t)(count - total));
+		ssize_t written;
+		il2x_gc_set_blocking_root((void*)bytes);
+		il2x_gc_blocking_enter();
+		written = write(pipe->fd, (const void*)(bytes + total), (size_t)(count - total));
 		if (written < 0)
 		{
-			if (errno == EINTR) continue;
-			if (errno == EPIPE || errno == ECONNRESET || errno == ENOTCONN) pipe->connected = 0;
+			int err = errno;
+			il2x_gc_blocking_leave();
+			if (err == EINTR) continue;
+			if (err == EPIPE || err == ECONNRESET || err == ENOTCONN) pipe->connected = 0;
 			return 0;
 		}
+		il2x_gc_blocking_leave();
 		if (written == 0) return 0;
 		total += (il2x_i32)written;
 	}
+	(void)bytes;
 	return 1;
 }
 

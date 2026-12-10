@@ -62,8 +62,13 @@ internal static class TestCommand
 		public string? ExpectedOutputFor(SimdDescription simd) => ExpectedOutputFor(simd, compiler: null);
 
 		/// <summary>Hosted compilers may have ExpectedOutput.wasm.txt / .hosted.txt / .unix.txt before the desktop file.</summary>
-		public string? ExpectedOutputFor(SimdDescription simd, CCompiler? compiler, bool singleFile = false)
+		public string? ExpectedOutputFor(SimdDescription simd, CCompiler? compiler, bool singleFile = false, bool gcStress = false)
 		{
+			if (gcStress)
+			{
+				string stressPath = Path.Combine(ProjectDirectory, "ExpectedOutput.stress.txt");
+				if (File.Exists(stressPath)) return Normalize(File.ReadAllText(stressPath));
+			}
 			if (compiler is CCompiler hosted && HostedPlatform.IsHosted(hosted))
 			{
 				foreach (string suffix in HostedPlatform.ExpectedOutputSuffixes(hosted, singleFile))
@@ -329,7 +334,7 @@ internal static class TestCommand
 					if (executables.TryGetValue(toolchain, out string? executable))
 					{
 						var expectedSimd = hostedRun ? SimdDescription.None : (variant.Simd ?? target.DefaultSimd);
-						failure = RunTest(test, compiler, executable, test.ExpectedOutputFor(expectedSimd, compiler, variant.SingleFile), timeoutSeconds);
+						failure = RunTest(test, compiler, executable, test.ExpectedOutputFor(expectedSimd, compiler, variant.SingleFile, options.GcStress), timeoutSeconds);
 					}
 					else
 					{
