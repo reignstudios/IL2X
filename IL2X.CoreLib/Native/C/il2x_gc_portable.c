@@ -2314,19 +2314,17 @@ void il2x_gc_stress_wait_for_stw(void)
 #if defined(IL2X_GC_STRESS_ATTACH_RACE_HOOK) && defined(IL2X_THREADS)
 	/*
 	 * Proof only: wait for stop_requested so attach joins mid-STW.
-	 * OLD: keep waiting (parent GcThreadAttachStress allocates through join) so the
-	 *       SAFEPOINT attach path fires nearly every run.
-	 * NEW: same wait; cooperate then parks until !stop (must PASS).
+	 * Skip when no thread is registered yet — init attach cannot be mid-STW, and a
+	 * long spin here hangs process startup (nothing can collect before attach returns).
+	 * Bound the wait so a miss between collections cannot stall workers forever;
+	 * OLD still trips when it does land SAFEPOINT (attach_race_old → mutator-while-stopped).
 	 */
 	unsigned spins = 0;
+	if (il2x_gc_threads == 0) return;
 	while (!il2x_gc_stop_requested)
 	{
 		il2x_gc_yield();
-#if defined(IL2X_GC_STRESS_ATTACH_RACE_OLD)
-		if (++spins == 200000000u) return; /* safety only */
-#else
-		if (++spins == 2000000u) return;
-#endif
+		if (++spins == 5000000u) return;
 	}
 #endif
 }
