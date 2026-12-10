@@ -146,6 +146,8 @@ typedef struct il2x_gc_thread
 	unsigned retain_capacity;
 	void* thrown; /* in-flight exception across longjmp until the catch publishes it */
 	volatile il2x_u32 state;
+	/* Nesting depth for blocking_enter/leave — state alone is a flag and cannot nest safely. */
+	unsigned blocking_depth;
 	struct il2x_gc_thread* next;
 #if defined(IL2X_GC_STRESS)
 	unsigned long native_id;         /* OS thread id at attach (GetCurrentThreadId / gettid) */
@@ -647,6 +649,43 @@ static const char* il2x_gc_diag_state_name(il2x_u32 state)
 	if (state == IL2X_GC_STATE_BLOCKING) return "BLOCKING";
 	return "?";
 }
+
+#if defined(IL2X_GC_STRESS)
+/*
+ * Deterministic detector: shadow/retain mutations are legal only while RUNNING.
+ * A thread counted as SAFEPOINT/BLOCKING that still pushes/pops/publishes is the
+ * null-slots / stale-frame class of STW bug (mutator-during-mark), independent of timing.
+ */
+static void il2x_gc_diag_require_running(const char* site)
+{
+	il2x_gc_thread* self = il2x_gc_self;
+	il2x_u32 state;
+	void* frames[IL2X_GC_DIAG_FRAMES];
+	unsigned frame_count = 0;
+	if (self == 0) return;
+	state = self->state;
+	if (state == IL2X_GC_STATE_RUNNING) return;
+	fprintf(stderr,
+		"PortableGC mutator-while-stopped: site=%s tid=%lu state=%s (%u) blocking_depth=%u "
+		"shadow=%p stop=%d collecting=%d\n",
+		site != 0 ? site : "?",
+		self->native_id,
+		il2x_gc_diag_state_name(state),
+		(unsigned)state,
+		self->blocking_depth,
+		(void*)self->shadow,
+		il2x_gc_stop_requested ? 1 : 0,
+		il2x_gc_collecting ? 1 : 0);
+	il2x_gc_diag_capture_frames(frames, &frame_count, IL2X_GC_DIAG_FRAMES, 1u);
+	if (frame_count != 0)
+	{
+		fprintf(stderr, "  abort frames:\n");
+		il2x_gc_diag_print_frames((const void* const*)frames, frame_count);
+	}
+	fflush(stderr);
+	abort();
+}
+#endif
 
 /*
  * Extra missing-root context (IL2X_GC_STRESS only): return-looking words near the stack slot so the
@@ -1236,6 +1275,11 @@ static void il2x_gc_mark_roots(void)
 	{
 		il2x_gc_frame* frame;
 		unsigned r;
+#if defined(IL2X_GC_STRESS)
+		il2x_gc_frame* snap_shadow = thread->shadow;
+		il2x_u32 snap_state = thread->state;
+		unsigned snap_blocking_depth = thread->blocking_depth;
+#endif
 		il2x_gc_mark_pointer(thread->retained);
 		il2x_gc_mark_pointer(thread->thrown);
 		for (r = 0; r != thread->retain_count; ++r)
@@ -1271,10 +1315,29 @@ static void il2x_gc_mark_roots(void)
 					collector_id = il2x_gc_native_thread_id();
 #endif
 					/*
-					 * HttpServer stress AVs faulted on this slots load at a page-aligned unmapped
-					 * address — stale/corrupt frame metadata under a concurrent mutator, not a
-					 * poison payload byte. Probe so the story names the thread/frame.
+					 * Barrier-loop AVs: null frame->slots with nonzero count (fault at NULL+i*8).
+					 * Older loops: page-aligned unmapped slots. Both are corrupt/stale frame
+					 * metadata under a concurrent mutator (or a stopped thread still mutating).
 					 */
+					if (frame->count != 0 && frame->slots == 0)
+					{
+						fprintf(stderr,
+							"PortableGC mark-null-slots: collector_tid=%lu owning_tid=%lu state=%s "
+							"frame=%p count=%u slots=NULL typed_count=%u prev=%p next=%p shadow=%p "
+							"blocking_depth=%u\n",
+							collector_id,
+							thread->native_id,
+							il2x_gc_diag_state_name(thread->state),
+							(void*)frame,
+							(unsigned)frame->count,
+							(unsigned)frame->typed_count,
+							(void*)previous,
+							(void*)toward_top,
+							(void*)thread->shadow,
+							thread->blocking_depth);
+						fflush(stderr);
+						abort();
+					}
 					if (frame->count != 0 && frame->slots != 0)
 					{
 						void* first = &frame->slots[0];
@@ -1365,6 +1428,26 @@ static void il2x_gc_mark_roots(void)
 				}
 			}
 		}
+#if defined(IL2X_GC_STRESS)
+		/* Mirror of mutator-while-stopped: frame top / state must not move under the walk. */
+		if (thread->shadow != snap_shadow
+			|| thread->state != snap_state
+			|| thread->blocking_depth != snap_blocking_depth)
+		{
+			fprintf(stderr,
+				"PortableGC mark-roots-mutated: tid=%lu state_before=%s state_after=%s "
+				"shadow_before=%p shadow_after=%p blocking_depth_before=%u after=%u\n",
+				thread->native_id,
+				il2x_gc_diag_state_name(snap_state),
+				il2x_gc_diag_state_name(thread->state),
+				(void*)snap_shadow,
+				(void*)thread->shadow,
+				snap_blocking_depth,
+				thread->blocking_depth);
+			fflush(stderr);
+			abort();
+		}
+#endif
 	}
 
 	for (range = il2x_gc_roots; range != 0; range = range->next)
@@ -1398,6 +1481,11 @@ static void il2x_gc_retain_push(il2x_gc_thread* self, void* value)
 {
 	unsigned i;
 	if (self == 0 || value == 0) return;
+#if defined(IL2X_GC_STRESS)
+	/* alloc_common calls this directly while holding the heap lock — must still be RUNNING. */
+	if (self->state != IL2X_GC_STATE_RUNNING)
+		il2x_gc_diag_require_running("retain_push");
+#endif
 	self->retained = value;
 	for (i = 0; i != self->retain_count; ++i)
 	{
@@ -1439,12 +1527,18 @@ IL2X_GC_NOINLINE
 void il2x_gc_retain(void* value)
 {
 	if (il2x_gc_self == 0) il2x_gc_thread_attach();
+#if defined(IL2X_GC_STRESS)
+	il2x_gc_diag_require_running("retain");
+#endif
 	il2x_gc_retain_push(il2x_gc_self, value);
 }
 
 void il2x_gc_set_thrown(void* exception)
 {
 	if (il2x_gc_self == 0) il2x_gc_thread_attach();
+#if defined(IL2X_GC_STRESS)
+	il2x_gc_diag_require_running("set_thrown");
+#endif
 	if (il2x_gc_self != 0) il2x_gc_self->thrown = exception;
 }
 
@@ -1765,6 +1859,9 @@ static void* il2x_gc_alloc_common(size_t size, il2x_u32 kind, const il2x_u32* re
 IL2X_GC_NOINLINE
 void il2x_gc_publish(void** local, void** slot, void* value)
 {
+#if defined(IL2X_GC_STRESS)
+	il2x_gc_diag_require_running("publish");
+#endif
 	/* Install the shadow root before cooperating — value must be rooted at the safepoint. */
 	if (slot != 0) IL2X_GC_STORE_PTR(slot, value);
 	if (local != 0) IL2X_GC_STORE_PTR(local, value);
@@ -1943,6 +2040,24 @@ void* il2x_gc_shadow_checkpoint(void)
 void il2x_gc_unwind_shadow(void* checkpoint)
 {
 	if (il2x_gc_self == 0) return;
+#if defined(IL2X_GC_STRESS)
+	/*
+	 * longjmp must not skip blocking_leave: a thread left BLOCKING while managed code resumes
+	 * is counted stopped and free to mutate frames under mark. Force RUNNING restore first.
+	 */
+	il2x_gc_diag_require_running("unwind_shadow");
+	if (il2x_gc_self->blocking_depth != 0)
+	{
+		fprintf(stderr,
+			"PortableGC unwind-while-blocking: tid=%lu blocking_depth=%u shadow=%p checkpoint=%p\n",
+			il2x_gc_self->native_id,
+			il2x_gc_self->blocking_depth,
+			(void*)il2x_gc_self->shadow,
+			checkpoint);
+		fflush(stderr);
+		abort();
+	}
+#endif
 	il2x_gc_self->shadow = (il2x_gc_frame*)checkpoint;
 	/* Same bound as statement-end reset: drop retains from frames longjmp skipped. */
 	if (il2x_gc_self->shadow != 0) il2x_gc_retain_reset(il2x_gc_self->shadow);
@@ -1958,11 +2073,19 @@ void il2x_gc_blocking_enter(void)
 #if defined(IL2X_THREADS)
 	if (il2x_gc_self != 0)
 	{
-		/* Frame top already published while RUNNING; barrier then BLOCKING so mark sees it. */
-		il2x_gc_set_blocking(il2x_gc_self);
+		/*
+		 * Depth-counted: state is a flag, so a nested enter/leave pair must not flip the outer
+		 * region back to RUNNING while an outer OS wait is still in progress.
+		 */
+		il2x_gc_self->blocking_depth += 1u;
+		if (il2x_gc_self->blocking_depth == 1u)
+		{
+			/* Frame top already published while RUNNING; barrier then BLOCKING so mark sees it. */
+			il2x_gc_set_blocking(il2x_gc_self);
 #if defined(IL2X_GC_STRESS)
-		il2x_gc_diag_park_capture(il2x_gc_self);
+			il2x_gc_diag_park_capture(il2x_gc_self);
 #endif
+		}
 	}
 #endif
 }
@@ -1971,6 +2094,19 @@ void il2x_gc_blocking_leave(void)
 {
 #if defined(IL2X_THREADS)
 	if (il2x_gc_self == 0) return;
+	if (il2x_gc_self->blocking_depth == 0)
+	{
+#if defined(IL2X_GC_STRESS)
+		fprintf(stderr, "PortableGC blocking_leave underflow: tid=%lu state=%s\n",
+			il2x_gc_self->native_id, il2x_gc_diag_state_name(il2x_gc_self->state));
+		fflush(stderr);
+		abort();
+#else
+		return;
+#endif
+	}
+	il2x_gc_self->blocking_depth -= 1u;
+	if (il2x_gc_self->blocking_depth != 0u) return; /* still inside an outer blocking region */
 #if defined(IL2X_GC_STRESS_LEAVE_RACE_OLD)
 	/*
 	 * Intentionally broken leave (proof only): wait for !stop while BLOCKING, sleep in that
@@ -2015,14 +2151,12 @@ int il2x_gc_mutex_block_enter(void)
 	/*
 	 * Poll first so we are not RUNNING through a STW, then count the OS wait as BLOCKING.
 	 * Only RUNNING mutators enter: SAFEPOINT is the collector; BLOCKING is already stopped.
+	 * Use blocking_enter so nesting depth stays consistent with blocking_leave.
 	 */
 	if (il2x_gc_self == 0 || il2x_gc_self->state != IL2X_GC_STATE_RUNNING) return 0;
 	il2x_gc_cooperate();
 	if (il2x_gc_self->state != IL2X_GC_STATE_RUNNING) return 0;
-	il2x_gc_set_blocking(il2x_gc_self);
-#if defined(IL2X_GC_STRESS)
-	il2x_gc_diag_park_capture(il2x_gc_self);
-#endif
+	il2x_gc_blocking_enter();
 	return 1;
 #else
 	return 0;
@@ -2055,6 +2189,9 @@ IL2X_GC_NOINLINE
 void il2x_gc_retain_reset(il2x_gc_frame* frame)
 {
 	if (il2x_gc_self == 0 || frame == 0) return;
+#if defined(IL2X_GC_STRESS)
+	il2x_gc_diag_require_running("retain_reset");
+#endif
 	if (il2x_gc_self->retain_count > frame->retain_base)
 		il2x_gc_retain_set_count(il2x_gc_self, frame->retain_base);
 	if (il2x_gc_self->retain_count == 0) il2x_gc_self->retained = 0;
@@ -2073,6 +2210,9 @@ void il2x_gc_frame_push(il2x_gc_frame* frame)
 	 * after slot install is the defined safepoint with roots present.
 	 */
 	if (il2x_gc_self == 0) il2x_gc_thread_attach();
+#if defined(IL2X_GC_STRESS)
+	il2x_gc_diag_require_running("frame_push");
+#endif
 	frame->previous = il2x_gc_self->shadow;
 	frame->retain_base = il2x_gc_self->retain_count;
 	il2x_gc_self->shadow = frame;
@@ -2082,6 +2222,9 @@ IL2X_GC_NOINLINE
 void il2x_gc_frame_pop(il2x_gc_frame* frame)
 {
 	if (il2x_gc_self == 0) return;
+#if defined(IL2X_GC_STRESS)
+	il2x_gc_diag_require_running("frame_pop");
+#endif
 	/* Cooperate while this frame is still linked so its slots are scanned. */
 	il2x_gc_cooperate();
 	if (il2x_gc_self->shadow == frame) il2x_gc_self->shadow = frame->previous;
