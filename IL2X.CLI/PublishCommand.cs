@@ -56,7 +56,7 @@ internal static class PublishCommand
 		                               boehm on hosted until PortableGC is validated there).
 		  --gc-stress                  PortableGC: collect on every managed allocation (compile-time).
 		  --gc-unsafe-per-thread       PortableGC: per-thread heaps without a global STW (unsafe).
-		  --portable-gc-rooting <mode> PortableGC: baseline (default; spill every ref to a slot) or optimized.
+		  --portable-gc-rooting <mode> PortableGC: optimized (default; live-slot clearing) or baseline.
 		  --verify-gc-rooting          PortableGC: fail the build if a ref is held unrooted across a safepoint (default on for baseline).
 		  --no-verify-gc-rooting       Disable the PortableGC rooting verifier.
 		  --configuration <cfg>        debug or release (default: release).
