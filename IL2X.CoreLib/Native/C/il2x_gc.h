@@ -93,4 +93,10 @@ void il2x_gc_mutex_block_leave(int entered);
 /* Managed safepoint poll (loop back-edges / calls). Other backends no-op. */
 void il2x_gc_safepoint(void);
 
+/*
+ * Stress-only (IL2X_GC_STRESS_ATTACH_RACE*): wait until stop_requested so a new thread's
+ * attach lands mid-STW. No-op in normal builds.
+ */
+void il2x_gc_stress_wait_for_stw(void);
+
 #endif

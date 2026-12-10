@@ -147,6 +147,7 @@ void il2x_gc_thread_detach(void)
 void il2x_gc_suspend(void) { }
 void il2x_gc_resume(void) { }
 void* il2x_gc_shadow_checkpoint(void) { return 0; }
+void il2x_gc_stress_wait_for_stw(void) { }
 void il2x_gc_unwind_shadow(void* checkpoint) { (void)checkpoint; }
 void il2x_gc_blocking_enter(void) { }
 void il2x_gc_blocking_leave(void) { }

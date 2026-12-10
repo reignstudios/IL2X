@@ -96,3 +96,4 @@ void il2x_gc_blocking_leave(void) { }
 int il2x_gc_mutex_block_enter(void) { return 0; }
 void il2x_gc_mutex_block_leave(int entered) { (void)entered; }
 void il2x_gc_safepoint(void) { }
+void il2x_gc_stress_wait_for_stw(void) { }

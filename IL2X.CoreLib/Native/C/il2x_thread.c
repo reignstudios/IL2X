@@ -34,6 +34,10 @@ static void il2x_thread_main(il2x_thread_start_info* info)
 	 * From here on the collector finds the references on the stack of this thread. This copy of the reference
 	 * to the Thread object is the one that keeps the object alive while the thread runs.
 	 */
+#if defined(IL2X_GC_STRESS_ATTACH_RACE) || defined(IL2X_GC_STRESS_ATTACH_RACE_OLD)
+	/* Proof hook: land attach during an in-flight STW (see il2x_gc_stress_wait_for_stw). */
+	il2x_gc_stress_wait_for_stw();
+#endif
 	il2x_bool attached = il2x_gc_thread_attach();
 	il2x_object* thread = info->thread;
 	void (*run)(il2x_object*) = info->run;

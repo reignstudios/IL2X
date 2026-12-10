@@ -25,9 +25,9 @@
  *
  * STW attach/cooperate race proof hooks (off by default; IL2X_EXTRA_CFLAGS, requires STRESS):
  *   -DIL2X_GC_STRESS_ATTACH_RACE_OLD — restore cooperate early-return on (collecting && SAFEPOINT)
- *     (any parked thread, not only the STW owner) and sleep before mark so CreateThread→attach
- *     mid-mark hits mutator-while-stopped at frame_push nearly every run.
- *   -DIL2X_GC_STRESS_ATTACH_RACE — same pre-mark sleep with identity-keyed STW-owner skip only.
+ *     (any parked thread, not only the STW owner). il2x_thread_main waits for stop_requested
+ *     before attach so new threads join mid-STW; Thread_Run→frame_push hits mutator-while-stopped.
+ *   -DIL2X_GC_STRESS_ATTACH_RACE — same wait-for-STW with identity-keyed STW-owner skip only.
  */
 #include "il2x_gc_portable.h"
 #include "il2x_runtime.h"
@@ -103,9 +103,6 @@
 #error IL2X_GC_STRESS_ATTACH_RACE* requires IL2X_GC_STRESS (--gc-stress)
 #endif
 #define IL2X_GC_STRESS_ATTACH_RACE_HOOK 1
-#ifndef IL2X_GC_STRESS_ATTACH_RACE_MS
-#define IL2X_GC_STRESS_ATTACH_RACE_MS 20u
-#endif
 #endif
 
 typedef struct il2x_gc_object
@@ -256,18 +253,6 @@ static unsigned long il2x_gc_native_thread_id(void) { return (unsigned long)pthr
 static unsigned long il2x_gc_native_thread_id(void) { return 0; }
 #endif
 static void il2x_gc_yield(void) { sched_yield(); }
-#endif
-
-#if defined(IL2X_GC_STRESS_ATTACH_RACE_HOOK)
-/* Hold the collector after the world is stopped so CreateThread→attach can land mid-mark. */
-static void il2x_gc_stress_attach_race_pause(void)
-{
-#if defined(_WIN32)
-	Sleep((unsigned long)IL2X_GC_STRESS_ATTACH_RACE_MS);
-#else
-	usleep((unsigned int)IL2X_GC_STRESS_ATTACH_RACE_MS * 1000u);
-#endif
-}
 #endif
 
 #if defined(IL2X_GC_STRESS_LEAVE_RACE_HOOK)
@@ -1800,13 +1785,6 @@ static void il2x_gc_collect_world(void)
 	 */
 	il2x_gc_stress_leave_race_pause();
 #endif
-#if defined(IL2X_GC_STRESS_ATTACH_RACE_HOOK)
-	/*
-	 * Widen attach-during-mark: world stopped; sleep so a concurrent Thread.Start can
-	 * attach as SAFEPOINT and (under ATTACH_RACE_OLD) return from cooperate into Thread_Run.
-	 */
-	il2x_gc_stress_attach_race_pause();
-#endif
 #endif
 
 	IL2X_GC_HEAP_LOCK();
@@ -2317,6 +2295,22 @@ void il2x_gc_safepoint_slow(void)
 void il2x_gc_safepoint(void)
 {
 	il2x_gc_safepoint_slow();
+}
+
+void il2x_gc_stress_wait_for_stw(void)
+{
+#if defined(IL2X_GC_STRESS_ATTACH_RACE_HOOK) && defined(IL2X_THREADS)
+	/*
+	 * Proof only: park this OS thread until a collection publishes stop, then attach into it.
+	 * OLD cooperate early-return then runs Thread_Run mid-mark; NEW parks until !stop.
+	 */
+	unsigned spins = 0;
+	while (!il2x_gc_stop_requested)
+	{
+		il2x_gc_yield();
+		if (++spins == 200000000u) return;
+	}
+#endif
 }
 
 IL2X_GC_NOINLINE
