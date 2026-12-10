@@ -153,6 +153,9 @@ typedef struct il2x_gc_object
 #endif
 } il2x_gc_object;
 
+/* Round the header up so the managed payload is 8-byte aligned when malloc is (WASM i64 atomics). */
+#define IL2X_GC_OBJECT_SIZE ((sizeof(il2x_gc_object) + (size_t)7) & ~(size_t)7)
+
 typedef struct il2x_gc_page_ref
 {
 	il2x_gc_object* object;
@@ -516,7 +519,7 @@ static void il2x_gc_cooperate(void) { }
 
 static void* il2x_gc_payload(il2x_gc_object* object)
 {
-	return (void*)(object + 1);
+	return (void*)((il2x_u8*)object + IL2X_GC_OBJECT_SIZE);
 }
 
 #if defined(IL2X_GC_STRESS)
@@ -1249,7 +1252,7 @@ static void il2x_gc_page_add(il2x_gc_object* object)
 {
 	il2x_u8* start = (il2x_u8*)object;
 	/* Include trailing alloc pad so one-past-end payload pointers still resolve (conservative). */
-	il2x_u8* end = start + sizeof(il2x_gc_object) + object->size + IL2X_GC_ALLOC_PAD;
+	il2x_u8* end = start + IL2X_GC_OBJECT_SIZE + object->size + IL2X_GC_ALLOC_PAD;
 	il2x_u8* page;
 
 	for (page = (il2x_u8*)il2x_gc_page_key(start); page < end; page += IL2X_GC_PAGE_SIZE)
@@ -1947,7 +1950,7 @@ static void il2x_gc_selfcheck_hazards(void)
 			fflush(stderr);
 			abort();
 		}
-		object = (il2x_gc_object*)((il2x_u8*)payload - sizeof(il2x_gc_object));
+		object = (il2x_gc_object*)((il2x_u8*)payload - IL2X_GC_OBJECT_SIZE);
 		one_past = (il2x_u8*)payload + sizes[i];
 		found = il2x_gc_find_object(one_past);
 #if defined(IL2X_GC_NEG_NO_PAD)
@@ -2192,7 +2195,7 @@ static void* il2x_gc_alloc_common(size_t size, il2x_u32 kind, const il2x_u32* re
 #endif
 
 	if (size == 0) size = 1;
-	bytes = sizeof(il2x_gc_object) + size + IL2X_GC_ALLOC_PAD;
+	bytes = IL2X_GC_OBJECT_SIZE + size + IL2X_GC_ALLOC_PAD;
 
 	il2x_gc_cooperate();
 
