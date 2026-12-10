@@ -150,13 +150,11 @@ internal sealed partial class GnuToolchain : CToolchain
 		string? extraCFlags = Environment.GetEnvironmentVariable("IL2X_EXTRA_CFLAGS");
 		if (!string.IsNullOrWhiteSpace(extraCFlags)) common += " " + extraCFlags.Trim();
 
-		// GCC only: disable interprocedural register allocation. With PortableGC statement-end
-		// il2x_gc_retain_reset call barriers in large single-TU methods (e.g. Tests/Vectors Clamp),
-		// GCC 16 -O2 IPA-RA keeps caller-saved XMM values live across that leaf GPR-only callee;
-		// under GC stress the low 8 bytes of the live value are wrong at the delayed stack store
-		// (lanes 12–13 NaN). -fno-ipa-ra forces ABI spills across the calls and fixes it.
-		// Clang does not accept this flag (clang / clang-jit / HostedToolchain Emscripten+NaCl untouched).
-		if (compiler == CCompiler.Gcc) common += " -fno-ipa-ra";
+		// GCC only, shadow-stack PortableGC: disable interprocedural register allocation across dense
+		// same-TU il2x_gc_retain_reset barriers (Vectors Clamp). Not needed for conservative roots
+		// (no retain_reset call density from shadow frames). Clang rejects this flag.
+		bool conservativeGc = request.Defines.Any(d => d == "IL2X_GC_CONSERVATIVE" || d.StartsWith("IL2X_GC_CONSERVATIVE=", StringComparison.Ordinal));
+		if (compiler == CCompiler.Gcc && !conservativeGc) common += " -fno-ipa-ra";
 
 		// A multiplication followed by an addition stays two operations that are each rounded, like in .NET. On
 		// processors with a combined instruction (ARM64, x86 with FMA) the compilers would use it otherwise,

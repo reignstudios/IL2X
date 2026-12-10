@@ -773,6 +773,8 @@ public sealed class CEmitter : IEmitter
 			request.Defines.Add("IL2X_PORTABLE_GC");
 			if (target.GcStress) request.Defines.Add("IL2X_GC_STRESS");
 			if (target.UnsafePerThreadGc) request.Defines.Add("IL2X_GC_UNSAFE_PER_THREAD");
+			if (target.PortableGcRooting == PortableGcRootingMode.Conservative)
+				request.Defines.Add("IL2X_GC_CONSERVATIVE");
 		}
 
 		if (target.GarbageCollector == CGarbageCollector.Boehm)

@@ -103,7 +103,7 @@ public static class HostedPlatform
 		}
 		if (testName == "LiveSlots" && gc == CGarbageCollector.Portable && portableGcRooting != PortableGcRootingMode.Optimized)
 		{
-			reason = "LiveSlots requires PortableGcRooting=Optimized (live-slot clearing)";
+			reason = "LiveSlots requires shadow-stack Optimized live-slot clearing (skipped for Conservative / Baseline)";
 			return false;
 		}
 

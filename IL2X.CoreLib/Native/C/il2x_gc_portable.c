@@ -1,9 +1,10 @@
 /*
  * IL2X PortableGC: precise, non-moving, C89 mark-sweep collector.
  *
- * Roots: shadow-stack slots (emitter) and static ranges from il2x_gc_add_roots.
- * Heap tracing: compiler-emitted gc_ref_offsets on il2x_type.
- * Interior pointers: page-keyed object directory (bounded cost).
+ * Roots: platform table selects shadow-stack slots (emitter) or conservative native
+ * stack+register scan (IL2X_GC_CONSERVATIVE); plus static ranges from il2x_gc_add_roots.
+ * Heap tracing: compiler-emitted gc_ref_offsets on il2x_type (precise either way).
+ * Interior / one-past-end: page-keyed object directory (conservative pads each alloc by a word).
  *
  * STW: stop_requested flag + per-thread state (RUNNING / SAFEPOINT / BLOCKING).
  * Mutators cooperate at publish/alloc/safepoint polls; native waits use blocking
@@ -36,21 +37,39 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#if defined(IL2X_GC_STRESS)
+#if defined(IL2X_GC_CONSERVATIVE) || defined(IL2X_GC_STRESS)
 #include <setjmp.h>
+#define IL2X_GC_HAS_STACK_SCAN 1
+#endif
+#if defined(IL2X_GC_STRESS)
 #if defined(IL2X_COMPILER_MSVC)
 #include <intrin.h>
 #endif
 #if defined(__linux__) || defined(__APPLE__)
 #include <execinfo.h>
 #endif
-#if (defined(__linux__) || defined(__APPLE__)) && defined(IL2X_THREADS)
+#endif
+#if defined(IL2X_GC_HAS_STACK_SCAN) && (defined(__linux__) || defined(__APPLE__)) && defined(IL2X_THREADS)
 #include <pthread.h>
 #endif
+#if defined(IL2X_GC_CONSERVATIVE)
+/* Trailing pad so one-past-end payload pointers still hit the page directory (Boehm-style). */
+#define IL2X_GC_ALLOC_PAD sizeof(void*)
+#else
+#define IL2X_GC_ALLOC_PAD 0
 #endif
 
-/* Empty by default: noinline was a Vectors bisect probe and must not ship. */
+/* Empty by default: noinline was a Vectors bisect probe and must not ship (except park SP below). */
 #define IL2X_GC_NOINLINE
+#if defined(IL2X_GC_HAS_STACK_SCAN)
+#if defined(IL2X_COMPILER_MSVC)
+#define IL2X_GC_PARK_NOINLINE __declspec(noinline)
+#elif defined(__GNUC__)
+#define IL2X_GC_PARK_NOINLINE __attribute__((noinline))
+#else
+#define IL2X_GC_PARK_NOINLINE
+#endif
+#endif
 #define IL2X_GC_STORE_PTR(dest, value) do { *(void**)(dest) = (void*)(value); } while (0)
 #define IL2X_GC_LOAD_PTR(src) (*(void**)(src))
 
@@ -161,13 +180,16 @@ typedef struct il2x_gc_thread
 	/* Nesting depth for blocking_enter/leave — state alone is a flag and cannot nest safely. */
 	unsigned blocking_depth;
 	struct il2x_gc_thread* next;
-#if defined(IL2X_GC_STRESS)
-	unsigned long native_id;         /* OS thread id at attach (GetCurrentThreadId / gettid) */
+	void* blocking_root;             /* hazard 3: managed object kept across blocking native calls */
+#if defined(IL2X_GC_HAS_STACK_SCAN)
 	void* stack_lo;                  /* lowest address of the stack reservation */
 	void* stack_hi;                  /* one past the highest stack address */
-	void* parked_sp;                 /* SP captured when entering SAFEPOINT/BLOCKING */
-	void* diag_above;                /* collector: only scan stack strictly above this (exclude alloc/collect frames) */
+	void* parked_sp;                 /* SP from deeper non-inlined callee after setjmp */
+	void* diag_above;                /* collector: only scan stack strictly above this */
 	jmp_buf parked_jmp;              /* register spills only — never longjmp'd */
+#endif
+#if defined(IL2X_GC_STRESS)
+	unsigned long native_id;         /* OS thread id at attach (GetCurrentThreadId / gettid) */
 	void* parked_frames[IL2X_GC_DIAG_FRAMES];
 	unsigned parked_frame_count;
 #endif
@@ -207,7 +229,8 @@ static unsigned long il2x_gc_collect_serial;
 static unsigned long il2x_gc_quarantine_count;
 static unsigned long il2x_gc_missing_root_reports;
 static unsigned il2x_gc_poison_fault_reports; /* cap AV stories printed */
-#if defined(_WIN32)
+#endif
+#if defined(IL2X_GC_HAS_STACK_SCAN) && defined(_WIN32)
 /* Layout matches MEMORY_BASIC_INFORMATION; keep a private typedef so we never include windows.h. */
 typedef struct il2x_gc_memory_basic_information
 {
@@ -221,13 +244,18 @@ typedef struct il2x_gc_memory_basic_information
 } il2x_gc_memory_basic_information;
 #if !defined(_WINDOWS_) && !defined(_WINDOWS_H)
 __declspec(dllimport) size_t __stdcall VirtualQuery(const void* address, void* buffer, size_t length);
+#if defined(IL2X_GC_STRESS)
 __declspec(dllimport) unsigned short __stdcall RtlCaptureStackBackTrace(unsigned long framesToSkip, unsigned long framesToCapture, void** backTrace, unsigned long* backTraceHash);
 #endif
 #endif
 #endif
 
+#if defined(IL2X_GC_HAS_STACK_SCAN)
+static void il2x_gc_stack_bounds(void** lo, void** hi);
+static void il2x_gc_park_capture(il2x_gc_thread* self);
 #if defined(IL2X_GC_STRESS)
-static void il2x_gc_diag_park_capture(il2x_gc_thread* self);
+#define il2x_gc_diag_park_capture il2x_gc_park_capture
+#endif
 #endif
 
 #if defined(IL2X_THREADS)
@@ -324,8 +352,8 @@ static void il2x_gc_heap_lock(void)
 		if (il2x_gc_self != 0)
 		{
 			il2x_gc_set_blocking(il2x_gc_self);
-#if defined(IL2X_GC_STRESS)
-			il2x_gc_diag_park_capture(il2x_gc_self);
+#if defined(IL2X_GC_HAS_STACK_SCAN)
+			il2x_gc_park_capture(il2x_gc_self);
 #endif
 		}
 		il2x_raw_mutex_lock(&il2x_gc_heap_mutex);
@@ -333,7 +361,13 @@ static void il2x_gc_heap_lock(void)
 		{
 			il2x_raw_mutex_unlock(&il2x_gc_heap_mutex);
 			/* Stay stopped (SAFEPOINT) until !stop; continue → cooperate re-checks. */
-			if (il2x_gc_self != 0) il2x_gc_self->state = IL2X_GC_STATE_SAFEPOINT;
+			if (il2x_gc_self != 0)
+			{
+				il2x_gc_self->state = IL2X_GC_STATE_SAFEPOINT;
+#if defined(IL2X_GC_HAS_STACK_SCAN)
+				il2x_gc_park_capture(il2x_gc_self);
+#endif
+			}
 			while (il2x_gc_stop_requested) il2x_gc_yield();
 			continue;
 		}
@@ -418,8 +452,8 @@ static void il2x_gc_cooperate(void)
 	 */
 	if (!il2x_gc_stop_requested) return;
 	self->state = IL2X_GC_STATE_SAFEPOINT;
-#if defined(IL2X_GC_STRESS)
-	il2x_gc_diag_park_capture(self);
+#if defined(IL2X_GC_HAS_STACK_SCAN)
+	il2x_gc_park_capture(self);
 #endif
 	while (il2x_gc_stop_requested)
 		il2x_gc_yield();
@@ -445,8 +479,8 @@ static void il2x_gc_cooperate(void)
 			continue;
 		}
 		self->state = IL2X_GC_STATE_SAFEPOINT;
-#if defined(IL2X_GC_STRESS)
-		il2x_gc_diag_park_capture(self);
+#if defined(IL2X_GC_HAS_STACK_SCAN)
+		il2x_gc_park_capture(self);
 #endif
 		while (il2x_gc_stop_requested)
 			il2x_gc_yield();
@@ -581,8 +615,10 @@ static void il2x_gc_diag_print_frames(const void* const* frames, unsigned count)
 	for (i = 0; i != count; ++i)
 		il2x_gc_diag_print_pc(i, (void*)frames[i]);
 }
+#endif /* IL2X_GC_STRESS — stack_bounds/park_capture also needed for conservative (no stress) */
 
-static void il2x_gc_diag_stack_bounds(void** lo, void** hi)
+#if defined(IL2X_GC_HAS_STACK_SCAN)
+static void il2x_gc_stack_bounds(void** lo, void** hi)
 {
 	/*
 	 * Take SP via integer cast so -Wall/-pedantic do not treat &probe ± N as
@@ -651,21 +687,35 @@ static void il2x_gc_diag_stack_bounds(void** lo, void** hi)
 	*hi = (void*)(sp_addr + (size_t)1024 * 1024u);
 }
 
-static void il2x_gc_diag_park_capture(il2x_gc_thread* self)
+/*
+ * Boehm-style SP: setjmp first, then record SP in a deeper non-inlined callee reached through a
+ * volatile function pointer so prologue save slots above the probe are still in the scan window.
+ */
+IL2X_GC_PARK_NOINLINE
+static void il2x_gc_park_capture_sp(il2x_gc_thread* self)
 {
 	volatile char probe;
 	if (self == 0) return;
 	self->parked_sp = (void*)&probe;
-	if (self->stack_lo == 0 || self->stack_hi == 0)
-		il2x_gc_diag_stack_bounds(&self->stack_lo, &self->stack_hi);
-	/*
-	 * Capture callee-saved register spills into jmp_buf. The buffer is never longjmp'd —
-	 * bytes are scanned as potential conservative roots only.
-	 */
-	(void)setjmp(self->parked_jmp);
-	il2x_gc_diag_capture_frames(self->parked_frames, &self->parked_frame_count, IL2X_GC_DIAG_FRAMES, 1u);
 }
 
+static void il2x_gc_park_capture(il2x_gc_thread* self)
+{
+	typedef void (*il2x_gc_park_sp_fn)(il2x_gc_thread*);
+	static volatile il2x_gc_park_sp_fn park_sp = il2x_gc_park_capture_sp;
+	if (self == 0) return;
+	if (self->stack_lo == 0 || self->stack_hi == 0)
+		il2x_gc_stack_bounds(&self->stack_lo, &self->stack_hi);
+	/* Register spills into jmp_buf — never longjmp'd; scanned as conservative roots. */
+	(void)setjmp(self->parked_jmp);
+	(*park_sp)(self);
+#if defined(IL2X_GC_STRESS)
+	il2x_gc_diag_capture_frames(self->parked_frames, &self->parked_frame_count, IL2X_GC_DIAG_FRAMES, 1u);
+#endif
+}
+#endif /* IL2X_GC_HAS_STACK_SCAN */
+
+#if defined(IL2X_GC_STRESS)
 static const char* il2x_gc_diag_object_type_name(il2x_gc_object* object)
 {
 	il2x_u32 kind;
@@ -1149,7 +1199,8 @@ static il2x_gc_page_ref* il2x_gc_ref_acquire(void)
 static void il2x_gc_page_add(il2x_gc_object* object)
 {
 	il2x_u8* start = (il2x_u8*)object;
-	il2x_u8* end = start + sizeof(il2x_gc_object) + object->size;
+	/* Include trailing alloc pad so one-past-end payload pointers still resolve (conservative). */
+	il2x_u8* end = start + sizeof(il2x_gc_object) + object->size + IL2X_GC_ALLOC_PAD;
 	il2x_u8* page;
 
 	for (page = (il2x_u8*)il2x_gc_page_key(start); page < end; page += IL2X_GC_PAGE_SIZE)
@@ -1192,7 +1243,8 @@ static il2x_gc_object* il2x_gc_find_object(void* pointer)
 	for (ref = entry->refs; ref != 0; ref = ref->next)
 	{
 		il2x_gc_object* object = ref->object;
-		il2x_u8* end = (il2x_u8*)il2x_gc_payload(object) + object->size;
+		/* Half-open [object, payload+size+pad): address equal to logical end hits the pad word. */
+		il2x_u8* end = (il2x_u8*)il2x_gc_payload(object) + object->size + IL2X_GC_ALLOC_PAD;
 		if (p >= (il2x_u8*)object && p < end) return object;
 	}
 	return 0;
@@ -1310,6 +1362,47 @@ static void il2x_gc_trace_object(il2x_gc_object* object)
 	}
 }
 
+#if defined(IL2X_GC_CONSERVATIVE)
+/* Mark from aligned words in [start, end) — interiors / one-past-end resolve via the page directory. */
+static void il2x_gc_mark_conservative_words(void* start, void* end)
+{
+	il2x_u8* p;
+	il2x_u8* stop;
+	if (start == 0 || end == 0) return;
+	if ((il2x_u8*)start > (il2x_u8*)end)
+	{
+		void* tmp = start;
+		start = end;
+		end = tmp;
+	}
+	p = (il2x_u8*)(((size_t)start + (sizeof(void*) - 1)) & ~(sizeof(void*) - 1));
+	stop = (il2x_u8*)end;
+	for (; p + sizeof(void*) <= stop; p += sizeof(void*))
+		il2x_gc_mark_pointer(*(void**)p);
+}
+
+static void il2x_gc_mark_thread_conservative(il2x_gc_thread* thread)
+{
+	void* sp;
+	void* hi;
+	if (thread == 0) return;
+	sp = thread->parked_sp;
+	hi = thread->stack_hi;
+	if (sp == 0 && thread == il2x_gc_self)
+	{
+		il2x_gc_park_capture(thread);
+		sp = thread->parked_sp;
+		hi = thread->stack_hi;
+	}
+	if (sp != 0 && hi != 0 && (il2x_u8*)sp < (il2x_u8*)hi)
+		il2x_gc_mark_conservative_words(sp, hi);
+	else if (sp != 0)
+		il2x_gc_mark_conservative_words(sp, (il2x_u8*)sp + 64 * 1024);
+	il2x_gc_mark_conservative_words((void*)&thread->parked_jmp,
+		(il2x_u8*)&thread->parked_jmp + sizeof(thread->parked_jmp));
+}
+#endif
+
 static void il2x_gc_mark_roots(void)
 {
 	il2x_gc_thread* thread;
@@ -1317,9 +1410,8 @@ static void il2x_gc_mark_roots(void)
 
 	for (thread = il2x_gc_threads; thread != 0; thread = thread->next)
 	{
-		il2x_gc_frame* frame;
 		unsigned r;
-#if defined(IL2X_GC_STRESS)
+#if defined(IL2X_GC_STRESS) && !defined(IL2X_GC_CONSERVATIVE)
 		il2x_gc_frame* snap_shadow = thread->shadow;
 		il2x_u32 snap_state = thread->state;
 		unsigned snap_blocking_depth = thread->blocking_depth;
@@ -1344,9 +1436,14 @@ static void il2x_gc_mark_roots(void)
 #endif
 		il2x_gc_mark_pointer(thread->retained);
 		il2x_gc_mark_pointer(thread->thrown);
+		il2x_gc_mark_pointer(thread->blocking_root);
 		for (r = 0; r != thread->retain_count; ++r)
 			il2x_gc_mark_pointer(IL2X_GC_LOAD_PTR(&thread->retain_stack[r]));
+#if defined(IL2X_GC_CONSERVATIVE)
+		il2x_gc_mark_thread_conservative(thread);
+#else
 		{
+			il2x_gc_frame* frame;
 			il2x_gc_frame* toward_top = 0; /* previous node in the walk (closer to shadow top) */
 			for (frame = thread->shadow; frame != 0; toward_top = frame, frame = frame->previous)
 			{
@@ -1490,7 +1587,8 @@ static void il2x_gc_mark_roots(void)
 				}
 			}
 		}
-#if defined(IL2X_GC_STRESS)
+#endif /* !IL2X_GC_CONSERVATIVE — shadow frame walk */
+#if defined(IL2X_GC_STRESS) && !defined(IL2X_GC_CONSERVATIVE)
 		/*
 		 * Mirror of mutator-while-stopped: frame top / frame metadata must not move under the
 		 * walk, and a stopped thread must not become RUNNING mid-mark. BLOCKING→SAFEPOINT
@@ -1805,9 +1903,9 @@ static void il2x_gc_collect_world(void)
 	}
 
 	il2x_gc_gray_count = 0;
-#if defined(IL2X_GC_STRESS)
-	/* Collector may hold C temps across this collect (alloc stress path); capture its stack too. */
-	if (il2x_gc_self != 0) il2x_gc_diag_park_capture(il2x_gc_self);
+#if defined(IL2X_GC_HAS_STACK_SCAN)
+	/* Collector may hold C temps across this collect; capture its stack/registers before mark. */
+	if (il2x_gc_self != 0) il2x_gc_park_capture(il2x_gc_self);
 #endif
 #if defined(IL2X_GC_STRESS_LEAVE_RACE_HOOK)
 	{
@@ -1902,7 +2000,7 @@ static void* il2x_gc_alloc_common(size_t size, il2x_u32 kind, const il2x_u32* re
 #endif
 
 	if (size == 0) size = 1;
-	bytes = sizeof(il2x_gc_object) + size;
+	bytes = sizeof(il2x_gc_object) + size + IL2X_GC_ALLOC_PAD;
 
 	il2x_gc_cooperate();
 
@@ -1943,7 +2041,7 @@ static void* il2x_gc_alloc_common(size_t size, il2x_u32 kind, const il2x_u32* re
 #endif
 	{
 		void* payload = il2x_gc_payload(object);
-		memset(payload, 0, size);
+		memset(payload, 0, size + IL2X_GC_ALLOC_PAD);
 		IL2X_GC_HEAP_LOCK();
 		object->next_all = il2x_gc_all;
 		il2x_gc_all = object;
@@ -2080,11 +2178,11 @@ il2x_bool il2x_gc_thread_attach(void)
 	thread = (il2x_gc_thread*)calloc(1, sizeof(il2x_gc_thread));
 	if (thread == 0) return 0;
 	thread->state = IL2X_GC_STATE_RUNNING;
-#if defined(IL2X_GC_STRESS)
-#if defined(IL2X_THREADS)
+#if defined(IL2X_GC_STRESS) && defined(IL2X_THREADS)
 	thread->native_id = il2x_gc_native_thread_id();
 #endif
-	il2x_gc_diag_stack_bounds(&thread->stack_lo, &thread->stack_hi);
+#if defined(IL2X_GC_HAS_STACK_SCAN)
+	il2x_gc_stack_bounds(&thread->stack_lo, &thread->stack_hi);
 #endif
 #if defined(IL2X_GC_STRESS_ATTACH_RACE_HOOK) && defined(IL2X_THREADS)
 	/*
@@ -2229,6 +2327,12 @@ void il2x_gc_unwind_shadow(void* checkpoint)
 	}
 }
 
+void il2x_gc_set_blocking_root(void* object)
+{
+	if (il2x_gc_self == 0) il2x_gc_thread_attach();
+	if (il2x_gc_self != 0) il2x_gc_self->blocking_root = object;
+}
+
 void il2x_gc_blocking_enter(void)
 {
 #if defined(IL2X_THREADS)
@@ -2243,8 +2347,8 @@ void il2x_gc_blocking_enter(void)
 		{
 			/* Frame top already published while RUNNING; barrier then BLOCKING so mark sees it. */
 			il2x_gc_set_blocking(il2x_gc_self);
-#if defined(IL2X_GC_STRESS)
-			il2x_gc_diag_park_capture(il2x_gc_self);
+#if defined(IL2X_GC_HAS_STACK_SCAN)
+			il2x_gc_park_capture(il2x_gc_self);
 #endif
 		}
 	}
@@ -2268,6 +2372,8 @@ void il2x_gc_blocking_leave(void)
 	}
 	il2x_gc_self->blocking_depth -= 1u;
 	if (il2x_gc_self->blocking_depth != 0u) return; /* still inside an outer blocking region */
+	/* Clear hazard-3 slot when leaving the outermost blocking region. */
+	il2x_gc_self->blocking_root = 0;
 #if defined(IL2X_GC_STRESS_LEAVE_RACE_OLD)
 	/*
 	 * Intentionally broken leave (proof only): wait for !stop while BLOCKING, sleep in that
@@ -2291,8 +2397,8 @@ void il2x_gc_blocking_leave(void)
 	 * via cooperate.
 	 */
 	il2x_gc_self->state = IL2X_GC_STATE_SAFEPOINT;
-#if defined(IL2X_GC_STRESS)
-	il2x_gc_diag_park_capture(il2x_gc_self);
+#if defined(IL2X_GC_HAS_STACK_SCAN)
+	il2x_gc_park_capture(il2x_gc_self);
 #endif
 	while (il2x_gc_stop_requested)
 		il2x_gc_yield();

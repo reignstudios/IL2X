@@ -78,9 +78,14 @@ void il2x_gc_unwind_shadow(void* checkpoint);
 /*
  * Blocking-region transitions for stop-the-world (PortableGC). A thread in native wait/sleep/I/O calls
  * enter before blocking (counts as stopped) and leave on return (polls). Other backends no-op.
+ *
+ * Under conservative roots, wrappers that pass a managed buffer into a native wait/IO must keep that
+ * object reachable for the whole blocked region via il2x_gc_set_blocking_root (or a volatile local
+ * that remains in a scanned stack slot). Cleared automatically on outermost blocking_leave.
  */
 void il2x_gc_blocking_enter(void);
 void il2x_gc_blocking_leave(void);
+void il2x_gc_set_blocking_root(void* object);
 
 /*
  * Mutex acquire helpers (PortableGC). Contended il2x_mutex_lock waits must count as blocking; the collector

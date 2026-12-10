@@ -56,9 +56,6 @@ internal static class PublishCommand
 		                               boehm on hosted until PortableGC is validated there).
 		  --gc-stress                  PortableGC: collect on every managed allocation (compile-time).
 		  --gc-unsafe-per-thread       PortableGC: per-thread heaps without a global STW (unsafe).
-		  --portable-gc-rooting <mode> PortableGC: optimized (default; live-slot clearing) or baseline.
-		  --verify-gc-rooting          PortableGC: fail the build if a ref is held unrooted across a safepoint (default on for baseline).
-		  --no-verify-gc-rooting       Disable the PortableGC rooting verifier.
 		  --configuration <cfg>        debug or release (default: release).
 		  --single-file                Emit one .c file instead of headers and a .c file per type.
 		  --ide <vs>                   Also generate IDE projects: vs (Visual Studio solution and project).
@@ -154,8 +151,10 @@ internal static class PublishCommand
 					break;
 				case "--gc-stress": Target().GcStress = true; break;
 				case "--gc-unsafe-per-thread": Target().UnsafePerThreadGc = true; break;
+				/* Undocumented suite/debug overrides — root mode is the internal platform table. */
 				case "--portable-gc-rooting":
 					Target().PortableGcRooting = CommandLine.ParsePortableGcRooting(reader.Value(option));
+					Target().PortableGcRootingOverride = true;
 					break;
 				case "--verify-gc-rooting": Target().VerifyGcRooting = true; break;
 				case "--no-verify-gc-rooting": Target().VerifyGcRooting = false; break;
@@ -253,6 +252,8 @@ internal static class PublishCommand
 				target.GarbageCollector = HostedPlatform.DefaultGarbageCollector;
 				Console.WriteLine($"note: hosted target default GC is {target.GarbageCollector.ToString().ToLowerInvariant()} until PortableGC is validated on wasm/asmjs/nacl; pass --gc to override");
 			}
+
+			target.ApplyPortableGcRootingForCompilers();
 		}
 
 		var description = new CompilerDescription

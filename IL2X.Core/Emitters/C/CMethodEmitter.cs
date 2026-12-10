@@ -49,6 +49,7 @@ internal sealed partial class CMethodEmitter
 	private IRGcLiveness? gcLiveness;
 	private HashSet<IRVariable>? gcLiveSlots;
 	private bool portableGc;
+	private bool portableGcShadow;
 	private bool portableGcBaseline;
 
 	private readonly record struct GcStructLeaf(int Slot, string AccessSuffix);
@@ -62,7 +63,8 @@ internal sealed partial class CMethodEmitter
 		types = state.Types;
 		body = method.Body!;
 		portableGc = state.Target.GarbageCollector == CGarbageCollector.Portable;
-		portableGcBaseline = portableGc && state.Target.PortableGcRooting == PortableGcRootingMode.Baseline;
+		portableGcShadow = portableGc && state.Target.PortableGcRooting != PortableGcRootingMode.Conservative;
+		portableGcBaseline = portableGcShadow && state.Target.PortableGcRooting == PortableGcRootingMode.Baseline;
 	}
 
 	/// <summary>Appends the definition of the function for a method that has a body.</summary>
@@ -83,7 +85,7 @@ internal sealed partial class CMethodEmitter
 		AssignVariableNames();
 		FindVolatileVariables();
 		PlanLeaves();
-		if (portableGc)
+		if (portableGcShadow)
 		{
 			CollectGcRoots();
 			if (!portableGcBaseline) gcLiveness = IRGcLiveness.Analyze(body, gcRootVariables);
@@ -206,7 +208,7 @@ internal sealed partial class CMethodEmitter
 		}
 	}
 
-	private bool HasGcFrame => portableGc && (GcSlotCount != 0 || gcTypedStructRoots.Count != 0);
+	private bool HasGcFrame => portableGcShadow && (GcSlotCount != 0 || gcTypedStructRoots.Count != 0);
 
 	private void EmitGcFrameDeclarations(StringBuilder output, StringBuilder zeroing)
 	{
@@ -283,7 +285,7 @@ internal sealed partial class CMethodEmitter
 
 	private void EmitGcParameterRoots(StringBuilder output)
 	{
-		if (!portableGc) return;
+		if (!portableGcShadow) return;
 		foreach (var parameter in body.Parameters)
 		{
 			// Frame-backed parameters move into their slot cell / typed root storage on entry.
@@ -405,7 +407,7 @@ internal sealed partial class CMethodEmitter
 
 	private void EmitGcRootUpdate(StringBuilder code, IRVariable variable)
 	{
-		if (!portableGc) return;
+		if (!portableGcShadow) return;
 		EmitGcPublishVariable(code, variable);
 	}
 
@@ -463,12 +465,12 @@ internal sealed partial class CMethodEmitter
 	private string Variable(IRVariable variable)
 	{
 		usedVariables.Add(variable);
-		if (portableGc && gcFrameBacked.Contains(variable) && gcRootSlots.TryGetValue(variable, out int slot))
+		if (portableGcShadow && gcFrameBacked.Contains(variable) && gcRootSlots.TryGetValue(variable, out int slot))
 		{
 			string volatileQualifier = volatileVariables.Contains(variable) ? " volatile" : "";
 			return "(*(" + names.CType(variable.Type) + volatileQualifier + "*)&il2x_gc_slots[" + slot + "])";
 		}
-		if (portableGc && gcStructStorageNames.TryGetValue(variable, out string? storage)) return storage;
+		if (portableGcShadow && gcStructStorageNames.TryGetValue(variable, out string? storage)) return storage;
 		return variableNames[variable];
 	}
 
@@ -535,17 +537,22 @@ internal sealed partial class CMethodEmitter
 		switch (statement)
 		{
 			case IRAssign assign:
-				if (portableGc && gcRootSlots.TryGetValue(assign.Target, out int assignSlot))
+				if (portableGcShadow && gcRootSlots.TryGetValue(assign.Target, out int assignSlot))
 				{
 					EmitGcStore(code, assign.Target, assignSlot, Strip(As(assign.Value, assign.Target.Type)));
 				}
 				else
 				{
 					Line(code, Variable(assign.Target) + " = " + Strip(As(assign.Value, assign.Target.Type)));
-					if (portableGc && gcStructLeaves.ContainsKey(assign.Target))
+					if (portableGcShadow && gcStructLeaves.ContainsKey(assign.Target))
 						EmitGcPublishVariable(code, assign.Target);
-					else if (portableGc && gcStructStorageNames.ContainsKey(assign.Target))
+					else if (portableGcShadow && gcStructStorageNames.ContainsKey(assign.Target))
 						EmitGcDropStructLeafRetains(code, assign.Target.Type, Variable(assign.Target));
+					else if (portableGc && !portableGcShadow && assign.Target.Type.IsObjectReference)
+					{
+						/* Conservative: drop alloc/return retain once the value lives in a C local (stack-scanned). */
+						code.Append("\til2x_gc_publish(0, 0, (void*)(").Append(Variable(assign.Target)).Append("));\n");
+					}
 				}
 				break;
 
@@ -617,7 +624,7 @@ internal sealed partial class CMethodEmitter
 					if (portableGc && store.ValueType.Kind == ResolvedTypeKind.Struct && store.ValueType.ContainsReferences)
 						EmitGcDropStructLeafRetains(code, store.ValueType, target);
 				}
-				if (portableGc && store.Address is IRVariableAddress indirect && gcStructLeaves.ContainsKey(indirect.Variable))
+				if (portableGcShadow && store.Address is IRVariableAddress indirect && gcStructLeaves.ContainsKey(indirect.Variable))
 					EmitGcPublishVariable(code, indirect.Variable);
 				break;
 			}
@@ -651,13 +658,13 @@ internal sealed partial class CMethodEmitter
 				{
 					string address = init.Address is IRVariableAddress variable ? "&" + Variable(variable.Variable) : Expr(init.Address);
 					Line(code, "memset((void*)" + address + ", 0, sizeof(" + names.CType(init.ValueType) + "))");
-					if (portableGc && init.Address is IRVariableAddress initVar && gcStructLeaves.ContainsKey(initVar.Variable))
+					if (portableGcShadow && init.Address is IRVariableAddress initVar && gcStructLeaves.ContainsKey(initVar.Variable))
 						EmitGcClearVariable(code, initVar.Variable);
 				}
 				else
 				{
 					Line(code, Dereference(init.Address, init.ValueType) + " = 0");
-					if (portableGc && init.Address is IRVariableAddress scalar && gcRootSlots.ContainsKey(scalar.Variable))
+					if (portableGcShadow && init.Address is IRVariableAddress scalar && gcRootSlots.ContainsKey(scalar.Variable))
 						EmitGcClearVariable(code, scalar.Variable);
 				}
 				break;

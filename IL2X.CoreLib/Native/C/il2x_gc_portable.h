@@ -1,9 +1,10 @@
 /*
- * PortableGC: precise shadow-stack helpers used by generated C when --gc portable is selected.
- * Root discovery is exact (slots written by the emitter). Never scans native stacks or registers
- * for reachability. Under IL2X_GC_STRESS, a report-only conservative stack/register scan can log
- * missing roots, and unmarked payloads are poisoned and quarantined (never reused).
- * Content is gated on IL2X_PORTABLE_GC so a accidental merge into boehm/none single-file builds is inert.
+ * PortableGC helpers used by generated C when --gc portable is selected.
+ * Root mode is platform-table driven: shadow-stack platforms emit precise slots here; conservative
+ * platforms scan native stacks/registers in il2x_gc_portable.c (IL2X_GC_CONSERVATIVE) and skip frames.
+ * Under IL2X_GC_STRESS (shadow), a report-only conservative scan can log missing roots; unmarked
+ * payloads are poisoned and quarantined (never reused).
+ * Content is gated on IL2X_PORTABLE_GC so an accidental merge into boehm/none single-file builds is inert.
  */
 #ifndef IL2X_GC_PORTABLE_H
 #define IL2X_GC_PORTABLE_H

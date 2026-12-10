@@ -84,11 +84,15 @@ internal static class CommandLine
 		_ => throw new UsageException($"Unknown garbage collector '{value}' (expected boehm, portable or none)")
 	};
 
+	/// <summary>
+	/// Undocumented suite/debug override only — root mode is otherwise the internal platform table.
+	/// </summary>
 	public static PortableGcRootingMode ParsePortableGcRooting(string value) => value.ToLowerInvariant() switch
 	{
 		"baseline" => PortableGcRootingMode.Baseline,
 		"optimized" or "optimised" => PortableGcRootingMode.Optimized,
-		_ => throw new UsageException($"Unknown PortableGC rooting mode '{value}' (expected baseline or optimized)")
+		"conservative" => PortableGcRootingMode.Conservative,
+		_ => throw new UsageException($"Unknown PortableGC rooting mode '{value}' (suite override: baseline, optimized, or conservative)")
 	};
 
 	public static CBuildConfiguration ParseConfiguration(string value) => value.ToLowerInvariant() switch

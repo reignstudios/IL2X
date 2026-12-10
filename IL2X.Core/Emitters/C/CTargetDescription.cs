@@ -37,20 +37,29 @@ public enum CGarbageCollector
 }
 
 /// <summary>
-/// How PortableGC roots managed references in generated C. Baseline ignores cost and satisfies the shadow-stack
-/// invariant by construction; Optimized re-enables live-slot clearing, slot sharing and folding once verified.
+/// How PortableGC roots managed references in generated C.
+/// Product selection is an internal platform→mode table (not a user CLI): WASM/asm.js → Optimized shadow;
+/// everyone else → Conservative once that path is the table default. Baseline remains only for suite/debug overrides.
 /// </summary>
 public enum PortableGcRootingMode
 {
 	/// <summary>
 	/// Spill every ref-typed IR value to its own rooted slot as soon as it is produced; disable live-slot
 	/// clearing and ref-related expression folding. Retain is only a callee→caller return bridge.
-	/// Runs <c>IRGcRootFlatten</c> before emit.
+	/// Suite/debug override only — not a platform-table product mode.
 	/// </summary>
 	Baseline,
 
-	/// <summary>Allow live-slot clearing, slot sharing and skipping slots for values that cannot span a safepoint.</summary>
-	Optimized
+	/// <summary>
+	/// Shadow stack with live-slot clearing. Fixed shadow variant for current shadow-stack platforms (WASM, asm.js).
+	/// </summary>
+	Optimized,
+
+	/// <summary>
+	/// Conservative native stack + register-spill scan; precise heap. No shadow frames emitted.
+	/// Default for desktop / NaCl / PNaCl (and any platform not on the shadow-stack list).
+	/// </summary>
+	Conservative
 }
 
 public enum CBuildConfiguration
@@ -96,19 +105,51 @@ public sealed class CTargetDescription : TargetDescription
 	public bool UnsafePerThreadGc { get; set; }
 
 	/// <summary>
-	/// PortableGC only: rooting strategy. Default is <see cref="PortableGcRootingMode.Optimized"/>
-	/// (live-slot clearing, slot sharing) after desktop stress + emitter verifier proof
-	/// (GCC Vectors Clamp under dense retain_reset covered by <c>-fno-ipa-ra</c>).
-	/// Pass <c>--portable-gc-rooting baseline</c> for the conservative spill-everything mode.
+	/// PortableGC only: rooting strategy from the internal platform table (or an undocumented suite override).
+	/// Not a documented user publish flag. Default <see cref="PortableGcRootingMode.Conservative"/> matches
+	/// non-shadow platforms; call <see cref="ApplyPortableGcRootingForCompilers"/> before emit when compilers are known.
 	/// </summary>
-	public PortableGcRootingMode PortableGcRooting { get; set; } = PortableGcRootingMode.Optimized;
+	public PortableGcRootingMode PortableGcRooting { get; set; } = PortableGcRootingMode.Conservative;
 
 	/// <summary>
-	/// PortableGC only: walk IR before emit and fail the build on incomplete typed roots (including
-	/// InlineArray leaf coverage), Optimized use-after-live-slot-clear, and — in baseline — unrooted
-	/// refs held across may-safepoint evaluation. Defaults to on.
+	/// When true, <see cref="PortableGcRooting"/> was set by an undocumented suite/debug override and must not be
+	/// overwritten by the platform table.
+	/// </summary>
+	public bool PortableGcRootingOverride { get; set; }
+
+	/// <summary>
+	/// PortableGC shadow only: walk IR before emit and fail the build on incomplete typed roots.
+	/// Ignored for <see cref="PortableGcRootingMode.Conservative"/>. Not a documented user flag.
 	/// </summary>
 	public bool VerifyGcRooting { get; set; } = true;
+
+	/// <summary>
+	/// Internal platform→root-mode table. Current shadow-stack rows (may grow): WASM, asm.js → Optimized.
+	/// Everything else → Conservative. Adding a shadow platform later is an edit here.
+	/// </summary>
+	public static PortableGcRootingMode PortableGcRootingForCompiler(CCompiler compiler) => compiler switch
+	{
+		CCompiler.Wasm or CCompiler.AsmJs => PortableGcRootingMode.Optimized,
+		_ => PortableGcRootingMode.Conservative
+	};
+
+	/// <summary>
+	/// Sets <see cref="PortableGcRooting"/> from <see cref="PortableGcRootingForCompiler"/> unless
+	/// <see cref="PortableGcRootingOverride"/> is set. If compilers disagree, prefers shadow (Optimized)
+	/// so a mixed hosted+desktop request cannot silently drop shadow for WASM/asm.js.
+	/// </summary>
+	public void ApplyPortableGcRootingForCompilers()
+	{
+		if (PortableGcRootingOverride || GarbageCollector != CGarbageCollector.Portable) return;
+		if (Compilers.Count == 0)
+		{
+			PortableGcRooting = PortableGcRootingMode.Conservative;
+			return;
+		}
+		PortableGcRooting = Compilers.Any(c => PortableGcRootingForCompiler(c) == PortableGcRootingMode.Optimized)
+			? PortableGcRootingMode.Optimized
+			: PortableGcRootingMode.Conservative;
+	}
 
 	public CBuildConfiguration Configuration { get; set; } = CBuildConfiguration.Release;
 
