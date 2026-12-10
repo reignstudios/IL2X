@@ -2,15 +2,16 @@ using System;
 using System.Threading;
 
 /// <summary>
-/// Regression: many short-lived threads allocating under PortableGC --gc-stress.
-/// Catches cooperate early-return on (collecting &amp;&amp; SAFEPOINT) that let Thread_Run
-/// frame_push mid-mark (HttpServer null-slots / mutator-while-stopped at attach).
+/// Regression: start threads while the main thread allocates under PortableGC --gc-stress.
+/// Interleaved Start+alloc forces attach during STW (HttpServer null-slots class:
+/// cooperate early-return on collecting&amp;&amp;SAFEPOINT → Thread_Run → frame_push).
 /// </summary>
 internal static class Program
 {
-	private const int Rounds = 40;
-	private const int ThreadsPerRound = 8;
-	private const int AllocsPerThread = 64;
+	private const int Rounds = 30;
+	private const int ThreadsPerRound = 6;
+	private const int AllocsPerThread = 32;
+	private const int AllocsBetweenStarts = 8;
 
 	private static void Worker()
 	{
@@ -18,7 +19,6 @@ internal static class Program
 		{
 			object keep = new object();
 			if (keep == null) throw new Exception("alloc");
-			/* Fresh string so the next alloc under --gc-stress can STW with this frame live. */
 			string s = new string((char)('A' + (i & 15)), 1);
 			if (s.Length != 1) throw new Exception("str");
 			keep = s;
@@ -36,12 +36,17 @@ internal static class Program
 				threads[t] = new Thread(Worker);
 				threads[t].IsBackground = false;
 				threads[t].Start();
+				/* STW while CreateThread/attach is in flight. */
+				for (int i = 0; i < AllocsBetweenStarts; i++)
+				{
+					object o = new byte[16];
+					if (o == null) return 2;
+				}
 			}
-			/* Main allocates too so STW is not only on workers. */
 			for (int i = 0; i < AllocsPerThread; i++)
 			{
 				object o = new byte[16];
-				if (o == null) return 2;
+				if (o == null) return 3;
 			}
 			for (int t = 0; t < ThreadsPerRound; t++)
 				threads[t].Join();
