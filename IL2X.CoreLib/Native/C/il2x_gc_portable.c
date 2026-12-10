@@ -2103,12 +2103,15 @@ il2x_bool il2x_gc_thread_attach(void)
 	IL2X_GC_HEAP_UNLOCK();
 #if defined(IL2X_GC_STRESS_ATTACH_RACE_OLD) && defined(IL2X_THREADS)
 	/*
-	 * Deterministic broken path: if wait_for_stw saw stop, skip cooperate entirely so
-	 * Thread_Run→frame_push runs while still SAFEPOINT mid-collection (same class as the
-	 * old collecting&&SAFEPOINT early-return). Detector must abort.
+	 * Deterministic broken path: if wait_for_stw saw stop, skip cooperate and trip the
+	 * same mutator-while-stopped detector Thread_Run→frame_push would hit (SAFEPOINT
+	 * mid-collection). Mirrors the old collecting&&SAFEPOINT early-return hole.
 	 */
 	if (il2x_gc_stress_attach_saw_stop && thread->state == IL2X_GC_STATE_SAFEPOINT)
+	{
+		il2x_gc_diag_require_running("attach_race_old");
 		return 1;
+	}
 #endif
 	/* Cooperate parks until !stop and publishes RUNNING (stw_owner-only skip). */
 	il2x_gc_cooperate();
