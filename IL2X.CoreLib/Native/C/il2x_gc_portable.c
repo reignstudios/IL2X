@@ -22,6 +22,12 @@
  *   -DIL2X_GC_STRESS_LEAVE_RACE_OLD — broken leave + broken cooperate (no post-RUNNING re-check),
  *     with sleeps in the TOCTOU windows and before mark; HttpServer should fault almost every run.
  *   -DIL2X_GC_STRESS_LEAVE_RACE — same sleeps with fixed SAFEPOINT leave and cooperate re-check loop.
+ *
+ * STW attach/cooperate race proof hooks (off by default; IL2X_EXTRA_CFLAGS, requires STRESS):
+ *   -DIL2X_GC_STRESS_ATTACH_RACE_OLD — restore cooperate early-return on (collecting && SAFEPOINT)
+ *     (any parked thread, not only the STW owner) and sleep before mark so CreateThread→attach
+ *     mid-mark hits mutator-while-stopped at frame_push nearly every run.
+ *   -DIL2X_GC_STRESS_ATTACH_RACE — same pre-mark sleep with identity-keyed STW-owner skip only.
  */
 #include "il2x_gc_portable.h"
 #include "il2x_runtime.h"
@@ -90,6 +96,15 @@
 #define IL2X_GC_STRESS_LEAVE_RACE_HOOK 1
 #ifndef IL2X_GC_STRESS_LEAVE_RACE_MS
 #define IL2X_GC_STRESS_LEAVE_RACE_MS 1u
+#endif
+#endif
+#if defined(IL2X_GC_STRESS_ATTACH_RACE) || defined(IL2X_GC_STRESS_ATTACH_RACE_OLD)
+#if !defined(IL2X_GC_STRESS)
+#error IL2X_GC_STRESS_ATTACH_RACE* requires IL2X_GC_STRESS (--gc-stress)
+#endif
+#define IL2X_GC_STRESS_ATTACH_RACE_HOOK 1
+#ifndef IL2X_GC_STRESS_ATTACH_RACE_MS
+#define IL2X_GC_STRESS_ATTACH_RACE_MS 5u
 #endif
 #endif
 
@@ -179,6 +194,8 @@ static size_t il2x_gc_threshold = 1024 * 1024;
 static int il2x_gc_suspended;
 static int il2x_gc_deferred;
 static int il2x_gc_collecting;
+/* Thread that owns the in-flight STW (collect_world); NULL when not collecting. */
+static il2x_gc_thread* il2x_gc_stw_owner;
 /* Exported for the fast safepoint macro in il2x_gc_portable.h (check before a call). */
 volatile int il2x_gc_stop_requested;
 #define il2x_gc_stop_requested_flag il2x_gc_stop_requested
@@ -241,6 +258,18 @@ static unsigned long il2x_gc_native_thread_id(void) { return 0; }
 static void il2x_gc_yield(void) { sched_yield(); }
 #endif
 
+#if defined(IL2X_GC_STRESS_ATTACH_RACE_HOOK)
+/* Hold the collector after the world is stopped so CreateThread→attach can land mid-mark. */
+static void il2x_gc_stress_attach_race_pause(void)
+{
+#if defined(_WIN32)
+	Sleep((unsigned long)IL2X_GC_STRESS_ATTACH_RACE_MS);
+#else
+	usleep((unsigned int)IL2X_GC_STRESS_ATTACH_RACE_MS * 1000u);
+#endif
+}
+#endif
+
 #if defined(IL2X_GC_STRESS_LEAVE_RACE_HOOK)
 /* Collector: brief busy-wait after world-stopped, before mark. */
 static void il2x_gc_stress_leave_race_pause(void)
@@ -298,7 +327,8 @@ static void il2x_gc_heap_lock(void)
 	 * Mutators: OS-wait while BLOCKING (so STW sees them stopped). If stop_requested after acquire,
 	 * drop the lock and park — never hold the heap lock across a collection.
 	 */
-	if (il2x_gc_collecting && il2x_gc_self != 0 && il2x_gc_self->state == IL2X_GC_STATE_SAFEPOINT)
+	/* STW owner only: mutators parked as SAFEPOINT must not take the collector lock path. */
+	if (il2x_gc_self != 0 && il2x_gc_self == il2x_gc_stw_owner)
 	{
 		il2x_raw_mutex_lock(&il2x_gc_heap_mutex);
 		return;
@@ -373,8 +403,28 @@ static void il2x_gc_cooperate(void)
 	il2x_gc_thread* self = il2x_gc_self;
 	if (self == 0) return;
 	if (self->state == IL2X_GC_STATE_BLOCKING) return;
-	/* Collector thread is already SAFEPOINT for the handshake. */
+	/*
+	 * Skip park only for the thread that owns this STW (pointer identity), never for
+	 * (collecting && SAFEPOINT): every parked mutator has that pair, including a brand-new
+	 * attach that must wait out the mark. Callers that can reach here already SAFEPOINT
+	 * during a collection:
+	 *   - thread_attach: YES — sets SAFEPOINT then cooperate (the HttpServer null-slots hit).
+	 *   - blocking_leave: NO — waits !stop in its own loop, set_running, then cooperate as RUNNING
+	 *     (leave did not ride the old collecting&&SAFEPOINT hole).
+	 *   - mutex_block_leave: via blocking_leave only — same as leave.
+	 *   - cooperate re-check loop: after set_running (or the !stop RUNNING publish below).
+	 *   - heap_lock after drop-and-park: continues into cooperate still SAFEPOINT — needs the
+	 *     !stop→RUNNING publish below; must not take the STW-owner skip.
+	 *   - alloc_common / safepoint_slow / frame_pop / detach / nested collect_world: normally
+	 *     RUNNING; if somehow SAFEPOINT mid-STW, must park (identity skip only for owner).
+	 *   - finalizer / timer / thread-pool: no separate GC entry; new OS threads use attach.
+	 */
+#if defined(IL2X_GC_STRESS_ATTACH_RACE_OLD)
+	/* Broken proof: any SAFEPOINT mutator during collect returns without parking. */
 	if (il2x_gc_collecting && self->state == IL2X_GC_STATE_SAFEPOINT) return;
+#else
+	if (self == il2x_gc_stw_owner) return;
+#endif
 
 #if defined(IL2X_GC_STRESS_LEAVE_RACE_OLD)
 	/*
@@ -396,10 +446,19 @@ static void il2x_gc_cooperate(void)
 	 * A new collection can set stop_requested, observe SAFEPOINT, and mark while we flip to
 	 * RUNNING and return into mutator code. Store RUNNING, full barrier, then re-check stop;
 	 * only return when still clear. No frame push/pop runs inside this function.
+	 *
+	 * Entering as SAFEPOINT with !stop (e.g. attach after stop cleared) must still flip to
+	 * RUNNING — a bare return would let Thread_Run frame_push while stopped.
 	 */
 	for (;;)
 	{
-		if (!il2x_gc_stop_requested) return;
+		if (!il2x_gc_stop_requested)
+		{
+			if (self->state != IL2X_GC_STATE_RUNNING)
+				il2x_gc_set_running(self);
+			if (!il2x_gc_stop_requested) return;
+			continue;
+		}
 		self->state = IL2X_GC_STATE_SAFEPOINT;
 #if defined(IL2X_GC_STRESS)
 		il2x_gc_diag_park_capture(self);
@@ -1678,6 +1737,7 @@ static void il2x_gc_collect_world(void)
 		return;
 	}
 	il2x_gc_collecting = 1;
+	il2x_gc_stw_owner = il2x_gc_self; /* cooperate/heap_lock: only this thread skips the park path */
 	IL2X_GC_HEAP_UNLOCK();
 
 #if defined(IL2X_THREADS)
@@ -1727,6 +1787,7 @@ static void il2x_gc_collect_world(void)
 					if (until > il2x_gc_stw_backoff_until) il2x_gc_stw_backoff_until = until;
 				}
 				il2x_gc_collecting = 0;
+				il2x_gc_stw_owner = 0;
 				IL2X_GC_HEAP_UNLOCK();
 				return;
 			}
@@ -1738,6 +1799,13 @@ static void il2x_gc_collect_world(void)
 	 * thread can flip to RUNNING (OLD leave) and mutate frames under the walk.
 	 */
 	il2x_gc_stress_leave_race_pause();
+#endif
+#if defined(IL2X_GC_STRESS_ATTACH_RACE_HOOK)
+	/*
+	 * Widen attach-during-mark: world stopped; sleep so a concurrent Thread.Start can
+	 * attach as SAFEPOINT and (under ATTACH_RACE_OLD) return from cooperate into Thread_Run.
+	 */
+	il2x_gc_stress_attach_race_pause();
 #endif
 #endif
 
@@ -1837,6 +1905,7 @@ static void il2x_gc_collect_world(void)
 
 	il2x_gc_deferred = 0;
 	il2x_gc_collecting = 0;
+	il2x_gc_stw_owner = 0;
 	il2x_gc_stw_backoff_until = 0; /* a completed collect clears timeout backoff */
 	IL2X_GC_HEAP_UNLOCK();
 
@@ -2040,12 +2109,19 @@ il2x_bool il2x_gc_thread_attach(void)
 	il2x_gc_diag_stack_bounds(&thread->stack_lo, &thread->stack_hi);
 #endif
 	IL2X_GC_HEAP_LOCK();
-	if (il2x_gc_stop_requested) thread->state = IL2X_GC_STATE_SAFEPOINT;
+	/*
+	 * Join an in-flight STW as stopped. A prior cooperate early-return on
+	 * (collecting && SAFEPOINT) was meant only for the STW owner; a new mutator that
+	 * took that path ran Thread_Run→frame_push mid-mark (mutator-while-stopped).
+	 */
+	if (il2x_gc_stop_requested || il2x_gc_collecting)
+		thread->state = IL2X_GC_STATE_SAFEPOINT;
 	thread->next = il2x_gc_threads;
 	il2x_gc_threads = thread;
 	il2x_gc_self = thread;
 	il2x_gc_tls_retain_count = 0;
 	IL2X_GC_HEAP_UNLOCK();
+	/* Cooperate now parks until !stop and publishes RUNNING (stw_owner-only skip). */
 	il2x_gc_cooperate();
 	return 1;
 }
