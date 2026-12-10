@@ -18,9 +18,11 @@ internal static class Program
 		{
 			object keep = new object();
 			if (keep == null) throw new Exception("alloc");
-			/* Touch so the frame stays live across the next alloc (stress collect). */
-			keep = new string((char)('A' + (i & 15)), 1);
-			if (keep.Length != 1) throw new Exception("str");
+			/* Fresh string so the next alloc under --gc-stress can STW with this frame live. */
+			string s = new string((char)('A' + (i & 15)), 1);
+			if (s.Length != 1) throw new Exception("str");
+			keep = s;
+			if (keep == null) throw new Exception("box");
 		}
 	}
 
