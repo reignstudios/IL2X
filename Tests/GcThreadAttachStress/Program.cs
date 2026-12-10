@@ -44,6 +44,8 @@ internal static class Program
 			{
 				threads[t] = new Thread(Worker);
 				threads[t].IsBackground = false;
+				/* Widen mid-STW attach window for ATTACH_RACE proofs (Collect then Start). */
+				GC.Collect();
 				threads[t].Start();
 				AllocBurst(AllocsBetweenStarts);
 			}

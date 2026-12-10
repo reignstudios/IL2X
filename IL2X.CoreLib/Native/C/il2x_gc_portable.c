@@ -2098,9 +2098,9 @@ il2x_bool il2x_gc_thread_attach(void)
 	{
 		unsigned ms = 0;
 #if defined(IL2X_GC_STRESS_ATTACH_RACE_OLD)
-		const unsigned limit = 2000u; /* OLD aborts on first hit; allow a long catch window */
+		const unsigned limit = 100u; /* OLD aborts on hit; keep short — long waits stack into CLI timeouts (hang ≠ detector) */
 #else
-		const unsigned limit = 100u;
+		const unsigned limit = 50u;
 #endif
 		while (!il2x_gc_stop_requested && !il2x_gc_collecting && ms < limit)
 		{
