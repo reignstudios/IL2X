@@ -276,6 +276,8 @@ internal sealed class HostedToolchain : CToolchain
 	{
 		// Disable host-only surfaces that the CLI runners cannot provide.
 		yield return "IL2X_NO_SOCKETS";
+		/* wasm / asm.js / NaCl / PNaCl are native to their VM or sandbox — skip the desktop arch check. */
+		yield return "IL2X_SKIP_NATIVE_ARCH_CHECK";
 		if (compiler is CCompiler.PNaCl or CCompiler.NaCl)
 		{
 			// -std=c89 sets __STRICT_ANSI__, which would hide ftruncate; FileStream.SetLength needs it.

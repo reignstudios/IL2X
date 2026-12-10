@@ -760,6 +760,16 @@ public sealed class CEmitter : IEmitter
 		request.Libraries.AddRange(target.Libraries);
 		if (!request.Defines.Contains(target.Platform.Define))
 			request.Defines.Add(target.Platform.Define);
+		string archDefine = target.Architecture switch
+		{
+			TargetArchitecture.X64 => "IL2X_TARGET_ARCH_X64",
+			TargetArchitecture.X86 => "IL2X_TARGET_ARCH_X86",
+			TargetArchitecture.Arm64 => "IL2X_TARGET_ARCH_ARM64",
+			TargetArchitecture.Arm => "IL2X_TARGET_ARCH_ARM",
+			_ => ""
+		};
+		if (archDefine.Length != 0 && !request.Defines.Contains(archDefine))
+			request.Defines.Add(archDefine);
 
 		// A program that can start threads gets the thread safe variant of the runtime; every other program
 		// is built without locks, thread local storage and the thread support of the garbage collector.

@@ -57,7 +57,7 @@ Targets are emitted one after another. Options that follow a `--target` apply to
 | `--compiler` | comma/semicolon list: `msvc` (`vc`, `vc++`, `cl`), `clang`, `gcc`, `wasm` (`emcc`, `emscripten`), `asmjs` (`asm.js`), `pnacl`, `nacl` | first installed **desktop** compiler (`msvc` / `clang` / `gcc`) | Compilers to build with. Hosted compilers (`wasm`, `asmjs`, `pnacl`, `nacl`) are used only when named. |
 | `--no-build` | flag | off | Only generate C; do not invoke a C toolchain. |
 | `--simd` | see below | `baseline` | SIMD permutations; each is a complete output. |
-| `--arch` | `x64` (`amd64`, `x86-64`, `x86_64`), `x86` (`i386`, `i686`, `win32`), `arm64` (`aarch64`), `arm` (`arm32`) | this machine | CPU family of the output. Other architectures are generated but not built here. |
+| `--arch` | `x64` (`amd64`, `x86-64`, `x86_64`), `x86` (`i386`, `i686`, `win32`), `arm64` (`aarch64`), `arm` (`arm32`) | this machine | CPU family of the output. Other architectures are generated but not built here. Desktop binaries emit `IL2X_TARGET_ARCH_*` and, at launch (before GC init), refuse to run when the OS **native** architecture differs — including under emulation (WOW64, x64-on-ARM64). Hosted guests (wasm / asm.js / NaCl / PNaCl) skip that check. |
 | `--gc` | `portable` (`portablegc`), `boehm`, `none` | `portable` on desktop; `boehm` on hosted until PortableGC is validated there | Garbage collector. |
 | `--gc-stress` | flag | off | PortableGC: collect on every managed allocation (`IL2X_GC_STRESS`). |
 | `--gc-unsafe-per-thread` | flag | off | PortableGC: per-thread heaps without a global STW (unsafe). |

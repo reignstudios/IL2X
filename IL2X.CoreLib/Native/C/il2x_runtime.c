@@ -44,8 +44,131 @@ void il2x_thread_set_object(il2x_object* thread)
 void il2x_thread_shutdown(void); /* il2x_thread.c, which is part of every program that starts threads */
 #endif
 
+#if defined(_WIN32) && !defined(IL2X_SKIP_NATIVE_ARCH_CHECK) && !defined(__EMSCRIPTEN__) && !defined(__native_client__)
+/* Declared here instead of including <windows.h> (see other runtime files). */
+#if !defined(_WINDOWS_) && !defined(_WINDOWS_H)
+__declspec(dllimport) void* __stdcall GetModuleHandleA(const char* name);
+__declspec(dllimport) void* __stdcall GetProcAddress(void* module, const char* name);
+__declspec(dllimport) void* __stdcall GetCurrentProcess(void);
+__declspec(dllimport) void __stdcall GetSystemInfo(void* info);
+#endif
+#endif
+
+/*
+ * Fail before GC init when the OS native CPU architecture is not the one this binary was built for
+ * (including emulation: x64-on-ARM64, WOW64, Rosetta). Hosted guests define IL2X_SKIP_NATIVE_ARCH_CHECK.
+ */
+static void il2x_require_native_architecture(void)
+{
+#if defined(IL2X_SKIP_NATIVE_ARCH_CHECK) || defined(__EMSCRIPTEN__) || defined(__native_client__)
+	return;
+#elif defined(_WIN32)
+	{
+		typedef int (__stdcall *il2x_is_wow64_process2_fn)(void* process, unsigned short* processMachine, unsigned short* nativeMachine);
+		typedef void (__stdcall *il2x_get_native_system_info_fn)(void* info);
+		typedef struct il2x_system_info
+		{
+			unsigned short wProcessorArchitecture;
+			unsigned short wReserved;
+			unsigned long dwPageSize;
+			void* lpMinimumApplicationAddress;
+			void* lpMaximumApplicationAddress;
+			unsigned long* dwActiveProcessorMask;
+			unsigned long dwNumberOfProcessors;
+			unsigned long dwProcessorType;
+			unsigned long dwAllocationGranularity;
+			unsigned short wProcessorLevel;
+			unsigned short wProcessorRevision;
+		} il2x_system_info;
+		il2x_is_wow64_process2_fn is_wow64_process2;
+		il2x_get_native_system_info_fn get_native;
+		il2x_system_info info;
+		unsigned short process_machine = 0;
+		unsigned short native_machine = 0;
+		const char* app_arch;
+		const char* os_arch;
+		void* kernel32;
+		void* process;
+
+		/* IMAGE_FILE_MACHINE_* */
+		enum { IL2X_IMAGE_FILE_MACHINE_I386 = 0x014c, IL2X_IMAGE_FILE_MACHINE_AMD64 = 0x8664,
+			IL2X_IMAGE_FILE_MACHINE_ARMNT = 0x01c4, IL2X_IMAGE_FILE_MACHINE_ARM64 = 0xaa64 };
+
+#if defined(IL2X_TARGET_ARCH_X64)
+		app_arch = "x64";
+#elif defined(IL2X_TARGET_ARCH_X86)
+		app_arch = "x86";
+#elif defined(IL2X_TARGET_ARCH_ARM64)
+		app_arch = "arm64";
+#elif defined(IL2X_TARGET_ARCH_ARM)
+		app_arch = "arm";
+#else
+		/* Older builds without an arch define: do not refuse to start. */
+		return;
+#endif
+
+		kernel32 = GetModuleHandleA("kernel32.dll");
+		process = GetCurrentProcess();
+		is_wow64_process2 = 0;
+		if (kernel32 != 0)
+			is_wow64_process2 = (il2x_is_wow64_process2_fn)GetProcAddress(kernel32, "IsWow64Process2");
+		if (is_wow64_process2 != 0 && is_wow64_process2(process, &process_machine, &native_machine))
+		{
+			(void)process_machine;
+		}
+		else
+		{
+			/*
+			 * Pre-IsWow64Process2: GetNativeSystemInfo reports the host machine under WOW64.
+			 * Emulated x64-on-ARM64 is not covered here (API missing); prefer the Win10+ path above.
+			 */
+			memset(&info, 0, sizeof(info));
+			get_native = 0;
+			if (kernel32 != 0)
+				get_native = (il2x_get_native_system_info_fn)GetProcAddress(kernel32, "GetNativeSystemInfo");
+			if (get_native != 0) get_native(&info);
+			else GetSystemInfo(&info);
+			/* PROCESSOR_ARCHITECTURE_* */
+			if (info.wProcessorArchitecture == 9) native_machine = (unsigned short)IL2X_IMAGE_FILE_MACHINE_AMD64;
+			else if (info.wProcessorArchitecture == 0) native_machine = (unsigned short)IL2X_IMAGE_FILE_MACHINE_I386;
+			else if (info.wProcessorArchitecture == 12) native_machine = (unsigned short)IL2X_IMAGE_FILE_MACHINE_ARM64;
+			else if (info.wProcessorArchitecture == 5) native_machine = (unsigned short)IL2X_IMAGE_FILE_MACHINE_ARMNT;
+			else native_machine = 0;
+		}
+
+		if (native_machine == IL2X_IMAGE_FILE_MACHINE_AMD64) os_arch = "x64";
+		else if (native_machine == IL2X_IMAGE_FILE_MACHINE_I386) os_arch = "x86";
+		else if (native_machine == IL2X_IMAGE_FILE_MACHINE_ARM64) os_arch = "arm64";
+		else if (native_machine == IL2X_IMAGE_FILE_MACHINE_ARMNT) os_arch = "arm";
+		else os_arch = "unknown";
+
+#if defined(IL2X_TARGET_ARCH_X64)
+		if (native_machine == IL2X_IMAGE_FILE_MACHINE_AMD64) return;
+#elif defined(IL2X_TARGET_ARCH_X86)
+		if (native_machine == IL2X_IMAGE_FILE_MACHINE_I386) return;
+#elif defined(IL2X_TARGET_ARCH_ARM64)
+		if (native_machine == IL2X_IMAGE_FILE_MACHINE_ARM64) return;
+#elif defined(IL2X_TARGET_ARCH_ARM)
+		if (native_machine == IL2X_IMAGE_FILE_MACHINE_ARMNT) return;
+#endif
+#ifndef IL2X_NO_STDIO
+		fprintf(stderr, "IL2X: app is %s but OS native architecture is %s; native architecture required\n",
+			app_arch, os_arch);
+		fflush(stderr);
+#endif
+		exit(1);
+	}
+#elif defined(__APPLE__) || defined(__linux__) || defined(__unix__)
+	/* Linux/macOS: filled in as those desktop targets come up; uname / Rosetta hooks go here. */
+	(void)0;
+#else
+	(void)0;
+#endif
+}
+
 void il2x_runtime_init(void)
 {
+	il2x_require_native_architecture();
 	il2x_gc_init();
 }
 

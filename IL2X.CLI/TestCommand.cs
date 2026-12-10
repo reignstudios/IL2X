@@ -338,6 +338,16 @@ internal static class TestCommand
 
 					if (executables.TryGetValue(toolchain, out string? executable))
 					{
+						// Build may succeed for another --arch; only run when it matches this machine's native family.
+						if (!HostedPlatform.IsHosted(compiler)
+							&& target.Architecture != SimdDescription.HostArchitecture)
+						{
+							++skipped;
+							string reason = $"compiled for {target.Architecture}; host is {SimdDescription.HostArchitecture} (native architecture required at launch)";
+							skipReasons[reason] = skipReasons.GetValueOrDefault(reason) + 1;
+							Console.WriteLine($"SKIP  {label}: {reason}");
+							continue;
+						}
 						var expectedSimd = hostedRun ? SimdDescription.None : (variant.Simd ?? target.DefaultSimd);
 						failure = RunTest(test, compiler, executable, test.ExpectedOutputFor(expectedSimd, compiler, variant.SingleFile, options.GcStress), timeoutSeconds);
 					}
