@@ -110,4 +110,14 @@ void il2x_gc_safepoint(void);
  */
 void il2x_gc_stress_wait_for_stw(void);
 
+/*
+ * Stress selfcheck of conservative PortableGC (IL2X_GC_ENTRY_FRAME_CHECK): entry_local is a local of the
+ * thread's entry frame (main, or the first function of a started thread) after the thread is attached.
+ * Aborts unless the recorded stack end is above it and within a sane distance.
+ */
+#if defined(IL2X_PORTABLE_GC) && defined(IL2X_GC_STRESS) && defined(IL2X_GC_CONSERVATIVE)
+#define IL2X_GC_ENTRY_FRAME_CHECK 1
+void il2x_gc_stress_check_entry_frame(const volatile void* entry_local);
+#endif
+
 #endif

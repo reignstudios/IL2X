@@ -480,6 +480,7 @@ public sealed class CEmitter : IEmitter
 		code.Append("int main(int argc, char** argv)\n{\n");
 		if (returnsValue) code.Append("\til2x_i32 result;\n");
 		code.Append("\til2x_runtime_init();\n");
+		code.Append("#if defined(IL2X_GC_ENTRY_FRAME_CHECK)\n\t{\n\t\tvolatile char il2x_entry_local = 0;\n\t\til2x_gc_stress_check_entry_frame(&il2x_entry_local);\n\t}\n#endif\n");
 		if (reportsMessage) code.Append("\til2x_exception_message = il2x_main_exception_message;\n");
 		foreach (var (field, dataName) in dataFields)
 		{

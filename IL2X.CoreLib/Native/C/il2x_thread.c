@@ -41,6 +41,10 @@ static void il2x_thread_main(il2x_thread_start_info* info)
 	il2x_bool attached = il2x_gc_thread_attach();
 	il2x_object* thread = info->thread;
 	void (*run)(il2x_object*) = info->run;
+#if defined(IL2X_GC_ENTRY_FRAME_CHECK)
+	volatile char entry_local = 0;
+	if (attached) il2x_gc_stress_check_entry_frame(&entry_local);
+#endif
 
 	il2x_thread_set_object(thread);
 

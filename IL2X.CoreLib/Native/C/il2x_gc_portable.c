@@ -30,6 +30,9 @@
  *     before attach so new threads join mid-STW; Thread_Run→frame_push hits mutator-while-stopped.
  *   -DIL2X_GC_STRESS_ATTACH_RACE — same wait-for-STW with identity-keyed STW-owner skip only.
  */
+#if defined(__linux__) && !defined(_GNU_SOURCE)
+#define _GNU_SOURCE 1 /* pthread_getattr_np for stack bounds; must precede the first system header */
+#endif
 #include "il2x_gc_portable.h"
 #include "il2x_runtime.h"
 #include "il2x_atomic.h"
@@ -50,8 +53,11 @@
 #include <execinfo.h>
 #endif
 #endif
-#if defined(IL2X_GC_HAS_STACK_SCAN) && (defined(__linux__) || defined(__APPLE__)) && defined(IL2X_THREADS)
+#if defined(IL2X_GC_HAS_STACK_SCAN) && (defined(__linux__) || defined(__APPLE__) || defined(__native_client__))
 #include <pthread.h>
+#endif
+#if defined(IL2X_GC_HAS_STACK_SCAN) && defined(__EMSCRIPTEN__)
+#include <emscripten/stack.h>
 #endif
 #if defined(_WIN32)
 #if !defined(_WINDOWS_) && !defined(_WINDOWS_H)
@@ -635,6 +641,18 @@ static void il2x_gc_diag_print_frames(const void* const* frames, unsigned count)
 #endif /* IL2X_GC_STRESS — stack_bounds/park_capture also needed for conservative (no stress) */
 
 #if defined(IL2X_GC_HAS_STACK_SCAN)
+static void il2x_gc_stack_bounds_failed(const char* method)
+{
+	fprintf(stderr, "PortableGC: %s failed; cannot find this thread's stack end for the root scan\n", method);
+	fflush(stderr);
+	abort();
+}
+
+/*
+ * Bounds of the calling thread's stack. The conservative scan reads [parked_sp, stack_hi), so stack_hi is
+ * the bound that matters and every platform gets it from its own API; stack_lo is 0 where the platform
+ * cannot say (NaCl, Emscripten). There is no guessed window: an unknown platform does not compile.
+ */
 static void il2x_gc_stack_bounds(void** lo, void** hi)
 {
 	/*
@@ -649,59 +667,75 @@ static void il2x_gc_stack_bounds(void** lo, void** hi)
 #if defined(_WIN32)
 	{
 		il2x_gc_memory_basic_information info;
-		void* walk = sp;
-		if (VirtualQuery(walk, (void*)&info, sizeof(info)) != 0)
+		void* base;
+		void* end;
+		if (VirtualQuery(sp, (void*)&info, sizeof(info)) == 0) il2x_gc_stack_bounds_failed("VirtualQuery");
+		base = info.AllocationBase;
+		end = (il2x_u8*)info.BaseAddress + info.RegionSize;
+		/* Walk upward through committed/reserved stack pages to the reservation top. */
+		for (;;)
 		{
-			void* base = info.AllocationBase;
-			void* end = (il2x_u8*)info.BaseAddress + info.RegionSize;
-			/* Walk upward through committed/reserved stack pages to the reservation top. */
-			for (;;)
-			{
-				il2x_gc_memory_basic_information next;
-				void* next_addr = end;
-				if (VirtualQuery(next_addr, (void*)&next, sizeof(next)) == 0) break;
-				if (next.AllocationBase != base) break;
-				end = (il2x_u8*)next.BaseAddress + next.RegionSize;
-			}
-			*lo = base;
-			*hi = end;
-			return;
+			il2x_gc_memory_basic_information next;
+			if (VirtualQuery(end, (void*)&next, sizeof(next)) == 0) break;
+			if (next.AllocationBase != base) break;
+			end = (il2x_u8*)next.BaseAddress + next.RegionSize;
 		}
+		*lo = base;
+		*hi = end;
 	}
-#elif defined(__APPLE__) && defined(IL2X_THREADS)
+#elif defined(__APPLE__)
 	{
 		pthread_t self = pthread_self();
 		void* addr = pthread_get_stackaddr_np(self);
 		size_t size = pthread_get_stacksize_np(self);
+		if (addr == 0) il2x_gc_stack_bounds_failed("pthread_get_stackaddr_np");
 		/* Darwin: stackaddr is the top (high address). */
 		*hi = addr;
 		*lo = (il2x_u8*)addr - size;
-		(void)sp;
-		return;
 	}
-#elif defined(__linux__) && defined(IL2X_THREADS)
+#elif defined(__linux__)
 	{
-		pthread_t self = pthread_self();
 		pthread_attr_t attr;
 		void* addr = 0;
 		size_t size = 0;
-		if (pthread_getattr_np(self, &attr) == 0)
+		if (pthread_getattr_np(pthread_self(), &attr) != 0) il2x_gc_stack_bounds_failed("pthread_getattr_np");
+		if (pthread_attr_getstack(&attr, &addr, &size) != 0 || addr == 0 || size == 0)
 		{
-			if (pthread_attr_getstack(&attr, &addr, &size) == 0 && addr != 0 && size != 0)
-			{
-				*lo = addr;
-				*hi = (il2x_u8*)addr + size;
-				pthread_attr_destroy(&attr);
-				(void)sp;
-				return;
-			}
 			pthread_attr_destroy(&attr);
+			il2x_gc_stack_bounds_failed("pthread_attr_getstack");
 		}
+		pthread_attr_destroy(&attr);
+		*lo = addr;
+		*hi = (il2x_u8*)addr + size;
 	}
+#elif defined(__native_client__)
+	{
+		/* NaCl cannot report the initial thread's stack size, only its end (highest address). */
+		void* end = 0;
+		if (pthread_get_stack_end_np(pthread_self(), &end) != 0 || end == 0)
+			il2x_gc_stack_bounds_failed("pthread_get_stack_end_np");
+		*hi = end;
+	}
+#elif defined(__EMSCRIPTEN__)
+	{
+		/* Linear-memory C stack; shadow-stack builds only reach this for the stress report. */
+		void* base = (void*)emscripten_stack_get_base();
+		if (base == 0) il2x_gc_stack_bounds_failed("emscripten_stack_get_base");
+		*hi = base;
+		*lo = (void*)emscripten_stack_get_end();
+	}
+#else
+#error "PortableGC: no stack-bound method for this platform. Add one to il2x_gc_stack_bounds (Windows: VirtualQuery, macOS: pthread_get_stackaddr_np, Linux: pthread_getattr_np, NaCl: pthread_get_stack_end_np, Emscripten: emscripten_stack_get_base)."
 #endif
-	/* Fallback: assume downward growth and a 1MiB window above SP. */
-	*lo = (void*)sp_addr;
-	*hi = (void*)(sp_addr + (size_t)1024 * 1024u);
+#if defined(IL2X_GC_NEG_STACK_HI)
+	/* Negative control: an end below every caller frame. The entry-frame selfcheck must abort. */
+	*hi = sp;
+#endif
+#if defined(IL2X_GC_STACK_HI_TRACE)
+	fprintf(stderr, "PortableGC stack: bounds sp=%p lo=%p hi=%p\n", sp, *lo, *hi);
+	fflush(stderr);
+#endif
+	(void)sp;
 }
 
 /*
@@ -723,7 +757,7 @@ static void il2x_gc_park_capture(il2x_gc_thread* self)
 	/* Marker in the jmp_buf-owning frame; deeper SP must be strictly below this (downward stacks). */
 	volatile char jmp_frame_local;
 	if (self == 0) return;
-	if (self->stack_lo == 0 || self->stack_hi == 0)
+	if (self->stack_hi == 0)
 		il2x_gc_stack_bounds(&self->stack_lo, &self->stack_hi);
 	/* Register spills into jmp_buf — never longjmp'd; scanned as conservative roots. */
 	(void)setjmp(self->parked_jmp);
@@ -988,12 +1022,10 @@ static void il2x_gc_diag_conservative_report(void)
 			lo = thread->diag_above;
 		if (lo != 0 && hi != 0 && (il2x_u8*)lo < (il2x_u8*)hi)
 		{
-			void* hot = (il2x_u8*)lo + 128 * 1024;
-			if ((il2x_u8*)hot > (il2x_u8*)hi) hot = hi;
+			/* Compare sizes, not lo + 128K: near the top of a 32-bit space (NaCl) the sum wraps. */
+			void* hot = (size_t)((il2x_u8*)hi - (il2x_u8*)lo) > (size_t)128 * 1024 ? (void*)((il2x_u8*)lo + 128 * 1024) : hi;
 			il2x_gc_diag_scan_words(lo, hot, thread, &reported);
 		}
-		else if (lo != 0)
-			il2x_gc_diag_scan_words(lo, (il2x_u8*)lo + 64 * 1024, thread, &reported);
 		il2x_gc_diag_scan_words((void*)&thread->parked_jmp,
 			(il2x_u8*)&thread->parked_jmp + sizeof(thread->parked_jmp),
 			thread, &reported);
@@ -1446,7 +1478,11 @@ static void il2x_gc_mark_thread_conservative(il2x_gc_thread* thread)
 	if (sp != 0 && hi != 0 && (il2x_u8*)sp < (il2x_u8*)hi)
 		il2x_gc_mark_conservative_words(sp, hi);
 	else if (sp != 0)
-		il2x_gc_mark_conservative_words(sp, (il2x_u8*)sp + 64 * 1024);
+	{
+		fprintf(stderr, "PortableGC: parked SP %p is not below stack end %p; refusing to guess the scan range\n", sp, hi);
+		fflush(stderr);
+		abort();
+	}
 	il2x_gc_mark_conservative_words((void*)&thread->parked_jmp,
 		(il2x_u8*)&thread->parked_jmp + sizeof(thread->parked_jmp));
 }
@@ -1920,6 +1956,49 @@ static void il2x_gc_stress_check_hang(const char* where)
 		(unsigned long)IL2X_GC_STRESS_HANG_MS);
 	fflush(stderr);
 	abort();
+}
+#endif
+
+#if defined(IL2X_GC_ENTRY_FRAME_CHECK)
+/*
+ * Hazard 3 (stress only): the stack end found at attach must lie above the thread's entry frame, or the
+ * scan misses the outermost frames; and close to it, or the scan reads memory that is not this stack.
+ * Above main / the thread start there are only C library frames and, for main, argv/environment.
+ * Negative control: IL2X_GC_NEG_STACK_HI records an end below every caller frame and must abort here.
+ */
+#ifndef IL2X_GC_STACK_HI_MAX_ABOVE_ENTRY
+#define IL2X_GC_STACK_HI_MAX_ABOVE_ENTRY ((size_t)4 * 1024 * 1024)
+#endif
+void il2x_gc_stress_check_entry_frame(const volatile void* entry_local)
+{
+	size_t local = (size_t)entry_local;
+	size_t hi;
+	if (il2x_gc_self == 0 || il2x_gc_self->stack_hi == 0)
+	{
+		fprintf(stderr, "PortableGC selfcheck: entry frame check on a thread with no stack end recorded\n");
+		fflush(stderr);
+		abort();
+	}
+	hi = (size_t)il2x_gc_self->stack_hi;
+#if defined(IL2X_GC_STACK_HI_TRACE)
+	fprintf(stderr, "PortableGC stack: entry local %p, stack end %p, distance %lu\n",
+		(void*)local, (void*)hi, (unsigned long)(hi > local ? hi - local : 0u));
+	fflush(stderr);
+#endif
+	if (!(hi > local && hi - local <= IL2X_GC_STACK_HI_MAX_ABOVE_ENTRY))
+	{
+		fprintf(stderr,
+			"PortableGC selfcheck: stack end %p not within (%p, +%lu] of the entry frame%s\n",
+			(void*)hi, (void*)local, (unsigned long)IL2X_GC_STACK_HI_MAX_ABOVE_ENTRY,
+#if defined(IL2X_GC_NEG_STACK_HI)
+			" (IL2X_GC_NEG_STACK_HI)"
+#else
+			""
+#endif
+		);
+		fflush(stderr);
+		abort();
+	}
 }
 #endif
 
