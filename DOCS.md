@@ -66,7 +66,7 @@ IL2X: app is x64 but OS native architecture is ARM64; native architecture requir
 ```
 
 Hosted guests (wasm / asm.js / NaCl / PNaCl) define `IL2X_SKIP_NATIVE_ARCH_CHECK` and skip this. Compile is never blocked for a non-host `--arch`; only the built app validates at run time. The test harness skips **running** cells whose compiled arch is not the host’s.
-| `--gc` | `portable` (`portablegc`), `boehm`, `none` | `portable` on desktop; `boehm` on hosted until PortableGC is validated there | Garbage collector. |
+| `--gc` | `portable` (`portablegc`), `boehm`, `none` | `portable` (NaCl defaults to `boehm` until PortableGC is validated there) | Garbage collector. **Boehm** is allow-listed only for Windows, macOS, Linux, and NaCl; `--gc boehm` on wasm, asm.js, PNaCl, or any other C target fails at compile time naming that list. |
 | `--gc-stress` | flag | off | PortableGC: collect on every managed allocation (`IL2X_GC_STRESS`). |
 | `--gc-unsafe-per-thread` | flag | off | PortableGC: per-thread heaps without a global STW (unsafe). |
 | `--configuration` | `debug`, `release` | `release` | Build configuration. |
@@ -117,7 +117,7 @@ Each test is a console project under the tests directory. Project metadata can s
 | `--tests` | directory | `Tests` (found automatically) | Directory of test projects. |
 | `--filter` | text (repeatable) | all tests | Only tests whose name contains the text. |
 | `--compiler` | same list as publish | every installed **desktop** compiler | Compilers to test. Hosted ones only when named. |
-| `--gc` | `portable`, `boehm`, `none` (list) | `portable` on desktop; `boehm` on hosted until PortableGC is validated there | GCs to test. |
+| `--gc` | `portable`, `boehm`, `none` (list) | `portable` (NaCl defaults to `boehm` until PortableGC is validated there) | GCs to test. Boehm only on Windows, macOS, Linux, and NaCl (same allow-list as publish). |
 | `--gc-stress` | flag | off | PortableGC stress collects (compile-time). |
 | `--layout` | `types`, `single` (list) | `types` | Output layouts to test. |
 | `--simd` | same as publish | `baseline` | SIMD permutations; ones this CPU cannot run are skipped at run time. |

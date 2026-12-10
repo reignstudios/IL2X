@@ -34,7 +34,8 @@ internal static class TestCommand
 		  --compiler <list>        C compilers to test: msvc, clang, gcc, wasm, asmjs, pnacl, nacl
 		                           (default: every installed desktop one). Hosted compilers are only used when named.
 		  --gc <list>              Garbage collectors to test: portable, boehm, none
-		                           (default: portable on desktop; boehm on hosted until PortableGC is validated there).
+		                           (default: portable; NaCl defaults to boehm until PortableGC
+		                           is validated there). Boehm only on Windows, macOS, Linux, NaCl.
 		  --gc-stress              PortableGC: collect on every managed allocation (compile-time).
 		  --platform <name>        OS / API floor: win-11, win-10, win-7, classic_mac-os9, linux, macos
 		                           (default: inferred from the host OS). Same meaning as publish --platform.
@@ -205,11 +206,7 @@ internal static class TestCommand
 		compilers = compilers.Distinct().ToList();
 
 		if (collectors.Count == 0)
-		{
-			// Hosted suites must not silently inherit the desktop Portable default before that GC is validated there.
-			bool hostedOnly = compilers.Count != 0 && compilers.All(HostedPlatform.IsHosted);
-			collectors.Add(hostedOnly ? HostedPlatform.DefaultGarbageCollector : CGarbageCollector.Portable);
-		}
+			collectors.Add(HostedPlatform.DefaultGarbageCollectorFor(compilers));
 		if (layouts.Count == 0) layouts.Add(false);
 		var permutations = new List<SimdDescription?>();
 		if (simdList != null)

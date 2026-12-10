@@ -100,7 +100,7 @@ internal sealed class HostedToolchain : CToolchain
 		foreach (var thirdParty in request.ThirdParty)
 		{
 			var defines = thirdParty.DefinesFor(compiler).ToList();
-			// Boehm: Emscripten and NaCl are covered by gcconfig.h; keep the static / interior-pointer flags from the emitter.
+			// Third-party (NaCl Boehm when selected): gcconfig.h covers the target; keep emitter static/interior flags.
 			string settings = optimization + "|" + Name;
 			string? directory = GetThirdPartyObjects(thirdParty, settings, objectExtension, out string thirdPartyOutput, cache =>
 			{
@@ -153,18 +153,11 @@ internal sealed class HostedToolchain : CToolchain
 		if (compiler is CCompiler.Wasm or CCompiler.AsmJs)
 		{
 			// Primary artifact is a Node-runnable .js (suite runner for WASM and asm.js).
+			// Boehm is not allow-listed for Emscripten; PortableGC / none use growable memory.
 			string jsPath = Path.Combine(request.OutputDirectory, request.Name + ".js");
-			bool boehm = request.ThirdParty.Any(thirdParty => thirdParty.Name == "bdwgc");
-			// Boehm cannot see wasm locals; Binaryen --flatten,--spill-pointers puts pointer-typed values on the
-			// C stack the collector scans (bdwgc README.emscripten). Growth still confuses Boehm's heap map.
-			// -g keeps the wasm name section (spill-pointers looks up the stack pointer by name).
-			string memory = boehm
-				// Prefer --spill-pointers alone: --flatten can exceed wasm local limits on large methods (e.g. Vector512).
-				? " -g -sINITIAL_MEMORY=268435456 -sALLOW_MEMORY_GROWTH=0 \"-sBINARYEN_EXTRA_PASSES=--spill-pointers\""
-				: " -sINITIAL_MEMORY=16777216 -sALLOW_MEMORY_GROWTH=1";
-			// Real OS threads: -pthread (SharedArrayBuffer). Boehm has no Emscripten GC_THREADS, so threaded
-			// programs should use the none collector; the link still accepts -pthread with Boehm for bring-up.
-			// Link -pthread only for Wasm (same wasm2js 64-bit atomic limit as compile).
+			string memory = " -sINITIAL_MEMORY=16777216 -sALLOW_MEMORY_GROWTH=1";
+			// Real OS threads: -pthread (SharedArrayBuffer). Link -pthread only for Wasm
+			// (same wasm2js 64-bit atomic limit as compile).
 			string threads = request.Threads && compiler == CCompiler.Wasm ? " -pthread -sPTHREAD_POOL_SIZE=8" : "";
 			string commonLink = " -sEXIT_RUNTIME=1" + memory + threads
 				+ (compiler == CCompiler.AsmJs ? " -sWASM=0" : "")
@@ -172,7 +165,7 @@ internal sealed class HostedToolchain : CToolchain
 			// MEMFS (not NODERAWFS): Node on Windows would otherwise return host "D:\..." paths while the
 			// runtime uses Unix separators, which breaks Path.Combine / GetFullPath. Relative FileIO and
 			// FileSystem tests run in the virtual FS.
-			string debug = !boehm && request.Configuration != CBuildConfiguration.Release ? " -g" : "";
+			string debug = request.Configuration != CBuildConfiguration.Release ? " -g" : "";
 			// Pack large manifest resources into MEMFS. Runtime opens AppContext.BaseDirectory + relativePath;
 			// BaseDirectory under MEMFS is "/il2x/" (see il2x_osinfo.c), so preload under that prefix.
 			string preloads = "";

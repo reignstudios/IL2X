@@ -54,8 +54,9 @@ internal static class PublishCommand
 		                               With more than one permutation each is written to a sub directory with its name.
 		  --arch <x64|x86|arm64|arm>   CPU family of the output (default: this machine). Code for another architecture
 		                               is generated but not built: build it on the target or from an IDE project.
-		  --gc <portable|boehm|none>   Garbage collector (default: portable on desktop;
-		                               boehm on hosted until PortableGC is validated there).
+		  --gc <portable|boehm|none>   Garbage collector (default: portable; NaCl defaults
+		                               to boehm until PortableGC is validated there).
+		                               Boehm is only allowed on Windows, macOS, Linux, and NaCl.
 		  --gc-stress                  PortableGC: collect on every managed allocation (compile-time).
 		  --gc-unsafe-per-thread       PortableGC: per-thread heaps without a global STW (unsafe).
 		  --configuration <cfg>        debug or release (default: release).
@@ -246,14 +247,18 @@ internal static class PublishCommand
 				target.Compilers.Add(available.Value);
 			}
 
-			// Hosted compilers: keep Boehm as the implicit default until PortableGC is validated there.
-			bool hosted = target.Compilers.Count != 0 && target.Compilers.All(HostedPlatform.IsHosted);
-			if (hosted && !gcExplicit.Contains(target)
-				&& target.GarbageCollector == CGarbageCollector.Portable
-				&& !HostedPlatform.PortableGcValidated)
+			// NaCl (Boehm-allowed hosted): keep Boehm as the implicit default until PortableGC is validated there.
+			// WASM / asm.js / PNaCl default to PortableGC (Boehm is not allow-listed for those compilers).
+			if (!gcExplicit.Contains(target) && target.Compilers.Count != 0)
 			{
-				target.GarbageCollector = HostedPlatform.DefaultGarbageCollector;
-				Console.WriteLine($"note: hosted target default GC is {target.GarbageCollector.ToString().ToLowerInvariant()} until PortableGC is validated on wasm/asmjs/nacl; pass --gc to override");
+				var chosen = HostedPlatform.DefaultGarbageCollectorFor(target.Compilers);
+				if (target.GarbageCollector != chosen
+					&& target.GarbageCollector == CGarbageCollector.Portable
+					&& chosen == CGarbageCollector.Boehm)
+				{
+					target.GarbageCollector = chosen;
+					Console.WriteLine($"note: NaCl default GC is boehm until PortableGC is validated there; pass --gc to override");
+				}
 			}
 
 			target.ApplyPortableGcRootingForCompilers();

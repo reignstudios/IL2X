@@ -1,13 +1,11 @@
 /*
  * IL2X GC backend: Boehm-Demers-Weiser conservative collector (3rdParty/bdwgc).
  *
+ * Built only on the Boehm allow-list: Windows, macOS, Linux, and NaCl. WASM, asm.js,
+ * and PNaCl use PortableGC (or none) and never link this file.
+ *
  * For programs that start threads (IL2X_THREADS) the collector is built with thread support. Threads are
  * created by the runtime, not by the wrappers of the collector, and register themselves.
- *
- * Emscripten (Wasm / asm.js): the collector cannot find the data segment of the program (DATASTART and
- * DATAEND are placeholders in gcconfig.h), so static fields are registered through il2x_gc_add_roots.
- * Boehm has no thread support there yet, so GC_THREADS is left off even when the program uses the
- * threaded runtime for locks on a single thread.
  *
  * NaCl: bdwgc has upstream NACL support (USE_MMAP_ANON). Anonymous mmap must not request PROT_EXEC
  * under sel_ldr (build with NO_EXECUTE_PERMISSION). GC_THREADS works with newlib pthreads.
@@ -17,7 +15,7 @@
 
 #include <string.h>
 
-#if defined(IL2X_THREADS) && !defined(__EMSCRIPTEN__)
+#if defined(IL2X_THREADS)
 #if !defined(GC_THREADS)
 #define GC_THREADS 1
 #endif
@@ -28,7 +26,7 @@
 
 #include <gc.h>
 
-#if defined(IL2X_JIT) || defined(__EMSCRIPTEN__)
+#if defined(IL2X_JIT)
 #define IL2X_GC_REGISTER_ROOTS 1
 #endif
 
@@ -94,7 +92,7 @@ void* il2x_gc_alloc_raw(size_t size, const il2x_u32* ref_offsets, il2x_u32 ref_c
 void il2x_gc_add_roots(void* start, void* end)
 {
 #if defined(IL2X_GC_REGISTER_ROOTS)
-	/* Emscripten and the LLVM JIT: the collector does not see the data segment on its own. */
+	/* LLVM JIT: the collector does not see the data segment on its own. */
 	if (start != end) GC_add_roots(start, end);
 #else
 	/* the collector scans the static data of the program on its own */

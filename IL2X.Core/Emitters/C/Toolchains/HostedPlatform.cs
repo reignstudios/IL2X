@@ -59,28 +59,75 @@ public static class HostedPlatform
 	};
 
 	/// <summary>
-	/// GC used when a hosted publish/test names no <c>--gc</c>. Stays Boehm until the PortableGC hosted
-	/// phase lands so wasm/asm.js/nacl do not silently pick up an untested collector.
+	/// Platforms where Boehm GC may be selected (internal allow-list, same idea as the PortableGC
+	/// platform→root-mode table). Desktop C compilers cover Windows, macOS, and Linux; NaCl is the only
+	/// hosted Boehm target. WASM, asm.js, PNaCl, and any new C target are PortableGC-only unless this list grows.
 	/// </summary>
-	public static CGarbageCollector DefaultGarbageCollector => CGarbageCollector.Boehm;
+	public static bool IsBoehmAllowed(CCompiler compiler) => compiler switch
+	{
+		CCompiler.Msvc or CCompiler.Clang or CCompiler.Gcc or CCompiler.NaCl => true,
+		_ => false
+	};
+
+	/// <summary>User-facing list of platforms where <c>--gc boehm</c> is permitted.</summary>
+	public const string BoehmAllowedPlatformsText = "Windows, macOS, Linux, and NaCl";
+
+	/// <summary>Compile-time error when <c>--gc boehm</c> is used outside <see cref="IsBoehmAllowed"/>.</summary>
+	public static string BoehmNotAllowedReason(CCompiler compiler) =>
+		"Boehm GC is only supported on " + BoehmAllowedPlatformsText
+		+ "; not for " + CompilerLabel(compiler) + ". Use --gc portable or --gc none.";
 
 	/// <summary>
-	/// Whether PortableGC may be selected for a hosted compiler. False until the hosted PortableGC suite is green.
+	/// Default GC when a publish/test names no <c>--gc</c> for this compiler set.
+	/// Desktop and Boehm-disallowed hosted (wasm/asm.js/pnacl) → PortableGC.
+	/// NaCl (Boehm-allowed hosted) stays Boehm until <see cref="PortableGcValidated"/>.
+	/// </summary>
+	public static CGarbageCollector DefaultGarbageCollectorFor(IEnumerable<CCompiler> compilers)
+	{
+		var list = compilers as IList<CCompiler> ?? compilers.ToList();
+		if (list.Count != 0 && list.All(IsHosted) && list.All(IsBoehmAllowed) && !PortableGcValidated)
+			return CGarbageCollector.Boehm;
+		return CGarbageCollector.Portable;
+	}
+
+	/// <summary>
+	/// Whether PortableGC may be selected on Boehm-allowed hosted targets (NaCl). False until that suite is green.
+	/// Boehm-disallowed hosted targets always allow PortableGC (it is their only GC besides <c>none</c>).
 	/// </summary>
 	public static bool PortableGcValidated => false;
 
 	/// <summary>
-	/// Rejects PortableGC on hosted targets until <see cref="PortableGcValidated"/>. Boehm/none remain allowed
-	/// (Boehm still cannot run OS-thread tests on Emscripten — see <see cref="CanRunTest"/>).
+	/// Rejects Boehm outside <see cref="IsBoehmAllowed"/>. On NaCl, rejects PortableGC until
+	/// <see cref="PortableGcValidated"/>; wasm/asm.js/pnacl always accept PortableGC.
 	/// </summary>
 	public static bool CanUseGarbageCollector(CCompiler compiler, CGarbageCollector gc, out string reason)
 	{
 		reason = "";
+		if (gc == CGarbageCollector.Boehm && !IsBoehmAllowed(compiler))
+		{
+			reason = BoehmNotAllowedReason(compiler);
+			return false;
+		}
 		if (!IsHosted(compiler)) return true;
-		if (gc != CGarbageCollector.Portable || PortableGcValidated) return true;
-		reason = "PortableGC is not validated on hosted targets yet (wasm/asmjs/nacl); use --gc boehm or --gc none";
-		return false;
+		if (gc == CGarbageCollector.Portable && !PortableGcValidated && IsBoehmAllowed(compiler))
+		{
+			reason = "PortableGC is not validated on NaCl yet; use --gc boehm or --gc none";
+			return false;
+		}
+		return true;
 	}
+
+	static string CompilerLabel(CCompiler compiler) => compiler switch
+	{
+		CCompiler.Wasm => "wasm",
+		CCompiler.AsmJs => "asm.js",
+		CCompiler.PNaCl => "pnacl",
+		CCompiler.NaCl => "nacl",
+		CCompiler.Msvc => "msvc",
+		CCompiler.Clang => "clang",
+		CCompiler.Gcc => "gcc",
+		_ => compiler.ToString().ToLowerInvariant()
+	};
 
 	/// <summary>Whether a test project of this name can run on the hosted compiler; <paramref name="reason"/> explains a skip.</summary>
 	public static bool CanRunTest(string testName, CCompiler compiler, out string reason) =>
@@ -117,16 +164,6 @@ public static class HostedPlatform
 		if (compiler == CCompiler.AsmJs && StartsOsThreads(testName))
 		{
 			reason = "unsupported on asm.js: no pthreads (wasm2js); use wasm for OS-thread tests";
-			return false;
-		}
-		// Boehm on Emscripten has no GC_THREADS: programs that start OS threads must use none
-		// (or PortableGC once hosted PortableGC is validated).
-		if (need.HasFlag(HostedCapabilities.Threads) && StartsOsThreads(testName)
-			&& compiler == CCompiler.Wasm
-			&& gc == CGarbageCollector.Boehm)
-		{
-			reason = "unsupported with Boehm on Emscripten: no GC_THREADS (use --gc none"
-				+ (PortableGcValidated ? " or --gc portable" : "") + " for thread tests)";
 			return false;
 		}
 
