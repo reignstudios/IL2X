@@ -2313,18 +2313,25 @@ void il2x_gc_stress_wait_for_stw(void)
 {
 #if defined(IL2X_GC_STRESS_ATTACH_RACE_HOOK) && defined(IL2X_THREADS)
 	/*
-	 * Proof only: wait for stop_requested so attach joins mid-STW.
-	 * Skip when no thread is registered yet — init attach cannot be mid-STW, and a
-	 * long spin here hangs process startup (nothing can collect before attach returns).
-	 * Bound the wait so a miss between collections cannot stall workers forever;
-	 * OLD still trips when it does land SAFEPOINT (attach_race_old → mutator-while-stopped).
+	 * Proof only: wait briefly for stop_requested so attach can join mid-STW.
+	 * Skip when no thread is registered yet — init attach cannot be mid-STW (a long
+	 * wait there hung process startup: nothing can collect before attach returns).
+	 * Time-bound with Sleep(1) loops, not unbounded SwitchToThread spins: GcThreadAttachStress
+	 * does hundreds of attaches; multi-million yield loops per miss exceeded the CLI timeout
+	 * without ever reaching the detector (a hang, not a mutator-while-stopped hit).
+	 * OLD: landing SAFEPOINT → attach_race_old → mutator-while-stopped abort.
+	 * NEW: same wait; cooperate parks until !stop (must PASS).
 	 */
-	unsigned spins = 0;
+	unsigned ms = 0;
 	if (il2x_gc_threads == 0) return;
-	while (!il2x_gc_stop_requested)
+	while (!il2x_gc_stop_requested && ms < 20u)
 	{
-		il2x_gc_yield();
-		if (++spins == 5000000u) return;
+#if defined(_WIN32)
+		Sleep(1u);
+#else
+		usleep(1000u);
+#endif
+		ms += 1u;
 	}
 #endif
 }
