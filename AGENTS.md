@@ -118,6 +118,7 @@ You are working on **IL2X**, an ahead-of-time compiler that takes .NET IL and em
 - Some platform targets that don't support unsafe pointers or other advanced features may reduce the CoreLib and runtime into a subset using compiler directives etc. (Which may be required for Java, JS etc)
 - Document any intentional deviations from .NET Native AOT behavior.
 - IL2X.Core may reference IL2X-specific types, attributes, and helpers defined in IL2X.CoreLib when necessary.
+- Any change to a user-facing option (CLI flag, value, default, or meaning) updates `DOCS.md` in the same commit.
 
 ## Priorities When Making Changes
 
