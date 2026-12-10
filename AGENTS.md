@@ -5,13 +5,13 @@ You are working on **IL2X**, an ahead-of-time compiler that takes .NET IL and em
 ## Project Goals
 
 - Prefer and implement C89 compatibility but allow C99 or higher for newer targets if it helps solve issues or performance. C89 will be needed for some legacy platforms.
-- Platform-targeted: a `--target` platform option (for example `win-11`, `win-10`, `win-7`, later `classic_mac-os9`) lets any emitter choose what is best for that OS version and API floor — not only for performance, since many requirements differ between OS versions.
+- Platform-targeted: `--target` is the OS / API floor (for example `win-11`, `win-10`, `win-7`, later `classic_mac-os9`). Default is inferred from the host OS so everyday commands need no flag. The emit backend is `--emitter` (default `c`). `--target c` must fail with a clear message pointing at `--emitter`. Any emitter may use the platform target to choose what is best for that OS version and API floor — not only for performance, since many requirements differ between OS versions.
 - Produce a single linked executable from existing .NET IL assemblies.
 - Support pluggable garbage collectors.
 - Keep the runtime minimal and AOT-optimized.
 - Support multiple emission targets from a shared core.
 - Enable low-memory / embedded / retro scenarios with custom runtime subsets.
-- Native bitness only: a 32-bit IL2X app runs only on a native 32-bit OS (and likewise for other widths) and must fail to start if the OS bitness does not match the app. Do not chase WoW64 / 32-on-64 GC or ABI compatibility. On this hardware, test only x64 paths; write register-scanning and other arch paths as needed, and test them later on matching native hardware.
+- Native bitness (desktop only): a 32-bit x86 or ARM32 desktop executable must fail to start on a 64-bit OS (WoW64 and the ARM equivalent); the reverse cannot load anyway. Check before GC init and thread registration; print the mismatch to stderr and exit with code 1 (or the runtime’s existing fatal-startup convention if one exists). Hosted guests are exempt: wasm32, wasm2js, and NaCl keep today’s ILP32-in-VM/sandbox model. The test harness must not schedule desktop cells whose pointer width differs from the host OS. On this hardware, test only x64 desktop paths; write register-scanning and other arch paths as needed, and test them later on matching native hardware.
 
 ## Solution Structure
 
@@ -46,7 +46,7 @@ You are working on **IL2X**, an ahead-of-time compiler that takes .NET IL and em
    - Compiler options are passed via a **Description** class that can carry target-specific settings (C, Java, JS, platform OS version, etc.).
    - Support emitting to multiple targets sequentially in one publish run.
    - Emitter outputs should support an option to generate IDE project files (e.g. Visual Studio `.sln`/`.vcxproj`, etc.) so the generated code can be manually compiled in IDEs.
-   - Platform `--target` (win-11, win-10, win-7, classic_mac-os9, …) is available to every emitter so each can pick APIs, language dialect, and runtime shape for that platform.
+   - Platform `--target` (win-11, win-10, win-7, classic_mac-os9, …; host-inferred when omitted) is available to every emitter so each can pick APIs, language dialect, and runtime shape for that platform. Emit backend is `--emitter` (default `c`); `--target c` is rejected.
 
 4. **C Emitter Specifics**
    - Prefer C89 in generated output; allow C99 or higher for newer platform targets when it helps correctness, GC rooting, or performance. Legacy platforms that need C89 keep a C89 dialect.
@@ -62,7 +62,7 @@ You are working on **IL2X**, an ahead-of-time compiler that takes .NET IL and em
 5. **Runtime & GC**
    - GC interaction must go through **agnostic C functions**.
    - GC backends must be interchangeable.
-   - Apps run only when OS bitness matches the app (native 32-bit OS for 32-bit apps, native 64-bit for 64-bit, and so on). Fail at startup on a mismatch. This avoids needless GC and ABI complications from 32-bit apps on 64-bit OS (and the reverse). On current x64 test machines, only x64 paths are exercised; x86 and other architecture register-scanning paths may be implemented and assumed correct until tested on native hardware.
+   - Desktop apps: OS bitness must match the app (no WoW64 / 32-on-64). Fail at startup on a mismatch (stderr + exit 1, or the runtime’s fatal-startup convention), before GC init and thread registration. Hosted guests (wasm32, wasm2js, NaCl) are exempt. On current x64 test machines, only x64 desktop paths are exercised; x86 and other architecture register-scanning paths may be implemented and assumed correct until tested on native hardware.
    - Default GC for native targets without their own GC: **PortableGC** (custom, portable, CPU-agnostic, precise, non-moving).
      * Use a shadow stack that grows with active calls and exposes only live managed reference slots at each GC safepoint. Keep caller roots visible while callees can trigger GC.
      * Trace heap references using compiler-generated type layout metadata. Keep the owning object alive for each live managed interior reference.
@@ -103,7 +103,7 @@ You are working on **IL2X**, an ahead-of-time compiler that takes .NET IL and em
 - Run **one compiler's test suite at a time**. Suites for different compilers (clang, MSVC, clang-jit, wasm, asmjs, nacl) share `Tests/out/<Test>/<gc>-<layout>`, so parallel runs cause false failures.
 - Scratch files, suite logs, and other test by-products for the hosted targets go under `Tests_Hosted`, never the repo root.
 - WASM is tested with Node only; there are no Edge-specific WASM tests.
-- On this hardware, exercise only native x64 test paths. Do not run or require 32-bit IL2X apps on a 64-bit OS. Other architectures' register-scanning and related paths are written as needed and tested later on matching native hosts.
+- On this hardware, exercise only native x64 desktop test paths. Do not schedule desktop cells whose pointer width differs from the host OS. Hosted wasm32 / wasm2js / NaCl cells remain allowed. Other architectures' register-scanning and related paths are written as needed and tested later on matching native hosts.
 
 ## Coding Guidelines
 
