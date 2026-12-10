@@ -1,15 +1,17 @@
 # IL2X Agent Instructions
 
-You are working on **IL2X**, an ahead-of-time compiler that takes .NET IL and emits portable C89 (primary target), with additional emitters for Java, JS, and other backends.
+You are working on **IL2X**, an ahead-of-time compiler that takes .NET IL and emits C (prefer C89; C99 or higher where a newer platform target needs it), with additional emitters for Java, JS, and other backends.
 
 ## Project Goals
 
-- **Highest priority**: C89 portability and platform independence.
+- Prefer and implement C89 compatibility but allow C99 or higher for newer targets if it helps solve issues or performance. C89 will be needed for some legacy platforms.
+- Platform-targeted: a `--target` platform option (for example `win-11`, `win-10`, `win-7`, later `classic_mac-os9`) lets any emitter choose what is best for that OS version and API floor — not only for performance, since many requirements differ between OS versions.
 - Produce a single linked executable from existing .NET IL assemblies.
 - Support pluggable garbage collectors.
 - Keep the runtime minimal and AOT-optimized.
 - Support multiple emission targets from a shared core.
 - Enable low-memory / embedded / retro scenarios with custom runtime subsets.
+- Native bitness only: a 32-bit IL2X app runs only on a native 32-bit OS (and likewise for other widths) and must fail to start if the OS bitness does not match the app. Do not chase WoW64 / 32-on-64 GC or ABI compatibility. On this hardware, test only x64 paths; write register-scanning and other arch paths as needed, and test them later on matching native hardware.
 
 ## Solution Structure
 
@@ -41,16 +43,18 @@ You are working on **IL2X**, an ahead-of-time compiler that takes .NET IL and em
 3. **Emitter Design**
    - Shared logic lives in IL2X.Core.
    - Target-specific emitter logic must live under its own namespaces.
-   - Compiler options are passed via a **Description** class that can carry target-specific settings (C, Java, JS, etc.).
+   - Compiler options are passed via a **Description** class that can carry target-specific settings (C, Java, JS, platform OS version, etc.).
    - Support emitting to multiple targets sequentially in one publish run.
    - Emitter outputs should support an option to generate IDE project files (e.g. Visual Studio `.sln`/`.vcxproj`, etc.) so the generated code can be manually compiled in IDEs.
+   - Platform `--target` (win-11, win-10, win-7, classic_mac-os9, …) is available to every emitter so each can pick APIs, language dialect, and runtime shape for that platform.
 
-4. **C89 Emitter Specifics**
-   - C89 output must support targeting an array of C compilers. Initial targets: **VC++**, **Clang**, and **GCC**. Additional compilers may be added later.
-   - Default C89 output should emit **each type into its own header(s) and .c file**.
+4. **C Emitter Specifics**
+   - Prefer C89 in generated output; allow C99 or higher for newer platform targets when it helps correctness, GC rooting, or performance. Legacy platforms that need C89 keep a C89 dialect.
+   - C output must support targeting an array of C compilers. Initial targets: **VC++**, **Clang**, and **GCC**. Additional compilers may be added later.
+   - Default output should emit **each type into its own header(s) and .c file**.
    - Multiple headers per type may be required to correctly resolve C dependency / include order issues.
    - There must be a compiler option to instead emit everything into a **single .c file** (this is not the default).
-   - Generated C should remain as portable as possible while still allowing compiler-specific adjustments via the Description options.
+   - Generated C should remain as portable as practical for the chosen platform target while still allowing compiler-specific adjustments via the Description options.
    - Strings are unicode following .NET
    - Runtime type metadata in C should have a lazy load option that caches after load so as not to bloat program memory
    - **GCC-only** `-fno-ipa-ra`: GnuToolchain passes it for `CCompiler.Gcc` (not Clang, clang-jit, or HostedToolchain Emscripten/NaCl). Needed because GCC IPA register allocation across dense same-TU `il2x_gc_retain_reset` barriers in large single-file methods can keep caller-saved XMM values live incorrectly (PortableGC Vectors Clamp under stress). MSVC has no equivalent switch; Clang has not shown the failure.
@@ -58,15 +62,16 @@ You are working on **IL2X**, an ahead-of-time compiler that takes .NET IL and em
 5. **Runtime & GC**
    - GC interaction must go through **agnostic C functions**.
    - GC backends must be interchangeable.
+   - Apps run only when OS bitness matches the app (native 32-bit OS for 32-bit apps, native 64-bit for 64-bit, and so on). Fail at startup on a mismatch. This avoids needless GC and ABI complications from 32-bit apps on 64-bit OS (and the reverse). On current x64 test machines, only x64 paths are exercised; x86 and other architecture register-scanning paths may be implemented and assumed correct until tested on native hardware.
    - Default GC for native targets without their own GC: **PortableGC** (custom, portable, CPU-agnostic, precise, non-moving).
      * Use a shadow stack that grows with active calls and exposes only live managed reference slots at each GC safepoint. Keep caller roots visible while callees can trigger GC.
      * Trace heap references using compiler-generated type layout metadata. Keep the owning object alive for each live managed interior reference.
-     * Optionally scan registers on supported CPU architectures when exact safepoint maps identify live roots in registers and native stack slots to avoid maintaining a shadow stack on those platforms (which should include well documented archs like x86, x64, 286, 386, 486, ARM, ARM64, AVR, SPARC, MIPS, MIPS64, SuperH (SHx), PowerPC and Intel Itanium etc or other server archs).
+     * Optionally scan registers on supported CPU architectures when exact safepoint maps identify live roots in registers and native stack slots to avoid maintaining a shadow stack on those platforms (which should include well documented archs like x86, x64, 286, 386, 486, ARM, ARM64, AVR, SPARC, MIPS, MIPS64, SuperH (SHx), PowerPC and Intel Itanium etc or other server archs). Shadow stacks are not required on a native 32-bit x86 OS running a 32-bit app when register scanning covers that case; do not add complexity for running 32-bit apps under a 64-bit OS.
      * Check for collection on managed allocation and skip it when memory pressure is low. Defer collection while GC is suspended and run a collection when GC resumes.
      * Offer an unsafe compiler option for per-thread collection without a global stop-the-world pause. Each thread collects its own heap and finds its roots using the platforms selected root discovery mechanism. The programmer must keep any object accessed by another thread rooted on its owning heap for the duration of that access.
    - Optional alternate GC: **Boehm GC** (`--gc boehm`), kept for comparison and platforms where it remains useful.
    - For Java, JS or any future target with its own GC, just use the target langs built in GC.
-   - Support options for building a reduced runtime subset (especially for C89) aimed at low-memory embedded or retro platforms with custom GCs.
+   - Support options for building a reduced runtime subset (especially for C89 / legacy platforms) aimed at low-memory embedded or retro platforms with custom GCs.
    - Non-C emitter targets may receive a generated runtime subset.
 
 6. **Performance & Size Options**
@@ -98,12 +103,13 @@ You are working on **IL2X**, an ahead-of-time compiler that takes .NET IL and em
 - Run **one compiler's test suite at a time**. Suites for different compilers (clang, MSVC, clang-jit, wasm, asmjs, nacl) share `Tests/out/<Test>/<gc>-<layout>`, so parallel runs cause false failures.
 - Scratch files, suite logs, and other test by-products for the hosted targets go under `Tests_Hosted`, never the repo root.
 - WASM is tested with Node only; there are no Edge-specific WASM tests.
+- On this hardware, exercise only native x64 test paths. Do not run or require 32-bit IL2X apps on a 64-bit OS. Other architectures' register-scanning and related paths are written as needed and tested later on matching native hosts.
 
 ## Coding Guidelines
 
-- Prefer clear, portable C89 in generated output.
+- Prefer clear, portable C89 in generated output; allow C99 or higher for newer platform targets when it helps.
 - Keep shared code well-organized; isolate target-specific logic.
-- Design for extensibility (new emitters, new GC backends, additional C compilers).
+- Design for extensibility (new emitters, new GC backends, additional C compilers, additional platform `--target` values).
 - When generating C, favor explicit control flow (jump points) that can later be adapted to languages without `goto` (Java, JS).
 - Some platform targets that don't support unsafe pointers or other advanced features may reduce the CoreLib and runtime into a subset using compiler directives etc. (Which may be required for Java, JS etc)
 - Document any intentional deviations from .NET Native AOT behavior.
@@ -111,9 +117,9 @@ You are working on **IL2X**, an ahead-of-time compiler that takes .NET IL and em
 
 ## Priorities When Making Changes
 
-1. C89 portability and correctness.
+1. Correctness for the chosen platform target; prefer C89, allow C99+ where a newer target needs it.
 2. Clean separation between shared compiler logic and target-specific emitters.
-3. Pluggable GC and minimal runtime.
+3. Pluggable GC and minimal runtime; native-bitness-only execution (no 32-on-64 app compatibility).
 4. Ability to consume existing IL assemblies.
 5. Testability of core features via CLI tests.
 6. Support for multiple C compilers and flexible output layouts (per-type files vs single file, plus IDE projects).
