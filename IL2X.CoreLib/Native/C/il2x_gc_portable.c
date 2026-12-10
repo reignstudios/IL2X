@@ -17,6 +17,11 @@
  *   - Precise-vs-conservative report: after the precise mark, native stacks/registers
  *     of stopped threads are scanned only to log blocks the conservative scan reaches
  *     that precise marking missed (missing roots). Nothing is kept alive by that scan.
+ *
+ * STW leave/cooperate race proof hooks (off by default; IL2X_EXTRA_CFLAGS, requires STRESS):
+ *   -DIL2X_GC_STRESS_LEAVE_RACE_OLD — broken leave + broken cooperate (no post-RUNNING re-check),
+ *     with sleeps in the TOCTOU windows and before mark; HttpServer should fault almost every run.
+ *   -DIL2X_GC_STRESS_LEAVE_RACE — same sleeps with fixed SAFEPOINT leave and cooperate re-check loop.
  */
 #include "il2x_gc_portable.h"
 #include "il2x_runtime.h"
@@ -60,6 +65,15 @@
 #if defined(IL2X_GC_STRESS)
 #define IL2X_GC_POISON_BYTE 0xD1
 #define IL2X_GC_DIAG_FRAMES 8
+#endif
+#if defined(IL2X_GC_STRESS_LEAVE_RACE) || defined(IL2X_GC_STRESS_LEAVE_RACE_OLD)
+#if !defined(IL2X_GC_STRESS)
+#error IL2X_GC_STRESS_LEAVE_RACE* requires IL2X_GC_STRESS (--gc-stress)
+#endif
+#define IL2X_GC_STRESS_LEAVE_RACE_HOOK 1
+#ifndef IL2X_GC_STRESS_LEAVE_RACE_MS
+#define IL2X_GC_STRESS_LEAVE_RACE_MS 1u
+#endif
 #endif
 
 typedef struct il2x_gc_object
@@ -189,14 +203,15 @@ static void il2x_gc_diag_park_capture(il2x_gc_thread* self);
 #if !defined(_WINDOWS_) && !defined(_WINDOWS_H)
 __declspec(dllimport) int __stdcall SwitchToThread(void);
 __declspec(dllimport) unsigned long __stdcall GetCurrentThreadId(void);
+__declspec(dllimport) void __stdcall Sleep(unsigned long milliseconds);
 #endif
 static void il2x_gc_yield(void) { (void)SwitchToThread(); }
 static unsigned long il2x_gc_native_thread_id(void) { return GetCurrentThreadId(); }
 #else
 #include <sched.h>
+#include <unistd.h>
 #if defined(__linux__)
 #include <sys/syscall.h>
-#include <unistd.h>
 static unsigned long il2x_gc_native_thread_id(void) { return (unsigned long)syscall(SYS_gettid); }
 #elif defined(__APPLE__)
 #include <pthread.h>
@@ -205,6 +220,30 @@ static unsigned long il2x_gc_native_thread_id(void) { return (unsigned long)pthr
 static unsigned long il2x_gc_native_thread_id(void) { return 0; }
 #endif
 static void il2x_gc_yield(void) { sched_yield(); }
+#endif
+
+#if defined(IL2X_GC_STRESS_LEAVE_RACE_HOOK)
+/* Collector: brief busy-wait after world-stopped, before mark. */
+static void il2x_gc_stress_leave_race_pause(void)
+{
+	volatile unsigned spins = 20000u;
+	while (spins != 0u)
+		spins -= 1u;
+}
+
+/* Leave-side: pause only when a collection is already in flight (widens TOCTOU; skips idle leaves). */
+static void il2x_gc_stress_leave_race_pause_if_collecting(void)
+{
+	volatile unsigned spins;
+	if (!il2x_gc_collecting)
+	{
+		il2x_gc_yield();
+		if (!il2x_gc_collecting) return;
+	}
+	spins = 200000u;
+	while (spins != 0u)
+		spins -= 1u;
+}
 #endif
 
 static void il2x_gc_cooperate(void); /* defined below; heap lock polls through it */
@@ -245,10 +284,13 @@ static void il2x_gc_heap_lock(void)
 		if (il2x_gc_stop_requested)
 		{
 			il2x_raw_mutex_unlock(&il2x_gc_heap_mutex);
+			/* Stay stopped (SAFEPOINT) until !stop; continue → cooperate re-checks. */
+			if (il2x_gc_self != 0) il2x_gc_self->state = IL2X_GC_STATE_SAFEPOINT;
 			while (il2x_gc_stop_requested) il2x_gc_yield();
-			if (il2x_gc_self != 0) il2x_gc_self->state = IL2X_GC_STATE_RUNNING;
 			continue;
 		}
+		/* Hold the heap lock across the BLOCKING→RUNNING flip so mark (which takes this lock)
+		 * cannot run while we resume. */
 		if (il2x_gc_self != 0) il2x_gc_self->state = IL2X_GC_STATE_RUNNING;
 		return;
 	}
@@ -280,18 +322,46 @@ static void il2x_gc_cooperate(void)
 {
 	il2x_gc_thread* self = il2x_gc_self;
 	if (self == 0) return;
-	if (!il2x_gc_stop_requested) return;
 	if (self->state == IL2X_GC_STATE_BLOCKING) return;
 	/* Collector thread is already SAFEPOINT for the handshake. */
 	if (il2x_gc_collecting && self->state == IL2X_GC_STATE_SAFEPOINT) return;
 
+#if defined(IL2X_GC_STRESS_LEAVE_RACE_OLD)
+	/*
+	 * Intentionally broken cooperate (proof only): after !stop, sleep while still SAFEPOINT
+	 * then flip to RUNNING and return with no re-check — same TOCTOU as production crashes.
+	 */
+	if (!il2x_gc_stop_requested) return;
 	self->state = IL2X_GC_STATE_SAFEPOINT;
 #if defined(IL2X_GC_STRESS)
 	il2x_gc_diag_park_capture(self);
 #endif
 	while (il2x_gc_stop_requested)
 		il2x_gc_yield();
+	il2x_gc_stress_leave_race_pause_if_collecting();
 	self->state = IL2X_GC_STATE_RUNNING;
+#else
+	/*
+	 * Loop: SAFEPOINT→RUNNING after !stop has the same TOCTOU as the old blocking_leave.
+	 * A new collection can set stop_requested, observe SAFEPOINT, and mark while we flip to
+	 * RUNNING and return into mutator code. Re-check stop after the flip; only return when
+	 * still clear. No frame push/pop runs inside this function.
+	 */
+	for (;;)
+	{
+		if (!il2x_gc_stop_requested) return;
+		self->state = IL2X_GC_STATE_SAFEPOINT;
+#if defined(IL2X_GC_STRESS)
+		il2x_gc_diag_park_capture(self);
+#endif
+		while (il2x_gc_stop_requested)
+			il2x_gc_yield();
+#if defined(IL2X_GC_STRESS_LEAVE_RACE)
+		il2x_gc_stress_leave_race_pause_if_collecting(); /* still SAFEPOINT */
+#endif
+		self->state = IL2X_GC_STATE_RUNNING;
+	}
+#endif
 }
 #else
 #define IL2X_GC_HEAP_LOCK() ((void)0)
@@ -420,8 +490,13 @@ static void il2x_gc_diag_print_frames(const void* const* frames, unsigned count)
 
 static void il2x_gc_diag_stack_bounds(void** lo, void** hi)
 {
+	/*
+	 * Take SP via integer cast so -Wall/-pedantic do not treat &probe ± N as
+	 * out-of-bounds array arithmetic on a one-byte object (becomes -Werror under some EXTRA_CFLAGS).
+	 */
 	volatile char probe;
-	void* sp = (void*)&probe;
+	size_t sp_addr = (size_t)(void*)&probe;
+	void* sp = (void*)sp_addr;
 	*lo = 0;
 	*hi = 0;
 #if defined(_WIN32)
@@ -478,8 +553,8 @@ static void il2x_gc_diag_stack_bounds(void** lo, void** hi)
 	}
 #endif
 	/* Fallback: assume downward growth and a 1MiB window above SP. */
-	*lo = sp;
-	*hi = (il2x_u8*)sp + 1024 * 1024;
+	*lo = (void*)sp_addr;
+	*hi = (void*)(sp_addr + (size_t)1024 * 1024u);
 }
 
 static void il2x_gc_diag_park_capture(il2x_gc_thread* self)
@@ -1182,7 +1257,11 @@ static void il2x_gc_mark_roots(void)
 								(void*)toward_top,
 								(void*)thread->shadow);
 							fflush(stderr);
+#if defined(IL2X_GC_STRESS_LEAVE_RACE_HOOK)
+							abort();
+#else
 							continue;
+#endif
 						}
 					}
 				}
@@ -1213,7 +1292,11 @@ static void il2x_gc_mark_roots(void)
 								thread->stack_lo,
 								thread->stack_hi);
 							fflush(stderr);
+#if defined(IL2X_GC_STRESS_LEAVE_RACE_HOOK)
+							abort();
+#else
 							break;
+#endif
 						}
 					}
 #endif
@@ -1447,6 +1530,13 @@ static void il2x_gc_collect_world(void)
 			}
 		}
 	}
+#if defined(IL2X_GC_STRESS_LEAVE_RACE_HOOK)
+	/*
+	 * Widen the leave TOCTOU: world already decided stopped; pause before mark so a leaving
+	 * thread can flip to RUNNING (OLD leave) and mutate frames under the walk.
+	 */
+	il2x_gc_stress_leave_race_pause();
+#endif
 #endif
 
 	IL2X_GC_HEAP_LOCK();
@@ -1471,7 +1561,55 @@ static void il2x_gc_collect_world(void)
 	/* Collector may hold C temps across this collect (alloc stress path); capture its stack too. */
 	if (il2x_gc_self != 0) il2x_gc_diag_park_capture(il2x_gc_self);
 #endif
+#if defined(IL2X_GC_STRESS_LEAVE_RACE_HOOK)
+	{
+		il2x_gc_thread* t;
+		il2x_gc_thread* running = 0;
+		/* Quiet check every collect; full dump only on the fatal RUNNING case (stderr volume). */
+		for (t = il2x_gc_threads; t != 0; t = t->next)
+		{
+			if (t != il2x_gc_self && t->state == IL2X_GC_STATE_RUNNING)
+			{
+				running = t;
+				break;
+			}
+		}
+		if (running != 0)
+		{
+			fprintf(stderr, "PortableGC leave-race: mark begin collect=%lu\n",
+				(unsigned long)il2x_gc_collect_serial);
+			for (t = il2x_gc_threads; t != 0; t = t->next)
+			{
+				fprintf(stderr, "  tid=%lu state=%s shadow=%p%s\n",
+					t->native_id,
+					il2x_gc_diag_state_name(t->state),
+					(void*)t->shadow,
+					t == il2x_gc_self ? " (collector)" : "");
+			}
+			fprintf(stderr, "PortableGC leave-race: FATAL mutator RUNNING at mark begin\n");
+			fflush(stderr);
+			abort();
+		}
+	}
+#endif
 	il2x_gc_mark_roots();
+	/* Re-sample after mark: a leave/cooperate TOCTOU can flip RUNNING mid-walk. */
+#if defined(IL2X_GC_STRESS_LEAVE_RACE_OLD)
+	{
+		il2x_gc_thread* t;
+		for (t = il2x_gc_threads; t != 0; t = t->next)
+		{
+			if (t != il2x_gc_self && t->state == IL2X_GC_STATE_RUNNING)
+			{
+				fprintf(stderr,
+					"PortableGC leave-race: FATAL mutator RUNNING after mark_roots tid=%lu\n",
+					t->native_id);
+				fflush(stderr);
+				abort();
+			}
+		}
+	}
+#endif
 	{
 		size_t steps = 0;
 		while (il2x_gc_gray_count != 0)
@@ -1781,6 +1919,20 @@ void il2x_gc_blocking_enter(void)
 void il2x_gc_blocking_leave(void)
 {
 #if defined(IL2X_THREADS)
+	if (il2x_gc_self == 0) return;
+#if defined(IL2X_GC_STRESS_LEAVE_RACE_OLD)
+	/*
+	 * Intentionally broken leave (proof only): wait for !stop while BLOCKING, sleep in that
+	 * window when a collection is in flight, flip to RUNNING, then sleep again before cooperate
+	 * so mark begin can observe RUNNING (cooperate would otherwise re-park at SAFEPOINT).
+	 */
+	while (il2x_gc_stop_requested)
+		il2x_gc_yield();
+	il2x_gc_stress_leave_race_pause_if_collecting();
+	il2x_gc_self->state = IL2X_GC_STATE_RUNNING;
+	il2x_gc_stress_leave_race_pause_if_collecting();
+	il2x_gc_cooperate();
+#else
 	/*
 	 * BLOCKING counts as stopped for STW. Going BLOCKING→RUNNING after only observing
 	 * !stop_requested is a TOCTOU: the collector can set stop_requested, see this thread still
@@ -1790,15 +1942,19 @@ void il2x_gc_blocking_leave(void)
 	 * first, wait out the collection, then RUNNING; cooperate covers a collection that starts in
 	 * the RUNNING window.
 	 */
-	if (il2x_gc_self == 0) return;
 	il2x_gc_self->state = IL2X_GC_STATE_SAFEPOINT;
 #if defined(IL2X_GC_STRESS)
 	il2x_gc_diag_park_capture(il2x_gc_self);
 #endif
 	while (il2x_gc_stop_requested)
 		il2x_gc_yield();
+#if defined(IL2X_GC_STRESS_LEAVE_RACE)
+	/* Same pre-flip pause as OLD, but state is still SAFEPOINT — mark must not see RUNNING. */
+	il2x_gc_stress_leave_race_pause_if_collecting();
+#endif
 	il2x_gc_self->state = IL2X_GC_STATE_RUNNING;
 	il2x_gc_cooperate();
+#endif
 #endif
 }
 
