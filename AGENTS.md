@@ -11,7 +11,7 @@ You are working on **IL2X**, an ahead-of-time compiler that takes .NET IL and em
 - Keep the runtime minimal and AOT-optimized.
 - Support multiple emission targets from a shared core.
 - Enable low-memory / embedded / retro scenarios with custom runtime subsets.
-- Native bitness (desktop only): a 32-bit x86 or ARM32 desktop executable must fail to start on a 64-bit OS (WoW64 and the ARM equivalent); the reverse cannot load anyway. Check before GC init and thread registration; print the mismatch to stderr and exit with code 1 (or the runtime’s existing fatal-startup convention if one exists). Hosted guests are exempt: wasm32, wasm2js, and NaCl keep today’s ILP32-in-VM/sandbox model. The test harness must not schedule desktop cells whose pointer width differs from the host OS. On this hardware, test only x64 desktop paths; write register-scanning and other arch paths as needed, and test them later on matching native hardware.
+- Native architecture (desktop only): an app runs only on the CPU architecture it was built for. Compare the app’s compiled architecture with the OS’s **native** architecture at startup (not pointer size alone, and not “can the OS emulate this”). An x64 app must fail on ARM64 (and any non-x64) even when the OS can emulate it; the same for every other architecture. Check before GC init and thread registration; print the mismatch to stderr and exit with the runtime’s error exit code (or `1`). On Windows use the native machine from `IsWow64Process2` resolved at run time (older `IsWow64Process` path where it does not exist) — an emulated x64 process on ARM64 is not reported as WOW64. Linux/macOS equivalents (`uname` machine, Rosetta translated flag) when those targets are wired. Hosted guests are exempt: wasm32, wasm2js, and NaCl are native to their VM or sandbox. Compiling is never blocked: `--arch` stays as today; generate and compile cross-arch where the toolchain allows. The test harness may skip **running** cells that cannot run natively on this machine, but must not refuse to **build** them. On this hardware, run only native x64 desktop paths; write other arch paths as needed and test them later on matching native hardware.
 
 ## Solution Structure
 
@@ -62,14 +62,14 @@ You are working on **IL2X**, an ahead-of-time compiler that takes .NET IL and em
 5. **Runtime & GC**
    - GC interaction must go through **agnostic C functions**.
    - GC backends must be interchangeable.
-   - Desktop apps: OS bitness must match the app (no WoW64 / 32-on-64). Fail at startup on a mismatch (stderr + exit 1, or the runtime’s fatal-startup convention), before GC init and thread registration. Hosted guests (wasm32, wasm2js, NaCl) are exempt. On current x64 test machines, only x64 desktop paths are exercised; x86 and other architecture register-scanning paths may be implemented and assumed correct until tested on native hardware.
+   - Desktop apps: compiled architecture must match the OS’s native architecture (no WOW64, no x64-on-ARM64, no ARM64EC, no Rosetta). Fail at startup on a mismatch (stderr + error exit), before GC init and thread registration. Hosted guests (wasm32, wasm2js, NaCl) are exempt. **No GC code path for emulated execution** — do not write, keep, or test WOW64 context capture or other emulated-arch GC paths; the startup check makes them unreachable. Compiling other architectures on this host remains allowed (`--arch` unchanged); only launch validates. On current x64 test machines, only x64 desktop paths are run; other architecture register-scanning paths may be implemented and assumed correct until tested on native hardware.
    - Default GC for native targets without their own GC: **PortableGC** (custom, portable, CPU-agnostic, non-moving; heap traced precisely from type layout metadata).
      * Root discovery is selected per `--platform`. We can support a conservative scan of the native stack (and registers). We can add precise stack maps later to save time with a compiler option. The fast mode is the conservative native-stack/register scan; the heap stays precise and non-moving. The shadow stack is the selectable precise root mode and the fallback where a native stack cannot be scanned.
      * Shadow stack should only ever be optional and not the default for platforms that don't need it as it is slow. Only platforms that require a shadow stack should ever default to that path once things are working. Platforms that cannot scan a native C stack (at least WASM and wasm2js; NaCl has a scannable sandbox stack and can use the conservative mode once it passes the bar) keep or default to the shadow stack.
      * Until the conservative-scan mode passes the same full stress matrix the shadow stack had to pass (MSVC, clang, GCC × both layouts), the shadow stack remains the only working path and the temporary default everywhere.
      * Shadow-stack mode: a shadow stack that grows with active calls and exposes only live managed reference slots at each GC safepoint. Keep caller roots visible while callees can trigger GC.
      * Trace heap references using compiler-generated type layout metadata. Keep the owning object alive for each live managed interior reference.
-     * Exact safepoint / stack maps (registers and native stack slots on supported CPU architectures such as x86, x64, 286, 386, 486, ARM, ARM64, AVR, SPARC, MIPS, MIPS64, SuperH (SHx), PowerPC, Intel Itanium, etc.) are a later compiler option to save time; they are not the next mode to build. Do not add complexity for running 32-bit apps under a 64-bit OS.
+     * Exact safepoint / stack maps (registers and native stack slots on supported CPU architectures such as x86, x64, 286, 386, 486, ARM, ARM64, AVR, SPARC, MIPS, MIPS64, SuperH (SHx), PowerPC, Intel Itanium, etc.) are a later compiler option to save time; they are not the next mode to build. Do not add GC complexity for emulated execution (WOW64, x64-on-ARM64, ARM64EC, Rosetta); the startup native-architecture check makes those paths unreachable.
      * Check for collection on managed allocation and skip it when memory pressure is low. Defer collection while GC is suspended and run a collection when GC resumes.
      * Offer an unsafe compiler option for per-thread collection without a global stop-the-world pause. Each thread collects its own heap and finds its roots using the platforms selected root discovery mechanism. The programmer must keep any object accessed by another thread rooted on its owning heap for the duration of that access.
    - Optional alternate GC: **Boehm GC** (`--gc boehm`), kept for comparison and platforms where it remains useful.
@@ -106,7 +106,7 @@ You are working on **IL2X**, an ahead-of-time compiler that takes .NET IL and em
 - Run **one compiler's test suite at a time**. Suites for different compilers (clang, MSVC, clang-jit, wasm, asmjs, nacl) share `Tests/out/<Test>/<gc>-<layout>`, so parallel runs cause false failures.
 - Scratch files, suite logs, and other test by-products for the hosted targets go under `Tests_Hosted`, never the repo root.
 - WASM is tested with Node only; there are no Edge-specific WASM tests.
-- On this hardware, exercise only native x64 desktop test paths. Do not schedule desktop cells whose pointer width differs from the host OS. Hosted wasm32 / wasm2js / NaCl cells remain allowed. Other architectures' register-scanning and related paths are written as needed and tested later on matching native hosts.
+- On this hardware, run only native x64 desktop test paths. The harness may skip running desktop cells whose compiled architecture is not the host’s native architecture, but must still allow building them. Hosted wasm32 / wasm2js / NaCl cells remain allowed. Other architectures' register-scanning and related paths are written as needed and tested later on matching native hosts.
 
 ## Coding Guidelines
 
@@ -122,7 +122,7 @@ You are working on **IL2X**, an ahead-of-time compiler that takes .NET IL and em
 
 1. Correctness for the chosen platform target; prefer C89, allow C99+ where a newer target needs it.
 2. Clean separation between shared compiler logic and target-specific emitters.
-3. Pluggable GC and minimal runtime; native-bitness-only execution (no 32-on-64 app compatibility).
+3. Pluggable GC and minimal runtime; native-architecture-only execution (no emulated-arch app or GC paths).
 4. Ability to consume existing IL assemblies.
 5. Testability of core features via CLI tests.
 6. Support for multiple C compilers and flexible output layouts (per-type files vs single file, plus IDE projects).
