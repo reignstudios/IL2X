@@ -5,7 +5,7 @@ You are working on **IL2X**, an ahead-of-time compiler that takes .NET IL and em
 ## Project Goals
 
 - Prefer and implement C89 compatibility but allow C99 or higher for newer targets if it helps solve issues or performance. C89 will be needed for some legacy platforms.
-- Platform-targeted: `--target` is the OS / API floor (for example `win-11`, `win-10`, `win-7`, later `classic_mac-os9`). Default is inferred from the host OS so everyday commands need no flag. The emit backend is `--emitter` (default `c`). `--target c` must fail with a clear message pointing at `--emitter`. Any emitter may use the platform target to choose what is best for that OS version and API floor — not only for performance, since many requirements differ between OS versions.
+- Platform-targeted: `--platform` is the OS / API floor (for example `win-11`, `win-10`, `win-7`, later `classic_mac-os9`). Default is inferred from the host OS so everyday commands need no flag. `--target` keeps its current meaning (the emit backend, e.g. `--target c`). Any emitter may use `--platform` to choose what is best for that OS version and API floor — not only for performance, since many requirements differ between OS versions.
 - Produce a single linked executable from existing .NET IL assemblies.
 - Support pluggable garbage collectors.
 - Keep the runtime minimal and AOT-optimized.
@@ -46,7 +46,7 @@ You are working on **IL2X**, an ahead-of-time compiler that takes .NET IL and em
    - Compiler options are passed via a **Description** class that can carry target-specific settings (C, Java, JS, platform OS version, etc.).
    - Support emitting to multiple targets sequentially in one publish run.
    - Emitter outputs should support an option to generate IDE project files (e.g. Visual Studio `.sln`/`.vcxproj`, etc.) so the generated code can be manually compiled in IDEs.
-   - Platform `--target` (win-11, win-10, win-7, classic_mac-os9, …; host-inferred when omitted) is available to every emitter so each can pick APIs, language dialect, and runtime shape for that platform. Emit backend is `--emitter` (default `c`); `--target c` is rejected.
+   - `--platform` (win-11, win-10, win-7, classic_mac-os9, …; host-inferred when omitted) is available to every emitter so each can pick APIs, language dialect, and runtime shape for that platform. `--target` remains the emit backend (default `c`).
 
 4. **C Emitter Specifics**
    - Prefer C89 in generated output; allow C99 or higher for newer platform targets when it helps correctness, GC rooting, or performance. Legacy platforms that need C89 keep a C89 dialect.
@@ -109,7 +109,7 @@ You are working on **IL2X**, an ahead-of-time compiler that takes .NET IL and em
 
 - Prefer clear, portable C89 in generated output; allow C99 or higher for newer platform targets when it helps.
 - Keep shared code well-organized; isolate target-specific logic.
-- Design for extensibility (new emitters, new GC backends, additional C compilers, additional platform `--target` values).
+- Design for extensibility (new emitters, new GC backends, additional C compilers, additional `--platform` values).
 - When generating C, favor explicit control flow (jump points) that can later be adapted to languages without `goto` (Java, JS).
 - Some platform targets that don't support unsafe pointers or other advanced features may reduce the CoreLib and runtime into a subset using compiler directives etc. (Which may be required for Java, JS etc)
 - Document any intentional deviations from .NET Native AOT behavior.
