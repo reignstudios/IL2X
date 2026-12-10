@@ -1,6 +1,7 @@
 [submodule "3rdParty/bdwgc"]
 	path = 3rdParty/bdwgc
-	url = https://github.com/bdwgc/bdwgc.git
+	url = https://github.com/reignstudios/bdwgc.git
+	branch = reignstudios_patches
 [submodule "3rdParty/libatomic_ops"]
 	path = 3rdParty/libatomic_ops
 	url = https://github.com/bdwgc/libatomic_ops.git
