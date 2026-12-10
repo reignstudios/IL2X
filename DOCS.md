@@ -57,7 +57,15 @@ Targets are emitted one after another. Options that follow a `--target` apply to
 | `--compiler` | comma/semicolon list: `msvc` (`vc`, `vc++`, `cl`), `clang`, `gcc`, `wasm` (`emcc`, `emscripten`), `asmjs` (`asm.js`), `pnacl`, `nacl` | first installed **desktop** compiler (`msvc` / `clang` / `gcc`) | Compilers to build with. Hosted compilers (`wasm`, `asmjs`, `pnacl`, `nacl`) are used only when named. |
 | `--no-build` | flag | off | Only generate C; do not invoke a C toolchain. |
 | `--simd` | see below | `baseline` | SIMD permutations; each is a complete output. |
-| `--arch` | `x64` (`amd64`, `x86-64`, `x86_64`), `x86` (`i386`, `i686`, `win32`), `arm64` (`aarch64`), `arm` (`arm32`) | this machine | CPU family of the output. Other architectures are generated but not built here. Desktop binaries emit `IL2X_TARGET_ARCH_*` and, at launch (before GC init), refuse to run when the OS **native** architecture differs — including under emulation (WOW64, x64-on-ARM64). Hosted guests (wasm / asm.js / NaCl / PNaCl) skip that check. |
+| `--arch` | `x64` (`amd64`, `x86-64`, `x86_64`), `x86` (`i386`, `i686`, `win32`), `arm64` (`aarch64`), `arm` (`arm32`) | this machine | CPU family of the output. Other architectures are generated but not built here. |
+
+**Native architecture at launch (shipped):** desktop binaries emit `IL2X_TARGET_ARCH_*` and, before GC init, compare that to the OS **native** CPU architecture (Windows: `IsWow64Process2`, with `GetNativeSystemInfo` fallback). A mismatch — including under emulation (WOW64, x64-on-ARM64) — prints to stderr and exits `1`, for example:
+
+```text
+IL2X: app is x64 but OS native architecture is ARM64; native architecture required
+```
+
+Hosted guests (wasm / asm.js / NaCl / PNaCl) define `IL2X_SKIP_NATIVE_ARCH_CHECK` and skip this. Compile is never blocked for a non-host `--arch`; only the built app validates at run time. The test harness skips **running** cells whose compiled arch is not the host’s.
 | `--gc` | `portable` (`portablegc`), `boehm`, `none` | `portable` on desktop; `boehm` on hosted until PortableGC is validated there | Garbage collector. |
 | `--gc-stress` | flag | off | PortableGC: collect on every managed allocation (`IL2X_GC_STRESS`). |
 | `--gc-unsafe-per-thread` | flag | off | PortableGC: per-thread heaps without a global STW (unsafe). |
