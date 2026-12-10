@@ -804,8 +804,7 @@ public sealed class CEmitter : IEmitter
 			sources.Defines.AddRange(["GC_NOT_DLL", "ALL_INTERIOR_POINTERS", "DONT_USE_USER32_DLL", "NO_DEBUGGING"]);
 
 			// with threads: the collector stops all threads to collect, and every thread allocates from lists of its own.
-			// Boehm is allow-listed for desktop (Windows/macOS/Linux) and NaCl only; wasm/asm.js/pnacl never reach here.
-			// NaCl newlib has upstream bdwgc NACL + GC_THREADS support under sel_ldr.
+			// Boehm is allow-listed for desktop PC only (Windows/macOS/Linux); hosted targets never reach here.
 			if (threads)
 			{
 				sources.Defines.AddRange(["GC_THREADS", "THREAD_LOCAL_ALLOC"]);
@@ -822,9 +821,6 @@ public sealed class CEmitter : IEmitter
 				// compilers they come from libatomic_ops, of which only the headers are used.
 				sources.CompilerDefines[CCompiler.Clang] = ["GC_BUILTIN_ATOMIC"];
 				sources.CompilerDefines[CCompiler.Gcc] = ["GC_BUILTIN_ATOMIC"];
-				// NaCl: builtins + no PROT_EXEC (sel_ldr mmap rejects executable anonymous pages).
-				// Small initial heap so pthread stacks still fit in the ILP32 untrusted address space.
-				sources.CompilerDefines[CCompiler.NaCl] = ["GC_BUILTIN_ATOMIC", "NO_EXECUTE_PERMISSION", "GC_INITIAL_HEAP_SIZE=1048576"];
 
 				string atomicOps = Path.Combine(thirdParty, "libatomic_ops", "src");
 				if (File.Exists(Path.Combine(atomicOps, "atomic_ops.h")))
@@ -838,10 +834,6 @@ public sealed class CEmitter : IEmitter
 						+ "build with Clang or GCC, or select another garbage collector.";
 					return request;
 				}
-			}
-			else if (target.Compilers.Contains(CCompiler.NaCl))
-			{
-				sources.CompilerDefines[CCompiler.NaCl] = ["GC_BUILTIN_ATOMIC", "NO_EXECUTE_PERMISSION", "GC_INITIAL_HEAP_SIZE=1048576"];
 			}
 			sources.PublicIncludeDirectories.Add(Path.Combine(collector, "include"));
 			request.ThirdParty.Add(sources);

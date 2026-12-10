@@ -100,7 +100,7 @@ internal sealed class HostedToolchain : CToolchain
 		foreach (var thirdParty in request.ThirdParty)
 		{
 			var defines = thirdParty.DefinesFor(compiler).ToList();
-			// Third-party (NaCl Boehm when selected): gcconfig.h covers the target; keep emitter static/interior flags.
+			// Third-party (desktop Boehm when selected elsewhere): keep emitter static/interior flags.
 			string settings = optimization + "|" + Name;
 			string? directory = GetThirdPartyObjects(thirdParty, settings, objectExtension, out string thirdPartyOutput, cache =>
 			{
@@ -118,7 +118,7 @@ internal sealed class HostedToolchain : CToolchain
 		{
 			// Hosted targets stay on portable code: no SIMD -march flags.
 			// -iquote (not -I): on Windows, generated Signal.h would otherwise shadow <signal.h> when
-			// pthread/time include it (case-insensitive FS), breaking Boehm/pthread types on NaCl.
+			// pthread/time include it (case-insensitive FS), breaking pthread types on NaCl.
 			string options = compile + " -std=c89 -pedantic -Wall " + optimization + common
 				+ QuoteIncludeOptions(request.IncludeDirectories, request.Defines.Concat(PlatformDefines()));
 			foreach (string directory in request.ThirdParty.SelectMany(thirdParty => thirdParty.PublicIncludeDirectories))
