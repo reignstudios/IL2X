@@ -66,9 +66,6 @@ Targets are emitted one after another. Options that follow a `--target` apply to
 | `--gc` | `portable` (`portablegc`), `boehm`, `none` | `portable` on desktop; `boehm` on hosted until PortableGC is validated there | Garbage collector. |
 | `--gc-stress` | flag | off | PortableGC: collect on every managed allocation (`IL2X_GC_STRESS`). |
 | `--gc-unsafe-per-thread` | flag | off | PortableGC: per-thread heaps without a global STW (unsafe). |
-| `--portable-gc-rooting` | `conservative`, `optimized` (`optimised`), `baseline` | `conservative` where that platform’s default is conservative (once green); `optimized`/`baseline` on current shadow-stack platforms (WASM, asm.js — list may grow) | PortableGC root mode, selectable per platform. `conservative` = native stack + register spills, precise heap. `optimized` / `baseline` = shadow stack. Current shadow-stack platforms (at least for now): WASM and asm.js — only root mode tested there. Elsewhere: conservative once green (no shadow cells). Precise stack maps are LLVM-only later, never C. |
-| `--verify-gc-rooting` | flag | on (`true`) for shadow modes; **N/A / off** for `conservative` | PortableGC shadow mode: fail the build if a ref is held unrooted across a safepoint. Does not apply to conservative stack scan. |
-| `--no-verify-gc-rooting` | flag | — | Turn the shadow rooting verifier off. |
 | `--configuration` | `debug`, `release` | `release` | Build configuration. |
 | `--single-file` | flag | off (per-type files) | Emit one `.c` file instead of headers + a `.c` per type. |
 | `--ide` | `vs` (`visualstudio`) | none | Also generate IDE projects (Visual Studio). |
@@ -79,6 +76,8 @@ Targets are emitted one after another. Options that follow a `--target` apply to
 | `--include-dir` | directory (repeatable) | — | Extra include directory. |
 | `--source` | `.c` file (repeatable) | — | Extra C source to compile and link. |
 | `--lib` | library (repeatable) | — | Extra library to link (not with `--llvm-jit`). |
+
+PortableGC **root mode is not a user option.** An internal compiler table maps platform → root recipe: current shadow-stack platforms (WASM, asm.js — list may grow) use a fixed **optimized** shadow stack (live-slot clearing); everyone else uses conservative native stack+register scan (precise heap) once that path is green. There is no `--portable-gc-rooting` / `--verify-gc-rooting` on publish. The shadow rooting verifier may run as an internal emit check on shadow-stack platforms only. Precise stack maps are LLVM-only later, never C.
 
 #### `--simd` values
 
@@ -117,8 +116,6 @@ Each test is a console project under the tests directory. Project metadata can s
 | `--compiler` | same list as publish | every installed **desktop** compiler | Compilers to test. Hosted ones only when named. |
 | `--gc` | `portable`, `boehm`, `none` (list) | `portable` on desktop; `boehm` on hosted until PortableGC is validated there | GCs to test. |
 | `--gc-stress` | flag | off | PortableGC stress collects (compile-time). |
-| `--portable-gc-rooting` | `conservative`, `optimized`, `baseline` | per-platform default (see publish) | See publish table. Current shadow-stack platforms (may grow): WASM, asm.js. Others → conservative once green. |
-| `--verify-gc-rooting` / `--no-verify-gc-rooting` | flags | verifier on for shadow; N/A for conservative | Shadow rooting verifier only. |
 | `--layout` | `types`, `single` (list) | `types` | Output layouts to test. |
 | `--simd` | same as publish | `baseline` | SIMD permutations; ones this CPU cannot run are skipped at run time. |
 | `--configuration` | `debug`, `release` | `release` | Build configuration. |
@@ -131,6 +128,8 @@ Each test is a console project under the tests directory. Project metadata can s
 | `-v`, `--verbose` | flag | off | Print compiler warnings and full failed-build output. |
 
 **Planned:** `--platform` — same meaning as under publish; **not implemented** on the test command yet.
+
+Root mode follows the same internal platform table as publish (no user rooting flags). Until that table fully owns selection, the test harness may keep an **undocumented internal** override for suite cells only; it is not part of the product CLI.
 
 Run **one compiler’s suite at a time**. Suites share `Tests/out/<Test>/<gc>-<layout>`; parallel runs race.
 
