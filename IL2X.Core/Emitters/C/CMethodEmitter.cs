@@ -521,12 +521,13 @@ internal sealed partial class CMethodEmitter
 
 		foreach (string declaration in exceptionVariables) output.Append('\t').Append(declaration).Append(";\n");
 
-		// Return values are staged so the retain stack can be reset (and a bridge retain installed) before the frame pops.
-		if (portableGc && method.ReturnType.IsObjectReference)
+		// Shadow only: stage returns so retain can reset and a bridge retain installs before the frame pops.
+		// Conservative: no frames/retain — values stay in C locals/registers scanned at the next STW.
+		if (portableGcShadow && method.ReturnType.IsObjectReference)
 			output.Append('\t').Append(names.CType(method.ReturnType)).Append(" il2x_gc_ret;\n");
-		if (portableGc && method.ReturnType.Kind == ResolvedTypeKind.Struct && method.ReturnType.ContainsReferences)
+		if (portableGcShadow && method.ReturnType.Kind == ResolvedTypeKind.Struct && method.ReturnType.ContainsReferences)
 			output.Append('\t').Append(names.CType(method.ReturnType)).Append(" il2x_gc_ret_st;\n");
-		else if (portableGc && method.ReturnType.Kind != ResolvedTypeKind.Void && !method.ReturnType.IsObjectReference)
+		else if (portableGcShadow && method.ReturnType.Kind != ResolvedTypeKind.Void && !method.ReturnType.IsObjectReference)
 			output.Append('\t').Append(names.CType(method.ReturnType)).Append(" il2x_gc_ret_val;\n");
 	}
 
@@ -548,18 +549,13 @@ internal sealed partial class CMethodEmitter
 						EmitGcPublishVariable(code, assign.Target);
 					else if (portableGcShadow && gcStructStorageNames.ContainsKey(assign.Target))
 						EmitGcDropStructLeafRetains(code, assign.Target.Type, Variable(assign.Target));
-					else if (portableGc && !portableGcShadow && assign.Target.Type.IsObjectReference)
-					{
-						/* Conservative: drop alloc/return retain once the value lives in a C local (stack-scanned). */
-						code.Append("\til2x_gc_publish(0, 0, (void*)(").Append(Variable(assign.Target)).Append("));\n");
-					}
 				}
 				break;
 
 			case IRStoreField store:
 			{
 				string field = FieldAccess(store.Target, store.Field, store.NullCheck);
-				if (portableGc && store.Field.FieldType.IsObjectReference)
+				if (portableGcShadow && store.Field.FieldType.IsObjectReference)
 				{
 					code.Append("\til2x_gc_publish((void**)&(").Append(field).Append("), 0, (void*)")
 						.Append(Strip(As(store.Value, store.Field.FieldType))).Append(");\n");
@@ -567,15 +563,15 @@ internal sealed partial class CMethodEmitter
 				else
 				{
 					Line(code, field + " = " + Strip(As(store.Value, store.Field.FieldType)));
-					if (portableGc && store.Field.FieldType.Kind == ResolvedTypeKind.Struct && store.Field.FieldType.ContainsReferences)
+					if (portableGcShadow && store.Field.FieldType.Kind == ResolvedTypeKind.Struct && store.Field.FieldType.ContainsReferences)
 						EmitGcDropStructLeafRetains(code, store.Field.FieldType, field);
 				}
-				if (portableGc) EmitGcStructFieldStore(code, store);
+				if (portableGcShadow) EmitGcStructFieldStore(code, store);
 				break;
 			}
 
 			case IRStoreStaticField store:
-				if (portableGc && store.Field.FieldType.IsObjectReference)
+				if (portableGcShadow && store.Field.FieldType.IsObjectReference)
 				{
 					// Static slots are GC roots; publish under the same helper as locals so a collection
 					// cannot observe a half-done store relative to retained/newobj.
@@ -585,7 +581,7 @@ internal sealed partial class CMethodEmitter
 				else
 				{
 					Line(code, names.StaticField(store.Field) + " = " + Strip(As(store.Value, store.Field.FieldType)));
-					if (portableGc && store.Field.FieldType.Kind == ResolvedTypeKind.Struct && store.Field.FieldType.ContainsReferences)
+					if (portableGcShadow && store.Field.FieldType.Kind == ResolvedTypeKind.Struct && store.Field.FieldType.ContainsReferences)
 						EmitGcDropStructLeafRetains(code, store.Field.FieldType, names.StaticField(store.Field));
 				}
 				break;
@@ -594,14 +590,14 @@ internal sealed partial class CMethodEmitter
 			{
 				string element = ElementAccess(store.Array, store.Index, store.ElementType, store.NullCheck, store.BoundsCheck);
 				string value = Strip(As(store.Value, store.ElementType));
-				if (portableGc && store.ElementType.IsObjectReference)
+				if (portableGcShadow && store.ElementType.IsObjectReference)
 				{
 					code.Append("\til2x_gc_publish((void**)&(").Append(element).Append("), 0, (void*)").Append(value).Append(");\n");
 				}
 				else
 				{
 					Line(code, element + " = " + value);
-					if (portableGc && store.ElementType.Kind == ResolvedTypeKind.Struct && store.ElementType.ContainsReferences)
+					if (portableGcShadow && store.ElementType.Kind == ResolvedTypeKind.Struct && store.ElementType.ContainsReferences)
 						EmitGcDropStructLeafRetains(code, store.ElementType, element);
 				}
 				break;
@@ -614,14 +610,14 @@ internal sealed partial class CMethodEmitter
 				// setjmp (C undefined behaviour), so lock { throw; } finally skipped Monitor.Exit.
 				string target = VolatileAwareDereference(store.Address, store.ValueType);
 				string value = Strip(As(store.Value, store.ValueType));
-				if (portableGc && store.ValueType.IsObjectReference)
+				if (portableGcShadow && store.ValueType.IsObjectReference)
 				{
 					code.Append("\til2x_gc_publish((void**)&(").Append(target).Append("), 0, (void*)").Append(value).Append(");\n");
 				}
 				else
 				{
 					Line(code, target + " = " + value);
-					if (portableGc && store.ValueType.Kind == ResolvedTypeKind.Struct && store.ValueType.ContainsReferences)
+					if (portableGcShadow && store.ValueType.Kind == ResolvedTypeKind.Struct && store.ValueType.ContainsReferences)
 						EmitGcDropStructLeafRetains(code, store.ValueType, target);
 				}
 				if (portableGcShadow && store.Address is IRVariableAddress indirect && gcStructLeaves.ContainsKey(indirect.Variable))
@@ -631,13 +627,13 @@ internal sealed partial class CMethodEmitter
 
 			case IREvaluate evaluate:
 			{
-				// A discarded ref result still holds the callee's bridge retain; publish(0, 0, value) drops it.
-				if (portableGc && evaluate.Expression.Type.IsObjectReference)
+				// Shadow only: a discarded ref result still holds the callee's bridge retain.
+				if (portableGcShadow && evaluate.Expression.Type.IsObjectReference)
 				{
 					string value = evaluate.Expression is IRCall refCall ? Strip(Call(refCall)) : Strip(Expr(evaluate.Expression));
 					Line(code, "il2x_gc_publish(0, 0, (void*)(" + value + "))");
 				}
-				else if (portableGc && evaluate.Expression.Type.Kind == ResolvedTypeKind.Struct && evaluate.Expression.Type.ContainsReferences)
+				else if (portableGcShadow && evaluate.Expression.Type.Kind == ResolvedTypeKind.Struct && evaluate.Expression.Type.ContainsReferences)
 				{
 					string value = evaluate.Expression is IRCall structCall ? Strip(Call(structCall)) : Strip(Expr(evaluate.Expression));
 					Line(code, "{ " + names.CType(evaluate.Expression.Type) + " il2x_gc_discard_st = " + value + ";");
@@ -802,7 +798,7 @@ internal sealed partial class CMethodEmitter
 					EmitGcFramePop(code);
 					Line(code, "return");
 				}
-				else if (portableGc && method.ReturnType.IsObjectReference)
+				else if (portableGcShadow && method.ReturnType.IsObjectReference)
 				{
 					// The caller has not rooted the result yet: bridge it with a retain installed after the reset.
 					Line(code, "il2x_gc_ret = " + Strip(As(result.Value, method.ReturnType)));
@@ -812,7 +808,7 @@ internal sealed partial class CMethodEmitter
 					EmitGcFramePop(code);
 					Line(code, "return il2x_gc_ret");
 				}
-				else if (portableGc && method.ReturnType.Kind == ResolvedTypeKind.Struct && method.ReturnType.ContainsReferences)
+				else if (portableGcShadow && method.ReturnType.Kind == ResolvedTypeKind.Struct && method.ReturnType.ContainsReferences)
 				{
 					Line(code, "il2x_gc_ret_st = " + Strip(As(result.Value, method.ReturnType)));
 					EmitGcRetainReset(code);
@@ -820,7 +816,7 @@ internal sealed partial class CMethodEmitter
 					EmitGcFramePop(code);
 					Line(code, "return il2x_gc_ret_st");
 				}
-				else if (portableGc && method.ReturnType.Kind != ResolvedTypeKind.Void)
+				else if (portableGcShadow && method.ReturnType.Kind != ResolvedTypeKind.Void)
 				{
 					Line(code, "il2x_gc_ret_val = " + Strip(As(result.Value, method.ReturnType)));
 					EmitGcRetainReset(code);

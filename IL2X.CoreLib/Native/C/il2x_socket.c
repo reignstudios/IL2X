@@ -351,6 +351,7 @@ il2x_i32 il2x_socket_send(il2x_native_int socket, const void* buffer, il2x_i32 c
 {
 	il2x_i32 total = 0;
 	il2x_i32 result = il2x_ws_start();
+	volatile const void* keep = buffer;
 	*sent = 0;
 	if (result != 0) return result;
 
@@ -364,8 +365,10 @@ il2x_i32 il2x_socket_send(il2x_native_int socket, const void* buffer, il2x_i32 c
 		il2x_i32 piece = count - total;
 		int step;
 		if (piece > IL2X_WS_SEND_PIECE) piece = IL2X_WS_SEND_PIECE;
+		/* Hazard 3: re-publish each piece — outermost leave clears blocking_root. */
+		il2x_gc_set_blocking_root((void*)keep);
 		il2x_gc_blocking_enter();
-		step = il2x_ws.send((il2x_ws_socket)socket, (const char*)buffer + total, (int)piece, 0);
+		step = il2x_ws.send((il2x_ws_socket)socket, (const char*)keep + total, (int)piece, 0);
 		il2x_gc_blocking_leave();
 		if (step < 0)
 		{
@@ -381,6 +384,7 @@ il2x_i32 il2x_socket_send(il2x_native_int socket, const void* buffer, il2x_i32 c
 	while (total < count);
 
 	*sent = total;
+	(void)keep;
 	return 0;
 }
 
@@ -388,12 +392,15 @@ il2x_i32 il2x_socket_receive(il2x_native_int socket, void* buffer, il2x_i32 coun
 {
 	int step;
 	il2x_i32 result = il2x_ws_start();
+	volatile void* keep = buffer;
 	*received = 0;
 	if (result != 0) return result;
 
+	il2x_gc_set_blocking_root((void*)keep);
 	il2x_gc_blocking_enter();
-	step = il2x_ws.receive((il2x_ws_socket)socket, (char*)buffer, (int)count, 0);
+	step = il2x_ws.receive((il2x_ws_socket)socket, (char*)keep, (int)count, 0);
 	il2x_gc_blocking_leave();
+	(void)keep;
 	if (step < 0) return il2x_ws_error();
 	*received = (il2x_i32)step;
 	return 0;
@@ -405,12 +412,17 @@ il2x_i32 il2x_socket_send_to(il2x_native_int socket, const void* buffer, il2x_i3
 	int length;
 	int step;
 	il2x_i32 result = il2x_ws_start();
+	volatile const void* keep = buffer;
 	*sent = 0;
 	if (result != 0) return result;
 
 	length = il2x_ws_to_native(address, &native);
 	if (length == 0) return IL2X_SOCKET_ERROR_FAMILY;
-	step = il2x_ws.sendTo((il2x_ws_socket)socket, (const char*)buffer, (int)count, 0, &native, length);
+	il2x_gc_set_blocking_root((void*)keep);
+	il2x_gc_blocking_enter();
+	step = il2x_ws.sendTo((il2x_ws_socket)socket, (const char*)keep, (int)count, 0, &native, length);
+	il2x_gc_blocking_leave();
+	(void)keep;
 	if (step < 0) return il2x_ws_error();
 	*sent = (il2x_i32)step;
 	return 0;
@@ -422,14 +434,17 @@ il2x_i32 il2x_socket_receive_from(il2x_native_int socket, void* buffer, il2x_i32
 	int length = (int)sizeof(native);
 	int step;
 	il2x_i32 result = il2x_ws_start();
+	volatile void* keep = buffer;
 	*received = 0;
 	memset(remote, 0, sizeof(*remote));
 	if (result != 0) return result;
 
 	memset(&native, 0, sizeof(native));
+	il2x_gc_set_blocking_root((void*)keep);
 	il2x_gc_blocking_enter();
-	step = il2x_ws.receiveFrom((il2x_ws_socket)socket, (char*)buffer, (int)count, 0, &native, &length);
+	step = il2x_ws.receiveFrom((il2x_ws_socket)socket, (char*)keep, (int)count, 0, &native, &length);
 	il2x_gc_blocking_leave();
+	(void)keep;
 	if (step < 0) return il2x_ws_error();
 	*received = (il2x_i32)step;
 	il2x_ws_from_native(&native, remote);
@@ -1038,11 +1053,16 @@ il2x_i32 il2x_socket_connect(il2x_native_int socketHandle, const il2x_socket_add
 il2x_i32 il2x_socket_send(il2x_native_int socketHandle, const void* buffer, il2x_i32 count, il2x_i32* sent)
 {
 	il2x_i32 total = 0;
+	volatile const void* keep = buffer;
 	*sent = 0;
 
 	do
 	{
-		long step = (long)send((int)socketHandle, (const char*)buffer + total, (size_t)(count - total), IL2X_SOCKET_SEND_FLAGS);
+		long step;
+		il2x_gc_set_blocking_root((void*)keep);
+		il2x_gc_blocking_enter();
+		step = (long)send((int)socketHandle, (const char*)keep + total, (size_t)(count - total), IL2X_SOCKET_SEND_FLAGS);
+		il2x_gc_blocking_leave();
 		if (step < 0)
 		{
 			il2x_i32 error;
@@ -1059,21 +1079,25 @@ il2x_i32 il2x_socket_send(il2x_native_int socketHandle, const void* buffer, il2x
 	while (total < count);
 
 	*sent = total;
+	(void)keep;
 	return 0;
 }
 
 il2x_i32 il2x_socket_receive(il2x_native_int socketHandle, void* buffer, il2x_i32 count, il2x_i32* received)
 {
 	long step;
+	volatile void* keep = buffer;
 	*received = 0;
 
+	il2x_gc_set_blocking_root((void*)keep);
 	il2x_gc_blocking_enter();
 	do
 	{
-		step = (long)recv((int)socketHandle, buffer, (size_t)count, 0);
+		step = (long)recv((int)socketHandle, (char*)keep, (size_t)count, 0);
 	}
 	while (step < 0 && errno == EINTR);
 	il2x_gc_blocking_leave();
+	(void)keep;
 	if (step < 0) return il2x_socket_last_error();
 
 	*received = (il2x_i32)step;
@@ -1084,15 +1108,20 @@ il2x_i32 il2x_socket_send_to(il2x_native_int socketHandle, const void* buffer, i
 {
 	il2x_posix_sockaddr native;
 	long step;
+	volatile const void* keep = buffer;
 	socklen_t length = il2x_posix_to_native(address, &native);
 	*sent = 0;
 	if (length == 0) return IL2X_SOCKET_ERROR_FAMILY;
 
+	il2x_gc_set_blocking_root((void*)keep);
+	il2x_gc_blocking_enter();
 	do
 	{
-		step = (long)sendto((int)socketHandle, buffer, (size_t)count, IL2X_SOCKET_SEND_FLAGS, &native.any, length);
+		step = (long)sendto((int)socketHandle, (const char*)keep, (size_t)count, IL2X_SOCKET_SEND_FLAGS, &native.any, length);
 	}
 	while (step < 0 && errno == EINTR);
+	il2x_gc_blocking_leave();
+	(void)keep;
 	if (step < 0) return il2x_socket_last_error();
 
 	*sent = (il2x_i32)step;
@@ -1104,16 +1133,21 @@ il2x_i32 il2x_socket_receive_from(il2x_native_int socketHandle, void* buffer, il
 	il2x_posix_sockaddr native;
 	socklen_t length;
 	long step;
+	volatile void* keep = buffer;
 	*received = 0;
 	memset(remote, 0, sizeof(*remote));
 
+	il2x_gc_set_blocking_root((void*)keep);
+	il2x_gc_blocking_enter();
 	do
 	{
 		length = (socklen_t)sizeof(native);
 		memset(&native, 0, sizeof(native));
-		step = (long)recvfrom((int)socketHandle, buffer, (size_t)count, 0, &native.any, &length);
+		step = (long)recvfrom((int)socketHandle, (char*)keep, (size_t)count, 0, &native.any, &length);
 	}
 	while (step < 0 && errno == EINTR);
+	il2x_gc_blocking_leave();
+	(void)keep;
 	if (step < 0) return il2x_socket_last_error();
 
 	*received = (il2x_i32)step;

@@ -53,8 +53,13 @@
 #include <pthread.h>
 #endif
 #if defined(IL2X_GC_CONSERVATIVE)
-/* Trailing pad so one-past-end payload pointers still hit the page directory (Boehm-style). */
+/* Trailing pad so one-past-end payload pointers still hit the page directory (Boehm-style).
+ * Negative control: --define IL2X_GC_NEG_NO_PAD (or IL2X_EXTRA_CFLAGS -DIL2X_GC_NEG_NO_PAD). */
+#if defined(IL2X_GC_NEG_NO_PAD)
+#define IL2X_GC_ALLOC_PAD 0
+#else
 #define IL2X_GC_ALLOC_PAD sizeof(void*)
+#endif
 #else
 #define IL2X_GC_ALLOC_PAD 0
 #endif
@@ -708,7 +713,18 @@ static void il2x_gc_park_capture(il2x_gc_thread* self)
 		il2x_gc_stack_bounds(&self->stack_lo, &self->stack_hi);
 	/* Register spills into jmp_buf — never longjmp'd; scanned as conservative roots. */
 	(void)setjmp(self->parked_jmp);
+#if defined(IL2X_GC_SHALLOW_PARK_SP)
+	/*
+	 * Negative control: take SP in this frame after setjmp (above callee-saved spill slots
+	 * that a deeper probe would cover). GcConservativeHazards test 1 should fail under this.
+	 */
+	{
+		volatile char shallow;
+		self->parked_sp = (void*)&shallow;
+	}
+#else
 	(*park_sp)(self);
+#endif
 #if defined(IL2X_GC_STRESS)
 	il2x_gc_diag_capture_frames(self->parked_frames, &self->parked_frame_count, IL2X_GC_DIAG_FRAMES, 1u);
 #endif
@@ -2047,13 +2063,15 @@ static void* il2x_gc_alloc_common(size_t size, il2x_u32 kind, const il2x_u32* re
 		il2x_gc_all = object;
 		il2x_gc_page_add(object);
 		il2x_gc_allocated += size;
+#if !defined(IL2X_GC_CONSERVATIVE)
 		/*
-		 * Retained root covers alloc→publish for every kind. Strings are ATOMIC
+		 * Shadow only: retained root covers alloc→publish. Strings are ATOMIC
 		 * (il2x_allocate(..., noReferences=1)); without this, a collect between
 		 * allocate and the caller's IL2X_GC_STORE/field store sweeps the object —
-		 * C locals are not roots. REFS/RAW table blocks have the same gap.
+		 * C locals are not roots under shadow. Conservative scans the return path.
 		 */
 		il2x_gc_retain_push(il2x_gc_self, payload);
+#endif
 		IL2X_GC_HEAP_UNLOCK();
 		return payload;
 	}

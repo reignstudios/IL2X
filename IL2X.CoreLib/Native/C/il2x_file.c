@@ -14,6 +14,7 @@
  * Windows and POSIX systems have their own code there, other platforms report that they cannot do it.
  */
 #include "il2x_file.h"
+#include "il2x_gc.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -382,12 +383,17 @@ il2x_bool il2x_file_close(il2x_file* file)
 il2x_i32 il2x_file_read(il2x_file* file, void* buffer, il2x_i32 count)
 {
 	size_t read;
+	volatile void* keep = buffer;
 	if (count <= 0) return 0;
 
 	if (file->lastOperation == IL2X_FILE_LAST_WRITE && fseek(file->stream, 0L, SEEK_CUR) != 0) return -1;
 	file->lastOperation = IL2X_FILE_LAST_READ;
 
-	read = fread(buffer, 1, (size_t)count, file->stream);
+	il2x_gc_set_blocking_root((void*)keep);
+	il2x_gc_blocking_enter();
+	read = fread((void*)keep, 1, (size_t)count, file->stream);
+	il2x_gc_blocking_leave();
+	(void)keep;
 	if (read == 0 && ferror(file->stream))
 	{
 		clearerr(file->stream);
@@ -401,16 +407,23 @@ il2x_i32 il2x_file_read(il2x_file* file, void* buffer, il2x_i32 count)
 
 il2x_bool il2x_file_write(il2x_file* file, const void* buffer, il2x_i32 count)
 {
+	volatile const void* keep = buffer;
 	if (count <= 0) return 1;
 
 	if (file->lastOperation == IL2X_FILE_LAST_READ && fseek(file->stream, 0L, SEEK_CUR) != 0) return 0;
 	file->lastOperation = IL2X_FILE_LAST_WRITE;
 
-	if (fwrite(buffer, 1, (size_t)count, file->stream) != (size_t)count)
+	il2x_gc_set_blocking_root((void*)keep);
+	il2x_gc_blocking_enter();
+	if (fwrite((const void*)keep, 1, (size_t)count, file->stream) != (size_t)count)
 	{
+		il2x_gc_blocking_leave();
+		(void)keep;
 		clearerr(file->stream);
 		return 0;
 	}
+	il2x_gc_blocking_leave();
+	(void)keep;
 	return 1;
 }
 

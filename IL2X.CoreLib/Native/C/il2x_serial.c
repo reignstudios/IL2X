@@ -417,21 +417,28 @@ il2x_i32 il2x_serial_bytes_to_read(il2x_serial* port)
 il2x_i32 il2x_serial_read(il2x_serial* port, void* buffer, il2x_i32 count)
 {
 	unsigned long read;
+	volatile void* keep = buffer;
 	if (port == 0 || port->handle == 0 || buffer == 0 || count < 0) return -1;
 	if (count == 0) return 0;
-	if (!ReadFile(port->handle, buffer, (unsigned long)count, &read, 0))
+	il2x_gc_set_blocking_root((void*)keep);
+	il2x_gc_blocking_enter();
+	if (!ReadFile(port->handle, (void*)keep, (unsigned long)count, &read, 0))
 	{
 		unsigned long error = GetLastError();
+		il2x_gc_blocking_leave();
+		(void)keep;
 		if (error == IL2X_SERIAL_ERROR_TIMEOUT) return 0;
 		return -1;
 	}
+	il2x_gc_blocking_leave();
+	(void)keep;
 	return (il2x_i32)read;
 }
 
 il2x_bool il2x_serial_write(il2x_serial* port, const void* buffer, il2x_i32 count)
 {
 	unsigned long written;
-	const unsigned char* bytes;
+	volatile const unsigned char* bytes;
 	il2x_i32 total;
 	if (port == 0 || port->handle == 0 || (buffer == 0 && count != 0) || count < 0) return 0;
 	if (count == 0) return 1;
@@ -439,10 +446,18 @@ il2x_bool il2x_serial_write(il2x_serial* port, const void* buffer, il2x_i32 coun
 	total = 0;
 	while (total < count)
 	{
-		if (!WriteFile(port->handle, bytes + total, (unsigned long)(count - total), &written, 0)) return 0;
+		il2x_gc_set_blocking_root((void*)bytes);
+		il2x_gc_blocking_enter();
+		if (!WriteFile(port->handle, (const void*)(bytes + total), (unsigned long)(count - total), &written, 0))
+		{
+			il2x_gc_blocking_leave();
+			return 0;
+		}
+		il2x_gc_blocking_leave();
 		if (written == 0) return 0;
 		total += (il2x_i32)written;
 	}
+	(void)bytes;
 	return 1;
 }
 

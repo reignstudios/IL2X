@@ -282,12 +282,17 @@ il2x_bool il2x_pipe_is_connected(il2x_pipe* pipe)
 il2x_i32 il2x_pipe_read(il2x_pipe* pipe, void* buffer, il2x_i32 count)
 {
 	unsigned long read;
+	volatile void* keep = buffer;
 
 	if (pipe == 0 || pipe->handle == 0 || !pipe->connected || buffer == 0 || count < 0) return -1;
 	if (count == 0) return 0;
-	if (!ReadFile(pipe->handle, buffer, (unsigned long)count, &read, 0))
+	il2x_gc_set_blocking_root((void*)keep);
+	il2x_gc_blocking_enter();
+	if (!ReadFile(pipe->handle, (void*)keep, (unsigned long)count, &read, 0))
 	{
 		unsigned long error = GetLastError();
+		il2x_gc_blocking_leave();
+		(void)keep;
 		if (error == IL2X_PIPE_ERROR_BROKEN_PIPE || error == IL2X_PIPE_ERROR_NO_DATA)
 		{
 			pipe->connected = 0;
@@ -295,13 +300,15 @@ il2x_i32 il2x_pipe_read(il2x_pipe* pipe, void* buffer, il2x_i32 count)
 		}
 		return -1;
 	}
+	il2x_gc_blocking_leave();
+	(void)keep;
 	return (il2x_i32)read;
 }
 
 il2x_bool il2x_pipe_write(il2x_pipe* pipe, const void* buffer, il2x_i32 count)
 {
 	unsigned long written;
-	const unsigned char* bytes;
+	volatile const unsigned char* bytes;
 	il2x_i32 total;
 
 	if (pipe == 0 || pipe->handle == 0 || !pipe->connected || (buffer == 0 && count != 0) || count < 0) return 0;
@@ -311,15 +318,20 @@ il2x_bool il2x_pipe_write(il2x_pipe* pipe, const void* buffer, il2x_i32 count)
 	total = 0;
 	while (total < count)
 	{
-		if (!WriteFile(pipe->handle, bytes + total, (unsigned long)(count - total), &written, 0))
+		il2x_gc_set_blocking_root((void*)bytes);
+		il2x_gc_blocking_enter();
+		if (!WriteFile(pipe->handle, (const void*)(bytes + total), (unsigned long)(count - total), &written, 0))
 		{
 			unsigned long error = GetLastError();
+			il2x_gc_blocking_leave();
 			if (error == IL2X_PIPE_ERROR_BROKEN_PIPE || error == IL2X_PIPE_ERROR_NO_DATA) pipe->connected = 0;
 			return 0;
 		}
+		il2x_gc_blocking_leave();
 		if (written == 0) return 0;
 		total += (il2x_i32)written;
 	}
+	(void)bytes;
 	return 1;
 }
 

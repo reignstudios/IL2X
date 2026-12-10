@@ -2,8 +2,8 @@ using System;
 using System.Runtime.CompilerServices;
 
 // PortableGC conservative root hazards (must stay alive at full opt):
-// 1) managed ref only in callee-saved / register-spill path across Collect (Boehm deeper-SP park)
-// 2) one-past-end interior pointer as the only derived root across Collect (alloc pad)
+// 1) managed ref only as a parameter across Collect (register / jmp_buf / deeper-SP park)
+// 2) one-past-end address as the only derived root across Collect (alloc pad) — no live array local
 internal static class Program
 {
 	private static int s_sink;
@@ -18,7 +18,7 @@ internal static class Program
 	}
 
 	/// <summary>
-	/// Object lives only as a parameter across Collect. Callee-saved spills / jmp_buf must keep it.
+	/// Object lives only as a parameter across Collect. Callee-saved spills / jmp_buf / deeper SP must keep it.
 	/// </summary>
 	[MethodImpl(MethodImplOptions.NoInlining)]
 	private static int SurviveAcrossCollect(byte[] live)
@@ -36,17 +36,37 @@ internal static class Program
 	}
 
 	/// <summary>
-	/// Keep only a byref one past the last element; pad must map that address to the array.
+	/// Build a one-past-end address and return it; the array must not escape.
 	/// </summary>
 	[MethodImpl(MethodImplOptions.NoInlining)]
-	private static int SurviveOnePastEnd(int[] values)
+	private static unsafe IntPtr MakeOnePastEnd()
 	{
-		ref int end = ref Unsafe.Add(ref values[0], values.Length);
+		int[] values = new int[128];
+		values[127] = 4242;
+		fixed (int* p = &values[0])
+			return (IntPtr)(p + values.Length);
+	}
+
+	/// <summary>
+	/// Only <paramref name="onePastEnd"/> roots the array (conservative word). Pad must map it.
+	/// </summary>
+	[MethodImpl(MethodImplOptions.NoInlining)]
+	private static unsafe int SurviveOnePastEnd(IntPtr onePastEnd)
+	{
 		GC.Collect();
 		GC.Collect();
-		ref int last = ref Unsafe.Subtract(ref end, 1);
-		s_sink = last;
-		return last;
+		int* last = (int*)onePastEnd - 1;
+		s_sink = *last;
+		return *last;
+	}
+
+	/// <summary>Overwrite stale stack slots so a prior array local cannot false-positive-root hazard 2.</summary>
+	[MethodImpl(MethodImplOptions.NoInlining)]
+	private static void ScrubStack()
+	{
+		Span<byte> scrub = stackalloc byte[16384];
+		scrub.Clear();
+		s_sink = scrub[0] + scrub[scrub.Length - 1];
 	}
 
 	private static int Main()
@@ -55,9 +75,9 @@ internal static class Program
 		int sum = NestedSurvive(a);
 		if (sum != 0xA5 + 0x5A) return 1;
 
-		int[] values = new int[128];
-		values[127] = 4242;
-		if (SurviveOnePastEnd(values) != 4242) return 2;
+		IntPtr end = MakeOnePastEnd();
+		ScrubStack();
+		if (SurviveOnePastEnd(end) != 4242) return 2;
 
 		Console.WriteLine("ok");
 		return 0;
