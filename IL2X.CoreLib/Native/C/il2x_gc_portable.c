@@ -1279,6 +1279,24 @@ static void il2x_gc_mark_roots(void)
 		il2x_gc_frame* snap_shadow = thread->shadow;
 		il2x_u32 snap_state = thread->state;
 		unsigned snap_blocking_depth = thread->blocking_depth;
+		/* Snapshot chain metadata so mid-walk count/slots/previous flips are visible even if top stays put. */
+		enum { IL2X_GC_MARK_SNAP_MAX = 64 };
+		il2x_gc_frame* snap_frames[IL2X_GC_MARK_SNAP_MAX];
+		il2x_u32 snap_counts[IL2X_GC_MARK_SNAP_MAX];
+		void** snap_slots[IL2X_GC_MARK_SNAP_MAX];
+		il2x_gc_frame* snap_prevs[IL2X_GC_MARK_SNAP_MAX];
+		unsigned snap_n = 0;
+		{
+			il2x_gc_frame* s;
+			for (s = thread->shadow; s != 0 && snap_n < IL2X_GC_MARK_SNAP_MAX; s = s->previous)
+			{
+				snap_frames[snap_n] = s;
+				snap_counts[snap_n] = s->count;
+				snap_slots[snap_n] = s->slots;
+				snap_prevs[snap_n] = s->previous;
+				snap_n += 1u;
+			}
+		}
 #endif
 		il2x_gc_mark_pointer(thread->retained);
 		il2x_gc_mark_pointer(thread->thrown);
@@ -1429,23 +1447,63 @@ static void il2x_gc_mark_roots(void)
 			}
 		}
 #if defined(IL2X_GC_STRESS)
-		/* Mirror of mutator-while-stopped: frame top / state must not move under the walk. */
-		if (thread->shadow != snap_shadow
-			|| thread->state != snap_state
-			|| thread->blocking_depth != snap_blocking_depth)
+		/*
+		 * Mirror of mutator-while-stopped: frame top / frame metadata must not move under the
+		 * walk, and a stopped thread must not become RUNNING mid-mark. BLOCKING→SAFEPOINT
+		 * (and depth drop) during stop is the legal blocking_leave park path — not a root mutation.
+		 */
 		{
-			fprintf(stderr,
-				"PortableGC mark-roots-mutated: tid=%lu state_before=%s state_after=%s "
-				"shadow_before=%p shadow_after=%p blocking_depth_before=%u after=%u\n",
-				thread->native_id,
-				il2x_gc_diag_state_name(snap_state),
-				il2x_gc_diag_state_name(thread->state),
-				(void*)snap_shadow,
-				(void*)thread->shadow,
-				snap_blocking_depth,
-				thread->blocking_depth);
-			fflush(stderr);
-			abort();
+			int shadow_moved = (thread->shadow != snap_shadow);
+			int became_running = (thread->state == IL2X_GC_STATE_RUNNING
+				&& snap_state != IL2X_GC_STATE_RUNNING);
+			int content_changed = 0;
+			unsigned si;
+			for (si = 0; si != snap_n; ++si)
+			{
+				il2x_gc_frame* s = snap_frames[si];
+				if (s->count != snap_counts[si]
+					|| s->slots != snap_slots[si]
+					|| s->previous != snap_prevs[si])
+				{
+					content_changed = 1;
+					break;
+				}
+			}
+			if (shadow_moved || became_running || content_changed)
+			{
+				fprintf(stderr,
+					"PortableGC mark-roots-mutated: tid=%lu state_before=%s state_after=%s "
+					"shadow_before=%p shadow_after=%p blocking_depth_before=%u after=%u "
+					"shadow_moved=%d became_running=%d content_changed=%d snap_n=%u",
+					thread->native_id,
+					il2x_gc_diag_state_name(snap_state),
+					il2x_gc_diag_state_name(thread->state),
+					(void*)snap_shadow,
+					(void*)thread->shadow,
+					snap_blocking_depth,
+					thread->blocking_depth,
+					shadow_moved,
+					became_running,
+					content_changed,
+					snap_n);
+				if (content_changed && si < snap_n)
+				{
+					il2x_gc_frame* s = snap_frames[si];
+					fprintf(stderr,
+						" frame=%p count %u→%u slots %p→%p prev %p→%p",
+						(void*)s,
+						(unsigned)snap_counts[si],
+						(unsigned)s->count,
+						(void*)snap_slots[si],
+						(void*)s->slots,
+						(void*)snap_prevs[si],
+						(void*)s->previous);
+				}
+				fprintf(stderr, "\n");
+				fflush(stderr);
+				abort();
+			}
+			(void)snap_blocking_depth;
 		}
 #endif
 	}
