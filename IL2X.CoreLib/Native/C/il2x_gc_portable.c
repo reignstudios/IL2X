@@ -2086,35 +2086,55 @@ il2x_bool il2x_gc_thread_attach(void)
 #endif
 	il2x_gc_diag_stack_bounds(&thread->stack_lo, &thread->stack_hi);
 #endif
-	IL2X_GC_HEAP_LOCK();
 #if defined(IL2X_GC_STRESS_ATTACH_RACE_HOOK) && defined(IL2X_THREADS)
 	/*
-	 * Proof: wait for an in-flight STW under the same lock we use to join as SAFEPOINT.
-	 * A wait before attach (thread.c) can see stop_requested, then the collector finishes
-	 * before link — attach joins RUNNING and OLD never trips (smoke PASS without detector).
-	 * Drop the lock while sleeping so the collector can still complete its mutator wait.
+	 * Proof: poll under the raw heap mutex for stop/collecting, then link as SAFEPOINT in
+	 * the same critical section so the join cannot miss the STW epoch.
+	 * raw_mutex only — il2x_gc_heap_lock with self==0 spins on stop without linking and
+	 * stalled Start→attach until CLI timeout (hang ≠ mutator-while-stopped).
+	 * GcThreadAttachStress runs a background allocator so collects overlap Start's attach wait.
 	 */
-	if (il2x_gc_threads != 0)
 	{
 		unsigned ms = 0;
 #if defined(IL2X_GC_STRESS_ATTACH_RACE_OLD)
-		const unsigned limit = 100u; /* OLD aborts on hit; keep short — long waits stack into CLI timeouts (hang ≠ detector) */
+		const unsigned limit = 500u; /* OLD aborts on first SAFEPOINT hit */
 #else
-		const unsigned limit = 50u;
+		const unsigned limit = 100u;
 #endif
-		while (!il2x_gc_stop_requested && !il2x_gc_collecting && ms < limit)
+		for (;;)
 		{
-			IL2X_GC_HEAP_UNLOCK();
+			il2x_raw_mutex_lock(&il2x_gc_heap_mutex);
+			if (il2x_gc_stop_requested || il2x_gc_collecting || ms >= limit)
+			{
+				if (il2x_gc_stop_requested || il2x_gc_collecting)
+					thread->state = IL2X_GC_STATE_SAFEPOINT;
+				thread->next = il2x_gc_threads;
+				il2x_gc_threads = thread;
+				il2x_gc_self = thread;
+				il2x_gc_tls_retain_count = 0;
+				il2x_raw_mutex_unlock(&il2x_gc_heap_mutex);
+				break;
+			}
+			il2x_raw_mutex_unlock(&il2x_gc_heap_mutex);
 #if defined(_WIN32)
 			Sleep(1u);
 #else
 			usleep(1000u);
 #endif
 			ms += 1u;
-			IL2X_GC_HEAP_LOCK();
 		}
 	}
+#if defined(IL2X_GC_STRESS_ATTACH_RACE_OLD)
+	if (thread->state == IL2X_GC_STATE_SAFEPOINT)
+	{
+		il2x_gc_diag_require_running("attach_race_old");
+		return 1;
+	}
 #endif
+	il2x_gc_cooperate();
+	return 1;
+#else
+	IL2X_GC_HEAP_LOCK();
 	/*
 	 * Join an in-flight STW as stopped. A prior cooperate early-return on
 	 * (collecting && SAFEPOINT) was meant only for the STW owner; a new mutator that
@@ -2127,21 +2147,10 @@ il2x_bool il2x_gc_thread_attach(void)
 	il2x_gc_self = thread;
 	il2x_gc_tls_retain_count = 0;
 	IL2X_GC_HEAP_UNLOCK();
-#if defined(IL2X_GC_STRESS_ATTACH_RACE_OLD) && defined(IL2X_THREADS)
-	/*
-	 * Deterministic broken path: joining mid-STW as SAFEPOINT then skipping cooperate
-	 * (same class as collecting&&SAFEPOINT early-return). Trip mutator-while-stopped
-	 * here — Thread_Run→frame_push would hit the same detector next.
-	 */
-	if (thread->state == IL2X_GC_STATE_SAFEPOINT)
-	{
-		il2x_gc_diag_require_running("attach_race_old");
-		return 1;
-	}
-#endif
 	/* Cooperate parks until !stop and publishes RUNNING (stw_owner-only skip). */
 	il2x_gc_cooperate();
 	return 1;
+#endif
 }
 
 void il2x_gc_thread_detach(void)
