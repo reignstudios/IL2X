@@ -231,7 +231,7 @@ internal sealed class HostedToolchain : CToolchain
 			string bitcode = Path.Combine(request.ObjectDirectory, request.Name + ".bc");
 			string pexe = Path.Combine(request.OutputDirectory, request.Name + ".pexe");
 			var (linkExit, linkText) = Run(tool, "@\"" + responseFile + "\" -o \"" + bitcode + "\""
-				+ string.Concat(request.Libraries.Select(library => " \"" + library + "\"")), request.ObjectDirectory, ToolEnvironment());
+				+ string.Concat(request.Libraries.Select(library => " \"" + library + "\"")) + " -lpthread", request.ObjectDirectory, ToolEnvironment());
 			output.Append(linkText);
 			if (linkExit != 0) return new CBuildResult(false, null, output.ToString());
 
