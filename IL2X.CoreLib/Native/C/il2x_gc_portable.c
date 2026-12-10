@@ -103,6 +103,8 @@
 #error IL2X_GC_STRESS_ATTACH_RACE* requires IL2X_GC_STRESS (--gc-stress)
 #endif
 #define IL2X_GC_STRESS_ATTACH_RACE_HOOK 1
+/* 1 = this thread observed stop_requested in wait_for_stw before attach (proof rendezvous). */
+static IL2X_THREAD_LOCAL int il2x_gc_stress_attach_saw_stop;
 #endif
 
 typedef struct il2x_gc_object
@@ -2305,11 +2307,6 @@ void il2x_gc_safepoint(void)
 {
 	il2x_gc_safepoint_slow();
 }
-
-#if defined(IL2X_GC_STRESS_ATTACH_RACE_HOOK) && defined(IL2X_THREADS)
-/* 1 = this thread observed stop_requested before attach (proof rendezvous). */
-static IL2X_THREAD_LOCAL int il2x_gc_stress_attach_saw_stop;
-#endif
 
 void il2x_gc_stress_wait_for_stw(void)
 {
