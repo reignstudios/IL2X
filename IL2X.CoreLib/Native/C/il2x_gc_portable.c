@@ -2087,6 +2087,34 @@ il2x_bool il2x_gc_thread_attach(void)
 	il2x_gc_diag_stack_bounds(&thread->stack_lo, &thread->stack_hi);
 #endif
 	IL2X_GC_HEAP_LOCK();
+#if defined(IL2X_GC_STRESS_ATTACH_RACE_HOOK) && defined(IL2X_THREADS)
+	/*
+	 * Proof: wait for an in-flight STW under the same lock we use to join as SAFEPOINT.
+	 * A wait before attach (thread.c) can see stop_requested, then the collector finishes
+	 * before link — attach joins RUNNING and OLD never trips (smoke PASS without detector).
+	 * Drop the lock while sleeping so the collector can still complete its mutator wait.
+	 */
+	if (il2x_gc_threads != 0)
+	{
+		unsigned ms = 0;
+#if defined(IL2X_GC_STRESS_ATTACH_RACE_OLD)
+		const unsigned limit = 2000u; /* OLD aborts on first hit; allow a long catch window */
+#else
+		const unsigned limit = 100u;
+#endif
+		while (!il2x_gc_stop_requested && !il2x_gc_collecting && ms < limit)
+		{
+			IL2X_GC_HEAP_UNLOCK();
+#if defined(_WIN32)
+			Sleep(1u);
+#else
+			usleep(1000u);
+#endif
+			ms += 1u;
+			IL2X_GC_HEAP_LOCK();
+		}
+	}
+#endif
 	/*
 	 * Join an in-flight STW as stopped. A prior cooperate early-return on
 	 * (collecting && SAFEPOINT) was meant only for the STW owner; a new mutator that
@@ -2311,29 +2339,10 @@ void il2x_gc_safepoint(void)
 
 void il2x_gc_stress_wait_for_stw(void)
 {
-#if defined(IL2X_GC_STRESS_ATTACH_RACE_HOOK) && defined(IL2X_THREADS)
 	/*
-	 * Proof only: wait briefly for stop_requested so attach can join mid-STW.
-	 * Skip when no thread is registered yet — init attach cannot be mid-STW (a long
-	 * wait there hung process startup: nothing can collect before attach returns).
-	 * Time-bound with Sleep(1) loops, not unbounded SwitchToThread spins: GcThreadAttachStress
-	 * does hundreds of attaches; multi-million yield loops per miss exceeded the CLI timeout
-	 * without ever reaching the detector (a hang, not a mutator-while-stopped hit).
-	 * OLD: landing SAFEPOINT → attach_race_old → mutator-while-stopped abort.
-	 * NEW: same wait; cooperate parks until !stop (must PASS).
+	 * Kept for il2x_thread.c call sites. The real ATTACH_RACE wait lives inside
+	 * il2x_gc_thread_attach (lock + re-check) so SAFEPOINT join cannot miss the epoch.
 	 */
-	unsigned ms = 0;
-	if (il2x_gc_threads == 0) return;
-	while (!il2x_gc_stop_requested && ms < 20u)
-	{
-#if defined(_WIN32)
-		Sleep(1u);
-#else
-		usleep(1000u);
-#endif
-		ms += 1u;
-	}
-#endif
 }
 
 IL2X_GC_NOINLINE
