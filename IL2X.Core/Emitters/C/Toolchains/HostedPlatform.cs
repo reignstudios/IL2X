@@ -422,6 +422,48 @@ public static class HostedPlatform
 	}
 
 	/// <summary>
+	/// Python 2.7 for the Pepper <c>pnacl-*.bat</c> drivers (they invoke <c>python</c> from PATH and do not
+	/// run on Python 3). Looks at <c>IL2X_PYTHON27</c>, then <c>C:\Python27\python.exe</c>, then a PATH entry
+	/// whose <c>python -V</c> reports 2.7. Returns the interpreter path, or null.
+	/// </summary>
+	public static string? FindPython27()
+	{
+		string? fromEnv = Environment.GetEnvironmentVariable("IL2X_PYTHON27");
+		if (!string.IsNullOrWhiteSpace(fromEnv) && File.Exists(fromEnv)) return fromEnv;
+
+		const string wellKnown = @"C:\Python27\python.exe";
+		if (File.Exists(wellKnown)) return wellKnown;
+
+		string? onPath = CToolchain.FindExecutableOnPath("python");
+		if (onPath != null && LooksLikePython27(onPath)) return onPath;
+		return null;
+	}
+
+	private static bool LooksLikePython27(string python)
+	{
+		try
+		{
+			var info = new ProcessStartInfo(python)
+			{
+				Arguments = "-V",
+				RedirectStandardOutput = true,
+				RedirectStandardError = true,
+				UseShellExecute = false,
+				CreateNoWindow = true
+			};
+			using var process = Process.Start(info);
+			if (process == null) return false;
+			string text = process.StandardOutput.ReadToEnd() + process.StandardError.ReadToEnd();
+			process.WaitForExit(5000);
+			return text.Contains("Python 2.7", StringComparison.Ordinal);
+		}
+		catch (Exception)
+		{
+			return false;
+		}
+	}
+
+	/// <summary>
 	/// Firefox from the user-supplied SDK tree (asm.js / wasm2js browser smoke only; WASM suite uses Node), or null.
 	/// Looks under IL2X_FIREFOX, then E:\SDK\FirefoxOS\Firefox\...\core\firefox.exe.
 	/// </summary>

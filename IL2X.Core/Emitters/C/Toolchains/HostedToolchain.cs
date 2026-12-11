@@ -74,6 +74,12 @@ internal sealed class HostedToolchain : CToolchain
 			return false;
 		}
 
+		if (compiler is CCompiler.PNaCl && OperatingSystem.IsWindows() && HostedPlatform.FindPython27() == null)
+		{
+			problem = "Python 2.7 was not found (pnacl-*.bat needs it; set IL2X_PYTHON27 or install to C:\\Python27)";
+			return false;
+		}
+
 		problem = "";
 		return true;
 	}
@@ -312,6 +318,17 @@ internal sealed class HostedToolchain : CToolchain
 			string cygwin = env.GetValueOrDefault("CYGWIN", "");
 			if (!cygwin.Contains("nodosfilewarning", StringComparison.OrdinalIgnoreCase))
 				env["CYGWIN"] = ("nodosfilewarning " + cygwin).Trim();
+			// pnacl-*.bat runs `python` from PATH and only works on 2.7; put it first so Python 3 cannot win.
+			if (compiler is CCompiler.PNaCl && OperatingSystem.IsWindows())
+			{
+				string? python27 = HostedPlatform.FindPython27();
+				if (python27 != null)
+				{
+					string? dir = Path.GetDirectoryName(python27);
+					if (!string.IsNullOrEmpty(dir))
+						env["PATH"] = dir + Path.PathSeparator + env.GetValueOrDefault("PATH", "");
+				}
+			}
 			return env;
 		}
 
