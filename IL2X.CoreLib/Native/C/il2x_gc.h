@@ -68,6 +68,14 @@ il2x_bool il2x_gc_thread_attach(void);
 void il2x_gc_thread_detach(void);
 
 /*
+ * Like il2x_gc_thread_attach for a thread the runtime started. stack_marker is a local of an outer function
+ * that holds no managed references and calls the rest of the thread through a call that is not inlined, so
+ * every word that can hold a reference lies below it. PortableGC uses it as the stack end on platforms
+ * whose stack-end call can overshoot (NaCl reports the end of a reused, larger stack block).
+ */
+il2x_bool il2x_gc_thread_attach_below(const volatile void* stack_marker);
+
+/*
  * Suspend / resume collections (PortableGC). While suspended, allocations must not collect; a collection
  * may be deferred and runs when GC resumes. Boehm and none treat these as no-ops.
  */
@@ -109,5 +117,15 @@ void il2x_gc_safepoint(void);
  * attach lands mid-STW. No-op in normal builds.
  */
 void il2x_gc_stress_wait_for_stw(void);
+
+/*
+ * Stress selfcheck of conservative PortableGC (IL2X_GC_ENTRY_FRAME_CHECK): entry_local is a local of the
+ * thread's entry frame (main, or the first function of a started thread) after the thread is attached.
+ * Aborts unless the recorded stack end is above it and within a sane distance.
+ */
+#if defined(IL2X_PORTABLE_GC) && defined(IL2X_GC_STRESS) && defined(IL2X_GC_CONSERVATIVE)
+#define IL2X_GC_ENTRY_FRAME_CHECK 1
+void il2x_gc_stress_check_entry_frame(const volatile void* entry_local);
+#endif
 
 #endif

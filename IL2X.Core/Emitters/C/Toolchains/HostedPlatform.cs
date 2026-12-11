@@ -60,17 +60,17 @@ public static class HostedPlatform
 
 	/// <summary>
 	/// Platforms where Boehm GC may be selected (internal allow-list, same idea as the PortableGC
-	/// platform→root-mode table). Desktop C compilers cover Windows, macOS, and Linux; NaCl is the only
-	/// hosted Boehm target. WASM, asm.js, PNaCl, and any new C target are PortableGC-only unless this list grows.
+	/// platform→root-mode table). Desktop C compilers only: Windows, macOS, and Linux.
+	/// Every hosted target (WASM, asm.js, NaCl, PNaCl) and any new C target is PortableGC-only unless this list grows.
 	/// </summary>
 	public static bool IsBoehmAllowed(CCompiler compiler) => compiler switch
 	{
-		CCompiler.Msvc or CCompiler.Clang or CCompiler.Gcc or CCompiler.NaCl => true,
+		CCompiler.Msvc or CCompiler.Clang or CCompiler.Gcc => true,
 		_ => false
 	};
 
 	/// <summary>User-facing list of platforms where <c>--gc boehm</c> is permitted.</summary>
-	public const string BoehmAllowedPlatformsText = "Windows, macOS, Linux, and NaCl";
+	public const string BoehmAllowedPlatformsText = "Windows, macOS, and Linux";
 
 	/// <summary>Compile-time error when <c>--gc boehm</c> is used outside <see cref="IsBoehmAllowed"/>.</summary>
 	public static string BoehmNotAllowedReason(CCompiler compiler) =>
@@ -78,27 +78,20 @@ public static class HostedPlatform
 		+ "; not for " + CompilerLabel(compiler) + ". Use --gc portable or --gc none.";
 
 	/// <summary>
-	/// Default GC when a publish/test names no <c>--gc</c> for this compiler set.
-	/// Desktop and Boehm-disallowed hosted (wasm/asm.js/pnacl) → PortableGC.
-	/// NaCl (Boehm-allowed hosted) stays Boehm until <see cref="PortableGcValidated"/>.
+	/// Default GC when a publish/test names no <c>--gc</c>. Always PortableGC (hosted targets are not
+	/// on the Boehm allow-list; desktop default is PortableGC).
 	/// </summary>
-	public static CGarbageCollector DefaultGarbageCollectorFor(IEnumerable<CCompiler> compilers)
-	{
-		var list = compilers as IList<CCompiler> ?? compilers.ToList();
-		if (list.Count != 0 && list.All(IsHosted) && list.All(IsBoehmAllowed) && !PortableGcValidated)
-			return CGarbageCollector.Boehm;
-		return CGarbageCollector.Portable;
-	}
+	public static CGarbageCollector DefaultGarbageCollectorFor(IEnumerable<CCompiler> compilers) =>
+		CGarbageCollector.Portable;
 
 	/// <summary>
-	/// Whether PortableGC may be selected on Boehm-allowed hosted targets (NaCl). False until that suite is green.
-	/// Boehm-disallowed hosted targets always allow PortableGC (it is their only GC besides <c>none</c>).
+	/// Historical flag for “hosted PortableGC suite is green.” Hosted targets always allow PortableGC now
+	/// (Boehm is PC-only); this remains for docs / future suite gating announcements.
 	/// </summary>
 	public static bool PortableGcValidated => false;
 
 	/// <summary>
-	/// Rejects Boehm outside <see cref="IsBoehmAllowed"/>. On NaCl, rejects PortableGC until
-	/// <see cref="PortableGcValidated"/>; wasm/asm.js/pnacl always accept PortableGC.
+	/// Rejects Boehm outside <see cref="IsBoehmAllowed"/>. Hosted targets always accept PortableGC / none.
 	/// </summary>
 	public static bool CanUseGarbageCollector(CCompiler compiler, CGarbageCollector gc, out string reason)
 	{
@@ -106,12 +99,6 @@ public static class HostedPlatform
 		if (gc == CGarbageCollector.Boehm && !IsBoehmAllowed(compiler))
 		{
 			reason = BoehmNotAllowedReason(compiler);
-			return false;
-		}
-		if (!IsHosted(compiler)) return true;
-		if (gc == CGarbageCollector.Portable && !PortableGcValidated && IsBoehmAllowed(compiler))
-		{
-			reason = "PortableGC is not validated on NaCl yet; use --gc boehm or --gc none";
 			return false;
 		}
 		return true;
@@ -185,7 +172,7 @@ public static class HostedPlatform
 	public static HostedCapabilities RequiredCapabilities(string testName) => testName switch
 	{
 		"Threading" or "UnhandledThreadException" or "WaitHandles" or "Monitors" or "Tasks" or "Async"
-			or "SyncWithoutThreads"
+			or "SyncWithoutThreads" or "GcStackReuse"
 			=> HostedCapabilities.Threads,
 
 		// AsyncIO exercises Memory/stream async and also TCP AcceptAsync / TcpListener — needs host sockets.
@@ -218,7 +205,8 @@ public static class HostedPlatform
 
 	/// <summary>Tests that create OS threads (need a GC that can see every thread's stack).</summary>
 	public static bool StartsOsThreads(string testName) => testName is
-		"Threading" or "UnhandledThreadException" or "WaitHandles" or "Monitors" or "Tasks" or "Async" or "AsyncIO";
+		"Threading" or "UnhandledThreadException" or "WaitHandles" or "Monitors" or "Tasks" or "Async" or "AsyncIO"
+			or "GcStackReuse";
 
 	/// <summary>File names to try for hosted ExpectedOutput (before the desktop ExpectedOutput.txt).</summary>
 	public static IEnumerable<string> ExpectedOutputSuffixes(CCompiler compiler, bool singleFile = false)

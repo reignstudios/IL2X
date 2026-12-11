@@ -66,7 +66,7 @@ IL2X: app is x64 but OS native architecture is ARM64; native architecture requir
 ```
 
 Hosted guests (wasm / asm.js / NaCl / PNaCl) define `IL2X_SKIP_NATIVE_ARCH_CHECK` and skip this. Compile is never blocked for a non-host `--arch`; only the built app validates at run time. The test harness skips **running** cells whose compiled arch is not the host’s.
-| `--gc` | `portable` (`portablegc`), `boehm`, `none` | `portable` (NaCl defaults to `boehm` until PortableGC is validated there) | Garbage collector. **Boehm** is allow-listed only for Windows, macOS, Linux, and NaCl; `--gc boehm` on wasm, asm.js, PNaCl, or any other C target fails at compile time naming that list. |
+| `--gc` | `portable` (`portablegc`), `boehm`, `none` | `portable` | Garbage collector. **Boehm** is allow-listed only for PC platforms **Windows, macOS, and Linux**; `--gc boehm` on wasm, asm.js, NaCl, PNaCl, or any other C target fails at compile time naming that list. Hosted targets use PortableGC (or `none`). |
 | `--gc-stress` | flag | off | PortableGC: collect on every managed allocation (`IL2X_GC_STRESS`). |
 | `--gc-unsafe-per-thread` | flag | off | PortableGC: per-thread heaps without a global STW (unsafe). |
 | `--configuration` | `debug`, `release` | `release` | Build configuration. |
@@ -81,6 +81,8 @@ Hosted guests (wasm / asm.js / NaCl / PNaCl) define `IL2X_SKIP_NATIVE_ARCH_CHECK
 | `--lib` | library (repeatable) | — | Extra library to link (not with `--llvm-jit`). |
 
 PortableGC **root mode is not a user option.** An internal compiler table maps platform → root recipe: current shadow-stack platforms (WASM, asm.js — list may grow) use a fixed **optimized** shadow stack (live-slot clearing); everyone else uses conservative native stack+register scan (precise heap) once that path is green. There is no `--portable-gc-rooting` / `--verify-gc-rooting` on publish. The shadow rooting verifier may run as an internal emit check on shadow-stack platforms only. Precise stack maps are LLVM-only later, never C.
+
+The conservative scan reads `[saved SP, stack end)` for each thread. The stack end comes from the platform at thread attach: Windows `VirtualQuery`, macOS `pthread_get_stackaddr_np`, Linux `pthread_getattr_np`, NaCl `pthread_get_stack_end_np` (main thread only; NaCl reuses freed thread stack blocks, so started threads use a marker in their entry frame, checked against the API end), Emscripten `emscripten_stack_get_base`. A failed call aborts with its name; there is no guessed window. A platform not on this list fails to compile (`#error`) in `il2x_gc_portable.c` until a stack-end method is added. Under `--gc-stress`, each thread also checks that its stack end is above its entry frame and no more than 4MiB above it.
 
 #### `--simd` values
 
@@ -117,7 +119,7 @@ Each test is a console project under the tests directory. Project metadata can s
 | `--tests` | directory | `Tests` (found automatically) | Directory of test projects. |
 | `--filter` | text (repeatable) | all tests | Only tests whose name contains the text. |
 | `--compiler` | same list as publish | every installed **desktop** compiler | Compilers to test. Hosted ones only when named. |
-| `--gc` | `portable`, `boehm`, `none` (list) | `portable` (NaCl defaults to `boehm` until PortableGC is validated there) | GCs to test. Boehm only on Windows, macOS, Linux, and NaCl (same allow-list as publish). |
+| `--gc` | `portable`, `boehm`, `none` (list) | `portable` | GCs to test. Boehm only on Windows, macOS, and Linux (same allow-list as publish). |
 | `--gc-stress` | flag | off | PortableGC stress collects (compile-time). |
 | `--layout` | `types`, `single` (list) | `types` | Output layouts to test. |
 | `--simd` | same as publish | `baseline` | SIMD permutations; ones this CPU cannot run are skipped at run time. |
@@ -153,6 +155,14 @@ Desktop compilers (`msvc`, `clang`, `gcc`) are discovered from PATH / Visual Stu
 | `IL2X_NACL_HOME` | `nacl` | Extra directory searched for sibling `pepper_*` trees. |
 | `IL2X_WASM_BROWSER` | `wasm` | Truthy: prefer browser/`emrun` paths where applicable. |
 | `IL2X_WASM_BROWSER_SMOKE` | `wasm` | Optional browser smoke helper path. |
+
+### PNaCl limitations
+
+- **Python 2.7:** the SDK's `pnacl-*.bat` drivers run `python` from PATH and need Python 2.7 (tested with 2.7.18). Put it first on PATH for the IL2X process only; Python 3 does not work.
+- **Atomics:** pnacl-clang 3.7 rejects the `__atomic` builtins (`cannot compile this atomic library call yet`), so `il2x_atomic.c` uses its `__sync` block on `__pnacl__`. Threads stay supported.
+- **Stress reports:** PNaCl ABI verification rejects `llvm.returnaddress`, so `--gc-stress` reports record no caller frame on PNaCl.
+- **Translation:** IL2X translates the `.pexe` with `-arch x86-64` and runs it under the x86-64 `sel_ldr`. The x86-32, ARM and MIPS translations of the same `.pexe` are untested.
+- **Volatile structs (open):** PNaCl turns every volatile access into an atomic, which must be naturally aligned. Exception-handling locals of an 8-byte struct with 4-byte alignment (two 32-bit fields, e.g. `KeyValuePair<int,int>`, `CancellationTokenRegistration`) become a misaligned volatile 64-bit store and fail translation (`atomic load/store must be at least naturally aligned`). Programs with such locals do not build yet.
 
 ### Other toolchain environment variables
 

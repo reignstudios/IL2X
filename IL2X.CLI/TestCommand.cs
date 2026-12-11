@@ -34,8 +34,7 @@ internal static class TestCommand
 		  --compiler <list>        C compilers to test: msvc, clang, gcc, wasm, asmjs, pnacl, nacl
 		                           (default: every installed desktop one). Hosted compilers are only used when named.
 		  --gc <list>              Garbage collectors to test: portable, boehm, none
-		                           (default: portable; NaCl defaults to boehm until PortableGC
-		                           is validated there). Boehm only on Windows, macOS, Linux, NaCl.
+		                           (default: portable). Boehm only on Windows, macOS, and Linux.
 		  --gc-stress              PortableGC: collect on every managed allocation (compile-time).
 		  --platform <name>        OS / API floor: win-11, win-10, win-7, classic_mac-os9, linux, macos
 		                           (default: inferred from the host OS). Same meaning as publish --platform.

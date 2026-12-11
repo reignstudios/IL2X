@@ -100,7 +100,7 @@ internal sealed class HostedToolchain : CToolchain
 		foreach (var thirdParty in request.ThirdParty)
 		{
 			var defines = thirdParty.DefinesFor(compiler).ToList();
-			// Third-party (NaCl Boehm when selected): gcconfig.h covers the target; keep emitter static/interior flags.
+			// Third-party (desktop Boehm when selected elsewhere): keep emitter static/interior flags.
 			string settings = optimization + "|" + Name;
 			string? directory = GetThirdPartyObjects(thirdParty, settings, objectExtension, out string thirdPartyOutput, cache =>
 			{
@@ -118,7 +118,7 @@ internal sealed class HostedToolchain : CToolchain
 		{
 			// Hosted targets stay on portable code: no SIMD -march flags.
 			// -iquote (not -I): on Windows, generated Signal.h would otherwise shadow <signal.h> when
-			// pthread/time include it (case-insensitive FS), breaking Boehm/pthread types on NaCl.
+			// pthread/time include it (case-insensitive FS), breaking pthread types on NaCl.
 			string options = compile + " -std=c89 -pedantic -Wall " + optimization + common
 				+ QuoteIncludeOptions(request.IncludeDirectories, request.Defines.Concat(PlatformDefines()));
 			foreach (string directory in request.ThirdParty.SelectMany(thirdParty => thirdParty.PublicIncludeDirectories))
@@ -233,7 +233,7 @@ internal sealed class HostedToolchain : CToolchain
 			string bitcode = Path.Combine(request.ObjectDirectory, request.Name + ".bc");
 			string pexe = Path.Combine(request.OutputDirectory, request.Name + ".pexe");
 			var (linkExit, linkText) = Run(tool, "@\"" + responseFile + "\" -o \"" + bitcode + "\""
-				+ string.Concat(request.Libraries.Select(library => " \"" + library + "\"")), request.ObjectDirectory, ToolEnvironment());
+				+ string.Concat(request.Libraries.Select(library => " \"" + library + "\"")) + " -lpthread", request.ObjectDirectory, ToolEnvironment());
 			output.Append(linkText);
 			if (linkExit != 0) return new CBuildResult(false, null, output.ToString());
 
@@ -255,12 +255,12 @@ internal sealed class HostedToolchain : CToolchain
 			return new CBuildResult(true, pexe, output.ToString()) { Note = "PNaCl portable executable: " + pexe };
 		}
 
-		// NaCl: link to .nexe (-lm; -lpthread when threaded; -lnacl for nacl_secure_random / IRT helpers).
+		// NaCl: link to .nexe (-lm; -lnacl for nacl_secure_random / IRT helpers; -lpthread always, since
+		// PortableGC takes the stack end from pthread_get_stack_end_np in single-threaded programs too).
 		{
 			string nexe = Path.Combine(request.OutputDirectory, request.Name + ".nexe");
 			string libs = string.Concat(request.Libraries.Select(library => " \"" + library + "\""))
-				+ " -lm -lnacl"
-				+ (request.Threads ? " -lpthread" : "");
+				+ " -lm -lnacl -lpthread";
 			var (exitCode, text) = Run(tool, "@\"" + responseFile + "\" -o \"" + nexe + "\"" + libs, request.ObjectDirectory, ToolEnvironment());
 			output.Append(text);
 			return new CBuildResult(exitCode == 0, exitCode == 0 ? nexe : null, output.ToString());

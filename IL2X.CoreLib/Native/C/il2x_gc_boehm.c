@@ -1,14 +1,11 @@
 /*
  * IL2X GC backend: Boehm-Demers-Weiser conservative collector (3rdParty/bdwgc).
  *
- * Built only on the Boehm allow-list: Windows, macOS, Linux, and NaCl. WASM, asm.js,
- * and PNaCl use PortableGC (or none) and never link this file.
+ * Built only on the Boehm allow-list: Windows, macOS, and Linux (desktop PC).
+ * Every hosted target (WASM, asm.js, NaCl, PNaCl) uses PortableGC (or none) and never links this file.
  *
  * For programs that start threads (IL2X_THREADS) the collector is built with thread support. Threads are
  * created by the runtime, not by the wrappers of the collector, and register themselves.
- *
- * NaCl: bdwgc has upstream NACL support (USE_MMAP_ANON). Anonymous mmap must not request PROT_EXEC
- * under sel_ldr (build with NO_EXECUTE_PERMISSION). GC_THREADS works with newlib pthreads.
  */
 #include "il2x_gc.h"
 #include "il2x_jit.h"
@@ -39,14 +36,6 @@ static void il2x_gc_boehm_add_roots(void* start, void* end)
 
 void il2x_gc_init(void)
 {
-#if defined(__native_client__)
-	/*
-	 * sel_ldr's untrusted address space is limited (ILP32). Cap the heap early so pthread_create
-	 * can still map stacks after Boehm's initial mmap (ENOMEM was seen with a larger/default heap).
-	 */
-	/* Threads need headroom for stacks; RegularExpressions can need tens of MiB for large matches. */
-	GC_set_max_heap_size((size_t)96 * 1024 * 1024);
-#endif
 	GC_INIT();
 #if defined(IL2X_THREADS) && defined(GC_THREADS)
 	GC_allow_register_threads();
@@ -121,28 +110,20 @@ size_t il2x_gc_heap_size(void)
 	return GC_get_heap_size();
 }
 
-#if defined(IL2X_THREADS) && defined(GC_THREADS) && defined(__native_client__)
-/* NaCl has no GC_get_stack_base (returns GC_UNIMPLEMENTED); Boehm's own NACL pthread path uses this. */
-static void* il2x_gc_nacl_attach(struct GC_stack_base* base, void* arg)
-{
-	il2x_bool* ok = (il2x_bool*)arg;
-	*ok = (il2x_bool)(GC_register_my_thread(base) == GC_SUCCESS);
-	return 0;
-}
-#endif
-
 il2x_bool il2x_gc_thread_attach(void)
 {
-#if defined(IL2X_THREADS) && defined(GC_THREADS) && defined(__native_client__)
-	il2x_bool ok = 0;
-	GC_call_with_stack_base(il2x_gc_nacl_attach, &ok);
-	return ok;
-#elif defined(IL2X_THREADS) && defined(GC_THREADS)
+#if defined(IL2X_THREADS) && defined(GC_THREADS)
 	struct GC_stack_base base;
 	return (il2x_bool)(GC_get_stack_base(&base) == GC_SUCCESS && GC_register_my_thread(&base) == GC_SUCCESS);
 #else
 	return 0;
 #endif
+}
+
+il2x_bool il2x_gc_thread_attach_below(const volatile void* stack_marker)
+{
+	(void)stack_marker;
+	return il2x_gc_thread_attach();
 }
 
 void il2x_gc_thread_detach(void)
