@@ -193,7 +193,18 @@ struct OuterPacked { public int X; public Pair P; }
 
 IL2X emits `#pragma pack(push, 4)` around these structs inside `#if defined(__pnacl__)` (the .NET alignment of the fields, capped by `Pack`), so the nested `Pair` keeps its 4-byte placement. A `volatile` copy of that nested `Pair` (the struct held in a local written inside a `try`) still builds and runs: under the pragma clang copies it as two aligned 32-bit accesses. `Tests/StructBufferLayout` checks all of this; its PNaCl expectation differs from .NET only in the plain `Outer` lines.
 
-**Under-aligned fields in `try` locals (build error).** A struct whose multi-byte field sits at an offset that is not a multiple of the field's size (`Pack = 1` or `2`, or a `[FieldOffset]` such as `[FieldOffset(2)] int`) fails to translate on PNaCl when it is held in a local written inside a `try`, `catch` or `finally`: `LLVM ERROR: atomic load/store must be at least naturally aligned`. This is always a build error, never wrong data. Whether a given method hits it depends on whether clang keeps the local in memory. Reading and writing the same structs through a pointer into a byte buffer works and matches .NET. Workaround: keep such a struct in a buffer or object and access it through a pointer, or copy it into a naturally laid-out struct before the `try`. IL2X.CoreLib declares no `Pack` and no `FieldOffset`.
+**Limitation: under-aligned fields in `try` locals.** A struct with under-aligned fields (`Pack` below a field's natural size, or a `[FieldOffset]` that is not a multiple of the field's size, e.g. `Pack = 1` with an `int`, or `[FieldOffset(2)] int`) may fail to build on PNaCl when it is held in a local that is written inside `try`, `catch` or `finally`. The PNaCl finalizer then stops with:
+
+```
+LLVM ERROR: atomic load/store must be at least naturally aligned, got 1, bytes expected at least 4 bytes, in:   %36 = load volatile i32, i32* %48, align 1
+```
+
+(the sizes and the instruction vary with the field). This is a build error, never wrong data. Whether a method hits it depends on whether clang keeps the local in memory, so treat the shape as unsupported in `try` locals. Workarounds, both tested:
+
+- Keep the struct in a byte buffer or heap object and access it through a pointer (`Packet* p = (Packet*)(buf + 1); p->Value = ...`).
+- Copy it into a naturally laid-out struct before the `try`, and use that copy inside.
+
+Access through a pointer into a byte buffer works fully on PNaCl, including field reads, field writes, whole-struct copies and pointer indexing at unaligned addresses, and matches .NET byte for byte (`Tests/StructBufferLayout` covers a `Pack = 1` struct this way). IL2X.CoreLib declares no `Pack` and no `FieldOffset`, so the runtime itself never hits this.
 
 ### Other toolchain environment variables
 
