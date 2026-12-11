@@ -201,7 +201,8 @@ internal sealed partial class GnuToolchain : CToolchain
 
 		// ---- generated code: one compiler process per batch of files, batches in parallel ----
 		{
-			string options = compile + " -std=c89 -pedantic -Wall " + optimization + common + SimdOptions(request.Simd) + (request.Threads ? threadOption : "")
+			string standard = request.CStandard == CLanguageStandard.C99 ? "c99" : "c89";
+			string options = compile + " -std=" + standard + " -pedantic -Wall " + optimization + common + SimdOptions(request.Simd) + (request.Threads ? threadOption : "")
 				+ Options(request.IncludeDirectories, jit != null ? request.Defines.Append(CRuntimeFiles.JitDefine) : request.Defines);
 			foreach (string directory in request.ThirdParty.SelectMany(thirdParty => thirdParty.PublicIncludeDirectories))
 			{

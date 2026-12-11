@@ -67,6 +67,9 @@ public sealed class CBuildRequest
 	/// (which Clang and GCC need to compile the intrinsics at all); third party code is built without them.
 	/// </summary>
 	public SimdDescription Simd { get; init; } = SimdDescription.None;
+
+	/// <summary>The C standard of the generated and runtime sources, from the platform (<c>--platform</c>).</summary>
+	public CLanguageStandard CStandard { get; init; } = CLanguageStandard.C89;
 }
 
 public sealed record CBuildResult(bool Success, string? ExecutablePath, string Output)

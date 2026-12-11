@@ -114,7 +114,7 @@ public sealed class CEmitter : IEmitter
 		}
 		foreach (var compiler in target.Compilers.Distinct())
 		{
-			if (HostedPlatform.CanUseGarbageCollector(compiler, target.GarbageCollector, out string gcReason)) continue;
+			if (HostedPlatform.CanUseGarbageCollector(compiler, target.Platform, target.GarbageCollector, out string gcReason)) continue;
 			context.Diagnostics.Error(gcReason);
 			result.Success = false;
 			return result;
@@ -137,7 +137,8 @@ public sealed class CEmitter : IEmitter
 				ObjectDirectory = Path.Combine(context.OutputDirectory, "obj", toolchain.Name),
 				OutputDirectory = Path.Combine(context.OutputDirectory, "bin", toolchain.Name),
 				Configuration = request.Configuration,
-				Simd = HostedPlatform.IsHosted(compiler) ? SimdDescription.None : request.Simd
+				Simd = HostedPlatform.IsHosted(compiler) ? SimdDescription.None : request.Simd,
+				CStandard = request.CStandard
 			}.CopyFrom(request));
 
 			if (build.Success)
@@ -747,7 +748,8 @@ public sealed class CEmitter : IEmitter
 			ObjectDirectory = Path.Combine(context.OutputDirectory, "obj"),
 			OutputDirectory = Path.Combine(context.OutputDirectory, "bin"),
 			Configuration = target.Configuration,
-			Simd = context.Simd
+			Simd = context.Simd,
+			CStandard = target.Platform.CStandard
 		};
 
 		request.Sources.AddRange(files.Where(file => file.EndsWith(".c", StringComparison.Ordinal)).Order(StringComparer.Ordinal).Select(file => Path.Combine(sourceDirectory, file)));
@@ -756,8 +758,10 @@ public sealed class CEmitter : IEmitter
 		request.IncludeDirectories.AddRange(target.IncludeDirectories.Select(Path.GetFullPath));
 		request.Defines.AddRange(target.Defines);
 		request.Libraries.AddRange(target.Libraries);
-		if (!request.Defines.Contains(target.Platform.Define))
-			request.Defines.Add(target.Platform.Define);
+		foreach (string define in target.Platform.Defines)
+		{
+			if (!request.Defines.Contains(define)) request.Defines.Add(define);
+		}
 		string archDefine = target.Architecture switch
 		{
 			TargetArchitecture.X64 => "IL2X_TARGET_ARCH_X64",
