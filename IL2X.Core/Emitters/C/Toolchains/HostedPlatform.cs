@@ -466,6 +466,9 @@ public static class HostedPlatform
 				RedirectStandardOutput = true,
 				RedirectStandardError = true
 			};
+			// V8's optimizing wasm tier aborts with "Fatal process out of memory: Zone" on very large functions
+			// (Vectors' Vector512 tests are ~1.7 MB each); the baseline tier runs them.
+			if (compiler == CCompiler.Wasm) start.ArgumentList.Add("--liftoff-only");
 			start.ArgumentList.Add(builtPath);
 			foreach (string argument in arguments) start.ArgumentList.Add(argument);
 			return start;
