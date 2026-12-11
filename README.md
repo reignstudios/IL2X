@@ -2,15 +2,16 @@
 
 # IL2X
 Translates .NET IL to supported and unsuported .NET platforms and architectures. (Powered by Cecil)<br>
-NOTE: <a href="https://github.com/reignstudios/CS2X">CS2X</a> is a language subset for further performance, embedded or shader/compute targets
+NOTE: <a href="https://github.com/reignstudios/CS2X">CS2X</a> is a language subset for further performance and extended portability for embedded or shader/compute targets
 
 ## Goals
 This projects focus is on translating .NET IL for non-supported .NET targets & performance. Portibility is a big focus.
-* Native C performance
-* C89: modern, legacy and embedded platforms (x86, x64, MIPS, SPARK, RISC-V, PPC, 68k, AVR, etc)
+* Native performance, faster or as close as we can get
+* C89+: modern, legacy and embedded platforms (x86, x64, MIPS, SPARK, RISC-V, PPC, 68k, AVR, etc)
 * Retarget: Custom assembly targets (FPGA CPU, 16bit bytes, etc)
 * Custom Standard lib(s) for various targets.
 * Other lang targets: Java, JS, ActionScript, etc (portability or framework targeting)
+* PortableGC 1st party GC
 * Documentation
 
 ## Project libraries
@@ -31,6 +32,3 @@ NOTE: To clone repo you will need the <a href=https://git-lfs.github.com>Git Lar
 * Prerequisites
 	* VS 2026, Rider, Passenger, vscode, etc
 	* .NET 10
-
-## Is this project ready for general use?
-No still experimental.
