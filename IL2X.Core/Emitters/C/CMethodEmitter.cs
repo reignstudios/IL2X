@@ -976,12 +976,14 @@ internal sealed partial class CMethodEmitter
 	}
 
 	private string FrameVariable(IRProtectedRegion region) => ExceptionVariable("il2x_exception_frame", "frame" + Number(region.Id));
-	private string PendingVariable(IRProtectedRegion region) => ExceptionVariable("il2x_object*", "pending" + Number(region.Id));
-	private string ContinuationVariable(IRProtectedRegion region) => ExceptionVariable("int", "continuation" + Number(region.Id));
+	// The exception bookkeeping of handlers is volatile like the locals: a nested region can longjmp back into
+	// code that reads it, and try/catch on C always takes the safe form over the fast one.
+	private string PendingVariable(IRProtectedRegion region) => ExceptionVariable("il2x_object* volatile", "pending" + Number(region.Id));
+	private string ContinuationVariable(IRProtectedRegion region) => ExceptionVariable("int volatile", "continuation" + Number(region.Id));
 
 	private string CaughtVariable(IRHandler handler)
 	{
-		return ExceptionVariable("il2x_object*", "caught" + Number(handler.Region.Id) + "_" + Number(handler.Region.Handlers.IndexOf(handler)));
+		return ExceptionVariable("il2x_object* volatile", "caught" + Number(handler.Region.Id) + "_" + Number(handler.Region.Handlers.IndexOf(handler)));
 	}
 
 	/// <summary>Jump to the first block of a handler; the handler runs in the context its region is nested in.</summary>
