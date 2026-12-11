@@ -94,21 +94,6 @@
 #error "IL2X: no thread local storage known for this compiler, so programs that start threads are not supported"
 #endif
 
-/*
- * ---- 8 byte structs on PNaCl ----
- * PNaCl turns every volatile access into an atomic, which must be naturally aligned, and clang copies an 8 byte
- * struct as one 64 bit access. The compiler writes IL2X_PNACL_ALIGN8 after plain structs that are 8 bytes on
- * le32 with no 8 byte member (two ints, two references), and IL2X_PNACL_ALIGN8_CHECK(name) after them, which
- * stops the build if the compiler's le32 size was wrong. Both are empty everywhere else.
- */
-#if defined(__pnacl__)
-#define IL2X_PNACL_ALIGN8 __attribute__((aligned(8)))
-#define IL2X_PNACL_ALIGN8_CHECK(name) typedef char name##__il2x_pnacl_size_check[sizeof(struct name) == 8 ? 1 : -1];
-#else
-#define IL2X_PNACL_ALIGN8
-#define IL2X_PNACL_ALIGN8_CHECK(name)
-#endif
-
 /* ---- 8, 16 and 32 bit integers ---- */
 typedef signed char il2x_i8;
 typedef unsigned char il2x_u8;

@@ -199,17 +199,6 @@ internal sealed class CTypeEmitter
 
 	// ---- struct ----
 
-	/// <summary>#pragma pack(push, N) for PNaCl only (see <see cref="CStructLayout.PnaclRestorePack"/>); nothing when N is 0.</summary>
-	private static void PnaclPackPush(StringBuilder output, int pack)
-	{
-		if (pack != 0) output.Append("#if defined(__pnacl__)\n#pragma pack(push, ").Append(pack).Append(")\n#endif\n");
-	}
-
-	private static void PnaclPackPop(StringBuilder output, int pack)
-	{
-		if (pack != 0) output.Append("#if defined(__pnacl__)\n#pragma pack(pop)\n#endif\n");
-	}
-
 	private void EmitStruct(ResolvedType type, string name, CUnit unit, StringBuilder output)
 	{
 		if (type.Kind == ResolvedTypeKind.Class && type.HasExplicitLayout)
@@ -226,8 +215,6 @@ internal sealed class CTypeEmitter
 		}
 
 		output.Append("/* ").Append(Comment(type.FullName)).Append(" */\n");
-		int pnaclPack = CStructLayout.PnaclRestorePack(type);
-		PnaclPackPush(output, pnaclPack);
 		output.Append("struct ").Append(name).Append("\n{\n");
 
 		bool empty = true;
@@ -256,14 +243,7 @@ internal sealed class CTypeEmitter
 
 		// C has no empty structs
 		if (empty) output.Append("\til2x_u8 il2x_empty;\n");
-		if (CStructLayout.IsPnaclAlign8(type))
-		{
-			output.Append("} IL2X_PNACL_ALIGN8;\n");
-			output.Append("IL2X_PNACL_ALIGN8_CHECK(").Append(name).Append(")\n");
-			return;
-		}
 		output.Append("};\n");
-		PnaclPackPop(output, pnaclPack);
 	}
 
 	/// <summary>The longest string literal every C89 compiler has to accept (translation limits of the standard).</summary>
@@ -322,18 +302,12 @@ internal sealed class CTypeEmitter
 		foreach (var member in layout.Members)
 		{
 			if (member.Wrapper == null) continue;
-			// an IL2X_PNACL_ALIGN8 field keeps its declared offset on PNaCl when the wrapper is packed to its .NET alignment
-			int wrapperPack = !member.Packed && CStructLayout.IsPnaclAlign8(member.Field.FieldType) ? CStructLayout.NetLe32Alignment(member.Field.FieldType) : 0;
 			if (member.Packed) output.Append("#pragma pack(push, 1)\n");
-			PnaclPackPush(output, wrapperPack);
 			output.Append("struct ").Append(name).Append("__").Append(member.Wrapper).Append(" { il2x_u8 ").Append(CStructLayout.Padding).Append('[')
 				.Append(member.Offset).Append("]; ").Append(Declaration(member.Field).TrimEnd('\n')).Append(" };\n");
-			PnaclPackPop(output, wrapperPack);
 			if (member.Packed) output.Append("#pragma pack(pop)\n");
 		}
 
-		int pnaclPack = CStructLayout.PnaclRestorePack(type);
-		PnaclPackPush(output, pnaclPack);
 		output.Append("struct ").Append(name).Append("\n{\n\tunion\n\t{\n");
 		if (layout.ExplicitSize != 0) output.Append("\t\til2x_u8 ").Append(CStructLayout.Size).Append('[').Append(layout.ExplicitSize).Append("];\n");
 
@@ -358,7 +332,6 @@ internal sealed class CTypeEmitter
 		}
 		if (layout.Members.Count == 0 && layout.ExplicitSize == 0) output.Append("\t\til2x_u8 il2x_empty;\n");
 		output.Append("\t} ").Append(CStructLayout.Union).Append(";\n};\n");
-		PnaclPackPop(output, pnaclPack);
 	}
 
 	// ---- runtime type description ----

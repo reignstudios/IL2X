@@ -5,7 +5,7 @@ using System.Runtime.InteropServices;
 /// <summary>
 /// Sequential structs laid over a byte buffer: a two-int struct nested after an int field, next to the
 /// explicit-offset and Pack = 4 forms of the same fields. The printed sizes, offsets and values are the ones
-/// .NET gives (PNaCl has its own expectation: 8-byte plain structs are 8-aligned there, see DOCS.md).
+/// .NET gives, on every target.
 /// The exit code only counts inconsistencies: every size API must agree with the others and with the bytes
 /// one element really takes in the buffer.
 /// </summary>
@@ -58,7 +58,7 @@ internal static unsafe class Program
 	[MethodImpl(MethodImplOptions.NoInlining)]
 	private static Pair MakePair(int a) => new Pair { A = a, B = a + 1 };
 
-	/// <summary>Locals written inside a try (volatile in C, atomics on PNaCl): whole, nested and single-field copies.</summary>
+	/// <summary>Struct locals written inside a try (try-locals in C): whole, nested and single-field copies.</summary>
 	[MethodImpl(MethodImplOptions.NoInlining)]
 	private static long TryLocals(int seed)
 	{
@@ -161,7 +161,7 @@ internal static unsafe class Program
 
 		Show("try locals", TryLocals(100));
 
-		// Pack = 1 fields at odd addresses, through a pointer into a byte buffer (never a try local: see DOCS.md)
+		// Pack = 1 fields at odd addresses, through a pointer into a byte buffer
 		byte* raw = stackalloc byte[48];
 		for (int i = 0; i != 48; ++i) raw[i] = (byte)(i + 1);
 		Packet* packet = (Packet*)(raw + 1);
