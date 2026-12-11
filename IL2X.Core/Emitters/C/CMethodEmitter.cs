@@ -14,8 +14,11 @@ namespace IL2X.Core.Emitters.C;
 ///    explicitly wherever they are stored or passed as another type
 ///  - integer arithmetic is done on unsigned types so overflow wraps instead of being undefined
 ///  - blocks become labels and terminators become gotos (jump points)
-///  - protected regions use setjmp/longjmp frames; locals that are written inside one are declared volatile so
-///    they keep their value when an exception unwinds to a handler
+///  - protected regions use setjmp/longjmp frames; scalar and reference locals that are written inside one are
+///    declared volatile so they keep their value when an exception unwinds to a handler. Struct locals and
+///    parameters that would need it live in one per-method struct (il2x_tl) instead, whose address every
+///    exception frame of the method holds: escaped memory stays current across calls and setjmp without
+///    volatile struct copies, which PNaCl and Emscripten reject and which lose the qualifier when passed by ref.
 /// </summary>
 internal sealed partial class CMethodEmitter
 {
@@ -28,6 +31,9 @@ internal sealed partial class CMethodEmitter
 	private readonly Dictionary<IRVariable, string> variableNames = [];
 	private readonly HashSet<IRVariable> usedVariables = [];
 	private readonly HashSet<IRVariable> volatileVariables = [];
+	/// <summary>Struct parameters and locals that a handler can observe; they are members of <see cref="TryLocals"/>.</summary>
+	private readonly List<IRVariable> tryLocals = [];
+	private const string TryLocals = "il2x_tl";
 	private readonly HashSet<IRHandler> handlersUsingException = [];
 	private readonly HashSet<IRBlock> referencedBlocks = [];
 	private readonly List<string> exceptionVariables = [];
@@ -218,9 +224,8 @@ internal sealed partial class CMethodEmitter
 		if (count != 0) output.Append("\tvoid* il2x_gc_slots[").Append(count).Append("];\n");
 		foreach (var root in gcTypedStructRoots)
 		{
-			output.Append('\t').Append(names.CType(root.Variable.Type));
-			if (volatileVariables.Contains(root.Variable)) output.Append(" volatile");
-			output.Append(' ').Append(root.StorageName).Append(";\n");
+			if (!tryLocals.Contains(root.Variable))
+				output.Append('\t').Append(names.CType(root.Variable.Type)).Append(' ').Append(root.StorageName).Append(";\n");
 			// Types with runtime metadata are scanned through their il2x_type map instead.
 			if (root.Variable.Type.RequiresRuntimeType || root.OffsetExpressions.Count == 0) continue;
 			output.Append("\tconst il2x_u32 ").Append(root.StorageName).Append("_offs[").Append(root.OffsetExpressions.Count).Append("] = { ");
@@ -236,11 +241,14 @@ internal sealed partial class CMethodEmitter
 
 		if (count != 0) zeroing.Append("\tmemset(il2x_gc_slots, 0, sizeof(il2x_gc_slots));\n");
 		foreach (var root in gcTypedStructRoots)
-			zeroing.Append("\tmemset((void*)&").Append(root.StorageName).Append(", 0, sizeof(").Append(root.StorageName).Append("));\n");
+		{
+			string storage = Variable(root.Variable);
+			zeroing.Append("\tmemset((void*)&").Append(storage).Append(", 0, sizeof(").Append(storage).Append("));\n");
+		}
 		for (int i = 0; i != gcTypedStructRoots.Count; ++i)
 		{
 			var root = gcTypedStructRoots[i];
-			zeroing.Append("\til2x_gc_typed[").Append(i).Append("].address = (void*)&").Append(root.StorageName).Append(";\n");
+			zeroing.Append("\til2x_gc_typed[").Append(i).Append("].address = (void*)&").Append(Variable(root.Variable)).Append(";\n");
 			if (root.Variable.Type.RequiresRuntimeType)
 			{
 				zeroing.Append("\til2x_gc_typed[").Append(i).Append("].type = &").Append(names.TypeInfo(root.Variable.Type)).Append(";\n");
@@ -291,8 +299,8 @@ internal sealed partial class CMethodEmitter
 			// Frame-backed parameters move into their slot cell / typed root storage on entry.
 			if (gcFrameBacked.Contains(parameter) && gcRootSlots.TryGetValue(parameter, out int slot))
 				EmitGcSlotWrite(output, slot, variableNames[parameter]);
-			else if (gcStructStorageNames.TryGetValue(parameter, out string? storage))
-				output.Append('\t').Append(storage).Append(" = ").Append(variableNames[parameter]).Append(";\n");
+			else if (gcStructStorageNames.ContainsKey(parameter))
+				output.Append('\t').Append(Variable(parameter)).Append(" = ").Append(variableNames[parameter]).Append(";\n");
 			else if (gcRootSlots.ContainsKey(parameter) || gcStructLeaves.ContainsKey(parameter))
 				EmitGcPublishVariable(output, parameter);
 		}
@@ -460,7 +468,15 @@ internal sealed partial class CMethodEmitter
 		{
 			if (variable.IsAddressTaken) volatileVariables.Add(variable);
 		}
+		foreach (var variable in body.Parameters.Concat(body.Locals))
+		{
+			if (variable.Type.Kind == ResolvedTypeKind.Struct && volatileVariables.Remove(variable)) tryLocals.Add(variable);
+		}
 	}
+
+	/// <summary>The member of <see cref="TryLocals"/> that holds a struct variable.</summary>
+	private string TryLocalMember(IRVariable variable) =>
+		portableGcShadow && gcStructStorageNames.TryGetValue(variable, out string? storage) ? storage : variableNames[variable];
 
 	private string Variable(IRVariable variable)
 	{
@@ -470,6 +486,7 @@ internal sealed partial class CMethodEmitter
 			string volatileQualifier = volatileVariables.Contains(variable) ? " volatile" : "";
 			return "(*(" + names.CType(variable.Type) + volatileQualifier + "*)&il2x_gc_slots[" + slot + "])";
 		}
+		if (tryLocals.Contains(variable)) return TryLocals + "." + TryLocalMember(variable);
 		if (portableGcShadow && gcStructStorageNames.TryGetValue(variable, out string? storage)) return storage;
 		return variableNames[variable];
 	}
@@ -494,9 +511,26 @@ internal sealed partial class CMethodEmitter
 	{
 		bool zeroLocals = body.InitLocals && !state.Program.Optimization.DisableStackNulling;
 
+		if (tryLocals.Count != 0)
+		{
+			// Zeroed whole: the members that are locals follow InitLocals, and the conservative scan and the
+			// typed roots never see stale words. Parameters are copied in, except those that already move into
+			// their typed root storage (EmitGcParameterRoots).
+			output.Append("\tstruct\n\t{\n");
+			foreach (var variable in tryLocals)
+				output.Append("\t\t").Append(names.CType(variable.Type)).Append(' ').Append(TryLocalMember(variable)).Append(";\n");
+			output.Append("\t} ").Append(TryLocals).Append(";\n");
+			zeroing.Append("\tmemset((void*)&").Append(TryLocals).Append(", 0, sizeof(").Append(TryLocals).Append("));\n");
+			foreach (var variable in tryLocals)
+			{
+				if (variable.Kind != IRVariableKind.Parameter || (portableGcShadow && gcStructStorageNames.ContainsKey(variable))) continue;
+				zeroing.Append('\t').Append(Variable(variable)).Append(" = ").Append(variableNames[variable]).Append(";\n");
+			}
+		}
+
 		foreach (var variable in body.Locals.Concat(body.Temps).Concat(body.StackSlots))
 		{
-			if (!usedVariables.Contains(variable) || gcFrameBacked.Contains(variable) || gcStructStorageNames.ContainsKey(variable)) continue;
+			if (!usedVariables.Contains(variable) || gcFrameBacked.Contains(variable) || gcStructStorageNames.ContainsKey(variable) || tryLocals.Contains(variable)) continue;
 
 			output.Append('\t').Append(names.CType(variable.Type));
 			if (volatileVariables.Contains(variable)) output.Append(" volatile");
@@ -1030,6 +1064,11 @@ internal sealed partial class CMethodEmitter
 		code.Append("\t\tdefault:\n\t\t\t").Append(rethrow).Append(";\n\t}\n");
 	}
 
+	private void EmitTryLocalsEscape(StringBuilder code, string frame)
+	{
+		if (tryLocals.Count != 0) Line(code, frame + ".locals = (void*)&" + TryLocals);
+	}
+
 	/// <summary>
 	/// Code that enters a protected region: it pushes the frame and marks the point exceptions unwind to.
 	/// When an exception arrives the frame has already been popped; the code after setjmp picks the handler.
@@ -1044,6 +1083,7 @@ internal sealed partial class CMethodEmitter
 		string start = Label(new JumpTarget(region.TryEntry, inner));
 
 		code.Append("try_").Append(Number(region.Id)).Append(":\n");
+		EmitTryLocalsEscape(code, frame);
 		Line(code, "IL2X_EXCEPTION_FRAME_PUSH(" + frame + ")");
 		Line(code, "if (setjmp(" + frame + ".context) == 0) goto " + start);
 
@@ -1063,6 +1103,7 @@ internal sealed partial class CMethodEmitter
 					string caught = CaughtVariable(handler);
 					string filterFrame = FilterFrameVariable(handler);
 					Line(code, caught + " = " + exception);
+					EmitTryLocalsEscape(code, filterFrame);
 					Line(code, "IL2X_EXCEPTION_FRAME_PUSH(" + filterFrame + ")");
 					Line(code, "if (setjmp(" + filterFrame + ".context) == 0) goto " + Label(FindTarget(region.TryEntry, handler.Filter)));
 					code.Append(FilterEndLabel(handler)).Append(":\n");
@@ -1677,7 +1718,9 @@ internal sealed partial class CMethodEmitter
 		// Direct &local: write the variable itself (already volatile when FindVolatileVariables marked it).
 		if (address is IRVariableAddress variable && variable.Variable.Type == type) return Variable(variable.Variable);
 
-		if (body.Regions.Count == 0) return Dereference(address, type);
+		// Struct locals a handler can observe are try-locals (escaped memory, not volatile); a volatile struct
+		// store would only reintroduce the volatile struct copies that PNaCl and Emscripten reject.
+		if (body.Regions.Count == 0 || type.Kind == ResolvedTypeKind.Struct) return Dereference(address, type);
 
 		string pointerType = "volatile " + names.CType(type) + "*";
 		string? throughInteger = AddressThroughInteger(address);

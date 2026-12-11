@@ -188,6 +188,10 @@ typedef struct il2x_exception_frame
 	struct il2x_exception_frame* previous;
 	jmp_buf context;
 	void* gc_shadow; /* PortableGC shadow-stack top at setjmp; other backends leave 0 */
+	/* The method's try-locals struct (its struct locals and parameters that a handler can observe), or unset.
+	   Publishing its address through the frame chain makes that memory escaped: the compiler has to store
+	   current values before every call and reload them after setjmp returns, without volatile. */
+	void* locals;
 } il2x_exception_frame;
 
 /* Every thread has its own chain of frames. */
