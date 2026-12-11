@@ -114,7 +114,7 @@ public sealed class CEmitter : IEmitter
 		}
 		foreach (var compiler in target.Compilers.Distinct())
 		{
-			if (HostedPlatform.CanUseGarbageCollector(compiler, target.Platform, target.GarbageCollector, out string gcReason)) continue;
+			if (HostedPlatform.CanUseGarbageCollector(compiler, target.GarbageCollector, out string gcReason)) continue;
 			context.Diagnostics.Error(gcReason);
 			result.Success = false;
 			return result;

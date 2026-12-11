@@ -48,23 +48,22 @@ Targets are emitted one after another. Options that follow a `--target` apply to
 |--------|--------|---------|---------|
 | `--target` | `c` | `c` when no target is given | Start a new emit target (backend). |
 | `--target-output` | directory | the target name | Output subdirectory under `--output` for this target. |
-| `--platform` | `win-11`, `win-10`, `win-7`, `classic_mac-os9`, `linux`, `macos` | inferred from the host OS (Windows 11 build ≥22000 → `win-11`, else `win-10` / `win-7`; macOS → `macos`; Linux → `linux`) | OS / API floor for every emitter. Orthogonal to `--target` (emit backend), `--compiler`, and `--arch`. See **What `--platform` decides** below. |
+| `--platform` | `win-11`, `win-10`, `win-7`, `linux`, `macos` | inferred from the host OS (Windows 11 build ≥22000 → `win-11`, else `win-10` / `win-7`; macOS → `macos`; Linux → `linux`) | OS / API floor for every emitter. Orthogonal to `--target` (emit backend), `--compiler`, and `--arch`. See **What `--platform` decides** below. |
 
 **What `--platform` decides (C target, desktop compilers).** Every platform-dependent choice hangs off this option; none of them is a separate option.
 
-| Platform | `IL2X_PLATFORM_*` | Windows API floor (`_WIN32_WINNT`, `WINVER`) | C standard | Boehm GC allowed |
-|----------|-------------------|----------------------------------------------|------------|------------------|
-| `win-11` | `IL2X_PLATFORM_WIN_11` | `0x0A00` (Windows 11 has no value of its own) | C89 | yes |
-| `win-10` | `IL2X_PLATFORM_WIN_10` | `0x0A00` | C89 | yes |
-| `win-7` | `IL2X_PLATFORM_WIN_7` | `0x0601` | C89 | yes |
-| `linux` | `IL2X_PLATFORM_LINUX` | — | C89 | yes |
-| `macos` | `IL2X_PLATFORM_MACOS` | — | C89 | yes |
-| `classic_mac-os9` | `IL2X_PLATFORM_CLASSIC_MAC_OS9` | — | C89 | no (PortableGC or `none`) |
+| Platform | `IL2X_PLATFORM_*` | Windows API floor (`_WIN32_WINNT`, `WINVER`) | C standard |
+|----------|-------------------|----------------------------------------------|------------|
+| `win-11` | `IL2X_PLATFORM_WIN_11` | `0x0A00` (Windows 11 has no value of its own) | C89 |
+| `win-10` | `IL2X_PLATFORM_WIN_10` | `0x0A00` | C89 |
+| `win-7` | `IL2X_PLATFORM_WIN_7` | `0x0601` | C89 |
+| `linux` | `IL2X_PLATFORM_LINUX` | — | C89 |
+| `macos` | `IL2X_PLATFORM_MACOS` | — | C89 |
 
 - The defines reach the generated code, the runtime and generated IDE projects (third-party Boehm sources keep their own defines). The Windows API floor makes the Windows SDK headers hide anything newer than that version, so the runtime cannot call it by accident; newer functions (such as `IsWow64Process2`) are looked up at run time.
 - The C standard is C89 on every platform today (clang/gcc `-std=c89 -pedantic`, MSVC `/TC`). A platform that needs C99 gets it in this table, not through an option.
 - Hosted compilers (`wasm`, `asmjs`, `nacl`, `pnacl`) imply their own platform; `--platform` does not change them.
-- The desktop compilers build for the OS of this machine. A `--platform` of another OS is not yet checked against it (open question).
+- The desktop compilers build for the OS of this machine. A `--platform` of another OS is not checked against it.
 
 ### C target options
 
@@ -74,7 +73,7 @@ Targets are emitted one after another. Options that follow a `--target` apply to
 | `--no-build` | flag | off | Only generate C; do not invoke a C toolchain. |
 | `--simd` | see below | `baseline` | SIMD permutations; each is a complete output. |
 | `--arch` | `x64` (`amd64`, `x86-64`, `x86_64`), `x86` (`i386`, `i686`, `win32`), `arm64` (`aarch64`), `arm` (`arm32`) | this machine | CPU family of the output. Without `--compiler`, other architectures are generated but not built. **Currently** naming a desktop compiler (`msvc`, `clang`, `gcc`) with a non-host `--arch` fails publish (exit 1, "The desktop C compilers are only driven for the architecture of this machine"); see **Native architecture** below. |
-| `--gc` | `portable` (`portablegc`), `boehm`, `none` | `portable` | Garbage collector. **Boehm** is allow-listed only for PC platforms **Windows, macOS, and Linux**; `--gc boehm` on wasm, asm.js, NaCl, PNaCl, a non-PC `--platform` (`classic_mac-os9`), or any other C target fails at compile time naming that list. Hosted targets use PortableGC (or `none`). |
+| `--gc` | `portable` (`portablegc`), `boehm`, `none` | `portable` | Garbage collector. **Boehm** is allow-listed only for PC platforms **Windows, macOS, and Linux**; `--gc boehm` on wasm, asm.js, NaCl, PNaCl, or any other C target fails at compile time naming that list. Hosted targets use PortableGC (or `none`). |
 | `--gc-stress` | flag | off | PortableGC: collect on every managed allocation (`IL2X_GC_STRESS`). |
 | `--gc-unsafe-per-thread` | flag | off | PortableGC: per-thread heaps without a global STW (unsafe). |
 | `--configuration` | `debug`, `release` | `release` | Build configuration. |
@@ -105,7 +104,7 @@ IL2X: app is x86 but OS native architecture is x64; native architecture required
 | macOS | `uname` machine, corrected to `arm64` when `sysctl.proc_translated` is 1 (Rosetta) | not yet built or run on macOS |
 | other / hosted | no check; hosted guests (wasm, asm.js, NaCl, PNaCl) define `IL2X_SKIP_NATIVE_ARCH_CHECK` | — |
 
-Unknown native machines count as a mismatch. Compiling for another architecture is meant to be never blocked; today it is only allowed without `--compiler` (generate only), because publish rejects a non-host `--arch` with a desktop compiler (open question). The test harness skips **running** cells whose compiled arch is not the host's.
+Unknown native machines count as a mismatch. Compiling for another architecture is meant to be never blocked; today it is only allowed without `--compiler` (generate only), because publish rejects a non-host `--arch` with a desktop compiler. The test harness skips **running** cells whose compiled arch is not the host's.
 
 The conservative scan reads `[saved SP, stack end)` for each thread. The stack end comes from the platform at thread attach: Windows `VirtualQuery`, macOS `pthread_get_stackaddr_np`, Linux `pthread_getattr_np`, NaCl `pthread_get_stack_end_np` (main thread only; NaCl reuses freed thread stack blocks, so started threads use a marker in their entry frame, checked against the API end), Emscripten `emscripten_stack_get_base`. A failed call aborts with its name; there is no guessed window. A platform not on this list fails to compile (`#error`) in `il2x_gc_portable.c` until a stack-end method is added. Under `--gc-stress`, each thread also checks that its stack end is above its entry frame and no more than 4MiB above it.
 

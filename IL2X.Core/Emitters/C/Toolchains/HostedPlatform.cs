@@ -104,23 +104,6 @@ public static class HostedPlatform
 		return true;
 	}
 
-	/// <summary>
-	/// Like <see cref="CanUseGarbageCollector(CCompiler, CGarbageCollector, out string)"/> for a desktop compiler
-	/// whose OS comes from <c>--platform</c>: Boehm also needs a PC platform (<see cref="PlatformDescription.IsPc"/>).
-	/// Hosted compilers imply their own platform, so for them only the compiler counts.
-	/// </summary>
-	public static bool CanUseGarbageCollector(CCompiler compiler, PlatformDescription platform, CGarbageCollector gc, out string reason)
-	{
-		if (!CanUseGarbageCollector(compiler, gc, out reason)) return false;
-		if (gc == CGarbageCollector.Boehm && !IsHosted(compiler) && !platform.IsPc)
-		{
-			reason = "Boehm GC is only supported on " + BoehmAllowedPlatformsText
-				+ "; not for --platform " + platform.Id + ". Use --gc portable or --gc none.";
-			return false;
-		}
-		return true;
-	}
-
 	static string CompilerLabel(CCompiler compiler) => compiler switch
 	{
 		CCompiler.Wasm => "wasm",

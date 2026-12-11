@@ -10,15 +10,14 @@ public enum CLanguageStandard
 /// <summary>
 /// OS / API floor for an emit target (<c>--platform</c>). Orthogonal to the emit backend (<c>--target</c>),
 /// the C toolchain (<c>--compiler</c>), and the CPU family (<c>--arch</c>). Every platform-dependent choice of
-/// the desktop C path is made here: the C standard, the OS API floor macros and whether Boehm GC is allowed.
+/// the desktop C path is made here: the C standard and the OS API floor macros.
 /// </summary>
 public sealed class PlatformDescription : IEquatable<PlatformDescription>
 {
-	private PlatformDescription(string id, string defineSuffix, bool isPc, string? windowsVersion)
+	private PlatformDescription(string id, string defineSuffix, string? windowsVersion)
 	{
 		Id = id;
 		DefineSuffix = defineSuffix;
-		IsPc = isPc;
 		WindowsVersion = windowsVersion;
 	}
 
@@ -30,9 +29,6 @@ public sealed class PlatformDescription : IEquatable<PlatformDescription>
 
 	/// <summary>Preprocessor symbol of the platform, e.g. <c>IL2X_PLATFORM_WIN_11</c>.</summary>
 	public string Define => "IL2X_PLATFORM_" + DefineSuffix;
-
-	/// <summary>Windows, macOS or Linux: the platforms where Boehm GC may be used.</summary>
-	public bool IsPc { get; }
 
 	/// <summary>
 	/// The Windows API floor (<c>_WIN32_WINNT</c> / <c>WINVER</c>) of a Windows platform, null elsewhere. Windows 11
@@ -60,17 +56,16 @@ public sealed class PlatformDescription : IEquatable<PlatformDescription>
 		}
 	}
 
-	public static PlatformDescription Win11 { get; } = new("win-11", "WIN_11", isPc: true, windowsVersion: "0x0A00");
-	public static PlatformDescription Win10 { get; } = new("win-10", "WIN_10", isPc: true, windowsVersion: "0x0A00");
-	public static PlatformDescription Win7 { get; } = new("win-7", "WIN_7", isPc: true, windowsVersion: "0x0601");
-	public static PlatformDescription ClassicMacOs9 { get; } = new("classic_mac-os9", "CLASSIC_MAC_OS9", isPc: false, windowsVersion: null);
-	public static PlatformDescription Linux { get; } = new("linux", "LINUX", isPc: true, windowsVersion: null);
-	public static PlatformDescription MacOs { get; } = new("macos", "MACOS", isPc: true, windowsVersion: null);
+	public static PlatformDescription Win11 { get; } = new("win-11", "WIN_11", windowsVersion: "0x0A00");
+	public static PlatformDescription Win10 { get; } = new("win-10", "WIN_10", windowsVersion: "0x0A00");
+	public static PlatformDescription Win7 { get; } = new("win-7", "WIN_7", windowsVersion: "0x0601");
+	public static PlatformDescription Linux { get; } = new("linux", "LINUX", windowsVersion: null);
+	public static PlatformDescription MacOs { get; } = new("macos", "MACOS", windowsVersion: null);
 
 	/// <summary>Known platforms accepted by <c>--platform</c> today.</summary>
 	public static IReadOnlyList<PlatformDescription> All { get; } =
 	[
-		Win11, Win10, Win7, ClassicMacOs9, Linux, MacOs
+		Win11, Win10, Win7, Linux, MacOs
 	];
 
 	/// <summary>
@@ -104,10 +99,8 @@ public sealed class PlatformDescription : IEquatable<PlatformDescription>
 			if (platform.Id.Equals(key, StringComparison.OrdinalIgnoreCase)) return platform;
 			if (platform.Id.Replace('_', '-').Equals(key, StringComparison.OrdinalIgnoreCase)) return platform;
 		}
-		// Accept classic_mac_os9 / classic-mac-os9 spellings.
-		if (key is "classic-mac-os9" or "classicmacos9" or "macos9" or "mac-os9") return ClassicMacOs9;
 		throw new FormatException(
-			$"Unknown platform '{value}' (expected win-11, win-10, win-7, classic_mac-os9, linux, or macos)");
+			$"Unknown platform '{value}' (expected win-11, win-10, win-7, linux, or macos)");
 	}
 
 	public bool Equals(PlatformDescription? other) => other != null && Id == other.Id;

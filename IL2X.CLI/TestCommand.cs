@@ -36,7 +36,7 @@ internal static class TestCommand
 		  --gc <list>              Garbage collectors to test: portable, boehm, none
 		                           (default: portable). Boehm only on Windows, macOS, and Linux.
 		  --gc-stress              PortableGC: collect on every managed allocation (compile-time).
-		  --platform <name>        OS / API floor: win-11, win-10, win-7, classic_mac-os9, linux, macos
+		  --platform <name>        OS / API floor: win-11, win-10, win-7, linux, macos
 		                           (default: inferred from the host OS). Same meaning as publish --platform.
 		  --layout <list>          Output layouts to test: types, single (default: types).
 		  --simd <list>            SIMD permutations to test, see 'help publish' (default: baseline). Permutations
