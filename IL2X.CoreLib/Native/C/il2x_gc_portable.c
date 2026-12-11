@@ -562,7 +562,9 @@ static void il2x_gc_diag_capture_frames(void** frames, unsigned* count, unsigned
 #else
 	(void)skip;
 #endif
-#if defined(IL2X_GNU_EXTENSIONS)
+#if defined(__pnacl__)
+	/* PNaCl ABI verification rejects llvm.returnaddress: no caller frame in stress reports. */
+#elif defined(IL2X_GNU_EXTENSIONS)
 	if (captured == 0 && max_frames != 0)
 	{
 		frames[0] = __builtin_return_address(0);
