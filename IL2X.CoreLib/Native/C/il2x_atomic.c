@@ -2,7 +2,8 @@
  * IL2X atomic operations. C89 has none, so every compiler needs its own spelling:
  *
  *   GCC 4.7 and later, Clang   the __atomic builtins
- *   older GCC                  the __sync builtins
+ *   older GCC, PNaCl           the __sync builtins (pnacl-clang rejects __atomic_add_fetch:
+ *                              "cannot compile this atomic library call yet")
  *   Visual C++                 the _Interlocked intrinsics
  *   anything else              plain operations, which is correct as long as the program has one thread.
  *                              Programs that start threads (IL2X_THREADS) do not compile until the
@@ -17,7 +18,7 @@
 #include "il2x_atomic.h"
 #include "il2x_gc.h"
 
-#if defined(IL2X_GNU_EXTENSIONS) && (defined(__clang__) || __GNUC__ > 4 || (__GNUC__ == 4 && __GNUC_MINOR__ >= 7))
+#if defined(IL2X_GNU_EXTENSIONS) && !defined(__pnacl__) && (defined(__clang__) || __GNUC__ > 4 || (__GNUC__ == 4 && __GNUC_MINOR__ >= 7))
 
 il2x_i32 il2x_atomic_add_i32(il2x_i32* location, il2x_i32 value)
 {
