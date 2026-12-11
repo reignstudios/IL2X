@@ -162,7 +162,38 @@ Desktop compilers (`msvc`, `clang`, `gcc`) are discovered from PATH / Visual Stu
 - **Atomics:** pnacl-clang 3.7 rejects the `__atomic` builtins (`cannot compile this atomic library call yet`), so `il2x_atomic.c` uses its `__sync` block on `__pnacl__`. Threads stay supported.
 - **Stress reports:** PNaCl ABI verification rejects `llvm.returnaddress`, so `--gc-stress` reports record no caller frame on PNaCl.
 - **Translation:** IL2X translates the `.pexe` with `-arch x86-64` and runs it under the x86-64 `sel_ldr`. The x86-32, ARM and MIPS translations of the same `.pexe` are untested.
-- **Volatile structs (open):** PNaCl turns every volatile access into an atomic, which must be naturally aligned. Exception-handling locals of an 8-byte struct with 4-byte alignment (two 32-bit fields, e.g. `KeyValuePair<int,int>`, `CancellationTokenRegistration`) become a misaligned volatile 64-bit store and fail translation (`atomic load/store must be at least naturally aligned`). Programs with such locals do not build yet.
+- **8-byte structs are 8-aligned (layout differs from .NET):** see below.
+
+#### PNaCl: 8-byte struct alignment
+
+PNaCl turns every `volatile` access into an atomic, and atomics must be naturally aligned. IL2X declares locals that are written inside `try` regions `volatile` (exceptions use `setjmp`/`longjmp`), and clang copies an 8-byte struct as one 64-bit access. A struct of two 32-bit fields (`KeyValuePair<int,int>`, `CancellationTokenRegistration`, any `struct { int A; int B; }`) has 4-byte alignment, so that access is misaligned and the program fails to translate.
+
+So on PNaCl only, every **plain** struct (no `[StructLayout]` `Explicit`, `Pack` or `Size`) that is **exactly 8 bytes with no 8-byte member** gets 8-byte alignment (`IL2X_PNACL_ALIGN8`, empty on every other target). Its own size stays 8. A struct that **contains** one can change size and field offsets:
+
+```csharp
+struct Pair  { public int A; public int B; }           // 8 bytes everywhere
+struct Outer { public int X; public Pair P; public int Y; }
+// .NET and other targets: sizeof(Outer) == 16, P at offset 4, Y at 12
+// PNaCl:                  sizeof(Outer) == 24, P at offset 8, Y at 16
+```
+
+`sizeof(T)`, `Unsafe.SizeOf<T>()`, `Marshal.SizeOf<T>()`, `Marshal.SizeOf(Type)` and `Marshal.SizeOf(object)` all return the **real** C size (24 above). Array, `stackalloc` and `Span<T>` strides, and `MemoryMarshal.Cast` / `AsBytes` lengths, use the same size, so they stay consistent with each other. `Marshal.OffsetOf` is not implemented in IL2X.
+
+When parsing a byte buffer that was laid out by .NET rules (a file format, a network packet), do not overlay `Outer` on it on PNaCl. Either read each field by itself at its .NET offset (`*(int*)(p + 4)`, `BinaryPrimitives.ReadInt32LittleEndian`), or use a flat struct without nested 8-byte structs (`struct OuterFlat { int X; int PA; int PB; int Y; }`), or give `Outer` an explicit layout as below. Code can detect the difference with `sizeof(Outer) != 16`.
+
+`[StructLayout(LayoutKind.Explicit)]` with `[FieldOffset]`, and `[StructLayout(LayoutKind.Sequential, Pack = N)]`, are honored on PNaCl: a struct that declares either keeps its exact .NET size and offsets even when it nests such a struct. This is the way to get the .NET layout on every target:
+
+```csharp
+[StructLayout(LayoutKind.Explicit)]
+struct OuterExplicit { [FieldOffset(0)] public int X; [FieldOffset(4)] public Pair P; }
+[StructLayout(LayoutKind.Sequential, Pack = 4)]
+struct OuterPacked { public int X; public Pair P; }
+// every target, PNaCl included: sizeof == 12, P at offset 4
+```
+
+IL2X emits `#pragma pack(push, 4)` around these structs inside `#if defined(__pnacl__)` (the .NET alignment of the fields, capped by `Pack`), so the nested `Pair` keeps its 4-byte placement. A `volatile` copy of that nested `Pair` (the struct held in a local written inside a `try`) still builds and runs: under the pragma clang copies it as two aligned 32-bit accesses. `Tests/StructBufferLayout` checks all of this; its PNaCl expectation differs from .NET only in the plain `Outer` lines.
+
+**Under-aligned fields in `try` locals (build error).** A struct whose multi-byte field sits at an offset that is not a multiple of the field's size (`Pack = 1` or `2`, or a `[FieldOffset]` such as `[FieldOffset(2)] int`) fails to translate on PNaCl when it is held in a local written inside a `try`, `catch` or `finally`: `LLVM ERROR: atomic load/store must be at least naturally aligned`. This is always a build error, never wrong data. Whether a given method hits it depends on whether clang keeps the local in memory. Reading and writing the same structs through a pointer into a byte buffer works and matches .NET. Workaround: keep such a struct in a buffer or object and access it through a pointer, or copy it into a naturally laid-out struct before the `try`. IL2X.CoreLib declares no `Pack` and no `FieldOffset`.
 
 ### Other toolchain environment variables
 
