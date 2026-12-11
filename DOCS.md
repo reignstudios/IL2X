@@ -163,6 +163,10 @@ Desktop compilers (`msvc`, `clang`, `gcc`) are discovered from PATH / Visual Stu
 - **Stress reports:** PNaCl ABI verification rejects `llvm.returnaddress`, so `--gc-stress` reports record no caller frame on PNaCl.
 - **Translation:** IL2X translates the `.pexe` with `-arch x86-64` and runs it under the x86-64 `sel_ldr`. The x86-32, ARM and MIPS translations of the same `.pexe` are untested.
 
+### WASM under Node
+
+- **Large modules and `Fatal process out of memory: Zone`:** plain `node` can abort a large WASM build with `Fatal process out of memory: Zone` (exit code `0x80000003` on Windows) when V8's optimizing compiler tiers up a very large function. `Tests/Vectors` does this on Node 24: each `Vector512<T>` test method compiles to about 1.5–1.75 MB of wasm. Run such builds with `node --liftoff-only` (V8's baseline compiler only), which runs them correctly. `il2x test` passes `--liftoff-only` for every WASM test.
+
 ### Other toolchain environment variables
 
 | Variable | Meaning |
