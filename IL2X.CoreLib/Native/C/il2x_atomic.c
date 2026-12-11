@@ -18,6 +18,25 @@
 #include "il2x_atomic.h"
 #include "il2x_gc.h"
 
+/*
+ * WASM (and wasm2js) traps on i64/f64 atomic ops to addresses that are not 8-byte aligned.
+ * IL2X class/closure layouts on ILP32 often place Int64 at offset 4 (after the type pointer),
+ * and stack slots need not be 8-aligned either. Serialize unaligned 64-bit atomics with a lock.
+ */
+#if (defined(__EMSCRIPTEN__) || defined(__wasm__)) && defined(IL2X_THREADS)
+#include <pthread.h>
+#include <stdint.h>
+static pthread_mutex_t il2x_atomic_i64_unaligned_lock = PTHREAD_MUTEX_INITIALIZER;
+#define IL2X_ATOMIC_I64_UNALIGNED_LOCK() pthread_mutex_lock(&il2x_atomic_i64_unaligned_lock)
+#define IL2X_ATOMIC_I64_UNALIGNED_UNLOCK() pthread_mutex_unlock(&il2x_atomic_i64_unaligned_lock)
+#define IL2X_ATOMIC_I64_IS_ALIGNED(p) ((((uintptr_t)(const void*)(p)) & 7u) == 0u)
+#elif defined(__EMSCRIPTEN__) || defined(__wasm__)
+#include <stdint.h>
+#define IL2X_ATOMIC_I64_UNALIGNED_LOCK() ((void)0)
+#define IL2X_ATOMIC_I64_UNALIGNED_UNLOCK() ((void)0)
+#define IL2X_ATOMIC_I64_IS_ALIGNED(p) ((((uintptr_t)(const void*)(p)) & 7u) == 0u)
+#endif
+
 #if defined(IL2X_GNU_EXTENSIONS) && !defined(__pnacl__) && (defined(__clang__) || __GNUC__ > 4 || (__GNUC__ == 4 && __GNUC_MINOR__ >= 7))
 
 il2x_i32 il2x_atomic_add_i32(il2x_i32* location, il2x_i32 value)
@@ -27,6 +46,16 @@ il2x_i32 il2x_atomic_add_i32(il2x_i32* location, il2x_i32 value)
 
 il2x_i64 il2x_atomic_add_i64(il2x_i64* location, il2x_i64 value)
 {
+#if defined(IL2X_ATOMIC_I64_IS_ALIGNED)
+	if (!IL2X_ATOMIC_I64_IS_ALIGNED(location))
+	{
+		il2x_i64 result;
+		IL2X_ATOMIC_I64_UNALIGNED_LOCK();
+		result = (*location += value);
+		IL2X_ATOMIC_I64_UNALIGNED_UNLOCK();
+		return result;
+	}
+#endif
 	return __atomic_add_fetch(location, value, __ATOMIC_SEQ_CST);
 }
 
@@ -37,6 +66,17 @@ il2x_i32 il2x_atomic_exchange_i32(il2x_i32* location, il2x_i32 value)
 
 il2x_i64 il2x_atomic_exchange_i64(il2x_i64* location, il2x_i64 value)
 {
+#if defined(IL2X_ATOMIC_I64_IS_ALIGNED)
+	if (!IL2X_ATOMIC_I64_IS_ALIGNED(location))
+	{
+		il2x_i64 old;
+		IL2X_ATOMIC_I64_UNALIGNED_LOCK();
+		old = *location;
+		*location = value;
+		IL2X_ATOMIC_I64_UNALIGNED_UNLOCK();
+		return old;
+	}
+#endif
 	return __atomic_exchange_n(location, value, __ATOMIC_SEQ_CST);
 }
 
@@ -54,6 +94,17 @@ il2x_i32 il2x_atomic_compare_exchange_i32(il2x_i32* location, il2x_i32 value, il
 
 il2x_i64 il2x_atomic_compare_exchange_i64(il2x_i64* location, il2x_i64 value, il2x_i64 comparand)
 {
+#if defined(IL2X_ATOMIC_I64_IS_ALIGNED)
+	if (!IL2X_ATOMIC_I64_IS_ALIGNED(location))
+	{
+		il2x_i64 old;
+		IL2X_ATOMIC_I64_UNALIGNED_LOCK();
+		old = *location;
+		if (old == comparand) *location = value;
+		IL2X_ATOMIC_I64_UNALIGNED_UNLOCK();
+		return old;
+	}
+#endif
 	__atomic_compare_exchange_n(location, &comparand, value, 0, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST);
 	return comparand;
 }
@@ -336,6 +387,15 @@ il2x_f32 il2x_volatile_read_f32(il2x_f32* location)
 il2x_f64 il2x_volatile_read_f64(il2x_f64* location)
 {
 	il2x_f64 value;
+#if defined(IL2X_ATOMIC_I64_IS_ALIGNED)
+	if (!IL2X_ATOMIC_I64_IS_ALIGNED(location))
+	{
+		IL2X_ATOMIC_I64_UNALIGNED_LOCK();
+		value = *location;
+		IL2X_ATOMIC_I64_UNALIGNED_UNLOCK();
+		return value;
+	}
+#endif
 	__atomic_load(location, &value, __ATOMIC_ACQUIRE);
 	return value;
 }
@@ -347,6 +407,15 @@ void il2x_volatile_write_f32(il2x_f32* location, il2x_f32 value)
 
 void il2x_volatile_write_f64(il2x_f64* location, il2x_f64 value)
 {
+#if defined(IL2X_ATOMIC_I64_IS_ALIGNED)
+	if (!IL2X_ATOMIC_I64_IS_ALIGNED(location))
+	{
+		IL2X_ATOMIC_I64_UNALIGNED_LOCK();
+		*location = value;
+		IL2X_ATOMIC_I64_UNALIGNED_UNLOCK();
+		return;
+	}
+#endif
 	__atomic_store(location, &value, __ATOMIC_RELEASE);
 }
 

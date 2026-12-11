@@ -140,6 +140,13 @@ public static class HostedPlatform
 			reason = "LiveSlots requires shadow-stack Optimized live-slot clearing (skipped for Conservative / Baseline)";
 			return false;
 		}
+		// Hazard 2 (one-past-end as sole root) is conservative-scan only; shadow-stack platforms cannot pass it.
+		if (testName == "GcConservativeHazards" && gc == CGarbageCollector.Portable
+			&& portableGcRooting == PortableGcRootingMode.Optimized)
+		{
+			reason = "GcConservativeHazards requires conservative stack scan (skipped on shadow-stack platforms)";
+			return false;
+		}
 
 		if (!IsHosted(compiler)) return true;
 
