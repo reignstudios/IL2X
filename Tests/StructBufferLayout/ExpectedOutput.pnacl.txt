@@ -25,4 +25,15 @@ Pair at +4 B 185207048
 flat Outer.P.A 117835012
 flat Outer.Y 252579084
 try locals 994
+sizeof Packet 15
+Packet.Value offset 1
+Packet.Id offset 7
+Packet.Value 100992003
+Packet.Len 2055
+Packet.Id 1157159078456920585
+Packet written Value 287454020
+Packet written Id 72623859790382856
+Packet copied Value 100992003
+Packet copied Id 1157159078456920585
+Packet buffer hash 6144509632126511241
 failures 0

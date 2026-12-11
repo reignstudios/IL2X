@@ -44,6 +44,15 @@ internal static unsafe class Program
 		public long L;
 	}
 
+	[StructLayout(LayoutKind.Sequential, Pack = 1)]
+	private struct Packet
+	{
+		public byte Kind;
+		public int Value;
+		public short Len;
+		public long Id;
+	}
+
 	private static int Failures;
 
 	[MethodImpl(MethodImplOptions.NoInlining)]
@@ -151,6 +160,30 @@ internal static unsafe class Program
 		}
 
 		Show("try locals", TryLocals(100));
+
+		// Pack = 1 fields at odd addresses, through a pointer into a byte buffer (never a try local: see DOCS.md)
+		byte* raw = stackalloc byte[48];
+		for (int i = 0; i != 48; ++i) raw[i] = (byte)(i + 1);
+		Packet* packet = (Packet*)(raw + 1);
+		Show("sizeof Packet", sizeof(Packet));
+		Same("Packet stride", (byte*)&packet[1] - (byte*)&packet[0], sizeof(Packet));
+		Show("Packet.Value offset", (byte*)&packet->Value - (byte*)packet);
+		Show("Packet.Id offset", (byte*)&packet->Id - (byte*)packet);
+		Show("Packet.Value", packet->Value);
+		Show("Packet.Len", packet->Len);
+		Show("Packet.Id", packet->Id);
+		Packet saved = *packet;
+		packet->Value = 0x11223344;
+		packet->Len = 0x5566;
+		packet->Id = 0x0102030405060708L;
+		Show("Packet written Value", packet->Value);
+		Show("Packet written Id", packet->Id);
+		packet[1] = saved;
+		Show("Packet copied Value", packet[1].Value);
+		Show("Packet copied Id", packet[1].Id);
+		long hash = 0;
+		for (int i = 0; i != 48; ++i) hash = hash * 31 + raw[i];
+		Show("Packet buffer hash", hash);
 
 		Console.WriteLine("failures " + Failures);
 		return Failures;
