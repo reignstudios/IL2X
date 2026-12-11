@@ -15,8 +15,8 @@ namespace IL2X.Core.Emitters.C;
 ///  - integer arithmetic is done on unsigned types so overflow wraps instead of being undefined
 ///  - blocks become labels and terminators become gotos (jump points)
 ///  - protected regions use setjmp/longjmp frames; scalar and reference locals that are written inside one are
-///    declared volatile so they keep their value when an exception unwinds to a handler. Struct locals and
-///    parameters that would need it live in one per-method struct (il2x_tl) instead, whose address every
+///    declared volatile so they keep their value when an exception unwinds to a handler. All struct locals and
+///    parameters of such a method live in one per-method struct (il2x_tl) instead, whose address every
 ///    exception frame of the method holds: escaped memory stays current across calls and setjmp without
 ///    volatile struct copies, which PNaCl and Emscripten reject and which lose the qualifier when passed by ref.
 /// </summary>
@@ -31,7 +31,7 @@ internal sealed partial class CMethodEmitter
 	private readonly Dictionary<IRVariable, string> variableNames = [];
 	private readonly HashSet<IRVariable> usedVariables = [];
 	private readonly HashSet<IRVariable> volatileVariables = [];
-	/// <summary>Struct parameters and locals that a handler can observe; they are members of <see cref="TryLocals"/>.</summary>
+	/// <summary>All struct parameters and locals of a method with protected regions; they are members of <see cref="TryLocals"/>.</summary>
 	private readonly List<IRVariable> tryLocals = [];
 	private const string TryLocals = "il2x_tl";
 	private readonly HashSet<IRHandler> handlersUsingException = [];
@@ -468,9 +468,13 @@ internal sealed partial class CMethodEmitter
 		{
 			if (variable.IsAddressTaken) volatileVariables.Add(variable);
 		}
+		// Every struct parameter and local of a method with a protected region, without the written-in-region
+		// analysis: one safe form for all compilers.
 		foreach (var variable in body.Parameters.Concat(body.Locals))
 		{
-			if (variable.Type.Kind == ResolvedTypeKind.Struct && volatileVariables.Remove(variable)) tryLocals.Add(variable);
+			if (variable.Type.Kind != ResolvedTypeKind.Struct) continue;
+			volatileVariables.Remove(variable);
+			tryLocals.Add(variable);
 		}
 	}
 
