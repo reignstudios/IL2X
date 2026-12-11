@@ -156,6 +156,14 @@ Desktop compilers (`msvc`, `clang`, `gcc`) are discovered from PATH / Visual Stu
 | `IL2X_WASM_BROWSER` | `wasm` | Truthy: prefer browser/`emrun` paths where applicable. |
 | `IL2X_WASM_BROWSER_SMOKE` | `wasm` | Optional browser smoke helper path. |
 
+### PNaCl limitations
+
+- **Python 2.7:** the SDK's `pnacl-*.bat` drivers run `python` from PATH and need Python 2.7 (tested with 2.7.18). Put it first on PATH for the IL2X process only; Python 3 does not work.
+- **Atomics:** pnacl-clang 3.7 rejects the `__atomic` builtins (`cannot compile this atomic library call yet`), so `il2x_atomic.c` uses its `__sync` block on `__pnacl__`. Threads stay supported.
+- **Stress reports:** PNaCl ABI verification rejects `llvm.returnaddress`, so `--gc-stress` reports record no caller frame on PNaCl.
+- **Translation:** IL2X translates the `.pexe` with `-arch x86-64` and runs it under the x86-64 `sel_ldr`. The x86-32, ARM and MIPS translations of the same `.pexe` are untested.
+- **Volatile structs (open):** PNaCl turns every volatile access into an atomic, which must be naturally aligned. Exception-handling locals of an 8-byte struct with 4-byte alignment (two 32-bit fields, e.g. `KeyValuePair<int,int>`, `CancellationTokenRegistration`) become a misaligned volatile 64-bit store and fail translation (`atomic load/store must be at least naturally aligned`). Programs with such locals do not build yet.
+
 ### Other toolchain environment variables
 
 | Variable | Meaning |
