@@ -73,15 +73,7 @@ Targets are emitted one after another. Options that follow a `--target` apply to
 | `--compiler` | comma/semicolon list: `msvc` (`vc`, `vc++`, `cl`), `clang`, `gcc`, `wasm` (`emcc`, `emscripten`), `asmjs` (`asm.js`), `pnacl`, `nacl` | first installed **desktop** compiler (`msvc` / `clang` / `gcc`) | Compilers to build with. Hosted compilers (`wasm`, `asmjs`, `pnacl`, `nacl`) are used only when named. |
 | `--no-build` | flag | off | Only generate C; do not invoke a C toolchain. |
 | `--simd` | see below | `baseline` | SIMD permutations; each is a complete output. |
-| `--arch` | `x64` (`amd64`, `x86-64`, `x86_64`), `x86` (`i386`, `i686`, `win32`), `arm64` (`aarch64`), `arm` (`arm32`) | this machine | CPU family of the output. Other architectures are generated but not built here. |
-
-**Native architecture at launch (shipped):** desktop binaries emit `IL2X_TARGET_ARCH_*` and, before GC init, compare that to the OS **native** CPU architecture (Windows: `IsWow64Process2`, with `GetNativeSystemInfo` fallback). A mismatch — including under emulation (WOW64, x64-on-ARM64) — prints to stderr and exits `1`, for example:
-
-```text
-IL2X: app is x64 but OS native architecture is ARM64; native architecture required
-```
-
-Hosted guests (wasm / asm.js / NaCl / PNaCl) define `IL2X_SKIP_NATIVE_ARCH_CHECK` and skip this. Compile is never blocked for a non-host `--arch`; only the built app validates at run time. The test harness skips **running** cells whose compiled arch is not the host’s.
+| `--arch` | `x64` (`amd64`, `x86-64`, `x86_64`), `x86` (`i386`, `i686`, `win32`), `arm64` (`aarch64`), `arm` (`arm32`) | this machine | CPU family of the output. Without `--compiler`, other architectures are generated but not built. **Currently** naming a desktop compiler (`msvc`, `clang`, `gcc`) with a non-host `--arch` fails publish (exit 1, "The desktop C compilers are only driven for the architecture of this machine"); see **Native architecture** below. |
 | `--gc` | `portable` (`portablegc`), `boehm`, `none` | `portable` | Garbage collector. **Boehm** is allow-listed only for PC platforms **Windows, macOS, and Linux**; `--gc boehm` on wasm, asm.js, NaCl, PNaCl, a non-PC `--platform` (`classic_mac-os9`), or any other C target fails at compile time naming that list. Hosted targets use PortableGC (or `none`). |
 | `--gc-stress` | flag | off | PortableGC: collect on every managed allocation (`IL2X_GC_STRESS`). |
 | `--gc-unsafe-per-thread` | flag | off | PortableGC: per-thread heaps without a global STW (unsafe). |
@@ -97,6 +89,23 @@ Hosted guests (wasm / asm.js / NaCl / PNaCl) define `IL2X_SKIP_NATIVE_ARCH_CHECK
 | `--lib` | library (repeatable) | — | Extra library to link (not with `--llvm-jit`). |
 
 PortableGC **root mode is not a user option.** An internal compiler table maps platform → root recipe: current shadow-stack platforms (WASM, asm.js — list may grow) use a fixed **optimized** shadow stack (live-slot clearing); everyone else uses conservative native stack+register scan (precise heap) once that path is green. There is no `--portable-gc-rooting` / `--verify-gc-rooting` on publish. The shadow rooting verifier may run as an internal emit check on shadow-stack platforms only. Precise stack maps are LLVM-only later, never C.
+
+#### Native architecture
+
+An app runs only on the exact CPU architecture it was built for. Desktop binaries emit `IL2X_TARGET_ARCH_*`, and `il2x_runtime_init` compares it, before GC init, with the OS **native** architecture. A mismatch prints to stderr and exits `1`; there is no emulation path, so a 32-bit build on a 64-bit OS and an x64 build on ARM64 (even under emulation) both fail:
+
+```text
+IL2X: app is x86 but OS native architecture is x64; native architecture required
+```
+
+| OS | Native architecture from | Verified |
+|----|--------------------------|----------|
+| Windows | `IsWow64Process2` native machine; `GetNativeSystemInfo` fallback (sees WOW64, not x64-on-ARM64 emulation) | x64 runs; x86 build on x64 Windows exits 1 with the message above |
+| Linux | `uname` machine (kernel architecture, so 32-bit on a 64-bit kernel fails) | not yet built or run on Linux |
+| macOS | `uname` machine, corrected to `arm64` when `sysctl.proc_translated` is 1 (Rosetta) | not yet built or run on macOS |
+| other / hosted | no check; hosted guests (wasm, asm.js, NaCl, PNaCl) define `IL2X_SKIP_NATIVE_ARCH_CHECK` | — |
+
+Unknown native machines count as a mismatch. Compiling for another architecture is meant to be never blocked; today it is only allowed without `--compiler` (generate only), because publish rejects a non-host `--arch` with a desktop compiler (open question). The test harness skips **running** cells whose compiled arch is not the host's.
 
 The conservative scan reads `[saved SP, stack end)` for each thread. The stack end comes from the platform at thread attach: Windows `VirtualQuery`, macOS `pthread_get_stackaddr_np`, Linux `pthread_getattr_np`, NaCl `pthread_get_stack_end_np` (main thread only; NaCl reuses freed thread stack blocks, so started threads use a marker in their entry frame, checked against the API end), Emscripten `emscripten_stack_get_base`. A failed call aborts with its name; there is no guessed window. A platform not on this list fails to compile (`#error`) in `il2x_gc_portable.c` until a stack-end method is added. Under `--gc-stress`, each thread also checks that its stack end is above its entry frame and no more than 4MiB above it.
 

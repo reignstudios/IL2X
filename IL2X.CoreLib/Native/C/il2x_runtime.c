@@ -54,6 +54,14 @@ __declspec(dllimport) void __stdcall GetSystemInfo(void* info);
 #endif
 #endif
 
+#if (defined(__APPLE__) || defined(__linux__)) && !defined(IL2X_SKIP_NATIVE_ARCH_CHECK) && !defined(__EMSCRIPTEN__) && !defined(__native_client__)
+#include <sys/utsname.h>
+#if defined(__APPLE__)
+/* <sys/sysctl.h> hides it under _POSIX_C_SOURCE (see il2x_platform.h). */
+int sysctlbyname(const char* name, void* oldp, size_t* oldlenp, void* newp, size_t newlen);
+#endif
+#endif
+
 /*
  * Fail before GC init when the OS native CPU architecture is not the one this binary was built for
  * (including emulation: x64-on-ARM64, WOW64, Rosetta). Hosted guests define IL2X_SKIP_NATIVE_ARCH_CHECK.
@@ -158,9 +166,48 @@ static void il2x_require_native_architecture(void)
 #endif
 		exit(1);
 	}
-#elif defined(__APPLE__) || defined(__linux__) || defined(__unix__)
-	/* Linux/macOS: filled in as those desktop targets come up; uname / Rosetta hooks go here. */
-	(void)0;
+#elif defined(__APPLE__) || defined(__linux__)
+	{
+		/* uname reports the kernel's machine, so a 32 bit app on a 64 bit kernel fails; under Rosetta it
+		 * reports x86_64, which sysctl.proc_translated exposes. */
+		struct utsname name;
+		const char* app_arch;
+		const char* os_arch;
+
+#if defined(IL2X_TARGET_ARCH_X64)
+		app_arch = "x64";
+#elif defined(IL2X_TARGET_ARCH_X86)
+		app_arch = "x86";
+#elif defined(IL2X_TARGET_ARCH_ARM64)
+		app_arch = "arm64";
+#elif defined(IL2X_TARGET_ARCH_ARM)
+		app_arch = "arm";
+#else
+		return;
+#endif
+
+		if (uname(&name) != 0) return;
+		if (strcmp(name.machine, "x86_64") == 0 || strcmp(name.machine, "amd64") == 0) os_arch = "x64";
+		else if (strcmp(name.machine, "i386") == 0 || strcmp(name.machine, "i486") == 0
+			|| strcmp(name.machine, "i586") == 0 || strcmp(name.machine, "i686") == 0) os_arch = "x86";
+		else if (strcmp(name.machine, "aarch64") == 0 || strcmp(name.machine, "arm64") == 0) os_arch = "arm64";
+		else if (strncmp(name.machine, "arm", 3) == 0) os_arch = "arm";
+		else os_arch = "unknown";
+#if defined(__APPLE__)
+		{
+			int translated = 0;
+			size_t size = sizeof(translated);
+			if (sysctlbyname("sysctl.proc_translated", &translated, &size, 0, 0) == 0 && translated == 1) os_arch = "arm64";
+		}
+#endif
+		if (strcmp(app_arch, os_arch) == 0) return;
+#ifndef IL2X_NO_STDIO
+		fprintf(stderr, "IL2X: app is %s but OS native architecture is %s; native architecture required\n",
+			app_arch, os_arch);
+		fflush(stderr);
+#endif
+		exit(1);
+	}
 #else
 	(void)0;
 #endif
