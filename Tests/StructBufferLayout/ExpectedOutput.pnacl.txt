@@ -1,0 +1,28 @@
+sizeof Pair 8
+sizeof Outer 24
+sizeof ExplicitOuter 12
+sizeof PackedOuter 12
+sizeof WithLong 16
+Unsafe.SizeOf Outer 24
+Marshal.SizeOf<T> Outer 24
+Marshal.SizeOf(Type) Outer 24
+Marshal.SizeOf(object) Outer 24
+Cast<byte, Outer> length 2
+Cast<byte, Pair> length 7
+Outer bytes consumed 24
+Outer.P offset 8
+Outer.Y offset 16
+Outer.X 50462976
+Outer.P.A 185207048
+Outer.P.B 252579084
+Outer.Y 319951120
+ExplicitOuter.P offset 4
+ExplicitOuter.P.B 185207048
+PackedOuter.P offset 4
+PackedOuter.P.A 117835012
+Pair at +4 A 117835012
+Pair at +4 B 185207048
+flat Outer.P.A 117835012
+flat Outer.Y 252579084
+try locals 994
+failures 0
