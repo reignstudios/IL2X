@@ -1,14 +1,8 @@
 # Tests_Hosted
 
-Scratch, capture, and bring-up artifacts for hosted C targets (WASM, asm.js, NaCl, PNaCl).
+Local scratch for hosted C targets (WASM, asm.js, NaCl, PNaCl) and other suite by-products: suite logs, publish captures, browser profiles, temporary C/JS/Wasm experiments.
 
-| Subfolder | Contents |
-|-----------|----------|
-| `expected/` | Former `_hosted_expected/` bring-up outputs and smoke captures |
-| `logs/` | Suite run logs (`*_suite_final.txt`, `*.log`, etc.) |
-| `scratch/` | Temporary C/JS/Wasm experiments (e.g. Boehm spill probes) |
-
-**Do not** write new scratch or suite Tee-Object logs into the repo root — put them under `Tests_Hosted/logs` or `Tests_Hosted/scratch`.
+Everything under this folder is gitignored except this README. Put new scratch and suite Tee-Object logs here, never in the repo root.
 
 Run one compiler suite at a time (shared `Tests/out` layout); see `AGENTS.md` Testing Requirements.
 

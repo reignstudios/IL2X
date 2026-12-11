@@ -139,7 +139,7 @@ Local commits to save state are fine, and a local branch if needed for that. Pre
 
 Never push, open or update a pull request, touch `main`, merge, rebase, amend or otherwise rewrite existing commits, delete branches, or change anything on origin. The user is not ready to merge; merging is theirs.
 
-Do not run `git checkout`/`restore` of files, `reset`, `stash`, or `clean` on the working tree — revert by editing. Do not commit `Tests_Hosted/logs` or other test by-products.
+Do not run `git checkout`/`restore` of files, `reset`, `stash`, or `clean` on the working tree — revert by editing. Do not commit anything under `Tests_Hosted` except its README (the rest is gitignored).
 
 Use checkpoints sensibly: commit at verified points (for example after a green rerun or before a risky change), with a clear message. List every commit and branch you created in each report.
 

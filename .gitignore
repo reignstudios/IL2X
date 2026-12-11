@@ -37,10 +37,9 @@ bld/
 # IL2X test runner output (emitted C, objects and executables)
 /Tests/out/
 
-# Hosted-target suite logs and scratch (keep Tests_Hosted/README.md and expected/)
-/Tests_Hosted/logs/
-/Tests_Hosted/scratch/
-/Tests_Hosted/_*/
+# Hosted-target suite logs, captures and scratch (local only; keep the README)
+/Tests_Hosted/**
+!/Tests_Hosted/README.md
 
 # Visual Studio 2015 cache/options directory
 .vs/
