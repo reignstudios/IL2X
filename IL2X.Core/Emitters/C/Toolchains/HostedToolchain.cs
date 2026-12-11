@@ -157,10 +157,12 @@ internal sealed class HostedToolchain : CToolchain
 			string jsPath = Path.Combine(request.OutputDirectory, request.Name + ".js");
 			// 64 MiB initial: Vectors and similar single-file wasm modules OOMed Node's Zone at 16 MiB
 			// even with growth enabled; growth still allowed for larger heaps.
-			string memory = " -sINITIAL_MEMORY=67108864 -sALLOW_MEMORY_GROWTH=1";
+			// 1 MiB stacks (the Windows main-thread default) instead of Emscripten's 64 KiB: deep
+			// recursion such as System.Text.Json's cycle check overflowed the main stack.
+			string memory = " -sINITIAL_MEMORY=67108864 -sALLOW_MEMORY_GROWTH=1 -sSTACK_SIZE=1048576";
 			// Real OS threads: -pthread (SharedArrayBuffer). Link -pthread only for Wasm
 			// (same wasm2js 64-bit atomic limit as compile).
-			string threads = request.Threads && compiler == CCompiler.Wasm ? " -pthread -sPTHREAD_POOL_SIZE=8" : "";
+			string threads = request.Threads && compiler == CCompiler.Wasm ? " -pthread -sPTHREAD_POOL_SIZE=8 -sDEFAULT_PTHREAD_STACK_SIZE=1048576" : "";
 			string commonLink = " -sEXIT_RUNTIME=1" + memory + threads
 				+ (compiler == CCompiler.AsmJs ? " -sWASM=0" : "")
 				+ string.Concat(request.Libraries.Select(library => " \"" + library + "\""));
