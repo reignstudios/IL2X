@@ -1,0 +1,216 @@
+# IL2X user documentation
+
+How to invoke the compiler and what each option means. Values and defaults are taken from the CLI and emitter code as it exists today.
+
+## Commands
+
+```text
+IL2X.CLI publish <program> [options]
+IL2X.CLI test [options]
+IL2X.CLI help [command]
+```
+
+- **publish** — Compile a .NET program ahead of time. The program is an assembly with an entry point (`.dll`), its launcher executable (`.exe` / native name), or a single-file app. IL2X.CoreLib replaces the .NET runtime a self-contained app may carry.
+- **test** — Build the console projects under `Tests/`, compile each with IL2X, run it, and check exit code and stdout against the test’s expectations.
+- **help** — Show the top-level help, or `help publish` / `help test` for that command.
+
+Run the built CLI (for example `dotnet IL2X.CLI/bin/Release/net10.0/IL2X.CLI.dll …`, or the published executable).
+
+---
+
+## `publish`
+
+```text
+IL2X.CLI publish <program> [options]
+```
+
+Targets are emitted one after another. Options that follow a `--target` apply to that target.
+
+### General options
+
+| Option | Values | Default | Meaning |
+|--------|--------|---------|---------|
+| `-o`, `--output` | directory | `il2x` next to the program | Output directory. |
+| `--corelib` | path | next to the program, then next to the compiler | `IL2X.CoreLib.dll` to use. |
+| `--reference-path` | directory (repeatable) | — | Extra directory to search for referenced assemblies. |
+| `--3rdparty` | directory | found automatically | Directory with native third-party libraries. |
+| `--remove-bounds-checks` | flag | off | Do not check array indices. |
+| `--remove-null-checks` | flag | off | Do not check references for null. |
+| `--no-stack-nulling` | flag | off | Never zero locals, regardless of assembly settings. |
+| `--no-inline` | flag | off (inlining on) | Do not copy small / `AggressiveInlining` methods into callers. |
+| `--no-optimize` | flag | off (IL optimizer on) | Skip the IL optimizer. |
+| `--strict` | flag | off | Places IL2X cannot compile are errors (otherwise `NotSupportedException` at run time + warning). |
+| `-v`, `--verbose` | flag | off | Print warnings, including from C compilers. |
+
+### Targets
+
+| Option | Values | Default | Meaning |
+|--------|--------|---------|---------|
+| `--target` | `c` | `c` when no target is given | Start a new emit target (backend). |
+| `--target-output` | directory | the target name | Output subdirectory under `--output` for this target. |
+| `--platform` | `win-11`, `win-10`, `win-7`, `linux`, `macos` | inferred from the host OS (Windows 11 build ≥22000 → `win-11`, else `win-10` / `win-7`; macOS → `macos`; Linux → `linux`) | OS / API floor for every emitter. Orthogonal to `--target` (emit backend), `--compiler`, and `--arch`. See **What `--platform` decides** below. |
+
+**What `--platform` decides (C target, desktop compilers).** Every platform-dependent choice hangs off this option; none of them is a separate option.
+
+| Platform | `IL2X_PLATFORM_*` | Windows API floor (`_WIN32_WINNT`, `WINVER`) | C standard |
+|----------|-------------------|----------------------------------------------|------------|
+| `win-11` | `IL2X_PLATFORM_WIN_11` | `0x0A00` (Windows 11 has no value of its own) | C89 |
+| `win-10` | `IL2X_PLATFORM_WIN_10` | `0x0A00` | C89 |
+| `win-7` | `IL2X_PLATFORM_WIN_7` | `0x0601` | C89 |
+| `linux` | `IL2X_PLATFORM_LINUX` | — | C89 |
+| `macos` | `IL2X_PLATFORM_MACOS` | — | C89 |
+
+- The defines reach the generated code, the runtime and generated IDE projects (third-party Boehm sources keep their own defines). The Windows API floor makes the Windows SDK headers hide anything newer than that version, so the runtime cannot call it by accident; newer functions (such as `IsWow64Process2`) are looked up at run time.
+- The C standard is C89 on every platform today (clang/gcc `-std=c89 -pedantic`, MSVC `/TC`). A platform that needs C99 gets it in this table, not through an option.
+- Hosted compilers (`wasm`, `asmjs`, `nacl`, `pnacl`) imply their own platform; `--platform` does not change them.
+- The desktop compilers build for the OS of this machine. A `--platform` of another OS is not checked against it.
+
+### C target options
+
+| Option | Values | Default | Meaning |
+|--------|--------|---------|---------|
+| `--compiler` | comma/semicolon list: `msvc` (`vc`, `vc++`, `cl`), `clang`, `gcc`, `wasm` (`emcc`, `emscripten`), `asmjs` (`asm.js`), `pnacl`, `nacl` | first installed **desktop** compiler (`msvc` / `clang` / `gcc`) | Compilers to build with. Hosted compilers (`wasm`, `asmjs`, `pnacl`, `nacl`) are used only when named. |
+| `--no-build` | flag | off | Only generate C; do not invoke a C toolchain. |
+| `--simd` | see below | `baseline` | SIMD permutations; each is a complete output. |
+| `--arch` | `x64` (`amd64`, `x86-64`, `x86_64`), `x86` (`i386`, `i686`, `win32`), `arm64` (`aarch64`), `arm` (`arm32`) | this machine | CPU family of the output. Without `--compiler`, other architectures are generated but not built. **Currently** naming a desktop compiler (`msvc`, `clang`, `gcc`) with a non-host `--arch` fails publish (exit 1, "The desktop C compilers are only driven for the architecture of this machine"); see **Native architecture** below. |
+| `--gc` | `portable` (`portablegc`), `boehm`, `none` | `portable` | Garbage collector. **Boehm** is allow-listed only for PC platforms **Windows, macOS, and Linux**; `--gc boehm` on wasm, asm.js, NaCl, PNaCl, or any other C target fails at compile time naming that list. Hosted targets use PortableGC (or `none`). |
+| `--gc-stress` | flag | off | PortableGC: collect on every managed allocation (`IL2X_GC_STRESS`). |
+| `--gc-unsafe-per-thread` | flag | off | PortableGC: per-thread heaps without a global STW (unsafe). |
+| `--configuration` | `debug`, `release` | `release` | Build configuration. |
+| `--single-file` | flag | off (per-type files) | Emit one `.c` file instead of headers + a `.c` per type. |
+| `--ide` | `vs` (`visualstudio`) | none | Also generate IDE projects (Visual Studio). |
+| `--strip-type-names` | flag | off | Leave type names out of the binary. |
+| `--max-identifier-length` | non-negative integer | unlimited (`0`) | Cap generated identifier length (raised to at least 24 when set below 24). |
+| `--embed-resources` | bytes, `all`, `none` | `1048576` | Manifest resources up to this size are embedded; larger ones go beside the executable. |
+| `--define` | `NAME[=VALUE]` (repeatable) | — | C preprocessor definition. |
+| `--include-dir` | directory (repeatable) | — | Extra include directory. |
+| `--source` | `.c` file (repeatable) | — | Extra C source to compile and link. |
+| `--lib` | library (repeatable) | — | Extra library to link (not with `--llvm-jit`). |
+
+PortableGC **root mode is not a user option.** An internal compiler table maps platform → root recipe: current shadow-stack platforms (WASM, asm.js — list may grow) use a fixed **optimized** shadow stack (live-slot clearing); everyone else uses conservative native stack+register scan (precise heap) once that path is green. There is no `--portable-gc-rooting` / `--verify-gc-rooting` on publish. The shadow rooting verifier may run as an internal emit check on shadow-stack platforms only. Precise stack maps are LLVM-only later, never C.
+
+#### Native architecture
+
+An app runs only on the exact CPU architecture it was built for. Desktop binaries emit `IL2X_TARGET_ARCH_*`, and `il2x_runtime_init` compares it, before GC init, with the OS **native** architecture. A mismatch prints to stderr and exits `1`; there is no emulation path, so a 32-bit build on a 64-bit OS and an x64 build on ARM64 (even under emulation) both fail:
+
+```text
+IL2X: app is x86 but OS native architecture is x64; native architecture required
+```
+
+| OS | Native architecture from | Verified |
+|----|--------------------------|----------|
+| Windows | `IsWow64Process2` native machine; `GetNativeSystemInfo` fallback (sees WOW64, not x64-on-ARM64 emulation) | x64 runs; x86 build on x64 Windows exits 1 with the message above |
+| Linux | `uname` machine (kernel architecture, so 32-bit on a 64-bit kernel fails) | not yet built or run on Linux |
+| macOS | `uname` machine, corrected to `arm64` when `sysctl.proc_translated` is 1 (Rosetta) | not yet built or run on macOS |
+| other / hosted | no check; hosted guests (wasm, asm.js, NaCl, PNaCl) define `IL2X_SKIP_NATIVE_ARCH_CHECK` | — |
+
+Unknown native machines count as a mismatch. Compiling for another architecture is meant to be never blocked; today it is only allowed without `--compiler` (generate only), because publish rejects a non-host `--arch` with a desktop compiler. The test harness skips **running** cells whose compiled arch is not the host's.
+
+The conservative scan reads `[saved SP, stack end)` for each thread. The stack end comes from the platform at thread attach: Windows `VirtualQuery`, macOS `pthread_get_stackaddr_np`, Linux `pthread_getattr_np`, NaCl `pthread_get_stack_end_np` (main thread only; NaCl reuses freed thread stack blocks, so started threads use a marker in their entry frame, checked against the API end), Emscripten `emscripten_stack_get_base`. A failed call aborts with its name; there is no guessed window. A platform not on this list fails to compile (`#error`) in `il2x_gc_portable.c` until a stack-end method is added. Under `--gc-stress`, each thread also checks that its stack end is above its entry frame and no more than 4MiB above it.
+
+#### `--simd` values
+
+- `none` — no intrinsics; portable on any CPU of the architecture  
+- `baseline` — what every CPU of the architecture has (`sse2` on x64/x86, `neon` on arm64)  
+- `native` — everything this machine’s CPU supports  
+- levels: `sse`, `sse2`, `sse3`, `ssse3`, `sse4.1`, `sse4.2`, `avx`, `avx2`, `avx512`, `x86-64-v2`, `x86-64-v3`, `x86-64-v4`, `neon`  
+- extras with `+`: `fma`, `bmi1`, `bmi2`, `lzcnt`, `popcnt`, `vbmi` (example: `avx2+fma+bmi2`)  
+
+A level includes the ones before it. With more than one permutation, each is written to a subdirectory named after it. `IsSupported` checks are compile-time constants per permutation.
+
+### Clang-specific (`publish`)
+
+| Option | Values | Default | Meaning |
+|--------|--------|---------|---------|
+| `--llvm-jit` | flag | off | Build an LLVM-JIT package (`bin/clang-jit`) instead of a normal executable; selects Clang when no compiler is named. |
+| `--llvm-library` | path | Clang install’s `LLVM-C.dll` / `libLLVM.so` / `libLLVM.dylib` | LLVM shared library to ship. |
+| `--no-llvm-library` | flag | off (library is shipped) | Do not copy the LLVM library; the launcher uses the machine’s. |
+
+JIT launcher environment variables: `IL2X_JIT_VERBOSE` (`1` = verbose), `IL2X_JIT_CACHE` (`0` = no cache, else cache directory), `IL2X_JIT_LLVM` (override shipped LLVM library).
+
+---
+
+## `test`
+
+```text
+IL2X.CLI test [options]
+```
+
+Each test is a console project under the tests directory. Project metadata can set expected exit code (`IL2XExpectedExitCode`), arguments (`IL2XArguments`), embed limit (`IL2XEmbedResources`), and input kind (`IL2XInput`: assembly / `launcher` / `single-file`). `ExpectedOutput.txt` / `Input.txt` sit next to the project; SIMD-specific expected output uses `ExpectedOutput.<simd>.txt`.
+
+| Option | Values | Default | Meaning |
+|--------|--------|---------|---------|
+| `--tests` | directory | `Tests` (found automatically) | Directory of test projects. |
+| `--filter` | text (repeatable) | all tests | Only tests whose name contains the text. |
+| `--compiler` | same list as publish | every installed **desktop** compiler | Compilers to test. Hosted ones only when named. |
+| `--gc` | `portable`, `boehm`, `none` (list) | `portable` | GCs to test. Boehm only on Windows, macOS, and Linux (same allow-list as publish). |
+| `--gc-stress` | flag | off | PortableGC stress collects (compile-time). |
+| `--layout` | `types`, `single` (list) | `types` | Output layouts to test. |
+| `--simd` | same as publish | `baseline` | SIMD permutations; ones this CPU cannot run are skipped at run time. |
+| `--configuration` | `debug`, `release` | `release` | Build configuration. |
+| `--ide` | `vs` | none | Also generate IDE projects for every test. |
+| `--llvm-jit` | flag | off | Clang runs tests via LLVM JIT (`clang-jit`); packages omit a shipped LLVM library. |
+| `--no-build-tests` | flag | off | Do not rebuild test programs with `dotnet` first. |
+| `--timeout` | seconds | `60` | Time limit for one test run. |
+| `--host` | `node`, `firefox` | `node` | Where **asm.js** programs run (`--compiler asmjs` alone). `firefox` is headless; set `IL2X_FIREFOX` to `firefox.exe` when needed. |
+| `--3rdparty` | directory | found automatically | Native third-party libraries. |
+| `--remove-bounds-checks`, `--remove-null-checks`, `--no-stack-nulling`, `--no-inline`, `--no-optimize` | flags | off | Same IL pipeline options as publish. |
+| `-v`, `--verbose` | flag | off | Print compiler warnings and full failed-build output. |
+| `--platform` | same as publish | host-inferred | OS / API floor (see publish). |
+
+Root mode follows the same internal platform table as publish (no user rooting flags). Until that table fully owns selection, the test harness may keep an **undocumented internal** override for suite cells only; it is not part of the product CLI.
+
+Run **one compiler’s suite at a time**. Suites share `Tests/out/<Test>/<gc>-<layout>`; parallel runs race.
+
+---
+
+## Hosted compilers and SDK environment
+
+Desktop compilers (`msvc`, `clang`, `gcc`) are discovered from PATH / Visual Studio / MSYS2. Hosted compilers need an SDK:
+
+| Variable | Used for | Meaning |
+|----------|----------|---------|
+| `EMSDK` | `wasm` | Activated upstream Emscripten SDK root. |
+| `IL2X_EMSDK` | `wasm` | Alternate upstream Emscripten root (same role as `EMSDK`). |
+| `IL2X_ASMJS_EMSDK` | `asmjs` | Fastcomp Emscripten SDK root that emits true asm.js (`"use asm"`); default search includes `E:\SDK\asm.js\emsdk`. |
+| `EM_CONFIG` | `wasm`, `asmjs` | If already set (e.g. by `emsdk_env`), the toolchain inherits it and does not rewrite EMSDK env. |
+| `EMSDK_NODE` | `wasm`, `asmjs` | Node binary for running Emscripten output (asm.js prefers the Node next to its fastcomp SDK). |
+| `IL2X_FIREFOX` | `asmjs` (`--host firefox`) | Path to `firefox.exe` for headless asm.js runs. |
+| `NACL_SDK_ROOT` | `pnacl`, `nacl` | Pepper SDK root (`…/pepper_63`). |
+| `IL2X_NACL_SDK` | `pnacl`, `nacl` | Alternate Pepper SDK root. |
+| `IL2X_NACL_SEL_LDR` | `nacl` | Override path to `sel_ldr` (needed when the SDK’s tool is not a Windows PE). |
+| `IL2X_NACL_HOME` | `nacl` | Extra directory searched for sibling `pepper_*` trees. |
+| `IL2X_PYTHON27` | `pnacl` | Python 2.7 interpreter for the Pepper `pnacl-*.bat` drivers (default search: `C:\Python27\python.exe`, then a PATH `python` that reports 2.7). |
+| `IL2X_WASM_BROWSER` | `wasm` | Truthy: prefer browser/`emrun` paths where applicable. |
+| `IL2X_WASM_BROWSER_SMOKE` | `wasm` | Optional browser smoke helper path. |
+
+### asm.js
+
+- Built with the **fastcomp** Emscripten SDK (`1.40.1-fastcomp`), not the upstream WASM backend. A growable heap becomes "almost asm", so the heap is fixed at 256 MiB and there are **no pthreads**.
+- OS-thread tests are skipped (`unsupported on asm.js: built without pthreads`); `SyncWithoutThreads` still runs. WASM remains the hosted target for pthread suites.
+- Default host is Node; `--host firefox` runs the same artifact headless in Firefox.
+- Link uses `-sEMULATED_FUNCTION_POINTERS=1 -sALIASING_FUNCTION_POINTERS=0` so `MethodNative.Find` can compare function pointers across asm.js signature tables (`Delegate.Method`).
+- `--js-opts 0` avoids a fastcomp optimizer abort on large modules; `--embed-file` (not `--preload-file`) ships side files for Node.
+
+### PNaCl limitations
+
+- **Python 2.7:** the SDK's `pnacl-*.bat` drivers run `python` from PATH and need Python 2.7 (tested with 2.7.18). IL2X puts that interpreter first on the toolchain PATH (`IL2X_PYTHON27` or `C:\Python27`); Python 3 does not work.
+- **Atomics:** pnacl-clang 3.7 rejects the `__atomic` builtins (`cannot compile this atomic library call yet`), so `il2x_atomic.c` uses its `__sync` block on `__pnacl__`. Threads stay supported.
+- **Stress reports:** hosted targets skip `__builtin_return_address` / `llvm.returnaddress` (PNaCl ABI rejects it; asm.js fastcomp leaves it undefined), so `--gc-stress` reports record no caller frame on PNaCl / Emscripten.
+- **Translation:** IL2X translates the `.pexe` with `-arch x86-64` and runs it under the x86-64 `sel_ldr`. The x86-32, ARM and MIPS translations of the same `.pexe` are untested.
+
+### WASM under Node
+
+- **Large modules and `Fatal process out of memory: Zone`:** plain `node` can abort a large WASM build with `Fatal process out of memory: Zone` (exit code `0x80000003` on Windows) when V8's optimizing compiler tiers up a very large function. `Tests/Vectors` does this on Node 24: each `Vector512<T>` test method compiles to about 1.5–1.75 MB of wasm. Run such builds with `node --liftoff-only` (V8's baseline compiler only), which runs them correctly. `il2x test` passes `--liftoff-only` for every WASM test.
+
+### Other toolchain environment variables
+
+| Variable | Meaning |
+|----------|---------|
+| `IL2X_EXTRA_CFLAGS` | Extra flags appended when compiling with the GNU toolchain (GCC/Clang desktop). |
+| `IL2X_GCC` / `IL2X_CLANG` | Explicit path to `gcc` / `clang`. |
+| `CC` | Used when it names the requested tool. |
+| `IL2X_MSYS2` / `MSYS2_PATH` | MSYS2 root for finding MinGW/Clang tools on Windows. |
+| `IL2X_JIT_VERBOSE`, `IL2X_JIT_CACHE`, `IL2X_JIT_LLVM` | LLVM-JIT launcher (see publish Clang options). |
+
+Scratch logs for hosted targets belong under `Tests_Hosted/`, not the repo root.

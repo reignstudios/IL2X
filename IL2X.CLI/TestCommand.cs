@@ -33,7 +33,11 @@ internal static class TestCommand
 		  --filter <text>          Only run tests whose name contains the text. Repeatable.
 		  --compiler <list>        C compilers to test: msvc, clang, gcc, wasm, asmjs, pnacl, nacl
 		                           (default: every installed desktop one). Hosted compilers are only used when named.
-		  --gc <list>              Garbage collectors to test: boehm, none (default: boehm).
+		  --gc <list>              Garbage collectors to test: portable, boehm, none
+		                           (default: portable). Boehm only on Windows, macOS, and Linux.
+		  --gc-stress              PortableGC: collect on every managed allocation (compile-time).
+		  --platform <name>        OS / API floor: win-11, win-10, win-7, linux, macos
+		                           (default: inferred from the host OS). Same meaning as publish --platform.
 		  --layout <list>          Output layouts to test: types, single (default: types).
 		  --simd <list>            SIMD permutations to test, see 'help publish' (default: baseline). Permutations
 		                           the CPU of this machine cannot run are skipped.
@@ -44,6 +48,8 @@ internal static class TestCommand
 		                           the LLVM library and use the one of the Clang installation.
 		  --no-build-tests         Do not rebuild the test programs with dotnet first.
 		  --timeout <seconds>      Time limit for one test run (default: 60).
+		  --host <name>            Where asm.js programs run: node (default) or firefox (headless; IL2X_FIREFOX
+		                           names firefox.exe). Only with --compiler asmjs.
 		  --3rdparty <dir>         The 3rdParty directory with native libraries (default: found automatically).
 		  --remove-bounds-checks, --remove-null-checks, --no-stack-nulling, --no-inline, --no-optimize
 		                           Compile the tests with these pipeline options.
@@ -60,8 +66,13 @@ internal static class TestCommand
 		public string? ExpectedOutputFor(SimdDescription simd) => ExpectedOutputFor(simd, compiler: null);
 
 		/// <summary>Hosted compilers may have ExpectedOutput.wasm.txt / .hosted.txt / .unix.txt before the desktop file.</summary>
-		public string? ExpectedOutputFor(SimdDescription simd, CCompiler? compiler, bool singleFile = false)
+		public string? ExpectedOutputFor(SimdDescription simd, CCompiler? compiler, bool singleFile = false, bool gcStress = false)
 		{
+			if (gcStress)
+			{
+				string stressPath = Path.Combine(ProjectDirectory, "ExpectedOutput.stress.txt");
+				if (File.Exists(stressPath)) return Normalize(File.ReadAllText(stressPath));
+			}
 			if (compiler is CCompiler hosted && HostedPlatform.IsHosted(hosted))
 			{
 				foreach (string suffix in HostedPlatform.ExpectedOutputSuffixes(hosted, singleFile))
@@ -101,7 +112,12 @@ internal static class TestCommand
 		bool llvmJit = false;
 		bool buildTests = true;
 		bool verbose = false;
+		bool gcStress = false;
+		PlatformDescription? platform = null;
+		PortableGcRootingMode? portableGcRootingOverride = null;
+		bool? verifyGcRooting = null;
 		int timeoutSeconds = 60;
+		bool firefox = false;
 
 		while (reader.HasMore)
 		{
@@ -119,10 +135,18 @@ internal static class TestCommand
 				case "--llvm-jit": llvmJit = true; break;
 				case "--simd": simdList = reader.Value(option); break;
 				case "-v" or "--verbose": verbose = true; break;
+				case "--platform": platform = CommandLine.ParsePlatform(reader.Value(option)); break;
 
 				case "--gc":
 					foreach (string name in CommandLine.Split(reader.Value(option))) collectors.Add(CommandLine.ParseGarbageCollector(name));
 					break;
+				case "--gc-stress": gcStress = true; break;
+				/* Undocumented suite/debug overrides — root mode is the internal platform table. */
+				case "--portable-gc-rooting":
+					portableGcRootingOverride = CommandLine.ParsePortableGcRooting(reader.Value(option));
+					break;
+				case "--verify-gc-rooting": verifyGcRooting = true; break;
+				case "--no-verify-gc-rooting": verifyGcRooting = false; break;
 
 				case "--layout":
 					foreach (string name in CommandLine.Split(reader.Value(option)))
@@ -151,9 +175,23 @@ internal static class TestCommand
 					break;
 				}
 
+				case "--host":
+				{
+					string value = reader.Value(option);
+					firefox = value.ToLowerInvariant() switch
+					{
+						"node" => false,
+						"firefox" => true,
+						_ => throw new UsageException($"Unknown host '{value}' (expected node or firefox)")
+					};
+					break;
+				}
+
 				default: throw new UsageException($"Unknown option '{option}'");
 			}
 		}
+		if (firefox && (compilers.Count == 0 || compilers.Any(compiler => compiler != CCompiler.AsmJs)))
+			throw new UsageException("--host firefox runs asm.js programs only; use it with --compiler asmjs alone");
 
 		// ---- what to run ----
 		testsDirectory = testsDirectory != null ? Path.GetFullPath(testsDirectory) : FindTestsDirectory();
@@ -164,7 +202,7 @@ internal static class TestCommand
 		}
 
 		// the options that decide how a compiler builds (and what its results are listed as)
-		var options = new CTargetDescription { LlvmJit = llvmJit, ShipLlvmLibrary = false };
+		var options = new CTargetDescription { LlvmJit = llvmJit, ShipLlvmLibrary = false, GcStress = gcStress };
 		string ToolchainName(CCompiler compiler) => CToolchain.Create(compiler, options).Name;
 
 		if (compilers.Count == 0)
@@ -183,7 +221,8 @@ internal static class TestCommand
 		}
 		compilers = compilers.Distinct().ToList();
 
-		if (collectors.Count == 0) collectors.Add(CGarbageCollector.Boehm);
+		if (collectors.Count == 0)
+			collectors.Add(HostedPlatform.DefaultGarbageCollectorFor(compilers));
 		if (layouts.Count == 0) layouts.Add(false);
 		var permutations = new List<SimdDescription?>();
 		if (simdList != null)
@@ -224,7 +263,7 @@ internal static class TestCommand
 		}
 
 		// ---- compile and run ----
-		string compilerNames = string.Join(", ", compilers.Select(ToolchainName));
+		string compilerNames = string.Join(", ", compilers.Select(ToolchainName)) + (firefox ? " in Firefox" : "");
 		Console.WriteLine($"Running {tests.Count} tests with {compilerNames} in {variants.Count} configuration(s): {string.Join(", ", variants.Select(variant => variant.Name))}");
 		Console.WriteLine();
 
@@ -240,10 +279,12 @@ internal static class TestCommand
 			foreach (var variant in variants)
 			{
 				// Skip before compiling when every requested compiler cannot run this test.
-				var runnable = compilers.Where(compiler => HostedPlatform.CanRunTest(test.Name, compiler, variant.GarbageCollector, out _)).ToList();
+				PortableGcRootingMode RootingFor(CCompiler compiler) =>
+					portableGcRootingOverride ?? CTargetDescription.PortableGcRootingForCompiler(compiler);
+				var runnable = compilers.Where(compiler => HostedPlatform.CanRunTest(test.Name, compiler, variant.GarbageCollector, RootingFor(compiler), out _)).ToList();
 				foreach (var compiler in compilers.Except(runnable))
 				{
-					HostedPlatform.CanRunTest(test.Name, compiler, variant.GarbageCollector, out string reason);
+					HostedPlatform.CanRunTest(test.Name, compiler, variant.GarbageCollector, RootingFor(compiler), out string reason);
 					string label = $"{test.Name} [{ToolchainName(compiler)}, {variant.Name}]";
 					++skipped;
 					skipReasons[reason] = skipReasons.GetValueOrDefault(reason) + 1;
@@ -257,9 +298,18 @@ internal static class TestCommand
 					SingleFile = variant.SingleFile,
 					Configuration = configuration,
 					LlvmJit = options.LlvmJit,
-					ShipLlvmLibrary = options.ShipLlvmLibrary
+					ShipLlvmLibrary = options.ShipLlvmLibrary,
+					GcStress = options.GcStress,
+					VerifyGcRooting = verifyGcRooting ?? true,
+					Platform = platform ?? PlatformDescription.HostDefault
 				};
 				target.Compilers.AddRange(runnable);
+				if (portableGcRootingOverride is { } rootingOverride)
+				{
+					target.PortableGcRooting = rootingOverride;
+					target.PortableGcRootingOverride = true;
+				}
+				else target.ApplyPortableGcRootingForCompilers();
 				if (test.MaxEmbeddedResourceSize is long resourceLimit) target.MaxEmbeddedResourceSize = resourceLimit;
 				if (hostedRun) target.Simd.Add(SimdDescription.None);
 				else if (variant.Simd != null) target.Simd.Add(variant.Simd);
@@ -296,13 +346,26 @@ internal static class TestCommand
 				foreach (var compiler in runnable)
 				{
 					string toolchain = ToolchainName(compiler);
-					string label = $"{test.Name} [{toolchain}, {variant.Name}]";
+					string label = $"{test.Name} [{toolchain}{(firefox ? "/firefox" : "")}, {variant.Name}]";
 					string? failure;
 
 					if (executables.TryGetValue(toolchain, out string? executable))
 					{
+						// Build may succeed for another --arch; only run when it matches this machine's native family.
+						if (!HostedPlatform.IsHosted(compiler)
+							&& target.Architecture != SimdDescription.HostArchitecture)
+						{
+							++skipped;
+							string reason = $"compiled for {target.Architecture}; host is {SimdDescription.HostArchitecture} (native architecture required at launch)";
+							skipReasons[reason] = skipReasons.GetValueOrDefault(reason) + 1;
+							Console.WriteLine($"SKIP  {label}: {reason}");
+							continue;
+						}
 						var expectedSimd = hostedRun ? SimdDescription.None : (variant.Simd ?? target.DefaultSimd);
-						failure = RunTest(test, compiler, executable, test.ExpectedOutputFor(expectedSimd, compiler, variant.SingleFile), timeoutSeconds);
+						string? expected = test.ExpectedOutputFor(expectedSimd, compiler, variant.SingleFile, options.GcStress);
+						failure = firefox
+							? RunTestInFirefox(test, executable, expected, timeoutSeconds)
+							: RunTest(test, compiler, executable, expected, timeoutSeconds);
 					}
 					else
 					{
@@ -408,6 +471,26 @@ internal static class TestCommand
 		}
 		if (problems.Length == 0) return null;
 
+		if (error.Length != 0) problems.Append("standard error:\n").Append(error).Append('\n');
+		return problems.ToString().TrimEnd();
+	}
+
+	/// <summary>Runs one compiled asm.js test in Firefox. Returns null when it behaved as expected, otherwise what went wrong.</summary>
+	private static string? RunTestInFirefox(TestCase test, string script, string? expectedOutput, int timeoutSeconds)
+	{
+		var run = HostedBrowserRunner.RunInFirefox(script, test.Arguments, test.Input, timeoutSeconds, out string problem);
+		if (run == null) return problem;
+
+		string output = Normalize(new UTF8Encoding(false).GetString(run.Output));
+		string error = Normalize(new UTF8Encoding(false).GetString(run.Error));
+		var problems = new StringBuilder();
+		if (run.ExitCode != test.ExpectedExitCode)
+			problems.Append($"exit code {run.ExitCode} (0x{run.ExitCode:X8}), expected {test.ExpectedExitCode}\n");
+		if (expectedOutput != null && output != expectedOutput)
+			problems.Append(DescribeOutputDifference(expectedOutput, output));
+		if (problems.Length == 0) return null;
+
+		if (run.Note.Length != 0) problems.Append("browser: ").Append(run.Note).Append('\n');
 		if (error.Length != 0) problems.Append("standard error:\n").Append(error).Append('\n');
 		return problems.ToString().TrimEnd();
 	}

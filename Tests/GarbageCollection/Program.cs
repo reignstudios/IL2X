@@ -50,21 +50,29 @@ internal static class Program
 		return sum;
 	}
 
-	private static int Churn(int rounds)
+	private static int Churn(int rounds, int length, int payloadSize)
 	{
-		// every round drops the previous list: about 100 MB of garbage in total
+		// every round drops the previous list
 		int survivors = 0;
+		long expected = (long)length * (length - 1); // Value=i and Payload[last]=i for each node
 		for (int round = 0; round < rounds; ++round)
 		{
-			Node list = BuildList(1000, 20);
+			Node list = BuildList(length, payloadSize);
 			string text = "round " + round.ToString();
-			if (Checksum(list) == 999000 && text.Length >= 7) ++survivors;
+			if (Checksum(list) == expected && text.Length >= 7) ++survivors;
 		}
 		return survivors;
 	}
 
 	private static int Main()
 	{
+		bool stress = GC.StressActive;
+		int churnRounds = stress ? 20 : 700;
+		int churnLength = stress ? 50 : 1000;
+		int churnPayload = stress ? 4 : 20;
+		int blockIters = stress ? 200 : 2000;
+		int blockLimit = stress ? 20 : 200;
+
 		// live data reachable from static fields, through arrays of structs, lists and boxes
 		s_list = BuildList(2000, 8);
 		for (int i = 0; i < 100; ++i) s_names.Add("name " + i.ToString());
@@ -87,9 +95,9 @@ internal static class Program
 			jagged[i][i * 10] = i;
 		}
 
-		Console.WriteLine(Churn(700));
+		Console.WriteLine(Churn(churnRounds, churnLength, churnPayload));
 		GC.Collect();
-		Console.WriteLine(Churn(700));
+		Console.WriteLine(Churn(churnRounds, churnLength, churnPayload));
 		GC.Collect();
 
 		// everything that was live is still intact
@@ -110,13 +118,13 @@ internal static class Program
 
 		// growing structures that are rebuilt while older versions become garbage
 		List<int[]> blocks = new List<int[]>();
-		for (int i = 0; i < 2000; ++i)
+		for (int i = 0; i < blockIters; ++i)
 		{
 			blocks.Add(new int[64]);
 			blocks[blocks.Count - 1][63] = i;
-			if (blocks.Count == 200)
+			if (blocks.Count == blockLimit)
 			{
-				int kept = blocks[199][63];
+				int kept = blocks[blockLimit - 1][63];
 				blocks = new List<int[]>();
 				blocks.Add(new int[64]);
 				blocks[0][63] = kept;
@@ -124,6 +132,9 @@ internal static class Program
 		}
 		Console.WriteLine(blocks.Count);
 		Console.WriteLine(blocks[0][63]);
+
+		if (stress)
+			Console.Error.WriteLine("GarbageCollection stress: collections=" + GC.CollectionCount());
 
 		return 0;
 	}

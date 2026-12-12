@@ -1,0 +1,28 @@
+Pair catch 269 finally 76 after 76 byvalue 76 returned 193 param 248 nested 2239 holder 2026
+ShortPair catch 311 finally 104 after 104 byvalue 104 returned 207 param 248 nested 2253 holder 2026
+Tiny catch 29 finally 16 after 16 byvalue 16 returned 13 param 8 nested 79 holder 76
+WithLong catch 80000000029 finally 20000000016 after 20000000016 byvalue 20000000016 returned 60000000013 param 80000000008 nested 720000000079 holder 650000000076
+LongInt catch 80000000087 finally 20000000048 after 20000000048 byvalue 20000000048 returned 60000000039 param 80000000024 nested 720000000237 holder 650000000206
+Big catch 547 finally 198 after 198 byvalue 198 returned 349 param 400 nested 3649 holder 3261
+Floats catch 2916 finally 1604 after 1604 byvalue 1604 returned 1312 param 816 nested 8044 holder 6641
+WithDouble catch 192 finally 118 after 118 byvalue 118 returned 74 param 24 nested 272 holder 206
+WithRef catch 148 finally 62 after 62 byvalue 62 returned 86 param 88 nested 812 holder 726
+RefPair catch 78 finally 32 after 32 byvalue 32 returned 26 param 18 nested 162 holder 206
+NestedPair catch 227 finally 83 after 83 byvalue 83 returned 138 param 155 nested 1413 holder 1285
+NestedRef catch 233 finally 102 after 102 byvalue 102 returned 103 param 86 nested 795 holder 778
+Packed1 catch 8000000217 finally 2000000063 after 2000000063 byvalue 2000000063 returned 6000000144 param 8000000181 nested 72000001624 holder 65000001506
+Packed2 catch 4128808 finally 2752522 after 2752522 byvalue 2752522 returned 1376286 param 40 nested 1376616 holder 336
+Odd catch 2701725 finally 675440 after 675440 byvalue 675440 returned 2026285 param 2701704 nested 25101775 holder 23229308
+ExplicitOuter catch 229 finally 101 after 101 byvalue 101 returned 102 param 85 nested 787 holder 765
+PackedOuter catch 187 finally 73 after 73 byvalue 73 returned 88 param 85 nested 773 holder 765
+FixedBuf catch 295 finally 100 after 100 byvalue 100 returned 195 param 232 nested 2109 holder 1896
+KeyValuePair catch 298 finally 162 after 162 byvalue 162 returned 136 param 88 nested 862 holder 726
+NullableLong catch 8021 finally 2014 after 2014 byvalue 2014 returned 6007 param 8000 nested 72007 holder 65011
+ValueTuple catch 298 finally 162 after 162 byvalue 162 returned 136 param 88 nested 862 holder 726
+EnumPair catch 1229 finally 316 after 316 byvalue 316 returned 113 param 308 nested 879 holder 3976
+Empty catch 168 finally 42 after 42 byvalue 42 returned 42 param 42 nested 336 holder 557
+fields pair 76663
+fields ref 20443
+fields layout 6000009935
+fields fixed 8505
+fields packed 9000013701

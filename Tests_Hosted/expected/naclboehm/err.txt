@@ -1,6 +1,0 @@
-[5508,25312:10:30:52.687000] BYPASSING ALL ACL CHECKS
-[5508,25312:10:30:52.710000] Native Client module will be loaded at base address 0x0000047500000000
-DEBUG MODE ENABLED (bypass acl)
-GC Warning: Out of memory - trying to allocate requested amount (4112 bytes)...
-Insufficient memory for GC_all_nils
-[5508,20664:10:30:52.899000] NaClRuntimeHostInterfaceReportExitStatus(0x21d565114d0, 0x1)

@@ -11,6 +11,7 @@
  * The offset of local time is taken from localtime and gmtime of the C library on every platform.
  */
 #include "il2x_time.h"
+#include "il2x_gc.h"
 
 #include <time.h>
 
@@ -45,11 +46,16 @@ il2x_i64 il2x_time_ticks_per_second(void)
 
 void il2x_time_sleep(il2x_i32 milliseconds)
 {
-	if (milliseconds >= 0) Sleep((unsigned long)milliseconds);
+	if (milliseconds < 0) return;
+	il2x_gc_blocking_enter();
+	Sleep((unsigned long)milliseconds);
+	il2x_gc_blocking_leave();
 }
 
 il2x_bool il2x_time_yield(void)
 {
+	/* Spins that only Yield (SpinWait, CAS retries) must still reach a safepoint for STW. */
+	il2x_gc_safepoint();
 	return (il2x_bool)(SwitchToThread() != 0);
 }
 
@@ -74,6 +80,8 @@ il2x_i64 il2x_time_utc_now(void)
 
 il2x_bool il2x_time_yield(void)
 {
+	/* Spins that only Yield (SpinWait, CAS retries) must still reach a safepoint for STW. */
+	il2x_gc_safepoint();
 	/* the system does not tell whether another thread ran */
 	sched_yield();
 	return 1;
@@ -112,8 +120,10 @@ void il2x_time_sleep(il2x_i32 milliseconds)
 	request.tv_sec = (time_t)(milliseconds / 1000);
 	request.tv_nsec = (long)(milliseconds % 1000) * 1000000L;
 
+	il2x_gc_blocking_enter();
 	/* a signal ends the wait early; carry on with what is left */
 	while (nanosleep(&request, &remaining) != 0 && errno == EINTR) request = remaining;
+	il2x_gc_blocking_leave();
 }
 
 #else

@@ -1,7 +1,0 @@
-cwd=D:\Dev\Reign\IL2X\_hosted_expected\nacldir2
-opendir=0xfefe0ab0
-entry='.' stat=0 errno=0 mode=40700
-entry='..' stat=0 errno=0 mode=40700
-entry='a' stat=0 errno=0 mode=40700
-entry='one.txt' stat=0 errno=0 mode=100600
-entry='tést.txt' stat=0 errno=0 mode=100600

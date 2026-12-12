@@ -139,9 +139,23 @@ internal sealed class CTypeEmitter
 		if (type.IsBoxed)
 		{
 			Separate(code);
+			bool portableGc = state.Target.GarbageCollector == CGarbageCollector.Portable;
 			code.Append("il2x_object* ").Append(names.BoxFunction(type)).Append('(').Append(names.CType(type)).Append(" value)\n{\n");
+			/* PortableGC: new_object may collect before value is installed — retain ref leaves across the alloc. */
+			if (portableGc && type.ContainsReferences)
+			{
+				foreach (string access in StructRefFieldAccesses(type, "value"))
+					code.Append("\til2x_gc_retain((void*)(").Append(access).Append("));\n");
+			}
 			code.Append('\t').Append(names.Boxed(type)).Append("* box = (").Append(names.Boxed(type)).Append("*)il2x_new_object(&")
-				.Append(names.TypeInfo(type)).Append(");\n\tbox->value = value;\n\treturn (il2x_object*)box;\n}\n");
+				.Append(names.TypeInfo(type)).Append(");\n\tbox->value = value;\n");
+			if (portableGc && type.ContainsReferences)
+			{
+				/* Box (on retain) now roots the leaves via the type map — drop the per-field retains. */
+				foreach (string access in StructRefFieldAccesses(type, "value"))
+					code.Append("\til2x_gc_publish(0, 0, (void*)(").Append(access).Append("));\n");
+			}
+			code.Append("\treturn (il2x_object*)box;\n}\n");
 		}
 
 		foreach (var method in methods)
@@ -428,6 +442,36 @@ internal sealed class CTypeEmitter
 			}
 		}
 
+		string gcRefs = "0";
+		int gcRefCount = 0;
+		string gcBoxOffset = "0";
+		if (state.Target.GarbageCollector == CGarbageCollector.Portable)
+		{
+			var offsetExpressions = new List<string>();
+			if (type.IsArray)
+			{
+				CollectValueRefOffsets(type.ElementType!, names.CType(type.ElementType!), offsetExpressions);
+			}
+			else if (type.IsValueType)
+			{
+				CollectValueRefOffsets(type, names.CType(type), offsetExpressions);
+				if (type.IsBoxed || type.RequiresRuntimeType)
+					gcBoxOffset = "(il2x_u32)offsetof(" + names.Boxed(type) + ", value)";
+			}
+			else if (type.Kind == ResolvedTypeKind.Class && !CNames.IsStaticClass(type))
+			{
+				CollectClassRefOffsets(type, offsetExpressions);
+			}
+
+			gcRefCount = offsetExpressions.Count;
+			if (gcRefCount != 0)
+			{
+				gcRefs = name + "__gc_refs";
+				output.Append("static const il2x_u32 ").Append(gcRefs).Append("[] = { ")
+					.Append(string.Join(", ", offsetExpressions)).Append(" };\n\n");
+			}
+		}
+
 		output.Append("const il2x_type ").Append(names.TypeInfo(type)).Append(" =\n{\n");
 		output.Append('\t').Append(TypeInfoReference(type.BaseType)).Append(", /* base type */\n");
 		output.Append('\t').Append(type.IsArray ? TypeInfoReference(type.ElementType) : isNullable ? TypeInfoReference(type.GenericArguments[0]) : "0").Append(", /* element type */\n");
@@ -438,7 +482,58 @@ internal sealed class CTypeEmitter
 		output.Append('\t').Append(interfaceCount).Append(",\n");
 		output.Append('\t').Append(interfaces).Append(",\n");
 		output.Append('\t').Append(vtable).Append(",\n");
-		output.Append('\t').Append(info).Append(" /* reflection */\n};\n");
+		output.Append('\t').Append(info).Append(", /* reflection */\n");
+		output.Append('\t').Append(gcRefCount.ToString(System.Globalization.CultureInfo.InvariantCulture)).Append(", ")
+			.Append(gcRefCount == 0 ? "0" : gcRefs).Append(", ").Append(gcBoxOffset).Append(" /* PortableGC */\n};\n");
+	}
+
+	/// <summary>Flattened managed-reference offsets within a class instance (object layout, <c>base</c> first).</summary>
+	private void CollectClassRefOffsets(ResolvedType type, List<string> offsets)
+	{
+		if (type.Kind != ResolvedTypeKind.Class) return;
+		if (type.BaseType is { Kind: ResolvedTypeKind.Class } parent && !ReferenceEquals(parent, types.Object))
+		{
+			var nested = new List<string>();
+			CollectClassRefOffsets(parent, nested);
+			string derivedStruct = names.StructName(type);
+			foreach (string inner in nested)
+				offsets.Add("(il2x_u32)offsetof(" + derivedStruct + ", base) + (" + inner + ")");
+		}
+
+		AppendStructFieldRefOffsets(type, names.StructName(type), offsets);
+	}
+
+	/// <summary>C expressions for each managed-ref leaf of a struct value (e.g. value.f_Tag).</summary>
+	private List<string> StructRefFieldAccesses(ResolvedType structType, string valueExpression)
+	{
+		var accesses = new List<string>();
+		CollectStructRefFieldAccesses(structType, valueExpression, accesses);
+		return accesses;
+	}
+
+	private void CollectStructRefFieldAccesses(ResolvedType structType, string prefix, List<string> accesses) =>
+		IRGcStructRefLayout.AppendFieldAccesses(structType, prefix, names, accesses);
+
+	/// <summary>Flattened managed-reference offsets within an unboxed value (struct or array element).</summary>
+	private void CollectValueRefOffsets(ResolvedType type, string cTypeName, List<string> offsets)
+	{
+		if (type.IsObjectReference)
+		{
+			offsets.Add("0");
+			return;
+		}
+		if (type.Kind != ResolvedTypeKind.Struct || !type.ContainsReferences) return;
+		AppendStructFieldRefOffsets(type, cTypeName, offsets);
+	}
+
+	private void AppendStructFieldRefOffsets(ResolvedType structType, string cTypeName, List<string> offsets) =>
+		IRGcStructRefLayout.AppendOffsetExpressions(structType, cTypeName, names, offsets);
+
+	private List<string> StructRefOffsetLeaves(ResolvedType structType)
+	{
+		var leaves = new List<string>();
+		AppendStructFieldRefOffsets(structType, names.CType(structType), leaves);
+		return leaves;
 	}
 
 	/// <summary>

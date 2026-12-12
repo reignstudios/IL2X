@@ -146,6 +146,15 @@ internal sealed partial class GnuToolchain : CToolchain
 		// Managed code may reinterpret memory through pointers of another type, which C compilers are allowed
 		// to assume never happens unless told otherwise.
 		string common = " -fno-strict-aliasing";
+		// Diagnostic / experiment hook (Vectors GCC probe, etc.): space-separated flags from the environment.
+		string? extraCFlags = Environment.GetEnvironmentVariable("IL2X_EXTRA_CFLAGS");
+		if (!string.IsNullOrWhiteSpace(extraCFlags)) common += " " + extraCFlags.Trim();
+
+		// GCC only, shadow-stack PortableGC: disable interprocedural register allocation across dense
+		// same-TU il2x_gc_retain_reset barriers (Vectors Clamp). Not needed for conservative roots
+		// (no retain_reset call density from shadow frames). Clang rejects this flag.
+		bool conservativeGc = request.Defines.Any(d => d == "IL2X_GC_CONSERVATIVE" || d.StartsWith("IL2X_GC_CONSERVATIVE=", StringComparison.Ordinal));
+		if (compiler == CCompiler.Gcc && !conservativeGc) common += " -fno-ipa-ra";
 
 		// A multiplication followed by an addition stays two operations that are each rounded, like in .NET. On
 		// processors with a combined instruction (ARM64, x86 with FMA) the compilers would use it otherwise,
@@ -192,7 +201,8 @@ internal sealed partial class GnuToolchain : CToolchain
 
 		// ---- generated code: one compiler process per batch of files, batches in parallel ----
 		{
-			string options = compile + " -std=c89 -pedantic -Wall " + optimization + common + SimdOptions(request.Simd) + (request.Threads ? threadOption : "")
+			string standard = request.CStandard == CLanguageStandard.C99 ? "c99" : "c89";
+			string options = compile + " -std=" + standard + " -pedantic -Wall " + optimization + common + SimdOptions(request.Simd) + (request.Threads ? threadOption : "")
 				+ Options(request.IncludeDirectories, jit != null ? request.Defines.Append(CRuntimeFiles.JitDefine) : request.Defines);
 			foreach (string directory in request.ThirdParty.SelectMany(thirdParty => thirdParty.PublicIncludeDirectories))
 			{

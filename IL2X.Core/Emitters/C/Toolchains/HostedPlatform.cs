@@ -43,7 +43,7 @@ public static class HostedPlatform
 	/// <summary>Capabilities of a hosted compiler when the program is run the way IL2X drives it (Node for Emscripten, sel_ldr for NaCl).</summary>
 	public static HostedCapabilities Capabilities(CCompiler compiler) => compiler switch
 	{
-		// Node + MEMFS: files; Wasm also has -pthread. Asm.js (wasm2js) cannot lower 64-bit atomics, so no Threads.
+		// Node + MEMFS: files; Wasm also has -pthread. Asm.js is built single-threaded, so no Threads.
 		CCompiler.Wasm =>
 			HostedCapabilities.Stdio | HostedCapabilities.FileIO | HostedCapabilities.Directories | HostedCapabilities.Threads | HostedCapabilities.SecureRandom,
 		CCompiler.AsmJs =>
@@ -58,34 +58,111 @@ public static class HostedPlatform
 		_ => HostedCapabilities.None
 	};
 
-	/// <summary>Whether a test project of this name can run on the hosted compiler; <paramref name="reason"/> explains a skip.</summary>
-	public static bool CanRunTest(string testName, CCompiler compiler, out string reason) =>
-		CanRunTest(testName, compiler, CGarbageCollector.None, out reason);
+	/// <summary>
+	/// Platforms where Boehm GC may be selected (internal allow-list, same idea as the PortableGC
+	/// platform→root-mode table). Desktop C compilers only: Windows, macOS, and Linux.
+	/// Every hosted target (WASM, asm.js, NaCl, PNaCl) and any new C target is PortableGC-only unless this list grows.
+	/// </summary>
+	public static bool IsBoehmAllowed(CCompiler compiler) => compiler switch
+	{
+		CCompiler.Msvc or CCompiler.Clang or CCompiler.Gcc => true,
+		_ => false
+	};
 
-	/// <summary>Like <see cref="CanRunTest(string, CCompiler, out string)"/>, with the GC the suite is using.</summary>
-	public static bool CanRunTest(string testName, CCompiler compiler, CGarbageCollector gc, out string reason)
+	/// <summary>User-facing list of platforms where <c>--gc boehm</c> is permitted.</summary>
+	public const string BoehmAllowedPlatformsText = "Windows, macOS, and Linux";
+
+	/// <summary>Compile-time error when <c>--gc boehm</c> is used outside <see cref="IsBoehmAllowed"/>.</summary>
+	public static string BoehmNotAllowedReason(CCompiler compiler) =>
+		"Boehm GC is only supported on " + BoehmAllowedPlatformsText
+		+ "; not for " + CompilerLabel(compiler) + ". Use --gc portable or --gc none.";
+
+	/// <summary>
+	/// Default GC when a publish/test names no <c>--gc</c>. Always PortableGC (hosted targets are not
+	/// on the Boehm allow-list; desktop default is PortableGC).
+	/// </summary>
+	public static CGarbageCollector DefaultGarbageCollectorFor(IEnumerable<CCompiler> compilers) =>
+		CGarbageCollector.Portable;
+
+	/// <summary>
+	/// Historical flag for “hosted PortableGC suite is green.” Hosted targets always allow PortableGC now
+	/// (Boehm is PC-only); this remains for docs / future suite gating announcements.
+	/// </summary>
+	public static bool PortableGcValidated => false;
+
+	/// <summary>
+	/// Rejects Boehm outside <see cref="IsBoehmAllowed"/>. Hosted targets always accept PortableGC / none.
+	/// </summary>
+	public static bool CanUseGarbageCollector(CCompiler compiler, CGarbageCollector gc, out string reason)
 	{
 		reason = "";
+		if (gc == CGarbageCollector.Boehm && !IsBoehmAllowed(compiler))
+		{
+			reason = BoehmNotAllowedReason(compiler);
+			return false;
+		}
+		return true;
+	}
+
+	static string CompilerLabel(CCompiler compiler) => compiler switch
+	{
+		CCompiler.Wasm => "wasm",
+		CCompiler.AsmJs => "asm.js",
+		CCompiler.PNaCl => "pnacl",
+		CCompiler.NaCl => "nacl",
+		CCompiler.Msvc => "msvc",
+		CCompiler.Clang => "clang",
+		CCompiler.Gcc => "gcc",
+		_ => compiler.ToString().ToLowerInvariant()
+	};
+
+	/// <summary>Whether a test project of this name can run on the hosted compiler; <paramref name="reason"/> explains a skip.</summary>
+	public static bool CanRunTest(string testName, CCompiler compiler, out string reason) =>
+		CanRunTest(testName, compiler, CGarbageCollector.None, PortableGcRootingMode.Baseline, out reason);
+
+	/// <summary>Like <see cref="CanRunTest(string, CCompiler, out string)"/>, with the GC the suite is using.</summary>
+	public static bool CanRunTest(string testName, CCompiler compiler, CGarbageCollector gc, out string reason) =>
+		CanRunTest(testName, compiler, gc, PortableGcRootingMode.Baseline, out reason);
+
+	/// <summary>Like <see cref="CanRunTest(string, CCompiler, CGarbageCollector, out string)"/>, with PortableGC rooting mode.</summary>
+	public static bool CanRunTest(string testName, CCompiler compiler, CGarbageCollector gc, PortableGcRootingMode portableGcRooting, out string reason)
+	{
+		reason = "";
+		// Precise dead-local / live-slot checks are PortableGC-only (Boehm may still see stack slots; none never frees).
+		// Baseline rooting keeps every published slot until frame pop, so the dead-local assertion cannot pass there.
+		if (testName == "LiveSlots" && gc != CGarbageCollector.Portable)
+		{
+			reason = "LiveSlots requires PortableGC precise shadow-stack liveness";
+			return false;
+		}
+		if (testName == "LiveSlots" && gc == CGarbageCollector.Portable && portableGcRooting != PortableGcRootingMode.Optimized)
+		{
+			reason = "LiveSlots requires shadow-stack Optimized live-slot clearing (skipped for Conservative / Baseline)";
+			return false;
+		}
+		// Hazard 2 (one-past-end as sole root) is conservative-scan only; shadow-stack platforms cannot pass it.
+		if (testName == "GcConservativeHazards" && gc == CGarbageCollector.Portable
+			&& portableGcRooting == PortableGcRootingMode.Optimized)
+		{
+			reason = "GcConservativeHazards requires conservative stack scan (skipped on shadow-stack platforms)";
+			return false;
+		}
+
 		if (!IsHosted(compiler)) return true;
+
+		if (!CanUseGarbageCollector(compiler, gc, out reason)) return false;
 
 		HostedCapabilities have = Capabilities(compiler);
 		HostedCapabilities need = RequiredCapabilities(testName);
-		// Asm.js has no real pthreads (wasm2js cannot lower 64-bit atomics with --enable-threads).
-		if (compiler == CCompiler.AsmJs && StartsOsThreads(testName))
-		{
-			reason = "unsupported on asm.js: no pthreads (wasm2js); use wasm for OS-thread tests";
-			return false;
-		}
-		// Boehm on Emscripten has no GC_THREADS: programs that start OS threads must use the none collector.
-		if (need.HasFlag(HostedCapabilities.Threads) && StartsOsThreads(testName)
-			&& compiler == CCompiler.Wasm
-			&& gc == CGarbageCollector.Boehm)
-		{
-			reason = "unsupported with Boehm on Emscripten: no GC_THREADS (use --gc none for thread tests)";
-			return false;
-		}
-
 		HostedCapabilities missing = need & ~have;
+		// A missing host feature other than threads (AsyncIO's sockets) is the reason on every hosted target.
+		if (compiler == CCompiler.AsmJs && (missing & ~HostedCapabilities.Threads) == HostedCapabilities.None
+			&& (StartsOsThreads(testName) || missing.HasFlag(HostedCapabilities.Threads)))
+		{
+			reason = "unsupported on asm.js: built without pthreads; use wasm for OS-thread tests";
+			return false;
+		}
+		if (compiler == CCompiler.AsmJs) missing &= ~HostedCapabilities.Threads;
 		if (missing == HostedCapabilities.None) return true;
 
 		reason = DescribeMissing(missing);
@@ -95,8 +172,9 @@ public static class HostedPlatform
 	/// <summary>Maps internal test project names to the host features they need beyond portable C.</summary>
 	public static HostedCapabilities RequiredCapabilities(string testName) => testName switch
 	{
+		// SyncWithoutThreads starts no thread: it checks the runtime built without IL2X_THREADS.
 		"Threading" or "UnhandledThreadException" or "WaitHandles" or "Monitors" or "Tasks" or "Async"
-			or "SyncWithoutThreads"
+			or "GcStackReuse" or "GcThreadAttachStress" or "GcRetainDepth"
 			=> HostedCapabilities.Threads,
 
 		// AsyncIO exercises Memory/stream async and also TCP AcceptAsync / TcpListener — needs host sockets.
@@ -129,7 +207,8 @@ public static class HostedPlatform
 
 	/// <summary>Tests that create OS threads (need a GC that can see every thread's stack).</summary>
 	public static bool StartsOsThreads(string testName) => testName is
-		"Threading" or "UnhandledThreadException" or "WaitHandles" or "Monitors" or "Tasks" or "Async" or "AsyncIO";
+		"Threading" or "UnhandledThreadException" or "WaitHandles" or "Monitors" or "Tasks" or "Async" or "AsyncIO"
+			or "GcStackReuse" or "GcThreadAttachStress" or "GcRetainDepth";
 
 	/// <summary>File names to try for hosted ExpectedOutput (before the desktop ExpectedOutput.txt).</summary>
 	public static IEnumerable<string> ExpectedOutputSuffixes(CCompiler compiler, bool singleFile = false)
@@ -142,7 +221,6 @@ public static class HostedPlatform
 			CCompiler.NaCl => "nacl",
 			_ => "hosted"
 		};
-		// Single-file asm.js (wasm2js) can canonicalise NaN / float payloads differently than per-type builds.
 		if (singleFile) yield return specific + "-single";
 		yield return specific;
 		yield return "hosted";
@@ -175,6 +253,54 @@ public static class HostedPlatform
 			if (!string.IsNullOrWhiteSpace(candidate) && Directory.Exists(candidate)) return Path.GetFullPath(candidate);
 		}
 		return null;
+	}
+
+	/// <summary>
+	/// Root of the fastcomp Emscripten SDK that builds true asm.js (<c>"use asm"</c>), or null. The upstream
+	/// (LLVM wasm backend) SDK of the WASM target cannot: its <c>-sWASM=0</c> output is wasm2js, plain JS.
+	/// Looks at IL2X_ASMJS_EMSDK, then EMSDK when it is a fastcomp SDK, then E:\SDK\asm.js\emsdk.
+	/// </summary>
+	public static string? FindAsmJsEmscriptenRoot()
+	{
+		foreach (string? candidate in new[]
+		{
+			Environment.GetEnvironmentVariable("IL2X_ASMJS_EMSDK"),
+			Environment.GetEnvironmentVariable("EMSDK"),
+			@"E:\SDK\asm.js\emsdk"
+		})
+		{
+			if (string.IsNullOrWhiteSpace(candidate)) continue;
+			string root = Path.GetFullPath(candidate);
+			if (File.Exists(Path.Combine(root, "fastcomp", "emscripten", "emcc.py"))) return root;
+		}
+		return null;
+	}
+
+	/// <summary>A tool of the SDK directory <paramref name="directory"/> (node.exe, python.exe), searched one level of version directories deep.</summary>
+	internal static string? FindSdkTool(string root, string directory, string relative)
+	{
+		string parent = Path.Combine(root, directory);
+		if (!Directory.Exists(parent)) return null;
+		foreach (string version in Directory.EnumerateDirectories(parent).OrderByDescending(path => path, StringComparer.OrdinalIgnoreCase))
+		{
+			string candidate = Path.Combine(version, relative);
+			if (File.Exists(candidate)) return candidate;
+		}
+		return null;
+	}
+
+	/// <summary>emcc for <paramref name="compiler"/>: the fastcomp SDK's for asm.js, otherwise on PATH or under EMSDK.</summary>
+	public static string? FindEmcc(CCompiler compiler)
+	{
+		if (compiler == CCompiler.AsmJs)
+		{
+			string? asmRoot = FindAsmJsEmscriptenRoot();
+			if (asmRoot == null) return null;
+			string emscripten = Path.Combine(asmRoot, "fastcomp", "emscripten");
+			string candidate = Path.Combine(emscripten, OperatingSystem.IsWindows() ? "emcc.bat" : "emcc");
+			return File.Exists(candidate) ? candidate : null;
+		}
+		return FindEmcc();
 	}
 
 	/// <summary>emcc on PATH or under EMSDK.</summary>
@@ -337,6 +463,20 @@ public static class HostedPlatform
 		}
 	}
 
+	/// <summary>Node to run the output of <paramref name="compiler"/>: asm.js uses the Node of its fastcomp SDK.</summary>
+	public static string? FindNode(CCompiler compiler)
+	{
+		if (compiler == CCompiler.AsmJs)
+		{
+			string? root = FindAsmJsEmscriptenRoot();
+			if (root == null) return null;
+			return FindSdkTool(root, "node", Path.Combine("bin", OperatingSystem.IsWindows() ? "node.exe" : "node"))
+				?? FindSdkTool(root, "node", OperatingSystem.IsWindows() ? "node.exe" : Path.Combine("bin", "node"))
+				?? CToolchain.FindExecutableOnPath("node");
+		}
+		return FindNode();
+	}
+
 	public static string? FindNode()
 	{
 		string? fromEmsdk = Environment.GetEnvironmentVariable("EMSDK_NODE");
@@ -345,7 +485,49 @@ public static class HostedPlatform
 	}
 
 	/// <summary>
-	/// Firefox from the user-supplied SDK tree (asm.js / wasm2js browser smoke only; WASM suite uses Node), or null.
+	/// Python 2.7 for the Pepper <c>pnacl-*.bat</c> drivers (they invoke <c>python</c> from PATH and do not
+	/// run on Python 3). Looks at <c>IL2X_PYTHON27</c>, then <c>C:\Python27\python.exe</c>, then a PATH entry
+	/// whose <c>python -V</c> reports 2.7. Returns the interpreter path, or null.
+	/// </summary>
+	public static string? FindPython27()
+	{
+		string? fromEnv = Environment.GetEnvironmentVariable("IL2X_PYTHON27");
+		if (!string.IsNullOrWhiteSpace(fromEnv) && File.Exists(fromEnv)) return fromEnv;
+
+		const string wellKnown = @"C:\Python27\python.exe";
+		if (File.Exists(wellKnown)) return wellKnown;
+
+		string? onPath = CToolchain.FindExecutableOnPath("python");
+		if (onPath != null && LooksLikePython27(onPath)) return onPath;
+		return null;
+	}
+
+	private static bool LooksLikePython27(string python)
+	{
+		try
+		{
+			var info = new ProcessStartInfo(python)
+			{
+				Arguments = "-V",
+				RedirectStandardOutput = true,
+				RedirectStandardError = true,
+				UseShellExecute = false,
+				CreateNoWindow = true
+			};
+			using var process = Process.Start(info);
+			if (process == null) return false;
+			string text = process.StandardOutput.ReadToEnd() + process.StandardError.ReadToEnd();
+			process.WaitForExit(5000);
+			return text.Contains("Python 2.7", StringComparison.Ordinal);
+		}
+		catch (Exception)
+		{
+			return false;
+		}
+	}
+
+	/// <summary>
+	/// Firefox from the user-supplied SDK tree (asm.js browser host; the WASM suite uses Node only), or null.
 	/// Looks under IL2X_FIREFOX, then E:\SDK\FirefoxOS\Firefox\...\core\firefox.exe.
 	/// </summary>
 	public static string? FindFirefox()
@@ -378,7 +560,7 @@ public static class HostedPlatform
 
 		if (compiler is CCompiler.Wasm or CCompiler.AsmJs)
 		{
-			string? node = FindNode()
+			string? node = FindNode(compiler)
 				?? throw new InvalidOperationException("node was not found to run Emscripten output");
 			var start = new ProcessStartInfo(node)
 			{
@@ -389,6 +571,9 @@ public static class HostedPlatform
 				RedirectStandardOutput = true,
 				RedirectStandardError = true
 			};
+			// V8's optimizing wasm tier aborts with "Fatal process out of memory: Zone" on very large functions
+			// (Vectors' Vector512 tests are ~1.7 MB each); the baseline tier runs them.
+			if (compiler == CCompiler.Wasm) start.ArgumentList.Add("--liftoff-only");
 			start.ArgumentList.Add(builtPath);
 			foreach (string argument in arguments) start.ArgumentList.Add(argument);
 			return start;

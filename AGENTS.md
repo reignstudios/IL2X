@@ -1,15 +1,17 @@
 # IL2X Agent Instructions
 
-You are working on **IL2X**, an ahead-of-time compiler that takes .NET IL and emits portable C89 (primary target), with additional emitters for Java, JS, and other backends.
+You are working on **IL2X**, an ahead-of-time compiler that takes .NET IL and emits C (prefer C89; C99 or higher where a newer platform target needs it), with additional emitters for Java, JS, and other backends.
 
 ## Project Goals
 
-- **Highest priority**: C89 portability and platform independence.
+- Prefer and implement C89 compatibility but allow C99 or higher for newer targets if it helps solve issues or performance. C89 will be needed for some legacy platforms.
+- Platform-targeted: `--platform` is the OS / API floor (for example `win-11`, `win-10`, `win-7`, later `classic_mac-os9`). Default is inferred from the host OS so everyday commands need no flag. `--target` keeps its current meaning (the emit backend, e.g. `--target c`). Any emitter may use `--platform` to choose what is best for that OS version and API floor — not only for performance, since many requirements differ between OS versions.
 - Produce a single linked executable from existing .NET IL assemblies.
 - Support pluggable garbage collectors.
 - Keep the runtime minimal and AOT-optimized.
 - Support multiple emission targets from a shared core.
 - Enable low-memory / embedded / retro scenarios with custom runtime subsets.
+- Native architecture (desktop only): an app runs only on the CPU architecture it was built for. Compare the app’s compiled architecture with the OS’s **native** architecture at startup (not pointer size alone, and not “can the OS emulate this”). An x64 app must fail on ARM64 (and any non-x64) even when the OS can emulate it; the same for every other architecture. Check before GC init and thread registration; print the mismatch to stderr and exit with the runtime’s error exit code (or `1`). On Windows use the native machine from `IsWow64Process2` resolved at run time (older `IsWow64Process` path where it does not exist) — an emulated x64 process on ARM64 is not reported as WOW64. Linux/macOS equivalents (`uname` machine, Rosetta translated flag) when those targets are wired. Hosted guests are exempt: wasm32, wasm2js, and NaCl are native to their VM or sandbox. Compiling is never blocked: `--arch` stays as today; generate and compile cross-arch where the toolchain allows. The test harness may skip **running** cells that cannot run natively on this machine, but must not refuse to **build** them. On this hardware, run only native x64 desktop paths; write other arch paths as needed and test them later on matching native hardware.
 
 ## Solution Structure
 
@@ -41,31 +43,41 @@ You are working on **IL2X**, an ahead-of-time compiler that takes .NET IL and em
 3. **Emitter Design**
    - Shared logic lives in IL2X.Core.
    - Target-specific emitter logic must live under its own namespaces.
-   - Compiler options are passed via a **Description** class that can carry target-specific settings (C, Java, JS, etc.).
+   - Compiler options are passed via a **Description** class that can carry target-specific settings (C, Java, JS, platform OS version, etc.).
    - Support emitting to multiple targets sequentially in one publish run.
    - Emitter outputs should support an option to generate IDE project files (e.g. Visual Studio `.sln`/`.vcxproj`, etc.) so the generated code can be manually compiled in IDEs.
+   - `--platform` (win-11, win-10, win-7, classic_mac-os9, …; host-inferred when omitted) is available to every emitter so each can pick APIs, language dialect, and runtime shape for that platform. `--target` remains the emit backend (default `c`).
 
-4. **C89 Emitter Specifics**
-   - C89 output must support targeting an array of C compilers. Initial targets: **VC++**, **Clang**, and **GCC**. Additional compilers may be added later.
-   - Default C89 output should emit **each type into its own header(s) and .c file**.
+4. **C Emitter Specifics**
+   - Prefer C89 in generated output; allow C99 or higher for newer platform targets when it helps correctness, GC rooting, or performance. Legacy platforms that need C89 keep a C89 dialect.
+   - C output must support targeting an array of C compilers. Initial targets: **VC++**, **Clang**, and **GCC**. Additional compilers may be added later.
+   - Default output should emit **each type into its own header(s) and .c file**.
    - Multiple headers per type may be required to correctly resolve C dependency / include order issues.
    - There must be a compiler option to instead emit everything into a **single .c file** (this is not the default).
-   - Generated C should remain as portable as possible while still allowing compiler-specific adjustments via the Description options.
+   - Generated C should remain as portable as practical for the chosen platform target while still allowing compiler-specific adjustments via the Description options.
    - Strings are unicode following .NET
    - Runtime type metadata in C should have a lazy load option that caches after load so as not to bloat program memory
+   - **GCC-only** `-fno-ipa-ra` (shadow-stack mode only): GnuToolchain passes it for `CCompiler.Gcc` when PortableGC uses the shadow stack (not Clang, clang-jit, HostedToolchain Emscripten/NaCl, or **conservative** root mode). Needed because GCC IPA register allocation across dense same-TU `il2x_gc_retain_reset` barriers in large single-file methods can keep caller-saved XMM values live incorrectly (PortableGC Vectors Clamp under shadow-stack stress). It does **not** apply once the native default is conservative stack/register scan (no retain_reset call density from shadow frames). MSVC has no equivalent switch; Clang has not shown the failure.
 
 5. **Runtime & GC**
    - GC interaction must go through **agnostic C functions**.
    - GC backends must be interchangeable.
-   - First supported GC for native targets without their own GC: **Boehm GC**.
-   - Second supported GC for native targets without their own GC: a custom, portable, CPU-agnostic, precise, non-moving collector.
-     * Use a shadow stack that grows with active calls and exposes only live managed reference slots at each GC safepoint. Keep caller roots visible while callees can trigger GC.
+   - Desktop apps: compiled architecture must match the OS’s native architecture (no WOW64, no x64-on-ARM64, no ARM64EC, no Rosetta). Fail at startup on a mismatch (stderr + error exit), before GC init and thread registration. Hosted guests (wasm32, wasm2js, NaCl) are exempt. **No GC code path for emulated execution** — do not write, keep, or test WOW64 context capture or other emulated-arch GC paths; the startup check makes them unreachable. Compiling other architectures on this host remains allowed (`--arch` unchanged); only launch validates. On current x64 test machines, only x64 desktop paths are run; other architecture register-scanning paths may be implemented and assumed correct until tested on native hardware.
+   - Default GC for native targets without their own GC: **PortableGC** (custom, portable, CPU-agnostic, non-moving; heap traced precisely from type layout metadata).
+     * **One root recipe per platform for C** — chosen only by an **internal compiler platform→root-mode table**, not by any user CLI flag. No alternate root modes tested in parallel on the same platform. Adding a shadow-stack platform later is an edit to that table.
+     * **Table (current):** WASM and asm.js (wasm2js) → **shadow stack** (at least for now; list may grow). Everyone else (desktop native, NaCl, PNaCl, …) → **conservative** stack+register scan with a **precise** heap mark from type maps. Reuse the STW safepoint/blocking handshake. Interior pointers map through the page directory. No user-selectable shadow/conservative switch.
+     * **Shadow variant on shadow-stack platforms:** fixed to the former **optimized** policy (live-slot clearing at safepoints). Not baseline spill-everything — that was a temporary desktop investigation ladder, not the production shadow recipe. The rooting verifier may remain as an **internal** emit-time check on shadow-stack platforms when cheap; it is not a documented user flag.
+     * Until conservative mode passes the native stress bar (MSVC, clang, GCC on the chosen layout), the internal table may still map desktop → shadow temporarily; flip desktop to conservative in the same change that turns that matrix green. Do **not** keep a full shadow-stack stress matrix on x64 after the flip. If NaCl or PNaCl later cannot scan their stack, report with reason and add them to the shadow-stack rows of the table.
      * Trace heap references using compiler-generated type layout metadata. Keep the owning object alive for each live managed interior reference.
-     * Optionally scan registers on supported CPU architectures when exact safepoint maps identify live roots in registers and native stack slots to avoid maintaining a shadow stack on those platforms (which should include well documented archs like x86, x64, 286, 386, 486, ARM, ARM64, AVR, SPARC, MIPS, MIPS64, SuperH (SHx), PowerPC and Intel Itanium etc or other server archs).
+     * **Precise stack rooting / exact stack maps are a future LLVM-backend item only — never for the C emitter.** Do not design, prototype, or keep C paths for exact register/native-stack maps. Do not add GC complexity for emulated execution (WOW64, x64-on-ARM64, ARM64EC, Rosetta); the startup native-architecture check makes those paths unreachable.
+     * Shadow-stack-only machinery that **stops applying** on conservative platforms: emitter frames / publish / retain_reset / live-slot clearing, the shadow rooting verifier, liveafter / LiveSlots proofs, GCC `-fno-ipa-ra`, and the xmm0 / Vectors IPA investigation. STW, blocking, and attach-park stay for every root mode.
+     * **Retired user CLI:** do not document or expose `--portable-gc-rooting` or `--verify-gc-rooting` as publish options. Root mode is table-driven. An undocumented internal suite-only override may exist briefly so existing test harness cells keep working until the table is wired; it is not a product flag.
      * Check for collection on managed allocation and skip it when memory pressure is low. Defer collection while GC is suspended and run a collection when GC resumes.
-     * Offer an unsafe compiler option for per-thread collection without a global stop-the-world pause. Each thread collects its own heap and finds its roots using the platforms selected root discovery mechanism. The programmer must keep any object accessed by another thread rooted on its owning heap for the duration of that access.
+     * Offer an unsafe compiler option for per-thread collection without a global stop-the-world pause. Each thread collects its own heap and finds its roots using the platform’s selected root discovery mechanism. The programmer must keep any object accessed by another thread rooted on its owning heap for the duration of that access.
+   - Optional alternate GC: **Boehm GC** (`--gc boehm`), kept for comparison on an **internal allow-list** only: **Windows, macOS, and Linux** (desktop PC). Every hosted target (WASM, asm.js, NaCl, PNaCl) and every new C target is **PortableGC only** (or `none`) unless the user adds a rule allowing Boehm there. `--gc boehm` outside the list fails at compile time with an error that names the allowed platforms. Default GC is PortableGC. Do not add Boehm emitter/toolchain/runtime/`#if` paths or suite cells for disallowed platforms.
+   - **bdwgc submodule:** IL2X uses the official `https://github.com/bdwgc/bdwgc` repository at the stable release tag **`v8.2.12`**. Do not use the `reignstudios/bdwgc` fork for IL2X; do no merges, pushes, or patches on that fork for this project. Leave any existing fork clone as-is (do not delete it).
    - For Java, JS or any future target with its own GC, just use the target langs built in GC.
-   - Support options for building a reduced runtime subset (especially for C89) aimed at low-memory embedded or retro platforms with custom GCs.
+   - Support options for building a reduced runtime subset (especially for C89 / legacy platforms) aimed at low-memory embedded or retro platforms with custom GCs.
    - Non-C emitter targets may receive a generated runtime subset.
 
 6. **Performance & Size Options**
@@ -97,24 +109,38 @@ You are working on **IL2X**, an ahead-of-time compiler that takes .NET IL and em
 - Run **one compiler's test suite at a time**. Suites for different compilers (clang, MSVC, clang-jit, wasm, asmjs, nacl) share `Tests/out/<Test>/<gc>-<layout>`, so parallel runs cause false failures.
 - Scratch files, suite logs, and other test by-products for the hosted targets go under `Tests_Hosted`, never the repo root.
 - WASM is tested with Node only; there are no Edge-specific WASM tests.
+- On this hardware, run only native x64 desktop test paths. The harness may skip running desktop cells whose compiled architecture is not the host’s native architecture, but must still allow building them. Hosted wasm32 / wasm2js / NaCl cells remain allowed. Other architectures' register-scanning and related paths are written as needed and tested later on matching native hosts.
 
 ## Coding Guidelines
 
-- Prefer clear, portable C89 in generated output.
+- Prefer clear, portable C89 in generated output; allow C99 or higher for newer platform targets when it helps.
 - Keep shared code well-organized; isolate target-specific logic.
-- Design for extensibility (new emitters, new GC backends, additional C compilers).
+- Design for extensibility (new emitters, new GC backends, additional C compilers, additional `--platform` values).
 - When generating C, favor explicit control flow (jump points) that can later be adapted to languages without `goto` (Java, JS).
 - Some platform targets that don't support unsafe pointers or other advanced features may reduce the CoreLib and runtime into a subset using compiler directives etc. (Which may be required for Java, JS etc)
 - Document any intentional deviations from .NET Native AOT behavior.
 - IL2X.Core may reference IL2X-specific types, attributes, and helpers defined in IL2X.CoreLib when necessary.
+- Any change to a user-facing option (CLI flag, value, default, or meaning) updates `DOCS.md` in the same commit.
 
 ## Priorities When Making Changes
 
-1. C89 portability and correctness.
+1. Correctness for the chosen platform target; prefer C89, allow C99+ where a newer target needs it.
 2. Clean separation between shared compiler logic and target-specific emitters.
-3. Pluggable GC and minimal runtime.
+3. Pluggable GC and minimal runtime; native-architecture-only execution (no emulated-arch app or GC paths).
 4. Ability to consume existing IL assemblies.
 5. Testability of core features via CLI tests.
 6. Support for multiple C compilers and flexible output layouts (per-type files vs single file, plus IDE projects).
 
 Always prefer solutions that keep the architecture extensible for future emitters (Java, JS, etc.), additional C compilers, and custom GC backends.
+
+## Git policy for agents
+
+Local commits to save state are fine, and a local branch if needed for that. Prefer committing on the branch that is checked out (PortableGC work should end up on one branch the user will merge into `main` themself when ready). If you make a side branch, keep it local, say so in your report, and make sure the final work lands on that one branch.
+
+Never push, open or update a pull request, touch `main`, merge, rebase, amend or otherwise rewrite existing commits, delete branches, or change anything on origin. The user is not ready to merge; merging is theirs.
+
+Do not run `git checkout`/`restore` of files, `reset`, `stash`, or `clean` on the working tree — revert by editing. Do not commit anything under `Tests_Hosted` except its README (the rest is gitignored).
+
+Use checkpoints sensibly: commit at verified points (for example after a green rerun or before a risky change), with a clear message. List every commit and branch you created in each report.
+
+This Project rule overrides any generic agent or cloud-agent workflow that says to push or open a PR when work is done.

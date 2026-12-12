@@ -51,9 +51,13 @@ internal static class CRuntimeFiles
 	public static string GCSource(CGarbageCollector collector) => collector switch
 	{
 		CGarbageCollector.Boehm => "il2x_gc_boehm.c",
+		CGarbageCollector.Portable => "il2x_gc_portable.c",
 		CGarbageCollector.None => "il2x_gc_none.c",
 		_ => throw new ArgumentOutOfRangeException(nameof(collector))
 	};
+
+	/// <summary>Header of PortableGC shadow-stack helpers; emitted code includes it when that collector is selected.</summary>
+	public const string PortableGCHeader = "il2x_gc_portable.h";
 
 	public static bool Exists(string fileName)
 	{

@@ -22,6 +22,14 @@ typedef struct il2x_type_table
 static il2x_type_table il2x_type_objects;
 static il2x_bool il2x_type_objects_rooted;
 
+/*
+ * Grow allocates new keys/values blocks before they are installed in il2x_type_objects. Those
+ * payloads live only in C locals until then, and PortableGC does not scan C stacks — under
+ * --gc-stress the second alloc would sweep the first. Hold them here as explicit roots.
+ */
+static void* il2x_type_grow_hold[2];
+static il2x_bool il2x_type_grow_hold_rooted;
+
 #if defined(IL2X_THREADS)
 static il2x_mutex il2x_type_objects_lock = IL2X_MUTEX_INIT;
 #define IL2X_TYPE_OBJECTS_LOCK() il2x_mutex_lock(&il2x_type_objects_lock)
@@ -48,9 +56,28 @@ static il2x_bool il2x_type_table_grow(il2x_type_table* table)
 
 	larger.capacity = table->capacity == 0 ? 64 : table->capacity * 2;
 	larger.count = table->count;
+	if (!il2x_type_grow_hold_rooted)
+	{
+		il2x_gc_add_roots(il2x_type_grow_hold, il2x_type_grow_hold + 2);
+		il2x_type_grow_hold_rooted = 1;
+	}
+	/* keys: type descriptors are static — atomic. values: Type object slots — refs kind.
+	 * Two allocations: grow_hold (add_roots) keeps both alive across the second alloc — C locals alone
+	 * are not PortableGC roots (same class of bug as missing IL2X_GC_HOLD in other helpers). */
 	larger.keys = (const il2x_type**)il2x_gc_alloc_atomic(larger.capacity * sizeof(const il2x_type*));
-	larger.values = (il2x_object**)il2x_gc_alloc(larger.capacity * sizeof(il2x_object*));
-	if (larger.keys == 0 || larger.values == 0) return 0;
+	if (larger.keys == 0) return 0;
+	il2x_type_grow_hold[0] = (void*)larger.keys;
+	larger.values = (il2x_object**)il2x_gc_alloc_refs(larger.capacity * sizeof(il2x_object*));
+	if (larger.values == 0)
+	{
+		il2x_type_grow_hold[0] = 0;
+#if defined(IL2X_PORTABLE_GC)
+		/* Defined removal: keys stay unmarked and will be swept; drop the alloc retain. */
+		il2x_gc_publish(0, 0, (void*)larger.keys);
+#endif
+		return 0;
+	}
+	il2x_type_grow_hold[1] = (void*)larger.values;
 
 	for (i = 0; i != table->capacity; ++i)
 	{
@@ -61,6 +88,13 @@ static il2x_bool il2x_type_table_grow(il2x_type_table* table)
 		larger.values[slot] = table->values[i];
 	}
 	*table = larger;
+	il2x_type_grow_hold[0] = 0;
+	il2x_type_grow_hold[1] = 0;
+#if defined(IL2X_PORTABLE_GC)
+	/* Table (add_roots) now roots both blocks — drop alloc retains so depth stays nesting-bounded. */
+	il2x_gc_publish(0, 0, (void*)larger.keys);
+	il2x_gc_publish(0, 0, (void*)larger.values);
+#endif
 	return 1;
 }
 
