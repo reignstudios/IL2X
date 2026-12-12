@@ -2,7 +2,7 @@
 
 # IL2X
 Translates .NET IL to supported and unsuported .NET platforms and architectures. (Powered by Cecil)<br>
-NOTE: <a href="https://github.com/reignstudios/CS2X">CS2X</a> is a language subset for further performance and extended portability for embedded or shader/compute targets
+NOTE: <a href="https://github.com/reignstudios/CS2X">CS2X</a> is a language subset for further performance and extended portability for embedded or shader/compute targets<br>
 See [Docs](DOCS.md) for usage!
 
 ## Goals
