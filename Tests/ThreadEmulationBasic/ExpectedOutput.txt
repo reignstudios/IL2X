@@ -1,0 +1,9 @@
+﻿main: same object = True
+main: id = True
+value = 7
+own id = True
+same object = True
+joined: alive = True
+yield workers = 3
+arrived = 4
+distinct ids = True

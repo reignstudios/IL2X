@@ -600,7 +600,7 @@ public sealed class CEmitter : IEmitter
 					.Append(", ").Append(state.FrameBytesName(createArgs)).Append(");\n");
 				code.Append("\t\targs_frame->p0 = (il2x_i32)argc;\n");
 				code.Append("\t\targs_frame->p1 = (il2x_u8**)argv;\n");
-				code.Append("\t\tif (args_frame->base.fn(&args_frame->base) == IL2X_RESUMABLE_EXCEPTION)\n");
+				code.Append("\t\tif (il2x_resumable_invoke(&args_frame->base) == IL2X_RESUMABLE_EXCEPTION)\n");
 				code.Append("\t\t{\n\t\t\til2x_resumable_pop();\n\t\t\til2x_throw(il2x_exception_current);\n\t\t}\n");
 				code.Append("\t\targv_managed = args_frame->il2x_ret;\n");
 				code.Append("\t\til2x_resumable_pop();\n");
@@ -608,7 +608,7 @@ public sealed class CEmitter : IEmitter
 					.Append("*)il2x_resumable_push((il2x_resumable_fn)").Append(names.Method(entryPoint))
 					.Append(", ").Append(state.FrameBytesName(entryPoint)).Append(");\n");
 				code.Append("\t\tentry_frame->p0 = argv_managed;\n");
-				code.Append("\t\tif (entry_frame->base.fn(&entry_frame->base) == IL2X_RESUMABLE_EXCEPTION)\n");
+				code.Append("\t\tif (il2x_resumable_invoke(&entry_frame->base) == IL2X_RESUMABLE_EXCEPTION)\n");
 				code.Append("\t\t{\n\t\t\til2x_resumable_pop();\n\t\t\til2x_throw(il2x_exception_current);\n\t\t}\n");
 				if (returnsValue) code.Append("\t\tresult = entry_frame->il2x_ret;\n");
 				code.Append("\t\til2x_resumable_pop();\n\t}\n");
@@ -623,7 +623,7 @@ public sealed class CEmitter : IEmitter
 					code.Append("\t\tentry_frame = (").Append(state.CallFrameTypeName(entryPoint))
 						.Append("*)il2x_resumable_push((il2x_resumable_fn)").Append(names.Method(entryPoint))
 						.Append(", ").Append(state.FrameBytesName(entryPoint)).Append(");\n");
-					code.Append("\t\tif (entry_frame->base.fn(&entry_frame->base) == IL2X_RESUMABLE_EXCEPTION)\n");
+					code.Append("\t\tif (il2x_resumable_invoke(&entry_frame->base) == IL2X_RESUMABLE_EXCEPTION)\n");
 					code.Append("\t\t{\n\t\t\til2x_resumable_pop();\n\t\t\til2x_throw(il2x_exception_current);\n\t\t}\n");
 					code.Append("\t\tresult = entry_frame->il2x_ret;\n");
 					code.Append("\t\til2x_resumable_pop();\n\t}\n");

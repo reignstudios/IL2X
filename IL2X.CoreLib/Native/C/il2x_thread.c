@@ -3,11 +3,18 @@
  *
  *   Windows        CreateThread
  *   POSIX systems  pthread_create
+ *   Asm.js emu     logical threads + resumable scheduler (IL2X_THREAD_EMULATION)
  *
  * Other platforms add their own block for il2x_thread_create below, together with locks in il2x_runtime.c
  * and thread local storage in il2x_platform.h.
  */
 #include "il2x_thread.h"
+
+#if defined(IL2X_THREAD_EMULATION)
+#include "il2x_resumable.h"
+#include <stdio.h>
+#include <stdlib.h>
+#endif
 
 /* What a new thread needs to get going. Lives on the stack of the thread that starts it, which waits until done is set. */
 typedef struct il2x_thread_start_info
@@ -111,7 +118,7 @@ static il2x_bool il2x_thread_create(il2x_thread_start_info* info, il2x_i32 stack
 
 #elif defined(IL2X_THREAD_EMULATION)
 
-/* Logical threads land in the scheduler step; until then Start fails cleanly (no pthreads). */
+/* Logical threads are created in il2x_thread_start; no OS create. */
 static il2x_bool il2x_thread_create(il2x_thread_start_info* info, il2x_i32 stackSize)
 {
 	(void)info;
@@ -168,6 +175,118 @@ static il2x_bool il2x_thread_create(il2x_thread_start_info* info, il2x_i32 stack
 #endif
 
 /* ---- the state of threads ---- */
+
+#if defined(IL2X_THREAD_EMULATION)
+
+il2x_i32 il2x_thread_start(il2x_object* thread, il2x_fnptr run, il2x_i32 stackSize, il2x_bool* started, il2x_bool* background)
+{
+	il2x_resumable_thread* starter;
+	il2x_resumable_thread* worker;
+	size_t cap;
+
+	il2x_resumable_init();
+	il2x_mutex_lock(&il2x_thread_mutex);
+	if (*started)
+	{
+		il2x_mutex_unlock(&il2x_thread_mutex);
+		return IL2X_THREAD_START_AGAIN;
+	}
+	*started = 1;
+	if (!*background) ++il2x_thread_foreground_count;
+	il2x_mutex_unlock(&il2x_thread_mutex);
+
+	cap = stackSize > 0 ? (size_t)stackSize : IL2X_RESUMABLE_DEFAULT_STACK;
+	worker = il2x_emulation_thread_create(cap);
+	if (worker == 0)
+	{
+		il2x_mutex_lock(&il2x_thread_mutex);
+		*started = 0;
+		if (!*background) --il2x_thread_foreground_count;
+		il2x_condition_notify_all(&il2x_thread_changed);
+		il2x_mutex_unlock(&il2x_thread_mutex);
+		return IL2X_THREAD_START_FAILED;
+	}
+
+	starter = il2x_resumable_current();
+	il2x_emulation_switch(worker);
+	/* Managed-entry stub for Thread.Run only pushes the resumable frame. */
+	il2x_emulation_set_bootstrap(1);
+	((void (*)(il2x_object*))run)(thread);
+	il2x_emulation_set_bootstrap(0);
+	il2x_thread_set_object(thread);
+	worker->thread_object = thread;
+	worker->alive = 1;
+	il2x_emulation_enqueue(worker);
+	il2x_emulation_switch(starter);
+	return IL2X_THREAD_START_OK;
+}
+
+void il2x_thread_finish(il2x_bool* finished, il2x_bool* background)
+{
+	il2x_mutex_lock(&il2x_thread_mutex);
+	*finished = 1;
+	if (!*background) --il2x_thread_foreground_count;
+	il2x_condition_notify_all(&il2x_thread_changed);
+	il2x_mutex_unlock(&il2x_thread_mutex);
+	il2x_emulation_wake_join(finished);
+}
+
+il2x_bool il2x_thread_join(il2x_bool* finished, il2x_i32 timeoutMilliseconds)
+{
+	if (*finished) return 1;
+	if (timeoutMilliseconds == 0) return 0;
+	/* Park; emit re-enters this call after the scheduler wakes the waiter. */
+	if (il2x_emulation_park_join(finished, timeoutMilliseconds))
+		return 0;
+	return *finished;
+}
+
+il2x_bool il2x_thread_is_alive(il2x_bool* started, il2x_bool* finished)
+{
+	il2x_bool result;
+	il2x_mutex_lock(&il2x_thread_mutex);
+	result = (il2x_bool)(*started && !*finished);
+	il2x_mutex_unlock(&il2x_thread_mutex);
+	return result;
+}
+
+void il2x_thread_set_background(il2x_bool* background, il2x_bool* started, il2x_bool* finished, il2x_bool value)
+{
+	il2x_mutex_lock(&il2x_thread_mutex);
+	if ((*background != 0) != (value != 0))
+	{
+		*background = (il2x_bool)(value != 0);
+		if (*started && !*finished)
+		{
+			il2x_thread_foreground_count += value ? -1 : 1;
+			il2x_condition_notify_all(&il2x_thread_changed);
+		}
+	}
+	il2x_mutex_unlock(&il2x_thread_mutex);
+}
+
+void il2x_thread_shutdown(void)
+{
+	while (il2x_thread_foreground_count > 0)
+	{
+		il2x_emulation_scheduler_run();
+		if (il2x_thread_foreground_count <= 0) break;
+		if (il2x_emulation_any_timer_waiters())
+		{
+			il2x_emulation_idle_until_deadline();
+			il2x_emulation_wake_due_timers();
+			continue;
+		}
+		if (!il2x_emulation_any_ready())
+		{
+			/* Foreground threads remain but nothing can run (needs sleep/sync). */
+			fputs("IL2X: deadlock waiting for foreground threads\n", stderr);
+			exit(1);
+		}
+	}
+}
+
+#else /* !IL2X_THREAD_EMULATION */
 
 il2x_i32 il2x_thread_start(il2x_object* thread, il2x_fnptr run, il2x_i32 stackSize, il2x_bool* started, il2x_bool* background)
 {
@@ -267,3 +386,5 @@ void il2x_thread_shutdown(void)
 	while (il2x_thread_foreground_count > 0) il2x_condition_wait(&il2x_thread_changed, &il2x_thread_mutex, -1);
 	il2x_mutex_unlock(&il2x_thread_mutex);
 }
+
+#endif /* !IL2X_THREAD_EMULATION */

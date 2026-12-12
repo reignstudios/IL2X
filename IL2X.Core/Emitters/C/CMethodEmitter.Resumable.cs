@@ -41,6 +41,25 @@ internal sealed partial class CMethodEmitter
 	private bool IsResumableCall(IRExpression expression) =>
 		expression is IRCall call && IsResumableCall(call);
 
+	/// <summary>
+	/// Natives that may park the logical thread under emulation. Emit as a resume point so
+	/// BLOCKED can return to the scheduler; on resume the call is re-entered.
+	/// </summary>
+	private bool IsParkableNativeCall(IRCall call)
+	{
+		if (!state.ResumableEmit) return false;
+		if (call.Kind != IRCallKind.Direct) return false;
+		var native = call.Method.GetNativeExtern(NativeTarget.C);
+		if (native == null) return false;
+		return native.Name is "il2x_thread_join" or "il2x_time_yield";
+	}
+
+	private bool IsParkableNativeCall(IRExpression expression) =>
+		expression is IRCall call && IsParkableNativeCall(call);
+
+	private bool NeedsResumePoint(IRExpression expression) =>
+		IsResumableCall(expression) || IsParkableNativeCall(expression);
+
 	/// <summary>Stable frame field for parameter <paramref name="index"/> including 'this' at 0 for instance methods.</summary>
 	internal static string ResumableParameterField(ResolvedMethod target, int index)
 	{
@@ -101,14 +120,14 @@ internal sealed partial class CMethodEmitter
 			var operand = node.Operands[i];
 			FlattenManagedCallsInNode(operand, before, statementCall: null);
 
-			if (!IsResumableCall(operand) || ReferenceEquals(operand, statementCall)) continue;
+			if (!NeedsResumePoint(operand) || ReferenceEquals(operand, statementCall)) continue;
 
 			var call = (IRCall)operand;
 			if (call.Type.Kind == ResolvedTypeKind.Void)
 			{
 				before.Add(new IREvaluate(call));
 				state.Diagnostics.Error(
-					"Resumable emit: void managed call nested in an expression; lift it to a statement",
+					"Resumable emit: void managed/parkable call nested in an expression; lift it to a statement",
 					method.FullName);
 				node.Operands[i] = new IRConstNull(types.Object);
 				continue;
@@ -289,6 +308,41 @@ internal sealed partial class CMethodEmitter
 		return resumeLabels.Count; // 1-based pc
 	}
 
+	/// <summary>
+	/// Emit a parkable native as a resume point: call, then return BLOCKED when
+	/// <c>il2x_emulation_take_blocked</c> is set so the scheduler can run other logical threads.
+	/// Join/Sleep re-enter the call on resume (condition may still be pending). Yield resumes
+	/// after the call — re-yielding would immediately re-park and starve the loop counter.
+	/// </summary>
+	private void EmitParkableNativeCall(StringBuilder code, IRCall call, IRVariable? resultTarget, bool resultUsed)
+	{
+		int resumePc = AllocResume();
+		string resumeLabel = resumeLabels[resumePc - 1];
+		state.UseNativeHeader(CRuntimeFiles.ResumableHeader);
+		var native = call.Method.GetNativeExtern(NativeTarget.C);
+		bool resumeAfter = native?.Name == "il2x_time_yield";
+
+		code.Append('\t').Append(FramePointer).Append("->base.pc = ").Append(Number(resumePc)).Append(";\n");
+		if (!resumeAfter)
+			code.Append(resumeLabel).Append(":\n");
+
+		string callText = Call(call);
+		if (call.Method.ReturnType.Kind == ResolvedTypeKind.Void)
+			Line(code, Strip(callText));
+		else if (resultUsed && resultTarget != null)
+			Line(code, Variable(resultTarget) + " = " + Strip(callText));
+		else
+			Line(code, "(void)(" + Strip(callText) + ")");
+
+		code.Append("\tif (il2x_emulation_take_blocked())\n\t{\n");
+		EmitResumableExceptionDetach(code, indent: "\t\t");
+		EmitGcRetainReset(code);
+		EmitGcFramePop(code);
+		code.Append("\t\treturn IL2X_RESUMABLE_BLOCKED;\n\t}\n");
+		if (resumeAfter)
+			code.Append(resumeLabel).Append(":\n");
+	}
+
 	/// <summary>Emit push / call / pop for a managed resumable call.</summary>
 	private void EmitResumableCall(StringBuilder code, IRCall call, IRVariable? resultTarget, bool resultUsed)
 	{
@@ -341,14 +395,17 @@ internal sealed partial class CMethodEmitter
 		EmitResumableCallArgs(code, call, "il2x_cal");
 		code.Append("\t}\n");
 		code.Append(resumeLabel).Append(":\n");
-		code.Append('\t').Append(ResumableStatusLocal)
+		// After the scheduler pops a completed callee, top == this frame: skip re-call (fiber_exp pattern).
+		// While the callee is still top (first entry, or mid-call BLOCKED), invoke it.
+		code.Append("\tif (il2x_resumable_current()->top != bf)\n\t{\n");
+		code.Append("\t\t").Append(ResumableStatusLocal)
 			.Append(" = il2x_resumable_current()->top->fn(il2x_resumable_current()->top);\n");
-		code.Append("\tif (").Append(ResumableStatusLocal).Append(")\n\t{\n");
+		code.Append("\t\tif (").Append(ResumableStatusLocal).Append(")\n\t\t{\n");
 		// Leave TLS exception chain before returning from this C invocation; active tries re-arm next entry.
-		EmitResumableExceptionDetach(code, indent: "\t\t");
+		EmitResumableExceptionDetach(code, indent: "\t\t\t");
 		EmitGcRetainReset(code);
 		EmitGcFramePop(code);
-		code.Append("\t\treturn ").Append(ResumableStatusLocal).Append(";\n\t}\n");
+		code.Append("\t\t\treturn ").Append(ResumableStatusLocal).Append(";\n\t\t}\n");
 
 		if (target.ReturnType.Kind != ResolvedTypeKind.Void && resultUsed)
 		{
@@ -365,18 +422,19 @@ internal sealed partial class CMethodEmitter
 					EmitGcStore(code, resultTarget, slot, Strip(castRet));
 				else
 				{
-					Line(code, Variable(resultTarget) + " = " + Strip(castRet));
+					code.Append("\t\t").Append(Variable(resultTarget) + " = " + Strip(castRet)).Append(";\n");
 					if (portableGcShadow && gcStructLeaves.ContainsKey(resultTarget))
 						EmitGcPublishVariable(code, resultTarget);
 				}
 			}
 			else if (portableGcShadow && target.ReturnType.IsObjectReference)
-				Line(code, "il2x_gc_publish(0, 0, (void*)(" + Strip(castRet) + "))");
+				code.Append("\t\til2x_gc_publish(0, 0, (void*)(").Append(Strip(castRet)).Append("));\n");
 			else
-				Line(code, "(void)(" + Strip(castRet) + ")");
+				code.Append("\t\t(void)(").Append(Strip(castRet)).Append(");\n");
 		}
 
-		Line(code, "il2x_resumable_pop()");
+		code.Append("\t\til2x_resumable_pop();\n");
+		code.Append("\t}\n");
 	}
 
 	private void AppendInlineCallFrameStruct(StringBuilder code, IRCall call, string structName)

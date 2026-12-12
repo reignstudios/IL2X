@@ -628,6 +628,11 @@ internal sealed partial class CMethodEmitter
 		switch (statement)
 		{
 			case IRAssign assign:
+				if (resumable && assign.Value is IRCall parkableAssignCall && IsParkableNativeCall(parkableAssignCall))
+				{
+					EmitParkableNativeCall(code, parkableAssignCall, assign.Target, resultUsed: true);
+					break;
+				}
 				if (resumable && assign.Value is IRCall resumableAssignCall && IsResumableCall(resumableAssignCall))
 				{
 					EmitResumableCall(code, resumableAssignCall, assign.Target, resultUsed: true);
@@ -722,6 +727,11 @@ internal sealed partial class CMethodEmitter
 
 			case IREvaluate evaluate:
 			{
+				if (resumable && evaluate.Expression is IRCall parkableEvalCall && IsParkableNativeCall(parkableEvalCall))
+				{
+					EmitParkableNativeCall(code, parkableEvalCall, resultTarget: null, resultUsed: true);
+					break;
+				}
 				if (resumable && evaluate.Expression is IRCall resumableEvalCall && IsResumableCall(resumableEvalCall))
 				{
 					EmitResumableCall(code, resumableEvalCall, resultTarget: null, resultUsed: true);

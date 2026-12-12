@@ -272,6 +272,7 @@ internal sealed class CTypeEmitter
 		output.Append(state.ManagedEntryStubPrototype(method)).Append("\n{\n");
 		output.Append('\t').Append(callframe).Append("* entry_frame;\n");
 		if (returnsValue) output.Append('\t').Append(names.CType(method.ReturnType)).Append(" result;\n");
+		output.Append("\tint il2x_entry_r;\n");
 		output.Append("\til2x_resumable_init();\n");
 		output.Append("\tentry_frame = (").Append(callframe).Append("*)il2x_resumable_push((il2x_resumable_fn)")
 			.Append(names.Method(method)).Append(", ").Append(state.FrameBytesName(method)).Append(");\n");
@@ -279,7 +280,12 @@ internal sealed class CTypeEmitter
 			output.Append("\tentry_frame->self = self;\n");
 		for (int i = 0; i != method.ParameterTypes.Count; ++i)
 			output.Append("\tentry_frame->p").Append(i).Append(" = p").Append(i).Append(";\n");
-		output.Append("\tif (entry_frame->base.fn(&entry_frame->base) == IL2X_RESUMABLE_EXCEPTION)\n");
+		/* Thread.Start bootstrap: only push; the scheduler enters the frame later. */
+		output.Append("\tif (il2x_emulation_bootstrap_push()) return");
+		if (returnsValue) output.Append(" ((").Append(names.CType(method.ReturnType)).Append(")0)");
+		output.Append(";\n");
+		output.Append("\til2x_entry_r = il2x_resumable_invoke(&entry_frame->base);\n");
+		output.Append("\tif (il2x_entry_r == IL2X_RESUMABLE_EXCEPTION)\n");
 		output.Append("\t{\n\t\til2x_resumable_pop();\n\t\til2x_throw(il2x_exception_current);\n\t}\n");
 		if (returnsValue) output.Append("\tresult = entry_frame->il2x_ret;\n");
 		output.Append("\til2x_resumable_pop();\n");
@@ -837,16 +843,8 @@ internal sealed class CTypeEmitter
 		}
 		output.Append("\t\tif (f->base.pc == 0) il2x_throw_invalid_cast();\n");
 		output.Append("\t}\n");
-		output.Append("\tr = il2x_resumable_current()->top->fn(il2x_resumable_current()->top);\n");
-		output.Append("\tif (r) return r;\n");
-		if (returnsValue)
-		{
-			// {base; ret} view — sizeof(base) is wrong when C pads before an 8-byte ret (asm.js i64).
-			output.Append("\tf->il2x_ret = ((struct { il2x_resumable_frame base; ")
-				.Append(names.CType(declaration.ReturnType))
-				.Append(" il2x_ret; } *)il2x_resumable_current()->top)->il2x_ret;\n");
-		}
-		output.Append("\til2x_resumable_pop();\n\treturn IL2X_RESUMABLE_OK;\n}\n");
+		EmitResumableCalleeInvoke(output, returnsValue, names.CType(declaration.ReturnType));
+		output.Append("\treturn IL2X_RESUMABLE_OK;\n}\n");
 	}
 
 	private string TypeInfoReference(ResolvedType? type)
@@ -935,14 +933,8 @@ internal sealed class CTypeEmitter
 			for (int i = 0; i != method.ParameterTypes.Count; ++i)
 				output.Append("\t\tc->p").Append(i).Append(" = f->p").Append(i).Append(";\n");
 			output.Append("\t}\n");
-			output.Append("\tr = il2x_resumable_current()->top->fn(il2x_resumable_current()->top);\n");
-			output.Append("\tif (r) return r;\n");
-			if (method.ReturnType.Kind != ResolvedTypeKind.Void)
-			{
-				output.Append("\tf->il2x_ret = ((").Append(state.CallFrameTypeName(method))
-					.Append("*)il2x_resumable_current()->top)->il2x_ret;\n");
-			}
-			output.Append("\til2x_resumable_pop();\n\treturn IL2X_RESUMABLE_OK;\n}\n\n");
+			EmitResumableCalleeInvoke(output, method.ReturnType.Kind != ResolvedTypeKind.Void, names.CType(method.ReturnType), state.CallFrameTypeName(method));
+			output.Append("\treturn IL2X_RESUMABLE_OK;\n}\n\n");
 			return;
 		}
 
@@ -1073,14 +1065,8 @@ internal sealed class CTypeEmitter
 				.Append(")IL2X_ARRAY_DATA(il2x_object*, list)[i];\n");
 			for (int i = 0; i != method.ParameterTypes.Count; ++i)
 				output.Append("\t\t\tc->p").Append(i).Append(" = f->p").Append(i).Append(";\n");
-			output.Append("\t\t\t{\n\t\t\t\tint r = il2x_resumable_current()->top->fn(il2x_resumable_current()->top);\n");
-			output.Append("\t\t\t\tif (r) return r;\n");
-			if (returnsValue)
-			{
-				output.Append("\t\t\t\tf->il2x_ret = ((").Append(state.CallFrameTypeName(method))
-					.Append("*)il2x_resumable_current()->top)->il2x_ret;\n");
-			}
-			output.Append("\t\t\t\til2x_resumable_pop();\n\t\t\t}\n");
+			output.Append("\t\t\t");
+			EmitResumableCalleeInvoke(output, returnsValue, returnType, state.CallFrameTypeName(method), indent: "\t\t\t");
 			output.Append("\t\t}\n\t\treturn IL2X_RESUMABLE_OK;\n\t}\n");
 		}
 
@@ -1109,15 +1095,33 @@ internal sealed class CTypeEmitter
 		for (int i = 0; i != method.ParameterTypes.Count; ++i)
 			output.Append("\t\t\tc->p").Append(i).Append(" = f->p").Append(i).Append(";\n");
 		output.Append("\t\t}\n\t\tf->base.pc = 1;\n\t}\n");
-		output.Append("\t{\n\t\tint r = il2x_resumable_current()->top->fn(il2x_resumable_current()->top);\n");
-		output.Append("\t\tif (r) return r;\n");
+		EmitResumableCalleeInvoke(output, returnsValue, returnType);
+		output.Append("\treturn IL2X_RESUMABLE_OK;\n}\n");
+	}
+
+	/// <summary>
+	/// Invoke the current top frame if it is still a callee; when the scheduler has already
+	/// popped a completed callee, top == bf and the call is skipped (fiber_exp pattern).
+	/// </summary>
+	private static void EmitResumableCalleeInvoke(StringBuilder output, bool returnsValue, string returnType, string? namedCallFrame = null, string indent = "\t")
+	{
+		output.Append(indent).Append("if (il2x_resumable_current()->top != bf)\n").Append(indent).Append("{\n");
+		output.Append(indent).Append("\tint r = il2x_resumable_current()->top->fn(il2x_resumable_current()->top);\n");
+		output.Append(indent).Append("\tif (r) return r;\n");
 		if (returnsValue)
 		{
-			// Match callee callframe prefix; sizeof(base) skips padding before i64/etc.
-			output.Append("\t\tf->il2x_ret = ((struct { il2x_resumable_frame base; ").Append(returnType)
-				.Append(" il2x_ret; } *)il2x_resumable_current()->top)->il2x_ret;\n");
+			if (namedCallFrame != null)
+			{
+				output.Append(indent).Append("\tf->il2x_ret = ((").Append(namedCallFrame)
+					.Append("*)il2x_resumable_current()->top)->il2x_ret;\n");
+			}
+			else
+			{
+				output.Append(indent).Append("\tf->il2x_ret = ((struct { il2x_resumable_frame base; ").Append(returnType)
+					.Append(" il2x_ret; } *)il2x_resumable_current()->top)->il2x_ret;\n");
+			}
 		}
-		output.Append("\t\til2x_resumable_pop();\n\t}\n");
-		output.Append("\treturn IL2X_RESUMABLE_OK;\n}\n");
+		output.Append(indent).Append("\til2x_resumable_pop();\n");
+		output.Append(indent).Append("}\n");
 	}
 }

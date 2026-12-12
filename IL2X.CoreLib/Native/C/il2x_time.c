@@ -13,6 +13,10 @@
 #include "il2x_time.h"
 #include "il2x_gc.h"
 
+#if defined(IL2X_THREAD_EMULATION)
+#include "il2x_resumable.h"
+#endif
+
 #include <time.h>
 
 #if defined(_WIN32)
@@ -82,9 +86,14 @@ il2x_bool il2x_time_yield(void)
 {
 	/* Spins that only Yield (SpinWait, CAS retries) must still reach a safepoint for STW. */
 	il2x_gc_safepoint();
+#if defined(IL2X_THREAD_EMULATION)
+	/* Cooperative yield: park and let the scheduler run other logical threads. */
+	return (il2x_bool)il2x_emulation_park_yield();
+#else
 	/* the system does not tell whether another thread ran */
 	sched_yield();
 	return 1;
+#endif
 }
 
 il2x_i64 il2x_time_ticks(void)

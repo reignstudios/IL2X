@@ -1,7 +1,7 @@
 /*
  * IL2X resumable frames for asm.js thread emulation (IL2X_THREAD_EMULATION).
  * Each managed activation is a heap frame: locals + resume pc. Blocking returns
- * to the scheduler; later steps fill that in. Call/return without parking works now.
+ * to the scheduler; the scheduler later re-enters the top frame.
  */
 #ifndef IL2X_RESUMABLE_H
 #define IL2X_RESUMABLE_H
@@ -15,6 +15,7 @@
 #define IL2X_RESUMABLE_EXCEPTION 2
 
 typedef struct il2x_resumable_frame il2x_resumable_frame;
+typedef struct il2x_resumable_thread il2x_resumable_thread;
 
 typedef int (*il2x_resumable_fn)(il2x_resumable_frame* frame);
 
@@ -25,40 +26,62 @@ struct il2x_resumable_frame
 	il2x_resumable_frame* caller;
 };
 
-typedef struct il2x_resumable_thread
+typedef enum il2x_emulation_wait
+{
+	IL2X_EMU_WAIT_NONE = 0,
+	IL2X_EMU_WAIT_JOIN = 1,
+	IL2X_EMU_WAIT_SLEEP = 2,
+	IL2X_EMU_WAIT_YIELD = 3,
+	IL2X_EMU_WAIT_SYNC = 4
+} il2x_emulation_wait;
+
+struct il2x_resumable_thread
 {
 	il2x_resumable_frame* top;
 	char* stack;
 	size_t stack_used;
 	size_t stack_cap;
-} il2x_resumable_thread;
+	int alive;
+	int ready;
+	int in_queue;
+	int driver_depth;
+	il2x_emulation_wait wait;
+	il2x_bool* join_finished;
+	il2x_i64 deadline_ms;
+	il2x_object* thread_object;
+	il2x_exception_frame* saved_exc_frame;
+	il2x_object* saved_exc_current;
+	il2x_resumable_thread* all_next;
+	il2x_resumable_thread* q_next;
+};
 
-/* Default 1 MiB per logical thread (plan decision 2); honor larger maxStackSize later. */
 #define IL2X_RESUMABLE_DEFAULT_STACK ((size_t)1024 * 1024)
 
 void il2x_resumable_init(void);
 il2x_resumable_thread* il2x_resumable_current(void);
 void il2x_resumable_set_current(il2x_resumable_thread* thread);
-
-/* Bump-allocate a frame on the current thread's stack; links caller and becomes top. */
 il2x_resumable_frame* il2x_resumable_push(il2x_resumable_fn fn, size_t bytes);
 void il2x_resumable_pop(void);
-
-/*
- * Run fn on a fresh frame until it returns OK (or exception). Used for main,
- * static constructors, and other sync native→managed entry until the scheduler lands.
- * Nested use (e.g. a cctor while another resumable method is active) pushes on the
- * current thread stack and runs to completion. BLOCKED without a scheduler is fatal;
- * when a scheduler exists, type-init waiters should park via return-to-scheduler
- * instead of nested run.
- */
 int il2x_resumable_run(il2x_resumable_fn fn, size_t frame_bytes);
-
-/*
- * Frame byte size for a resumable method (direct or via vtable). Generated when
- * ThreadEmulationEmit is on; direct calls can use sizeof(Name_frame) instead.
- */
+int il2x_resumable_invoke(il2x_resumable_frame* frame);
 size_t il2x_resumable_frame_bytes(il2x_resumable_fn fn);
+
+il2x_resumable_thread* il2x_emulation_thread_create(size_t stack_cap);
+void il2x_emulation_switch(il2x_resumable_thread* thread);
+void il2x_emulation_enqueue(il2x_resumable_thread* thread);
+void il2x_emulation_scheduler_run(void);
+int il2x_emulation_park_join(il2x_bool* finished, il2x_i32 timeout_ms);
+int il2x_emulation_park_yield(void);
+int il2x_emulation_park_sleep(il2x_i32 milliseconds);
+int il2x_emulation_take_blocked(void);
+void il2x_emulation_wake_join(il2x_bool* finished);
+int il2x_emulation_bootstrap_push(void);
+void il2x_emulation_set_bootstrap(int on);
+il2x_i64 il2x_emulation_now_ms(void);
+int il2x_emulation_wake_due_timers(void);
+void il2x_emulation_idle_until_deadline(void);
+int il2x_emulation_any_ready(void);
+int il2x_emulation_any_timer_waiters(void);
 
 #endif /* IL2X_THREAD_EMULATION */
 #endif
