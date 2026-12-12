@@ -619,7 +619,7 @@ internal sealed partial class CMethodEmitter
 		switch (statement)
 		{
 			case IRAssign assign:
-				if (resumable && assign.Value is IRCall resumableAssignCall && IsResumableTarget(resumableAssignCall.Method))
+				if (resumable && assign.Value is IRCall resumableAssignCall && IsResumableCall(resumableAssignCall))
 				{
 					EmitResumableCall(code, resumableAssignCall, assign.Target, resultUsed: true);
 					break;
@@ -713,7 +713,7 @@ internal sealed partial class CMethodEmitter
 
 			case IREvaluate evaluate:
 			{
-				if (resumable && evaluate.Expression is IRCall resumableEvalCall && IsResumableTarget(resumableEvalCall.Method))
+				if (resumable && evaluate.Expression is IRCall resumableEvalCall && IsResumableCall(resumableEvalCall))
 				{
 					EmitResumableCall(code, resumableEvalCall, resultTarget: null, resultUsed: true);
 					break;
@@ -1855,7 +1855,7 @@ internal sealed partial class CMethodEmitter
 	private string Call(IRCall call, bool resultUsed = true)
 	{
 		var target = call.Method;
-		if (IsResumableTarget(target))
+		if (IsResumableCall(call))
 		{
 			throw new CompilationException(
 				$"Resumable emit: managed call to '{target.FullName}' remains nested in an expression; flatten it to a temp first ({method.FullName})");

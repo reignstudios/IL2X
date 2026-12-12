@@ -19,11 +19,25 @@ internal sealed partial class CMethodEmitter
 	/// <summary>Resume-point labels; their 1-based index is stored in <c>f-&gt;base.pc</c> (0 = first entry).</summary>
 	private readonly List<string> resumeLabels = [];
 
-	private bool IsResumableTarget(ResolvedMethod target) =>
-		state.UsesResumableAbi(target);
+	/// <summary>
+	/// Whether this call site must use push/call/pop with a resume pc.
+	/// Direct callees follow <see cref="CEmitState.UsesResumableAbi"/> (needs a generated body).
+	/// Virtual, interface, and generic-virtual sites always do under ResumableEmit: the slot method is
+	/// often abstract (<c>HasFunction</c> false) while every reachable implementation was emitted with
+	/// the frame ABI — calling through <c>il2x_interface_methods</c> / vtables as an ordinary C function
+	/// is the Json abort(6) failure mode.
+	/// </summary>
+	private bool IsResumableCall(IRCall call)
+	{
+		if (!state.ResumableEmit) return false;
+		if (call.Method.GetNativeExport(NativeTarget.C) != null) return false;
+		if (call.Kind == IRCallKind.Direct) return state.UsesResumableAbi(call.Method);
+		// Virtual / Interface / GenericVirtual: runtime target (or dispatcher) uses the frame ABI.
+		return call.Method.GetNativeExtern(NativeTarget.C) == null;
+	}
 
 	private bool IsResumableCall(IRExpression expression) =>
-		expression is IRCall call && IsResumableTarget(call.Method);
+		expression is IRCall call && IsResumableCall(call);
 
 	/// <summary>Stable frame field for parameter <paramref name="index"/> including 'this' at 0 for instance methods.</summary>
 	internal static string ResumableParameterField(ResolvedMethod target, int index)
