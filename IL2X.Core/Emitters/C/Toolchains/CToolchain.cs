@@ -67,6 +67,9 @@ public sealed class CBuildRequest
 	/// (which Clang and GCC need to compile the intrinsics at all); third party code is built without them.
 	/// </summary>
 	public SimdDescription Simd { get; init; } = SimdDescription.None;
+
+	/// <summary>The C standard of the generated and runtime sources, from the platform (<c>--platform</c>).</summary>
+	public CLanguageStandard CStandard { get; init; } = CLanguageStandard.C89;
 }
 
 public sealed record CBuildResult(bool Success, string? ExecutablePath, string Output)
@@ -204,10 +207,11 @@ public abstract class CToolchain
 
 		process.BeginOutputReadLine();
 		process.BeginErrorReadLine();
-		if (!process.WaitForExit(15 * 60 * 1000))
+		/* Single-file layouts (e.g. Vectors) can exceed 15 minutes under --gc-stress / PortableGC. */
+		if (!process.WaitForExit(45 * 60 * 1000))
 		{
 			process.Kill(entireProcessTree: true);
-			return (-1, output + "\nThe compiler did not finish within 15 minutes.");
+			return (-1, output + "\nThe compiler did not finish within 45 minutes.");
 		}
 		process.WaitForExit(); // flushes the output handlers
 		return (process.ExitCode, output.ToString());

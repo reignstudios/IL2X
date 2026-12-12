@@ -67,9 +67,23 @@ il2x_bool il2x_random_bytes(il2x_u8* buffer, il2x_i32 count)
 #include <unistd.h>
 
 /*
- * Node under Windows has no /dev/urandom even with NODERAWFS. Emscripten's libc maps getentropy to the
- * environment's CSPRNG (Node crypto / Web Crypto).
+ * Node under Windows has no /dev/urandom even with NODERAWFS. Upstream Emscripten maps getentropy to
+ * Node crypto / Web Crypto. Fastcomp 1.40 (asm.js) has no getentropy, so the asm.js link supplies
+ * il2x_em_getentropy via --js-library (HostedToolchain).
  */
+#if !defined(IL2X_EMSCRIPTEN_HAS_GETENTROPY)
+#if defined(__EMSCRIPTEN_major__) && (__EMSCRIPTEN_major__ > 1 || (__EMSCRIPTEN_major__ == 1 && defined(__EMSCRIPTEN_minor__) && __EMSCRIPTEN_minor__ >= 50))
+#define IL2X_EMSCRIPTEN_HAS_GETENTROPY 1
+#else
+#define IL2X_EMSCRIPTEN_HAS_GETENTROPY 0
+#endif
+#endif
+
+#if !IL2X_EMSCRIPTEN_HAS_GETENTROPY
+/* Implemented in the Emscripten JS library when linking asm.js (and any EMSDK without getentropy). */
+int il2x_em_getentropy(void* buffer, unsigned long count);
+#endif
+
 il2x_bool il2x_random_bytes(il2x_u8* buffer, il2x_i32 count)
 {
 	il2x_i32 done = 0;
@@ -78,7 +92,11 @@ il2x_bool il2x_random_bytes(il2x_u8* buffer, il2x_i32 count)
 	{
 		il2x_i32 chunk = count - done;
 		if (chunk > 256) chunk = 256; /* getentropy limit on several systems */
+#if IL2X_EMSCRIPTEN_HAS_GETENTROPY
 		if (getentropy(buffer + done, (size_t)chunk) != 0) return 0;
+#else
+		if (il2x_em_getentropy(buffer + done, (unsigned long)chunk) != 0) return 0;
+#endif
 		done += chunk;
 	}
 	return 1;

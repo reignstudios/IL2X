@@ -44,8 +44,178 @@ void il2x_thread_set_object(il2x_object* thread)
 void il2x_thread_shutdown(void); /* il2x_thread.c, which is part of every program that starts threads */
 #endif
 
+#if defined(_WIN32) && !defined(IL2X_SKIP_NATIVE_ARCH_CHECK) && !defined(__EMSCRIPTEN__) && !defined(__native_client__)
+/* Declared here instead of including <windows.h> (see other runtime files). */
+#if !defined(_WINDOWS_) && !defined(_WINDOWS_H)
+__declspec(dllimport) void* __stdcall GetModuleHandleA(const char* name);
+__declspec(dllimport) void* __stdcall GetProcAddress(void* module, const char* name);
+__declspec(dllimport) void* __stdcall GetCurrentProcess(void);
+__declspec(dllimport) void __stdcall GetSystemInfo(void* info);
+#endif
+#endif
+
+#if (defined(__APPLE__) || defined(__linux__)) && !defined(IL2X_SKIP_NATIVE_ARCH_CHECK) && !defined(__EMSCRIPTEN__) && !defined(__native_client__)
+#include <sys/utsname.h>
+#if defined(__APPLE__)
+/* <sys/sysctl.h> hides it under _POSIX_C_SOURCE (see il2x_platform.h). */
+int sysctlbyname(const char* name, void* oldp, size_t* oldlenp, void* newp, size_t newlen);
+#endif
+#endif
+
+/*
+ * Fail before GC init when the OS native CPU architecture is not the one this binary was built for
+ * (including emulation: x64-on-ARM64, WOW64, Rosetta). Hosted guests define IL2X_SKIP_NATIVE_ARCH_CHECK.
+ */
+static void il2x_require_native_architecture(void)
+{
+#if defined(IL2X_SKIP_NATIVE_ARCH_CHECK) || defined(__EMSCRIPTEN__) || defined(__native_client__)
+	return;
+#elif defined(_WIN32)
+	{
+		typedef int (__stdcall *il2x_is_wow64_process2_fn)(void* process, unsigned short* processMachine, unsigned short* nativeMachine);
+		typedef void (__stdcall *il2x_get_native_system_info_fn)(void* info);
+		typedef struct il2x_system_info
+		{
+			unsigned short wProcessorArchitecture;
+			unsigned short wReserved;
+			unsigned long dwPageSize;
+			void* lpMinimumApplicationAddress;
+			void* lpMaximumApplicationAddress;
+			unsigned long* dwActiveProcessorMask;
+			unsigned long dwNumberOfProcessors;
+			unsigned long dwProcessorType;
+			unsigned long dwAllocationGranularity;
+			unsigned short wProcessorLevel;
+			unsigned short wProcessorRevision;
+		} il2x_system_info;
+		il2x_is_wow64_process2_fn is_wow64_process2;
+		il2x_get_native_system_info_fn get_native;
+		il2x_system_info info;
+		unsigned short process_machine = 0;
+		unsigned short native_machine = 0;
+		const char* app_arch;
+		const char* os_arch;
+		void* kernel32;
+		void* process;
+
+		/* IMAGE_FILE_MACHINE_* */
+		enum { IL2X_IMAGE_FILE_MACHINE_I386 = 0x014c, IL2X_IMAGE_FILE_MACHINE_AMD64 = 0x8664,
+			IL2X_IMAGE_FILE_MACHINE_ARMNT = 0x01c4, IL2X_IMAGE_FILE_MACHINE_ARM64 = 0xaa64 };
+
+#if defined(IL2X_TARGET_ARCH_X64)
+		app_arch = "x64";
+#elif defined(IL2X_TARGET_ARCH_X86)
+		app_arch = "x86";
+#elif defined(IL2X_TARGET_ARCH_ARM64)
+		app_arch = "arm64";
+#elif defined(IL2X_TARGET_ARCH_ARM)
+		app_arch = "arm";
+#else
+		/* Older builds without an arch define: do not refuse to start. */
+		return;
+#endif
+
+		kernel32 = GetModuleHandleA("kernel32.dll");
+		process = GetCurrentProcess();
+		is_wow64_process2 = 0;
+		if (kernel32 != 0)
+			is_wow64_process2 = (il2x_is_wow64_process2_fn)GetProcAddress(kernel32, "IsWow64Process2");
+		if (is_wow64_process2 != 0 && is_wow64_process2(process, &process_machine, &native_machine))
+		{
+			(void)process_machine;
+		}
+		else
+		{
+			/*
+			 * Pre-IsWow64Process2: GetNativeSystemInfo reports the host machine under WOW64.
+			 * Emulated x64-on-ARM64 is not covered here (API missing); prefer the Win10+ path above.
+			 */
+			memset(&info, 0, sizeof(info));
+			get_native = 0;
+			if (kernel32 != 0)
+				get_native = (il2x_get_native_system_info_fn)GetProcAddress(kernel32, "GetNativeSystemInfo");
+			if (get_native != 0) get_native(&info);
+			else GetSystemInfo(&info);
+			/* PROCESSOR_ARCHITECTURE_* */
+			if (info.wProcessorArchitecture == 9) native_machine = (unsigned short)IL2X_IMAGE_FILE_MACHINE_AMD64;
+			else if (info.wProcessorArchitecture == 0) native_machine = (unsigned short)IL2X_IMAGE_FILE_MACHINE_I386;
+			else if (info.wProcessorArchitecture == 12) native_machine = (unsigned short)IL2X_IMAGE_FILE_MACHINE_ARM64;
+			else if (info.wProcessorArchitecture == 5) native_machine = (unsigned short)IL2X_IMAGE_FILE_MACHINE_ARMNT;
+			else native_machine = 0;
+		}
+
+		if (native_machine == IL2X_IMAGE_FILE_MACHINE_AMD64) os_arch = "x64";
+		else if (native_machine == IL2X_IMAGE_FILE_MACHINE_I386) os_arch = "x86";
+		else if (native_machine == IL2X_IMAGE_FILE_MACHINE_ARM64) os_arch = "arm64";
+		else if (native_machine == IL2X_IMAGE_FILE_MACHINE_ARMNT) os_arch = "arm";
+		else os_arch = "unknown";
+
+#if defined(IL2X_TARGET_ARCH_X64)
+		if (native_machine == IL2X_IMAGE_FILE_MACHINE_AMD64) return;
+#elif defined(IL2X_TARGET_ARCH_X86)
+		if (native_machine == IL2X_IMAGE_FILE_MACHINE_I386) return;
+#elif defined(IL2X_TARGET_ARCH_ARM64)
+		if (native_machine == IL2X_IMAGE_FILE_MACHINE_ARM64) return;
+#elif defined(IL2X_TARGET_ARCH_ARM)
+		if (native_machine == IL2X_IMAGE_FILE_MACHINE_ARMNT) return;
+#endif
+#ifndef IL2X_NO_STDIO
+		fprintf(stderr, "IL2X: app is %s but OS native architecture is %s; native architecture required\n",
+			app_arch, os_arch);
+		fflush(stderr);
+#endif
+		exit(1);
+	}
+#elif defined(__APPLE__) || defined(__linux__)
+	{
+		/* uname reports the kernel's machine, so a 32 bit app on a 64 bit kernel fails; under Rosetta it
+		 * reports x86_64, which sysctl.proc_translated exposes. */
+		struct utsname name;
+		const char* app_arch;
+		const char* os_arch;
+
+#if defined(IL2X_TARGET_ARCH_X64)
+		app_arch = "x64";
+#elif defined(IL2X_TARGET_ARCH_X86)
+		app_arch = "x86";
+#elif defined(IL2X_TARGET_ARCH_ARM64)
+		app_arch = "arm64";
+#elif defined(IL2X_TARGET_ARCH_ARM)
+		app_arch = "arm";
+#else
+		return;
+#endif
+
+		if (uname(&name) != 0) return;
+		if (strcmp(name.machine, "x86_64") == 0 || strcmp(name.machine, "amd64") == 0) os_arch = "x64";
+		else if (strcmp(name.machine, "i386") == 0 || strcmp(name.machine, "i486") == 0
+			|| strcmp(name.machine, "i586") == 0 || strcmp(name.machine, "i686") == 0) os_arch = "x86";
+		else if (strcmp(name.machine, "aarch64") == 0 || strcmp(name.machine, "arm64") == 0) os_arch = "arm64";
+		else if (strncmp(name.machine, "arm", 3) == 0) os_arch = "arm";
+		else os_arch = "unknown";
+#if defined(__APPLE__)
+		{
+			int translated = 0;
+			size_t size = sizeof(translated);
+			if (sysctlbyname("sysctl.proc_translated", &translated, &size, 0, 0) == 0 && translated == 1) os_arch = "arm64";
+		}
+#endif
+		if (strcmp(app_arch, os_arch) == 0) return;
+#ifndef IL2X_NO_STDIO
+		fprintf(stderr, "IL2X: app is %s but OS native architecture is %s; native architecture required\n",
+			app_arch, os_arch);
+		fflush(stderr);
+#endif
+		exit(1);
+	}
+#else
+	(void)0;
+#endif
+}
+
 void il2x_runtime_init(void)
 {
+	il2x_require_native_architecture();
 	il2x_gc_init();
 }
 
@@ -65,14 +235,37 @@ void il2x_runtime_shutdown(void)
 /* Declared here instead of including <windows.h>, see il2x_time.c. Slim locks need Windows Vista or later. */
 #if !defined(_WINDOWS_) && !defined(_WINDOWS_H)
 __declspec(dllimport) void __stdcall AcquireSRWLockExclusive(void* lock);
+__declspec(dllimport) int __stdcall TryAcquireSRWLockExclusive(void* lock);
 __declspec(dllimport) void __stdcall ReleaseSRWLockExclusive(void* lock);
 __declspec(dllimport) int __stdcall SleepConditionVariableSRW(void* condition, void* lock, unsigned long milliseconds, unsigned long flags);
 __declspec(dllimport) void __stdcall WakeAllConditionVariable(void* condition);
 #endif
 
-void il2x_mutex_lock(il2x_mutex* mutex)
+void il2x_raw_mutex_lock(il2x_raw_mutex* mutex)
 {
 	AcquireSRWLockExclusive((void*)mutex);
+}
+
+void il2x_raw_mutex_unlock(il2x_raw_mutex* mutex)
+{
+	ReleaseSRWLockExclusive((void*)mutex);
+}
+
+int il2x_raw_mutex_try_lock(il2x_raw_mutex* mutex)
+{
+	return TryAcquireSRWLockExclusive((void*)mutex) != 0;
+}
+
+void il2x_mutex_lock(il2x_mutex* mutex)
+{
+	/*
+	 * Contended waits are OS blocks — PortableGC counts them as BLOCKING for STW. After acquire,
+	 * blocking_leave parks until !stop_requested before returning to RUNNING (never resume a mutator
+	 * mid-collection). Do not use this for GC-internal locks; use il2x_raw_mutex instead.
+	 */
+	int block = il2x_gc_mutex_block_enter();
+	AcquireSRWLockExclusive((void*)mutex);
+	il2x_gc_mutex_block_leave(block);
 }
 
 void il2x_mutex_unlock(il2x_mutex* mutex)
@@ -84,7 +277,11 @@ il2x_bool il2x_condition_wait(il2x_condition* condition, il2x_mutex* mutex, il2x
 {
 	/* 0xFFFFFFFF is INFINITE */
 	unsigned long timeout = timeoutMilliseconds < 0 ? 0xFFFFFFFFUL : (unsigned long)timeoutMilliseconds;
-	return (il2x_bool)(SleepConditionVariableSRW((void*)condition, (void*)mutex, timeout, 0) != 0);
+	il2x_bool ok;
+	il2x_gc_blocking_enter();
+	ok = (il2x_bool)(SleepConditionVariableSRW((void*)condition, (void*)mutex, timeout, 0) != 0);
+	il2x_gc_blocking_leave();
+	return ok;
 }
 
 void il2x_condition_notify_all(il2x_condition* condition)
@@ -97,9 +294,26 @@ void il2x_condition_notify_all(il2x_condition* condition)
 #include <time.h>
 #include <errno.h>
 
-void il2x_mutex_lock(il2x_mutex* mutex)
+void il2x_raw_mutex_lock(il2x_raw_mutex* mutex)
 {
 	pthread_mutex_lock(&mutex->state);
+}
+
+void il2x_raw_mutex_unlock(il2x_raw_mutex* mutex)
+{
+	pthread_mutex_unlock(&mutex->state);
+}
+
+int il2x_raw_mutex_try_lock(il2x_raw_mutex* mutex)
+{
+	return pthread_mutex_trylock(&mutex->state) == 0;
+}
+
+void il2x_mutex_lock(il2x_mutex* mutex)
+{
+	int block = il2x_gc_mutex_block_enter();
+	pthread_mutex_lock(&mutex->state);
+	il2x_gc_mutex_block_leave(block);
 }
 
 void il2x_mutex_unlock(il2x_mutex* mutex)
@@ -110,10 +324,13 @@ void il2x_mutex_unlock(il2x_mutex* mutex)
 il2x_bool il2x_condition_wait(il2x_condition* condition, il2x_mutex* mutex, il2x_i32 timeoutMilliseconds)
 {
 	struct timespec end;
+	il2x_bool ok;
 
+	il2x_gc_blocking_enter();
 	if (timeoutMilliseconds < 0 || clock_gettime(CLOCK_REALTIME, &end) != 0)
 	{
 		pthread_cond_wait(&condition->state, &mutex->state);
+		il2x_gc_blocking_leave();
 		return 1;
 	}
 
@@ -124,7 +341,9 @@ il2x_bool il2x_condition_wait(il2x_condition* condition, il2x_mutex* mutex, il2x
 		end.tv_sec += 1;
 		end.tv_nsec -= 1000000000L;
 	}
-	return (il2x_bool)(pthread_cond_timedwait(&condition->state, &mutex->state, &end) != ETIMEDOUT);
+	ok = (il2x_bool)(pthread_cond_timedwait(&condition->state, &mutex->state, &end) != ETIMEDOUT);
+	il2x_gc_blocking_leave();
+	return ok;
 }
 
 void il2x_condition_notify_all(il2x_condition* condition)
@@ -328,6 +547,11 @@ void il2x_throw(il2x_object* exception)
 
 	il2x_exception_frame_top = frame->previous;
 	il2x_exception_current = exception;
+#if defined(IL2X_PORTABLE_GC)
+	/* Shadow unwind may drop the thrower's frame; keep the object rooted across longjmp. */
+	il2x_gc_set_thrown(exception);
+#endif
+	il2x_gc_unwind_shadow(frame->gc_shadow);
 	longjmp(frame->context, 1);
 }
 

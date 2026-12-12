@@ -1,3 +1,0 @@
-[27516,27548:10:31:00.985000] BYPASSING ALL ACL CHECKS
-[27516,27548:10:31:01.008000] Native Client module will be loaded at base address 0x0000031f00000000
-DEBUG MODE ENABLED (bypass acl)

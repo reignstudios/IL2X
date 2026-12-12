@@ -225,6 +225,14 @@ public sealed class Compiler
 		}
 
 		// ---- optimize, then find out what is still needed ----
+		// PortableGC baseline needs ref-typed temps left in place so the C emitter can root them by construction.
+		if (description.Targets.OfType<Emitters.C.CTargetDescription>().Any(target =>
+			    target.GarbageCollector == Emitters.C.CGarbageCollector.Portable
+			    && target.PortableGcRooting == Emitters.C.PortableGcRootingMode.Baseline))
+		{
+			description.Optimization.PreciseGcBaselineRooting = true;
+		}
+
 		var optimizer = new ILOptimizer(description.Optimization);
 		optimizer.Optimize(analyzer.ReachableMethods, new OptimizationContext(types, description.Optimization, analyzer.ConstructedTypes));
 

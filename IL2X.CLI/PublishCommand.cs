@@ -33,6 +33,8 @@ internal static class PublishCommand
 		Targets:
 		  --target <name>              Start a new emit target. Supported: c (default when no target is given).
 		  --target-output <dir>        Output directory of the target, relative to --output (default: target name).
+		  --platform <name>            OS / API floor for this target: win-11, win-10, win-7, linux,
+		                               macos (default: inferred from the host OS). Orthogonal to --target.
 
 		Options of the C target:
 		  --compiler <list>            C compilers to build with: msvc, clang, gcc, wasm, asmjs, pnacl, nacl
@@ -52,7 +54,10 @@ internal static class PublishCommand
 		                               With more than one permutation each is written to a sub directory with its name.
 		  --arch <x64|x86|arm64|arm>   CPU family of the output (default: this machine). Code for another architecture
 		                               is generated but not built: build it on the target or from an IDE project.
-		  --gc <boehm|none>            Garbage collector (default: boehm).
+		  --gc <portable|boehm|none>   Garbage collector (default: portable).
+		                               Boehm is only allowed on Windows, macOS, and Linux.
+		  --gc-stress                  PortableGC: collect on every managed allocation (compile-time).
+		  --gc-unsafe-per-thread       PortableGC: per-thread heaps without a global STW (unsafe).
 		  --configuration <cfg>        debug or release (default: release).
 		  --single-file                Emit one .c file instead of headers and a .c file per type.
 		  --ide <vs>                   Also generate IDE projects: vs (Visual Studio solution and project).
@@ -103,6 +108,7 @@ internal static class PublishCommand
 		var targets = new List<CTargetDescription>();
 		var noBuild = new HashSet<CTargetDescription>();
 		var simdLists = new Dictionary<CTargetDescription, string>();
+		var gcExplicit = new HashSet<CTargetDescription>();
 		CTargetDescription? current = null;
 
 		CTargetDescription Target()
@@ -136,12 +142,25 @@ internal static class PublishCommand
 					break;
 				}
 				case "--target-output": Target().OutputDirectory = reader.Value(option); break;
+				case "--platform": Target().Platform = CommandLine.ParsePlatform(reader.Value(option)); break;
 
 				case "--compiler": Target().Compilers.AddRange(CommandLine.ParseCompilers(reader.Value(option))); break;
 				case "--no-build": noBuild.Add(Target()); break;
 				case "--simd": simdLists[Target()] = reader.Value(option); break;
 				case "--arch": Target().Architecture = CommandLine.ParseArchitecture(reader.Value(option)); break;
-				case "--gc": Target().GarbageCollector = CommandLine.ParseGarbageCollector(reader.Value(option)); break;
+				case "--gc":
+					Target().GarbageCollector = CommandLine.ParseGarbageCollector(reader.Value(option));
+					gcExplicit.Add(Target());
+					break;
+				case "--gc-stress": Target().GcStress = true; break;
+				case "--gc-unsafe-per-thread": Target().UnsafePerThreadGc = true; break;
+				/* Undocumented suite/debug overrides — root mode is the internal platform table. */
+				case "--portable-gc-rooting":
+					Target().PortableGcRooting = CommandLine.ParsePortableGcRooting(reader.Value(option));
+					Target().PortableGcRootingOverride = true;
+					break;
+				case "--verify-gc-rooting": Target().VerifyGcRooting = true; break;
+				case "--no-verify-gc-rooting": Target().VerifyGcRooting = false; break;
 				case "--configuration": Target().Configuration = CommandLine.ParseConfiguration(reader.Value(option)); break;
 				case "--single-file": Target().SingleFile = true; break;
 				case "--strip-type-names": Target().StripTypeNames = true; break;
@@ -226,6 +245,11 @@ internal static class PublishCommand
 				}
 				target.Compilers.Add(available.Value);
 			}
+
+			if (!gcExplicit.Contains(target) && target.Compilers.Count != 0)
+				target.GarbageCollector = HostedPlatform.DefaultGarbageCollectorFor(target.Compilers);
+
+			target.ApplyPortableGcRootingForCompilers();
 		}
 
 		var description = new CompilerDescription

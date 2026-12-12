@@ -1,4 +1,0 @@
-mmap=0xfefd0000 errno=0
-write ok
-sbrk=0xffffffff errno=38
-malloc=0xfefe0898

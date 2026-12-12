@@ -1,0 +1,1 @@
+rounds 30 threads 6 ok

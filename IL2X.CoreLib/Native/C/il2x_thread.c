@@ -27,16 +27,28 @@ static il2x_condition il2x_thread_changed = IL2X_CONDITION_INIT;
 /* Number of running threads that keep the program alive, not counting the main thread. */
 static il2x_i32 il2x_thread_foreground_count = 0;
 
-/* First function of every thread but the main one. */
-static void il2x_thread_main(il2x_thread_start_info* info)
+/*
+ * Runs a started thread below its stack marker. Until info->done the Thread object is kept alive by the
+ * starting thread, which waits with info (and so info->thread) on its own stack; after that by the local
+ * of il2x_thread_main. The start function and its argument are fields of the Thread object.
+ */
+static void il2x_thread_main(il2x_thread_start_info* info, const volatile void* stack_marker)
 {
 	/*
 	 * From here on the collector finds the references on the stack of this thread. This copy of the reference
 	 * to the Thread object is the one that keeps the object alive while the thread runs.
 	 */
-	il2x_bool attached = il2x_gc_thread_attach();
+#if defined(IL2X_GC_STRESS_ATTACH_RACE) || defined(IL2X_GC_STRESS_ATTACH_RACE_OLD)
+	/* Proof hook: land attach during an in-flight STW (see il2x_gc_stress_wait_for_stw). */
+	il2x_gc_stress_wait_for_stw();
+#endif
+	il2x_bool attached = il2x_gc_thread_attach_below(stack_marker);
 	il2x_object* thread = info->thread;
 	void (*run)(il2x_object*) = info->run;
+#if defined(IL2X_GC_ENTRY_FRAME_CHECK)
+	volatile char entry_local = 0;
+	if (attached) il2x_gc_stress_check_entry_frame(&entry_local);
+#endif
 
 	il2x_thread_set_object(thread);
 
@@ -54,6 +66,19 @@ static void il2x_thread_main(il2x_thread_start_info* info)
 	il2x_gc_thread_detach();
 }
 
+/*
+ * First function of every thread but the main one. Holds no managed reference; the marker is the stack end
+ * the collector may use. il2x_thread_main is reached through a volatile function pointer, so it is never
+ * inlined here and all of its frame and those below lie below the marker.
+ */
+static void il2x_thread_outer(il2x_thread_start_info* info)
+{
+	typedef void (*il2x_thread_main_fn)(il2x_thread_start_info*, const volatile void*);
+	static volatile il2x_thread_main_fn main_fn = il2x_thread_main;
+	volatile char stack_marker = 0;
+	(*main_fn)(info, &stack_marker);
+}
+
 /* ---- the operating system ---- */
 
 #if defined(_WIN32)
@@ -66,7 +91,7 @@ __declspec(dllimport) int __stdcall CloseHandle(void* handle);
 
 static unsigned long __stdcall il2x_thread_entry(void* parameter)
 {
-	il2x_thread_main((il2x_thread_start_info*)parameter);
+	il2x_thread_outer((il2x_thread_start_info*)parameter);
 	return 0;
 }
 
@@ -88,7 +113,7 @@ static il2x_bool il2x_thread_create(il2x_thread_start_info* info, il2x_i32 stack
 
 static void* il2x_thread_entry(void* parameter)
 {
-	il2x_thread_main((il2x_thread_start_info*)parameter);
+	il2x_thread_outer((il2x_thread_start_info*)parameter);
 	return 0;
 }
 
@@ -111,6 +136,9 @@ static il2x_bool il2x_thread_create(il2x_thread_start_info* info, il2x_i32 stack
 	 * pthread_create fail under sel_ldr (OutOfMemoryException in managed Thread.Start).
 	 */
 	else size = 0;
+#elif defined(__EMSCRIPTEN__) && !defined(__EMSCRIPTEN_PTHREADS__)
+	/* asm.js / single-threaded Wasm: no pthread_attr_getstacksize in the link. */
+	else size = IL2X_THREAD_MIN_DEFAULT_STACK;
 #else
 	else if (pthread_attr_getstacksize(&attributes, &size) != 0 || size >= IL2X_THREAD_MIN_DEFAULT_STACK) size = 0;
 	else size = IL2X_THREAD_MIN_DEFAULT_STACK;

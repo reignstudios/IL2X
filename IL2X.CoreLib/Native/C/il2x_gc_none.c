@@ -43,6 +43,18 @@ void* il2x_gc_alloc_atomic(size_t size)
 	return il2x_gc_alloc(size);
 }
 
+void* il2x_gc_alloc_refs(size_t size)
+{
+	return il2x_gc_alloc(size);
+}
+
+void* il2x_gc_alloc_raw(size_t size, const il2x_u32* ref_offsets, il2x_u32 ref_count)
+{
+	(void)ref_offsets;
+	(void)ref_count;
+	return il2x_gc_alloc(size);
+}
+
 void il2x_gc_add_roots(void* start, void* end)
 {
 	(void)start;
@@ -51,6 +63,16 @@ void il2x_gc_add_roots(void* start, void* end)
 
 void il2x_gc_collect(void)
 {
+}
+
+unsigned long il2x_gc_collection_count(void)
+{
+	return 0;
+}
+
+int il2x_gc_stress_active(void)
+{
+	return 0;
 }
 
 size_t il2x_gc_heap_size(void)
@@ -71,6 +93,24 @@ il2x_bool il2x_gc_thread_attach(void)
 	return 1;
 }
 
+il2x_bool il2x_gc_thread_attach_below(const volatile void* stack_marker)
+{
+	(void)stack_marker;
+	return 1;
+}
+
 void il2x_gc_thread_detach(void)
 {
 }
+
+void il2x_gc_suspend(void) { }
+void il2x_gc_resume(void) { }
+void* il2x_gc_shadow_checkpoint(void) { return 0; }
+void il2x_gc_unwind_shadow(void* checkpoint) { (void)checkpoint; }
+void il2x_gc_blocking_enter(void) { }
+void il2x_gc_blocking_leave(void) { }
+void il2x_gc_set_blocking_root(void* object) { (void)object; }
+int il2x_gc_mutex_block_enter(void) { return 0; }
+void il2x_gc_mutex_block_leave(int entered) { (void)entered; }
+void il2x_gc_safepoint(void) { }
+void il2x_gc_stress_wait_for_stw(void) { }

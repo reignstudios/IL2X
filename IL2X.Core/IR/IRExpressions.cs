@@ -420,7 +420,7 @@ public sealed class IRNewArray : IRExpression
 	}
 
 	public IRExpression Length => Operands[0];
-	public override IREffects Effects => IREffects.MayThrow;
+	public override IREffects Effects => IREffects.WritesMemory | IREffects.MayThrow;
 }
 
 // ---- memory ----
@@ -553,14 +553,16 @@ public sealed class IRTypeObject : IRExpression
 	}
 
 	public ResolvedType Described { get; }
-	public override IREffects Effects => IREffects.MayThrow; // the object is created on first use
+	/* May allocate (first use) — WritesMemory so ExpressionFolding will not nest it beside other effectful operands. */
+	public override IREffects Effects => IREffects.WritesMemory | IREffects.MayThrow;
 }
 
 /// <summary>Allocates a zeroed instance of a class; the constructor is called separately.</summary>
 public sealed class IRAllocateObject : IRExpression
 {
 	public IRAllocateObject(ResolvedType type) : base(type) { }
-	public override IREffects Effects => IREffects.MayThrow;
+	/* WritesMemory: must not fold into a multi-operand C expression beside another allocating operand. */
+	public override IREffects Effects => IREffects.WritesMemory | IREffects.MayThrow;
 }
 
 /// <summary>Address of a method (ldftn).</summary>

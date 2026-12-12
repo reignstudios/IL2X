@@ -146,7 +146,9 @@ internal sealed class MsvcToolchain : CToolchain
 			string responseFile = WriteResponseFile(Path.Combine(request.ObjectDirectory, "sources.rsp"), request.Sources);
 			// C4723 (potential divide by 0) is switched off: managed floating point division by zero is well defined
 			var includeDirectories = request.IncludeDirectories.Concat(request.ThirdParty.SelectMany(thirdParty => thirdParty.PublicIncludeDirectories));
-			string arguments = "/nologo /c /TC /MP /W3 /wd4723 /D_CRT_SECURE_NO_WARNINGS " + BigObjects + " " + optimization
+			// MSVC has no C89 or C99 switch: C89 is its default C, and /std:c11 is the first that includes C99.
+			string standard = request.CStandard == CLanguageStandard.C99 ? " /std:c11" : "";
+			string arguments = "/nologo /c /TC /MP /W3 /wd4723 /D_CRT_SECURE_NO_WARNINGS" + standard + " " + BigObjects + " " + optimization
 				+ (request.Configuration == CBuildConfiguration.Release ? " " + OptimizeHugeFunctions : "")
 				+ SimdOptions(request.Simd) + Options(includeDirectories, request.Defines)
 				+ " /Fo\"" + request.ObjectDirectory + "\\\\\" /Fd\"" + Path.Combine(request.ObjectDirectory, request.Name + ".pdb") + "\" @\"" + responseFile + "\"";

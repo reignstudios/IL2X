@@ -329,7 +329,12 @@ public sealed class ResolvedType
 			if (containsReferences == null)
 			{
 				containsReferences = false; // guards against recursion through invalid metadata
-				containsReferences = IsObjectReference || (Kind == ResolvedTypeKind.Struct && InstanceFields.Any(member => member.FieldType.ContainsReferences));
+				/* ByRef is a managed interior (Span/ReadOnlySpan._reference): PortableGC must root it so
+				 * mark_pointer can resolve the containing object. Without this, Utf8JsonReader.buffer and
+				 * similar spans keep only a raw pointer and the backing array is swept under stress. */
+				containsReferences = IsObjectReference
+					|| Kind == ResolvedTypeKind.ByRef
+					|| (Kind == ResolvedTypeKind.Struct && InstanceFields.Any(member => member.FieldType.ContainsReferences));
 			}
 			return containsReferences.Value;
 		}

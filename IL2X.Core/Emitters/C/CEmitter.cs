@@ -112,6 +112,13 @@ public sealed class CEmitter : IEmitter
 			result.Success = false;
 			return result;
 		}
+		foreach (var compiler in target.Compilers.Distinct())
+		{
+			if (HostedPlatform.CanUseGarbageCollector(compiler, target.GarbageCollector, out string gcReason)) continue;
+			context.Diagnostics.Error(gcReason);
+			result.Success = false;
+			return result;
+		}
 
 		foreach (var compiler in target.Compilers.Distinct())
 		{
@@ -130,7 +137,8 @@ public sealed class CEmitter : IEmitter
 				ObjectDirectory = Path.Combine(context.OutputDirectory, "obj", toolchain.Name),
 				OutputDirectory = Path.Combine(context.OutputDirectory, "bin", toolchain.Name),
 				Configuration = request.Configuration,
-				Simd = HostedPlatform.IsHosted(compiler) ? SimdDescription.None : request.Simd
+				Simd = HostedPlatform.IsHosted(compiler) ? SimdDescription.None : request.Simd,
+				CStandard = request.CStandard
 			}.CopyFrom(request));
 
 			if (build.Success)
@@ -473,6 +481,7 @@ public sealed class CEmitter : IEmitter
 		code.Append("int main(int argc, char** argv)\n{\n");
 		if (returnsValue) code.Append("\til2x_i32 result;\n");
 		code.Append("\til2x_runtime_init();\n");
+		code.Append("#if defined(IL2X_GC_ENTRY_FRAME_CHECK)\n\t{\n\t\tvolatile char il2x_entry_local = 0;\n\t\til2x_gc_stress_check_entry_frame(&il2x_entry_local);\n\t}\n#endif\n");
 		if (reportsMessage) code.Append("\til2x_exception_message = il2x_main_exception_message;\n");
 		foreach (var (field, dataName) in dataFields)
 		{
@@ -696,6 +705,7 @@ public sealed class CEmitter : IEmitter
 			CRuntimeFiles.JitHeader
 		};
 		if (target.LlvmJit) needed.Add(CRuntimeFiles.JitSource);
+		if (target.GarbageCollector == CGarbageCollector.Portable) needed.Add(CRuntimeFiles.PortableGCHeader);
 
 		foreach (string header in units.SelectMany(unit => unit.AllNativeHeaders).Distinct())
 		{
@@ -708,10 +718,18 @@ public sealed class CEmitter : IEmitter
 		// A runtime file can include headers of other parts of the runtime for their types (the network
 		// interfaces use the address of the sockets). Those headers come along; the code behind them only
 		// when the program itself uses it.
+		// PortableGC's header is listed from il2x_runtime.h behind #if IL2X_PORTABLE_GC; RuntimeIncludes is
+		// textual and would pull it into every GC. Keep it opt-in so boehm/none single-file does not see the
+		// il2x_gc_safepoint() macro (which breaks void il2x_gc_safepoint(void) stubs).
 		for (int i = 0; i < needed.Count; i++)
 		{
 			foreach (string included in CRuntimeFiles.RuntimeIncludes(needed[i]))
 			{
+				if (included == CRuntimeFiles.PortableGCHeader
+					&& target.GarbageCollector != CGarbageCollector.Portable)
+				{
+					continue;
+				}
 				if (!needed.Contains(included) && CRuntimeFiles.Exists(included)) needed.Add(included);
 			}
 		}
@@ -730,7 +748,8 @@ public sealed class CEmitter : IEmitter
 			ObjectDirectory = Path.Combine(context.OutputDirectory, "obj"),
 			OutputDirectory = Path.Combine(context.OutputDirectory, "bin"),
 			Configuration = target.Configuration,
-			Simd = context.Simd
+			Simd = context.Simd,
+			CStandard = target.Platform.CStandard
 		};
 
 		request.Sources.AddRange(files.Where(file => file.EndsWith(".c", StringComparison.Ordinal)).Order(StringComparer.Ordinal).Select(file => Path.Combine(sourceDirectory, file)));
@@ -739,6 +758,20 @@ public sealed class CEmitter : IEmitter
 		request.IncludeDirectories.AddRange(target.IncludeDirectories.Select(Path.GetFullPath));
 		request.Defines.AddRange(target.Defines);
 		request.Libraries.AddRange(target.Libraries);
+		foreach (string define in target.Platform.Defines)
+		{
+			if (!request.Defines.Contains(define)) request.Defines.Add(define);
+		}
+		string archDefine = target.Architecture switch
+		{
+			TargetArchitecture.X64 => "IL2X_TARGET_ARCH_X64",
+			TargetArchitecture.X86 => "IL2X_TARGET_ARCH_X86",
+			TargetArchitecture.Arm64 => "IL2X_TARGET_ARCH_ARM64",
+			TargetArchitecture.Arm => "IL2X_TARGET_ARCH_ARM",
+			_ => ""
+		};
+		if (archDefine.Length != 0 && !request.Defines.Contains(archDefine))
+			request.Defines.Add(archDefine);
 
 		// A program that can start threads gets the thread safe variant of the runtime; every other program
 		// is built without locks, thread local storage and the thread support of the garbage collector.
@@ -747,6 +780,15 @@ public sealed class CEmitter : IEmitter
 		{
 			request.Threads = true;
 			if (!request.Defines.Contains(CRuntimeFiles.ThreadsDefine)) request.Defines.Add(CRuntimeFiles.ThreadsDefine);
+		}
+
+		if (target.GarbageCollector == CGarbageCollector.Portable)
+		{
+			request.Defines.Add("IL2X_PORTABLE_GC");
+			if (target.GcStress) request.Defines.Add("IL2X_GC_STRESS");
+			if (target.UnsafePerThreadGc) request.Defines.Add("IL2X_GC_UNSAFE_PER_THREAD");
+			if (target.PortableGcRooting == PortableGcRootingMode.Conservative)
+				request.Defines.Add("IL2X_GC_CONSERVATIVE");
 		}
 
 		if (target.GarbageCollector == CGarbageCollector.Boehm)
@@ -767,10 +809,8 @@ public sealed class CEmitter : IEmitter
 			sources.Defines.AddRange(["GC_NOT_DLL", "ALL_INTERIOR_POINTERS", "DONT_USE_USER32_DLL", "NO_DEBUGGING"]);
 
 			// with threads: the collector stops all threads to collect, and every thread allocates from lists of its own.
-			// Emscripten (wasm / asm.js) has no Boehm thread support yet; locks may still use IL2X_THREADS on one thread.
-			// NaCl newlib has upstream bdwgc NACL + GC_THREADS support under sel_ldr.
-			bool boehmThreads = threads && !target.Compilers.Any(compiler => compiler is CCompiler.Wasm or CCompiler.AsmJs);
-			if (boehmThreads)
+			// Boehm is allow-listed for desktop PC only (Windows/macOS/Linux); hosted targets never reach here.
+			if (threads)
 			{
 				sources.Defines.AddRange(["GC_THREADS", "THREAD_LOCAL_ALLOC"]);
 				if (!OperatingSystem.IsWindows()) sources.Defines.Add("_REENTRANT");
@@ -786,10 +826,6 @@ public sealed class CEmitter : IEmitter
 				// compilers they come from libatomic_ops, of which only the headers are used.
 				sources.CompilerDefines[CCompiler.Clang] = ["GC_BUILTIN_ATOMIC"];
 				sources.CompilerDefines[CCompiler.Gcc] = ["GC_BUILTIN_ATOMIC"];
-				// NaCl/PNaCl: builtins + no PROT_EXEC (sel_ldr mmap rejects executable anonymous pages).
-				// Small initial heap so pthread stacks still fit in the ILP32 untrusted address space.
-				sources.CompilerDefines[CCompiler.NaCl] = ["GC_BUILTIN_ATOMIC", "NO_EXECUTE_PERMISSION", "GC_INITIAL_HEAP_SIZE=1048576"];
-				sources.CompilerDefines[CCompiler.PNaCl] = ["GC_BUILTIN_ATOMIC", "NO_EXECUTE_PERMISSION", "GC_INITIAL_HEAP_SIZE=1048576"];
 
 				string atomicOps = Path.Combine(thirdParty, "libatomic_ops", "src");
 				if (File.Exists(Path.Combine(atomicOps, "atomic_ops.h")))
@@ -803,14 +839,6 @@ public sealed class CEmitter : IEmitter
 						+ "build with Clang or GCC, or select another garbage collector.";
 					return request;
 				}
-			}
-			else if (target.Compilers.Any(compiler => compiler is CCompiler.Wasm or CCompiler.AsmJs or CCompiler.PNaCl or CCompiler.NaCl))
-			{
-				// Hosted clang-based drivers have the same builtins as Clang for atomics if threads are added later.
-				sources.CompilerDefines[CCompiler.Wasm] = ["GC_BUILTIN_ATOMIC"];
-				sources.CompilerDefines[CCompiler.AsmJs] = ["GC_BUILTIN_ATOMIC"];
-				sources.CompilerDefines[CCompiler.PNaCl] = ["GC_BUILTIN_ATOMIC", "NO_EXECUTE_PERMISSION", "GC_INITIAL_HEAP_SIZE=1048576"];
-				sources.CompilerDefines[CCompiler.NaCl] = ["GC_BUILTIN_ATOMIC", "NO_EXECUTE_PERMISSION", "GC_INITIAL_HEAP_SIZE=1048576"];
 			}
 			sources.PublicIncludeDirectories.Add(Path.Combine(collector, "include"));
 			request.ThirdParty.Add(sources);

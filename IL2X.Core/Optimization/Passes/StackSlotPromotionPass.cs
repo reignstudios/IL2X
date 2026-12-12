@@ -43,11 +43,16 @@ public sealed class StackSlotPromotionPass : IOptimizationPass
 		Dictionary<IRBlock, IRCloneMap>? maps = null;
 		foreach (var (slot, use) in uses)
 		{
-			if (!use.Promotable || use.Block == null || slot.IsAddressTaken) continue;
+			// Pinned locals must keep IsPinned through emission (live until overwritten). Promoting to a
+			// fresh temp would drop that flag and let live-slots clear the interior root mid-fixed.
+			if (!use.Promotable || use.Block == null || slot.IsAddressTaken || slot.IsPinned) continue;
 
 			maps ??= [];
 			if (!maps.TryGetValue(use.Block, out var map)) maps.Add(use.Block, map = new IRCloneMap());
-			map.Variables.Add(slot, method.NewTemp(slot.Type));
+			var temp = method.NewTemp(slot.Type);
+			temp.IsPinned = slot.IsPinned;
+			temp.IsAddressTaken = slot.IsAddressTaken;
+			map.Variables.Add(slot, temp);
 		}
 		if (maps == null) return;
 

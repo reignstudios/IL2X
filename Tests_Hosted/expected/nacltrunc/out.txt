@@ -1,2 +1,0 @@
-ftruncate fd=-1 errno=38 Function not implemented
-truncate path=0 errno=38 Function not implemented

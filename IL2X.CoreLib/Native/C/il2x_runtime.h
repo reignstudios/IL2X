@@ -6,6 +6,9 @@
 
 #include "il2x_platform.h"
 #include "il2x_gc.h"
+#if defined(IL2X_PORTABLE_GC)
+#include "il2x_gc_portable.h"
+#endif
 
 /*
  * MinGW-w64 (GCC on Windows): the default setjmp records a SEH frame so longjmp runs RtlUnwind.
@@ -120,6 +123,15 @@ struct il2x_type
 	const il2x_interface_map* interfaces;  /* every implemented interface, inherited ones included */
 	const il2x_fnptr* vtable;
 	const il2x_type_info* info;            /* 0 when the program does not need it */
+	/*
+	 * PortableGC only (zeroed for other collectors): precise managed-reference offsets.
+	 * For classes/arrays-as-objects: offsets from the object start. For value types: offsets within the
+	 * unboxed value; gc_box_offset is offsetof(Boxed, value) when scanning a boxed instance.
+	 * For array types: offsets within one element (mark walks each element).
+	 */
+	il2x_u32 gc_ref_count;
+	const il2x_u32* gc_ref_offsets;
+	il2x_u32 gc_box_offset;
 };
 
 /* Single dimensional zero based array. The elements follow the header. */
@@ -175,6 +187,11 @@ typedef struct il2x_exception_frame
 {
 	struct il2x_exception_frame* previous;
 	jmp_buf context;
+	void* gc_shadow; /* PortableGC shadow-stack top at setjmp; other backends leave 0 */
+	/* The method's try-locals struct (its struct locals and parameters that a handler can observe), or unset.
+	   Publishing its address through the frame chain makes that memory escaped: the compiler has to store
+	   current values before every call and reload them after setjmp returns, without volatile. */
+	void* locals;
 } il2x_exception_frame;
 
 /* Every thread has its own chain of frames. */
@@ -183,7 +200,7 @@ extern IL2X_THREAD_LOCAL il2x_exception_frame* il2x_exception_frame_top;
 /* The exception being dispatched; valid when a setjmp of an exception frame returns non zero. */
 extern IL2X_THREAD_LOCAL il2x_object* il2x_exception_current;
 
-#define IL2X_EXCEPTION_FRAME_PUSH(frame) ((frame).previous = il2x_exception_frame_top, il2x_exception_frame_top = &(frame))
+#define IL2X_EXCEPTION_FRAME_PUSH(frame) ((frame).previous = il2x_exception_frame_top, (frame).gc_shadow = il2x_gc_shadow_checkpoint(), il2x_exception_frame_top = &(frame))
 #define IL2X_EXCEPTION_FRAME_POP(frame) (il2x_exception_frame_top = (frame).previous)
 
 /* Unwinds to the innermost exception frame, which is popped. Ends the program when there is none. */
@@ -276,6 +293,18 @@ typedef struct il2x_condition { pthread_cond_t state; } il2x_condition;
 
 void il2x_mutex_lock(il2x_mutex* mutex);
 void il2x_mutex_unlock(il2x_mutex* mutex);
+
+/*
+ * Raw mutex: same representation as il2x_mutex, but lock/unlock never enter a GC blocking region or safepoint.
+ * Use only for GC-internal locks that no mutator may hold across a safepoint (e.g. the PortableGC heap lock).
+ * Holding a raw mutex across a safepoint is a bug; parking (blocking_leave) while holding one deadlocks STW.
+ */
+typedef il2x_mutex il2x_raw_mutex;
+#define IL2X_RAW_MUTEX_INIT IL2X_MUTEX_INIT
+void il2x_raw_mutex_lock(il2x_raw_mutex* mutex);
+void il2x_raw_mutex_unlock(il2x_raw_mutex* mutex);
+/* Returns non-zero when the lock was taken. */
+int il2x_raw_mutex_try_lock(il2x_raw_mutex* mutex);
 
 /*
  * Releases the mutex, waits until the condition is notified and takes the mutex again. Waits can end without

@@ -217,6 +217,7 @@ public sealed class InliningPass
 	private static IRVariable Copy(IRVariable original, IRVariable copy, IRCloneMap map)
 	{
 		copy.IsAddressTaken = original.IsAddressTaken;
+		copy.IsPinned = original.IsPinned;
 		map.Variables.Add(original, copy);
 		return copy;
 	}
@@ -266,7 +267,7 @@ public sealed class InliningPass
 	/// </summary>
 	private static bool IsAssignedFirst(IRMethod method, IRVariable local)
 	{
-		if (local.IsAddressTaken) return false;
+		if (local.IsAddressTaken || local.IsPinned) return false;
 
 		foreach (var statement in method.Blocks[0].Statements)
 		{

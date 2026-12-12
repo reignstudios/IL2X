@@ -27,8 +27,39 @@ public enum CGarbageCollector
 	/// <summary>Boehm-Demers-Weiser conservative collector (3rdParty/bdwgc).</summary>
 	Boehm,
 
+	/// <summary>
+	/// Precise, non-moving PortableGC: shadow-stack roots and compiler-emitted type reference maps (see AGENTS.md).
+	/// </summary>
+	Portable,
+
 	/// <summary>Allocates and never frees. For short running programs and for bringing up new platforms.</summary>
 	None
+}
+
+/// <summary>
+/// How PortableGC roots managed references in generated C.
+/// Product selection is an internal platform→mode table (not a user CLI): WASM/asm.js → Optimized shadow;
+/// everyone else → Conservative once that path is the table default. Baseline remains only for suite/debug overrides.
+/// </summary>
+public enum PortableGcRootingMode
+{
+	/// <summary>
+	/// Spill every ref-typed IR value to its own rooted slot as soon as it is produced; disable live-slot
+	/// clearing and ref-related expression folding. Retain is only a callee→caller return bridge.
+	/// Suite/debug override only — not a platform-table product mode.
+	/// </summary>
+	Baseline,
+
+	/// <summary>
+	/// Shadow stack with live-slot clearing. Fixed shadow variant for current shadow-stack platforms (WASM, asm.js).
+	/// </summary>
+	Optimized,
+
+	/// <summary>
+	/// Conservative native stack + register-spill scan; precise heap. No shadow frames emitted.
+	/// Default for desktop / NaCl / PNaCl (and any platform not on the shadow-stack list).
+	/// </summary>
+	Conservative
 }
 
 public enum CBuildConfiguration
@@ -65,7 +96,60 @@ public sealed class CTargetDescription : TargetDescription
 	/// </summary>
 	public override SimdDescription DefaultSimd => SimdDescription.Baseline(Architecture);
 
-	public CGarbageCollector GarbageCollector { get; set; } = CGarbageCollector.Boehm;
+	public CGarbageCollector GarbageCollector { get; set; } = CGarbageCollector.Portable;
+
+	/// <summary>PortableGC only: collect on every managed allocation (compile-time <c>IL2X_GC_STRESS</c>).</summary>
+	public bool GcStress { get; set; }
+
+	/// <summary>PortableGC only: per-thread heaps without a global stop-the-world pause (unsafe).</summary>
+	public bool UnsafePerThreadGc { get; set; }
+
+	/// <summary>
+	/// PortableGC only: rooting strategy from the internal platform table (or an undocumented suite override).
+	/// Not a documented user publish flag. Default <see cref="PortableGcRootingMode.Conservative"/> matches
+	/// non-shadow platforms; call <see cref="ApplyPortableGcRootingForCompilers"/> before emit when compilers are known.
+	/// </summary>
+	public PortableGcRootingMode PortableGcRooting { get; set; } = PortableGcRootingMode.Conservative;
+
+	/// <summary>
+	/// When true, <see cref="PortableGcRooting"/> was set by an undocumented suite/debug override and must not be
+	/// overwritten by the platform table.
+	/// </summary>
+	public bool PortableGcRootingOverride { get; set; }
+
+	/// <summary>
+	/// PortableGC shadow only: walk IR before emit and fail the build on incomplete typed roots.
+	/// Ignored for <see cref="PortableGcRootingMode.Conservative"/>. Not a documented user flag.
+	/// </summary>
+	public bool VerifyGcRooting { get; set; } = true;
+
+	/// <summary>
+	/// Internal platform→root-mode table. Current shadow-stack rows (may grow): WASM, asm.js → Optimized.
+	/// Everything else → Conservative. Adding a shadow platform later is an edit here.
+	/// </summary>
+	public static PortableGcRootingMode PortableGcRootingForCompiler(CCompiler compiler) => compiler switch
+	{
+		CCompiler.Wasm or CCompiler.AsmJs => PortableGcRootingMode.Optimized,
+		_ => PortableGcRootingMode.Conservative
+	};
+
+	/// <summary>
+	/// Sets <see cref="PortableGcRooting"/> from <see cref="PortableGcRootingForCompiler"/> unless
+	/// <see cref="PortableGcRootingOverride"/> is set. If compilers disagree, prefers shadow (Optimized)
+	/// so a mixed hosted+desktop request cannot silently drop shadow for WASM/asm.js.
+	/// </summary>
+	public void ApplyPortableGcRootingForCompilers()
+	{
+		if (PortableGcRootingOverride || GarbageCollector != CGarbageCollector.Portable) return;
+		if (Compilers.Count == 0)
+		{
+			PortableGcRooting = PortableGcRootingMode.Conservative;
+			return;
+		}
+		PortableGcRooting = Compilers.Any(c => PortableGcRootingForCompiler(c) == PortableGcRootingMode.Optimized)
+			? PortableGcRootingMode.Optimized
+			: PortableGcRootingMode.Conservative;
+	}
 
 	public CBuildConfiguration Configuration { get; set; } = CBuildConfiguration.Release;
 

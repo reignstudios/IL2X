@@ -79,8 +79,20 @@ internal static class CommandLine
 	public static CGarbageCollector ParseGarbageCollector(string value) => value.ToLowerInvariant() switch
 	{
 		"boehm" => CGarbageCollector.Boehm,
+		"portable" or "portablegc" => CGarbageCollector.Portable,
 		"none" => CGarbageCollector.None,
-		_ => throw new UsageException($"Unknown garbage collector '{value}' (expected boehm or none)")
+		_ => throw new UsageException($"Unknown garbage collector '{value}' (expected boehm, portable or none)")
+	};
+
+	/// <summary>
+	/// Undocumented suite/debug override only — root mode is otherwise the internal platform table.
+	/// </summary>
+	public static PortableGcRootingMode ParsePortableGcRooting(string value) => value.ToLowerInvariant() switch
+	{
+		"baseline" => PortableGcRootingMode.Baseline,
+		"optimized" or "optimised" => PortableGcRootingMode.Optimized,
+		"conservative" => PortableGcRootingMode.Conservative,
+		_ => throw new UsageException($"Unknown PortableGC rooting mode '{value}' (suite override: baseline, optimized, or conservative)")
 	};
 
 	public static CBuildConfiguration ParseConfiguration(string value) => value.ToLowerInvariant() switch
@@ -98,6 +110,18 @@ internal static class CommandLine
 		"arm" or "arm32" => TargetArchitecture.Arm,
 		_ => throw new UsageException($"Unknown architecture '{value}' (expected x64, x86, arm64 or arm)")
 	};
+
+	public static PlatformDescription ParsePlatform(string value)
+	{
+		try
+		{
+			return PlatformDescription.Parse(value);
+		}
+		catch (FormatException exception)
+		{
+			throw new UsageException(exception.Message);
+		}
+	}
 
 	/// <summary>Parses a list of SIMD permutations, for example "none,sse2,avx2+fma".</summary>
 	public static List<SimdDescription> ParseSimd(string value, TargetArchitecture architecture)

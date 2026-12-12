@@ -64,6 +64,13 @@ public sealed class OptimizationDescription
 	/// Applies to every assembly regardless of how it was compiled.
 	/// </summary>
 	public bool DisableStackNulling { get; set; }
+
+	/// <summary>
+	/// PortableGC baseline: do not fold managed ref/byref temps back into surrounding expressions, so every
+	/// ref-typed value stays in a shadow slot across may-safepoint evaluations. Set automatically when any C
+	/// target uses <c>PortableGcRootingMode.Baseline</c>.
+	/// </summary>
+	public bool PreciseGcBaselineRooting { get; set; }
 }
 
 /// <summary>Base of the per target option sets (C, later Java, JS, ...).</summary>
@@ -74,6 +81,12 @@ public abstract class TargetDescription
 
 	/// <summary>Output directory for this target; relative paths are relative to <see cref="CompilerDescription.OutputDirectory"/>.</summary>
 	public string? OutputDirectory { get; set; }
+
+	/// <summary>
+	/// OS / API floor (<c>--platform</c>). Defaults to <see cref="PlatformDescription.HostDefault"/> so everyday
+	/// commands need no flag. Orthogonal to the emit backend name and to <c>--arch</c> / <c>--compiler</c>.
+	/// </summary>
+	public PlatformDescription Platform { get; set; } = PlatformDescription.HostDefault;
 
 	/// <summary>
 	/// SIMD permutations to emit. The whole program is compiled and emitted once per permutation, each into a

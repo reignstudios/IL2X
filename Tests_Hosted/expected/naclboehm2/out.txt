@@ -1,6 +1,0 @@
-OS=NACL MACH=I386 ALIGN=4 WORDSZ=32 page_via_macro
-NACL defined
-I386 defined
-USE_MMAP
-USE_MMAP_ANON
-before GC_INIT

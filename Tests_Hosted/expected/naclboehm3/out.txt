@@ -1,4 +1,0 @@
-page=65536 round=65536 HBLK-align check
-mmap=0xfefd0000 errno=0 Success
-aligned_to_hblk=1
-mmap_exec=0xffffffff errno=22 Invalid argument

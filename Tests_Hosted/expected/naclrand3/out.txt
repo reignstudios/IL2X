@@ -1,3 +1,0 @@
-query_fn=0xfe89bc0
-query_sz=4 fn=0xfe31380
-secure rc=22 got=0

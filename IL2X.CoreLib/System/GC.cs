@@ -76,5 +76,15 @@ namespace System
 
 		[NativeExtern(NativeTarget.C, "il2x_gc_heap_size", Header = "il2x_gc.h")]
 		private static extern nuint HeapSize();
+
+		/// <summary>Full collections completed since process start (PortableGC; 0 on other backends).</summary>
+		[NativeExtern(NativeTarget.C, "il2x_gc_collection_count", Header = "il2x_gc.h")]
+		public static extern ulong CollectionCount();
+
+		/// <summary>True when the linked PortableGC was built with <c>IL2X_GC_STRESS</c>.</summary>
+		public static bool StressActive => StressActiveNative() != 0;
+
+		[NativeExtern(NativeTarget.C, "il2x_gc_stress_active", Header = "il2x_gc.h")]
+		private static extern int StressActiveNative();
 	}
 }
