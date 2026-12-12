@@ -35,11 +35,11 @@ public sealed class CEmitter : IEmitter
 		state = new CEmitState(context.Program, target, context.Diagnostics);
 
 		// Asm.js + reachable Thread.Start (il2x_thread_start): logical-thread emulation (no pthreads).
-		// Resumable method emit stays behind ThreadEmulationEmit until the harness unskip step.
-		// The emit flag alone also turns emulation on so smoke can exercise resumable ABI without a Thread.Start reachability hit.
+		// Resumable method emit is gated by ThreadEmulationEmit (harness turns it on for OS-thread tests;
+		// CLI --thread-emulation-emit for smoke). Do not force ThreadEmulation from the emit flag alone —
+		// SyncWithoutThreads / HelloWorld must stay on the non-threaded runtime.
 		bool canStartThreads = CEmitState.ProgramCanStartThreads(context.Program);
-		if (target.Compilers.Contains(CCompiler.AsmJs)
-			&& (canStartThreads || target.ThreadEmulationEmit))
+		if (target.Compilers.Contains(CCompiler.AsmJs) && canStartThreads)
 			target.ThreadEmulation = true;
 
 		// Native / calli / C-expression → managed: C-ABI stubs that push resumable frames

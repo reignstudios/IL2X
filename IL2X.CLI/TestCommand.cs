@@ -301,7 +301,9 @@ internal static class TestCommand
 					ShipLlvmLibrary = options.ShipLlvmLibrary,
 					GcStress = options.GcStress,
 					VerifyGcRooting = verifyGcRooting ?? true,
-					Platform = platform ?? PlatformDescription.HostDefault
+					Platform = platform ?? PlatformDescription.HostDefault,
+					/* Asm.js OS-thread tests: resumable emit. Kept off for Json until that path is green. */
+					ThreadEmulationEmit = runnable.Contains(CCompiler.AsmJs) && HostedPlatform.StartsOsThreads(test.Name)
 				};
 				target.Compilers.AddRange(runnable);
 				if (portableGcRootingOverride is { } rootingOverride)

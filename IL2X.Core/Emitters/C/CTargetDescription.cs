@@ -131,9 +131,9 @@ public sealed class CTargetDescription : TargetDescription
 	public bool ThreadEmulation { get; set; }
 
 	/// <summary>
-	/// Internal development switch: when true with <see cref="ThreadEmulation"/>, emit resumable method frames.
-	/// Default false so gated programs keep today's emit until the harness unskip step. Not a user option;
-	/// smoke tests turn it on. Removed when resumable emit is the only path.
+	/// When true with <see cref="ThreadEmulation"/>, emit resumable method frames.
+	/// The asm.js test harness sets this for StartsOsThreads tests. CLI <c>--thread-emulation-emit</c>
+	/// remains for smoke. Not retired yet: Json (gated, not in the nine) still needs today's emit.
 	/// </summary>
 	public bool ThreadEmulationEmit { get; set; }
 

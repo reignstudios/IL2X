@@ -187,7 +187,7 @@ Desktop compilers (`msvc`, `clang`, `gcc`) are discovered from PATH / Visual Stu
 ### asm.js
 
 - Built with the **fastcomp** Emscripten SDK (`1.40.1-fastcomp`), not the upstream WASM backend. A growable heap becomes "almost asm", so the heap is fixed at 256 MiB and there are **no pthreads**.
-- OS-thread tests are skipped (`unsupported on asm.js: built without pthreads`); `SyncWithoutThreads` still runs. WASM remains the hosted target for pthread suites.
+- **Thread emulation:** when a program can reach `Thread.Start` (including via ThreadPool/Task/Timer), IL2X defines `IL2X_THREADS` + `IL2X_THREAD_EMULATION` and runs logical threads on one OS thread with resumable managed frames (park returns to a scheduler; idle Sleep uses a clock busy-wait, not `emscripten_sleep`). No user flag. Programs that never start threads stay on today's emit and runtime. The test harness turns on resumable emit for the Threads-capability suite (`Threading`, `UnhandledThreadException`, `WaitHandles`, `Monitors`, `Tasks`, `Async`, `GcStackReuse`, `GcThreadAttachStress`, `GcRetainDepth`). `AsyncIO` remains out of scope here (sockets). WASM remains the hosted target for real pthreads.
 - Default host is Node; `--host firefox` runs the same artifact headless in Firefox.
 - Link uses `-sEMULATED_FUNCTION_POINTERS=1 -sALIASING_FUNCTION_POINTERS=0` so `MethodNative.Find` can compare function pointers across asm.js signature tables (`Delegate.Method`).
 - `--js-opts 0` avoids a fastcomp optimizer abort on large modules; `--embed-file` (not `--preload-file`) ships side files for Node.

@@ -155,16 +155,8 @@ public static class HostedPlatform
 		HostedCapabilities have = Capabilities(compiler);
 		HostedCapabilities need = RequiredCapabilities(testName);
 		HostedCapabilities missing = need & ~have;
-		// A missing host feature other than threads (AsyncIO's sockets) is the reason on every hosted target.
-		// Asm.js has Threads capability via IL2X_THREAD_EMULATION when Thread.Start is reachable, but the
-		// resumable-frame runtime is not finished yet — keep pure OS-thread tests skipped until harness unskip.
-		// Tests that also need sockets/etc. (e.g. AsyncIO) fall through to their real missing reason.
-		if (compiler == CCompiler.AsmJs && StartsOsThreads(testName)
-			&& (missing & ~HostedCapabilities.Threads) == HostedCapabilities.None)
-		{
-			reason = "asm.js thread emulation not ready yet; suite still skips OS-thread tests";
-			return false;
-		}
+		// Asm.js covers Threads via IL2X_THREAD_EMULATION + resumable emit (harness sets ThreadEmulationEmit
+		// for StartsOsThreads tests). AsyncIO still needs sockets — falls through to DescribeMissing.
 		if (missing == HostedCapabilities.None) return true;
 
 		reason = DescribeMissing(missing);
