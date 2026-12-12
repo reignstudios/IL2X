@@ -135,8 +135,10 @@ internal sealed class CEmitState
 	public bool ResumableEmit => Target.ThreadEmulation && Target.ThreadEmulationEmit;
 
 	/// <summary>
-	/// Whether this method uses the resumable frame ABI. NativeExport methods keep the ordinary C signature
-	/// (runtime macros and native code call them by name, e.g. throw helpers).
+	/// Whether this method uses the resumable frame ABI. Under <see cref="CEmitState.ResumableEmit"/> every
+	/// managed method with a generated body uses that ABI — CoreLib included (Monitor, WaitHandle, Thread, …).
+	/// NativeExport methods keep the ordinary C signature (runtime macros / throw helpers call them by name).
+	/// Native or calli entry uses <see cref="ResolvedMethod.NeedsManagedEntryStub"/> wrappers.
 	/// </summary>
 	public bool UsesResumableAbi(ResolvedMethod method) =>
 		ResumableEmit && HasFunction(method) && method.GetNativeExport(NativeTarget.C) == null;
