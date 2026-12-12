@@ -23,9 +23,13 @@ internal static class CRuntimeFiles
 
 	/// <summary>
 	/// Asm.js (fastcomp) only: logical threads via IL2X-owned resumable frames (no pthreads).
-	/// Added by the hosted toolchain when <see cref="ThreadsDefine"/> is set for <c>asmjs</c>; never on Win/WASM/NaCl/PNaCl.
+	/// Added by the hosted toolchain when the program can reach <see cref="ThreadStartNativeName"/> on <c>asmjs</c>;
+	/// never on Win/WASM/NaCl/PNaCl.
 	/// </summary>
 	public const string ThreadEmulationDefine = "IL2X_THREAD_EMULATION";
+
+	/// <summary>Native name of <c>Thread.Start</c> / <c>UnsafeStart</c> (<see cref="ThreadHeader"/>).</summary>
+	public const string ThreadStartNativeName = "il2x_thread_start";
 
 	/// <summary>Header with the vector types and intrinsics of the C compiler, and the conversions of vector structs to them.</summary>
 	public const string SimdHeader = "il2x_simd.h";

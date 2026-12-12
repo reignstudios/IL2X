@@ -34,6 +34,12 @@ public sealed class CEmitter : IEmitter
 			?? throw new ArgumentException($"The C emitter needs a {nameof(CTargetDescription)}", nameof(context));
 		state = new CEmitState(context.Program, target, context.Diagnostics);
 
+		// Asm.js + reachable Thread.Start (il2x_thread_start): logical-thread emulation (no pthreads).
+		// Resumable method emit stays behind ThreadEmulationEmit until the harness unskip step.
+		bool canStartThreads = CEmitState.ProgramCanStartThreads(context.Program);
+		if (canStartThreads && target.Compilers.Contains(CCompiler.AsmJs))
+			target.ThreadEmulation = true;
+
 		var result = new EmitResult { TargetName = target.TargetName, Simd = context.Simd, OutputDirectory = context.OutputDirectory };
 
 		// ---- generate ----
@@ -773,14 +779,21 @@ public sealed class CEmitter : IEmitter
 		if (archDefine.Length != 0 && !request.Defines.Contains(archDefine))
 			request.Defines.Add(archDefine);
 
-		// A program that can start threads gets the thread safe variant of the runtime; every other program
-		// is built without locks, thread local storage and the thread support of the garbage collector.
-		bool threads = units.Any(unit => unit.NativeHeaders.Contains(CRuntimeFiles.ThreadHeader));
+		// Thread-safe runtime when the program can reach Thread.Start (il2x_thread_start), matching CoreLib:
+		// CurrentThread / Sleep alone do not count. Also err towards on if emit pulled in il2x_thread.h
+		// (a start call was generated) even when the early scan missed it.
+		bool threads = CEmitState.ProgramCanStartThreads(state.Program)
+			|| units.Any(unit => unit.NativeHeaders.Contains(CRuntimeFiles.ThreadHeader));
 		if (threads)
 		{
 			request.Threads = true;
 			if (!request.Defines.Contains(CRuntimeFiles.ThreadsDefine)) request.Defines.Add(CRuntimeFiles.ThreadsDefine);
 		}
+		// Asm.js: any threaded build uses emulation (no -pthread). Primary gate is reachable Thread.Start;
+		// ThreadHeader from emit is the err-towards-on safety net (same as threads above).
+		if (threads && target.Compilers.Contains(CCompiler.AsmJs))
+			target.ThreadEmulation = true;
+		request.ThreadEmulation = target.ThreadEmulation;
 
 		if (target.GarbageCollector == CGarbageCollector.Portable)
 		{
@@ -876,6 +889,7 @@ internal static class CBuildRequestExtensions
 		request.Libraries.AddRange(other.Libraries);
 		request.DataFiles.AddRange(other.DataFiles);
 		request.Threads = other.Threads;
+		request.ThreadEmulation = other.ThreadEmulation;
 		return request;
 	}
 }

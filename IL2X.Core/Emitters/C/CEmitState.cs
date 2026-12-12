@@ -43,6 +43,34 @@ internal sealed class CEmitState
 		if (!string.IsNullOrEmpty(header)) NativeHeaders?.Add(header);
 	}
 
+	/// <summary>
+	/// Whether the program can reach code that starts a thread (<c>il2x_thread_start</c> via
+	/// <c>Thread.Start</c> / <c>UnsafeStart</c>, including ThreadPool/Task/Timer paths that call them).
+	/// Uses the analyzer's reachable method set. Merely using <c>Thread</c> (<c>CurrentThread</c>,
+	/// <c>Sleep</c>, …) does not count. When uncertain, callers should treat a positive
+	/// <see cref="CUnit"/> <c>il2x_thread.h</c> include from a start call as on as well.
+	/// </summary>
+	public static bool ProgramCanStartThreads(CompiledProgram program)
+	{
+		foreach (var method in program.Methods)
+		{
+			var native = method.GetNativeExtern(NativeTarget.C);
+			if (native != null && native.Name == CRuntimeFiles.ThreadStartNativeName)
+				return true;
+
+			// Managed Thread.Start / UnsafeStart (they call the native above).
+			if (IsManagedThreadStart(method))
+				return true;
+		}
+		return false;
+	}
+
+	static bool IsManagedThreadStart(ResolvedMethod method)
+	{
+		if (method.Name is not ("Start" or "UnsafeStart")) return false;
+		return method.DeclaringType.FullName == "System.Threading.Thread";
+	}
+
 	// ---- SIMD vectors ----
 
 	/// <summary>

@@ -52,6 +52,9 @@ public sealed class CBuildRequest
 	/// <summary>The program starts threads: compilers that need to be told (POSIX threads) are.</summary>
 	public bool Threads { get; set; }
 
+	/// <summary>Asm.js logical-thread emulation (<c>IL2X_THREAD_EMULATION</c>); never set for other compilers.</summary>
+	public bool ThreadEmulation { get; set; }
+
 	/// <summary>
 	/// Files the program reads at run time (large manifest resources): where the emitter wrote them, and their
 	/// path relative to the directory of the executable, where they are copied after a build.

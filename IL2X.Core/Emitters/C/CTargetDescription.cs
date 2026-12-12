@@ -124,6 +124,20 @@ public sealed class CTargetDescription : TargetDescription
 	public bool VerifyGcRooting { get; set; } = true;
 
 	/// <summary>
+	/// Asm.js only: the program can reach <c>il2x_thread_start</c> (managed <c>Thread.Start</c> / paths through
+	/// ThreadPool, Task, Timer). Set by the emitter from reachability — not a user flag. When true, the
+	/// toolchain defines <c>IL2X_THREAD_EMULATION</c> (no pthreads).
+	/// </summary>
+	public bool ThreadEmulation { get; set; }
+
+	/// <summary>
+	/// Internal development switch: when true with <see cref="ThreadEmulation"/>, emit resumable method frames.
+	/// Default false so gated programs keep today's emit until the harness unskip step. Not a user option;
+	/// smoke tests turn it on. Removed when resumable emit is the only path.
+	/// </summary>
+	public bool ThreadEmulationEmit { get; set; }
+
+	/// <summary>
 	/// Internal platform→root-mode table. Current shadow-stack rows (may grow): WASM, asm.js → Optimized.
 	/// Everything else → Conservative. Adding a shadow platform later is an edit here.
 	/// </summary>

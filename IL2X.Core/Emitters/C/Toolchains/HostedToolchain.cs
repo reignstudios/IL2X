@@ -304,8 +304,8 @@ internal sealed class HostedToolchain : CToolchain
 			// -std=c89 sets __STRICT_ANSI__, which would hide ftruncate; FileStream.SetLength needs it.
 			yield return "_POSIX_C_SOURCE=200112L";
 		}
-		// Asm.js + Thread.Start: logical threads only (no -pthread). Other hosted targets never get this.
-		if (compiler == CCompiler.AsmJs && request != null && request.Threads)
+		// Asm.js + reachable Thread.Start: logical threads only (no -pthread). Other hosted targets never get this.
+		if (compiler == CCompiler.AsmJs && request != null && request.ThreadEmulation)
 			yield return CRuntimeFiles.ThreadEmulationDefine;
 	}
 

@@ -17,6 +17,11 @@
 #error "IL2X: il2x_thread.h is used, so the program has to be compiled with IL2X_THREADS defined"
 #endif
 
+/* Asm.js (fastcomp, no pthreads): starting a thread requires IL2X_THREAD_EMULATION. */
+#if defined(__EMSCRIPTEN__) && !defined(__EMSCRIPTEN_PTHREADS__) && !defined(IL2X_THREAD_EMULATION)
+#error "IL2X: asm.js Thread.Start requires IL2X_THREAD_EMULATION (no silent OS-thread path)"
+#endif
+
 #define IL2X_THREAD_START_OK 0
 #define IL2X_THREAD_START_AGAIN 1  /* the thread was started before */
 #define IL2X_THREAD_START_FAILED 2 /* the system could not create the thread */
