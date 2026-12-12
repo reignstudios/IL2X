@@ -77,10 +77,38 @@ internal sealed class CTypeEmitter
 		{
 			if (CEmitState.HasFunction(method))
 			{
+				if (state.UsesResumableAbi(method))
+				{
+					unit.HeaderNativeHeaders.Add(CRuntimeFiles.ResumableHeader);
+					state.AppendCallFrameTypedef(method, declarations, unit.StructDependencies);
+					declarations.Append("extern const size_t ").Append(state.FrameBytesName(method)).Append(";\n");
+				}
 				declarations.Append(state.Prototype(method)).Append(";\n");
 
 				// the entry a delegate calls an instance method of the value type through
-				if (method.NeedsUnboxingEntry) declarations.Append(UnboxThunkPrototype(method)).Append(";\n");
+				if (method.NeedsUnboxingEntry)
+				{
+					if (state.UsesResumableAbi(method))
+					{
+						string thunk = names.UnboxThunk(method);
+						declarations.Append("typedef struct ").Append(thunk).Append("_callframe\n{\n");
+						declarations.Append("\til2x_resumable_frame base;\n");
+						if (method.ReturnType.Kind != ResolvedTypeKind.Void)
+						{
+							if (method.ReturnType.Kind == ResolvedTypeKind.Struct) unit.StructDependencies.Add(method.ReturnType);
+							declarations.Append('\t').Append(names.CType(method.ReturnType)).Append(" il2x_ret;\n");
+						}
+						declarations.Append("\til2x_object* self;\n");
+						for (int i = 0; i != method.ParameterTypes.Count; ++i)
+						{
+							if (method.ParameterTypes[i].Kind == ResolvedTypeKind.Struct) unit.StructDependencies.Add(method.ParameterTypes[i]);
+							declarations.Append('\t').Append(names.CType(method.ParameterTypes[i])).Append(" p").Append(i).Append(";\n");
+						}
+						declarations.Append("} ").Append(thunk).Append("_callframe;\n");
+						declarations.Append("extern const size_t ").Append(thunk).Append("_frame_bytes;\n");
+					}
+					declarations.Append(UnboxThunkPrototype(method)).Append(";\n");
+				}
 			}
 			else if (!method.IsAbstract && method.GetNativeExtern(NativeTarget.C) == null && method.IntrinsicName == null)
 			{
@@ -89,7 +117,16 @@ internal sealed class CTypeEmitter
 		}
 
 		var dispatchers = state.Program.GenericVirtualCalls.Where(method => method.DeclaringType == type).ToList();
-		foreach (var method in dispatchers) declarations.Append(state.DispatcherPrototype(method)).Append(";\n");
+		foreach (var method in dispatchers)
+		{
+			if (state.ResumableEmit)
+			{
+				unit.HeaderNativeHeaders.Add(CRuntimeFiles.ResumableHeader);
+				AppendDispatcherCallFrame(method, declarations);
+				declarations.Append("extern const size_t ").Append(names.GenericVirtualDispatcher(method)).Append("_frame_bytes;\n");
+			}
+			declarations.Append(state.DispatcherPrototype(method)).Append(";\n");
+		}
 		unit.Declarations = declarations.ToString();
 
 		// ---- code ----
@@ -120,8 +157,21 @@ internal sealed class CTypeEmitter
 			// threads it also makes other threads wait until the constructor has finished.
 			Separate(code);
 			code.Append("il2x_bool ").Append(names.StaticInitFlag(type)).Append(";\n\n");
-			code.Append("void ").Append(names.StaticInitFunction(type)).Append("(void)\n{\n\tIL2X_STATIC_INIT(")
-				.Append(names.StaticInitFlag(type)).Append(", ").Append(names.Method(staticConstructor)).Append(");\n}\n");
+			if (state.UsesResumableAbi(staticConstructor))
+			{
+				// cctor is resumable; IL2X_STATIC_INIT still expects void(*)(void).
+				string runner = names.StaticInitFunction(type) + "_run";
+				code.Append("static void ").Append(runner).Append("(void)\n{\n");
+				code.Append("\til2x_resumable_run((il2x_resumable_fn)").Append(names.Method(staticConstructor))
+					.Append(", ").Append(state.FrameBytesName(staticConstructor)).Append(");\n}\n\n");
+				code.Append("void ").Append(names.StaticInitFunction(type)).Append("(void)\n{\n\tIL2X_STATIC_INIT(")
+					.Append(names.StaticInitFlag(type)).Append(", ").Append(runner).Append(");\n}\n");
+			}
+			else
+			{
+				code.Append("void ").Append(names.StaticInitFunction(type)).Append("(void)\n{\n\tIL2X_STATIC_INIT(")
+					.Append(names.StaticInitFlag(type)).Append(", ").Append(names.Method(staticConstructor)).Append(");\n}\n");
+			}
 		}
 
 		var emittedThunks = new HashSet<ResolvedMethod>();
@@ -674,8 +724,14 @@ internal sealed class CTypeEmitter
 			entry.Types.Add(candidate);
 		}
 
-		bool returnsValue = declaration.ReturnType.Kind != ResolvedTypeKind.Void;
 		if (declaration.ReturnType.Kind == ResolvedTypeKind.Struct) names.Uses?.Add(declaration.ReturnType);
+		if (state.ResumableEmit)
+		{
+			EmitResumableGenericVirtualDispatcher(declaration, targets, output);
+			return;
+		}
+
+		bool returnsValue = declaration.ReturnType.Kind != ResolvedTypeKind.Void;
 		string arguments = string.Concat(Enumerable.Range(0, declaration.ParameterTypes.Count).Select(i => ", p" + i));
 
 		output.Append("/* ").Append(Comment(declaration.FullName)).Append(": dispatch on the type of the receiver */\n");
@@ -698,6 +754,58 @@ internal sealed class CTypeEmitter
 
 		// not reached: every type the receiver can be is listed above
 		output.Append("\til2x_throw_invalid_cast();\n}\n");
+	}
+
+	private void EmitResumableGenericVirtualDispatcher(
+		ResolvedMethod declaration,
+		List<(ResolvedMethod Implementation, List<ResolvedType> Types)> targets,
+		StringBuilder output)
+	{
+		bool returnsValue = declaration.ReturnType.Kind != ResolvedTypeKind.Void;
+		string dispatcher = names.GenericVirtualDispatcher(declaration);
+		string frame = dispatcher + "_frame";
+		string callframe = dispatcher + "_callframe";
+
+		output.Append("/* ").Append(Comment(declaration.FullName)).Append(": resumable dispatch on the type of the receiver */\n");
+		output.Append("typedef struct ").Append(frame).Append("\n{\n\til2x_resumable_frame base;\n");
+		if (returnsValue) output.Append('\t').Append(names.CType(declaration.ReturnType)).Append(" il2x_ret;\n");
+		output.Append("\til2x_object* self;\n");
+		for (int i = 0; i != declaration.ParameterTypes.Count; ++i)
+			output.Append('\t').Append(names.CType(declaration.ParameterTypes[i])).Append(" p").Append(i).Append(";\n");
+		output.Append("} ").Append(frame).Append(";\n");
+		output.Append("typedef ").Append(frame).Append(' ').Append(callframe).Append(";\n");
+		output.Append("const size_t ").Append(dispatcher).Append("_frame_bytes = sizeof(").Append(frame).Append(");\n");
+		output.Append(state.DispatcherPrototype(declaration)).Append("\n{\n");
+		output.Append('\t').Append(frame).Append("* f = (").Append(frame).Append("*)bf;\n");
+		output.Append("\tconst il2x_type* type;\n\tint r;\n");
+		output.Append("\tif (f->base.pc == 0)\n\t{\n");
+		output.Append("\t\tif (f->self == 0) il2x_throw_null_reference();\n");
+		output.Append("\t\ttype = f->self->type;\n");
+		foreach (var (implementation, implementingTypes) in targets)
+		{
+			output.Append("\t\tif (").Append(string.Join(" || ", implementingTypes.Select(candidate => "type == &" + names.TypeInfo(candidate)))).Append(")\n\t\t{\n");
+			output.Append("\t\t\t").Append(state.CallFrameTypeName(implementation)).Append("* c = (")
+				.Append(state.CallFrameTypeName(implementation)).Append("*)il2x_resumable_push((il2x_resumable_fn)")
+				.Append(names.Method(implementation)).Append(", ").Append(state.FrameBytesName(implementation)).Append(");\n");
+			if (implementation.DeclaringType.IsValueType)
+				output.Append("\t\t\tc->self = &((").Append(names.Boxed(implementation.DeclaringType)).Append("*)f->self)->value;\n");
+			else
+				output.Append("\t\t\tc->self = (").Append(names.CType(implementation.ThisType!)).Append(")f->self;\n");
+			for (int i = 0; i != declaration.ParameterTypes.Count; ++i)
+				output.Append("\t\t\tc->p").Append(i).Append(" = f->p").Append(i).Append(";\n");
+			output.Append("\t\t\tf->base.pc = 1;\n\t\t}\n");
+		}
+		output.Append("\t\tif (f->base.pc == 0) il2x_throw_invalid_cast();\n");
+		output.Append("\t}\n");
+		output.Append("\tr = il2x_resumable_current()->top->fn(il2x_resumable_current()->top);\n");
+		output.Append("\tif (r) return r;\n");
+		if (returnsValue)
+		{
+			// Return slot layout matches every implementation's callframe prefix after base.
+			output.Append("\tf->il2x_ret = *((").Append(names.CType(declaration.ReturnType))
+				.Append("*)((char*)il2x_resumable_current()->top + sizeof(il2x_resumable_frame)));\n");
+		}
+		output.Append("\til2x_resumable_pop();\n\treturn IL2X_RESUMABLE_OK;\n}\n");
 	}
 
 	private string TypeInfoReference(ResolvedType? type)
@@ -724,18 +832,73 @@ internal sealed class CTypeEmitter
 	/// </summary>
 	private string UnboxThunkPrototype(ResolvedMethod method)
 	{
+		if (state.UsesResumableAbi(method))
+			return "int " + names.UnboxThunk(method) + "(il2x_resumable_frame* bf)";
+
 		var builder = new StringBuilder();
 		builder.Append(names.CType(method.ReturnType)).Append(' ').Append(names.UnboxThunk(method)).Append("(il2x_object* self");
 		for (int i = 0; i != method.ParameterTypes.Count; ++i) builder.Append(", ").Append(names.CType(method.ParameterTypes[i])).Append(" p").Append(i);
 		return builder.Append(')').ToString();
 	}
 
+	private void AppendDispatcherCallFrame(ResolvedMethod method, StringBuilder output)
+	{
+		string name = names.GenericVirtualDispatcher(method) + "_callframe";
+		output.Append("typedef struct ").Append(name).Append("\n{\n");
+		output.Append("\til2x_resumable_frame base;\n");
+		if (method.ReturnType.Kind != ResolvedTypeKind.Void)
+			output.Append('\t').Append(names.CType(method.ReturnType)).Append(" il2x_ret;\n");
+		output.Append("\til2x_object* self;\n");
+		for (int i = 0; i != method.ParameterTypes.Count; ++i)
+			output.Append('\t').Append(names.CType(method.ParameterTypes[i])).Append(" p").Append(i).Append(";\n");
+		output.Append("} ").Append(name).Append(";\n");
+	}
+
 	private void EmitUnboxThunk(ResolvedMethod method, StringBuilder output)
 	{
 		var valueType = method.DeclaringType;
-
 		// thunks only tables refer to stay private to the file; one a delegate is created from is declared in the header
-		if (!method.NeedsUnboxingEntry) output.Append("static ");
+		bool makeStatic = !method.NeedsUnboxingEntry;
+
+		if (state.UsesResumableAbi(method))
+		{
+			string thunk = names.UnboxThunk(method);
+			string frame = thunk + "_frame";
+			string callframe = thunk + "_callframe";
+			output.Append("typedef struct ").Append(frame).Append("\n{\n\til2x_resumable_frame base;\n");
+			if (method.ReturnType.Kind != ResolvedTypeKind.Void)
+				output.Append('\t').Append(names.CType(method.ReturnType)).Append(" il2x_ret;\n");
+			output.Append("\til2x_object* self;\n");
+			for (int i = 0; i != method.ParameterTypes.Count; ++i)
+				output.Append('\t').Append(names.CType(method.ParameterTypes[i])).Append(" p").Append(i).Append(";\n");
+			output.Append("} ").Append(frame).Append(";\n");
+			output.Append("typedef ").Append(frame).Append(' ').Append(callframe).Append(";\n");
+			// frame_bytes stays external so il2x_resumable_frame_bytes can look up vtable targets
+			output.Append("const size_t ").Append(thunk).Append("_frame_bytes = sizeof(").Append(frame).Append(");\n");
+			if (makeStatic) output.Append("static ");
+			output.Append(UnboxThunkPrototype(method)).Append("\n{\n");
+			output.Append('\t').Append(frame).Append("* f = (").Append(frame).Append("*)bf;\n");
+			output.Append("\t").Append(state.CallFrameTypeName(method)).Append("* c;\n\tint r;\n");
+			output.Append("\tif (f->base.pc == 0)\n\t{\n");
+			output.Append("\t\tf->base.pc = 1;\n");
+			output.Append("\t\tc = (").Append(state.CallFrameTypeName(method)).Append("*)il2x_resumable_push((il2x_resumable_fn)")
+				.Append(names.Method(method)).Append(", ").Append(state.FrameBytesName(method)).Append(");\n");
+			output.Append("\t\tc->self = &((").Append(names.Boxed(valueType)).Append("*)f->self)->value;\n");
+			for (int i = 0; i != method.ParameterTypes.Count; ++i)
+				output.Append("\t\tc->p").Append(i).Append(" = f->p").Append(i).Append(";\n");
+			output.Append("\t}\n");
+			output.Append("\tr = il2x_resumable_current()->top->fn(il2x_resumable_current()->top);\n");
+			output.Append("\tif (r) return r;\n");
+			if (method.ReturnType.Kind != ResolvedTypeKind.Void)
+			{
+				output.Append("\tf->il2x_ret = ((").Append(state.CallFrameTypeName(method))
+					.Append("*)il2x_resumable_current()->top)->il2x_ret;\n");
+			}
+			output.Append("\til2x_resumable_pop();\n\treturn IL2X_RESUMABLE_OK;\n}\n\n");
+			return;
+		}
+
+		if (makeStatic) output.Append("static ");
 		output.Append(UnboxThunkPrototype(method));
 		output.Append("\n{\n\t");
 		if (method.ReturnType.Kind != ResolvedTypeKind.Void) output.Append("return ");
@@ -758,6 +921,12 @@ internal sealed class CTypeEmitter
 		string returnType = names.CType(method.ReturnType);
 
 		output.Append("/* ").Append(Comment(method.FullName)).Append(" */\n");
+		if (state.UsesResumableAbi(method))
+		{
+			EmitResumableDelegateMethod(method, output, baseStruct, targetField, functionField, returnType);
+			return;
+		}
+
 		output.Append(returnType).Append(' ').Append(names.Method(method)).Append('(').Append(names.CType(delegateType)).Append(" self");
 		for (int i = 0; i != method.ParameterTypes.Count; ++i) output.Append(", ").Append(names.CType(method.ParameterTypes[i])).Append(" p").Append(i);
 		output.Append(")\n{\n");
@@ -804,5 +973,102 @@ internal sealed class CTypeEmitter
 			throw new CompilationException("Asynchronous delegate invocation (BeginInvoke/EndInvoke) is not supported");
 		}
 		output.Append("}\n");
+	}
+
+	private void EmitResumableDelegateMethod(
+		ResolvedMethod method,
+		StringBuilder output,
+		string baseStruct,
+		ResolvedField targetField,
+		ResolvedField functionField,
+		string returnType)
+	{
+		string frame = state.FrameTypeName(method);
+		bool returnsValue = method.ReturnType.Kind != ResolvedTypeKind.Void;
+
+		output.Append("typedef struct ").Append(frame).Append("\n{\n\til2x_resumable_frame base;\n");
+		if (returnsValue) output.Append('\t').Append(returnType).Append(" il2x_ret;\n");
+		output.Append('\t').Append(names.CType(method.ThisType!)).Append(" self;\n");
+		for (int i = 0; i != method.ParameterTypes.Count; ++i)
+			output.Append('\t').Append(names.CType(method.ParameterTypes[i])).Append(" p").Append(i).Append(";\n");
+		output.Append("} ").Append(frame).Append(";\n");
+		output.Append("const size_t ").Append(state.FrameBytesName(method)).Append(" = sizeof(").Append(frame).Append(");\n");
+		output.Append(state.Prototype(method)).Append("\n{\n");
+		output.Append('\t').Append(frame).Append("* f = (").Append(frame).Append("*)bf;\n");
+		output.Append('\t').Append(baseStruct).Append("* instance = (").Append(baseStruct).Append("*)f->self;\n");
+
+		if (method.IsConstructor && method.ParameterTypes.Count == 2)
+		{
+			output.Append("\tinstance->").Append(names.Field(targetField)).Append(" = f->p0;\n");
+			output.Append("\tinstance->").Append(names.Field(functionField)).Append(" = f->p1;\n");
+			output.Append("\treturn IL2X_RESUMABLE_OK;\n}\n");
+			return;
+		}
+
+		if (method.Name != "Invoke")
+			throw new CompilationException("Asynchronous delegate invocation (BeginInvoke/EndInvoke) is not supported");
+
+		string function = "instance->" + names.Field(functionField);
+		string target = "instance->" + names.Field(targetField);
+
+		// Multicast: walk the list by re-entering Invoke on each item (resumable).
+		if (types.Delegate.FindField("_invocationList") is { } listField)
+		{
+			output.Append("\tif (f->base.pc == 0 && instance->").Append(names.Field(listField)).Append(" != 0)\n\t{\n");
+			output.Append("\t\til2x_array* list = (il2x_array*)instance->").Append(names.Field(listField)).Append(";\n");
+			output.Append("\t\til2x_i32 i;\n");
+			output.Append("\t\tfor (i = 0; i < list->length; ++i)\n\t\t{\n");
+			output.Append("\t\t\t").Append(state.CallFrameTypeName(method)).Append("* c = (")
+				.Append(state.CallFrameTypeName(method)).Append("*)il2x_resumable_push((il2x_resumable_fn)")
+				.Append(names.Method(method)).Append(", ").Append(state.FrameBytesName(method)).Append(");\n");
+			output.Append("\t\t\tc->self = (").Append(names.CType(method.ThisType!))
+				.Append(")IL2X_ARRAY_DATA(il2x_object*, list)[i];\n");
+			for (int i = 0; i != method.ParameterTypes.Count; ++i)
+				output.Append("\t\t\tc->p").Append(i).Append(" = f->p").Append(i).Append(";\n");
+			output.Append("\t\t\t{\n\t\t\t\tint r = il2x_resumable_current()->top->fn(il2x_resumable_current()->top);\n");
+			output.Append("\t\t\t\tif (r) return r;\n");
+			if (returnsValue)
+			{
+				output.Append("\t\t\t\tf->il2x_ret = ((").Append(state.CallFrameTypeName(method))
+					.Append("*)il2x_resumable_current()->top)->il2x_ret;\n");
+			}
+			output.Append("\t\t\t\til2x_resumable_pop();\n\t\t\t}\n");
+			output.Append("\t\t}\n\t\treturn IL2X_RESUMABLE_OK;\n\t}\n");
+		}
+
+		output.Append("\tif (f->base.pc == 0)\n\t{\n");
+		output.Append("\t\til2x_resumable_fn fn = (il2x_resumable_fn)").Append(function).Append(";\n");
+		output.Append("\t\tsize_t bytes = il2x_resumable_frame_bytes(fn);\n");
+		output.Append("\t\tif (").Append(target).Append(" != 0)\n\t\t{\n");
+		output.Append("\t\t\tstruct { il2x_resumable_frame base; ");
+		if (returnsValue) output.Append(returnType).Append(" il2x_ret; ");
+		output.Append("il2x_object* self;");
+		for (int i = 0; i != method.ParameterTypes.Count; ++i)
+			output.Append(' ').Append(names.CType(method.ParameterTypes[i])).Append(" p").Append(i).Append(';');
+		output.Append(" } *c = il2x_resumable_push(fn, bytes);\n");
+		output.Append("\t\t\tc->self = ").Append(target).Append(";\n");
+		for (int i = 0; i != method.ParameterTypes.Count; ++i)
+			output.Append("\t\t\tc->p").Append(i).Append(" = f->p").Append(i).Append(";\n");
+		output.Append("\t\t}\n\t\telse\n\t\t{\n");
+		output.Append("\t\t\tstruct { il2x_resumable_frame base; ");
+		if (returnsValue) output.Append(returnType).Append(" il2x_ret; ");
+		for (int i = 0; i != method.ParameterTypes.Count; ++i)
+		{
+			if (i != 0) output.Append(' ');
+			output.Append(names.CType(method.ParameterTypes[i])).Append(" p").Append(i).Append(';');
+		}
+		output.Append(" } *c = il2x_resumable_push(fn, bytes);\n");
+		for (int i = 0; i != method.ParameterTypes.Count; ++i)
+			output.Append("\t\t\tc->p").Append(i).Append(" = f->p").Append(i).Append(";\n");
+		output.Append("\t\t}\n\t\tf->base.pc = 1;\n\t}\n");
+		output.Append("\t{\n\t\tint r = il2x_resumable_current()->top->fn(il2x_resumable_current()->top);\n");
+		output.Append("\t\tif (r) return r;\n");
+		if (returnsValue)
+		{
+			output.Append("\t\tf->il2x_ret = *((").Append(returnType)
+				.Append("*)((char*)il2x_resumable_current()->top + sizeof(il2x_resumable_frame)));\n");
+		}
+		output.Append("\t\til2x_resumable_pop();\n\t}\n");
+		output.Append("\treturn IL2X_RESUMABLE_OK;\n}\n");
 	}
 }

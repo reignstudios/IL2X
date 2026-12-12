@@ -57,6 +57,7 @@ internal sealed partial class CMethodEmitter
 	private bool portableGc;
 	private bool portableGcShadow;
 	private bool portableGcBaseline;
+	private readonly bool resumable;
 
 	private readonly record struct GcStructLeaf(int Slot, string AccessSuffix);
 	private sealed record GcTypedStructRoot(IRVariable Variable, string StorageName, List<string> OffsetExpressions);
@@ -71,6 +72,7 @@ internal sealed partial class CMethodEmitter
 		portableGc = state.Target.GarbageCollector == CGarbageCollector.Portable;
 		portableGcShadow = portableGc && state.Target.PortableGcRooting != PortableGcRootingMode.Conservative;
 		portableGcBaseline = portableGcShadow && state.Target.PortableGcRooting == PortableGcRootingMode.Baseline;
+		resumable = state.UsesResumableAbi(method);
 	}
 
 	/// <summary>Appends the definition of the function for a method that has a body.</summary>
@@ -89,6 +91,11 @@ internal sealed partial class CMethodEmitter
 	{
 		if (portableGcBaseline) IRGcRootFlatten.Apply(body);
 		AssignVariableNames();
+		if (resumable)
+		{
+			FlattenManagedCalls();
+			state.UseNativeHeader(CRuntimeFiles.ResumableHeader);
+		}
 		FindVolatileVariables();
 		PlanLeaves();
 		if (portableGcShadow)
@@ -137,17 +144,35 @@ internal sealed partial class CMethodEmitter
 
 		// ---- assemble ----
 		output.Append(prelude);
+		if (resumable)
+		{
+			EmitFrameTypedef(output);
+			output.Append("const size_t ").Append(state.FrameBytesName(method)).Append(" = sizeof(")
+				.Append(state.FrameTypeName(method)).Append(");\n\n");
+		}
 		output.Append("/* ").Append(method.FullName.Replace("*/", "* /")).Append(" */\n");
-		output.Append(DefinitionSignature()).Append("\n{\n");
+		output.Append(resumable ? ResumableDefinitionSignature() : DefinitionSignature()).Append("\n{\n");
 
 		int declarationStart = output.Length;
 		var zeroing = new StringBuilder();
-		EmitDeclarations(output, zeroing);
+		if (resumable) EmitResumableDeclarations(output, zeroing);
+		else EmitDeclarations(output, zeroing);
 		EmitGcFrameDeclarations(output, zeroing);
 		if (output.Length != declarationStart) output.Append('\n');
-		output.Append(zeroing);
+		// Shadow GC frame is a C local: re-push on every C entry, including resume after a blocked call.
 		EmitGcFramePush(output);
-		EmitGcParameterRoots(output);
+		if (resumable)
+		{
+			EmitResumableDispatch(output);
+			// Locals/params zeroing and param root publish only on first entry (pc == 0); resume gotos skip this.
+			output.Append(zeroing);
+			EmitGcParameterRoots(output);
+		}
+		else
+		{
+			output.Append(zeroing);
+			EmitGcParameterRoots(output);
+		}
 
 		if (entryJump != null) output.Append("\tgoto ").Append(entryJump).Append(";\n");
 		for (int i = 0; i != blocks.Count; ++i)
@@ -296,11 +321,14 @@ internal sealed partial class CMethodEmitter
 		if (!portableGcShadow) return;
 		foreach (var parameter in body.Parameters)
 		{
+			string parameterValue = resumable
+				? FramePointer + "->" + variableNames[parameter]
+				: variableNames[parameter];
 			// Frame-backed parameters move into their slot cell / typed root storage on entry.
 			if (gcFrameBacked.Contains(parameter) && gcRootSlots.TryGetValue(parameter, out int slot))
-				EmitGcSlotWrite(output, slot, variableNames[parameter]);
+				EmitGcSlotWrite(output, slot, parameterValue);
 			else if (gcStructStorageNames.ContainsKey(parameter))
-				output.Append('\t').Append(Variable(parameter)).Append(" = ").Append(variableNames[parameter]).Append(";\n");
+				output.Append('\t').Append(Variable(parameter)).Append(" = ").Append(parameterValue).Append(";\n");
 			else if (gcRootSlots.ContainsKey(parameter) || gcStructLeaves.ContainsKey(parameter))
 				EmitGcPublishVariable(output, parameter);
 		}
@@ -428,7 +456,15 @@ internal sealed partial class CMethodEmitter
 		foreach (var parameter in body.Parameters)
 		{
 			string name;
-			if (!method.IsStatic && parameter.Index == 0) name = "self";
+			if (resumable)
+			{
+				// Stable names so callers can fill callee frames without the callee's MakeUnique map.
+				name = ResumableParameterField(method, parameter.Index);
+				taken.Add(name);
+				variableNames.Add(parameter, name);
+				continue;
+			}
+			else if (!method.IsStatic && parameter.Index == 0) name = "self";
 			else name = "p_" + (string.IsNullOrEmpty(parameter.Name) ? Number(parameter.Index) : CNames.Sanitize(parameter.Name));
 			variableNames.Add(parameter, CNames.MakeUnique(name, taken, int.MaxValue));
 		}
@@ -489,6 +525,13 @@ internal sealed partial class CMethodEmitter
 		{
 			string volatileQualifier = volatileVariables.Contains(variable) ? " volatile" : "";
 			return "(*(" + names.CType(variable.Type) + volatileQualifier + "*)&il2x_gc_slots[" + slot + "])";
+		}
+		if (resumable)
+		{
+			if (tryLocals.Contains(variable)) return FramePointer + "->" + TryLocals + "." + TryLocalMember(variable);
+			if (portableGcShadow && gcStructStorageNames.TryGetValue(variable, out string? resumableStorage))
+				return FramePointer + "->" + resumableStorage;
+			return FramePointer + "->" + variableNames[variable];
 		}
 		if (tryLocals.Contains(variable)) return TryLocals + "." + TryLocalMember(variable);
 		if (portableGcShadow && gcStructStorageNames.TryGetValue(variable, out string? storage)) return storage;
@@ -576,6 +619,11 @@ internal sealed partial class CMethodEmitter
 		switch (statement)
 		{
 			case IRAssign assign:
+				if (resumable && assign.Value is IRCall resumableAssignCall && IsResumableTarget(resumableAssignCall.Method))
+				{
+					EmitResumableCall(code, resumableAssignCall, assign.Target, resultUsed: true);
+					break;
+				}
 				if (portableGcShadow && gcRootSlots.TryGetValue(assign.Target, out int assignSlot))
 				{
 					EmitGcStore(code, assign.Target, assignSlot, Strip(As(assign.Value, assign.Target.Type)));
@@ -665,6 +713,11 @@ internal sealed partial class CMethodEmitter
 
 			case IREvaluate evaluate:
 			{
+				if (resumable && evaluate.Expression is IRCall resumableEvalCall && IsResumableTarget(resumableEvalCall.Method))
+				{
+					EmitResumableCall(code, resumableEvalCall, resultTarget: null, resultUsed: true);
+					break;
+				}
 				// Shadow only: a discarded ref result still holds the callee's bridge retain.
 				if (portableGcShadow && evaluate.Expression.Type.IsObjectReference)
 				{
@@ -830,6 +883,11 @@ internal sealed partial class CMethodEmitter
 			}
 
 			case IRReturn result:
+				if (resumable)
+				{
+					EmitResumableReturn(code, result.Value);
+					break;
+				}
 				if (result.Value == null)
 				{
 					EmitGcRetainReset(code);
@@ -1072,7 +1130,9 @@ internal sealed partial class CMethodEmitter
 
 	private void EmitTryLocalsEscape(StringBuilder code, string frame)
 	{
-		if (tryLocals.Count != 0) Line(code, frame + ".locals = (void*)&" + TryLocals);
+		if (tryLocals.Count == 0) return;
+		string address = resumable ? "&" + FramePointer + "->" + TryLocals : "&" + TryLocals;
+		Line(code, frame + ".locals = (void*)" + address);
 	}
 
 	/// <summary>
@@ -1795,6 +1855,11 @@ internal sealed partial class CMethodEmitter
 	private string Call(IRCall call, bool resultUsed = true)
 	{
 		var target = call.Method;
+		if (IsResumableTarget(target))
+		{
+			throw new CompilationException(
+				$"Resumable emit: managed call to '{target.FullName}' remains nested in an expression; flatten it to a temp first ({method.FullName})");
+		}
 		var arguments = call.Operands;
 		var native = call.Kind == IRCallKind.Direct ? target.GetNativeExtern(NativeTarget.C) : null;
 		if (native != null && !target.IsStatic) throw new CompilationException($"[NativeExtern] methods must be static: {target.FullName}");

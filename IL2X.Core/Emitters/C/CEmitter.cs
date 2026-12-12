@@ -36,8 +36,10 @@ public sealed class CEmitter : IEmitter
 
 		// Asm.js + reachable Thread.Start (il2x_thread_start): logical-thread emulation (no pthreads).
 		// Resumable method emit stays behind ThreadEmulationEmit until the harness unskip step.
+		// The emit flag alone also turns emulation on so smoke can exercise resumable ABI without a Thread.Start reachability hit.
 		bool canStartThreads = CEmitState.ProgramCanStartThreads(context.Program);
-		if (canStartThreads && target.Compilers.Contains(CCompiler.AsmJs))
+		if (target.Compilers.Contains(CCompiler.AsmJs)
+			&& (canStartThreads || target.ThreadEmulationEmit))
 			target.ThreadEmulation = true;
 
 		var result = new EmitResult { TargetName = target.TargetName, Simd = context.Simd, OutputDirectory = context.OutputDirectory };
@@ -233,6 +235,7 @@ public sealed class CEmitter : IEmitter
 		if (state.UsesAssemblies) GenerateAssemblies();
 		if (state.DescribesMethods) GenerateMethods();
 		units.Add(GenerateMain());
+		if (state.ResumableEmit) units.Add(GenerateResumableMeta());
 
 		// ---- string table: last, when every literal is known ----
 		if (units.Any(unit => unit.CodeUsesStrings))
@@ -444,6 +447,43 @@ public sealed class CEmitter : IEmitter
 		return true;
 	}
 
+	/// <summary>Lookup table from resumable function pointer to full frame size (virtual / delegate invokes).</summary>
+	private CUnit GenerateResumableMeta()
+	{
+		var names = state.Names;
+		var unit = new CUnit("il2x_resumable_meta");
+		unit.NativeHeaders.Add(CRuntimeFiles.ResumableHeader);
+		names.Uses = unit.CodeDependencies;
+
+		var code = new StringBuilder();
+		code.Append("size_t il2x_resumable_frame_bytes(il2x_resumable_fn fn)\n{\n");
+
+		foreach (var method in state.Program.Methods)
+		{
+			if (!state.UsesResumableAbi(method)) continue;
+			names.Uses?.Add(method.DeclaringType);
+			code.Append("\tif (fn == (il2x_resumable_fn)").Append(names.Method(method)).Append(") return ")
+				.Append(state.FrameBytesName(method)).Append(";\n");
+			if (method.NeedsUnboxingEntry)
+			{
+				code.Append("\tif (fn == (il2x_resumable_fn)").Append(names.UnboxThunk(method)).Append(") return ")
+					.Append(names.UnboxThunk(method)).Append("_frame_bytes;\n");
+			}
+		}
+
+		foreach (var method in state.Program.GenericVirtualCalls)
+		{
+			names.Uses?.Add(method.DeclaringType);
+			code.Append("\tif (fn == (il2x_resumable_fn)").Append(names.GenericVirtualDispatcher(method)).Append(") return ")
+				.Append(names.GenericVirtualDispatcher(method)).Append("_frame_bytes;\n");
+		}
+
+		code.Append("\treturn sizeof(il2x_resumable_frame);\n}\n");
+		names.Uses = null;
+		unit.Code = code.ToString();
+		return unit;
+	}
+
 	/// <summary>The C entry point: starts the runtime, registers static fields as GC roots and calls the managed Main.</summary>
 	private CUnit GenerateMain()
 	{
@@ -518,17 +558,68 @@ public sealed class CEmitter : IEmitter
 			code.Append("\tif (!IL2X_STATIC_INIT_DONE(").Append(names.StaticInitFlag(entryType)).Append(")) ").Append(names.StaticInitFunction(entryType)).Append("();\n");
 		}
 
-		string arguments = "";
-		if (takesArguments)
+		if (state.ResumableEmit)
 		{
-			arguments = names.Method(program.CreateArguments!) + "((il2x_i32)argc, (il2x_u8**)argv)";
+			unit.NativeHeaders.Add(CRuntimeFiles.ResumableHeader);
+			if (takesArguments)
+			{
+				var createArgs = program.CreateArguments!;
+				code.Append("\t{\n");
+				code.Append("\t\t").Append(state.CallFrameTypeName(createArgs)).Append("* args_frame;\n");
+				code.Append("\t\t").Append(state.CallFrameTypeName(entryPoint)).Append("* entry_frame;\n");
+				code.Append("\t\t").Append(names.CType(createArgs.ReturnType)).Append(" argv_managed;\n");
+				code.Append("\t\til2x_resumable_init();\n");
+				code.Append("\t\targs_frame = (").Append(state.CallFrameTypeName(createArgs))
+					.Append("*)il2x_resumable_push((il2x_resumable_fn)").Append(names.Method(createArgs))
+					.Append(", ").Append(state.FrameBytesName(createArgs)).Append(");\n");
+				code.Append("\t\targs_frame->p0 = (il2x_i32)argc;\n");
+				code.Append("\t\targs_frame->p1 = (il2x_u8**)argv;\n");
+				code.Append("\t\t(void)args_frame->base.fn(&args_frame->base);\n");
+				code.Append("\t\targv_managed = args_frame->il2x_ret;\n");
+				code.Append("\t\til2x_resumable_pop();\n");
+				code.Append("\t\tentry_frame = (").Append(state.CallFrameTypeName(entryPoint))
+					.Append("*)il2x_resumable_push((il2x_resumable_fn)").Append(names.Method(entryPoint))
+					.Append(", ").Append(state.FrameBytesName(entryPoint)).Append(");\n");
+				code.Append("\t\tentry_frame->p0 = argv_managed;\n");
+				code.Append("\t\t(void)entry_frame->base.fn(&entry_frame->base);\n");
+				if (returnsValue) code.Append("\t\tresult = entry_frame->il2x_ret;\n");
+				code.Append("\t\til2x_resumable_pop();\n\t}\n");
+			}
+			else
+			{
+				code.Append("\t(void)argc;\n\t(void)argv;\n");
+				if (returnsValue)
+				{
+					code.Append("\t{\n\t\t").Append(state.CallFrameTypeName(entryPoint)).Append("* entry_frame;\n");
+					code.Append("\t\til2x_resumable_init();\n");
+					code.Append("\t\tentry_frame = (").Append(state.CallFrameTypeName(entryPoint))
+						.Append("*)il2x_resumable_push((il2x_resumable_fn)").Append(names.Method(entryPoint))
+						.Append(", ").Append(state.FrameBytesName(entryPoint)).Append(");\n");
+					code.Append("\t\t(void)entry_frame->base.fn(&entry_frame->base);\n");
+					code.Append("\t\tresult = entry_frame->il2x_ret;\n");
+					code.Append("\t\til2x_resumable_pop();\n\t}\n");
+				}
+				else
+				{
+					code.Append("\til2x_resumable_run((il2x_resumable_fn)").Append(names.Method(entryPoint))
+						.Append(", ").Append(state.FrameBytesName(entryPoint)).Append(");\n");
+				}
+			}
 		}
 		else
 		{
-			code.Append("\t(void)argc;\n\t(void)argv;\n");
-		}
+			string arguments = "";
+			if (takesArguments)
+			{
+				arguments = names.Method(program.CreateArguments!) + "((il2x_i32)argc, (il2x_u8**)argv)";
+			}
+			else
+			{
+				code.Append("\t(void)argc;\n\t(void)argv;\n");
+			}
 
-		code.Append('\t').Append(returnsValue ? "result = " : "").Append(names.Method(entryPoint)).Append('(').Append(arguments).Append(");\n");
+			code.Append('\t').Append(returnsValue ? "result = " : "").Append(names.Method(entryPoint)).Append('(').Append(arguments).Append(");\n");
+		}
 		code.Append("\til2x_runtime_shutdown();\n");
 		code.Append(returnsValue ? "\treturn (int)result;\n" : "\treturn 0;\n");
 		code.Append("}\n");
@@ -712,6 +803,11 @@ public sealed class CEmitter : IEmitter
 		};
 		if (target.LlvmJit) needed.Add(CRuntimeFiles.JitSource);
 		if (target.GarbageCollector == CGarbageCollector.Portable) needed.Add(CRuntimeFiles.PortableGCHeader);
+		if (target.ThreadEmulation)
+		{
+			needed.Add(CRuntimeFiles.ResumableHeader);
+			needed.Add(CRuntimeFiles.ResumableSource);
+		}
 
 		foreach (string header in units.SelectMany(unit => unit.AllNativeHeaders).Distinct())
 		{

@@ -31,6 +31,10 @@ internal static class CRuntimeFiles
 	/// <summary>Native name of <c>Thread.Start</c> / <c>UnsafeStart</c> (<see cref="ThreadHeader"/>).</summary>
 	public const string ThreadStartNativeName = "il2x_thread_start";
 
+	/// <summary>Resumable-frame helpers for asm.js thread emulation.</summary>
+	public const string ResumableHeader = "il2x_resumable.h";
+	public const string ResumableSource = "il2x_resumable.c";
+
 	/// <summary>Header with the vector types and intrinsics of the C compiler, and the conversions of vector structs to them.</summary>
 	public const string SimdHeader = "il2x_simd.h";
 	public const string ReflectionHeader = "il2x_reflection.h";
