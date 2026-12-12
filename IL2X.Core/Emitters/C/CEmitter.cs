@@ -42,9 +42,14 @@ public sealed class CEmitter : IEmitter
 			&& (canStartThreads || target.ThreadEmulationEmit))
 			target.ThreadEmulation = true;
 
-		// Native / calli → managed: C-ABI stubs that push resumable frames (Thread.Run, reflection invokers).
+		// Native / calli / C-expression → managed: C-ABI stubs that push resumable frames
+		// (Thread.Run, reflection invokers, RuntimeType.FromHandle for typeof / IRTypeObject).
 		if (state.ResumableEmit)
 		{
+			var typeObjectFactory = state.Types.TypeObjectFactory;
+			if (state.UsesResumableAbi(typeObjectFactory))
+				typeObjectFactory.NeedsManagedEntryStub = true;
+
 			foreach (var method in context.Program.Methods)
 			{
 				if (method.DescriptionInvoker is { } invoker && state.UsesResumableAbi(invoker))

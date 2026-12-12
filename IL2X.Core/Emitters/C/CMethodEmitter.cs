@@ -1412,8 +1412,14 @@ internal sealed partial class CMethodEmitter
 
 			case IRTypeObject typeObject:
 			{
-				string factory = names.Method(types.TypeObjectFactory) + "((void*)&" + names.TypeInfo(typeObject.Described) + ")";
-				return types.TypeObjectFactory.ReturnType == typeObject.Type ? factory : "((" + names.CType(typeObject.Type) + ")" + factory + ")";
+				// FromHandle is resumable under ThreadEmulationEmit; call the C-ABI __entry stub
+				// so typeof stays an expression without going through the frame ABI.
+				var factoryMethod = types.TypeObjectFactory;
+				string factoryName = factoryMethod.NeedsManagedEntryStub
+					? names.ManagedEntryStub(factoryMethod)
+					: names.Method(factoryMethod);
+				string factory = factoryName + "((void*)&" + names.TypeInfo(typeObject.Described) + ")";
+				return factoryMethod.ReturnType == typeObject.Type ? factory : "((" + names.CType(typeObject.Type) + ")" + factory + ")";
 			}
 
 			case IRAllocateObject allocation:
