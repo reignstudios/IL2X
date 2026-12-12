@@ -45,8 +45,12 @@ il2x_resumable_frame* il2x_resumable_push(il2x_resumable_fn fn, size_t bytes);
 void il2x_resumable_pop(void);
 
 /*
- * Run fn on a fresh frame until it returns OK (or exception). Used for main and
- * for sync entry from native until the scheduler lands.
+ * Run fn on a fresh frame until it returns OK (or exception). Used for main,
+ * static constructors, and other sync native→managed entry until the scheduler lands.
+ * Nested use (e.g. a cctor while another resumable method is active) pushes on the
+ * current thread stack and runs to completion. BLOCKED without a scheduler is fatal;
+ * when a scheduler exists, type-init waiters should park via return-to-scheduler
+ * instead of nested run.
  */
 int il2x_resumable_run(il2x_resumable_fn fn, size_t frame_bytes);
 

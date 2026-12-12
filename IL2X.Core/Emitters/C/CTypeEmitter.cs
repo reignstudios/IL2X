@@ -159,7 +159,9 @@ internal sealed class CTypeEmitter
 			code.Append("il2x_bool ").Append(names.StaticInitFlag(type)).Append(";\n\n");
 			if (state.UsesResumableAbi(staticConstructor))
 			{
-				// cctor is resumable; IL2X_STATIC_INIT still expects void(*)(void).
+				// cctor is resumable; IL2X_STATIC_INIT still expects void(*)(void). Nested sync
+				// il2x_resumable_run is correct until a scheduler exists: waiters that would block
+				// then park by return-to-scheduler instead of nested run (see plan static-constructors).
 				string runner = names.StaticInitFunction(type) + "_run";
 				code.Append("static void ").Append(runner).Append("(void)\n{\n");
 				code.Append("\til2x_resumable_run((il2x_resumable_fn)").Append(names.Method(staticConstructor))
@@ -865,19 +867,26 @@ internal sealed class CTypeEmitter
 			string thunk = names.UnboxThunk(method);
 			string frame = thunk + "_frame";
 			string callframe = thunk + "_callframe";
-			output.Append("typedef struct ").Append(frame).Append("\n{\n\til2x_resumable_frame base;\n");
-			if (method.ReturnType.Kind != ResolvedTypeKind.Void)
-				output.Append('\t').Append(names.CType(method.ReturnType)).Append(" il2x_ret;\n");
-			output.Append("\til2x_object* self;\n");
-			for (int i = 0; i != method.ParameterTypes.Count; ++i)
-				output.Append('\t').Append(names.CType(method.ParameterTypes[i])).Append(" p").Append(i).Append(";\n");
-			output.Append("} ").Append(frame).Append(";\n");
-			output.Append("typedef ").Append(frame).Append(' ').Append(callframe).Append(";\n");
-			// frame_bytes stays external so il2x_resumable_frame_bytes can look up vtable targets
-			output.Append("const size_t ").Append(thunk).Append("_frame_bytes = sizeof(").Append(frame).Append(");\n");
+			// NeedsUnboxingEntry: header already typedef'd callframe — do not redefine it (C89).
+			if (method.NeedsUnboxingEntry)
+			{
+				output.Append("const size_t ").Append(thunk).Append("_frame_bytes = sizeof(").Append(callframe).Append(");\n");
+			}
+			else
+			{
+				output.Append("typedef struct ").Append(frame).Append("\n{\n\til2x_resumable_frame base;\n");
+				if (method.ReturnType.Kind != ResolvedTypeKind.Void)
+					output.Append('\t').Append(names.CType(method.ReturnType)).Append(" il2x_ret;\n");
+				output.Append("\til2x_object* self;\n");
+				for (int i = 0; i != method.ParameterTypes.Count; ++i)
+					output.Append('\t').Append(names.CType(method.ParameterTypes[i])).Append(" p").Append(i).Append(";\n");
+				output.Append("} ").Append(frame).Append(";\n");
+				output.Append("typedef ").Append(frame).Append(' ').Append(callframe).Append(";\n");
+				output.Append("const size_t ").Append(thunk).Append("_frame_bytes = sizeof(").Append(frame).Append(");\n");
+			}
 			if (makeStatic) output.Append("static ");
 			output.Append(UnboxThunkPrototype(method)).Append("\n{\n");
-			output.Append('\t').Append(frame).Append("* f = (").Append(frame).Append("*)bf;\n");
+			output.Append('\t').Append(callframe).Append("* f = (").Append(callframe).Append("*)bf;\n");
 			output.Append("\t").Append(state.CallFrameTypeName(method)).Append("* c;\n\tint r;\n");
 			output.Append("\tif (f->base.pc == 0)\n\t{\n");
 			output.Append("\t\tf->base.pc = 1;\n");

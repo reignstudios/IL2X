@@ -296,7 +296,7 @@ internal sealed partial class CMethodEmitter
 		int resumePc = AllocResume();
 		string resumeLabel = resumeLabels[resumePc - 1];
 		string fnExpr;
-		string bytesExpr;
+		string? bytesExpr;
 		bool direct = call.Kind == IRCallKind.Direct;
 		bool genericVirtual = call.Kind == IRCallKind.GenericVirtual;
 		string? namedCallFrame = null;
@@ -316,10 +316,11 @@ internal sealed partial class CMethodEmitter
 		}
 		else
 		{
-			// Virtual / interface: the declared slot may have no emitted body (only overrides).
-			// Use an inline callframe matching the slot signature; size comes from the runtime target.
+			// Virtual / interface: class overrides are in frame_bytes meta; value-type slots may be
+			// file-private unbox thunks (lookup returns sizeof(base) only). Take the max of that and
+			// the inline callframe so both the full method frame and the unbox entry fit.
 			fnExpr = ResumableCalleeFunction(call);
-			bytesExpr = "il2x_resumable_frame_bytes((il2x_resumable_fn)(" + fnExpr + "))";
+			bytesExpr = null;
 		}
 
 		code.Append('\t').Append(FramePointer).Append("->base.pc = ").Append(Number(resumePc)).Append(";\n");
@@ -332,8 +333,10 @@ internal sealed partial class CMethodEmitter
 		else
 		{
 			AppendInlineCallFrameStruct(code, call, "il2x_cal_frame");
+			code.Append("\t\tsize_t il2x_cal_bytes = il2x_resumable_frame_bytes((il2x_resumable_fn)(").Append(fnExpr).Append("));\n");
+			code.Append("\t\tif (il2x_cal_bytes < sizeof(il2x_cal_frame)) il2x_cal_bytes = sizeof(il2x_cal_frame);\n");
 			code.Append("\t\til2x_cal_frame* il2x_cal = (il2x_cal_frame*)il2x_resumable_push((il2x_resumable_fn)(")
-				.Append(fnExpr).Append("), ").Append(bytesExpr).Append(");\n");
+				.Append(fnExpr).Append("), il2x_cal_bytes);\n");
 		}
 		EmitResumableCallArgs(code, call, "il2x_cal");
 		code.Append("\t}\n");

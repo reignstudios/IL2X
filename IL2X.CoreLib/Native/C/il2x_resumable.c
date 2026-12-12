@@ -79,6 +79,7 @@ int il2x_resumable_run(il2x_resumable_fn fn, size_t frame_bytes)
 	il2x_resumable_frame* frame;
 	int r;
 
+	/* May nest on an existing thread stack (cctor while a managed frame is active). */
 	il2x_resumable_init();
 	frame = il2x_resumable_push(fn, frame_bytes);
 	for (;;)
@@ -94,7 +95,7 @@ int il2x_resumable_run(il2x_resumable_fn fn, size_t frame_bytes)
 			il2x_resumable_pop();
 			return IL2X_RESUMABLE_EXCEPTION;
 		}
-		/* BLOCKED: scheduler later; for sync run treat as error for now */
+		/* BLOCKED: type-init waiters will park via the scheduler once it exists. */
 		fputs("IL2X: resumable frame blocked without a scheduler\n", stderr);
 		exit(1);
 	}
