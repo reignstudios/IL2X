@@ -33,48 +33,64 @@ internal sealed partial class CMethodEmitter
 		return "p" + paramIndex.ToString(CultureInfo.InvariantCulture);
 	}
 
-	/// <summary>Lift nested managed calls to temps so each is a statement-level resume point.</summary>
+	/// <summary>
+	/// Lift every nested managed call that uses the resumable ABI to a statement-level resume point
+	/// (temps + later EmitResumableCall). Statement-level <see cref="IRAssign"/>/<see cref="IREvaluate"/>
+	/// whose value is itself the call stay put — those are the resume points. Nested sites include
+	/// field/element/indirect stores, binary/unary ops, call arguments, terminators, and any other
+	/// operand tree. <see cref="IRCallIndirect"/> is not lifted here (managed calli is rare; cover later if needed).
+	/// </summary>
 	private void FlattenManagedCalls()
 	{
 		foreach (var block in body.Blocks)
 		{
-			var statements = block.Statements;
-			for (int i = 0; i < statements.Count; i++)
+			var rewritten = new List<IRStatement>(block.Statements.Count * 2);
+			foreach (var statement in block.Statements)
 			{
-				IRStatement statement = statements[i];
-				IRExpression? topCall = statement switch
-				{
-					IRAssign assign when assign.Value is IRCall => assign.Value,
-					IREvaluate evaluate when evaluate.Expression is IRCall => evaluate.Expression,
-					_ => null
-				};
-				i += FlattenManagedCallsInNode(statement, statements, i, topCall);
+				FlattenManagedCallsInNode(statement, rewritten, StatementLevelCall(statement));
+				rewritten.Add(statement);
 			}
+			block.Statements.Clear();
+			block.Statements.AddRange(rewritten);
 
 			if (block.Terminator != null)
 			{
 				var beforeTerminator = new List<IRStatement>();
-				FlattenManagedCallsInNode(block.Terminator, beforeTerminator, 0, topLevelCall: null);
+				FlattenManagedCallsInNode(block.Terminator, beforeTerminator, statementCall: null);
 				if (beforeTerminator.Count != 0)
-					statements.AddRange(beforeTerminator);
+					block.Statements.AddRange(beforeTerminator);
 			}
 		}
 	}
 
-	private int FlattenManagedCallsInNode(IRNode node, List<IRStatement> statements, int index, IRExpression? topLevelCall)
+	/// <summary>
+	/// The single call that may remain embedded in a statement because EmitStatement turns it into a
+	/// resume point. Any other resumable call in the tree must become its own assign/evaluate first.
+	/// </summary>
+	private static IRExpression? StatementLevelCall(IRStatement statement) => statement switch
 	{
-		int inserted = 0;
+		IRAssign assign when assign.Value is IRCall call => call,
+		IREvaluate evaluate when evaluate.Expression is IRCall call => call,
+		_ => null
+	};
+
+	/// <summary>
+	/// Depth-first, left-to-right: spill each resumable <see cref="IRCall"/> operand that is not
+	/// <paramref name="statementCall"/> into <paramref name="before"/> in evaluation order.
+	/// </summary>
+	private void FlattenManagedCallsInNode(IRNode node, List<IRStatement> before, IRExpression? statementCall)
+	{
 		for (int i = 0; i != node.Operands.Length; ++i)
 		{
 			var operand = node.Operands[i];
-			inserted += FlattenManagedCallsInNode(operand, statements, index + inserted, topLevelCall: null);
+			FlattenManagedCallsInNode(operand, before, statementCall: null);
 
-			if (!IsResumableCall(operand) || operand == topLevelCall) continue;
+			if (!IsResumableCall(operand) || ReferenceEquals(operand, statementCall)) continue;
 
 			var call = (IRCall)operand;
 			if (call.Type.Kind == ResolvedTypeKind.Void)
 			{
-				statements.Insert(index + inserted++, new IREvaluate(call));
+				before.Add(new IREvaluate(call));
 				state.Diagnostics.Error(
 					"Resumable emit: void managed call nested in an expression; lift it to a statement",
 					method.FullName);
@@ -85,10 +101,9 @@ internal sealed partial class CMethodEmitter
 			var temp = body.NewTemp(call.Type);
 			// Name the temp now so AssignVariableNames (already run) is extended.
 			variableNames[temp] = "t" + Number(temp.Index);
-			statements.Insert(index + inserted++, new IRAssign(temp, call));
+			before.Add(new IRAssign(temp, call));
 			node.Operands[i] = new IRVariableRef(temp);
 		}
-		return inserted;
 	}
 
 	private void EmitFrameTypedef(StringBuilder output)
