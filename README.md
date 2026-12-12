@@ -21,11 +21,12 @@ This projects focus is on translating .NET IL for non-supported .NET targets & p
 * IL2X.CoreLib: The IL2X CoreLib & runtime base
 
 ## What IL2X aims to provide CoreCLR / .NET-Native / Mono / Mono-AOT doesn't
-* Higher portability. IL2X output will compile to C89+ along with a PortableGC, BoehmGC or maybe low-ram EmbeddedGC (unless CS2X takes over that role fully). Special or platform specific C targets will have options. Such as storing string literals in ROM, MSVC, Clang or GCC specifics etc.
-* Statically compile the entire program & dependencies in a single AOT binary from any C compiler.
+* Higher portability. IL2X output will compile to C89+ along with a PortableGC, BoehmGC or maybe low-ram EmbeddedGC (unless CS2X takes over that role fully).
+* Statically compile the entire program & dependencies in a single AOT binary from any supported C compiler.
 * IL2X is fast. Currently benchmarking in Ray Trace Benchmarks as fast as .NET 11 JIT.
 * Allows you to directly invoke C methods statically for better optimizations vs using DllImport etc.
 * Supports many C compilers allowing you to choose what's best.
+* More optimized LLVM backend
 
 ## Building
 NOTE: To clone repo you will need the <a href=https://git-lfs.github.com>Git Large File Storage</a></a>
