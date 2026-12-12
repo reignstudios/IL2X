@@ -561,6 +561,7 @@ int il2x_resumable_invoke(il2x_resumable_frame* frame)
 {
 	int r;
 	il2x_resumable_thread* t;
+	il2x_resumable_frame* top;
 
 	il2x_resumable_init();
 	t = il2x_resumable_self;
@@ -568,39 +569,61 @@ int il2x_resumable_invoke(il2x_resumable_frame* frame)
 
 	for (;;)
 	{
-		r = frame->fn(frame);
-		if (r != IL2X_RESUMABLE_BLOCKED)
+		/*
+		 * Always run the current top frame. A nested park (Main→Pool→Wait→CountWait) leaves an
+		 * intermediate frame on top; re-entering the original entry frame would pop one level and
+		 * skip the rest of the parked caller (Tasks: prints after CountdownEvent.Wait).
+		 */
+		top = t->top != 0 ? t->top : frame;
+		r = top->fn(top);
+		if (r == IL2X_RESUMABLE_BLOCKED)
+		{
+			if (t->wait == IL2X_EMU_WAIT_YIELD)
+				t->wait = IL2X_EMU_WAIT_NONE;
+
+			il2x_emulation_scheduler_run();
+
+			while (!t->ready)
+			{
+				if (il2x_emulation_any_timer_waiters())
+				{
+					il2x_emulation_idle_until_deadline();
+					il2x_emulation_wake_due_timers();
+					il2x_emulation_requeue_runnable();
+					il2x_emulation_scheduler_run();
+					continue;
+				}
+				/* Promote Yield-parked peers before declaring deadlock. */
+				il2x_emulation_requeue_runnable();
+				if (il2x_emulation_any_ready())
+				{
+					il2x_emulation_scheduler_run();
+					continue;
+				}
+				fputs("IL2X: deadlock — no ready emulated threads\n", stderr);
+				exit(1);
+			}
+			t->ready = 0;
+			il2x_emulation_switch(t);
+			continue;
+		}
+
+		if (top == frame)
 		{
 			--t->driver_depth;
 			return r;
 		}
-		if (t->wait == IL2X_EMU_WAIT_YIELD)
-			t->wait = IL2X_EMU_WAIT_NONE;
 
-		il2x_emulation_scheduler_run();
-
-		while (!t->ready)
+		/*
+		 * Intermediate frame finished while the entry frame is still below it. Pop and keep
+		 * running top toward the entry — do not enqueue (the driver continues synchronously).
+		 */
+		if (r == IL2X_RESUMABLE_EXCEPTION)
 		{
-			if (il2x_emulation_any_timer_waiters())
-			{
-				il2x_emulation_idle_until_deadline();
-				il2x_emulation_wake_due_timers();
-				il2x_emulation_requeue_runnable();
-				il2x_emulation_scheduler_run();
-				continue;
-			}
-			/* Promote Yield-parked peers before declaring deadlock. */
-			il2x_emulation_requeue_runnable();
-			if (il2x_emulation_any_ready())
-			{
-				il2x_emulation_scheduler_run();
-				continue;
-			}
-			fputs("IL2X: deadlock — no ready emulated threads\n", stderr);
-			exit(1);
+			--t->driver_depth;
+			return r;
 		}
-		t->ready = 0;
-		il2x_emulation_switch(t);
+		il2x_resumable_pop();
 	}
 }
 

@@ -413,7 +413,7 @@ internal sealed partial class CMethodEmitter
 		EmitResumableCallArgs(code, call, "il2x_cal");
 		code.Append("\t}\n");
 		code.Append(resumeLabel).Append(":\n");
-		// After the scheduler pops a completed callee, top == this frame: skip re-call (fiber_exp pattern).
+		// After the scheduler / invoke driver pops a completed callee, top == this frame: skip re-call.
 		// While the callee is still top (first entry, or mid-call BLOCKED), invoke it.
 		code.Append("\tif (il2x_resumable_current()->top != bf)\n\t{\n");
 		code.Append("\t\t").Append(ResumableStatusLocal)
