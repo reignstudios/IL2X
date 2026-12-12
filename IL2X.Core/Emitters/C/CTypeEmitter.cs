@@ -162,10 +162,13 @@ internal sealed class CTypeEmitter
 				// cctor is resumable; IL2X_STATIC_INIT still expects void(*)(void). Nested sync
 				// il2x_resumable_run is correct until a scheduler exists: waiters that would block
 				// then park by return-to-scheduler instead of nested run (see plan static-constructors).
+				// Propagate uncaught exceptions so IL2X_STATIC_INIT does not mark the type done.
 				string runner = names.StaticInitFunction(type) + "_run";
 				code.Append("static void ").Append(runner).Append("(void)\n{\n");
-				code.Append("\til2x_resumable_run((il2x_resumable_fn)").Append(names.Method(staticConstructor))
-					.Append(", ").Append(state.FrameBytesName(staticConstructor)).Append(");\n}\n\n");
+				code.Append("\tif (il2x_resumable_run((il2x_resumable_fn)").Append(names.Method(staticConstructor))
+					.Append(", ").Append(state.FrameBytesName(staticConstructor))
+					.Append(") == IL2X_RESUMABLE_EXCEPTION)\n");
+				code.Append("\t\til2x_throw(il2x_exception_current);\n}\n\n");
 				code.Append("void ").Append(names.StaticInitFunction(type)).Append("(void)\n{\n\tIL2X_STATIC_INIT(")
 					.Append(names.StaticInitFlag(type)).Append(", ").Append(runner).Append(");\n}\n");
 			}
