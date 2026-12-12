@@ -2829,3 +2829,124 @@ void il2x_gc_frame_pop(il2x_gc_frame* frame)
 	il2x_gc_cooperate();
 	if (il2x_gc_self->shadow == frame) il2x_gc_self->shadow = frame->previous;
 }
+
+void* il2x_gc_emulation_current(void)
+{
+	return (void*)il2x_gc_self;
+}
+
+void* il2x_gc_emulation_create_mutator(void)
+{
+	il2x_gc_thread* thread;
+#if !defined(IL2X_THREADS)
+	return 0;
+#else
+	thread = (il2x_gc_thread*)calloc(1, sizeof(il2x_gc_thread));
+	if (thread == 0) return 0;
+	/* Not yet scheduled: STW must see it stopped until the scheduler activates it. */
+	thread->state = IL2X_GC_STATE_BLOCKING;
+#if defined(IL2X_GC_STRESS)
+	thread->native_id = il2x_gc_native_thread_id();
+#endif
+#if defined(IL2X_GC_HAS_STACK_SCAN)
+	/* Logical threads share the OS C stack; bounds unused under shadow-stack asm.js. */
+	il2x_gc_stack_bounds(&thread->stack_lo, &thread->stack_hi);
+#endif
+	IL2X_GC_HEAP_LOCK();
+	thread->next = il2x_gc_threads;
+	il2x_gc_threads = thread;
+	IL2X_GC_HEAP_UNLOCK();
+	return (void*)thread;
+#endif
+}
+
+void il2x_gc_emulation_switch(void* leaving, void* entering)
+{
+#if !defined(IL2X_THREADS)
+	(void)leaving;
+	(void)entering;
+#else
+	il2x_gc_thread* from = (il2x_gc_thread*)leaving;
+	il2x_gc_thread* to = (il2x_gc_thread*)entering;
+
+	if (from == to)
+	{
+		if (to != 0) il2x_gc_self = to;
+		return;
+	}
+
+	if (from != 0 && from == il2x_gc_self)
+	{
+		/* Keep retain_count in the thread record; TLS follows the active mutator. */
+		from->retain_count = il2x_gc_tls_retain_count;
+		/*
+		 * Park without nesting blocking_depth: logical leave is not an OS wait region.
+		 * STW walks this thread's shadow chain while it stays BLOCKING.
+		 */
+		if (from->blocking_depth == 0)
+			il2x_gc_set_blocking(from);
+	}
+
+	il2x_gc_self = to;
+	if (to == 0)
+	{
+		il2x_gc_tls_retain_count = 0;
+		return;
+	}
+
+	il2x_gc_tls_retain_count = to->retain_count;
+	if (to == il2x_gc_stw_owner)
+		return;
+
+	/*
+	 * Resume like blocking_leave without depth: SAFEPOINT, wait out stop (should be clear under
+	 * cooperative emulation — the collector does not switch away mid-STW), then RUNNING.
+	 */
+	if (to->state == IL2X_GC_STATE_BLOCKING || to->state == IL2X_GC_STATE_SAFEPOINT)
+	{
+		to->state = IL2X_GC_STATE_SAFEPOINT;
+#if defined(IL2X_GC_HAS_STACK_SCAN)
+		il2x_gc_park_capture(to);
+#endif
+		while (il2x_gc_stop_requested)
+			il2x_gc_yield();
+		il2x_gc_set_running(to);
+		il2x_gc_cooperate();
+	}
+#endif
+}
+
+void il2x_gc_emulation_detach(void* handle)
+{
+#if !defined(IL2X_THREADS)
+	(void)handle;
+#else
+	il2x_gc_thread* thread = (il2x_gc_thread*)handle;
+	il2x_gc_thread** link;
+	if (thread == 0) return;
+
+	if (il2x_gc_self != thread)
+		il2x_gc_emulation_switch(il2x_gc_self, thread);
+
+	il2x_gc_cooperate();
+	IL2X_GC_HEAP_LOCK();
+	link = &il2x_gc_threads;
+	while (*link != 0)
+	{
+		if (*link == thread)
+		{
+			*link = thread->next;
+			break;
+		}
+		link = &(*link)->next;
+	}
+	free(thread->retain_stack);
+	free(thread);
+	if (il2x_gc_self == thread)
+	{
+		il2x_gc_self = 0;
+		il2x_gc_tls_retain_count = 0;
+	}
+	IL2X_GC_HEAP_UNLOCK();
+#endif
+}

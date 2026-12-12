@@ -59,10 +59,18 @@ void il2x_resumable_init(void)
 	il2x_resumable_main_thread.thread_object = 0;
 	il2x_resumable_main_thread.saved_exc_frame = 0;
 	il2x_resumable_main_thread.saved_exc_current = 0;
+	/* Main already attached in il2x_gc_init; bind that mutator to the logical main thread. */
+	il2x_resumable_main_thread.gc_thread = il2x_gc_emulation_current();
+	if (il2x_resumable_main_thread.gc_thread == 0)
+	{
+		(void)il2x_gc_thread_attach();
+		il2x_resumable_main_thread.gc_thread = il2x_gc_emulation_current();
+	}
 	il2x_resumable_main_thread.all_next = il2x_emulation_all;
 	il2x_resumable_main_thread.q_next = 0;
 	il2x_emulation_all = &il2x_resumable_main_thread;
 	il2x_resumable_self = &il2x_resumable_main_thread;
+	il2x_gc_emulation_switch(0, il2x_resumable_main_thread.gc_thread);
 }
 
 il2x_resumable_thread* il2x_resumable_current(void)
@@ -132,8 +140,12 @@ static void il2x_emulation_load_tls(il2x_resumable_thread* t)
 
 void il2x_emulation_switch(il2x_resumable_thread* thread)
 {
-	if (il2x_resumable_self == thread) return;
-	il2x_emulation_save_tls(il2x_resumable_self);
+	il2x_resumable_thread* previous = il2x_resumable_self;
+	if (previous == thread) return;
+	il2x_emulation_save_tls(previous);
+	il2x_gc_emulation_switch(
+		previous != 0 ? previous->gc_thread : 0,
+		thread != 0 ? thread->gc_thread : 0);
 	il2x_resumable_self = thread;
 	il2x_emulation_load_tls(thread);
 }
@@ -155,6 +167,14 @@ il2x_resumable_thread* il2x_emulation_thread_create(size_t stack_cap)
 	t->stack_cap = stack_cap;
 	t->alive = 1;
 	t->deadline_ms = -1;
+	/* Own PortableGC mutator + shadow chain; STW walks it while this thread is parked. */
+	t->gc_thread = il2x_gc_emulation_create_mutator();
+	if (t->gc_thread == 0)
+	{
+		free(t->stack);
+		free(t);
+		return 0;
+	}
 	t->all_next = il2x_emulation_all;
 	il2x_emulation_all = t;
 	return t;
@@ -440,6 +460,13 @@ int il2x_emulation_park_sleep(il2x_i32 milliseconds)
 	return 1;
 }
 
+static void il2x_emulation_detach_gc(il2x_resumable_thread* t)
+{
+	if (t == 0 || t->gc_thread == 0) return;
+	il2x_gc_emulation_detach(t->gc_thread);
+	t->gc_thread = 0;
+}
+
 static void il2x_emulation_handle_frame_result(il2x_resumable_thread* t, int r)
 {
 	if (r == IL2X_RESUMABLE_OK)
@@ -455,6 +482,8 @@ static void il2x_emulation_handle_frame_result(il2x_resumable_thread* t, int r)
 			t->alive = 0;
 			t->ready = 0;
 			t->wait = IL2X_EMU_WAIT_NONE;
+			/* Drop this logical mutator from STW walks once its managed stack is empty. */
+			il2x_emulation_detach_gc(t);
 		}
 		return;
 	}

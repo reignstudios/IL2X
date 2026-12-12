@@ -76,6 +76,17 @@ void il2x_gc_thread_detach(void);
 il2x_bool il2x_gc_thread_attach_below(const volatile void* stack_marker);
 
 /*
+ * Asm.js logical-thread emulation (IL2X_THREAD_EMULATION): one il2x_gc_thread per logical thread.
+ * Create links a mutator as BLOCKING (not current). Switch parks the leaving handle as BLOCKING and
+ * activates entering as il2x_gc_self. Detach removes a specific handle (activates it first if needed).
+ * Other GC backends no-op / return null.
+ */
+void* il2x_gc_emulation_current(void);
+void* il2x_gc_emulation_create_mutator(void);
+void il2x_gc_emulation_switch(void* leaving, void* entering);
+void il2x_gc_emulation_detach(void* thread);
+
+/*
  * Suspend / resume collections (PortableGC). While suspended, allocations must not collect; a collection
  * may be deferred and runs when GC resumes. Boehm and none treat these as no-ops.
  */

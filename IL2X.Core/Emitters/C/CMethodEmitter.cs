@@ -161,14 +161,26 @@ internal sealed partial class CMethodEmitter
 
 		int declarationStart = output.Length;
 		var zeroing = new StringBuilder();
+		var gcZeroing = new StringBuilder();
 		if (resumable) EmitResumableDeclarations(output, zeroing);
 		else EmitDeclarations(output, zeroing);
-		EmitGcFrameDeclarations(output, zeroing);
+		EmitGcFrameDeclarations(output, resumable ? gcZeroing : zeroing);
 		if (output.Length != declarationStart) output.Append('\n');
-		// Shadow GC frame is a C local: re-push on every C entry, including resume after a blocked call.
-		EmitGcFramePush(output);
 		if (resumable)
 		{
+			/*
+			 * Heap GC frame: init + push once on first entry. Resume keeps the same frame on the
+			 * logical thread's shadow chain (slots address into the resumable heap frame).
+			 */
+			if (HasGcFrame)
+			{
+				output.Append("\tif (").Append(FramePointer).Append("->base.pc == 0)\n\t{\n");
+				string gz = gcZeroing.ToString();
+				if (gz.Length != 0)
+					output.Append('\t').Append(gz.Replace("\n\t", "\n\t\t", StringComparison.Ordinal));
+				output.Append("\t\til2x_gc_frame_push(&").Append(GcFrameExpr).Append(");\n");
+				output.Append("\t}\n");
+			}
 			// Re-arm active try setjmps before any resumable code (including pc dispatch). longjmp is only
 			// valid within this C invocation; a park/return leaves the jmp_buf and the next entry re-arms.
 			EmitResumableExceptionRearm(output);
@@ -179,6 +191,7 @@ internal sealed partial class CMethodEmitter
 		}
 		else
 		{
+			EmitGcFramePush(output);
 			output.Append(zeroing);
 			EmitGcParameterRoots(output);
 		}
@@ -250,70 +263,92 @@ internal sealed partial class CMethodEmitter
 
 	private bool HasGcFrame => portableGcShadow && (GcSlotCount != 0 || gcTypedStructRoots.Count != 0);
 
+	/// <summary>C expression for the method's <c>il2x_gc_frame</c> (heap member under resumable emit).</summary>
+	private string GcFrameExpr => resumable ? FramePointer + "->il2x_gc_frame" : "il2x_gc_frame";
+
+	/// <summary>C expression for the method's shadow slot array.</summary>
+	private string GcSlotsExpr => resumable ? FramePointer + "->il2x_gc_slots" : "il2x_gc_slots";
+
+	private string GcTypedExpr => resumable ? FramePointer + "->il2x_gc_typed" : "il2x_gc_typed";
+
+	private string GcOffsExpr(string storageName) =>
+		resumable ? FramePointer + "->" + storageName + "_offs" : storageName + "_offs";
+
 	private void EmitGcFrameDeclarations(StringBuilder output, StringBuilder zeroing)
 	{
 		if (!HasGcFrame) return;
 		int count = GcSlotCount;
 		int typedCount = gcTypedStructRoots.Count;
-		if (count != 0) output.Append("\tvoid* il2x_gc_slots[").Append(count).Append("];\n");
-		foreach (var root in gcTypedStructRoots)
+		/* Resumable: slots/typed/frame live in the heap typedef; only emit C locals for normal methods. */
+		if (!resumable)
 		{
-			if (!tryLocals.Contains(root.Variable))
-				output.Append('\t').Append(names.CType(root.Variable.Type)).Append(' ').Append(root.StorageName).Append(";\n");
-			// Types with runtime metadata are scanned through their il2x_type map instead.
-			if (root.Variable.Type.RequiresRuntimeType || root.OffsetExpressions.Count == 0) continue;
-			output.Append("\tconst il2x_u32 ").Append(root.StorageName).Append("_offs[").Append(root.OffsetExpressions.Count).Append("] = { ");
-			for (int i = 0; i != root.OffsetExpressions.Count; ++i)
+			if (count != 0) output.Append("\tvoid* il2x_gc_slots[").Append(count).Append("];\n");
+			foreach (var root in gcTypedStructRoots)
 			{
-				if (i != 0) output.Append(", ");
-				output.Append(root.OffsetExpressions[i]);
+				if (!tryLocals.Contains(root.Variable))
+					output.Append('\t').Append(names.CType(root.Variable.Type)).Append(' ').Append(root.StorageName).Append(";\n");
+				// Types with runtime metadata are scanned through their il2x_type map instead.
+				if (root.Variable.Type.RequiresRuntimeType || root.OffsetExpressions.Count == 0) continue;
+				output.Append("\tconst il2x_u32 ").Append(root.StorageName).Append("_offs[").Append(root.OffsetExpressions.Count).Append("] = { ");
+				for (int i = 0; i != root.OffsetExpressions.Count; ++i)
+				{
+					if (i != 0) output.Append(", ");
+					output.Append(root.OffsetExpressions[i]);
+				}
+				output.Append(" };\n");
 			}
-			output.Append(" };\n");
+			if (typedCount != 0) output.Append("\til2x_gc_typed_root il2x_gc_typed[").Append(typedCount).Append("];\n");
+			output.Append("\til2x_gc_frame il2x_gc_frame;\n");
 		}
-		if (typedCount != 0) output.Append("\til2x_gc_typed_root il2x_gc_typed[").Append(typedCount).Append("];\n");
-		output.Append("\til2x_gc_frame il2x_gc_frame;\n");
 
-		if (count != 0) zeroing.Append("\tmemset(il2x_gc_slots, 0, sizeof(il2x_gc_slots));\n");
+		if (count != 0)
+			zeroing.Append("\tmemset(").Append(GcSlotsExpr).Append(", 0, sizeof(").Append(GcSlotsExpr).Append("));\n");
 		foreach (var root in gcTypedStructRoots)
 		{
 			string storage = Variable(root.Variable);
 			zeroing.Append("\tmemset((void*)&").Append(storage).Append(", 0, sizeof(").Append(storage).Append("));\n");
+			if (resumable && !root.Variable.Type.RequiresRuntimeType && root.OffsetExpressions.Count != 0)
+			{
+				string offs = GcOffsExpr(root.StorageName);
+				for (int i = 0; i != root.OffsetExpressions.Count; ++i)
+					zeroing.Append('\t').Append(offs).Append('[').Append(i).Append("] = ").Append(root.OffsetExpressions[i]).Append(";\n");
+			}
 		}
 		for (int i = 0; i != gcTypedStructRoots.Count; ++i)
 		{
 			var root = gcTypedStructRoots[i];
-			zeroing.Append("\til2x_gc_typed[").Append(i).Append("].address = (void*)&").Append(Variable(root.Variable)).Append(";\n");
+			zeroing.Append('\t').Append(GcTypedExpr).Append('[').Append(i).Append("].address = (void*)&").Append(Variable(root.Variable)).Append(";\n");
 			if (root.Variable.Type.RequiresRuntimeType)
 			{
-				zeroing.Append("\til2x_gc_typed[").Append(i).Append("].type = &").Append(names.TypeInfo(root.Variable.Type)).Append(";\n");
-				zeroing.Append("\til2x_gc_typed[").Append(i).Append("].ref_offsets = 0;\n");
-				zeroing.Append("\til2x_gc_typed[").Append(i).Append("].ref_count = 0;\n");
+				zeroing.Append('\t').Append(GcTypedExpr).Append('[').Append(i).Append("].type = &").Append(names.TypeInfo(root.Variable.Type)).Append(";\n");
+				zeroing.Append('\t').Append(GcTypedExpr).Append('[').Append(i).Append("].ref_offsets = 0;\n");
+				zeroing.Append('\t').Append(GcTypedExpr).Append('[').Append(i).Append("].ref_count = 0;\n");
 				continue;
 			}
-			zeroing.Append("\til2x_gc_typed[").Append(i).Append("].type = 0;\n");
+			zeroing.Append('\t').Append(GcTypedExpr).Append('[').Append(i).Append("].type = 0;\n");
 			if (root.OffsetExpressions.Count == 0)
 			{
-				zeroing.Append("\til2x_gc_typed[").Append(i).Append("].ref_offsets = 0;\n");
-				zeroing.Append("\til2x_gc_typed[").Append(i).Append("].ref_count = 0;\n");
+				zeroing.Append('\t').Append(GcTypedExpr).Append('[').Append(i).Append("].ref_offsets = 0;\n");
+				zeroing.Append('\t').Append(GcTypedExpr).Append('[').Append(i).Append("].ref_count = 0;\n");
 			}
 			else
 			{
-				zeroing.Append("\til2x_gc_typed[").Append(i).Append("].ref_offsets = ").Append(root.StorageName).Append("_offs;\n");
-				zeroing.Append("\til2x_gc_typed[").Append(i).Append("].ref_count = ").Append(root.OffsetExpressions.Count).Append(";\n");
+				zeroing.Append('\t').Append(GcTypedExpr).Append('[').Append(i).Append("].ref_offsets = ").Append(GcOffsExpr(root.StorageName)).Append(";\n");
+				zeroing.Append('\t').Append(GcTypedExpr).Append('[').Append(i).Append("].ref_count = ").Append(root.OffsetExpressions.Count).Append(";\n");
 			}
 		}
-		zeroing.Append("\til2x_gc_frame.previous = 0;\n");
-		zeroing.Append("\til2x_gc_frame.count = ").Append(count).Append(";\n");
-		zeroing.Append("\til2x_gc_frame.slots = ").Append(count != 0 ? "il2x_gc_slots" : "0").Append(";\n");
-		zeroing.Append("\til2x_gc_frame.typed_count = ").Append(typedCount).Append(";\n");
-		zeroing.Append("\til2x_gc_frame.typed = ").Append(typedCount != 0 ? "il2x_gc_typed" : "0").Append(";\n");
-		zeroing.Append("\til2x_gc_frame.retain_base = 0;\n");
+		zeroing.Append('\t').Append(GcFrameExpr).Append(".previous = 0;\n");
+		zeroing.Append('\t').Append(GcFrameExpr).Append(".count = ").Append(count).Append(";\n");
+		zeroing.Append('\t').Append(GcFrameExpr).Append(".slots = ").Append(count != 0 ? GcSlotsExpr : "0").Append(";\n");
+		zeroing.Append('\t').Append(GcFrameExpr).Append(".typed_count = ").Append(typedCount).Append(";\n");
+		zeroing.Append('\t').Append(GcFrameExpr).Append(".typed = ").Append(typedCount != 0 ? GcTypedExpr : "0").Append(";\n");
+		zeroing.Append('\t').Append(GcFrameExpr).Append(".retain_base = 0;\n");
 	}
 
 	private void EmitGcFramePush(StringBuilder output)
 	{
 		if (!HasGcFrame) return;
-		output.Append("\til2x_gc_frame_push(&il2x_gc_frame);\n");
+		output.Append("\til2x_gc_frame_push(&").Append(GcFrameExpr).Append(");\n");
 	}
 
 	private void EmitGcRetainReset(StringBuilder code)
@@ -322,7 +357,7 @@ internal sealed partial class CMethodEmitter
 		// Always emit the macro. The C side fast-paths when il2x_gc_tls_retain_count <= retain_base
 		// (no out-of-line call), which avoids SIMD spill across empty resets. Force a real call with
 		// -DIL2X_GC_FORCE_RETAIN_RESET_CALL to reproduce the Vectors Clamp / pattern-init exposure.
-		Line(code, "IL2X_GC_RETAIN_RESET(il2x_gc_frame)");
+		Line(code, "IL2X_GC_RETAIN_RESET(" + GcFrameExpr + ")");
 	}
 
 	private void EmitGcParameterRoots(StringBuilder output)
@@ -345,13 +380,13 @@ internal sealed partial class CMethodEmitter
 
 	private void EmitGcSlotWrite(StringBuilder output, int slot, string pointerExpression)
 	{
-		output.Append("\tIL2X_GC_SLOT(il2x_gc_frame, ").Append(slot).Append(", ").Append(pointerExpression).Append(");\n");
+		output.Append("\tIL2X_GC_SLOT(").Append(GcFrameExpr).Append(", ").Append(slot).Append(", ").Append(pointerExpression).Append(");\n");
 	}
 
 	private void EmitGcStore(StringBuilder code, IRVariable variable, int slot, string valueExpression)
 	{
 		string name = Variable(variable);
-		code.Append("\tIL2X_GC_STORE(").Append(name).Append(", il2x_gc_frame, ").Append(slot).Append(", ")
+		code.Append("\tIL2X_GC_STORE(").Append(name).Append(", ").Append(GcFrameExpr).Append(", ").Append(slot).Append(", ")
 			.Append(valueExpression).Append(");\n");
 		NoteGcLive(variable);
 	}
@@ -447,7 +482,7 @@ internal sealed partial class CMethodEmitter
 	private void EmitGcFramePop(StringBuilder code)
 	{
 		if (!HasGcFrame) return;
-		Line(code, "il2x_gc_frame_pop(&il2x_gc_frame)");
+		Line(code, "il2x_gc_frame_pop(&" + GcFrameExpr + ")");
 	}
 
 	private void EmitGcRootUpdate(StringBuilder code, IRVariable variable)
@@ -533,7 +568,7 @@ internal sealed partial class CMethodEmitter
 		if (portableGcShadow && gcFrameBacked.Contains(variable) && gcRootSlots.TryGetValue(variable, out int slot))
 		{
 			string volatileQualifier = volatileVariables.Contains(variable) ? " volatile" : "";
-			return "(*(" + names.CType(variable.Type) + volatileQualifier + "*)&il2x_gc_slots[" + slot + "])";
+			return "(*(" + names.CType(variable.Type) + volatileQualifier + "*)&" + GcSlotsExpr + "[" + slot + "])";
 		}
 		if (resumable)
 		{

@@ -114,3 +114,7 @@ int il2x_gc_mutex_block_enter(void) { return 0; }
 void il2x_gc_mutex_block_leave(int entered) { (void)entered; }
 void il2x_gc_safepoint(void) { }
 void il2x_gc_stress_wait_for_stw(void) { }
+void* il2x_gc_emulation_current(void) { return 0; }
+void* il2x_gc_emulation_create_mutator(void) { return 0; }
+void il2x_gc_emulation_switch(void* leaving, void* entering) { (void)leaving; (void)entering; }
+void il2x_gc_emulation_detach(void* thread) { (void)thread; }

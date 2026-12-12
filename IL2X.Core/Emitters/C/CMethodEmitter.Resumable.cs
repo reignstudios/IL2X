@@ -176,6 +176,21 @@ internal sealed partial class CMethodEmitter
 			output.Append('\t').Append(names.CType(root.Variable.Type)).Append(' ').Append(root.StorageName).Append(";\n");
 		}
 
+		/* Shadow GC metadata in the heap frame so slots stay valid across park/return. */
+		if (HasGcFrame)
+		{
+			int count = GcSlotCount;
+			int typedCount = gcTypedStructRoots.Count;
+			if (count != 0) output.Append("\tvoid* il2x_gc_slots[").Append(count).Append("];\n");
+			foreach (var root in gcTypedStructRoots)
+			{
+				if (root.Variable.Type.RequiresRuntimeType || root.OffsetExpressions.Count == 0) continue;
+				output.Append("\til2x_u32 ").Append(root.StorageName).Append("_offs[").Append(root.OffsetExpressions.Count).Append("];\n");
+			}
+			if (typedCount != 0) output.Append("\til2x_gc_typed_root il2x_gc_typed[").Append(typedCount).Append("];\n");
+			output.Append("\til2x_gc_frame il2x_gc_frame;\n");
+		}
+
 		// Exception frames + try bookkeeping: must outlive a park/return so the next C entry can re-arm setjmp.
 		foreach (var region in requestedStubs)
 			output.Append("\til2x_u8 ").Append(TryActiveFieldName(region)).Append(";\n");
@@ -340,7 +355,7 @@ internal sealed partial class CMethodEmitter
 		code.Append("\tif (il2x_emulation_take_blocked())\n\t{\n");
 		EmitResumableExceptionDetach(code, indent: "\t\t");
 		EmitGcRetainReset(code);
-		EmitGcFramePop(code);
+		/* Heap GC frame stays linked for STW while this logical thread is parked. */
 		code.Append("\t\treturn IL2X_RESUMABLE_BLOCKED;\n\t}\n");
 		if (resumeAfter)
 			code.Append(resumeLabel).Append(":\n");
@@ -407,7 +422,7 @@ internal sealed partial class CMethodEmitter
 		// Leave TLS exception chain before returning from this C invocation; active tries re-arm next entry.
 		EmitResumableExceptionDetach(code, indent: "\t\t\t");
 		EmitGcRetainReset(code);
-		EmitGcFramePop(code);
+		/* Keep the heap GC frame on the shadow chain while BLOCKED — do not pop. */
 		code.Append("\t\t\treturn ").Append(ResumableStatusLocal).Append(";\n\t\t}\n");
 
 		if (target.ReturnType.Kind != ResolvedTypeKind.Void && resultUsed)

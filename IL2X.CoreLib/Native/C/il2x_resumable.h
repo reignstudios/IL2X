@@ -60,6 +60,7 @@ struct il2x_resumable_thread
 	il2x_object* thread_object;
 	il2x_exception_frame* saved_exc_frame;
 	il2x_object* saved_exc_current;
+	void* gc_thread; /* PortableGC il2x_gc_thread* for this logical thread */
 	il2x_resumable_thread* all_next;
 	il2x_resumable_thread* q_next;
 };
