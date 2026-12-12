@@ -51,7 +51,7 @@ internal sealed partial class CMethodEmitter
 		if (call.Kind != IRCallKind.Direct) return false;
 		var native = call.Method.GetNativeExtern(NativeTarget.C);
 		if (native == null) return false;
-		return native.Name is "il2x_thread_join" or "il2x_time_yield";
+		return native.Name is "il2x_thread_join" or "il2x_time_yield" or "il2x_time_sleep";
 	}
 
 	private bool IsParkableNativeCall(IRExpression expression) =>
@@ -320,7 +320,8 @@ internal sealed partial class CMethodEmitter
 		string resumeLabel = resumeLabels[resumePc - 1];
 		state.UseNativeHeader(CRuntimeFiles.ResumableHeader);
 		var native = call.Method.GetNativeExtern(NativeTarget.C);
-		bool resumeAfter = native?.Name == "il2x_time_yield";
+		/* Yield/Sleep: one park then continue. Join: re-enter until finished. */
+		bool resumeAfter = native?.Name is "il2x_time_yield" or "il2x_time_sleep";
 
 		code.Append('\t').Append(FramePointer).Append("->base.pc = ").Append(Number(resumePc)).Append(";\n");
 		if (!resumeAfter)

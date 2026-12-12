@@ -47,6 +47,7 @@ struct il2x_resumable_thread
 	int driver_depth;
 	il2x_emulation_wait wait;
 	il2x_bool* join_finished;
+	int join_timer_expired; /* timed Join woke on deadline, not on finish */
 	il2x_i64 deadline_ms;
 	il2x_object* thread_object;
 	il2x_exception_frame* saved_exc_frame;

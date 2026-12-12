@@ -98,6 +98,10 @@ il2x_bool il2x_time_yield(void)
 
 il2x_i64 il2x_time_ticks(void)
 {
+#if defined(IL2X_THREAD_EMULATION)
+	/* Same clock as sleep/join deadlines so busy-wait idle advances managed timeouts. */
+	return il2x_emulation_now_ms() * IL2X_I64_C(1000000);
+#else
 	struct timespec now;
 #if defined(CLOCK_MONOTONIC)
 	if (clock_gettime(CLOCK_MONOTONIC, &now) != 0)
@@ -106,6 +110,7 @@ il2x_i64 il2x_time_ticks(void)
 		if (clock_gettime(CLOCK_REALTIME, &now) != 0) return 0;
 	}
 	return (il2x_i64)now.tv_sec * 1000000000L + (il2x_i64)now.tv_nsec;
+#endif
 }
 
 il2x_i64 il2x_time_ticks_per_second(void)
@@ -122,6 +127,12 @@ il2x_i64 il2x_time_utc_now(void)
 
 void il2x_time_sleep(il2x_i32 milliseconds)
 {
+#if defined(IL2X_THREAD_EMULATION)
+	/* Park on a deadline; scheduler clock-busy-waits when every thread is time-blocked. */
+	if (milliseconds < 0) return;
+	il2x_gc_safepoint();
+	il2x_emulation_park_sleep(milliseconds);
+#else
 	struct timespec request;
 	struct timespec remaining;
 	if (milliseconds < 0) return;
@@ -133,6 +144,7 @@ void il2x_time_sleep(il2x_i32 milliseconds)
 	/* a signal ends the wait early; carry on with what is left */
 	while (nanosleep(&request, &remaining) != 0 && errno == EINTR) request = remaining;
 	il2x_gc_blocking_leave();
+#endif
 }
 
 #else

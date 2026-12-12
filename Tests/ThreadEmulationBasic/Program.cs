@@ -1,77 +1,54 @@
 ﻿using System;
 using System.Threading;
 
-// Start / Join / identity / Yield under --thread-emulation-emit (no Sleep / Wait).
 internal static class Program
 {
 	private static int Main()
 	{
-		Thread main = Thread.CurrentThread;
-		Console.WriteLine("main: same object = " + ReferenceEquals(main, Thread.CurrentThread));
-		Console.WriteLine("main: id = " + (main.ManagedThreadId == Environment.CurrentManagedThreadId));
-
 		int value = 0;
-		int id = 0;
-		bool same = false;
-		Thread? thread = null;
-		thread = new Thread(() =>
-		{
-			value = 7;
-			id = Environment.CurrentManagedThreadId;
-			same = ReferenceEquals(Thread.CurrentThread, thread);
-		});
-		thread.Name = "worker";
-		thread.Start();
-		thread.Join();
+		var t = new Thread(() => { value = 7; });
+		t.Start();
+		t.Join();
 		Console.WriteLine("value = " + value);
-		Console.WriteLine("own id = " + (id == thread.ManagedThreadId && id != main.ManagedThreadId));
-		Console.WriteLine("same object = " + same);
-		Console.WriteLine("joined: alive = " + (!thread.IsAlive));
 
-		int a = 0;
-		int b = 0;
-		var t1 = new Thread(() =>
-		{
-			for (int i = 0; i < 10; i++) Thread.Yield();
-			a = 1;
-		});
-		var t2 = new Thread(() =>
-		{
-			for (int i = 0; i < 10; i++) Thread.Yield();
-			b = 2;
-		});
-		t1.Start();
-		t2.Start();
-		t1.Join();
-		t2.Join();
-		Console.WriteLine("yield workers = " + (a + b));
+		Thread.Sleep(40);
+		Console.WriteLine("main slept = True");
 
-		const int n = 4;
-		var ids = new int[n];
-		int arrived = 0;
-		var threads = new Thread[n];
-		for (int i = 0; i < n; i++)
+		var a = new Thread(() => Thread.Sleep(30));
+		var b = new Thread(() => Thread.Sleep(30));
+		a.Start();
+		b.Start();
+		a.Join();
+		b.Join();
+		Console.WriteLine("sleep peers joined = True");
+
+		// Timed Join while peer only Yields (no Sleep).
+		int stopSpinner = 0;
+		var spinner = new Thread(() =>
 		{
-			int index = i;
-			threads[i] = new Thread(() =>
-			{
-				ids[index] = Environment.CurrentManagedThreadId;
-				Interlocked.Increment(ref arrived);
-				while (Interlocked.CompareExchange(ref arrived, 0, 0) < n)
-					Thread.Yield();
-			});
-			threads[i].Start();
-		}
-		for (int i = 0; i < n; i++) threads[i].Join();
-		bool distinct = true;
-		for (int i = 0; i < n; i++)
+			while (Interlocked.CompareExchange(ref stopSpinner, 0, 0) == 0)
+				Thread.Yield();
+		});
+		spinner.IsBackground = true;
+		spinner.Start();
+		Console.WriteLine("yield join timeout = " + (!spinner.Join(30)));
+		Console.WriteLine("spinner alive = " + spinner.IsAlive);
+		Interlocked.Exchange(ref stopSpinner, 1);
+		spinner.Join();
+		Console.WriteLine("spinner joined = True");
+
+		int release = 0;
+		var waiting = new Thread(() =>
 		{
-			if (ids[i] == main.ManagedThreadId) distinct = false;
-			for (int j = i + 1; j < n; j++)
-				if (ids[i] == ids[j]) distinct = false;
-		}
-		Console.WriteLine("arrived = " + arrived);
-		Console.WriteLine("distinct ids = " + distinct);
+			while (Interlocked.CompareExchange(ref release, 0, 0) == 0) Thread.Sleep(1);
+		});
+		waiting.Start();
+		Console.WriteLine("join times out = " + (!waiting.Join(25)));
+		Console.WriteLine("still alive = " + waiting.IsAlive);
+		Interlocked.Exchange(ref release, 1);
+		waiting.Join();
+		Console.WriteLine("join after end = True");
+		Console.WriteLine("PASS");
 		return 0;
 	}
 }

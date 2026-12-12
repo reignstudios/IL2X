@@ -221,6 +221,9 @@ int il2x_emulation_wake_due_timers(void)
 
 		if (t->wait == IL2X_EMU_WAIT_JOIN || t->wait == IL2X_EMU_WAIT_SLEEP)
 		{
+			if (t->wait == IL2X_EMU_WAIT_JOIN
+				&& (t->join_finished == 0 || !*t->join_finished))
+				t->join_timer_expired = 1;
 			t->wait = IL2X_EMU_WAIT_NONE;
 			t->join_finished = 0;
 			t->deadline_ms = -1;
@@ -316,25 +319,56 @@ static int il2x_emulation_other_runnable(il2x_resumable_thread* self)
 	return 0;
 }
 
+/* After idle wakes timers, put non-waiting threads back on the ready queue. */
+static void il2x_emulation_requeue_runnable(void)
+{
+	il2x_resumable_thread* t;
+	for (t = il2x_emulation_all; t != 0; t = t->all_next)
+	{
+		if (!t->alive || t->top == 0) continue;
+		if (t->wait == IL2X_EMU_WAIT_JOIN || t->wait == IL2X_EMU_WAIT_SLEEP || t->wait == IL2X_EMU_WAIT_SYNC)
+			continue;
+		t->wait = IL2X_EMU_WAIT_NONE;
+		if (t->driver_depth > 0)
+		{
+			t->ready = 1;
+			continue;
+		}
+		if (!t->in_queue) il2x_emulation_enqueue(t);
+	}
+}
+
 int il2x_emulation_park_yield(void)
 {
 	il2x_resumable_thread* t = il2x_resumable_self;
-	int other;
 
 	if (t == 0) return 0;
-	other = il2x_emulation_other_runnable(t);
-	if (!other) return 0;
-
+	if (il2x_emulation_other_runnable(t))
+	{
+		/*
+		 * Leave the ready queue so the scheduler runs peers first, then re-enter
+		 * this thread at the end (cooperative yield).
+		 */
+		t->ready = 0;
+		t->wait = IL2X_EMU_WAIT_YIELD;
+		t->deadline_ms = -1;
+		il2x_emulation_enqueue(t);
+		il2x_emulation_blocked_sticky = 1;
+		return 1;
+	}
 	/*
-	 * Leave the ready queue so the scheduler runs peers first, then re-enter
-	 * this thread at the end (cooperative yield).
+	 * No peer is runnable, but a Join/Sleep deadline may be pending. Return to
+	 * the scheduler so idle can fire; do not enqueue (would spin the scheduler).
 	 */
-	t->ready = 0;
-	t->wait = IL2X_EMU_WAIT_YIELD;
-	t->deadline_ms = -1;
-	il2x_emulation_enqueue(t);
-	il2x_emulation_blocked_sticky = 1;
-	return 1;
+	if (il2x_emulation_any_timer_waiters())
+	{
+		t->ready = 0;
+		t->wait = IL2X_EMU_WAIT_YIELD;
+		t->deadline_ms = -1;
+		il2x_emulation_blocked_sticky = 1;
+		return 1;
+	}
+	return 0;
 }
 
 int il2x_emulation_park_sleep(il2x_i32 milliseconds)
@@ -394,17 +428,35 @@ void il2x_emulation_scheduler_run(void)
 
 	for (;;)
 	{
+		/*
+		 * Prefer returning to an outer invoke driver once it is runnable again
+		 * (timed Join/Sleep done, or a Join peer finished). Otherwise a Yield
+		 * spinner can keep the ready queue non-empty forever. Check before
+		 * dequeue so we do not orphan a ready worker.
+		 */
+		if (previous != 0 && previous->driver_depth > 0 && previous->ready)
+			break;
+
 		t = il2x_emulation_dequeue();
 		if (t == 0)
 		{
-			if (il2x_emulation_wake_due_timers() > 0) continue;
 			if (il2x_emulation_any_timer_waiters())
 			{
+				/* Prefer idle over Yield spinners so Join/Sleep deadlines fire. */
 				il2x_emulation_idle_until_deadline();
 				il2x_emulation_wake_due_timers();
-				continue;
+				il2x_emulation_requeue_runnable();
 			}
-			break;
+			else
+			{
+				/* No timers: promote Yield-parked workers so Join can finish. */
+				il2x_emulation_requeue_runnable();
+			}
+			if (previous != 0 && previous->driver_depth > 0 && previous->ready)
+				break;
+			if (il2x_emulation_ready_head == 0)
+				break;
+			continue;
 		}
 		if (t->driver_depth > 0)
 		{
@@ -453,9 +505,12 @@ int il2x_resumable_invoke(il2x_resumable_frame* frame)
 			{
 				il2x_emulation_idle_until_deadline();
 				il2x_emulation_wake_due_timers();
+				il2x_emulation_requeue_runnable();
 				il2x_emulation_scheduler_run();
 				continue;
 			}
+			/* Promote Yield-parked peers before declaring deadlock. */
+			il2x_emulation_requeue_runnable();
 			if (il2x_emulation_any_ready())
 			{
 				il2x_emulation_scheduler_run();

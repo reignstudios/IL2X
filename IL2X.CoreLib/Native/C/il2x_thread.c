@@ -233,8 +233,19 @@ void il2x_thread_finish(il2x_bool* finished, il2x_bool* background)
 
 il2x_bool il2x_thread_join(il2x_bool* finished, il2x_i32 timeoutMilliseconds)
 {
+	il2x_resumable_thread* t;
+
 	if (*finished) return 1;
 	if (timeoutMilliseconds == 0) return 0;
+
+	t = il2x_resumable_current();
+	/* Timed Join: deadline wake sets join_timer_expired so we do not re-park. */
+	if (t != 0 && t->join_timer_expired)
+	{
+		t->join_timer_expired = 0;
+		return *finished;
+	}
+
 	/* Park; emit re-enters this call after the scheduler wakes the waiter. */
 	if (il2x_emulation_park_join(finished, timeoutMilliseconds))
 		return 0;

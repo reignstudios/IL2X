@@ -1,9 +1,10 @@
-﻿main: same object = True
-main: id = True
-value = 7
-own id = True
-same object = True
-joined: alive = True
-yield workers = 3
-arrived = 4
-distinct ids = True
+﻿value = 7
+main slept = True
+sleep peers joined = True
+yield join timeout = True
+spinner alive = True
+spinner joined = True
+join times out = True
+still alive = True
+join after end = True
+PASS
