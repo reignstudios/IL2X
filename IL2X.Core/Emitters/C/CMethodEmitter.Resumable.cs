@@ -9,6 +9,8 @@ namespace IL2X.Core.Emitters.C;
 /// Resumable method ABI under <see cref="CTargetDescription.ThreadEmulationEmit"/>:
 /// locals live in a heap frame; managed calls use push/call/pop with a resume pc.
 /// Intra-method control flow keeps C gotos (valid within one C invocation).
+/// Try/catch setjmp state also lives in the heap frame and is re-armed on every C entry;
+/// longjmp is only valid within that same C invocation (see <see cref="EmitResumableExceptionRearm"/>).
 /// </summary>
 internal sealed partial class CMethodEmitter
 {
@@ -153,6 +155,12 @@ internal sealed partial class CMethodEmitter
 			output.Append('\t').Append(names.CType(root.Variable.Type)).Append(' ').Append(root.StorageName).Append(";\n");
 		}
 
+		// Exception frames + try bookkeeping: must outlive a park/return so the next C entry can re-arm setjmp.
+		foreach (var region in requestedStubs)
+			output.Append("\til2x_u8 ").Append(TryActiveFieldName(region)).Append(";\n");
+		foreach (var (type, name) in frameExceptionFields)
+			output.Append('\t').Append(type).Append(' ').Append(name).Append(";\n");
+
 		output.Append("} ").Append(frameType).Append(";\n\n");
 	}
 
@@ -208,7 +216,70 @@ internal sealed partial class CMethodEmitter
 			output.Append("\tcase ").Append((i + 1).ToString(CultureInfo.InvariantCulture)).Append(": goto ")
 				.Append(resumeLabels[i]).Append(";\n");
 		}
-		output.Append("\tdefault: return IL2X_RESUMABLE_EXCEPTION;\n\t}\n");
+		output.Append("\tdefault:\n");
+		EmitResumableExceptionDetach(output, indent: "\t\t");
+		output.Append("\t\treturn IL2X_RESUMABLE_EXCEPTION;\n\t}\n");
+	}
+
+	/// <summary>
+	/// Re-arm every active try setjmp before pc dispatch. Outer regions first so the TLS chain is
+	/// outermost→innermost. A longjmp from <c>il2x_throw</c> is only valid until this C function returns;
+	/// when a managed call parks we detach the chain and re-arm on the next entry (same shape as
+	/// <c>Tests_Hosted/_fiber_exp/resumable_try.c</c>).
+	/// </summary>
+	private void EmitResumableExceptionRearm(StringBuilder output)
+	{
+		// Only regions that received a try_N stub (and thus an unwind label).
+		if (requestedStubs.Count == 0) return;
+
+		var regions = requestedStubs.OrderBy(RegionDepth).ToList();
+		output.Append("\t/* Re-arm active try frames; longjmp only valid within this C invocation. */\n");
+		foreach (var region in regions)
+		{
+			string frame = FrameVariable(region);
+			output.Append("\tif (").Append(TryActiveAccess(region)).Append(")\n\t{\n");
+			if (tryLocals.Count != 0)
+			{
+				output.Append("\t\t").Append(frame).Append(".locals = (void*)&").Append(FramePointer)
+					.Append("->").Append(TryLocals).Append(";\n");
+			}
+			output.Append("\t\tIL2X_EXCEPTION_FRAME_PUSH(").Append(frame).Append(");\n");
+			output.Append("\t\tif (setjmp(").Append(frame).Append(".context) != 0) goto ")
+				.Append(RegionUnwindLabel(region)).Append(";\n");
+			output.Append("\t}\n");
+		}
+	}
+
+	/// <summary>
+	/// Unlink this method's exception frames from the TLS chain before leaving this C invocation.
+	/// Active flags stay set so the next entry re-arms; longjmp into a returned frame is undefined.
+	/// </summary>
+	private void EmitResumableExceptionDetach(StringBuilder code, string indent = "\t")
+	{
+		var frames = frameExceptionFields.Where(field => field.Type == "il2x_exception_frame").Select(field => field.Name).ToList();
+		if (frames.Count == 0) return;
+
+		code.Append(indent).Append("{\n");
+		code.Append(indent).Append("\til2x_exception_frame* il2x_ex_top = il2x_exception_frame_top;\n");
+		code.Append(indent).Append("\twhile (il2x_ex_top != 0 && (");
+		for (int i = 0; i != frames.Count; ++i)
+		{
+			if (i != 0) code.Append(" || ");
+			code.Append("il2x_ex_top == &").Append(FramePointer).Append("->").Append(frames[i]);
+		}
+		code.Append("))\n");
+		code.Append(indent).Append("\t{\n");
+		code.Append(indent).Append("\t\til2x_exception_frame_top = il2x_ex_top->previous;\n");
+		code.Append(indent).Append("\t\til2x_ex_top = il2x_exception_frame_top;\n");
+		code.Append(indent).Append("\t}\n");
+		code.Append(indent).Append("}\n");
+	}
+
+	private static int RegionDepth(IRProtectedRegion region)
+	{
+		int depth = 0;
+		for (var current = region.Parent; current != null; current = current.Parent) depth++;
+		return depth;
 	}
 
 	private int AllocResume()
@@ -270,6 +341,8 @@ internal sealed partial class CMethodEmitter
 		code.Append('\t').Append(ResumableStatusLocal)
 			.Append(" = il2x_resumable_current()->top->fn(il2x_resumable_current()->top);\n");
 		code.Append("\tif (").Append(ResumableStatusLocal).Append(")\n\t{\n");
+		// Leave TLS exception chain before returning from this C invocation; active tries re-arm next entry.
+		EmitResumableExceptionDetach(code, indent: "\t\t");
 		EmitGcRetainReset(code);
 		EmitGcFramePop(code);
 		code.Append("\t\treturn ").Append(ResumableStatusLocal).Append(";\n\t}\n");
@@ -393,6 +466,7 @@ internal sealed partial class CMethodEmitter
 	{
 		if (value == null)
 		{
+			EmitResumableExceptionDetach(code);
 			EmitGcRetainReset(code);
 			EmitGcFramePop(code);
 			Line(code, "return IL2X_RESUMABLE_OK");
@@ -403,6 +477,7 @@ internal sealed partial class CMethodEmitter
 		if (portableGcShadow && method.ReturnType.IsObjectReference)
 		{
 			Line(code, "il2x_gc_ret = " + Strip(As(value, method.ReturnType)));
+			EmitResumableExceptionDetach(code);
 			EmitGcRetainReset(code);
 			Line(code, "il2x_gc_retain((void*)il2x_gc_ret)");
 			EmitGcFramePop(code);
@@ -412,6 +487,7 @@ internal sealed partial class CMethodEmitter
 		else if (portableGcShadow && method.ReturnType.Kind == ResolvedTypeKind.Struct && method.ReturnType.ContainsReferences)
 		{
 			Line(code, "il2x_gc_ret_st = " + Strip(As(value, method.ReturnType)));
+			EmitResumableExceptionDetach(code);
 			EmitGcRetainReset(code);
 			EmitGcRetainStructLeaves(code, method.ReturnType, "il2x_gc_ret_st");
 			EmitGcFramePop(code);
@@ -421,6 +497,7 @@ internal sealed partial class CMethodEmitter
 		else if (portableGcShadow && method.ReturnType.Kind != ResolvedTypeKind.Void)
 		{
 			Line(code, "il2x_gc_ret_val = " + Strip(As(value, method.ReturnType)));
+			EmitResumableExceptionDetach(code);
 			EmitGcRetainReset(code);
 			EmitGcFramePop(code);
 			Line(code, dest + " = il2x_gc_ret_val");
@@ -428,6 +505,7 @@ internal sealed partial class CMethodEmitter
 		}
 		else
 		{
+			EmitResumableExceptionDetach(code);
 			EmitGcRetainReset(code);
 			EmitGcFramePop(code);
 			Line(code, dest + " = " + Strip(As(value, method.ReturnType)));

@@ -19,6 +19,9 @@ namespace IL2X.Core.Emitters.C;
 ///    parameters of such a method live in one per-method struct (il2x_tl) instead, whose address every
 ///    exception frame of the method holds: escaped memory stays current across calls and setjmp without
 ///    volatile struct copies, which PNaCl and Emscripten reject and which lose the qualifier when passed by ref.
+///  - under ThreadEmulationEmit, exception frames and try bookkeeping live in the resumable heap frame;
+///    setjmp is re-armed on every C entry before resumable code, and longjmp is only valid within that
+///    C invocation (after a park/return the next entry re-arms).
 /// </summary>
 internal sealed partial class CMethodEmitter
 {
@@ -38,6 +41,9 @@ internal sealed partial class CMethodEmitter
 	private readonly HashSet<IRBlock> referencedBlocks = [];
 	private readonly List<string> exceptionVariables = [];
 	private readonly HashSet<string> declaredExceptionVariables = [];
+	/// <summary>Exception frame / bookkeeping fields stored in the resumable heap frame (type, member name).</summary>
+	private readonly List<(string Type, string Name)> frameExceptionFields = [];
+	private readonly HashSet<string> declaredFrameExceptionFields = [];
 	private readonly Dictionary<IRProtectedRegion, List<StringBuilder>> continuations = [];
 	private readonly Dictionary<IRLeave, LeavePlan> leavePlans = [];
 	private readonly HashSet<IRProtectedRegion> requestedStubs = [];
@@ -163,6 +169,9 @@ internal sealed partial class CMethodEmitter
 		EmitGcFramePush(output);
 		if (resumable)
 		{
+			// Re-arm active try setjmps before any resumable code (including pc dispatch). longjmp is only
+			// valid within this C invocation; a park/return leaves the jmp_buf and the next entry re-arms.
+			EmitResumableExceptionRearm(output);
 			EmitResumableDispatch(output);
 			// Locals/params zeroing and param root publish only on first entry (pc == 0); resume gotos skip this.
 			output.Append(zeroing);
@@ -1037,25 +1046,63 @@ internal sealed partial class CMethodEmitter
 		return name;
 	}
 
-	private string FrameVariable(IRProtectedRegion region) => ExceptionVariable("il2x_exception_frame", "frame" + Number(region.Id));
+	/// <summary>Heap-frame member for resumable try state; address stays valid across park/resume.</summary>
+	private string ResumableExceptionField(string type, string name)
+	{
+		if (declaredFrameExceptionFields.Add(name)) frameExceptionFields.Add((type, name));
+		return FramePointer + "->" + name;
+	}
+
+	private string FrameVariable(IRProtectedRegion region)
+	{
+		string name = "frame" + Number(region.Id);
+		return resumable ? ResumableExceptionField("il2x_exception_frame", name) : ExceptionVariable("il2x_exception_frame", name);
+	}
+
 	// The exception bookkeeping of handlers is volatile like the locals: a nested region can longjmp back into
-	// code that reads it, and try/catch on C always takes the safe form over the fast one.
-	private string PendingVariable(IRProtectedRegion region) => ExceptionVariable("il2x_object* volatile", "pending" + Number(region.Id));
-	private string ContinuationVariable(IRProtectedRegion region) => ExceptionVariable("int volatile", "continuation" + Number(region.Id));
+	// code that reads it, and try/catch on C always takes the safe form over the fast one. Under resumable emit
+	// the same fields live in the heap frame (escaped) so they survive park/resume without volatile.
+	private string PendingVariable(IRProtectedRegion region)
+	{
+		string name = "pending" + Number(region.Id);
+		return resumable
+			? ResumableExceptionField("il2x_object*", name)
+			: ExceptionVariable("il2x_object* volatile", name);
+	}
+
+	private string ContinuationVariable(IRProtectedRegion region)
+	{
+		string name = "continuation" + Number(region.Id);
+		return resumable
+			? ResumableExceptionField("int", name)
+			: ExceptionVariable("int volatile", name);
+	}
 
 	private string CaughtVariable(IRHandler handler)
 	{
-		return ExceptionVariable("il2x_object* volatile", "caught" + Number(handler.Region.Id) + "_" + Number(handler.Region.Handlers.IndexOf(handler)));
+		string name = "caught" + Number(handler.Region.Id) + "_" + Number(handler.Region.Handlers.IndexOf(handler));
+		return resumable
+			? ResumableExceptionField("il2x_object*", name)
+			: ExceptionVariable("il2x_object* volatile", name);
 	}
 
 	/// <summary>Jump to the first block of a handler; the handler runs in the context its region is nested in.</summary>
 	private string HandlerLabel(IRHandler handler) => Label(FindTarget(handler.Region.TryEntry, handler.Entry));
 
 	private string HandlerNumber(IRHandler handler) => Number(handler.Region.Id) + "_" + Number(handler.Region.Handlers.IndexOf(handler));
-	private string FilterFrameVariable(IRHandler handler) => ExceptionVariable("il2x_exception_frame", "filterframe" + HandlerNumber(handler));
+
+	private string FilterFrameVariable(IRHandler handler)
+	{
+		string name = "filterframe" + HandlerNumber(handler);
+		return resumable ? ResumableExceptionField("il2x_exception_frame", name) : ExceptionVariable("il2x_exception_frame", name);
+	}
 
 	/// <summary>Where the search for a handler goes on when a filter has turned the exception down.</summary>
 	private string FilterEndLabel(IRHandler handler) => "nofilter_" + HandlerNumber(handler);
+
+	private string TryActiveFieldName(IRProtectedRegion region) => "il2x_try_active_" + Number(region.Id);
+	private string TryActiveAccess(IRProtectedRegion region) => FramePointer + "->" + TryActiveFieldName(region);
+	private string RegionUnwindLabel(IRProtectedRegion region) => "try_" + Number(region.Id) + "_unwind";
 
 	private void PlanLeaves()
 	{
@@ -1083,6 +1130,7 @@ internal sealed partial class CMethodEmitter
 			{
 				current ??= first = new StringBuilder();
 				Line(current, "IL2X_EXCEPTION_FRAME_POP(" + FrameVariable(region) + ")");
+				if (resumable) Line(current, TryActiveAccess(region) + " = 0");
 
 				if (region.Kind == IRRegionKind.Finally)
 				{
@@ -1138,6 +1186,8 @@ internal sealed partial class CMethodEmitter
 	/// <summary>
 	/// Code that enters a protected region: it pushes the frame and marks the point exceptions unwind to.
 	/// When an exception arrives the frame has already been popped; the code after setjmp picks the handler.
+	/// Under resumable emit the frame lives in the heap method frame and <c>il2x_try_active_*</c> marks it for
+	/// re-arm on the next C entry; longjmp remains valid only until this C invocation returns.
 	/// </summary>
 	private void EmitRegionEntry(StringBuilder code, IRProtectedRegion region)
 	{
@@ -1149,9 +1199,19 @@ internal sealed partial class CMethodEmitter
 		string start = Label(new JumpTarget(region.TryEntry, inner));
 
 		code.Append("try_").Append(Number(region.Id)).Append(":\n");
+		if (resumable) Line(code, TryActiveAccess(region) + " = 1");
 		EmitTryLocalsEscape(code, frame);
 		Line(code, "IL2X_EXCEPTION_FRAME_PUSH(" + frame + ")");
 		Line(code, "if (setjmp(" + frame + ".context) == 0) goto " + start);
+		// Shared with EmitResumableExceptionRearm: throw/longjmp lands here (frame already popped by il2x_throw).
+		if (resumable)
+		{
+			code.Append(RegionUnwindLabel(region)).Append(":\n");
+			Line(code, TryActiveAccess(region) + " = 0");
+			// A throw from a nested resumable callee longjmps here without returning; pop those heap frames
+			// so top is this method again before the handler runs (or resumes after a later park).
+			code.Append("\twhile (il2x_resumable_current()->top != bf) il2x_resumable_pop();\n");
+		}
 
 		if (region.Kind == IRRegionKind.Catch)
 		{
