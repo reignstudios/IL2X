@@ -152,6 +152,9 @@ internal sealed class CNames
 	public string StaticInitFlag(ResolvedType type) => Type(type) + "__cctor_ran";
 	public string StaticInitFunction(ResolvedType type) => Type(type) + "__cctor_run";
 
+	/// <summary>C-ABI wrapper that pushes a resumable frame (native→managed / managed calli).</summary>
+	public string ManagedEntryStub(ResolvedMethod method) => Method(method) + "__entry";
+
 	// ---- members ----
 
 	public string Method(ResolvedMethod method)

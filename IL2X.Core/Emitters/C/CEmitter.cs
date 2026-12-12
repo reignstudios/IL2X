@@ -42,6 +42,23 @@ public sealed class CEmitter : IEmitter
 			&& (canStartThreads || target.ThreadEmulationEmit))
 			target.ThreadEmulation = true;
 
+		// Native / calli → managed: C-ABI stubs that push resumable frames (Thread.Run, reflection invokers).
+		if (state.ResumableEmit)
+		{
+			foreach (var method in context.Program.Methods)
+			{
+				if (method.DescriptionInvoker is { } invoker && state.UsesResumableAbi(invoker))
+					invoker.NeedsManagedEntryStub = true;
+				if (method.DescriptionDetails is { } details && state.UsesResumableAbi(details))
+					details.NeedsManagedEntryStub = true;
+				if (state.UsesResumableAbi(method)
+					&& method.Name == "Run"
+					&& method.IsStatic
+					&& method.DeclaringType.FullName == "System.Threading.Thread")
+					method.NeedsManagedEntryStub = true;
+			}
+		}
+
 		var result = new EmitResult { TargetName = target.TargetName, Simd = context.Simd, OutputDirectory = context.OutputDirectory };
 
 		// ---- generate ----
@@ -405,12 +422,16 @@ public sealed class CEmitter : IEmitter
 			var returnType = method.ReturnType;
 
 			if (count != 0) rows.Append(",\n");
+			string invokerFn = invoker.NeedsManagedEntryStub ? names.ManagedEntryStub(invoker) : names.Method(invoker);
+			string detailsFn = details == null ? "0"
+				: "(il2x_fnptr)" + (details.NeedsManagedEntryStub ? names.ManagedEntryStub(details) : names.Method(details));
 			rows.Append("\t{ (il2x_fnptr)").Append(function).Append(", ").Append(withNames ? CEmitState.StringLiteral(method.Name) : "0").Append(", &")
 				.Append(names.TypeInfo(method.DeclaringType)).Append(", ")
 				.Append(returnType.RequiresRuntimeType ? "&" + names.TypeInfo(returnType) : "0").Append(", ")
 				.Append(flags.Count == 0 ? "0" : string.Join(" | ", flags)).Append(", ").Append(parameterCount.ToString(invariant)).Append(", ")
-				.Append(parameterTypes).Append(", ").Append(parameterNames).Append(", ").Append(parameterFlags).Append(", (il2x_fnptr)").Append(names.Method(invoker)).Append(", ")
-				.Append(details != null ? "(il2x_fnptr)" + names.Method(details) : "0").Append(" }");
+				.Append(parameterTypes).Append(", ").Append(parameterNames).Append(", ").Append(parameterFlags)
+				.Append(", (il2x_fnptr)").Append(invokerFn).Append(", ")
+				.Append(detailsFn).Append(" }");
 			++count;
 		}
 		names.Uses = null;
@@ -574,14 +595,16 @@ public sealed class CEmitter : IEmitter
 					.Append(", ").Append(state.FrameBytesName(createArgs)).Append(");\n");
 				code.Append("\t\targs_frame->p0 = (il2x_i32)argc;\n");
 				code.Append("\t\targs_frame->p1 = (il2x_u8**)argv;\n");
-				code.Append("\t\t(void)args_frame->base.fn(&args_frame->base);\n");
+				code.Append("\t\tif (args_frame->base.fn(&args_frame->base) == IL2X_RESUMABLE_EXCEPTION)\n");
+				code.Append("\t\t{\n\t\t\til2x_resumable_pop();\n\t\t\til2x_throw(il2x_exception_current);\n\t\t}\n");
 				code.Append("\t\targv_managed = args_frame->il2x_ret;\n");
 				code.Append("\t\til2x_resumable_pop();\n");
 				code.Append("\t\tentry_frame = (").Append(state.CallFrameTypeName(entryPoint))
 					.Append("*)il2x_resumable_push((il2x_resumable_fn)").Append(names.Method(entryPoint))
 					.Append(", ").Append(state.FrameBytesName(entryPoint)).Append(");\n");
 				code.Append("\t\tentry_frame->p0 = argv_managed;\n");
-				code.Append("\t\t(void)entry_frame->base.fn(&entry_frame->base);\n");
+				code.Append("\t\tif (entry_frame->base.fn(&entry_frame->base) == IL2X_RESUMABLE_EXCEPTION)\n");
+				code.Append("\t\t{\n\t\t\til2x_resumable_pop();\n\t\t\til2x_throw(il2x_exception_current);\n\t\t}\n");
 				if (returnsValue) code.Append("\t\tresult = entry_frame->il2x_ret;\n");
 				code.Append("\t\til2x_resumable_pop();\n\t}\n");
 			}
@@ -595,14 +618,17 @@ public sealed class CEmitter : IEmitter
 					code.Append("\t\tentry_frame = (").Append(state.CallFrameTypeName(entryPoint))
 						.Append("*)il2x_resumable_push((il2x_resumable_fn)").Append(names.Method(entryPoint))
 						.Append(", ").Append(state.FrameBytesName(entryPoint)).Append(");\n");
-					code.Append("\t\t(void)entry_frame->base.fn(&entry_frame->base);\n");
+					code.Append("\t\tif (entry_frame->base.fn(&entry_frame->base) == IL2X_RESUMABLE_EXCEPTION)\n");
+					code.Append("\t\t{\n\t\t\til2x_resumable_pop();\n\t\t\til2x_throw(il2x_exception_current);\n\t\t}\n");
 					code.Append("\t\tresult = entry_frame->il2x_ret;\n");
 					code.Append("\t\til2x_resumable_pop();\n\t}\n");
 				}
 				else
 				{
-					code.Append("\til2x_resumable_run((il2x_resumable_fn)").Append(names.Method(entryPoint))
-						.Append(", ").Append(state.FrameBytesName(entryPoint)).Append(");\n");
+					code.Append("\tif (il2x_resumable_run((il2x_resumable_fn)").Append(names.Method(entryPoint))
+						.Append(", ").Append(state.FrameBytesName(entryPoint))
+						.Append(") == IL2X_RESUMABLE_EXCEPTION)\n");
+					code.Append("\t\til2x_throw(il2x_exception_current);\n");
 				}
 			}
 		}

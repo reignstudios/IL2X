@@ -1420,7 +1420,12 @@ internal sealed partial class CMethodEmitter
 				return "((" + names.CType(allocation.Type) + ")il2x_new_object(&" + names.TypeInfo(allocation.Type) + "))";
 
 			case IRFunctionPointer function:
-				return "((il2x_fnptr)" + (function.Unboxing ? names.UnboxThunk(function.Method) : FunctionName(function.Method)) + ")";
+			{
+				string target = function.Unboxing ? names.UnboxThunk(function.Method)
+					: function.Method.NeedsManagedEntryStub ? names.ManagedEntryStub(function.Method)
+					: FunctionName(function.Method);
+				return "((il2x_fnptr)" + target + ")";
+			}
 
 			case IRVirtualFunctionPointer function:
 			{

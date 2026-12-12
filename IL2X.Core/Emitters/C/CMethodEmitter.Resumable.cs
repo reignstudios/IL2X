@@ -352,9 +352,12 @@ internal sealed partial class CMethodEmitter
 
 		if (target.ReturnType.Kind != ResolvedTypeKind.Void && resultUsed)
 		{
+			// Do not use sizeof(il2x_resumable_frame) as the ret offset: C may pad before
+			// an 8-byte ret (asm.js i64). Named callframe or a {base; ret} view is safe.
 			string retAccess = namedCallFrame != null
 				? "((" + namedCallFrame + "*)il2x_resumable_current()->top)->" + ResumableReturnSlot
-				: "*((" + names.CType(target.ReturnType) + "*)((char*)il2x_resumable_current()->top + sizeof(il2x_resumable_frame)))";
+				: "((struct { il2x_resumable_frame base; " + names.CType(target.ReturnType) + " " + ResumableReturnSlot
+					+ "; } *)il2x_resumable_current()->top)->" + ResumableReturnSlot;
 			string castRet = CastFrameReturn(retAccess, target.ReturnType, resultTarget?.Type ?? target.ReturnType);
 			if (resultTarget != null)
 			{

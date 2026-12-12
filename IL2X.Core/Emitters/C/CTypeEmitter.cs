@@ -84,6 +84,8 @@ internal sealed class CTypeEmitter
 					declarations.Append("extern const size_t ").Append(state.FrameBytesName(method)).Append(";\n");
 				}
 				declarations.Append(state.Prototype(method)).Append(";\n");
+				if (method.NeedsManagedEntryStub)
+					declarations.Append(state.ManagedEntryStubPrototype(method)).Append(";\n");
 
 				// the entry a delegate calls an instance method of the value type through
 				if (method.NeedsUnboxingEntry)
@@ -230,6 +232,11 @@ internal sealed class CTypeEmitter
 			}
 			Separate(code);
 			code.Append(function);
+			if (method.NeedsManagedEntryStub)
+			{
+				Separate(code);
+				EmitManagedEntryStub(method, code);
+			}
 		}
 
 		foreach (var method in dispatchers)
@@ -251,6 +258,34 @@ internal sealed class CTypeEmitter
 	}
 
 	public static string Comment(string text) => text.Replace("*/", "* /");
+
+	/// <summary>
+	/// C-ABI wrapper: push a resumable frame, copy ordinary args, run to completion, return the value.
+	/// Used when native code or managed calli must enter a resumable method (Thread.Run, reflection invokers).
+	/// </summary>
+	private void EmitManagedEntryStub(ResolvedMethod method, StringBuilder output)
+	{
+		string callframe = state.CallFrameTypeName(method);
+		bool returnsValue = method.ReturnType.Kind != ResolvedTypeKind.Void;
+
+		output.Append("/* native/calli → resumable entry for ").Append(Comment(method.FullName)).Append(" */\n");
+		output.Append(state.ManagedEntryStubPrototype(method)).Append("\n{\n");
+		output.Append('\t').Append(callframe).Append("* entry_frame;\n");
+		if (returnsValue) output.Append('\t').Append(names.CType(method.ReturnType)).Append(" result;\n");
+		output.Append("\til2x_resumable_init();\n");
+		output.Append("\tentry_frame = (").Append(callframe).Append("*)il2x_resumable_push((il2x_resumable_fn)")
+			.Append(names.Method(method)).Append(", ").Append(state.FrameBytesName(method)).Append(");\n");
+		if (!method.IsStatic)
+			output.Append("\tentry_frame->self = self;\n");
+		for (int i = 0; i != method.ParameterTypes.Count; ++i)
+			output.Append("\tentry_frame->p").Append(i).Append(" = p").Append(i).Append(";\n");
+		output.Append("\tif (entry_frame->base.fn(&entry_frame->base) == IL2X_RESUMABLE_EXCEPTION)\n");
+		output.Append("\t{\n\t\til2x_resumable_pop();\n\t\til2x_throw(il2x_exception_current);\n\t}\n");
+		if (returnsValue) output.Append("\tresult = entry_frame->il2x_ret;\n");
+		output.Append("\til2x_resumable_pop();\n");
+		if (returnsValue) output.Append("\treturn result;\n");
+		output.Append("}\n");
+	}
 
 	// ---- struct ----
 
@@ -806,9 +841,10 @@ internal sealed class CTypeEmitter
 		output.Append("\tif (r) return r;\n");
 		if (returnsValue)
 		{
-			// Return slot layout matches every implementation's callframe prefix after base.
-			output.Append("\tf->il2x_ret = *((").Append(names.CType(declaration.ReturnType))
-				.Append("*)((char*)il2x_resumable_current()->top + sizeof(il2x_resumable_frame)));\n");
+			// {base; ret} view — sizeof(base) is wrong when C pads before an 8-byte ret (asm.js i64).
+			output.Append("\tf->il2x_ret = ((struct { il2x_resumable_frame base; ")
+				.Append(names.CType(declaration.ReturnType))
+				.Append(" il2x_ret; } *)il2x_resumable_current()->top)->il2x_ret;\n");
 		}
 		output.Append("\til2x_resumable_pop();\n\treturn IL2X_RESUMABLE_OK;\n}\n");
 	}
@@ -1077,8 +1113,9 @@ internal sealed class CTypeEmitter
 		output.Append("\t\tif (r) return r;\n");
 		if (returnsValue)
 		{
-			output.Append("\t\tf->il2x_ret = *((").Append(returnType)
-				.Append("*)((char*)il2x_resumable_current()->top + sizeof(il2x_resumable_frame)));\n");
+			// Match callee callframe prefix; sizeof(base) skips padding before i64/etc.
+			output.Append("\t\tf->il2x_ret = ((struct { il2x_resumable_frame base; ").Append(returnType)
+				.Append(" il2x_ret; } *)il2x_resumable_current()->top)->il2x_ret;\n");
 		}
 		output.Append("\t\til2x_resumable_pop();\n\t}\n");
 		output.Append("\treturn IL2X_RESUMABLE_OK;\n}\n");

@@ -190,7 +190,12 @@ internal sealed class CEmitState
 	public string ParameterTypes(ResolvedMethod method, string? receiverType = null)
 	{
 		if (UsesResumableAbi(method)) return "il2x_resumable_frame*";
+		return OrdinaryParameterTypes(method, receiverType);
+	}
 
+	/// <summary>Ordinary C parameter list (ignores resumable ABI) for managed-entry stubs and non-resumable callers.</summary>
+	public string OrdinaryParameterTypes(ResolvedMethod method, string? receiverType = null)
+	{
 		var builder = new StringBuilder();
 		if (!method.IsStatic) builder.Append(receiverType ?? Names.CType(method.ThisType!));
 		foreach (var parameter in method.ParameterTypes)
@@ -199,6 +204,30 @@ internal sealed class CEmitState
 			builder.Append(Names.CType(parameter));
 		}
 		return builder.Length == 0 ? "void" : builder.ToString();
+	}
+
+	/// <summary>C-ABI prototype of a <see cref="ResolvedMethod.NeedsManagedEntryStub"/> wrapper.</summary>
+	public string ManagedEntryStubPrototype(ResolvedMethod method)
+	{
+		string parameters = OrdinaryParameterTypes(method);
+		var builder = new StringBuilder();
+		builder.Append(Names.CType(method.ReturnType)).Append(' ').Append(Names.ManagedEntryStub(method)).Append('(');
+		if (!method.IsStatic)
+		{
+			builder.Append(Names.CType(method.ThisType!)).Append(" self");
+			for (int i = 0; i != method.ParameterTypes.Count; ++i)
+				builder.Append(", ").Append(Names.CType(method.ParameterTypes[i])).Append(" p").Append(i.ToString(CultureInfo.InvariantCulture));
+		}
+		else
+		{
+			for (int i = 0; i != method.ParameterTypes.Count; ++i)
+			{
+				if (i != 0) builder.Append(", ");
+				builder.Append(Names.CType(method.ParameterTypes[i])).Append(" p").Append(i.ToString(CultureInfo.InvariantCulture));
+			}
+			if (method.ParameterTypes.Count == 0) builder.Append("void");
+		}
+		return builder.Append(')').ToString();
 	}
 
 	/// <summary>Parameters of the function that dispatches a generic virtual method: the receiver as an object, then the declared parameters.</summary>

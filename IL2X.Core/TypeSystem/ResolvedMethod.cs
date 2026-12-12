@@ -169,6 +169,12 @@ public sealed class ResolvedMethod
 	public bool NeedsUnboxingEntry { get; internal set; }
 
 	/// <summary>
+	/// Under resumable emit: native or calli sites need a C-ABI wrapper that pushes a resumable frame
+	/// (Thread.Run for il2x_thread_start, MethodDescription invokers for DynamicInvoke).
+	/// </summary>
+	public bool NeedsManagedEntryStub { get; internal set; }
+
+	/// <summary>
 	/// Set by the program analysis for a method a delegate is made of, in a program that asks delegates for
 	/// their methods (System.Delegate.Method): emitters write the name and the parameters of the method.
 	/// </summary>
