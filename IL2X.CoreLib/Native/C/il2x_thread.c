@@ -136,6 +136,9 @@ static il2x_bool il2x_thread_create(il2x_thread_start_info* info, il2x_i32 stack
 	 * pthread_create fail under sel_ldr (OutOfMemoryException in managed Thread.Start).
 	 */
 	else size = 0;
+#elif defined(__EMSCRIPTEN__) && !defined(__EMSCRIPTEN_PTHREADS__)
+	/* asm.js / single-threaded Wasm: no pthread_attr_getstacksize in the link. */
+	else size = IL2X_THREAD_MIN_DEFAULT_STACK;
 #else
 	else if (pthread_attr_getstacksize(&attributes, &size) != 0 || size >= IL2X_THREAD_MIN_DEFAULT_STACK) size = 0;
 	else size = IL2X_THREAD_MIN_DEFAULT_STACK;

@@ -152,6 +152,7 @@ Each test is a console project under the tests directory. Project metadata can s
 | `--llvm-jit` | flag | off | Clang runs tests via LLVM JIT (`clang-jit`); packages omit a shipped LLVM library. |
 | `--no-build-tests` | flag | off | Do not rebuild test programs with `dotnet` first. |
 | `--timeout` | seconds | `60` | Time limit for one test run. |
+| `--host` | `node`, `firefox` | `node` | Where **asm.js** programs run (`--compiler asmjs` alone). `firefox` is headless; set `IL2X_FIREFOX` to `firefox.exe` when needed. |
 | `--3rdparty` | directory | found automatically | Native third-party libraries. |
 | `--remove-bounds-checks`, `--remove-null-checks`, `--no-stack-nulling`, `--no-inline`, `--no-optimize` | flags | off | Same IL pipeline options as publish. |
 | `-v`, `--verbose` | flag | off | Print compiler warnings and full failed-build output. |
@@ -169,10 +170,12 @@ Desktop compilers (`msvc`, `clang`, `gcc`) are discovered from PATH / Visual Stu
 
 | Variable | Used for | Meaning |
 |----------|----------|---------|
-| `EMSDK` | `wasm`, `asmjs` | Activated Emscripten SDK root. |
-| `IL2X_EMSDK` | `wasm`, `asmjs` | Alternate Emscripten root (same role as `EMSDK`). |
+| `EMSDK` | `wasm` | Activated upstream Emscripten SDK root. |
+| `IL2X_EMSDK` | `wasm` | Alternate upstream Emscripten root (same role as `EMSDK`). |
+| `IL2X_ASMJS_EMSDK` | `asmjs` | Fastcomp Emscripten SDK root that emits true asm.js (`"use asm"`); default search includes `E:\SDK\asm.js\emsdk`. |
 | `EM_CONFIG` | `wasm`, `asmjs` | If already set (e.g. by `emsdk_env`), the toolchain inherits it and does not rewrite EMSDK env. |
-| `EMSDK_NODE` | `wasm`, `asmjs` | Node binary for running Emscripten output. |
+| `EMSDK_NODE` | `wasm`, `asmjs` | Node binary for running Emscripten output (asm.js prefers the Node next to its fastcomp SDK). |
+| `IL2X_FIREFOX` | `asmjs` (`--host firefox`) | Path to `firefox.exe` for headless asm.js runs. |
 | `NACL_SDK_ROOT` | `pnacl`, `nacl` | Pepper SDK root (`…/pepper_63`). |
 | `IL2X_NACL_SDK` | `pnacl`, `nacl` | Alternate Pepper SDK root. |
 | `IL2X_NACL_SEL_LDR` | `nacl` | Override path to `sel_ldr` (needed when the SDK’s tool is not a Windows PE). |
@@ -181,11 +184,19 @@ Desktop compilers (`msvc`, `clang`, `gcc`) are discovered from PATH / Visual Stu
 | `IL2X_WASM_BROWSER` | `wasm` | Truthy: prefer browser/`emrun` paths where applicable. |
 | `IL2X_WASM_BROWSER_SMOKE` | `wasm` | Optional browser smoke helper path. |
 
+### asm.js
+
+- Built with the **fastcomp** Emscripten SDK (`1.40.1-fastcomp`), not the upstream WASM backend. A growable heap becomes "almost asm", so the heap is fixed at 256 MiB and there are **no pthreads**.
+- OS-thread tests are skipped (`unsupported on asm.js: built without pthreads`); `SyncWithoutThreads` still runs. WASM remains the hosted target for pthread suites.
+- Default host is Node; `--host firefox` runs the same artifact headless in Firefox.
+- Link uses `-sEMULATED_FUNCTION_POINTERS=1 -sALIASING_FUNCTION_POINTERS=0` so `MethodNative.Find` can compare function pointers across asm.js signature tables (`Delegate.Method`).
+- `--js-opts 0` avoids a fastcomp optimizer abort on large modules; `--embed-file` (not `--preload-file`) ships side files for Node.
+
 ### PNaCl limitations
 
 - **Python 2.7:** the SDK's `pnacl-*.bat` drivers run `python` from PATH and need Python 2.7 (tested with 2.7.18). IL2X puts that interpreter first on the toolchain PATH (`IL2X_PYTHON27` or `C:\Python27`); Python 3 does not work.
 - **Atomics:** pnacl-clang 3.7 rejects the `__atomic` builtins (`cannot compile this atomic library call yet`), so `il2x_atomic.c` uses its `__sync` block on `__pnacl__`. Threads stay supported.
-- **Stress reports:** PNaCl ABI verification rejects `llvm.returnaddress`, so `--gc-stress` reports record no caller frame on PNaCl.
+- **Stress reports:** hosted targets skip `__builtin_return_address` / `llvm.returnaddress` (PNaCl ABI rejects it; asm.js fastcomp leaves it undefined), so `--gc-stress` reports record no caller frame on PNaCl / Emscripten.
 - **Translation:** IL2X translates the `.pexe` with `-arch x86-64` and runs it under the x86-64 `sel_ldr`. The x86-32, ARM and MIPS translations of the same `.pexe` are untested.
 
 ### WASM under Node

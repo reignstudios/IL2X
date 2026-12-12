@@ -565,8 +565,9 @@ static void il2x_gc_diag_capture_frames(void** frames, unsigned* count, unsigned
 #else
 	(void)skip;
 #endif
-#if defined(__pnacl__)
-	/* PNaCl ABI verification rejects llvm.returnaddress: no caller frame in stress reports. */
+#if defined(__pnacl__) || defined(__EMSCRIPTEN__)
+	/* Hosted: PNaCl ABI rejects llvm.returnaddress; asm.js fastcomp leaves it undefined at link.
+	 * Upstream WASM can resolve it, but stress reports do not need the caller frame on any hosted target. */
 #elif defined(IL2X_GNU_EXTENSIONS)
 	if (captured == 0 && max_frames != 0)
 	{
@@ -698,6 +699,23 @@ static void il2x_gc_stack_bounds(void** lo, void** hi)
 		*hi = addr;
 		*lo = (il2x_u8*)addr - size;
 	}
+#elif defined(__EMSCRIPTEN__)
+	{
+		/* Before __linux__: Emscripten defines __linux__ but has no pthread_getattr_np without -pthread. */
+		/* Linear-memory C stack; shadow-stack builds only reach this for the stress report. */
+		void* base = (void*)emscripten_stack_get_base();
+		if (base == 0) il2x_gc_stack_bounds_failed("emscripten_stack_get_base");
+		*hi = base;
+		*lo = (void*)emscripten_stack_get_end();
+	}
+#elif defined(__native_client__)
+	{
+		/* NaCl cannot report the initial thread's stack size, only its end (highest address). */
+		void* end = 0;
+		if (pthread_get_stack_end_np(pthread_self(), &end) != 0 || end == 0)
+			il2x_gc_stack_bounds_failed("pthread_get_stack_end_np");
+		*hi = end;
+	}
 #elif defined(__linux__)
 	{
 		pthread_attr_t attr;
@@ -712,22 +730,6 @@ static void il2x_gc_stack_bounds(void** lo, void** hi)
 		pthread_attr_destroy(&attr);
 		*lo = addr;
 		*hi = (il2x_u8*)addr + size;
-	}
-#elif defined(__native_client__)
-	{
-		/* NaCl cannot report the initial thread's stack size, only its end (highest address). */
-		void* end = 0;
-		if (pthread_get_stack_end_np(pthread_self(), &end) != 0 || end == 0)
-			il2x_gc_stack_bounds_failed("pthread_get_stack_end_np");
-		*hi = end;
-	}
-#elif defined(__EMSCRIPTEN__)
-	{
-		/* Linear-memory C stack; shadow-stack builds only reach this for the stress report. */
-		void* base = (void*)emscripten_stack_get_base();
-		if (base == 0) il2x_gc_stack_bounds_failed("emscripten_stack_get_base");
-		*hi = base;
-		*lo = (void*)emscripten_stack_get_end();
 	}
 #else
 #error "PortableGC: no stack-bound method for this platform. Add one to il2x_gc_stack_bounds (Windows: VirtualQuery, macOS: pthread_get_stackaddr_np, Linux: pthread_getattr_np, NaCl: pthread_get_stack_end_np, Emscripten: emscripten_stack_get_base)."

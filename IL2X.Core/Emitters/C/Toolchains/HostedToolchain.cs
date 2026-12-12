@@ -8,6 +8,30 @@ namespace IL2X.Core.Emitters.C.Toolchains;
 /// </summary>
 internal sealed class HostedToolchain : CToolchain
 {
+	/// <summary>The fixed heap of asm.js programs, in bytes (a multiple of 16 MiB).</summary>
+	public const int AsmJsMemory = 256 * 1024 * 1024;
+
+	/// <summary>JS library that implements <c>il2x_em_getentropy</c> for fastcomp (no libc getentropy, no EM_ASM under -std=c89).</summary>
+	private const string AsmJsRandomJsLibrary =
+		"""
+		mergeInto(LibraryManager.library, {
+		  il2x_em_getentropy: function (buf, len) {
+		    try {
+		      var view = HEAPU8.subarray(buf, buf + len);
+		      if (typeof crypto !== "undefined" && crypto.getRandomValues) {
+		        crypto.getRandomValues(view);
+		        return 0;
+		      }
+		      if (typeof require !== "undefined") {
+		        view.set(require("crypto").randomBytes(len));
+		        return 0;
+		      }
+		    } catch (e) {}
+		    return -1;
+		  }
+		});
+		""";
+
 	private readonly CCompiler compiler;
 	private string? driver;
 	private bool located;
@@ -35,7 +59,7 @@ internal sealed class HostedToolchain : CToolchain
 		located = true;
 		driver = compiler switch
 		{
-			CCompiler.Wasm or CCompiler.AsmJs => HostedPlatform.FindEmcc(),
+			CCompiler.Wasm or CCompiler.AsmJs => HostedPlatform.FindEmcc(compiler),
 			CCompiler.PNaCl => HostedPlatform.FindPnaclClang(),
 			CCompiler.NaCl => HostedPlatform.FindNaClClang(),
 			_ => null
@@ -49,8 +73,10 @@ internal sealed class HostedToolchain : CToolchain
 		{
 			problem = compiler switch
 			{
-				CCompiler.Wasm or CCompiler.AsmJs =>
+				CCompiler.Wasm =>
 					"'emcc' was not found (activate the Emscripten SDK so emcc is on PATH, or set EMSDK / IL2X_EMSDK)",
+				CCompiler.AsmJs =>
+					"the fastcomp Emscripten SDK (1.40.1-fastcomp) was not found (set IL2X_ASMJS_EMSDK to its emsdk directory)",
 				CCompiler.PNaCl =>
 					"'pnacl-clang' was not found (set NACL_SDK_ROOT / IL2X_NACL_SDK to a pepper_* SDK)",
 				CCompiler.NaCl =>
@@ -60,7 +86,7 @@ internal sealed class HostedToolchain : CToolchain
 			return false;
 		}
 
-		if (compiler is CCompiler.Wasm or CCompiler.AsmJs && HostedPlatform.FindNode() == null)
+		if (compiler is CCompiler.Wasm or CCompiler.AsmJs && HostedPlatform.FindNode(compiler) == null)
 		{
 			problem = "'node' was not found (needed to run Emscripten output; EMSDK_NODE or PATH)";
 			return false;
@@ -91,7 +117,9 @@ internal sealed class HostedToolchain : CToolchain
 		string tool = LocateDriver()!;
 		var output = new StringBuilder();
 		var objects = new List<string>();
-		string optimization = request.Configuration == CBuildConfiguration.Release ? "-O2 -DNDEBUG" : "-O0 -g";
+		// fastcomp emits "use asm" only from -O1 up, so the asm.js debug build is -O1.
+		string debugOptimization = compiler == CCompiler.AsmJs ? "-O1 -g" : "-O0 -g";
+		string optimization = request.Configuration == CBuildConfiguration.Release ? "-O2 -DNDEBUG" : debugOptimization;
 		// Portable C flags. NaCl's GCC 4.4 does not know -ffp-contract=off (Clang/emcc do).
 		string common = " -fno-strict-aliasing";
 		if (compiler is CCompiler.Wasm or CCompiler.AsmJs) common += " -ffp-contract=off";
@@ -165,12 +193,25 @@ internal sealed class HostedToolchain : CToolchain
 			// even with growth enabled; growth still allowed for larger heaps.
 			// 1 MiB stacks (the Windows main-thread default) instead of Emscripten's 64 KiB: deep
 			// recursion such as System.Text.Json's cycle check overflowed the main stack.
-			string memory = " -sINITIAL_MEMORY=67108864 -sALLOW_MEMORY_GROWTH=1 -sSTACK_SIZE=1048576";
-			// Real OS threads: -pthread (SharedArrayBuffer). Link -pthread only for Wasm
-			// (same wasm2js 64-bit atomic limit as compile).
+			// asm.js: a growable heap turns the output into "almost asm" (no "use asm", not validated), so its
+			// heap is fixed (AsmJsMemory); fastcomp names the stack size TOTAL_STACK.
+			string memory = compiler == CCompiler.AsmJs
+				? " -sINITIAL_MEMORY=" + AsmJsMemory + " -sTOTAL_STACK=1048576"
+				: " -sINITIAL_MEMORY=67108864 -sALLOW_MEMORY_GROWTH=1 -sSTACK_SIZE=1048576";
+			// Real OS threads: -pthread (SharedArrayBuffer), Wasm only; asm.js is built single-threaded.
 			string threads = request.Threads && compiler == CCompiler.Wasm ? " -pthread -sPTHREAD_POOL_SIZE=8 -sDEFAULT_PTHREAD_STACK_SIZE=1048576" : "";
-			string commonLink = " -sEXIT_RUNTIME=1" + memory + threads
-				+ (compiler == CCompiler.AsmJs ? " -sWASM=0" : "")
+			// The asm.js optimizer and "use asm" emission run at link time, so the link gets the -O level too.
+			// One asm.js artifact runs in Node and in a browser page (see HostedBrowserRunner).
+			/* --js-opts 0: fastcomp's optimizer.exe aborts (0xC0000409) on large asm.js modules (e.g. LowLevel).
+			 * -O1/-O2 still emit "use asm"; only the post-emit JS peep-hole passes are skipped.
+			 * EMULATED_FUNCTION_POINTERS=1: asm.js table indices alias across signatures by default for
+			 * comparison purposes in some builds; MethodNative.Find compares function pointers and needs
+			 * distinct values (otherwise Delegate.Method can resolve to the wrong described method). */
+			string asmJs = compiler == CCompiler.AsmJs
+				? (request.Configuration == CBuildConfiguration.Release ? " -O2" : " -O1")
+					+ " -sWASM=0 --js-opts 0 -sEMULATED_FUNCTION_POINTERS=1 -sALIASING_FUNCTION_POINTERS=0"
+				: "";
+			string commonLink = " -sEXIT_RUNTIME=1" + memory + threads + asmJs
 				+ string.Concat(request.Libraries.Select(library => " \"" + library + "\""));
 			// MEMFS (not NODERAWFS): Node on Windows would otherwise return host "D:\..." paths while the
 			// runtime uses Unix separators, which breaks Path.Combine / GetFullPath. Relative FileIO and
@@ -178,61 +219,38 @@ internal sealed class HostedToolchain : CToolchain
 			string debug = request.Configuration != CBuildConfiguration.Release ? " -g" : "";
 			// Pack large manifest resources into MEMFS. Runtime opens AppContext.BaseDirectory + relativePath;
 			// BaseDirectory under MEMFS is "/il2x/" (see il2x_osinfo.c), so preload under that prefix.
+			/* WASM Node understands --preload-file (.data + FS). Fastcomp's preload loader only runs in a
+			 * browser/worker, so asm.js embeds the bytes in the JS (works in Node and in a page). */
 			string preloads = "";
+			string fileFlag = compiler == CCompiler.AsmJs ? " --embed-file " : " --preload-file ";
 			foreach (var (source, relativePath) in request.DataFiles)
 			{
 				string dest = "/il2x/" + relativePath.Replace('\\', '/');
-				preloads += " --preload-file \"" + source.Replace('\\', '/') + "@" + dest + "\"";
+				preloads += fileFlag + "\"" + source.Replace('\\', '/') + "@" + dest + "\"";
+			}
+			/* Fastcomp has no getentropy; keep -std=c89 and supply the CSPRNG as a JS library. */
+			string jsLibrary = "";
+			if (compiler == CCompiler.AsmJs)
+			{
+				string libraryPath = Path.Combine(request.ObjectDirectory, "il2x_random_emscripten.js");
+				File.WriteAllText(libraryPath, AsmJsRandomJsLibrary);
+				jsLibrary = " --js-library \"" + libraryPath.Replace('\\', '/') + "\"";
 			}
 			string link = "@\"" + responseFile + "\" -o \"" + jsPath + "\""
 				+ debug
-				+ commonLink + preloads + " -sENVIRONMENT=node";
+				+ commonLink + preloads + jsLibrary + (compiler == CCompiler.AsmJs ? " -sENVIRONMENT=web,node" : " -sENVIRONMENT=node");
 
 			var (exitCode, text) = Run(tool, link, request.ObjectDirectory, ToolEnvironment());
 			output.Append(text);
 			if (exitCode != 0) return new CBuildResult(false, null, output.ToString());
 
-			string note = "Node entry: " + jsPath;
-			// WASM suite is Node-only. Optional Firefox HTML smoke remains for asm.js (wasm2js) only.
-			if (compiler == CCompiler.AsmJs)
-			{
-				bool emitBrowser = IsTruthy(Environment.GetEnvironmentVariable("IL2X_ASMJS_BROWSER"))
-					|| IsTruthy(Environment.GetEnvironmentVariable("IL2X_WASM_BROWSER"))
-					|| request.Defines.Any(define => define == "IL2X_EMIT_BROWSER_HTML");
-				if (emitBrowser)
-				{
-					string htmlPath = Path.Combine(request.OutputDirectory, request.Name + ".browser.html");
-					string browserLink = "@\"" + responseFile + "\" -o \"" + htmlPath + "\""
-						+ debug
-						+ commonLink + preloads + " --emrun -sENVIRONMENT=web";
-					var (browserExit, browserText) = Run(tool, browserLink, request.ObjectDirectory, ToolEnvironment());
-					output.Append(browserText);
-					if (browserExit != 0)
-					{
-						note += ". Firefox browser link failed; Node build is usable";
-					}
-					else
-					{
-						note += ". Browser entry (Firefox): " + htmlPath;
-						string? smoke = Environment.GetEnvironmentVariable("IL2X_ASMJS_BROWSER_SMOKE")
-							?? Environment.GetEnvironmentVariable("IL2X_WASM_BROWSER_SMOKE");
-						if (IsTruthy(smoke) || string.Equals(smoke, "firefox", StringComparison.OrdinalIgnoreCase))
-						{
-							string? captured = HostedBrowserRunner.RunWithFirefox(htmlPath, timeoutSeconds: 60, out string browserLog);
-							string capturePath = Path.ChangeExtension(htmlPath, ".out.txt");
-							if (captured != null)
-							{
-								File.WriteAllText(capturePath, captured);
-								note += ". Firefox capture: " + capturePath;
-							}
-							else
-							{
-								note += ". Firefox capture skipped: " + browserLog.Trim().Replace("\r\n", " ").Replace('\n', ' ');
-							}
-						}
-					}
-				}
-			}
+			if (compiler == CCompiler.AsmJs && File.ReadAllText(jsPath) is string script
+				&& !script.Contains("\"use asm\"", StringComparison.Ordinal) && !script.Contains("'use asm'", StringComparison.Ordinal))
+				return new CBuildResult(false, null, output + "\nemcc did not emit asm.js (no \"use asm\" in " + jsPath + ")");
+
+			string note = compiler == CCompiler.AsmJs
+				? "asm.js entry (Node, or a page that loads it): " + jsPath
+				: "Node entry: " + jsPath;
 			return new CBuildResult(true, jsPath, output.ToString()) { Note = note };
 		}
 
@@ -296,7 +314,40 @@ internal sealed class HostedToolchain : CToolchain
 			env[(string)entry.Key!] = (string)entry.Value!;
 		}
 
-		if (compiler is CCompiler.Wasm or CCompiler.AsmJs)
+		if (compiler == CCompiler.AsmJs)
+		{
+			// Always this SDK's own config, Python and Node, whatever another (upstream) SDK set for the process:
+			// both Emscripten SDKs can be used by one publish run.
+			string? root = HostedPlatform.FindAsmJsEmscriptenRoot();
+			if (root == null) return null;
+			string? wasmRoot = HostedPlatform.FindEmscriptenRoot();
+			foreach (string key in new[] { "EMSDK", "EM_CONFIG", "EM_CACHE", "EMSDK_NODE", "EMSDK_PYTHON", "EMSCRIPTEN", "EM_LLVM_ROOT", "EMCC_WASM_BACKEND" })
+				env.Remove(key);
+			string emscripten = Path.Combine(root, "fastcomp", "emscripten");
+			env["EMSDK"] = root.Replace('\\', '/');
+			env["EM_CONFIG"] = Path.Combine(root, ".emscripten");
+			env["EM_CACHE"] = Path.Combine(emscripten, "cache");
+			var prepend = new List<string> { emscripten, root };
+			string? python = HostedPlatform.FindSdkTool(root, "python", OperatingSystem.IsWindows() ? "python.exe" : Path.Combine("bin", "python3"));
+			if (python != null)
+			{
+				env["EMSDK_PYTHON"] = python;
+				prepend.Add(Path.GetDirectoryName(python)!);
+			}
+			string? node = HostedPlatform.FindNode(compiler);
+			if (node != null)
+			{
+				env["EMSDK_NODE"] = node;
+				prepend.Add(Path.GetDirectoryName(node)!);
+			}
+			IEnumerable<string> rest = env.GetValueOrDefault("PATH", "").Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries);
+			if (wasmRoot != null && !string.Equals(wasmRoot, root, StringComparison.OrdinalIgnoreCase))
+				rest = rest.Where(entry => !entry.StartsWith(wasmRoot, StringComparison.OrdinalIgnoreCase));
+			env["PATH"] = string.Join(Path.PathSeparator, prepend.Concat(rest));
+			return env;
+		}
+
+		if (compiler == CCompiler.Wasm)
 		{
 			// emcc.bat needs the EMSDK variables; when EM_CONFIG is already set (emsdk_env), inherit as-is.
 			string? root = HostedPlatform.FindEmscriptenRoot();
@@ -309,6 +360,10 @@ internal sealed class HostedToolchain : CToolchain
 			env["PATH"] = emscripten + Path.PathSeparator + root + Path.PathSeparator + path;
 			string? node = HostedPlatform.FindNode();
 			if (node != null) env["EMSDK_NODE"] = node;
+			// The SDK's own Python 3, not whatever python is first on PATH (NaCl's SDK wants Python 2.7 there).
+			if (!env.ContainsKey("EMSDK_PYTHON")
+				&& HostedPlatform.FindSdkTool(root, "python", OperatingSystem.IsWindows() ? "python.exe" : Path.Combine("bin", "python3")) is string python)
+				env["EMSDK_PYTHON"] = python;
 			return env;
 		}
 
@@ -363,8 +418,4 @@ internal sealed class HostedToolchain : CToolchain
 		foreach (string define in defines) builder.Append(" -D").Append(define);
 		return builder.ToString();
 	}
-
-	private static bool IsTruthy(string? value) =>
-		value is "1" or "true" or "TRUE" or "yes" or "YES";
-
 }

@@ -43,7 +43,7 @@ public static class HostedPlatform
 	/// <summary>Capabilities of a hosted compiler when the program is run the way IL2X drives it (Node for Emscripten, sel_ldr for NaCl).</summary>
 	public static HostedCapabilities Capabilities(CCompiler compiler) => compiler switch
 	{
-		// Node + MEMFS: files; Wasm also has -pthread. Asm.js (wasm2js) cannot lower 64-bit atomics, so no Threads.
+		// Node + MEMFS: files; Wasm also has -pthread. Asm.js is built single-threaded, so no Threads.
 		CCompiler.Wasm =>
 			HostedCapabilities.Stdio | HostedCapabilities.FileIO | HostedCapabilities.Directories | HostedCapabilities.Threads | HostedCapabilities.SecureRandom,
 		CCompiler.AsmJs =>
@@ -154,14 +154,15 @@ public static class HostedPlatform
 
 		HostedCapabilities have = Capabilities(compiler);
 		HostedCapabilities need = RequiredCapabilities(testName);
-		// Asm.js has no real pthreads (wasm2js cannot lower 64-bit atomics with --enable-threads).
-		if (compiler == CCompiler.AsmJs && StartsOsThreads(testName))
+		HostedCapabilities missing = need & ~have;
+		// A missing host feature other than threads (AsyncIO's sockets) is the reason on every hosted target.
+		if (compiler == CCompiler.AsmJs && (missing & ~HostedCapabilities.Threads) == HostedCapabilities.None
+			&& (StartsOsThreads(testName) || missing.HasFlag(HostedCapabilities.Threads)))
 		{
-			reason = "unsupported on asm.js: no pthreads (wasm2js); use wasm for OS-thread tests";
+			reason = "unsupported on asm.js: built without pthreads; use wasm for OS-thread tests";
 			return false;
 		}
-
-		HostedCapabilities missing = need & ~have;
+		if (compiler == CCompiler.AsmJs) missing &= ~HostedCapabilities.Threads;
 		if (missing == HostedCapabilities.None) return true;
 
 		reason = DescribeMissing(missing);
@@ -171,8 +172,9 @@ public static class HostedPlatform
 	/// <summary>Maps internal test project names to the host features they need beyond portable C.</summary>
 	public static HostedCapabilities RequiredCapabilities(string testName) => testName switch
 	{
+		// SyncWithoutThreads starts no thread: it checks the runtime built without IL2X_THREADS.
 		"Threading" or "UnhandledThreadException" or "WaitHandles" or "Monitors" or "Tasks" or "Async"
-			or "SyncWithoutThreads" or "GcStackReuse"
+			or "GcStackReuse" or "GcThreadAttachStress" or "GcRetainDepth"
 			=> HostedCapabilities.Threads,
 
 		// AsyncIO exercises Memory/stream async and also TCP AcceptAsync / TcpListener — needs host sockets.
@@ -206,7 +208,7 @@ public static class HostedPlatform
 	/// <summary>Tests that create OS threads (need a GC that can see every thread's stack).</summary>
 	public static bool StartsOsThreads(string testName) => testName is
 		"Threading" or "UnhandledThreadException" or "WaitHandles" or "Monitors" or "Tasks" or "Async" or "AsyncIO"
-			or "GcStackReuse";
+			or "GcStackReuse" or "GcThreadAttachStress" or "GcRetainDepth";
 
 	/// <summary>File names to try for hosted ExpectedOutput (before the desktop ExpectedOutput.txt).</summary>
 	public static IEnumerable<string> ExpectedOutputSuffixes(CCompiler compiler, bool singleFile = false)
@@ -219,7 +221,6 @@ public static class HostedPlatform
 			CCompiler.NaCl => "nacl",
 			_ => "hosted"
 		};
-		// Single-file asm.js (wasm2js) can canonicalise NaN / float payloads differently than per-type builds.
 		if (singleFile) yield return specific + "-single";
 		yield return specific;
 		yield return "hosted";
@@ -252,6 +253,54 @@ public static class HostedPlatform
 			if (!string.IsNullOrWhiteSpace(candidate) && Directory.Exists(candidate)) return Path.GetFullPath(candidate);
 		}
 		return null;
+	}
+
+	/// <summary>
+	/// Root of the fastcomp Emscripten SDK that builds true asm.js (<c>"use asm"</c>), or null. The upstream
+	/// (LLVM wasm backend) SDK of the WASM target cannot: its <c>-sWASM=0</c> output is wasm2js, plain JS.
+	/// Looks at IL2X_ASMJS_EMSDK, then EMSDK when it is a fastcomp SDK, then E:\SDK\asm.js\emsdk.
+	/// </summary>
+	public static string? FindAsmJsEmscriptenRoot()
+	{
+		foreach (string? candidate in new[]
+		{
+			Environment.GetEnvironmentVariable("IL2X_ASMJS_EMSDK"),
+			Environment.GetEnvironmentVariable("EMSDK"),
+			@"E:\SDK\asm.js\emsdk"
+		})
+		{
+			if (string.IsNullOrWhiteSpace(candidate)) continue;
+			string root = Path.GetFullPath(candidate);
+			if (File.Exists(Path.Combine(root, "fastcomp", "emscripten", "emcc.py"))) return root;
+		}
+		return null;
+	}
+
+	/// <summary>A tool of the SDK directory <paramref name="directory"/> (node.exe, python.exe), searched one level of version directories deep.</summary>
+	internal static string? FindSdkTool(string root, string directory, string relative)
+	{
+		string parent = Path.Combine(root, directory);
+		if (!Directory.Exists(parent)) return null;
+		foreach (string version in Directory.EnumerateDirectories(parent).OrderByDescending(path => path, StringComparer.OrdinalIgnoreCase))
+		{
+			string candidate = Path.Combine(version, relative);
+			if (File.Exists(candidate)) return candidate;
+		}
+		return null;
+	}
+
+	/// <summary>emcc for <paramref name="compiler"/>: the fastcomp SDK's for asm.js, otherwise on PATH or under EMSDK.</summary>
+	public static string? FindEmcc(CCompiler compiler)
+	{
+		if (compiler == CCompiler.AsmJs)
+		{
+			string? asmRoot = FindAsmJsEmscriptenRoot();
+			if (asmRoot == null) return null;
+			string emscripten = Path.Combine(asmRoot, "fastcomp", "emscripten");
+			string candidate = Path.Combine(emscripten, OperatingSystem.IsWindows() ? "emcc.bat" : "emcc");
+			return File.Exists(candidate) ? candidate : null;
+		}
+		return FindEmcc();
 	}
 
 	/// <summary>emcc on PATH or under EMSDK.</summary>
@@ -414,6 +463,20 @@ public static class HostedPlatform
 		}
 	}
 
+	/// <summary>Node to run the output of <paramref name="compiler"/>: asm.js uses the Node of its fastcomp SDK.</summary>
+	public static string? FindNode(CCompiler compiler)
+	{
+		if (compiler == CCompiler.AsmJs)
+		{
+			string? root = FindAsmJsEmscriptenRoot();
+			if (root == null) return null;
+			return FindSdkTool(root, "node", Path.Combine("bin", OperatingSystem.IsWindows() ? "node.exe" : "node"))
+				?? FindSdkTool(root, "node", OperatingSystem.IsWindows() ? "node.exe" : Path.Combine("bin", "node"))
+				?? CToolchain.FindExecutableOnPath("node");
+		}
+		return FindNode();
+	}
+
 	public static string? FindNode()
 	{
 		string? fromEmsdk = Environment.GetEnvironmentVariable("EMSDK_NODE");
@@ -464,7 +527,7 @@ public static class HostedPlatform
 	}
 
 	/// <summary>
-	/// Firefox from the user-supplied SDK tree (asm.js / wasm2js browser smoke only; WASM suite uses Node), or null.
+	/// Firefox from the user-supplied SDK tree (asm.js browser host; the WASM suite uses Node only), or null.
 	/// Looks under IL2X_FIREFOX, then E:\SDK\FirefoxOS\Firefox\...\core\firefox.exe.
 	/// </summary>
 	public static string? FindFirefox()
@@ -497,7 +560,7 @@ public static class HostedPlatform
 
 		if (compiler is CCompiler.Wasm or CCompiler.AsmJs)
 		{
-			string? node = FindNode()
+			string? node = FindNode(compiler)
 				?? throw new InvalidOperationException("node was not found to run Emscripten output");
 			var start = new ProcessStartInfo(node)
 			{

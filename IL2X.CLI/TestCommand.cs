@@ -48,6 +48,8 @@ internal static class TestCommand
 		                           the LLVM library and use the one of the Clang installation.
 		  --no-build-tests         Do not rebuild the test programs with dotnet first.
 		  --timeout <seconds>      Time limit for one test run (default: 60).
+		  --host <name>            Where asm.js programs run: node (default) or firefox (headless; IL2X_FIREFOX
+		                           names firefox.exe). Only with --compiler asmjs.
 		  --3rdparty <dir>         The 3rdParty directory with native libraries (default: found automatically).
 		  --remove-bounds-checks, --remove-null-checks, --no-stack-nulling, --no-inline, --no-optimize
 		                           Compile the tests with these pipeline options.
@@ -115,6 +117,7 @@ internal static class TestCommand
 		PortableGcRootingMode? portableGcRootingOverride = null;
 		bool? verifyGcRooting = null;
 		int timeoutSeconds = 60;
+		bool firefox = false;
 
 		while (reader.HasMore)
 		{
@@ -172,9 +175,23 @@ internal static class TestCommand
 					break;
 				}
 
+				case "--host":
+				{
+					string value = reader.Value(option);
+					firefox = value.ToLowerInvariant() switch
+					{
+						"node" => false,
+						"firefox" => true,
+						_ => throw new UsageException($"Unknown host '{value}' (expected node or firefox)")
+					};
+					break;
+				}
+
 				default: throw new UsageException($"Unknown option '{option}'");
 			}
 		}
+		if (firefox && (compilers.Count == 0 || compilers.Any(compiler => compiler != CCompiler.AsmJs)))
+			throw new UsageException("--host firefox runs asm.js programs only; use it with --compiler asmjs alone");
 
 		// ---- what to run ----
 		testsDirectory = testsDirectory != null ? Path.GetFullPath(testsDirectory) : FindTestsDirectory();
@@ -246,7 +263,7 @@ internal static class TestCommand
 		}
 
 		// ---- compile and run ----
-		string compilerNames = string.Join(", ", compilers.Select(ToolchainName));
+		string compilerNames = string.Join(", ", compilers.Select(ToolchainName)) + (firefox ? " in Firefox" : "");
 		Console.WriteLine($"Running {tests.Count} tests with {compilerNames} in {variants.Count} configuration(s): {string.Join(", ", variants.Select(variant => variant.Name))}");
 		Console.WriteLine();
 
@@ -329,7 +346,7 @@ internal static class TestCommand
 				foreach (var compiler in runnable)
 				{
 					string toolchain = ToolchainName(compiler);
-					string label = $"{test.Name} [{toolchain}, {variant.Name}]";
+					string label = $"{test.Name} [{toolchain}{(firefox ? "/firefox" : "")}, {variant.Name}]";
 					string? failure;
 
 					if (executables.TryGetValue(toolchain, out string? executable))
@@ -345,7 +362,10 @@ internal static class TestCommand
 							continue;
 						}
 						var expectedSimd = hostedRun ? SimdDescription.None : (variant.Simd ?? target.DefaultSimd);
-						failure = RunTest(test, compiler, executable, test.ExpectedOutputFor(expectedSimd, compiler, variant.SingleFile, options.GcStress), timeoutSeconds);
+						string? expected = test.ExpectedOutputFor(expectedSimd, compiler, variant.SingleFile, options.GcStress);
+						failure = firefox
+							? RunTestInFirefox(test, executable, expected, timeoutSeconds)
+							: RunTest(test, compiler, executable, expected, timeoutSeconds);
 					}
 					else
 					{
@@ -451,6 +471,26 @@ internal static class TestCommand
 		}
 		if (problems.Length == 0) return null;
 
+		if (error.Length != 0) problems.Append("standard error:\n").Append(error).Append('\n');
+		return problems.ToString().TrimEnd();
+	}
+
+	/// <summary>Runs one compiled asm.js test in Firefox. Returns null when it behaved as expected, otherwise what went wrong.</summary>
+	private static string? RunTestInFirefox(TestCase test, string script, string? expectedOutput, int timeoutSeconds)
+	{
+		var run = HostedBrowserRunner.RunInFirefox(script, test.Arguments, test.Input, timeoutSeconds, out string problem);
+		if (run == null) return problem;
+
+		string output = Normalize(new UTF8Encoding(false).GetString(run.Output));
+		string error = Normalize(new UTF8Encoding(false).GetString(run.Error));
+		var problems = new StringBuilder();
+		if (run.ExitCode != test.ExpectedExitCode)
+			problems.Append($"exit code {run.ExitCode} (0x{run.ExitCode:X8}), expected {test.ExpectedExitCode}\n");
+		if (expectedOutput != null && output != expectedOutput)
+			problems.Append(DescribeOutputDifference(expectedOutput, output));
+		if (problems.Length == 0) return null;
+
+		if (run.Note.Length != 0) problems.Append("browser: ").Append(run.Note).Append('\n');
 		if (error.Length != 0) problems.Append("standard error:\n").Append(error).Append('\n');
 		return problems.ToString().TrimEnd();
 	}
