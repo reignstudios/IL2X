@@ -51,7 +51,9 @@ internal sealed partial class CMethodEmitter
 		if (call.Kind != IRCallKind.Direct) return false;
 		var native = call.Method.GetNativeExtern(NativeTarget.C);
 		if (native == null) return false;
-		return native.Name is "il2x_thread_join" or "il2x_time_yield" or "il2x_time_sleep";
+		return native.Name is "il2x_thread_join" or "il2x_time_yield" or "il2x_time_sleep"
+			or "il2x_monitor_enter" or "il2x_monitor_wait"
+			or "il2x_sync_count_wait" or "il2x_sync_any_wait";
 	}
 
 	private bool IsParkableNativeCall(IRExpression expression) =>

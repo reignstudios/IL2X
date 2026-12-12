@@ -54,14 +54,32 @@ static const il2x_u32 il2x_sync_monitor_gc_refs[] = {
 
 #if defined(IL2X_THREADS)
 
-/* A thread that waits. Lives on the stack of that thread. */
+#if defined(IL2X_THREAD_EMULATION)
+#include "il2x_resumable.h"
+#include <stdlib.h>
+#include <stdio.h>
+
+/* Cooperative wait phases stored on the logical thread. */
+#define IL2X_SYNC_PHASE_NONE 0
+#define IL2X_SYNC_PHASE_ENTER 1
+#define IL2X_SYNC_PHASE_WAIT_PULSE 2
+#define IL2X_SYNC_PHASE_WAIT_REENTER 3
+#define IL2X_SYNC_PHASE_COUNT 4
+#define IL2X_SYNC_PHASE_ANY 5
+#endif
+
+/* A thread that waits. OS builds: stack. Emulation: heap (survives park/return). */
 typedef struct il2x_sync_waiter
 {
 	struct il2x_sync_waiter* next; /* in the queue of the stripe */
 	const void* key;               /* what the thread waits for, see the keys below */
 	il2x_i32 take;                 /* counters: what the thread is given from the counter when it is woken */
 	il2x_bool woken;
+#if defined(IL2X_THREAD_EMULATION)
+	il2x_resumable_thread* thread;
+#else
 	il2x_condition condition;      /* notified when woken is set */
+#endif
 } il2x_sync_waiter;
 
 /*
@@ -130,6 +148,22 @@ static il2x_mutex il2x_sync_mutex = IL2X_MUTEX_INIT;
 /* ---- threads ---- */
 
 /* Threads are numbered from 1 in the order they first take a monitor. */
+#if defined(IL2X_THREAD_EMULATION)
+static il2x_i32 il2x_sync_last_thread = 0;
+
+static il2x_i32 il2x_sync_self(void)
+{
+	il2x_resumable_thread* t = il2x_resumable_current();
+	if (t == 0)
+	{
+		il2x_resumable_init();
+		t = il2x_resumable_current();
+	}
+	if (t != 0 && t->sync_id == 0)
+		t->sync_id = ++il2x_sync_last_thread;
+	return t != 0 ? t->sync_id : 1;
+}
+#else
 static IL2X_THREAD_LOCAL il2x_i32 il2x_sync_thread = 0;
 static il2x_i32 il2x_sync_last_thread = 0;
 
@@ -143,6 +177,7 @@ static il2x_i32 il2x_sync_self(void)
 	}
 	return il2x_sync_thread;
 }
+#endif
 
 /* ---- the operating system ---- */
 
@@ -172,21 +207,12 @@ static il2x_i64 il2x_sync_clock(void)
 
 #elif defined(IL2X_THREAD_EMULATION)
 
-#include <time.h>
-
+/* Same clock as Sleep/Join deadlines (emscripten_get_now), in microseconds. */
 static il2x_i64 il2x_sync_clock(void)
 {
-	struct timespec now;
-#if defined(CLOCK_MONOTONIC)
-	if (clock_gettime(CLOCK_MONOTONIC, &now) != 0)
-#endif
-	{
-		if (clock_gettime(CLOCK_REALTIME, &now) != 0) return 0;
-	}
-	return (il2x_i64)now.tv_sec * 1000000 + (il2x_i64)(now.tv_nsec / 1000);
+	return il2x_emulation_now_ms() * IL2X_I64_C(1000);
 }
 
-/* Dummy conditions; cooperative parks replace this path later. */
 #define IL2X_SYNC_CONDITION_INIT(condition) ((void)(condition))
 #define IL2X_SYNC_CONDITION_DESTROY(condition) ((void)(condition))
 
@@ -220,13 +246,81 @@ static il2x_i64 il2x_sync_deadline(il2x_i32 timeoutMilliseconds)
 	return timeoutMilliseconds < 0 ? -1 : il2x_sync_clock() + (il2x_i64)timeoutMilliseconds * 1000;
 }
 
+#if defined(IL2X_THREAD_EMULATION)
+static void il2x_sync_unlink_waiter(il2x_sync_stripe* stripe, il2x_sync_waiter* waiter)
+{
+	il2x_sync_waiter** link;
+	il2x_sync_waiter* previous = 0;
+
+	for (link = &stripe->first; *link != 0 && *link != waiter; link = &(*link)->next)
+		previous = *link;
+	if (*link != waiter) return;
+	*link = waiter->next;
+	if (stripe->last == waiter) stripe->last = previous;
+}
+
+static int il2x_sync_waiter_queued(il2x_sync_stripe* stripe, il2x_sync_waiter* waiter)
+{
+	il2x_sync_waiter* w;
+	for (w = stripe->first; w != 0; w = w->next)
+		if (w == waiter) return 1;
+	return 0;
+}
+
+static void il2x_sync_link_waiter(il2x_sync_stripe* stripe, il2x_sync_waiter* waiter)
+{
+	if (il2x_sync_waiter_queued(stripe, waiter)) return;
+	waiter->next = 0;
+	if (stripe->last != 0) stripe->last->next = waiter;
+	else stripe->first = waiter;
+	stripe->last = waiter;
+}
+
+static void il2x_sync_free_waiter(il2x_resumable_thread* t, il2x_sync_waiter* waiter)
+{
+	if (t != 0 && t->sync_waiter == waiter) t->sync_waiter = 0;
+	free(waiter);
+}
+#endif
+
 /*
  * Puts the calling thread at the end of the queue of the stripe and waits until another thread wakes it or
  * the time is over. Called with the lock of the stripe held, which is released while the thread waits. The
  * result tells whether the thread was woken; a thread that was not is no longer in the queue.
+ *
+ * Under IL2X_THREAD_EMULATION: parks via the scheduler (sets blocked sticky). Caller must return immediately
+ * when il2x_emulation_blocked_pending() is set — the waiter stays queued on the heap.
  */
 static il2x_bool il2x_sync_block(il2x_sync_stripe* stripe, il2x_sync_waiter* waiter, il2x_i64 deadline)
 {
+#if defined(IL2X_THREAD_EMULATION)
+	il2x_resumable_thread* t = il2x_resumable_current();
+	il2x_i64 deadline_ms;
+
+	if (t == 0)
+	{
+		fputs("IL2X: sync_block without logical thread\n", stderr);
+		exit(1);
+	}
+
+	if (waiter->woken) return 1;
+
+	if (t->sync_timed_out || (deadline >= 0 && il2x_sync_clock() >= deadline))
+	{
+		il2x_sync_unlink_waiter(stripe, waiter);
+		t->sync_timed_out = 0;
+		return 0;
+	}
+
+	waiter->thread = t;
+	waiter->woken = 0;
+	il2x_sync_link_waiter(stripe, waiter);
+	t->sync_waiter = waiter;
+
+	deadline_ms = deadline < 0 ? -1 : deadline / 1000;
+	il2x_emulation_park_sync(deadline_ms);
+	return 0;
+#else
 	il2x_sync_waiter** link;
 	il2x_sync_waiter* previous;
 	il2x_i64 remaining;
@@ -262,6 +356,7 @@ static il2x_bool il2x_sync_block(il2x_sync_stripe* stripe, il2x_sync_waiter* wai
 		if (stripe->last == waiter) stripe->last = previous;
 	}
 	return waiter->woken;
+#endif
 }
 
 /*
@@ -286,7 +381,11 @@ static void il2x_sync_wake(il2x_sync_stripe* stripe, const void* key, il2x_i32 l
 		*link = waiter->next;
 		if (stripe->last == waiter) stripe->last = previous;
 		waiter->woken = 1;
+#if defined(IL2X_THREAD_EMULATION)
+		if (waiter->thread != 0) il2x_emulation_wake_thread(waiter->thread);
+#else
 		il2x_condition_notify_all(&waiter->condition);
+#endif
 		if (limit > 0) --limit;
 	}
 }
@@ -374,7 +473,12 @@ il2x_i32 il2x_monitor_enter(il2x_object* object, il2x_i32 timeoutMilliseconds)
 	il2x_sync_monitor* monitor;
 	il2x_i32 result = IL2X_SYNC_OK;
 #if defined(IL2X_THREADS)
+#if defined(IL2X_THREAD_EMULATION)
+	il2x_sync_waiter* waiter = 0;
+	il2x_resumable_thread* self_t = il2x_resumable_current();
+#else
 	il2x_sync_waiter waiter;
+#endif
 	il2x_i64 deadline;
 #endif
 
@@ -390,6 +494,14 @@ il2x_i32 il2x_monitor_enter(il2x_object* object, il2x_i32 timeoutMilliseconds)
 	{
 		monitor->owner = self;
 		monitor->recursion = 1;
+#if defined(IL2X_THREAD_EMULATION)
+		if (self_t != 0 && self_t->sync_phase == IL2X_SYNC_PHASE_ENTER && self_t->sync_waiter != 0)
+		{
+			il2x_sync_free_waiter(self_t, (il2x_sync_waiter*)self_t->sync_waiter);
+			self_t->sync_phase = IL2X_SYNC_PHASE_NONE;
+			if (monitor->users > 0) --monitor->users;
+		}
+#endif
 	}
 	else if (monitor->owner == self)
 	{
@@ -403,6 +515,56 @@ il2x_i32 il2x_monitor_enter(il2x_object* object, il2x_i32 timeoutMilliseconds)
 	{
 		/* without threads there is no other owner */
 #if defined(IL2X_THREADS)
+#if defined(IL2X_THREAD_EMULATION)
+		if (self_t != 0 && self_t->sync_phase == IL2X_SYNC_PHASE_ENTER && self_t->sync_waiter != 0)
+		{
+			waiter = (il2x_sync_waiter*)self_t->sync_waiter;
+			deadline = self_t->sync_deadline_us;
+		}
+		else
+		{
+			deadline = il2x_sync_deadline(timeoutMilliseconds);
+			waiter = (il2x_sync_waiter*)calloc(1, sizeof(il2x_sync_waiter));
+			if (waiter == 0)
+			{
+				result = IL2X_SYNC_OUT_OF_MEMORY;
+				goto enter_done;
+			}
+			waiter->key = IL2X_MONITOR_ENTER_KEY(monitor);
+			waiter->take = 0;
+			++monitor->users;
+			if (self_t != 0)
+			{
+				self_t->sync_phase = IL2X_SYNC_PHASE_ENTER;
+				self_t->sync_deadline_us = deadline;
+			}
+		}
+
+		while (monitor->owner != 0)
+		{
+			if (il2x_sync_block(stripe, waiter, deadline))
+				continue;
+			if (il2x_emulation_blocked_pending())
+			{
+				IL2X_SYNC_UNLOCK(stripe);
+				return IL2X_SYNC_OK;
+			}
+			if (monitor->owner != 0)
+			{
+				result = IL2X_SYNC_TIMEOUT;
+				break;
+			}
+		}
+
+		--monitor->users;
+		il2x_sync_free_waiter(self_t, waiter);
+		if (self_t != 0) self_t->sync_phase = IL2X_SYNC_PHASE_NONE;
+		if (result == IL2X_SYNC_OK)
+		{
+			monitor->owner = self;
+			monitor->recursion = 1;
+		}
+#else
 		deadline = il2x_sync_deadline(timeoutMilliseconds);
 		waiter.key = IL2X_MONITOR_ENTER_KEY(monitor);
 		waiter.take = 0;
@@ -428,10 +590,14 @@ il2x_i32 il2x_monitor_enter(il2x_object* object, il2x_i32 timeoutMilliseconds)
 			monitor->owner = self;
 			monitor->recursion = 1;
 		}
+#endif
 #else
 		result = IL2X_SYNC_TIMEOUT;
 #endif
 	}
+#if defined(IL2X_THREAD_EMULATION)
+enter_done:
+#endif
 	IL2X_SYNC_UNLOCK(stripe);
 	return result;
 }
@@ -482,12 +648,89 @@ il2x_i32 il2x_monitor_wait(il2x_object* object, il2x_i32 timeoutMilliseconds)
 	il2x_sync_monitor* monitor;
 	il2x_i32 result;
 #if defined(IL2X_THREADS)
+#if defined(IL2X_THREAD_EMULATION)
+	il2x_sync_waiter* waiter;
+	il2x_resumable_thread* self_t = il2x_resumable_current();
+	il2x_i32 recursion;
+	il2x_i64 deadline;
+#else
 	il2x_sync_waiter waiter;
 	il2x_i32 recursion;
+#endif
 #endif
 
 	IL2X_SYNC_LOCK(stripe);
 	monitor = il2x_monitor_find(stripe, object);
+
+#if defined(IL2X_THREAD_EMULATION)
+	/* Resume after park: restore monitor pointer and continue the wait state machine. */
+	if (self_t != 0
+		&& (self_t->sync_phase == IL2X_SYNC_PHASE_WAIT_PULSE || self_t->sync_phase == IL2X_SYNC_PHASE_WAIT_REENTER)
+		&& self_t->sync_waiter != 0)
+	{
+		waiter = (il2x_sync_waiter*)self_t->sync_waiter;
+		recursion = self_t->sync_saved_recursion;
+		if (monitor == 0) monitor = il2x_monitor_find(stripe, object);
+		if (monitor == 0)
+		{
+			il2x_sync_free_waiter(self_t, waiter);
+			self_t->sync_phase = IL2X_SYNC_PHASE_NONE;
+			IL2X_SYNC_UNLOCK(stripe);
+			return IL2X_SYNC_NOT_OWNER;
+		}
+
+		if (self_t->sync_phase == IL2X_SYNC_PHASE_WAIT_PULSE)
+		{
+			if (waiter->woken)
+				self_t->sync_pulse_result = IL2X_SYNC_OK;
+			else if (self_t->sync_timed_out
+				|| (self_t->sync_deadline_us >= 0 && il2x_sync_clock() >= self_t->sync_deadline_us))
+			{
+				il2x_sync_unlink_waiter(stripe, waiter);
+				self_t->sync_timed_out = 0;
+				self_t->sync_pulse_result = IL2X_SYNC_TIMEOUT;
+			}
+			else if (!il2x_sync_block(stripe, waiter, self_t->sync_deadline_us))
+			{
+				if (il2x_emulation_blocked_pending())
+				{
+					IL2X_SYNC_UNLOCK(stripe);
+					return IL2X_SYNC_OK;
+				}
+				self_t->sync_pulse_result = IL2X_SYNC_TIMEOUT;
+			}
+			else
+				self_t->sync_pulse_result = IL2X_SYNC_OK;
+
+			/* Move to re-enter the monitor. */
+			waiter->key = IL2X_MONITOR_ENTER_KEY(monitor);
+			waiter->woken = 0;
+			self_t->sync_phase = IL2X_SYNC_PHASE_WAIT_REENTER;
+			self_t->sync_deadline_us = -1;
+		}
+
+		while (monitor->owner != 0)
+		{
+			if (il2x_sync_block(stripe, waiter, -1))
+				continue;
+			if (il2x_emulation_blocked_pending())
+			{
+				IL2X_SYNC_UNLOCK(stripe);
+				return IL2X_SYNC_OK;
+			}
+		}
+
+		--monitor->users;
+		monitor->owner = self;
+		monitor->recursion = recursion;
+		result = self_t->sync_pulse_result;
+		il2x_sync_free_waiter(self_t, waiter);
+		self_t->sync_phase = IL2X_SYNC_PHASE_NONE;
+		IL2X_SYNC_UNLOCK(stripe);
+		return result;
+	}
+#endif
+
 	if (monitor == 0 || monitor->owner != self)
 	{
 		result = IL2X_SYNC_NOT_OWNER;
@@ -495,6 +738,83 @@ il2x_i32 il2x_monitor_wait(il2x_object* object, il2x_i32 timeoutMilliseconds)
 	else
 	{
 #if defined(IL2X_THREADS)
+#if defined(IL2X_THREAD_EMULATION)
+		recursion = monitor->recursion;
+		monitor->owner = 0;
+		monitor->recursion = 0;
+		++monitor->users;
+		il2x_sync_wake(stripe, IL2X_MONITOR_ENTER_KEY(monitor), 1);
+
+		waiter = (il2x_sync_waiter*)calloc(1, sizeof(il2x_sync_waiter));
+		if (waiter == 0)
+		{
+			monitor->owner = self;
+			monitor->recursion = recursion;
+			--monitor->users;
+			IL2X_SYNC_UNLOCK(stripe);
+			return IL2X_SYNC_OUT_OF_MEMORY;
+		}
+		waiter->key = IL2X_MONITOR_PULSE_KEY(monitor);
+		waiter->take = 0;
+		deadline = il2x_sync_deadline(timeoutMilliseconds);
+		if (self_t != 0)
+		{
+			self_t->sync_phase = IL2X_SYNC_PHASE_WAIT_PULSE;
+			self_t->sync_saved_recursion = recursion;
+			self_t->sync_pulse_result = IL2X_SYNC_OK;
+			self_t->sync_deadline_us = deadline;
+		}
+		if (!il2x_sync_block(stripe, waiter, deadline))
+		{
+			if (il2x_emulation_blocked_pending())
+			{
+				IL2X_SYNC_UNLOCK(stripe);
+				return IL2X_SYNC_OK;
+			}
+			/* timed out before parking (zero remaining) */
+			self_t->sync_pulse_result = IL2X_SYNC_TIMEOUT;
+			waiter->key = IL2X_MONITOR_ENTER_KEY(monitor);
+			waiter->woken = 0;
+			self_t->sync_phase = IL2X_SYNC_PHASE_WAIT_REENTER;
+			while (monitor->owner != 0)
+			{
+				if (il2x_sync_block(stripe, waiter, -1)) continue;
+				if (il2x_emulation_blocked_pending())
+				{
+					IL2X_SYNC_UNLOCK(stripe);
+					return IL2X_SYNC_OK;
+				}
+			}
+			--monitor->users;
+			monitor->owner = self;
+			monitor->recursion = recursion;
+			result = IL2X_SYNC_TIMEOUT;
+			il2x_sync_free_waiter(self_t, waiter);
+			self_t->sync_phase = IL2X_SYNC_PHASE_NONE;
+			IL2X_SYNC_UNLOCK(stripe);
+			return result;
+		}
+		/* woken immediately (should be rare) */
+		self_t->sync_pulse_result = IL2X_SYNC_OK;
+		waiter->key = IL2X_MONITOR_ENTER_KEY(monitor);
+		waiter->woken = 0;
+		self_t->sync_phase = IL2X_SYNC_PHASE_WAIT_REENTER;
+		while (monitor->owner != 0)
+		{
+			if (il2x_sync_block(stripe, waiter, -1)) continue;
+			if (il2x_emulation_blocked_pending())
+			{
+				IL2X_SYNC_UNLOCK(stripe);
+				return IL2X_SYNC_OK;
+			}
+		}
+		--monitor->users;
+		monitor->owner = self;
+		monitor->recursion = recursion;
+		result = IL2X_SYNC_OK;
+		il2x_sync_free_waiter(self_t, waiter);
+		self_t->sync_phase = IL2X_SYNC_PHASE_NONE;
+#else
 		/* the monitor is free while this thread waits, and stays in the table because the thread uses it */
 		recursion = monitor->recursion;
 		monitor->owner = 0;
@@ -513,6 +833,7 @@ il2x_i32 il2x_monitor_wait(il2x_object* object, il2x_i32 timeoutMilliseconds)
 		--monitor->users;
 		monitor->owner = self;
 		monitor->recursion = recursion;
+#endif
 #else
 		(void)timeoutMilliseconds;
 		result = IL2X_SYNC_ALONE;
@@ -563,7 +884,11 @@ static void il2x_sync_any_notify(void)
 {
 	il2x_mutex_lock(&il2x_sync_mutex);
 	il2x_sync_any_ticket = (il2x_sync_any_ticket + 1) & 0x7FFFFFFF;
+#if defined(IL2X_THREAD_EMULATION)
+	il2x_emulation_wake_sync_any();
+#else
 	il2x_condition_notify_all(&il2x_sync_any_changed);
+#endif
 	il2x_mutex_unlock(&il2x_sync_mutex);
 }
 
@@ -581,6 +906,50 @@ il2x_i32 il2x_sync_any_begin(void)
 il2x_i32 il2x_sync_any_wait(il2x_i32 ticket, il2x_i32 timeoutMilliseconds)
 {
 	il2x_i64 deadline = il2x_sync_deadline(timeoutMilliseconds);
+#if defined(IL2X_THREAD_EMULATION)
+	il2x_resumable_thread* self_t = il2x_resumable_current();
+	il2x_i64 deadline_ms;
+
+	il2x_mutex_lock(&il2x_sync_mutex);
+	if (self_t != 0 && self_t->sync_phase == IL2X_SYNC_PHASE_ANY)
+	{
+		deadline = self_t->sync_deadline_us;
+		if (il2x_sync_any_ticket != self_t->sync_any_ticket)
+		{
+			ticket = il2x_sync_any_ticket;
+			self_t->sync_phase = IL2X_SYNC_PHASE_NONE;
+			il2x_mutex_unlock(&il2x_sync_mutex);
+			return ticket;
+		}
+		if (self_t->sync_timed_out || (deadline >= 0 && il2x_sync_clock() >= deadline))
+		{
+			self_t->sync_timed_out = 0;
+			self_t->sync_phase = IL2X_SYNC_PHASE_NONE;
+			ticket = il2x_sync_any_ticket;
+			il2x_mutex_unlock(&il2x_sync_mutex);
+			return ticket;
+		}
+	}
+	else if (self_t != 0)
+	{
+		self_t->sync_phase = IL2X_SYNC_PHASE_ANY;
+		self_t->sync_any_ticket = ticket;
+		self_t->sync_deadline_us = deadline;
+	}
+
+	if (il2x_sync_any_ticket != ticket)
+	{
+		ticket = il2x_sync_any_ticket;
+		if (self_t != 0) self_t->sync_phase = IL2X_SYNC_PHASE_NONE;
+		il2x_mutex_unlock(&il2x_sync_mutex);
+		return ticket;
+	}
+
+	deadline_ms = deadline < 0 ? -1 : deadline / 1000;
+	il2x_mutex_unlock(&il2x_sync_mutex);
+	il2x_emulation_park_sync(deadline_ms);
+	return ticket;
+#else
 	il2x_i64 remaining;
 
 	il2x_mutex_lock(&il2x_sync_mutex);
@@ -600,6 +969,7 @@ il2x_i32 il2x_sync_any_wait(il2x_i32 ticket, il2x_i32 timeoutMilliseconds)
 	ticket = il2x_sync_any_ticket;
 	il2x_mutex_unlock(&il2x_sync_mutex);
 	return ticket;
+#endif
 }
 
 void il2x_sync_any_end(void)
@@ -658,7 +1028,11 @@ static void il2x_sync_count_serve(il2x_sync_stripe* stripe, il2x_i32* count)
 		if (stripe->last == waiter) stripe->last = previous;
 		*count -= waiter->take;
 		waiter->woken = 1;
+#if defined(IL2X_THREAD_EMULATION)
+		if (waiter->thread != 0) il2x_emulation_wake_thread(waiter->thread);
+#else
 		il2x_condition_notify_all(&waiter->condition);
+#endif
 	}
 }
 
@@ -669,13 +1043,57 @@ il2x_i32 il2x_sync_count_wait(il2x_i32* count, il2x_i32 take, il2x_i32 timeoutMi
 	il2x_sync_stripe* stripe = il2x_sync_stripe_of(count);
 	il2x_i32 result = IL2X_SYNC_OK;
 #if defined(IL2X_THREADS)
+#if defined(IL2X_THREAD_EMULATION)
+	il2x_sync_waiter* waiter = 0;
+	il2x_resumable_thread* self_t = il2x_resumable_current();
+	il2x_i64 deadline;
+#else
 	il2x_sync_waiter waiter;
+#endif
 #endif
 
 	IL2X_SYNC_LOCK(stripe);
+#if defined(IL2X_THREAD_EMULATION)
+	if (self_t != 0 && self_t->sync_phase == IL2X_SYNC_PHASE_COUNT && self_t->sync_waiter != 0)
+	{
+		waiter = (il2x_sync_waiter*)self_t->sync_waiter;
+		if (waiter->woken)
+		{
+			/* share already taken by serve */
+			il2x_sync_free_waiter(self_t, waiter);
+			self_t->sync_phase = IL2X_SYNC_PHASE_NONE;
+			IL2X_SYNC_UNLOCK(stripe);
+			return IL2X_SYNC_OK;
+		}
+		deadline = self_t->sync_deadline_us;
+		if (!il2x_sync_block(stripe, waiter, deadline))
+		{
+			if (il2x_emulation_blocked_pending())
+			{
+				IL2X_SYNC_UNLOCK(stripe);
+				return IL2X_SYNC_OK;
+			}
+			il2x_sync_free_waiter(self_t, waiter);
+			self_t->sync_phase = IL2X_SYNC_PHASE_NONE;
+			IL2X_SYNC_UNLOCK(stripe);
+			return IL2X_SYNC_TIMEOUT;
+		}
+		il2x_sync_free_waiter(self_t, waiter);
+		self_t->sync_phase = IL2X_SYNC_PHASE_NONE;
+		IL2X_SYNC_UNLOCK(stripe);
+		return IL2X_SYNC_OK;
+	}
+#endif
 	if (*count > 0)
 	{
 		*count -= take;
+#if defined(IL2X_THREAD_EMULATION)
+		if (self_t != 0 && self_t->sync_phase == IL2X_SYNC_PHASE_COUNT && self_t->sync_waiter != 0)
+		{
+			il2x_sync_free_waiter(self_t, (il2x_sync_waiter*)self_t->sync_waiter);
+			self_t->sync_phase = IL2X_SYNC_PHASE_NONE;
+		}
+#endif
 	}
 	else if (timeoutMilliseconds == 0)
 	{
@@ -684,10 +1102,43 @@ il2x_i32 il2x_sync_count_wait(il2x_i32* count, il2x_i32 take, il2x_i32 timeoutMi
 	else
 	{
 #if defined(IL2X_THREADS)
+#if defined(IL2X_THREAD_EMULATION)
+		deadline = il2x_sync_deadline(timeoutMilliseconds);
+		waiter = (il2x_sync_waiter*)calloc(1, sizeof(il2x_sync_waiter));
+		if (waiter == 0)
+		{
+			IL2X_SYNC_UNLOCK(stripe);
+			return IL2X_SYNC_OUT_OF_MEMORY;
+		}
+		waiter->key = count;
+		waiter->take = take;
+		if (self_t != 0)
+		{
+			self_t->sync_phase = IL2X_SYNC_PHASE_COUNT;
+			self_t->sync_deadline_us = deadline;
+		}
+		if (!il2x_sync_block(stripe, waiter, deadline))
+		{
+			if (il2x_emulation_blocked_pending())
+			{
+				IL2X_SYNC_UNLOCK(stripe);
+				return IL2X_SYNC_OK;
+			}
+			il2x_sync_free_waiter(self_t, waiter);
+			if (self_t != 0) self_t->sync_phase = IL2X_SYNC_PHASE_NONE;
+			result = IL2X_SYNC_TIMEOUT;
+		}
+		else
+		{
+			il2x_sync_free_waiter(self_t, waiter);
+			if (self_t != 0) self_t->sync_phase = IL2X_SYNC_PHASE_NONE;
+		}
+#else
 		/* a thread that is woken has been given its share */
 		waiter.key = count;
 		waiter.take = take;
 		if (!il2x_sync_block(stripe, &waiter, il2x_sync_deadline(timeoutMilliseconds))) result = IL2X_SYNC_TIMEOUT;
+#endif
 #else
 		result = IL2X_SYNC_ALONE;
 #endif

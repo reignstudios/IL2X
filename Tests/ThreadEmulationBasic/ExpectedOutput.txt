@@ -7,4 +7,7 @@ spinner joined = True
 join times out = True
 still alive = True
 join after end = True
+monitor counter = 800
+monitor pulse = True
+event ball = 100
 PASS

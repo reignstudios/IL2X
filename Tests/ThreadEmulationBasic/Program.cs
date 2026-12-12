@@ -48,6 +48,65 @@ internal static class Program
 		Interlocked.Exchange(ref release, 1);
 		waiting.Join();
 		Console.WriteLine("join after end = True");
+
+		// Monitor contention: many logical threads under one lock.
+		object gate = new object();
+		int counter = 0;
+		var workers = new Thread[4];
+		for (int i = 0; i < workers.Length; i++)
+		{
+			workers[i] = new Thread(() =>
+			{
+				for (int n = 0; n < 200; n++)
+				{
+					lock (gate) { counter++; }
+				}
+			});
+			workers[i].Start();
+		}
+		for (int i = 0; i < workers.Length; i++) workers[i].Join();
+		Console.WriteLine("monitor counter = " + counter);
+
+		// Wait/Pulse hand-off.
+		object pulseGate = new object();
+		int pulseSeen = 0;
+		var waiter = new Thread(() =>
+		{
+			lock (pulseGate)
+			{
+				Monitor.Wait(pulseGate);
+				pulseSeen = 1;
+			}
+		});
+		waiter.Start();
+		Thread.Sleep(20);
+		lock (pulseGate) { Monitor.Pulse(pulseGate); }
+		waiter.Join();
+		Console.WriteLine("monitor pulse = " + (pulseSeen == 1));
+
+		// AutoResetEvent ping-pong (wait-handle counters).
+		var ping = new AutoResetEvent(false);
+		var pong = new AutoResetEvent(false);
+		int ball = 0;
+		var peer = new Thread(() =>
+		{
+			for (int i = 0; i < 50; i++)
+			{
+				ping.WaitOne();
+				ball++;
+				pong.Set();
+			}
+		});
+		peer.Start();
+		for (int i = 0; i < 50; i++)
+		{
+			ping.Set();
+			pong.WaitOne();
+			ball++;
+		}
+		peer.Join();
+		Console.WriteLine("event ball = " + ball);
+
 		Console.WriteLine("PASS");
 		return 0;
 	}

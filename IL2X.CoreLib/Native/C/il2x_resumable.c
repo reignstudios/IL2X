@@ -50,7 +50,12 @@ void il2x_resumable_init(void)
 	il2x_resumable_main_thread.driver_depth = 0;
 	il2x_resumable_main_thread.wait = IL2X_EMU_WAIT_NONE;
 	il2x_resumable_main_thread.join_finished = 0;
+	il2x_resumable_main_thread.join_timer_expired = 0;
 	il2x_resumable_main_thread.deadline_ms = -1;
+	il2x_resumable_main_thread.sync_id = 0;
+	il2x_resumable_main_thread.sync_waiter = 0;
+	il2x_resumable_main_thread.sync_timed_out = 0;
+	il2x_resumable_main_thread.sync_phase = 0;
 	il2x_resumable_main_thread.thread_object = 0;
 	il2x_resumable_main_thread.saved_exc_frame = 0;
 	il2x_resumable_main_thread.saved_exc_current = 0;
@@ -197,7 +202,8 @@ int il2x_emulation_any_timer_waiters(void)
 	for (t = il2x_emulation_all; t != 0; t = t->all_next)
 	{
 		if (!t->alive || t->ready) continue;
-		if ((t->wait == IL2X_EMU_WAIT_SLEEP || t->wait == IL2X_EMU_WAIT_JOIN) && t->deadline_ms >= 0)
+		if ((t->wait == IL2X_EMU_WAIT_SLEEP || t->wait == IL2X_EMU_WAIT_JOIN || t->wait == IL2X_EMU_WAIT_SYNC)
+			&& t->deadline_ms >= 0)
 			return 1;
 	}
 	return 0;
@@ -219,11 +225,13 @@ int il2x_emulation_wake_due_timers(void)
 		}
 		else if (now < t->deadline_ms) continue;
 
-		if (t->wait == IL2X_EMU_WAIT_JOIN || t->wait == IL2X_EMU_WAIT_SLEEP)
+		if (t->wait == IL2X_EMU_WAIT_JOIN || t->wait == IL2X_EMU_WAIT_SLEEP || t->wait == IL2X_EMU_WAIT_SYNC)
 		{
 			if (t->wait == IL2X_EMU_WAIT_JOIN
 				&& (t->join_finished == 0 || !*t->join_finished))
 				t->join_timer_expired = 1;
+			if (t->wait == IL2X_EMU_WAIT_SYNC)
+				t->sync_timed_out = 1;
 			t->wait = IL2X_EMU_WAIT_NONE;
 			t->join_finished = 0;
 			t->deadline_ms = -1;
@@ -273,6 +281,49 @@ int il2x_emulation_take_blocked(void)
 	int v = il2x_emulation_blocked_sticky;
 	il2x_emulation_blocked_sticky = 0;
 	return v;
+}
+
+int il2x_emulation_blocked_pending(void)
+{
+	return il2x_emulation_blocked_sticky;
+}
+
+void il2x_emulation_wake_thread(il2x_resumable_thread* thread)
+{
+	if (thread == 0 || !thread->alive) return;
+	thread->wait = IL2X_EMU_WAIT_NONE;
+	thread->deadline_ms = -1;
+	thread->sync_timed_out = 0;
+	il2x_emulation_enqueue(thread);
+}
+
+void il2x_emulation_wake_sync_any(void)
+{
+	il2x_resumable_thread* t;
+	for (t = il2x_emulation_all; t != 0; t = t->all_next)
+	{
+		if (!t->alive) continue;
+		if (t->wait != IL2X_EMU_WAIT_SYNC) continue;
+		/* sync_phase ANY == 5 (il2x_sync.c); avoid including sync.h here. */
+		if (t->sync_phase != 5) continue;
+		il2x_emulation_wake_thread(t);
+	}
+}
+
+int il2x_emulation_park_sync(il2x_i64 deadline_ms)
+{
+	il2x_resumable_thread* t = il2x_resumable_self;
+
+	if (t == 0)
+	{
+		fputs("IL2X: sync park without logical thread\n", stderr);
+		exit(1);
+	}
+	t->ready = 0;
+	t->wait = IL2X_EMU_WAIT_SYNC;
+	t->deadline_ms = deadline_ms;
+	il2x_emulation_blocked_sticky = 1;
+	return 1;
 }
 
 void il2x_emulation_set_bootstrap(int on)
