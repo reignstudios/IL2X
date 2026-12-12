@@ -283,6 +283,12 @@ typedef struct il2x_mutex { void* state; } il2x_mutex;         /* a slim reader/
 typedef struct il2x_condition { void* state; } il2x_condition; /* a condition variable */
 #define IL2X_MUTEX_INIT { 0 }
 #define IL2X_CONDITION_INIT { 0 }
+#elif defined(IL2X_THREAD_EMULATION)
+/* Asm.js: one OS thread; locks are no-ops until cooperative waits replace them. */
+typedef struct il2x_mutex { int unused; } il2x_mutex;
+typedef struct il2x_condition { int unused; } il2x_condition;
+#define IL2X_MUTEX_INIT { 0 }
+#define IL2X_CONDITION_INIT { 0 }
 #else
 #include <pthread.h>
 typedef struct il2x_mutex { pthread_mutex_t state; } il2x_mutex;

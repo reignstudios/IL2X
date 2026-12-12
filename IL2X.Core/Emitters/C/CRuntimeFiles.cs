@@ -21,6 +21,12 @@ internal static class CRuntimeFiles
 	/// <summary>Preprocessor definition that selects the thread safe variant of the runtime and of the generated code.</summary>
 	public const string ThreadsDefine = "IL2X_THREADS";
 
+	/// <summary>
+	/// Asm.js (fastcomp) only: logical threads via IL2X-owned resumable frames (no pthreads).
+	/// Added by the hosted toolchain when <see cref="ThreadsDefine"/> is set for <c>asmjs</c>; never on Win/WASM/NaCl/PNaCl.
+	/// </summary>
+	public const string ThreadEmulationDefine = "IL2X_THREAD_EMULATION";
+
 	/// <summary>Header with the vector types and intrinsics of the C compiler, and the conversions of vector structs to them.</summary>
 	public const string SimdHeader = "il2x_simd.h";
 	public const string ReflectionHeader = "il2x_reflection.h";

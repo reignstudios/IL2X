@@ -43,11 +43,11 @@ public static class HostedPlatform
 	/// <summary>Capabilities of a hosted compiler when the program is run the way IL2X drives it (Node for Emscripten, sel_ldr for NaCl).</summary>
 	public static HostedCapabilities Capabilities(CCompiler compiler) => compiler switch
 	{
-		// Node + MEMFS: files; Wasm also has -pthread. Asm.js is built single-threaded, so no Threads.
+		// Node + MEMFS: files. Wasm uses -pthread. Asm.js uses IL2X thread emulation (IL2X_THREAD_EMULATION; no pthreads).
 		CCompiler.Wasm =>
 			HostedCapabilities.Stdio | HostedCapabilities.FileIO | HostedCapabilities.Directories | HostedCapabilities.Threads | HostedCapabilities.SecureRandom,
 		CCompiler.AsmJs =>
-			HostedCapabilities.Stdio | HostedCapabilities.FileIO | HostedCapabilities.Directories | HostedCapabilities.SecureRandom,
+			HostedCapabilities.Stdio | HostedCapabilities.FileIO | HostedCapabilities.Directories | HostedCapabilities.Threads | HostedCapabilities.SecureRandom,
 
 		// sel_ldr (newlib + matched irt_core): stdio, FileIO, directories, pthreads, IRT CSPRNG.
 		// No host sockets, devices, process launch, or dynamic P/Invoke.
@@ -156,13 +156,15 @@ public static class HostedPlatform
 		HostedCapabilities need = RequiredCapabilities(testName);
 		HostedCapabilities missing = need & ~have;
 		// A missing host feature other than threads (AsyncIO's sockets) is the reason on every hosted target.
-		if (compiler == CCompiler.AsmJs && (missing & ~HostedCapabilities.Threads) == HostedCapabilities.None
-			&& (StartsOsThreads(testName) || missing.HasFlag(HostedCapabilities.Threads)))
+		// Asm.js has Threads capability via IL2X_THREAD_EMULATION, but the resumable-frame runtime is
+		// not finished yet — keep pure OS-thread tests skipped until the harness unskip step.
+		// Tests that also need sockets/etc. (e.g. AsyncIO) fall through to their real missing reason.
+		if (compiler == CCompiler.AsmJs && StartsOsThreads(testName)
+			&& (missing & ~HostedCapabilities.Threads) == HostedCapabilities.None)
 		{
-			reason = "unsupported on asm.js: built without pthreads; use wasm for OS-thread tests";
+			reason = "asm.js thread emulation not ready yet; suite still skips OS-thread tests";
 			return false;
 		}
-		if (compiler == CCompiler.AsmJs) missing &= ~HostedCapabilities.Threads;
 		if (missing == HostedCapabilities.None) return true;
 
 		reason = DescribeMissing(missing);

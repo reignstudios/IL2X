@@ -23,7 +23,7 @@
  * IL2X class/closure layouts on ILP32 often place Int64 at offset 4 (after the type pointer),
  * and stack slots need not be 8-aligned either. Serialize unaligned 64-bit atomics with a lock.
  */
-#if (defined(__EMSCRIPTEN__) || defined(__wasm__)) && defined(IL2X_THREADS)
+#if (defined(__EMSCRIPTEN__) || defined(__wasm__)) && defined(IL2X_THREADS) && !defined(IL2X_THREAD_EMULATION)
 #include <pthread.h>
 #include <stdint.h>
 static pthread_mutex_t il2x_atomic_i64_unaligned_lock = PTHREAD_MUTEX_INITIALIZER;
@@ -32,6 +32,7 @@ static pthread_mutex_t il2x_atomic_i64_unaligned_lock = PTHREAD_MUTEX_INITIALIZE
 #define IL2X_ATOMIC_I64_IS_ALIGNED(p) ((((uintptr_t)(const void*)(p)) & 7u) == 0u)
 #elif defined(__EMSCRIPTEN__) || defined(__wasm__)
 #include <stdint.h>
+/* Single-OS-thread wasm/asm.js (including IL2X_THREAD_EMULATION): no lock needed. */
 #define IL2X_ATOMIC_I64_UNALIGNED_LOCK() ((void)0)
 #define IL2X_ATOMIC_I64_UNALIGNED_UNLOCK() ((void)0)
 #define IL2X_ATOMIC_I64_IS_ALIGNED(p) ((((uintptr_t)(const void*)(p)) & 7u) == 0u)

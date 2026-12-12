@@ -27,6 +27,7 @@ static il2x_condition il2x_thread_changed = IL2X_CONDITION_INIT;
 /* Number of running threads that keep the program alive, not counting the main thread. */
 static il2x_i32 il2x_thread_foreground_count = 0;
 
+#if !defined(IL2X_THREAD_EMULATION)
 /*
  * Runs a started thread below its stack marker. Until info->done the Thread object is kept alive by the
  * starting thread, which waits with info (and so info->thread) on its own stack; after that by the local
@@ -79,6 +80,8 @@ static void il2x_thread_outer(il2x_thread_start_info* info)
 	(*main_fn)(info, &stack_marker);
 }
 
+#endif /* !IL2X_THREAD_EMULATION */
+
 /* ---- the operating system ---- */
 
 #if defined(_WIN32)
@@ -104,6 +107,16 @@ static il2x_bool il2x_thread_create(il2x_thread_start_info* info, il2x_i32 stack
 	/* nothing waits for the thread through its handle */
 	CloseHandle(handle);
 	return 1;
+}
+
+#elif defined(IL2X_THREAD_EMULATION)
+
+/* Logical threads land in the scheduler step; until then Start fails cleanly (no pthreads). */
+static il2x_bool il2x_thread_create(il2x_thread_start_info* info, il2x_i32 stackSize)
+{
+	(void)info;
+	(void)stackSize;
+	return 0;
 }
 
 #else

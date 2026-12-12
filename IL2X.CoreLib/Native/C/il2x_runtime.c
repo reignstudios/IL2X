@@ -289,6 +289,23 @@ void il2x_condition_notify_all(il2x_condition* condition)
 	WakeAllConditionVariable((void*)condition);
 }
 
+#elif defined(IL2X_THREAD_EMULATION)
+
+/* One OS thread: locks are no-ops. Cooperative waits come in a later step. */
+void il2x_raw_mutex_lock(il2x_raw_mutex* mutex) { (void)mutex; }
+void il2x_raw_mutex_unlock(il2x_raw_mutex* mutex) { (void)mutex; }
+int il2x_raw_mutex_try_lock(il2x_raw_mutex* mutex) { (void)mutex; return 1; }
+void il2x_mutex_lock(il2x_mutex* mutex) { (void)mutex; }
+void il2x_mutex_unlock(il2x_mutex* mutex) { (void)mutex; }
+il2x_bool il2x_condition_wait(il2x_condition* condition, il2x_mutex* mutex, il2x_i32 timeoutMilliseconds)
+{
+	(void)condition;
+	(void)mutex;
+	(void)timeoutMilliseconds;
+	return 1;
+}
+void il2x_condition_notify_all(il2x_condition* condition) { (void)condition; }
+
 #else
 
 #include <time.h>

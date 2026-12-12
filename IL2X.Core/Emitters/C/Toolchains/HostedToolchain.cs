@@ -154,7 +154,7 @@ internal sealed class HostedToolchain : CToolchain
 			// -iquote (not -I): on Windows, generated Signal.h would otherwise shadow <signal.h> when
 			// pthread/time include it (case-insensitive FS), breaking pthread types on NaCl.
 			string options = compile + " -std=c89 -pedantic -Wall " + optimization + common
-				+ QuoteIncludeOptions(request.IncludeDirectories, request.Defines.Concat(PlatformDefines()));
+				+ QuoteIncludeOptions(request.IncludeDirectories, request.Defines.Concat(PlatformDefines(request)));
 			foreach (string directory in request.ThirdParty.SelectMany(thirdParty => thirdParty.PublicIncludeDirectories))
 			{
 				options += " -isystem \"" + directory.TrimEnd('\\', '/').Replace('\\', '/') + "\"";
@@ -198,7 +198,7 @@ internal sealed class HostedToolchain : CToolchain
 			string memory = compiler == CCompiler.AsmJs
 				? " -sINITIAL_MEMORY=" + AsmJsMemory + " -sTOTAL_STACK=1048576"
 				: " -sINITIAL_MEMORY=67108864 -sALLOW_MEMORY_GROWTH=1 -sSTACK_SIZE=1048576";
-			// Real OS threads: -pthread (SharedArrayBuffer), Wasm only; asm.js is built single-threaded.
+			// Real OS threads: -pthread (SharedArrayBuffer), Wasm only. Asm.js uses IL2X_THREAD_EMULATION (no -pthread).
 			string threads = request.Threads && compiler == CCompiler.Wasm ? " -pthread -sPTHREAD_POOL_SIZE=8 -sDEFAULT_PTHREAD_STACK_SIZE=1048576" : "";
 			// The asm.js optimizer and "use asm" emission run at link time, so the link gets the -O level too.
 			// One asm.js artifact runs in Node and in a browser page (see HostedBrowserRunner).
@@ -293,7 +293,7 @@ internal sealed class HostedToolchain : CToolchain
 		}
 	}
 
-	private IEnumerable<string> PlatformDefines()
+	private IEnumerable<string> PlatformDefines(CBuildRequest? request = null)
 	{
 		// Disable host-only surfaces that the CLI runners cannot provide.
 		yield return "IL2X_NO_SOCKETS";
@@ -304,6 +304,9 @@ internal sealed class HostedToolchain : CToolchain
 			// -std=c89 sets __STRICT_ANSI__, which would hide ftruncate; FileStream.SetLength needs it.
 			yield return "_POSIX_C_SOURCE=200112L";
 		}
+		// Asm.js + Thread.Start: logical threads only (no -pthread). Other hosted targets never get this.
+		if (compiler == CCompiler.AsmJs && request != null && request.Threads)
+			yield return CRuntimeFiles.ThreadEmulationDefine;
 	}
 
 	private IReadOnlyDictionary<string, string>? ToolEnvironment()

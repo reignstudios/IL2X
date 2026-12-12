@@ -170,6 +170,26 @@ static il2x_i64 il2x_sync_clock(void)
 #define IL2X_SYNC_CONDITION_INIT(condition) ((condition)->state = 0)
 #define IL2X_SYNC_CONDITION_DESTROY(condition) ((void)0)
 
+#elif defined(IL2X_THREAD_EMULATION)
+
+#include <time.h>
+
+static il2x_i64 il2x_sync_clock(void)
+{
+	struct timespec now;
+#if defined(CLOCK_MONOTONIC)
+	if (clock_gettime(CLOCK_MONOTONIC, &now) != 0)
+#endif
+	{
+		if (clock_gettime(CLOCK_REALTIME, &now) != 0) return 0;
+	}
+	return (il2x_i64)now.tv_sec * 1000000 + (il2x_i64)(now.tv_nsec / 1000);
+}
+
+/* Dummy conditions; cooperative parks replace this path later. */
+#define IL2X_SYNC_CONDITION_INIT(condition) ((void)(condition))
+#define IL2X_SYNC_CONDITION_DESTROY(condition) ((void)(condition))
+
 #else
 
 /* il2x_platform.h asks for these declarations (_POSIX_C_SOURCE) when the compiler runs in strict ISO C mode */
