@@ -48,4 +48,6 @@ Helpers: nothing to run, 42
 typeof(X).Assembly: True
 same assembly object: True
 equal: True True True
+by name: True True True True
+no such assembly: FileNotFoundException, True
 different: True False False False True

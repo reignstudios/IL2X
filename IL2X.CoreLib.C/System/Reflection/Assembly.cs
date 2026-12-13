@@ -10,7 +10,8 @@ namespace System.Reflection
 	/// Deviations from .NET: a compiled program is one executable; its assemblies are not files and cannot be
 	/// loaded, listed or inspected. What is left of an assembly is its name and its manifest resources:
 	/// - <see cref="Location"/> is empty, like for an assembly that was loaded from memory in .NET.
-	/// - There is no way to load an assembly or to read its attributes.
+	/// - <see cref="Load(string)"/> finds an assembly of the program by its name; nothing can be loaded that the
+	///   program was not compiled from. There is no way to read the attributes of an assembly.
 	/// - <see cref="GetTypes"/> lists the types of an assembly, which keeps all of them in the program: see there.
 	/// - Manifest resources are only part of a program that reads resources. Small ones are part of the
 	///   executable; large ones are files the compiler writes into the directory "NAME.resources" next to the
@@ -74,6 +75,28 @@ namespace System.Reflection
 		[RuntimeIntrinsic(RuntimeIntrinsics.AssemblyGetExecutingAssembly)]
 		public static extern Assembly GetExecutingAssembly();
 
+		/// <summary>
+		/// The assembly with the given name: its simple name ("Name") or its display name ("Name, Version=...",
+		/// of which only the simple name is compared, without regard to case).
+		///
+		/// Deviation from .NET: nothing is loaded. The assemblies that can be found are the ones the program was
+		/// compiled from: the assembly of the program, everything it references directly or indirectly, and the
+		/// assemblies that were named when it was published. Any other name throws FileNotFoundException, as a
+		/// name without a file does in .NET.
+		/// </summary>
+		public static Assembly Load(string assemblyString)
+		{
+			if (assemblyString == null) throw new ArgumentNullException("assemblyString");
+			if (assemblyString.Length == 0) throw new ArgumentException("String cannot have zero length.");
+			return RuntimeAssembly.Find(new AssemblyName(assemblyString).Name, assemblyString);
+		}
+
+		public static Assembly Load(AssemblyName assemblyRef)
+		{
+			if (assemblyRef == null) throw new ArgumentNullException("assemblyRef");
+			return RuntimeAssembly.Find(assemblyRef.Name, assemblyRef.FullName);
+		}
+
 		/// <summary>The assembly with the entry point of the program.</summary>
 		public static Assembly? GetEntryAssembly() => RuntimeAssembly.Get(AssemblyNative.Entry());
 
@@ -121,6 +144,21 @@ namespace System.Reflection
 				assemblies[index] = assembly;
 			}
 			return assembly;
+		}
+
+		/// <summary>The assembly of the program with a simple name; throws like .NET does for an assembly that has no file.</summary>
+		internal static Assembly Find(string? name, string displayName)
+		{
+			if (!string.IsNullOrEmpty(name))
+			{
+				int count = AssemblyNative.Count();
+				for (int i = 0; i != count; ++i)
+				{
+					if (string.Equals(String.CreateFromUtf8(AssemblyNative.Name(i)), name, StringComparison.OrdinalIgnoreCase)) return Get(i);
+				}
+			}
+
+			throw new FileNotFoundException("Could not load file or assembly '" + displayName + "'. The system cannot find the file specified.", displayName);
 		}
 
 		public override string FullName => String.CreateFromUtf8(AssemblyNative.FullName(_index));

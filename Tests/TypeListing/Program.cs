@@ -307,6 +307,19 @@ internal static class Program
 
 		Assembly other = typeof(object).Assembly;
 		Console.WriteLine("equal: " + (byType == Assembly.GetExecutingAssembly()) + " " + byType.Equals(Assembly.GetExecutingAssembly()) + " " + (byType.GetHashCode() == Assembly.GetExecutingAssembly().GetHashCode()));
+		// by name: the assemblies of the program can be found, and nothing else
+		Console.WriteLine("by name: " + (Assembly.Load("TypeListing") == byType) + " " + (Assembly.Load("typelisting") == byType)
+			+ " " + (Assembly.Load(byType.FullName) == byType) + " " + (Assembly.Load(new AssemblyName(byType.FullName)) == byType));
+		try
+		{
+			Assembly.Load("NoSuchAssembly, Version=1.0.0.0");
+			Console.WriteLine("loaded an assembly that does not exist");
+		}
+		catch (System.IO.FileNotFoundException exception)
+		{
+			Console.WriteLine("no such assembly: FileNotFoundException, " + exception.FileName!.StartsWith("NoSuchAssembly"));
+		}
+
 		Console.WriteLine("different: " + (byType != other) + " " + (byType == other) + " " + byType.Equals(other) + " " + (other == null) + " " + (Assembly.GetEntryAssembly() == byType));
 	}
 }
