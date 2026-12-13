@@ -3,8 +3,9 @@ using System.Collections;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Linq;
+using System.Runtime.InteropServices;
 
-// Collections: comparers, List, the helpers of Array, Dictionary, HashSet, Stack, Queue, LinkedList, the
+// Collections: comparers, List and its storage as a span, the helpers of Array, Dictionary, HashSet, Stack, Queue, LinkedList, the
 // read-only wrappers and LINQ. ExpectedOutput.txt is the output of this very program on .NET, so everything
 // printed here is behavior IL2X.CoreLib.C shares with it: enumeration orders, capacities, the results of the
 // unstable sort and the messages of exceptions.
@@ -266,6 +267,7 @@ internal static class Program
 		Comparers();
 		Lists();
 		ListSearchAndSort();
+		ListStorage();
 		Arrays();
 		Sorting();
 		Dictionaries();
@@ -284,6 +286,49 @@ internal static class Program
 		LinqGrouping();
 		Console.WriteLine("done");
 		return 0;
+	}
+
+	private static void ListStorage()
+	{
+		Console.WriteLine("-- the storage of a list");
+
+		var numbers = new List<int> { 1, 2, 3, 4, 5 };
+		Span<int> span = CollectionsMarshal.AsSpan(numbers);
+		Show("length", span.Length);
+		for (int i = 0; i < span.Length; ++i) span[i] *= 10;
+		span.Slice(1, 2).Reverse();
+		Show("written through the span", string.Join(" ", numbers));
+
+		ref int first = ref span[0];
+		first = 7;
+		Show("through a reference", numbers[0]);
+
+		Show("of null", CollectionsMarshal.AsSpan<string>(null).Length);
+		Show("of empty", CollectionsMarshal.AsSpan(new List<string>()).IsEmpty);
+
+		var points = new List<(float X, float Y)> { (1, 2), (3, 4) };
+		foreach (ref var point in CollectionsMarshal.AsSpan(points)) point.X += point.Y;
+		Show("structs in place", points[0].X + " " + points[1].X);
+
+		CollectionsMarshal.SetCount(numbers, 2);
+		Show("shrunk", string.Join(" ", numbers));
+		CollectionsMarshal.SetCount(numbers, 40);
+		Show("grown", numbers.Count);
+		CollectionsMarshal.AsSpan(numbers).Slice(2).Fill(9);
+		Show("filled", numbers[2] + numbers[39]);
+
+		var names = new List<string> { "a", "b", "c" };
+		CollectionsMarshal.SetCount(names, 1);
+		CollectionsMarshal.SetCount(names, 3);
+		Show("references are cleared", names[1] == null && names[2] == null);
+		try
+		{
+			CollectionsMarshal.SetCount(names, -1);
+		}
+		catch (ArgumentOutOfRangeException)
+		{
+			Show("negative count", "ArgumentOutOfRangeException");
+		}
 	}
 
 	private static void Comparers()

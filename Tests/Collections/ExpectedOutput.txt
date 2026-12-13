@@ -147,6 +147,18 @@ big first: 1
 big middle: 467
 big last: 998
 as read only: [1000, 8, 8, 5, 3, 3, 2, 1]
+-- the storage of a list
+length: 5
+written through the span: 10 30 20 40 50
+through a reference: 7
+of null: 0
+of empty: true
+structs in place: 3 7
+shrunk: 7 30
+grown: 40
+filled: 18
+references are cleared: true
+negative count: ArgumentOutOfRangeException
 -- array
 index of: 1
 index of from: 6
