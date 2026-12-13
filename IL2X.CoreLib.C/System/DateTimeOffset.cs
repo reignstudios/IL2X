@@ -188,7 +188,7 @@ namespace System
 	/// - Parse and TryParse read ISO 8601 only (see <see cref="Iso8601"/>), the form JSON and HTTP APIs use;
 	///   a date and time without an offset is taken as local time, like in .NET.
 	/// </summary>
-	public readonly struct DateTimeOffset : IEquatable<DateTimeOffset>, IComparable<DateTimeOffset>, IFormattable
+	public readonly struct DateTimeOffset : IEquatable<DateTimeOffset>, IComparable<DateTimeOffset>, IFormattable, ISpanFormattable
 	{
 		private const long TicksPerMillisecond = 10000;
 		private const long TicksPerSecond = 10000000;
@@ -405,6 +405,11 @@ namespace System
 
 		public string ToString(string? format) => ToString(format, null);
 		public string ToString(IFormatProvider? formatProvider) => ToString(null, formatProvider);
+
+		public bool TryFormat(Span<char> destination, out int charsWritten, ReadOnlySpan<char> format = default, IFormatProvider? formatProvider = null)
+		{
+			return Number.TryCopyTo(ToString(format.IsEmpty ? null : new string(format), formatProvider), destination, out charsWritten);
+		}
 
 		/// <summary>
 		/// The date and time of the clock in a format of DateTime; 'K' and 'z' in a custom format stand for
