@@ -181,6 +181,9 @@ public sealed class ProgramAnalyzer
 		if (type.BaseType != null) RequireRuntimeType(type.BaseType);
 		if (type.IsArray) RequireRuntimeType(type.ElementType!);
 
+		// the description of an enum names its underlying type: a box of one unboxes as the other
+		if (type.Kind == ResolvedTypeKind.Enum) RequireRuntimeType(type.ElementType!);
+
 		// the description of a Nullable<T> names T (Nullable.GetUnderlyingType)
 		if (TypeSystemContext.IsNullable(type)) RequireRuntimeType(type.GenericArguments[0]);
 		if (listsFields) RequireFieldTypes(type);

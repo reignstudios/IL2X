@@ -13,8 +13,13 @@ namespace System
 		/// <summary>What 'box Nullable&lt;T&gt;' does.</summary>
 		internal static object? Box(T? value) => value.hasValue ? (object)value.value : null;
 
-		/// <summary>What 'unbox.any Nullable&lt;T&gt;' does.</summary>
-		internal static T? Unbox(object? boxed) => boxed == null ? default(T?) : new T?((T)boxed);
+		/// <summary>What 'unbox.any Nullable&lt;T&gt;' does. Only a box of exactly a T has a value for it: not an enum for its underlying type.</summary>
+		internal static T? Unbox(object? boxed)
+		{
+			if (boxed == null) return default(T?);
+			if (boxed is T) return new T?((T)boxed);
+			throw new InvalidCastException();
+		}
 
 		public Nullable(T value)
 		{

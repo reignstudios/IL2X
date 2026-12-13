@@ -775,7 +775,14 @@ il2x_object* il2x_cast_exact(il2x_object* object, const il2x_type* type)
 il2x_object* il2x_unbox(il2x_object* object, const il2x_type* type)
 {
 	if (object == 0) il2x_throw_null_reference();
-	if (object->type != type) il2x_throw_invalid_cast();
+	if (object->type != type)
+	{
+		/* like .NET: an enum unboxes as its underlying type, and that type or another enum of it as the enum */
+		const il2x_type* boxed = object->type;
+		if ((boxed->flags & IL2X_TYPE_ENUM) != 0) boxed = boxed->elementType;
+		if ((type->flags & IL2X_TYPE_ENUM) != 0) type = type->elementType;
+		if (boxed != type || type == 0) il2x_throw_invalid_cast();
+	}
 	return object;
 }
 

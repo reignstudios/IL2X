@@ -36,6 +36,12 @@ internal enum Level : short
 	High = 2
 }
 
+internal enum Kind
+{
+	First,
+	Second
+}
+
 internal static class Program
 {
 	private static string Describe(object? value)
@@ -60,6 +66,28 @@ internal static class Program
 	private static T Unbox<T>(object value) => (T)value;
 
 	private static object Box<T>(T value) => value!;
+
+	private static string Try<T>(object value)
+	{
+		try
+		{
+			return ((T)value)!.ToString()!;
+		}
+		catch (InvalidCastException)
+		{
+			return "no";
+		}
+	}
+
+	// an enum unboxes as its underlying type, and that type or another enum of it unboxes as the enum; nothing else does
+	private static void Enums()
+	{
+		object high = Level.High, day = DayOfWeek.Friday, kind = Kind.Second, number = 5, small = (short)2, unsigned = 3u;
+		Console.WriteLine((short)high + " " + (int)day + " " + (int)kind + " " + (DayOfWeek)number + " " + (Level)small + " " + (Kind)day + " " + (DayOfWeek)kind);
+		Console.WriteLine(Try<int>(high) + " " + Try<short>(day) + " " + Try<Level>(number) + " " + Try<Level>(day) + " " + Try<uint>(day) + " " + Try<DayOfWeek>(unsigned) + " " + Try<long>(day) + " " + Try<Point>(day));
+		Console.WriteLine(Try<short>(high) + " " + Try<int>(kind) + " " + Try<Kind>(number) + " " + Try<DayOfWeek>(day) + " " + Try<int?>(day) + " " + Try<DayOfWeek?>(number));
+		Console.WriteLine((high is short) + " " + (day is int) + " " + (number is DayOfWeek) + " " + (day is Kind) + " " + (day is DayOfWeek) + " " + (day is Enum) + " " + (number is Enum));
+	}
 
 	private static int Main()
 	{
@@ -174,6 +202,7 @@ internal static class Program
 			++caught;
 		}
 		Console.WriteLine(caught);
+		Enums();
 		return sum + caught;
 	}
 }

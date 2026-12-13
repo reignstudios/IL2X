@@ -114,7 +114,7 @@ typedef struct il2x_type_reflection
 struct il2x_type
 {
 	const il2x_type* baseType;
-	const il2x_type* elementType;          /* of an array; the T of a System.Nullable<T> */
+	const il2x_type* elementType;          /* of an array; the T of a System.Nullable<T>; the underlying type of an enum */
 	const char* name;                      /* full name in UTF-8, or 0 when names are stripped */
 	il2x_u32 size;                         /* allocation size of an instance (boxed size for value types) */
 	il2x_u32 elementSize;                  /* arrays only */

@@ -583,7 +583,7 @@ internal sealed class CTypeEmitter
 
 		output.Append("const il2x_type ").Append(names.TypeInfo(type)).Append(" =\n{\n");
 		output.Append('\t').Append(TypeInfoReference(type.BaseType)).Append(", /* base type */\n");
-		output.Append('\t').Append(type.IsArray ? TypeInfoReference(type.ElementType) : isNullable ? TypeInfoReference(type.GenericArguments[0]) : "0").Append(", /* element type */\n");
+		output.Append('\t').Append(type.IsArray || type.Kind == ResolvedTypeKind.Enum ? TypeInfoReference(type.ElementType) : isNullable ? TypeInfoReference(type.GenericArguments[0]) : "0").Append(", /* element type */\n");
 		output.Append('\t').Append(typeName).Append(",\n");
 		output.Append('\t').Append(size).Append(", /* size */\n");
 		output.Append('\t').Append(type.IsArray ? "(il2x_u32)sizeof(" + names.CType(type.ElementType!) + ")" : "0").Append(", /* element size */\n");
