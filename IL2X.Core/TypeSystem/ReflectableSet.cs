@@ -7,7 +7,9 @@ namespace IL2X.Core.TypeSystem;
 ///
 /// A compiled program contains what it can reach from its entry point. Code that finds types and members at
 /// run time (plug-ins found through an attribute, serializers, ...) reaches things nothing names, so the
-/// program has to be told what to keep for it: there is no analysis that guesses. What is kept:
+/// program has to be told what to keep for it. Nothing is guessed; the one thing that is read from the code is
+/// the name of an assembly that is given to Assembly.Load (<see cref="LoadedAssemblyNames"/>), which counts as
+/// naming the assembly. What is kept:
 ///  - a named assembly is part of the program even when nothing references it, and every type it defines has
 ///    a runtime description and is listed by Assembly.GetTypes;
 ///  - a named type has a runtime description.
@@ -56,10 +58,11 @@ internal sealed class ReflectableSet
 	/// where its assemblies are looked for), or the full name of a type of the program ("Namespace.Name",
 	/// nested types as "Outer+Inner"). A name that is neither is an error; null is returned after reporting it.
 	/// </summary>
+	/// <param name="loadedByName">Assemblies that are reflectable without being named: see <see cref="LoadedAssemblyNames"/>.</param>
 	/// <param name="loadReferences">Loads what an assembly references; called for assemblies that were not part of the program before.</param>
-	public static ReflectableSet? Resolve(AssemblyLoader loader, IReadOnlyList<string> names, DiagnosticBag diagnostics, Action<AssemblyDefinition> loadReferences)
+	public static ReflectableSet? Resolve(AssemblyLoader loader, IReadOnlyList<string> names, IReadOnlyList<AssemblyDefinition> loadedByName, DiagnosticBag diagnostics, Action<AssemblyDefinition> loadReferences)
 	{
-		if (names.Count == 0) return Empty;
+		if (names.Count == 0 && loadedByName.Count == 0) return Empty;
 
 		var assemblies = new List<AssemblyDefinition>();
 		var typeNames = new List<string>();
@@ -80,6 +83,15 @@ internal sealed class ReflectableSet
 			}
 			if (!assemblies.Contains(assembly)) assemblies.Add(assembly);
 			if (loader.Assemblies.Count != known) loadReferences(assembly);
+		}
+
+		if (loadedByName.Count != 0)
+		{
+			foreach (var assembly in loadedByName)
+			{
+				if (!assemblies.Contains(assembly)) assemblies.Add(assembly);
+			}
+			assemblies.Sort((left, right) => string.CompareOrdinal(left.Name.Name, right.Name.Name));
 		}
 
 		// types are looked for when every assembly is there

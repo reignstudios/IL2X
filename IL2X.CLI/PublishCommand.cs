@@ -25,6 +25,7 @@ internal static class PublishCommand
 		                               An assembly is named like its file without the extension, a type with its
 		                               namespace (nested types as Outer+Inner). What code that finds things at run
 		                               time needs is kept for them; everything else is compiled as without the option.
+		                               An assembly whose name is written where Assembly.Load is called needs no naming.
 		  --remove-bounds-checks       Do not check array indices.
 		  --remove-null-checks         Do not check references for null.
 		  --no-stack-nulling           Never zero locals, whatever the assemblies ask for.

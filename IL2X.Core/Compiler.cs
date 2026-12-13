@@ -156,7 +156,8 @@ public sealed class Compiler
 		}
 		LoadReferences(loader, input, diagnostics);
 
-		var reflectable = ReflectableSet.Resolve(loader, description.Reflectable, diagnostics, assembly => LoadReferences(loader, assembly, diagnostics));
+		var loadedByName = LoadedAssemblyNames.Find(loader, diagnostics, assembly => LoadReferences(loader, assembly, diagnostics));
+		var reflectable = ReflectableSet.Resolve(loader, description.Reflectable, loadedByName, diagnostics, assembly => LoadReferences(loader, assembly, diagnostics));
 		if (reflectable == null) return null;
 
 		// ---- resolve roots ----

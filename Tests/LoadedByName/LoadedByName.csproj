@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Nothing is named as reflectable: the names of the plug-ins are read from the calls of Assembly.Load. -->
+  <ItemGroup>
+    <Compile Remove="Contracts\**;First\**;Second\**;Third\**" />
+    <ProjectReference Include="Contracts\LoadedByName.Contracts.csproj" />
+    <ProjectReference Include="First\LoadedByName.First.csproj" />
+    <ProjectReference Include="Second\LoadedByName.Second.csproj" />
+    <ProjectReference Include="Third\LoadedByName.Third.csproj" />
+  </ItemGroup>
+
+</Project>

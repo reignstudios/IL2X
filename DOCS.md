@@ -34,7 +34,7 @@ Targets are emitted one after another. Options that follow a `--target` apply to
 | `--corelib` | path | next to the program, then next to the compiler | `IL2X.CoreLib.C.dll` to use. |
 | `--reference-path` | directory (repeatable) | — | Extra directory to search for referenced assemblies. |
 | `--3rdparty` | directory | found automatically | Directory with native third-party libraries. |
-| `--reflect` | names separated by `,` or `;` (repeatable) | — | Assemblies and types that stay reflectable. See [Reflectable assemblies and types](#reflectable-assemblies-and-types). |
+| `--reflect` | names separated by `,` or `;` (repeatable) | — | Assemblies and types that stay reflectable. An assembly whose name is written where `Assembly.Load` is called needs no naming. See [Reflectable assemblies and types](#reflectable-assemblies-and-types). |
 | `--gcc`, `--emsdk`, `--emsdk-node`, `--asmjs-emsdk`, `--nacl-sdk`, `--nacl-sel-ldr`, `--python27`, `--firefox` | path | environment variable of the tool, then PATH | Where a compiler, its SDK or the tool that runs its output is. See [Tool locations](#tool-locations). |
 | `--remove-bounds-checks` | flag | off | Do not check array indices. |
 | `--remove-null-checks` | flag | off | Do not check references for null. |
@@ -135,7 +135,7 @@ A published program contains only the types and methods it can reach; everything
 
 #### Reflectable assemblies and types
 
-Code that finds things at run time (plug-ins that are looked up by name, serializers) reaches types nothing in the program names. IL2X does not guess what such code needs: the program is published with the names of what has to stay reflectable.
+Code that finds things at run time (plug-ins that are looked up by name, serializers) reaches types nothing in the program names. IL2X does not guess what such code needs: the program is published with the names of what has to stay reflectable. The one thing that is read from the code is the name of an assembly that is loaded by name (see [Assemblies that are loaded by name](#assemblies-that-are-loaded-by-name)).
 
 ```text
 IL2X.CLI publish App.dll --reflect Plugin.Windows,Plugin.Linux --reflect App.Settings
@@ -161,6 +161,19 @@ Asking any other assembly for its attributes throws `NotSupportedException`, unl
 A generic type without type arguments (`typeof(List<>)`, or what `GetGenericTypeDefinition()` returns) is only a name in a published program: it can be compared, asked what kind of type it is and used with `MakeGenericType`, but it has no base type, interfaces or members, nothing is assignable to it, and `GetGenericArguments()` throws `NotSupportedException` for it because type parameters have no `Type` objects. Naming one costs about 0.1 KB.
 
 Listed types are the ones `Assembly.GetTypes()` returns, in metadata order, nested types included. Generic type definitions (`List<>`) are not listed. Methods, properties and instance constructors of a listed type are not kept by the listing; only its static constructor can be found and run.
+
+##### Assemblies that are loaded by name
+
+An assembly whose name is written in the code where it is loaded is reflectable without being named: it is treated exactly like an assembly named with `--reflect`, with the costs of the table above. Before a program is compiled, its IL is scanned once for a string literal that is given to `Assembly.Load`:
+
+- as the argument of the call: `Assembly.Load("Plugin.Windows")`, also as a display name (`"Plugin.Windows, Version=1.0.0.0, ..."`);
+- as the argument of a method that passes that parameter on unchanged to `Assembly.Load`, or to another method that does: `TryAdd("Plugin.Windows")` with `static bool TryAdd(string name) { ... Assembly.Load(name) ... }`. Libraries that try their back ends one after the other are written like this.
+
+A literal that names no assembly of the program and no file where its assemblies are looked for changes nothing, as do the names of the core library. `publish` prints one line for each assembly it keeps this way.
+
+The scan is deliberately simple. It does not see a name that reaches the call any other way (a field, a local variable, an array, a string that is put together or read from a file) or that is passed through a delegate or an overriding method: `Assembly.Load` throws `FileNotFoundException` for such an assembly unless it is named with `--reflect`. It does not know which code runs either, so a call in code the program never reaches keeps its assembly too; that can only make the program larger. A program without such a literal is compiled exactly as before, and types are never detected: what a serializer inspects still has to be named.
+
+Only the assemblies that refer to `Assembly.Load`, or to a method that passes a name on to it, are read for this. The scan took about 0.05 s of the 13 s it takes to compile a large windowed application whose libraries load their back ends this way, and takes nothing measurable in a program without such calls.
 
 ---
 

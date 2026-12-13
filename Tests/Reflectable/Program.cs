@@ -9,11 +9,14 @@ internal static class Program
 {
 	private static void Main()
 	{
-		Assembly plugin = Assembly.Load("Reflectable.Plugin");
+		// a name the compiler does not read from the call (see the LoadedByName test for the ones it does)
+		Assembly plugin = Assembly.Load(string.Join(".", PluginName));
 		Types(plugin);
 		Activation(plugin);
 		Attributes(plugin);
 	}
+
+	private static readonly string[] PluginName = { "Reflectable", "Plugin" };
 
 	private static void Attributes(Assembly plugin)
 	{

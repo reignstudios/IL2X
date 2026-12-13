@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
-  <!-- The program is published with the plug-in as reflectable: nothing in its code names the plug-in. -->
+  <!-- The program is published with the plug-in as reflectable: nothing in its code refers to the plug-in, and its name is put together at run time. -->
   <PropertyGroup>
     <IL2XReflect>Reflectable.Plugin</IL2XReflect>
   </PropertyGroup>

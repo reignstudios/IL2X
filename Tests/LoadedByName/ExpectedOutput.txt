@@ -1,0 +1,12 @@
+LoadedByName.First:
+  LoadedByName.First.FirstPlatform
+  LoadedByName.First.FirstDetails, static
+  the platform is FirstPlatform, named first
+second: True
+missing: False
+registered: 3 the third one
+registered: 4 nothing, not there
+platform: second (LoadedByName.Second.SecondPlatform)
+platform: third (LoadedByName.Third.ThirdPlatform)
+put together: True LoadedByName.Second
+without an assembly: FileNotFoundException
