@@ -191,8 +191,9 @@ internal sealed partial class CMethodEmitter
 		}
 		else
 		{
-			EmitGcFramePush(output);
+			// The zeroing covers the GC frame: push after it, or the link to the caller's frame is wiped.
 			output.Append(zeroing);
+			EmitGcFramePush(output);
 			EmitGcParameterRoots(output);
 		}
 
