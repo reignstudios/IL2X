@@ -5,7 +5,7 @@
  * is specific to a CPU family by design; programs published with '--simd none' never include it and stay
  * portable C89.
  *
- * The methods of the hardware intrinsic classes of IL2X.CoreLib (System.Runtime.Intrinsics.X86.Sse2, ...) are
+ * The methods of the hardware intrinsic classes of IL2X.CoreLib.C (System.Runtime.Intrinsics.X86.Sse2, ...) are
  * mapped directly to the intrinsic functions declared by the compiler headers included here. Managed vectors
  * (Vector128<T>, Vector256<T>) are ordinary structs in generated code. Where one is passed to an intrinsic, the
  * functions defined by the IL2X_SIMD_VECTOR_* macros below load it into a register of the type the intrinsic
@@ -75,7 +75,7 @@
 
 /*
  * Clang defines these two intrinsics as macros that spell 'long long', which it then reports in the C89 code
- * using them. The other intrinsics are named directly by the classes of IL2X.CoreLib.
+ * using them. The other intrinsics are named directly by the classes of IL2X.CoreLib.C.
  */
 #if defined(IL2X_GNU_EXTENSIONS)
 #define il2x_mm_extract_epi64(value, index) (__extension__ _mm_extract_epi64(value, index))

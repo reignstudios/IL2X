@@ -4,15 +4,15 @@ namespace IL2X.Core.TypeSystem;
 
 /// <summary>
 /// Loads assemblies with Cecil and resolves assembly references.
-/// References to the .NET base class library are redirected to IL2X.CoreLib, which is what lets
+/// References to the .NET base class library are redirected to IL2X.CoreLib.C, which is what lets
 /// assemblies compiled against the regular framework be consumed.
 ///
 /// A reference is looked for in this order: the assemblies loaded so far, the IL2X libraries, the assemblies
-/// of the .NET runtime a self-contained program carries with it (they mean IL2X.CoreLib, see
+/// of the .NET runtime a self-contained program carries with it (they mean IL2X.CoreLib.C, see
 /// <see cref="ProgramInput"/>), the files inside a single-file app, the search directories, and the names of
 /// the base class library.
 ///
-/// An IL2X library is an assembly with the name of an assembly of .NET that is compiled against IL2X.CoreLib
+/// An IL2X library is an assembly with the name of an assembly of .NET that is compiled against IL2X.CoreLib.C
 /// (System.Text.Json, ...): the parts of .NET that are not in the core library of IL2X. It takes the place of
 /// the assembly of .NET whether the program was compiled against it or against the one of .NET. Libraries are
 /// looked for where the core library is, in a "libraries" directory next to it, and in the directories

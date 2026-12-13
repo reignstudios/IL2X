@@ -17,7 +17,7 @@ This projects focus is on translating .NET IL for non-supported .NET targets & p
 ## Project libraries
 * IL2X.Core: .NET IL compiler/emitter lib
 * IL2X.CLI: CLI interface for IL2X.Core
-* IL2X.CoreLib.C: The IL2X CoreLib & runtime base of the C target (builds `IL2X.CoreLib.dll`)
+* IL2X.CoreLib.C: The IL2X CoreLib & runtime base of the C target (builds `IL2X.CoreLib.C.dll`)
 
 ## What IL2X aims to provide CoreCLR / .NET-Native / Mono / Mono-AOT doesn't
 * True portability. IL2X output will compile to C89 along with a CPU agnostic GC, Boehm or maybe low-ram embedded GC. Special or platform specific C targets will have options. Such as storing string literals in ROM, MSVC, Clang or GCC specifics etc.

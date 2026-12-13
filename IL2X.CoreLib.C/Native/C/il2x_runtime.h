@@ -202,7 +202,7 @@ typedef const il2x_char* (*il2x_exception_message_function)(il2x_object* excepti
 extern il2x_exception_message_function il2x_exception_message;
 
 /*
- * Managed throw helpers (IL2X.Runtime.ThrowHelper in IL2X.CoreLib). They never return, and saying so matters
+ * Managed throw helpers (IL2X.Runtime.ThrowHelper in IL2X.CoreLib.C). They never return, and saying so matters
  * for the code around every check: a C compiler that expects them to return keeps values in memory across the
  * call that could stay in registers (all vector registers, for one).
  */

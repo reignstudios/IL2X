@@ -662,7 +662,7 @@ namespace System
 	/// Creates spans over arrays and strings, and searches, compares and sorts spans.
 	///
 	/// Deviations from .NET: the overloads that take an Index, a Range, an ArraySegment, a Memory, a
-	/// StringComparison, an IComparer or an IEqualityComparer do not exist (IL2X.CoreLib does not have those types
+	/// StringComparison, an IComparer or an IEqualityComparer do not exist (IL2X.CoreLib.C does not have those types
 	/// yet), and nothing is vectorized.
 	/// </summary>
 	public static partial class MemoryExtensions

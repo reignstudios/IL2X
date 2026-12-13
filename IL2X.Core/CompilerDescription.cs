@@ -15,7 +15,7 @@ public sealed class CompilerDescription
 	public required string InputAssemblyPath { get; init; }
 
 	/// <summary>
-	/// Path of IL2X.CoreLib.dll. When null the copy next to the input assembly is used,
+	/// Path of IL2X.CoreLib.C.dll. When null the copy next to the input assembly is used,
 	/// falling back to the one shipped next to the compiler.
 	/// </summary>
 	public string? CoreLibPath { get; init; }

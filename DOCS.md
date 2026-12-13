@@ -10,7 +10,7 @@ IL2X.CLI test [options]
 IL2X.CLI help [command]
 ```
 
-- **publish** — Compile a .NET program ahead of time. The program is an assembly with an entry point (`.dll`), its launcher executable (`.exe` / native name), or a single-file app. IL2X.CoreLib replaces the .NET runtime a self-contained app may carry.
+- **publish** — Compile a .NET program ahead of time. The program is an assembly with an entry point (`.dll`), its launcher executable (`.exe` / native name), or a single-file app. IL2X.CoreLib.C replaces the .NET runtime a self-contained app may carry.
 - **test** — Build the console projects under `Tests/`, compile each with IL2X, run it, and check exit code and stdout against the test’s expectations.
 - **help** — Show the top-level help, or `help publish` / `help test` for that command.
 
@@ -31,7 +31,7 @@ Targets are emitted one after another. Options that follow a `--target` apply to
 | Option | Values | Default | Meaning |
 |--------|--------|---------|---------|
 | `-o`, `--output` | directory | `il2x` next to the program | Output directory. |
-| `--corelib` | path | next to the program, then next to the compiler | `IL2X.CoreLib.dll` to use. |
+| `--corelib` | path | next to the program, then next to the compiler | `IL2X.CoreLib.C.dll` to use. |
 | `--reference-path` | directory (repeatable) | — | Extra directory to search for referenced assemblies. |
 | `--3rdparty` | directory | found automatically | Directory with native third-party libraries. |
 | `--gcc`, `--emsdk`, `--emsdk-node`, `--asmjs-emsdk`, `--nacl-sdk`, `--nacl-sel-ldr`, `--python27`, `--firefox` | path | environment variable of the tool, then PATH | Where a compiler, its SDK or the tool that runs its output is. See [Tool locations](#tool-locations). |

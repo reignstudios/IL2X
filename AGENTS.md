@@ -22,7 +22,7 @@ You are working on **IL2X**, an ahead-of-time compiler that takes .NET IL and em
   Console application that drives IL2X.Core. Handles argument parsing, multi-target publishing, and validation test execution.
 
 - **IL2X.CoreLib.C**  
-  Custom AOT-oriented runtime library of the C target (folder and project `IL2X.CoreLib.C`; the assembly it builds is `IL2X.CoreLib.dll`). Future targets get their own copy.  
+  Custom AOT-oriented runtime library of the C target (folder, project and assembly `IL2X.CoreLib.C`, built as `IL2X.CoreLib.C.dll`). Future targets get their own copy under their own name.  
   - All types must be designed for AOT.  
   - Support attributes that allow `extern` methods to map directly to C functions.  
   - Should aim for a similar feature set to .NET Native AOT where practical, except when targeting non-C emitter subsets.  

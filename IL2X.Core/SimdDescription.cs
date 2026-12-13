@@ -75,7 +75,7 @@ public sealed class SimdDescription
 	/// <summary>
 	/// Vector128 operations run on SIMD instructions. As in .NET this needs SSE2 on x86.
 	///
-	/// Deviation from .NET: with NEON the answer is false. The vector types of IL2X.CoreLib have no NEON
+	/// Deviation from .NET: with NEON the answer is false. The vector types of IL2X.CoreLib.C have no NEON
 	/// implementation yet, so on ARM they run their portable code (which C compilers vectorize where they can);
 	/// reporting acceleration would send programs down the path they wrote for fast vectors. The NEON
 	/// instructions themselves are available through System.Runtime.Intrinsics.Arm.AdvSimd.

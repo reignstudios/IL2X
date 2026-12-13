@@ -16,7 +16,7 @@ namespace System.Reflection
 	/// no attribute of that type or of a type derived from it is applied to anything in any assembly of the
 	/// program. The answer is empty then, like it is in .NET. Everything else is reported when the program is
 	/// compiled, and throws NotSupportedException when it is reached. (The types of the base class library
-	/// are those of IL2X.CoreLib here, which do not carry every attribute their .NET counterparts have.)
+	/// are those of IL2X.CoreLib.C here, which do not carry every attribute their .NET counterparts have.)
 	/// </summary>
 	public abstract class MemberInfo : ICustomAttributeProvider
 	{

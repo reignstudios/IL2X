@@ -77,7 +77,7 @@ public sealed partial class TypeSystemContext
 
 	/// <summary>
 	/// When set, a type that does not exist in the loaded assemblies does not stop the compilation: it is
-	/// reported here once and resolves to the class IL2X.Runtime.MissingType of IL2X.CoreLib, which has no
+	/// reported here once and resolves to the class IL2X.Runtime.MissingType of IL2X.CoreLib.C, which has no
 	/// members and no instances. A field of such a type is a reference that stays null, a cast to it fails,
 	/// and using a member of it is code that cannot be compiled (it throws when it is reached).
 	/// Programs carry such types in code for platforms and features they never use at run time.
@@ -193,7 +193,7 @@ public sealed partial class TypeSystemContext
 
 	/// <summary>System.RuntimeType.FromHandle(void*): returns the System.Type object for the runtime description of a type.</summary>
 	public ResolvedMethod TypeObjectFactory => typeObjectFactory ??= GetCoreType("System", "RuntimeType").FindMethod("FromHandle")
-		?? throw new CompilationException("IL2X.CoreLib does not define System.RuntimeType.FromHandle");
+		?? throw new CompilationException("IL2X.CoreLib.C does not define System.RuntimeType.FromHandle");
 
 	private CustomAttributeIndex? customAttributes;
 
@@ -249,11 +249,11 @@ public sealed partial class TypeSystemContext
 	/// <summary>Every type resolved so far, in creation order.</summary>
 	public IReadOnlyList<ResolvedType> AllTypes => allTypes;
 
-	/// <summary>Returns a non generic type of IL2X.CoreLib.</summary>
+	/// <summary>Returns a non generic type of IL2X.CoreLib.C.</summary>
 	public ResolvedType GetCoreType(string @namespace, string name)
 	{
 		var definition = CoreLibModule.GetType(@namespace, name)
-			?? throw new CompilationException($"IL2X.CoreLib does not define {@namespace}.{name}");
+			?? throw new CompilationException($"IL2X.CoreLib.C does not define {@namespace}.{name}");
 		return GetDefinitionType(definition, []);
 	}
 
@@ -292,7 +292,7 @@ public sealed partial class TypeSystemContext
 	}
 
 	/// <summary>
-	/// The class of IL2X.CoreLib whose methods implement the generic collection interfaces for arrays of the
+	/// The class of IL2X.CoreLib.C whose methods implement the generic collection interfaces for arrays of the
 	/// element type (IL2X.Runtime.SZArrayHelper&lt;T&gt;); null when arrays of the type implement none.
 	/// The methods are compiled like those of any class, but only ever run with an array as 'this'.
 	/// </summary>

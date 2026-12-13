@@ -50,7 +50,7 @@ public sealed partial class TypeSystemContext
 	}
 
 	/// <summary>
-	/// The class of IL2X.CoreLib whose methods implement the collection interfaces for an array type; null when
+	/// The class of IL2X.CoreLib.C whose methods implement the collection interfaces for an array type; null when
 	/// its arrays implement none but what System.Array implements itself. For T[] that is
 	/// IL2X.Runtime.SZArrayHelper&lt;T&gt; (see <see cref="GetArrayInterfaceHelper"/>), for T[,], T[,,], ... it is
 	/// IL2X.Runtime.MDArrayHelper&lt;T&gt;, which implements the non generic IList: System.Array declares that

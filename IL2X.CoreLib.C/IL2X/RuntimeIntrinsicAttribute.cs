@@ -20,7 +20,7 @@ namespace IL2X
 		public string Name { get; }
 	}
 
-	/// <summary>Intrinsic identifiers shared between IL2X.CoreLib and IL2X.Core.</summary>
+	/// <summary>Intrinsic identifiers shared between IL2X.CoreLib.C and IL2X.Core.</summary>
 	public static class RuntimeIntrinsics
 	{
 		/// <summary><c>int Array.Length</c>: length of a single dimensional array.</summary>

@@ -14,7 +14,7 @@ namespace IL2X.Core.TypeSystem;
 /// The methods are generated as IL like the code of <see cref="ActivationStubGenerator"/>, so every emitter
 /// gets them without knowing about them. Names, types and flags of the parameters are data emitters write.
 ///
-/// Deviations from .NET (also documented with System.Reflection.MethodInfo of IL2X.CoreLib): methods of
+/// Deviations from .NET (also documented with System.Reflection.MethodInfo of IL2X.CoreLib.C): methods of
 /// generic types, generic methods and methods with by-ref, pointer or ref struct parameters are not
 /// described; attributes of the namespaces the compilers use for themselves are left out, as are attributes
 /// with arguments that cannot be written as code.
@@ -440,7 +440,7 @@ internal sealed class MethodDescriptionGenerator
 	private void EmitTypeObject(ILProcessor il, TypeReference type)
 	{
 		var fromHandle = types.CoreLibModule.GetType("System", "Type")?.Methods.FirstOrDefault(method => method.Name == "GetTypeFromHandle")
-			?? throw new CompilationException("IL2X.CoreLib does not define System.Type.GetTypeFromHandle");
+			?? throw new CompilationException("IL2X.CoreLib.C does not define System.Type.GetTypeFromHandle");
 		il.Emit(OpCodes.Ldtoken, type);
 		il.Emit(OpCodes.Call, fromHandle);
 	}

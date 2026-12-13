@@ -22,7 +22,7 @@ public enum ProgramInputKind
 /// that file as well as the assembly and finds the assemblies from there.
 ///
 /// A program that is published self-contained carries the .NET runtime with it, next to it or inside its
-/// single file. Those assemblies are not part of the program for IL2X: IL2X.CoreLib takes their place, as it
+/// single file. Those assemblies are not part of the program for IL2X: IL2X.CoreLib.C takes their place, as it
 /// does for a program that uses an installed runtime. Which assemblies they are is taken from the .deps.json
 /// of the program, which lists them as the 'runtimepack' libraries.
 /// </summary>
@@ -61,7 +61,7 @@ public sealed class ProgramInput
 
 	/// <summary>
 	/// Simple names of the assemblies of the .NET runtime that the program carries with it (empty for a program
-	/// that uses an installed runtime). References to them mean IL2X.CoreLib.
+	/// that uses an installed runtime). References to them mean IL2X.CoreLib.C.
 	/// </summary>
 	public IReadOnlySet<string> RuntimeAssemblies { get; private init; } = new HashSet<string>();
 

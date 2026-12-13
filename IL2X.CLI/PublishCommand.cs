@@ -13,12 +13,12 @@ internal static class PublishCommand
 		Compiles a .NET program ahead of time. The program is given as the assembly with the entry point
 		(App.dll), as its executable (App.exe on Windows, App elsewhere), which starts the assembly next
 		to it, or as a single-file app, which has its assemblies inside. The .NET runtime a self-contained
-		program carries with it is not compiled: IL2X.CoreLib takes its place.
+		program carries with it is not compiled: IL2X.CoreLib.C takes its place.
 		Targets are emitted one after the other; options that follow a --target apply to that target.
 
 		General options:
 		  -o, --output <dir>           Output directory (default: 'il2x' next to the program).
-		  --corelib <path>             IL2X.CoreLib.dll to use (default: next to the program, then next to the compiler).
+		  --corelib <path>             IL2X.CoreLib.C.dll to use (default: next to the program, then next to the compiler).
 		  --reference-path <dir>       Additional directory to search for referenced assemblies. Repeatable.
 		  --3rdparty <dir>             The 3rdParty directory with native libraries (default: found automatically).
 		  --remove-bounds-checks       Do not check array indices.

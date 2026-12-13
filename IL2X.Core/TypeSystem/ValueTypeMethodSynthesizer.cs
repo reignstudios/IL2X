@@ -25,7 +25,7 @@ internal sealed class ValueTypeMethodSynthesizer
 
 	public ValueTypeMethodSynthesizer(ModuleDefinition coreLib)
 	{
-		objectType = coreLib.GetType("System", "Object") ?? throw new CompilationException("IL2X.CoreLib does not define System.Object");
+		objectType = coreLib.GetType("System", "Object") ?? throw new CompilationException("IL2X.CoreLib.C does not define System.Object");
 		booleanType = coreLib.TypeSystem.Boolean;
 		int32Type = coreLib.TypeSystem.Int32;
 

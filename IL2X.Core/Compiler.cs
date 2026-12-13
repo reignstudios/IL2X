@@ -24,7 +24,7 @@ public sealed class CompilationResult
 /// </summary>
 public sealed class Compiler
 {
-	private const string CoreLibFileName = "IL2X.CoreLib.dll";
+	private const string CoreLibFileName = "IL2X.CoreLib.C.dll";
 
 	public CompilationResult Compile(CompilerDescription description)
 	{
@@ -166,7 +166,7 @@ public sealed class Compiler
 		if (entryPoint.ParameterTypes.Count != 0)
 		{
 			createArguments = types.GetCoreType("IL2X.Runtime", "Startup").FindMethod("CreateArguments")
-				?? throw new CompilationException("IL2X.CoreLib does not define IL2X.Runtime.Startup.CreateArguments");
+				?? throw new CompilationException("IL2X.CoreLib.C does not define IL2X.Runtime.Startup.CreateArguments");
 			roots.Add(createArguments);
 		}
 

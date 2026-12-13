@@ -1,12 +1,12 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
 
   <!--
-    IL2X.CoreLib is a standalone core library: it defines System.Object and friends itself and
+    IL2X.CoreLib.C is a standalone core library: it defines System.Object and friends itself and
     references no other assembly. The framework references the SDK adds are stripped below.
-    This project is the core library of the C target; the assembly it builds is IL2X.CoreLib.dll.
+    It is the core library of the C target; other targets have their own, under their own name.
   -->
   <PropertyGroup>
-    <AssemblyName>IL2X.CoreLib</AssemblyName>
+    <AssemblyName>IL2X.CoreLib.C</AssemblyName>
     <TargetFramework>net10.0</TargetFramework>
     <ImplicitUsings>disable</ImplicitUsings>
     <Nullable>enable</Nullable>

@@ -3,7 +3,7 @@
   <!--
     Shared settings of the IL2X libraries: the parts of .NET that are not in its core library either
     (System.Text.Json, ...). Each one is an assembly with the name of its .NET counterpart, compiled against
-    IL2X.CoreLib instead of the .NET framework. A program that references such an assembly, whether it was
+    IL2X.CoreLib.C instead of the .NET framework. A program that references such an assembly, whether it was
     compiled against the one of IL2X or the one of .NET, gets the one of IL2X (see AssemblyLoader).
 
     They are separate assemblies because tools of the .NET SDK look for them by name: the JSON source
@@ -16,7 +16,7 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <RootNamespace />
 
-    <!-- no framework: IL2X.CoreLib is the core library -->
+    <!-- no framework: IL2X.CoreLib.C is the core library -->
     <NoStdLib>true</NoStdLib>
     <NoConfig>true</NoConfig>
     <DisableImplicitFrameworkReferences>true</DisableImplicitFrameworkReferences>

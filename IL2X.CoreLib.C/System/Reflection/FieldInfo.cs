@@ -35,7 +35,7 @@ namespace System.Reflection
 	/// written through this class, and it has no attributes. The descriptions are only part of a program
 	/// that lists fields (<see cref="Type.GetFields(BindingFlags)"/>), and the names are missing when type
 	/// names are stripped from the build. The types of the base class library have the fields of
-	/// IL2X.CoreLib, which are not those of .NET where they are private; primitive types have none.
+	/// IL2X.CoreLib.C, which are not those of .NET where they are private; primitive types have none.
 	/// </summary>
 	public abstract class FieldInfo : MemberInfo
 	{
