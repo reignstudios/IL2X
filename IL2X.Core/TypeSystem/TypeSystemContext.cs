@@ -197,6 +197,9 @@ public sealed partial class TypeSystemContext
 
 	private CustomAttributeIndex? customAttributes;
 
+	/// <summary>What the program was published with as reflectable; empty unless names were given.</summary>
+	internal ReflectableSet Reflectable { get; init; } = ReflectableSet.Empty;
+
 	/// <summary>Which attribute types are applied somewhere in the program.</summary>
 	internal CustomAttributeIndex CustomAttributes => customAttributes ??= new CustomAttributeIndex(this);
 

@@ -34,6 +34,7 @@ Targets are emitted one after another. Options that follow a `--target` apply to
 | `--corelib` | path | next to the program, then next to the compiler | `IL2X.CoreLib.C.dll` to use. |
 | `--reference-path` | directory (repeatable) | — | Extra directory to search for referenced assemblies. |
 | `--3rdparty` | directory | found automatically | Directory with native third-party libraries. |
+| `--reflect` | names separated by `,` or `;` (repeatable) | — | Assemblies and types that stay reflectable. See [Reflectable assemblies and types](#reflectable-assemblies-and-types). |
 | `--gcc`, `--emsdk`, `--emsdk-node`, `--asmjs-emsdk`, `--nacl-sdk`, `--nacl-sel-ldr`, `--python27`, `--firefox` | path | environment variable of the tool, then PATH | Where a compiler, its SDK or the tool that runs its output is. See [Tool locations](#tool-locations). |
 | `--remove-bounds-checks` | flag | off | Do not check array indices. |
 | `--remove-null-checks` | flag | off | Do not check references for null. |
@@ -129,6 +130,21 @@ A published program contains only the types and methods it can reach; everything
 | `Assembly.GetTypes()` on any other assembly object | The same for **every assembly** of the program, the core library included | A console program with two types of its own grew from 168 KB to 413 KB (889 core library types; msvc, x64, release) |
 | `Type.GetConstructors(BindingFlags.Static \| BindingFlags.NonPublic)`, `Type.TypeInitializer`, or `RuntimeHelpers.RunClassConstructor` with a handle that is not `typeof(X).TypeHandle` | The static constructors of the listed types and all code they reach | The size of that code; for programs whose types register themselves this is most of the program |
 
+#### Reflectable assemblies and types
+
+Code that finds things at run time (plug-ins that are looked up by name, serializers) reaches types nothing in the program names. IL2X does not guess what such code needs: the program is published with the names of what has to stay reflectable.
+
+```text
+IL2X.CLI publish App.dll --reflect Plugin.Windows,Plugin.Linux --reflect App.Settings
+```
+
+A name is the simple name of an assembly (its file name without the extension) or the full name of a type of the program (`Namespace.Name`, nested types as `Outer+Inner`; generic types cannot be named). A name that is neither is an error. Everything that is not named is compiled exactly as without the option.
+
+| Named | What is kept for it | Cost |
+|-------|---------------------|------|
+| An assembly | The assembly is part of the program even when nothing references it (its file has to be where the program's assemblies are, or in a `--reference-path`), so `Assembly.Load("Name")` finds it. Every type it defines has a runtime description and is listed by `Assembly.GetTypes()`. | About 0.3 KB per type that was not already described |
+| A type | A runtime description of the type. | About 0.3 KB |
+
 Listed types are the ones `Assembly.GetTypes()` returns, in metadata order, nested types included. Generic type definitions (`List<>`) are not listed. Methods, properties and instance constructors of a listed type are not kept by the listing; only its static constructor can be found and run.
 
 ---
@@ -139,7 +155,7 @@ Listed types are the ones `Assembly.GetTypes()` returns, in metadata order, nest
 IL2X.CLI test [options]
 ```
 
-Each test is a console project under the tests directory. Project metadata can set expected exit code (`IL2XExpectedExitCode`), arguments (`IL2XArguments`), embed limit (`IL2XEmbedResources`), and input kind (`IL2XInput`: assembly / `launcher` / `single-file`). `ExpectedOutput.txt` / `Input.txt` sit next to the project; SIMD-specific expected output uses `ExpectedOutput.<simd>.txt`.
+Each test is a console project under the tests directory. Project metadata can set expected exit code (`IL2XExpectedExitCode`), arguments (`IL2XArguments`), embed limit (`IL2XEmbedResources`), reflectable assemblies and types (`IL2XReflect`, see `--reflect`), and input kind (`IL2XInput`: assembly / `launcher` / `single-file`). `ExpectedOutput.txt` / `Input.txt` sit next to the project; SIMD-specific expected output uses `ExpectedOutput.<simd>.txt`.
 
 | Option | Values | Default | Meaning |
 |--------|--------|---------|---------|

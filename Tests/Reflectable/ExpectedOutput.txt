@@ -1,0 +1,9 @@
+-- the assembly and its types
+Reflectable.Plugin False True
+Reflectable.Plugin.FriendlyGreeter: class, base Object
+Reflectable.Plugin.FormalGreeter: class, base Object
+Reflectable.Plugin.Phrases: abstract class, base Object
+Reflectable.Plugin.Template: abstract class, base Object
+Reflectable.Plugin.Volume: struct, base ValueType
+Reflectable.Plugin.Mood: enum, base Enum
+Reflectable.Plugin.Picky: class, base Object

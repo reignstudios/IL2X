@@ -29,6 +29,13 @@ public sealed class CompilerDescription
 	/// <summary>Directory holding third party native libraries (3rdParty). Located automatically when null.</summary>
 	public string? ThirdPartyDirectory { get; init; }
 
+	/// <summary>
+	/// Names of assemblies and types that stay reflectable: what code that finds things at run time needs is
+	/// kept for them although nothing in the program names it. An assembly is named like its file without the
+	/// extension, a type with its namespace (nested types as Outer+Inner). See <see cref="TypeSystem.ReflectableSet"/>.
+	/// </summary>
+	public List<string> Reflectable { get; } = [];
+
 	public OptimizationDescription Optimization { get; } = new();
 
 	/// <summary>

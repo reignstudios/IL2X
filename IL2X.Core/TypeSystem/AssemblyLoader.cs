@@ -155,6 +155,27 @@ public sealed class AssemblyLoader : IAssemblyResolver
 
 	public AssemblyDefinition Resolve(AssemblyNameReference name, ReaderParameters parameters) => Resolve(name);
 
+	/// <summary>
+	/// The assembly with a simple name: one that is loaded, or a file of that name where references are looked
+	/// for, which is loaded. Null when there is none. Unlike <see cref="Resolve(AssemblyNameReference)"/> a name
+	/// of the .NET base class library does not mean the core library.
+	/// </summary>
+	public AssemblyDefinition? Find(string name)
+	{
+		if (assemblies.TryGetValue(name, out var assembly)) return assembly;
+		if (name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0) return null;
+		if (FindLibrary(name) is { } library) return Load(library);
+		if (runtimeAssemblies.Contains(name)) return null;
+		if (bundle?.FindAssembly(name) is { } file) return Load(file);
+
+		foreach (string directory in searchDirectories)
+		{
+			string candidate = Path.Combine(directory, name + ".dll");
+			if (File.Exists(candidate)) return Load(candidate);
+		}
+		return null;
+	}
+
 	/// <summary>The file of the IL2X library with a name, or null when there is none.</summary>
 	private string? FindLibrary(string name)
 	{

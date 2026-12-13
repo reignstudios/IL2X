@@ -77,6 +77,7 @@ public sealed class ProgramAnalyzer
 		ResetFlags();
 
 		foreach (var root in roots) MarkMethod(root);
+		KeepReflectable();
 
 		while (queue.Count != 0)
 		{
@@ -385,6 +386,24 @@ public sealed class ProgramAnalyzer
 				listed.Add(type);
 				allListedTypes.Add(type);
 				if (runsTypeInitializers) MarkTypeInitializer(type);
+			}
+		}
+	}
+
+	/// <summary>What the program was published with as reflectable is kept whether anything uses it or not (see <see cref="ReflectableSet"/>).</summary>
+	private void KeepReflectable()
+	{
+		var reflectable = types.Reflectable;
+		foreach (var assembly in reflectable.Assemblies) ListTypes(assembly);
+		foreach (var definition in reflectable.Types)
+		{
+			try
+			{
+				RequireRuntimeType(types.ResolveType(definition, GenericContext.Empty));
+			}
+			catch (CompilationException)
+			{
+				// a type that cannot be resolved (its base type does not exist): nothing of it can be kept
 			}
 		}
 	}

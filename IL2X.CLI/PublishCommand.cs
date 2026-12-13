@@ -21,6 +21,10 @@ internal static class PublishCommand
 		  --corelib <path>             IL2X.CoreLib.C.dll to use (default: next to the program, then next to the compiler).
 		  --reference-path <dir>       Additional directory to search for referenced assemblies. Repeatable.
 		  --3rdparty <dir>             The 3rdParty directory with native libraries (default: found automatically).
+		  --reflect <names>            Assemblies and types that stay reflectable, separated by ',' or ';'. Repeatable.
+		                               An assembly is named like its file without the extension, a type with its
+		                               namespace (nested types as Outer+Inner). What code that finds things at run
+		                               time needs is kept for them; everything else is compiled as without the option.
 		  --remove-bounds-checks       Do not check array indices.
 		  --remove-null-checks         Do not check references for null.
 		  --no-stack-nulling           Never zero locals, whatever the assemblies ask for.
@@ -93,6 +97,7 @@ internal static class PublishCommand
 		bool verbose = false;
 		bool strict = false;
 		var referencePaths = new List<string>();
+		var reflectable = new List<string>();
 		var optimization = new OptimizationDescription();
 		var tools = new CToolLocations();
 		var targets = new List<CTargetDescription>();
@@ -119,6 +124,7 @@ internal static class PublishCommand
 				case "--corelib": coreLib = reader.Value(option); break;
 				case "--reference-path": referencePaths.Add(reader.Value(option)); break;
 				case "--3rdparty": thirdParty = reader.Value(option); break;
+				case "--reflect": reflectable.AddRange(CommandLine.Split(reader.Value(option))); break;
 				case "-v" or "--verbose": verbose = true; break;
 				case "--strict": strict = true; break;
 
@@ -244,6 +250,7 @@ internal static class PublishCommand
 			ThirdPartyDirectory = thirdParty
 		};
 		description.ReferenceSearchPaths.AddRange(referencePaths);
+		description.Reflectable.AddRange(reflectable);
 		description.TreatUnsupportedCodeAsError = strict;
 		description.Optimization.OptimizeIL = optimization.OptimizeIL;
 		description.Optimization.InlineMethods = optimization.InlineMethods;

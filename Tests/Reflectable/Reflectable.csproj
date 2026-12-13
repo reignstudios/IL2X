@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- The program is published with the plug-in as reflectable: nothing in its code names the plug-in. -->
+  <PropertyGroup>
+    <IL2XReflect>Reflectable.Plugin</IL2XReflect>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Remove="Contracts\**;Plugin\**" />
+    <ProjectReference Include="Contracts\Reflectable.Contracts.csproj" />
+    <ProjectReference Include="Plugin\Reflectable.Plugin.csproj" />
+  </ItemGroup>
+
+</Project>

@@ -156,8 +156,11 @@ public sealed class Compiler
 		}
 		LoadReferences(loader, input, diagnostics);
 
+		var reflectable = ReflectableSet.Resolve(loader, description.Reflectable, diagnostics, assembly => LoadReferences(loader, assembly, diagnostics));
+		if (reflectable == null) return null;
+
 		// ---- resolve roots ----
-		var types = new TypeSystemContext(loader, simd);
+		var types = new TypeSystemContext(loader, simd) { Reflectable = reflectable };
 		var entryPoint = types.ResolveMethod(input.EntryPoint, GenericContext.Empty);
 		var roots = new List<ResolvedMethod> { entryPoint };
 		ResolvedMethod? createArguments = null;

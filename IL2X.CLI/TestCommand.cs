@@ -19,8 +19,10 @@ internal static class TestCommand
 		Builds the test programs, compiles them with IL2X, runs them and checks exit code and output.
 		A test is a console project in the tests directory. Its project file states the expected exit
 		code (<IL2XExpectedExitCode>, default 0), optional program arguments (<IL2XArguments>,
-		separated by ';') and an optional size limit for manifest resources that become part of the
-		executable (<IL2XEmbedResources>, see --embed-resources of 'help publish'); a file ExpectedOutput.txt next to it holds the expected standard output and
+		separated by ';'), an optional size limit for manifest resources that become part of the
+		executable (<IL2XEmbedResources>, see --embed-resources of 'help publish') and the assemblies and
+		types that stay reflectable (<IL2XReflect>, see --reflect of 'help publish'); a file
+		ExpectedOutput.txt next to it holds the expected standard output and
 		a file Input.txt what the program reads from its standard input (empty when there is no file).
 		A test whose output depends on the SIMD permutation has one file per permutation instead,
 		named after its instruction sets: ExpectedOutput.none.txt, ExpectedOutput.sse2.txt, ...
@@ -61,6 +63,9 @@ internal static class TestCommand
 	{
 		/// <summary>The size limit of manifest resources that are part of the executable, or null for the default of the target.</summary>
 		public long? MaxEmbeddedResourceSize { get; init; }
+
+		/// <summary>The assemblies and types the program is compiled with as reflectable.</summary>
+		public string[] Reflectable { get; init; } = [];
 
 		/// <summary>The output expected from a SIMD permutation: its own file when the test has one, otherwise the common one.</summary>
 		public string? ExpectedOutputFor(SimdDescription simd) => ExpectedOutputFor(simd, compiler: null);
@@ -327,6 +332,7 @@ internal static class TestCommand
 				description.Optimization.RemoveBoundsChecks = optimization.RemoveBoundsChecks;
 				description.Optimization.RemoveNullChecks = optimization.RemoveNullChecks;
 				description.Optimization.DisableStackNulling = optimization.DisableStackNulling;
+				description.Reflectable.AddRange(test.Reflectable);
 				description.Targets.Add(target);
 
 				CompilationResult result;
@@ -651,7 +657,7 @@ internal static class TestCommand
 				else throw new UsageException($"{project}: IL2XEmbedResources '{resourceLimitText}' is not a number of bytes, all or none");
 			}
 
-			tests.Add(new TestCase(name, directory, program, expectedExitCode, expectedOutput, input, programArguments) { MaxEmbeddedResourceSize = resourceLimit });
+			tests.Add(new TestCase(name, directory, program, expectedExitCode, expectedOutput, input, programArguments) { MaxEmbeddedResourceSize = resourceLimit, Reflectable = CommandLine.Split(Property("IL2XReflect") ?? "") });
 		}
 		return tests;
 	}
