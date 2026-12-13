@@ -1,0 +1,8 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <!-- the types with a [TypeConverter] attribute and their converters; every other type of the test is not reflectable -->
+    <IL2XReflect>Model.Point;Model.PointConverter;Model.Tagged;Model.Special;Model.TaggedConverter;Model.ByName;Model.Missing;Model.Wrong</IL2XReflect>
+  </PropertyGroup>
+
+</Project>

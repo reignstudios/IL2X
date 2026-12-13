@@ -424,6 +424,9 @@ namespace System
 			throw new NotSupportedException("Enum.GetValues(Type) is only supported where the type is known when the program is compiled (typeof(X)); use Enum.GetValues<TEnum>().");
 		}
 
+		/// <summary>Whether an enum is one of flags ([Flags]), whose values are combinations of its members.</summary>
+		internal static bool IsFlags(Type enumType) => (ReflectionNative.EnumTypeFlags(EnumHandle(enumType)) & ReflectionNative.EnumFlags) != 0;
+
 		private static void* EnumHandle(Type enumType)
 		{
 			if (enumType == null) throw new ArgumentNullException("enumType");
