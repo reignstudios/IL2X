@@ -27,6 +27,7 @@ namespace System
 
 		/// <summary>A writer of the standard error stream. It is not buffered.</summary>
 		public static TextWriter Error => s_error ??= new ConsoleWriter(true);
+
 		/// <summary>Whether the standard input is something else than a terminal (a file, a pipe, nothing). True on platforms that cannot tell.</summary>
 		public static bool IsInputRedirected => RuntimeNative.ConsoleIsRedirected(0);
 

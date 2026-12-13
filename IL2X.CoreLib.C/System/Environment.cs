@@ -13,6 +13,7 @@ namespace System
 
 		/// <summary>The number of processors the program can use; 1 on platforms that cannot tell.</summary>
 		public static int ProcessorCount => RuntimeNative.EnvironmentProcessorCount();
+
 		/// <summary>Whether the program is a 64-bit one.</summary>
 		public static bool Is64BitProcess => IntPtr.Size == 8;
 

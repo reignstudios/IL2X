@@ -47,6 +47,7 @@ namespace IL2X.Runtime
 		/// <summary>The next UTF-16 code unit of the standard input, or -1 at its end.</summary>
 		[NativeExtern(NativeTarget.C, "il2x_console_read", Header = "il2x_console.h")]
 		internal static extern int ConsoleRead();
+
 		/// <summary>Whether the standard stream (0 input, 1 output, 2 error) is something else than a terminal.</summary>
 		[NativeExtern(NativeTarget.C, "il2x_console_is_redirected", Header = "il2x_console.h")]
 		internal static extern bool ConsoleIsRedirected(int stream);
@@ -105,6 +106,7 @@ namespace IL2X.Runtime
 
 		[NativeExtern(NativeTarget.C, "il2x_environment_processor_count", Header = "il2x_environment.h")]
 		internal static extern int EnvironmentProcessorCount();
+
 		/// <summary>The length of the value of an environment variable, stored in the buffer when it fits; -1 when there is no such variable.</summary>
 		[NativeExtern(NativeTarget.C, "il2x_environment_get_variable", Header = "il2x_environment.h")]
 		internal static extern int EnvironmentGetVariable(char* name, int nameLength, char* buffer, int capacity);
