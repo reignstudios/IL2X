@@ -106,7 +106,7 @@ internal sealed class HostedToolchain : CToolchain
 
 		if (compiler is CCompiler.PNaCl && OperatingSystem.IsWindows() && HostedPlatform.FindPython27(tools) == null)
 		{
-			problem = "Python 2.7 was not found (pnacl-*.bat needs it; pass --python27 <file>, set IL2X_PYTHON27, or put it on PATH)";
+			problem = "Python 2.7 was not found (pnacl-*.bat needs it; pass --python27 <file>, set IL2X_PYTHON27, put it on PATH, or install it to C:\\Python27)";
 			return false;
 		}
 

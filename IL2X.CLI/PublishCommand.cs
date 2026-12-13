@@ -31,13 +31,13 @@ internal static class PublishCommand
 		  -v, --verbose                Print warnings, including those of the C compilers.
 
 		Tool locations (each is the only place tried when given; otherwise the environment variable, then PATH):
-		  --gcc <file>                 The gcc executable (IL2X_GCC).
+		  --gcc <file>                 The gcc executable (IL2X_GCC, then gcc on PATH, then MSYS2 in C:\msys64).
 		  --emsdk <dir>                Emscripten SDK of the wasm compiler (EMSDK / IL2X_EMSDK, then emcc on PATH).
 		  --emsdk-node <file>          Node that runs wasm output (EMSDK_NODE, then node on PATH).
 		  --asmjs-emsdk <dir>          Fastcomp Emscripten SDK of the asmjs compiler (IL2X_ASMJS_EMSDK).
 		  --nacl-sdk <dir>             Pepper SDK (pepper_*) of the nacl and pnacl compilers (NACL_SDK_ROOT / IL2X_NACL_SDK).
 		  --nacl-sel-ldr <file>        sel_ldr that runs nacl and pnacl output (IL2X_NACL_SEL_LDR).
-		  --python27 <file>            Python 2.7 of the pnacl drivers (IL2X_PYTHON27, then python on PATH).
+		  --python27 <file>            Python 2.7 of the pnacl drivers (IL2X_PYTHON27, then python on PATH, then C:\Python27).
 		  --firefox <file>             Firefox for 'test --host firefox' (IL2X_FIREFOX).
 
 		Targets:

@@ -76,7 +76,8 @@ internal sealed partial class GnuToolchain : CToolchain
 
 	/// <summary>
 	/// Looks for <c>{ucrt64,mingw64,clang64}\bin\gcc.exe</c> under the MSYS2 root named by IL2X_MSYS2 / MSYS2_PATH,
-	/// then under a per-user install (msys64 in the local application data folder). No drive is assumed.
+	/// then under a per-user install (msys64 in the local application data folder), and last under the default
+	/// install directory of MSYS2, <c>C:\msys64</c>.
 	/// Preference order matches MSYS2 recommendations (UCRT64 first). Does not assume MSYS shell semantics.
 	/// </summary>
 	private static string? FindWindowsMingwGcc()
@@ -87,6 +88,7 @@ internal sealed partial class GnuToolchain : CToolchain
 			if (!string.IsNullOrWhiteSpace(env)) roots.Add(env);
 		}
 		roots.Add(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "msys64"));
+		roots.Add(@"C:\msys64");
 
 		string[] environments = ["ucrt64", "mingw64", "clang64"];
 		foreach (string root in roots.Distinct(StringComparer.OrdinalIgnoreCase))
@@ -136,6 +138,7 @@ internal sealed partial class GnuToolchain : CToolchain
 		problem = Locate() != null ? ""
 			: compiler == CCompiler.Clang ? "'clang' was not found on PATH"
 			: tools?.Gcc is string given ? $"the gcc given with --gcc was not found: {given}"
+			: OperatingSystem.IsWindows() ? "'gcc' was not found (pass --gcc <file>, set IL2X_GCC, put gcc on PATH, or install MSYS2 to C:\\msys64)"
 			: "'gcc' was not found (pass --gcc <file>, set IL2X_GCC, or put gcc on PATH)";
 		if (problem.Length == 0 && jit != null && LocateLlvmLibrary() == null) problem = LlvmLibraryProblem();
 		return problem.Length == 0;

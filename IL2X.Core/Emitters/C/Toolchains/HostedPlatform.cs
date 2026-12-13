@@ -485,7 +485,8 @@ public static class HostedPlatform
 	/// <summary>
 	/// Python 2.7 for the Pepper <c>pnacl-*.bat</c> drivers (they invoke <c>python</c> from PATH and do not
 	/// run on Python 3). Looks at --python27, otherwise at <c>IL2X_PYTHON27</c>, then at a PATH entry
-	/// whose <c>python -V</c> reports 2.7. Returns the interpreter path, or null.
+	/// whose <c>python -V</c> reports 2.7, and last at the default install location of Python 2.7 on
+	/// Windows, <c>C:\Python27\python.exe</c>. Returns the interpreter path, or null.
 	/// </summary>
 	public static string? FindPython27(CToolLocations? tools = null)
 	{
@@ -496,7 +497,9 @@ public static class HostedPlatform
 
 		string? onPath = CToolchain.FindExecutableOnPath("python");
 		if (onPath != null && LooksLikePython27(onPath)) return onPath;
-		return null;
+
+		const string defaultInstall = @"C:\Python27\python.exe";
+		return OperatingSystem.IsWindows() && File.Exists(defaultInstall) ? defaultInstall : null;
 	}
 
 	private static bool LooksLikePython27(string python)

@@ -172,7 +172,7 @@ Desktop compilers (`msvc`, `clang`, `gcc`) are discovered from PATH / Visual Stu
 
 ### Tool locations
 
-IL2X has no built-in directory of any machine. `publish` and `test` take the location of a tool as an option; they apply to every target of a publish. An option that is given is the only place tried for its tool. Without it the environment variable is used, then PATH where the last column says so. When a tool is not found, the error names the option to pass.
+`publish` and `test` take the location of a tool as an option; they apply to every target of a publish. An option that is given is the only place tried for its tool. Without it the environment variable is used, then PATH where the last column says so. The only fixed directories IL2X knows are the default install locations of MSYS2 (`C:\msys64`) and Python 2.7 (`C:\Python27`), and they are tried last. When a tool is not found, the error names the option to pass.
 
 | Option | Environment variable | Used for | Meaning | Then |
 |--------|----------------------|----------|---------|------|
@@ -181,9 +181,9 @@ IL2X has no built-in directory of any machine. `publish` and `test` take the loc
 | `--asmjs-emsdk <dir>` | `IL2X_ASMJS_EMSDK`, then `EMSDK` when it is a fastcomp SDK | `asmjs` | Fastcomp Emscripten SDK root that emits true asm.js (`"use asm"`). asm.js output runs on the Node inside this SDK, then on `node` on PATH. | — |
 | `--nacl-sdk <dir>` | `NACL_SDK_ROOT`, `IL2X_NACL_SDK` | `pnacl`, `nacl` | Pepper SDK root (`…/pepper_63`). | — |
 | `--nacl-sel-ldr <file>` | `IL2X_NACL_SEL_LDR` | `pnacl`, `nacl` | `sel_ldr` that runs the output (needed when the SDK’s tool is not a Windows PE). The IRT next to it is used. | `tools/` of the Pepper SDK root and of the `pepper_*` trees under `IL2X_NACL_HOME` |
-| `--python27 <file>` | `IL2X_PYTHON27` | `pnacl` | Python 2.7 interpreter for the Pepper `pnacl-*.bat` drivers. | a `python` on PATH that reports 2.7 |
+| `--python27 <file>` | `IL2X_PYTHON27` | `pnacl` | Python 2.7 interpreter for the Pepper `pnacl-*.bat` drivers. | a `python` on PATH that reports 2.7, then `C:\Python27\python.exe` |
 | `--firefox <file>` | `IL2X_FIREFOX` | `asmjs` (`test --host firefox`) | `firefox.exe` for headless asm.js runs. | Firefox in the program files folder of the system, then `firefox` on PATH |
-| `--gcc <file>` | `IL2X_GCC`, then `CC` when it names gcc | `gcc` | The gcc executable. | `gcc` on PATH, then an MSYS2 root from `IL2X_MSYS2` / `MSYS2_PATH`, then `msys64` in the local application data folder |
+| `--gcc <file>` | `IL2X_GCC`, then `CC` when it names gcc | `gcc` | The gcc executable. | `gcc` on PATH, then an MSYS2 root from `IL2X_MSYS2` / `MSYS2_PATH`, then `msys64` in the local application data folder, then `C:\msys64` (`ucrt64`, `mingw64`, `clang64` in each root) |
 
 Environment variables without an option:
 
@@ -230,7 +230,7 @@ The tests that need threads (`Threading`, `UnhandledThreadException`, `WaitHandl
 
 ### PNaCl limitations
 
-- **Python 2.7:** the SDK's `pnacl-*.bat` drivers run `python` from PATH and need Python 2.7 (tested with 2.7.18). IL2X puts that interpreter first on the toolchain PATH (`--python27`, `IL2X_PYTHON27`, or a 2.7 `python` on PATH); Python 3 does not work.
+- **Python 2.7:** the SDK's `pnacl-*.bat` drivers run `python` from PATH and need Python 2.7 (tested with 2.7.18). IL2X puts that interpreter first on the toolchain PATH (`--python27`, `IL2X_PYTHON27`, a 2.7 `python` on PATH, or `C:\Python27\python.exe`); Python 3 does not work.
 - **Atomics:** pnacl-clang 3.7 rejects the `__atomic` builtins (`cannot compile this atomic library call yet`), so `il2x_atomic.c` uses its `__sync` block on `__pnacl__`. Threads stay supported.
 - **Stress reports:** hosted targets skip `__builtin_return_address` / `llvm.returnaddress` (PNaCl ABI rejects it; asm.js fastcomp leaves it undefined), so `--gc-stress` reports record no caller frame on PNaCl / Emscripten.
 - **Translation:** IL2X translates the `.pexe` with `-arch x86-64` and runs it under the x86-64 `sel_ldr`. The x86-32, ARM and MIPS translations of the same `.pexe` are untested.
@@ -246,7 +246,7 @@ The tests that need threads (`Threading`, `UnhandledThreadException`, `WaitHandl
 | `IL2X_EXTRA_CFLAGS` | Extra flags appended when compiling with the GNU toolchain (GCC/Clang desktop). |
 | `IL2X_GCC` / `IL2X_CLANG` | Explicit path to `gcc` / `clang` (`--gcc` comes before `IL2X_GCC`). |
 | `CC` | Used when it names the requested tool. |
-| `IL2X_MSYS2` / `MSYS2_PATH` | MSYS2 root for finding MinGW gcc on Windows when it is not on PATH. No install directory is assumed. |
+| `IL2X_MSYS2` / `MSYS2_PATH` | MSYS2 root for finding MinGW gcc on Windows when it is not on PATH. The default install directory `C:\msys64` is tried after it. |
 | `IL2X_JIT_VERBOSE`, `IL2X_JIT_CACHE`, `IL2X_JIT_LLVM` | LLVM-JIT launcher (see publish Clang options). |
 
 Scratch logs for hosted targets belong under `Tests_Hosted/`, not the repo root.
