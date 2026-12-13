@@ -161,8 +161,6 @@ internal static class PublishCommand
 					break;
 				case "--verify-gc-rooting": Target().VerifyGcRooting = true; break;
 				case "--no-verify-gc-rooting": Target().VerifyGcRooting = false; break;
-				/* Undocumented: turn on resumable method emit for asm.js thread-emulation smoke. */
-				case "--thread-emulation-emit": Target().ThreadEmulationEmit = true; break;
 				case "--configuration": Target().Configuration = CommandLine.ParseConfiguration(reader.Value(option)); break;
 				case "--single-file": Target().SingleFile = true; break;
 				case "--strip-type-names": Target().StripTypeNames = true; break;

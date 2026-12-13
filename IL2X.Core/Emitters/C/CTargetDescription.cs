@@ -131,13 +131,6 @@ public sealed class CTargetDescription : TargetDescription
 	public bool ThreadEmulation { get; set; }
 
 	/// <summary>
-	/// When true with <see cref="ThreadEmulation"/>, emit resumable method frames.
-	/// The asm.js test harness sets this for StartsOsThreads tests. CLI <c>--thread-emulation-emit</c>
-	/// remains for smoke. Not retired yet: Json (gated, not in the nine) still needs today's emit.
-	/// </summary>
-	public bool ThreadEmulationEmit { get; set; }
-
-	/// <summary>
 	/// Internal platform→root-mode table. Current shadow-stack rows (may grow): WASM, asm.js → Optimized.
 	/// Everything else → Conservative. Adding a shadow platform later is an edit here.
 	/// </summary>

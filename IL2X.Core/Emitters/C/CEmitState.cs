@@ -131,8 +131,8 @@ internal sealed class CEmitState
 		return header.StartsWith('<') || header.StartsWith('"') ? "#include " + header : "#include \"" + header + "\"";
 	}
 
-	/// <summary>Asm.js thread-emulation resumable method ABI is active for this emit.</summary>
-	public bool ResumableEmit => Target.ThreadEmulation && Target.ThreadEmulationEmit;
+	/// <summary>Asm.js thread-emulation resumable method ABI is active when the emulation gate is on.</summary>
+	public bool ResumableEmit => Target.ThreadEmulation;
 
 	/// <summary>
 	/// Whether this method uses the resumable frame ABI. Under <see cref="CEmitState.ResumableEmit"/> every

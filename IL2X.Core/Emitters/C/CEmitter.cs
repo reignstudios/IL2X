@@ -34,10 +34,8 @@ public sealed class CEmitter : IEmitter
 			?? throw new ArgumentException($"The C emitter needs a {nameof(CTargetDescription)}", nameof(context));
 		state = new CEmitState(context.Program, target, context.Diagnostics);
 
-		// Asm.js + reachable Thread.Start (il2x_thread_start): logical-thread emulation (no pthreads).
-		// Resumable method emit is gated by ThreadEmulationEmit (harness turns it on for OS-thread tests;
-		// CLI --thread-emulation-emit for smoke). Do not force ThreadEmulation from the emit flag alone —
-		// SyncWithoutThreads / HelloWorld must stay on the non-threaded runtime.
+		// Asm.js + reachable Thread.Start (il2x_thread_start): logical-thread emulation (no pthreads)
+		// and resumable method emit. Programs that never start threads stay on today's emit/runtime.
 		bool canStartThreads = CEmitState.ProgramCanStartThreads(context.Program);
 		if (target.Compilers.Contains(CCompiler.AsmJs) && canStartThreads)
 			target.ThreadEmulation = true;

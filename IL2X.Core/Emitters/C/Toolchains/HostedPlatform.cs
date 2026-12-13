@@ -155,8 +155,8 @@ public static class HostedPlatform
 		HostedCapabilities have = Capabilities(compiler);
 		HostedCapabilities need = RequiredCapabilities(testName);
 		HostedCapabilities missing = need & ~have;
-		// Asm.js covers Threads via IL2X_THREAD_EMULATION + resumable emit (harness sets ThreadEmulationEmit
-		// for StartsOsThreads tests). AsyncIO still needs sockets — falls through to DescribeMissing.
+		// Asm.js covers Threads via IL2X_THREAD_EMULATION + resumable emit (gate alone). AsyncIO still
+		// needs sockets — falls through to DescribeMissing.
 		if (missing == HostedCapabilities.None) return true;
 
 		reason = DescribeMissing(missing);
