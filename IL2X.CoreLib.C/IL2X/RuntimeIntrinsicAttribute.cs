@@ -148,6 +148,12 @@ namespace IL2X
 		/// <summary><c>bool RuntimeHelpers.IsReferenceOrContainsReferences&lt;T&gt;()</c>: a constant in every instantiation.</summary>
 		public const string IsReferenceOrContainsReferences = "RuntimeHelpers.IsReferenceOrContainsReferences";
 
+		/// <summary>
+		/// <c>object? ComparerHelpers.CreateNullableComparer&lt;T&gt;()</c>: where T is a Nullable&lt;U&gt;, a new
+		/// NullableComparer&lt;U&gt;; null in every other instantiation. Generic code cannot name the U itself.
+		/// </summary>
+		public const string NullableComparer = "ComparerHelpers.CreateNullableComparer<T>";
+
 		/// <summary><c>T Activator.CreateInstance&lt;T&gt;()</c>, what 'new T()' compiles to: the same as 'new X()' in every instantiation.</summary>
 		public const string ActivatorCreateInstance = "Activator.CreateInstance<T>";
 

@@ -1,3 +1,4 @@
+using IL2X;
 using System.Runtime.CompilerServices;
 
 namespace System.Collections.Generic
@@ -166,6 +167,10 @@ namespace System.Collections.Generic
 			// bound at compile time for value types (no boxing), a virtual call for reference types
 			return value == null ? 0 : value.GetHashCode();
 		}
+
+		/// <summary>See <see cref="RuntimeIntrinsics.NullableComparer"/>.</summary>
+		[RuntimeIntrinsic(RuntimeIntrinsics.NullableComparer)]
+		internal static extern object? CreateNullableComparer<T>();
 
 		/// <summary>The same result as Comparer&lt;T&gt;.Default.Compare(x, y).</summary>
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]

@@ -1374,6 +1374,11 @@ public sealed partial class IRBuilder
 				PushInt32(target.GenericArguments[0].ContainsReferences ? 1 : 0);
 				return;
 
+			case RuntimeIntrinsics.NullableComparer:
+				if (TypeSystemContext.IsNullable(target.GenericArguments[0])) CreateDefaultInstance(types.GetNullableComparer(target.GenericArguments[0].GenericArguments[0]));
+				else Push(new IRConstNull(types.Object));
+				return;
+
 			case RuntimeIntrinsics.ArrayLength:
 				Push(new IRArrayLength(arguments[0], types.Int32));
 				return;

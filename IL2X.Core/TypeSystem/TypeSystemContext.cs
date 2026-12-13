@@ -426,6 +426,14 @@ public sealed partial class TypeSystemContext
 		return definition != null ? GetDefinitionType(definition, [elementType]) : null;
 	}
 
+	/// <summary>The class of the core library that compares the values of a Nullable&lt;T&gt; of the given T.</summary>
+	public ResolvedType GetNullableComparer(ResolvedType valueType)
+	{
+		var definition = CoreLibModule.GetType("System.Collections.Generic", "NullableComparer`1")
+			?? throw new CompilationException("The core library has no System.Collections.Generic.NullableComparer<T>");
+		return GetDefinitionType(definition, [valueType]);
+	}
+
 	/// <summary>
 	/// The stand-in of a generic type without type arguments, which is what typeof(List&lt;&gt;) names. Nothing
 	/// of such a type can be compiled; a program can only compare it with what an instantiation says it was

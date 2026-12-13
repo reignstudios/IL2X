@@ -23,7 +23,7 @@ namespace System
 	/// The underlying type is known by its size and sign only: an enum of char or bool, which C# cannot declare,
 	/// is taken for one of ushort or byte.
 	/// </summary>
-	public abstract unsafe partial class Enum : ValueType
+	public abstract unsafe partial class Enum : ValueType, IComparable
 	{
 		/// <summary>The name of the member with the value, the names of the set members of a [Flags] enum, or the number.</summary>
 		public override string ToString()
