@@ -90,6 +90,11 @@ void il2x_gc_emulation_detach(void* thread);
  * thread's frame stack that an exception left without running the frames' own pops.
  */
 void il2x_gc_emulation_trim_shadow(const void* low, const void* high);
+/*
+ * Keeps an object alive for as long as the current mutator exists. A logical thread that was
+ * started but has not run yet holds its Thread object only in a frame the collector cannot see.
+ */
+void il2x_gc_emulation_retain(void* object);
 
 /*
  * Suspend / resume collections (PortableGC). While suspended, allocations must not collect; a collection

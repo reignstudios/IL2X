@@ -209,6 +209,12 @@ il2x_i32 il2x_thread_start(il2x_object* thread, il2x_fnptr run, il2x_i32 stackSi
 
 	starter = il2x_resumable_current();
 	il2x_emulation_switch(worker);
+	/*
+	 * The entry frame below holds the Thread object, but Run roots it only when it first runs.
+	 * A starter that drops the object (ThreadPool, a thread started at the end of Main) would
+	 * let a collection in between free it.
+	 */
+	il2x_gc_emulation_retain(thread);
 	/* Managed-entry stub for Thread.Run only pushes the resumable frame. */
 	il2x_emulation_set_bootstrap(1);
 	((void (*)(il2x_object*))run)(thread);

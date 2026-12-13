@@ -2962,3 +2962,12 @@ void il2x_gc_emulation_trim_shadow(const void* low, const void* high)
 	/* same as il2x_gc_unwind_shadow: the retains of the dropped frames go with them */
 	il2x_gc_unwind_shadow((void*)frame);
 }
+
+void il2x_gc_emulation_retain(void* object)
+{
+	/*
+	 * Below the retain base of every frame the thread pushes later, so no statement-end reset
+	 * or frame pop drops it.
+	 */
+	if (il2x_gc_self != 0 && object != 0) il2x_gc_retain(object);
+}
