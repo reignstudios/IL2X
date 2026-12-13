@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using LoadedByName.Contracts;
 
 // Assemblies the program loads by names that are written in its code. Nothing references the three plug-ins
@@ -30,6 +32,26 @@ internal static class Program
 		string[] parts = { "LoadedByName", "First", "Second" };
 		Console.WriteLine("put together: " + ReferenceEquals(Assembly.Load(parts[0] + "." + parts[1]), first) + " " + Try(() => Assembly.Load(parts[0] + "." + parts[2]).GetName().Name!));
 		Console.WriteLine("without an assembly: " + Try(() => Assembly.Load(parts[0] + ".Fourth").GetName().Name!));
+		Missing(parts[0] + ".Fourth", parts[0] + ".Fourth");
+		Missing(parts[0] + ".Fifth, Version=2.0.0.0", parts[0] + ".Fifth");
+	}
+
+	// A name that is not in the program: the exception of .NET, with a message that says what to do about it
+	// in a compiled program (nothing is loaded at run time there).
+	private static void Missing(string name, string simpleName)
+	{
+		bool compiled = !RuntimeFeature.IsDynamicCodeSupported;
+		try
+		{
+			Assembly.Load(name);
+			Console.WriteLine(simpleName + ": loaded");
+		}
+		catch (FileNotFoundException e)
+		{
+			Console.WriteLine(simpleName + ": the message names the assembly: " + e.Message.StartsWith("Could not load file or assembly '" + simpleName, StringComparison.Ordinal)
+				+ ", says that it is not in the program: " + (e.Message.Contains("was not compiled into the program") == compiled)
+				+ ", and how to add it: " + (e.Message.Contains("--reflect " + simpleName + " ") == compiled) + ", an IOException: " + (e is IOException));
+		}
 	}
 
 	private static void Describe(Assembly assembly)
@@ -72,7 +94,7 @@ internal static class Platforms
 			All.Add((IPlatform)Activator.CreateInstance(attribute.Type, true)!);
 			return true;
 		}
-		catch (System.IO.FileNotFoundException)
+		catch (FileNotFoundException)
 		{
 			return false;
 		}

@@ -118,8 +118,9 @@ namespace System.Reflection
 		///
 		/// Deviation from .NET: nothing is loaded. The assemblies that can be found are the ones the program was
 		/// compiled from: the assembly of the program, everything it references directly or indirectly, and the
-		/// assemblies that were named when it was published. Any other name throws FileNotFoundException, as a
-		/// name without a file does in .NET.
+		/// assemblies that were named when it was published (--reflect, or a name the compiler reads where it is
+		/// given to this method). Any other name throws FileNotFoundException, as a name without a file does in
+		/// .NET; the message says that the assembly is not part of the program and how to add it.
 		/// </summary>
 		public static Assembly Load(string assemblyString)
 		{
@@ -195,7 +196,8 @@ namespace System.Reflection
 				}
 			}
 
-			throw new FileNotFoundException("Could not load file or assembly '" + displayName + "'. The system cannot find the file specified.", displayName);
+			string option = string.IsNullOrEmpty(name) ? "--reflect" : "--reflect " + name;
+			throw new FileNotFoundException("Could not load file or assembly '" + displayName + "'. The assembly was not compiled into the program; it can be added with " + option + " when the program is published.", displayName);
 		}
 
 		public override string FullName => String.CreateFromUtf8(AssemblyNative.FullName(_index));
