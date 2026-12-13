@@ -593,6 +593,22 @@ logging:
 logged: [w, z]
   clear
 logged count: 0
+read only dictionary: 2 31 True False
+read only try: True 27 False 0
+follows the dictionary: 3 45
+read only keys: [ann, bob, cid]
+read only values: [27, 31, 45]
+read only pairs: [ann=31, bob=27, cid=45]
+read only keys contain: True 3 3
+read only views: True True True 31 null True 3 3 3
+read only empty: 0
+read only dictionary: NotSupportedException
+read only dictionary: NotSupportedException
+read only dictionary: NotSupportedException
+read only dictionary: NotSupportedException
+read only dictionary: NotSupportedException
+read only dictionary: NotSupportedException
+wrapped dictionary: 3
 keyed, threshold 0: has dictionary True
 keyed: [cherry, apple, Banana]
 keyed by key: Banana apple cherry

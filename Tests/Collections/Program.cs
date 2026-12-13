@@ -1862,6 +1862,37 @@ internal static class Program
 		logging.Clear();
 		Show("logged count", logging.Count);
 
+		// a dictionary that cannot be changed through the wrapper
+		Dictionary<string, int> ages = new Dictionary<string, int> { ["ann"] = 31, ["bob"] = 27 };
+		ReadOnlyDictionary<string, int> readOnlyAges = new ReadOnlyDictionary<string, int>(ages);
+		Show("read only dictionary", readOnlyAges.Count + " " + readOnlyAges["ann"] + " " + readOnlyAges.ContainsKey("bob") + " " + readOnlyAges.ContainsKey("cid"));
+		Show("read only try", readOnlyAges.TryGetValue("bob", out int age) + " " + age + " " + readOnlyAges.TryGetValue("cid", out age) + " " + age);
+		ages["cid"] = 45;
+		Show("follows the dictionary", readOnlyAges.Count + " " + readOnlyAges["cid"]);
+		Show("read only keys", readOnlyAges.Keys.OrderBy(key => key));
+		Show("read only values", readOnlyAges.Values.OrderBy(value => value));
+		Show("read only pairs", readOnlyAges.OrderBy(pair => pair.Key).Select(pair => pair.Key + "=" + pair.Value));
+		Show("read only keys contain", readOnlyAges.Keys.Contains("ann") + " " + readOnlyAges.Keys.Count + " " + readOnlyAges.Values.Count);
+		IDictionary<string, int> asDictionary = readOnlyAges;
+		IDictionary asPlainDictionary = readOnlyAges;
+		IReadOnlyDictionary<string, int> asReadOnly = readOnlyAges;
+		Show("read only views", asDictionary.IsReadOnly + " " + asPlainDictionary.IsReadOnly + " " + asPlainDictionary.IsFixedSize + " " + asPlainDictionary["ann"] + " " + (asPlainDictionary["zed"] ?? "null")
+			+ " " + asPlainDictionary.Contains("bob") + " " + asReadOnly.Keys.Count() + " " + asDictionary.Keys.Count + " " + asPlainDictionary.Values.Count);
+		Show("read only empty", ReadOnlyDictionary<int, int>.Empty.Count);
+		foreach (Action change in new Action[] { () => asDictionary.Add("dee", 1), () => asDictionary["ann"] = 1, () => asDictionary.Remove("ann"), () => asDictionary.Clear(), () => asPlainDictionary.Remove("ann"), () => asDictionary.Keys.Add("x") })
+		{
+			try
+			{
+				change();
+				Console.WriteLine("changed");
+			}
+			catch (NotSupportedException)
+			{
+				Console.WriteLine("read only dictionary: NotSupportedException");
+			}
+		}
+		Show("wrapped dictionary", ages.Count);
+
 		// items that are found by a key that is part of them, with and without the dictionary
 		foreach (int threshold in new[] { 0, 2, -1 })
 		{
