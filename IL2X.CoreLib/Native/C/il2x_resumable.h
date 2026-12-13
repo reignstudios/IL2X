@@ -13,6 +13,12 @@
 #define IL2X_RESUMABLE_OK 0
 #define IL2X_RESUMABLE_BLOCKED 1
 #define IL2X_RESUMABLE_EXCEPTION 2
+/* Caller pushed a callee; trampoline must run top without nesting C/JS frames. */
+#define IL2X_RESUMABLE_CONTINUE 3
+/* Callee finished; caller may read il2x_ret then pop (trampoline sets this pc). */
+#define IL2X_RESUMABLE_PC_DONE (-1)
+/* Callee ended with an uncaught throw; caller must pop then il2x_throw after re-arm. */
+#define IL2X_RESUMABLE_PC_EXCEPTION (-2)
 
 typedef struct il2x_resumable_frame il2x_resumable_frame;
 typedef struct il2x_resumable_thread il2x_resumable_thread;
@@ -57,6 +63,11 @@ struct il2x_resumable_thread
 	il2x_i32 sync_pulse_result;
 	il2x_i32 sync_any_ticket;
 	il2x_i64 sync_deadline_us; /* absolute sync wait deadline; -1 unlimited */
+	/* Per-logical-thread static ctor bookkeeping (replaces TLS under one OS thread). */
+	void* static_init_running;
+	void* static_init_waiting;
+	int is_background; /* mirrors Thread.IsBackground for shutdown */
+	il2x_bool* background_flag; /* points at Thread._background while the worker is alive */
 	il2x_object* thread_object;
 	il2x_exception_frame* saved_exc_frame;
 	il2x_object* saved_exc_current;
@@ -88,6 +99,8 @@ int il2x_emulation_take_blocked(void);
 void il2x_emulation_wake_join(il2x_bool* finished);
 void il2x_emulation_wake_thread(il2x_resumable_thread* thread);
 void il2x_emulation_wake_sync_any(void);
+/* Wake logical threads parked in il2x_static_init (sync_phase STATIC_INIT). */
+void il2x_emulation_wake_static_init(void);
 int il2x_emulation_bootstrap_push(void);
 void il2x_emulation_set_bootstrap(int on);
 il2x_i64 il2x_emulation_now_ms(void);
@@ -96,6 +109,12 @@ void il2x_emulation_idle_until_deadline(void);
 int il2x_emulation_any_ready(void);
 int il2x_emulation_any_timer_waiters(void);
 int il2x_emulation_blocked_pending(void);
+/* Occasional yield from the resumable coop poll so spin loops without allocs still hand off. */
+void il2x_emulation_spin_tick(void);
+/* True if any alive logical thread still has work and is not background. */
+int il2x_emulation_any_foreground_alive(void);
+/* Find the logical thread whose background_flag equals flag and set is_background. */
+void il2x_emulation_set_thread_background(il2x_bool* flag, int background);
 
 #endif /* IL2X_THREAD_EMULATION */
 #endif

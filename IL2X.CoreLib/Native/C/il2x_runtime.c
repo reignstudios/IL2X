@@ -5,6 +5,10 @@
  */
 #include "il2x_runtime.h"
 
+#if defined(IL2X_THREAD_EMULATION)
+#include "il2x_resumable.h"
+#endif
+
 #include <stdlib.h>
 #include <string.h>
 #include <math.h>
@@ -404,7 +408,32 @@ struct il2x_static_init_thread
 	il2x_static_init_record* waiting; /* constructor of another thread this thread waits for */
 };
 
+#if defined(IL2X_THREAD_EMULATION)
+/* sync_phase value in il2x_sync.c — keep in sync with IL2X_SYNC_PHASE_STATIC_INIT. */
+#define IL2X_STATIC_INIT_SYNC_PHASE 6
+
+/*
+ * One OS thread: TLS is shared across logical threads. Store bookkeeping on the
+ * logical resumable thread (same layout as il2x_static_init_thread).
+ */
+static il2x_static_init_thread* il2x_static_init_self_ptr(void)
+{
+	il2x_resumable_thread* t = il2x_resumable_current();
+	if (t == 0)
+	{
+		il2x_resumable_init();
+		t = il2x_resumable_current();
+	}
+	if (t == 0)
+	{
+		fputs("IL2X: static init without logical thread\n", stderr);
+		exit(1);
+	}
+	return (il2x_static_init_thread*)&t->static_init_running;
+}
+#else
 static IL2X_THREAD_LOCAL il2x_static_init_thread il2x_static_init_self = { 0, 0 };
+#endif
 
 /* Guards the list and the fields of all records and threads. */
 static il2x_mutex il2x_static_init_mutex = IL2X_MUTEX_INIT;
@@ -432,7 +461,11 @@ il2x_bool il2x_static_init_done(il2x_bool* flag)
 /* Marks the innermost constructor of this thread as done and wakes the threads waiting for it. */
 static void il2x_static_init_finish(void)
 {
+#if defined(IL2X_THREAD_EMULATION)
+	il2x_static_init_thread* self = il2x_static_init_self_ptr();
+#else
 	il2x_static_init_thread* self = &il2x_static_init_self;
+#endif
 	il2x_static_init_record* record = self->running;
 	il2x_static_init_record** link;
 
@@ -443,13 +476,22 @@ static void il2x_static_init_finish(void)
 	*link = record->next;
 	self->running = record->previous;
 	IL2X_STATIC_INIT_SET(record->flag);
+#if defined(IL2X_THREAD_EMULATION)
+	il2x_emulation_wake_static_init();
+#else
 	il2x_condition_notify_all(&il2x_static_init_finished);
+#endif
 	il2x_mutex_unlock(&il2x_static_init_mutex);
 }
 
 void il2x_static_init(il2x_bool* flag, void (*constructor)(void))
 {
+#if defined(IL2X_THREAD_EMULATION)
+	il2x_static_init_thread* self = il2x_static_init_self_ptr();
+	il2x_resumable_thread* rt = il2x_resumable_current();
+#else
 	il2x_static_init_thread* self = &il2x_static_init_self;
+#endif
 	il2x_static_init_record record;
 	il2x_static_init_record* other;
 	il2x_static_init_thread* thread;
@@ -459,6 +501,11 @@ void il2x_static_init(il2x_bool* flag, void (*constructor)(void))
 	{
 		if (*flag)
 		{
+			self->waiting = 0;
+#if defined(IL2X_THREAD_EMULATION)
+			if (rt != 0 && rt->sync_phase == IL2X_STATIC_INIT_SYNC_PHASE)
+				rt->sync_phase = 0;
+#endif
 			il2x_mutex_unlock(&il2x_static_init_mutex);
 			return;
 		}
@@ -479,9 +526,27 @@ void il2x_static_init(il2x_bool* flag, void (*constructor)(void))
 		}
 
 		self->waiting = other;
+#if defined(IL2X_THREAD_EMULATION)
+		/*
+		 * Park and return; emit re-enters EnsureStaticInit / il2x_static_init after the
+		 * constructor finishes (or after a spurious wake). Do not busy-spin on the no-op
+		 * condition_wait — that starves the constructor's Sleep on the same OS thread.
+		 */
+		if (rt != 0) rt->sync_phase = IL2X_STATIC_INIT_SYNC_PHASE;
+		il2x_emulation_park_sync(-1);
+		il2x_mutex_unlock(&il2x_static_init_mutex);
+		return;
+#else
 		il2x_condition_wait(&il2x_static_init_finished, &il2x_static_init_mutex, -1);
 		self->waiting = 0;
+#endif
 	}
+
+#if defined(IL2X_THREAD_EMULATION)
+	if (rt != 0 && rt->sync_phase == IL2X_STATIC_INIT_SYNC_PHASE)
+		rt->sync_phase = 0;
+	self->waiting = 0;
+#endif
 
 	record.next = il2x_static_init_running;
 	record.previous = self->running;
@@ -560,7 +625,14 @@ void il2x_throw(il2x_object* exception)
 	 * Static constructors that started inside the protected region the exception unwinds to are left by it.
 	 * Like without threads they count as done, so threads waiting for them carry on.
 	 */
-	while (il2x_static_init_self.running != 0 && il2x_static_init_self.running->frame == frame) il2x_static_init_finish();
+	{
+#if defined(IL2X_THREAD_EMULATION)
+		il2x_static_init_thread* self = il2x_static_init_self_ptr();
+#else
+		il2x_static_init_thread* self = &il2x_static_init_self;
+#endif
+		while (self->running != 0 && self->running->frame == frame) il2x_static_init_finish();
+	}
 #endif
 
 	il2x_exception_frame_top = frame->previous;

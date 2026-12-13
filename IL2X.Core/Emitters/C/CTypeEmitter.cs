@@ -1100,14 +1100,19 @@ internal sealed class CTypeEmitter
 	}
 
 	/// <summary>
-	/// Invoke the current top frame if it is still a callee; when the scheduler has already
-	/// popped a completed callee, top == bf and the call is skipped (fiber_exp pattern).
+	/// Resume a pushed callee via trampoline (CONTINUE / PC_DONE). Nested top->fn would blow the
+	/// asm.js JS stack on deep recursion (GcRetainDepth, Async depth).
 	/// </summary>
 	private static void EmitResumableCalleeInvoke(StringBuilder output, bool returnsValue, string returnType, string? namedCallFrame = null, string indent = "\t")
 	{
 		output.Append(indent).Append("if (il2x_resumable_current()->top != bf)\n").Append(indent).Append("{\n");
-		output.Append(indent).Append("\tint r = il2x_resumable_current()->top->fn(il2x_resumable_current()->top);\n");
-		output.Append(indent).Append("\tif (r) return r;\n");
+		output.Append(indent).Append("\tif (il2x_resumable_current()->top->pc == IL2X_RESUMABLE_PC_EXCEPTION)\n")
+			.Append(indent).Append("\t{\n")
+			.Append(indent).Append("\t\til2x_resumable_pop();\n")
+			.Append(indent).Append("\t\til2x_throw(il2x_exception_current);\n")
+			.Append(indent).Append("\t}\n");
+		output.Append(indent).Append("\tif (il2x_resumable_current()->top->pc != IL2X_RESUMABLE_PC_DONE)\n")
+			.Append(indent).Append("\t\treturn IL2X_RESUMABLE_CONTINUE;\n");
 		if (returnsValue)
 		{
 			if (namedCallFrame != null)

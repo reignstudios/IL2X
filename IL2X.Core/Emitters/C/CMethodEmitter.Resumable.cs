@@ -6,7 +6,7 @@ using IL2X.Core.TypeSystem;
 namespace IL2X.Core.Emitters.C;
 
 /// <summary>
-/// Resumable method ABI under <see cref="CTargetDescription.ThreadEmulationEmit"/>:
+/// Resumable method ABI under <see cref="CTargetDescription.ThreadEmulation"/>:
 /// locals live in a heap frame; managed calls use push/call/pop with a resume pc.
 /// Intra-method control flow keeps C gotos (valid within one C invocation).
 /// Try/catch setjmp state also lives in the heap frame and is re-armed on every C entry;
@@ -326,6 +326,24 @@ internal sealed partial class CMethodEmitter
 	}
 
 	/// <summary>
+	/// After a statement that may have run <c>il2x_emulation_spin_tick</c>, return BLOCKED when
+	/// sticky is set so the scheduler can run other logical threads.
+	/// </summary>
+	private void EmitEmulationCoopPoll(StringBuilder code)
+	{
+		int resumePc = AllocResume();
+		string resumeLabel = resumeLabels[resumePc - 1];
+		state.UseNativeHeader(CRuntimeFiles.ResumableHeader);
+		code.Append("\tif (il2x_emulation_blocked_pending())\n\t{\n");
+		code.Append("\t\t").Append(FramePointer).Append("->base.pc = ").Append(Number(resumePc)).Append(";\n");
+		code.Append("\t\t(void)il2x_emulation_take_blocked();\n");
+		EmitResumableExceptionDetach(code, indent: "\t\t");
+		EmitGcRetainReset(code);
+		code.Append("\t\treturn IL2X_RESUMABLE_BLOCKED;\n\t}\n");
+		code.Append(resumeLabel).Append(":\n");
+	}
+
+	/// <summary>
 	/// Emit a parkable native as a resume point: call, then return BLOCKED when
 	/// <c>il2x_emulation_take_blocked</c> is set so the scheduler can run other logical threads.
 	/// Join/Sleep re-enter the call on resume (condition may still be pending). Yield resumes
@@ -413,17 +431,21 @@ internal sealed partial class CMethodEmitter
 		EmitResumableCallArgs(code, call, "il2x_cal");
 		code.Append("\t}\n");
 		code.Append(resumeLabel).Append(":\n");
-		// After the scheduler / invoke driver pops a completed callee, top == this frame: skip re-call.
-		// While the callee is still top (first entry, or mid-call BLOCKED), invoke it.
+		/*
+		 * Trampoline: never nest top->fn here (asm.js JS stack blows at a few hundred frames).
+		 * CONTINUE lets il2x_emulation_drive run the callee at constant C depth. When the driver
+		 * marks the callee IL2X_RESUMABLE_PC_DONE, we read il2x_ret and pop.
+		 * PC_EXCEPTION: callee threw after we detached; rethrow into this entry's re-armed tries.
+		 */
 		code.Append("\tif (il2x_resumable_current()->top != bf)\n\t{\n");
-		code.Append("\t\t").Append(ResumableStatusLocal)
-			.Append(" = il2x_resumable_current()->top->fn(il2x_resumable_current()->top);\n");
-		code.Append("\t\tif (").Append(ResumableStatusLocal).Append(")\n\t\t{\n");
-		// Leave TLS exception chain before returning from this C invocation; active tries re-arm next entry.
+		code.Append("\t\tif (il2x_resumable_current()->top->pc == IL2X_RESUMABLE_PC_EXCEPTION)\n\t\t{\n");
+		code.Append("\t\t\til2x_resumable_pop();\n");
+		code.Append("\t\t\til2x_throw(il2x_exception_current);\n");
+		code.Append("\t\t}\n");
+		code.Append("\t\tif (il2x_resumable_current()->top->pc != IL2X_RESUMABLE_PC_DONE)\n\t\t{\n");
 		EmitResumableExceptionDetach(code, indent: "\t\t\t");
 		EmitGcRetainReset(code);
-		/* Keep the heap GC frame on the shadow chain while BLOCKED — do not pop. */
-		code.Append("\t\t\treturn ").Append(ResumableStatusLocal).Append(";\n\t\t}\n");
+		code.Append("\t\t\treturn IL2X_RESUMABLE_CONTINUE;\n\t\t}\n");
 
 		if (target.ReturnType.Kind != ResolvedTypeKind.Void && resultUsed)
 		{

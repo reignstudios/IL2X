@@ -19,7 +19,7 @@ namespace IL2X.Core.Emitters.C;
 ///    parameters of such a method live in one per-method struct (il2x_tl) instead, whose address every
 ///    exception frame of the method holds: escaped memory stays current across calls and setjmp without
 ///    volatile struct copies, which PNaCl and Emscripten reject and which lose the qualifier when passed by ref.
-///  - under ThreadEmulationEmit, exception frames and try bookkeeping live in the resumable heap frame;
+///  - under ThreadEmulation, exception frames and try bookkeeping live in the resumable heap frame;
 ///    setjmp is re-armed on every C entry before resumable code, and longjmp is only valid within that
 ///    C invocation (after a park/return the next entry re-arms).
 /// </summary>
@@ -473,10 +473,20 @@ internal sealed partial class CMethodEmitter
 
 	private void EmitSafepointIfBackEdge(StringBuilder code, IRBlock from, IRBlock to)
 	{
-		if (!portableGc) return;
+		if (to.Id > from.Id) return;
 		// Poll on loop back-edges so non-allocating loops still participate in STW.
-		if (to.Id <= from.Id)
+		if (portableGc)
 			Line(code, "il2x_gc_safepoint()");
+		/*
+		 * Asm.js emulation: a loop that never parks must still hand off to a due Sleep, a ready
+		 * peer or a driver that yielded — see il2x_emulation_spin_tick.
+		 */
+		if (resumable)
+		{
+			state.UseNativeHeader(CRuntimeFiles.ResumableHeader);
+			Line(code, "il2x_emulation_spin_tick()");
+			EmitEmulationCoopPoll(code);
+		}
 	}
 
 	private void EmitGcFramePop(StringBuilder code)
@@ -819,7 +829,22 @@ internal sealed partial class CMethodEmitter
 			}
 
 			case IREnsureStaticInit init:
-				Line(code, "if (!IL2X_STATIC_INIT_DONE(" + names.StaticInitFlag(init.Type) + ")) " + names.StaticInitFunction(init.Type) + "()");
+				if (resumable)
+				{
+					/* Re-enter until the type is done: waiters park inside il2x_static_init. */
+					int resumePc = AllocResume();
+					string resumeLabel = resumeLabels[resumePc - 1];
+					state.UseNativeHeader(CRuntimeFiles.ResumableHeader);
+					code.Append(resumeLabel).Append(":\n");
+					Line(code, "if (!IL2X_STATIC_INIT_DONE(" + names.StaticInitFlag(init.Type) + ")) " + names.StaticInitFunction(init.Type) + "()");
+					code.Append("\tif (il2x_emulation_take_blocked())\n\t{\n");
+					code.Append("\t\t").Append(FramePointer).Append("->base.pc = ").Append(Number(resumePc)).Append(";\n");
+					EmitResumableExceptionDetach(code, indent: "\t\t");
+					EmitGcRetainReset(code);
+					code.Append("\t\treturn IL2X_RESUMABLE_BLOCKED;\n\t}\n");
+				}
+				else
+					Line(code, "if (!IL2X_STATIC_INIT_DONE(" + names.StaticInitFlag(init.Type) + ")) " + names.StaticInitFunction(init.Type) + "()");
 				break;
 
 			case IRCopyBlock copy:
@@ -836,6 +861,31 @@ internal sealed partial class CMethodEmitter
 
 		if (gcLiveness != null) EmitGcLiveAfter(code, gcLiveness.LiveAfter(statement));
 		EmitGcRetainReset(code);
+		/*
+		 * WaitHandles-style volatile spins never allocate; yield only after Volatile.Read when a
+		 * Sleep/Join peer needs the scheduler. Do not poll every back-edge (Monitors livelock).
+		 */
+		if (resumable && StatementIsVolatileRead(statement))
+		{
+			state.UseNativeHeader(CRuntimeFiles.ResumableHeader);
+			Line(code, "il2x_emulation_spin_tick()");
+			EmitEmulationCoopPoll(code);
+		}
+	}
+
+	private bool StatementIsVolatileRead(IRStatement statement)
+	{
+		IRCall? call = statement switch
+		{
+			IRAssign { Value: IRCall c } => c,
+			IREvaluate { Expression: IRCall c } => c,
+			_ => null
+		};
+		if (call == null || call.Kind != IRCallKind.Direct) return false;
+		var native = call.Method.GetNativeExtern(NativeTarget.C);
+		if (native == null) return false;
+		return native.Name.StartsWith("IL2X_VOLATILE_READ_", StringComparison.Ordinal)
+			|| native.Name.StartsWith("il2x_volatile_read_", StringComparison.Ordinal);
 	}
 
 	/// <summary>When a ref field of a tracked struct local is stored, refresh that leaf shadow slot.</summary>
@@ -1457,7 +1507,7 @@ internal sealed partial class CMethodEmitter
 
 			case IRTypeObject typeObject:
 			{
-				// FromHandle is resumable under ThreadEmulationEmit; call the C-ABI __entry stub
+				// FromHandle is resumable under ThreadEmulation; call the C-ABI __entry stub
 				// so typeof stays an expression without going through the frame ABI.
 				var factoryMethod = types.TypeObjectFactory;
 				string factoryName = factoryMethod.NeedsManagedEntryStub
