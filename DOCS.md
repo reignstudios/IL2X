@@ -187,10 +187,36 @@ Desktop compilers (`msvc`, `clang`, `gcc`) are discovered from PATH / Visual Stu
 ### asm.js
 
 - Built with the **fastcomp** Emscripten SDK (`1.40.1-fastcomp`), not the upstream WASM backend. A growable heap becomes "almost asm", so the heap is fixed at 256 MiB and there are **no pthreads**.
-- **Thread emulation:** when a program can reach `Thread.Start` (including via ThreadPool/Task/Timer), IL2X defines `IL2X_THREADS` + `IL2X_THREAD_EMULATION` and runs logical threads on one OS thread with resumable managed frames (park returns to a scheduler; idle Sleep uses a clock busy-wait, not `emscripten_sleep`). No user flag. Programs that never start threads stay on today's emit and runtime. The test harness turns on resumable emit for the Threads-capability suite (`Threading`, `UnhandledThreadException`, `WaitHandles`, `Monitors`, `Tasks`, `Async`, `GcStackReuse`, `GcThreadAttachStress`, `GcRetainDepth`). `AsyncIO` remains out of scope here (sockets). WASM remains the hosted target for real pthreads.
+- **Threads are emulated** on one OS thread when the program can start one; see [Thread emulation on asm.js](#thread-emulation-on-asmjs).
 - Default host is Node; `--host firefox` runs the same artifact headless in Firefox.
 - Link uses `-sEMULATED_FUNCTION_POINTERS=1 -sALIASING_FUNCTION_POINTERS=0` so `MethodNative.Find` can compare function pointers across asm.js signature tables (`Delegate.Method`).
 - `--js-opts 0` avoids a fastcomp optimizer abort on large modules; `--embed-file` (not `--preload-file`) ships side files for Node.
+
+### Thread emulation on asm.js
+
+asm.js has no pthreads, so IL2X runs managed threads as **logical threads** on the one OS thread.
+
+**When it is on.** There is no flag. The C emitter turns it on when the target is `asmjs` and the program can reach `Thread.Start`, which includes the ThreadPool, `Task`, `async` methods and `System.Threading.Timer`. A program that never starts a thread is emitted and run as before. Only asm.js does this; WASM uses real pthreads.
+
+**What it is.**
+
+- The build defines `IL2X_THREADS` and `IL2X_THREAD_EMULATION`, and **every** managed method is emitted as a resumable function: its locals live in a frame on the logical thread's own frame stack (1 MiB, or the size given to the `Thread` constructor), and it can return to a scheduler in the middle and continue later at the same place.
+- A method that calls another one returns to a loop (`il2x_emulation_drive` in `il2x_resumable.c`) that runs the callee, so the JS stack stays flat however deep the managed calls go.
+- A thread gives the others a turn where it would block: `Thread.Sleep`, `Yield`, `Join`, `Monitor.Enter` / `Wait`, wait handles and semaphores, and a static constructor that another thread is running. A loop that does none of these still steps aside, at every 64th back-edge or volatile read, for a thread whose sleep is over, for one that is ready, and for the main thread after it yielded.
+- Native code that calls managed code (static constructors, reflection invoke, `typeof`) runs the scheduler nested on the C stack until its call is done.
+- Each logical thread is its own PortableGC mutator with its own shadow stack, so the collector sees the roots of parked threads.
+- When every thread waits and none can ever run, the program prints a line that starts with `IL2X: deadlock` to stderr and exits `1` instead of hanging.
+
+**What is not supported.**
+
+- **No parallelism and no preemption.** One thread runs at a time and the others get a turn only at the points above. A thread that computes for a long time in straight-line or recursive code holds up all the others, timers included.
+- **Waiting burns CPU and blocks the host.** When all threads sleep, the scheduler busy-waits on the clock; it does not return to the JS event loop (`emscripten_sleep` / Asyncify are not used). In a browser the page does not respond until `Main` returns, and JS callbacks (timers, network, input) do not run in between.
+- **Sockets and HTTP** stay unsupported on asm.js, so the `AsyncIO` test is skipped.
+- **Frame stack overflow is fatal:** a logical thread that fills its frame stack prints `IL2X: resumable stack overflow` and exits `1`; it is not a catchable exception.
+- **Size and speed:** a program that starts threads is larger and slower than the same code without, since every method pays for being resumable. All frame stacks come out of the fixed 256 MiB heap.
+- The ThreadPool starts up to 64 workers (not `Environment.ProcessorCount`), because a blocked worker cannot be replaced by a real one.
+
+The tests that need threads (`Threading`, `UnhandledThreadException`, `WaitHandles`, `Monitors`, `Tasks`, `Async`, `GcStackReuse`, `GcThreadAttachStress`, `GcRetainDepth`) and others that start threads on the way (`Json`) run on this path.
 
 ### PNaCl limitations
 
