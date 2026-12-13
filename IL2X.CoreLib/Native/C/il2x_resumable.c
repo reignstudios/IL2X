@@ -729,15 +729,25 @@ static void il2x_emulation_detach_gc(il2x_resumable_thread* t)
  * fn() so uncaught throws become EXCEPTION status; then mark the callee PC_EXCEPTION and
  * re-enter the caller, which re-arms its tries and rethrows.
  *
+ * The frame is armed with one setjmp that stays valid for every later fn() of this call, and
+ * again only after a throw landed. Emscripten keeps the setjmps of a C invocation in a table
+ * that it searches from the start and that only grows until the function returns, so a setjmp
+ * per fn() makes a thread that runs long without parking quadratic (200000 awaits in a loop).
+ *
  * entry != 0: stop when that frame returns OK/EXCEPTION (il2x_resumable_invoke).
  * entry == 0: stop when the current top returns OK with no caller, or on BLOCKED/EXCEPTION.
  */
 static int il2x_emulation_drive(il2x_resumable_thread* t, il2x_resumable_frame* entry)
 {
-	il2x_resumable_frame* run = 0;
+	/* volatile: set between the setjmp and a throw that lands on it */
+	il2x_resumable_frame* volatile run = 0;
+	volatile int armed = 0;
 	il2x_resumable_frame* next;
 	il2x_exception_frame drive_catch;
 	int r;
+
+	memset(&drive_catch, 0, sizeof(drive_catch));
+	drive_catch.previous = il2x_exception_frame_top;
 
 	for (;;)
 	{
@@ -747,19 +757,19 @@ static int il2x_emulation_drive(il2x_resumable_thread* t, il2x_resumable_frame* 
 			if (run == 0) return IL2X_RESUMABLE_OK;
 		}
 
-		memset(&drive_catch, 0, sizeof(drive_catch));
-		drive_catch.previous = il2x_exception_frame_top;
 		drive_catch.gc_shadow = il2x_gc_shadow_checkpoint();
 		il2x_exception_frame_top = &drive_catch;
-		if (setjmp(drive_catch.context) != 0)
+		if (!armed && setjmp(drive_catch.context) != 0)
 		{
-			/* Uncaught throw from run->fn (or below) landed here. */
+			/* Uncaught throw from run->fn (or below) landed here; il2x_throw unlinked the frame. */
+			armed = 0;
 			if (il2x_exception_frame_top == &drive_catch)
 				il2x_exception_frame_top = drive_catch.previous;
 			r = IL2X_RESUMABLE_EXCEPTION;
 		}
 		else
 		{
+			armed = 1;
 			r = run->fn(run);
 			if (il2x_exception_frame_top == &drive_catch)
 				il2x_exception_frame_top = drive_catch.previous;
