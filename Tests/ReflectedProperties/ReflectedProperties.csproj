@@ -1,0 +1,8 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- The program is published with the types whose properties it looks up as reflectable. -->
+  <PropertyGroup>
+    <IL2XReflect>Model.Mode;Model.Item;Model.Book;Model.Size</IL2XReflect>
+  </PropertyGroup>
+
+</Project>

@@ -48,6 +48,7 @@ public sealed class ProgramAnalyzer
 	// the program asks types it only knows at run time for their members: the reflectable types keep theirs
 	private readonly List<ResolvedType> reflectedTypes = [];
 	private bool reflectsMembers;
+	private bool reflectsMethods;
 
 	// the program lists the fields of types: the types of the fields of every described type are described too
 	private bool listsFields;
@@ -132,12 +133,14 @@ public sealed class ProgramAnalyzer
 			type.HasMembers = false;
 			type.FieldGetter = null;
 			type.FieldSetter = null;
+			type.MemberMethods = [];
 			type.HasDerivedTypes = false;
 			foreach (var method in type.InstantiatedMethods)
 			{
 				method.IsReachable = false;
 				method.NeedsUnboxingEntry = false;
 				method.IsDescribed = false;
+				method.IsMember = false;
 				method.DescriptionInvoker = null;
 				method.DescriptionDetails = null;
 			}
@@ -407,6 +410,13 @@ public sealed class ProgramAnalyzer
 			reflectsMembers = true;
 			for (int i = 0; i < reflectableTypes.Count; ++i) MarkMembers(reflectableTypes[i]);
 		}
+
+		// ... and for their methods and constructors
+		if (!reflectsMethods && (method == types.MemberMethodsLookup || method == types.MemberPropertiesLookup))
+		{
+			reflectsMethods = true;
+			for (int i = 0; i < reflectedTypes.Count; ++i) MarkMemberMethods(reflectedTypes[i]);
+		}
 	}
 
 	/// <summary>
@@ -499,6 +509,52 @@ public sealed class ProgramAnalyzer
 		}
 		if (type.FieldGetter != null) MarkMethod(type.FieldGetter);
 		if (type.FieldSetter != null) MarkMethod(type.FieldSetter);
+		if (reflectsMethods) MarkMemberMethods(type);
+	}
+
+	/// <summary>
+	/// Makes the methods and constructors a reflectable type declares part of the program, with the code that
+	/// calls each of them with objects as arguments and the code that creates its attributes.
+	/// </summary>
+	private void MarkMemberMethods(ResolvedType type)
+	{
+		if (type.Definition == null || type.MemberMethods.Count != 0) return;
+		if (type.Kind is not (ResolvedTypeKind.Class or ResolvedTypeKind.Struct or ResolvedTypeKind.Interface) || type.IsDelegate) return;
+
+		var generator = types.MethodDescriptions;
+		var members = new List<ResolvedMethod>();
+		type.MemberMethods = members;
+		foreach (var definition in type.Definition.Methods)
+		{
+			if (definition.HasGenericParameters) continue;
+
+			ResolvedMethod method;
+			ResolvedMethod invoker;
+			ResolvedMethod? details;
+			try
+			{
+				method = type.GetMethod(definition);
+				if (!generator.CanDescribeMember(method)) continue;
+				invoker = generator.GetMemberInvoker(method);
+				details = generator.GetDetails(method);
+
+				RequireRuntimeType(method.ReturnType);
+				foreach (var parameter in method.ParameterTypes) RequireRuntimeType(parameter);
+			}
+			catch (CompilationException)
+			{
+				// a method the type cannot be asked for
+				continue;
+			}
+
+			method.IsDescribed = true;
+			method.IsMember = true;
+			method.DescriptionInvoker = invoker;
+			method.DescriptionDetails = details;
+			members.Add(method);
+			MarkMethod(invoker);
+			if (details != null) MarkMethod(details);
+		}
 	}
 
 	/// <summary>Makes the code that creates an object of a reflectable type part of the program, and with it every constructor of the type.</summary>
@@ -550,6 +606,12 @@ public sealed class ProgramAnalyzer
 	private void DescribeMethod(ResolvedMethod method)
 	{
 		var generator = types.MethodDescriptions;
+		if (method.IsMember)
+		{
+			// described as a member of its type; a delegate of a method of a value type has the box as its receiver
+			if (method.DeclaringType.IsValueType && !method.IsStatic) method.NeedsUnboxingEntry = true;
+			return;
+		}
 		if (!generator.CanDescribe(method)) return;
 
 		ResolvedMethod invoker;

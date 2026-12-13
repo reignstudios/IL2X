@@ -329,6 +329,20 @@ public sealed partial class TypeSystemContext
 		}
 	}
 
+	/// <summary>
+	/// IL2X.Runtime.MemberNative.MethodCount(int): the number of methods and constructors of a reflectable
+	/// type. A program that calls it keeps every method and constructor of its reflectable types. Null when
+	/// the core library has no such method.
+	/// </summary>
+	public ResolvedMethod? MemberMethodsLookup => MemberTableLookup?.DeclaringType.FindMethod("MethodCount");
+
+	/// <summary>
+	/// IL2X.Runtime.MemberNative.PropertyCount(int): the number of properties of a reflectable type. A program
+	/// that calls it keeps the properties of its reflectable types and, for their accessors, the methods.
+	/// Null when the core library has no such method.
+	/// </summary>
+	public ResolvedMethod? MemberPropertiesLookup => MemberTableLookup?.DeclaringType.FindMethod("PropertyCount");
+
 	private MemberAccessGenerator? memberAccess;
 
 	/// <summary>Generates the code that reads and writes the members of reflectable types.</summary>

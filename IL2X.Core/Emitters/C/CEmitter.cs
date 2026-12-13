@@ -72,6 +72,13 @@ public sealed class CEmitter : IEmitter
 					fieldGetter.NeedsManagedEntryStub = true;
 				if (type.FieldSetter is { } fieldSetter && state.UsesResumableAbi(fieldSetter))
 					fieldSetter.NeedsManagedEntryStub = true;
+				foreach (var member in type.MemberMethods)
+				{
+					if (member.DescriptionInvoker is { } invoker && state.UsesResumableAbi(invoker))
+						invoker.NeedsManagedEntryStub = true;
+					if (member.DescriptionDetails is { } details && state.UsesResumableAbi(details))
+						details.NeedsManagedEntryStub = true;
+				}
 			}
 		}
 
@@ -261,7 +268,7 @@ public sealed class CEmitter : IEmitter
 		}
 
 		if (state.UsesAssemblies) GenerateAssemblies();
-		if (state.DescribesMethods) GenerateMethods();
+		if (state.DescribesMethods || state.ReflectsMethods) GenerateMethods();
 		if (state.ReflectsMembers) GenerateMembers();
 		units.Add(GenerateMain());
 		if (state.ResumableEmit) units.Add(GenerateResumableMeta());
@@ -406,8 +413,14 @@ public sealed class CEmitter : IEmitter
 		units.Add(unit);
 	}
 
+	/// <summary>Of the reflectable types with methods in the table of il2x_method.h: their first row and how many rows they have.</summary>
+	private readonly Dictionary<ResolvedType, (int First, int Count)> memberMethodRows = [];
+
+	/// <summary>The rows of the methods and constructors of the reflectable types in the table of il2x_method.h.</summary>
+	private readonly Dictionary<ResolvedMethod, int> memberMethodRow = [];
+
 	/// <summary>
-	/// The table of il2x_method.h: the methods delegates are made of, with the names and types of their
+	/// The table of il2x_method.h: the methods delegates are made of and the methods and constructors of the reflectable types, with the names and types of their
 	/// parameters and the generated functions that call them and create their attributes (see
 	/// MethodDescriptionGenerator). Only programs that ask a delegate for its method have it.
 	/// </summary>
@@ -424,11 +437,37 @@ public sealed class CEmitter : IEmitter
 		var tables = new StringBuilder();
 		var rows = new StringBuilder();
 		int count = 0;
-		foreach (var method in state.Program.Methods)
-		{
-			if (!method.IsDescribed || method.DescriptionInvoker is not { IsReachable: true } invoker) continue;
-			if (!CEmitState.HasFunction(method) || !CEmitState.HasFunction(invoker)) continue;
 
+		// the members of the reflectable types first: the rows of a type follow each other, and its row of the member table names them
+		memberMethodRows.Clear();
+		memberMethodRow.Clear();
+		if (state.ReflectsMethods)
+		{
+			foreach (var type in state.Program.ReflectedTypes)
+			{
+				if (!type.RequiresRuntimeType) continue;
+				int first = count;
+				foreach (var method in type.MemberMethods)
+				{
+					if (method.IsMember && method.DescriptionInvoker is { IsReachable: true } invoker && CEmitState.HasFunction(invoker)) AppendRow(method, invoker, true);
+				}
+				if (count != first) memberMethodRows.Add(type, (first, count - first));
+			}
+		}
+
+		if (state.DescribesMethods)
+		{
+			foreach (var method in state.Program.Methods)
+			{
+				if (!method.IsDescribed || method.IsMember || method.DescriptionInvoker is not { IsReachable: true } invoker) continue;
+				if (!CEmitState.HasFunction(method) || !CEmitState.HasFunction(invoker)) continue;
+				AppendRow(method, invoker, false);
+			}
+		}
+		names.Uses = null;
+
+		void AppendRow(ResolvedMethod method, ResolvedMethod invoker, bool member)
+		{
 			string prefix = "il2x_method_" + count.ToString(invariant);
 			int parameterCount = method.ParameterTypes.Count;
 			string parameterTypes = "0", parameterNames = "0", parameterFlags = "0";
@@ -451,17 +490,29 @@ public sealed class CEmitter : IEmitter
 			var flags = new List<string>();
 			if (method.IsStatic) flags.Add("IL2X_METHOD_STATIC");
 			if (method.Definition.IsPublic) flags.Add("IL2X_METHOD_PUBLIC");
+			if (member)
+			{
+				// the attributes of the metadata in the upper half
+				if (method.IsConstructor) flags.Add("IL2X_METHOD_CONSTRUCTOR");
+				flags.Add("IL2X_METHOD_MEMBER");
+				flags.Add("0x" + ((uint)method.Definition.Attributes & 0xFFFF).ToString("X4", invariant) + "0000");
+			}
 
-			// a delegate of a method of a value type holds the entry that takes the boxed value
-			string function = method.NeedsUnboxingEntry ? names.UnboxThunk(method) : names.Method(method);
+			// a delegate of a method of a value type holds the entry that takes the boxed value; a method no delegate is made of has no such entry
+			string function;
+			if (method.NeedsUnboxingEntry) function = "(il2x_fnptr)" + names.UnboxThunk(method);
+			else if (!member) function = "(il2x_fnptr)" + names.Method(method);
+			else if (method.IsReachable && CEmitState.HasFunction(method) && (method.IsStatic || !method.DeclaringType.IsValueType)) function = "(il2x_fnptr)" + names.Method(method);
+			else function = "0";
 			var details = method.DescriptionDetails is { IsReachable: true } reachable && CEmitState.HasFunction(reachable) ? reachable : null;
 			var returnType = method.ReturnType;
 
+			if (member) memberMethodRow[method] = count;
 			if (count != 0) rows.Append(",\n");
 			string invokerFn = invoker.NeedsManagedEntryStub ? names.ManagedEntryStub(invoker) : names.Method(invoker);
 			string detailsFn = details == null ? "0"
 				: "(il2x_fnptr)" + (details.NeedsManagedEntryStub ? names.ManagedEntryStub(details) : names.Method(details));
-			rows.Append("\t{ (il2x_fnptr)").Append(function).Append(", ").Append(withNames ? CEmitState.StringLiteral(method.Name) : "0").Append(", &")
+			rows.Append("\t{ ").Append(function).Append(", ").Append(withNames ? CEmitState.StringLiteral(method.Name) : "0").Append(", &")
 				.Append(names.TypeInfo(method.DeclaringType)).Append(", ")
 				.Append(returnType.RequiresRuntimeType ? "&" + names.TypeInfo(returnType) : "0").Append(", ")
 				.Append(flags.Count == 0 ? "0" : string.Join(" | ", flags)).Append(", ").Append(parameterCount.ToString(invariant)).Append(", ")
@@ -470,7 +521,6 @@ public sealed class CEmitter : IEmitter
 				.Append(detailsFn).Append(" }");
 			++count;
 		}
-		names.Uses = null;
 
 		// C has no arrays without elements
 		if (count == 0) rows.Append("\t{ 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 }");
@@ -490,27 +540,58 @@ public sealed class CEmitter : IEmitter
 	/// </summary>
 	private void GenerateMembers()
 	{
+		var invariant = System.Globalization.CultureInfo.InvariantCulture;
 		var names = state.Names;
 		var unit = new CUnit(MembersUnitName);
 		unit.NativeHeaders.Add(CRuntimeFiles.MemberHeader);
 		names.Uses = unit.CodeDependencies;
 
+		var tables = new StringBuilder();
 		var rows = new StringBuilder();
 		int count = 0;
 		foreach (var type in state.Program.ReflectedTypes)
 		{
 			if (!type.RequiresRuntimeType) continue;
 			if (count != 0) rows.Append(",\n");
+			memberMethodRows.TryGetValue(type, out var methods);
+
+			// the properties the type declares: each names its accessors among the methods
+			int propertyCount = 0;
+			string propertyTable = "0";
+			if (state.ReflectsProperties && methods.Count != 0 && type.Definition is { HasProperties: true } definition)
+			{
+				var properties = new StringBuilder();
+				foreach (var property in definition.Properties)
+				{
+					int getter = property.GetMethod != null && memberMethodRow.TryGetValue(type.GetMethod(property.GetMethod), out int getterRow) ? getterRow : -1;
+					int setter = property.SetMethod != null && memberMethodRow.TryGetValue(type.GetMethod(property.SetMethod), out int setterRow) ? setterRow : -1;
+					if (getter < 0 && setter < 0) continue;
+
+					if (propertyCount != 0) properties.Append(",\n");
+					properties.Append("\t{ ").Append(target.StripTypeNames ? "0" : CEmitState.StringLiteral(property.Name)).Append(", ")
+						.Append(getter.ToString(invariant)).Append(", ").Append(setter.ToString(invariant)).Append(" }");
+					++propertyCount;
+				}
+				if (propertyCount != 0)
+				{
+					propertyTable = "il2x_members_" + count.ToString(invariant) + "_properties";
+					tables.Append("/* ").Append(CTypeEmitter.Comment(type.FullName)).Append(" */\n");
+					tables.Append("static const il2x_property ").Append(propertyTable).Append("[] =\n{\n").Append(properties).Append("\n};\n\n");
+				}
+			}
+
 			rows.Append("\t{ &").Append(names.TypeInfo(type)).Append(", ").Append(GeneratedFunction(type.FieldGetter)).Append(", ")
-				.Append(GeneratedFunction(type.FieldSetter)).Append(" }");
+				.Append(GeneratedFunction(type.FieldSetter)).Append(", ").Append(methods.First.ToString(invariant)).Append(", ")
+				.Append(methods.Count.ToString(invariant)).Append(", ").Append(propertyCount.ToString(invariant)).Append(", ").Append(propertyTable).Append(" }");
 			++count;
 		}
 		names.Uses = null;
 
 		// C has no arrays without elements
-		if (count == 0) rows.Append("\t{ 0, 0, 0 }");
+		if (count == 0) rows.Append("\t{ 0, 0, 0, 0, 0, 0, 0 }");
 
 		var output = new StringBuilder();
+		output.Append(tables);
 		output.Append("const il2x_members il2x_member_table[] =\n{\n").Append(rows).Append("\n};\n\n");
 		output.Append("const il2x_u32 il2x_member_count = ").Append(count.ToString(System.Globalization.CultureInfo.InvariantCulture)).Append(";\n");
 		unit.Code = output.ToString();

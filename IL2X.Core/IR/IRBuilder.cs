@@ -1546,6 +1546,9 @@ public sealed partial class IRBuilder
 			case RuntimeIntrinsics.ReflectableAssemblyAttributes:
 				Push(new IRCall(types.MethodDescriptions.GetAssemblyAttributes(), arguments, IRCallKind.Direct));
 				return;
+			case RuntimeIntrinsics.ReflectableAny:
+				PushInt32(types.Reflectable.IsEmpty ? 0 : 1);
+				return;
 			case RuntimeIntrinsics.EnumGetValues:
 			{
 				// typeof(E): the array of E is made by the generic method. Any other type: the method has a body that throws.

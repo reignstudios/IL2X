@@ -4,10 +4,10 @@ namespace System.Reflection
 {
 	/// <summary>
 	/// Base class of what describes a part of a program.
-	/// Deviation from .NET: only types (<see cref="Type"/>), fields (<see cref="FieldInfo"/>) and the methods
-	/// delegates are made of (<see cref="MethodInfo"/>) are described. IL2X keeps no metadata about properties,
-	/// constructors and other methods; PropertyInfo and ConstructorInfo only exist so that code that names
-	/// them compiles, and looking one up finds nothing.
+	/// Deviation from .NET: only types (<see cref="Type"/>), fields (<see cref="FieldInfo"/>), the methods
+	/// delegates are made of and the methods and constructors of the types a program was published with as
+	/// reflectable (<see cref="MethodBase"/>, <see cref="PropertyInfo"/>) are described. IL2X keeps no
+	/// metadata about the methods and properties of other types: looking one up finds nothing.
 	///
 	/// Custom attributes are not part of a compiled program either, with two exceptions: the attributes of a
 	/// described method and of its parameters (<see cref="GetCustomAttributes(bool)"/> of the method,
@@ -91,9 +91,12 @@ namespace System.Reflection
 	}
 
 	/// <summary>
-	/// Deviation from .NET: properties are not described. The class exists so that code that names it compiles
-	/// (the JSON source generator asks for the property of every member it writes code for);
-	/// <see cref="Type.GetProperty(string, BindingFlags, Binder?, Type?, Type[], ParameterModifier[]?)"/> finds nothing.
+	/// A property of a type.
+	/// Deviation from .NET: only the types a program was published with as reflectable (--reflect) have their
+	/// properties, in a program that asks a type for them (<see cref="Type.GetProperties(BindingFlags)"/> and
+	/// the searches by name); such a program keeps the methods of those types as well, which the accessors
+	/// are (see <see cref="MethodBase"/>). A type that is not reflectable has no properties to find, and a
+	/// property whose accessors are not described (a ref return, a pointer) is not listed.
 	/// </summary>
 	public abstract class PropertyInfo : MemberInfo
 	{
@@ -101,11 +104,181 @@ namespace System.Reflection
 
 		public override MemberTypes MemberType => MemberTypes.Property;
 
+		public abstract Type PropertyType { get; }
+		public abstract bool CanRead { get; }
+		public abstract bool CanWrite { get; }
+
+		/// <summary>Always None: IL2X keeps no attributes of the metadata of properties.</summary>
+		public virtual PropertyAttributes Attributes => PropertyAttributes.None;
+
+		/// <summary>The method that reads the property, or null; one that is not public only when asked for.</summary>
+		public abstract MethodInfo? GetGetMethod(bool nonPublic);
+
+		/// <summary>The method that writes the property, or null; one that is not public only when asked for.</summary>
+		public abstract MethodInfo? GetSetMethod(bool nonPublic);
+
+		public MethodInfo? GetGetMethod() => GetGetMethod(false);
+		public MethodInfo? GetSetMethod() => GetSetMethod(false);
+		public virtual MethodInfo? GetMethod => GetGetMethod(true);
+		public virtual MethodInfo? SetMethod => GetSetMethod(true);
+
+		public MethodInfo[] GetAccessors() => GetAccessors(false);
+
+		public virtual MethodInfo[] GetAccessors(bool nonPublic)
+		{
+			MethodInfo? getter = GetGetMethod(nonPublic);
+			MethodInfo? setter = GetSetMethod(nonPublic);
+			if (getter is null) return setter is null ? new MethodInfo[0] : new MethodInfo[] { setter };
+			return setter is null ? new MethodInfo[] { getter } : new MethodInfo[] { getter, setter };
+		}
+
+		/// <summary>The parameters of an indexer; none for every other property.</summary>
+		public abstract ParameterInfo[] GetIndexParameters();
+
+		/// <summary>The value of the property of an object; a static property is read with null.</summary>
+		public object? GetValue(object? obj) => GetValue(obj, null);
+
+		/// <summary>The value of the property, read with the arguments of an indexer. It calls the method that reads it: see <see cref="MethodBase.Invoke(object, object[])"/>.</summary>
+		public abstract object? GetValue(object? obj, object?[]? index);
+
+		public void SetValue(object? obj, object? value) => SetValue(obj, value, null);
+
+		/// <summary>Stores a value in the property, with the arguments of an indexer. It calls the method that writes it.</summary>
+		public abstract void SetValue(object? obj, object? value, object?[]? index);
+
+		public override Module Module => DeclaringType!.Module;
+
 		public static bool operator ==(PropertyInfo? left, PropertyInfo? right) => left is null ? right is null : ReferenceEquals(left, right) || left.Equals(right);
 		public static bool operator !=(PropertyInfo? left, PropertyInfo? right) => !(left == right);
 
 		public override bool Equals(object? obj) => base.Equals(obj);
 		public override int GetHashCode() => base.GetHashCode();
+	}
+
+	[Flags]
+	public enum PropertyAttributes
+	{
+		None = 0x0000,
+		SpecialName = 0x0200,
+		RTSpecialName = 0x0400,
+		HasDefault = 0x1000
+	}
+
+	/// <summary>The one implementation of <see cref="PropertyInfo"/>: an entry of the properties of a reflectable type.</summary>
+	internal sealed unsafe class RuntimePropertyInfo : PropertyInfo
+	{
+		private readonly Type _declaringType;
+		private readonly int _row;
+		private readonly int _index;
+
+		internal RuntimePropertyInfo(Type declaringType, int row, int index)
+		{
+			_declaringType = declaringType;
+			_row = row;
+			_index = index;
+		}
+
+		private MethodInfo? Getter
+		{
+			get
+			{
+				int method = IL2X.Runtime.MemberNative.PropertyGetter(_row, _index);
+				return method >= 0 ? (MethodInfo)RuntimeMethodInfo.OfIndex(method) : null;
+			}
+		}
+
+		private MethodInfo? Setter
+		{
+			get
+			{
+				int method = IL2X.Runtime.MemberNative.PropertySetter(_row, _index);
+				return method >= 0 ? (MethodInfo)RuntimeMethodInfo.OfIndex(method) : null;
+			}
+		}
+
+		public override string Name
+		{
+			get
+			{
+				byte* name = IL2X.Runtime.MemberNative.PropertyName(_row, _index);
+				return name != null ? String.CreateFromUtf8(name) : string.Empty;
+			}
+		}
+
+		public override Type DeclaringType => _declaringType;
+
+		public override Type PropertyType
+		{
+			get
+			{
+				MethodInfo? getter = Getter;
+				if (getter is not null) return getter.ReturnType;
+
+				// the value is the last parameter of the method that writes it
+				ParameterInfo[] parameters = Setter!.GetParameters();
+				return parameters[parameters.Length - 1].ParameterType;
+			}
+		}
+
+		public override bool CanRead => IL2X.Runtime.MemberNative.PropertyGetter(_row, _index) >= 0;
+		public override bool CanWrite => IL2X.Runtime.MemberNative.PropertySetter(_row, _index) >= 0;
+
+		public override MethodInfo? GetGetMethod(bool nonPublic)
+		{
+			MethodInfo? getter = Getter;
+			return getter is not null && (nonPublic || getter.IsPublic) ? getter : null;
+		}
+
+		public override MethodInfo? GetSetMethod(bool nonPublic)
+		{
+			MethodInfo? setter = Setter;
+			return setter is not null && (nonPublic || setter.IsPublic) ? setter : null;
+		}
+
+		public override ParameterInfo[] GetIndexParameters()
+		{
+			MethodInfo? getter = Getter;
+			if (getter is not null) return getter.GetParameters();
+
+			ParameterInfo[] parameters = Setter!.GetParameters();
+			var index = new ParameterInfo[parameters.Length - 1];
+			for (int i = 0; i != index.Length; ++i) index[i] = parameters[i];
+			return index;
+		}
+
+		public override object? GetValue(object? obj, object?[]? index)
+		{
+			MethodInfo? getter = Getter;
+			if (getter is null) throw new ArgumentException("Property Get method was not found.");
+			return getter.Invoke(obj, index);
+		}
+
+		public override void SetValue(object? obj, object? value, object?[]? index)
+		{
+			MethodInfo? setter = Setter;
+			if (setter is null) throw new ArgumentException("Property set method not found.");
+
+			int count = index != null ? index.Length : 0;
+			var arguments = new object?[count + 1];
+			for (int i = 0; i != count; ++i) arguments[i] = index![i];
+			arguments[count] = value;
+			setter.Invoke(obj, arguments);
+		}
+
+		public override bool Equals(object? obj) => obj is RuntimePropertyInfo other && ReferenceEquals(other._declaringType, _declaringType) && other._index == _index;
+		public override int GetHashCode() => _declaringType.GetHashCode() * 31 + _index;
+
+		/// <summary>Like .NET: "System.String Name", "Int32 Item [Int32]".</summary>
+		public override string ToString()
+		{
+			string text = ParameterInfo.TypeText(PropertyType) + " " + Name;
+			ParameterInfo[] index = GetIndexParameters();
+			if (index.Length == 0) return text;
+
+			text += " [";
+			for (int i = 0; i != index.Length; ++i) text += (i != 0 ? ", " : "") + ParameterInfo.TypeText(index[i].ParameterType);
+			return text + "]";
+		}
 	}
 
 	/// <summary>The kinds of members, as flags for searches.</summary>
@@ -124,9 +297,10 @@ namespace System.Reflection
 	}
 
 	/// <summary>
-	/// Deviation from .NET: constructors of instances are not described; see <see cref="PropertyInfo"/>. The
-	/// one constructor a program can have a description of is the static constructor of a type it lists
-	/// (<see cref="Type.TypeInitializer"/>).
+	/// Deviation from .NET: only the types a program was published with as reflectable (--reflect) have their
+	/// constructors of instances (<see cref="Type.GetConstructors(BindingFlags)"/>, see <see cref="MethodBase"/>).
+	/// The other constructor a program can have a description of is the static constructor of a type it
+	/// lists (<see cref="Type.TypeInitializer"/>).
 	/// </summary>
 	public abstract class ConstructorInfo : MethodBase
 	{

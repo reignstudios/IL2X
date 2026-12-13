@@ -14,12 +14,16 @@ namespace IL2X.Core.TypeSystem;
 /// The methods are generated as IL like the code of <see cref="ActivationStubGenerator"/>, so every emitter
 /// gets them without knowing about them. Names, types and flags of the parameters are data emitters write.
 ///
+/// A program that asks the types it was published with as reflectable for their methods gets the same for
+/// every method and constructor those types declare (<see cref="GetMemberInvoker"/>): the function calls
+/// the implementation of the type the target has, and the one of a constructor creates the object.
+///
 /// The attributes of the assemblies a program was published with as reflectable are created the same way
 /// (<see cref="GetAssemblyAttributes"/>).
 ///
-/// Deviations from .NET (also documented with System.Reflection.MethodInfo of IL2X.CoreLib.C): methods of
-/// generic types, generic methods and methods with by-ref, pointer or ref struct parameters are not
-/// described; attributes of the namespaces the compilers use for themselves are left out, as are attributes
+/// Deviations from .NET (also documented with System.Reflection.MethodInfo of IL2X.CoreLib.C): generic
+/// methods, methods with by-ref, pointer or ref struct parameters and, for delegates, methods of generic
+/// types are not described; attributes of the namespaces the compilers use for themselves are left out, as are attributes
 /// with arguments that cannot be written as code.
 /// </summary>
 internal sealed class MethodDescriptionGenerator
@@ -48,6 +52,7 @@ internal sealed class MethodDescriptionGenerator
 	private readonly TypeSystemContext types;
 	private readonly Dictionary<ResolvedType, TypeDefinition> holders = [];
 	private readonly Dictionary<ResolvedMethod, MethodDefinition> invokers = [];
+	private readonly Dictionary<ResolvedMethod, MethodDefinition> memberInvokers = [];
 	private readonly Dictionary<ResolvedMethod, MethodDefinition?> details = [];
 	private MethodDefinition? assemblyAttributes;
 	private uint nextRowId = FirstSyntheticRowId;
@@ -68,6 +73,39 @@ internal sealed class MethodDescriptionGenerator
 		// code the compiler made up (entry points for native code), and functions native code calls
 		if (definition.DeclaringType.Module == null || definition.CallingConvention is not (MethodCallingConvention.Default or MethodCallingConvention.Generic)) return false;
 		if (method.HasNativeExports) return false;
+
+		try
+		{
+			if (types.IsMissingType(method.DeclaringType)) return false;
+			if (method.ReturnType.Kind != ResolvedTypeKind.Void && !IsSupported(method.ReturnType)) return false;
+			foreach (var parameter in method.ParameterTypes)
+			{
+				if (parameter.Kind == ResolvedTypeKind.Void || !IsSupported(parameter)) return false;
+			}
+		}
+		catch (CompilationException)
+		{
+			return false;
+		}
+		return true;
+	}
+
+	/// <summary>
+	/// Whether a method or constructor of a reflectable type is one the type can be asked for. Unlike the
+	/// methods of delegates these can be constructors, abstract methods and methods of generic types.
+	/// </summary>
+	public bool CanDescribeMember(ResolvedMethod method)
+	{
+		var definition = method.Definition;
+		if (method.GenericArguments.Count != 0 || definition.HasGenericParameters) return false;
+		if (method.IsStaticConstructor || method.HasNativeExports) return false;
+		if (definition.CallingConvention is not (MethodCallingConvention.Default or MethodCallingConvention.Generic)) return false;
+
+		// code the compiler made up (Equals and GetHashCode of a struct that declares none) is not a member the type declares
+		if (definition.HasBody && definition.RVA == 0) return false;
+
+		// a method without code is called through the tables of its receiver, which a static method does not have
+		if (!method.HasILBody && (!method.IsAbstract || method.IsStatic)) return false;
 
 		try
 		{
@@ -185,6 +223,79 @@ internal sealed class MethodDescriptionGenerator
 		return types.ResolveMethod(invoker, GenericContext.Empty);
 	}
 
+	/// <summary>
+	/// The method 'static object Invoke(object target, object[] arguments)' of a member of a reflectable type.
+	/// Like MethodBase.Invoke of .NET it calls the implementation of the type the target has; for a
+	/// constructor it creates the object (a value in a box) and returns it.
+	/// </summary>
+	public ResolvedMethod GetMemberInvoker(ResolvedMethod method)
+	{
+		if (!memberInvokers.TryGetValue(method, out var invoker))
+		{
+			invoker = CreateMemberInvoker(method);
+			memberInvokers.Add(method, invoker);
+		}
+		return types.ResolveMethod(invoker, GenericContext.Empty);
+	}
+
+	private MethodDefinition CreateMemberInvoker(ResolvedMethod method)
+	{
+		var definition = method.Definition;
+		var declaring = method.DeclaringType;
+		var objectType = types.CoreLibModule.TypeSystem.Object;
+		var declaringReference = SyntheticCode.Reference(declaring);
+		var reference = SyntheticCode.Reference(method);
+
+		string name = (method.IsConstructor ? "Create_" : "Call_") + definition.Name.TrimStart('.') + "_" + definition.MetadataToken.RID;
+		var invoker = SyntheticCode.CreateStaticMethod(name, objectType, ref nextRowId);
+		var target = new ParameterDefinition("target", ParameterAttributes.None, objectType);
+		var arguments = new ParameterDefinition("arguments", ParameterAttributes.None, new ArrayType(objectType));
+		invoker.Parameters.Add(target);
+		invoker.Parameters.Add(arguments);
+		Holder(declaring).Methods.Add(invoker);
+
+		var il = invoker.Body.GetILProcessor();
+
+		// an object of an abstract class cannot be created: the caller says so
+		if (method.IsConstructor && (declaring.IsAbstract || declaring.IsInterface))
+		{
+			il.Emit(OpCodes.Ldnull);
+			il.Emit(OpCodes.Ret);
+			SyntheticCode.Finish(invoker);
+			return invoker;
+		}
+
+		if (!method.IsStatic && !method.IsConstructor)
+		{
+			// a value is called through its box
+			il.Emit(OpCodes.Ldarg, target);
+			il.Emit(declaring.IsValueType ? OpCodes.Unbox : OpCodes.Castclass, declaringReference);
+		}
+		for (int i = 0; i != method.ParameterTypes.Count; ++i)
+		{
+			il.Emit(OpCodes.Ldarg, arguments);
+			il.Emit(OpCodes.Ldc_I4, i);
+			il.Emit(OpCodes.Ldelem_Ref);
+			il.Emit(OpCodes.Unbox_Any, SyntheticCode.Reference(method.ParameterTypes[i]));
+		}
+
+		if (method.IsConstructor)
+		{
+			il.Emit(OpCodes.Newobj, reference);
+			if (declaring.IsValueType) il.Emit(OpCodes.Box, declaringReference);
+		}
+		else
+		{
+			bool dispatched = method.IsVirtual && !method.IsStatic && !declaring.IsValueType;
+			il.Emit(dispatched ? OpCodes.Callvirt : OpCodes.Call, reference);
+			if (method.ReturnType.Kind == ResolvedTypeKind.Void) il.Emit(OpCodes.Ldnull);
+			else if (method.ReturnType.IsValueType) il.Emit(OpCodes.Box, SyntheticCode.Reference(method.ReturnType));
+		}
+		il.Emit(OpCodes.Ret);
+		SyntheticCode.Finish(invoker);
+		return invoker;
+	}
+
 	private MethodDefinition CreateInvoker(ResolvedMethod method)
 	{
 		var definition = method.Definition;
@@ -251,7 +362,7 @@ internal sealed class MethodDescriptionGenerator
 		bool hasDefaults = definition.Parameters.Any(parameter => parameter.HasConstant && parameter.Constant != null);
 		if (!hasDefaults && rows.All(row => row == null)) return null;
 
-		var describer = SyntheticCode.CreateStaticMethod("Describe_" + definition.Name + "_" + definition.MetadataToken.RID, new ArrayType(objectArray), ref nextRowId);
+		var describer = SyntheticCode.CreateStaticMethod("Describe_" + definition.Name.TrimStart('.') + "_" + definition.MetadataToken.RID, new ArrayType(objectArray), ref nextRowId);
 		Holder(method.DeclaringType).Methods.Add(describer);
 		var il = describer.Body.GetILProcessor();
 
@@ -285,7 +396,8 @@ internal sealed class MethodDescriptionGenerator
 				if (!parameter.HasConstant || parameter.Constant == null) continue;
 				il.Emit(OpCodes.Dup);
 				il.Emit(OpCodes.Ldc_I4, parameter.Index);
-				EmitConstant(il, parameter.Constant, method.ParameterTypes[parameter.Index], WithoutModifiers(parameter.ParameterType));
+				var parameterType = method.ParameterTypes[parameter.Index];
+				EmitConstant(il, parameter.Constant, parameterType, parameterType.Kind == ResolvedTypeKind.Enum ? SyntheticCode.Reference(parameterType) : WithoutModifiers(parameter.ParameterType));
 				il.Emit(OpCodes.Stelem_Ref);
 			}
 			il.Emit(OpCodes.Stelem_Ref);

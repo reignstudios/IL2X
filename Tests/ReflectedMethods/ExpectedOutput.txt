@@ -1,0 +1,122 @@
+-- listing
+IShape (2)
+  IShape: Double Area() [public abstract]
+  IShape: System.String Describe(System.String) [public abstract]
+Shape (7)
+  Shape: Double Area() [public abstract]
+  Shape: Int32 Count(Int32[]) [public static]
+  Shape: Int32 Secret() [private]
+  Shape: System.String Describe(System.String) [public virtual]
+  Shape: System.String Rename(System.String) [other]
+  Shape: System.String ToString() [public virtual]
+  Shape: System.String get_Name() [public special]
+Circle (6)
+  Circle: Double Area() [public virtual]
+  Circle: Double Scale(Double, Int32) [public]
+  Circle: Model.Circle Unit() [public static]
+  Circle: System.String Describe(System.String) [public virtual]
+  Circle: System.String Rename(System.String) [public]
+  Circle: Void Fail() [public]
+Point (4)
+  Point: Int32 Sum() [public]
+  Point: Model.Point Origin() [public static]
+  Point: System.String ToString() [public virtual]
+  Point: Void Move(Int32, Int32) [public]
+Tools (5)
+  Tools: Int64 Add(Int32, Int64) [public static]
+  Tools: System.String Hidden() [internal static]
+  Tools: System.String Join(System.String, Int32) [public static]
+  Tools: System.String Join(System.String, System.String) [public static]
+  Tools: Void Nothing() [public static]
+Circle, public (8)
+  Circle: Double Area() [public virtual]
+  Circle: Double Scale(Double, Int32) [public]
+  Circle: Model.Circle Unit() [public static]
+  Circle: System.String Describe(System.String) [public virtual]
+  Circle: System.String Rename(System.String) [public]
+  Circle: Void Fail() [public]
+  Shape: System.String ToString() [public virtual]
+  Shape: System.String get_Name() [public special]
+Circle, not public (1)
+  Shape: System.String Rename(System.String) [other]
+Circle, static (1)
+  Circle: Model.Circle Unit() [public static]
+Circle, static of base classes too (2)
+  Circle: Model.Circle Unit() [public static]
+  Shape: Int32 Count(Int32[]) [public static]
+Tools, no flags (0)
+Scale returns Double, Method of Circle
+  0 Double factor
+  1 Int32 times = 2 [Note("how often")]
+  attributes: [Note("scales the radius")]
+-- searching
+Area: Double Area()
+area: none
+Secret, public: none
+Secret, not public: Int32 Secret()
+Secret, through Circle: none
+Count, through Circle: none
+Count, flattened: Int32 Count(Int32[])
+Describe is of Circle
+ToString is of Shape
+Rename is of Circle
+get_Name: System.String get_Name()
+Join: ambiguous
+Join(string, int): System.String Join(System.String, Int32)
+Join(string, string): System.String Join(System.String, System.String)
+Join(int, int): none
+Nothing(): Void Nothing()
+Hidden: System.String Hidden()
+same object: True True
+-- calling
+12
+6.75
+4
+a circle!
+circle
+renamed to ring
+12
+the circle!
+an circle!
+Shape circle
+42
+circle -> ring
+3
+#7
+3
+3
+void returns null
+7
+(13, 24) (13, 24) (0, 0)
+-- constructors
+Circle (2)
+  Circle: Void .ctor() [public special]
+  Circle: Void .ctor(Double) [public special]
+Circle, all (3)
+  Circle: Void .ctor() [public special]
+  Circle: Void .ctor(Double) [public special]
+  Circle: Void .ctor(Double, System.String) [internal special]
+Shape (1)
+  Shape: Void .ctor(System.String) [protected special]
+Point (1)
+  Point: Void .ctor(Int32, Int32) [public special]
+Tools (0)
+.ctor Constructor True 0
+3
+12
+27
+internal one, public search: none
+Shape ring
+parameters: radius, name
+Point (5, 6)
+an abstract class: MemberAccessException
+-- errors
+an exception of the method: InvalidOperationException, failed on purpose
+no target: TargetException
+another target: TargetException
+too few arguments: TargetParameterCountException
+no arguments: TargetParameterCountException
+a string for a number: ArgumentException
+a double for an int: ArgumentException
+constructor arguments: ArgumentException
+constructor count: TargetParameterCountException

@@ -37,7 +37,7 @@ namespace System
 				int row = _memberRow;
 				if (row == -2)
 				{
-					row = MemberNative.Find(_handle);
+					row = MemberNative.AnyReflectable() ? MemberNative.Find(_handle) : -1;
 					_memberRow = row;
 				}
 				return row;
@@ -218,13 +218,179 @@ namespace System
 			throw new NotSupportedException("Type.GetType is only supported with a name that is a constant where it is called: '" + typeName + "'");
 		}
 
-		// ---- members that are not described ----
+		// ---- properties ----
 
-		/// <summary>Deviation from .NET: properties are not described, so none is found. See <see cref="PropertyInfo"/>.</summary>
-		public PropertyInfo? GetProperty(string name, BindingFlags bindingAttr, Binder? binder, Type? returnType, Type[] types, ParameterModifier[]? modifiers) => null;
+		/// <summary>The public properties of the type and of its base classes; see <see cref="GetProperties(BindingFlags)"/>.</summary>
+		public PropertyInfo[] GetProperties() => GetProperties(PublicMembers);
 
-		/// <summary>Deviation from .NET: constructors of instances are not described, so none is found. See <see cref="ConstructorInfo"/>.</summary>
-		public ConstructorInfo? GetConstructor(BindingFlags bindingAttr, Binder? binder, Type[] types, ParameterModifier[]? modifiers) => null;
+		/// <summary>
+		/// The properties of the type that a search with these flags finds, like in .NET: a property is public
+		/// when one of its accessors is; properties of base classes are included unless they are private or
+		/// the search is for declared properties only, static ones only with FlattenHierarchy. The properties
+		/// of a type come in declaration order, the type itself first.
+		///
+		/// Deviation from .NET: only the types the program was published with as reflectable (--reflect) have
+		/// their properties (see <see cref="PropertyInfo"/>), and a property of a base class is left out
+		/// whenever a more derived class declares one with the same name.
+		/// </summary>
+		public PropertyInfo[] GetProperties(BindingFlags bindingAttr)
+		{
+			var found = FindProperties(bindingAttr, null);
+			return found != null ? found.ToArray() : new PropertyInfo[0];
+		}
+
+		/// <summary>The public property with the name, or null; AmbiguousMatchException when there are several (indexers).</summary>
+		public PropertyInfo? GetProperty(string name) => GetProperty(name, PublicMembers);
+
+		public PropertyInfo? GetProperty(string name, BindingFlags bindingAttr)
+		{
+			if (name == null) throw new ArgumentNullException("name");
+			var found = FindProperties(bindingAttr, name);
+			if (found == null) return null;
+			if (found.Count != 1) throw new AmbiguousMatchException();
+			return found[0];
+		}
+
+		public PropertyInfo? GetProperty(string name, Type? returnType) => GetProperty(name, PublicMembers, null, returnType, EmptyTypes, null);
+
+		public PropertyInfo? GetProperty(string name, Type[] types) => GetProperty(name, PublicMembers, null, null, types, null);
+
+		public PropertyInfo? GetProperty(string name, Type? returnType, Type[] types) => GetProperty(name, PublicMembers, null, returnType, types, null);
+
+		/// <summary>
+		/// The property with the name, of the given type when one is given, whose indexer parameters have
+		/// exactly these types (none for a property that is not an indexer), or null.
+		/// Deviation from .NET: the binder is not used; see <see cref="GetProperties(BindingFlags)"/> for what there is to find.
+		/// </summary>
+		public PropertyInfo? GetProperty(string name, BindingFlags bindingAttr, Binder? binder, Type? returnType, Type[] types, ParameterModifier[]? modifiers)
+		{
+			if (name == null) throw new ArgumentNullException("name");
+			if (types == null) throw new ArgumentNullException("types");
+
+			var found = FindProperties(bindingAttr, name);
+			if (found == null) return null;
+			for (int i = 0; i != found.Count; ++i)
+			{
+				PropertyInfo property = found[i];
+				if (returnType is not null && !ReferenceEquals(property.PropertyType, returnType)) continue;
+
+				ParameterInfo[] index = property.GetIndexParameters();
+				if (index.Length != types.Length) continue;
+				bool same = true;
+				for (int p = 0; p != index.Length && same; ++p) same = ReferenceEquals(index[p].ParameterType, types[p]);
+				if (same) return property;
+			}
+			return null;
+		}
+
+		/// <summary>The properties a search finds, the most derived type first; null when there are none.</summary>
+		private System.Collections.Generic.List<PropertyInfo>? FindProperties(BindingFlags flags, string? name)
+		{
+			if ((flags & BindingFlags.IgnoreCase) != 0) throw new NotSupportedException("BindingFlags.IgnoreCase is not supported.");
+			if (!MemberNative.AnyReflectable()) return null;
+
+			bool instance = (flags & BindingFlags.Instance) != 0;
+			bool statics = (flags & BindingFlags.Static) != 0;
+			bool publics = (flags & BindingFlags.Public) != 0;
+			bool nonPublics = (flags & BindingFlags.NonPublic) != 0;
+
+			System.Collections.Generic.List<PropertyInfo>? found = null;
+			for (Type? type = this; type is not null; type = type.BaseType)
+			{
+				bool inherited = !ReferenceEquals(type, this);
+				if (inherited && (flags & BindingFlags.DeclaredOnly) != 0) break;
+
+				int row = type.MemberRow;
+				if (row < 0) continue;
+				int count = MemberNative.PropertyCount(row);
+				int inheritedFrom = found != null ? found.Count : 0;
+				for (int i = 0; i != count; ++i)
+				{
+					// what the accessors are is what the property is
+					int getter = MemberNative.PropertyGetter(row, i);
+					int setter = MemberNative.PropertySetter(row, i);
+					uint first = MethodNative.Flags(getter >= 0 ? getter : setter);
+					uint second = getter >= 0 && setter >= 0 ? MethodNative.Flags(setter) : first;
+
+					bool isStatic = (first & MethodNative.FlagStatic) != 0;
+					if (isStatic ? !statics : !instance) continue;
+					if (((first | second) & MethodNative.FlagPublic) != 0 ? !publics : !nonPublics) continue;
+					if (inherited)
+					{
+						// private properties of base classes are never found; static ones only when asked for
+						bool isPrivate = ((MethodAttributes)(int)(first >> 16) & MethodAttributes.MemberAccessMask) == MethodAttributes.Private
+							&& ((MethodAttributes)(int)(second >> 16) & MethodAttributes.MemberAccessMask) == MethodAttributes.Private;
+						if (isPrivate) continue;
+						if (isStatic && (flags & BindingFlags.FlattenHierarchy) == 0) continue;
+					}
+
+					byte* utf8 = MemberNative.PropertyName(row, i);
+					string propertyName = utf8 != null ? String.CreateFromUtf8(utf8) : string.Empty;
+					if (name != null && propertyName != name) continue;
+
+					// a property a more derived class declares again is that property
+					bool hidden = false;
+					for (int f = 0; f < inheritedFrom && !hidden; ++f) hidden = found![f].Name == propertyName;
+					if (hidden) continue;
+
+					found ??= new System.Collections.Generic.List<PropertyInfo>();
+					found.Add(new RuntimePropertyInfo(type, row, i));
+				}
+			}
+			return found;
+		}
+
+		// ---- members of any kind ----
+
+		/// <summary>The public members of the type; see <see cref="GetMembers(BindingFlags)"/>.</summary>
+		public MemberInfo[] GetMembers() => GetMembers(PublicMembers);
+
+		/// <summary>
+		/// The constructors, methods, properties and fields a search with these flags finds. Deviation from
+		/// .NET: events and nested types are not members a type can be asked for.
+		/// </summary>
+		public MemberInfo[] GetMembers(BindingFlags bindingAttr) => FindMembers(null, MemberTypes.All, bindingAttr);
+
+		public MemberInfo[] GetMember(string name) => GetMember(name, MemberTypes.All, PublicMembers);
+
+		public MemberInfo[] GetMember(string name, BindingFlags bindingAttr) => GetMember(name, MemberTypes.All, bindingAttr);
+
+		/// <summary>The members of the given kinds with the name that a search with these flags finds; see <see cref="GetMembers(BindingFlags)"/>.</summary>
+		public MemberInfo[] GetMember(string name, MemberTypes type, BindingFlags bindingAttr)
+		{
+			if (name == null) throw new ArgumentNullException("name");
+			return FindMembers(name, type, bindingAttr);
+		}
+
+		private MemberInfo[] FindMembers(string? name, MemberTypes kinds, BindingFlags flags)
+		{
+			var members = new System.Collections.Generic.List<MemberInfo>();
+			if ((kinds & MemberTypes.Constructor) != 0 && (name == null || name == ConstructorInfo.ConstructorName))
+			{
+				var constructors = FindMethods(flags, null, null, true);
+				for (int i = 0; constructors != null && i != constructors.Count; ++i) members.Add(constructors[i]);
+			}
+			if ((kinds & MemberTypes.Method) != 0)
+			{
+				var methods = FindMethods(flags, name, null, false);
+				for (int i = 0; methods != null && i != methods.Count; ++i) members.Add(methods[i]);
+			}
+			if ((kinds & MemberTypes.Property) != 0)
+			{
+				var properties = FindProperties(flags, name);
+				for (int i = 0; properties != null && i != properties.Count; ++i) members.Add(properties[i]);
+			}
+			if ((kinds & MemberTypes.Field) != 0)
+			{
+				if (name == null)
+				{
+					FieldInfo[] fields = GetFields(flags);
+					for (int i = 0; i != fields.Length; ++i) members.Add(fields[i]);
+				}
+				else if (GetField(name, flags) is { } field) members.Add(field);
+			}
+			return members.ToArray();
+		}
 
 		/// <summary>
 		/// The static constructor of the type, or null when it has none.
@@ -233,22 +399,178 @@ namespace System
 		/// </summary>
 		public ConstructorInfo? TypeInitializer => ReflectionNative.TypeInitializer(_handle) != null ? new RuntimeTypeInitializerInfo(this) : null;
 
-		/// <summary>The public constructors. Deviation from .NET: constructors of instances are not described, so there are none.</summary>
-		public ConstructorInfo[] GetConstructors() => new ConstructorInfo[0];
+		// ---- methods and constructors ----
+
+		private const BindingFlags PublicMembers = BindingFlags.Public | BindingFlags.Instance | BindingFlags.Static;
+
+		/// <summary>The public constructors; see <see cref="GetConstructors(BindingFlags)"/>.</summary>
+		public ConstructorInfo[] GetConstructors() => GetConstructors(BindingFlags.Public | BindingFlags.Instance);
 
 		/// <summary>
-		/// The constructors a search with these flags finds.
-		/// Deviation from .NET: constructors of instances are not described. What can be found is the static
-		/// constructor, with Static and NonPublic, of a type that has one: see <see cref="TypeInitializer"/>.
+		/// The constructors a search with these flags finds, in declaration order.
+		/// Deviation from .NET: only the types the program was published with as reflectable (--reflect) have
+		/// their constructors; for every other type there are none (see <see cref="MethodBase"/>). The static
+		/// constructor, found with Static and NonPublic, is the one of <see cref="TypeInitializer"/>.
 		/// </summary>
 		public ConstructorInfo[] GetConstructors(BindingFlags bindingAttr)
 		{
-			if ((bindingAttr & (BindingFlags.Static | BindingFlags.NonPublic)) == (BindingFlags.Static | BindingFlags.NonPublic))
+			var found = FindMethods(bindingAttr, null, null, true);
+			ConstructorInfo? initializer = null;
+			if ((bindingAttr & (BindingFlags.Static | BindingFlags.NonPublic)) == (BindingFlags.Static | BindingFlags.NonPublic)) initializer = TypeInitializer;
+
+			int count = found != null ? found.Count : 0;
+			var constructors = new ConstructorInfo[count + (initializer != null ? 1 : 0)];
+			for (int i = 0; i != count; ++i) constructors[i] = (ConstructorInfo)found![i];
+			if (initializer != null) constructors[count] = initializer;
+			return constructors;
+		}
+
+		/// <summary>The public constructor with exactly these parameter types, or null.</summary>
+		public ConstructorInfo? GetConstructor(Type[] types) => GetConstructor(BindingFlags.Public | BindingFlags.Instance, null, types, null);
+
+		public ConstructorInfo? GetConstructor(BindingFlags bindingAttr, Type[] types) => GetConstructor(bindingAttr, null, types, null);
+
+		/// <summary>
+		/// The constructor with exactly these parameter types that a search with these flags finds, or null.
+		/// Deviation from .NET: the binder is not used, and only reflectable types have constructors to find
+		/// (see <see cref="GetConstructors(BindingFlags)"/>).
+		/// </summary>
+		public ConstructorInfo? GetConstructor(BindingFlags bindingAttr, Binder? binder, Type[] types, ParameterModifier[]? modifiers)
+		{
+			if (types == null) throw new ArgumentNullException("types");
+			var found = FindMethods(bindingAttr, null, types, true);
+			return found != null ? (ConstructorInfo)found[0] : null;
+		}
+
+		/// <summary>The public methods of the type and of its base classes; see <see cref="GetMethods(BindingFlags)"/>.</summary>
+		public MethodInfo[] GetMethods() => GetMethods(PublicMembers);
+
+		/// <summary>
+		/// The methods of the type that a search with these flags finds, like in .NET: methods of base classes
+		/// are included unless they are private or the search is for declared methods only; static methods of
+		/// base classes only with FlattenHierarchy; a method a more derived class overrides is listed once.
+		/// The methods of a type come in declaration order, the type itself first.
+		///
+		/// Deviation from .NET: only the types the program was published with as reflectable (--reflect) have
+		/// their methods, and a base class that is not reflectable adds none: a reflectable class does not
+		/// list ToString unless it declares one or System.Object is reflectable as well. Generic methods and
+		/// methods with by-ref, pointer or ref struct parameters are not listed (see <see cref="MethodBase"/>).
+		/// </summary>
+		public MethodInfo[] GetMethods(BindingFlags bindingAttr)
+		{
+			var found = FindMethods(bindingAttr, null, null, false);
+			if (found == null) return new MethodInfo[0];
+
+			var methods = new MethodInfo[found.Count];
+			for (int i = 0; i != methods.Length; ++i) methods[i] = (MethodInfo)found[i];
+			return methods;
+		}
+
+		/// <summary>The public method with the name, or null; AmbiguousMatchException when there are several.</summary>
+		public MethodInfo? GetMethod(string name) => GetMethod(name, PublicMembers);
+
+		/// <summary>
+		/// The method with the name that a search with these flags finds, or null; AmbiguousMatchException
+		/// when methods with different parameters have the name. See <see cref="GetMethods(BindingFlags)"/> for what there is to find.
+		/// </summary>
+		public MethodInfo? GetMethod(string name, BindingFlags bindingAttr)
+		{
+			if (name == null) throw new ArgumentNullException("name");
+			var found = FindMethods(bindingAttr, name, null, false);
+			if (found == null) return null;
+
+			// a method that hides one of a base class with the same parameters is the one that is found
+			int first = ((RuntimeMethodInfo)found[0]).Index;
+			for (int i = 1; i < found.Count; ++i)
 			{
-				ConstructorInfo? initializer = TypeInitializer;
-				if (initializer != null) return new ConstructorInfo[] { initializer };
+				if (!RuntimeMethodInfo.HaveSameParameters(first, ((RuntimeMethodInfo)found[i]).Index)) throw new AmbiguousMatchException();
 			}
-			return new ConstructorInfo[0];
+			return (MethodInfo)found[0];
+		}
+
+		/// <summary>The public method with the name and exactly these parameter types, or null.</summary>
+		public MethodInfo? GetMethod(string name, Type[] types) => GetMethod(name, PublicMembers, null, types, null);
+
+		public MethodInfo? GetMethod(string name, BindingFlags bindingAttr, Type[] types) => GetMethod(name, bindingAttr, null, types, null);
+
+		/// <summary>
+		/// The method with the name and exactly these parameter types that a search with these flags finds, or
+		/// null. Deviation from .NET: the binder is not used, so the types have to be the types of the parameters.
+		/// </summary>
+		public MethodInfo? GetMethod(string name, BindingFlags bindingAttr, Binder? binder, Type[]? types, ParameterModifier[]? modifiers)
+		{
+			if (types == null) return GetMethod(name, bindingAttr);
+			if (name == null) throw new ArgumentNullException("name");
+			var found = FindMethods(bindingAttr, name, types, false);
+			return found != null ? (MethodInfo)found[0] : null;
+		}
+
+		/// <summary>
+		/// The methods or the constructors a search finds, the most derived type first; null when there are
+		/// none. They are entries of the table of described methods the reflectable types name their rows of.
+		/// </summary>
+		private System.Collections.Generic.List<MethodBase>? FindMethods(BindingFlags flags, string? name, Type[]? types, bool constructors)
+		{
+			if ((flags & BindingFlags.IgnoreCase) != 0) throw new NotSupportedException("BindingFlags.IgnoreCase is not supported.");
+			if (!MemberNative.AnyReflectable()) return null;
+
+			bool instance = (flags & BindingFlags.Instance) != 0;
+			bool statics = (flags & BindingFlags.Static) != 0;
+			bool publics = (flags & BindingFlags.Public) != 0;
+			bool nonPublics = (flags & BindingFlags.NonPublic) != 0;
+
+			System.Collections.Generic.List<MethodBase>? found = null;
+			for (Type? type = this; type is not null; type = type.BaseType)
+			{
+				bool inherited = !ReferenceEquals(type, this);
+				if (inherited && (constructors || (flags & BindingFlags.DeclaredOnly) != 0)) break;
+
+				int row = type.MemberRow;
+				if (row < 0) continue;
+				int first = MemberNative.FirstMethod(row);
+				int end = first + MemberNative.MethodCount(row);
+				for (int index = first; index < end; ++index)
+				{
+					uint method = MethodNative.Flags(index);
+					if (((method & MethodNative.FlagConstructor) != 0) != constructors) continue;
+					bool isStatic = (method & MethodNative.FlagStatic) != 0;
+					if (isStatic ? !statics : !instance) continue;
+					if ((method & MethodNative.FlagPublic) != 0 ? !publics : !nonPublics) continue;
+
+					var attributes = (MethodAttributes)(int)(method >> 16);
+					if (inherited)
+					{
+						// private methods of base classes are never found; static ones only when asked for
+						if ((attributes & MethodAttributes.MemberAccessMask) == MethodAttributes.Private) continue;
+						if (isStatic && (flags & BindingFlags.FlattenHierarchy) == 0) continue;
+					}
+					if (types != null && !RuntimeMethodInfo.HasParameters(index, types)) continue;
+
+					string? methodName = name != null || (inherited && (attributes & MethodAttributes.Virtual) != 0) ? RuntimeMethodInfo.NameOf(index) : null;
+					if (name != null && methodName != name) continue;
+
+					// a virtual method of a base class that a more derived class overrides is that method
+					if (inherited && found != null && (attributes & MethodAttributes.Virtual) != 0 && IsOverridden(found, index, methodName!)) continue;
+
+					found ??= new System.Collections.Generic.List<MethodBase>();
+					found.Add(RuntimeMethodInfo.OfIndex(index));
+				}
+			}
+			return found;
+		}
+
+		private static bool IsOverridden(System.Collections.Generic.List<MethodBase> found, int index, string name)
+		{
+			for (int i = 0; i != found.Count; ++i)
+			{
+				if (found[i] is RuntimeMethodInfo method
+					&& (method.Attributes & (MethodAttributes.Virtual | MethodAttributes.NewSlot)) == MethodAttributes.Virtual
+					&& method.Name == name && RuntimeMethodInfo.HaveSameParameters(method.Index, index))
+				{
+					return true;
+				}
+			}
+			return false;
 		}
 
 		// ---- fields ----

@@ -1,6 +1,6 @@
 /*
- * IL2X member descriptions: what reading and writing fields by reflection (System.Reflection.FieldInfo) is
- * built on.
+ * IL2X member descriptions: what reading and writing fields by reflection (System.Reflection.FieldInfo) and
+ * asking a type for its methods, constructors and properties is built on.
  *
  * The compiler keeps no metadata about the members of types. A program that was published with assemblies
  * or types as reflectable (--reflect) and that asks for the members of a type it only knows at run time (it
@@ -12,11 +12,22 @@
 
 #include "il2x_runtime.h"
 
+typedef struct il2x_property
+{
+	const char* name;                      /* UTF-8, or 0 when names are stripped */
+	il2x_i32 getter;                       /* rows of il2x_methods (il2x_method.h); -1 for a property without one */
+	il2x_i32 setter;
+} il2x_property;
+
 typedef struct il2x_members
 {
 	const il2x_type* type;
 	il2x_fnptr fieldGetter;                /* 'object (object target, int field)': the value of a field of the field table of the type; 0 when the type has none */
 	il2x_fnptr fieldSetter;                /* 'void (object target, int field, object value)' */
+	il2x_i32 firstMethod;                  /* the methods and constructors the type declares: rows of il2x_methods */
+	il2x_u32 methodCount;                  /* 0 in a program that does not ask types for their methods */
+	il2x_u32 propertyCount;                /* the properties the type declares; 0 in a program that does not ask types for their properties */
+	const il2x_property* properties;
 } il2x_members;
 
 /* Emitted with the program. */
@@ -28,5 +39,21 @@ il2x_i32 il2x_member_find(const il2x_type* type);
 
 il2x_fnptr il2x_member_field_getter(il2x_i32 row);
 il2x_fnptr il2x_member_field_setter(il2x_i32 row);
+
+/*
+ * The methods and constructors the type declares: rows of il2x_methods (il2x_method.h) that follow each
+ * other. A program has them when it calls il2x_member_method_count, which the compiler looks for.
+ */
+il2x_i32 il2x_member_first_method(il2x_i32 row);
+il2x_i32 il2x_member_method_count(il2x_i32 row);
+
+/*
+ * The properties the type declares, which name their accessors among the methods above. A program has them
+ * (and with them the methods) when it calls il2x_member_property_count, which the compiler looks for.
+ */
+il2x_i32 il2x_member_property_count(il2x_i32 row);
+const char* il2x_member_property_name(il2x_i32 row, il2x_i32 property);         /* 0 when names are stripped */
+il2x_i32 il2x_member_property_getter(il2x_i32 row, il2x_i32 property);          /* -1 without one */
+il2x_i32 il2x_member_property_setter(il2x_i32 row, il2x_i32 property);          /* -1 without one */
 
 #endif

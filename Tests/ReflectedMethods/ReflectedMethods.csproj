@@ -1,0 +1,8 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- The program is published with the types whose methods and constructors it looks up as reflectable. -->
+  <PropertyGroup>
+    <IL2XReflect>Model.IShape;Model.Shape;Model.Circle;Model.Point;Model.Tools</IL2XReflect>
+  </PropertyGroup>
+
+</Project>

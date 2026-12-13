@@ -22,3 +22,33 @@ il2x_fnptr il2x_member_field_setter(il2x_i32 row)
 {
 	return il2x_member_table[row].fieldSetter;
 }
+
+il2x_i32 il2x_member_first_method(il2x_i32 row)
+{
+	return il2x_member_table[row].firstMethod;
+}
+
+il2x_i32 il2x_member_method_count(il2x_i32 row)
+{
+	return (il2x_i32)il2x_member_table[row].methodCount;
+}
+
+il2x_i32 il2x_member_property_count(il2x_i32 row)
+{
+	return (il2x_i32)il2x_member_table[row].propertyCount;
+}
+
+const char* il2x_member_property_name(il2x_i32 row, il2x_i32 property)
+{
+	return il2x_member_table[row].properties[property].name;
+}
+
+il2x_i32 il2x_member_property_getter(il2x_i32 row, il2x_i32 property)
+{
+	return il2x_member_table[row].properties[property].getter;
+}
+
+il2x_i32 il2x_member_property_setter(il2x_i32 row, il2x_i32 property)
+{
+	return il2x_member_table[row].properties[property].setter;
+}

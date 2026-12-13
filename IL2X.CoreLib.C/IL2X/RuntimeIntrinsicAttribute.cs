@@ -100,6 +100,12 @@ namespace IL2X
 		/// </summary>
 		public const string ReflectableAssemblyAttributes = "Reflectable.AssemblyAttributes";
 
+		/// <summary>
+		/// <c>bool ()</c>: whether the program was published with anything as reflectable (--reflect). A
+		/// constant, so that what only reflectable types need is not part of any other program.
+		/// </summary>
+		public const string ReflectableAny = "Reflectable.Any";
+
 		/// <summary>Enum.GetValues(typeof(E)): the array is made by Enum.GetValues&lt;E&gt;().</summary>
 		public const string EnumGetValues = "Enum.GetValues";
 

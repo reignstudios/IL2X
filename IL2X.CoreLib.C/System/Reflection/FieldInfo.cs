@@ -134,6 +134,7 @@ namespace System.Reflection
 			}
 
 			if (!isStatic) CheckTarget(obj);
+			if (!MemberNative.AnyReflectable()) throw NotReflectable();
 			int row = _declaringType.MemberRow;
 			delegate*<object?, int, object?> getter = row >= 0 ? MemberNative.FieldGetter(row) : null;
 			if (getter == null) throw NotReflectable();
@@ -151,6 +152,7 @@ namespace System.Reflection
 				throw new FieldAccessException("Cannot set initonly static field '" + Name + "' after type '" + _declaringType.FullName + "' is initialized.");
 			}
 
+			if (!MemberNative.AnyReflectable()) throw NotReflectable();
 			int row = _declaringType.MemberRow;
 			delegate*<object?, int, object?, void> setter = row >= 0 && !_declaringType.IsEnum ? MemberNative.FieldSetter(row) : null;
 			if (setter == null) throw NotReflectable();

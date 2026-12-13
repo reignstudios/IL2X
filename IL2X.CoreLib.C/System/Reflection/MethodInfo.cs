@@ -6,16 +6,22 @@ namespace System.Reflection
 	/// <summary>
 	/// A method or a constructor.
 	///
-	/// Deviation from .NET: IL2X keeps no metadata about the methods of types. The only methods a program can
-	/// have a description of are the ones it makes delegates of: <see cref="Delegate.Method"/> returns it (the
+	/// Deviation from .NET: IL2X keeps no metadata about the methods of types. The methods a program can have
+	/// a description of are the ones it makes delegates of: <see cref="Delegate.Method"/> returns it (the
 	/// name, the return type, the parameters with their names, types, default values and attributes, and the
-	/// attributes of the method), and <see cref="Invoke"/> calls the method. A program that never asks a
-	/// delegate for its method carries none of this.
+	/// attributes of the method), and <see cref="Invoke(object, object[])"/> calls the method. A program that
+	/// never asks a delegate for its method carries none of this.
 	///
-	/// Not described, so that asking a delegate of them for its method throws NotSupportedException: methods of
-	/// generic types and generic methods, and methods with by-ref, pointer or ref struct parameters. Attributes
-	/// of the namespaces compilers use for themselves (System.Runtime.CompilerServices, System.Diagnostics) are
-	/// not part of the description.
+	/// The types a program was published with as reflectable (--reflect) are the other ones: a program that
+	/// asks a type for its methods or constructors (<see cref="Type.GetMethods(BindingFlags)"/>,
+	/// <see cref="Type.GetConstructors(BindingFlags)"/> and the searches by name) keeps every method and
+	/// constructor those types declare, with the same description. A type that is not reflectable has none
+	/// to find.
+	///
+	/// Not described, so that asking a delegate of them for its method throws NotSupportedException and a
+	/// type does not list them: generic methods, methods with by-ref, pointer or ref struct parameters and,
+	/// for delegates, methods of generic types. Attributes of the namespaces compilers use for themselves
+	/// (System.Runtime.CompilerServices, System.Diagnostics) are not part of the description.
 	/// </summary>
 	public abstract class MethodBase : MemberInfo
 	{
@@ -30,6 +36,30 @@ namespace System.Reflection
 		public abstract bool IsStatic { get; }
 		public abstract bool IsPublic { get; }
 
+		/// <summary>
+		/// The attributes of the metadata. Deviation from .NET: complete for the members of reflectable types;
+		/// the method of a delegate of any other type only tells whether it is static and whether it is public.
+		/// </summary>
+		public virtual MethodAttributes Attributes => (IsStatic ? MethodAttributes.Static : 0) | (IsPublic ? MethodAttributes.Public : MethodAttributes.Private);
+
+		public bool IsPrivate => (Attributes & MethodAttributes.MemberAccessMask) == MethodAttributes.Private;
+		public bool IsFamily => (Attributes & MethodAttributes.MemberAccessMask) == MethodAttributes.Family;
+		public bool IsAssembly => (Attributes & MethodAttributes.MemberAccessMask) == MethodAttributes.Assembly;
+		public bool IsFamilyOrAssembly => (Attributes & MethodAttributes.MemberAccessMask) == MethodAttributes.FamORAssem;
+		public bool IsFamilyAndAssembly => (Attributes & MethodAttributes.MemberAccessMask) == MethodAttributes.FamANDAssem;
+		public bool IsVirtual => (Attributes & MethodAttributes.Virtual) != 0;
+		public bool IsAbstract => (Attributes & MethodAttributes.Abstract) != 0;
+		public bool IsFinal => (Attributes & MethodAttributes.Final) != 0;
+		public bool IsHideBySig => (Attributes & MethodAttributes.HideBySig) != 0;
+		public bool IsSpecialName => (Attributes & MethodAttributes.SpecialName) != 0;
+		public bool IsConstructor => this is ConstructorInfo && !IsStatic;
+
+		/// <summary>Deviation from .NET: generic methods are not described, so no described method is one.</summary>
+		public virtual bool IsGenericMethod => false;
+		public virtual bool IsGenericMethodDefinition => false;
+		public virtual bool ContainsGenericParameters => false;
+		public virtual Type[] GetGenericArguments() => Type.EmptyTypes;
+
 		public abstract ParameterInfo[] GetParameters();
 
 		/// <summary>
@@ -40,7 +70,40 @@ namespace System.Reflection
 		/// </summary>
 		public abstract object? Invoke(object? obj, object?[]? parameters);
 
+		/// <summary>Deviation from .NET: the flags, the binder and the culture are not used.</summary>
+		public object? Invoke(object? obj, BindingFlags invokeAttr, Binder? binder, object?[]? parameters, System.Globalization.CultureInfo? culture) => Invoke(obj, parameters);
+
 		public override Module Module => DeclaringType!.Module;
+	}
+
+	/// <summary>The attributes of a method in the metadata.</summary>
+	[Flags]
+	public enum MethodAttributes
+	{
+		MemberAccessMask = 0x0007,
+		PrivateScope = 0x0000,
+		Private = 0x0001,
+		FamANDAssem = 0x0002,
+		Assembly = 0x0003,
+		Family = 0x0004,
+		FamORAssem = 0x0005,
+		Public = 0x0006,
+		Static = 0x0010,
+		Final = 0x0020,
+		Virtual = 0x0040,
+		HideBySig = 0x0080,
+		CheckAccessOnOverride = 0x0200,
+		VtableLayoutMask = 0x0100,
+		ReuseSlot = 0x0000,
+		NewSlot = 0x0100,
+		Abstract = 0x0400,
+		SpecialName = 0x0800,
+		PinvokeImpl = 0x2000,
+		UnmanagedExport = 0x0008,
+		RTSpecialName = 0x1000,
+		HasSecurity = 0x4000,
+		RequireSecObject = 0x8000,
+		ReservedMask = 0xd000
 	}
 
 	public abstract class MethodInfo : MethodBase
@@ -51,6 +114,9 @@ namespace System.Reflection
 
 		/// <summary>The type of what the method returns; typeof(void) when it returns nothing.</summary>
 		public abstract Type ReturnType { get; }
+
+		/// <summary>Deviation from .NET: the method itself; which method of a base class it overrides is not known.</summary>
+		public virtual MethodInfo GetBaseDefinition() => this;
 
 		public static bool operator ==(MethodInfo? left, MethodInfo? right) => left is null ? right is null : ReferenceEquals(left, right) || left.Equals(right);
 		public static bool operator !=(MethodInfo? left, MethodInfo? right) => !(left == right);
@@ -112,7 +178,11 @@ namespace System.Reflection
 		public override string ToString() => TypeText(ParameterType) + " " + Name;
 
 		/// <summary>A type as signatures show it: the numbers and void by their short names.</summary>
-		internal static string TypeText(Type type) => type.IsPrimitive || type == typeof(void) ? type.Name : type.ToString();
+		internal static string TypeText(Type type)
+		{
+			if (type.IsArray && type.GetArrayRank() == 1 && type.GetElementType() is { } element) return TypeText(element) + "[]";
+			return type.IsPrimitive || type == typeof(void) ? type.Name : type.ToString();
+		}
 	}
 }
 
@@ -195,7 +265,7 @@ namespace System.Reflection
 	internal sealed unsafe class RuntimeMethodInfo : MethodInfo
 	{
 		private static readonly object s_lock = new object();
-		private static Dictionary<int, RuntimeMethodInfo>? s_methods;
+		private static Dictionary<int, MethodBase>? s_methods;
 
 		private readonly int _index;
 		private ParameterInfo[]? _parameters;
@@ -214,94 +284,133 @@ namespace System.Reflection
 				throw new NotSupportedException("The method of this delegate is not described: it is a method of a generic type, a generic method, "
 					+ "or a method with by-ref, pointer or ref struct parameters.");
 			}
+			return (RuntimeMethodInfo)OfIndex(index);
+		}
 
+		/// <summary>The description of an entry of the table: a method or a constructor. There is one object per entry.</summary>
+		internal static MethodBase OfIndex(int index)
+		{
 			lock (s_lock)
 			{
-				s_methods ??= new Dictionary<int, RuntimeMethodInfo>();
-				if (!s_methods.TryGetValue(index, out RuntimeMethodInfo? method))
+				s_methods ??= new Dictionary<int, MethodBase>();
+				if (!s_methods.TryGetValue(index, out MethodBase? method))
 				{
-					method = new RuntimeMethodInfo(index);
+					if ((MethodNative.Flags(index) & MethodNative.FlagConstructor) != 0) method = new RuntimeConstructorInfo(index);
+					else method = new RuntimeMethodInfo(index);
 					s_methods.Add(index, method);
 				}
 				return method;
 			}
 		}
 
-		public override string Name
-		{
-			get
-			{
-				byte* name = MethodNative.Name(_index);
-				return name != null ? String.CreateFromUtf8(name) : string.Empty;
-			}
-		}
+		internal int Index => _index;
 
+		public override string Name => NameOf(_index);
 		public override Type? DeclaringType => RuntimeType.FromHandle(MethodNative.DeclaringType(_index));
 		public override Type ReturnType => RuntimeType.FromHandle(MethodNative.ReturnType(_index));
 		public override bool IsStatic => (MethodNative.Flags(_index) & MethodNative.FlagStatic) != 0;
 		public override bool IsPublic => (MethodNative.Flags(_index) & MethodNative.FlagPublic) != 0;
+		public override MethodAttributes Attributes => AttributesOf(_index, base.Attributes);
+
+		internal static string NameOf(int index)
+		{
+			byte* name = MethodNative.Name(index);
+			return name != null ? String.CreateFromUtf8(name) : string.Empty;
+		}
+
+		internal static MethodAttributes AttributesOf(int index, MethodAttributes known)
+		{
+			uint flags = MethodNative.Flags(index);
+			return (flags & MethodNative.FlagMember) != 0 ? (MethodAttributes)(int)(flags >> 16) : known;
+		}
 
 		/// <summary>
 		/// The attributes of the method (row 0), of each parameter (rows 1..n) and the default values (row n + 1);
 		/// null without any. Like in .NET, every question gets attribute objects of its own.
 		/// </summary>
-		private object?[]?[]? Details
+		private static object?[]?[]? Details(int index)
 		{
-			get
-			{
-				delegate*<object?[]?[]> create = MethodNative.Details(_index);
-				return create != null ? create() : null;
-			}
+			delegate*<object?[]?[]> create = MethodNative.Details(index);
+			return create != null ? create() : null;
 		}
 
-		internal object[] Row(int row)
+		internal static object[] Row(int index, int row)
 		{
-			object?[]?[]? details = Details;
+			object?[]?[]? details = Details(index);
 			object?[]? content = details != null ? details[row] : null;
 			return content != null ? (object[])content : new object[0];
 		}
 
-		internal object? DefaultValue(int parameter)
+		internal static object? DefaultValue(int index, int parameter)
 		{
-			object?[]?[]? details = Details;
+			object?[]?[]? details = Details(index);
 			object?[]? defaults = details != null ? details[details.Length - 1] : null;
 			return defaults != null ? defaults[parameter] : null;
 		}
 
 		/// <summary>All attributes of the method. (The attributes of one type cannot be asked for through MemberInfo; see there.)</summary>
-		public override object[] GetCustomAttributes(bool inherit) => Row(0);
+		public override object[] GetCustomAttributes(bool inherit) => Row(_index, 0);
 
 		public override ParameterInfo[] GetParameters()
 		{
-			ParameterInfo[]? parameters = _parameters;
-			if (parameters == null)
+			_parameters ??= Parameters(this, _index);
+			return (ParameterInfo[])_parameters.Clone();
+		}
+
+		internal static ParameterInfo[] Parameters(MethodBase member, int index)
+		{
+			var parameters = new ParameterInfo[MethodNative.ParameterCount(index)];
+			for (int i = 0; i != parameters.Length; ++i) parameters[i] = new RuntimeParameterInfo(member, index, i);
+			return parameters;
+		}
+
+		/// <summary>Whether the method has exactly these parameter types.</summary>
+		internal static bool HasParameters(int index, Type[] types)
+		{
+			if (MethodNative.ParameterCount(index) != types.Length) return false;
+			for (int i = 0; i != types.Length; ++i)
 			{
-				parameters = new ParameterInfo[MethodNative.ParameterCount(_index)];
-				for (int i = 0; i != parameters.Length; ++i) parameters[i] = new RuntimeParameterInfo(this, _index, i);
-				_parameters = parameters;
+				if (types[i] is null || MethodNative.ParameterType(index, i) != types[i]._handle) return false;
 			}
-			return (ParameterInfo[])parameters.Clone();
+			return true;
+		}
+
+		/// <summary>Whether two entries of the table have the same parameter types.</summary>
+		internal static bool HaveSameParameters(int index, int other)
+		{
+			int count = MethodNative.ParameterCount(index);
+			if (MethodNative.ParameterCount(other) != count) return false;
+			for (int i = 0; i != count; ++i)
+			{
+				if (MethodNative.ParameterType(index, i) != MethodNative.ParameterType(other, i)) return false;
+			}
+			return true;
 		}
 
 		public override object? Invoke(object? obj, object?[]? parameters)
 		{
-			int count = MethodNative.ParameterCount(_index);
-			if ((parameters != null ? parameters.Length : 0) != count) throw new TargetParameterCountException();
-
 			if (!IsStatic)
 			{
 				if (obj == null) throw new TargetException();
 				if (!DeclaringType!.IsInstanceOfType(obj)) throw new TargetException("Object does not match target type.");
 			}
+			return Call(_index, obj, parameters);
+		}
 
-			// the arguments as the method takes them; the array of the caller stays as it is
+		/// <summary>Calls the generated function of an entry of the table with the arguments as the method takes them.</summary>
+		internal static object? Call(int index, object? obj, object?[]? parameters)
+		{
+			int count = MethodNative.ParameterCount(index);
+			if ((parameters != null ? parameters.Length : 0) != count) throw new TargetParameterCountException();
+
+			// the array of the caller stays as it is
 			var arguments = new object?[count];
 			for (int i = 0; i != count; ++i)
 			{
-				arguments[i] = ConvertArgument(parameters![i], RuntimeType.FromHandle(MethodNative.ParameterType(_index, i)));
+				arguments[i] = ConvertArgument(parameters![i], RuntimeType.FromHandle(MethodNative.ParameterType(index, i)));
 			}
 
-			delegate*<object?, object?[], object?> invoker = MethodNative.Invoker(_index);
+			delegate*<object?, object?[], object?> invoker = MethodNative.Invoker(index);
 			try
 			{
 				return invoker(obj, arguments);
@@ -310,6 +419,20 @@ namespace System.Reflection
 			{
 				throw new TargetInvocationException(exception);
 			}
+		}
+
+		/// <summary>The parameter types as signatures show them: "(Int32, System.String)".</summary>
+		internal static string ParameterText(int index)
+		{
+			var text = new System.Text.StringBuilder();
+			text.Append('(');
+			int count = MethodNative.ParameterCount(index);
+			for (int i = 0; i != count; ++i)
+			{
+				if (i != 0) text.Append(", ");
+				text.Append(ParameterInfo.TypeText(RuntimeType.FromHandle(MethodNative.ParameterType(index, i))));
+			}
+			return text.Append(')').ToString();
 		}
 
 		/// <summary>
@@ -434,27 +557,63 @@ namespace System.Reflection
 		public override int GetHashCode() => _index;
 
 		/// <summary>Like .NET: "System.String Greet(Int32, System.String)".</summary>
-		public override string ToString()
+		public override string ToString() => ParameterInfo.TypeText(ReturnType) + " " + Name + ParameterText(_index);
+	}
+
+	/// <summary>A constructor of a reflectable type: an entry of the table of described methods (see <see cref="MethodBase"/>).</summary>
+	internal sealed unsafe class RuntimeConstructorInfo : ConstructorInfo
+	{
+		private readonly int _index;
+		private ParameterInfo[]? _parameters;
+
+		internal RuntimeConstructorInfo(int index)
 		{
-			var text = new System.Text.StringBuilder();
-			text.Append(ParameterInfo.TypeText(ReturnType)).Append(' ').Append(Name).Append('(');
-			int count = MethodNative.ParameterCount(_index);
-			for (int i = 0; i != count; ++i)
-			{
-				if (i != 0) text.Append(", ");
-				text.Append(ParameterInfo.TypeText(RuntimeType.FromHandle(MethodNative.ParameterType(_index, i))));
-			}
-			return text.Append(')').ToString();
+			_index = index;
 		}
+
+		internal int Index => _index;
+
+		public override string Name => ConstructorName;
+		public override Type? DeclaringType => RuntimeType.FromHandle(MethodNative.DeclaringType(_index));
+		public override bool IsStatic => false;
+		public override bool IsPublic => (MethodNative.Flags(_index) & MethodNative.FlagPublic) != 0;
+		public override MethodAttributes Attributes => RuntimeMethodInfo.AttributesOf(_index, base.Attributes);
+
+		public override object[] GetCustomAttributes(bool inherit) => RuntimeMethodInfo.Row(_index, 0);
+
+		public override ParameterInfo[] GetParameters()
+		{
+			_parameters ??= RuntimeMethodInfo.Parameters(this, _index);
+			return (ParameterInfo[])_parameters.Clone();
+		}
+
+		public override object Invoke(object?[]? parameters)
+		{
+			Type type = DeclaringType!;
+			if (type.IsAbstract) throw new MemberAccessException("Cannot create an instance of " + type.FullName + " because it is an abstract class.");
+			return RuntimeMethodInfo.Call(_index, null, parameters)!;
+		}
+
+		/// <summary>Deviation from .NET: a constructor cannot be run again on an object that exists.</summary>
+		public override object? Invoke(object? obj, object?[]? parameters)
+		{
+			throw new NotSupportedException("Running a constructor on an existing object is not supported; ConstructorInfo.Invoke(object[]) creates one.");
+		}
+
+		public override bool Equals(object? obj) => ReferenceEquals(this, obj);
+		public override int GetHashCode() => _index;
+
+		/// <summary>Like .NET: "Void .ctor(Int32, System.String)".</summary>
+		public override string ToString() => "Void .ctor" + RuntimeMethodInfo.ParameterText(_index);
 	}
 
 	internal sealed unsafe class RuntimeParameterInfo : ParameterInfo
 	{
-		private readonly RuntimeMethodInfo _method;
+		private readonly MethodBase _method;
 		private readonly int _methodIndex;
 		private readonly int _position;
 
-		internal RuntimeParameterInfo(RuntimeMethodInfo method, int methodIndex, int position)
+		internal RuntimeParameterInfo(MethodBase method, int methodIndex, int position)
 		{
 			_method = method;
 			_methodIndex = methodIndex;
@@ -477,7 +636,7 @@ namespace System.Reflection
 		public override MemberInfo Member => _method;
 		public override bool IsOptional => (Flags & MethodNative.ParameterOptional) != 0;
 		public override bool HasDefaultValue => (Flags & MethodNative.ParameterHasDefault) != 0;
-		public override object? DefaultValue => HasDefaultValue ? _method.DefaultValue(_position) : DBNull.Value;
+		public override object? DefaultValue => HasDefaultValue ? RuntimeMethodInfo.DefaultValue(_methodIndex, _position) : DBNull.Value;
 
 		internal NullabilityState Annotation
 		{
@@ -489,6 +648,6 @@ namespace System.Reflection
 			}
 		}
 
-		public override object[] GetCustomAttributes(bool inherit) => _method.Row(_position + 1);
+		public override object[] GetCustomAttributes(bool inherit) => RuntimeMethodInfo.Row(_methodIndex, _position + 1);
 	}
 }

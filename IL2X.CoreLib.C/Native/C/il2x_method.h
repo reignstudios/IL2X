@@ -5,6 +5,10 @@
  * il2x_method_find, which the compiler looks for) carries a table of the methods it makes delegates of:
  * their names, the names and types of their parameters, and two generated functions per method that call
  * it with objects as arguments and create its attributes. The table is emitted with the program.
+ *
+ * A program that asks the types it was published with as reflectable for their methods (it calls
+ * il2x_member_method_count of il2x_member.h) has the methods and constructors of those types in the table
+ * as well; the rows of a type follow each other.
  */
 #ifndef IL2X_METHOD_H
 #define IL2X_METHOD_H
@@ -13,6 +17,8 @@
 
 #define IL2X_METHOD_STATIC 0x1
 #define IL2X_METHOD_PUBLIC 0x2
+#define IL2X_METHOD_CONSTRUCTOR 0x4 /* the invoker creates the object and returns it */
+#define IL2X_METHOD_MEMBER 0x8      /* a member of a reflectable type: bits 16 to 31 are the method attributes of the metadata */
 
 #define IL2X_PARAMETER_HAS_DEFAULT 0x1 /* a default value; the generated details function creates it */
 #define IL2X_PARAMETER_OPTIONAL    0x2
@@ -21,7 +27,7 @@
 
 typedef struct il2x_method
 {
-	il2x_fnptr function;                      /* what a delegate of the method holds */
+	il2x_fnptr function;                      /* what a delegate of the method holds; 0 for a member no delegate can be made of */
 	const char* name;                         /* UTF-8, or 0 when names are stripped */
 	const il2x_type* declaringType;
 	const il2x_type* returnType;              /* 0 for void */

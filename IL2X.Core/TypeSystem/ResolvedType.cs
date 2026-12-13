@@ -400,6 +400,13 @@ public sealed class ResolvedType
 	/// <summary>Of a type with members: the generated method 'static void Set(object target, int field, object value)'; null for a type without fields that can be written.</summary>
 	public ResolvedMethod? FieldSetter { get; internal set; }
 
+	/// <summary>
+	/// Of a type with members, in a program that asks types it only knows at run time for their methods: the
+	/// methods and constructors the type declares that are described (see MethodDescriptionGenerator), in
+	/// declaration order.
+	/// </summary>
+	public IReadOnlyList<ResolvedMethod> MemberMethods { get; internal set; } = [];
+
 	/// <summary>A runtime type description is needed (instances exist, or the type takes part in casts or dispatch).</summary>
 	public bool RequiresRuntimeType { get; internal set; }
 
