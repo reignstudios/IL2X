@@ -6,10 +6,10 @@ namespace System
 	// The integer types share one shape: formatting and parsing are done by Number (culture invariant), and the
 	// static members are the ones .NET makes public on each type through its generic math interfaces.
 	// Deviation from .NET: the generic math interfaces themselves (INumber<T>, ...) do not exist, and neither do
-	// the members that need them (CreateChecked, CreateSaturating, CreateTruncating) nor the non generic
-	// IComparable; format providers are ignored.
+	// the members that need them (CreateChecked, CreateSaturating, CreateTruncating); format providers are
+	// ignored.
 
-	public readonly partial struct Int32 : IEquatable<int>, IComparable<int>, IFormattable, ISpanFormattable
+	public readonly partial struct Int32 : IEquatable<int>, IComparable, IComparable<int>, IFormattable, ISpanFormattable
 	{
 		private readonly int m_value;
 
@@ -241,7 +241,7 @@ namespace System
 		public static int Sign(int value) => value < 0 ? -1 : (value > 0 ? 1 : 0);
 	}
 
-	public readonly partial struct UInt32 : IEquatable<uint>, IComparable<uint>, IFormattable, ISpanFormattable
+	public readonly partial struct UInt32 : IEquatable<uint>, IComparable, IComparable<uint>, IFormattable, ISpanFormattable
 	{
 		private readonly uint m_value;
 
@@ -401,7 +401,7 @@ namespace System
 		public static int Sign(uint value) => value == 0 ? 0 : 1;
 	}
 
-	public readonly partial struct Int16 : IEquatable<short>, IComparable<short>, IFormattable, ISpanFormattable
+	public readonly partial struct Int16 : IEquatable<short>, IComparable, IComparable<short>, IFormattable, ISpanFormattable
 	{
 		private readonly short m_value;
 
@@ -633,7 +633,7 @@ namespace System
 		public static int Sign(short value) => value < 0 ? -1 : (value > 0 ? 1 : 0);
 	}
 
-	public readonly partial struct UInt16 : IEquatable<ushort>, IComparable<ushort>, IFormattable, ISpanFormattable
+	public readonly partial struct UInt16 : IEquatable<ushort>, IComparable, IComparable<ushort>, IFormattable, ISpanFormattable
 	{
 		private readonly ushort m_value;
 
@@ -793,7 +793,7 @@ namespace System
 		public static int Sign(ushort value) => value == 0 ? 0 : 1;
 	}
 
-	public readonly partial struct SByte : IEquatable<sbyte>, IComparable<sbyte>, IFormattable, ISpanFormattable
+	public readonly partial struct SByte : IEquatable<sbyte>, IComparable, IComparable<sbyte>, IFormattable, ISpanFormattable
 	{
 		private readonly sbyte m_value;
 
@@ -1025,7 +1025,7 @@ namespace System
 		public static int Sign(sbyte value) => value < 0 ? -1 : (value > 0 ? 1 : 0);
 	}
 
-	public readonly partial struct Byte : IEquatable<byte>, IComparable<byte>, IFormattable, ISpanFormattable
+	public readonly partial struct Byte : IEquatable<byte>, IComparable, IComparable<byte>, IFormattable, ISpanFormattable
 	{
 		private readonly byte m_value;
 

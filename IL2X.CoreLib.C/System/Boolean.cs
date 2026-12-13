@@ -2,7 +2,7 @@ using System.Diagnostics.CodeAnalysis;
 
 namespace System
 {
-	public readonly partial struct Boolean : IEquatable<bool>, IComparable<bool>
+	public readonly partial struct Boolean : IEquatable<bool>, IComparable, IComparable<bool>
 	{
 		private readonly bool m_value;
 

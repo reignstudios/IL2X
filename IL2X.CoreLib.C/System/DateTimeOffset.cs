@@ -188,7 +188,7 @@ namespace System
 	/// - Parse and TryParse read ISO 8601 only (see <see cref="Iso8601"/>), the form JSON and HTTP APIs use;
 	///   a date and time without an offset is taken as local time, like in .NET.
 	/// </summary>
-	public readonly partial struct DateTimeOffset : IEquatable<DateTimeOffset>, IComparable<DateTimeOffset>, IFormattable, ISpanFormattable
+	public readonly partial struct DateTimeOffset : IEquatable<DateTimeOffset>, IComparable, IComparable<DateTimeOffset>, IFormattable, ISpanFormattable
 	{
 		private const long TicksPerMillisecond = 10000;
 		private const long TicksPerSecond = 10000000;
@@ -380,6 +380,13 @@ namespace System
 
 		public static int Compare(DateTimeOffset first, DateTimeOffset second) => first._utcTicks < second._utcTicks ? -1 : first._utcTicks > second._utcTicks ? 1 : 0;
 		public int CompareTo(DateTimeOffset other) => Compare(this, other);
+
+		int IComparable.CompareTo(object? obj)
+		{
+			if (obj == null) return 1;
+			if (obj is DateTimeOffset other) return Compare(this, other);
+			throw new ArgumentException("Object must be of type DateTimeOffset.");
+		}
 		public bool Equals(DateTimeOffset other) => _utcTicks == other._utcTicks;
 		public static bool Equals(DateTimeOffset first, DateTimeOffset second) => first._utcTicks == second._utcTicks;
 

@@ -6,7 +6,7 @@ namespace System
 	/// Deviations from .NET: ToString has the standard formats ("c", "g" and "G", always with the invariant
 	/// culture) but no custom ones, and there are no Parse methods.
 	/// </summary>
-	public readonly struct TimeSpan : IEquatable<TimeSpan>, IComparable<TimeSpan>, IFormattable, ISpanFormattable
+	public readonly struct TimeSpan : IEquatable<TimeSpan>, IComparable, IComparable<TimeSpan>, IFormattable, ISpanFormattable
 	{
 		public const long TicksPerMicrosecond = 10;
 		public const long TicksPerMillisecond = 10000;
@@ -193,7 +193,7 @@ namespace System
 		{
 			if (value == null) return 1;
 			if (value is TimeSpan other) return Compare(this, other);
-			throw new ArgumentException("Object must be of type TimeSpan.", "value");
+			throw new ArgumentException("Object must be of type TimeSpan.");
 		}
 
 		public bool Equals(TimeSpan other) => _ticks == other._ticks;

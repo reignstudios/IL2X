@@ -33,7 +33,7 @@ namespace System
 	/// - There is no ToBinary, FromBinary, FromFileTime and FromOADate and their counterparts, no DateOnly and
 	///   TimeOnly, and no calendar other than the Gregorian.
 	/// </summary>
-	public readonly partial struct DateTime : IEquatable<DateTime>, IComparable<DateTime>, IFormattable, ISpanFormattable
+	public readonly partial struct DateTime : IEquatable<DateTime>, IComparable, IComparable<DateTime>, IFormattable, ISpanFormattable
 	{
 		private const long TicksPerMillisecond = 10000;
 		private const long TicksPerSecond = 10000000;
@@ -443,7 +443,7 @@ namespace System
 		{
 			if (value == null) return 1;
 			if (value is DateTime other) return Compare(this, other);
-			throw new ArgumentException("Object must be of type DateTime.", "value");
+			throw new ArgumentException("Object must be of type DateTime.");
 		}
 
 		public bool Equals(DateTime value) => Ticks == value.Ticks;

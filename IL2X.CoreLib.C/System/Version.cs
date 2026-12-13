@@ -62,7 +62,7 @@ namespace System
 		{
 			if (version == null) return 1;
 			if (version is Version other) return CompareTo(other);
-			throw new ArgumentException("Object must be of type Version.");
+			throw new ArgumentException("Object must be of type Version.", "version");
 		}
 
 		public int CompareTo(Version? value)

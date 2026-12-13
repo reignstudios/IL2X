@@ -103,7 +103,11 @@ namespace System
 		{
 			if (target == null) return 1;
 			void* type = RuntimeNative.ObjectType(this);
-			if (RuntimeNative.ObjectType(target) != type) throw new ArgumentException("Object must be the same type as the enum.", "target");
+			if (RuntimeNative.ObjectType(target) != type)
+			{
+				throw new ArgumentException("Object must be the same type as the enum. The type passed in was '" + target.GetType().ToString()
+					+ "'; the enum type was '" + GetType().ToString() + "'.");
+			}
 
 			if ((ReflectionNative.EnumTypeFlags(type) & ReflectionNative.EnumUnsigned) != 0)
 			{

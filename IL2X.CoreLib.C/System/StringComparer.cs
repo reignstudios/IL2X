@@ -58,6 +58,7 @@ namespace System
 			if (x == null) return -1;
 			if (y == null) return 1;
 			if (x is string && y is string) return Compare((string)x, (string)y);
+			if (x is IComparable comparable) return comparable.CompareTo(y);
 			throw new ArgumentException("At least one object must implement IComparable.");
 		}
 

@@ -3,7 +3,7 @@ using System.Globalization;
 
 namespace System
 {
-	public readonly partial struct Int64 : IEquatable<long>, IComparable<long>, IFormattable, ISpanFormattable
+	public readonly partial struct Int64 : IEquatable<long>, IComparable, IComparable<long>, IFormattable, ISpanFormattable
 	{
 		private readonly long m_value;
 
@@ -235,7 +235,7 @@ namespace System
 		public static int Sign(long value) => value < 0 ? -1 : (value > 0 ? 1 : 0);
 	}
 
-	public readonly partial struct UInt64 : IEquatable<ulong>, IComparable<ulong>, IFormattable, ISpanFormattable
+	public readonly partial struct UInt64 : IEquatable<ulong>, IComparable, IComparable<ulong>, IFormattable, ISpanFormattable
 	{
 		private readonly ulong m_value;
 
@@ -401,7 +401,7 @@ namespace System
 	/// Deviation from .NET: the size is only known to the C compiler, so MaxValue, MinValue and the checks of
 	/// the conversions are computed when the program runs instead of being constants.
 	/// </summary>
-	public readonly unsafe struct IntPtr : IEquatable<nint>, IComparable<nint>, IFormattable, ISpanFormattable
+	public readonly unsafe struct IntPtr : IEquatable<nint>, IComparable, IComparable<nint>, IFormattable, ISpanFormattable
 	{
 		private readonly nint m_value;
 
@@ -682,7 +682,7 @@ namespace System
 	/// Deviation from .NET: the size is only known to the C compiler, so MaxValue and the checks of the
 	/// conversions are computed when the program runs instead of being constants.
 	/// </summary>
-	public readonly unsafe struct UIntPtr : IEquatable<nuint>, IComparable<nuint>, IFormattable, ISpanFormattable
+	public readonly unsafe struct UIntPtr : IEquatable<nuint>, IComparable, IComparable<nuint>, IFormattable, ISpanFormattable
 	{
 		private readonly nuint m_value;
 
