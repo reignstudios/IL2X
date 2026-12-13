@@ -13,6 +13,16 @@ il2x_i32 il2x_member_find(const il2x_type* type)
 	return -1;
 }
 
+il2x_i32 il2x_member_type_count(void)
+{
+	return (il2x_i32)il2x_member_count;
+}
+
+const il2x_type* il2x_member_type(il2x_i32 row)
+{
+	return il2x_member_table[row].type;
+}
+
 il2x_fnptr il2x_member_field_getter(il2x_i32 row)
 {
 	return il2x_member_table[row].fieldGetter;

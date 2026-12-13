@@ -38,6 +38,10 @@ extern const il2x_u32 il2x_member_count;
 /* The row of a type, or -1 when the type is not reflectable. */
 il2x_i32 il2x_member_find(const il2x_type* type);
 
+/* The rows of the table: the reflectable types of the program. */
+il2x_i32 il2x_member_type_count(void);
+const il2x_type* il2x_member_type(il2x_i32 row);
+
 il2x_fnptr il2x_member_field_getter(il2x_i32 row);
 il2x_fnptr il2x_member_field_setter(il2x_i32 row);
 

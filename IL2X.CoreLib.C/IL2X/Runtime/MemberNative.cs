@@ -18,6 +18,14 @@ namespace IL2X.Runtime
 		[NativeExtern(NativeTarget.C, "il2x_member_find", Header = "il2x_member.h")]
 		internal static extern int Find(void* type);
 
+		/// <summary>The number of rows of the table: the reflectable types of the program.</summary>
+		[NativeExtern(NativeTarget.C, "il2x_member_type_count", Header = "il2x_member.h")]
+		internal static extern int TypeCount();
+
+		/// <summary>The type of a row.</summary>
+		[NativeExtern(NativeTarget.C, "il2x_member_type", Header = "il2x_member.h")]
+		internal static extern void* TypeOf(int row);
+
 		/// <summary>The generated function that reads a field of the field table of the type; null when the type has none.</summary>
 		[NativeExtern(NativeTarget.C, "il2x_member_field_getter", Header = "il2x_member.h")]
 		internal static extern delegate*<object?, int, object?> FieldGetter(int row);

@@ -72,31 +72,28 @@ namespace System.ComponentModel
 
 		/// <summary>
 		/// The reflectable type with an assembly qualified name, or with the name of a type of the assembly
-		/// of the type that names it.
+		/// of the type that names it; null when there is none. Only the simple name of the assembly counts.
 		/// </summary>
-		private static Type? Find(string name, Type from)
+		private static unsafe Type? Find(string name, Type from)
 		{
-			if (name.Length == 0) return null;
-
-			Assembly assembly = from.Assembly;
+			string? assemblyName = null;
 			int comma = name.IndexOf(',');
 			if (comma >= 0)
 			{
-				try
-				{
-					assembly = Assembly.Load(name.Substring(comma + 1).Trim());
-				}
-				catch (System.IO.IOException)
-				{
-					return null;
-				}
+				assemblyName = name.Substring(comma + 1);
+				int end = assemblyName.IndexOf(',');
+				if (end >= 0) assemblyName = assemblyName.Substring(0, end);
+				assemblyName = assemblyName.Trim();
 				name = name.Substring(0, comma).Trim();
 			}
+			if (name.Length == 0) return null;
 
-			Type[] types = assembly.GetTypes();
-			for (int i = 0; i != types.Length; ++i)
+			int count = MemberNative.TypeCount();
+			for (int i = 0; i != count; ++i)
 			{
-				if (types[i].FullName == name) return types[i];
+				Type type = RuntimeType.FromHandle(MemberNative.TypeOf(i));
+				if (type.FullName != name) continue;
+				if (assemblyName == null ? type.Assembly == from.Assembly : string.Equals(type.Assembly.GetName().Name, assemblyName, StringComparison.OrdinalIgnoreCase)) return type;
 			}
 			return null;
 		}
