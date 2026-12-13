@@ -147,12 +147,12 @@ A name is the simple name of an assembly (its file name without the extension) o
 | An assembly | The assembly is part of the program even when nothing references it (its file has to be where the program's assemblies are, or in a `--reference-path`), so `Assembly.Load("Name")` finds it. Every type it defines has a runtime description and is listed by `Assembly.GetTypes()`. | About 0.3 KB per type that was not already described |
 | A type | A runtime description of the type. | About 0.3 KB |
 | A named type, or a type of a named assembly, in a program that calls `Activator.CreateInstance` with a type it only knows at run time | Every constructor of the type, public or not, and the code that picks the one the arguments match (`Activator.CreateInstance(type)`, `(type, args)`, `(type, nonPublic)`). | The constructors and everything they reach. The type counts as created, so its implementations of the virtual and interface methods the program calls are kept as well. |
-
+| A named type, or a type of a named assembly, in a program that reads or writes fields of a type it only knows at run time (`FieldInfo.GetValue`, `SetValue`) | Every field of the type, and two generated functions per type that read and write them. Fields of pointer and `ref struct` types cannot be accessed. | About 0.1 KB per field (msvc, x64, release), and the field types count as boxed |
 | A named assembly, in a program that asks an assembly for attributes the compiler cannot rule out | The attributes of the assembly (`assembly.GetCustomAttribute<T>()`, `GetCustomAttributes`, `IsDefined`), created by generated code with every question. Attributes of the namespaces compilers use for themselves (`System.Runtime.CompilerServices`, `System.Diagnostics`, ...) and of types the program cannot contain are left out. | The attribute types with their constructors, and a runtime description of every type an attribute names with `typeof` |
 
 Asking any other assembly for its attributes throws `NotSupportedException`, unless no attribute of the type that is asked for is applied anywhere in the program: that question is answered with "none" when the program is compiled, as before.
 
-`Activator.CreateInstance` with a type that is neither named at the call (`typeof(X)`) nor reflectable throws `NotSupportedException`.
+`Activator.CreateInstance` with a type that is neither named at the call (`typeof(X)`) nor reflectable throws `NotSupportedException`, and so does reading or writing a field of a type that is not reflectable. The members of an enum can be read without the option (`field.GetValue(null)`).
 
 Listed types are the ones `Assembly.GetTypes()` returns, in metadata order, nested types included. Generic type definitions (`List<>`) are not listed. Methods, properties and instance constructors of a listed type are not kept by the listing; only its static constructor can be found and run.
 

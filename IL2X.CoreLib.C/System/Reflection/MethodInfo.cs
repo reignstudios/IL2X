@@ -298,20 +298,7 @@ namespace System.Reflection
 			var arguments = new object?[count];
 			for (int i = 0; i != count; ++i)
 			{
-				Type type = RuntimeType.FromHandle(MethodNative.ParameterType(_index, i));
-				object? argument = parameters![i];
-				Type? underlying = type.NullableUnderlyingType;
-				if (argument == null)
-				{
-					if (type.IsValueType && underlying == null) argument = ZeroedValue(type);
-				}
-				else if (!(underlying ?? type).IsInstanceOfType(argument))
-				{
-					object? widened = underlying == null ? Widen(argument, type) : null;
-					if (widened == null) throw new ArgumentException("Object of type '" + argument.GetType().FullName + "' cannot be converted to type '" + type.FullName + "'.");
-					argument = widened;
-				}
-				arguments[i] = argument;
+				arguments[i] = ConvertArgument(parameters![i], RuntimeType.FromHandle(MethodNative.ParameterType(_index, i)));
 			}
 
 			delegate*<object?, object?[], object?> invoker = MethodNative.Invoker(_index);
@@ -323,6 +310,21 @@ namespace System.Reflection
 			{
 				throw new TargetInvocationException(exception);
 			}
+		}
+
+		/// <summary>
+		/// A value as a parameter or field of the type takes it, like .NET reflection converts it: null is the
+		/// default value of a value type, a number or enum value is widened; anything else of another type is refused.
+		/// </summary>
+		internal static object? ConvertArgument(object? argument, Type type)
+		{
+			Type? underlying = type.NullableUnderlyingType;
+			if (argument == null) return type.IsValueType && underlying == null ? ZeroedValue(type) : null;
+			if ((underlying ?? type).IsInstanceOfType(argument)) return argument;
+
+			object? widened = underlying == null ? Widen(argument, type) : null;
+			if (widened == null) throw new ArgumentException("Object of type '" + argument.GetType().FullName + "' cannot be converted to type '" + type.FullName + "'.");
+			return widened;
 		}
 
 		// kinds of numbers, in the order of the table below

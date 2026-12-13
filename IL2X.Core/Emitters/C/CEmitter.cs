@@ -13,6 +13,7 @@ public sealed class CEmitter : IEmitter
 	private const string ArraysUnitName = "il2x_arrays";
 	private const string AssembliesUnitName = "il2x_assemblies";
 	private const string MethodsUnitName = "il2x_methods";
+	private const string MembersUnitName = "il2x_members";
 	private const string VoidUnitName = "il2x_void";
 	private const string ResourceUnitPrefix = "il2x_resource_";
 	private const string DataDirectoryName = "data";
@@ -67,6 +68,10 @@ public sealed class CEmitter : IEmitter
 					runner.NeedsManagedEntryStub = true;
 				if (type.ReflectionActivator is { } activator && state.UsesResumableAbi(activator))
 					activator.NeedsManagedEntryStub = true;
+				if (type.FieldGetter is { } fieldGetter && state.UsesResumableAbi(fieldGetter))
+					fieldGetter.NeedsManagedEntryStub = true;
+				if (type.FieldSetter is { } fieldSetter && state.UsesResumableAbi(fieldSetter))
+					fieldSetter.NeedsManagedEntryStub = true;
 			}
 		}
 
@@ -257,6 +262,7 @@ public sealed class CEmitter : IEmitter
 
 		if (state.UsesAssemblies) GenerateAssemblies();
 		if (state.DescribesMethods) GenerateMethods();
+		if (state.ReflectsMembers) GenerateMembers();
 		units.Add(GenerateMain());
 		if (state.ResumableEmit) units.Add(GenerateResumableMeta());
 
@@ -475,6 +481,47 @@ public sealed class CEmitter : IEmitter
 		output.Append("const il2x_u32 il2x_method_count = ").Append(count.ToString(invariant)).Append(";\n");
 		unit.Code = output.ToString();
 		units.Add(unit);
+	}
+
+	/// <summary>
+	/// The table of il2x_member.h: a row for each reflectable type that keeps its members, with the generated
+	/// functions that read and write its fields (see MemberAccessGenerator). Only programs that ask types they
+	/// only know at run time for their members have it.
+	/// </summary>
+	private void GenerateMembers()
+	{
+		var names = state.Names;
+		var unit = new CUnit(MembersUnitName);
+		unit.NativeHeaders.Add(CRuntimeFiles.MemberHeader);
+		names.Uses = unit.CodeDependencies;
+
+		var rows = new StringBuilder();
+		int count = 0;
+		foreach (var type in state.Program.ReflectedTypes)
+		{
+			if (!type.RequiresRuntimeType) continue;
+			if (count != 0) rows.Append(",\n");
+			rows.Append("\t{ &").Append(names.TypeInfo(type)).Append(", ").Append(GeneratedFunction(type.FieldGetter)).Append(", ")
+				.Append(GeneratedFunction(type.FieldSetter)).Append(" }");
+			++count;
+		}
+		names.Uses = null;
+
+		// C has no arrays without elements
+		if (count == 0) rows.Append("\t{ 0, 0, 0 }");
+
+		var output = new StringBuilder();
+		output.Append("const il2x_members il2x_member_table[] =\n{\n").Append(rows).Append("\n};\n\n");
+		output.Append("const il2x_u32 il2x_member_count = ").Append(count.ToString(System.Globalization.CultureInfo.InvariantCulture)).Append(";\n");
+		unit.Code = output.ToString();
+		units.Add(unit);
+	}
+
+	/// <summary>A generated method as an entry of a table of the runtime: the function native code calls, or 0 when the program does not contain it.</summary>
+	private string GeneratedFunction(ResolvedMethod? method)
+	{
+		if (method is not { IsReachable: true } || !CEmitState.HasFunction(method)) return "0";
+		return "(il2x_fnptr)" + (method.NeedsManagedEntryStub ? state.Names.ManagedEntryStub(method) : state.Names.Method(method));
 	}
 
 	/// <summary>Characters that cannot be part of a file name on one of the supported systems.</summary>

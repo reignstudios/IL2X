@@ -272,6 +272,11 @@ internal sealed class CEmitState
 
 	private bool? describesMethods;
 
+	/// <summary>The program asks types it only knows at run time for their members, so it carries the table of the members of its reflectable types.</summary>
+	public bool ReflectsMembers => reflectsMembers ??= Types.MemberTableLookup is { } lookup && Program.Methods.Contains(lookup);
+
+	private bool? reflectsMembers;
+
 	// ---- assemblies ----
 
 	/// <summary>The program uses System.Reflection.Assembly, so it carries the table of its assemblies and types say which one defined them.</summary>

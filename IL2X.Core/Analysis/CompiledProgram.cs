@@ -68,6 +68,12 @@ public sealed class CompiledProgram
 	public IReadOnlyDictionary<Mono.Cecil.AssemblyDefinition, IReadOnlyList<ResolvedType>> ListedTypes { get; init; }
 		= new Dictionary<Mono.Cecil.AssemblyDefinition, IReadOnlyList<ResolvedType>>();
 
+	/// <summary>
+	/// The types the program was published with as reflectable that keep their members, ordered by name: the
+	/// rows of the member table. Empty unless the program asks types it only knows at run time for their members.
+	/// </summary>
+	public IReadOnlyList<ResolvedType> ReflectedTypes { get; init; } = [];
+
 	public OptimizationDescription Optimization { get; }
 
 	/// <summary>Reachable methods declared by a type.</summary>

@@ -27,6 +27,23 @@ namespace System
 
 		internal Type() { }
 
+		private int _memberRow = -2;
+
+		/// <summary>The row of the type in the table of the reflectable types (--reflect) of the program; -1 for every other type.</summary>
+		internal int MemberRow
+		{
+			get
+			{
+				int row = _memberRow;
+				if (row == -2)
+				{
+					row = MemberNative.Find(_handle);
+					_memberRow = row;
+				}
+				return row;
+			}
+		}
+
 		[RuntimeIntrinsic(RuntimeIntrinsics.TypeFromHandle)]
 		public static Type GetTypeFromHandle(RuntimeTypeHandle handle) => RuntimeType.FromHandle(handle.Value.ToPointer());
 

@@ -32,6 +32,49 @@ internal static class SyntheticCode
 		return local;
 	}
 
+	/// <summary>The type as generated IL names it, with the type arguments it was resolved with.</summary>
+	public static TypeReference Reference(ResolvedType type)
+	{
+		if (type.Definition is { } definition)
+		{
+			if (type.GenericArguments.Count == 0) return definition;
+			var instance = new GenericInstanceType(definition);
+			foreach (var argument in type.GenericArguments) instance.GenericArguments.Add(Reference(argument));
+			return instance;
+		}
+
+		return type.Kind switch
+		{
+			ResolvedTypeKind.Array => type.IsMultiDimArray ? new ArrayType(Reference(type.ElementType!), type.ArrayRank) : new ArrayType(Reference(type.ElementType!)),
+			ResolvedTypeKind.Pointer => new PointerType(Reference(type.ElementType!)),
+			ResolvedTypeKind.ByRef => new ByReferenceType(Reference(type.ElementType!)),
+			_ => throw new CompilationException($"Generated code cannot name the type '{type.FullName}'")
+		};
+	}
+
+	/// <summary>The field as generated IL names it: a field of the type its declaring type was resolved to.</summary>
+	public static FieldReference Reference(ResolvedField field)
+	{
+		var definition = field.Definition;
+		return field.DeclaringType.GenericArguments.Count == 0 ? definition : new FieldReference(definition.Name, definition.FieldType, Reference(field.DeclaringType));
+	}
+
+	/// <summary>The method as generated IL names it: a method of the type its declaring type was resolved to. Not for generic methods.</summary>
+	public static MethodReference Reference(ResolvedMethod method)
+	{
+		var definition = method.Definition;
+		if (method.DeclaringType.GenericArguments.Count == 0) return definition;
+
+		var reference = new MethodReference(definition.Name, definition.ReturnType, Reference(method.DeclaringType))
+		{
+			HasThis = definition.HasThis,
+			ExplicitThis = definition.ExplicitThis,
+			CallingConvention = definition.CallingConvention
+		};
+		foreach (var parameter in definition.Parameters) reference.Parameters.Add(new ParameterDefinition(parameter.ParameterType));
+		return reference;
+	}
+
 	/// <summary>Cecil only computes instruction offsets when it writes a module; the IR builder identifies blocks by them.</summary>
 	public static void Finish(MethodDefinition method)
 	{

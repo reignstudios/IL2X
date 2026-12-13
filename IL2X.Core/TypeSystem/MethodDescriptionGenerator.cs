@@ -522,8 +522,8 @@ internal sealed class MethodDescriptionGenerator
 			case string text: il.Emit(OpCodes.Ldstr, text); break;
 			case bool flag: il.Emit(OpCodes.Ldc_I4, flag ? 1 : 0); break;
 			case char character: il.Emit(OpCodes.Ldc_I4, character); break;
-			case sbyte number: il.Emit(OpCodes.Ldc_I4, number); break;
-			case byte number: il.Emit(OpCodes.Ldc_I4, number); break;
+			case sbyte number: il.Emit(OpCodes.Ldc_I4, (int)number); break;
+			case byte number: il.Emit(OpCodes.Ldc_I4, (int)number); break;
 			case short number: il.Emit(OpCodes.Ldc_I4, number); break;
 			case ushort number: il.Emit(OpCodes.Ldc_I4, number); break;
 			case int number: il.Emit(OpCodes.Ldc_I4, number); break;

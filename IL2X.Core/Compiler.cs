@@ -245,7 +245,8 @@ public sealed class Compiler
 		return new CompiledProgram(input.Name.Name, types, entryPoint, createArguments, analyzer.UsedTypes, analyzer.ReachableMethods,
 			analyzer.GenericVirtualCalls, description.Optimization)
 		{
-			ListedTypes = analyzer.ListedTypes
+			ListedTypes = analyzer.ListedTypes,
+			ReflectedTypes = analyzer.ReflectedTypes
 		};
 	}
 

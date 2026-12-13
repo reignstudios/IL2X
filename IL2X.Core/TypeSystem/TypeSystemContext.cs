@@ -308,6 +308,32 @@ public sealed partial class TypeSystemContext
 	/// </summary>
 	public ResolvedMethod? TypeActivatorLookup => typeActivatorLookup ??= GetCoreType("IL2X.Runtime", "ReflectionNative").FindMethod("TypeActivator");
 
+	private ResolvedMethod? memberTableLookup;
+	private bool memberTableLookupSearched;
+
+	/// <summary>
+	/// IL2X.Runtime.MemberNative.Find(void*): finds the members of a type given as an object. A program that
+	/// calls it keeps the members of its reflectable types (see <see cref="ReflectableSet"/>). Null when the
+	/// core library has no such method.
+	/// </summary>
+	public ResolvedMethod? MemberTableLookup
+	{
+		get
+		{
+			if (!memberTableLookupSearched)
+			{
+				memberTableLookupSearched = true;
+				if (CoreLibModule.GetType("IL2X.Runtime", "MemberNative") != null) memberTableLookup = GetCoreType("IL2X.Runtime", "MemberNative").FindMethod("Find");
+			}
+			return memberTableLookup;
+		}
+	}
+
+	private MemberAccessGenerator? memberAccess;
+
+	/// <summary>Generates the code that reads and writes the members of reflectable types.</summary>
+	internal MemberAccessGenerator MemberAccess => memberAccess ??= new MemberAccessGenerator(this);
+
 	/// <summary>System.Nullable&lt;T&gt; for some T.</summary>
 	public static bool IsNullable(ResolvedType type) => type.GenericArguments.Count == 1 && type.Definition is { Name: "Nullable`1", Namespace: "System" };
 

@@ -1,0 +1,55 @@
+-- reading
+Circle.Filled = True
+Circle.Inner = null
+Circle.Notes = {round}
+Circle.Radius = 2.5
+Circle.Samples = [1,2,3]
+Circle.Segments = 12
+Circle.Symbol = o
+Circle.Tag = "tagged"
+Circle.Thickness = 0
+Shape.Created = 0
+Shape.Default = Green
+Shape.Dimensions = 2
+Shape.Epoch = 2020-1-2
+Shape.Name = "shape"
+Shape.Scale = 1.5
+Shape.Unit = "cm"
+Shape.color = Blue
+Shape.origin = (1, 2, origin)
+private of the base class: 42
+the values are boxes of the field types: Int64 Double Color Int32
+constants: 2 2 Byte
+-- writing
+7.25 ring 5 2 3.5 inner Red 77 (5, 6)
+3 4 65 0.5 False True True Green
+a string for a number: ArgumentException
+a double for an int: ArgumentException
+a long for a float: ok 5
+another class: ArgumentException
+a constant: FieldAccessException
+a readonly static field: FieldAccessException
+-- structs
+X = 3
+Y = 4
+label = "here"
+(30, 4, there), a copy stays as it was: (30, 4, there)
+-- static fields
+Created = 6, Epoch = 2020
+before the first read
+  (the static constructor of Registry runs)
+Last = nothing
+Last = something, Reads = 2
+-- enums
+Red = Red (Color), 1 (Byte)
+Green = Green (Color), 2 (Byte)
+Blue = Blue (Color), 200 (Byte)
+value__ of Blue = 200 (Byte)
+DayOfWeek.Friday = Friday, 5
+-- errors
+no object: TargetException
+an object of another type: ArgumentException
+a string: ArgumentException
+no object to write: TargetException
+shape the field of the base class in the derived class: ok
+not a constant: InvalidOperationException

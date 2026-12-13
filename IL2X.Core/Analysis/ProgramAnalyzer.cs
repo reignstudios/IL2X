@@ -45,6 +45,10 @@ public sealed class ProgramAnalyzer
 	private readonly List<ResolvedType> reflectableTypes = [];
 	private bool activatesTypes;
 
+	// the program asks types it only knows at run time for their members: the reflectable types keep theirs
+	private readonly List<ResolvedType> reflectedTypes = [];
+	private bool reflectsMembers;
+
 	// the program lists the fields of types: the types of the fields of every described type are described too
 	private bool listsFields;
 	private bool listsInterfaces;
@@ -77,6 +81,12 @@ public sealed class ProgramAnalyzer
 	public IReadOnlyDictionary<Mono.Cecil.AssemblyDefinition, IReadOnlyList<ResolvedType>> ListedTypes { get; private set; }
 		= new Dictionary<Mono.Cecil.AssemblyDefinition, IReadOnlyList<ResolvedType>>();
 
+	/// <summary>
+	/// The reflectable types that keep their members, ordered by name: the rows of the member table. Empty
+	/// unless the program asks types it only knows at run time for their members.
+	/// </summary>
+	public IReadOnlyList<ResolvedType> ReflectedTypes { get; private set; } = [];
+
 	public void Run(IEnumerable<ResolvedMethod> roots)
 	{
 		ResetFlags();
@@ -105,6 +115,7 @@ public sealed class ProgramAnalyzer
 		];
 		GenericVirtualCalls = [.. calledGenericVirtuals.OrderBy(method => method.FullName, StringComparer.Ordinal)];
 		ListedTypes = listedTypes.ToDictionary(pair => pair.Key, pair => (IReadOnlyList<ResolvedType>)pair.Value);
+		ReflectedTypes = [.. reflectedTypes.OrderBy(type => type.FullName, StringComparer.Ordinal)];
 	}
 
 	private void ResetFlags()
@@ -118,6 +129,9 @@ public sealed class ProgramAnalyzer
 			type.NativeDelegateFactory = null;
 			type.TypeInitializerRunner = null;
 			type.ReflectionActivator = null;
+			type.HasMembers = false;
+			type.FieldGetter = null;
+			type.FieldSetter = null;
 			type.HasDerivedTypes = false;
 			foreach (var method in type.InstantiatedMethods)
 			{
@@ -386,6 +400,13 @@ public sealed class ProgramAnalyzer
 			activatesTypes = true;
 			for (int i = 0; i < reflectableTypes.Count; ++i) MarkActivator(reflectableTypes[i]);
 		}
+
+		// the program asks types it only knows at run time for their members
+		if (!reflectsMembers && method == types.MemberTableLookup)
+		{
+			reflectsMembers = true;
+			for (int i = 0; i < reflectableTypes.Count; ++i) MarkMembers(reflectableTypes[i]);
+		}
 	}
 
 	/// <summary>
@@ -452,6 +473,32 @@ public sealed class ProgramAnalyzer
 		{
 			for (int i = 0; i < reflectableTypes.Count; ++i) MarkActivator(reflectableTypes[i]);
 		}
+		if (reflectsMembers)
+		{
+			for (int i = 0; i < reflectableTypes.Count; ++i) MarkMembers(reflectableTypes[i]);
+		}
+	}
+
+	/// <summary>Makes the code that reads and writes the fields of a reflectable type part of the program, and with it the fields.</summary>
+	private void MarkMembers(ResolvedType type)
+	{
+		if (type.HasMembers) return;
+		type.HasMembers = true;
+		reflectedTypes.Add(type);
+
+		try
+		{
+			type.FieldGetter = types.MemberAccess.GetFieldGetter(type);
+			type.FieldSetter = types.MemberAccess.GetFieldSetter(type);
+		}
+		catch (CompilationException)
+		{
+			// a type whose fields cannot be resolved: reading one at run time throws
+			type.FieldGetter = null;
+			type.FieldSetter = null;
+		}
+		if (type.FieldGetter != null) MarkMethod(type.FieldGetter);
+		if (type.FieldSetter != null) MarkMethod(type.FieldSetter);
 	}
 
 	/// <summary>Makes the code that creates an object of a reflectable type part of the program, and with it every constructor of the type.</summary>

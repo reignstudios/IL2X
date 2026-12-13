@@ -70,6 +70,14 @@ namespace System
 		public MemberAccessException(string? message, Exception? inner) : base(message, inner) { }
 	}
 
+	/// <summary>A field is used in a way it does not allow: a constant or a readonly static field is written.</summary>
+	public class FieldAccessException : MemberAccessException
+	{
+		public FieldAccessException() : base("Attempted to access a field that is not accessible by the caller.") { }
+		public FieldAccessException(string? message) : base(message) { }
+		public FieldAccessException(string? message, Exception? inner) : base(message, inner) { }
+	}
+
 	/// <summary>A member that does not exist is used.</summary>
 	public class MissingMemberException : MemberAccessException
 	{

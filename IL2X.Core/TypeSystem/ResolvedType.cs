@@ -388,6 +388,18 @@ public sealed class ResolvedType
 	/// </summary>
 	public ResolvedMethod? ReflectionActivator { get; internal set; }
 
+	/// <summary>
+	/// Set by the program analysis for a type that is reflectable (see <see cref="ReflectableSet"/>) in a program
+	/// that asks types it only knows at run time for their members: emitters write a row of the member table for it.
+	/// </summary>
+	public bool HasMembers { get; internal set; }
+
+	/// <summary>Of a type with members: the generated method 'static object Get(object target, int field)' (see MemberAccessGenerator); null for a type without fields that can be read.</summary>
+	public ResolvedMethod? FieldGetter { get; internal set; }
+
+	/// <summary>Of a type with members: the generated method 'static void Set(object target, int field, object value)'; null for a type without fields that can be written.</summary>
+	public ResolvedMethod? FieldSetter { get; internal set; }
+
 	/// <summary>A runtime type description is needed (instances exist, or the type takes part in casts or dispatch).</summary>
 	public bool RequiresRuntimeType { get; internal set; }
 
