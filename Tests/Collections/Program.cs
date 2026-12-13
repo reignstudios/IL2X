@@ -278,6 +278,7 @@ internal static class Program
 		LinqBasics();
 		LinqElements();
 		LinqAggregates();
+		LinqByKey();
 		LinqSets();
 		LinqOrdering();
 		LinqGrouping();
@@ -2051,6 +2052,36 @@ internal static class Program
 		Show("non enumerated count", numbers.TryGetNonEnumeratedCount(out int known));
 		Show("known count", known);
 		Show("non enumerated count lazy", lazy.TryGetNonEnumeratedCount(out known));
+	}
+
+	private static void LinqByKey()
+	{
+		Console.WriteLine("-- linq by key");
+
+		List<string> words = ListOf("pear", "fig", "banana", "kiwi", "apple", "date");
+		Show("longest", words.MaxBy(word => word.Length));
+		Show("shortest", words.MinBy(word => word.Length));
+		Show("first of equals max", words.MaxBy(word => word[word.Length - 1]));
+		Show("first of equals min", words.MinBy(word => word.Length > 3));
+		Show("max by comparer", words.MaxBy(word => word, Comparer<string>.Create((a, b) => string.CompareOrdinal(b, a))));
+		Show("min by comparer", words.MinBy(word => word, Comparer<string>.Create((a, b) => string.CompareOrdinal(b, a))));
+
+		// keys that are null are no candidates, unless there is nothing else
+		List<string?> some = ListOf<string?>(null, "bb", null, "a", "ccc");
+		Show("max skipping null keys", some.MaxBy(word => word));
+		Show("min skipping null keys", some.MinBy(word => word));
+		Show("only null keys", ListOf("x", "y").MaxBy(word => (string?)null));
+
+		Show("empty of a class", new List<string>().MaxBy(word => word.Length));
+		try
+		{
+			new List<int>().MinBy(number => number);
+			Console.WriteLine("no exception");
+		}
+		catch (InvalidOperationException)
+		{
+			Console.WriteLine("empty of a struct: InvalidOperationException");
+		}
 	}
 
 	private static void LinqAggregates()

@@ -409,6 +409,86 @@ namespace System.Linq
 
 		public static TResult? Max<TSource, TResult>(this IEnumerable<TSource> source, Func<TSource, TResult> selector) => Max(Select(source, selector));
 
+		// ---- MinBy and MaxBy ----
+
+		public static TSource? MinBy<TSource, TKey>(this IEnumerable<TSource> source, Func<TSource, TKey> keySelector) => MinBy(source, keySelector, null);
+
+		/// <summary>
+		/// The first element with the smallest key. Elements with a null key are no candidates unless every key
+		/// is null, which gives the first element; an empty sequence gives null when TSource has it and an
+		/// InvalidOperationException otherwise.
+		/// </summary>
+		public static TSource? MinBy<TSource, TKey>(this IEnumerable<TSource> source, Func<TSource, TKey> keySelector, IComparer<TKey>? comparer)
+		{
+			if (source == null) throw new ArgumentNullException("source");
+			if (keySelector == null) throw new ArgumentNullException("keySelector");
+			return ExtremeBy(source, keySelector, comparer, -1);
+		}
+
+		public static TSource? MaxBy<TSource, TKey>(this IEnumerable<TSource> source, Func<TSource, TKey> keySelector) => MaxBy(source, keySelector, null);
+
+		/// <summary>The first element with the largest key; see <see cref="MinBy{TSource, TKey}(IEnumerable{TSource}, Func{TSource, TKey}, IComparer{TKey})"/>.</summary>
+		public static TSource? MaxBy<TSource, TKey>(this IEnumerable<TSource> source, Func<TSource, TKey> keySelector, IComparer<TKey>? comparer)
+		{
+			if (source == null) throw new ArgumentNullException("source");
+			if (keySelector == null) throw new ArgumentNullException("keySelector");
+			return ExtremeBy(source, keySelector, comparer, 1);
+		}
+
+		private static TSource? ExtremeBy<TSource, TKey>(IEnumerable<TSource> source, Func<TSource, TKey> keySelector, IComparer<TKey>? comparer, int sign)
+		{
+			using (IEnumerator<TSource> enumerator = source.GetEnumerator())
+			{
+				if (!enumerator.MoveNext())
+				{
+					if (default(TSource) == null) return default;
+					throw NoElements();
+				}
+
+				TSource value = enumerator.Current;
+				TKey key = keySelector(value);
+				if (default(TKey) == null)
+				{
+					if (key == null)
+					{
+						TSource first = value;
+						do
+						{
+							if (!enumerator.MoveNext()) return first;
+							value = enumerator.Current;
+							key = keySelector(value);
+						}
+						while (key == null);
+					}
+
+					while (enumerator.MoveNext())
+					{
+						TSource next = enumerator.Current;
+						TKey nextKey = keySelector(next);
+						if (nextKey != null && CompareForExtreme(nextKey, key, comparer) * sign > 0)
+						{
+							key = nextKey;
+							value = next;
+						}
+					}
+				}
+				else
+				{
+					while (enumerator.MoveNext())
+					{
+						TSource next = enumerator.Current;
+						TKey nextKey = keySelector(next);
+						if (CompareForExtreme(nextKey, key, comparer) * sign > 0)
+						{
+							key = nextKey;
+							value = next;
+						}
+					}
+				}
+				return value;
+			}
+		}
+
 		/// <summary>
 		/// The first element that compares with the given sign to all elements before it: the minimum for -1,
 		/// the maximum for 1.

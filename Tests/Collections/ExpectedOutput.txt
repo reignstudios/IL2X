@@ -754,6 +754,18 @@ min empty: Sequence contains no elements
 average empty: Sequence contains no elements
 max empty: Sequence contains no elements
 aggregate empty: Sequence contains no elements
+-- linq by key
+longest: banana
+shortest: fig
+first of equals max: pear
+first of equals min: fig
+max by comparer: apple
+min by comparer: pear
+max skipping null keys: ccc
+min skipping null keys: a
+only null keys: x
+empty of a class: null
+empty of a struct: InvalidOperationException
 -- linq sets
 distinct: [5, 3, 8, 1, 9]
 distinct comparer: [15, 3, 4]
