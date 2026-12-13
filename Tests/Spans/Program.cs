@@ -276,6 +276,20 @@ internal static unsafe class Program
 		Print("clone: nothing", ((int[])new int[0].Clone()).Length);
 	}
 
+	private static void Segments()
+	{
+		int[] array = { 1, 2, 3, 4, 5, 6 };
+		var segment = new ArraySegment<int>(array, 2, 3);
+		Span<int> span = segment;
+		ReadOnlySpan<int> readOnly = segment;
+		Print("segment", span);
+		span[0] = 30;
+		Print("read-only segment", readOnly);
+		Print("written through the segment", array);
+		Print("segment of all", ((Span<int>)new ArraySegment<int>(array)).Length);
+		Print("no segment", ((ReadOnlySpan<int>)default(ArraySegment<int>)).IsEmpty);
+	}
+
 	private static int Main()
 	{
 		Arrays();
@@ -284,6 +298,7 @@ internal static unsafe class Program
 		Text();
 		UnsafeOperations();
 		ArrayMembers();
+		Segments();
 		return 0;
 	}
 }

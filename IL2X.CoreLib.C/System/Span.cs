@@ -144,6 +144,7 @@ namespace System
 		public static bool operator !=(Span<T> left, Span<T> right) => !(left == right);
 
 		public static implicit operator Span<T>(T[]? array) => new Span<T>(array);
+		public static implicit operator Span<T>(ArraySegment<T> segment) => new Span<T>(segment.Array, segment.Offset, segment.Count);
 		public static implicit operator ReadOnlySpan<T>(Span<T> span) => new ReadOnlySpan<T>(ref span._reference, span._length);
 
 		/// <summary>
@@ -319,6 +320,7 @@ namespace System
 		public static bool operator !=(ReadOnlySpan<T> left, ReadOnlySpan<T> right) => !(left == right);
 
 		public static implicit operator ReadOnlySpan<T>(T[]? array) => new ReadOnlySpan<T>(array);
+		public static implicit operator ReadOnlySpan<T>(ArraySegment<T> segment) => new ReadOnlySpan<T>(segment.Array, segment.Offset, segment.Count);
 
 		/// <summary>
 		/// The text of a span of characters. Deviation from .NET: for every other element type the result is
