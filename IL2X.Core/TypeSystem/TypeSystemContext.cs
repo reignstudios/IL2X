@@ -33,6 +33,7 @@ public sealed partial class TypeSystemContext
 
 	private readonly Dictionary<(TypeDefinition Definition, string Arguments), ResolvedType> definitionTypes = [];
 	private readonly Dictionary<ResolvedType, ResolvedType> arrayTypes = [];
+	private readonly Dictionary<TypeDefinition, ResolvedType> genericDefinitionTypes = [];
 	private readonly Dictionary<ResolvedType, ResolvedType> pointerTypes = [];
 	private readonly Dictionary<ResolvedType, ResolvedType> byRefTypes = [];
 	private readonly Dictionary<ResolvedType, int> genericDepths = [];
@@ -414,6 +415,51 @@ public sealed partial class TypeSystemContext
 		if (elementType.IsPointerLike) return null;
 		var definition = CoreLibModule.GetType("IL2X.Runtime", "SZArrayHelper`1");
 		return definition != null ? GetDefinitionType(definition, [elementType]) : null;
+	}
+
+	/// <summary>
+	/// The stand-in of a generic type without type arguments, which is what typeof(List&lt;&gt;) names. Nothing
+	/// of such a type can be compiled; a program can only compare it with what an instantiation says it was
+	/// made of and find instantiations by it (System.Type.GetGenericTypeDefinition, MakeGenericType). It is
+	/// an interface without methods to everything that does not look at <see cref="ResolvedType.GenericDefinition"/>.
+	/// </summary>
+	public ResolvedType GetGenericDefinitionType(TypeDefinition definition)
+	{
+		if (!genericDefinitionTypes.TryGetValue(definition, out var type))
+		{
+			type = Register(new ResolvedType(this, allTypes.Count, ResolvedTypeKind.Interface, definition.FullName.Replace('/', '+')) { GenericDefinition = definition }, []);
+			genericDefinitionTypes.Add(definition, type);
+		}
+		return type;
+	}
+
+	/// <summary>The stand-in of the generic type a reference names without type arguments (see <see cref="GetGenericDefinitionType"/>); null for every other reference.</summary>
+	public ResolvedType? FindGenericDefinitionType(TypeReference reference)
+	{
+		if (reference is TypeSpecification or GenericParameter) return null;
+		var definition = ResolveDefinition(reference);
+		return definition.HasGenericParameters && definition != missingTypeDefinition ? GetGenericDefinitionType(definition) : null;
+	}
+
+	private ResolvedMethod? genericTableLookup;
+	private bool genericTableLookupSearched;
+
+	/// <summary>
+	/// IL2X.Runtime.GenericNative.Find(void*): finds what generic type a type was made of and with which type
+	/// arguments. A program that calls it keeps that for every instantiation of a generic type it has a
+	/// runtime description of. Null when the core library has no such method.
+	/// </summary>
+	public ResolvedMethod? GenericTableLookup
+	{
+		get
+		{
+			if (!genericTableLookupSearched)
+			{
+				genericTableLookupSearched = true;
+				if (CoreLibModule.GetType("IL2X.Runtime", "GenericNative") != null) genericTableLookup = GetCoreType("IL2X.Runtime", "GenericNative").FindMethod("Find");
+			}
+			return genericTableLookup;
+		}
 	}
 
 	public ResolvedType GetPointerType(ResolvedType elementType)

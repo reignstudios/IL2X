@@ -14,6 +14,7 @@ public sealed class CEmitter : IEmitter
 	private const string AssembliesUnitName = "il2x_assemblies";
 	private const string MethodsUnitName = "il2x_methods";
 	private const string MembersUnitName = "il2x_members";
+	private const string GenericsUnitName = "il2x_generics";
 	private const string VoidUnitName = "il2x_void";
 	private const string ResourceUnitPrefix = "il2x_resource_";
 	private const string DataDirectoryName = "data";
@@ -269,6 +270,7 @@ public sealed class CEmitter : IEmitter
 			unitsByType.Add(voidType, voidUnit);
 		}
 
+		GenerateGenerics();
 		if (state.UsesAssemblies) GenerateAssemblies();
 		if (state.DescribesMethods || state.ReflectsMethods) GenerateMethods();
 		if (state.ReflectsMembers) GenerateMembers();
@@ -596,6 +598,64 @@ public sealed class CEmitter : IEmitter
 		output.Append("const il2x_members il2x_member_table[] =\n{\n").Append(rows).Append("\n};\n\n");
 		output.Append("const il2x_u32 il2x_member_count = ").Append(count.ToString(System.Globalization.CultureInfo.InvariantCulture)).Append(";\n");
 		unit.Code = output.ToString();
+		units.Add(unit);
+	}
+
+	/// <summary>
+	/// The runtime descriptions of the generic types without type arguments the program names (typeof(List&lt;&gt;))
+	/// and, in a program that asks types what generic type they were made of, the table of il2x_generic.h: a
+	/// row for each instantiation of a generic type that has a runtime description.
+	/// </summary>
+	private void GenerateGenerics()
+	{
+		var names = state.Names;
+		var definitions = state.Program.UsedTypes.Where(type => type.IsGenericDefinition && type.RequiresRuntimeType).ToList();
+		if (definitions.Count == 0 && !state.DescribesGenerics) return;
+
+		var unit = new CUnit(GenericsUnitName);
+		var typeEmitter = new CTypeEmitter(state);
+		var declarations = new StringBuilder();
+		var code = new StringBuilder();
+		names.Uses = unit.CodeDependencies;
+		foreach (var definition in definitions)
+		{
+			declarations.Append("extern const il2x_type ").Append(names.TypeInfo(definition)).Append(";\n");
+			typeEmitter.EmitRuntimeType(definition, code);
+			code.Append('\n');
+			unitsByType.Add(definition, unit);
+		}
+
+		if (state.DescribesGenerics)
+		{
+			unit.NativeHeaders.Add(CRuntimeFiles.GenericHeader);
+			var tables = new StringBuilder();
+			var rows = new StringBuilder();
+			int count = 0;
+			foreach (var type in state.Program.UsedTypes)
+			{
+				if (!type.RequiresRuntimeType || type.Definition == null || type.GenericArguments.Count == 0 || type.IsArray) continue;
+				var definition = state.Types.GetGenericDefinitionType(type.Definition);
+				if (!definition.RequiresRuntimeType) continue;
+
+				string arguments = "il2x_generic_" + count.ToString(System.Globalization.CultureInfo.InvariantCulture) + "_arguments";
+				tables.Append("/* ").Append(CTypeEmitter.Comment(type.FullName)).Append(" */\n");
+				tables.Append("static const il2x_type* const ").Append(arguments).Append("[] = { ")
+					.Append(string.Join(", ", type.GenericArguments.Select(argument => argument.RequiresRuntimeType ? "&" + names.TypeInfo(argument) : "0"))).Append(" };\n");
+				if (count != 0) rows.Append(",\n");
+				rows.Append("\t{ &").Append(names.TypeInfo(type)).Append(", &").Append(names.TypeInfo(definition)).Append(", ").Append(arguments).Append(" }");
+				++count;
+			}
+
+			// C has no arrays without elements
+			if (count == 0) rows.Append("\t{ 0, 0, 0 }");
+			code.Append(tables).Append('\n');
+			code.Append("const il2x_generic il2x_generic_table[] =\n{\n").Append(rows).Append("\n};\n\n");
+			code.Append("const il2x_u32 il2x_generic_count = ").Append(count.ToString(System.Globalization.CultureInfo.InvariantCulture)).Append(";\n");
+		}
+		names.Uses = null;
+
+		unit.Declarations = declarations.ToString();
+		unit.Code = code.ToString();
 		units.Add(unit);
 	}
 

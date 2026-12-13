@@ -55,6 +55,7 @@ typedef struct il2x_interface_map
 #define IL2X_TYPE_NULLABLE      0x100 /* a System.Nullable<T>; elementType is T */
 #define IL2X_TYPE_REFLECTABLE   0x200 /* info is the first member of an il2x_type_reflection */
 #define IL2X_TYPE_SEALED        0x400 /* no type can derive from it; only set in programs that ask (System.Type.IsSealed) */
+#define IL2X_TYPE_GENERIC_DEFINITION 0x800 /* a generic type without type arguments (typeof(List<>)), see il2x_generic.h; elementSize is the number of its type parameters */
 
 /*
  * The upper half of the flags of a type is the index of the assembly that defined it (il2x_assembly.h).
@@ -117,7 +118,7 @@ struct il2x_type
 	const il2x_type* elementType;          /* of an array; the T of a System.Nullable<T>; the underlying type of an enum */
 	const char* name;                      /* full name in UTF-8, or 0 when names are stripped */
 	il2x_u32 size;                         /* allocation size of an instance (boxed size for value types) */
-	il2x_u32 elementSize;                  /* arrays only */
+	il2x_u32 elementSize;                  /* of an array; the number of type parameters of a generic type definition */
 	il2x_u32 flags;
 	il2x_u32 interfaceCount;
 	const il2x_interface_map* interfaces;  /* every implemented interface, inherited ones included */

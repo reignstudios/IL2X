@@ -527,11 +527,23 @@ internal sealed class CTypeEmitter
 		if (type.GenericArguments.Count != 0 && !type.IsArray) flags.Add("IL2X_TYPE_GENERIC");
 		if (IsPrimitive(type)) flags.Add("IL2X_TYPE_PRIMITIVE");
 
+		// a generic type without type arguments: what the type is, said by its definition
+		if (type.GenericDefinition is { } open)
+		{
+			flags.Clear();
+			if (open.IsInterface) flags.Add("IL2X_TYPE_INTERFACE");
+			else if (open.IsValueType) flags.Add("IL2X_TYPE_VALUE_TYPE");
+			if (open.IsEnum) flags.Add("IL2X_TYPE_ENUM");
+			if (open.IsAbstract && !open.IsInterface) flags.Add("IL2X_TYPE_ABSTRACT");
+			flags.Add("IL2X_TYPE_GENERIC");
+			flags.Add("IL2X_TYPE_GENERIC_DEFINITION");
+		}
+
 		// a Nullable<T> names T where an array names its elements
 		bool isNullable = TypeSystemContext.IsNullable(type);
 		if (isNullable) flags.Add("IL2X_TYPE_NULLABLE");
 		if (ReflectionActivator(type) != null) flags.Add("IL2X_TYPE_REFLECTABLE");
-		if (state.TellsSealed && type.IsSealed) flags.Add("IL2X_TYPE_SEALED");
+		if (state.TellsSealed && (type.GenericDefinition is { } sealable ? sealable.IsSealed : type.IsSealed)) flags.Add("IL2X_TYPE_SEALED");
 
 		// which assembly defined the type, for programs that ask (System.Type.Assembly)
 		int assembly = state.AssemblyIndex(type);
@@ -586,7 +598,8 @@ internal sealed class CTypeEmitter
 		output.Append('\t').Append(type.IsArray || type.Kind == ResolvedTypeKind.Enum ? TypeInfoReference(type.ElementType) : isNullable ? TypeInfoReference(type.GenericArguments[0]) : "0").Append(", /* element type */\n");
 		output.Append('\t').Append(typeName).Append(",\n");
 		output.Append('\t').Append(size).Append(", /* size */\n");
-		output.Append('\t').Append(type.IsArray ? "(il2x_u32)sizeof(" + names.CType(type.ElementType!) + ")" : "0").Append(", /* element size */\n");
+		output.Append('\t').Append(type.IsArray ? "(il2x_u32)sizeof(" + names.CType(type.ElementType!) + ")"
+			: type.GenericDefinition is { } parameterized ? parameterized.GenericParameters.Count.ToString(System.Globalization.CultureInfo.InvariantCulture) : "0").Append(", /* element size */\n");
 		output.Append('\t').Append(flags.Count == 0 ? "0" : string.Join(" | ", flags)).Append(",\n");
 		output.Append('\t').Append(interfaceCount).Append(",\n");
 		output.Append('\t').Append(interfaces).Append(",\n");

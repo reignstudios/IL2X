@@ -131,6 +131,7 @@ A published program contains only the types and methods it can reach; everything
 | `Type.GetConstructors(BindingFlags.Static \| BindingFlags.NonPublic)`, `Type.TypeInitializer`, or `RuntimeHelpers.RunClassConstructor` with a handle that is not `typeof(X).TypeHandle` | The static constructors of the listed types and all code they reach | The size of that code; for programs whose types register themselves this is most of the program |
 | `Type.GetInterfaces()` | Every interface of every type that has a runtime description, where other programs only keep the interfaces objects are used through | A runtime description per interface that was not already described (about 0.1 KB) and 16 bytes per type and interface it implements (x64) |
 | `Type.IsSealed` | One flag in the descriptions of the types | None |
+| `Type.GetGenericTypeDefinition()`, `GetGenericArguments()`, `GenericTypeArguments` or `MakeGenericType()` | For every instantiation of a generic type that has a runtime description: the generic type it was made of and its type arguments, each with a runtime description. `MakeGenericType` finds the instantiations the program uses somewhere (a `typeof` is enough to make one part of the program); for any other it throws `NotSupportedException`, because there is no code for it. | About 70 bytes per instantiation, the descriptions of type arguments that had none included: a console program with 1,459 instantiations of 73 generic types grew by 98 KB (msvc, x64, release) |
 
 #### Reflectable assemblies and types
 
@@ -156,6 +157,8 @@ A name is the simple name of an assembly (its file name without the extension) o
 Asking any other assembly for its attributes throws `NotSupportedException`, unless no attribute of the type that is asked for is applied anywhere in the program: that question is answered with "none" when the program is compiled, as before.
 
 `Activator.CreateInstance` with a type that is neither named at the call (`typeof(X)`) nor reflectable throws `NotSupportedException`, and so does reading or writing a field of a type that is not reflectable. The members of an enum can be read without the option (`field.GetValue(null)`).
+
+A generic type without type arguments (`typeof(List<>)`, or what `GetGenericTypeDefinition()` returns) is only a name in a published program: it can be compared, asked what kind of type it is and used with `MakeGenericType`, but it has no base type, interfaces or members, nothing is assignable to it, and `GetGenericArguments()` throws `NotSupportedException` for it because type parameters have no `Type` objects. Naming one costs about 0.1 KB.
 
 Listed types are the ones `Assembly.GetTypes()` returns, in metadata order, nested types included. Generic type definitions (`List<>`) are not listed. Methods, properties and instance constructors of a listed type are not kept by the listing; only its static constructor can be found and run.
 

@@ -287,6 +287,11 @@ internal sealed class CEmitState
 
 	private bool? reflectsProperties;
 
+	/// <summary>The program asks types what generic type they were made of, so it has the table of the instantiations of generic types.</summary>
+	public bool DescribesGenerics => describesGenerics ??= Types.GenericTableLookup is { } lookup && Program.Methods.Contains(lookup);
+
+	private bool? describesGenerics;
+
 	/// <summary>The program asks types it only knows at run time for their attributes, so its reflectable types keep theirs.</summary>
 	public bool ReflectsAttributes => reflectsAttributes ??= Types.MemberAttributesLookup is { } lookup && Program.Methods.Contains(lookup);
 
@@ -329,7 +334,7 @@ internal sealed class CEmitState
 		if (!UsesAssemblies) return 0;
 		while (type.Definition == null && type.ElementType != null) type = type.ElementType;
 
-		var assembly = type.Definition?.Module?.Assembly;
+		var assembly = (type.Definition ?? type.GenericDefinition)?.Module?.Assembly;
 		if (assembly == null) return 0;
 		for (int i = 0; i != Assemblies.Count; ++i)
 		{

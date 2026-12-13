@@ -110,6 +110,15 @@ public sealed class ResolvedType
 
 	public IReadOnlyList<ResolvedType> GenericArguments { get; internal set; } = [];
 
+	/// <summary>
+	/// Set for the stand-in of a generic type without type arguments (typeof(List&lt;&gt;)), see
+	/// <see cref="TypeSystemContext.GetGenericDefinitionType"/>: the generic type. Such a type has no
+	/// <see cref="Definition"/>, base type or members; all there is of it is its runtime description.
+	/// </summary>
+	public TypeDefinition? GenericDefinition { get; internal init; }
+
+	public bool IsGenericDefinition => GenericDefinition != null;
+
 	public GenericContext GenericContext => new(GenericArguments, []);
 
 	// ---- classification ----

@@ -54,6 +54,7 @@ public sealed class ProgramAnalyzer
 	// the program lists the fields of types: the types of the fields of every described type are described too
 	private bool listsFields;
 	private bool listsInterfaces;
+	private bool describesGenerics;
 	private int fieldTypeDepth;
 	private const int MaxFieldTypeDepth = 64;
 
@@ -188,6 +189,18 @@ public sealed class ProgramAnalyzer
 		if (TypeSystemContext.IsNullable(type)) RequireRuntimeType(type.GenericArguments[0]);
 		if (listsFields) RequireFieldTypes(type);
 		if (listsInterfaces) RequireInterfaces(type);
+		if (describesGenerics) RequireGenericParts(type);
+	}
+
+	/// <summary>
+	/// In a program that asks types what generic type they were made of, the description of an instantiation
+	/// names that type and its type arguments.
+	/// </summary>
+	private void RequireGenericParts(ResolvedType type)
+	{
+		if (type.Definition == null || type.GenericArguments.Count == 0 || type.IsArray) return;
+		RequireRuntimeType(types.GetGenericDefinitionType(type.Definition));
+		foreach (var argument in type.GenericArguments) RequireRuntimeType(argument);
 	}
 
 	/// <summary>In a program that lists the interfaces of types, a described type names every interface it implements.</summary>
@@ -372,6 +385,13 @@ public sealed class ProgramAnalyzer
 		{
 			listsInterfaces = true;
 			foreach (var described in runtimeTypes.ToList()) RequireInterfaces(described);
+		}
+
+		// the program asks types what generic type they were made of
+		if (!describesGenerics && method == types.GenericTableLookup)
+		{
+			describesGenerics = true;
+			foreach (var described in runtimeTypes.ToList()) RequireGenericParts(described);
 		}
 
 		// the program converts native functions to delegates of types it only knows at run time

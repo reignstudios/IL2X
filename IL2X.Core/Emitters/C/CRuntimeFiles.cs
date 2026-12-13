@@ -45,6 +45,9 @@ internal static class CRuntimeFiles
 	/// <summary>Header of the table of the members of reflectable types. A program that uses it gets the table.</summary>
 	public const string MemberHeader = "il2x_member.h";
 
+	/// <summary>Header of the table of the instantiations of generic types. A program that uses it gets the table.</summary>
+	public const string GenericHeader = "il2x_generic.h";
+
 	/// <summary>Header of the assembly tables (System.Reflection.Assembly). A program that uses it gets the tables.</summary>
 	public const string AssemblyHeader = "il2x_assembly.h";
 

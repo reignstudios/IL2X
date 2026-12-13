@@ -1450,7 +1450,7 @@ public sealed partial class IRBuilder
 				return;
 			}
 			case RuntimeIntrinsics.TypeIsValueType:
-				if (arguments[0] is not IRLoadToken { TokenType: { } valueTypeToken }) break;
+				if (arguments[0] is not IRLoadToken { TokenType: { IsGenericDefinition: false } valueTypeToken }) break;
 				PushInt32(valueTypeToken.IsValueType ? 1 : 0);
 				return;
 			case RuntimeIntrinsics.TypeGetTypeInfo:
@@ -2106,8 +2106,8 @@ public sealed partial class IRBuilder
 			}
 			case TypeReference typeReference:
 			{
-				// Deviation from .NET: open generic types (typeof(List<>)) have no System.Type object
-				var tokenType = types.ResolveType(typeReference, context);
+				// a generic type without type arguments (typeof(List<>)) is a stand-in: a name, nothing that can be compiled
+				var tokenType = types.FindGenericDefinitionType(typeReference) ?? types.ResolveType(typeReference, context);
 				stack.Add(new IRLoadToken(types.GetCoreType("System", "RuntimeTypeHandle"), typeReference.FullName) { TokenType = tokenType });
 				break;
 			}

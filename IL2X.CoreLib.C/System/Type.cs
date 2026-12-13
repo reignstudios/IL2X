@@ -144,8 +144,98 @@ namespace System
 		public bool IsAbstract => (ReflectionNative.TypeFlags(_handle) & (ReflectionNative.FlagAbstract | ReflectionNative.FlagInterface)) != 0;
 		public bool IsClass => (ReflectionNative.TypeFlags(_handle) & (ReflectionNative.FlagValueType | ReflectionNative.FlagInterface)) == 0;
 
-		/// <summary>The type is an instantiation of a generic type, like List&lt;int&gt;. (Generic types without arguments do not exist in a compiled program.)</summary>
+		/// <summary>The type is a generic type: an instantiation like List&lt;int&gt;, or one without type arguments (typeof(List&lt;&gt;)).</summary>
 		public bool IsGenericType => (ReflectionNative.TypeFlags(_handle) & ReflectionNative.FlagGeneric) != 0;
+
+		/// <summary>
+		/// A generic type without type arguments: typeof(List&lt;&gt;), or what <see cref="GetGenericTypeDefinition"/> gives.
+		/// Deviation from .NET: such a type is a name in a compiled program. It can be compared, asked what kind
+		/// of type it is and used to find instantiations (<see cref="MakeGenericType"/>), but it has no base type,
+		/// no interfaces and no members, nothing is assignable to it, and its type parameters have no Type objects.
+		/// </summary>
+		public bool IsGenericTypeDefinition => (ReflectionNative.TypeFlags(_handle) & ReflectionNative.FlagGenericDefinition) != 0;
+
+		/// <summary>An instantiation of a generic type, like List&lt;int&gt;.</summary>
+		public bool IsConstructedGenericType => (ReflectionNative.TypeFlags(_handle) & (ReflectionNative.FlagGeneric | ReflectionNative.FlagGenericDefinition)) == ReflectionNative.FlagGeneric;
+
+		private int _genericRow = -2;
+
+		/// <summary>The row of the type in the table of the instantiations of generic types; -1 for every other type.</summary>
+		private int GenericRow
+		{
+			get
+			{
+				int row = _genericRow;
+				if (row == -2)
+				{
+					row = GenericNative.Find(_handle);
+					_genericRow = row;
+				}
+				return row;
+			}
+		}
+
+		/// <summary>The generic type an instantiation was made of: typeof(List&lt;&gt;) for a List&lt;int&gt;. See <see cref="IsGenericTypeDefinition"/>.</summary>
+		public Type GetGenericTypeDefinition()
+		{
+			if (IsGenericTypeDefinition) return this;
+			int row = IsGenericType ? GenericRow : -1;
+			if (row < 0) throw new InvalidOperationException("This operation is only valid on generic types.");
+			return RuntimeType.FromHandle(GenericNative.Definition(row));
+		}
+
+		/// <summary>
+		/// The type arguments of an instantiation of a generic type; none for a type that is not generic.
+		/// Deviation from .NET: a generic type without type arguments throws NotSupportedException, because its
+		/// type parameters have no Type objects; so does an instantiation with a pointer as a type argument.
+		/// </summary>
+		public Type[] GetGenericArguments()
+		{
+			if (!IsGenericType) return EmptyTypes;
+			if (IsGenericTypeDefinition) throw new NotSupportedException("The type parameters of '" + FullName + "' have no Type objects in a compiled program.");
+
+			int row = GenericRow;
+			if (row < 0) return EmptyTypes;
+			var arguments = new Type[GenericNative.ParameterCount(GenericNative.Definition(row))];
+			for (int i = 0; i != arguments.Length; ++i)
+			{
+				void* argument = GenericNative.Argument(row, i);
+				if (argument == null) throw new NotSupportedException("A type argument of '" + FullName + "' has no Type object in a compiled program.");
+				arguments[i] = RuntimeType.FromHandle(argument);
+			}
+			return arguments;
+		}
+
+		/// <summary>The type arguments of an instantiation of a generic type; none for every other type.</summary>
+		public Type[] GenericTypeArguments => IsConstructedGenericType ? GetGenericArguments() : EmptyTypes;
+
+		/// <summary>
+		/// The instantiation of this generic type with the given type arguments.
+		/// Deviation from .NET: a compiled program only contains the instantiations it uses somewhere, so only
+		/// those are found; for any other this throws NotSupportedException. Naming the instantiation anywhere
+		/// in the program (a typeof is enough) makes it part of the program.
+		/// </summary>
+		public Type MakeGenericType(params Type[] typeArguments)
+		{
+			if (typeArguments == null) throw new ArgumentNullException("typeArguments");
+			if (!IsGenericTypeDefinition) throw new InvalidOperationException(FullName + " is not a GenericTypeDefinition. MakeGenericType may only be called on a type for which Type.IsGenericTypeDefinition is true.");
+			if (typeArguments.Length != GenericNative.ParameterCount(_handle)) throw new ArgumentException("The number of generic arguments provided doesn't equal the arity of the generic type definition.", "typeArguments");
+
+			void** handles = stackalloc void*[typeArguments.Length];
+			for (int i = 0; i != typeArguments.Length; ++i)
+			{
+				Type argument = typeArguments[i];
+				if (argument is null) throw new ArgumentNullException("typeArguments");
+				handles[i] = argument._handle;
+			}
+
+			void* made = GenericNative.Make(_handle, handles);
+			if (made != null) return RuntimeType.FromHandle(made);
+
+			string name = FullName + "[";
+			for (int i = 0; i != typeArguments.Length; ++i) name += (i != 0 ? "," : "") + typeArguments[i].FullName;
+			throw new NotSupportedException("'" + name + "]' is not part of the compiled program: only the instantiations of a generic type that the program uses exist.");
+		}
 
 		/// <summary>bool, char, the integers of fixed and native size, float or double.</summary>
 		public bool IsPrimitive => (ReflectionNative.TypeFlags(_handle) & ReflectionNative.FlagPrimitive) != 0;
@@ -160,7 +250,7 @@ namespace System
 		public bool IsByRef => false;
 		public bool IsPointer => false;
 		public bool IsGenericParameter => false;
-		public bool ContainsGenericParameters => false;
+		public bool ContainsGenericParameters => IsGenericTypeDefinition;
 
 		public override MemberTypes MemberType => MemberTypes.TypeInfo;
 
