@@ -7,6 +7,15 @@
  */
 #include "il2x_environment.h"
 
+il2x_bool il2x_thread_emulation(void)
+{
+#if defined(IL2X_THREAD_EMULATION)
+	return 1;
+#else
+	return 0;
+#endif
+}
+
 #if defined(_WIN32)
 
 /* Declared here instead of including <windows.h>, see il2x_time.c. */

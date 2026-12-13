@@ -99,6 +99,10 @@ namespace IL2X.Runtime
 		[NativeExtern(NativeTarget.C, "il2x_environment_processor_count", Header = "il2x_environment.h")]
 		internal static extern int EnvironmentProcessorCount();
 
+		/// <summary>True when the program uses asm.js logical-thread emulation.</summary>
+		[NativeExtern(NativeTarget.C, "il2x_thread_emulation", Header = "il2x_environment.h")]
+		internal static extern bool ThreadEmulation();
+
 		// ---- threads ----
 
 		/// <summary>The Thread object of the running thread, or null when none was set yet (the main thread).</summary>

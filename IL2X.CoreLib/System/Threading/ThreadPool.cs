@@ -51,7 +51,17 @@ namespace System.Threading
 		{
 			get
 			{
-				if (s_maxThreads == 0) s_maxThreads = Environment.ProcessorCount;
+				if (s_maxThreads == 0)
+				{
+					int n = Environment.ProcessorCount;
+					/*
+					 * Asm.js emulation is one OS thread with many logical workers; ProcessorCount is often 1.
+					 * Blocked pool threads do not inject more workers, so a floor keeps WaitAny/async work
+					 * from stalling when several tasks block at once.
+					 */
+					if (IL2X.Runtime.RuntimeNative.ThreadEmulation() && n < 64) n = 64;
+					s_maxThreads = n;
+				}
 				return s_maxThreads;
 			}
 		}
