@@ -215,6 +215,8 @@ il2x_i32 il2x_thread_start(il2x_object* thread, il2x_fnptr run, il2x_i32 stackSi
 	il2x_emulation_set_bootstrap(0);
 	il2x_thread_set_object(thread);
 	worker->thread_object = thread;
+	worker->background_flag = background;
+	worker->is_background = *background ? 1 : 0;
 	worker->alive = 1;
 	il2x_emulation_enqueue(worker);
 	il2x_emulation_switch(starter);
@@ -223,9 +225,15 @@ il2x_i32 il2x_thread_start(il2x_object* thread, il2x_fnptr run, il2x_i32 stackSi
 
 void il2x_thread_finish(il2x_bool* finished, il2x_bool* background)
 {
+	il2x_resumable_thread* self = il2x_resumable_current();
 	il2x_mutex_lock(&il2x_thread_mutex);
 	*finished = 1;
 	if (!*background) --il2x_thread_foreground_count;
+	if (self != 0)
+	{
+		self->is_background = 1; /* finished threads do not keep the process */
+		self->background_flag = 0;
+	}
 	il2x_condition_notify_all(&il2x_thread_changed);
 	il2x_mutex_unlock(&il2x_thread_mutex);
 	il2x_emulation_wake_join(finished);
@@ -274,14 +282,49 @@ void il2x_thread_set_background(il2x_bool* background, il2x_bool* started, il2x_
 		}
 	}
 	il2x_mutex_unlock(&il2x_thread_mutex);
+	/*
+	 * Update the logical thread that owns this Thread._background field — not the caller.
+	 * IsBackground is often set from main / a pool starter before or after Start.
+	 */
+	if (*started && !*finished)
+		il2x_emulation_set_thread_background(background, value ? 1 : 0);
 }
 
 void il2x_thread_shutdown(void)
 {
-	while (il2x_thread_foreground_count > 0)
+	/*
+	 * Wait until no alive worker logical thread is still foreground. Main is excluded
+	 * (same as native il2x_thread_foreground_count). Prefer per-thread / managed
+	 * IsBackground over the counter alone: a missed Finish would leave the counter
+	 * high while only background Sleep loops remain.
+	 *
+	 * scheduler_run returns once only background work remains (see resumable.c), so a
+	 * permanent background Sleep loop cannot pin us here forever.
+	 */
+	while (il2x_emulation_any_foreground_alive() || il2x_thread_foreground_count > 0)
 	{
+		/*
+		 * Counter and per-thread flags can disagree briefly. Either side saying
+		 * "no foreground keepers" is enough to stop waiting: a permanent
+		 * background Sleep must not pin process exit when the counter is already 0
+		 * (Threading's infinite Sleep(10) after Main), and a missed Finish that
+		 * left the counter high is cleared when every alive worker is background.
+		 */
+		if (!il2x_emulation_any_foreground_alive())
+		{
+			il2x_thread_foreground_count = 0;
+			break;
+		}
+		if (il2x_thread_foreground_count <= 0)
+			break;
 		il2x_emulation_scheduler_run();
-		if (il2x_thread_foreground_count <= 0) break;
+		if (!il2x_emulation_any_foreground_alive())
+		{
+			il2x_thread_foreground_count = 0;
+			break;
+		}
+		if (il2x_thread_foreground_count <= 0)
+			break;
 		if (il2x_emulation_any_timer_waiters())
 		{
 			il2x_emulation_idle_until_deadline();
@@ -290,7 +333,6 @@ void il2x_thread_shutdown(void)
 		}
 		if (!il2x_emulation_any_ready())
 		{
-			/* Foreground threads remain but nothing can run (needs sleep/sync). */
 			fputs("IL2X: deadlock waiting for foreground threads\n", stderr);
 			exit(1);
 		}
