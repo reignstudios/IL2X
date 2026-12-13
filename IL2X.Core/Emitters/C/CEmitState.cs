@@ -272,6 +272,31 @@ internal sealed class CEmitState
 
 	private bool? describesMethods;
 
+	/// <summary>
+	/// Code of the program reads the table of described methods (il2x_method.h) although nothing is in it: a
+	/// question about a method that cannot be answered before the program runs. The table has to be there.
+	/// </summary>
+	public bool ReadsMethodTable => readsMethodTable ??= CallsNativeOf(Types.MethodTableLookup);
+
+	private bool? readsMethodTable;
+
+	/// <summary>Like <see cref="ReadsMethodTable"/>, for the table of the members of the reflectable types (il2x_member.h).</summary>
+	public bool ReadsMemberTable => readsMemberTable ??= CallsNativeOf(Types.MemberTableLookup);
+
+	private bool? readsMemberTable;
+
+	/// <summary>Whether the program calls a native function of the class a table lookup is declared in.</summary>
+	private bool CallsNativeOf(ResolvedMethod? lookup)
+	{
+		if (lookup == null) return false;
+		var native = lookup.DeclaringType;
+		foreach (var method in Program.Methods)
+		{
+			if (method.DeclaringType == native && !method.HasILBody) return true;
+		}
+		return false;
+	}
+
 	/// <summary>The program asks types it only knows at run time for their members, so it carries the table of the members of its reflectable types.</summary>
 	public bool ReflectsMembers => reflectsMembers ??= Types.MemberTableLookup is { } lookup && Program.Methods.Contains(lookup);
 

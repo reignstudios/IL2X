@@ -272,8 +272,8 @@ public sealed class CEmitter : IEmitter
 
 		GenerateGenerics();
 		if (state.UsesAssemblies) GenerateAssemblies();
-		if (state.DescribesMethods || state.ReflectsMethods) GenerateMethods();
-		if (state.ReflectsMembers) GenerateMembers();
+		if (state.DescribesMethods || state.ReflectsMethods || state.ReadsMethodTable) GenerateMethods();
+		if (state.ReflectsMembers || state.ReadsMemberTable) GenerateMembers();
 		units.Add(GenerateMain());
 		if (state.ResumableEmit) units.Add(GenerateResumableMeta());
 

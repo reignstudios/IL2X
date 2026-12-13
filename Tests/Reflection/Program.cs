@@ -179,7 +179,25 @@ internal static class Program
 		Fields();
 		Attributes();
 		DelegatesByType();
+		MissingMembers();
 		return 7;
+	}
+
+	// Questions about members with the same answer whether a type keeps its members or not: there is none.
+	private static void MissingMembers()
+	{
+		Console.WriteLine("-- members that are not there --");
+		var found = new List<MethodBase>();
+		foreach (object value in new object[] { new Widget(), new Point(), DayOfWeek.Friday })
+		{
+			Type type = value.GetType();
+			MethodInfo? method = type.GetMethod("NoSuchMethod", BindingFlags.Public | BindingFlags.Static);
+			if (method != null) found.Add(method);
+			Console.WriteLine(type.Name + ": " + (type.GetMethod("NoSuchMethod") == null) + " " + (type.GetMethod("NoSuchMethod", BindingFlags.NonPublic | BindingFlags.Instance) == null)
+				+ " " + (type.GetMethod("NoSuchMethod", new[] { typeof(int) }) == null) + " " + (type.GetProperty("NoSuchProperty") == null) + " " + (type.GetField("NoSuchField") == null)
+				+ " " + (type.GetConstructor(new[] { typeof(Guid), typeof(Guid) }) == null) + " " + type.GetMember("NoSuchMember").Length);
+		}
+		Console.WriteLine("found: " + found.Count);
 	}
 
 	private static string Describe(Type type)

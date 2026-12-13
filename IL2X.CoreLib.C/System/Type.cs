@@ -577,6 +577,7 @@ namespace System
 		public MethodInfo? GetMethod(string name, BindingFlags bindingAttr)
 		{
 			if (name == null) throw new ArgumentNullException("name");
+			if (!MemberNative.AnyReflectable()) return null;
 			var found = FindMethods(bindingAttr, name, null, false);
 			if (found == null) return null;
 
