@@ -64,23 +64,43 @@ il2x_bool il2x_random_bytes(il2x_u8* buffer, il2x_i32 count)
 
 #elif defined(__EMSCRIPTEN__) && !defined(IL2X_NO_RANDOM)
 
-#include <unistd.h>
+#include <stddef.h>
 
 /*
- * Node under Windows has no /dev/urandom even with NODERAWFS. Upstream Emscripten maps getentropy to
- * Node crypto / Web Crypto. Fastcomp 1.40 (asm.js) has no getentropy, so the asm.js link supplies
- * il2x_em_getentropy via --js-library (HostedToolchain).
+ * Node under Windows has no /dev/urandom even with NODERAWFS. Emscripten has getentropy from 2.0.5 on
+ * and maps it to Node crypto / Web Crypto. Fastcomp 1.40 (asm.js) has no getentropy, so the asm.js link
+ * supplies il2x_em_getentropy via --js-library (HostedToolchain).
+ *
+ * The version of Emscripten comes from <emscripten/version.h> where that header exists (3.1.4 and later,
+ * and the only source from 3.1.23 on) and from the command line of emcc before that (fastcomp included).
+ * The header names the numbers in upper case; the lower case names are the older ones. A version that
+ * has neither is older than 1.39.14.
  */
 #if !defined(IL2X_EMSCRIPTEN_HAS_GETENTROPY)
-#if defined(__EMSCRIPTEN_major__) && (__EMSCRIPTEN_major__ > 1 || (__EMSCRIPTEN_major__ == 1 && defined(__EMSCRIPTEN_minor__) && __EMSCRIPTEN_minor__ >= 50))
+#if defined(__has_include)
+#if __has_include(<emscripten/version.h>)
+#include <emscripten/version.h>
+#endif
+#endif
+#if defined(__EMSCRIPTEN_MAJOR__)
+#define IL2X_EMSCRIPTEN_VERSION (__EMSCRIPTEN_MAJOR__ * 10000 + __EMSCRIPTEN_MINOR__ * 100 + __EMSCRIPTEN_TINY__)
+#elif defined(__EMSCRIPTEN_major__)
+#define IL2X_EMSCRIPTEN_VERSION (__EMSCRIPTEN_major__ * 10000 + __EMSCRIPTEN_minor__ * 100 + __EMSCRIPTEN_tiny__)
+#else
+#define IL2X_EMSCRIPTEN_VERSION 0
+#endif
+#if IL2X_EMSCRIPTEN_VERSION >= 20005
 #define IL2X_EMSCRIPTEN_HAS_GETENTROPY 1
 #else
 #define IL2X_EMSCRIPTEN_HAS_GETENTROPY 0
 #endif
 #endif
 
-#if !IL2X_EMSCRIPTEN_HAS_GETENTROPY
-/* Implemented in the Emscripten JS library when linking asm.js (and any EMSDK without getentropy). */
+#if IL2X_EMSCRIPTEN_HAS_GETENTROPY
+/* Declared here: <unistd.h> hides it from strict ISO C (-std=c89). */
+int getentropy(void* buffer, size_t length);
+#else
+/* Implemented in the JS library the asm.js link adds (HostedToolchain). */
 int il2x_em_getentropy(void* buffer, unsigned long count);
 #endif
 
