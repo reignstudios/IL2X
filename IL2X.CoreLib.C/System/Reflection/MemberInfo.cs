@@ -83,10 +83,57 @@ namespace System.Reflection
 		protected PropertyInfo() { }
 	}
 
-	/// <summary>Deviation from .NET: constructors are not described; see <see cref="PropertyInfo"/>.</summary>
+	/// <summary>
+	/// Deviation from .NET: constructors of instances are not described; see <see cref="PropertyInfo"/>. The
+	/// one constructor a program can have a description of is the static constructor of a type it lists
+	/// (<see cref="Type.TypeInitializer"/>).
+	/// </summary>
 	public abstract class ConstructorInfo : MethodBase
 	{
+		public static readonly string ConstructorName = ".ctor";
+		public static readonly string TypeConstructorName = ".cctor";
+
 		protected ConstructorInfo() { }
+
+		/// <summary>Creates an instance with the constructor. A static constructor cannot be called like this, as in .NET.</summary>
+		public abstract object Invoke(object?[]? parameters);
+	}
+
+	/// <summary>The static constructor of a type.</summary>
+	internal sealed unsafe class RuntimeTypeInitializerInfo : ConstructorInfo
+	{
+		private readonly Type _type;
+
+		internal RuntimeTypeInitializerInfo(Type type)
+		{
+			_type = type;
+		}
+
+		public override string Name => TypeConstructorName;
+		public override Type? DeclaringType => _type;
+		public override bool IsStatic => true;
+		public override bool IsPublic => false;
+
+		public override ParameterInfo[] GetParameters() => new ParameterInfo[0];
+
+		public override object[] GetCustomAttributes(bool inherit) => new object[0];
+
+		/// <summary>Like in .NET, this does not call the constructor as a method: it runs once, here or where the program first uses the type.</summary>
+		public override object? Invoke(object? obj, object?[]? parameters)
+		{
+			if (parameters != null && parameters.Length != 0) throw new TargetParameterCountException();
+
+			// what the constructor throws is not wrapped in a TargetInvocationException, as in .NET
+			delegate*<void> initializer = IL2X.Runtime.ReflectionNative.TypeInitializer(_type._handle);
+			if (initializer != null) initializer();
+			return null;
+		}
+
+		public override object Invoke(object?[]? parameters) => throw new MemberAccessException("Type initializer was not callable.");
+
+		public override bool Equals(object? obj) => obj is RuntimeTypeInitializerInfo other && ReferenceEquals(other._type, _type);
+		public override int GetHashCode() => _type.GetHashCode();
+		public override string ToString() => "Void .cctor()";
 	}
 
 	/// <summary>Selects members by rules of its own. Never used by IL2X; it exists for the signatures that name it.</summary>

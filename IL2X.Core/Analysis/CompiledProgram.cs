@@ -61,6 +61,13 @@ public sealed class CompiledProgram
 	/// </summary>
 	public IReadOnlyList<ResolvedMethod> GenericVirtualCalls { get; }
 
+	/// <summary>
+	/// The types of the assemblies whose types the program lists (Assembly.GetTypes), in the order of the
+	/// metadata of each assembly. Assemblies the program does not list are not in here.
+	/// </summary>
+	public IReadOnlyDictionary<Mono.Cecil.AssemblyDefinition, IReadOnlyList<ResolvedType>> ListedTypes { get; init; }
+		= new Dictionary<Mono.Cecil.AssemblyDefinition, IReadOnlyList<ResolvedType>>();
+
 	public OptimizationDescription Optimization { get; }
 
 	/// <summary>Reachable methods declared by a type.</summary>

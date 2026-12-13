@@ -80,7 +80,8 @@ typedef struct il2x_field
 /*
  * What reflection (System.Type, System.Enum) needs to know about a type beyond its runtime description.
  * Only emitted for programs that create System.Type objects, and only for value types, types with a GUID,
- * delegate types with a factory and, in programs that list fields, types with fields.
+ * delegate types with a factory, in programs that list fields, types with fields, and types whose static
+ * constructor the program can run by reflection.
  */
 typedef struct il2x_type_info
 {
@@ -94,6 +95,7 @@ typedef struct il2x_type_info
 	il2x_fnptr delegateFactory;            /* delegate types: 'D* (void* function)', a delegate that calls a native function; 0 when there is none */
 	il2x_u32 fieldCount;                   /* the fields the type declares, in declaration order; only in programs that list fields */
 	const il2x_field* fields;
+	il2x_fnptr initializer;                /* 'void (void)': runs the static constructor if it has not run yet; 0 when there is none */
 } il2x_type_info;
 
 /* Runtime description of a managed type. Instances are constant data emitted by the compiler. */

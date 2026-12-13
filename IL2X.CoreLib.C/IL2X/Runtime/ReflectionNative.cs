@@ -54,6 +54,14 @@ namespace IL2X.Runtime
 		[NativeExtern(NativeTarget.C, "il2x_type_delegate_factory", Header = "il2x_reflection.h")]
 		internal static extern void* DelegateFactory(void* type);
 
+		/// <summary>
+		/// The generated function that runs the static constructor of the type if it has not run yet, or null.
+		/// A program that calls this keeps the static constructors of the types it lists (Assembly.GetTypes),
+		/// and those are the types that have such a function (the compiler looks for calls of this method).
+		/// </summary>
+		[NativeExtern(NativeTarget.C, "il2x_type_initializer", Header = "il2x_reflection.h")]
+		internal static extern delegate*<void> TypeInitializer(void* type);
+
 		// ---- fields ----
 		internal const uint FieldPublic = 0x1;
 		internal const uint FieldPrivate = 0x2;

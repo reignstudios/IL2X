@@ -36,7 +36,11 @@ namespace System
 		[RuntimeIntrinsic(RuntimeIntrinsics.TypeNotEquals)]
 		public static bool operator !=(Type? left, Type? right) => !ReferenceEquals(left, right);
 
-		public RuntimeTypeHandle TypeHandle => new RuntimeTypeHandle(new IntPtr(_handle));
+		public RuntimeTypeHandle TypeHandle
+		{
+			[RuntimeIntrinsic(RuntimeIntrinsics.TypeGetTypeHandle)]
+			get => new RuntimeTypeHandle(new IntPtr(_handle));
+		}
 
 		/// <summary>The name with namespace, enclosing types and generic arguments; empty when type names are stripped from the build.</summary>
 		public string FullName => String.CreateFromUtf8(ReflectionNative.TypeName(_handle));
@@ -143,7 +147,11 @@ namespace System
 		}
 
 		/// <summary>The assembly that defined the type; for an array, the assembly of its elements.</summary>
-		public Assembly Assembly => RuntimeAssembly.Get(AssemblyNative.OfType(_handle));
+		public Assembly Assembly
+		{
+			[RuntimeIntrinsic(RuntimeIntrinsics.TypeGetAssembly)]
+			get => RuntimeAssembly.Get(AssemblyNative.OfType(_handle));
+		}
 
 		public override Module Module => Assembly.ManifestModule;
 
@@ -170,8 +178,33 @@ namespace System
 		/// <summary>Deviation from .NET: properties are not described, so none is found. See <see cref="PropertyInfo"/>.</summary>
 		public PropertyInfo? GetProperty(string name, BindingFlags bindingAttr, Binder? binder, Type? returnType, Type[] types, ParameterModifier[]? modifiers) => null;
 
-		/// <summary>Deviation from .NET: constructors are not described, so none is found. See <see cref="ConstructorInfo"/>.</summary>
+		/// <summary>Deviation from .NET: constructors of instances are not described, so none is found. See <see cref="ConstructorInfo"/>.</summary>
 		public ConstructorInfo? GetConstructor(BindingFlags bindingAttr, Binder? binder, Type[] types, ParameterModifier[]? modifiers) => null;
+
+		/// <summary>
+		/// The static constructor of the type, or null when it has none.
+		/// Deviation from .NET: only the types the program lists have theirs (see <see cref="Assembly.GetTypes"/>);
+		/// for every other type this is null. Invoking it runs the static constructor if it has not run yet.
+		/// </summary>
+		public ConstructorInfo? TypeInitializer => ReflectionNative.TypeInitializer(_handle) != null ? new RuntimeTypeInitializerInfo(this) : null;
+
+		/// <summary>The public constructors. Deviation from .NET: constructors of instances are not described, so there are none.</summary>
+		public ConstructorInfo[] GetConstructors() => new ConstructorInfo[0];
+
+		/// <summary>
+		/// The constructors a search with these flags finds.
+		/// Deviation from .NET: constructors of instances are not described. What can be found is the static
+		/// constructor, with Static and NonPublic, of a type that has one: see <see cref="TypeInitializer"/>.
+		/// </summary>
+		public ConstructorInfo[] GetConstructors(BindingFlags bindingAttr)
+		{
+			if ((bindingAttr & (BindingFlags.Static | BindingFlags.NonPublic)) == (BindingFlags.Static | BindingFlags.NonPublic))
+			{
+				ConstructorInfo? initializer = TypeInitializer;
+				if (initializer != null) return new ConstructorInfo[] { initializer };
+			}
+			return new ConstructorInfo[0];
+		}
 
 		// ---- fields ----
 

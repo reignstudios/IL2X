@@ -60,6 +60,12 @@ public sealed class CEmitter : IEmitter
 					&& method.DeclaringType.FullName == "System.Threading.Thread")
 					method.NeedsManagedEntryStub = true;
 			}
+
+			foreach (var type in context.Program.UsedTypes)
+			{
+				if (type.TypeInitializerRunner is { } runner && state.UsesResumableAbi(runner))
+					runner.NeedsManagedEntryStub = true;
+			}
 		}
 
 		var result = new EmitResult { TargetName = target.TargetName, Simd = context.Simd, OutputDirectory = context.OutputDirectory };
@@ -291,6 +297,10 @@ public sealed class CEmitter : IEmitter
 		var declarations = new StringBuilder();
 		var usedFiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 		int resourceId = 0;
+		var names = state.Names;
+		var unit = new CUnit(AssembliesUnitName);
+		unit.NativeHeaders.Add(CRuntimeFiles.AssemblyHeader);
+		names.Uses = unit.CodeDependencies;
 
 		for (int i = 0; i != assemblies.Count; ++i)
 		{
@@ -344,10 +354,32 @@ public sealed class CEmitter : IEmitter
 				tables.Append("};\n\n");
 			}
 
+			// the types of the assembly, for programs that list them (Assembly.GetTypes)
+			string typeTable = "0";
+			int typeCount = 0;
+			if (state.Program.ListedTypes.TryGetValue(assembly, out var listed))
+			{
+				var described = listed.Where(type => type.RequiresRuntimeType).ToList();
+				typeCount = described.Count;
+				if (typeCount != 0)
+				{
+					typeTable = "il2x_assembly_" + i.ToString(invariant) + "_types";
+					tables.Append("/* ").Append(CTypeEmitter.Comment(assembly.Name.Name)).Append(" */\n");
+					tables.Append("static const il2x_type* const ").Append(typeTable).Append("[] =\n{\n");
+					for (int t = 0; t != typeCount; ++t)
+					{
+						tables.Append("\t&").Append(names.TypeInfo(described[t])).Append(t + 1 != typeCount ? ",\n" : "\n");
+					}
+					tables.Append("};\n\n");
+				}
+			}
+
 			rows.Append("\t{ ").Append(CEmitState.StringLiteral(assembly.Name.Name)).Append(", ").Append(CEmitState.StringLiteral(assembly.Name.FullName)).Append(", ")
 				.Append(CEmitState.StringLiteral(assembly.MainModule.Name)).Append(", ").Append(resources.Count.ToString(invariant))
-				.Append(", ").Append(resourceTable).Append(i + 1 != assemblies.Count ? " },\n" : " }\n");
+				.Append(", ").Append(resourceTable).Append(", ").Append(typeCount.ToString(invariant)).Append(", ").Append(typeTable)
+				.Append(i + 1 != assemblies.Count ? " },\n" : " }\n");
 		}
+		names.Uses = null;
 
 		int entryIndex = 0;
 		var entryAssembly = state.Program.EntryPoint.DeclaringType.Definition?.Module?.Assembly;
@@ -356,8 +388,6 @@ public sealed class CEmitter : IEmitter
 			if (assemblies[i] == entryAssembly) entryIndex = i;
 		}
 
-		var unit = new CUnit(AssembliesUnitName);
-		unit.NativeHeaders.Add(CRuntimeFiles.AssemblyHeader);
 		var output = new StringBuilder();
 		if (declarations.Length != 0) output.Append(declarations).Append('\n');
 		output.Append(tables);

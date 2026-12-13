@@ -243,6 +243,41 @@ public sealed partial class TypeSystemContext
 	/// <summary>Generates the code behind the descriptions of methods.</summary>
 	internal MethodDescriptionGenerator MethodDescriptions => methodDescriptions ??= new MethodDescriptionGenerator(this);
 
+	private TypeListingGenerator? typeListing;
+
+	/// <summary>Generates the code behind Assembly.GetTypes and the static constructors reflection can run.</summary>
+	internal TypeListingGenerator TypeListing => typeListing ??= new TypeListingGenerator(this);
+
+	private ResolvedMethod? allTypesLister;
+	private bool allTypesListerSearched;
+
+	/// <summary>
+	/// System.Reflection.RuntimeAssembly.GetTypes(): what a call of Assembly.GetTypes reaches when the compiler
+	/// does not know which assembly it is called on. A program that contains it keeps the types of every
+	/// assembly. Null when the core library has no such method.
+	/// </summary>
+	public ResolvedMethod? AllTypesLister
+	{
+		get
+		{
+			if (!allTypesListerSearched)
+			{
+				allTypesListerSearched = true;
+				if (CoreLibModule.GetType("System.Reflection", "RuntimeAssembly") != null) allTypesLister = GetCoreType("System.Reflection", "RuntimeAssembly").FindMethod("GetTypes", []);
+			}
+			return allTypesLister;
+		}
+	}
+
+	private ResolvedMethod? typeInitializerLookup;
+
+	/// <summary>
+	/// IL2X.Runtime.ReflectionNative.TypeInitializer(void*): finds the function that runs the static constructor
+	/// of a type given as an object. A program that calls it keeps the static constructors of the types it
+	/// lists. Null when the core library has no such method.
+	/// </summary>
+	public ResolvedMethod? TypeInitializerLookup => typeInitializerLookup ??= GetCoreType("IL2X.Runtime", "ReflectionNative").FindMethod("TypeInitializer");
+
 	/// <summary>System.Nullable&lt;T&gt; for some T.</summary>
 	public static bool IsNullable(ResolvedType type) => type.GenericArguments.Count == 1 && type.Definition is { Name: "Nullable`1", Namespace: "System" };
 

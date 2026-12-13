@@ -10,7 +10,8 @@ namespace System.Reflection
 	/// Deviations from .NET: a compiled program is one executable; its assemblies are not files and cannot be
 	/// loaded, listed or inspected. What is left of an assembly is its name and its manifest resources:
 	/// - <see cref="Location"/> is empty, like for an assembly that was loaded from memory in .NET.
-	/// - There is no way to list the types of an assembly, to load an assembly or to read its attributes.
+	/// - There is no way to load an assembly or to read its attributes.
+	/// - <see cref="GetTypes"/> lists the types of an assembly, which keeps all of them in the program: see there.
 	/// - Manifest resources are only part of a program that reads resources. Small ones are part of the
 	///   executable; large ones are files the compiler writes into the directory "NAME.resources" next to the
 	///   executable (NAME is the name of the program), which has to be shipped with it. The limit is an option
@@ -51,6 +52,23 @@ namespace System.Reflection
 			string? prefix = type.Namespace;
 			return GetManifestResourceStream(string.IsNullOrEmpty(prefix) ? name : prefix + "." + name);
 		}
+
+		/// <summary>
+		/// The types the assembly defines, in the order of its metadata, nested types included.
+		///
+		/// A compiled program only contains the types it uses, so a call of this method changes what the
+		/// program is made of: every type of the assembly gets a runtime description, also the ones nothing
+		/// else uses. When the assembly is one the compiler knows where the method is called
+		/// (Assembly.GetExecutingAssembly() or typeof(X).Assembly, used directly or kept in a local that is set
+		/// once), only that assembly is kept like this; a call on any other assembly object keeps the types of
+		/// every assembly of the program. Programs that never call the method carry none of it.
+		///
+		/// Deviations from .NET: generic type definitions (List&lt;&gt;) are not listed, because types without
+		/// type arguments do not exist in a compiled program. What a listed type tells is what every
+		/// <see cref="Type"/> tells; its static constructor can be run through <see cref="Type.TypeInitializer"/>.
+		/// </summary>
+		[RuntimeIntrinsic(RuntimeIntrinsics.AssemblyGetTypes)]
+		public abstract Type[] GetTypes();
 
 		/// <summary>The assembly of the method that calls this; known to the compiler, nothing is looked up at run time.</summary>
 		[RuntimeIntrinsic(RuntimeIntrinsics.AssemblyGetExecutingAssembly)]
@@ -101,6 +119,27 @@ namespace System.Reflection
 		public override AssemblyName GetName() => new AssemblyName(FullName);
 
 		public override Module ManifestModule => _module ??= new RuntimeModule(this, String.CreateFromUtf8(AssemblyNative.ModuleName(_index)));
+
+		/// <summary>
+		/// Reached when the assembly is not known where GetTypes is called: a program that contains this method
+		/// keeps the types of every assembly, so a call of it has to stay one.
+		/// </summary>
+		[System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+		public override Type[] GetTypes() => ListTypes();
+
+		/// <summary>
+		/// What GetTypes returns. The compiler calls this instead of GetTypes when it knows which assembly it
+		/// is, and keeps the types of that assembly only; the name is relied on by the compiler.
+		/// </summary>
+		internal static Type[] ListTypes(Assembly assembly) => ((RuntimeAssembly)assembly).ListTypes();
+
+		private Type[] ListTypes()
+		{
+			int count = AssemblyNative.TypeCount(_index);
+			Type[] types = new Type[count];
+			for (int i = 0; i != count; ++i) types[i] = RuntimeType.FromHandle(AssemblyNative.TypeAt(_index, i));
+			return types;
+		}
 
 		public override string[] GetManifestResourceNames()
 		{

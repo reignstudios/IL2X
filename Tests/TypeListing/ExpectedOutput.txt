@@ -1,0 +1,49 @@
+-- types --
+Shapes.Registry: abstract class, base Object
+Shapes.Shape: abstract class, base Object
+Shapes.Circle: class, base Shape
+Shapes.Square: class, base Shape
+Shapes.Blob: class, base Shape
+Shapes.Polygon: abstract class, base Shape
+Shapes.Triangle: class, base Polygon
+Shapes.IPainter: interface, base none
+Shapes.Point: struct, base ValueType
+Shapes.Color: enum, base Enum
+Shapes.Helpers: abstract class, base Object
+Shapes.Triangle+Corner: struct, base ValueType
+Shapes.Triangle+Kind: enum, base Enum
+13 types
+Program listed: True, Registry listed: True
+same length: True, own array: True, same objects: True
+-- static constructors --
+Circle: .cctor, static True, public False, declared by Circle, parameters 0
+  returned null
+Square: .cctor, static True, public False, declared by Square, parameters 0
+  (counting the sides of a square)
+  returned null
+Blob: no static constructor
+Triangle: .cctor, static True, public False, declared by Triangle, parameters 0
+  returned null
+circle -> a circle
+square -> a square with 4 sides
+polygon -> a triangle
+triangle -> a triangle
+entries added by the second round: 0
+Static | Public: 0
+Static: 0
+-- type initializers --
+Blob: none
+Point: none
+Polygon: .cctor, entries added: 0
+a static constructor creates no object: MemberAccessException
+-- RunClassConstructor --
+runs before: 1
+runs after: 1
+before Lazy
+  (Lazy is initialized)
+after Lazy
+made
+Helpers: nothing to run, 42
+-- the same assembly --
+typeof(X).Assembly: True
+same assembly object: True

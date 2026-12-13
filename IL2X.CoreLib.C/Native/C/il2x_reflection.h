@@ -33,6 +33,12 @@ const char* il2x_type_guid(const il2x_type* type);          /* 0 when the type h
 void* il2x_type_delegate_factory(const il2x_type* type);
 
 /*
+ * The function that runs the static constructor of the type if it has not run yet, or 0. Only the types
+ * the program lists (System.Reflection.Assembly.GetTypes) have one, and only in programs that ask for it.
+ */
+il2x_fnptr il2x_type_initializer(const il2x_type* type);
+
+/*
  * The fields a type declares (not the inherited ones), in declaration order. Only programs that call
  * il2x_type_field_count have them; the compiler looks for calls of that function.
  */

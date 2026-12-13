@@ -373,6 +373,13 @@ public sealed class ResolvedType
 	/// </summary>
 	public ResolvedMethod? NativeDelegateFactory { get; internal set; }
 
+	/// <summary>
+	/// The generated method 'static void Run()' that runs the static constructor of the type if it has not run
+	/// yet, which the runtime finds through the type object (Type.TypeInitializer). Null unless the program
+	/// lists the type (Assembly.GetTypes) and runs static constructors by reflection.
+	/// </summary>
+	public ResolvedMethod? TypeInitializerRunner { get; internal set; }
+
 	/// <summary>A runtime type description is needed (instances exist, or the type takes part in casts or dispatch).</summary>
 	public bool RequiresRuntimeType { get; internal set; }
 

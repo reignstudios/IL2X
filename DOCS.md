@@ -119,6 +119,18 @@ The conservative scan reads `[saved SP, stack end)` for each thread. The stack e
 
 A level includes the ones before it. With more than one permutation, each is written to a subdirectory named after it. `IsSupported` checks are compile-time constants per permutation.
 
+### Reflection and program size
+
+A published program contains only the types and methods it can reach; everything else of its assemblies is left out. Reflection that finds things at run time needs them to be there, so the calls below keep more. A program that makes none of these calls is emitted as before and pays nothing.
+
+| The program calls | What is kept for it | Cost |
+|-------------------|---------------------|------|
+| `Assembly.GetTypes()` on `Assembly.GetExecutingAssembly()` or `typeof(X).Assembly`, directly or through a local that is set once | A runtime description (name, base type, kind) of every type of **that assembly**, used or not, and a table of them | About 0.3 KB per type that was not already described |
+| `Assembly.GetTypes()` on any other assembly object | The same for **every assembly** of the program, the core library included | A console program with two types of its own grew from 168 KB to 413 KB (889 core library types; msvc, x64, release) |
+| `Type.GetConstructors(BindingFlags.Static \| BindingFlags.NonPublic)`, `Type.TypeInitializer`, or `RuntimeHelpers.RunClassConstructor` with a handle that is not `typeof(X).TypeHandle` | The static constructors of the listed types and all code they reach | The size of that code; for programs whose types register themselves this is most of the program |
+
+Listed types are the ones `Assembly.GetTypes()` returns, in metadata order, nested types included. Generic type definitions (`List<>`) are not listed. Methods, properties and instance constructors of a listed type are not kept by the listing; only its static constructor can be found and run.
+
 ---
 
 ## `test`

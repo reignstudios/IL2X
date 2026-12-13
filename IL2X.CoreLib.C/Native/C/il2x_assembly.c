@@ -60,3 +60,13 @@ const char* il2x_assembly_resource_file(il2x_i32 assembly, il2x_i32 index)
 {
 	return il2x_assemblies[assembly].resources[index].file;
 }
+
+il2x_i32 il2x_assembly_type_count(il2x_i32 assembly)
+{
+	return (il2x_i32)il2x_assemblies[assembly].typeCount;
+}
+
+const il2x_type* il2x_assembly_type(il2x_i32 assembly, il2x_i32 index)
+{
+	return il2x_assemblies[assembly].types[index];
+}

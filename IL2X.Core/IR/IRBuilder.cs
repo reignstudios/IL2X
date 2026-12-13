@@ -553,7 +553,16 @@ public sealed partial class IRBuilder
 	private IRVariable Local(object operand) => Local(((VariableDefinition)operand).Index);
 	private IRVariable Local(int ilIndex) => locals[ilIndex] ?? throw new CompilationException($"Local {ilIndex} is not declared");
 
-	private void LoadVariable(IRVariable variable) => Push(new IRVariableRef(variable));
+	private void LoadVariable(IRVariable variable)
+	{
+		Push(new IRVariableRef(variable));
+
+		// the copy of a local that holds a known assembly
+		if (knownAssemblies != null && knownAssemblies.TryGetValue(variable, out var assembly) && stack[^1] is IRVariableRef { Variable: { } copy })
+		{
+			knownAssemblies[copy] = assembly;
+		}
+	}
 
 	private void LoadVariableAddress(IRVariable variable)
 	{
@@ -561,7 +570,66 @@ public sealed partial class IRBuilder
 		Push(new IRVariableAddress(variable, types.GetByRefType(variable.Type)));
 	}
 
-	private void StoreVariable(IRVariable variable) => Emit(new IRAssign(variable, Pop()));
+	private void StoreVariable(IRVariable variable)
+	{
+		var value = Pop();
+		Emit(new IRAssign(variable, value));
+
+		if (knownAssemblies != null && value is IRVariableRef { Variable: { } source } && knownAssemblies.TryGetValue(source, out var assembly)
+			&& variable.Kind == IRVariableKind.Local && IsSetOnce(variable.Index))
+		{
+			knownAssemblies[variable] = assembly;
+		}
+	}
+
+	// ---- assemblies and type handles known while lowering ----
+	// 'Assembly.GetExecutingAssembly().GetTypes()' and 'typeof(X).Assembly.GetTypes()' list the types of one
+	// assembly, and only that assembly has to be kept whole for it. The assembly object is an ordinary value;
+	// what is remembered here is which temps and locals hold the object of an assembly that is known.
+
+	private Dictionary<IRVariable, AssemblyDefinition>? knownAssemblies;
+	private Dictionary<IRVariable, ResolvedType>? knownTypeHandles;
+	private bool[]? localsSetOnce;
+
+	/// <summary>The value that was just pushed is the object of the assembly that defined the type.</summary>
+	private void RememberAssembly(ResolvedType definedType)
+	{
+		// arrays and the like are not defined by an assembly; generated types are in none
+		var assembly = definedType.Definition?.Module?.Assembly;
+		if (assembly != null && stack[^1] is IRVariableRef { Variable: { } variable }) (knownAssemblies ??= [])[variable] = assembly;
+	}
+
+	/// <summary>Whether one instruction of the method stores to the local and none takes its address: it holds one value.</summary>
+	private bool IsSetOnce(int local)
+	{
+		if (localsSetOnce == null)
+		{
+			var stores = new int[locals.Length];
+			foreach (var instruction in body.Instructions)
+			{
+				int index = LocalIndex(instruction);
+				if (index < 0 || index >= stores.Length) continue;
+				switch (instruction.OpCode.Code)
+				{
+					case Code.Stloc_0:
+					case Code.Stloc_1:
+					case Code.Stloc_2:
+					case Code.Stloc_3:
+					case Code.Stloc:
+					case Code.Stloc_S:
+						++stores[index];
+						break;
+					case Code.Ldloca:
+					case Code.Ldloca_S:
+						stores[index] += 2;
+						break;
+				}
+			}
+			localsSetOnce = new bool[stores.Length];
+			for (int i = 0; i != stores.Length; ++i) localsSetOnce[i] = stores[i] == 1;
+		}
+		return local < localsSetOnce.Length && localsSetOnce[local];
+	}
 
 	// ---- instructions ----
 
@@ -1407,6 +1475,43 @@ public sealed partial class IRBuilder
 					?? throw new CompilationException("IL2X.CoreLib.C does not define System.Type.Assembly");
 				var self = new IRLoadToken(types.TypeClass, method.DeclaringType.FullName) { TokenType = method.DeclaringType };
 				Push(new IRCall(assemblyOfType, [self], IRCallKind.Direct));
+				RememberAssembly(method.DeclaringType);
+				return;
+			}
+			case RuntimeIntrinsics.TypeGetAssembly:
+			{
+				// typeof(X).Assembly: the call stays as it is, and which assembly it gives is known from here on
+				if (arguments[0] is not IRLoadToken { TokenType: { } assemblyOwner }) break;
+				Push(new IRCall(target, arguments, IRCallKind.Direct));
+				RememberAssembly(assemblyOwner);
+				return;
+			}
+			case RuntimeIntrinsics.AssemblyGetTypes:
+			{
+				// A known assembly: the generated method that lists its types, which keeps only those in the
+				// program. Any other assembly object: the method of the object, which keeps the types of all.
+				if (arguments[0] is not IRVariableRef { Variable: { } assemblyVariable } || knownAssemblies == null
+					|| !knownAssemblies.TryGetValue(assemblyVariable, out var listedAssembly)) break;
+				Push(new IRCall(types.TypeListing.GetLister(listedAssembly), [arguments[0]], IRCallKind.Direct));
+				return;
+			}
+			case RuntimeIntrinsics.TypeGetTypeHandle:
+			{
+				// typeof(X).TypeHandle: the call stays as it is, and which type the handle is of is known from here on
+				if (arguments[0] is not IRLoadToken { TokenType: { } handleOwner }) break;
+				Push(new IRCall(target, arguments, IRCallKind.Direct));
+				if (stack[^1] is IRVariableRef { Variable: { } handleVariable }) (knownTypeHandles ??= [])[handleVariable] = handleOwner;
+				return;
+			}
+			case RuntimeIntrinsics.RunClassConstructor:
+			{
+				// The handle of a typeof: the static constructor is triggered like a use of the type triggers it.
+				// Any other handle: the method has a body that looks the type up.
+				ResolvedType? initialized = null;
+				if (arguments[0] is IRLoadToken { TokenType: { } initializedToken }) initialized = initializedToken;
+				else if (arguments[0] is IRVariableRef { Variable: { } initializedVariable } && knownTypeHandles != null) knownTypeHandles.TryGetValue(initializedVariable, out initialized);
+				if (initialized == null) break;
+				if (initialized.StaticConstructor != null && !(method.IsStaticConstructor && method.DeclaringType == initialized)) Emit(new IREnsureStaticInit(initialized));
 				return;
 			}
 			case RuntimeIntrinsics.CustomAttributesOfType:

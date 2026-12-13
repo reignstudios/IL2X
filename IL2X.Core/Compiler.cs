@@ -240,7 +240,10 @@ public sealed class Compiler
 		analyzer.Run(roots);
 
 		return new CompiledProgram(input.Name.Name, types, entryPoint, createArguments, analyzer.UsedTypes, analyzer.ReachableMethods,
-			analyzer.GenericVirtualCalls, description.Optimization);
+			analyzer.GenericVirtualCalls, description.Optimization)
+		{
+			ListedTypes = analyzer.ListedTypes
+		};
 	}
 
 	private static string? FindCoreLib(CompilerDescription description, string inputDirectory)

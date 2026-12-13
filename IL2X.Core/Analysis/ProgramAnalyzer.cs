@@ -36,6 +36,11 @@ public sealed class ProgramAnalyzer
 	private readonly HashSet<ResolvedMethod> delegatedInterfaceMethods = [];
 	private bool describesMethods;
 
+	// the program lists the types of assemblies (Assembly.GetTypes): every type of those is described
+	private readonly Dictionary<Mono.Cecil.AssemblyDefinition, List<ResolvedType>> listedTypes = [];
+	private readonly List<ResolvedType> allListedTypes = [];
+	private bool runsTypeInitializers;
+
 	// the program lists the fields of types: the types of the fields of every described type are described too
 	private bool listsFields;
 	private int fieldTypeDepth;
@@ -59,6 +64,13 @@ public sealed class ProgramAnalyzer
 
 	/// <summary>The generic virtual methods (instantiations of the declarations named by call sites) that are called through a dispatcher.</summary>
 	public IReadOnlyList<ResolvedMethod> GenericVirtualCalls { get; private set; } = [];
+
+	/// <summary>
+	/// The types of the assemblies whose types the program lists (Assembly.GetTypes), in the order of the
+	/// metadata of each assembly. Empty for every other program.
+	/// </summary>
+	public IReadOnlyDictionary<Mono.Cecil.AssemblyDefinition, IReadOnlyList<ResolvedType>> ListedTypes { get; private set; }
+		= new Dictionary<Mono.Cecil.AssemblyDefinition, IReadOnlyList<ResolvedType>>();
 
 	public void Run(IEnumerable<ResolvedMethod> roots)
 	{
@@ -86,6 +98,7 @@ public sealed class ProgramAnalyzer
 				.ThenBy(method => method.FullName, StringComparer.Ordinal)
 		];
 		GenericVirtualCalls = [.. calledGenericVirtuals.OrderBy(method => method.FullName, StringComparer.Ordinal)];
+		ListedTypes = listedTypes.ToDictionary(pair => pair.Key, pair => (IReadOnlyList<ResolvedType>)pair.Value);
 	}
 
 	private void ResetFlags()
@@ -97,6 +110,7 @@ public sealed class ProgramAnalyzer
 			type.IsBoxed = false;
 			type.RequiresRuntimeType = false;
 			type.NativeDelegateFactory = null;
+			type.TypeInitializerRunner = null;
 			type.HasDerivedTypes = false;
 			foreach (var method in type.InstantiatedMethods)
 			{
@@ -322,6 +336,74 @@ public sealed class ProgramAnalyzer
 			describesMethods = true;
 			for (int i = 0; i < delegateTargets.Count; ++i) DescribeMethod(delegateTargets[i]);
 		}
+
+		// the program lists the types of an assembly, or of every assembly when it is not known which
+		if (types.TypeListing.ListedAssembly(method) is { } listed) ListTypes(listed);
+		if (method == types.AllTypesLister)
+		{
+			foreach (var assembly in types.Loader.Assemblies) ListTypes(assembly);
+		}
+
+		// the program runs static constructors by reflection
+		if (!runsTypeInitializers && method == types.TypeInitializerLookup)
+		{
+			runsTypeInitializers = true;
+			for (int i = 0; i < allListedTypes.Count; ++i) MarkTypeInitializer(allListedTypes[i]);
+		}
+	}
+
+	/// <summary>
+	/// Every type an assembly defines gets a runtime description, whether anything else in the program uses
+	/// it or not. Generic type definitions are left out: a type without type arguments does not exist here.
+	/// </summary>
+	private void ListTypes(Mono.Cecil.AssemblyDefinition assembly)
+	{
+		if (listedTypes.ContainsKey(assembly)) return;
+		var listed = new List<ResolvedType>();
+		listedTypes.Add(assembly, listed);
+
+		foreach (var module in assembly.Modules)
+		{
+			// the order of the metadata, which is the order .NET lists them in
+			foreach (var definition in module.GetTypes().OrderBy(definition => definition.MetadataToken.RID))
+			{
+				if (definition.HasGenericParameters || (definition.DeclaringType == null && definition.Name == "<Module>")) continue;
+
+				ResolvedType type;
+				try
+				{
+					type = types.ResolveType(definition, GenericContext.Empty);
+					if (type.Definition != definition || type.IsPointerLike) continue;
+					RequireRuntimeType(type);
+				}
+				catch (CompilationException)
+				{
+					// a type that cannot be resolved (its base type does not exist): it is not listed
+					continue;
+				}
+
+				listed.Add(type);
+				allListedTypes.Add(type);
+				if (runsTypeInitializers) MarkTypeInitializer(type);
+			}
+		}
+	}
+
+	/// <summary>Makes the code that runs the static constructor of a listed type part of the program, and with it the constructor.</summary>
+	private void MarkTypeInitializer(ResolvedType type)
+	{
+		ResolvedMethod runner;
+		try
+		{
+			if (type.StaticConstructor == null) return;
+			runner = types.TypeListing.GetInitializerRunner(type);
+		}
+		catch (CompilationException)
+		{
+			return;
+		}
+		type.TypeInitializerRunner = runner;
+		MarkMethod(runner);
 	}
 
 	/// <summary>A method whose address is taken, which is what a delegate is made of.</summary>

@@ -18,6 +18,20 @@ namespace System.Runtime.CompilerServices
 		[RuntimeIntrinsic(RuntimeIntrinsics.IsReferenceOrContainsReferences)]
 		public static extern bool IsReferenceOrContainsReferences<T>();
 
+		/// <summary>
+		/// Runs the static constructor of the type if it has not run yet.
+		/// Deviation from .NET: this works for a type that is named where the method is called
+		/// (typeof(X).TypeHandle) and for the types the program lists (Assembly.GetTypes). The static constructor
+		/// of any other type is only part of the program when the program uses the type, and runs then.
+		/// </summary>
+		[RuntimeIntrinsic(RuntimeIntrinsics.RunClassConstructor)]
+		public static unsafe void RunClassConstructor(RuntimeTypeHandle type)
+		{
+			if (type.Value == IntPtr.Zero) throw new ArgumentException("Handle is not initialized.", "type");
+			delegate*<void> initializer = IL2X.Runtime.ReflectionNative.TypeInitializer(type.Value.ToPointer());
+			if (initializer != null) initializer();
+		}
+
 		/// <summary>Deviation from .NET: strings are not laid out by the C# compiler's rules; use 'fixed' on the string instead.</summary>
 		public static int OffsetToStringData => throw new PlatformNotSupportedException();
 	}

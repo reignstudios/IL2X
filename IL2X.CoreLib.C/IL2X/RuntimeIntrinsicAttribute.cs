@@ -98,6 +98,32 @@ namespace IL2X
 		/// <summary><c>Assembly Assembly.GetExecutingAssembly()</c>: the assembly of the method that contains the call.</summary>
 		public const string AssemblyGetExecutingAssembly = "Assembly.GetExecutingAssembly";
 
+		/// <summary>
+		/// <c>Assembly Type.Assembly</c> (optional): the compiler remembers which assembly it is when the type is
+		/// a typeof, for <see cref="AssemblyGetTypes"/>. The body runs in every case.
+		/// </summary>
+		public const string TypeGetAssembly = "Type.Assembly";
+
+		/// <summary>
+		/// <c>Type[] Assembly.GetTypes()</c> (optional): when the assembly is one the compiler knows
+		/// (Assembly.GetExecutingAssembly() or typeof(X).Assembly, used directly or through a local that is set
+		/// once), only the types of that assembly are kept in the program for the call. Any other call keeps
+		/// the types of every assembly.
+		/// </summary>
+		public const string AssemblyGetTypes = "Assembly.GetTypes";
+
+		/// <summary>
+		/// <c>RuntimeTypeHandle Type.TypeHandle</c> (optional): the compiler remembers which type it is when the
+		/// type is a typeof, for <see cref="RunClassConstructor"/>. The body runs in every case.
+		/// </summary>
+		public const string TypeGetTypeHandle = "Type.TypeHandle";
+
+		/// <summary>
+		/// <c>void RuntimeHelpers.RunClassConstructor(RuntimeTypeHandle)</c> (optional): with the handle of a
+		/// typeof, the static constructor of that type runs if it has not run yet. The body runs for every other handle.
+		/// </summary>
+		public const string RunClassConstructor = "RuntimeHelpers.RunClassConstructor";
+
 		/// <summary><c>bool RuntimeHelpers.IsReferenceOrContainsReferences&lt;T&gt;()</c>: a constant in every instantiation.</summary>
 		public const string IsReferenceOrContainsReferences = "RuntimeHelpers.IsReferenceOrContainsReferences";
 

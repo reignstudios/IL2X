@@ -653,7 +653,10 @@ internal sealed class CTypeEmitter
 		// the function that makes a delegate of this type from a native function, where the program looks for it
 		var delegateFactory = type.NativeDelegateFactory is { IsReachable: true } factory && CEmitState.HasFunction(factory) ? factory : null;
 		bool hasFields = state.ListsFields && (type.Fields.Count != 0 || isEnum);
-		if (!type.IsValueType && guid == null && delegateFactory == null && !hasFields) return "0";
+
+		// the function that runs the static constructor of the type, where the program runs those by reflection
+		var initializer = type.TypeInitializerRunner is { IsReachable: true } runner && CEmitState.HasFunction(runner) ? runner : null;
+		if (!type.IsValueType && guid == null && delegateFactory == null && !hasFields && initializer == null) return "0";
 
 		// the fields the type declares, for programs that list them
 		string fields = "0";
@@ -725,7 +728,9 @@ internal sealed class CTypeEmitter
 		output.Append('\t').Append(enumCount).Append(", ").Append(enumNames).Append(", ").Append(enumValues).Append(", ").Append(enumFlags).Append(", /* enum members */\n");
 		output.Append('\t').Append(guid != null ? CEmitState.StringLiteral(guid) : "0").Append(", /* GUID */\n");
 		output.Append('\t').Append(delegateFactory != null ? "(il2x_fnptr)" + names.Method(delegateFactory) : "0").Append(", /* delegate factory */\n");
-		output.Append('\t').Append(fieldCount.ToString(System.Globalization.CultureInfo.InvariantCulture)).Append(", ").Append(fields).Append(" /* fields */\n};\n\n");
+		output.Append('\t').Append(fieldCount.ToString(System.Globalization.CultureInfo.InvariantCulture)).Append(", ").Append(fields).Append(", /* fields */\n");
+		output.Append('\t').Append(initializer != null ? "(il2x_fnptr)" + (initializer.NeedsManagedEntryStub ? names.ManagedEntryStub(initializer) : names.Method(initializer)) : "0")
+			.Append(" /* type initializer */\n};\n\n");
 		return "&" + infoName;
 	}
 
