@@ -23,6 +23,16 @@ internal static class Program
 		// the end of the input stays the end
 		Console.WriteLine(Console.ReadLine() == null);
 		Console.WriteLine(Console.Read());
+
+		// the test runner gives the program its input and takes what it writes, so neither is a terminal
+		Console.WriteLine(Console.IsInputRedirected + " " + Console.IsOutputRedirected);
+
+		// colors only go to a terminal: nothing of them shows in output that is taken
+		Console.ForegroundColor = ConsoleColor.Red;
+		Console.BackgroundColor = ConsoleColor.DarkBlue;
+		Console.WriteLine(Console.ForegroundColor + " on " + Console.BackgroundColor);
+		Console.ResetColor();
+		Console.WriteLine(Console.ForegroundColor + " on " + Console.BackgroundColor);
 		return count;
 	}
 }

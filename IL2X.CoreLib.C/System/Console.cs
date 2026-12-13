@@ -27,6 +27,58 @@ namespace System
 
 		/// <summary>A writer of the standard error stream. It is not buffered.</summary>
 		public static TextWriter Error => s_error ??= new ConsoleWriter(true);
+		/// <summary>Whether the standard input is something else than a terminal (a file, a pipe, nothing). True on platforms that cannot tell.</summary>
+		public static bool IsInputRedirected => RuntimeNative.ConsoleIsRedirected(0);
+
+		/// <summary>Whether the standard output is something else than a terminal. True on platforms that cannot tell.</summary>
+		public static bool IsOutputRedirected => RuntimeNative.ConsoleIsRedirected(1);
+
+		/// <summary>Whether the standard error stream is something else than a terminal. True on platforms that cannot tell.</summary>
+		public static bool IsErrorRedirected => RuntimeNative.ConsoleIsRedirected(2);
+
+		// The colors the program set, as ConsoleColor values; -1 while it has not set one.
+		private static int s_foreground = -1;
+		private static int s_background = -1;
+
+		/// <summary>
+		/// The color of the text that is written to the terminal from now on. Nothing changes when the
+		/// standard output is not a terminal.
+		/// Deviation from .NET: reading it gives the color the program set last, and Gray before it set one;
+		/// the terminal is not asked.
+		/// </summary>
+		public static ConsoleColor ForegroundColor
+		{
+			get => s_foreground < 0 ? ConsoleColor.Gray : (ConsoleColor)s_foreground;
+			set
+			{
+				if ((uint)value > (uint)ConsoleColor.White) throw new ArgumentException("The ConsoleColor enum value was not defined on that enum.", "value");
+				s_foreground = (int)value;
+				RuntimeNative.ConsoleSetColors(s_foreground, s_background);
+			}
+		}
+
+		/// <summary>
+		/// The color behind the text that is written to the terminal from now on.
+		/// Deviation from .NET: reading it gives the color the program set last, and Black before it set one.
+		/// </summary>
+		public static ConsoleColor BackgroundColor
+		{
+			get => s_background < 0 ? ConsoleColor.Black : (ConsoleColor)s_background;
+			set
+			{
+				if ((uint)value > (uint)ConsoleColor.White) throw new ArgumentException("The ConsoleColor enum value was not defined on that enum.", "value");
+				s_background = (int)value;
+				RuntimeNative.ConsoleSetColors(s_foreground, s_background);
+			}
+		}
+
+		/// <summary>Back to the colors the terminal had before the program set any.</summary>
+		public static void ResetColor()
+		{
+			s_foreground = -1;
+			s_background = -1;
+			RuntimeNative.ConsoleSetColors(-1, -1);
+		}
 
 		/// <summary>The next character of the standard input, or -1 at its end. Waits until input is available.</summary>
 		public static int Read()

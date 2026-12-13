@@ -47,6 +47,13 @@ namespace IL2X.Runtime
 		/// <summary>The next UTF-16 code unit of the standard input, or -1 at its end.</summary>
 		[NativeExtern(NativeTarget.C, "il2x_console_read", Header = "il2x_console.h")]
 		internal static extern int ConsoleRead();
+		/// <summary>Whether the standard stream (0 input, 1 output, 2 error) is something else than a terminal.</summary>
+		[NativeExtern(NativeTarget.C, "il2x_console_is_redirected", Header = "il2x_console.h")]
+		internal static extern bool ConsoleIsRedirected(int stream);
+
+		/// <summary>The colors of the text written to the terminal from now on: ConsoleColor values, or -1 for the color of the terminal.</summary>
+		[NativeExtern(NativeTarget.C, "il2x_console_set_colors", Header = "il2x_console.h")]
+		internal static extern void ConsoleSetColors(int foreground, int background);
 
 		// ---- files: the status results are the FileStatus constants, modes and origins the values of the System.IO enums ----
 
@@ -98,7 +105,6 @@ namespace IL2X.Runtime
 
 		[NativeExtern(NativeTarget.C, "il2x_environment_processor_count", Header = "il2x_environment.h")]
 		internal static extern int EnvironmentProcessorCount();
-
 		/// <summary>True when the program uses asm.js logical-thread emulation.</summary>
 		[NativeExtern(NativeTarget.C, "il2x_thread_emulation", Header = "il2x_environment.h")]
 		internal static extern bool ThreadEmulation();

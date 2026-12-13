@@ -154,3 +154,92 @@ il2x_i32 il2x_console_read(void)
 	il2x_console_pending_surrogate = (il2x_i32)(0xDC00UL + (codePoint & 0x3FFUL));
 	return (il2x_i32)(0xD800UL + (codePoint >> 10));
 }
+
+/* ---- terminals ---- */
+
+#if defined(_WIN32)
+
+/* Declared here instead of including <windows.h>, see il2x_time.c. */
+#if !defined(_WINDOWS_) && !defined(_WINDOWS_H)
+__declspec(dllimport) void* __stdcall GetStdHandle(unsigned long handle);
+__declspec(dllimport) int __stdcall GetConsoleMode(void* console, unsigned long* mode);
+__declspec(dllimport) int __stdcall GetConsoleScreenBufferInfo(void* console, void* info);
+__declspec(dllimport) int __stdcall SetConsoleTextAttribute(void* console, unsigned short attributes);
+#endif
+
+static void* il2x_console_handle(il2x_i32 stream)
+{
+	/* STD_INPUT_HANDLE is -10, STD_OUTPUT_HANDLE -11 and STD_ERROR_HANDLE -12 */
+	return GetStdHandle((unsigned long)(-10L - (long)stream));
+}
+
+il2x_bool il2x_console_is_redirected(il2x_i32 stream)
+{
+	unsigned long mode = 0;
+	void* handle;
+	if (stream < 0 || stream > 2) return 1;
+	handle = il2x_console_handle(stream);
+	return (il2x_bool)(handle == 0 || !GetConsoleMode(handle, &mode));
+}
+
+/* The attributes of the terminal before the program changed them; -1 while they are not known. */
+static long il2x_console_default_attributes = -1;
+
+void il2x_console_set_colors(il2x_i32 foreground, il2x_i32 background)
+{
+	void* handle = il2x_console_handle(1);
+	unsigned short info[11]; /* CONSOLE_SCREEN_BUFFER_INFO: 11 words, the attributes are the fifth */
+	unsigned long attributes;
+
+	if (il2x_console_is_redirected(1)) return;
+	if (!GetConsoleScreenBufferInfo(handle, info)) return;
+	if (il2x_console_default_attributes < 0) il2x_console_default_attributes = (long)info[4];
+
+	/* the colors of System.ConsoleColor are the color bits of the attributes */
+	attributes = (unsigned long)info[4] & ~0xFFUL;
+	attributes |= foreground < 0 ? ((unsigned long)il2x_console_default_attributes & 0x0FUL) : ((unsigned long)foreground & 0x0FUL);
+	attributes |= background < 0 ? ((unsigned long)il2x_console_default_attributes & 0xF0UL) : (((unsigned long)background & 0x0FUL) << 4);
+
+	IL2X_CONSOLE_LOCK(stdout);
+	fflush(stdout);
+	SetConsoleTextAttribute(handle, (unsigned short)attributes);
+	IL2X_CONSOLE_UNLOCK(stdout);
+}
+
+#elif (defined(__unix__) || defined(__unix) || defined(__APPLE__)) && !defined(__native_client__)
+
+#include <unistd.h>
+
+il2x_bool il2x_console_is_redirected(il2x_i32 stream)
+{
+	if (stream < 0 || stream > 2) return 1;
+	return (il2x_bool)(isatty((int)stream) ? 0 : 1);
+}
+
+void il2x_console_set_colors(il2x_i32 foreground, il2x_i32 background)
+{
+	/* the numbers of the ANSI escape sequences for the colors of System.ConsoleColor, in its order */
+	static const int codes[16] = { 30, 34, 32, 36, 31, 35, 33, 37, 90, 94, 92, 96, 91, 95, 93, 97 };
+
+	if (il2x_console_is_redirected(1)) return;
+	IL2X_CONSOLE_LOCK(stdout);
+	fprintf(stdout, "\033[%d;%dm", foreground < 0 ? 39 : codes[foreground & 15], background < 0 ? 49 : codes[background & 15] + 10);
+	fflush(stdout);
+	IL2X_CONSOLE_UNLOCK(stdout);
+}
+
+#else
+
+il2x_bool il2x_console_is_redirected(il2x_i32 stream)
+{
+	(void)stream;
+	return 1;
+}
+
+void il2x_console_set_colors(il2x_i32 foreground, il2x_i32 background)
+{
+	(void)foreground;
+	(void)background;
+}
+
+#endif
