@@ -1,0 +1,48 @@
+-- basics
+True 0
+True True False
+22 3 False
+True False
+True 1 False 0
+True 1 False 0
+[three=3, two=22]
+0
+True True
+[1=a, 2=b]
+[A=1] 0
+-- factories
+True 1 made for 1
+given given
+with argument 3
+1
+2
+10
+15
+7
+14
+[a=2, b=15, c=14]
+item0,item2,item4 | item1,item3
+-- conditional
+True v2
+False v2
+False 1
+False 1
+True 0
+-- views
+5 1,2,3,4,5 True
+5 v1,v2,v3,v4,v5
+6 6
+6 0
+-- interfaces
+2 False 2 True
+True False
+False True True False
+True [x=10, y=20]
+2 20 x,y 30
+Add of a key that exists: ArgumentException
+-- errors
+missing key: KeyNotFoundException
+null key: key
+no factory: valueFactory
+duplicate keys: ArgumentException
+no concurrency: concurrencyLevel
