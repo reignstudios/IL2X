@@ -35,3 +35,7 @@ NOTE: To clone repo you will need the <a href=https://git-lfs.github.com>Git Lar
 * Prerequisites
 	* VS 2026, Rider, Passenger, vscode, etc
 	* .NET 10
+
+### Pull-Requests
+* I will only accept pull-requests that have been gone over with Claude Fable 5.2+ (this may change later)
+* If you have a pull-request that seems good but no Claude Fable access, I can help review it if it seems like a good feature
