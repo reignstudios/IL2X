@@ -30,6 +30,16 @@ internal static class PublishCommand
 		                               NotSupportedException when it is reached and is listed as a warning.
 		  -v, --verbose                Print warnings, including those of the C compilers.
 
+		Tool locations (each is the only place tried when given; otherwise the environment variable, then PATH):
+		  --gcc <file>                 The gcc executable (IL2X_GCC).
+		  --emsdk <dir>                Emscripten SDK of the wasm compiler (EMSDK / IL2X_EMSDK, then emcc on PATH).
+		  --emsdk-node <file>          Node that runs wasm output (EMSDK_NODE, then node on PATH).
+		  --asmjs-emsdk <dir>          Fastcomp Emscripten SDK of the asmjs compiler (IL2X_ASMJS_EMSDK).
+		  --nacl-sdk <dir>             Pepper SDK (pepper_*) of the nacl and pnacl compilers (NACL_SDK_ROOT / IL2X_NACL_SDK).
+		  --nacl-sel-ldr <file>        sel_ldr that runs nacl and pnacl output (IL2X_NACL_SEL_LDR).
+		  --python27 <file>            Python 2.7 of the pnacl drivers (IL2X_PYTHON27, then python on PATH).
+		  --firefox <file>             Firefox for 'test --host firefox' (IL2X_FIREFOX).
+
 		Targets:
 		  --target <name>              Start a new emit target. Supported: c (default when no target is given).
 		  --target-output <dir>        Output directory of the target, relative to --output (default: target name).
@@ -105,6 +115,7 @@ internal static class PublishCommand
 		bool strict = false;
 		var referencePaths = new List<string>();
 		var optimization = new OptimizationDescription();
+		var tools = new CToolLocations();
 		var targets = new List<CTargetDescription>();
 		var noBuild = new HashSet<CTargetDescription>();
 		var simdLists = new Dictionary<CTargetDescription, string>();
@@ -121,6 +132,7 @@ internal static class PublishCommand
 		{
 			string option = reader.Next();
 			if (CommandLine.TryParseOptimizationOption(option, optimization)) continue;
+			if (CommandLine.TryParseToolLocation(option, reader, tools)) continue;
 
 			switch (option)
 			{
@@ -214,6 +226,9 @@ internal static class PublishCommand
 
 		foreach (var target in targets)
 		{
+			// where tools are is a fact of this machine, not of a target
+			target.Tools = tools;
+
 			// parsed last: the names depend on the architecture, which may be given after them
 			if (simdLists.TryGetValue(target, out string? simdList)) target.Simd.AddRange(CommandLine.ParseSimd(simdList, target.Architecture));
 
@@ -237,7 +252,7 @@ internal static class PublishCommand
 					continue;
 				}
 
-				var available = FindDefaultCompiler();
+				var available = FindDefaultCompiler(target);
 				if (available == null)
 				{
 					Console.Error.WriteLine("error: No C compiler was found (looked for msvc, clang and gcc). Install one or pass --no-build to only generate C code.");
@@ -286,7 +301,7 @@ internal static class PublishCommand
 	}
 
 	/// <summary>The compiler to use when none was asked for: the native one of the platform first.</summary>
-	private static CCompiler? FindDefaultCompiler()
+	private static CCompiler? FindDefaultCompiler(CTargetDescription target)
 	{
 		CCompiler[] order = OperatingSystem.IsWindows()
 			? [CCompiler.Msvc, CCompiler.Clang, CCompiler.Gcc]
@@ -294,7 +309,7 @@ internal static class PublishCommand
 
 		foreach (var compiler in order)
 		{
-			if (CToolchain.Create(compiler).IsAvailable(out _)) return compiler;
+			if (CToolchain.Create(compiler, target).IsAvailable(out _)) return compiler;
 		}
 		return null;
 	}

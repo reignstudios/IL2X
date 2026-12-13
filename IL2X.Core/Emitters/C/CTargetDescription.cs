@@ -83,6 +83,9 @@ public sealed class CTargetDescription : TargetDescription
 	/// <summary>Compilers to build the generated code with, one executable each. Leave empty to only generate code.</summary>
 	public List<CCompiler> Compilers { get; } = [];
 
+	/// <summary>Where compilers, their SDKs and the tools that run their output are, when named explicitly.</summary>
+	public CToolLocations Tools { get; set; } = new();
+
 	/// <summary>
 	/// CPU family the output is for; decides which SIMD instruction sets exist and what the baseline is.
 	/// Defaults to the machine the compiler runs on. The bundled toolchains only build for that machine,

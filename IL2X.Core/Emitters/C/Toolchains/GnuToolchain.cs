@@ -11,14 +11,16 @@ internal sealed partial class GnuToolchain : CToolchain
 {
 	private readonly CCompiler compiler;
 	private readonly LlvmJitOptions? jit;
+	private readonly CToolLocations? tools;
 	private string? executable;
 	private bool located;
 
-	public GnuToolchain(CCompiler compiler, LlvmJitOptions? jit = null)
+	public GnuToolchain(CCompiler compiler, LlvmJitOptions? jit = null, CToolLocations? tools = null)
 	{
 		if (jit != null && compiler != CCompiler.Clang) throw new ArgumentException("Only Clang compiles to LLVM bitcode", nameof(jit));
 		this.compiler = compiler;
 		this.jit = jit;
+		this.tools = tools;
 	}
 
 	public override CCompiler Compiler => compiler;
@@ -31,6 +33,13 @@ internal sealed partial class GnuToolchain : CToolchain
 		located = true;
 
 		string name = compiler == CCompiler.Clang ? "clang" : "gcc";
+
+		// --gcc: the compiler that was named is the only one tried
+		if (compiler == CCompiler.Gcc && tools?.Gcc is string given)
+		{
+			executable = File.Exists(given) ? Path.GetFullPath(given) : null;
+			return executable;
+		}
 
 		// Explicit override (portable across Windows MinGW and Linux): IL2X_GCC / IL2X_CLANG, then CC when it names this tool.
 		string? fromEnv = Environment.GetEnvironmentVariable(compiler == CCompiler.Clang ? "IL2X_CLANG" : "IL2X_GCC");
@@ -57,7 +66,7 @@ internal sealed partial class GnuToolchain : CToolchain
 			if (File.Exists(bundled)) executable = bundled;
 		}
 
-		// Windows: MinGW-w64 GCC from a typical MSYS2 install when it is not on PATH (same binary Linux finds via PATH).
+		// Windows: MinGW-w64 GCC of an MSYS2 install when it is not on PATH (same binary Linux finds via PATH).
 		if (executable == null && compiler == CCompiler.Gcc && OperatingSystem.IsWindows())
 		{
 			executable = FindWindowsMingwGcc();
@@ -66,7 +75,8 @@ internal sealed partial class GnuToolchain : CToolchain
 	}
 
 	/// <summary>
-	/// Looks under IL2X_MSYS2 / MSYS2_PATH and the usual <c>C:\msys64\{ucrt64,mingw64,clang64}\bin\gcc.exe</c> locations.
+	/// Looks for <c>{ucrt64,mingw64,clang64}\bin\gcc.exe</c> under the MSYS2 root named by IL2X_MSYS2 / MSYS2_PATH,
+	/// then under a per-user install (msys64 in the local application data folder). No drive is assumed.
 	/// Preference order matches MSYS2 recommendations (UCRT64 first). Does not assume MSYS shell semantics.
 	/// </summary>
 	private static string? FindWindowsMingwGcc()
@@ -76,7 +86,6 @@ internal sealed partial class GnuToolchain : CToolchain
 		{
 			if (!string.IsNullOrWhiteSpace(env)) roots.Add(env);
 		}
-		roots.Add(@"C:\msys64");
 		roots.Add(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "msys64"));
 
 		string[] environments = ["ucrt64", "mingw64", "clang64"];
@@ -124,7 +133,10 @@ internal sealed partial class GnuToolchain : CToolchain
 
 	public override bool IsAvailable(out string problem)
 	{
-		problem = Locate() == null ? $"'{(compiler == CCompiler.Clang ? "clang" : "gcc")}' was not found on PATH" : "";
+		problem = Locate() != null ? ""
+			: compiler == CCompiler.Clang ? "'clang' was not found on PATH"
+			: tools?.Gcc is string given ? $"the gcc given with --gcc was not found: {given}"
+			: "'gcc' was not found (pass --gcc <file>, set IL2X_GCC, or put gcc on PATH)";
 		if (problem.Length == 0 && jit != null && LocateLlvmLibrary() == null) problem = LlvmLibraryProblem();
 		return problem.Length == 0;
 	}

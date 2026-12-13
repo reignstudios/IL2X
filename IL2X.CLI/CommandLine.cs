@@ -56,6 +56,23 @@ internal static class CommandLine
 		}
 	}
 
+	/// <summary>Handles an option that names where a tool of the C target is. Returns false when the option is not one of them.</summary>
+	public static bool TryParseToolLocation(string option, ArgumentReader reader, CToolLocations tools)
+	{
+		switch (option)
+		{
+			case "--gcc": tools.Gcc = reader.Value(option); return true;
+			case "--emsdk": tools.EmscriptenSdk = reader.Value(option); return true;
+			case "--emsdk-node": tools.EmscriptenNode = reader.Value(option); return true;
+			case "--asmjs-emsdk": tools.AsmJsEmscriptenSdk = reader.Value(option); return true;
+			case "--nacl-sdk": tools.NaClSdk = reader.Value(option); return true;
+			case "--nacl-sel-ldr": tools.NaClSelLdr = reader.Value(option); return true;
+			case "--python27": tools.Python27 = reader.Value(option); return true;
+			case "--firefox": tools.Firefox = reader.Value(option); return true;
+			default: return false;
+		}
+	}
+
 	public static List<CCompiler> ParseCompilers(string value)
 	{
 		var compilers = new List<CCompiler>();

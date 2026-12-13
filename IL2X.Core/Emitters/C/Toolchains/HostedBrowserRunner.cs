@@ -24,12 +24,12 @@ public static class HostedBrowserRunner
 	/// Runs <paramref name="scriptPath"/> in the user-supplied Firefox. Returns null and a reason when Firefox is
 	/// missing, the page reported nothing within <paramref name="timeoutSeconds"/>, or the server could not start.
 	/// </summary>
-	public static BrowserRunResult? RunInFirefox(string scriptPath, IReadOnlyList<string> arguments, byte[] input, int timeoutSeconds, out string problem)
+	public static BrowserRunResult? RunInFirefox(string scriptPath, IReadOnlyList<string> arguments, byte[] input, int timeoutSeconds, out string problem, CToolLocations? tools = null)
 	{
-		string? firefox = HostedPlatform.FindFirefox();
+		string? firefox = HostedPlatform.FindFirefox(tools);
 		if (firefox == null)
 		{
-			problem = "Firefox was not found (set IL2X_FIREFOX to firefox.exe)";
+			problem = "Firefox was not found (pass --firefox <file> or set IL2X_FIREFOX to firefox.exe)";
 			return null;
 		}
 

@@ -102,8 +102,8 @@ public abstract class CToolchain
 		CCompiler.Msvc => new MsvcToolchain(),
 		CCompiler.Clang when target is { LlvmJit: true } => new GnuToolchain(CCompiler.Clang, new LlvmJitOptions(target.LlvmLibraryPath, target.ShipLlvmLibrary)),
 		CCompiler.Clang => new GnuToolchain(CCompiler.Clang),
-		CCompiler.Gcc => new GnuToolchain(CCompiler.Gcc),
-		CCompiler.Wasm or CCompiler.AsmJs or CCompiler.PNaCl or CCompiler.NaCl => new HostedToolchain(compiler),
+		CCompiler.Gcc => new GnuToolchain(CCompiler.Gcc, tools: target?.Tools),
+		CCompiler.Wasm or CCompiler.AsmJs or CCompiler.PNaCl or CCompiler.NaCl => new HostedToolchain(compiler, target?.Tools),
 		_ => throw new ArgumentOutOfRangeException(nameof(compiler))
 	};
 
