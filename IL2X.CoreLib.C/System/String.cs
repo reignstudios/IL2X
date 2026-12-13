@@ -265,6 +265,21 @@ namespace System
 			fixed (char* chars = &str._firstChar) return Ctor(chars, 0, str._length);
 		}
 
+		/// <summary>A new string of the given length; the action writes its characters before anything else sees it.</summary>
+		public static string Create<TState>(int length, TState state, System.Buffers.SpanAction<char, TState> action)
+		{
+			if (action == null) throw new ArgumentNullException("action");
+			if (length <= 0)
+			{
+				if (length == 0) return Empty;
+				throw new ArgumentOutOfRangeException("length");
+			}
+
+			string result = FastAllocateString(length);
+			action(new Span<char>(ref result._firstChar, length), state);
+			return result;
+		}
+
 		public static string Create(IFormatProvider? provider, [InterpolatedStringHandlerArgument("provider")] ref DefaultInterpolatedStringHandler handler)
 		{
 			return handler.ToStringAndClear();
