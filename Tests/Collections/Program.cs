@@ -270,6 +270,7 @@ internal static class Program
 		Sorting();
 		Dictionaries();
 		DictionaryKeys();
+		NonGenericDictionaries();
 		HashSets();
 		StacksAndQueues();
 		LinkedLists();
@@ -1142,6 +1143,148 @@ internal static class Program
 		Show("bools", Pairs(bools));
 	}
 
+	/// <summary>Compares text keys without looking at their case.</summary>
+	private sealed class IgnoreCase : IEqualityComparer
+	{
+		public new bool Equals(object? x, object? y) => string.Equals((string?)x, (string?)y, StringComparison.OrdinalIgnoreCase);
+
+		public int GetHashCode(object obj) => ((string)obj).Length;
+	}
+
+	private static void NonGenericDictionaries()
+	{
+		Console.WriteLine("-- non generic dictionary");
+
+		Dictionary<string, int> ages = new Dictionary<string, int>();
+		ages.Add("ann", 31);
+		IDictionary dictionary = ages;
+		dictionary.Add("bob", 27);
+		dictionary["cy"] = 45;
+		dictionary["ann"] = 32;
+		Show("count", dictionary.Count);
+		Show("typed", Pairs(ages));
+		Show("value", (int)dictionary["bob"]!);
+		Show("missing is null", dictionary["dan"] == null);
+		Show("a key of another type is null", dictionary[5] == null);
+		Show("contains", dictionary.Contains("cy"));
+		Show("contains a key of another type", dictionary.Contains(5));
+		Show("fixed or read-only", dictionary.IsFixedSize || dictionary.IsReadOnly);
+
+		string text = "";
+		IDictionaryEnumerator enumerator = dictionary.GetEnumerator();
+		while (enumerator.MoveNext())
+		{
+			DictionaryEntry entry = enumerator.Entry;
+			text += (string)entry.Key + "=" + ((int)entry.Value!).ToString() + (enumerator.Current is DictionaryEntry ? " " : "? ");
+			if (!ReferenceEquals(entry.Key, enumerator.Key) || (int)enumerator.Value! != (int)entry.Value) text += "! ";
+		}
+		Show("entries", text);
+
+		text = "";
+		foreach (object item in (IEnumerable)ages) text += item is KeyValuePair<string, int> pair ? pair.Key + " " : "? ";
+		Show("the plain enumeration gives pairs", text);
+
+		text = "";
+		foreach (object key in dictionary.Keys) text += (string)key + " ";
+		foreach (object value in dictionary.Values) text += ((int)value).ToString() + " ";
+		Show("keys and values", text);
+
+		dictionary.Remove("bob");
+		dictionary.Remove(5);
+		Show("removed", Pairs(ages));
+
+		DictionaryEntry[] entries = new DictionaryEntry[3];
+		dictionary.CopyTo(entries, 1);
+		Show("copied", (entries[0].Key == null ? "-" : "?") + " " + (string)entries[1].Key + " " + ((int)entries[2].Value!).ToString());
+
+		try
+		{
+			dictionary.Add(5, 1);
+		}
+		catch (ArgumentException)
+		{
+			Console.WriteLine("a key of another type is refused");
+		}
+
+		try
+		{
+			dictionary.Add("eve", "old");
+		}
+		catch (ArgumentException)
+		{
+			Console.WriteLine("a value of another type is refused");
+		}
+
+		try
+		{
+			dictionary.Add("ann", 1);
+		}
+		catch (ArgumentException)
+		{
+			Console.WriteLine("a key that is there is refused");
+		}
+
+		try
+		{
+			dictionary.Contains(null!);
+		}
+		catch (ArgumentNullException)
+		{
+			Console.WriteLine("no key is refused");
+		}
+
+		dictionary.Clear();
+		Show("cleared", ages.Count);
+
+		Console.WriteLine("-- hashtable");
+
+		Hashtable table = new Hashtable();
+		table.Add("one", 1);
+		table["two"] = 2.5;
+		table[3] = "three";
+		table["one"] = 11;
+		Show("count", table.Count);
+		Show("values", ((int)table["one"]!).ToString() + " " + ((double)table["two"]!).ToString() + " " + (string)table[3]!);
+		Show("missing is null", table["four"] == null);
+		Show("contains", table.Contains("two") && table.ContainsKey(3) && !table.ContainsKey(4));
+		Show("contains value", table.ContainsValue("three") && !table.ContainsValue("four"));
+
+		try
+		{
+			table.Add(3, "again");
+		}
+		catch (ArgumentException)
+		{
+			Console.WriteLine("a key that is there is refused");
+		}
+
+		table.Remove("two");
+		table.Remove("nothing");
+
+		// the order of the entries is not the same as in .NET
+		List<string> keys = new List<string>();
+		foreach (DictionaryEntry entry in table) keys.Add(entry.Key.ToString() + "=" + entry.Value!.ToString());
+		keys.Sort(string.CompareOrdinal);
+		Show("entries", keys);
+		Show("keys and values", table.Keys.Count * 10 + table.Values.Count);
+
+		Hashtable copy = (Hashtable)table.Clone();
+		table.Clear();
+		Show("the copy stays", copy.Count * 10 + table.Count);
+
+		Hashtable names = new Hashtable(new IgnoreCase());
+		names["Key"] = 1;
+		names["KEY"] = 2;
+		Show("one key in any case", names.Count * 10 + (int)names["key"]!);
+
+		ages.Add("dan", 50);
+		Hashtable fromDictionary = new Hashtable(ages);
+		Show("from a dictionary", (int)fromDictionary["dan"]!);
+
+		DictionaryEntry single = new DictionaryEntry("k", 9);
+		single.Value = 10;
+		Show("entry", (string)single.Key + " " + ((int)single.Value).ToString());
+	}
 	private static void HashSets()
 	{
 		Console.WriteLine("-- hash set");

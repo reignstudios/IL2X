@@ -347,6 +347,38 @@ chars: {h=1, e=1, l=3, o=2,  =1, w=1, r=1, d=1} 8
 doubles: 2
 nan: 2
 bools: {True=yes, False=no} 2
+-- non generic dictionary
+count: 3
+typed: {ann=32, bob=27, cy=45} 3
+value: 27
+missing is null: true
+a key of another type is null: true
+contains: true
+contains a key of another type: false
+fixed or read-only: false
+entries: ann=32 bob=27 cy=45 
+the plain enumeration gives pairs: ann bob cy 
+keys and values: ann bob cy 32 27 45 
+removed: {ann=32, cy=45} 2
+copied: - ann 45
+a key of another type is refused
+a value of another type is refused
+a key that is there is refused
+no key is refused
+cleared: 0
+-- hashtable
+count: 3
+values: 11 2.5 three
+missing is null: true
+contains: true
+contains value: true
+a key that is there is refused
+entries: [3=three, one=11]
+keys and values: 22
+the copy stays: 20
+one key in any case: 12
+from a dictionary: 50
+entry: k 10
 -- hash set
 add: true
 add: true

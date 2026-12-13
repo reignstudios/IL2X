@@ -1,8 +1,7 @@
 namespace System.Collections
 {
 	// The non generic collection interfaces. Elements are passed as objects, so value types are boxed.
-	// Deviation from .NET: arrays do not implement them (see System.Array), and the non generic IDictionary,
-	// IDictionaryEnumerator and DictionaryEntry do not exist.
+	// Deviation from .NET: arrays do not implement them (see System.Array).
 
 	public interface ICollection : IEnumerable
 	{
