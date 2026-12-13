@@ -586,18 +586,38 @@ static int il2x_emulation_any_sleep_waiters(void)
 	return 0;
 }
 
+/*
+ * An invoke driver that yielded (Thread.Yield, Sleep(0)). It is not on the ready queue: it
+ * runs again when the queue drains, so a loop that never parks has to step aside for it.
+ */
+static int il2x_emulation_yielded_driver(il2x_resumable_thread* self)
+{
+	il2x_resumable_thread* o;
+	for (o = il2x_emulation_all; o != 0; o = o->all_next)
+	{
+		if (o == self || !o->alive) continue;
+		if (o->driver_depth > 0 && !o->ready
+			&& (o->wait == IL2X_EMU_WAIT_NONE || o->wait == IL2X_EMU_WAIT_YIELD))
+			return 1;
+	}
+	return 0;
+}
+
 void il2x_emulation_spin_tick(void)
 {
 	static unsigned il2x_emulation_spin_count;
 	il2x_resumable_thread* t;
 	/*
-	 * Back-edge / Volatile.Read: hand off only for Sleep deadlines or other ready peers.
+	 * Back-edge / Volatile.Read: hand off only for Sleep deadlines, other ready peers or a
+	 * driver that yielded (GcThreadAttachStress: Main polls IsAlive with Sleep(0) while a
+	 * worker allocates in a loop).
 	 * Do NOT yield merely because someone Join-waits — that starves the joinee (Monitors/Tasks/Async).
 	 */
 	if ((++il2x_emulation_spin_count & 63u) != 0) return;
 	t = il2x_resumable_self;
 	if (t == 0) return;
-	if (!il2x_emulation_any_sleep_waiters() && !il2x_emulation_other_runnable(t))
+	if (!il2x_emulation_any_sleep_waiters() && !il2x_emulation_other_runnable(t)
+		&& !il2x_emulation_yielded_driver(t))
 		return;
 	(void)il2x_emulation_park_yield();
 }
