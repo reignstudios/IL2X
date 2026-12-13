@@ -78,6 +78,15 @@ namespace System.Reflection
 		public static Assembly? GetEntryAssembly() => RuntimeAssembly.Get(AssemblyNative.Entry());
 
 		public override string ToString() => FullName;
+
+		/// <summary>There is one object per assembly, so assemblies are equal when they are the same object.</summary>
+		public static bool operator ==(Assembly? left, Assembly? right) => ReferenceEquals(left, right);
+
+		public static bool operator !=(Assembly? left, Assembly? right) => !ReferenceEquals(left, right);
+
+		public override bool Equals(object? o) => ReferenceEquals(this, o);
+
+		public override int GetHashCode() => base.GetHashCode();
 	}
 
 	/// <summary>The one implementation of <see cref="Assembly"/>: an entry of the assembly table of the program.</summary>

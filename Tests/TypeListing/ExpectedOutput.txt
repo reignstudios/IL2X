@@ -47,3 +47,5 @@ Helpers: nothing to run, 42
 -- the same assembly --
 typeof(X).Assembly: True
 same assembly object: True
+equal: True True True
+different: True False False False True

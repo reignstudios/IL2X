@@ -304,5 +304,9 @@ internal static class Program
 		Assembly byType = typeof(Shapes.Point).Assembly;
 		Console.WriteLine("typeof(X).Assembly: " + (byType.GetTypes().Length == expected));
 		Console.WriteLine("same assembly object: " + ReferenceEquals(byType, Assembly.GetExecutingAssembly()));
+
+		Assembly other = typeof(object).Assembly;
+		Console.WriteLine("equal: " + (byType == Assembly.GetExecutingAssembly()) + " " + byType.Equals(Assembly.GetExecutingAssembly()) + " " + (byType.GetHashCode() == Assembly.GetExecutingAssembly().GetHashCode()));
+		Console.WriteLine("different: " + (byType != other) + " " + (byType == other) + " " + byType.Equals(other) + " " + (other == null) + " " + (Assembly.GetEntryAssembly() == byType));
 	}
 }
