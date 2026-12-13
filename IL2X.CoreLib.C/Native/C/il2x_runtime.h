@@ -14,7 +14,7 @@
  * MinGW-w64 (GCC on Windows): the default setjmp records a SEH frame so longjmp runs RtlUnwind.
  * Goto-heavy IL2X methods often lack unwind data that RtlVirtualUnwind accepts, which aborts in
  * ntdll during throws (seen with async/thread-pool tests). MinGW documents __USE_MINGW_SETJMP_NON_SEH
- * to pass a null frame so longjmp only restores registers — the same approach as IL2X_JIT below.
+ * to pass a null frame so longjmp only restores registers.
  * Linux GCC is unchanged (no SEH). Do not define this for Clang-on-Windows, which already works with SEH.
  */
 #if defined(_WIN32) && defined(__GNUC__) && !defined(__clang__) && !defined(__USE_MINGW_SETJMP_NON_SEH)
@@ -23,20 +23,6 @@
 
 #include <setjmp.h>
 #include <string.h>
-
-/*
- * Programs that run in the LLVM JIT (IL2X_JIT, see il2x_jit.h) on 64 bit Windows: the longjmp of that system
- * leaves the functions between it and the setjmp one by one, with the unwind tables a linker puts into an
- * executable. Code in the JIT has no such tables registered. A setjmp that is given no stack frame makes
- * longjmp restore the registers directly instead, which is all C code needs. il2x_jit_setjmp is the setjmp
- * of the system with that second parameter spelled out (the compiler would fill it in itself under the
- * usual name); the JIT launcher provides it.
- */
-#if defined(IL2X_JIT) && defined(_WIN32) && (defined(_M_X64) || defined(__x86_64__))
-int il2x_jit_setjmp(jmp_buf context, void* frame) __attribute__((returns_twice));
-#undef setjmp
-#define setjmp(context) il2x_jit_setjmp((context), 0)
-#endif
 
 /* ---- object model ---- */
 

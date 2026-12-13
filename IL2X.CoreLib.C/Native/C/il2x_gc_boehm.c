@@ -8,7 +8,6 @@
  * created by the runtime, not by the wrappers of the collector, and register themselves.
  */
 #include "il2x_gc.h"
-#include "il2x_jit.h"
 
 #include <string.h>
 
@@ -23,29 +22,11 @@
 
 #include <gc.h>
 
-#if defined(IL2X_JIT)
-#define IL2X_GC_REGISTER_ROOTS 1
-#endif
-
-#if defined(IL2X_GC_REGISTER_ROOTS)
-static void il2x_gc_boehm_add_roots(void* start, void* end)
-{
-	GC_add_roots(start, end);
-}
-#endif
-
 void il2x_gc_init(void)
 {
 	GC_INIT();
 #if defined(IL2X_THREADS) && defined(GC_THREADS)
 	GC_allow_register_threads();
-#endif
-#if defined(IL2X_JIT)
-	/*
-	 * The collector finds static data by asking the operating system for the data of the executable and of
-	 * the loaded libraries. A program in the LLVM JIT is neither, so its static data is registered here.
-	 */
-	il2x_jit_add_roots(il2x_gc_boehm_add_roots);
 #endif
 }
 
@@ -80,14 +61,9 @@ void* il2x_gc_alloc_raw(size_t size, const il2x_u32* ref_offsets, il2x_u32 ref_c
 
 void il2x_gc_add_roots(void* start, void* end)
 {
-#if defined(IL2X_GC_REGISTER_ROOTS)
-	/* LLVM JIT: the collector does not see the data segment on its own. */
-	if (start != end) GC_add_roots(start, end);
-#else
 	/* the collector scans the static data of the program on its own */
 	(void)start;
 	(void)end;
-#endif
 }
 
 void il2x_gc_collect(void)

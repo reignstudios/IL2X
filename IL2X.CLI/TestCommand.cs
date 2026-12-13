@@ -43,9 +43,6 @@ internal static class TestCommand
 		                           the CPU of this machine cannot run are skipped.
 		  --configuration <cfg>    debug or release (default: release).
 		  --ide <vs>               Also generate IDE projects for every test.
-		  --llvm-jit               Clang runs the tests in the JIT of LLVM instead of building executables (see
-		                           'help publish'; listed as clang-jit). The packages of the tests are built without
-		                           the LLVM library and use the one of the Clang installation.
 		  --no-build-tests         Do not rebuild the test programs with dotnet first.
 		  --timeout <seconds>      Time limit for one test run (default: 60).
 		  --host <name>            Where asm.js programs run: node (default) or firefox (headless; --firefox or
@@ -113,7 +110,6 @@ internal static class TestCommand
 		var optimization = new OptimizationDescription();
 		var tools = new CToolLocations();
 		bool visualStudio = false;
-		bool llvmJit = false;
 		bool buildTests = true;
 		bool verbose = false;
 		bool gcStress = false;
@@ -137,7 +133,6 @@ internal static class TestCommand
 				case "--configuration": configuration = CommandLine.ParseConfiguration(reader.Value(option)); break;
 				case "--3rdparty": thirdParty = reader.Value(option); break;
 				case "--no-build-tests": buildTests = false; break;
-				case "--llvm-jit": llvmJit = true; break;
 				case "--simd": simdList = reader.Value(option); break;
 				case "-v" or "--verbose": verbose = true; break;
 				case "--platform": platform = CommandLine.ParsePlatform(reader.Value(option)); break;
@@ -207,7 +202,7 @@ internal static class TestCommand
 		}
 
 		// the options that decide how a compiler builds (and what its results are listed as)
-		var options = new CTargetDescription { LlvmJit = llvmJit, ShipLlvmLibrary = false, GcStress = gcStress, Tools = tools };
+		var options = new CTargetDescription { GcStress = gcStress, Tools = tools };
 		string ToolchainName(CCompiler compiler) => CToolchain.Create(compiler, options).Name;
 
 		if (compilers.Count == 0)
@@ -302,8 +297,6 @@ internal static class TestCommand
 					GarbageCollector = variant.GarbageCollector,
 					SingleFile = variant.SingleFile,
 					Configuration = configuration,
-					LlvmJit = options.LlvmJit,
-					ShipLlvmLibrary = options.ShipLlvmLibrary,
 					GcStress = options.GcStress,
 					Tools = tools,
 					VerifyGcRooting = verifyGcRooting ?? true,

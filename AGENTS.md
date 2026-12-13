@@ -57,7 +57,7 @@ You are working on **IL2X**, an ahead-of-time compiler that takes .NET IL and em
    - Generated C should remain as portable as practical for the chosen platform target while still allowing compiler-specific adjustments via the Description options.
    - Strings are unicode following .NET
    - Runtime type metadata in C should have a lazy load option that caches after load so as not to bloat program memory
-   - **GCC-only** `-fno-ipa-ra` (shadow-stack mode only): GnuToolchain passes it for `CCompiler.Gcc` when PortableGC uses the shadow stack (not Clang, clang-jit, HostedToolchain Emscripten/NaCl, or **conservative** root mode). Needed because GCC IPA register allocation across dense same-TU `il2x_gc_retain_reset` barriers in large single-file methods can keep caller-saved XMM values live incorrectly (PortableGC Vectors Clamp under shadow-stack stress). It does **not** apply once the native default is conservative stack/register scan (no retain_reset call density from shadow frames). MSVC has no equivalent switch; Clang has not shown the failure.
+   - **GCC-only** `-fno-ipa-ra` (shadow-stack mode only): GnuToolchain passes it for `CCompiler.Gcc` when PortableGC uses the shadow stack (not Clang, HostedToolchain Emscripten/NaCl, or **conservative** root mode). Needed because GCC IPA register allocation across dense same-TU `il2x_gc_retain_reset` barriers in large single-file methods can keep caller-saved XMM values live incorrectly (PortableGC Vectors Clamp under shadow-stack stress). It does **not** apply once the native default is conservative stack/register scan (no retain_reset call density from shadow frames). MSVC has no equivalent switch; Clang has not shown the failure.
 
 5. **Runtime & GC**
    - GC interaction must go through **agnostic C functions**.
@@ -106,7 +106,7 @@ You are working on **IL2X**, an ahead-of-time compiler that takes .NET IL and em
 - IL2X.CLI must include console application tests.
 - Tests must return expected results to validate core emitter behavior.
 - Tests should cover fundamental language features after IL optimization and emission.
-- Run **one compiler's test suite at a time**. Suites for different compilers (clang, MSVC, clang-jit, wasm, asmjs, nacl) share `Tests/out/<Test>/<gc>-<layout>`, so parallel runs cause false failures.
+- Run **one compiler's test suite at a time**. Suites for different compilers (clang, MSVC, wasm, asmjs, nacl) share `Tests/out/<Test>/<gc>-<layout>`, so parallel runs cause false failures.
 - Scratch files, suite logs, and other test by-products for the hosted targets go under `Tests_Hosted`, never the repo root.
 - WASM is tested with Node only; there are no Edge-specific WASM tests.
 - On this hardware, run only native x64 desktop test paths. The harness may skip running desktop cells whose compiled architecture is not the host’s native architecture, but must still allow building them. Hosted wasm32 / wasm2js / NaCl cells remain allowed. Other architectures' register-scanning and related paths are written as needed and tested later on matching native hosts.

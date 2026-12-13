@@ -16,9 +16,6 @@ public sealed class CThirdPartySources
 	public Dictionary<CCompiler, List<string>> CompilerIncludeDirectories { get; } = [];
 	public Dictionary<CCompiler, List<string>> CompilerDefines { get; } = [];
 
-	/// <summary>Definitions on top of the others when the sources are compiled for the JIT of LLVM (see CTargetDescription.LlvmJit).</summary>
-	public List<string> JitDefines { get; } = [];
-
 	/// <summary>The sources are built for a program with threads.</summary>
 	public bool Threads { get; set; }
 
@@ -100,9 +97,8 @@ public abstract class CToolchain
 	public static CToolchain Create(CCompiler compiler, CTargetDescription? target = null) => compiler switch
 	{
 		CCompiler.Msvc => new MsvcToolchain(),
-		CCompiler.Clang when target is { LlvmJit: true } => new GnuToolchain(CCompiler.Clang, new LlvmJitOptions(target.LlvmLibraryPath, target.ShipLlvmLibrary)),
 		CCompiler.Clang => new GnuToolchain(CCompiler.Clang),
-		CCompiler.Gcc => new GnuToolchain(CCompiler.Gcc, tools: target?.Tools),
+		CCompiler.Gcc => new GnuToolchain(CCompiler.Gcc, target?.Tools),
 		CCompiler.Wasm or CCompiler.AsmJs or CCompiler.PNaCl or CCompiler.NaCl => new HostedToolchain(compiler, target?.Tools),
 		_ => throw new ArgumentOutOfRangeException(nameof(compiler))
 	};

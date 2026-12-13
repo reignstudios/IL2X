@@ -86,7 +86,7 @@ Targets are emitted one after another. Options that follow a `--target` apply to
 | `--define` | `NAME[=VALUE]` (repeatable) | — | C preprocessor definition. |
 | `--include-dir` | directory (repeatable) | — | Extra include directory. |
 | `--source` | `.c` file (repeatable) | — | Extra C source to compile and link. |
-| `--lib` | library (repeatable) | — | Extra library to link (not with `--llvm-jit`). |
+| `--lib` | library (repeatable) | — | Extra library to link. |
 
 PortableGC **root mode is not a user option.** An internal compiler table maps platform → root recipe: current shadow-stack platforms (WASM, asm.js — list may grow) use a fixed **optimized** shadow stack (live-slot clearing); everyone else uses conservative native stack+register scan (precise heap) once that path is green. There is no `--portable-gc-rooting` / `--verify-gc-rooting` on publish. The shadow rooting verifier may run as an internal emit check on shadow-stack platforms only. Precise stack maps are LLVM-only later, never C.
 
@@ -119,16 +119,6 @@ The conservative scan reads `[saved SP, stack end)` for each thread. The stack e
 
 A level includes the ones before it. With more than one permutation, each is written to a subdirectory named after it. `IsSupported` checks are compile-time constants per permutation.
 
-### Clang-specific (`publish`)
-
-| Option | Values | Default | Meaning |
-|--------|--------|---------|---------|
-| `--llvm-jit` | flag | off | Build an LLVM-JIT package (`bin/clang-jit`) instead of a normal executable; selects Clang when no compiler is named. |
-| `--llvm-library` | path | Clang install’s `LLVM-C.dll` / `libLLVM.so` / `libLLVM.dylib` | LLVM shared library to ship. |
-| `--no-llvm-library` | flag | off (library is shipped) | Do not copy the LLVM library; the launcher uses the machine’s. |
-
-JIT launcher environment variables: `IL2X_JIT_VERBOSE` (`1` = verbose), `IL2X_JIT_CACHE` (`0` = no cache, else cache directory), `IL2X_JIT_LLVM` (override shipped LLVM library).
-
 ---
 
 ## `test`
@@ -150,7 +140,6 @@ Each test is a console project under the tests directory. Project metadata can s
 | `--simd` | same as publish | `baseline` | SIMD permutations; ones this CPU cannot run are skipped at run time. |
 | `--configuration` | `debug`, `release` | `release` | Build configuration. |
 | `--ide` | `vs` | none | Also generate IDE projects for every test. |
-| `--llvm-jit` | flag | off | Clang runs tests via LLVM JIT (`clang-jit`); packages omit a shipped LLVM library. |
 | `--no-build-tests` | flag | off | Do not rebuild test programs with `dotnet` first. |
 | `--timeout` | seconds | `60` | Time limit for one test run. |
 | `--host` | `node`, `firefox` | `node` | Where **asm.js** programs run (`--compiler asmjs` alone). `firefox` is headless; pass `--firefox` (or set `IL2X_FIREFOX`) with `firefox.exe` when needed. |
@@ -247,6 +236,4 @@ The tests that need threads (`Threading`, `UnhandledThreadException`, `WaitHandl
 | `IL2X_GCC` / `IL2X_CLANG` | Explicit path to `gcc` / `clang` (`--gcc` comes before `IL2X_GCC`). |
 | `CC` | Used when it names the requested tool. |
 | `IL2X_MSYS2` / `MSYS2_PATH` | MSYS2 root for finding MinGW gcc on Windows when it is not on PATH. The default install directory `C:\msys64` is tried after it. |
-| `IL2X_JIT_VERBOSE`, `IL2X_JIT_CACHE`, `IL2X_JIT_LLVM` | LLVM-JIT launcher (see publish Clang options). |
-
 Scratch logs for hosted targets belong under `Tests_Hosted/`, not the repo root.

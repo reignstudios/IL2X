@@ -113,11 +113,6 @@ public sealed class CEmitter : IEmitter
 		result.Success = true;
 		if (target.Compilers.Count == 0) return result;
 
-		if (target.LlvmJit && !target.Compilers.Contains(CCompiler.Clang))
-		{
-			context.Diagnostics.Warning("The LLVM JIT is an option of Clang, which is not among the compilers to build with: no JIT package is built");
-		}
-
 		if (thirdPartyProblem != null)
 		{
 			context.Diagnostics.Error(thirdPartyProblem);
@@ -825,12 +820,8 @@ public sealed class CEmitter : IEmitter
 		var needed = new List<string>
 		{
 			CRuntimeFiles.PlatformHeader, CRuntimeFiles.GCHeader, CRuntimeFiles.RuntimeHeader, CRuntimeFiles.RuntimeSource,
-			CRuntimeFiles.GCSource(target.GarbageCollector),
-
-			// Included by GC backends in every build; its content only exists in programs built for the LLVM JIT
-			CRuntimeFiles.JitHeader
+			CRuntimeFiles.GCSource(target.GarbageCollector)
 		};
-		if (target.LlvmJit) needed.Add(CRuntimeFiles.JitSource);
 		if (target.GarbageCollector == CGarbageCollector.Portable) needed.Add(CRuntimeFiles.PortableGCHeader);
 		if (target.ThreadEmulation)
 		{
@@ -953,12 +944,6 @@ public sealed class CEmitter : IEmitter
 				sources.Defines.AddRange(["GC_THREADS", "THREAD_LOCAL_ALLOC"]);
 				if (!OperatingSystem.IsWindows()) sources.Defines.Add("_REENTRANT");
 				sources.Threads = true;
-
-				// The collector keeps the allocation lists of a thread in thread local storage. In the JIT of LLVM
-				// variables of that kind are emulated (il2x_jit.c) and cost a function call that takes a lock the
-				// first time; the storage functions of the operating system, which the collector can use as well,
-				// are faster there and keep it independent of the runtime.
-				sources.JitDefines.Add(OperatingSystem.IsWindows() ? "USE_WIN32_SPECIFIC" : "USE_PTHREAD_SPECIFIC");
 
 				// The collector needs atomic operations for that. Clang and GCC have them built in; for other
 				// compilers they come from libatomic_ops, of which only the headers are used.
