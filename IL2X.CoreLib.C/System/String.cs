@@ -368,6 +368,50 @@ namespace System
 			return -1;
 		}
 
+		// ---- the same for texts that are not strings (MemoryExtensions) ----
+
+		internal static bool SpanEquals(ReadOnlySpan<char> a, ReadOnlySpan<char> b, StringComparison comparisonType)
+		{
+			bool ignoreCase = IgnoresCase(comparisonType);
+			if (a.Length != b.Length) return false;
+
+			fixed (char* charsA = a)
+			fixed (char* charsB = b)
+			{
+				return EqualsCore(charsA, charsB, a.Length, ignoreCase);
+			}
+		}
+
+		internal static int SpanCompare(ReadOnlySpan<char> a, ReadOnlySpan<char> b, StringComparison comparisonType)
+		{
+			bool ignoreCase = IgnoresCase(comparisonType);
+			fixed (char* charsA = a)
+			fixed (char* charsB = b)
+			{
+				return CompareCore(charsA, a.Length, charsB, b.Length, ignoreCase);
+			}
+		}
+
+		internal static int SpanIndexOf(ReadOnlySpan<char> text, ReadOnlySpan<char> value, StringComparison comparisonType)
+		{
+			bool ignoreCase = IgnoresCase(comparisonType);
+			fixed (char* textChars = text)
+			fixed (char* valueChars = value)
+			{
+				return IndexOfCore(textChars, text.Length, valueChars, value.Length, ignoreCase);
+			}
+		}
+
+		internal static int SpanLastIndexOf(ReadOnlySpan<char> text, ReadOnlySpan<char> value, StringComparison comparisonType)
+		{
+			bool ignoreCase = IgnoresCase(comparisonType);
+			fixed (char* textChars = text)
+			fixed (char* valueChars = value)
+			{
+				return LastIndexOfCore(textChars, text.Length, valueChars, value.Length, ignoreCase);
+			}
+		}
+
 		public override bool Equals(object? obj) => obj is string other && Equals(this, other);
 
 		public bool Equals(string? value) => Equals(this, value);

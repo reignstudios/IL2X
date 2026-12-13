@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System.Runtime.CompilerServices;
 using IL2X;
 using IL2X.Runtime;
@@ -663,9 +664,9 @@ namespace System
 	/// <summary>
 	/// Creates spans over arrays and strings, and searches, compares and sorts spans.
 	///
-	/// Deviations from .NET: the overloads that take an Index, a Range, an ArraySegment, a Memory, a
-	/// StringComparison, an IComparer or an IEqualityComparer do not exist (IL2X.CoreLib.C does not have those types
-	/// yet), and nothing is vectorized.
+	/// Deviations from .NET: the overloads that take an Index, a Range, an ArraySegment, a Memory or an
+	/// IComparer do not exist, the ones with a StringComparison compare like the methods of String do (the
+	/// culture is ignored), and nothing is vectorized.
 	/// </summary>
 	public static partial class MemoryExtensions
 	{
@@ -763,7 +764,68 @@ namespace System
 				&& SpanHelpers.SequenceEqual(ref Unsafe.Add(ref span._reference, span.Length - value.Length), ref value._reference, value.Length);
 		}
 
+		/// <summary>The elements of both spans are equal by the comparer, or by the default comparer of T when it is null.</summary>
+		public static bool SequenceEqual<T>(this ReadOnlySpan<T> span, ReadOnlySpan<T> other, IEqualityComparer<T>? comparer)
+		{
+			if (span.Length != other.Length) return false;
+			comparer ??= EqualityComparer<T>.Default;
+			for (int i = 0; i != span.Length; ++i)
+			{
+				if (!comparer.Equals(span[i], other[i])) return false;
+			}
+			return true;
+		}
+
+		public static bool SequenceEqual<T>(this Span<T> span, ReadOnlySpan<T> other, IEqualityComparer<T>? comparer) => SequenceEqual((ReadOnlySpan<T>)span, other, comparer);
+
+		// ---- comparing text ----
+
+		public static bool Equals(this ReadOnlySpan<char> span, ReadOnlySpan<char> other, StringComparison comparisonType) => string.SpanEquals(span, other, comparisonType);
+
+		/// <summary>The order of two texts, like String.Compare.</summary>
+		public static int CompareTo(this ReadOnlySpan<char> span, ReadOnlySpan<char> other, StringComparison comparisonType) => string.SpanCompare(span, other, comparisonType);
+
+		public static bool StartsWith(this ReadOnlySpan<char> span, ReadOnlySpan<char> value, StringComparison comparisonType)
+		{
+			return value.Length <= span.Length && string.SpanEquals(span.Slice(0, value.Length), value, comparisonType);
+		}
+
+		public static bool EndsWith(this ReadOnlySpan<char> span, ReadOnlySpan<char> value, StringComparison comparisonType)
+		{
+			return value.Length <= span.Length && string.SpanEquals(span.Slice(span.Length - value.Length), value, comparisonType);
+		}
+
+		public static bool Contains(this ReadOnlySpan<char> span, ReadOnlySpan<char> value, StringComparison comparisonType) => string.SpanIndexOf(span, value, comparisonType) >= 0;
+
+		/// <summary>Index of the first place where the text of value starts, or -1. An empty value is found at 0.</summary>
+		public static int IndexOf(this ReadOnlySpan<char> span, ReadOnlySpan<char> value, StringComparison comparisonType) => string.SpanIndexOf(span, value, comparisonType);
+
+		public static int LastIndexOf(this ReadOnlySpan<char> span, ReadOnlySpan<char> value, StringComparison comparisonType) => string.SpanLastIndexOf(span, value, comparisonType);
+
 		// ---- searching ----
+
+		/// <summary>Whether an element equals the value by the comparer, or by the default comparer of T when it is null.</summary>
+		public static bool Contains<T>(this ReadOnlySpan<T> span, T value, IEqualityComparer<T>? comparer) => IndexOf(span, value, comparer) >= 0;
+
+		public static int IndexOf<T>(this ReadOnlySpan<T> span, T value, IEqualityComparer<T>? comparer)
+		{
+			comparer ??= EqualityComparer<T>.Default;
+			for (int i = 0; i != span.Length; ++i)
+			{
+				if (comparer.Equals(span[i], value)) return i;
+			}
+			return -1;
+		}
+
+		public static int LastIndexOf<T>(this ReadOnlySpan<T> span, T value, IEqualityComparer<T>? comparer)
+		{
+			comparer ??= EqualityComparer<T>.Default;
+			for (int i = span.Length - 1; i >= 0; --i)
+			{
+				if (comparer.Equals(span[i], value)) return i;
+			}
+			return -1;
+		}
 
 		public static bool Contains<T>(this ReadOnlySpan<T> span, T value) where T : IEquatable<T>?
 		{

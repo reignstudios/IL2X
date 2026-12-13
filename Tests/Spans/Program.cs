@@ -290,12 +290,45 @@ internal static unsafe class Program
 		Print("no segment", ((ReadOnlySpan<int>)default(ArraySegment<int>)).IsEmpty);
 	}
 
+	private static void TextComparisons()
+	{
+		ReadOnlySpan<char> text = "Hello World".AsSpan();
+		Print("starts ordinal", text.StartsWith("hello".AsSpan(), StringComparison.Ordinal));
+		Print("starts ignoring case", text.StartsWith("hello".AsSpan(), StringComparison.OrdinalIgnoreCase));
+		Print("starts longer", text.StartsWith("Hello World!".AsSpan(), StringComparison.Ordinal));
+		Print("starts empty", text.StartsWith(default, StringComparison.Ordinal));
+		Print("ends ordinal", text.EndsWith("World".AsSpan(), StringComparison.Ordinal));
+		Print("ends ignoring case", text.EndsWith("WORLD".AsSpan(), StringComparison.OrdinalIgnoreCase));
+		Print("ends other", text.EndsWith("word".AsSpan(), StringComparison.OrdinalIgnoreCase));
+		Print("equals", text.Equals("hello world".AsSpan(), StringComparison.Ordinal));
+		Print("equals ignoring case", text.Equals("hello world".AsSpan(), StringComparison.OrdinalIgnoreCase));
+		Print("contains", text.Contains("lo W".AsSpan(), StringComparison.Ordinal));
+		Print("contains ignoring case", text.Contains("O WOR".AsSpan(), StringComparison.OrdinalIgnoreCase));
+		Print("index", text.IndexOf("o".AsSpan(), StringComparison.Ordinal));
+		Print("index ignoring case", text.IndexOf("WORLD".AsSpan(), StringComparison.OrdinalIgnoreCase));
+		Print("index missing", text.IndexOf("x".AsSpan(), StringComparison.OrdinalIgnoreCase));
+		Print("last index", text.LastIndexOf("O".AsSpan(), StringComparison.OrdinalIgnoreCase));
+		Print("compare", Math.Sign(text.CompareTo("hello world".AsSpan(), StringComparison.Ordinal)));
+		Print("compare ignoring case", text.CompareTo("hello world".AsSpan(), StringComparison.OrdinalIgnoreCase));
+		Print("compare shorter", Math.Sign(text.CompareTo("Hello".AsSpan(), StringComparison.Ordinal)));
+
+		// elements compared by a comparer
+		ReadOnlySpan<string> words = new[] { "one", "Two", "three" };
+		Print("contains by comparer", words.Contains("two", StringComparer.OrdinalIgnoreCase));
+		Print("contains by default", words.Contains("two", null));
+		Print("index by comparer", words.IndexOf("THREE", StringComparer.OrdinalIgnoreCase));
+		Print("last index by comparer", words.LastIndexOf("ONE", StringComparer.OrdinalIgnoreCase));
+		Print("equal by comparer", words.SequenceEqual(new[] { "ONE", "TWO", "THREE" }, StringComparer.OrdinalIgnoreCase));
+		Print("equal by default", words.SequenceEqual(new[] { "ONE", "TWO", "THREE" }, null));
+	}
+
 	private static int Main()
 	{
 		Arrays();
 		Limits();
 		Memory();
 		Text();
+		TextComparisons();
 		UnsafeOperations();
 		ArrayMembers();
 		Segments();
