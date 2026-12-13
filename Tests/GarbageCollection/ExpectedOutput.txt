@@ -11,3 +11,6 @@ name 99
 269 1007 1567
 10
 1990
+False
+Interactive
+LowLatency

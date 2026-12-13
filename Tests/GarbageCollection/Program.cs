@@ -161,6 +161,12 @@ internal static class Program
 		Console.WriteLine(blocks.Count);
 		Console.WriteLine(blocks[0][63]);
 
+		// the settings of the .NET collector: they are kept, and change nothing here
+		Console.WriteLine(System.Runtime.GCSettings.IsServerGC);
+		Console.WriteLine(System.Runtime.GCSettings.LatencyMode);
+		System.Runtime.GCSettings.LatencyMode = System.Runtime.GCLatencyMode.LowLatency;
+		Console.WriteLine(System.Runtime.GCSettings.LatencyMode);
+
 		if (stress)
 			Console.Error.WriteLine("GarbageCollection stress: collections=" + GC.CollectionCount());
 
