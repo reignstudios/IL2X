@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Libraries that do and do not say they are AOT compatible. The compiler names the ones with code in the
+    program that do not: not the one that is marked, not the one nothing is used of, not the program itself.
+  -->
+  <PropertyGroup>
+    <IL2XExpectedDiagnostics>
+      warning: 2 of 3 libraries in the program are not marked AOT compatible (IsAotCompatible in the project). They are compiled anyway, but the reflection such libraries use can make the program larger: AotCompatible.Plain, AotCompatible.Trimmable
+    </IL2XExpectedDiagnostics>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Remove="Marked\**;Plain\**;Trimmable\**;Idle\**" />
+    <ProjectReference Include="Marked\AotCompatible.Marked.csproj" />
+    <ProjectReference Include="Plain\AotCompatible.Plain.csproj" />
+    <ProjectReference Include="Trimmable\AotCompatible.Trimmable.csproj" />
+    <ProjectReference Include="Idle\AotCompatible.Idle.csproj" />
+  </ItemGroup>
+
+</Project>

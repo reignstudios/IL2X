@@ -20,8 +20,9 @@ internal static class TestCommand
 		A test is a console project in the tests directory. Its project file states the expected exit
 		code (<IL2XExpectedExitCode>, default 0), optional program arguments (<IL2XArguments>,
 		separated by ';'), an optional size limit for manifest resources that become part of the
-		executable (<IL2XEmbedResources>, see --embed-resources of 'help publish') and the assemblies and
-		types that stay reflectable (<IL2XReflect>, see --reflect of 'help publish'); a file
+		executable (<IL2XEmbedResources>, see --embed-resources of 'help publish'), the assemblies and
+		types that stay reflectable (<IL2XReflect>, see --reflect of 'help publish') and messages the
+		compiler has to give for the program (<IL2XExpectedDiagnostics>, one per line as printed); a file
 		ExpectedOutput.txt next to it holds the expected standard output and
 		a file Input.txt what the program reads from its standard input (empty when there is no file).
 		A test whose output depends on the SIMD permutation has one file per permutation instead,
@@ -66,6 +67,9 @@ internal static class TestCommand
 
 		/// <summary>The assemblies and types the program is compiled with as reflectable.</summary>
 		public string[] Reflectable { get; init; } = [];
+
+		/// <summary>Messages the compiler has to give for the program, each as it is printed ("warning: ...").</summary>
+		public string[] ExpectedDiagnostics { get; init; } = [];
 
 		/// <summary>The output expected from a SIMD permutation: its own file when the test has one, otherwise the common one.</summary>
 		public string? ExpectedOutputFor(SimdDescription simd) => ExpectedOutputFor(simd, compiler: null);
@@ -379,6 +383,17 @@ internal static class TestCommand
 
 					if (failure == null)
 					{
+						var printed = result.Diagnostics.All.Select(diagnostic => diagnostic.ToString()).ToHashSet();
+						string? missing = test.ExpectedDiagnostics.FirstOrDefault(expected => !printed.Contains(expected));
+						if (missing != null)
+						{
+							failure = "the compiler did not say: " + missing + "\nit said: "
+								+ string.Join("\n          ", result.Diagnostics.All.Where(diagnostic => diagnostic.Summary || diagnostic.Severity != DiagnosticSeverity.Warning).Select(diagnostic => diagnostic.ToString()).DefaultIfEmpty("nothing"));
+						}
+					}
+
+					if (failure == null)
+					{
 						++passed;
 						Console.WriteLine($"PASS  {label}");
 					}
@@ -657,7 +672,12 @@ internal static class TestCommand
 				else throw new UsageException($"{project}: IL2XEmbedResources '{resourceLimitText}' is not a number of bytes, all or none");
 			}
 
-			tests.Add(new TestCase(name, directory, program, expectedExitCode, expectedOutput, input, programArguments) { MaxEmbeddedResourceSize = resourceLimit, Reflectable = CommandLine.Split(Property("IL2XReflect") ?? "") });
+			tests.Add(new TestCase(name, directory, program, expectedExitCode, expectedOutput, input, programArguments)
+			{
+				MaxEmbeddedResourceSize = resourceLimit,
+				Reflectable = CommandLine.Split(Property("IL2XReflect") ?? ""),
+				ExpectedDiagnostics = (Property("IL2XExpectedDiagnostics") ?? "").Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+			});
 		}
 		return tests;
 	}

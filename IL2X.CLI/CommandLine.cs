@@ -159,7 +159,7 @@ internal static class CommandLine
 	{
 		foreach (var diagnostic in diagnostics.All)
 		{
-			if (diagnostic.Severity == DiagnosticSeverity.Warning && !verbose) continue;
+			if (diagnostic.Severity == DiagnosticSeverity.Warning && !verbose && !diagnostic.Summary) continue;
 			var stream = diagnostic.Severity == DiagnosticSeverity.Error ? Console.Error : Console.Out;
 			stream.WriteLine(diagnostic.ToString());
 		}

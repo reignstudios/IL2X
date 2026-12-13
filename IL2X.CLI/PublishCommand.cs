@@ -33,7 +33,9 @@ internal static class PublishCommand
 		  --no-optimize                Skip the IL optimizer (for debugging the compiler).
 		  --strict                     Code IL2X cannot compile is an error. By default such a place throws
 		                               NotSupportedException when it is reached and is listed as a warning.
-		  -v, --verbose                Print warnings, including those of the C compilers.
+		  -v, --verbose                Print warnings, including those of the C compilers. Printed without
+		                               it: the libraries of the program that are not marked AOT compatible
+		                               (IsAotCompatible in their project), which are compiled anyway.
 
 		Tool locations (each is the only place tried when given; otherwise the environment variable, then PATH):
 		  --gcc <file>                 The gcc executable (IL2X_GCC, then gcc on PATH, then MSYS2 in C:\msys64).

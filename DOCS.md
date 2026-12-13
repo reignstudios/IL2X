@@ -42,7 +42,7 @@ Targets are emitted one after another. Options that follow a `--target` apply to
 | `--no-inline` | flag | off (inlining on) | Do not copy small / `AggressiveInlining` methods into callers. |
 | `--no-optimize` | flag | off (IL optimizer on) | Skip the IL optimizer. |
 | `--strict` | flag | off | Places IL2X cannot compile are errors (otherwise `NotSupportedException` at run time + warning). |
-| `-v`, `--verbose` | flag | off | Print warnings, including from C compilers. |
+| `-v`, `--verbose` | flag | off | Print warnings, including from C compilers. The warning about [libraries that are not marked AOT compatible](#libraries-that-are-marked-aot-compatible) is printed without it. |
 
 ### Targets
 
@@ -120,6 +120,31 @@ The conservative scan reads `[saved SP, stack end)` for each thread. The stack e
 
 A level includes the ones before it. With more than one permutation, each is written to a subdirectory named after it. `IsSupported` checks are compile-time constants per permutation.
 
+### Libraries that are marked AOT compatible
+
+IL2X strongly prefers programs whose libraries are all marked AOT compatible:
+
+```xml
+<PropertyGroup>
+  <IsAotCompatible>true</IsAotCompatible>
+</PropertyGroup>
+```
+
+A library project with this setting is checked by the analyzers of .NET for reflection and code generation that a compiled program cannot follow, and the .NET SDK writes `[assembly: AssemblyMetadata("IsAotCompatible", "True")]` into the assembly. Such a library finds nothing by name at run time, so a program made of such libraries carries none of the tables described under [Reflection and program size](#reflection-and-program-size).
+
+Libraries that are not marked are supported for compatibility, and compiled as they are. What they do with reflection is what costs size. Measured on a windowed application with Silk.NET, ImGui.NET, Serilog and Newtonsoft.Json, where 19 of the 22 libraries are not marked (msvc, x64, release): the executable is 6.4 MB, and about 2.1 MB of that is there for the reflection of its libraries. About two thirds of the 2.1 MB are tables (type descriptions, interface lists, generic instantiations, methods and attributes of reflectable types), the rest is code that only reflection reaches. A program that uses no reflection pays none of it.
+
+`publish` names the libraries that are not marked, in one warning that is printed whether or not `--verbose` is given:
+
+```text
+warning: 2 of 3 libraries in the program are not marked AOT compatible (IsAotCompatible in the project). They are compiled anyway, but the reflection such libraries use can make the program larger: Newtonsoft.Json, Plugin.Windows
+```
+
+- A library is an assembly other than the program's own that has code in the compiled program. An assembly that is referenced but not used is not in the program and not listed.
+- The marker is exactly the attribute above. `IsTrimmable` alone does not count: it says the library can be trimmed, not that it was checked for AOT.
+- The program's own assembly is never listed. `PublishAot` in an application project leaves no marker in the assembly, so there is nothing to read, and a warning on every program without one would say nothing.
+- The core library of IL2X and the IL2X libraries that stand in for .NET (`System.Text.Json`, ...) are not listed.
+- It is a warning only: the exit code and the generated program are the same with and without it.
 ### Reflection and program size
 
 A published program contains only the types and methods it can reach; everything else of its assemblies is left out. Reflection that finds things at run time needs them to be there, so the calls below keep more. A program that makes none of these calls is emitted as before and pays nothing.
@@ -131,6 +156,7 @@ A published program contains only the types and methods it can reach; everything
 | `Type.GetConstructors(BindingFlags.Static \| BindingFlags.NonPublic)`, `Type.TypeInitializer`, or `RuntimeHelpers.RunClassConstructor` with a handle that is not `typeof(X).TypeHandle` | The static constructors of the listed types and all code they reach | The size of that code; for programs whose types register themselves this is most of the program |
 | `Type.GetInterfaces()` | Every interface of every type that has a runtime description, where other programs only keep the interfaces objects are used through | A runtime description per interface that was not already described (about 0.1 KB) and 16 bytes per type and interface it implements (x64) |
 | `Type.IsSealed` | One flag in the descriptions of the types | None |
+| `Type.IsAssignableFrom()`, `IsSubclassOf()` or `IsInstanceOfType()` | For a type nothing is created of (an interface, a class without objects): the list of the interfaces it implements among those that have a runtime description | 16 bytes per such type and interface (x64); no descriptions are added |
 | `Type.GetGenericTypeDefinition()`, `GetGenericArguments()`, `GenericTypeArguments` or `MakeGenericType()` | For every instantiation of a generic type that has a runtime description: the generic type it was made of and its type arguments, each with a runtime description. `MakeGenericType` finds the instantiations the program uses somewhere (a `typeof` is enough to make one part of the program); for any other it throws `NotSupportedException`, because there is no code for it. | About 70 bytes per instantiation, the descriptions of type arguments that had none included: a console program with 1,459 instantiations of 73 generic types grew by 98 KB (msvc, x64, release) |
 
 #### Reflectable assemblies and types
@@ -183,7 +209,7 @@ Only the assemblies that refer to `Assembly.Load`, or to a method that passes a 
 IL2X.CLI test [options]
 ```
 
-Each test is a console project under the tests directory. Project metadata can set expected exit code (`IL2XExpectedExitCode`), arguments (`IL2XArguments`), embed limit (`IL2XEmbedResources`), reflectable assemblies and types (`IL2XReflect`, see `--reflect`), and input kind (`IL2XInput`: assembly / `launcher` / `single-file`). `ExpectedOutput.txt` / `Input.txt` sit next to the project; SIMD-specific expected output uses `ExpectedOutput.<simd>.txt`.
+Each test is a console project under the tests directory. Project metadata can set expected exit code (`IL2XExpectedExitCode`), arguments (`IL2XArguments`), embed limit (`IL2XEmbedResources`), reflectable assemblies and types (`IL2XReflect`, see `--reflect`), messages the compiler has to give for the program (`IL2XExpectedDiagnostics`, one per line as printed), and input kind (`IL2XInput`: assembly / `launcher` / `single-file`). `ExpectedOutput.txt` / `Input.txt` sit next to the project; SIMD-specific expected output uses `ExpectedOutput.<simd>.txt`.
 
 | Option | Values | Default | Meaning |
 |--------|--------|---------|---------|
