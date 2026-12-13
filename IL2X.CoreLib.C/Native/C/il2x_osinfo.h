@@ -4,7 +4,8 @@
  * Only linked into programs that use it.
  *
  * What the program runs on is decided when the C code is compiled, from the macros the C compiler predefines
- * for its target; nothing is asked from the system at run time except the path of the executable.
+ * for its target; nothing is asked from the system at run time except the path of the executable and the
+ * version of the system.
  */
 #ifndef IL2X_OSINFO_H
 #define IL2X_OSINFO_H
@@ -49,6 +50,13 @@ const char* il2x_osinfo_description(void);
  * length. Returns 0 when the platform cannot tell or the path is longer than capacity.
  */
 il2x_i32 il2x_osinfo_executable_path(il2x_char* buffer, il2x_i32 capacity);
+
+/*
+ * Stores the version of the operating system the program runs on in four numbers: major, minor, build and
+ * revision. On Windows it is the version of Windows, elsewhere the release of the kernel. All four are 0
+ * when the platform cannot tell.
+ */
+void il2x_osinfo_version(il2x_i32* parts);
 
 /*
  * Writes UTF-16 text to the standard error stream, encoded as UTF-8. Pending output of the standard output

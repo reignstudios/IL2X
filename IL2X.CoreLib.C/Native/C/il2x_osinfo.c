@@ -272,6 +272,80 @@ il2x_i32 il2x_osinfo_executable_path(il2x_char* buffer, il2x_i32 capacity)
 
 #endif
 
+/* ---- version of the operating system ---- */
+
+#if defined(_WIN32)
+
+#if !defined(_WINDOWS_) && !defined(_WINDOWS_H)
+typedef int (__stdcall *il2x_osinfo_procedure)(void);
+__declspec(dllimport) void* __stdcall GetModuleHandleW(const wchar_t* name);
+__declspec(dllimport) il2x_osinfo_procedure __stdcall GetProcAddress(void* module, const char* name);
+#endif
+
+typedef long (__stdcall *il2x_osinfo_rtl_get_version)(void* info);
+
+void il2x_osinfo_version(il2x_i32* parts)
+{
+	/*
+	 * RtlGetVersion of ntdll.dll tells the real version; GetVersionEx of kernel32.dll says Windows 8 to
+	 * programs without a manifest. RTL_OSVERSIONINFOW is 276 bytes: its size, the major and minor version,
+	 * the build number, the platform, and 128 characters of text.
+	 */
+	static const wchar_t library[] = { 'n', 't', 'd', 'l', 'l', '.', 'd', 'l', 'l', 0 };
+	unsigned long info[69];
+	void* module = GetModuleHandleW(library);
+	il2x_osinfo_rtl_get_version getVersion = module != 0 ? (il2x_osinfo_rtl_get_version)GetProcAddress(module, "RtlGetVersion") : 0;
+	int i;
+
+	parts[0] = parts[1] = parts[2] = parts[3] = 0;
+	if (getVersion == 0) return;
+
+	for (i = 0; i < 69; ++i) info[i] = 0;
+	info[0] = (unsigned long)sizeof(info);
+	if (getVersion(info) != 0) return;
+
+	parts[0] = (il2x_i32)info[1];
+	parts[1] = (il2x_i32)info[2];
+	parts[2] = (il2x_i32)info[3];
+}
+
+#elif (defined(__unix__) || defined(__unix) || defined(__APPLE__)) && !defined(__native_client__)
+
+#include <sys/utsname.h>
+
+void il2x_osinfo_version(il2x_i32* parts)
+{
+	/* the release of the kernel, for example "6.8.0-45-generic": the numbers at its start */
+	struct utsname name;
+	const char* text;
+	int count = 0;
+
+	parts[0] = parts[1] = parts[2] = parts[3] = 0;
+	if (uname(&name) != 0) return;
+
+	text = name.release;
+	while (count < 4 && *text >= '0' && *text <= '9')
+	{
+		long value = 0;
+		while (*text >= '0' && *text <= '9')
+		{
+			if (value < 100000000L) value = value * 10 + (*text - '0');
+			++text;
+		}
+		parts[count++] = (il2x_i32)value;
+		if (*text != '.' && *text != '-') break;
+		++text;
+	}
+}
+
+#else
+
+void il2x_osinfo_version(il2x_i32* parts)
+{
+	parts[0] = parts[1] = parts[2] = parts[3] = 0;
+}
+
+#endif
 /* ---- diagnostic output ---- */
 
 #ifndef IL2X_NO_STDIO

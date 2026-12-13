@@ -14,6 +14,16 @@ namespace System
 		/// <summary>The number of processors the program can use; 1 on platforms that cannot tell.</summary>
 		public static int ProcessorCount => RuntimeNative.EnvironmentProcessorCount();
 
+		/// <summary>The operating system the program runs on and its version (the release of the kernel outside Windows).</summary>
+		public static OperatingSystem OSVersion => OperatingSystem.Current;
+
+		/// <summary>
+		/// The version of the runtime.
+		/// Deviation from .NET: there is no runtime with a version of its own; it is the version of .NET whose
+		/// libraries the core library follows.
+		/// </summary>
+		public static Version Version => new Version(10, 0, 0);
+
 		/// <summary>Whether the program is a 64-bit one.</summary>
 		public static bool Is64BitProcess => IntPtr.Size == 8;
 
