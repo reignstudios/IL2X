@@ -66,6 +66,7 @@ static const il2x_u32 il2x_sync_monitor_gc_refs[] = {
 #define IL2X_SYNC_PHASE_WAIT_REENTER 3
 #define IL2X_SYNC_PHASE_COUNT 4
 #define IL2X_SYNC_PHASE_ANY 5
+#define IL2X_SYNC_PHASE_STATIC_INIT 6
 #endif
 
 /* A thread that waits. OS builds: stack. Emulation: heap (survives park/return). */
@@ -303,7 +304,13 @@ static il2x_bool il2x_sync_block(il2x_sync_stripe* stripe, il2x_sync_waiter* wai
 		exit(1);
 	}
 
-	if (waiter->woken) return 1;
+	if (waiter->woken)
+	{
+		/* Consume the wake. Leaving woken set spins Enter forever when another
+		 * thread unfairly took the monitor before we re-acquired (nested locks). */
+		waiter->woken = 0;
+		return 1;
+	}
 
 	if (t->sync_timed_out || (deadline >= 0 && il2x_sync_clock() >= deadline))
 	{
@@ -946,8 +953,12 @@ il2x_i32 il2x_sync_any_wait(il2x_i32 ticket, il2x_i32 timeoutMilliseconds)
 	}
 
 	deadline_ms = deadline < 0 ? -1 : deadline / 1000;
-	il2x_mutex_unlock(&il2x_sync_mutex);
+	/*
+	 * Arm WAIT_SYNC before unlock so a concurrent CountAdd/notify cannot miss this waiter
+	 * (OS path holds the mutex across condition_wait; unlocking then parking races).
+	 */
 	il2x_emulation_park_sync(deadline_ms);
+	il2x_mutex_unlock(&il2x_sync_mutex);
 	return ticket;
 #else
 	il2x_i64 remaining;
