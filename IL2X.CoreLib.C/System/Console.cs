@@ -8,6 +8,7 @@ namespace System
 	/// The console. Text is written to the standard output stream and read from the standard input stream.
 	/// Deviation from .NET: both are UTF-8 whatever the code page of the terminal is; there are no
 	/// InputEncoding and OutputEncoding to change that.
+	/// Like in .NET the characters are written as they are, and a line ends with Environment.NewLine.
 	/// </summary>
 	public static unsafe class Console
 	{
@@ -161,8 +162,8 @@ namespace System
 
 		public static void WriteLine()
 		{
-			char newLine = '\n';
-			RuntimeNative.ConsoleWrite(&newLine, 1);
+			char none = '\0';
+			RuntimeNative.ConsoleWriteLine(&none, 0);
 		}
 
 		// A line is written with one call of the native runtime, so lines of different threads do not mix.
@@ -250,7 +251,7 @@ namespace System
 			public override void WriteLine(string? value)
 			{
 				// one call of the native runtime per line, so lines of different threads do not mix
-				if (_error) Write(value + "\n");
+				if (_error) Write(value + Environment.NewLine);
 				else Console.WriteLine(value);
 			}
 		}

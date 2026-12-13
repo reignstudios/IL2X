@@ -141,7 +141,7 @@ namespace System
 			get
 			{
 				string message = base.Message;
-				return string.IsNullOrEmpty(_objectName) ? message : message + "\nObject name: '" + _objectName + "'.";
+				return string.IsNullOrEmpty(_objectName) ? message : message + Environment.NewLine + "Object name: '" + _objectName + "'.";
 			}
 		}
 	}

@@ -218,7 +218,7 @@ namespace System.Text.Json
 			}
 		}
 
-		/// <summary>The end of a line of indented text; Environment.NewLine by default, which is "\n" in IL2X on every platform.</summary>
+		/// <summary>The end of a line of indented text; Environment.NewLine by default.</summary>
 		public string NewLine
 		{
 			get => _newLine ?? Environment.NewLine;

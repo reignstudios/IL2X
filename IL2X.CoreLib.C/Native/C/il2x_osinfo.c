@@ -372,6 +372,11 @@ static void il2x_osinfo_write_utf8(const il2x_char* chars, il2x_i32 length)
 			codePoint = 0xFFFDUL;
 		}
 
+#if defined(_WIN32)
+		/* the stream is a text one, which writes "\r\n" for '\n': the '\r' of a "\r\n" is left to it */
+		if (codePoint == '\r' && i < length && chars[i] == '\n') continue;
+#endif
+
 		/* room for the longest encoding */
 		if (size > IL2X_OSINFO_ERROR_BYTES - 4)
 		{

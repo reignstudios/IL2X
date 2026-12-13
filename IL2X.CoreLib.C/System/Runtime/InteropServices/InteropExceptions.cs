@@ -77,7 +77,7 @@ namespace System.Runtime.InteropServices
 			if (!string.IsNullOrEmpty(message)) result = result + ": " + message;
 
 			Exception? inner = InnerException;
-			if (inner != null) result = result + "\n ---> " + inner.ToString();
+			if (inner != null) result = result + Environment.NewLine + " ---> " + inner.ToString();
 			return result;
 		}
 	}

@@ -585,6 +585,10 @@ static void il2x_unhandled_exception(il2x_object* exception)
 			/* UTF-8 of each code unit; the halves of a surrogate pair are not combined, they show as '?' */
 			unsigned long c = message[i];
 			if (c >= 0xD800UL && c <= 0xDFFFUL) c = '?';
+#if defined(_WIN32)
+			/* the stream is a text one, which writes "\r\n" for '\n': the '\r' of a "\r\n" is left to it */
+			if (c == '\r' && i + 1 != length && message[i + 1] == '\n') continue;
+#endif
 			if (c < 0x80UL)
 			{
 				fputc((int)c, stderr);

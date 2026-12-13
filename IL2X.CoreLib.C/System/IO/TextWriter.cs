@@ -11,7 +11,6 @@ namespace System.IO
 	///   the way the invariant culture does, whatever the provider is.
 	/// - The asynchronous operations of a writer that has none of its own are the synchronous ones (see
 	///   AsyncIO.cs).
-	/// - The default <see cref="NewLine"/> is Environment.NewLine, which is "\n" on every target here.
 	/// </summary>
 	public abstract partial class TextWriter : IDisposable
 	{

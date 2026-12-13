@@ -64,7 +64,8 @@ namespace System
 			}
 		}
 
-		public static string NewLine => "\n";
+		/// <summary>The end of a line on the system the program runs on: "\r\n" on Windows and "\n" everywhere else, like .NET.</summary>
+		public static string NewLine => InteropNative.OSPlatform() == OSInfoPlatform.Windows ? "\r\n" : "\n";
 
 		/// <summary>The directory relative paths start from. Deviation from .NET: only known on Windows and POSIX systems.</summary>
 		public static string CurrentDirectory

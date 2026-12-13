@@ -161,7 +161,7 @@ namespace System.Diagnostics
 		internal static void WriteLine(string? message)
 		{
 			Write(message);
-			Write("\n");
+			Write(Environment.NewLine);
 		}
 
 		internal static string? WithCategory(string? message, string? category)
@@ -174,8 +174,8 @@ namespace System.Diagnostics
 		internal static void Fail(string? message, string? detailMessage)
 		{
 			string text = "Process terminated. Assertion failed.";
-			if (!string.IsNullOrEmpty(message)) text = text + "\n" + message;
-			if (!string.IsNullOrEmpty(detailMessage)) text = text + "\n" + detailMessage;
+			if (!string.IsNullOrEmpty(message)) text = text + Environment.NewLine + message;
+			if (!string.IsNullOrEmpty(detailMessage)) text = text + Environment.NewLine + detailMessage;
 
 			fixed (char* chars = &text.GetRawStringData())
 			{

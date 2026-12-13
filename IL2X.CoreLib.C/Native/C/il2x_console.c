@@ -25,6 +25,51 @@
 #define IL2X_CONSOLE_UNLOCK(stream) funlockfile(stream)
 #endif
 
+/*
+ * Like the console of .NET, the characters of the program are written as they are. On Windows the stream is
+ * binary for the time of a write, so the C library does not write "\r\n" for '\n' (and "\r\r\n" for the
+ * "\r\n" that ends a line there); what native code writes with the C library keeps the mode of the stream.
+ */
+#if defined(_WIN32)
+
+#include <fcntl.h>
+#include <io.h>
+
+#define IL2X_CONSOLE_NEWLINE "\r\n"
+
+/* Returns the mode the stream had, -1 when it has no file (a program without a console). */
+static int il2x_console_begin(FILE* stream)
+{
+	int file = _fileno(stream);
+	if (file < 0) return -1;
+	fflush(stream);
+	return _setmode(file, _O_BINARY);
+}
+
+static void il2x_console_end(FILE* stream, int mode)
+{
+	fflush(stream);
+	if (mode != -1) _setmode(_fileno(stream), mode);
+}
+
+#else
+
+#define IL2X_CONSOLE_NEWLINE "\n"
+
+static int il2x_console_begin(FILE* stream)
+{
+	(void)stream;
+	return 0;
+}
+
+static void il2x_console_end(FILE* stream, int mode)
+{
+	(void)mode;
+	fflush(stream);
+}
+
+#endif
+
 /* Bytes that are handed to the stream in one piece: an unbuffered stream gets a few large writes. */
 #define IL2X_CONSOLE_CHUNK 512
 
@@ -81,27 +126,34 @@ static void il2x_console_put(FILE* stream, const il2x_char* chars, il2x_i32 leng
 
 void il2x_console_write(const il2x_char* chars, il2x_i32 length)
 {
+	int mode;
 	IL2X_CONSOLE_LOCK(stdout);
+	mode = il2x_console_begin(stdout);
 	il2x_console_put(stdout, chars, length);
-	fflush(stdout);
+	il2x_console_end(stdout, mode);
 	IL2X_CONSOLE_UNLOCK(stdout);
 }
 
 void il2x_console_write_line(const il2x_char* chars, il2x_i32 length)
 {
+	int mode;
 	IL2X_CONSOLE_LOCK(stdout);
+	mode = il2x_console_begin(stdout);
 	il2x_console_put(stdout, chars, length);
-	putc('\n', stdout);
-	fflush(stdout);
+	fputs(IL2X_CONSOLE_NEWLINE, stdout);
+	il2x_console_end(stdout, mode);
 	IL2X_CONSOLE_UNLOCK(stdout);
 }
 
 void il2x_console_write_error(const il2x_char* chars, il2x_i32 length)
 {
+	int mode;
 	/* what the program wrote to the standard output so far comes first when both go to the same place */
 	fflush(stdout);
 	IL2X_CONSOLE_LOCK(stderr);
+	mode = il2x_console_begin(stderr);
 	il2x_console_put(stderr, chars, length);
+	il2x_console_end(stderr, mode);
 	IL2X_CONSOLE_UNLOCK(stderr);
 }
 
