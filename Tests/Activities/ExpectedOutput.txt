@@ -1,0 +1,70 @@
+-- ids
+00000000000000000000000000000000
+0000000000000000
+True
+False
+True
+True
+False
+True
+0123456789abcdef0123456789abcdef 00f067aa0ba902b7
+True
+False
+True
+1 35 239
+True
+240 True
+True
+rejected 0123: idData
+rejected 0123456789ABCDEF0123456789abcdef: idData
+rejected 0123456789abcdeg0123456789abcdef: idData
+-- nesting
+True
+outer outer True Unknown False
+True
+True
+True
+True
+W3C True True False
+True True
+True
+True
+True
+True True
+True
+True
+True
+True
+inner / the inner one
+True
+True True
+True
+-- remote parent
+0af7651916cd43dd8448eb211c80319c b7ad6b7169203331 00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01 True
+True
+True
+True
+vendor=1
+True True True
+True
+-- times
+True
+True
+1500
+1
+Utc True True
+Error it failed
+Ok True
+-- tags and baggage
+tag name=value
+tag name=again
+object name=value
+object count=4
+object name=again
+value 4 True
+baggage extra=null
+baggage user=bob
+baggage tenant=t1
+baggage user=ann
+bob t1 True
+cid more ann

@@ -470,6 +470,25 @@ internal static class Program
 		Print("blocking: canceled while waiting", sum);
 	}
 
+	// each thread has its own current activity
+	private static void CurrentActivities()
+	{
+		var main = new System.Diagnostics.Activity("main").Start();
+		bool sawOwn = false;
+		bool restored = false;
+		var thread = new Thread(() =>
+		{
+			var own = new System.Diagnostics.Activity("own").Start();
+			sawOwn = ReferenceEquals(System.Diagnostics.Activity.Current, own);
+			own.Stop();
+			restored = !ReferenceEquals(System.Diagnostics.Activity.Current, own);
+		});
+		thread.Start();
+		thread.Join();
+		Console.WriteLine("activities: own = " + sawOwn + ", restored = " + restored + ", main kept = " + ReferenceEquals(System.Diagnostics.Activity.Current, main));
+		main.Stop();
+	}
+
 	private static int Main()
 	{
 		Basics();
@@ -479,6 +498,7 @@ internal static class Program
 		Allocation();
 		ParallelLoops();
 		BlockingCollections();
+		CurrentActivities();
 
 		// the program lives as long as its foreground threads, and background threads do not keep it
 		var background = new Thread(() =>

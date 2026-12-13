@@ -75,5 +75,6 @@ blocking: sum = 15002000
 blocking: unbounded = -1
 blocking: empty after a wait = False
 blocking: canceled while waiting = -1
+activities: own = True, restored = True, main kept = True
 Main returns
 the foreground thread ends after Main

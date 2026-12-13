@@ -65,6 +65,9 @@ namespace System.Threading
 		private ParameterizedThreadStart? _parameterizedStart;
 		private object? _parameter;
 		private string? _name;
+
+		// System.Diagnostics.Activity.Current of this thread
+		internal object? _currentActivity;
 		private readonly int _id;
 		private readonly int _maxStackSize;
 		private ThreadPriority _priority = ThreadPriority.Normal;
