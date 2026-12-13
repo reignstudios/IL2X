@@ -44,6 +44,10 @@ StartNew ran the action = 3
 StartNew with a result = 10
 StartNew with state = 42
 Task<int>.Factory = 77
+the scheduler = True
+StartNew with the scheduler = 4
+StartNew with a result and the scheduler = 16
+StartNew without a scheduler: ArgumentNullException
 tasks run on pool threads = True
 long running task on a pool thread = False
 long running task on a background thread = True
