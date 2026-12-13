@@ -342,8 +342,9 @@ internal sealed class CEmitState
 
 	private bool? reflectsProperties;
 
-	/// <summary>The program asks types what generic type they were made of, so it has the table of the instantiations of generic types.</summary>
-	public bool DescribesGenerics => describesGenerics ??= Types.GenericTableLookup is { } lookup && Program.Methods.Contains(lookup);
+	/// <summary>The program asks types what generic type they were made of or makes instantiations of generic types, so it has the table of the instantiations of generic types.</summary>
+	public bool DescribesGenerics => describesGenerics ??= (Types.GenericTableLookup is { } lookup && Program.Methods.Contains(lookup))
+		|| (Types.GenericTableMaker is { } maker && Program.Methods.Contains(maker));
 
 	private bool? describesGenerics;
 

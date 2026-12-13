@@ -389,8 +389,8 @@ public sealed class ProgramAnalyzer
 			foreach (var described in runtimeTypes.ToList()) RequireInterfaces(described);
 		}
 
-		// the program asks types what generic type they were made of
-		if (!describesGenerics && method == types.GenericTableLookup)
+		// the program asks types what generic type they were made of, or makes instantiations of generic types
+		if (!describesGenerics && (method == types.GenericTableLookup || method == types.GenericTableMaker))
 		{
 			describesGenerics = true;
 			foreach (var described in runtimeTypes.ToList()) RequireGenericParts(described);

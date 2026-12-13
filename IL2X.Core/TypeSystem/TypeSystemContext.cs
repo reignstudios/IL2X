@@ -479,6 +479,27 @@ public sealed partial class TypeSystemContext
 		}
 	}
 
+	private ResolvedMethod? genericTableMaker;
+	private bool genericTableMakerSearched;
+
+	/// <summary>
+	/// IL2X.Runtime.GenericNative.Make(void*, void**): finds the instantiation of a generic type with the given
+	/// type arguments. It reads the same table as <see cref="GenericTableLookup"/>, so a program that calls it
+	/// keeps the same. Null when the core library has no such method.
+	/// </summary>
+	public ResolvedMethod? GenericTableMaker
+	{
+		get
+		{
+			if (!genericTableMakerSearched)
+			{
+				genericTableMakerSearched = true;
+				if (CoreLibModule.GetType("IL2X.Runtime", "GenericNative") != null) genericTableMaker = GetCoreType("IL2X.Runtime", "GenericNative").FindMethod("Make");
+			}
+			return genericTableMaker;
+		}
+	}
+
 	public ResolvedType GetPointerType(ResolvedType elementType)
 	{
 		if (!pointerTypes.TryGetValue(elementType, out var type))
