@@ -267,6 +267,14 @@ internal sealed class CEmitState
 
 	private bool? listsInterfaces;
 
+	/// <summary>
+	/// The program asks whether a type can be assigned to another (System.Type.IsAssignableFrom), so a type
+	/// without instances names the interfaces it implements among those the program describes.
+	/// </summary>
+	public bool ComparesTypes => comparesTypes ??= Types.TypeAssignableLookup is { } lookup && Program.Methods.Contains(lookup);
+
+	private bool? comparesTypes;
+
 	/// <summary>The program asks delegates for their methods (System.Delegate.Method), so it carries the table of the methods delegates are made of.</summary>
 	public bool DescribesMethods => describesMethods ??= Types.MethodTableLookup is { } lookup && Program.Methods.Contains(lookup);
 

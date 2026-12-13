@@ -818,7 +818,12 @@ namespace System
 		public bool IsSZArray => IsArray && (ReflectionNative.TypeFlags(_handle) >> 24) == 0;
 
 		/// <summary>A variable of this type can hold an instance of the other type.</summary>
-		public bool IsAssignableFrom(Type? c) => c != null && ReflectionNative.TypeIsAssignable(_handle, c._handle);
+		public bool IsAssignableFrom(Type? c)
+		{
+			if (c is null) return false;
+			if (ReflectionNative.TypeIsAssignable(_handle, c._handle)) return true;
+			return c.IsInterface && ReferenceEquals(this, typeof(object));
+		}
 
 		public bool IsAssignableTo(Type? targetType) => targetType != null && targetType.IsAssignableFrom(this);
 

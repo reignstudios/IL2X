@@ -488,9 +488,9 @@ internal sealed class CTypeEmitter
 				tables.Append("static const il2x_interface_map ").Append(interfaces).Append("[] =\n{\n").Append(string.Join(",\n", maps)).Append("\n};\n\n");
 			}
 		}
-		else if (state.ListsInterfaces && type.Kind != ResolvedTypeKind.Void)
+		else if ((state.ListsInterfaces || state.ComparesTypes) && type.Kind != ResolvedTypeKind.Void)
 		{
-			// a type without instances in a program that lists interfaces: what it implements, without anything to call
+			// a type without instances in a program that lists interfaces or compares types: what it implements, without anything to call
 			var maps = type.Interfaces.Where(implemented => implemented.RequiresRuntimeType).Select(implemented => "\t{ &" + names.TypeInfo(implemented) + ", 0 }").ToList();
 			if (maps.Count != 0)
 			{

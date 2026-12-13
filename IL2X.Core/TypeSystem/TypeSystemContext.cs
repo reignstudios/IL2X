@@ -230,6 +230,15 @@ public sealed partial class TypeSystemContext
 	/// </summary>
 	public ResolvedMethod? InterfaceTableLookup => interfaceTableLookup ??= GetCoreType("IL2X.Runtime", "ReflectionNative").FindMethod("InterfaceCount");
 
+	private ResolvedMethod? typeAssignableLookup;
+
+	/// <summary>
+	/// IL2X.Runtime.ReflectionNative.TypeIsAssignable(void*, void*): a program that calls it compares types
+	/// (System.Type.IsAssignableFrom), also ones it has no objects of, so those name the interfaces they
+	/// implement as well. Null when the core library has no such method.
+	/// </summary>
+	public ResolvedMethod? TypeAssignableLookup => typeAssignableLookup ??= GetCoreType("IL2X.Runtime", "ReflectionNative").FindMethod("TypeIsAssignable");
+
 	private ResolvedMethod? delegateFactoryLookup;
 
 	/// <summary>
