@@ -34,6 +34,34 @@ public sealed class CEmitter : IEmitter
 			?? throw new ArgumentException($"The C emitter needs a {nameof(CTargetDescription)}", nameof(context));
 		state = new CEmitState(context.Program, target, context.Diagnostics);
 
+		// Asm.js + reachable Thread.Start (il2x_thread_start): logical-thread emulation (no pthreads)
+		// and resumable method emit. Programs that never start threads stay on today's emit/runtime.
+		bool canStartThreads = CEmitState.ProgramCanStartThreads(context.Program);
+		if (target.Compilers.Contains(CCompiler.AsmJs) && canStartThreads)
+			target.ThreadEmulation = true;
+
+		// Native / calli / C-expression → managed: C-ABI stubs that push resumable frames
+		// (Thread.Run, reflection invokers, RuntimeType.FromHandle for typeof / IRTypeObject).
+		if (state.ResumableEmit)
+		{
+			var typeObjectFactory = state.Types.TypeObjectFactory;
+			if (state.UsesResumableAbi(typeObjectFactory))
+				typeObjectFactory.NeedsManagedEntryStub = true;
+
+			foreach (var method in context.Program.Methods)
+			{
+				if (method.DescriptionInvoker is { } invoker && state.UsesResumableAbi(invoker))
+					invoker.NeedsManagedEntryStub = true;
+				if (method.DescriptionDetails is { } details && state.UsesResumableAbi(details))
+					details.NeedsManagedEntryStub = true;
+				if (state.UsesResumableAbi(method)
+					&& method.Name == "Run"
+					&& method.IsStatic
+					&& method.DeclaringType.FullName == "System.Threading.Thread")
+					method.NeedsManagedEntryStub = true;
+			}
+		}
+
 		var result = new EmitResult { TargetName = target.TargetName, Simd = context.Simd, OutputDirectory = context.OutputDirectory };
 
 		// ---- generate ----
@@ -84,11 +112,6 @@ public sealed class CEmitter : IEmitter
 
 		result.Success = true;
 		if (target.Compilers.Count == 0) return result;
-
-		if (target.LlvmJit && !target.Compilers.Contains(CCompiler.Clang))
-		{
-			context.Diagnostics.Warning("The LLVM JIT is an option of Clang, which is not among the compilers to build with: no JIT package is built");
-		}
 
 		if (thirdPartyProblem != null)
 		{
@@ -227,6 +250,7 @@ public sealed class CEmitter : IEmitter
 		if (state.UsesAssemblies) GenerateAssemblies();
 		if (state.DescribesMethods) GenerateMethods();
 		units.Add(GenerateMain());
+		if (state.ResumableEmit) units.Add(GenerateResumableMeta());
 
 		// ---- string table: last, when every literal is known ----
 		if (units.Any(unit => unit.CodeUsesStrings))
@@ -396,12 +420,16 @@ public sealed class CEmitter : IEmitter
 			var returnType = method.ReturnType;
 
 			if (count != 0) rows.Append(",\n");
+			string invokerFn = invoker.NeedsManagedEntryStub ? names.ManagedEntryStub(invoker) : names.Method(invoker);
+			string detailsFn = details == null ? "0"
+				: "(il2x_fnptr)" + (details.NeedsManagedEntryStub ? names.ManagedEntryStub(details) : names.Method(details));
 			rows.Append("\t{ (il2x_fnptr)").Append(function).Append(", ").Append(withNames ? CEmitState.StringLiteral(method.Name) : "0").Append(", &")
 				.Append(names.TypeInfo(method.DeclaringType)).Append(", ")
 				.Append(returnType.RequiresRuntimeType ? "&" + names.TypeInfo(returnType) : "0").Append(", ")
 				.Append(flags.Count == 0 ? "0" : string.Join(" | ", flags)).Append(", ").Append(parameterCount.ToString(invariant)).Append(", ")
-				.Append(parameterTypes).Append(", ").Append(parameterNames).Append(", ").Append(parameterFlags).Append(", (il2x_fnptr)").Append(names.Method(invoker)).Append(", ")
-				.Append(details != null ? "(il2x_fnptr)" + names.Method(details) : "0").Append(" }");
+				.Append(parameterTypes).Append(", ").Append(parameterNames).Append(", ").Append(parameterFlags)
+				.Append(", (il2x_fnptr)").Append(invokerFn).Append(", ")
+				.Append(detailsFn).Append(" }");
 			++count;
 		}
 		names.Uses = null;
@@ -436,6 +464,43 @@ public sealed class CEmitter : IEmitter
 		code.Append("\t*length = message->").Append(names.Field(lengthField)).Append(";\n");
 		code.Append("\treturn &message->").Append(names.Field(firstCharField)).Append(";\n}\n\n");
 		return true;
+	}
+
+	/// <summary>Lookup table from resumable function pointer to full frame size (virtual / delegate invokes).</summary>
+	private CUnit GenerateResumableMeta()
+	{
+		var names = state.Names;
+		var unit = new CUnit("il2x_resumable_meta");
+		unit.NativeHeaders.Add(CRuntimeFiles.ResumableHeader);
+		names.Uses = unit.CodeDependencies;
+
+		var code = new StringBuilder();
+		code.Append("size_t il2x_resumable_frame_bytes(il2x_resumable_fn fn)\n{\n");
+
+		foreach (var method in state.Program.Methods)
+		{
+			if (!state.UsesResumableAbi(method)) continue;
+			names.Uses?.Add(method.DeclaringType);
+			code.Append("\tif (fn == (il2x_resumable_fn)").Append(names.Method(method)).Append(") return ")
+				.Append(state.FrameBytesName(method)).Append(";\n");
+			if (method.NeedsUnboxingEntry)
+			{
+				code.Append("\tif (fn == (il2x_resumable_fn)").Append(names.UnboxThunk(method)).Append(") return ")
+					.Append(names.UnboxThunk(method)).Append("_frame_bytes;\n");
+			}
+		}
+
+		foreach (var method in state.Program.GenericVirtualCalls)
+		{
+			names.Uses?.Add(method.DeclaringType);
+			code.Append("\tif (fn == (il2x_resumable_fn)").Append(names.GenericVirtualDispatcher(method)).Append(") return ")
+				.Append(names.GenericVirtualDispatcher(method)).Append("_frame_bytes;\n");
+		}
+
+		code.Append("\treturn sizeof(il2x_resumable_frame);\n}\n");
+		names.Uses = null;
+		unit.Code = code.ToString();
+		return unit;
 	}
 
 	/// <summary>The C entry point: starts the runtime, registers static fields as GC roots and calls the managed Main.</summary>
@@ -512,17 +577,73 @@ public sealed class CEmitter : IEmitter
 			code.Append("\tif (!IL2X_STATIC_INIT_DONE(").Append(names.StaticInitFlag(entryType)).Append(")) ").Append(names.StaticInitFunction(entryType)).Append("();\n");
 		}
 
-		string arguments = "";
-		if (takesArguments)
+		if (state.ResumableEmit)
 		{
-			arguments = names.Method(program.CreateArguments!) + "((il2x_i32)argc, (il2x_u8**)argv)";
+			unit.NativeHeaders.Add(CRuntimeFiles.ResumableHeader);
+			if (takesArguments)
+			{
+				var createArgs = program.CreateArguments!;
+				code.Append("\t{\n");
+				code.Append("\t\t").Append(state.CallFrameTypeName(createArgs)).Append("* args_frame;\n");
+				code.Append("\t\t").Append(state.CallFrameTypeName(entryPoint)).Append("* entry_frame;\n");
+				code.Append("\t\t").Append(names.CType(createArgs.ReturnType)).Append(" argv_managed;\n");
+				code.Append("\t\til2x_resumable_init();\n");
+				code.Append("\t\targs_frame = (").Append(state.CallFrameTypeName(createArgs))
+					.Append("*)il2x_resumable_push((il2x_resumable_fn)").Append(names.Method(createArgs))
+					.Append(", ").Append(state.FrameBytesName(createArgs)).Append(");\n");
+				code.Append("\t\targs_frame->p0 = (il2x_i32)argc;\n");
+				code.Append("\t\targs_frame->p1 = (il2x_u8**)argv;\n");
+				code.Append("\t\tif (il2x_resumable_invoke(&args_frame->base) == IL2X_RESUMABLE_EXCEPTION)\n");
+				code.Append("\t\t{\n\t\t\til2x_resumable_pop();\n\t\t\til2x_throw(il2x_exception_current);\n\t\t}\n");
+				code.Append("\t\targv_managed = args_frame->il2x_ret;\n");
+				code.Append("\t\til2x_resumable_pop();\n");
+				code.Append("\t\tentry_frame = (").Append(state.CallFrameTypeName(entryPoint))
+					.Append("*)il2x_resumable_push((il2x_resumable_fn)").Append(names.Method(entryPoint))
+					.Append(", ").Append(state.FrameBytesName(entryPoint)).Append(");\n");
+				code.Append("\t\tentry_frame->p0 = argv_managed;\n");
+				code.Append("\t\tif (il2x_resumable_invoke(&entry_frame->base) == IL2X_RESUMABLE_EXCEPTION)\n");
+				code.Append("\t\t{\n\t\t\til2x_resumable_pop();\n\t\t\til2x_throw(il2x_exception_current);\n\t\t}\n");
+				if (returnsValue) code.Append("\t\tresult = entry_frame->il2x_ret;\n");
+				code.Append("\t\til2x_resumable_pop();\n\t}\n");
+			}
+			else
+			{
+				code.Append("\t(void)argc;\n\t(void)argv;\n");
+				if (returnsValue)
+				{
+					code.Append("\t{\n\t\t").Append(state.CallFrameTypeName(entryPoint)).Append("* entry_frame;\n");
+					code.Append("\t\til2x_resumable_init();\n");
+					code.Append("\t\tentry_frame = (").Append(state.CallFrameTypeName(entryPoint))
+						.Append("*)il2x_resumable_push((il2x_resumable_fn)").Append(names.Method(entryPoint))
+						.Append(", ").Append(state.FrameBytesName(entryPoint)).Append(");\n");
+					code.Append("\t\tif (il2x_resumable_invoke(&entry_frame->base) == IL2X_RESUMABLE_EXCEPTION)\n");
+					code.Append("\t\t{\n\t\t\til2x_resumable_pop();\n\t\t\til2x_throw(il2x_exception_current);\n\t\t}\n");
+					code.Append("\t\tresult = entry_frame->il2x_ret;\n");
+					code.Append("\t\til2x_resumable_pop();\n\t}\n");
+				}
+				else
+				{
+					code.Append("\tif (il2x_resumable_run((il2x_resumable_fn)").Append(names.Method(entryPoint))
+						.Append(", ").Append(state.FrameBytesName(entryPoint))
+						.Append(") == IL2X_RESUMABLE_EXCEPTION)\n");
+					code.Append("\t\til2x_throw(il2x_exception_current);\n");
+				}
+			}
 		}
 		else
 		{
-			code.Append("\t(void)argc;\n\t(void)argv;\n");
-		}
+			string arguments = "";
+			if (takesArguments)
+			{
+				arguments = names.Method(program.CreateArguments!) + "((il2x_i32)argc, (il2x_u8**)argv)";
+			}
+			else
+			{
+				code.Append("\t(void)argc;\n\t(void)argv;\n");
+			}
 
-		code.Append('\t').Append(returnsValue ? "result = " : "").Append(names.Method(entryPoint)).Append('(').Append(arguments).Append(");\n");
+			code.Append('\t').Append(returnsValue ? "result = " : "").Append(names.Method(entryPoint)).Append('(').Append(arguments).Append(");\n");
+		}
 		code.Append("\til2x_runtime_shutdown();\n");
 		code.Append(returnsValue ? "\treturn (int)result;\n" : "\treturn 0;\n");
 		code.Append("}\n");
@@ -699,13 +820,14 @@ public sealed class CEmitter : IEmitter
 		var needed = new List<string>
 		{
 			CRuntimeFiles.PlatformHeader, CRuntimeFiles.GCHeader, CRuntimeFiles.RuntimeHeader, CRuntimeFiles.RuntimeSource,
-			CRuntimeFiles.GCSource(target.GarbageCollector),
-
-			// Included by GC backends in every build; its content only exists in programs built for the LLVM JIT
-			CRuntimeFiles.JitHeader
+			CRuntimeFiles.GCSource(target.GarbageCollector)
 		};
-		if (target.LlvmJit) needed.Add(CRuntimeFiles.JitSource);
 		if (target.GarbageCollector == CGarbageCollector.Portable) needed.Add(CRuntimeFiles.PortableGCHeader);
+		if (target.ThreadEmulation)
+		{
+			needed.Add(CRuntimeFiles.ResumableHeader);
+			needed.Add(CRuntimeFiles.ResumableSource);
+		}
 
 		foreach (string header in units.SelectMany(unit => unit.AllNativeHeaders).Distinct())
 		{
@@ -773,14 +895,21 @@ public sealed class CEmitter : IEmitter
 		if (archDefine.Length != 0 && !request.Defines.Contains(archDefine))
 			request.Defines.Add(archDefine);
 
-		// A program that can start threads gets the thread safe variant of the runtime; every other program
-		// is built without locks, thread local storage and the thread support of the garbage collector.
-		bool threads = units.Any(unit => unit.NativeHeaders.Contains(CRuntimeFiles.ThreadHeader));
+		// Thread-safe runtime when the program can reach Thread.Start (il2x_thread_start), matching CoreLib:
+		// CurrentThread / Sleep alone do not count. Also err towards on if emit pulled in il2x_thread.h
+		// (a start call was generated) even when the early scan missed it.
+		bool threads = CEmitState.ProgramCanStartThreads(state.Program)
+			|| units.Any(unit => unit.NativeHeaders.Contains(CRuntimeFiles.ThreadHeader));
 		if (threads)
 		{
 			request.Threads = true;
 			if (!request.Defines.Contains(CRuntimeFiles.ThreadsDefine)) request.Defines.Add(CRuntimeFiles.ThreadsDefine);
 		}
+		// Asm.js: any threaded build uses emulation (no -pthread). Primary gate is reachable Thread.Start;
+		// ThreadHeader from emit is the err-towards-on safety net (same as threads above).
+		if (threads && target.Compilers.Contains(CCompiler.AsmJs))
+			target.ThreadEmulation = true;
+		request.ThreadEmulation = target.ThreadEmulation;
 
 		if (target.GarbageCollector == CGarbageCollector.Portable)
 		{
@@ -815,12 +944,6 @@ public sealed class CEmitter : IEmitter
 				sources.Defines.AddRange(["GC_THREADS", "THREAD_LOCAL_ALLOC"]);
 				if (!OperatingSystem.IsWindows()) sources.Defines.Add("_REENTRANT");
 				sources.Threads = true;
-
-				// The collector keeps the allocation lists of a thread in thread local storage. In the JIT of LLVM
-				// variables of that kind are emulated (il2x_jit.c) and cost a function call that takes a lock the
-				// first time; the storage functions of the operating system, which the collector can use as well,
-				// are faster there and keep it independent of the runtime.
-				sources.JitDefines.Add(OperatingSystem.IsWindows() ? "USE_WIN32_SPECIFIC" : "USE_PTHREAD_SPECIFIC");
 
 				// The collector needs atomic operations for that. Clang and GCC have them built in; for other
 				// compilers they come from libatomic_ops, of which only the headers are used.
@@ -876,6 +999,7 @@ internal static class CBuildRequestExtensions
 		request.Libraries.AddRange(other.Libraries);
 		request.DataFiles.AddRange(other.DataFiles);
 		request.Threads = other.Threads;
+		request.ThreadEmulation = other.ThreadEmulation;
 		return request;
 	}
 }

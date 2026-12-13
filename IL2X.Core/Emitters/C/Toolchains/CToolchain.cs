@@ -16,9 +16,6 @@ public sealed class CThirdPartySources
 	public Dictionary<CCompiler, List<string>> CompilerIncludeDirectories { get; } = [];
 	public Dictionary<CCompiler, List<string>> CompilerDefines { get; } = [];
 
-	/// <summary>Definitions on top of the others when the sources are compiled for the JIT of LLVM (see CTargetDescription.LlvmJit).</summary>
-	public List<string> JitDefines { get; } = [];
-
 	/// <summary>The sources are built for a program with threads.</summary>
 	public bool Threads { get; set; }
 
@@ -51,6 +48,9 @@ public sealed class CBuildRequest
 
 	/// <summary>The program starts threads: compilers that need to be told (POSIX threads) are.</summary>
 	public bool Threads { get; set; }
+
+	/// <summary>Asm.js logical-thread emulation (<c>IL2X_THREAD_EMULATION</c>); never set for other compilers.</summary>
+	public bool ThreadEmulation { get; set; }
 
 	/// <summary>
 	/// Files the program reads at run time (large manifest resources): where the emitter wrote them, and their
@@ -97,10 +97,9 @@ public abstract class CToolchain
 	public static CToolchain Create(CCompiler compiler, CTargetDescription? target = null) => compiler switch
 	{
 		CCompiler.Msvc => new MsvcToolchain(),
-		CCompiler.Clang when target is { LlvmJit: true } => new GnuToolchain(CCompiler.Clang, new LlvmJitOptions(target.LlvmLibraryPath, target.ShipLlvmLibrary)),
 		CCompiler.Clang => new GnuToolchain(CCompiler.Clang),
-		CCompiler.Gcc => new GnuToolchain(CCompiler.Gcc),
-		CCompiler.Wasm or CCompiler.AsmJs or CCompiler.PNaCl or CCompiler.NaCl => new HostedToolchain(compiler),
+		CCompiler.Gcc => new GnuToolchain(CCompiler.Gcc, target?.Tools),
+		CCompiler.Wasm or CCompiler.AsmJs or CCompiler.PNaCl or CCompiler.NaCl => new HostedToolchain(compiler, target?.Tools),
 		_ => throw new ArgumentOutOfRangeException(nameof(compiler))
 	};
 

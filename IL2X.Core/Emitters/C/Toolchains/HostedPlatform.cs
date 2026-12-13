@@ -43,11 +43,11 @@ public static class HostedPlatform
 	/// <summary>Capabilities of a hosted compiler when the program is run the way IL2X drives it (Node for Emscripten, sel_ldr for NaCl).</summary>
 	public static HostedCapabilities Capabilities(CCompiler compiler) => compiler switch
 	{
-		// Node + MEMFS: files; Wasm also has -pthread. Asm.js is built single-threaded, so no Threads.
+		// Node + MEMFS: files. Wasm uses -pthread. Asm.js uses IL2X thread emulation (IL2X_THREAD_EMULATION; no pthreads).
 		CCompiler.Wasm =>
 			HostedCapabilities.Stdio | HostedCapabilities.FileIO | HostedCapabilities.Directories | HostedCapabilities.Threads | HostedCapabilities.SecureRandom,
 		CCompiler.AsmJs =>
-			HostedCapabilities.Stdio | HostedCapabilities.FileIO | HostedCapabilities.Directories | HostedCapabilities.SecureRandom,
+			HostedCapabilities.Stdio | HostedCapabilities.FileIO | HostedCapabilities.Directories | HostedCapabilities.Threads | HostedCapabilities.SecureRandom,
 
 		// sel_ldr (newlib + matched irt_core): stdio, FileIO, directories, pthreads, IRT CSPRNG.
 		// No host sockets, devices, process launch, or dynamic P/Invoke.
@@ -155,14 +155,8 @@ public static class HostedPlatform
 		HostedCapabilities have = Capabilities(compiler);
 		HostedCapabilities need = RequiredCapabilities(testName);
 		HostedCapabilities missing = need & ~have;
-		// A missing host feature other than threads (AsyncIO's sockets) is the reason on every hosted target.
-		if (compiler == CCompiler.AsmJs && (missing & ~HostedCapabilities.Threads) == HostedCapabilities.None
-			&& (StartsOsThreads(testName) || missing.HasFlag(HostedCapabilities.Threads)))
-		{
-			reason = "unsupported on asm.js: built without pthreads; use wasm for OS-thread tests";
-			return false;
-		}
-		if (compiler == CCompiler.AsmJs) missing &= ~HostedCapabilities.Threads;
+		// Asm.js covers Threads via IL2X_THREAD_EMULATION + resumable emit (gate alone). AsyncIO still
+		// needs sockets — falls through to DescribeMissing.
 		if (missing == HostedCapabilities.None) return true;
 
 		reason = DescribeMissing(missing);
@@ -241,9 +235,11 @@ public static class HostedPlatform
 		return "unsupported on this target: " + string.Join(", ", parts);
 	}
 
-	/// <summary>Directory of an activated Emscripten SDK (EMSDK), or null.</summary>
-	public static string? FindEmscriptenRoot()
+	/// <summary>Directory of the upstream Emscripten SDK: --emsdk, then an activated one (EMSDK / IL2X_EMSDK), or null.</summary>
+	public static string? FindEmscriptenRoot(CToolLocations? tools = null)
 	{
+		if (tools?.EmscriptenSdk is string given) return Directory.Exists(given) ? Path.GetFullPath(given) : null;
+
 		foreach (string? candidate in new[]
 		{
 			Environment.GetEnvironmentVariable("EMSDK"),
@@ -258,16 +254,14 @@ public static class HostedPlatform
 	/// <summary>
 	/// Root of the fastcomp Emscripten SDK that builds true asm.js (<c>"use asm"</c>), or null. The upstream
 	/// (LLVM wasm backend) SDK of the WASM target cannot: its <c>-sWASM=0</c> output is wasm2js, plain JS.
-	/// Looks at IL2X_ASMJS_EMSDK, then EMSDK when it is a fastcomp SDK, then E:\SDK\asm.js\emsdk.
+	/// Looks at --asmjs-emsdk, otherwise at IL2X_ASMJS_EMSDK, then EMSDK when it is a fastcomp SDK.
 	/// </summary>
-	public static string? FindAsmJsEmscriptenRoot()
+	public static string? FindAsmJsEmscriptenRoot(CToolLocations? tools = null)
 	{
-		foreach (string? candidate in new[]
-		{
-			Environment.GetEnvironmentVariable("IL2X_ASMJS_EMSDK"),
-			Environment.GetEnvironmentVariable("EMSDK"),
-			@"E:\SDK\asm.js\emsdk"
-		})
+		string?[] candidates = tools?.AsmJsEmscriptenSdk is string given
+			? [given]
+			: [Environment.GetEnvironmentVariable("IL2X_ASMJS_EMSDK"), Environment.GetEnvironmentVariable("EMSDK")];
+		foreach (string? candidate in candidates)
 		{
 			if (string.IsNullOrWhiteSpace(candidate)) continue;
 			string root = Path.GetFullPath(candidate);
@@ -289,44 +283,45 @@ public static class HostedPlatform
 		return null;
 	}
 
-	/// <summary>emcc for <paramref name="compiler"/>: the fastcomp SDK's for asm.js, otherwise on PATH or under EMSDK.</summary>
-	public static string? FindEmcc(CCompiler compiler)
+	/// <summary>emcc for <paramref name="compiler"/>: the fastcomp SDK's for asm.js, otherwise the upstream SDK's or the one on PATH.</summary>
+	public static string? FindEmcc(CCompiler compiler, CToolLocations? tools = null)
 	{
 		if (compiler == CCompiler.AsmJs)
 		{
-			string? asmRoot = FindAsmJsEmscriptenRoot();
+			string? asmRoot = FindAsmJsEmscriptenRoot(tools);
 			if (asmRoot == null) return null;
 			string emscripten = Path.Combine(asmRoot, "fastcomp", "emscripten");
 			string candidate = Path.Combine(emscripten, OperatingSystem.IsWindows() ? "emcc.bat" : "emcc");
 			return File.Exists(candidate) ? candidate : null;
 		}
-		return FindEmcc();
+		return FindEmcc(tools);
 	}
 
-	/// <summary>emcc on PATH or under EMSDK.</summary>
-	public static string? FindEmcc()
+	/// <summary>emcc of the upstream SDK (--emsdk, then EMSDK / IL2X_EMSDK), then on PATH. An SDK named with --emsdk is the only place tried.</summary>
+	public static string? FindEmcc(CToolLocations? tools = null)
 	{
-		string? onPath = CToolchain.FindExecutableOnPath("emcc");
-		if (onPath != null) return onPath;
-
-		string? root = FindEmscriptenRoot();
-		if (root == null) return null;
-		foreach (string relative in new[]
+		string? root = FindEmscriptenRoot(tools);
+		if (root != null)
 		{
-			Path.Combine("upstream", "emscripten", "emcc.bat"),
-			Path.Combine("upstream", "emscripten", "emcc"),
-			Path.Combine("upstream", "emscripten", "emcc.exe")
-		})
-		{
-			string candidate = Path.Combine(root, relative);
-			if (File.Exists(candidate)) return candidate;
+			foreach (string relative in new[]
+			{
+				Path.Combine("upstream", "emscripten", "emcc.bat"),
+				Path.Combine("upstream", "emscripten", "emcc"),
+				Path.Combine("upstream", "emscripten", "emcc.exe")
+			})
+			{
+				string candidate = Path.Combine(root, relative);
+				if (File.Exists(candidate)) return candidate;
+			}
 		}
-		return null;
+		return tools?.EmscriptenSdk == null ? CToolchain.FindExecutableOnPath("emcc") : null;
 	}
 
-	/// <summary>Pepper SDK root (…/pepper_63), from NACL_SDK_ROOT / IL2X_NACL_SDK or null.</summary>
-	public static string? FindNaClSdkRoot()
+	/// <summary>Pepper SDK root (…/pepper_63): --nacl-sdk, then NACL_SDK_ROOT / IL2X_NACL_SDK, or null.</summary>
+	public static string? FindNaClSdkRoot(CToolLocations? tools = null)
 	{
+		if (tools?.NaClSdk is string given) return Directory.Exists(given) ? Path.GetFullPath(given) : null;
+
 		foreach (string? candidate in new[]
 		{
 			Environment.GetEnvironmentVariable("NACL_SDK_ROOT"),
@@ -340,9 +335,9 @@ public static class HostedPlatform
 		return null;
 	}
 
-	public static string? FindPnaclClang()
+	public static string? FindPnaclClang(CToolLocations? tools = null)
 	{
-		string? root = FindNaClSdkRoot();
+		string? root = FindNaClSdkRoot(tools);
 		if (root == null) return null;
 		string win = Path.Combine(root, "toolchain", "win_pnacl", "bin", "pnacl-clang.bat");
 		if (File.Exists(win)) return win;
@@ -350,9 +345,9 @@ public static class HostedPlatform
 		return File.Exists(unix) ? unix : null;
 	}
 
-	public static string? FindNaClClang()
+	public static string? FindNaClClang(CToolLocations? tools = null)
 	{
-		string? root = FindNaClSdkRoot();
+		string? root = FindNaClSdkRoot(tools);
 		if (root == null) return null;
 		// Prefer win_pnacl's x86_64-nacl-clang + clang-newlib (static nexes load under sel_ldr).
 		// glibc nexes from win_x86_glibc fail under sel_ldr with "wrong starting address".
@@ -374,15 +369,19 @@ public static class HostedPlatform
 		return null;
 	}
 
-	public static string? FindSelLdr(bool x64 = true)
+	/// <summary>sel_ldr: --nacl-sel-ldr, otherwise IL2X_NACL_SEL_LDR, then tools/ of the SDK root and of the pepper_* trees under IL2X_NACL_HOME.</summary>
+	public static string? FindSelLdr(CToolLocations? tools = null, bool x64 = true)
 	{
 		string name = x64 ? "sel_ldr_x86_64" : "sel_ldr_x86_32";
+		if (tools?.NaClSelLdr is string given)
+			return File.Exists(given) && !(OperatingSystem.IsWindows() && LooksLikeElf(given)) ? Path.GetFullPath(given) : null;
+
 		string? fromEnv = Environment.GetEnvironmentVariable("IL2X_NACL_SEL_LDR");
 		if (!string.IsNullOrWhiteSpace(fromEnv) && File.Exists(fromEnv) && !(OperatingSystem.IsWindows() && LooksLikeElf(fromEnv)))
 			return fromEnv;
 
 		// Prefer a Windows PE (.exe). Pepper 63 tools/ often ships Linux ELF only; pepper_37 still has PE.
-		foreach (string root in NaClSdkSearchRoots())
+		foreach (string root in NaClSdkSearchRoots(tools))
 		{
 			foreach (string candidate in new[]
 			{
@@ -399,22 +398,22 @@ public static class HostedPlatform
 	}
 
 	/// <summary>IRT image passed to sel_ldr as <c>-B</c> (data file; ELF on disk is fine).</summary>
-	public static string? FindNaClIrt(bool x64 = true)
+	public static string? FindNaClIrt(CToolLocations? tools = null, bool x64 = true)
 	{
 		string name = x64 ? "irt_core_x86_64.nexe" : "irt_core_x86_32.nexe";
 		// Prefer the IRT next to the sel_ldr we run. Mixing pepper_63 irt_core with pepper_37 sel_ldr
 		// makes nacl-irt-random-0.1 return EINVAL even though the interface queries successfully.
-		string? sel = FindSelLdr(x64);
+		string? sel = FindSelLdr(tools, x64);
 		if (sel != null)
 		{
-			string? tools = Path.GetDirectoryName(sel);
-			if (tools != null)
+			string? directory = Path.GetDirectoryName(sel);
+			if (directory != null)
 			{
-				string alongside = Path.Combine(tools, name);
+				string alongside = Path.Combine(directory, name);
 				if (File.Exists(alongside)) return alongside;
 			}
 		}
-		foreach (string root in NaClSdkSearchRoots())
+		foreach (string root in NaClSdkSearchRoots(tools))
 		{
 			string candidate = Path.Combine(root, "tools", name);
 			if (File.Exists(candidate)) return candidate;
@@ -422,8 +421,8 @@ public static class HostedPlatform
 		return null;
 	}
 
-	/// <summary>pepper_* roots to search: configured SDK, then siblings under E:\SDK\NACL (and IL2X_NACL_HOME).</summary>
-	private static IEnumerable<string> NaClSdkSearchRoots()
+	/// <summary>pepper_* roots to search: the configured SDK, then the pepper_* trees under IL2X_NACL_HOME.</summary>
+	private static IEnumerable<string> NaClSdkSearchRoots(CToolLocations? tools)
 	{
 		var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 		var ordered = new List<string>();
@@ -435,14 +434,10 @@ public static class HostedPlatform
 			ordered.Add(full);
 		}
 
-		Add(FindNaClSdkRoot());
-		foreach (string? home in new[]
+		Add(FindNaClSdkRoot(tools));
+		string? home = Environment.GetEnvironmentVariable("IL2X_NACL_HOME");
+		if (!string.IsNullOrWhiteSpace(home) && Directory.Exists(home))
 		{
-			Environment.GetEnvironmentVariable("IL2X_NACL_HOME"),
-			@"E:\SDK\NACL"
-		})
-		{
-			if (string.IsNullOrWhiteSpace(home) || !Directory.Exists(home)) continue;
 			foreach (string pepper in Directory.EnumerateDirectories(home, "pepper_*", SearchOption.AllDirectories))
 				Add(pepper);
 		}
@@ -464,21 +459,24 @@ public static class HostedPlatform
 	}
 
 	/// <summary>Node to run the output of <paramref name="compiler"/>: asm.js uses the Node of its fastcomp SDK.</summary>
-	public static string? FindNode(CCompiler compiler)
+	public static string? FindNode(CCompiler compiler, CToolLocations? tools = null)
 	{
 		if (compiler == CCompiler.AsmJs)
 		{
-			string? root = FindAsmJsEmscriptenRoot();
+			string? root = FindAsmJsEmscriptenRoot(tools);
 			if (root == null) return null;
 			return FindSdkTool(root, "node", Path.Combine("bin", OperatingSystem.IsWindows() ? "node.exe" : "node"))
 				?? FindSdkTool(root, "node", OperatingSystem.IsWindows() ? "node.exe" : Path.Combine("bin", "node"))
 				?? CToolchain.FindExecutableOnPath("node");
 		}
-		return FindNode();
+		return FindNode(tools);
 	}
 
-	public static string? FindNode()
+	/// <summary>Node for WASM output: --emsdk-node, otherwise EMSDK_NODE, then node on PATH.</summary>
+	public static string? FindNode(CToolLocations? tools = null)
 	{
+		if (tools?.EmscriptenNode is string given) return File.Exists(given) ? Path.GetFullPath(given) : null;
+
 		string? fromEmsdk = Environment.GetEnvironmentVariable("EMSDK_NODE");
 		if (!string.IsNullOrWhiteSpace(fromEmsdk) && File.Exists(fromEmsdk)) return fromEmsdk;
 		return CToolchain.FindExecutableOnPath("node");
@@ -486,20 +484,22 @@ public static class HostedPlatform
 
 	/// <summary>
 	/// Python 2.7 for the Pepper <c>pnacl-*.bat</c> drivers (they invoke <c>python</c> from PATH and do not
-	/// run on Python 3). Looks at <c>IL2X_PYTHON27</c>, then <c>C:\Python27\python.exe</c>, then a PATH entry
-	/// whose <c>python -V</c> reports 2.7. Returns the interpreter path, or null.
+	/// run on Python 3). Looks at --python27, otherwise at <c>IL2X_PYTHON27</c>, then at a PATH entry
+	/// whose <c>python -V</c> reports 2.7, and last at the default install location of Python 2.7 on
+	/// Windows, <c>C:\Python27\python.exe</c>. Returns the interpreter path, or null.
 	/// </summary>
-	public static string? FindPython27()
+	public static string? FindPython27(CToolLocations? tools = null)
 	{
+		if (tools?.Python27 is string given) return File.Exists(given) ? Path.GetFullPath(given) : null;
+
 		string? fromEnv = Environment.GetEnvironmentVariable("IL2X_PYTHON27");
 		if (!string.IsNullOrWhiteSpace(fromEnv) && File.Exists(fromEnv)) return fromEnv;
 
-		const string wellKnown = @"C:\Python27\python.exe";
-		if (File.Exists(wellKnown)) return wellKnown;
-
 		string? onPath = CToolchain.FindExecutableOnPath("python");
 		if (onPath != null && LooksLikePython27(onPath)) return onPath;
-		return null;
+
+		const string defaultInstall = @"C:\Python27\python.exe";
+		return OperatingSystem.IsWindows() && File.Exists(defaultInstall) ? defaultInstall : null;
 	}
 
 	private static bool LooksLikePython27(string python)
@@ -527,41 +527,30 @@ public static class HostedPlatform
 	}
 
 	/// <summary>
-	/// Firefox from the user-supplied SDK tree (asm.js browser host; the WASM suite uses Node only), or null.
-	/// Looks under IL2X_FIREFOX, then E:\SDK\FirefoxOS\Firefox\...\core\firefox.exe.
+	/// Firefox (asm.js browser host; the WASM suite uses Node only), or null. Looks at --firefox, otherwise at
+	/// IL2X_FIREFOX, then at the Firefox installed in the program files folder of the system, then on PATH.
 	/// </summary>
-	public static string? FindFirefox()
+	public static string? FindFirefox(CToolLocations? tools = null)
 	{
+		if (tools?.Firefox is string given) return File.Exists(given) ? Path.GetFullPath(given) : null;
+
 		string? fromEnv = Environment.GetEnvironmentVariable("IL2X_FIREFOX");
 		if (!string.IsNullOrWhiteSpace(fromEnv) && File.Exists(fromEnv)) return fromEnv;
 
-		foreach (string root in new[]
-		{
-			@"E:\SDK\FirefoxOS\Firefox",
-			Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Mozilla Firefox")
-		})
-		{
-			if (!Directory.Exists(root)) continue;
-			foreach (string candidate in Directory.EnumerateFiles(root, "firefox.exe", SearchOption.AllDirectories))
-			{
-				// Prefer the Setup ...\core\firefox.exe tree the user pointed at.
-				if (candidate.Contains(Path.DirectorySeparatorChar + "core" + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)
-					|| candidate.EndsWith(Path.Combine("Mozilla Firefox", "firefox.exe"), StringComparison.OrdinalIgnoreCase))
-					return candidate;
-			}
-		}
+		string installed = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Mozilla Firefox", "firefox.exe");
+		if (File.Exists(installed)) return installed;
 		return CToolchain.FindExecutableOnPath("firefox");
 	}
 
 	/// <summary>How the test runner starts a hosted build. Returns null when the desktop default (run the path itself) is fine.</summary>
-	public static ProcessStartInfo? CreateStartInfo(CCompiler compiler, string builtPath, IEnumerable<string> arguments)
+	public static ProcessStartInfo? CreateStartInfo(CCompiler compiler, string builtPath, IEnumerable<string> arguments, CToolLocations? tools = null)
 	{
 		if (!IsHosted(compiler)) return null;
 
 		if (compiler is CCompiler.Wasm or CCompiler.AsmJs)
 		{
-			string? node = FindNode(compiler)
-				?? throw new InvalidOperationException("node was not found to run Emscripten output");
+			string? node = FindNode(compiler, tools)
+				?? throw new InvalidOperationException("node was not found to run Emscripten output" + (compiler == CCompiler.Wasm ? " (pass --emsdk-node <file>)" : ""));
 			var start = new ProcessStartInfo(node)
 			{
 				WorkingDirectory = Path.GetDirectoryName(builtPath)!,
@@ -579,8 +568,8 @@ public static class HostedPlatform
 			return start;
 		}
 
-		string? sel = FindSelLdr()
-			?? throw new InvalidOperationException("sel_ldr was not found to run NaCl output (need a Windows PE, e.g. pepper_37 tools/sel_ldr_x86_64.exe)");
+		string? sel = FindSelLdr(tools)
+			?? throw new InvalidOperationException("sel_ldr was not found to run NaCl output (pass --nacl-sel-ldr <file>; on Windows it has to be a PE, e.g. pepper_37 tools/sel_ldr_x86_64.exe)");
 		string program = builtPath;
 		if (program.EndsWith(".pexe", StringComparison.OrdinalIgnoreCase))
 		{
@@ -597,7 +586,7 @@ public static class HostedPlatform
 			RedirectStandardOutput = true,
 			RedirectStandardError = true
 		};
-		string? irt = FindNaClIrt();
+		string? irt = FindNaClIrt(tools);
 		if (irt != null)
 		{
 			nacl.ArgumentList.Add("-B");

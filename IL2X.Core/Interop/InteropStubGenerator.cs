@@ -22,7 +22,7 @@ namespace IL2X.Core.Interop;
 /// <see cref="ValueTypeMethodSynthesizer"/>, so it runs through the same lowering and optimization as code
 /// written by hand and every emitter gets native calls without knowing about marshalling: all an emitter needs
 /// is the indirect call ('calli') with a native calling convention. Finding libraries and functions at run time
-/// and the conversions of text are library code (IL2X.Runtime.InteropMarshal of IL2X.CoreLib, which also
+/// and the conversions of text are library code (IL2X.Runtime.InteropMarshal of IL2X.CoreLib.C, which also
 /// documents the deviations from .NET).
 ///
 /// What is not supported is reported as a <see cref="CompilationException"/> that says which part of a
@@ -1329,7 +1329,7 @@ internal sealed partial class InteropStubGenerator
 			?? throw Unsupported("the delegate type has no constructor");
 
 		var nativeFunction = types.CoreLibModule.GetType("IL2X.Runtime", "NativeFunction")
-			?? throw new CompilationException("IL2X.CoreLib does not define IL2X.Runtime.NativeFunction, so delegates cannot call native functions");
+			?? throw new CompilationException("IL2X.CoreLib.C does not define IL2X.Runtime.NativeFunction, so delegates cannot call native functions");
 		var pointerField = nativeFunction.Fields.FirstOrDefault(field => field.Name == "Pointer")
 			?? throw new CompilationException("IL2X.Runtime.NativeFunction has no field 'Pointer'");
 		var nativeFunctionConstructor = nativeFunction.Methods.FirstOrDefault(method => method.IsConstructor && !method.IsStatic && method.Parameters.Count == 1)
@@ -1385,9 +1385,9 @@ internal sealed partial class InteropStubGenerator
 		if (!helpers.TryGetValue(name, out var helper))
 		{
 			var type = types.CoreLibModule.GetType("IL2X.Runtime", "InteropMarshal")
-				?? throw new CompilationException("IL2X.CoreLib does not define IL2X.Runtime.InteropMarshal, so native functions cannot be called");
+				?? throw new CompilationException("IL2X.CoreLib.C does not define IL2X.Runtime.InteropMarshal, so native functions cannot be called");
 			helper = type.Methods.FirstOrDefault(method => method.Name == name)
-				?? throw new CompilationException($"IL2X.CoreLib does not define IL2X.Runtime.InteropMarshal.{name}");
+				?? throw new CompilationException($"IL2X.CoreLib.C does not define IL2X.Runtime.InteropMarshal.{name}");
 			helpers.Add(name, helper);
 		}
 		return helper;

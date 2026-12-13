@@ -83,6 +83,9 @@ public sealed class CTargetDescription : TargetDescription
 	/// <summary>Compilers to build the generated code with, one executable each. Leave empty to only generate code.</summary>
 	public List<CCompiler> Compilers { get; } = [];
 
+	/// <summary>Where compilers, their SDKs and the tools that run their output are, when named explicitly.</summary>
+	public CToolLocations Tools { get; set; } = new();
+
 	/// <summary>
 	/// CPU family the output is for; decides which SIMD instruction sets exist and what the baseline is.
 	/// Defaults to the machine the compiler runs on. The bundled toolchains only build for that machine,
@@ -122,6 +125,13 @@ public sealed class CTargetDescription : TargetDescription
 	/// Ignored for <see cref="PortableGcRootingMode.Conservative"/>. Not a documented user flag.
 	/// </summary>
 	public bool VerifyGcRooting { get; set; } = true;
+
+	/// <summary>
+	/// Asm.js only: the program can reach <c>il2x_thread_start</c> (managed <c>Thread.Start</c> / paths through
+	/// ThreadPool, Task, Timer). Set by the emitter from reachability — not a user flag. When true, the
+	/// toolchain defines <c>IL2X_THREAD_EMULATION</c> (no pthreads).
+	/// </summary>
+	public bool ThreadEmulation { get; set; }
 
 	/// <summary>
 	/// Internal platform→root-mode table. Current shadow-stack rows (may grow): WASM, asm.js → Optimized.
@@ -180,41 +190,6 @@ public sealed class CTargetDescription : TargetDescription
 	/// Resources are only kept at all in programs that read manifest resources.
 	/// </summary>
 	public long MaxEmbeddedResourceSize { get; set; } = 1024 * 1024;
-
-	/// <summary>
-	/// Clang only: instead of an executable with the machine code of the program, Clang compiles the C code to
-	/// LLVM bitcode, and the output is a package that runs it in the JIT compiler of LLVM (directory
-	/// "bin/clang-jit"): the bitcode of the whole program ("NAME.bc": generated code, IL2X runtime and garbage
-	/// collector), a small native launcher ("NAME" / "NAME.exe") and the LLVM library the launcher loads. The
-	/// launcher compiles the program when it starts and keeps the result in a cache file ("NAME.bc.jitcache"
-	/// next to it, or in the directory for temporary files when it cannot write there), so later starts do
-	/// not compile again. Other compilers of <see cref="Compilers"/> build their executables as always.
-	///
-	/// What is different from a linked executable:
-	///  - Bitcode is not portable: it is for the operating system, CPU family and SIMD permutation it was
-	///    compiled for, like an executable. What the package gains is that machine code is generated on
-	///    the machine the program runs on.
-	///  - Libraries to link (<see cref="Libraries"/>) are not supported; P/Invoke loads libraries at run time.
-	///  - Debuggers do not see the code: the debug configuration is built without optimizations, but also
-	///    without debug information. On 64 bit Windows the code has no unwind information registered with
-	///    the system either, so crash handlers cannot walk its stack. Managed exceptions do not depend on it.
-	///  - Thread local variables of the runtime are reached through a function call instead of the storage
-	///    of the operating system, which makes exception handling in programs that start threads slower.
-	/// </summary>
-	public bool LlvmJit { get; set; }
-
-	/// <summary>
-	/// The LLVM shared library with the C API to ship with <see cref="LlvmJit"/> packages ("LLVM-C.dll",
-	/// "libLLVM.so", "libLLVM.dylib"). By default the one of the Clang installation that compiles the program.
-	/// </summary>
-	public string? LlvmLibraryPath { get; set; }
-
-	/// <summary>
-	/// Whether the LLVM library (tens of megabytes) is copied into <see cref="LlvmJit"/> packages. Without it
-	/// the launcher uses the library where it is on this machine, so the package only runs here, or where
-	/// a library with the same file name is found by the system or named by the variable IL2X_JIT_LLVM.
-	/// </summary>
-	public bool ShipLlvmLibrary { get; set; } = true;
 
 	/// <summary>Additional include directories for native headers named by NativeExtern attributes.</summary>
 	public List<string> IncludeDirectories { get; } = [];

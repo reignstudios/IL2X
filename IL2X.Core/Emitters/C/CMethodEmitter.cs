@@ -19,6 +19,9 @@ namespace IL2X.Core.Emitters.C;
 ///    parameters of such a method live in one per-method struct (il2x_tl) instead, whose address every
 ///    exception frame of the method holds: escaped memory stays current across calls and setjmp without
 ///    volatile struct copies, which PNaCl and Emscripten reject and which lose the qualifier when passed by ref.
+///  - under ThreadEmulation, exception frames and try bookkeeping live in the resumable heap frame;
+///    setjmp is re-armed on every C entry before resumable code, and longjmp is only valid within that
+///    C invocation (after a park/return the next entry re-arms).
 /// </summary>
 internal sealed partial class CMethodEmitter
 {
@@ -38,6 +41,9 @@ internal sealed partial class CMethodEmitter
 	private readonly HashSet<IRBlock> referencedBlocks = [];
 	private readonly List<string> exceptionVariables = [];
 	private readonly HashSet<string> declaredExceptionVariables = [];
+	/// <summary>Exception frame / bookkeeping fields stored in the resumable heap frame (type, member name).</summary>
+	private readonly List<(string Type, string Name)> frameExceptionFields = [];
+	private readonly HashSet<string> declaredFrameExceptionFields = [];
 	private readonly Dictionary<IRProtectedRegion, List<StringBuilder>> continuations = [];
 	private readonly Dictionary<IRLeave, LeavePlan> leavePlans = [];
 	private readonly HashSet<IRProtectedRegion> requestedStubs = [];
@@ -57,6 +63,7 @@ internal sealed partial class CMethodEmitter
 	private bool portableGc;
 	private bool portableGcShadow;
 	private bool portableGcBaseline;
+	private readonly bool resumable;
 
 	private readonly record struct GcStructLeaf(int Slot, string AccessSuffix);
 	private sealed record GcTypedStructRoot(IRVariable Variable, string StorageName, List<string> OffsetExpressions);
@@ -71,6 +78,7 @@ internal sealed partial class CMethodEmitter
 		portableGc = state.Target.GarbageCollector == CGarbageCollector.Portable;
 		portableGcShadow = portableGc && state.Target.PortableGcRooting != PortableGcRootingMode.Conservative;
 		portableGcBaseline = portableGcShadow && state.Target.PortableGcRooting == PortableGcRootingMode.Baseline;
+		resumable = state.UsesResumableAbi(method);
 	}
 
 	/// <summary>Appends the definition of the function for a method that has a body.</summary>
@@ -89,6 +97,11 @@ internal sealed partial class CMethodEmitter
 	{
 		if (portableGcBaseline) IRGcRootFlatten.Apply(body);
 		AssignVariableNames();
+		if (resumable)
+		{
+			FlattenManagedCalls();
+			state.UseNativeHeader(CRuntimeFiles.ResumableHeader);
+		}
 		FindVolatileVariables();
 		PlanLeaves();
 		if (portableGcShadow)
@@ -137,17 +150,52 @@ internal sealed partial class CMethodEmitter
 
 		// ---- assemble ----
 		output.Append(prelude);
+		if (resumable)
+		{
+			EmitFrameTypedef(output);
+			output.Append("const size_t ").Append(state.FrameBytesName(method)).Append(" = sizeof(")
+				.Append(state.FrameTypeName(method)).Append(");\n\n");
+		}
 		output.Append("/* ").Append(method.FullName.Replace("*/", "* /")).Append(" */\n");
-		output.Append(DefinitionSignature()).Append("\n{\n");
+		output.Append(resumable ? ResumableDefinitionSignature() : DefinitionSignature()).Append("\n{\n");
 
 		int declarationStart = output.Length;
 		var zeroing = new StringBuilder();
-		EmitDeclarations(output, zeroing);
-		EmitGcFrameDeclarations(output, zeroing);
+		var gcZeroing = new StringBuilder();
+		if (resumable) EmitResumableDeclarations(output, zeroing);
+		else EmitDeclarations(output, zeroing);
+		EmitGcFrameDeclarations(output, resumable ? gcZeroing : zeroing);
 		if (output.Length != declarationStart) output.Append('\n');
-		output.Append(zeroing);
-		EmitGcFramePush(output);
-		EmitGcParameterRoots(output);
+		if (resumable)
+		{
+			/*
+			 * Heap GC frame: init + push once on first entry. Resume keeps the same frame on the
+			 * logical thread's shadow chain (slots address into the resumable heap frame).
+			 */
+			if (HasGcFrame)
+			{
+				output.Append("\tif (").Append(FramePointer).Append("->base.pc == 0)\n\t{\n");
+				string gz = gcZeroing.ToString();
+				if (gz.Length != 0)
+					output.Append('\t').Append(gz.Replace("\n\t", "\n\t\t", StringComparison.Ordinal));
+				output.Append("\t\til2x_gc_frame_push(&").Append(GcFrameExpr).Append(");\n");
+				output.Append("\t}\n");
+			}
+			// Re-arm active try setjmps before any resumable code (including pc dispatch). longjmp is only
+			// valid within this C invocation; a park/return leaves the jmp_buf and the next entry re-arms.
+			EmitResumableExceptionRearm(output);
+			EmitResumableDispatch(output);
+			// Locals/params zeroing and param root publish only on first entry (pc == 0); resume gotos skip this.
+			output.Append(zeroing);
+			EmitGcParameterRoots(output);
+		}
+		else
+		{
+			// The zeroing covers the GC frame: push after it, or the link to the caller's frame is wiped.
+			output.Append(zeroing);
+			EmitGcFramePush(output);
+			EmitGcParameterRoots(output);
+		}
 
 		if (entryJump != null) output.Append("\tgoto ").Append(entryJump).Append(";\n");
 		for (int i = 0; i != blocks.Count; ++i)
@@ -216,70 +264,92 @@ internal sealed partial class CMethodEmitter
 
 	private bool HasGcFrame => portableGcShadow && (GcSlotCount != 0 || gcTypedStructRoots.Count != 0);
 
+	/// <summary>C expression for the method's <c>il2x_gc_frame</c> (heap member under resumable emit).</summary>
+	private string GcFrameExpr => resumable ? FramePointer + "->il2x_gc_frame" : "il2x_gc_frame";
+
+	/// <summary>C expression for the method's shadow slot array.</summary>
+	private string GcSlotsExpr => resumable ? FramePointer + "->il2x_gc_slots" : "il2x_gc_slots";
+
+	private string GcTypedExpr => resumable ? FramePointer + "->il2x_gc_typed" : "il2x_gc_typed";
+
+	private string GcOffsExpr(string storageName) =>
+		resumable ? FramePointer + "->" + storageName + "_offs" : storageName + "_offs";
+
 	private void EmitGcFrameDeclarations(StringBuilder output, StringBuilder zeroing)
 	{
 		if (!HasGcFrame) return;
 		int count = GcSlotCount;
 		int typedCount = gcTypedStructRoots.Count;
-		if (count != 0) output.Append("\tvoid* il2x_gc_slots[").Append(count).Append("];\n");
-		foreach (var root in gcTypedStructRoots)
+		/* Resumable: slots/typed/frame live in the heap typedef; only emit C locals for normal methods. */
+		if (!resumable)
 		{
-			if (!tryLocals.Contains(root.Variable))
-				output.Append('\t').Append(names.CType(root.Variable.Type)).Append(' ').Append(root.StorageName).Append(";\n");
-			// Types with runtime metadata are scanned through their il2x_type map instead.
-			if (root.Variable.Type.RequiresRuntimeType || root.OffsetExpressions.Count == 0) continue;
-			output.Append("\tconst il2x_u32 ").Append(root.StorageName).Append("_offs[").Append(root.OffsetExpressions.Count).Append("] = { ");
-			for (int i = 0; i != root.OffsetExpressions.Count; ++i)
+			if (count != 0) output.Append("\tvoid* il2x_gc_slots[").Append(count).Append("];\n");
+			foreach (var root in gcTypedStructRoots)
 			{
-				if (i != 0) output.Append(", ");
-				output.Append(root.OffsetExpressions[i]);
+				if (!tryLocals.Contains(root.Variable))
+					output.Append('\t').Append(names.CType(root.Variable.Type)).Append(' ').Append(root.StorageName).Append(";\n");
+				// Types with runtime metadata are scanned through their il2x_type map instead.
+				if (root.Variable.Type.RequiresRuntimeType || root.OffsetExpressions.Count == 0) continue;
+				output.Append("\tconst il2x_u32 ").Append(root.StorageName).Append("_offs[").Append(root.OffsetExpressions.Count).Append("] = { ");
+				for (int i = 0; i != root.OffsetExpressions.Count; ++i)
+				{
+					if (i != 0) output.Append(", ");
+					output.Append(root.OffsetExpressions[i]);
+				}
+				output.Append(" };\n");
 			}
-			output.Append(" };\n");
+			if (typedCount != 0) output.Append("\til2x_gc_typed_root il2x_gc_typed[").Append(typedCount).Append("];\n");
+			output.Append("\til2x_gc_frame il2x_gc_frame;\n");
 		}
-		if (typedCount != 0) output.Append("\til2x_gc_typed_root il2x_gc_typed[").Append(typedCount).Append("];\n");
-		output.Append("\til2x_gc_frame il2x_gc_frame;\n");
 
-		if (count != 0) zeroing.Append("\tmemset(il2x_gc_slots, 0, sizeof(il2x_gc_slots));\n");
+		if (count != 0)
+			zeroing.Append("\tmemset(").Append(GcSlotsExpr).Append(", 0, sizeof(").Append(GcSlotsExpr).Append("));\n");
 		foreach (var root in gcTypedStructRoots)
 		{
 			string storage = Variable(root.Variable);
 			zeroing.Append("\tmemset((void*)&").Append(storage).Append(", 0, sizeof(").Append(storage).Append("));\n");
+			if (resumable && !root.Variable.Type.RequiresRuntimeType && root.OffsetExpressions.Count != 0)
+			{
+				string offs = GcOffsExpr(root.StorageName);
+				for (int i = 0; i != root.OffsetExpressions.Count; ++i)
+					zeroing.Append('\t').Append(offs).Append('[').Append(i).Append("] = ").Append(root.OffsetExpressions[i]).Append(";\n");
+			}
 		}
 		for (int i = 0; i != gcTypedStructRoots.Count; ++i)
 		{
 			var root = gcTypedStructRoots[i];
-			zeroing.Append("\til2x_gc_typed[").Append(i).Append("].address = (void*)&").Append(Variable(root.Variable)).Append(";\n");
+			zeroing.Append('\t').Append(GcTypedExpr).Append('[').Append(i).Append("].address = (void*)&").Append(Variable(root.Variable)).Append(";\n");
 			if (root.Variable.Type.RequiresRuntimeType)
 			{
-				zeroing.Append("\til2x_gc_typed[").Append(i).Append("].type = &").Append(names.TypeInfo(root.Variable.Type)).Append(";\n");
-				zeroing.Append("\til2x_gc_typed[").Append(i).Append("].ref_offsets = 0;\n");
-				zeroing.Append("\til2x_gc_typed[").Append(i).Append("].ref_count = 0;\n");
+				zeroing.Append('\t').Append(GcTypedExpr).Append('[').Append(i).Append("].type = &").Append(names.TypeInfo(root.Variable.Type)).Append(";\n");
+				zeroing.Append('\t').Append(GcTypedExpr).Append('[').Append(i).Append("].ref_offsets = 0;\n");
+				zeroing.Append('\t').Append(GcTypedExpr).Append('[').Append(i).Append("].ref_count = 0;\n");
 				continue;
 			}
-			zeroing.Append("\til2x_gc_typed[").Append(i).Append("].type = 0;\n");
+			zeroing.Append('\t').Append(GcTypedExpr).Append('[').Append(i).Append("].type = 0;\n");
 			if (root.OffsetExpressions.Count == 0)
 			{
-				zeroing.Append("\til2x_gc_typed[").Append(i).Append("].ref_offsets = 0;\n");
-				zeroing.Append("\til2x_gc_typed[").Append(i).Append("].ref_count = 0;\n");
+				zeroing.Append('\t').Append(GcTypedExpr).Append('[').Append(i).Append("].ref_offsets = 0;\n");
+				zeroing.Append('\t').Append(GcTypedExpr).Append('[').Append(i).Append("].ref_count = 0;\n");
 			}
 			else
 			{
-				zeroing.Append("\til2x_gc_typed[").Append(i).Append("].ref_offsets = ").Append(root.StorageName).Append("_offs;\n");
-				zeroing.Append("\til2x_gc_typed[").Append(i).Append("].ref_count = ").Append(root.OffsetExpressions.Count).Append(";\n");
+				zeroing.Append('\t').Append(GcTypedExpr).Append('[').Append(i).Append("].ref_offsets = ").Append(GcOffsExpr(root.StorageName)).Append(";\n");
+				zeroing.Append('\t').Append(GcTypedExpr).Append('[').Append(i).Append("].ref_count = ").Append(root.OffsetExpressions.Count).Append(";\n");
 			}
 		}
-		zeroing.Append("\til2x_gc_frame.previous = 0;\n");
-		zeroing.Append("\til2x_gc_frame.count = ").Append(count).Append(";\n");
-		zeroing.Append("\til2x_gc_frame.slots = ").Append(count != 0 ? "il2x_gc_slots" : "0").Append(";\n");
-		zeroing.Append("\til2x_gc_frame.typed_count = ").Append(typedCount).Append(";\n");
-		zeroing.Append("\til2x_gc_frame.typed = ").Append(typedCount != 0 ? "il2x_gc_typed" : "0").Append(";\n");
-		zeroing.Append("\til2x_gc_frame.retain_base = 0;\n");
+		zeroing.Append('\t').Append(GcFrameExpr).Append(".previous = 0;\n");
+		zeroing.Append('\t').Append(GcFrameExpr).Append(".count = ").Append(count).Append(";\n");
+		zeroing.Append('\t').Append(GcFrameExpr).Append(".slots = ").Append(count != 0 ? GcSlotsExpr : "0").Append(";\n");
+		zeroing.Append('\t').Append(GcFrameExpr).Append(".typed_count = ").Append(typedCount).Append(";\n");
+		zeroing.Append('\t').Append(GcFrameExpr).Append(".typed = ").Append(typedCount != 0 ? GcTypedExpr : "0").Append(";\n");
+		zeroing.Append('\t').Append(GcFrameExpr).Append(".retain_base = 0;\n");
 	}
 
 	private void EmitGcFramePush(StringBuilder output)
 	{
 		if (!HasGcFrame) return;
-		output.Append("\til2x_gc_frame_push(&il2x_gc_frame);\n");
+		output.Append("\til2x_gc_frame_push(&").Append(GcFrameExpr).Append(");\n");
 	}
 
 	private void EmitGcRetainReset(StringBuilder code)
@@ -288,7 +358,7 @@ internal sealed partial class CMethodEmitter
 		// Always emit the macro. The C side fast-paths when il2x_gc_tls_retain_count <= retain_base
 		// (no out-of-line call), which avoids SIMD spill across empty resets. Force a real call with
 		// -DIL2X_GC_FORCE_RETAIN_RESET_CALL to reproduce the Vectors Clamp / pattern-init exposure.
-		Line(code, "IL2X_GC_RETAIN_RESET(il2x_gc_frame)");
+		Line(code, "IL2X_GC_RETAIN_RESET(" + GcFrameExpr + ")");
 	}
 
 	private void EmitGcParameterRoots(StringBuilder output)
@@ -296,11 +366,14 @@ internal sealed partial class CMethodEmitter
 		if (!portableGcShadow) return;
 		foreach (var parameter in body.Parameters)
 		{
+			string parameterValue = resumable
+				? FramePointer + "->" + variableNames[parameter]
+				: variableNames[parameter];
 			// Frame-backed parameters move into their slot cell / typed root storage on entry.
 			if (gcFrameBacked.Contains(parameter) && gcRootSlots.TryGetValue(parameter, out int slot))
-				EmitGcSlotWrite(output, slot, variableNames[parameter]);
+				EmitGcSlotWrite(output, slot, parameterValue);
 			else if (gcStructStorageNames.ContainsKey(parameter))
-				output.Append('\t').Append(Variable(parameter)).Append(" = ").Append(variableNames[parameter]).Append(";\n");
+				output.Append('\t').Append(Variable(parameter)).Append(" = ").Append(parameterValue).Append(";\n");
 			else if (gcRootSlots.ContainsKey(parameter) || gcStructLeaves.ContainsKey(parameter))
 				EmitGcPublishVariable(output, parameter);
 		}
@@ -308,13 +381,13 @@ internal sealed partial class CMethodEmitter
 
 	private void EmitGcSlotWrite(StringBuilder output, int slot, string pointerExpression)
 	{
-		output.Append("\tIL2X_GC_SLOT(il2x_gc_frame, ").Append(slot).Append(", ").Append(pointerExpression).Append(");\n");
+		output.Append("\tIL2X_GC_SLOT(").Append(GcFrameExpr).Append(", ").Append(slot).Append(", ").Append(pointerExpression).Append(");\n");
 	}
 
 	private void EmitGcStore(StringBuilder code, IRVariable variable, int slot, string valueExpression)
 	{
 		string name = Variable(variable);
-		code.Append("\tIL2X_GC_STORE(").Append(name).Append(", il2x_gc_frame, ").Append(slot).Append(", ")
+		code.Append("\tIL2X_GC_STORE(").Append(name).Append(", ").Append(GcFrameExpr).Append(", ").Append(slot).Append(", ")
 			.Append(valueExpression).Append(");\n");
 		NoteGcLive(variable);
 	}
@@ -401,16 +474,26 @@ internal sealed partial class CMethodEmitter
 
 	private void EmitSafepointIfBackEdge(StringBuilder code, IRBlock from, IRBlock to)
 	{
-		if (!portableGc) return;
+		if (to.Id > from.Id) return;
 		// Poll on loop back-edges so non-allocating loops still participate in STW.
-		if (to.Id <= from.Id)
+		if (portableGc)
 			Line(code, "il2x_gc_safepoint()");
+		/*
+		 * Asm.js emulation: a loop that never parks must still hand off to a due Sleep, a ready
+		 * peer or a driver that yielded — see il2x_emulation_spin_tick.
+		 */
+		if (resumable)
+		{
+			state.UseNativeHeader(CRuntimeFiles.ResumableHeader);
+			Line(code, "il2x_emulation_spin_tick()");
+			EmitEmulationCoopPoll(code);
+		}
 	}
 
 	private void EmitGcFramePop(StringBuilder code)
 	{
 		if (!HasGcFrame) return;
-		Line(code, "il2x_gc_frame_pop(&il2x_gc_frame)");
+		Line(code, "il2x_gc_frame_pop(&" + GcFrameExpr + ")");
 	}
 
 	private void EmitGcRootUpdate(StringBuilder code, IRVariable variable)
@@ -428,7 +511,15 @@ internal sealed partial class CMethodEmitter
 		foreach (var parameter in body.Parameters)
 		{
 			string name;
-			if (!method.IsStatic && parameter.Index == 0) name = "self";
+			if (resumable)
+			{
+				// Stable names so callers can fill callee frames without the callee's MakeUnique map.
+				name = ResumableParameterField(method, parameter.Index);
+				taken.Add(name);
+				variableNames.Add(parameter, name);
+				continue;
+			}
+			else if (!method.IsStatic && parameter.Index == 0) name = "self";
 			else name = "p_" + (string.IsNullOrEmpty(parameter.Name) ? Number(parameter.Index) : CNames.Sanitize(parameter.Name));
 			variableNames.Add(parameter, CNames.MakeUnique(name, taken, int.MaxValue));
 		}
@@ -488,7 +579,14 @@ internal sealed partial class CMethodEmitter
 		if (portableGcShadow && gcFrameBacked.Contains(variable) && gcRootSlots.TryGetValue(variable, out int slot))
 		{
 			string volatileQualifier = volatileVariables.Contains(variable) ? " volatile" : "";
-			return "(*(" + names.CType(variable.Type) + volatileQualifier + "*)&il2x_gc_slots[" + slot + "])";
+			return "(*(" + names.CType(variable.Type) + volatileQualifier + "*)&" + GcSlotsExpr + "[" + slot + "])";
+		}
+		if (resumable)
+		{
+			if (tryLocals.Contains(variable)) return FramePointer + "->" + TryLocals + "." + TryLocalMember(variable);
+			if (portableGcShadow && gcStructStorageNames.TryGetValue(variable, out string? resumableStorage))
+				return FramePointer + "->" + resumableStorage;
+			return FramePointer + "->" + variableNames[variable];
 		}
 		if (tryLocals.Contains(variable)) return TryLocals + "." + TryLocalMember(variable);
 		if (portableGcShadow && gcStructStorageNames.TryGetValue(variable, out string? storage)) return storage;
@@ -576,6 +674,16 @@ internal sealed partial class CMethodEmitter
 		switch (statement)
 		{
 			case IRAssign assign:
+				if (resumable && assign.Value is IRCall parkableAssignCall && IsParkableNativeCall(parkableAssignCall))
+				{
+					EmitParkableNativeCall(code, parkableAssignCall, assign.Target, resultUsed: true);
+					break;
+				}
+				if (resumable && assign.Value is IRCall resumableAssignCall && IsResumableCall(resumableAssignCall))
+				{
+					EmitResumableCall(code, resumableAssignCall, assign.Target, resultUsed: true);
+					break;
+				}
 				if (portableGcShadow && gcRootSlots.TryGetValue(assign.Target, out int assignSlot))
 				{
 					EmitGcStore(code, assign.Target, assignSlot, Strip(As(assign.Value, assign.Target.Type)));
@@ -665,6 +773,16 @@ internal sealed partial class CMethodEmitter
 
 			case IREvaluate evaluate:
 			{
+				if (resumable && evaluate.Expression is IRCall parkableEvalCall && IsParkableNativeCall(parkableEvalCall))
+				{
+					EmitParkableNativeCall(code, parkableEvalCall, resultTarget: null, resultUsed: true);
+					break;
+				}
+				if (resumable && evaluate.Expression is IRCall resumableEvalCall && IsResumableCall(resumableEvalCall))
+				{
+					EmitResumableCall(code, resumableEvalCall, resultTarget: null, resultUsed: true);
+					break;
+				}
 				// Shadow only: a discarded ref result still holds the callee's bridge retain.
 				if (portableGcShadow && evaluate.Expression.Type.IsObjectReference)
 				{
@@ -712,7 +830,22 @@ internal sealed partial class CMethodEmitter
 			}
 
 			case IREnsureStaticInit init:
-				Line(code, "if (!IL2X_STATIC_INIT_DONE(" + names.StaticInitFlag(init.Type) + ")) " + names.StaticInitFunction(init.Type) + "()");
+				if (resumable)
+				{
+					/* Re-enter until the type is done: waiters park inside il2x_static_init. */
+					int resumePc = AllocResume();
+					string resumeLabel = resumeLabels[resumePc - 1];
+					state.UseNativeHeader(CRuntimeFiles.ResumableHeader);
+					code.Append(resumeLabel).Append(":\n");
+					Line(code, "if (!IL2X_STATIC_INIT_DONE(" + names.StaticInitFlag(init.Type) + ")) " + names.StaticInitFunction(init.Type) + "()");
+					code.Append("\tif (il2x_emulation_take_blocked())\n\t{\n");
+					code.Append("\t\t").Append(FramePointer).Append("->base.pc = ").Append(Number(resumePc)).Append(";\n");
+					EmitResumableExceptionDetach(code, indent: "\t\t");
+					EmitGcRetainReset(code);
+					code.Append("\t\treturn IL2X_RESUMABLE_BLOCKED;\n\t}\n");
+				}
+				else
+					Line(code, "if (!IL2X_STATIC_INIT_DONE(" + names.StaticInitFlag(init.Type) + ")) " + names.StaticInitFunction(init.Type) + "()");
 				break;
 
 			case IRCopyBlock copy:
@@ -729,6 +862,31 @@ internal sealed partial class CMethodEmitter
 
 		if (gcLiveness != null) EmitGcLiveAfter(code, gcLiveness.LiveAfter(statement));
 		EmitGcRetainReset(code);
+		/*
+		 * WaitHandles-style volatile spins never allocate; yield only after Volatile.Read when a
+		 * Sleep/Join peer needs the scheduler. Do not poll every back-edge (Monitors livelock).
+		 */
+		if (resumable && StatementIsVolatileRead(statement))
+		{
+			state.UseNativeHeader(CRuntimeFiles.ResumableHeader);
+			Line(code, "il2x_emulation_spin_tick()");
+			EmitEmulationCoopPoll(code);
+		}
+	}
+
+	private bool StatementIsVolatileRead(IRStatement statement)
+	{
+		IRCall? call = statement switch
+		{
+			IRAssign { Value: IRCall c } => c,
+			IREvaluate { Expression: IRCall c } => c,
+			_ => null
+		};
+		if (call == null || call.Kind != IRCallKind.Direct) return false;
+		var native = call.Method.GetNativeExtern(NativeTarget.C);
+		if (native == null) return false;
+		return native.Name.StartsWith("IL2X_VOLATILE_READ_", StringComparison.Ordinal)
+			|| native.Name.StartsWith("il2x_volatile_read_", StringComparison.Ordinal);
 	}
 
 	/// <summary>When a ref field of a tracked struct local is stored, refresh that leaf shadow slot.</summary>
@@ -830,6 +988,11 @@ internal sealed partial class CMethodEmitter
 			}
 
 			case IRReturn result:
+				if (resumable)
+				{
+					EmitResumableReturn(code, result.Value);
+					break;
+				}
 				if (result.Value == null)
 				{
 					EmitGcRetainReset(code);
@@ -979,25 +1142,63 @@ internal sealed partial class CMethodEmitter
 		return name;
 	}
 
-	private string FrameVariable(IRProtectedRegion region) => ExceptionVariable("il2x_exception_frame", "frame" + Number(region.Id));
+	/// <summary>Heap-frame member for resumable try state; address stays valid across park/resume.</summary>
+	private string ResumableExceptionField(string type, string name)
+	{
+		if (declaredFrameExceptionFields.Add(name)) frameExceptionFields.Add((type, name));
+		return FramePointer + "->" + name;
+	}
+
+	private string FrameVariable(IRProtectedRegion region)
+	{
+		string name = "frame" + Number(region.Id);
+		return resumable ? ResumableExceptionField("il2x_exception_frame", name) : ExceptionVariable("il2x_exception_frame", name);
+	}
+
 	// The exception bookkeeping of handlers is volatile like the locals: a nested region can longjmp back into
-	// code that reads it, and try/catch on C always takes the safe form over the fast one.
-	private string PendingVariable(IRProtectedRegion region) => ExceptionVariable("il2x_object* volatile", "pending" + Number(region.Id));
-	private string ContinuationVariable(IRProtectedRegion region) => ExceptionVariable("int volatile", "continuation" + Number(region.Id));
+	// code that reads it, and try/catch on C always takes the safe form over the fast one. Under resumable emit
+	// the same fields live in the heap frame (escaped) so they survive park/resume without volatile.
+	private string PendingVariable(IRProtectedRegion region)
+	{
+		string name = "pending" + Number(region.Id);
+		return resumable
+			? ResumableExceptionField("il2x_object*", name)
+			: ExceptionVariable("il2x_object* volatile", name);
+	}
+
+	private string ContinuationVariable(IRProtectedRegion region)
+	{
+		string name = "continuation" + Number(region.Id);
+		return resumable
+			? ResumableExceptionField("int", name)
+			: ExceptionVariable("int volatile", name);
+	}
 
 	private string CaughtVariable(IRHandler handler)
 	{
-		return ExceptionVariable("il2x_object* volatile", "caught" + Number(handler.Region.Id) + "_" + Number(handler.Region.Handlers.IndexOf(handler)));
+		string name = "caught" + Number(handler.Region.Id) + "_" + Number(handler.Region.Handlers.IndexOf(handler));
+		return resumable
+			? ResumableExceptionField("il2x_object*", name)
+			: ExceptionVariable("il2x_object* volatile", name);
 	}
 
 	/// <summary>Jump to the first block of a handler; the handler runs in the context its region is nested in.</summary>
 	private string HandlerLabel(IRHandler handler) => Label(FindTarget(handler.Region.TryEntry, handler.Entry));
 
 	private string HandlerNumber(IRHandler handler) => Number(handler.Region.Id) + "_" + Number(handler.Region.Handlers.IndexOf(handler));
-	private string FilterFrameVariable(IRHandler handler) => ExceptionVariable("il2x_exception_frame", "filterframe" + HandlerNumber(handler));
+
+	private string FilterFrameVariable(IRHandler handler)
+	{
+		string name = "filterframe" + HandlerNumber(handler);
+		return resumable ? ResumableExceptionField("il2x_exception_frame", name) : ExceptionVariable("il2x_exception_frame", name);
+	}
 
 	/// <summary>Where the search for a handler goes on when a filter has turned the exception down.</summary>
 	private string FilterEndLabel(IRHandler handler) => "nofilter_" + HandlerNumber(handler);
+
+	private string TryActiveFieldName(IRProtectedRegion region) => "il2x_try_active_" + Number(region.Id);
+	private string TryActiveAccess(IRProtectedRegion region) => FramePointer + "->" + TryActiveFieldName(region);
+	private string RegionUnwindLabel(IRProtectedRegion region) => "try_" + Number(region.Id) + "_unwind";
 
 	private void PlanLeaves()
 	{
@@ -1025,6 +1226,7 @@ internal sealed partial class CMethodEmitter
 			{
 				current ??= first = new StringBuilder();
 				Line(current, "IL2X_EXCEPTION_FRAME_POP(" + FrameVariable(region) + ")");
+				if (resumable) Line(current, TryActiveAccess(region) + " = 0");
 
 				if (region.Kind == IRRegionKind.Finally)
 				{
@@ -1072,12 +1274,16 @@ internal sealed partial class CMethodEmitter
 
 	private void EmitTryLocalsEscape(StringBuilder code, string frame)
 	{
-		if (tryLocals.Count != 0) Line(code, frame + ".locals = (void*)&" + TryLocals);
+		if (tryLocals.Count == 0) return;
+		string address = resumable ? "&" + FramePointer + "->" + TryLocals : "&" + TryLocals;
+		Line(code, frame + ".locals = (void*)" + address);
 	}
 
 	/// <summary>
 	/// Code that enters a protected region: it pushes the frame and marks the point exceptions unwind to.
 	/// When an exception arrives the frame has already been popped; the code after setjmp picks the handler.
+	/// Under resumable emit the frame lives in the heap method frame and <c>il2x_try_active_*</c> marks it for
+	/// re-arm on the next C entry; longjmp remains valid only until this C invocation returns.
 	/// </summary>
 	private void EmitRegionEntry(StringBuilder code, IRProtectedRegion region)
 	{
@@ -1089,9 +1295,19 @@ internal sealed partial class CMethodEmitter
 		string start = Label(new JumpTarget(region.TryEntry, inner));
 
 		code.Append("try_").Append(Number(region.Id)).Append(":\n");
+		if (resumable) Line(code, TryActiveAccess(region) + " = 1");
 		EmitTryLocalsEscape(code, frame);
 		Line(code, "IL2X_EXCEPTION_FRAME_PUSH(" + frame + ")");
 		Line(code, "if (setjmp(" + frame + ".context) == 0) goto " + start);
+		// Shared with EmitResumableExceptionRearm: throw/longjmp lands here (frame already popped by il2x_throw).
+		if (resumable)
+		{
+			code.Append(RegionUnwindLabel(region)).Append(":\n");
+			Line(code, TryActiveAccess(region) + " = 0");
+			// A throw from a nested resumable callee longjmps here without returning; pop those heap frames
+			// so top is this method again before the handler runs (or resumes after a later park).
+			code.Append("\twhile (il2x_resumable_current()->top != bf) il2x_resumable_pop();\n");
+		}
 
 		if (region.Kind == IRRegionKind.Catch)
 		{
@@ -1292,15 +1508,26 @@ internal sealed partial class CMethodEmitter
 
 			case IRTypeObject typeObject:
 			{
-				string factory = names.Method(types.TypeObjectFactory) + "((void*)&" + names.TypeInfo(typeObject.Described) + ")";
-				return types.TypeObjectFactory.ReturnType == typeObject.Type ? factory : "((" + names.CType(typeObject.Type) + ")" + factory + ")";
+				// FromHandle is resumable under ThreadEmulation; call the C-ABI __entry stub
+				// so typeof stays an expression without going through the frame ABI.
+				var factoryMethod = types.TypeObjectFactory;
+				string factoryName = factoryMethod.NeedsManagedEntryStub
+					? names.ManagedEntryStub(factoryMethod)
+					: names.Method(factoryMethod);
+				string factory = factoryName + "((void*)&" + names.TypeInfo(typeObject.Described) + ")";
+				return factoryMethod.ReturnType == typeObject.Type ? factory : "((" + names.CType(typeObject.Type) + ")" + factory + ")";
 			}
 
 			case IRAllocateObject allocation:
 				return "((" + names.CType(allocation.Type) + ")il2x_new_object(&" + names.TypeInfo(allocation.Type) + "))";
 
 			case IRFunctionPointer function:
-				return "((il2x_fnptr)" + (function.Unboxing ? names.UnboxThunk(function.Method) : FunctionName(function.Method)) + ")";
+			{
+				string target = function.Unboxing ? names.UnboxThunk(function.Method)
+					: function.Method.NeedsManagedEntryStub ? names.ManagedEntryStub(function.Method)
+					: FunctionName(function.Method);
+				return "((il2x_fnptr)" + target + ")";
+			}
 
 			case IRVirtualFunctionPointer function:
 			{
@@ -1795,6 +2022,11 @@ internal sealed partial class CMethodEmitter
 	private string Call(IRCall call, bool resultUsed = true)
 	{
 		var target = call.Method;
+		if (IsResumableCall(call))
+		{
+			throw new CompilationException(
+				$"Resumable emit: managed call to '{target.FullName}' remains nested in an expression; flatten it to a temp first ({method.FullName})");
+		}
 		var arguments = call.Operands;
 		var native = call.Kind == IRCallKind.Direct ? target.GetNativeExtern(NativeTarget.C) : null;
 		if (native != null && !target.IsStatic) throw new CompilationException($"[NativeExtern] methods must be static: {target.FullName}");

@@ -13,12 +13,12 @@ internal static class PublishCommand
 		Compiles a .NET program ahead of time. The program is given as the assembly with the entry point
 		(App.dll), as its executable (App.exe on Windows, App elsewhere), which starts the assembly next
 		to it, or as a single-file app, which has its assemblies inside. The .NET runtime a self-contained
-		program carries with it is not compiled: IL2X.CoreLib takes its place.
+		program carries with it is not compiled: IL2X.CoreLib.C takes its place.
 		Targets are emitted one after the other; options that follow a --target apply to that target.
 
 		General options:
 		  -o, --output <dir>           Output directory (default: 'il2x' next to the program).
-		  --corelib <path>             IL2X.CoreLib.dll to use (default: next to the program, then next to the compiler).
+		  --corelib <path>             IL2X.CoreLib.C.dll to use (default: next to the program, then next to the compiler).
 		  --reference-path <dir>       Additional directory to search for referenced assemblies. Repeatable.
 		  --3rdparty <dir>             The 3rdParty directory with native libraries (default: found automatically).
 		  --remove-bounds-checks       Do not check array indices.
@@ -29,6 +29,16 @@ internal static class PublishCommand
 		  --strict                     Code IL2X cannot compile is an error. By default such a place throws
 		                               NotSupportedException when it is reached and is listed as a warning.
 		  -v, --verbose                Print warnings, including those of the C compilers.
+
+		Tool locations (each is the only place tried when given; otherwise the environment variable, then PATH):
+		  --gcc <file>                 The gcc executable (IL2X_GCC, then gcc on PATH, then MSYS2 in C:\msys64).
+		  --emsdk <dir>                Emscripten SDK of the wasm compiler (EMSDK / IL2X_EMSDK, then emcc on PATH).
+		  --emsdk-node <file>          Node that runs wasm output (EMSDK_NODE, then node on PATH).
+		  --asmjs-emsdk <dir>          Fastcomp Emscripten SDK of the asmjs compiler (IL2X_ASMJS_EMSDK).
+		  --nacl-sdk <dir>             Pepper SDK (pepper_*) of the nacl and pnacl compilers (NACL_SDK_ROOT / IL2X_NACL_SDK).
+		  --nacl-sel-ldr <file>        sel_ldr that runs nacl and pnacl output (IL2X_NACL_SEL_LDR).
+		  --python27 <file>            Python 2.7 of the pnacl drivers (IL2X_PYTHON27, then python on PATH, then C:\Python27).
+		  --firefox <file>             Firefox for 'test --host firefox' (IL2X_FIREFOX).
 
 		Targets:
 		  --target <name>              Start a new emit target. Supported: c (default when no target is given).
@@ -71,27 +81,6 @@ internal static class PublishCommand
 		  --include-dir <dir>          Include directory for native headers. Repeatable.
 		  --source <file.c>            Additional C source to compile and link. Repeatable.
 		  --lib <library>              Additional library to link. Repeatable.
-
-		Options of the C target that are specific to Clang:
-		  --llvm-jit                   Build a package that runs the program in the JIT compiler of LLVM instead of an
-		                               executable (directory bin/clang-jit): Clang compiles the C code to LLVM bitcode
-		                               (<name>.bc, the whole program), and a small launcher (<name> / <name>.exe) hands
-		                               it to the LLVM library that is copied next to it. The program is compiled to
-		                               machine code when it first starts on a machine; the launcher keeps the result in
-		                               <name>.bc.jitcache (or in the directory for temporary files when it cannot write
-		                               next to itself), so later starts are fast. The three files are shipped together,
-		                               with the data files of the program. Bitcode is as specific to an operating
-		                               system, CPU family and SIMD permutation as an executable is. Selects Clang when
-		                               no compiler is named; other compilers that are named build executables.
-		                               --lib is not supported. The launcher reads the environment variables
-		                               IL2X_JIT_VERBOSE (1: print what it does and how long it takes), IL2X_JIT_CACHE
-		                               (0: no cache, otherwise the directory to keep it in) and IL2X_JIT_LLVM (the LLVM
-		                               library to use in place of the shipped one).
-		  --llvm-library <file>        The LLVM shared library to ship: LLVM-C.dll, libLLVM.so, libLLVM.dylib
-		                               (default: the one of the Clang installation).
-		  --no-llvm-library            Do not copy the LLVM library into the package (tens of megabytes): the launcher
-		                               uses the one of this machine. For trying things out, and for packages that get
-		                               the library some other way.
 		""";
 
 	public static int Run(string[] arguments)
@@ -105,6 +94,7 @@ internal static class PublishCommand
 		bool strict = false;
 		var referencePaths = new List<string>();
 		var optimization = new OptimizationDescription();
+		var tools = new CToolLocations();
 		var targets = new List<CTargetDescription>();
 		var noBuild = new HashSet<CTargetDescription>();
 		var simdLists = new Dictionary<CTargetDescription, string>();
@@ -121,6 +111,7 @@ internal static class PublishCommand
 		{
 			string option = reader.Next();
 			if (CommandLine.TryParseOptimizationOption(option, optimization)) continue;
+			if (CommandLine.TryParseToolLocation(option, reader, tools)) continue;
 
 			switch (option)
 			{
@@ -177,9 +168,6 @@ internal static class PublishCommand
 				case "--include-dir": Target().IncludeDirectories.Add(reader.Value(option)); break;
 				case "--source": Target().AdditionalSourceFiles.Add(reader.Value(option)); break;
 				case "--lib": Target().Libraries.Add(reader.Value(option)); break;
-				case "--llvm-jit": Target().LlvmJit = true; break;
-				case "--llvm-library": Target().LlvmLibraryPath = reader.Value(option); break;
-				case "--no-llvm-library": Target().ShipLlvmLibrary = false; break;
 
 				case "--max-identifier-length":
 				{
@@ -214,6 +202,9 @@ internal static class PublishCommand
 
 		foreach (var target in targets)
 		{
+			// where tools are is a fact of this machine, not of a target
+			target.Tools = tools;
+
 			// parsed last: the names depend on the architecture, which may be given after them
 			if (simdLists.TryGetValue(target, out string? simdList)) target.Simd.AddRange(CommandLine.ParseSimd(simdList, target.Architecture));
 
@@ -230,14 +221,7 @@ internal static class PublishCommand
 					continue;
 				}
 
-				if (target.LlvmJit)
-				{
-					// an option of Clang: asking for it asks for Clang (which reports what is missing when it is not there)
-					target.Compilers.Add(CCompiler.Clang);
-					continue;
-				}
-
-				var available = FindDefaultCompiler();
+				var available = FindDefaultCompiler(target);
 				if (available == null)
 				{
 					Console.Error.WriteLine("error: No C compiler was found (looked for msvc, clang and gcc). Install one or pass --no-build to only generate C code.");
@@ -286,7 +270,7 @@ internal static class PublishCommand
 	}
 
 	/// <summary>The compiler to use when none was asked for: the native one of the platform first.</summary>
-	private static CCompiler? FindDefaultCompiler()
+	private static CCompiler? FindDefaultCompiler(CTargetDescription target)
 	{
 		CCompiler[] order = OperatingSystem.IsWindows()
 			? [CCompiler.Msvc, CCompiler.Clang, CCompiler.Gcc]
@@ -294,7 +278,7 @@ internal static class PublishCommand
 
 		foreach (var compiler in order)
 		{
-			if (CToolchain.Create(compiler).IsAvailable(out _)) return compiler;
+			if (CToolchain.Create(compiler, target).IsAvailable(out _)) return compiler;
 		}
 		return null;
 	}

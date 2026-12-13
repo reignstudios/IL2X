@@ -10,7 +10,7 @@ IL2X.CLI test [options]
 IL2X.CLI help [command]
 ```
 
-- **publish** — Compile a .NET program ahead of time. The program is an assembly with an entry point (`.dll`), its launcher executable (`.exe` / native name), or a single-file app. IL2X.CoreLib replaces the .NET runtime a self-contained app may carry.
+- **publish** — Compile a .NET program ahead of time. The program is an assembly with an entry point (`.dll`), its launcher executable (`.exe` / native name), or a single-file app. IL2X.CoreLib.C replaces the .NET runtime a self-contained app may carry.
 - **test** — Build the console projects under `Tests/`, compile each with IL2X, run it, and check exit code and stdout against the test’s expectations.
 - **help** — Show the top-level help, or `help publish` / `help test` for that command.
 
@@ -31,9 +31,10 @@ Targets are emitted one after another. Options that follow a `--target` apply to
 | Option | Values | Default | Meaning |
 |--------|--------|---------|---------|
 | `-o`, `--output` | directory | `il2x` next to the program | Output directory. |
-| `--corelib` | path | next to the program, then next to the compiler | `IL2X.CoreLib.dll` to use. |
+| `--corelib` | path | next to the program, then next to the compiler | `IL2X.CoreLib.C.dll` to use. |
 | `--reference-path` | directory (repeatable) | — | Extra directory to search for referenced assemblies. |
 | `--3rdparty` | directory | found automatically | Directory with native third-party libraries. |
+| `--gcc`, `--emsdk`, `--emsdk-node`, `--asmjs-emsdk`, `--nacl-sdk`, `--nacl-sel-ldr`, `--python27`, `--firefox` | path | environment variable of the tool, then PATH | Where a compiler, its SDK or the tool that runs its output is. See [Tool locations](#tool-locations). |
 | `--remove-bounds-checks` | flag | off | Do not check array indices. |
 | `--remove-null-checks` | flag | off | Do not check references for null. |
 | `--no-stack-nulling` | flag | off | Never zero locals, regardless of assembly settings. |
@@ -85,7 +86,7 @@ Targets are emitted one after another. Options that follow a `--target` apply to
 | `--define` | `NAME[=VALUE]` (repeatable) | — | C preprocessor definition. |
 | `--include-dir` | directory (repeatable) | — | Extra include directory. |
 | `--source` | `.c` file (repeatable) | — | Extra C source to compile and link. |
-| `--lib` | library (repeatable) | — | Extra library to link (not with `--llvm-jit`). |
+| `--lib` | library (repeatable) | — | Extra library to link. |
 
 PortableGC **root mode is not a user option.** An internal compiler table maps platform → root recipe: current shadow-stack platforms (WASM, asm.js — list may grow) use a fixed **optimized** shadow stack (live-slot clearing); everyone else uses conservative native stack+register scan (precise heap) once that path is green. There is no `--portable-gc-rooting` / `--verify-gc-rooting` on publish. The shadow rooting verifier may run as an internal emit check on shadow-stack platforms only. Precise stack maps are LLVM-only later, never C.
 
@@ -118,16 +119,6 @@ The conservative scan reads `[saved SP, stack end)` for each thread. The stack e
 
 A level includes the ones before it. With more than one permutation, each is written to a subdirectory named after it. `IsSupported` checks are compile-time constants per permutation.
 
-### Clang-specific (`publish`)
-
-| Option | Values | Default | Meaning |
-|--------|--------|---------|---------|
-| `--llvm-jit` | flag | off | Build an LLVM-JIT package (`bin/clang-jit`) instead of a normal executable; selects Clang when no compiler is named. |
-| `--llvm-library` | path | Clang install’s `LLVM-C.dll` / `libLLVM.so` / `libLLVM.dylib` | LLVM shared library to ship. |
-| `--no-llvm-library` | flag | off (library is shipped) | Do not copy the LLVM library; the launcher uses the machine’s. |
-
-JIT launcher environment variables: `IL2X_JIT_VERBOSE` (`1` = verbose), `IL2X_JIT_CACHE` (`0` = no cache, else cache directory), `IL2X_JIT_LLVM` (override shipped LLVM library).
-
 ---
 
 ## `test`
@@ -149,11 +140,11 @@ Each test is a console project under the tests directory. Project metadata can s
 | `--simd` | same as publish | `baseline` | SIMD permutations; ones this CPU cannot run are skipped at run time. |
 | `--configuration` | `debug`, `release` | `release` | Build configuration. |
 | `--ide` | `vs` | none | Also generate IDE projects for every test. |
-| `--llvm-jit` | flag | off | Clang runs tests via LLVM JIT (`clang-jit`); packages omit a shipped LLVM library. |
 | `--no-build-tests` | flag | off | Do not rebuild test programs with `dotnet` first. |
 | `--timeout` | seconds | `60` | Time limit for one test run. |
-| `--host` | `node`, `firefox` | `node` | Where **asm.js** programs run (`--compiler asmjs` alone). `firefox` is headless; set `IL2X_FIREFOX` to `firefox.exe` when needed. |
+| `--host` | `node`, `firefox` | `node` | Where **asm.js** programs run (`--compiler asmjs` alone). `firefox` is headless; pass `--firefox` (or set `IL2X_FIREFOX`) with `firefox.exe` when needed. |
 | `--3rdparty` | directory | found automatically | Native third-party libraries. |
+| `--gcc`, `--emsdk`, `--emsdk-node`, `--asmjs-emsdk`, `--nacl-sdk`, `--nacl-sel-ldr`, `--python27`, `--firefox` | path | environment variable of the tool, then PATH | Same as publish. See [Tool locations](#tool-locations). |
 | `--remove-bounds-checks`, `--remove-null-checks`, `--no-stack-nulling`, `--no-inline`, `--no-optimize` | flags | off | Same IL pipeline options as publish. |
 | `-v`, `--verbose` | flag | off | Print compiler warnings and full failed-build output. |
 | `--platform` | same as publish | host-inferred | OS / API floor (see publish). |
@@ -166,35 +157,69 @@ Run **one compiler’s suite at a time**. Suites share `Tests/out/<Test>/<gc>-<l
 
 ## Hosted compilers and SDK environment
 
-Desktop compilers (`msvc`, `clang`, `gcc`) are discovered from PATH / Visual Studio / MSYS2. Hosted compilers need an SDK:
+Desktop compilers (`msvc`, `clang`, `gcc`) are discovered from PATH / Visual Studio / MSYS2. Hosted compilers need an SDK.
+
+### Tool locations
+
+`publish` and `test` take the location of a tool as an option; they apply to every target of a publish. An option that is given is the only place tried for its tool. Without it the environment variable is used, then PATH where the last column says so. The only fixed directories IL2X knows are the default install locations of MSYS2 (`C:\msys64`) and Python 2.7 (`C:\Python27`), and they are tried last. When a tool is not found, the error names the option to pass.
+
+| Option | Environment variable | Used for | Meaning | Then |
+|--------|----------------------|----------|---------|------|
+| `--emsdk <dir>` | `EMSDK`, `IL2X_EMSDK` | `wasm` | Upstream Emscripten SDK root (the `emsdk` directory). | `emcc` on PATH |
+| `--emsdk-node <file>` | `EMSDK_NODE` | `wasm` | Node binary that runs WASM output. | `node` on PATH |
+| `--asmjs-emsdk <dir>` | `IL2X_ASMJS_EMSDK`, then `EMSDK` when it is a fastcomp SDK | `asmjs` | Fastcomp Emscripten SDK root that emits true asm.js (`"use asm"`). asm.js output runs on the Node inside this SDK, then on `node` on PATH. | — |
+| `--nacl-sdk <dir>` | `NACL_SDK_ROOT`, `IL2X_NACL_SDK` | `pnacl`, `nacl` | Pepper SDK root (`…/pepper_63`). | — |
+| `--nacl-sel-ldr <file>` | `IL2X_NACL_SEL_LDR` | `pnacl`, `nacl` | `sel_ldr` that runs the output (needed when the SDK’s tool is not a Windows PE). The IRT next to it is used. | `tools/` of the Pepper SDK root and of the `pepper_*` trees under `IL2X_NACL_HOME` |
+| `--python27 <file>` | `IL2X_PYTHON27` | `pnacl` | Python 2.7 interpreter for the Pepper `pnacl-*.bat` drivers. | a `python` on PATH that reports 2.7, then `C:\Python27\python.exe` |
+| `--firefox <file>` | `IL2X_FIREFOX` | `asmjs` (`test --host firefox`) | `firefox.exe` for headless asm.js runs. | Firefox in the program files folder of the system, then `firefox` on PATH |
+| `--gcc <file>` | `IL2X_GCC`, then `CC` when it names gcc | `gcc` | The gcc executable. | `gcc` on PATH, then an MSYS2 root from `IL2X_MSYS2` / `MSYS2_PATH`, then `msys64` in the local application data folder, then `C:\msys64` (`ucrt64`, `mingw64`, `clang64` in each root) |
+
+Environment variables without an option:
 
 | Variable | Used for | Meaning |
 |----------|----------|---------|
-| `EMSDK` | `wasm` | Activated upstream Emscripten SDK root. |
-| `IL2X_EMSDK` | `wasm` | Alternate upstream Emscripten root (same role as `EMSDK`). |
-| `IL2X_ASMJS_EMSDK` | `asmjs` | Fastcomp Emscripten SDK root that emits true asm.js (`"use asm"`); default search includes `E:\SDK\asm.js\emsdk`. |
-| `EM_CONFIG` | `wasm`, `asmjs` | If already set (e.g. by `emsdk_env`), the toolchain inherits it and does not rewrite EMSDK env. |
-| `EMSDK_NODE` | `wasm`, `asmjs` | Node binary for running Emscripten output (asm.js prefers the Node next to its fastcomp SDK). |
-| `IL2X_FIREFOX` | `asmjs` (`--host firefox`) | Path to `firefox.exe` for headless asm.js runs. |
-| `NACL_SDK_ROOT` | `pnacl`, `nacl` | Pepper SDK root (`…/pepper_63`). |
-| `IL2X_NACL_SDK` | `pnacl`, `nacl` | Alternate Pepper SDK root. |
-| `IL2X_NACL_SEL_LDR` | `nacl` | Override path to `sel_ldr` (needed when the SDK’s tool is not a Windows PE). |
-| `IL2X_NACL_HOME` | `nacl` | Extra directory searched for sibling `pepper_*` trees. |
-| `IL2X_PYTHON27` | `pnacl` | Python 2.7 interpreter for the Pepper `pnacl-*.bat` drivers (default search: `C:\Python27\python.exe`, then a PATH `python` that reports 2.7). |
+| `EM_CONFIG` | `wasm`, `asmjs` | If already set (e.g. by `emsdk_env`), the wasm toolchain inherits it and does not rewrite EMSDK env, unless `--emsdk` names the SDK. asm.js always uses the config of its own SDK. |
+| `IL2X_NACL_HOME` | `pnacl`, `nacl` | Extra directory searched for `pepper_*` trees that have a `sel_ldr`. |
 | `IL2X_WASM_BROWSER` | `wasm` | Truthy: prefer browser/`emrun` paths where applicable. |
 | `IL2X_WASM_BROWSER_SMOKE` | `wasm` | Optional browser smoke helper path. |
 
 ### asm.js
 
 - Built with the **fastcomp** Emscripten SDK (`1.40.1-fastcomp`), not the upstream WASM backend. A growable heap becomes "almost asm", so the heap is fixed at 256 MiB and there are **no pthreads**.
-- OS-thread tests are skipped (`unsupported on asm.js: built without pthreads`); `SyncWithoutThreads` still runs. WASM remains the hosted target for pthread suites.
+- **Threads are emulated** on one OS thread when the program can start one; see [Thread emulation on asm.js](#thread-emulation-on-asmjs).
 - Default host is Node; `--host firefox` runs the same artifact headless in Firefox.
 - Link uses `-sEMULATED_FUNCTION_POINTERS=1 -sALIASING_FUNCTION_POINTERS=0` so `MethodNative.Find` can compare function pointers across asm.js signature tables (`Delegate.Method`).
 - `--js-opts 0` avoids a fastcomp optimizer abort on large modules; `--embed-file` (not `--preload-file`) ships side files for Node.
 
+### Thread emulation on asm.js
+
+asm.js has no pthreads, so IL2X runs managed threads as **logical threads** on the one OS thread.
+
+**When it is on.** There is no flag. The C emitter turns it on when the target is `asmjs` and the program can reach `Thread.Start`, which includes the ThreadPool, `Task`, `async` methods and `System.Threading.Timer`. A program that never starts a thread is emitted and run as before. Only asm.js does this; WASM uses real pthreads.
+
+**What it is.**
+
+- The build defines `IL2X_THREADS` and `IL2X_THREAD_EMULATION`, and **every** managed method is emitted as a resumable function: its locals live in a frame on the logical thread's own frame stack (1 MiB, or the size given to the `Thread` constructor), and it can return to a scheduler in the middle and continue later at the same place.
+- A method that calls another one returns to a loop (`il2x_emulation_drive` in `il2x_resumable.c`) that runs the callee, so the JS stack stays flat however deep the managed calls go.
+- A thread gives the others a turn where it would block: `Thread.Sleep`, `Yield`, `Join`, `Monitor.Enter` / `Wait`, wait handles and semaphores, and a static constructor that another thread is running. A loop that does none of these still steps aside, at every 64th back-edge or volatile read, for a thread whose sleep is over, for one that is ready, and for the main thread after it yielded.
+- Native code that calls managed code (static constructors, reflection invoke, `typeof`) runs the scheduler nested on the C stack until its call is done.
+- Each logical thread is its own PortableGC mutator with its own shadow stack, so the collector sees the roots of parked threads.
+- When every thread waits and none can ever run, the program prints a line that starts with `IL2X: deadlock` to stderr and exits `1` instead of hanging.
+
+**What is not supported.**
+
+- **No parallelism and no preemption.** One thread runs at a time and the others get a turn only at the points above. A thread that computes for a long time in straight-line or recursive code holds up all the others, timers included.
+- **Waiting burns CPU and blocks the host.** When all threads sleep, the scheduler busy-waits on the clock; it does not return to the JS event loop (`emscripten_sleep` / Asyncify are not used). In a browser the page does not respond until `Main` returns, and JS callbacks (timers, network, input) do not run in between.
+- **Sockets and HTTP** stay unsupported on asm.js, so the `AsyncIO` test is skipped.
+- **Frame stack overflow is fatal:** a logical thread that fills its frame stack prints `IL2X: resumable stack overflow` and exits `1`; it is not a catchable exception.
+- **Size and speed:** a program that starts threads is larger and slower than the same code without, since every method pays for being resumable. All frame stacks come out of the fixed 256 MiB heap.
+- The ThreadPool starts up to 64 workers (not `Environment.ProcessorCount`), because a blocked worker cannot be replaced by a real one.
+
+The tests that need threads (`Threading`, `UnhandledThreadException`, `WaitHandles`, `Monitors`, `Tasks`, `Async`, `GcStackReuse`, `GcThreadAttachStress`, `GcRetainDepth`) and others that start threads on the way (`Json`) run on this path.
+
 ### PNaCl limitations
 
-- **Python 2.7:** the SDK's `pnacl-*.bat` drivers run `python` from PATH and need Python 2.7 (tested with 2.7.18). IL2X puts that interpreter first on the toolchain PATH (`IL2X_PYTHON27` or `C:\Python27`); Python 3 does not work.
+- **Python 2.7:** the SDK's `pnacl-*.bat` drivers run `python` from PATH and need Python 2.7 (tested with 2.7.18). IL2X puts that interpreter first on the toolchain PATH (`--python27`, `IL2X_PYTHON27`, a 2.7 `python` on PATH, or `C:\Python27\python.exe`); Python 3 does not work.
 - **Atomics:** pnacl-clang 3.7 rejects the `__atomic` builtins (`cannot compile this atomic library call yet`), so `il2x_atomic.c` uses its `__sync` block on `__pnacl__`. Threads stay supported.
 - **Stress reports:** hosted targets skip `__builtin_return_address` / `llvm.returnaddress` (PNaCl ABI rejects it; asm.js fastcomp leaves it undefined), so `--gc-stress` reports record no caller frame on PNaCl / Emscripten.
 - **Translation:** IL2X translates the `.pexe` with `-arch x86-64` and runs it under the x86-64 `sel_ldr`. The x86-32, ARM and MIPS translations of the same `.pexe` are untested.
@@ -208,9 +233,7 @@ Desktop compilers (`msvc`, `clang`, `gcc`) are discovered from PATH / Visual Stu
 | Variable | Meaning |
 |----------|---------|
 | `IL2X_EXTRA_CFLAGS` | Extra flags appended when compiling with the GNU toolchain (GCC/Clang desktop). |
-| `IL2X_GCC` / `IL2X_CLANG` | Explicit path to `gcc` / `clang`. |
+| `IL2X_GCC` / `IL2X_CLANG` | Explicit path to `gcc` / `clang` (`--gcc` comes before `IL2X_GCC`). |
 | `CC` | Used when it names the requested tool. |
-| `IL2X_MSYS2` / `MSYS2_PATH` | MSYS2 root for finding MinGW/Clang tools on Windows. |
-| `IL2X_JIT_VERBOSE`, `IL2X_JIT_CACHE`, `IL2X_JIT_LLVM` | LLVM-JIT launcher (see publish Clang options). |
-
+| `IL2X_MSYS2` / `MSYS2_PATH` | MSYS2 root for finding MinGW gcc on Windows when it is not on PATH. The default install directory `C:\msys64` is tried after it. |
 Scratch logs for hosted targets belong under `Tests_Hosted/`, not the repo root.

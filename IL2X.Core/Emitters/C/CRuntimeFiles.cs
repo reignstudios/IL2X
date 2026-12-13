@@ -3,7 +3,7 @@ using System.Reflection;
 namespace IL2X.Core.Emitters.C;
 
 /// <summary>
-/// The hand written C runtime (IL2X.CoreLib/Native/C), embedded into this assembly so the compiler can copy it
+/// The hand written C runtime (IL2X.CoreLib.C/Native/C), embedded into this assembly so the compiler can copy it
 /// next to the generated code.
 /// </summary>
 internal static class CRuntimeFiles
@@ -21,6 +21,20 @@ internal static class CRuntimeFiles
 	/// <summary>Preprocessor definition that selects the thread safe variant of the runtime and of the generated code.</summary>
 	public const string ThreadsDefine = "IL2X_THREADS";
 
+	/// <summary>
+	/// Asm.js (fastcomp) only: logical threads via IL2X-owned resumable frames (no pthreads).
+	/// Added by the hosted toolchain when the program can reach <see cref="ThreadStartNativeName"/> on <c>asmjs</c>;
+	/// never on Win/WASM/NaCl/PNaCl.
+	/// </summary>
+	public const string ThreadEmulationDefine = "IL2X_THREAD_EMULATION";
+
+	/// <summary>Native name of <c>Thread.Start</c> / <c>UnsafeStart</c> (<see cref="ThreadHeader"/>).</summary>
+	public const string ThreadStartNativeName = "il2x_thread_start";
+
+	/// <summary>Resumable-frame helpers for asm.js thread emulation.</summary>
+	public const string ResumableHeader = "il2x_resumable.h";
+	public const string ResumableSource = "il2x_resumable.c";
+
 	/// <summary>Header with the vector types and intrinsics of the C compiler, and the conversions of vector structs to them.</summary>
 	public const string SimdHeader = "il2x_simd.h";
 	public const string ReflectionHeader = "il2x_reflection.h";
@@ -36,17 +50,6 @@ internal static class CRuntimeFiles
 
 	/// <summary>Header of the multi-dimensional arrays (T[,]); generated code that creates or accesses one includes it.</summary>
 	public const string MultiDimArrayHeader = "il2x_mdarray.h";
-
-	/// <summary>Runtime support for programs that run in the LLVM JIT; they are compiled with <see cref="JitDefine"/>.</summary>
-	public const string JitHeader = "il2x_jit.h";
-	public const string JitSource = "il2x_jit.c";
-	public const string JitDefine = "IL2X_JIT";
-
-	/// <summary>
-	/// Source of the JIT launcher and of the bitcode linker. Not a file of the runtime: no program contains it,
-	/// the Clang toolchain builds the two tools from it.
-	/// </summary>
-	public const string JitHostSource = "il2x_jit_host.c";
 
 	public static string GCSource(CGarbageCollector collector) => collector switch
 	{

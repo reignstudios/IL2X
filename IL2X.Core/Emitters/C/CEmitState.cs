@@ -43,6 +43,34 @@ internal sealed class CEmitState
 		if (!string.IsNullOrEmpty(header)) NativeHeaders?.Add(header);
 	}
 
+	/// <summary>
+	/// Whether the program can reach code that starts a thread (<c>il2x_thread_start</c> via
+	/// <c>Thread.Start</c> / <c>UnsafeStart</c>, including ThreadPool/Task/Timer paths that call them).
+	/// Uses the analyzer's reachable method set. Merely using <c>Thread</c> (<c>CurrentThread</c>,
+	/// <c>Sleep</c>, …) does not count. When uncertain, callers should treat a positive
+	/// <see cref="CUnit"/> <c>il2x_thread.h</c> include from a start call as on as well.
+	/// </summary>
+	public static bool ProgramCanStartThreads(CompiledProgram program)
+	{
+		foreach (var method in program.Methods)
+		{
+			var native = method.GetNativeExtern(NativeTarget.C);
+			if (native != null && native.Name == CRuntimeFiles.ThreadStartNativeName)
+				return true;
+
+			// Managed Thread.Start / UnsafeStart (they call the native above).
+			if (IsManagedThreadStart(method))
+				return true;
+		}
+		return false;
+	}
+
+	static bool IsManagedThreadStart(ResolvedMethod method)
+	{
+		if (method.Name is not ("Start" or "UnsafeStart")) return false;
+		return method.DeclaringType.FullName == "System.Threading.Thread";
+	}
+
 	// ---- SIMD vectors ----
 
 	/// <summary>
@@ -103,8 +131,72 @@ internal sealed class CEmitState
 		return header.StartsWith('<') || header.StartsWith('"') ? "#include " + header : "#include \"" + header + "\"";
 	}
 
+	/// <summary>Asm.js thread-emulation resumable method ABI is active when the emulation gate is on.</summary>
+	public bool ResumableEmit => Target.ThreadEmulation;
+
+	/// <summary>
+	/// Whether this method uses the resumable frame ABI. Under <see cref="CEmitState.ResumableEmit"/> every
+	/// managed method with a generated body uses that ABI — CoreLib included (Monitor, WaitHandle, Thread, …).
+	/// NativeExport methods keep the ordinary C signature (runtime macros / throw helpers call them by name).
+	/// Native or calli entry uses <see cref="ResolvedMethod.NeedsManagedEntryStub"/> wrappers.
+	/// </summary>
+	public bool UsesResumableAbi(ResolvedMethod method) =>
+		ResumableEmit && HasFunction(method) && method.GetNativeExport(NativeTarget.C) == null;
+
+	/// <summary>C name of the per-method frame struct used when <see cref="ResumableEmit"/> is on.</summary>
+	public string FrameTypeName(ResolvedMethod method) => Names.Method(method) + "_frame";
+
+	/// <summary>Header-visible prefix of a resumable frame (base, return slot, parameters) for cross-TU call setup.</summary>
+	public string CallFrameTypeName(ResolvedMethod method) => Names.Method(method) + "_callframe";
+
+	/// <summary>Exported <c>sizeof</c> of the full method frame (defined next to the method body).</summary>
+	public string FrameBytesName(ResolvedMethod method) => Names.Method(method) + "_frame_bytes";
+
+	/// <summary>Appends the call-frame typedef (base + ret + params) used by callers to fill arguments.</summary>
+	public void AppendCallFrameTypedef(ResolvedMethod method, StringBuilder output, HashSet<ResolvedType>? completeTypes = null)
+	{
+		void NeedComplete(ResolvedType type)
+		{
+			type = RootType(type);
+			if (type.Kind == ResolvedTypeKind.Struct || type.IsValueType) completeTypes?.Add(type);
+		}
+
+		output.Append("typedef struct ").Append(CallFrameTypeName(method)).Append("\n{\n");
+		output.Append("\til2x_resumable_frame base;\n");
+		if (method.ReturnType.Kind != ResolvedTypeKind.Void)
+		{
+			NeedComplete(method.ReturnType);
+			output.Append('\t').Append(Names.CType(method.ReturnType)).Append(" il2x_ret;\n");
+		}
+		if (!method.IsStatic)
+		{
+			NeedComplete(method.ThisType!);
+			output.Append('\t').Append(Names.CType(method.ThisType!)).Append(" self;\n");
+		}
+		for (int i = 0; i != method.ParameterTypes.Count; ++i)
+		{
+			NeedComplete(method.ParameterTypes[i]);
+			output.Append('\t').Append(Names.CType(method.ParameterTypes[i])).Append(" p")
+				.Append(i.ToString(CultureInfo.InvariantCulture)).Append(";\n");
+		}
+		output.Append("} ").Append(CallFrameTypeName(method)).Append(";\n");
+	}
+
+	private static ResolvedType RootType(ResolvedType type)
+	{
+		while (type.Kind is ResolvedTypeKind.Pointer or ResolvedTypeKind.ByRef) type = type.ElementType!;
+		return type;
+	}
+
 	/// <summary>C parameter types of a method, the receiver included. <paramref name="receiverType"/> replaces the type of 'this'.</summary>
 	public string ParameterTypes(ResolvedMethod method, string? receiverType = null)
+	{
+		if (UsesResumableAbi(method)) return "il2x_resumable_frame*";
+		return OrdinaryParameterTypes(method, receiverType);
+	}
+
+	/// <summary>Ordinary C parameter list (ignores resumable ABI) for managed-entry stubs and non-resumable callers.</summary>
+	public string OrdinaryParameterTypes(ResolvedMethod method, string? receiverType = null)
 	{
 		var builder = new StringBuilder();
 		if (!method.IsStatic) builder.Append(receiverType ?? Names.CType(method.ThisType!));
@@ -116,9 +208,36 @@ internal sealed class CEmitState
 		return builder.Length == 0 ? "void" : builder.ToString();
 	}
 
+	/// <summary>C-ABI prototype of a <see cref="ResolvedMethod.NeedsManagedEntryStub"/> wrapper.</summary>
+	public string ManagedEntryStubPrototype(ResolvedMethod method)
+	{
+		string parameters = OrdinaryParameterTypes(method);
+		var builder = new StringBuilder();
+		builder.Append(Names.CType(method.ReturnType)).Append(' ').Append(Names.ManagedEntryStub(method)).Append('(');
+		if (!method.IsStatic)
+		{
+			builder.Append(Names.CType(method.ThisType!)).Append(" self");
+			for (int i = 0; i != method.ParameterTypes.Count; ++i)
+				builder.Append(", ").Append(Names.CType(method.ParameterTypes[i])).Append(" p").Append(i.ToString(CultureInfo.InvariantCulture));
+		}
+		else
+		{
+			for (int i = 0; i != method.ParameterTypes.Count; ++i)
+			{
+				if (i != 0) builder.Append(", ");
+				builder.Append(Names.CType(method.ParameterTypes[i])).Append(" p").Append(i.ToString(CultureInfo.InvariantCulture));
+			}
+			if (method.ParameterTypes.Count == 0) builder.Append("void");
+		}
+		return builder.Append(')').ToString();
+	}
+
 	/// <summary>Parameters of the function that dispatches a generic virtual method: the receiver as an object, then the declared parameters.</summary>
 	public string DispatcherPrototype(ResolvedMethod method)
 	{
+		if (ResumableEmit)
+			return "int " + Names.GenericVirtualDispatcher(method) + "(il2x_resumable_frame* bf)";
+
 		var builder = new StringBuilder();
 		builder.Append(Names.CType(method.ReturnType)).Append(' ').Append(Names.GenericVirtualDispatcher(method)).Append("(il2x_object* self");
 		for (int i = 0; i != method.ParameterTypes.Count; ++i)
@@ -192,11 +311,14 @@ internal sealed class CEmitState
 	/// <summary>The C function pointer type to cast to before calling a method through a table.</summary>
 	public string FunctionPointerType(ResolvedMethod method, string? receiverType = null)
 	{
+		if (UsesResumableAbi(method)) return "il2x_resumable_fn";
 		return Names.CType(method.ReturnType) + " (*)(" + ParameterTypes(method, receiverType) + ")";
 	}
 
 	public string Prototype(ResolvedMethod method)
 	{
+		if (UsesResumableAbi(method))
+			return "int " + CallingConvention(method) + Names.Method(method) + "(il2x_resumable_frame* bf)";
 		return Names.CType(method.ReturnType) + " " + CallingConvention(method) + Names.Method(method) + "(" + ParameterTypes(method) + ")";
 	}
 

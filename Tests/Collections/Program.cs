@@ -6,7 +6,7 @@ using System.Linq;
 
 // Collections: comparers, List, the helpers of Array, Dictionary, HashSet, Stack, Queue, LinkedList, the
 // read-only wrappers and LINQ. ExpectedOutput.txt is the output of this very program on .NET, so everything
-// printed here is behavior IL2X.CoreLib shares with it: enumeration orders, capacities, the results of the
+// printed here is behavior IL2X.CoreLib.C shares with it: enumeration orders, capacities, the results of the
 // unstable sort and the messages of exceptions.
 //
 // Arrays are never passed as IEnumerable<T>: IL2X arrays do not implement the generic interfaces yet.

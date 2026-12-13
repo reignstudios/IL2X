@@ -33,13 +33,15 @@ internal sealed class HostedToolchain : CToolchain
 		""";
 
 	private readonly CCompiler compiler;
+	private readonly CToolLocations? tools;
 	private string? driver;
 	private bool located;
 
-	public HostedToolchain(CCompiler compiler)
+	public HostedToolchain(CCompiler compiler, CToolLocations? tools = null)
 	{
 		if (!HostedPlatform.IsHosted(compiler)) throw new ArgumentOutOfRangeException(nameof(compiler));
 		this.compiler = compiler;
+		this.tools = tools;
 	}
 
 	public override CCompiler Compiler => compiler;
@@ -59,9 +61,9 @@ internal sealed class HostedToolchain : CToolchain
 		located = true;
 		driver = compiler switch
 		{
-			CCompiler.Wasm or CCompiler.AsmJs => HostedPlatform.FindEmcc(compiler),
-			CCompiler.PNaCl => HostedPlatform.FindPnaclClang(),
-			CCompiler.NaCl => HostedPlatform.FindNaClClang(),
+			CCompiler.Wasm or CCompiler.AsmJs => HostedPlatform.FindEmcc(compiler, tools),
+			CCompiler.PNaCl => HostedPlatform.FindPnaclClang(tools),
+			CCompiler.NaCl => HostedPlatform.FindNaClClang(tools),
 			_ => null
 		};
 		return driver;
@@ -74,35 +76,37 @@ internal sealed class HostedToolchain : CToolchain
 			problem = compiler switch
 			{
 				CCompiler.Wasm =>
-					"'emcc' was not found (activate the Emscripten SDK so emcc is on PATH, or set EMSDK / IL2X_EMSDK)",
+					"'emcc' was not found (pass --emsdk <dir> with the Emscripten SDK, set EMSDK / IL2X_EMSDK, or activate the SDK so emcc is on PATH)",
 				CCompiler.AsmJs =>
-					"the fastcomp Emscripten SDK (1.40.1-fastcomp) was not found (set IL2X_ASMJS_EMSDK to its emsdk directory)",
+					"the fastcomp Emscripten SDK (1.40.1-fastcomp) was not found (pass --asmjs-emsdk <dir> with its emsdk directory or set IL2X_ASMJS_EMSDK)",
 				CCompiler.PNaCl =>
-					"'pnacl-clang' was not found (set NACL_SDK_ROOT / IL2X_NACL_SDK to a pepper_* SDK)",
+					"'pnacl-clang' was not found (pass --nacl-sdk <dir> with a pepper_* SDK or set NACL_SDK_ROOT / IL2X_NACL_SDK)",
 				CCompiler.NaCl =>
-					"'x86_64-nacl-clang' / 'x86_64-nacl-gcc' was not found (set NACL_SDK_ROOT / IL2X_NACL_SDK)",
+					"'x86_64-nacl-clang' / 'x86_64-nacl-gcc' was not found (pass --nacl-sdk <dir> with a pepper_* SDK or set NACL_SDK_ROOT / IL2X_NACL_SDK)",
 				_ => "hosted compiler was not found"
 			};
 			return false;
 		}
 
-		if (compiler is CCompiler.Wasm or CCompiler.AsmJs && HostedPlatform.FindNode(compiler) == null)
+		if (compiler is CCompiler.Wasm or CCompiler.AsmJs && HostedPlatform.FindNode(compiler, tools) == null)
 		{
-			problem = "'node' was not found (needed to run Emscripten output; EMSDK_NODE or PATH)";
+			problem = compiler == CCompiler.Wasm
+				? "'node' was not found (needed to run Emscripten output; pass --emsdk-node <file>, set EMSDK_NODE, or put node on PATH)"
+				: "'node' was not found (needed to run Emscripten output; looked in the node directory of the fastcomp SDK and on PATH)";
 			return false;
 		}
 
-		if (compiler is CCompiler.PNaCl or CCompiler.NaCl && HostedPlatform.FindSelLdr() == null)
+		if (compiler is CCompiler.PNaCl or CCompiler.NaCl && HostedPlatform.FindSelLdr(tools) == null)
 		{
 			problem = OperatingSystem.IsWindows()
-				? "'sel_ldr' for Windows was not found (pepper_63 tools/ is Linux ELF; set IL2X_NACL_SEL_LDR or keep a pepper_* with sel_ldr_x86_64.exe, e.g. pepper_37)"
-				: "'sel_ldr' was not found under the NaCl SDK tools/ directory";
+				? "'sel_ldr' for Windows was not found (pepper_63 tools/ is Linux ELF; pass --nacl-sel-ldr <file> or set IL2X_NACL_SEL_LDR to a sel_ldr_x86_64.exe, e.g. the one of pepper_37)"
+				: "'sel_ldr' was not found under the NaCl SDK tools/ directory (pass --nacl-sel-ldr <file> or set IL2X_NACL_SEL_LDR)";
 			return false;
 		}
 
-		if (compiler is CCompiler.PNaCl && OperatingSystem.IsWindows() && HostedPlatform.FindPython27() == null)
+		if (compiler is CCompiler.PNaCl && OperatingSystem.IsWindows() && HostedPlatform.FindPython27(tools) == null)
 		{
-			problem = "Python 2.7 was not found (pnacl-*.bat needs it; set IL2X_PYTHON27 or install to C:\\Python27)";
+			problem = "Python 2.7 was not found (pnacl-*.bat needs it; pass --python27 <file>, set IL2X_PYTHON27, put it on PATH, or install it to C:\\Python27)";
 			return false;
 		}
 
@@ -154,7 +158,7 @@ internal sealed class HostedToolchain : CToolchain
 			// -iquote (not -I): on Windows, generated Signal.h would otherwise shadow <signal.h> when
 			// pthread/time include it (case-insensitive FS), breaking pthread types on NaCl.
 			string options = compile + " -std=c89 -pedantic -Wall " + optimization + common
-				+ QuoteIncludeOptions(request.IncludeDirectories, request.Defines.Concat(PlatformDefines()));
+				+ QuoteIncludeOptions(request.IncludeDirectories, request.Defines.Concat(PlatformDefines(request)));
 			foreach (string directory in request.ThirdParty.SelectMany(thirdParty => thirdParty.PublicIncludeDirectories))
 			{
 				options += " -isystem \"" + directory.TrimEnd('\\', '/').Replace('\\', '/') + "\"";
@@ -198,7 +202,7 @@ internal sealed class HostedToolchain : CToolchain
 			string memory = compiler == CCompiler.AsmJs
 				? " -sINITIAL_MEMORY=" + AsmJsMemory + " -sTOTAL_STACK=1048576"
 				: " -sINITIAL_MEMORY=67108864 -sALLOW_MEMORY_GROWTH=1 -sSTACK_SIZE=1048576";
-			// Real OS threads: -pthread (SharedArrayBuffer), Wasm only; asm.js is built single-threaded.
+			// Real OS threads: -pthread (SharedArrayBuffer), Wasm only. Asm.js uses IL2X_THREAD_EMULATION (no -pthread).
 			string threads = request.Threads && compiler == CCompiler.Wasm ? " -pthread -sPTHREAD_POOL_SIZE=8 -sDEFAULT_PTHREAD_STACK_SIZE=1048576" : "";
 			// The asm.js optimizer and "use asm" emission run at link time, so the link gets the -O level too.
 			// One asm.js artifact runs in Node and in a browser page (see HostedBrowserRunner).
@@ -293,7 +297,7 @@ internal sealed class HostedToolchain : CToolchain
 		}
 	}
 
-	private IEnumerable<string> PlatformDefines()
+	private IEnumerable<string> PlatformDefines(CBuildRequest? request = null)
 	{
 		// Disable host-only surfaces that the CLI runners cannot provide.
 		yield return "IL2X_NO_SOCKETS";
@@ -304,6 +308,9 @@ internal sealed class HostedToolchain : CToolchain
 			// -std=c89 sets __STRICT_ANSI__, which would hide ftruncate; FileStream.SetLength needs it.
 			yield return "_POSIX_C_SOURCE=200112L";
 		}
+		// Asm.js + reachable Thread.Start: logical threads only (no -pthread). Other hosted targets never get this.
+		if (compiler == CCompiler.AsmJs && request != null && request.ThreadEmulation)
+			yield return CRuntimeFiles.ThreadEmulationDefine;
 	}
 
 	private IReadOnlyDictionary<string, string>? ToolEnvironment()
@@ -318,9 +325,9 @@ internal sealed class HostedToolchain : CToolchain
 		{
 			// Always this SDK's own config, Python and Node, whatever another (upstream) SDK set for the process:
 			// both Emscripten SDKs can be used by one publish run.
-			string? root = HostedPlatform.FindAsmJsEmscriptenRoot();
+			string? root = HostedPlatform.FindAsmJsEmscriptenRoot(tools);
 			if (root == null) return null;
-			string? wasmRoot = HostedPlatform.FindEmscriptenRoot();
+			string? wasmRoot = HostedPlatform.FindEmscriptenRoot(tools);
 			foreach (string key in new[] { "EMSDK", "EM_CONFIG", "EM_CACHE", "EMSDK_NODE", "EMSDK_PYTHON", "EMSCRIPTEN", "EM_LLVM_ROOT", "EMCC_WASM_BACKEND" })
 				env.Remove(key);
 			string emscripten = Path.Combine(root, "fastcomp", "emscripten");
@@ -334,7 +341,7 @@ internal sealed class HostedToolchain : CToolchain
 				env["EMSDK_PYTHON"] = python;
 				prepend.Add(Path.GetDirectoryName(python)!);
 			}
-			string? node = HostedPlatform.FindNode(compiler);
+			string? node = HostedPlatform.FindNode(compiler, tools);
 			if (node != null)
 			{
 				env["EMSDK_NODE"] = node;
@@ -350,15 +357,21 @@ internal sealed class HostedToolchain : CToolchain
 		if (compiler == CCompiler.Wasm)
 		{
 			// emcc.bat needs the EMSDK variables; when EM_CONFIG is already set (emsdk_env), inherit as-is.
-			string? root = HostedPlatform.FindEmscriptenRoot();
+			string? root = HostedPlatform.FindEmscriptenRoot(tools);
 			if (root == null) return null;
-			if (!string.IsNullOrEmpty(Environment.GetEnvironmentVariable("EM_CONFIG"))) return null;
+			if (tools?.EmscriptenSdk != null)
+			{
+				// the SDK named with --emsdk is used with its own config, whatever SDK the process was activated for
+				foreach (string key in new[] { "EM_CONFIG", "EM_CACHE", "EMSDK_PYTHON", "EMSCRIPTEN", "EM_LLVM_ROOT" })
+					env.Remove(key);
+			}
+			else if (!string.IsNullOrEmpty(Environment.GetEnvironmentVariable("EM_CONFIG"))) return null;
 
 			env["EMSDK"] = root.Replace('\\', '/');
 			string emscripten = Path.Combine(root, "upstream", "emscripten");
 			string path = env.GetValueOrDefault("PATH", "");
 			env["PATH"] = emscripten + Path.PathSeparator + root + Path.PathSeparator + path;
-			string? node = HostedPlatform.FindNode();
+			string? node = HostedPlatform.FindNode(tools);
 			if (node != null) env["EMSDK_NODE"] = node;
 			// The SDK's own Python 3, not whatever python is first on PATH (NaCl's SDK wants Python 2.7 there).
 			if (!env.ContainsKey("EMSDK_PYTHON")
@@ -376,7 +389,7 @@ internal sealed class HostedToolchain : CToolchain
 			// pnacl-*.bat runs `python` from PATH and only works on 2.7; put it first so Python 3 cannot win.
 			if (compiler is CCompiler.PNaCl && OperatingSystem.IsWindows())
 			{
-				string? python27 = HostedPlatform.FindPython27();
+				string? python27 = HostedPlatform.FindPython27(tools);
 				if (python27 != null)
 				{
 					string? dir = Path.GetDirectoryName(python27);

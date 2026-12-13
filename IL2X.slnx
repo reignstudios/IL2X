@@ -42,5 +42,5 @@
   </Folder>
   <Project Path="IL2X.CLI/IL2X.CLI.csproj" />
   <Project Path="IL2X.Core/IL2X.Core.csproj" />
-  <Project Path="IL2X.CoreLib/IL2X.CoreLib.csproj" />
+  <Project Path="IL2X.CoreLib.C/IL2X.CoreLib.C.csproj" />
 </Solution>

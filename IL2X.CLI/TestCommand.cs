@@ -43,14 +43,14 @@ internal static class TestCommand
 		                           the CPU of this machine cannot run are skipped.
 		  --configuration <cfg>    debug or release (default: release).
 		  --ide <vs>               Also generate IDE projects for every test.
-		  --llvm-jit               Clang runs the tests in the JIT of LLVM instead of building executables (see
-		                           'help publish'; listed as clang-jit). The packages of the tests are built without
-		                           the LLVM library and use the one of the Clang installation.
 		  --no-build-tests         Do not rebuild the test programs with dotnet first.
 		  --timeout <seconds>      Time limit for one test run (default: 60).
-		  --host <name>            Where asm.js programs run: node (default) or firefox (headless; IL2X_FIREFOX
-		                           names firefox.exe). Only with --compiler asmjs.
+		  --host <name>            Where asm.js programs run: node (default) or firefox (headless; --firefox or
+		                           IL2X_FIREFOX names firefox.exe). Only with --compiler asmjs.
 		  --3rdparty <dir>         The 3rdParty directory with native libraries (default: found automatically).
+		  --gcc, --emsdk, --emsdk-node, --asmjs-emsdk, --nacl-sdk, --nacl-sel-ldr, --python27, --firefox
+		                           Where a compiler, its SDK or the tool that runs its output is, as in
+		                           'help publish' (default: the environment variable of the tool, then PATH).
 		  --remove-bounds-checks, --remove-null-checks, --no-stack-nulling, --no-inline, --no-optimize
 		                           Compile the tests with these pipeline options.
 		  -v, --verbose            Print compiler warnings and the output of failed builds in full.
@@ -108,8 +108,8 @@ internal static class TestCommand
 		string? simdList = null;
 		var configuration = CBuildConfiguration.Release;
 		var optimization = new OptimizationDescription();
+		var tools = new CToolLocations();
 		bool visualStudio = false;
-		bool llvmJit = false;
 		bool buildTests = true;
 		bool verbose = false;
 		bool gcStress = false;
@@ -123,6 +123,7 @@ internal static class TestCommand
 		{
 			string option = reader.Next();
 			if (CommandLine.TryParseOptimizationOption(option, optimization)) continue;
+			if (CommandLine.TryParseToolLocation(option, reader, tools)) continue;
 
 			switch (option)
 			{
@@ -132,7 +133,6 @@ internal static class TestCommand
 				case "--configuration": configuration = CommandLine.ParseConfiguration(reader.Value(option)); break;
 				case "--3rdparty": thirdParty = reader.Value(option); break;
 				case "--no-build-tests": buildTests = false; break;
-				case "--llvm-jit": llvmJit = true; break;
 				case "--simd": simdList = reader.Value(option); break;
 				case "-v" or "--verbose": verbose = true; break;
 				case "--platform": platform = CommandLine.ParsePlatform(reader.Value(option)); break;
@@ -202,7 +202,7 @@ internal static class TestCommand
 		}
 
 		// the options that decide how a compiler builds (and what its results are listed as)
-		var options = new CTargetDescription { LlvmJit = llvmJit, ShipLlvmLibrary = false, GcStress = gcStress };
+		var options = new CTargetDescription { GcStress = gcStress, Tools = tools };
 		string ToolchainName(CCompiler compiler) => CToolchain.Create(compiler, options).Name;
 
 		if (compilers.Count == 0)
@@ -297,9 +297,8 @@ internal static class TestCommand
 					GarbageCollector = variant.GarbageCollector,
 					SingleFile = variant.SingleFile,
 					Configuration = configuration,
-					LlvmJit = options.LlvmJit,
-					ShipLlvmLibrary = options.ShipLlvmLibrary,
 					GcStress = options.GcStress,
+					Tools = tools,
 					VerifyGcRooting = verifyGcRooting ?? true,
 					Platform = platform ?? PlatformDescription.HostDefault
 				};
@@ -364,8 +363,8 @@ internal static class TestCommand
 						var expectedSimd = hostedRun ? SimdDescription.None : (variant.Simd ?? target.DefaultSimd);
 						string? expected = test.ExpectedOutputFor(expectedSimd, compiler, variant.SingleFile, options.GcStress);
 						failure = firefox
-							? RunTestInFirefox(test, executable, expected, timeoutSeconds)
-							: RunTest(test, compiler, executable, expected, timeoutSeconds);
+							? RunTestInFirefox(test, executable, expected, timeoutSeconds, tools)
+							: RunTest(test, compiler, executable, expected, timeoutSeconds, tools);
 					}
 					else
 					{
@@ -402,9 +401,9 @@ internal static class TestCommand
 	}
 
 	/// <summary>Runs one compiled test. Returns null when it behaved as expected, otherwise what went wrong.</summary>
-	private static string? RunTest(TestCase test, CCompiler compiler, string executable, string? expectedOutput, int timeoutSeconds)
+	private static string? RunTest(TestCase test, CCompiler compiler, string executable, string? expectedOutput, int timeoutSeconds, CToolLocations tools)
 	{
-		ProcessStartInfo startInfo = HostedPlatform.CreateStartInfo(compiler, executable, test.Arguments)
+		ProcessStartInfo startInfo = HostedPlatform.CreateStartInfo(compiler, executable, test.Arguments, tools)
 			?? new ProcessStartInfo(executable)
 			{
 				WorkingDirectory = Path.GetDirectoryName(executable)!,
@@ -476,9 +475,9 @@ internal static class TestCommand
 	}
 
 	/// <summary>Runs one compiled asm.js test in Firefox. Returns null when it behaved as expected, otherwise what went wrong.</summary>
-	private static string? RunTestInFirefox(TestCase test, string script, string? expectedOutput, int timeoutSeconds)
+	private static string? RunTestInFirefox(TestCase test, string script, string? expectedOutput, int timeoutSeconds, CToolLocations tools)
 	{
-		var run = HostedBrowserRunner.RunInFirefox(script, test.Arguments, test.Input, timeoutSeconds, out string problem);
+		var run = HostedBrowserRunner.RunInFirefox(script, test.Arguments, test.Input, timeoutSeconds, out string problem, tools);
 		if (run == null) return problem;
 
 		string output = Normalize(new UTF8Encoding(false).GetString(run.Output));

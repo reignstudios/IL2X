@@ -1,0 +1,1116 @@
+/*
+ * IL2X runtime implementation. See il2x_runtime.h.
+ *
+ * Define IL2X_NO_STDIO to build without <stdio.h> (unhandled exceptions then end the program silently).
+ */
+#include "il2x_runtime.h"
+
+#if defined(IL2X_THREAD_EMULATION)
+#include "il2x_resumable.h"
+#endif
+
+#include <stdlib.h>
+#include <string.h>
+#include <math.h>
+
+#ifndef IL2X_NO_STDIO
+#include <stdio.h>
+#endif
+
+/* Exit code of a program that ends with an unhandled exception. */
+#ifndef IL2X_UNHANDLED_EXCEPTION_EXIT_CODE
+#define IL2X_UNHANDLED_EXCEPTION_EXIT_CODE 255
+#endif
+
+IL2X_THREAD_LOCAL il2x_exception_frame* il2x_exception_frame_top = 0;
+IL2X_THREAD_LOCAL il2x_object* il2x_exception_current = 0;
+
+/*
+ * Collectors do not look into thread local storage, so this is not what keeps the object alive: the core
+ * library holds the object of the main thread in a static field, and the entry function of every other
+ * thread holds its object on the stack for as long as the thread runs.
+ */
+static IL2X_THREAD_LOCAL il2x_object* il2x_thread_object = 0;
+
+il2x_object* il2x_thread_get_object(void)
+{
+	return il2x_thread_object;
+}
+
+void il2x_thread_set_object(il2x_object* thread)
+{
+	il2x_thread_object = thread;
+}
+
+/* ---- startup ---- */
+
+#if defined(IL2X_THREADS)
+void il2x_thread_shutdown(void); /* il2x_thread.c, which is part of every program that starts threads */
+#endif
+
+#if defined(_WIN32) && !defined(IL2X_SKIP_NATIVE_ARCH_CHECK) && !defined(__EMSCRIPTEN__) && !defined(__native_client__)
+/* Declared here instead of including <windows.h> (see other runtime files). */
+#if !defined(_WINDOWS_) && !defined(_WINDOWS_H)
+__declspec(dllimport) void* __stdcall GetModuleHandleA(const char* name);
+__declspec(dllimport) void* __stdcall GetProcAddress(void* module, const char* name);
+__declspec(dllimport) void* __stdcall GetCurrentProcess(void);
+__declspec(dllimport) void __stdcall GetSystemInfo(void* info);
+#endif
+#endif
+
+#if (defined(__APPLE__) || defined(__linux__)) && !defined(IL2X_SKIP_NATIVE_ARCH_CHECK) && !defined(__EMSCRIPTEN__) && !defined(__native_client__)
+#include <sys/utsname.h>
+#if defined(__APPLE__)
+/* <sys/sysctl.h> hides it under _POSIX_C_SOURCE (see il2x_platform.h). */
+int sysctlbyname(const char* name, void* oldp, size_t* oldlenp, void* newp, size_t newlen);
+#endif
+#endif
+
+/*
+ * Fail before GC init when the OS native CPU architecture is not the one this binary was built for
+ * (including emulation: x64-on-ARM64, WOW64, Rosetta). Hosted guests define IL2X_SKIP_NATIVE_ARCH_CHECK.
+ */
+static void il2x_require_native_architecture(void)
+{
+#if defined(IL2X_SKIP_NATIVE_ARCH_CHECK) || defined(__EMSCRIPTEN__) || defined(__native_client__)
+	return;
+#elif defined(_WIN32)
+	{
+		typedef int (__stdcall *il2x_is_wow64_process2_fn)(void* process, unsigned short* processMachine, unsigned short* nativeMachine);
+		typedef void (__stdcall *il2x_get_native_system_info_fn)(void* info);
+		typedef struct il2x_system_info
+		{
+			unsigned short wProcessorArchitecture;
+			unsigned short wReserved;
+			unsigned long dwPageSize;
+			void* lpMinimumApplicationAddress;
+			void* lpMaximumApplicationAddress;
+			unsigned long* dwActiveProcessorMask;
+			unsigned long dwNumberOfProcessors;
+			unsigned long dwProcessorType;
+			unsigned long dwAllocationGranularity;
+			unsigned short wProcessorLevel;
+			unsigned short wProcessorRevision;
+		} il2x_system_info;
+		il2x_is_wow64_process2_fn is_wow64_process2;
+		il2x_get_native_system_info_fn get_native;
+		il2x_system_info info;
+		unsigned short process_machine = 0;
+		unsigned short native_machine = 0;
+		const char* app_arch;
+		const char* os_arch;
+		void* kernel32;
+		void* process;
+
+		/* IMAGE_FILE_MACHINE_* */
+		enum { IL2X_IMAGE_FILE_MACHINE_I386 = 0x014c, IL2X_IMAGE_FILE_MACHINE_AMD64 = 0x8664,
+			IL2X_IMAGE_FILE_MACHINE_ARMNT = 0x01c4, IL2X_IMAGE_FILE_MACHINE_ARM64 = 0xaa64 };
+
+#if defined(IL2X_TARGET_ARCH_X64)
+		app_arch = "x64";
+#elif defined(IL2X_TARGET_ARCH_X86)
+		app_arch = "x86";
+#elif defined(IL2X_TARGET_ARCH_ARM64)
+		app_arch = "arm64";
+#elif defined(IL2X_TARGET_ARCH_ARM)
+		app_arch = "arm";
+#else
+		/* Older builds without an arch define: do not refuse to start. */
+		return;
+#endif
+
+		kernel32 = GetModuleHandleA("kernel32.dll");
+		process = GetCurrentProcess();
+		is_wow64_process2 = 0;
+		if (kernel32 != 0)
+			is_wow64_process2 = (il2x_is_wow64_process2_fn)GetProcAddress(kernel32, "IsWow64Process2");
+		if (is_wow64_process2 != 0 && is_wow64_process2(process, &process_machine, &native_machine))
+		{
+			(void)process_machine;
+		}
+		else
+		{
+			/*
+			 * Pre-IsWow64Process2: GetNativeSystemInfo reports the host machine under WOW64.
+			 * Emulated x64-on-ARM64 is not covered here (API missing); prefer the Win10+ path above.
+			 */
+			memset(&info, 0, sizeof(info));
+			get_native = 0;
+			if (kernel32 != 0)
+				get_native = (il2x_get_native_system_info_fn)GetProcAddress(kernel32, "GetNativeSystemInfo");
+			if (get_native != 0) get_native(&info);
+			else GetSystemInfo(&info);
+			/* PROCESSOR_ARCHITECTURE_* */
+			if (info.wProcessorArchitecture == 9) native_machine = (unsigned short)IL2X_IMAGE_FILE_MACHINE_AMD64;
+			else if (info.wProcessorArchitecture == 0) native_machine = (unsigned short)IL2X_IMAGE_FILE_MACHINE_I386;
+			else if (info.wProcessorArchitecture == 12) native_machine = (unsigned short)IL2X_IMAGE_FILE_MACHINE_ARM64;
+			else if (info.wProcessorArchitecture == 5) native_machine = (unsigned short)IL2X_IMAGE_FILE_MACHINE_ARMNT;
+			else native_machine = 0;
+		}
+
+		if (native_machine == IL2X_IMAGE_FILE_MACHINE_AMD64) os_arch = "x64";
+		else if (native_machine == IL2X_IMAGE_FILE_MACHINE_I386) os_arch = "x86";
+		else if (native_machine == IL2X_IMAGE_FILE_MACHINE_ARM64) os_arch = "arm64";
+		else if (native_machine == IL2X_IMAGE_FILE_MACHINE_ARMNT) os_arch = "arm";
+		else os_arch = "unknown";
+
+#if defined(IL2X_TARGET_ARCH_X64)
+		if (native_machine == IL2X_IMAGE_FILE_MACHINE_AMD64) return;
+#elif defined(IL2X_TARGET_ARCH_X86)
+		if (native_machine == IL2X_IMAGE_FILE_MACHINE_I386) return;
+#elif defined(IL2X_TARGET_ARCH_ARM64)
+		if (native_machine == IL2X_IMAGE_FILE_MACHINE_ARM64) return;
+#elif defined(IL2X_TARGET_ARCH_ARM)
+		if (native_machine == IL2X_IMAGE_FILE_MACHINE_ARMNT) return;
+#endif
+#ifndef IL2X_NO_STDIO
+		fprintf(stderr, "IL2X: app is %s but OS native architecture is %s; native architecture required\n",
+			app_arch, os_arch);
+		fflush(stderr);
+#endif
+		exit(1);
+	}
+#elif defined(__APPLE__) || defined(__linux__)
+	{
+		/* uname reports the kernel's machine, so a 32 bit app on a 64 bit kernel fails; under Rosetta it
+		 * reports x86_64, which sysctl.proc_translated exposes. */
+		struct utsname name;
+		const char* app_arch;
+		const char* os_arch;
+
+#if defined(IL2X_TARGET_ARCH_X64)
+		app_arch = "x64";
+#elif defined(IL2X_TARGET_ARCH_X86)
+		app_arch = "x86";
+#elif defined(IL2X_TARGET_ARCH_ARM64)
+		app_arch = "arm64";
+#elif defined(IL2X_TARGET_ARCH_ARM)
+		app_arch = "arm";
+#else
+		return;
+#endif
+
+		if (uname(&name) != 0) return;
+		if (strcmp(name.machine, "x86_64") == 0 || strcmp(name.machine, "amd64") == 0) os_arch = "x64";
+		else if (strcmp(name.machine, "i386") == 0 || strcmp(name.machine, "i486") == 0
+			|| strcmp(name.machine, "i586") == 0 || strcmp(name.machine, "i686") == 0) os_arch = "x86";
+		else if (strcmp(name.machine, "aarch64") == 0 || strcmp(name.machine, "arm64") == 0) os_arch = "arm64";
+		else if (strncmp(name.machine, "arm", 3) == 0) os_arch = "arm";
+		else os_arch = "unknown";
+#if defined(__APPLE__)
+		{
+			int translated = 0;
+			size_t size = sizeof(translated);
+			if (sysctlbyname("sysctl.proc_translated", &translated, &size, 0, 0) == 0 && translated == 1) os_arch = "arm64";
+		}
+#endif
+		if (strcmp(app_arch, os_arch) == 0) return;
+#ifndef IL2X_NO_STDIO
+		fprintf(stderr, "IL2X: app is %s but OS native architecture is %s; native architecture required\n",
+			app_arch, os_arch);
+		fflush(stderr);
+#endif
+		exit(1);
+	}
+#else
+	(void)0;
+#endif
+}
+
+void il2x_runtime_init(void)
+{
+	il2x_require_native_architecture();
+	il2x_gc_init();
+}
+
+void il2x_runtime_shutdown(void)
+{
+#if defined(IL2X_THREADS)
+	il2x_thread_shutdown();
+#endif
+	il2x_gc_shutdown();
+}
+
+/* ---- locks ---- */
+
+#if defined(IL2X_THREADS)
+#if defined(_WIN32)
+
+/* Declared here instead of including <windows.h>, see il2x_time.c. Slim locks need Windows Vista or later. */
+#if !defined(_WINDOWS_) && !defined(_WINDOWS_H)
+__declspec(dllimport) void __stdcall AcquireSRWLockExclusive(void* lock);
+__declspec(dllimport) int __stdcall TryAcquireSRWLockExclusive(void* lock);
+__declspec(dllimport) void __stdcall ReleaseSRWLockExclusive(void* lock);
+__declspec(dllimport) int __stdcall SleepConditionVariableSRW(void* condition, void* lock, unsigned long milliseconds, unsigned long flags);
+__declspec(dllimport) void __stdcall WakeAllConditionVariable(void* condition);
+#endif
+
+void il2x_raw_mutex_lock(il2x_raw_mutex* mutex)
+{
+	AcquireSRWLockExclusive((void*)mutex);
+}
+
+void il2x_raw_mutex_unlock(il2x_raw_mutex* mutex)
+{
+	ReleaseSRWLockExclusive((void*)mutex);
+}
+
+int il2x_raw_mutex_try_lock(il2x_raw_mutex* mutex)
+{
+	return TryAcquireSRWLockExclusive((void*)mutex) != 0;
+}
+
+void il2x_mutex_lock(il2x_mutex* mutex)
+{
+	/*
+	 * Contended waits are OS blocks — PortableGC counts them as BLOCKING for STW. After acquire,
+	 * blocking_leave parks until !stop_requested before returning to RUNNING (never resume a mutator
+	 * mid-collection). Do not use this for GC-internal locks; use il2x_raw_mutex instead.
+	 */
+	int block = il2x_gc_mutex_block_enter();
+	AcquireSRWLockExclusive((void*)mutex);
+	il2x_gc_mutex_block_leave(block);
+}
+
+void il2x_mutex_unlock(il2x_mutex* mutex)
+{
+	ReleaseSRWLockExclusive((void*)mutex);
+}
+
+il2x_bool il2x_condition_wait(il2x_condition* condition, il2x_mutex* mutex, il2x_i32 timeoutMilliseconds)
+{
+	/* 0xFFFFFFFF is INFINITE */
+	unsigned long timeout = timeoutMilliseconds < 0 ? 0xFFFFFFFFUL : (unsigned long)timeoutMilliseconds;
+	il2x_bool ok;
+	il2x_gc_blocking_enter();
+	ok = (il2x_bool)(SleepConditionVariableSRW((void*)condition, (void*)mutex, timeout, 0) != 0);
+	il2x_gc_blocking_leave();
+	return ok;
+}
+
+void il2x_condition_notify_all(il2x_condition* condition)
+{
+	WakeAllConditionVariable((void*)condition);
+}
+
+#elif defined(IL2X_THREAD_EMULATION)
+
+/* One OS thread: locks are no-ops. Monitor/wait-handle parks go through il2x_sync.c. */
+void il2x_raw_mutex_lock(il2x_raw_mutex* mutex) { (void)mutex; }
+void il2x_raw_mutex_unlock(il2x_raw_mutex* mutex) { (void)mutex; }
+int il2x_raw_mutex_try_lock(il2x_raw_mutex* mutex) { (void)mutex; return 1; }
+void il2x_mutex_lock(il2x_mutex* mutex) { (void)mutex; }
+void il2x_mutex_unlock(il2x_mutex* mutex) { (void)mutex; }
+il2x_bool il2x_condition_wait(il2x_condition* condition, il2x_mutex* mutex, il2x_i32 timeoutMilliseconds)
+{
+	/* Not used for Monitor/wait-handles under emulation (those park in il2x_sync.c). */
+	(void)condition;
+	(void)mutex;
+	(void)timeoutMilliseconds;
+	return 1;
+}
+void il2x_condition_notify_all(il2x_condition* condition) { (void)condition; }
+
+#else
+
+#include <time.h>
+#include <errno.h>
+
+void il2x_raw_mutex_lock(il2x_raw_mutex* mutex)
+{
+	pthread_mutex_lock(&mutex->state);
+}
+
+void il2x_raw_mutex_unlock(il2x_raw_mutex* mutex)
+{
+	pthread_mutex_unlock(&mutex->state);
+}
+
+int il2x_raw_mutex_try_lock(il2x_raw_mutex* mutex)
+{
+	return pthread_mutex_trylock(&mutex->state) == 0;
+}
+
+void il2x_mutex_lock(il2x_mutex* mutex)
+{
+	int block = il2x_gc_mutex_block_enter();
+	pthread_mutex_lock(&mutex->state);
+	il2x_gc_mutex_block_leave(block);
+}
+
+void il2x_mutex_unlock(il2x_mutex* mutex)
+{
+	pthread_mutex_unlock(&mutex->state);
+}
+
+il2x_bool il2x_condition_wait(il2x_condition* condition, il2x_mutex* mutex, il2x_i32 timeoutMilliseconds)
+{
+	struct timespec end;
+	il2x_bool ok;
+
+	il2x_gc_blocking_enter();
+	if (timeoutMilliseconds < 0 || clock_gettime(CLOCK_REALTIME, &end) != 0)
+	{
+		pthread_cond_wait(&condition->state, &mutex->state);
+		il2x_gc_blocking_leave();
+		return 1;
+	}
+
+	end.tv_sec += (time_t)(timeoutMilliseconds / 1000);
+	end.tv_nsec += (long)(timeoutMilliseconds % 1000) * 1000000L;
+	if (end.tv_nsec >= 1000000000L)
+	{
+		end.tv_sec += 1;
+		end.tv_nsec -= 1000000000L;
+	}
+	ok = (il2x_bool)(pthread_cond_timedwait(&condition->state, &mutex->state, &end) != ETIMEDOUT);
+	il2x_gc_blocking_leave();
+	return ok;
+}
+
+void il2x_condition_notify_all(il2x_condition* condition)
+{
+	pthread_cond_broadcast(&condition->state);
+}
+
+#endif
+#endif
+
+/* ---- static constructors ---- */
+
+#if defined(IL2X_THREADS)
+
+/*
+ * A static constructor runs once, on the first thread that needs the type. Other threads that need the type
+ * wait until it has finished, with the two exceptions .NET makes as well:
+ *
+ *   - The thread that runs the constructor needs the type again (a constructor that calls a method of its own
+ *     class, two types that need each other): it carries on with what is initialized so far.
+ *   - Waiting would never end because the thread running the constructor is itself waiting, directly or through
+ *     other threads, for a constructor this thread runs: this thread carries on as well.
+ */
+
+typedef struct il2x_static_init_thread il2x_static_init_thread;
+
+/* One static constructor that is running. Lives on the stack of the thread that runs it. */
+typedef struct il2x_static_init_record
+{
+	struct il2x_static_init_record* next;     /* in the list of all running constructors */
+	struct il2x_static_init_record* previous; /* constructor the same thread was running when it started this one */
+	il2x_static_init_thread* owner;
+	il2x_bool* flag;
+	il2x_exception_frame* frame;              /* innermost protected region when the constructor started */
+} il2x_static_init_record;
+
+struct il2x_static_init_thread
+{
+	il2x_static_init_record* running; /* innermost constructor this thread runs */
+	il2x_static_init_record* waiting; /* constructor of another thread this thread waits for */
+};
+
+#if defined(IL2X_THREAD_EMULATION)
+/* sync_phase value in il2x_sync.c — keep in sync with IL2X_SYNC_PHASE_STATIC_INIT. */
+#define IL2X_STATIC_INIT_SYNC_PHASE 6
+
+/*
+ * One OS thread: TLS is shared across logical threads. Store bookkeeping on the
+ * logical resumable thread (same layout as il2x_static_init_thread).
+ */
+static il2x_static_init_thread* il2x_static_init_self_ptr(void)
+{
+	il2x_resumable_thread* t = il2x_resumable_current();
+	if (t == 0)
+	{
+		il2x_resumable_init();
+		t = il2x_resumable_current();
+	}
+	if (t == 0)
+	{
+		fputs("IL2X: static init without logical thread\n", stderr);
+		exit(1);
+	}
+	return (il2x_static_init_thread*)&t->static_init_running;
+}
+#else
+static IL2X_THREAD_LOCAL il2x_static_init_thread il2x_static_init_self = { 0, 0 };
+#endif
+
+/* Guards the list and the fields of all records and threads. */
+static il2x_mutex il2x_static_init_mutex = IL2X_MUTEX_INIT;
+static il2x_condition il2x_static_init_finished = IL2X_CONDITION_INIT;
+static il2x_static_init_record* il2x_static_init_running = 0;
+
+#if defined(IL2X_STATIC_INIT_ATOMIC)
+#define IL2X_STATIC_INIT_SET(flag) __atomic_store_n(flag, 1, __ATOMIC_RELEASE)
+#else
+/* either the processor keeps writes in order, or the flag is only read under the lock */
+#define IL2X_STATIC_INIT_SET(flag) (*(flag) = 1)
+#endif
+
+#if !defined(IL2X_STATIC_INIT_ATOMIC) && !defined(IL2X_STATIC_INIT_ORDERED)
+il2x_bool il2x_static_init_done(il2x_bool* flag)
+{
+	il2x_bool done;
+	il2x_mutex_lock(&il2x_static_init_mutex);
+	done = *flag;
+	il2x_mutex_unlock(&il2x_static_init_mutex);
+	return done;
+}
+#endif
+
+/* Marks the innermost constructor of this thread as done and wakes the threads waiting for it. */
+static void il2x_static_init_finish(void)
+{
+#if defined(IL2X_THREAD_EMULATION)
+	il2x_static_init_thread* self = il2x_static_init_self_ptr();
+#else
+	il2x_static_init_thread* self = &il2x_static_init_self;
+#endif
+	il2x_static_init_record* record = self->running;
+	il2x_static_init_record** link;
+
+	il2x_mutex_lock(&il2x_static_init_mutex);
+	for (link = &il2x_static_init_running; *link != record; link = &(*link)->next)
+	{
+	}
+	*link = record->next;
+	self->running = record->previous;
+	IL2X_STATIC_INIT_SET(record->flag);
+#if defined(IL2X_THREAD_EMULATION)
+	il2x_emulation_wake_static_init();
+#else
+	il2x_condition_notify_all(&il2x_static_init_finished);
+#endif
+	il2x_mutex_unlock(&il2x_static_init_mutex);
+}
+
+void il2x_static_init(il2x_bool* flag, void (*constructor)(void))
+{
+#if defined(IL2X_THREAD_EMULATION)
+	il2x_static_init_thread* self = il2x_static_init_self_ptr();
+	il2x_resumable_thread* rt = il2x_resumable_current();
+#else
+	il2x_static_init_thread* self = &il2x_static_init_self;
+#endif
+	il2x_static_init_record record;
+	il2x_static_init_record* other;
+	il2x_static_init_thread* thread;
+
+	il2x_mutex_lock(&il2x_static_init_mutex);
+	while (1)
+	{
+		if (*flag)
+		{
+			self->waiting = 0;
+#if defined(IL2X_THREAD_EMULATION)
+			if (rt != 0 && rt->sync_phase == IL2X_STATIC_INIT_SYNC_PHASE)
+				rt->sync_phase = 0;
+#endif
+			il2x_mutex_unlock(&il2x_static_init_mutex);
+			return;
+		}
+
+		for (other = il2x_static_init_running; other != 0 && other->flag != flag; other = other->next)
+		{
+		}
+		if (other == 0) break;
+
+		/* follow who waits for whom from the thread that runs the constructor: ending up here means a deadlock */
+		for (thread = other->owner; thread != self && thread->waiting != 0; thread = thread->waiting->owner)
+		{
+		}
+		if (thread == self)
+		{
+			il2x_mutex_unlock(&il2x_static_init_mutex);
+			return;
+		}
+
+		self->waiting = other;
+#if defined(IL2X_THREAD_EMULATION)
+		/*
+		 * Park and return; emit re-enters EnsureStaticInit / il2x_static_init after the
+		 * constructor finishes (or after a spurious wake). Do not busy-spin on the no-op
+		 * condition_wait — that starves the constructor's Sleep on the same OS thread.
+		 */
+		if (rt != 0) rt->sync_phase = IL2X_STATIC_INIT_SYNC_PHASE;
+		il2x_emulation_park_sync(-1);
+		il2x_mutex_unlock(&il2x_static_init_mutex);
+		return;
+#else
+		il2x_condition_wait(&il2x_static_init_finished, &il2x_static_init_mutex, -1);
+		self->waiting = 0;
+#endif
+	}
+
+#if defined(IL2X_THREAD_EMULATION)
+	if (rt != 0 && rt->sync_phase == IL2X_STATIC_INIT_SYNC_PHASE)
+		rt->sync_phase = 0;
+	self->waiting = 0;
+#endif
+
+	record.next = il2x_static_init_running;
+	record.previous = self->running;
+	record.owner = self;
+	record.flag = flag;
+	record.frame = il2x_exception_frame_top;
+	il2x_static_init_running = &record;
+	self->running = &record;
+	il2x_mutex_unlock(&il2x_static_init_mutex);
+
+	constructor();
+	il2x_static_init_finish();
+}
+
+#endif
+
+/* ---- exceptions ---- */
+
+il2x_exception_message_function il2x_exception_message = 0;
+
+static void il2x_unhandled_exception(il2x_object* exception)
+{
+#ifndef IL2X_NO_STDIO
+	const char* name = exception->type->name;
+	il2x_i32 length = 0;
+	const il2x_char* message = il2x_exception_message != 0 ? il2x_exception_message(exception, &length) : 0;
+	fflush(stdout);
+	fputs("Unhandled exception. ", stderr);
+	fputs(name != 0 ? name : "(type names are stripped)", stderr);
+	if (message != 0 && length > 0)
+	{
+		il2x_i32 i;
+		fputs(": ", stderr);
+		for (i = 0; i != length; ++i)
+		{
+			/* UTF-8 of each code unit; the halves of a surrogate pair are not combined, they show as '?' */
+			unsigned long c = message[i];
+			if (c >= 0xD800UL && c <= 0xDFFFUL) c = '?';
+			if (c < 0x80UL)
+			{
+				fputc((int)c, stderr);
+			}
+			else if (c < 0x800UL)
+			{
+				fputc((int)(0xC0UL | (c >> 6)), stderr);
+				fputc((int)(0x80UL | (c & 0x3FUL)), stderr);
+			}
+			else
+			{
+				fputc((int)(0xE0UL | (c >> 12)), stderr);
+				fputc((int)(0x80UL | ((c >> 6) & 0x3FUL)), stderr);
+				fputc((int)(0x80UL | (c & 0x3FUL)), stderr);
+			}
+		}
+	}
+	fputc('\n', stderr);
+	fflush(stderr);
+#else
+	(void)exception;
+#endif
+	exit(IL2X_UNHANDLED_EXCEPTION_EXIT_CODE);
+}
+
+void il2x_throw(il2x_object* exception)
+{
+	il2x_exception_frame* frame;
+
+	/* throwing null raises NullReferenceException; the helper re-enters il2x_throw and does not return */
+	if (exception == 0) il2x_throw_null_reference();
+
+	frame = il2x_exception_frame_top;
+	if (frame == 0) il2x_unhandled_exception(exception);
+
+#if defined(IL2X_THREADS)
+	/*
+	 * Static constructors that started inside the protected region the exception unwinds to are left by it.
+	 * Like without threads they count as done, so threads waiting for them carry on.
+	 */
+	{
+#if defined(IL2X_THREAD_EMULATION)
+		il2x_static_init_thread* self = il2x_static_init_self_ptr();
+#else
+		il2x_static_init_thread* self = &il2x_static_init_self;
+#endif
+		while (self->running != 0 && self->running->frame == frame) il2x_static_init_finish();
+	}
+#endif
+
+	il2x_exception_frame_top = frame->previous;
+	il2x_exception_current = exception;
+#if defined(IL2X_PORTABLE_GC)
+	/* Shadow unwind may drop the thrower's frame; keep the object rooted across longjmp. */
+	il2x_gc_set_thrown(exception);
+#endif
+	il2x_gc_unwind_shadow(frame->gc_shadow);
+	longjmp(frame->context, 1);
+}
+
+/* ---- allocation ---- */
+
+void* il2x_allocate(size_t size, int noReferences)
+{
+	void* memory = noReferences ? il2x_gc_alloc_atomic(size) : il2x_gc_alloc(size);
+	if (memory == 0) il2x_throw_out_of_memory();
+	return memory;
+}
+
+il2x_object* il2x_new_object(const il2x_type* type)
+{
+	il2x_object* object = (il2x_object*)il2x_allocate(type->size, (type->flags & IL2X_TYPE_NO_REFERENCES) != 0);
+	object->type = type;
+	return object;
+}
+
+il2x_array* il2x_new_array(const il2x_type* arrayType, il2x_native_int length)
+{
+	il2x_array* array;
+	size_t maxLength;
+
+	if (length < 0) il2x_throw_overflow();
+
+	/* lengths are limited to what fits in the header and what can be allocated without overflowing size_t */
+	maxLength = ((size_t)-1 - sizeof(il2x_array_header)) / (arrayType->elementSize != 0 ? arrayType->elementSize : 1);
+	if (maxLength > 0x7FFFFFFF) maxLength = 0x7FFFFFFF;
+	if ((size_t)length > maxLength) il2x_throw_out_of_memory();
+
+	array = (il2x_array*)il2x_allocate(
+		sizeof(il2x_array_header) + (size_t)length * arrayType->elementSize,
+		(arrayType->flags & IL2X_TYPE_NO_REFERENCES) != 0);
+	array->object.type = arrayType;
+	array->length = (il2x_i32)length;
+	return array;
+}
+
+/* ---- type checks ---- */
+
+il2x_object* il2x_is_instance_of_class(il2x_object* object, const il2x_type* type)
+{
+	const il2x_type* current;
+	if (object == 0) return 0;
+	for (current = object->type; current != 0; current = current->baseType)
+	{
+		if (current == type) return object;
+	}
+	return 0;
+}
+
+il2x_object* il2x_is_instance_of_interface(il2x_object* object, const il2x_type* interfaceType)
+{
+	const il2x_type* type;
+	il2x_u32 i;
+	if (object == 0) return 0;
+	type = object->type;
+	for (i = 0; i != type->interfaceCount; ++i)
+	{
+		if (type->interfaces[i].interfaceType == interfaceType) return object;
+	}
+	return 0;
+}
+
+il2x_object* il2x_is_instance_of_exact(il2x_object* object, const il2x_type* type)
+{
+	return (object != 0 && object->type == type) ? object : 0;
+}
+
+il2x_object* il2x_cast_class(il2x_object* object, const il2x_type* type)
+{
+	if (object != 0 && il2x_is_instance_of_class(object, type) == 0) il2x_throw_invalid_cast();
+	return object;
+}
+
+il2x_object* il2x_cast_interface(il2x_object* object, const il2x_type* interfaceType)
+{
+	if (object != 0 && il2x_is_instance_of_interface(object, interfaceType) == 0) il2x_throw_invalid_cast();
+	return object;
+}
+
+il2x_object* il2x_cast_exact(il2x_object* object, const il2x_type* type)
+{
+	if (object != 0 && object->type != type) il2x_throw_invalid_cast();
+	return object;
+}
+
+il2x_object* il2x_unbox(il2x_object* object, const il2x_type* type)
+{
+	if (object == 0) il2x_throw_null_reference();
+	if (object->type != type) il2x_throw_invalid_cast();
+	return object;
+}
+
+const il2x_fnptr* il2x_interface_methods(il2x_object* object, const il2x_type* interfaceType)
+{
+	const il2x_type* type;
+	il2x_u32 i;
+	if (object == 0) il2x_throw_null_reference();
+	type = object->type;
+	for (i = 0; i != type->interfaceCount; ++i)
+	{
+		if (type->interfaces[i].interfaceType == interfaceType) return type->interfaces[i].methods;
+	}
+	il2x_throw_invalid_cast();
+	return 0;
+}
+
+/* ---- arithmetic ---- */
+
+/*
+ * Division overflow (minimum / -1) throws OverflowException like .NET does.
+ * The remainder of that operation is defined as 0 here; .NET leaves it platform dependent.
+ */
+
+il2x_i32 il2x_div_i32(il2x_i32 left, il2x_i32 right)
+{
+	if (right == 0) il2x_throw_divide_by_zero();
+	if (right == -1)
+	{
+		if (left == (-2147483647 - 1)) il2x_throw_overflow();
+		return -left;
+	}
+	return left / right;
+}
+
+il2x_i32 il2x_rem_i32(il2x_i32 left, il2x_i32 right)
+{
+	if (right == 0) il2x_throw_divide_by_zero();
+	if (right == -1) return 0;
+	return left % right;
+}
+
+il2x_u32 il2x_div_u32(il2x_u32 left, il2x_u32 right)
+{
+	if (right == 0) il2x_throw_divide_by_zero();
+	return left / right;
+}
+
+il2x_u32 il2x_rem_u32(il2x_u32 left, il2x_u32 right)
+{
+	if (right == 0) il2x_throw_divide_by_zero();
+	return left % right;
+}
+
+il2x_i64 il2x_div_i64(il2x_i64 left, il2x_i64 right)
+{
+	if (right == 0) il2x_throw_divide_by_zero();
+	if (right == -1)
+	{
+		if (left == (-IL2X_I64_C(9223372036854775807) - 1)) il2x_throw_overflow();
+		return -left;
+	}
+	return left / right;
+}
+
+il2x_i64 il2x_rem_i64(il2x_i64 left, il2x_i64 right)
+{
+	if (right == 0) il2x_throw_divide_by_zero();
+	if (right == -1) return 0;
+	return left % right;
+}
+
+il2x_u64 il2x_div_u64(il2x_u64 left, il2x_u64 right)
+{
+	if (right == 0) il2x_throw_divide_by_zero();
+	return left / right;
+}
+
+il2x_u64 il2x_rem_u64(il2x_u64 left, il2x_u64 right)
+{
+	if (right == 0) il2x_throw_divide_by_zero();
+	return left % right;
+}
+
+/* ---- checked arithmetic ---- */
+
+#define IL2X_I32_MAX 2147483647
+#define IL2X_I32_MIN (-2147483647 - 1)
+#define IL2X_U32_MAX 0xFFFFFFFFU
+#define IL2X_I64_MAX IL2X_I64_C(9223372036854775807)
+#define IL2X_I64_MIN (-IL2X_I64_C(9223372036854775807) - 1)
+#define IL2X_U64_MAX IL2X_U64_C(18446744073709551615)
+
+il2x_i32 il2x_add_ovf_i32(il2x_i32 left, il2x_i32 right)
+{
+	if (right >= 0 ? left > IL2X_I32_MAX - right : left < IL2X_I32_MIN - right) il2x_throw_overflow();
+	return left + right;
+}
+
+il2x_i32 il2x_sub_ovf_i32(il2x_i32 left, il2x_i32 right)
+{
+	if (right >= 0 ? left < IL2X_I32_MIN + right : left > IL2X_I32_MAX + right) il2x_throw_overflow();
+	return left - right;
+}
+
+il2x_i32 il2x_mul_ovf_i32(il2x_i32 left, il2x_i32 right)
+{
+	il2x_i64 result = (il2x_i64)left * (il2x_i64)right;
+	if (result > IL2X_I32_MAX || result < IL2X_I32_MIN) il2x_throw_overflow();
+	return (il2x_i32)result;
+}
+
+il2x_u32 il2x_add_ovf_u32(il2x_u32 left, il2x_u32 right)
+{
+	if (left > IL2X_U32_MAX - right) il2x_throw_overflow();
+	return left + right;
+}
+
+il2x_u32 il2x_sub_ovf_u32(il2x_u32 left, il2x_u32 right)
+{
+	if (left < right) il2x_throw_overflow();
+	return left - right;
+}
+
+il2x_u32 il2x_mul_ovf_u32(il2x_u32 left, il2x_u32 right)
+{
+	il2x_u64 result = (il2x_u64)left * (il2x_u64)right;
+	if (result > IL2X_U32_MAX) il2x_throw_overflow();
+	return (il2x_u32)result;
+}
+
+il2x_i64 il2x_add_ovf_i64(il2x_i64 left, il2x_i64 right)
+{
+	if (right >= 0 ? left > IL2X_I64_MAX - right : left < IL2X_I64_MIN - right) il2x_throw_overflow();
+	return left + right;
+}
+
+il2x_i64 il2x_sub_ovf_i64(il2x_i64 left, il2x_i64 right)
+{
+	if (right >= 0 ? left < IL2X_I64_MIN + right : left > IL2X_I64_MAX + right) il2x_throw_overflow();
+	return left - right;
+}
+
+il2x_i64 il2x_mul_ovf_i64(il2x_i64 left, il2x_i64 right)
+{
+	if (left == 0 || right == 0) return 0;
+	if (left > 0)
+	{
+		if (right > 0 ? left > IL2X_I64_MAX / right : right < IL2X_I64_MIN / left) il2x_throw_overflow();
+	}
+	else
+	{
+		if (right > 0 ? left < IL2X_I64_MIN / right : right < IL2X_I64_MAX / left) il2x_throw_overflow();
+	}
+	return left * right;
+}
+
+il2x_u64 il2x_add_ovf_u64(il2x_u64 left, il2x_u64 right)
+{
+	if (left > IL2X_U64_MAX - right) il2x_throw_overflow();
+	return left + right;
+}
+
+il2x_u64 il2x_sub_ovf_u64(il2x_u64 left, il2x_u64 right)
+{
+	if (left < right) il2x_throw_overflow();
+	return left - right;
+}
+
+il2x_u64 il2x_mul_ovf_u64(il2x_u64 left, il2x_u64 right)
+{
+	if (left != 0 && right > IL2X_U64_MAX / left) il2x_throw_overflow();
+	return left * right;
+}
+
+/* native integers are as wide as one of the two fixed sizes; the test is a constant the C compiler folds */
+il2x_native_int il2x_add_ovf_native_int(il2x_native_int left, il2x_native_int right)
+{
+	return sizeof(il2x_native_int) == 4 ? (il2x_native_int)il2x_add_ovf_i32((il2x_i32)left, (il2x_i32)right) : (il2x_native_int)il2x_add_ovf_i64((il2x_i64)left, (il2x_i64)right);
+}
+
+il2x_native_int il2x_sub_ovf_native_int(il2x_native_int left, il2x_native_int right)
+{
+	return sizeof(il2x_native_int) == 4 ? (il2x_native_int)il2x_sub_ovf_i32((il2x_i32)left, (il2x_i32)right) : (il2x_native_int)il2x_sub_ovf_i64((il2x_i64)left, (il2x_i64)right);
+}
+
+il2x_native_int il2x_mul_ovf_native_int(il2x_native_int left, il2x_native_int right)
+{
+	return sizeof(il2x_native_int) == 4 ? (il2x_native_int)il2x_mul_ovf_i32((il2x_i32)left, (il2x_i32)right) : (il2x_native_int)il2x_mul_ovf_i64((il2x_i64)left, (il2x_i64)right);
+}
+
+il2x_native_uint il2x_add_ovf_native_uint(il2x_native_uint left, il2x_native_uint right)
+{
+	return sizeof(il2x_native_uint) == 4 ? (il2x_native_uint)il2x_add_ovf_u32((il2x_u32)left, (il2x_u32)right) : (il2x_native_uint)il2x_add_ovf_u64((il2x_u64)left, (il2x_u64)right);
+}
+
+il2x_native_uint il2x_sub_ovf_native_uint(il2x_native_uint left, il2x_native_uint right)
+{
+	return sizeof(il2x_native_uint) == 4 ? (il2x_native_uint)il2x_sub_ovf_u32((il2x_u32)left, (il2x_u32)right) : (il2x_native_uint)il2x_sub_ovf_u64((il2x_u64)left, (il2x_u64)right);
+}
+
+il2x_native_uint il2x_mul_ovf_native_uint(il2x_native_uint left, il2x_native_uint right)
+{
+	return sizeof(il2x_native_uint) == 4 ? (il2x_native_uint)il2x_mul_ovf_u32((il2x_u32)left, (il2x_u32)right) : (il2x_native_uint)il2x_mul_ovf_u64((il2x_u64)left, (il2x_u64)right);
+}
+
+/* The smallest and largest value of the integer type a checked conversion goes to. */
+static il2x_i64 il2x_conv_minimum(int range)
+{
+	switch (range)
+	{
+		case IL2X_CONV_I1: return -128;
+		case IL2X_CONV_I2: return -32768;
+		case IL2X_CONV_I4: return IL2X_I32_MIN;
+		case IL2X_CONV_I8: return IL2X_I64_MIN;
+		case IL2X_CONV_I: return sizeof(il2x_native_int) == 4 ? (il2x_i64)IL2X_I32_MIN : IL2X_I64_MIN;
+		default: return 0;
+	}
+}
+
+static il2x_u64 il2x_conv_maximum(int range)
+{
+	switch (range)
+	{
+		case IL2X_CONV_I1: return 127;
+		case IL2X_CONV_U1: return 255;
+		case IL2X_CONV_I2: return 32767;
+		case IL2X_CONV_U2: return 65535;
+		case IL2X_CONV_I4: return IL2X_I32_MAX;
+		case IL2X_CONV_U4: return IL2X_U32_MAX;
+		case IL2X_CONV_I8: return (il2x_u64)IL2X_I64_MAX;
+		case IL2X_CONV_I: return sizeof(il2x_native_int) == 4 ? (il2x_u64)IL2X_I32_MAX : (il2x_u64)IL2X_I64_MAX;
+		case IL2X_CONV_U: return sizeof(il2x_native_uint) == 4 ? (il2x_u64)IL2X_U32_MAX : IL2X_U64_MAX;
+		default: return IL2X_U64_MAX;
+	}
+}
+
+il2x_i64 il2x_conv_ovf_i64(il2x_i64 value, int range)
+{
+	if (value < il2x_conv_minimum(range) || (value > 0 && (il2x_u64)value > il2x_conv_maximum(range))) il2x_throw_overflow();
+	return value;
+}
+
+il2x_u64 il2x_conv_ovf_u64(il2x_u64 value, int range)
+{
+	if (value > il2x_conv_maximum(range)) il2x_throw_overflow();
+	return value;
+}
+
+il2x_f64 il2x_conv_ovf_f64(il2x_f64 value, int range)
+{
+	/* the bounds are the first values outside of the range that a double represents exactly; NaN fails both tests */
+	il2x_f64 minimum = (il2x_f64)il2x_conv_minimum(range);
+	il2x_f64 maximum = (il2x_f64)il2x_conv_maximum(range);
+	il2x_bool fits;
+	if (range == IL2X_CONV_I8 || range == IL2X_CONV_U8 || ((range == IL2X_CONV_I || range == IL2X_CONV_U) && sizeof(il2x_native_int) == 8))
+	{
+		/* the largest value rounds up to a power of two as a double, which is already outside */
+		fits = (il2x_bool)(value < maximum && (minimum == 0 ? value > -1.0 : value >= minimum));
+	}
+	else
+	{
+		fits = (il2x_bool)(value < maximum + 1.0 && value > minimum - 1.0);
+	}
+	if (!fits) il2x_throw_overflow();
+	return value;
+}
+
+il2x_f64 il2x_rem_f64(il2x_f64 left, il2x_f64 right)
+{
+	return fmod(left, right);
+}
+
+/* volatile keeps compilers from folding (and rejecting) the divisions by zero */
+static volatile il2x_f64 il2x_f64_zero = 0.0;
+
+il2x_f64 il2x_f64_nan(void)
+{
+	return il2x_f64_zero / il2x_f64_zero;
+}
+
+il2x_f64 il2x_f64_infinity(void)
+{
+	return 1.0 / il2x_f64_zero;
+}
+
+/* memcpy is the one way of reinterpreting a value that is valid C for every compiler and aliasing rule */
+
+il2x_i64 il2x_f64_to_bits(il2x_f64 value)
+{
+	il2x_i64 bits;
+	memcpy(&bits, &value, sizeof(bits));
+	return bits;
+}
+
+il2x_f64 il2x_f64_from_bits(il2x_i64 bits)
+{
+	il2x_f64 value;
+	memcpy(&value, &bits, sizeof(value));
+	return value;
+}
+
+il2x_i32 il2x_f32_to_bits(il2x_f32 value)
+{
+	il2x_i32 bits;
+	memcpy(&bits, &value, sizeof(bits));
+	return bits;
+}
+
+il2x_f32 il2x_f32_from_bits(il2x_i32 bits)
+{
+	il2x_f32 value;
+	memcpy(&value, &bits, sizeof(value));
+	return value;
+}
+
+/* ---- helpers behind IL2X.Runtime.RuntimeNative ---- */
+
+const char* il2x_object_type_name(il2x_object* object)
+{
+	const char* name = object->type->name;
+	return name != 0 ? name : "";
+}
+
+il2x_i32 il2x_object_hash_code(il2x_object* object)
+{
+	/* objects never move, so the address identifies the object; the low alignment bits carry no information */
+	size_t address = (size_t)object;
+	return (il2x_i32)((address >> 3) ^ (address >> 19));
+}
+
+const il2x_type* il2x_object_type(il2x_object* object)
+{
+	return object->type;
+}
+
+il2x_object* il2x_object_clone(il2x_object* object)
+{
+	const il2x_type* type = object->type;
+	il2x_object* result;
+
+	if ((type->flags & IL2X_TYPE_ARRAY) != 0) return (il2x_object*)il2x_array_clone((il2x_array*)object);
+
+	/* the size of the type is the size of the allocation: everything behind the header is copied */
+	result = il2x_new_object(type);
+	if (type->size > sizeof(il2x_object))
+	{
+		memcpy((il2x_u8*)result + sizeof(il2x_object), (il2x_u8*)object + sizeof(il2x_object), type->size - sizeof(il2x_object));
+	}
+	return result;
+}
+
+il2x_bool il2x_array_copy(il2x_array* source, il2x_i32 sourceIndex, il2x_array* destination, il2x_i32 destinationIndex, il2x_i32 length)
+{
+	size_t elementSize;
+	if (source->object.type != destination->object.type) return 0;
+
+	elementSize = source->object.type->elementSize;
+	memmove(
+		IL2X_ARRAY_ELEMENTS(destination) + (size_t)destinationIndex * elementSize,
+		IL2X_ARRAY_ELEMENTS(source) + (size_t)sourceIndex * elementSize,
+		(size_t)length * elementSize);
+	return 1;
+}
+
+il2x_array* il2x_array_clone(il2x_array* array)
+{
+	/* an array of either kind: everything in front of the elements (header, lengths of the dimensions) is copied with them */
+	const il2x_type* type = array->object.type;
+	size_t size = type->size + (size_t)array->length * type->elementSize;
+	il2x_array* clone = (il2x_array*)il2x_allocate(size, (type->flags & IL2X_TYPE_NO_REFERENCES) != 0);
+	memcpy(clone, array, size);
+	return clone;
+}
+
+void il2x_array_clear(il2x_array* array, il2x_i32 index, il2x_i32 length)
+{
+	size_t elementSize = array->object.type->elementSize;
+	memset(IL2X_ARRAY_ELEMENTS(array) + (size_t)index * elementSize, 0, (size_t)length * elementSize);
+}

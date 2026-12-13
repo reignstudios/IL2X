@@ -8,7 +8,7 @@
     <TestProject Include="$(MSBuildThisFileDirectory)*\*.csproj" />
   </ItemGroup>
 
-  <!-- tests and the IL2X.CoreLib they reference are release builds: what is tested is what programs ship as -->
+  <!-- tests and the IL2X.CoreLib.C they reference are release builds: what is tested is what programs ship as -->
   <PropertyGroup>
     <Configuration Condition="'$(Configuration)' == ''">Release</Configuration>
   </PropertyGroup>

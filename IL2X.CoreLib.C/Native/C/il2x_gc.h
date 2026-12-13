@@ -1,0 +1,152 @@
+/*
+ * IL2X garbage collector interface.
+ *
+ * Generated code and the runtime only ever talk to the collector through these functions, so a GC backend
+ * is one source file implementing them (il2x_gc_<backend>.c). Exactly one backend is linked into a program.
+ */
+#ifndef IL2X_GC_H
+#define IL2X_GC_H
+
+#include "il2x_platform.h"
+
+/* Called once before any allocation. */
+void il2x_gc_init(void);
+
+/* Called once when the program exits normally. */
+void il2x_gc_shutdown(void);
+
+/*
+ * Allocates a managed object instance (il2x_object header + payload). PortableGC traces it with the
+ * type's gc_ref_offsets. Boehm treats this like GC_MALLOC. Returns 0 when out of memory.
+ */
+void* il2x_gc_alloc(size_t size);
+
+/* Allocates zeroed memory that never contains references to managed objects. Returns 0 when out of memory. */
+void* il2x_gc_alloc_atomic(size_t size);
+
+/*
+ * Allocates a block whose payload is only managed-reference slots (pointer-sized). PortableGC traces
+ * every aligned word. Use for runtime pointer tables (e.g. reflection Type caches). Returns 0 when OOM.
+ */
+void* il2x_gc_alloc_refs(size_t size);
+
+/*
+ * Allocates a raw runtime blob with an explicit reference descriptor (byte offsets of managed refs
+ * within the payload). PortableGC traces only those slots — never guesses from contents. Returns 0 when OOM.
+ */
+void* il2x_gc_alloc_raw(size_t size, const il2x_u32* ref_offsets, il2x_u32 ref_count);
+
+/*
+ * Tells the collector that [start, end) is static storage that may hold references to managed objects.
+ * The generated startup code registers every static field that can hold a reference.
+ * Backends that discover static data on their own may ignore this.
+ */
+void il2x_gc_add_roots(void* start, void* end);
+
+/* Runs a full collection if the backend supports collecting. */
+void il2x_gc_collect(void);
+
+/* Bytes currently reserved for the managed heap. */
+size_t il2x_gc_heap_size(void);
+
+/* Number of full collections completed since process start (PortableGC; 0 on other backends). */
+unsigned long il2x_gc_collection_count(void);
+
+/* 1 when this binary was built with IL2X_GC_STRESS (PortableGC); else 0. */
+int il2x_gc_stress_active(void);
+
+/*
+ * Threads. The thread that calls il2x_gc_init is known to the collector. Every other thread calls
+ * il2x_gc_thread_attach before it touches managed memory, so the collector can find the references on its
+ * stack, and il2x_gc_thread_detach when it is done with managed memory. In programs that start threads
+ * (IL2X_THREADS) the allocation functions are called by several threads at the same time.
+ *
+ * il2x_gc_thread_attach returns 0 when the collector cannot take the thread; backends for programs without
+ * threads may implement both functions as empty ones.
+ */
+il2x_bool il2x_gc_thread_attach(void);
+void il2x_gc_thread_detach(void);
+
+/*
+ * Like il2x_gc_thread_attach for a thread the runtime started. stack_marker is a local of an outer function
+ * that holds no managed references and calls the rest of the thread through a call that is not inlined, so
+ * every word that can hold a reference lies below it. PortableGC uses it as the stack end on platforms
+ * whose stack-end call can overshoot (NaCl reports the end of a reused, larger stack block).
+ */
+il2x_bool il2x_gc_thread_attach_below(const volatile void* stack_marker);
+
+/*
+ * Asm.js logical-thread emulation (IL2X_THREAD_EMULATION): one il2x_gc_thread per logical thread.
+ * Create links a mutator as BLOCKING (not current). Switch parks the leaving handle as BLOCKING and
+ * activates entering as il2x_gc_self. Detach removes a specific handle (activates it first if needed).
+ * Other GC backends no-op / return null.
+ */
+void* il2x_gc_emulation_current(void);
+void* il2x_gc_emulation_create_mutator(void);
+void il2x_gc_emulation_switch(void* leaving, void* entering);
+void il2x_gc_emulation_detach(void* thread);
+/*
+ * Unlinks the shadow frames of the current mutator that lie in [low, high): the part of a logical
+ * thread's frame stack that an exception left without running the frames' own pops.
+ */
+void il2x_gc_emulation_trim_shadow(const void* low, const void* high);
+/*
+ * Keeps an object alive for as long as the current mutator exists. A logical thread that was
+ * started but has not run yet holds its Thread object only in a frame the collector cannot see.
+ */
+void il2x_gc_emulation_retain(void* object);
+
+/*
+ * Suspend / resume collections (PortableGC). While suspended, allocations must not collect; a collection
+ * may be deferred and runs when GC resumes. Boehm and none treat these as no-ops.
+ */
+void il2x_gc_suspend(void);
+void il2x_gc_resume(void);
+
+/*
+ * Shadow-stack checkpoint for exception unwinding. PortableGC returns the current shadow-stack top;
+ * other backends return 0. il2x_gc_unwind_shadow restores that top after longjmp past C frames.
+ */
+void* il2x_gc_shadow_checkpoint(void);
+void il2x_gc_unwind_shadow(void* checkpoint);
+
+/*
+ * Blocking-region transitions for stop-the-world (PortableGC). A thread in native wait/sleep/I/O calls
+ * enter before blocking (counts as stopped) and leave on return (polls). Other backends no-op.
+ *
+ * Under conservative roots, wrappers that pass a managed buffer into a native wait/IO must keep that
+ * object reachable for the whole blocked region via il2x_gc_set_blocking_root (or a volatile local
+ * that remains in a scanned stack slot). Cleared automatically on outermost blocking_leave.
+ */
+void il2x_gc_blocking_enter(void);
+void il2x_gc_blocking_leave(void);
+void il2x_gc_set_blocking_root(void* object);
+
+/*
+ * Mutex acquire helpers (PortableGC). Contended il2x_mutex_lock waits must count as blocking; the collector
+ * thread (already SAFEPOINT) must not nest blocking_leave or it deadlocks on stop_requested.
+ * Returns 1 when leave must be paired. Other backends return 0 / no-op.
+ */
+int il2x_gc_mutex_block_enter(void);
+void il2x_gc_mutex_block_leave(int entered);
+
+/* Managed safepoint poll (loop back-edges / calls). Other backends no-op. */
+void il2x_gc_safepoint(void);
+
+/*
+ * Stress-only (IL2X_GC_STRESS_ATTACH_RACE*): wait until stop_requested so a new thread's
+ * attach lands mid-STW. No-op in normal builds.
+ */
+void il2x_gc_stress_wait_for_stw(void);
+
+/*
+ * Stress selfcheck of conservative PortableGC (IL2X_GC_ENTRY_FRAME_CHECK): entry_local is a local of the
+ * thread's entry frame (main, or the first function of a started thread) after the thread is attached.
+ * Aborts unless the recorded stack end is above it and within a sane distance.
+ */
+#if defined(IL2X_PORTABLE_GC) && defined(IL2X_GC_STRESS) && defined(IL2X_GC_CONSERVATIVE)
+#define IL2X_GC_ENTRY_FRAME_CHECK 1
+void il2x_gc_stress_check_entry_frame(const volatile void* entry_local);
+#endif
+
+#endif
