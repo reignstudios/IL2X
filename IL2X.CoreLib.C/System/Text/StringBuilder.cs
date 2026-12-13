@@ -21,6 +21,9 @@ namespace System.Text
 		private int _length;
 		private readonly int _maxCapacity;
 
+		/// <summary>The characters of the builder where they are; only valid until the builder changes.</summary>
+		internal ReadOnlySpan<char> WrittenSpan => new ReadOnlySpan<char>(_chars, 0, _length);
+
 		public StringBuilder() : this(DefaultCapacity, int.MaxValue) { }
 		public StringBuilder(int capacity) : this(capacity, int.MaxValue) { }
 		public StringBuilder(string? value) : this(value, DefaultCapacity) { }

@@ -172,11 +172,34 @@ internal static class Program
 		Print("limits", utf8.GetMaxByteCount(10) >= 30 && utf8.GetMaxCharCount(10) >= 10);
 	}
 
+	// writers that collect text: a StringBuilder is written without making a string of it first
+	private static void Writers()
+	{
+		var builder = new StringBuilder("built ");
+		builder.Append(42);
+
+		var writer = new System.IO.StringWriter(System.Globalization.CultureInfo.InvariantCulture);
+		writer.Write(builder);
+		writer.Write((StringBuilder?)null);
+		writer.WriteLine(builder);
+		writer.Write("end");
+		Console.WriteLine(writer.ToString().Replace(writer.NewLine, "|"));
+		Console.WriteLine(ReferenceEquals(writer.FormatProvider, System.Globalization.CultureInfo.InvariantCulture));
+
+		var target = new StringBuilder("> ");
+		var appending = new System.IO.StringWriter(target, System.Globalization.CultureInfo.InvariantCulture);
+		appending.Write(builder);
+		Console.WriteLine(target.ToString());
+		Console.WriteLine(ReferenceEquals(appending.GetStringBuilder(), target));
+		Console.WriteLine(new System.IO.StringWriter().FormatProvider != null);
+	}
+
 	private static int Main()
 	{
 		Interpolation();
 		Ascii();
 		Utf8();
+		Writers();
 		return 0;
 	}
 }

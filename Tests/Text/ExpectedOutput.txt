@@ -43,3 +43,8 @@ four bytes = 55357 56832
 written = 4
 the buffer is too small
 limits = True
+built 42built 42|end
+True
+> built 42
+True
+True

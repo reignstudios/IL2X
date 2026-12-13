@@ -6,8 +6,9 @@ namespace System.IO
 	/// A writer of a sequence of characters.
 	///
 	/// Deviations from .NET:
-	/// - No overloads that format (Write(string format, ...)), none for decimal and StringBuilder, no
-	///   FormatProvider and no TextWriter.Synchronized.
+	/// - No overloads that format (Write(string format, ...)), none for decimal, and no TextWriter.Synchronized.
+	/// - <see cref="FormatProvider"/> is kept for the code that asks for it; the writer itself formats numbers
+	///   the way the invariant culture does, whatever the provider is.
 	/// - The asynchronous operations of a writer that has none of its own are the synchronous ones (see
 	///   AsyncIO.cs).
 	/// - The default <see cref="NewLine"/> is Environment.NewLine, which is "\n" on every target here.
@@ -22,7 +23,17 @@ namespace System.IO
 
 		private string _newLine = Environment.NewLine;
 
+		private readonly IFormatProvider? _formatProvider;
+
 		protected TextWriter() { }
+
+		protected TextWriter(IFormatProvider? formatProvider)
+		{
+			_formatProvider = formatProvider;
+		}
+
+		/// <summary>The provider the writer was created with, or the invariant culture: there is no culture of the thread here.</summary>
+		public virtual IFormatProvider FormatProvider => _formatProvider ?? System.Globalization.CultureInfo.InvariantCulture;
 
 		/// <summary>The encoding the characters are written in.</summary>
 		public abstract Encoding Encoding { get; }
@@ -106,9 +117,22 @@ namespace System.IO
 			if (value != null) Write(value.ToString());
 		}
 
+		/// <summary>Writes the characters of the builder, without making a string of them first.</summary>
+		public virtual void Write(StringBuilder? value)
+		{
+			if (value == null) return;
+			Write(value.WrittenSpan);
+		}
+
 		// ---- WriteLine ----
 
 		public virtual void WriteLine() => Write(CoreNewLine);
+
+		public virtual void WriteLine(StringBuilder? value)
+		{
+			Write(value);
+			WriteLine();
+		}
 
 		public virtual void WriteLine(char value)
 		{
@@ -220,7 +244,15 @@ namespace System.IO
 		{
 		}
 
-		public StringWriter(StringBuilder sb)
+		public StringWriter(IFormatProvider? formatProvider) : this(new StringBuilder(), formatProvider)
+		{
+		}
+
+		public StringWriter(StringBuilder sb) : this(sb, null)
+		{
+		}
+
+		public StringWriter(StringBuilder sb, IFormatProvider? formatProvider) : base(formatProvider)
 		{
 			if (sb == null) throw new ArgumentNullException("sb");
 			_builder = sb;
