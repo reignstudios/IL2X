@@ -53,6 +53,7 @@ typedef struct il2x_interface_map
 #define IL2X_TYPE_GENERIC       0x40 /* an instantiation of a generic type */
 #define IL2X_TYPE_PRIMITIVE     0x80 /* bool, char, the integers and floating point numbers of fixed and native size */
 #define IL2X_TYPE_NULLABLE      0x100 /* a System.Nullable<T>; elementType is T */
+#define IL2X_TYPE_REFLECTABLE   0x200 /* info is the first member of an il2x_type_reflection */
 
 /*
  * The upper half of the flags of a type is the index of the assembly that defined it (il2x_assembly.h).
@@ -97,6 +98,16 @@ typedef struct il2x_type_info
 	const il2x_field* fields;
 	il2x_fnptr initializer;                /* 'void (void)': runs the static constructor if it has not run yet; 0 when there is none */
 } il2x_type_info;
+
+/*
+ * What a program that was published with reflectable assemblies or types (--reflect) keeps of such a type.
+ * The info of a type with IL2X_TYPE_REFLECTABLE is the first member of one of these.
+ */
+typedef struct il2x_type_reflection
+{
+	il2x_type_info info;
+	il2x_fnptr activator;                  /* 'object (object[] args, bool nonPublic)': creates an object with the constructor that takes the arguments */
+} il2x_type_reflection;
 
 /* Runtime description of a managed type. Instances are constant data emitted by the compiler. */
 struct il2x_type

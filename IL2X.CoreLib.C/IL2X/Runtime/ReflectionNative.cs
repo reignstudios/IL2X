@@ -62,6 +62,15 @@ namespace IL2X.Runtime
 		[NativeExtern(NativeTarget.C, "il2x_type_initializer", Header = "il2x_reflection.h")]
 		internal static extern delegate*<void> TypeInitializer(void* type);
 
+		/// <summary>
+		/// The generated function that creates an object of the type with the constructor that takes the
+		/// arguments, also one that is not public when that is asked for; or null. Only types the program was
+		/// published with as reflectable (--reflect) have one, and a program that calls this keeps every
+		/// constructor of those types (the compiler looks for calls of this method).
+		/// </summary>
+		[NativeExtern(NativeTarget.C, "il2x_type_activator", Header = "il2x_reflection.h")]
+		internal static extern delegate*<object?[]?, bool, object?> TypeActivator(void* type);
+
 		// ---- fields ----
 		internal const uint FieldPublic = 0x1;
 		internal const uint FieldPrivate = 0x2;

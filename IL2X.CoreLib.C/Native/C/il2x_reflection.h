@@ -39,6 +39,12 @@ void* il2x_type_delegate_factory(const il2x_type* type);
 il2x_fnptr il2x_type_initializer(const il2x_type* type);
 
 /*
+ * The function 'object (object[] args, bool nonPublic)' that creates an object of the type, or 0. Only the
+ * types the program was published with as reflectable (--reflect) have one, and only in programs that ask for it.
+ */
+il2x_fnptr il2x_type_activator(const il2x_type* type);
+
+/*
  * The fields a type declares (not the inherited ones), in declaration order. Only programs that call
  * il2x_type_field_count have them; the compiler looks for calls of that function.
  */

@@ -16,6 +16,10 @@ namespace IL2X.Core.TypeSystem;
 /// one, constructors with by-ref or pointer parameters are never chosen, and instantiations of generic types
 /// are not supported.
 ///
+/// For a type the program was published with as reflectable (see <see cref="ReflectableSet"/>) and for
+/// Activator.CreateInstance(Type, bool), the method is 'static object Create(object[] args, bool nonPublic)'
+/// and knows every constructor of the type; the runtime finds it through the type object.
+///
 /// The same for IL2X.Runtime.ServiceActivator.Create(Type, ServiceResolver), which is what dependency
 /// injection is built on: a method 'static object Create(ServiceResolver resolver)' that calls the public
 /// constructor with the most parameters among the ones the resolver has an object for every parameter of.
@@ -27,6 +31,7 @@ internal sealed class ActivationStubGenerator
 
 	private readonly TypeSystemContext types;
 	private readonly Dictionary<ResolvedType, MethodDefinition> factories = [];
+	private readonly Dictionary<ResolvedType, MethodDefinition> allConstructorFactories = [];
 	private readonly Dictionary<ResolvedType, MethodDefinition> serviceFactories = [];
 	private uint nextRowId = FirstSyntheticRowId;
 
@@ -40,8 +45,22 @@ internal sealed class ActivationStubGenerator
 	{
 		if (!factories.TryGetValue(type, out var factory))
 		{
-			factory = CreateFactory(type);
+			factory = CreateFactory(type, false);
 			factories.Add(type, factory);
+		}
+		return types.ResolveMethod(factory, GenericContext.Empty);
+	}
+
+	/// <summary>
+	/// The method 'static object Create(object[] args, bool nonPublic)' of a type, which also picks constructors
+	/// that are not public when it is asked to. It makes every constructor of the type part of the program.
+	/// </summary>
+	public ResolvedMethod GetFactoryOfAllConstructors(ResolvedType type)
+	{
+		if (!allConstructorFactories.TryGetValue(type, out var factory))
+		{
+			factory = CreateFactory(type, true);
+			allConstructorFactories.Add(type, factory);
 		}
 		return types.ResolveMethod(factory, GenericContext.Empty);
 	}
@@ -152,7 +171,7 @@ internal sealed class ActivationStubGenerator
 		return factory;
 	}
 
-	private MethodDefinition CreateFactory(ResolvedType type)
+	private MethodDefinition CreateFactory(ResolvedType type, bool allConstructors)
 	{
 		var definition = CheckCreatable(type, "Activator.CreateInstance(Type)");
 
@@ -161,11 +180,17 @@ internal sealed class ActivationStubGenerator
 		var fail = coreLib.GetType("System", "Activator")?.Methods.FirstOrDefault(method => method.Name == "ThrowMissingConstructor")
 			?? throw new CompilationException("IL2X.CoreLib.C does not define System.Activator.ThrowMissingConstructor");
 
-		var holder = new TypeDefinition("IL2X.Reflection", "Activation_" + type.FullName,
+		var holder = new TypeDefinition("IL2X.Reflection", (allConstructors ? "Activator_" : "Activation_") + type.FullName,
 			TypeAttributes.Abstract | TypeAttributes.Sealed | TypeAttributes.BeforeFieldInit, types.Object.Definition!);
 		var factory = SyntheticCode.CreateStaticMethod("Create", objectType, ref nextRowId);
 		var arguments = new ParameterDefinition("args", ParameterAttributes.None, new ArrayType(objectType));
 		factory.Parameters.Add(arguments);
+		ParameterDefinition? nonPublic = null;
+		if (allConstructors)
+		{
+			nonPublic = new ParameterDefinition("nonPublic", ParameterAttributes.None, coreLib.TypeSystem.Boolean);
+			factory.Parameters.Add(nonPublic);
+		}
 		holder.Methods.Add(factory);
 
 		var il = factory.Body.GetILProcessor();
@@ -188,7 +213,7 @@ internal sealed class ActivationStubGenerator
 		if (creatable)
 		{
 			var constructors = definition.Methods
-				.Where(method => method.IsConstructor && !method.IsStatic && method.IsPublic && method.Parameters.All(parameter => IsSupported(parameter.ParameterType)))
+				.Where(method => method.IsConstructor && !method.IsStatic && (method.IsPublic || allConstructors) && method.Parameters.All(parameter => IsSupported(parameter.ParameterType)))
 				.OrderBy(method => method.Parameters.Count);
 
 			foreach (var constructor in constructors)
@@ -197,6 +222,11 @@ internal sealed class ActivationStubGenerator
 				il.Emit(OpCodes.Ldloc, count);
 				il.Emit(OpCodes.Ldc_I4, constructor.Parameters.Count);
 				il.Emit(OpCodes.Bne_Un, next);
+				if (!constructor.IsPublic)
+				{
+					il.Emit(OpCodes.Ldarg, nonPublic!);
+					il.Emit(OpCodes.Brfalse, next);
+				}
 
 				// every argument has to be of the type of its parameter; null goes with every reference type
 				foreach (var parameter in constructor.Parameters)

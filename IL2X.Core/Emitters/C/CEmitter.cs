@@ -65,6 +65,8 @@ public sealed class CEmitter : IEmitter
 			{
 				if (type.TypeInitializerRunner is { } runner && state.UsesResumableAbi(runner))
 					runner.NeedsManagedEntryStub = true;
+				if (type.ReflectionActivator is { } activator && state.UsesResumableAbi(activator))
+					activator.NeedsManagedEntryStub = true;
 			}
 		}
 

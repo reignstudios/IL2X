@@ -281,6 +281,15 @@ public sealed partial class TypeSystemContext
 	/// </summary>
 	public ResolvedMethod? TypeInitializerLookup => typeInitializerLookup ??= GetCoreType("IL2X.Runtime", "ReflectionNative").FindMethod("TypeInitializer");
 
+	private ResolvedMethod? typeActivatorLookup;
+
+	/// <summary>
+	/// IL2X.Runtime.ReflectionNative.TypeActivator(void*): finds the function that creates an object of a type
+	/// given as an object. A program that calls it keeps the constructors of its reflectable types (see
+	/// <see cref="ReflectableSet"/>). Null when the core library has no such method.
+	/// </summary>
+	public ResolvedMethod? TypeActivatorLookup => typeActivatorLookup ??= GetCoreType("IL2X.Runtime", "ReflectionNative").FindMethod("TypeActivator");
+
 	/// <summary>System.Nullable&lt;T&gt; for some T.</summary>
 	public static bool IsNullable(ResolvedType type) => type.GenericArguments.Count == 1 && type.Definition is { Name: "Nullable`1", Namespace: "System" };
 

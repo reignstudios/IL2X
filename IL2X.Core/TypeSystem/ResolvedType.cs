@@ -380,6 +380,14 @@ public sealed class ResolvedType
 	/// </summary>
 	public ResolvedMethod? TypeInitializerRunner { get; internal set; }
 
+	/// <summary>
+	/// The generated method 'static object Create(object[] args, bool nonPublic)' that creates an object of the
+	/// type with any of its constructors, which the runtime finds through the type object
+	/// (Activator.CreateInstance with a type only known at run time). Null unless the type is reflectable
+	/// (see <see cref="ReflectableSet"/>) and the program creates objects like that.
+	/// </summary>
+	public ResolvedMethod? ReflectionActivator { get; internal set; }
+
 	/// <summary>A runtime type description is needed (instances exist, or the type takes part in casts or dispatch).</summary>
 	public bool RequiresRuntimeType { get; internal set; }
 

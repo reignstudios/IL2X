@@ -199,6 +199,11 @@ il2x_fnptr il2x_type_initializer(const il2x_type* type)
 	return type->info != 0 ? type->info->initializer : 0;
 }
 
+il2x_fnptr il2x_type_activator(const il2x_type* type)
+{
+	return (type->flags & IL2X_TYPE_REFLECTABLE) != 0 ? ((const il2x_type_reflection*)type->info)->activator : 0;
+}
+
 const char* il2x_type_guid(const il2x_type* type)
 {
 	return type->info != 0 ? type->info->guid : 0;

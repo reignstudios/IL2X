@@ -1557,6 +1557,13 @@ public sealed partial class IRBuilder
 			{
 				// typeof(X): the code that picks the constructor is generated for X. Any other type: the method has a body that throws.
 				if (arguments[0] is not IRLoadToken { TokenType: { } createdType }) break;
+				if (target.ParameterTypes.Count == 2 && target.ParameterTypes[1].Kind == ResolvedTypeKind.Boolean)
+				{
+					// the overload that says whether constructors that are not public count
+					var anyConstructor = types.Activation.GetFactoryOfAllConstructors(createdType);
+					Push(new IRCall(anyConstructor, [new IRConstNull(anyConstructor.ParameterTypes[0]), arguments[1]], IRCallKind.Direct));
+					return;
+				}
 				var factory = types.Activation.GetFactory(createdType);
 				Push(new IRCall(factory, [arguments.Length > 1 ? arguments[1] : new IRConstNull(factory.ParameterTypes[0])], IRCallKind.Direct));
 				return;

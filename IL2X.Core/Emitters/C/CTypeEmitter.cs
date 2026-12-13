@@ -519,6 +519,7 @@ internal sealed class CTypeEmitter
 		// a Nullable<T> names T where an array names its elements
 		bool isNullable = TypeSystemContext.IsNullable(type);
 		if (isNullable) flags.Add("IL2X_TYPE_NULLABLE");
+		if (ReflectionActivator(type) != null) flags.Add("IL2X_TYPE_REFLECTABLE");
 
 		// which assembly defined the type, for programs that ask (System.Type.Assembly)
 		int assembly = state.AssemblyIndex(type);
@@ -656,7 +657,8 @@ internal sealed class CTypeEmitter
 
 		// the function that runs the static constructor of the type, where the program runs those by reflection
 		var initializer = type.TypeInitializerRunner is { IsReachable: true } runner && CEmitState.HasFunction(runner) ? runner : null;
-		if (!type.IsValueType && guid == null && delegateFactory == null && !hasFields && initializer == null) return "0";
+		var activator = ReflectionActivator(type);
+		if (!type.IsValueType && guid == null && delegateFactory == null && !hasFields && initializer == null && activator == null) return "0";
 
 		// the fields the type declares, for programs that list them
 		string fields = "0";
@@ -721,7 +723,8 @@ internal sealed class CTypeEmitter
 		}
 
 		string infoName = name + "__info";
-		output.Append("static const il2x_type_info ").Append(infoName).Append(" =\n{\n");
+		if (activator != null) output.Append("static const il2x_type_reflection ").Append(infoName).Append(" =\n{\n{\n");
+		else output.Append("static const il2x_type_info ").Append(infoName).Append(" =\n{\n");
 		output.Append('\t').Append(type.IsValueType ? "(il2x_u32)sizeof(" + names.CType(type) + ")" : "0").Append(", /* value size */\n");
 		output.Append('\t').Append(type.IsValueType ? "(il2x_u32)offsetof(" + names.Boxed(type) + ", value)" : "0").Append(", /* value offset */\n");
 		string enumFlags = (flagsEnum ? "IL2X_ENUM_FLAGS" : "0") + (isEnum && IsUnsignedInteger(type.ElementType!) ? " | IL2X_ENUM_UNSIGNED" : "");
@@ -730,8 +733,22 @@ internal sealed class CTypeEmitter
 		output.Append('\t').Append(delegateFactory != null ? "(il2x_fnptr)" + names.Method(delegateFactory) : "0").Append(", /* delegate factory */\n");
 		output.Append('\t').Append(fieldCount.ToString(System.Globalization.CultureInfo.InvariantCulture)).Append(", ").Append(fields).Append(", /* fields */\n");
 		output.Append('\t').Append(initializer != null ? "(il2x_fnptr)" + (initializer.NeedsManagedEntryStub ? names.ManagedEntryStub(initializer) : names.Method(initializer)) : "0")
-			.Append(" /* type initializer */\n};\n\n");
-		return "&" + infoName;
+			.Append(" /* type initializer */\n");
+		if (activator == null)
+		{
+			output.Append("};\n\n");
+			return "&" + infoName;
+		}
+
+		output.Append("},\n\t(il2x_fnptr)").Append(activator.NeedsManagedEntryStub ? names.ManagedEntryStub(activator) : names.Method(activator)).Append(" /* activator */\n};\n\n");
+		return "&" + infoName + ".info";
+	}
+
+	/// <summary>The function that creates an object of a reflectable type, where the program creates objects of types it only knows at run time.</summary>
+	private ResolvedMethod? ReflectionActivator(ResolvedType type)
+	{
+		if (!state.UsesReflection || type.Definition == null) return null;
+		return type.ReflectionActivator is { IsReachable: true } activator && CEmitState.HasFunction(activator) ? activator : null;
 	}
 
 	/// <summary>What System.Type.IsPrimitive says.</summary>

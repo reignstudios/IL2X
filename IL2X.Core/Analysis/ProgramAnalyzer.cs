@@ -41,6 +41,10 @@ public sealed class ProgramAnalyzer
 	private readonly List<ResolvedType> allListedTypes = [];
 	private bool runsTypeInitializers;
 
+	// what the program was published with as reflectable, and whether it creates objects of types it only knows at run time
+	private readonly List<ResolvedType> reflectableTypes = [];
+	private bool activatesTypes;
+
 	// the program lists the fields of types: the types of the fields of every described type are described too
 	private bool listsFields;
 	private int fieldTypeDepth;
@@ -112,6 +116,7 @@ public sealed class ProgramAnalyzer
 			type.RequiresRuntimeType = false;
 			type.NativeDelegateFactory = null;
 			type.TypeInitializerRunner = null;
+			type.ReflectionActivator = null;
 			type.HasDerivedTypes = false;
 			foreach (var method in type.InstantiatedMethods)
 			{
@@ -351,6 +356,13 @@ public sealed class ProgramAnalyzer
 			runsTypeInitializers = true;
 			for (int i = 0; i < allListedTypes.Count; ++i) MarkTypeInitializer(allListedTypes[i]);
 		}
+
+		// the program creates objects of types it only knows at run time
+		if (!activatesTypes && method == types.TypeActivatorLookup)
+		{
+			activatesTypes = true;
+			for (int i = 0; i < reflectableTypes.Count; ++i) MarkActivator(reflectableTypes[i]);
+		}
 	}
 
 	/// <summary>
@@ -394,18 +406,46 @@ public sealed class ProgramAnalyzer
 	private void KeepReflectable()
 	{
 		var reflectable = types.Reflectable;
-		foreach (var assembly in reflectable.Assemblies) ListTypes(assembly);
+		foreach (var assembly in reflectable.Assemblies)
+		{
+			ListTypes(assembly);
+			reflectableTypes.AddRange(listedTypes[assembly]);
+		}
 		foreach (var definition in reflectable.Types)
 		{
 			try
 			{
-				RequireRuntimeType(types.ResolveType(definition, GenericContext.Empty));
+				var type = types.ResolveType(definition, GenericContext.Empty);
+				RequireRuntimeType(type);
+				if (!reflectable.Contains(definition.Module.Assembly)) reflectableTypes.Add(type);
 			}
 			catch (CompilationException)
 			{
 				// a type that cannot be resolved (its base type does not exist): nothing of it can be kept
 			}
 		}
+
+		if (activatesTypes)
+		{
+			for (int i = 0; i < reflectableTypes.Count; ++i) MarkActivator(reflectableTypes[i]);
+		}
+	}
+
+	/// <summary>Makes the code that creates an object of a reflectable type part of the program, and with it every constructor of the type.</summary>
+	private void MarkActivator(ResolvedType type)
+	{
+		if (type.ReflectionActivator != null) return;
+		ResolvedMethod factory;
+		try
+		{
+			factory = types.Activation.GetFactoryOfAllConstructors(type);
+		}
+		catch (CompilationException)
+		{
+			return;
+		}
+		type.ReflectionActivator = factory;
+		MarkMethod(factory);
 	}
 
 	/// <summary>Makes the code that runs the static constructor of a listed type part of the program, and with it the constructor.</summary>

@@ -12,6 +12,9 @@ namespace IL2X.Core.TypeSystem;
 ///    a runtime description and is listed by Assembly.GetTypes;
 ///  - a named type has a runtime description.
 /// Everything else is compiled as without the option.
+///
+/// In a program that creates objects of types it only knows at run time (Activator.CreateInstance), every
+/// reflectable type keeps all its constructors (<see cref="ActivationStubGenerator.GetFactoryOfAllConstructors"/>).
 /// </summary>
 internal sealed class ReflectableSet
 {
