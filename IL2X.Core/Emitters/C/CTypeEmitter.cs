@@ -460,6 +460,7 @@ internal sealed class CTypeEmitter
 			}
 
 			var maps = new List<string>();
+			var methodTables = new Dictionary<ResolvedType, string>();
 			foreach (var implemented in type.Interfaces)
 			{
 				// interfaces nobody casts to or calls through are never looked up
@@ -478,7 +479,31 @@ internal sealed class CTypeEmitter
 					}
 					tables.Append("};\n\n");
 				}
+				methodTables.Add(implemented, methods);
 				maps.Add("\t{ &" + names.TypeInfo(implemented) + ", " + methods + " }");
+			}
+
+			// variance: the interfaces the type can be used through without implementing them, behind an empty entry
+			// that ends the list of those it implements. They are called through the methods of the one it implements.
+			var variants = VariantInterfaces(type);
+			if (variants.Count != 0) maps.Add("\t{ 0, 0 }");
+			foreach (var variant in variants)
+			{
+				string methods = "0";
+				if (variant.InterfaceMethods.Count != 0 && !methodTables.TryGetValue(type.FindVariantOf(variant)!, out methods!))
+				{
+					methods = name + "__imap_" + maps.Count;
+					tables.Append("/* ").Append(Comment(variant.FullName)).Append(" */\n");
+					tables.Append("static const il2x_fnptr ").Append(methods).Append("[] =\n{\n");
+					foreach (var interfaceMethod in variant.InterfaceMethods)
+					{
+						tables.Append('\t').Append(TableEntry(type.FindInterfaceImplementation(interfaceMethod), thunks)).Append(", /* ")
+							.Append(Comment(interfaceMethod.Name)).Append(" */\n");
+					}
+					tables.Append("};\n\n");
+					methodTables.Add(type.FindVariantOf(variant)!, methods);
+				}
+				maps.Add("\t{ &" + names.TypeInfo(variant) + ", " + methods + " }");
 			}
 
 			if (maps.Count != 0)
@@ -492,6 +517,9 @@ internal sealed class CTypeEmitter
 		{
 			// a type without instances in a program that lists interfaces or compares types: what it implements, without anything to call
 			var maps = type.Interfaces.Where(implemented => implemented.RequiresRuntimeType).Select(implemented => "\t{ &" + names.TypeInfo(implemented) + ", 0 }").ToList();
+			var variants = VariantInterfaces(type);
+			if (variants.Count != 0) maps.Add("\t{ 0, 0 }");
+			foreach (var variant in variants) maps.Add("\t{ &" + names.TypeInfo(variant) + ", 0 }");
 			if (maps.Count != 0)
 			{
 				interfaces = name + "__interfaces";
@@ -897,6 +925,33 @@ internal sealed class CTypeEmitter
 	private string TypeInfoReference(ResolvedType? type)
 	{
 		return type is { RequiresRuntimeType: true } ? "&" + names.TypeInfo(type) : "0";
+	}
+
+	/// <summary>
+	/// The interfaces of the program a type can be used through because of variance: it implements another
+	/// interface made of the same generic interface, with type arguments that can stand for theirs.
+	/// </summary>
+	private List<ResolvedType> VariantInterfaces(ResolvedType type)
+	{
+		var result = new List<ResolvedType>();
+		if (state.VariantInterfaces.Count == 0) return result;
+
+		if (type.IsVariantInterface) Add(type);
+		foreach (var implemented in type.Interfaces)
+		{
+			if (implemented.IsVariantInterface) Add(implemented);
+		}
+		return result;
+
+		void Add(ResolvedType implemented)
+		{
+			if (!state.VariantInterfaces.TryGetValue(implemented.Definition!, out var candidates)) return;
+			foreach (var candidate in candidates)
+			{
+				if (candidate == type || result.Contains(candidate) || type.Interfaces.Contains(candidate) || type.FindVariantOf(candidate) == null) continue;
+				result.Add(candidate);
+			}
+		}
 	}
 
 	private string TableEntry(ResolvedMethod? implementation, List<ResolvedMethod> thunks)

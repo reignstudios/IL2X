@@ -121,7 +121,7 @@ struct il2x_type
 	il2x_u32 elementSize;                  /* of an array; the number of type parameters of a generic type definition */
 	il2x_u32 flags;
 	il2x_u32 interfaceCount;
-	const il2x_interface_map* interfaces;  /* every implemented interface, inherited ones included */
+	const il2x_interface_map* interfaces;  /* every implemented interface, inherited ones included; then, behind an entry without a type, those the type can be used through by variance */
 	const il2x_fnptr* vtable;
 	const il2x_type_info* info;            /* 0 when the program does not need it */
 	/*

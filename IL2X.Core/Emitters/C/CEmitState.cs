@@ -267,6 +267,28 @@ internal sealed class CEmitState
 
 	private bool? listsInterfaces;
 
+	private Dictionary<Mono.Cecil.TypeDefinition, List<ResolvedType>>? variantInterfaces;
+
+	/// <summary>
+	/// The interfaces with variant type parameters that are cast to, called through or named with typeof, by the generic interface
+	/// they are made of: a type that implements another one of the same generic interface can be one of them.
+	/// </summary>
+	public IReadOnlyDictionary<Mono.Cecil.TypeDefinition, List<ResolvedType>> VariantInterfaces
+	{
+		get
+		{
+			if (variantInterfaces != null) return variantInterfaces;
+			variantInterfaces = [];
+			foreach (var type in Program.UsedTypes)
+			{
+				if (!type.RequiresRuntimeType || !type.IsVariantTarget || !type.IsVariantInterface) continue;
+				if (!variantInterfaces.TryGetValue(type.Definition!, out var list)) variantInterfaces.Add(type.Definition!, list = []);
+				list.Add(type);
+			}
+			return variantInterfaces;
+		}
+	}
+
 	/// <summary>
 	/// The program asks whether a type can be assigned to another (System.Type.IsAssignableFrom), so a type
 	/// without instances names the interfaces it implements among those the program describes.

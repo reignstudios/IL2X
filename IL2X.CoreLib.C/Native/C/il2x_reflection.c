@@ -216,7 +216,10 @@ il2x_u32 il2x_type_flags_with_sealed(const il2x_type* type)
 
 il2x_i32 il2x_type_interface_count(const il2x_type* type)
 {
-	return (il2x_i32)type->interfaceCount;
+	/* an empty entry ends the interfaces the type implements; behind it are those it can be used through by variance */
+	il2x_u32 count = 0;
+	while (count != type->interfaceCount && type->interfaces[count].interfaceType != 0) ++count;
+	return (il2x_i32)count;
 }
 
 const il2x_type* il2x_type_interface(const il2x_type* type, il2x_i32 index)

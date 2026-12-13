@@ -1,0 +1,88 @@
+-- collections
+dog rex, puppy bo
+dog rex
+puppy rex2, puppy bo2
+dog yield1, puppy yield2
+puppy set
+dog value
+dog rex, puppy bo
+animal first, dog rex, puppy bo, puppy bo
+a,b,c
+aa,bb,cc
+rex,bo
+a|b|c
+2 puppy bo
+2
+2 dog rex puppy bo
+1 2
+a,b,c
+x
+a,b,c
+y,z
+2
+-- casts
+True
+True
+True
+False
+False
+True
+False
+False
+False
+True
+False
+False
+True
+ok
+InvalidCastException
+InvalidCastException
+null
+ok
+dog rex
+-- interfaces of the program
+dog made1 dog made2 class
+dog made1
+True
+True
+False
+puppy boxed pup struct
+consumed dog in
+consumed puppy in
+object words
+True
+False
+True
+False
+puppy son of father
+True
+False
+False
+dog pair 7
+True
+False
+dogs dog two
+strings text
+True
+-- comparers
+dog ace, puppy bo, dog rex
+-1
+2
+1 2
+dog rex, puppy bo, dog ace
+True
+1
+-- types
+True
+False
+True
+False
+False
+True
+False
+True
+True
+True
+False
+8
+1 IProducer`1[Dog]

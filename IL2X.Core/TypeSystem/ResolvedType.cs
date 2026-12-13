@@ -74,6 +74,8 @@ public sealed class ResolvedType
 	private List<VTableSlot>? vtable;
 	private List<ResolvedMethod>? interfaceMethods;
 	private bool? containsReferences;
+	private bool? isVariantInterface;
+	private Dictionary<ResolvedType, ResolvedType?>? variants;
 	private bool? instanceContainsReferences;
 	private ResolvedMethod? staticConstructor;
 	private bool staticConstructorResolved;
@@ -423,6 +425,12 @@ public sealed class ResolvedType
 	/// </summary>
 	public ResolvedMethod? AttributeFactory { get; internal set; }
 
+	/// <summary>
+	/// For an interface with variant type parameters: the program casts to it, calls through it or names it
+	/// with typeof, so types that can be used through it by variance are found (see <see cref="FindVariantOf"/>).
+	/// </summary>
+	public bool IsVariantTarget { get; internal set; }
+
 	/// <summary>A runtime type description is needed (instances exist, or the type takes part in casts or dispatch).</summary>
 	public bool RequiresRuntimeType { get; internal set; }
 
@@ -458,7 +466,64 @@ public sealed class ResolvedType
 				&& ElementType is { IsValueType: false, IsPointerLike: false } && other.ElementType is { IsValueType: false, IsPointerLike: false }
 				&& ElementType.IsAssignableTo(other.ElementType);
 		}
-		return other.IsInterface ? Interfaces.Contains(other) : IsSubclassOf(other);
+		return other.IsInterface ? Implements(other) : IsSubclassOf(other);
+	}
+
+	/// <summary>
+	/// Instances of this type can be used through the interface: it is one of <see cref="Interfaces"/>, or
+	/// the type arguments of one of them can stand for those of the interface (see <see cref="FindVariantOf"/>).
+	/// </summary>
+	public bool Implements(ResolvedType interfaceType)
+	{
+		return Interfaces.Contains(interfaceType) || FindVariantOf(interfaceType) != null;
+	}
+
+	/// <summary>The interface has type parameters that are declared with <c>in</c> or <c>out</c>.</summary>
+	public bool IsVariantInterface => isVariantInterface ??= IsInterface && GenericArguments.Count != 0 && Definition != null
+		&& Definition.GenericParameters.Any(parameter => parameter.IsCovariant || parameter.IsContravariant);
+
+	/// <summary>
+	/// Variance of generic interfaces: the interface of this type (or the type itself, for an interface) that is not
+	/// <paramref name="interfaceType"/> but can be used as it, because its type arguments can stand for the ones asked
+	/// about (an <c>IEnumerable&lt;string&gt;</c> is an <c>IEnumerable&lt;object&gt;</c>). Null when there is none.
+	/// Deviation from .NET: delegate types with variant type parameters are not converted by a cast or type test.
+	/// </summary>
+	public ResolvedType? FindVariantOf(ResolvedType interfaceType)
+	{
+		if (!interfaceType.IsVariantInterface) return null;
+		variants ??= [];
+		if (variants.TryGetValue(interfaceType, out var variant)) return variant;
+
+		if (IsInterface && this != interfaceType && CanStandFor(interfaceType)) variant = this;
+		else
+		{
+			foreach (var implemented in Interfaces)
+			{
+				if (implemented == interfaceType || !implemented.CanStandFor(interfaceType)) continue;
+				variant = implemented;
+				break;
+			}
+		}
+		variants.Add(interfaceType, variant);
+		return variant;
+	}
+
+	/// <summary>Both are made of the same generic interface, and every type argument of this one fits the variance of its parameter.</summary>
+	private bool CanStandFor(ResolvedType interfaceType)
+	{
+		if (Definition != interfaceType.Definition || Definition == null || GenericArguments.Count != interfaceType.GenericArguments.Count) return false;
+		for (int i = 0; i != GenericArguments.Count; ++i)
+		{
+			var from = GenericArguments[i];
+			var to = interfaceType.GenericArguments[i];
+			if (from == to) continue;
+
+			// only references can stand for each other: a value of a value type has no other form
+			var parameter = Definition.GenericParameters[i];
+			if (!from.IsObjectReference || !to.IsObjectReference) return false;
+			if (parameter.IsCovariant ? !from.IsAssignableTo(to) : !parameter.IsContravariant || !to.IsAssignableTo(from)) return false;
+		}
+		return true;
 	}
 
 	/// <summary>Returns the instantiation of a method declared by this type.</summary>
@@ -518,6 +583,13 @@ public sealed class ResolvedType
 	public ResolvedMethod? FindInterfaceImplementation(ResolvedMethod interfaceMethod)
 	{
 		var methodArguments = interfaceMethod.GenericArguments;
+
+		// variance: the method of the interface the type does implement, see FindVariantOf
+		if (interfaceMethod.DeclaringType.IsVariantInterface && !Interfaces.Contains(interfaceMethod.DeclaringType)
+			&& interfaceMethod.Definition != null && FindVariantOf(interfaceMethod.DeclaringType) is { } variant)
+		{
+			return FindInterfaceImplementation(variant.GetMethod(interfaceMethod.Definition, methodArguments));
+		}
 
 		// arrays: IList<T> and the other generic interfaces are implemented by a class of the core library
 		if (IsArray && Context.GetInterfaceHelperOfArray(this) is { } helper && helper.Interfaces.Contains(interfaceMethod.DeclaringType))
@@ -654,7 +726,8 @@ public sealed class ResolvedType
 
 			// Array covariance: an array of references is also a collection of everything its elements are,
 			// their base classes and their interfaces (a string[] is an IEnumerable<object>).
-			// Deviation from .NET: variance of the interfaces of the elements themselves is not followed.
+			// Deviation from .NET: through IList<T> and ICollection<T>, variance of the interfaces of the elements
+			// themselves is not followed; through the variant ones it is, see FindVariantOf.
 			if (HasCovariantElements)
 			{
 				var element = ElementType!;

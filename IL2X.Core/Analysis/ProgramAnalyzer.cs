@@ -129,6 +129,7 @@ public sealed class ProgramAnalyzer
 			type.IsConstructed = false;
 			type.IsBoxed = false;
 			type.RequiresRuntimeType = false;
+			type.IsVariantTarget = false;
 			type.NativeDelegateFactory = null;
 			type.TypeInitializerRunner = null;
 			type.ReflectionActivator = null;
@@ -258,7 +259,7 @@ public sealed class ProgramAnalyzer
 		}
 		foreach (var interfaceMethod in calledInterfaceMethods)
 		{
-			if (type.Interfaces.Contains(interfaceMethod.DeclaringType)) MarkInterfaceImplementation(type, interfaceMethod);
+			if (type.Implements(interfaceMethod.DeclaringType)) MarkInterfaceImplementation(type, interfaceMethod);
 		}
 		foreach (var declaration in calledGenericVirtuals) MarkGenericVirtualImplementation(type, declaration);
 
@@ -272,7 +273,7 @@ public sealed class ProgramAnalyzer
 		}
 		foreach (var interfaceMethod in delegatedInterfaceMethods)
 		{
-			if (type.Interfaces.Contains(interfaceMethod.DeclaringType) && type.FindInterfaceImplementation(interfaceMethod) is { } implementation) MarkDelegateTarget(implementation);
+			if (type.Implements(interfaceMethod.DeclaringType) && type.FindInterfaceImplementation(interfaceMethod) is { } implementation) MarkDelegateTarget(implementation);
 		}
 	}
 
@@ -288,7 +289,7 @@ public sealed class ProgramAnalyzer
 			for (int i = 0; i < constructedTypes.Count; ++i)
 			{
 				var type = constructedTypes[i];
-				if (type.Interfaces.Contains(method.DeclaringType) && type.FindInterfaceImplementation(method) is { } implementation) MarkDelegateTarget(implementation);
+				if (type.Implements(method.DeclaringType) && type.FindInterfaceImplementation(method) is { } implementation) MarkDelegateTarget(implementation);
 			}
 			return;
 		}
@@ -339,11 +340,12 @@ public sealed class ProgramAnalyzer
 	{
 		MarkSignature(method);
 		RequireRuntimeType(method.DeclaringType);
+		method.DeclaringType.IsVariantTarget = true;
 		if (!calledInterfaceMethods.Add(method)) return;
 
 		for (int i = 0; i < constructedTypes.Count; ++i)
 		{
-			if (constructedTypes[i].Interfaces.Contains(method.DeclaringType)) MarkInterfaceImplementation(constructedTypes[i], method);
+			if (constructedTypes[i].Implements(method.DeclaringType)) MarkInterfaceImplementation(constructedTypes[i], method);
 		}
 	}
 
@@ -775,6 +777,7 @@ public sealed class ProgramAnalyzer
 				case IRTypeObject typeObject:
 					// the object is created from the runtime description of the type by the core library
 					RequireRuntimeType(typeObject.Described);
+					typeObject.Described.IsVariantTarget = true;
 					MarkMethod(types.TypeObjectFactory);
 					if (typeObject.Described.IsDelegate) MarkDescribedDelegateType(typeObject.Described);
 					break;
@@ -812,10 +815,12 @@ public sealed class ProgramAnalyzer
 
 				case IRCastClass cast:
 					RequireRuntimeType(cast.TargetType);
+					cast.TargetType.IsVariantTarget = true;
 					break;
 
 				case IRIsInstance test:
 					RequireRuntimeType(test.TargetType);
+					test.TargetType.IsVariantTarget = true;
 					break;
 
 				case IRLoadStaticField load:
