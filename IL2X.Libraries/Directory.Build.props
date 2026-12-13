@@ -34,7 +34,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <ProjectReference Include="$(MSBuildThisFileDirectory)..\IL2X.CoreLib\IL2X.CoreLib.csproj" />
+    <ProjectReference Include="$(MSBuildThisFileDirectory)..\IL2X.CoreLib.C\IL2X.CoreLib.C.csproj" />
   </ItemGroup>
 
 </Project>

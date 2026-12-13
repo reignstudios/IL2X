@@ -3,8 +3,10 @@
   <!--
     IL2X.CoreLib is a standalone core library: it defines System.Object and friends itself and
     references no other assembly. The framework references the SDK adds are stripped below.
+    This project is the core library of the C target; the assembly it builds is IL2X.CoreLib.dll.
   -->
   <PropertyGroup>
+    <AssemblyName>IL2X.CoreLib</AssemblyName>
     <TargetFramework>net10.0</TargetFramework>
     <ImplicitUsings>disable</ImplicitUsings>
     <Nullable>enable</Nullable>

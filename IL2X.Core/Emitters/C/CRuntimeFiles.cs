@@ -3,7 +3,7 @@ using System.Reflection;
 namespace IL2X.Core.Emitters.C;
 
 /// <summary>
-/// The hand written C runtime (IL2X.CoreLib/Native/C), embedded into this assembly so the compiler can copy it
+/// The hand written C runtime (IL2X.CoreLib.C/Native/C), embedded into this assembly so the compiler can copy it
 /// next to the generated code.
 /// </summary>
 internal static class CRuntimeFiles
