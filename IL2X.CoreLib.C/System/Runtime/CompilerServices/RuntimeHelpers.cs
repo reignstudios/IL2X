@@ -32,6 +32,9 @@ namespace System.Runtime.CompilerServices
 			if (initializer != null) initializer();
 		}
 
+		/// <summary>The hash code Object.GetHashCode gives: one that goes with the object, whatever its class overrides. 0 for null.</summary>
+		public static int GetHashCode(object? o) => o == null ? 0 : IL2X.Runtime.RuntimeNative.ObjectHashCode(o);
+
 		/// <summary>Deviation from .NET: strings are not laid out by the C# compiler's rules; use 'fixed' on the string instead.</summary>
 		public static int OffsetToStringData => throw new PlatformNotSupportedException();
 	}
