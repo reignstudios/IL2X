@@ -97,6 +97,15 @@ namespace System
 		public static void Write(double value) => Write(value.ToString());
 		public static void Write(object? value) => Write(value?.ToString());
 
+		public static void Write(string format, object? arg0) => Write(string.Format(format, arg0));
+		public static void Write(string format, object? arg0, object? arg1) => Write(string.Format(format, arg0, arg1));
+		public static void Write(string format, object? arg0, object? arg1, object? arg2) => Write(string.Format(format, arg0, arg1, arg2));
+		public static void Write(string format, params object?[]? arg)
+		{
+			if (arg == null) Write(format);
+			else Write(string.Format(format, arg));
+		}
+
 		public static void WriteLine()
 		{
 			char newLine = '\n';

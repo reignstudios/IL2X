@@ -630,6 +630,7 @@ arguments: c|True|s|1.5|2.5||9 x 0 Named(n) <1 2> <10 11>    <A B>| array 12345 
 provider: 1,234.50 1 2 1 2 3 1 2 3 4 0.2
 errors: FormatException FormatException FormatException FormatException FormatException FormatException FormatException FormatException FormatException FormatException FormatException FormatException ArgumentNullException ArgumentNullException FormatException
 long: abcdefghijkl kla 1  |  2|03 |  4.3|
+console: 1 a-2.5 xTrue3 1234 FF|  7|
 == interpolated strings ==
 plain: 255 -1234567890123 4000000000 18000000000000000000 -7 65535 -8 200 1234.5678 0.1 q True text  42  <5 6> Named(x) 5 |
 formats: FF 000000ff 00255 255 -1,234,567,890,123 EE6B2800 1.800E+019 -0007 FFFF F8 C8 1234.57 1.235E+003 1,234.6 1234.6 0.100 0.1 $1,234.57 <005 006> 002A 005  2.50 2.5 2024-05-06    5|
