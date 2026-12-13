@@ -10,8 +10,8 @@ namespace System
 	// static members are the ones .NET makes public on each type through its generic math interfaces.
 	//
 	// Deviations from .NET:
-	// - The generic math interfaces themselves (INumber<T>, ...) do not exist, and neither do the non generic
-	//   IComparable and IConvertible; format providers are ignored.
+	// - The generic math interfaces themselves (INumber<T>, ...) do not exist, and neither does the non generic
+	//   IComparable; format providers are ignored.
 	// - Asin, Acos, Atan, Log10 and Log2 of Single are computed in double precision and rounded, which can differ
 	//   in the last bit from the single precision functions .NET calls. Log2 is computed from the natural
 	//   logarithm (C89 has no log2); it is exact for powers of two and can differ in the last bit otherwise.
@@ -24,7 +24,7 @@ namespace System
 	//   ways differ for values like 0.35 with one digit: the double is a little less than 0.35 (0.3 when rounded
 	//   exactly) but exactly 3.5 after the multiplication by ten (0.4).
 
-	public readonly struct Single : IEquatable<float>, IComparable<float>, IFormattable, ISpanFormattable
+	public readonly partial struct Single : IEquatable<float>, IComparable<float>, IFormattable, ISpanFormattable
 	{
 		private readonly float m_value;
 
@@ -376,7 +376,7 @@ namespace System
 		}
 	}
 
-	public readonly struct Double : IEquatable<double>, IComparable<double>, IFormattable, ISpanFormattable
+	public readonly partial struct Double : IEquatable<double>, IComparable<double>, IFormattable, ISpanFormattable
 	{
 		private readonly double m_value;
 

@@ -28,10 +28,12 @@ namespace System
 	///   rules. Where it cannot tell, for instance for dates before 1970 on Windows, local time is UTC.
 	///   ToUniversalTime of a local time that exists twice or not at all, at a change of the offset, returns
 	///   one of the candidates.
-	/// - There is no parsing (Parse, ParseExact), no ToBinary, FromBinary, FromFileTime and FromOADate and their
-	///   counterparts, no DateOnly, TimeOnly and DateTimeOffset, and no calendars other than the Gregorian.
+	/// - Parse and TryParse read ISO 8601 only ("2024-05-17", "2024-05-17T08:30:00.25+02:00"), and there is no
+	///   ParseExact.
+	/// - There is no ToBinary, FromBinary, FromFileTime and FromOADate and their counterparts, no DateOnly and
+	///   TimeOnly, and no calendar other than the Gregorian.
 	/// </summary>
-	public readonly struct DateTime : IEquatable<DateTime>, IComparable<DateTime>, IFormattable, ISpanFormattable
+	public readonly partial struct DateTime : IEquatable<DateTime>, IComparable<DateTime>, IFormattable, ISpanFormattable
 	{
 		private const long TicksPerMillisecond = 10000;
 		private const long TicksPerSecond = 10000000;
@@ -140,6 +142,48 @@ namespace System
 		}
 
 		/// <summary>This time as local time. A time that is not told to be local is taken as UTC, like in .NET.</summary>
+		/// <summary>
+		/// Reads ISO 8601. A time with "Z" or an offset becomes that moment in local time; one without is taken
+		/// as written, of unspecified kind.
+		/// </summary>
+		public static bool TryParse(ReadOnlySpan<char> s, out DateTime result)
+		{
+			result = default;
+			if (!Iso8601.TryParse(s.Trim(), out long ticks, out int zone, out int offsetMinutes)) return false;
+
+			if (zone == Iso8601.ZoneNone)
+			{
+				result = new DateTime(ticks, DateTimeKind.Unspecified);
+				return true;
+			}
+
+			long utc = ticks - offsetMinutes * TicksPerMinute;
+			if (utc < 0 || utc > MaxTicks) return false;
+			result = new DateTime(utc, DateTimeKind.Utc).ToLocalTime();
+			return true;
+		}
+
+		public static bool TryParse([NotNullWhen(true)] string? s, out DateTime result)
+		{
+			if (s == null)
+			{
+				result = default;
+				return false;
+			}
+			return TryParse(s.AsSpan(), out result);
+		}
+
+		public static bool TryParse([NotNullWhen(true)] string? s, IFormatProvider? provider, out DateTime result) => TryParse(s, out result);
+
+		public static DateTime Parse(string s)
+		{
+			if (s == null) throw new ArgumentNullException("s");
+			if (!TryParse(s.AsSpan(), out DateTime result)) throw new FormatException("String '" + s + "' was not recognized as a valid DateTime.");
+			return result;
+		}
+
+		public static DateTime Parse(string s, IFormatProvider? provider) => Parse(s);
+
 		public DateTime ToLocalTime()
 		{
 			if (Kind == DateTimeKind.Local) return this;

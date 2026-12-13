@@ -12,7 +12,7 @@ namespace System
 	/// decimal, which can differ from .NET in the last digit of values that lie exactly between two results.
 	/// A zero result is never negative.
 	/// </summary>
-	public readonly unsafe struct Decimal : IEquatable<decimal>, IComparable<decimal>, IFormattable, ISpanFormattable
+	public readonly unsafe partial struct Decimal : IEquatable<decimal>, IComparable<decimal>, IFormattable, ISpanFormattable
 	{
 		private const int SignMask = unchecked((int)0x80000000);
 		private const int ScaleShift = 16;

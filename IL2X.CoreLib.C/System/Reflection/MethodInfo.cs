@@ -108,7 +108,7 @@ namespace System.Reflection
 namespace System
 {
 	/// <summary>The value that stands for "no value" where null is a value: the default value of a parameter that has none.</summary>
-	public sealed class DBNull
+	public sealed partial class DBNull
 	{
 		public static readonly DBNull Value = new DBNull();
 

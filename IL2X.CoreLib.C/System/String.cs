@@ -22,7 +22,7 @@ namespace System
 	/// - GetHashCode is not randomized.
 	/// - Missing: normalization, EnumerateRunes, Intern, Create with a SpanAction, CompositeFormat.
 	/// </summary>
-	public sealed unsafe class String : IEquatable<string>, IComparable<string>, IEnumerable<char>
+	public sealed unsafe partial class String : IEquatable<string>, IComparable<string>, IEnumerable<char>
 	{
 		// The compiler relies on these two fields (name and order) to lay out string literals.
 		private readonly int _length;

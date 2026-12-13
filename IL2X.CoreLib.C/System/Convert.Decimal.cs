@@ -59,6 +59,7 @@ namespace System
 			if (value is float) return ToDecimal((float)value);
 			if (value is double) return ToDecimal((double)value);
 			if (value is string) return ToDecimal((string)value);
+			if (value is IConvertible) return ((IConvertible)value).ToDecimal(null);
 			throw new InvalidCastException("Unable to cast object to type 'System.IConvertible'.");
 		}
 

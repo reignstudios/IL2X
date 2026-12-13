@@ -18,8 +18,7 @@ namespace System
 	/// converts to zero or false.
 	///
 	/// Deviations from .NET:
-	/// - There is no IConvertible: the overloads for object accept the primitive types and strings, and throw
-	///   InvalidCastException for everything else. ChangeType, DBNull, decimal and DateTime are missing.
+	/// - ToDateTime reads the text DateTime.Parse reads.
 	/// - Format providers are ignored, see IFormatProvider.
 	/// </summary>
 	public static unsafe partial class Convert
@@ -62,6 +61,7 @@ namespace System
 			if (value is double) return ToBoolean((double)value);
 			if (value is decimal) return ToBoolean((decimal)value);
 			if (value is string) return ToBoolean((string)value);
+			if (value is IConvertible) return ((IConvertible)value).ToBoolean(null);
 			throw new InvalidCastException("Unable to cast object to type 'System.IConvertible'.");
 		}
 
@@ -151,6 +151,7 @@ namespace System
 			if (value is double) return ToChar((double)value);
 			if (value is decimal) return ToChar((decimal)value);
 			if (value is string) return ToChar((string)value);
+			if (value is IConvertible) return ((IConvertible)value).ToChar(null);
 			throw new InvalidCastException("Unable to cast object to type 'System.IConvertible'.");
 		}
 
@@ -232,6 +233,7 @@ namespace System
 			if (value is double) return ToSByte((double)value);
 			if (value is decimal) return ToSByte((decimal)value);
 			if (value is string) return ToSByte((string)value);
+			if (value is IConvertible) return ((IConvertible)value).ToSByte(null);
 			throw new InvalidCastException("Unable to cast object to type 'System.IConvertible'.");
 		}
 
@@ -313,6 +315,7 @@ namespace System
 			if (value is double) return ToByte((double)value);
 			if (value is decimal) return ToByte((decimal)value);
 			if (value is string) return ToByte((string)value);
+			if (value is IConvertible) return ((IConvertible)value).ToByte(null);
 			throw new InvalidCastException("Unable to cast object to type 'System.IConvertible'.");
 		}
 
@@ -384,6 +387,7 @@ namespace System
 			if (value is double) return ToInt16((double)value);
 			if (value is decimal) return ToInt16((decimal)value);
 			if (value is string) return ToInt16((string)value);
+			if (value is IConvertible) return ((IConvertible)value).ToInt16(null);
 			throw new InvalidCastException("Unable to cast object to type 'System.IConvertible'.");
 		}
 
@@ -456,6 +460,7 @@ namespace System
 			if (value is double) return ToUInt16((double)value);
 			if (value is decimal) return ToUInt16((decimal)value);
 			if (value is string) return ToUInt16((string)value);
+			if (value is IConvertible) return ((IConvertible)value).ToUInt16(null);
 			throw new InvalidCastException("Unable to cast object to type 'System.IConvertible'.");
 		}
 
@@ -535,6 +540,7 @@ namespace System
 			if (value is double) return ToInt32((double)value);
 			if (value is decimal) return ToInt32((decimal)value);
 			if (value is string) return ToInt32((string)value);
+			if (value is IConvertible) return ((IConvertible)value).ToInt32(null);
 			throw new InvalidCastException("Unable to cast object to type 'System.IConvertible'.");
 		}
 
@@ -616,6 +622,7 @@ namespace System
 			if (value is double) return ToUInt32((double)value);
 			if (value is decimal) return ToUInt32((decimal)value);
 			if (value is string) return ToUInt32((string)value);
+			if (value is IConvertible) return ((IConvertible)value).ToUInt32(null);
 			throw new InvalidCastException("Unable to cast object to type 'System.IConvertible'.");
 		}
 
@@ -668,6 +675,7 @@ namespace System
 			if (value is double) return ToInt64((double)value);
 			if (value is decimal) return ToInt64((decimal)value);
 			if (value is string) return ToInt64((string)value);
+			if (value is IConvertible) return ((IConvertible)value).ToInt64(null);
 			throw new InvalidCastException("Unable to cast object to type 'System.IConvertible'.");
 		}
 
@@ -738,6 +746,7 @@ namespace System
 			if (value is double) return ToUInt64((double)value);
 			if (value is decimal) return ToUInt64((decimal)value);
 			if (value is string) return ToUInt64((string)value);
+			if (value is IConvertible) return ((IConvertible)value).ToUInt64(null);
 			throw new InvalidCastException("Unable to cast object to type 'System.IConvertible'.");
 		}
 
@@ -782,6 +791,7 @@ namespace System
 			if (value is double) return ToSingle((double)value);
 			if (value is decimal) return ToSingle((decimal)value);
 			if (value is string) return ToSingle((string)value);
+			if (value is IConvertible) return ((IConvertible)value).ToSingle(null);
 			throw new InvalidCastException("Unable to cast object to type 'System.IConvertible'.");
 		}
 
@@ -826,6 +836,7 @@ namespace System
 			if (value is float) return ToDouble((float)value);
 			if (value is decimal) return ToDouble((decimal)value);
 			if (value is string) return ToDouble((string)value);
+			if (value is IConvertible) return ((IConvertible)value).ToDouble(null);
 			throw new InvalidCastException("Unable to cast object to type 'System.IConvertible'.");
 		}
 

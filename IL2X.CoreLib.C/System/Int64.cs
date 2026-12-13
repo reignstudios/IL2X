@@ -3,7 +3,7 @@ using System.Globalization;
 
 namespace System
 {
-	public readonly struct Int64 : IEquatable<long>, IComparable<long>, IFormattable, ISpanFormattable
+	public readonly partial struct Int64 : IEquatable<long>, IComparable<long>, IFormattable, ISpanFormattable
 	{
 		private readonly long m_value;
 
@@ -235,7 +235,7 @@ namespace System
 		public static int Sign(long value) => value < 0 ? -1 : (value > 0 ? 1 : 0);
 	}
 
-	public readonly struct UInt64 : IEquatable<ulong>, IComparable<ulong>, IFormattable, ISpanFormattable
+	public readonly partial struct UInt64 : IEquatable<ulong>, IComparable<ulong>, IFormattable, ISpanFormattable
 	{
 		private readonly ulong m_value;
 

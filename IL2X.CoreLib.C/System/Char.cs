@@ -12,7 +12,7 @@ namespace System
 	/// IsDigit, ... are false), and case mapping leaves characters unchanged except for U+0178, the upper case
 	/// of U+00FF. Cultures are ignored: ToUpper and ToLower always behave like their invariant versions.
 	/// </summary>
-	public readonly struct Char : IEquatable<char>, IComparable<char>, IFormattable, ISpanFormattable
+	public readonly partial struct Char : IEquatable<char>, IComparable<char>, IFormattable, ISpanFormattable
 	{
 		private readonly char m_value;
 
