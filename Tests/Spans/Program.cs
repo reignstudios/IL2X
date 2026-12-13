@@ -1,4 +1,5 @@
 using System;
+using System.Buffers;
 using System.Runtime.CompilerServices;
 
 // Span, ReadOnlySpan, Unsafe and the array members that go with them (Empty, Clone).
@@ -322,6 +323,45 @@ internal static unsafe class Program
 		Print("equal by default", words.SequenceEqual(new[] { "ONE", "TWO", "THREE" }, null));
 	}
 
+	private static void Pools()
+	{
+		MemoryPool<byte> pool = MemoryPool<byte>.Shared;
+		Print("same pool", ReferenceEquals(pool, MemoryPool<byte>.Shared));
+		Print("largest block", pool.MaxBufferSize);
+
+		using (IMemoryOwner<byte> owner = pool.Rent(100))
+		{
+			Memory<byte> memory = owner.Memory;
+			Print("at least what was asked for", memory.Length >= 100);
+			Span<byte> bytes = memory.Span.Slice(0, 5);
+			for (int i = 0; i < bytes.Length; ++i) bytes[i] = (byte)(i * 3);
+			Print("written through the block", owner.Memory.Span[1] + owner.Memory.Span[4]);
+		}
+
+		IMemoryOwner<long> longs = MemoryPool<long>.Shared.Rent();
+		Print("default size", longs.Memory.Length >= 512);
+		longs.Dispose();
+		longs.Dispose();
+		try
+		{
+			Print("after dispose", longs.Memory.Length);
+		}
+		catch (ObjectDisposedException)
+		{
+			Print("after dispose", "ObjectDisposedException");
+		}
+
+		try
+		{
+			pool.Rent(-2);
+		}
+		catch (ArgumentOutOfRangeException e)
+		{
+			Print("negative size", e.ParamName);
+		}
+		Print("nothing asked for", MemoryPool<char>.Shared.Rent(0).Memory.Length >= 0);
+	}
+
 	private static int Main()
 	{
 		Arrays();
@@ -332,6 +372,7 @@ internal static unsafe class Program
 		UnsafeOperations();
 		ArrayMembers();
 		Segments();
+		Pools();
 		return 0;
 	}
 }
