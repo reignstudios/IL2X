@@ -28,8 +28,8 @@ namespace System
 	///   rules. Where it cannot tell, for instance for dates before 1970 on Windows, local time is UTC.
 	///   ToUniversalTime of a local time that exists twice or not at all, at a change of the offset, returns
 	///   one of the candidates.
-	/// - Parse and TryParse read ISO 8601 only ("2024-05-17", "2024-05-17T08:30:00.25+02:00"), and there is no
-	///   ParseExact.
+	/// - Parse and TryParse read ISO 8601 only ("2024-05-17", "2024-05-17T08:30:00.25+02:00"); any other form
+	///   is read with ParseExact and its format.
 	/// - There is no ToBinary, FromBinary, FromFileTime and FromOADate and their counterparts, no DateOnly and
 	///   TimeOnly, and no calendar other than the Gregorian.
 	/// </summary>

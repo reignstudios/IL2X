@@ -188,7 +188,7 @@ namespace System
 	/// - Parse and TryParse read ISO 8601 only (see <see cref="Iso8601"/>), the form JSON and HTTP APIs use;
 	///   a date and time without an offset is taken as local time, like in .NET.
 	/// </summary>
-	public readonly struct DateTimeOffset : IEquatable<DateTimeOffset>, IComparable<DateTimeOffset>, IFormattable, ISpanFormattable
+	public readonly partial struct DateTimeOffset : IEquatable<DateTimeOffset>, IComparable<DateTimeOffset>, IFormattable, ISpanFormattable
 	{
 		private const long TicksPerMillisecond = 10000;
 		private const long TicksPerSecond = 10000000;
