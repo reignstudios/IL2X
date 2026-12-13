@@ -67,5 +67,12 @@ thrown again: 4
 taken 5, passed 5
 seen 13 inside
 depth 21 now 0
+Failed twice. (first) (second)
+2
+first
+One or more errors occurred. (only)
+0
+no list: innerExceptions
+no element: ArgumentException
 Exception of type 'System.Exception' was thrown.
 Specified cast is not valid.
