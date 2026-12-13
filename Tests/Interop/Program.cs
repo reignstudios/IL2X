@@ -1473,6 +1473,12 @@ internal static unsafe class Program
 		Console.WriteLine((int)Architecture.X86 + " " + (int)Architecture.X64 + " " + (int)Architecture.Arm + " " + (int)Architecture.Arm64 + " " + (int)Architecture.Wasm + " " + (int)Architecture.S390x + " " + (int)Architecture.LoongArch64 + " " + (int)Architecture.Armv6 + " " + (int)Architecture.Ppc64le + " " + (int)Architecture.RiscV64);
 
 		Console.WriteLine((RuntimeInformation.OSDescription.Length > 0) + " " + (RuntimeInformation.FrameworkDescription.Length > 0) + " " + (RuntimeInformation.RuntimeIdentifier.Length > 0));
+		Console.WriteLine((Environment.Is64BitProcess == (sizeof(void*) == 8)) + " " + (Environment.Is64BitOperatingSystem || !Environment.Is64BitProcess));
+
+		// environment variables: which ones there are depends on the machine, so only what holds everywhere is printed
+		Console.WriteLine((Environment.GetEnvironmentVariable("IL2X_NO_SUCH_VARIABLE") == null) + " " + Thrown(() => Environment.GetEnvironmentVariable(null!)));
+		string? path = Environment.GetEnvironmentVariable("PATH");
+		Console.WriteLine(!RuntimeInformation.IsOSPlatform(OSPlatform.Windows) || (path != null && path.Length > 0 && path == Environment.GetEnvironmentVariable("Path")));
 	}
 
 	// ---- Random ----
