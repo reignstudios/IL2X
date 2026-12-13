@@ -201,6 +201,15 @@ public sealed partial class TypeSystemContext
 	/// <summary>What the program was published with as reflectable; empty unless names were given.</summary>
 	internal ReflectableSet Reflectable { get; init; } = ReflectableSet.Empty;
 
+	/// <summary>The type a name of the reflectable set stands for.</summary>
+	internal ResolvedType GetNamedType(ReflectableTypeName name)
+	{
+		var type = name.Arguments.Count == 0 ? ResolveType(name.Definition, GenericContext.Empty)
+			: GetDefinitionType(name.Definition, [.. name.Arguments.Select(GetNamedType)]);
+		for (int i = 0; i != name.ArrayDepth; ++i) type = GetArrayType(type);
+		return type;
+	}
+
 	/// <summary>Which attribute types are applied somewhere in the program.</summary>
 	internal CustomAttributeIndex CustomAttributes => customAttributes ??= new CustomAttributeIndex(this);
 

@@ -675,7 +675,7 @@ internal static class TestCommand
 			tests.Add(new TestCase(name, directory, program, expectedExitCode, expectedOutput, input, programArguments)
 			{
 				MaxEmbeddedResourceSize = resourceLimit,
-				Reflectable = CommandLine.Split(Property("IL2XReflect") ?? ""),
+				Reflectable = CommandLine.SplitNames(Property("IL2XReflect") ?? ""),
 				ExpectedDiagnostics = (Property("IL2XExpectedDiagnostics") ?? "").Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
 			});
 		}

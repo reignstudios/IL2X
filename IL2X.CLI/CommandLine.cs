@@ -155,6 +155,28 @@ internal static class CommandLine
 
 	public static string[] Split(string value) => value.Split([',', ';'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 
+	/// <summary>Like <see cref="Split"/> for names of types: a ',' between the type arguments of a generic type (inside &lt;&gt; or []) does not end a name.</summary>
+	public static string[] SplitNames(string value)
+	{
+		var names = new List<string>();
+		int depth = 0;
+		int start = 0;
+		for (int i = 0; i <= value.Length; ++i)
+		{
+			char c = i == value.Length ? ';' : value[i];
+			if (c is '<' or '[') ++depth;
+			else if (c is '>' or ']') --depth;
+			else if (c == ';' || (c == ',' && depth <= 0))
+			{
+				string name = value[start..i].Trim();
+				if (name.Length != 0) names.Add(name);
+				start = i + 1;
+				depth = 0;
+			}
+		}
+		return [.. names];
+	}
+
 	public static void PrintDiagnostics(DiagnosticBag diagnostics, bool verbose)
 	{
 		foreach (var diagnostic in diagnostics.All)

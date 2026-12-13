@@ -512,6 +512,19 @@ public sealed class ProgramAnalyzer
 				// a type that cannot be resolved (its base type does not exist): nothing of it can be kept
 			}
 		}
+		foreach (var name in reflectable.Instantiations)
+		{
+			try
+			{
+				var type = types.GetNamedType(name);
+				RequireRuntimeType(type);
+				if (!reflectableTypes.Contains(type)) reflectableTypes.Add(type);
+			}
+			catch (CompilationException)
+			{
+				// as above
+			}
+		}
 
 		if (activatesTypes)
 		{

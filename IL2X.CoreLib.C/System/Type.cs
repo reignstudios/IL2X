@@ -213,7 +213,8 @@ namespace System
 		/// The instantiation of this generic type with the given type arguments.
 		/// Deviation from .NET: a compiled program only contains the instantiations it uses somewhere, so only
 		/// those are found; for any other this throws NotSupportedException. Naming the instantiation anywhere
-		/// in the program (a typeof is enough) makes it part of the program.
+		/// in the program (a typeof is enough) makes it part of the program, and so does publishing the
+		/// program with it as reflectable (--reflect).
 		/// </summary>
 		public Type MakeGenericType(params Type[] typeArguments)
 		{
@@ -234,7 +235,8 @@ namespace System
 
 			string name = FullName + "[";
 			for (int i = 0; i != typeArguments.Length; ++i) name += (i != 0 ? "," : "") + typeArguments[i].FullName;
-			throw new NotSupportedException("'" + name + "]' is not part of the compiled program: only the instantiations of a generic type that the program uses exist.");
+			throw new NotSupportedException("'" + name + "]' is not part of the compiled program: only the instantiations of a generic type that the program uses exist. "
+				+ "Publishing the program with it as reflectable keeps it (--reflect \"" + name + "]\").");
 		}
 
 		/// <summary>bool, char, the integers of fixed and native size, float or double.</summary>

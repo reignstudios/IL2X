@@ -1,6 +1,13 @@
+using System.Text;
 using Mono.Cecil;
 
 namespace IL2X.Core.TypeSystem;
+
+/// <summary>
+/// A type as it is written for the option: its definition, its type arguments when it is generic and how
+/// many "[]" follow it.
+/// </summary>
+internal sealed record ReflectableTypeName(TypeDefinition Definition, IReadOnlyList<ReflectableTypeName> Arguments, int ArrayDepth);
 
 /// <summary>
 /// The assemblies and types a program is published with as reflectable (<see cref="CompilerDescription.Reflectable"/>).
@@ -12,7 +19,9 @@ namespace IL2X.Core.TypeSystem;
 /// naming the assembly. What is kept:
 ///  - a named assembly is part of the program even when nothing references it, and every type it defines has
 ///    a runtime description and is listed by Assembly.GetTypes;
-///  - a named type has a runtime description.
+///  - a named type has a runtime description;
+///  - a named instantiation of a generic type (List&lt;int&gt;) is part of the program like one the program uses
+///    itself, with a runtime description, so Type.MakeGenericType finds it.
 /// Everything else is compiled as without the option.
 ///
 /// In a program that creates objects of types it only knows at run time (Activator.CreateInstance), every
@@ -22,17 +31,16 @@ namespace IL2X.Core.TypeSystem;
 /// </summary>
 internal sealed class ReflectableSet
 {
-	public static readonly ReflectableSet Empty = new([], []);
+	public static readonly ReflectableSet Empty = new([], [], []);
 
 	private readonly HashSet<AssemblyDefinition> assemblySet;
-	private readonly HashSet<TypeDefinition> typeSet;
 
-	private ReflectableSet(List<AssemblyDefinition> assemblies, List<TypeDefinition> types)
+	private ReflectableSet(List<AssemblyDefinition> assemblies, List<TypeDefinition> types, List<ReflectableTypeName> instantiations)
 	{
 		Assemblies = assemblies;
 		Types = types;
+		Instantiations = instantiations;
 		assemblySet = [.. assemblies];
-		typeSet = [.. types];
 	}
 
 	/// <summary>The assemblies that were named, in the order of their names.</summary>
@@ -41,22 +49,19 @@ internal sealed class ReflectableSet
 	/// <summary>The types that were named one by one; the types of <see cref="Assemblies"/> are not among them.</summary>
 	public IReadOnlyList<TypeDefinition> Types { get; }
 
-	public bool IsEmpty => Assemblies.Count == 0 && Types.Count == 0;
+	/// <summary>The instantiations of generic types that were named, in the order of their names.</summary>
+	public IReadOnlyList<ReflectableTypeName> Instantiations { get; }
+
+	public bool IsEmpty => Assemblies.Count == 0 && Types.Count == 0 && Instantiations.Count == 0;
 
 	public bool Contains(AssemblyDefinition assembly) => assemblySet.Contains(assembly);
 
-	/// <summary>Whether a type is reflectable. Instantiations of generic types, arrays and pointers never are.</summary>
-	public bool Contains(ResolvedType type)
-	{
-		var definition = type.Definition;
-		if (definition == null || type.GenericArguments.Count != 0 || definition.HasGenericParameters || type.IsArray || type.IsPointerLike) return false;
-		return typeSet.Contains(definition) || (definition.Module?.Assembly is { } assembly && assemblySet.Contains(assembly));
-	}
-
 	/// <summary>
 	/// Finds what the names mean: the simple name of an assembly (one of the program, or a file of that name
-	/// where its assemblies are looked for), or the full name of a type of the program ("Namespace.Name",
-	/// nested types as "Outer+Inner"). A name that is neither is an error; null is returned after reporting it.
+	/// where its assemblies are looked for), the full name of a type of the program ("Namespace.Name",
+	/// nested types as "Outer+Inner"), or an instantiation of a generic type with the full names of its type
+	/// arguments ("System.Collections.Generic.List&lt;System.Int32&gt;", see <see cref="TypeNameReader"/>).
+	/// A name that is none of these is an error; null is returned after reporting it.
 	/// </summary>
 	/// <param name="loadedByName">Assemblies that are reflectable without being named: see <see cref="LoadedAssemblyNames"/>.</param>
 	/// <param name="loadReferences">Loads what an assembly references; called for assemblies that were not part of the program before.</param>
@@ -96,17 +101,38 @@ internal sealed class ReflectableSet
 
 		// types are looked for when every assembly is there
 		var types = new List<TypeDefinition>();
+		var instantiations = new List<ReflectableTypeName>();
+		var definitions = typeNames.Count == 0 ? null : loader.Assemblies
+			.OrderBy(assembly => assembly.Name.Name, StringComparer.Ordinal)
+			.SelectMany(assembly => assembly.Modules)
+			.SelectMany(module => module.GetTypes())
+			.ToLookup(type => type.FullName, StringComparer.Ordinal);
 		foreach (string name in typeNames)
 		{
+			if (TypeNameReader.IsInstantiation(name))
+			{
+				var reader = new TypeNameReader(name, definitions!, loader.CoreLib);
+				var instantiation = reader.Read();
+				if (instantiation == null)
+				{
+					diagnostics.Error($"'{name}' is named as reflectable, but {reader.Problem}. An instantiation of a generic type is named with the full names of its "
+						+ "type arguments, like 'System.Collections.Generic.List<System.Int32>' or 'System.Collections.Generic.List`1[System.Int32]'");
+					return null;
+				}
+				instantiations.Add(instantiation);
+				continue;
+			}
+
 			string metadataName = name.Replace('+', '/');
-			var found = loader.Assemblies
-				.OrderBy(assembly => assembly.Name.Name, StringComparer.Ordinal)
-				.SelectMany(assembly => assembly.Modules)
-				.SelectMany(module => module.GetTypes())
-				.Where(type => type.FullName == metadataName)
-				.ToList();
+			var found = definitions![metadataName].ToList();
 			if (found.Count == 0)
 			{
+				var generic = definitions.FirstOrDefault(group => group.Key.StartsWith(metadataName + '`', StringComparison.Ordinal))?.First();
+				if (generic != null)
+				{
+					diagnostics.Error($"'{name}' is a generic type; name the instantiations of it that are needed, like '{TypeNameReader.Example(generic)}'");
+					return null;
+				}
 				diagnostics.Error($"'{name}' is named as reflectable, but is neither an assembly nor a type of the program. Assemblies are named like their "
 					+ "files without the extension, types with their namespace (nested types as Outer+Inner)");
 				return null;
@@ -116,13 +142,152 @@ internal sealed class ReflectableSet
 			{
 				if (type.HasGenericParameters)
 				{
-					diagnostics.Error($"'{name}' is a generic type; only types without type parameters can be named as reflectable");
+					diagnostics.Error($"'{name}' is a generic type; name the instantiations of it that are needed, like '{TypeNameReader.Example(type)}'");
 					return null;
 				}
 				if (!assemblies.Contains(type.Module.Assembly) && !types.Contains(type)) types.Add(type);
 			}
 		}
 
-		return new ReflectableSet(assemblies, types);
+		return new ReflectableSet(assemblies, types, instantiations);
+	}
+}
+
+/// <summary>
+/// Reads the name of an instantiation of a generic type as it is written for the option. Two spellings mean
+/// the same: the one of C# with full names ("System.Collections.Generic.Dictionary&lt;System.String,App.Item&gt;")
+/// and the one Type.ToString prints ("System.Collections.Generic.Dictionary`2[System.String,App.Item]").
+/// A type argument is the full name of a type, an instantiation again, or one of these followed by "[]".
+/// Nested types are written "Outer+Inner"; the type arguments of the outer type come first.
+/// </summary>
+internal sealed class TypeNameReader(string text, ILookup<string, TypeDefinition> definitions, AssemblyDefinition coreLib)
+{
+	private int position;
+
+	/// <summary>What is wrong with the name, after <see cref="Read"/> returned null; it follows "... but ".</summary>
+	public string Problem { get; private set; } = "";
+
+	public static bool IsInstantiation(string name) => name.IndexOfAny(['<', '[', '`']) >= 0;
+
+	/// <summary>How an instantiation of a generic type is named, with its type parameters where the type arguments go.</summary>
+	public static string Example(TypeDefinition type)
+	{
+		string name = type.FullName.Replace('/', '+');
+		var result = new StringBuilder();
+		for (int i = 0; i != name.Length; ++i)
+		{
+			if (name[i] != '`') result.Append(name[i]);
+			else while (i + 1 != name.Length && char.IsDigit(name[i + 1])) ++i;
+		}
+		return result.Append('<').Append(string.Join(",", type.GenericParameters.Select(parameter => parameter.Name))).Append('>').ToString();
+	}
+
+	public ReflectableTypeName? Read()
+	{
+		var type = ReadType();
+		if (type == null) return null;
+		if (position != text.Length) return Fail($"'{text[position]}' is not expected at position {position + 1}");
+		if (type.ArrayDepth != 0) return Fail("array types cannot be named");
+		return type;
+	}
+
+	private ReflectableTypeName? Fail(string problem)
+	{
+		Problem = problem;
+		return null;
+	}
+
+	private void SkipSpaces()
+	{
+		while (position != text.Length && text[position] == ' ') ++position;
+	}
+
+	/// <summary>Whether "[]" comes next, and steps over it.</summary>
+	private bool ReadArraySuffix()
+	{
+		int next = position;
+		if (next == text.Length || text[next] != '[') return false;
+		++next;
+		while (next != text.Length && text[next] == ' ') ++next;
+		if (next == text.Length || text[next] != ']') return false;
+		position = next + 1;
+		return true;
+	}
+
+	private ReflectableTypeName? ReadType()
+	{
+		// the parts of a nested type, each with the type arguments that are written behind it
+		var metadataName = new StringBuilder();
+		var arguments = new List<ReflectableTypeName>();
+		while (true)
+		{
+			SkipSpaces();
+			int start = position;
+			while (position != text.Length && (char.IsLetterOrDigit(text[position]) || text[position] is '_' or '.' or '`')) ++position;
+			string part = text[start..position];
+			if (part.Length == 0) return Fail($"a type name is expected at position {start + 1}");
+
+			int before = arguments.Count;
+			SkipSpaces();
+			if (position != text.Length && (text[position] == '<' || text[position] == '[') && !IsArraySuffixNext())
+			{
+				char close = text[position] == '<' ? '>' : ']';
+				++position;
+				while (true)
+				{
+					var argument = ReadType();
+					if (argument == null) return null;
+					arguments.Add(argument);
+					SkipSpaces();
+					if (position != text.Length && text[position] == ',')
+					{
+						++position;
+						continue;
+					}
+					if (position == text.Length || text[position] != close) return Fail($"'{close}' is expected at position {position + 1}");
+					++position;
+					break;
+				}
+			}
+			if (!part.Contains('`') && arguments.Count != before) part += "`" + (arguments.Count - before).ToString();
+			metadataName.Append(part);
+
+			if (position == text.Length || text[position] != '+') break;
+			++position;
+			metadataName.Append('/');
+		}
+
+		int arrayDepth = 0;
+		while (true)
+		{
+			SkipSpaces();
+			if (!ReadArraySuffix()) break;
+			++arrayDepth;
+		}
+
+		string name = metadataName.ToString();
+		var found = definitions[name].ToList();
+		if (found.Count > 1) found = [.. found.Where(type => type.Module.Assembly == coreLib)];
+		if (found.Count != 1)
+		{
+			return Fail(found.Count == 0 && definitions[name].Any() ? $"more than one assembly of the program defines '{name.Replace('/', '+')}'"
+				: $"'{name.Replace('/', '+')}' is not a type of the program");
+		}
+
+		var definition = found[0];
+		if (definition.GenericParameters.Count != arguments.Count)
+		{
+			return Fail(definition.HasGenericParameters ? $"'{name.Replace('/', '+')}' has {definition.GenericParameters.Count} type parameter(s), not {arguments.Count}"
+				: $"'{name.Replace('/', '+')}' is not a generic type");
+		}
+		return new ReflectableTypeName(definition, arguments, arrayDepth);
+	}
+
+	private bool IsArraySuffixNext()
+	{
+		int saved = position;
+		bool result = ReadArraySuffix();
+		position = saved;
+		return result;
 	}
 }

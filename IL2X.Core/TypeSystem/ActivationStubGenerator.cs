@@ -14,7 +14,7 @@ namespace IL2X.Core.TypeSystem;
 /// Deviations from .NET (also documented with System.Activator of IL2X.CoreLib.C): arguments are not converted
 /// (an int does not match a long parameter), the first constructor that matches is taken instead of the best
 /// one, constructors with by-ref or pointer parameters are never chosen, and instantiations of generic types
-/// are not supported.
+/// are only supported where the program was published with them as reflectable.
 ///
 /// For a type the program was published with as reflectable (see <see cref="ReflectableSet"/>) and for
 /// Activator.CreateInstance(Type, bool), the method is 'static object Create(object[] args, bool nonPublic)'
@@ -76,14 +76,14 @@ internal sealed class ActivationStubGenerator
 		return types.ResolveMethod(factory, GenericContext.Empty);
 	}
 
-	private TypeDefinition CheckCreatable(ResolvedType type, string what)
+	private TypeDefinition CheckCreatable(ResolvedType type, string what, bool instantiations = false)
 	{
 		var definition = type.Definition;
 		if (definition == null || type.IsArray || type.IsPointerLike || types.IsMissingType(type))
 		{
 			throw new CompilationException($"{what} cannot create instances of '{type.FullName}'");
 		}
-		if (type.GenericArguments.Count != 0 || definition.HasGenericParameters)
+		if (instantiations ? type.GenericArguments.Count != definition.GenericParameters.Count : type.GenericArguments.Count != 0 || definition.HasGenericParameters)
 		{
 			throw new CompilationException($"{what} is not supported for instantiations of generic types: '{type.FullName}'");
 		}
@@ -173,7 +173,9 @@ internal sealed class ActivationStubGenerator
 
 	private MethodDefinition CreateFactory(ResolvedType type, bool allConstructors)
 	{
-		var definition = CheckCreatable(type, "Activator.CreateInstance(Type)");
+		// an instantiation of a generic type can only be reflectable (the factory of all constructors)
+		var definition = CheckCreatable(type, "Activator.CreateInstance(Type)", allConstructors);
+		var created = SyntheticCode.Reference(type);
 
 		var coreLib = types.CoreLibModule;
 		var objectType = coreLib.TypeSystem.Object;
@@ -212,15 +214,18 @@ internal sealed class ActivationStubGenerator
 		bool creatable = type.IsValueType || (!type.IsAbstract && !type.IsInterface && type != types.String && !type.IsDelegate);
 		if (creatable)
 		{
+			// the parameters of a constructor of a generic type are looked at with the type arguments in place
 			var constructors = definition.Methods
-				.Where(method => method.IsConstructor && !method.IsStatic && (method.IsPublic || allConstructors) && method.Parameters.All(parameter => IsSupported(parameter.ParameterType)))
+				.Where(method => method.IsConstructor && !method.IsStatic && (method.IsPublic || allConstructors)
+					&& method.Parameters.All(parameter => IsSupported(parameter.ParameterType, type.GenericArguments.Count != 0)))
 				.OrderBy(method => method.Parameters.Count);
 
 			foreach (var constructor in constructors)
 			{
+				var parameters = type.GetMethod(constructor).ParameterTypes;
 				var next = il.Create(OpCodes.Nop);
 				il.Emit(OpCodes.Ldloc, count);
-				il.Emit(OpCodes.Ldc_I4, constructor.Parameters.Count);
+				il.Emit(OpCodes.Ldc_I4, parameters.Count);
 				il.Emit(OpCodes.Bne_Un, next);
 				if (!constructor.IsPublic)
 				{
@@ -229,29 +234,27 @@ internal sealed class ActivationStubGenerator
 				}
 
 				// every argument has to be of the type of its parameter; null goes with every reference type
-				foreach (var parameter in constructor.Parameters)
+				for (int i = 0; i != parameters.Count; ++i)
 				{
-					bool isValue = types.ResolveType(parameter.ParameterType, GenericContext.Empty).IsValueType;
 					var matches = il.Create(OpCodes.Nop);
-					if (!isValue)
+					if (!parameters[i].IsValueType)
 					{
-						EmitLoadArgument(il, arguments, parameter.Index);
+						EmitLoadArgument(il, arguments, i);
 						il.Emit(OpCodes.Brfalse, matches);
 					}
-					EmitLoadArgument(il, arguments, parameter.Index);
-					il.Emit(OpCodes.Isinst, parameter.ParameterType);
+					EmitLoadArgument(il, arguments, i);
+					il.Emit(OpCodes.Isinst, SyntheticCode.Reference(parameters[i]));
 					il.Emit(OpCodes.Brfalse, next);
 					il.Append(matches);
 				}
 
-				foreach (var parameter in constructor.Parameters)
+				for (int i = 0; i != parameters.Count; ++i)
 				{
-					bool isValue = types.ResolveType(parameter.ParameterType, GenericContext.Empty).IsValueType;
-					EmitLoadArgument(il, arguments, parameter.Index);
-					il.Emit(isValue ? OpCodes.Unbox_Any : OpCodes.Castclass, parameter.ParameterType);
+					EmitLoadArgument(il, arguments, i);
+					il.Emit(parameters[i].IsValueType ? OpCodes.Unbox_Any : OpCodes.Castclass, SyntheticCode.Reference(parameters[i]));
 				}
-				il.Emit(OpCodes.Newobj, constructor);
-				if (type.IsValueType) il.Emit(OpCodes.Box, definition);
+				il.Emit(OpCodes.Newobj, SyntheticCode.Reference(type.GetMethod(constructor)));
+				if (type.IsValueType) il.Emit(OpCodes.Box, created);
 				il.Emit(OpCodes.Ret);
 				il.Append(next);
 			}
@@ -260,13 +263,13 @@ internal sealed class ActivationStubGenerator
 			{
 				// every value type can be created without arguments: the zeroed value
 				var withArguments = il.Create(OpCodes.Nop);
-				var value = SyntheticCode.Local(il, definition);
+				var value = SyntheticCode.Local(il, created);
 				il.Emit(OpCodes.Ldloc, count);
 				il.Emit(OpCodes.Brtrue, withArguments);
 				il.Emit(OpCodes.Ldloca, value);
-				il.Emit(OpCodes.Initobj, definition);
+				il.Emit(OpCodes.Initobj, created);
 				il.Emit(OpCodes.Ldloc, value);
-				il.Emit(OpCodes.Box, definition);
+				il.Emit(OpCodes.Box, created);
 				il.Emit(OpCodes.Ret);
 				il.Append(withArguments);
 			}
@@ -287,9 +290,9 @@ internal sealed class ActivationStubGenerator
 	}
 
 	/// <summary>Types an element of the argument array can be converted to.</summary>
-	private static bool IsSupported(TypeReference type)
+	private static bool IsSupported(TypeReference type, bool ofInstantiation = false)
 	{
-		return type is not (ByReferenceType or PointerType or FunctionPointerType or GenericParameter or RequiredModifierType or OptionalModifierType)
-			&& !type.ContainsGenericParameter;
+		if (type is ByReferenceType or PointerType or FunctionPointerType or RequiredModifierType or OptionalModifierType) return false;
+		return ofInstantiation || (type is not GenericParameter && !type.ContainsGenericParameter);
 	}
 }
