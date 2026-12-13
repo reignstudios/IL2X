@@ -85,7 +85,10 @@ namespace System
 
 		/// <summary>
 		/// Copies a range of elements; overlapping ranges are handled.
-		/// Deviation from .NET: element types must match exactly, no boxing or widening conversions are performed.
+		/// References can be copied into an array of anything the elements are (array covariance), and into an
+		/// array of something more derived when every element that is copied is of that type
+		/// (InvalidCastException otherwise, before anything is copied).
+		/// Deviation from .NET: values are not boxed, unboxed or widened; their element types must match exactly.
 		/// </summary>
 		public static void Copy(Array sourceArray, int sourceIndex, Array destinationArray, int destinationIndex, int length)
 		{

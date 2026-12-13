@@ -683,6 +683,37 @@ il2x_array* il2x_new_array(const il2x_type* arrayType, il2x_native_int length)
 
 /* ---- type checks ---- */
 
+il2x_bool il2x_type_is_a(const il2x_type* type, const il2x_type* target)
+{
+	const il2x_type* current;
+	il2x_u32 i;
+
+	if (type == target) return 1;
+	if ((target->flags & IL2X_TYPE_INTERFACE) != 0)
+	{
+		for (i = 0; i != type->interfaceCount; ++i)
+		{
+			if (type->interfaces[i].interfaceType == target) return 1;
+		}
+		return 0;
+	}
+
+	if ((target->flags & IL2X_TYPE_ARRAY) != 0)
+	{
+		/* array covariance: an array of references is an array of everything its elements are */
+		return (type->flags & IL2X_TYPE_ARRAY) != 0
+			&& ((type->flags ^ target->flags) & IL2X_TYPE_RANK_MASK) == 0
+			&& type->elementType != 0 && target->elementType != 0
+			&& ((type->elementType->flags | target->elementType->flags) & IL2X_TYPE_VALUE_TYPE) == 0
+			&& il2x_type_is_a(type->elementType, target->elementType);
+	}
+
+	for (current = type->baseType; current != 0; current = current->baseType)
+	{
+		if (current == target) return 1;
+	}
+	return 0;
+}
 il2x_object* il2x_is_instance_of_class(il2x_object* object, const il2x_type* type)
 {
 	const il2x_type* current;
@@ -1089,8 +1120,21 @@ il2x_object* il2x_object_clone(il2x_object* object)
 il2x_bool il2x_array_copy(il2x_array* source, il2x_i32 sourceIndex, il2x_array* destination, il2x_i32 destinationIndex, il2x_i32 length)
 {
 	size_t elementSize;
-	if (source->object.type != destination->object.type) return 0;
+	const il2x_type* sourceType = source->object.type;
+	const il2x_type* destinationType = destination->object.type;
+	if (sourceType != destinationType && !il2x_type_is_a(sourceType, destinationType))
+	{
+		/* into an array of something more derived: every element that is copied has to be of that type */
+		il2x_object** elements;
+		il2x_i32 i;
+		if (!il2x_type_is_a(destinationType, sourceType)) return 0;
 
+		elements = (il2x_object**)IL2X_ARRAY_ELEMENTS(source) + sourceIndex;
+		for (i = 0; i != length; ++i)
+		{
+			if (elements[i] != 0 && !il2x_type_is_a(elements[i]->type, destinationType->elementType)) il2x_throw_invalid_cast();
+		}
+	}
 	elementSize = source->object.type->elementSize;
 	memmove(
 		IL2X_ARRAY_ELEMENTS(destination) + (size_t)destinationIndex * elementSize,

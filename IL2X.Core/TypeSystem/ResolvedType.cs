@@ -482,6 +482,16 @@ public sealed class ResolvedType
 			return helper.FindInterfaceImplementation(interfaceMethod);
 		}
 
+		// ... and, for what the elements also are (array covariance), by the class of that element type
+		if (HasCovariantElements && interfaceMethod.DeclaringType.GenericArguments.Count == 1)
+		{
+			var covariantHelper = Context.GetArrayInterfaceHelper(interfaceMethod.DeclaringType.GenericArguments[0]);
+			if (covariantHelper != null && covariantHelper.Interfaces.Contains(interfaceMethod.DeclaringType) && Interfaces.Contains(interfaceMethod.DeclaringType))
+			{
+				return covariantHelper.FindInterfaceImplementation(interfaceMethod);
+			}
+		}
+
 		for (var type = this; type != null; type = type.BaseType)
 		{
 			if (type.Definition == null) continue;
@@ -594,11 +604,20 @@ public sealed class ResolvedType
 		if (BaseType != null) result.AddRange(BaseType.Interfaces);
 		if (IsArray && Context.GetInterfaceHelperOfArray(this) is { } helper)
 		{
-			// Deviation from .NET: an array only implements the interfaces of its own element type, not those
-			// of the base types of the element (a string[] is no IEnumerable<object>).
 			foreach (var implemented in helper.Interfaces)
 			{
 				if (!result.Contains(implemented)) result.Add(implemented);
+			}
+
+			// Array covariance: an array of references is also a collection of everything its elements are,
+			// their base classes and their interfaces (a string[] is an IEnumerable<object>).
+			// Deviation from .NET: variance of the interfaces of the elements themselves is not followed.
+			if (HasCovariantElements)
+			{
+				var element = ElementType!;
+				for (var baseType = element.BaseType; baseType != null; baseType = baseType.BaseType) AddArrayInterfaces(result, baseType);
+				foreach (var elementInterface in element.Interfaces) AddArrayInterfaces(result, elementInterface);
+				if (element.IsInterface) AddArrayInterfaces(result, Context.Object);
 			}
 		}
 		if (Definition == null) return result;
@@ -615,6 +634,19 @@ public sealed class ResolvedType
 			}
 		}
 		return result;
+	}
+
+	/// <summary>A T[] of references: what is stored in it can be read as any type a T is.</summary>
+	private bool HasCovariantElements => IsSZArray && ElementType is { IsValueType: false, IsPointerLike: false };
+
+	/// <summary>Adds the generic collection interfaces an array of the given element type implements.</summary>
+	private void AddArrayInterfaces(List<ResolvedType> result, ResolvedType elementType)
+	{
+		if (Context.GetArrayInterfaceHelper(elementType) is not { } helper) return;
+		foreach (var implemented in helper.Interfaces)
+		{
+			if (implemented.GenericArguments.Count == 1 && !result.Contains(implemented)) result.Add(implemented);
+		}
 	}
 
 	private List<VTableSlot> CreateVTable()

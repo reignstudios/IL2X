@@ -1,0 +1,35 @@
+-- an array as a collection of what its elements implement
+2 shapes, the first is a wheel, the last has area 12
+total area 15
+largest: wheel 12
+wheel 3; wheel 12; 
+as a list: 2 wheel 3 True 1 False
+replaced: wheel 75
+copied: True wheel 75 wheel 3
+comparable: 1 1
+-- every array of references is a collection of objects
+pear, apple, fig / 3 / apple
+1 False fig
+1
+12
+[circle 3][wheel 3] | [1.2] | nothing
+-- what an array is, asked at run time
+wheels: True True True True False True
+numbers: True False False True
+words: True True False
+shapes: True True False
+assignable: True False False
+cast: True 1
+numbers are no objects
+-- arrays of arrays
+a+b / c
+3
+c
+-- copies between arrays of related types
+True wheel 12
+3 12 12
+more derived: wheel 75
+a circle is no wheel
+a string is no wheel
+list: 5 circle 12
+array: IShape[] 2 2 2

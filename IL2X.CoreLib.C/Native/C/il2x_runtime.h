@@ -335,6 +335,12 @@ il2x_object* il2x_is_instance_of_class(il2x_object* object, const il2x_type* typ
 il2x_object* il2x_is_instance_of_interface(il2x_object* object, const il2x_type* interfaceType);
 il2x_object* il2x_is_instance_of_exact(il2x_object* object, const il2x_type* type);
 
+/*
+ * Whether everything of 'type' is a 'target': the same type, a base class, an interface it implements or,
+ * for arrays of references, an array of something the elements are (array covariance).
+ */
+il2x_bool il2x_type_is_a(const il2x_type* type, const il2x_type* target);
+
 il2x_object* il2x_cast_class(il2x_object* object, const il2x_type* type);
 il2x_object* il2x_cast_interface(il2x_object* object, const il2x_type* interfaceType);
 il2x_object* il2x_cast_exact(il2x_object* object, const il2x_type* type);
