@@ -593,6 +593,45 @@ logging:
 logged: [w, z]
   clear
 logged count: 0
+keyed, threshold 0: has dictionary True
+keyed: [cherry, apple, Banana]
+keyed by key: Banana apple cherry
+keyed contains: True True False True
+keyed try: True apple False null
+keyed duplicate: ArgumentException
+keyed missing: KeyNotFoundException
+keyed set: [Cocoa, date, Banana]
+keyed after set: False date Cocoa
+keyed remove: True False True 1
+keyed removed: [elder]
+keyed comparer: true
+keyed cleared: 1 again
+keyed, threshold 2: has dictionary True
+keyed: [cherry, apple, Banana]
+keyed by key: Banana apple cherry
+keyed contains: True True False True
+keyed try: True apple False null
+keyed duplicate: ArgumentException
+keyed missing: KeyNotFoundException
+keyed set: [Cocoa, date, Banana]
+keyed after set: False date Cocoa
+keyed remove: True False True 1
+keyed removed: [elder]
+keyed comparer: true
+keyed cleared: 1 again
+keyed, threshold -1: has dictionary False
+keyed: [cherry, apple, Banana]
+keyed by key: Banana apple cherry
+keyed contains: True True False True
+keyed try: True apple False null
+keyed duplicate: ArgumentException
+keyed missing: KeyNotFoundException
+keyed set: [Cocoa, date, Banana]
+keyed after set: False date Cocoa
+keyed remove: True False True 1
+keyed removed: [elder]
+keyed comparer: true
+keyed cleared: 1 again
 -- linq
 select: [10, 6, 16, 2, 18, 4, 16]
 select index: [0, 3, 16, 3, 36, 10, 48]

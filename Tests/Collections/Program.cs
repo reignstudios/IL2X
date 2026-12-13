@@ -159,6 +159,23 @@ internal sealed class LengthComparer : IComparer<string>
 }
 
 /// <summary>A collection that reports what happens to it.</summary>
+internal sealed class LetterComparer : IEqualityComparer<char>
+{
+	public bool Equals(char x, char y) => char.ToUpperInvariant(x) == char.ToUpperInvariant(y);
+	public int GetHashCode(char obj) => char.ToUpperInvariant(obj);
+}
+
+internal sealed class WordsByFirstLetter : KeyedCollection<char, string>
+{
+	public WordsByFirstLetter(int threshold) : base(new LetterComparer(), threshold)
+	{
+	}
+
+	public bool HasDictionary => Dictionary != null;
+
+	protected override char GetKeyForItem(string item) => item[0];
+}
+
 internal sealed class LoggingCollection : Collection<string>
 {
 	protected override void InsertItem(int index, string item)
@@ -1844,6 +1861,48 @@ internal static class Program
 		Show("logged", logging);
 		logging.Clear();
 		Show("logged count", logging.Count);
+
+		// items that are found by a key that is part of them, with and without the dictionary
+		foreach (int threshold in new[] { 0, 2, -1 })
+		{
+			WordsByFirstLetter words = new WordsByFirstLetter(threshold);
+			words.Add("apple");
+			words.Add("Banana");
+			words.Insert(0, "cherry");
+			Console.WriteLine("keyed, threshold " + threshold + ": has dictionary " + words.HasDictionary);
+			Show("keyed", words);
+			Show("keyed by key", words['B'] + " " + words['a'] + " " + words[0]);
+			Show("keyed contains", words.Contains('c') + " " + words.Contains('C') + " " + words.Contains('d') + " " + words.Contains("apple"));
+			Show("keyed try", words.TryGetValue('A', out string? found) + " " + found + " " + words.TryGetValue('x', out found) + " " + (found ?? "null"));
+			try
+			{
+				words.Add("avocado");
+			}
+			catch (ArgumentException)
+			{
+				Console.WriteLine("keyed duplicate: ArgumentException");
+			}
+			try
+			{
+				Console.WriteLine(words['x']);
+			}
+			catch (KeyNotFoundException)
+			{
+				Console.WriteLine("keyed missing: KeyNotFoundException");
+			}
+			words[1] = "date";
+			words[0] = "Cocoa";
+			Show("keyed set", words);
+			Show("keyed after set", words.Contains('a') + " " + words['d'] + " " + words['c']);
+			Show("keyed remove", words.Remove('b') + " " + words.Remove('b') + " " + words.Remove("date") + " " + words.Count);
+			words.Add("elder");
+			words.RemoveAt(0);
+			Show("keyed removed", words);
+			Show("keyed comparer", words.Comparer.Equals('e', 'E'));
+			words.Clear();
+			words.Add("again");
+			Show("keyed cleared", words.Count + " " + words['A']);
+		}
 	}
 
 	private static void LinqBasics()
