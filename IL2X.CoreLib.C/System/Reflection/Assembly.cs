@@ -11,14 +11,16 @@ namespace System.Reflection
 	/// loaded, listed or inspected. What is left of an assembly is its name and its manifest resources:
 	/// - <see cref="Location"/> is empty, like for an assembly that was loaded from memory in .NET.
 	/// - <see cref="Load(string)"/> finds an assembly of the program by its name; nothing can be loaded that the
-	///   program was not compiled from. There is no way to read the attributes of an assembly.
+	///   program was not compiled from.
+	/// - The attributes of an assembly are only kept for the assemblies the program was published with as
+	///   reflectable (--reflect): see <see cref="GetCustomAttributes(bool)"/>.
 	/// - <see cref="GetTypes"/> lists the types of an assembly, which keeps all of them in the program: see there.
 	/// - Manifest resources are only part of a program that reads resources. Small ones are part of the
 	///   executable; large ones are files the compiler writes into the directory "NAME.resources" next to the
 	///   executable (NAME is the name of the program), which has to be shipped with it. The limit is an option
 	///   of the emit target (C: CTargetDescription.MaxEmbeddedResourceSize, --embed-resources).
 	/// </summary>
-	public abstract class Assembly
+	public abstract class Assembly : ICustomAttributeProvider
 	{
 		internal Assembly() { }
 
@@ -70,6 +72,41 @@ namespace System.Reflection
 		/// </summary>
 		[RuntimeIntrinsic(RuntimeIntrinsics.AssemblyGetTypes)]
 		public abstract Type[] GetTypes();
+
+		/// <summary>
+		/// The attributes of the assembly, created anew with every call.
+		///
+		/// Deviations from .NET: custom attributes are not part of a compiled program. The attributes of an
+		/// assembly are kept when the program was published with the assembly as reflectable (--reflect);
+		/// for every other assembly this throws NotSupportedException. Left out are the attributes of the
+		/// namespaces compilers use for themselves (System.Runtime.CompilerServices, System.Diagnostics, ...)
+		/// and attributes of types the program cannot contain.
+		/// </summary>
+		public abstract object[] GetCustomAttributes(bool inherit);
+
+		/// <summary>The attributes of the given type or of a type derived from it. Deviation from .NET: the array is an object[] for every attribute type.</summary>
+		public virtual object[] GetCustomAttributes(Type attributeType, bool inherit)
+		{
+			if (attributeType == null) throw new ArgumentNullException("attributeType");
+
+			object[] all = GetCustomAttributes(inherit);
+			int count = 0;
+			for (int i = 0; i != all.Length; ++i)
+			{
+				if (attributeType.IsInstanceOfType(all[i])) ++count;
+			}
+			if (count == all.Length) return all;
+
+			var result = new object[count];
+			count = 0;
+			for (int i = 0; i != all.Length; ++i)
+			{
+				if (attributeType.IsInstanceOfType(all[i])) result[count++] = all[i];
+			}
+			return result;
+		}
+
+		public virtual bool IsDefined(Type attributeType, bool inherit) => GetCustomAttributes(attributeType, inherit).Length != 0;
 
 		/// <summary>The assembly of the method that calls this; known to the compiler, nothing is looked up at run time.</summary>
 		[RuntimeIntrinsic(RuntimeIntrinsics.AssemblyGetExecutingAssembly)]
@@ -166,6 +203,21 @@ namespace System.Reflection
 		public override AssemblyName GetName() => new AssemblyName(FullName);
 
 		public override Module ManifestModule => _module ??= new RuntimeModule(this, String.CreateFromUtf8(AssemblyNative.ModuleName(_index)));
+
+		public override object[] GetCustomAttributes(bool inherit)
+		{
+			string name = String.CreateFromUtf8(AssemblyNative.Name(_index));
+			object[]? attributes = ReflectableAttributes(name);
+			if (attributes == null)
+			{
+				throw new NotSupportedException("The attributes of assembly '" + name + "' are not part of the program. They are kept for an assembly the program is published with as reflectable (--reflect " + name + ").");
+			}
+			return attributes;
+		}
+
+		/// <summary>Replaced by the compiler with the code it generates for the reflectable assemblies of the program.</summary>
+		[RuntimeIntrinsic(RuntimeIntrinsics.ReflectableAssemblyAttributes)]
+		private static extern object[]? ReflectableAttributes(string name);
 
 		/// <summary>
 		/// Reached when the assembly is not known where GetTypes is called: a program that contains this method

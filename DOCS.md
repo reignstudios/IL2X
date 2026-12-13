@@ -146,6 +146,10 @@ A name is the simple name of an assembly (its file name without the extension) o
 | A type | A runtime description of the type. | About 0.3 KB |
 | A named type, or a type of a named assembly, in a program that calls `Activator.CreateInstance` with a type it only knows at run time | Every constructor of the type, public or not, and the code that picks the one the arguments match (`Activator.CreateInstance(type)`, `(type, args)`, `(type, nonPublic)`). | The constructors and everything they reach. The type counts as created, so its implementations of the virtual and interface methods the program calls are kept as well. |
 
+| A named assembly, in a program that asks an assembly for attributes the compiler cannot rule out | The attributes of the assembly (`assembly.GetCustomAttribute<T>()`, `GetCustomAttributes`, `IsDefined`), created by generated code with every question. Attributes of the namespaces compilers use for themselves (`System.Runtime.CompilerServices`, `System.Diagnostics`, ...) and of types the program cannot contain are left out. | The attribute types with their constructors, and a runtime description of every type an attribute names with `typeof` |
+
+Asking any other assembly for its attributes throws `NotSupportedException`, unless no attribute of the type that is asked for is applied anywhere in the program: that question is answered with "none" when the program is compiled, as before.
+
 `Activator.CreateInstance` with a type that is neither named at the call (`typeof(X)`) nor reflectable throws `NotSupportedException`.
 
 Listed types are the ones `Assembly.GetTypes()` returns, in metadata order, nested types included. Generic type definitions (`List<>`) are not listed. Methods, properties and instance constructors of a listed type are not kept by the listing; only its static constructor can be found and run.

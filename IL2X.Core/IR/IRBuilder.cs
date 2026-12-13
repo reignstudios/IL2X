@@ -1527,6 +1527,8 @@ public sealed partial class IRBuilder
 						if (argument is IRLoadToken { TokenType: { } attributeToken }) attributeType = attributeToken;
 					}
 				}
+				// a question with a body is answered at run time when it cannot be answered here (the attributes of reflectable assemblies)
+				if (target.HasILBody && (attributeType == null || types.CustomAttributes.WhyNotEmpty(attributeType) != null)) break;
 				if (attributeType == null)
 				{
 					throw new CompilationException("Custom attributes are not part of a compiled program; a question about them is only supported with an attribute type that is known when the program is compiled (typeof(X))");
@@ -1541,6 +1543,9 @@ public sealed partial class IRBuilder
 				else Push(new IRConstNull(answer));
 				return;
 			}
+			case RuntimeIntrinsics.ReflectableAssemblyAttributes:
+				Push(new IRCall(types.MethodDescriptions.GetAssemblyAttributes(), arguments, IRCallKind.Direct));
+				return;
 			case RuntimeIntrinsics.EnumGetValues:
 			{
 				// typeof(E): the array of E is made by the generic method. Any other type: the method has a body that throws.

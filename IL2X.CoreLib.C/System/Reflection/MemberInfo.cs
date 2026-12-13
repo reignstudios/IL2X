@@ -9,9 +9,10 @@ namespace System.Reflection
 	/// constructors and other methods; PropertyInfo and ConstructorInfo only exist so that code that names
 	/// them compiles, and looking one up finds nothing.
 	///
-	/// Custom attributes are not part of a compiled program either, with one exception: the attributes of a
+	/// Custom attributes are not part of a compiled program either, with two exceptions: the attributes of a
 	/// described method and of its parameters (<see cref="GetCustomAttributes(bool)"/> of the method,
-	/// <see cref="ParameterInfo.GetCustomAttributes(bool)"/>). Every other question about attributes compiles in
+	/// <see cref="ParameterInfo.GetCustomAttributes(bool)"/>), and the attributes of an assembly the program
+	/// was published with as reflectable (<see cref="Assembly.GetCustomAttributes(bool)"/>). Every other question about attributes compiles in
 	/// one case: the attribute type is known where the question is asked (typeof(A) or a type argument), and
 	/// no attribute of that type or of a type derived from it is applied to anything in any assembly of the
 	/// program. The answer is empty then, like it is in .NET. Everything else is reported when the program is

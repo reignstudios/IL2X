@@ -89,8 +89,16 @@ namespace IL2X
 		/// A question about custom attributes of a type the compiler knows (typeof(A) or a type argument).
 		/// Custom attributes are not part of a compiled program; the call compiles when the compiler can show
 		/// that no attribute of that type exists anywhere in the program, and then gives the empty answer.
+		/// Optional where the question is about an assembly: the body answers it at run time then.
 		/// </summary>
 		public const string CustomAttributesOfType = "CustomAttributes.OfType";
+
+		/// <summary>
+		/// <c>object[]? (string name)</c>: the attributes of the assembly with that simple name when the program
+		/// was published with it as reflectable (--reflect), created by code the compiler generates; null for
+		/// every other name.
+		/// </summary>
+		public const string ReflectableAssemblyAttributes = "Reflectable.AssemblyAttributes";
 
 		/// <summary>Enum.GetValues(typeof(E)): the array is made by Enum.GetValues&lt;E&gt;().</summary>
 		public const string EnumGetValues = "Enum.GetValues";

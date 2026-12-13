@@ -26,3 +26,15 @@ no constructor without parameters: MissingMethodException
 with its parameter: Reflectable.Plugin.Picky
 typeof, private constructor: hidden
 typeof, public only: MissingMethodException
+-- the attributes of the assembly
+FriendlyGreeter: priority 2, note the default, a greeter True
+  friendly says: Hi, Ada!
+FormalGreeter: priority 0, note none, a greeter True
+  formal says: Good day, Ada.
+made by the plug-in team 2024-2026
+by type object: the plug-in team
+one of several: AmbiguousMatchException
+a new object with every question: True
+defined: True True False
+never applied: True
+counted: 2 3 1 1

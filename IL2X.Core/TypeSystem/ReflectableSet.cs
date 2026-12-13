@@ -15,6 +15,8 @@ namespace IL2X.Core.TypeSystem;
 ///
 /// In a program that creates objects of types it only knows at run time (Activator.CreateInstance), every
 /// reflectable type keeps all its constructors (<see cref="ActivationStubGenerator.GetFactoryOfAllConstructors"/>).
+/// In a program that asks assemblies for their attributes, every reflectable assembly keeps its own
+/// (<see cref="MethodDescriptionGenerator.GetAssemblyAttributes"/>).
 /// </summary>
 internal sealed class ReflectableSet
 {

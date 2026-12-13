@@ -12,6 +12,38 @@ internal static class Program
 		Assembly plugin = Assembly.Load("Reflectable.Plugin");
 		Types(plugin);
 		Activation(plugin);
+		Attributes(plugin);
+	}
+
+	private static void Attributes(Assembly plugin)
+	{
+		Console.WriteLine("-- the attributes of the assembly");
+		foreach (GreeterAttribute greeter in plugin.GetCustomAttributes<GreeterAttribute>())
+		{
+			Console.WriteLine(greeter.Type.Name + ": priority " + greeter.Priority + ", note " + (greeter.Note ?? "none") + ", a greeter " + typeof(IGreeter).IsAssignableFrom(greeter.Type));
+			Console.WriteLine("  " + Try(() => Greet(Activator.CreateInstance(greeter.Type, true))));
+		}
+
+		MadeByAttribute madeBy = plugin.GetCustomAttribute<MadeByAttribute>()!;
+		Console.WriteLine("made by " + madeBy.Name + " " + madeBy.Years[0] + "-" + madeBy.Years[madeBy.Years.Length - 1]);
+		Console.WriteLine("by type object: " + ((MadeByAttribute)plugin.GetCustomAttribute(typeof(MadeByAttribute))!).Name);
+		Console.WriteLine("one of several: " + Try(() => plugin.GetCustomAttribute<GreeterAttribute>()!.Type.Name));
+		Console.WriteLine("a new object with every question: " + !ReferenceEquals(madeBy, plugin.GetCustomAttribute<MadeByAttribute>()));
+		Console.WriteLine("defined: " + plugin.IsDefined(typeof(GreeterAttribute)) + " " + plugin.IsDefined(typeof(MadeByAttribute), false) + " " + plugin.IsDefined(typeof(ObsoleteAttribute)));
+		Console.WriteLine("never applied: " + (plugin.GetCustomAttribute<NeverAppliedAttribute>() == null));
+
+		int greeters = 0, ofContracts = 0;
+		foreach (Attribute attribute in plugin.GetCustomAttributes(typeof(GreeterAttribute))) ++greeters;
+		foreach (object attribute in plugin.GetCustomAttributes(false))
+		{
+			if (attribute.GetType().Namespace == "Reflectable.Contracts") ++ofContracts;
+		}
+		ICustomAttributeProvider provider = plugin;
+		Console.WriteLine("counted: " + greeters + " " + ofContracts + " " + plugin.GetCustomAttributes(typeof(MadeByAttribute), false).Length + " " + provider.GetCustomAttributes(typeof(Attribute), true).Length.CompareTo(2));
+	}
+
+	private sealed class NeverAppliedAttribute : Attribute
+	{
 	}
 
 	private static void Activation(Assembly plugin)

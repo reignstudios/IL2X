@@ -14,6 +14,9 @@ namespace IL2X.Core.TypeSystem;
 /// The methods are generated as IL like the code of <see cref="ActivationStubGenerator"/>, so every emitter
 /// gets them without knowing about them. Names, types and flags of the parameters are data emitters write.
 ///
+/// The attributes of the assemblies a program was published with as reflectable are created the same way
+/// (<see cref="GetAssemblyAttributes"/>).
+///
 /// Deviations from .NET (also documented with System.Reflection.MethodInfo of IL2X.CoreLib.C): methods of
 /// generic types, generic methods and methods with by-ref, pointer or ref struct parameters are not
 /// described; attributes of the namespaces the compilers use for themselves are left out, as are attributes
@@ -46,6 +49,7 @@ internal sealed class MethodDescriptionGenerator
 	private readonly Dictionary<ResolvedType, TypeDefinition> holders = [];
 	private readonly Dictionary<ResolvedMethod, MethodDefinition> invokers = [];
 	private readonly Dictionary<ResolvedMethod, MethodDefinition?> details = [];
+	private MethodDefinition? assemblyAttributes;
 	private uint nextRowId = FirstSyntheticRowId;
 
 	public MethodDescriptionGenerator(TypeSystemContext types)
@@ -290,6 +294,72 @@ internal sealed class MethodDescriptionGenerator
 		il.Emit(OpCodes.Ret);
 		SyntheticCode.Finish(describer);
 		return describer;
+	}
+
+	// ---- attributes of assemblies ----
+
+	/// <summary>
+	/// The method 'static object[] Get(string name)': the attributes of the assembly with that simple name when
+	/// the program was published with it as reflectable (see <see cref="ReflectableSet"/>), null for every
+	/// other name. The attributes are created with every call, like .NET does.
+	/// </summary>
+	public ResolvedMethod GetAssemblyAttributes()
+	{
+		assemblyAttributes ??= CreateAssemblyAttributes();
+		return types.ResolveMethod(assemblyAttributes, GenericContext.Empty);
+	}
+
+	private MethodDefinition CreateAssemblyAttributes()
+	{
+		var coreLib = types.CoreLibModule;
+		var objectType = coreLib.TypeSystem.Object;
+		var objectArray = new ArrayType(objectType);
+		var equals = coreLib.GetType("System", "String")?.Methods.FirstOrDefault(method => method.Name == "op_Equality")
+			?? throw new CompilationException("IL2X.CoreLib.C does not define System.String.op_Equality");
+
+		var holder = new TypeDefinition("IL2X.Reflection", "AssemblyAttributes",
+			TypeAttributes.Abstract | TypeAttributes.Sealed | TypeAttributes.BeforeFieldInit, types.Object.Definition!);
+		var lookup = SyntheticCode.CreateStaticMethod("Get", objectArray, ref nextRowId);
+		var name = new ParameterDefinition("name", ParameterAttributes.None, coreLib.TypeSystem.String);
+		lookup.Parameters.Add(name);
+		holder.Methods.Add(lookup);
+		var il = lookup.Body.GetILProcessor();
+
+		int index = 0;
+		foreach (var assembly in types.Reflectable.Assemblies)
+		{
+			var attributes = Attributes(assembly) ?? [];
+			var creator = SyntheticCode.CreateStaticMethod("Of_" + index.ToString(System.Globalization.CultureInfo.InvariantCulture), objectArray, ref nextRowId);
+			holder.Methods.Add(creator);
+			++index;
+
+			var body = creator.Body.GetILProcessor();
+			body.Emit(OpCodes.Ldc_I4, attributes.Count);
+			body.Emit(OpCodes.Newarr, objectType);
+			for (int i = 0; i != attributes.Count; ++i)
+			{
+				body.Emit(OpCodes.Dup);
+				body.Emit(OpCodes.Ldc_I4, i);
+				EmitAttribute(body, attributes[i]);
+				body.Emit(OpCodes.Stelem_Ref);
+			}
+			body.Emit(OpCodes.Ret);
+			SyntheticCode.Finish(creator);
+
+			var next = il.Create(OpCodes.Nop);
+			il.Emit(OpCodes.Ldarg, name);
+			il.Emit(OpCodes.Ldstr, assembly.Name.Name);
+			il.Emit(OpCodes.Call, equals);
+			il.Emit(OpCodes.Brfalse, next);
+			il.Emit(OpCodes.Call, creator);
+			il.Emit(OpCodes.Ret);
+			il.Append(next);
+		}
+
+		il.Emit(OpCodes.Ldnull);
+		il.Emit(OpCodes.Ret);
+		SyntheticCode.Finish(lookup);
+		return lookup;
 	}
 
 	/// <summary>The attributes that can be created by generated code; null when there are none.</summary>
