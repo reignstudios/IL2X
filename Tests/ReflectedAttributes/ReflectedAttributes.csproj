@@ -1,0 +1,8 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- The program is published with the types whose attributes it asks for at run time as reflectable. -->
+  <PropertyGroup>
+    <IL2XReflect>Model.Document;Model.Report;Model.Summary;Model.Pair;Model.Options;Model.Plain</IL2XReflect>
+  </PropertyGroup>
+
+</Project>

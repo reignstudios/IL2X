@@ -55,5 +55,19 @@ namespace IL2X.Runtime
 		/// <summary>The method that writes the property: an index of the table of <see cref="MethodNative"/>, or -1.</summary>
 		[NativeExtern(NativeTarget.C, "il2x_member_property_setter", Header = "il2x_member.h")]
 		internal static extern int PropertySetter(int row, int property);
+
+		internal const int AttributesOfType = 0;
+		internal const int AttributesOfField = 1;
+		internal const int AttributesOfProperty = 2;
+		internal const int AttributesInherited = 3;
+
+		/// <summary>
+		/// The generated function that creates the custom attributes of the type, of one of its fields (by its
+		/// index in the field table) or properties, or the attributes of the type that derived types inherit;
+		/// it returns null for what has none. Null when nothing of the type has attributes. Only a program
+		/// that calls this keeps the attributes of its reflectable types (the compiler looks for calls of this method).
+		/// </summary>
+		[NativeExtern(NativeTarget.C, "il2x_member_attributes", Header = "il2x_member.h")]
+		internal static extern delegate*<int, int, object?[]?> Attributes(int row);
 	}
 }

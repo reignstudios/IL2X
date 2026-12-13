@@ -27,7 +27,8 @@ typedef struct il2x_members
 	il2x_i32 firstMethod;                  /* the methods and constructors the type declares: rows of il2x_methods */
 	il2x_u32 methodCount;                  /* 0 in a program that does not ask types for their methods */
 	il2x_u32 propertyCount;                /* the properties the type declares; 0 in a program that does not ask types for their properties */
-	const il2x_property* properties;
+	const il2x_property* properties;       /* every property in the order of the metadata; one without described accessors has -1 for both */
+	il2x_fnptr attributes;                 /* 'object[] (int kind, int index)': creates custom attributes; 0 when there are none or the program does not ask */
 } il2x_members;
 
 /* Emitted with the program. */
@@ -55,5 +56,13 @@ il2x_i32 il2x_member_property_count(il2x_i32 row);
 const char* il2x_member_property_name(il2x_i32 row, il2x_i32 property);         /* 0 when names are stripped */
 il2x_i32 il2x_member_property_getter(il2x_i32 row, il2x_i32 property);          /* -1 without one */
 il2x_i32 il2x_member_property_setter(il2x_i32 row, il2x_i32 property);          /* -1 without one */
+
+/*
+ * The generated function that creates the custom attributes of the type (kind 0, index 0), of a field
+ * (kind 1, its index in the field table), of a property (kind 2, its index above) or the attributes of the
+ * type that derived types inherit (kind 3); it returns null for what has none. 0 when nothing of the type
+ * has attributes. A program has these when it calls il2x_member_attributes, which the compiler looks for.
+ */
+il2x_fnptr il2x_member_attributes(il2x_i32 row);
 
 #endif

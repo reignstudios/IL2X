@@ -166,6 +166,12 @@ namespace System.Reflection
 			return value is Enum ? Convert.ChangeType(value, Enum.GetUnderlyingType(value.GetType())) : value;
 		}
 
+		public override object[] GetCustomAttributes(bool inherit)
+		{
+			if (!MemberNative.AnyReflectable()) return base.GetCustomAttributes(inherit);
+			return RuntimeAttributes.Of(_declaringType, MemberNative.AttributesOfField, _index);
+		}
+
 		private void CheckTarget(object? obj)
 		{
 			if (obj == null) throw new TargetException("Non-static field requires a target.");

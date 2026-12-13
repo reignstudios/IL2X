@@ -218,6 +218,16 @@ namespace System
 			throw new NotSupportedException("Type.GetType is only supported with a name that is a constant where it is called: '" + typeName + "'");
 		}
 
+		/// <summary>
+		/// The attributes of the type, with inherit also those its base classes pass on. See <see cref="MemberInfo"/>
+		/// for which types have them: the ones the program was published with as reflectable.
+		/// </summary>
+		public override object[] GetCustomAttributes(bool inherit)
+		{
+			if (!MemberNative.AnyReflectable()) return base.GetCustomAttributes(inherit);
+			return RuntimeAttributes.OfType(this, inherit);
+		}
+
 		// ---- properties ----
 
 		/// <summary>The public properties of the type and of its base classes; see <see cref="GetProperties(BindingFlags)"/>.</summary>
@@ -309,6 +319,7 @@ namespace System
 					// what the accessors are is what the property is
 					int getter = MemberNative.PropertyGetter(row, i);
 					int setter = MemberNative.PropertySetter(row, i);
+					if (getter < 0 && setter < 0) continue;
 					uint first = MethodNative.Flags(getter >= 0 ? getter : setter);
 					uint second = getter >= 0 && setter >= 0 ? MethodNative.Flags(setter) : first;
 

@@ -72,6 +72,8 @@ public sealed class CEmitter : IEmitter
 					fieldGetter.NeedsManagedEntryStub = true;
 				if (type.FieldSetter is { } fieldSetter && state.UsesResumableAbi(fieldSetter))
 					fieldSetter.NeedsManagedEntryStub = true;
+				if (type.AttributeFactory is { } attributeFactory && state.UsesResumableAbi(attributeFactory))
+					attributeFactory.NeedsManagedEntryStub = true;
 				foreach (var member in type.MemberMethods)
 				{
 					if (member.DescriptionInvoker is { } invoker && state.UsesResumableAbi(invoker))
@@ -565,8 +567,6 @@ public sealed class CEmitter : IEmitter
 				{
 					int getter = property.GetMethod != null && memberMethodRow.TryGetValue(type.GetMethod(property.GetMethod), out int getterRow) ? getterRow : -1;
 					int setter = property.SetMethod != null && memberMethodRow.TryGetValue(type.GetMethod(property.SetMethod), out int setterRow) ? setterRow : -1;
-					if (getter < 0 && setter < 0) continue;
-
 					if (propertyCount != 0) properties.Append(",\n");
 					properties.Append("\t{ ").Append(target.StripTypeNames ? "0" : CEmitState.StringLiteral(property.Name)).Append(", ")
 						.Append(getter.ToString(invariant)).Append(", ").Append(setter.ToString(invariant)).Append(" }");
@@ -582,13 +582,14 @@ public sealed class CEmitter : IEmitter
 
 			rows.Append("\t{ &").Append(names.TypeInfo(type)).Append(", ").Append(GeneratedFunction(type.FieldGetter)).Append(", ")
 				.Append(GeneratedFunction(type.FieldSetter)).Append(", ").Append(methods.First.ToString(invariant)).Append(", ")
-				.Append(methods.Count.ToString(invariant)).Append(", ").Append(propertyCount.ToString(invariant)).Append(", ").Append(propertyTable).Append(" }");
+				.Append(methods.Count.ToString(invariant)).Append(", ").Append(propertyCount.ToString(invariant)).Append(", ").Append(propertyTable).Append(", ")
+				.Append(state.ReflectsAttributes ? GeneratedFunction(type.AttributeFactory) : "0").Append(" }");
 			++count;
 		}
 		names.Uses = null;
 
 		// C has no arrays without elements
-		if (count == 0) rows.Append("\t{ 0, 0, 0, 0, 0, 0, 0 }");
+		if (count == 0) rows.Append("\t{ 0, 0, 0, 0, 0, 0, 0, 0 }");
 
 		var output = new StringBuilder();
 		output.Append(tables);

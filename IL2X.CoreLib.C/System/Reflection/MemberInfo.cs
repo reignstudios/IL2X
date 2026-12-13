@@ -9,10 +9,16 @@ namespace System.Reflection
 	/// reflectable (<see cref="MethodBase"/>, <see cref="PropertyInfo"/>) are described. IL2X keeps no
 	/// metadata about the methods and properties of other types: looking one up finds nothing.
 	///
-	/// Custom attributes are not part of a compiled program either, with two exceptions: the attributes of a
+	/// Custom attributes are not part of a compiled program either, with these exceptions: the attributes of a
 	/// described method and of its parameters (<see cref="GetCustomAttributes(bool)"/> of the method,
-	/// <see cref="ParameterInfo.GetCustomAttributes(bool)"/>), and the attributes of an assembly the program
-	/// was published with as reflectable (<see cref="Assembly.GetCustomAttributes(bool)"/>). Every other question about attributes compiles in
+	/// <see cref="ParameterInfo.GetCustomAttributes(bool)"/>), the attributes of an assembly the program
+	/// was published with as reflectable (<see cref="Assembly.GetCustomAttributes(bool)"/>), and the
+	/// attributes of the types it was published with as reflectable and of their fields and properties. In a
+	/// program that was published with anything as reflectable, a type that is not reflectable and its
+	/// members answer that they have no attributes, whatever they have in .NET. Attributes of the namespaces
+	/// compilers use for themselves (System.Runtime.CompilerServices, System.Diagnostics) are never there, and
+	/// with inherit a type has the attributes of its base classes, but an overriding method or property does
+	/// not have those of what it overrides. Every other question about attributes compiles in
 	/// one case: the attribute type is known where the question is asked (typeof(A) or a type argument), and
 	/// no attribute of that type or of a type derived from it is applied to anything in any assembly of the
 	/// program. The answer is empty then, like it is in .NET. Everything else is reported when the program is
@@ -74,20 +80,87 @@ namespace System.Reflection
 		public override int GetHashCode() => base.GetHashCode();
 
 		/// <summary>
-		/// All attributes of the member. Only a described method (<see cref="MethodBase"/>) has them; for every
-		/// other member this throws NotSupportedException.
+		/// All attributes of the member; see the class for which members have them. In a program that was not
+		/// published with anything as reflectable, only a described method (<see cref="MethodBase"/>) answers;
+		/// for every other member this throws NotSupportedException.
 		/// </summary>
 		public virtual object[] GetCustomAttributes(bool inherit)
 		{
 			throw new NotSupportedException("Custom attributes are not part of a compiled program; only the methods of delegates have theirs.");
 		}
 
-		/// <summary>The attributes of the given type; see the class for what is supported. The array is of the attribute type.</summary>
-		[RuntimeIntrinsic(RuntimeIntrinsics.CustomAttributesOfType)]
-		public extern object[] GetCustomAttributes(Type attributeType, bool inherit);
+		/// <summary>
+		/// The attributes of the given type; see the class for what is supported. Deviation from .NET: where the
+		/// question is answered at run time the array is an Attribute[] for every attribute type.
+		/// </summary>
+		[RuntimeIntrinsic(RuntimeIntrinsics.CustomAttributesOfMember)]
+		public object[] GetCustomAttributes(Type attributeType, bool inherit)
+		{
+			if (attributeType == null) throw new ArgumentNullException("attributeType");
+			return Attribute.Matching(GetCustomAttributes(inherit), attributeType);
+		}
 
-		[RuntimeIntrinsic(RuntimeIntrinsics.CustomAttributesOfType)]
-		public extern bool IsDefined(Type attributeType, bool inherit);
+		[RuntimeIntrinsic(RuntimeIntrinsics.CustomAttributesOfMember)]
+		public bool IsDefined(Type attributeType, bool inherit)
+		{
+			if (attributeType == null) throw new ArgumentNullException("attributeType");
+			return Attribute.Matching(GetCustomAttributes(inherit), attributeType).Length != 0;
+		}
+	}
+
+	/// <summary>
+	/// The custom attributes of the types a program was published with as reflectable, and of their fields and
+	/// properties: created by code the compiler generates for each of those types.
+	/// </summary>
+	internal static unsafe class RuntimeAttributes
+	{
+		/// <summary>The attributes of a type (kind 0), of a field or of a property of it (see IL2X.Runtime.MemberNative.Attributes); none for a type that is not reflectable.</summary>
+		internal static object[] Of(Type type, int kind, int index)
+		{
+			int row = type.MemberRow;
+			if (row >= 0)
+			{
+				delegate*<int, int, object?[]?> create = IL2X.Runtime.MemberNative.Attributes(row);
+				if (create != null)
+				{
+					object?[]? attributes = create(kind, index);
+					if (attributes != null) return (object[])attributes;
+				}
+			}
+			return new object[0];
+		}
+
+		/// <summary>The attributes of a type, with those its base classes pass on when asked for.</summary>
+		internal static object[] OfType(Type type, bool inherit)
+		{
+			object[] own = Of(type, IL2X.Runtime.MemberNative.AttributesOfType, 0);
+			if (!inherit) return own;
+
+			System.Collections.Generic.List<object>? all = null;
+			for (Type? ancestor = type.BaseType; ancestor is not null; ancestor = ancestor.BaseType)
+			{
+				object[] inherited = Of(ancestor, IL2X.Runtime.MemberNative.AttributesInherited, 0);
+				for (int i = 0; i != inherited.Length; ++i)
+				{
+					// an attribute of a type a more derived class has itself is not inherited again
+					Type kind = inherited[i].GetType();
+					bool present = false;
+					if (all != null)
+					{
+						for (int k = 0; k != all.Count && !present; ++k) present = ReferenceEquals(all[k].GetType(), kind);
+					}
+					else
+					{
+						for (int k = 0; k != own.Length && !present; ++k) present = ReferenceEquals(own[k].GetType(), kind);
+					}
+					if (present) continue;
+
+					all ??= new System.Collections.Generic.List<object>(own);
+					all.Add(inherited[i]);
+				}
+			}
+			return all != null ? all.ToArray() : own;
+		}
 	}
 
 	/// <summary>
@@ -264,6 +337,8 @@ namespace System.Reflection
 			arguments[count] = value;
 			setter.Invoke(obj, arguments);
 		}
+
+		public override object[] GetCustomAttributes(bool inherit) => RuntimeAttributes.Of(_declaringType, IL2X.Runtime.MemberNative.AttributesOfProperty, _index);
 
 		public override bool Equals(object? obj) => obj is RuntimePropertyInfo other && ReferenceEquals(other._declaringType, _declaringType) && other._index == _index;
 		public override int GetHashCode() => _declaringType.GetHashCode() * 31 + _index;

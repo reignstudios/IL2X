@@ -49,6 +49,7 @@ public sealed class ProgramAnalyzer
 	private readonly List<ResolvedType> reflectedTypes = [];
 	private bool reflectsMembers;
 	private bool reflectsMethods;
+	private bool reflectsAttributes;
 
 	// the program lists the fields of types: the types of the fields of every described type are described too
 	private bool listsFields;
@@ -134,6 +135,7 @@ public sealed class ProgramAnalyzer
 			type.FieldGetter = null;
 			type.FieldSetter = null;
 			type.MemberMethods = [];
+			type.AttributeFactory = null;
 			type.HasDerivedTypes = false;
 			foreach (var method in type.InstantiatedMethods)
 			{
@@ -417,6 +419,13 @@ public sealed class ProgramAnalyzer
 			reflectsMethods = true;
 			for (int i = 0; i < reflectedTypes.Count; ++i) MarkMemberMethods(reflectedTypes[i]);
 		}
+
+		// ... and for their attributes
+		if (!reflectsAttributes && method == types.MemberAttributesLookup)
+		{
+			reflectsAttributes = true;
+			for (int i = 0; i < reflectedTypes.Count; ++i) MarkMemberAttributes(reflectedTypes[i]);
+		}
 	}
 
 	/// <summary>
@@ -510,6 +519,23 @@ public sealed class ProgramAnalyzer
 		if (type.FieldGetter != null) MarkMethod(type.FieldGetter);
 		if (type.FieldSetter != null) MarkMethod(type.FieldSetter);
 		if (reflectsMethods) MarkMemberMethods(type);
+		if (reflectsAttributes) MarkMemberAttributes(type);
+	}
+
+	/// <summary>Makes the code that creates the attributes of a reflectable type and of its fields and properties part of the program.</summary>
+	private void MarkMemberAttributes(ResolvedType type)
+	{
+		if (type.AttributeFactory != null) return;
+		try
+		{
+			type.AttributeFactory = types.MethodDescriptions.GetMemberAttributes(type);
+		}
+		catch (CompilationException)
+		{
+			// asking the type for attributes finds none
+			return;
+		}
+		if (type.AttributeFactory != null) MarkMethod(type.AttributeFactory);
 	}
 
 	/// <summary>

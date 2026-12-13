@@ -94,6 +94,13 @@ namespace IL2X
 		public const string CustomAttributesOfType = "CustomAttributes.OfType";
 
 		/// <summary>
+		/// Like <see cref="CustomAttributesOfType"/>, for questions about a type or one of its members. The
+		/// body answers at run time what the compiler cannot answer, but only in a program that was published
+		/// with something as reflectable (--reflect); every other program is compiled as if there were no body.
+		/// </summary>
+		public const string CustomAttributesOfMember = "CustomAttributes.OfMember";
+
+		/// <summary>
 		/// <c>object[]? (string name)</c>: the attributes of the assembly with that simple name when the program
 		/// was published with it as reflectable (--reflect), created by code the compiler generates; null for
 		/// every other name.

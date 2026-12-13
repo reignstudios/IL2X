@@ -53,6 +53,7 @@ internal sealed class MethodDescriptionGenerator
 	private readonly Dictionary<ResolvedType, TypeDefinition> holders = [];
 	private readonly Dictionary<ResolvedMethod, MethodDefinition> invokers = [];
 	private readonly Dictionary<ResolvedMethod, MethodDefinition> memberInvokers = [];
+	private readonly Dictionary<ResolvedType, MethodDefinition?> memberAttributes = [];
 	private readonly Dictionary<ResolvedMethod, MethodDefinition?> details = [];
 	private MethodDefinition? assemblyAttributes;
 	private uint nextRowId = FirstSyntheticRowId;
@@ -472,6 +473,157 @@ internal sealed class MethodDescriptionGenerator
 		il.Emit(OpCodes.Ret);
 		SyntheticCode.Finish(lookup);
 		return lookup;
+	}
+
+	// ---- attributes of reflectable types, their fields and their properties ----
+
+	/// <summary>What the first argument of the generated method of <see cref="GetMemberAttributes"/> asks for.</summary>
+	public const int AttributesOfType = 0, AttributesOfField = 1, AttributesOfProperty = 2, AttributesInherited = 3;
+
+	/// <summary>
+	/// The method 'static object[] Create(int kind, int index)' of a reflectable type: the attributes of the
+	/// type (kind 0), of a field (kind 1, by its index in the field table emitters write), of a property
+	/// (kind 2, by its index among the properties of the metadata) or the attributes of the type that derived
+	/// types inherit (kind 3); null for what has none. Null when nothing of the type has attributes. The
+	/// attributes are created with every call, like .NET does.
+	/// </summary>
+	public ResolvedMethod? GetMemberAttributes(ResolvedType type)
+	{
+		if (!memberAttributes.TryGetValue(type, out var factory))
+		{
+			factory = type.Definition != null && !types.IsMissingType(type) ? CreateMemberAttributes(type, type.Definition) : null;
+			memberAttributes.Add(type, factory);
+		}
+		return factory != null ? types.ResolveMethod(factory, GenericContext.Empty) : null;
+	}
+
+	private MethodDefinition? CreateMemberAttributes(ResolvedType type, TypeDefinition definition)
+	{
+		var system = types.CoreLibModule.TypeSystem;
+		var objectArray = new ArrayType(system.Object);
+		TypeDefinition? holder = null;
+		int creatorCount = 0;
+
+		// a method that creates the attributes of one thing; null when it has none
+		MethodDefinition? Creator(List<CustomAttribute>? attributes)
+		{
+			if (attributes == null || attributes.Count == 0) return null;
+			holder ??= new TypeDefinition("IL2X.Reflection", "Attributes_" + type.FullName.Replace('/', '+'),
+				TypeAttributes.Abstract | TypeAttributes.Sealed | TypeAttributes.BeforeFieldInit, types.Object.Definition!);
+
+			var creator = SyntheticCode.CreateStaticMethod("Of_" + (creatorCount++).ToString(System.Globalization.CultureInfo.InvariantCulture), objectArray, ref nextRowId);
+			holder.Methods.Add(creator);
+			var body = creator.Body.GetILProcessor();
+			body.Emit(OpCodes.Ldc_I4, attributes.Count);
+			body.Emit(OpCodes.Newarr, system.Object);
+			for (int i = 0; i != attributes.Count; ++i)
+			{
+				body.Emit(OpCodes.Dup);
+				body.Emit(OpCodes.Ldc_I4, i);
+				EmitAttribute(body, attributes[i]);
+				body.Emit(OpCodes.Stelem_Ref);
+			}
+			body.Emit(OpCodes.Ret);
+			SyntheticCode.Finish(creator);
+			return creator;
+		}
+
+		var ofType = Attributes(definition);
+		var inherited = ofType?.Where(IsInherited).ToList();
+		var typeCreator = Creator(ofType);
+		var inheritedCreator = inherited != null && inherited.Count == ofType!.Count ? typeCreator : Creator(inherited);
+
+		// the field table of an enum starts with the field of its value, which is not one of the fields of the type here
+		var fields = type.Fields;
+		int firstField = type.Kind == ResolvedTypeKind.Enum ? 1 : 0;
+		var fieldCreators = new MethodDefinition?[fields.Count + firstField];
+		for (int i = 0; i != fields.Count; ++i) fieldCreators[i + firstField] = Creator(Attributes(fields[i].Definition));
+
+		var propertyCreators = new MethodDefinition?[definition.Properties.Count];
+		for (int i = 0; i != propertyCreators.Length; ++i) propertyCreators[i] = Creator(Attributes(definition.Properties[i]));
+
+		if (holder == null) return null;
+
+		var factory = SyntheticCode.CreateStaticMethod("Create", objectArray, ref nextRowId);
+		var kind = new ParameterDefinition("kind", ParameterAttributes.None, system.Int32);
+		var index = new ParameterDefinition("index", ParameterAttributes.None, system.Int32);
+		factory.Parameters.Add(kind);
+		factory.Parameters.Add(index);
+		holder.Methods.Add(factory);
+
+		var il = factory.Body.GetILProcessor();
+		var none = il.Create(OpCodes.Nop);
+		var kinds = new Instruction[4];
+		kinds[AttributesOfType] = typeCreator != null ? il.Create(OpCodes.Nop) : none;
+		kinds[AttributesOfField] = fieldCreators.Any(creator => creator != null) ? il.Create(OpCodes.Nop) : none;
+		kinds[AttributesOfProperty] = propertyCreators.Any(creator => creator != null) ? il.Create(OpCodes.Nop) : none;
+		kinds[AttributesInherited] = inheritedCreator != null ? il.Create(OpCodes.Nop) : none;
+
+		il.Emit(OpCodes.Ldarg, kind);
+		il.Emit(OpCodes.Switch, kinds);
+		il.Emit(OpCodes.Br, none);
+
+		void One(int which, MethodDefinition? creator)
+		{
+			if (creator == null) return;
+			il.Append(kinds[which]);
+			il.Emit(OpCodes.Call, creator);
+			il.Emit(OpCodes.Ret);
+		}
+
+		void Several(int which, MethodDefinition?[] creators)
+		{
+			if (kinds[which] == none) return;
+			var cases = new Instruction[creators.Length];
+			for (int i = 0; i != cases.Length; ++i) cases[i] = creators[i] != null ? il.Create(OpCodes.Nop) : none;
+
+			il.Append(kinds[which]);
+			il.Emit(OpCodes.Ldarg, index);
+			il.Emit(OpCodes.Switch, cases);
+			il.Emit(OpCodes.Br, none);
+			for (int i = 0; i != cases.Length; ++i)
+			{
+				if (creators[i] == null) continue;
+				il.Append(cases[i]);
+				il.Emit(OpCodes.Call, creators[i]!);
+				il.Emit(OpCodes.Ret);
+			}
+		}
+
+		One(AttributesOfType, typeCreator);
+		Several(AttributesOfField, fieldCreators);
+		Several(AttributesOfProperty, propertyCreators);
+		One(AttributesInherited, inheritedCreator);
+
+		il.Append(none);
+		il.Emit(OpCodes.Ldnull);
+		il.Emit(OpCodes.Ret);
+		SyntheticCode.Finish(factory);
+		return factory;
+	}
+
+	/// <summary>Whether derived classes have the attribute of their base class too: what the AttributeUsage of its type says, true without one.</summary>
+	private static bool IsInherited(CustomAttribute attribute)
+	{
+		try
+		{
+			for (var type = attribute.AttributeType.Resolve(); type != null; type = type.BaseType?.Resolve())
+			{
+				foreach (var usage in type.CustomAttributes)
+				{
+					if (usage.AttributeType.FullName != "System.AttributeUsageAttribute") continue;
+					foreach (var property in usage.Properties)
+					{
+						if (property.Name == "Inherited" && property.Argument.Value is bool inherited) return inherited;
+					}
+					return true;
+				}
+			}
+		}
+		catch (AssemblyResolutionException)
+		{
+		}
+		return true;
 	}
 
 	/// <summary>The attributes that can be created by generated code; null when there are none.</summary>

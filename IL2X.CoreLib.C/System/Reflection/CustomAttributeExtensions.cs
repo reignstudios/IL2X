@@ -9,35 +9,63 @@ namespace System.Reflection
 	/// </summary>
 	public static class CustomAttributeExtensions
 	{
-		[RuntimeIntrinsic(RuntimeIntrinsics.CustomAttributesOfType)]
-		public static extern Attribute? GetCustomAttribute(this MemberInfo element, Type attributeType);
+		// Questions about a type or a member have bodies as well: in a program that was published with something
+		// as reflectable they answer at run time what the compiler cannot answer (see MemberInfo).
 
-		[RuntimeIntrinsic(RuntimeIntrinsics.CustomAttributesOfType)]
-		public static extern Attribute? GetCustomAttribute(this MemberInfo element, Type attributeType, bool inherit);
+		[RuntimeIntrinsic(RuntimeIntrinsics.CustomAttributesOfMember)]
+		public static Attribute? GetCustomAttribute(this MemberInfo element, Type attributeType) => Attribute.GetCustomAttribute(element, attributeType, true);
 
-		[RuntimeIntrinsic(RuntimeIntrinsics.CustomAttributesOfType)]
-		public static extern T? GetCustomAttribute<T>(this MemberInfo element) where T : Attribute;
+		[RuntimeIntrinsic(RuntimeIntrinsics.CustomAttributesOfMember)]
+		public static Attribute? GetCustomAttribute(this MemberInfo element, Type attributeType, bool inherit) => Attribute.GetCustomAttribute(element, attributeType, inherit);
 
-		[RuntimeIntrinsic(RuntimeIntrinsics.CustomAttributesOfType)]
-		public static extern T? GetCustomAttribute<T>(this MemberInfo element, bool inherit) where T : Attribute;
+		[RuntimeIntrinsic(RuntimeIntrinsics.CustomAttributesOfMember)]
+		public static T? GetCustomAttribute<T>(this MemberInfo element) where T : Attribute => (T?)Attribute.GetCustomAttribute(element, typeof(T), true);
 
-		[RuntimeIntrinsic(RuntimeIntrinsics.CustomAttributesOfType)]
-		public static extern IEnumerable<Attribute> GetCustomAttributes(this MemberInfo element, Type attributeType);
+		[RuntimeIntrinsic(RuntimeIntrinsics.CustomAttributesOfMember)]
+		public static T? GetCustomAttribute<T>(this MemberInfo element, bool inherit) where T : Attribute => (T?)Attribute.GetCustomAttribute(element, typeof(T), inherit);
 
-		[RuntimeIntrinsic(RuntimeIntrinsics.CustomAttributesOfType)]
-		public static extern IEnumerable<Attribute> GetCustomAttributes(this MemberInfo element, Type attributeType, bool inherit);
+		[RuntimeIntrinsic(RuntimeIntrinsics.CustomAttributesOfMember)]
+		public static IEnumerable<Attribute> GetCustomAttributes(this MemberInfo element, Type attributeType) => Attribute.GetCustomAttributes(element, attributeType, true);
 
-		[RuntimeIntrinsic(RuntimeIntrinsics.CustomAttributesOfType)]
-		public static extern IEnumerable<T> GetCustomAttributes<T>(this MemberInfo element) where T : Attribute;
+		[RuntimeIntrinsic(RuntimeIntrinsics.CustomAttributesOfMember)]
+		public static IEnumerable<Attribute> GetCustomAttributes(this MemberInfo element, Type attributeType, bool inherit) => Attribute.GetCustomAttributes(element, attributeType, inherit);
 
-		[RuntimeIntrinsic(RuntimeIntrinsics.CustomAttributesOfType)]
-		public static extern IEnumerable<T> GetCustomAttributes<T>(this MemberInfo element, bool inherit) where T : Attribute;
+		[RuntimeIntrinsic(RuntimeIntrinsics.CustomAttributesOfMember)]
+		public static IEnumerable<T> GetCustomAttributes<T>(this MemberInfo element) where T : Attribute => OfType<T>(element, true);
 
-		[RuntimeIntrinsic(RuntimeIntrinsics.CustomAttributesOfType)]
-		public static extern bool IsDefined(this MemberInfo element, Type attributeType);
+		[RuntimeIntrinsic(RuntimeIntrinsics.CustomAttributesOfMember)]
+		public static IEnumerable<T> GetCustomAttributes<T>(this MemberInfo element, bool inherit) where T : Attribute => OfType<T>(element, inherit);
 
-		[RuntimeIntrinsic(RuntimeIntrinsics.CustomAttributesOfType)]
-		public static extern bool IsDefined(this MemberInfo element, Type attributeType, bool inherit);
+		[RuntimeIntrinsic(RuntimeIntrinsics.CustomAttributesOfMember)]
+		public static bool IsDefined(this MemberInfo element, Type attributeType) => Attribute.IsDefined(element, attributeType, true);
+
+		[RuntimeIntrinsic(RuntimeIntrinsics.CustomAttributesOfMember)]
+		public static bool IsDefined(this MemberInfo element, Type attributeType, bool inherit) => Attribute.IsDefined(element, attributeType, inherit);
+
+		/// <summary>All attributes of the member, with those it inherits; see <see cref="MemberInfo.GetCustomAttributes(bool)"/>.</summary>
+		public static IEnumerable<Attribute> GetCustomAttributes(this MemberInfo element) => Attribute.GetCustomAttributes(element, true);
+
+		public static IEnumerable<Attribute> GetCustomAttributes(this MemberInfo element, bool inherit) => Attribute.GetCustomAttributes(element, inherit);
+
+		private static T[] OfType<T>(MemberInfo element, bool inherit) where T : Attribute
+		{
+			if (element == null) throw new ArgumentNullException("element");
+
+			object[] all = element.GetCustomAttributes(inherit);
+			int count = 0;
+			for (int i = 0; i != all.Length; ++i)
+			{
+				if (all[i] is T) ++count;
+			}
+
+			var matching = new T[count];
+			count = 0;
+			for (int i = 0; i != all.Length; ++i)
+			{
+				if (all[i] is T match) matching[count++] = match;
+			}
+			return matching;
+		}
 
 		// Questions about an assembly have bodies: what the compiler cannot answer is answered at run time, by
 		// the attributes of an assembly the program was published with as reflectable (Assembly.GetCustomAttributes).

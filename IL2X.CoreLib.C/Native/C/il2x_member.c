@@ -52,3 +52,8 @@ il2x_i32 il2x_member_property_setter(il2x_i32 row, il2x_i32 property)
 {
 	return il2x_member_table[row].properties[property].setter;
 }
+
+il2x_fnptr il2x_member_attributes(il2x_i32 row)
+{
+	return il2x_member_table[row].attributes;
+}

@@ -1515,6 +1515,7 @@ public sealed partial class IRBuilder
 				return;
 			}
 			case RuntimeIntrinsics.CustomAttributesOfType:
+			case RuntimeIntrinsics.CustomAttributesOfMember:
 			{
 				// Custom attributes are not part of a compiled program. The question still has an answer when no
 				// attribute of the type that is asked for exists anywhere in the program: none.
@@ -1527,8 +1528,10 @@ public sealed partial class IRBuilder
 						if (argument is IRLoadToken { TokenType: { } attributeToken }) attributeType = attributeToken;
 					}
 				}
-				// a question with a body is answered at run time when it cannot be answered here (the attributes of reflectable assemblies)
-				if (target.HasILBody && (attributeType == null || types.CustomAttributes.WhyNotEmpty(attributeType) != null)) break;
+				// a question with a body is answered at run time when it cannot be answered here (the attributes of
+				// reflectable assemblies, and those of reflectable types and their members in a program that has any)
+				bool hasRunTimeAnswer = target.HasILBody && (target.IntrinsicName != RuntimeIntrinsics.CustomAttributesOfMember || !types.Reflectable.IsEmpty);
+				if (hasRunTimeAnswer && (attributeType == null || types.CustomAttributes.WhyNotEmpty(attributeType) != null)) break;
 				if (attributeType == null)
 				{
 					throw new CompilationException("Custom attributes are not part of a compiled program; a question about them is only supported with an attribute type that is known when the program is compiled (typeof(X))");

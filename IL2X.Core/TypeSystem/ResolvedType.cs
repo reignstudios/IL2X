@@ -407,6 +407,13 @@ public sealed class ResolvedType
 	/// </summary>
 	public IReadOnlyList<ResolvedMethod> MemberMethods { get; internal set; } = [];
 
+	/// <summary>
+	/// Of a type with members, in a program that asks types it only knows at run time for their attributes: the
+	/// generated method 'static object[] Create(int kind, int index)' (see MethodDescriptionGenerator); null
+	/// when neither the type nor its fields and properties have attributes.
+	/// </summary>
+	public ResolvedMethod? AttributeFactory { get; internal set; }
+
 	/// <summary>A runtime type description is needed (instances exist, or the type takes part in casts or dispatch).</summary>
 	public bool RequiresRuntimeType { get; internal set; }
 

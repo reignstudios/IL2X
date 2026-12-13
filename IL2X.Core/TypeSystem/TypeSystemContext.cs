@@ -343,6 +343,13 @@ public sealed partial class TypeSystemContext
 	/// </summary>
 	public ResolvedMethod? MemberPropertiesLookup => MemberTableLookup?.DeclaringType.FindMethod("PropertyCount");
 
+	/// <summary>
+	/// IL2X.Runtime.MemberNative.Attributes(int): the code that creates the custom attributes of a reflectable
+	/// type and of its fields and properties. A program that calls it keeps those attributes. Null when the
+	/// core library has no such method.
+	/// </summary>
+	public ResolvedMethod? MemberAttributesLookup => MemberTableLookup?.DeclaringType.FindMethod("Attributes");
+
 	private MemberAccessGenerator? memberAccess;
 
 	/// <summary>Generates the code that reads and writes the members of reflectable types.</summary>
