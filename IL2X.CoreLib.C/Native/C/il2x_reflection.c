@@ -209,6 +209,21 @@ const char* il2x_type_guid(const il2x_type* type)
 	return type->info != 0 ? type->info->guid : 0;
 }
 
+il2x_u32 il2x_type_flags_with_sealed(const il2x_type* type)
+{
+	return type->flags;
+}
+
+il2x_i32 il2x_type_interface_count(const il2x_type* type)
+{
+	return (il2x_i32)type->interfaceCount;
+}
+
+const il2x_type* il2x_type_interface(const il2x_type* type, il2x_i32 index)
+{
+	return type->interfaces[index].interfaceType;
+}
+
 il2x_bool il2x_type_is_assignable(const il2x_type* target, const il2x_type* type)
 {
 	return il2x_type_is_a(type, target);

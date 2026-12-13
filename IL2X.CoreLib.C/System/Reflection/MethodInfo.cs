@@ -21,8 +21,11 @@ namespace System.Reflection
 	{
 		protected MethodBase() { }
 
-		/// <summary>The type that declares the method.</summary>
-		public abstract Type? DeclaringType { get; }
+		public static bool operator ==(MethodBase? left, MethodBase? right) => left is null ? right is null : ReferenceEquals(left, right) || left.Equals(right);
+		public static bool operator !=(MethodBase? left, MethodBase? right) => !(left == right);
+
+		public override bool Equals(object? obj) => base.Equals(obj);
+		public override int GetHashCode() => base.GetHashCode();
 
 		public abstract bool IsStatic { get; }
 		public abstract bool IsPublic { get; }
@@ -44,8 +47,16 @@ namespace System.Reflection
 	{
 		protected MethodInfo() { }
 
+		public override MemberTypes MemberType => MemberTypes.Method;
+
 		/// <summary>The type of what the method returns; typeof(void) when it returns nothing.</summary>
 		public abstract Type ReturnType { get; }
+
+		public static bool operator ==(MethodInfo? left, MethodInfo? right) => left is null ? right is null : ReferenceEquals(left, right) || left.Equals(right);
+		public static bool operator !=(MethodInfo? left, MethodInfo? right) => !(left == right);
+
+		public override bool Equals(object? obj) => base.Equals(obj);
+		public override int GetHashCode() => base.GetHashCode();
 	}
 
 	/// <summary>A parameter of a described method (see <see cref="MethodBase"/>).</summary>

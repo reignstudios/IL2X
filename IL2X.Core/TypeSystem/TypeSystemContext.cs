@@ -211,6 +211,24 @@ public sealed partial class TypeSystemContext
 	/// </summary>
 	public ResolvedMethod? FieldTableLookup => fieldTableLookup ??= GetCoreType("IL2X.Runtime", "ReflectionNative").FindMethod("FieldCount");
 
+	private ResolvedMethod? sealedLookup;
+
+	/// <summary>
+	/// IL2X.Runtime.ReflectionNative.TypeFlagsWithSealed(void*): a program that calls it asks types whether
+	/// they are sealed (System.Type.IsSealed) and needs that in the descriptions of its types. Null when the
+	/// core library has no such method.
+	/// </summary>
+	public ResolvedMethod? SealedLookup => sealedLookup ??= GetCoreType("IL2X.Runtime", "ReflectionNative").FindMethod("TypeFlagsWithSealed");
+
+	private ResolvedMethod? interfaceTableLookup;
+
+	/// <summary>
+	/// IL2X.Runtime.ReflectionNative.InterfaceCount(void*): a program that calls it lists the interfaces of
+	/// types (System.Type.GetInterfaces) and needs every interface of every described type. Null when the
+	/// core library has no such method.
+	/// </summary>
+	public ResolvedMethod? InterfaceTableLookup => interfaceTableLookup ??= GetCoreType("IL2X.Runtime", "ReflectionNative").FindMethod("InterfaceCount");
+
 	private ResolvedMethod? delegateFactoryLookup;
 
 	/// <summary>

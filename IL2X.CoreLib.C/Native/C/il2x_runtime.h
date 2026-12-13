@@ -54,6 +54,7 @@ typedef struct il2x_interface_map
 #define IL2X_TYPE_PRIMITIVE     0x80 /* bool, char, the integers and floating point numbers of fixed and native size */
 #define IL2X_TYPE_NULLABLE      0x100 /* a System.Nullable<T>; elementType is T */
 #define IL2X_TYPE_REFLECTABLE   0x200 /* info is the first member of an il2x_type_reflection */
+#define IL2X_TYPE_SEALED        0x400 /* no type can derive from it; only set in programs that ask (System.Type.IsSealed) */
 
 /*
  * The upper half of the flags of a type is the index of the assembly that defined it (il2x_assembly.h).

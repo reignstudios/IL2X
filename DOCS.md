@@ -129,6 +129,8 @@ A published program contains only the types and methods it can reach; everything
 | `Assembly.GetTypes()` on `Assembly.GetExecutingAssembly()` or `typeof(X).Assembly`, directly or through a local that is set once | A runtime description (name, base type, kind) of every type of **that assembly**, used or not, and a table of them | About 0.3 KB per type that was not already described |
 | `Assembly.GetTypes()` on any other assembly object | The same for **every assembly** of the program, the core library included | A console program with two types of its own grew from 168 KB to 413 KB (889 core library types; msvc, x64, release) |
 | `Type.GetConstructors(BindingFlags.Static \| BindingFlags.NonPublic)`, `Type.TypeInitializer`, or `RuntimeHelpers.RunClassConstructor` with a handle that is not `typeof(X).TypeHandle` | The static constructors of the listed types and all code they reach | The size of that code; for programs whose types register themselves this is most of the program |
+| `Type.GetInterfaces()` | Every interface of every type that has a runtime description, where other programs only keep the interfaces objects are used through | A runtime description per interface that was not already described (about 0.1 KB) and 16 bytes per type and interface it implements (x64) |
+| `Type.IsSealed` | One flag in the descriptions of the types | None |
 
 #### Reflectable assemblies and types
 

@@ -257,6 +257,16 @@ internal sealed class CEmitState
 
 	private bool? listsFields;
 
+	/// <summary>The program asks types whether they are sealed (System.Type.IsSealed), so the types say it.</summary>
+	public bool TellsSealed => tellsSealed ??= Types.SealedLookup is { } lookup && Program.Methods.Contains(lookup);
+
+	private bool? tellsSealed;
+
+	/// <summary>The program lists the interfaces of types (System.Type.GetInterfaces), so every described type names all of its interfaces.</summary>
+	public bool ListsInterfaces => listsInterfaces ??= Types.InterfaceTableLookup is { } lookup && Program.Methods.Contains(lookup);
+
+	private bool? listsInterfaces;
+
 	/// <summary>The program asks delegates for their methods (System.Delegate.Method), so it carries the table of the methods delegates are made of.</summary>
 	public bool DescribesMethods => describesMethods ??= Types.MethodTableLookup is { } lookup && Program.Methods.Contains(lookup);
 

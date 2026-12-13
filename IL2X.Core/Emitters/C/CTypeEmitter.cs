@@ -488,6 +488,17 @@ internal sealed class CTypeEmitter
 				tables.Append("static const il2x_interface_map ").Append(interfaces).Append("[] =\n{\n").Append(string.Join(",\n", maps)).Append("\n};\n\n");
 			}
 		}
+		else if (state.ListsInterfaces && type.Kind != ResolvedTypeKind.Void)
+		{
+			// a type without instances in a program that lists interfaces: what it implements, without anything to call
+			var maps = type.Interfaces.Where(implemented => implemented.RequiresRuntimeType).Select(implemented => "\t{ &" + names.TypeInfo(implemented) + ", 0 }").ToList();
+			if (maps.Count != 0)
+			{
+				interfaces = name + "__interfaces";
+				interfaceCount = maps.Count;
+				tables.Append("static const il2x_interface_map ").Append(interfaces).Append("[] =\n{\n").Append(string.Join(",\n", maps)).Append("\n};\n\n");
+			}
+		}
 
 		foreach (var method in thunks)
 		{
@@ -520,6 +531,7 @@ internal sealed class CTypeEmitter
 		bool isNullable = TypeSystemContext.IsNullable(type);
 		if (isNullable) flags.Add("IL2X_TYPE_NULLABLE");
 		if (ReflectionActivator(type) != null) flags.Add("IL2X_TYPE_REFLECTABLE");
+		if (state.TellsSealed && type.IsSealed) flags.Add("IL2X_TYPE_SEALED");
 
 		// which assembly defined the type, for programs that ask (System.Type.Assembly)
 		int assembly = state.AssemblyIndex(type);

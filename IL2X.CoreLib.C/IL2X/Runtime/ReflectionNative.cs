@@ -100,6 +100,26 @@ namespace IL2X.Runtime
 		[NativeExtern(NativeTarget.C, "il2x_type_guid", Header = "il2x_reflection.h")]
 		internal static extern byte* TypeGuid(void* type);
 
+		internal const uint FlagSealed = 0x400;
+
+		/// <summary>
+		/// The flags of a type with <see cref="FlagSealed"/> among them. A program that calls this has that
+		/// flag in the descriptions of its types (the compiler looks for calls of this method).
+		/// </summary>
+		[NativeExtern(NativeTarget.C, "il2x_type_flags_with_sealed", Header = "il2x_reflection.h")]
+		internal static extern uint TypeFlagsWithSealed(void* type);
+
+		/// <summary>
+		/// The number of interfaces the type implements, inherited ones included. A program that calls this
+		/// has all of them for every type it has a runtime description of (the compiler looks for calls of
+		/// this method).
+		/// </summary>
+		[NativeExtern(NativeTarget.C, "il2x_type_interface_count", Header = "il2x_reflection.h")]
+		internal static extern int InterfaceCount(void* type);
+
+		[NativeExtern(NativeTarget.C, "il2x_type_interface", Header = "il2x_reflection.h")]
+		internal static extern void* Interface(void* type, int index);
+
 		[NativeExtern(NativeTarget.C, "il2x_type_is_assignable", Header = "il2x_reflection.h")]
 		internal static extern bool TypeIsAssignable(void* target, void* type);
 

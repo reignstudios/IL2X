@@ -135,5 +135,13 @@ namespace System.Runtime.CompilerServices
 
 		/// <summary>Function pointers with the calling conventions of native code.</summary>
 		public const string UnmanagedSignatureCallingConvention = nameof(UnmanagedSignatureCallingConvention);
+
+		/// <summary>Code cannot be generated while the program runs: everything is compiled ahead of time.</summary>
+		public static bool IsDynamicCodeSupported => false;
+
+		public static bool IsDynamicCodeCompiled => false;
+
+		public static bool IsSupported(string feature) => feature == NumericIntPtr || feature == ByRefFields || feature == VirtualStaticsInInterfaces
+			|| feature == DefaultImplementationsOfInterfaces || feature == InlineArrayTypes || feature == UnmanagedSignatureCallingConvention;
 	}
 }

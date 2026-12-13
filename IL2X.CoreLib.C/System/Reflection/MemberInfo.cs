@@ -57,6 +57,22 @@ namespace System.Reflection
 		/// <summary>The module that defines the member.</summary>
 		public abstract Module Module { get; }
 
+		/// <summary>The type that declares the member.</summary>
+		public abstract Type? DeclaringType { get; }
+
+		/// <summary>The type the member was asked of. Deviation from .NET: always the type that declares it.</summary>
+		public virtual Type? ReflectedType => DeclaringType;
+
+		/// <summary>What kind of member this is.</summary>
+		public abstract MemberTypes MemberType { get; }
+
+		// Like in .NET, members are compared with Equals: two objects can describe the same member.
+		public static bool operator ==(MemberInfo? left, MemberInfo? right) => left is null ? right is null : ReferenceEquals(left, right) || left.Equals(right);
+		public static bool operator !=(MemberInfo? left, MemberInfo? right) => !(left == right);
+
+		public override bool Equals(object? obj) => base.Equals(obj);
+		public override int GetHashCode() => base.GetHashCode();
+
 		/// <summary>
 		/// All attributes of the member. Only a described method (<see cref="MethodBase"/>) has them; for every
 		/// other member this throws NotSupportedException.
@@ -82,6 +98,29 @@ namespace System.Reflection
 	public abstract class PropertyInfo : MemberInfo
 	{
 		protected PropertyInfo() { }
+
+		public override MemberTypes MemberType => MemberTypes.Property;
+
+		public static bool operator ==(PropertyInfo? left, PropertyInfo? right) => left is null ? right is null : ReferenceEquals(left, right) || left.Equals(right);
+		public static bool operator !=(PropertyInfo? left, PropertyInfo? right) => !(left == right);
+
+		public override bool Equals(object? obj) => base.Equals(obj);
+		public override int GetHashCode() => base.GetHashCode();
+	}
+
+	/// <summary>The kinds of members, as flags for searches.</summary>
+	[Flags]
+	public enum MemberTypes
+	{
+		Constructor = 0x01,
+		Event = 0x02,
+		Field = 0x04,
+		Method = 0x08,
+		Property = 0x10,
+		TypeInfo = 0x20,
+		Custom = 0x40,
+		NestedType = 0x80,
+		All = 0xBF
 	}
 
 	/// <summary>
@@ -96,8 +135,16 @@ namespace System.Reflection
 
 		protected ConstructorInfo() { }
 
+		public override MemberTypes MemberType => MemberTypes.Constructor;
+
 		/// <summary>Creates an instance with the constructor. A static constructor cannot be called like this, as in .NET.</summary>
 		public abstract object Invoke(object?[]? parameters);
+
+		public static bool operator ==(ConstructorInfo? left, ConstructorInfo? right) => left is null ? right is null : ReferenceEquals(left, right) || left.Equals(right);
+		public static bool operator !=(ConstructorInfo? left, ConstructorInfo? right) => !(left == right);
+
+		public override bool Equals(object? obj) => base.Equals(obj);
+		public override int GetHashCode() => base.GetHashCode();
 	}
 
 	/// <summary>The static constructor of a type.</summary>

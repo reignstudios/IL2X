@@ -53,6 +53,20 @@ const char* il2x_type_field_name(const il2x_type* type, il2x_i32 index);        
 const il2x_type* il2x_type_field_type(const il2x_type* type, il2x_i32 index);     /* 0 for pointers */
 il2x_u32 il2x_type_field_flags(const il2x_type* type, il2x_i32 index);            /* IL2X_FIELD constants */
 
+/*
+ * The flags of a type with IL2X_TYPE_SEALED among them. Only programs that call this have that flag in the
+ * descriptions of their types; the compiler looks for calls of this function.
+ */
+il2x_u32 il2x_type_flags_with_sealed(const il2x_type* type);
+
+/*
+ * The interfaces a type implements, inherited ones included. Only programs that call
+ * il2x_type_interface_count have all of them for every type; the compiler looks for calls of that function.
+ * (Every other program only knows the interfaces it uses the objects of a type through.)
+ */
+il2x_i32 il2x_type_interface_count(const il2x_type* type);
+const il2x_type* il2x_type_interface(const il2x_type* type, il2x_i32 index);
+
 /* A variable of type 'target' can hold an instance of 'type' (same type, base class or implemented interface). */
 il2x_bool il2x_type_is_assignable(const il2x_type* target, const il2x_type* type);
 

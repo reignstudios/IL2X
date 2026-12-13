@@ -47,6 +47,7 @@ public sealed class ProgramAnalyzer
 
 	// the program lists the fields of types: the types of the fields of every described type are described too
 	private bool listsFields;
+	private bool listsInterfaces;
 	private int fieldTypeDepth;
 	private const int MaxFieldTypeDepth = 64;
 
@@ -164,6 +165,21 @@ public sealed class ProgramAnalyzer
 		// the description of a Nullable<T> names T (Nullable.GetUnderlyingType)
 		if (TypeSystemContext.IsNullable(type)) RequireRuntimeType(type.GenericArguments[0]);
 		if (listsFields) RequireFieldTypes(type);
+		if (listsInterfaces) RequireInterfaces(type);
+	}
+
+	/// <summary>In a program that lists the interfaces of types, a described type names every interface it implements.</summary>
+	private void RequireInterfaces(ResolvedType type)
+	{
+		if (type.Kind == ResolvedTypeKind.Void) return;
+		try
+		{
+			foreach (var implemented in type.Interfaces) RequireRuntimeType(implemented);
+		}
+		catch (CompilationException)
+		{
+			// an interface that cannot be resolved is not listed
+		}
 	}
 
 	/// <summary>
@@ -327,6 +343,13 @@ public sealed class ProgramAnalyzer
 		{
 			listsFields = true;
 			foreach (var described in runtimeTypes.ToList()) RequireFieldTypes(described);
+		}
+
+		// the program lists the interfaces of types
+		if (!listsInterfaces && method == types.InterfaceTableLookup)
+		{
+			listsInterfaces = true;
+			foreach (var described in runtimeTypes.ToList()) RequireInterfaces(described);
 		}
 
 		// the program converts native functions to delegates of types it only knows at run time

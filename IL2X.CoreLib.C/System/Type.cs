@@ -133,6 +133,34 @@ namespace System
 		/// <summary>bool, char, the integers of fixed and native size, float or double.</summary>
 		public bool IsPrimitive => (ReflectionNative.TypeFlags(_handle) & ReflectionNative.FlagPrimitive) != 0;
 
+		/// <summary>No type can derive from this one: a sealed or static class, a value type or an array.</summary>
+		public bool IsSealed => (ReflectionNative.TypeFlagsWithSealed(_handle) & ReflectionNative.FlagSealed) != 0;
+
+		/// <summary>An array without elements, for the methods that take the types of parameters.</summary>
+		public static readonly Type[] EmptyTypes = new Type[0];
+
+		// Types that only exist in signatures have no Type object in a compiled program.
+		public bool IsByRef => false;
+		public bool IsPointer => false;
+		public bool IsGenericParameter => false;
+		public bool ContainsGenericParameters => false;
+
+		public override MemberTypes MemberType => MemberTypes.TypeInfo;
+
+		/// <summary>Deviation from .NET: null for a nested type as well; its <see cref="FullName"/> names the types around it.</summary>
+		public override Type? DeclaringType => null;
+
+		/// <summary>
+		/// The interfaces the type implements, the ones of its base classes and the ones those interfaces
+		/// derive from included. Deviation from .NET: in no particular order.
+		/// </summary>
+		public Type[] GetInterfaces()
+		{
+			var interfaces = new Type[ReflectionNative.InterfaceCount(_handle)];
+			for (int i = 0; i != interfaces.Length; ++i) interfaces[i] = RuntimeType.FromHandle(ReflectionNative.Interface(_handle, i));
+			return interfaces;
+		}
+
 		/// <summary>
 		/// The GUID of the GuidAttribute of the type.
 		/// Deviation from .NET: a type without the attribute has the empty GUID; .NET makes one up from the name.

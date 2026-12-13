@@ -41,8 +41,7 @@ namespace System.Reflection
 	{
 		protected FieldInfo() { }
 
-		/// <summary>The type that declares the field.</summary>
-		public abstract Type DeclaringType { get; }
+		public override MemberTypes MemberType => MemberTypes.Field;
 
 		/// <summary>
 		/// The type of the field. Deviation from .NET: pointer types have no Type object; asking for the type
@@ -60,7 +59,13 @@ namespace System.Reflection
 		/// <summary>The field is a constant.</summary>
 		public abstract bool IsLiteral { get; }
 
-		public override Module Module => DeclaringType.Module;
+		public override Module Module => DeclaringType!.Module;
+
+		public static bool operator ==(FieldInfo? left, FieldInfo? right) => left is null ? right is null : ReferenceEquals(left, right) || left.Equals(right);
+		public static bool operator !=(FieldInfo? left, FieldInfo? right) => !(left == right);
+
+		public override bool Equals(object? obj) => base.Equals(obj);
+		public override int GetHashCode() => base.GetHashCode();
 	}
 
 	/// <summary>The one implementation of <see cref="FieldInfo"/>: an entry of the field table of a type.</summary>
