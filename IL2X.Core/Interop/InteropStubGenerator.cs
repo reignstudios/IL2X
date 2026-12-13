@@ -62,11 +62,14 @@ internal sealed partial class InteropStubGenerator
 
 	private readonly Dictionary<MethodDefinition, object> pinvokeStubs = [];
 	private readonly Dictionary<TypeDefinition, PInvokeHolder> pinvokeHolders = [];
+	private readonly Dictionary<FieldDefinition, string> directPInvokeAddressTable = [];
 	private readonly Dictionary<ResolvedType, DelegateInterop> delegates = [];
 	private readonly Dictionary<ResolvedType, object?> structPlans = [];
 	private readonly Dictionary<(int Size, bool Utf16), TypeDefinition> fixedBuffers = [];
 	private readonly Dictionary<string, MethodDefinition> helpers = new(StringComparer.Ordinal);
 	private uint nextRowId = FirstSyntheticRowId;
+
+	public IReadOnlyDictionary<FieldDefinition, string> DirectPInvokeTable => directPInvokeAddressTable;
 
 	public InteropStubGenerator(TypeSystemContext types)
 	{
@@ -678,6 +681,9 @@ internal sealed partial class InteropStubGenerator
 				var field = new FieldDefinition("address" + index++ + "_" + method.Name, FieldAttributes.Public | FieldAttributes.Static, intPtrType);
 				type.Fields.Add(field);
 				holder.Addresses.Add(method, field);
+
+				if (types.DirectPInvokes.Contains(method.PInvokeInfo.Module.Name))
+					directPInvokeAddressTable.Add(field, method.PInvokeInfo.EntryPoint ?? method.Name);
 			}
 			pinvokeHolders.Add(declaringType, holder);
 		}
@@ -714,19 +720,23 @@ internal sealed partial class InteropStubGenerator
 
 		// the address of the function: looked up when the method is called for the first time
 		var function = Local(il, intPtrType);
-		var found = il.Create(OpCodes.Nop);
 		il.Emit(OpCodes.Ldsfld, address);
 		il.Emit(OpCodes.Stloc, function);
-		il.Emit(OpCodes.Ldloc, function);
-		il.Emit(OpCodes.Brtrue, found);
-		il.Emit(OpCodes.Ldstr, info.Module.Name);
-		il.Emit(OpCodes.Ldstr, entryPoint);
-		il.Emit(OpCodes.Ldc_I4, (info.IsNoMangle ? ExactSpelling : 0) | (unicode ? UnicodeNames : 0));
-		il.Emit(OpCodes.Call, Helper("LoadFunction"));
-		il.Emit(OpCodes.Stloc, function);
-		il.Emit(OpCodes.Ldloc, function);
-		il.Emit(OpCodes.Stsfld, address);
-		il.Append(found);
+
+		if (!types.DirectPInvokes.Contains(info.Module.Name))
+		{
+			var found = il.Create(OpCodes.Nop);
+			il.Emit(OpCodes.Ldloc, function);
+			il.Emit(OpCodes.Brtrue, found);
+			il.Emit(OpCodes.Ldstr, info.Module.Name);
+			il.Emit(OpCodes.Ldstr, entryPoint);
+			il.Emit(OpCodes.Ldc_I4, (info.IsNoMangle ? ExactSpelling : 0) | (unicode ? UnicodeNames : 0));
+			il.Emit(OpCodes.Call, Helper("LoadFunction"));
+			il.Emit(OpCodes.Stloc, function);
+			il.Emit(OpCodes.Ldloc, function);
+			il.Emit(OpCodes.Stsfld, address);
+			il.Append(found);
+		}
 
 		EmitNativeCall(il, method, stub, 0, settings, function);
 		Finish(stub);

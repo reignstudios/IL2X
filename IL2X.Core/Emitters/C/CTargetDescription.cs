@@ -203,5 +203,7 @@ public sealed class CTargetDescription : TargetDescription
 	/// <summary>Additional libraries to link.</summary>
 	public List<string> Libraries { get; } = [];
 
+	public List<string> DirectPInvokes { get; set; } = [];
+
 	public override IEmitter CreateEmitter() => new CEmitter();
 }

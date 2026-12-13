@@ -1,5 +1,6 @@
 using System.Text;
 using IL2X.Core.TypeSystem;
+using Mono.Cecil;
 
 namespace IL2X.Core.Emitters.C;
 
@@ -137,6 +138,16 @@ internal sealed class CTypeEmitter
 		state.UsesStrings = false;
 		var code = new StringBuilder();
 
+		var entryPoints = staticFields
+			.Select(f => state.Program.Types.Interop.DirectPInvokeTable.GetValueOrDefault(f.Definition))
+			.Where(f => f != null)
+			.Distinct();
+
+		code.AppendLine("// Direct P/Invoke symbols");
+		foreach (var entryPoint in entryPoints)
+			code.AppendLine($"void {entryPoint}();");
+		code.AppendLine();
+
 		foreach (var field in staticFields)
 		{
 			code.Append(names.CType(field.FieldType)).Append(' ').Append(names.StaticField(field));
@@ -149,6 +160,9 @@ internal sealed class CTypeEmitter
 				AppendBytes(code, data);
 				code.Append("}}}");
 			}
+			else if (state.Program.Types.Interop.DirectPInvokeTable.TryGetValue(field.Definition, out string? entryPoint))
+				code.Append($"=(il2x_native_int)&{entryPoint}");
+
 			code.Append(";\n");
 		}
 		if (staticConstructor != null)

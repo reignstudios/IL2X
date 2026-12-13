@@ -1,5 +1,6 @@
 using IL2X.Core.Analysis;
 using IL2X.Core.Emitters;
+using IL2X.Core.Emitters.C;
 using IL2X.Core.IR;
 using IL2X.Core.Optimization;
 using IL2X.Core.TypeSystem;
@@ -156,8 +157,10 @@ public sealed class Compiler
 		}
 		LoadReferences(loader, input, diagnostics);
 
+		IReadOnlyList<string> directPInvokes = description.Targets.OfType<CTargetDescription>()?.FirstOrDefault()?.DirectPInvokes ?? [];
+
 		// ---- resolve roots ----
-		var types = new TypeSystemContext(loader, simd);
+		var types = new TypeSystemContext(loader, directPInvokes, simd);
 		var entryPoint = types.ResolveMethod(input.EntryPoint, GenericContext.Empty);
 		var roots = new List<ResolvedMethod> { entryPoint };
 		ResolvedMethod? createArguments = null;
@@ -227,8 +230,8 @@ public sealed class Compiler
 		// ---- optimize, then find out what is still needed ----
 		// PortableGC baseline needs ref-typed temps left in place so the C emitter can root them by construction.
 		if (description.Targets.OfType<Emitters.C.CTargetDescription>().Any(target =>
-			    target.GarbageCollector == Emitters.C.CGarbageCollector.Portable
-			    && target.PortableGcRooting == Emitters.C.PortableGcRootingMode.Baseline))
+				target.GarbageCollector == Emitters.C.CGarbageCollector.Portable
+				&& target.PortableGcRooting == Emitters.C.PortableGcRootingMode.Baseline))
 		{
 			description.Optimization.PreciseGcBaselineRooting = true;
 		}

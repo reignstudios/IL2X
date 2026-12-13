@@ -87,6 +87,7 @@ Targets are emitted one after another. Options that follow a `--target` apply to
 | `--include-dir` | directory (repeatable) | — | Extra include directory. |
 | `--source` | `.c` file (repeatable) | — | Extra C source to compile and link. |
 | `--lib` | library (repeatable) | — | Extra library to link. |
+| `--direct-pinvoke` | library (repeatable) | — | Treats P/Invokes into the specified library as direct calls, so symbols are resolved at link time rather than at runtime. |
 
 PortableGC **root mode is not a user option.** An internal compiler table maps platform → root recipe: current shadow-stack platforms (WASM, asm.js — list may grow) use a fixed **optimized** shadow stack (live-slot clearing); everyone else uses conservative native stack+register scan (precise heap) once that path is green. There is no `--portable-gc-rooting` / `--verify-gc-rooting` on publish. The shadow rooting verifier may run as an internal emit check on shadow-stack platforms only. Precise stack maps are LLVM-only later, never C.
 

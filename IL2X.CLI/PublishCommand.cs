@@ -81,6 +81,8 @@ internal static class PublishCommand
 		  --include-dir <dir>          Include directory for native headers. Repeatable.
 		  --source <file.c>            Additional C source to compile and link. Repeatable.
 		  --lib <library>              Additional library to link. Repeatable.
+		  --direct-pinvoke <library>   Treats P/Invokes into the specified library as direct calls,
+									   so symbols are resolved at link time rather than at runtime.
 		""";
 
 	public static int Run(string[] arguments)
@@ -168,6 +170,7 @@ internal static class PublishCommand
 				case "--include-dir": Target().IncludeDirectories.Add(reader.Value(option)); break;
 				case "--source": Target().AdditionalSourceFiles.Add(reader.Value(option)); break;
 				case "--lib": Target().Libraries.Add(reader.Value(option)); break;
+				case "--direct-pinvoke": Target().DirectPInvokes.Add(reader.Value(option)); break;
 
 				case "--max-identifier-length":
 				{
@@ -204,6 +207,7 @@ internal static class PublishCommand
 		{
 			// where tools are is a fact of this machine, not of a target
 			target.Tools = tools;
+			
 
 			// parsed last: the names depend on the architecture, which may be given after them
 			if (simdLists.TryGetValue(target, out string? simdList)) target.Simd.AddRange(CommandLine.ParseSimd(simdList, target.Architecture));
@@ -241,7 +245,7 @@ internal static class PublishCommand
 			InputAssemblyPath = input,
 			OutputDirectory = output ?? Path.Combine(Path.GetDirectoryName(Path.GetFullPath(input))!, "il2x"),
 			CoreLibPath = coreLib,
-			ThirdPartyDirectory = thirdParty
+			ThirdPartyDirectory = thirdParty,
 		};
 		description.ReferenceSearchPaths.AddRange(referencePaths);
 		description.TreatUnsupportedCodeAsError = strict;

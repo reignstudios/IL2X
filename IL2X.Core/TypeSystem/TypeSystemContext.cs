@@ -38,8 +38,8 @@ public sealed partial class TypeSystemContext
 	private readonly Dictionary<ResolvedType, int> genericDepths = [];
 	private readonly List<ResolvedType> allTypes = [];
 	private readonly ValueTypeMethodSynthesizer valueTypeMethods;
-
-	public TypeSystemContext(AssemblyLoader loader, SimdDescription? simd = null)
+	
+	public TypeSystemContext(AssemblyLoader loader, IReadOnlyList<string> directPInvokes, SimdDescription? simd = null)
 	{
 		Loader = loader;
 		Simd = simd ?? SimdDescription.None;
@@ -71,6 +71,7 @@ public sealed partial class TypeSystemContext
 		TypeClass = GetCoreType("System", "Type");
 
 		FunctionPointer = Register(new ResolvedType(this, allTypes.Count, ResolvedTypeKind.FunctionPointer, "method*"), []);
+		DirectPInvokes = directPInvokes;
 	}
 
 	public AssemblyLoader Loader { get; }
@@ -128,6 +129,8 @@ public sealed partial class TypeSystemContext
 	/// signature of the call site, which always knows it.
 	/// </summary>
 	public ResolvedType FunctionPointer { get; }
+
+	public IReadOnlyList<string> DirectPInvokes { get; }
 
 	private InteropStubGenerator? interop;
 
