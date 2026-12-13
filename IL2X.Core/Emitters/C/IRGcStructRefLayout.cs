@@ -42,7 +42,7 @@ internal static class IRGcStructRefLayout
 	{
 		foreach (var field in structType.InstanceFields)
 		{
-			string fieldOffset = "offsetof(" + cTypeName + ", " + names.FieldMember(field) + ")";
+			string fieldOffset = "offsetof(" + cTypeName + ", " + names.Field(field) + ")";
 			if (IsGcTrackedField(field.FieldType))
 			{
 				int length = structType.InlineArrayLength > 1 ? structType.InlineArrayLength : 1;
@@ -72,7 +72,7 @@ internal static class IRGcStructRefLayout
 	{
 		foreach (var field in structType.InstanceFields)
 		{
-			string first = prefix + "." + names.FieldMember(field);
+			string first = prefix + "." + names.Field(field);
 			if (IsGcTrackedField(field.FieldType))
 			{
 				int length = structType.InlineArrayLength > 1 ? structType.InlineArrayLength : 1;

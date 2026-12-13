@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Runtime.InteropServices;
 
 // Garbage collection: lots of short lived objects while live data, reachable in different ways, must survive.
 internal sealed class Node
@@ -16,8 +17,19 @@ internal struct Slot
 	public Node? Node;
 }
 
+[StructLayout(LayoutKind.Explicit)]
+internal struct Tagged
+{
+	[FieldOffset(0)] public long Number;
+	[FieldOffset(0)] public double Real;
+	[FieldOffset(8)] public object? Reference;
+	[FieldOffset(16)] public int Kind;
+}
+
 internal static class Program
 {
+	private static Tagged[] s_tagged = new Tagged[16];
+	private static object? s_boxedTagged;
 	private static Node? s_list;
 	private static readonly List<string> s_names = new List<string>();
 	private static Slot[] s_slots = new Slot[16];
@@ -84,6 +96,18 @@ internal static class Program
 		}
 		s_boxed = 123456789L;
 
+		// references in structs with an explicit layout: in an array, in a box and in a local
+		for (int i = 0; i < s_tagged.Length; ++i)
+		{
+			s_tagged[i].Number = i;
+			s_tagged[i].Reference = "tagged " + i.ToString();
+			s_tagged[i].Kind = i % 3;
+		}
+		s_boxedTagged = new Tagged { Number = 1000, Reference = new int[] { 5, 6, 7 } };
+		Tagged localTagged = default;
+		localTagged.Reference = BuildList(40, 2);
+		localTagged.Kind = 7;
+
 		// live data reachable only from locals of this frame
 		Node local = BuildList(500, 0);
 		string[] words = new string[50];
@@ -115,6 +139,10 @@ internal static class Program
 		int diagonal = 0;
 		for (int i = 0; i < jagged.Length; ++i) diagonal += jagged[i][i * 10] + jagged[i].Length;
 		Console.WriteLine(diagonal);
+		long tagged = 0;
+		for (int i = 0; i < s_tagged.Length; ++i) tagged += s_tagged[i].Number + s_tagged[i].Kind + ((string)s_tagged[i].Reference!).Length;
+		Tagged unboxed = (Tagged)s_boxedTagged;
+		Console.WriteLine(tagged + " " + (unboxed.Number + ((int[])unboxed.Reference!)[2]) + " " + (Checksum((Node)localTagged.Reference) + localTagged.Kind));
 
 		// growing structures that are rebuilt while older versions become garbage
 		List<int[]> blocks = new List<int[]>();
