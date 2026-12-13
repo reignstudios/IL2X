@@ -2950,3 +2950,15 @@ void il2x_gc_emulation_detach(void* handle)
 	IL2X_GC_HEAP_UNLOCK();
 #endif
 }
+
+void il2x_gc_emulation_trim_shadow(const void* low, const void* high)
+{
+	il2x_gc_frame* frame;
+	if (il2x_gc_self == 0) return;
+	frame = il2x_gc_self->shadow;
+	if (frame == 0 || (const char*)frame < (const char*)low || (const char*)frame >= (const char*)high) return;
+	while (frame != 0 && (const char*)frame >= (const char*)low && (const char*)frame < (const char*)high)
+		frame = frame->previous;
+	/* same as il2x_gc_unwind_shadow: the retains of the dropped frames go with them */
+	il2x_gc_unwind_shadow((void*)frame);
+}

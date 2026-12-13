@@ -124,6 +124,11 @@ void il2x_resumable_pop(void)
 	frame = t->top;
 	t->top = frame->caller;
 	t->stack_used = (size_t)((char*)frame - t->stack);
+	/*
+	 * A frame that returns pops its own shadow frame. One that an exception left did not: its
+	 * shadow frame must not stay linked, the next push reuses this memory.
+	 */
+	il2x_gc_emulation_trim_shadow(frame, t->stack + t->stack_cap);
 }
 
 static void il2x_emulation_save_tls(il2x_resumable_thread* t)
@@ -772,6 +777,14 @@ static int il2x_emulation_drive(il2x_resumable_thread* t, il2x_resumable_frame* 
 
 		if (r == IL2X_RESUMABLE_EXCEPTION)
 		{
+			/*
+			 * The frame is dead, and so is a callee frame it pushed before it threw (a null check
+			 * of the arguments). The throw restored the shadow stack to what it was when this
+			 * frame was entered, which for a frame that was resumed is its own shadow frame:
+			 * unlink it before the caller re-arms its try frames and records the shadow top.
+			 */
+			while (t->top != 0 && (char*)t->top > (char*)run) il2x_resumable_pop();
+			il2x_gc_emulation_trim_shadow(run, t->stack + t->stack_cap);
 			if (entry != 0 && run == entry)
 				return IL2X_RESUMABLE_EXCEPTION;
 			next = run->caller;

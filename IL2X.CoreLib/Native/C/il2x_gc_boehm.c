@@ -148,3 +148,4 @@ void* il2x_gc_emulation_current(void) { return 0; }
 void* il2x_gc_emulation_create_mutator(void) { return 0; }
 void il2x_gc_emulation_switch(void* leaving, void* entering) { (void)leaving; (void)entering; }
 void il2x_gc_emulation_detach(void* thread) { (void)thread; }
+void il2x_gc_emulation_trim_shadow(const void* low, const void* high) { (void)low; (void)high; }

@@ -85,6 +85,11 @@ void* il2x_gc_emulation_current(void);
 void* il2x_gc_emulation_create_mutator(void);
 void il2x_gc_emulation_switch(void* leaving, void* entering);
 void il2x_gc_emulation_detach(void* thread);
+/*
+ * Unlinks the shadow frames of the current mutator that lie in [low, high): the part of a logical
+ * thread's frame stack that an exception left without running the frames' own pops.
+ */
+void il2x_gc_emulation_trim_shadow(const void* low, const void* high);
 
 /*
  * Suspend / resume collections (PortableGC). While suspended, allocations must not collect; a collection
