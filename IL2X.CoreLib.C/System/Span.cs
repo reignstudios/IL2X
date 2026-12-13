@@ -11,7 +11,7 @@ namespace System
 	/// A view of a run of elements in an array or in native memory. Spans only live on the stack.
 	///
 	/// Deviation from .NET: the element type of an array is not checked when a span is created over it
-	/// (IL2X has no array covariance, so an array always has exactly its static element type).
+	/// (.NET throws ArrayTypeMismatchException for an array of a more derived element type).
 	/// </summary>
 	public readonly unsafe ref struct Span<T>
 	{

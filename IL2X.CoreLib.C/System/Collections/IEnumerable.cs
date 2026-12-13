@@ -15,8 +15,8 @@ namespace System.Collections
 
 namespace System.Collections.Generic
 {
-	// Deviation from .NET: variance is declared for source compatibility but not honored by runtime casts yet,
-	// so an IEnumerable<string> cannot be cast to IEnumerable<object>.
+	// Deviation from .NET: variance is declared for source compatibility but only honored by runtime casts for
+	// arrays (a string[] is an IEnumerable<object>); a List<string> cannot be cast to IEnumerable<object>.
 
 	public interface IEnumerable<out T> : IEnumerable
 	{

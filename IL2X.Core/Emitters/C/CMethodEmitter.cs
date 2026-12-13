@@ -2189,9 +2189,11 @@ internal sealed partial class CMethodEmitter
 		}
 		else
 		{
-			// Deviation from .NET: arrays are matched by their exact type (no array covariance) and
-			// generic interface variance is not taken into account.
+			// An array of references is matched by what its elements are (array covariance); arrays of values
+			// by their exact type. Deviation from .NET: generic interface variance is not taken into account,
+			// except for the collection interfaces of arrays.
 			string kind = targetType.IsInterface ? "_interface"
+				: targetType.IsArray && targetType.ElementType is { IsValueType: false, IsPointerLike: false } ? "_array"
 				: targetType.IsArray || targetType.IsValueType || targetType.IsEffectivelySealed ? "_exact"
 				: targetType.Kind == ResolvedTypeKind.Class ? "_class"
 				: throw new CompilationException($"Cannot test for type '{targetType.FullName}'");

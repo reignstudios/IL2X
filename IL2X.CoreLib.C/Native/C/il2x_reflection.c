@@ -211,24 +211,7 @@ const char* il2x_type_guid(const il2x_type* type)
 
 il2x_bool il2x_type_is_assignable(const il2x_type* target, const il2x_type* type)
 {
-	const il2x_type* current;
-	il2x_u32 i;
-
-	if ((target->flags & IL2X_TYPE_INTERFACE) != 0)
-	{
-		if (target == type) return 1;
-		for (i = 0; i != type->interfaceCount; ++i)
-		{
-			if (type->interfaces[i].interfaceType == target) return 1;
-		}
-		return 0;
-	}
-
-	for (current = type; current != 0; current = current->baseType)
-	{
-		if (current == target) return 1;
-	}
-	return 0;
+	return il2x_type_is_a(type, target);
 }
 
 /* ---- enums ---- */

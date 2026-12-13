@@ -743,6 +743,17 @@ il2x_object* il2x_is_instance_of_exact(il2x_object* object, const il2x_type* typ
 	return (object != 0 && object->type == type) ? object : 0;
 }
 
+il2x_object* il2x_is_instance_of_array(il2x_object* object, const il2x_type* arrayType)
+{
+	return (object != 0 && (object->type == arrayType || il2x_type_is_a(object->type, arrayType))) ? object : 0;
+}
+
+il2x_object* il2x_cast_array(il2x_object* object, const il2x_type* arrayType)
+{
+	if (object != 0 && object->type != arrayType && !il2x_type_is_a(object->type, arrayType)) il2x_throw_invalid_cast();
+	return object;
+}
+
 il2x_object* il2x_cast_class(il2x_object* object, const il2x_type* type)
 {
 	if (object != 0 && il2x_is_instance_of_class(object, type) == 0) il2x_throw_invalid_cast();

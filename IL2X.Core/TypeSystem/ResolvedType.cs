@@ -415,6 +415,14 @@ public sealed class ResolvedType
 	public bool IsAssignableTo(ResolvedType other)
 	{
 		if (this == other) return true;
+
+		// array covariance: an array of references is an array of everything its elements are
+		if (other.IsArray)
+		{
+			return IsArray && MultiDimArrayRank == other.MultiDimArrayRank
+				&& ElementType is { IsValueType: false, IsPointerLike: false } && other.ElementType is { IsValueType: false, IsPointerLike: false }
+				&& ElementType.IsAssignableTo(other.ElementType);
+		}
 		return other.IsInterface ? Interfaces.Contains(other) : IsSubclassOf(other);
 	}
 

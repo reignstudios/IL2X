@@ -59,7 +59,40 @@ internal static class Program
 		Checks();
 		Nested();
 		Copies();
+		Casts();
 	}
+
+	private static void Casts()
+	{
+		Console.WriteLine("-- casts between array types");
+		object wheels = new Wheel[] { new Wheel(1) }, numbers = new int[1], grid = new Wheel[1, 1], rows = new string[1][];
+
+		Console.WriteLine("wheels: " + (wheels is Circle[]) + " " + (wheels is IShape[]) + " " + (wheels is object[]) + " " + (wheels is Wheel[]) + " " + (wheels is string[])
+			+ " " + (wheels is IComparable<Circle>[]) + " " + (wheels is Circle[,]));
+		Console.WriteLine("numbers: " + (numbers is object[]) + " " + (numbers is int[]) + " " + (numbers is long[]) + " " + (numbers is Array));
+		Console.WriteLine("grid: " + (grid is Circle[,]) + " " + (grid is object[,]) + " " + (grid is Circle[]) + " " + (grid is Wheel[,,]) + " " + (grid is string[,]));
+		Console.WriteLine("rows: " + (rows is object[][]) + " " + (rows is IEnumerable<char>[][]) + " " + (rows is object[]) + " " + (rows is Array[]) + " " + (rows is Wheel[][]));
+
+		var shapes = (IShape[])wheels;
+		var circles = wheels as Circle[];
+		Console.WriteLine(shapes[0].Name + " " + circles!.Length + " " + ((object[])wheels)[0] + " " + (wheels as string[] == null));
+		try
+		{
+			Console.WriteLine(((string[])wheels).Length);
+		}
+		catch (InvalidCastException)
+		{
+			Console.WriteLine("wheels are no strings");
+		}
+
+		Console.WriteLine("types: " + typeof(object[]).IsAssignableFrom(typeof(string[])) + " " + typeof(Circle[]).IsAssignableFrom(typeof(Wheel[])) + " " + typeof(Wheel[]).IsAssignableFrom(typeof(Circle[]))
+			+ " " + typeof(object[]).IsAssignableFrom(typeof(int[])) + " " + typeof(IShape[]).IsInstanceOfType(wheels) + " " + typeof(Array).IsAssignableFrom(typeof(Wheel[])));
+		Console.WriteLine("generic code: " + Is<object[]>(wheels) + " " + Is<IShape[]>(numbers) + " " + Count<Circle>(wheels) + " " + Count<string>(wheels) + " " + Count<int>(numbers));
+	}
+
+	private static bool Is<T>(object value) => value is T;
+
+	private static int Count<T>(object value) => value is T[] array ? array.Length : -1;
 
 	private static void Copies()
 	{

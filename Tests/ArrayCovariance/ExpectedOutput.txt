@@ -33,3 +33,12 @@ a circle is no wheel
 a string is no wheel
 list: 5 circle 12
 array: IShape[] 2 2 2
+-- casts between array types
+wheels: True True True True False True False
+numbers: False True False True
+grid: True True False False False
+rows: True True True True False
+wheel 1 wheel 3 True
+wheels are no strings
+types: True True False False True True
+generic code: True False 1 -1 1

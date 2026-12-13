@@ -1,8 +1,7 @@
 namespace System.Collections.Generic
 {
 	// The generic collection interfaces, with the members they have in .NET.
-	// Deviation from .NET: variance is declared but not honored by runtime casts (see IEnumerable<T>), and
-	// arrays do not implement these interfaces yet.
+	// Deviation from .NET: variance is declared but only honored by runtime casts for arrays (see IEnumerable<T>).
 
 	public interface ICollection<T> : IEnumerable<T>
 	{
