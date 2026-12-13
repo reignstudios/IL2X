@@ -1,0 +1,71 @@
+-- info --
+Point Point 0
+19
+x = 3 : Int32
+y = -4 : Int32
+weight = 2.5 : Double
+name = corner : String
+flag = True : Boolean
+letter = q : Char
+small = -8 : SByte
+byte = 200 : Byte
+short = -300 : Int16
+ushort = 60000 : UInt16
+uint = 4000000000 : UInt32
+long = -5000000000 : Int64
+ulong = 18000000000000000000 : UInt64
+float = 1.5 : Single
+price = 19.99 : Decimal
+when = 2024-05-17 08:30 : DateTime
+nothing = null : Object
+typed = text : Object
+list = list of 3 : IList`1
+False
+current at the end: InvalidOperationException
+current before the start: InvalidOperationException
+True x
+3 -4 2.5 corner True q -8 200 -300 60000 4000000000 -5000000000 18000000000000000000 1.5 19.99 2024-05-17 null null
+3 3 3 True 2 1.5 1 113 19.99 05/17/2024 08:30:00 200 3 20 corner True Int32
+text as a number: FormatException
+too large: OverflowException
+date of a number: InvalidCastException
+a class of a number: InvalidCastException
+missing: SerializationException
+twice: SerializationException
+null name: ArgumentNullException
+null type: ArgumentNullException
+null converter: ArgumentNullException
+(3, -4) weight 2.5 note read in File, Clone with a test
+Points Points
+-3 loud 7 converted to Point 7 2000 0.125 ! True 0.25 7
+-- converter --
+True A -5 6 1 97 2 7 10000000000 5 0.5 3 0.1 2024-05-17 12.5
+12 12 True x Decimal
+null value: ArgumentNullException
+null to a type: ArgumentNullException
+not a number: InvalidCastException
+-- contracts --
+Persistence, Remoting 42 All null 0
+null point Point Points True
+null null True
+True
+before writing
+after writing
+before reading
+after reading
+graph read by nobody
+graph read by the test
+True
+False False False False null
+False True True True n ns
+-1 False True False
+3 True False True m
+negative order: InvalidDataContractException
+False null
+True v
+True True False False False item key
+1 3
+bad contract | inner | True
+bad data | True
+Simple 1 Low 3
+Hearts 0 SerializableAttribute NonSerializedAttribute IgnoreDataMemberAttribute OnSerializingAttribute OnDeserializedAttribute
