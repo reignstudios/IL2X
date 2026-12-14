@@ -4,13 +4,15 @@ namespace System.ComponentModel
 {
 	/// <summary>
 	/// What a converter is told about where a conversion happens.
-	/// Deviation from .NET: Container and PropertyDescriptor are missing; there are no components and no
-	/// property descriptors.
+	/// Deviation from .NET: Container is missing; there are no components.
 	/// </summary>
 	public interface ITypeDescriptorContext : IServiceProvider
 	{
 		/// <summary>The object the conversion is done for.</summary>
 		object? Instance { get; }
+
+		/// <summary>The property whose value is converted, or null.</summary>
+		PropertyDescriptor? PropertyDescriptor { get; }
 
 		bool OnComponentChanging();
 
@@ -56,8 +58,8 @@ namespace System.ComponentModel
 	/// Converts the values of a type to other types and back; as it is, a value to its text with ToString and
 	/// nothing else. See <see cref="TypeDescriptor.GetConverter(Type)"/> for the converter of a type.
 	///
-	/// Deviation from .NET: standard values, properties and the creation of instances from property values
-	/// (the parts design tools use) are missing, and so are conversions to InstanceDescriptor.
+	/// Deviation from .NET: standard values and the creation of instances from property values (parts
+	/// design tools use) are missing, and so are conversions to InstanceDescriptor.
 	/// </summary>
 	public class TypeConverter
 	{
@@ -115,6 +117,18 @@ namespace System.ComponentModel
 		public string? ConvertToString(ITypeDescriptorContext? context, object? value) => (string?)ConvertTo(context, CultureInfo.CurrentCulture, value, typeof(string));
 
 		public string? ConvertToString(ITypeDescriptorContext? context, CultureInfo? culture, object? value) => (string?)ConvertTo(context, culture, value, typeof(string));
+
+		public PropertyDescriptorCollection? GetProperties(object value) => GetProperties(null, value);
+
+		public PropertyDescriptorCollection? GetProperties(ITypeDescriptorContext? context, object value) => GetProperties(context, value, new Attribute[] { BrowsableAttribute.Yes });
+
+		/// <summary>The properties a value of the type of this converter has for the user, or null: see <see cref="GetPropertiesSupported(ITypeDescriptorContext)"/>.</summary>
+		public virtual PropertyDescriptorCollection? GetProperties(ITypeDescriptorContext? context, object value, Attribute[]? attributes) => null;
+
+		public bool GetPropertiesSupported() => GetPropertiesSupported(null);
+
+		/// <summary>Whether the values of the type of this converter have properties to show.</summary>
+		public virtual bool GetPropertiesSupported(ITypeDescriptorContext? context) => false;
 
 		public bool IsValid(object? value) => IsValid(null, value);
 

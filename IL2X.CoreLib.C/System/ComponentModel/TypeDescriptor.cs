@@ -6,13 +6,13 @@ using IL2X.Runtime;
 namespace System.ComponentModel
 {
 	/// <summary>
-	/// What is known about types beyond their members: here the converter of a type.
+	/// What is known about types beyond their members: the converter of a type, and its properties, events
+	/// and attributes as descriptors.
 	///
-	/// Deviations from .NET: only <see cref="GetConverter(Type)"/> and <see cref="GetConverter(object)"/>
-	/// exist; there are no property and event descriptors, no type description providers, and an object that
-	/// describes itself (ICustomTypeDescriptor) is not asked.
+	/// Deviations from .NET: there are no type description providers, no editors, no default property or
+	/// event, no extender properties and no associated objects; what a type has is what reflection finds.
 	/// </summary>
-	public sealed class TypeDescriptor
+	public sealed partial class TypeDescriptor
 	{
 		private static readonly Dictionary<Type, TypeConverter> s_converters = new Dictionary<Type, TypeConverter>();
 
@@ -65,17 +65,17 @@ namespace System.ComponentModel
 			var attribute = (TypeConverterAttribute)attributes[0];
 			Type? converterType = attribute.ConverterType ?? Find(attribute.ConverterTypeName, type);
 			if (converterType is null || !typeof(TypeConverter).IsAssignableFrom(converterType)) return null;
-
-			if (converterType.GetConstructor(new Type[] { typeof(Type) }) != null) return (TypeConverter)Activator.CreateInstance(converterType, new object[] { type })!;
-			return (TypeConverter)Activator.CreateInstance(converterType)!;
+			return (TypeConverter)CreateFor(converterType, type)!;
 		}
 
 		/// <summary>
 		/// The reflectable type with an assembly qualified name, or with the name of a type of the assembly
 		/// of the type that names it; null when there is none. Only the simple name of the assembly counts.
 		/// </summary>
-		private static unsafe Type? Find(string name, Type from)
+		internal static unsafe Type? Find(string name, Type from)
 		{
+			if (!MemberNative.AnyReflectable()) return null;
+
 			string? assemblyName = null;
 			int comma = name.IndexOf(',');
 			if (comma >= 0)

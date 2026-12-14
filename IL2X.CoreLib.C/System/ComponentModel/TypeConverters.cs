@@ -489,6 +489,13 @@ namespace System.ComponentModel
 	/// Deviation from .NET: there are no components and no reference service, so no name stands for an object:
 	/// text converts to null, an object to the empty text and null to "(none)".
 	/// </summary>
+	public class ExpandableObjectConverter : TypeConverter
+	{
+		public override PropertyDescriptorCollection? GetProperties(ITypeDescriptorContext? context, object value, Attribute[]? attributes) => TypeDescriptor.GetProperties(value, attributes);
+
+		public override bool GetPropertiesSupported(ITypeDescriptorContext? context) => true;
+	}
+
 	public class ReferenceConverter : TypeConverter
 	{
 		public ReferenceConverter(Type type) { }
