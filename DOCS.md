@@ -213,6 +213,24 @@ The same in a project for .NET Native AOT, for comparison:
 - **Without `--direct-pinvoke` the library is linked but not used**: the P/Invoke methods still look for a shared library when they are called, as in .NET.
 - **The library is one for the compiler that links it.** `msvc` and `clang` on Windows link the same `.lib`. Build it with the static C runtime, which is what cl and clang use unless told otherwise (`/MT`) and what IL2X builds programs with; a library built with `/MD` brings the DLL form of the runtime into the same program. A hosted compiler needs a library built by its own tools, so publish for it on its own.
 
+#### The hosted targets
+
+A program for `wasm`, `asmjs`, `nacl` or `pnacl` is one module, and nothing can be loaded into it while it runs, so on these targets direct P/Invoke is the only way to call native code:
+
+- **`--direct-pinvoke`, `--direct-pinvoke-list` and `--native-library` work as on Windows.** The functions come from a static library, from `--source`, or from the C library of the target (`strlen`, `qsort`, ...). A function that nothing defines ends the build with the same error as above.
+- **The static library is an archive of the target's own tools**, given with its path:
+
+  | Compiler | Compile | Archive |
+  |----------|---------|---------|
+  | `wasm`, `asmjs` | `emcc -c native.c` | `emar rcs libnative.a native.o` |
+  | `nacl` | `x86_64-nacl-clang -c native.c` | `x86_64-nacl-ar rcs libnative.a native.o` |
+  | `pnacl` | `pnacl-clang -c native.c` | `pnacl-ar rcs libnative.a native.o` |
+
+- **A P/Invoke method that is not direct throws `DllNotFoundException`** when it is called, whatever its library is. `NativeLibrary.Load` throws the same and `NativeLibrary.TryLoad` returns `false`.
+- **Nothing is direct unless it is named**, as on Windows. A program that keeps a P/Invoke method for another system and does not call it here, or catches the exception, builds and runs without the function.
+- **The calling convention of the method plays no part**; these targets have one.
+- **Memory that crosses to native code** is `malloc` and `free`, see [below](#memory-that-crosses-to-native-code).
+
 ### `[LibraryImport]`
 
 `[LibraryImport]` methods are supported. Their marshalling is written as C# code by the LibraryImport source generator of the .NET SDK when the program is compiled to IL; what IL2X compiles is that code and an inner `[DllImport]` method whose arguments need no conversion. So a `[LibraryImport]` method is looked up or bound like any other P/Invoke method, and [direct P/Invoke](#direct-pinvoke) applies to it by the name of its library.

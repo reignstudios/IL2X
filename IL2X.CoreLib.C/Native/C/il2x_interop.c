@@ -5,12 +5,17 @@
 
 #include <errno.h>
 
-#if defined(IL2X_NO_DYNAMIC_LIBRARIES)
+/*
+ * The hosted targets have no shared libraries the way IL2X builds for them: a program of Emscripten is one
+ * module (the old Emscripten of asm.js ends the program in dlopen instead of returning nothing), and
+ * Native Client has no <dlfcn.h> with newlib.
+ */
+#if defined(IL2X_NO_DYNAMIC_LIBRARIES) || defined(__EMSCRIPTEN__) || defined(__native_client__)
 #define IL2X_INTEROP_NONE 1
 #elif defined(_WIN32)
 #define IL2X_INTEROP_WINDOWS 1
 #elif defined(__unix__) || defined(__unix) || defined(__APPLE__) || defined(__linux__) || defined(__ANDROID__) \
-	|| defined(__FreeBSD__) || defined(__EMSCRIPTEN__) || defined(__HAIKU__)
+	|| defined(__FreeBSD__) || defined(__HAIKU__)
 #define IL2X_INTEROP_DLFCN 1
 #else
 #define IL2X_INTEROP_NONE 1

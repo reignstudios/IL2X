@@ -9,8 +9,10 @@
  *   Windows                 LoadLibraryW, GetProcAddress, GetLastError
  *   systems with <dlfcn.h>  dlopen, dlsym, errno
  *   anything else           no shared libraries: nothing can be loaded, and a program that calls a native
- *                           function gets System.DllNotFoundException. Define IL2X_NO_DYNAMIC_LIBRARIES to
- *                           select this on a platform where one of the other two would be chosen.
+ *                           function the linker did not bind gets System.DllNotFoundException. The hosted
+ *                           targets (Emscripten, Native Client) are built this way. Define
+ *                           IL2X_NO_DYNAMIC_LIBRARIES to select this on a platform where one of the other
+ *                           two would be chosen.
  */
 #ifndef IL2X_INTEROP_H
 #define IL2X_INTEROP_H
