@@ -163,8 +163,27 @@ Deviations from .NET Native AOT:
 - **How library names are compared.** .NET compares the name in `[DllImport]` with the entries by the rules of the target: on Windows without regard to case and with `.dll` taken off the `[DllImport]` name; elsewhere with regard to case and with `lib` and `.so` (`.dylib`) taken off. IL2X uses one rule for every target, because one publish can build the same program for several compilers: case is ignored, the extensions `.dll`, `.so` and `.dylib` are taken off both the `[DllImport]` name and the entry, and a `[DllImport]` name that begins with `lib` also matches the entry without it. So `--direct-pinvoke sqlite3` covers `[DllImport("sqlite3")]`, `[DllImport("SQLite3.dll")]` and `[DllImport("libsqlite3.so")]`.
 - **`NameW` / `NameA` are tried for every target**, not only when the target is Windows.
 - **No Windows API is direct by default.** .NET Native AOT binds a list of Windows functions it knows are always there directly; IL2X binds only what is named.
-- **The name has to be an identifier of C** (letters, digits and `_`). A direct P/Invoke method with another entry point, for example an ordinal (`#12`) or a decorated name, is not compiled: it gives a warning and throws `NotSupportedException` when called (an error with `--strict`).
+- **The name has to be an identifier of C** (letters, digits and `_`). A direct P/Invoke method with another entry point, for example a decorated name, is not compiled: it gives a warning and throws `NotSupportedException` when called (an error with `--strict`).
 - **An entry that matches no P/Invoke method is not reported**, as in .NET.
+
+### `[LibraryImport]`
+
+`[LibraryImport]` methods are supported. Their marshalling is written as C# code by the LibraryImport source generator of the .NET SDK when the program is compiled to IL; what IL2X compiles is that code and an inner `[DllImport]` method whose arguments need no conversion. So a `[LibraryImport]` method is looked up or bound like any other P/Invoke method, and [direct P/Invoke](#direct-pinvoke) applies to it by the name of its library.
+
+What the generated code needs is in the core library of IL2X:
+
+| Part | Types |
+|------|-------|
+| Declarations | `LibraryImportAttribute`, `StringMarshalling`, and in `System.Runtime.InteropServices.Marshalling`: `MarshalUsingAttribute`, `NativeMarshallingAttribute`, `CustomMarshallerAttribute`, `MarshalMode`, `ContiguousCollectionMarshallerAttribute` |
+| Strings | `Utf16StringMarshaller` (`StringMarshalling.Utf16`, `UnmanagedType.LPWStr`), `Utf8StringMarshaller` (`StringMarshalling.Utf8`, `UnmanagedType.LPUTF8Str`), `AnsiStringMarshaller` (`UnmanagedType.LPStr`) |
+| Calling conventions | `CallConvCdecl`, `CallConvStdcall`, `CallConvThiscall`, `CallConvFastcall`, `CallConvMemberFunction`, `CallConvSuppressGCTransition`. `[UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]` on a P/Invoke method that names no convention itself decides its convention, as in .NET; the last two are accepted and change nothing. |
+
+`SetLastError = true` (`Marshal.GetLastPInvokeError()`), `bool` and `char` arguments, `in` / `ref` / `out` arguments, function pointers and delegates as callbacks, and marshallers a program writes itself (`[CustomMarshaller]`, named with `[MarshalUsing]` or `[NativeMarshalling]`, with or without state) work as in .NET.
+
+Deviations from .NET:
+
+- **`AnsiStringMarshaller` writes and reads UTF-8** on every system, like `CharSet.Ansi` and `Marshal.PtrToStringAnsi` in IL2X. .NET uses the ANSI code page of the system on Windows.
+- **`BStrStringMarshaller` and the COM marshallers** (`ComVariantMarshaller`, `[GeneratedComInterface]`, ...) are not part of the core library. A program that uses them is compiled with a warning and throws `NotSupportedException` where it reaches them.
 
 ### Libraries that are marked AOT compatible
 

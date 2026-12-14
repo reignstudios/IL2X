@@ -697,6 +697,36 @@ internal sealed partial class InteropStubGenerator
 		return holder;
 	}
 
+	/// <summary>
+	/// The convention of a P/Invoke method that names none itself (CallingConvention.Winapi): the one of
+	/// [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })], which is how a [LibraryImport] method
+	/// says it, otherwise the one of the platform's own interfaces.
+	/// </summary>
+	private static MethodCallingConvention UnmanagedCallConvention(MethodDefinition method)
+	{
+		foreach (var attribute in method.CustomAttributes)
+		{
+			if (attribute.AttributeType.FullName != "System.Runtime.InteropServices.UnmanagedCallConvAttribute") continue;
+
+			foreach (var named in attribute.Fields.Concat(attribute.Properties))
+			{
+				if (named.Name != "CallConvs" || named.Argument.Value is not CustomAttributeArgument[] conventions) continue;
+
+				foreach (var convention in conventions)
+				{
+					switch ((convention.Value as TypeReference)?.FullName)
+					{
+						case "System.Runtime.CompilerServices.CallConvCdecl": return MethodCallingConvention.C;
+						case "System.Runtime.CompilerServices.CallConvStdcall": return MethodCallingConvention.StdCall;
+						case "System.Runtime.CompilerServices.CallConvThiscall": return MethodCallingConvention.ThisCall;
+						case "System.Runtime.CompilerServices.CallConvFastcall": return MethodCallingConvention.FastCall;
+					}
+				}
+			}
+		}
+		return MethodCallingConvention.Unmanaged;
+	}
+
 	private MethodDefinition CreatePInvokeStub(MethodDefinition method)
 	{
 		var info = method.PInvokeInfo;
@@ -712,7 +742,7 @@ internal sealed partial class InteropStubGenerator
 			: info.IsCallConvStdCall ? MethodCallingConvention.StdCall
 			: info.IsCallConvThiscall ? MethodCallingConvention.ThisCall
 			: info.IsCallConvFastcall ? MethodCallingConvention.FastCall
-			: MethodCallingConvention.Unmanaged;
+			: UnmanagedCallConvention(method);
 		var settings = new CallSettings(convention, unicode, info.SupportsLastError);
 
 		var holder = GetPInvokeHolder(method.DeclaringType);

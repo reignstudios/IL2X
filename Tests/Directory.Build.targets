@@ -31,4 +31,21 @@
     </ItemGroup>
   </Target>
 
+  <!--
+    The LibraryImport source generator of the .NET SDK, for every test as in a .NET project: it writes the
+    marshalling code of [LibraryImport] methods, which calls the marshaller types of the core library
+    (System.Runtime.InteropServices.Marshalling). Like the JSON generator it comes with the framework
+    reference the tests do not have, so it is taken from the targeting pack.
+  -->
+  <Target Name="IL2XAddLibraryImportGenerator" BeforeTargets="CoreCompile" DependsOnTargets="IL2XAddJsonSourceGenerator">
+    <PropertyGroup>
+      <_IL2XInteropGenerators>$(NetCoreTargetingPackRoot)\Microsoft.NETCore.App.Ref\$(_IL2XTargetingPackVersion)\analyzers\dotnet\cs</_IL2XInteropGenerators>
+    </PropertyGroup>
+    <Error Condition="!Exists('$(_IL2XInteropGenerators)\Microsoft.Interop.LibraryImportGenerator.dll')" Text="The LibraryImport source generator was not found in '$(_IL2XInteropGenerators)'." />
+    <ItemGroup>
+      <Analyzer Include="$(_IL2XInteropGenerators)\Microsoft.Interop.LibraryImportGenerator.dll" />
+      <Analyzer Include="$(_IL2XInteropGenerators)\Microsoft.Interop.SourceGeneration.dll" />
+    </ItemGroup>
+  </Target>
+
 </Project>

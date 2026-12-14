@@ -65,6 +65,39 @@ namespace System.Runtime.CompilerServices
 	{
 	}
 
+	// ---- calling conventions of native code, as types: named with typeof in [UnmanagedCallConv] and ----
+	// ---- [UnmanagedCallersOnly] and in the signatures of function pointers. Nothing creates them.    ----
+
+	public class CallConvCdecl
+	{
+		public CallConvCdecl() { }
+	}
+
+	public class CallConvStdcall
+	{
+		public CallConvStdcall() { }
+	}
+
+	public class CallConvThiscall
+	{
+		public CallConvThiscall() { }
+	}
+
+	public class CallConvFastcall
+	{
+		public CallConvFastcall() { }
+	}
+
+	public class CallConvMemberFunction
+	{
+		public CallConvMemberFunction() { }
+	}
+
+	public class CallConvSuppressGCTransition
+	{
+		public CallConvSuppressGCTransition() { }
+	}
+
 	[AttributeUsage(AttributeTargets.Field)]
 	public sealed class FixedBufferAttribute : Attribute
 	{

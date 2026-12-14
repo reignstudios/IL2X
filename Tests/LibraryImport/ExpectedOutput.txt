@@ -1,0 +1,28 @@
+abs: 42 3
+out: 0.75 6
+in, out: 11 -3
+ref: 16843009 16843009
+enum: ff 255
+bool result: True False
+bool argument: 1 0
+char: Q 233
+utf16: 6 0 8 4
+utf16 compare: True True
+utf8: 6 0 13 300 4
+utf8 compare: True True
+ansi: 1234
+null string: passed
+string result: =value True
+utf8 marshaller: 9 key=value True True
+utf16 marshaller: 239 0 4 True True
+ansi marshaller: 4 ansi
+stateless marshaller: -7 0
+marshaller of the type: 21
+marshaller with state: 4711 1 1
+function pointer: 9 7 5 3 1
+delegate: 1 3 5 7 9 True
+last error: 1234
+not asked for: 1234
+failed call: True True True
+missing library: DllNotFoundException
+missing function: EntryPointNotFoundException

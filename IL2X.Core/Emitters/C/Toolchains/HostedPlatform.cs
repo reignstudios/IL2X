@@ -203,7 +203,7 @@ public static class HostedPlatform
 		"ProgramLauncher" or "ProgramSingleFile"
 			=> HostedCapabilities.Processes,
 
-		"PInvoke" or "NativeInterop"
+		"PInvoke" or "NativeInterop" or "LibraryImport"
 			=> HostedCapabilities.DynamicPInvoke,
 
 		"FileSystem"
