@@ -1397,6 +1397,24 @@ public sealed partial class IRBuilder
 				Emit(new IRInitArray(arguments[0], token.Field));
 				return;
 
+			case RuntimeIntrinsics.CreateSpan:
+			{
+				// The span is the data of the field where it is in the program: the field is defined with its bytes
+				// and aligned like the elements (see CNames.IsDataBlock), or a primitive that is filled at the start.
+				if (arguments[0] is not IRLoadToken { Field: { InitialValue: { } data } dataField }) throw new CompilationException("RuntimeHelpers.CreateSpan needs the token of a field with constant data");
+				var elementType = target.GenericArguments[0];
+				int elementSize = elementType.IsVector ? 0 : FixedSize(elementType);
+				if (elementSize == 0) throw new CompilationException($"RuntimeHelpers.CreateSpan<{elementType.FullName}>: the elements have to be of a primitive type or an enum");
+
+				var helper = target.DeclaringType.Definition!.Methods.FirstOrDefault(candidate => candidate.Name == "CreateSpanOfData")
+					?? throw new CompilationException("IL2X.CoreLib.C does not define RuntimeHelpers.CreateSpanOfData");
+				var instance = new GenericInstanceMethod(helper);
+				instance.GenericArguments.Add(((GenericInstanceMethod)reference).GenericArguments[0]);
+				Push(new IRCall(types.ResolveMethod(instance, context),
+					[new IRStaticFieldAddress(dataField, types.GetByRefType(dataField.FieldType)), new IRConstInt(data.Length / elementSize, types.Int32)], IRCallKind.Direct));
+				return;
+			}
+
 			// ---- constants of the SIMD permutation ----
 			case RuntimeIntrinsics.InstructionSetIsSupported:
 				PushInt32(target.DeclaringType.IsInstructionSetSupported ? 1 : 0);

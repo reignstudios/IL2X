@@ -12,6 +12,25 @@ namespace System.Runtime.CompilerServices
 		public static extern void InitializeArray(Array array, RuntimeFieldHandle fldHandle);
 
 		/// <summary>
+		/// A span over the constant data the C# compiler stores for 'stackalloc T[] { ... }', for a collection
+		/// expression and for an array initializer that become a ReadOnlySpan&lt;T&gt; of constants. Nothing is
+		/// allocated or copied: the span is the data in the program itself.
+		///
+		/// T has to be a primitive type or an enum, as in .NET. The data is the bytes of the assembly, which is
+		/// the memory of the elements on a little endian machine. That is every target IL2X has; .NET copies
+		/// and swaps the bytes on a big endian one.
+		///
+		/// Deviation from .NET: the field has to be named where the method is called (ldtoken), which is the
+		/// only form the C# compiler writes. A handle from anywhere else (FieldInfo.FieldHandle) is not
+		/// compiled: a warning, and NotSupportedException when the call is reached.
+		/// </summary>
+		[RuntimeIntrinsic(RuntimeIntrinsics.CreateSpan)]
+		public static extern ReadOnlySpan<T> CreateSpan<T>(RuntimeFieldHandle fldHandle);
+
+		/// <summary>What the compiler calls in place of <see cref="CreateSpan"/>, with the address of the field.</summary>
+		internal static unsafe ReadOnlySpan<T> CreateSpanOfData<T>(void* data, int length) => new ReadOnlySpan<T>(data, length);
+
+		/// <summary>
 		/// Values of the type are, or contain, references to managed objects. A constant in every
 		/// instantiation of generic code: the compiler replaces the call with the answer.
 		/// </summary>

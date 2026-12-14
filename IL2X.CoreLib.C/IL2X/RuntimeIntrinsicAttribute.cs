@@ -32,6 +32,12 @@ namespace IL2X
 		/// <summary><c>void RuntimeHelpers.InitializeArray(Array, RuntimeFieldHandle)</c>.</summary>
 		public const string InitializeArray = "RuntimeHelpers.InitializeArray";
 
+		/// <summary>
+		/// <c>ReadOnlySpan&lt;T&gt; RuntimeHelpers.CreateSpan&lt;T&gt;(RuntimeFieldHandle)</c>: a span over the constant
+		/// data of the field, made by <c>RuntimeHelpers.CreateSpanOfData&lt;T&gt;</c>.
+		/// </summary>
+		public const string CreateSpan = "RuntimeHelpers.CreateSpan";
+
 		/// <summary><c>void Unsafe.SkipInit&lt;T&gt;(out T)</c>: a local variable passed directly starts zeroed, nothing else.</summary>
 		public const string UnsafeSkipInit = "Unsafe.SkipInit";
 
