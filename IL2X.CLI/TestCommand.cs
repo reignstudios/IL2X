@@ -36,6 +36,8 @@ internal static class TestCommand
 		that becomes part of the program is the item <NativeLibrary Include="file" /> (--native-library).
 		A test has no library for every compiler, so it names a C source there instead (Native.c), which
 		is built into a static library with the compiler of the run before the program is linked.
+		A test for a program the compiler has to refuse lists the errors (<IL2XExpectedErrors>, one per
+		line as printed): it passes when no executable is built and every one of them was given.
 
 		Options:
 		  --tests <dir>            Directory with the test projects (default: 'Tests', found automatically).
@@ -77,6 +79,9 @@ internal static class TestCommand
 
 		/// <summary>Messages the compiler has to give for the program, each as it is printed ("warning: ...").</summary>
 		public string[] ExpectedDiagnostics { get; init; } = [];
+
+		/// <summary>Errors the compiler has to end with for the program, each as it is printed ("error: ..."): such a test builds no executable.</summary>
+		public string[] ExpectedErrors { get; init; } = [];
 
 		/// <summary>The P/Invoke methods the linker binds (DirectPInvoke items) and the files that list more (DirectPInvokeList items).</summary>
 		public string[] DirectPInvokes { get; init; } = [];
@@ -426,7 +431,16 @@ internal static class TestCommand
 					string label = $"{test.Name} [{toolchain}{(firefox ? "/firefox" : "")}, {variant.Name}]";
 					string? failure;
 
-					if (executables.TryGetValue(toolchain, out string? executable))
+					if (test.ExpectedErrors.Length != 0)
+					{
+						// a program the compiler has to refuse: there is nothing to run
+						var said = result.Diagnostics.All.Select(diagnostic => diagnostic.ToString()).ToHashSet();
+						string? unsaid = test.ExpectedErrors.FirstOrDefault(expected => !said.Contains(expected));
+						if (executables.ContainsKey(toolchain)) failure = "was built, but the compiler has to refuse the program with: " + test.ExpectedErrors[0];
+						else if (unsaid != null) failure = "the compiler did not say: " + unsaid + "\nit said:\n" + DescribeErrors(result.Diagnostics, toolchain, verbose);
+						else failure = null;
+					}
+					else if (executables.TryGetValue(toolchain, out string? executable))
 					{
 						// Build may succeed for another --arch; only run when it matches this machine's native family.
 						if (!HostedPlatform.IsHosted(compiler)
@@ -776,6 +790,7 @@ internal static class TestCommand
 				MaxEmbeddedResourceSize = resourceLimit,
 				Reflectable = CommandLine.SplitNames(Property("IL2XReflect") ?? ""),
 				ExpectedDiagnostics = (Property("IL2XExpectedDiagnostics") ?? "").Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries),
+				ExpectedErrors = (Property("IL2XExpectedErrors") ?? "").Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries),
 				DirectPInvokes = Items("DirectPInvoke"),
 				DirectPInvokeLists = Items("DirectPInvokeList").Select(file => Path.GetFullPath(file, directory)).ToArray(),
 				NativeLibraries = Items("NativeLibrary").Select(file => Path.GetFullPath(file, directory)).ToArray()

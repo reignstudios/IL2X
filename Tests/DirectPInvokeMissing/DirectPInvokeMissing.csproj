@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- The program cannot be linked: what the compiler has to say about it, one error per line as printed. -->
+  <PropertyGroup>
+    <IL2XExpectedErrors>
+      error: The linker did not find the function 'il2x_test_absent_function' for the P/Invoke method 'Absent.il2x_test_absent_function' of the library 'AbsentLibrary', which is bound when the program is linked (direct P/Invoke). Link what defines the function (--native-library, --lib or --source), or do not name the method with --direct-pinvoke, so that the function is looked up when the program runs.
+      error: The linker did not find the function 'il2x_test_absent_shared' for the P/Invoke method 'Absent.First' (and 1 other) of the library 'AbsentLibrary', which is bound when the program is linked (direct P/Invoke). Link what defines the function (--native-library, --lib or --source), or do not name the method with --direct-pinvoke, so that the function is looked up when the program runs.
+    </IL2XExpectedErrors>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <DirectPInvoke Include="AbsentLibrary" />
+  </ItemGroup>
+
+</Project>

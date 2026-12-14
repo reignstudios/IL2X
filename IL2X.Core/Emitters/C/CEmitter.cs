@@ -213,7 +213,9 @@ public sealed partial class CEmitter : IEmitter
 			}
 			else
 			{
-				context.Diagnostics.Error($"Building with {toolchain.Name} failed:\n{build.Output.Trim()}");
+				string output = build.Output.Trim();
+				context.Diagnostics.Error($"Building with {toolchain.Name} failed:\n{output}");
+				foreach (string missing in DescribeMissingDirectImports(output)) context.Diagnostics.Error(missing);
 				result.Success = false;
 			}
 		}
