@@ -283,6 +283,23 @@ Deviations from .NET:
 - **A size of 0 on the hosted targets**: `Marshal.ReAllocCoTaskMem(block, 0)` returns a block of the smallest size; .NET on Unix releases the block and returns zero.
 - **ANSI elements of an array** (`[DllImport]` without `CharSet.Unicode`): the texts of a `string[]` are UTF-8, like every ANSI text in IL2X, and a `char` of a `char[]` is its low byte. .NET uses the ANSI code page of the system on Windows for both. `ArraySubType = UnmanagedType.LPUTF8Str` is accepted for a `string[]`; .NET refuses it.
 
+### Program arguments
+
+`Main(string[] args)` gets the arguments the program was started with, and `Environment.GetCommandLineArgs()` gets the program as element 0 and the same arguments after it, as in .NET. On Windows the arguments are read as UTF-16 (the entry point of the generated C is `wmain`), so every character arrives; on the hosted targets they are UTF-8.
+
+Element 0 is the program as the system names it to the entry point of C:
+
+| Target | Element 0 |
+|--------|-----------|
+| `msvc`, `clang` on Windows | The program the way it was written on the command line (`App`, `bin\App.exe`, or a full path when the program that started it gave one), as in .NET Native AOT. |
+| `wasm`, `asmjs` under Node | The path of the `.js` file of the program, with `/` between its parts. In a page: `./this.program`. |
+| `nacl`, `pnacl` under `sel_ldr` | `NaClMain`, whatever the `.nexe` is called. |
+
+Deviations from .NET:
+
+- **Started with `dotnet App.dll`, .NET gives the path of `App.dll`** as element 0. A program published with .NET Native AOT gives what IL2X gives.
+- **Under `sel_ldr` on Windows, characters outside ASCII are lost** before the program gets them: `sel_ldr` reads its own arguments in the code page of the system.
+
 ### Libraries that are marked AOT compatible
 
 IL2X strongly prefers programs whose libraries are all marked AOT compatible:

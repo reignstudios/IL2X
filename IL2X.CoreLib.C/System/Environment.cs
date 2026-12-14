@@ -64,6 +64,17 @@ namespace System
 			}
 		}
 
+		/// <summary>
+		/// What the program was started with: element 0 is the program, the arguments Main gets come after it.
+		/// A new array every time, like .NET.
+		///
+		/// Element 0 is the program as the system names it to the entry point of C: on Windows the way it was
+		/// written on the command line (a full path when the program that started it gave one), under Node the
+		/// path of the .js file of the program, under sel_ldr the .nexe file as it was given.
+		/// Deviation from .NET: started with 'dotnet App.dll', .NET gives the path of App.dll.
+		/// </summary>
+		public static string[] GetCommandLineArgs() => Startup.GetCommandLineArgs();
+
 		/// <summary>The end of a line on the system the program runs on: "\r\n" on Windows and "\n" everywhere else, like .NET.</summary>
 		public static string NewLine => InteropNative.OSPlatform() == OSInfoPlatform.Windows ? "\r\n" : "\n";
 

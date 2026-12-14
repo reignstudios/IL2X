@@ -967,9 +967,23 @@ public sealed partial class CEmitter : IEmitter
 			&& stringType.FindField("_length") is { } lengthField && stringType.FindField("_firstChar") is { } firstCharField
 			&& EmitExceptionMessage(code, messageField, lengthField, firstCharField);
 
-		code.Append("int main(int argc, char** argv)\n{\n");
+		// The arguments are texts of UTF-16 on Windows: the ones of main are in the code page of the system
+		// there and lose every character that is not in it. IL2X.Runtime.Startup converts either form.
+		code.Append("#if defined(_WIN32)\n#define IL2X_MAIN_UTF16 1\nint wmain(int argc, wchar_t** argv)\n");
+		code.Append("#else\n#define IL2X_MAIN_UTF16 0\nint main(int argc, char** argv)\n#endif\n{\n");
 		if (returnsValue) code.Append("\til2x_i32 result;\n");
 		code.Append("\til2x_runtime_init();\n");
+
+		// Environment.GetCommandLineArgs reads the arguments later: kept in a program that calls it
+		var startupType = state.Types.GetCoreType("IL2X.Runtime", "Startup");
+		if (startupType.FindField("s_arguments") is { IsUsed: true } argumentsField
+			&& startupType.FindField("s_argumentCount") is { } argumentCountField
+			&& startupType.FindField("s_argumentsUtf16") is { } argumentsUtf16Field)
+		{
+			code.Append('\t').Append(names.StaticField(argumentCountField)).Append(" = (il2x_i32)argc;\n");
+			code.Append('\t').Append(names.StaticField(argumentsField)).Append(" = (void**)argv;\n");
+			code.Append('\t').Append(names.StaticField(argumentsUtf16Field)).Append(" = IL2X_MAIN_UTF16;\n");
+		}
 		code.Append("#if defined(IL2X_GC_ENTRY_FRAME_CHECK)\n\t{\n\t\tvolatile char il2x_entry_local = 0;\n\t\til2x_gc_stress_check_entry_frame(&il2x_entry_local);\n\t}\n#endif\n");
 		if (reportsMessage) code.Append("\til2x_exception_message = il2x_main_exception_message;\n");
 		foreach (var (field, dataName) in dataFields)
@@ -1016,7 +1030,8 @@ public sealed partial class CEmitter : IEmitter
 					.Append("*)il2x_resumable_push((il2x_resumable_fn)").Append(names.Method(createArgs))
 					.Append(", ").Append(state.FrameBytesName(createArgs)).Append(");\n");
 				code.Append("\t\targs_frame->p0 = (il2x_i32)argc;\n");
-				code.Append("\t\targs_frame->p1 = (il2x_u8**)argv;\n");
+				code.Append("\t\targs_frame->p1 = (void**)argv;\n");
+				code.Append("\t\targs_frame->p2 = IL2X_MAIN_UTF16;\n");
 				code.Append("\t\tif (il2x_resumable_invoke(&args_frame->base) == IL2X_RESUMABLE_EXCEPTION)\n");
 				code.Append("\t\t{\n\t\t\til2x_resumable_pop();\n\t\t\til2x_throw(il2x_exception_current);\n\t\t}\n");
 				code.Append("\t\targv_managed = args_frame->il2x_ret;\n");
@@ -1059,7 +1074,7 @@ public sealed partial class CEmitter : IEmitter
 			string arguments = "";
 			if (takesArguments)
 			{
-				arguments = names.Method(program.CreateArguments!) + "((il2x_i32)argc, (il2x_u8**)argv)";
+				arguments = names.Method(program.CreateArguments!) + "((il2x_i32)argc, (void**)argv, IL2X_MAIN_UTF16)";
 			}
 			else
 			{

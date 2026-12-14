@@ -1,0 +1,9 @@
+6 5
+GetCommandLineArgs
+[alpha]
+[two words]
+[-x=1]
+[back\slash]
+[42]
+True
+False alpha alpha True

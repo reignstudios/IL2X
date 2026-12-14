@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- ASCII only, so that the test runs everywhere: see CommandLineUnicode for other characters. -->
+  <PropertyGroup>
+    <IL2XArguments>alpha;two words;-x=1;back\slash;42</IL2XArguments>
+    <IL2XExpectedExitCode>6</IL2XExpectedExitCode>
+  </PropertyGroup>
+
+</Project>

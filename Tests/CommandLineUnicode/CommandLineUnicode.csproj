@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Arguments with characters outside ASCII: e with an acute accent, three Japanese characters, and a
+    character outside the basic plane (a surrogate pair in UTF-16).
+    Not run for nacl and pnacl: sel_ldr is a program of Windows that reads its own arguments in the code
+    page of the system, so these characters are lost before the program gets them.
+  -->
+  <PropertyGroup>
+    <IL2XArguments>caf&#233;;&#26085;&#26412;&#35486;;a&#128512;b</IL2XArguments>
+    <IL2XExpectedExitCode>4</IL2XExpectedExitCode>
+  </PropertyGroup>
+
+</Project>

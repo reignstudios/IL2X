@@ -28,7 +28,12 @@ public enum HostedCapabilities
 	/// <summary>HTTP listener / server sockets bound on the host.</summary>
 	HttpServer = 1 << 8,
 	/// <summary>OS / environment CSPRNG (Cryptography.RandomNumberGenerator).</summary>
-	SecureRandom = 1 << 9
+	SecureRandom = 1 << 9,
+	/// <summary>
+	/// Program arguments with characters outside ASCII. sel_ldr is a program of Windows that reads its own
+	/// arguments in the code page of the system, so they are lost before a Native Client program gets them.
+	/// </summary>
+	UnicodeArguments = 1 << 10
 }
 
 /// <summary>
@@ -45,9 +50,11 @@ public static class HostedPlatform
 	{
 		// Node + MEMFS: files. Wasm uses -pthread. Asm.js uses IL2X thread emulation (IL2X_THREAD_EMULATION; no pthreads).
 		CCompiler.Wasm =>
-			HostedCapabilities.Stdio | HostedCapabilities.FileIO | HostedCapabilities.Directories | HostedCapabilities.Threads | HostedCapabilities.SecureRandom,
+			HostedCapabilities.Stdio | HostedCapabilities.FileIO | HostedCapabilities.Directories | HostedCapabilities.Threads | HostedCapabilities.SecureRandom
+			| HostedCapabilities.UnicodeArguments,
 		CCompiler.AsmJs =>
-			HostedCapabilities.Stdio | HostedCapabilities.FileIO | HostedCapabilities.Directories | HostedCapabilities.Threads | HostedCapabilities.SecureRandom,
+			HostedCapabilities.Stdio | HostedCapabilities.FileIO | HostedCapabilities.Directories | HostedCapabilities.Threads | HostedCapabilities.SecureRandom
+			| HostedCapabilities.UnicodeArguments,
 
 		// sel_ldr (newlib + matched irt_core): stdio, FileIO, directories, pthreads, IRT CSPRNG.
 		// No host sockets, devices, process launch, or dynamic P/Invoke.
@@ -215,6 +222,9 @@ public static class HostedPlatform
 		"Cryptography"
 			=> HostedCapabilities.SecureRandom,
 
+		"CommandLineUnicode"
+			=> HostedCapabilities.UnicodeArguments,
+
 		_ => HostedCapabilities.None
 	};
 
@@ -251,6 +261,7 @@ public static class HostedPlatform
 		if (missing.HasFlag(HostedCapabilities.Directories)) parts.Add("full directory APIs");
 		if (missing.HasFlag(HostedCapabilities.FileIO)) parts.Add("file I/O");
 		if (missing.HasFlag(HostedCapabilities.SecureRandom)) parts.Add("CSPRNG");
+		if (missing.HasFlag(HostedCapabilities.UnicodeArguments)) parts.Add("program arguments outside ASCII (sel_ldr)");
 		return "unsupported on this target: " + string.Join(", ", parts);
 	}
 

@@ -1,0 +1,5 @@
+4 3
+4 [caf\u00E9]
+3 [\u65E5\u672C\u8A9E]
+4 [a\uD83D\uDE00b]
+True
