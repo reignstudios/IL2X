@@ -639,7 +639,7 @@ internal static class Program
 		Console.WriteLine("WhenAll of a list: " + sum);
 		Console.WriteLine("WhenAll of nothing: " + Task.WhenAll().IsCompleted + " " + (await Task.WhenAll(new Task<int>[0])).Length);
 
-		Task failed = Task.WhenAll(FailAfter(20, "second"), Task.Delay(5), FailAfter(5, "first"));
+		Task failed = Task.WhenAll(FailAfter(250, "second"), Task.Delay(5), FailAfter(5, "first"));
 		try
 		{
 			await failed;
