@@ -309,3 +309,74 @@ void* il2x_boxed_value(il2x_object* boxed)
 	if (info == 0 || (boxed->type->flags & IL2X_TYPE_VALUE_TYPE) == 0) return 0;
 	return (il2x_u8*)boxed + info->valueOffset;
 }
+
+/* ---- elements of arrays as objects ---- */
+
+/* The description of a value type that can be boxed here: it tells the size of a value and where it is in a box. */
+static il2x_bool il2x_has_value_info(const il2x_type* type)
+{
+	return type != 0 && type->info != 0 && type->info->valueSize != 0;
+}
+
+il2x_bool il2x_array_has_values(il2x_array* array)
+{
+	const il2x_type* elementType = array->object.type->elementType;
+	if (elementType == 0) return 0;
+	if ((elementType->flags & IL2X_TYPE_VALUE_TYPE) == 0) return 1;
+	if ((elementType->flags & IL2X_TYPE_NULLABLE) != 0) return il2x_has_value_info(elementType->elementType);
+	return il2x_has_value_info(elementType);
+}
+
+il2x_object* il2x_array_get_value(il2x_array* array, il2x_i32 position)
+{
+	const il2x_type* arrayType = array->object.type;
+	const il2x_type* elementType = arrayType->elementType;
+	const il2x_u8* element = IL2X_ARRAY_ELEMENTS(array) + (size_t)position * arrayType->elementSize;
+
+	if ((elementType->flags & IL2X_TYPE_VALUE_TYPE) == 0) return *(il2x_object* const*)element;
+
+	if ((elementType->flags & IL2X_TYPE_NULLABLE) != 0)
+	{
+		/* a Nullable<T> is a flag and behind it, at the end, the T */
+		const il2x_type* underlying = elementType->elementType;
+		il2x_u32 size = underlying->info->valueSize;
+		if (*(const il2x_bool*)element == 0) return 0;
+		return il2x_box_bytes(underlying, element + (arrayType->elementSize - size), (il2x_i32)size);
+	}
+	return il2x_box_bytes(elementType, element, (il2x_i32)elementType->info->valueSize);
+}
+
+il2x_bool il2x_array_set_value(il2x_array* array, il2x_i32 position, il2x_object* value)
+{
+	const il2x_type* arrayType = array->object.type;
+	const il2x_type* elementType = arrayType->elementType;
+	il2x_u8* element = IL2X_ARRAY_ELEMENTS(array) + (size_t)position * arrayType->elementSize;
+
+	if ((elementType->flags & IL2X_TYPE_VALUE_TYPE) == 0)
+	{
+		if (value != 0 && !il2x_type_is_a(value->type, elementType)) return 0;
+		*(il2x_object**)element = value;
+		return 1;
+	}
+
+	if (value == 0)
+	{
+		memset(element, 0, arrayType->elementSize);
+		return 1;
+	}
+
+	if ((elementType->flags & IL2X_TYPE_NULLABLE) != 0)
+	{
+		const il2x_type* underlying = elementType->elementType;
+		il2x_u32 size = underlying->info->valueSize;
+		if (value->type != underlying) return 0;
+		memset(element, 0, arrayType->elementSize);
+		*(il2x_bool*)element = 1;
+		memcpy(element + (arrayType->elementSize - size), (const il2x_u8*)value + underlying->info->valueOffset, size);
+		return 1;
+	}
+
+	if (value->type != elementType) return 0;
+	memcpy(element, (const il2x_u8*)value + elementType->info->valueOffset, elementType->info->valueSize);
+	return 1;
+}

@@ -147,5 +147,17 @@ namespace IL2X.Runtime
 		/// <summary>The address of the value in a box; null when the object is not a boxed value.</summary>
 		[NativeExtern(NativeTarget.C, "il2x_boxed_value", Header = "il2x_reflection.h")]
 		internal static extern void* BoxedValue(object boxed);
+
+		/// <summary>Whether the elements of the array can be read and written as objects: not those of an array of pointers.</summary>
+		[NativeExtern(NativeTarget.C, "il2x_array_has_values", Header = "il2x_reflection.h")]
+		internal static extern bool ArrayHasValues(Array array);
+
+		/// <summary>The element at a position among all elements of an array, in a box when it is a value. The position is not checked.</summary>
+		[NativeExtern(NativeTarget.C, "il2x_array_get_value", Header = "il2x_reflection.h")]
+		internal static extern object? ArrayGetValue(Array array, int position);
+
+		/// <summary>Stores an object or the value in a box, null as the default value; false when it is not of the element type. The position is not checked.</summary>
+		[NativeExtern(NativeTarget.C, "il2x_array_set_value", Header = "il2x_reflection.h")]
+		internal static extern bool ArraySetValue(Array array, int position, object? value);
 	}
 }

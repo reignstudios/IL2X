@@ -86,4 +86,16 @@ il2x_object* il2x_box_bytes(const il2x_type* type, const void* value, il2x_i32 s
 /* The address of the value in a box, or 0 when the object is not a boxed value. */
 void* il2x_boxed_value(il2x_object* boxed);
 
+/*
+ * The elements of an array of any element type and number of dimensions as objects (System.Array.GetValue and
+ * SetValue). An element is named by its position among all elements, which the caller has checked.
+ * il2x_array_has_values tells whether the elements can be accessed like this: not those of an array of pointers.
+ * il2x_array_get_value returns a reference as it is, a value in a new box and a Nullable<T> as its T in a box or 0.
+ * il2x_array_set_value stores an object of the element type or the value of a box of exactly the element type
+ * (for a Nullable<T>: of T), and 0 as the default value; it returns 0 and stores nothing for anything else.
+ */
+il2x_bool il2x_array_has_values(il2x_array* array);
+il2x_object* il2x_array_get_value(il2x_array* array, il2x_i32 position);
+il2x_bool il2x_array_set_value(il2x_array* array, il2x_i32 position, il2x_object* value);
+
 #endif

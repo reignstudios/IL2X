@@ -52,10 +52,17 @@ namespace IL2X.Runtime
 			}
 		}
 
+		/// <summary>Like Array.GetValue and SetValue with one index: null stores the default value of T.</summary>
 		object? IList.this[int index]
 		{
-			get => this[index];
-			set => this[index] = (T)value!;
+			get => Array[index];
+			set
+			{
+				T[] array = Array;
+				if (value == null) array[index] = default!;
+				else if (value is T item) array[index] = item;
+				else throw new InvalidCastException("Object cannot be stored in an array of that type.");
+			}
 		}
 
 		public bool Contains(T item) => System.Array.IndexOf(Array, item) >= 0;

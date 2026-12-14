@@ -1,0 +1,29 @@
+-- one dimension
+2 System.Int32 3 1
+[7,8,9]
+a True c
+[a,b,null]
+[0/0,5/2] 1/2
+[0/0,0/0]
+[Light,Dark] Shade
+[4,null] System.Int32 True
+[9223372036854775807,null] [1,200] [null,6/7] Point 7
+[[k, 1],[, 0]] k
+[1,two,3.5]
+2
+4
+-- the non generic list of an array
+1.5 4 InvalidCastException IndexOutOfRangeException IndexOutOfRangeException
+0/0
+-- more dimensions
+6 1 4
+[[1,9,3],[4,8,6]]
+x True [[[null,null],[y,null]],[[null,x],[null,null]]]
+[[0/0,3/4]]
+[[[[0,0]],[[0,5]]]] 5
+-- errors
+IndexOutOfRangeException IndexOutOfRangeException IndexOutOfRangeException
+InvalidCastException InvalidCastException InvalidCastException
+ArgumentException ArgumentException ArgumentException ArgumentException
+IndexOutOfRangeException IndexOutOfRangeException IndexOutOfRangeException InvalidCastException
+ArgumentNullException ArgumentException ArgumentException

@@ -23,8 +23,10 @@ namespace System
 	/// Every array is a non generic IList, see Array.Collections.cs. A multi-dimensional array implements it
 	/// with the methods of IL2X.Runtime.MDArrayHelper&lt;T&gt;, and none of the generic collection interfaces.
 	///
-	/// Deviation from .NET: the members that need to box or unbox elements of an unknown type (GetValue,
-	/// SetValue, the non generic IndexOf, Sort and BinarySearch) do not exist; use the generic ones.
+	/// GetValue and SetValue are in Array.Values.cs.
+	///
+	/// Deviation from .NET: the other members that need to box or unbox elements of an unknown type (the non
+	/// generic IndexOf, Sort and BinarySearch) do not exist; use the generic ones.
 	/// </summary>
 	public abstract partial class Array : ICloneable, System.Collections.IList
 	{
