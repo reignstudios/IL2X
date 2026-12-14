@@ -5,6 +5,13 @@ Translates .NET IL to supported and unsuported .NET platforms and architectures.
 NOTE: <a href="https://github.com/reignstudios/CS2X">CS2X</a> is a language subset for further performance and extended portability for embedded or shader/compute targets<br>
 See [Docs](DOCS.md) for usage!
 
+## Support
+
+If IL2X is useful to you, consider sponsoring the project.  
+Sponsorships help cover development time, infrastructure, and ongoing maintenance.
+
+[Sponsor Reign-Studios on GitHub](https://github.com/sponsors/reignstudios)
+
 ## Goals
 This projects focus is on translating .NET IL for non-supported .NET targets & performance. Portibility is a big focus.
 * Native performance, faster or as close as we can get
