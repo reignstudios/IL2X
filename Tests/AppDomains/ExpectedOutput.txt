@@ -1,0 +1,34 @@
+-- the domain
+same object: True, is a MarshalByRefObject: True
+name: AppDomains, id: 1, default: True, trusted: True, homogenous: True
+base directory: True, of the setup: True
+search path: null, dynamic directory: null, shadow copies: False, unloading: False
+text: Name:AppDomains | There are no context policies.
+-- assemblies
+the program: 1, the core library: 1, nothing: 0, a new array every time: True
+by name: AppDomains, by full name: AppDomains, unknown: not found
+reflection only: 0
+loaded: True True
+unknown: FileNotFoundException
+-- data
+before: null
+after: 42, 42, of the context, null
+changed: changed, null, 0, 9
+no name: ArgumentNullException name
+switch: null
+switch: True
+-- only one
+create: PlatformNotSupportedException: Secondary AppDomains are not supported on this platform.
+unload: CannotUnloadAppDomainException: Operation is not supported on this platform., a SystemException: True
+create without a name: friendlyName
+unload nothing: domain
+policy: Some.Assembly, Version=1.0.0.0
+policy of nothing: ArgumentException assemblyName
+default message: Attempt to unload the AppDomain failed.
+-- events
+handlers added
+handlers removed
+unhandled: True True True
+resolve: Some.Name True True
+load: True, first chance: failed
+resolved: True

@@ -295,6 +295,20 @@ The scan is deliberately simple. It does not see a name that reaches the call an
 
 Only the assemblies that refer to `Assembly.Load`, or to a method that passes a name on to it, are read for this. The scan took about 0.05 s of the 13 s it takes to compile a large windowed application whose libraries load their back ends this way, and takes nothing measurable in a program without such calls.
 
+##### The application domain
+
+`AppDomain.CurrentDomain` is there for programs and libraries that ask it where the program is and what it is made of. A compiled program is one executable, which makes these the deviations from .NET:
+
+- `GetAssemblies()` returns every assembly the program was compiled from, the core library first. In .NET the list grows while assemblies are loaded; here it is complete from the start and never changes. An assembly that is only part of the program because it was named with `--reflect` is listed as well.
+- The events take handlers, but none of them is ever raised:
+  - `UnhandledException` and `FirstChanceException`: an exception that nothing catches is reported by the runtime on the standard error stream and ends the program with exit code 255, without running managed code.
+  - `ProcessExit` and `DomainUnload`: no managed code runs after `Main` returns.
+  - `AssemblyLoad`, `AssemblyResolve`, `TypeResolve` and `ResourceResolve`: nothing is loaded or looked for outside the program at run time.
+- `GetData` returns what `SetData` or `AppContext.SetData` stored and `null` for every other name: the runtime has no settings of its own.
+- `ExecuteAssembly`, `CreateInstance` and the methods like it, the principal methods and the monitoring counters do not exist. `CreateDomain` and `Unload` throw as they do in .NET.
+
+A program that does not use `AppDomain` carries nothing of it. The list of assemblies is the table `Assembly.Load` and `Assembly.GetEntryAssembly` read.
+
 ---
 
 ## `test`
