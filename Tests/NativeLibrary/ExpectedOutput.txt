@@ -29,3 +29,6 @@ last error: -1 1234 -1 77
 handle: 100 101 1
 handle, generated: 5 6 True 50 False True 3
 handles released: 0
+handle as the result and out: 200 201 False True 60 False True 2
+handle as ref: False True True False 7 2
+handles released: 0

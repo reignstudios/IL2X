@@ -812,6 +812,7 @@ internal sealed partial class InteropStubGenerator
 		var returnType = StripModifiers(signature.ReturnType);
 		bool returnsValue = types.ResolveType(returnType, GenericContext.Empty).Kind != ResolvedTypeKind.Void;
 		TypeReference nativeReturnType = voidType;
+		Action? prepareResult = null;
 		Action? convertResult = null;
 		if (returnsValue)
 		{
@@ -829,7 +830,35 @@ internal sealed partial class InteropStubGenerator
 			}
 
 			nativeReturnType = marshalling.NativeType;
-			switch (marshalling.Kind)
+			var resolvedReturnType = types.ResolveType(returnType, GenericContext.Empty);
+			if (IsSafeHandle(resolvedReturnType))
+			{
+				// Like .NET: the object exists before the function is called, so that a handle the function
+				// returns is never left without an owner because there was no memory for the object.
+				MethodDefinition constructor;
+				try
+				{
+					constructor = SafeHandleConstructor(resolvedReturnType);
+				}
+				catch (CompilationException exception)
+				{
+					throw Unsupported("the result: " + exception.Message);
+				}
+
+				var safeHandle = Local(il, returnType);
+				prepareResult = () =>
+				{
+					il.Emit(OpCodes.Newobj, constructor);
+					il.Emit(OpCodes.Stloc, safeHandle);
+				};
+				convertResult = () =>
+				{
+					il.Emit(OpCodes.Ldloc, safeHandle);
+					il.Emit(OpCodes.Call, Helper("InitSafeHandle"));
+					il.Emit(OpCodes.Ldloc, safeHandle);
+				};
+			}
+			else switch (marshalling.Kind)
 			{
 				case MarshalKind.Identity:
 					break;
@@ -866,6 +895,7 @@ internal sealed partial class InteropStubGenerator
 			site.Parameters.Add(new ParameterDefinition(plan.NativeType));
 			plan.Prepare?.Invoke();
 		}
+		prepareResult?.Invoke();
 
 		// ---- the call ----
 		if (settings.SetLastError) il.Emit(OpCodes.Call, Helper("ClearLastError"));
@@ -907,6 +937,9 @@ internal sealed partial class InteropStubGenerator
 			var element = Classify(elementType, info, unicode, false);
 			bool copyIn = !isOut || isIn;   // 'out' carries nothing in
 			bool copyOut = !isIn || isOut;  // 'in' and [In] ref carry nothing back
+
+			var resolvedElementType = types.ResolveType(elementType, GenericContext.Empty);
+			if (IsSafeHandle(resolvedElementType)) return PlanSafeHandleByReference(il, argument, elementType, resolvedElementType, copyIn, copyOut);
 
 			switch (element.Kind)
 			{
@@ -1120,6 +1153,75 @@ internal sealed partial class InteropStubGenerator
 			default:
 				throw Unsupported($"values of type '{type.FullName}' cannot be passed to native code");
 		}
+	}
+
+	/// <summary>
+	/// A SafeHandle by reference: native code gets the address of the handle. Like .NET, 'out' always stores a
+	/// new object, and 'ref' stores a new object when the function changed the handle and leaves the object
+	/// of the caller alone otherwise. The object is made before the call, see the result of a call.
+	/// </summary>
+	private ArgumentPlan PlanSafeHandleByReference(ILProcessor il, ParameterDefinition argument, TypeReference type, ResolvedType resolved, bool copyIn, bool copyOut)
+	{
+		var constructor = copyOut ? SafeHandleConstructor(resolved) : null;
+		var native = Local(il, intPtrType);
+		var original = Local(il, intPtrType);
+		var fresh = copyOut ? Local(il, type) : null;
+		return new ArgumentPlan
+		{
+			NativeType = new PointerType(intPtrType),
+			Prepare = () =>
+			{
+				if (copyOut)
+				{
+					il.Emit(OpCodes.Newobj, constructor!);
+					il.Emit(OpCodes.Stloc, fresh!);
+				}
+				if (copyIn)
+				{
+					il.Emit(OpCodes.Ldarg, argument);
+					il.Emit(OpCodes.Ldind_Ref);
+					il.Emit(OpCodes.Call, Helper("SafeHandleValue"));
+				}
+				else
+				{
+					il.Emit(OpCodes.Ldc_I4_0);
+					il.Emit(OpCodes.Conv_I);
+				}
+				il.Emit(OpCodes.Stloc, native);
+				il.Emit(OpCodes.Ldloc, native);
+				il.Emit(OpCodes.Stloc, original);
+			},
+			Load = () => il.Emit(OpCodes.Ldloca, native),
+			After = !copyOut ? null : () =>
+			{
+				var unchanged = il.Create(OpCodes.Nop);
+				if (copyIn)
+				{
+					il.Emit(OpCodes.Ldloc, native);
+					il.Emit(OpCodes.Ldloc, original);
+					il.Emit(OpCodes.Beq, unchanged);
+				}
+				il.Emit(OpCodes.Ldloc, native);
+				il.Emit(OpCodes.Ldloc, fresh!);
+				il.Emit(OpCodes.Call, Helper("InitSafeHandle"));
+				il.Emit(OpCodes.Ldarg, argument);
+				il.Emit(OpCodes.Ldloc, fresh!);
+				il.Emit(OpCodes.Stind_Ref);
+				il.Append(unchanged);
+			}
+		};
+	}
+
+	/// <summary>The constructor that makes the object for a handle native code returns.</summary>
+	private static MethodDefinition SafeHandleConstructor(ResolvedType type)
+	{
+		var definition = type.Definition;
+		if (definition == null || definition.IsAbstract || type.GenericArguments.Count != 0)
+		{
+			throw Unsupported($"a handle native code returns needs a type an object can be made of; '{type.FullName}' is abstract or generic");
+		}
+		return definition.Methods.FirstOrDefault(method => method.IsConstructor && !method.IsStatic && method.Parameters.Count == 0)
+			?? throw Unsupported($"a handle native code returns needs a constructor without parameters, which '{type.FullName}' does not have");
 	}
 
 	// ---- delegates ----

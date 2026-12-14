@@ -373,6 +373,9 @@ namespace IL2X.Runtime
 			return handle.DangerousGetHandle();
 		}
 
+		/// <summary>Gives the object made for it the handle native code returned (a SafeHandle as the result or by reference).</summary>
+		internal static void InitSafeHandle(IntPtr handle, SafeHandle safeHandle) => safeHandle.InitHandle(handle);
+
 		internal static void ThrowArgumentNull(string name) => throw new ArgumentNullException(name);
 
 		/// <summary>A structure is read from a null address (Marshal.PtrToStructure of a value type).</summary>

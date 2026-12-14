@@ -187,6 +187,16 @@ internal static unsafe class Classic
 
 	[DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
 	internal static extern int suite_open_count();
+
+	// a handle native code returns: the marshalling makes the object for it
+	[DllImport(Library, CallingConvention = CallingConvention.Cdecl, EntryPoint = "suite_open")]
+	internal static extern StreamHandle suite_open_handle(int first);
+
+	[DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+	internal static extern bool suite_create(int first, out StreamHandle stream);
+
+	[DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+	internal static extern bool suite_reopen(ref StreamHandle stream, int first);
 }
 
 /// <summary>The library through [LibraryImport].</summary>
@@ -513,6 +523,28 @@ internal static unsafe class Program
 		generated.Dispose();
 		second.Dispose();
 		none.Dispose();
+		Console.WriteLine("handles released: " + Classic.suite_open_count());
+
+		// the same through [DllImport]: as the result, as an out argument, and as a ref argument, where the
+		// object of the caller stays unless the library stored another handle
+		StreamHandle returned = Classic.suite_open_handle(200);
+		created = Classic.suite_create(60, out StreamHandle stored);
+		refused = Classic.suite_create(-1, out StreamHandle invalid);
+		Console.WriteLine("handle as the result and out: " + Classic.suite_read(returned) + " " + Classic.suite_read(returned) + " " + returned.IsInvalid + " " + created + " " + Classic.suite_read(stored)
+			+ " " + refused + " " + invalid.IsInvalid + " " + Classic.suite_open_count());
+
+		StreamHandle before = stored;
+		bool kept = Classic.suite_reopen(ref stored, -1);
+		bool same = ReferenceEquals(before, stored);
+		bool reopened = Classic.suite_reopen(ref stored, 7);
+		Console.WriteLine("handle as ref: " + kept + " " + same + " " + reopened + " " + ReferenceEquals(before, stored) + " " + Classic.suite_read(stored) + " " + Classic.suite_open_count());
+
+		// the library closed the stream of the object that was replaced
+		before.SetHandleAsInvalid();
+		before.Dispose();
+		returned.Dispose();
+		stored.Dispose();
+		invalid.Dispose();
 		Console.WriteLine("handles released: " + Classic.suite_open_count());
 	}
 

@@ -312,3 +312,19 @@ SUITE_API int suite_open_count(void)
 {
 	return suite_open_streams;
 }
+
+/*
+ * Opens another stream in place of the given one, which is closed; a negative number leaves the stream as it
+ * is. The new stream is opened first, so that it is never at the address of the old one: a handle that
+ * changed is how the caller knows there is a new stream.
+ */
+SUITE_API int suite_reopen(suite_stream** stream, int first)
+{
+	suite_stream* opened;
+	if (first < 0) return 0;
+
+	opened = suite_open(first);
+	suite_close(*stream);
+	*stream = opened;
+	return 1;
+}
