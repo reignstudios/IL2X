@@ -258,7 +258,8 @@ void il2x_console_set_colors(il2x_i32 foreground, il2x_i32 background)
 	IL2X_CONSOLE_UNLOCK(stdout);
 }
 
-#elif (defined(__unix__) || defined(__unix) || defined(__APPLE__)) && !defined(__native_client__)
+/* Not Emscripten: its isatty says that the standard streams are terminals whatever they are. */
+#elif (defined(__unix__) || defined(__unix) || defined(__APPLE__)) && !defined(__native_client__) && !defined(__EMSCRIPTEN__)
 
 #include <unistd.h>
 
