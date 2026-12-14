@@ -243,6 +243,7 @@ What the marshalling of P/Invoke does with it, for `[DllImport]` and `[LibraryIm
 
 - **A string a native function returns is copied and then released** with `Marshal.FreeCoTaskMem`: the function has to allocate it with `CoTaskMemAlloc` on Windows and with `malloc` elsewhere. The same holds for a string result of a delegate made from a function pointer, and for the arrays and spans a `[LibraryImport]` method returns. A function that returns text it keeps itself (a literal, a static buffer) must not be declared as returning `string`: declare the result as `IntPtr` and read it with `Marshal.PtrToStringUTF8` or `Marshal.PtrToStringUni`.
 - **Text in a structure** (`string` fields as `LPWStr`, `LPStr`, `LPUTF8Str`) is task memory. Native code that is given the structure by reference may release a text with `CoTaskMemFree` and store another from `CoTaskMemAlloc`; after the call the marshalling reads the texts and releases whatever the structure holds then. `Marshal.StructureToPtr` allocates the texts and `Marshal.DestroyStructure` releases them.
+- **The texts of a `string[]` argument** are task memory as well, each text on its own. Native code may release one with `CoTaskMemFree` and store another from `CoTaskMemAlloc`; after the call the marshalling reads the texts back if the argument is `[Out]`, and releases whatever the array holds then. The array of addresses itself, like the copy of a `bool[]` or of an ANSI `char[]`, only lives for the time of the call.
 - **A string argument by value** is a copy that only lives for the time of the call (or the characters of the string itself for UTF-16). Native code must not keep or release it.
 - **`Marshal.FreeCoTaskMem` and `Marshal.FreeHGlobal` ignore zero**, and on Windows every value below 64K, which Windows uses for atoms and resource numbers in place of addresses.
 - **`Marshal.ReAllocCoTaskMem` with a size of 0** releases the block and returns zero on Windows.
@@ -254,6 +255,7 @@ Deviations from .NET:
 - **`NativeMemory` is the heap of the C runtime the program is linked with**, which is the static one. Native code that is part of the program (`--native-library`, `--source`) uses the same heap. .NET uses the C runtime DLL of Windows.
 - **Aligned blocks on the hosted targets** are ordinary blocks with the aligned address somewhere inside, because C89 has no aligned allocation. Native code cannot release them with `free`, and `NativeMemory.AlignedFree` cannot release a block of `aligned_alloc`.
 - **A size of 0 on the hosted targets**: `Marshal.ReAllocCoTaskMem(block, 0)` returns a block of the smallest size; .NET on Unix releases the block and returns zero.
+- **ANSI elements of an array** (`[DllImport]` without `CharSet.Unicode`): the texts of a `string[]` are UTF-8, like every ANSI text in IL2X, and a `char` of a `char[]` is its low byte. .NET uses the ANSI code page of the system on Windows for both. `ArraySubType = UnmanagedType.LPUTF8Str` is accepted for a `string[]`; .NET refuses it.
 
 ### Libraries that are marked AOT compatible
 

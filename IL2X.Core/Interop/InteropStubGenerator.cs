@@ -27,8 +27,8 @@ namespace IL2X.Core.Interop;
 ///
 /// What is not supported is reported as a <see cref="CompilationException"/> that says which part of a
 /// signature cannot be converted; the caller turns that into code that throws when it is reached.
-/// Not supported: arrays of types that need conversion (bool[], string[], arrays of structures with such
-/// fields), 'ref string', arrays and by-value arrays as fields (UnmanagedType.ByValArray), COM interfaces,
+/// Not supported: arrays of structures with fields that need conversion, arrays by reference, 'ref string',
+/// arrays and by-value arrays as fields (UnmanagedType.ByValArray), COM interfaces,
 /// VARIANT, BSTR, SAFEARRAY, custom marshallers, PreserveSig = false.
 /// </summary>
 /// <summary>
@@ -47,6 +47,9 @@ internal sealed partial class InteropStubGenerator
 	private const int UnicodeNames = 2;
 
 	private const NativeType LPUTF8Str = (NativeType)0x30;
+
+	// what compilers write for the elements of an array that names none (NATIVE_TYPE_MAX)
+	private const NativeType UnspecifiedElement = (NativeType)0x50;
 
 	// row ids of real methods are far below this; ids only have to be unique within their type
 	private const uint FirstSyntheticRowId = 0x00E00000;
@@ -220,7 +223,10 @@ internal sealed partial class InteropStubGenerator
 		StringBuilder,
 
 		/// <summary>An array of elements that need no conversion, passed as the address of the first element.</summary>
-		Array
+		Array,
+
+		/// <summary>An array of bool, ANSI characters or text, passed as the address of a copy with converted elements.</summary>
+		ConvertedArray
 	}
 
 	private sealed class Marshalling
@@ -245,8 +251,11 @@ internal sealed partial class InteropStubGenerator
 		/// <summary>Struct and Class.</summary>
 		public StructPlan? Struct { get; init; }
 
-		/// <summary>Array: the type of the elements.</summary>
+		/// <summary>Array and ConvertedArray: the type of the elements.</summary>
 		public TypeReference? ElementType { get; init; }
+
+		/// <summary>ConvertedArray: how an element is converted.</summary>
+		public Marshalling? Element { get; init; }
 	}
 
 	private sealed record FieldPlan(FieldDefinition Managed, FieldDefinition Native, Marshalling Marshalling);
@@ -430,13 +439,29 @@ internal sealed partial class InteropStubGenerator
 				if (isField || reference is not ArrayType { IsVector: true } array) break;
 				if (native is not (NativeType.None or NativeType.Array)) break;
 
-				var element = Classify(array.ElementType, null, unicode, true);
-				if (element.Kind != MarshalKind.Identity)
-				{
-					throw Unsupported($"arrays of '{type.ElementType!.FullName}' cannot be passed to native code, because the elements need conversion");
-				}
+				// what the elements are in native code: ArraySubType of [MarshalAs], otherwise as a value of the type alone
+				var elementInfo = info is ArrayMarshalInfo { ElementType: not (NativeType.None or UnspecifiedElement) } arrayInfo ? new MarshalInfo(arrayInfo.ElementType) : null;
+				var element = Classify(array.ElementType, elementInfo, unicode, true);
 				var elementType = StripModifiers(array.ElementType);
-				return new Marshalling { Kind = MarshalKind.Array, NativeType = new PointerType(elementType), ElementType = elementType };
+				if (element.Kind == MarshalKind.Identity)
+				{
+					return new Marshalling { Kind = MarshalKind.Array, NativeType = new PointerType(elementType), ElementType = elementType };
+				}
+
+				var elementKind = types.ResolveType(elementType, GenericContext.Empty).Kind;
+				bool converted = element.Kind == MarshalKind.String
+					|| (element.Kind == MarshalKind.Scalar && elementKind is ResolvedTypeKind.Boolean or ResolvedTypeKind.Char);
+				if (!converted)
+				{
+					throw Unsupported($"arrays of '{type.ElementType!.FullName}' cannot be passed to native code, because the elements need a conversion that is not supported for arrays");
+				}
+				return new Marshalling
+				{
+					Kind = MarshalKind.ConvertedArray,
+					NativeType = new PointerType(element.NativeType),
+					ElementType = elementType,
+					Element = element
+				};
 			}
 		}
 
@@ -1128,6 +1153,69 @@ internal sealed partial class InteropStubGenerator
 						il.Emit(OpCodes.Call, Helper("ArrayPointer"));
 					}
 				};
+
+			case MarshalKind.ConvertedArray:
+			{
+				// Like .NET: native code gets a copy, which is copied back only for [Out]; with [Out] alone
+				// nothing is copied in. The conversions are library code (InteropMarshal).
+				bool copyIn = isIn || !isOut;
+				bool copyOut = isOut;
+				var element = marshalling.Element!;
+				var native = Local(il, voidPointerType);
+
+				string name;
+				Action? loadFormat = null;
+				if (element.Kind == MarshalKind.String)
+				{
+					name = "StringArray";
+					loadFormat = () => il.Emit(element.Utf16 ? OpCodes.Ldc_I4_1 : OpCodes.Ldc_I4_0);
+				}
+				else if (types.ResolveType(marshalling.ElementType!, GenericContext.Empty).Kind == ResolvedTypeKind.Boolean)
+				{
+					name = "BoolArray";
+					loadFormat = () => il.Emit(OpCodes.Ldc_I4, element.NativeType == int16Type ? 2 : 4);
+				}
+				else
+				{
+					name = "CharArray";
+				}
+
+				return new ArgumentPlan
+				{
+					NativeType = marshalling.NativeType,
+					Prepare = () =>
+					{
+						il.Emit(OpCodes.Ldarg, argument);
+						loadFormat?.Invoke();
+						il.Emit(copyIn ? OpCodes.Ldc_I4_1 : OpCodes.Ldc_I4_0);
+						il.Emit(OpCodes.Call, Helper(name + "ToNative"));
+						il.Emit(OpCodes.Stloc, native);
+					},
+					Load = () => il.Emit(OpCodes.Ldloc, native),
+					After = () =>
+					{
+						if (copyOut)
+						{
+							il.Emit(OpCodes.Ldarg, argument);
+							il.Emit(OpCodes.Ldloc, native);
+							loadFormat?.Invoke();
+							il.Emit(OpCodes.Call, Helper(name + "FromNative"));
+						}
+
+						if (element.Kind == MarshalKind.String)
+						{
+							il.Emit(OpCodes.Ldarg, argument);
+							il.Emit(OpCodes.Ldloc, native);
+							il.Emit(OpCodes.Call, Helper("StringArrayFree"));
+						}
+						else
+						{
+							il.Emit(OpCodes.Ldloc, native);
+							il.Emit(OpCodes.Call, Helper("Free"));
+						}
+					}
+				};
+			}
 
 			case MarshalKind.Struct:
 			{

@@ -494,6 +494,43 @@ MEMORY_API int memory_entry_rename(memory_entry* entry)
 	return count;
 }
 
+/* ---- arrays of text ---- */
+
+/* How many of the texts are blocks of the task allocator. The library notes the first two (the second 0, the first 1). */
+MEMORY_API int memory_texts_read(memory_char16** texts, int count)
+{
+	int known = 0;
+	int i;
+	for (i = 0; i < count; ++i)
+	{
+		if (i < 2) memory_note(texts[i]);
+		known += memory_is_task_block(texts[i]);
+	}
+	return known;
+}
+
+/*
+ * Releases the texts of the array and stores new ones in their place, except for the second, where it stores
+ * none: whoever owns the array releases them (the last 0, the first 1 of what the library notes). Returns how
+ * many of the old texts were blocks of the task allocator; a text that is something else stays.
+ */
+MEMORY_API int memory_texts_replace(char** texts, int count)
+{
+	int known = 0;
+	int i;
+	for (i = 0; i < count; ++i)
+	{
+		if (texts[i] != 0)
+		{
+			if (!memory_is_task_block(texts[i])) continue;
+			memory_release_task_block(texts[i]);
+			++known;
+		}
+		texts[i] = i == 1 ? 0 : memory_make_utf8("text", i);
+	}
+	return known;
+}
+
 /* ---- local memory (Marshal.AllocHGlobal), the C heap (NativeMemory) and aligned blocks ---- */
 
 #if defined(_WIN32)

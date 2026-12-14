@@ -13,6 +13,9 @@ text of the program; taken: True True True True
 structure by value: 2 texts of the task allocator; released: True True
 structure by reference: 2 texts replaced, 8, name 8, note 8; released: True True
 structure in native memory: 12, 2 texts replaced, 9, name 9, note 9; released: False True True
+array of text: 2 texts of the task allocator; released: True True
+array of text the library replaced: 2, text 0|(null)|text 2; released: True True
+array of text the library stored: 0, text 0|(null)|text 2; released: True True
 local memory of the program; taken: True True True True
 local memory of the library: 90; handle released: True
 local memory: resized from nothing, zeroed, and nothing released for values that are no addresses

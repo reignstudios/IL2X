@@ -363,6 +363,110 @@ namespace IL2X.Runtime
 		/// <summary>The address of the first element; null for null.</summary>
 		internal static void* ArrayPointer(Array? array) => array == null ? null : InteropNative.ArrayData(array);
 
+		// Arrays whose elements are not the same in native code (bool, ANSI characters, text): native code gets
+		// a copy on the C heap for the time of the call. Like .NET: the copy is copied back only for [Out],
+		// with [Out] alone it starts as zeros, no array is no address and an empty array is still an address.
+		// The texts of an array of text are CoTaskMem memory, so native code may release one and store another.
+		//
+		// Deviation from .NET: an ANSI character is the low byte of the char (.NET: the ANSI code page).
+
+		private static void* AllocElements(int length, int elementSize)
+		{
+			void* elements = InteropNative.AllocZeroed((nuint)(length == 0 ? 1 : length), (nuint)elementSize);
+			if (elements == null) ThrowHelper.ThrowOutOfMemory();
+			return elements;
+		}
+
+		/// <summary>A bool[] as an array of BOOL (4 bytes each) or VARIANT_BOOL (2 bytes each, true is -1); release with <see cref="Free"/>.</summary>
+		internal static void* BoolArrayToNative(bool[]? array, int elementSize, bool copyIn)
+		{
+			if (array == null) return null;
+
+			void* elements = AllocElements(array.Length, elementSize);
+			if (copyIn)
+			{
+				if (elementSize == 4)
+				{
+					for (int i = 0; i < array.Length; ++i) ((int*)elements)[i] = array[i] ? 1 : 0;
+				}
+				else
+				{
+					for (int i = 0; i < array.Length; ++i) ((short*)elements)[i] = (short)(array[i] ? -1 : 0);
+				}
+			}
+			return elements;
+		}
+
+		internal static void BoolArrayFromNative(bool[]? array, void* elements, int elementSize)
+		{
+			if (array == null) return;
+
+			if (elementSize == 4)
+			{
+				for (int i = 0; i < array.Length; ++i) array[i] = ((int*)elements)[i] != 0;
+			}
+			else
+			{
+				for (int i = 0; i < array.Length; ++i) array[i] = ((short*)elements)[i] != 0;
+			}
+		}
+
+		/// <summary>A char[] as an array of ANSI characters (1 byte each); release with <see cref="Free"/>.</summary>
+		internal static void* CharArrayToNative(char[]? array, bool copyIn)
+		{
+			if (array == null) return null;
+
+			byte* elements = (byte*)AllocElements(array.Length, 1);
+			if (copyIn)
+			{
+				for (int i = 0; i < array.Length; ++i) elements[i] = (byte)array[i];
+			}
+			return elements;
+		}
+
+		internal static void CharArrayFromNative(char[]? array, void* elements)
+		{
+			if (array == null) return;
+			for (int i = 0; i < array.Length; ++i) array[i] = (char)((byte*)elements)[i];
+		}
+
+		/// <summary>A string[] as an array of addresses of zero terminated text; release with <see cref="StringArrayFree"/>.</summary>
+		internal static void* StringArrayToNative(string?[]? array, bool utf16, bool copyIn)
+		{
+			if (array == null) return null;
+
+			void** elements = (void**)AllocElements(array.Length, sizeof(void*));
+			if (copyIn)
+			{
+				for (int i = 0; i < array.Length; ++i)
+				{
+					elements[i] = utf16 ? (void*)StringToTaskUtf16(array[i]) : StringToTaskUtf8(array[i]);
+				}
+			}
+			return elements;
+		}
+
+		internal static void StringArrayFromNative(string?[]? array, void* elements, bool utf16)
+		{
+			if (array == null) return;
+			for (int i = 0; i < array.Length; ++i)
+			{
+				void* text = ((void**)elements)[i];
+				array[i] = utf16 ? Utf16ToString((char*)text) : Utf8ToString((byte*)text);
+			}
+		}
+
+		/// <summary>
+		/// Releases the texts the array holds after the call, those of the program or what native code stored
+		/// in their place, and the array.
+		/// </summary>
+		internal static void StringArrayFree(string?[]? array, void* elements)
+		{
+			if (array == null) return;
+			for (int i = 0; i < array.Length; ++i) InteropNative.TaskFree(((void**)elements)[i]);
+			InteropNative.Free(elements);
+		}
+
 		/// <summary>
 		/// The handle a SafeHandle argument stands for.
 		/// Deviation from .NET: the handle is not kept open for the time of the call (no DangerousAddRef).

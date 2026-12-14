@@ -152,6 +152,51 @@ internal static unsafe class Classic
 	[DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
 	internal static extern int suite_count_set(byte[] flags, int count);
 
+	// arrays whose elements are converted: native code gets a copy, which is copied back for [Out] only
+	[DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+	internal static extern int suite_count_true(bool[]? flags, int count);
+
+	[DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+	internal static extern int suite_count_variant([MarshalAs(UnmanagedType.LPArray, ArraySubType = UnmanagedType.VariantBool)] bool[] flags, int count);
+
+	[DllImport(Library, CallingConvention = CallingConvention.Cdecl, EntryPoint = "suite_count_set")]
+	internal static extern int suite_count_set_bool([MarshalAs(UnmanagedType.LPArray, ArraySubType = UnmanagedType.U1)] bool[] flags, int count);
+
+	[DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+	internal static extern void suite_invert(bool[] flags, int count);
+
+	[DllImport(Library, CallingConvention = CallingConvention.Cdecl, EntryPoint = "suite_invert")]
+	internal static extern void suite_invert_back([In, Out] bool[] flags, int count);
+
+	[DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+	internal static extern int suite_first_flags([Out] bool[] flags, int count);
+
+	[DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+	internal static extern int suite_total_length(string?[]? texts, int count);
+
+	// what the method says about the elements comes before the charset
+	[DllImport(Library, CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Unicode, EntryPoint = "suite_total_length")]
+	internal static extern int suite_total_length_narrow([MarshalAs(UnmanagedType.LPArray, ArraySubType = UnmanagedType.LPStr)] string?[] texts, int count);
+
+	[DllImport(Library, CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Unicode)]
+	internal static extern int suite_total_length16(string?[] texts, int count);
+
+	[DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+	internal static extern void suite_upper_texts(string?[] texts, int count);
+
+	[DllImport(Library, CallingConvention = CallingConvention.Cdecl, EntryPoint = "suite_upper_texts")]
+	internal static extern void suite_upper_texts_back([In, Out] string?[] texts, int count);
+
+	[DllImport(Library, CallingConvention = CallingConvention.Cdecl, EntryPoint = "suite_upper_texts16")]
+	internal static extern void suite_upper_texts16_back([In, Out, MarshalAs(UnmanagedType.LPArray, ArraySubType = UnmanagedType.LPWStr)] string?[] texts, int count);
+
+	// without a charset the characters are ANSI characters: one byte each
+	[DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+	internal static extern int suite_upper_chars(char[] chars, int count);
+
+	[DllImport(Library, CallingConvention = CallingConvention.Cdecl, EntryPoint = "suite_upper_chars")]
+	internal static extern int suite_upper_chars_back([In, Out] char[] chars, int count);
+
 	[DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
 	internal static extern Point suite_make_point(int x, int y);
 
@@ -479,6 +524,59 @@ internal static unsafe class Program
 		flags[2] = true;
 		flags[3] = true;
 		Console.WriteLine("flags: " + Classic.suite_count_set(bytes, bytes.Length) + " " + Generated.suite_count_set(flags, flags.Length));
+
+		// bool is one byte in the program and four in the library (or two, or one, where the method says so)
+		bool[] bools = new bool[5];
+		bools[0] = true;
+		bools[3] = true;
+		Console.WriteLine("array of bool: " + Classic.suite_count_true(bools, bools.Length) + " " + Classic.suite_count_true(null, 0) + " " + Classic.suite_count_true(new bool[0], 0)
+			+ " " + Classic.suite_count_variant(bools, bools.Length) + " " + Classic.suite_count_set_bool(bools, bools.Length));
+
+		// what the library changes comes back with [Out] only, and with [Out] alone nothing goes in
+		Classic.suite_invert(bools, bools.Length);
+		string unchanged = Join(bools);
+		Classic.suite_invert_back(bools, bools.Length);
+		string inverted = Join(bools);
+		int before = Classic.suite_first_flags(bools, bools.Length);
+		Console.WriteLine("array of bool, in / in and out / out: " + unchanged + " " + inverted + " " + Join(bools) + " " + before);
+
+		string?[] texts = new string?[4];
+		texts[0] = "one";
+		texts[1] = "";
+		texts[3] = "three";
+		Console.WriteLine("array of text: " + Classic.suite_total_length(texts, texts.Length) + " " + Classic.suite_total_length(null, 0) + " " + Classic.suite_total_length(new string?[0], 0));
+
+		Classic.suite_upper_texts(texts, texts.Length);
+		string same = Join(texts);
+		Classic.suite_upper_texts_back(texts, texts.Length);
+		string upper = Join(texts);
+		int narrow = Classic.suite_total_length_narrow(texts, texts.Length);
+		texts[0] = "wid\u00E9";
+		texts[3] = "thr\u00E9e \u4E16\u754C";
+		int wide = Classic.suite_total_length16(texts, texts.Length);
+		Classic.suite_upper_texts16_back(texts, texts.Length);
+		Console.WriteLine("array of text, in / in and out: " + same + " " + upper + " " + narrow + " " + wide
+			+ " " + texts[0]!.Substring(0, 3) + (int)texts[0]![3] + " " + texts[1]!.Length + " " + (texts[2] == null) + " " + texts[3]!.Substring(0, 3) + (int)texts[3]![3] + (int)texts[3]![7]);
+
+		char[] chars = "mixed Case".ToCharArray();
+		int changed = Classic.suite_upper_chars(chars, chars.Length);
+		string kept = new string(chars);
+		int changedBack = Classic.suite_upper_chars_back(chars, chars.Length);
+		Console.WriteLine("array of characters: " + changed + " " + kept + " " + changedBack + " " + new string(chars));
+	}
+
+	private static string Join(bool[] values)
+	{
+		string text = "";
+		for (int i = 0; i < values.Length; ++i) text += values[i] ? "1" : "0";
+		return text;
+	}
+
+	private static string Join(string?[] values)
+	{
+		string text = "";
+		for (int i = 0; i < values.Length; ++i) text += (i == 0 ? "" : "|") + (values[i] ?? "(null)");
+		return text;
 	}
 
 	private static void Structures()

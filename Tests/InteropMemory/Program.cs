@@ -86,6 +86,16 @@ internal static class Classic
 	[DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
 	internal static extern int memory_entry_length(IntPtr entry);
 
+	// an array of text: every text is a copy the library may release and replace
+	[DllImport(Library, CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Unicode)]
+	internal static extern int memory_texts_read(string?[] texts, int count);
+
+	[DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+	internal static extern int memory_texts_replace([In, Out] string?[] texts, int count);
+
+	[DllImport(Library, CallingConvention = CallingConvention.Cdecl, EntryPoint = "memory_texts_replace")]
+	internal static extern int memory_texts_store([Out] string?[] texts, int count);
+
 	[DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
 	internal static extern IntPtr memory_local_block(int size);
 
@@ -248,6 +258,36 @@ internal static unsafe class Program
 		Marshal.FreeHGlobal(memory);
 	}
 
+	// ---- arrays of text: the same, for every text of the array ----
+
+	private static string Join(string?[] values)
+	{
+		string text = "";
+		for (int i = 0; i < values.Length; ++i) text += (i == 0 ? "" : "|") + (values[i] ?? "(null)");
+		return text;
+	}
+
+	private static void Texts()
+	{
+		string?[] texts = new string?[3];
+		texts[0] = "first";
+		texts[1] = "second";
+		int known = Classic.memory_texts_read(texts, texts.Length);
+		Console.WriteLine("array of text: " + known + " texts of the task allocator; released: " + Released(0) + " " + Released(1));
+
+		// the library released the texts of the program, and the program releases the texts of the library
+		texts[1] = null;
+		texts[2] = "third";
+		int replaced = Classic.memory_texts_replace(texts, texts.Length);
+		Console.WriteLine("array of text the library replaced: " + replaced + ", " + Join(texts) + "; released: " + Released(0) + " " + Released(1));
+
+		// nothing goes in: the library finds no text and stores its own
+		string?[] stored = new string?[3];
+		stored[1] = "never seen";
+		replaced = Classic.memory_texts_store(stored, stored.Length);
+		Console.WriteLine("array of text the library stored: " + replaced + ", " + Join(stored) + "; released: " + Released(0) + " " + Released(1));
+	}
+
 	// ---- local memory ----
 
 	private static void Local()
@@ -327,6 +367,7 @@ internal static unsafe class Program
 		Results();
 		Arguments();
 		Structures();
+		Texts();
 		Local();
 		Heap();
 		Console.WriteLine("blocks of the library that were not released: " + Classic.memory_outstanding());

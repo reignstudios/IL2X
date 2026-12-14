@@ -17,6 +17,11 @@ array of text, generated: 109
 arrays: 10 11 12 13 14 60 21
 arrays, generated: -2 -1 0 1 2 0 24 9
 flags: 2 3
+array of bool: 2 -1 0 2 2
+array of bool, in / in and out / out: 10010 01101 10101 0
+array of text: 108 -1 0
+array of text, in / in and out: one||(null)|three ONE||(null)|THREE 108 112 WID233 0 True THR23330028
+array of characters: 8 mixed Case 8 MIXED CASE
 structure: 13 6 7
 structure, generated: -5 -5 10
 converted structure: 1009.25 1.75 False -1 14 Zbc

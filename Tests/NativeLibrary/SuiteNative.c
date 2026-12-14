@@ -161,6 +161,7 @@ SUITE_API int suite_total_length(const char** texts, int count)
 {
 	int total = 0;
 	int i;
+	if (texts == NULL) return -1;
 	for (i = 0; i < count; ++i) total += texts[i] == NULL ? 100 : (int)strlen(texts[i]);
 	return total;
 }
@@ -187,6 +188,99 @@ SUITE_API int suite_count_set(const unsigned char* flags, int count)
 	int i;
 	for (i = 0; i < count; ++i) total += flags[i] != 0;
 	return total;
+}
+
+/* ---- arrays whose elements are not what they are in the program ---- */
+
+/* bool as BOOL: 32 bits each. No array is not the same as an empty one. */
+SUITE_API int suite_count_true(const int* flags, int count)
+{
+	int total = 0;
+	int i;
+	if (flags == NULL) return -1;
+	for (i = 0; i < count; ++i) total += flags[i] != 0;
+	return total;
+}
+
+/* bool as VARIANT_BOOL: 16 bits each, and true is -1 */
+SUITE_API int suite_count_variant(const short* flags, int count)
+{
+	int total = 0;
+	int i;
+	for (i = 0; i < count; ++i) total += flags[i] == -1;
+	return total;
+}
+
+SUITE_API void suite_invert(int* flags, int count)
+{
+	int i;
+	for (i = 0; i < count; ++i) flags[i] = flags[i] == 0 ? 5 : 0;
+}
+
+/* sets every other flag; returns how many were set before */
+SUITE_API int suite_first_flags(int* flags, int count)
+{
+	int before = 0;
+	int i;
+	for (i = 0; i < count; ++i)
+	{
+		before += flags[i] != 0;
+		flags[i] = i % 2 == 0;
+	}
+	return before;
+}
+
+SUITE_API int suite_total_length16(const suite_char16** texts, int count)
+{
+	int total = 0;
+	int i;
+	for (i = 0; i < count; ++i) total += texts[i] == NULL ? 100 : suite_utf16_length(texts[i]);
+	return total;
+}
+
+/* changes the texts where they are (letters of ASCII) */
+SUITE_API void suite_upper_texts(char** texts, int count)
+{
+	int i;
+	for (i = 0; i < count; ++i)
+	{
+		char* text = texts[i];
+		if (text == NULL) continue;
+		for (; *text != 0; ++text)
+		{
+			if (*text >= 'a' && *text <= 'z') *text = (char)(*text - 'a' + 'A');
+		}
+	}
+}
+
+SUITE_API void suite_upper_texts16(suite_char16** texts, int count)
+{
+	int i;
+	for (i = 0; i < count; ++i)
+	{
+		suite_char16* text = texts[i];
+		if (text == NULL) continue;
+		for (; *text != 0; ++text)
+		{
+			if (*text >= 'a' && *text <= 'z') *text = (suite_char16)(*text - 'a' + 'A');
+		}
+	}
+}
+
+/* characters of one byte each; returns how many were changed */
+SUITE_API int suite_upper_chars(char* chars, int count)
+{
+	int changed = 0;
+	int i;
+	for (i = 0; i < count; ++i)
+	{
+		if (chars[i] >= 'a' && chars[i] <= 'z')
+		{
+			chars[i] = (char)(chars[i] - 'a' + 'A');
+			++changed;
+		}
+	}
+	return changed;
 }
 
 /* ---- structures ---- */
