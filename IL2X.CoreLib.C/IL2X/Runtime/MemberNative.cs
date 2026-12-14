@@ -68,10 +68,11 @@ namespace IL2X.Runtime
 		internal const int AttributesOfField = 1;
 		internal const int AttributesOfProperty = 2;
 		internal const int AttributesInherited = 3;
+		internal const int AttributesOfEvent = 4;
 
 		/// <summary>
 		/// The generated function that creates the custom attributes of the type, of one of its fields (by its
-		/// index in the field table) or properties, or the attributes of the type that derived types inherit;
+		/// index in the field table), properties or events, or the attributes of the type that derived types inherit;
 		/// it returns null for what has none. Null when nothing of the type has attributes. Only a program
 		/// that calls this keeps the attributes of its reflectable types (the compiler looks for calls of this method).
 		/// </summary>

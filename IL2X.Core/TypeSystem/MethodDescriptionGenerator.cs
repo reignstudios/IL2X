@@ -608,12 +608,13 @@ internal sealed class MethodDescriptionGenerator
 	// ---- attributes of reflectable types, their fields and their properties ----
 
 	/// <summary>What the first argument of the generated method of <see cref="GetMemberAttributes"/> asks for.</summary>
-	public const int AttributesOfType = 0, AttributesOfField = 1, AttributesOfProperty = 2, AttributesInherited = 3;
+	public const int AttributesOfType = 0, AttributesOfField = 1, AttributesOfProperty = 2, AttributesInherited = 3, AttributesOfEvent = 4;
 
 	/// <summary>
 	/// The method 'static object[] Create(int kind, int index)' of a reflectable type: the attributes of the
 	/// type (kind 0), of a field (kind 1, by its index in the field table emitters write), of a property
-	/// (kind 2, by its index among the properties of the metadata) or the attributes of the type that derived
+	/// (kind 2, by its index among the properties of the metadata), of an event (kind 4, by its index among
+	/// the events of the metadata) or the attributes of the type that derived
 	/// types inherit (kind 3); null for what has none. Null when nothing of the type has attributes. The
 	/// attributes are created with every call, like .NET does.
 	/// </summary>
@@ -672,6 +673,9 @@ internal sealed class MethodDescriptionGenerator
 		var propertyCreators = new MethodDefinition?[definition.Properties.Count];
 		for (int i = 0; i != propertyCreators.Length; ++i) propertyCreators[i] = Creator(Attributes(definition.Properties[i]));
 
+		var eventCreators = new MethodDefinition?[definition.Events.Count];
+		for (int i = 0; i != eventCreators.Length; ++i) eventCreators[i] = Creator(Attributes(definition.Events[i]));
+
 		if (holder == null) return null;
 
 		var factory = SyntheticCode.CreateStaticMethod("Create", objectArray, ref nextRowId);
@@ -683,11 +687,12 @@ internal sealed class MethodDescriptionGenerator
 
 		var il = factory.Body.GetILProcessor();
 		var none = il.Create(OpCodes.Nop);
-		var kinds = new Instruction[4];
+		var kinds = new Instruction[5];
 		kinds[AttributesOfType] = typeCreator != null ? il.Create(OpCodes.Nop) : none;
 		kinds[AttributesOfField] = fieldCreators.Any(creator => creator != null) ? il.Create(OpCodes.Nop) : none;
 		kinds[AttributesOfProperty] = propertyCreators.Any(creator => creator != null) ? il.Create(OpCodes.Nop) : none;
 		kinds[AttributesInherited] = inheritedCreator != null ? il.Create(OpCodes.Nop) : none;
+		kinds[AttributesOfEvent] = eventCreators.Any(creator => creator != null) ? il.Create(OpCodes.Nop) : none;
 
 		il.Emit(OpCodes.Ldarg, kind);
 		il.Emit(OpCodes.Switch, kinds);
@@ -724,6 +729,7 @@ internal sealed class MethodDescriptionGenerator
 		Several(AttributesOfField, fieldCreators);
 		Several(AttributesOfProperty, propertyCreators);
 		One(AttributesInherited, inheritedCreator);
+		Several(AttributesOfEvent, eventCreators);
 
 		il.Append(none);
 		il.Emit(OpCodes.Ldnull);

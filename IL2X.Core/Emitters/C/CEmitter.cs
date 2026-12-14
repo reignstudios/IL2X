@@ -287,7 +287,7 @@ public sealed class CEmitter : IEmitter
 		if (state.FindsTypesByName) GenerateTypeNames();
 		if (state.UsesAssemblies) GenerateAssemblies();
 		if (state.DescribesMethods || state.ReflectsMethods || state.ReadsMethodTable || state.ReadsGenericMethodTable) GenerateMethods();
-		if (state.ReflectsMembers || state.ReadsMemberTable) GenerateMembers();
+		if (state.ReflectsMembers || state.ReadsMemberTable || state.ReflectsEvents) GenerateMembers();
 		units.Add(GenerateMain());
 		if (state.ResumableEmit) units.Add(GenerateResumableMeta());
 
@@ -641,7 +641,8 @@ public sealed class CEmitter : IEmitter
 	/// <summary>
 	/// The table of il2x_member.h: a row for each reflectable type that keeps its members, with the generated
 	/// functions that read and write its fields (see MemberAccessGenerator). Only programs that ask types they
-	/// only know at run time for their members have it.
+	/// only know at run time for their members have it. A program that asks such types for their events has
+	/// the table of il2x_memberevent.h as well, with the same rows.
 	/// </summary>
 	private void GenerateMembers()
 	{
@@ -653,6 +654,8 @@ public sealed class CEmitter : IEmitter
 
 		var tables = new StringBuilder();
 		var rows = new StringBuilder();
+		var eventTables = new StringBuilder();
+		var eventRows = new StringBuilder();
 		int count = 0;
 		foreach (var type in state.Program.ReflectedTypes)
 		{
@@ -683,6 +686,31 @@ public sealed class CEmitter : IEmitter
 				}
 			}
 
+			// the events the type declares: each names the methods that add and remove handlers
+			if (state.ReflectsEvents)
+			{
+				int eventCount = 0;
+				string eventTable = "0";
+				if (methods.Count != 0 && type.Definition is { HasEvents: true } withEvents)
+				{
+					var events = new StringBuilder();
+					foreach (var declared in withEvents.Events)
+					{
+						int adder = declared.AddMethod != null && memberMethodRow.TryGetValue(type.GetMethod(declared.AddMethod), out int adderRow) ? adderRow : -1;
+						int remover = declared.RemoveMethod != null && memberMethodRow.TryGetValue(type.GetMethod(declared.RemoveMethod), out int removerRow) ? removerRow : -1;
+						if (eventCount != 0) events.Append(",\n");
+						events.Append("\t{ ").Append(target.StripTypeNames ? "0" : CEmitState.StringLiteral(declared.Name)).Append(", ")
+							.Append(adder.ToString(invariant)).Append(", ").Append(remover.ToString(invariant)).Append(" }");
+						++eventCount;
+					}
+					eventTable = "il2x_members_" + count.ToString(invariant) + "_events";
+					eventTables.Append("/* ").Append(CTypeEmitter.Comment(type.FullName)).Append(" */\n");
+					eventTables.Append("static const il2x_event ").Append(eventTable).Append("[] =\n{\n").Append(events).Append("\n};\n\n");
+				}
+				if (count != 0) eventRows.Append(",\n");
+				eventRows.Append("\t{ ").Append(eventCount.ToString(invariant)).Append(", ").Append(eventTable).Append(" }");
+			}
+
 			rows.Append("\t{ &").Append(names.TypeInfo(type)).Append(", ").Append(GeneratedFunction(type.FieldGetter)).Append(", ")
 				.Append(GeneratedFunction(type.FieldSetter)).Append(", ").Append(methods.First.ToString(invariant)).Append(", ")
 				.Append(methods.Count.ToString(invariant)).Append(", ").Append(propertyCount.ToString(invariant)).Append(", ").Append(propertyTable).Append(", ")
@@ -698,6 +726,13 @@ public sealed class CEmitter : IEmitter
 		output.Append(tables);
 		output.Append("const il2x_members il2x_member_table[] =\n{\n").Append(rows).Append("\n};\n\n");
 		output.Append("const il2x_u32 il2x_member_count = ").Append(count.ToString(System.Globalization.CultureInfo.InvariantCulture)).Append(";\n");
+		if (state.ReflectsEvents)
+		{
+			unit.NativeHeaders.Add(CRuntimeFiles.MemberEventHeader);
+			if (count == 0) eventRows.Append("\t{ 0, 0 }");
+			output.Append('\n').Append(eventTables);
+			output.Append("const il2x_events il2x_member_events[] =\n{\n").Append(eventRows).Append("\n};\n");
+		}
 		unit.Code = output.ToString();
 		units.Add(unit);
 	}

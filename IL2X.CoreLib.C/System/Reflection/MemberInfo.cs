@@ -6,14 +6,15 @@ namespace System.Reflection
 	/// Base class of what describes a part of a program.
 	/// Deviation from .NET: only types (<see cref="Type"/>), fields (<see cref="FieldInfo"/>), the methods
 	/// delegates are made of and the methods and constructors of the types a program was published with as
-	/// reflectable (<see cref="MethodBase"/>, <see cref="PropertyInfo"/>) are described. IL2X keeps no
-	/// metadata about the methods and properties of other types: looking one up finds nothing.
+	/// reflectable (<see cref="MethodBase"/>, <see cref="PropertyInfo"/>, <see cref="EventInfo"/>) are
+	/// described. IL2X keeps no metadata about the methods, properties and events of other types: looking
+	/// one up finds nothing.
 	///
 	/// Custom attributes are not part of a compiled program either, with these exceptions: the attributes of a
 	/// described method and of its parameters (<see cref="GetCustomAttributes(bool)"/> of the method,
 	/// <see cref="ParameterInfo.GetCustomAttributes(bool)"/>), the attributes of an assembly the program
 	/// was published with as reflectable (<see cref="Assembly.GetCustomAttributes(bool)"/>), and the
-	/// attributes of the types it was published with as reflectable and of their fields and properties. In a
+	/// attributes of the types it was published with as reflectable and of their fields, properties and events. In a
 	/// program that was published with anything as reflectable, a type that is not reflectable and its
 	/// members answer that they have no attributes, whatever they have in .NET. Attributes of the namespaces
 	/// compilers use for themselves (System.Runtime.CompilerServices, System.Diagnostics) are never there, and
@@ -109,12 +110,12 @@ namespace System.Reflection
 	}
 
 	/// <summary>
-	/// The custom attributes of the types a program was published with as reflectable, and of their fields and
-	/// properties: created by code the compiler generates for each of those types.
+	/// The custom attributes of the types a program was published with as reflectable, and of their fields,
+	/// properties and events: created by code the compiler generates for each of those types.
 	/// </summary>
 	internal static unsafe class RuntimeAttributes
 	{
-		/// <summary>The attributes of a type (kind 0), of a field or of a property of it (see IL2X.Runtime.MemberNative.Attributes); none for a type that is not reflectable.</summary>
+		/// <summary>The attributes of a type (kind 0), of a field, of a property or of an event of it (see IL2X.Runtime.MemberNative.Attributes); none for a type that is not reflectable.</summary>
 		internal static object[] Of(Type type, int kind, int index)
 		{
 			int row = type.MemberRow;

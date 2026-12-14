@@ -63,8 +63,9 @@ il2x_i32 il2x_member_property_setter(il2x_i32 row, il2x_i32 property);          
 
 /*
  * The generated function that creates the custom attributes of the type (kind 0, index 0), of a field
- * (kind 1, its index in the field table), of a property (kind 2, its index above) or the attributes of the
- * type that derived types inherit (kind 3); it returns null for what has none. 0 when nothing of the type
+ * (kind 1, its index in the field table), of a property (kind 2, its index above), of an event (kind 4, its
+ * index in il2x_memberevent.h) or the attributes of the type that derived types inherit (kind 3); it
+ * returns null for what has none. 0 when nothing of the type
  * has attributes. A program has these when it calls il2x_member_attributes, which the compiler looks for.
  */
 il2x_fnptr il2x_member_attributes(il2x_i32 row);

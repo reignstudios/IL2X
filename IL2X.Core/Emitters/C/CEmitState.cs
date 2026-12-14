@@ -333,7 +333,7 @@ internal sealed class CEmitState
 	private bool? reflectsMembers;
 
 	/// <summary>The program asks types it only knows at run time for their methods and constructors, so its reflectable types keep theirs.</summary>
-	public bool ReflectsMethods => reflectsMethods ??= (Types.MemberMethodsLookup is { } lookup && Program.Methods.Contains(lookup)) || ReflectsProperties;
+	public bool ReflectsMethods => reflectsMethods ??= (Types.MemberMethodsLookup is { } lookup && Program.Methods.Contains(lookup)) || ReflectsProperties || ReflectsEvents;
 
 	private bool? reflectsMethods;
 
@@ -341,6 +341,11 @@ internal sealed class CEmitState
 	public bool ReflectsProperties => reflectsProperties ??= Types.MemberPropertiesLookup is { } lookup && Program.Methods.Contains(lookup);
 
 	private bool? reflectsProperties;
+
+	/// <summary>The program asks types it only knows at run time for their events, so its reflectable types keep theirs, and their methods for the ones that add and remove handlers.</summary>
+	public bool ReflectsEvents => reflectsEvents ??= Types.MemberEventsLookup is { } lookup && Program.Methods.Contains(lookup);
+
+	private bool? reflectsEvents;
 
 	/// <summary>The program asks types what generic type they were made of or makes instantiations of generic types, so it has the table of the instantiations of generic types.</summary>
 	public bool DescribesGenerics => describesGenerics ??= (Types.GenericTableLookup is { } lookup && Program.Methods.Contains(lookup))

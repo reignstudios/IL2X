@@ -484,14 +484,102 @@ namespace System
 			return found;
 		}
 
+		// ---- events ----
+
+		/// <summary>The public events of the type and of its base classes; see <see cref="GetEvents(BindingFlags)"/>.</summary>
+		public EventInfo[] GetEvents() => GetEvents(PublicMembers);
+
+		/// <summary>
+		/// The events of the type that a search with these flags finds, like in .NET: an event is public when
+		/// one of its methods is; events of base classes are included unless they are private or the search
+		/// is for declared events only, static ones only with FlattenHierarchy. The events of a type come in
+		/// declaration order, the type itself first.
+		///
+		/// Deviation from .NET: only the types the program was published with as reflectable (--reflect) have
+		/// their events (see <see cref="EventInfo"/>).
+		/// </summary>
+		public EventInfo[] GetEvents(BindingFlags bindingAttr)
+		{
+			var found = FindEvents(bindingAttr, null);
+			return found != null ? found.ToArray() : new EventInfo[0];
+		}
+
+		/// <summary>The public event with the name, or null.</summary>
+		public EventInfo? GetEvent(string name) => GetEvent(name, PublicMembers);
+
+		public EventInfo? GetEvent(string name, BindingFlags bindingAttr)
+		{
+			if (name == null) throw new ArgumentNullException("name");
+			var found = FindEvents(bindingAttr, name);
+			return found != null ? found[0] : null;
+		}
+
+		/// <summary>The events a search finds, the most derived type first; null when there are none.</summary>
+		private System.Collections.Generic.List<EventInfo>? FindEvents(BindingFlags flags, string? name)
+		{
+			if ((flags & BindingFlags.IgnoreCase) != 0) throw new NotSupportedException("BindingFlags.IgnoreCase is not supported.");
+			if (!MemberNative.AnyReflectable()) return null;
+
+			bool instance = (flags & BindingFlags.Instance) != 0;
+			bool statics = (flags & BindingFlags.Static) != 0;
+			bool publics = (flags & BindingFlags.Public) != 0;
+			bool nonPublics = (flags & BindingFlags.NonPublic) != 0;
+
+			System.Collections.Generic.List<EventInfo>? found = null;
+			for (Type? type = this; type is not null; type = type.BaseType)
+			{
+				bool inherited = !ReferenceEquals(type, this);
+				if (inherited && (flags & BindingFlags.DeclaredOnly) != 0) break;
+
+				int row = type.MemberRow;
+				if (row < 0) continue;
+				int count = EventNative.Count(row);
+				int inheritedFrom = found != null ? found.Count : 0;
+				for (int i = 0; i != count; ++i)
+				{
+					// what the methods of the event are is what the event is
+					int adder = EventNative.Adder(row, i);
+					int remover = EventNative.Remover(row, i);
+					if (adder < 0 && remover < 0) continue;
+					uint first = MethodNative.Flags(adder >= 0 ? adder : remover);
+					uint second = adder >= 0 && remover >= 0 ? MethodNative.Flags(remover) : first;
+
+					bool isStatic = (first & MethodNative.FlagStatic) != 0;
+					if (isStatic ? !statics : !instance) continue;
+					if (((first | second) & MethodNative.FlagPublic) != 0 ? !publics : !nonPublics) continue;
+					if (inherited)
+					{
+						// private events of base classes are never found; static ones only when asked for
+						bool isPrivate = ((MethodAttributes)(int)(first >> 16) & MethodAttributes.MemberAccessMask) == MethodAttributes.Private
+							&& ((MethodAttributes)(int)(second >> 16) & MethodAttributes.MemberAccessMask) == MethodAttributes.Private;
+						if (isPrivate) continue;
+						if (isStatic && (flags & BindingFlags.FlattenHierarchy) == 0) continue;
+					}
+
+					byte* utf8 = EventNative.Name(row, i);
+					string eventName = utf8 != null ? String.CreateFromUtf8(utf8) : string.Empty;
+					if (name != null && eventName != name) continue;
+
+					// an event a more derived class declares again is that event
+					bool hidden = false;
+					for (int f = 0; f < inheritedFrom && !hidden; ++f) hidden = found![f].Name == eventName;
+					if (hidden) continue;
+
+					found ??= new System.Collections.Generic.List<EventInfo>();
+					found.Add(new RuntimeEventInfo(type, row, i));
+				}
+			}
+			return found;
+		}
+
 		// ---- members of any kind ----
 
 		/// <summary>The public members of the type; see <see cref="GetMembers(BindingFlags)"/>.</summary>
 		public MemberInfo[] GetMembers() => GetMembers(PublicMembers);
 
 		/// <summary>
-		/// The constructors, methods, properties and fields a search with these flags finds. Deviation from
-		/// .NET: events and nested types are not members a type can be asked for.
+		/// The constructors, methods, properties, events and fields a search with these flags finds. Deviation
+		/// from .NET: nested types are not members a type can be asked for.
 		/// </summary>
 		public MemberInfo[] GetMembers(BindingFlags bindingAttr) => FindMembers(null, MemberTypes.All, bindingAttr);
 
@@ -523,6 +611,11 @@ namespace System
 			{
 				var properties = FindProperties(flags, name);
 				for (int i = 0; properties != null && i != properties.Count; ++i) members.Add(properties[i]);
+			}
+			if ((kinds & MemberTypes.Event) != 0)
+			{
+				var events = FindEvents(flags, name);
+				for (int i = 0; events != null && i != events.Count; ++i) members.Add(events[i]);
 			}
 			if ((kinds & MemberTypes.Field) != 0)
 			{

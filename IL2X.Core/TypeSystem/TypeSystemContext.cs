@@ -361,6 +361,27 @@ public sealed partial class TypeSystemContext
 	public ResolvedMethod? MemberPropertiesLookup => MemberTableLookup?.DeclaringType.FindMethod("PropertyCount");
 
 	/// <summary>
+	/// IL2X.Runtime.EventNative.Count(int): the number of events of a reflectable type. A program that calls
+	/// it keeps the events of its reflectable types and, for the methods that add and remove handlers, the
+	/// methods. Null when the core library has no such method.
+	/// </summary>
+	public ResolvedMethod? MemberEventsLookup
+	{
+		get
+		{
+			if (!memberEventsLookupSearched)
+			{
+				memberEventsLookupSearched = true;
+				if (CoreLibModule.GetType("IL2X.Runtime", "EventNative") != null) memberEventsLookup = GetCoreType("IL2X.Runtime", "EventNative").FindMethod("Count");
+			}
+			return memberEventsLookup;
+		}
+	}
+
+	private ResolvedMethod? memberEventsLookup;
+	private bool memberEventsLookupSearched;
+
+	/// <summary>
 	/// IL2X.Runtime.MemberNative.Attributes(int): the code that creates the custom attributes of a reflectable
 	/// type and of its fields and properties. A program that calls it keeps those attributes. Null when the
 	/// core library has no such method.

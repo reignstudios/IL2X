@@ -1,0 +1,81 @@
+-- found
+Sensor: Sensor.Changed, Sensor.Closed, Sensor.Custom, Sensor.Measured, Sensor.Notified, Sensor.Reset
+Sensor, all: Sensor.Calibrated, Sensor.Changed, Sensor.Checked, Sensor.Closed, Sensor.Custom, Sensor.Logged, Sensor.Measured, Sensor.Notified, Sensor.Reset
+Sensor, not public: Sensor.Calibrated, Sensor.Checked, Sensor.Logged
+Sensor, static: Sensor.Reset
+Sensor, no flags: none
+Thermometer: Sensor.Changed, Sensor.Custom, Sensor.Measured, Thermometer.Closed, Thermometer.Notified, Thermometer.PropertyChanged
+Thermometer, all: Sensor.Calibrated, Sensor.Changed, Sensor.Checked, Sensor.Custom, Sensor.Measured, Thermometer.Closed, Thermometer.Hidden, Thermometer.Notified, Thermometer.PropertyChanged
+Thermometer, flattened: Sensor.Calibrated, Sensor.Changed, Sensor.Checked, Sensor.Custom, Sensor.Measured, Sensor.Reset, Thermometer.Closed, Thermometer.Hidden, Thermometer.Notified, Thermometer.PropertyChanged
+Thermometer, declared: Thermometer.Closed, Thermometer.Hidden, Thermometer.Notified, Thermometer.PropertyChanged
+IAlarm: IAlarm.Rang
+Bell: Bell.Rang
+Notify: none, NoteAttribute: none
+-- described
+IAlarm.Rang: System.EventHandler Rang | Event | handler System.EventHandler | multicast True | special False | None
+  add add_Rang, public add add_Rang, remove remove_Rang, public remove remove_Rang, raise null, others 0
+Sensor.Calibrated: System.EventHandler Calibrated | Event | handler System.EventHandler | multicast True | special False | None
+  add add_Calibrated (not public), public add null, remove remove_Calibrated (not public), public remove null, raise null, others 0
+Sensor.Changed: System.EventHandler Changed | Event | handler System.EventHandler | multicast True | special False | None
+  add add_Changed, public add add_Changed, remove remove_Changed, public remove remove_Changed, raise null, others 0
+Sensor.Checked: System.EventHandler Checked | Event | handler System.EventHandler | multicast True | special False | None
+  add add_Checked (not public), public add null, remove remove_Checked (not public), public remove null, raise null, others 0
+Sensor.Custom: System.EventHandler Custom | Event | handler System.EventHandler | multicast True | special False | None
+  add add_Custom, public add add_Custom, remove remove_Custom, public remove remove_Custom, raise null, others 0
+Sensor.Logged: System.Action`1[System.String] Logged | Event | handler System.Action`1[System.String] | multicast True | special False | None
+  add add_Logged (not public), public add null, remove remove_Logged (not public), public remove null, raise null, others 0
+Sensor.Measured: System.EventHandler`1[System.Int32] Measured | Event | handler System.EventHandler`1[System.Int32] | multicast True | special False | None
+  add add_Measured, public add add_Measured, remove remove_Measured, public remove remove_Measured, raise null, others 0
+Sensor.Reset: System.Action Reset | Event | handler System.Action | multicast True | special False | None
+  add add_Reset (static), public add add_Reset (static), remove remove_Reset (static), public remove remove_Reset (static), raise null, others 0
+Thermometer.Closed: System.EventHandler Closed | Event | handler System.EventHandler | multicast True | special False | None
+  add add_Closed, public add add_Closed, remove remove_Closed, public remove remove_Closed, raise null, others 0
+Thermometer.Hidden: System.Action Hidden | Event | handler System.Action | multicast True | special False | None
+  add add_Hidden (not public), public add null, remove remove_Hidden (not public), public remove null, raise null, others 0
+Thermometer.Notified: Model.Notify Notified | Event | handler Model.Notify | multicast True | special False | None
+  add add_Notified, public add add_Notified, remove remove_Notified, public remove remove_Notified, raise null, others 0
+Thermometer.PropertyChanged: System.ComponentModel.PropertyChangedEventHandler PropertyChanged | Event | handler System.ComponentModel.PropertyChangedEventHandler | multicast True | special False | None
+  add add_PropertyChanged, public add add_PropertyChanged, remove remove_PropertyChanged, public remove remove_PropertyChanged, raise null, others 0
+-- by name
+Changed: System.EventHandler Changed, changed: null, Missing: null
+Calibrated: null, with all flags: System.EventHandler Calibrated, Reset: System.Action Reset, Reset of instances: null
+of the base class: Sensor, hidden: Thermometer, overridden: Thermometer, private of the base class: null, static of the base class: null found
+same: True True False True, module: True
+no name: ArgumentNullException name
+-- handlers
+raised:
+  changed, from a Thermometer
+  measured 21
+  notified: value 21
+  property Value
+  changed, from a Thermometer
+  notified: thermometer 21
+  reset
+raised after removing:
+  property Value
+  changed, from a Thermometer
+  notified: thermometer 22
+not public: Cannot add the event handler since no public add method exists for the event.
+not public: Cannot remove the event handler since no public remove method exists for the event.
+raised with the methods that are not public:
+  changed, from a Thermometer
+  logged 23
+  property Value
+  changed, from a Thermometer
+  notified: thermometer 23
+  added to the list
+in the list: 1
+  removed from the list
+in the list: 0
+wrong handler: ArgumentException
+the bell:
+  changed, from a Bell
+-- members
+Changed: 1 Event True, only events: 1, only methods: 0, not public: 0 2
+events among all members: 9
+Measured is a Event of System.EventHandler`1[System.Int32]
+CustomCount is a Property of System.Int32
+Raise is a Method of System.Void
+-- attributes
+Measured: with data, Custom: kept in a list, Changed: none
+defined: True False, by type: 1, generic: with data

@@ -479,7 +479,7 @@ public sealed class ProgramAnalyzer
 		}
 
 		// ... and for their methods and constructors
-		if (!reflectsMethods && (method == types.MemberMethodsLookup || method == types.MemberPropertiesLookup))
+		if (!reflectsMethods && (method == types.MemberMethodsLookup || method == types.MemberPropertiesLookup || method == types.MemberEventsLookup))
 		{
 			reflectsMethods = true;
 			for (int i = 0; i < reflectedTypes.Count; ++i) MarkMemberMethods(reflectedTypes[i]);
