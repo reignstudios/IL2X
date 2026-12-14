@@ -1380,7 +1380,7 @@ public sealed class CEmitter : IEmitter
 				{
 					thirdPartyProblem = "The program starts threads, for which the Boehm GC needs libatomic_ops when it is built with MSVC, "
 						+ "and its sources were not found (3rdParty/libatomic_ops). Run 'git submodule update --init', "
-						+ "build with Clang or GCC, or select another garbage collector.";
+						+ "build with Clang, or select another garbage collector.";
 					return request;
 				}
 			}

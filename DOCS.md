@@ -368,11 +368,11 @@ Run **one compiler’s suite at a time**. Suites share `Tests/out/<Test>/<gc>-<l
 
 ## Hosted compilers and SDK environment
 
-Desktop compilers (`msvc`, `clang`, `gcc`) are discovered from PATH / Visual Studio / MSYS2. Hosted compilers need an SDK.
+Desktop compilers are discovered from PATH and Visual Studio: `msvc` and `clang` on Windows, `gcc` where it is supported (not on Windows). Hosted compilers need an SDK.
 
 ### Tool locations
 
-`publish` and `test` take the location of a tool as an option; they apply to every target of a publish. An option that is given is the only place tried for its tool. Without it the environment variable is used, then PATH where the last column says so. The only fixed directories IL2X knows are the default install locations of MSYS2 (`C:\msys64`) and Python 2.7 (`C:\Python27`), and they are tried last. When a tool is not found, the error names the option to pass.
+`publish` and `test` take the location of a tool as an option; they apply to every target of a publish. An option that is given is the only place tried for its tool. Without it the environment variable is used, then PATH where the last column says so. The only fixed directory IL2X knows is the default install location of Python 2.7 (`C:\Python27`), and it is tried last. When a tool is not found, the error names the option to pass.
 
 | Option | Environment variable | Used for | Meaning | Then |
 |--------|----------------------|----------|---------|------|
@@ -383,7 +383,7 @@ Desktop compilers (`msvc`, `clang`, `gcc`) are discovered from PATH / Visual Stu
 | `--nacl-sel-ldr <file>` | `IL2X_NACL_SEL_LDR` | `pnacl`, `nacl` | `sel_ldr` that runs the output (needed when the SDK’s tool is not a Windows PE). The IRT next to it is used. | `tools/` of the Pepper SDK root and of the `pepper_*` trees under `IL2X_NACL_HOME` |
 | `--python27 <file>` | `IL2X_PYTHON27` | `pnacl` | Python 2.7 interpreter for the Pepper `pnacl-*.bat` drivers. | a `python` on PATH that reports 2.7, then `C:\Python27\python.exe` |
 | `--firefox <file>` | `IL2X_FIREFOX` | `asmjs` (`test --host firefox`) | `firefox.exe` for headless asm.js runs. | Firefox in the program files folder of the system, then `firefox` on PATH |
-| `--gcc <file>` | `IL2X_GCC`, then `CC` when it names gcc | `gcc` | The gcc executable. | `gcc` on PATH, then an MSYS2 root from `IL2X_MSYS2` / `MSYS2_PATH`, then `msys64` in the local application data folder, then `C:\msys64` (`ucrt64`, `mingw64`, `clang64` in each root) |
+| `--gcc <file>` | `IL2X_GCC`, then `CC` when it names gcc | `gcc` (not on Windows) | The gcc executable. | `gcc` on PATH |
 
 Environment variables without an option:
 
@@ -446,5 +446,4 @@ The tests that need threads (`Threading`, `UnhandledThreadException`, `WaitHandl
 | `IL2X_EXTRA_CFLAGS` | Extra flags appended when compiling with the GNU toolchain (GCC/Clang desktop). |
 | `IL2X_GCC` / `IL2X_CLANG` | Explicit path to `gcc` / `clang` (`--gcc` comes before `IL2X_GCC`). |
 | `CC` | Used when it names the requested tool. |
-| `IL2X_MSYS2` / `MSYS2_PATH` | MSYS2 root for finding MinGW gcc on Windows when it is not on PATH. The default install directory `C:\msys64` is tried after it. |
 Scratch logs for hosted targets belong under `Tests_Hosted/`, not the repo root.
