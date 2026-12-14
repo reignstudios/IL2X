@@ -91,6 +91,8 @@ Targets are emitted one after another. Options that follow a `--target` apply to
 
 PortableGC **root mode is not a user option.** An internal compiler table maps platform → root recipe: current shadow-stack platforms (WASM, asm.js — list may grow) use a fixed **optimized** shadow stack (live-slot clearing); everyone else uses conservative native stack+register scan (precise heap) once that path is green. There is no `--portable-gc-rooting` / `--verify-gc-rooting` on publish. The shadow rooting verifier may run as an internal emit check on shadow-stack platforms only. Precise stack maps are LLVM-only later, never C.
 
+**Known limit: `--gc boehm` with `gcc` on Windows.** A program that starts threads can, rarely, stop for ever during a collection. BoehmGC 8.2.12 built by GCC for Windows calls the C runtime's `signal()` while it has every other thread suspended, and that call can wait for a heap lock one of the suspended threads holds. This is in BoehmGC itself; the MSVC and Clang builds of it do not take that path, and PortableGC is not affected. It has not been tested with GCC on Linux yet, where BoehmGC stops threads in a different way.
+
 #### Native architecture
 
 An app runs only on the exact CPU architecture it was built for. Desktop binaries emit `IL2X_TARGET_ARCH_*`, and `il2x_runtime_init` compares it, before GC init, with the OS **native** architecture. A mismatch prints to stderr and exits `1`; there is no emulation path, so a 32-bit build on a 64-bit OS and an x64 build on ARM64 (even under emulation) both fail:
@@ -353,6 +355,8 @@ Each test is a console project under the tests directory. Project metadata can s
 Root mode follows the same internal platform table as publish (no user rooting flags). Until that table fully owns selection, the test harness may keep an **undocumented internal** override for suite cells only; it is not part of the product CLI.
 
 Run **one compiler’s suite at a time**. Suites share `Tests/out/<Test>/<gc>-<layout>`; parallel runs race.
+
+The `AsyncIO` test is skipped for `gcc` + `boehm` on Windows, and only there: it is the test that runs into the BoehmGC deadlock described under the [C target options](#c-target-options), in about 1 run of 40. It is to be tested again with `gcc` + `boehm` on Linux.
 
 ---
 
