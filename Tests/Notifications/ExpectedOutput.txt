@@ -1,0 +1,121 @@
+-- properties
+True True True False
+changing Name:  0
+changed Name of person: Ada 0
+changing Age: Ada 0
+changed Age of person: Ada 36
+changing Age: Ada 36
+changed Age of person: Ada -1
+errors of Age: [Age cannot be negative]
+errors: True Age cannot be negative / .
+changing Age: Ada -1
+changed Age of person: Ada 37
+errors of Age: []
+changed (all) of person: Ada 37
+unsubscribed: Grace
+two handlers: 2
+-- event data
+Size True Size Size True
+Reset: new none at -1, old none at -1
+Add: new [a] at -1, old none at -1
+Remove: new none at -1, old [a] at -1
+Reset: new none at -1, old none at -1
+Add: new [null] at 2, old none at -1
+Remove: new none at -1, old [5] at 3
+Add: new [a,b] at -1, old none at -1
+Remove: new none at -1, old [1,2,3] at 4
+Reset: new none at -1, old none at -1
+Replace: new [new] at -1, old [old] at -1
+Replace: new [new] at 1, old [old] at 1
+Replace: new [n1,n2] at -1, old [o1] at -1
+Replace: new [1] at 7, old [2,3] at 7
+Move: new [m] at 5, old [m] at 2
+Move: new [m1,m2] at 0, old [m1,m2] at 3
+Move: new none at 1, old none at 2
+add as reset: ArgumentException
+replace with one item: ArgumentException
+reset with an item: ArgumentException
+reset with an index: ArgumentException
+move with a list only: ArgumentException
+add without a list: ArgumentNullException
+add before the start: ArgumentOutOfRangeException
+reset with a list: ArgumentException
+add as replace: ArgumentException
+replace without new items: ArgumentNullException
+replace without old items: ArgumentNullException
+add as move: ArgumentException
+move to a negative index: ArgumentOutOfRangeException
+lists moved to a negative index: ArgumentOutOfRangeException
+items: 2 read-only True fixed True contains b True at 1
+adding to the items: NotSupportedException
+setting an item: NotSupportedException
+clearing the items: NotSupportedException
+single: 1 only contains True False copied only
+removing from one item: NotSupportedException
+0 1 2 3 4 Move
+-- observable collection
+True True True True
+add
+  property Count
+  property Item[]
+  Add: new [b] at 0, old none at -1
+insert
+  property Count
+  property Item[]
+  Add: new [a] at 0, old none at -1
+  property Count
+  property Item[]
+  Add: new [c] at 2, old none at -1
+set
+  property Item[]
+  Replace: new [B] at 1, old [b] at 1
+move
+  property Item[]
+  Move: new [a] at 2, old [a] at 0
+now B,c,a
+remove
+  property Count
+  property Item[]
+  Remove: new none at -1, old [B] at 0
+True False
+remove at
+  property Count
+  property Item[]
+  Remove: new none at -1, old [c] at 0
+through IList
+  property Count
+  property Item[]
+  Add: new [d] at 1, old none at -1
+clear
+  property Count
+  property Item[]
+  Reset: new none at -1, old none at -1
+count 0
+copies: 1,2,3 and 7,8
+no list: ArgumentNullException
+no items: ArgumentNullException
+moving past the end: ArgumentOutOfRangeException
+removing past the end: ArgumentOutOfRangeException
+quiet: 5,1
+-- changes from handlers
+one handler: 1,2
+two handlers: InvalidOperationException, 1,2,1
+no handler: allowed
+blocked with one handler: no
+two handlers: refused
+after the block: 4,5
+-- read-only view
+  view property Count
+  view property Item[]
+  view Add: new [b] at 1, old none at -1
+  view property Item[]
+  view Replace: new [A] at 0, old [a] at 0
+2 A True True
+adding to the view: NotSupportedException
+-- lists
+ItemAdded 3 -1, ItemMoved 1 4
+0 2 4 7
+list changed: Reset at -1 by a list
+True
+made by the handler
+given
