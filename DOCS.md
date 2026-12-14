@@ -34,7 +34,7 @@ Targets are emitted one after another. Options that follow a `--target` apply to
 | `--corelib` | path | next to the program, then next to the compiler | `IL2X.CoreLib.C.dll` to use. |
 | `--reference-path` | directory (repeatable) | — | Extra directory to search for referenced assemblies. |
 | `--3rdparty` | directory | found automatically | Directory with native third-party libraries. |
-| `--reflect` | names separated by `,` or `;` (repeatable) | — | Assemblies, types and instantiations of generic types that stay reflectable. An assembly whose name is written where `Assembly.Load` is called needs no naming. See [Reflectable assemblies and types](#reflectable-assemblies-and-types). |
+| `--reflect` | names separated by `,` or `;` (repeatable) | — | Assemblies, types, instantiations of generic types and array types that stay reflectable. An assembly whose name is written where `Assembly.Load` is called needs no naming. See [Reflectable assemblies and types](#reflectable-assemblies-and-types). |
 | `--gcc`, `--emsdk`, `--emsdk-node`, `--asmjs-emsdk`, `--nacl-sdk`, `--nacl-sel-ldr`, `--python27`, `--firefox` | path | environment variable of the tool, then PATH | Where a compiler, its SDK or the tool that runs its output is. See [Tool locations](#tool-locations). |
 | `--remove-bounds-checks` | flag | off | Do not check array indices. |
 | `--remove-null-checks` | flag | off | Do not check references for null. |
@@ -158,6 +158,7 @@ A published program contains only the types and methods it can reach; everything
 | `Type.IsSealed` | One flag in the descriptions of the types | None |
 | `Type.IsAssignableFrom()`, `IsSubclassOf()` or `IsInstanceOfType()` | For a type nothing is created of (an interface, a class without objects): the list of the interfaces it implements among those that have a runtime description | 16 bytes per such type and interface (x64); no descriptions are added |
 | `Type.GetGenericTypeDefinition()`, `GetGenericArguments()`, `GenericTypeArguments` or `MakeGenericType()` | For every instantiation of a generic type that has a runtime description: the generic type it was made of and its type arguments, each with a runtime description. `MakeGenericType` finds the instantiations the program uses somewhere (a `typeof` is enough to make one part of the program) and the ones it was published with (`--reflect`, see [Instantiations of generic types](#instantiations-of-generic-types)); for any other it throws `NotSupportedException`, because there is no code for it. | About 70 bytes per instantiation, the descriptions of type arguments that had none included: a console program with 1,459 instantiations of 73 generic types grew by 98 KB (msvc, x64, release) |
+| `Array.CreateInstance()` or `Type.MakeArrayType()` | A table of the array types that have a runtime description, and for each of them what an array the program creates itself has: its implementations of the interface methods the program calls. They find the array types the program uses somewhere (it creates such an array, or names the type in a `typeof` or a cast) and the ones it was published with (`--reflect`, see [Array types](#array-types)); for any other they throw `NotSupportedException`. | 8 bytes per array type (x64), and the interface methods of the array types the program names but never creates: a windowed program with 283 array types, 26 of them never created, grew by 40 KB (msvc, x64, release) |
 
 #### Reflectable assemblies and types
 
@@ -167,13 +168,14 @@ Code that finds things at run time (plug-ins that are looked up by name, seriali
 IL2X.CLI publish App.dll --reflect Plugin.Windows,Plugin.Linux --reflect App.Settings
 ```
 
-A name is the simple name of an assembly (its file name without the extension), the full name of a type of the program (`Namespace.Name`, nested types as `Outer+Inner`), or an instantiation of a generic type (see [Instantiations of generic types](#instantiations-of-generic-types)). A name that is none of these is an error. Everything that is not named is compiled exactly as without the option.
+A name is the simple name of an assembly (its file name without the extension), the full name of a type of the program (`Namespace.Name`, nested types as `Outer+Inner`), an instantiation of a generic type (see [Instantiations of generic types](#instantiations-of-generic-types)), or an array type (see [Array types](#array-types)). A name that is none of these is an error. Everything that is not named is compiled exactly as without the option.
 
 | Named | What is kept for it | Cost |
 |-------|---------------------|------|
 | An assembly | The assembly is part of the program even when nothing references it (its file has to be where the program's assemblies are, or in a `--reference-path`), so `Assembly.Load("Name")` finds it. Every type it defines has a runtime description and is listed by `Assembly.GetTypes()`. | About 0.3 KB per type that was not already described |
 | A type | A runtime description of the type. | About 0.3 KB |
 | An instantiation of a generic type | The instantiation is part of the program like one the program uses itself, with a runtime description, so `MakeGenericType` finds it. The rows below apply to it like to a named type. | See [Instantiations of generic types](#instantiations-of-generic-types) |
+| An array type | A runtime description of the array type, so `Array.CreateInstance` and `Type.MakeArrayType` find it. None of the rows below apply to it: an array has no constructors or members to keep. | See [Array types](#array-types) |
 | A named type, or a type of a named assembly, in a program that calls `Activator.CreateInstance` with a type it only knows at run time | Every constructor of the type, public or not, and the code that picks the one the arguments match (`Activator.CreateInstance(type)`, `(type, args)`, `(type, nonPublic)`). | The constructors and everything they reach. The type counts as created, so its implementations of the virtual and interface methods the program calls are kept as well. |
 | A named type, or a type of a named assembly, in a program that reads or writes fields of a type it only knows at run time (`FieldInfo.GetValue`, `SetValue`) | Every field of the type, and two generated functions per type that read and write them. Fields of pointer and `ref struct` types cannot be accessed. | About 0.1 KB per field (msvc, x64, release), and the field types count as boxed |
 | A named type, or a type of a named assembly, in a program that asks a type it only knows at run time for its methods or constructors (`Type.GetMethods`, `GetMethod`, `GetConstructors`, `GetConstructor`) | Every method and constructor the type declares, with its name, its parameters, its attributes and a generated function that calls it (`MethodBase.Invoke`, `ConstructorInfo.Invoke`). Classes with a constructor count as created, so their virtual methods are kept too. Generic methods and methods with by-ref, pointer or `ref struct` parameters are not listed. A base class that is not reflectable adds no methods: name `System.Object` to list `ToString` and the like. | The code of the methods, which is no longer left out when nothing else calls it, and about 0.5 KB per method (msvc, x64, release) |
@@ -209,6 +211,26 @@ What a named instantiation costs depends on what the program does with types it 
 |-------------|------------------------------|
 | creates it (`Activator.CreateInstance`) and uses it through `IList` | About 11 KB: its constructors and what the interfaces it is used through call |
 | also asks types for their methods or properties | About 100 KB for the first one: every method `List<T>` declares with the code it reaches (sorting, searching, the read-only wrapper, ...) and a generated function that calls it. Each further `List<T>` was 43 to 55 KB in a program with Newtonsoft.Json, which shares part of that code |
+
+##### Array types
+
+`Array.CreateInstance(elementType, length)` and `elementType.MakeArrayType()` make an array type out of an element type at run time. A published program contains the array types it uses somewhere: the ones it creates arrays of, and the ones it names in a `typeof` or a cast. Those are found. An array type the program never mentions (a serializer that fills an `Item[]` property the program only ever reads) is named:
+
+```text
+IL2X.CLI publish App.dll --reflect "App.Item[];App.Item[][];System.Int32[,]"
+```
+
+The element type is written with its full name, followed by `[]`, or by `[,]`, `[,,]`, ... for an array of more dimensions. Several of them are read as `Type.ToString()` prints them: `App.Item[][,]` is a two-dimensional array of `App.Item[]`. The element type can be an instantiation of a generic type (`System.Collections.Generic.List<App.Item>[]`); naming the array does not make that instantiation reflectable.
+
+For an array type the program does not contain, both throw `NotSupportedException`; the message names it in the spelling the option takes:
+
+```text
+'App.Item[]' is not part of the compiled program: only the array types that the program uses exist. Publishing the program with it as reflectable keeps it (--reflect "App.Item[]").
+```
+
+A named array type costs its runtime description, about 0.3 KB, and in a program that calls `Array.CreateInstance` or `Type.MakeArrayType` its implementations of the interface methods the program calls on arrays (about 1.5 KB per array type in a program with Newtonsoft.Json; msvc, x64, release). Nothing is added to a program that calls neither.
+
+Deviations from .NET: `Array.CreateInstance` with lower bounds other than 0 throws `PlatformNotSupportedException`, and `MakeArrayType(1)` returns `T[]` where .NET returns the type of a one-dimensional array that can have a lower bound (`T[*]`).
 
 Listed types are the ones `Assembly.GetTypes()` returns, in metadata order, nested types included. Generic type definitions (`List<>`) are not listed. Methods, properties and instance constructors of a listed type are not kept by the listing; only its static constructor can be found and run.
 

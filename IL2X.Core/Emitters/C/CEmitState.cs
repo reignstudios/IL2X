@@ -348,6 +348,11 @@ internal sealed class CEmitState
 
 	private bool? describesGenerics;
 
+	/// <summary>The program finds array types by their element type at run time, so it has the table of its array types.</summary>
+	public bool FindsArrayTypes => findsArrayTypes ??= Types.ArrayTypeTableLookup is { } lookup && Program.Methods.Contains(lookup);
+
+	private bool? findsArrayTypes;
+
 	/// <summary>The program asks types it only knows at run time for their attributes, so its reflectable types keep theirs.</summary>
 	public bool ReflectsAttributes => reflectsAttributes ??= Types.MemberAttributesLookup is { } lookup && Program.Methods.Contains(lookup);
 

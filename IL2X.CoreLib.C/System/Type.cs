@@ -239,6 +239,37 @@ namespace System
 				+ "Publishing the program with it as reflectable keeps it (--reflect \"" + name + "]\").");
 		}
 
+		/// <summary>
+		/// The type of the arrays of this type: T[].
+		/// Deviation from .NET: a compiled program only contains the array types it uses somewhere, so only
+		/// those are found; for any other this throws NotSupportedException. Naming the array type anywhere in
+		/// the program (a typeof is enough) makes it part of the program, and so does publishing the program
+		/// with it as reflectable (--reflect).
+		/// </summary>
+		public Type MakeArrayType() => RuntimeType.FromHandle(ArrayTypeHandle(1));
+
+		/// <summary>
+		/// The type of the arrays of this type with that many dimensions: T[,] for 2. See <see cref="MakeArrayType()"/>.
+		/// Deviation from .NET: 1 is the type T[]; .NET makes the type of the one dimensional arrays that can
+		/// have a lower bound of it (T[*]), which do not exist here.
+		/// </summary>
+		public Type MakeArrayType(int rank)
+		{
+			if (rank <= 0) throw new IndexOutOfRangeException();
+			return RuntimeType.FromHandle(ArrayTypeHandle(rank));
+		}
+
+		/// <summary>The runtime description of the type of the arrays of this type with that many dimensions; throws when the program does not contain it.</summary>
+		internal void* ArrayTypeHandle(int rank)
+		{
+			void* arrayType = ArrayTypeNative.Find(_handle, rank);
+			if (arrayType != null) return arrayType;
+
+			string name = FullName + "[" + new string(',', rank - 1) + "]";
+			throw new NotSupportedException("'" + name + "' is not part of the compiled program: only the array types that the program uses exist. "
+				+ "Publishing the program with it as reflectable keeps it (--reflect \"" + name + "\").");
+		}
+
 		/// <summary>bool, char, the integers of fixed and native size, float or double.</summary>
 		public bool IsPrimitive => (ReflectionNative.TypeFlags(_handle) & ReflectionNative.FlagPrimitive) != 0;
 

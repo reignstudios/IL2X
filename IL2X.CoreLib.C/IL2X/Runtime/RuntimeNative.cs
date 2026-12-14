@@ -28,6 +28,10 @@ namespace IL2X.Runtime
 		[NativeExtern(NativeTarget.C, "il2x_array_clone", Header = "il2x_runtime.h")]
 		internal static extern Array ArrayClone(Array array);
 
+		/// <summary>A new array of the array type (a T[]) with all elements zeroed.</summary>
+		[NativeExtern(NativeTarget.C, "il2x_new_array", Header = "il2x_runtime.h")]
+		internal static extern Array NewArray(void* arrayType, nint length);
+
 		[NativeExtern(NativeTarget.C, "il2x_array_clear", Header = "il2x_runtime.h")]
 		internal static extern void ArrayClear(Array array, int index, int length);
 

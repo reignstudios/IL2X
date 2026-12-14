@@ -4,10 +4,11 @@ using Mono.Cecil;
 namespace IL2X.Core.TypeSystem;
 
 /// <summary>
-/// A type as it is written for the option: its definition, its type arguments when it is generic and how
-/// many "[]" follow it.
+/// A type as it is written for the option: its definition, its type arguments when it is generic and the
+/// array suffixes that follow it, each as its number of dimensions (1 for "[]", 2 for "[,]"), the one next to
+/// the name first.
 /// </summary>
-internal sealed record ReflectableTypeName(TypeDefinition Definition, IReadOnlyList<ReflectableTypeName> Arguments, int ArrayDepth);
+internal sealed record ReflectableTypeName(TypeDefinition Definition, IReadOnlyList<ReflectableTypeName> Arguments, IReadOnlyList<int> ArrayRanks);
 
 /// <summary>
 /// The assemblies and types a program is published with as reflectable (<see cref="CompilerDescription.Reflectable"/>).
@@ -21,7 +22,9 @@ internal sealed record ReflectableTypeName(TypeDefinition Definition, IReadOnlyL
 ///    a runtime description and is listed by Assembly.GetTypes;
 ///  - a named type has a runtime description;
 ///  - a named instantiation of a generic type (List&lt;int&gt;) is part of the program like one the program uses
-///    itself, with a runtime description, so Type.MakeGenericType finds it.
+///    itself, with a runtime description, so Type.MakeGenericType finds it;
+///  - a named array type (Item[]) has a runtime description, so Array.CreateInstance and Type.MakeArrayType
+///    find it.
 /// Everything else is compiled as without the option.
 ///
 /// In a program that creates objects of types it only knows at run time (Activator.CreateInstance), every
@@ -49,7 +52,7 @@ internal sealed class ReflectableSet
 	/// <summary>The types that were named one by one; the types of <see cref="Assemblies"/> are not among them.</summary>
 	public IReadOnlyList<TypeDefinition> Types { get; }
 
-	/// <summary>The instantiations of generic types that were named, in the order of their names.</summary>
+	/// <summary>The instantiations of generic types and the array types that were named, in the order of their names.</summary>
 	public IReadOnlyList<ReflectableTypeName> Instantiations { get; }
 
 	public bool IsEmpty => Assemblies.Count == 0 && Types.Count == 0 && Instantiations.Count == 0;
@@ -59,8 +62,9 @@ internal sealed class ReflectableSet
 	/// <summary>
 	/// Finds what the names mean: the simple name of an assembly (one of the program, or a file of that name
 	/// where its assemblies are looked for), the full name of a type of the program ("Namespace.Name",
-	/// nested types as "Outer+Inner"), or an instantiation of a generic type with the full names of its type
-	/// arguments ("System.Collections.Generic.List&lt;System.Int32&gt;", see <see cref="TypeNameReader"/>).
+	/// nested types as "Outer+Inner"), an instantiation of a generic type with the full names of its type
+	/// arguments ("System.Collections.Generic.List&lt;System.Int32&gt;", see <see cref="TypeNameReader"/>), or an
+	/// array type ("App.Item[]").
 	/// A name that is none of these is an error; null is returned after reporting it.
 	/// </summary>
 	/// <param name="loadedByName">Assemblies that are reflectable without being named: see <see cref="LoadedAssemblyNames"/>.</param>
@@ -116,7 +120,8 @@ internal sealed class ReflectableSet
 				if (instantiation == null)
 				{
 					diagnostics.Error($"'{name}' is named as reflectable, but {reader.Problem}. An instantiation of a generic type is named with the full names of its "
-						+ "type arguments, like 'System.Collections.Generic.List<System.Int32>' or 'System.Collections.Generic.List`1[System.Int32]'");
+						+ "type arguments, like 'System.Collections.Generic.List<System.Int32>' or 'System.Collections.Generic.List`1[System.Int32]', "
+						+ "and an array type with '[]' behind the full name of its element type, like 'System.Int32[]'");
 					return null;
 				}
 				instantiations.Add(instantiation);
@@ -154,10 +159,13 @@ internal sealed class ReflectableSet
 }
 
 /// <summary>
-/// Reads the name of an instantiation of a generic type as it is written for the option. Two spellings mean
-/// the same: the one of C# with full names ("System.Collections.Generic.Dictionary&lt;System.String,App.Item&gt;")
-/// and the one Type.ToString prints ("System.Collections.Generic.Dictionary`2[System.String,App.Item]").
-/// A type argument is the full name of a type, an instantiation again, or one of these followed by "[]".
+/// Reads the name of an instantiation of a generic type or of an array type as it is written for the option.
+/// Two spellings of an instantiation mean the same: the one of C# with full names
+/// ("System.Collections.Generic.Dictionary&lt;System.String,App.Item&gt;") and the one Type.ToString prints
+/// ("System.Collections.Generic.Dictionary`2[System.String,App.Item]").
+/// A type argument is the full name of a type, an instantiation again, or an array type.
+/// An array type is one of these followed by "[]", or by "[,]", "[,,]", ... for more dimensions. Several
+/// suffixes are read like Type.ToString prints them: the one next to the name belongs to the innermost arrays.
 /// Nested types are written "Outer+Inner"; the type arguments of the outer type come first.
 /// </summary>
 internal sealed class TypeNameReader(string text, ILookup<string, TypeDefinition> definitions, AssemblyDefinition coreLib)
@@ -187,7 +195,6 @@ internal sealed class TypeNameReader(string text, ILookup<string, TypeDefinition
 		var type = ReadType();
 		if (type == null) return null;
 		if (position != text.Length) return Fail($"'{text[position]}' is not expected at position {position + 1}");
-		if (type.ArrayDepth != 0) return Fail("array types cannot be named");
 		return type;
 	}
 
@@ -202,16 +209,21 @@ internal sealed class TypeNameReader(string text, ILookup<string, TypeDefinition
 		while (position != text.Length && text[position] == ' ') ++position;
 	}
 
-	/// <summary>Whether "[]" comes next, and steps over it.</summary>
-	private bool ReadArraySuffix()
+	/// <summary>Steps over "[]", "[,]", ... when it comes next and returns its number of dimensions; 0 when something else comes next.</summary>
+	private int ReadArraySuffix()
 	{
 		int next = position;
-		if (next == text.Length || text[next] != '[') return false;
+		if (next == text.Length || text[next] != '[') return 0;
 		++next;
-		while (next != text.Length && text[next] == ' ') ++next;
-		if (next == text.Length || text[next] != ']') return false;
+		int rank = 1;
+		while (next != text.Length && (text[next] == ' ' || text[next] == ','))
+		{
+			if (text[next] == ',') ++rank;
+			++next;
+		}
+		if (next == text.Length || text[next] != ']') return 0;
 		position = next + 1;
-		return true;
+		return rank;
 	}
 
 	private ReflectableTypeName? ReadType()
@@ -257,12 +269,14 @@ internal sealed class TypeNameReader(string text, ILookup<string, TypeDefinition
 			metadataName.Append('/');
 		}
 
-		int arrayDepth = 0;
+		var arrayRanks = new List<int>();
 		while (true)
 		{
 			SkipSpaces();
-			if (!ReadArraySuffix()) break;
-			++arrayDepth;
+			int rank = ReadArraySuffix();
+			if (rank == 0) break;
+			if (rank > TypeSystemContext.MaxArrayRank) return Fail($"arrays cannot have more than {TypeSystemContext.MaxArrayRank} dimensions");
+			arrayRanks.Add(rank);
 		}
 
 		string name = metadataName.ToString();
@@ -280,13 +294,13 @@ internal sealed class TypeNameReader(string text, ILookup<string, TypeDefinition
 			return Fail(definition.HasGenericParameters ? $"'{name.Replace('/', '+')}' has {definition.GenericParameters.Count} type parameter(s), not {arguments.Count}"
 				: $"'{name.Replace('/', '+')}' is not a generic type");
 		}
-		return new ReflectableTypeName(definition, arguments, arrayDepth);
+		return new ReflectableTypeName(definition, arguments, arrayRanks);
 	}
 
 	private bool IsArraySuffixNext()
 	{
 		int saved = position;
-		bool result = ReadArraySuffix();
+		bool result = ReadArraySuffix() != 0;
 		position = saved;
 		return result;
 	}

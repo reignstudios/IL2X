@@ -9,8 +9,12 @@ namespace IL2X.Runtime
 	/// Creating a multi-dimensional array and accessing its elements needs none of this: the compiler turns the
 	/// constructor and the methods Get, Set and Address of the array type into code of their own.
 	/// </summary>
-	internal static class MultiDimArrayNative
+	internal static unsafe class MultiDimArrayNative
 	{
+		/// <summary>A new array of the multi-dimensional array type with all elements zeroed; lengths has one length per dimension of the type.</summary>
+		[NativeExtern(NativeTarget.C, "il2x_new_mdarray", Header = "il2x_mdarray.h")]
+		internal static extern Array New(void* arrayType, int* lengths);
+
 		/// <summary>The number of dimensions of an array.</summary>
 		[NativeExtern(NativeTarget.C, "il2x_array_rank", Header = "il2x_mdarray.h")]
 		internal static extern int Rank(Array array);

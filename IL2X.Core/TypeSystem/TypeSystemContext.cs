@@ -206,7 +206,7 @@ public sealed partial class TypeSystemContext
 	{
 		var type = name.Arguments.Count == 0 ? ResolveType(name.Definition, GenericContext.Empty)
 			: GetDefinitionType(name.Definition, [.. name.Arguments.Select(GetNamedType)]);
-		for (int i = 0; i != name.ArrayDepth; ++i) type = GetArrayType(type);
+		foreach (int rank in name.ArrayRanks) type = rank == 1 ? GetArrayType(type) : GetMultiDimArrayType(type, rank);
 		return type;
 	}
 
@@ -485,6 +485,27 @@ public sealed partial class TypeSystemContext
 				if (CoreLibModule.GetType("IL2X.Runtime", "GenericNative") != null) genericTableLookup = GetCoreType("IL2X.Runtime", "GenericNative").FindMethod("Find");
 			}
 			return genericTableLookup;
+		}
+	}
+
+	private ResolvedMethod? arrayTypeTableLookup;
+	private bool arrayTypeTableLookupSearched;
+
+	/// <summary>
+	/// IL2X.Runtime.ArrayTypeNative.Find(void*, int): finds the array type of an element type. A program that
+	/// calls it carries the table of its array types, and every array type it has a runtime description of
+	/// counts as one it creates. Null when the core library has no such method.
+	/// </summary>
+	public ResolvedMethod? ArrayTypeTableLookup
+	{
+		get
+		{
+			if (!arrayTypeTableLookupSearched)
+			{
+				arrayTypeTableLookupSearched = true;
+				if (CoreLibModule.GetType("IL2X.Runtime", "ArrayTypeNative") != null) arrayTypeTableLookup = GetCoreType("IL2X.Runtime", "ArrayTypeNative").FindMethod("Find");
+			}
+			return arrayTypeTableLookup;
 		}
 	}
 

@@ -18,7 +18,7 @@ namespace System
 	/// as that flat sequence of elements, as in .NET.
 	///
 	/// Deviations from .NET: every dimension of an array starts at index 0, arrays with other lower bounds
-	/// cannot be created (so there is no CreateInstance either).
+	/// cannot be created. CreateInstance creates the array types the program contains, see Array.CreateInstance.cs.
 	///
 	/// Every array is a non generic IList, see Array.Collections.cs. A multi-dimensional array implements it
 	/// with the methods of IL2X.Runtime.MDArrayHelper&lt;T&gt;, and none of the generic collection interfaces.

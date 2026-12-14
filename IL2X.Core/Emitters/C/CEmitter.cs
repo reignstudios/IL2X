@@ -15,6 +15,7 @@ public sealed class CEmitter : IEmitter
 	private const string MethodsUnitName = "il2x_methods";
 	private const string MembersUnitName = "il2x_members";
 	private const string GenericsUnitName = "il2x_generics";
+	private const string ArrayTypesUnitName = "il2x_arraytypes";
 	private const string VoidUnitName = "il2x_void";
 	private const string ResourceUnitPrefix = "il2x_resource_";
 	private const string DataDirectoryName = "data";
@@ -271,6 +272,7 @@ public sealed class CEmitter : IEmitter
 		}
 
 		GenerateGenerics();
+		if (state.FindsArrayTypes) GenerateArrayTypes();
 		if (state.UsesAssemblies) GenerateAssemblies();
 		if (state.DescribesMethods || state.ReflectsMethods || state.ReadsMethodTable) GenerateMethods();
 		if (state.ReflectsMembers || state.ReadsMemberTable) GenerateMembers();
@@ -655,6 +657,38 @@ public sealed class CEmitter : IEmitter
 		names.Uses = null;
 
 		unit.Declarations = declarations.ToString();
+		unit.Code = code.ToString();
+		units.Add(unit);
+	}
+
+	/// <summary>
+	/// The table of il2x_arraytype.h, in a program that finds array types by their element type at run time:
+	/// every array type that has a runtime description.
+	/// </summary>
+	private void GenerateArrayTypes()
+	{
+		var names = state.Names;
+		var unit = new CUnit(ArrayTypesUnitName);
+		unit.NativeHeaders.Add(CRuntimeFiles.ArrayTypeHeader);
+		names.Uses = unit.CodeDependencies;
+
+		var rows = new StringBuilder();
+		int count = 0;
+		foreach (var type in state.Program.UsedTypes)
+		{
+			if (!type.IsArray || !type.RequiresRuntimeType) continue;
+			if (count != 0) rows.Append(",\n");
+			rows.Append("\t&").Append(names.TypeInfo(type));
+			++count;
+		}
+		names.Uses = null;
+
+		// C has no arrays without elements
+		if (count == 0) rows.Append("\t0");
+
+		var code = new StringBuilder();
+		code.Append("const il2x_type* const il2x_array_type_table[] =\n{\n").Append(rows).Append("\n};\n\n");
+		code.Append("const il2x_u32 il2x_array_type_count = ").Append(count.ToString(System.Globalization.CultureInfo.InvariantCulture)).Append(";\n");
 		unit.Code = code.ToString();
 		units.Add(unit);
 	}

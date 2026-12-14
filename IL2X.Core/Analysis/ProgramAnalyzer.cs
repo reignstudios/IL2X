@@ -55,6 +55,9 @@ public sealed class ProgramAnalyzer
 	private bool listsFields;
 	private bool listsInterfaces;
 	private bool describesGenerics;
+
+	// the program finds array types by their element type at run time: every described array type can be created
+	private bool findsArrayTypes;
 	private int fieldTypeDepth;
 	private const int MaxFieldTypeDepth = 64;
 
@@ -191,6 +194,7 @@ public sealed class ProgramAnalyzer
 		if (listsFields) RequireFieldTypes(type);
 		if (listsInterfaces) RequireInterfaces(type);
 		if (describesGenerics) RequireGenericParts(type);
+		if (findsArrayTypes && type.IsArray) MarkConstructed(type);
 	}
 
 	/// <summary>
@@ -396,6 +400,16 @@ public sealed class ProgramAnalyzer
 			foreach (var described in runtimeTypes.ToList()) RequireGenericParts(described);
 		}
 
+		// the program finds array types by their element type (Array.CreateInstance, Type.MakeArrayType)
+		if (!findsArrayTypes && method == types.ArrayTypeTableLookup)
+		{
+			findsArrayTypes = true;
+			foreach (var described in runtimeTypes.ToList())
+			{
+				if (described.IsArray) MarkConstructed(described);
+			}
+		}
+
 		// the program converts native functions to delegates of types it only knows at run time
 		if (!findsDelegateFactories && method == types.DelegateFactoryLookup)
 		{
@@ -518,7 +532,9 @@ public sealed class ProgramAnalyzer
 			{
 				var type = types.GetNamedType(name);
 				RequireRuntimeType(type);
-				if (!reflectableTypes.Contains(type)) reflectableTypes.Add(type);
+
+				// an array type has no constructors or members of its own to keep
+				if (!type.IsArray && !reflectableTypes.Contains(type)) reflectableTypes.Add(type);
 			}
 			catch (CompilationException)
 			{
