@@ -51,8 +51,9 @@ void il2x_thread_shutdown(void); /* il2x_thread.c, which is part of every progra
 #if defined(_WIN32) && !defined(IL2X_SKIP_NATIVE_ARCH_CHECK) && !defined(__EMSCRIPTEN__) && !defined(__native_client__)
 /* Declared here instead of including <windows.h> (see other runtime files). */
 #if !defined(_WINDOWS_) && !defined(_WINDOWS_H)
+typedef il2x_native_int (__stdcall *il2x_runtime_farproc)(void);
 __declspec(dllimport) void* __stdcall GetModuleHandleA(const char* name);
-__declspec(dllimport) void* __stdcall GetProcAddress(void* module, const char* name);
+__declspec(dllimport) il2x_runtime_farproc __stdcall GetProcAddress(void* module, const char* name);
 __declspec(dllimport) void* __stdcall GetCurrentProcess(void);
 __declspec(dllimport) void __stdcall GetSystemInfo(void* info);
 #endif

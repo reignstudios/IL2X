@@ -277,7 +277,7 @@ il2x_i32 il2x_osinfo_executable_path(il2x_char* buffer, il2x_i32 capacity)
 #if defined(_WIN32)
 
 #if !defined(_WINDOWS_) && !defined(_WINDOWS_H)
-typedef int (__stdcall *il2x_osinfo_procedure)(void);
+typedef il2x_native_int (__stdcall *il2x_osinfo_procedure)(void);
 __declspec(dllimport) void* __stdcall GetModuleHandleW(const wchar_t* name);
 __declspec(dllimport) il2x_osinfo_procedure __stdcall GetProcAddress(void* module, const char* name);
 #endif
