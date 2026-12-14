@@ -36,6 +36,7 @@ internal static class TestCommand
 		  --filter <text>          Only run tests whose name contains the text. Repeatable.
 		  --compiler <list>        C compilers to test: msvc, clang, gcc, wasm, asmjs, pnacl, nacl
 		                           (default: every installed desktop one). Hosted compilers are only used when named.
+		                           gcc is not supported on Windows and is an error there.
 		  --gc <list>              Garbage collectors to test: portable, boehm, none
 		                           (default: portable). Boehm only on Windows, macOS, and Linux.
 		  --gc-stress              PortableGC: collect on every managed allocation (compile-time).
@@ -224,11 +225,17 @@ internal static class TestCommand
 			}
 			if (compilers.Count == 0)
 			{
-				Console.Error.WriteLine("error: No C compiler was found (looked for msvc, clang and gcc).");
+				Console.Error.WriteLine($"error: No C compiler was found (looked for {CommandLine.AllCompilerNames}).");
 				return 1;
 			}
 		}
 		compilers = compilers.Distinct().ToList();
+		foreach (var compiler in compilers)
+		{
+			if (HostedPlatform.CanUseCompiler(compiler, out string reason)) continue;
+			Console.Error.WriteLine("error: " + reason);
+			return 1;
+		}
 
 		if (collectors.Count == 0)
 			collectors.Add(HostedPlatform.DefaultGarbageCollectorFor(compilers));
@@ -268,6 +275,13 @@ internal static class TestCommand
 		if (tests.Count == 0)
 		{
 			Console.Error.WriteLine($"error: No tests were found in {testsDirectory}" + (filters.Count != 0 ? " that match the filter" : ""));
+			return 1;
+		}
+
+		// A test cannot name its own compiler, so the error for gcc on Windows is checked here in every run.
+		if (OperatingSystem.IsWindows() && GccRefusalProblem(tests[0], testsDirectory) is string refusalProblem)
+		{
+			Console.Error.WriteLine("error: The compiler has to refuse gcc on Windows: " + refusalProblem);
 			return 1;
 		}
 
@@ -419,6 +433,29 @@ internal static class TestCommand
 		foreach (var pair in skipReasons.OrderByDescending(pair => pair.Value)) Console.WriteLine($"  skipped ({pair.Value}): {pair.Key}");
 		foreach (string failure in failures) Console.WriteLine($"  failed: {failure}");
 		return failures.Count == 0 ? 0 : 1;
+	}
+
+	/// <summary>
+	/// Asks the compiler for a gcc build of a test, as publish does. Returns null when it gave the one error
+	/// for that and wrote nothing, otherwise what it did instead.
+	/// </summary>
+	private static string? GccRefusalProblem(TestCase test, string testsDirectory)
+	{
+		const string expected = "error: gcc is not supported on Windows. Use --compiler msvc or --compiler clang.";
+		string output = Path.Combine(testsDirectory, "out", test.Name, "gcc-refused");
+		if (Directory.Exists(output)) Directory.Delete(output, recursive: true);
+
+		var target = new CTargetDescription();
+		target.Compilers.Add(CCompiler.Gcc);
+		var description = new CompilerDescription { InputAssemblyPath = test.ProgramPath, OutputDirectory = output };
+		description.Targets.Add(target);
+		var result = new Compiler().Compile(description);
+
+		string said = string.Join(" | ", result.Diagnostics.All.Select(diagnostic => diagnostic.ToString()).DefaultIfEmpty("nothing"));
+		if (result.Success) return "the compilation succeeded";
+		if (said != expected) return "it said: " + said;
+		if (Directory.Exists(output)) return "it wrote to " + output;
+		return null;
 	}
 
 	/// <summary>Runs one compiled test. Returns null when it behaved as expected, otherwise what went wrong.</summary>

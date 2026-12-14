@@ -1,5 +1,6 @@
 using IL2X.Core;
 using IL2X.Core.Emitters.C;
+using IL2X.Core.Emitters.C.Toolchains;
 
 namespace IL2X.CLI;
 
@@ -36,8 +37,12 @@ internal sealed class ArgumentReader
 /// <summary>Parsing of the options that are shared by the publish and test commands.</summary>
 internal static class CommandLine
 {
-	/// <summary>Desktop compilers discovered when <c>--compiler</c> is omitted.</summary>
-	public static readonly CCompiler[] AllCompilers = [CCompiler.Msvc, CCompiler.Clang, CCompiler.Gcc];
+	/// <summary>Desktop compilers discovered when <c>--compiler</c> is omitted: the ones this machine can build with (no GCC on Windows).</summary>
+	public static readonly CCompiler[] AllCompilers = new[] { CCompiler.Msvc, CCompiler.Clang, CCompiler.Gcc }
+		.Where(compiler => HostedPlatform.CanUseCompiler(compiler, out _)).ToArray();
+
+	/// <summary>The names of <see cref="AllCompilers"/> for the error that none of them was found.</summary>
+	public static string AllCompilerNames => AllCompilers.Contains(CCompiler.Gcc) ? "msvc, clang and gcc" : "msvc and clang";
 
 	/// <summary>Hosted / sandbox compilers; only used when named explicitly with <c>--compiler</c>.</summary>
 	public static readonly CCompiler[] HostedCompilers = [CCompiler.Wasm, CCompiler.AsmJs, CCompiler.PNaCl, CCompiler.NaCl];

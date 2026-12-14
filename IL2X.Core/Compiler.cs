@@ -40,6 +40,14 @@ public sealed class Compiler
 		{
 			if (description.Targets.Count == 0) diagnostics.Warning("No emit targets were given; nothing was written");
 
+			// a compiler this machine cannot build with is an error before anything is read or written
+			foreach (var compiler in description.Targets.OfType<Emitters.C.CTargetDescription>().SelectMany(target => target.Compilers).Distinct())
+			{
+				if (Emitters.C.Toolchains.HostedPlatform.CanUseCompiler(compiler, out string reason)) continue;
+				diagnostics.Error(reason);
+				return result;
+			}
+
 			// what was given is the assembly of the program, its launcher, or a single-file app
 			var input = ProgramInput.Open(description.InputAssemblyPath);
 			DescribeInput(input, diagnostics);

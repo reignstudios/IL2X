@@ -71,7 +71,7 @@ Targets are emitted one after another. Options that follow a `--target` apply to
 
 | Option | Values | Default | Meaning |
 |--------|--------|---------|---------|
-| `--compiler` | comma/semicolon list: `msvc` (`vc`, `vc++`, `cl`), `clang`, `gcc`, `wasm` (`emcc`, `emscripten`), `asmjs` (`asm.js`), `pnacl`, `nacl` | first installed **desktop** compiler (`msvc` / `clang` / `gcc`) | Compilers to build with. Hosted compilers (`wasm`, `asmjs`, `pnacl`, `nacl`) are used only when named. |
+| `--compiler` | comma/semicolon list: `msvc` (`vc`, `vc++`, `cl`), `clang`, `gcc`, `wasm` (`emcc`, `emscripten`), `asmjs` (`asm.js`), `pnacl`, `nacl` | first installed **desktop** compiler (on Windows `msvc`, then `clang`) | Compilers to build with. Hosted compilers (`wasm`, `asmjs`, `pnacl`, `nacl`) are used only when named. `gcc` is not supported on Windows and is an error there (see below the table). |
 | `--no-build` | flag | off | Only generate C; do not invoke a C toolchain. |
 | `--simd` | see below | `baseline` | SIMD permutations; each is a complete output. |
 | `--arch` | `x64` (`amd64`, `x86-64`, `x86_64`), `x86` (`i386`, `i686`, `win32`), `arm64` (`aarch64`), `arm` (`arm32`) | this machine | CPU family of the output. Without `--compiler`, other architectures are generated but not built. **Currently** naming a desktop compiler (`msvc`, `clang`, `gcc`) with a non-host `--arch` fails publish (exit 1, "The desktop C compilers are only driven for the architecture of this machine"); see **Native architecture** below. |
@@ -91,7 +91,13 @@ Targets are emitted one after another. Options that follow a `--target` apply to
 
 PortableGC **root mode is not a user option.** An internal compiler table maps platform → root recipe: current shadow-stack platforms (WASM, asm.js — list may grow) use a fixed **optimized** shadow stack (live-slot clearing); everyone else uses conservative native stack+register scan (precise heap) once that path is green. There is no `--portable-gc-rooting` / `--verify-gc-rooting` on publish. The shadow rooting verifier may run as an internal emit check on shadow-stack platforms only. Precise stack maps are LLVM-only later, never C.
 
-**Known limit: `--gc boehm` with `gcc` on Windows.** A program that starts threads can, rarely, stop for ever during a collection. BoehmGC 8.2.12 built by GCC for Windows calls the C runtime's `signal()` while it has every other thread suspended, and that call can wait for a heap lock one of the suspended threads holds. This is in BoehmGC itself; the MSVC and Clang builds of it do not take that path, and PortableGC is not affected. It has not been tested with GCC on Linux yet, where BoehmGC stops threads in a different way.
+**`gcc` is not supported on Windows.** Naming it there is an error before anything is compiled:
+
+```text
+error: gcc is not supported on Windows. Use --compiler msvc or --compiler clang.
+```
+
+Microsoft's Windows toolchains do not include GCC, and a program built by a GCC for Windows (MinGW-w64) does not behave like an MSVC or Clang build of the same code. The case that showed it: BoehmGC built by GCC for Windows can stop a program that starts threads for ever during a collection, because it has no `__try` there and calls the C runtime's `signal()` while every other thread is suspended. The hosted compilers (`wasm`, `asmjs`, `nacl`, `pnacl`) are not affected, whatever their own compiler is based on.
 
 #### Native architecture
 
@@ -356,7 +362,7 @@ Root mode follows the same internal platform table as publish (no user rooting f
 
 Run **one compiler’s suite at a time**. Suites share `Tests/out/<Test>/<gc>-<layout>`; parallel runs race.
 
-The `AsyncIO` test is skipped for `gcc` + `boehm` on Windows, and only there: it is the test that runs into the BoehmGC deadlock described under the [C target options](#c-target-options), in about 1 run of 40. It is to be tested again with `gcc` + `boehm` on Linux.
+`gcc` is not part of the tests on Windows, where it is [not supported](#c-target-options): the default compiler list leaves it out, and `--compiler gcc` ends the run with the same error as publish before any test is built. Every run on Windows also checks that the compiler gives that error.
 
 ---
 

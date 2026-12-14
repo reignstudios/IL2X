@@ -91,6 +91,25 @@ public static class HostedPlatform
 	public static bool PortableGcValidated => false;
 
 	/// <summary>
+	/// The error for GCC as the compiler of a Windows program. Microsoft's Windows toolchains have no GCC, and
+	/// a program built by one behaves differently from an MSVC or Clang build: BoehmGC built by GCC for
+	/// Windows can deadlock during a collection, because it has no __try there and calls signal() while every
+	/// other thread is suspended.
+	/// </summary>
+	public const string GccOnWindowsError = "gcc is not supported on Windows. Use --compiler msvc or --compiler clang.";
+
+	/// <summary>
+	/// Whether this machine can build with the compiler at all; <paramref name="reason"/> is the error when not.
+	/// The desktop compilers build for the OS they run on, so GCC on Windows is GCC for Windows. The hosted
+	/// compilers are not affected, whatever their own compiler is based on.
+	/// </summary>
+	public static bool CanUseCompiler(CCompiler compiler, out string reason)
+	{
+		reason = compiler == CCompiler.Gcc && OperatingSystem.IsWindows() ? GccOnWindowsError : "";
+		return reason.Length == 0;
+	}
+
+	/// <summary>
 	/// Rejects Boehm outside <see cref="IsBoehmAllowed"/>. Hosted targets always accept PortableGC / none.
 	/// </summary>
 	public static bool CanUseGarbageCollector(CCompiler compiler, CGarbageCollector gc, out string reason)
@@ -145,17 +164,6 @@ public static class HostedPlatform
 			&& portableGcRooting == PortableGcRootingMode.Optimized)
 		{
 			reason = "GcConservativeHazards requires conservative stack scan (skipped on shadow-stack platforms)";
-			return false;
-		}
-		// A deadlock in BoehmGC itself, not in this test: bdwgc 8.2.12 built by GCC for Windows has no __try, so
-		// GC_mark_some installs its fault handler with signal() while every other thread is suspended. The C
-		// runtime's signal() allocates from the process heap on a thread's first call; when a suspended thread is
-		// inside that heap (here the socket thread, in the allocations of Winsock's select) the collector waits
-		// for its lock for ever. About 1 run in 40 of AsyncIO. MSVC and Clang builds use __try instead, and
-		// PortableGC does not use bdwgc. Windows only: to be tested again with GCC + BoehmGC on Linux.
-		if (testName == "AsyncIO" && compiler == CCompiler.Gcc && gc == CGarbageCollector.Boehm && OperatingSystem.IsWindows())
-		{
-			reason = "AsyncIO can deadlock in BoehmGC's own path for GCC on Windows (signal() while threads are stopped); to be tested again on Linux";
 			return false;
 		}
 

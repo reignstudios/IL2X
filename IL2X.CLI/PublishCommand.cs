@@ -40,7 +40,7 @@ internal static class PublishCommand
 		                               (IsAotCompatible in their project), which are compiled anyway.
 
 		Tool locations (each is the only place tried when given; otherwise the environment variable, then PATH):
-		  --gcc <file>                 The gcc executable (IL2X_GCC, then gcc on PATH, then MSYS2 in C:\msys64).
+		  --gcc <file>                 The gcc executable (IL2X_GCC, then gcc on PATH). Not on Windows.
 		  --emsdk <dir>                Emscripten SDK of the wasm compiler (EMSDK / IL2X_EMSDK, then emcc on PATH).
 		  --emsdk-node <file>          Node that runs wasm output (EMSDK_NODE, then node on PATH).
 		  --asmjs-emsdk <dir>          Fastcomp Emscripten SDK of the asmjs compiler (IL2X_ASMJS_EMSDK).
@@ -58,6 +58,7 @@ internal static class PublishCommand
 		Options of the C target:
 		  --compiler <list>            C compilers to build with: msvc, clang, gcc, wasm, asmjs, pnacl, nacl
 		                               (default: first desktop one installed). Hosted compilers are only used when named.
+		                               gcc is not supported on Windows and is an error there: use msvc or clang.
 		  --no-build                   Only generate C code.
 		  --simd <list>                SIMD permutations to publish, each a complete output of its own:
 		                                 none      no intrinsics: portable code that runs on any CPU
@@ -235,7 +236,7 @@ internal static class PublishCommand
 				var available = FindDefaultCompiler(target);
 				if (available == null)
 				{
-					Console.Error.WriteLine("error: No C compiler was found (looked for msvc, clang and gcc). Install one or pass --no-build to only generate C code.");
+					Console.Error.WriteLine($"error: No C compiler was found (looked for {CommandLine.AllCompilerNames}). Install one or pass --no-build to only generate C code.");
 					return 1;
 				}
 				target.Compilers.Add(available.Value);
@@ -285,7 +286,7 @@ internal static class PublishCommand
 	private static CCompiler? FindDefaultCompiler(CTargetDescription target)
 	{
 		CCompiler[] order = OperatingSystem.IsWindows()
-			? [CCompiler.Msvc, CCompiler.Clang, CCompiler.Gcc]
+			? [CCompiler.Msvc, CCompiler.Clang]
 			: OperatingSystem.IsMacOS() ? [CCompiler.Clang, CCompiler.Gcc] : [CCompiler.Gcc, CCompiler.Clang];
 
 		foreach (var compiler in order)
