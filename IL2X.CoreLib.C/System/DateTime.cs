@@ -23,9 +23,10 @@ namespace System
 	/// Deviations from .NET:
 	/// - There are no cultures: text is always produced with the invariant culture (English names,
 	///   "MM/dd/yyyy HH:mm:ss" by default) and format providers are ignored.
-	/// - There is no TimeZoneInfo. Local time is UTC plus the offset the C library reports for the moment in
-	///   question (localtime and gmtime), which includes daylight saving time where the C library knows the
-	///   rules. Where it cannot tell, for instance for dates before 1970 on Windows, local time is UTC.
+	/// - There is no database of time zones (see <see cref="TimeZoneInfo"/>). Local time is UTC plus the offset
+	///   the C library reports for the moment in question (localtime and gmtime), which includes daylight saving
+	///   time where the C library knows the rules. Where it cannot tell, for instance for dates before 1970 on
+	///   Windows, local time is UTC.
 	///   ToUniversalTime of a local time that exists twice or not at all, at a change of the offset, returns
 	///   one of the candidates.
 	/// - Parse and TryParse read ISO 8601 only ("2024-05-17", "2024-05-17T08:30:00.25+02:00"); any other form
@@ -133,7 +134,7 @@ namespace System
 		public static DateTime Today => Now.Date;
 
 		/// <summary>Local time minus UTC, in ticks, at a moment given in ticks of UTC.</summary>
-		private static long UtcOffsetTicks(long utcTicks)
+		internal static long UtcOffsetTicks(long utcTicks)
 		{
 			long difference = utcTicks - UnixEpochTicks;
 			long seconds = difference / TicksPerSecond;
@@ -208,6 +209,9 @@ namespace System
 			if (ticks > MaxTicks) ticks = MaxTicks;
 			return new DateTime((ulong)ticks | ((ulong)DateTimeKind.Utc << KindShift));
 		}
+
+		/// <summary>Whether this time is in the daylight saving time of the local zone; a time in UTC never is.</summary>
+		public bool IsDaylightSavingTime() => Kind != DateTimeKind.Utc && TimeZoneInfo.Local.IsDaylightSavingTime(this);
 
 		public static DateTime SpecifyKind(DateTime value, DateTimeKind kind)
 		{

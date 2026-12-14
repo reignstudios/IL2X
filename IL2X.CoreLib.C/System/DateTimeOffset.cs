@@ -184,7 +184,7 @@ namespace System
 	/// A moment in time as a date, a time of day and the offset of that clock from UTC.
 	///
 	/// Deviations from .NET:
-	/// - Like DateTime, there are no cultures and no TimeZoneInfo: local time is what the C library says.
+	/// - Like DateTime, there are no cultures and no database of time zones: local time is what the C library says.
 	/// - Parse and TryParse read ISO 8601 only (see <see cref="Iso8601"/>), the form JSON and HTTP APIs use;
 	///   a date and time without an offset is taken as local time, like in .NET.
 	/// </summary>
