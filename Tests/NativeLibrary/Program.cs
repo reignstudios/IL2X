@@ -1,0 +1,530 @@
+using System;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+using System.Runtime.InteropServices.Marshalling;
+using System.Text;
+
+// A static library that is part of the program: the NativeLibrary item of the project names it and the
+// DirectPInvoke item binds the P/Invoke methods of 'SuiteNative' to it when the program is linked, as in
+// .NET Native AOT. Nothing is looked up when the program runs, and there is no SuiteNative file next to it.
+//
+// The library is SuiteNative.c of this directory, which the test runner builds with the compiler of the run.
+// Its functions are imported twice: by [DllImport] methods, whose arguments IL2X converts, and by
+// [LibraryImport] methods, whose conversions the C# compiler writes.
+// ExpectedOutput.txt is what the same program prints when it runs on .NET with the library as a DLL.
+
+[UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+internal delegate int UnaryFunction(int value);
+
+[UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+internal delegate int Combine(int total, int value);
+
+[UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+internal delegate void ReceiveText([MarshalAs(UnmanagedType.LPWStr)] string text, int length);
+
+[StructLayout(LayoutKind.Sequential)]
+internal struct Point
+{
+	public int X;
+	public int Y;
+}
+
+// what [DllImport] converts: a bool of one byte and text in the structure itself
+[StructLayout(LayoutKind.Sequential, CharSet = CharSet.Ansi)]
+internal struct Record
+{
+	public double Value;
+	[MarshalAs(UnmanagedType.U1)] public bool Flag;
+	public short Code;
+	public int Count;
+	[MarshalAs(UnmanagedType.ByValTStr, SizeConst = 4)] public string Tag;
+}
+
+// the same structure as native code has it, which needs no conversion
+[StructLayout(LayoutKind.Sequential)]
+internal unsafe struct NativeRecord
+{
+	public double Value;
+	public byte Flag;
+	public short Code;
+	public int Count;
+	public fixed byte Tag[4];
+}
+
+// a stream of the library, closed when the handle is released
+internal sealed class StreamHandle : SafeHandle
+{
+	public StreamHandle() : base(IntPtr.Zero, true)
+	{
+	}
+
+	public StreamHandle(IntPtr stream) : base(IntPtr.Zero, true)
+	{
+		SetHandle(stream);
+	}
+
+	public override bool IsInvalid => handle == IntPtr.Zero;
+
+	protected override bool ReleaseHandle()
+	{
+		Classic.suite_close(handle);
+		return true;
+	}
+}
+
+// text the library owns: read, never released
+[CustomMarshaller(typeof(string), MarshalMode.ManagedToUnmanagedOut, typeof(LibraryTextMarshaller))]
+internal static unsafe class LibraryTextMarshaller
+{
+	public static string? ConvertToManaged(byte* unmanaged) => Marshal.PtrToStringUTF8((IntPtr)unmanaged);
+}
+
+/// <summary>The library through [DllImport].</summary>
+internal static unsafe class Classic
+{
+	private const string Library = "SuiteNative";
+
+	[DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+	internal static extern int suite_add(int left, int right);
+
+	[DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+	internal static extern double suite_scale(double value, float factor);
+
+	[DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+	internal static extern long suite_multiply(long left, int right);
+
+	[DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+	internal static extern int suite_next();
+
+	[DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+	internal static extern void suite_divide(int numerator, int denominator, out int quotient, out int remainder);
+
+	[DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+	internal static extern int suite_swap(ref int left, ref int right);
+
+	[DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+	internal static extern bool suite_is_even(int value);
+
+	[DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+	internal static extern int suite_flags(bool wide, [MarshalAs(UnmanagedType.U1)] bool narrow);
+
+	[DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+	[return: MarshalAs(UnmanagedType.U1)]
+	internal static extern bool suite_not([MarshalAs(UnmanagedType.U1)] bool flag);
+
+	[DllImport(Library, CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Unicode)]
+	internal static extern int suite_utf16_length(string? text);
+
+	[DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+	internal static extern int suite_utf16_last([MarshalAs(UnmanagedType.LPWStr)] string text);
+
+	[DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+	internal static extern int suite_utf8_length([MarshalAs(UnmanagedType.LPUTF8Str)] string? text);
+
+	[DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+	internal static extern int suite_utf8_last([MarshalAs(UnmanagedType.LPUTF8Str)] string text);
+
+	// text without a charset is ANSI text
+	[DllImport(Library, CallingConvention = CallingConvention.Cdecl, EntryPoint = "suite_utf8_length")]
+	internal static extern int suite_ansi_length(string text);
+
+	[DllImport(Library, CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Unicode)]
+	internal static extern int suite_utf16_upper(string text, StringBuilder buffer, int capacity);
+
+	[DllImport(Library, CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Unicode, EntryPoint = "suite_utf16_upper")]
+	internal static extern int suite_utf16_upper_array(string text, [Out] char[] buffer, int capacity);
+
+	[DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+	internal static extern IntPtr suite_name();
+
+	[DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+	internal static extern int suite_sum(int[] values, int count);
+
+	[DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+	internal static extern void suite_fill([Out] int[] values, int count, int first);
+
+	[DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+	internal static extern int suite_count_set(byte[] flags, int count);
+
+	[DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+	internal static extern Point suite_make_point(int x, int y);
+
+	[DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+	internal static extern int suite_manhattan(Point point);
+
+	[DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+	internal static extern void suite_move(ref Point point, int dx, int dy);
+
+	[DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+	internal static extern double suite_record_total(in Record record);
+
+	[DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+	internal static extern void suite_record_next(ref Record record);
+
+	[DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+	internal static extern int suite_apply(UnaryFunction function, int value);
+
+	[DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+	internal static extern int suite_accumulate(int[] values, int count, Combine combine);
+
+	[DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+	internal static extern IntPtr suite_doubler();
+
+	[DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+	internal static extern void suite_describe(int value, ReceiveText receive);
+
+	[DllImport(Library, CallingConvention = CallingConvention.Cdecl, SetLastError = true)]
+	internal static extern int suite_fail(int code);
+
+	[DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+	internal static extern IntPtr suite_open(int first);
+
+	[DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+	internal static extern int suite_read(StreamHandle stream);
+
+	[DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+	internal static extern int suite_close(IntPtr stream);
+
+	[DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+	internal static extern int suite_open_count();
+}
+
+/// <summary>The library through [LibraryImport].</summary>
+internal static unsafe partial class Generated
+{
+	private const string Library = "SuiteNative";
+
+	[LibraryImport(Library)]
+	[UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+	internal static partial int suite_add(int left, int right);
+
+	[LibraryImport(Library)]
+	[UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+	internal static partial double suite_scale(double value, float factor);
+
+	[LibraryImport(Library)]
+	[UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+	internal static partial long suite_multiply(long left, int right);
+
+	[LibraryImport(Library)]
+	[UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+	internal static partial int suite_next();
+
+	[LibraryImport(Library)]
+	[UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+	internal static partial void suite_divide(int numerator, int denominator, out int quotient, out int remainder);
+
+	[LibraryImport(Library)]
+	[UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+	internal static partial int suite_swap(ref int left, ref int right);
+
+	[LibraryImport(Library)]
+	[UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+	[return: MarshalAs(UnmanagedType.Bool)]
+	internal static partial bool suite_is_even(int value);
+
+	[LibraryImport(Library)]
+	[UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+	internal static partial int suite_flags([MarshalAs(UnmanagedType.Bool)] bool wide, [MarshalAs(UnmanagedType.U1)] bool narrow);
+
+	[LibraryImport(Library)]
+	[UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+	[return: MarshalAs(UnmanagedType.U1)]
+	internal static partial bool suite_not([MarshalAs(UnmanagedType.U1)] bool flag);
+
+	[LibraryImport(Library, StringMarshalling = StringMarshalling.Utf16)]
+	[UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+	internal static partial int suite_utf16_length(string? text);
+
+	[LibraryImport(Library, StringMarshalling = StringMarshalling.Utf16)]
+	[UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+	internal static partial int suite_utf16_last(string text);
+
+	[LibraryImport(Library, StringMarshalling = StringMarshalling.Utf8)]
+	[UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+	internal static partial int suite_utf8_length(string? text);
+
+	[LibraryImport(Library, StringMarshalling = StringMarshalling.Utf8)]
+	[UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+	internal static partial int suite_utf8_last(string text);
+
+	[LibraryImport(Library, StringMarshalling = StringMarshalling.Utf16)]
+	[UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+	internal static partial int suite_utf16_upper(string text, Span<char> buffer, int capacity);
+
+	[LibraryImport(Library, EntryPoint = "suite_utf16_upper", StringMarshalling = StringMarshalling.Utf16)]
+	[UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+	internal static partial int suite_utf16_upper_array(string text, [Out] char[] buffer, int capacity);
+
+	[LibraryImport(Library)]
+	[UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+	[return: MarshalUsing(typeof(LibraryTextMarshaller))]
+	internal static partial string? suite_name();
+
+	[LibraryImport(Library, StringMarshalling = StringMarshalling.Utf8)]
+	[UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+	internal static partial int suite_total_length(string?[] texts, int count);
+
+	[LibraryImport(Library)]
+	[UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+	internal static partial int suite_sum(int[] values, int count);
+
+	[LibraryImport(Library, EntryPoint = "suite_sum")]
+	[UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+	internal static partial int suite_sum_span(ReadOnlySpan<int> values, int count);
+
+	[LibraryImport(Library)]
+	[UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+	internal static partial void suite_fill([Out] int[] values, int count, int first);
+
+	[LibraryImport(Library, EntryPoint = "suite_fill")]
+	[UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+	internal static partial void suite_fill_span(Span<int> values, int count, int first);
+
+	[LibraryImport(Library)]
+	[UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+	internal static partial int suite_count_set([MarshalAs(UnmanagedType.LPArray, ArraySubType = UnmanagedType.U1)] bool[] flags, int count);
+
+	[LibraryImport(Library)]
+	[UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+	internal static partial Point suite_make_point(int x, int y);
+
+	[LibraryImport(Library)]
+	[UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+	internal static partial int suite_manhattan(Point point);
+
+	[LibraryImport(Library)]
+	[UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+	internal static partial void suite_move(ref Point point, int dx, int dy);
+
+	[LibraryImport(Library)]
+	[UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+	internal static partial double suite_record_total(in NativeRecord record);
+
+	[LibraryImport(Library)]
+	[UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+	internal static partial void suite_record_next(ref NativeRecord record);
+
+	[LibraryImport(Library)]
+	[UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+	internal static partial int suite_apply(delegate* unmanaged[Cdecl]<int, int> function, int value);
+
+	[LibraryImport(Library, EntryPoint = "suite_apply")]
+	[UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+	internal static partial int suite_apply_delegate(UnaryFunction function, int value);
+
+	[LibraryImport(Library)]
+	[UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+	internal static partial int suite_accumulate(int[] values, int count, delegate* unmanaged[Cdecl]<int, int, int> combine);
+
+	[LibraryImport(Library)]
+	[UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+	internal static partial delegate* unmanaged[Cdecl]<int, int> suite_doubler();
+
+	[LibraryImport(Library)]
+	[UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+	internal static partial void suite_describe(int value, delegate* unmanaged[Cdecl]<ushort*, int, void> receive);
+
+	[LibraryImport(Library, SetLastError = true)]
+	[UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+	internal static partial int suite_fail(int code);
+
+	[LibraryImport(Library)]
+	[UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+	internal static partial StreamHandle suite_open(int first);
+
+	[LibraryImport(Library)]
+	[UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+	[return: MarshalAs(UnmanagedType.Bool)]
+	internal static partial bool suite_create(int first, out StreamHandle stream);
+
+	[LibraryImport(Library)]
+	[UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+	internal static partial int suite_read(StreamHandle stream);
+
+	[LibraryImport(Library)]
+	[UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+	internal static partial int suite_open_count();
+
+	[UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+	internal static int Triple(int value) => value * 3;
+
+	[UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+	internal static int Larger(int total, int value) => value > total ? value : total;
+
+	[UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+	internal static void Receive(ushort* text, int length) => Program.Received = new string((char*)text, 0, length) + "/" + length;
+}
+
+internal static unsafe class Program
+{
+	internal static string Received = "";
+
+	private static int Square(int value) => value * value;
+
+	private static int Sum(int total, int value) => total + value;
+
+	private static void Receive(string text, int length) => Received = text + "/" + length;
+
+	private static string Join(int[] values)
+	{
+		string text = "";
+		for (int i = 0; i < values.Length; ++i) text += (i == 0 ? "" : " ") + values[i];
+		return text;
+	}
+
+	private static void Values()
+	{
+		Console.WriteLine("values: " + Classic.suite_add(40, 2) + " " + Classic.suite_scale(1.5, 4f) + " " + Classic.suite_multiply(3000000000L, -3));
+		Console.WriteLine("values, generated: " + Generated.suite_add(40, 2) + " " + Generated.suite_scale(1.5, 4f) + " " + Generated.suite_multiply(3000000000L, -3));
+
+		// one library, whichever method calls it
+		Console.WriteLine("state of the library: " + Classic.suite_next() + " " + Generated.suite_next() + " " + Classic.suite_next());
+
+		Classic.suite_divide(47, 5, out int quotient, out int remainder);
+		int left = 3, right = 10;
+		int difference = Classic.suite_swap(ref left, ref right);
+		Console.WriteLine("out, ref: " + quotient + " " + remainder + " " + left + " " + right + " " + difference);
+
+		Generated.suite_divide(-47, 5, out quotient, out remainder);
+		difference = Generated.suite_swap(ref left, ref right);
+		Console.WriteLine("out, ref, generated: " + quotient + " " + remainder + " " + left + " " + right + " " + difference);
+
+		Console.WriteLine("bool: " + Classic.suite_is_even(4) + " " + Classic.suite_is_even(7) + " " + Classic.suite_flags(true, true) + " " + Classic.suite_flags(false, true)
+			+ " " + Classic.suite_not(true) + " " + Classic.suite_not(false));
+		Console.WriteLine("bool, generated: " + Generated.suite_is_even(4) + " " + Generated.suite_is_even(7) + " " + Generated.suite_flags(true, true) + " " + Generated.suite_flags(false, true)
+			+ " " + Generated.suite_not(true) + " " + Generated.suite_not(false));
+	}
+
+	private static void Text()
+	{
+		const string text = "h\u00E9llo \u4E16\u754C";
+		Console.WriteLine("utf16: " + Classic.suite_utf16_length(text) + " " + Classic.suite_utf16_length("") + " " + Classic.suite_utf16_length(null) + " " + Classic.suite_utf16_last(text));
+		Console.WriteLine("utf16, generated: " + Generated.suite_utf16_length(text) + " " + Generated.suite_utf16_length("") + " " + Generated.suite_utf16_length(null) + " " + Generated.suite_utf16_last(text));
+		Console.WriteLine("utf8: " + Classic.suite_utf8_length(text) + " " + Classic.suite_utf8_length("") + " " + Classic.suite_utf8_length(null) + " " + Classic.suite_utf8_last(text) + " " + Classic.suite_ansi_length("ansi"));
+		Console.WriteLine("utf8, generated: " + Generated.suite_utf8_length(text) + " " + Generated.suite_utf8_length("") + " " + Generated.suite_utf8_length(null) + " " + Generated.suite_utf8_last(text));
+
+		var builder = new StringBuilder(16);
+		int length = Classic.suite_utf16_upper("mixed Case \u00E9", builder, 16);
+		char[] letters = new char[8];
+		int cut = Classic.suite_utf16_upper_array("truncated here", letters, letters.Length);
+		Console.WriteLine("buffer: " + length + " " + builder.ToString().Substring(0, 10) + " " + (int)builder[11] + " " + cut + " " + new string(letters, 0, cut));
+
+		Span<char> span = stackalloc char[16];
+		length = Generated.suite_utf16_upper("mixed Case \u00E9", span, span.Length);
+		cut = Generated.suite_utf16_upper_array("truncated here", letters, letters.Length);
+		Console.WriteLine("buffer, generated: " + length + " " + span.Slice(0, 10).ToString() + " " + (int)span[11] + " " + cut + " " + new string(letters, 0, cut));
+
+		Console.WriteLine("text of the library: " + Marshal.PtrToStringUTF8(Classic.suite_name()) + " " + (Classic.suite_name() == Classic.suite_name()));
+		Console.WriteLine("text of the library, generated: " + Generated.suite_name());
+
+		string?[] texts = new string?[4];
+		texts[0] = "one";
+		texts[1] = "";
+		texts[3] = "thr\u00E9e";
+		Console.WriteLine("array of text, generated: " + Generated.suite_total_length(texts, texts.Length));
+	}
+
+	private static void Arrays()
+	{
+		int[] values = new int[5];
+		Classic.suite_fill(values, values.Length, 10);
+		Console.WriteLine("arrays: " + Join(values) + " " + Classic.suite_sum(values, values.Length) + " " + Classic.suite_sum(values, 2));
+
+		Generated.suite_fill(values, values.Length, -2);
+		Span<int> span = stackalloc int[3];
+		Generated.suite_fill_span(span, span.Length, 7);
+		Console.WriteLine("arrays, generated: " + Join(values) + " " + Generated.suite_sum(values, values.Length) + " " + Generated.suite_sum_span(span, span.Length) + " " + span[2]);
+
+		byte[] bytes = new byte[4];
+		bytes[1] = 1;
+		bytes[3] = 200;
+		bool[] flags = new bool[4];
+		flags[0] = true;
+		flags[2] = true;
+		flags[3] = true;
+		Console.WriteLine("flags: " + Classic.suite_count_set(bytes, bytes.Length) + " " + Generated.suite_count_set(flags, flags.Length));
+	}
+
+	private static void Structures()
+	{
+		Point point = Classic.suite_make_point(3, -4);
+		Classic.suite_move(ref point, 10, 10);
+		Console.WriteLine("structure: " + point.X + " " + point.Y + " " + Classic.suite_manhattan(Classic.suite_make_point(-3, -4)));
+
+		point = Generated.suite_make_point(5, -6);
+		Generated.suite_move(ref point, -10, 1);
+		Console.WriteLine("structure, generated: " + point.X + " " + point.Y + " " + Generated.suite_manhattan(point));
+
+		var record = new Record { Value = 1.25, Flag = true, Code = -2, Count = 7, Tag = "abcdef" };
+		double total = Classic.suite_record_total(in record);
+		Classic.suite_record_next(ref record);
+		Console.WriteLine("converted structure: " + total + " " + record.Value + " " + record.Flag + " " + record.Code + " " + record.Count + " " + record.Tag);
+
+		var native = new NativeRecord { Value = 1.25, Flag = 1, Code = -2, Count = 7 };
+		native.Tag[0] = (byte)'a';
+		native.Tag[1] = (byte)'b';
+		total = Generated.suite_record_total(in native);
+		Generated.suite_record_next(ref native);
+		Console.WriteLine("structure as it is, generated: " + total + " " + native.Value + " " + native.Flag + " " + native.Code + " " + native.Count + " " + (char)native.Tag[0] + (char)native.Tag[1]);
+	}
+
+	private static void Callbacks()
+	{
+		int[] values = new int[4];
+		values[0] = 4; values[1] = 9; values[2] = -3; values[3] = 6;
+
+		Console.WriteLine("callback: " + Classic.suite_apply(Square, 7) + " " + Classic.suite_accumulate(values, values.Length, Sum));
+		Console.WriteLine("callback, generated: " + Generated.suite_apply(&Generated.Triple, 7) + " " + Generated.suite_apply_delegate(Square, 8)
+			+ " " + Generated.suite_accumulate(values, values.Length, &Generated.Larger));
+
+		UnaryFunction doubler = Marshal.GetDelegateForFunctionPointer<UnaryFunction>(Classic.suite_doubler());
+		delegate* unmanaged[Cdecl]<int, int> pointer = Generated.suite_doubler();
+		Console.WriteLine("function of the library: " + doubler(21) + " " + pointer(-8) + " " + ((IntPtr)pointer == Classic.suite_doubler()));
+
+		Classic.suite_describe(4711, Receive);
+		string classic = Received;
+		Generated.suite_describe(0, &Generated.Receive);
+		Console.WriteLine("text for a callback: " + classic + " " + Received);
+	}
+
+	private static void Errors()
+	{
+		// read before anything is printed: the console of .NET calls functions that store their error as well
+		int result = Classic.suite_fail(1234);
+		int stored = Marshal.GetLastPInvokeError();
+		int generatedResult = Generated.suite_fail(77);
+		int generatedStored = Marshal.GetLastPInvokeError();
+		Console.WriteLine("last error: " + result + " " + stored + " " + generatedResult + " " + generatedStored);
+	}
+
+	private static void Handles()
+	{
+		var stream = new StreamHandle(Classic.suite_open(100));
+		Console.WriteLine("handle: " + Classic.suite_read(stream) + " " + Classic.suite_read(stream) + " " + Classic.suite_open_count());
+
+		StreamHandle generated = Generated.suite_open(5);
+		bool created = Generated.suite_create(50, out StreamHandle second);
+		bool refused = Generated.suite_create(-1, out StreamHandle none);
+		Console.WriteLine("handle, generated: " + Generated.suite_read(generated) + " " + Generated.suite_read(generated) + " " + created + " " + Generated.suite_read(second)
+			+ " " + refused + " " + none.IsInvalid + " " + Generated.suite_open_count());
+
+		stream.Dispose();
+		generated.Dispose();
+		second.Dispose();
+		none.Dispose();
+		Console.WriteLine("handles released: " + Classic.suite_open_count());
+	}
+
+	private static int Main()
+	{
+		Values();
+		Text();
+		Arrays();
+		Structures();
+		Callbacks();
+		Errors();
+		Handles();
+		return 31;
+	}
+}

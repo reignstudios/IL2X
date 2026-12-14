@@ -179,6 +179,33 @@ internal sealed class GnuToolchain : CToolchain
 		}
 	}
 
+	public override CBuildResult BuildStaticLibrary(CStaticLibraryRequest request)
+	{
+		if (!IsAvailable(out string problem)) return new CBuildResult(false, null, problem);
+
+		string tool = Locate()!;
+		var environment = ToolEnvironment;
+
+		// the archiver that comes with the compiler, then the one of the system
+		string? archiver = FindOnPath("llvm-ar", Path.GetDirectoryName(tool)) ?? FindOnPath("ar", Environment.GetEnvironmentVariable("PATH"));
+		if (archiver == null) return new CBuildResult(false, null, $"No archiver was found (llvm-ar next to {Path.GetFileName(tool)}, or ar on PATH)");
+
+		Directory.CreateDirectory(request.ObjectDirectory);
+		Directory.CreateDirectory(request.OutputDirectory);
+		var output = new StringBuilder();
+
+		string sources = WriteResponseFile(Path.Combine(request.ObjectDirectory, "sources.rsp"), request.Sources);
+		var (compileExit, compileText) = Run(tool, "-c -Wall -O2 -DNDEBUG" + Options([], request.Defines) + " @\"" + sources + "\"", request.ObjectDirectory, environment);
+		output.Append(compileText);
+		if (compileExit != 0) return new CBuildResult(false, null, output.ToString());
+
+		string library = Path.Combine(request.OutputDirectory, OperatingSystem.IsWindows() ? request.Name + ".lib" : "lib" + request.Name + ".a");
+		var (exitCode, text) = Archive(archiver, library,
+			request.Sources.Select(source => Path.Combine(request.ObjectDirectory, Path.GetFileNameWithoutExtension(source) + ".o")), request.ObjectDirectory, environment);
+		output.Append(text);
+		return new CBuildResult(exitCode == 0, exitCode == 0 ? library : null, output.ToString());
+	}
+
 	/// <summary>
 	/// Clang and GCC only compile an intrinsic when its instruction set is switched on, and then also use the
 	/// instruction set for ordinary code. The permutation therefore has to match the CPUs the program runs on.

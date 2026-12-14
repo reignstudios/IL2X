@@ -203,5 +203,12 @@ public sealed class CTargetDescription : TargetDescription
 	/// <summary>Additional libraries to link.</summary>
 	public List<string> Libraries { get; } = [];
 
+	/// <summary>
+	/// Static libraries that become part of the executable (NativeLibrary of .NET Native AOT): what defines the
+	/// functions of direct P/Invoke methods, so that the program needs no separate file for them. Each is a file
+	/// built for the compilers of this target; a relative path is relative to the current directory.
+	/// </summary>
+	public List<string> NativeLibraries { get; } = [];
+
 	public override IEmitter CreateEmitter() => new CEmitter();
 }

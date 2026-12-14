@@ -32,7 +32,10 @@ internal static class TestCommand
 		('single-file', which the project publishes to the directory 'single' of its output).
 		The P/Invoke methods the linker binds are items of the project file under the names .NET Native
 		AOT gives them: <DirectPInvoke Include="library" /> or "library!function", and
-		<DirectPInvokeList Include="file" /> (see --direct-pinvoke of 'help publish').
+		<DirectPInvokeList Include="file" /> (see --direct-pinvoke of 'help publish'). A static library
+		that becomes part of the program is the item <NativeLibrary Include="file" /> (--native-library).
+		A test has no library for every compiler, so it names a C source there instead (Native.c), which
+		is built into a static library with the compiler of the run before the program is linked.
 
 		Options:
 		  --tests <dir>            Directory with the test projects (default: 'Tests', found automatically).
@@ -78,6 +81,9 @@ internal static class TestCommand
 		/// <summary>The P/Invoke methods the linker binds (DirectPInvoke items) and the files that list more (DirectPInvokeList items).</summary>
 		public string[] DirectPInvokes { get; init; } = [];
 		public string[] DirectPInvokeLists { get; init; } = [];
+
+		/// <summary>The static libraries that become part of the program (NativeLibrary items): library files, or C sources to build one from.</summary>
+		public string[] NativeLibraries { get; init; } = [];
 
 		/// <summary>The output expected from a SIMD permutation: its own file when the test has one, otherwise the common one.</summary>
 		public string? ExpectedOutputFor(SimdDescription simd) => ExpectedOutputFor(simd, compiler: null);
@@ -304,15 +310,22 @@ internal static class TestCommand
 		var stopwatch = Stopwatch.StartNew();
 		bool hostedRun = compilers.All(HostedPlatform.IsHosted);
 
+		var nativeLibraries = new Dictionary<(string Source, CCompiler Compiler), CBuildResult>();
+
 		foreach (var test in tests)
 		{
+			// A native library that is built from C source is built by the compiler that links it, so a test
+			// with one is compiled for one compiler at a time.
+			List<List<CCompiler>> compilerSets = test.NativeLibraries.Any(IsCSource) ? compilers.Select(compiler => new List<CCompiler> { compiler }).ToList() : [compilers];
+
 			foreach (var variant in variants)
+			foreach (var compilerSet in compilerSets)
 			{
 				// Skip before compiling when every requested compiler cannot run this test.
 				PortableGcRootingMode RootingFor(CCompiler compiler) =>
 					portableGcRootingOverride ?? CTargetDescription.PortableGcRootingForCompiler(compiler);
-				var runnable = compilers.Where(compiler => HostedPlatform.CanRunTest(test.Name, compiler, variant.GarbageCollector, RootingFor(compiler), out _)).ToList();
-				foreach (var compiler in compilers.Except(runnable))
+				var runnable = compilerSet.Where(compiler => HostedPlatform.CanRunTest(test.Name, compiler, variant.GarbageCollector, RootingFor(compiler), out _)).ToList();
+				foreach (var compiler in compilerSet.Except(runnable))
 				{
 					HostedPlatform.CanRunTest(test.Name, compiler, variant.GarbageCollector, RootingFor(compiler), out string reason);
 					string label = $"{test.Name} [{ToolchainName(compiler)}, {variant.Name}]";
@@ -362,10 +375,42 @@ internal static class TestCommand
 				description.DirectPInvokeLists.AddRange(test.DirectPInvokeLists);
 				description.Targets.Add(target);
 
+				string? nativeProblem = null;
+				foreach (string library in test.NativeLibraries)
+				{
+					if (!IsCSource(library))
+					{
+						target.NativeLibraries.Add(library);
+						continue;
+					}
+
+					var key = (library, runnable[0]);
+					if (!nativeLibraries.TryGetValue(key, out var built))
+					{
+						var toolchain = CToolchain.Create(runnable[0], target);
+						string directory = Path.Combine(testsDirectory, "out", test.Name, "native", toolchain.Name);
+						var request = new CStaticLibraryRequest
+						{
+							Name = Path.GetFileNameWithoutExtension(library),
+							ObjectDirectory = Path.Combine(directory, "obj"),
+							OutputDirectory = directory
+						};
+						request.Sources.Add(library);
+						nativeLibraries[key] = built = toolchain.BuildStaticLibrary(request);
+					}
+					if (built.Success) target.NativeLibraries.Add(built.ExecutablePath!);
+					else nativeProblem ??= $"The native library of {Path.GetFileName(library)} was not built:\n{built.Output.Trim()}";
+				}
+
 				CompilationResult result;
 				try
 				{
-					result = new Compiler().Compile(description);
+					if (nativeProblem != null)
+					{
+						result = new CompilationResult();
+						result.Diagnostics.Error(nativeProblem);
+					}
+					else result = new Compiler().Compile(description);
 				}
 				catch (Exception exception)
 				{
@@ -589,6 +634,8 @@ internal static class TestCommand
 		return string.Join("\n", lines.Take(MaxLines)) + $"\n... {lines.Length - MaxLines} more lines (use --verbose to see all)";
 	}
 
+	private static bool IsCSource(string file) => Path.GetExtension(file).Equals(".c", StringComparison.OrdinalIgnoreCase);
+
 	private static string Normalize(string text) => text.Replace("\r\n", "\n").Replace('\r', '\n');
 
 	private static string Indent(string text) => text.Replace("\n", "\n      ");
@@ -730,7 +777,8 @@ internal static class TestCommand
 				Reflectable = CommandLine.SplitNames(Property("IL2XReflect") ?? ""),
 				ExpectedDiagnostics = (Property("IL2XExpectedDiagnostics") ?? "").Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries),
 				DirectPInvokes = Items("DirectPInvoke"),
-				DirectPInvokeLists = Items("DirectPInvokeList").Select(file => Path.GetFullPath(file, directory)).ToArray()
+				DirectPInvokeLists = Items("DirectPInvokeList").Select(file => Path.GetFullPath(file, directory)).ToArray(),
+				NativeLibraries = Items("NativeLibrary").Select(file => Path.GetFullPath(file, directory)).ToArray()
 			});
 		}
 		return tests;

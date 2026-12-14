@@ -1,0 +1,31 @@
+values: 42 6 -9000000000
+values, generated: 42 6 -9000000000
+state of the library: 1 2 3
+out, ref: 9 2 10 3 7
+out, ref, generated: -9 -2 3 10 -7
+bool: True False 11 1 False True
+bool, generated: True False 11 1 False True
+utf16: 8 0 -1 30028
+utf16, generated: 8 0 -1 30028
+utf8: 13 0 -1 140 4
+utf8, generated: 13 0 -1 140
+buffer: 12 MIXED CASE 233 7 TRUNCAT
+buffer, generated: 12 MIXED CASE 233 7 TRUNCAT
+text of the library: suite native True
+text of the library, generated: suite native
+array of text, generated: 109
+arrays: 10 11 12 13 14 60 21
+arrays, generated: -2 -1 0 1 2 0 24 9
+flags: 2 3
+structure: 13 6 7
+structure, generated: -5 -5 10
+converted structure: 1009.25 1.75 False -1 14 Zbc
+structure as it is, generated: 1008.25 1.75 0 -1 14 Zb
+callback: 50 16
+callback, generated: 22 65 9
+function of the library: 42 -16 True
+text for a callback: #4711/5 #0/2
+last error: -1 1234 -1 77
+handle: 100 101 1
+handle, generated: 5 6 True 50 False True 3
+handles released: 0

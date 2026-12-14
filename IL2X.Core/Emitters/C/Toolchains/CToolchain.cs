@@ -79,6 +79,23 @@ public sealed record CBuildResult(bool Success, string? ExecutablePath, string O
 }
 
 /// <summary>
+/// C sources to build a static library from: native code in the form that is linked into a program
+/// (<see cref="CTargetDescription.NativeLibraries"/>). The sources are code of the user, compiled as the
+/// compiler reads C by default.
+/// </summary>
+public sealed class CStaticLibraryRequest
+{
+	/// <summary>Name of the library without prefix and extension.</summary>
+	public required string Name { get; init; }
+
+	public List<string> Sources { get; } = [];
+	public List<string> Defines { get; } = [];
+
+	public required string ObjectDirectory { get; init; }
+	public required string OutputDirectory { get; init; }
+}
+
+/// <summary>
 /// Drives one C compiler. To support another compiler, derive from this class and add it to <see cref="Create"/>.
 /// </summary>
 public abstract class CToolchain
@@ -92,6 +109,12 @@ public abstract class CToolchain
 	public abstract bool IsAvailable(out string problem);
 
 	public abstract CBuildResult Build(CBuildRequest request);
+
+	/// <summary>
+	/// Builds a static library this compiler can link into a program. The result names the library where it
+	/// names the executable of a program.
+	/// </summary>
+	public abstract CBuildResult BuildStaticLibrary(CStaticLibraryRequest request);
 
 	/// <summary>The toolchain of a compiler; with a target, the one for the options of the target that are specific to the compiler.</summary>
 	public static CToolchain Create(CCompiler compiler, CTargetDescription? target = null) => compiler switch
@@ -220,6 +243,15 @@ public abstract class CToolchain
 			if (line == null) return;
 			lock (output) output.AppendLine(line);
 		}
+	}
+
+	/// <summary>Collects object files in a new archive with a tool that takes the arguments of ar (ar, llvm-ar, emar).</summary>
+	protected static (int ExitCode, string Output) Archive(string archiver, string library, IEnumerable<string> objects, string workingDirectory, IReadOnlyDictionary<string, string>? environment)
+	{
+		// ar adds to an archive that exists
+		if (File.Exists(library)) File.Delete(library);
+		string arguments = "rcs \"" + library.Replace('\\', '/') + "\"" + string.Concat(objects.Select(file => " \"" + file.Replace('\\', '/') + "\""));
+		return Run(archiver, arguments, workingDirectory, environment);
 	}
 
 	/// <summary>Writes a response file with one quoted path per line. Forward slashes are understood by every compiler.</summary>

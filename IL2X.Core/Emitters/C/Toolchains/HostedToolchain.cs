@@ -297,6 +297,38 @@ internal sealed class HostedToolchain : CToolchain
 		}
 	}
 
+	public override CBuildResult BuildStaticLibrary(CStaticLibraryRequest request)
+	{
+		if (!IsAvailable(out string problem)) return new CBuildResult(false, null, problem);
+
+		string tool = LocateDriver()!;
+		string driverName = Path.GetFileNameWithoutExtension(tool);
+		string archiverName = compiler switch
+		{
+			CCompiler.Wasm or CCompiler.AsmJs => "emar",
+			CCompiler.PNaCl => "pnacl-ar",
+			// x86_64-nacl-clang or x86_64-nacl-gcc: the archiver has the prefix of the driver
+			_ => driverName[..(driverName.LastIndexOf('-') + 1)] + "ar"
+		};
+		string? archiver = FindSiblingTool(tool, archiverName);
+		if (archiver == null) return new CBuildResult(false, null, $"{archiverName} was not found next to {Path.GetFileName(tool)}");
+
+		Directory.CreateDirectory(request.ObjectDirectory);
+		Directory.CreateDirectory(request.OutputDirectory);
+		var output = new StringBuilder();
+
+		string sources = WriteResponseFile(Path.Combine(request.ObjectDirectory, "sources.rsp"), request.Sources);
+		var (compileExit, compileText) = Run(tool, "-c -Wall -O2 -DNDEBUG" + Options([], request.Defines) + " @\"" + sources + "\"", request.ObjectDirectory, ToolEnvironment());
+		output.Append(compileText);
+		if (compileExit != 0) return new CBuildResult(false, null, output.ToString());
+
+		string library = Path.Combine(request.OutputDirectory, "lib" + request.Name + ".a");
+		var (exitCode, text) = Archive(archiver, library,
+			request.Sources.Select(source => Path.Combine(request.ObjectDirectory, Path.GetFileNameWithoutExtension(source) + ".o")), request.ObjectDirectory, ToolEnvironment());
+		output.Append(text);
+		return new CBuildResult(exitCode == 0, exitCode == 0 ? library : null, output.ToString());
+	}
+
 	private IEnumerable<string> PlatformDefines(CBuildRequest? request = null)
 	{
 		// Disable host-only surfaces that the CLI runners cannot provide.

@@ -99,6 +99,10 @@ internal static class PublishCommand
 		  --include-dir <dir>          Include directory for native headers. Repeatable.
 		  --source <file.c>            Additional C source to compile and link. Repeatable.
 		  --lib <library>              Additional library to link. Repeatable.
+		  --native-library <file>      Static library that becomes part of the executable, as NativeLibrary of .NET
+		                               Native AOT does: with --direct-pinvoke the program needs no separate file
+		                               for its native code. The file is one built for the compilers of the target.
+		                               Repeatable.
 		""";
 
 	public static int Run(string[] arguments)
@@ -192,6 +196,7 @@ internal static class PublishCommand
 				case "--include-dir": Target().IncludeDirectories.Add(reader.Value(option)); break;
 				case "--source": Target().AdditionalSourceFiles.Add(reader.Value(option)); break;
 				case "--lib": Target().Libraries.Add(reader.Value(option)); break;
+				case "--native-library": Target().NativeLibraries.Add(Path.GetFullPath(reader.Value(option))); break;
 
 				case "--max-identifier-length":
 				{

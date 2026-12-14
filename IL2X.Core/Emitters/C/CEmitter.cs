@@ -131,7 +131,7 @@ public sealed partial class CEmitter : IEmitter
 		}
 
 		// ---- IDE projects and build ----
-		var request = CreateBuildRequest(context, sourceDirectory, files.Keys, out string? thirdPartyProblem);
+		var request = CreateBuildRequest(context, sourceDirectory, files.Keys, out string? buildProblem);
 		foreach (var (relativePath, _) in dataFiles)
 		{
 			request.DataFiles.Add((Path.Combine(dataDirectory, relativePath.Replace('/', Path.DirectorySeparatorChar)), relativePath));
@@ -149,9 +149,9 @@ public sealed partial class CEmitter : IEmitter
 		result.Success = true;
 		if (target.Compilers.Count == 0) return result;
 
-		if (thirdPartyProblem != null)
+		if (buildProblem != null)
 		{
-			context.Diagnostics.Error(thirdPartyProblem);
+			context.Diagnostics.Error(buildProblem);
 			result.Success = false;
 			return result;
 		}
@@ -1283,9 +1283,9 @@ public sealed partial class CEmitter : IEmitter
 
 	// ---- build ----
 
-	private CBuildRequest CreateBuildRequest(EmitContext context, string sourceDirectory, IEnumerable<string> files, out string? thirdPartyProblem)
+	private CBuildRequest CreateBuildRequest(EmitContext context, string sourceDirectory, IEnumerable<string> files, out string? buildProblem)
 	{
-		thirdPartyProblem = null;
+		buildProblem = null;
 		var request = new CBuildRequest
 		{
 			Name = CNames.Sanitize(state.Program.Name),
@@ -1302,6 +1302,12 @@ public sealed partial class CEmitter : IEmitter
 		request.IncludeDirectories.AddRange(target.IncludeDirectories.Select(Path.GetFullPath));
 		request.Defines.AddRange(target.Defines);
 		request.Libraries.AddRange(target.Libraries);
+		foreach (string library in target.NativeLibraries.Select(Path.GetFullPath))
+		{
+			// the linker would name the file too, among the messages for every function the library was to define
+			if (!File.Exists(library)) buildProblem ??= $"The native library was not found: {library}";
+			request.Libraries.Add(library);
+		}
 		foreach (string define in target.Platform.Defines)
 		{
 			if (!request.Defines.Contains(define)) request.Defines.Add(define);
@@ -1348,7 +1354,7 @@ public sealed partial class CEmitter : IEmitter
 			string collector = thirdParty != null ? Path.Combine(thirdParty, "bdwgc") : "";
 			if (thirdParty == null || !File.Exists(Path.Combine(collector, "extra", "gc.c")))
 			{
-				thirdPartyProblem = "The Boehm GC sources were not found (3rdParty/bdwgc). Run 'git submodule update --init', "
+				buildProblem = "The Boehm GC sources were not found (3rdParty/bdwgc). Run 'git submodule update --init', "
 					+ "pass the 3rdParty directory explicitly, or select another garbage collector.";
 				return request;
 			}
@@ -1379,7 +1385,7 @@ public sealed partial class CEmitter : IEmitter
 				}
 				else if (target.Compilers.Contains(CCompiler.Msvc) || target.IdeProjects.Contains(CIdeProject.VisualStudio))
 				{
-					thirdPartyProblem = "The program starts threads, for which the Boehm GC needs libatomic_ops when it is built with MSVC, "
+					buildProblem = "The program starts threads, for which the Boehm GC needs libatomic_ops when it is built with MSVC, "
 						+ "and its sources were not found (3rdParty/libatomic_ops). Run 'git submodule update --init', "
 						+ "build with Clang, or select another garbage collector.";
 					return request;

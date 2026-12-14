@@ -171,6 +171,34 @@ internal sealed class MsvcToolchain : CToolchain
 		}
 	}
 
+	public override CBuildResult BuildStaticLibrary(CStaticLibraryRequest request)
+	{
+		if (!IsAvailable(out string problem)) return new CBuildResult(false, null, problem);
+
+		var environment = VisualStudioEnvironment.Current!;
+		string compiler = FindOnPath("cl", environment.Path)!;
+		string? librarian = FindOnPath("lib", environment.Path);
+		if (librarian == null) return new CBuildResult(false, null, "lib.exe of Visual Studio was not found");
+
+		Directory.CreateDirectory(request.ObjectDirectory);
+		Directory.CreateDirectory(request.OutputDirectory);
+		var output = new StringBuilder();
+
+		// the C runtime library is the one programs are linked with: the default of cl, as for generated code
+		string sources = WriteResponseFile(Path.Combine(request.ObjectDirectory, "sources.rsp"), request.Sources);
+		var (compileExit, compileText) = Run(compiler, "/nologo /c /TC /MP /W3 /O2 /DNDEBUG" + Options([], request.Defines)
+			+ " /Fo\"" + request.ObjectDirectory + "\\\\\" @\"" + sources + "\"", request.ObjectDirectory, environment.Variables);
+		output.Append(FilterCompilerOutput(compileText, request.Sources));
+		if (compileExit != 0) return new CBuildResult(false, null, output.ToString());
+
+		string library = Path.Combine(request.OutputDirectory, request.Name + ".lib");
+		string objects = WriteResponseFile(Path.Combine(request.ObjectDirectory, "objects.rsp"),
+			request.Sources.Select(source => Path.Combine(request.ObjectDirectory, Path.GetFileNameWithoutExtension(source) + ".obj")));
+		var (exitCode, text) = Run(librarian, "/NOLOGO /OUT:\"" + library + "\" @\"" + objects + "\"", request.ObjectDirectory, environment.Variables);
+		output.Append(text);
+		return new CBuildResult(exitCode == 0, exitCode == 0 ? library : null, output.ToString());
+	}
+
 	/// <summary>
 	/// cl compiles every intrinsic regardless of options. /arch only decides what ordinary code may use, and with
 	/// AVX it makes the 128 bit intrinsics use the VEX encoding too, which avoids the cost of mixing encodings.

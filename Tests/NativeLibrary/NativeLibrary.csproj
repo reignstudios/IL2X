@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <IL2XExpectedExitCode>31</IL2XExpectedExitCode>
+  </PropertyGroup>
+
+  <!--
+    Under the names .NET Native AOT reads them by: the static library that becomes part of the program, and
+    the library whose P/Invoke methods the linker binds to it. A project for .NET names a library file
+    (SuiteNative.lib); the test names the C source, which the test runner builds with the compiler of the run.
+  -->
+  <ItemGroup>
+    <DirectPInvoke Include="SuiteNative" />
+    <NativeLibrary Include="SuiteNative.c" />
+  </ItemGroup>
+
+</Project>

@@ -90,6 +90,7 @@ Targets are emitted one after another. Options that follow a `--target` apply to
 | `--include-dir` | directory (repeatable) | — | Extra include directory. |
 | `--source` | `.c` file (repeatable) | — | Extra C source to compile and link. |
 | `--lib` | library (repeatable) | — | Extra library to link. |
+| `--native-library` | file (repeatable) | — | Static library that becomes part of the executable (`NativeLibrary` of .NET Native AOT). See [A native library inside the executable](#a-native-library-inside-the-executable). |
 
 PortableGC **root mode is not a user option.** An internal compiler table maps platform → root recipe: current shadow-stack platforms (WASM, asm.js — list may grow) use a fixed **optimized** shadow stack (live-slot clearing); everyone else uses conservative native stack+register scan (precise heap) once that path is green. There is no `--portable-gc-rooting` / `--verify-gc-rooting` on publish. The shadow rooting verifier may run as an internal emit check on shadow-stack platforms only. Precise stack maps are LLVM-only later, never C.
 
@@ -141,6 +142,7 @@ A **direct** P/Invoke method is bound by the linker instead, as with `DirectPInv
 | `<DirectPInvoke Include="library" />` | `--direct-pinvoke library` | Every P/Invoke method of the library is direct. |
 | `<DirectPInvoke Include="library!function" />` | `--direct-pinvoke library!function` | That function of the library is direct, the others are not. |
 | `<DirectPInvokeList Include="file" />` | `--direct-pinvoke-list file` | A text file with one `library` or `library!function` per line. Empty lines and lines that begin with `#` are skipped. |
+| `<NativeLibrary Include="file" />` | `--native-library file` | A static library that is linked into the executable (an option of the C target). |
 
 `publish` takes an assembly, not a project, so it does not read the project file: pass the options. Several entries are written as one value with `;` between them or by repeating the option. The files of `--direct-pinvoke-list` are read first, then the entries of `--direct-pinvoke`; naming a library as a whole wins over naming functions of it, in either order. The tests name them as project items (see [`test`](#test)).
 
@@ -154,7 +156,7 @@ What applies, as in .NET:
 - **The library `*`** is always direct: `[DllImport("*")]` means "a function that is linked into the program" and needs no naming.
 - **The name of the function** is the entry point as it is declared (`EntryPoint`, or the name of the method) when the library is named as a whole. With `library!function`, the method matches as the lookup at run time on Windows would find it: without `ExactSpelling`, a method with `CharSet.Unicode` or `CharSet.Auto` and the entry point `Name` matches `library!NameW` and then `library!Name`, any other method matches `library!Name` and then `library!NameA`. The function that is bound is the one of the entry that matched.
 - **Only methods the program uses are bound.** A P/Invoke method nothing calls needs no function.
-- **Something has to define the functions** at link time: an import library or a static library (`--lib`), C source (`--source`), or the C runtime library, which is part of every program. IL2X does not look for the library by the name in `[DllImport]`; that name only selects the methods.
+- **Something has to define the functions** at link time: a static library that becomes part of the executable (`--native-library`), an import library (`--lib`), C source (`--source`), or the C runtime library, which is part of every program. IL2X does not look for the library by the name in `[DllImport]`; that name only selects the methods.
 
 The generated C declares each function once, in `il2x_pinvoke_direct.c` (functions that take or return a struct by value are in `il2x_pinvoke_direct_structs.c`), with the types the P/Invoke method passes after marshalling and the calling convention of the method. Two P/Invoke methods that name the same function share the declaration of the first.
 
@@ -165,6 +167,43 @@ Deviations from .NET Native AOT:
 - **No Windows API is direct by default.** .NET Native AOT binds a list of Windows functions it knows are always there directly; IL2X binds only what is named.
 - **The name has to be an identifier of C** (letters, digits and `_`). A direct P/Invoke method with another entry point, for example a decorated name, is not compiled: it gives a warning and throws `NotSupportedException` when called (an error with `--strict`).
 - **An entry that matches no P/Invoke method is not reported**, as in .NET.
+
+#### A native library inside the executable
+
+`--native-library file` links a static library into the program, as the `NativeLibrary` item of .NET Native AOT does. Together with `--direct-pinvoke` for the name the P/Invoke methods import from, the native code is part of the executable and no separate file is shipped or loaded:
+
+```c
+/* native.c */
+int native_add(int left, int right)
+{
+	return left + right;
+}
+```
+
+```csharp
+[DllImport("native")]
+static extern int native_add(int left, int right);   // or [LibraryImport("native")] on a partial method
+```
+
+```text
+cl /nologo /c /O2 native.c
+lib /nologo /OUT:native.lib native.obj
+IL2X.CLI publish App.dll --compiler msvc --direct-pinvoke native --native-library native.lib
+```
+
+The same in a project for .NET Native AOT, for comparison:
+
+```xml
+<ItemGroup>
+  <DirectPInvoke Include="native" />
+  <NativeLibrary Include="native.lib" />
+</ItemGroup>
+```
+
+- **The file has to exist.** A relative path is relative to the current directory, and the linker is given the full path. A file that is missing is an error before anything is built: `error: The native library was not found: <path>`. (`--lib` passes its value on as it is, for a library the linker finds itself, such as `user32.lib`.)
+- **The name of the file plays no part in binding.** `--direct-pinvoke` selects the methods by the name in `[DllImport]`; the linker finds their functions in whatever is linked.
+- **Without `--direct-pinvoke` the library is linked but not used**: the P/Invoke methods still look for a shared library when they are called, as in .NET.
+- **The library is one for the compiler that links it.** `msvc` and `clang` on Windows link the same `.lib`. Build it with the static C runtime, which is what cl and clang use unless told otherwise (`/MT`) and what IL2X builds programs with; a library built with `/MD` brings the DLL form of the runtime into the same program. A hosted compiler needs a library built by its own tools, so publish for it on its own.
 
 ### `[LibraryImport]`
 
@@ -396,7 +435,7 @@ A program that does not use `AppDomain` carries nothing of it. The list of assem
 IL2X.CLI test [options]
 ```
 
-Each test is a console project under the tests directory. Project metadata can set expected exit code (`IL2XExpectedExitCode`), arguments (`IL2XArguments`), embed limit (`IL2XEmbedResources`), reflectable assemblies and types (`IL2XReflect`, see `--reflect`), messages the compiler has to give for the program (`IL2XExpectedDiagnostics`, one per line as printed), and input kind (`IL2XInput`: assembly / `launcher` / `single-file`). The P/Invoke methods the linker binds are project items under the names of .NET Native AOT, `<DirectPInvoke Include="library" />`, `<DirectPInvoke Include="library!function" />` and `<DirectPInvokeList Include="file" />` (the file relative to the project; see [Direct P/Invoke](#direct-pinvoke)); the project file is read as it is written, without evaluating properties or conditions. `ExpectedOutput.txt` / `Input.txt` sit next to the project; SIMD-specific expected output uses `ExpectedOutput.<simd>.txt`.
+Each test is a console project under the tests directory. Project metadata can set expected exit code (`IL2XExpectedExitCode`), arguments (`IL2XArguments`), embed limit (`IL2XEmbedResources`), reflectable assemblies and types (`IL2XReflect`, see `--reflect`), messages the compiler has to give for the program (`IL2XExpectedDiagnostics`, one per line as printed), and input kind (`IL2XInput`: assembly / `launcher` / `single-file`). The P/Invoke methods the linker binds are project items under the names of .NET Native AOT, `<DirectPInvoke Include="library" />`, `<DirectPInvoke Include="library!function" />` and `<DirectPInvokeList Include="file" />` (the file relative to the project; see [Direct P/Invoke](#direct-pinvoke)), and so is a static library that becomes part of the program, `<NativeLibrary Include="file" />`. A test cannot carry a library for every compiler, so it names a C source there (`<NativeLibrary Include="SuiteNative.c" />`): the runner builds it into a static library with the compiler of the run (`Tests/out/<test>/native/<compiler>`) and passes that as `--native-library`; a test with such a source is compiled once per compiler. The project file is read as it is written, without evaluating properties or conditions. `ExpectedOutput.txt` / `Input.txt` sit next to the project; SIMD-specific expected output uses `ExpectedOutput.<simd>.txt`.
 
 | Option | Values | Default | Meaning |
 |--------|--------|---------|---------|
