@@ -16,6 +16,18 @@ string result: =value True
 utf8 marshaller: 9 key=value True True
 utf16 marshaller: 239 0 4 True True
 ansi marshaller: 4 ansi
+int array: 11 44
+span: 0 5 -6
+bool array: 1 0 1 77
+bool array back: False True False
+long bool array: 0 1
+bool span: 0 1 0
+char span: 97 233 19990
+pointer array: 4 9
+handle result: False False
+handle argument: 65 65
+handle released: True 1
+closed handle: ObjectDisposedException
 stateless marshaller: -7 0
 marshaller of the type: 21
 marshaller with state: 4711 1 1

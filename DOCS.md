@@ -176,6 +176,8 @@ What the generated code needs is in the core library of IL2X:
 |------|-------|
 | Declarations | `LibraryImportAttribute`, `StringMarshalling`, and in `System.Runtime.InteropServices.Marshalling`: `MarshalUsingAttribute`, `NativeMarshallingAttribute`, `CustomMarshallerAttribute`, `MarshalMode`, `ContiguousCollectionMarshallerAttribute` |
 | Strings | `Utf16StringMarshaller` (`StringMarshalling.Utf16`, `UnmanagedType.LPWStr`), `Utf8StringMarshaller` (`StringMarshalling.Utf8`, `UnmanagedType.LPUTF8Str`), `AnsiStringMarshaller` (`UnmanagedType.LPStr`) |
+| Arrays and spans | `ArrayMarshaller<T, TUnmanagedElement>`, `PointerArrayMarshaller<T, TUnmanagedElement>`, `SpanMarshaller<T, TUnmanagedElement>`, `ReadOnlySpanMarshaller<T, TUnmanagedElement>`. Elements that are the same in native code are pinned and passed without a copy; others (`bool`, strings, elements with a marshaller) are converted one by one. |
+| Handles | `SafeHandleMarshaller<T>` (a `SafeHandle` as an argument, a `ref` / `out` argument or the result) and `Marshal.InitHandle` |
 | Calling conventions | `CallConvCdecl`, `CallConvStdcall`, `CallConvThiscall`, `CallConvFastcall`, `CallConvMemberFunction`, `CallConvSuppressGCTransition`. `[UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]` on a P/Invoke method that names no convention itself decides its convention, as in .NET; the last two are accepted and change nothing. |
 
 `SetLastError = true` (`Marshal.GetLastPInvokeError()`), `bool` and `char` arguments, `in` / `ref` / `out` arguments, function pointers and delegates as callbacks, and marshallers a program writes itself (`[CustomMarshaller]`, named with `[MarshalUsing]` or `[NativeMarshalling]`, with or without state) work as in .NET.
@@ -183,6 +185,7 @@ What the generated code needs is in the core library of IL2X:
 Deviations from .NET:
 
 - **`AnsiStringMarshaller` writes and reads UTF-8** on every system, like `CharSet.Ansi` and `Marshal.PtrToStringAnsi` in IL2X. .NET uses the ANSI code page of the system on Windows.
+- **Memory native code hands over** (a string or an array as the result, which the marshalling code releases after it copied it) is released with `Marshal.FreeCoTaskMem`, which in IL2X is `free` of the C runtime the program is linked with, as are `Marshal.FreeHGlobal` and `NativeMemory.Free`. .NET calls `CoTaskMemFree` on Windows. Native code has to allocate such memory with `malloc` of the same C runtime.
 - **`BStrStringMarshaller` and the COM marshallers** (`ComVariantMarshaller`, `[GeneratedComInterface]`, ...) are not part of the core library. A program that uses them is compiled with a warning and throws `NotSupportedException` where it reaches them.
 
 ### Libraries that are marked AOT compatible

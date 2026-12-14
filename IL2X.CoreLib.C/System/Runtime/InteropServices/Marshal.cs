@@ -455,6 +455,9 @@ namespace System.Runtime.InteropServices
 
 		public static void SetLastSystemError(int error) => InteropMarshal.SetLastSystemError(error);
 
+		/// <summary>Gives a SafeHandle object the handle native code returned (what the code of a [LibraryImport] method calls).</summary>
+		public static void InitHandle(SafeHandle safeHandle, IntPtr handle) => safeHandle.InitHandle(handle);
+
 		// ---- delegates and native function pointers ----
 
 		/// <summary>

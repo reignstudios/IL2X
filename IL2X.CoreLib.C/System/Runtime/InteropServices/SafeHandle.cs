@@ -41,6 +41,9 @@ namespace System.Runtime.InteropServices
 
 		protected void SetHandle(IntPtr handle) => this.handle = handle;
 
+		/// <summary>Sets the handle of an object that was created to receive one from native code (Marshal.InitHandle).</summary>
+		internal void InitHandle(IntPtr handle) => this.handle = handle;
+
 		/// <summary>The handle, which may be released by someone else at any time unless <see cref="DangerousAddRef"/> was called.</summary>
 		public IntPtr DangerousGetHandle() => handle;
 

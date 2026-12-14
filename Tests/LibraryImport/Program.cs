@@ -95,6 +95,33 @@ internal static unsafe class StaticTextMarshaller
 	public static string? ConvertToManaged(byte* unmanaged) => Marshal.PtrToStringUTF8((IntPtr)unmanaged);
 }
 
+// the marshaller of the elements of a span of bool: one byte each
+[CustomMarshaller(typeof(bool), MarshalMode.Default, typeof(ByteBoolMarshaller))]
+internal static class ByteBoolMarshaller
+{
+	public static byte ConvertToUnmanaged(bool managed) => (byte)(managed ? 1 : 0);
+	public static bool ConvertToManaged(byte unmanaged) => unmanaged != 0;
+}
+
+// memory of the C runtime, released when the handle is
+internal sealed class MemoryHandle : SafeHandle
+{
+	internal static int Released;
+
+	public MemoryHandle() : base(IntPtr.Zero, true)
+	{
+	}
+
+	public override bool IsInvalid => handle == IntPtr.Zero;
+
+	protected override bool ReleaseHandle()
+	{
+		Crt.free(handle);
+		++Released;
+		return true;
+	}
+}
+
 internal static unsafe partial class Crt
 {
 	private const string Library = "msvcrt";
@@ -179,6 +206,52 @@ internal static unsafe partial class Crt
 	[UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
 	[return: MarshalUsing(typeof(StaticTextMarshaller))]
 	internal static partial string? Find(byte* text, int character);
+
+	// ---- arrays and spans ----
+
+	// elements that are the same in native code: the array is pinned and passed as it is
+	[LibraryImport(Library, EntryPoint = "memcpy")]
+	[UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+	internal static partial nint CopyInts(int[]? destination, int[]? source, nuint count);
+
+	[LibraryImport(Library, EntryPoint = "memcpy")]
+	[UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+	internal static partial nint CopyPoints(Span<Point> destination, ReadOnlySpan<Point> source, nuint count);
+
+	// elements that are converted one by one: a bool as one byte
+	[LibraryImport(Library, EntryPoint = "memcpy")]
+	[UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+	internal static partial nint CopyFromBools(byte* destination, [MarshalAs(UnmanagedType.LPArray, ArraySubType = UnmanagedType.U1)] bool[] source, nuint count);
+
+	[LibraryImport(Library, EntryPoint = "memcpy")]
+	[UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+	internal static partial nint CopyToBools([In, Out, MarshalAs(UnmanagedType.LPArray, ArraySubType = UnmanagedType.U1)] bool[] destination, byte* source, nuint count);
+
+	[LibraryImport(Library, EntryPoint = "memcpy")]
+	[UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+	internal static partial nint CopyFromBoolSpan(byte* destination, [MarshalUsing(typeof(ByteBoolMarshaller), ElementIndirectionDepth = 1)] ReadOnlySpan<bool> source, nuint count);
+
+	[LibraryImport(Library, EntryPoint = "memcpy", StringMarshalling = StringMarshalling.Utf16)]
+	[UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+	internal static partial nint CopyFromChars(ushort* destination, Span<char> source, nuint count);
+
+	[LibraryImport(Library, EntryPoint = "memcpy")]
+	[UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+	internal static partial nint CopyPointers(nint* destination, int*[] source, nuint count);
+
+	// ---- handles ----
+
+	[LibraryImport(Library, EntryPoint = "malloc")]
+	[UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+	internal static partial MemoryHandle Allocate(nuint size);
+
+	[LibraryImport(Library, EntryPoint = "memset")]
+	[UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+	internal static partial nint Fill(MemoryHandle destination, int value, nuint count);
+
+	[LibraryImport(Library)]
+	[UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+	internal static partial void free(nint memory);
 
 	// ---- marshallers of the program ----
 
@@ -304,6 +377,81 @@ internal static unsafe class Program
 		AnsiStringMarshaller.Free(ansi);
 	}
 
+	private static void Collections()
+	{
+		int[] source = new int[4];
+		for (int i = 0; i < source.Length; ++i) source[i] = (i + 1) * 11;
+		int[] destination = new int[4];
+		Crt.CopyInts(destination, source, (nuint)(source.Length * sizeof(int)));
+		Crt.CopyInts(null, null, 0);
+		Console.WriteLine("int array: " + destination[0] + " " + destination[3]);
+
+		Span<Point> points = stackalloc Point[2];
+		Point[] corners = new Point[2];
+		corners[1].X = 5;
+		corners[1].Y = -6;
+		Crt.CopyPoints(points, corners, (nuint)(2 * sizeof(Point)));
+		Crt.CopyPoints(default, default, 0);
+		Console.WriteLine("span: " + points[0].X + " " + points[1].X + " " + points[1].Y);
+
+		bool[] flags = new bool[3];
+		flags[0] = true;
+		flags[2] = true;
+		byte* bytes = stackalloc byte[4];
+		bytes[3] = 77;
+		Crt.CopyFromBools(bytes, flags, 3);
+		Console.WriteLine("bool array: " + bytes[0] + " " + bytes[1] + " " + bytes[2] + " " + bytes[3]);
+
+		bytes[0] = 0; bytes[1] = 1; bytes[2] = 0;
+		Crt.CopyToBools(flags, bytes, 3);
+		Console.WriteLine("bool array back: " + flags[0] + " " + flags[1] + " " + flags[2]);
+
+		// 600 elements do not fit the 512 bytes the generated code has on the stack
+		bool[] many = new bool[600];
+		many[599] = true;
+		byte* manyBytes = stackalloc byte[600];
+		Crt.CopyFromBools(manyBytes, many, 600);
+		Console.WriteLine("long bool array: " + manyBytes[0] + " " + manyBytes[599]);
+
+		Crt.CopyFromBoolSpan(bytes, flags, 3);
+		Console.WriteLine("bool span: " + bytes[0] + " " + bytes[1] + " " + bytes[2]);
+
+		ushort* units = stackalloc ushort[3];
+		Span<char> letters = new char[3];
+		letters[0] = 'a'; letters[1] = '\u00E9'; letters[2] = '\u4E16';
+		Crt.CopyFromChars(units, letters, 3 * sizeof(ushort));
+		Console.WriteLine("char span: " + units[0] + " " + units[1] + " " + units[2]);
+
+		int first = 4, second = 9;
+		int*[] pointers = new int*[2];
+		pointers[0] = &first;
+		pointers[1] = &second;
+		nint* copied = stackalloc nint[2];
+		Crt.CopyPointers(copied, pointers, (nuint)(2 * sizeof(nint)));
+		Console.WriteLine("pointer array: " + *(int*)copied[0] + " " + *(int*)copied[1]);
+	}
+
+	private static void Handles()
+	{
+		MemoryHandle memory = Crt.Allocate(8);
+		Console.WriteLine("handle result: " + memory.IsInvalid + " " + memory.IsClosed);
+		Crt.Fill(memory, 0x41, 8);
+		byte* bytes = (byte*)memory.DangerousGetHandle();
+		Console.WriteLine("handle argument: " + bytes[0] + " " + bytes[7]);
+		memory.Dispose();
+		Console.WriteLine("handle released: " + memory.IsClosed + " " + MemoryHandle.Released);
+
+		try
+		{
+			Crt.Fill(memory, 0, 8);
+			Console.WriteLine("closed handle: no exception");
+		}
+		catch (ObjectDisposedException)
+		{
+			Console.WriteLine("closed handle: ObjectDisposedException");
+		}
+	}
+
 	private static void CustomMarshallers()
 	{
 		Fraction fraction = Crt.Positive(new Fraction { Numerator = 7, Denominator = -1 });
@@ -366,6 +514,8 @@ internal static unsafe class Program
 		Blittable();
 		BoolAndChar();
 		Strings();
+		Collections();
+		Handles();
 		CustomMarshallers();
 		Callbacks();
 		Errors();

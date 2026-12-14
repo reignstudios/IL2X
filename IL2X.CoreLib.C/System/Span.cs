@@ -13,6 +13,7 @@ namespace System
 	/// Deviation from .NET: the element type of an array is not checked when a span is created over it
 	/// (.NET throws ArrayTypeMismatchException for an array of a more derived element type).
 	/// </summary>
+	[System.Runtime.InteropServices.Marshalling.NativeMarshalling(typeof(System.Runtime.InteropServices.Marshalling.SpanMarshaller<,>))]
 	public readonly unsafe ref struct Span<T>
 	{
 		internal readonly ref T _reference;
@@ -200,6 +201,7 @@ namespace System
 	/// <summary>
 	/// A read only view of a run of elements in an array, a string or native memory. Spans only live on the stack.
 	/// </summary>
+	[System.Runtime.InteropServices.Marshalling.NativeMarshalling(typeof(System.Runtime.InteropServices.Marshalling.ReadOnlySpanMarshaller<,>))]
 	public readonly unsafe ref struct ReadOnlySpan<T>
 	{
 		internal readonly ref T _reference;
