@@ -1466,11 +1466,38 @@ public sealed partial class IRBuilder
 			case RuntimeIntrinsics.TypeGetType:
 			{
 				// A constant name is looked up here, which makes the result the same as typeof(X) (or null, like
-				// in .NET, when there is no such type). Any other name: the method has a body that throws.
-				if (arguments[0] is not IRConstString typeName) break;
-				var named = types.FindTypeByName(typeName.Value, method.Definition.Module?.Assembly ?? types.Loader.CoreLib);
-				if (named == null || named.IsPointerLike || named.Kind == ResolvedTypeKind.Void) stack.Add(new IRConstNull(target.ReturnType));
-				else stack.Add(new IRLoadToken(target.ReturnType, named.FullName) { TokenType = named });
+				// in .NET, when there is no such type and no exception is asked for).
+				bool caseMatters = arguments.Length < 3 || arguments[2] is IRConstInt { Value: 0 };
+				if (arguments[0] is IRConstString typeName && caseMatters && typeName.Value.IndexOfAny(['[', '`', '*', '&']) < 0)
+				{
+					var named = types.FindTypeByName(typeName.Value, method.Definition.Module?.Assembly ?? types.Loader.CoreLib);
+					if (named != null && !named.IsPointerLike && named.Kind != ResolvedTypeKind.Void)
+					{
+						stack.Add(new IRLoadToken(target.ReturnType, named.FullName) { TokenType = named });
+						return;
+					}
+					if (arguments.Length < 2 || arguments[1] is IRConstInt { Value: 0 })
+					{
+						stack.Add(new IRConstNull(target.ReturnType));
+						return;
+					}
+				}
+
+				// Any other name is looked up when the program runs. Like in .NET, a name without an assembly is
+				// one of the assembly that makes the call or of the core library: the assembly goes along.
+				var finder = types.TypeClass.FindMethod("GetTypeFrom");
+				var assemblyOfCaller = types.TypeClass.FindMethod("get_Assembly", []);
+				if (finder == null || assemblyOfCaller == null) break;
+				var callerType = new IRLoadToken(types.TypeClass, method.DeclaringType.FullName) { TokenType = method.DeclaringType };
+				Push(new IRCall(assemblyOfCaller, [callerType], IRCallKind.Direct));
+				var callerAssembly = Pop();
+				Push(new IRCall(finder,
+				[
+					arguments[0],
+					arguments.Length > 1 ? arguments[1] : new IRConstInt(0, types.Boolean),
+					arguments.Length > 2 ? arguments[2] : new IRConstInt(0, types.Boolean),
+					callerAssembly
+				], IRCallKind.Direct));
 				return;
 			}
 			case RuntimeIntrinsics.AssemblyGetExecutingAssembly:

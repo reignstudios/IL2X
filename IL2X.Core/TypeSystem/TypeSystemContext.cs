@@ -147,10 +147,8 @@ public sealed partial class TypeSystemContext
 	/// </summary>
 	public ResolvedType? FindTypeByName(string name, AssemblyDefinition callingAssembly)
 	{
-		if (name.Contains('[') || name.Contains('`') || name.Contains('*') || name.Contains('&'))
-		{
-			throw new CompilationException($"Type.GetType(\"{name}\"): names of generic types, arrays, pointers and references are not supported");
-		}
+		// generic types, arrays, pointers and references: looked up when the program runs
+		if (name.Contains('[') || name.Contains('`') || name.Contains('*') || name.Contains('&')) return null;
 
 		string typeName = name;
 		string? assemblyName = null;
@@ -506,6 +504,27 @@ public sealed partial class TypeSystemContext
 				if (CoreLibModule.GetType("IL2X.Runtime", "ArrayTypeNative") != null) arrayTypeTableLookup = GetCoreType("IL2X.Runtime", "ArrayTypeNative").FindMethod("Find");
 			}
 			return arrayTypeTableLookup;
+		}
+	}
+
+	private ResolvedMethod? typeNameTableLookup;
+	private bool typeNameTableLookupSearched;
+
+	/// <summary>
+	/// IL2X.Runtime.TypeNameNative.Find(byte*, int, bool): finds a type by its name. A program that calls it
+	/// carries the table of the types that have a runtime description. Null when the core library has no
+	/// such method.
+	/// </summary>
+	public ResolvedMethod? TypeNameTableLookup
+	{
+		get
+		{
+			if (!typeNameTableLookupSearched)
+			{
+				typeNameTableLookupSearched = true;
+				if (CoreLibModule.GetType("IL2X.Runtime", "TypeNameNative") != null) typeNameTableLookup = GetCoreType("IL2X.Runtime", "TypeNameNative").FindMethod("Find");
+			}
+			return typeNameTableLookup;
 		}
 	}
 

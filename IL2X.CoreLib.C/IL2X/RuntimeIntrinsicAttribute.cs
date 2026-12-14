@@ -80,8 +80,10 @@ namespace IL2X
 		public const string TypeGetTypeInfo = "Type.GetTypeInfo";
 
 		/// <summary>
-		/// <c>Type Type.GetType(string)</c> (optional): looked up when the program is compiled if the name is a
-		/// constant. The body runs for every other name.
+		/// <c>Type Type.GetType(string)</c> and its overloads (optional): looked up when the program is compiled
+		/// if the name is a constant. For every other name the compiler calls <c>Type.GetTypeFrom</c> with the
+		/// assembly of the caller, which looks the name up when the program runs; the body does the same
+		/// without knowing the caller.
 		/// </summary>
 		public const string TypeGetType = "Type.GetType";
 

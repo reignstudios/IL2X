@@ -1,8 +1,9 @@
 namespace System
 {
 	/// <summary>
-	/// A type could not be loaded. IL2X links everything ahead of time, so the runtime never throws this itself;
-	/// it exists as the base class .NET gives <see cref="DllNotFoundException"/> and <see cref="EntryPointNotFoundException"/>.
+	/// A type could not be loaded. IL2X links everything ahead of time, so this is only thrown where a type is
+	/// asked for by a name the program has no type of (Type.GetType and Assembly.GetType with throwOnError);
+	/// it is also the base class .NET gives <see cref="DllNotFoundException"/> and <see cref="EntryPointNotFoundException"/>.
 	/// </summary>
 	public class TypeLoadException : SystemException
 	{

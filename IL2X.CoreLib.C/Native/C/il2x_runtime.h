@@ -58,10 +58,12 @@ typedef struct il2x_interface_map
 #define IL2X_TYPE_GENERIC_DEFINITION 0x800 /* a generic type without type arguments (typeof(List<>)), see il2x_generic.h; elementSize is the number of its type parameters */
 
 /*
- * The upper half of the flags of a type is the index of the assembly that defined it (il2x_assembly.h).
+ * Bits 16 to 23 of the flags of a type are the index of the assembly that defined it (il2x_assembly.h).
  * Only set in programs that use System.Reflection.Assembly; 0 everywhere else.
  */
 #define IL2X_TYPE_ASSEMBLY_SHIFT 16
+#define IL2X_TYPE_ASSEMBLY_MASK  0x00FF0000UL
+#define IL2X_TYPE_ASSEMBLY(type) (((type)->flags & IL2X_TYPE_ASSEMBLY_MASK) >> IL2X_TYPE_ASSEMBLY_SHIFT)
 
 #define IL2X_ENUM_FLAGS    0x1 /* the enum has the [Flags] attribute */
 #define IL2X_ENUM_UNSIGNED 0x2 /* the underlying type is unsigned */

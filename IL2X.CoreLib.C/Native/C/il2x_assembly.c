@@ -15,7 +15,7 @@ il2x_i32 il2x_assembly_get_entry(void)
 
 il2x_i32 il2x_assembly_of_type(const il2x_type* type)
 {
-	il2x_u32 index = type->flags >> IL2X_TYPE_ASSEMBLY_SHIFT;
+	il2x_u32 index = (il2x_u32)IL2X_TYPE_ASSEMBLY(type);
 
 	/* cannot happen with tables of the compiler; the core library is the answer that does the least harm */
 	return index < il2x_assembly_count ? (il2x_i32)index : 0;

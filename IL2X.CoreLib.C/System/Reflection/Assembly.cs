@@ -74,6 +74,19 @@ namespace System.Reflection
 		public abstract Type[] GetTypes();
 
 		/// <summary>
+		/// The type of the assembly with the given name ("Namespace.Name", nested types as "Outer+Inner"), or
+		/// null when there is none. The name is looked up when the program runs, among the types the program
+		/// has a runtime description of: see <see cref="TypeNames"/> for what is found and how that differs
+		/// from .NET.
+		/// </summary>
+		public virtual Type? GetType(string name) => GetType(name, false, false);
+
+		/// <summary>Like <see cref="GetType(string)"/>; a type that is not found throws TypeLoadException.</summary>
+		public virtual Type? GetType(string name, bool throwOnError) => GetType(name, throwOnError, false);
+
+		public abstract Type? GetType(string name, bool throwOnError, bool ignoreCase);
+
+		/// <summary>
 		/// The attributes of the assembly, created anew with every call.
 		///
 		/// Deviations from .NET: custom attributes are not part of a compiled program. The attributes of an
@@ -135,6 +148,15 @@ namespace System.Reflection
 			return RuntimeAssembly.Find(assemblyRef.Name, assemblyRef.FullName);
 		}
 
+		/// <summary>Like <see cref="Load(string)"/>, but null for an assembly that is not part of the program.</summary>
+		[Obsolete("Assembly.LoadWithPartialName has been deprecated. Use Assembly.Load() instead.")]
+		public static Assembly? LoadWithPartialName(string partialName)
+		{
+			if (partialName == null) throw new ArgumentNullException("partialName");
+			int index = partialName.Length == 0 ? -1 : RuntimeAssembly.IndexOf(new AssemblyName(partialName).Name);
+			return index < 0 ? null : RuntimeAssembly.Get(index);
+		}
+
 		/// <summary>The assembly with the entry point of the program.</summary>
 		public static Assembly? GetEntryAssembly() => RuntimeAssembly.Get(AssemblyNative.Entry());
 
@@ -187,18 +209,30 @@ namespace System.Reflection
 		/// <summary>The assembly of the program with a simple name; throws like .NET does for an assembly that has no file.</summary>
 		internal static Assembly Find(string? name, string displayName)
 		{
-			if (!string.IsNullOrEmpty(name))
-			{
-				int count = AssemblyNative.Count();
-				for (int i = 0; i != count; ++i)
-				{
-					if (string.Equals(String.CreateFromUtf8(AssemblyNative.Name(i)), name, StringComparison.OrdinalIgnoreCase)) return Get(i);
-				}
-			}
+			int index = IndexOf(name);
+			if (index >= 0) return Get(index);
 
 			string option = string.IsNullOrEmpty(name) ? "--reflect" : "--reflect " + name;
 			throw new FileNotFoundException("Could not load file or assembly '" + displayName + "'. The assembly was not compiled into the program; it can be added with " + option + " when the program is published.", displayName);
 		}
+
+		/// <summary>The number of the assembly of the program with a simple name, compared without regard to case, or -1.</summary>
+		internal static int IndexOf(string? name)
+		{
+			if (string.IsNullOrEmpty(name)) return -1;
+
+			int count = AssemblyNative.Count();
+			for (int i = 0; i != count; ++i)
+			{
+				if (string.Equals(String.CreateFromUtf8(AssemblyNative.Name(i)), name, StringComparison.OrdinalIgnoreCase)) return i;
+			}
+			return -1;
+		}
+
+		/// <summary>The number of the assembly in the assembly table of the program.</summary>
+		internal int Index => _index;
+
+		public override Type? GetType(string name, bool throwOnError, bool ignoreCase) => TypeNames.FindIn(_index, name, throwOnError, ignoreCase);
 
 		public override string FullName => String.CreateFromUtf8(AssemblyNative.FullName(_index));
 

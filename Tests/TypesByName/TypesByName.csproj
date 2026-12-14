@@ -1,0 +1,8 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- The program is published with a type nothing in its code names as reflectable: it is found by a name that is put together at run time. -->
+  <PropertyGroup>
+    <IL2XReflect>Model.Named</IL2XReflect>
+  </PropertyGroup>
+
+</Project>

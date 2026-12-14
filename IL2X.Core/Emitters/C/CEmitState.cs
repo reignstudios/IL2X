@@ -353,6 +353,11 @@ internal sealed class CEmitState
 
 	private bool? findsArrayTypes;
 
+	/// <summary>Whether the program finds types by a name of the running program (Type.GetType, Assembly.GetType) and needs the table of its types for it.</summary>
+	public bool FindsTypesByName => findsTypesByName ??= Types.TypeNameTableLookup is { } lookup && Program.Methods.Contains(lookup);
+
+	private bool? findsTypesByName;
+
 	/// <summary>The program asks types it only knows at run time for their attributes, so its reflectable types keep theirs.</summary>
 	public bool ReflectsAttributes => reflectsAttributes ??= Types.MemberAttributesLookup is { } lookup && Program.Methods.Contains(lookup);
 

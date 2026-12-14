@@ -16,6 +16,7 @@ public sealed class CEmitter : IEmitter
 	private const string MembersUnitName = "il2x_members";
 	private const string GenericsUnitName = "il2x_generics";
 	private const string ArrayTypesUnitName = "il2x_arraytypes";
+	private const string TypeNamesUnitName = "il2x_typenames";
 	private const string VoidUnitName = "il2x_void";
 	private const string ResourceUnitPrefix = "il2x_resource_";
 	private const string DataDirectoryName = "data";
@@ -273,6 +274,7 @@ public sealed class CEmitter : IEmitter
 
 		GenerateGenerics();
 		if (state.FindsArrayTypes) GenerateArrayTypes();
+		if (state.FindsTypesByName) GenerateTypeNames();
 		if (state.UsesAssemblies) GenerateAssemblies();
 		if (state.DescribesMethods || state.ReflectsMethods || state.ReadsMethodTable) GenerateMethods();
 		if (state.ReflectsMembers || state.ReadsMemberTable) GenerateMembers();
@@ -689,6 +691,38 @@ public sealed class CEmitter : IEmitter
 		var code = new StringBuilder();
 		code.Append("const il2x_type* const il2x_array_type_table[] =\n{\n").Append(rows).Append("\n};\n\n");
 		code.Append("const il2x_u32 il2x_array_type_count = ").Append(count.ToString(System.Globalization.CultureInfo.InvariantCulture)).Append(";\n");
+		unit.Code = code.ToString();
+		units.Add(unit);
+	}
+
+	/// <summary>
+	/// The table of il2x_typename.h, in a program that finds types by a name of the running program: every
+	/// type that has a runtime description. The table adds no descriptions.
+	/// </summary>
+	private void GenerateTypeNames()
+	{
+		var names = state.Names;
+		var unit = new CUnit(TypeNamesUnitName);
+		unit.NativeHeaders.Add(CRuntimeFiles.TypeNameHeader);
+		names.Uses = unit.CodeDependencies;
+
+		var rows = new StringBuilder();
+		int count = 0;
+		foreach (var type in state.Program.UsedTypes)
+		{
+			if (!type.RequiresRuntimeType || type.IsPointerLike) continue;
+			if (count != 0) rows.Append(",\n");
+			rows.Append("\t&").Append(names.TypeInfo(type));
+			++count;
+		}
+		names.Uses = null;
+
+		// C has no arrays without elements
+		if (count == 0) rows.Append("\t0");
+
+		var code = new StringBuilder();
+		code.Append("const il2x_type* const il2x_named_type_table[] =\n{\n").Append(rows).Append("\n};\n\n");
+		code.Append("const il2x_u32 il2x_named_type_count = ").Append(count.ToString(System.Globalization.CultureInfo.InvariantCulture)).Append(";\n");
 		unit.Code = code.ToString();
 		units.Add(unit);
 	}

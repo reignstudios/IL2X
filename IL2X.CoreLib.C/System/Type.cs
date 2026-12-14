@@ -329,17 +329,27 @@ namespace System
 		/// The type with the given name ("Namespace.Name" or "Namespace.Name, Assembly"; nested types as
 		/// "Outer+Inner"), or null when there is none.
 		///
-		/// Deviation from .NET: only names that are constants where the method is called are supported; the
-		/// compiler looks them up, which also makes the type part of the program. A name that is computed at
-		/// run time throws NotSupportedException: a compiled program has no list of its types and only
-		/// contains the types it uses. Names of generic instantiations and arrays are not supported.
+		/// A name that is a constant where the method is called is looked up by the compiler, which also makes
+		/// the type part of the program. Any other name is looked up when the program runs, among the types
+		/// the program has a runtime description of: see <see cref="TypeNames"/> for what is found and how
+		/// that differs from .NET. Names of arrays and of instantiations of generic types are always looked up
+		/// when the program runs.
 		/// </summary>
 		[RuntimeIntrinsic(RuntimeIntrinsics.TypeGetType)]
-		public static Type? GetType(string typeName)
-		{
-			if (typeName == null) throw new ArgumentNullException("typeName");
-			throw new NotSupportedException("Type.GetType is only supported with a name that is a constant where it is called: '" + typeName + "'");
-		}
+		public static Type? GetType(string typeName) => TypeNames.Find(typeName, false, false, null);
+
+		/// <summary>Like <see cref="GetType(string)"/>; a type that is not found throws TypeLoadException, an assembly that is not part of the program FileNotFoundException.</summary>
+		[RuntimeIntrinsic(RuntimeIntrinsics.TypeGetType)]
+		public static Type? GetType(string typeName, bool throwOnError) => TypeNames.Find(typeName, throwOnError, false, null);
+
+		[RuntimeIntrinsic(RuntimeIntrinsics.TypeGetType)]
+		public static Type? GetType(string typeName, bool throwOnError, bool ignoreCase) => TypeNames.Find(typeName, throwOnError, ignoreCase, null);
+
+		/// <summary>
+		/// What the compiler calls in place of GetType where the name is not a constant, with the assembly of
+		/// the code that makes the call; the name of this method is relied on by the compiler.
+		/// </summary>
+		internal static Type? GetTypeFrom(string typeName, bool throwOnError, bool ignoreCase, Assembly caller) => TypeNames.Find(typeName, throwOnError, ignoreCase, caller);
 
 		/// <summary>
 		/// The attributes of the type, with inherit also those its base classes pass on. See <see cref="MemberInfo"/>

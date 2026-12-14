@@ -81,7 +81,7 @@ Targets are emitted one after another. Options that follow a `--target` apply to
 | `--configuration` | `debug`, `release` | `release` | Build configuration. |
 | `--single-file` | flag | off (per-type files) | Emit one `.c` file instead of headers + a `.c` per type. |
 | `--ide` | `vs` (`visualstudio`) | none | Also generate IDE projects (Visual Studio). |
-| `--strip-type-names` | flag | off | Leave type names out of the binary. |
+| `--strip-type-names` | flag | off | Leave type names out of the binary. Types then have empty names, and none is found by a name at run time (`Type.GetType`, `Assembly.GetType`). |
 | `--max-identifier-length` | non-negative integer | unlimited (`0`) | Cap generated identifier length (raised to at least 24 when set below 24). |
 | `--embed-resources` | bytes, `all`, `none` | `1048576` | Manifest resources up to this size are embedded; larger ones go beside the executable. |
 | `--define` | `NAME[=VALUE]` (repeatable) | — | C preprocessor definition. |
@@ -159,6 +159,7 @@ A published program contains only the types and methods it can reach; everything
 | `Type.IsAssignableFrom()`, `IsSubclassOf()` or `IsInstanceOfType()` | For a type nothing is created of (an interface, a class without objects): the list of the interfaces it implements among those that have a runtime description | 16 bytes per such type and interface (x64); no descriptions are added |
 | `Type.GetGenericTypeDefinition()`, `GetGenericArguments()`, `GenericTypeArguments` or `MakeGenericType()` | For every instantiation of a generic type that has a runtime description: the generic type it was made of and its type arguments, each with a runtime description. `MakeGenericType` finds the instantiations the program uses somewhere (a `typeof` is enough to make one part of the program) and the ones it was published with (`--reflect`, see [Instantiations of generic types](#instantiations-of-generic-types)); for any other it throws `NotSupportedException`, because there is no code for it. | About 70 bytes per instantiation, the descriptions of type arguments that had none included: a console program with 1,459 instantiations of 73 generic types grew by 98 KB (msvc, x64, release) |
 | `Array.CreateInstance()` or `Type.MakeArrayType()` | A table of the array types that have a runtime description, and for each of them what an array the program creates itself has: its implementations of the interface methods the program calls. They find the array types the program uses somewhere (it creates such an array, or names the type in a `typeof` or a cast) and the ones it was published with (`--reflect`, see [Array types](#array-types)); for any other they throw `NotSupportedException`. | 8 bytes per array type (x64), and the interface methods of the array types the program names but never creates: a windowed program with 283 array types, 26 of them never created, grew by 40 KB (msvc, x64, release) |
+| `Type.GetType()` or `Assembly.GetType()` with a name that is not a constant where it is called, or with the name of an array or of an instantiation of a generic type | A table of the types that have a runtime description, and a description of the type whose code makes the call (which tells its assembly). They find the types the program uses in a way that needs a description (it creates objects of the type, names it in a `typeof` or a cast, ...) and the ones it was published with (`--reflect`); for any other name they return `null`, or throw `TypeLoadException` when asked to throw. See [Types by name](#types-by-name). | 8 bytes per type that has a runtime description (x64): a windowed program with 5,702 of them carries a table of 46 KB (msvc, x64, release) |
 
 #### Reflectable assemblies and types
 
@@ -233,6 +234,26 @@ A named array type costs its runtime description, about 0.3 KB, and in a program
 Deviations from .NET: `Array.CreateInstance` with lower bounds other than 0 throws `PlatformNotSupportedException`, and `MakeArrayType(1)` returns `T[]` where .NET returns the type of a one-dimensional array that can have a lower bound (`T[*]`).
 
 Listed types are the ones `Assembly.GetTypes()` returns, in metadata order, nested types included. Generic type definitions (`List<>`) are not listed. Methods, properties and instance constructors of a listed type are not kept by the listing; only its static constructor can be found and run.
+
+##### Types by name
+
+`Type.GetType("App.Item")` with a name that is written where the method is called is answered when the program is compiled, and makes the type part of the program. A name that is only known when the program runs (it is read from a file, or put together) is looked up among the types the program has a runtime description of: the ones it uses in a way that needs one, and the ones it was published with. A type the program never mentions is not there to be found, so code that finds types by name (a serializer that reads the name of a type from its input) needs them named:
+
+```text
+IL2X.CLI publish App.dll --reflect App.Item --reflect "App.Item[]"
+```
+
+Names are written like .NET writes them: `Namespace.Name`, nested types as `Outer+Inner`, arrays with `[]` or `[,]` behind the element type, instantiations of generic types with their type arguments in brackets (``System.Collections.Generic.List`1[System.Int32]`` or ``System.Collections.Generic.List`1[[System.Int32, System.Private.CoreLib]]``), and the name of the assembly behind a comma (`App.Item, App`, also with `Version=...` behind it). As in .NET, a name without an assembly is looked for in the assembly of the code that calls `Type.GetType` and then in the core library, and `Assembly.GetType` looks in that assembly only.
+
+For a name the program has no type of, both return `null`; with `throwOnError` they throw `TypeLoadException`, and `FileNotFoundException` for an assembly that is not part of the program. The message names the type in the spelling the option takes:
+
+```text
+Could not load type 'App.Item'. The program has no runtime description of a type with that name: it only contains the types it uses. Publishing the program with the type as reflectable keeps it (--reflect "App.Item").
+```
+
+This holds for the types of the core library too: `Type.GetType(name)` does not find `System.Int32` in a program that never boxes an `int` or names the type.
+
+Deviations from .NET: the names of the assemblies of the .NET base class library (`System.Private.CoreLib`, `mscorlib`, `System.Runtime`, ...) all mean the core library. An assembly that is named with a type argument has to be part of the program, but type arguments are compared by their names alone, whatever assembly defines them. Without regard to case (`ignoreCase`), only the letters A to Z are compared that way. Pointer and by-reference types (`System.Int32*`, `System.Int32&`) are never found. Where `Type.GetType` is called through a delegate, the calling assembly is not known and a name without an assembly is looked for in every assembly. A program published with `--strip-type-names` finds no type by name.
 
 ##### Assemblies that are loaded by name
 
