@@ -1611,6 +1611,24 @@ public sealed partial class IRBuilder
 				Push(new IRCall(factory, [arguments.Length > 1 ? arguments[1] : new IRConstNull(factory.ParameterTypes[0])], IRCallKind.Direct));
 				return;
 			}
+			case RuntimeIntrinsics.GetUninitializedObject:
+			{
+				// typeof(X) of a type objects can be made of: the object is made here. Any other type: the method has a body that asks the runtime.
+				if (arguments[0] is not IRLoadToken { TokenType: { IsGenericDefinition: false } allocated }) break;
+				if (TypeSystemContext.IsNullable(allocated)) allocated = allocated.GenericArguments[0];
+				if (allocated.IsValueType)
+				{
+					// a ref struct cannot be boxed
+					if (allocated.Definition is { HasCustomAttributes: true } definition
+						&& definition.CustomAttributes.Any(attribute => attribute.AttributeType.FullName == "System.Runtime.CompilerServices.IsByRefLikeAttribute")) break;
+					Push(new IRBox(DefaultValue(allocated), allocated, types.Object));
+					return;
+				}
+				if (allocated.Kind != ResolvedTypeKind.Class || allocated.IsAbstract || allocated == types.String) break;
+				EnsureStaticInitForMember(allocated);
+				Push(new IRAllocateObject(allocated));
+				return;
+			}
 			case RuntimeIntrinsics.ServiceActivatorCreate:
 			{
 				// typeof(X): the code that picks the constructor and asks for its arguments is generated for X

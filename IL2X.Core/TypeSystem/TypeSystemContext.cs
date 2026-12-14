@@ -325,6 +325,16 @@ public sealed partial class TypeSystemContext
 	/// </summary>
 	public ResolvedMethod? TypeActivatorLookup => typeActivatorLookup ??= GetCoreType("IL2X.Runtime", "ReflectionNative").FindMethod("TypeActivator");
 
+	private ResolvedMethod? uninitializedLookup;
+
+	/// <summary>
+	/// IL2X.Runtime.ReflectionNative.NewUninitialized(void*): makes an object of a type given as an object
+	/// without a constructor. In a program that calls it the reflectable types count as created (see
+	/// <see cref="ReflectableSet"/>) and the descriptions of types say which of them the program has objects
+	/// of. Null when the core library has no such method.
+	/// </summary>
+	public ResolvedMethod? UninitializedLookup => uninitializedLookup ??= GetCoreType("IL2X.Runtime", "ReflectionNative").FindMethod("NewUninitialized");
+
 	private ResolvedMethod? memberTableLookup;
 	private bool memberTableLookupSearched;
 

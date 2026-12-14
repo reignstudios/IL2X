@@ -45,6 +45,13 @@ il2x_fnptr il2x_type_initializer(const il2x_type* type);
 il2x_fnptr il2x_type_activator(const il2x_type* type);
 
 /*
+ * A new object of the type with every field zeroed, a box when it is a value type; 0 for a type without
+ * IL2X_TYPE_CREATED. Only programs that call this have that flag in the descriptions of their types; the
+ * compiler looks for calls of this function.
+ */
+il2x_object* il2x_type_new_uninitialized(const il2x_type* type);
+
+/*
  * The fields a type declares (not the inherited ones), in declaration order. Only programs that call
  * il2x_type_field_count have them; the compiler looks for calls of that function.
  */

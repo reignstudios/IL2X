@@ -262,6 +262,11 @@ internal sealed class CEmitState
 
 	private bool? tellsSealed;
 
+	/// <summary>The program makes objects of types it only knows at run time without a constructor (RuntimeHelpers.GetUninitializedObject), so the types say whether the program has objects of them.</summary>
+	public bool CreatesUninitialized => createsUninitialized ??= Types.UninitializedLookup is { } lookup && Program.Methods.Contains(lookup);
+
+	private bool? createsUninitialized;
+
 	/// <summary>The program lists the interfaces of types (System.Type.GetInterfaces), so every described type names all of its interfaces.</summary>
 	public bool ListsInterfaces => listsInterfaces ??= Types.InterfaceTableLookup is { } lookup && Program.Methods.Contains(lookup);
 

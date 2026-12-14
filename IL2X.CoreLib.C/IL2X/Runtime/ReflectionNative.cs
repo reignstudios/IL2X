@@ -72,6 +72,15 @@ namespace IL2X.Runtime
 		[NativeExtern(NativeTarget.C, "il2x_type_activator", Header = "il2x_reflection.h")]
 		internal static extern delegate*<object?[]?, bool, object?> TypeActivator(void* type);
 
+		/// <summary>
+		/// A new object of the type with every field zeroed, a box when it is a value type; null for a type the
+		/// program has no objects of. A program that calls this says in the descriptions of its types which
+		/// of them it creates objects of, and its reflectable types (--reflect) count as created (the compiler
+		/// looks for calls of this method).
+		/// </summary>
+		[NativeExtern(NativeTarget.C, "il2x_type_new_uninitialized", Header = "il2x_reflection.h")]
+		internal static extern object? NewUninitialized(void* type);
+
 		// ---- fields ----
 		internal const uint FieldPublic = 0x1;
 		internal const uint FieldPrivate = 0x2;

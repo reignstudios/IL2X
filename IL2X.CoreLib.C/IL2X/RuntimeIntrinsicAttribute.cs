@@ -166,6 +166,12 @@ namespace IL2X
 		public const string ActivatorCreateInstanceOfType = "Activator.CreateInstance(Type)";
 
 		/// <summary>
+		/// <c>object RuntimeHelpers.GetUninitializedObject(Type)</c> (optional): for typeof(X) the object is
+		/// made where the method is called. The body runs for types only known at run time.
+		/// </summary>
+		public const string GetUninitializedObject = "RuntimeHelpers.GetUninitializedObject";
+
+		/// <summary>
 		/// <c>object ServiceActivator.Create(Type, ServiceResolver)</c> (optional): for typeof(X) the compiler
 		/// generates the code that picks the constructor and asks the resolver for its arguments. The body
 		/// runs for types only known at run time.

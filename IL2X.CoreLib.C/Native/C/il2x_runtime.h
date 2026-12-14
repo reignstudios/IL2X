@@ -56,6 +56,7 @@ typedef struct il2x_interface_map
 #define IL2X_TYPE_REFLECTABLE   0x200 /* info is the first member of an il2x_type_reflection */
 #define IL2X_TYPE_SEALED        0x400 /* no type can derive from it; only set in programs that ask (System.Type.IsSealed) */
 #define IL2X_TYPE_GENERIC_DEFINITION 0x800 /* a generic type without type arguments (typeof(List<>)), see il2x_generic.h; elementSize is the number of its type parameters */
+#define IL2X_TYPE_CREATED       0x1000 /* the program has objects of the type; only set in programs that ask (RuntimeHelpers.GetUninitializedObject) */
 
 /*
  * Bits 16 to 23 of the flags of a type are the index of the assembly that defined it (il2x_assembly.h).

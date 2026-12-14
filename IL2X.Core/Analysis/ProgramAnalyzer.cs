@@ -44,6 +44,7 @@ public sealed class ProgramAnalyzer
 	// what the program was published with as reflectable, and whether it creates objects of types it only knows at run time
 	private readonly List<ResolvedType> reflectableTypes = [];
 	private bool activatesTypes;
+	private bool createsUninitialized;
 
 	// the program asks types it only knows at run time for their members: the reflectable types keep theirs
 	private readonly List<ResolvedType> reflectedTypes = [];
@@ -471,6 +472,13 @@ public sealed class ProgramAnalyzer
 			for (int i = 0; i < reflectableTypes.Count; ++i) MarkActivator(reflectableTypes[i]);
 		}
 
+		// the program makes objects of types it only knows at run time without a constructor
+		if (!createsUninitialized && method == types.UninitializedLookup)
+		{
+			createsUninitialized = true;
+			for (int i = 0; i < reflectableTypes.Count; ++i) MarkUninitialized(reflectableTypes[i]);
+		}
+
 		// the program asks types it only knows at run time for their members
 		if (!reflectsMembers && method == types.MemberTableLookup)
 		{
@@ -594,6 +602,10 @@ public sealed class ProgramAnalyzer
 		if (activatesTypes)
 		{
 			for (int i = 0; i < reflectableTypes.Count; ++i) MarkActivator(reflectableTypes[i]);
+		}
+		if (createsUninitialized)
+		{
+			for (int i = 0; i < reflectableTypes.Count; ++i) MarkUninitialized(reflectableTypes[i]);
 		}
 		if (reflectsMembers)
 		{
@@ -792,6 +804,13 @@ public sealed class ProgramAnalyzer
 		}
 		type.ReflectionActivator = factory;
 		MarkMethod(factory);
+	}
+
+	/// <summary>A reflectable type objects can be made of without a constructor counts as created: what objects of it need is part of the program.</summary>
+	private void MarkUninitialized(ResolvedType type)
+	{
+		if (type.IsGenericDefinition || type.IsAbstract || type == types.String) return;
+		if (type.Kind == ResolvedTypeKind.Class || type.IsValueType) MarkConstructed(type);
 	}
 
 	/// <summary>Makes the code that runs the static constructor of a listed type part of the program, and with it the constructor.</summary>

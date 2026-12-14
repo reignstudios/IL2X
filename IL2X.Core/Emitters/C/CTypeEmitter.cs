@@ -572,6 +572,7 @@ internal sealed class CTypeEmitter
 		if (isNullable) flags.Add("IL2X_TYPE_NULLABLE");
 		if (ReflectionActivator(type) != null) flags.Add("IL2X_TYPE_REFLECTABLE");
 		if (state.TellsSealed && (type.GenericDefinition is { } sealable ? sealable.IsSealed : type.IsSealed)) flags.Add("IL2X_TYPE_SEALED");
+		if (state.CreatesUninitialized && type.IsConstructed && !type.IsArray && type != state.Types.String) flags.Add("IL2X_TYPE_CREATED");
 
 		// which assembly defined the type, for programs that ask (System.Type.Assembly)
 		int assembly = state.AssemblyIndex(type);

@@ -32,6 +32,38 @@ namespace System.Runtime.CompilerServices
 			if (initializer != null) initializer();
 		}
 
+		/// <summary>
+		/// An object of the type with every field zeroed: no constructor runs. A value type gives a box of its
+		/// default value, a Nullable&lt;T&gt; a box of the default value of T.
+		///
+		/// Deviations from .NET:
+		/// - An object of a type that is named where the method is called (typeof(X), also typeof(T) in generic
+		///   code) is made there. For a type that is only known at run time the program has to contain what
+		///   objects of the type need: that is so for the types the program was published with as reflectable
+		///   (--reflect), which count as created in a program that calls this, and for every type the program
+		///   creates objects of itself (a value type: boxes). For any other type NotSupportedException is thrown.
+		/// - For a type that is only known at run time the static constructor is not run here; it runs when
+		///   the program first uses a static member of the type or constructs an object of it.
+		/// </summary>
+		[RuntimeIntrinsic(RuntimeIntrinsics.GetUninitializedObject)]
+		public static unsafe object GetUninitializedObject(Type type)
+		{
+			if (type == null) throw new ArgumentNullException("type");
+			if (type.IsArray || type == typeof(void)) throw new ArgumentException("Value does not fall within the expected range.");
+			if (type.ContainsGenericParameters) throw new MemberAccessException("Cannot create an instance of " + type.ToString() + " as it is an open type.");
+			if (type == typeof(string)) throw new ArgumentException("Uninitialized Strings cannot be created.");
+			if (type.IsInterface) throw new MemberAccessException("Cannot create an instance of an interface.");
+			if (type.IsAbstract) throw new MemberAccessException("Cannot create an abstract class.");
+
+			Type created = Nullable.GetUnderlyingType(type) ?? type;
+			object? result = IL2X.Runtime.ReflectionNative.NewUninitialized(created._handle);
+			if (result == null)
+			{
+				throw new NotSupportedException("RuntimeHelpers.GetUninitializedObject is only supported for a type that is known when the program is compiled (typeof(X)), that the program was published with as reflectable (--reflect) or that the program creates objects of: '" + type.FullName + "'");
+			}
+			return result;
+		}
+
 		/// <summary>The hash code Object.GetHashCode gives: one that goes with the object, whatever its class overrides. 0 for null.</summary>
 		public static int GetHashCode(object? o) => o == null ? 0 : IL2X.Runtime.RuntimeNative.ObjectHashCode(o);
 
