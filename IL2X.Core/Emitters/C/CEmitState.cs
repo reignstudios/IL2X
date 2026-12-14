@@ -33,6 +33,9 @@ internal sealed class CEmitState
 	/// <summary>The code generated since this was reset refers to the string table.</summary>
 	public bool UsesStrings { get; set; }
 
+	/// <summary>The address fields of the P/Invoke methods the linker binds, as far as the program uses them.</summary>
+	internal List<(ResolvedField Field, Interop.DirectImport Import)> DirectImports { get; } = [];
+
 	private int nextDataId;
 
 	/// <summary>Name for a constant data table; unique in the whole program so files can be merged.</summary>

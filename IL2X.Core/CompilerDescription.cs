@@ -36,6 +36,17 @@ public sealed class CompilerDescription
 	/// </summary>
 	public List<string> Reflectable { get; } = [];
 
+	/// <summary>
+	/// P/Invoke methods the linker binds instead of the program looking them up when they are called for the
+	/// first time (DirectPInvoke of .NET Native AOT): the name of a library for all of its functions, or
+	/// <c>library!function</c> for one. What defines the functions has to be linked: a static library, an
+	/// import library or C source of the target. See <see cref="Interop.DirectPInvokeSet"/>.
+	/// </summary>
+	public List<string> DirectPInvokes { get; } = [];
+
+	/// <summary>Files with one entry of <see cref="DirectPInvokes"/> per line; lines that start with '#' are comments.</summary>
+	public List<string> DirectPInvokeLists { get; } = [];
+
 	public OptimizationDescription Optimization { get; } = new();
 
 	/// <summary>

@@ -8,7 +8,7 @@ namespace IL2X.Core.Emitters.C;
 /// The C89 emitter. Generates the code of every used type, writes it in the requested layout together with the
 /// IL2X runtime, optionally generates IDE projects and builds the result with each requested C compiler.
 /// </summary>
-public sealed class CEmitter : IEmitter
+public sealed partial class CEmitter : IEmitter
 {
 	private const string ArraysUnitName = "il2x_arrays";
 	private const string AssembliesUnitName = "il2x_assemblies";
@@ -111,6 +111,7 @@ public sealed class CEmitter : IEmitter
 		var files = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 		if (target.SingleFile) WriteSingleFile(files);
 		else WritePerTypeFiles(files);
+		AddDirectImportFiles(files);
 
 		foreach (var file in files.OrderBy(file => file.Key, StringComparer.Ordinal))
 		{

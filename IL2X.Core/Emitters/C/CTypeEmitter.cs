@@ -139,6 +139,13 @@ internal sealed class CTypeEmitter
 
 		foreach (var field in staticFields)
 		{
+			// the address of a function the linker binds: defined where the function is declared (CDirectImports)
+			if (state.Types.Interop.GetDirectImport(field.Definition) is { } import)
+			{
+				state.DirectImports.Add((field, import));
+				continue;
+			}
+
 			code.Append(names.CType(field.FieldType)).Append(' ').Append(names.StaticField(field));
 
 			// constant data the C# compiler keeps in a field (array and stackalloc initializers, ReadOnlySpan<byte> literals)

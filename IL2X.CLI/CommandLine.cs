@@ -160,6 +160,9 @@ internal static class CommandLine
 
 	public static string[] Split(string value) => value.Split([',', ';'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 
+	/// <summary>The entries of a list the way MSBuild writes one: separated by ';' only, so an entry can have a ','.</summary>
+	public static string[] SplitEntries(string value) => value.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
 	/// <summary>Like <see cref="Split"/> for names of types: a ',' between the type arguments of a generic type (inside &lt;&gt; or []) does not end a name.</summary>
 	public static string[] SplitNames(string value)
 	{

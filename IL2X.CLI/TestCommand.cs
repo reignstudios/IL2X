@@ -30,6 +30,9 @@ internal static class TestCommand
 		The compiler is given the assembly of a test; with <IL2XInput> in the project file it is given
 		the executable of the program instead ('launcher') or the program published as a single file
 		('single-file', which the project publishes to the directory 'single' of its output).
+		The P/Invoke methods the linker binds are items of the project file under the names .NET Native
+		AOT gives them: <DirectPInvoke Include="library" /> or "library!function", and
+		<DirectPInvokeList Include="file" /> (see --direct-pinvoke of 'help publish').
 
 		Options:
 		  --tests <dir>            Directory with the test projects (default: 'Tests', found automatically).
@@ -71,6 +74,10 @@ internal static class TestCommand
 
 		/// <summary>Messages the compiler has to give for the program, each as it is printed ("warning: ...").</summary>
 		public string[] ExpectedDiagnostics { get; init; } = [];
+
+		/// <summary>The P/Invoke methods the linker binds (DirectPInvoke items) and the files that list more (DirectPInvokeList items).</summary>
+		public string[] DirectPInvokes { get; init; } = [];
+		public string[] DirectPInvokeLists { get; init; } = [];
 
 		/// <summary>The output expected from a SIMD permutation: its own file when the test has one, otherwise the common one.</summary>
 		public string? ExpectedOutputFor(SimdDescription simd) => ExpectedOutputFor(simd, compiler: null);
@@ -351,6 +358,8 @@ internal static class TestCommand
 				description.Optimization.RemoveNullChecks = optimization.RemoveNullChecks;
 				description.Optimization.DisableStackNulling = optimization.DisableStackNulling;
 				description.Reflectable.AddRange(test.Reflectable);
+				description.DirectPInvokes.AddRange(test.DirectPInvokes);
+				description.DirectPInvokeLists.AddRange(test.DirectPInvokeLists);
 				description.Targets.Add(target);
 
 				CompilationResult result;
@@ -668,8 +677,14 @@ internal static class TestCommand
 				continue;
 			}
 
-			var properties = XDocument.Load(project).Descendants().Where(element => element.Parent?.Name.LocalName == "PropertyGroup").ToList();
+			var document = XDocument.Load(project);
+			var properties = document.Descendants().Where(element => element.Parent?.Name.LocalName == "PropertyGroup").ToList();
 			string? Property(string propertyName) => properties.LastOrDefault(element => element.Name.LocalName == propertyName)?.Value.Trim();
+
+			// items the test names like .NET does; the project is not evaluated, so what they include is read as it is written
+			var items = document.Descendants().Where(element => element.Parent?.Name.LocalName == "ItemGroup").ToList();
+			string[] Items(string itemName) => items.Where(element => element.Name.LocalName == itemName)
+				.SelectMany(element => CommandLine.SplitEntries(element.Attribute("Include")?.Value ?? "")).ToArray();
 
 			int expectedExitCode = 0;
 			string? exitCodeText = Property("IL2XExpectedExitCode");
@@ -713,7 +728,9 @@ internal static class TestCommand
 			{
 				MaxEmbeddedResourceSize = resourceLimit,
 				Reflectable = CommandLine.SplitNames(Property("IL2XReflect") ?? ""),
-				ExpectedDiagnostics = (Property("IL2XExpectedDiagnostics") ?? "").Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+				ExpectedDiagnostics = (Property("IL2XExpectedDiagnostics") ?? "").Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries),
+				DirectPInvokes = Items("DirectPInvoke"),
+				DirectPInvokeLists = Items("DirectPInvokeList").Select(file => Path.GetFullPath(file, directory)).ToArray()
 			});
 		}
 		return tests;

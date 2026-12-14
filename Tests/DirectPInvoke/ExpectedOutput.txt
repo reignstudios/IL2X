@@ -1,0 +1,12 @@
+abs: 42 1
+strlen: 6 6
+atoi: 1234
+div: 9 2
+qsort: 9 7 5 3 1 True
+memcpy: 11 -3 11 253
+file names: 5 6
+one function: True True
+not named: DllNotFoundException
+list file: Q True False
+not listed: DllNotFoundException
+always: True False

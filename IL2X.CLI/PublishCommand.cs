@@ -28,6 +28,14 @@ internal static class PublishCommand
 		                               quotes where the shell reads '<'). What code that finds things at run
 		                               time needs is kept for them; everything else is compiled as without the option.
 		                               An assembly whose name is written where Assembly.Load is called needs no naming.
+		  --direct-pinvoke <entry>     P/Invoke methods the linker binds, as DirectPInvoke of .NET Native AOT does:
+		                               'library' for every function a [DllImport] method imports from it, or
+		                               'library!function' for one. Repeatable; several entries are separated by ';'.
+		                               What defines the functions has to be linked (--native-library, --lib, --source).
+		                               The case of a library name and the extension .dll, .so or .dylib do not matter.
+		                               Methods that are not named look their function up when they are called first.
+		  --direct-pinvoke-list <file> A file with one such entry per line (DirectPInvokeList of .NET). Lines that
+		                               start with '#' are comments. Repeatable.
 		  --remove-bounds-checks       Do not check array indices.
 		  --remove-null-checks         Do not check references for null.
 		  --no-stack-nulling           Never zero locals, whatever the assemblies ask for.
@@ -104,6 +112,8 @@ internal static class PublishCommand
 		bool strict = false;
 		var referencePaths = new List<string>();
 		var reflectable = new List<string>();
+		var directPInvokes = new List<string>();
+		var directPInvokeLists = new List<string>();
 		var optimization = new OptimizationDescription();
 		var tools = new CToolLocations();
 		var targets = new List<CTargetDescription>();
@@ -131,6 +141,8 @@ internal static class PublishCommand
 				case "--reference-path": referencePaths.Add(reader.Value(option)); break;
 				case "--3rdparty": thirdParty = reader.Value(option); break;
 				case "--reflect": reflectable.AddRange(CommandLine.SplitNames(reader.Value(option))); break;
+				case "--direct-pinvoke": directPInvokes.AddRange(CommandLine.SplitEntries(reader.Value(option))); break;
+				case "--direct-pinvoke-list": directPInvokeLists.Add(Path.GetFullPath(reader.Value(option))); break;
 				case "-v" or "--verbose": verbose = true; break;
 				case "--strict": strict = true; break;
 
@@ -257,6 +269,8 @@ internal static class PublishCommand
 		};
 		description.ReferenceSearchPaths.AddRange(referencePaths);
 		description.Reflectable.AddRange(reflectable);
+		description.DirectPInvokes.AddRange(directPInvokes);
+		description.DirectPInvokeLists.AddRange(directPInvokeLists);
 		description.TreatUnsupportedCodeAsError = strict;
 		description.Optimization.OptimizeIL = optimization.OptimizeIL;
 		description.Optimization.InlineMethods = optimization.InlineMethods;

@@ -1,0 +1,4 @@
+# P/Invoke methods the linker binds, one per line: a library, or library!function.
+il2x_listed!toupper
+
+il2x_listed_all

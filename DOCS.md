@@ -35,6 +35,8 @@ Targets are emitted one after another. Options that follow a `--target` apply to
 | `--reference-path` | directory (repeatable) | — | Extra directory to search for referenced assemblies. |
 | `--3rdparty` | directory | found automatically | Directory with native third-party libraries. |
 | `--reflect` | names separated by `,` or `;` (repeatable) | — | Assemblies, types, instantiations of generic types and of generic methods, and array types that stay reflectable. An assembly whose name is written where `Assembly.Load` is called needs no naming. See [Reflectable assemblies and types](#reflectable-assemblies-and-types). |
+| `--direct-pinvoke` | `library` or `library!function`, separated by `;` (repeatable) | — | P/Invoke methods the linker binds instead of looking their library up when the program runs (`DirectPInvoke` of .NET Native AOT). See [Direct P/Invoke](#direct-pinvoke). |
+| `--direct-pinvoke-list` | file (repeatable) | — | A file with one such entry per line (`DirectPInvokeList` of .NET Native AOT). |
 | `--gcc`, `--emsdk`, `--emsdk-node`, `--asmjs-emsdk`, `--nacl-sdk`, `--nacl-sel-ldr`, `--python27`, `--firefox` | path | environment variable of the tool, then PATH | Where a compiler, its SDK or the tool that runs its output is. See [Tool locations](#tool-locations). |
 | `--remove-bounds-checks` | flag | off | Do not check array indices. |
 | `--remove-null-checks` | flag | off | Do not check references for null. |
@@ -127,6 +129,42 @@ The conservative scan reads `[saved SP, stack end)` for each thread. The stack e
 - extras with `+`: `fma`, `bmi1`, `bmi2`, `lzcnt`, `popcnt`, `vbmi` (example: `avx2+fma+bmi2`)  
 
 A level includes the ones before it. With more than one permutation, each is written to a subdirectory named after it. `IsSupported` checks are compile-time constants per permutation.
+
+### Direct P/Invoke
+
+A P/Invoke method (`[DllImport]`) normally finds its function when it is called for the first time: the library is loaded by its name and the function is looked up in it. A library or function that is missing shows as a `DllNotFoundException` or `EntryPointNotFoundException` at that call.
+
+A **direct** P/Invoke method is bound by the linker instead, as with `DirectPInvoke` of .NET Native AOT: the program refers to the function by its name, nothing is loaded or looked up when it runs, and a function that is missing is an error when the program is built. Which methods are direct is said with the names .NET uses:
+
+| .NET Native AOT (project file) | IL2X `publish` | Meaning |
+|--------------------------------|----------------|---------|
+| `<DirectPInvoke Include="library" />` | `--direct-pinvoke library` | Every P/Invoke method of the library is direct. |
+| `<DirectPInvoke Include="library!function" />` | `--direct-pinvoke library!function` | That function of the library is direct, the others are not. |
+| `<DirectPInvokeList Include="file" />` | `--direct-pinvoke-list file` | A text file with one `library` or `library!function` per line. Empty lines and lines that begin with `#` are skipped. |
+
+`publish` takes an assembly, not a project, so it does not read the project file: pass the options. Several entries are written as one value with `;` between them or by repeating the option. The files of `--direct-pinvoke-list` are read first, then the entries of `--direct-pinvoke`; naming a library as a whole wins over naming functions of it, in either order. The tests name them as project items (see [`test`](#test)).
+
+```text
+IL2X.CLI publish App.dll --direct-pinvoke "sqlite3;user32!MessageBoxW" --lib sqlite3.lib --lib user32.lib
+```
+
+What applies, as in .NET:
+
+- **Every other P/Invoke method stays as it was** and looks its library up when it is first called.
+- **The library `*`** is always direct: `[DllImport("*")]` means "a function that is linked into the program" and needs no naming.
+- **The name of the function** is the entry point as it is declared (`EntryPoint`, or the name of the method) when the library is named as a whole. With `library!function`, the method matches as the lookup at run time on Windows would find it: without `ExactSpelling`, a method with `CharSet.Unicode` or `CharSet.Auto` and the entry point `Name` matches `library!NameW` and then `library!Name`, any other method matches `library!Name` and then `library!NameA`. The function that is bound is the one of the entry that matched.
+- **Only methods the program uses are bound.** A P/Invoke method nothing calls needs no function.
+- **Something has to define the functions** at link time: an import library or a static library (`--lib`), C source (`--source`), or the C runtime library, which is part of every program. IL2X does not look for the library by the name in `[DllImport]`; that name only selects the methods.
+
+The generated C declares each function once, in `il2x_pinvoke_direct.c` (functions that take or return a struct by value are in `il2x_pinvoke_direct_structs.c`), with the types the P/Invoke method passes after marshalling and the calling convention of the method. Two P/Invoke methods that name the same function share the declaration of the first.
+
+Deviations from .NET Native AOT:
+
+- **How library names are compared.** .NET compares the name in `[DllImport]` with the entries by the rules of the target: on Windows without regard to case and with `.dll` taken off the `[DllImport]` name; elsewhere with regard to case and with `lib` and `.so` (`.dylib`) taken off. IL2X uses one rule for every target, because one publish can build the same program for several compilers: case is ignored, the extensions `.dll`, `.so` and `.dylib` are taken off both the `[DllImport]` name and the entry, and a `[DllImport]` name that begins with `lib` also matches the entry without it. So `--direct-pinvoke sqlite3` covers `[DllImport("sqlite3")]`, `[DllImport("SQLite3.dll")]` and `[DllImport("libsqlite3.so")]`.
+- **`NameW` / `NameA` are tried for every target**, not only when the target is Windows.
+- **No Windows API is direct by default.** .NET Native AOT binds a list of Windows functions it knows are always there directly; IL2X binds only what is named.
+- **The name has to be an identifier of C** (letters, digits and `_`). A direct P/Invoke method with another entry point, for example an ordinal (`#12`) or a decorated name, is not compiled: it gives a warning and throws `NotSupportedException` when called (an error with `--strict`).
+- **An entry that matches no P/Invoke method is not reported**, as in .NET.
 
 ### Libraries that are marked AOT compatible
 
@@ -336,7 +374,7 @@ A program that does not use `AppDomain` carries nothing of it. The list of assem
 IL2X.CLI test [options]
 ```
 
-Each test is a console project under the tests directory. Project metadata can set expected exit code (`IL2XExpectedExitCode`), arguments (`IL2XArguments`), embed limit (`IL2XEmbedResources`), reflectable assemblies and types (`IL2XReflect`, see `--reflect`), messages the compiler has to give for the program (`IL2XExpectedDiagnostics`, one per line as printed), and input kind (`IL2XInput`: assembly / `launcher` / `single-file`). `ExpectedOutput.txt` / `Input.txt` sit next to the project; SIMD-specific expected output uses `ExpectedOutput.<simd>.txt`.
+Each test is a console project under the tests directory. Project metadata can set expected exit code (`IL2XExpectedExitCode`), arguments (`IL2XArguments`), embed limit (`IL2XEmbedResources`), reflectable assemblies and types (`IL2XReflect`, see `--reflect`), messages the compiler has to give for the program (`IL2XExpectedDiagnostics`, one per line as printed), and input kind (`IL2XInput`: assembly / `launcher` / `single-file`). The P/Invoke methods the linker binds are project items under the names of .NET Native AOT, `<DirectPInvoke Include="library" />`, `<DirectPInvoke Include="library!function" />` and `<DirectPInvokeList Include="file" />` (the file relative to the project; see [Direct P/Invoke](#direct-pinvoke)); the project file is read as it is written, without evaluating properties or conditions. `ExpectedOutput.txt` / `Input.txt` sit next to the project; SIMD-specific expected output uses `ExpectedOutput.<simd>.txt`.
 
 | Option | Values | Default | Meaning |
 |--------|--------|---------|---------|

@@ -48,6 +48,9 @@ public sealed class Compiler
 				return result;
 			}
 
+			var directPInvokes = ReadDirectPInvokes(description, diagnostics);
+			if (directPInvokes == null) return result;
+
 			// what was given is the assembly of the program, its launcher, or a single-file app
 			var input = ProgramInput.Open(description.InputAssemblyPath);
 			DescribeInput(input, diagnostics);
@@ -63,7 +66,7 @@ public sealed class Compiler
 					// targets that ask for the same instruction sets share one compiled program
 					if (!programs.TryGetValue(simd.Key, out var program))
 					{
-						program = CompileProgram(description, input, simd, diagnostics, loaders);
+						program = CompileProgram(description, input, simd, directPInvokes, diagnostics, loaders);
 						programs.Add(simd.Key, program);
 					}
 					if (program == null) return result;
@@ -104,6 +107,43 @@ public sealed class Compiler
 		}
 	}
 
+	/// <summary>
+	/// The P/Invoke methods the linker binds: the entries of the list files, then the ones that were given
+	/// directly, as .NET reads them. Returns null after reporting what cannot be read.
+	/// </summary>
+	private static Interop.DirectPInvokeSet? ReadDirectPInvokes(CompilerDescription description, DiagnosticBag diagnostics)
+	{
+		var set = new Interop.DirectPInvokeSet();
+		bool valid = true;
+
+		foreach (string file in description.DirectPInvokeLists)
+		{
+			if (!File.Exists(file))
+			{
+				diagnostics.Error($"The direct P/Invoke list '{file}' was not found");
+				valid = false;
+				continue;
+			}
+
+			int number = 0;
+			foreach (string line in File.ReadLines(file))
+			{
+				++number;
+				if (set.Add(line)) continue;
+				diagnostics.Error($"{file}({number}): '{line.Trim()}' is neither a library nor library!function");
+				valid = false;
+			}
+		}
+
+		foreach (string entry in description.DirectPInvokes)
+		{
+			if (set.Add(entry)) continue;
+			diagnostics.Error($"Direct P/Invoke '{entry}' is neither a library nor library!function");
+			valid = false;
+		}
+		return valid ? set : null;
+	}
+
 	/// <summary>Says what is compiled when that is not the file that was given.</summary>
 	private static void DescribeInput(ProgramInput input, DiagnosticBag diagnostics)
 	{
@@ -136,7 +176,7 @@ public sealed class Compiler
 	/// Runs the shared pipeline for one SIMD permutation: load, resolve and lower everything reachable from the
 	/// entry point, optimize, and find out what is still needed. Returns null after reporting errors.
 	/// </summary>
-	private static CompiledProgram? CompileProgram(CompilerDescription description, ProgramInput program, SimdDescription simd, DiagnosticBag diagnostics, List<AssemblyLoader> loaders)
+	private static CompiledProgram? CompileProgram(CompilerDescription description, ProgramInput program, SimdDescription simd, Interop.DirectPInvokeSet directPInvokes, DiagnosticBag diagnostics, List<AssemblyLoader> loaders)
 	{
 		// ---- load ----
 		string inputDirectory = program.Directory;
@@ -169,7 +209,7 @@ public sealed class Compiler
 		if (reflectable == null) return null;
 
 		// ---- resolve roots ----
-		var types = new TypeSystemContext(loader, simd) { Reflectable = reflectable };
+		var types = new TypeSystemContext(loader, simd) { Reflectable = reflectable, DirectPInvokes = directPInvokes };
 		var entryPoint = types.ResolveMethod(input.EntryPoint, GenericContext.Empty);
 		var roots = new List<ResolvedMethod> { entryPoint };
 		ResolvedMethod? createArguments = null;

@@ -31,6 +31,12 @@ namespace IL2X.Core.Interop;
 /// fields), 'ref string', arrays and by-value arrays as fields (UnmanagedType.ByValArray), COM interfaces,
 /// VARIANT, BSTR, SAFEARRAY, custom marshallers, PreserveSig = false, delegates as results.
 /// </summary>
+/// <summary>
+/// A P/Invoke method the linker binds (<see cref="DirectPInvokeSet"/>): the method, the library it names, the
+/// symbol of the function and the signature the function is called with after the arguments are converted.
+/// </summary>
+internal sealed record DirectImport(MethodDefinition Method, string Library, string Symbol, CallSite Signature);
+
 internal sealed partial class InteropStubGenerator
 {
 	/// <summary>Number of native entry points generated per delegate type, see InteropMarshal.RegisterCallback.</summary>
@@ -62,6 +68,7 @@ internal sealed partial class InteropStubGenerator
 
 	private readonly Dictionary<MethodDefinition, object> pinvokeStubs = [];
 	private readonly Dictionary<TypeDefinition, PInvokeHolder> pinvokeHolders = [];
+	private readonly Dictionary<FieldDefinition, DirectImport> directImports = [];
 	private readonly Dictionary<ResolvedType, DelegateInterop> delegates = [];
 	private readonly Dictionary<ResolvedType, object?> structPlans = [];
 	private readonly Dictionary<(int Size, bool Utf16), TypeDefinition> fixedBuffers = [];
@@ -106,6 +113,12 @@ internal sealed partial class InteropStubGenerator
 		if (entry is string message) throw new CompilationException(message);
 		return types.ResolveMethod((MethodDefinition)entry, GenericContext.Empty);
 	}
+
+	/// <summary>
+	/// What the linker binds a static field of a P/Invoke holder to, or null for every other field: the
+	/// emitter defines such a field as the address of the function instead of leaving it zero.
+	/// </summary>
+	public DirectImport? GetDirectImport(FieldDefinition field) => directImports.GetValueOrDefault(field);
 
 	/// <summary>
 	/// The method 'static IntPtr (D callback)' that returns a native function pointer for a delegate.
@@ -712,34 +725,57 @@ internal sealed partial class InteropStubGenerator
 		}
 		var il = stub.Body.GetILProcessor();
 
-		// the address of the function: looked up when the method is called for the first time
+		// A direct import: the linker binds the function, and the emitter defines the field as its address
+		// (see DirectImport). There is nothing to look up, and no name of a library or a function in the program.
+		bool direct = types.DirectPInvokes.TryGetSymbol(info.Module.Name, entryPoint, info.IsNoMangle, unicode, out string symbol);
+		if (direct && !IsNativeIdentifier(symbol))
+		{
+			throw Unsupported($"'{symbol}' is to be bound by the linker (direct P/Invoke), which takes a name that is an identifier of C");
+		}
+
 		var function = Local(il, intPtrType);
-		var found = il.Create(OpCodes.Nop);
 		il.Emit(OpCodes.Ldsfld, address);
 		il.Emit(OpCodes.Stloc, function);
-		il.Emit(OpCodes.Ldloc, function);
-		il.Emit(OpCodes.Brtrue, found);
-		il.Emit(OpCodes.Ldstr, info.Module.Name);
-		il.Emit(OpCodes.Ldstr, entryPoint);
-		il.Emit(OpCodes.Ldc_I4, (info.IsNoMangle ? ExactSpelling : 0) | (unicode ? UnicodeNames : 0));
-		il.Emit(OpCodes.Call, Helper("LoadFunction"));
-		il.Emit(OpCodes.Stloc, function);
-		il.Emit(OpCodes.Ldloc, function);
-		il.Emit(OpCodes.Stsfld, address);
-		il.Append(found);
+		if (!direct)
+		{
+			// the address of the function: looked up when the method is called for the first time
+			var found = il.Create(OpCodes.Nop);
+			il.Emit(OpCodes.Ldloc, function);
+			il.Emit(OpCodes.Brtrue, found);
+			il.Emit(OpCodes.Ldstr, info.Module.Name);
+			il.Emit(OpCodes.Ldstr, entryPoint);
+			il.Emit(OpCodes.Ldc_I4, (info.IsNoMangle ? ExactSpelling : 0) | (unicode ? UnicodeNames : 0));
+			il.Emit(OpCodes.Call, Helper("LoadFunction"));
+			il.Emit(OpCodes.Stloc, function);
+			il.Emit(OpCodes.Ldloc, function);
+			il.Emit(OpCodes.Stsfld, address);
+			il.Append(found);
+		}
 
-		EmitNativeCall(il, method, stub, 0, settings, function);
+		var site = EmitNativeCall(il, method, stub, 0, settings, function);
 		Finish(stub);
 		holder.Type.Methods.Add(stub);
+		if (direct) directImports.Add(address, new DirectImport(method, info.Module.Name, symbol, site));
 		return stub;
+	}
+
+	private static bool IsNativeIdentifier(string name)
+	{
+		if (name.Length == 0 || char.IsAsciiDigit(name[0])) return false;
+		foreach (char character in name)
+		{
+			if (!char.IsAsciiLetterOrDigit(character) && character != '_') return false;
+		}
+		return true;
 	}
 
 	/// <summary>
 	/// The body of a method that calls a native function: converts the arguments of <paramref name="stub"/>
 	/// (starting at <paramref name="firstArgument"/>) as the parameters of <paramref name="signature"/> say,
 	/// calls the function whose address is in <paramref name="function"/>, converts and returns the result.
+	/// Returns the signature the native function is called with.
 	/// </summary>
-	private void EmitNativeCall(ILProcessor il, MethodDefinition signature, MethodDefinition stub, int firstArgument, CallSettings settings, VariableDefinition function)
+	private CallSite EmitNativeCall(ILProcessor il, MethodDefinition signature, MethodDefinition stub, int firstArgument, CallSettings settings, VariableDefinition function)
 	{
 		// ---- result ----
 		var returnType = StripModifiers(signature.ReturnType);
@@ -823,6 +859,7 @@ internal sealed partial class InteropStubGenerator
 			convertResult?.Invoke();
 		}
 		il.Emit(OpCodes.Ret);
+		return site;
 	}
 
 	private ArgumentPlan PlanArgument(ILProcessor il, ParameterDefinition argument, ParameterDefinition declared, bool unicode)

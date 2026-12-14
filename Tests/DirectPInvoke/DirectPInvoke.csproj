@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <IL2XExpectedExitCode>7</IL2XExpectedExitCode>
+  </PropertyGroup>
+
+  <!-- the P/Invoke methods the linker binds, under the names .NET Native AOT reads them by -->
+  <ItemGroup>
+    <DirectPInvoke Include="il2x_crt" />
+    <DirectPInvoke Include="il2x_partial!strcmp" />
+    <DirectPInvokeList Include="DirectPInvokes.txt" />
+  </ItemGroup>
+
+</Project>

@@ -130,6 +130,9 @@ public sealed partial class TypeSystemContext
 	/// </summary>
 	public ResolvedType FunctionPointer { get; }
 
+	/// <summary>The P/Invoke methods the linker binds; all others are looked up when they are called for the first time.</summary>
+	public DirectPInvokeSet DirectPInvokes { get; init; } = new();
+
 	private InteropStubGenerator? interop;
 
 	/// <summary>Generates the methods that call native functions and the entry points native code calls (P/Invoke, delegates as function pointers).</summary>
