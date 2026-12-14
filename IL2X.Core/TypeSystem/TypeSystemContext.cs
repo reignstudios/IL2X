@@ -528,6 +528,28 @@ public sealed partial class TypeSystemContext
 		}
 	}
 
+	private ResolvedMethod? genericMethodLookup;
+	private bool genericMethodLookupSearched;
+
+	/// <summary>
+	/// IL2X.Runtime.GenericMethodNative.Find(int, void**): finds the instantiation of a generic method with the
+	/// given type arguments. In a program that calls it the reflectable types list their generic methods, and
+	/// the instantiations of those that are part of the program can be found (see <see cref="ReflectableSet"/>).
+	/// Null when the core library has no such method.
+	/// </summary>
+	public ResolvedMethod? GenericMethodLookup
+	{
+		get
+		{
+			if (!genericMethodLookupSearched)
+			{
+				genericMethodLookupSearched = true;
+				if (CoreLibModule.GetType("IL2X.Runtime", "GenericMethodNative") != null) genericMethodLookup = GetCoreType("IL2X.Runtime", "GenericMethodNative").FindMethod("Find");
+			}
+			return genericMethodLookup;
+		}
+	}
+
 	private ResolvedMethod? genericTableMaker;
 	private bool genericTableMakerSearched;
 

@@ -19,6 +19,12 @@
 #define IL2X_METHOD_PUBLIC 0x2
 #define IL2X_METHOD_CONSTRUCTOR 0x4 /* the invoker creates the object and returns it */
 #define IL2X_METHOD_MEMBER 0x8      /* a member of a reflectable type: bits 16 to 31 are the method attributes of the metadata */
+#define IL2X_METHOD_GENERIC_DEFINITION 0x10 /* a generic method without type arguments: no function and no invoker (il2x_genericmethod.h) */
+#define IL2X_METHOD_GENERIC 0x20    /* an instantiation of a generic method (il2x_genericmethod.h) */
+
+/* Of a generic method, with or without type arguments: bits 8 to 15 are the number of its type parameters. */
+#define IL2X_METHOD_ARITY_SHIFT 8
+#define IL2X_METHOD_ARITY_MASK 0x0000FF00UL
 
 #define IL2X_PARAMETER_HAS_DEFAULT 0x1 /* a default value; the generated details function creates it */
 #define IL2X_PARAMETER_OPTIONAL    0x2
@@ -30,13 +36,13 @@ typedef struct il2x_method
 	il2x_fnptr function;                      /* what a delegate of the method holds; 0 for a member no delegate can be made of */
 	const char* name;                         /* UTF-8, or 0 when names are stripped */
 	const il2x_type* declaringType;
-	const il2x_type* returnType;              /* 0 for void */
+	const il2x_type* returnType;              /* 0 for a type with a type parameter of the generic method in it */
 	il2x_u32 flags;                           /* IL2X_METHOD constants */
 	il2x_u32 parameterCount;
-	const il2x_type* const* parameterTypes;
+	const il2x_type* const* parameterTypes;   /* 0 for a type with a type parameter of the generic method in it */
 	const char* const* parameterNames;        /* 0 when names are stripped */
 	const il2x_u8* parameterFlags;            /* IL2X_PARAMETER constants */
-	il2x_fnptr invoker;                       /* 'object (object target, object[] arguments)': calls the method */
+	il2x_fnptr invoker;                       /* 'object (object target, object[] arguments)': calls the method; 0 for a generic method without type arguments */
 	il2x_fnptr details;                       /* 'object[][] (void)': attributes and default values; 0 when there are none */
 } il2x_method;
 
@@ -49,7 +55,7 @@ il2x_i32 il2x_method_find(il2x_fnptr function);
 
 const char* il2x_method_name(il2x_i32 index);                                  /* 0 when names are stripped */
 const il2x_type* il2x_method_declaring_type(il2x_i32 index);
-const il2x_type* il2x_method_return_type(il2x_i32 index);                      /* 0 for void */
+const il2x_type* il2x_method_return_type(il2x_i32 index);
 il2x_u32 il2x_method_flags(il2x_i32 index);
 il2x_i32 il2x_method_parameter_count(il2x_i32 index);
 const il2x_type* il2x_method_parameter_type(il2x_i32 index, il2x_i32 parameter);

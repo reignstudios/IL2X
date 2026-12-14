@@ -58,6 +58,12 @@ public sealed class ProgramAnalyzer
 
 	// the program finds array types by their element type at run time: every described array type can be created
 	private bool findsArrayTypes;
+
+	// the program makes instantiations of generic methods at run time: the reflectable types list their generic methods
+	private bool makesGenericMethods;
+	private bool keepsNamedGenericMethods;
+	private readonly List<ResolvedMethod> namedGenericMethods = [];
+	private readonly HashSet<ResolvedType> typesWithGenericMembers = [];
 	private int fieldTypeDepth;
 	private const int MaxFieldTypeDepth = 64;
 
@@ -93,6 +99,19 @@ public sealed class ProgramAnalyzer
 	/// </summary>
 	public IReadOnlyList<ResolvedType> ReflectedTypes { get; private set; } = [];
 
+	/// <summary>
+	/// The instantiations of generic methods of the reflectable types that can be made at run time
+	/// (MethodInfo.MakeGenericMethod): the ones the program calls or was published with. Empty for a program
+	/// that makes none.
+	/// </summary>
+	public IReadOnlyList<ResolvedMethod> GenericMembers { get; private set; } = [];
+
+	/// <summary>
+	/// The <see cref="GenericMembers"/> of an earlier run over the same program that stay part of it: a call
+	/// of the program that was there before its methods were copied into their callers counts.
+	/// </summary>
+	public IReadOnlyList<ResolvedMethod> KeptGenericMembers { get; init; } = [];
+
 	public void Run(IEnumerable<ResolvedMethod> roots)
 	{
 		ResetFlags();
@@ -100,11 +119,15 @@ public sealed class ProgramAnalyzer
 		foreach (var root in roots) MarkMethod(root);
 		KeepReflectable();
 
-		while (queue.Count != 0)
+		do
 		{
-			var body = getBody(queue.Dequeue());
-			if (body != null) ScanBody(body);
+			while (queue.Count != 0)
+			{
+				var body = getBody(queue.Dequeue());
+				if (body != null) ScanBody(body);
+			}
 		}
+		while (DescribeGenericMembers());
 
 		foreach (var type in usedTypes)
 		{
@@ -122,6 +145,7 @@ public sealed class ProgramAnalyzer
 		GenericVirtualCalls = [.. calledGenericVirtuals.OrderBy(method => method.FullName, StringComparer.Ordinal)];
 		ListedTypes = listedTypes.ToDictionary(pair => pair.Key, pair => (IReadOnlyList<ResolvedType>)pair.Value);
 		ReflectedTypes = [.. reflectedTypes.OrderBy(type => type.FullName, StringComparer.Ordinal)];
+		GenericMembers = [.. ReflectedTypes.SelectMany(type => type.GenericMemberMethods)];
 	}
 
 	private void ResetFlags()
@@ -140,6 +164,8 @@ public sealed class ProgramAnalyzer
 			type.FieldGetter = null;
 			type.FieldSetter = null;
 			type.MemberMethods = [];
+			type.GenericMemberDefinitions = [];
+			type.GenericMemberMethods = [];
 			type.AttributeFactory = null;
 			type.HasDerivedTypes = false;
 			foreach (var method in type.InstantiatedMethods)
@@ -459,6 +485,9 @@ public sealed class ProgramAnalyzer
 			for (int i = 0; i < reflectedTypes.Count; ++i) MarkMemberMethods(reflectedTypes[i]);
 		}
 
+		// the program makes instantiations of generic methods at run time (see DescribeGenericMembers)
+		if (!makesGenericMethods && method == types.GenericMethodLookup) makesGenericMethods = true;
+
 		// ... and for their attributes
 		if (!reflectsAttributes && method == types.MemberAttributesLookup)
 		{
@@ -542,6 +571,26 @@ public sealed class ProgramAnalyzer
 			}
 		}
 
+		foreach (var name in reflectable.Methods)
+		{
+			try
+			{
+				var type = types.GetNamedType(name.DeclaringType);
+				RequireRuntimeType(type);
+				if (!reflectableTypes.Contains(type)) reflectableTypes.Add(type);
+
+				ResolvedType[] arguments = [.. name.Arguments.Select(types.GetNamedType)];
+				foreach (var definition in type.Definition!.Methods)
+				{
+					if (definition.Name == name.Name && definition.GenericParameters.Count == arguments.Length) namedGenericMethods.Add(type.GetMethod(definition, arguments));
+				}
+			}
+			catch (CompilationException)
+			{
+				// as above
+			}
+		}
+
 		if (activatesTypes)
 		{
 			for (int i = 0; i < reflectableTypes.Count; ++i) MarkActivator(reflectableTypes[i]);
@@ -550,6 +599,97 @@ public sealed class ProgramAnalyzer
 		{
 			for (int i = 0; i < reflectableTypes.Count; ++i) MarkMembers(reflectableTypes[i]);
 		}
+	}
+
+	/// <summary>
+	/// In a program that makes instantiations of generic methods at run time (MethodInfo.MakeGenericMethod) and
+	/// asks types for their methods: the reflectable types list their generic methods, and the instantiations
+	/// of those that are part of the program (the program calls them, or it was published with them) get the
+	/// code that calls them with objects as arguments, so that they are found. Called when everything the
+	/// program reaches is known; returns whether it made more code part of the program.
+	/// </summary>
+	private bool DescribeGenericMembers()
+	{
+		if (!makesGenericMethods || !reflectsMethods) return false;
+		var generator = types.MethodDescriptions;
+
+		if (!keepsNamedGenericMethods)
+		{
+			keepsNamedGenericMethods = true;
+			foreach (var method in namedGenericMethods.Concat(KeptGenericMembers))
+			{
+				if (generator.CanDescribeGenericMember(method)) MarkMethod(method);
+			}
+		}
+
+		for (int i = 0; i < reflectedTypes.Count; ++i)
+		{
+			var type = reflectedTypes[i];
+			if (type.Definition == null || type.IsDelegate || type.Kind is not (ResolvedTypeKind.Class or ResolvedTypeKind.Struct or ResolvedTypeKind.Interface)) continue;
+
+			if (typesWithGenericMembers.Add(type))
+			{
+				var definitions = new List<GenericMemberDefinition>();
+				foreach (var definition in type.Definition.Methods)
+				{
+					if (!definition.HasGenericParameters) continue;
+					try
+					{
+						if (generator.DescribeGenericDefinition(type, definition) is not { } described) continue;
+						if (described.ReturnType != null) RequireRuntimeType(described.ReturnType);
+						foreach (var parameter in described.ParameterTypes)
+						{
+							if (parameter != null) RequireRuntimeType(parameter);
+						}
+						if (described.Details != null) MarkMethod(described.Details);
+						definitions.Add(described);
+					}
+					catch (CompilationException)
+					{
+						// a method the type cannot be asked for
+					}
+				}
+				type.GenericMemberDefinitions = definitions;
+				type.GenericMemberMethods = new List<ResolvedMethod>();
+			}
+			if (type.GenericMemberDefinitions.Count == 0) continue;
+
+			foreach (var method in type.InstantiatedMethods.ToList())
+			{
+				if (method.GenericArguments.Count == 0 || !method.IsReachable || method.IsMember) continue;
+
+				GenericMemberDefinition? listed = null;
+				foreach (var described in type.GenericMemberDefinitions)
+				{
+					if (described.Definition == method.Definition) listed = described;
+				}
+				if (listed == null) continue;
+
+				ResolvedMethod invoker;
+				try
+				{
+					if (!generator.CanDescribeGenericMember(method)) continue;
+					invoker = generator.GetMemberInvoker(method);
+
+					RequireRuntimeType(method.ReturnType);
+					foreach (var parameter in method.ParameterTypes) RequireRuntimeType(parameter);
+					foreach (var argument in method.GenericArguments) RequireRuntimeType(argument);
+				}
+				catch (CompilationException)
+				{
+					// an instantiation that cannot be made at run time
+					continue;
+				}
+
+				method.IsDescribed = true;
+				method.IsMember = true;
+				method.DescriptionInvoker = invoker;
+				method.DescriptionDetails = listed.Details;
+				((List<ResolvedMethod>)type.GenericMemberMethods).Add(method);
+				MarkMethod(invoker);
+			}
+		}
+		return queue.Count != 0;
 	}
 
 	/// <summary>Makes the code that reads and writes the fields of a reflectable type part of the program, and with it the fields.</summary>

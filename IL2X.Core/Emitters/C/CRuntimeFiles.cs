@@ -53,6 +53,7 @@ internal static class CRuntimeFiles
 
 	/// <summary>The table of the types of the program by name, for programs that look types up by a name of the running program.</summary>
 	public const string TypeNameHeader = "il2x_typename.h";
+	public const string GenericMethodHeader = "il2x_genericmethod.h";
 
 	/// <summary>Header of the assembly tables (System.Reflection.Assembly). A program that uses it gets the tables.</summary>
 	public const string AssemblyHeader = "il2x_assembly.h";

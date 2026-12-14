@@ -1,0 +1,77 @@
+called: 1 text 1 2 2.5 Derived of Int32 one argument two arguments hidden Byte 3
+called: failed with 1
+-- listing
+CallHidden/0 generic False definition False open False static public
+Count/1 generic True definition True open True static public
+Describe/2 generic True definition True open True static public
+Echo/1 generic True definition True open True static public
+Fail/1 generic True definition True open True static public
+Hidden/0 generic True definition True open True static private
+Kind/0 generic True definition True open True instance public
+Pair/2 generic True definition True open True static public
+Plain/1 generic False definition False open False static public
+Remember/1 generic True definition True open True instance public
+Repeat/2 generic True definition True open True static public
+Twice/1 generic True definition True open True static public
+Twice/2 generic True definition True open True static public
+by name: True False False True
+inherited: False True Model.Derived Model.Derived
+-- definitions
+Echo of Model.Util: Method Public, Static, HideBySig
+same object: True True
+definition of itself: True
+attribute: NoteAttribute echo
+parameters: value at 0, label at 1
+label: System.String optional True default True 'value'
+returns: System.String, System.Int32, System.Void
+plain: generic False definition False arguments 0
+-- instantiations
+Int32 Echo[Int32](Int32)
+Echo of Model.Util: generic True definition False open False static True public True Public, Static, HideBySig
+returns System.Int32, takes System.Int32 value
+arguments: 1 System.Int32
+definition: True False False
+made twice: True True True
+other arguments: False System.String
+attribute: echo
+Int32 Count[String](System.Collections.Generic.List`1[System.String])
+takes System.Collections.Generic.List`1[System.String]
+Char[] Repeat[Char](Char, Int32)
+returns System.Char[]
+System.String Twice[Int32](Int32): 1 type argument(s), one argument
+System.String Twice[Int32,String](Int32, System.String): 2 type argument(s), two arguments
+-- calls
+7
+seven
+True
+3
+zzz
+1.25 after 1 call(s)
+3 after 2 call(s)
+Util of Int32, Derived of Int32
+hidden Byte
+15 then 21, total 21
+-- published
+System.String Describe[Double](Double, System.String)
+half Double: 2.5
+value Double: 2.5
+System.Collections.Generic.Dictionary`2[System.String,System.Int32] of System.String and System.Int32
+1 entry: 42
+Util of Int64, Derived of Int64
+Combine of Model.Box`1[System.Int32]: definition True
+System.String Combine[String](System.String): 12/twelve
+-- errors
+no type arguments: ArgumentException
+too many type arguments: ArgumentException
+null: ArgumentNullException
+null type argument: ArgumentNullException
+of a method that is not generic: InvalidOperationException
+of an instantiation: InvalidOperationException
+definition of a method that is not generic: InvalidOperationException
+calling a definition: InvalidOperationException
+argument of another type: ArgumentException
+too few arguments: TargetParameterCountException
+no target: TargetException
+wrong target: TargetException
+more than one Twice: AmbiguousMatchException
+exception of the method: InvalidOperationException, failed with 9

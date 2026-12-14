@@ -19,6 +19,14 @@ namespace IL2X.Runtime
 		/// <summary>A member of a reflectable type: bits 16 to 31 of the flags are its System.Reflection.MethodAttributes.</summary>
 		internal const uint FlagMember = 0x8;
 
+		/// <summary>A generic method without type arguments: it has nothing to call. Bits 8 to 15 of the flags are the number of its type parameters.</summary>
+		internal const uint FlagGenericDefinition = 0x10;
+
+		/// <summary>An instantiation of a generic method (see <see cref="GenericMethodNative"/>). Bits 8 to 15 of the flags are the number of its type arguments.</summary>
+		internal const uint FlagGeneric = 0x20;
+
+		internal static int TypeParameterCount(uint flags) => (int)((flags >> 8) & 0xFF);
+
 		// the IL2X_PARAMETER flags of il2x_method.h
 		internal const uint ParameterHasDefault = 0x1;
 		internal const uint ParameterOptional = 0x2;

@@ -19,9 +19,17 @@ namespace System.Reflection
 	/// to find.
 	///
 	/// Not described, so that asking a delegate of them for its method throws NotSupportedException and a
-	/// type does not list them: generic methods, methods with by-ref, pointer or ref struct parameters and,
-	/// for delegates, methods of generic types. Attributes of the namespaces compilers use for themselves
+	/// type does not list them: methods with by-ref, pointer or ref struct parameters and, for delegates,
+	/// generic methods and methods of generic types. Attributes of the namespaces compilers use for themselves
 	/// (System.Runtime.CompilerServices, System.Diagnostics) are not part of the description.
+	///
+	/// Generic methods: a reflectable type lists its generic methods only in a program that calls
+	/// <see cref="MethodInfo.MakeGenericMethod"/>, which finds the instantiations that are part of the
+	/// program (see there). A generic method without type arguments tells its name, its attributes and its
+	/// parameters, and cannot be called. Deviation from .NET: its type parameters have no Type objects, so
+	/// <see cref="GetGenericArguments"/> throws NotSupportedException for it, and so does asking for the
+	/// type of a parameter or of the return value when a type parameter is part of that type. Generic
+	/// methods without code (abstract ones and those of interfaces) are not listed.
 	/// </summary>
 	public abstract class MethodBase : MemberInfo
 	{
@@ -54,10 +62,20 @@ namespace System.Reflection
 		public bool IsSpecialName => (Attributes & MethodAttributes.SpecialName) != 0;
 		public bool IsConstructor => this is ConstructorInfo && !IsStatic;
 
-		/// <summary>Deviation from .NET: generic methods are not described, so no described method is one.</summary>
+		/// <summary>Whether this is a generic method, with or without type arguments.</summary>
 		public virtual bool IsGenericMethod => false;
+
+		/// <summary>Whether this is a generic method without type arguments: what a type lists, and what <see cref="MethodInfo.MakeGenericMethod"/> is called on.</summary>
 		public virtual bool IsGenericMethodDefinition => false;
+
+		/// <summary>Deviation from .NET: only tells whether the method itself is without its type arguments; a type without its type arguments has no methods here.</summary>
 		public virtual bool ContainsGenericParameters => false;
+
+		/// <summary>
+		/// The type arguments of an instantiation of a generic method; no types for any other method.
+		/// Deviation from .NET: throws NotSupportedException for a generic method without type arguments
+		/// (see <see cref="MethodBase"/>).
+		/// </summary>
 		public virtual Type[] GetGenericArguments() => Type.EmptyTypes;
 
 		public abstract ParameterInfo[] GetParameters();
@@ -117,6 +135,19 @@ namespace System.Reflection
 
 		/// <summary>Deviation from .NET: the method itself; which method of a base class it overrides is not known.</summary>
 		public virtual MethodInfo GetBaseDefinition() => this;
+
+		/// <summary>The generic method an instantiation was made of.</summary>
+		public virtual MethodInfo GetGenericMethodDefinition() => throw new InvalidOperationException();
+
+		/// <summary>
+		/// The instantiation of this generic method with these type arguments.
+		/// Deviation from .NET: a compiled program only contains the instantiations of generic methods it
+		/// calls somewhere, so only those are found, and the ones the program was published with as
+		/// reflectable (--reflect "App.Util::Convert&lt;System.Int32&gt;"); for any other this throws
+		/// NotSupportedException with the name to publish it with. Whether the type arguments are ones the
+		/// constraints of the method allow is not checked.
+		/// </summary>
+		public virtual MethodInfo MakeGenericMethod(params Type[] typeArguments) => throw new NotSupportedException();
 
 		public static bool operator ==(MethodInfo? left, MethodInfo? right) => left is null ? right is null : ReferenceEquals(left, right) || left.Equals(right);
 		public static bool operator !=(MethodInfo? left, MethodInfo? right) => !(left == right);
@@ -307,10 +338,85 @@ namespace System.Reflection
 
 		public override string Name => NameOf(_index);
 		public override Type? DeclaringType => RuntimeType.FromHandle(MethodNative.DeclaringType(_index));
-		public override Type ReturnType => RuntimeType.FromHandle(MethodNative.ReturnType(_index));
 		public override bool IsStatic => (MethodNative.Flags(_index) & MethodNative.FlagStatic) != 0;
 		public override bool IsPublic => (MethodNative.Flags(_index) & MethodNative.FlagPublic) != 0;
 		public override MethodAttributes Attributes => AttributesOf(_index, base.Attributes);
+
+		public override Type ReturnType
+		{
+			get
+			{
+				void* type = MethodNative.ReturnType(_index);
+				if (type == null) throw OpenType();
+				return RuntimeType.FromHandle(type);
+			}
+		}
+
+		/// <summary>What asking for a type that has a type parameter of a generic method in it throws.</summary>
+		internal static Exception OpenType()
+		{
+			return new NotSupportedException("A type with a type parameter of a generic method in it has no Type object: "
+				+ "the method MakeGenericMethod returns tells the types of its parameters and of what it returns.");
+		}
+
+		public override bool IsGenericMethod => (MethodNative.Flags(_index) & (MethodNative.FlagGenericDefinition | MethodNative.FlagGeneric)) != 0;
+		public override bool IsGenericMethodDefinition => (MethodNative.Flags(_index) & MethodNative.FlagGenericDefinition) != 0;
+		public override bool ContainsGenericParameters => IsGenericMethodDefinition;
+
+		public override Type[] GetGenericArguments()
+		{
+			uint flags = MethodNative.Flags(_index);
+			if ((flags & MethodNative.FlagGenericDefinition) != 0)
+			{
+				throw new NotSupportedException("The type parameters of a generic method have no Type objects: the method MakeGenericMethod returns tells its type arguments.");
+			}
+			if ((flags & MethodNative.FlagGeneric) == 0) return Type.EmptyTypes;
+
+			int row = GenericMethodNative.Row(_index);
+			var arguments = new Type[MethodNative.TypeParameterCount(flags)];
+			for (int i = 0; i != arguments.Length; ++i) arguments[i] = RuntimeType.FromHandle(GenericMethodNative.Argument(row, i));
+			return arguments;
+		}
+
+		public override MethodInfo GetGenericMethodDefinition()
+		{
+			uint flags = MethodNative.Flags(_index);
+			if ((flags & MethodNative.FlagGenericDefinition) != 0) return this;
+			if ((flags & MethodNative.FlagGeneric) == 0) throw new InvalidOperationException();
+			return (MethodInfo)OfIndex(GenericMethodNative.Definition(GenericMethodNative.Row(_index)));
+		}
+
+		public override MethodInfo MakeGenericMethod(params Type[] typeArguments)
+		{
+			if (typeArguments == null) throw new ArgumentNullException("typeArguments");
+			uint flags = MethodNative.Flags(_index);
+			if ((flags & MethodNative.FlagGenericDefinition) == 0)
+			{
+				throw new InvalidOperationException(ToString() + " is not a GenericMethodDefinition. MakeGenericMethod may only be called on a method for which MethodBase.IsGenericMethodDefinition is true.");
+			}
+			int count = MethodNative.TypeParameterCount(flags);
+			if (typeArguments.Length != count)
+			{
+				throw new ArgumentException("The type or method has " + count + " generic parameter(s), but " + typeArguments.Length
+					+ " generic argument(s) were provided. A generic argument must be provided for each generic parameter.");
+			}
+
+			void** handles = stackalloc void*[count];
+			for (int i = 0; i != count; ++i)
+			{
+				Type argument = typeArguments[i];
+				if (argument is null) throw new ArgumentNullException("typeArguments");
+				handles[i] = argument._handle;
+			}
+
+			int made = GenericMethodNative.Find(_index, handles);
+			if (made >= 0) return (MethodInfo)OfIndex(made);
+
+			string name = DeclaringType!.ToString() + "::" + Name + "<";
+			for (int i = 0; i != count; ++i) name += (i != 0 ? "," : "") + typeArguments[i].ToString();
+			throw new NotSupportedException("'" + name + ">' is not part of the compiled program: only the instantiations of a generic method that the program calls exist. "
+				+ "Publishing the program with it as reflectable keeps it (--reflect \"" + name + ">\").");
+		}
 
 		internal static string NameOf(int index)
 		{
@@ -389,6 +495,7 @@ namespace System.Reflection
 
 		public override object? Invoke(object? obj, object?[]? parameters)
 		{
+			if (IsGenericMethodDefinition) throw new InvalidOperationException("Late bound operations cannot be performed on types or methods for which ContainsGenericParameters is true.");
 			if (!IsStatic)
 			{
 				if (obj == null) throw new TargetException();
@@ -430,9 +537,30 @@ namespace System.Reflection
 			for (int i = 0; i != count; ++i)
 			{
 				if (i != 0) text.Append(", ");
-				text.Append(ParameterInfo.TypeText(RuntimeType.FromHandle(MethodNative.ParameterType(index, i))));
+				text.Append(TypeText(MethodNative.ParameterType(index, i)));
 			}
 			return text.Append(')').ToString();
+		}
+
+		/// <summary>A type as signatures show it; "?" for one with a type parameter of a generic method in it, which .NET shows by the name of that parameter.</summary>
+		internal static string TypeText(void* type) => type != null ? ParameterInfo.TypeText(RuntimeType.FromHandle(type)) : "?";
+
+		/// <summary>The type arguments as signatures show them, "[Int32,String]", behind the name of a generic method; "[?]" without type arguments.</summary>
+		private string TypeArgumentText()
+		{
+			uint flags = MethodNative.Flags(_index);
+			if ((flags & (MethodNative.FlagGenericDefinition | MethodNative.FlagGeneric)) == 0) return string.Empty;
+
+			int row = (flags & MethodNative.FlagGeneric) != 0 ? GenericMethodNative.Row(_index) : -1;
+			var text = new System.Text.StringBuilder();
+			text.Append('[');
+			int count = MethodNative.TypeParameterCount(flags);
+			for (int i = 0; i != count; ++i)
+			{
+				if (i != 0) text.Append(',');
+				text.Append(row >= 0 ? RuntimeType.FromHandle(GenericMethodNative.Argument(row, i)).Name : "?");
+			}
+			return text.Append(']').ToString();
 		}
 
 		/// <summary>
@@ -556,8 +684,12 @@ namespace System.Reflection
 		public override bool Equals(object? obj) => ReferenceEquals(this, obj);
 		public override int GetHashCode() => _index;
 
-		/// <summary>Like .NET: "System.String Greet(Int32, System.String)".</summary>
-		public override string ToString() => ParameterInfo.TypeText(ReturnType) + " " + Name + ParameterText(_index);
+		/// <summary>
+		/// Like .NET: "System.String Greet(Int32, System.String)", and "Int32 Pick[Int32](Int32, Int32)" for an
+		/// instantiation of a generic method. Deviation from .NET: a generic method without type arguments
+		/// shows "?" where .NET shows the name of a type parameter.
+		/// </summary>
+		public override string ToString() => TypeText(MethodNative.ReturnType(_index)) + " " + Name + TypeArgumentText() + ParameterText(_index);
 	}
 
 	/// <summary>A constructor of a reflectable type: an entry of the table of described methods (see <see cref="MethodBase"/>).</summary>
@@ -631,7 +763,18 @@ namespace System.Reflection
 			}
 		}
 
-		public override Type ParameterType => RuntimeType.FromHandle(MethodNative.ParameterType(_methodIndex, _position));
+		public override Type ParameterType
+		{
+			get
+			{
+				void* type = MethodNative.ParameterType(_methodIndex, _position);
+				if (type == null) throw RuntimeMethodInfo.OpenType();
+				return RuntimeType.FromHandle(type);
+			}
+		}
+
+		public override string ToString() => RuntimeMethodInfo.TypeText(MethodNative.ParameterType(_methodIndex, _position)) + " " + Name;
+
 		public override int Position => _position;
 		public override MemberInfo Member => _method;
 		public override bool IsOptional => (Flags & MethodNative.ParameterOptional) != 0;

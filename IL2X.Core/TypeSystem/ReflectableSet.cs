@@ -11,6 +11,13 @@ namespace IL2X.Core.TypeSystem;
 internal sealed record ReflectableTypeName(TypeDefinition Definition, IReadOnlyList<ReflectableTypeName> Arguments, IReadOnlyList<int> ArrayRanks);
 
 /// <summary>
+/// An instantiation of a generic method as it is written for the option: the type that declares the method,
+/// the name of the method and its type arguments. It stands for every generic method of that name with that
+/// many type parameters.
+/// </summary>
+internal sealed record ReflectableMethodName(ReflectableTypeName DeclaringType, string Name, IReadOnlyList<ReflectableTypeName> Arguments);
+
+/// <summary>
 /// The assemblies and types a program is published with as reflectable (<see cref="CompilerDescription.Reflectable"/>).
 ///
 /// A compiled program contains what it can reach from its entry point. Code that finds types and members at
@@ -24,7 +31,11 @@ internal sealed record ReflectableTypeName(TypeDefinition Definition, IReadOnlyL
 ///  - a named instantiation of a generic type (List&lt;int&gt;) is part of the program like one the program uses
 ///    itself, with a runtime description, so Type.MakeGenericType finds it;
 ///  - a named array type (Item[]) has a runtime description, so Array.CreateInstance and Type.MakeArrayType
-///    find it.
+///    find it;
+///  - a named instantiation of a generic method (Util::Convert&lt;int&gt;) names its type as well. In a program
+///    that makes instantiations of generic methods at run time (MethodInfo.MakeGenericMethod) it is part of
+///    the program like one the program calls itself, so it is found; any other program is compiled as if
+///    only the type had been named.
 /// Everything else is compiled as without the option.
 ///
 /// In a program that creates objects of types it only knows at run time (Activator.CreateInstance), every
@@ -34,15 +45,16 @@ internal sealed record ReflectableTypeName(TypeDefinition Definition, IReadOnlyL
 /// </summary>
 internal sealed class ReflectableSet
 {
-	public static readonly ReflectableSet Empty = new([], [], []);
+	public static readonly ReflectableSet Empty = new([], [], [], []);
 
 	private readonly HashSet<AssemblyDefinition> assemblySet;
 
-	private ReflectableSet(List<AssemblyDefinition> assemblies, List<TypeDefinition> types, List<ReflectableTypeName> instantiations)
+	private ReflectableSet(List<AssemblyDefinition> assemblies, List<TypeDefinition> types, List<ReflectableTypeName> instantiations, List<ReflectableMethodName> methods)
 	{
 		Assemblies = assemblies;
 		Types = types;
 		Instantiations = instantiations;
+		Methods = methods;
 		assemblySet = [.. assemblies];
 	}
 
@@ -55,7 +67,10 @@ internal sealed class ReflectableSet
 	/// <summary>The instantiations of generic types and the array types that were named, in the order of their names.</summary>
 	public IReadOnlyList<ReflectableTypeName> Instantiations { get; }
 
-	public bool IsEmpty => Assemblies.Count == 0 && Types.Count == 0 && Instantiations.Count == 0;
+	/// <summary>The instantiations of generic methods that were named, in the order of their names.</summary>
+	public IReadOnlyList<ReflectableMethodName> Methods { get; }
+
+	public bool IsEmpty => Assemblies.Count == 0 && Types.Count == 0 && Instantiations.Count == 0 && Methods.Count == 0;
 
 	public bool Contains(AssemblyDefinition assembly) => assemblySet.Contains(assembly);
 
@@ -63,8 +78,9 @@ internal sealed class ReflectableSet
 	/// Finds what the names mean: the simple name of an assembly (one of the program, or a file of that name
 	/// where its assemblies are looked for), the full name of a type of the program ("Namespace.Name",
 	/// nested types as "Outer+Inner"), an instantiation of a generic type with the full names of its type
-	/// arguments ("System.Collections.Generic.List&lt;System.Int32&gt;", see <see cref="TypeNameReader"/>), or an
-	/// array type ("App.Item[]").
+	/// arguments ("System.Collections.Generic.List&lt;System.Int32&gt;", see <see cref="TypeNameReader"/>), an
+	/// array type ("App.Item[]"), or an instantiation of a generic method: its type, "::", its name and its
+	/// type arguments ("App.Util::Convert&lt;System.Int32&gt;").
 	/// A name that is none of these is an error; null is returned after reporting it.
 	/// </summary>
 	/// <param name="loadedByName">Assemblies that are reflectable without being named: see <see cref="LoadedAssemblyNames"/>.</param>
@@ -106,6 +122,7 @@ internal sealed class ReflectableSet
 		// types are looked for when every assembly is there
 		var types = new List<TypeDefinition>();
 		var instantiations = new List<ReflectableTypeName>();
+		var methods = new List<ReflectableMethodName>();
 		var definitions = typeNames.Count == 0 ? null : loader.Assemblies
 			.OrderBy(assembly => assembly.Name.Name, StringComparer.Ordinal)
 			.SelectMany(assembly => assembly.Modules)
@@ -113,6 +130,19 @@ internal sealed class ReflectableSet
 			.ToLookup(type => type.FullName, StringComparer.Ordinal);
 		foreach (string name in typeNames)
 		{
+			if (name.Contains("::", StringComparison.Ordinal))
+			{
+				var method = ReadMethod(name, definitions!, loader.CoreLib, out string problem);
+				if (method == null)
+				{
+					diagnostics.Error($"'{name}' is named as reflectable, but {problem}. An instantiation of a generic method is named with its type, '::', "
+						+ "its name and the full names of its type arguments, like 'App.Util::Convert<System.Int32>'");
+					return null;
+				}
+				methods.Add(method);
+				continue;
+			}
+
 			if (TypeNameReader.IsInstantiation(name))
 			{
 				var reader = new TypeNameReader(name, definitions!, loader.CoreLib);
@@ -154,7 +184,50 @@ internal sealed class ReflectableSet
 			}
 		}
 
-		return new ReflectableSet(assemblies, types, instantiations);
+		return new ReflectableSet(assemblies, types, instantiations, methods);
+	}
+
+	/// <summary>Reads "Type::Method&lt;type arguments&gt;"; null with what is wrong with it, which follows "... but ".</summary>
+	private static ReflectableMethodName? ReadMethod(string text, ILookup<string, TypeDefinition> definitions, AssemblyDefinition coreLib, out string problem)
+	{
+		problem = "";
+		int separator = text.IndexOf("::", StringComparison.Ordinal);
+		string rest = text[(separator + 2)..].Trim();
+		int open = rest.IndexOfAny(['<', '[']);
+		if (open <= 0 || rest[^1] != (rest[open] == '<' ? '>' : ']'))
+		{
+			problem = "the type arguments of the method are expected behind its name";
+			return null;
+		}
+
+		var typeReader = new TypeNameReader(text[..separator].Trim(), definitions, coreLib);
+		var declaringType = typeReader.Read();
+		if (declaringType == null)
+		{
+			problem = typeReader.Problem;
+			return null;
+		}
+		if (declaringType.ArrayRanks.Count != 0)
+		{
+			problem = "an array type declares no methods";
+			return null;
+		}
+
+		var argumentReader = new TypeNameReader(rest[(open + 1)..^1], definitions, coreLib);
+		var arguments = argumentReader.ReadList();
+		if (arguments == null)
+		{
+			problem = argumentReader.Problem;
+			return null;
+		}
+
+		string methodName = rest[..open].Trim();
+		if (!declaringType.Definition.Methods.Any(method => method.Name == methodName && method.GenericParameters.Count == arguments.Count))
+		{
+			problem = $"'{declaringType.Definition.FullName.Replace('/', '+')}' declares no generic method '{methodName}' with {arguments.Count} type parameter(s)";
+			return null;
+		}
+		return new ReflectableMethodName(declaringType, methodName, arguments);
 	}
 }
 
@@ -196,6 +269,27 @@ internal sealed class TypeNameReader(string text, ILookup<string, TypeDefinition
 		if (type == null) return null;
 		if (position != text.Length) return Fail($"'{text[position]}' is not expected at position {position + 1}");
 		return type;
+	}
+
+	/// <summary>Reads types that are separated by commas up to the end of the text: the type arguments of a generic method.</summary>
+	public List<ReflectableTypeName>? ReadList()
+	{
+		var list = new List<ReflectableTypeName>();
+		while (true)
+		{
+			var type = ReadType();
+			if (type == null) return null;
+			list.Add(type);
+
+			SkipSpaces();
+			if (position == text.Length) return list;
+			if (text[position] != ',')
+			{
+				Fail($"'{text[position]}' is not expected at position {position + 1}");
+				return null;
+			}
+			++position;
+		}
 	}
 
 	private ReflectableTypeName? Fail(string problem)

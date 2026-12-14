@@ -243,7 +243,7 @@ public sealed class Compiler
 		var optimizer = new ILOptimizer(description.Optimization);
 		optimizer.Optimize(analyzer.ReachableMethods, new OptimizationContext(types, description.Optimization, analyzer.ConstructedTypes));
 
-		analyzer = new ProgramAnalyzer(types, method => method.Body);
+		analyzer = new ProgramAnalyzer(types, method => method.Body) { KeptGenericMembers = analyzer.GenericMembers };
 		analyzer.Run(roots);
 
 		return new CompiledProgram(input.Name.Name, types, entryPoint, createArguments, analyzer.UsedTypes, analyzer.ReachableMethods,

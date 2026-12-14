@@ -358,6 +358,19 @@ internal sealed class CEmitState
 
 	private bool? findsTypesByName;
 
+	/// <summary>
+	/// The program makes instantiations of generic methods at run time (MethodInfo.MakeGenericMethod), so its
+	/// reflectable types list their generic methods and it has the table of the instantiations of those.
+	/// </summary>
+	public bool MakesGenericMethods => makesGenericMethods ??= Types.GenericMethodLookup is { } lookup && Program.Methods.Contains(lookup);
+
+	private bool? makesGenericMethods;
+
+	/// <summary>Like <see cref="ReadsMethodTable"/>, for the table of the instantiations of generic methods (il2x_genericmethod.h).</summary>
+	public bool ReadsGenericMethodTable => readsGenericMethodTable ??= CallsNativeOf(Types.GenericMethodLookup);
+
+	private bool? readsGenericMethodTable;
+
 	/// <summary>The program asks types it only knows at run time for their attributes, so its reflectable types keep theirs.</summary>
 	public bool ReflectsAttributes => reflectsAttributes ??= Types.MemberAttributesLookup is { } lookup && Program.Methods.Contains(lookup);
 

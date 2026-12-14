@@ -4,6 +4,13 @@ using Mono.Cecil.Cil;
 namespace IL2X.Core.TypeSystem;
 
 /// <summary>
+/// A generic method of a reflectable type as the type lists it: without type arguments. The return type and
+/// the type of a parameter are null when a type parameter of the method is part of them; the details are the
+/// generated method that creates the attributes and default values, which the instantiations share.
+/// </summary>
+public sealed record GenericMemberDefinition(MethodDefinition Definition, ResolvedType? ReturnType, IReadOnlyList<ResolvedType?> ParameterTypes, ResolvedMethod? Details);
+
+/// <summary>
 /// Generates what System.Delegate.Method and DynamicInvoke do with reflection in .NET. A program that asks a
 /// delegate for its method gets, for every method a delegate is made of:
 ///  - 'static object Invoke(object target, object[] arguments)': converts the arguments, calls the method and
@@ -18,11 +25,16 @@ namespace IL2X.Core.TypeSystem;
 /// every method and constructor those types declare (<see cref="GetMemberInvoker"/>): the function calls
 /// the implementation of the type the target has, and the one of a constructor creates the object.
 ///
+/// In a program that also makes instantiations of generic methods at run time (MethodInfo.MakeGenericMethod)
+/// those types list their generic methods (<see cref="DescribeGenericDefinition"/>), which have nothing to
+/// call, and the instantiations of them that are part of the program get the same as any other member
+/// (<see cref="CanDescribeGenericMember"/>).
+///
 /// The attributes of the assemblies a program was published with as reflectable are created the same way
 /// (<see cref="GetAssemblyAttributes"/>).
 ///
-/// Deviations from .NET (also documented with System.Reflection.MethodInfo of IL2X.CoreLib.C): generic
-/// methods, methods with by-ref, pointer or ref struct parameters and, for delegates, methods of generic
+/// Deviations from .NET (also documented with System.Reflection.MethodInfo of IL2X.CoreLib.C): methods with
+/// by-ref, pointer or ref struct parameters and, for delegates, generic methods and methods of generic
 /// types are not described; attributes of the namespaces the compilers use for themselves are left out, as are attributes
 /// with arguments that cannot be written as code.
 /// </summary>
@@ -55,6 +67,7 @@ internal sealed class MethodDescriptionGenerator
 	private readonly Dictionary<ResolvedMethod, MethodDefinition> memberInvokers = [];
 	private readonly Dictionary<ResolvedType, MethodDefinition?> memberAttributes = [];
 	private readonly Dictionary<ResolvedMethod, MethodDefinition?> details = [];
+	private readonly Dictionary<(ResolvedType, MethodDefinition), MethodDefinition?> genericDetails = [];
 	private MethodDefinition? assemblyAttributes;
 	private uint nextRowId = FirstSyntheticRowId;
 
@@ -124,6 +137,95 @@ internal sealed class MethodDescriptionGenerator
 		return true;
 	}
 
+	/// <summary>
+	/// A generic method of a reflectable type as the type lists it in a program that makes instantiations of
+	/// generic methods at run time, or null for one that is not listed: a method without code, or one with a
+	/// by-ref, pointer or ref struct in its signature.
+	/// </summary>
+	public GenericMemberDefinition? DescribeGenericDefinition(ResolvedType declaring, MethodDefinition definition)
+	{
+		if (!definition.HasGenericParameters || definition.GenericParameters.Count > 255 || definition.IsConstructor) return null;
+		if (definition.CallingConvention is not (MethodCallingConvention.Default or MethodCallingConvention.Generic)) return null;
+		if (!definition.HasBody || definition.RVA == 0 || definition.HasPInvokeInfo) return null;
+		if (types.IsMissingType(declaring)) return null;
+
+		var context = new GenericContext(declaring.GenericArguments, []);
+		ResolvedType? returnType = null;
+		if (NamesMethodParameter(definition.ReturnType))
+		{
+			if (WithoutModifiers(definition.ReturnType) is ByReferenceType or PointerType) return null;
+		}
+		else
+		{
+			returnType = types.ResolveType(definition.ReturnType, context);
+			if (returnType.Kind != ResolvedTypeKind.Void && !IsSupported(returnType)) return null;
+		}
+
+		var parameterTypes = new ResolvedType?[definition.Parameters.Count];
+		for (int i = 0; i != parameterTypes.Length; ++i)
+		{
+			var reference = definition.Parameters[i].ParameterType;
+			if (NamesMethodParameter(reference))
+			{
+				if (WithoutModifiers(reference) is ByReferenceType or PointerType) return null;
+				continue;
+			}
+
+			var type = types.ResolveType(reference, context);
+			if (type.Kind == ResolvedTypeKind.Void || !IsSupported(type)) return null;
+			parameterTypes[i] = type;
+		}
+		return new GenericMemberDefinition(definition, returnType, parameterTypes, GetGenericDetails(declaring, definition));
+	}
+
+	/// <summary>Whether a type parameter of a generic method is part of the type.</summary>
+	private static bool NamesMethodParameter(TypeReference type)
+	{
+		switch (type)
+		{
+			case GenericParameter parameter:
+				return parameter.Type == GenericParameterType.Method;
+			case GenericInstanceType instance:
+				foreach (var argument in instance.GenericArguments)
+				{
+					if (NamesMethodParameter(argument)) return true;
+				}
+				return false;
+			case FunctionPointerType:
+				return false;
+			case TypeSpecification specification:
+				return NamesMethodParameter(specification.ElementType);
+			default:
+				return false;
+		}
+	}
+
+	/// <summary>
+	/// Whether an instantiation of a generic method a reflectable type lists is one that can be made at run
+	/// time: its type arguments and the types of its signature are ones values of which can be objects.
+	/// </summary>
+	public bool CanDescribeGenericMember(ResolvedMethod method)
+	{
+		if (method.GenericArguments.Count == 0 || method.HasNativeExports || !method.HasILBody) return false;
+		try
+		{
+			foreach (var argument in method.GenericArguments)
+			{
+				if (argument.Kind == ResolvedTypeKind.Void || !IsSupported(argument)) return false;
+			}
+			if (method.ReturnType.Kind != ResolvedTypeKind.Void && !IsSupported(method.ReturnType)) return false;
+			foreach (var parameter in method.ParameterTypes)
+			{
+				if (parameter.Kind == ResolvedTypeKind.Void || !IsSupported(parameter)) return false;
+			}
+		}
+		catch (CompilationException)
+		{
+			return false;
+		}
+		return true;
+	}
+
 	/// <summary>A value of the type can be an object.</summary>
 	private bool IsSupported(ResolvedType type)
 	{
@@ -139,16 +241,19 @@ internal sealed class MethodDescriptionGenerator
 	}
 
 	/// <summary>The IL2X_PARAMETER flags of a parameter of a described method.</summary>
-	public int ParameterFlags(ResolvedMethod method, int index)
+	public int ParameterFlags(ResolvedMethod method, int index) => ParameterFlags(method.Definition, index, !method.ParameterTypes[index].IsValueType);
+
+	/// <summary>The IL2X_PARAMETER flags of a parameter; nullable annotations are only read for a parameter of a reference type.</summary>
+	public int ParameterFlags(MethodDefinition definition, int index, bool isReference)
 	{
-		var parameter = method.Definition.Parameters[index];
+		var parameter = definition.Parameters[index];
 		int flags = 0;
 		if (parameter.HasConstant) flags |= ParameterHasDefault;
 		if (parameter.IsOptional) flags |= ParameterOptional;
 
-		if (!method.ParameterTypes[index].IsValueType)
+		if (isReference)
 		{
-			int annotation = NullableAnnotation(parameter) ?? NullableContext(method.Definition);
+			int annotation = NullableAnnotation(parameter) ?? NullableContext(definition);
 			if (annotation == 2) flags |= ParameterNullable;
 			else if (annotation == 1) flags |= ParameterNotNull;
 		}
@@ -342,17 +447,38 @@ internal sealed class MethodDescriptionGenerator
 	/// </summary>
 	public ResolvedMethod? GetDetails(ResolvedMethod method)
 	{
+		if (method.GenericArguments.Count != 0) return GetGenericDetails(method.DeclaringType, method.Definition);
 		if (!details.TryGetValue(method, out var describer))
 		{
-			describer = CreateDetails(method);
+			describer = CreateDetails(method.DeclaringType, method.Definition, index => method.ParameterTypes[index]);
 			details.Add(method, describer);
 		}
 		return describer != null ? types.ResolveMethod(describer, GenericContext.Empty) : null;
 	}
 
-	private MethodDefinition? CreateDetails(ResolvedMethod method)
+	/// <summary>
+	/// <see cref="GetDetails"/> of a generic method: one method for the generic method and for all its
+	/// instantiations, which have the same attributes and default values.
+	/// </summary>
+	public ResolvedMethod? GetGenericDetails(ResolvedType declaring, MethodDefinition definition)
 	{
-		var definition = method.Definition;
+		var key = (declaring, definition);
+		if (!genericDetails.TryGetValue(key, out var describer))
+		{
+			// a default value of a type with a type parameter of the method in it can only be null, which is what a parameter without a value has
+			var context = new GenericContext(declaring.GenericArguments, []);
+			describer = CreateDetails(declaring, definition, index =>
+			{
+				var reference = definition.Parameters[index].ParameterType;
+				return NamesMethodParameter(reference) ? null : types.ResolveType(reference, context);
+			});
+			genericDetails.Add(key, describer);
+		}
+		return describer != null ? types.ResolveMethod(describer, GenericContext.Empty) : null;
+	}
+
+	private MethodDefinition? CreateDetails(ResolvedType declaring, MethodDefinition definition, Func<int, ResolvedType?> parameterTypeOf)
+	{
 		var objectType = types.CoreLibModule.TypeSystem.Object;
 		var objectArray = new ArrayType(objectType);
 		int parameterCount = definition.Parameters.Count;
@@ -360,11 +486,16 @@ internal sealed class MethodDescriptionGenerator
 		var rows = new List<CustomAttribute>?[parameterCount + 1];
 		rows[0] = Attributes(definition);
 		for (int i = 0; i != parameterCount; ++i) rows[i + 1] = Attributes(definition.Parameters[i]);
-		bool hasDefaults = definition.Parameters.Any(parameter => parameter.HasConstant && parameter.Constant != null);
+		var defaults = new ResolvedType?[parameterCount];
+		foreach (var parameter in definition.Parameters)
+		{
+			if (parameter.HasConstant && parameter.Constant != null) defaults[parameter.Index] = parameterTypeOf(parameter.Index);
+		}
+		bool hasDefaults = defaults.Any(type => type != null);
 		if (!hasDefaults && rows.All(row => row == null)) return null;
 
 		var describer = SyntheticCode.CreateStaticMethod("Describe_" + definition.Name.TrimStart('.') + "_" + definition.MetadataToken.RID, new ArrayType(objectArray), ref nextRowId);
-		Holder(method.DeclaringType).Methods.Add(describer);
+		Holder(declaring).Methods.Add(describer);
 		var il = describer.Body.GetILProcessor();
 
 		il.Emit(OpCodes.Ldc_I4, parameterCount + 2);
@@ -394,10 +525,9 @@ internal sealed class MethodDescriptionGenerator
 			il.Emit(OpCodes.Newarr, objectType);
 			foreach (var parameter in definition.Parameters)
 			{
-				if (!parameter.HasConstant || parameter.Constant == null) continue;
+				if (defaults[parameter.Index] is not { } parameterType) continue;
 				il.Emit(OpCodes.Dup);
 				il.Emit(OpCodes.Ldc_I4, parameter.Index);
-				var parameterType = method.ParameterTypes[parameter.Index];
 				EmitConstant(il, parameter.Constant, parameterType, parameterType.Kind == ResolvedTypeKind.Enum ? SyntheticCode.Reference(parameterType) : WithoutModifiers(parameter.ParameterType));
 				il.Emit(OpCodes.Stelem_Ref);
 			}

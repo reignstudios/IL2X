@@ -419,6 +419,15 @@ public sealed class ResolvedType
 	public IReadOnlyList<ResolvedMethod> MemberMethods { get; internal set; } = [];
 
 	/// <summary>
+	/// Of a type with members, in a program that also makes instantiations of generic methods at run time
+	/// (MethodInfo.MakeGenericMethod): the generic methods the type declares that it lists, in declaration order.
+	/// </summary>
+	public IReadOnlyList<GenericMemberDefinition> GenericMemberDefinitions { get; internal set; } = [];
+
+	/// <summary>The instantiations of <see cref="GenericMemberDefinitions"/> that are part of the program and described: the ones that can be made at run time.</summary>
+	public IReadOnlyList<ResolvedMethod> GenericMemberMethods { get; internal set; } = [];
+
+	/// <summary>
 	/// Of a type with members, in a program that asks types it only knows at run time for their attributes: the
 	/// generated method 'static object[] Create(int kind, int index)' (see MethodDescriptionGenerator); null
 	/// when neither the type nor its fields and properties have attributes.
