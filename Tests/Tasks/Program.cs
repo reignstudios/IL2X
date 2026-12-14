@@ -259,6 +259,12 @@ internal static class Program
 		Print("StartNew with a result", Task.Factory.StartNew(() => 5 + 5).Result);
 		Print("StartNew with state", Task.Factory.StartNew(state => (int)state! * 2, 21).Result);
 		Print("Task<int>.Factory", Task<int>.Factory.StartNew(() => 77).Result);
+		Print("the scheduler", ReferenceEquals(TaskScheduler.Default, TaskScheduler.Current));
+		Task withScheduler = Task.Factory.StartNew(() => { Interlocked.Increment(ref ran); }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+		withScheduler.Wait();
+		Print("StartNew with the scheduler", ran);
+		Print("StartNew with a result and the scheduler", Task.Factory.StartNew(() => 8 + 8, CancellationToken.None, TaskCreationOptions.None, TaskScheduler.Current).Result);
+		Report("StartNew without a scheduler", () => Task.Factory.StartNew(() => { }, CancellationToken.None, TaskCreationOptions.None, null!));
 
 		bool onPoolThread = false;
 		Task.Run(() => onPoolThread = Thread.CurrentThread.IsThreadPoolThread).Wait();

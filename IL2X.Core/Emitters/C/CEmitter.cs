@@ -13,6 +13,10 @@ public sealed class CEmitter : IEmitter
 	private const string ArraysUnitName = "il2x_arrays";
 	private const string AssembliesUnitName = "il2x_assemblies";
 	private const string MethodsUnitName = "il2x_methods";
+	private const string MembersUnitName = "il2x_members";
+	private const string GenericsUnitName = "il2x_generics";
+	private const string ArrayTypesUnitName = "il2x_arraytypes";
+	private const string TypeNamesUnitName = "il2x_typenames";
 	private const string VoidUnitName = "il2x_void";
 	private const string ResourceUnitPrefix = "il2x_resource_";
 	private const string DataDirectoryName = "data";
@@ -59,6 +63,37 @@ public sealed class CEmitter : IEmitter
 					&& method.IsStatic
 					&& method.DeclaringType.FullName == "System.Threading.Thread")
 					method.NeedsManagedEntryStub = true;
+			}
+
+			foreach (var type in context.Program.UsedTypes)
+			{
+				if (type.TypeInitializerRunner is { } runner && state.UsesResumableAbi(runner))
+					runner.NeedsManagedEntryStub = true;
+				if (type.ReflectionActivator is { } activator && state.UsesResumableAbi(activator))
+					activator.NeedsManagedEntryStub = true;
+				if (type.FieldGetter is { } fieldGetter && state.UsesResumableAbi(fieldGetter))
+					fieldGetter.NeedsManagedEntryStub = true;
+				if (type.FieldSetter is { } fieldSetter && state.UsesResumableAbi(fieldSetter))
+					fieldSetter.NeedsManagedEntryStub = true;
+				if (type.AttributeFactory is { } attributeFactory && state.UsesResumableAbi(attributeFactory))
+					attributeFactory.NeedsManagedEntryStub = true;
+				foreach (var member in type.MemberMethods)
+				{
+					if (member.DescriptionInvoker is { } invoker && state.UsesResumableAbi(invoker))
+						invoker.NeedsManagedEntryStub = true;
+					if (member.DescriptionDetails is { } details && state.UsesResumableAbi(details))
+						details.NeedsManagedEntryStub = true;
+				}
+				foreach (var member in type.GenericMemberMethods)
+				{
+					if (member.DescriptionInvoker is { } invoker && state.UsesResumableAbi(invoker))
+						invoker.NeedsManagedEntryStub = true;
+				}
+				foreach (var described in type.GenericMemberDefinitions)
+				{
+					if (described.Details is { } details && state.UsesResumableAbi(details))
+						details.NeedsManagedEntryStub = true;
+				}
 			}
 		}
 
@@ -247,8 +282,12 @@ public sealed class CEmitter : IEmitter
 			unitsByType.Add(voidType, voidUnit);
 		}
 
+		GenerateGenerics();
+		if (state.FindsArrayTypes) GenerateArrayTypes();
+		if (state.FindsTypesByName) GenerateTypeNames();
 		if (state.UsesAssemblies) GenerateAssemblies();
-		if (state.DescribesMethods) GenerateMethods();
+		if (state.DescribesMethods || state.ReflectsMethods || state.ReadsMethodTable || state.ReadsGenericMethodTable) GenerateMethods();
+		if (state.ReflectsMembers || state.ReadsMemberTable || state.ReflectsEvents) GenerateMembers();
 		units.Add(GenerateMain());
 		if (state.ResumableEmit) units.Add(GenerateResumableMeta());
 
@@ -291,6 +330,10 @@ public sealed class CEmitter : IEmitter
 		var declarations = new StringBuilder();
 		var usedFiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 		int resourceId = 0;
+		var names = state.Names;
+		var unit = new CUnit(AssembliesUnitName);
+		unit.NativeHeaders.Add(CRuntimeFiles.AssemblyHeader);
+		names.Uses = unit.CodeDependencies;
 
 		for (int i = 0; i != assemblies.Count; ++i)
 		{
@@ -344,10 +387,32 @@ public sealed class CEmitter : IEmitter
 				tables.Append("};\n\n");
 			}
 
+			// the types of the assembly, for programs that list them (Assembly.GetTypes)
+			string typeTable = "0";
+			int typeCount = 0;
+			if (state.Program.ListedTypes.TryGetValue(assembly, out var listed))
+			{
+				var described = listed.Where(type => type.RequiresRuntimeType).ToList();
+				typeCount = described.Count;
+				if (typeCount != 0)
+				{
+					typeTable = "il2x_assembly_" + i.ToString(invariant) + "_types";
+					tables.Append("/* ").Append(CTypeEmitter.Comment(assembly.Name.Name)).Append(" */\n");
+					tables.Append("static const il2x_type* const ").Append(typeTable).Append("[] =\n{\n");
+					for (int t = 0; t != typeCount; ++t)
+					{
+						tables.Append("\t&").Append(names.TypeInfo(described[t])).Append(t + 1 != typeCount ? ",\n" : "\n");
+					}
+					tables.Append("};\n\n");
+				}
+			}
+
 			rows.Append("\t{ ").Append(CEmitState.StringLiteral(assembly.Name.Name)).Append(", ").Append(CEmitState.StringLiteral(assembly.Name.FullName)).Append(", ")
 				.Append(CEmitState.StringLiteral(assembly.MainModule.Name)).Append(", ").Append(resources.Count.ToString(invariant))
-				.Append(", ").Append(resourceTable).Append(i + 1 != assemblies.Count ? " },\n" : " }\n");
+				.Append(", ").Append(resourceTable).Append(", ").Append(typeCount.ToString(invariant)).Append(", ").Append(typeTable)
+				.Append(i + 1 != assemblies.Count ? " },\n" : " }\n");
 		}
+		names.Uses = null;
 
 		int entryIndex = 0;
 		var entryAssembly = state.Program.EntryPoint.DeclaringType.Definition?.Module?.Assembly;
@@ -356,8 +421,6 @@ public sealed class CEmitter : IEmitter
 			if (assemblies[i] == entryAssembly) entryIndex = i;
 		}
 
-		var unit = new CUnit(AssembliesUnitName);
-		unit.NativeHeaders.Add(CRuntimeFiles.AssemblyHeader);
 		var output = new StringBuilder();
 		if (declarations.Length != 0) output.Append(declarations).Append('\n');
 		output.Append(tables);
@@ -368,10 +431,21 @@ public sealed class CEmitter : IEmitter
 		units.Add(unit);
 	}
 
+	/// <summary>Of the reflectable types with methods in the table of il2x_method.h: their first row and how many rows they have.</summary>
+	private readonly Dictionary<ResolvedType, (int First, int Count)> memberMethodRows = [];
+
+	/// <summary>The rows of the methods and constructors of the reflectable types in the table of il2x_method.h.</summary>
+	private readonly Dictionary<ResolvedMethod, int> memberMethodRow = [];
+
 	/// <summary>
-	/// The table of il2x_method.h: the methods delegates are made of, with the names and types of their
+	/// The table of il2x_method.h: the methods delegates are made of and the methods and constructors of the reflectable types, with the names and types of their
 	/// parameters and the generated functions that call them and create their attributes (see
-	/// MethodDescriptionGenerator). Only programs that ask a delegate for its method have it.
+	/// MethodDescriptionGenerator). Only programs that ask a delegate for its method or a type for its methods have it.
+	///
+	/// In a program that also makes instantiations of generic methods at run time the reflectable types list
+	/// their generic methods as well. The instantiations of those that are part of the program follow the
+	/// rows of the types, and the table of il2x_genericmethod.h names the generic method and the type
+	/// arguments of each.
 	/// </summary>
 	private void GenerateMethods()
 	{
@@ -379,6 +453,7 @@ public sealed class CEmitter : IEmitter
 		var names = state.Names;
 		var generator = state.Types.MethodDescriptions;
 		bool withNames = !target.StripTypeNames;
+		bool withGenerics = state.ReflectsMethods && state.MakesGenericMethods;
 		var unit = new CUnit(MethodsUnitName);
 		unit.NativeHeaders.Add(CRuntimeFiles.MethodHeader);
 		names.Uses = unit.CodeDependencies;
@@ -386,53 +461,163 @@ public sealed class CEmitter : IEmitter
 		var tables = new StringBuilder();
 		var rows = new StringBuilder();
 		int count = 0;
-		foreach (var method in state.Program.Methods)
-		{
-			if (!method.IsDescribed || method.DescriptionInvoker is not { IsReachable: true } invoker) continue;
-			if (!CEmitState.HasFunction(method) || !CEmitState.HasFunction(invoker)) continue;
+		var genericDefinitionRows = new Dictionary<(ResolvedType, Mono.Cecil.MethodDefinition), int>();
 
+		// the members of the reflectable types first: the rows of a type follow each other, and its row of the member table names them
+		memberMethodRows.Clear();
+		memberMethodRow.Clear();
+		if (state.ReflectsMethods)
+		{
+			foreach (var type in state.Program.ReflectedTypes)
+			{
+				if (!type.RequiresRuntimeType) continue;
+				int first = count;
+				foreach (var method in type.MemberMethods)
+				{
+					if (method.IsMember && method.DescriptionInvoker is { IsReachable: true } invoker && CEmitState.HasFunction(invoker)) AppendRow(method, invoker, true);
+				}
+				if (withGenerics)
+				{
+					foreach (var described in type.GenericMemberDefinitions)
+					{
+						genericDefinitionRows.Add((type, described.Definition), count);
+						AppendDefinitionRow(type, described);
+					}
+				}
+				if (count != first) memberMethodRows.Add(type, (first, count - first));
+			}
+		}
+
+		// the instantiations of generic methods: no type lists them, they are found by their generic method and type arguments
+		var genericRows = new StringBuilder();
+		int genericCount = 0;
+		if (withGenerics)
+		{
+			foreach (var type in state.Program.ReflectedTypes)
+			{
+				if (!type.RequiresRuntimeType) continue;
+				foreach (var method in type.GenericMemberMethods)
+				{
+					if (!method.IsMember || method.DescriptionInvoker is not { IsReachable: true } invoker || !CEmitState.HasFunction(invoker)) continue;
+					if (!genericDefinitionRows.TryGetValue((type, method.Definition), out int definitionRow)) continue;
+					if (method.GenericArguments.Any(argument => !argument.RequiresRuntimeType)) continue;
+
+					string arguments = "il2x_method_" + count.ToString(invariant) + "_arguments";
+					tables.Append("static const il2x_type* const ").Append(arguments).Append("[] = { ")
+						.Append(string.Join(", ", method.GenericArguments.Select(argument => "&" + names.TypeInfo(argument)))).Append(" };\n");
+					if (genericCount != 0) genericRows.Append(",\n");
+					genericRows.Append("\t{ ").Append(definitionRow.ToString(invariant)).Append(", ").Append(count.ToString(invariant)).Append(", ").Append(arguments).Append(" }");
+					++genericCount;
+					AppendRow(method, invoker, true);
+				}
+			}
+		}
+
+		if (state.DescribesMethods)
+		{
+			foreach (var method in state.Program.Methods)
+			{
+				if (!method.IsDescribed || method.IsMember || method.DescriptionInvoker is not { IsReachable: true } invoker) continue;
+				if (!CEmitState.HasFunction(method) || !CEmitState.HasFunction(invoker)) continue;
+				AppendRow(method, invoker, false);
+			}
+		}
+		names.Uses = null;
+
+		void AppendRow(ResolvedMethod method, ResolvedMethod invoker, bool member)
+		{
+			bool generic = method.GenericArguments.Count != 0;
+			var flags = new List<string>();
+			if (method.IsStatic) flags.Add("IL2X_METHOD_STATIC");
+			if (method.Definition.IsPublic) flags.Add("IL2X_METHOD_PUBLIC");
+			if (member)
+			{
+				// the attributes of the metadata in the upper half
+				if (method.IsConstructor) flags.Add("IL2X_METHOD_CONSTRUCTOR");
+				flags.Add("IL2X_METHOD_MEMBER");
+				if (generic)
+				{
+					flags.Add("IL2X_METHOD_GENERIC");
+					flags.Add(TypeParameterCount(method.GenericArguments.Count));
+				}
+				flags.Add(MetadataAttributes(method.Definition));
+			}
+
+			// a delegate of a method of a value type holds the entry that takes the boxed value; a method no delegate is made of has no such entry.
+			// A delegate does not tell that it is made of an instantiation of a generic method.
+			string function;
+			if (generic) function = "0";
+			else if (method.NeedsUnboxingEntry) function = "(il2x_fnptr)" + names.UnboxThunk(method);
+			else if (!member) function = "(il2x_fnptr)" + names.Method(method);
+			else if (method.IsReachable && CEmitState.HasFunction(method) && (method.IsStatic || !method.DeclaringType.IsValueType)) function = "(il2x_fnptr)" + names.Method(method);
+			else function = "0";
+			var details = method.DescriptionDetails is { IsReachable: true } reachable && CEmitState.HasFunction(reachable) ? reachable : null;
+
+			if (member && !generic) memberMethodRow[method] = count;
+			string invokerFn = invoker.NeedsManagedEntryStub ? names.ManagedEntryStub(invoker) : names.Method(invoker);
+			AppendCells(function, method.Definition, method.DeclaringType, method.ReturnType, method.ParameterTypes, flags,
+				index => generator.ParameterFlags(method, index), "(il2x_fnptr)" + invokerFn, DetailsCell(details));
+		}
+
+		// a generic method without type arguments: nothing can call it
+		void AppendDefinitionRow(ResolvedType type, GenericMemberDefinition described)
+		{
+			var definition = described.Definition;
+			var flags = new List<string>();
+			if (definition.IsStatic) flags.Add("IL2X_METHOD_STATIC");
+			if (definition.IsPublic) flags.Add("IL2X_METHOD_PUBLIC");
+			flags.Add("IL2X_METHOD_MEMBER");
+			flags.Add("IL2X_METHOD_GENERIC_DEFINITION");
+			flags.Add(TypeParameterCount(definition.GenericParameters.Count));
+			flags.Add(MetadataAttributes(definition));
+
+			var details = described.Details is { IsReachable: true } reachable && CEmitState.HasFunction(reachable) ? reachable : null;
+			AppendCells("0", definition, type, described.ReturnType, described.ParameterTypes, flags,
+				index => generator.ParameterFlags(definition, index, described.ParameterTypes[index] is { IsValueType: false }), "0", DetailsCell(details));
+		}
+
+		string TypeParameterCount(int typeParameters) => "0x" + (typeParameters << 8).ToString("X4", invariant);
+
+		string MetadataAttributes(Mono.Cecil.MethodDefinition definition) => "0x" + ((uint)definition.Attributes & 0xFFFF).ToString("X4", invariant) + "0000";
+
+		string DetailsCell(ResolvedMethod? details)
+		{
+			return details == null ? "0" : "(il2x_fnptr)" + (details.NeedsManagedEntryStub ? names.ManagedEntryStub(details) : names.Method(details));
+		}
+
+		// a type without a description here is one with a type parameter of a generic method in it
+		void AppendCells(string function, Mono.Cecil.MethodDefinition definition, ResolvedType declaringType, ResolvedType? returnType,
+			IReadOnlyList<ResolvedType?> signature, List<string> flags, Func<int, int> parameterFlagsOf, string invokerCell, string detailsCell)
+		{
 			string prefix = "il2x_method_" + count.ToString(invariant);
-			int parameterCount = method.ParameterTypes.Count;
+			int parameterCount = signature.Count;
 			string parameterTypes = "0", parameterNames = "0", parameterFlags = "0";
 			if (parameterCount != 0)
 			{
 				parameterTypes = prefix + "_types";
 				tables.Append("static const il2x_type* const ").Append(parameterTypes).Append("[] = { ")
-					.Append(string.Join(", ", method.ParameterTypes.Select(type => type.RequiresRuntimeType ? "&" + names.TypeInfo(type) : "0"))).Append(" };\n");
+					.Append(string.Join(", ", signature.Select(type => type is { RequiresRuntimeType: true } ? "&" + names.TypeInfo(type) : "0"))).Append(" };\n");
 				if (withNames)
 				{
 					parameterNames = prefix + "_names";
 					tables.Append("static const char* const ").Append(parameterNames).Append("[] = { ")
-						.Append(string.Join(", ", method.Definition.Parameters.Select(parameter => CEmitState.StringLiteral(parameter.Name)))).Append(" };\n");
+						.Append(string.Join(", ", definition.Parameters.Select(parameter => CEmitState.StringLiteral(parameter.Name)))).Append(" };\n");
 				}
 				parameterFlags = prefix + "_flags";
 				tables.Append("static const il2x_u8 ").Append(parameterFlags).Append("[] = { ")
-					.Append(string.Join(", ", Enumerable.Range(0, parameterCount).Select(index => generator.ParameterFlags(method, index).ToString(invariant)))).Append(" };\n");
+					.Append(string.Join(", ", Enumerable.Range(0, parameterCount).Select(index => parameterFlagsOf(index).ToString(invariant)))).Append(" };\n");
 			}
 
-			var flags = new List<string>();
-			if (method.IsStatic) flags.Add("IL2X_METHOD_STATIC");
-			if (method.Definition.IsPublic) flags.Add("IL2X_METHOD_PUBLIC");
-
-			// a delegate of a method of a value type holds the entry that takes the boxed value
-			string function = method.NeedsUnboxingEntry ? names.UnboxThunk(method) : names.Method(method);
-			var details = method.DescriptionDetails is { IsReachable: true } reachable && CEmitState.HasFunction(reachable) ? reachable : null;
-			var returnType = method.ReturnType;
-
 			if (count != 0) rows.Append(",\n");
-			string invokerFn = invoker.NeedsManagedEntryStub ? names.ManagedEntryStub(invoker) : names.Method(invoker);
-			string detailsFn = details == null ? "0"
-				: "(il2x_fnptr)" + (details.NeedsManagedEntryStub ? names.ManagedEntryStub(details) : names.Method(details));
-			rows.Append("\t{ (il2x_fnptr)").Append(function).Append(", ").Append(withNames ? CEmitState.StringLiteral(method.Name) : "0").Append(", &")
-				.Append(names.TypeInfo(method.DeclaringType)).Append(", ")
-				.Append(returnType.RequiresRuntimeType ? "&" + names.TypeInfo(returnType) : "0").Append(", ")
+			rows.Append("\t{ ").Append(function).Append(", ").Append(withNames ? CEmitState.StringLiteral(definition.Name) : "0").Append(", &")
+				.Append(names.TypeInfo(declaringType)).Append(", ")
+				.Append(returnType is { RequiresRuntimeType: true } ? "&" + names.TypeInfo(returnType) : "0").Append(", ")
 				.Append(flags.Count == 0 ? "0" : string.Join(" | ", flags)).Append(", ").Append(parameterCount.ToString(invariant)).Append(", ")
 				.Append(parameterTypes).Append(", ").Append(parameterNames).Append(", ").Append(parameterFlags)
-				.Append(", (il2x_fnptr)").Append(invokerFn).Append(", ")
-				.Append(detailsFn).Append(" }");
+				.Append(", ").Append(invokerCell).Append(", ")
+				.Append(detailsCell).Append(" }");
 			++count;
 		}
-		names.Uses = null;
 
 		// C has no arrays without elements
 		if (count == 0) rows.Append("\t{ 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 }");
@@ -441,8 +626,244 @@ public sealed class CEmitter : IEmitter
 		if (tables.Length != 0) output.Append(tables).Append('\n');
 		output.Append("const il2x_method il2x_methods[] =\n{\n").Append(rows).Append("\n};\n\n");
 		output.Append("const il2x_u32 il2x_method_count = ").Append(count.ToString(invariant)).Append(";\n");
+
+		if (withGenerics || state.ReadsGenericMethodTable)
+		{
+			unit.NativeHeaders.Add(CRuntimeFiles.GenericMethodHeader);
+			if (genericCount == 0) genericRows.Append("\t{ 0, 0, 0 }");
+			output.Append("\nconst il2x_generic_method il2x_generic_methods[] =\n{\n").Append(genericRows).Append("\n};\n\n");
+			output.Append("const il2x_u32 il2x_generic_method_count = ").Append(genericCount.ToString(invariant)).Append(";\n");
+		}
 		unit.Code = output.ToString();
 		units.Add(unit);
+	}
+
+	/// <summary>
+	/// The table of il2x_member.h: a row for each reflectable type that keeps its members, with the generated
+	/// functions that read and write its fields (see MemberAccessGenerator). Only programs that ask types they
+	/// only know at run time for their members have it. A program that asks such types for their events has
+	/// the table of il2x_memberevent.h as well, with the same rows.
+	/// </summary>
+	private void GenerateMembers()
+	{
+		var invariant = System.Globalization.CultureInfo.InvariantCulture;
+		var names = state.Names;
+		var unit = new CUnit(MembersUnitName);
+		unit.NativeHeaders.Add(CRuntimeFiles.MemberHeader);
+		names.Uses = unit.CodeDependencies;
+
+		var tables = new StringBuilder();
+		var rows = new StringBuilder();
+		var eventTables = new StringBuilder();
+		var eventRows = new StringBuilder();
+		int count = 0;
+		foreach (var type in state.Program.ReflectedTypes)
+		{
+			if (!type.RequiresRuntimeType) continue;
+			if (count != 0) rows.Append(",\n");
+			memberMethodRows.TryGetValue(type, out var methods);
+
+			// the properties the type declares: each names its accessors among the methods
+			int propertyCount = 0;
+			string propertyTable = "0";
+			if (state.ReflectsProperties && methods.Count != 0 && type.Definition is { HasProperties: true } definition)
+			{
+				var properties = new StringBuilder();
+				foreach (var property in definition.Properties)
+				{
+					int getter = property.GetMethod != null && memberMethodRow.TryGetValue(type.GetMethod(property.GetMethod), out int getterRow) ? getterRow : -1;
+					int setter = property.SetMethod != null && memberMethodRow.TryGetValue(type.GetMethod(property.SetMethod), out int setterRow) ? setterRow : -1;
+					if (propertyCount != 0) properties.Append(",\n");
+					properties.Append("\t{ ").Append(target.StripTypeNames ? "0" : CEmitState.StringLiteral(property.Name)).Append(", ")
+						.Append(getter.ToString(invariant)).Append(", ").Append(setter.ToString(invariant)).Append(" }");
+					++propertyCount;
+				}
+				if (propertyCount != 0)
+				{
+					propertyTable = "il2x_members_" + count.ToString(invariant) + "_properties";
+					tables.Append("/* ").Append(CTypeEmitter.Comment(type.FullName)).Append(" */\n");
+					tables.Append("static const il2x_property ").Append(propertyTable).Append("[] =\n{\n").Append(properties).Append("\n};\n\n");
+				}
+			}
+
+			// the events the type declares: each names the methods that add and remove handlers
+			if (state.ReflectsEvents)
+			{
+				int eventCount = 0;
+				string eventTable = "0";
+				if (methods.Count != 0 && type.Definition is { HasEvents: true } withEvents)
+				{
+					var events = new StringBuilder();
+					foreach (var declared in withEvents.Events)
+					{
+						int adder = declared.AddMethod != null && memberMethodRow.TryGetValue(type.GetMethod(declared.AddMethod), out int adderRow) ? adderRow : -1;
+						int remover = declared.RemoveMethod != null && memberMethodRow.TryGetValue(type.GetMethod(declared.RemoveMethod), out int removerRow) ? removerRow : -1;
+						if (eventCount != 0) events.Append(",\n");
+						events.Append("\t{ ").Append(target.StripTypeNames ? "0" : CEmitState.StringLiteral(declared.Name)).Append(", ")
+							.Append(adder.ToString(invariant)).Append(", ").Append(remover.ToString(invariant)).Append(" }");
+						++eventCount;
+					}
+					eventTable = "il2x_members_" + count.ToString(invariant) + "_events";
+					eventTables.Append("/* ").Append(CTypeEmitter.Comment(type.FullName)).Append(" */\n");
+					eventTables.Append("static const il2x_event ").Append(eventTable).Append("[] =\n{\n").Append(events).Append("\n};\n\n");
+				}
+				if (count != 0) eventRows.Append(",\n");
+				eventRows.Append("\t{ ").Append(eventCount.ToString(invariant)).Append(", ").Append(eventTable).Append(" }");
+			}
+
+			rows.Append("\t{ &").Append(names.TypeInfo(type)).Append(", ").Append(GeneratedFunction(type.FieldGetter)).Append(", ")
+				.Append(GeneratedFunction(type.FieldSetter)).Append(", ").Append(methods.First.ToString(invariant)).Append(", ")
+				.Append(methods.Count.ToString(invariant)).Append(", ").Append(propertyCount.ToString(invariant)).Append(", ").Append(propertyTable).Append(", ")
+				.Append(state.ReflectsAttributes ? GeneratedFunction(type.AttributeFactory) : "0").Append(" }");
+			++count;
+		}
+		names.Uses = null;
+
+		// C has no arrays without elements
+		if (count == 0) rows.Append("\t{ 0, 0, 0, 0, 0, 0, 0, 0 }");
+
+		var output = new StringBuilder();
+		output.Append(tables);
+		output.Append("const il2x_members il2x_member_table[] =\n{\n").Append(rows).Append("\n};\n\n");
+		output.Append("const il2x_u32 il2x_member_count = ").Append(count.ToString(System.Globalization.CultureInfo.InvariantCulture)).Append(";\n");
+		if (state.ReflectsEvents)
+		{
+			unit.NativeHeaders.Add(CRuntimeFiles.MemberEventHeader);
+			if (count == 0) eventRows.Append("\t{ 0, 0 }");
+			output.Append('\n').Append(eventTables);
+			output.Append("const il2x_events il2x_member_events[] =\n{\n").Append(eventRows).Append("\n};\n");
+		}
+		unit.Code = output.ToString();
+		units.Add(unit);
+	}
+
+	/// <summary>
+	/// The runtime descriptions of the generic types without type arguments the program names (typeof(List&lt;&gt;))
+	/// and, in a program that asks types what generic type they were made of, the table of il2x_generic.h: a
+	/// row for each instantiation of a generic type that has a runtime description.
+	/// </summary>
+	private void GenerateGenerics()
+	{
+		var names = state.Names;
+		var definitions = state.Program.UsedTypes.Where(type => type.IsGenericDefinition && type.RequiresRuntimeType).ToList();
+		if (definitions.Count == 0 && !state.DescribesGenerics) return;
+
+		var unit = new CUnit(GenericsUnitName);
+		var typeEmitter = new CTypeEmitter(state);
+		var declarations = new StringBuilder();
+		var code = new StringBuilder();
+		names.Uses = unit.CodeDependencies;
+		foreach (var definition in definitions)
+		{
+			declarations.Append("extern const il2x_type ").Append(names.TypeInfo(definition)).Append(";\n");
+			typeEmitter.EmitRuntimeType(definition, code);
+			code.Append('\n');
+			unitsByType.Add(definition, unit);
+		}
+
+		if (state.DescribesGenerics)
+		{
+			unit.NativeHeaders.Add(CRuntimeFiles.GenericHeader);
+			var tables = new StringBuilder();
+			var rows = new StringBuilder();
+			int count = 0;
+			foreach (var type in state.Program.UsedTypes)
+			{
+				if (!type.RequiresRuntimeType || type.Definition == null || type.GenericArguments.Count == 0 || type.IsArray) continue;
+				var definition = state.Types.GetGenericDefinitionType(type.Definition);
+				if (!definition.RequiresRuntimeType) continue;
+
+				string arguments = "il2x_generic_" + count.ToString(System.Globalization.CultureInfo.InvariantCulture) + "_arguments";
+				tables.Append("/* ").Append(CTypeEmitter.Comment(type.FullName)).Append(" */\n");
+				tables.Append("static const il2x_type* const ").Append(arguments).Append("[] = { ")
+					.Append(string.Join(", ", type.GenericArguments.Select(argument => argument.RequiresRuntimeType ? "&" + names.TypeInfo(argument) : "0"))).Append(" };\n");
+				if (count != 0) rows.Append(",\n");
+				rows.Append("\t{ &").Append(names.TypeInfo(type)).Append(", &").Append(names.TypeInfo(definition)).Append(", ").Append(arguments).Append(" }");
+				++count;
+			}
+
+			// C has no arrays without elements
+			if (count == 0) rows.Append("\t{ 0, 0, 0 }");
+			code.Append(tables).Append('\n');
+			code.Append("const il2x_generic il2x_generic_table[] =\n{\n").Append(rows).Append("\n};\n\n");
+			code.Append("const il2x_u32 il2x_generic_count = ").Append(count.ToString(System.Globalization.CultureInfo.InvariantCulture)).Append(";\n");
+		}
+		names.Uses = null;
+
+		unit.Declarations = declarations.ToString();
+		unit.Code = code.ToString();
+		units.Add(unit);
+	}
+
+	/// <summary>
+	/// The table of il2x_arraytype.h, in a program that finds array types by their element type at run time:
+	/// every array type that has a runtime description.
+	/// </summary>
+	private void GenerateArrayTypes()
+	{
+		var names = state.Names;
+		var unit = new CUnit(ArrayTypesUnitName);
+		unit.NativeHeaders.Add(CRuntimeFiles.ArrayTypeHeader);
+		names.Uses = unit.CodeDependencies;
+
+		var rows = new StringBuilder();
+		int count = 0;
+		foreach (var type in state.Program.UsedTypes)
+		{
+			if (!type.IsArray || !type.RequiresRuntimeType) continue;
+			if (count != 0) rows.Append(",\n");
+			rows.Append("\t&").Append(names.TypeInfo(type));
+			++count;
+		}
+		names.Uses = null;
+
+		// C has no arrays without elements
+		if (count == 0) rows.Append("\t0");
+
+		var code = new StringBuilder();
+		code.Append("const il2x_type* const il2x_array_type_table[] =\n{\n").Append(rows).Append("\n};\n\n");
+		code.Append("const il2x_u32 il2x_array_type_count = ").Append(count.ToString(System.Globalization.CultureInfo.InvariantCulture)).Append(";\n");
+		unit.Code = code.ToString();
+		units.Add(unit);
+	}
+
+	/// <summary>
+	/// The table of il2x_typename.h, in a program that finds types by a name of the running program: every
+	/// type that has a runtime description. The table adds no descriptions.
+	/// </summary>
+	private void GenerateTypeNames()
+	{
+		var names = state.Names;
+		var unit = new CUnit(TypeNamesUnitName);
+		unit.NativeHeaders.Add(CRuntimeFiles.TypeNameHeader);
+		names.Uses = unit.CodeDependencies;
+
+		var rows = new StringBuilder();
+		int count = 0;
+		foreach (var type in state.Program.UsedTypes)
+		{
+			if (!type.RequiresRuntimeType || type.IsPointerLike) continue;
+			if (count != 0) rows.Append(",\n");
+			rows.Append("\t&").Append(names.TypeInfo(type));
+			++count;
+		}
+		names.Uses = null;
+
+		// C has no arrays without elements
+		if (count == 0) rows.Append("\t0");
+
+		var code = new StringBuilder();
+		code.Append("const il2x_type* const il2x_named_type_table[] =\n{\n").Append(rows).Append("\n};\n\n");
+		code.Append("const il2x_u32 il2x_named_type_count = ").Append(count.ToString(System.Globalization.CultureInfo.InvariantCulture)).Append(";\n");
+		unit.Code = code.ToString();
+		units.Add(unit);
+	}
+
+	/// <summary>A generated method as an entry of a table of the runtime: the function native code calls, or 0 when the program does not contain it.</summary>
+	private string GeneratedFunction(ResolvedMethod? method)
+	{
+		if (method is not { IsReachable: true } || !CEmitState.HasFunction(method)) return "0";
+		return "(il2x_fnptr)" + (method.NeedsManagedEntryStub ? state.Names.ManagedEntryStub(method) : state.Names.Method(method));
 	}
 
 	/// <summary>Characters that cannot be part of a file name on one of the supported systems.</summary>

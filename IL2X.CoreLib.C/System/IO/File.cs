@@ -8,7 +8,7 @@ namespace System.IO
 	/// Operations on files by path.
 	/// Deviations from .NET: only what the C library of the target can do is available; paths are used as given,
 	/// relative to the current directory of the process. Text is UTF-8 (or ASCII), a byte order mark is skipped
-	/// when reading and never written, and lines written end with Environment.NewLine, which is "\n" here.
+	/// when reading and never written.
 	/// </summary>
 	public static unsafe class File
 	{

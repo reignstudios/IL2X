@@ -7,7 +7,7 @@ namespace System
 	///
 	/// Deviations from .NET: there is only the invariant culture, so format providers are ignored. All standard
 	/// numeric format strings (C, D, E, F, G, N, P, R, X and B) and custom format strings are supported and
-	/// produce the text .NET produces for the invariant culture; System.Decimal does not exist.
+	/// produce the text .NET produces for the invariant culture.
 	/// </summary>
 	internal static class Number
 	{
@@ -683,6 +683,9 @@ namespace System
 
 			/// <summary>Parsing: digits other than zero were left out because there were too many.</summary>
 			internal bool HasNonZeroTail;
+
+			/// <summary>Parsing: how many of the digits that were read, zeros at the end included, are behind the decimal point.</summary>
+			internal int DecimalPlaces;
 		}
 
 		/// <summary>A growing run of characters.</summary>
@@ -1712,6 +1715,7 @@ namespace System
 			while (index < length && text[index] == '\0') ++index;
 			if (index != length) return false;
 
+			number.DecimalPlaces = count - scale;
 			while (count > 0 && digits[count - 1] == '0') --count;
 			digits[count] = '\0';
 
@@ -1720,6 +1724,85 @@ namespace System
 			number.Scale = count == 0 ? 0 : scale;
 			number.IsNegative = negative;
 			number.HasNonZeroTail = tail;
+			return true;
+		}
+
+		// ---- decimal numbers ----
+
+		/// <summary>
+		/// A decimal with a standard or custom numeric format string.
+		/// </summary>
+		/// <param name="digits">The digits of its integer without leading zeros (none for zero), followed by a '\0'.</param>
+		/// <param name="decimals">How many of the digits are behind the decimal point.</param>
+		internal static string FormatDecimal(bool negative, char[] digits, int count, int decimals, string? format)
+		{
+			int precision = -1;
+			char specifier = format == null ? 'G' : ParseFormatSpecifier(format, out precision);
+			if (specifier == 'R' || specifier == 'r') specifier = (char)(specifier - ('R' - 'G'));
+			if (count == 0) negative = false;
+
+			var builder = new CharBuilder(count + decimals + 4);
+			if ((specifier == 'G' || specifier == 'g') && precision == -1)
+			{
+				// every digit, zeros at the end included, and never in scientific notation
+				int whole = count - decimals;
+				if (negative) builder.Append('-');
+				if (whole > 0)
+				{
+					for (int i = 0; i < whole; ++i) builder.Append(digits[i]);
+				}
+				else
+				{
+					builder.Append('0');
+				}
+
+				if (decimals > 0)
+				{
+					builder.Append('.');
+					builder.Append('0', -whole);
+					for (int i = whole > 0 ? whole : 0; i < count; ++i) builder.Append(digits[i]);
+				}
+				return builder.ToString();
+			}
+
+			NumberBuffer number = default;
+			number.Digits = digits;
+			number.Count = count;
+			number.Scale = count == 0 ? 0 : count - decimals;
+			number.IsNegative = negative;
+
+			if (specifier != '\0') FormatStandard(ref builder, ref number, specifier, precision);
+			else FormatCustom(ref builder, ref number, format!);
+			return builder.ToString();
+		}
+
+		/// <summary>
+		/// Reads the digits of a decimal number: the value is 0.digits * 10^pointPosition.
+		/// </summary>
+		/// <param name="decimalPlaces">How many of the digits that were written, zeros at the end included, are behind the decimal point.</param>
+		/// <param name="tail">Digits other than zero were left out behind the ones returned.</param>
+		internal static bool TryParseDecimalDigits(ReadOnlySpan<char> text, NumberStyles styles, out char[] digits, out int count, out int pointPosition, out int decimalPlaces, out bool negative, out bool tail)
+		{
+			CheckStyles(styles, false);
+
+			NumberBuffer number = default;
+			if (!TryParseNumber(text, styles, ref number, 30))
+			{
+				digits = Array.Empty<char>();
+				count = 0;
+				pointPosition = 0;
+				decimalPlaces = 0;
+				negative = false;
+				tail = false;
+				return false;
+			}
+
+			digits = number.Digits;
+			count = number.Count;
+			pointPosition = number.Scale;
+			decimalPlaces = number.DecimalPlaces;
+			negative = number.IsNegative;
+			tail = number.HasNonZeroTail;
 			return true;
 		}
 

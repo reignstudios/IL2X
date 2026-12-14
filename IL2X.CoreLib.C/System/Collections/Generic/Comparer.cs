@@ -38,6 +38,9 @@ namespace System.Collections.Generic
 				return new IntrinsicComparer<T>();
 			}
 
+			// a Nullable<U>: compared as values of U, behind null
+			if (ComparerHelpers.CreateNullableComparer<T>() is { } nullable) return (Comparer<T>)nullable;
+
 			return new ObjectComparer<T>();
 		}
 
@@ -83,6 +86,17 @@ namespace System.Collections.Generic
 			object boxed = x!;
 			if (boxed is IComparable comparableValue) return comparableValue.CompareTo(y);
 			throw new ArgumentException("At least one object must implement IComparable.");
+		}
+	}
+
+	/// <summary>Default comparer of a Nullable&lt;T&gt;: null is less than every value, and values compare like T.</summary>
+	internal sealed class NullableComparer<T> : Comparer<T?> where T : struct
+	{
+		public override int Compare(T? x, T? y)
+		{
+			if (!x.HasValue) return y.HasValue ? -1 : 0;
+			if (!y.HasValue) return 1;
+			return ComparerHelpers.DefaultCompare(x.GetValueOrDefault(), y.GetValueOrDefault());
 		}
 	}
 

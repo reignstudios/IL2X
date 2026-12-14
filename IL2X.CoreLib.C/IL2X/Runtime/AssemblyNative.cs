@@ -27,6 +27,16 @@ namespace IL2X.Runtime
 		[NativeExtern(NativeTarget.C, "il2x_assembly_module_name", Header = "il2x_assembly.h")]
 		internal static extern byte* ModuleName(int assembly);
 
+		// The types of an assembly. They are only in the tables of the assemblies whose types the program
+		// lists (see Assembly.GetTypes); every other assembly has none.
+
+		[NativeExtern(NativeTarget.C, "il2x_assembly_type_count", Header = "il2x_assembly.h")]
+		internal static extern int TypeCount(int assembly);
+
+		/// <summary>The runtime description (il2x_type) of a type of the assembly.</summary>
+		[NativeExtern(NativeTarget.C, "il2x_assembly_type", Header = "il2x_assembly.h")]
+		internal static extern void* TypeAt(int assembly, int index);
+
 		// The functions below are the ones that make the compiler keep the manifest resources (see
 		// ResourceFunctionPrefix of the C emitter): a program that calls none of them carries no resources.
 

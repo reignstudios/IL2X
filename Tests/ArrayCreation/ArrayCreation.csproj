@@ -1,0 +1,8 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- array types that are only created by reflection -->
+  <PropertyGroup>
+    <IL2XReflect>Model.Named[];Model.Named[,];Model.Named[][];System.Collections.Generic.List&lt;Model.Named&gt;[];System.Double[,];System.String[,]</IL2XReflect>
+  </PropertyGroup>
+
+</Project>

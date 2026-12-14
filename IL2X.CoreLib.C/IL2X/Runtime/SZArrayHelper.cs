@@ -9,8 +9,11 @@ namespace IL2X.Runtime
 	/// with the methods of this class: the compiler puts them into the interface tables of T[] (the name of
 	/// the class is relied on by the compiler). No instance of the class ever exists; 'this' is always an array.
 	///
-	/// Deviations from .NET: an array only implements the interfaces of its own element type (a string[] is an
-	/// IList&lt;string&gt; but no IEnumerable&lt;object&gt;).
+	/// Arrays of references are covariant: a string[] is also an IEnumerable&lt;object&gt; and a collection of every
+	/// other type a string is. The compiler puts the methods of the class of that element type into the tables
+	/// of the array then, so 'this' can be an array of a type derived from T.
+	/// Deviation from .NET: storing an element of the wrong type through such an interface is not detected
+	/// (no ArrayTypeMismatchException).
 	/// </summary>
 	internal sealed class SZArrayHelper<T> : IList<T>, IReadOnlyList<T>, IList
 	{
@@ -18,8 +21,8 @@ namespace IL2X.Runtime
 		{
 		}
 
-		/// <summary>What 'this' really is. The cast is checked, and always succeeds.</summary>
-		private T[] Array => (T[])(object)this;
+		/// <summary>What 'this' really is: a T[], or an array of a type derived from T, which is read like one.</summary>
+		private T[] Array => System.Runtime.CompilerServices.Unsafe.As<T[]>(this);
 
 		public int Count => Array.Length;
 
@@ -49,10 +52,17 @@ namespace IL2X.Runtime
 			}
 		}
 
+		/// <summary>Like Array.GetValue and SetValue with one index: null stores the default value of T.</summary>
 		object? IList.this[int index]
 		{
-			get => this[index];
-			set => this[index] = (T)value!;
+			get => Array[index];
+			set
+			{
+				T[] array = Array;
+				if (value == null) array[index] = default!;
+				else if (value is T item) array[index] = item;
+				else throw new InvalidCastException("Object cannot be stored in an array of that type.");
+			}
 		}
 
 		public bool Contains(T item) => System.Array.IndexOf(Array, item) >= 0;

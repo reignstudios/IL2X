@@ -1473,6 +1473,21 @@ internal static unsafe class Program
 		Console.WriteLine((int)Architecture.X86 + " " + (int)Architecture.X64 + " " + (int)Architecture.Arm + " " + (int)Architecture.Arm64 + " " + (int)Architecture.Wasm + " " + (int)Architecture.S390x + " " + (int)Architecture.LoongArch64 + " " + (int)Architecture.Armv6 + " " + (int)Architecture.Ppc64le + " " + (int)Architecture.RiscV64);
 
 		Console.WriteLine((RuntimeInformation.OSDescription.Length > 0) + " " + (RuntimeInformation.FrameworkDescription.Length > 0) + " " + (RuntimeInformation.RuntimeIdentifier.Length > 0));
+		Console.WriteLine((Environment.Is64BitProcess == (sizeof(void*) == 8)) + " " + (Environment.Is64BitOperatingSystem || !Environment.Is64BitProcess));
+
+		// environment variables: which ones there are depends on the machine, so only what holds everywhere is printed
+		Console.WriteLine((Environment.GetEnvironmentVariable("IL2X_NO_SUCH_VARIABLE") == null) + " " + Thrown(() => Environment.GetEnvironmentVariable(null!)));
+		string? path = Environment.GetEnvironmentVariable("PATH");
+		Console.WriteLine(!RuntimeInformation.IsOSPlatform(OSPlatform.Windows) || (path != null && path.Length > 0 && path == Environment.GetEnvironmentVariable("Path")));
+
+		// OperatingSystem agrees with RuntimeInformation; the version depends on the machine
+		Console.WriteLine((OperatingSystem.IsWindows() == RuntimeInformation.IsOSPlatform(OSPlatform.Windows)) + " " + (OperatingSystem.IsLinux() == RuntimeInformation.IsOSPlatform(OSPlatform.Linux)) + " " + (OperatingSystem.IsMacOS() == RuntimeInformation.IsOSPlatform(OSPlatform.OSX)) + " " + (OperatingSystem.IsOSPlatform("windows") == OperatingSystem.IsWindows()) + " " + OperatingSystem.IsOSPlatform("IL2X-NO-SUCH-SYSTEM"));
+		OperatingSystem system = Environment.OSVersion;
+		Console.WriteLine((system.Platform == PlatformID.Win32NT) == OperatingSystem.IsWindows());
+		Console.WriteLine(system.ToString() == system.VersionString && system.VersionString.EndsWith(system.Version.ToString()));
+		Console.WriteLine(!OperatingSystem.IsWindows() || (system.Version.Major >= 6 && OperatingSystem.IsWindowsVersionAtLeast(6) && !OperatingSystem.IsWindowsVersionAtLeast(1000)));
+		Console.WriteLine(new OperatingSystem(PlatformID.Unix, new Version(6, 8, 0, 45)) + " | " + new OperatingSystem(PlatformID.Win32NT, new Version(10, 0, 19045, 0)));
+		Console.WriteLine(Environment.Version.Major > 0);
 	}
 
 	// ---- Random ----

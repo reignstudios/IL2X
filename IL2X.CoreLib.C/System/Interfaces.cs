@@ -16,8 +16,8 @@ namespace System
 	}
 
 	/// <summary>
-	/// Order between objects of any type; the argument is boxed when it is a value.
-	/// Deviation from .NET: the primitive types and string only implement the generic interface.
+	/// Order between objects of any type; the argument is boxed when it is a value. As in .NET, the primitive
+	/// types, string and the tuples implement it next to the generic interface.
 	/// </summary>
 	public interface IComparable
 	{

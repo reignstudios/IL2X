@@ -1,0 +1,122 @@
+-- converters --
+String: System.ComponentModel.StringConverter, from string True, to string True, to int False
+Boolean: System.ComponentModel.BooleanConverter, from string True, to string True, to int False
+Char: System.ComponentModel.CharConverter, from string True, to string True, to int False
+Byte: System.ComponentModel.ByteConverter, from string True, to string True, to int True
+SByte: System.ComponentModel.SByteConverter, from string True, to string True, to int True
+Int16: System.ComponentModel.Int16Converter, from string True, to string True, to int True
+UInt16: System.ComponentModel.UInt16Converter, from string True, to string True, to int True
+Int32: System.ComponentModel.Int32Converter, from string True, to string True, to int True
+UInt32: System.ComponentModel.UInt32Converter, from string True, to string True, to int True
+Int64: System.ComponentModel.Int64Converter, from string True, to string True, to int True
+UInt64: System.ComponentModel.UInt64Converter, from string True, to string True, to int True
+Single: System.ComponentModel.SingleConverter, from string True, to string True, to int True
+Double: System.ComponentModel.DoubleConverter, from string True, to string True, to int True
+Decimal: System.ComponentModel.DecimalConverter, from string True, to string True, to int True
+Guid: System.ComponentModel.GuidConverter, from string True, to string True, to int False
+DateTime: System.ComponentModel.DateTimeConverter, from string True, to string True, to int False
+DateTimeOffset: System.ComponentModel.DateTimeOffsetConverter, from string True, to string True, to int False
+TimeSpan: System.ComponentModel.TimeSpanConverter, from string True, to string True, to int False
+Version: System.ComponentModel.VersionConverter, from string True, to string True, to int False
+Uri: System.UriTypeConverter, from string True, to string True, to int False
+Object: System.ComponentModel.TypeConverter, from string False, to string True, to int False
+Array: System.ComponentModel.ArrayConverter, from string False, to string True, to int False
+Enum: System.ComponentModel.EnumConverter, from string True, to string True, to int False
+Shade: System.ComponentModel.EnumConverter, from string True, to string True, to int False
+Access: System.ComponentModel.EnumConverter, from string True, to string True, to int False
+Int32?: System.ComponentModel.NullableConverter, from string True, to string True, to int True
+Shade?: System.ComponentModel.NullableConverter, from string True, to string True, to int False
+Int32[]: System.ComponentModel.ArrayConverter, from string False, to string True, to int False
+String[,]: System.ComponentModel.ArrayConverter, from string False, to string True, to int False
+List`1: System.ComponentModel.CollectionConverter, from string False, to string True, to int False
+Dictionary`2: System.ComponentModel.CollectionConverter, from string False, to string True, to int False
+HashSet`1: System.ComponentModel.TypeConverter, from string False, to string True, to int False
+ICollection: System.ComponentModel.CollectionConverter, from string False, to string True, to int False
+IList: System.ComponentModel.CollectionConverter, from string False, to string True, to int False
+IEnumerable`1: System.ComponentModel.ReferenceConverter, from string False, to string True, to int False
+IDisposable: System.ComponentModel.ReferenceConverter, from string False, to string True, to int False
+Item: System.ComponentModel.TypeConverter, from string False, to string True, to int False
+Pair: System.ComponentModel.TypeConverter, from string False, to string True, to int False
+Exception: System.ComponentModel.TypeConverter, from string False, to string True, to int False
+Type: System.ComponentModel.TypeConverter, from string False, to string True, to int False
+the same converter again: True
+of an object: DoubleConverter, StringConverter, EnumConverter, TypeConverter
+no type: ArgumentNullException: Value cannot be null. (Parameter 'type')
+-- numbers --
+Int32 42, Int32 -7, Int32 31, Int32 255, Int32 16, Int32 12
+1234567, -5, Int64 42, Char A, Double 3, to long True, to decimal False, from int False
+ArgumentException: 12x is not a valid value for Int32. (Parameter 'value') [FormatException]
+ArgumentException:  is not a valid value for Int32. (Parameter 'value') [IndexOutOfRangeException]
+ArgumentException: 99999999999 is not a valid value for Int32. (Parameter 'value') [OverflowException]
+NotSupportedException: Int32Converter cannot convert from System.Double.
+NotSupportedException: 'Int32Converter' is unable to convert 'System.Int32' to 'System.Decimal'.
+ArgumentNullException: Value cannot be null. (Parameter 'destinationType')
+valid: True False False False
+Byte 255, SByte -128, Int16 32767, UInt16 65535, UInt32 4294967295, Int64 -9000000000, UInt64 18446744073709551615
+ArgumentException: 300 is not a valid value for Byte. (Parameter 'value') [OverflowException]
+ArgumentException: -1 is not a valid value for UInt32. (Parameter 'value') [OverflowException]
+Double -225, Single 1.5, Decimal 12.50, 0.1, -1234.5, 2.5, 12.50
+ArgumentException: 0x10 is not a valid value for Double. (Parameter 'value') [FormatException]
+ArgumentException: ten is not a valid value for Decimal. (Parameter 'value') [FormatException]
+-- text --
+[ kept ] [] [as it is] []
+NotSupportedException: StringConverter cannot convert from System.Int32.
+Boolean True, Boolean False, True, valid: True False
+FormatException:  yes  is not a valid value for Boolean. [FormatException]
+Char x, Char y, Char  , 0, [z] []
+FormatException: xy is not a valid value for Char.
+0123456789abcdef0123456789abcdef, 01234567-89ab-cdef-0123-456789abcdef, valid: True False
+FormatException
+1 2 3 4, 1.2.3.4, Version 1.2.3.4, Version 1.2.3.4, from version True, to version True, valid: True False True False
+FormatException: 1.x is not a valid value for Version. [FormatException]
+NotSupportedException: VersionConverter cannot convert from System.Int32.
+example.com True, http://example.com/some path?q=1, False folder/file.txt, null, http://example.com/some path?q=1, folder/file.txt, from uri True, to uri True, valid: True True False
+NotSupportedException: UriTypeConverter cannot convert from System.Int32.
+NotSupportedException: 'UriTypeConverter' is unable to convert 'System.Uri' to 'System.Int32'.
+NotSupportedException: 'UriTypeConverter' is unable to convert 'System.String' to 'System.String'.
+-- dates and times --
+2024-05-06 07:08:09 Unspecified, 05/06/2024 07:08:09, 2024-05-06, [] True, valid: True False
+FormatException: nope is not a valid value for DateTime. [FormatException]
+NotSupportedException: 'DateTimeConverter' is unable to convert 'System.DateTime' to 'System.Int64'.
+2024-05-06 05:08:09 120, 05/06/2024 07:08:09 +02:00, 2024-05-06 -05:00, [] True
+FormatException: nope is not a valid value for DateTimeOffset. [FormatException]
+93784, 1.02:03:04, 00:00:01.5000000, TimeSpan 5.00:00:00, valid: True False
+FormatException: abc is not a valid value for TimeSpan. [FormatException]
+-- enums --
+Shade Dark, Shade Light, Shade Medium, Shade 9, Medium, Dark, valid: True False True False
+FormatException: Bright is not a valid value for Shade. [ArgumentException]
+FormatException:  is not a valid value for Shade. [ArgumentException]
+ArgumentException: The value '42' is not a valid value for the enum 'Shade'.
+NotSupportedException: EnumConverter cannot convert from System.Int32.
+NotSupportedException: 'EnumConverter' is unable to convert 'Model.Shade' to 'System.Int32'.
+Access Read, Write, Access Read, Execute, Access Read, Write, Execute, Access None, Read, Execute, 64, None
+FormatException: Read, Delete is not a valid value for Access. [ArgumentException]
+Large Low, Top, Top
+-- nullable --
+Int32? over Int32 with Int32Converter, from int True, to int True, to long True, to Guid False
+Int32 42, null, Int32 7, null, [] [5], Int32 5, Int64 5, valid: True True False
+ArgumentException: x is not a valid value for Int32. (Parameter 'value') [FormatException]
+NotSupportedException: 'NullableConverter' is unable to convert '(null)' to 'System.Int32'.
+ArgumentException: The specified type is not a nullable type. (Parameter 'type')
+Shade Medium, null, [Light] []
+Point (3 4), null, 5,6
+-- arrays and collections --
+Int32[] Array, String[,] Array, Item[] Array, (Collection), [], text
+(Collection), (Collection), (Collection), 12
+NotSupportedException: CollectionConverter cannot convert from System.String.
+NotSupportedException: 'ArrayConverter' is unable to convert 'System.Int32[]' to 'System.Int32'.
+[(none)] [], null, null
+-- no converter of their own --
+item first, item second, item third, [], 1|2, 12.5, valid: False False
+NotSupportedException: TypeConverter cannot convert from System.String.
+NotSupportedException: TypeConverter cannot convert from (null).
+NotSupportedException: 'TypeConverter' is unable to convert 'Model.Item' to 'System.Int32'.
+NotSupportedException: 'TypeConverter' is unable to convert '(null)' to 'Model.Item'.
+ArgumentNullException: Value cannot be null. (Parameter 'destinationType')
+-- named with an attribute --
+Model.PointConverter: Point (1 2), 3,4, from string True, valid: True False False, the same again: True
+FormatException: A point is two numbers: '1;2'
+NotSupportedException: PointConverter cannot convert from System.Int32.
+TaggedConverter: Tagged:one, TaggedConverter: Special:two, different converters: True
+by name: PointConverter, by a name that is not there: TypeConverter, not a converter: TypeConverter
+Model.PointConverter, TypeConverters, Some.Name, [], True False

@@ -1,0 +1,18 @@
+Environment.NewLine: \r\n (2)
+the one of Windows: True, on Windows: True
+StringBuilder.AppendLine: one\r\n\r\ntwo (10)
+StringWriter.NewLine: \r\n
+StringWriter: a\r\n\r\n12\r\nb\n
+StringWriter, NewLine set: a\r\n\r\n12\r\nb\nc|d\r\n
+StreamWriter: 15 bytes, first\r\nsecond\r\n
+Join and Split: 3
+StringReader lines: 4
+ObjectDisposedException: Cannot access a disposed object.\r\nObject name: 'Thing'.
+Console.Out.NewLine: \r\n
+line of Console.Out
+
+written with its own end
+carriage return and line feed
+line feed
+
+end

@@ -1,0 +1,49 @@
+-- types
+Document: Local, Note("a document", Order = 1)
+Document, inherited too: Local, Note("a document", Order = 1)
+Report: Kind(Document, Value = text (String))
+Report, inherited too: Kind(Document, Value = text (String)), Note("a document", Order = 1)
+Summary: Note("a report again")
+Summary, inherited too: Kind(Document, Value = text (String)), Note("a report again")
+Pair: Note("a pair")
+Pair, inherited too: Note("a pair")
+Options: Flags
+Options, inherited too: Flags
+Plain: none
+Plain, inherited too: none
+Unmarked: none
+Unmarked, inherited too: none
+String: none
+String, inherited too: none
+Int32[]: none
+Int32[], inherited too: none
+-- members
+Title: Note("the title", Weight = 0.5)
+Plain: none
+Count: Kind(String, a+b, Options = First, Second, Value = 5 (Int32))
+Pages: Note("the pages", Order = 3)
+Unmarked: none
+Number: Note("the number"), SpecialKind(Int32)
+Pages through Report: Note("the pages", Order = 3)
+Print: Note("prints")
+  target: Note("where")
+  copies: none
+.ctor: SpecialKind(Int32)
+get_Pages: none
+Pair.X: Note("x")
+Pair.Y: none
+Options.First: Note("the first")
+Options.Second: none
+Unmarked.Value: none
+-- questions
+of a type: Note("a document", Order = 1) | none | Note("a document", Order = 1)
+of a base type of the attribute: SpecialKind(Int32) | Local, Note("a document", Order = 1)
+is defined: True False True True False False False
+flags: True False
+nearest: Note("a report again") | Kind(Document, Value = text (String))
+generic: Note("a document", Order = 1) | Note("the title", Weight = 0.5) | none | Note("the pages", Order = 3)
+by type: Note("the title", Weight = 0.5) | Note("the pages", Order = 3) | True False
+Attribute: Kind(Document, Value = text (String)) | Note("the title", Weight = 0.5) | none | True | Note("where")
+provider: Note("the pages", Order = 3) | True
+new objects: True
+type id: True

@@ -17,10 +17,10 @@ namespace System.Collections.Generic
 	/// same as in .NET, also after removals, and does not depend on hash codes. The sizes are the same primes.
 	/// As in .NET, Remove, Clear and assigning the value of an existing key do not invalidate enumerators.
 	///
-	/// Deviation from .NET: the non generic IDictionary is not implemented, and there is no serialization.
+	/// Deviation from .NET: there is no serialization.
 	/// With the default comparer, keys are compared and hashed without interface calls (see ComparerHelpers).
 	/// </summary>
-	public class Dictionary<TKey, TValue> : IDictionary<TKey, TValue>, IReadOnlyDictionary<TKey, TValue>, ICollection where TKey : notnull
+	public class Dictionary<TKey, TValue> : IDictionary<TKey, TValue>, IReadOnlyDictionary<TKey, TValue>, IDictionary where TKey : notnull
 	{
 		// Entry.next of a free entry is this minus the index of the next free entry (so it is always below -1).
 		private const int StartOfFreeList = -3;
@@ -529,8 +529,81 @@ namespace System.Collections.Generic
 				return;
 			}
 
-			// Deviation from .NET: arrays of DictionaryEntry and of object are not accepted
-			throw new ArgumentException("Target array type is not compatible with the type of items in the collection.");
+			if ((uint)index > (uint)array.Length) throw new ArgumentOutOfRangeException("index");
+			if (array.Length - index < Count) throw new ArgumentException("Destination array is not long enough to copy all the items in the collection. Check array index and length.");
+
+			int count = _count;
+			Entry[]? entries = _entries;
+			if (array is DictionaryEntry[] dictionaryEntries)
+			{
+				for (int i = 0; i < count; ++i)
+				{
+					if (entries![i].next >= -1) dictionaryEntries[index++] = new DictionaryEntry(entries[i].key, entries[i].value);
+				}
+			}
+			else if (array is object[] objects)
+			{
+				for (int i = 0; i < count; ++i)
+				{
+					if (entries![i].next >= -1) objects[index++] = new KeyValuePair<TKey, TValue>(entries[i].key, entries[i].value);
+				}
+			}
+			else throw new ArgumentException("Target array type is not compatible with the type of items in the collection.");
+		}
+
+		// ---- the non generic dictionary: keys and values are objects ----
+
+		bool IDictionary.IsFixedSize => false;
+
+		bool IDictionary.IsReadOnly => false;
+
+		ICollection IDictionary.Keys => Keys;
+
+		ICollection IDictionary.Values => Values;
+
+		object? IDictionary.this[object key]
+		{
+			get
+			{
+				if (key == null) throw new ArgumentNullException("key");
+				if (key is TKey typedKey)
+				{
+					int index = FindEntry(typedKey);
+					if (index >= 0) return _entries![index].value;
+				}
+				return null;
+			}
+			set => this[KeyOf(key)] = ValueOf(value);
+		}
+
+		void IDictionary.Add(object key, object? value) => Add(KeyOf(key), ValueOf(value));
+
+		bool IDictionary.Contains(object key)
+		{
+			if (key == null) throw new ArgumentNullException("key");
+			return key is TKey typedKey && ContainsKey(typedKey);
+		}
+
+		void IDictionary.Remove(object key)
+		{
+			if (key == null) throw new ArgumentNullException("key");
+			if (key is TKey typedKey) Remove(typedKey);
+		}
+
+		IDictionaryEnumerator IDictionary.GetEnumerator() => new Enumerator(this, true);
+
+		private static TKey KeyOf(object key)
+		{
+			if (key == null) throw new ArgumentNullException("key");
+			if (key is TKey typedKey) return typedKey;
+			throw new ArgumentException("The value \"" + key.ToString() + "\" is not of type \"" + typeof(TKey).ToString() + "\" and cannot be used in this generic collection.", "key");
+		}
+
+		private static TValue ValueOf(object? value)
+		{
+			if (value is TValue typedValue) return typedValue;
+			if (value == null && default(TValue) == null) return default!;
+			throw new ArgumentException("The value \"" + value?.ToString() + "\" is not of type \"" + typeof(TValue).ToString() + "\" and cannot be used in this generic collection.", "value");
 		}
 
 		// ---- enumeration ----
@@ -541,20 +614,27 @@ namespace System.Collections.Generic
 
 		IEnumerator IEnumerable.GetEnumerator() => new Enumerator(this);
 
-		/// <summary>Deviation from .NET: the non generic IDictionaryEnumerator is not implemented.</summary>
-		public struct Enumerator : IEnumerator<KeyValuePair<TKey, TValue>>
+		public struct Enumerator : IEnumerator<KeyValuePair<TKey, TValue>>, IDictionaryEnumerator
 		{
 			private readonly Dictionary<TKey, TValue> _dictionary;
 			private readonly int _version;
 			private int _index;
 			private KeyValuePair<TKey, TValue> _current;
 
-			internal Enumerator(Dictionary<TKey, TValue> dictionary)
+			// whether the non generic Current is a DictionaryEntry (the enumerator of IDictionary) or a KeyValuePair
+			private readonly bool _entries;
+
+			internal Enumerator(Dictionary<TKey, TValue> dictionary) : this(dictionary, false)
+			{
+			}
+
+			internal Enumerator(Dictionary<TKey, TValue> dictionary, bool entries)
 			{
 				_dictionary = dictionary;
 				_version = dictionary._version;
 				_index = 0;
 				_current = default;
+				_entries = entries;
 			}
 
 			public bool MoveNext()
@@ -588,6 +668,7 @@ namespace System.Collections.Generic
 				get
 				{
 					if (_index == 0 || _index == _dictionary._count + 1) throw new InvalidOperationException("Enumeration has either not started or has already finished.");
+					if (_entries) return new DictionaryEntry(_current.Key, _current.Value);
 					return _current;
 				}
 			}
@@ -597,6 +678,33 @@ namespace System.Collections.Generic
 				if (_version != _dictionary._version) throw VersionChanged();
 				_index = 0;
 				_current = default;
+			}
+
+			DictionaryEntry IDictionaryEnumerator.Entry
+			{
+				get
+				{
+					if (_index == 0 || _index == _dictionary._count + 1) throw new InvalidOperationException("Enumeration has either not started or has already finished.");
+					return new DictionaryEntry(_current.Key, _current.Value);
+				}
+			}
+
+			object IDictionaryEnumerator.Key
+			{
+				get
+				{
+					if (_index == 0 || _index == _dictionary._count + 1) throw new InvalidOperationException("Enumeration has either not started or has already finished.");
+					return _current.Key;
+				}
+			}
+
+			object? IDictionaryEnumerator.Value
+			{
+				get
+				{
+					if (_index == 0 || _index == _dictionary._count + 1) throw new InvalidOperationException("Enumeration has either not started or has already finished.");
+					return _current.Value;
+				}
 			}
 		}
 

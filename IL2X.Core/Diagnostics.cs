@@ -7,8 +7,12 @@ public enum DiagnosticSeverity
 	Error
 }
 
-/// <summary>A message produced while compiling, optionally tied to the member it was found in.</summary>
-public sealed record Diagnostic(DiagnosticSeverity Severity, string Message, string? Location = null)
+/// <summary>
+/// A message produced while compiling, optionally tied to the member it was found in. A summary is a warning
+/// about the program as a whole, of which there is at most a handful: it is shown like an error or an info,
+/// whether or not the warnings about single places are.
+/// </summary>
+public sealed record Diagnostic(DiagnosticSeverity Severity, string Message, string? Location = null, bool Summary = false)
 {
 	public override string ToString()
 	{
@@ -41,6 +45,9 @@ public sealed class DiagnosticBag
 	public void Error(string message, string? location = null) => Add(new Diagnostic(DiagnosticSeverity.Error, message, location));
 	public void Warning(string message, string? location = null) => Add(new Diagnostic(DiagnosticSeverity.Warning, message, location));
 	public void Info(string message, string? location = null) => Add(new Diagnostic(DiagnosticSeverity.Info, message, location));
+
+	/// <summary>A warning about the program as a whole, see <see cref="Diagnostic"/>.</summary>
+	public void SummaryWarning(string message) => Add(new Diagnostic(DiagnosticSeverity.Warning, message, null, true));
 }
 
 /// <summary>

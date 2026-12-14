@@ -1,0 +1,45 @@
+named at the call:
+  Local 0 null
+  Local 9 written
+  Derived 0 null
+  Pair<Int32, String> 0  null
+  another object each time
+by name:
+  Circle 0 marks null
+  Circle 'null' area 0
+  Circle 'round' area 12
+  square of 0
+  9
+  Model.Circle
+values:
+  Model.Point (0, 0, null)
+  (4, 0, null) and still (0, 0, null)
+  an enum: Model.Level Low
+  a nullable point: Model.Point (0, 0, null)
+  a long like one the program boxes: System.Int64 0
+  an int: System.Int32 0
+  a nullable int: System.Int32 0
+  a decimal: System.Decimal 0
+  a guid: System.Guid 00000000-0000-0000-0000-000000000000
+  a day: System.DayOfWeek Sunday
+  a generic value: [0, ] and a double
+static constructors:
+  before
+  Counted static constructor
+  made: number 0, created 0
+  constructed: number 1, created 1
+types of the program:
+  a list like one the program has: System.Collections.Generic.List`1[System.String] System.Collections.Generic.List`1[System.String]
+  an exception like one the program has: System.InvalidOperationException System.InvalidOperationException: Exception of type 'System.InvalidOperationException' was thrown.
+  an object like one the program has: System.Object System.Object
+not possible:
+  null: ArgumentNullException
+  a string: ArgumentException
+  an array: ArgumentException
+  an array of arrays: ArgumentException
+  an interface: MemberAccessException
+  an abstract class: MemberAccessException
+  a static class: MemberAccessException
+  an open generic type: MemberAccessException
+  void: ArgumentException
+  null for the formatter: ArgumentNullException

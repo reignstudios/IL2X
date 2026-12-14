@@ -1,0 +1,8 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- The program is published with the types whose properties and events it asks TypeDescriptor for as reflectable. -->
+  <PropertyGroup>
+    <IL2XReflect>Model.Device;Model.Meter;Model.Switch</IL2XReflect>
+  </PropertyGroup>
+
+</Project>

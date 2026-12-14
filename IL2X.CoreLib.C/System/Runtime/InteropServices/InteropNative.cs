@@ -73,6 +73,10 @@ namespace IL2X.Runtime
 		[NativeExtern(NativeTarget.C, "il2x_osinfo_executable_path", Header = "il2x_osinfo.h")]
 		internal static extern int ExecutablePath(char* buffer, int capacity);
 
+		/// <summary>The version of the operating system in four numbers; all 0 when it is not known.</summary>
+		[NativeExtern(NativeTarget.C, "il2x_osinfo_version", Header = "il2x_osinfo.h")]
+		internal static extern void OSVersion(int* parts);
+
 		/// <summary>Writes text to the standard error stream.</summary>
 		[NativeExtern(NativeTarget.C, "il2x_osinfo_write_error", Header = "il2x_osinfo.h")]
 		internal static extern void WriteError(char* chars, int length);

@@ -1,0 +1,42 @@
+-- one dimension
+System.Int32[], rank 1, length 3, True False True
+0,5,0
+System.String[], rank 1, length 2, a,b, True True
+Model.Item[], rank 1, length 2, True, item x
+Model.Point[], rank 1, length 2, 0/0 4/0
+System.Double[], rank 1, length 0, True
+-- filled from lists
+1,2,3
+x,y
+1/2
+2 7 0
+System.Int32[][] 3
+-- more dimensions
+System.Int32[,], rank 2, length 6, 2x3, 7 0
+System.Byte[,,], rank 3, length 24, True, 4
+System.Double[], rank 1, length 4
+System.Double[,], rank 2, length 4
+System.String[,], rank 2, length 2
+System.Int64[], rank 1, length 2
+-- array types
+System.Int32[] True System.String System.Int32[][] True
+System.Int32[,] True 3 True Model.Item
+-- array types the program only names as reflectable
+Model.Named[], rank 1, length 2, named 1, True, True True 2
+named 1
+null
+Model.Named[,], rank 2, length 4, Model.Named[] Model.Named[,] True
+Model.Named[][], rank 1, length 3, Model.Named[]
+System.Collections.Generic.List`1[Model.Named][], rank 1, length 1
+-- errors
+ArgumentNullException
+ArgumentOutOfRangeException
+ArgumentOutOfRangeException
+ArgumentException
+ArgumentNullException
+ArgumentOutOfRangeException
+ArgumentException
+NotSupportedException
+ArgumentException
+ArgumentException
+IndexOutOfRangeException

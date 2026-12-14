@@ -1,0 +1,3 @@
+marked: 42
+plain: 49
+trimmable: -5

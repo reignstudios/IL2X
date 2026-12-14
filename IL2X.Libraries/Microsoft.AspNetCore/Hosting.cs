@@ -307,9 +307,9 @@ namespace Microsoft.Extensions.Logging
 			if (string.IsNullOrEmpty(message) && exception == null) return;
 
 			var text = new StringBuilder();
-			text.Append(Name(logLevel)).Append(": ").Append(_category).Append('[').Append(eventId.Id).Append("]\n");
-			if (!string.IsNullOrEmpty(message)) text.Append("      ").Append(message.Replace("\n", "\n      ")).Append('\n');
-			if (exception != null) text.Append("      ").Append(exception.ToString().Replace("\n", "\n      ")).Append('\n');
+			text.Append(Name(logLevel)).Append(": ").Append(_category).Append('[').Append(eventId.Id).Append(']').Append(Environment.NewLine);
+			if (!string.IsNullOrEmpty(message)) text.Append("      ").Append(message.Replace(Environment.NewLine, Environment.NewLine + "      ")).Append(Environment.NewLine);
+			if (exception != null) text.Append("      ").Append(exception.ToString().Replace(Environment.NewLine, Environment.NewLine + "      ")).Append(Environment.NewLine);
 
 			lock (s_lock)
 			{

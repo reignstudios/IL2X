@@ -8,5 +8,9 @@ name 99
 124750
 1876
 5488
+269 1007 1567
 10
 1990
+False
+Interactive
+LowLatency

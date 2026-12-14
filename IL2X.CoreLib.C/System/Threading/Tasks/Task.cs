@@ -66,7 +66,7 @@ namespace System.Threading.Tasks
 	/// for a task, and async methods can await it.
 	///
 	/// Deviations from .NET:
-	/// - There are no task schedulers: every task runs on the thread pool, or on a thread of its own when it is
+	/// - There is one task scheduler (TaskScheduler.Default): every task runs on the thread pool, or on a thread of its own when it is
 	///   created with TaskCreationOptions.LongRunning. Continuations of ContinueWith are queued to the pool
 	///   when their task completes; ContinueWith has no overloads with options, tokens or schedulers.
 	/// - The code after an await runs on the thread that completes the awaited task, like in .NET, but only
@@ -1061,7 +1061,7 @@ namespace System.Threading.Tasks
 
 	/// <summary>
 	/// Creates tasks and starts them; what <see cref="Task.Factory"/> returns.
-	/// Deviation from .NET: there are no schedulers and no continuation options, so a factory has no settings.
+	/// Deviation from .NET: there is one scheduler and there are no continuation options, so a factory has no settings.
 	/// </summary>
 	public class TaskFactory
 	{
@@ -1082,6 +1082,12 @@ namespace System.Threading.Tasks
 		public Task StartNew(Action action, TaskCreationOptions creationOptions)
 		{
 			return StartNew(action, default, creationOptions);
+		}
+
+		public Task StartNew(Action action, CancellationToken cancellationToken, TaskCreationOptions creationOptions, TaskScheduler scheduler)
+		{
+			TaskScheduler.Check(scheduler);
+			return StartNew(action, cancellationToken, creationOptions);
 		}
 
 		private static Task StartNew(Action action, CancellationToken cancellationToken, TaskCreationOptions creationOptions)
@@ -1106,6 +1112,12 @@ namespace System.Threading.Tasks
 			return StartNew(action, state, default, creationOptions);
 		}
 
+		public Task StartNew(Action<object?> action, object? state, CancellationToken cancellationToken, TaskCreationOptions creationOptions, TaskScheduler scheduler)
+		{
+			TaskScheduler.Check(scheduler);
+			return StartNew(action, state, cancellationToken, creationOptions);
+		}
+
 		private static Task StartNew(Action<object?> action, object? state, CancellationToken cancellationToken, TaskCreationOptions creationOptions)
 		{
 			var task = new Task(action, state, cancellationToken, creationOptions);
@@ -1128,6 +1140,12 @@ namespace System.Threading.Tasks
 			return TaskFactory<TResult>.Start(function, default, creationOptions);
 		}
 
+		public Task<TResult> StartNew<TResult>(Func<TResult> function, CancellationToken cancellationToken, TaskCreationOptions creationOptions, TaskScheduler scheduler)
+		{
+			TaskScheduler.Check(scheduler);
+			return TaskFactory<TResult>.Start(function, cancellationToken, creationOptions);
+		}
+
 		public Task<TResult> StartNew<TResult>(Func<object?, TResult> function, object? state)
 		{
 			return TaskFactory<TResult>.Start(function, state, default, TaskCreationOptions.None);
@@ -1141,6 +1159,12 @@ namespace System.Threading.Tasks
 		public Task<TResult> StartNew<TResult>(Func<object?, TResult> function, object? state, TaskCreationOptions creationOptions)
 		{
 			return TaskFactory<TResult>.Start(function, state, default, creationOptions);
+		}
+
+		public Task<TResult> StartNew<TResult>(Func<object?, TResult> function, object? state, CancellationToken cancellationToken, TaskCreationOptions creationOptions, TaskScheduler scheduler)
+		{
+			TaskScheduler.Check(scheduler);
+			return TaskFactory<TResult>.Start(function, state, cancellationToken, creationOptions);
 		}
 	}
 
@@ -1166,6 +1190,12 @@ namespace System.Threading.Tasks
 			return Start(function, default, creationOptions);
 		}
 
+		public Task<TResult> StartNew(Func<TResult> function, CancellationToken cancellationToken, TaskCreationOptions creationOptions, TaskScheduler scheduler)
+		{
+			TaskScheduler.Check(scheduler);
+			return Start(function, cancellationToken, creationOptions);
+		}
+
 		public Task<TResult> StartNew(Func<object?, TResult> function, object? state)
 		{
 			return Start(function, state, default, TaskCreationOptions.None);
@@ -1179,6 +1209,12 @@ namespace System.Threading.Tasks
 		public Task<TResult> StartNew(Func<object?, TResult> function, object? state, TaskCreationOptions creationOptions)
 		{
 			return Start(function, state, default, creationOptions);
+		}
+
+		public Task<TResult> StartNew(Func<object?, TResult> function, object? state, CancellationToken cancellationToken, TaskCreationOptions creationOptions, TaskScheduler scheduler)
+		{
+			TaskScheduler.Check(scheduler);
+			return Start(function, state, cancellationToken, creationOptions);
 		}
 
 		internal static Task<TResult> Start(Func<TResult> function, CancellationToken cancellationToken, TaskCreationOptions creationOptions)

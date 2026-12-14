@@ -1,0 +1,8 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- The program is published with the types whose fields it reads and writes as reflectable. -->
+  <PropertyGroup>
+    <IL2XReflect>Model.Color;Model.Point;Model.Shape;Model.Circle;Model.Registry</IL2XReflect>
+  </PropertyGroup>
+
+</Project>

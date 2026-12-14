@@ -18,6 +18,55 @@ namespace System.Runtime.CompilerServices
 		[RuntimeIntrinsic(RuntimeIntrinsics.IsReferenceOrContainsReferences)]
 		public static extern bool IsReferenceOrContainsReferences<T>();
 
+		/// <summary>
+		/// Runs the static constructor of the type if it has not run yet.
+		/// Deviation from .NET: this works for a type that is named where the method is called
+		/// (typeof(X).TypeHandle) and for the types the program lists (Assembly.GetTypes). The static constructor
+		/// of any other type is only part of the program when the program uses the type, and runs then.
+		/// </summary>
+		[RuntimeIntrinsic(RuntimeIntrinsics.RunClassConstructor)]
+		public static unsafe void RunClassConstructor(RuntimeTypeHandle type)
+		{
+			if (type.Value == IntPtr.Zero) throw new ArgumentException("Handle is not initialized.", "type");
+			delegate*<void> initializer = IL2X.Runtime.ReflectionNative.TypeInitializer(type.Value.ToPointer());
+			if (initializer != null) initializer();
+		}
+
+		/// <summary>
+		/// An object of the type with every field zeroed: no constructor runs. A value type gives a box of its
+		/// default value, a Nullable&lt;T&gt; a box of the default value of T.
+		///
+		/// Deviations from .NET:
+		/// - An object of a type that is named where the method is called (typeof(X), also typeof(T) in generic
+		///   code) is made there. For a type that is only known at run time the program has to contain what
+		///   objects of the type need: that is so for the types the program was published with as reflectable
+		///   (--reflect), which count as created in a program that calls this, and for every type the program
+		///   creates objects of itself (a value type: boxes). For any other type NotSupportedException is thrown.
+		/// - For a type that is only known at run time the static constructor is not run here; it runs when
+		///   the program first uses a static member of the type or constructs an object of it.
+		/// </summary>
+		[RuntimeIntrinsic(RuntimeIntrinsics.GetUninitializedObject)]
+		public static unsafe object GetUninitializedObject(Type type)
+		{
+			if (type == null) throw new ArgumentNullException("type");
+			if (type.IsArray || type == typeof(void)) throw new ArgumentException("Value does not fall within the expected range.");
+			if (type.ContainsGenericParameters) throw new MemberAccessException("Cannot create an instance of " + type.ToString() + " as it is an open type.");
+			if (type == typeof(string)) throw new ArgumentException("Uninitialized Strings cannot be created.");
+			if (type.IsInterface) throw new MemberAccessException("Cannot create an instance of an interface.");
+			if (type.IsAbstract) throw new MemberAccessException("Cannot create an abstract class.");
+
+			Type created = Nullable.GetUnderlyingType(type) ?? type;
+			object? result = IL2X.Runtime.ReflectionNative.NewUninitialized(created._handle);
+			if (result == null)
+			{
+				throw new NotSupportedException("RuntimeHelpers.GetUninitializedObject is only supported for a type that is known when the program is compiled (typeof(X)), that the program was published with as reflectable (--reflect) or that the program creates objects of: '" + type.FullName + "'");
+			}
+			return result;
+		}
+
+		/// <summary>The hash code Object.GetHashCode gives: one that goes with the object, whatever its class overrides. 0 for null.</summary>
+		public static int GetHashCode(object? o) => o == null ? 0 : IL2X.Runtime.RuntimeNative.ObjectHashCode(o);
+
 		/// <summary>Deviation from .NET: strings are not laid out by the C# compiler's rules; use 'fixed' on the string instead.</summary>
 		public static int OffsetToStringData => throw new PlatformNotSupportedException();
 	}

@@ -1,0 +1,18 @@
+made: System.Collections.Generic.List`1[Model.Item], generic: True, of List`1 with Item
+created: True, an IList: True
+Count: 2, [1]: nut x9
+items: bolt x4; nut x9
+constructor without parameters: True, Count: 0
+constructor with a capacity: 32
+after Clear: 0
+made: System.Collections.Generic.Dictionary`2[System.String,Model.Item[]] with String, Item[]
+Count: 2, ContainsKey: True False
+screws: 2, long x3
+made: Model.Pair`2[System.Int64,System.String]
+created with arguments: (5, five)
+First: 5 (Int64), Other: five
+Holds(5): True, Holds(6): False
+Swap: (cinq, 5), a Model.Pair`2[System.String,System.Int64]
+created without arguments: (0, )
+nested: Int32/String: 7 seven
+an instantiation nothing names: as expected

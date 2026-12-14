@@ -1,0 +1,108 @@
+-- custom formats
+[2026121309] [yyyyMMddHH]: 2026-12-13 09:00:00.0000000 Unspecified
+[20261213] [yyyyMMdd]: 2026-12-13 00:00:00.0000000 Unspecified
+[2026-12-13 09:08:07] [yyyy-MM-dd HH:mm:ss]: 2026-12-13 09:08:07.0000000 Unspecified
+[2026-12-13 09:08:07.125] [yyyy-MM-dd HH:mm:ss.fff]: 2026-12-13 09:08:07.1250000 Unspecified
+[2026-12-13 09:08:07.1234567] [yyyy-MM-dd HH:mm:ss.fffffff]: 2026-12-13 09:08:07.1234567 Unspecified
+[2026-12-13 09:08:07.12] [yyyy-MM-dd HH:mm:ss.FFFF]: 2026-12-13 09:08:07.1200000 Unspecified
+[2026-12-13 09:08:07.12] [yyyy-MM-dd HH:mm:ss.fff]: no
+[13/12/2026] [dd/MM/yyyy]: 2026-12-13 00:00:00.0000000 Unspecified
+[3/2/2026] [d/M/yyyy]: 2026-02-03 00:00:00.0000000 Unspecified
+[03/02/26] [dd/MM/yy]: 2026-02-03 00:00:00.0000000 Unspecified
+[03/02/75] [dd/MM/yy]: 1975-02-03 00:00:00.0000000 Unspecified
+[3.2.5] [d.M.y]: 2005-02-03 00:00:00.0000000 Unspecified
+[Dec 13, 2026] [MMM dd, yyyy]: 2026-12-13 00:00:00.0000000 Unspecified
+[december 13, 2026] [MMMM dd, yyyy]: 2026-12-13 00:00:00.0000000 Unspecified
+[Sun, 13 Dec 2026] [ddd, dd MMM yyyy]: 2026-12-13 00:00:00.0000000 Unspecified
+[Mon, 13 Dec 2026] [ddd, dd MMM yyyy]: no
+[Sunday 13 December 2026] [dddd dd MMMM yyyy]: 2026-12-13 00:00:00.0000000 Unspecified
+[09:08 PM] [hh:mm tt] NoCurrentDateDefault: 0001-01-01 21:08:00.0000000 Unspecified
+[12:08 AM] [hh:mm tt] NoCurrentDateDefault: 0001-01-01 00:08:00.0000000 Unspecified
+[12:08 PM] [hh:mm tt] NoCurrentDateDefault: 0001-01-01 12:08:00.0000000 Unspecified
+[9:08 p] [h:mm t] NoCurrentDateDefault: no
+[9:08 P] [h:mm t] NoCurrentDateDefault: 0001-01-01 21:08:00.0000000 Unspecified
+[9:08 pm] [h:mm tt] NoCurrentDateDefault: 0001-01-01 21:08:00.0000000 Unspecified
+[2026-12-13T21:08] [yyyy-MM-dd'T'HH:mm]: 2026-12-13 21:08:00.0000000 Unspecified
+[2026-12-13 at 21:08] [yyyy-MM-dd "at" HH:mm]: 2026-12-13 21:08:00.0000000 Unspecified
+[2026-12-13 h21] [yyyy-MM-dd \hHH]: 2026-12-13 21:00:00.0000000 Unspecified
+[5] [%d]: 01-05 00:00 True
+[December 13] [M]: 12-13 00:00 True
+[13 Dec] [dd MMM]: 12-13 00:00 True
+[21:08:07] [HH:mm:ss] NoCurrentDateDefault: 0001-01-01 21:08:07.0000000 Unspecified
+[2026-12] [yyyy-MM]: 2026-12-01 00:00:00.0000000 Unspecified
+-- rejected
+[2026-13-01] [yyyy-MM-dd]: no
+[2026-02-30] [yyyy-MM-dd]: no
+[2026-12-13 24:00] [yyyy-MM-dd HH:mm]: no
+[2026-12-13 10:60] [yyyy-MM-dd HH:mm]: no
+[2026-12-13] [yyyy-MM-dd HH]: no
+[2026-12-13 10] [yyyy-MM-dd]: no
+[202612] [yyyyMMdd]: no
+[2026-1-3] [yyyy-MM-dd]: no
+[ 2026-12-13] [yyyy-MM-dd]: no
+[2026-12-13 ] [yyyy-MM-dd]: no
+[2026 12 13] [yyyy-MM-dd]: no
+[13:08 PM] [hh:mm tt] NoCurrentDateDefault: no
+[] [yyyy]: no
+[2026] []: no
+-- white space
+[  2026-12-13] [yyyy-MM-dd] AllowLeadingWhite: 2026-12-13 00:00:00.0000000 Unspecified
+[2026-12-13  ] [yyyy-MM-dd] AllowTrailingWhite: 2026-12-13 00:00:00.0000000 Unspecified
+[ 2026-12-13 ] [yyyy-MM-dd] AllowWhiteSpaces: 2026-12-13 00:00:00.0000000 Unspecified
+[2026-12-13    10:00] [yyyy-MM-dd HH:mm] AllowInnerWhite: 2026-12-13 10:00:00.0000000 Unspecified
+[2026-12-13 10:00] [yyyy-MM-dd HH:mm] AllowTrailingWhite: 2026-12-13 10:00:00.0000000 Unspecified
+-- zones
+[2026-12-13T10:00:00Z] [yyyy-MM-dd'T'HH:mm:ssK] AdjustToUniversal: 2026-12-13 10:00:00.0000000 Utc
+[2026-12-13T10:00:00Z] [yyyy-MM-dd'T'HH:mm:ssK] RoundtripKind: 2026-12-13 10:00:00.0000000 Utc
+[2026-12-13T10:00:00] [yyyy-MM-dd'T'HH:mm:ssK] RoundtripKind: 2026-12-13 10:00:00.0000000 Unspecified
+[2026-12-13T10:00:00+02:00] [yyyy-MM-dd'T'HH:mm:ssK] AdjustToUniversal: 2026-12-13 08:00:00.0000000 Utc
+[2026-12-13T10:00:00-05:30] [yyyy-MM-dd'T'HH:mm:sszzz] AdjustToUniversal: 2026-12-13 15:30:00.0000000 Utc
+[2026-12-13T10:00:00+02] [yyyy-MM-dd'T'HH:mm:sszz] AdjustToUniversal: 2026-12-13 08:00:00.0000000 Utc
+[2026-12-13T10:00:00+2] [yyyy-MM-dd'T'HH:mm:ssz] AdjustToUniversal: 2026-12-13 08:00:00.0000000 Utc
+[2026-12-13T10:00:00] [yyyy-MM-dd'T'HH:mm:ss] AdjustToUniversal, AssumeUniversal: 2026-12-13 10:00:00.0000000 Utc
+[2026-12-13T10:00:00] [yyyy-MM-dd'T'HH:mm:ss] AssumeLocal: 2026-12-13 10:00:00.0000000 Local
+Local
+2026-12-13 08:00:00.0000000 Utc
+-- standard formats
+[12/13/2026] [d] NoCurrentDateDefault: 2026-12-13 00:00:00.0000000 Unspecified
+[Sunday, 13 December 2026] [D] NoCurrentDateDefault: 2026-12-13 00:00:00.0000000 Unspecified
+[Sunday, 13 December 2026 21:08] [f] NoCurrentDateDefault: 2026-12-13 21:08:00.0000000 Unspecified
+[Sunday, 13 December 2026 21:08:07] [F] NoCurrentDateDefault: 2026-12-13 21:08:07.0000000 Unspecified
+[12/13/2026 21:08] [g] NoCurrentDateDefault: 2026-12-13 21:08:00.0000000 Unspecified
+[12/13/2026 21:08:07] [G] NoCurrentDateDefault: 2026-12-13 21:08:07.0000000 Unspecified
+[2026-12-13T21:08:07.1250000Z] [o] RoundtripKind: 2026-12-13 21:08:07.1250000 Utc
+[2026-12-13T21:08:07] [s] NoCurrentDateDefault: 2026-12-13 21:08:07.0000000 Unspecified
+[21:08] [t] NoCurrentDateDefault: 0001-01-01 21:08:00.0000000 Unspecified
+[21:08:07] [T] NoCurrentDateDefault: 0001-01-01 21:08:07.0000000 Unspecified
+[2026 December] [Y] NoCurrentDateDefault: 2026-12-01 00:00:00.0000000 Unspecified
+[Sun, 13 Dec 2026 21:08:07 GMT] [R]: 2026-12-13 21:08:07.0000000 Unspecified
+[Sun, 13 Dec 2026 21:08:07 GMT] [R] AdjustToUniversal: 2026-12-13 21:08:07.0000000 Unspecified
+[Sun, 13 Dec 2026 21:08:07 GMT] [R] RoundtripKind: 2026-12-13 21:08:07.0000000 Unspecified
+[Sun, 13 Dec 2026 21:08:07 GMT] [R] AdjustToUniversal, AssumeUniversal: 2026-12-13 21:08:07.0000000 Utc
+[2026-12-13 21:08:07Z] [u]: 2026-12-13 21:08:07.0000000 Unspecified
+[2026-12-13 21:08:07Z] [u] AdjustToUniversal: 2026-12-13 21:08:07.0000000 Unspecified
+[2026-12-13 21:08:07Z] [u] RoundtripKind: 2026-12-13 21:08:07.0000000 Unspecified
+[2026-12-13 21:08:07Z] [u] AdjustToUniversal, AssumeUniversal: 2026-12-13 21:08:07.0000000 Utc
+q: FormatException: Input string was not in a correct format.
+-- several formats, exceptions
+2026-12-13: 2026-12-13 00:00:00.0000000 Unspecified
+13/12/2026: 2026-12-13 00:00:00.0000000 Unspecified
+20261213T2108: 2026-12-13 21:08:00.0000000 Unspecified
+12-13-2026: no
+2026-12-13 00:00:00.0000000 Unspecified
+2026-12-13 00:00:00.0000000 Unspecified
+FormatException: String 'nonsense' was not recognized as a valid DateTime.
+ArgumentException: style
+False
+-- TryParse with styles
+2026-12-13 10:00:00.0000000 Utc
+2026-12-13 08:00:00.0000000 Utc
+2026-12-13 10:00:00.0000000 Unspecified
+2026-12-13 10:00:00.0000000 Utc
+-- DateTimeOffset
+2026-12-13T10:00:00.0000000+02:00
+2026-12-13T10:00:00.0000000+00:00
+2026-12-13T18:00:00.0000000+00:00
+False
+2026-12-13T10:00:00.0000000+05:00
+2026-12-13T10:00:00.0000000+00:00

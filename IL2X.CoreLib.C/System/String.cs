@@ -22,7 +22,7 @@ namespace System
 	/// - GetHashCode is not randomized.
 	/// - Missing: normalization, EnumerateRunes, Intern, Create with a SpanAction, CompositeFormat.
 	/// </summary>
-	public sealed unsafe class String : IEquatable<string>, IComparable<string>, IEnumerable<char>
+	public sealed unsafe partial class String : IEquatable<string>, IComparable, IComparable<string>, IEnumerable<char>
 	{
 		// The compiler relies on these two fields (name and order) to lay out string literals.
 		private readonly int _length;
@@ -265,6 +265,21 @@ namespace System
 			fixed (char* chars = &str._firstChar) return Ctor(chars, 0, str._length);
 		}
 
+		/// <summary>A new string of the given length; the action writes its characters before anything else sees it.</summary>
+		public static string Create<TState>(int length, TState state, System.Buffers.SpanAction<char, TState> action)
+		{
+			if (action == null) throw new ArgumentNullException("action");
+			if (length <= 0)
+			{
+				if (length == 0) return Empty;
+				throw new ArgumentOutOfRangeException("length");
+			}
+
+			string result = FastAllocateString(length);
+			action(new Span<char>(ref result._firstChar, length), state);
+			return result;
+		}
+
 		public static string Create(IFormatProvider? provider, [InterpolatedStringHandlerArgument("provider")] ref DefaultInterpolatedStringHandler handler)
 		{
 			return handler.ToStringAndClear();
@@ -366,6 +381,50 @@ namespace System
 				if (EqualsCore(text + i, value, valueLength, ignoreCase)) return i;
 			}
 			return -1;
+		}
+
+		// ---- the same for texts that are not strings (MemoryExtensions) ----
+
+		internal static bool SpanEquals(ReadOnlySpan<char> a, ReadOnlySpan<char> b, StringComparison comparisonType)
+		{
+			bool ignoreCase = IgnoresCase(comparisonType);
+			if (a.Length != b.Length) return false;
+
+			fixed (char* charsA = a)
+			fixed (char* charsB = b)
+			{
+				return EqualsCore(charsA, charsB, a.Length, ignoreCase);
+			}
+		}
+
+		internal static int SpanCompare(ReadOnlySpan<char> a, ReadOnlySpan<char> b, StringComparison comparisonType)
+		{
+			bool ignoreCase = IgnoresCase(comparisonType);
+			fixed (char* charsA = a)
+			fixed (char* charsB = b)
+			{
+				return CompareCore(charsA, a.Length, charsB, b.Length, ignoreCase);
+			}
+		}
+
+		internal static int SpanIndexOf(ReadOnlySpan<char> text, ReadOnlySpan<char> value, StringComparison comparisonType)
+		{
+			bool ignoreCase = IgnoresCase(comparisonType);
+			fixed (char* textChars = text)
+			fixed (char* valueChars = value)
+			{
+				return IndexOfCore(textChars, text.Length, valueChars, value.Length, ignoreCase);
+			}
+		}
+
+		internal static int SpanLastIndexOf(ReadOnlySpan<char> text, ReadOnlySpan<char> value, StringComparison comparisonType)
+		{
+			bool ignoreCase = IgnoresCase(comparisonType);
+			fixed (char* textChars = text)
+			fixed (char* valueChars = value)
+			{
+				return LastIndexOfCore(textChars, text.Length, valueChars, value.Length, ignoreCase);
+			}
 		}
 
 		public override bool Equals(object? obj) => obj is string other && Equals(this, other);

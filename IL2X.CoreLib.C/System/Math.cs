@@ -40,6 +40,18 @@ namespace System
 		public const double E = 2.7182818284590452354;
 		public const double Tau = 6.283185307179586476925;
 
+		public static decimal Abs(decimal value) => decimal.Abs(value);
+		public static decimal Ceiling(decimal d) => decimal.Ceiling(d);
+		public static decimal Floor(decimal d) => decimal.Floor(d);
+		public static decimal Truncate(decimal d) => decimal.Truncate(d);
+		public static decimal Round(decimal d) => decimal.Round(d, 0);
+		public static decimal Round(decimal d, int decimals) => decimal.Round(d, decimals);
+		public static decimal Round(decimal d, MidpointRounding mode) => decimal.Round(d, 0, mode);
+		public static decimal Round(decimal d, int decimals, MidpointRounding mode) => decimal.Round(d, decimals, mode);
+		public static decimal Max(decimal val1, decimal val2) => decimal.Max(val1, val2);
+		public static decimal Min(decimal val1, decimal val2) => decimal.Min(val1, val2);
+		public static int Sign(decimal value) => decimal.Sign(value);
+
 		public static sbyte Abs(sbyte value)
 		{
 			if (value >= 0) return value;

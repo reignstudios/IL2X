@@ -18,6 +18,7 @@ namespace IL2X.Runtime
 		internal const uint FlagGeneric = 0x40;
 		internal const uint FlagPrimitive = 0x80;
 		internal const uint FlagNullable = 0x100;
+		internal const uint FlagGenericDefinition = 0x800;
 
 		// the IL2X_ENUM flags of il2x_runtime.h
 		internal const uint EnumFlags = 0x1;
@@ -54,6 +55,32 @@ namespace IL2X.Runtime
 		[NativeExtern(NativeTarget.C, "il2x_type_delegate_factory", Header = "il2x_reflection.h")]
 		internal static extern void* DelegateFactory(void* type);
 
+		/// <summary>
+		/// The generated function that runs the static constructor of the type if it has not run yet, or null.
+		/// A program that calls this keeps the static constructors of the types it lists (Assembly.GetTypes),
+		/// and those are the types that have such a function (the compiler looks for calls of this method).
+		/// </summary>
+		[NativeExtern(NativeTarget.C, "il2x_type_initializer", Header = "il2x_reflection.h")]
+		internal static extern delegate*<void> TypeInitializer(void* type);
+
+		/// <summary>
+		/// The generated function that creates an object of the type with the constructor that takes the
+		/// arguments, also one that is not public when that is asked for; or null. Only types the program was
+		/// published with as reflectable (--reflect) have one, and a program that calls this keeps every
+		/// constructor of those types (the compiler looks for calls of this method).
+		/// </summary>
+		[NativeExtern(NativeTarget.C, "il2x_type_activator", Header = "il2x_reflection.h")]
+		internal static extern delegate*<object?[]?, bool, object?> TypeActivator(void* type);
+
+		/// <summary>
+		/// A new object of the type with every field zeroed, a box when it is a value type; null for a type the
+		/// program has no objects of. A program that calls this says in the descriptions of its types which
+		/// of them it creates objects of, and its reflectable types (--reflect) count as created (the compiler
+		/// looks for calls of this method).
+		/// </summary>
+		[NativeExtern(NativeTarget.C, "il2x_type_new_uninitialized", Header = "il2x_reflection.h")]
+		internal static extern object? NewUninitialized(void* type);
+
 		// ---- fields ----
 		internal const uint FieldPublic = 0x1;
 		internal const uint FieldPrivate = 0x2;
@@ -83,6 +110,26 @@ namespace IL2X.Runtime
 		[NativeExtern(NativeTarget.C, "il2x_type_guid", Header = "il2x_reflection.h")]
 		internal static extern byte* TypeGuid(void* type);
 
+		internal const uint FlagSealed = 0x400;
+
+		/// <summary>
+		/// The flags of a type with <see cref="FlagSealed"/> among them. A program that calls this has that
+		/// flag in the descriptions of its types (the compiler looks for calls of this method).
+		/// </summary>
+		[NativeExtern(NativeTarget.C, "il2x_type_flags_with_sealed", Header = "il2x_reflection.h")]
+		internal static extern uint TypeFlagsWithSealed(void* type);
+
+		/// <summary>
+		/// The number of interfaces the type implements, inherited ones included. A program that calls this
+		/// has all of them for every type it has a runtime description of (the compiler looks for calls of
+		/// this method).
+		/// </summary>
+		[NativeExtern(NativeTarget.C, "il2x_type_interface_count", Header = "il2x_reflection.h")]
+		internal static extern int InterfaceCount(void* type);
+
+		[NativeExtern(NativeTarget.C, "il2x_type_interface", Header = "il2x_reflection.h")]
+		internal static extern void* Interface(void* type, int index);
+
 		[NativeExtern(NativeTarget.C, "il2x_type_is_assignable", Header = "il2x_reflection.h")]
 		internal static extern bool TypeIsAssignable(void* target, void* type);
 
@@ -109,5 +156,17 @@ namespace IL2X.Runtime
 		/// <summary>The address of the value in a box; null when the object is not a boxed value.</summary>
 		[NativeExtern(NativeTarget.C, "il2x_boxed_value", Header = "il2x_reflection.h")]
 		internal static extern void* BoxedValue(object boxed);
+
+		/// <summary>Whether the elements of the array can be read and written as objects: not those of an array of pointers.</summary>
+		[NativeExtern(NativeTarget.C, "il2x_array_has_values", Header = "il2x_reflection.h")]
+		internal static extern bool ArrayHasValues(Array array);
+
+		/// <summary>The element at a position among all elements of an array, in a box when it is a value. The position is not checked.</summary>
+		[NativeExtern(NativeTarget.C, "il2x_array_get_value", Header = "il2x_reflection.h")]
+		internal static extern object? ArrayGetValue(Array array, int position);
+
+		/// <summary>Stores an object or the value in a box, null as the default value; false when it is not of the element type. The position is not checked.</summary>
+		[NativeExtern(NativeTarget.C, "il2x_array_set_value", Header = "il2x_reflection.h")]
+		internal static extern bool ArraySetValue(Array array, int position, object? value);
 	}
 }

@@ -1,0 +1,93 @@
+-- type codes --
+Boolean: Boolean Boolean True False
+Char: Char Char True False
+SByte: SByte SByte True False
+Byte: Byte Byte True False
+Int16: Int16 Int16 True False
+UInt16: UInt16 UInt16 True False
+Int32: Int32 Int32 True False
+UInt32: UInt32 UInt32 True False
+Int64: Int64 Int64 True False
+UInt64: UInt64 UInt64 True False
+Single: Single Single True False
+Double: Double Double True False
+Decimal: Decimal Decimal True False
+DateTime: DateTime DateTime True False
+String: String String True False
+Color: Byte Byte True False
+Level: Int64 Int64 True False
+DBNull: DBNull DBNull True True
+Object: Object Object False False
+Celsius: Object Object True False
+Empty Empty Object Object Byte Int64
+Int32 String Double Boolean Byte DateTime Decimal DBNull
+0 1 2 3 15 16 18
+-- interface --
+Boolean: True cast 1 1 1 1 1 1 1 1 1 1 1 cast True 1
+Char: cast A 65 65 65 65 65 65 65 65 cast cast cast cast A 65
+SByte: True overflow -8 overflow -8 overflow -8 overflow -8 overflow -8 -8 -8 cast -8 -8
+Byte: True È overflow 200 200 200 200 200 200 200 200 200 200 cast 200 200
+Int16: True overflow overflow overflow -300 overflow -300 overflow -300 overflow -300 -300 -300 cast -300 -300
+UInt16: True  overflow overflow overflow 60000 60000 60000 60000 60000 60000 60000 60000 cast 60000 60000
+Int32: True overflow overflow overflow overflow overflow 123456 123456 123456 123456 123456 123456 123456 cast 123456 123456
+UInt32: True overflow overflow overflow overflow overflow overflow 4000000000 4000000000 4000000000 4E+09 4000000000 4000000000 cast 4000000000 4000000000
+Int64: True overflow overflow overflow overflow overflow overflow overflow -5000000000 overflow -5E+09 -5000000000 -5000000000 cast -5000000000 -5000000000
+UInt64: True overflow overflow overflow overflow overflow overflow overflow overflow 18000000000000000000 1.8E+19 1.8E+19 18000000000000000000 cast 18000000000000000000 overflow
+Single: True cast 2 2 2 2 2 2 2 2 2.5 2.5 2.5 cast 2.5 2
+Double: True cast -4 overflow -4 overflow -4 overflow -4 overflow -3.5 -3.5 -3.5 cast -3.5 -4
+Decimal: True cast 80 80 80 80 80 80 80 80 79.99 79.99 79.99 cast 79.99 80
+String: format format 42 42 42 42 42 42 42 42 42 42 42 format 42 42
+Color: True È overflow 200 200 200 200 200 200 200 200 200 200 cast Blue 200
+Level: True overflow -5 overflow -5 overflow -5 overflow -5 overflow -5 -5 -5 cast Low -5
+cast cast cast DateTime 2024-05-17 08:30:00 Unspecified DateTime 2024-05-17 08:30:00 Unspecified cast
+cast cast []  7
+-- ChangeType --
+Boolean True: | Boolean True | InvalidCastException | SByte 1 | Byte 1 | Int16 1 | UInt16 1 | Int32 1 | UInt32 1 | Int64 1 | UInt64 1 | Single 1 | Double 1 | Decimal 1 | InvalidCastException | String True | Boolean True
+Char A: | InvalidCastException | Char A | SByte 65 | Byte 65 | Int16 65 | UInt16 65 | Int32 65 | UInt32 65 | Int64 65 | UInt64 65 | InvalidCastException | InvalidCastException | InvalidCastException | InvalidCastException | String A | Char A
+Byte 200: | Boolean True | Char È | OverflowException | Byte 200 | Int16 200 | UInt16 200 | Int32 200 | UInt32 200 | Int64 200 | UInt64 200 | Single 200 | Double 200 | Decimal 200 | InvalidCastException | String 200 | Byte 200
+Int32 -300: | Boolean True | OverflowException | OverflowException | OverflowException | Int16 -300 | OverflowException | Int32 -300 | OverflowException | Int64 -300 | OverflowException | Single -300 | Double -300 | Decimal -300 | InvalidCastException | String -300 | Int32 -300
+Int64 5000000000: | Boolean True | OverflowException | OverflowException | OverflowException | OverflowException | OverflowException | OverflowException | OverflowException | Int64 5000000000 | UInt64 5000000000 | Single 5E+09 | Double 5000000000 | Decimal 5000000000 | InvalidCastException | String 5000000000 | Int64 5000000000
+Single 2.5: | Boolean True | InvalidCastException | SByte 2 | Byte 2 | Int16 2 | UInt16 2 | Int32 2 | UInt32 2 | Int64 2 | UInt64 2 | Single 2.5 | Double 2.5 | Decimal 2.5 | InvalidCastException | String 2.5 | Single 2.5
+Double -3.5: | Boolean True | InvalidCastException | SByte -4 | OverflowException | Int16 -4 | OverflowException | Int32 -4 | OverflowException | Int64 -4 | OverflowException | Single -3.5 | Double -3.5 | Decimal -3.5 | InvalidCastException | String -3.5 | Double -3.5
+Decimal 79.99: | Boolean True | InvalidCastException | SByte 80 | Byte 80 | Int16 80 | UInt16 80 | Int32 80 | UInt32 80 | Int64 80 | UInt64 80 | Single 79.99 | Double 79.99 | Decimal 79.99 | InvalidCastException | String 79.99 | Decimal 79.99
+String 42: | FormatException | FormatException | SByte 42 | Byte 42 | Int16 42 | UInt16 42 | Int32 42 | UInt32 42 | Int64 42 | UInt64 42 | Single 42 | Double 42 | Decimal 42 | FormatException | String 42 | String 42
+String -1.5: | FormatException | FormatException | FormatException | FormatException | FormatException | FormatException | FormatException | FormatException | FormatException | FormatException | Single -1.5 | Double -1.5 | Decimal -1.5 | FormatException | String -1.5 | String -1.5
+String true: | Boolean True | FormatException | FormatException | FormatException | FormatException | FormatException | FormatException | FormatException | FormatException | FormatException | FormatException | FormatException | FormatException | FormatException | String true | String true
+String x: | FormatException | Char x | FormatException | FormatException | FormatException | FormatException | FormatException | FormatException | FormatException | FormatException | FormatException | FormatException | FormatException | FormatException | String x | String x
+String 2024-05-17T08:30:00: | FormatException | FormatException | FormatException | FormatException | FormatException | FormatException | FormatException | FormatException | FormatException | FormatException | FormatException | FormatException | FormatException | DateTime 2024-05-17 08:30:00 Unspecified | String 2024-05-17T08:30:00 | String 2024-05-17T08:30:00
+DateTime date: | InvalidCastException | InvalidCastException | InvalidCastException | InvalidCastException | InvalidCastException | InvalidCastException | InvalidCastException | InvalidCastException | InvalidCastException | InvalidCastException | InvalidCastException | InvalidCastException | InvalidCastException | DateTime 2024-05-17 00:00:00 Unspecified | String 05/17/2024 00:00:00 | DateTime 2024-05-17 00:00:00 Unspecified
+Color Blue: | Boolean True | Char È | OverflowException | Byte 200 | Int16 200 | UInt16 200 | Int32 200 | UInt32 200 | Int64 200 | UInt64 200 | Single 200 | Double 200 | Decimal 200 | InvalidCastException | String Blue | Color Blue
+DBNull : | InvalidCastException | InvalidCastException | InvalidCastException | InvalidCastException | InvalidCastException | InvalidCastException | InvalidCastException | InvalidCastException | InvalidCastException | InvalidCastException | InvalidCastException | InvalidCastException | InvalidCastException | InvalidCastException | String  | DBNull 
+Celsius Celsius: | Boolean True | InvalidCastException | SByte 22 | Byte 22 | Int16 22 | UInt16 22 | Int32 22 | UInt32 22 | Int64 22 | UInt64 22 | Single 21.5 | Double 21.5 | Decimal 21.5 | InvalidCastException | String 21.5 C | Celsius Celsius
+Kelvin 1 K: | InvalidCastException | InvalidCastException | InvalidCastException | InvalidCastException | InvalidCastException | InvalidCastException | InvalidCastException | InvalidCastException | InvalidCastException | InvalidCastException | InvalidCastException | InvalidCastException | InvalidCastException | InvalidCastException | InvalidCastException | InvalidCastException
+null: | InvalidCastException | InvalidCastException | InvalidCastException | InvalidCastException | InvalidCastException | InvalidCastException | InvalidCastException | InvalidCastException | InvalidCastException | InvalidCastException | InvalidCastException | InvalidCastException | InvalidCastException | InvalidCastException | null | null
+123 7 1.25 2 True 0.10 255 A 2.5
+Double 42 Int16 7 null Int32 2 Int32 5 String c
+to a class of the program: Kelvin 273.15 K
+to a class it does not know: InvalidCastException: Celsius cannot become Program
+the same type: Kelvin 3 K
+not convertible: InvalidCastException: Object must implement IConvertible.
+null to a value type: InvalidCastException: Null object cannot be converted to a value type.
+null to a class: null
+null type: ArgumentNullException: Value cannot be null. (Parameter 'conversionType')
+int to an enum: InvalidCastException: Invalid cast from 'System.Int32' to 'Color'.
+enum to its type: Color Red
+int to int[]: InvalidCastException: Invalid cast from 'System.Int32' to 'System.Int32[]'.
+to DBNull: InvalidCastException: Object cannot be cast to DBNull.
+to Empty: InvalidCastException: Object cannot be cast to Empty.
+null by code: InvalidCastException: Object must implement IConvertible.
+overflow: OverflowException: Value was either too large or too small for an unsigned byte.
+format: FormatException: The input string '12x' was not in a correct format.
+-- Convert with objects --
+37 36.6 True 37 37 36.6 36.6 37 37 37 37 37
+200 5000000000 -5 True 2 200
+char of a class: InvalidCastException: no character
+int of an object: cast
+int of DBNull: InvalidCastException: Object cannot be cast from DBNull to other types.
+sbyte of an enum: OverflowException: Value was either too large or too small for a signed byte.
+DateTime 2024-05-17 08:30:15 Unspecified | DateTime 2024-05-17 00:00:00 Unspecified | DateTime 2000-01-02 00:00:00 Unspecified | DateTime 2000-01-02 03:04:05 Utc | DateTime 0001-01-01 00:00:00 Unspecified | DateTime 0001-01-01 00:00:00 Unspecified | DateTime 2024-05-17 08:30:15 Utc | DateTime 2024-05-17 06:30:15 Utc
+DateTime 2024-12-31 23:59:59 Unspecified | False 0 | False | True DateTime 1999-01-01 00:00:00 Utc Local
+date of a number: InvalidCastException: Invalid cast from 'Int32' to 'DateTime'.
+date of an object: cast
+date of text: format
+parse null: ArgumentNullException: Value cannot be null. (Parameter 's')

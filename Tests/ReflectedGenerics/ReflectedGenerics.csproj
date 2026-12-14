@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    The program is published with the instantiations it makes at run time as reflectable. Both spellings are
+    used: the one of C# with full names and the one Type.ToString prints.
+  -->
+  <PropertyGroup>
+    <IL2XReflect>System.Collections.Generic.List&lt;Model.Item&gt;;System.Collections.Generic.Dictionary`2[System.String,Model.Item[]];Model.Pair&lt;System.Int64, System.String&gt;;Model.Outer&lt;System.Int32&gt;+Inner&lt;System.String&gt;</IL2XReflect>
+  </PropertyGroup>
+
+</Project>

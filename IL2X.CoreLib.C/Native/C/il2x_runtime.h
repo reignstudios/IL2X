@@ -53,12 +53,18 @@ typedef struct il2x_interface_map
 #define IL2X_TYPE_GENERIC       0x40 /* an instantiation of a generic type */
 #define IL2X_TYPE_PRIMITIVE     0x80 /* bool, char, the integers and floating point numbers of fixed and native size */
 #define IL2X_TYPE_NULLABLE      0x100 /* a System.Nullable<T>; elementType is T */
+#define IL2X_TYPE_REFLECTABLE   0x200 /* info is the first member of an il2x_type_reflection */
+#define IL2X_TYPE_SEALED        0x400 /* no type can derive from it; only set in programs that ask (System.Type.IsSealed) */
+#define IL2X_TYPE_GENERIC_DEFINITION 0x800 /* a generic type without type arguments (typeof(List<>)), see il2x_generic.h; elementSize is the number of its type parameters */
+#define IL2X_TYPE_CREATED       0x1000 /* the program has objects of the type; only set in programs that ask (RuntimeHelpers.GetUninitializedObject) */
 
 /*
- * The upper half of the flags of a type is the index of the assembly that defined it (il2x_assembly.h).
+ * Bits 16 to 23 of the flags of a type are the index of the assembly that defined it (il2x_assembly.h).
  * Only set in programs that use System.Reflection.Assembly; 0 everywhere else.
  */
 #define IL2X_TYPE_ASSEMBLY_SHIFT 16
+#define IL2X_TYPE_ASSEMBLY_MASK  0x00FF0000UL
+#define IL2X_TYPE_ASSEMBLY(type) (((type)->flags & IL2X_TYPE_ASSEMBLY_MASK) >> IL2X_TYPE_ASSEMBLY_SHIFT)
 
 #define IL2X_ENUM_FLAGS    0x1 /* the enum has the [Flags] attribute */
 #define IL2X_ENUM_UNSIGNED 0x2 /* the underlying type is unsigned */
@@ -80,7 +86,8 @@ typedef struct il2x_field
 /*
  * What reflection (System.Type, System.Enum) needs to know about a type beyond its runtime description.
  * Only emitted for programs that create System.Type objects, and only for value types, types with a GUID,
- * delegate types with a factory and, in programs that list fields, types with fields.
+ * delegate types with a factory, in programs that list fields, types with fields, and types whose static
+ * constructor the program can run by reflection.
  */
 typedef struct il2x_type_info
 {
@@ -94,19 +101,30 @@ typedef struct il2x_type_info
 	il2x_fnptr delegateFactory;            /* delegate types: 'D* (void* function)', a delegate that calls a native function; 0 when there is none */
 	il2x_u32 fieldCount;                   /* the fields the type declares, in declaration order; only in programs that list fields */
 	const il2x_field* fields;
+	il2x_fnptr initializer;                /* 'void (void)': runs the static constructor if it has not run yet; 0 when there is none */
 } il2x_type_info;
+
+/*
+ * What a program that was published with reflectable assemblies or types (--reflect) keeps of such a type.
+ * The info of a type with IL2X_TYPE_REFLECTABLE is the first member of one of these.
+ */
+typedef struct il2x_type_reflection
+{
+	il2x_type_info info;
+	il2x_fnptr activator;                  /* 'object (object[] args, bool nonPublic)': creates an object with the constructor that takes the arguments */
+} il2x_type_reflection;
 
 /* Runtime description of a managed type. Instances are constant data emitted by the compiler. */
 struct il2x_type
 {
 	const il2x_type* baseType;
-	const il2x_type* elementType;          /* of an array; the T of a System.Nullable<T> */
+	const il2x_type* elementType;          /* of an array; the T of a System.Nullable<T>; the underlying type of an enum */
 	const char* name;                      /* full name in UTF-8, or 0 when names are stripped */
 	il2x_u32 size;                         /* allocation size of an instance (boxed size for value types) */
-	il2x_u32 elementSize;                  /* arrays only */
+	il2x_u32 elementSize;                  /* of an array; the number of type parameters of a generic type definition */
 	il2x_u32 flags;
 	il2x_u32 interfaceCount;
-	const il2x_interface_map* interfaces;  /* every implemented interface, inherited ones included */
+	const il2x_interface_map* interfaces;  /* every implemented interface, inherited ones included; then, behind an entry without a type, those the type can be used through by variance */
 	const il2x_fnptr* vtable;
 	const il2x_type_info* info;            /* 0 when the program does not need it */
 	/*
@@ -321,6 +339,16 @@ il2x_array* il2x_new_array(const il2x_type* arrayType, il2x_native_int length);
 il2x_object* il2x_is_instance_of_class(il2x_object* object, const il2x_type* type);
 il2x_object* il2x_is_instance_of_interface(il2x_object* object, const il2x_type* interfaceType);
 il2x_object* il2x_is_instance_of_exact(il2x_object* object, const il2x_type* type);
+
+/* An array type of references: the object is an array of it, or of something its elements are (array covariance). */
+il2x_object* il2x_is_instance_of_array(il2x_object* object, const il2x_type* arrayType);
+il2x_object* il2x_cast_array(il2x_object* object, const il2x_type* arrayType);
+
+/*
+ * Whether everything of 'type' is a 'target': the same type, a base class, an interface it implements or,
+ * for arrays of references, an array of something the elements are (array covariance).
+ */
+il2x_bool il2x_type_is_a(const il2x_type* type, const il2x_type* target);
 
 il2x_object* il2x_cast_class(il2x_object* object, const il2x_type* type);
 il2x_object* il2x_cast_interface(il2x_object* object, const il2x_type* interfaceType);

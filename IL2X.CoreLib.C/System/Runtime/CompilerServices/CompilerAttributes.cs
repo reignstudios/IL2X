@@ -31,6 +31,25 @@ namespace System.Runtime.CompilerServices
 		public IndexerNameAttribute(string indexerName) { }
 	}
 
+	/// <summary>The value of a decimal constant, which metadata has no form for; only compilers read it.</summary>
+	[AttributeUsage(AttributeTargets.Field | AttributeTargets.Parameter, Inherited = false)]
+	public sealed class DecimalConstantAttribute : Attribute
+	{
+		private readonly decimal _value;
+
+		public DecimalConstantAttribute(byte scale, byte sign, uint hi, uint mid, uint low)
+		{
+			_value = new decimal((int)low, (int)mid, (int)hi, sign != 0, scale);
+		}
+
+		public DecimalConstantAttribute(byte scale, byte sign, int hi, int mid, int low)
+		{
+			_value = new decimal(low, mid, hi, sign != 0, scale);
+		}
+
+		public decimal Value => _value;
+	}
+
 	[AttributeUsage(AttributeTargets.All, Inherited = false)]
 	public sealed class IsReadOnlyAttribute : Attribute
 	{
@@ -116,5 +135,13 @@ namespace System.Runtime.CompilerServices
 
 		/// <summary>Function pointers with the calling conventions of native code.</summary>
 		public const string UnmanagedSignatureCallingConvention = nameof(UnmanagedSignatureCallingConvention);
+
+		/// <summary>Code cannot be generated while the program runs: everything is compiled ahead of time.</summary>
+		public static bool IsDynamicCodeSupported => false;
+
+		public static bool IsDynamicCodeCompiled => false;
+
+		public static bool IsSupported(string feature) => feature == NumericIntPtr || feature == ByRefFields || feature == VirtualStaticsInInterfaces
+			|| feature == DefaultImplementationsOfInterfaces || feature == InlineArrayTypes || feature == UnmanagedSignatureCallingConvention;
 	}
 }

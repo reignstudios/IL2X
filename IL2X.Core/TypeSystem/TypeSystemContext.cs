@@ -33,6 +33,7 @@ public sealed partial class TypeSystemContext
 
 	private readonly Dictionary<(TypeDefinition Definition, string Arguments), ResolvedType> definitionTypes = [];
 	private readonly Dictionary<ResolvedType, ResolvedType> arrayTypes = [];
+	private readonly Dictionary<TypeDefinition, ResolvedType> genericDefinitionTypes = [];
 	private readonly Dictionary<ResolvedType, ResolvedType> pointerTypes = [];
 	private readonly Dictionary<ResolvedType, ResolvedType> byRefTypes = [];
 	private readonly Dictionary<ResolvedType, int> genericDepths = [];
@@ -146,10 +147,8 @@ public sealed partial class TypeSystemContext
 	/// </summary>
 	public ResolvedType? FindTypeByName(string name, AssemblyDefinition callingAssembly)
 	{
-		if (name.Contains('[') || name.Contains('`') || name.Contains('*') || name.Contains('&'))
-		{
-			throw new CompilationException($"Type.GetType(\"{name}\"): names of generic types, arrays, pointers and references are not supported");
-		}
+		// generic types, arrays, pointers and references: looked up when the program runs
+		if (name.Contains('[') || name.Contains('`') || name.Contains('*') || name.Contains('&')) return null;
 
 		string typeName = name;
 		string? assemblyName = null;
@@ -197,6 +196,18 @@ public sealed partial class TypeSystemContext
 
 	private CustomAttributeIndex? customAttributes;
 
+	/// <summary>What the program was published with as reflectable; empty unless names were given.</summary>
+	internal ReflectableSet Reflectable { get; init; } = ReflectableSet.Empty;
+
+	/// <summary>The type a name of the reflectable set stands for.</summary>
+	internal ResolvedType GetNamedType(ReflectableTypeName name)
+	{
+		var type = name.Arguments.Count == 0 ? ResolveType(name.Definition, GenericContext.Empty)
+			: GetDefinitionType(name.Definition, [.. name.Arguments.Select(GetNamedType)]);
+		foreach (int rank in name.ArrayRanks) type = rank == 1 ? GetArrayType(type) : GetMultiDimArrayType(type, rank);
+		return type;
+	}
+
 	/// <summary>Which attribute types are applied somewhere in the program.</summary>
 	internal CustomAttributeIndex CustomAttributes => customAttributes ??= new CustomAttributeIndex(this);
 
@@ -207,6 +218,33 @@ public sealed partial class TypeSystemContext
 	/// (System.Type.GetFields) and needs the field tables of its types. Null when the core library has no such method.
 	/// </summary>
 	public ResolvedMethod? FieldTableLookup => fieldTableLookup ??= GetCoreType("IL2X.Runtime", "ReflectionNative").FindMethod("FieldCount");
+
+	private ResolvedMethod? sealedLookup;
+
+	/// <summary>
+	/// IL2X.Runtime.ReflectionNative.TypeFlagsWithSealed(void*): a program that calls it asks types whether
+	/// they are sealed (System.Type.IsSealed) and needs that in the descriptions of its types. Null when the
+	/// core library has no such method.
+	/// </summary>
+	public ResolvedMethod? SealedLookup => sealedLookup ??= GetCoreType("IL2X.Runtime", "ReflectionNative").FindMethod("TypeFlagsWithSealed");
+
+	private ResolvedMethod? interfaceTableLookup;
+
+	/// <summary>
+	/// IL2X.Runtime.ReflectionNative.InterfaceCount(void*): a program that calls it lists the interfaces of
+	/// types (System.Type.GetInterfaces) and needs every interface of every described type. Null when the
+	/// core library has no such method.
+	/// </summary>
+	public ResolvedMethod? InterfaceTableLookup => interfaceTableLookup ??= GetCoreType("IL2X.Runtime", "ReflectionNative").FindMethod("InterfaceCount");
+
+	private ResolvedMethod? typeAssignableLookup;
+
+	/// <summary>
+	/// IL2X.Runtime.ReflectionNative.TypeIsAssignable(void*, void*): a program that calls it compares types
+	/// (System.Type.IsAssignableFrom), also ones it has no objects of, so those name the interfaces they
+	/// implement as well. Null when the core library has no such method.
+	/// </summary>
+	public ResolvedMethod? TypeAssignableLookup => typeAssignableLookup ??= GetCoreType("IL2X.Runtime", "ReflectionNative").FindMethod("TypeIsAssignable");
 
 	private ResolvedMethod? delegateFactoryLookup;
 
@@ -242,6 +280,128 @@ public sealed partial class TypeSystemContext
 
 	/// <summary>Generates the code behind the descriptions of methods.</summary>
 	internal MethodDescriptionGenerator MethodDescriptions => methodDescriptions ??= new MethodDescriptionGenerator(this);
+
+	private TypeListingGenerator? typeListing;
+
+	/// <summary>Generates the code behind Assembly.GetTypes and the static constructors reflection can run.</summary>
+	internal TypeListingGenerator TypeListing => typeListing ??= new TypeListingGenerator(this);
+
+	private ResolvedMethod? allTypesLister;
+	private bool allTypesListerSearched;
+
+	/// <summary>
+	/// System.Reflection.RuntimeAssembly.GetTypes(): what a call of Assembly.GetTypes reaches when the compiler
+	/// does not know which assembly it is called on. A program that contains it keeps the types of every
+	/// assembly. Null when the core library has no such method.
+	/// </summary>
+	public ResolvedMethod? AllTypesLister
+	{
+		get
+		{
+			if (!allTypesListerSearched)
+			{
+				allTypesListerSearched = true;
+				if (CoreLibModule.GetType("System.Reflection", "RuntimeAssembly") != null) allTypesLister = GetCoreType("System.Reflection", "RuntimeAssembly").FindMethod("GetTypes", []);
+			}
+			return allTypesLister;
+		}
+	}
+
+	private ResolvedMethod? typeInitializerLookup;
+
+	/// <summary>
+	/// IL2X.Runtime.ReflectionNative.TypeInitializer(void*): finds the function that runs the static constructor
+	/// of a type given as an object. A program that calls it keeps the static constructors of the types it
+	/// lists. Null when the core library has no such method.
+	/// </summary>
+	public ResolvedMethod? TypeInitializerLookup => typeInitializerLookup ??= GetCoreType("IL2X.Runtime", "ReflectionNative").FindMethod("TypeInitializer");
+
+	private ResolvedMethod? typeActivatorLookup;
+
+	/// <summary>
+	/// IL2X.Runtime.ReflectionNative.TypeActivator(void*): finds the function that creates an object of a type
+	/// given as an object. A program that calls it keeps the constructors of its reflectable types (see
+	/// <see cref="ReflectableSet"/>). Null when the core library has no such method.
+	/// </summary>
+	public ResolvedMethod? TypeActivatorLookup => typeActivatorLookup ??= GetCoreType("IL2X.Runtime", "ReflectionNative").FindMethod("TypeActivator");
+
+	private ResolvedMethod? uninitializedLookup;
+
+	/// <summary>
+	/// IL2X.Runtime.ReflectionNative.NewUninitialized(void*): makes an object of a type given as an object
+	/// without a constructor. In a program that calls it the reflectable types count as created (see
+	/// <see cref="ReflectableSet"/>) and the descriptions of types say which of them the program has objects
+	/// of. Null when the core library has no such method.
+	/// </summary>
+	public ResolvedMethod? UninitializedLookup => uninitializedLookup ??= GetCoreType("IL2X.Runtime", "ReflectionNative").FindMethod("NewUninitialized");
+
+	private ResolvedMethod? memberTableLookup;
+	private bool memberTableLookupSearched;
+
+	/// <summary>
+	/// IL2X.Runtime.MemberNative.Find(void*): finds the members of a type given as an object. A program that
+	/// calls it keeps the members of its reflectable types (see <see cref="ReflectableSet"/>). Null when the
+	/// core library has no such method.
+	/// </summary>
+	public ResolvedMethod? MemberTableLookup
+	{
+		get
+		{
+			if (!memberTableLookupSearched)
+			{
+				memberTableLookupSearched = true;
+				if (CoreLibModule.GetType("IL2X.Runtime", "MemberNative") != null) memberTableLookup = GetCoreType("IL2X.Runtime", "MemberNative").FindMethod("Find");
+			}
+			return memberTableLookup;
+		}
+	}
+
+	/// <summary>
+	/// IL2X.Runtime.MemberNative.MethodCount(int): the number of methods and constructors of a reflectable
+	/// type. A program that calls it keeps every method and constructor of its reflectable types. Null when
+	/// the core library has no such method.
+	/// </summary>
+	public ResolvedMethod? MemberMethodsLookup => MemberTableLookup?.DeclaringType.FindMethod("MethodCount");
+
+	/// <summary>
+	/// IL2X.Runtime.MemberNative.PropertyCount(int): the number of properties of a reflectable type. A program
+	/// that calls it keeps the properties of its reflectable types and, for their accessors, the methods.
+	/// Null when the core library has no such method.
+	/// </summary>
+	public ResolvedMethod? MemberPropertiesLookup => MemberTableLookup?.DeclaringType.FindMethod("PropertyCount");
+
+	/// <summary>
+	/// IL2X.Runtime.EventNative.Count(int): the number of events of a reflectable type. A program that calls
+	/// it keeps the events of its reflectable types and, for the methods that add and remove handlers, the
+	/// methods. Null when the core library has no such method.
+	/// </summary>
+	public ResolvedMethod? MemberEventsLookup
+	{
+		get
+		{
+			if (!memberEventsLookupSearched)
+			{
+				memberEventsLookupSearched = true;
+				if (CoreLibModule.GetType("IL2X.Runtime", "EventNative") != null) memberEventsLookup = GetCoreType("IL2X.Runtime", "EventNative").FindMethod("Count");
+			}
+			return memberEventsLookup;
+		}
+	}
+
+	private ResolvedMethod? memberEventsLookup;
+	private bool memberEventsLookupSearched;
+
+	/// <summary>
+	/// IL2X.Runtime.MemberNative.Attributes(int): the code that creates the custom attributes of a reflectable
+	/// type and of its fields and properties. A program that calls it keeps those attributes. Null when the
+	/// core library has no such method.
+	/// </summary>
+	public ResolvedMethod? MemberAttributesLookup => MemberTableLookup?.DeclaringType.FindMethod("Attributes");
+
+	private MemberAccessGenerator? memberAccess;
+
+	/// <summary>Generates the code that reads and writes the members of reflectable types.</summary>
+	internal MemberAccessGenerator MemberAccess => memberAccess ??= new MemberAccessGenerator(this);
 
 	/// <summary>System.Nullable&lt;T&gt; for some T.</summary>
 	public static bool IsNullable(ResolvedType type) => type.GenericArguments.Count == 1 && type.Definition is { Name: "Nullable`1", Namespace: "System" };
@@ -302,6 +462,144 @@ public sealed partial class TypeSystemContext
 		if (elementType.IsPointerLike) return null;
 		var definition = CoreLibModule.GetType("IL2X.Runtime", "SZArrayHelper`1");
 		return definition != null ? GetDefinitionType(definition, [elementType]) : null;
+	}
+
+	/// <summary>The class of the core library that compares the values of a Nullable&lt;T&gt; of the given T.</summary>
+	public ResolvedType GetNullableComparer(ResolvedType valueType)
+	{
+		var definition = CoreLibModule.GetType("System.Collections.Generic", "NullableComparer`1")
+			?? throw new CompilationException("The core library has no System.Collections.Generic.NullableComparer<T>");
+		return GetDefinitionType(definition, [valueType]);
+	}
+
+	/// <summary>
+	/// The stand-in of a generic type without type arguments, which is what typeof(List&lt;&gt;) names. Nothing
+	/// of such a type can be compiled; a program can only compare it with what an instantiation says it was
+	/// made of and find instantiations by it (System.Type.GetGenericTypeDefinition, MakeGenericType). It is
+	/// an interface without methods to everything that does not look at <see cref="ResolvedType.GenericDefinition"/>.
+	/// </summary>
+	public ResolvedType GetGenericDefinitionType(TypeDefinition definition)
+	{
+		if (!genericDefinitionTypes.TryGetValue(definition, out var type))
+		{
+			type = Register(new ResolvedType(this, allTypes.Count, ResolvedTypeKind.Interface, definition.FullName.Replace('/', '+')) { GenericDefinition = definition }, []);
+			genericDefinitionTypes.Add(definition, type);
+		}
+		return type;
+	}
+
+	/// <summary>The stand-in of the generic type a reference names without type arguments (see <see cref="GetGenericDefinitionType"/>); null for every other reference.</summary>
+	public ResolvedType? FindGenericDefinitionType(TypeReference reference)
+	{
+		if (reference is TypeSpecification or GenericParameter) return null;
+		var definition = ResolveDefinition(reference);
+		return definition.HasGenericParameters && definition != missingTypeDefinition ? GetGenericDefinitionType(definition) : null;
+	}
+
+	private ResolvedMethod? genericTableLookup;
+	private bool genericTableLookupSearched;
+
+	/// <summary>
+	/// IL2X.Runtime.GenericNative.Find(void*): finds what generic type a type was made of and with which type
+	/// arguments. A program that calls it keeps that for every instantiation of a generic type it has a
+	/// runtime description of. Null when the core library has no such method.
+	/// </summary>
+	public ResolvedMethod? GenericTableLookup
+	{
+		get
+		{
+			if (!genericTableLookupSearched)
+			{
+				genericTableLookupSearched = true;
+				if (CoreLibModule.GetType("IL2X.Runtime", "GenericNative") != null) genericTableLookup = GetCoreType("IL2X.Runtime", "GenericNative").FindMethod("Find");
+			}
+			return genericTableLookup;
+		}
+	}
+
+	private ResolvedMethod? arrayTypeTableLookup;
+	private bool arrayTypeTableLookupSearched;
+
+	/// <summary>
+	/// IL2X.Runtime.ArrayTypeNative.Find(void*, int): finds the array type of an element type. A program that
+	/// calls it carries the table of its array types, and every array type it has a runtime description of
+	/// counts as one it creates. Null when the core library has no such method.
+	/// </summary>
+	public ResolvedMethod? ArrayTypeTableLookup
+	{
+		get
+		{
+			if (!arrayTypeTableLookupSearched)
+			{
+				arrayTypeTableLookupSearched = true;
+				if (CoreLibModule.GetType("IL2X.Runtime", "ArrayTypeNative") != null) arrayTypeTableLookup = GetCoreType("IL2X.Runtime", "ArrayTypeNative").FindMethod("Find");
+			}
+			return arrayTypeTableLookup;
+		}
+	}
+
+	private ResolvedMethod? typeNameTableLookup;
+	private bool typeNameTableLookupSearched;
+
+	/// <summary>
+	/// IL2X.Runtime.TypeNameNative.Find(byte*, int, bool): finds a type by its name. A program that calls it
+	/// carries the table of the types that have a runtime description. Null when the core library has no
+	/// such method.
+	/// </summary>
+	public ResolvedMethod? TypeNameTableLookup
+	{
+		get
+		{
+			if (!typeNameTableLookupSearched)
+			{
+				typeNameTableLookupSearched = true;
+				if (CoreLibModule.GetType("IL2X.Runtime", "TypeNameNative") != null) typeNameTableLookup = GetCoreType("IL2X.Runtime", "TypeNameNative").FindMethod("Find");
+			}
+			return typeNameTableLookup;
+		}
+	}
+
+	private ResolvedMethod? genericMethodLookup;
+	private bool genericMethodLookupSearched;
+
+	/// <summary>
+	/// IL2X.Runtime.GenericMethodNative.Find(int, void**): finds the instantiation of a generic method with the
+	/// given type arguments. In a program that calls it the reflectable types list their generic methods, and
+	/// the instantiations of those that are part of the program can be found (see <see cref="ReflectableSet"/>).
+	/// Null when the core library has no such method.
+	/// </summary>
+	public ResolvedMethod? GenericMethodLookup
+	{
+		get
+		{
+			if (!genericMethodLookupSearched)
+			{
+				genericMethodLookupSearched = true;
+				if (CoreLibModule.GetType("IL2X.Runtime", "GenericMethodNative") != null) genericMethodLookup = GetCoreType("IL2X.Runtime", "GenericMethodNative").FindMethod("Find");
+			}
+			return genericMethodLookup;
+		}
+	}
+
+	private ResolvedMethod? genericTableMaker;
+	private bool genericTableMakerSearched;
+
+	/// <summary>
+	/// IL2X.Runtime.GenericNative.Make(void*, void**): finds the instantiation of a generic type with the given
+	/// type arguments. It reads the same table as <see cref="GenericTableLookup"/>, so a program that calls it
+	/// keeps the same. Null when the core library has no such method.
+	/// </summary>
+	public ResolvedMethod? GenericTableMaker
+	{
+		get
+		{
+			if (!genericTableMakerSearched)
+			{
+				genericTableMakerSearched = true;
+				if (CoreLibModule.GetType("IL2X.Runtime", "GenericNative") != null) genericTableMaker = GetCoreType("IL2X.Runtime", "GenericNative").FindMethod("Make");
+			}
+			return genericTableMaker;
+		}
 	}
 
 	public ResolvedType GetPointerType(ResolvedType elementType)

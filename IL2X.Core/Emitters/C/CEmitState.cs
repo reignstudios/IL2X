@@ -257,10 +257,134 @@ internal sealed class CEmitState
 
 	private bool? listsFields;
 
+	/// <summary>The program asks types whether they are sealed (System.Type.IsSealed), so the types say it.</summary>
+	public bool TellsSealed => tellsSealed ??= Types.SealedLookup is { } lookup && Program.Methods.Contains(lookup);
+
+	private bool? tellsSealed;
+
+	/// <summary>The program makes objects of types it only knows at run time without a constructor (RuntimeHelpers.GetUninitializedObject), so the types say whether the program has objects of them.</summary>
+	public bool CreatesUninitialized => createsUninitialized ??= Types.UninitializedLookup is { } lookup && Program.Methods.Contains(lookup);
+
+	private bool? createsUninitialized;
+
+	/// <summary>The program lists the interfaces of types (System.Type.GetInterfaces), so every described type names all of its interfaces.</summary>
+	public bool ListsInterfaces => listsInterfaces ??= Types.InterfaceTableLookup is { } lookup && Program.Methods.Contains(lookup);
+
+	private bool? listsInterfaces;
+
+	private Dictionary<Mono.Cecil.TypeDefinition, List<ResolvedType>>? variantInterfaces;
+
+	/// <summary>
+	/// The interfaces with variant type parameters that are cast to, called through or named with typeof, by the generic interface
+	/// they are made of: a type that implements another one of the same generic interface can be one of them.
+	/// </summary>
+	public IReadOnlyDictionary<Mono.Cecil.TypeDefinition, List<ResolvedType>> VariantInterfaces
+	{
+		get
+		{
+			if (variantInterfaces != null) return variantInterfaces;
+			variantInterfaces = [];
+			foreach (var type in Program.UsedTypes)
+			{
+				if (!type.RequiresRuntimeType || !type.IsVariantTarget || !type.IsVariantInterface) continue;
+				if (!variantInterfaces.TryGetValue(type.Definition!, out var list)) variantInterfaces.Add(type.Definition!, list = []);
+				list.Add(type);
+			}
+			return variantInterfaces;
+		}
+	}
+
+	/// <summary>
+	/// The program asks whether a type can be assigned to another (System.Type.IsAssignableFrom), so a type
+	/// without instances names the interfaces it implements among those the program describes.
+	/// </summary>
+	public bool ComparesTypes => comparesTypes ??= Types.TypeAssignableLookup is { } lookup && Program.Methods.Contains(lookup);
+
+	private bool? comparesTypes;
+
 	/// <summary>The program asks delegates for their methods (System.Delegate.Method), so it carries the table of the methods delegates are made of.</summary>
 	public bool DescribesMethods => describesMethods ??= Types.MethodTableLookup is { } lookup && Program.Methods.Contains(lookup);
 
 	private bool? describesMethods;
+
+	/// <summary>
+	/// Code of the program reads the table of described methods (il2x_method.h) although nothing is in it: a
+	/// question about a method that cannot be answered before the program runs. The table has to be there.
+	/// </summary>
+	public bool ReadsMethodTable => readsMethodTable ??= CallsNativeOf(Types.MethodTableLookup);
+
+	private bool? readsMethodTable;
+
+	/// <summary>Like <see cref="ReadsMethodTable"/>, for the table of the members of the reflectable types (il2x_member.h).</summary>
+	public bool ReadsMemberTable => readsMemberTable ??= CallsNativeOf(Types.MemberTableLookup);
+
+	private bool? readsMemberTable;
+
+	/// <summary>Whether the program calls a native function of the class a table lookup is declared in.</summary>
+	private bool CallsNativeOf(ResolvedMethod? lookup)
+	{
+		if (lookup == null) return false;
+		var native = lookup.DeclaringType;
+		foreach (var method in Program.Methods)
+		{
+			if (method.DeclaringType == native && !method.HasILBody) return true;
+		}
+		return false;
+	}
+
+	/// <summary>The program asks types it only knows at run time for their members, so it carries the table of the members of its reflectable types.</summary>
+	public bool ReflectsMembers => reflectsMembers ??= Types.MemberTableLookup is { } lookup && Program.Methods.Contains(lookup);
+
+	private bool? reflectsMembers;
+
+	/// <summary>The program asks types it only knows at run time for their methods and constructors, so its reflectable types keep theirs.</summary>
+	public bool ReflectsMethods => reflectsMethods ??= (Types.MemberMethodsLookup is { } lookup && Program.Methods.Contains(lookup)) || ReflectsProperties || ReflectsEvents;
+
+	private bool? reflectsMethods;
+
+	/// <summary>The program asks types it only knows at run time for their properties, so its reflectable types keep theirs, and their methods for the accessors.</summary>
+	public bool ReflectsProperties => reflectsProperties ??= Types.MemberPropertiesLookup is { } lookup && Program.Methods.Contains(lookup);
+
+	private bool? reflectsProperties;
+
+	/// <summary>The program asks types it only knows at run time for their events, so its reflectable types keep theirs, and their methods for the ones that add and remove handlers.</summary>
+	public bool ReflectsEvents => reflectsEvents ??= Types.MemberEventsLookup is { } lookup && Program.Methods.Contains(lookup);
+
+	private bool? reflectsEvents;
+
+	/// <summary>The program asks types what generic type they were made of or makes instantiations of generic types, so it has the table of the instantiations of generic types.</summary>
+	public bool DescribesGenerics => describesGenerics ??= (Types.GenericTableLookup is { } lookup && Program.Methods.Contains(lookup))
+		|| (Types.GenericTableMaker is { } maker && Program.Methods.Contains(maker));
+
+	private bool? describesGenerics;
+
+	/// <summary>The program finds array types by their element type at run time, so it has the table of its array types.</summary>
+	public bool FindsArrayTypes => findsArrayTypes ??= Types.ArrayTypeTableLookup is { } lookup && Program.Methods.Contains(lookup);
+
+	private bool? findsArrayTypes;
+
+	/// <summary>Whether the program finds types by a name of the running program (Type.GetType, Assembly.GetType) and needs the table of its types for it.</summary>
+	public bool FindsTypesByName => findsTypesByName ??= Types.TypeNameTableLookup is { } lookup && Program.Methods.Contains(lookup);
+
+	private bool? findsTypesByName;
+
+	/// <summary>
+	/// The program makes instantiations of generic methods at run time (MethodInfo.MakeGenericMethod), so its
+	/// reflectable types list their generic methods and it has the table of the instantiations of those.
+	/// </summary>
+	public bool MakesGenericMethods => makesGenericMethods ??= Types.GenericMethodLookup is { } lookup && Program.Methods.Contains(lookup);
+
+	private bool? makesGenericMethods;
+
+	/// <summary>Like <see cref="ReadsMethodTable"/>, for the table of the instantiations of generic methods (il2x_genericmethod.h).</summary>
+	public bool ReadsGenericMethodTable => readsGenericMethodTable ??= CallsNativeOf(Types.GenericMethodLookup);
+
+	private bool? readsGenericMethodTable;
+
+	/// <summary>The program asks types it only knows at run time for their attributes, so its reflectable types keep theirs.</summary>
+	public bool ReflectsAttributes => reflectsAttributes ??= Types.MemberAttributesLookup is { } lookup && Program.Methods.Contains(lookup);
+
+	private bool? reflectsAttributes;
 
 	// ---- assemblies ----
 
@@ -299,7 +423,7 @@ internal sealed class CEmitState
 		if (!UsesAssemblies) return 0;
 		while (type.Definition == null && type.ElementType != null) type = type.ElementType;
 
-		var assembly = type.Definition?.Module?.Assembly;
+		var assembly = (type.Definition ?? type.GenericDefinition)?.Module?.Assembly;
 		if (assembly == null) return 0;
 		for (int i = 0; i != Assemblies.Count; ++i)
 		{

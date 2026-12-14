@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System.Collections.ObjectModel;
 
 namespace System
@@ -27,6 +28,15 @@ namespace System
 		}
 
 		public AggregateException(params Exception[] innerExceptions) : this(DefaultMessage, innerExceptions)
+		{
+		}
+
+		public AggregateException(IEnumerable<Exception> innerExceptions) : this(DefaultMessage, innerExceptions)
+		{
+		}
+
+		public AggregateException(string? message, IEnumerable<Exception> innerExceptions)
+			: this(message, innerExceptions != null ? new List<Exception>(innerExceptions).ToArray() : null!)
 		{
 		}
 

@@ -31,8 +31,9 @@ namespace System.Reflection
 
 	/// <summary>
 	/// A field of a type.
-	/// Deviation from .NET: a field is described (name, type, visibility), but its value cannot be read or
-	/// written through this class, and it has no attributes. The descriptions are only part of a program
+	/// Deviation from .NET: every field is described (name, type, visibility), but its value can only be read
+	/// and written for the types the program was published with as reflectable (--reflect) and for the
+	/// members of enums, and it has no attributes. The descriptions are only part of a program
 	/// that lists fields (<see cref="Type.GetFields(BindingFlags)"/>), and the names are missing when type
 	/// names are stripped from the build. The types of the base class library have the fields of
 	/// IL2X.CoreLib.C, which are not those of .NET where they are private; primitive types have none.
@@ -41,8 +42,7 @@ namespace System.Reflection
 	{
 		protected FieldInfo() { }
 
-		/// <summary>The type that declares the field.</summary>
-		public abstract Type DeclaringType { get; }
+		public override MemberTypes MemberType => MemberTypes.Field;
 
 		/// <summary>
 		/// The type of the field. Deviation from .NET: pointer types have no Type object; asking for the type
@@ -60,7 +60,32 @@ namespace System.Reflection
 		/// <summary>The field is a constant.</summary>
 		public abstract bool IsLiteral { get; }
 
-		public override Module Module => DeclaringType.Module;
+		/// <summary>
+		/// The value of the field in an object; a static field is read with null. A value of a value type comes in a box.
+		/// Deviation from .NET: only the fields of the types the program was published with as reflectable
+		/// (--reflect) and the members of enums can be read; for every other type this throws NotSupportedException.
+		/// </summary>
+		public abstract object? GetValue(object? obj);
+
+		/// <summary>
+		/// Stores a value in the field of an object; a static field is written with null as the object. Like
+		/// .NET: null stands for the default value of a value type, a number is widened to the type of the
+		/// field, a value of any other type than the field is refused with ArgumentException, and constants
+		/// and static readonly fields cannot be written. A field of a struct is written in the box that is passed.
+		/// Deviation from .NET: only for the types the program was published with as reflectable, see <see cref="GetValue"/>.
+		/// </summary>
+		public abstract void SetValue(object? obj, object? value);
+
+		/// <summary>The value of a constant; for a constant of an enum type the number, not the enum value.</summary>
+		public virtual object? GetRawConstantValue() => throw new InvalidOperationException("Operation is not valid due to the current state of the object.");
+
+		public override Module Module => DeclaringType!.Module;
+
+		public static bool operator ==(FieldInfo? left, FieldInfo? right) => left is null ? right is null : ReferenceEquals(left, right) || left.Equals(right);
+		public static bool operator !=(FieldInfo? left, FieldInfo? right) => !(left == right);
+
+		public override bool Equals(object? obj) => base.Equals(obj);
+		public override int GetHashCode() => base.GetHashCode();
 	}
 
 	/// <summary>The one implementation of <see cref="FieldInfo"/>: an entry of the field table of a type.</summary>
@@ -95,6 +120,78 @@ namespace System.Reflection
 		public override bool IsStatic => (Flags & ReflectionNative.FieldStatic) != 0;
 		public override bool IsInitOnly => (Flags & ReflectionNative.FieldInitOnly) != 0;
 		public override bool IsLiteral => (Flags & ReflectionNative.FieldLiteral) != 0;
+
+		public override object? GetValue(object? obj)
+		{
+			uint flags = Flags;
+			bool isStatic = (flags & ReflectionNative.FieldStatic) != 0;
+			if (_declaringType.IsEnum)
+			{
+				// the members of an enum are in its tables; its one instance field is the number
+				if (isStatic) return Enum.Parse(_declaringType, Name);
+				CheckTarget(obj);
+				return Convert.ChangeType(obj, Enum.GetUnderlyingType(_declaringType));
+			}
+
+			if (!isStatic) CheckTarget(obj);
+			if (!MemberNative.AnyReflectable()) throw NotReflectable();
+			int row = _declaringType.MemberRow;
+			delegate*<object?, int, object?> getter = row >= 0 ? MemberNative.FieldGetter(row) : null;
+			if (getter == null) throw NotReflectable();
+			return getter(obj, _index);
+		}
+
+		public override void SetValue(object? obj, object? value)
+		{
+			uint flags = Flags;
+			bool isStatic = (flags & ReflectionNative.FieldStatic) != 0;
+			if ((flags & ReflectionNative.FieldLiteral) != 0) throw new FieldAccessException("Cannot set a constant field.");
+			if (!isStatic) CheckTarget(obj);
+			else if ((flags & ReflectionNative.FieldInitOnly) != 0)
+			{
+				throw new FieldAccessException("Cannot set initonly static field '" + Name + "' after type '" + _declaringType.FullName + "' is initialized.");
+			}
+
+			if (!MemberNative.AnyReflectable()) throw NotReflectable();
+			int row = _declaringType.MemberRow;
+			delegate*<object?, int, object?, void> setter = row >= 0 && !_declaringType.IsEnum ? MemberNative.FieldSetter(row) : null;
+			if (setter == null) throw NotReflectable();
+			setter(obj, _index, RuntimeMethodInfo.ConvertArgument(value, FieldType));
+		}
+
+		public override object? GetRawConstantValue()
+		{
+			if (!IsLiteral) throw new InvalidOperationException("Operation is not valid due to the current state of the object.");
+			object? value = GetValue(null);
+			return value is Enum ? Convert.ChangeType(value, Enum.GetUnderlyingType(value.GetType())) : value;
+		}
+
+		public override object[] GetCustomAttributes(bool inherit)
+		{
+			if (!MemberNative.AnyReflectable()) return base.GetCustomAttributes(inherit);
+			return RuntimeAttributes.Of(_declaringType, MemberNative.AttributesOfField, _index);
+		}
+
+		private void CheckTarget(object? obj)
+		{
+			if (obj == null) throw new TargetException("Non-static field requires a target.");
+			if (!_declaringType.IsInstanceOfType(obj))
+			{
+				throw new ArgumentException("Field '" + Name + "' defined on type '" + _declaringType.FullName + "' is not a field on the target object which is of type '" + obj.GetType().FullName + "'.");
+			}
+		}
+
+		private NotSupportedException NotReflectable()
+		{
+			return new NotSupportedException("The value of field '" + Name + "' of '" + _declaringType.FullName
+				+ "' cannot be accessed: the program was not published with the type as reflectable (--reflect).");
+		}
+
+		/// <summary>Called by the code the compiler generates for a field whose value cannot be an object (a pointer or a ref struct) or cannot be written.</summary>
+		internal static void ThrowNoAccess()
+		{
+			throw new NotSupportedException("The value of this field cannot be accessed by reflection: it is a pointer, a ref struct or a field that cannot be written.");
+		}
 
 		public override bool Equals(object? obj) => obj is RuntimeFieldInfo other && ReferenceEquals(other._declaringType, _declaringType) && other._index == _index;
 		public override int GetHashCode() => _declaringType.GetHashCode() * 31 + _index;

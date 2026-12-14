@@ -34,7 +34,7 @@ public sealed class DevirtualizationPass : IOptimizationPass
 			ResolvedMethod? implementation;
 			if (kind == IRCallKind.Interface)
 			{
-				if (!type.Interfaces.Contains(receiverType)) continue;
+				if (!type.Implements(receiverType)) continue;
 				implementation = type.FindInterfaceImplementation(method);
 			}
 			else if (kind == IRCallKind.GenericVirtual)

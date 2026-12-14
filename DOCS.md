@@ -34,6 +34,7 @@ Targets are emitted one after another. Options that follow a `--target` apply to
 | `--corelib` | path | next to the program, then next to the compiler | `IL2X.CoreLib.C.dll` to use. |
 | `--reference-path` | directory (repeatable) | — | Extra directory to search for referenced assemblies. |
 | `--3rdparty` | directory | found automatically | Directory with native third-party libraries. |
+| `--reflect` | names separated by `,` or `;` (repeatable) | — | Assemblies, types, instantiations of generic types and of generic methods, and array types that stay reflectable. An assembly whose name is written where `Assembly.Load` is called needs no naming. See [Reflectable assemblies and types](#reflectable-assemblies-and-types). |
 | `--gcc`, `--emsdk`, `--emsdk-node`, `--asmjs-emsdk`, `--nacl-sdk`, `--nacl-sel-ldr`, `--python27`, `--firefox` | path | environment variable of the tool, then PATH | Where a compiler, its SDK or the tool that runs its output is. See [Tool locations](#tool-locations). |
 | `--remove-bounds-checks` | flag | off | Do not check array indices. |
 | `--remove-null-checks` | flag | off | Do not check references for null. |
@@ -41,7 +42,7 @@ Targets are emitted one after another. Options that follow a `--target` apply to
 | `--no-inline` | flag | off (inlining on) | Do not copy small / `AggressiveInlining` methods into callers. |
 | `--no-optimize` | flag | off (IL optimizer on) | Skip the IL optimizer. |
 | `--strict` | flag | off | Places IL2X cannot compile are errors (otherwise `NotSupportedException` at run time + warning). |
-| `-v`, `--verbose` | flag | off | Print warnings, including from C compilers. |
+| `-v`, `--verbose` | flag | off | Print warnings, including from C compilers. The warning about [libraries that are not marked AOT compatible](#libraries-that-are-marked-aot-compatible) is printed without it. |
 
 ### Targets
 
@@ -80,7 +81,7 @@ Targets are emitted one after another. Options that follow a `--target` apply to
 | `--configuration` | `debug`, `release` | `release` | Build configuration. |
 | `--single-file` | flag | off (per-type files) | Emit one `.c` file instead of headers + a `.c` per type. |
 | `--ide` | `vs` (`visualstudio`) | none | Also generate IDE projects (Visual Studio). |
-| `--strip-type-names` | flag | off | Leave type names out of the binary. |
+| `--strip-type-names` | flag | off | Leave type names out of the binary. Types then have empty names, and none is found by a name at run time (`Type.GetType`, `Assembly.GetType`). |
 | `--max-identifier-length` | non-negative integer | unlimited (`0`) | Cap generated identifier length (raised to at least 24 when set below 24). |
 | `--embed-resources` | bytes, `all`, `none` | `1048576` | Manifest resources up to this size are embedded; larger ones go beside the executable. |
 | `--define` | `NAME[=VALUE]` (repeatable) | — | C preprocessor definition. |
@@ -119,6 +120,206 @@ The conservative scan reads `[saved SP, stack end)` for each thread. The stack e
 
 A level includes the ones before it. With more than one permutation, each is written to a subdirectory named after it. `IsSupported` checks are compile-time constants per permutation.
 
+### Libraries that are marked AOT compatible
+
+IL2X strongly prefers programs whose libraries are all marked AOT compatible:
+
+```xml
+<PropertyGroup>
+  <IsAotCompatible>true</IsAotCompatible>
+</PropertyGroup>
+```
+
+A library project with this setting is checked by the analyzers of .NET for reflection and code generation that a compiled program cannot follow, and the .NET SDK writes `[assembly: AssemblyMetadata("IsAotCompatible", "True")]` into the assembly. Such a library finds nothing by name at run time, so a program made of such libraries carries none of the tables described under [Reflection and program size](#reflection-and-program-size).
+
+Libraries that are not marked are supported for compatibility, and compiled as they are. What they do with reflection is what costs size. Measured on a windowed application with Silk.NET, ImGui.NET, Serilog and Newtonsoft.Json, where 19 of the 22 libraries are not marked (msvc, x64, release): the executable is 6.4 MB, and about 2.1 MB of that is there for the reflection of its libraries. About two thirds of the 2.1 MB are tables (type descriptions, interface lists, generic instantiations, methods and attributes of reflectable types), the rest is code that only reflection reaches. A program that uses no reflection pays none of it.
+
+`publish` names the libraries that are not marked, in one warning that is printed whether or not `--verbose` is given:
+
+```text
+warning: 2 of 3 libraries in the program are not marked AOT compatible (IsAotCompatible in the project). They are compiled anyway, but the reflection such libraries use can make the program larger: Newtonsoft.Json, Plugin.Windows
+```
+
+- A library is an assembly other than the program's own that has code in the compiled program. An assembly that is referenced but not used is not in the program and not listed.
+- The marker is exactly the attribute above. `IsTrimmable` alone does not count: it says the library can be trimmed, not that it was checked for AOT.
+- The program's own assembly is never listed. `PublishAot` in an application project leaves no marker in the assembly, so there is nothing to read, and a warning on every program without one would say nothing.
+- The core library of IL2X and the IL2X libraries that stand in for .NET (`System.Text.Json`, ...) are not listed.
+- It is a warning only: the exit code and the generated program are the same with and without it.
+### Reflection and program size
+
+A published program contains only the types and methods it can reach; everything else of its assemblies is left out. Reflection that finds things at run time needs them to be there, so the calls below keep more. A program that makes none of these calls is emitted as before and pays nothing.
+
+| The program calls | What is kept for it | Cost |
+|-------------------|---------------------|------|
+| `Assembly.GetTypes()` on `Assembly.GetExecutingAssembly()` or `typeof(X).Assembly`, directly or through a local that is set once | A runtime description (name, base type, kind) of every type of **that assembly**, used or not, and a table of them | About 0.3 KB per type that was not already described |
+| `Assembly.GetTypes()` on any other assembly object | The same for **every assembly** of the program, the core library included | A console program with two types of its own grew from 168 KB to 413 KB (889 core library types; msvc, x64, release) |
+| `Type.GetConstructors(BindingFlags.Static \| BindingFlags.NonPublic)`, `Type.TypeInitializer`, or `RuntimeHelpers.RunClassConstructor` with a handle that is not `typeof(X).TypeHandle` | The static constructors of the listed types and all code they reach | The size of that code; for programs whose types register themselves this is most of the program |
+| `Type.GetInterfaces()` | Every interface of every type that has a runtime description, where other programs only keep the interfaces objects are used through | A runtime description per interface that was not already described (about 0.1 KB) and 16 bytes per type and interface it implements (x64) |
+| `Type.IsSealed` | One flag in the descriptions of the types | None |
+| `Type.IsAssignableFrom()`, `IsSubclassOf()` or `IsInstanceOfType()` | For a type nothing is created of (an interface, a class without objects): the list of the interfaces it implements among those that have a runtime description | 16 bytes per such type and interface (x64); no descriptions are added |
+| `Type.GetGenericTypeDefinition()`, `GetGenericArguments()`, `GenericTypeArguments` or `MakeGenericType()` | For every instantiation of a generic type that has a runtime description: the generic type it was made of and its type arguments, each with a runtime description. `MakeGenericType` finds the instantiations the program uses somewhere (a `typeof` is enough to make one part of the program) and the ones it was published with (`--reflect`, see [Instantiations of generic types](#instantiations-of-generic-types)); for any other it throws `NotSupportedException`, because there is no code for it. | About 70 bytes per instantiation, the descriptions of type arguments that had none included: a console program with 1,459 instantiations of 73 generic types grew by 98 KB (msvc, x64, release) |
+| `Array.CreateInstance()` or `Type.MakeArrayType()` | A table of the array types that have a runtime description, and for each of them what an array the program creates itself has: its implementations of the interface methods the program calls. They find the array types the program uses somewhere (it creates such an array, or names the type in a `typeof` or a cast) and the ones it was published with (`--reflect`, see [Array types](#array-types)); for any other they throw `NotSupportedException`. | 8 bytes per array type (x64), and the interface methods of the array types the program names but never creates: a windowed program with 283 array types, 26 of them never created, grew by 40 KB (msvc, x64, release) |
+| `Type.GetType()` or `Assembly.GetType()` with a name that is not a constant where it is called, or with the name of an array or of an instantiation of a generic type | A table of the types that have a runtime description, and a description of the type whose code makes the call (which tells its assembly). They find the types the program uses in a way that needs a description (it creates objects of the type, names it in a `typeof` or a cast, ...) and the ones it was published with (`--reflect`); for any other name they return `null`, or throw `TypeLoadException` when asked to throw. See [Types by name](#types-by-name). | 8 bytes per type that has a runtime description (x64): a windowed program with 5,702 of them carries a table of 46 KB (msvc, x64, release) |
+| `MethodInfo.MakeGenericMethod()` | The reflectable types list their generic methods (`Type.GetMethods`, `GetMethod`), and the instantiations of those methods that are part of the program can be called (`MethodBase.Invoke`). `MakeGenericMethod` finds the instantiations the program calls somewhere in its code and the ones it was published with (`--reflect`, see [Instantiations of generic methods](#instantiations-of-generic-methods)); for any other it throws `NotSupportedException`, because there is no code for it. A type that is not reflectable has no methods to find, as before. | About 0.1 KB per generic method of a reflectable type, and about 0.3 KB per instantiation the program calls (msvc, x64, release). Such an instantiation stays a function of its own where it was copied into its callers before. |
+
+#### Reflectable assemblies and types
+
+Code that finds things at run time (plug-ins that are looked up by name, serializers) reaches types nothing in the program names. IL2X does not guess what such code needs: the program is published with the names of what has to stay reflectable. The one thing that is read from the code is the name of an assembly that is loaded by name (see [Assemblies that are loaded by name](#assemblies-that-are-loaded-by-name)).
+
+```text
+IL2X.CLI publish App.dll --reflect Plugin.Windows,Plugin.Linux --reflect App.Settings
+```
+
+A name is the simple name of an assembly (its file name without the extension), the full name of a type of the program (`Namespace.Name`, nested types as `Outer+Inner`), an instantiation of a generic type (see [Instantiations of generic types](#instantiations-of-generic-types)), an instantiation of a generic method (see [Instantiations of generic methods](#instantiations-of-generic-methods)), or an array type (see [Array types](#array-types)). A name that is none of these is an error. Everything that is not named is compiled exactly as without the option.
+
+| Named | What is kept for it | Cost |
+|-------|---------------------|------|
+| An assembly | The assembly is part of the program even when nothing references it (its file has to be where the program's assemblies are, or in a `--reference-path`), so `Assembly.Load("Name")` finds it. Every type it defines has a runtime description and is listed by `Assembly.GetTypes()`. | About 0.3 KB per type that was not already described |
+| A type | A runtime description of the type. | About 0.3 KB |
+| An instantiation of a generic type | The instantiation is part of the program like one the program uses itself, with a runtime description, so `MakeGenericType` finds it. The rows below apply to it like to a named type. | See [Instantiations of generic types](#instantiations-of-generic-types) |
+| An instantiation of a generic method | The type that declares the method is reflectable as if it had been named. In a program that calls `MethodInfo.MakeGenericMethod` the instantiation is part of the program like one the program calls itself, so it is found; in any other program nothing more is kept. | See [Instantiations of generic methods](#instantiations-of-generic-methods) |
+| An array type | A runtime description of the array type, so `Array.CreateInstance` and `Type.MakeArrayType` find it. None of the rows below apply to it: an array has no constructors or members to keep. | See [Array types](#array-types) |
+| A named type, or a type of a named assembly, in a program that calls `Activator.CreateInstance` with a type it only knows at run time | Every constructor of the type, public or not, and the code that picks the one the arguments match (`Activator.CreateInstance(type)`, `(type, args)`, `(type, nonPublic)`). | The constructors and everything they reach. The type counts as created, so its implementations of the virtual and interface methods the program calls are kept as well. |
+| A named type, or a type of a named assembly, in a program that makes an object of a type it only knows at run time without running a constructor (`RuntimeHelpers.GetUninitializedObject`, `FormatterServices.GetUninitializedObject`) | An object of the type can be made with every field zeroed, a value type as a box of its default value. Abstract classes, interfaces, strings, arrays and generic types without type arguments are refused as in .NET. | The type counts as created, so its implementations of the virtual and interface methods the program calls are kept. No constructor is kept for it. |
+| A named type, or a type of a named assembly, in a program that reads or writes fields of a type it only knows at run time (`FieldInfo.GetValue`, `SetValue`) | Every field of the type, and two generated functions per type that read and write them. Fields of pointer and `ref struct` types cannot be accessed. | About 0.1 KB per field (msvc, x64, release), and the field types count as boxed |
+| A named type, or a type of a named assembly, in a program that asks a type it only knows at run time for its methods or constructors (`Type.GetMethods`, `GetMethod`, `GetConstructors`, `GetConstructor`) | Every method and constructor the type declares, with its name, its parameters, its attributes and a generated function that calls it (`MethodBase.Invoke`, `ConstructorInfo.Invoke`). Classes with a constructor count as created, so their virtual methods are kept too. Methods with by-ref, pointer or `ref struct` parameters are not listed, and generic methods only in a program that calls `MethodInfo.MakeGenericMethod` (see [Instantiations of generic methods](#instantiations-of-generic-methods)). A base class that is not reflectable adds no methods: name `System.Object` to list `ToString` and the like. | The code of the methods, which is no longer left out when nothing else calls it, and about 0.5 KB per method (msvc, x64, release) |
+| A named type, or a type of a named assembly, in a program that asks a type it only knows at run time for its properties (`Type.GetProperties`, `GetProperty`, `GetMembers`, `GetMember`) | Every property the type declares (`PropertyInfo.GetValue`, `SetValue`, the accessors), and what the row above keeps: the accessors are methods of the type. A property of a base class is left out when a more derived class declares one with the same name. | The row above, and about 20 bytes per property |
+| A named type, or a type of a named assembly, in a program that asks a type it only knows at run time for its events (`Type.GetEvents`, `GetEvent`, `GetMembers`, `GetMember`) | Every event the type declares (`EventInfo.EventHandlerType`, `AddEventHandler`, `RemoveEventHandler`, the methods that add and remove handlers), and what the row for methods keeps: those two are methods of the type. An event of a base class is left out when a more derived class declares one with the same name, as in .NET. No event has a method that raises it (`RaiseMethod` is `null`), which is what .NET answers for events written in C#. | The row for methods, 16 bytes per reflectable type and about 30 bytes per event (x64) |
+| A named type, or a type of a named assembly, in a program that asks a type or a member for custom attributes where the compiler cannot answer (the attribute type is only known at run time, or attributes of that type exist in the program) | The custom attributes of the type and of its fields, properties and events, created by generated code with every question, like those of methods and parameters. With `inherit` a type has the attributes of its base classes; an overriding method or property does not have those of what it overrides. In such a program every type that is not reflectable answers that it and its members have no attributes, whatever they have in .NET; a program published without the option still gets the compile-time answer or the error described above. | The code that creates each attribute: about 0.1 KB per attribute (msvc, x64, release), and the attribute classes with their constructors |
+| A named assembly, in a program that asks an assembly for attributes the compiler cannot rule out | The attributes of the assembly (`assembly.GetCustomAttribute<T>()`, `GetCustomAttributes`, `IsDefined`), created by generated code with every question. Attributes of the namespaces compilers use for themselves (`System.Runtime.CompilerServices`, `System.Diagnostics`, ...) and of types the program cannot contain are left out. | The attribute types with their constructors, and a runtime description of every type an attribute names with `typeof` |
+
+Asking any other assembly for its attributes throws `NotSupportedException`, unless no attribute of the type that is asked for is applied anywhere in the program: that question is answered with "none" when the program is compiled, as before.
+
+`Activator.CreateInstance` with a type that is neither named at the call (`typeof(X)`) nor reflectable throws `NotSupportedException`, and so does reading or writing a field of a type that is not reflectable. The members of an enum can be read without the option (`field.GetValue(null)`).
+
+`RuntimeHelpers.GetUninitializedObject` and `FormatterServices.GetUninitializedObject` need the option only for a type the program has no objects of. A type that is named at the call (`typeof(X)`, also `typeof(T)` in generic code) always works, and so does a type that is only known at run time when the program creates objects of it somewhere (for a value type: boxes one). Any other type throws `NotSupportedException`: a compiled program does not contain what objects of it need. Two deviations from .NET: for a type that is only known at run time the call does not run the static constructor, which runs when the program first uses a static member of the type or constructs an object of it; and of `FormatterServices` only `GetUninitializedObject` and `GetSafeUninitializedObject` exist.
+
+`TypeDescriptor.GetProperties`, `GetEvents` and `GetAttributes` (`System.ComponentModel`) are built on the rows above: they find the properties, events and attributes of reflectable types, and a program that calls them pays what those rows cost. For any other type they answer with an empty list where .NET lists its members. A class that derives from `PropertyDescriptor` or `EventDescriptor` itself, and the lists of descriptors, need no option. Neither does an object that describes itself (`ICustomTypeDescriptor`, `CustomTypeDescriptor`): the methods of `TypeDescriptor` that take an object ask it, as .NET does, and only fall back to its type when they are told to (`noCustomTypeDesc`). Deviations from .NET:
+
+- A list of attributes (`AttributeCollection`, `MemberDescriptor.Attributes`) that is asked for an attribute type it has no attribute of answers with the default attribute of that type only for `BrowsableAttribute`, `ReadOnlyAttribute`, `DisplayNameAttribute`, `DescriptionAttribute`, `CategoryAttribute`, `DesignOnlyAttribute`, `LocalizableAttribute`, `DesignerSerializationVisibilityAttribute` and `TypeConverterAttribute`, and with `null` for any other type. .NET finds the static field `Default` of every attribute class by reflection.
+- The converter a property names with `[TypeConverter]` is only used when the converter class is reflectable; otherwise the property has the converter of its type.
+- `TypeDescriptor.GetEvents` also lists the events of types that are not public, and `TypeDescriptor.GetAttributes` leaves out the attributes of the interfaces of a type.
+- There are no editors (`PropertyDescriptor.GetEditor` returns `null`), type description providers, extender properties, default properties and events, components and sites.
+
+A generic type without type arguments (`typeof(List<>)`, or what `GetGenericTypeDefinition()` returns) is only a name in a published program: it can be compared, asked what kind of type it is and used with `MakeGenericType`, but it has no base type, interfaces or members, nothing is assignable to it, and `GetGenericArguments()` throws `NotSupportedException` for it because type parameters have no `Type` objects. Naming one costs about 0.1 KB.
+
+##### Instantiations of generic types
+
+A published program contains the instantiations of generic types it uses somewhere. Code that puts one together at run time (a serializer that reads a `List<int>` property makes the list with `typeof(List<>).MakeGenericType(typeof(int))`, creates it and calls its members) needs it to be there with its constructors and members, so such an instantiation is named:
+
+```text
+IL2X.CLI publish App.dll --reflect "System.Collections.Generic.List<System.Int32>;System.Collections.Generic.Dictionary<System.String,App.Item[]>"
+```
+
+The generic type and every type argument are written with their full names (`System.Int32`, not `int`). A type argument can be an instantiation again or an array (`App.Item[]`); a nested type is written `Outer<A>+Inner<B>`. The spelling `Type.ToString()` prints means the same: ``System.Collections.Generic.List`1[System.Int32]``. Either spelling goes in quotes on a command line. In a project file `<` is written `&lt;` (`<IL2XReflect>System.Collections.Generic.List&lt;System.Int32&gt;</IL2XReflect>`). A `,` between type arguments does not end a name.
+
+`MakeGenericType` throws `NotSupportedException` for an instantiation the program does not contain; the message names it in the spelling the option takes:
+
+```text
+'System.Collections.Generic.List`1[System.Int32]' is not part of the compiled program: only the instantiations of a generic type that the program uses exist. Publishing the program with it as reflectable keeps it (--reflect "System.Collections.Generic.List`1[System.Int32]").
+```
+
+What a named instantiation costs depends on what the program does with types it only knows at run time, like for every reflectable type (msvc, x64, release, measured with `List<Guid>` in a program that does not use it otherwise):
+
+| The program | Cost of the named `List<T>` |
+|-------------|------------------------------|
+| creates it (`Activator.CreateInstance`) and uses it through `IList` | About 11 KB: its constructors and what the interfaces it is used through call |
+| also asks types for their methods or properties | About 100 KB for the first one: every method `List<T>` declares with the code it reaches (sorting, searching, the read-only wrapper, ...) and a generated function that calls it. Each further `List<T>` was 43 to 55 KB in a program with Newtonsoft.Json, which shares part of that code |
+
+##### Instantiations of generic methods
+
+A published program contains the instantiations of generic methods it calls. Code that makes one at run time (`typeof(Util).GetMethod("Convert").MakeGenericMethod(type).Invoke(...)`) finds an instantiation when two things hold: the type that declares the method is reflectable, and the instantiation is part of the program. It is part of the program when the code of the program calls it somewhere (`Util.Convert<int>(...)`), or when the program is published with it:
+
+```text
+IL2X.CLI publish App.dll --reflect "App.Util::Convert<System.Int32>;App.Util::Pair<System.String,App.Item[]>"
+```
+
+The name is the type that declares the method, `::`, the name of the method and its type arguments, all types written as for [instantiations of generic types](#instantiations-of-generic-types): full names, `<...>` or `[...]` around the type arguments, `&lt;` for `<` in a project file. A method of a generic type is named with the type arguments of the type (`App.Box<System.Int32>::Combine<System.String>`). The name stands for every generic method of that type with that name and that many type parameters. Naming a method names its type as well: the type is reflectable without being named on its own. A type or method that does not exist is an error.
+
+`MakeGenericMethod` throws `NotSupportedException` for an instantiation the program does not contain; the message names it in the spelling the option takes:
+
+```text
+'App.Util::Convert<System.Int32>' is not part of the compiled program: only the instantiations of a generic method that the program calls exist. Publishing the program with it as reflectable keeps it (--reflect "App.Util::Convert<System.Int32>").
+```
+
+A named instantiation costs the code of the method for those type arguments with everything it reaches, and about 0.3 KB for its description and the generated function that calls it (msvc, x64, release). It costs nothing in a program that never calls `MakeGenericMethod`: the name then only makes the type reflectable.
+
+Deviations from .NET:
+
+- A type lists its generic methods only in a program that calls `MakeGenericMethod`. Generic methods without code (abstract ones and those of interfaces) and generic methods with by-ref, pointer or `ref struct` parameters are never listed.
+- A generic method without type arguments (what `GetMethod` returns) tells its name, its attributes, its parameters with their names and default values, and whether it is static or public. Type parameters have no `Type` objects: `GetGenericArguments()` throws `NotSupportedException` for it, and so do `ReturnType` and `ParameterInfo.ParameterType` where a type parameter is part of the type (`T`, `List<T>`, `T[]`). `ToString()` shows `?` in those places. The method `MakeGenericMethod` returns answers all of these.
+- Whether the type arguments are ones the constraints of the method allow is not checked, neither for a named instantiation nor by `MakeGenericMethod`.
+- A delegate that is made of an instantiation of a generic method does not tell its method (`Delegate.Method` throws `NotSupportedException`), as before.
+
+##### Array types
+
+`Array.CreateInstance(elementType, length)` and `elementType.MakeArrayType()` make an array type out of an element type at run time. A published program contains the array types it uses somewhere: the ones it creates arrays of, and the ones it names in a `typeof` or a cast. Those are found. An array type the program never mentions (a serializer that fills an `Item[]` property the program only ever reads) is named:
+
+```text
+IL2X.CLI publish App.dll --reflect "App.Item[];App.Item[][];System.Int32[,]"
+```
+
+The element type is written with its full name, followed by `[]`, or by `[,]`, `[,,]`, ... for an array of more dimensions. Several of them are read as `Type.ToString()` prints them: `App.Item[][,]` is a two-dimensional array of `App.Item[]`. The element type can be an instantiation of a generic type (`System.Collections.Generic.List<App.Item>[]`); naming the array does not make that instantiation reflectable.
+
+For an array type the program does not contain, both throw `NotSupportedException`; the message names it in the spelling the option takes:
+
+```text
+'App.Item[]' is not part of the compiled program: only the array types that the program uses exist. Publishing the program with it as reflectable keeps it (--reflect "App.Item[]").
+```
+
+A named array type costs its runtime description, about 0.3 KB, and in a program that calls `Array.CreateInstance` or `Type.MakeArrayType` its implementations of the interface methods the program calls on arrays (about 1.5 KB per array type in a program with Newtonsoft.Json; msvc, x64, release). Nothing is added to a program that calls neither.
+
+Deviations from .NET: `Array.CreateInstance` with lower bounds other than 0 throws `PlatformNotSupportedException`, and `MakeArrayType(1)` returns `T[]` where .NET returns the type of a one-dimensional array that can have a lower bound (`T[*]`).
+
+Listed types are the ones `Assembly.GetTypes()` returns, in metadata order, nested types included. Generic type definitions (`List<>`) are not listed. Methods, properties and instance constructors of a listed type are not kept by the listing; only its static constructor can be found and run.
+
+##### Types by name
+
+`Type.GetType("App.Item")` with a name that is written where the method is called is answered when the program is compiled, and makes the type part of the program. A name that is only known when the program runs (it is read from a file, or put together) is looked up among the types the program has a runtime description of: the ones it uses in a way that needs one, and the ones it was published with. A type the program never mentions is not there to be found, so code that finds types by name (a serializer that reads the name of a type from its input) needs them named:
+
+```text
+IL2X.CLI publish App.dll --reflect App.Item --reflect "App.Item[]"
+```
+
+Names are written like .NET writes them: `Namespace.Name`, nested types as `Outer+Inner`, arrays with `[]` or `[,]` behind the element type, instantiations of generic types with their type arguments in brackets (``System.Collections.Generic.List`1[System.Int32]`` or ``System.Collections.Generic.List`1[[System.Int32, System.Private.CoreLib]]``), and the name of the assembly behind a comma (`App.Item, App`, also with `Version=...` behind it). As in .NET, a name without an assembly is looked for in the assembly of the code that calls `Type.GetType` and then in the core library, and `Assembly.GetType` looks in that assembly only.
+
+For a name the program has no type of, both return `null`; with `throwOnError` they throw `TypeLoadException`, and `FileNotFoundException` for an assembly that is not part of the program. The message names the type in the spelling the option takes:
+
+```text
+Could not load type 'App.Item'. The program has no runtime description of a type with that name: it only contains the types it uses. Publishing the program with the type as reflectable keeps it (--reflect "App.Item").
+```
+
+This holds for the types of the core library too: `Type.GetType(name)` does not find `System.Int32` in a program that never boxes an `int` or names the type.
+
+Deviations from .NET: the names of the assemblies of the .NET base class library (`System.Private.CoreLib`, `mscorlib`, `System.Runtime`, ...) all mean the core library. An assembly that is named with a type argument has to be part of the program, but type arguments are compared by their names alone, whatever assembly defines them. Without regard to case (`ignoreCase`), only the letters A to Z are compared that way. Pointer and by-reference types (`System.Int32*`, `System.Int32&`) are never found. Where `Type.GetType` is called through a delegate, the calling assembly is not known and a name without an assembly is looked for in every assembly. A program published with `--strip-type-names` finds no type by name.
+
+##### Assemblies that are loaded by name
+
+An assembly whose name is written in the code where it is loaded is reflectable without being named: it is treated exactly like an assembly named with `--reflect`, with the costs of the table above. Before a program is compiled, its IL is scanned once for a string literal that is given to `Assembly.Load`:
+
+- as the argument of the call: `Assembly.Load("Plugin.Windows")`, also as a display name (`"Plugin.Windows, Version=1.0.0.0, ..."`);
+- as the argument of a method that passes that parameter on unchanged to `Assembly.Load`, or to another method that does: `TryAdd("Plugin.Windows")` with `static bool TryAdd(string name) { ... Assembly.Load(name) ... }`. Libraries that try their back ends one after the other are written like this.
+
+A literal that names no assembly of the program and no file where its assemblies are looked for changes nothing, as do the names of the core library. `publish` prints one line for each assembly it keeps this way.
+
+The scan is deliberately simple. It does not see a name that reaches the call any other way (a field, a local variable, an array, a string that is put together or read from a file) or that is passed through a delegate or an overriding method: `Assembly.Load` throws `FileNotFoundException` for such an assembly unless it is named with `--reflect`, as .NET does for a name without a file; nothing is loaded at run time. The message names the assembly and says that it was not compiled into the program and can be added with `--reflect <name>`. It does not know which code runs either, so a call in code the program never reaches keeps its assembly too; that can only make the program larger. A program without such a literal is compiled exactly as before, and types are never detected: what a serializer inspects still has to be named.
+
+Only the assemblies that refer to `Assembly.Load`, or to a method that passes a name on to it, are read for this. The scan took about 0.05 s of the 13 s it takes to compile a large windowed application whose libraries load their back ends this way, and takes nothing measurable in a program without such calls.
+
+##### The application domain
+
+`AppDomain.CurrentDomain` is there for programs and libraries that ask it where the program is and what it is made of. A compiled program is one executable, which makes these the deviations from .NET:
+
+- `GetAssemblies()` returns every assembly the program was compiled from, the core library first. In .NET the list grows while assemblies are loaded; here it is complete from the start and never changes. An assembly that is only part of the program because it was named with `--reflect` is listed as well.
+- The events take handlers, but none of them is ever raised:
+  - `UnhandledException` and `FirstChanceException`: an exception that nothing catches is reported by the runtime on the standard error stream and ends the program with exit code 255, without running managed code.
+  - `ProcessExit` and `DomainUnload`: no managed code runs after `Main` returns.
+  - `AssemblyLoad`, `AssemblyResolve`, `TypeResolve` and `ResourceResolve`: nothing is loaded or looked for outside the program at run time.
+- `GetData` returns what `SetData` or `AppContext.SetData` stored and `null` for every other name: the runtime has no settings of its own.
+- `ExecuteAssembly`, `CreateInstance` and the methods like it, the principal methods and the monitoring counters do not exist. `CreateDomain` and `Unload` throw as they do in .NET.
+
+A program that does not use `AppDomain` carries nothing of it. The list of assemblies is the table `Assembly.Load` and `Assembly.GetEntryAssembly` read.
+
 ---
 
 ## `test`
@@ -127,7 +328,7 @@ A level includes the ones before it. With more than one permutation, each is wri
 IL2X.CLI test [options]
 ```
 
-Each test is a console project under the tests directory. Project metadata can set expected exit code (`IL2XExpectedExitCode`), arguments (`IL2XArguments`), embed limit (`IL2XEmbedResources`), and input kind (`IL2XInput`: assembly / `launcher` / `single-file`). `ExpectedOutput.txt` / `Input.txt` sit next to the project; SIMD-specific expected output uses `ExpectedOutput.<simd>.txt`.
+Each test is a console project under the tests directory. Project metadata can set expected exit code (`IL2XExpectedExitCode`), arguments (`IL2XArguments`), embed limit (`IL2XEmbedResources`), reflectable assemblies and types (`IL2XReflect`, see `--reflect`), messages the compiler has to give for the program (`IL2XExpectedDiagnostics`, one per line as printed), and input kind (`IL2XInput`: assembly / `launcher` / `single-file`). `ExpectedOutput.txt` / `Input.txt` sit next to the project; SIMD-specific expected output uses `ExpectedOutput.<simd>.txt`.
 
 | Option | Values | Default | Meaning |
 |--------|--------|---------|---------|

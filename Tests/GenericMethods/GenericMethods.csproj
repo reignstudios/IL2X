@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    The types whose methods the program asks for, and four instantiations of generic methods that no code of
+    the program calls: MethodInfo.MakeGenericMethod finds them because they are named here. Naming a method
+    names its type as well (Model.Util, Model.Box<int>).
+  -->
+  <PropertyGroup>
+    <IL2XReflect>Model.Derived;Model.Counter;Model.Util::Describe&lt;System.Double&gt;;Model.Util::Pair[System.String,System.Int32];Model.Util::Kind&lt;System.Int64&gt;;Model.Box`1[System.Int32]::Combine&lt;System.String&gt;</IL2XReflect>
+  </PropertyGroup>
+
+</Project>

@@ -6,7 +6,7 @@ namespace System
 	/// Deviations from .NET: ToString has the standard formats ("c", "g" and "G", always with the invariant
 	/// culture) but no custom ones, and there are no Parse methods.
 	/// </summary>
-	public readonly struct TimeSpan : IEquatable<TimeSpan>, IComparable<TimeSpan>, IFormattable, ISpanFormattable
+	public readonly struct TimeSpan : IEquatable<TimeSpan>, IComparable, IComparable<TimeSpan>, IFormattable, ISpanFormattable
 	{
 		public const long TicksPerMicrosecond = 10;
 		public const long TicksPerMillisecond = 10000;
@@ -193,7 +193,7 @@ namespace System
 		{
 			if (value == null) return 1;
 			if (value is TimeSpan other) return Compare(this, other);
-			throw new ArgumentException("Object must be of type TimeSpan.", "value");
+			throw new ArgumentException("Object must be of type TimeSpan.");
 		}
 
 		public bool Equals(TimeSpan other) => _ticks == other._ticks;
@@ -244,6 +244,174 @@ namespace System
 
 			if (_ticks < 0) buffer[--position] = '-';
 			return new string(buffer, position, buffer.Length - position);
+		}
+
+		/// <summary>
+		/// Reads what the constant and the general formats write: [-]d, [-]h:mm, [-]h:mm:ss[.fffffff],
+		/// [-]d.h:mm[:ss[.fffffff]] and [-]d:h:mm:ss[.fffffff], with white space around it. The provider is
+		/// ignored: only the invariant culture exists.
+		/// </summary>
+		public static TimeSpan Parse(string s)
+		{
+			if (s == null) throw new ArgumentNullException("s");
+			return Parse(s.AsSpan(), null);
+		}
+
+		public static TimeSpan Parse(string input, IFormatProvider? formatProvider)
+		{
+			if (input == null) throw new ArgumentNullException("input");
+			return Parse(input.AsSpan(), formatProvider);
+		}
+
+		public static TimeSpan Parse(ReadOnlySpan<char> input, IFormatProvider? formatProvider = null)
+		{
+			int outcome = ParseCore(input, out TimeSpan result);
+			if (outcome == ParseOverflow) throw new OverflowException("The TimeSpan string '" + new string(input) + "' could not be parsed because at least one of the numeric components is out of range or contains too many digits.");
+			if (outcome != ParseDone) throw new FormatException("String '" + new string(input) + "' was not recognized as a valid TimeSpan.");
+			return result;
+		}
+
+		public static bool TryParse([System.Diagnostics.CodeAnalysis.NotNullWhen(true)] string? s, out TimeSpan result)
+		{
+			if (s == null)
+			{
+				result = default;
+				return false;
+			}
+			return ParseCore(s.AsSpan(), out result) == ParseDone;
+		}
+
+		public static bool TryParse(ReadOnlySpan<char> s, out TimeSpan result) => ParseCore(s, out result) == ParseDone;
+
+		public static bool TryParse([System.Diagnostics.CodeAnalysis.NotNullWhen(true)] string? input, IFormatProvider? formatProvider, out TimeSpan result) => TryParse(input, out result);
+
+		public static bool TryParse(ReadOnlySpan<char> input, IFormatProvider? formatProvider, out TimeSpan result) => ParseCore(input, out result) == ParseDone;
+
+		private const int ParseDone = 0;
+		private const int ParseInvalid = 1;
+		private const int ParseOverflow = 2;
+
+		private static int ParseCore(ReadOnlySpan<char> s, out TimeSpan result)
+		{
+			result = default;
+			s = s.Trim();
+
+			int position = 0;
+			bool negative = false;
+			if (position < s.Length && s[position] == '-')
+			{
+				negative = true;
+				++position;
+			}
+
+			// numbers with ':' or '.' between them
+			Span<long> numbers = stackalloc long[5];
+			Span<int> digits = stackalloc int[5];
+			Span<char> separators = stackalloc char[5];
+			int count = 0;
+			bool tooLong = false;
+			while (true)
+			{
+				if (count == 5) return ParseInvalid;
+
+				int start = position;
+				long number = 0;
+				while (position < s.Length && s[position] >= '0' && s[position] <= '9')
+				{
+					if (number > 99999999) tooLong = true;
+					else number = number * 10 + (s[position] - '0');
+					++position;
+				}
+				if (position == start) return ParseInvalid;
+
+				numbers[count] = number;
+				digits[count] = position - start;
+				if (position == s.Length)
+				{
+					separators[count++] = '\0';
+					break;
+				}
+
+				char separator = s[position++];
+				if (separator != ':' && separator != '.') return ParseInvalid;
+				separators[count++] = separator;
+			}
+
+			long days = 0, hours = 0, minutes = 0, seconds = 0, fraction = 0;
+			int fractionDigits = 0;
+			char first = separators[0], second = separators[1], third = separators[2], fourth = separators[3];
+			if (count == 1)
+			{
+				days = numbers[0];
+			}
+			else if (count == 2 && first == ':')
+			{
+				hours = numbers[0];
+				minutes = numbers[1];
+			}
+			else if (count == 3 && first == ':' && second == ':' && numbers[0] > 23)
+			{
+				// not an hour, so .NET reads days:hours:minutes
+				days = numbers[0];
+				hours = numbers[1];
+				minutes = numbers[2];
+			}
+			else if (count == 3 && first == ':' && second == ':')
+			{
+				hours = numbers[0];
+				minutes = numbers[1];
+				seconds = numbers[2];
+			}
+			else if (count == 3 && first == '.' && second == ':')
+			{
+				days = numbers[0];
+				hours = numbers[1];
+				minutes = numbers[2];
+			}
+			else if (count == 4 && first == ':' && second == ':' && third == '.')
+			{
+				hours = numbers[0];
+				minutes = numbers[1];
+				seconds = numbers[2];
+				fraction = numbers[3];
+				fractionDigits = digits[3];
+			}
+			else if (count == 4 && second == ':' && third == ':')
+			{
+				days = numbers[0];
+				hours = numbers[1];
+				minutes = numbers[2];
+				seconds = numbers[3];
+			}
+			else if (count == 5 && second == ':' && third == ':' && fourth == '.')
+			{
+				days = numbers[0];
+				hours = numbers[1];
+				minutes = numbers[2];
+				seconds = numbers[3];
+				fraction = numbers[4];
+				fractionDigits = digits[4];
+			}
+			else
+			{
+				return ParseInvalid;
+			}
+
+			if (tooLong || days > 10675199 || hours > 23 || minutes > 59 || seconds > 59 || fractionDigits > 7) return ParseOverflow;
+			for (int i = fractionDigits; i < 7; ++i) fraction *= 10;
+
+			// summed up as a negative number: unlike its absolute value, the smallest TimeSpan exists that way
+			long ticks = -(days * TicksPerDay) - hours * TicksPerHour - minutes * TicksPerMinute - seconds * TicksPerSecond;
+			if (ticks < long.MinValue + fraction) return ParseOverflow;
+			ticks -= fraction;
+			if (!negative)
+			{
+				if (ticks == long.MinValue) return ParseOverflow;
+				ticks = -ticks;
+			}
+
+			result = new TimeSpan(ticks);
+			return ParseDone;
 		}
 
 		public string ToString(string? format) => ToString(format, null);

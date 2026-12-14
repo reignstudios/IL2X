@@ -74,6 +74,8 @@ public sealed class ResolvedType
 	private List<VTableSlot>? vtable;
 	private List<ResolvedMethod>? interfaceMethods;
 	private bool? containsReferences;
+	private bool? isVariantInterface;
+	private Dictionary<ResolvedType, ResolvedType?>? variants;
 	private bool? instanceContainsReferences;
 	private ResolvedMethod? staticConstructor;
 	private bool staticConstructorResolved;
@@ -109,6 +111,15 @@ public sealed class ResolvedType
 	public ResolvedType? ElementType { get; internal set; }
 
 	public IReadOnlyList<ResolvedType> GenericArguments { get; internal set; } = [];
+
+	/// <summary>
+	/// Set for the stand-in of a generic type without type arguments (typeof(List&lt;&gt;)), see
+	/// <see cref="TypeSystemContext.GetGenericDefinitionType"/>: the generic type. Such a type has no
+	/// <see cref="Definition"/>, base type or members; all there is of it is its runtime description.
+	/// </summary>
+	public TypeDefinition? GenericDefinition { get; internal init; }
+
+	public bool IsGenericDefinition => GenericDefinition != null;
 
 	public GenericContext GenericContext => new(GenericArguments, []);
 
@@ -373,6 +384,62 @@ public sealed class ResolvedType
 	/// </summary>
 	public ResolvedMethod? NativeDelegateFactory { get; internal set; }
 
+	/// <summary>
+	/// The generated method 'static void Run()' that runs the static constructor of the type if it has not run
+	/// yet, which the runtime finds through the type object (Type.TypeInitializer). Null unless the program
+	/// lists the type (Assembly.GetTypes) and runs static constructors by reflection.
+	/// </summary>
+	public ResolvedMethod? TypeInitializerRunner { get; internal set; }
+
+	/// <summary>
+	/// The generated method 'static object Create(object[] args, bool nonPublic)' that creates an object of the
+	/// type with any of its constructors, which the runtime finds through the type object
+	/// (Activator.CreateInstance with a type only known at run time). Null unless the type is reflectable
+	/// (see <see cref="ReflectableSet"/>) and the program creates objects like that.
+	/// </summary>
+	public ResolvedMethod? ReflectionActivator { get; internal set; }
+
+	/// <summary>
+	/// Set by the program analysis for a type that is reflectable (see <see cref="ReflectableSet"/>) in a program
+	/// that asks types it only knows at run time for their members: emitters write a row of the member table for it.
+	/// </summary>
+	public bool HasMembers { get; internal set; }
+
+	/// <summary>Of a type with members: the generated method 'static object Get(object target, int field)' (see MemberAccessGenerator); null for a type without fields that can be read.</summary>
+	public ResolvedMethod? FieldGetter { get; internal set; }
+
+	/// <summary>Of a type with members: the generated method 'static void Set(object target, int field, object value)'; null for a type without fields that can be written.</summary>
+	public ResolvedMethod? FieldSetter { get; internal set; }
+
+	/// <summary>
+	/// Of a type with members, in a program that asks types it only knows at run time for their methods: the
+	/// methods and constructors the type declares that are described (see MethodDescriptionGenerator), in
+	/// declaration order.
+	/// </summary>
+	public IReadOnlyList<ResolvedMethod> MemberMethods { get; internal set; } = [];
+
+	/// <summary>
+	/// Of a type with members, in a program that also makes instantiations of generic methods at run time
+	/// (MethodInfo.MakeGenericMethod): the generic methods the type declares that it lists, in declaration order.
+	/// </summary>
+	public IReadOnlyList<GenericMemberDefinition> GenericMemberDefinitions { get; internal set; } = [];
+
+	/// <summary>The instantiations of <see cref="GenericMemberDefinitions"/> that are part of the program and described: the ones that can be made at run time.</summary>
+	public IReadOnlyList<ResolvedMethod> GenericMemberMethods { get; internal set; } = [];
+
+	/// <summary>
+	/// Of a type with members, in a program that asks types it only knows at run time for their attributes: the
+	/// generated method 'static object[] Create(int kind, int index)' (see MethodDescriptionGenerator); null
+	/// when neither the type nor its fields and properties have attributes.
+	/// </summary>
+	public ResolvedMethod? AttributeFactory { get; internal set; }
+
+	/// <summary>
+	/// For an interface with variant type parameters: the program casts to it, calls through it or names it
+	/// with typeof, so types that can be used through it by variance are found (see <see cref="FindVariantOf"/>).
+	/// </summary>
+	public bool IsVariantTarget { get; internal set; }
+
 	/// <summary>A runtime type description is needed (instances exist, or the type takes part in casts or dispatch).</summary>
 	public bool RequiresRuntimeType { get; internal set; }
 
@@ -400,7 +467,72 @@ public sealed class ResolvedType
 	public bool IsAssignableTo(ResolvedType other)
 	{
 		if (this == other) return true;
-		return other.IsInterface ? Interfaces.Contains(other) : IsSubclassOf(other);
+
+		// array covariance: an array of references is an array of everything its elements are
+		if (other.IsArray)
+		{
+			return IsArray && MultiDimArrayRank == other.MultiDimArrayRank
+				&& ElementType is { IsValueType: false, IsPointerLike: false } && other.ElementType is { IsValueType: false, IsPointerLike: false }
+				&& ElementType.IsAssignableTo(other.ElementType);
+		}
+		return other.IsInterface ? Implements(other) : IsSubclassOf(other);
+	}
+
+	/// <summary>
+	/// Instances of this type can be used through the interface: it is one of <see cref="Interfaces"/>, or
+	/// the type arguments of one of them can stand for those of the interface (see <see cref="FindVariantOf"/>).
+	/// </summary>
+	public bool Implements(ResolvedType interfaceType)
+	{
+		return Interfaces.Contains(interfaceType) || FindVariantOf(interfaceType) != null;
+	}
+
+	/// <summary>The interface has type parameters that are declared with <c>in</c> or <c>out</c>.</summary>
+	public bool IsVariantInterface => isVariantInterface ??= IsInterface && GenericArguments.Count != 0 && Definition != null
+		&& Definition.GenericParameters.Any(parameter => parameter.IsCovariant || parameter.IsContravariant);
+
+	/// <summary>
+	/// Variance of generic interfaces: the interface of this type (or the type itself, for an interface) that is not
+	/// <paramref name="interfaceType"/> but can be used as it, because its type arguments can stand for the ones asked
+	/// about (an <c>IEnumerable&lt;string&gt;</c> is an <c>IEnumerable&lt;object&gt;</c>). Null when there is none.
+	/// Deviation from .NET: delegate types with variant type parameters are not converted by a cast or type test.
+	/// </summary>
+	public ResolvedType? FindVariantOf(ResolvedType interfaceType)
+	{
+		if (!interfaceType.IsVariantInterface) return null;
+		variants ??= [];
+		if (variants.TryGetValue(interfaceType, out var variant)) return variant;
+
+		if (IsInterface && this != interfaceType && CanStandFor(interfaceType)) variant = this;
+		else
+		{
+			foreach (var implemented in Interfaces)
+			{
+				if (implemented == interfaceType || !implemented.CanStandFor(interfaceType)) continue;
+				variant = implemented;
+				break;
+			}
+		}
+		variants.Add(interfaceType, variant);
+		return variant;
+	}
+
+	/// <summary>Both are made of the same generic interface, and every type argument of this one fits the variance of its parameter.</summary>
+	private bool CanStandFor(ResolvedType interfaceType)
+	{
+		if (Definition != interfaceType.Definition || Definition == null || GenericArguments.Count != interfaceType.GenericArguments.Count) return false;
+		for (int i = 0; i != GenericArguments.Count; ++i)
+		{
+			var from = GenericArguments[i];
+			var to = interfaceType.GenericArguments[i];
+			if (from == to) continue;
+
+			// only references can stand for each other: a value of a value type has no other form
+			var parameter = Definition.GenericParameters[i];
+			if (!from.IsObjectReference || !to.IsObjectReference) return false;
+			if (parameter.IsCovariant ? !from.IsAssignableTo(to) : !parameter.IsContravariant || !to.IsAssignableTo(from)) return false;
+		}
+		return true;
 	}
 
 	/// <summary>Returns the instantiation of a method declared by this type.</summary>
@@ -461,10 +593,27 @@ public sealed class ResolvedType
 	{
 		var methodArguments = interfaceMethod.GenericArguments;
 
+		// variance: the method of the interface the type does implement, see FindVariantOf
+		if (interfaceMethod.DeclaringType.IsVariantInterface && !Interfaces.Contains(interfaceMethod.DeclaringType)
+			&& interfaceMethod.Definition != null && FindVariantOf(interfaceMethod.DeclaringType) is { } variant)
+		{
+			return FindInterfaceImplementation(variant.GetMethod(interfaceMethod.Definition, methodArguments));
+		}
+
 		// arrays: IList<T> and the other generic interfaces are implemented by a class of the core library
 		if (IsArray && Context.GetInterfaceHelperOfArray(this) is { } helper && helper.Interfaces.Contains(interfaceMethod.DeclaringType))
 		{
 			return helper.FindInterfaceImplementation(interfaceMethod);
+		}
+
+		// ... and, for what the elements also are (array covariance), by the class of that element type
+		if (HasCovariantElements && interfaceMethod.DeclaringType.GenericArguments.Count == 1)
+		{
+			var covariantHelper = Context.GetArrayInterfaceHelper(interfaceMethod.DeclaringType.GenericArguments[0]);
+			if (covariantHelper != null && covariantHelper.Interfaces.Contains(interfaceMethod.DeclaringType) && Interfaces.Contains(interfaceMethod.DeclaringType))
+			{
+				return covariantHelper.FindInterfaceImplementation(interfaceMethod);
+			}
 		}
 
 		for (var type = this; type != null; type = type.BaseType)
@@ -579,11 +728,21 @@ public sealed class ResolvedType
 		if (BaseType != null) result.AddRange(BaseType.Interfaces);
 		if (IsArray && Context.GetInterfaceHelperOfArray(this) is { } helper)
 		{
-			// Deviation from .NET: an array only implements the interfaces of its own element type, not those
-			// of the base types of the element (a string[] is no IEnumerable<object>).
 			foreach (var implemented in helper.Interfaces)
 			{
 				if (!result.Contains(implemented)) result.Add(implemented);
+			}
+
+			// Array covariance: an array of references is also a collection of everything its elements are,
+			// their base classes and their interfaces (a string[] is an IEnumerable<object>).
+			// Deviation from .NET: through IList<T> and ICollection<T>, variance of the interfaces of the elements
+			// themselves is not followed; through the variant ones it is, see FindVariantOf.
+			if (HasCovariantElements)
+			{
+				var element = ElementType!;
+				for (var baseType = element.BaseType; baseType != null; baseType = baseType.BaseType) AddArrayInterfaces(result, baseType);
+				foreach (var elementInterface in element.Interfaces) AddArrayInterfaces(result, elementInterface);
+				if (element.IsInterface) AddArrayInterfaces(result, Context.Object);
 			}
 		}
 		if (Definition == null) return result;
@@ -600,6 +759,19 @@ public sealed class ResolvedType
 			}
 		}
 		return result;
+	}
+
+	/// <summary>A T[] of references: what is stored in it can be read as any type a T is.</summary>
+	private bool HasCovariantElements => IsSZArray && ElementType is { IsValueType: false, IsPointerLike: false };
+
+	/// <summary>Adds the generic collection interfaces an array of the given element type implements.</summary>
+	private void AddArrayInterfaces(List<ResolvedType> result, ResolvedType elementType)
+	{
+		if (Context.GetArrayInterfaceHelper(elementType) is not { } helper) return;
+		foreach (var implemented in helper.Interfaces)
+		{
+			if (implemented.GenericArguments.Count == 1 && !result.Contains(implemented)) result.Add(implemented);
+		}
 	}
 
 	private List<VTableSlot> CreateVTable()

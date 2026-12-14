@@ -184,11 +184,11 @@ namespace System
 	/// A moment in time as a date, a time of day and the offset of that clock from UTC.
 	///
 	/// Deviations from .NET:
-	/// - Like DateTime, there are no cultures and no TimeZoneInfo: local time is what the C library says.
+	/// - Like DateTime, there are no cultures and no database of time zones: local time is what the C library says.
 	/// - Parse and TryParse read ISO 8601 only (see <see cref="Iso8601"/>), the form JSON and HTTP APIs use;
 	///   a date and time without an offset is taken as local time, like in .NET.
 	/// </summary>
-	public readonly struct DateTimeOffset : IEquatable<DateTimeOffset>, IComparable<DateTimeOffset>, IFormattable
+	public readonly partial struct DateTimeOffset : IEquatable<DateTimeOffset>, IComparable, IComparable<DateTimeOffset>, IFormattable, ISpanFormattable
 	{
 		private const long TicksPerMillisecond = 10000;
 		private const long TicksPerSecond = 10000000;
@@ -380,6 +380,13 @@ namespace System
 
 		public static int Compare(DateTimeOffset first, DateTimeOffset second) => first._utcTicks < second._utcTicks ? -1 : first._utcTicks > second._utcTicks ? 1 : 0;
 		public int CompareTo(DateTimeOffset other) => Compare(this, other);
+
+		int IComparable.CompareTo(object? obj)
+		{
+			if (obj == null) return 1;
+			if (obj is DateTimeOffset other) return Compare(this, other);
+			throw new ArgumentException("Object must be of type DateTimeOffset.");
+		}
 		public bool Equals(DateTimeOffset other) => _utcTicks == other._utcTicks;
 		public static bool Equals(DateTimeOffset first, DateTimeOffset second) => first._utcTicks == second._utcTicks;
 
@@ -405,6 +412,11 @@ namespace System
 
 		public string ToString(string? format) => ToString(format, null);
 		public string ToString(IFormatProvider? formatProvider) => ToString(null, formatProvider);
+
+		public bool TryFormat(Span<char> destination, out int charsWritten, ReadOnlySpan<char> format = default, IFormatProvider? formatProvider = null)
+		{
+			return Number.TryCopyTo(ToString(format.IsEmpty ? null : new string(format), formatProvider), destination, out charsWritten);
+		}
 
 		/// <summary>
 		/// The date and time of the clock in a format of DateTime; 'K' and 'z' in a custom format stand for

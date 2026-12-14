@@ -1,0 +1,39 @@
+-- sealed
+Shape: sealed False, abstract True
+Square: sealed False, abstract False
+Cube: sealed True, abstract False
+Helpers: sealed True, abstract True
+Point: sealed True, abstract False
+Color: sealed True, abstract False
+IShape: sealed False, abstract True
+Int32: sealed True, abstract False
+String: sealed True, abstract False
+Object: sealed False, abstract False
+Int32[]: sealed True, abstract False
+Box`1: sealed False, abstract False
+Action: sealed True, abstract False
+Exception: sealed False, abstract False
+-- interfaces
+Square: INamed, IShape, System.IComparable`1[Shape]
+Cube: INamed, IShape, ISolid, System.IComparable`1[Shape]
+Point: System.IEquatable`1[Point]
+Box`1: System.Collections.Generic.IEnumerable`1[System.String], System.Collections.IEnumerable
+Shape: IShape, System.IComparable`1[Shape]
+ISolid: INamed, IShape
+IShape: none
+Unused: INamed, System.IDisposable
+Color: System.IConvertible
+Helpers: none
+List<int> is a list: True True False
+int[] is a list: True True False
+string is comparable: True True
+a type that was never created: True False
+-- what is the same for every type
+by reference False, pointer False, generic parameter False, open False, empty types 0
+member type TypeInfo, Field, Property
+-- members compare by what they describe
+same field: True False True True
+other field: False True True
+null: False False True
+field: Field of Square through Square, inherited: Square
+method: Method of Helpers, True False False

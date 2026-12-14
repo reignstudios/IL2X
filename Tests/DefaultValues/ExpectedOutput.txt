@@ -1,0 +1,40 @@
+-- created
+1 (Int32), a (String), null, Dark (Shade), 0.25 (Double), 20 (Int32)
+1.5 (Double), Light (Shade), 1.02:03:04 (TimeSpan), c (Char), null, null, 1.2.3 (Version), http://localhost/a (Uri), 8 (Int32), o (String)
+equal: True False False True False False True False True True
+type id: True, is an attribute: True
+-- read
+Count: 5 (Int32)
+Name: none (String)
+Enabled: True (Boolean)
+Ratio: 1.5 (Double)
+Shade: Dark (Shade)
+Wait: 01:30:00 (TimeSpan)
+Nothing: null
+Steps: 30 (Int32)
+Unmarked: none
+Scale: 2.5 (Single)
+Mark: x (Char)
+Small: 7 (Byte)
+Short: -3 (Int16)
+Big: 123456789012 (Int64)
+Signed: -1 (SByte)
+Word: 65535 (UInt16)
+Unsigned: 4000000000 (UInt32)
+Huge: 18000000000000000000 (UInt64)
+Parsed: Dark (Shade)
+Number: 42 (Int32)
+NotANumber: null
+Price: 1.25 (Decimal)
+Id: 6f9619ff-8b86-d011-b42d-00c04fc964ff (Guid)
+Day: 2024-07-01T00:00:00.0000000 (DateTime)
+Flag: True (Boolean)
+Other: null
+Text:  (String)
+NoLong: null
+times: 3 (Int32), where: none
+Steps as its own type: True, defined: True False
+-- applied
+changed: Name, Ratio, Shade
+reset: 5 none True 1.5 Dark 01:30:00 null 30 1
+changed: nothing

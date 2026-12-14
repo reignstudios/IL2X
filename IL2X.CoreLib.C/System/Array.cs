@@ -18,13 +18,15 @@ namespace System
 	/// as that flat sequence of elements, as in .NET.
 	///
 	/// Deviations from .NET: every dimension of an array starts at index 0, arrays with other lower bounds
-	/// cannot be created (so there is no CreateInstance either).
+	/// cannot be created. CreateInstance creates the array types the program contains, see Array.CreateInstance.cs.
 	///
 	/// Every array is a non generic IList, see Array.Collections.cs. A multi-dimensional array implements it
 	/// with the methods of IL2X.Runtime.MDArrayHelper&lt;T&gt;, and none of the generic collection interfaces.
 	///
-	/// Deviation from .NET: the members that need to box or unbox elements of an unknown type (GetValue,
-	/// SetValue, the non generic IndexOf, Sort and BinarySearch) do not exist; use the generic ones.
+	/// GetValue and SetValue are in Array.Values.cs.
+	///
+	/// Deviation from .NET: the other members that need to box or unbox elements of an unknown type (the non
+	/// generic IndexOf, Sort and BinarySearch) do not exist; use the generic ones.
 	/// </summary>
 	public abstract partial class Array : ICloneable, System.Collections.IList
 	{
@@ -85,7 +87,10 @@ namespace System
 
 		/// <summary>
 		/// Copies a range of elements; overlapping ranges are handled.
-		/// Deviation from .NET: element types must match exactly, no boxing or widening conversions are performed.
+		/// References can be copied into an array of anything the elements are (array covariance), and into an
+		/// array of something more derived when every element that is copied is of that type
+		/// (InvalidCastException otherwise, before anything is copied).
+		/// Deviation from .NET: values are not boxed, unboxed or widened; their element types must match exactly.
 		/// </summary>
 		public static void Copy(Array sourceArray, int sourceIndex, Array destinationArray, int destinationIndex, int length)
 		{

@@ -1,0 +1,8 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- The type whose members carry the attributes the program reads at run time. -->
+  <PropertyGroup>
+    <IL2XReflect>Model.Options</IL2XReflect>
+  </PropertyGroup>
+
+</Project>

@@ -61,6 +61,19 @@ public sealed class CompiledProgram
 	/// </summary>
 	public IReadOnlyList<ResolvedMethod> GenericVirtualCalls { get; }
 
+	/// <summary>
+	/// The types of the assemblies whose types the program lists (Assembly.GetTypes), in the order of the
+	/// metadata of each assembly. Assemblies the program does not list are not in here.
+	/// </summary>
+	public IReadOnlyDictionary<Mono.Cecil.AssemblyDefinition, IReadOnlyList<ResolvedType>> ListedTypes { get; init; }
+		= new Dictionary<Mono.Cecil.AssemblyDefinition, IReadOnlyList<ResolvedType>>();
+
+	/// <summary>
+	/// The types the program was published with as reflectable that keep their members, ordered by name: the
+	/// rows of the member table. Empty unless the program asks types it only knows at run time for their members.
+	/// </summary>
+	public IReadOnlyList<ResolvedType> ReflectedTypes { get; init; } = [];
+
 	public OptimizationDescription Optimization { get; }
 
 	/// <summary>Reachable methods declared by a type.</summary>

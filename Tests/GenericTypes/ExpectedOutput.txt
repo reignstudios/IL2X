@@ -1,0 +1,79 @@
+-- definitions
+System.Collections.Generic.List`1 | List`1 | System.Collections.Generic | List<>: class generic definition open
+System.Collections.Generic.Dictionary`2 | Dictionary`2 | System.Collections.Generic | Dictionary<>: class generic definition open
+System.Collections.Generic.IEnumerable`1 | IEnumerable`1 | System.Collections.Generic | IEnumerable<>: interface generic definition open
+System.Collections.Generic.IDictionary`2 | IDictionary`2 | System.Collections.Generic | IDictionary<>: interface generic definition open
+System.Nullable`1 | Nullable`1 | System | Nullable<>: struct generic definition open
+System.Collections.Generic.KeyValuePair`2 | KeyValuePair`2 | System.Collections.Generic | KeyValuePair<>: struct generic definition open
+Model.Box`1 | Box`1 | Model | Box<>: class generic definition open
+Model.Box`1+Inner | Inner | Model | Inner<>: class generic definition open
+Model.Box`1+Pair`1 | Pair`1 | Model | Pair<>: struct generic definition open
+Model.Cell`1 | Cell`1 | Model | Cell<>: struct generic definition open
+Model.Shape`1 | Shape`1 | Model | Shape<>: abstract class generic definition open
+Model.IShape`1 | IShape`1 | Model | IShape<>: interface generic definition open
+True
+False
+True
+True
+True
+True
+True
+0
+-- instantiations
+List<Int32>: class generic constructed of List<> with 1/1
+List<String>: class generic constructed of List<> with 1/1
+Dictionary<String, Int32>: class generic constructed of Dictionary<> with 2/2
+Dictionary<Int32, List<String>>: class generic constructed of Dictionary<> with 2/2
+Nullable<Int32>: struct generic constructed of Nullable<> with 1/1
+KeyValuePair<String, Double>: struct generic constructed of KeyValuePair<> with 2/2
+IEnumerable<String>: interface generic constructed of IEnumerable<> with 1/1
+Box<Int32>: class generic constructed of Box<> with 1/1
+Inner<Int32>: class generic constructed of Inner<> with 1/1
+Pair<Int32, String>: struct generic constructed of Pair<> with 2/2
+Cell<Double>: struct generic constructed of Cell<> with 1/1
+Shape<Int64>: abstract class generic constructed of Shape<> with 1/1
+Named: class
+List<Int32>[]: class
+Int32[]: class
+String: class
+Int32: struct
+Func<Int32, String>: class generic constructed of Func<> with 2/2
+Action: class
+List<Cell<Byte>>: class generic constructed of List<> with 1/1
+KeyCollection<String, Object>: class generic constructed of KeyCollection<> with 2/2
+Cell<Named>: struct generic constructed of Cell<> with 1/1
+ValueTuple<Int32, String>: struct generic constructed of ValueTuple<> with 2/2
+Box<String> Box<>
+Int32/List<Int32>/True/Int32 String/List<String>/True/String List<Double>/List<List<Double>>/True/List<Double>
+-- finding
+List<Int32>: IEnumerable<Int32> | IList<Int32> | none | none
+Dictionary<String, Int32>: IEnumerable<KeyValuePair<String, Int32>> | none | IDictionary<String, Int32> | none
+Queue<String>: IEnumerable<String> | none | none | none
+String: IEnumerable<Char> | none | none | none
+Named: none | none | none | IShape<Int32>
+Cell<Double>: none | none | none | IShape<Double>
+IList<Int64>: IEnumerable<Int64> | IList<Int64> | none | none
+Int32: none | none | none | none
+True False False True DayOfWeek Double
+-- making
+List<String> True False
+List<Int32>
+Dictionary<String, Int32>
+Dictionary<Int32, List<String>>
+IEnumerable<String>
+Nullable<Int32> True
+KeyValuePair<String, Double>
+Pair<Int32, String> Inner<Int32>
+Cell<Double>
+True False True
+List<String> List<Int32>
+-- errors
+InvalidOperationException
+InvalidOperationException
+InvalidOperationException
+InvalidOperationException
+ArgumentException
+ArgumentException
+ArgumentNullException
+ArgumentNullException
+0 0 0

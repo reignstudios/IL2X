@@ -23,15 +23,18 @@ namespace System
 	/// Deviations from .NET:
 	/// - There are no cultures: text is always produced with the invariant culture (English names,
 	///   "MM/dd/yyyy HH:mm:ss" by default) and format providers are ignored.
-	/// - There is no TimeZoneInfo. Local time is UTC plus the offset the C library reports for the moment in
-	///   question (localtime and gmtime), which includes daylight saving time where the C library knows the
-	///   rules. Where it cannot tell, for instance for dates before 1970 on Windows, local time is UTC.
+	/// - There is no database of time zones (see <see cref="TimeZoneInfo"/>). Local time is UTC plus the offset
+	///   the C library reports for the moment in question (localtime and gmtime), which includes daylight saving
+	///   time where the C library knows the rules. Where it cannot tell, for instance for dates before 1970 on
+	///   Windows, local time is UTC.
 	///   ToUniversalTime of a local time that exists twice or not at all, at a change of the offset, returns
 	///   one of the candidates.
-	/// - There is no parsing (Parse, ParseExact), no ToBinary, FromBinary, FromFileTime and FromOADate and their
-	///   counterparts, no DateOnly, TimeOnly and DateTimeOffset, and no calendars other than the Gregorian.
+	/// - Parse and TryParse read ISO 8601 only ("2024-05-17", "2024-05-17T08:30:00.25+02:00"); any other form
+	///   is read with ParseExact and its format.
+	/// - There is no ToBinary, FromBinary, FromFileTime and FromOADate and their counterparts, and no calendar
+	///   other than the Gregorian.
 	/// </summary>
-	public readonly struct DateTime : IEquatable<DateTime>, IComparable<DateTime>, IFormattable, ISpanFormattable
+	public readonly partial struct DateTime : IEquatable<DateTime>, IComparable, IComparable<DateTime>, IFormattable, ISpanFormattable
 	{
 		private const long TicksPerMillisecond = 10000;
 		private const long TicksPerSecond = 10000000;
@@ -131,7 +134,7 @@ namespace System
 		public static DateTime Today => Now.Date;
 
 		/// <summary>Local time minus UTC, in ticks, at a moment given in ticks of UTC.</summary>
-		private static long UtcOffsetTicks(long utcTicks)
+		internal static long UtcOffsetTicks(long utcTicks)
 		{
 			long difference = utcTicks - UnixEpochTicks;
 			long seconds = difference / TicksPerSecond;
@@ -140,6 +143,48 @@ namespace System
 		}
 
 		/// <summary>This time as local time. A time that is not told to be local is taken as UTC, like in .NET.</summary>
+		/// <summary>
+		/// Reads ISO 8601. A time with "Z" or an offset becomes that moment in local time; one without is taken
+		/// as written, of unspecified kind.
+		/// </summary>
+		public static bool TryParse(ReadOnlySpan<char> s, out DateTime result)
+		{
+			result = default;
+			if (!Iso8601.TryParse(s.Trim(), out long ticks, out int zone, out int offsetMinutes)) return false;
+
+			if (zone == Iso8601.ZoneNone)
+			{
+				result = new DateTime(ticks, DateTimeKind.Unspecified);
+				return true;
+			}
+
+			long utc = ticks - offsetMinutes * TicksPerMinute;
+			if (utc < 0 || utc > MaxTicks) return false;
+			result = new DateTime(utc, DateTimeKind.Utc).ToLocalTime();
+			return true;
+		}
+
+		public static bool TryParse([NotNullWhen(true)] string? s, out DateTime result)
+		{
+			if (s == null)
+			{
+				result = default;
+				return false;
+			}
+			return TryParse(s.AsSpan(), out result);
+		}
+
+		public static bool TryParse([NotNullWhen(true)] string? s, IFormatProvider? provider, out DateTime result) => TryParse(s, out result);
+
+		public static DateTime Parse(string s)
+		{
+			if (s == null) throw new ArgumentNullException("s");
+			if (!TryParse(s.AsSpan(), out DateTime result)) throw new FormatException("String '" + s + "' was not recognized as a valid DateTime.");
+			return result;
+		}
+
+		public static DateTime Parse(string s, IFormatProvider? provider) => Parse(s);
+
 		public DateTime ToLocalTime()
 		{
 			if (Kind == DateTimeKind.Local) return this;
@@ -164,6 +209,9 @@ namespace System
 			if (ticks > MaxTicks) ticks = MaxTicks;
 			return new DateTime((ulong)ticks | ((ulong)DateTimeKind.Utc << KindShift));
 		}
+
+		/// <summary>Whether this time is in the daylight saving time of the local zone; a time in UTC never is.</summary>
+		public bool IsDaylightSavingTime() => Kind != DateTimeKind.Utc && TimeZoneInfo.Local.IsDaylightSavingTime(this);
 
 		public static DateTime SpecifyKind(DateTime value, DateTimeKind kind)
 		{
@@ -399,7 +447,7 @@ namespace System
 		{
 			if (value == null) return 1;
 			if (value is DateTime other) return Compare(this, other);
-			throw new ArgumentException("Object must be of type DateTime.", "value");
+			throw new ArgumentException("Object must be of type DateTime.");
 		}
 
 		public bool Equals(DateTime value) => Ticks == value.Ticks;

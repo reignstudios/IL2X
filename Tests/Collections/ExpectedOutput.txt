@@ -147,6 +147,18 @@ big first: 1
 big middle: 467
 big last: 998
 as read only: [1000, 8, 8, 5, 3, 3, 2, 1]
+-- the storage of a list
+length: 5
+written through the span: 10 30 20 40 50
+through a reference: 7
+of null: 0
+of empty: true
+structs in place: 3 7
+shrunk: 7 30
+grown: 40
+filled: 18
+references are cleared: true
+negative count: ArgumentOutOfRangeException
 -- array
 index of: 1
 index of from: 6
@@ -347,6 +359,38 @@ chars: {h=1, e=1, l=3, o=2,  =1, w=1, r=1, d=1} 8
 doubles: 2
 nan: 2
 bools: {True=yes, False=no} 2
+-- non generic dictionary
+count: 3
+typed: {ann=32, bob=27, cy=45} 3
+value: 27
+missing is null: true
+a key of another type is null: true
+contains: true
+contains a key of another type: false
+fixed or read-only: false
+entries: ann=32 bob=27 cy=45 
+the plain enumeration gives pairs: ann bob cy 
+keys and values: ann bob cy 32 27 45 
+removed: {ann=32, cy=45} 2
+copied: - ann 45
+a key of another type is refused
+a value of another type is refused
+a key that is there is refused
+no key is refused
+cleared: 0
+-- hashtable
+count: 3
+values: 11 2.5 three
+missing is null: true
+contains: true
+contains value: true
+a key that is there is refused
+entries: [3=three, one=11]
+keys and values: 22
+the copy stays: 20
+one key in any case: 12
+from a dictionary: 50
+entry: k 10
 -- hash set
 add: true
 add: true
@@ -549,6 +593,61 @@ logging:
 logged: [w, z]
   clear
 logged count: 0
+read only dictionary: 2 31 True False
+read only try: True 27 False 0
+follows the dictionary: 3 45
+read only keys: [ann, bob, cid]
+read only values: [27, 31, 45]
+read only pairs: [ann=31, bob=27, cid=45]
+read only keys contain: True 3 3
+read only views: True True True 31 null True 3 3 3
+read only empty: 0
+read only dictionary: NotSupportedException
+read only dictionary: NotSupportedException
+read only dictionary: NotSupportedException
+read only dictionary: NotSupportedException
+read only dictionary: NotSupportedException
+read only dictionary: NotSupportedException
+wrapped dictionary: 3
+keyed, threshold 0: has dictionary True
+keyed: [cherry, apple, Banana]
+keyed by key: Banana apple cherry
+keyed contains: True True False True
+keyed try: True apple False null
+keyed duplicate: ArgumentException
+keyed missing: KeyNotFoundException
+keyed set: [Cocoa, date, Banana]
+keyed after set: False date Cocoa
+keyed remove: True False True 1
+keyed removed: [elder]
+keyed comparer: true
+keyed cleared: 1 again
+keyed, threshold 2: has dictionary True
+keyed: [cherry, apple, Banana]
+keyed by key: Banana apple cherry
+keyed contains: True True False True
+keyed try: True apple False null
+keyed duplicate: ArgumentException
+keyed missing: KeyNotFoundException
+keyed set: [Cocoa, date, Banana]
+keyed after set: False date Cocoa
+keyed remove: True False True 1
+keyed removed: [elder]
+keyed comparer: true
+keyed cleared: 1 again
+keyed, threshold -1: has dictionary False
+keyed: [cherry, apple, Banana]
+keyed by key: Banana apple cherry
+keyed contains: True True False True
+keyed try: True apple False null
+keyed duplicate: ArgumentException
+keyed missing: KeyNotFoundException
+keyed set: [Cocoa, date, Banana]
+keyed after set: False date Cocoa
+keyed remove: True False True 1
+keyed removed: [elder]
+keyed comparer: true
+keyed cleared: 1 again
 -- linq
 select: [10, 6, 16, 2, 18, 4, 16]
 select index: [0, 3, 16, 3, 36, 10, 48]
@@ -722,6 +821,18 @@ min empty: Sequence contains no elements
 average empty: Sequence contains no elements
 max empty: Sequence contains no elements
 aggregate empty: Sequence contains no elements
+-- linq by key
+longest: banana
+shortest: fig
+first of equals max: pear
+first of equals min: fig
+max by comparer: apple
+min by comparer: pear
+max skipping null keys: ccc
+min skipping null keys: a
+only null keys: x
+empty of a class: null
+empty of a struct: InvalidOperationException
 -- linq sets
 distinct: [5, 3, 8, 1, 9]
 distinct comparer: [15, 3, 4]

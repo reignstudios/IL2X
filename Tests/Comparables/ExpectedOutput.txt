@@ -1,0 +1,73 @@
+-- IComparable
+bool: 1 -1 0 1 [Object must be of type Boolean.]
+char: 3 -3 0 1 [Object must be of type Char.]
+sbyte: 12 -12 0 1 [Object must be of type SByte.]
+byte: 197 -197 0 1 [Object must be of type Byte.]
+short: 600 -600 0 1 [Object must be of type Int16.]
+ushort: 59999 -59999 0 1 [Object must be of type UInt16.]
+int: 1 -1 0 1 [Object must be of type Int32.]
+uint: 1 -1 0 1 [Object must be of type UInt32.]
+long: 1 -1 0 1 [Object must be of type Int64.]
+ulong: 1 -1 0 1 [Object must be of type UInt64.]
+nint: 1 -1 0 1 [Object must be of type IntPtr.]
+nuint: 1 -1 0 1 [Object must be of type UIntPtr.]
+float: 1 -1 0 1 [Object must be of type Single.]
+double: 1 -1 0 1 [Object must be of type Double.]
+double NaN: 1 -1 0 1 [Object must be of type Double.]
+decimal: 1 -1 0 1 [Object must be of type Decimal.]
+string: 1 -1 0 1 [Object must be of type String.]
+DateTime: 1 -1 0 1 [Object must be of type DateTime.]
+DateTimeOffset: 1 -1 0 1 [Object must be of type DateTimeOffset.]
+TimeSpan: 1 -1 0 1 [Object must be of type TimeSpan.]
+Guid: 1 -1 0 1 [Object must be of type GUID. (Parameter 'value')]
+enum: 1 -1 0 1 [Object must be the same type as the enum. The type passed in was 'System.Int32'; the enum type was 'Level'.]
+Version: 1 -1 0 1 [Object must be of type Version. (Parameter 'version')]
+-- type tests
+1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 0 0
+-1 1 0 -1 1 1
+-- Comparer<object>
+-1 1 0 -1 1 0
+-1 1 -1 -1 0 1
+[Object must be of type Int32.]
+[Object must be of type String.]
+[Object must be of type Int32.]
+[Object must be of type Int32.]
+[At least one object must implement IComparable.]
+[At least one object must implement IComparable.]
+-1 1 -1
+-1 -1 1 [At least one object must implement IComparable.]
+-- sorting objects
+-1 3 4 5 9
+apple fig pear
+0.5 1.5 2.5 8 a
+1 2 3
+InvalidOperationException
+-- tuples
+-1 1 0
+1 -1 -1
+-1 1 -1 0
+-1 1 1
+-1 1 0
+[Argument must be of type System.ValueTuple`2[System.Int32,System.String]. (Parameter 'other')]
+[Argument must be of type System.ValueTuple`2[System.Int32,System.String]. (Parameter 'other')]
+[Argument must be of type System.ValueTuple`1[System.Int64]. (Parameter 'other')]
+[Argument must be of type System.ValueTuple`3[System.Int32,System.Int32,System.Int32]. (Parameter 'other')]
+[Argument must be of type System.ValueTuple`4[System.Int32,System.Int32,System.Int32,System.String]. (Parameter 'other')]
+[At least one object must implement IComparable.]
+-1
+[At least one object must implement IComparable.]
+True True True False False
+True False True True False True True True
+True True True
+-- tuples in collections
+0z 1b 1c 2a 2b
+055 119 121 123
+-1 1 0
+-1 1 1 0
+fig kiwi pear plum apple
+pear plum apple kiwi fig
+apple fig
+2 -4 3 False
+ac b False 2
+2 True False
+True False 2

@@ -1,4 +1,5 @@
 using System;
+using System.Buffers;
 using System.Runtime.CompilerServices;
 
 // Span, ReadOnlySpan, Unsafe and the array members that go with them (Empty, Clone).
@@ -276,14 +277,102 @@ internal static unsafe class Program
 		Print("clone: nothing", ((int[])new int[0].Clone()).Length);
 	}
 
+	private static void Segments()
+	{
+		int[] array = { 1, 2, 3, 4, 5, 6 };
+		var segment = new ArraySegment<int>(array, 2, 3);
+		Span<int> span = segment;
+		ReadOnlySpan<int> readOnly = segment;
+		Print("segment", span);
+		span[0] = 30;
+		Print("read-only segment", readOnly);
+		Print("written through the segment", array);
+		Print("segment of all", ((Span<int>)new ArraySegment<int>(array)).Length);
+		Print("no segment", ((ReadOnlySpan<int>)default(ArraySegment<int>)).IsEmpty);
+	}
+
+	private static void TextComparisons()
+	{
+		ReadOnlySpan<char> text = "Hello World".AsSpan();
+		Print("starts ordinal", text.StartsWith("hello".AsSpan(), StringComparison.Ordinal));
+		Print("starts ignoring case", text.StartsWith("hello".AsSpan(), StringComparison.OrdinalIgnoreCase));
+		Print("starts longer", text.StartsWith("Hello World!".AsSpan(), StringComparison.Ordinal));
+		Print("starts empty", text.StartsWith(default, StringComparison.Ordinal));
+		Print("ends ordinal", text.EndsWith("World".AsSpan(), StringComparison.Ordinal));
+		Print("ends ignoring case", text.EndsWith("WORLD".AsSpan(), StringComparison.OrdinalIgnoreCase));
+		Print("ends other", text.EndsWith("word".AsSpan(), StringComparison.OrdinalIgnoreCase));
+		Print("equals", text.Equals("hello world".AsSpan(), StringComparison.Ordinal));
+		Print("equals ignoring case", text.Equals("hello world".AsSpan(), StringComparison.OrdinalIgnoreCase));
+		Print("contains", text.Contains("lo W".AsSpan(), StringComparison.Ordinal));
+		Print("contains ignoring case", text.Contains("O WOR".AsSpan(), StringComparison.OrdinalIgnoreCase));
+		Print("index", text.IndexOf("o".AsSpan(), StringComparison.Ordinal));
+		Print("index ignoring case", text.IndexOf("WORLD".AsSpan(), StringComparison.OrdinalIgnoreCase));
+		Print("index missing", text.IndexOf("x".AsSpan(), StringComparison.OrdinalIgnoreCase));
+		Print("last index", text.LastIndexOf("O".AsSpan(), StringComparison.OrdinalIgnoreCase));
+		Print("compare", Math.Sign(text.CompareTo("hello world".AsSpan(), StringComparison.Ordinal)));
+		Print("compare ignoring case", text.CompareTo("hello world".AsSpan(), StringComparison.OrdinalIgnoreCase));
+		Print("compare shorter", Math.Sign(text.CompareTo("Hello".AsSpan(), StringComparison.Ordinal)));
+
+		// elements compared by a comparer
+		ReadOnlySpan<string> words = new[] { "one", "Two", "three" };
+		Print("contains by comparer", words.Contains("two", StringComparer.OrdinalIgnoreCase));
+		Print("contains by default", words.Contains("two", null));
+		Print("index by comparer", words.IndexOf("THREE", StringComparer.OrdinalIgnoreCase));
+		Print("last index by comparer", words.LastIndexOf("ONE", StringComparer.OrdinalIgnoreCase));
+		Print("equal by comparer", words.SequenceEqual(new[] { "ONE", "TWO", "THREE" }, StringComparer.OrdinalIgnoreCase));
+		Print("equal by default", words.SequenceEqual(new[] { "ONE", "TWO", "THREE" }, null));
+	}
+
+	private static void Pools()
+	{
+		MemoryPool<byte> pool = MemoryPool<byte>.Shared;
+		Print("same pool", ReferenceEquals(pool, MemoryPool<byte>.Shared));
+		Print("largest block", pool.MaxBufferSize);
+
+		using (IMemoryOwner<byte> owner = pool.Rent(100))
+		{
+			Memory<byte> memory = owner.Memory;
+			Print("at least what was asked for", memory.Length >= 100);
+			Span<byte> bytes = memory.Span.Slice(0, 5);
+			for (int i = 0; i < bytes.Length; ++i) bytes[i] = (byte)(i * 3);
+			Print("written through the block", owner.Memory.Span[1] + owner.Memory.Span[4]);
+		}
+
+		IMemoryOwner<long> longs = MemoryPool<long>.Shared.Rent();
+		Print("default size", longs.Memory.Length >= 512);
+		longs.Dispose();
+		longs.Dispose();
+		try
+		{
+			Print("after dispose", longs.Memory.Length);
+		}
+		catch (ObjectDisposedException)
+		{
+			Print("after dispose", "ObjectDisposedException");
+		}
+
+		try
+		{
+			pool.Rent(-2);
+		}
+		catch (ArgumentOutOfRangeException e)
+		{
+			Print("negative size", e.ParamName);
+		}
+		Print("nothing asked for", MemoryPool<char>.Shared.Rent(0).Memory.Length >= 0);
+	}
+
 	private static int Main()
 	{
 		Arrays();
 		Limits();
 		Memory();
 		Text();
+		TextComparisons();
 		UnsafeOperations();
 		ArrayMembers();
+		Segments();
+		Pools();
 		return 0;
 	}
 }

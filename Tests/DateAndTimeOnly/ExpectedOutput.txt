@@ -1,0 +1,36 @@
+-- dates
+02/29/2024 2024 2 29 Thursday 60 738944
+01/01/0001 12/31/9999 0 3652058 01/01/0001 07/30/2021 12/31/1999 Monday Friday
+03/01/2024 12/31/2023 02/28/2025 01/29/2024 02/28/2025 02/29/2028 02/28/2023
+ArgumentOutOfRangeException ArgumentOutOfRangeException ArgumentOutOfRangeException ArgumentOutOfRangeException ArgumentOutOfRangeException ArgumentOutOfRangeException ArgumentOutOfRangeException
+2024 2 29
+2024-02-29T12:30:00.0000000 Unspecified 2024-02-29T01:02:03.0000000Z Utc 638447616000000000
+True False True False True True 1 -1 0 1 1 ArgumentException True True False True
+02/29/2024|Thursday, 29 February 2024|2024-02-29|2024-02-29|Thu, 29 Feb 2024|Thu, 29 Feb 2024|February 29|February 29|2024 February|2024 February
+2024-02-29|29.02.24|Thu 29 Feb 2024|Thursday, February 29|29|2024 at 02|02/29/2024|02/29/2024|02/29/2024|2024/02/29|02/29/2024|Thursday, 29 February 2024
+FormatException FormatException FormatException FormatException FormatException 2024|  02/29/2024|Thursday, 29 February 2024
+True 10 02/29/2024 False 0 True 4
+05/17/2024 05/17/2024 05/07/2024 05/17/2024 05/17/2024 05/17/2024 05/17/2024 02/29/2024 02/29/2024
+True 05/17/2024 False 01/01/0001 False False False False True True
+05/17/2024 05/17/2024 05/17/2024 05/17/2024 05/17/2024 05/17/2024 05/17/2024 05/17/2024 1
+True 05/17/2024 False True True 5 False False False
+FormatException ArgumentNullException FormatException ArgumentNullException ArgumentException ArgumentException
+01/01/1970 02/28/2024 02/29/2024 12/31/9999 2 02/29/2024 System.DateOnly 2024-02-29 1 2024
+-- times
+13:05 13 5 9 123 456 0 471091234560
+00:00 23:59 863999999999 00:00 07:08 07:08:09 37230040000 13:05:23.4567890 23:59:59.9990000 08:30:15 13:05:09.1234560 0 100
+ArgumentOutOfRangeException ArgumentOutOfRangeException ArgumentOutOfRangeException ArgumentOutOfRangeException ArgumentOutOfRangeException ArgumentOutOfRangeException ArgumentOutOfRangeException ArgumentOutOfRangeException
+13 5 1359 1359123 1359123456
+01:30 1 23:00 -1 00:30 4 23:45 -3 23:45 23:30 00:00 23:30 -1 00:01 23:28:30 23:30 1
+01:30:00 01:30:00 00:00:00 True False True True False True False
+True False True False True True -1 1 0 1 ArgumentException True False False True
+13:05|13:05:09|13:05:09.1234560|13:05:09.1234560|13:05:09|13:05:09|13:05|13:05|13:05|13:05|13:05:09
+13:05:09.123456|08:00:00|08:00:00.5|1:05 PM|01.05.09.123|13 h 5 min|12:05 AM|9|09.123456|13|   13:05|13:05:09
+FormatException FormatException FormatException FormatException FormatException FormatException
+True 5 13:05 True 8 False 0
+08:30:00.0000000 08:30:00.0000000 23:59:59.0000000 10:20:30.5000000 10:20:30.1234567 20:30:00.0000000 00:05:00.0000000 12:05:00.0000000 01:02:03.0000000 10:20:30.0000000 10:20 13:05 True 00:00 10:20
+True 10:20 False 00:00 False False False False False True False True True
+10:20:30.0000000 10:20 21:05 10:20 10:20:30 10:20:30.1234567 10:20:30 10:20:30 10:20:30.2500000 07:08
+True 10:20 False True True 10:20 False False
+FormatException ArgumentNullException FormatException ArgumentNullException ArgumentException ArgumentException
+00:00 12:00 13:05 23:30 2 13:05 System.TimeOnly 13:05:09.1234560 1 13

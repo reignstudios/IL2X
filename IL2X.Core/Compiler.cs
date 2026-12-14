@@ -156,8 +156,12 @@ public sealed class Compiler
 		}
 		LoadReferences(loader, input, diagnostics);
 
+		var loadedByName = LoadedAssemblyNames.Find(loader, diagnostics, assembly => LoadReferences(loader, assembly, diagnostics));
+		var reflectable = ReflectableSet.Resolve(loader, description.Reflectable, loadedByName, diagnostics, assembly => LoadReferences(loader, assembly, diagnostics));
+		if (reflectable == null) return null;
+
 		// ---- resolve roots ----
-		var types = new TypeSystemContext(loader, simd);
+		var types = new TypeSystemContext(loader, simd) { Reflectable = reflectable };
 		var entryPoint = types.ResolveMethod(input.EntryPoint, GenericContext.Empty);
 		var roots = new List<ResolvedMethod> { entryPoint };
 		ResolvedMethod? createArguments = null;
@@ -224,6 +228,9 @@ public sealed class Compiler
 				+ "when reached. The warnings list them (--verbose); --strict turns them into errors.");
 		}
 
+		// before methods are copied into their callers: a library whose methods all are is in the program too
+		ReportLibrariesNotMarkedAotCompatible(analyzer.ReachableMethods, input, loader.CoreLib, diagnostics);
+
 		// ---- optimize, then find out what is still needed ----
 		// PortableGC baseline needs ref-typed temps left in place so the C emitter can root them by construction.
 		if (description.Targets.OfType<Emitters.C.CTargetDescription>().Any(target =>
@@ -236,11 +243,55 @@ public sealed class Compiler
 		var optimizer = new ILOptimizer(description.Optimization);
 		optimizer.Optimize(analyzer.ReachableMethods, new OptimizationContext(types, description.Optimization, analyzer.ConstructedTypes));
 
-		analyzer = new ProgramAnalyzer(types, method => method.Body);
+		analyzer = new ProgramAnalyzer(types, method => method.Body) { KeptGenericMembers = analyzer.GenericMembers };
 		analyzer.Run(roots);
 
 		return new CompiledProgram(input.Name.Name, types, entryPoint, createArguments, analyzer.UsedTypes, analyzer.ReachableMethods,
-			analyzer.GenericVirtualCalls, description.Optimization);
+			analyzer.GenericVirtualCalls, description.Optimization)
+		{
+			ListedTypes = analyzer.ListedTypes,
+			ReflectedTypes = analyzer.ReflectedTypes
+		};
+	}
+
+	/// <summary>
+	/// One warning that names the libraries with code in the program that do not say they are AOT compatible.
+	/// A library says so with [assembly: AssemblyMetadata("IsAotCompatible", "True")], which the .NET SDK writes
+	/// for a project with IsAotCompatible set; such a library was checked by the analyzers of .NET to do
+	/// without the reflection and code generation a compiled program has to carry tables for or cannot do.
+	/// The others are compiled all the same. The assembly of the program itself is not a library, and the
+	/// core library of IL2X stands in for .NET.
+	/// </summary>
+	private static void ReportLibrariesNotMarkedAotCompatible(IReadOnlyList<ResolvedMethod> methods, AssemblyDefinition program, AssemblyDefinition coreLib, DiagnosticBag diagnostics)
+	{
+		var libraries = new HashSet<AssemblyDefinition>();
+		foreach (var method in methods)
+		{
+			// methods the compiler makes up have no definition
+			var assembly = method.Definition?.Module?.Assembly;
+			if (assembly != null && assembly != program && assembly != coreLib) libraries.Add(assembly);
+		}
+
+		var notMarked = libraries.Where(library => !IsMarkedAotCompatible(library)).Select(library => library.Name.Name).OrderBy(name => name, StringComparer.Ordinal).ToList();
+		if (notMarked.Count == 0) return;
+
+		diagnostics.SummaryWarning($"{notMarked.Count} of {libraries.Count} {(libraries.Count == 1 ? "library" : "libraries")} in the program {(notMarked.Count == 1 ? "is" : "are")} not marked AOT compatible "
+			+ $"(IsAotCompatible in the project). {(notMarked.Count == 1 ? "It is" : "They are")} compiled anyway, but the reflection such libraries use can make the program larger: "
+			+ string.Join(", ", notMarked));
+	}
+
+	private static bool IsMarkedAotCompatible(AssemblyDefinition assembly)
+	{
+		foreach (var attribute in assembly.CustomAttributes)
+		{
+			if (attribute.AttributeType.FullName != "System.Reflection.AssemblyMetadataAttribute" || attribute.ConstructorArguments.Count != 2) continue;
+			if (attribute.ConstructorArguments[0].Value is string key && key == "IsAotCompatible"
+				&& attribute.ConstructorArguments[1].Value is string value && value.Equals("true", StringComparison.OrdinalIgnoreCase))
+			{
+				return true;
+			}
+		}
+		return false;
 	}
 
 	private static string? FindCoreLib(CompilerDescription description, string inputDirectory)

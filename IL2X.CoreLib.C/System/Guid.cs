@@ -13,7 +13,7 @@ namespace System
 	/// - Parsing is strict: the forms that ToString produces are accepted ("N", "D", "B", "P" and "X", in upper
 	///   or lower case and surrounded by white space), but not the variations .NET tolerates beyond them.
 	/// </summary>
-	public readonly struct Guid : IEquatable<Guid>, IComparable<Guid>, IFormattable, ISpanFormattable
+	public readonly struct Guid : IEquatable<Guid>, IComparable, IComparable<Guid>, IFormattable, ISpanFormattable
 	{
 		public static readonly Guid Empty;
 

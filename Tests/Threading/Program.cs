@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -390,6 +391,104 @@ internal static class Program
 		}
 	}
 
+	private static void BlockingCollections()
+	{
+		var bounded = new BlockingCollection<int>(2);
+		Print("blocking: added", bounded.TryAdd(1) && bounded.TryAdd(2));
+		Print("blocking: full", bounded.TryAdd(3));
+		Print("blocking: full after a wait", bounded.TryAdd(3, 20));
+		Print("blocking: count", bounded.Count * 10 + bounded.BoundedCapacity);
+		Print("blocking: oldest first", bounded.Take());
+		bounded.Add(3);
+		bounded.CompleteAdding();
+		Print("blocking: adding completed", bounded.IsAddingCompleted && !bounded.IsCompleted);
+		try
+		{
+			bounded.Add(4);
+			Console.WriteLine("unreachable");
+		}
+		catch (InvalidOperationException)
+		{
+			Console.WriteLine("blocking: closed for adding");
+		}
+		int rest = 0;
+		foreach (int item in bounded.GetConsumingEnumerable()) rest = rest * 10 + item;
+		Print("blocking: the rest", rest);
+		Print("blocking: completed", bounded.IsCompleted && !bounded.TryTake(out _));
+		try
+		{
+			bounded.Take();
+			Console.WriteLine("unreachable");
+		}
+		catch (InvalidOperationException)
+		{
+			Console.WriteLine("blocking: nothing left to take");
+		}
+
+		// producers wait while the collection is full, the consumer waits while it is empty
+		var queue = new BlockingCollection<int>(4);
+		long sum = 0;
+		int taken = 0;
+		var consumer = new Thread(() =>
+		{
+			foreach (int item in queue.GetConsumingEnumerable())
+			{
+				sum += item;
+				taken++;
+			}
+		});
+		consumer.Start();
+		RunThreads(ThreadCount, index =>
+		{
+			for (int i = 1; i <= 500; i++) queue.Add(index * 1000 + i);
+		});
+		queue.CompleteAdding();
+		consumer.Join();
+		Print("blocking: taken", taken);
+		Print("blocking: sum", sum);
+
+		var empty = new BlockingCollection<string>();
+		Print("blocking: unbounded", empty.BoundedCapacity);
+		Print("blocking: empty after a wait", empty.TryTake(out string? none, 20) || none != null);
+		using var source = new CancellationTokenSource();
+		var waiting = new Thread(() =>
+		{
+			try
+			{
+				empty.Take(source.Token);
+				Console.WriteLine("unreachable");
+			}
+			catch (OperationCanceledException)
+			{
+				sum = -1;
+			}
+		});
+		waiting.Start();
+		Thread.Sleep(20);
+		source.Cancel();
+		waiting.Join();
+		Print("blocking: canceled while waiting", sum);
+	}
+
+	// each thread has its own current activity
+	private static void CurrentActivities()
+	{
+		var main = new System.Diagnostics.Activity("main").Start();
+		bool sawOwn = false;
+		bool restored = false;
+		var thread = new Thread(() =>
+		{
+			var own = new System.Diagnostics.Activity("own").Start();
+			sawOwn = ReferenceEquals(System.Diagnostics.Activity.Current, own);
+			own.Stop();
+			restored = !ReferenceEquals(System.Diagnostics.Activity.Current, own);
+		});
+		thread.Start();
+		thread.Join();
+		Console.WriteLine("activities: own = " + sawOwn + ", restored = " + restored + ", main kept = " + ReferenceEquals(System.Diagnostics.Activity.Current, main));
+		main.Stop();
+	}
+
 	private static int Main()
 	{
 		Basics();
@@ -398,6 +497,8 @@ internal static class Program
 		Exceptions();
 		Allocation();
 		ParallelLoops();
+		BlockingCollections();
+		CurrentActivities();
 
 		// the program lives as long as its foreground threads, and background threads do not keep it
 		var background = new Thread(() =>

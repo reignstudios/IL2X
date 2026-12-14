@@ -40,6 +40,9 @@ False
 True
 False
 True
+True
+True
+0
 System.Object
 Outer+Inner
 55

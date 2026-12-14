@@ -1,0 +1,11 @@
+-- utc
+UTC|Coordinated Universal Time|Coordinated Universal Time|(UTC) Coordinated Universal Time|(UTC) Coordinated Universal Time|00:00:00|False
+00:00:00 00:00:00 00:00:00 00:00:00 False False False False
+True True True False False True True True True True False True TimeZoneNotFoundException ArgumentNullException True in
+2024-07-01T12:00:00.0000000Z 2024-07-01T12:00:00.0000000Z 2024-07-01T12:00:00.0000000Z 2024-07-01T10:00:00.0000000+00:00 2024-07-01T12:00:00.0000000Z 2024-07-01T12:00:00.0000000Z
+ArgumentNullException ArgumentException ArgumentException ArgumentException ArgumentNullException ArgumentNullException
+-- local
+True True True True True True True True True True True True
+True True True True True 12 True True
+True True True True True
+True

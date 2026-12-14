@@ -35,6 +35,7 @@
 
   <ItemGroup>
     <ProjectReference Include="$(MSBuildThisFileDirectory)..\IL2X.CoreLib.C\IL2X.CoreLib.C.csproj" />
+    <Compile Include="$(MSBuildThisFileDirectory)AotCompatible.cs" Link="AotCompatible.cs" />
   </ItemGroup>
 
 </Project>

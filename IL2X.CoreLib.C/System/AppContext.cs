@@ -7,7 +7,8 @@ namespace System
 	///
 	/// Deviations from .NET:
 	/// - There are no switches or data: nothing can set them (no runtime configuration file), so
-	///   <see cref="TryGetSwitch"/> finds nothing unless <see cref="SetSwitch"/> was called for the name before.
+	///   <see cref="TryGetSwitch"/> finds nothing unless <see cref="SetSwitch"/> was called for the name before,
+	///   and <see cref="GetData"/> nothing unless <see cref="SetData"/> was.
 	/// - <see cref="TargetFrameworkName"/> is null.
 	/// </summary>
 	public static class AppContext
@@ -18,6 +19,10 @@ namespace System
 		private static string[]? s_switchNames;
 		private static bool[]? s_switchValues;
 		private static int s_switchCount;
+
+		private static string[]? s_dataNames;
+		private static object?[]? s_dataValues;
+		private static int s_dataCount;
 
 		/// <summary>
 		/// The directory of the executable, with a directory separator at the end like in .NET.
@@ -50,11 +55,51 @@ namespace System
 		/// <summary>The name of the framework the program was built for: unknown here.</summary>
 		public static string? TargetFrameworkName => null;
 
-		/// <summary>The value of a named setting of the runtime: there are none.</summary>
+		/// <summary>The value <see cref="SetData"/> has stored for a name; null for every other name, the runtime has no settings of its own.</summary>
 		public static object? GetData(string name)
 		{
 			if (name == null) throw new ArgumentNullException("name");
+
+			string[]? names = s_dataNames;
+			object?[]? values = s_dataValues;
+			if (names != null && values != null)
+			{
+				for (int i = 0; i < s_dataCount; ++i)
+				{
+					if (names[i] == name) return values[i];
+				}
+			}
 			return null;
+		}
+
+		/// <summary>Stores a value for a name. Not thread safe: data is meant to be set when the program starts.</summary>
+		public static void SetData(string name, object? data)
+		{
+			if (name == null) throw new ArgumentNullException("name");
+
+			string[] names = s_dataNames ??= new string[4];
+			object?[] values = s_dataValues ??= new object?[4];
+
+			for (int i = 0; i < s_dataCount; ++i)
+			{
+				if (names[i] == name)
+				{
+					values[i] = data;
+					return;
+				}
+			}
+
+			if (s_dataCount == names.Length)
+			{
+				Array.Resize(ref names, names.Length * 2);
+				Array.Resize(ref values, values.Length * 2);
+				s_dataNames = names;
+				s_dataValues = values;
+			}
+
+			names[s_dataCount] = name;
+			values[s_dataCount] = data;
+			++s_dataCount;
 		}
 
 		/// <summary>Gets a switch <see cref="SetSwitch"/> has set. False, with isEnabled false, for every other name.</summary>

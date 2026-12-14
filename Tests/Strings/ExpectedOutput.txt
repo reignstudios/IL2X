@@ -63,3 +63,6 @@ café π≈3.14 日本語
 ??= trigraph ??/ safe
 1000
 56789
+abcde
+0
+xyz

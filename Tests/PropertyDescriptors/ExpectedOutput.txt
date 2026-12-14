@@ -1,0 +1,114 @@
+attributes:
+  True False True
+  False False True
+  '' False True
+  '' True
+  Misc, Drag Drop, Appearance, Own True True
+  False True Visible False
+  count 3, first DescriptionAttribute
+  description 'first', unit meter
+  read only False, category Misc, by base type True
+  contains True False True False, matches True False
+  merged 4: 'second' ReadOnlyAttribute
+  listed 4, empty 0 True
+  a null attribute: ArgumentNullException
+descriptors:
+  size / size / '' / Misc / True False False Visible 0 False
+  weight / Weight (kg) / 'how heavy it is' / Data / False 4
+  weight / Weight (kg) / Layout / 5 kg
+  equal True False True True
+  converter TypeConverter, editor True
+  no name: ArgumentException
+  a null name: ArgumentNullException
+  value 12, changes 2, can reset True
+  value 14, changes 3
+lists:
+  2: width Height, added at 2
+  by name True True True True, by index depth, index of 1 True
+  3: area width depth
+  5: width depth Height Zone angle
+  sorted: Height Zone angle depth width
+  sorted by names: Zone depth Height angle width
+  sorted by length: Zone width depth angle Height
+  as it was: width depth Height Zone angle
+  copied 5 width
+  dictionary True False False True 5 5 False
+  5: width depth Height Zone extra 'replaced'
+  first entry width width
+  list 0 False False depth
+  an index past the end: IndexOutOfRangeException
+  cleared 0 True
+  adding to a read-only list: NotSupportedException
+  clearing a read-only list: NotSupportedException
+  empty 0 True, of nothing 0
+  events 3: Started PropertyChanged Measured, sorted: Measured PropertyChanged Started, found True True, empty 0
+  adding to read-only events: NotSupportedException
+properties of a type:
+  Name: String of Device, 'what it is called', Identity, StringConverter
+  Serial: Int32 of Device, read only, shown as 'Serial number', Misc, Int32Converter
+  Secret: String of Device, not browsable, Misc, StringConverter
+  Kind: String of Device, read only, Misc, StringConverter
+  Retries: Int32 of Device, Misc, Int32Converter
+  Level: Int32 of Device, Misc, Int32Converter
+  Resets: Int32 of Device, read only, Misc, Int32Converter
+  Label: String of Device, Misc, StringConverter
+  the same list True, read only True
+properties of a derived type:
+  Reading: Double of Meter, Data, DoubleConverter, tells changes
+  Label: String of Meter, 'the label of a meter', Misc, StringConverter, tells changes
+  Day: DayOfWeek of Meter, Misc, EnumConverter, tells changes
+  Failing: Int32 of Meter, Misc, Int32Converter, tells changes
+  Name: String of Device, 'what it is called', Identity, StringConverter
+  Serial: Int32 of Device, read only, shown as 'Serial number', Misc, Int32Converter
+  Secret: String of Device, not browsable, Misc, StringConverter
+  Kind: String of Device, read only, Misc, StringConverter
+  Retries: Int32 of Device, Misc, Int32Converter
+  Level: Int32 of Device, Misc, Int32Converter
+  Resets: Int32 of Device, read only, Misc, Int32Converter
+  unit volt, the same descriptor True True False
+filtered:
+  browsable: Name Serial Kind Retries Level Resets Label
+  not browsable: Secret
+  read only: Serial Kind Resets
+  in a category: Reading
+  with a unit: Reading / (none)
+  none ruled out: True
+properties of an object:
+  11: Reading Label Day Failing Name Serial Secret Kind Retries Level Resets, a new list False, the same descriptors True
+  of null 0 0, browsable 10
+values:
+  renamed / renamed / True
+  read only stays 7
+  without a setter stays plain True
+  Friday as Friday, from text Monday
+  reading throws TargetInvocationException of InvalidOperationException: Property accessor 'Failing' on object 'Model.Meter' threw the following exception:'no value'
+  writing: ArgumentException
+defaults:
+  False False
+  True True
+  3
+  False False
+  True True
+  1 after 1 reset
+  False True False False
+changes:
+    changed: PropertyChangedEventArgs
+  told 1
+    changed: PropertyChangedEventArgs
+    changed: EventArgs
+  told 3
+  told 3, reading 3.5
+  an event of its own: True
+    changed: EventArgs
+    changed: EventArgs
+  told 5
+events:
+  PropertyChanged: System.ComponentModel.PropertyChangedEventHandler of Meter, multicast
+  Measured: System.EventHandler`1[System.Int32] of Meter, multicast, 'when the meter was read'
+  Started: System.EventHandler of Device, multicast
+    started
+  the same list True, of null 0, described: Measured
+names:
+  Model.Meter / Model.Device / no name / TypeConverter
+  expandable True 10, plain False True
+  child properties 11

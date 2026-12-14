@@ -1,0 +1,69 @@
+-- DateTimeOffset.TryFormat
+'05/17/2024 08:30:15 +02:00' (26)
+'2024-05-17T08:30:15.2500000+02:00' (33)
+'2024-05-17 08:30:15.250 +02:00' (30)
+'08:30:15' (8)
+does not fit (0)
+'2024-05-17 06:30:15Z' (20)
+'19991231T235959 -05:30' (22)
+True 2024/05/17
+interpolated: 08:30 and 06:30
+-- TimeSpan.Parse
+'00:00:00': 00:00:00 (0), try: True 0
+'1:02:03': 01:02:03 (37230000000), try: True 37230000000
+'01:02:03.5': 01:02:03.5000000 (37235000000), try: True 37235000000
+'1.02:03:04': 1.02:03:04 (937840000000), try: True 937840000000
+'1.02:03:04.0050000': 1.02:03:04.0050000 (937840050000), try: True 937840050000
+'5': 5.00:00:00 (4320000000000), try: True 4320000000000
+'-5': -5.00:00:00 (-4320000000000), try: True -4320000000000
+'2:30': 02:30:00 (90000000000), try: True 90000000000
+'1.2:30': 1.02:30:00 (954000000000), try: True 954000000000
+'1:2:3:4': 1.02:03:04 (937840000000), try: True 937840000000
+'1:2:3:4.5': 1.02:03:04.5000000 (937845000000), try: True 937845000000
+'-1.02:03:04.5': -1.02:03:04.5000000 (-937845000000), try: True -937845000000
+'  12:34:56  ': 12:34:56 (452960000000), try: True 452960000000
+'23:59:59.9999999': 23:59:59.9999999 (863999999999), try: True 863999999999
+'10675199.02:48:05.4775807': 10675199.02:48:05.4775807 (9223372036854775807), try: True 9223372036854775807
+'-10675199.02:48:05.4775808': -10675199.02:48:05.4775808 (-9223372036854775808), try: True -9223372036854775808
+'0:0:0.0000001': 00:00:00.0000001 (1), try: True 1
+'0:00:00.1234567': 00:00:00.1234567 (1234567), try: True 1234567
+'00000001:00': 01:00:00 (36000000000), try: True 36000000000
+'': FormatException, try: False 0
+' ': FormatException, try: False 0
+'abc': FormatException, try: False 0
+'1.2': FormatException, try: False 0
+'1:2:3:4:5': FormatException, try: False 0
+'1:': FormatException, try: False 0
+':1': FormatException, try: False 0
+'1 :2': FormatException, try: False 0
+'+1:00': FormatException, try: False 0
+'1,5': FormatException, try: False 0
+'1:2:3.': FormatException, try: False 0
+'--1': FormatException, try: False 0
+'1:-2': FormatException, try: False 0
+null: ArgumentNullException, try: False 0
+'24:00:00': 24.00:00:00 (20736000000000), try: True 20736000000000
+'24:00:00.5': OverflowException, try: False 0
+'25:00': OverflowException, try: False 0
+'24:59:00': OverflowException, try: False 0
+'24:00:60': OverflowException, try: False 0
+'24:60:00': OverflowException, try: False 0
+'100:23:59': 100.23:59:00 (87263400000000), try: True 87263400000000
+'1:2.5': FormatException, try: False 0
+'1.2:3.4': FormatException, try: False 0
+'1.2.3': FormatException, try: False 0
+'1:2.3:4': FormatException, try: False 0
+'1.2:3:4:5': FormatException, try: False 0
+'1:2:3.4:5': FormatException, try: False 0
+'1:2:3.4.5': FormatException, try: False 0
+'0:0:0.': FormatException, try: False 0
+'1:60': OverflowException, try: False 0
+'1:00:60': OverflowException, try: False 0
+'10675200': OverflowException, try: False 0
+'0:0:0.12345678': OverflowException, try: False 0
+'10675199.02:48:05.4775808': OverflowException, try: False 0
+'99999999999:00': OverflowException, try: False 0
+'1.24:00': OverflowException, try: False 0
+True
+True 273906
+-1234.5

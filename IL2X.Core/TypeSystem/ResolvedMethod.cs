@@ -180,6 +180,12 @@ public sealed class ResolvedMethod
 	/// </summary>
 	public bool IsDescribed { get; internal set; }
 
+	/// <summary>
+	/// Set by the program analysis for a described method or constructor that is one of the members of a
+	/// reflectable type (see <see cref="ResolvedType.MemberMethods"/>): its type can be asked for it.
+	/// </summary>
+	public bool IsMember { get; internal set; }
+
 	/// <summary>Of a described method: the generated method that calls it with arguments that are objects (see MethodDescriptionGenerator).</summary>
 	public ResolvedMethod? DescriptionInvoker { get; internal set; }
 

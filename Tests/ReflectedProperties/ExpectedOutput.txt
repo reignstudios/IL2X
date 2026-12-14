@@ -1,0 +1,111 @@
+-- listing
+Item, declared (9)
+  Item: Double Price [get+] Double Property
+  Item: Int32 Count [get+ set+ static] Int32 Property
+  Item: Int32 Hits [get] Int32 Property
+  Item: Int32 Id [get+ set] Int32 Property
+  Item: Model.Mode Mode [get set] Mode Property
+  Item: System.Object Tag [ set+] Object Property
+  Item: System.String Label [get+] String Property
+  Item: System.String Name [get+ set+] String Property
+  Item: System.String Secret [get] String Property
+Book, declared (7)
+  Book: Double Price [get+] Double Property
+  Book: Int32 Count [get+] Int32 Property
+  Book: System.Collections.Generic.List`1[System.String] Authors [get+] List`1 Property
+  Book: System.Nullable`1[System.Int32] Year [get+ set+] Nullable`1 Property
+  Book: System.String Broken [get+] String Property
+  Book: System.String Item [Int32] [get+ set+] String Property
+  Book: System.String Label [get+] String Property
+Size, declared (4)
+  Size: Int32 Area [get+] Int32 Property
+  Size: Int32 Height [get+ set+] Int32 Property
+  Size: Int32 Width [get+ set+] Int32 Property
+  Size: Model.Size Empty [get+ static] Size Property
+Book, public (10)
+  Book: Double Price [get+] Double Property
+  Book: Int32 Count [get+] Int32 Property
+  Book: System.Collections.Generic.List`1[System.String] Authors [get+] List`1 Property
+  Book: System.Nullable`1[System.Int32] Year [get+ set+] Nullable`1 Property
+  Book: System.String Broken [get+] String Property
+  Book: System.String Item [Int32] [get+ set+] String Property
+  Book: System.String Label [get+] String Property
+  Item: Int32 Id [get+ set] Int32 Property
+  Item: System.Object Tag [ set+] Object Property
+  Item: System.String Name [get+ set+] String Property
+Book, public instance (10)
+  Book: Double Price [get+] Double Property
+  Book: Int32 Count [get+] Int32 Property
+  Book: System.Collections.Generic.List`1[System.String] Authors [get+] List`1 Property
+  Book: System.Nullable`1[System.Int32] Year [get+ set+] Nullable`1 Property
+  Book: System.String Broken [get+] String Property
+  Book: System.String Item [Int32] [get+ set+] String Property
+  Book: System.String Label [get+] String Property
+  Item: Int32 Id [get+ set] Int32 Property
+  Item: System.Object Tag [ set+] Object Property
+  Item: System.String Name [get+ set+] String Property
+Book, not public (2)
+  Item: Int32 Hits [get] Int32 Property
+  Item: Model.Mode Mode [get set] Mode Property
+Book, static (0)
+Book, static of base classes too (1)
+  Item: Int32 Count [get+ set+ static] Int32 Property
+Mode (0)
+-- searching
+Item.Name
+none
+Book.Price
+Book.Label
+none
+Item.Secret
+Item.Mode
+none
+Book.Item
+Book.Item
+Book.Item
+none
+Book.Year
+none
+Int32 get_Id() | no public setter | Void set_Id(Int32) | 2
+1 page Int32
+same property: True False
+-- reading
+novel
+7
+12.5
+12.5
+book novel
+no year
+1
+3
+On
+secret of novel
+1 2
+two
+5
+12 0
+-- writing
+atlas 99 1999 zwei 11 Off
+True tagged 5
+42
+-- members
+  Method get_Area
+  Method get_Empty
+  Method get_Height
+  Method get_Width
+  Method set_Height
+  Method set_Width
+  Property Area
+  Property Empty
+  Property Height
+  Property Width
+1 Property 1 0 1 0
+-- errors
+an exception of the getter: InvalidOperationException
+no setter: ArgumentException
+no getter: ArgumentException
+no target: TargetException
+another target: TargetException
+a number for a string: ArgumentException
+no index: TargetParameterCountException
+an index out of range: TargetInvocationException

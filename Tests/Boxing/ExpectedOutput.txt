@@ -57,3 +57,7 @@ null
 unknown
 30
 3
+2 5 1 Friday High 5 Monday
+no no no no no no no no
+2 1 5 Friday no no
+False False False False True True False

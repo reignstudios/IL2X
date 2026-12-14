@@ -1,0 +1,45 @@
+an object that describes itself:
+  name size _key / Record of 3 / first / True / name
+  3: name size _key, the list of the object True
+  browsable: name size, not: _key
+  of its type: Count Title / Count Title / Count Title
+  size 10 10, Record Object TypeConverter
+  class Record of 3 / Model.Record / Model.Record / Model.Record
+  name first / none / none
+  converter RecordConverter / TypeConverter / Int32Converter
+  attributes 'a record of 3' / ''
+  events 0 True 0
+descriptions that pass questions on:
+  0 0 0 0 null null TypeConverter True True True True
+  name size _key / Record of 3 / first / RecordConverter / 1 / True
+  only / Named / first / name size _key
+a list that is bound:
+  True True False True True True False True Ascending, properties 0, name Table
+  ItemAdded new 0 old -1 property none
+  PropertyDescriptorAdded new 0 old 0 property name
+  ItemChanged new 0 old 0 property name
+  PropertyDescriptorAdded new 0 old 0 property size
+  ItemChanged new 0 old 0 property size
+  ItemAdded new 1 old -1 property none
+  ItemAdded new 1 old -1 property none
+  ItemChanged new 2 old 2 property size
+  ItemMoved new 0 old 2 property none
+  3 rows, columns name size, names bolt nut washer, list name Table.size
+  found 2 -1 1
+  sorted 3 6 10 True size Ascending
+  sorted washer nut bolt name Descending
+  False True 0 False
+  Reset new -1 old -1 property none
+  Reset new -1 old -1 property none
+  Reset new -1 old -1 property none
+  ItemChanged new 0 old -1 property none
+  rows cannot be removed
+  0 rows, heard 0, properties 0
+the data of the event:
+  ItemAdded new 4 old -1 property none
+  ItemMoved new 4 old 2 property none
+  ItemChanged new 4 old 4 property field
+  ItemChanged new 4 old 4 property none
+  PropertyDescriptorDeleted new 0 old 0 property field
+  PropertyDescriptorChanged new 0 old 0 property none
+  0 1 Descending

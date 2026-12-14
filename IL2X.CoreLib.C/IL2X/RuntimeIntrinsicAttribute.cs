@@ -80,8 +80,10 @@ namespace IL2X
 		public const string TypeGetTypeInfo = "Type.GetTypeInfo";
 
 		/// <summary>
-		/// <c>Type Type.GetType(string)</c> (optional): looked up when the program is compiled if the name is a
-		/// constant. The body runs for every other name.
+		/// <c>Type Type.GetType(string)</c> and its overloads (optional): looked up when the program is compiled
+		/// if the name is a constant. For every other name the compiler calls <c>Type.GetTypeFrom</c> with the
+		/// assembly of the caller, which looks the name up when the program runs; the body does the same
+		/// without knowing the caller.
 		/// </summary>
 		public const string TypeGetType = "Type.GetType";
 
@@ -89,8 +91,29 @@ namespace IL2X
 		/// A question about custom attributes of a type the compiler knows (typeof(A) or a type argument).
 		/// Custom attributes are not part of a compiled program; the call compiles when the compiler can show
 		/// that no attribute of that type exists anywhere in the program, and then gives the empty answer.
+		/// Optional where the question is about an assembly: the body answers it at run time then.
 		/// </summary>
 		public const string CustomAttributesOfType = "CustomAttributes.OfType";
+
+		/// <summary>
+		/// Like <see cref="CustomAttributesOfType"/>, for questions about a type or one of its members. The
+		/// body answers at run time what the compiler cannot answer, but only in a program that was published
+		/// with something as reflectable (--reflect); every other program is compiled as if there were no body.
+		/// </summary>
+		public const string CustomAttributesOfMember = "CustomAttributes.OfMember";
+
+		/// <summary>
+		/// <c>object[]? (string name)</c>: the attributes of the assembly with that simple name when the program
+		/// was published with it as reflectable (--reflect), created by code the compiler generates; null for
+		/// every other name.
+		/// </summary>
+		public const string ReflectableAssemblyAttributes = "Reflectable.AssemblyAttributes";
+
+		/// <summary>
+		/// <c>bool ()</c>: whether the program was published with anything as reflectable (--reflect). A
+		/// constant, so that what only reflectable types need is not part of any other program.
+		/// </summary>
+		public const string ReflectableAny = "Reflectable.Any";
 
 		/// <summary>Enum.GetValues(typeof(E)): the array is made by Enum.GetValues&lt;E&gt;().</summary>
 		public const string EnumGetValues = "Enum.GetValues";
@@ -98,8 +121,40 @@ namespace IL2X
 		/// <summary><c>Assembly Assembly.GetExecutingAssembly()</c>: the assembly of the method that contains the call.</summary>
 		public const string AssemblyGetExecutingAssembly = "Assembly.GetExecutingAssembly";
 
+		/// <summary>
+		/// <c>Assembly Type.Assembly</c> (optional): the compiler remembers which assembly it is when the type is
+		/// a typeof, for <see cref="AssemblyGetTypes"/>. The body runs in every case.
+		/// </summary>
+		public const string TypeGetAssembly = "Type.Assembly";
+
+		/// <summary>
+		/// <c>Type[] Assembly.GetTypes()</c> (optional): when the assembly is one the compiler knows
+		/// (Assembly.GetExecutingAssembly() or typeof(X).Assembly, used directly or through a local that is set
+		/// once), only the types of that assembly are kept in the program for the call. Any other call keeps
+		/// the types of every assembly.
+		/// </summary>
+		public const string AssemblyGetTypes = "Assembly.GetTypes";
+
+		/// <summary>
+		/// <c>RuntimeTypeHandle Type.TypeHandle</c> (optional): the compiler remembers which type it is when the
+		/// type is a typeof, for <see cref="RunClassConstructor"/>. The body runs in every case.
+		/// </summary>
+		public const string TypeGetTypeHandle = "Type.TypeHandle";
+
+		/// <summary>
+		/// <c>void RuntimeHelpers.RunClassConstructor(RuntimeTypeHandle)</c> (optional): with the handle of a
+		/// typeof, the static constructor of that type runs if it has not run yet. The body runs for every other handle.
+		/// </summary>
+		public const string RunClassConstructor = "RuntimeHelpers.RunClassConstructor";
+
 		/// <summary><c>bool RuntimeHelpers.IsReferenceOrContainsReferences&lt;T&gt;()</c>: a constant in every instantiation.</summary>
 		public const string IsReferenceOrContainsReferences = "RuntimeHelpers.IsReferenceOrContainsReferences";
+
+		/// <summary>
+		/// <c>object? ComparerHelpers.CreateNullableComparer&lt;T&gt;()</c>: where T is a Nullable&lt;U&gt;, a new
+		/// NullableComparer&lt;U&gt;; null in every other instantiation. Generic code cannot name the U itself.
+		/// </summary>
+		public const string NullableComparer = "ComparerHelpers.CreateNullableComparer<T>";
 
 		/// <summary><c>T Activator.CreateInstance&lt;T&gt;()</c>, what 'new T()' compiles to: the same as 'new X()' in every instantiation.</summary>
 		public const string ActivatorCreateInstance = "Activator.CreateInstance<T>";
@@ -109,6 +164,12 @@ namespace IL2X
 		/// compiler generates the code that picks the constructor. The body runs for types only known at run time.
 		/// </summary>
 		public const string ActivatorCreateInstanceOfType = "Activator.CreateInstance(Type)";
+
+		/// <summary>
+		/// <c>object RuntimeHelpers.GetUninitializedObject(Type)</c> (optional): for typeof(X) the object is
+		/// made where the method is called. The body runs for types only known at run time.
+		/// </summary>
+		public const string GetUninitializedObject = "RuntimeHelpers.GetUninitializedObject";
 
 		/// <summary>
 		/// <c>object ServiceActivator.Create(Type, ServiceResolver)</c> (optional): for typeof(X) the compiler

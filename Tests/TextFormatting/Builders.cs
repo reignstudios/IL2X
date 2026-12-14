@@ -160,6 +160,12 @@ internal static partial class Program
 		P("provider", string.Format(CultureInfo.InvariantCulture, "{0:N2}", 1234.5) + " " + string.Format(CultureInfo.InvariantCulture, "{0} {1}", 1, 2) + " " + string.Format(CultureInfo.InvariantCulture, "{0} {1} {2}", 1, 2, 3) + " " + string.Format((IFormatProvider?)null, "{0} {1} {2} {3}", 1, 2, 3, 4) + " " + string.Format(NumberFormatInfo.InvariantInfo, "{0:F1}", 0.25));
 		P("errors", Try(() => string.Format("{0", 1)) + " " + Try(() => string.Format("{1}", 1)) + " " + Try(() => string.Format("}", 1)) + " " + Try(() => string.Format("{", 1)) + " " + Try(() => string.Format("{0}{", 1)) + " " + Try(() => string.Format("{a}", 1)) + " " + Try(() => string.Format("{0,}", 1)) + " " + Try(() => string.Format("{0,x}", 1)) + " " + Try(() => string.Format("{-1}", 1)) + " " + Try(() => string.Format("{0:X", 1)) + " " + Try(() => string.Format("{}", 1)) + " " + Try(() => string.Format("{0:Q}", 1)) + " " + Try(() => string.Format(null!, 1)) + " " + Try(() => string.Format("{0}", (object[])null!)) + " " + Try(() => string.Format("{0} {2}", 1, 2)));
 		P("long", string.Format("{0}{1}{2}{3}{4}{5}{6}{7}{8}{9}{10}{11}", 'a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j', 'k', 'l') + " " + string.Format("{10}{11}{0}", 'a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j', 'k', 'l') + " " + string.Format("{0,-3}|{1,3}|{2,-3:D2}|{3,5:0.0}|", 1, 2, 3, 4.25));
+
+		Console.Write("console: {0}", 1);
+		Console.Write(" {0}-{1}", "a", 2.5);
+		Console.Write(" {0}{1}{2}", 'x', true, 3L);
+		Console.Write(" {0}{1}{2}{3}", 1, 2, 3, 4);
+		Console.WriteLine(" {0:X2}|{1,3}|{2}", 255, 7, null);
 	}
 
 	private static void Interpolation()

@@ -3,8 +3,9 @@ using System.Collections;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Linq;
+using System.Runtime.InteropServices;
 
-// Collections: comparers, List, the helpers of Array, Dictionary, HashSet, Stack, Queue, LinkedList, the
+// Collections: comparers, List and its storage as a span, the helpers of Array, Dictionary, HashSet, Stack, Queue, LinkedList, the
 // read-only wrappers and LINQ. ExpectedOutput.txt is the output of this very program on .NET, so everything
 // printed here is behavior IL2X.CoreLib.C shares with it: enumeration orders, capacities, the results of the
 // unstable sort and the messages of exceptions.
@@ -158,6 +159,23 @@ internal sealed class LengthComparer : IComparer<string>
 }
 
 /// <summary>A collection that reports what happens to it.</summary>
+internal sealed class LetterComparer : IEqualityComparer<char>
+{
+	public bool Equals(char x, char y) => char.ToUpperInvariant(x) == char.ToUpperInvariant(y);
+	public int GetHashCode(char obj) => char.ToUpperInvariant(obj);
+}
+
+internal sealed class WordsByFirstLetter : KeyedCollection<char, string>
+{
+	public WordsByFirstLetter(int threshold) : base(new LetterComparer(), threshold)
+	{
+	}
+
+	public bool HasDictionary => Dictionary != null;
+
+	protected override char GetKeyForItem(string item) => item[0];
+}
+
 internal sealed class LoggingCollection : Collection<string>
 {
 	protected override void InsertItem(int index, string item)
@@ -266,10 +284,12 @@ internal static class Program
 		Comparers();
 		Lists();
 		ListSearchAndSort();
+		ListStorage();
 		Arrays();
 		Sorting();
 		Dictionaries();
 		DictionaryKeys();
+		NonGenericDictionaries();
 		HashSets();
 		StacksAndQueues();
 		LinkedLists();
@@ -277,11 +297,55 @@ internal static class Program
 		LinqBasics();
 		LinqElements();
 		LinqAggregates();
+		LinqByKey();
 		LinqSets();
 		LinqOrdering();
 		LinqGrouping();
 		Console.WriteLine("done");
 		return 0;
+	}
+
+	private static void ListStorage()
+	{
+		Console.WriteLine("-- the storage of a list");
+
+		var numbers = new List<int> { 1, 2, 3, 4, 5 };
+		Span<int> span = CollectionsMarshal.AsSpan(numbers);
+		Show("length", span.Length);
+		for (int i = 0; i < span.Length; ++i) span[i] *= 10;
+		span.Slice(1, 2).Reverse();
+		Show("written through the span", string.Join(" ", numbers));
+
+		ref int first = ref span[0];
+		first = 7;
+		Show("through a reference", numbers[0]);
+
+		Show("of null", CollectionsMarshal.AsSpan<string>(null).Length);
+		Show("of empty", CollectionsMarshal.AsSpan(new List<string>()).IsEmpty);
+
+		var points = new List<(float X, float Y)> { (1, 2), (3, 4) };
+		foreach (ref var point in CollectionsMarshal.AsSpan(points)) point.X += point.Y;
+		Show("structs in place", points[0].X + " " + points[1].X);
+
+		CollectionsMarshal.SetCount(numbers, 2);
+		Show("shrunk", string.Join(" ", numbers));
+		CollectionsMarshal.SetCount(numbers, 40);
+		Show("grown", numbers.Count);
+		CollectionsMarshal.AsSpan(numbers).Slice(2).Fill(9);
+		Show("filled", numbers[2] + numbers[39]);
+
+		var names = new List<string> { "a", "b", "c" };
+		CollectionsMarshal.SetCount(names, 1);
+		CollectionsMarshal.SetCount(names, 3);
+		Show("references are cleared", names[1] == null && names[2] == null);
+		try
+		{
+			CollectionsMarshal.SetCount(names, -1);
+		}
+		catch (ArgumentOutOfRangeException)
+		{
+			Show("negative count", "ArgumentOutOfRangeException");
+		}
 	}
 
 	private static void Comparers()
@@ -1142,6 +1206,148 @@ internal static class Program
 		Show("bools", Pairs(bools));
 	}
 
+	/// <summary>Compares text keys without looking at their case.</summary>
+	private sealed class IgnoreCase : IEqualityComparer
+	{
+		public new bool Equals(object? x, object? y) => string.Equals((string?)x, (string?)y, StringComparison.OrdinalIgnoreCase);
+
+		public int GetHashCode(object obj) => ((string)obj).Length;
+	}
+
+	private static void NonGenericDictionaries()
+	{
+		Console.WriteLine("-- non generic dictionary");
+
+		Dictionary<string, int> ages = new Dictionary<string, int>();
+		ages.Add("ann", 31);
+		IDictionary dictionary = ages;
+		dictionary.Add("bob", 27);
+		dictionary["cy"] = 45;
+		dictionary["ann"] = 32;
+		Show("count", dictionary.Count);
+		Show("typed", Pairs(ages));
+		Show("value", (int)dictionary["bob"]!);
+		Show("missing is null", dictionary["dan"] == null);
+		Show("a key of another type is null", dictionary[5] == null);
+		Show("contains", dictionary.Contains("cy"));
+		Show("contains a key of another type", dictionary.Contains(5));
+		Show("fixed or read-only", dictionary.IsFixedSize || dictionary.IsReadOnly);
+
+		string text = "";
+		IDictionaryEnumerator enumerator = dictionary.GetEnumerator();
+		while (enumerator.MoveNext())
+		{
+			DictionaryEntry entry = enumerator.Entry;
+			text += (string)entry.Key + "=" + ((int)entry.Value!).ToString() + (enumerator.Current is DictionaryEntry ? " " : "? ");
+			if (!ReferenceEquals(entry.Key, enumerator.Key) || (int)enumerator.Value! != (int)entry.Value) text += "! ";
+		}
+		Show("entries", text);
+
+		text = "";
+		foreach (object item in (IEnumerable)ages) text += item is KeyValuePair<string, int> pair ? pair.Key + " " : "? ";
+		Show("the plain enumeration gives pairs", text);
+
+		text = "";
+		foreach (object key in dictionary.Keys) text += (string)key + " ";
+		foreach (object value in dictionary.Values) text += ((int)value).ToString() + " ";
+		Show("keys and values", text);
+
+		dictionary.Remove("bob");
+		dictionary.Remove(5);
+		Show("removed", Pairs(ages));
+
+		DictionaryEntry[] entries = new DictionaryEntry[3];
+		dictionary.CopyTo(entries, 1);
+		Show("copied", (entries[0].Key == null ? "-" : "?") + " " + (string)entries[1].Key + " " + ((int)entries[2].Value!).ToString());
+
+		try
+		{
+			dictionary.Add(5, 1);
+		}
+		catch (ArgumentException)
+		{
+			Console.WriteLine("a key of another type is refused");
+		}
+
+		try
+		{
+			dictionary.Add("eve", "old");
+		}
+		catch (ArgumentException)
+		{
+			Console.WriteLine("a value of another type is refused");
+		}
+
+		try
+		{
+			dictionary.Add("ann", 1);
+		}
+		catch (ArgumentException)
+		{
+			Console.WriteLine("a key that is there is refused");
+		}
+
+		try
+		{
+			dictionary.Contains(null!);
+		}
+		catch (ArgumentNullException)
+		{
+			Console.WriteLine("no key is refused");
+		}
+
+		dictionary.Clear();
+		Show("cleared", ages.Count);
+
+		Console.WriteLine("-- hashtable");
+
+		Hashtable table = new Hashtable();
+		table.Add("one", 1);
+		table["two"] = 2.5;
+		table[3] = "three";
+		table["one"] = 11;
+		Show("count", table.Count);
+		Show("values", ((int)table["one"]!).ToString() + " " + ((double)table["two"]!).ToString() + " " + (string)table[3]!);
+		Show("missing is null", table["four"] == null);
+		Show("contains", table.Contains("two") && table.ContainsKey(3) && !table.ContainsKey(4));
+		Show("contains value", table.ContainsValue("three") && !table.ContainsValue("four"));
+
+		try
+		{
+			table.Add(3, "again");
+		}
+		catch (ArgumentException)
+		{
+			Console.WriteLine("a key that is there is refused");
+		}
+
+		table.Remove("two");
+		table.Remove("nothing");
+
+		// the order of the entries is not the same as in .NET
+		List<string> keys = new List<string>();
+		foreach (DictionaryEntry entry in table) keys.Add(entry.Key.ToString() + "=" + entry.Value!.ToString());
+		keys.Sort(string.CompareOrdinal);
+		Show("entries", keys);
+		Show("keys and values", table.Keys.Count * 10 + table.Values.Count);
+
+		Hashtable copy = (Hashtable)table.Clone();
+		table.Clear();
+		Show("the copy stays", copy.Count * 10 + table.Count);
+
+		Hashtable names = new Hashtable(new IgnoreCase());
+		names["Key"] = 1;
+		names["KEY"] = 2;
+		Show("one key in any case", names.Count * 10 + (int)names["key"]!);
+
+		ages.Add("dan", 50);
+		Hashtable fromDictionary = new Hashtable(ages);
+		Show("from a dictionary", (int)fromDictionary["dan"]!);
+
+		DictionaryEntry single = new DictionaryEntry("k", 9);
+		single.Value = 10;
+		Show("entry", (string)single.Key + " " + ((int)single.Value).ToString());
+	}
 	private static void HashSets()
 	{
 		Console.WriteLine("-- hash set");
@@ -1655,6 +1861,79 @@ internal static class Program
 		Show("logged", logging);
 		logging.Clear();
 		Show("logged count", logging.Count);
+
+		// a dictionary that cannot be changed through the wrapper
+		Dictionary<string, int> ages = new Dictionary<string, int> { ["ann"] = 31, ["bob"] = 27 };
+		ReadOnlyDictionary<string, int> readOnlyAges = new ReadOnlyDictionary<string, int>(ages);
+		Show("read only dictionary", readOnlyAges.Count + " " + readOnlyAges["ann"] + " " + readOnlyAges.ContainsKey("bob") + " " + readOnlyAges.ContainsKey("cid"));
+		Show("read only try", readOnlyAges.TryGetValue("bob", out int age) + " " + age + " " + readOnlyAges.TryGetValue("cid", out age) + " " + age);
+		ages["cid"] = 45;
+		Show("follows the dictionary", readOnlyAges.Count + " " + readOnlyAges["cid"]);
+		Show("read only keys", readOnlyAges.Keys.OrderBy(key => key));
+		Show("read only values", readOnlyAges.Values.OrderBy(value => value));
+		Show("read only pairs", readOnlyAges.OrderBy(pair => pair.Key).Select(pair => pair.Key + "=" + pair.Value));
+		Show("read only keys contain", readOnlyAges.Keys.Contains("ann") + " " + readOnlyAges.Keys.Count + " " + readOnlyAges.Values.Count);
+		IDictionary<string, int> asDictionary = readOnlyAges;
+		IDictionary asPlainDictionary = readOnlyAges;
+		IReadOnlyDictionary<string, int> asReadOnly = readOnlyAges;
+		Show("read only views", asDictionary.IsReadOnly + " " + asPlainDictionary.IsReadOnly + " " + asPlainDictionary.IsFixedSize + " " + asPlainDictionary["ann"] + " " + (asPlainDictionary["zed"] ?? "null")
+			+ " " + asPlainDictionary.Contains("bob") + " " + asReadOnly.Keys.Count() + " " + asDictionary.Keys.Count + " " + asPlainDictionary.Values.Count);
+		Show("read only empty", ReadOnlyDictionary<int, int>.Empty.Count);
+		foreach (Action change in new Action[] { () => asDictionary.Add("dee", 1), () => asDictionary["ann"] = 1, () => asDictionary.Remove("ann"), () => asDictionary.Clear(), () => asPlainDictionary.Remove("ann"), () => asDictionary.Keys.Add("x") })
+		{
+			try
+			{
+				change();
+				Console.WriteLine("changed");
+			}
+			catch (NotSupportedException)
+			{
+				Console.WriteLine("read only dictionary: NotSupportedException");
+			}
+		}
+		Show("wrapped dictionary", ages.Count);
+
+		// items that are found by a key that is part of them, with and without the dictionary
+		foreach (int threshold in new[] { 0, 2, -1 })
+		{
+			WordsByFirstLetter words = new WordsByFirstLetter(threshold);
+			words.Add("apple");
+			words.Add("Banana");
+			words.Insert(0, "cherry");
+			Console.WriteLine("keyed, threshold " + threshold + ": has dictionary " + words.HasDictionary);
+			Show("keyed", words);
+			Show("keyed by key", words['B'] + " " + words['a'] + " " + words[0]);
+			Show("keyed contains", words.Contains('c') + " " + words.Contains('C') + " " + words.Contains('d') + " " + words.Contains("apple"));
+			Show("keyed try", words.TryGetValue('A', out string? found) + " " + found + " " + words.TryGetValue('x', out found) + " " + (found ?? "null"));
+			try
+			{
+				words.Add("avocado");
+			}
+			catch (ArgumentException)
+			{
+				Console.WriteLine("keyed duplicate: ArgumentException");
+			}
+			try
+			{
+				Console.WriteLine(words['x']);
+			}
+			catch (KeyNotFoundException)
+			{
+				Console.WriteLine("keyed missing: KeyNotFoundException");
+			}
+			words[1] = "date";
+			words[0] = "Cocoa";
+			Show("keyed set", words);
+			Show("keyed after set", words.Contains('a') + " " + words['d'] + " " + words['c']);
+			Show("keyed remove", words.Remove('b') + " " + words.Remove('b') + " " + words.Remove("date") + " " + words.Count);
+			words.Add("elder");
+			words.RemoveAt(0);
+			Show("keyed removed", words);
+			Show("keyed comparer", words.Comparer.Equals('e', 'E'));
+			words.Clear();
+			words.Add("again");
+			Show("keyed cleared", words.Count + " " + words['A']);
+		}
 	}
 
 	private static void LinqBasics()
@@ -1908,6 +2187,36 @@ internal static class Program
 		Show("non enumerated count", numbers.TryGetNonEnumeratedCount(out int known));
 		Show("known count", known);
 		Show("non enumerated count lazy", lazy.TryGetNonEnumeratedCount(out known));
+	}
+
+	private static void LinqByKey()
+	{
+		Console.WriteLine("-- linq by key");
+
+		List<string> words = ListOf("pear", "fig", "banana", "kiwi", "apple", "date");
+		Show("longest", words.MaxBy(word => word.Length));
+		Show("shortest", words.MinBy(word => word.Length));
+		Show("first of equals max", words.MaxBy(word => word[word.Length - 1]));
+		Show("first of equals min", words.MinBy(word => word.Length > 3));
+		Show("max by comparer", words.MaxBy(word => word, Comparer<string>.Create((a, b) => string.CompareOrdinal(b, a))));
+		Show("min by comparer", words.MinBy(word => word, Comparer<string>.Create((a, b) => string.CompareOrdinal(b, a))));
+
+		// keys that are null are no candidates, unless there is nothing else
+		List<string?> some = ListOf<string?>(null, "bb", null, "a", "ccc");
+		Show("max skipping null keys", some.MaxBy(word => word));
+		Show("min skipping null keys", some.MinBy(word => word));
+		Show("only null keys", ListOf("x", "y").MaxBy(word => (string?)null));
+
+		Show("empty of a class", new List<string>().MaxBy(word => word.Length));
+		try
+		{
+			new List<int>().MinBy(number => number);
+			Console.WriteLine("no exception");
+		}
+		catch (InvalidOperationException)
+		{
+			Console.WriteLine("empty of a struct: InvalidOperationException");
+		}
 	}
 
 	private static void LinqAggregates()

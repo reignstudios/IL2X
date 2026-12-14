@@ -60,5 +60,21 @@ first action
 Invoke: the others ran = 9
 no threads is not an option
 a loop needs a body
+blocking: added = True
+blocking: full = False
+blocking: full after a wait = False
+blocking: count = 22
+blocking: oldest first = 1
+blocking: adding completed = True
+blocking: closed for adding
+blocking: the rest = 23
+blocking: completed = True
+blocking: nothing left to take
+blocking: taken = 4000
+blocking: sum = 15002000
+blocking: unbounded = -1
+blocking: empty after a wait = False
+blocking: canceled while waiting = -1
+activities: own = True, restored = True, main kept = True
 Main returns
 the foreground thread ends after Main

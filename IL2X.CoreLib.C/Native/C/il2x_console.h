@@ -28,4 +28,17 @@ void il2x_console_write_error(const il2x_char* chars, il2x_i32 length);
  */
 il2x_i32 il2x_console_read(void);
 
+/*
+ * 1 when the standard stream (0 input, 1 output, 2 error) is not a terminal: a file, a pipe or nothing.
+ * Platforms that cannot tell say 1.
+ */
+il2x_bool il2x_console_is_redirected(il2x_i32 stream);
+
+/*
+ * Sets the colors of the text that is written to the terminal from now on. Both are values of
+ * System.ConsoleColor (0 to 15), or -1 for the color the terminal had when the program first asked.
+ * Does nothing when the standard output is not a terminal.
+ */
+void il2x_console_set_colors(il2x_i32 foreground, il2x_i32 background);
+
 #endif

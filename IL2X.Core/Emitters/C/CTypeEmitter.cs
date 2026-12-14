@@ -460,6 +460,7 @@ internal sealed class CTypeEmitter
 			}
 
 			var maps = new List<string>();
+			var methodTables = new Dictionary<ResolvedType, string>();
 			foreach (var implemented in type.Interfaces)
 			{
 				// interfaces nobody casts to or calls through are never looked up
@@ -478,9 +479,47 @@ internal sealed class CTypeEmitter
 					}
 					tables.Append("};\n\n");
 				}
+				methodTables.Add(implemented, methods);
 				maps.Add("\t{ &" + names.TypeInfo(implemented) + ", " + methods + " }");
 			}
 
+			// variance: the interfaces the type can be used through without implementing them, behind an empty entry
+			// that ends the list of those it implements. They are called through the methods of the one it implements.
+			var variants = VariantInterfaces(type);
+			if (variants.Count != 0) maps.Add("\t{ 0, 0 }");
+			foreach (var variant in variants)
+			{
+				string methods = "0";
+				if (variant.InterfaceMethods.Count != 0 && !methodTables.TryGetValue(type.FindVariantOf(variant)!, out methods!))
+				{
+					methods = name + "__imap_" + maps.Count;
+					tables.Append("/* ").Append(Comment(variant.FullName)).Append(" */\n");
+					tables.Append("static const il2x_fnptr ").Append(methods).Append("[] =\n{\n");
+					foreach (var interfaceMethod in variant.InterfaceMethods)
+					{
+						tables.Append('\t').Append(TableEntry(type.FindInterfaceImplementation(interfaceMethod), thunks)).Append(", /* ")
+							.Append(Comment(interfaceMethod.Name)).Append(" */\n");
+					}
+					tables.Append("};\n\n");
+					methodTables.Add(type.FindVariantOf(variant)!, methods);
+				}
+				maps.Add("\t{ &" + names.TypeInfo(variant) + ", " + methods + " }");
+			}
+
+			if (maps.Count != 0)
+			{
+				interfaces = name + "__interfaces";
+				interfaceCount = maps.Count;
+				tables.Append("static const il2x_interface_map ").Append(interfaces).Append("[] =\n{\n").Append(string.Join(",\n", maps)).Append("\n};\n\n");
+			}
+		}
+		else if ((state.ListsInterfaces || state.ComparesTypes) && type.Kind != ResolvedTypeKind.Void)
+		{
+			// a type without instances in a program that lists interfaces or compares types: what it implements, without anything to call
+			var maps = type.Interfaces.Where(implemented => implemented.RequiresRuntimeType).Select(implemented => "\t{ &" + names.TypeInfo(implemented) + ", 0 }").ToList();
+			var variants = VariantInterfaces(type);
+			if (variants.Count != 0) maps.Add("\t{ 0, 0 }");
+			foreach (var variant in variants) maps.Add("\t{ &" + names.TypeInfo(variant) + ", 0 }");
 			if (maps.Count != 0)
 			{
 				interfaces = name + "__interfaces";
@@ -516,9 +555,24 @@ internal sealed class CTypeEmitter
 		if (type.GenericArguments.Count != 0 && !type.IsArray) flags.Add("IL2X_TYPE_GENERIC");
 		if (IsPrimitive(type)) flags.Add("IL2X_TYPE_PRIMITIVE");
 
+		// a generic type without type arguments: what the type is, said by its definition
+		if (type.GenericDefinition is { } open)
+		{
+			flags.Clear();
+			if (open.IsInterface) flags.Add("IL2X_TYPE_INTERFACE");
+			else if (open.IsValueType) flags.Add("IL2X_TYPE_VALUE_TYPE");
+			if (open.IsEnum) flags.Add("IL2X_TYPE_ENUM");
+			if (open.IsAbstract && !open.IsInterface) flags.Add("IL2X_TYPE_ABSTRACT");
+			flags.Add("IL2X_TYPE_GENERIC");
+			flags.Add("IL2X_TYPE_GENERIC_DEFINITION");
+		}
+
 		// a Nullable<T> names T where an array names its elements
 		bool isNullable = TypeSystemContext.IsNullable(type);
 		if (isNullable) flags.Add("IL2X_TYPE_NULLABLE");
+		if (ReflectionActivator(type) != null) flags.Add("IL2X_TYPE_REFLECTABLE");
+		if (state.TellsSealed && (type.GenericDefinition is { } sealable ? sealable.IsSealed : type.IsSealed)) flags.Add("IL2X_TYPE_SEALED");
+		if (state.CreatesUninitialized && type.IsConstructed && !type.IsArray && type != state.Types.String) flags.Add("IL2X_TYPE_CREATED");
 
 		// which assembly defined the type, for programs that ask (System.Type.Assembly)
 		int assembly = state.AssemblyIndex(type);
@@ -570,10 +624,11 @@ internal sealed class CTypeEmitter
 
 		output.Append("const il2x_type ").Append(names.TypeInfo(type)).Append(" =\n{\n");
 		output.Append('\t').Append(TypeInfoReference(type.BaseType)).Append(", /* base type */\n");
-		output.Append('\t').Append(type.IsArray ? TypeInfoReference(type.ElementType) : isNullable ? TypeInfoReference(type.GenericArguments[0]) : "0").Append(", /* element type */\n");
+		output.Append('\t').Append(type.IsArray || type.Kind == ResolvedTypeKind.Enum ? TypeInfoReference(type.ElementType) : isNullable ? TypeInfoReference(type.GenericArguments[0]) : "0").Append(", /* element type */\n");
 		output.Append('\t').Append(typeName).Append(",\n");
 		output.Append('\t').Append(size).Append(", /* size */\n");
-		output.Append('\t').Append(type.IsArray ? "(il2x_u32)sizeof(" + names.CType(type.ElementType!) + ")" : "0").Append(", /* element size */\n");
+		output.Append('\t').Append(type.IsArray ? "(il2x_u32)sizeof(" + names.CType(type.ElementType!) + ")"
+			: type.GenericDefinition is { } parameterized ? parameterized.GenericParameters.Count.ToString(System.Globalization.CultureInfo.InvariantCulture) : "0").Append(", /* element size */\n");
 		output.Append('\t').Append(flags.Count == 0 ? "0" : string.Join(" | ", flags)).Append(",\n");
 		output.Append('\t').Append(interfaceCount).Append(",\n");
 		output.Append('\t').Append(interfaces).Append(",\n");
@@ -653,7 +708,11 @@ internal sealed class CTypeEmitter
 		// the function that makes a delegate of this type from a native function, where the program looks for it
 		var delegateFactory = type.NativeDelegateFactory is { IsReachable: true } factory && CEmitState.HasFunction(factory) ? factory : null;
 		bool hasFields = state.ListsFields && (type.Fields.Count != 0 || isEnum);
-		if (!type.IsValueType && guid == null && delegateFactory == null && !hasFields) return "0";
+
+		// the function that runs the static constructor of the type, where the program runs those by reflection
+		var initializer = type.TypeInitializerRunner is { IsReachable: true } runner && CEmitState.HasFunction(runner) ? runner : null;
+		var activator = ReflectionActivator(type);
+		if (!type.IsValueType && guid == null && delegateFactory == null && !hasFields && initializer == null && activator == null) return "0";
 
 		// the fields the type declares, for programs that list them
 		string fields = "0";
@@ -718,15 +777,32 @@ internal sealed class CTypeEmitter
 		}
 
 		string infoName = name + "__info";
-		output.Append("static const il2x_type_info ").Append(infoName).Append(" =\n{\n");
+		if (activator != null) output.Append("static const il2x_type_reflection ").Append(infoName).Append(" =\n{\n{\n");
+		else output.Append("static const il2x_type_info ").Append(infoName).Append(" =\n{\n");
 		output.Append('\t').Append(type.IsValueType ? "(il2x_u32)sizeof(" + names.CType(type) + ")" : "0").Append(", /* value size */\n");
 		output.Append('\t').Append(type.IsValueType ? "(il2x_u32)offsetof(" + names.Boxed(type) + ", value)" : "0").Append(", /* value offset */\n");
 		string enumFlags = (flagsEnum ? "IL2X_ENUM_FLAGS" : "0") + (isEnum && IsUnsignedInteger(type.ElementType!) ? " | IL2X_ENUM_UNSIGNED" : "");
 		output.Append('\t').Append(enumCount).Append(", ").Append(enumNames).Append(", ").Append(enumValues).Append(", ").Append(enumFlags).Append(", /* enum members */\n");
 		output.Append('\t').Append(guid != null ? CEmitState.StringLiteral(guid) : "0").Append(", /* GUID */\n");
 		output.Append('\t').Append(delegateFactory != null ? "(il2x_fnptr)" + names.Method(delegateFactory) : "0").Append(", /* delegate factory */\n");
-		output.Append('\t').Append(fieldCount.ToString(System.Globalization.CultureInfo.InvariantCulture)).Append(", ").Append(fields).Append(" /* fields */\n};\n\n");
-		return "&" + infoName;
+		output.Append('\t').Append(fieldCount.ToString(System.Globalization.CultureInfo.InvariantCulture)).Append(", ").Append(fields).Append(", /* fields */\n");
+		output.Append('\t').Append(initializer != null ? "(il2x_fnptr)" + (initializer.NeedsManagedEntryStub ? names.ManagedEntryStub(initializer) : names.Method(initializer)) : "0")
+			.Append(" /* type initializer */\n");
+		if (activator == null)
+		{
+			output.Append("};\n\n");
+			return "&" + infoName;
+		}
+
+		output.Append("},\n\t(il2x_fnptr)").Append(activator.NeedsManagedEntryStub ? names.ManagedEntryStub(activator) : names.Method(activator)).Append(" /* activator */\n};\n\n");
+		return "&" + infoName + ".info";
+	}
+
+	/// <summary>The function that creates an object of a reflectable type, where the program creates objects of types it only knows at run time.</summary>
+	private ResolvedMethod? ReflectionActivator(ResolvedType type)
+	{
+		if (!state.UsesReflection || type.Definition == null) return null;
+		return type.ReflectionActivator is { IsReachable: true } activator && CEmitState.HasFunction(activator) ? activator : null;
 	}
 
 	/// <summary>What System.Type.IsPrimitive says.</summary>
@@ -850,6 +926,33 @@ internal sealed class CTypeEmitter
 	private string TypeInfoReference(ResolvedType? type)
 	{
 		return type is { RequiresRuntimeType: true } ? "&" + names.TypeInfo(type) : "0";
+	}
+
+	/// <summary>
+	/// The interfaces of the program a type can be used through because of variance: it implements another
+	/// interface made of the same generic interface, with type arguments that can stand for theirs.
+	/// </summary>
+	private List<ResolvedType> VariantInterfaces(ResolvedType type)
+	{
+		var result = new List<ResolvedType>();
+		if (state.VariantInterfaces.Count == 0) return result;
+
+		if (type.IsVariantInterface) Add(type);
+		foreach (var implemented in type.Interfaces)
+		{
+			if (implemented.IsVariantInterface) Add(implemented);
+		}
+		return result;
+
+		void Add(ResolvedType implemented)
+		{
+			if (!state.VariantInterfaces.TryGetValue(implemented.Definition!, out var candidates)) return;
+			foreach (var candidate in candidates)
+			{
+				if (candidate == type || result.Contains(candidate) || type.Interfaces.Contains(candidate) || type.FindVariantOf(candidate) == null) continue;
+				result.Add(candidate);
+			}
+		}
 	}
 
 	private string TableEntry(ResolvedMethod? implementation, List<ResolvedMethod> thunks)

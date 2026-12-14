@@ -52,6 +52,18 @@ internal struct Money : IAdder<Money>
 	public static Money Zero => new Money(0);
 }
 
+internal interface IPart
+{
+}
+
+internal interface INamedPart : IPart
+{
+}
+
+internal abstract class PartBase : INamedPart
+{
+}
+
 internal interface IVisitor
 {
 	string Visit<T>(T value);
@@ -428,6 +440,11 @@ internal static unsafe class Program
 		Console.WriteLine(ReferenceEquals(type, new NamedNode().GetType()) + " " + type.Equals(typeof(NamedNode)));
 		Console.WriteLine(typeof(Node).IsAssignableFrom(type) + " " + type.IsAssignableFrom(typeof(Node)) + " " + type.IsSubclassOf(typeof(Node)));
 		Console.WriteLine(typeof(IVisitor).IsAssignableFrom(typeof(NameVisitor)) + " " + typeof(IVisitor).IsAssignableFrom(typeof(Square)));
+		// types nothing is ever created of: interfaces and a class without objects
+		Console.WriteLine(typeof(IPart).IsAssignableFrom(typeof(INamedPart)) + " " + typeof(INamedPart).IsAssignableFrom(typeof(IPart)) + " " + typeof(IPart).IsAssignableFrom(typeof(PartBase))
+			+ " " + typeof(INamedPart).IsAssignableFrom(typeof(PartBase)) + " " + typeof(System.Collections.ICollection).IsAssignableFrom(typeof(System.Collections.IList))
+			+ " " + typeof(System.Collections.IEnumerable).IsAssignableFrom(typeof(System.Collections.Generic.IList<int>)) + " " + typeof(IDisposable).IsAssignableFrom(typeof(INamedPart))
+			+ " " + typeof(object).IsAssignableFrom(typeof(IPart)));
 		Console.WriteLine(typeof(Node).IsInstanceOfType(node) + " " + typeof(string).IsInstanceOfType(node));
 		Console.WriteLine(typeof(Square).IsValueType + " " + type.IsValueType + " " + typeof(Access).IsEnum + " " + typeof(IShape).IsInterface
 			+ " " + typeof(Node).IsAbstract + " " + type.IsClass + " " + typeof(int[]).IsArray);

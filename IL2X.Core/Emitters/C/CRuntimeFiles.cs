@@ -42,6 +42,22 @@ internal static class CRuntimeFiles
 	/// <summary>Header of the table of described methods (System.Delegate.Method). A program that uses it gets the table.</summary>
 	public const string MethodHeader = "il2x_method.h";
 
+	/// <summary>Header of the table of the members of reflectable types. A program that uses it gets the table.</summary>
+	public const string MemberHeader = "il2x_member.h";
+
+	/// <summary>Header of the table of the events of reflectable types. A program that uses it gets the table.</summary>
+	public const string MemberEventHeader = "il2x_memberevent.h";
+
+	/// <summary>Header of the table of the instantiations of generic types. A program that uses it gets the table.</summary>
+	public const string GenericHeader = "il2x_generic.h";
+
+	/// <summary>Header of the table of the array types. A program that uses it gets the table.</summary>
+	public const string ArrayTypeHeader = "il2x_arraytype.h";
+
+	/// <summary>The table of the types of the program by name, for programs that look types up by a name of the running program.</summary>
+	public const string TypeNameHeader = "il2x_typename.h";
+	public const string GenericMethodHeader = "il2x_genericmethod.h";
+
 	/// <summary>Header of the assembly tables (System.Reflection.Assembly). A program that uses it gets the tables.</summary>
 	public const string AssemblyHeader = "il2x_assembly.h";
 

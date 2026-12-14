@@ -23,7 +23,7 @@ namespace System
 	/// The underlying type is known by its size and sign only: an enum of char or bool, which C# cannot declare,
 	/// is taken for one of ushort or byte.
 	/// </summary>
-	public abstract unsafe class Enum : ValueType
+	public abstract unsafe partial class Enum : ValueType, IComparable
 	{
 		/// <summary>The name of the member with the value, the names of the set members of a [Flags] enum, or the number.</summary>
 		public override string ToString()
@@ -103,7 +103,11 @@ namespace System
 		{
 			if (target == null) return 1;
 			void* type = RuntimeNative.ObjectType(this);
-			if (RuntimeNative.ObjectType(target) != type) throw new ArgumentException("Object must be the same type as the enum.", "target");
+			if (RuntimeNative.ObjectType(target) != type)
+			{
+				throw new ArgumentException("Object must be the same type as the enum. The type passed in was '" + target.GetType().ToString()
+					+ "'; the enum type was '" + GetType().ToString() + "'.");
+			}
 
 			if ((ReflectionNative.EnumTypeFlags(type) & ReflectionNative.EnumUnsigned) != 0)
 			{
@@ -423,6 +427,9 @@ namespace System
 			EnumHandle(enumType);
 			throw new NotSupportedException("Enum.GetValues(Type) is only supported where the type is known when the program is compiled (typeof(X)); use Enum.GetValues<TEnum>().");
 		}
+
+		/// <summary>Whether an enum is one of flags ([Flags]), whose values are combinations of its members.</summary>
+		internal static bool IsFlags(Type enumType) => (ReflectionNative.EnumTypeFlags(EnumHandle(enumType)) & ReflectionNative.EnumFlags) != 0;
 
 		private static void* EnumHandle(Type enumType)
 		{

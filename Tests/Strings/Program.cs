@@ -148,6 +148,15 @@ internal static class Program
 		Console.WriteLine(longText.Length);
 		Console.WriteLine(longText.Substring(995));
 
+		// a string whose characters are written where it is created
+		string created = string.Create(5, 'a', (span, first) =>
+		{
+			for (int i = 0; i < span.Length; ++i) span[i] = (char)(first + i);
+		});
+		Console.WriteLine(created);
+		Console.WriteLine(string.Create(0, 0, (span, state) => { }).Length);
+		Console.WriteLine(string.Create(3, "xyz", (span, source) => source.AsSpan().CopyTo(span)));
+
 		return greeting.Length;
 	}
 }

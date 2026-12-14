@@ -216,6 +216,11 @@ internal static class Program
 		Console.WriteLine(first.Equals(first));
 		Console.WriteLine(first.Equals(second));
 		Console.WriteLine(first.GetHashCode() == first.GetHashCode());
+
+		// the hash code of the object itself, whatever its class overrides
+		Console.WriteLine(System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(first) == first.GetHashCode());
+		Console.WriteLine(System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(counter) == System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(counter));
+		Console.WriteLine(System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(null));
 		Console.WriteLine(first.ToString());
 		Console.WriteLine(new Outer.Inner().ToString());
 

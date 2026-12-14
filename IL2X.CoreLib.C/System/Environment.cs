@@ -14,7 +14,58 @@ namespace System
 		/// <summary>The number of processors the program can use; 1 on platforms that cannot tell.</summary>
 		public static int ProcessorCount => RuntimeNative.EnvironmentProcessorCount();
 
-		public static string NewLine => "\n";
+		/// <summary>The operating system the program runs on and its version (the release of the kernel outside Windows).</summary>
+		public static OperatingSystem OSVersion => OperatingSystem.Current;
+
+		/// <summary>
+		/// The version of the runtime.
+		/// Deviation from .NET: there is no runtime with a version of its own; it is the version of .NET whose
+		/// libraries the core library follows.
+		/// </summary>
+		public static Version Version => new Version(10, 0, 0);
+
+		/// <summary>Whether the program is a 64-bit one.</summary>
+		public static bool Is64BitProcess => IntPtr.Size == 8;
+
+		/// <summary>
+		/// Whether the operating system is a 64-bit one.
+		/// Deviation from .NET: the same as <see cref="Is64BitProcess"/>, so a 32-bit program says false on a 64-bit system.
+		/// </summary>
+		public static bool Is64BitOperatingSystem => IntPtr.Size == 8;
+
+		/// <summary>
+		/// The value of an environment variable of the process, or null when there is no such variable.
+		/// Deviation from .NET: a variable that is set to nothing gives "" on every system.
+		/// </summary>
+		public static unsafe string? GetEnvironmentVariable(string variable)
+		{
+			if (variable == null) throw new ArgumentNullException("variable");
+			if (variable.Length == 0 || variable.IndexOf('\0') >= 0 || variable.IndexOf('=') >= 0) return null;
+
+			fixed (char* name = &variable.GetRawStringData())
+			{
+				char* buffer = stackalloc char[256];
+				int length = RuntimeNative.EnvironmentGetVariable(name, variable.Length, buffer, 256);
+				if (length < 0) return null;
+				if (length <= 256) return new string(buffer, 0, length);
+
+				// the value can change between the two calls: ask until it fits
+				while (true)
+				{
+					char[] larger = new char[length];
+					fixed (char* chars = larger)
+					{
+						int again = RuntimeNative.EnvironmentGetVariable(name, variable.Length, chars, larger.Length);
+						if (again < 0) return null;
+						if (again <= larger.Length) return new string(chars, 0, again);
+						length = again;
+					}
+				}
+			}
+		}
+
+		/// <summary>The end of a line on the system the program runs on: "\r\n" on Windows and "\n" everywhere else, like .NET.</summary>
+		public static string NewLine => InteropNative.OSPlatform() == OSInfoPlatform.Windows ? "\r\n" : "\n";
 
 		/// <summary>The directory relative paths start from. Deviation from .NET: only known on Windows and POSIX systems.</summary>
 		public static string CurrentDirectory

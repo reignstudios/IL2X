@@ -432,6 +432,37 @@ internal static class Program
 		}
 	}
 
+	// several exceptions in one, given as a list
+	private static void Aggregates()
+	{
+		var failures = new System.Collections.Generic.List<Exception> { new InvalidOperationException("first"), new ArgumentException("second") };
+		var aggregate = new AggregateException("Failed twice.", failures);
+		failures.Clear();
+		Log(aggregate.Message);
+		Log(aggregate.InnerExceptions.Count.ToString());
+		Log(aggregate.InnerException!.Message);
+		Log(new AggregateException(new System.Collections.Generic.List<Exception> { new FormatException("only") }).Message);
+		Log(new AggregateException("Nothing failed.", new System.Collections.Generic.List<Exception>()).InnerExceptions.Count.ToString());
+
+		try
+		{
+			new AggregateException("no list", (System.Collections.Generic.IEnumerable<Exception>)null!);
+		}
+		catch (ArgumentNullException exception)
+		{
+			Log("no list: " + exception.ParamName);
+		}
+
+		try
+		{
+			new AggregateException("no element", new System.Collections.Generic.List<Exception> { null! });
+		}
+		catch (ArgumentException)
+		{
+			Log("no element: ArgumentException");
+		}
+	}
+
 	private static int Main()
 	{
 		for (int kind = 0; kind <= 4; ++kind) Log(Classify(kind));
@@ -525,6 +556,7 @@ internal static class Program
 		Log(stage.ToString());
 
 		Filters();
+		Aggregates();
 
 		Log(new Exception().Message);
 		Log(new InvalidCastException().Message);

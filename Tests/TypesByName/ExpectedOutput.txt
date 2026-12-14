@@ -1,0 +1,83 @@
+21
+-- by name
+Model.Widget -> Model.Widget
+Model.Outer+Inner -> Model.Outer+Inner
+Model.Outer+Inner+Deep -> Model.Outer+Inner+Deep
+Model.Point -> Model.Point
+Model.Shade -> Model.Shade
+Model.IShape -> Model.IShape
+System.Int32 -> System.Int32
+System.String -> System.String
+System.Collections.Generic.List`1 -> System.Collections.Generic.List`1
+Model.Pair`2 -> Model.Pair`2
+Model.Widget, TypesByName -> Model.Widget
+Model.Widget, TypesByName, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null -> Model.Widget
+ Model.Widget -> Model.Widget
+Model.Widget ,TypesByName -> null
+Model.Widget,typesbyname -> Model.Widget
+System.Int32, System.Private.CoreLib -> System.Int32
+System.Int32, mscorlib -> System.Int32
+System.Uri, System -> System.Uri
+System.String, System.Runtime -> System.String
+Model.Missing -> null
+model.widget -> null
+Widget -> null
+Model.Widget, NoSuchAssembly -> null
+System.Int32, TypesByName -> null
+Model.Widget, System.Private.CoreLib -> null
+Model.Outer.Inner -> null
+Model.Outer+Missing -> null
+True True True True Widget Model True True True True True 3
+-- arrays and generic types
+Model.Widget[] -> Model.Widget[]
+System.Int32[] -> System.Int32[]
+System.Int32[,] -> System.Int32[,]
+System.String[][] -> System.String[][]
+Model.Widget[], TypesByName -> Model.Widget[]
+System.Int32[], System.Private.CoreLib -> System.Int32[]
+System.Collections.Generic.List`1[System.Int32] -> System.Collections.Generic.List`1[System.Int32]
+System.Collections.Generic.List`1[[System.Int32, System.Private.CoreLib]] -> System.Collections.Generic.List`1[System.Int32]
+System.Collections.Generic.List`1[[System.Int32]] -> System.Collections.Generic.List`1[System.Int32]
+System.Collections.Generic.Dictionary`2[[System.String, System.Private.CoreLib],[Model.Widget, TypesByName]] -> System.Collections.Generic.Dictionary`2[System.String,Model.Widget]
+System.Collections.Generic.Dictionary`2[[System.String, System.Private.CoreLib, Version=10.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e], [Model.Widget, TypesByName, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null]], System.Private.CoreLib -> System.Collections.Generic.Dictionary`2[System.String,Model.Widget]
+System.Collections.Generic.List`1[[Model.Pair`2[[System.Int32, System.Private.CoreLib],[System.String, System.Private.CoreLib]], TypesByName]] -> System.Collections.Generic.List`1[Model.Pair`2[System.Int32,System.String]]
+Model.Pair`2[System.Int32,System.String][] -> Model.Pair`2[System.Int32,System.String][]
+Model.Pair`2[[System.Int32, System.Private.CoreLib],[System.String, System.Private.CoreLib]][], TypesByName -> Model.Pair`2[System.Int32,System.String][]
+System.Nullable`1[System.Int32] -> System.Nullable`1[System.Int32]
+System.Collections.Generic.List`1[Model.Missing] -> null
+System.Collections.Generic.List`1[[System.Int32, NoSuchAssembly]] -> null
+Model.Missing[] -> null
+Model.Widget[ -> null
+System.Collections.Generic.List`1[[System.Int32 -> null
+Model.Widget] -> null
+True True True True True True True True 2 Model.Widget True True True
+-- errors and case
+Model.Widget -> Model.Widget | Model.Widget | Model.Widget | Model.Widget | Model.Widget
+Model.Missing -> TypeLoadException | null | TypeLoadException | null | TypeLoadException
+Model.Widget, NoSuchAssembly -> FileNotFoundException | null | FileNotFoundException | null | FileNotFoundException
+Model.Missing, TypesByName -> TypeLoadException | null | TypeLoadException | null | TypeLoadException
+System.Missing, System.Private.CoreLib -> TypeLoadException | null | TypeLoadException | null | TypeLoadException
+model.widget -> TypeLoadException | null | Model.Widget | Model.Widget | TypeLoadException
+MODEL.OUTER+inner -> TypeLoadException | null | Model.Outer+Inner | Model.Outer+Inner | TypeLoadException
+SYSTEM.INT32 -> TypeLoadException | null | System.Int32 | System.Int32 | TypeLoadException
+model.WIDGET, TYPESBYNAME -> TypeLoadException | null | Model.Widget | Model.Widget | TypeLoadException
+Model.Widget[ -> ArgumentException | null | ArgumentException | null | ArgumentException
+ArgumentNullException ArgumentNullException ArgumentNullException null TypeLoadException ArgumentException
+Model.Widget Model.Widget null TypeLoadException Model.Widget System.Int32[] System.Collections.Generic.List`1[System.Int32] FileNotFoundException
+Model.Widget null System.Int32
+-- in an assembly
+Model.Widget -> Model.Widget | null | Model.Widget | null | Model.Widget | TypeLoadException
+Model.Outer+Inner -> Model.Outer+Inner | null | Model.Outer+Inner | null | Model.Outer+Inner | TypeLoadException
+Model.Pair`2 -> Model.Pair`2 | null | Model.Pair`2 | null | Model.Pair`2 | TypeLoadException
+Model.Widget[] -> Model.Widget[] | null | Model.Widget[] | null | Model.Widget[] | TypeLoadException
+Model.Pair`2[[System.Int32, System.Private.CoreLib],[System.String, System.Private.CoreLib]] -> Model.Pair`2[System.Int32,System.String] | null | Model.Pair`2[System.Int32,System.String] | null | Model.Pair`2[System.Int32,System.String] | TypeLoadException
+System.Int32 -> null | System.Int32 | TypeLoadException | System.Int32 | null | System.Int32
+System.String -> null | System.String | TypeLoadException | System.String | null | System.String
+Model.Missing -> null | null | TypeLoadException | null | null | TypeLoadException
+model.widget -> null | null | TypeLoadException | null | Model.Widget | TypeLoadException
+SYSTEM.int32 -> null | null | TypeLoadException | null | null | System.Int32
+Program -> Program | null | Program | null | Program | TypeLoadException
+null ArgumentNullException ArgumentException ArgumentNullException True True
+True True ArgumentNullException
+-- a type the program is published with
+Model.Named Named a Named True True True
