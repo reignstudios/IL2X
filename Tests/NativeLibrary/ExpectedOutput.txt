@@ -25,6 +25,9 @@ callback: 50 16
 callback, generated: 22 65 9
 function of the library: 42 -16 True
 text for a callback: #4711/5 #0/2
+delegate as the result and out: 42 -8 True 16 True
+delegate there and back: 81 True 18 True True True
+delegate for a callback: 20 36 -1
 last error: -1 1234 -1 77
 handle: 100 101 1
 handle, generated: 5 6 True 50 False True 3

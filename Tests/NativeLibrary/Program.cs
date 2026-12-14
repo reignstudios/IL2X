@@ -22,6 +22,12 @@ internal delegate int Combine(int total, int value);
 [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
 internal delegate void ReceiveText([MarshalAs(UnmanagedType.LPWStr)] string text, int length);
 
+[UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+internal delegate int UseFunction(UnaryFunction function, int value);
+
+[UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+internal delegate UnaryFunction? ProvideFunction();
+
 [StructLayout(LayoutKind.Sequential)]
 internal struct Point
 {
@@ -169,6 +175,25 @@ internal static unsafe class Classic
 
 	[DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
 	internal static extern IntPtr suite_doubler();
+
+	// a function native code returns: the marshalling makes the delegate that calls it
+	[DllImport(Library, CallingConvention = CallingConvention.Cdecl, EntryPoint = "suite_doubler")]
+	internal static extern UnaryFunction suite_doubler_delegate();
+
+	[DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+	internal static extern UnaryFunction? suite_pick(int which);
+
+	[DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+	internal static extern void suite_pick_out(int which, out UnaryFunction? function);
+
+	[DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+	internal static extern UnaryFunction? suite_same(UnaryFunction? function);
+
+	[DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+	internal static extern int suite_with_doubler(UseFunction use, int value);
+
+	[DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+	internal static extern int suite_ask(ProvideFunction provide, int value);
 
 	[DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
 	internal static extern void suite_describe(int value, ReceiveText receive);
@@ -496,7 +521,31 @@ internal static unsafe class Program
 		string classic = Received;
 		Generated.suite_describe(0, &Generated.Receive);
 		Console.WriteLine("text for a callback: " + classic + " " + Received);
+
+		// a delegate as the result and as an out argument; no function is no delegate
+		UnaryFunction returned = Classic.suite_doubler_delegate();
+		UnaryFunction? picked = Classic.suite_pick(1);
+		Classic.suite_pick_out(1, out UnaryFunction? stored);
+		Classic.suite_pick_out(0, out UnaryFunction? none);
+		Console.WriteLine("delegate as the result and out: " + returned(21) + " " + picked!(-4) + " " + (Classic.suite_pick(0) == null) + " " + stored!(8) + " " + (none == null));
+
+		// there and back: a delegate of the program comes back as itself, a function of the library as itself
+		UnaryFunction square = Square;
+		UnaryFunction? same = Classic.suite_same(square);
+		UnaryFunction? again = Classic.suite_same(returned);
+		Console.WriteLine("delegate there and back: " + same!(9) + " " + ReferenceEquals(same, square) + " " + again!(9) + " " + (Classic.suite_same(null) == null)
+			+ " " + (Marshal.GetFunctionPointerForDelegate(again) == Classic.suite_doubler())
+			+ " " + ReferenceEquals(Marshal.GetDelegateForFunctionPointer<UnaryFunction>(Marshal.GetFunctionPointerForDelegate(square)), square));
+
+		// a function of the library as an argument of a callback, and as the result of one
+		Console.WriteLine("delegate for a callback: " + Classic.suite_with_doubler(UseTwice, 5) + " " + Classic.suite_ask(Provide, 6) + " " + Classic.suite_ask(ProvideNothing, 6));
 	}
+
+	private static int UseTwice(UnaryFunction function, int value) => function(function(value));
+
+	private static UnaryFunction? Provide() => Square;
+
+	private static UnaryFunction? ProvideNothing() => null;
 
 	private static void Errors()
 	{

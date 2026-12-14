@@ -429,5 +429,59 @@ namespace IL2X.Runtime
 				return free;
 			}
 		}
+
+		// the entry points that were handed out, and the delegate each one calls
+		private static IntPtr[]? s_entryPoints;
+		private static Delegate[]? s_entryPointDelegates;
+		private static int s_entryPointCount;
+
+		/// <summary>
+		/// Notes which delegate an entry point calls and returns the entry point, so that a function pointer
+		/// that comes back from native code becomes the delegate it was made from, see <see cref="CallbackOf"/>.
+		/// </summary>
+		internal static IntPtr RememberCallback(IntPtr entryPoint, Delegate callback)
+		{
+			lock (s_lock)
+			{
+				IntPtr[]? entryPoints = s_entryPoints;
+				int count = s_entryPointCount;
+				for (int i = 0; i != count; ++i)
+				{
+					if (entryPoints![i] == entryPoint) return entryPoint;
+				}
+
+				if (entryPoints == null || count == entryPoints.Length)
+				{
+					var moreEntryPoints = new IntPtr[count == 0 ? 8 : count * 2];
+					var moreDelegates = new Delegate[moreEntryPoints.Length];
+					if (count != 0)
+					{
+						Array.Copy(entryPoints!, moreEntryPoints, count);
+						Array.Copy(s_entryPointDelegates!, moreDelegates, count);
+					}
+					s_entryPoints = entryPoints = moreEntryPoints;
+					s_entryPointDelegates = moreDelegates;
+				}
+				entryPoints[count] = entryPoint;
+				s_entryPointDelegates![count] = callback;
+				s_entryPointCount = count + 1;
+			}
+			return entryPoint;
+		}
+
+		/// <summary>The delegate a function pointer was made from (<see cref="RememberCallback"/>), or null for any other function.</summary>
+		internal static Delegate? CallbackOf(IntPtr function)
+		{
+			lock (s_lock)
+			{
+				IntPtr[]? entryPoints = s_entryPoints;
+				int count = s_entryPointCount;
+				for (int i = 0; i != count; ++i)
+				{
+					if (entryPoints![i] == function) return s_entryPointDelegates![i];
+				}
+			}
+			return null;
+		}
 	}
 }

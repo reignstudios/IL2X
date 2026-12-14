@@ -50,6 +50,8 @@ typedef struct suite_stream
 typedef int (*suite_unary)(int value);
 typedef int (*suite_combine)(int total, int value);
 typedef void (*suite_receive)(const suite_char16* text, int length);
+typedef int (*suite_use)(suite_unary function, int value);
+typedef suite_unary (*suite_provide)(void);
 
 static int suite_counter;
 static int suite_open_streams;
@@ -246,6 +248,36 @@ SUITE_API int suite_accumulate(const int* values, int count, suite_combine combi
 SUITE_API suite_unary suite_doubler(void)
 {
 	return suite_double;
+}
+
+/* the same function, or none: for a method that declares the result as a delegate */
+SUITE_API suite_unary suite_pick(int which)
+{
+	return which == 0 ? NULL : suite_double;
+}
+
+SUITE_API void suite_pick_out(int which, suite_unary* function)
+{
+	*function = which == 0 ? NULL : suite_double;
+}
+
+/* a function goes in and comes back: one of the program or one of the library */
+SUITE_API suite_unary suite_same(suite_unary function)
+{
+	return function;
+}
+
+/* a function of the library as an argument of a function of the program */
+SUITE_API int suite_with_doubler(suite_use use, int value)
+{
+	return use(suite_double, value);
+}
+
+/* a function of the program that returns the function to call */
+SUITE_API int suite_ask(suite_provide provide, int value)
+{
+	suite_unary function = provide();
+	return function == NULL ? -1 : function(value);
 }
 
 /* hands the decimal digits of a number to the program as UTF-16 text */

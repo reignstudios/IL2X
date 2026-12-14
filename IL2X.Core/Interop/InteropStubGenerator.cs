@@ -29,7 +29,7 @@ namespace IL2X.Core.Interop;
 /// signature cannot be converted; the caller turns that into code that throws when it is reached.
 /// Not supported: arrays of types that need conversion (bool[], string[], arrays of structures with such
 /// fields), 'ref string', arrays and by-value arrays as fields (UnmanagedType.ByValArray), COM interfaces,
-/// VARIANT, BSTR, SAFEARRAY, custom marshallers, PreserveSig = false, delegates as results.
+/// VARIANT, BSTR, SAFEARRAY, custom marshallers, PreserveSig = false.
 /// </summary>
 /// <summary>
 /// A P/Invoke method the linker binds (<see cref="DirectPInvokeSet"/>): the method, the library it names, the
@@ -129,6 +129,7 @@ internal sealed partial class InteropStubGenerator
 		var interop = GetDelegateInterop(delegateType);
 		if (interop.GetPointer == null && interop.GetPointerProblem == null)
 		{
+			EnterDelegate(interop);
 			try
 			{
 				CreateCallbacks(interop);
@@ -137,17 +138,33 @@ internal sealed partial class InteropStubGenerator
 			{
 				interop.GetPointerProblem = $"Delegates of type '{delegateType.FullName}' cannot be called by native code: {exception.Message}";
 			}
+			finally
+			{
+				interop.InProgress = false;
+			}
 		}
 		if (interop.GetPointerProblem != null) throw new CompilationException(interop.GetPointerProblem);
 		return types.ResolveMethod(throwOnNull ? interop.GetPointerOrThrow! : interop.GetPointer!, GenericContext.Empty);
 	}
 
-	/// <summary>The method 'static D (IntPtr function)' that returns a delegate which calls a native function.</summary>
+	/// <summary>
+	/// The method 'static D (IntPtr function)' that returns a delegate which calls a native function, or the
+	/// delegate the function pointer was made from. A null pointer gives ArgumentNullException.
+	/// </summary>
 	public ResolvedMethod GetDelegateFactory(ResolvedType delegateType)
+	{
+		return types.ResolveMethod(GetNativeDelegate(delegateType).FromPointer!, GenericContext.Empty);
+	}
+
+	/// <summary>Like <see cref="GetDelegateFactory"/>, but a null pointer gives no delegate: what marshalling does.</summary>
+	private MethodDefinition GetNullableDelegateFactory(ResolvedType delegateType) => GetNativeDelegate(delegateType).FromPointerOrNull!;
+
+	private DelegateInterop GetNativeDelegate(ResolvedType delegateType)
 	{
 		var interop = GetDelegateInterop(delegateType);
 		if (interop.FromPointer == null && interop.FromPointerProblem == null)
 		{
+			EnterDelegate(interop);
 			try
 			{
 				CreateNativeDelegate(interop);
@@ -156,9 +173,26 @@ internal sealed partial class InteropStubGenerator
 			{
 				interop.FromPointerProblem = $"Delegates of type '{delegateType.FullName}' cannot call native functions: {exception.Message}";
 			}
+			finally
+			{
+				interop.InProgress = false;
+			}
 		}
 		if (interop.FromPointerProblem != null) throw new CompilationException(interop.FromPointerProblem);
-		return types.ResolveMethod(interop.FromPointer!, GenericContext.Empty);
+		return interop;
+	}
+
+	/// <summary>
+	/// The code for a delegate type is generated from its signature, which may name delegate types in turn.
+	/// One that leads back to a type whose code is being generated cannot be generated that way.
+	/// </summary>
+	private static void EnterDelegate(DelegateInterop interop)
+	{
+		if (interop.InProgress)
+		{
+			throw new CompilationException($"the signature of the delegate type '{interop.Type.FullName}' uses the type itself, which is not supported between managed and native code");
+		}
+		interop.InProgress = true;
 	}
 
 	// ---- how values are converted ----
@@ -348,11 +382,16 @@ internal sealed partial class InteropStubGenerator
 				if (type.IsDelegate)
 				{
 					if (native is not (NativeType.None or NativeType.Func)) break;
+
+					// a function pointer that comes from native code (a result, a ref / out argument, an
+					// argument of a callback) becomes a delegate that calls it; delegate fields of a structure
+					// that is copied back keep their value
 					return new Marshalling
 					{
 						Kind = MarshalKind.Scalar,
 						NativeType = intPtrType,
-						ToNative = il => il.Emit(OpCodes.Call, GetFunctionPointerFactory(type, false).Definition)
+						ToNative = il => il.Emit(OpCodes.Call, GetFunctionPointerFactory(type, false).Definition),
+						FromNative = isField ? null : il => il.Emit(OpCodes.Call, GetNullableDelegateFactory(type))
 					};
 				}
 
@@ -1239,7 +1278,11 @@ internal sealed partial class InteropStubGenerator
 		public string? GetPointerProblem { get; set; }
 
 		public MethodDefinition? FromPointer { get; set; }
+		public MethodDefinition? FromPointerOrNull { get; set; }
 		public string? FromPointerProblem { get; set; }
+
+		/// <summary>Set while the code for the type is generated, see <see cref="EnterDelegate"/>.</summary>
+		public bool InProgress { get; set; }
 	}
 
 	private DelegateInterop GetDelegateInterop(ResolvedType type)
@@ -1454,8 +1497,11 @@ internal sealed partial class InteropStubGenerator
 			il.Emit(OpCodes.Ret);
 			foreach (var target in cases)
 			{
+				// noted, so that the function pointer becomes this delegate again when it comes back
 				il.Append(target);
 				il.Emit(OpCodes.Conv_I);
+				il.Emit(OpCodes.Ldarg, argument);
+				il.Emit(OpCodes.Call, Helper("RememberCallback"));
 				il.Emit(OpCodes.Ret);
 			}
 			Finish(getPointer);
@@ -1491,6 +1537,7 @@ internal sealed partial class InteropStubGenerator
 	///
 	///   static R Call(NativeFunction function, arguments)   converts the arguments and calls the function
 	///   static D FromPointer(IntPtr function)               a delegate bound to Call and the address
+	///   static D FromPointerOrNull(IntPtr function)         the same, and no delegate for a null pointer
 	/// </summary>
 	private void CreateNativeDelegate(DelegateInterop interop)
 	{
@@ -1535,6 +1582,20 @@ internal sealed partial class InteropStubGenerator
 			il.Emit(OpCodes.Ldstr, "ptr");
 			il.Emit(OpCodes.Call, Helper("ThrowArgumentNull"));
 			il.Append(notNull);
+
+			// like .NET: a function pointer that was made from a delegate of this type is that delegate
+			var existing = Local(il, delegateType);
+			var native = il.Create(OpCodes.Nop);
+			il.Emit(OpCodes.Ldarg, argument);
+			il.Emit(OpCodes.Call, Helper("CallbackOf"));
+			il.Emit(OpCodes.Isinst, delegateType);
+			il.Emit(OpCodes.Stloc, existing);
+			il.Emit(OpCodes.Ldloc, existing);
+			il.Emit(OpCodes.Brfalse, native);
+			il.Emit(OpCodes.Ldloc, existing);
+			il.Emit(OpCodes.Ret);
+
+			il.Append(native);
 			il.Emit(OpCodes.Ldarg, argument);
 			il.Emit(OpCodes.Newobj, nativeFunctionConstructor);
 			il.Emit(OpCodes.Ldftn, call);
@@ -1543,9 +1604,29 @@ internal sealed partial class InteropStubGenerator
 			Finish(fromPointer);
 		}
 
+		// ---- D FromPointerOrNull(IntPtr function) ----
+		var fromPointerOrNull = CreateMethod("FromPointerOrNull", delegateType);
+		fromPointerOrNull.Parameters.Add(new ParameterDefinition("ptr", ParameterAttributes.None, intPtrType));
+		{
+			var il = fromPointerOrNull.Body.GetILProcessor();
+			var argument = fromPointerOrNull.Parameters[0];
+			var notNull = il.Create(OpCodes.Nop);
+			il.Emit(OpCodes.Ldarg, argument);
+			il.Emit(OpCodes.Brtrue, notNull);
+			il.Emit(OpCodes.Ldnull);
+			il.Emit(OpCodes.Ret);
+			il.Append(notNull);
+			il.Emit(OpCodes.Ldarg, argument);
+			il.Emit(OpCodes.Call, fromPointer);
+			il.Emit(OpCodes.Ret);
+			Finish(fromPointerOrNull);
+		}
+
 		interop.Holder.Methods.Add(call);
 		interop.Holder.Methods.Add(fromPointer);
+		interop.Holder.Methods.Add(fromPointerOrNull);
 		interop.FromPointer = fromPointer;
+		interop.FromPointerOrNull = fromPointerOrNull;
 	}
 
 	// ---- helpers ----
