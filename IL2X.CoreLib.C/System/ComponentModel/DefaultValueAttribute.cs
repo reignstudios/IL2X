@@ -73,16 +73,12 @@ namespace System.ComponentModel
 
 		public DefaultValueAttribute(object? value) { _value = value; }
 
-		[CLSCompliant(false)]
 		public DefaultValueAttribute(sbyte value) { _value = value; }
 
-		[CLSCompliant(false)]
 		public DefaultValueAttribute(ushort value) { _value = value; }
 
-		[CLSCompliant(false)]
 		public DefaultValueAttribute(uint value) { _value = value; }
 
-		[CLSCompliant(false)]
 		public DefaultValueAttribute(ulong value) { _value = value; }
 
 		public virtual object? Value => _value;
