@@ -10,14 +10,16 @@ namespace System.Runtime.InteropServices
 	/// <summary>
 	/// Native memory, and the conversion of values and strings between managed and native memory.
 	///
+	/// HGlobal and CoTaskMem memory come from the allocators .NET uses (il2x_taskmem.c): LocalAlloc and the COM
+	/// task allocator on Windows, the C heap everywhere else. Memory of one kind must be released with the
+	/// function of the same kind.
+	///
 	/// Deviations from .NET:
 	/// - Structures are converted by code the compiler generates for the type, so the type has to be known
 	///   where a structure is read, written or measured: as a type argument, as typeof(X), or as the type of
 	///   a value that is boxed for the call. For a type that is only known at run time the bytes are copied
 	///   as they are and the size is the managed size, which is right for blittable types only (see
 	///   <see cref="SizeOf{T}()"/>).
-	/// - HGlobal and CoTaskMem memory both come from the C heap (il2x_memory.c) on every platform, like in
-	///   .NET on Unix. Memory of one kind must still be released with the function of the same kind.
 	/// - "Ansi" text is UTF-8 on every platform, like in .NET on Unix; on Windows .NET uses the code page of
 	///   the system. The "Auto" methods of this class use UTF-16 on Windows and UTF-8 everywhere else, like
 	///   in .NET. (Text that P/Invoke converts for CharSet.Auto is UTF-16 on every platform, because the
@@ -37,23 +39,34 @@ namespace System.Runtime.InteropServices
 
 		// ---- memory ----
 
+		// The allocators are those of .NET (il2x_taskmem.c), so that a block can be allocated on one side of a
+		// native call and released on the other:
+		//   HGlobal    LocalAlloc, LocalReAlloc and LocalFree on Windows, the C heap everywhere else
+		//   CoTaskMem  CoTaskMemAlloc, CoTaskMemRealloc and CoTaskMemFree on Windows, the C heap everywhere else
+
 		public static IntPtr AllocHGlobal(int cb) => AllocHGlobal((nint)cb);
 
 		/// <summary>Allocates memory that is not initialized. A negative size cannot be allocated: OutOfMemoryException.</summary>
 		public static IntPtr AllocHGlobal(IntPtr cb)
 		{
-			void* result = cb < 0 ? null : InteropNative.Alloc((nuint)cb);
+			void* result = cb < 0 ? null : InteropNative.LocalAlloc((nuint)cb);
 			if (result == null) ThrowHelper.ThrowOutOfMemory();
 			return (IntPtr)result;
 		}
 
-		/// <summary>Releases memory of <see cref="AllocHGlobal(nint)"/>. Zero is ignored.</summary>
-		public static void FreeHGlobal(IntPtr hglobal) => InteropNative.Free((void*)hglobal);
+		/// <summary>
+		/// Releases memory of <see cref="AllocHGlobal(nint)"/>, or what native code allocated with LocalAlloc on
+		/// Windows. Zero is ignored, and like in .NET every value below 64K on Windows.
+		/// </summary>
+		public static void FreeHGlobal(IntPtr hglobal) => InteropNative.LocalFree((void*)hglobal);
 
 		/// <summary>Changes the size of a block, which may move. When there is not enough memory the block stays as it is.</summary>
 		public static IntPtr ReAllocHGlobal(IntPtr pv, IntPtr cb)
 		{
-			void* result = cb < 0 ? null : InteropNative.Realloc((void*)pv, (nuint)cb);
+			// LocalReAlloc takes no null block
+			if (pv == 0) return AllocHGlobal(cb);
+
+			void* result = cb < 0 ? null : InteropNative.LocalRealloc((void*)pv, (nuint)cb);
 			if (result == null) ThrowHelper.ThrowOutOfMemory();
 			return (IntPtr)result;
 		}
@@ -61,18 +74,25 @@ namespace System.Runtime.InteropServices
 		public static IntPtr AllocCoTaskMem(int cb)
 		{
 			// like .NET, the size is taken as an unsigned number
-			void* result = InteropNative.Alloc((nuint)(uint)cb);
+			void* result = InteropNative.TaskAlloc((nuint)(uint)cb);
 			if (result == null) ThrowHelper.ThrowOutOfMemory();
 			return (IntPtr)result;
 		}
 
-		/// <summary>Releases memory of <see cref="AllocCoTaskMem"/>. Zero is ignored.</summary>
-		public static void FreeCoTaskMem(IntPtr ptr) => InteropNative.Free((void*)ptr);
+		/// <summary>
+		/// Releases memory of <see cref="AllocCoTaskMem"/>, or what native code allocated with CoTaskMemAlloc on
+		/// Windows. Zero is ignored, and like in .NET every value below 64K on Windows.
+		/// </summary>
+		public static void FreeCoTaskMem(IntPtr ptr) => InteropNative.TaskFree((void*)ptr);
 
+		/// <summary>
+		/// Changes the size of a block, which may move; zero is allocated. Like in .NET on Windows a size of 0
+		/// releases the block and returns zero there.
+		/// </summary>
 		public static IntPtr ReAllocCoTaskMem(IntPtr pv, int cb)
 		{
-			void* result = InteropNative.Realloc((void*)pv, (nuint)(uint)cb);
-			if (result == null) ThrowHelper.ThrowOutOfMemory();
+			void* result = InteropNative.TaskRealloc((void*)pv, (nuint)(uint)cb);
+			if (result == null && cb != 0) ThrowHelper.ThrowOutOfMemory();
 			return (IntPtr)result;
 		}
 
@@ -231,22 +251,24 @@ namespace System.Runtime.InteropServices
 
 		// ---- strings to native text: zero terminated copies; a null string gives a null address ----
 
-		public static IntPtr StringToHGlobalAnsi(string? s) => StringToUtf8(s);
-		public static IntPtr StringToHGlobalUni(string? s) => StringToUtf16(s);
-		public static IntPtr StringToHGlobalAuto(string? s) => IsWindows ? StringToUtf16(s) : StringToUtf8(s);
+		// The HGlobal copies are released with FreeHGlobal and the CoTaskMem copies with FreeCoTaskMem, by
+		// managed or by native code (LocalFree and CoTaskMemFree on Windows).
 
-		public static IntPtr StringToCoTaskMemAnsi(string? s) => StringToUtf8(s);
-		public static IntPtr StringToCoTaskMemUni(string? s) => StringToUtf16(s);
-		public static IntPtr StringToCoTaskMemUTF8(string? s) => StringToUtf8(s);
-		public static IntPtr StringToCoTaskMemAuto(string? s) => IsWindows ? StringToUtf16(s) : StringToUtf8(s);
+		public static IntPtr StringToHGlobalAnsi(string? s) => StringToUtf8(s, HGlobal);
+		public static IntPtr StringToHGlobalUni(string? s) => StringToUtf16(s, HGlobal);
+		public static IntPtr StringToHGlobalAuto(string? s) => IsWindows ? StringToUtf16(s, HGlobal) : StringToUtf8(s, HGlobal);
+
+		public static IntPtr StringToCoTaskMemAnsi(string? s) => StringToUtf8(s, CoTaskMem);
+		public static IntPtr StringToCoTaskMemUni(string? s) => StringToUtf16(s, CoTaskMem);
+		public static IntPtr StringToCoTaskMemUTF8(string? s) => StringToUtf8(s, CoTaskMem);
+		public static IntPtr StringToCoTaskMemAuto(string? s) => IsWindows ? StringToUtf16(s, CoTaskMem) : StringToUtf8(s, CoTaskMem);
 
 		/// <summary>Zeroes the UTF-16 text of <see cref="StringToCoTaskMemUni"/> and releases it.</summary>
 		public static void ZeroFreeCoTaskMemUnicode(IntPtr s)
 		{
 			if (s == 0) return;
 
-			char* chars = (char*)s;
-			while (*chars != '\0') *chars++ = '\0';
+			ZeroUtf16(s);
 			FreeCoTaskMem(s);
 		}
 
@@ -255,17 +277,63 @@ namespace System.Runtime.InteropServices
 		{
 			if (s == 0) return;
 
-			byte* bytes = (byte*)s;
-			while (*bytes != 0) *bytes++ = 0;
+			ZeroUtf8(s);
 			FreeCoTaskMem(s);
 		}
 
-		public static void ZeroFreeGlobalAllocUnicode(IntPtr s) => ZeroFreeCoTaskMemUnicode(s);
-		public static void ZeroFreeGlobalAllocAnsi(IntPtr s) => ZeroFreeCoTaskMemUTF8(s);
+		/// <summary>Zeroes the UTF-16 text of <see cref="StringToHGlobalUni"/> and releases it.</summary>
+		public static void ZeroFreeGlobalAllocUnicode(IntPtr s)
+		{
+			if (s == 0) return;
+
+			ZeroUtf16(s);
+			FreeHGlobal(s);
+		}
+
+		/// <summary>Zeroes the text of <see cref="StringToHGlobalAnsi"/> and releases it.</summary>
+		public static void ZeroFreeGlobalAllocAnsi(IntPtr s)
+		{
+			if (s == 0) return;
+
+			ZeroUtf8(s);
+			FreeHGlobal(s);
+		}
+
+		private static void ZeroUtf16(IntPtr s)
+		{
+			char* chars = (char*)s;
+			while (*chars != '\0') *chars++ = '\0';
+		}
+
+		private static void ZeroUtf8(IntPtr s)
+		{
+			byte* bytes = (byte*)s;
+			while (*bytes != 0) *bytes++ = 0;
+		}
 
 		private static bool IsWindows => InteropNative.OSPlatform() == OSInfoPlatform.Windows;
 
-		private static IntPtr StringToUtf8(string? s)
+		// ---- where the native copy of a string lies, which is what releases it ----
+
+		/// <summary>The C heap (InteropNative.Free): copies that only live for the time of a native call.</summary>
+		internal const int CHeap = 0;
+
+		/// <summary>FreeHGlobal releases it.</summary>
+		internal const int HGlobal = 1;
+
+		/// <summary>FreeCoTaskMem releases it.</summary>
+		internal const int CoTaskMem = 2;
+
+		private static void* AllocateText(nuint byteCount, int memory)
+		{
+			void* result = memory == HGlobal ? InteropNative.LocalAlloc(byteCount)
+				: memory == CoTaskMem ? InteropNative.TaskAlloc(byteCount)
+				: InteropNative.Alloc(byteCount);
+			if (result == null) ThrowHelper.ThrowOutOfMemory();
+			return result;
+		}
+
+		internal static IntPtr StringToUtf8(string? s, int memory)
 		{
 			if (s == null) return 0;
 
@@ -273,8 +341,7 @@ namespace System.Runtime.InteropServices
 			{
 				Encoding utf8 = Encoding.UTF8;
 				int byteCount = utf8.GetByteCount(chars, s.Length);
-				byte* bytes = (byte*)InteropNative.Alloc((nuint)byteCount + 1);
-				if (bytes == null) ThrowHelper.ThrowOutOfMemory();
+				byte* bytes = (byte*)AllocateText((nuint)byteCount + 1, memory);
 
 				if (byteCount != 0) utf8.GetBytes(chars, s.Length, bytes, byteCount);
 				bytes[byteCount] = 0;
@@ -282,13 +349,12 @@ namespace System.Runtime.InteropServices
 			}
 		}
 
-		private static IntPtr StringToUtf16(string? s)
+		internal static IntPtr StringToUtf16(string? s, int memory)
 		{
 			if (s == null) return 0;
 
 			nuint byteCount = ((nuint)s.Length + 1) * sizeof(char);
-			char* result = (char*)InteropNative.Alloc(byteCount);
-			if (result == null) ThrowHelper.ThrowOutOfMemory();
+			char* result = (char*)AllocateText(byteCount, memory);
 
 			// a string is always followed by a terminating zero, which is copied along
 			fixed (char* chars = &s.GetRawStringData())
@@ -410,8 +476,8 @@ namespace System.Runtime.InteropServices
 		}
 
 		/// <summary>
-		/// Releases what a structure in native memory owns: the copies of its text. Does nothing for types
-		/// that are copied as they are.
+		/// Releases what a structure in native memory owns: the copies of its text, which are CoTaskMem memory
+		/// like in .NET. Does nothing for types that are copied as they are.
 		/// </summary>
 		[RuntimeIntrinsic(RuntimeIntrinsics.MarshalDestroyStructure)]
 		public static void DestroyStructure<T>(IntPtr ptr)

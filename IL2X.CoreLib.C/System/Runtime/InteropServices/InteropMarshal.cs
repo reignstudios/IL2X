@@ -33,8 +33,6 @@ namespace IL2X.Runtime
 	/// - CharSet.Auto and UnmanagedType.LPTStr are UTF-16 on every platform (.NET: UTF-8 outside of Windows).
 	/// - Objects are never moved by the garbage collectors of IL2X, so nothing is pinned: arrays, strings
 	///   (UTF-16) and by-ref arguments of types that need no conversion are passed as the address of the data.
-	/// - A string a native function returns is copied and not released (.NET releases it with CoTaskMemFree,
-	///   which is only right for functions that allocate their result for the caller).
 	/// - A function pointer made from a delegate stays valid for the rest of the program and keeps the delegate
 	///   alive (.NET: as long as the delegate is alive). There is a fixed number of them per delegate type, see
 	///   <see cref="RegisterCallback"/>.
@@ -235,17 +233,47 @@ namespace IL2X.Runtime
 			}
 		}
 
-		/// <summary>A zero terminated UTF-8 copy on the C heap (release with <see cref="Free"/>); null for null.</summary>
-		internal static byte* StringToUtf8(string? value) => (byte*)Marshal.StringToCoTaskMemUTF8(value);
+		// Two kinds of native copies, like in .NET:
+		// - A copy that only lives for the time of a call (a string argument) is on the C heap. Native code
+		//   reads it and must not keep or release it.
+		// - A copy native code may keep, replace or release (the text of a structure), and text native code
+		//   allocates for managed code to release (a string as the result), is CoTaskMem memory: on Windows
+		//   CoTaskMemAlloc and CoTaskMemFree, see Marshal.
 
-		/// <summary>A zero terminated UTF-16 copy on the C heap (release with <see cref="Free"/>); null for null.</summary>
-		internal static char* StringToUtf16(string? value) => (char*)Marshal.StringToCoTaskMemUni(value);
+		/// <summary>A zero terminated UTF-8 copy on the C heap for the time of a call (release with <see cref="Free"/>); null for null.</summary>
+		internal static byte* StringToUtf8(string? value) => (byte*)Marshal.StringToUtf8(value, Marshal.CHeap);
+
+		internal static void Free(void* block) => InteropNative.Free(block);
+
+		/// <summary>A zero terminated UTF-8 copy in CoTaskMem memory (release with <see cref="FreeTask"/>); null for null.</summary>
+		internal static byte* StringToTaskUtf8(string? value) => (byte*)Marshal.StringToUtf8(value, Marshal.CoTaskMem);
+
+		/// <summary>A zero terminated UTF-16 copy in CoTaskMem memory (release with <see cref="FreeTask"/>); null for null.</summary>
+		internal static char* StringToTaskUtf16(string? value) => (char*)Marshal.StringToUtf16(value, Marshal.CoTaskMem);
+
+		internal static void FreeTask(void* block) => InteropNative.TaskFree(block);
 
 		internal static string? Utf16ToString(char* text) => Marshal.PtrToStringUni((IntPtr)text);
 
 		internal static string? Utf8ToString(byte* text) => Marshal.PtrToStringUTF8((IntPtr)text);
 
-		internal static void Free(void* block) => InteropNative.Free(block);
+		/// <summary>
+		/// A string a native function returns: copied, and then released like .NET does, since the function
+		/// allocated it for its caller (with CoTaskMemAlloc on Windows, with malloc everywhere else).
+		/// </summary>
+		internal static string? Utf16ResultToString(char* text)
+		{
+			string? result = Marshal.PtrToStringUni((IntPtr)text);
+			InteropNative.TaskFree(text);
+			return result;
+		}
+
+		internal static string? Utf8ResultToString(byte* text)
+		{
+			string? result = Marshal.PtrToStringUTF8((IntPtr)text);
+			InteropNative.TaskFree(text);
+			return result;
+		}
 
 		/// <summary>Text embedded in a structure (UnmanagedType.ByValTStr): cut to fit and always zero terminated.</summary>
 		internal static void StringToFixedUtf16(string? value, char* buffer, int capacity)

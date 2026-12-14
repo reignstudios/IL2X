@@ -552,7 +552,8 @@ internal sealed partial class InteropStubGenerator
 					loadNative();
 					loadManaged();
 					il.Emit(OpCodes.Ldfld, field.Managed);
-					il.Emit(OpCodes.Call, Helper(marshalling.Utf16 ? "StringToUtf16" : "StringToUtf8"));
+					// CoTaskMem memory like in .NET: native code may keep the text, or release it and store another
+					il.Emit(OpCodes.Call, Helper(marshalling.Utf16 ? "StringToTaskUtf16" : "StringToTaskUtf8"));
 					il.Emit(OpCodes.Stfld, field.Native);
 					break;
 
@@ -638,7 +639,7 @@ internal sealed partial class InteropStubGenerator
 			{
 				loadNative();
 				il.Emit(OpCodes.Ldfld, field.Native);
-				il.Emit(OpCodes.Call, Helper("Free"));
+				il.Emit(OpCodes.Call, Helper("FreeTask"));
 			}
 			else if (marshalling.Kind == MarshalKind.Struct)
 			{
@@ -836,7 +837,8 @@ internal sealed partial class InteropStubGenerator
 					convertResult = () => marshalling.FromNative(il);
 					break;
 				case MarshalKind.String:
-					convertResult = () => il.Emit(OpCodes.Call, Helper(marshalling.Utf16 ? "Utf16ToString" : "Utf8ToString"));
+					// copied and released, like in .NET: the function allocated the text for its caller
+					convertResult = () => il.Emit(OpCodes.Call, Helper(marshalling.Utf16 ? "Utf16ResultToString" : "Utf8ResultToString"));
 					break;
 				default:
 					throw Unsupported($"results of type '{returnType.FullName}' are not supported");

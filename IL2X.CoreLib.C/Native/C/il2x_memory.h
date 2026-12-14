@@ -30,11 +30,14 @@ void il2x_memory_free(void* block);
 
 /*
  * ---- aligned blocks ----
- * The address of an aligned block is a multiple of alignment, which must be a power of two. C89 has no
- * aligned allocation, so a larger block of the C heap is used and the start of that block and the size are
- * kept in front of the aligned address. Aligned blocks are only valid for the aligned functions and the
- * other way around.
+ * The address of an aligned block is a multiple of alignment, which must be a power of two. Aligned blocks
+ * are only valid for the aligned functions and the other way around.
  *
+ * On Windows these are _aligned_malloc, _aligned_realloc and _aligned_free of the C runtime, like in .NET, so
+ * that native code can release a block managed code allocated and the other way around.
+ *
+ * Everywhere else: C89 has no aligned allocation, so a larger block of the C heap is used and the start of
+ * that block and the size are kept in front of the aligned address; native code cannot release such a block.
  * The alignment is computed from the address converted to size_t, which is right wherever that conversion
  * gives the address as a number (every flat address space).
  */

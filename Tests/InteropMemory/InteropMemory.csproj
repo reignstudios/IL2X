@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <IL2XExpectedExitCode>17</IL2XExpectedExitCode>
+  </PropertyGroup>
+
+  <!-- The native library is part of the program, see Tests/NativeLibrary. The test runner builds the C source. -->
+  <ItemGroup>
+    <DirectPInvoke Include="MemoryNative" />
+    <NativeLibrary Include="MemoryNative.c" />
+  </ItemGroup>
+
+</Project>

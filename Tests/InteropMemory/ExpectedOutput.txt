@@ -1,0 +1,21 @@
+watching the task allocator: True
+string results: wide 1, narrow 2, narrow 3; released: True True True
+string result of a delegate: wide 4; released: True
+string results, generated: wide 5, narrow 6; released: True True
+array results, generated: 1 2 3 4, 10 20 30; released: True True
+text the library replaced, generated: 14, replaced 14; released: True
+block of the library: 90; released: False True
+text of the library: wide 7; released: True
+block of the library resized to nothing; released: True
+block of the program: True True True; taken: True
+block of the program, from nothing; taken: True
+text of the program; taken: True True True True
+structure by value: 2 texts of the task allocator; released: True True
+structure by reference: 2 texts replaced, 8, name 8, note 8; released: True True
+structure in native memory: 12, 2 texts replaced, 9, name 9, note 9; released: False True True
+local memory of the program; taken: True True True True
+local memory of the library: 90; handle released: True
+local memory: resized from nothing, zeroed, and nothing released for values that are no addresses
+C heap: 42 180
+aligned blocks: True 90 True
+blocks of the library that were not released: 0

@@ -224,8 +224,36 @@ What the generated code needs is in the core library of IL2X:
 Deviations from .NET:
 
 - **`AnsiStringMarshaller` writes and reads UTF-8** on every system, like `CharSet.Ansi` and `Marshal.PtrToStringAnsi` in IL2X. .NET uses the ANSI code page of the system on Windows.
-- **Memory native code hands over** (a string or an array as the result, which the marshalling code releases after it copied it) is released with `Marshal.FreeCoTaskMem`, which in IL2X is `free` of the C runtime the program is linked with, as are `Marshal.FreeHGlobal` and `NativeMemory.Free`. .NET calls `CoTaskMemFree` on Windows. Native code has to allocate such memory with `malloc` of the same C runtime.
 - **`BStrStringMarshaller` and the COM marshallers** (`ComVariantMarshaller`, `[GeneratedComInterface]`, ...) are not part of the core library. A program that uses them is compiled with a warning and throws `NotSupportedException` where it reaches them.
+
+Memory the marshallers hand over or take over (a string or an array as the result, `ref` and `out` arguments) is allocated and released as in .NET, see [Memory that crosses to native code](#memory-that-crosses-to-native-code).
+
+### Memory that crosses to native code
+
+A block that is allocated on one side of a native call and released on the other has to come from an allocator both sides use. IL2X uses the ones .NET uses, so native code written for .NET works unchanged:
+
+| In the program | Windows (`msvc`, `clang`) | Hosted targets |
+|----------------|---------------------------|----------------|
+| `Marshal.AllocCoTaskMem`, `ReAllocCoTaskMem`, `FreeCoTaskMem`, `StringToCoTaskMemUni` / `UTF8` / `Ansi` / `Auto`, `ZeroFreeCoTaskMemUnicode` / `UTF8` | `CoTaskMemAlloc`, `CoTaskMemRealloc`, `CoTaskMemFree` | `malloc`, `realloc`, `free` |
+| `Marshal.AllocHGlobal`, `ReAllocHGlobal`, `FreeHGlobal`, `StringToHGlobalUni` / `Ansi` / `Auto`, `ZeroFreeGlobalAllocUnicode` / `Ansi` | `LocalAlloc`, `LocalReAlloc`, `LocalFree` | `malloc`, `realloc`, `free` |
+| `NativeMemory.Alloc`, `AllocZeroed`, `Realloc`, `Free` | `malloc`, `calloc`, `realloc`, `free` | the same |
+| `NativeMemory.AlignedAlloc`, `AlignedRealloc`, `AlignedFree` | `_aligned_malloc`, `_aligned_realloc`, `_aligned_free` | blocks of IL2X's own, see the deviations |
+
+What the marshalling of P/Invoke does with it, for `[DllImport]` and `[LibraryImport]` alike:
+
+- **A string a native function returns is copied and then released** with `Marshal.FreeCoTaskMem`: the function has to allocate it with `CoTaskMemAlloc` on Windows and with `malloc` elsewhere. The same holds for a string result of a delegate made from a function pointer, and for the arrays and spans a `[LibraryImport]` method returns. A function that returns text it keeps itself (a literal, a static buffer) must not be declared as returning `string`: declare the result as `IntPtr` and read it with `Marshal.PtrToStringUTF8` or `Marshal.PtrToStringUni`.
+- **Text in a structure** (`string` fields as `LPWStr`, `LPStr`, `LPUTF8Str`) is task memory. Native code that is given the structure by reference may release a text with `CoTaskMemFree` and store another from `CoTaskMemAlloc`; after the call the marshalling reads the texts and releases whatever the structure holds then. `Marshal.StructureToPtr` allocates the texts and `Marshal.DestroyStructure` releases them.
+- **A string argument by value** is a copy that only lives for the time of the call (or the characters of the string itself for UTF-16). Native code must not keep or release it.
+- **`Marshal.FreeCoTaskMem` and `Marshal.FreeHGlobal` ignore zero**, and on Windows every value below 64K, which Windows uses for atoms and resource numbers in place of addresses.
+- **`Marshal.ReAllocCoTaskMem` with a size of 0** releases the block and returns zero on Windows.
+
+`ole32.dll`, which has the task allocator, is not a link dependency of the program: the runtime loads it when the program first allocates or releases task memory, like the other libraries of Windows it uses. A program that never does has no reference to it and no code for it.
+
+Deviations from .NET:
+
+- **`NativeMemory` is the heap of the C runtime the program is linked with**, which is the static one. Native code that is part of the program (`--native-library`, `--source`) uses the same heap. .NET uses the C runtime DLL of Windows.
+- **Aligned blocks on the hosted targets** are ordinary blocks with the aligned address somewhere inside, because C89 has no aligned allocation. Native code cannot release them with `free`, and `NativeMemory.AlignedFree` cannot release a block of `aligned_alloc`.
+- **A size of 0 on the hosted targets**: `Marshal.ReAllocCoTaskMem(block, 0)` returns a block of the smallest size; .NET on Unix releases the block and returns zero.
 
 ### Libraries that are marked AOT compatible
 

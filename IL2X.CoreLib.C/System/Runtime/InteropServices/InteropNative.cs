@@ -4,8 +4,8 @@ namespace IL2X.Runtime
 {
 	/// <summary>
 	/// Functions of the hand written native runtime behind the memory and interop types of the core library
-	/// (il2x_memory.c) and behind what a program can find out about its system (il2x_osinfo.c).
-	/// The counterpart of <see cref="RuntimeNative"/> for those two files.
+	/// (il2x_memory.c, il2x_taskmem.c) and behind what a program can find out about its system (il2x_osinfo.c).
+	/// The counterpart of <see cref="RuntimeNative"/> for those files.
 	/// </summary>
 	internal static unsafe class InteropNative
 	{
@@ -36,6 +36,31 @@ namespace IL2X.Runtime
 
 		[NativeExtern(NativeTarget.C, "memset", Header = "<string.h>")]
 		internal static extern void* MemorySet(void* destination, int value, nuint byteCount);
+
+		// ---- memory managed and native code hand to each other (il2x_taskmem.c): on Windows the COM task
+		// allocator and LocalAlloc, like in .NET, and the C heap everywhere else ----
+
+		[NativeExtern(NativeTarget.C, "il2x_taskmem_alloc", Header = "il2x_taskmem.h")]
+		internal static extern void* TaskAlloc(nuint byteCount);
+
+		/// <summary>The block stays as it is when the function fails. On Windows a size of 0 releases the block and returns null.</summary>
+		[NativeExtern(NativeTarget.C, "il2x_taskmem_realloc", Header = "il2x_taskmem.h")]
+		internal static extern void* TaskRealloc(void* block, nuint byteCount);
+
+		/// <summary>Null is ignored, and on Windows every value below 64K.</summary>
+		[NativeExtern(NativeTarget.C, "il2x_taskmem_free", Header = "il2x_taskmem.h")]
+		internal static extern void TaskFree(void* block);
+
+		[NativeExtern(NativeTarget.C, "il2x_taskmem_local_alloc", Header = "il2x_taskmem.h")]
+		internal static extern void* LocalAlloc(nuint byteCount);
+
+		/// <summary>The block must not be null, and stays as it is when the function fails.</summary>
+		[NativeExtern(NativeTarget.C, "il2x_taskmem_local_realloc", Header = "il2x_taskmem.h")]
+		internal static extern void* LocalRealloc(void* block, nuint byteCount);
+
+		/// <summary>Null is ignored, and on Windows every value below 64K.</summary>
+		[NativeExtern(NativeTarget.C, "il2x_taskmem_local_free", Header = "il2x_taskmem.h")]
+		internal static extern void LocalFree(void* block);
 
 		// ---- arrays and objects ----
 

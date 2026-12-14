@@ -36,6 +36,33 @@ void il2x_memory_free(void* block)
 
 /* ---- aligned blocks ---- */
 
+#if defined(_WIN32)
+
+/*
+ * The aligned blocks of the C runtime of Windows, which is what .NET uses there: a block native code got from
+ * _aligned_malloc can be released by managed code and the other way around.
+ */
+#include <malloc.h>
+
+void* il2x_memory_aligned_alloc(size_t byteCount, size_t alignment)
+{
+	if (alignment == 0 || (alignment & (alignment - 1)) != 0) return 0;
+	return _aligned_malloc(byteCount != 0 ? byteCount : 1, alignment);
+}
+
+void il2x_memory_aligned_free(void* block)
+{
+	if (block != 0) _aligned_free(block);
+}
+
+void* il2x_memory_aligned_realloc(void* block, size_t byteCount, size_t alignment)
+{
+	if (alignment == 0 || (alignment & (alignment - 1)) != 0) return 0;
+	return _aligned_realloc(block, byteCount != 0 ? byteCount : 1, alignment);
+}
+
+#else
+
 /* What is stored in front of an aligned block. It is copied in and out: the place need not be aligned for it. */
 typedef struct il2x_memory_aligned_header
 {
@@ -94,6 +121,8 @@ void* il2x_memory_aligned_realloc(void* block, size_t byteCount, size_t alignmen
 	free(header.start);
 	return result;
 }
+
+#endif
 
 /* ---- arrays ---- */
 
