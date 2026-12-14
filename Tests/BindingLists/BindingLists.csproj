@@ -1,0 +1,8 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- The program asks TypeDescriptor for the properties and attributes of the type of an object that describes itself: that type is published as reflectable. -->
+  <PropertyGroup>
+    <IL2XReflect>Model.Record</IL2XReflect>
+  </PropertyGroup>
+
+</Project>

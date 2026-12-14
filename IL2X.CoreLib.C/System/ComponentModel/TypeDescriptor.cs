@@ -10,7 +10,8 @@ namespace System.ComponentModel
 	/// and attributes as descriptors.
 	///
 	/// Deviations from .NET: there are no type description providers, no editors, no default property or
-	/// event, no extender properties and no associated objects; what a type has is what reflection finds.
+	/// event, no extender properties and no associated objects; what a type has is what reflection finds,
+	/// and what an object has is what it says itself (ICustomTypeDescriptor) or what its type has.
 	/// </summary>
 	public sealed partial class TypeDescriptor
 	{
@@ -18,12 +19,8 @@ namespace System.ComponentModel
 
 		private TypeDescriptor() { }
 
-		/// <summary>The converter of the type of an object.</summary>
-		public static TypeConverter GetConverter(object component)
-		{
-			if (component == null) throw new ArgumentNullException("component");
-			return GetConverter(component.GetType());
-		}
+		/// <summary>The converter of an object: the one it names when it describes itself (ICustomTypeDescriptor), otherwise that of its type.</summary>
+		public static TypeConverter GetConverter(object component) => GetConverter(component, false);
 
 		/// <summary>
 		/// The converter of a type, the same object every time: the one its [TypeConverter] attribute or that

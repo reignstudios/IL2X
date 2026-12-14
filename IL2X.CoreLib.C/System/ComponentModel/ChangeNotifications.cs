@@ -79,12 +79,24 @@ namespace System.ComponentModel
 
 	/// <summary>
 	/// Data of the event a list raises after it changed.
-	/// Deviation from .NET: the constructors that take a PropertyDescriptor and the property of that name are
-	/// missing; IL2X has no property descriptors.
 	/// </summary>
 	public class ListChangedEventArgs : EventArgs
 	{
 		public ListChangedEventArgs(ListChangedType listChangedType, int newIndex) : this(listChangedType, newIndex, -1) { }
+
+		/// <summary>An item changed in one of its properties.</summary>
+		public ListChangedEventArgs(ListChangedType listChangedType, int newIndex, PropertyDescriptor? propDesc) : this(listChangedType, newIndex)
+		{
+			PropertyDescriptor = propDesc;
+			OldIndex = newIndex;
+		}
+
+		/// <summary>The properties of the items changed: one was added, removed or is another now.</summary>
+		public ListChangedEventArgs(ListChangedType listChangedType, PropertyDescriptor? propDesc)
+		{
+			ListChangedType = listChangedType;
+			PropertyDescriptor = propDesc;
+		}
 
 		public ListChangedEventArgs(ListChangedType listChangedType, int newIndex, int oldIndex)
 		{
@@ -100,6 +112,9 @@ namespace System.ComponentModel
 
 		/// <summary>The index a moved item had before; -1 for every other change.</summary>
 		public int OldIndex { get; }
+
+		/// <summary>The property that changed, or null.</summary>
+		public PropertyDescriptor? PropertyDescriptor { get; }
 	}
 
 	public delegate void ListChangedEventHandler(object? sender, ListChangedEventArgs e);

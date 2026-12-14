@@ -116,13 +116,23 @@ namespace System.ComponentModel
 		public static PropertyDescriptorCollection GetProperties(object component, Attribute[]? attributes) => GetProperties(component, attributes, false);
 
 		/// <summary>
-		/// The properties of an object: those of its type. A property is left out when one of the attributes
-		/// rules it out: the property has an attribute of that type that does not match it, or it has none
-		/// and the attribute is not the default of its type.
+		/// The properties of an object: those it names itself when it describes itself (ICustomTypeDescriptor)
+		/// and that is not ruled out, otherwise those of its type. A property is left out when one of the
+		/// attributes rules it out: the property has an attribute of that type that does not match it, or it
+		/// has none and the attribute is not the default of its type.
 		/// </summary>
 		public static PropertyDescriptorCollection GetProperties(object component, Attribute[]? attributes, bool noCustomTypeDesc)
 		{
 			if (component == null) return new PropertyDescriptorCollection(null, true);
+
+			if (!noCustomTypeDesc && component is ICustomTypeDescriptor custom)
+			{
+				PropertyDescriptorCollection named = attributes == null ? custom.GetProperties() : custom.GetProperties(attributes);
+				if (attributes == null || attributes.Length == 0) return named;
+
+				PropertyDescriptor[]? kept = Filter(named, attributes);
+				return kept != null ? new PropertyDescriptorCollection(kept, true) : named;
+			}
 			return GetProperties(component.GetType(), attributes);
 		}
 
@@ -182,6 +192,15 @@ namespace System.ComponentModel
 		public static EventDescriptorCollection GetEvents(object component, Attribute[]? attributes, bool noCustomTypeDesc)
 		{
 			if (component == null) return new EventDescriptorCollection(null, true);
+
+			if (!noCustomTypeDesc && component is ICustomTypeDescriptor custom)
+			{
+				EventDescriptorCollection named = attributes == null ? custom.GetEvents() : custom.GetEvents(attributes);
+				if (attributes == null || attributes.Length == 0) return named;
+
+				EventDescriptor[]? kept = Filter(named, attributes);
+				return kept != null ? new EventDescriptorCollection(kept, true) : named;
+			}
 			return GetEvents(component.GetType(), attributes!);
 		}
 
@@ -214,6 +233,7 @@ namespace System.ComponentModel
 		public static AttributeCollection GetAttributes(object component, bool noCustomTypeDesc)
 		{
 			if (component == null) return new AttributeCollection((Attribute[]?)null);
+			if (!noCustomTypeDesc && component is ICustomTypeDescriptor custom) return custom.GetAttributes();
 			return GetAttributes(component.GetType());
 		}
 
@@ -228,6 +248,7 @@ namespace System.ComponentModel
 		public static string? GetClassName(object component, bool noCustomTypeDesc)
 		{
 			if (component == null) throw new ArgumentNullException("component");
+			if (!noCustomTypeDesc && component is ICustomTypeDescriptor custom && custom.GetClassName() is { } named) return named;
 			return component.GetType().FullName;
 		}
 
@@ -237,12 +258,13 @@ namespace System.ComponentModel
 		public static string? GetComponentName(object component, bool noCustomTypeDesc)
 		{
 			if (component == null) throw new ArgumentNullException("component");
-			return null;
+			return !noCustomTypeDesc && component is ICustomTypeDescriptor custom ? custom.GetComponentName() : null;
 		}
 
 		public static TypeConverter GetConverter(object component, bool noCustomTypeDesc)
 		{
 			if (component == null) throw new ArgumentNullException("component");
+			if (!noCustomTypeDesc && component is ICustomTypeDescriptor custom) return custom.GetConverter()!;
 			return GetConverter(component.GetType());
 		}
 
