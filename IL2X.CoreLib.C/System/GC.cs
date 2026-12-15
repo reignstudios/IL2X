@@ -55,6 +55,22 @@ namespace System
 		}
 
 		/// <summary>
+		/// In .NET, tells the collector about memory an object holds outside the managed heap, so that it
+		/// collects sooner. Deviation from .NET: checked and otherwise ignored; when the collector runs only
+		/// depends on the managed heap.
+		/// </summary>
+		public static void AddMemoryPressure(long bytesAllocated)
+		{
+			if (bytesAllocated <= 0) throw new ArgumentOutOfRangeException("bytesAllocated", "Positive number required.");
+		}
+
+		/// <summary>Takes back what <see cref="AddMemoryPressure"/> was told; ignored like it.</summary>
+		public static void RemoveMemoryPressure(long bytesAllocated)
+		{
+			if (bytesAllocated <= 0) throw new ArgumentOutOfRangeException("bytesAllocated", "Positive number required.");
+		}
+
+		/// <summary>
 		/// Does nothing. Deviation from .NET: finalizers are never run, so there is nothing to suppress;
 		/// the method exists for the dispose pattern.
 		/// </summary>

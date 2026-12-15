@@ -91,6 +91,7 @@ namespace System
 		public static TimeSpan FromMinutes(long minutes, long seconds = 0, long milliseconds = 0, long microseconds = 0) => FromUnits(0, 0, minutes, seconds, milliseconds, microseconds);
 		public static TimeSpan FromSeconds(long seconds) => FromUnits(0, 0, 0, seconds, 0, 0);
 		public static TimeSpan FromSeconds(long seconds, long milliseconds = 0, long microseconds = 0) => FromUnits(0, 0, 0, seconds, milliseconds, microseconds);
+		public static TimeSpan FromMilliseconds(long milliseconds) => FromUnits(0, 0, 0, 0, milliseconds, 0);
 		public static TimeSpan FromMilliseconds(long milliseconds, long microseconds = 0) => FromUnits(0, 0, 0, 0, milliseconds, microseconds);
 		public static TimeSpan FromMicroseconds(long microseconds) => FromUnits(0, 0, 0, 0, 0, microseconds);
 

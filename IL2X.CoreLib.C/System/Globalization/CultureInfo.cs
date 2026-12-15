@@ -71,6 +71,18 @@ namespace System.Globalization
 			return name.Length == 0 ? InvariantCulture : new CultureInfo(name);
 		}
 
+		/// <summary>
+		/// The culture of a culture identifier of Windows (LCID).
+		/// Deviation from .NET: only the invariant culture (127) is known by its identifier; every other one
+		/// is reported as not found, because there is no culture data to look its name up in.
+		/// </summary>
+		public static CultureInfo GetCultureInfo(int culture)
+		{
+			if (culture < 0) throw new ArgumentOutOfRangeException("culture", "Positive number required.");
+			if (culture == 127) return InvariantCulture;
+			throw new CultureNotFoundException("culture", culture, "Culture is not supported.");
+		}
+
 		public static CultureInfo CreateSpecificCulture(string name) => GetCultureInfo(name);
 
 		public static CultureInfo ReadOnly(CultureInfo ci)
@@ -102,5 +114,44 @@ namespace System.Globalization
 		public override bool Equals(object? value) => ReferenceEquals(this, value) || (value is CultureInfo other && other._name == _name);
 		public override int GetHashCode() => _name.GetHashCode();
 		public override string ToString() => _name;
+	}
+
+	/// <summary>A culture was asked for that does not exist.</summary>
+	public class CultureNotFoundException : ArgumentException
+	{
+		private readonly string? _invalidCultureName;
+		private readonly int? _invalidCultureId;
+
+		public CultureNotFoundException() : base("Culture is not supported.") { }
+		public CultureNotFoundException(string? message) : base(message ?? "Culture is not supported.") { }
+		public CultureNotFoundException(string? paramName, string? message) : base(message ?? "Culture is not supported.", paramName) { }
+		public CultureNotFoundException(string? message, Exception? innerException) : base(message ?? "Culture is not supported.", innerException) { }
+
+		public CultureNotFoundException(string? paramName, string? invalidCultureName, string? message) : base(message ?? "Culture is not supported.", paramName)
+		{
+			_invalidCultureName = invalidCultureName;
+		}
+
+		public CultureNotFoundException(string? paramName, int invalidCultureId, string? message) : base(message ?? "Culture is not supported.", paramName)
+		{
+			_invalidCultureId = invalidCultureId;
+		}
+
+		/// <summary>The identifier that was not found, when the culture was asked for by one.</summary>
+		public virtual int? InvalidCultureId => _invalidCultureId;
+
+		/// <summary>The name that was not found, when the culture was asked for by one.</summary>
+		public virtual string? InvalidCultureName => _invalidCultureName;
+
+		public override string Message
+		{
+			get
+			{
+				string message = base.Message;
+				if (_invalidCultureId != null) return message + Environment.NewLine + _invalidCultureId.Value + " (0x" + _invalidCultureId.Value.ToString("X4") + ") is an invalid culture identifier.";
+				if (_invalidCultureName != null) return message + Environment.NewLine + _invalidCultureName + " is an invalid culture identifier.";
+				return message;
+			}
+		}
 	}
 }

@@ -132,6 +132,7 @@ namespace System
 
 		/// <summary>The array the memory is a part of: null for empty memory and for memory of a string.</summary>
 		internal T[]? Array => _object as T[];
+		internal object? Object => _object;
 		internal int Start => _start;
 
 		public ReadOnlySpan<T> Span
@@ -402,6 +403,22 @@ namespace System.Runtime.InteropServices
 				return true;
 			}
 			segment = default;
+			return false;
+		}
+
+		/// <summary>The string the memory is a part of, and which part. False for memory of an array.</summary>
+		public static bool TryGetString(ReadOnlyMemory<char> memory, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out string? text, out int start, out int length)
+		{
+			if (memory.Object is string value)
+			{
+				text = value;
+				start = memory.Start;
+				length = memory.Length;
+				return true;
+			}
+			text = null;
+			start = 0;
+			length = 0;
 			return false;
 		}
 	}

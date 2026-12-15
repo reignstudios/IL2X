@@ -57,6 +57,15 @@ namespace System.Diagnostics
 			isRunning = true;
 		}
 
+		/// <summary>The time since a value of <see cref="GetTimestamp"/> was taken.</summary>
+		public static TimeSpan GetElapsedTime(long startingTimestamp) => GetElapsedTime(startingTimestamp, GetTimestamp());
+
+		/// <summary>The time between two values of <see cref="GetTimestamp"/>.</summary>
+		public static TimeSpan GetElapsedTime(long startingTimestamp, long endingTimestamp)
+		{
+			return new TimeSpan((long)((endingTimestamp - startingTimestamp) * ((double)TimeSpan.TicksPerSecond / Frequency)));
+		}
+
 		public long ElapsedTicks => isRunning ? elapsed + (GetTimestamp() - started) : elapsed;
 
 		/// <summary>The elapsed time. Computed like in .NET: the ticks of the clock are scaled to ticks of 100 nanoseconds.</summary>

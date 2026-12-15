@@ -1,0 +1,19 @@
+-- time
+00:00:01.5000000 00:00:01.5002500 25000 -3
+elapsed: 1500, since now: True True
+-- the garbage collector and the stack
+ArgumentOutOfRangeException
+depth: 100, enough stack: True
+critical finalizer object: 5 True
+-- enums from spans
+True Italic
+True Oblique, False Normal
+True Italic, Oblique, True 3, False
+True Oblique, True Italic
+-- memory of a string
+True hello world 6 5
+False True 0 0
+-- cultures by number
+invariant: '' True
+CultureNotFoundException, 524287, is ArgumentException: True, parameter culture
+xx-YY True name
