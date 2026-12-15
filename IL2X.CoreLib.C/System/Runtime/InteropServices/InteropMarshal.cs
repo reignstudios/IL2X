@@ -289,6 +289,37 @@ namespace IL2X.Runtime
 			for (int i = Math.Max(length, 0); i < capacity; ++i) buffer[i] = '\0';
 		}
 
+		/// <summary>
+		/// Copies an array into a structure that embeds it (UnmanagedType.ByValArray): the first elements of a
+		/// longer array, zeros for no array. Like .NET, an array that is shorter than the layout says is refused.
+		/// </summary>
+		internal static void ArrayToFixed(Array? array, void* buffer, int count, int elementSize)
+		{
+			nuint size = (nuint)count * (nuint)elementSize;
+			if (array == null)
+			{
+				System.Runtime.CompilerServices.Unsafe.InitBlockUnaligned(buffer, 0, (uint)size);
+				return;
+			}
+			if (array.Length < count)
+			{
+				throw new ArgumentException("Type could not be marshaled because the length of an embedded array instance does not match the declared length in the layout.");
+			}
+			fixed (byte* source = &MemoryMarshal.GetArrayDataReference(array))
+			{
+				System.Runtime.CompilerServices.Unsafe.CopyBlockUnaligned(buffer, source, (uint)size);
+			}
+		}
+
+		/// <summary>Copies the elements a structure embeds into an array of as many elements.</summary>
+		internal static void FixedToArray(Array array, void* buffer, int count, int elementSize)
+		{
+			fixed (byte* destination = &MemoryMarshal.GetArrayDataReference(array))
+			{
+				System.Runtime.CompilerServices.Unsafe.CopyBlockUnaligned(destination, buffer, (uint)((nuint)count * (nuint)elementSize));
+			}
+		}
+
 		internal static string FixedUtf16ToString(char* buffer, int capacity)
 		{
 			int length = 0;

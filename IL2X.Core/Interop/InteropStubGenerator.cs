@@ -28,8 +28,8 @@ namespace IL2X.Core.Interop;
 /// What is not supported is reported as a <see cref="CompilationException"/> that says which part of a
 /// signature cannot be converted; the caller turns that into code that throws when it is reached.
 /// Not supported: arrays of structures with fields that need conversion, arrays by reference, 'ref string',
-/// arrays and by-value arrays as fields (UnmanagedType.ByValArray), COM interfaces,
-/// VARIANT, BSTR, SAFEARRAY, custom marshallers, PreserveSig = false.
+/// arrays as fields other than by-value arrays (UnmanagedType.ByValArray) of elements that need no
+/// conversion, COM interfaces, VARIANT, BSTR, SAFEARRAY, custom marshallers, PreserveSig = false.
 /// </summary>
 /// <summary>
 /// A P/Invoke method the linker binds (<see cref="DirectPInvokeSet"/>): the method, the library it names, the
@@ -75,6 +75,7 @@ internal sealed partial class InteropStubGenerator
 	private readonly Dictionary<ResolvedType, DelegateInterop> delegates = [];
 	private readonly Dictionary<ResolvedType, object?> structPlans = [];
 	private readonly Dictionary<(int Size, bool Utf16), TypeDefinition> fixedBuffers = [];
+	private readonly Dictionary<(ResolvedType Element, int Size), TypeDefinition> fixedArrays = [];
 	private readonly Dictionary<string, MethodDefinition> helpers = new(StringComparer.Ordinal);
 	private uint nextRowId = FirstSyntheticRowId;
 
@@ -214,6 +215,9 @@ internal sealed partial class InteropStubGenerator
 		/// <summary>Text embedded in a structure (UnmanagedType.ByValTStr).</summary>
 		FixedString,
 
+		/// <summary>An array embedded in a structure (UnmanagedType.ByValArray).</summary>
+		FixedArray,
+
 		/// <summary>A structure with a native layout of its own.</summary>
 		Struct,
 
@@ -245,13 +249,13 @@ internal sealed partial class InteropStubGenerator
 		/// <summary>Text: UTF-16, otherwise UTF-8.</summary>
 		public bool Utf16 { get; init; }
 
-		/// <summary>FixedString: number of characters, the terminating zero included.</summary>
+		/// <summary>FixedString: number of characters, the terminating zero included. FixedArray: number of elements.</summary>
 		public int Size { get; init; }
 
 		/// <summary>Struct and Class.</summary>
 		public StructPlan? Struct { get; init; }
 
-		/// <summary>Array and ConvertedArray: the type of the elements.</summary>
+		/// <summary>Array, ConvertedArray and FixedArray: the type of the elements.</summary>
 		public TypeReference? ElementType { get; init; }
 
 		/// <summary>ConvertedArray: how an element is converted.</summary>
@@ -436,6 +440,25 @@ internal sealed partial class InteropStubGenerator
 
 			case ResolvedTypeKind.Array:
 			{
+				if (isField && native == NativeType.FixedArray && reference is ArrayType { IsVector: true } embedded)
+				{
+					// [MarshalAs(UnmanagedType.ByValArray, SizeConst = n)]: the elements themselves are in the structure
+					if (info is not FixedArrayMarshalInfo { Size: > 0 } fixedInfo) break;
+					var embeddedInfo = fixedInfo.ElementType is NativeType.None or UnspecifiedElement ? null : new MarshalInfo(fixedInfo.ElementType);
+					var embeddedType = StripModifiers(embedded.ElementType);
+					if (Classify(embeddedType, embeddedInfo, unicode, true).Kind != MarshalKind.Identity)
+					{
+						throw Unsupported($"arrays of '{type.ElementType!.FullName}' cannot be embedded in a structure (ByValArray), because the elements need a conversion");
+					}
+					return new Marshalling
+					{
+						Kind = MarshalKind.FixedArray,
+						NativeType = GetFixedArray(embeddedType, fixedInfo.Size),
+						ElementType = embeddedType,
+						Size = fixedInfo.Size
+					};
+				}
+
 				if (isField || reference is not ArrayType { IsVector: true } array) break;
 				if (native is not (NativeType.None or NativeType.Array)) break;
 
@@ -585,6 +608,23 @@ internal sealed partial class InteropStubGenerator
 	}
 
 	/// <summary>
+	/// The struct that holds an array embedded in a structure: one field for each element, which is the
+	/// layout of an array in C and needs no knowledge of the size or the alignment of an element.
+	/// </summary>
+	private TypeDefinition GetFixedArray(TypeReference elementType, int size)
+	{
+		var element = types.ResolveType(elementType, GenericContext.Empty);
+		if (!fixedArrays.TryGetValue((element, size), out var buffer))
+		{
+			buffer = new TypeDefinition(InteropNamespace, "FixedArray_" + size + "_" + element.FullName,
+				TypeAttributes.Sealed | TypeAttributes.BeforeFieldInit | TypeAttributes.SequentialLayout, valueTypeDefinition);
+			for (int i = 0; i != size; ++i) buffer.Fields.Add(new FieldDefinition("e" + i, FieldAttributes.Public, elementType));
+			fixedArrays.Add((element, size), buffer);
+		}
+		return buffer;
+	}
+
+	/// <summary>
 	/// Copies a structure to its native form field by field. <paramref name="loadManaged"/> pushes the address of
 	/// the managed structure (or the reference to the object of a class), <paramref name="loadNative"/> the address
 	/// of the native structure.
@@ -628,6 +668,16 @@ internal sealed partial class InteropStubGenerator
 					il.Emit(OpCodes.Ldflda, field.Native);
 					il.Emit(OpCodes.Ldc_I4, marshalling.Size);
 					il.Emit(OpCodes.Call, Helper(marshalling.Utf16 ? "StringToFixedUtf16" : "StringToFixedUtf8"));
+					break;
+
+				case MarshalKind.FixedArray:
+					loadManaged();
+					il.Emit(OpCodes.Ldfld, field.Managed);
+					loadNative();
+					il.Emit(OpCodes.Ldflda, field.Native);
+					il.Emit(OpCodes.Ldc_I4, marshalling.Size);
+					il.Emit(OpCodes.Sizeof, marshalling.ElementType!);
+					il.Emit(OpCodes.Call, Helper("ArrayToFixed"));
 					break;
 
 				case MarshalKind.Struct:
@@ -681,6 +731,21 @@ internal sealed partial class InteropStubGenerator
 					il.Emit(OpCodes.Ldc_I4, marshalling.Size);
 					il.Emit(OpCodes.Call, Helper(marshalling.Utf16 ? "FixedUtf16ToString" : "FixedUtf8ToString"));
 					il.Emit(OpCodes.Stfld, field.Managed);
+					break;
+
+				case MarshalKind.FixedArray:
+					// like .NET: always a new array of the size of the layout
+					loadManaged();
+					il.Emit(OpCodes.Ldc_I4, marshalling.Size);
+					il.Emit(OpCodes.Newarr, marshalling.ElementType!);
+					il.Emit(OpCodes.Stfld, field.Managed);
+					loadManaged();
+					il.Emit(OpCodes.Ldfld, field.Managed);
+					loadNative();
+					il.Emit(OpCodes.Ldflda, field.Native);
+					il.Emit(OpCodes.Ldc_I4, marshalling.Size);
+					il.Emit(OpCodes.Sizeof, marshalling.ElementType!);
+					il.Emit(OpCodes.Call, Helper("FixedToArray"));
 					break;
 
 				case MarshalKind.Struct:
