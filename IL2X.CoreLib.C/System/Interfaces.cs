@@ -28,4 +28,19 @@ namespace System
 	{
 		object Clone();
 	}
+
+	/// <summary>A source of values that tells the observers that subscribed to it about each one.</summary>
+	public interface IObservable<out T>
+	{
+		/// <summary>Adds an observer; disposing the result removes it again.</summary>
+		IDisposable Subscribe(IObserver<T> observer);
+	}
+
+	/// <summary>What an <see cref="IObservable{T}"/> calls: for each value, and once when it ends, with or without an error.</summary>
+	public interface IObserver<in T>
+	{
+		void OnCompleted();
+		void OnError(Exception error);
+		void OnNext(T value);
+	}
 }

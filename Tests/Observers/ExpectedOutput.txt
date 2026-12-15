@@ -1,0 +1,29 @@
+first: 1
+second: 1
+second: 2
+1
+second: 40
+second: completed
+sum: 40
+0
+text: before
+text: error broken
+object: variance
+widened: variance
+True
+False
+object: four
+widened: four
+length: 4
+object: completed
+widened: completed
+length: completed
+cannot run with a
+run 1 with b
+cannot run with null
+cannot run with c
+1
+3
+during: 3
+applied 8
+8
