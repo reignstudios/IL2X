@@ -125,6 +125,10 @@ namespace IL2X.Runtime
 		[NativeExtern(NativeTarget.C, "il2x_thread_get_object", Header = "il2x_runtime.h")]
 		internal static extern object? ThreadGetObject();
 
+		/// <summary>The running thread is the one the program started on, not one native code started.</summary>
+		[NativeExtern(NativeTarget.C, "il2x_thread_is_main", Header = "il2x_runtime.h")]
+		internal static extern bool ThreadIsMain();
+
 		[NativeExtern(NativeTarget.C, "il2x_thread_set_object", Header = "il2x_runtime.h")]
 		internal static extern void ThreadSetObject(object? thread);
 

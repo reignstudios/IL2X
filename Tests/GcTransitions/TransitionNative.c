@@ -90,6 +90,12 @@ TRANSITION_API int transition_wait_and_call(transition_callback callback, int co
 	return total;
 }
 
+/* whether transition_call_on_thread starts threads, or calls back on the thread it is called on */
+TRANSITION_API int transition_threads(void)
+{
+	return transition_has_threads() ? 1 : 0;
+}
+
 TRANSITION_API int transition_add(int left, int right)
 {
 	return left + right;

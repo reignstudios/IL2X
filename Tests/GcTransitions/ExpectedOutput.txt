@@ -6,4 +6,5 @@ callback: 5570, the caller kept 2001000
 nested callback: 5840, the caller kept 2001000
 callbacks after a wait: 55210, 5 of 5 collections freed what was dropped
 callbacks on threads of native code: 208160 in 40 calls, the caller kept 2001000
+threads of native code: 40 calls gave 60, 0 saw their thread change, 0 were not what such a thread is, the main thread is itself: True
 [SuppressGCTransition]: 499500

@@ -61,6 +61,10 @@ namespace System.Threading
 		// Keeps the object of the main thread alive: the native runtime remembers it where the garbage collector does not look.
 		private static Thread? s_mainThread;
 
+		// The same for the threads native code started, once they asked for their object: a list through _nextForeign.
+		private static Thread? s_foreignThreads;
+		private Thread? _nextForeign;
+
 		private ThreadStart? _start;
 		private ParameterizedThreadStart? _parameterizedStart;
 		private object? _parameter;
@@ -112,11 +116,15 @@ namespace System.Threading
 			_id = Interlocked.Increment(ref s_lastId) + MainThreadId;
 		}
 
-		/// <summary>The object of the main thread, which was not started through this class.</summary>
-		private Thread()
+		/// <summary>
+		/// The object of a thread that was not started through this class: the main thread, or a thread native
+		/// code started. Such a thread is a background thread, like in .NET: the program does not wait for it.
+		/// </summary>
+		private Thread(bool main)
 		{
-			_id = MainThreadId;
+			_id = main ? MainThreadId : Interlocked.Increment(ref s_lastId) + MainThreadId;
 			_started = true;
+			_background = !main;
 		}
 
 		public static Thread CurrentThread
@@ -124,15 +132,31 @@ namespace System.Threading
 			get
 			{
 				object? current = RuntimeNative.ThreadGetObject();
-				return current != null ? (Thread)current : CreateMainThread();
+				return current != null ? (Thread)current : CreateCurrentThread();
 			}
 		}
 
-		private static Thread CreateMainThread()
+		private static Thread CreateCurrentThread()
 		{
-			// only the main thread gets here: every other thread has its object from the moment it starts
-			var thread = new Thread();
-			s_mainThread = thread;
+			// Only two kinds of threads get here, every other thread has its object from the moment it starts:
+			// the main thread, and a thread native code started that runs managed code (a callback).
+			Thread thread;
+			if (RuntimeNative.ThreadIsMain())
+			{
+				thread = new Thread(true);
+				s_mainThread = thread;
+			}
+			else
+			{
+				thread = new Thread(false);
+				Thread? first;
+				do
+				{
+					first = Volatile.Read(ref s_foreignThreads);
+					thread._nextForeign = first;
+				}
+				while (Interlocked.CompareExchange(ref s_foreignThreads, thread, first) != first);
+			}
 			RuntimeNative.ThreadSetObject(thread);
 			return thread;
 		}

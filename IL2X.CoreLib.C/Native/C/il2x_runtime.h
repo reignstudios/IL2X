@@ -287,6 +287,12 @@ il2x_bool il2x_static_init_done(il2x_bool* flag);
 
 /* The System.Threading.Thread object of the running thread; 0 until the core library has created it. */
 il2x_object* il2x_thread_get_object(void);
+/* The running thread is the one that called il2x_runtime_init. Always true in a program without threads. */
+#if defined(IL2X_THREADS)
+il2x_bool il2x_thread_is_main(void);
+#else
+#define il2x_thread_is_main() ((il2x_bool)1)
+#endif
 void il2x_thread_set_object(il2x_object* thread);
 
 /*

@@ -63,6 +63,9 @@ internal static unsafe class Program
 	private static extern int transition_call_on_thread(Callback callback, int count);
 
 	[DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+	private static extern int transition_threads();
+
+	[DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
 	[SuppressGCTransition]
 	private static extern int transition_add(int left, int right);
 
@@ -202,6 +205,54 @@ internal static unsafe class Program
 		GC.KeepAlive(nested);
 	}
 
+	// ---- what a thread of native code is to the program ----
+
+	[ThreadStatic] private static int t_id;
+	[ThreadStatic] private static int t_calls;
+	private static readonly ThreadLocal<int> s_localCalls = new ThreadLocal<int>();
+	private static int s_mainId;
+	private static bool s_nativeThreads;
+	private static int s_seen;
+	private static int s_changed;
+	private static int s_unexpected;
+
+	/// <summary>What native code calls on its threads: the thread has an object, a number and values of its own, which stay what they are.</summary>
+	private static int Seen(int value)
+	{
+		Interlocked.Increment(ref s_seen);
+		int id = Thread.CurrentThread.ManagedThreadId;
+		if (t_calls == 0) t_id = id;
+		t_calls++;
+		s_localCalls.Value++;
+
+		// nothing here holds on to the Thread object over the collection
+		for (int i = 0; i < 20; i++) MakeList(50);
+		GC.Collect();
+
+		Thread current = Thread.CurrentThread;
+		if (current.ManagedThreadId != t_id || Environment.CurrentManagedThreadId != t_id || s_localCalls.Value != t_calls) Interlocked.Increment(ref s_changed);
+
+		// a thread native code started is not the main thread, is a background thread, and starts without values
+		bool main = id == s_mainId;
+		bool expected = s_nativeThreads ? !main && current.IsBackground && current.IsAlive && t_calls == value + 1 : main;
+		if (!expected) Interlocked.Increment(ref s_unexpected);
+		return value;
+	}
+
+	private static void NativeThreads()
+	{
+		s_mainId = Environment.CurrentManagedThreadId;
+		s_nativeThreads = transition_threads() != 0;
+		Thread mainThread = Thread.CurrentThread;
+		var seen = new Callback(Seen);
+		int sum = 0;
+		for (int i = 0; i < 10; i++) sum += transition_call_on_thread(seen, 4);
+		GC.Collect();
+		Console.WriteLine("threads of native code: " + s_seen + " calls gave " + sum + ", " + s_changed + " saw their thread change, " + s_unexpected
+			+ " were not what such a thread is, the main thread is itself: " + (ReferenceEquals(mainThread, Thread.CurrentThread) && Thread.CurrentThread.ManagedThreadId == s_mainId));
+		GC.KeepAlive(seen);
+	}
+
 	private static void Main()
 	{
 		CollectWhileInside("P/Invoke", () => transition_wait());
@@ -213,6 +264,7 @@ internal static unsafe class Program
 		CollectWhileInside("delegate", () => function());
 
 		Callbacks();
+		NativeThreads();
 
 		// [SuppressGCTransition]: an ordinary call as far as the program can tell
 		int added = 0;
