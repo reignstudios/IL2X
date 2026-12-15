@@ -5,8 +5,6 @@ namespace System.Threading
 {
 	/// <summary>
 	/// Tells an operation that it should stop; handed out by a <see cref="CancellationTokenSource"/>.
-	///
-	/// Deviation from .NET: there is no WaitHandle property.
 	/// </summary>
 	public readonly struct CancellationToken : IEquatable<CancellationToken>
 	{
@@ -32,6 +30,9 @@ namespace System.Threading
 		public bool CanBeCanceled => _source != null;
 
 		internal CancellationTokenSource? Source => _source;
+
+		/// <summary>An event that is set when the token is cancelled, for waiting for the token and other handles at once.</summary>
+		public WaitHandle WaitHandle => (_source ?? CancellationTokenSource.Never).WaitHandle;
 
 		/// <summary>Throws an <see cref="OperationCanceledException"/> that carries this token when it is cancelled.</summary>
 		public void ThrowIfCancellationRequested()
@@ -141,6 +142,41 @@ namespace System.Threading
 		// what cancels the source after a time, once CancelAfter was called
 		private TimeLimit? _timeLimit;
 
+		// the event of the WaitHandle property, once it was asked for
+		private ManualResetEvent? _waitHandle;
+
+		// the source of the tokens that are never cancelled, for their WaitHandle; made when one is asked for
+		private static CancellationTokenSource? s_never;
+
+		internal static CancellationTokenSource Never
+		{
+			get
+			{
+				CancellationTokenSource? never = Volatile.Read(ref s_never);
+				if (never != null) return never;
+				never = new CancellationTokenSource();
+				return Interlocked.CompareExchange(ref s_never, never, null) ?? never;
+			}
+		}
+
+		/// <summary>The event that is set when the source is cancelled; made when it is first asked for.</summary>
+		internal WaitHandle WaitHandle
+		{
+			get
+			{
+				ManualResetEvent? handle = Volatile.Read(ref _waitHandle);
+				if (handle == null)
+				{
+					handle = new ManualResetEvent(false);
+					handle = Interlocked.CompareExchange(ref _waitHandle, handle, null) ?? handle;
+				}
+
+				// Cancel sets the flag before it looks for the event: one of the two sees the other
+				if (IsCancellationRequested) handle.Set();
+				return handle;
+			}
+		}
+
 		public CancellationTokenSource()
 		{
 		}
@@ -182,6 +218,7 @@ namespace System.Threading
 		{
 			if (Interlocked.Exchange(ref _canceled, 1) != 0) return;
 			SyncNative.CountSet(ref _signal, 1);
+			Volatile.Read(ref _waitHandle)?.Set();
 
 			List<Exception>? exceptions = null;
 			while (true)

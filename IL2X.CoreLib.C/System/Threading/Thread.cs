@@ -40,8 +40,10 @@ namespace System.Threading
 	/// one with threads: a program that locks but never starts a thread does not pay for thread safety.
 	///
 	/// Deviations from .NET:
-	/// - Threads cannot be interrupted or aborted, and there are no apartment states, cultures or execution
-	///   contexts.
+	/// - Threads cannot be interrupted or aborted. All threads share one culture, and the execution context
+	///   carries nothing (see <see cref="ExecutionContext"/>).
+	/// - The apartment state is what the program declared; the runtime does not initialize COM (see
+	///   <see cref="GetApartmentState"/>).
 	/// - <see cref="Priority"/> is remembered and has no effect: all threads run with the priority the
 	///   operating system gives them.
 	/// - An exception that is not handled on a thread ends the program, like in .NET, but without running
@@ -71,12 +73,15 @@ namespace System.Threading
 		private readonly int _id;
 		private readonly int _maxStackSize;
 		private ThreadPriority _priority = ThreadPriority.Normal;
+		private ApartmentState _apartmentState = ApartmentState.Unknown;
 		private bool _threadPoolThread;
 
 		// What a thread has of its own for async code; only read and written by the thread itself.
 		// How many completions of awaited tasks are running inside each other on this thread (see AwaitContinuation).
 		internal int ContinuationDepth;
 		internal SynchronizationContext? SynchronizationContext;
+		// ExecutionContext.SuppressFlow was called and not undone
+		internal bool FlowSuppressed;
 
 		// Read and written by the native runtime under its lock (il2x_thread.c).
 		private bool _started;
@@ -296,6 +301,127 @@ namespace System.Threading
 		/// <summary>Makes the processor finish pending reads and writes of memory in program order.</summary>
 		public static void MemoryBarrier() => Interlocked.MemoryBarrier();
 
+		// ---- COM apartments ----
+
+		/// <summary>
+		/// The apartment the thread was declared for: what <see cref="SetApartmentState"/> was given, and for
+		/// the main thread what [STAThread] or [MTAThread] on Main says. Unknown before a thread starts
+		/// without one, and MTA once it runs, like in .NET on Windows.
+		/// Deviation from .NET: the runtime does not initialize COM for a thread; a program that uses COM
+		/// calls CoInitializeEx or OleInitialize itself and declares the apartment it initializes.
+		/// </summary>
+		public ApartmentState GetApartmentState()
+		{
+			if (_apartmentState != ApartmentState.Unknown) return _apartmentState;
+			if (_id == MainThreadId)
+			{
+				_apartmentState = Startup.MainApartmentState;
+				return _apartmentState;
+			}
+			return IsAlive ? ApartmentState.MTA : ApartmentState.Unknown;
+		}
+
+		/// <summary>Declares the apartment of the thread. Throws when the thread has a different one already.</summary>
+		public void SetApartmentState(ApartmentState state)
+		{
+			if (!TrySetApartmentState(state)) throw new InvalidOperationException("Failed to set the specified COM apartment state.");
+		}
+
+		/// <summary>Declares the apartment of a thread that has none yet. Returns whether the thread has the apartment now.</summary>
+		public bool TrySetApartmentState(ApartmentState state)
+		{
+			if (state < ApartmentState.STA || state > ApartmentState.Unknown) throw new ArgumentOutOfRangeException("state");
+
+			ApartmentState current = _apartmentState;
+			if (current == ApartmentState.Unknown && _id == MainThreadId) current = GetApartmentState();
+			if (current == ApartmentState.Unknown)
+			{
+				// a thread that runs without a declared apartment is in the multithreaded one, and stays there
+				if (_id != MainThreadId && Volatile.Read(ref _started) && Thread.CurrentThread != this)
+					throw new ThreadStateException("Thread is running or terminated; it cannot change its apartment.");
+				_apartmentState = state;
+				return true;
+			}
+			return current == state;
+		}
+
+		// ---- cultures ----
+
+		/// <summary>The same as <see cref="Globalization.CultureInfo.CurrentCulture"/>: all threads share one culture.</summary>
+		public Globalization.CultureInfo CurrentCulture
+		{
+			get => Globalization.CultureInfo.CurrentCulture;
+			set => Globalization.CultureInfo.CurrentCulture = value;
+		}
+
+		/// <summary>The same as <see cref="Globalization.CultureInfo.CurrentUICulture"/>: all threads share one culture.</summary>
+		public Globalization.CultureInfo CurrentUICulture
+		{
+			get => Globalization.CultureInfo.CurrentUICulture;
+			set => Globalization.CultureInfo.CurrentUICulture = value;
+		}
+
+		// ---- data slots ----
+
+		// The values of the slots of this thread, by the number of the slot; only read and written by the thread itself.
+		private object?[]? _slotValues;
+
+		/// <summary>A place where every thread keeps a value of its own.</summary>
+		public static LocalDataStoreSlot AllocateDataSlot() => new LocalDataStoreSlot();
+
+		/// <summary>The slot of the name; made when there is none.</summary>
+		public static LocalDataStoreSlot AllocateNamedDataSlot(string name)
+		{
+			lock (LocalDataStoreSlot.Named)
+			{
+				if (LocalDataStoreSlot.Named.ContainsKey(name)) throw new ArgumentException("Item has already been added.", "name");
+				var slot = new LocalDataStoreSlot();
+				LocalDataStoreSlot.Named.Add(name, slot);
+				return slot;
+			}
+		}
+
+		public static LocalDataStoreSlot GetNamedDataSlot(string name)
+		{
+			lock (LocalDataStoreSlot.Named)
+			{
+				if (!LocalDataStoreSlot.Named.TryGetValue(name, out LocalDataStoreSlot? slot))
+				{
+					slot = new LocalDataStoreSlot();
+					LocalDataStoreSlot.Named.Add(name, slot);
+				}
+				return slot;
+			}
+		}
+
+		public static void FreeNamedDataSlot(string name)
+		{
+			lock (LocalDataStoreSlot.Named) LocalDataStoreSlot.Named.Remove(name);
+		}
+
+		/// <summary>What the calling thread stored in the slot; null when it stored nothing.</summary>
+		public static object? GetData(LocalDataStoreSlot slot)
+		{
+			if (slot == null) throw new ArgumentNullException("slot");
+			object?[]? values = CurrentThread._slotValues;
+			return values != null && slot.Index < values.Length ? values[slot.Index] : null;
+		}
+
+		public static void SetData(LocalDataStoreSlot slot, object? data)
+		{
+			if (slot == null) throw new ArgumentNullException("slot");
+			Thread thread = CurrentThread;
+			object?[]? values = thread._slotValues;
+			if (values == null || slot.Index >= values.Length)
+			{
+				if (data == null) return;
+				var larger = new object?[Math.Max(slot.Index + 1, values != null ? values.Length * 2 : 4)];
+				if (values != null) Array.Copy(values, larger, values.Length);
+				thread._slotValues = values = larger;
+			}
+			values[slot.Index] = data;
+		}
+
 		// ---- the volatile accesses of the .NET Framework, for code that predates the Volatile class ----
 
 		public static byte VolatileRead(ref byte address) => Volatile.Read(ref address);
@@ -325,6 +451,14 @@ namespace System.Threading
 		public static void VolatileWrite(ref float address, float value) => Volatile.Write(ref address, value);
 		public static void VolatileWrite(ref double address, double value) => Volatile.Write(ref address, value);
 		public static void VolatileWrite(ref object? address, object? value) => Volatile.WriteObject(ref address, value);
+	}
+
+	/// <summary>The COM apartment of a thread, see <see cref="Thread.GetApartmentState"/>.</summary>
+	public enum ApartmentState
+	{
+		STA = 0,
+		MTA = 1,
+		Unknown = 2
 	}
 
 	/// <summary>The priorities of .NET. They are accepted and have no effect, see <see cref="Thread.Priority"/>.</summary>

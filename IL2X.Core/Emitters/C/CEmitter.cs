@@ -984,6 +984,13 @@ public sealed partial class CEmitter : IEmitter
 			code.Append('\t').Append(names.StaticField(argumentsField)).Append(" = (void**)argv;\n");
 			code.Append('\t').Append(names.StaticField(argumentsUtf16Field)).Append(" = IL2X_MAIN_UTF16;\n");
 		}
+
+		// Thread.GetApartmentState of the main thread reads what Main declares
+		if (startupType.FindField("s_mainSingleThreaded") is { IsUsed: true } singleThreadedField
+			&& entryPoint.Definition.CustomAttributes.Any(attribute => attribute.AttributeType.FullName == "System.STAThreadAttribute"))
+		{
+			code.Append('\t').Append(names.StaticField(singleThreadedField)).Append(" = 1;\n");
+		}
 		code.Append("#if defined(IL2X_GC_ENTRY_FRAME_CHECK)\n\t{\n\t\tvolatile char il2x_entry_local = 0;\n\t\til2x_gc_stress_check_entry_frame(&il2x_entry_local);\n\t}\n#endif\n");
 		if (reportsMessage) code.Append("\til2x_exception_message = il2x_main_exception_message;\n");
 		foreach (var (field, dataName) in dataFields)

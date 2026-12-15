@@ -9,10 +9,10 @@ namespace System.Threading
 	/// <see cref="Post"/> hands the work to that loop.
 	///
 	/// Deviations from .NET:
-	/// - There is no ExecutionContext: the context is a property of the thread and nothing else. It does not
-	///   flow to the thread pool, and an async method that changes it before its first await leaves the
-	///   change behind for its caller (.NET undoes it).
-	/// - No wait notification (SetWaitNotificationRequired, Wait).
+	/// - The ExecutionContext carries nothing: the context is a property of the thread and nothing else. It
+	///   does not flow to the thread pool, and an async method that changes it before its first await leaves
+	///   the change behind for its caller (.NET undoes it).
+	/// - Wait notification can be asked for and never happens, see <see cref="SetWaitNotificationRequired"/>.
 	/// </summary>
 	public class SynchronizationContext
 	{
@@ -51,6 +51,38 @@ namespace System.Threading
 		}
 
 		public virtual SynchronizationContext CreateCopy() => new SynchronizationContext();
+
+		// ---- wait notification ----
+
+		private bool _waitNotificationRequired;
+
+		/// <summary>
+		/// Asks for <see cref="Wait"/> to be called when a thread with this context blocks.
+		/// Deviation from .NET: the request is remembered and nothing else. Blocking calls (locks, wait
+		/// handles, Task.Wait) wait in the native runtime and never call <see cref="Wait"/>, so a context
+		/// cannot keep a message loop running, or keep one from running, while its thread is blocked.
+		/// </summary>
+		protected void SetWaitNotificationRequired()
+		{
+			_waitNotificationRequired = true;
+		}
+
+		public bool IsWaitNotificationRequired() => _waitNotificationRequired;
+
+		/// <summary>Waits for the handles: for one of them, or for all with waitAll. Never called by the runtime, see above.</summary>
+		[CLSCompliant(false)]
+		public virtual int Wait(IntPtr[] waitHandles, bool waitAll, int millisecondsTimeout)
+		{
+			return WaitHelper(waitHandles, waitAll, millisecondsTimeout);
+		}
+
+		/// <summary>Not supported: wait handles are objects of the native runtime and have no handle of the operating system.</summary>
+		[CLSCompliant(false)]
+		protected static int WaitHelper(IntPtr[] waitHandles, bool waitAll, int millisecondsTimeout)
+		{
+			if (waitHandles == null) throw new ArgumentNullException("waitHandles");
+			throw new PlatformNotSupportedException("Wait handles have no handle of the operating system.");
+		}
 
 		private sealed class PostItem : IThreadPoolWorkItem
 		{

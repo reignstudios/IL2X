@@ -177,4 +177,16 @@ namespace System
 		public CLSCompliantAttribute(bool isCompliant) { IsCompliant = isCompliant; }
 		public bool IsCompliant { get; }
 	}
+
+	/// <summary>On Main: the main thread is declared for the single threaded apartment of COM, see Thread.GetApartmentState.</summary>
+	[AttributeUsage(AttributeTargets.Method)]
+	public sealed class STAThreadAttribute : Attribute
+	{
+	}
+
+	/// <summary>On Main: the main thread is declared for the multithreaded apartment of COM, which it is without the attribute as well.</summary>
+	[AttributeUsage(AttributeTargets.Method)]
+	public sealed class MTAThreadAttribute : Attribute
+	{
+	}
 }

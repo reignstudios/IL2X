@@ -1,0 +1,47 @@
+-- apartments
+main: STA
+main again STA: True
+main to MTA: False
+new: Unknown
+declared: STA
+to MTA: False
+InvalidOperationException
+inside declared: STA
+inside plain: MTA
+inside MTA: MTA
+-- data slots
+empty: True
+thread: nothing, thread first, nothing
+main: main first, 2
+cleared: True
+named: named, same slot: True
+freed: True
+-- cultures
+culture: '', same: True
+ui culture: '', same: True
+-- execution contexts
+captured: True, suppressed: False
+run: state
+InvalidOperationException
+suppressed: True, captured: False
+suppressed: False, captured: True
+suppressed: False
+-- lazy initializers
+text 1, 102, locked 3, made 3
+text 1, 102, locked 3, made 3
+text 1, 102, locked 3, made 3
+flag: True, locks: True True
+InvalidOperationException
+-- wait handles of tokens
+same handle: True
+before: False
+waited: True
+after: True
+asked after cancel: True
+cancelled token: True
+none: False
+any: 1
+-- wait notification
+plain: False
+not asked: False
+asked: True

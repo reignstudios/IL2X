@@ -17,6 +17,13 @@ namespace IL2X.Runtime
 		private static void** s_arguments;
 		private static bool s_argumentsUtf16;
 
+		// Whether Main carries [STAThread], for Thread.GetApartmentState; set like the fields above.
+		private static bool s_mainSingleThreaded;
+
+		/// <summary>The apartment Main declares for the main thread: [STAThread], or the multithreaded one.</summary>
+		internal static System.Threading.ApartmentState MainApartmentState =>
+			s_mainSingleThreaded ? System.Threading.ApartmentState.STA : System.Threading.ApartmentState.MTA;
+
 		/// <summary>
 		/// Converts the native argument vector into the <c>string[]</c> passed to Main.
 		/// The first native argument (the program name) is skipped, matching .NET.
