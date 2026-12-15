@@ -1,0 +1,2 @@
+calls after which the dropped objects were gone: 8 of 8
+worker ran: True
