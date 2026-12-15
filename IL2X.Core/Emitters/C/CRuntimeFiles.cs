@@ -21,6 +21,9 @@ internal static class CRuntimeFiles
 	/// <summary>Preprocessor definition that selects the thread safe variant of the runtime and of the generated code.</summary>
 	public const string ThreadsDefine = "IL2X_THREADS";
 
+	/// <summary>A program that has thread static fields is built with this: the runtime then has the block of fields every thread gets.</summary>
+	public const string ThreadStaticsDefine = "IL2X_THREAD_STATICS";
+
 	/// <summary>
 	/// Asm.js (fastcomp) only: logical threads via IL2X-owned resumable frames (no pthreads).
 	/// Added by the hosted toolchain when the program can reach <see cref="ThreadStartNativeName"/> on <c>asmjs</c>;

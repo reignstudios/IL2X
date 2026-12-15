@@ -977,6 +977,13 @@ public sealed partial class CEmitter : IEmitter
 		if (returnsValue) code.Append("\til2x_i32 result;\n");
 		code.Append("\til2x_runtime_init();\n");
 
+		// where each thread static field lies in the block of a thread: fixed before any code of the program runs
+		foreach (var type in program.UsedTypes)
+		{
+			if (!HasThreadStatics(type)) continue;
+			code.Append('\t').Append(names.ThreadStaticsFunction(type)).Append("();\n");
+		}
+
 		// Environment.GetCommandLineArgs reads the arguments later: kept in a program that calls it
 		var startupType = state.Types.GetCoreType("IL2X.Runtime", "Startup");
 		if (startupType.FindField("s_arguments") is { IsUsed: true } argumentsField
@@ -1010,7 +1017,8 @@ public sealed partial class CEmitter : IEmitter
 			if (type.Definition == null) continue;
 			foreach (var field in type.StaticFields)
 			{
-				if (!field.IsUsed || !field.FieldType.ContainsReferences) continue;
+				// the block of a thread, which holds its thread static fields, is known to the collector as a whole
+				if (!field.IsUsed || !field.FieldType.ContainsReferences || field.IsThreadStatic) continue;
 				string variable = names.StaticField(field);
 				// the size of a struct is part of the range, so its definition has to be known here
 				if (field.FieldType.Kind == ResolvedTypeKind.Struct) names.Uses?.Add(field.FieldType);
@@ -1113,6 +1121,12 @@ public sealed partial class CEmitter : IEmitter
 		names.Uses = null;
 		unit.Code = code.ToString();
 		return unit;
+	}
+
+	/// <summary>The program uses a thread static field of the type.</summary>
+	private static bool HasThreadStatics(ResolvedType type)
+	{
+		return type.Definition != null && type.StaticFields.Any(field => field.IsUsed && field.IsThreadStatic);
 	}
 
 	// ---- includes ----
@@ -1406,6 +1420,8 @@ public sealed partial class CEmitter : IEmitter
 			request.Threads = true;
 			if (!request.Defines.Contains(CRuntimeFiles.ThreadsDefine)) request.Defines.Add(CRuntimeFiles.ThreadsDefine);
 		}
+		if (state.Program.UsedTypes.Any(HasThreadStatics)) request.Defines.Add(CRuntimeFiles.ThreadStaticsDefine);
+
 		// Asm.js: any threaded build uses emulation (no -pthread). Primary gate is reachable Thread.Start;
 		// ThreadHeader from emit is the err-towards-on safety net (same as threads above).
 		if (threads && target.Compilers.Contains(CCompiler.AsmJs))

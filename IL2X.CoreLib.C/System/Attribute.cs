@@ -178,6 +178,17 @@ namespace System
 		public bool IsCompliant { get; }
 	}
 
+	/// <summary>
+	/// On a static field: every thread has its own value of the field. A thread that has not written the
+	/// field reads zero or null, whatever the initializer of the field says, because the initializer runs
+	/// once, in the static constructor. The compiler gives the field a place in a block of memory each
+	/// thread has (il2x_runtime.h, thread static fields).
+	/// </summary>
+	[AttributeUsage(AttributeTargets.Field, Inherited = false)]
+	public class ThreadStaticAttribute : Attribute
+	{
+	}
+
 	/// <summary>On Main: the main thread is declared for the single threaded apartment of COM, see Thread.GetApartmentState.</summary>
 	[AttributeUsage(AttributeTargets.Method)]
 	public sealed class STAThreadAttribute : Attribute

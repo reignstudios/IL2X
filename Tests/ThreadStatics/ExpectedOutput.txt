@@ -1,0 +1,35 @@
+-- values
+main: count 1, name name 1, pair (pair 1, 2, 3), wide 10000000000, real 1.5, small 1, money 1.25, id 00000001-0002-0003-0405-060708090a0b, list 1+2, shared 1
+thread before it writes: count 0, name null, pair (null, 0, null), wide 0, real 0, small 0, money 0, id 00000000-0000-0000-0000-000000000000, list null, shared 1
+thread: count 7, name name 7, pair (pair 7, 14, 21), wide 70000000000, real 7.5, small 7, money 7.25, id 00000007-0002-0003-0405-060708090a0b, list 7+8, shared 8
+main after the thread: count 1, name name 1, pair (pair 1, 2, 3), wide 10000000000, real 1.5, small 1, money 1.25, id 00000001-0002-0003-0405-060708090a0b, list 1+2, shared 8
+thread by reference: 1, 1
+main by reference: 13, pair number 7
+-- together
+counts: 200000, 200000, 200000, 200000, 200000, 200000
+sums: 19900, 20100, 20300, 20500, 20700, 20900
+kept: True, True, True, True, True, True
+main: count 13, name name 1
+-- initializers
+main: 42, set by the static constructor
+thread: 0, null
+static constructor ran 1 time(s)
+-- generic classes
+thread before: 0/0, null/0, null
+thread: 50/1, fifty/1
+main: 5/1, six/2, ab
+main: holder of thread 0, same again True, depth 1 2
+thread: holder of thread 5, depth 1
+main: depth 1
+-- reflection
+main: 77
+thread: 0
+thread after it set: 88
+main: 77
+-- lifetime
+alive while the thread waits: 50 of 50
+gone after the thread ended: True
+alive on the main thread: 50 of 50, 51
+-- thread pool
+pool: 40 items, 0 saw the value of another thread
+main at the end: number 0, name name 1, wide 10000000000

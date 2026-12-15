@@ -154,6 +154,22 @@ internal sealed class CNames
 	public string ToNativeVector(ResolvedType type) => Type(type) + "__to_simd";
 	public string FromNativeVector(ResolvedType type) => Type(type) + "__from_simd";
 
+	/// <summary>Global variable holding where a thread static field lies in the block of a thread (il2x_thread_static).</summary>
+	public string ThreadStaticOffset(ResolvedField field) => StaticField(field) + "__offset";
+
+	/// <summary>Function that reserves the room of the thread static fields of a type when the program starts.</summary>
+	public string ThreadStaticsFunction(ResolvedType type) => Type(type) + "__thread_statics";
+
+	/// <summary>
+	/// What generated code reads and writes a static field through: the global variable, or for a thread
+	/// static field the place in the block of the running thread.
+	/// </summary>
+	public string StaticFieldAccess(ResolvedField field)
+	{
+		if (!field.IsThreadStatic) return StaticField(field);
+		return "(*(" + CType(field.FieldType) + "*)il2x_thread_static(" + ThreadStaticOffset(field) + "))";
+	}
+
 	public string StaticInitFlag(ResolvedType type) => Type(type) + "__cctor_ran";
 	public string StaticInitFunction(ResolvedType type) => Type(type) + "__cctor_run";
 

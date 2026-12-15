@@ -63,10 +63,13 @@ internal sealed class CTypeEmitter
 			declarations.Append("IL2X_SIMD_VECTOR_").Append(vectorKind).Append('(').Append(name).Append(")\n");
 		}
 
+		var threadStaticFields = staticFields.Where(field => field.IsThreadStatic).ToList();
 		foreach (var field in staticFields)
 		{
-			declarations.Append("extern ").Append(names.CType(field.FieldType)).Append(' ').Append(names.StaticField(field)).Append(";\n");
+			if (field.IsThreadStatic) declarations.Append("extern size_t ").Append(names.ThreadStaticOffset(field)).Append(";\n");
+			else declarations.Append("extern ").Append(names.CType(field.FieldType)).Append(' ').Append(names.StaticField(field)).Append(";\n");
 		}
+		if (threadStaticFields.Count != 0) declarations.Append("void ").Append(names.ThreadStaticsFunction(type)).Append("(void);\n");
 		if (staticConstructor != null)
 		{
 			declarations.Append("extern il2x_bool ").Append(names.StaticInitFlag(type)).Append(";\n");
@@ -146,6 +149,13 @@ internal sealed class CTypeEmitter
 				continue;
 			}
 
+			// a thread static field is a place in the block of each thread (il2x_runtime.h)
+			if (field.IsThreadStatic)
+			{
+				code.Append("size_t ").Append(names.ThreadStaticOffset(field)).Append(";\n");
+				continue;
+			}
+
 			code.Append(names.CType(field.FieldType)).Append(' ').Append(names.StaticField(field));
 
 			// constant data the C# compiler keeps in a field (array and stackalloc initializers, ReadOnlySpan<byte> literals)
@@ -157,6 +167,18 @@ internal sealed class CTypeEmitter
 				code.Append("}}}");
 			}
 			code.Append(";\n");
+		}
+		if (threadStaticFields.Count != 0)
+		{
+			// called once by the startup code, before anything else of the program runs
+			Separate(code);
+			code.Append("void ").Append(names.ThreadStaticsFunction(type)).Append("(void)\n{\n");
+			foreach (var field in threadStaticFields)
+			{
+				code.Append('\t').Append(names.ThreadStaticOffset(field)).Append(" = il2x_thread_static_add(sizeof(")
+					.Append(names.CType(field.FieldType)).Append("));\n");
+			}
+			code.Append("}\n");
 		}
 		if (staticConstructor != null)
 		{

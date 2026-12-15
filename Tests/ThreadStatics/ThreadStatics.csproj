@@ -1,0 +1,8 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- the test reads and writes a thread static field through reflection -->
+  <PropertyGroup>
+    <IL2XReflect>Fields</IL2XReflect>
+  </PropertyGroup>
+
+</Project>

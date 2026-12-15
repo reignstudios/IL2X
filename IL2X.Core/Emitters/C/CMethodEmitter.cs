@@ -748,14 +748,14 @@ internal sealed partial class CMethodEmitter
 				{
 					// Static slots are GC roots; publish under the same helper as locals so a collection
 					// cannot observe a half-done store relative to retained/newobj.
-					code.Append("\til2x_gc_publish((void**)&").Append(names.StaticField(store.Field))
+					code.Append("\til2x_gc_publish((void**)&").Append(names.StaticFieldAccess(store.Field))
 						.Append(", 0, (void*)").Append(Strip(As(store.Value, store.Field.FieldType))).Append(");\n");
 				}
 				else
 				{
-					Line(code, names.StaticField(store.Field) + " = " + Strip(As(store.Value, store.Field.FieldType)));
+					Line(code, names.StaticFieldAccess(store.Field) + " = " + Strip(As(store.Value, store.Field.FieldType)));
 					if (portableGcShadow && store.Field.FieldType.Kind == ResolvedTypeKind.Struct && store.Field.FieldType.ContainsReferences)
-						EmitGcDropStructLeafRetains(code, store.Field.FieldType, names.StaticField(store.Field));
+						EmitGcDropStructLeafRetains(code, store.Field.FieldType, names.StaticFieldAccess(store.Field));
 				}
 				break;
 
@@ -1489,10 +1489,10 @@ internal sealed partial class CMethodEmitter
 			}
 
 			case IRLoadStaticField load:
-				return names.StaticField(load.Field);
+				return names.StaticFieldAccess(load.Field);
 
 			case IRStaticFieldAddress address:
-				return "(&" + names.StaticField(address.Field) + ")";
+				return "(&" + names.StaticFieldAccess(address.Field) + ")";
 
 			case IRLoadElement load:
 				return ElementAccess(load.Array, load.Index, load.Type, load.NullCheck, load.BoundsCheck);
