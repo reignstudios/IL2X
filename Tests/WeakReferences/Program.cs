@@ -1,5 +1,6 @@
 using System;
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 
 // Weak references: a target stays as long as something else refers to it, and is gone after a collection
 // once nothing does. A collector may find a stale pointer to a dead object on the stack, so the tests that
@@ -244,6 +245,77 @@ internal static class Program
 		GC.KeepAlive(keep);
 	}
 
+	[MethodImpl(MethodImplOptions.NoInlining)]
+	private static GCHandle[] MakeHandles(Node[]? keep, int count, GCHandleType type)
+	{
+		var handles = new GCHandle[count];
+		for (int i = 0; i < count; i++)
+		{
+			var node = new Node(i);
+			if (keep != null) keep[i] = node;
+			handles[i] = GCHandle.Alloc(node, type);
+		}
+		return handles;
+	}
+
+	[MethodImpl(MethodImplOptions.NoInlining)]
+	private static int CountAlive(GCHandle[] handles)
+	{
+		int alive = 0;
+		for (int i = 0; i < handles.Length; i++)
+		{
+			if (handles[i].Target != null) alive++;
+		}
+		return alive;
+	}
+
+	[MethodImpl(MethodImplOptions.NoInlining)]
+	private static void Handles()
+	{
+		var keep = new Node[Count];
+		GCHandle[] kept = MakeHandles(keep, Count, GCHandleType.Weak);
+		GCHandle[] weak = MakeHandles(null, Count, GCHandleType.Weak);
+		GCHandle[] tracking = MakeHandles(null, Count, GCHandleType.WeakTrackResurrection);
+		GCHandle[] normal = MakeHandles(null, Count, GCHandleType.Normal);
+		Collect();
+
+		int same = 0;
+		for (int i = 0; i < Count; i++)
+		{
+			if (ReferenceEquals(kept[i].Target, keep[i])) same++;
+		}
+		Console.WriteLine("weak handles, referenced targets that stay: " + same + " of " + Count);
+		Console.WriteLine("weak handles, unreferenced targets that go: " + Most(Count - CountAlive(weak), Count));
+		Console.WriteLine("weak handles that track resurrection, unreferenced targets that go: " + Most(Count - CountAlive(tracking), Count));
+		Console.WriteLine("normal handles, targets that stay: " + CountAlive(normal) + " of " + Count);
+
+		// a weak handle takes a new target, and survives being passed around as an integer
+		for (int i = 0; i < Count; i++) weak[i].Target = keep[i];
+		Collect();
+		int restored = 0;
+		for (int i = 0; i < Count; i++)
+		{
+			GCHandle copy = GCHandle.FromIntPtr(GCHandle.ToIntPtr(weak[i]));
+			if (copy.IsAllocated && ReferenceEquals(copy.Target, keep[i])) restored++;
+		}
+		Console.WriteLine("weak handles, after a new target: " + restored + " of " + Count);
+
+		// the objects of normal handles go once the handles are freed
+		var behind = new WeakReference[Count];
+		for (int i = 0; i < Count; i++) behind[i] = new WeakReference(normal[i].Target);
+		for (int i = 0; i < Count; i++)
+		{
+			kept[i].Free();
+			weak[i].Free();
+			tracking[i].Free();
+			normal[i].Free();
+		}
+		Collect();
+		Console.WriteLine("normal handles, targets that go after Free: " + Most(Count - CountAlive(behind), Count));
+		Console.WriteLine("freed: " + !weak[0].IsAllocated);
+		GC.KeepAlive(keep);
+	}
+
 	private static void Main()
 	{
 		Referenced();
@@ -253,5 +325,6 @@ internal static class Program
 		Chains();
 		Targets();
 		ManyReferences();
+		Handles();
 	}
 }

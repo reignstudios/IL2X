@@ -14,3 +14,10 @@ no target: True, alive False
 typed, no target: False, True
 literal: a literal, alive True
 after 20000 dropped references: True
+weak handles, referenced targets that stay: 200 of 200
+weak handles, unreferenced targets that go: most
+weak handles that track resurrection, unreferenced targets that go: most
+normal handles, targets that stay: 200 of 200
+weak handles, after a new target: 200 of 200
+normal handles, targets that go after Free: most
+freed: True
