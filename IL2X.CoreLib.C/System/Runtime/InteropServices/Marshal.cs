@@ -715,12 +715,64 @@ namespace System.Runtime.InteropServices
 			}
 		}
 
+		// ---- HRESULTs ----
+
+		/// <summary>
+		/// The exception that stands for a failure code of native code; null for a code of success.
+		/// Deviation from .NET: the codes the core library has an exception for give that exception, all others
+		/// a <see cref="COMException"/>; the message is the one of the exception type, not a text of the
+		/// system, and there is no error information of COM (IErrorInfo).
+		/// </summary>
+		public static Exception? GetExceptionForHR(int errorCode)
+		{
+			if (errorCode >= 0) return null;
+
+			Exception exception;
+			switch ((uint)errorCode)
+			{
+				case 0x8007000E: exception = new OutOfMemoryException(); break; // E_OUTOFMEMORY
+				case 0x80070057: exception = new ArgumentException(); break; // E_INVALIDARG
+				case 0x80004001: exception = new NotImplementedException(); break; // E_NOTIMPL
+				case 0x80004002: exception = new InvalidCastException(); break; // E_NOINTERFACE
+				case 0x80004003: exception = new NullReferenceException(); break; // E_POINTER
+				case 0x80070005: exception = new UnauthorizedAccessException(); break; // E_ACCESSDENIED
+				case 0x80070002: exception = new System.IO.FileNotFoundException(); break;
+				case 0x80070003: exception = new System.IO.DirectoryNotFoundException(); break;
+				case 0x80020012: exception = new DivideByZeroException(); break; // DISP_E_DIVBYZERO
+				case 0x80131502: exception = new ArgumentOutOfRangeException(); break;
+				case 0x80131508: exception = new IndexOutOfRangeException(); break;
+				case 0x80131509: exception = new InvalidOperationException(); break;
+				case 0x80131515: exception = new NotSupportedException(); break;
+				case 0x80131516: exception = new OverflowException(); break;
+				case 0x80131537: exception = new FormatException(); break;
+				case 0x80131539: exception = new PlatformNotSupportedException(); break;
+				case 0x8013153B: exception = new OperationCanceledException(); break;
+				case 0x80131620: exception = new System.IO.IOException(); break;
+				case 0x80131622: exception = new ObjectDisposedException(null); break;
+				default: exception = new COMException("Exception from HRESULT: 0x" + InteropFormat.Hex8(errorCode), errorCode); break;
+			}
+			exception.HResult = errorCode;
+			return exception;
+		}
+
+		public static Exception? GetExceptionForHR(int errorCode, IntPtr errorInfo) => GetExceptionForHR(errorCode);
+
+		/// <summary>Throws the exception of a failure code, see <see cref="GetExceptionForHR(int)"/>; does nothing for a code of success.</summary>
+		public static void ThrowExceptionForHR(int errorCode)
+		{
+			if (errorCode < 0) throw GetExceptionForHR(errorCode)!;
+		}
+
+		public static void ThrowExceptionForHR(int errorCode, IntPtr errorInfo) => ThrowExceptionForHR(errorCode);
+
+		/// <summary>The HRESULT of an exception; 0 for none.</summary>
+		public static int GetHRForException(Exception? e) => e == null ? 0 : e.HResult;
+
 		#region Not implemented
 		// These members of .NET need more than the compiler provides so far:
 		//
 		//   OffsetOf(Type, string), OffsetOf<T>(string): need the names of fields
 		//   PtrToStructure(IntPtr, object), PtrToStructure<T>(IntPtr, T): copy into an existing object
-		//   GetExceptionForHR, ThrowExceptionForHR, GetHRForException: need Exception.HResult
 		#endregion
 	}
 }
