@@ -44,11 +44,91 @@ namespace System
 		public virtual System.Collections.IDictionary Data => _data ??= new System.Collections.Hashtable();
 
 		/// <summary>
-		/// The error code native code knows the exception by.
-		/// Deviation from .NET: every exception starts with the code of System.Exception (COR_E_EXCEPTION);
-		/// the exception classes do not set the codes .NET gives each of them.
+		/// The error code native code knows the exception by: the one the program or the constructor set,
+		/// otherwise the one .NET gives the class of the exception (and so the classes derived from it).
+		///
+		/// The classes do not set their code when an exception is made, which every program would pay for;
+		/// it is looked up here when it is asked for. Deviation from .NET: the classes of System.Xml and of
+		/// cryptography have the code of their base class, not one of their own.
 		/// </summary>
-		public int HResult { get; set; } = unchecked((int)0x80131500);
+		public int HResult
+		{
+			get => _hasHResult ? _hResult : ClassHResult(this);
+			set
+			{
+				_hResult = value;
+				_hasHResult = true;
+			}
+		}
+
+		/// <summary>What <see cref="HResult"/> was set to; only for classes that set it in every constructor.</summary>
+		internal int _hResult;
+		private bool _hasHResult;
+
+		/// <summary>The codes of the exception classes of .NET: a class is asked for before its base class.</summary>
+		private static int ClassHResult(Exception e)
+		{
+			if (e is ArgumentException)
+			{
+				if (e is ArgumentNullException) return unchecked((int)0x80004003);
+				if (e is ArgumentOutOfRangeException) return unchecked((int)0x80131502);
+				return unchecked((int)0x80070057);
+			}
+			if (e is ArithmeticException)
+			{
+				if (e is DivideByZeroException) return unchecked((int)0x80020012);
+				if (e is OverflowException) return unchecked((int)0x80131516);
+				return unchecked((int)0x80070216);
+			}
+			if (e is InvalidOperationException) return e is ObjectDisposedException ? unchecked((int)0x80131622) : unchecked((int)0x80131509);
+			if (e is NotSupportedException) return e is PlatformNotSupportedException ? unchecked((int)0x80131539) : unchecked((int)0x80131515);
+			if (e is NullReferenceException) return unchecked((int)0x80004003);
+			if (e is InvalidCastException) return unchecked((int)0x80004002);
+			if (e is IndexOutOfRangeException) return unchecked((int)0x80131508);
+			if (e is NotImplementedException) return unchecked((int)0x80004001);
+			if (e is FormatException) return unchecked((int)0x80131537);
+			if (e is OutOfMemoryException) return unchecked((int)0x8007000E);
+			if (e is OperationCanceledException) return unchecked((int)0x8013153B);
+			if (e is System.Collections.Generic.KeyNotFoundException) return unchecked((int)0x80131577);
+			if (e is System.IO.IOException)
+			{
+				if (e is System.IO.FileNotFoundException) return unchecked((int)0x80070002);
+				if (e is System.IO.DirectoryNotFoundException) return unchecked((int)0x80070003);
+				if (e is System.IO.EndOfStreamException) return unchecked((int)0x80070026);
+				return unchecked((int)0x80131620);
+			}
+			if (e is UnauthorizedAccessException) return unchecked((int)0x80070005);
+			if (e is TimeoutException) return unchecked((int)0x80131505);
+			if (e is ArrayTypeMismatchException) return unchecked((int)0x80131503);
+			if (e is RankException) return unchecked((int)0x80131517);
+			if (e is MemberAccessException)
+			{
+				if (e is MissingMethodException) return unchecked((int)0x80131513);
+				if (e is MissingMemberException) return unchecked((int)0x80131512);
+				if (e is FieldAccessException) return unchecked((int)0x80131507);
+				return unchecked((int)0x8013151A);
+			}
+			if (e is TypeLoadException)
+			{
+				if (e is DllNotFoundException) return unchecked((int)0x80131524);
+				if (e is EntryPointNotFoundException) return unchecked((int)0x80131523);
+				return unchecked((int)0x80131522);
+			}
+			if (e is System.Runtime.InteropServices.MarshalDirectiveException) return unchecked((int)0x80131535);
+			if (e is System.Threading.SynchronizationLockException) return unchecked((int)0x80131518);
+			if (e is System.Threading.ThreadStateException) return unchecked((int)0x80131520);
+			if (e is System.Threading.ThreadAbortException) return unchecked((int)0x80131530);
+			if (e is System.Threading.AbandonedMutexException) return unchecked((int)0x8013152D);
+			if (e is System.Reflection.AmbiguousMatchException) return unchecked((int)0x8000211D);
+			if (e is System.Reflection.TargetException) return unchecked((int)0x80131603);
+			if (e is System.Reflection.TargetInvocationException) return unchecked((int)0x80131604);
+			if (e is System.Reflection.TargetParameterCountException) return unchecked((int)0x8002000E);
+			if (e is System.Runtime.Serialization.SerializationException) return unchecked((int)0x8013150C);
+			if (e is CannotUnloadAppDomainException) return unchecked((int)0x80131015);
+			if (e is ApplicationException) return unchecked((int)0x80131600);
+			if (e is SystemException) return unchecked((int)0x80131501);
+			return unchecked((int)0x80131500);
+		}
 
 		/// <summary>Deviation from .NET: always null, the program keeps no information about its call stack.</summary>
 		public virtual string? StackTrace => null;

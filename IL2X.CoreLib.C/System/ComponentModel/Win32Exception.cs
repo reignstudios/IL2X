@@ -39,7 +39,7 @@ namespace System.ComponentModel
 			// like .NET: the type, the error code and HRESULT, then the message
 			string message = Message;
 			string result = string.CreateFromUtf8(IL2X.Runtime.RuntimeNative.ObjectTypeName(this)) + " (" + NativeErrorCode.ToString();
-			if (NativeErrorCode != HResult) result = result + ", 0x" + InteropFormat.Hex8(HResult);
+			if (NativeErrorCode != _hResult) result = result + ", 0x" + InteropFormat.Hex8(_hResult);
 			result += ")";
 			if (!string.IsNullOrEmpty(message)) result = result + ": " + message;
 

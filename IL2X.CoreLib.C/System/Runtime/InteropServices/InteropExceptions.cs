@@ -69,12 +69,12 @@ namespace System.Runtime.InteropServices
 		}
 
 		/// <summary>The HRESULT of the error; the same value as <see cref="HResult"/>.</summary>
-		public virtual int ErrorCode => HResult;
+		public virtual int ErrorCode => _hResult;
 
 		public override unsafe string ToString()
 		{
 			string message = Message;
-			string result = string.CreateFromUtf8(IL2X.Runtime.RuntimeNative.ObjectTypeName(this)) + " (0x" + InteropFormat.Hex8(HResult) + ")";
+			string result = string.CreateFromUtf8(IL2X.Runtime.RuntimeNative.ObjectTypeName(this)) + " (0x" + InteropFormat.Hex8(_hResult) + ")";
 			if (!string.IsNullOrEmpty(message)) result = result + ": " + message;
 
 			Exception? inner = InnerException;
