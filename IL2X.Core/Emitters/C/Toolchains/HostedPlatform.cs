@@ -210,7 +210,8 @@ public static class HostedPlatform
 		"ProgramLauncher" or "ProgramSingleFile"
 			=> HostedCapabilities.Processes,
 
-		"PInvoke" or "NativeInterop" or "LibraryImport"
+		// DllImportResolvers: its resolver hands out the C library, loaded by name when the program runs.
+		"PInvoke" or "NativeInterop" or "LibraryImport" or "DllImportResolvers"
 			=> HostedCapabilities.DynamicPInvoke,
 
 		"FileSystem"

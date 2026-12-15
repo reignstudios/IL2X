@@ -7,5 +7,8 @@ shorter: ArgumentException
 packed: 9 -2.25 5
 unpacked: 9 1.5 -2.25 10000000000 | 1 -2 3 -4 5 | tag
 class: 2 10 0 0 4294967295 | [0 0 0 0][0 0 0 8][0 0 0 0]
+native size: True
 copied: 5 True 3 False True 32 3 93
+turned: 1498 False True 32 93 0, the first array: 0 93
 through a pointer: 6 12
+sums: 12 12

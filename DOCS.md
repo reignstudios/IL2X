@@ -600,6 +600,7 @@ Environment variables without an option:
 - Default host is Node; `--host firefox` runs the same artifact headless in Firefox. In a page, a program that uses files writes its output through the byte devices `Module.stdout` / `Module.stderr`; one that uses none is linked without Emscripten's file system and writes it line by line through `Module.print` / `Module.printErr` (the browser console when the page sets neither). The test page takes both.
 - Link uses `-sEMULATED_FUNCTION_POINTERS=1 -sALIASING_FUNCTION_POINTERS=0` so `MethodNative.Find` can compare function pointers across asm.js signature tables (`Delegate.Method`).
 - `--js-opts 0` avoids a fastcomp optimizer abort on large modules; `--embed-file` (not `--preload-file`) ships side files for Node.
+- **Pointers have to be aligned.** Reading or writing through a pointer whose address is not a multiple of the size of its type (`*(double*)(bytes + 9)`) gives the value at the address rounded down. Use `Unsafe.ReadUnaligned` / `Unsafe.WriteUnaligned` (or `MemoryMarshal.Read` / `Write`, `BinaryPrimitives`) for such addresses; these work on every target. Fields of structures with a `Pack` are read correctly.
 
 ### Thread emulation on asm.js
 

@@ -1,4 +1,5 @@
 using System;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 
 // Arrays embedded in structures ([MarshalAs(UnmanagedType.ByValArray, SizeConst = n)]): in native memory the
@@ -50,22 +51,25 @@ internal class Holder
 	public Sizes Inner;
 }
 
-internal static class Windows
+internal static class Native
 {
-	[DllImport("msvcrt", CallingConvention = CallingConvention.Cdecl, EntryPoint = "memcpy")]
-	public static extern IntPtr Copy(out Paint destination, ref Paint source, UIntPtr size);
+	[DllImport("FixedArrayNative", CallingConvention = CallingConvention.Cdecl, EntryPoint = "fixed_paint_size")]
+	public static extern UIntPtr PaintSize();
 
-	[DllImport("msvcrt", CallingConvention = CallingConvention.Cdecl, EntryPoint = "memcpy")]
-	public static extern IntPtr Copy(IntPtr destination, ref Sizes source, UIntPtr size);
-}
+	[DllImport("FixedArrayNative", CallingConvention = CallingConvention.Cdecl, EntryPoint = "fixed_paint_copy")]
+	public static extern void Copy(out Paint destination, ref Paint source);
 
-internal static class Others
-{
-	[DllImport("libc", CallingConvention = CallingConvention.Cdecl, EntryPoint = "memcpy")]
-	public static extern IntPtr Copy(out Paint destination, ref Paint source, UIntPtr size);
+	[DllImport("FixedArrayNative", CallingConvention = CallingConvention.Cdecl, EntryPoint = "fixed_paint_turn")]
+	public static extern int Turn(ref Paint paint);
 
-	[DllImport("libc", CallingConvention = CallingConvention.Cdecl, EntryPoint = "memcpy")]
-	public static extern IntPtr Copy(IntPtr destination, ref Sizes source, UIntPtr size);
+	[DllImport("FixedArrayNative", CallingConvention = CallingConvention.Cdecl, EntryPoint = "fixed_sizes_copy")]
+	public static extern void Copy(IntPtr destination, ref Sizes source);
+
+	[DllImport("FixedArrayNative", CallingConvention = CallingConvention.Cdecl, EntryPoint = "fixed_sizes_sum")]
+	public static extern int Sum(Sizes sizes);
+
+	[DllImport("FixedArrayNative", CallingConvention = CallingConvention.Cdecl, EntryPoint = "fixed_sizes_sum")]
+	public static extern int Sum(in Sizes sizes);
 }
 
 internal static unsafe class Program
@@ -120,7 +124,8 @@ internal static unsafe class Program
 		memory = Marshal.AllocHGlobal(Marshal.SizeOf<Packed>());
 		Marshal.StructureToPtr(packed, memory, false);
 		byte* bytes = (byte*)memory;
-		Console.WriteLine("packed: " + bytes[0] + " " + *(double*)(bytes + 9) + " " + *(short*)(bytes + 25 + 8));
+		// (not through a double*: the address is no multiple of 8, and not every target reads a double from such)
+		Console.WriteLine("packed: " + bytes[0] + " " + Unsafe.ReadUnaligned<double>(bytes + 9) + " " + Unsafe.ReadUnaligned<short>(bytes + 25 + 8));
 		Packed unpacked = Marshal.PtrToStructure<Packed>(memory);
 		Console.WriteLine("unpacked: " + unpacked.Kind + " " + string.Join(" ", unpacked.Values) + " | " + string.Join(" ", unpacked.Codes) + " | " + unpacked.Tag);
 		Marshal.FreeHGlobal(memory);
@@ -141,21 +146,28 @@ internal static unsafe class Program
 		var paint = new Paint { Handle = 5, Erase = true, Area = new Rectangle { Left = 1, Top = 2, Right = 3, Bottom = 4 }, Update = true, Reserved = new byte[32] };
 		for (int i = 0; i != 32; ++i) paint.Reserved[i] = (byte)(i * 3);
 		Paint copy;
-		UIntPtr size = (UIntPtr)Marshal.SizeOf<Paint>();
-		if (OperatingSystem.IsWindows()) Windows.Copy(out copy, ref paint, size);
-		else Others.Copy(out copy, ref paint, size);
+		Console.WriteLine("native size: " + ((int)Native.PaintSize() == Marshal.SizeOf<Paint>()));
+		Native.Copy(out copy, ref paint);
 		Console.WriteLine("copied: " + copy.Handle + " " + copy.Erase + " " + copy.Area.Right + " " + copy.Restore + " " + copy.Update + " " + copy.Reserved.Length
 			+ " " + copy.Reserved[1] + " " + copy.Reserved[31]);
+
+		// what native code changes comes back, in the array the field had or in another one
+		byte[] reserved = paint.Reserved;
+		int sum = Native.Turn(ref paint);
+		Console.WriteLine("turned: " + sum + " " + paint.Erase + " " + paint.Restore + " " + paint.Reserved.Length + " " + paint.Reserved[0] + " " + paint.Reserved[31]
+			+ ", the first array: " + reserved[0] + " " + reserved[31]);
 
 		sizes.Rectangles = new Rectangle[3];
 		sizes.Rectangles[2].Top = 6;
 		sizes.Position = 12;
 		memory = Marshal.AllocHGlobal(Marshal.SizeOf<Sizes>());
-		size = (UIntPtr)Marshal.SizeOf<Sizes>();
-		if (OperatingSystem.IsWindows()) Windows.Copy(memory, ref sizes, size);
-		else Others.Copy(memory, ref sizes, size);
+		Native.Copy(memory, ref sizes);
 		Console.WriteLine("through a pointer: " + ((int*)memory)[9] + " " + Marshal.PtrToStructure<Sizes>(memory).Position);
 		Marshal.FreeHGlobal(memory);
+
+		// by value and by reference
+		for (int i = 0; i != 3; ++i) sizes.Rectangles[i].Right = i + 1;
+		Console.WriteLine("sums: " + Native.Sum(sizes) + " " + Native.Sum(in sizes));
 	}
 
 	private static string Text(Rectangle[] rectangles)
