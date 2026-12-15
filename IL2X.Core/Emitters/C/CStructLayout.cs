@@ -73,7 +73,7 @@ internal sealed class CStructLayout
 
 		int natural = 1;
 		foreach (var field in fields) natural = Math.Max(natural, Alignment(field.FieldType));
-		int pack = definition.HasLayoutInfo && definition.PackingSize > 0 && definition.PackingSize < natural ? definition.PackingSize : 0;
+		int pack = IsPacked(type) && definition.PackingSize < natural ? definition.PackingSize : 0;
 
 		bool isExplicit = definition.IsExplicitLayout;
 		if (!isExplicit && size == 0 && pack == 0) return null;
@@ -90,6 +90,16 @@ internal sealed class CStructLayout
 		}
 		return new CStructLayout(isExplicit, size, isExplicit ? 0 : pack, members);
 	}
+
+	/// <summary>
+	/// Whether the packing a struct declares counts. It is the layout native code sees. A struct that holds
+	/// references is never handed to native code as it is (it is copied into a struct of its own for that, see
+	/// InteropStubGenerator), and like in .NET its own fields stay aligned: the collector, and targets
+	/// that cannot read a pointer from an address that is not a multiple of its size (asm.js), read the
+	/// references where they lie.
+	/// </summary>
+	private static bool IsPacked(ResolvedType type) =>
+		type.Definition is { HasLayoutInfo: true, PackingSize: > 0 } && !type.ContainsReferences;
 
 	/// <summary>
 	/// An upper bound of the alignment C compilers give a type: exact for the fixed size primitives, and the
@@ -118,8 +128,7 @@ internal sealed class CStructLayout
 			{
 				int alignment = 1;
 				foreach (var field in type.InstanceFields) alignment = Math.Max(alignment, Alignment(field.FieldType));
-				var definition = type.Definition;
-				if (definition is { HasLayoutInfo: true, PackingSize: > 0 }) alignment = Math.Min(alignment, definition.PackingSize);
+				if (IsPacked(type)) alignment = Math.Min(alignment, type.Definition!.PackingSize);
 				return alignment;
 			}
 			default:
