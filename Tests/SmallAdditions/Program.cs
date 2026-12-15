@@ -76,6 +76,38 @@ internal static class Program
 		}
 		var notFound = new CultureNotFoundException("name", "xx-YY", "No such culture.");
 		Console.WriteLine(notFound.InvalidCultureName + " " + (notFound.InvalidCultureId == null) + " " + notFound.ParamName);
+
+		Console.WriteLine("-- dates of OLE Automation");
+		DateTime[] dates =
+		{
+			new DateTime(1899, 12, 30), new DateTime(1900, 1, 1), new DateTime(2024, 5, 17, 8, 30, 0), new DateTime(1899, 12, 29, 6, 0, 0),
+			new DateTime(1800, 3, 4, 18, 0, 0), new DateTime(9999, 12, 31, 23, 59, 59), new DateTime(100, 1, 1), default, new DateTime(1, 1, 1, 12, 0, 0)
+		};
+		foreach (DateTime date in dates)
+		{
+			double number = date.ToOADate();
+			Console.WriteLine(number.ToString("R", CultureInfo.InvariantCulture) + " " + DateTime.FromOADate(number).Ticks + " " + DateTime.FromOADate(number).Kind);
+		}
+		Console.WriteLine(DateTime.FromOADate(-1.25).Ticks + " " + DateTime.FromOADate(0.5).Ticks + " " + DateTime.FromOADate(45000.123456789).Ticks);
+		foreach (double number in new[] { 2958466.0, -657435.0, double.NaN })
+		{
+			try
+			{
+				Console.WriteLine(DateTime.FromOADate(number).Ticks);
+			}
+			catch (ArgumentException)
+			{
+				Console.WriteLine("ArgumentException");
+			}
+		}
+		try
+		{
+			Console.WriteLine(new DateTime(99, 12, 31).ToOADate());
+		}
+		catch (OverflowException)
+		{
+			Console.WriteLine("OverflowException");
+		}
 		return 0;
 	}
 }

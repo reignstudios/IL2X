@@ -492,6 +492,19 @@ namespace System.Collections.Immutable
 				if (_count > 1) Array.Sort(_elements, 0, _count, comparer);
 			}
 
+			public void Sort(Comparison<T> comparison)
+			{
+				if (comparison == null) throw new ArgumentNullException("comparison");
+				if (_count > 1) Array.Sort(_elements, 0, _count, Comparer<T>.Create(comparison));
+			}
+
+			public void Sort(int index, int count, IComparer<T>? comparer)
+			{
+				if (index < 0) throw new ArgumentOutOfRangeException("index");
+				if (count < 0 || index + count > _count) throw new ArgumentOutOfRangeException("count");
+				if (count > 1) Array.Sort(_elements, index, count, comparer);
+			}
+
 			/// <summary>An immutable array of the elements; the builder keeps its own.</summary>
 			public ImmutableArray<T> ToImmutable()
 			{

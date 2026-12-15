@@ -381,6 +381,52 @@ namespace System
 			if ((uint)start > (uint)text.Length || (uint)length > (uint)(text.Length - start)) throw new ArgumentOutOfRangeException("start");
 			return new ReadOnlyMemory<char>((object)text, start, length);
 		}
+
+		public static ReadOnlyMemory<char> AsMemory(this string? text, Index startIndex)
+		{
+			if (text == null)
+			{
+				if (!startIndex.Equals(Index.Start)) throw new ArgumentNullException("text");
+				return default;
+			}
+			int start = startIndex.GetOffset(text.Length);
+			if ((uint)start > (uint)text.Length) throw new ArgumentOutOfRangeException("startIndex");
+			return new ReadOnlyMemory<char>((object)text, start, text.Length - start);
+		}
+
+		public static ReadOnlyMemory<char> AsMemory(this string? text, Range range)
+		{
+			if (text == null)
+			{
+				if (!range.Start.Equals(Index.Start) || !range.End.Equals(Index.Start)) throw new ArgumentNullException("text");
+				return default;
+			}
+			(int start, int length) = range.GetOffsetAndLength(text.Length);
+			return new ReadOnlyMemory<char>((object)text, start, length);
+		}
+
+		public static Memory<T> AsMemory<T>(this T[]? array, Index startIndex)
+		{
+			if (array == null)
+			{
+				if (!startIndex.Equals(Index.Start)) throw new ArgumentNullException("array");
+				return default;
+			}
+			int start = startIndex.GetOffset(array.Length);
+			if ((uint)start > (uint)array.Length) throw new ArgumentOutOfRangeException("startIndex");
+			return new Memory<T>(array, start, array.Length - start);
+		}
+
+		public static Memory<T> AsMemory<T>(this T[]? array, Range range)
+		{
+			if (array == null)
+			{
+				if (!range.Start.Equals(Index.Start) || !range.End.Equals(Index.Start)) throw new ArgumentNullException("array");
+				return default;
+			}
+			(int start, int length) = range.GetOffsetAndLength(array.Length);
+			return new Memory<T>(array, start, length);
+		}
 	}
 }
 

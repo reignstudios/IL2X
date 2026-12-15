@@ -137,6 +137,11 @@ internal static class Program
 		Console.WriteLine("reversed: " + numbers[0] + " ... " + numbers[numbers.Count - 1]);
 		numbers.Sort();
 		Console.WriteLine("sorted: " + string.Join(",", numbers.Take(5)) + " ... sum " + numbers.Sum());
+		numbers.Sort((a, b) => b.CompareTo(a));
+		Console.WriteLine("sorted by a comparison: " + string.Join(",", numbers.Take(3)));
+		numbers.Sort(1, 3, Comparer<int>.Default);
+		Console.WriteLine("a part sorted: " + string.Join(",", numbers.Take(5)));
+		numbers.Sort();
 
 		ImmutableArray<int> first = numbers.ToImmutable();
 		numbers.Add(1000);

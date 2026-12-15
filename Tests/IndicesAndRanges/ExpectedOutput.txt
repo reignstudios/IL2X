@@ -19,6 +19,13 @@ string: ell | world | hello | ''
 span: 3 40
 ArgumentOutOfRangeException
 ArgumentOutOfRangeException
+-- spans and memory by index and range
+world|hello|worl|rld|0
+world|ello worl|world
+2,3|4,5|1,2|5
+0 0
+ArgumentOutOfRangeException
+ArgumentNullException
 -- formattable strings
 format: {0} = {1:F2} ({2,10:N1})
 arguments: 3 width 3

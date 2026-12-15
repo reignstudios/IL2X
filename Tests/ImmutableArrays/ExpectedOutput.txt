@@ -31,6 +31,8 @@ moved: [#1,#2,#3], builder: 0 0
 count 24, [0] -1, last 103, contains 19: True, index of 100: 20, removed: True False
 reversed: 103 ... 0
 sorted: 0,1,2,3,4 ... sum 591
+sorted by a comparison: 103,102,101
+a part sorted: 103,100,101,102,19
 immutable: 23, builder: 24, via the extension: 24
 shortened: 0,1,2, drained: [0,1,2], left: 0
 InvalidOperationException

@@ -17,6 +17,7 @@ internal static class Program
 	{
 		Indices();
 		Ranges();
+		Spans();
 		FormattableStrings();
 		SwitchExpressions();
 		return 0;
@@ -64,6 +65,38 @@ internal static class Program
 	{
 		(int offset, int count) = range.GetOffsetAndLength(length);
 		return offset + "+" + count;
+	}
+
+	private static void Spans()
+	{
+		Console.WriteLine("-- spans and memory by index and range");
+		string text = "hello world";
+		Console.WriteLine(text.AsSpan(6..).ToString() + "|" + text.AsSpan(..5).ToString() + "|" + text.AsSpan(^5..^1).ToString() + "|" + text.AsSpan(^3).ToString()
+			+ "|" + text.AsSpan(11..).Length);
+		Console.WriteLine(text.AsMemory(6..).ToString() + "|" + text.AsMemory(1..^1).ToString() + "|" + text.AsMemory(^5).ToString());
+
+		int[] numbers = { 1, 2, 3, 4, 5 };
+		Console.WriteLine(string.Join(",", numbers.AsSpan(1..3).ToArray()) + "|" + string.Join(",", numbers.AsSpan(^2).ToArray()) + "|"
+			+ string.Join(",", numbers.AsMemory(..2).ToArray()) + "|" + string.Join(",", numbers.AsMemory(^1).ToArray()));
+
+		string? none = null;
+		Console.WriteLine(none.AsSpan(..0).Length + " " + none.AsMemory(0..0).Length);
+		try
+		{
+			Console.WriteLine(text.AsSpan(5..20).Length);
+		}
+		catch (ArgumentOutOfRangeException)
+		{
+			Console.WriteLine("ArgumentOutOfRangeException");
+		}
+		try
+		{
+			Console.WriteLine(none.AsSpan(1..2).Length);
+		}
+		catch (ArgumentNullException)
+		{
+			Console.WriteLine("ArgumentNullException");
+		}
 	}
 
 	private static void Ranges()

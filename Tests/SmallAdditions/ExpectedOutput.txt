@@ -17,3 +17,18 @@ False True 0 0
 invariant: '' True
 CultureNotFoundException, 524287, is ArgumentException: True, parameter culture
 xx-YY True name
+-- dates of OLE Automation
+0 599264352000000000 Unspecified
+2 599266080000000000 Unspecified
+45429.354166666664 638515314000000000 Unspecified
+-1.25 599263704000000000 Unspecified
+-36460.75 567763560000000000 Unspecified
+2958465.999988426 3155378975990000000 Unspecified
+-657434 31241376000000000 Unspecified
+0 599264352000000000 Unspecified
+0.5 599264784000000000 Unspecified
+599263704000000000 599264784000000000 638144458666670000
+ArgumentException
+ArgumentException
+ArgumentException
+OverflowException

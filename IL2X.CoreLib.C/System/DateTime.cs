@@ -31,8 +31,8 @@ namespace System
 	///   one of the candidates.
 	/// - Parse and TryParse read ISO 8601 only ("2024-05-17", "2024-05-17T08:30:00.25+02:00"); any other form
 	///   is read with ParseExact and its format.
-	/// - There is no ToBinary, FromBinary, FromFileTime and FromOADate and their counterparts, and no calendar
-	///   other than the Gregorian.
+	/// - There is no ToBinary, FromBinary and FromFileTime and their counterparts, and no calendar other than
+	///   the Gregorian.
 	/// </summary>
 	public readonly partial struct DateTime : IEquatable<DateTime>, IComparable, IComparable<DateTime>, IFormattable, ISpanFormattable
 	{
@@ -109,6 +109,44 @@ namespace System
 		private DateTime(ulong dateData)
 		{
 			_dateData = dateData;
+		}
+
+		// ---- the dates of OLE Automation: days since 30 December 1899, the time of day as the fraction ----
+
+		private const long MillisecondsPerDay = 86400000;
+		private const long OADateOffset = 693593 * TicksPerDay; // 30 December 1899
+		private const long OADateMinTicks = (DaysPer100Years - DaysPerYear) * TicksPerDay; // 1 January 100
+
+		public static DateTime FromOADate(double d)
+		{
+			// written this way, the check also refuses NaN
+			if (!(d < 2958466.0) || !(d > -657435.0)) throw new ArgumentException("Not a legal OleAut date.");
+
+			long milliseconds = (long)(d * MillisecondsPerDay + (d >= 0 ? 0.5 : -0.5));
+
+			// before the first day the fraction still counts forward
+			if (milliseconds < 0) milliseconds -= (milliseconds % MillisecondsPerDay) * 2;
+			milliseconds += OADateOffset / TicksPerMillisecond;
+			if (milliseconds < 0 || milliseconds >= DaysTo10000 * MillisecondsPerDay) throw new ArgumentException("OleAut date did not convert to a DateTime correctly.");
+			return new DateTime(milliseconds * TicksPerMillisecond, DateTimeKind.Unspecified);
+		}
+
+		public double ToOADate()
+		{
+			long ticks = Ticks;
+			if (ticks == 0) return 0.0;
+
+			// like .NET: a time without a date is a time of the first day of OLE Automation
+			if (ticks < TicksPerDay) ticks += OADateOffset;
+			if (ticks < OADateMinTicks) throw new OverflowException("Not a legal OleAut date.");
+
+			long milliseconds = (ticks - OADateOffset) / TicksPerMillisecond;
+			if (milliseconds < 0)
+			{
+				long fraction = milliseconds % MillisecondsPerDay;
+				if (fraction != 0) milliseconds -= (MillisecondsPerDay + fraction) * 2;
+			}
+			return (double)milliseconds / MillisecondsPerDay;
 		}
 
 		private ulong KindBits => _dateData & ~TicksMask;

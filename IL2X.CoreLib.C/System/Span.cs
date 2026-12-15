@@ -717,6 +717,52 @@ namespace System
 			return new ReadOnlySpan<char>(ref Unsafe.Add(ref text.GetRawStringData(), start), length);
 		}
 
+		public static ReadOnlySpan<char> AsSpan(this string? text, Index startIndex)
+		{
+			if (text == null)
+			{
+				if (!startIndex.Equals(Index.Start)) throw new ArgumentOutOfRangeException("startIndex");
+				return default;
+			}
+			int start = startIndex.GetOffset(text.Length);
+			if ((uint)start > (uint)text.Length) throw new ArgumentOutOfRangeException("startIndex");
+			return new ReadOnlySpan<char>(ref Unsafe.Add(ref text.GetRawStringData(), start), text.Length - start);
+		}
+
+		public static ReadOnlySpan<char> AsSpan(this string? text, Range range)
+		{
+			if (text == null)
+			{
+				if (!range.Start.Equals(Index.Start) || !range.End.Equals(Index.Start)) throw new ArgumentNullException("text");
+				return default;
+			}
+			(int start, int length) = range.GetOffsetAndLength(text.Length);
+			return new ReadOnlySpan<char>(ref Unsafe.Add(ref text.GetRawStringData(), start), length);
+		}
+
+		public static Span<T> AsSpan<T>(this T[]? array, Index startIndex)
+		{
+			if (array == null)
+			{
+				if (!startIndex.Equals(Index.Start)) throw new ArgumentNullException("array");
+				return default;
+			}
+			int start = startIndex.GetOffset(array.Length);
+			if ((uint)start > (uint)array.Length) throw new ArgumentOutOfRangeException("startIndex");
+			return new Span<T>(array, start, array.Length - start);
+		}
+
+		public static Span<T> AsSpan<T>(this T[]? array, Range range)
+		{
+			if (array == null)
+			{
+				if (!range.Start.Equals(Index.Start) || !range.End.Equals(Index.Start)) throw new ArgumentNullException("array");
+				return default;
+			}
+			(int start, int length) = range.GetOffsetAndLength(array.Length);
+			return new Span<T>(array, start, length);
+		}
+
 		/// <summary>Copies the elements of the array to the start of a span.</summary>
 		public static void CopyTo<T>(this T[]? source, Span<T> destination) => new ReadOnlySpan<T>(source).CopyTo(destination);
 
