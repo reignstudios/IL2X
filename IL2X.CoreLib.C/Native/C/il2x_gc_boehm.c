@@ -26,6 +26,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 
+#if defined(IL2X_WEAK_REFERENCES)
 /*
  * Weak slots and ephemerons (il2x_gc.h). The collector scans every object for anything that looks like a
  * pointer, so a slot holds its target with all bits inverted, and so do the lists of the slots, which must
@@ -279,6 +280,7 @@ void* il2x_gc_weak_get(void* slot)
 {
 	return GC_call_with_alloc_lock(il2x_gc_weak_get_locked, slot);
 }
+#endif /* IL2X_WEAK_REFERENCES */
 
 void il2x_gc_init(void)
 {
@@ -286,7 +288,9 @@ void il2x_gc_init(void)
 #if defined(IL2X_THREADS) && defined(GC_THREADS)
 	GC_allow_register_threads();
 #endif
+#if defined(IL2X_WEAK_REFERENCES)
 	GC_set_on_collection_event(il2x_gc_on_collection_event);
+#endif
 }
 
 void il2x_gc_shutdown(void)

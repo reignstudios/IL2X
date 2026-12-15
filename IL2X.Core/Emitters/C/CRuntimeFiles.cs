@@ -25,6 +25,16 @@ internal static class CRuntimeFiles
 	public const string ThreadStaticsDefine = "IL2X_THREAD_STATICS";
 
 	/// <summary>
+	/// A program that can create a weak reference (it can reach one of the weak slot functions of il2x_gc.h)
+	/// is built with this: the collector then has the pass that empties weak slots.
+	/// </summary>
+	public const string WeakReferencesDefine = "IL2X_WEAK_REFERENCES";
+
+	/// <summary>The functions of il2x_gc.h that only exist with <see cref="WeakReferencesDefine"/>.</summary>
+	public static bool IsWeakSlotFunction(string name) =>
+		name is "il2x_gc_weak_add" or "il2x_gc_weak_set" or "il2x_gc_weak_get" or "il2x_gc_ephemeron_add";
+
+	/// <summary>
 	/// Asm.js (fastcomp) only: logical threads via IL2X-owned resumable frames (no pthreads).
 	/// Added by the hosted toolchain when the program can reach <see cref="ThreadStartNativeName"/> on <c>asmjs</c>;
 	/// never on Win/WASM/NaCl/PNaCl.

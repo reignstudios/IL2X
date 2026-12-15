@@ -100,11 +100,13 @@ size_t il2x_gc_heap_size(void)
 	return allocated;
 }
 
+#if defined(IL2X_WEAK_REFERENCES)
 /* nothing is ever freed, so a weak slot is an ordinary pointer */
 void il2x_gc_weak_add(void* slot) { (void)slot; }
 void il2x_gc_weak_set(void* slot, void* target) { *(void**)slot = target; }
 void* il2x_gc_weak_get(void* slot) { return *(void**)slot; }
 void il2x_gc_ephemeron_add(void* key_slot, void* value_slot) { (void)key_slot; (void)value_slot; }
+#endif
 
 il2x_bool il2x_gc_thread_attach(void)
 {

@@ -78,13 +78,16 @@ int il2x_gc_stress_active(void);
  * only as long as the key does, even when the value refers to the key, and both slots are emptied when the
  * key is freed. Both are read and written with the weak slot functions.
  *
- * A program that never calls these functions pays a test of two counters per collection. The backend that
+ * Only a program that can create a weak slot (IL2X_WEAK_REFERENCES, set by the compiler when the program
+ * can reach one of these functions) has them and the part of the collector behind them. The backend that
  * never collects just stores the target.
  */
+#if defined(IL2X_WEAK_REFERENCES)
 void il2x_gc_weak_add(void* slot);
 void il2x_gc_weak_set(void* slot, void* target);
 void* il2x_gc_weak_get(void* slot);
 void il2x_gc_ephemeron_add(void* key_slot, void* value_slot);
+#endif
 
 /*
  * Threads. The thread that calls il2x_gc_init is known to the collector. Every other thread calls

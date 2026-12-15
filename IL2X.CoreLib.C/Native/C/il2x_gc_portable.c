@@ -2085,6 +2085,7 @@ static void il2x_gc_mark_drain(void)
 	}
 }
 
+#if defined(IL2X_WEAK_REFERENCES)
 /*
  * Weak slots and ephemerons (il2x_gc.h). A slot holds the plain pointer: it is an integer field of its
  * owner, so marking never follows it. Both lists are only changed under the heap lock, and a slot is only
@@ -2226,6 +2227,7 @@ void* il2x_gc_weak_get(void* slot)
 #endif
 	return target;
 }
+#endif /* IL2X_WEAK_REFERENCES */
 
 static void il2x_gc_collect_world(void)
 {
@@ -2395,7 +2397,9 @@ static void il2x_gc_collect_world(void)
 	}
 #endif
 	il2x_gc_mark_drain();
+#if defined(IL2X_WEAK_REFERENCES)
 	if (il2x_gc_ephemeron_count != 0 || il2x_gc_weak_count != 0) il2x_gc_weak_process();
+#endif
 #if defined(IL2X_GC_STRESS)
 	/*
 	 * Report-only: anything a conservative stack/register scan reaches that precise mark missed
