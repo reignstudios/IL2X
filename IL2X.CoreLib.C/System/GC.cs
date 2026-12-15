@@ -41,6 +41,14 @@ namespace System
 		[NativeExtern(NativeTarget.C, "il2x_keep_alive", Header = "il2x_runtime.h")]
 		public static extern void KeepAlive(object? obj);
 
+		/// <summary>
+		/// In .NET, waits until the finalizers of the objects found dead so far have run. Deviation from .NET:
+		/// finalizers never run, so there is nothing to wait for.
+		/// </summary>
+		public static void WaitForPendingFinalizers()
+		{
+		}
+
 		/// <summary>Always 0: there are no generations (see <see cref="Collect(int)"/>).</summary>
 		public static int MaxGeneration => 0;
 

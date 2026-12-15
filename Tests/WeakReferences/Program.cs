@@ -84,6 +84,7 @@ internal static class Program
 	{
 		Scrub(24);
 		GC.Collect();
+		GC.WaitForPendingFinalizers();
 		GC.Collect();
 	}
 
