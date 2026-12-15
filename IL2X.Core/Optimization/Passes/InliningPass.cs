@@ -13,6 +13,7 @@ namespace IL2X.Core.Optimization.Passes;
 ///  - methods marked AggressiveInlining, up to <see cref="MaxInlinedMethodSize"/>
 ///  - small methods (property accessors, simple constructors and the like), up to <see cref="SmallMethodSize"/>
 /// What is not: methods marked NoInlining, methods with exception handlers, static constructors and recursion.
+/// Nothing is inlined into a function that native code calls.
 ///
 /// The pass runs on a freshly lowered body, where every call is a statement of its own. A called method is
 /// optimized completely before it is copied, so what is copied is already as small as it gets and has had its
@@ -48,6 +49,11 @@ public sealed class InliningPass
 
 	public void Run(IRMethod method)
 	{
+		// A function that native code calls stays as it was generated: the method that does the work is called
+		// between the two calls that tell the collector about the thread, and nothing of that method may run,
+		// or have its object references registered, before the first of them (InteropStubGenerator.EmitCallFromNative).
+		if (method.Method.IsNativeEntry) return;
+
 		int size = Size(method);
 		var blocks = method.Blocks;
 

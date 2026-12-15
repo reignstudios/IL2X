@@ -37,6 +37,7 @@
 #include "il2x_runtime.h"
 #include "il2x_atomic.h"
 
+#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -201,6 +202,8 @@ typedef struct il2x_gc_thread
 	unsigned blocking_depth;
 	struct il2x_gc_thread* next;
 	void* blocking_root;             /* hazard 3: managed object kept across blocking native calls */
+	int foreign;                     /* attached by a call from native code: a thread the program did not start */
+	int foreign_idle;                /* such a thread between two calls: no compiled code is on its stack */
 #if defined(IL2X_GC_HAS_STACK_SCAN)
 	void* stack_lo;                  /* lowest address of the stack reservation */
 	void* stack_hi;                  /* one past the highest stack address */
@@ -290,6 +293,8 @@ static void il2x_gc_park_capture(il2x_gc_thread* self);
 __declspec(dllimport) int __stdcall SwitchToThread(void);
 __declspec(dllimport) unsigned long __stdcall GetCurrentThreadId(void);
 __declspec(dllimport) void __stdcall Sleep(unsigned long milliseconds);
+__declspec(dllimport) unsigned long __stdcall GetLastError(void);
+__declspec(dllimport) void __stdcall SetLastError(unsigned long error);
 #endif
 static void il2x_gc_yield(void) { (void)SwitchToThread(); }
 static unsigned long il2x_gc_native_thread_id(void) { return GetCurrentThreadId(); }
@@ -1892,6 +1897,9 @@ static void il2x_gc_sweep(void)
 		il2x_gc_page_add(live);
 }
 
+/* How long a collection waits for the other threads to stop before it gives up and reports it (a bug signal). */
+#define IL2X_GC_STW_WAIT_MS 2000ul
+
 static unsigned long il2x_gc_now_ms(void)
 {
 #if defined(_WIN32)
@@ -2253,10 +2261,18 @@ static void il2x_gc_collect_world(void)
 	/* Never hold the heap mutex while waiting — mutators need it to reach safepoints via alloc. */
 	{
 		unsigned spins = 0;
+		unsigned long wait_begin_ms = 0;
 		while (!il2x_gc_all_mutators_stopped())
 		{
 			il2x_gc_yield();
-			if (++spins == 20000)
+			/*
+			 * How long to wait is a matter of time, not of how often this thread got to look: on a busy
+			 * machine a thread that is about to reach its safepoint may not have run at all in 20000 looks.
+			 * The clock is read from then on, every 1024 looks.
+			 */
+			spins += 1;
+			if (spins == 20000) wait_begin_ms = il2x_gc_now_ms();
+			if (spins > 20000 && (spins & 1023u) == 0 && il2x_gc_now_ms() - wait_begin_ms >= IL2X_GC_STW_WAIT_MS)
 			{
 				/*
 				 * Timeout is a bug signal (missing safepoint or blocking transition), not a normal path.
@@ -2899,6 +2915,135 @@ void il2x_gc_mutex_block_leave(int entered)
 	 * Safe only because GC-internal locks use il2x_raw_mutex — never park while holding the heap lock.
 	 */
 	if (entered) il2x_gc_blocking_leave();
+}
+
+#if defined(IL2X_THREADS)
+void il2x_gc_native_enter(void)
+{
+	il2x_gc_blocking_enter();
+}
+
+void il2x_gc_native_leave(void)
+{
+	/* waiting out a collection calls into the system, and the caller may be about to read the error code */
+#if defined(_WIN32)
+	unsigned long error = GetLastError();
+	il2x_gc_blocking_leave();
+	SetLastError(error);
+#else
+	int error = errno;
+	il2x_gc_blocking_leave();
+	errno = error;
+#endif
+}
+#endif
+
+void il2x_gc_callback_enter(il2x_gc_callback* saved)
+{
+#if defined(IL2X_THREADS)
+	il2x_gc_thread* self = il2x_gc_self;
+	saved->blocking_root = 0;
+	saved->blocking_depth = 0;
+	saved->attached = 0;
+	if (self == 0)
+	{
+		/*
+		 * A thread the collector has never seen: native code started it. It stays attached when the
+		 * call returns, as a thread that is outside compiled code with nothing to scan (see leave).
+		 * saved lies in a function that holds no managed references, so it can be the stack end.
+		 */
+		if (!il2x_gc_thread_attach_below(saved))
+		{
+			fprintf(stderr, "PortableGC: out of memory for a thread that native code called the program on\n");
+			fflush(stderr);
+			abort();
+		}
+		self = il2x_gc_self;
+		self->foreign = 1;
+		saved->attached = 1;
+		return;
+	}
+
+	if (self->foreign_idle)
+	{
+		/* the next call on a thread that native code started, which may come from higher up its stack */
+		self->foreign_idle = 0;
+		saved->attached = 1;
+#if defined(IL2X_GC_HAS_STACK_SCAN)
+		if ((size_t)(void*)saved > (size_t)self->stack_hi) self->stack_hi = (void*)saved;
+#endif
+	}
+	else
+	{
+		if (self->blocking_depth == 0u) return; /* called by compiled code itself, or through [SuppressGCTransition] */
+		/* the depth and the root of the blocking region the thread was called from are put back by leave */
+		saved->blocking_depth = self->blocking_depth;
+		saved->blocking_root = self->blocking_root;
+	}
+
+	/*
+	 * Out of the blocking region, in the steps of il2x_gc_blocking_leave (see there for why SAFEPOINT
+	 * comes first).
+	 */
+	self->blocking_depth = 0u;
+	self->state = IL2X_GC_STATE_SAFEPOINT;
+#if defined(IL2X_GC_HAS_STACK_SCAN)
+	il2x_gc_park_capture(self);
+#endif
+	while (il2x_gc_stop_requested)
+		il2x_gc_yield();
+	il2x_gc_set_running(self);
+	il2x_gc_cooperate();
+#else
+	saved->blocking_root = 0;
+	saved->blocking_depth = 0;
+	saved->attached = 0;
+#endif
+}
+
+void il2x_gc_callback_leave(il2x_gc_callback* saved)
+{
+#if defined(IL2X_THREADS)
+	il2x_gc_thread* self = il2x_gc_self;
+	if (self == 0) return;
+
+	/*
+	 * An exception that leaves the call does not come here: it goes to a handler further up the stack
+	 * of a thread that then runs compiled code there, which is the state the thread is in already.
+	 */
+	if (saved->attached)
+	{
+		/*
+		 * The thread goes back to the native code that owns it, and no compiled code is left on its
+		 * stack: it counts as stopped and has nothing to scan. Its stack is not looked at again before
+		 * the next call comes in, so the thread may end without telling anybody.
+		 */
+		self->shadow = 0;
+		self->retained = 0;
+		il2x_gc_retain_set_count(self, 0);
+		il2x_gc_tls_retain_count = 0;
+#if defined(IL2X_GC_HAS_STACK_SCAN)
+		self->parked_sp = 0;
+		memset((void*)&self->parked_jmp, 0, sizeof(self->parked_jmp));
+#endif
+		self->blocking_root = 0;
+		self->blocking_depth = 1u;
+		self->foreign_idle = 1;
+		il2x_gc_set_blocking(self);
+	}
+	else if (saved->blocking_depth != 0u)
+	{
+		/* back into the blocking region, as il2x_gc_blocking_enter goes into one */
+		self->blocking_root = saved->blocking_root;
+		self->blocking_depth = saved->blocking_depth;
+		il2x_gc_set_blocking(self);
+#if defined(IL2X_GC_HAS_STACK_SCAN)
+		il2x_gc_park_capture(self);
+#endif
+	}
+#else
+	(void)saved;
+#endif
 }
 
 void il2x_gc_safepoint_slow(void)

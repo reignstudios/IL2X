@@ -517,6 +517,15 @@ public sealed class IRCallIndirect : IRExpression
 	public IReadOnlyList<ResolvedType> ParameterTypes { get; }
 	public IRCallingConvention Convention { get; }
 
+	/// <summary>
+	/// The function is native code, and the thread leaves compiled code for the time of the call as it does
+	/// in .NET: a garbage collection does not wait for the function to return (il2x_gc_native_enter and
+	/// il2x_gc_native_leave of il2x_gc.h). Set for calls with an unmanaged calling convention that do not
+	/// say SuppressGCTransition. Such a call is always the whole value of an assignment to a temp or of an
+	/// evaluation, which is where the emitter puts the two calls around it.
+	/// </summary>
+	public bool GcTransition { get; init; }
+
 	/// <summary>The function pointer: the last operand, as IL evaluates it after the arguments.</summary>
 	public IRExpression Function => Operands[^1];
 

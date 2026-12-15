@@ -376,6 +376,35 @@ void il2x_gc_unwind_shadow(void* checkpoint) { (void)checkpoint; }
 void il2x_gc_blocking_enter(void) { }
 void il2x_gc_blocking_leave(void) { }
 void il2x_gc_set_blocking_root(void* object) { (void)object; }
+
+/*
+ * BoehmGC stops threads from the outside, so a call from native code only matters when it comes on a
+ * thread the collector does not know: one that native code started. Such a thread is registered for the
+ * time of the call, since nothing tells the collector when it ends.
+ */
+void il2x_gc_callback_enter(il2x_gc_callback* saved)
+{
+	saved->blocking_root = 0;
+	saved->blocking_depth = 0;
+	saved->attached = 0;
+#if defined(IL2X_THREADS) && defined(GC_THREADS)
+	if (!GC_thread_is_registered())
+	{
+		if (!il2x_gc_thread_attach())
+		{
+			fprintf(stderr, "BoehmGC: a thread that native code called the program on could not be registered\n");
+			fflush(stderr);
+			abort();
+		}
+		saved->attached = 1;
+	}
+#endif
+}
+
+void il2x_gc_callback_leave(il2x_gc_callback* saved)
+{
+	if (saved->attached) il2x_gc_thread_detach();
+}
 int il2x_gc_mutex_block_enter(void) { return 0; }
 void il2x_gc_mutex_block_leave(int entered) { (void)entered; }
 void il2x_gc_safepoint(void) { }

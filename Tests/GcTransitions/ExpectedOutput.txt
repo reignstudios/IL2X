@@ -1,0 +1,9 @@
+P/Invoke: 5 of 5 collections freed what was dropped, the thread kept 500500
+function pointer: 5 of 5 collections freed what was dropped, the thread kept 500500
+delegate: 5 of 5 collections freed what was dropped, the thread kept 500500
+callback: 5570, the caller kept 2001000
+[UnmanagedCallersOnly]: 5678, the caller kept 2001000
+nested callback: 5840, the caller kept 2001000
+callbacks after a wait: 55210, 5 of 5 collections freed what was dropped
+callbacks on threads of native code: 208160 in 40 calls, the caller kept 2001000
+[SuppressGCTransition]: 499500

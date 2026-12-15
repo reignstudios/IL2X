@@ -1969,9 +1969,33 @@ public sealed partial class IRBuilder
 
 		var function = Pop();
 		var arguments = PopArguments(parameterTypes.Length);
-		var call = new IRCallIndirect(function, arguments, returnType, parameterTypes, convention);
+
+		// What is on the stack is a constant or a temp, so nothing but the call itself runs between the two
+		// transition calls, and Push stores the result in a temp.
+		bool transition = convention != IRCallingConvention.Managed && !SuppressesGcTransition(site.ReturnType);
+		if (transition && (returnType.IsObjectReference || (returnType.Kind == ResolvedTypeKind.Struct && returnType.ContainsReferences)))
+		{
+			// the thread is outside compiled code until the result is stored, where the collector does not look for references
+			throw new CompilationException($"A native function cannot return '{returnType.FullName}', which is or contains an object reference");
+		}
+		var call = new IRCallIndirect(function, arguments, returnType, parameterTypes, convention) { GcTransition = transition };
 		if (returnType.Kind == ResolvedTypeKind.Void) Emit(new IREvaluate(call));
 		else Push(call);
+	}
+
+	/// <summary>
+	/// 'delegate* unmanaged[SuppressGCTransition]': compilers write the calling conventions that have no value
+	/// of their own as modifiers of the return type. The stub of a [SuppressGCTransition] P/Invoke method
+	/// says it the same way (InteropStubGenerator).
+	/// </summary>
+	private static bool SuppressesGcTransition(TypeReference returnType)
+	{
+		while (returnType is IModifierType modified)
+		{
+			if (modified.ModifierType.FullName == "System.Runtime.CompilerServices.CallConvSuppressGCTransition") return true;
+			returnType = modified.ElementType;
+		}
+		return false;
 	}
 
 	/// <summary>
@@ -2087,6 +2111,11 @@ public sealed partial class IRBuilder
 		{
 			if (!target.Definition.IsPInvokeImpl) throw new CompilationException($"'{target.FullName}' has no implementation its address could be taken of");
 			target = types.Interop.GetPInvokeStub(target);
+		}
+		else if (InteropStubGenerator.IsUnmanagedCallersOnly(target.Definition))
+		{
+			// only native code calls such a method: the address is the one of the function that receives the call
+			target = types.Interop.GetUnmanagedCallersOnlyEntry(target);
 		}
 
 		// a delegate may call into the type without passing a call site that triggers its static constructor

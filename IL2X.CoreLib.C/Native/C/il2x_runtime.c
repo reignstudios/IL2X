@@ -615,6 +615,21 @@ static void il2x_unhandled_exception(il2x_object* exception)
 	exit(IL2X_UNHANDLED_EXCEPTION_EXIT_CODE);
 }
 
+/* IL2X.Runtime.CallbackFrame, four words, is what generated code reserves for a frame */
+typedef char il2x_callback_frame_fits[sizeof(il2x_callback_frame) <= 4 * sizeof(void*) ? 1 : -1];
+
+void il2x_callback_enter(void* memory)
+{
+	il2x_callback_frame* frame = (il2x_callback_frame*)memory;
+	il2x_gc_callback_enter(&frame->gc);
+}
+
+void il2x_callback_leave(void* memory)
+{
+	il2x_callback_frame* frame = (il2x_callback_frame*)memory;
+	il2x_gc_callback_leave(&frame->gc);
+}
+
 void il2x_throw(il2x_object* exception)
 {
 	il2x_exception_frame* frame;

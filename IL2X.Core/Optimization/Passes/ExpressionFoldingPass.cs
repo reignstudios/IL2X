@@ -102,6 +102,10 @@ public sealed class ExpressionFoldingPass : IOptimizationPass
 		{
 			IRNode user = i < statements.Count ? statements[i] : block.Terminator;
 
+			// A call into native code stays a statement of its own with operands that are already computed:
+			// the thread is outside compiled code from right before the call to right after it.
+			if (IsNativeCall(user)) continue;
+
 			while (true)
 			{
 				// look back for the temp definition closest to the user, stepping over plain stack slot stores
@@ -111,6 +115,7 @@ public sealed class ExpressionFoldingPass : IOptimizationPass
 
 				if (statements[definitionIndex] is not IRAssign { Target: { Kind: IRVariableKind.Temp, IsAddressTaken: false, IsPinned: false } } definition) break;
 				if (useCounts.GetValueOrDefault(definition.Target) != 1) break;
+				if (IsNativeCall(definition)) break;
 				// PortableGC baseline: leave every managed ref/byref in its own temp so the emitter can root it.
 				if (preciseGcBaselineRooting && IsGcRef(definition.Target.Type)) break;
 				if (!CanStepOverSlotStores(definition.Value, statements, definitionIndex + 1, i)) break;
@@ -120,6 +125,13 @@ public sealed class ExpressionFoldingPass : IOptimizationPass
 				--i;
 			}
 		}
+	}
+
+	/// <summary>The statement is a call with <see cref="IRCallIndirect.GcTransition"/>, with or without a result.</summary>
+	private static bool IsNativeCall(IRNode statement)
+	{
+		return statement is IRAssign { Value: IRCallIndirect { GcTransition: true } }
+			or IREvaluate { Expression: IRCallIndirect { GcTransition: true } };
 	}
 
 	/// <summary>'slot = temp' or 'slot = constant': has no effect other than setting the slot.</summary>

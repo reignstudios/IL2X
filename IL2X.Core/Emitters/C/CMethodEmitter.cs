@@ -669,10 +669,37 @@ internal sealed partial class CMethodEmitter
 
 	// ---- statements ----
 
+	/// <summary>The call into native code whose statement is being emitted with the transition calls around it.</summary>
+	private IRCallIndirect? transitionCall;
+
+	/// <summary>
+	/// A call into native code (<see cref="IRCallIndirect.GcTransition"/>): the thread leaves compiled code
+	/// right before the call and comes back right after it. Between the two it must not do anything a
+	/// collection could see half done, so the statement is the call and the store of its result only; what a
+	/// native function returns is not an object, and nothing is published or rooted here.
+	/// </summary>
+	private void EmitNativeCallStatement(StringBuilder code, IRCallIndirect call, IRVariable? target)
+	{
+		Line(code, "il2x_gc_native_enter()");
+		transitionCall = call;
+		if (target == null) Line(code, call.Type.Kind == ResolvedTypeKind.Void ? Strip(Expr(call)) : "(void)" + Expr(call));
+		else Line(code, Variable(target) + " = " + Strip(As(call, target.Type)));
+		transitionCall = null;
+		Line(code, "il2x_gc_native_leave()");
+	}
+
 	private void EmitStatement(StringBuilder code, IRStatement statement)
 	{
 		switch (statement)
 		{
+			case IRAssign { Value: IRCallIndirect { GcTransition: true } nativeCall } nativeAssign:
+				EmitNativeCallStatement(code, nativeCall, nativeAssign.Target);
+				break;
+
+			case IREvaluate { Expression: IRCallIndirect { GcTransition: true } nativeCall }:
+				EmitNativeCallStatement(code, nativeCall, null);
+				break;
+
 			case IRAssign assign:
 				if (resumable && assign.Value is IRCall parkableAssignCall && IsParkableNativeCall(parkableAssignCall))
 				{
@@ -1498,6 +1525,10 @@ internal sealed partial class CMethodEmitter
 				return Call(call);
 
 			case IRCallIndirect indirect:
+				if (indirect.GcTransition && indirect != transitionCall)
+				{
+					throw new CompilationException($"Internal error: a call into native code in '{method.FullName}' is not a statement of its own, so the collector would not be told about it");
+				}
 				return CallIndirect(indirect);
 
 			case IRLocalAlloc allocation:

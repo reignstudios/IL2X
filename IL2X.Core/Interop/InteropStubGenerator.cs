@@ -70,6 +70,8 @@ internal sealed partial class InteropStubGenerator
 	private readonly TypeReference voidPointerType;
 
 	private readonly Dictionary<MethodDefinition, object> pinvokeStubs = [];
+	private readonly Dictionary<MethodDefinition, object> unmanagedCallersOnlyEntries = [];
+	private readonly Dictionary<TypeDefinition, TypeDefinition> unmanagedCallersOnlyHolders = [];
 	private readonly Dictionary<TypeDefinition, PInvokeHolder> pinvokeHolders = [];
 	private readonly Dictionary<FieldDefinition, DirectImport> directImports = [];
 	private readonly Dictionary<ResolvedType, DelegateInterop> delegates = [];
@@ -282,7 +284,8 @@ internal sealed partial class InteropStubGenerator
 	}
 
 	/// <summary>Charset, calling convention and error handling of a native function.</summary>
-	private sealed record CallSettings(MethodCallingConvention Convention, bool Unicode, bool SetLastError);
+	/// <param name="SuppressGcTransition">[SuppressGCTransition]: the thread does not leave compiled code for the call, see <see cref="IR.IRCallIndirect.GcTransition"/>.</param>
+	private sealed record CallSettings(MethodCallingConvention Convention, bool Unicode, bool SetLastError, bool SuppressGcTransition = false);
 
 	private static CompilationException Unsupported(string what) => new(what);
 
@@ -857,6 +860,34 @@ internal sealed partial class InteropStubGenerator
 		return MethodCallingConvention.Unmanaged;
 	}
 
+	/// <summary>
+	/// [SuppressGCTransition], or CallConvSuppressGCTransition among the conventions of [UnmanagedCallConv]:
+	/// the function is called without telling the collector, as in .NET. That is for functions that return at
+	/// once; a collection has to wait for the thread until they do.
+	/// </summary>
+	private static bool SuppressesGcTransition(MethodDefinition method)
+	{
+		foreach (var attribute in method.CustomAttributes)
+		{
+			switch (attribute.AttributeType.FullName)
+			{
+				case "System.Runtime.InteropServices.SuppressGCTransitionAttribute":
+					return true;
+
+				case "System.Runtime.InteropServices.UnmanagedCallConvAttribute":
+					foreach (var named in attribute.Fields.Concat(attribute.Properties))
+					{
+						if (named.Name != "CallConvs" || named.Argument.Value is not CustomAttributeArgument[] conventions) continue;
+						if (conventions.Any(convention => (convention.Value as TypeReference)?.FullName == SuppressGcTransitionName)) return true;
+					}
+					break;
+			}
+		}
+		return false;
+	}
+
+	private const string SuppressGcTransitionName = "System.Runtime.CompilerServices.CallConvSuppressGCTransition";
+
 	private MethodDefinition CreatePInvokeStub(MethodDefinition method)
 	{
 		var info = method.PInvokeInfo;
@@ -872,7 +903,7 @@ internal sealed partial class InteropStubGenerator
 			: info.IsCallConvThiscall ? MethodCallingConvention.ThisCall
 			: info.IsCallConvFastcall ? MethodCallingConvention.FastCall
 			: UnmanagedCallConvention(method);
-		var settings = new CallSettings(convention, unicode, info.SupportsLastError);
+		var settings = new CallSettings(convention, unicode, info.SupportsLastError, SuppressesGcTransition(method));
 
 		var holder = GetPInvokeHolder(method.DeclaringType);
 		var address = holder.Addresses[method];
@@ -1009,7 +1040,15 @@ internal sealed partial class InteropStubGenerator
 		}
 
 		// ---- arguments ----
-		var site = new CallSite(returnsHResult ? int32Type : nativeReturnType) { CallingConvention = settings.Convention };
+		// the way a function pointer type says "no transition": a modifier of the return type, which the IR builder reads
+		TypeReference siteReturnType = returnsHResult ? int32Type : nativeReturnType;
+		if (settings.SuppressGcTransition)
+		{
+			var modifier = types.CoreLibModule.GetType("System.Runtime.CompilerServices", "CallConvSuppressGCTransition")
+				?? throw new CompilationException("IL2X.CoreLib.C does not define " + SuppressGcTransitionName);
+			siteReturnType = new OptionalModifierType(modifier, siteReturnType);
+		}
+		var site = new CallSite(siteReturnType) { CallingConvention = settings.Convention };
 		var plans = new List<ArgumentPlan>();
 		for (int i = 0; i != signature.Parameters.Count; ++i)
 		{
@@ -1529,8 +1568,9 @@ internal sealed partial class InteropStubGenerator
 	/// <summary>
 	/// Native code to managed code: the entry points for the delegates of a type and the method that hands them out.
 	///
-	///   static R Callback7(native arguments)   converts the arguments and calls the delegate in slot 7
-	///   static IntPtr GetPointer(D callback)   puts the delegate into a slot and returns the address of its entry point
+	///   static R Invoke(int slot, native arguments)   converts the arguments and calls the delegate in the slot
+	///   static R Callback7(native arguments)          what native code calls: Invoke(7, ...) as a call from native code
+	///   static IntPtr GetPointer(D callback)          puts the delegate into a slot and returns the address of its entry point
 	/// </summary>
 	private void CreateCallbacks(DelegateInterop interop)
 	{
@@ -1605,6 +1645,30 @@ internal sealed partial class InteropStubGenerator
 			}
 		}
 
+		// ---- R Invoke(int slot, native arguments) ----
+		var invokeSlot = CreateMethod("Invoke", nativeReturnType);
+		invokeSlot.Parameters.Add(new ParameterDefinition("slot", ParameterAttributes.None, int32Type));
+		for (int i = 0; i != nativeTypes.Count; ++i)
+		{
+			invokeSlot.Parameters.Add(new ParameterDefinition(invoke.Parameters[i].Name, ParameterAttributes.None, nativeTypes[i]));
+		}
+		{
+			var il = invokeSlot.Body.GetILProcessor();
+			il.Emit(OpCodes.Ldsfld, interop.Slots);
+			il.Emit(OpCodes.Ldarg, invokeSlot.Parameters[0]);
+			il.Emit(OpCodes.Ldelem_Ref);
+			il.Emit(OpCodes.Castclass, delegateType);
+			for (int i = 0; i != nativeTypes.Count; ++i)
+			{
+				il.Emit(OpCodes.Ldarg, invokeSlot.Parameters[i + 1]);
+				conversions[i]?.Invoke(il);
+			}
+			il.Emit(OpCodes.Callvirt, invoke);
+			if (returnsValue) convertResult?.Invoke(il);
+			il.Emit(OpCodes.Ret);
+			Finish(invokeSlot);
+		}
+
 		// ---- the entry points ----
 		var callbacks = new MethodDefinition[CallbackSlots];
 		for (int slot = 0; slot != CallbackSlots; ++slot)
@@ -1617,20 +1681,13 @@ internal sealed partial class InteropStubGenerator
 				callback.Parameters.Add(new ParameterDefinition(invoke.Parameters[i].Name, ParameterAttributes.None, nativeTypes[i]));
 			}
 
-			var il = callback.Body.GetILProcessor();
-			il.Emit(OpCodes.Ldsfld, interop.Slots);
-			il.Emit(OpCodes.Ldc_I4, slot);
-			il.Emit(OpCodes.Ldelem_Ref);
-			il.Emit(OpCodes.Castclass, delegateType);
-			for (int i = 0; i != nativeTypes.Count; ++i)
+			int number = slot;
+			EmitCallFromNative(callback, il =>
 			{
-				il.Emit(OpCodes.Ldarg, callback.Parameters[i]);
-				conversions[i]?.Invoke(il);
-			}
-			il.Emit(OpCodes.Callvirt, invoke);
-			if (returnsValue) convertResult?.Invoke(il);
-			il.Emit(OpCodes.Ret);
-			Finish(callback);
+				il.Emit(OpCodes.Ldc_I4, number);
+				foreach (var parameter in callback.Parameters) il.Emit(OpCodes.Ldarg, parameter);
+				il.Emit(OpCodes.Call, invokeSlot);
+			});
 			callbacks[slot] = callback;
 		}
 
@@ -1702,11 +1759,127 @@ internal sealed partial class InteropStubGenerator
 			Finish(getPointerOrThrow);
 		}
 
+		interop.Holder.Methods.Add(invokeSlot);
 		foreach (var callback in callbacks) interop.Holder.Methods.Add(callback);
 		interop.Holder.Methods.Add(getPointer);
 		interop.Holder.Methods.Add(getPointerOrThrow);
 		interop.GetPointer = getPointer;
 		interop.GetPointerOrThrow = getPointerOrThrow;
+	}
+
+	/// <summary>
+	/// The body of a function that native code calls. It holds no object references itself and does nothing
+	/// but call the method that does the work (<paramref name="call"/> loads the arguments and calls it)
+	/// between InteropMarshal's EnterCallback and LeaveCallback: PortableGC is told that the thread runs
+	/// compiled code again only by EnterCallback, and before that nothing of the collector's may be touched,
+	/// which a method with object references does on entry where their slots are registered (WASM, asm.js).
+	/// </summary>
+	private void EmitCallFromNative(MethodDefinition entry, Action<ILProcessor> call)
+	{
+		var transition = types.CoreLibModule.GetType("IL2X.Runtime", "CallbackTransition")
+			?? throw new CompilationException("IL2X.CoreLib.C does not define IL2X.Runtime.CallbackTransition, so native code cannot call the program");
+		var frameType = types.CoreLibModule.GetType("IL2X.Runtime", "CallbackFrame")
+			?? throw new CompilationException("IL2X.CoreLib.C does not define IL2X.Runtime.CallbackFrame");
+		var enter = transition.Methods.FirstOrDefault(method => method.Name == "Enter")
+			?? throw new CompilationException("IL2X.CoreLib.C does not define IL2X.Runtime.CallbackTransition.Enter");
+		var leave = transition.Methods.FirstOrDefault(method => method.Name == "Leave")
+			?? throw new CompilationException("IL2X.CoreLib.C does not define IL2X.Runtime.CallbackTransition.Leave");
+
+		var il = entry.Body.GetILProcessor();
+		var frame = Local(il, frameType);
+		bool returnsValue = types.ResolveType(entry.ReturnType, GenericContext.Empty).Kind != ResolvedTypeKind.Void;
+		VariableDefinition? result = returnsValue ? Local(il, entry.ReturnType) : null;
+
+		il.Emit(OpCodes.Ldloca, frame);
+		il.Emit(OpCodes.Conv_U);
+		il.Emit(OpCodes.Call, enter);
+		call(il);
+		if (result != null) il.Emit(OpCodes.Stloc, result);
+		il.Emit(OpCodes.Ldloca, frame);
+		il.Emit(OpCodes.Conv_U);
+		il.Emit(OpCodes.Call, leave);
+		if (result != null) il.Emit(OpCodes.Ldloc, result);
+		il.Emit(OpCodes.Ret);
+		Finish(entry);
+	}
+
+	/// <summary>
+	/// The function whose address 'ldftn' of an [UnmanagedCallersOnly] method gives: it has the signature and
+	/// the calling convention of the method and calls it as a call from native code (see
+	/// <see cref="EmitCallFromNative"/>). The method itself stays an ordinary one.
+	/// </summary>
+	public ResolvedMethod GetUnmanagedCallersOnlyEntry(ResolvedMethod method)
+	{
+		var definition = method.Definition;
+		if (!unmanagedCallersOnlyEntries.TryGetValue(definition, out object? entry))
+		{
+			try
+			{
+				entry = CreateUnmanagedCallersOnlyEntry(definition);
+			}
+			catch (CompilationException exception)
+			{
+				entry = $"[UnmanagedCallersOnly] method '{method.FullName}' cannot be called by native code: {exception.Message}";
+			}
+			unmanagedCallersOnlyEntries.Add(definition, entry);
+		}
+		if (entry is string message) throw new CompilationException(message);
+		return types.ResolveMethod((MethodDefinition)entry, GenericContext.Empty);
+	}
+
+	/// <summary>Whether the method is marked [UnmanagedCallersOnly].</summary>
+	public static bool IsUnmanagedCallersOnly(MethodDefinition method)
+	{
+		return method.HasCustomAttributes
+			&& method.CustomAttributes.Any(attribute => attribute.AttributeType.FullName == "System.Runtime.InteropServices.UnmanagedCallersOnlyAttribute");
+	}
+
+	private MethodDefinition CreateUnmanagedCallersOnlyEntry(MethodDefinition method)
+	{
+		// what .NET asks of such a method
+		if (!method.IsStatic) throw Unsupported("it is not static");
+		if (method.HasGenericParameters || method.DeclaringType.HasGenericParameters) throw Unsupported("it is generic or a method of a generic type");
+
+		var convention = MethodCallingConvention.Unmanaged;
+		foreach (var attribute in method.CustomAttributes)
+		{
+			if (attribute.AttributeType.FullName != "System.Runtime.InteropServices.UnmanagedCallersOnlyAttribute") continue;
+			foreach (var named in attribute.Fields.Concat(attribute.Properties))
+			{
+				if (named.Name != "CallConvs" || named.Argument.Value is not CustomAttributeArgument[] conventions) continue;
+				foreach (var item in conventions)
+				{
+					switch ((item.Value as TypeReference)?.FullName)
+					{
+						case "System.Runtime.CompilerServices.CallConvCdecl": convention = MethodCallingConvention.C; break;
+						case "System.Runtime.CompilerServices.CallConvStdcall": convention = MethodCallingConvention.StdCall; break;
+						case "System.Runtime.CompilerServices.CallConvThiscall": convention = MethodCallingConvention.ThisCall; break;
+						case "System.Runtime.CompilerServices.CallConvFastcall": convention = MethodCallingConvention.FastCall; break;
+					}
+				}
+			}
+		}
+
+		if (!unmanagedCallersOnlyHolders.TryGetValue(method.DeclaringType, out var holder))
+		{
+			holder = new TypeDefinition(InteropNamespace, "UnmanagedCallers_" + method.DeclaringType.FullName.Replace('/', '+'),
+				TypeAttributes.Abstract | TypeAttributes.Sealed | TypeAttributes.BeforeFieldInit, objectDefinition);
+			unmanagedCallersOnlyHolders.Add(method.DeclaringType, holder);
+		}
+
+		var entry = CreateMethod(method.Name, method.ReturnType);
+		entry.CallingConvention = convention;
+		foreach (var parameter in method.Parameters)
+		{
+			entry.Parameters.Add(new ParameterDefinition(parameter.Name, ParameterAttributes.None, parameter.ParameterType));
+		}
+		EmitCallFromNative(entry, il =>
+		{
+			foreach (var parameter in entry.Parameters) il.Emit(OpCodes.Ldarg, parameter);
+			il.Emit(OpCodes.Call, method);
+		});
+		holder.Methods.Add(entry);
+		return entry;
 	}
 
 	/// <summary>

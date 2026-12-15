@@ -143,6 +143,44 @@ void il2x_gc_blocking_leave(void);
 void il2x_gc_set_blocking_root(void* object);
 
 /*
+ * Calls from compiled code into native code of the program: a P/Invoke method, or a call through an
+ * unmanaged function pointer. As in .NET the thread is outside compiled code for the whole call, however
+ * long the function takes: it counts as stopped for a collection, which finds its references in what the
+ * thread had on its stack and in its registers when it left. The compiler puts il2x_gc_native_enter right
+ * before such a call and il2x_gc_native_leave right after it, with nothing in between;
+ * [SuppressGCTransition] leaves both out. il2x_gc_native_leave keeps the error code of the system
+ * (GetLastError, errno) that the function left behind.
+ *
+ * Only PortableGC in a program with threads needs this: BoehmGC stops threads from the outside, and a
+ * program without threads has nobody to wait for. Everywhere else both are nothing at all.
+ */
+#if defined(IL2X_THREADS) && defined(IL2X_PORTABLE_GC)
+void il2x_gc_native_enter(void);
+void il2x_gc_native_leave(void);
+#else
+#define il2x_gc_native_enter() ((void)0)
+#define il2x_gc_native_leave() ((void)0)
+#endif
+
+/*
+ * The reverse: native code calls a function of the program (a delegate that was turned into a function
+ * pointer, an [UnmanagedCallersOnly] method). il2x_gc_callback_enter makes the thread one that runs
+ * compiled code, whatever it was before: a thread that is inside il2x_gc_native_enter or a blocking
+ * region comes back from it, and a thread the collector has never seen (one that native code started) is
+ * attached. il2x_gc_callback_leave puts back what was there. Both are called by a function that holds no
+ * managed references itself, around the call of the one that does.
+ */
+typedef struct il2x_gc_callback
+{
+	void* blocking_root; /* of the blocking region the thread was called back from */
+	unsigned blocking_depth; /* of that region; 0: the thread was running compiled code */
+	int attached; /* the thread came from native code for this call: none of the program's code is on its stack before or after */
+} il2x_gc_callback;
+
+void il2x_gc_callback_enter(il2x_gc_callback* saved);
+void il2x_gc_callback_leave(il2x_gc_callback* saved);
+
+/*
  * Mutex acquire helpers (PortableGC). Contended il2x_mutex_lock waits must count as blocking; the collector
  * thread (already SAFEPOINT) must not nest blocking_leave or it deadlocks on stop_requested.
  * Returns 1 when leave must be paired. Other backends return 0 / no-op.

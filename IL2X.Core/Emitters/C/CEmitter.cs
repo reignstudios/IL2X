@@ -45,7 +45,7 @@ public sealed partial class CEmitter : IEmitter
 			target.ThreadEmulation = true;
 
 		// Native / calli / C-expression → managed: C-ABI stubs that push resumable frames
-		// (Thread.Run, reflection invokers, RuntimeType.FromHandle for typeof / IRTypeObject).
+		// (Thread.Run, reflection invokers, RuntimeType.FromHandle for typeof / IRTypeObject, functions native code calls).
 		if (state.ResumableEmit)
 		{
 			var typeObjectFactory = state.Types.TypeObjectFactory;
@@ -62,6 +62,9 @@ public sealed partial class CEmitter : IEmitter
 					&& method.Name == "Run"
 					&& method.IsStatic
 					&& method.DeclaringType.FullName == "System.Threading.Thread")
+					method.NeedsManagedEntryStub = true;
+				// what native code is given as a function pointer: a delegate's callback, an [UnmanagedCallersOnly] method
+				if (method.IsNativeEntry && state.UsesResumableAbi(method))
 					method.NeedsManagedEntryStub = true;
 			}
 

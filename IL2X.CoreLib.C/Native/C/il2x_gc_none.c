@@ -116,6 +116,15 @@ void il2x_gc_unwind_shadow(void* checkpoint) { (void)checkpoint; }
 void il2x_gc_blocking_enter(void) { }
 void il2x_gc_blocking_leave(void) { }
 void il2x_gc_set_blocking_root(void* object) { (void)object; }
+
+void il2x_gc_callback_enter(il2x_gc_callback* saved)
+{
+	saved->blocking_root = 0;
+	saved->blocking_depth = 0;
+	saved->attached = 0;
+}
+
+void il2x_gc_callback_leave(il2x_gc_callback* saved) { (void)saved; }
 int il2x_gc_mutex_block_enter(void) { return 0; }
 void il2x_gc_mutex_block_leave(int entered) { (void)entered; }
 void il2x_gc_safepoint(void) { }

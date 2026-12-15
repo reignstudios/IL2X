@@ -20,6 +20,39 @@ namespace IL2X.Runtime
 	}
 
 	/// <summary>
+	/// What the function native code calls keeps on its stack for the time of the call: room for the
+	/// il2x_callback_frame of the runtime (il2x_runtime.h), which checks that it fits. Nothing reads the fields.
+	/// </summary>
+	internal struct CallbackFrame
+	{
+#pragma warning disable CS0169, IDE0051 // the fields are only there for their size
+		private nint _word0, _word1, _word2, _word3;
+#pragma warning restore CS0169, IDE0051
+	}
+
+	/// <summary>
+	/// The two calls the compiler puts into every function that native code calls (the entry points of
+	/// delegates that were turned into function pointers, and of [UnmanagedCallersOnly] methods), around the
+	/// call of the method that does the work. A class of its own with no static fields: calling it must not
+	/// run a static constructor, because before <see cref="Enter"/> the thread is not one that runs compiled
+	/// code as far as the collector knows.
+	/// </summary>
+	internal static unsafe class CallbackTransition
+	{
+		/// <summary>
+		/// From here on the thread runs compiled code, and an exception that nothing catches before
+		/// <see cref="Leave"/> ends the program. <paramref name="frame"/> is the address of a
+		/// <see cref="CallbackFrame"/> of the caller.
+		/// </summary>
+		[NativeExtern(NativeTarget.C, "il2x_callback_enter", Header = "il2x_runtime.h")]
+		internal static extern void Enter(void* frame);
+
+		/// <summary>Undoes <see cref="Enter"/>.</summary>
+		[NativeExtern(NativeTarget.C, "il2x_callback_leave", Header = "il2x_runtime.h")]
+		internal static extern void Leave(void* frame);
+	}
+
+	/// <summary>
 	/// What the code the compiler generates for calls between managed and native code is made of.
 	///
 	/// IL2X has no marshalling engine that works from metadata at run time. For every P/Invoke method, every

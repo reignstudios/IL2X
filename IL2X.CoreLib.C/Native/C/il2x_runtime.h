@@ -200,6 +200,27 @@ extern IL2X_THREAD_LOCAL il2x_object* il2x_exception_current;
 IL2X_NORETURN void il2x_throw(il2x_object* exception);
 
 /*
+ * A call from native code into the program: a delegate that was turned into a function pointer, or an
+ * [UnmanagedCallersOnly] method. The function native code calls holds no managed references; it calls
+ * il2x_callback_enter, then the function that does the work, then il2x_callback_leave, with a frame of its
+ * own stack (IL2X.Runtime.CallbackFrame in generated code, which is at least as large).
+ *
+ * Between the two the thread runs compiled code as far as the collector is concerned (il2x_gc_callback_enter).
+ *
+ * An exception that nothing inside the call catches goes on to the handlers of the code that called out to
+ * native code, past the native functions in between, as it does in .NET on Windows; il2x_callback_leave
+ * is not called then. On a thread that native code started there is no such code, and the exception ends
+ * the program as an unhandled one.
+ */
+typedef struct il2x_callback_frame
+{
+	il2x_gc_callback gc;
+} il2x_callback_frame;
+
+void il2x_callback_enter(void* frame);
+void il2x_callback_leave(void* frame);
+
+/*
  * The message an exception was created with as UTF-16 text, or 0 when it has none. The generated program sets
  * the function at startup; the report of an unhandled exception shows the message behind the type name.
  * Deviation from .NET: it is the text given to the constructor, not what the Message property returns (no
