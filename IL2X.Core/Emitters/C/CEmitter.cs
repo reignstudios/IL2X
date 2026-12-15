@@ -1431,7 +1431,11 @@ public sealed partial class CEmitter : IEmitter
 		{
 			request.Defines.Add(CRuntimeFiles.WeakReferencesDefine);
 		}
-		if (state.Program.FinalizerStarter != null) request.Defines.Add(CRuntimeFiles.FinalizersDefine);
+		if (state.Program.FinalizerStarter != null
+			|| state.Program.Methods.Any(method => method.GetNativeExtern(NativeTarget.C) is { } native && CRuntimeFiles.IsFinalizerFunction(native.Name)))
+		{
+			request.Defines.Add(CRuntimeFiles.FinalizersDefine);
+		}
 
 		// Asm.js: any threaded build uses emulation (no -pthread). Primary gate is reachable Thread.Start;
 		// ThreadHeader from emit is the err-towards-on safety net (same as threads above).

@@ -61,7 +61,7 @@ internal sealed class CEmitState
 		foreach (var method in methods)
 		{
 			var native = method.GetNativeExtern(NativeTarget.C);
-			if (native != null && native.Name == CRuntimeFiles.ThreadStartNativeName)
+			if (native != null && native.Name is CRuntimeFiles.ThreadStartNativeName or CRuntimeFiles.FinalizerThreadNativeName)
 				return true;
 
 			// Managed Thread.Start / UnsafeStart (they call the native above).

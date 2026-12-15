@@ -943,6 +943,9 @@ public sealed class ProgramAnalyzer
 		try
 		{
 			if (type.StaticConstructor == null) return;
+
+			// which of the two runs the finalizers, and whether one does, is not for the program to say (StartFinalizers)
+			if (type == types.FinalizerThreadType || type == types.FinalizerMainType) return;
 			runner = types.TypeListing.GetInitializerRunner(type);
 		}
 		catch (CompilationException)

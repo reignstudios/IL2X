@@ -32,9 +32,17 @@ internal static class CRuntimeFiles
 
 	/// <summary>
 	/// Defined for a program that creates objects of a class with a finalizer. Every other program is built
-	/// without the code that finds the objects whose finalizers are due and runs them.
+	/// without the code that finds the objects whose finalizers are due and runs them, unless reflection
+	/// keeps the code of the core library that calls it (<see cref="IsFinalizerFunction"/>).
 	/// </summary>
 	public const string FinalizersDefine = "IL2X_FINALIZERS";
+
+	/// <summary>Native name of the function that hands the runtime the thread that runs finalizers, which the runtime starts.</summary>
+	public const string FinalizerThreadNativeName = "il2x_finalizers_on_thread";
+
+	/// <summary>The functions of the runtime that only exist with <see cref="FinalizersDefine"/>.</summary>
+	public static bool IsFinalizerFunction(string name) =>
+		name is "il2x_finalizers_on_main_thread" or FinalizerThreadNativeName or "il2x_finalizers_next" or "il2x_finalizers_idle" or "il2x_gc_finalizer_take" or "il2x_monitor_any_entered";
 
 	/// <summary>The functions of il2x_gc.h that only exist with <see cref="WeakReferencesDefine"/>.</summary>
 	public static bool IsWeakSlotFunction(string name) =>
