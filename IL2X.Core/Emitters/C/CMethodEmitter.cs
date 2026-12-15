@@ -118,6 +118,7 @@ internal sealed partial class CMethodEmitter
 
 		var blocks = body.Blocks;
 		var blockCode = new List<StringBuilder>(blocks.Count);
+		for (int i = 0; i != blocks.Count; ++i) blockPositions.Add(blocks[i], i);
 		for (int i = 0; i != blocks.Count; ++i)
 		{
 			var code = new StringBuilder();
@@ -472,9 +473,14 @@ internal sealed partial class CMethodEmitter
 
 	private void NoteGcLive(IRVariable variable) => gcLiveSlots?.Add(variable);
 
+	// Where each block stands in the method. A loop has a jump to a block that stands at or before the one
+	// it comes from, whatever the order is. The ids do not give that order: the blocks of an inlined call
+	// stand between the two halves of the block that made the call, and their ids are the newest ones.
+	private readonly Dictionary<IRBlock, int> blockPositions = [];
+
 	private void EmitSafepointIfBackEdge(StringBuilder code, IRBlock from, IRBlock to)
 	{
-		if (to.Id > from.Id) return;
+		if (blockPositions[to] > blockPositions[from]) return;
 		// Poll on loop back-edges so non-allocating loops still participate in STW.
 		if (portableGc)
 			Line(code, "il2x_gc_safepoint()");
