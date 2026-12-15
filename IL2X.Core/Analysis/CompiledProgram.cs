@@ -86,6 +86,13 @@ public sealed class CompiledProgram
 	/// </summary>
 	public ResolvedType? FinalizerStarter { get; init; }
 
+	/// <summary>
+	/// The type whose static constructor sets up what is done for a thread native code started when it ends,
+	/// in a program that native code can call and that can start threads; null in every other program (see
+	/// <see cref="ProgramAnalyzer.NativeThreadStarter"/>).
+	/// </summary>
+	public ResolvedType? NativeThreadStarter { get; init; }
+
 	public OptimizationDescription Optimization { get; }
 
 	/// <summary>Reachable methods declared by a type.</summary>

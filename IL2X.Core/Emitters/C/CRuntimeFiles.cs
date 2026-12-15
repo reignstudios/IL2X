@@ -55,6 +55,16 @@ internal static class CRuntimeFiles
 	/// </summary>
 	public const string ThreadEmulationDefine = "IL2X_THREAD_EMULATION";
 
+	/// <summary>
+	/// Header of il2x_thread_detach, the function native code calls on a thread it started before that thread
+	/// ends. Part of a program that native code can call (<see cref="CallbackEnterNativeName"/>) or that is
+	/// linked with native code of its own, which may refer to the function.
+	/// </summary>
+	public const string NativeThreadHeader = "il2x_native_thread.h";
+
+	/// <summary>Native name of what every function that native code can call does first.</summary>
+	public const string CallbackEnterNativeName = "il2x_callback_enter";
+
 	/// <summary>Native name of <c>Thread.Start</c> / <c>UnsafeStart</c> (<see cref="ThreadHeader"/>).</summary>
 	public const string ThreadStartNativeName = "il2x_thread_start";
 

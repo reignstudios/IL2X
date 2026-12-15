@@ -61,8 +61,11 @@ namespace System.Threading
 		// Keeps the object of the main thread alive: the native runtime remembers it where the garbage collector does not look.
 		private static Thread? s_mainThread;
 
-		// The same for the threads native code started, once they asked for their object: a list through _nextForeign.
+		// The same for the threads native code started, once they asked for their object: a list through
+		// _nextForeign, which a thread leaves when native code says that it ends (Detach). s_foreignLock is 1
+		// while a thread takes its object out of the list.
 		private static Thread? s_foreignThreads;
+		private static int s_foreignLock;
 		private Thread? _nextForeign;
 
 		private ThreadStart? _start;
@@ -159,6 +162,37 @@ namespace System.Threading
 			}
 			RuntimeNative.ThreadSetObject(thread);
 			return thread;
+		}
+
+		/// <summary>
+		/// Called by the native runtime on a thread that native code started, when native code says that the
+		/// thread is about to end (il2x_thread_detach): what <see cref="Run"/> does for a thread of the
+		/// program when its method has returned. Only in a program that native code can call.
+		/// </summary>
+		internal static void Detach()
+		{
+			Action? exiting = ThreadExiting;
+			if (exiting != null) exiting();
+
+			// a thread that never asked for its object has none
+			object? current = RuntimeNative.ThreadGetObject();
+			if (current == null) return;
+			var thread = (Thread)current;
+
+			// One thread at a time takes an object out of the list. Others may add theirs meanwhile, which
+			// only changes the head: when the head is no longer this object, the object has one before it.
+			while (Interlocked.CompareExchange(ref s_foreignLock, 1, 0) != 0) Yield();
+			if (Interlocked.CompareExchange(ref s_foreignThreads, thread._nextForeign, thread) != thread)
+			{
+				Thread? previous = Volatile.Read(ref s_foreignThreads);
+				while (previous != null && previous._nextForeign != thread) previous = previous._nextForeign;
+				if (previous != null) previous._nextForeign = thread._nextForeign;
+			}
+			thread._nextForeign = null;
+			Volatile.Write(ref s_foreignLock, 0);
+
+			thread._slotValues = null;
+			RuntimeNative.ThreadFinish(ref thread._finished, ref thread._background);
 		}
 
 		public int ManagedThreadId => _id;

@@ -1,0 +1,10 @@
+calls gave 84, wrong 0
+threads of their own that have ended: True
+what they held is gone: True
+tracked values: 84, one of each thread: True
+said before the first call and twice after the last: 80
+carried on after saying it: 4160
+never said it: 80
+many threads: 400, wrong 0
+nothing changes on the main thread: True, on a thread of the program: True, inside a call: True (12)
+done

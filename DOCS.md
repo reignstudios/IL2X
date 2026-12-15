@@ -116,7 +116,7 @@ PortableGC **root mode is not a user option.** An internal compiler table maps p
 
 - **What it costs.** A program with such fields is built with `IL2X_THREAD_STATICS`: every thread that touches one gets one block of memory for all of them, and reading a field is one check and an addition more than reading an ordinary static field. A program without such fields has none of it, and the fields work in a program without threads too.
 - **A `ThreadLocal<T>` that is dropped without `Dispose`** keeps its values until the threads that stored them end. .NET frees them when the finalizer of the `ThreadLocal<T>` has run; here `ThreadLocal<T>` has no finalizer.
-- **A thread that native code started** and that called into the program keeps its thread static fields, its `ThreadLocal<T>` values and its `Thread` object until the program ends, also after the thread has ended. `Thread.CurrentThread` on such a thread is a `Thread` of its own, a background thread as in .NET.
+- **A thread that native code started** and that called into the program keeps its thread static fields, its `ThreadLocal<T>` values and its `Thread` object until the program ends, also after the thread has ended, unless the native code says that the thread ends (`il2x_thread_detach`, see [Threads that native code starts](#threads-that-native-code-starts)). `Thread.CurrentThread` on such a thread is a `Thread` of its own, a background thread as in .NET.
 
 **`gcc` is not supported on Windows.** Naming it there is an error before anything is compiled:
 
@@ -276,7 +276,7 @@ What the generated code needs is in the core library of IL2X:
 - **`[SuppressGCTransition]`** on a P/Invoke method, and `CallConvSuppressGCTransition` in the convention of a function pointer, leave the two steps out. As in .NET that is for short functions that neither wait nor call back: a collection has to wait until such a function returns.
 - **What it costs.** Only PortableGC in a program that can start threads does anything around a call into native code; with BoehmGC, with `--gc none` and in a program without threads such a call is a plain C call. A call from native code costs two small calls of the runtime everywhere.
 - **An exception that leaves a method native code called** ends the program as an unhandled exception (the report on standard error, exit code 255), as in .NET Native AOT and in .NET on Linux and macOS. It does not reach a `catch` or `finally` of the code that made the native call: C has nothing to unwind the native functions in between with. Deviation from .NET with its JIT on Windows, which passes the exception on through native functions the system can unwind. Catch inside the method what the caller should not die of.
-- **A thread that native code started** keeps a small record in PortableGC until the program ends, also after the thread has ended. The same goes for its thread static fields and its `Thread` object, with every collector.
+- **A thread that native code started** keeps a small record in PortableGC until the program ends, also after the thread has ended. The same goes for its thread static fields, its `ThreadLocal<T>` values and its `Thread` object, with every collector. Nothing tells the runtime that such a thread has ended, unless the native code does, see [Threads that native code starts](#threads-that-native-code-starts).
 
 Deviations from .NET:
 
@@ -284,6 +284,23 @@ Deviations from .NET:
 - **`BStrStringMarshaller` and the COM marshallers** (`ComVariantMarshaller`, `[GeneratedComInterface]`, ...) are not part of the core library. A program that uses them is compiled with a warning and throws `NotSupportedException` where it reaches them.
 
 Memory the marshallers hand over or take over (a string or an array as the result, `ref` and `out` arguments) is allocated and released as in .NET, see [Memory that crosses to native code](#memory-that-crosses-to-native-code).
+
+### Threads that native code starts
+
+A thread that native code started and that called the program has what every thread of the program has: thread static fields, `ThreadLocal<T>` values, a `Thread` object, and with PortableGC a small record in the collector. Nothing tells the runtime when such a thread ends, so all of that stays until the program ends. Native code that started a thread and called the program on it can say that the thread is about to end, with a function of the IL2X runtime:
+
+```c
+void il2x_thread_detach(void);
+```
+
+It is the same function on every system and with every compiler, like `mono_thread_detach` of Mono and `DetachCurrentThread` of JNI, and it is public API of the runtime: its name and what it does stay. Native code that is linked into the program (`--native-library`, `--lib`, `--source`) declares it as above and calls it on the thread that ends, when no function of the program is running on that thread any more.
+
+- **What the call does.** The thread is what it was before its first call into the program. Its thread static fields and its `ThreadLocal<T>` values are let go, so the collector frees what only they held. Its `Thread` object reads as a thread that has ended (`IsAlive` is `false`, `Join` returns), as in .NET once such a thread is gone. PortableGC drops its record of the thread.
+- **A thread may carry on after the call.** The next call into the program makes it known again, as a new thread to the program: new thread static fields, and a new `Thread` object with a new `ManagedThreadId`.
+- **Where the call does nothing:** on the main thread and on a thread the program started with `Thread.Start`, which end on their own; while a function of the program is still running on the thread, that is inside a call from native code; on a thread that never called the program, or a second time; in a program that never starts a thread, which has its main thread only; on asm.js, where native code has no threads of its own; with `--gc none`.
+- **A thread that ends without the call** behaves as before: what it had stays until the program ends. That is no error, only memory that is not given back, and it matters for a program whose native code starts many threads over its run.
+- **Native code in a library that is loaded when the program runs** (a DLL or a shared library) cannot reach the function: the executable does not export it. Such code ends its threads without the call.
+- **What it costs.** The function is part of a program that native code can call or that is linked with native code of its own; other programs do not have it.
 
 ### Memory that crosses to native code
 

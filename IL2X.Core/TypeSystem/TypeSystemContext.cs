@@ -359,6 +359,20 @@ public sealed partial class TypeSystemContext
 	public ResolvedType FinalizerThreadType => GetCoreType("IL2X.Runtime", "FinalizerThread");
 	public ResolvedType FinalizerMainType => GetCoreType("IL2X.Runtime", "FinalizerMain");
 
+	private ResolvedMethod? callbackEnter;
+
+	/// <summary>
+	/// IL2X.Runtime.CallbackTransition.Enter(void*): the first thing every function does that native code
+	/// can call. A program that has it can be called by native code, also on threads native code started.
+	/// </summary>
+	public ResolvedMethod? CallbackEnter => callbackEnter ??= GetCoreType("IL2X.Runtime", "CallbackTransition").FindMethod("Enter");
+
+	/// <summary>
+	/// IL2X.Runtime.NativeThreads: its static constructor runs before Main in a program that native code can
+	/// call and that can start threads (see <see cref="Analysis.ProgramAnalyzer.NativeThreadStarter"/>).
+	/// </summary>
+	public ResolvedType NativeThreadsType => GetCoreType("IL2X.Runtime", "NativeThreads");
+
 	private ResolvedMethod? uninitializedLookup;
 
 	/// <summary>

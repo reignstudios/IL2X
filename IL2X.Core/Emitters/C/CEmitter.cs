@@ -1038,6 +1038,12 @@ public sealed partial class CEmitter : IEmitter
 			code.Append("\tif (!IL2X_STATIC_INIT_DONE(").Append(names.StaticInitFlag(finalizerStarter)).Append(")) ").Append(names.StaticInitFunction(finalizerStarter)).Append("();\n");
 		}
 
+		// what is done for a thread native code started when it ends is set before native code can call the program
+		if (program.NativeThreadStarter is { } nativeThreadStarter)
+		{
+			code.Append("\tif (!IL2X_STATIC_INIT_DONE(").Append(names.StaticInitFlag(nativeThreadStarter)).Append(")) ").Append(names.StaticInitFunction(nativeThreadStarter)).Append("();\n");
+		}
+
 		// nothing calls into the type of Main first, so its static constructor is triggered here
 		var entryType = entryPoint.DeclaringType;
 		if (entryType.StaticConstructor is { IsReachable: true } && !entryType.IsBeforeFieldInit)
@@ -1344,7 +1350,19 @@ public sealed partial class CEmitter : IEmitter
 			needed.Add(CRuntimeFiles.ResumableSource);
 		}
 
-		foreach (string header in units.SelectMany(unit => unit.AllNativeHeaders).Distinct())
+		var headers = units.SelectMany(unit => unit.AllNativeHeaders).Distinct().ToList();
+
+		// Native code that started a thread and called the program on it can say when that thread ends
+		// (il2x_thread_detach). Native code that is linked into the program may refer to that function
+		// whether the program can be called or not.
+		if (!headers.Contains(CRuntimeFiles.NativeThreadHeader)
+			&& (target.NativeLibraries.Count != 0 || target.AdditionalSourceFiles.Count != 0 || target.Libraries.Count != 0
+				|| state.Program.Methods.Any(method => method.GetNativeExtern(NativeTarget.C)?.Name == CRuntimeFiles.CallbackEnterNativeName)))
+		{
+			headers.Add(CRuntimeFiles.NativeThreadHeader);
+		}
+
+		foreach (string header in headers)
 		{
 			if (!CRuntimeFiles.Exists(header)) continue;
 			needed.Add(header);

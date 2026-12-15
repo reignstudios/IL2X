@@ -1,0 +1,4 @@
+before: True
+after the call: True
+around and inside a call from native code: 42, True
+the main thread: True

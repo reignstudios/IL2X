@@ -140,6 +140,13 @@ public sealed class ProgramAnalyzer
 	/// </summary>
 	public ResolvedType? FinalizerStarter { get; private set; }
 
+	/// <summary>
+	/// In a program that native code can call and that can start threads: the type of the core library whose
+	/// static constructor, run before Main, tells the runtime what to do for a thread native code started
+	/// when native code says that the thread ends (il2x_thread_detach). Null in every other program.
+	/// </summary>
+	public ResolvedType? NativeThreadStarter { get; private set; }
+
 	public void Run(IEnumerable<ResolvedMethod> roots)
 	{
 		ResetFlags();
@@ -155,7 +162,7 @@ public sealed class ProgramAnalyzer
 				if (body != null) ScanBody(body);
 			}
 		}
-		while (DescribeGenericMembers() || StartFinalizers());
+		while (DescribeGenericMembers() || StartFinalizers() || StartNativeThreads());
 
 		foreach (var type in usedTypes)
 		{
@@ -367,6 +374,20 @@ public sealed class ProgramAnalyzer
 		if (FinalizerStarter == starter || FinalizerStarter == types.FinalizerThreadType) return false;
 		FinalizerStarter = starter;
 		MarkMethod(starter.StaticConstructor!);
+		return true;
+	}
+
+	/// <summary>
+	/// Called when everything the program reaches is known: a program that native code can call and that can
+	/// start threads gets the code that tidies up after a thread native code started. Returns whether it
+	/// made more code part of the program.
+	/// </summary>
+	private bool StartNativeThreads()
+	{
+		if (NativeThreadStarter != null || types.CallbackEnter is not { } enter || !reachableMethods.Contains(enter)) return false;
+		if (!Emitters.C.CEmitState.CanStartThreads(reachableMethods)) return false;
+		NativeThreadStarter = types.NativeThreadsType;
+		MarkMethod(NativeThreadStarter.StaticConstructor!);
 		return true;
 	}
 
@@ -946,6 +967,9 @@ public sealed class ProgramAnalyzer
 
 			// which of the two runs the finalizers, and whether one does, is not for the program to say (StartFinalizers)
 			if (type == types.FinalizerThreadType || type == types.FinalizerMainType) return;
+
+			// the same for what is done for threads of native code (StartNativeThreads)
+			if (type == types.NativeThreadsType) return;
 			runner = types.TypeListing.GetInitializerRunner(type);
 		}
 		catch (CompilationException)

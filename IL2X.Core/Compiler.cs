@@ -302,7 +302,8 @@ public sealed class Compiler
 			ListedTypes = analyzer.ListedTypes,
 			ReflectedTypes = analyzer.ReflectedTypes,
 			ModuleInitializers = analyzer.ModuleInitializers,
-			FinalizerStarter = analyzer.FinalizerStarter
+			FinalizerStarter = analyzer.FinalizerStarter,
+			NativeThreadStarter = analyzer.NativeThreadStarter
 		};
 	}
 
