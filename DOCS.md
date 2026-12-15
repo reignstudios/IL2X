@@ -282,6 +282,7 @@ Deviations from .NET:
 - **Aligned blocks on the hosted targets** are ordinary blocks with the aligned address somewhere inside, because C89 has no aligned allocation. Native code cannot release them with `free`, and `NativeMemory.AlignedFree` cannot release a block of `aligned_alloc`.
 - **A size of 0 on the hosted targets**: `Marshal.ReAllocCoTaskMem(block, 0)` returns a block of the smallest size; .NET on Unix releases the block and returns zero.
 - **ANSI elements of an array** (`[DllImport]` without `CharSet.Unicode`): the texts of a `string[]` are UTF-8, like every ANSI text in IL2X, and a `char` of a `char[]` is its low byte. .NET uses the ANSI code page of the system on Windows for both. `ArraySubType = UnmanagedType.LPUTF8Str` is accepted for a `string[]`; .NET refuses it.
+- **Enum types in the structure methods of `Marshal`**: .NET refuses an enum type with `ArgumentException` in `Marshal.PtrToStructure`, `StructureToPtr`, `SizeOf` and `DestroyStructure`. IL2X does so in `PtrToStructure<E>(ptr)` and `PtrToStructure(ptr, typeof(E))`, where the type is known when the program is compiled, so nothing is tested at run time. `PtrToStructure` with a `Type` that is only known at run time, and the other three methods, treat an enum as its underlying type.
 
 ### Program arguments
 

@@ -117,6 +117,12 @@ internal enum Mode
 	Auto,
 }
 
+internal enum Kind : ushort
+{
+	First,
+	Second,
+}
+
 internal static unsafe class Program
 {
 	[MethodImpl(MethodImplOptions.NoInlining)]
@@ -206,7 +212,49 @@ internal static unsafe class Program
 		Show(Marshal.PtrToStructure((IntPtr)(memory + 48), Hide(typeof(uint))));
 		Console.WriteLine(Marshal.PtrToStructure(IntPtr.Zero, type) == null);
 
+		// an enum is not a structure: its type as the type argument or as typeof(E) is refused
+		*(int*)(memory + 56) = 2;
+		try
+		{
+			Console.WriteLine(Marshal.PtrToStructure<Mode>((IntPtr)(memory + 56)) == Mode.Auto);
+		}
+		catch (ArgumentException e)
+		{
+			Console.WriteLine("ArgumentException " + e.ParamName);
+		}
+		try
+		{
+			Console.WriteLine(Marshal.PtrToStructure((IntPtr)(memory + 56), typeof(Mode)) != null);
+		}
+		catch (ArgumentException e)
+		{
+			Console.WriteLine("ArgumentException " + e.ParamName);
+		}
+		try
+		{
+			Console.WriteLine(Marshal.PtrToStructure<Shade>(IntPtr.Zero) == Shade.Dark);
+		}
+		catch (NullReferenceException)
+		{
+			Console.WriteLine("NullReferenceException");
+		}
+		Console.WriteLine(Marshal.PtrToStructure(IntPtr.Zero, typeof(Shade)) == null);
+		Console.WriteLine(Read<Sample>((IntPtr)(memory + 32)) + ", " + Read<Kind>((IntPtr)(memory + 56)) + ", " + Read<int>((IntPtr)(memory + 56)));
+
 		Marshal.FreeHGlobal((IntPtr)memory);
+	}
+
+	// decided for each type the method is used with
+	private static string Read<T>(IntPtr at) where T : struct
+	{
+		try
+		{
+			return Marshal.PtrToStructure<T>(at).ToString()!;
+		}
+		catch (ArgumentException e)
+		{
+			return "ArgumentException " + e.ParamName;
+		}
 	}
 
 	private static void Enums()

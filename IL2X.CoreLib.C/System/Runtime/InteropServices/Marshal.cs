@@ -438,8 +438,28 @@ namespace System.Runtime.InteropServices
 		}
 
 		/// <summary>
+		/// PtrToStructure&lt;E&gt;(ptr) of an enum E, which .NET refuses: an enum is not a structure with a layout.
+		/// The compiler calls this instead where the type argument is an enum, so nothing is tested at run time.
+		/// </summary>
+		internal static T EnumPtrToStructure<T>(IntPtr ptr)
+		{
+			// like .NET, which looks at the address first
+			if (ptr == 0) ThrowHelper.ThrowNullReference();
+			throw new ArgumentException("The specified structure must be blittable or have layout information.", "structure");
+		}
+
+		/// <summary>The same for PtrToStructure(ptr, typeof(E)), where a null address gives null.</summary>
+		internal static object? EnumPtrToStructureBoxed(IntPtr ptr)
+		{
+			if (ptr == 0) return null;
+			throw new ArgumentException("The specified structure must be blittable or have layout information.", "structure");
+		}
+
+		/// <summary>
 		/// Reads a structure of a type given as an object and returns it boxed; a null address gives null.
-		/// Deviation from .NET: when the type is not typeof(X) at the call the bytes are copied as they are.
+		/// Deviations from .NET when the type is not typeof(X) at the call: the bytes are copied as they are,
+		/// and an enum type is read like its underlying type where .NET throws ArgumentException (it is
+		/// refused where the compiler knows the type, which costs nothing at run time).
 		/// </summary>
 		[RuntimeIntrinsic(RuntimeIntrinsics.MarshalPtrToStructure)]
 		public static object? PtrToStructure(IntPtr ptr, Type structureType)

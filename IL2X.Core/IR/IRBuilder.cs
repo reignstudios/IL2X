@@ -1672,6 +1672,25 @@ public sealed partial class IRBuilder
 			{
 				// the overload that takes the type as an object returns the structure as an object
 				var structureType = MarshalledType(target, arguments.Length == 2 ? arguments[1] : null, out _);
+
+				// An enum is refused like in .NET (ArgumentException), where the type is known here: as the type
+				// argument or as typeof(E). The call is replaced, so no program tests for it at run time.
+				if (structureType is { Kind: ResolvedTypeKind.Enum } && (target.GenericArguments.Count == 1 || arguments[1] is IRLoadToken))
+				{
+					string refusalName = target.GenericArguments.Count == 1 ? "EnumPtrToStructure" : "EnumPtrToStructureBoxed";
+					var refusal = target.DeclaringType.Definition!.Methods.FirstOrDefault(candidate => candidate.Name == refusalName)
+						?? throw new CompilationException($"IL2X.CoreLib.C does not define Marshal.{refusalName}");
+					MethodReference refused = refusal;
+					if (refusal.HasGenericParameters)
+					{
+						var instance = new GenericInstanceMethod(refusal);
+						instance.GenericArguments.Add(SyntheticCode.Reference(structureType));
+						refused = instance;
+					}
+					Push(new IRCall(types.ResolveMethod(refused, context), [arguments[0]], IRCallKind.Direct));
+					return;
+				}
+
 				var read = structureType != null
 					? types.Interop.GetStructureMethod(structureType, target.GenericArguments.Count == 0 ? StructureOperation.ReadObject : StructureOperation.Read)
 					: null;

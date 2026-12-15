@@ -29,6 +29,11 @@ Sample: -2|300 True True
 -2|300 40|300 False 300
 UInt32: 4000000000 True True
 True
+ArgumentException structure
+ArgumentException structure
+NullReferenceException
+True
+40|300, ArgumentException structure, 2
 -- enums of a type given as an object
 Level: Top True True
 Level: Ground True True
