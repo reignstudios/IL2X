@@ -76,27 +76,40 @@ namespace System.Runtime.CompilerServices
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		public static void Write<T>(void* destination, T value) => *(T*)destination = value;
 
-		// Unaligned access: generated C reads and writes whole values through a pointer of the value's type, which
-		// the supported compilers turn into unaligned loads and stores on the CPUs that allow them. A target that
-		// traps on unaligned access needs a different implementation here (a byte wise copy).
+		// Unaligned access: the bytes of the value are copied with memcpy, which has no alignment requirements.
+		// Reading or writing through a pointer of the value's type would tell the C compiler that the address is
+		// aligned for that type, and it may rely on it: asm.js for one reads a float at the address rounded down
+		// to a multiple of 4. The compilers turn a memcpy of a fixed small size into the plain loads and stores
+		// of the CPU where those work for any address, so there is no call.
 
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
-		public static T ReadUnaligned<T>(void* source) => *(T*)source;
+		public static T ReadUnaligned<T>(void* source)
+		{
+			T value;
+			CopyValue(&value, source, (nuint)sizeof(T));
+			return value;
+		}
 
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		public static T ReadUnaligned<T>(scoped ref readonly byte source)
 		{
-			fixed (byte* pointer = &source) return *(T*)pointer;
+			T value;
+			fixed (byte* pointer = &source) CopyValue(&value, pointer, (nuint)sizeof(T));
+			return value;
 		}
 
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
-		public static void WriteUnaligned<T>(void* destination, T value) => *(T*)destination = value;
+		public static void WriteUnaligned<T>(void* destination, T value) => CopyValue(destination, &value, (nuint)sizeof(T));
 
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		public static void WriteUnaligned<T>(ref byte destination, T value)
 		{
-			fixed (byte* pointer = &destination) *(T*)pointer = value;
+			fixed (byte* pointer = &destination) CopyValue(pointer, &value, (nuint)sizeof(T));
 		}
+
+		/// <summary>Copies the bytes of a value to or from a variable of its own: the two never overlap.</summary>
+		[IL2X.NativeExtern(IL2X.NativeTarget.C, "memcpy", Header = "<string.h>")]
+		private static extern void* CopyValue(void* destination, void* source, nuint byteCount);
 
 		/// <summary>
 		/// Leaves the value as it is: tells the C# compiler it is assigned.

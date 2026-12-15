@@ -25,6 +25,10 @@ internal enum StructureOperation
 
 // Marshal.SizeOf, PtrToStructure, StructureToPtr and DestroyStructure for types whose native form differs from
 // the managed one: the same native structures and field by field copies that are used for P/Invoke arguments.
+//
+// The address given to Marshal need not be aligned for the structure, so its fields are never read or written
+// there: the fields are those of a native structure in a local variable, and the bytes of that variable are
+// copied from or to the address as a block (cpblk, which is memcpy in C and has no alignment requirements).
 internal sealed partial class InteropStubGenerator
 {
 	private sealed class StructureInterop
@@ -108,6 +112,7 @@ internal sealed partial class InteropStubGenerator
 		{
 			var il = read.Body.GetILProcessor();
 			var pointer = Local(il, nativePointer);
+			var native = Local(il, plan.Native);
 			var result = Local(il, managed);
 			var notNull = il.Create(OpCodes.Nop);
 			il.Emit(OpCodes.Ldarg_0);
@@ -121,20 +126,22 @@ internal sealed partial class InteropStubGenerator
 				il.Emit(OpCodes.Ldnull);
 				il.Emit(OpCodes.Ret);
 				il.Append(notNull);
+				EmitNativeCopy(il, plan, () => il.Emit(OpCodes.Ldloca, native), () => il.Emit(OpCodes.Ldloc, pointer));
 
 				var constructor = definition.Methods.FirstOrDefault(candidate => candidate.IsConstructor && !candidate.IsStatic && !candidate.HasParameters)
 					?? throw Unsupported("the class has no constructor without parameters");
 				il.Emit(OpCodes.Newobj, constructor);
 				il.Emit(OpCodes.Stloc, result);
-				EmitStructFromNative(il, plan, () => il.Emit(OpCodes.Ldloc, result), () => il.Emit(OpCodes.Ldloc, pointer));
+				EmitStructFromNative(il, plan, () => il.Emit(OpCodes.Ldloc, result), () => il.Emit(OpCodes.Ldloca, native));
 			}
 			else
 			{
 				il.Emit(OpCodes.Call, Helper("ThrowNullReference"));
 				il.Append(notNull);
+				EmitNativeCopy(il, plan, () => il.Emit(OpCodes.Ldloca, native), () => il.Emit(OpCodes.Ldloc, pointer));
 				il.Emit(OpCodes.Ldloca, result);
 				il.Emit(OpCodes.Initobj, managed);
-				EmitStructFromNative(il, plan, () => il.Emit(OpCodes.Ldloca, result), () => il.Emit(OpCodes.Ldloc, pointer));
+				EmitStructFromNative(il, plan, () => il.Emit(OpCodes.Ldloca, result), () => il.Emit(OpCodes.Ldloca, native));
 			}
 			il.Emit(OpCodes.Ldloc, result);
 			il.Emit(OpCodes.Ret);
@@ -171,6 +178,7 @@ internal sealed partial class InteropStubGenerator
 		{
 			var il = write.Body.GetILProcessor();
 			var pointer = Local(il, nativePointer);
+			var native = Local(il, plan.Native);
 			EmitPointerArgument(il, pointer, 1);
 			if (isClass)
 			{
@@ -181,11 +189,12 @@ internal sealed partial class InteropStubGenerator
 				il.Emit(OpCodes.Call, Helper("ThrowArgumentNull"));
 				il.Append(notNull);
 			}
-			il.Emit(OpCodes.Ldloc, pointer);
+			il.Emit(OpCodes.Ldloca, native);
 			il.Emit(OpCodes.Initobj, plan.Native);
 			EmitStructToNative(il, plan,
 				() => il.Emit(isClass ? OpCodes.Ldarg : OpCodes.Ldarga, structure),
-				() => il.Emit(OpCodes.Ldloc, pointer));
+				() => il.Emit(OpCodes.Ldloca, native));
+			EmitNativeCopy(il, plan, () => il.Emit(OpCodes.Ldloc, pointer), () => il.Emit(OpCodes.Ldloca, native));
 			il.Emit(OpCodes.Ret);
 			Finish(write);
 		}
@@ -197,7 +206,12 @@ internal sealed partial class InteropStubGenerator
 			var il = destroy.Body.GetILProcessor();
 			var pointer = Local(il, nativePointer);
 			EmitPointerArgument(il, pointer, 0);
-			EmitStructCleanup(il, plan, () => il.Emit(OpCodes.Ldloc, pointer));
+			if (plan.NeedsCleanup)
+			{
+				var native = Local(il, plan.Native);
+				EmitNativeCopy(il, plan, () => il.Emit(OpCodes.Ldloca, native), () => il.Emit(OpCodes.Ldloc, pointer));
+				EmitStructCleanup(il, plan, () => il.Emit(OpCodes.Ldloca, native));
+			}
 			il.Emit(OpCodes.Ret);
 			Finish(destroy);
 		}
@@ -207,6 +221,15 @@ internal sealed partial class InteropStubGenerator
 		holder.Methods.Add(write);
 		holder.Methods.Add(destroy);
 		return new StructureInterop { SizeOf = sizeOf, Read = read, ReadObject = readObject, Write = write, Destroy = destroy };
+	}
+
+	/// <summary>Copies the bytes of a native structure between a local variable and an address that need not be aligned.</summary>
+	private static void EmitNativeCopy(ILProcessor il, StructPlan plan, Action loadDestination, Action loadSource)
+	{
+		loadDestination();
+		loadSource();
+		il.Emit(OpCodes.Sizeof, plan.Native);
+		il.Emit(OpCodes.Cpblk);
 	}
 
 	/// <summary>Stores the address given as argument <paramref name="index"/> in a local; ArgumentNullException("ptr") for a null address.</summary>
