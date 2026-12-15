@@ -111,6 +111,20 @@ namespace System.Runtime.CompilerServices
 			return result;
 		}
 
+		/// <summary>
+		/// Native memory of that many bytes, zeroed, that lives as long as the type does. Types are never
+		/// unloaded in IL2X, so the memory stays until the program ends.
+		/// </summary>
+		public static unsafe IntPtr AllocateTypeAssociatedMemory(Type type, int size)
+		{
+			if (type is not RuntimeType) throw new ArgumentException("Type must be a runtime Type object.", "type");
+			if (size < 0) throw new ArgumentOutOfRangeException("size");
+
+			void* memory = IL2X.Runtime.InteropNative.AllocZeroed(1, (nuint)(size != 0 ? size : 1));
+			if (memory == null) IL2X.Runtime.ThrowHelper.ThrowOutOfMemory();
+			return (IntPtr)memory;
+		}
+
 		/// <summary>Deviation from .NET: strings are not laid out by the C# compiler's rules; use 'fixed' on the string instead.</summary>
 		public static int OffsetToStringData => throw new PlatformNotSupportedException();
 	}

@@ -28,8 +28,9 @@ namespace System.Runtime.CompilerServices
 			fixed (T* pointer = &source) return ref *(pointer - elementOffset);
 		}
 
+		/// <summary>The address of what the reference refers to; the reference may be a read only one, as in .NET.</summary>
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
-		public static void* AsPointer<T>(ref T value)
+		public static void* AsPointer<T>(ref readonly T value)
 		{
 			fixed (T* pointer = &value) return pointer;
 		}

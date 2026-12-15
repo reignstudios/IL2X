@@ -119,6 +119,16 @@ namespace System.Runtime.CompilerServices
 	{
 	}
 
+	/// <summary>
+	/// On a static field of a value type: the field stays at one address, so the address can be handed to
+	/// native code. That holds for every static field in IL2X, where static fields are C variables and never
+	/// move; the attribute is accepted and changes nothing.
+	/// </summary>
+	[AttributeUsage(AttributeTargets.Field)]
+	public sealed class FixedAddressValueTypeAttribute : Attribute
+	{
+	}
+
 	/// <summary>Carries the element names of tuples in signatures; only read by compilers.</summary>
 	[AttributeUsage(AttributeTargets.Class | AttributeTargets.Struct | AttributeTargets.Property | AttributeTargets.Field
 		| AttributeTargets.Event | AttributeTargets.Parameter | AttributeTargets.ReturnValue)]

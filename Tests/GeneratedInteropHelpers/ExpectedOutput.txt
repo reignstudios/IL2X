@@ -1,0 +1,30 @@
+Addresses:
+  table: 2, 42, -21
+  stay where they are: True, True, True
+  through the address: 00020400-0000-0000-c000-000000000046, 1122334455667788
+  local: 6, element: 1
+Memory of a type:
+  allocated: True, another block: True, bytes that are not zero: 0, kept: True
+  negative size: ArgumentOutOfRangeException
+Failure codes of an interface method:
+  00000000: nothing, null
+  00000001: nothing, null
+  80004001: NotImplementedException 80004001, NotImplementedException
+  80004002: InvalidCastException 80004002, InvalidCastException
+  80004003: NullReferenceException 80004003, NullReferenceException
+  80004005: COMException 80004005, COMException
+  80070057: ArgumentException 80070057, ArgumentException
+  8007000E: OutOfMemoryException 8007000E, OutOfMemoryException
+  80131509: InvalidOperationException 80131509, InvalidOperationException
+  80040154: COMException 80040154, COMException
+Exceptions as results:
+  ArgumentException: 80070057 80070057 FFFFFFFF80070057 57 57 57 True -2147024809 -2.1470248E+09
+  NotImplementedException: 80004001 80004001 FFFFFFFF80004001 4001 4001 1 True -2147467263 -2.1474673E+09
+  InvalidCastException: 80004002 80004002 FFFFFFFF80004002 4002 4002 2 True -2147467262 -2.1474673E+09
+  InvalidOperationException: 80131509 80131509 FFFFFFFF80131509 1509 1509 9 True -2146233079 -2.1462331E+09
+  COMException: 80040154 80040154 FFFFFFFF80040154 154 154 54 True -2147221164 -2.1472211E+09
+  Exception: 80131500 80131500 FFFFFFFF80131500 1500 1500 0 True -2146233088 -2.1462331E+09
+  OutOfMemoryException: 8007000E 8007000E FFFFFFFF8007000E E E E True -2147024882 -2.1470249E+09
+  default: 0, 0, True, 00000000-0000-0000-0000-000000000000
+  not a number: True, True
+  nothing: done

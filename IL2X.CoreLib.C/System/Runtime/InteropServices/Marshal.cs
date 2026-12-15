@@ -799,6 +799,13 @@ namespace System.Runtime.InteropServices
 
 		public static Exception? GetExceptionForHR(int errorCode, IntPtr errorInfo) => GetExceptionForHR(errorCode);
 
+		/// <summary>
+		/// The exception for a failure code that a method of a COM interface returned; iid and pUnk name the
+		/// interface and the object. Deviation from .NET, which asks the object for its error information
+		/// (ISupportErrorInfo, IErrorInfo): they are not looked at, see <see cref="GetExceptionForHR(int)"/>.
+		/// </summary>
+		public static Exception? GetExceptionForHR(int errorCode, in Guid iid, IntPtr pUnk) => GetExceptionForHR(errorCode);
+
 		/// <summary>Throws the exception of a failure code, see <see cref="GetExceptionForHR(int)"/>; does nothing for a code of success.</summary>
 		public static void ThrowExceptionForHR(int errorCode)
 		{
@@ -806,6 +813,9 @@ namespace System.Runtime.InteropServices
 		}
 
 		public static void ThrowExceptionForHR(int errorCode, IntPtr errorInfo) => ThrowExceptionForHR(errorCode);
+
+		/// <summary>Throws the exception of <see cref="GetExceptionForHR(int, in Guid, IntPtr)"/>; does nothing for a code of success.</summary>
+		public static void ThrowExceptionForHR(int errorCode, in Guid iid, IntPtr pUnk) => ThrowExceptionForHR(errorCode);
 
 		/// <summary>The HRESULT of an exception; 0 for none.</summary>
 		public static int GetHRForException(Exception? e) => e == null ? 0 : e.HResult;
