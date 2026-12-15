@@ -1124,6 +1124,15 @@ const il2x_type* il2x_object_type(il2x_object* object)
 	return object->type;
 }
 
+static void* volatile il2x_keep_alive_sink;
+
+void il2x_keep_alive(il2x_object* object)
+{
+	/* a store to a volatile is never dropped, not even by a compiler that sees this function from the caller */
+	il2x_keep_alive_sink = object;
+	il2x_keep_alive_sink = 0;
+}
+
 il2x_object* il2x_object_clone(il2x_object* object)
 {
 	const il2x_type* type = object->type;

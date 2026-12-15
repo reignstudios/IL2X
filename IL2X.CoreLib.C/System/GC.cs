@@ -1,4 +1,3 @@
-using System.Runtime.CompilerServices;
 using IL2X;
 
 namespace System
@@ -36,13 +35,11 @@ namespace System
 		}
 
 		/// <summary>
-		/// Keeps an object alive up to this call. The call is never inlined, so the reference is in use until
-		/// here, which is what the collectors IL2X supports go by.
+		/// Keeps an object alive up to this call. The call is one the C compiler cannot remove, so the
+		/// reference is in use until here, which is what the collectors IL2X supports go by.
 		/// </summary>
-		[MethodImpl(MethodImplOptions.NoInlining)]
-		public static void KeepAlive(object? obj)
-		{
-		}
+		[NativeExtern(NativeTarget.C, "il2x_keep_alive", Header = "il2x_runtime.h")]
+		public static extern void KeepAlive(object? obj);
 
 		/// <summary>Always 0: there are no generations (see <see cref="Collect(int)"/>).</summary>
 		public static int MaxGeneration => 0;

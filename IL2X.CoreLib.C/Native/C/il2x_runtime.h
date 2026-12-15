@@ -432,6 +432,12 @@ const char* il2x_object_type_name(il2x_object* object);
 il2x_i32 il2x_object_hash_code(il2x_object* object);
 il2x_object* il2x_object_clone(il2x_object* object);
 const il2x_type* il2x_object_type(il2x_object* object);
+
+/*
+ * GC.KeepAlive: uses the reference in a way no C compiler can remove, so it stays in a register or on the
+ * stack, where a collector that scans those finds it, until this call.
+ */
+void il2x_keep_alive(il2x_object* object);
 il2x_bool il2x_array_copy(il2x_array* source, il2x_i32 sourceIndex, il2x_array* destination, il2x_i32 destinationIndex, il2x_i32 length);
 il2x_array* il2x_array_clone(il2x_array* array);
 void il2x_array_clear(il2x_array* array, il2x_i32 index, il2x_i32 length);
