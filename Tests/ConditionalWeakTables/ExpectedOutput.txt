@@ -1,0 +1,15 @@
+empty: False True
+first: True 1
+an equal key is another key: True False
+ArgumentException
+try add: False True
+values: 1 2
+updated: 100
+get value: 6, same value: True, callbacks: 1
+get or add: 4 4 4
+entries: 2,4,6,100
+remove: True False False True
+remove with value: True 2 False True
+cleared: False False
+ArgumentNullException
+null value: True True, string key: True a string
