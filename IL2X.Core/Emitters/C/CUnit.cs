@@ -33,6 +33,13 @@ internal sealed class CUnit
 	/// <summary>Types whose complete definition <see cref="Structs"/> embeds.</summary>
 	public HashSet<ResolvedType> StructDependencies { get; } = [];
 
+	/// <summary>
+	/// Types whose complete definition <see cref="Declarations"/> embeds: what the call frames of methods with
+	/// the resumable ABI hold by value. Unlike <see cref="StructDependencies"/> these can go in circles (a method
+	/// of A returns a B and a method of B returns an A).
+	/// </summary>
+	public HashSet<ResolvedType> FrameDependencies { get; } = [];
+
 	/// <summary>Types the header mentions; their forward declarations are enough.</summary>
 	public HashSet<ResolvedType> HeaderDependencies { get; } = [];
 

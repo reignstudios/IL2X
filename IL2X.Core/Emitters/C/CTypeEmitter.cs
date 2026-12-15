@@ -80,7 +80,7 @@ internal sealed class CTypeEmitter
 				if (state.UsesResumableAbi(method))
 				{
 					unit.HeaderNativeHeaders.Add(CRuntimeFiles.ResumableHeader);
-					state.AppendCallFrameTypedef(method, declarations, unit.StructDependencies);
+					state.AppendCallFrameTypedef(method, declarations, unit.FrameDependencies);
 					declarations.Append("extern const size_t ").Append(state.FrameBytesName(method)).Append(";\n");
 				}
 				declarations.Append(state.Prototype(method)).Append(";\n");
@@ -97,13 +97,13 @@ internal sealed class CTypeEmitter
 						declarations.Append("\til2x_resumable_frame base;\n");
 						if (method.ReturnType.Kind != ResolvedTypeKind.Void)
 						{
-							if (method.ReturnType.Kind == ResolvedTypeKind.Struct) unit.StructDependencies.Add(method.ReturnType);
+							if (method.ReturnType.Kind == ResolvedTypeKind.Struct) unit.FrameDependencies.Add(method.ReturnType);
 							declarations.Append('\t').Append(names.CType(method.ReturnType)).Append(" il2x_ret;\n");
 						}
 						declarations.Append("\til2x_object* self;\n");
 						for (int i = 0; i != method.ParameterTypes.Count; ++i)
 						{
-							if (method.ParameterTypes[i].Kind == ResolvedTypeKind.Struct) unit.StructDependencies.Add(method.ParameterTypes[i]);
+							if (method.ParameterTypes[i].Kind == ResolvedTypeKind.Struct) unit.FrameDependencies.Add(method.ParameterTypes[i]);
 							declarations.Append('\t').Append(names.CType(method.ParameterTypes[i])).Append(" p").Append(i).Append(";\n");
 						}
 						declarations.Append("} ").Append(thunk).Append("_callframe;\n");
