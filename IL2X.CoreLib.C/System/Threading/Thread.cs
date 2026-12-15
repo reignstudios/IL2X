@@ -48,8 +48,6 @@ namespace System.Threading
 	///   operating system gives them.
 	/// - An exception that is not handled on a thread ends the program, like in .NET, but without running
 	///   the finally blocks of other threads.
-	/// - There are no thread static fields ([ThreadStatic]) and no ThreadLocal&lt;T&gt;: the compiler has no
-	///   support for them yet.
 	/// - There is no ThreadState property; <see cref="IsAlive"/> and <see cref="IsBackground"/> tell what a
 	///   program usually asks it for.
 	/// </summary>
@@ -216,6 +214,9 @@ namespace System.Threading
 			Start();
 		}
 
+		/// <summary>Called by a thread that is about to end, when something has to tidy up after it (ThreadLocal).</summary>
+		internal static Action? ThreadExiting;
+
 		/// <summary>What a new thread runs; called by the native runtime.</summary>
 		private static void Run(object threadObject)
 		{
@@ -229,6 +230,9 @@ namespace System.Threading
 			thread._start = null;
 			thread._parameterizedStart = null;
 			thread._parameter = null;
+
+			Action? exiting = ThreadExiting;
+			if (exiting != null) exiting();
 			RuntimeNative.ThreadFinish(ref thread._finished, ref thread._background);
 		}
 

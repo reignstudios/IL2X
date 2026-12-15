@@ -1,0 +1,46 @@
+-- factory
+created before the first read: False
+main: value 1, value 1, created True
+thread before: created False
+thread: value 2, value 2
+thread: set by the thread
+thread that sets first: set first, created True
+main: value 1, factory calls 2
+ToString: value 1
+-- defaults
+main: 0, null, (0, null)
+thread: 0, null, (0, null)
+thread: 6, six, (66, sixty six)
+main: 5, five, (55, fifty five)
+null factory: ArgumentNullException
+-- many
+main: 20000, threads: 29900, 129900, 229900, 329900
+-- values
+at first: 0 values: 
+while the threads run: 6 values: -1 1 2 4 5 100
+after the threads ended: 6 values: -1 1 2 4 5 100
+after main set it: 6 values: -1 1 2 4 5 200
+not tracking: InvalidOperationException
+-- dispose
+before: made
+Value: ObjectDisposedException
+set Value: ObjectDisposedException
+IsValueCreated: ObjectDisposedException
+Values: ObjectDisposedException
+ToString: ObjectDisposedException
+thread, first: ObjectDisposedException
+thread, second: created False, second
+main, second: second
+stale values: 0
+-- failing factories
+first read: FormatException, created False
+second read: FormatException, created False
+third read: 30, created True, calls 3
+sets itself: InvalidOperationException, then 7
+-- lifetime
+alive while the thread waits: 50 of 50
+gone after the thread ended: True
+alive while the thread waits: 50 of 50
+tracked, alive after the thread ended: 50 of 50, values 1
+-- thread pool
+pool: counted 6000, wrong 0, main has a value: False
