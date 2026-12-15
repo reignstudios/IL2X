@@ -86,14 +86,28 @@ void* il2x_atomic_exchange_pointer(void** location, void* value)
 	return __atomic_exchange_n(location, value, __ATOMIC_SEQ_CST);
 }
 
-il2x_i32 il2x_atomic_compare_exchange_i32(il2x_i32* location, il2x_i32 value, il2x_i32 comparand)
+/*
+ * Native Client for x86-64: the compare and exchange functions are never part of the function that calls
+ * them. Where one is (a program in one file, where the compiler sees both), the Clang 3.7 of the SDK keeps
+ * the flags of the processor after "lock cmpxchg" with LAHF when the code uses both the value that was found
+ * and whether the exchange happened. The sel_ldr that runs the programs on Windows (pepper_37) does not
+ * allow LAHF in 64 bit code and the program stops on it (a privileged instruction, 0xC0000096).
+ * On their own the functions only return the value, so there are no flags to keep.
+ */
+#if defined(__native_client__)
+#define IL2X_ATOMIC_COMPARE_EXCHANGE __attribute__((noinline))
+#else
+#define IL2X_ATOMIC_COMPARE_EXCHANGE
+#endif
+
+IL2X_ATOMIC_COMPARE_EXCHANGE il2x_i32 il2x_atomic_compare_exchange_i32(il2x_i32* location, il2x_i32 value, il2x_i32 comparand)
 {
 	/* on failure the builtin stores the value it found in comparand */
 	__atomic_compare_exchange_n(location, &comparand, value, 0, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST);
 	return comparand;
 }
 
-il2x_i64 il2x_atomic_compare_exchange_i64(il2x_i64* location, il2x_i64 value, il2x_i64 comparand)
+IL2X_ATOMIC_COMPARE_EXCHANGE il2x_i64 il2x_atomic_compare_exchange_i64(il2x_i64* location, il2x_i64 value, il2x_i64 comparand)
 {
 #if defined(IL2X_ATOMIC_I64_IS_ALIGNED)
 	if (!IL2X_ATOMIC_I64_IS_ALIGNED(location))
@@ -110,7 +124,7 @@ il2x_i64 il2x_atomic_compare_exchange_i64(il2x_i64* location, il2x_i64 value, il
 	return comparand;
 }
 
-void* il2x_atomic_compare_exchange_pointer(void** location, void* value, void* comparand)
+IL2X_ATOMIC_COMPARE_EXCHANGE void* il2x_atomic_compare_exchange_pointer(void** location, void* value, void* comparand)
 {
 	__atomic_compare_exchange_n(location, &comparand, value, 0, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST);
 	return comparand;
