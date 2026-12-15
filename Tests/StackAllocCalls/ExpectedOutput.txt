@@ -1,0 +1,16 @@
+main buffers: sum 5050, churned 57456, wrong 0
+main in a loop: total 133600
+main caught: thrown, sum 348, churned 3328
+main decimals: 1.25, 1.875, 0.2678571428571428571428571429, -98.875, 0.268
+thread buffers: sum 5150, churned 57456, wrong 0
+thread in a loop: total 133600
+thread caught: thrown, sum 348, churned 3328
+thread decimals: 2.25, 3.375, 0.4821428571428571428571428571, -97.875, 0.482
+together 0: sum 5250, churned 57456, wrong 0; 3.25, 4.875, 0.6964285714285714285714285714, -96.875, 0.696
+together 1: sum 5350, churned 57456, wrong 0; 4.25, 6.375, 0.9107142857142857142857142857, -95.875, 0.911
+together 2: sum 5450, churned 57456, wrong 0; 5.25, 7.875, 1.125, -94.875, 1.125
+together 3: sum 5550, churned 57456, wrong 0; 6.25, 9.375, 1.3392857142857142857142857143, -93.875, 1.339
+main again buffers: sum 5850, churned 57456, wrong 0
+main again in a loop: total 133600
+main again caught: thrown, sum 348, churned 3328
+main again decimals: 9.25, 13.875, 1.9821428571428571428571428571, -90.875, 1.982

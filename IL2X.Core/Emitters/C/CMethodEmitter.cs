@@ -1534,6 +1534,8 @@ internal sealed partial class CMethodEmitter
 			case IRLocalAlloc allocation:
 			{
 				bool zeroed = allocation.Zeroed && !state.Program.Optimization.DisableStackNulling;
+				// a resumable function leaves the C stack for every call it makes: its memory is on the stack of the logical thread
+				if (resumable) return "il2x_resumable_stack_alloc(" + Unsigned(allocation.Size, types.IntPtr) + ", " + (zeroed ? "1" : "0") + ")";
 				return (zeroed ? "IL2X_STACK_ALLOC_ZEROED(" : "IL2X_STACK_ALLOC(") + Unsigned(allocation.Size, types.IntPtr) + ")";
 			}
 

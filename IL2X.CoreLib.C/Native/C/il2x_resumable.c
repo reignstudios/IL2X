@@ -116,6 +116,30 @@ il2x_resumable_frame* il2x_resumable_push(il2x_resumable_fn fn, size_t bytes)
 	return frame;
 }
 
+void* il2x_resumable_stack_alloc(size_t bytes, int zeroed)
+{
+	il2x_resumable_thread* t = il2x_resumable_self;
+	size_t used;
+	void* block;
+
+	if (t == 0 || t->stack == 0)
+	{
+		fputs("IL2X: resumable stack allocation without init\n", stderr);
+		exit(1);
+	}
+	/* 16: what malloc gives, and what code that asks for memory for vectors expects */
+	used = (t->stack_used + 15) & ~(size_t)15;
+	if (bytes > t->stack_cap || used > t->stack_cap - bytes)
+	{
+		fputs("IL2X: resumable stack overflow\n", stderr);
+		exit(1);
+	}
+	block = t->stack + used;
+	if (zeroed) memset(block, 0, bytes);
+	t->stack_used = used + bytes;
+	return block;
+}
+
 void il2x_resumable_pop(void)
 {
 	il2x_resumable_thread* t = il2x_resumable_self;
