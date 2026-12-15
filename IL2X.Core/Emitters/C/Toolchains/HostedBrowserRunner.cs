@@ -331,6 +331,12 @@ public static class HostedBrowserRunner
 	/// <summary>
 	/// The page that runs the program. Standard input, output and error are byte devices (Module.stdin / stdout /
 	/// stderr), so the captured output is exactly what the program wrote, including a missing final newline.
+	/// <para>
+	/// Emscripten only links these devices into a program that uses its file system. One that never opens a
+	/// file has none: what it writes reaches the page line by line as text, through Module.print and
+	/// Module.printErr, which default to the console of the browser. The page takes those lines too, as the
+	/// bytes Node writes for them (UTF-8 and a line feed). A program has one of the two paths, never both.
+	/// </para>
 	/// </summary>
 	private static string Page(string script, IReadOnlyList<string> arguments, byte[] input) => $$"""
 		<!doctype html>
@@ -351,7 +357,17 @@ public static class HostedBrowserRunner
 				request.open("POST", "{{ResultPath}}", false);
 				request.send(JSON.stringify({ exitCode: exitCode, note: note || "", output: base64(output), error: base64(error) }));
 			}
+			function lines(bytes) {
+				var encoder = new TextEncoder();
+				return function (line) {
+					var encoded = encoder.encode(String(line));
+					for (var i = 0; i < encoded.length; ++i) bytes.push(encoded[i]);
+					bytes.push(10);
+				};
+			}
 			window.Module = {
+				print: lines(output),
+				printErr: lines(error),
 				arguments: {{JsonSerializer.Serialize(arguments)}},
 				stdin: function () { return position < input.length ? input.charCodeAt(position++) : null; },
 				stdout: function (c) { if (c !== null) output.push(c & 255); },

@@ -576,7 +576,7 @@ Environment variables without an option:
 
 - Built with the **fastcomp** Emscripten SDK (`1.40.1-fastcomp`), not the upstream WASM backend. A growable heap becomes "almost asm", so the heap is fixed at 256 MiB and there are **no pthreads**.
 - **Threads are emulated** on one OS thread when the program can start one; see [Thread emulation on asm.js](#thread-emulation-on-asmjs).
-- Default host is Node; `--host firefox` runs the same artifact headless in Firefox.
+- Default host is Node; `--host firefox` runs the same artifact headless in Firefox. In a page, a program that uses files writes its output through the byte devices `Module.stdout` / `Module.stderr`; one that uses none is linked without Emscripten's file system and writes it line by line through `Module.print` / `Module.printErr` (the browser console when the page sets neither). The test page takes both.
 - Link uses `-sEMULATED_FUNCTION_POINTERS=1 -sALIASING_FUNCTION_POINTERS=0` so `MethodNative.Find` can compare function pointers across asm.js signature tables (`Delegate.Method`).
 - `--js-opts 0` avoids a fastcomp optimizer abort on large modules; `--embed-file` (not `--preload-file`) ships side files for Node.
 
