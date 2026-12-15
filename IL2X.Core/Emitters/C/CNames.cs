@@ -264,6 +264,12 @@ internal sealed class CNames
 			name = MakeMember(field.DeclaringType, "s_" + Sanitize(field.Name));
 			fieldNames.Add(field, name);
 		}
+
+		// The header of the declaring type declares the field with the name of its type alone. Code that passes
+		// the value on without a variable of its own (an argument read straight from the field) never names the
+		// type, but needs the complete struct: cl compiles a call with an incomplete argument without a word
+		// and passes garbage, or crashes.
+		if (field.FieldType.Kind == ResolvedTypeKind.Struct) Uses?.Add(field.FieldType);
 		return Type(field.DeclaringType) + "__" + name;
 	}
 
