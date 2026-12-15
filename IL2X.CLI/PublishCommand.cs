@@ -49,6 +49,8 @@ internal static class PublishCommand
 
 		Tool locations (each is the only place tried when given; otherwise the environment variable, then PATH):
 		  --gcc <file>                 The gcc executable (IL2X_GCC, then gcc on PATH). Not on Windows.
+		  --clang <file>               A clang executable to use in place of the Clang of Visual Studio
+		                               (IL2X_CLANG). On Windows no other Clang is looked for, not on PATH either.
 		  --emsdk <dir>                Emscripten SDK of the wasm compiler (EMSDK / IL2X_EMSDK, then emcc on PATH).
 		  --emsdk-node <file>          Node that runs wasm output (EMSDK_NODE, then node on PATH).
 		  --asmjs-emsdk <dir>          Fastcomp Emscripten SDK of the asmjs compiler (IL2X_ASMJS_EMSDK).

@@ -60,7 +60,7 @@ internal static class TestCommand
 		  --host <name>            Where asm.js programs run: node (default) or firefox (headless; --firefox or
 		                           IL2X_FIREFOX names firefox.exe). Only with --compiler asmjs.
 		  --3rdparty <dir>         The 3rdParty directory with native libraries (default: found automatically).
-		  --gcc, --emsdk, --emsdk-node, --asmjs-emsdk, --nacl-sdk, --nacl-sel-ldr, --python27, --firefox
+		  --gcc, --clang, --emsdk, --emsdk-node, --asmjs-emsdk, --nacl-sdk, --nacl-sel-ldr, --python27, --firefox
 		                           Where a compiler, its SDK or the tool that runs its output is, as in
 		                           'help publish' (default: the environment variable of the tool, then PATH).
 		  --remove-bounds-checks, --remove-null-checks, --no-stack-nulling, --no-inline, --no-optimize

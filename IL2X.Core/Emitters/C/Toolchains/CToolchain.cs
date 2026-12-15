@@ -120,7 +120,7 @@ public abstract class CToolchain
 	public static CToolchain Create(CCompiler compiler, CTargetDescription? target = null) => compiler switch
 	{
 		CCompiler.Msvc => new MsvcToolchain(),
-		CCompiler.Clang => new GnuToolchain(CCompiler.Clang),
+		CCompiler.Clang => new GnuToolchain(CCompiler.Clang, target?.Tools),
 		CCompiler.Gcc => new GnuToolchain(CCompiler.Gcc, target?.Tools),
 		CCompiler.Wasm or CCompiler.AsmJs or CCompiler.PNaCl or CCompiler.NaCl => new HostedToolchain(compiler, target?.Tools),
 		_ => throw new ArgumentOutOfRangeException(nameof(compiler))

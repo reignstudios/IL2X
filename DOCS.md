@@ -37,7 +37,7 @@ Targets are emitted one after another. Options that follow a `--target` apply to
 | `--reflect` | names separated by `,` or `;` (repeatable) | — | Assemblies, types, instantiations of generic types and of generic methods, and array types that stay reflectable. An assembly whose name is written where `Assembly.Load` is called needs no naming. See [Reflectable assemblies and types](#reflectable-assemblies-and-types). |
 | `--direct-pinvoke` | `library` or `library!function`, separated by `;` (repeatable) | — | P/Invoke methods the linker binds instead of looking their library up when the program runs (`DirectPInvoke` of .NET Native AOT). See [Direct P/Invoke](#direct-pinvoke). |
 | `--direct-pinvoke-list` | file (repeatable) | — | A file with one such entry per line (`DirectPInvokeList` of .NET Native AOT). |
-| `--gcc`, `--emsdk`, `--emsdk-node`, `--asmjs-emsdk`, `--nacl-sdk`, `--nacl-sel-ldr`, `--python27`, `--firefox` | path | environment variable of the tool, then PATH | Where a compiler, its SDK or the tool that runs its output is. See [Tool locations](#tool-locations). |
+| `--gcc`, `--clang`, `--emsdk`, `--emsdk-node`, `--asmjs-emsdk`, `--nacl-sdk`, `--nacl-sel-ldr`, `--python27`, `--firefox` | path | environment variable of the tool, then PATH | Where a compiler, its SDK or the tool that runs its output is. See [Tool locations](#tool-locations). |
 | `--remove-bounds-checks` | flag | off | Do not check array indices. |
 | `--remove-null-checks` | flag | off | Do not check references for null. |
 | `--no-stack-nulling` | flag | off | Never zero locals, regardless of assembly settings. |
@@ -527,7 +527,7 @@ Each test is a console project under the tests directory. Project metadata can s
 | `--timeout` | seconds | `60` | Time limit for one test run. |
 | `--host` | `node`, `firefox` | `node` | Where **asm.js** programs run (`--compiler asmjs` alone). `firefox` is headless; pass `--firefox` (or set `IL2X_FIREFOX`) with `firefox.exe` when needed. |
 | `--3rdparty` | directory | found automatically | Native third-party libraries. |
-| `--gcc`, `--emsdk`, `--emsdk-node`, `--asmjs-emsdk`, `--nacl-sdk`, `--nacl-sel-ldr`, `--python27`, `--firefox` | path | environment variable of the tool, then PATH | Same as publish. See [Tool locations](#tool-locations). |
+| `--gcc`, `--clang`, `--emsdk`, `--emsdk-node`, `--asmjs-emsdk`, `--nacl-sdk`, `--nacl-sel-ldr`, `--python27`, `--firefox` | path | environment variable of the tool, then PATH | Same as publish. See [Tool locations](#tool-locations). |
 | `--remove-bounds-checks`, `--remove-null-checks`, `--no-stack-nulling`, `--no-inline`, `--no-optimize` | flags | off | Same IL pipeline options as publish. |
 | `-v`, `--verbose` | flag | off | Print compiler warnings and full failed-build output. |
 | `--platform` | same as publish | host-inferred | OS / API floor (see publish). |
@@ -542,7 +542,9 @@ Run **one compiler’s suite at a time**. Suites share `Tests/out/<Test>/<gc>-<l
 
 ## Hosted compilers and SDK environment
 
-Desktop compilers are discovered from PATH and Visual Studio: `msvc` and `clang` on Windows, `gcc` where it is supported (not on Windows). Hosted compilers need an SDK.
+Desktop compilers are discovered on their own: `msvc` and `clang` on Windows, `gcc` where it is supported (not on Windows). Hosted compilers need an SDK.
+
+**On Windows the desktop compilers are the ones Microsoft provides.** `msvc` is the compiler of the newest Visual Studio with the C++ tools, and `clang` is the Clang of that Visual Studio: its optional component "C++ Clang tools for Windows" (`VC\Tools\Llvm\x64\bin\clang.exe`). IL2X is tested with these. No other Clang is looked for, not on PATH either, so one that happens to be installed (MSYS2, a stand-alone LLVM) is never picked up by accident. Another Clang is used only when it is named: with `--clang <file>`, `IL2X_CLANG`, or `CC` when it names a clang. When the component is not installed and no Clang is named, `--compiler clang` is an error that says so.
 
 ### Tool locations
 
@@ -558,6 +560,7 @@ Desktop compilers are discovered from PATH and Visual Studio: `msvc` and `clang`
 | `--python27 <file>` | `IL2X_PYTHON27` | `pnacl` | Python 2.7 interpreter for the Pepper `pnacl-*.bat` drivers. | a `python` on PATH that reports 2.7, then `C:\Python27\python.exe` |
 | `--firefox <file>` | `IL2X_FIREFOX` | `asmjs` (`test --host firefox`) | `firefox.exe` for headless asm.js runs. | Firefox in the program files folder of the system, then `firefox` on PATH |
 | `--gcc <file>` | `IL2X_GCC`, then `CC` when it names gcc | `gcc` (not on Windows) | The gcc executable. | `gcc` on PATH |
+| `--clang <file>` | `IL2X_CLANG`, then `CC` when it names clang | `clang` | A clang executable to use in place of the default one. | On Windows the Clang of Visual Studio and nothing else; elsewhere `clang` on PATH |
 
 Environment variables without an option:
 
@@ -618,6 +621,6 @@ The tests that need threads (`Threading`, `UnhandledThreadException`, `WaitHandl
 | Variable | Meaning |
 |----------|---------|
 | `IL2X_EXTRA_CFLAGS` | Extra flags appended when compiling with the GNU toolchain (GCC/Clang desktop). |
-| `IL2X_GCC` / `IL2X_CLANG` | Explicit path to `gcc` / `clang` (`--gcc` comes before `IL2X_GCC`). |
+| `IL2X_GCC` / `IL2X_CLANG` | Explicit path to `gcc` / `clang` (`--gcc` comes before `IL2X_GCC`, `--clang` before `IL2X_CLANG`). |
 | `CC` | Used when it names the requested tool. |
 Scratch logs for hosted targets belong under `Tests_Hosted/`, not the repo root.

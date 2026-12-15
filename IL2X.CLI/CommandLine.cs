@@ -67,6 +67,7 @@ internal static class CommandLine
 		switch (option)
 		{
 			case "--gcc": tools.Gcc = reader.Value(option); return true;
+			case "--clang": tools.Clang = reader.Value(option); return true;
 			case "--emsdk": tools.EmscriptenSdk = reader.Value(option); return true;
 			case "--emsdk-node": tools.EmscriptenNode = reader.Value(option); return true;
 			case "--asmjs-emsdk": tools.AsmJsEmscriptenSdk = reader.Value(option); return true;

@@ -28,8 +28,8 @@ internal sealed class GnuToolchain : CToolchain
 
 		string name = compiler == CCompiler.Clang ? "clang" : "gcc";
 
-		// --gcc: the compiler that was named is the only one tried
-		if (compiler == CCompiler.Gcc && tools?.Gcc is string given)
+		// --gcc, --clang: the compiler that was named is the only one tried
+		if ((compiler == CCompiler.Gcc ? tools?.Gcc : tools?.Clang) is string given)
 		{
 			executable = File.Exists(given) ? Path.GetFullPath(given) : null;
 			return executable;
@@ -51,14 +51,20 @@ internal sealed class GnuToolchain : CToolchain
 			return executable;
 		}
 
-		executable = FindOnPath(name, Environment.GetEnvironmentVariable("PATH"));
-
-		// Visual Studio ships Clang as an optional component
-		if (executable == null && compiler == CCompiler.Clang && VisualStudioEnvironment.Current is { } visualStudio)
+		// On Windows the Clang is the one Microsoft provides: an optional component of Visual Studio. No other
+		// one is looked for, so a Clang that happens to be on PATH (MSYS2, a stand-alone LLVM) is never picked
+		// up; it is used when it is named, with --clang or one of the variables above.
+		if (compiler == CCompiler.Clang && OperatingSystem.IsWindows())
 		{
-			string bundled = Path.Combine(visualStudio.InstallationPath, "VC", "Tools", "Llvm", "x64", "bin", "clang.exe");
-			if (File.Exists(bundled)) executable = bundled;
+			if (VisualStudioEnvironment.Current is { } visualStudio)
+			{
+				string bundled = Path.Combine(visualStudio.InstallationPath, "VC", "Tools", "Llvm", "x64", "bin", "clang.exe");
+				if (File.Exists(bundled)) executable = bundled;
+			}
+			return executable;
 		}
+
+		executable = FindOnPath(name, Environment.GetEnvironmentVariable("PATH"));
 		return executable;
 	}
 
@@ -69,7 +75,10 @@ internal sealed class GnuToolchain : CToolchain
 	public override bool IsAvailable(out string problem)
 	{
 		problem = Locate() != null ? ""
-			: compiler == CCompiler.Clang ? "'clang' was not found on PATH"
+			: compiler == CCompiler.Clang && tools?.Clang is string givenClang ? $"the clang given with --clang was not found: {givenClang}"
+			: compiler == CCompiler.Clang && OperatingSystem.IsWindows()
+				? "the Clang of Visual Studio was not found (install its component 'C++ Clang tools for Windows'; another Clang is only used when it is named: pass --clang <file> or set IL2X_CLANG)"
+			: compiler == CCompiler.Clang ? "'clang' was not found (pass --clang <file>, set IL2X_CLANG, or put clang on PATH)"
 			: tools?.Gcc is string given ? $"the gcc given with --gcc was not found: {given}"
 			: "'gcc' was not found (pass --gcc <file>, set IL2X_GCC, or put gcc on PATH)";
 		return problem.Length == 0;
@@ -186,9 +195,16 @@ internal sealed class GnuToolchain : CToolchain
 		string tool = Locate()!;
 		var environment = ToolEnvironment;
 
-		// the archiver that comes with the compiler, then the one of the system
-		string? archiver = FindOnPath("llvm-ar", Path.GetDirectoryName(tool)) ?? FindOnPath("ar", Environment.GetEnvironmentVariable("PATH"));
-		if (archiver == null) return new CBuildResult(false, null, $"No archiver was found (llvm-ar next to {Path.GetFileName(tool)}, or ar on PATH)");
+		// the archiver that comes with the compiler, then the one of the system; on Windows only the first,
+		// like the compiler itself is not looked for on PATH there
+		string? archiver = FindOnPath("llvm-ar", Path.GetDirectoryName(tool))
+			?? (OperatingSystem.IsWindows() ? null : FindOnPath("ar", Environment.GetEnvironmentVariable("PATH")));
+		if (archiver == null)
+		{
+			return new CBuildResult(false, null, OperatingSystem.IsWindows()
+				? $"No archiver was found (llvm-ar next to {Path.GetFileName(tool)})"
+				: $"No archiver was found (llvm-ar next to {Path.GetFileName(tool)}, or ar on PATH)");
+		}
 
 		Directory.CreateDirectory(request.ObjectDirectory);
 		Directory.CreateDirectory(request.OutputDirectory);

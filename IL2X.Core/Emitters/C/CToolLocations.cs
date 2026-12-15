@@ -10,6 +10,9 @@ public sealed class CToolLocations
 	/// <summary>The gcc executable (--gcc; IL2X_GCC).</summary>
 	public string? Gcc { get; set; }
 
+	/// <summary>A clang executable to use in place of the one of Visual Studio (--clang; IL2X_CLANG).</summary>
+	public string? Clang { get; set; }
+
 	/// <summary>Root of the upstream Emscripten SDK that builds WASM (--emsdk; EMSDK / IL2X_EMSDK).</summary>
 	public string? EmscriptenSdk { get; set; }
 
