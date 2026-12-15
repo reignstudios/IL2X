@@ -1770,9 +1770,10 @@ internal sealed partial class InteropStubGenerator
 	/// <summary>
 	/// The body of a function that native code calls. It holds no object references itself and does nothing
 	/// but call the method that does the work (<paramref name="call"/> loads the arguments and calls it)
-	/// between InteropMarshal's EnterCallback and LeaveCallback: PortableGC is told that the thread runs
-	/// compiled code again only by EnterCallback, and before that nothing of the collector's may be touched,
-	/// which a method with object references does on entry where their slots are registered (WASM, asm.js).
+	/// between CallbackTransition.Enter and Leave: PortableGC is told that the thread runs compiled code
+	/// again only by Enter, and before that nothing of the collector's may be touched, which a method with
+	/// object references does on entry where their slots are registered (WASM, asm.js). No try and finally:
+	/// an exception goes on to the code that called out to native code, and the runtime needs no Leave then.
 	/// </summary>
 	private void EmitCallFromNative(MethodDefinition entry, Action<ILProcessor> call)
 	{

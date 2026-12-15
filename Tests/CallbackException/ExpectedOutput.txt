@@ -1,0 +1,10 @@
+caught in the callback: thrown for 21
+returned 42
+returned 7
+caught by the caller: thrown for 1
+finally of the caller
+caught in the outer callback: thrown for 3
+returned 103
+caught by the caller: thrown for 4
+caught 1000 of 1000, 5 of 5 collections freed what was dropped
+on a thread: 5 of 5 collections freed what was dropped
