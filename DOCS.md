@@ -281,7 +281,7 @@ What the generated code needs is in the core library of IL2X:
 Deviations from .NET:
 
 - **`AnsiStringMarshaller` writes and reads UTF-8** on every system, like `CharSet.Ansi` and `Marshal.PtrToStringAnsi` in IL2X. .NET uses the ANSI code page of the system on Windows.
-- **The COM marshallers** (`ComVariantMarshaller`, `[GeneratedComInterface]`, ...) are not part of the core library. A program that uses them is compiled with a warning and throws `NotSupportedException` where it reaches them.
+- **The COM marshallers** (`ComVariantMarshaller`, `[GeneratedComInterface]`, ...) are not part of the core library. A program that uses them is compiled with a warning and throws `NotSupportedException` where it reaches them. `ComWrappers`, the class under them, is there: see [COM objects](#com-objects).
 
 Memory the marshallers hand over or take over (a string or an array as the result, `ref` and `out` arguments) is allocated and released as in .NET, see [Memory that crosses to native code](#memory-that-crosses-to-native-code).
 
@@ -317,6 +317,22 @@ Deviations from .NET:
 - **The object is asked at every call.** .NET remembers per class which interface has the code for a method, so `GetInterfaceImplementation` usually runs once per class and method; in IL2X it runs for every call through the interface. Answers that depend on the object, not only on its class, therefore work in IL2X and are not reliable in .NET.
 - **A cast to an interface that nothing in the program has code for fails**, also when the object says yes: an interface that no `[DynamicInterfaceCastableImplementation]` interface of the program extends. .NET lets the cast pass and throws at the first call.
 - **Generic methods of the interface** (`T Get<T>()`) cannot be called on such an object; the call throws `InvalidCastException`. Generic interfaces (`IGreeter<T>`) work.
+
+### COM objects
+
+`System.Runtime.InteropServices.ComWrappers` works, on every target: a COM object is a pointer to tables of functions with reference counting and `QueryInterface`, and nothing of Windows is needed for it. A program derives a class from `ComWrappers`, as in .NET.
+
+- **A managed object for native code.** `GetOrCreateComInterfaceForObject` gives the `IUnknown` of a COM object for a managed object; the same object gives the same pointer, with one more reference. Its interfaces are the tables `ComputeVtables` returns, each starting with the three functions of `GetIUnknownImpl`; a function of such a table finds its managed object with `ComInterfaceDispatch.GetInstance<T>`. `CreateComInterfaceFlags.CallerDefinedIUnknown` and `ICustomQueryInterface` work as in .NET.
+- **How long it lives.** While native code holds a reference the managed object stays, also when nothing managed refers to it. After the last `Release` it lives as long as managed code refers to it, and native code that kept the pointer without a reference must not use it once the object is gone.
+- **A managed object for a COM object.** `GetOrCreateObjectForComInstance` calls `CreateObject` the first time and gives the same managed object afterwards, whichever interface pointer of the COM object it gets; `GetOrRegisterObjectForComInstance` takes an object of the caller instead. `CreateObjectFlags.UniqueInstance` and `Unwrap`, the overloads with a user state, `TryGetComInstance` and `TryGetObject` work as in .NET. As in .NET the managed object holds no reference of its own: `CreateObject` takes the references it needs and the object gives them back.
+- **What it costs.** A program that does not use `ComWrappers` has nothing of it. One that does has the finalizer thread, which frees the memory of a COM object after its managed object is gone.
+
+Deviations from .NET:
+
+- **No reference tracking.** `CreateComInterfaceFlags.TrackerSupport`, `CreateObjectFlags.TrackerObject` and `RegisterForTrackerSupport` are accepted and do nothing; `ReleaseObjects` is never called. (.NET uses them for WinRT XAML objects.)
+- **No aggregation.** `CreateObjectFlags.Aggregation` throws `NotSupportedException`.
+- **`RegisterForMarshalling` has no effect.** The methods of `Marshal` that would use the registered instance belong to built-in COM, which is not supported.
+- **Its own COM objects are known by the `QueryInterface` of `GetIUnknownImpl`.** `TryGetObject` and `Unwrap` look at the first function of the table behind the pointer. A table that starts with another `QueryInterface` is a foreign COM object to them.
 
 ### Threads that native code starts
 

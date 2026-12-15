@@ -1,0 +1,46 @@
+-- native code uses a managed object
+five times Next, then Add 10: 0x00000000, 25
+the object: 25
+name: 7 letters, managed
+QueryInterface IUnknown: 0x00000000, ICounter: 0x00000000, INamed: 0x00000000
+an interface it does not have: 0x80004002, 0x80004002
+one object behind two pointers: 1, behind two objects: 0
+Add of a negative number: 0x80131502, the object: 26
+references: 0, 1, 0
+-- native code keeps managed objects
+references: 600
+kept: 200 alive, 0 finalized
+used: 20500
+dropped: references 0
+finalized: most
+-- managed code uses an object of native code
+counters of C: 1, references: 1
+references with a managed object: 3, made: 1
+Next: 101, Add 5: 106, name: native
+as interfaces: 107, 6
+Add of a negative number: ArgumentException, 0x80070057
+another pointer: True, the same managed object: True, made: 1
+TryGetComInstance: True, the object: True, references: 4
+TryGetObject: False, True
+driven by the C code: 0x00000000, 110, managed code sees: 111
+references without it: 1
+-- there and back
+same pointer: True
+unwrapped: True, TryGetObject: True
+another ComWrappers: NativeCounter, Next: 1, name: round, the object: 1
+references: 1, 0
+the same managed object: True, Next: 8
+counters of C: 2, references: 1
+-- native code hands its object to a managed object
+taken: 0x00000000, 88, 1 time
+counters of C: 2
+refused: 0x80131509, 0, 1 time
+counters of C: 2
+not a sink: 0x80004002
+references: 0, 0
+-- many objects
+total: 365400, failures: 0
+counters of C: 2
+-- the end
+references: 0, 0
+counters of C: 0

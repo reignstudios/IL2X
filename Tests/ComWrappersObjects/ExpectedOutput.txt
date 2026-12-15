@@ -1,0 +1,108 @@
+-- a managed object for native code
+    [first ComputeVtables for Counter, None]
+pointer: True
+AddRef: 2, Release: 1
+same pointer: True, Release: 1
+    [second ComputeVtables for Counter, None]
+other ComWrappers, same pointer: False, Release: 0
+    [first ComputeVtables for String, None]
+string: True, QueryInterface ICounter: 0x80004002, True
+TryGetObject: text, Release: 0
+QueryInterface ICounter: 0x00000000
+QueryInterface INamed: 0x00000000
+three pointers: True
+Next: 0x00000000, 11
+Add: 0x00000000, 41
+Add of a negative number: 0x80131502
+NameLength: 0x00000000, 3
+Counter abc at 41
+TryGetObject: True, True
+QueryInterface IUnknown from INamed: 0x00000000, same: True
+references: 3, 2, 1, 0
+ComputeVtables ran: 2, 1
+-- QueryInterface
+an interface nobody has: 0x80004002, True
+references: 2, 1
+handled: 0x00000000, the other object: True
+references of the other object: 2, 1
+references of the object: 2, 1
+refused: 0x80004002, True
+refused though it is in the table: 0x80004002, True
+not handled, in the table: 0x00000000
+not handled, nobody has it: 0x80004002
+IUnknown: 0x00000000, same: True
+asked: 5
+references: 2, 1, 0
+-- IUnknown of the caller
+    [caller ComputeVtables for Counter, CallerDefinedIUnknown]
+pointer: True
+QueryInterface IUnknown: 0x00000000, same: True
+QueryInterface ICounter: 0x00000000
+QueryInterface INamed: 0x80004002, True
+Next: 0x00000000, 6
+TryGetObject: True
+references: 2, 1, 0
+-- how long the objects live
+held by native code: 200 alive, 0 finalized
+sum: 20100
+released: references 0, finalized most
+-- a COM object for managed code
+    [users CreateObject, None]
+proxy: users #1, is given IUnknown: True
+Next: 1001, Add: 1006
+Add of a negative number: ArgumentOutOfRangeException
+Counter native at 1006
+same object: True, True, created: 1
+    [users CreateObject, UniqueInstance]
+unique: users #2, another object: True, is given IUnknown: True
+still the first: True
+TryGetComInstance: True, same: True
+TryGetComInstance of the unique one: True, same: True
+TryGetComInstance of another object: False, True
+TryGetObject of a proxy's pointer: True
+    [others CreateObject, None]
+other ComWrappers: others #1, another object: True
+references: 1, 0
+-- a COM object that is a managed object
+    [unwrap ComputeVtables for Counter, None]
+unwrapped: True
+references: 3, 2
+    [unwrap others CreateObject, Unwrap]
+by another ComWrappers: CounterProxy
+    [unwrap CreateObject, None]
+without the flag: CounterProxy
+references: 1, 0
+-- a managed object the caller made
+registered: True
+found again: True
+the first one stays: True
+TryGetComInstance: True, same: True
+created: 0, references: 0
+-- something of the caller for CreateObject
+a ComWrappers without it: NotImplementedException
+a ComWrappers without it, with nothing: NotImplementedException
+created: 0
+    [state CreateObject with 'one']
+    [state CreateObject, None]
+same object: True
+without it, same object: True
+    [state CreateObject with 'four']
+    [state CreateObject with '']
+not remembered: True, TryGetComInstance: False
+references: 0
+-- errors
+no object: ArgumentNullException
+no pointer: ArgumentNullException
+no wrapper: ArgumentNullException
+CreateObject makes nothing: ArgumentNullException
+CreateObject makes something: no exception
+TryGetObject: False, True
+TryGetComInstance: False, True
+TryGetObject of a foreign object: False
+foreign object: has ICounter False, was asked True
+found again: True
+references: 0
+-- several threads
+failures: 0
+Counter shared at 8000
+references: 0
