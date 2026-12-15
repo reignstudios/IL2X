@@ -1,0 +1,23 @@
+http: True
+HTTPS: True
+net.pipe: True
+resource: False
+some.assembly | resource://some.assembly/Assets/Images/logo.png | True
+resource: True
+Resource: True
+resource | Some.Assembly | /Assets/Images/logo.png | True | -1
+resource://Some.Assembly/Assets/Images/logo.png
+resource://Some.Assembly/Assets/Fonts/text.ttf
+/Styles.xaml
+False
+True some.assembly
+some.host | /Path | ?Query | #Fragment
+Some.Assembly | /Path%3FQuery%23Fragment |  | 
+again: InvalidOperationException
+built in: InvalidOperationException
+parser twice: InvalidOperationException
+no name: ArgumentNullException
+empty name: ArgumentOutOfRangeException
+bad name: ArgumentOutOfRangeException
+bad port: ArgumentOutOfRangeException
+no parser: ArgumentNullException

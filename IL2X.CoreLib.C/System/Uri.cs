@@ -54,7 +54,7 @@ namespace System
 	///   it to the text of the base or refuses it.
 	/// - ToString shows a control character of the path as its escape ("%09").
 	/// - Missing: MakeRelativeUri, IsBaseOf, GetComponents, Compare, the checks of IsWellFormedOriginalString
-	///   beyond what IsWellFormedUriString does, and custom parsers (UriParser).
+	///   beyond what IsWellFormedUriString does, and most of what a custom parser can change (see UriParser).
 	/// </summary>
 	public class Uri : IEquatable<Uri>
 	{
@@ -79,6 +79,7 @@ namespace System
 		private string _scheme = string.Empty;
 		private string _userInfo = string.Empty;
 		private string _host = string.Empty; // an IPv6 address in brackets
+		private bool _keepHostCase; // while the text is taken apart: the scheme has a parser of its own
 		private int _port = -1; // -1: none given
 		private string _path = string.Empty;
 		private string _query = string.Empty; // with the '?'
@@ -277,12 +278,17 @@ namespace System
 			string rest = text.Substring(schemeLength + 1);
 			bool web = IsWebScheme(_scheme);
 
+			// a scheme with a parser of its own (UriParser.Register) can be without fragments and queries:
+			// the marks are characters of the path then
+			int parserOptions = ParserOptions(_scheme);
+			_keepHostCase = parserOptions >= 0;
+
 			// what follows the fragment and the query marks
-			int fragmentStart = rest.IndexOf('#');
+			int fragmentStart = parserOptions >= 0 && (parserOptions & ParserNoFragment) != 0 ? -1 : rest.IndexOf('#');
 			string fragment = fragmentStart < 0 ? string.Empty : rest.Substring(fragmentStart);
 			if (fragmentStart >= 0) rest = rest.Substring(0, fragmentStart);
 
-			int queryStart = rest.IndexOf('?');
+			int queryStart = parserOptions >= 0 && (parserOptions & ParserNoQuery) != 0 ? -1 : rest.IndexOf('?');
 			string query = queryStart < 0 ? string.Empty : rest.Substring(queryStart);
 			if (queryStart >= 0) rest = rest.Substring(0, queryStart);
 
@@ -332,6 +338,7 @@ namespace System
 			}
 
 			_path = EscapePart(path, false);
+			if (parserOptions >= 0) _path = _path.Replace("?", "%3F").Replace("#", "%23");
 			_query = EscapePart(query, true);
 			_fragment = EscapePart(fragment, true);
 			return null;
@@ -451,8 +458,41 @@ namespace System
 				char c = host[i];
 				if (c <= ' ' || c == 0x7F || "<>\"{}|\\^`[]@/?#:%".IndexOf(c) >= 0) return "Invalid URI: The hostname could not be parsed.";
 			}
-			_host = host.ToLowerInvariant();
+			_host = _keepHostCase ? host : host.ToLowerInvariant();
 			return null;
+		}
+
+		// ---- schemes with a parser of their own ----
+
+		private const int ParserNoQuery = 0x10;
+		private const int ParserNoFragment = 0x20;
+
+		/// <summary>A scheme UriParser.Register gave a parser, with the options of a GenericUriParser.</summary>
+		internal sealed class ParserEntry
+		{
+			internal readonly string Scheme;
+			internal readonly int Options;
+
+			internal ParserEntry(string scheme, int options)
+			{
+				Scheme = scheme;
+				Options = options;
+			}
+		}
+
+		/// <summary>Replaced as a whole when a parser is registered; null until then.</summary>
+		internal static ParserEntry[]? s_parsers;
+
+		/// <summary>The options of the parser of a scheme, or -1 for a scheme without one.</summary>
+		private static int ParserOptions(string scheme)
+		{
+			ParserEntry[]? parsers = s_parsers;
+			if (parsers == null) return -1;
+			for (int i = 0; i != parsers.Length; ++i)
+			{
+				if (parsers[i].Scheme == scheme) return parsers[i].Options;
+			}
+			return -1;
 		}
 
 		/// <summary>The text without the white space around it, which .NET ignores.</summary>
