@@ -85,6 +85,9 @@ namespace IL2X.Runtime
 			return function;
 		}
 
+		/// <summary>Asks the resolvers of NativeLibrary.SetDllImportResolver for a library; null until one is set.</summary>
+		internal static Func<string, IntPtr>? s_resolveLibrary;
+
 		/// <summary>The handle of a library P/Invoke methods name; loaded once per name.</summary>
 		internal static IntPtr LoadLibrary(string name)
 		{
@@ -93,7 +96,10 @@ namespace IL2X.Runtime
 				s_libraries ??= new Dictionary<string, IntPtr>();
 				if (s_libraries.TryGetValue(name, out IntPtr handle)) return handle;
 
-				handle = OpenLibrary(name);
+				// the resolvers of NativeLibrary.SetDllImportResolver come first, in a program that set one
+				Func<string, IntPtr>? resolve = s_resolveLibrary;
+				if (resolve != null) handle = resolve(name);
+				if (handle == 0) handle = OpenLibrary(name);
 				if (handle == 0)
 				{
 					throw new DllNotFoundException("Unable to load shared library '" + name + "' or one of its dependencies.");

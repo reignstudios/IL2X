@@ -1,0 +1,8 @@
+abs: 42
+toupper: Q
+abs again: 7
+DllNotFoundException
+asked: resolved-by-callback for DllImportResolvers
+asked: left-to-the-search for DllImportResolvers
+InvalidOperationException
+ArgumentNullException
