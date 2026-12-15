@@ -1032,6 +1032,12 @@ public sealed partial class CEmitter : IEmitter
 			code.Append("\tif (!IL2X_STATIC_INIT_DONE(").Append(names.StaticInitFlag(module)).Append(")) ").Append(names.StaticInitFunction(module)).Append("();\n");
 		}
 
+		// who runs finalizers is set before the program can create an object with one
+		if (program.FinalizerStarter is { } finalizerStarter)
+		{
+			code.Append("\tif (!IL2X_STATIC_INIT_DONE(").Append(names.StaticInitFlag(finalizerStarter)).Append(")) ").Append(names.StaticInitFunction(finalizerStarter)).Append("();\n");
+		}
+
 		// nothing calls into the type of Main first, so its static constructor is triggered here
 		var entryType = entryPoint.DeclaringType;
 		if (entryType.StaticConstructor is { IsReachable: true } && !entryType.IsBeforeFieldInit)
@@ -1425,6 +1431,7 @@ public sealed partial class CEmitter : IEmitter
 		{
 			request.Defines.Add(CRuntimeFiles.WeakReferencesDefine);
 		}
+		if (state.Program.FinalizerStarter != null) request.Defines.Add(CRuntimeFiles.FinalizersDefine);
 
 		// Asm.js: any threaded build uses emulation (no -pthread). Primary gate is reachable Thread.Start;
 		// ThreadHeader from emit is the err-towards-on safety net (same as threads above).

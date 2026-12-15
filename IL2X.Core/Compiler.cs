@@ -301,7 +301,8 @@ public sealed class Compiler
 		{
 			ListedTypes = analyzer.ListedTypes,
 			ReflectedTypes = analyzer.ReflectedTypes,
-			ModuleInitializers = analyzer.ModuleInitializers
+			ModuleInitializers = analyzer.ModuleInitializers,
+			FinalizerStarter = analyzer.FinalizerStarter
 		};
 	}
 

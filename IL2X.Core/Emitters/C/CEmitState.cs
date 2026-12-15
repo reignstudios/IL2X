@@ -53,9 +53,12 @@ internal sealed class CEmitState
 	/// <c>Sleep</c>, …) does not count. When uncertain, callers should treat a positive
 	/// <see cref="CUnit"/> <c>il2x_thread.h</c> include from a start call as on as well.
 	/// </summary>
-	public static bool ProgramCanStartThreads(CompiledProgram program)
+	public static bool ProgramCanStartThreads(CompiledProgram program) => CanStartThreads(program.Methods);
+
+	/// <summary>Whether one of the methods starts a thread: what makes a program one with threads.</summary>
+	public static bool CanStartThreads(IEnumerable<ResolvedMethod> methods)
 	{
-		foreach (var method in program.Methods)
+		foreach (var method in methods)
 		{
 			var native = method.GetNativeExtern(NativeTarget.C);
 			if (native != null && native.Name == CRuntimeFiles.ThreadStartNativeName)

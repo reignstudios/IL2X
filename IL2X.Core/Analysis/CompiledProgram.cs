@@ -80,6 +80,12 @@ public sealed class CompiledProgram
 	/// </summary>
 	public IReadOnlyList<ResolvedType> ModuleInitializers { get; init; } = [];
 
+	/// <summary>
+	/// The type whose static constructor sets up who runs finalizers, in a program that creates objects of a
+	/// class with a finalizer; null in every other program (see <see cref="ProgramAnalyzer.FinalizerStarter"/>).
+	/// </summary>
+	public ResolvedType? FinalizerStarter { get; init; }
+
 	public OptimizationDescription Optimization { get; }
 
 	/// <summary>Reachable methods declared by a type.</summary>

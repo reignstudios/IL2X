@@ -1,0 +1,8 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- 255 is IL2X_UNHANDLED_EXCEPTION_EXIT_CODE of the C runtime. -->
+  <PropertyGroup>
+    <IL2XExpectedExitCode>255</IL2XExpectedExitCode>
+  </PropertyGroup>
+
+</Project>

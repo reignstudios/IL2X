@@ -1,4 +1,6 @@
 using IL2X;
+using IL2X.Runtime;
+using System.Threading;
 
 namespace System
 {
@@ -13,8 +15,12 @@ namespace System
 
 	public static class GC
 	{
-		/// <summary>Forces a full collection. A no-op on GC backends that never collect.</summary>
-		[NativeExtern(NativeTarget.C, "il2x_gc_collect", Header = "il2x_gc.h")]
+		/// <summary>
+		/// Forces a full collection. A no-op on GC backends that never collect. The finalizers it finds due run
+		/// on their thread as in .NET; in a program that cannot start threads they run before this returns,
+		/// unless the program is inside a <c>lock</c>.
+		/// </summary>
+		[NativeExtern(NativeTarget.C, "il2x_collect", Header = "il2x_finalizer.h")]
 		public static extern void Collect();
 
 		/// <summary>
@@ -42,11 +48,17 @@ namespace System
 		public static extern void KeepAlive(object? obj);
 
 		/// <summary>
-		/// In .NET, waits until the finalizers of the objects found dead so far have run. Deviation from .NET:
-		/// finalizers never run, so there is nothing to wait for.
+		/// Waits until the finalizers of the objects found dead so far have run. Returns at once on the thread
+		/// that runs them. In a program that cannot start threads the finalizers run here, on the calling
+		/// thread, unless the program is inside a <c>lock</c> or a finalizer.
 		/// </summary>
 		public static void WaitForPendingFinalizers()
 		{
+			if (!FinalizerNative.Busy()) return;
+
+			int ticket = SyncNative.AnyBegin();
+			while (FinalizerNative.Busy()) ticket = SyncNative.AnyWait(ticket, Timeout.Infinite);
+			SyncNative.AnyEnd();
 		}
 
 		/// <summary>Always 0: there are no generations (see <see cref="Collect(int)"/>).</summary>
@@ -75,13 +87,21 @@ namespace System
 			if (bytesAllocated <= 0) throw new ArgumentOutOfRangeException("bytesAllocated", "Positive number required.");
 		}
 
-		/// <summary>
-		/// Does nothing. Deviation from .NET: finalizers are never run, so there is nothing to suppress;
-		/// the method exists for the dispose pattern.
-		/// </summary>
+		/// <summary>The finalizer of the object is not run when the object is found dead.</summary>
 		public static void SuppressFinalize(object obj)
 		{
 			if (obj == null) throw new ArgumentNullException("obj");
+			FinalizerNative.Suppress(obj);
+		}
+
+		/// <summary>
+		/// The finalizer of the object is run when the object is found dead, also when it has run before or
+		/// was suppressed. Deviation from .NET: registering an object several times makes its finalizer run once.
+		/// </summary>
+		public static void ReRegisterForFinalize(object obj)
+		{
+			if (obj == null) throw new ArgumentNullException("obj");
+			FinalizerNative.Register(obj);
 		}
 
 		/// <summary>

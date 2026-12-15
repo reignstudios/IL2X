@@ -346,6 +346,19 @@ public sealed partial class TypeSystemContext
 	/// </summary>
 	public ResolvedMethod? TypeActivatorLookup => typeActivatorLookup ??= GetCoreType("IL2X.Runtime", "ReflectionNative").FindMethod("TypeActivator");
 
+	private ResolvedMethod? objectFinalize;
+
+	/// <summary>System.Object.Finalize(): the method a finalizer (~T) overrides.</summary>
+	public ResolvedMethod ObjectFinalize => objectFinalize ??= Object.FindMethod("Finalize")
+		?? throw new CompilationException("The core library has no System.Object.Finalize");
+
+	/// <summary>
+	/// IL2X.Runtime.FinalizerThread and FinalizerMain: the static constructor of one of them runs before Main in
+	/// a program that creates objects of a class with a finalizer (see <see cref="Analysis.ProgramAnalyzer.FinalizerStarter"/>).
+	/// </summary>
+	public ResolvedType FinalizerThreadType => GetCoreType("IL2X.Runtime", "FinalizerThread");
+	public ResolvedType FinalizerMainType => GetCoreType("IL2X.Runtime", "FinalizerMain");
+
 	private ResolvedMethod? uninitializedLookup;
 
 	/// <summary>

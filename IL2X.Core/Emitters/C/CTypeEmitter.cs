@@ -606,6 +606,7 @@ internal sealed class CTypeEmitter
 		if (ReflectionActivator(type) != null) flags.Add("IL2X_TYPE_REFLECTABLE");
 		if (state.TellsSealed && (type.GenericDefinition is { } sealable ? sealable.IsSealed : type.IsSealed)) flags.Add("IL2X_TYPE_SEALED");
 		if (state.CreatesUninitialized && type.IsConstructed && !type.IsArray && type != state.Types.String) flags.Add("IL2X_TYPE_CREATED");
+		if (state.Program.FinalizerStarter != null && type.IsConstructed && type.HasFinalizer) flags.Add("IL2X_TYPE_FINALIZABLE");
 
 		// which assembly defined the type, for programs that ask (System.Type.Assembly)
 		int assembly = state.AssemblyIndex(type);

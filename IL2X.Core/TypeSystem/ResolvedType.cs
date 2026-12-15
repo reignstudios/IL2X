@@ -329,6 +329,28 @@ public sealed class ResolvedType
 		}
 	}
 
+	private bool? hasFinalizer;
+
+	/// <summary>A class with a finalizer (~T), its own or the one of a base class: its objects have it run when they are found dead.</summary>
+	public bool HasFinalizer
+	{
+		get
+		{
+			if (hasFinalizer == null)
+			{
+				bool result = false;
+				if (Kind == ResolvedTypeKind.Class && !IsGenericDefinition)
+				{
+					var finalize = Context.ObjectFinalize;
+					int slot = finalize.VTableSlot;
+					result = slot >= 0 && slot < VTable.Count && VTable[slot].Implementation != finalize;
+				}
+				hasFinalizer = result;
+			}
+			return hasFinalizer.Value;
+		}
+	}
+
 	/// <summary>The static constructor may run any time before the first static field access instead of at a precise point.</summary>
 	public bool IsBeforeFieldInit => Definition != null && Definition.IsBeforeFieldInit;
 

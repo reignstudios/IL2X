@@ -1,0 +1,11 @@
+finalized: most
+slow ones: most
+waited inside: most
+with a lock: most, saw it half done: 0
+made on threads: most
+threads that wait: most
+without being asked: True
+on the main thread: 0
+on more than one thread: 0
+not a background thread: 0
+done

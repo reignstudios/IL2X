@@ -3,7 +3,7 @@ namespace System.IO
 	/// <summary>
 	/// A sequence of bytes.
 	/// Deviations from .NET: there is no Stream.Synchronized, no finalizer closes a stream that was not
-	/// disposed (finalizers are never run), and the asynchronous operations of a stream that has none of
+	/// disposed (the streams of the core library have none), and the asynchronous operations of a stream that has none of
 	/// its own are the synchronous ones (see AsyncIO.cs).
 	/// </summary>
 	public abstract partial class Stream : IDisposable

@@ -8,7 +8,7 @@ namespace System.IO.Pipes
 	///   and no <c>GetAccessControl</c> / <c>SetAccessControl</c>.
 	/// - <see cref="IsAsync"/> is always false: the asynchronous operations are the synchronous ones
 	///   (see AsyncIO.cs). <see cref="PipeOptions.Asynchronous"/> is accepted and ignored.
-	/// - A stream that is not disposed is not closed when the program ends: finalizers are never run.
+	/// - A stream that is not disposed is not closed when the program ends: the class has no finalizer.
 	/// - Message mode exists only on Windows; see <see cref="PipeTransmissionMode"/>.
 	/// </summary>
 	public abstract unsafe class PipeStream : Stream

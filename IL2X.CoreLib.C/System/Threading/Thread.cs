@@ -218,6 +218,15 @@ namespace System.Threading
 			if (status != ThreadStartStatus.Ok) throw new OutOfMemoryException("The system could not create the thread.");
 		}
 
+		/// <summary>
+		/// Makes this the thread that runs finalizers: the native runtime starts it when the first one is due
+		/// and raises the counter every time more are.
+		/// </summary>
+		internal void RunFinalizers(ref int wake)
+		{
+			FinalizerNative.OnThread(this, &Run, ref _started, ref _background, ref wake);
+		}
+
 		/// <summary>The same as <see cref="Start()"/>: there is no execution context that could flow or not.</summary>
 		public void UnsafeStart()
 		{

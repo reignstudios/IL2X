@@ -30,6 +30,12 @@ internal static class CRuntimeFiles
 	/// </summary>
 	public const string WeakReferencesDefine = "IL2X_WEAK_REFERENCES";
 
+	/// <summary>
+	/// Defined for a program that creates objects of a class with a finalizer. Every other program is built
+	/// without the code that finds the objects whose finalizers are due and runs them.
+	/// </summary>
+	public const string FinalizersDefine = "IL2X_FINALIZERS";
+
 	/// <summary>The functions of il2x_gc.h that only exist with <see cref="WeakReferencesDefine"/>.</summary>
 	public static bool IsWeakSlotFunction(string name) =>
 		name is "il2x_gc_weak_add" or "il2x_gc_weak_set" or "il2x_gc_weak_get" or "il2x_gc_ephemeron_add";

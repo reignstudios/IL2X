@@ -46,6 +46,7 @@ typedef struct il2x_interface_map
 #define IL2X_TYPE_SEALED        0x400 /* no type can derive from it; only set in programs that ask (System.Type.IsSealed) */
 #define IL2X_TYPE_GENERIC_DEFINITION 0x800 /* a generic type without type arguments (typeof(List<>)), see il2x_generic.h; elementSize is the number of its type parameters */
 #define IL2X_TYPE_CREATED       0x1000 /* the program has objects of the type; only set in programs that ask (RuntimeHelpers.GetUninitializedObject) */
+#define IL2X_TYPE_FINALIZABLE   0x2000 /* a class with a finalizer: its objects are created with their finalizer still to run */
 
 /*
  * Bits 16 to 23 of the flags of a type are the index of the assembly that defined it (il2x_assembly.h).
@@ -377,6 +378,18 @@ void* il2x_allocate(size_t size, int noReferences);
 
 il2x_object* il2x_new_object(const il2x_type* type);
 il2x_array* il2x_new_array(const il2x_type* arrayType, il2x_native_int length);
+
+/*
+ * Finalizers (il2x_finalizer.h), in a program that has them. il2x_new_object calls the first before it
+ * creates an object with a finalizer, and il2x_allocate the second when a collection has found finalizers
+ * to run.
+ */
+#if defined(IL2X_FINALIZERS)
+void il2x_finalizers_poll(void);
+#if defined(IL2X_THREADS)
+void il2x_finalizers_wake(void);
+#endif
+#endif
 
 /* ---- type checks: the is_instance functions return the object or 0, the cast functions throw InvalidCastException ---- */
 

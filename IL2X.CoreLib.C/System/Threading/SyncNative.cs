@@ -32,6 +32,10 @@ namespace System.Threading
 		[NativeExtern(NativeTarget.C, "il2x_monitor_is_entered", Header = "il2x_sync.h")]
 		internal static extern bool MonitorIsEntered(object obj);
 
+		/// <summary>The calling thread holds the monitor of some object. Only in a program with finalizers.</summary>
+		[NativeExtern(NativeTarget.C, "il2x_monitor_any_entered", Header = "il2x_sync.h")]
+		internal static extern bool MonitorAnyEntered();
+
 		[NativeExtern(NativeTarget.C, "il2x_monitor_wait", Header = "il2x_sync.h")]
 		internal static extern int MonitorWait(object obj, int timeoutMilliseconds);
 

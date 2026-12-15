@@ -42,6 +42,11 @@ il2x_i32 il2x_monitor_exit(il2x_object* object);
 /* Whether the calling thread holds the monitor of the object. */
 il2x_bool il2x_monitor_is_entered(il2x_object* object);
 
+/* Whether the calling thread holds the monitor of any object (only in a program with finalizers). */
+#if defined(IL2X_FINALIZERS)
+il2x_bool il2x_monitor_any_entered(void);
+#endif
+
 /*
  * Gives the monitor up, however often the thread has taken it, waits until another thread pulses it and
  * takes it again as often as before. IL2X_SYNC_OK when the thread was pulsed, IL2X_SYNC_TIMEOUT when the

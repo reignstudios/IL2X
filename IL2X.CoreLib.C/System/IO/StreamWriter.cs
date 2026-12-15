@@ -10,7 +10,7 @@ namespace System.IO
 	/// - Half a surrogate pair without its other half is written as U+FFFD ('?' in ASCII and Latin-1). The
 	///   writers .NET creates without an encoding throw an EncoderFallbackException instead, which does not
 	///   exist here.
-	/// - A writer that is not disposed is not flushed when the program ends: finalizers are never run.
+	/// - A writer that is not disposed is not flushed when the program ends: the class has no finalizer.
 	/// - No overloads that format. The asynchronous operations are in AsyncIO.cs.
 	/// </summary>
 	public unsafe partial class StreamWriter : TextWriter

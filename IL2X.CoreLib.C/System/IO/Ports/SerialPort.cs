@@ -14,7 +14,7 @@ namespace System.IO.Ports
 	/// - Mark/Space parity and 1.5 stop bits exist only where the platform supports them (Windows);
 	///   on POSIX opening with those settings fails.
 	/// - <see cref="BytesToWrite"/> is always 0: the OS queue length is not reported.
-	/// - A port that is not disposed is not closed when the program ends: finalizers are never run.
+	/// - A port that is not disposed is not closed when the program ends: the class has no finalizer.
 	/// </summary>
 	public unsafe class SerialPort : IDisposable
 	{

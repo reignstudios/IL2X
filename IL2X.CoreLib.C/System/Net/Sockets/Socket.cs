@@ -16,7 +16,7 @@ namespace System.Net.Sockets
 	///   SocketFlags other than None are not supported.
 	/// - The options are those of <see cref="SocketOptionName"/>; they have integer values, but for the
 	///   multicast groups.
-	/// - A socket that was not closed stays open until the program ends: finalizers are never run.
+	/// - A socket that was not closed stays open until the program ends: the class has no finalizer.
 	/// - Closing a socket wakes up threads that wait in Accept or Receive for it where the operating system
 	///   can do that (Windows, Linux, and for connections everywhere). Which error their call ends with
 	///   depends on the system, as it does in .NET.

@@ -12,7 +12,7 @@ namespace System.IO
 	/// - Paths are used as given, relative to the current directory of the process; <see cref="Name"/> and
 	///   exception messages show them unchanged instead of as full paths.
 	/// - A missing directory is only told apart from a missing file when the file is to be created.
-	/// - A stream that is not disposed is not flushed when the program ends: finalizers are never run.
+	/// - A stream that is not disposed is not flushed when the program ends: the class has no finalizer.
 	/// - The asynchronous operations are the synchronous ones: they are complete when the call returns
 	///   (see AsyncIO.cs), and <see cref="IsAsync"/> is always false.
 	/// - No file handles, FileOptions or locking.

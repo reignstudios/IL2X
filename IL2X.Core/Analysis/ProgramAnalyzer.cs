@@ -77,6 +77,9 @@ public sealed class ProgramAnalyzer
 	private int fieldTypeDepth;
 	private const int MaxFieldTypeDepth = 64;
 
+	// the program creates objects of a class with a finalizer
+	private bool hasFinalizers;
+
 	/// <param name="getBody">Returns the body of a method, or null when it has none (extern, abstract, failed to lower).</param>
 	public ProgramAnalyzer(TypeSystemContext types, Func<ResolvedMethod, IRMethod?> getBody)
 	{
@@ -129,6 +132,14 @@ public sealed class ProgramAnalyzer
 	/// </summary>
 	public IReadOnlyList<ResolvedType> ModuleInitializers { get; private set; } = [];
 
+	/// <summary>
+	/// In a program that creates objects of a class with a finalizer: the type of the core library whose
+	/// static constructor, run before Main, sets up who runs the finalizers. That is a thread of its own in a
+	/// program that can start threads and the main thread in one that cannot. Null in every other program,
+	/// which has nothing of finalizers in it.
+	/// </summary>
+	public ResolvedType? FinalizerStarter { get; private set; }
+
 	public void Run(IEnumerable<ResolvedMethod> roots)
 	{
 		ResetFlags();
@@ -144,7 +155,7 @@ public sealed class ProgramAnalyzer
 				if (body != null) ScanBody(body);
 			}
 		}
-		while (DescribeGenericMembers());
+		while (DescribeGenericMembers() || StartFinalizers());
 
 		foreach (var type in usedTypes)
 		{
@@ -343,12 +354,35 @@ public sealed class ProgramAnalyzer
 		--fieldTypeDepth;
 	}
 
+	/// <summary>
+	/// Called when everything the program reaches is known, in a program with finalizers: decides who runs
+	/// them. Returns whether it made more code part of the program. Finalizers can start threads themselves,
+	/// which is why they are part of the program before this is decided; code that comes in later can only
+	/// turn a program without threads into one with them.
+	/// </summary>
+	private bool StartFinalizers()
+	{
+		if (!hasFinalizers) return false;
+		var starter = Emitters.C.CEmitState.CanStartThreads(reachableMethods) ? types.FinalizerThreadType : types.FinalizerMainType;
+		if (FinalizerStarter == starter || FinalizerStarter == types.FinalizerThreadType) return false;
+		FinalizerStarter = starter;
+		MarkMethod(starter.StaticConstructor!);
+		return true;
+	}
+
 	private void MarkConstructed(ResolvedType type)
 	{
 		if (type.IsConstructed) return;
 		type.IsConstructed = true;
 		constructedTypes.Add(type);
 		RequireRuntimeType(type);
+
+		// the runtime calls the finalizers of the objects it finds dead
+		if (!hasFinalizers && type.HasFinalizer)
+		{
+			hasFinalizers = true;
+			MarkVirtualCall(types.ObjectFinalize);
+		}
 		if (boxesArrayElements && type.IsArray) MarkBoxedElement(type);
 
 		// implementations of everything that is already called dynamically

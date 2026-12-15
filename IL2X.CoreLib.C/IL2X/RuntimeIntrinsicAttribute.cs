@@ -26,6 +26,9 @@ namespace IL2X
 		/// <summary><c>int Array.Length</c>: length of a single dimensional array.</summary>
 		public const string ArrayLength = "Array.Length";
 
+		/// <summary><c>void FinalizerNative.Finalize(object)</c>: calls <c>Object.Finalize</c> of the object.</summary>
+		public const string ObjectFinalize = "Object.Finalize";
+
 		/// <summary><c>string String.FastAllocateString(int)</c>: allocates a zeroed string of the given length.</summary>
 		public const string StringAllocate = "String.Allocate";
 

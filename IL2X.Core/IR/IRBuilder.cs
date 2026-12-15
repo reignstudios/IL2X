@@ -1383,6 +1383,11 @@ public sealed partial class IRBuilder
 				Push(new IRArrayLength(arguments[0], types.Int32));
 				return;
 
+			case RuntimeIntrinsics.ObjectFinalize:
+				// C# has no way to write this call
+				Emit(new IREvaluate(new IRCall(types.ObjectFinalize, [arguments[0]], IRCallKind.Virtual)));
+				return;
+
 			case RuntimeIntrinsics.UnsafeSkipInit:
 				// A local of this method may be read without ever having been written, which C does not
 				// define: see ZeroSkippedLocals. Memory reached through any other reference has a value already.

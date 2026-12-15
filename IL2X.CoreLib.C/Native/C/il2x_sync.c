@@ -648,6 +648,29 @@ il2x_bool il2x_monitor_is_entered(il2x_object* object)
 	return result;
 }
 
+#if defined(IL2X_FINALIZERS)
+/* a monitor is in the table of its stripe only while it is held or waited for, so there is little to look at */
+il2x_bool il2x_monitor_any_entered(void)
+{
+	il2x_i32 self = il2x_sync_self();
+	il2x_bool result = 0;
+	int i;
+
+	for (i = 0; i != IL2X_SYNC_STRIPES && !result; ++i)
+	{
+		il2x_sync_stripe* stripe = &il2x_sync_stripes[i];
+		il2x_sync_monitor* monitor;
+		IL2X_SYNC_LOCK(stripe);
+		for (monitor = stripe->monitors; monitor != 0 && !result; monitor = monitor->next)
+		{
+			result = (il2x_bool)(monitor->owner == self);
+		}
+		IL2X_SYNC_UNLOCK(stripe);
+	}
+	return result;
+}
+#endif
+
 il2x_i32 il2x_monitor_wait(il2x_object* object, il2x_i32 timeoutMilliseconds)
 {
 	il2x_sync_stripe* stripe = il2x_sync_stripe_of(object);

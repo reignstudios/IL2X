@@ -735,15 +735,27 @@ void il2x_throw(il2x_object* exception)
 
 void* il2x_allocate(size_t size, int noReferences)
 {
-	void* memory = noReferences ? il2x_gc_alloc_atomic(size) : il2x_gc_alloc(size);
+	void* memory;
+#if defined(IL2X_FINALIZERS) && defined(IL2X_THREADS)
+	/* an earlier collection found finalizers to run: their thread is told here, where nothing is half made */
+	if (il2x_gc_finalizers_due) il2x_finalizers_wake();
+#endif
+	memory = noReferences ? il2x_gc_alloc_atomic(size) : il2x_gc_alloc(size);
 	if (memory == 0) il2x_throw_out_of_memory();
 	return memory;
 }
 
 il2x_object* il2x_new_object(const il2x_type* type)
 {
-	il2x_object* object = (il2x_object*)il2x_allocate(type->size, (type->flags & IL2X_TYPE_NO_REFERENCES) != 0);
+	il2x_object* object;
+#if defined(IL2X_FINALIZERS)
+	if ((type->flags & IL2X_TYPE_FINALIZABLE) != 0) il2x_finalizers_poll();
+#endif
+	object = (il2x_object*)il2x_allocate(type->size, (type->flags & IL2X_TYPE_NO_REFERENCES) != 0);
 	object->type = type;
+#if defined(IL2X_FINALIZERS)
+	if ((type->flags & IL2X_TYPE_FINALIZABLE) != 0) il2x_gc_finalizer_add(object);
+#endif
 	return object;
 }
 
