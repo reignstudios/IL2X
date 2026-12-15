@@ -1,0 +1,18 @@
+values that do not refer to their key:
+  values of live keys that stay: 200 of 200
+  after releasing every second key: 100 of 100 values stay, most keys go, most values go
+  entries left: half
+  unreferenced keys that go: most, their values: most
+values that refer to their key:
+  values of live keys that stay: 200 of 200
+  after releasing every second key: 100 of 100 values stay, most keys go, most values go
+  entries left: half
+  unreferenced keys that go: most, their values: most
+values of tables that are gone: most go, keys that stay: 200 of 200
+chains of 5 behind one live key each: 200 values, alive 200 of 200
+chains behind keys that are gone: most go
+tables that are values, their values while the outer keys live: 200 of 200
+tables that are values, their values after the outer keys: most go
+4 values with 5000 objects behind each: 49990000
+of 10000 entries, kept keys found: 200 of 200, entries left: about as many
+values removed or replaced: most go

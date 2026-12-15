@@ -2079,13 +2079,22 @@ static void il2x_gc_mark_drain(void)
 }
 
 /*
- * Weak slots (il2x_gc.h). A slot holds the plain pointer: it is an integer field of its owner, so marking
- * never follows it. The list is only changed under the heap lock, and a slot is only read and written by a
- * running mutator, which the collector never runs beside.
+ * Weak slots and ephemerons (il2x_gc.h). A slot holds the plain pointer: it is an integer field of its
+ * owner, so marking never follows it. Both lists are only changed under the heap lock, and a slot is only
+ * read and written by a running mutator, which the collector never runs beside.
  */
+typedef struct il2x_gc_ephemeron
+{
+	void** key;
+	void** value;
+} il2x_gc_ephemeron;
+
 static void*** il2x_gc_weak_slots;
 static size_t il2x_gc_weak_count;
 static size_t il2x_gc_weak_capacity;
+static il2x_gc_ephemeron* il2x_gc_ephemerons;
+static size_t il2x_gc_ephemeron_count;
+static size_t il2x_gc_ephemeron_capacity;
 
 static void il2x_gc_weak_out_of_memory(void)
 {
@@ -2106,6 +2115,45 @@ static void il2x_gc_weak_process(void)
 {
 	size_t i;
 	size_t kept;
+
+	if (il2x_gc_ephemeron_count != 0)
+	{
+		/*
+		 * A value is alive when its owner and its key are. Marking a value can make further owners and
+		 * keys alive, so the list is gone over until a pass marks nothing.
+		 */
+		int marked;
+		do
+		{
+			marked = 0;
+			for (i = 0; i != il2x_gc_ephemeron_count; ++i)
+			{
+				il2x_gc_ephemeron* ephemeron = &il2x_gc_ephemerons[i];
+				void* key = *ephemeron->key;
+				void* value = *ephemeron->value;
+				if (key == 0 || value == 0) continue;
+				if (il2x_gc_weak_is_kept(value)) continue;
+				if (!il2x_gc_weak_is_kept(ephemeron->key) || !il2x_gc_weak_is_kept(key)) continue;
+				il2x_gc_mark_pointer(value);
+				marked = 1;
+			}
+			il2x_gc_mark_drain();
+		} while (marked);
+
+		kept = 0;
+		for (i = 0; i != il2x_gc_ephemeron_count; ++i)
+		{
+			il2x_gc_ephemeron ephemeron = il2x_gc_ephemerons[i];
+			if (!il2x_gc_weak_is_kept(ephemeron.key)) continue; /* the owner is freed, slots and all */
+			if (*ephemeron.key == 0 || !il2x_gc_weak_is_kept(*ephemeron.key))
+			{
+				*ephemeron.key = 0;
+				*ephemeron.value = 0;
+			}
+			il2x_gc_ephemerons[kept++] = ephemeron;
+		}
+		il2x_gc_ephemeron_count = kept;
+	}
 
 	if (il2x_gc_weak_count != 0)
 	{
@@ -2133,6 +2181,23 @@ void il2x_gc_weak_add(void* slot)
 		il2x_gc_weak_capacity = capacity;
 	}
 	il2x_gc_weak_slots[il2x_gc_weak_count++] = (void**)slot;
+	IL2X_GC_HEAP_UNLOCK();
+}
+
+void il2x_gc_ephemeron_add(void* key_slot, void* value_slot)
+{
+	IL2X_GC_HEAP_LOCK();
+	if (il2x_gc_ephemeron_count == il2x_gc_ephemeron_capacity)
+	{
+		size_t capacity = il2x_gc_ephemeron_capacity == 0 ? 64 : il2x_gc_ephemeron_capacity * 2;
+		il2x_gc_ephemeron* grown = (il2x_gc_ephemeron*)realloc(il2x_gc_ephemerons, capacity * sizeof(il2x_gc_ephemeron));
+		if (grown == 0) il2x_gc_weak_out_of_memory();
+		il2x_gc_ephemerons = grown;
+		il2x_gc_ephemeron_capacity = capacity;
+	}
+	il2x_gc_ephemerons[il2x_gc_ephemeron_count].key = (void**)key_slot;
+	il2x_gc_ephemerons[il2x_gc_ephemeron_count].value = (void**)value_slot;
+	il2x_gc_ephemeron_count += 1;
 	IL2X_GC_HEAP_UNLOCK();
 }
 
@@ -2315,7 +2380,7 @@ static void il2x_gc_collect_world(void)
 	}
 #endif
 	il2x_gc_mark_drain();
-	if (il2x_gc_weak_count != 0) il2x_gc_weak_process();
+	if (il2x_gc_ephemeron_count != 0 || il2x_gc_weak_count != 0) il2x_gc_weak_process();
 #if defined(IL2X_GC_STRESS)
 	/*
 	 * Report-only: anything a conservative stack/register scan reaches that precise mark missed

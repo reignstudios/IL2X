@@ -27,8 +27,21 @@ namespace IL2X.Runtime
 			fixed (nint* address = &slot) return Get(address);
 		}
 
+		/// <summary>
+		/// Adds two slots of one object as an ephemeron, instead of adding each: the collector keeps the target
+		/// of the value slot alive as long as the target of the key slot is, and empties both when the key
+		/// is collected.
+		/// </summary>
+		internal static void AddEphemeron(ref nint key, ref nint value)
+		{
+			fixed (nint* keyAddress = &key, valueAddress = &value) AddEphemeron(keyAddress, valueAddress);
+		}
+
 		[NativeExtern(NativeTarget.C, "il2x_gc_weak_add", Header = "il2x_gc.h")]
 		private static extern void Add(nint* slot);
+
+		[NativeExtern(NativeTarget.C, "il2x_gc_ephemeron_add", Header = "il2x_gc.h")]
+		private static extern void AddEphemeron(nint* keySlot, nint* valueSlot);
 
 		[NativeExtern(NativeTarget.C, "il2x_gc_weak_set", Header = "il2x_gc.h")]
 		private static extern void Set(nint* slot, object? target);
