@@ -670,6 +670,24 @@ public sealed class ResolvedType
 			}
 		}
 
+		// default interface methods: an interface can implement a method of an interface it extends, or declare
+		// it abstract again. Of the interfaces of the type that do, the most derived one decides.
+		ResolvedMethod? reimplemented = null;
+		foreach (var candidate in Interfaces)
+		{
+			if (candidate.Definition == null || candidate == interfaceMethod.DeclaringType) continue;
+			if (reimplemented != null && !candidate.Interfaces.Contains(reimplemented.DeclaringType)) continue;
+
+			foreach (var definition in candidate.Definition.Methods)
+			{
+				if (!definition.HasOverrides || definition.GenericParameters.Count != methodArguments.Count) continue;
+				if (!definition.Overrides.Any(overridden => overridden.Name == interfaceMethod.Name && candidate.IsOverrideOf(overridden, interfaceMethod))) continue;
+				reimplemented = candidate.GetMethod(definition, methodArguments);
+				break;
+			}
+		}
+		if (reimplemented != null) return reimplemented.HasILBody ? reimplemented : null;
+
 		// default interface method
 		return interfaceMethod.HasILBody ? interfaceMethod : null;
 	}

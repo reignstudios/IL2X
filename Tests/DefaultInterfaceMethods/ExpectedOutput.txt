@@ -1,0 +1,31 @@
+Through the interface:
+  class: 105, 110, calc: 108
+  interface: 5, 10, impl: 8
+  derived interface: 50, 2005, impl: 2004
+  both: 50, 2005, impl: 2004
+  both, reversed: 50, 2005, impl: 2004
+  own: -1, 2005, own: 2004
+  own, derived: -1, 2005, own: 2004
+  base class: 6, 25, calc: 16
+  base class and interface: 6, 25, impl: 16
+  override and interface: 7, 26, impl: 17
+  abstract again: 7, 7, impl: 7
+  struct: 5, 10, value 3: 8
+Through the interface that implements:
+  42, 2, impl
+  420, 2001, impl
+  -2, 2001, own
+Type parameters:
+  2 impl, 20 impl, 0 own, 2 value 9, 1 impl
+Delegates:
+  30, 16
+Generic interfaces:
+  source of Int32: 0, source of Double: 0, True
+  source of Int32: 42, source of String: forty-two
+Generic methods:
+  [5] [text] [1.5];[2.5];
+Static members:
+  square 4, shape 3
+A class decides between two interfaces:
+  diamond: -3, -3, calc: -3
+Sum: 4273
