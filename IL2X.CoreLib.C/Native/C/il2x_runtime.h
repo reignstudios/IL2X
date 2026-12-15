@@ -207,13 +207,16 @@ IL2X_NORETURN void il2x_throw(il2x_object* exception);
  *
  * Between the two the thread runs compiled code as far as the collector is concerned (il2x_gc_callback_enter).
  *
- * An exception that nothing inside the call catches goes on to the handlers of the code that called out to
- * native code, past the native functions in between, as it does in .NET on Windows; il2x_callback_leave
- * is not called then. On a thread that native code started there is no such code, and the exception ends
- * the program as an unhandled one.
+ * The exception frames of the code that called out to native code are out of reach for that time: an
+ * exception that nothing inside the call catches ends the program as an unhandled one, as in .NET Native
+ * AOT. It is not passed on to the handlers of that code, because the native functions in between cannot
+ * be unwound: jumping over them leaves their work half done, and over a callback of Windows (a window
+ * procedure) it ends the process without a word. (.NET with its JIT passes it on, on Windows only, where
+ * the system unwinds native functions.)
  */
 typedef struct il2x_callback_frame
 {
+	il2x_exception_frame* exception_frame;
 	il2x_gc_callback gc;
 } il2x_callback_frame;
 

@@ -293,7 +293,11 @@ internal sealed class CTypeEmitter
 		output.Append(";\n");
 		output.Append("\til2x_entry_r = il2x_resumable_invoke(&entry_frame->base);\n");
 		output.Append("\tif (il2x_entry_r == IL2X_RESUMABLE_EXCEPTION)\n");
-		output.Append("\t{\n\t\til2x_resumable_pop();\n\t\til2x_throw(il2x_exception_current);\n\t}\n");
+		output.Append("\t{\n\t\til2x_resumable_pop();\n");
+		// An exception that leaves a function native code called ends the program (il2x_callback_enter in
+		// il2x_runtime.h): thrown with no handler in reach, it is reported as the unhandled exception it is.
+		if (method.IsNativeEntry) output.Append("\t\til2x_exception_frame_top = 0;\n");
+		output.Append("\t\til2x_throw(il2x_exception_current);\n\t}\n");
 		if (returnsValue) output.Append("\tresult = entry_frame->il2x_ret;\n");
 		output.Append("\til2x_resumable_pop();\n");
 		if (returnsValue) output.Append("\treturn result;\n");

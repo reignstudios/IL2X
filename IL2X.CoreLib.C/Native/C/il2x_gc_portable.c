@@ -3007,10 +3007,7 @@ void il2x_gc_callback_leave(il2x_gc_callback* saved)
 	il2x_gc_thread* self = il2x_gc_self;
 	if (self == 0) return;
 
-	/*
-	 * An exception that leaves the call does not come here: it goes to a handler further up the stack
-	 * of a thread that then runs compiled code there, which is the state the thread is in already.
-	 */
+	/* an exception that leaves the call does not come here: it ends the program (il2x_callback_enter) */
 	if (saved->attached)
 	{
 		/*

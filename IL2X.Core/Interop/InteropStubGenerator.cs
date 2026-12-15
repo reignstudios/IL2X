@@ -1773,7 +1773,7 @@ internal sealed partial class InteropStubGenerator
 	/// between CallbackTransition.Enter and Leave: PortableGC is told that the thread runs compiled code
 	/// again only by Enter, and before that nothing of the collector's may be touched, which a method with
 	/// object references does on entry where their slots are registered (WASM, asm.js). No try and finally:
-	/// an exception goes on to the code that called out to native code, and the runtime needs no Leave then.
+	/// an exception that leaves the method ends the program (il2x_callback_enter of the runtime).
 	/// </summary>
 	private void EmitCallFromNative(MethodDefinition entry, Action<ILProcessor> call)
 	{

@@ -40,13 +40,14 @@ namespace IL2X.Runtime
 	internal static unsafe class CallbackTransition
 	{
 		/// <summary>
-		/// From here on the thread runs compiled code. <paramref name="frame"/> is the address of a
+		/// From here on the thread runs compiled code, and an exception that nothing catches before
+		/// <see cref="Leave"/> ends the program. <paramref name="frame"/> is the address of a
 		/// <see cref="CallbackFrame"/> of the caller.
 		/// </summary>
 		[NativeExtern(NativeTarget.C, "il2x_callback_enter", Header = "il2x_runtime.h")]
 		internal static extern void Enter(void* frame);
 
-		/// <summary>Undoes <see cref="Enter"/>. Not called when an exception leaves the call.</summary>
+		/// <summary>Undoes <see cref="Enter"/>.</summary>
 		[NativeExtern(NativeTarget.C, "il2x_callback_leave", Header = "il2x_runtime.h")]
 		internal static extern void Leave(void* frame);
 	}

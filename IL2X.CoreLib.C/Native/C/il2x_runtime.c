@@ -622,11 +622,14 @@ void il2x_callback_enter(void* memory)
 {
 	il2x_callback_frame* frame = (il2x_callback_frame*)memory;
 	il2x_gc_callback_enter(&frame->gc);
+	frame->exception_frame = il2x_exception_frame_top;
+	il2x_exception_frame_top = 0;
 }
 
 void il2x_callback_leave(void* memory)
 {
 	il2x_callback_frame* frame = (il2x_callback_frame*)memory;
+	il2x_exception_frame_top = frame->exception_frame;
 	il2x_gc_callback_leave(&frame->gc);
 }
 
