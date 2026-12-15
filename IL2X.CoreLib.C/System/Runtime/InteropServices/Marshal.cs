@@ -378,6 +378,11 @@ namespace System.Runtime.InteropServices
 		// method that does the work without a test. What is left are the calls with a Type or an object the
 		// compiler knows nothing about: the public methods, which test one flag of the description of the type.
 
+		// SizeOf<T>(T) and StructureToPtr<T> work on the type of the object like in .NET, not on T: with
+		// T = System.Enum, System.ValueType, an interface or object the value is a boxed structure of another
+		// type. The compiler calls the member that takes an object for such a T, so the bodies of the generic
+		// members only run for a T that is the type of the value.
+
 		private const string NoLayout = "The specified structure must be blittable or have layout information.";
 
 		private static bool IsEnum(void* type) => (ReflectionNative.TypeFlags(type) & ReflectionNative.FlagEnum) != 0;
@@ -432,7 +437,7 @@ namespace System.Runtime.InteropServices
 			if (t == null) throw new ArgumentNullException("t");
 
 			int size = ReflectionNative.TypeValueSize(t._handle);
-			if (size == 0) throw new ArgumentException("Type '" + t.FullName + "' cannot be marshaled as an unmanaged structure; no meaningful size or offset can be computed.", "t");
+			if (size == 0) throw NotMarshalable(t._handle);
 			return size;
 		}
 
@@ -452,8 +457,9 @@ namespace System.Runtime.InteropServices
 		{
 			if (structure == null) throw new ArgumentNullException("structure");
 
-			int size = ReflectionNative.TypeValueSize(RuntimeNative.ObjectType(structure));
-			if (size == 0) throw new ArgumentException("Type cannot be marshaled as an unmanaged structure; no meaningful size or offset can be computed.", "structure");
+			void* type = RuntimeNative.ObjectType(structure);
+			int size = ReflectionNative.TypeValueSize(type);
+			if (size == 0) throw NotMarshalable(type);
 			return size;
 		}
 

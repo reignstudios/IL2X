@@ -1,0 +1,70 @@
+-- SizeOf<T>(T): the value is boxed for the call
+SizeOf<Enum>(Level.High): ArgumentException [] Type 'Level' cannot be marshaled as an unmanaged structure; no meaningful size or offset can be computed.
+SizeOf<ValueType>(Level.High): ArgumentException [] Type 'Level' cannot be marshaled as an unmanaged structure; no meaningful size or offset can be computed.
+SizeOf<object>(Level.High): ArgumentException [] Type 'Level' cannot be marshaled as an unmanaged structure; no meaningful size or offset can be computed.
+SizeOf<ValueType>(5): 4
+SizeOf<ValueType>(5L): 8
+SizeOf<IComparable>(5): 4
+SizeOf<object>((short)5): 2
+SizeOf<ValueType>(Square): 16
+SizeOf<IShape>(Square): 16
+SizeOf<object>(Square): 16
+SizeOf<IShape>(Flagged): 8
+SizeOf<object>(Flagged): 8
+-- SizeOf<T>(T): a value from somewhere else
+SizeOf<Enum>(an Enum: Level): ArgumentException [] Type 'Level' cannot be marshaled as an unmanaged structure; no meaningful size or offset can be computed.
+SizeOf<ValueType>(a ValueType: Level): ArgumentException [] Type 'Level' cannot be marshaled as an unmanaged structure; no meaningful size or offset can be computed.
+SizeOf<ValueType>(a ValueType: int): 4
+SizeOf<ValueType>(a ValueType: Square): 16
+SizeOf<IShape>(an IShape: Square): 16
+SizeOf<IComparable>(an IComparable: long): 8
+SizeOf<IComparable>(an IComparable: Level): ArgumentException [] Type 'Level' cannot be marshaled as an unmanaged structure; no meaningful size or offset can be computed.
+SizeOf<object>(an object: byte): 1
+SizeOf<object>(an object: Square): 16
+SizeOf<object>(an object: Level): ArgumentException [] Type 'Level' cannot be marshaled as an unmanaged structure; no meaningful size or offset can be computed.
+SizeOf<object>(an object: object): ArgumentException [] Type 'System.Object' cannot be marshaled as an unmanaged structure; no meaningful size or offset can be computed.
+SizeOf<object>(an object: string): ArgumentException [] Type 'System.String' cannot be marshaled as an unmanaged structure; no meaningful size or offset can be computed.
+SizeOf<Enum>(null): ArgumentNullException [structure] Value cannot be null. (Parameter 'structure')
+SizeOf<object>(null): ArgumentNullException [structure] Value cannot be null. (Parameter 'structure')
+-- SizeOf<T>(T) in generic code
+SizeOf<T>(T) of Enum: Level: ArgumentException [] Type 'Level' cannot be marshaled as an unmanaged structure; no meaningful size or offset can be computed.
+SizeOf<T>(T) of ValueType: int: 4
+SizeOf<T>(T) of IShape: Square: 16
+SizeOf<T>(T) of object: Square: 16
+SizeOf<T>(T) of Square: 16
+SizeOf<T>(T) of Flagged: 8
+SizeOf<T>(T) of int: 4
+SizeOf<T>(T) of Level: ArgumentException [] Type 'Level' cannot be marshaled as an unmanaged structure; no meaningful size or offset can be computed.
+-- SizeOf of a type that is no structure
+SizeOf(typeof(Enum)): ArgumentException [] Type 'System.Enum' cannot be marshaled as an unmanaged structure; no meaningful size or offset can be computed.
+SizeOf(typeof(ValueType)): ArgumentException [] Type 'System.ValueType' cannot be marshaled as an unmanaged structure; no meaningful size or offset can be computed.
+SizeOf(typeof(object)): ArgumentException [] Type 'System.Object' cannot be marshaled as an unmanaged structure; no meaningful size or offset can be computed.
+SizeOf(typeof(IShape)): ArgumentException [] Type 'IShape' cannot be marshaled as an unmanaged structure; no meaningful size or offset can be computed.
+SizeOf(a type: Enum): ArgumentException [] Type 'System.Enum' cannot be marshaled as an unmanaged structure; no meaningful size or offset can be computed.
+SizeOf(a type: object): ArgumentException [] Type 'System.Object' cannot be marshaled as an unmanaged structure; no meaningful size or offset can be computed.
+SizeOf(an object: object): ArgumentException [] Type 'System.Object' cannot be marshaled as an unmanaged structure; no meaningful size or offset can be computed.
+SizeOf(an object: string): ArgumentException [] Type 'System.String' cannot be marshaled as an unmanaged structure; no meaningful size or offset can be computed.
+-- StructureToPtr<T>: the value is boxed for the call
+StructureToPtr<Enum>(Level.High, memory): ArgumentException [structure] The specified structure must be blittable or have layout information. (Parameter 'structure')
+StructureToPtr<ValueType>(Level.High, memory): ArgumentException [structure] The specified structure must be blittable or have layout information. (Parameter 'structure')
+StructureToPtr<object>(Level.High, memory): ArgumentException [structure] The specified structure must be blittable or have layout information. (Parameter 'structure')
+StructureToPtr<Enum>(Level.High, 0): ArgumentNullException [ptr] Value cannot be null. (Parameter 'ptr')
+StructureToPtr<ValueType>(7, memory): written (memory 7, 0)
+StructureToPtr<IComparable>(123456789012L, memory): written (memory 123456789012, 0)
+StructureToPtr<IShape>(Square, memory): written (memory 9, 3)
+StructureToPtr<object>(Flagged, memory): written (memory 4294967298, 0)
+-- StructureToPtr<T>: a value from somewhere else
+StructureToPtr<Enum>(an Enum: Level, memory): ArgumentException [structure] The specified structure must be blittable or have layout information. (Parameter 'structure')
+StructureToPtr<Enum>(an Enum: Level, 0): ArgumentNullException [ptr] Value cannot be null. (Parameter 'ptr')
+StructureToPtr<ValueType>(a ValueType: Level, memory): ArgumentException [structure] The specified structure must be blittable or have layout information. (Parameter 'structure')
+StructureToPtr<ValueType>(a ValueType: int, memory): written (memory 8, 0)
+StructureToPtr<IShape>(an IShape: Square, memory): written (memory 25, 5)
+StructureToPtr<object>(an object: long, memory): written (memory 11, 0)
+StructureToPtr<ValueType>(null, memory): ArgumentNullException [structure] Value cannot be null. (Parameter 'structure')
+StructureToPtr<object>(null, 0): ArgumentNullException [ptr] Value cannot be null. (Parameter 'ptr')
+-- StructureToPtr<T> in generic code
+StructureToPtr<T> of Enum: Level: ArgumentException [structure] The specified structure must be blittable or have layout information. (Parameter 'structure')
+StructureToPtr<T> of ValueType: int: written (memory 13, 0)
+StructureToPtr<T> of IShape: Square: written (memory 36, 6)
+StructureToPtr<T> of Square: written (memory 49, 7)
+StructureToPtr<T> of int: written (memory 14, 0)

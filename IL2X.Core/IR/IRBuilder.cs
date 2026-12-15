@@ -1664,6 +1664,9 @@ public sealed partial class IRBuilder
 			// here: the call of a method that throws for an enum, and for any other type the method that does
 			// the work without a test. Only the methods that are given a Type or an object nothing is known
 			// about test for an enum when the program runs.
+			// The generic members that take a value, SizeOf<T>(T) and StructureToPtr<T>, work on the type of the
+			// object like in .NET when T is not the type of a value (System.Enum, System.ValueType, an
+			// interface, object): such a call is the call of the member that takes an object.
 			case RuntimeIntrinsics.MarshalSizeOf:
 			{
 				var measured = MarshalledType(target, arguments.Length == 1 ? arguments[0] : null, out var measuredValue);
@@ -1677,7 +1680,8 @@ public sealed partial class IRBuilder
 				if (sizeOf == null)
 				{
 					if (IsTypeOf(target, arguments, 0)) sizeOf = MarshalMethod(target, "SizeOfType", null);
-					else if (target.GenericArguments.Count == 0 && measuredValue != null) sizeOf = MarshalMethod(target, "SizeOfObject", null);
+					else if (measuredValue != null) sizeOf = MarshalMethod(target, "SizeOfObject", null);
+					else if (TakesObjectAsTypeArgument(target, arguments)) sizeOf = MarshalObjectOverload(target);
 					else break;
 					Push(new IRCall(sizeOf, [arguments[0]], IRCallKind.Direct));
 					return;
@@ -1737,8 +1741,11 @@ public sealed partial class IRBuilder
 				var write = structureType != null ? types.Interop.GetStructureMethod(structureType, StructureOperation.Write) : null;
 				if (write == null)
 				{
-					if (target.GenericArguments.Count != 0 || unboxed == null) break;
-					Emit(new IREvaluate(new IRCall(MarshalMethod(target, "StructureToPtrOfObject", null), [arguments[0], arguments[1], arguments[2]], IRCallKind.Direct)));
+					ResolvedMethod writeObject;
+					if (unboxed != null) writeObject = MarshalMethod(target, "StructureToPtrOfObject", null);
+					else if (TakesObjectAsTypeArgument(target, arguments)) writeObject = MarshalObjectOverload(target);
+					else break;
+					Emit(new IREvaluate(new IRCall(writeObject, [arguments[0], arguments[1], arguments[2]], IRCallKind.Direct)));
 					return;
 				}
 				Emit(new IREvaluate(new IRCall(write, [unboxed ?? arguments[0], arguments[1]], IRCallKind.Direct)));
@@ -1878,6 +1885,26 @@ public sealed partial class IRBuilder
 			&& target.ParameterTypes[position] == types.TypeClass && arguments[position] is IRLoadToken { TokenType: not null };
 	}
 
+	/// <summary>
+	/// Whether 'target' is a generic member of Marshal that takes a value, SizeOf&lt;T&gt;(T) or
+	/// StructureToPtr&lt;T&gt;(T, IntPtr, bool), with a T that is not the type of a value: the value is an object
+	/// then, and what is measured or written is the structure in it, of a type T does not name.
+	/// </summary>
+	private static bool TakesObjectAsTypeArgument(ResolvedMethod target, IRExpression[] arguments)
+	{
+		return target.GenericArguments.Count == 1 && target.GenericArguments[0].IsObjectReference
+			&& arguments.Length != 0 && target.ParameterTypes[0] == target.GenericArguments[0];
+	}
+
+	/// <summary>The member of Marshal with the name and the parameters of the generic member 'target' that takes the value as an object.</summary>
+	private ResolvedMethod MarshalObjectOverload(ResolvedMethod target)
+	{
+		var method = target.DeclaringType.Definition!.Methods.FirstOrDefault(candidate => candidate.Name == target.Name && !candidate.HasGenericParameters
+				&& candidate.Parameters.Count == target.ParameterTypes.Count && candidate.Parameters[0].ParameterType.FullName == "System.Object")
+			?? throw new CompilationException($"IL2X.CoreLib.C does not define Marshal.{target.Name}(object)");
+		return types.ResolveMethod(method, context);
+	}
+
 	/// <summary>A method of the core library's Marshal class the compiler calls in place of 'target': by name, with a type argument when it is generic.</summary>
 	private ResolvedMethod MarshalMethod(ResolvedMethod target, string name, ResolvedType? typeArgument)
 	{
@@ -1893,12 +1920,14 @@ public sealed partial class IRBuilder
 	/// <summary>
 	/// The type a member of Marshal that works on structures is called for, when it is known here: the type
 	/// argument of the generic overloads; otherwise typeof(X), the type of a value that was boxed to be passed
-	/// as an object (<paramref name="unboxed"/> is that value then), or the class of an object.
+	/// as an object (<paramref name="unboxed"/> is that value then), or the class of an object. A generic
+	/// overload that is given an object as its value (see <see cref="TakesObjectAsTypeArgument"/>) is like
+	/// the one that takes an object: the type argument is not the type that is meant.
 	/// </summary>
 	private ResolvedType? MarshalledType(ResolvedMethod target, IRExpression? typeOrValue, out IRExpression? unboxed)
 	{
 		unboxed = null;
-		if (target.GenericArguments.Count == 1) return target.GenericArguments[0];
+		if (target.GenericArguments.Count == 1 && (typeOrValue == null || !TakesObjectAsTypeArgument(target, [typeOrValue]))) return target.GenericArguments[0];
 		if (typeOrValue == null) return null;
 		if (typeOrValue is IRLoadToken { TokenType: { } tokenType }) return tokenType;
 
