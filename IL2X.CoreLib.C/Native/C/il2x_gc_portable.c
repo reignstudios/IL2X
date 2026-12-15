@@ -238,7 +238,6 @@ static il2x_gc_thread* il2x_gc_stw_owner;
 /* Exported for the fast safepoint macro in il2x_gc_portable.h (check before a call). */
 volatile int il2x_gc_stop_requested;
 #define il2x_gc_stop_requested_flag il2x_gc_stop_requested
-static size_t il2x_gc_explicit_floor; /* coalesce rapid GC.Collect under threads */
 static unsigned il2x_gc_stw_timeout_count; /* bug signal: should stay 0 with correct polls/blocking */
 static size_t il2x_gc_stw_backoff_until;  /* skip pressure collects until allocated reaches this */
 static unsigned long il2x_gc_collections_completed; /* completed full collections (always) */
@@ -2572,15 +2571,6 @@ void il2x_gc_collect(void)
 {
 #if defined(IL2X_GC_STRESS)
 	volatile char diag_probe;
-#endif
-#if defined(IL2X_THREADS)
-	/*
-	 * Tests/Threading Allocation hammers GC.Collect from a dedicated thread. Stopping the world
-	 * every millisecond for a full mark makes that test appear hung. Coalesce explicit collects
-	 * until enough new bytes have been allocated; rare GC.Collect calls still run immediately.
-	 */
-	if (il2x_gc_allocated < il2x_gc_explicit_floor) return;
-	il2x_gc_explicit_floor = il2x_gc_allocated + 1024 * 1024;
 #endif
 #if defined(IL2X_GC_STRESS)
 	if (il2x_gc_self != 0) il2x_gc_self->diag_above = (void*)&diag_probe;
