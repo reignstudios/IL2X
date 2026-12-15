@@ -208,7 +208,9 @@ internal static class Program
 			}
 		}
 		Console.WriteLine("chains of " + ChainLength + " behind one live key each: " + length + " values, alive " + CountAlive(weakValues) + " of " + Count);
-		GC.KeepAlive(firsts);
+
+		// emptied, because a stale pointer to the array itself would keep every chain
+		Array.Clear(firsts, 0, firsts.Length);
 		return weakValues;
 	}
 
