@@ -106,6 +106,18 @@ void il2x_gc_weak_add(void* slot) { (void)slot; }
 void il2x_gc_weak_set(void* slot, void* target) { *(void**)slot = target; }
 void* il2x_gc_weak_get(void* slot) { return *(void**)slot; }
 void il2x_gc_ephemeron_add(void* key_slot, void* value_slot) { (void)key_slot; (void)value_slot; }
+#if defined(IL2X_FINALIZERS)
+void il2x_gc_weak_add_tracking(void* slot) { (void)slot; }
+#endif
+#endif
+
+#if defined(IL2X_FINALIZERS)
+/* nothing is ever found dead, so no finalizer is ever due */
+volatile il2x_bool il2x_gc_finalizers_due = 0;
+void il2x_gc_finalizer_add(void* object) { (void)object; }
+void il2x_gc_finalizer_remove(void* object) { (void)object; }
+void* il2x_gc_finalizer_take(void) { return 0; }
+il2x_bool il2x_gc_finalizer_pending(void) { return 0; }
 #endif
 
 il2x_bool il2x_gc_thread_attach(void)

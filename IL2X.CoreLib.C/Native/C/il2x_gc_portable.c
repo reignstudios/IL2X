@@ -2118,66 +2118,96 @@ static int il2x_gc_weak_is_kept(void* pointer)
 	return object == 0 || (object->flags & IL2X_GC_MARK) != 0;
 }
 
-/* After marking from the roots and before the sweep. */
-static void il2x_gc_weak_process(void)
+/*
+ * After marking from the roots and before the sweep, in three steps. In a program without finalizers they
+ * follow each other. With them, il2x_gc_finalizer_process comes between il2x_gc_weak_clear and
+ * il2x_gc_weak_finish and marks the objects whose finalizers are due, and il2x_gc_ephemeron_mark runs
+ * once more after it.
+ */
+
+/*
+ * A value is alive when its owner and its key are. Marking a value can make further owners and keys alive,
+ * so the list is gone over until a pass marks nothing.
+ */
+static void il2x_gc_ephemeron_mark(void)
+{
+	size_t i;
+	int marked;
+	do
+	{
+		marked = 0;
+		for (i = 0; i != il2x_gc_ephemeron_count; ++i)
+		{
+			il2x_gc_ephemeron* ephemeron = &il2x_gc_ephemerons[i];
+			void* key = *ephemeron->key;
+			void* value = *ephemeron->value;
+			if (key == 0 || value == 0) continue;
+			if (il2x_gc_weak_is_kept(value)) continue;
+			if (!il2x_gc_weak_is_kept(ephemeron->key) || !il2x_gc_weak_is_kept(key)) continue;
+			il2x_gc_mark_pointer(value);
+			marked = 1;
+		}
+		il2x_gc_mark_drain();
+	} while (marked);
+}
+
+#if defined(IL2X_FINALIZERS)
+/* A slot that follows its target until the finalizer of the target has run has the lowest bit of its entry set. */
+#define IL2X_GC_WEAK_TRACKS(entry) (((size_t)(entry) & (size_t)1) != 0)
+#define IL2X_GC_WEAK_SLOT(entry) ((void**)((size_t)(entry) & ~(size_t)1))
+
+/*
+ * The slots that do not follow their target that far: emptied when the target is dead before the objects
+ * with finalizers are marked. The owner of a slot may be dead here and alive after that marking, so its
+ * slot is emptied whether it is alive or not.
+ */
+static void il2x_gc_weak_clear(void)
+{
+	size_t i;
+	for (i = 0; i != il2x_gc_weak_count; ++i)
+	{
+		void** slot;
+		if (IL2X_GC_WEAK_TRACKS(il2x_gc_weak_slots[i])) continue;
+		slot = (void**)il2x_gc_weak_slots[i];
+		if (*slot != 0 && !il2x_gc_weak_is_kept(*slot)) *slot = 0;
+	}
+}
+#else
+#define IL2X_GC_WEAK_SLOT(entry) ((void**)(entry))
+#endif
+
+/* When everything that stays is marked: what is dead now is freed by the sweep. */
+static void il2x_gc_weak_finish(void)
 {
 	size_t i;
 	size_t kept;
 
-	if (il2x_gc_ephemeron_count != 0)
+	kept = 0;
+	for (i = 0; i != il2x_gc_ephemeron_count; ++i)
 	{
-		/*
-		 * A value is alive when its owner and its key are. Marking a value can make further owners and
-		 * keys alive, so the list is gone over until a pass marks nothing.
-		 */
-		int marked;
-		do
+		il2x_gc_ephemeron ephemeron = il2x_gc_ephemerons[i];
+		if (!il2x_gc_weak_is_kept(ephemeron.key)) continue; /* the owner is freed, slots and all */
+		if (*ephemeron.key == 0 || !il2x_gc_weak_is_kept(*ephemeron.key))
 		{
-			marked = 0;
-			for (i = 0; i != il2x_gc_ephemeron_count; ++i)
-			{
-				il2x_gc_ephemeron* ephemeron = &il2x_gc_ephemerons[i];
-				void* key = *ephemeron->key;
-				void* value = *ephemeron->value;
-				if (key == 0 || value == 0) continue;
-				if (il2x_gc_weak_is_kept(value)) continue;
-				if (!il2x_gc_weak_is_kept(ephemeron->key) || !il2x_gc_weak_is_kept(key)) continue;
-				il2x_gc_mark_pointer(value);
-				marked = 1;
-			}
-			il2x_gc_mark_drain();
-		} while (marked);
-
-		kept = 0;
-		for (i = 0; i != il2x_gc_ephemeron_count; ++i)
-		{
-			il2x_gc_ephemeron ephemeron = il2x_gc_ephemerons[i];
-			if (!il2x_gc_weak_is_kept(ephemeron.key)) continue; /* the owner is freed, slots and all */
-			if (*ephemeron.key == 0 || !il2x_gc_weak_is_kept(*ephemeron.key))
-			{
-				*ephemeron.key = 0;
-				*ephemeron.value = 0;
-			}
-			il2x_gc_ephemerons[kept++] = ephemeron;
+			*ephemeron.key = 0;
+			*ephemeron.value = 0;
 		}
-		il2x_gc_ephemeron_count = kept;
+		il2x_gc_ephemerons[kept++] = ephemeron;
 	}
+	il2x_gc_ephemeron_count = kept;
 
-	if (il2x_gc_weak_count != 0)
+	kept = 0;
+	for (i = 0; i != il2x_gc_weak_count; ++i)
 	{
-		kept = 0;
-		for (i = 0; i != il2x_gc_weak_count; ++i)
-		{
-			void** slot = il2x_gc_weak_slots[i];
-			if (!il2x_gc_weak_is_kept(slot)) continue;
-			if (*slot != 0 && !il2x_gc_weak_is_kept(*slot)) *slot = 0;
-			il2x_gc_weak_slots[kept++] = slot;
-		}
-		il2x_gc_weak_count = kept;
+		void** slot = IL2X_GC_WEAK_SLOT(il2x_gc_weak_slots[i]);
+		if (!il2x_gc_weak_is_kept(slot)) continue;
+		if (*slot != 0 && !il2x_gc_weak_is_kept(*slot)) *slot = 0;
+		il2x_gc_weak_slots[kept++] = il2x_gc_weak_slots[i];
 	}
+	il2x_gc_weak_count = kept;
 }
 
-void il2x_gc_weak_add(void* slot)
+static void il2x_gc_weak_add_entry(void** entry)
 {
 	IL2X_GC_HEAP_LOCK();
 	if (il2x_gc_weak_count == il2x_gc_weak_capacity)
@@ -2188,9 +2218,21 @@ void il2x_gc_weak_add(void* slot)
 		il2x_gc_weak_slots = grown;
 		il2x_gc_weak_capacity = capacity;
 	}
-	il2x_gc_weak_slots[il2x_gc_weak_count++] = (void**)slot;
+	il2x_gc_weak_slots[il2x_gc_weak_count++] = entry;
 	IL2X_GC_HEAP_UNLOCK();
 }
+
+void il2x_gc_weak_add(void* slot)
+{
+	il2x_gc_weak_add_entry((void**)slot);
+}
+
+#if defined(IL2X_FINALIZERS)
+void il2x_gc_weak_add_tracking(void* slot)
+{
+	il2x_gc_weak_add_entry((void**)((size_t)slot | (size_t)1));
+}
+#endif
 
 void il2x_gc_ephemeron_add(void* key_slot, void* value_slot)
 {
@@ -2228,6 +2270,161 @@ void* il2x_gc_weak_get(void* slot)
 	return target;
 }
 #endif /* IL2X_WEAK_REFERENCES */
+
+#if defined(IL2X_FINALIZERS)
+/*
+ * Finalizers (il2x_gc.h). An object whose finalizer has still to run has IL2X_GC_FINALIZE set and is on
+ * the list of such objects (IL2X_GC_FINALIZE_LISTED); taking the finalizer back only clears the first, so
+ * that costs nothing. A collection moves the dead objects of the list that still have it set to the queue
+ * of the objects whose finalizers are due and marks them, and drops the dead ones that do not.
+ *
+ * The queue keeps its objects alive like a root. It always has room for every object of the list, so a
+ * collection never has to make it larger.
+ */
+#define IL2X_GC_FINALIZE 0x10u
+#define IL2X_GC_FINALIZE_LISTED 0x20u
+
+volatile il2x_bool il2x_gc_finalizers_due = 0;
+
+static il2x_gc_object** il2x_gc_finalizable;
+static size_t il2x_gc_finalizable_count;
+static size_t il2x_gc_finalizable_capacity;
+static il2x_gc_object** il2x_gc_finalizer_queue;
+static size_t il2x_gc_finalizer_queue_first;
+static size_t il2x_gc_finalizer_queue_end;
+static size_t il2x_gc_finalizer_queue_capacity;
+
+static void il2x_gc_finalizer_out_of_memory(void)
+{
+	fprintf(stderr, "PortableGC: out of memory for the list of objects with finalizers - aborting\n");
+	fflush(stderr);
+	abort();
+}
+
+static void il2x_gc_mark_object(il2x_gc_object* object)
+{
+	if ((object->flags & IL2X_GC_MARK) != 0) return;
+	object->flags |= IL2X_GC_MARK;
+	if ((object->flags & IL2X_GC_KIND_MASK) != IL2X_GC_KIND_ATOMIC) il2x_gc_gray_push(object);
+}
+
+/* With the roots: the objects whose finalizers are due and have not been taken yet. */
+static void il2x_gc_finalizer_mark_queue(void)
+{
+	size_t i;
+	for (i = il2x_gc_finalizer_queue_first; i != il2x_gc_finalizer_queue_end; ++i) il2x_gc_mark_object(il2x_gc_finalizer_queue[i]);
+}
+
+/* After marking from the roots. Returns whether it has marked anything. */
+static int il2x_gc_finalizer_process(void)
+{
+	size_t i;
+	size_t kept = 0;
+	size_t found;
+
+	/* the queue starts at the front again, which is the room the list was promised */
+	if (il2x_gc_finalizer_queue_first != 0)
+	{
+		size_t count = il2x_gc_finalizer_queue_end - il2x_gc_finalizer_queue_first;
+		memmove(il2x_gc_finalizer_queue, il2x_gc_finalizer_queue + il2x_gc_finalizer_queue_first, count * sizeof(il2x_gc_object*));
+		il2x_gc_finalizer_queue_first = 0;
+		il2x_gc_finalizer_queue_end = count;
+	}
+	found = il2x_gc_finalizer_queue_end;
+
+	for (i = 0; i != il2x_gc_finalizable_count; ++i)
+	{
+		il2x_gc_object* object = il2x_gc_finalizable[i];
+		if ((object->flags & IL2X_GC_MARK) != 0)
+		{
+			il2x_gc_finalizable[kept++] = object;
+			continue;
+		}
+		object->flags &= ~IL2X_GC_FINALIZE_LISTED;
+		if ((object->flags & IL2X_GC_FINALIZE) == 0) continue; /* nothing to run: freed by the sweep */
+		object->flags &= ~IL2X_GC_FINALIZE;
+		il2x_gc_finalizer_queue[il2x_gc_finalizer_queue_end++] = object;
+	}
+	il2x_gc_finalizable_count = kept;
+	if (found == il2x_gc_finalizer_queue_end) return 0;
+
+	for (i = found; i != il2x_gc_finalizer_queue_end; ++i) il2x_gc_mark_object(il2x_gc_finalizer_queue[i]);
+	il2x_gc_mark_drain();
+	il2x_gc_finalizers_due = 1;
+	return 1;
+}
+
+void il2x_gc_finalizer_add(void* object)
+{
+	il2x_gc_object* header = (il2x_gc_object*)((il2x_u8*)object - IL2X_GC_OBJECT_SIZE);
+	IL2X_GC_HEAP_LOCK();
+	if ((header->flags & IL2X_GC_FINALIZE_LISTED) == 0)
+	{
+		size_t wanted;
+		if (il2x_gc_finalizable_count == il2x_gc_finalizable_capacity)
+		{
+			size_t capacity = il2x_gc_finalizable_capacity == 0 ? 64 : il2x_gc_finalizable_capacity * 2;
+			il2x_gc_object** grown = (il2x_gc_object**)realloc(il2x_gc_finalizable, capacity * sizeof(il2x_gc_object*));
+			if (grown == 0) il2x_gc_finalizer_out_of_memory();
+			il2x_gc_finalizable = grown;
+			il2x_gc_finalizable_capacity = capacity;
+		}
+		wanted = il2x_gc_finalizer_queue_end - il2x_gc_finalizer_queue_first + il2x_gc_finalizable_count + 1;
+		if (il2x_gc_finalizer_queue_capacity < wanted)
+		{
+			size_t capacity = il2x_gc_finalizer_queue_capacity == 0 ? 64 : il2x_gc_finalizer_queue_capacity * 2;
+			il2x_gc_object** grown;
+			if (capacity < wanted) capacity = wanted;
+			grown = (il2x_gc_object**)realloc(il2x_gc_finalizer_queue, capacity * sizeof(il2x_gc_object*));
+			if (grown == 0) il2x_gc_finalizer_out_of_memory();
+			il2x_gc_finalizer_queue = grown;
+			il2x_gc_finalizer_queue_capacity = capacity;
+		}
+		il2x_gc_finalizable[il2x_gc_finalizable_count++] = header;
+		header->flags |= IL2X_GC_FINALIZE_LISTED;
+	}
+	header->flags |= IL2X_GC_FINALIZE;
+	IL2X_GC_HEAP_UNLOCK();
+}
+
+void il2x_gc_finalizer_remove(void* object)
+{
+	il2x_gc_object* header = (il2x_gc_object*)((il2x_u8*)object - IL2X_GC_OBJECT_SIZE);
+	IL2X_GC_HEAP_LOCK();
+	header->flags &= ~IL2X_GC_FINALIZE;
+	IL2X_GC_HEAP_UNLOCK();
+}
+
+/* With precise roots the caller's C temporary is no root: see il2x_gc_weak_get. */
+void* il2x_gc_finalizer_take(void)
+{
+	void* object = 0;
+	IL2X_GC_HEAP_LOCK();
+	if (il2x_gc_finalizer_queue_first != il2x_gc_finalizer_queue_end)
+	{
+		object = il2x_gc_payload(il2x_gc_finalizer_queue[il2x_gc_finalizer_queue_first++]);
+		if (il2x_gc_finalizer_queue_first == il2x_gc_finalizer_queue_end)
+		{
+			il2x_gc_finalizer_queue_first = 0;
+			il2x_gc_finalizer_queue_end = 0;
+		}
+	}
+	IL2X_GC_HEAP_UNLOCK();
+#if !defined(IL2X_GC_CONSERVATIVE)
+	if (object != 0) il2x_gc_retain(object);
+#endif
+	return object;
+}
+
+il2x_bool il2x_gc_finalizer_pending(void)
+{
+	il2x_bool pending;
+	IL2X_GC_HEAP_LOCK();
+	pending = (il2x_bool)(il2x_gc_finalizer_queue_first != il2x_gc_finalizer_queue_end);
+	IL2X_GC_HEAP_UNLOCK();
+	return pending;
+}
+#endif /* IL2X_FINALIZERS */
 
 static void il2x_gc_collect_world(void)
 {
@@ -2396,9 +2593,26 @@ static void il2x_gc_collect_world(void)
 		}
 	}
 #endif
+#if defined(IL2X_FINALIZERS)
+	il2x_gc_finalizer_mark_queue();
+#endif
 	il2x_gc_mark_drain();
 #if defined(IL2X_WEAK_REFERENCES)
-	if (il2x_gc_ephemeron_count != 0 || il2x_gc_weak_count != 0) il2x_gc_weak_process();
+	if (il2x_gc_ephemeron_count != 0) il2x_gc_ephemeron_mark();
+#endif
+#if defined(IL2X_FINALIZERS)
+#if defined(IL2X_WEAK_REFERENCES)
+	if (il2x_gc_weak_count != 0) il2x_gc_weak_clear();
+#endif
+	if (il2x_gc_finalizable_count != 0 && il2x_gc_finalizer_process())
+	{
+#if defined(IL2X_WEAK_REFERENCES)
+		if (il2x_gc_ephemeron_count != 0) il2x_gc_ephemeron_mark();
+#endif
+	}
+#endif
+#if defined(IL2X_WEAK_REFERENCES)
+	if (il2x_gc_ephemeron_count != 0 || il2x_gc_weak_count != 0) il2x_gc_weak_finish();
 #endif
 #if defined(IL2X_GC_STRESS)
 	/*

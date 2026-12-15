@@ -78,6 +78,10 @@ int il2x_gc_stress_active(void);
  * only as long as the key does, even when the value refers to the key, and both slots are emptied when the
  * key is freed. Both are read and written with the weak slot functions.
  *
+ * In a program with finalizers (IL2X_FINALIZERS) a slot added with il2x_gc_weak_add is emptied before the
+ * finalizer of its target runs, and one added with il2x_gc_weak_add_tracking when the target is freed, so
+ * it still finds a target whose finalizer has kept it alive. Without finalizers the two are the same.
+ *
  * Only a program that can create a weak slot (IL2X_WEAK_REFERENCES, set by the compiler when the program
  * can reach one of these functions) has them and the part of the collector behind them. The backend that
  * never collects just stores the target.
@@ -87,6 +91,35 @@ void il2x_gc_weak_add(void* slot);
 void il2x_gc_weak_set(void* slot, void* target);
 void* il2x_gc_weak_get(void* slot);
 void il2x_gc_ephemeron_add(void* key_slot, void* value_slot);
+#if defined(IL2X_FINALIZERS)
+void il2x_gc_weak_add_tracking(void* slot);
+#else
+#define il2x_gc_weak_add_tracking(slot) il2x_gc_weak_add(slot)
+#endif
+#endif
+
+/*
+ * Finalizers. Only a program that creates objects of a class with a finalizer (IL2X_FINALIZERS, set by the
+ * compiler) has these functions and the part of the collector behind them.
+ *
+ * il2x_gc_finalizer_add says that the finalizer of an object has to run once the object is dead, and
+ * il2x_gc_finalizer_remove takes that back; both can be called any number of times for an object, which is
+ * always a collected object of the program (never a string literal). A collection that finds such an object
+ * dead keeps it, and everything it refers to, and hands it out through il2x_gc_finalizer_take, once: from
+ * then on the object is like any other, alive for as long as something refers to it. The collection sets
+ * il2x_gc_finalizers_due, which the runtime clears when it has seen to them.
+ *
+ * In the order of a collection: weak slots are emptied before the objects with finalizers are found, so a
+ * weak slot never hands out an object whose finalizer is about to run (but for the slots added with
+ * il2x_gc_weak_add_tracking), and ephemerons after it, so the value of a key that waits for its finalizer
+ * is still there when the finalizer runs.
+ */
+#if defined(IL2X_FINALIZERS)
+void il2x_gc_finalizer_add(void* object);
+void il2x_gc_finalizer_remove(void* object);
+void* il2x_gc_finalizer_take(void);            /* 0: none is due */
+il2x_bool il2x_gc_finalizer_pending(void);     /* whether il2x_gc_finalizer_take would hand one out */
+extern volatile il2x_bool il2x_gc_finalizers_due;
 #endif
 
 /*
