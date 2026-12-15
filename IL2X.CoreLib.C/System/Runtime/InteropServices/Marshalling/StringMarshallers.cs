@@ -100,6 +100,65 @@ namespace System.Runtime.InteropServices.Marshalling
 		}
 	}
 
+	/// <summary>
+	/// Strings as BSTR, the strings of COM ([MarshalAs(UnmanagedType.BStr)]): UTF-16 text with its length in
+	/// front of it, see <see cref="Marshal.StringToBSTR"/>.
+	/// </summary>
+	[CLSCompliant(false)]
+	[CustomMarshaller(typeof(string), MarshalMode.Default, typeof(BStrStringMarshaller))]
+	[CustomMarshaller(typeof(string), MarshalMode.ManagedToUnmanagedIn, typeof(ManagedToUnmanagedIn))]
+	public static unsafe class BStrStringMarshaller
+	{
+		/// <summary>A copy of the string as a BSTR, or null for null. <see cref="Free"/> releases it.</summary>
+		public static ushort* ConvertToUnmanaged(string? managed) => (ushort*)Marshal.StringToBSTR(managed);
+
+		public static string? ConvertToManaged(ushort* unmanaged) => unmanaged == null ? null : Marshal.PtrToStringBSTR((IntPtr)unmanaged);
+
+		public static void Free(ushort* unmanaged) => Marshal.FreeBSTR((IntPtr)unmanaged);
+
+		/// <summary>
+		/// A string as an argument: laid out as a BSTR in a buffer of the caller's stack when it fits there,
+		/// which the native function may read but not keep or release.
+		/// </summary>
+		public ref struct ManagedToUnmanagedIn
+		{
+			/// <summary>The size of the buffer the caller provides.</summary>
+			public static int BufferSize => 0x100;
+
+			private ushort* _unmanagedValue;
+			private bool _allocated;
+
+			public void FromManaged(string? managed, Span<byte> buffer)
+			{
+				_allocated = false;
+				_unmanagedValue = null;
+				if (managed == null) return;
+
+				// the length in front of the text and the zero behind it
+				int byteCount = managed.Length * sizeof(char);
+				if (buffer.Length < sizeof(uint) + byteCount + sizeof(char))
+				{
+					_unmanagedValue = ConvertToUnmanaged(managed);
+					_allocated = true;
+					return;
+				}
+
+				ushort* text = (ushort*)((byte*)Unsafe.AsPointer(ref MemoryMarshal.GetReference(buffer)) + sizeof(uint));
+				*((uint*)text - 1) = (uint)byteCount;
+				for (int i = 0; i < managed.Length; i++) text[i] = managed[i];
+				text[managed.Length] = 0;
+				_unmanagedValue = text;
+			}
+
+			public ushort* ToUnmanaged() => _unmanagedValue;
+
+			public void Free()
+			{
+				if (_allocated) BStrStringMarshaller.Free(_unmanagedValue);
+			}
+		}
+	}
+
 	internal static unsafe class Utf8Text
 	{
 		/// <summary>

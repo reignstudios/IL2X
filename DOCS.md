@@ -264,7 +264,7 @@ What the generated code needs is in the core library of IL2X:
 | Part | Types |
 |------|-------|
 | Declarations | `LibraryImportAttribute`, `StringMarshalling`, and in `System.Runtime.InteropServices.Marshalling`: `MarshalUsingAttribute`, `NativeMarshallingAttribute`, `CustomMarshallerAttribute`, `MarshalMode`, `ContiguousCollectionMarshallerAttribute` |
-| Strings | `Utf16StringMarshaller` (`StringMarshalling.Utf16`, `UnmanagedType.LPWStr`), `Utf8StringMarshaller` (`StringMarshalling.Utf8`, `UnmanagedType.LPUTF8Str`), `AnsiStringMarshaller` (`UnmanagedType.LPStr`) |
+| Strings | `Utf16StringMarshaller` (`StringMarshalling.Utf16`, `UnmanagedType.LPWStr`), `Utf8StringMarshaller` (`StringMarshalling.Utf8`, `UnmanagedType.LPUTF8Str`), `AnsiStringMarshaller` (`UnmanagedType.LPStr`), `BStrStringMarshaller` (`UnmanagedType.BStr`) |
 | Arrays and spans | `ArrayMarshaller<T, TUnmanagedElement>`, `PointerArrayMarshaller<T, TUnmanagedElement>`, `SpanMarshaller<T, TUnmanagedElement>`, `ReadOnlySpanMarshaller<T, TUnmanagedElement>`. Elements that are the same in native code are pinned and passed without a copy; others (`bool`, strings, elements with a marshaller) are converted one by one. |
 | Handles | `SafeHandleMarshaller<T>` (a `SafeHandle` as an argument, a `ref` / `out` argument or the result) and `Marshal.InitHandle` |
 | Calling conventions | `CallConvCdecl`, `CallConvStdcall`, `CallConvThiscall`, `CallConvFastcall`, `CallConvMemberFunction`, `CallConvSuppressGCTransition`. `[UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]` on a P/Invoke method that names no convention itself decides its convention, as in .NET. `CallConvMemberFunction` is accepted and changes nothing; `CallConvSuppressGCTransition` and `[SuppressGCTransition]` leave out what is done around a native call for the garbage collector, see below. |
@@ -281,7 +281,7 @@ What the generated code needs is in the core library of IL2X:
 Deviations from .NET:
 
 - **`AnsiStringMarshaller` writes and reads UTF-8** on every system, like `CharSet.Ansi` and `Marshal.PtrToStringAnsi` in IL2X. .NET uses the ANSI code page of the system on Windows.
-- **`BStrStringMarshaller` and the COM marshallers** (`ComVariantMarshaller`, `[GeneratedComInterface]`, ...) are not part of the core library. A program that uses them is compiled with a warning and throws `NotSupportedException` where it reaches them.
+- **The COM marshallers** (`ComVariantMarshaller`, `[GeneratedComInterface]`, ...) are not part of the core library. A program that uses them is compiled with a warning and throws `NotSupportedException` where it reaches them.
 
 Memory the marshallers hand over or take over (a string or an array as the result, `ref` and `out` arguments) is allocated and released as in .NET, see [Memory that crosses to native code](#memory-that-crosses-to-native-code).
 
@@ -310,6 +310,7 @@ A block that is allocated on one side of a native call and released on the other
 |----------------|---------------------------|----------------|
 | `Marshal.AllocCoTaskMem`, `ReAllocCoTaskMem`, `FreeCoTaskMem`, `StringToCoTaskMemUni` / `UTF8` / `Ansi` / `Auto`, `ZeroFreeCoTaskMemUnicode` / `UTF8` | `CoTaskMemAlloc`, `CoTaskMemRealloc`, `CoTaskMemFree` | `malloc`, `realloc`, `free` |
 | `Marshal.AllocHGlobal`, `ReAllocHGlobal`, `FreeHGlobal`, `StringToHGlobalUni` / `Ansi` / `Auto`, `ZeroFreeGlobalAllocUnicode` / `Ansi` | `LocalAlloc`, `LocalReAlloc`, `LocalFree` | `malloc`, `realloc`, `free` |
+| `Marshal.StringToBSTR`, `PtrToStringBSTR`, `FreeBSTR`, `ZeroFreeBSTR`, `BStrStringMarshaller` (`UnmanagedType.BStr` of `[LibraryImport]`) | `SysAllocStringLen`, `SysFreeString` | `malloc` and `free` of a block that starts one pointer before the text, see below |
 | `NativeMemory.Alloc`, `AllocZeroed`, `Realloc`, `Free` | `malloc`, `calloc`, `realloc`, `free` | the same |
 | `NativeMemory.AlignedAlloc`, `AlignedRealloc`, `AlignedFree` | `_aligned_malloc`, `_aligned_realloc`, `_aligned_free` | blocks of IL2X's own, see the deviations |
 
@@ -321,8 +322,9 @@ What the marshalling of P/Invoke does with it, for `[DllImport]` and `[LibraryIm
 - **A string argument by value** is a copy that only lives for the time of the call (or the characters of the string itself for UTF-16). Native code must not keep or release it.
 - **`Marshal.FreeCoTaskMem` and `Marshal.FreeHGlobal` ignore zero**, and on Windows every value below 64K, which Windows uses for atoms and resource numbers in place of addresses.
 - **`Marshal.ReAllocCoTaskMem` with a size of 0** releases the block and returns zero on Windows.
+- **A BSTR**, the string of COM, is UTF-16 text that is followed by a zero and has its length in bytes, as a 32 bit number, in the four bytes before it; it may contain zeroes. On Windows it comes from `SysAllocStringLen` and is released with `SysFreeString`, by either side. On the hosted targets, which have no BSTR of their own, it has the layout .NET uses outside Windows: `malloc(sizeof(void*) + bytes + 2)`, the text starting `sizeof(void*)` into the block, released with `free` of the start of the block. A `[LibraryImport]` method with `[MarshalAs(UnmanagedType.BStr)]` releases a BSTR it gets as its result or through `out` / `ref`; a BSTR argument by value may lie on the stack of the caller, so native code must not keep or release it.
 
-`ole32.dll`, which has the task allocator, is not a link dependency of the program: the runtime loads it when the program first allocates or releases task memory, like the other libraries of Windows it uses. A program that never does has no reference to it and no code for it.
+`ole32.dll`, which has the task allocator, and `oleaut32.dll`, which has the BSTR functions, are not link dependencies of the program: the runtime loads each when the program first allocates or releases such memory, like the other libraries of Windows it uses. A program that never does has no reference to them and no code for them.
 
 Deviations from .NET:
 

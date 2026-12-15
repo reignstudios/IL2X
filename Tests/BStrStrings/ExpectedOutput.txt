@@ -1,0 +1,32 @@
+Marshal:
+  bytes in front: 24, zero behind: True
+  native code reads 12 code units, sum 1427
+  back: True
+  empty: True, 0, '' (0)
+  with zeroes: 12, 'zero\0inside\0' (12), up to the first: 'zero' (4)
+  null: True
+  PtrToStringBSTR(0): ArgumentNullException ptr
+  of native code: 'uvwxyza\0cdefghijklmnopqrstuvwx' (30)
+  2000 made and released, wrong: 0
+BStrStringMarshaller:
+  10, 'marshaller' (10)
+  null: True, null
+  buffer size: 256
+  0: in the buffer True, 0, True
+  1: in the buffer True, 1, True
+  125: in the buffer True, 125, True
+  126: in the buffer False, 126, True
+  127: in the buffer False, 127, True
+  500: in the buffer False, 500, True
+  null: True
+[LibraryImport]:
+  length: 12, 0, -1, 1000, 3
+  sum: 131, -1, True
+  result: 'abcde' (5), '' (0), null, 'xy\0abc' (6)
+  both: 'abab' (4), '' (0), null, 400
+  out: 4 'defg' (4)
+  out: -1 null
+  ref: 'sdrawrof' (8)
+  ref: null
+  1000 calls, wrong: 0
+done

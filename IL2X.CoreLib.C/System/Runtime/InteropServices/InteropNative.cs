@@ -4,7 +4,7 @@ namespace IL2X.Runtime
 {
 	/// <summary>
 	/// Functions of the hand written native runtime behind the memory and interop types of the core library
-	/// (il2x_memory.c, il2x_taskmem.c) and behind what a program can find out about its system (il2x_osinfo.c).
+	/// (il2x_memory.c, il2x_taskmem.c, il2x_bstr.c) and behind what a program can find out about its system (il2x_osinfo.c).
 	/// The counterpart of <see cref="RuntimeNative"/> for those files.
 	/// </summary>
 	internal static unsafe class InteropNative
@@ -61,6 +61,16 @@ namespace IL2X.Runtime
 		/// <summary>Null is ignored, and on Windows every value below 64K.</summary>
 		[NativeExtern(NativeTarget.C, "il2x_taskmem_local_free", Header = "il2x_taskmem.h")]
 		internal static extern void LocalFree(void* block);
+
+		// ---- BSTR text (il2x_bstr.c): on Windows the functions of oleaut32.dll, like in .NET ----
+
+		/// <summary>A BSTR of that many UTF-16 code units, which are not initialized; null when there is not enough memory.</summary>
+		[NativeExtern(NativeTarget.C, "il2x_bstr_alloc", Header = "il2x_bstr.h")]
+		internal static extern void* BstrAlloc(nuint charCount);
+
+		/// <summary>Null is ignored.</summary>
+		[NativeExtern(NativeTarget.C, "il2x_bstr_free", Header = "il2x_bstr.h")]
+		internal static extern void BstrFree(void* text);
 
 		// ---- arrays and objects ----
 

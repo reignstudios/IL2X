@@ -299,6 +299,48 @@ namespace System.Runtime.InteropServices
 			FreeHGlobal(s);
 		}
 
+		// ---- BSTR: the strings of COM ----
+
+		// A BSTR is UTF-16 text that is followed by a zero and has its length in bytes in the four bytes before
+		// it, so it can contain zeroes. On Windows it is allocated and released by oleaut32.dll
+		// (SysAllocStringLen, SysFreeString), by managed or by native code; everywhere else it has the same
+		// layout in a block of the C heap, like in .NET (il2x_bstr.c).
+
+		/// <summary>A copy of the string as a BSTR, or zero for null. <see cref="FreeBSTR"/> releases it.</summary>
+		public static IntPtr StringToBSTR(string? s)
+		{
+			if (s == null) return 0;
+
+			char* result = (char*)InteropNative.BstrAlloc((nuint)s.Length);
+			if (result == null) ThrowHelper.ThrowOutOfMemory();
+			fixed (char* chars = &s.GetRawStringData())
+			{
+				RuntimeNative.MemoryCopy(result, chars, (nuint)s.Length * sizeof(char));
+			}
+			return (IntPtr)result;
+		}
+
+		/// <summary>The text of a BSTR, in its whole length.</summary>
+		public static string PtrToStringBSTR(IntPtr ptr)
+		{
+			if (ptr == 0) throw new ArgumentNullException("ptr");
+			return new string((char*)ptr, 0, (int)(BstrByteLength(ptr) / sizeof(char)));
+		}
+
+		/// <summary>Releases a BSTR of <see cref="StringToBSTR"/> or of native code. Zero is ignored.</summary>
+		public static void FreeBSTR(IntPtr ptr) => InteropNative.BstrFree((void*)ptr);
+
+		/// <summary>Zeroes the text of a BSTR and releases it.</summary>
+		public static void ZeroFreeBSTR(IntPtr s)
+		{
+			if (s == 0) return;
+
+			InteropNative.MemorySet((void*)s, 0, BstrByteLength(s));
+			FreeBSTR(s);
+		}
+
+		private static uint BstrByteLength(IntPtr text) => *((uint*)text - 1);
+
 		private static void ZeroUtf16(IntPtr s)
 		{
 			char* chars = (char*)s;

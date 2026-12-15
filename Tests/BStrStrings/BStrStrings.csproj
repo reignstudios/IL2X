@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    The native code of the test is part of the program: the test runner builds BStrNative.c with the compiler
+    of the run, and the linker binds the P/Invoke methods to it.
+  -->
+  <ItemGroup>
+    <DirectPInvoke Include="BStrNative" />
+    <NativeLibrary Include="BStrNative.c" />
+  </ItemGroup>
+
+</Project>
