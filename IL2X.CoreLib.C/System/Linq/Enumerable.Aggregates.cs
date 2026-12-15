@@ -299,6 +299,16 @@ namespace System.Linq
 
 		public static TResult? Min<TSource, TResult>(this IEnumerable<TSource> source, Func<TSource, TResult> selector) => Min(Select(source, selector));
 
+		// Values that may be null: null is skipped, and is the result when there is nothing else.
+
+		public static int? Min<TSource>(this IEnumerable<TSource> source, Func<TSource, int?> selector) => Min(Select(source, selector), (IComparer<int?>?)null);
+
+		public static long? Min<TSource>(this IEnumerable<TSource> source, Func<TSource, long?> selector) => Min(Select(source, selector), (IComparer<long?>?)null);
+
+		public static float? Min<TSource>(this IEnumerable<TSource> source, Func<TSource, float?> selector) => Min(Select(source, selector), (IComparer<float?>?)null);
+
+		public static double? Min<TSource>(this IEnumerable<TSource> source, Func<TSource, double?> selector) => Min(Select(source, selector), (IComparer<double?>?)null);
+
 		// ---- Max ----
 
 		public static int Max(this IEnumerable<int> source)
@@ -408,6 +418,16 @@ namespace System.Linq
 		public static double Max<TSource>(this IEnumerable<TSource> source, Func<TSource, double> selector) => Max(Select(source, selector));
 
 		public static TResult? Max<TSource, TResult>(this IEnumerable<TSource> source, Func<TSource, TResult> selector) => Max(Select(source, selector));
+
+		// Values that may be null: null is skipped, and is the result when there is nothing else.
+
+		public static int? Max<TSource>(this IEnumerable<TSource> source, Func<TSource, int?> selector) => Max(Select(source, selector), (IComparer<int?>?)null);
+
+		public static long? Max<TSource>(this IEnumerable<TSource> source, Func<TSource, long?> selector) => Max(Select(source, selector), (IComparer<long?>?)null);
+
+		public static float? Max<TSource>(this IEnumerable<TSource> source, Func<TSource, float?> selector) => Max(Select(source, selector), (IComparer<float?>?)null);
+
+		public static double? Max<TSource>(this IEnumerable<TSource> source, Func<TSource, double?> selector) => Max(Select(source, selector), (IComparer<double?>?)null);
 
 		// ---- MinBy and MaxBy ----
 

@@ -1045,6 +1045,37 @@ namespace System
 			SpanHelpers.Sort(ref span._reference, span.Length, comparison);
 		}
 
+		/// <summary>Sorts the elements in the order of the comparer; with null in the order <see cref="Sort{T}(Span{T})"/> uses.</summary>
+		public static void Sort<T, TComparer>(this Span<T> span, TComparer comparer) where TComparer : IComparer<T>?
+		{
+			if (span.Length < 2) return;
+			if (comparer == null) SpanHelpers.Sort(ref span._reference, span.Length, null);
+			else SpanHelpers.Sort(ref span._reference, span.Length, new Comparison<T>(comparer.Compare));
+		}
+
+		/// <summary>Searches a span that is sorted in the order of the comparer; see <see cref="BinarySearch{T}(ReadOnlySpan{T}, IComparable{T})"/> for the result.</summary>
+		public static int BinarySearch<T, TComparer>(this ReadOnlySpan<T> span, T value, TComparer comparer) where TComparer : IComparer<T>
+		{
+			if (comparer == null) throw new ArgumentNullException("comparer");
+
+			int low = 0;
+			int high = span.Length - 1;
+			while (low <= high)
+			{
+				int middle = (int)(((uint)high + (uint)low) >> 1);
+				int order = comparer.Compare(value, span[middle]);
+				if (order == 0) return middle;
+				if (order > 0) low = middle + 1;
+				else high = middle - 1;
+			}
+			return ~low;
+		}
+
+		public static int BinarySearch<T, TComparer>(this Span<T> span, T value, TComparer comparer) where TComparer : IComparer<T>
+		{
+			return BinarySearch((ReadOnlySpan<T>)span, value, comparer);
+		}
+
 		// ---- text ----
 
 		/// <summary>The span without white space at its start and end.</summary>

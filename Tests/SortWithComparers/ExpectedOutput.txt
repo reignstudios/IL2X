@@ -1,0 +1,22 @@
+-- arrays of an unknown type
+a:10 b:20 c:30 d:40
+5,9,7,3,1,2
+9,7,5,3,2,1
+1,2,3,5,7,9
+null,apple,fig,pear
+-1.0,0.0,2.5
+RankException
+ArgumentException
+-- spans with a comparer
+a,b,bb,aaa,ccc
+19,18,17,16,15,14,13,12,11,10,9,8,7,6,5,4,3,2,1,0
+0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19
+search: 7 -21 -1
+search descending: 12 -1
+search words: 2 -4
+-- selectors that may give null
+max: 144 1.5, min: 60 1
+all null: True True, empty: True
+long and float: 144 1
+-- references into a dictionary
+b: 42, null ref: True False, count 2

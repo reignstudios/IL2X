@@ -206,6 +206,14 @@ namespace System.Collections.Generic
 			return ref _entries![index].value;
 		}
 
+		/// <summary>A reference to the value of the key, or a null reference when the key is missing.</summary>
+		internal ref TValue GetValueRefOrNullRef(TKey key)
+		{
+			int index = FindEntry(key);
+			if (index >= 0) return ref _entries![index].value;
+			return ref System.Runtime.CompilerServices.Unsafe.NullRef<TValue>();
+		}
+
 		public void Clear()
 		{
 			int count = _count;

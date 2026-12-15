@@ -41,5 +41,16 @@ namespace System.Runtime.InteropServices
 			if (dictionary == null) throw new ArgumentNullException("dictionary");
 			return ref dictionary.GetValueRefOrAddDefault(key, out exists);
 		}
+
+		/// <summary>
+		/// A reference to the value of <paramref name="key"/> in the dictionary, or a null reference when
+		/// the dictionary does not have the key (see Unsafe.IsNullRef).
+		/// </summary>
+		public static ref TValue GetValueRefOrNullRef<TKey, TValue>(Dictionary<TKey, TValue> dictionary, TKey key)
+			where TKey : notnull
+		{
+			if (dictionary == null) throw new ArgumentNullException("dictionary");
+			return ref dictionary.GetValueRefOrNullRef(key);
+		}
 	}
 }
