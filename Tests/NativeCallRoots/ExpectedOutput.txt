@@ -1,0 +1,7 @@
+one thread: wrong 0
+calls inside calls: wrong 0
+several threads: wrong 0
+inside native code: wrong 0
+across a sleep: wrong 0
+across a lock: wrong 0
+across a signal: wrong 0

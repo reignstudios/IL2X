@@ -189,6 +189,41 @@ typedef struct il2x_gc_root_range
  */
 #define IL2X_GC_RETAIN_INITIAL 8
 
+#if defined(IL2X_GC_HAS_STACK_SCAN)
+/*
+ * What a thread leaves for the collector when it stops, besides the stack above sp:
+ *
+ *   jmp   the registers, as setjmp stores them.
+ *   kept  the words between sp and the frame of the function that stopped the thread. The functions on
+ *         the way to setjmp save registers of their caller in their own frames before they use them, so
+ *         setjmp no longer sees those values. The frames end when the functions return, and what the
+ *         thread calls next writes over them while the thread still counts as stopped: inside a call of
+ *         native code, in a wait. A reference that the caller holds in such a register and nowhere else
+ *         is found only here.
+ *
+ * A thread writes this while it runs, before it says that it has stopped, and never while it counts as
+ * stopped: the collector reads it then. A thread that comes out of a stop and has to stop again before
+ * it ran any code of the program keeps what it left: nothing has changed for the code that stopped,
+ * and the collector it stops for may have begun to read.
+ */
+#define IL2X_GC_PARK_KEPT_WORDS 256
+/*
+ * How far above a local of the function that stops the thread its frame may reach, in bytes: the
+ * registers it saved, the return address, the room a callee has in its caller's frame on Windows x64.
+ * That is 19 slots at most for a function with a few words of locals; a slot has 8 bytes where
+ * registers have 64 bits, also where pointers have 32 (NaCl). Compilers so far put 60 to 80 words
+ * between sp and the end of this, optimized or not.
+ */
+#define IL2X_GC_PARK_ABOVE (32 * 8)
+typedef struct il2x_gc_parked
+{
+	void* sp;
+	jmp_buf jmp;
+	unsigned kept_count;
+	void* kept[IL2X_GC_PARK_KEPT_WORDS];
+} il2x_gc_parked;
+#endif
+
 typedef struct il2x_gc_thread
 {
 	il2x_gc_frame* shadow;
@@ -210,6 +245,19 @@ typedef struct il2x_gc_thread
 	void* parked_sp;                 /* SP from deeper non-inlined callee after setjmp */
 	void* diag_above;                /* collector: only scan stack strictly above this */
 	jmp_buf parked_jmp;              /* register spills only — never longjmp'd */
+	unsigned parked_kept_count;      /* see il2x_gc_parked */
+	void* parked_kept[IL2X_GC_PARK_KEPT_WORDS];
+	/*
+	 * What the thread left when it went into native code that has called the program back since, one
+	 * entry for each such call the thread is inside: the code that made the native call is still on the
+	 * stack with its registers as they were, and gets them back when the callback returns.
+	 * outer_wanted counts those calls. An entry is made when the thread stops next, which is the first
+	 * time it writes over what it left (il2x_gc_park_capture).
+	 */
+	il2x_gc_parked* outer;
+	unsigned outer_count;
+	unsigned outer_capacity;
+	unsigned outer_wanted;
 #endif
 #if defined(IL2X_GC_STRESS)
 	unsigned long native_id;         /* OS thread id at attach (GetCurrentThreadId / gettid) */
@@ -280,7 +328,7 @@ __declspec(dllimport) unsigned short __stdcall RtlCaptureStackBackTrace(unsigned
 
 #if defined(IL2X_GC_HAS_STACK_SCAN)
 static void il2x_gc_stack_bounds(void** lo, void** hi);
-static void il2x_gc_park_capture(il2x_gc_thread* self);
+static void il2x_gc_park_capture(il2x_gc_thread* self, const volatile void* frame);
 #if defined(IL2X_GC_STRESS)
 #define il2x_gc_diag_park_capture il2x_gc_park_capture
 #endif
@@ -365,6 +413,9 @@ static il2x_raw_mutex il2x_gc_heap_mutex = IL2X_RAW_MUTEX_INIT;
 
 static void il2x_gc_heap_lock(void)
 {
+#if defined(IL2X_GC_HAS_STACK_SCAN)
+	volatile char frame = 0;
+#endif
 	/*
 	 * Collector already stopped the world and is SAFEPOINT: take the lock without flipping state.
 	 * Mutators: OS-wait while BLOCKING (so STW sees them stopped). If stop_requested after acquire,
@@ -381,23 +432,21 @@ static void il2x_gc_heap_lock(void)
 		il2x_gc_cooperate();
 		if (il2x_gc_self != 0)
 		{
-			il2x_gc_set_blocking(il2x_gc_self);
+			/* the capture first: see il2x_gc_cooperate */
 #if defined(IL2X_GC_HAS_STACK_SCAN)
-			il2x_gc_park_capture(il2x_gc_self);
+			if (il2x_gc_self->state == IL2X_GC_STATE_RUNNING) il2x_gc_park_capture(il2x_gc_self, &frame);
 #endif
+			il2x_gc_set_blocking(il2x_gc_self);
 		}
 		il2x_raw_mutex_lock(&il2x_gc_heap_mutex);
 		if (il2x_gc_stop_requested)
 		{
 			il2x_raw_mutex_unlock(&il2x_gc_heap_mutex);
-			/* Stay stopped (SAFEPOINT) until !stop; continue → cooperate re-checks. */
-			if (il2x_gc_self != 0)
-			{
-				il2x_gc_self->state = IL2X_GC_STATE_SAFEPOINT;
-#if defined(IL2X_GC_HAS_STACK_SCAN)
-				il2x_gc_park_capture(il2x_gc_self);
-#endif
-			}
+			/*
+			 * Stay stopped (SAFEPOINT) until !stop; continue → cooperate re-checks. What the thread
+			 * left when it stopped above still holds: it has not left this function since.
+			 */
+			if (il2x_gc_self != 0) il2x_gc_self->state = IL2X_GC_STATE_SAFEPOINT;
 			while (il2x_gc_stop_requested) il2x_gc_yield();
 			continue;
 		}
@@ -447,9 +496,17 @@ static void il2x_gc_set_blocking(il2x_gc_thread* self)
 	self->state = IL2X_GC_STATE_BLOCKING;
 }
 
-static void il2x_gc_cooperate(void)
+/*
+ * ran: the thread has run code of the program since it last counted as stopped. One that has not (it
+ * comes out of a blocking region, out of native code into a callback) keeps what it left then.
+ */
+static void il2x_gc_cooperate_after(int ran)
 {
 	il2x_gc_thread* self = il2x_gc_self;
+#if defined(IL2X_GC_HAS_STACK_SCAN)
+	volatile char frame = 0;
+#endif
+	(void)ran;
 	if (self == 0) return;
 	if (self->state == IL2X_GC_STATE_BLOCKING) return;
 	/*
@@ -481,10 +538,10 @@ static void il2x_gc_cooperate(void)
 	 * then flip to RUNNING and return with no re-check and no barrier — same TOCTOU class.
 	 */
 	if (!il2x_gc_stop_requested) return;
-	self->state = IL2X_GC_STATE_SAFEPOINT;
 #if defined(IL2X_GC_HAS_STACK_SCAN)
-	il2x_gc_park_capture(self);
+	if (ran && self->state == IL2X_GC_STATE_RUNNING) il2x_gc_park_capture(self, &frame);
 #endif
+	self->state = IL2X_GC_STATE_SAFEPOINT;
 	while (il2x_gc_stop_requested)
 		il2x_gc_yield();
 	il2x_gc_stress_leave_race_pause_if_collecting();
@@ -504,14 +561,26 @@ static void il2x_gc_cooperate(void)
 		if (!il2x_gc_stop_requested)
 		{
 			if (self->state != IL2X_GC_STATE_RUNNING)
+			{
 				il2x_gc_set_running(self);
+				ran = 0;
+			}
 			if (!il2x_gc_stop_requested) return;
 			continue;
 		}
-		self->state = IL2X_GC_STATE_SAFEPOINT;
+		/*
+		 * The stack end and the registers are captured before the thread says it has stopped: the
+		 * collector that waits for this thread reads them the moment it sees the state, and what the
+		 * last stop left there belongs to other frames and other register contents. A thread that
+		 * has not run since its last stop keeps what it left (a new thread, one that waited for the
+		 * heap, one that was told to run just before the collector asked again): the collector may
+		 * have taken it for stopped all along and be reading.
+		 */
 #if defined(IL2X_GC_HAS_STACK_SCAN)
-		il2x_gc_park_capture(self);
+		if (ran && self->state == IL2X_GC_STATE_RUNNING) il2x_gc_park_capture(self, &frame);
 #endif
+		ran = 0;
+		self->state = IL2X_GC_STATE_SAFEPOINT;
 		while (il2x_gc_stop_requested)
 			il2x_gc_yield();
 #if defined(IL2X_GC_STRESS_LEAVE_RACE)
@@ -520,6 +589,11 @@ static void il2x_gc_cooperate(void)
 		il2x_gc_set_running(self);
 	}
 #endif
+}
+
+static void il2x_gc_cooperate(void)
+{
+	il2x_gc_cooperate_after(1);
 }
 #else
 #define IL2X_GC_HEAP_LOCK() ((void)0)
@@ -761,7 +835,51 @@ static void il2x_gc_park_capture_sp(il2x_gc_thread* self)
 	self->parked_sp = (void*)&probe;
 }
 
-static void il2x_gc_park_capture(il2x_gc_thread* self)
+#if defined(IL2X_THREADS)
+/* Puts aside what the thread left, for the code that waits for a call from native code to return. */
+static void il2x_gc_park_outer_push(il2x_gc_thread* self)
+{
+	il2x_gc_parked* entry;
+	if (self->outer_count == self->outer_capacity)
+	{
+		unsigned capacity = self->outer_capacity == 0 ? 2u : self->outer_capacity * 2u;
+		il2x_gc_parked* grown = (il2x_gc_parked*)realloc(self->outer, (size_t)capacity * sizeof(il2x_gc_parked));
+		if (grown == 0)
+		{
+			fprintf(stderr, "PortableGC: out of memory for a call from native code\n");
+			fflush(stderr);
+			abort();
+		}
+		self->outer = grown;
+		self->outer_capacity = capacity;
+	}
+	entry = &self->outer[self->outer_count];
+	entry->sp = self->parked_sp;
+	memcpy((void*)&entry->jmp, (void*)&self->parked_jmp, sizeof(entry->jmp));
+	entry->kept_count = self->parked_kept_count;
+	memcpy((void*)entry->kept, (void*)self->parked_kept, (size_t)entry->kept_count * sizeof(void*));
+	self->outer_count += 1u;
+}
+
+static void il2x_gc_park_outer_pop(il2x_gc_thread* self)
+{
+	il2x_gc_parked* entry = &self->outer[self->outer_count - 1u];
+	self->parked_sp = entry->sp;
+	memcpy((void*)&self->parked_jmp, (void*)&entry->jmp, sizeof(entry->jmp));
+	self->parked_kept_count = entry->kept_count;
+	memcpy((void*)self->parked_kept, (void*)entry->kept, (size_t)entry->kept_count * sizeof(void*));
+	self->outer_count -= 1u;
+}
+#endif
+
+/*
+ * frame is the address of a local of the function that stops the thread: the one that waits until the
+ * collection is over, or the one that returns to code which goes on while the thread counts as stopped.
+ *
+ * Only for a thread that nobody takes for stopped: one that has run code of the program since its last
+ * stop, the collector itself, or the only thread there is.
+ */
+static void il2x_gc_park_capture(il2x_gc_thread* self, const volatile void* frame)
 {
 	typedef void (*il2x_gc_park_sp_fn)(il2x_gc_thread*);
 	static volatile il2x_gc_park_sp_fn park_sp = il2x_gc_park_capture_sp;
@@ -770,6 +888,9 @@ static void il2x_gc_park_capture(il2x_gc_thread* self)
 	if (self == 0) return;
 	if (self->stack_hi == 0)
 		il2x_gc_stack_bounds(&self->stack_lo, &self->stack_hi);
+#if defined(IL2X_THREADS)
+	while (self->outer_count < self->outer_wanted) il2x_gc_park_outer_push(self);
+#endif
 	/* Register spills into jmp_buf — never longjmp'd; scanned as conservative roots. */
 	(void)setjmp(self->parked_jmp);
 #if defined(IL2X_GC_SHALLOW_PARK_SP)
@@ -803,10 +924,28 @@ static void il2x_gc_park_capture(il2x_gc_thread* self)
 	}
 #endif
 	(void)jmp_frame_local;
+	{
+		il2x_u8* p = (il2x_u8*)(((size_t)self->parked_sp + (sizeof(void*) - 1)) & ~(sizeof(void*) - 1));
+		il2x_u8* end = (il2x_u8*)(size_t)frame + IL2X_GC_PARK_ABOVE;
+		unsigned count = 0;
+		if (self->stack_hi != 0 && (end > (il2x_u8*)self->stack_hi || end < (il2x_u8*)(size_t)frame)) end = (il2x_u8*)self->stack_hi;
+		for (; p + sizeof(void*) <= end; p += sizeof(void*))
+		{
+			if (count == IL2X_GC_PARK_KEPT_WORDS)
+			{
+				fprintf(stderr, "PortableGC: more than %u words lie between a stop and the function that asked for it\n", (unsigned)IL2X_GC_PARK_KEPT_WORDS);
+				fflush(stderr);
+				abort();
+			}
+			self->parked_kept[count++] = *(void**)p;
+		}
+		self->parked_kept_count = count;
+	}
 #if defined(IL2X_GC_STRESS)
 	il2x_gc_diag_capture_frames(self->parked_frames, &self->parked_frame_count, IL2X_GC_DIAG_FRAMES, 1u);
 #endif
 }
+
 #endif /* IL2X_GC_HAS_STACK_SCAN */
 
 #if defined(IL2X_GC_STRESS)
@@ -1006,6 +1145,7 @@ static void il2x_gc_diag_conservative_report(void)
 	il2x_gc_thread* thread;
 	il2x_gc_object* object;
 	unsigned reported = 0;
+	volatile char frame = 0;
 
 	for (thread = il2x_gc_threads; thread != 0; thread = thread->next)
 	{
@@ -1013,7 +1153,7 @@ static void il2x_gc_diag_conservative_report(void)
 		void* hi = thread->stack_hi;
 		void* lo;
 		if (thread == il2x_gc_self && sp == 0)
-			il2x_gc_diag_park_capture(thread);
+			il2x_gc_diag_park_capture(thread, &frame);
 		sp = thread->parked_sp;
 		hi = thread->stack_hi;
 		if (sp == 0 && thread->diag_above == 0)
@@ -1477,12 +1617,13 @@ static void il2x_gc_mark_thread_conservative(il2x_gc_thread* thread)
 {
 	void* sp;
 	void* hi;
+	volatile char frame = 0;
 	if (thread == 0) return;
 	sp = thread->parked_sp;
 	hi = thread->stack_hi;
 	if (sp == 0 && thread == il2x_gc_self)
 	{
-		il2x_gc_park_capture(thread);
+		il2x_gc_park_capture(thread, &frame);
 		sp = thread->parked_sp;
 		hi = thread->stack_hi;
 	}
@@ -1496,6 +1637,21 @@ static void il2x_gc_mark_thread_conservative(il2x_gc_thread* thread)
 	}
 	il2x_gc_mark_conservative_words((void*)&thread->parked_jmp,
 		(il2x_u8*)&thread->parked_jmp + sizeof(thread->parked_jmp));
+#if !defined(IL2X_GC_NEG_NO_PARK_KEPT)
+	/* Negative control: without these ComWrappersObjects under stress loses an object that only a register holds across a native call (NaCl). */
+	il2x_gc_mark_conservative_words((void*)thread->parked_kept, (void*)(thread->parked_kept + thread->parked_kept_count));
+#if defined(IL2X_THREADS)
+	{
+		unsigned i;
+		for (i = 0; i < thread->outer_count; i++)
+		{
+			il2x_gc_parked* outer = &thread->outer[i];
+			il2x_gc_mark_conservative_words((void*)&outer->jmp, (il2x_u8*)&outer->jmp + sizeof(outer->jmp));
+			il2x_gc_mark_conservative_words((void*)outer->kept, (void*)(outer->kept + outer->kept_count));
+		}
+	}
+#endif
+#endif
 }
 #endif
 
@@ -2028,6 +2184,7 @@ static void il2x_gc_selfcheck_hazards(void)
 {
 	static const size_t sizes[] = { 1u, 7u, 8u, 15u, 16u, 64u, 128u, 4096u };
 	size_t i;
+	volatile char frame = 0;
 	for (i = 0; i < sizeof(sizes) / sizeof(sizes[0]); ++i)
 	{
 		void* payload = il2x_gc_alloc_atomic(sizes[i]);
@@ -2069,7 +2226,7 @@ static void il2x_gc_selfcheck_hazards(void)
 #endif
 	}
 #if defined(IL2X_GC_HAS_STACK_SCAN)
-	if (il2x_gc_self != 0) il2x_gc_park_capture(il2x_gc_self);
+	if (il2x_gc_self != 0) il2x_gc_park_capture(il2x_gc_self, &frame);
 #endif
 }
 #endif
@@ -2430,6 +2587,9 @@ static void il2x_gc_collect_world(void)
 {
 	il2x_gc_object* object;
 	il2x_u32 previous_state = IL2X_GC_STATE_RUNNING;
+#if defined(IL2X_GC_HAS_STACK_SCAN)
+	volatile char frame = 0;
+#endif
 
 	if (il2x_gc_suspended)
 	{
@@ -2541,8 +2701,11 @@ static void il2x_gc_collect_world(void)
 
 	il2x_gc_gray_count = 0;
 #if defined(IL2X_GC_HAS_STACK_SCAN)
-	/* Collector may hold C temps across this collect; capture its stack/registers before mark. */
-	if (il2x_gc_self != 0) il2x_gc_park_capture(il2x_gc_self);
+	/*
+	 * Collector may hold C temps across this collect; capture its stack/registers before mark. Every
+	 * other thread has stopped and nobody else reads what this one leaves.
+	 */
+	if (il2x_gc_self != 0) il2x_gc_park_capture(il2x_gc_self, &frame);
 #endif
 #if defined(IL2X_GC_STRESS_LEAVE_RACE_HOOK)
 	{
@@ -3001,6 +3164,9 @@ void il2x_gc_thread_detach(void)
 		link = &(*link)->next;
 	}
 	free(il2x_gc_self->retain_stack);
+#if defined(IL2X_GC_HAS_STACK_SCAN)
+	free(il2x_gc_self->outer);
+#endif
 	free(il2x_gc_self);
 	il2x_gc_self = 0;
 	il2x_gc_tls_retain_count = 0;
@@ -3066,7 +3232,11 @@ void il2x_gc_set_blocking_root(void* object)
 	if (il2x_gc_self != 0) il2x_gc_self->blocking_root = object;
 }
 
-void il2x_gc_blocking_enter(void)
+/*
+ * frame is the address of a local of the function that the code going into the region called: that
+ * function returns, and the code goes on (calls native code, waits) while the thread counts as stopped.
+ */
+static void il2x_gc_blocking_enter_from(const volatile void* frame)
 {
 #if defined(IL2X_THREADS)
 	if (il2x_gc_self != 0)
@@ -3078,14 +3248,24 @@ void il2x_gc_blocking_enter(void)
 		il2x_gc_self->blocking_depth += 1u;
 		if (il2x_gc_self->blocking_depth == 1u)
 		{
-			/* Frame top already published while RUNNING; barrier then BLOCKING so mark sees it. */
-			il2x_gc_set_blocking(il2x_gc_self);
+			/*
+			 * Frame top already published while RUNNING; barrier then BLOCKING so mark sees it.
+			 * The capture comes before the state: see il2x_gc_cooperate.
+			 */
 #if defined(IL2X_GC_HAS_STACK_SCAN)
-			il2x_gc_park_capture(il2x_gc_self);
+			if (il2x_gc_self->state == IL2X_GC_STATE_RUNNING) il2x_gc_park_capture(il2x_gc_self, frame);
 #endif
+			il2x_gc_set_blocking(il2x_gc_self);
 		}
 	}
 #endif
+	(void)frame;
+}
+
+void il2x_gc_blocking_enter(void)
+{
+	volatile char frame = 0;
+	il2x_gc_blocking_enter_from(&frame);
 }
 
 void il2x_gc_blocking_leave(void)
@@ -3128,11 +3308,11 @@ void il2x_gc_blocking_leave(void)
 	 * unmapped page-aligned address inside the slots load). Stay "stopped" by moving to SAFEPOINT
 	 * first, wait out the collection, then RUNNING with a full barrier before re-checking stop
 	 * via cooperate.
+	 *
+	 * What the thread left when it went into the region stays as it is: the collector may be reading
+	 * it, and it still holds, because the code that went into the region has the registers it had.
 	 */
 	il2x_gc_self->state = IL2X_GC_STATE_SAFEPOINT;
-#if defined(IL2X_GC_HAS_STACK_SCAN)
-	il2x_gc_park_capture(il2x_gc_self);
-#endif
 	while (il2x_gc_stop_requested)
 		il2x_gc_yield();
 #if defined(IL2X_GC_STRESS_LEAVE_RACE)
@@ -3140,7 +3320,7 @@ void il2x_gc_blocking_leave(void)
 	il2x_gc_stress_leave_race_pause_if_collecting();
 #endif
 	il2x_gc_set_running(il2x_gc_self);
-	il2x_gc_cooperate();
+	il2x_gc_cooperate_after(0);
 #endif
 #endif
 }
@@ -3148,6 +3328,7 @@ void il2x_gc_blocking_leave(void)
 int il2x_gc_mutex_block_enter(void)
 {
 #if defined(IL2X_THREADS)
+	volatile char frame = 0;
 	/*
 	 * Poll first so we are not RUNNING through a STW, then count the OS wait as BLOCKING.
 	 * Only RUNNING mutators enter: SAFEPOINT is the collector; BLOCKING is already stopped.
@@ -3156,7 +3337,7 @@ int il2x_gc_mutex_block_enter(void)
 	if (il2x_gc_self == 0 || il2x_gc_self->state != IL2X_GC_STATE_RUNNING) return 0;
 	il2x_gc_cooperate();
 	if (il2x_gc_self->state != IL2X_GC_STATE_RUNNING) return 0;
-	il2x_gc_blocking_enter();
+	il2x_gc_blocking_enter_from(&frame);
 	return 1;
 #else
 	return 0;
@@ -3176,7 +3357,8 @@ void il2x_gc_mutex_block_leave(int entered)
 #if defined(IL2X_THREADS)
 void il2x_gc_native_enter(void)
 {
-	il2x_gc_blocking_enter();
+	volatile char frame = 0;
+	il2x_gc_blocking_enter_from(&frame);
 }
 
 void il2x_gc_native_leave(void)
@@ -3243,13 +3425,19 @@ void il2x_gc_callback_enter(il2x_gc_callback* saved)
 	 */
 	self->blocking_depth = 0u;
 	self->state = IL2X_GC_STATE_SAFEPOINT;
-#if defined(IL2X_GC_HAS_STACK_SCAN)
-	il2x_gc_park_capture(self);
-#endif
 	while (il2x_gc_stop_requested)
 		il2x_gc_yield();
 	il2x_gc_set_running(self);
-	il2x_gc_cooperate();
+#if defined(IL2X_GC_HAS_STACK_SCAN)
+	/*
+	 * The code that went into native code is still on the stack, and what it left is the only place
+	 * where the collector finds the references it holds in registers. The call that begins here stops
+	 * with registers of its own, so that is put aside when it first does (il2x_gc_park_capture) and
+	 * put back when the call returns (il2x_gc_callback_leave).
+	 */
+	if (saved->blocking_depth != 0u) self->outer_wanted += 1u;
+#endif
+	il2x_gc_cooperate_after(0);
 #else
 	saved->blocking_root = 0;
 	saved->blocking_depth = 0;
@@ -3278,6 +3466,7 @@ void il2x_gc_callback_leave(il2x_gc_callback* saved)
 #if defined(IL2X_GC_HAS_STACK_SCAN)
 		self->parked_sp = 0;
 		memset((void*)&self->parked_jmp, 0, sizeof(self->parked_jmp));
+		self->parked_kept_count = 0;
 #endif
 		self->blocking_root = 0;
 		self->blocking_depth = 1u;
@@ -3287,12 +3476,19 @@ void il2x_gc_callback_leave(il2x_gc_callback* saved)
 	else if (saved->blocking_depth != 0u)
 	{
 		/* back into the blocking region, as il2x_gc_blocking_enter goes into one */
+		/*
+		 * With what the thread left when it went into that region, before the state (see
+		 * il2x_gc_cooperate). What it left at its stops inside the call is of no use: once native code
+		 * has returned, the code that called it has its registers back and may hold its only reference
+		 * to an object in one of them, and the frames in between are gone.
+		 */
 		self->blocking_root = saved->blocking_root;
 		self->blocking_depth = saved->blocking_depth;
-		il2x_gc_set_blocking(self);
 #if defined(IL2X_GC_HAS_STACK_SCAN)
-		il2x_gc_park_capture(self);
+		if (self->outer_count == self->outer_wanted) il2x_gc_park_outer_pop(self);
+		self->outer_wanted -= 1u;
 #endif
+		il2x_gc_set_blocking(self);
 	}
 #else
 	(void)saved;
@@ -3402,6 +3598,9 @@ void il2x_gc_emulation_switch(void* leaving, void* entering)
 #else
 	il2x_gc_thread* from = (il2x_gc_thread*)leaving;
 	il2x_gc_thread* to = (il2x_gc_thread*)entering;
+#if defined(IL2X_GC_HAS_STACK_SCAN)
+	volatile char frame = 0;
+#endif
 
 	if (from == to)
 	{
@@ -3440,7 +3639,8 @@ void il2x_gc_emulation_switch(void* leaving, void* entering)
 	{
 		to->state = IL2X_GC_STATE_SAFEPOINT;
 #if defined(IL2X_GC_HAS_STACK_SCAN)
-		il2x_gc_park_capture(to);
+		/* one thread of the system runs them all, so nobody reads this meanwhile */
+		il2x_gc_park_capture(to, &frame);
 #endif
 		while (il2x_gc_stop_requested)
 			il2x_gc_yield();
@@ -3475,6 +3675,9 @@ void il2x_gc_emulation_detach(void* handle)
 		link = &(*link)->next;
 	}
 	free(thread->retain_stack);
+#if defined(IL2X_GC_HAS_STACK_SCAN)
+	free(thread->outer);
+#endif
 	free(thread);
 	if (il2x_gc_self == thread)
 	{
