@@ -38,6 +38,11 @@ namespace System
 
 		public Exception? InnerException => _innerException;
 
+		private System.Collections.IDictionary? _data;
+
+		/// <summary>Values the program attaches to the exception. Deviation from .NET: the keys are in no particular order.</summary>
+		public virtual System.Collections.IDictionary Data => _data ??= new System.Collections.Hashtable();
+
 		/// <summary>
 		/// The error code native code knows the exception by.
 		/// Deviation from .NET: every exception starts with the code of System.Exception (COR_E_EXCEPTION);
@@ -136,6 +141,17 @@ namespace System
 
 		public string ObjectName => _objectName ?? "";
 
+		/// <summary>Throws when the condition holds, naming the type of the instance as the object.</summary>
+		public static void ThrowIf([System.Diagnostics.CodeAnalysis.DoesNotReturnIf(true)] bool condition, object instance)
+		{
+			if (condition) throw new ObjectDisposedException(instance?.GetType().FullName);
+		}
+
+		public static void ThrowIf([System.Diagnostics.CodeAnalysis.DoesNotReturnIf(true)] bool condition, Type type)
+		{
+			if (condition) throw new ObjectDisposedException(type?.FullName);
+		}
+
 		public override string Message
 		{
 			get
@@ -192,6 +208,21 @@ namespace System
 
 		public virtual string? ParamName => _paramName;
 
+		public static void ThrowIfNullOrEmpty([System.Diagnostics.CodeAnalysis.NotNull] string? argument,
+			[System.Runtime.CompilerServices.CallerArgumentExpression("argument")] string? paramName = null)
+		{
+			if (argument == null) throw new ArgumentNullException(paramName);
+			if (argument.Length == 0) throw new ArgumentException("The value cannot be an empty string.", paramName);
+		}
+
+		public static void ThrowIfNullOrWhiteSpace([System.Diagnostics.CodeAnalysis.NotNull] string? argument,
+			[System.Runtime.CompilerServices.CallerArgumentExpression("argument")] string? paramName = null)
+		{
+			if (argument == null) throw new ArgumentNullException(paramName);
+			if (string.IsNullOrWhiteSpace(argument))
+				throw new ArgumentException("The value cannot be an empty string or composed entirely of whitespace.", paramName);
+		}
+
 		/// <summary>The message, followed by the name of the parameter when there is one.</summary>
 		public override string Message
 		{
@@ -208,6 +239,19 @@ namespace System
 		public ArgumentNullException() : base("Value cannot be null.") { }
 		public ArgumentNullException(string? paramName) : base("Value cannot be null.", paramName) { }
 		public ArgumentNullException(string? paramName, string? message) : base(message, paramName) { }
+		public ArgumentNullException(string? message, Exception? innerException) : base(message, innerException) { }
+
+		public static void ThrowIfNull([System.Diagnostics.CodeAnalysis.NotNull] object? argument,
+			[System.Runtime.CompilerServices.CallerArgumentExpression("argument")] string? paramName = null)
+		{
+			if (argument == null) throw new ArgumentNullException(paramName);
+		}
+
+		public static unsafe void ThrowIfNull([System.Diagnostics.CodeAnalysis.NotNull] void* argument,
+			[System.Runtime.CompilerServices.CallerArgumentExpression("argument")] string? paramName = null)
+		{
+			if (argument == null) throw new ArgumentNullException(paramName);
+		}
 	}
 
 	public class ArgumentOutOfRangeException : ArgumentException
@@ -215,5 +259,68 @@ namespace System
 		public ArgumentOutOfRangeException() : base("Specified argument was out of the range of valid values.") { }
 		public ArgumentOutOfRangeException(string? paramName) : base("Specified argument was out of the range of valid values.", paramName) { }
 		public ArgumentOutOfRangeException(string? paramName, string? message) : base(message, paramName) { }
+		public ArgumentOutOfRangeException(string? message, Exception? innerException) : base(message, innerException) { }
+
+		public ArgumentOutOfRangeException(string? paramName, object? actualValue, string? message) : base(message, paramName)
+		{
+			ActualValue = actualValue;
+		}
+
+		/// <summary>The value of the argument that was out of range, when the code that threw gave one.</summary>
+		public virtual object? ActualValue { get; }
+
+		public override string Message
+		{
+			get
+			{
+				string message = base.Message;
+				if (ActualValue == null) return message;
+				return message + Environment.NewLine + "Actual value was " + ActualValue + ".";
+			}
+		}
+
+		public static void ThrowIfEqual<T>(T value, T other,
+			[System.Runtime.CompilerServices.CallerArgumentExpression("value")] string? paramName = null) where T : IEquatable<T>?
+		{
+			if (System.Collections.Generic.EqualityComparer<T>.Default.Equals(value, other))
+				throw new ArgumentOutOfRangeException(paramName, value, paramName + " ('" + Text(value) + "') must not be equal to '" + Text(other) + "'.");
+		}
+
+		public static void ThrowIfNotEqual<T>(T value, T other,
+			[System.Runtime.CompilerServices.CallerArgumentExpression("value")] string? paramName = null) where T : IEquatable<T>?
+		{
+			if (!System.Collections.Generic.EqualityComparer<T>.Default.Equals(value, other))
+				throw new ArgumentOutOfRangeException(paramName, value, paramName + " ('" + Text(value) + "') must be equal to '" + Text(other) + "'.");
+		}
+
+		public static void ThrowIfGreaterThan<T>(T value, T other,
+			[System.Runtime.CompilerServices.CallerArgumentExpression("value")] string? paramName = null) where T : IComparable<T>
+		{
+			if (value.CompareTo(other) > 0)
+				throw new ArgumentOutOfRangeException(paramName, value, paramName + " ('" + Text(value) + "') must be less than or equal to '" + Text(other) + "'.");
+		}
+
+		public static void ThrowIfGreaterThanOrEqual<T>(T value, T other,
+			[System.Runtime.CompilerServices.CallerArgumentExpression("value")] string? paramName = null) where T : IComparable<T>
+		{
+			if (value.CompareTo(other) >= 0)
+				throw new ArgumentOutOfRangeException(paramName, value, paramName + " ('" + Text(value) + "') must be less than '" + Text(other) + "'.");
+		}
+
+		public static void ThrowIfLessThan<T>(T value, T other,
+			[System.Runtime.CompilerServices.CallerArgumentExpression("value")] string? paramName = null) where T : IComparable<T>
+		{
+			if (value.CompareTo(other) < 0)
+				throw new ArgumentOutOfRangeException(paramName, value, paramName + " ('" + Text(value) + "') must be greater than or equal to '" + Text(other) + "'.");
+		}
+
+		public static void ThrowIfLessThanOrEqual<T>(T value, T other,
+			[System.Runtime.CompilerServices.CallerArgumentExpression("value")] string? paramName = null) where T : IComparable<T>
+		{
+			if (value.CompareTo(other) <= 0)
+				throw new ArgumentOutOfRangeException(paramName, value, paramName + " ('" + Text(value) + "') must be greater than '" + Text(other) + "'.");
+		}
+
+		private static string Text<T>(T value) => value?.ToString() ?? "null";
 	}
 }

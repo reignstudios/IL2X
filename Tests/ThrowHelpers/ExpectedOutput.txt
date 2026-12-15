@@ -1,0 +1,39 @@
+4
+length: no exception
+length null: null, text, Value cannot be null. (Parameter 'text')
+n
+name: no exception
+name null: null, name, Value cannot be null. (Parameter 'name')
+name empty: argument, name, The value cannot be an empty string. (Parameter 'name')
+ t 
+title: no exception
+title blank: argument, heading, The value cannot be an empty string or composed entirely of whitespace. (Parameter 'heading')
+title null: null, heading, Value cannot be null. (Parameter 'heading')
+2
+index: no exception
+index low: out of range, index, -1, index ('-1') must be greater than or equal to '0'. (Parameter 'index') | Actual value was -1.
+index high: out of range, index, 3, index ('3') must be less than '3'. (Parameter 'index') | Actual value was 3.
+0.5
+ratio: no exception
+ratio zero: out of range, ratio, 0, ratio ('0') must be greater than '0'. (Parameter 'ratio') | Actual value was 0.
+ratio high: out of range, share, 1.5, share ('1.5') must be less than or equal to '1'. (Parameter 'share') | Actual value was 1.5.
+fast
+mode: no exception
+mode none: out of range, mode, none, mode ('none') must not be equal to 'none'. (Parameter 'mode') | Actual value was none.
+2
+version: no exception
+version 3: out of range, version, 3, version ('3') must be equal to '2'. (Parameter 'version') | Actual value was 3.
+5
+pointer: values
+7
+read: no exception
+read disposed: disposed, Resource, Cannot access a disposed object. | Object name: 'Resource'.
+read disposed by type: disposed, Resource, Cannot access a disposed object. | Object name: 'Resource'.
+constructed: out of range, size, 12, Too large. (Parameter 'size') | Actual value was 12.
+constructed null value: out of range, size, no value, Too large. (Parameter 'size')
+Outer. True True
+Outer null. True True
+0
+2 3 a.txt
+True
+False
