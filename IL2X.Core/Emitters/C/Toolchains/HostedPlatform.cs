@@ -573,7 +573,7 @@ public static class HostedPlatform
 	}
 
 	/// <summary>
-	/// The Chrome that runs PNaCl in a page, or null. Looks at --chrome, otherwise at IL2X_CHROME, and nowhere
+	/// The Chrome that runs NaCl and PNaCl in a page, or null. Looks at --chrome, otherwise at IL2X_CHROME, and nowhere
 	/// else: a Chrome that is installed as the browser of the system has no Native Client any more.
 	/// </summary>
 	public static string? FindChrome(CToolLocations? tools = null)

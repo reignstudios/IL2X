@@ -525,7 +525,7 @@ Each test is a console project under the tests directory. Project metadata can s
 | `--ide` | `vs` | none | Also generate IDE projects for every test. |
 | `--no-build-tests` | flag | off | Do not rebuild test programs with `dotnet` first. |
 | `--timeout` | seconds | `60` | Time limit for one test run. |
-| `--host` | `node`, `firefox`, `chrome` | the default of the compiler | Where the programs run. `firefox`: **asm.js** in headless Firefox instead of Node (`--compiler asmjs` alone); pass `--firefox` (or set `IL2X_FIREFOX`) with `firefox.exe` when needed. `chrome`: **PNaCl** in a page of a Chrome that still has Native Client instead of `sel_ldr` (`--compiler pnacl` alone); `--chrome` (or `IL2X_CHROME`) names its `chrome.exe`. See [PNaCl in Chrome](#pnacl-in-chrome). |
+| `--host` | `node`, `firefox`, `chrome` | the default of the compiler | Where the programs run. `firefox`: **asm.js** in headless Firefox instead of Node (`--compiler asmjs` alone); pass `--firefox` (or set `IL2X_FIREFOX`) with `firefox.exe` when needed. `chrome`: **NaCl** and **PNaCl** in a page of a Chrome that still has Native Client instead of `sel_ldr` (`--compiler nacl`, `--compiler pnacl` or both, and no other); `--chrome` (or `IL2X_CHROME`) names its `chrome.exe`. See [NaCl and PNaCl in Chrome](#nacl-and-pnacl-in-chrome). |
 | `--3rdparty` | directory | found automatically | Native third-party libraries. |
 | `--gcc`, `--clang`, `--emsdk`, `--emsdk-node`, `--asmjs-emsdk`, `--nacl-sdk`, `--nacl-sel-ldr`, `--python27`, `--firefox`, `--chrome` | path | environment variable of the tool, then PATH | Same as publish. See [Tool locations](#tool-locations). |
 | `--remove-bounds-checks`, `--remove-null-checks`, `--no-stack-nulling`, `--no-inline`, `--no-optimize` | flags | off | Same IL pipeline options as publish. |
@@ -559,7 +559,7 @@ Desktop compilers are discovered on their own: `msvc` and `clang` on Windows, `g
 | `--nacl-sel-ldr <file>` | `IL2X_NACL_SEL_LDR` | `pnacl`, `nacl` | `sel_ldr` that runs the output (needed when the SDK’s tool is not a Windows PE). The IRT next to it is used. | `tools/` of the Pepper SDK root and of the `pepper_*` trees under `IL2X_NACL_HOME` |
 | `--python27 <file>` | `IL2X_PYTHON27` | `pnacl` | Python 2.7 interpreter for the Pepper `pnacl-*.bat` drivers. | a `python` on PATH that reports 2.7, then `C:\Python27\python.exe` |
 | `--firefox <file>` | `IL2X_FIREFOX` | `asmjs` (`test --host firefox`) | `firefox.exe` for headless asm.js runs. | Firefox in the program files folder of the system, then `firefox` on PATH |
-| `--chrome <file>` | `IL2X_CHROME` | `pnacl` (`test --host chrome`) | `chrome.exe` of a Chrome build with Native Client, for PNaCl runs in a page. | None: it is not looked for |
+| `--chrome <file>` | `IL2X_CHROME` | `nacl`, `pnacl` (`test --host chrome`) | `chrome.exe` of a Chrome build with Native Client, for NaCl and PNaCl runs in a page. | None: it is not looked for |
 | `--gcc <file>` | `IL2X_GCC`, then `CC` when it names gcc | `gcc` (not on Windows) | The gcc executable. | `gcc` on PATH |
 | `--clang <file>` | `IL2X_CLANG`, then `CC` when it names clang | `clang` | A clang executable to use in place of the default one. | On Windows the Clang of Visual Studio and nothing else; elsewhere `clang` on PATH |
 
@@ -613,11 +613,12 @@ The tests that need threads (`Threading`, `UnhandledThreadException`, `WaitHandl
 - **Stress reports:** hosted targets skip `__builtin_return_address` / `llvm.returnaddress` (PNaCl ABI rejects it; asm.js fastcomp leaves it undefined), so `--gc-stress` reports record no caller frame on PNaCl / Emscripten.
 - **Translation:** IL2X translates the `.pexe` with `-arch x86-64` and runs it under the x86-64 `sel_ldr`. The x86-32, ARM and MIPS translations of the same `.pexe` are untested.
 
-### PNaCl in Chrome
+### NaCl and PNaCl in Chrome
 
-`il2x test --compiler pnacl --host chrome --chrome <chrome.exe>` runs the `.pexe` of each test in a page instead of under `sel_ldr`: Chrome fetches it from a local server on `127.0.0.1`, translates it with its own PNaCl translator and runs it.
+`il2x test --compiler nacl --host chrome --chrome <chrome.exe>` (and the same with `--compiler pnacl`) runs each test in a page instead of under `sel_ldr`. Chrome fetches the program from a local server on `127.0.0.1`: the x86-64 `.nexe` of NaCl, which it runs as it is, or the `.pexe` of PNaCl, which it translates with its own PNaCl translator first.
 
 - **Which Chrome:** a build that still has Native Client and PNaCl (tested with Chromium 103.0.5048.0, snapshot `Win_x64_1000627`). It is only taken from `--chrome` or `IL2X_CHROME`; IL2X does not look for one, since an installed Chrome has no Native Client any more.
+- **Native Client for all pages:** Chrome runs a `.nexe` of an ordinary page only when the entry `enable-nacl` of `chrome://flags` is on ("Support Native Client for all web applications, even those that were not installed from the Chrome Web Store"). A test does not use or change the profile that flag is stored in: it runs on a new profile and passes the switch `--enable-nacl`, which is the same setting.
 - **The program is the one `sel_ldr` runs,** with a `main`, and no Pepper plugin. To the page such a module ends before it loads: the `embed` element reports `error` with `lastError` "NaCl module load failed: Nexe crashed during startup", and its `exitStatus` is the exit code of the program. This is the normal end, also for exit code 0.
 - **Output:** standard output and error do not reach the page. Chrome writes them to the files the environment variables `NACL_EXE_STDOUT` and `NACL_EXE_STDERR` name, and only without its sandbox, so IL2X starts Chrome with `--no-sandbox` (and `--enable-nacl`) on a profile of its own that it deletes afterwards.
 - **No arguments, no standard input:** tests that need either are skipped.

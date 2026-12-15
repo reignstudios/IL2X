@@ -18,8 +18,9 @@ public sealed record BrowserRunResult(int ExitCode, byte[] Output, byte[] Error,
 /// runs in Node only.
 /// </para>
 /// <para>
-/// PNaCl in a Chrome that still has Native Client: the page embeds the .pexe, which Chrome translates and
-/// runs. See <see cref="RunPNaClInChrome"/> for what such a program gets and how its output is read.
+/// NaCl and PNaCl in a Chrome that still has Native Client: the page embeds the .nexe, which Chrome runs, or
+/// the .pexe, which it translates first. See <see cref="RunNaClInChrome"/> for what such a program gets and
+/// how its output is read.
 /// </para>
 /// </summary>
 public static class HostedBrowserRunner
@@ -116,19 +117,25 @@ public static class HostedBrowserRunner
 	}
 
 	/// <summary>
-	/// Runs a PNaCl program (<paramref name="pexePath"/>, the finalized .pexe) in the Chrome that was named
-	/// with --chrome or IL2X_CHROME: a build of Chrome that still has Native Client and its PNaCl translator.
-	/// Returns null and a reason when there is no such Chrome, the page reported nothing within
-	/// <paramref name="timeoutSeconds"/>, or the server could not start.
+	/// Runs a Native Client program in the Chrome that was named with --chrome or IL2X_CHROME: a build of
+	/// Chrome that still has Native Client. <paramref name="programPath"/> is the finalized .pexe of PNaCl
+	/// (<paramref name="portable"/>), which Chrome translates with its PNaCl translator, or the x86-64 .nexe
+	/// of NaCl, which it runs as it is. Returns null and a reason when there is no such Chrome, the page
+	/// reported nothing within <paramref name="timeoutSeconds"/>, or the server could not start.
 	/// <para>
-	/// The program is the one sel_ldr runs: it has a main and is no Pepper plugin. Chrome translates it, runs
-	/// main, and reports its end as a module that ended before it talked to the page ("crashed"), with the
-	/// exit code in exitStatus of the embed element. Standard output and error are written by Chrome's
-	/// Native Client loader to the files NACL_EXE_STDOUT and NACL_EXE_STDERR name, which it only does
-	/// without its sandbox (--no-sandbox). A module in a page has no arguments and no standard input.
+	/// The program is the one sel_ldr runs: it has a main and is no Pepper plugin. Chrome runs main and
+	/// reports its end as a module that ended before it talked to the page ("crashed"), with the exit code
+	/// in exitStatus of the embed element. Standard output and error are written by Chrome's Native Client
+	/// loader to the files NACL_EXE_STDOUT and NACL_EXE_STDERR name, which it only does without its sandbox
+	/// (--no-sandbox). A module in a page has no arguments and no standard input.
+	/// </para>
+	/// <para>
+	/// Chrome only runs a .nexe of a page that is no Chrome Web Store app when Native Client is enabled for
+	/// all pages: the entry enable-nacl of chrome://flags, which is the switch --enable-nacl. The switch is
+	/// passed here, since the profile of a run is a new one that has no flags set.
 	/// </para>
 	/// </summary>
-	public static BrowserRunResult? RunPNaClInChrome(string pexePath, int timeoutSeconds, out string problem, CToolLocations? tools = null)
+	public static BrowserRunResult? RunNaClInChrome(string programPath, bool portable, int timeoutSeconds, out string problem, CToolLocations? tools = null)
 	{
 		string? chrome = HostedPlatform.FindChrome(tools);
 		if (chrome == null)
@@ -137,7 +144,7 @@ public static class HostedBrowserRunner
 			return null;
 		}
 
-		string directory = Path.GetFullPath(Path.GetDirectoryName(pexePath)!);
+		string directory = Path.GetFullPath(Path.GetDirectoryName(programPath)!);
 		int port = FreePort();
 		string origin = "http://127.0.0.1:" + port + "/";
 
@@ -154,10 +161,13 @@ public static class HostedBrowserRunner
 		}
 
 		var result = new TaskCompletionSource<BrowserRunResult>(TaskCreationOptions.RunContinuationsAsynchronously);
-		string manifest = "{\"program\":{\"portable\":{\"pnacl-translate\":{\"url\":" + JsonSerializer.Serialize(Uri.EscapeDataString(Path.GetFileName(pexePath))) + "}}}}";
+		string url = "{\"url\":" + JsonSerializer.Serialize(Uri.EscapeDataString(Path.GetFileName(programPath))) + "}";
+		string manifest = portable
+			? "{\"program\":{\"portable\":{\"pnacl-translate\":" + url + "}}}"
+			: "{\"program\":{\"x86-64\":" + url + "}}";
 		var generated = new Dictionary<string, (string ContentType, byte[] Body)>
 		{
-			[PagePath] = ("text/html; charset=utf-8", Encoding.UTF8.GetBytes(PNaClPage)),
+			[PagePath] = ("text/html; charset=utf-8", Encoding.UTF8.GetBytes(NaClPage(portable ? "application/x-pnacl" : "application/x-nacl"))),
 			[ManifestPath] = ("application/json", Encoding.UTF8.GetBytes(manifest))
 		};
 		var serving = Task.Run(() => Serve(listener, directory, generated, result));
@@ -386,12 +396,13 @@ public static class HostedBrowserRunner
 		""";
 
 	/// <summary>
-	/// The page that runs a PNaCl program. A program with a main that is no Pepper plugin never loads as far as
-	/// the page is concerned: when it ends, Chrome reports an error ("Nexe crashed during startup") or, had it
-	/// been loaded, a crash, and exitStatus is the exit code of the program then. It stays -1 when the module
-	/// never ran (a .pexe Chrome could not fetch or translate); lastError says why.
+	/// The page that runs a Native Client program; <paramref name="type"/> is the MIME type of NaCl or PNaCl.
+	/// A program with a main that is no Pepper plugin never loads as far as the page is concerned: when it
+	/// ends, Chrome reports an error ("Nexe crashed during startup") or, had it been loaded, a crash, and
+	/// exitStatus is the exit code of the program then. It stays -1 when the module never ran (a program
+	/// Chrome could not fetch, translate or load); lastError says why.
 	/// </summary>
-	private static readonly string PNaClPage = $$"""
+	private static string NaClPage(string type) => $$"""
 		<!doctype html>
 		<html><head><meta charset="utf-8"><title>IL2X</title></head><body>
 		<div id="listener"></div>
@@ -416,7 +427,7 @@ public static class HostedBrowserRunner
 			module.setAttribute("width", "0");
 			module.setAttribute("height", "0");
 			module.setAttribute("src", "{{ManifestPath.TrimStart('/')}}");
-			module.setAttribute("type", "application/x-pnacl");
+			module.setAttribute("type", "{{type}}");
 			listener.appendChild(module);
 		})();
 		</script>

@@ -60,9 +60,10 @@ internal static class TestCommand
 		  --host <name>            Where the programs run instead of the default of their compiler:
 		                           firefox: asm.js in headless Firefox instead of node (--firefox or IL2X_FIREFOX
 		                           names firefox.exe). Only with --compiler asmjs.
-		                           chrome: PNaCl in a page of a Chrome that still has Native Client instead of
-		                           sel_ldr (--chrome or IL2X_CHROME names its chrome.exe). Only with --compiler
-		                           pnacl. Tests that need arguments or standard input are skipped.
+		                           chrome: NaCl and PNaCl in a page of a Chrome that still has Native Client
+		                           instead of sel_ldr (--chrome or IL2X_CHROME names its chrome.exe). Only with
+		                           --compiler nacl and pnacl. Tests that need arguments or standard input are
+		                           skipped.
 		  --3rdparty <dir>         The 3rdParty directory with native libraries (default: found automatically).
 		  --gcc, --clang, --emsdk, --emsdk-node, --asmjs-emsdk, --nacl-sdk, --nacl-sel-ldr, --python27, --firefox,
 		  --chrome
@@ -224,8 +225,8 @@ internal static class TestCommand
 		}
 		if (firefox && (compilers.Count == 0 || compilers.Any(compiler => compiler != CCompiler.AsmJs)))
 			throw new UsageException("--host firefox runs asm.js programs only; use it with --compiler asmjs alone");
-		if (chrome && (compilers.Count == 0 || compilers.Any(compiler => compiler != CCompiler.PNaCl)))
-			throw new UsageException("--host chrome runs PNaCl programs only; use it with --compiler pnacl alone");
+		if (chrome && (compilers.Count == 0 || compilers.Any(compiler => compiler != CCompiler.PNaCl && compiler != CCompiler.NaCl)))
+			throw new UsageException("--host chrome runs NaCl and PNaCl programs only; use it with --compiler nacl, --compiler pnacl or both, and no other");
 
 		// ---- what to run ----
 		testsDirectory = testsDirectory != null ? Path.GetFullPath(testsDirectory) : FindTestsDirectory();
@@ -469,7 +470,7 @@ internal static class TestCommand
 						var expectedSimd = hostedRun ? SimdDescription.None : (variant.Simd ?? target.DefaultSimd);
 						string? expected = test.ExpectedOutputFor(expectedSimd, compiler, variant.SingleFile, options.GcStress);
 						failure = firefox ? RunTestInFirefox(test, executable, expected, timeoutSeconds, tools)
-							: chrome ? RunTestInChrome(test, executable, expected, timeoutSeconds, tools)
+							: chrome ? RunTestInChrome(test, compiler, executable, expected, timeoutSeconds, tools)
 							: RunTest(test, compiler, executable, expected, timeoutSeconds, tools);
 					}
 					else
@@ -622,15 +623,20 @@ internal static class TestCommand
 	}
 
 	/// <summary>
-	/// Runs one compiled PNaCl test in Chrome: the .pexe next to the program sel_ldr runs, which Chrome
-	/// translates itself. Returns null when it behaved as expected, otherwise what went wrong.
+	/// Runs one compiled NaCl or PNaCl test in Chrome. NaCl: the .nexe sel_ldr runs. PNaCl: the .pexe next
+	/// to that program, which Chrome translates itself. Returns null when it behaved as expected, otherwise
+	/// what went wrong.
 	/// </summary>
-	private static string? RunTestInChrome(TestCase test, string program, string? expectedOutput, int timeoutSeconds, CToolLocations tools)
+	private static string? RunTestInChrome(TestCase test, CCompiler compiler, string program, string? expectedOutput, int timeoutSeconds, CToolLocations tools)
 	{
-		string pexe = Path.ChangeExtension(program, ".pexe");
-		if (!File.Exists(pexe)) return "there is no .pexe next to " + program;
+		bool portable = compiler == CCompiler.PNaCl;
+		if (portable)
+		{
+			program = Path.ChangeExtension(program, ".pexe");
+			if (!File.Exists(program)) return "there is no .pexe next to " + Path.ChangeExtension(program, ".nexe");
+		}
 
-		var run = HostedBrowserRunner.RunPNaClInChrome(pexe, timeoutSeconds, out string problem, tools);
+		var run = HostedBrowserRunner.RunNaClInChrome(program, portable, timeoutSeconds, out string problem, tools);
 		return run == null ? problem : DescribeBrowserRun(test, run, expectedOutput);
 	}
 
