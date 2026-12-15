@@ -1,0 +1,9 @@
+one object: failures 0
+total: 8000
+an object per call: failures 0
+sum: 8036000
+calls inside calls: failures 0
+total: 2000, entered: 6000
+handles inside the calls: failures 0
+total: 16000
+while the main thread works: total 8000, the main thread made handles: True

@@ -646,6 +646,14 @@ void il2x_emulation_spin_tick(void)
 	if ((++il2x_emulation_spin_count & 63u) != 0) return;
 	t = il2x_resumable_self;
 	if (t == 0) return;
+	/*
+	 * Not inside a call that native code or the runtime made (a callback, a static constructor):
+	 * whoever runs next may make such a call too, and that one lies above this one on the C
+	 * stack, so this thread could not continue before the other returns. Had it stepped aside
+	 * here holding something the other spins on, neither would finish. Inside such a call a
+	 * thread only gives way where it really waits. The main thread's entry point is a call too.
+	 */
+	if (t->driver_depth > (t == &il2x_resumable_main_thread ? 1 : 0)) return;
 	if (!il2x_emulation_any_sleep_waiters() && !il2x_emulation_other_runnable(t)
 		&& !il2x_emulation_yielded_driver(t))
 		return;
