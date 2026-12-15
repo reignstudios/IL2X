@@ -1,0 +1,8 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <!-- CS8509: the switch expression that is not exhaustive is what the test is about -->
+    <NoWarn>$(NoWarn);CS8509</NoWarn>
+  </PropertyGroup>
+
+</Project>

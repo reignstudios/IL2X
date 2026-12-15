@@ -86,6 +86,31 @@ namespace System.Runtime.CompilerServices
 		/// <summary>The hash code Object.GetHashCode gives: one that goes with the object, whatever its class overrides. 0 for null.</summary>
 		public static int GetHashCode(object? o) => o == null ? 0 : IL2X.Runtime.RuntimeNative.ObjectHashCode(o);
 
+		/// <summary>
+		/// In .NET, throws when the stack is nearly used up, for code that calls itself deeply.
+		/// Deviation from .NET: does nothing. How much stack is left is not known, and a stack that overflows
+		/// ends the program the way it does in C.
+		/// </summary>
+		public static void EnsureSufficientExecutionStack()
+		{
+		}
+
+		/// <summary>Always true; see <see cref="EnsureSufficientExecutionStack"/>.</summary>
+		public static bool TryEnsureSufficientExecutionStack() => true;
+
+		/// <summary>A new array with the elements of a range of the array (what array[1..^1] is in C#).</summary>
+		public static T[] GetSubArray<T>(T[] array, Range range)
+		{
+			if (array == null) throw new ArgumentNullException("array");
+
+			(int offset, int length) = range.GetOffsetAndLength(array.Length);
+			if (length == 0) return Array.Empty<T>();
+
+			var result = new T[length];
+			Array.Copy(array, offset, result, 0, length);
+			return result;
+		}
+
 		/// <summary>Deviation from .NET: strings are not laid out by the C# compiler's rules; use 'fixed' on the string instead.</summary>
 		public static int OffsetToStringData => throw new PlatformNotSupportedException();
 	}
