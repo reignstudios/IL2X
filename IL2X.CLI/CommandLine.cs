@@ -75,6 +75,7 @@ internal static class CommandLine
 			case "--nacl-sel-ldr": tools.NaClSelLdr = reader.Value(option); return true;
 			case "--python27": tools.Python27 = reader.Value(option); return true;
 			case "--firefox": tools.Firefox = reader.Value(option); return true;
+			case "--chrome": tools.Chrome = reader.Value(option); return true;
 			default: return false;
 		}
 	}

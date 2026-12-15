@@ -572,6 +572,18 @@ public static class HostedPlatform
 		return CToolchain.FindExecutableOnPath("firefox");
 	}
 
+	/// <summary>
+	/// The Chrome that runs PNaCl in a page, or null. Looks at --chrome, otherwise at IL2X_CHROME, and nowhere
+	/// else: a Chrome that is installed as the browser of the system has no Native Client any more.
+	/// </summary>
+	public static string? FindChrome(CToolLocations? tools = null)
+	{
+		if (tools?.Chrome is string given) return File.Exists(given) ? Path.GetFullPath(given) : null;
+
+		string? fromEnv = Environment.GetEnvironmentVariable("IL2X_CHROME");
+		return !string.IsNullOrWhiteSpace(fromEnv) && File.Exists(fromEnv) ? fromEnv : null;
+	}
+
 	/// <summary>How the test runner starts a hosted build. Returns null when the desktop default (run the path itself) is fine.</summary>
 	public static ProcessStartInfo? CreateStartInfo(CCompiler compiler, string builtPath, IEnumerable<string> arguments, CToolLocations? tools = null)
 	{

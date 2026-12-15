@@ -57,10 +57,15 @@ internal static class TestCommand
 		  --ide <vs>               Also generate IDE projects for every test.
 		  --no-build-tests         Do not rebuild the test programs with dotnet first.
 		  --timeout <seconds>      Time limit for one test run (default: 60).
-		  --host <name>            Where asm.js programs run: node (default) or firefox (headless; --firefox or
-		                           IL2X_FIREFOX names firefox.exe). Only with --compiler asmjs.
+		  --host <name>            Where the programs run instead of the default of their compiler:
+		                           firefox: asm.js in headless Firefox instead of node (--firefox or IL2X_FIREFOX
+		                           names firefox.exe). Only with --compiler asmjs.
+		                           chrome: PNaCl in a page of a Chrome that still has Native Client instead of
+		                           sel_ldr (--chrome or IL2X_CHROME names its chrome.exe). Only with --compiler
+		                           pnacl. Tests that need arguments or standard input are skipped.
 		  --3rdparty <dir>         The 3rdParty directory with native libraries (default: found automatically).
-		  --gcc, --clang, --emsdk, --emsdk-node, --asmjs-emsdk, --nacl-sdk, --nacl-sel-ldr, --python27, --firefox
+		  --gcc, --clang, --emsdk, --emsdk-node, --asmjs-emsdk, --nacl-sdk, --nacl-sel-ldr, --python27, --firefox,
+		  --chrome
 		                           Where a compiler, its SDK or the tool that runs its output is, as in
 		                           'help publish' (default: the environment variable of the tool, then PATH).
 		  --remove-bounds-checks, --remove-null-checks, --no-stack-nulling, --no-inline, --no-optimize
@@ -146,6 +151,7 @@ internal static class TestCommand
 		bool? verifyGcRooting = null;
 		int timeoutSeconds = 60;
 		bool firefox = false;
+		bool chrome = false;
 
 		while (reader.HasMore)
 		{
@@ -206,12 +212,10 @@ internal static class TestCommand
 				case "--host":
 				{
 					string value = reader.Value(option);
-					firefox = value.ToLowerInvariant() switch
-					{
-						"node" => false,
-						"firefox" => true,
-						_ => throw new UsageException($"Unknown host '{value}' (expected node or firefox)")
-					};
+					string host = value.ToLowerInvariant();
+					if (host != "node" && host != "firefox" && host != "chrome") throw new UsageException($"Unknown host '{value}' (expected node, firefox or chrome)");
+					firefox = host == "firefox";
+					chrome = host == "chrome";
 					break;
 				}
 
@@ -220,6 +224,8 @@ internal static class TestCommand
 		}
 		if (firefox && (compilers.Count == 0 || compilers.Any(compiler => compiler != CCompiler.AsmJs)))
 			throw new UsageException("--host firefox runs asm.js programs only; use it with --compiler asmjs alone");
+		if (chrome && (compilers.Count == 0 || compilers.Any(compiler => compiler != CCompiler.PNaCl)))
+			throw new UsageException("--host chrome runs PNaCl programs only; use it with --compiler pnacl alone");
 
 		// ---- what to run ----
 		testsDirectory = testsDirectory != null ? Path.GetFullPath(testsDirectory) : FindTestsDirectory();
@@ -304,7 +310,7 @@ internal static class TestCommand
 		}
 
 		// ---- compile and run ----
-		string compilerNames = string.Join(", ", compilers.Select(ToolchainName)) + (firefox ? " in Firefox" : "");
+		string compilerNames = string.Join(", ", compilers.Select(ToolchainName)) + (firefox ? " in Firefox" : chrome ? " in Chrome" : "");
 		Console.WriteLine($"Running {tests.Count} tests with {compilerNames} in {variants.Count} configuration(s): {string.Join(", ", variants.Select(variant => variant.Name))}");
 		Console.WriteLine();
 
@@ -428,7 +434,7 @@ internal static class TestCommand
 				foreach (var compiler in runnable)
 				{
 					string toolchain = ToolchainName(compiler);
-					string label = $"{test.Name} [{toolchain}{(firefox ? "/firefox" : "")}, {variant.Name}]";
+					string label = $"{test.Name} [{toolchain}{(firefox ? "/firefox" : chrome ? "/chrome" : "")}, {variant.Name}]";
 					string? failure;
 
 					if (test.ExpectedErrors.Length != 0)
@@ -452,10 +458,18 @@ internal static class TestCommand
 							Console.WriteLine($"SKIP  {label}: {reason}");
 							continue;
 						}
+						if (chrome && (test.Arguments.Length != 0 || test.Input.Length != 0))
+						{
+							++skipped;
+							string reason = "needs arguments or standard input, which a Native Client module in a page does not get";
+							skipReasons[reason] = skipReasons.GetValueOrDefault(reason) + 1;
+							Console.WriteLine($"SKIP  {label}: {reason}");
+							continue;
+						}
 						var expectedSimd = hostedRun ? SimdDescription.None : (variant.Simd ?? target.DefaultSimd);
 						string? expected = test.ExpectedOutputFor(expectedSimd, compiler, variant.SingleFile, options.GcStress);
-						failure = firefox
-							? RunTestInFirefox(test, executable, expected, timeoutSeconds, tools)
+						failure = firefox ? RunTestInFirefox(test, executable, expected, timeoutSeconds, tools)
+							: chrome ? RunTestInChrome(test, executable, expected, timeoutSeconds, tools)
 							: RunTest(test, compiler, executable, expected, timeoutSeconds, tools);
 					}
 					else
@@ -604,8 +618,24 @@ internal static class TestCommand
 	private static string? RunTestInFirefox(TestCase test, string script, string? expectedOutput, int timeoutSeconds, CToolLocations tools)
 	{
 		var run = HostedBrowserRunner.RunInFirefox(script, test.Arguments, test.Input, timeoutSeconds, out string problem, tools);
-		if (run == null) return problem;
+		return run == null ? problem : DescribeBrowserRun(test, run, expectedOutput);
+	}
 
+	/// <summary>
+	/// Runs one compiled PNaCl test in Chrome: the .pexe next to the program sel_ldr runs, which Chrome
+	/// translates itself. Returns null when it behaved as expected, otherwise what went wrong.
+	/// </summary>
+	private static string? RunTestInChrome(TestCase test, string program, string? expectedOutput, int timeoutSeconds, CToolLocations tools)
+	{
+		string pexe = Path.ChangeExtension(program, ".pexe");
+		if (!File.Exists(pexe)) return "there is no .pexe next to " + program;
+
+		var run = HostedBrowserRunner.RunPNaClInChrome(pexe, timeoutSeconds, out string problem, tools);
+		return run == null ? problem : DescribeBrowserRun(test, run, expectedOutput);
+	}
+
+	private static string? DescribeBrowserRun(TestCase test, BrowserRunResult run, string? expectedOutput)
+	{
 		string output = Normalize(new UTF8Encoding(false).GetString(run.Output));
 		string error = Normalize(new UTF8Encoding(false).GetString(run.Error));
 		var problems = new StringBuilder();

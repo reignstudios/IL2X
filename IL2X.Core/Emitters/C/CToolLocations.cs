@@ -33,4 +33,7 @@ public sealed class CToolLocations
 
 	/// <summary>The Firefox that runs asm.js tests in a browser (--firefox; IL2X_FIREFOX).</summary>
 	public string? Firefox { get; set; }
+
+	/// <summary>The Chrome, a build that still has Native Client, that runs PNaCl tests in a browser (--chrome; IL2X_CHROME).</summary>
+	public string? Chrome { get; set; }
 }

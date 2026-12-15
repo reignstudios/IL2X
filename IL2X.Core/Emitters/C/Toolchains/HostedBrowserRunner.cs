@@ -10,15 +10,23 @@ namespace IL2X.Core.Emitters.C.Toolchains;
 public sealed record BrowserRunResult(int ExitCode, byte[] Output, byte[] Error, string Note);
 
 /// <summary>
-/// Runs an Emscripten asm.js program (linked with <c>-sENVIRONMENT=web,node</c>) in a headless browser. A local
-/// HTTP server on 127.0.0.1 serves the directory of the program and a generated page that loads it: the page passes
-/// the arguments and standard input through <c>Module</c>, collects standard output and error byte by byte, and
-/// posts them with the exit code back to the server. Used for asm.js in Firefox; the WASM suite runs in Node only.
+/// Runs a program in a browser. A local HTTP server on 127.0.0.1 serves the directory of the program and a
+/// generated page that loads it; the page posts the exit code back to the server.
+/// <para>
+/// asm.js (linked with <c>-sENVIRONMENT=web,node</c>) in headless Firefox: the page passes the arguments and
+/// standard input through <c>Module</c> and collects standard output and error byte by byte. The WASM suite
+/// runs in Node only.
+/// </para>
+/// <para>
+/// PNaCl in a Chrome that still has Native Client: the page embeds the .pexe, which Chrome translates and
+/// runs. See <see cref="RunPNaClInChrome"/> for what such a program gets and how its output is read.
+/// </para>
 /// </summary>
 public static class HostedBrowserRunner
 {
 	private const string ResultPath = "/__il2x_result";
 	private const string PagePath = "/__il2x_run.html";
+	private const string ManifestPath = "/__il2x_run.nmf";
 
 	/// <summary>
 	/// Runs <paramref name="scriptPath"/> in the user-supplied Firefox. Returns null and a reason when Firefox is
@@ -51,7 +59,11 @@ public static class HostedBrowserRunner
 		}
 
 		var result = new TaskCompletionSource<BrowserRunResult>(TaskCreationOptions.RunContinuationsAsynchronously);
-		var serving = Task.Run(() => Serve(listener, directory, page, result));
+		var generated = new Dictionary<string, (string ContentType, byte[] Body)>
+		{
+			[PagePath] = ("text/html; charset=utf-8", Encoding.UTF8.GetBytes(page))
+		};
+		var serving = Task.Run(() => Serve(listener, directory, generated, result));
 
 		string profile = Path.Combine(Path.GetTempPath(), "il2x-firefox-" + Guid.NewGuid().ToString("N"));
 		Directory.CreateDirectory(profile);
@@ -103,7 +115,138 @@ public static class HostedBrowserRunner
 		}
 	}
 
-	private static async Task Serve(HttpListener listener, string directory, string page, TaskCompletionSource<BrowserRunResult> result)
+	/// <summary>
+	/// Runs a PNaCl program (<paramref name="pexePath"/>, the finalized .pexe) in the Chrome that was named
+	/// with --chrome or IL2X_CHROME: a build of Chrome that still has Native Client and its PNaCl translator.
+	/// Returns null and a reason when there is no such Chrome, the page reported nothing within
+	/// <paramref name="timeoutSeconds"/>, or the server could not start.
+	/// <para>
+	/// The program is the one sel_ldr runs: it has a main and is no Pepper plugin. Chrome translates it, runs
+	/// main, and reports its end as a module that ended before it talked to the page ("crashed"), with the
+	/// exit code in exitStatus of the embed element. Standard output and error are written by Chrome's
+	/// Native Client loader to the files NACL_EXE_STDOUT and NACL_EXE_STDERR name, which it only does
+	/// without its sandbox (--no-sandbox). A module in a page has no arguments and no standard input.
+	/// </para>
+	/// </summary>
+	public static BrowserRunResult? RunPNaClInChrome(string pexePath, int timeoutSeconds, out string problem, CToolLocations? tools = null)
+	{
+		string? chrome = HostedPlatform.FindChrome(tools);
+		if (chrome == null)
+		{
+			problem = "Chrome was not found (pass --chrome <file> or set IL2X_CHROME to the chrome.exe of a build with Native Client)";
+			return null;
+		}
+
+		string directory = Path.GetFullPath(Path.GetDirectoryName(pexePath)!);
+		int port = FreePort();
+		string origin = "http://127.0.0.1:" + port + "/";
+
+		using var listener = new HttpListener();
+		listener.Prefixes.Add(origin);
+		try
+		{
+			listener.Start();
+		}
+		catch (HttpListenerException exception)
+		{
+			problem = "could not start the local HTTP server on " + origin + ": " + exception.Message;
+			return null;
+		}
+
+		var result = new TaskCompletionSource<BrowserRunResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+		string manifest = "{\"program\":{\"portable\":{\"pnacl-translate\":{\"url\":" + JsonSerializer.Serialize(Uri.EscapeDataString(Path.GetFileName(pexePath))) + "}}}}";
+		var generated = new Dictionary<string, (string ContentType, byte[] Body)>
+		{
+			[PagePath] = ("text/html; charset=utf-8", Encoding.UTF8.GetBytes(PNaClPage)),
+			[ManifestPath] = ("application/json", Encoding.UTF8.GetBytes(manifest))
+		};
+		var serving = Task.Run(() => Serve(listener, directory, generated, result));
+
+		// a profile of its own: this Chrome is an instance that knows nothing of one the user has open
+		string profile = Path.Combine(Path.GetTempPath(), "il2x-chrome-" + Guid.NewGuid().ToString("N"));
+		Directory.CreateDirectory(profile);
+		string outputFile = Path.Combine(profile, "il2x-stdout.txt");
+		string errorFile = Path.Combine(profile, "il2x-stderr.txt");
+
+		var start = new ProcessStartInfo(chrome)
+		{
+			UseShellExecute = false,
+			CreateNoWindow = true,
+			RedirectStandardOutput = true,
+			RedirectStandardError = true
+		};
+		start.Environment["NACL_EXE_STDOUT"] = outputFile;
+		start.Environment["NACL_EXE_STDERR"] = errorFile;
+		foreach (string argument in new[]
+		{
+			"--user-data-dir=" + profile, "--no-first-run", "--no-default-browser-check", "--disable-background-networking",
+			"--enable-nacl", "--no-sandbox",
+			// plugins do not run in a headless Chrome of that time, so the window is put where no screen is
+			"--window-position=-32000,-32000", "--window-size=400,300",
+			origin + PagePath.TrimStart('/')
+		})
+			start.ArgumentList.Add(argument);
+
+		using var browser = new Process { StartInfo = start };
+		try
+		{
+			try
+			{
+				browser.Start();
+			}
+			catch (Exception exception) when (exception is System.ComponentModel.Win32Exception or IOException)
+			{
+				problem = "could not start Chrome: " + exception.Message;
+				return null;
+			}
+			browser.OutputDataReceived += (_, _) => { };
+			browser.ErrorDataReceived += (_, _) => { };
+			browser.BeginOutputReadLine();
+			browser.BeginErrorReadLine();
+
+			if (!result.Task.Wait(TimeSpan.FromSeconds(timeoutSeconds)))
+			{
+				problem = $"did not finish within {timeoutSeconds} seconds";
+				return null;
+			}
+
+			// the page only has the exit code; what the program wrote is in the files of the loader
+			var reported = result.Task.Result;
+			problem = "";
+			return reported with { Output = ReadShared(outputFile), Error = ReadShared(errorFile) };
+		}
+		finally
+		{
+			try { if (!browser.HasExited) browser.Kill(entireProcessTree: true); } catch (InvalidOperationException) { }
+			try { browser.WaitForExit(10000); } catch (InvalidOperationException) { }
+			listener.Stop();
+			try { serving.Wait(5000); } catch (AggregateException) { }
+			DeleteProfile(profile);
+		}
+	}
+
+	/// <summary>The bytes of a file another process may still have open; nothing when it was never written.</summary>
+	private static byte[] ReadShared(string file)
+	{
+		for (int attempt = 0; attempt < 10; ++attempt)
+		{
+			try
+			{
+				if (!File.Exists(file)) return [];
+				using var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+				using var memory = new MemoryStream();
+				stream.CopyTo(memory);
+				return memory.ToArray();
+			}
+			catch (IOException)
+			{
+				Thread.Sleep(200);
+			}
+		}
+		return [];
+	}
+
+	private static async Task Serve(HttpListener listener, string directory, IReadOnlyDictionary<string, (string ContentType, byte[] Body)> generated, TaskCompletionSource<BrowserRunResult> result)
 	{
 		while (listener.IsListening)
 		{
@@ -116,11 +259,11 @@ public static class HostedBrowserRunner
 			{
 				return;
 			}
-			_ = Task.Run(() => Handle(context, directory, page, result));
+			_ = Task.Run(() => Handle(context, directory, generated, result));
 		}
 	}
 
-	private static void Handle(HttpListenerContext context, string directory, string page, TaskCompletionSource<BrowserRunResult> result)
+	private static void Handle(HttpListenerContext context, string directory, IReadOnlyDictionary<string, (string ContentType, byte[] Body)> generated, TaskCompletionSource<BrowserRunResult> result)
 	{
 		var response = context.Response;
 		try
@@ -132,9 +275,9 @@ public static class HostedBrowserRunner
 				result.TrySetResult(ParseResult(reader.ReadToEnd()));
 				response.StatusCode = 200;
 			}
-			else if (path == PagePath)
+			else if (generated.TryGetValue(path, out var document))
 			{
-				Send(response, "text/html; charset=utf-8", Encoding.UTF8.GetBytes(page));
+				Send(response, document.ContentType, document.Body);
 			}
 			else
 			{
@@ -181,6 +324,7 @@ public static class HostedBrowserRunner
 		".js" => "text/javascript",
 		".html" => "text/html",
 		".wasm" => "application/wasm",
+		".pexe" => "application/x-pnacl",
 		_ => "application/octet-stream"
 	};
 
@@ -222,6 +366,44 @@ public static class HostedBrowserRunner
 		})();
 		</script>
 		<script src="{{script}}"></script>
+		</body></html>
+		""";
+
+	/// <summary>
+	/// The page that runs a PNaCl program. A program with a main that is no Pepper plugin never loads as far as
+	/// the page is concerned: when it ends, Chrome reports an error ("Nexe crashed during startup") or, had it
+	/// been loaded, a crash, and exitStatus is the exit code of the program then. It stays -1 when the module
+	/// never ran (a .pexe Chrome could not fetch or translate); lastError says why.
+	/// </summary>
+	private static readonly string PNaClPage = $$"""
+		<!doctype html>
+		<html><head><meta charset="utf-8"><title>IL2X</title></head><body>
+		<div id="listener"></div>
+		<script>
+		(function () {
+			var sent = false;
+			var listener = document.getElementById("listener");
+			var module = document.createElement("embed");
+			function send() {
+				if (sent) return;
+				sent = true;
+				var request = new XMLHttpRequest();
+				request.open("POST", "{{ResultPath}}", false);
+				request.send(JSON.stringify({ exitCode: module.exitStatus, note: module.lastError || "", output: "", error: "" }));
+			}
+			["error", "crash", "abort", "load"].forEach(function (name) {
+				listener.addEventListener(name, function () {
+					// loaded after all: the program is a Pepper plugin, which this runner does not talk to
+					if (name !== "load") send();
+				}, true);
+			});
+			module.setAttribute("width", "0");
+			module.setAttribute("height", "0");
+			module.setAttribute("src", "{{ManifestPath.TrimStart('/')}}");
+			module.setAttribute("type", "application/x-pnacl");
+			listener.appendChild(module);
+		})();
+		</script>
 		</body></html>
 		""";
 

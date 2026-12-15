@@ -58,6 +58,7 @@ internal static class PublishCommand
 		  --nacl-sel-ldr <file>        sel_ldr that runs nacl and pnacl output (IL2X_NACL_SEL_LDR).
 		  --python27 <file>            Python 2.7 of the pnacl drivers (IL2X_PYTHON27, then python on PATH, then C:\Python27).
 		  --firefox <file>             Firefox for 'test --host firefox' (IL2X_FIREFOX).
+		  --chrome <file>              A Chrome with Native Client for 'test --host chrome' (IL2X_CHROME).
 
 		Targets:
 		  --target <name>              Start a new emit target. Supported: c (default when no target is given).
