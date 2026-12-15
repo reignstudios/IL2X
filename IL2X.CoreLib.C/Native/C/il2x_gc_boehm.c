@@ -21,6 +21,94 @@
 #endif
 
 #include <gc.h>
+#include <gc_mark.h>
+
+#include <stdio.h>
+#include <stdlib.h>
+
+/*
+ * Weak slots (il2x_gc.h). The collector scans every object for anything that looks like a pointer, so a
+ * slot holds its target with all bits inverted, and so does the list of the slots, which must not keep
+ * the owners alive either.
+ *
+ * The collector tells when it has finished marking, with the world still stopped and its lock held
+ * (GC_EVENT_MARK_END). That is where the slots of freed targets are emptied and the slots of freed owners
+ * leave the list. Nothing may be allocated there, not even with malloc: a stopped thread can be inside
+ * malloc. So the list only changes under the lock of the collector, where no collection can start, and
+ * a slot is read under it for the same reason: the target cannot be freed between reading the slot and
+ * returning the pointer, and from then on the collector finds it on the stack of the caller.
+ */
+#define IL2X_GC_HIDE(pointer) ((void*)~(size_t)(pointer))
+
+static void** il2x_gc_weak_slots;
+static size_t il2x_gc_weak_count;
+static size_t il2x_gc_weak_capacity;
+
+/* Whether the collection that has just marked keeps this: it is marked, or it is not a collected object at all. */
+static int il2x_gc_weak_is_kept(void* pointer)
+{
+	void* object = GC_base(pointer);
+	return object == 0 || GC_is_marked(object);
+}
+
+static void il2x_gc_weak_process(void)
+{
+	size_t i;
+	size_t kept = 0;
+	for (i = 0; i != il2x_gc_weak_count; ++i)
+	{
+		void** slot = (void**)IL2X_GC_HIDE(il2x_gc_weak_slots[i]);
+		if (!il2x_gc_weak_is_kept(slot)) continue; /* the owner is freed, slot and all */
+		if (*slot != 0 && !il2x_gc_weak_is_kept(IL2X_GC_HIDE(*slot))) *slot = 0;
+		il2x_gc_weak_slots[kept++] = IL2X_GC_HIDE(slot);
+	}
+	il2x_gc_weak_count = kept;
+}
+
+static void GC_CALLBACK il2x_gc_on_collection_event(GC_EventType event)
+{
+	if (event == GC_EVENT_MARK_END && il2x_gc_weak_count != 0) il2x_gc_weak_process();
+}
+
+static void* GC_CALLBACK il2x_gc_weak_add_locked(void* slot)
+{
+	if (il2x_gc_weak_count == il2x_gc_weak_capacity)
+	{
+		size_t capacity = il2x_gc_weak_capacity == 0 ? 64 : il2x_gc_weak_capacity * 2;
+		void** grown = (void**)realloc(il2x_gc_weak_slots, capacity * sizeof(void*));
+		if (grown == 0)
+		{
+			fprintf(stderr, "BoehmGC: out of memory for the list of weak references - aborting\n");
+			fflush(stderr);
+			abort();
+		}
+		il2x_gc_weak_slots = grown;
+		il2x_gc_weak_capacity = capacity;
+	}
+	il2x_gc_weak_slots[il2x_gc_weak_count++] = IL2X_GC_HIDE(slot);
+	return 0;
+}
+
+static void* GC_CALLBACK il2x_gc_weak_get_locked(void* slot)
+{
+	void* hidden = *(void**)slot;
+	return hidden == 0 ? 0 : IL2X_GC_HIDE(hidden);
+}
+
+void il2x_gc_weak_add(void* slot)
+{
+	GC_call_with_alloc_lock(il2x_gc_weak_add_locked, slot);
+}
+
+void il2x_gc_weak_set(void* slot, void* target)
+{
+	*(void**)slot = target == 0 ? 0 : IL2X_GC_HIDE(target);
+}
+
+void* il2x_gc_weak_get(void* slot)
+{
+	return GC_call_with_alloc_lock(il2x_gc_weak_get_locked, slot);
+}
 
 void il2x_gc_init(void)
 {
@@ -28,6 +116,7 @@ void il2x_gc_init(void)
 #if defined(IL2X_THREADS) && defined(GC_THREADS)
 	GC_allow_register_threads();
 #endif
+	GC_set_on_collection_event(il2x_gc_on_collection_event);
 }
 
 void il2x_gc_shutdown(void)

@@ -1,0 +1,16 @@
+referenced targets that stay: 200 of 200
+unreferenced targets that go: most
+references that agree with themselves: 200 of 200
+tracking resurrection: True, alive 200 of 200
+after releasing every second target: 100 of 100 stay, most go
+typed, referenced targets that stay: 200 of 200
+typed, unreferenced targets that go: most
+typed, after SetTarget: 200 of 200
+chains behind weak references that go: most
+target: 7, alive True
+target set to null: True, alive False
+target set again: 8, alive True
+no target: True, alive False
+typed, no target: False, True
+literal: a literal, alive True
+after 20000 dropped references: True

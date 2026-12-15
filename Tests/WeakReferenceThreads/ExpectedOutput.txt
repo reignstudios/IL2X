@@ -1,0 +1,2 @@
+referenced targets lost: 0
+unreferenced targets that are gone: most

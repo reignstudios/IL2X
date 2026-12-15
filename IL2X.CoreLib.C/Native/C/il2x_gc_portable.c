@@ -2067,6 +2067,94 @@ static void il2x_gc_selfcheck_hazards(void)
 }
 #endif
 
+static void il2x_gc_mark_drain(void)
+{
+	size_t steps = 0;
+	while (il2x_gc_gray_count != 0)
+	{
+		il2x_gc_object* gray = il2x_gc_gray[--il2x_gc_gray_count];
+		il2x_gc_trace_object(gray);
+		if (++steps > 100000000) break;
+	}
+}
+
+/*
+ * Weak slots (il2x_gc.h). A slot holds the plain pointer: it is an integer field of its owner, so marking
+ * never follows it. The list is only changed under the heap lock, and a slot is only read and written by a
+ * running mutator, which the collector never runs beside.
+ */
+static void*** il2x_gc_weak_slots;
+static size_t il2x_gc_weak_count;
+static size_t il2x_gc_weak_capacity;
+
+static void il2x_gc_weak_out_of_memory(void)
+{
+	fprintf(stderr, "PortableGC: out of memory for the list of weak references - aborting\n");
+	fflush(stderr);
+	abort();
+}
+
+/* Whether the collection that is marking keeps this: it is marked, or it is not a collected object at all. */
+static int il2x_gc_weak_is_kept(void* pointer)
+{
+	il2x_gc_object* object = il2x_gc_find_object(pointer);
+	return object == 0 || (object->flags & IL2X_GC_MARK) != 0;
+}
+
+/* After marking from the roots and before the sweep. */
+static void il2x_gc_weak_process(void)
+{
+	size_t i;
+	size_t kept;
+
+	if (il2x_gc_weak_count != 0)
+	{
+		kept = 0;
+		for (i = 0; i != il2x_gc_weak_count; ++i)
+		{
+			void** slot = il2x_gc_weak_slots[i];
+			if (!il2x_gc_weak_is_kept(slot)) continue;
+			if (*slot != 0 && !il2x_gc_weak_is_kept(*slot)) *slot = 0;
+			il2x_gc_weak_slots[kept++] = slot;
+		}
+		il2x_gc_weak_count = kept;
+	}
+}
+
+void il2x_gc_weak_add(void* slot)
+{
+	IL2X_GC_HEAP_LOCK();
+	if (il2x_gc_weak_count == il2x_gc_weak_capacity)
+	{
+		size_t capacity = il2x_gc_weak_capacity == 0 ? 64 : il2x_gc_weak_capacity * 2;
+		void*** grown = (void***)realloc(il2x_gc_weak_slots, capacity * sizeof(void**));
+		if (grown == 0) il2x_gc_weak_out_of_memory();
+		il2x_gc_weak_slots = grown;
+		il2x_gc_weak_capacity = capacity;
+	}
+	il2x_gc_weak_slots[il2x_gc_weak_count++] = (void**)slot;
+	IL2X_GC_HEAP_UNLOCK();
+}
+
+void il2x_gc_weak_set(void* slot, void* target)
+{
+	IL2X_GC_STORE_PTR(slot, target);
+}
+
+/*
+ * No safepoint lies between reading the slot and returning, so the target cannot be freed in between.
+ * With precise roots the caller's C temporary is no root: the target goes on the retain set like a new
+ * object does, until the caller stores it.
+ */
+void* il2x_gc_weak_get(void* slot)
+{
+	void* target = IL2X_GC_LOAD_PTR(slot);
+#if !defined(IL2X_GC_CONSERVATIVE)
+	if (target != 0) il2x_gc_retain(target);
+#endif
+	return target;
+}
+
 static void il2x_gc_collect_world(void)
 {
 	il2x_gc_object* object;
@@ -2226,15 +2314,8 @@ static void il2x_gc_collect_world(void)
 		}
 	}
 #endif
-	{
-		size_t steps = 0;
-		while (il2x_gc_gray_count != 0)
-		{
-			il2x_gc_object* gray = il2x_gc_gray[--il2x_gc_gray_count];
-			il2x_gc_trace_object(gray);
-			if (++steps > 100000000) break;
-		}
-	}
+	il2x_gc_mark_drain();
+	if (il2x_gc_weak_count != 0) il2x_gc_weak_process();
 #if defined(IL2X_GC_STRESS)
 	/*
 	 * Report-only: anything a conservative stack/register scan reaches that precise mark missed

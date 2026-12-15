@@ -56,6 +56,21 @@ unsigned long il2x_gc_collection_count(void);
 int il2x_gc_stress_active(void);
 
 /*
+ * Weak slots. A weak slot is a pointer-sized field of a collected object (its owner) that refers to a target
+ * without keeping it alive: the collector empties the slot when it frees the target. The owner calls
+ * il2x_gc_weak_add once, on a slot that is still zero, before the first set; the registration ends by itself
+ * when the owner is freed. What a slot holds belongs to the backend, so it is only read and written through
+ * il2x_gc_weak_get and il2x_gc_weak_set, and the field must be of a type the collector does not follow
+ * (an integer). A target that is not a collected object (a string literal) is never emptied.
+ *
+ * A program that never calls these functions pays a test of a counter per collection. The backend that
+ * never collects just stores the target.
+ */
+void il2x_gc_weak_add(void* slot);
+void il2x_gc_weak_set(void* slot, void* target);
+void* il2x_gc_weak_get(void* slot);
+
+/*
  * Threads. The thread that calls il2x_gc_init is known to the collector. Every other thread calls
  * il2x_gc_thread_attach before it touches managed memory, so the collector can find the references on its
  * stack, and il2x_gc_thread_detach when it is done with managed memory. In programs that start threads
