@@ -87,7 +87,12 @@ il2x_u32 il2x_type_enum_flags(const il2x_type* type);       /* IL2X_ENUM constan
 /* The value in a boxed enum (or other boxed integer of 1, 2, 4 or 8 bytes), sign extended when the type is signed. */
 il2x_i64 il2x_boxed_integer_value(il2x_object* boxed, il2x_bool isSigned);
 
-/* A new boxed value of the type with the given bytes; 'size' is checked against the type when it is known. */
+/*
+ * A new boxed value of the type with the given bytes; 'size' is checked against the type when it is known.
+ * 0 for a type that has no table of virtual methods: the program has no code for objects of it, so the box
+ * could not be used. The compiler keeps the tables of the value types a program can box this way (see
+ * ProgramAnalyzer), so this is what is left when it missed one.
+ */
 il2x_object* il2x_box_bytes(const il2x_type* type, const void* value, il2x_i32 size);
 
 /* The address of the value in a box, or 0 when the object is not a boxed value. */
@@ -97,12 +102,13 @@ void* il2x_boxed_value(il2x_object* boxed);
  * The elements of an array of any element type and number of dimensions as objects (System.Array.GetValue and
  * SetValue). An element is named by its position among all elements, which the caller has checked.
  * il2x_array_has_values tells whether the elements can be accessed like this: not those of an array of pointers.
- * il2x_array_get_value returns a reference as it is, a value in a new box and a Nullable<T> as its T in a box or 0.
+ * il2x_array_get_value returns a reference as it is, a value in a new box and a Nullable<T> as its T in a box or 0;
+ * it sets 'unboxable' and returns 0 for a value of a type that il2x_box_bytes makes no object of.
  * il2x_array_set_value stores an object of the element type or the value of a box of exactly the element type
  * (for a Nullable<T>: of T), and 0 as the default value; it returns 0 and stores nothing for anything else.
  */
 il2x_bool il2x_array_has_values(il2x_array* array);
-il2x_object* il2x_array_get_value(il2x_array* array, il2x_i32 position);
+il2x_object* il2x_array_get_value(il2x_array* array, il2x_i32 position, il2x_i32* unboxable);
 il2x_bool il2x_array_set_value(il2x_array* array, il2x_i32 position, il2x_object* value);
 
 #endif

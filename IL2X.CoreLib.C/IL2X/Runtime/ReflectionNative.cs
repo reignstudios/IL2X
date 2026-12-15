@@ -150,8 +150,21 @@ namespace IL2X.Runtime
 		[NativeExtern(NativeTarget.C, "il2x_boxed_integer_value", Header = "il2x_reflection.h")]
 		internal static extern long BoxedIntegerValue(object boxed, bool isSigned);
 
+		/// <summary>
+		/// A new boxed value of the type with the given bytes. The compiler keeps what objects of value types
+		/// need (their virtual methods) for the types a program can box here, which is every value type it has
+		/// a description of once this method is part of it; NotSupportedException for a type it missed.
+		/// </summary>
+		internal static object BoxBytes(void* type, void* value, int size)
+		{
+			object? box = BoxBytesOrNull(type, value, size);
+			if (box == null) throw new NotSupportedException("Values of the type '" + String.CreateFromUtf8(TypeName(type)) + "' cannot be boxed at run time: the program has no code for objects of that type.");
+			return box;
+		}
+
+		/// <summary>Null for a type the program has no code for objects of. The compiler looks for this method by name (ProgramAnalyzer).</summary>
 		[NativeExtern(NativeTarget.C, "il2x_box_bytes", Header = "il2x_reflection.h")]
-		internal static extern object BoxBytes(void* type, void* value, int size);
+		private static extern object? BoxBytesOrNull(void* type, void* value, int size);
 
 		/// <summary>The address of the value in a box; null when the object is not a boxed value.</summary>
 		[NativeExtern(NativeTarget.C, "il2x_boxed_value", Header = "il2x_reflection.h")]
@@ -161,9 +174,14 @@ namespace IL2X.Runtime
 		[NativeExtern(NativeTarget.C, "il2x_array_has_values", Header = "il2x_reflection.h")]
 		internal static extern bool ArrayHasValues(Array array);
 
-		/// <summary>The element at a position among all elements of an array, in a box when it is a value. The position is not checked.</summary>
+		/// <summary>
+		/// The element at a position among all elements of an array, in a box when it is a value. The position is not checked.
+		/// The compiler looks for this method by name: in a program that has it, the value types that are
+		/// elements of its arrays keep what objects of them need (ProgramAnalyzer). For an element type it
+		/// missed, 'unboxable' is set to 1 and the result is null.
+		/// </summary>
 		[NativeExtern(NativeTarget.C, "il2x_array_get_value", Header = "il2x_reflection.h")]
-		internal static extern object? ArrayGetValue(Array array, int position);
+		internal static extern object? ArrayGetValue(Array array, int position, int* unboxable);
 
 		/// <summary>Stores an object or the value in a box, null as the default value; false when it is not of the element type. The position is not checked.</summary>
 		[NativeExtern(NativeTarget.C, "il2x_array_set_value", Header = "il2x_reflection.h")]

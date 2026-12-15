@@ -60,6 +60,13 @@ public sealed class ProgramAnalyzer
 	// the program finds array types by their element type at run time: every described array type can be created
 	private bool findsArrayTypes;
 
+	// The runtime boxes values for the program, of types that are only known when it runs. An object of a value
+	// type needs the virtual methods of that type, which are otherwise only kept for the types the code boxes:
+	//  - elements of arrays read as objects (Array.GetValue): the value types that are elements of its arrays
+	//  - values of a type given as an object (Enum.ToObject, Marshal.PtrToStructure, ...): every described value type
+	private bool boxesArrayElements;
+	private bool boxesDescribedValues;
+
 	// the program makes instantiations of generic methods at run time: the reflectable types list their generic methods
 	private bool makesGenericMethods;
 	private bool keepsNamedGenericMethods;
@@ -222,6 +229,15 @@ public sealed class ProgramAnalyzer
 		if (listsInterfaces) RequireInterfaces(type);
 		if (describesGenerics) RequireGenericParts(type);
 		if (findsArrayTypes && type.IsArray) MarkConstructed(type);
+		if (boxesDescribedValues && type.IsValueType && !type.IsGenericDefinition) MarkConstructed(type);
+	}
+
+	/// <summary>The runtime boxes elements of this array type that are values: of a Nullable&lt;T&gt; it boxes the T.</summary>
+	private void MarkBoxedElement(ResolvedType arrayType)
+	{
+		var element = arrayType.ElementType!;
+		if (!element.IsValueType) return;
+		MarkConstructed(TypeSystemContext.IsNullable(element) ? element.GenericArguments[0] : element);
 	}
 
 	/// <summary>
@@ -282,6 +298,7 @@ public sealed class ProgramAnalyzer
 		type.IsConstructed = true;
 		constructedTypes.Add(type);
 		RequireRuntimeType(type);
+		if (boxesArrayElements && type.IsArray) MarkBoxedElement(type);
 
 		// implementations of everything that is already called dynamically
 		foreach (var slot in type.VTable)
@@ -425,6 +442,26 @@ public sealed class ProgramAnalyzer
 		{
 			describesGenerics = true;
 			foreach (var described in runtimeTypes.ToList()) RequireGenericParts(described);
+		}
+
+		// the program reads elements of arrays as objects (Array.GetValue)
+		if (!boxesArrayElements && method == types.ArrayElementBoxer)
+		{
+			boxesArrayElements = true;
+			for (int i = 0; i < constructedTypes.Count; ++i)
+			{
+				if (constructedTypes[i].IsArray) MarkBoxedElement(constructedTypes[i]);
+			}
+		}
+
+		// the program boxes values of types that are given as objects (Enum.ToObject, Marshal.PtrToStructure with a Type)
+		if (!boxesDescribedValues && method == types.ValueBoxer)
+		{
+			boxesDescribedValues = true;
+			foreach (var described in runtimeTypes.ToList())
+			{
+				if (described.IsValueType && !described.IsGenericDefinition) MarkConstructed(described);
+			}
 		}
 
 		// the program finds array types by their element type (Array.CreateInstance, Type.MakeArrayType)

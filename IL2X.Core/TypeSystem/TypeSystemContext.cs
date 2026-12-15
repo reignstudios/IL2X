@@ -222,6 +222,24 @@ public sealed partial class TypeSystemContext
 	/// </summary>
 	public ResolvedMethod? FieldTableLookup => fieldTableLookup ??= GetCoreType("IL2X.Runtime", "ReflectionNative").FindMethod("FieldCount");
 
+	private ResolvedMethod? arrayElementBoxer;
+
+	/// <summary>
+	/// IL2X.Runtime.ReflectionNative.ArrayGetValue(Array, int): a program that calls it reads elements of arrays
+	/// as objects (System.Array.GetValue), and the runtime boxes those that are values. Null when the core
+	/// library has no such method.
+	/// </summary>
+	public ResolvedMethod? ArrayElementBoxer => arrayElementBoxer ??= GetCoreType("IL2X.Runtime", "ReflectionNative").FindMethod("ArrayGetValue");
+
+	private ResolvedMethod? valueBoxer;
+
+	/// <summary>
+	/// IL2X.Runtime.ReflectionNative.BoxBytesOrNull(void*, void*, int): a program that calls it boxes values of
+	/// types it only knows at run time (Enum.ToObject, Marshal.PtrToStructure with a Type, ...). Null when the
+	/// core library has no such method.
+	/// </summary>
+	public ResolvedMethod? ValueBoxer => valueBoxer ??= GetCoreType("IL2X.Runtime", "ReflectionNative").FindMethod("BoxBytesOrNull");
+
 	private ResolvedMethod? sealedLookup;
 
 	/// <summary>

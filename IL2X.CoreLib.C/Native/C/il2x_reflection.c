@@ -303,6 +303,7 @@ il2x_object* il2x_box_bytes(const il2x_type* type, const void* value, il2x_i32 s
 	il2x_object* box;
 
 	if (info == 0 || (type->flags & IL2X_TYPE_VALUE_TYPE) == 0 || info->valueSize != (il2x_u32)size) il2x_throw_invalid_cast();
+	if (type->vtable == 0) return 0;
 	box = il2x_new_object(type);
 	memcpy((il2x_u8*)box + info->valueOffset, value, (size_t)size);
 	return box;
@@ -332,11 +333,12 @@ il2x_bool il2x_array_has_values(il2x_array* array)
 	return il2x_has_value_info(elementType);
 }
 
-il2x_object* il2x_array_get_value(il2x_array* array, il2x_i32 position)
+il2x_object* il2x_array_get_value(il2x_array* array, il2x_i32 position, il2x_i32* unboxable)
 {
 	const il2x_type* arrayType = array->object.type;
 	const il2x_type* elementType = arrayType->elementType;
 	const il2x_u8* element = IL2X_ARRAY_ELEMENTS(array) + (size_t)position * arrayType->elementSize;
+	il2x_object* box;
 
 	if ((elementType->flags & IL2X_TYPE_VALUE_TYPE) == 0) return *(il2x_object* const*)element;
 
@@ -346,9 +348,16 @@ il2x_object* il2x_array_get_value(il2x_array* array, il2x_i32 position)
 		const il2x_type* underlying = elementType->elementType;
 		il2x_u32 size = underlying->info->valueSize;
 		if (*(const il2x_bool*)element == 0) return 0;
-		return il2x_box_bytes(underlying, element + (arrayType->elementSize - size), (il2x_i32)size);
+		box = il2x_box_bytes(underlying, element + (arrayType->elementSize - size), (il2x_i32)size);
 	}
-	return il2x_box_bytes(elementType, element, (il2x_i32)elementType->info->valueSize);
+	else
+	{
+		box = il2x_box_bytes(elementType, element, (il2x_i32)elementType->info->valueSize);
+	}
+
+	/* no object and no null element either: a value of a type the program has no objects of */
+	if (box == 0) *unboxable = 1;
+	return box;
 }
 
 il2x_bool il2x_array_set_value(il2x_array* array, il2x_i32 position, il2x_object* value)

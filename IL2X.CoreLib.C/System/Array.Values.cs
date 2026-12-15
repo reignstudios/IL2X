@@ -83,10 +83,13 @@ namespace System
 		}
 
 		/// <summary>The element at a position that was checked, as an object.</summary>
-		private object? ValueAt(int position)
+		private unsafe object? ValueAt(int position)
 		{
 			if (!ReflectionNative.ArrayHasValues(this)) throw ElementsOfUnknownType();
-			return ReflectionNative.ArrayGetValue(this, position);
+			int unboxable = 0;
+			object? value = ReflectionNative.ArrayGetValue(this, position, &unboxable);
+			if (unboxable != 0) throw new NotSupportedException("The elements of the array cannot be boxed at run time: the program has no code for objects of their type.");
+			return value;
 		}
 
 		private void StoreAt(int position, object? value)

@@ -1,0 +1,49 @@
+-- elements of arrays
+Point: (3, 4) True True
+True False True 97
+-1 1
+1 2 True True True False
+Plain: Plain True True
+True False False 8
+Shade: Light True True
+Shade: Dark True True
+Shade: Black True True
+Shade: 9 True True
+1 0 -3 True False
+Access: Read, Run True True
+Access: None True True
+True False
+Size: 5x6 True True
+null
+Size: -1x2 True True
+2
+Cell: cell 1:2 True True
+Cell: cell 0:0 True True
+Cell: cell 1:2 True True
+UInt16: 65535 True True
+SByte: -5 True True
+-- structures at addresses
+Reading: channel 12 at 0.75 True True
+[x] channel 12 at 0.75 12 True
+Sample: -2|300 True True
+-2|300 40|300 False 300
+UInt32: 4000000000 True True
+True
+-- enums of a type given as an object
+Level: Top True True
+Level: Ground True True
+Level: 3 True True
+5000000000 1 True
+Mode: Auto True True
+Mode: On True True
+Mode: On True True
+2 True Off False True
+ArgumentException
+-- arguments of invoked methods
+0/0 5 0
+0/0 9 0
+Measure: 40 of unit 2 True True
+Grade: High True True
+40/2 -1 200
+42
+0
