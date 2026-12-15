@@ -102,6 +102,12 @@ PortableGC **root mode is not a user option.** An internal compiler table maps p
 - **Finalizers are never run**, so `GC.WaitForPendingFinalizers()` returns at once and `WeakTrackResurrection` behaves like `Weak`. The values of a `ConditionalWeakTable` that is itself no longer referenced are freed by the next collection; .NET frees them after the finalizer of the table has run.
 - **`--gc none`** frees nothing, so every target stays.
 
+**Thread static fields and `ThreadLocal<T>`** work as in .NET on every target and with every collector. Each thread has its own value of a `[ThreadStatic]` field: a thread that has not written the field reads zero or `null` whatever the initializer says (the initializer runs once, in the static constructor), what such a field refers to lives as long as its thread, and reflection (`FieldInfo.GetValue` / `SetValue`) reads and writes the value of the calling thread. `ThreadLocal<T>` has the value factory, `IsValueCreated`, `Values` (with `trackAllValues`) and `Dispose` of .NET.
+
+- **What it costs.** A program with such fields is built with `IL2X_THREAD_STATICS`: every thread that touches one gets one block of memory for all of them, and reading a field is one check and an addition more than reading an ordinary static field. A program without such fields has none of it, and the fields work in a program without threads too.
+- **A `ThreadLocal<T>` that is dropped without `Dispose`** keeps its values until the threads that stored them end. .NET frees them when the finalizer of the `ThreadLocal<T>` has run, and finalizers are never run here.
+- **A thread that native code started** and that called into the program keeps its thread static fields, its `ThreadLocal<T>` values and its `Thread` object until the program ends, also after the thread has ended. `Thread.CurrentThread` on such a thread is a `Thread` of its own, a background thread as in .NET.
+
 **`gcc` is not supported on Windows.** Naming it there is an error before anything is compiled:
 
 ```text
@@ -260,7 +266,7 @@ What the generated code needs is in the core library of IL2X:
 - **`[SuppressGCTransition]`** on a P/Invoke method, and `CallConvSuppressGCTransition` in the convention of a function pointer, leave the two steps out. As in .NET that is for short functions that neither wait nor call back: a collection has to wait until such a function returns.
 - **What it costs.** Only PortableGC in a program that can start threads does anything around a call into native code; with BoehmGC, with `--gc none` and in a program without threads such a call is a plain C call. A call from native code costs two small calls of the runtime everywhere.
 - **An exception that leaves a method native code called** ends the program as an unhandled exception (the report on standard error, exit code 255), as in .NET Native AOT and in .NET on Linux and macOS. It does not reach a `catch` or `finally` of the code that made the native call: C has nothing to unwind the native functions in between with. Deviation from .NET with its JIT on Windows, which passes the exception on through native functions the system can unwind. Catch inside the method what the caller should not die of.
-- **A thread that native code started** keeps a small record in PortableGC until the program ends, also after the thread has ended.
+- **A thread that native code started** keeps a small record in PortableGC until the program ends, also after the thread has ended. The same goes for its thread static fields and its `Thread` object, with every collector.
 
 Deviations from .NET:
 
@@ -603,7 +609,7 @@ asm.js has no pthreads, so IL2X runs managed threads as **logical threads** on t
 
 **What it is.**
 
-- The build defines `IL2X_THREADS` and `IL2X_THREAD_EMULATION`, and **every** managed method is emitted as a resumable function: its locals live in a frame on the logical thread's own frame stack (1 MiB, or the size given to the `Thread` constructor), and it can return to a scheduler in the middle and continue later at the same place.
+- The build defines `IL2X_THREADS` and `IL2X_THREAD_EMULATION`, and **every** managed method is emitted as a resumable function: its locals live in a frame on the logical thread's own frame stack (1 MiB, or the size given to the `Thread` constructor), memory from `stackalloc` lies behind that frame on the same stack, and it can return to a scheduler in the middle and continue later at the same place.
 - A method that calls another one returns to a loop (`il2x_emulation_drive` in `il2x_resumable.c`) that runs the callee, so the JS stack stays flat however deep the managed calls go.
 - A thread gives the others a turn where it would block: `Thread.Sleep`, `Yield`, `Join`, `Monitor.Enter` / `Wait`, wait handles and semaphores, and a static constructor that another thread is running. A loop that does none of these still steps aside, at every 64th back-edge or volatile read, for a thread whose sleep is over, for one that is ready, and for the main thread after it yielded.
 - Native code that calls managed code (static constructors, reflection invoke, `typeof`) runs the scheduler nested on the C stack until its call is done.
