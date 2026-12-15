@@ -40,9 +40,6 @@ namespace System.IO.Pipes
 		[NativeExtern(NativeTarget.C, "il2x_pipe_write", Header = "il2x_pipe.h")]
 		internal static extern bool Write(void* pipe, byte* buffer, int count);
 
-		[NativeExtern(NativeTarget.C, "il2x_pipe_flush", Header = "il2x_pipe.h")]
-		internal static extern bool Flush(void* pipe);
-
 		[NativeExtern(NativeTarget.C, "il2x_pipe_close", Header = "il2x_pipe.h")]
 		internal static extern void Close(void* pipe);
 	}

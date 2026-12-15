@@ -335,12 +335,6 @@ il2x_bool il2x_pipe_write(il2x_pipe* pipe, const void* buffer, il2x_i32 count)
 	return 1;
 }
 
-il2x_bool il2x_pipe_flush(il2x_pipe* pipe)
-{
-	if (pipe == 0 || pipe->handle == 0) return 0;
-	return FlushFileBuffers(pipe->handle) != 0;
-}
-
 void il2x_pipe_close(il2x_pipe* pipe)
 {
 	if (pipe == 0) return;
@@ -702,13 +696,6 @@ il2x_bool il2x_pipe_write(il2x_pipe* pipe, const void* buffer, il2x_i32 count)
 	return 1;
 }
 
-il2x_bool il2x_pipe_flush(il2x_pipe* pipe)
-{
-	/* a stream socket has no flush of its own; what was written is already handed to the system */
-	(void)pipe;
-	return 1;
-}
-
 void il2x_pipe_close(il2x_pipe* pipe)
 {
 	if (pipe == 0) return;
@@ -776,12 +763,6 @@ il2x_i32 il2x_pipe_read(il2x_pipe* pipe, void* buffer, il2x_i32 count)
 il2x_bool il2x_pipe_write(il2x_pipe* pipe, const void* buffer, il2x_i32 count)
 {
 	(void)pipe; (void)buffer; (void)count;
-	return 0;
-}
-
-il2x_bool il2x_pipe_flush(il2x_pipe* pipe)
-{
-	(void)pipe;
 	return 0;
 }
 

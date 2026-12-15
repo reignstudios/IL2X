@@ -17,7 +17,68 @@ internal static class Program
 		RoundTrip();
 		ServerWritesFirst();
 		Reconnect();
+		FlushAfterDisconnect();
 		Console.WriteLine("done");
+	}
+
+	/// <summary>
+	/// Flush does not wait for the other end and does not ask it anything: after the server has read what
+	/// the client wrote and has disconnected, the client's Flush still returns.
+	/// </summary>
+	private static void FlushAfterDisconnect()
+	{
+		Console.WriteLine("-- flush after the server disconnected");
+		string pipe = PipeName + "_flush";
+		Exception? serverError = null;
+		string? received = null;
+		var ready = new ManualResetEventSlim(false);
+		var disconnected = new ManualResetEventSlim(false);
+
+		var serverThread = new Thread(() =>
+		{
+			try
+			{
+				using (var server = new NamedPipeServerStream(pipe, PipeDirection.InOut, 1))
+				{
+					ready.Set();
+					server.WaitForConnection();
+					byte[] buffer = new byte[16];
+					int read = server.Read(buffer, 0, buffer.Length);
+					received = Encoding.UTF8.GetString(buffer, 0, read);
+					server.Disconnect();
+					disconnected.Set();
+				}
+			}
+			catch (Exception error)
+			{
+				serverError = error;
+				ready.Set();
+				disconnected.Set();
+			}
+		});
+		serverThread.Start();
+		ready.Wait();
+
+		using (var client = new NamedPipeClientStream(".", pipe, PipeDirection.InOut))
+		{
+			client.Connect(5000);
+			byte[] message = Encoding.UTF8.GetBytes("last");
+			client.Write(message, 0, message.Length);
+			disconnected.Wait();
+			try
+			{
+				client.Flush();
+				Console.WriteLine("flush: no exception");
+			}
+			catch (Exception error)
+			{
+				Console.WriteLine("flush: " + error.GetType().Name);
+			}
+		}
+
+		serverThread.Join();
+		if (serverError != null) throw new Exception("server failed: " + serverError);
+		Console.WriteLine("server received: " + received);
 	}
 
 	/// <summary>Client writes a greeting; server reads it and answers; client reads the answer.</summary>

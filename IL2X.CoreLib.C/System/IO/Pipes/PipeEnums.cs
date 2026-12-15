@@ -32,7 +32,7 @@ namespace System.IO.Pipes
 	{
 		None = 0,
 
-		/// <summary>Deviation from .NET: accepted and ignored; writes are handed to the system at Flush.</summary>
+		/// <summary>Deviation from .NET: accepted and ignored; a write is handed to the system when it is made.</summary>
 		WriteThrough = 1,
 
 		/// <summary>

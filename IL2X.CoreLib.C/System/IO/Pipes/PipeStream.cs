@@ -125,14 +125,13 @@ namespace System.IO.Pipes
 			if (!IsConnected) throw new InvalidOperationException("Pipe is not connected.");
 		}
 
+		/// <summary>
+		/// Does nothing, as in .NET: a pipe stream has no buffer of its own, and a write is handed to the system
+		/// when it is made. It does not wait until the other end has read, which is WaitForPipeDrain in .NET.
+		/// </summary>
 		public override void Flush()
 		{
 			ThrowIfDisposed();
-			if ((_direction & PipeDirection.Out) == 0) return;
-			if (_handle != null && IsConnected && !PipeNative.Flush(_handle))
-			{
-				throw new IOException("The pipe could not be flushed.");
-			}
 		}
 
 		public override int Read(byte[] buffer, int offset, int count)

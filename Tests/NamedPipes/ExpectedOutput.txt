@@ -12,4 +12,7 @@ server received: pong
 first: one
 disconnected connected=False
 second: two
+-- flush after the server disconnected
+flush: no exception
+server received: last
 done

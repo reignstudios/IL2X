@@ -75,9 +75,6 @@ il2x_i32 il2x_pipe_read(il2x_pipe* pipe, void* buffer, il2x_i32 count);
 /* Writes count bytes. Returns 0 when not everything could be written. */
 il2x_bool il2x_pipe_write(il2x_pipe* pipe, const void* buffer, il2x_i32 count);
 
-/* Hands written data to the operating system. Returns 0 on failure. */
-il2x_bool il2x_pipe_flush(il2x_pipe* pipe);
-
 /* Closes the pipe and releases it. Safe to call with 0. */
 void il2x_pipe_close(il2x_pipe* pipe);
 
