@@ -1015,6 +1015,12 @@ public sealed partial class CEmitter : IEmitter
 			}
 		}
 
+		// module initializers run before any other code of their assembly
+		foreach (var module in program.ModuleInitializers)
+		{
+			code.Append("\tif (!IL2X_STATIC_INIT_DONE(").Append(names.StaticInitFlag(module)).Append(")) ").Append(names.StaticInitFunction(module)).Append("();\n");
+		}
+
 		// nothing calls into the type of Main first, so its static constructor is triggered here
 		var entryType = entryPoint.DeclaringType;
 		if (entryType.StaticConstructor is { IsReachable: true } && !entryType.IsBeforeFieldInit)

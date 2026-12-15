@@ -64,9 +64,14 @@ internal sealed class CNames
 	/// <summary>System.Object and System.Array are the runtime structs il2x_object and il2x_array.</summary>
 	public static bool IsBuiltInClass(ResolvedType type) => type == type.Context.Object || type == type.Context.Array;
 
+	/// <summary>
+	/// A class nothing is an object of: a static class, or the &lt;Module&gt; type of an assembly, which holds
+	/// its module initializer and has no base class.
+	/// </summary>
 	public static bool IsStaticClass(ResolvedType type)
 	{
-		return type.Kind == ResolvedTypeKind.Class && type.Definition is { IsAbstract: true, IsSealed: true };
+		return type.Kind == ResolvedTypeKind.Class
+			&& type.Definition is { IsAbstract: true, IsSealed: true } or { BaseType: null, DeclaringType: null, Name: "<Module>" };
 	}
 
 	/// <summary>Identifier of the type itself: the struct name and the base of everything declared for the type.</summary>

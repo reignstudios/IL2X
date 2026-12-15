@@ -74,6 +74,12 @@ public sealed class CompiledProgram
 	/// </summary>
 	public IReadOnlyList<ResolvedType> ReflectedTypes { get; init; } = [];
 
+	/// <summary>
+	/// The &lt;Module&gt; types whose static constructor is a module initializer of the program, in the order
+	/// they run in before Main (see <see cref="ProgramAnalyzer.ModuleInitializers"/>).
+	/// </summary>
+	public IReadOnlyList<ResolvedType> ModuleInitializers { get; init; } = [];
+
 	public OptimizationDescription Optimization { get; }
 
 	/// <summary>Reachable methods declared by a type.</summary>

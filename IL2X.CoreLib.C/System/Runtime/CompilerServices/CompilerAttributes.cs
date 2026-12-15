@@ -65,6 +65,16 @@ namespace System.Runtime.CompilerServices
 	{
 	}
 
+	/// <summary>
+	/// Marks a static method the C# compiler calls from the initializer of the module (the static constructor of
+	/// its &lt;Module&gt; type), which runs before any other code of the assembly. IL2X runs the initializers of
+	/// the assemblies with code in the program before Main, an assembly after the ones it refers to.
+	/// </summary>
+	[AttributeUsage(AttributeTargets.Method, Inherited = false)]
+	public sealed class ModuleInitializerAttribute : Attribute
+	{
+	}
+
 	// ---- calling conventions of native code, as types: named with typeof in [UnmanagedCallConv] and ----
 	// ---- [UnmanagedCallersOnly] and in the signatures of function pointers. Nothing creates them.    ----
 

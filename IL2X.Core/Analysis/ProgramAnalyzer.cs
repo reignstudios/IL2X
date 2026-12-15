@@ -39,6 +39,8 @@ public sealed class ProgramAnalyzer
 	// the program lists the types of assemblies (Assembly.GetTypes): every type of those is described
 	private readonly Dictionary<Mono.Cecil.AssemblyDefinition, List<ResolvedType>> listedTypes = [];
 	private readonly List<ResolvedType> allListedTypes = [];
+	private readonly HashSet<Mono.Cecil.ModuleDefinition> startedModules = [];
+	private readonly Dictionary<Mono.Cecil.AssemblyDefinition, ResolvedType> moduleInitializers = [];
 	private bool runsTypeInitializers;
 
 	// what the program was published with as reflectable, and whether it creates objects of types it only knows at run time
@@ -120,6 +122,13 @@ public sealed class ProgramAnalyzer
 	/// </summary>
 	public IReadOnlyList<ResolvedMethod> KeptGenericMembers { get; init; } = [];
 
+	/// <summary>
+	/// The &lt;Module&gt; types with a static constructor (the module initializer, which C# makes of the methods
+	/// marked [ModuleInitializer]) of the assemblies with code in the program, in the order they run in before
+	/// Main: an assembly after the ones it refers to.
+	/// </summary>
+	public IReadOnlyList<ResolvedType> ModuleInitializers { get; private set; } = [];
+
 	public void Run(IEnumerable<ResolvedMethod> roots)
 	{
 		ResetFlags();
@@ -154,6 +163,48 @@ public sealed class ProgramAnalyzer
 		ListedTypes = listedTypes.ToDictionary(pair => pair.Key, pair => (IReadOnlyList<ResolvedType>)pair.Value);
 		ReflectedTypes = [.. reflectedTypes.OrderBy(type => type.FullName, StringComparer.Ordinal)];
 		GenericMembers = [.. ReflectedTypes.SelectMany(type => type.GenericMemberMethods)];
+		ModuleInitializers = OrderModuleInitializers();
+	}
+
+	/// <summary>
+	/// Code of a module runs or a static field of it is used: its initializer is part of the program. .NET
+	/// runs the initializer at that moment or earlier; here it runs before Main, as in .NET Native AOT.
+	/// </summary>
+	private void MarkModule(Mono.Cecil.ModuleDefinition? module)
+	{
+		if (module == null || !startedModules.Add(module)) return;
+		var definition = module.GetType("<Module>");
+		if (definition == null || !definition.Methods.Any(method => method.IsConstructor && method.IsStatic)) return;
+
+		var type = types.ResolveType(definition, GenericContext.Empty);
+		moduleInitializers.Add(module.Assembly, type);
+		MarkMethod(type.StaticConstructor!);
+	}
+
+	private List<ResolvedType> OrderModuleInitializers()
+	{
+		var ordered = new List<ResolvedType>();
+		if (moduleInitializers.Count == 0) return ordered;
+
+		var loaded = types.Loader.Assemblies.ToDictionary(assembly => assembly.Name.Name, StringComparer.Ordinal);
+		var visited = new HashSet<Mono.Cecil.AssemblyDefinition>();
+		void Visit(Mono.Cecil.AssemblyDefinition assembly)
+		{
+			if (!visited.Add(assembly)) return;
+			foreach (var module in assembly.Modules)
+			{
+				foreach (var reference in module.AssemblyReferences)
+				{
+					if (loaded.TryGetValue(reference.Name, out var referenced)) Visit(referenced);
+				}
+			}
+			if (moduleInitializers.TryGetValue(assembly, out var type)) ordered.Add(type);
+		}
+
+		// every assembly refers to the core library, under whatever name
+		Visit(types.Loader.CoreLib);
+		foreach (var assembly in moduleInitializers.Keys.OrderBy(assembly => assembly.Name.Name, StringComparer.Ordinal)) Visit(assembly);
+		return ordered;
 	}
 
 	private void ResetFlags()
@@ -415,6 +466,7 @@ public sealed class ProgramAnalyzer
 		if (!reachableMethods.Add(method)) return;
 		method.IsReachable = true;
 		MarkSignature(method);
+		MarkModule(method.Definition.Module);
 		queue.Enqueue(method);
 
 		// the runtime allocates strings on behalf of this method
@@ -947,6 +999,7 @@ public sealed class ProgramAnalyzer
 	private void MarkStaticField(ResolvedField field)
 	{
 		field.IsUsed = true;
+		MarkModule(field.Definition.Module);
 		MarkType(field.DeclaringType);
 		MarkType(field.FieldType);
 	}

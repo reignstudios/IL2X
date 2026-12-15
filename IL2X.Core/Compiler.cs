@@ -291,6 +291,8 @@ public sealed class Compiler
 		var optimizer = new ILOptimizer(description.Optimization);
 		optimizer.Optimize(analyzer.ReachableMethods, new OptimizationContext(types, description.Optimization, analyzer.ConstructedTypes));
 
+		// an assembly whose methods were all copied into their callers still has code in the program
+		roots.AddRange(analyzer.ModuleInitializers.Select(type => type.StaticConstructor!));
 		analyzer = new ProgramAnalyzer(types, method => method.Body) { KeptGenericMembers = analyzer.GenericMembers };
 		analyzer.Run(roots);
 
@@ -298,7 +300,8 @@ public sealed class Compiler
 			analyzer.GenericVirtualCalls, description.Optimization)
 		{
 			ListedTypes = analyzer.ListedTypes,
-			ReflectedTypes = analyzer.ReflectedTypes
+			ReflectedTypes = analyzer.ReflectedTypes,
+			ModuleInitializers = analyzer.ModuleInitializers
 		};
 	}
 

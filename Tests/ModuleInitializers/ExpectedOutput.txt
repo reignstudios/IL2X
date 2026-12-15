@@ -1,0 +1,10 @@
+journal library: initializer runs
+program: first initializer, after the static constructor of its class: True
+program: second initializer, counter 2
+main: counter 2
+journal library before the program: True
+initializers of the program in their order: True
+library of one small method: 8, initialized: True
+field a library sets in its initializer: 42
+program: second initializer, counter 2
+entries of the second initializer: True

@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Libraries with module initializers: one the program calls, one it only reads a field of, one whose only
+    method is small enough to be copied into Main, and one that is referenced without being used.
+  -->
+  <ItemGroup>
+    <Compile Remove="Journal\**;Fields\**;Small\**;Idle\**" />
+    <ProjectReference Include="Journal\ModuleInitializers.Journal.csproj" />
+    <ProjectReference Include="Fields\ModuleInitializers.Fields.csproj" />
+    <ProjectReference Include="Small\ModuleInitializers.Small.csproj" />
+    <ProjectReference Include="Idle\ModuleInitializers.Idle.csproj" />
+  </ItemGroup>
+
+</Project>
