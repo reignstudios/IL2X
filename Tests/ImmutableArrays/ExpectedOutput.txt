@@ -1,0 +1,42 @@
+-- creating
+default: True True
+empty: False True True 0
+create: [] [1] [1,2] [1,2,3] [1,2,3,4] [1,2,3,4,5]
+a copy: [7,8,9], part: [8,9], of a span: [70,8]
+null array: []
+range: [1,2,3,4] [a,b] []
+empty is shared: True True
+wrapped: [70,8,9], same array: True
+-- reading
+length 4, [2] three, ref two
+index of: 1 3 -1 1, last: 3
+contains: True False
+span: 4 two, part: three, memory: 4
+copy: null,one,two,three,two
+tags: [#3,#1,#2] True False 2
+search: 2 -3
+equal: True True False False
+NullReferenceException
+-- changing
+add: [1,2,3,4], range: [1,2,3,4,5] [1,2,3,6] [1,2,3,7,8]
+insert: [0,1,2,3] [1,2,3,4], set: [1,20,3]
+remove: [1,3] [1,2,3] [2,3] [1] [2]
+slice: [2,3], sorted: [1,2,3] [3,2,1]
+clear: [], unchanged: [1,2,3]
+nothing to do gives the same array: True True True
+ArgumentOutOfRangeException
+-- builders
+capacity 3, count 0
+moved: [#1,#2,#3], builder: 0 0
+count 24, [0] -1, last 103, contains 19: True, index of 100: 20, removed: True False
+reversed: 103 ... 0
+sorted: 0,1,2,3,4 ... sum 591
+immutable: 23, builder: 24, via the extension: 24
+shortened: 0,1,2, drained: [0,1,2], left: 0
+InvalidOperationException
+from an array: x,y,z, empty: True
+-- interfaces
+read-only list: 3 5, list: 3 6 True 1 False
+linq: 15 4,6 12
+NotSupportedException
+InvalidOperationException
