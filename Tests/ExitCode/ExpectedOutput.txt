@@ -1,0 +1,3 @@
+exit code: 0
+exit code: 3
+exit code: 7, shutting down: False

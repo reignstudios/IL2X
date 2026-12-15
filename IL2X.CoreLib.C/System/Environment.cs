@@ -11,6 +11,22 @@ namespace System
 		/// </summary>
 		public static int CurrentManagedThreadId => Thread.CurrentThread.ManagedThreadId;
 
+		// Read by the generated entry point when Main returns nothing, in a program that sets it.
+		private static int s_exitCode;
+
+		/// <summary>
+		/// What the program returns to the operating system when Main returns nothing; 0 unless the program
+		/// set it. A Main that returns a number returns that number, whatever this is.
+		/// </summary>
+		public static int ExitCode
+		{
+			get => s_exitCode;
+			set => s_exitCode = value;
+		}
+
+		/// <summary>Always false: a program ends without a phase in which it is being shut down.</summary>
+		public static bool HasShutdownStarted => false;
+
 		/// <summary>The number of processors the program can use; 1 on platforms that cannot tell.</summary>
 		public static int ProcessorCount => RuntimeNative.EnvironmentProcessorCount();
 

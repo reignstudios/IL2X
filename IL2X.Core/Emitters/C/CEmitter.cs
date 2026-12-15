@@ -1091,7 +1091,14 @@ public sealed partial class CEmitter : IEmitter
 			code.Append('\t').Append(returnsValue ? "result = " : "").Append(names.Method(entryPoint)).Append('(').Append(arguments).Append(");\n");
 		}
 		code.Append("\til2x_runtime_shutdown();\n");
-		code.Append(returnsValue ? "\treturn (int)result;\n" : "\treturn 0;\n");
+
+		// A Main that returns nothing ends the program with Environment.ExitCode, in a program that uses it
+		string exitCode = "0";
+		if (!returnsValue && state.Types.GetCoreType("System", "Environment").FindField("s_exitCode") is { IsUsed: true } exitCodeField)
+		{
+			exitCode = "(int)" + names.StaticField(exitCodeField);
+		}
+		code.Append(returnsValue ? "\treturn (int)result;\n" : "\treturn " + exitCode + ";\n");
 		code.Append("}\n");
 
 		names.Uses = null;
