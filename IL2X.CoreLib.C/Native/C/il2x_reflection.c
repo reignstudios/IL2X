@@ -3,6 +3,9 @@
  */
 #include "il2x_reflection.h"
 #include "il2x_gc.h"
+#if defined(IL2X_DYNAMIC_CASTS)
+#include "il2x_dynamic_cast.h"
+#endif
 
 /* ---- the System.Type objects ---- */
 
@@ -236,6 +239,16 @@ il2x_bool il2x_type_is_assignable(const il2x_type* target, const il2x_type* type
 {
 	return il2x_type_is_a(type, target);
 }
+
+#if defined(IL2X_DYNAMIC_CASTS)
+il2x_bool il2x_type_is_instance(const il2x_type* target, il2x_object* object)
+{
+	if (il2x_type_is_a(object->type, target)) return 1;
+	if ((target->flags & IL2X_TYPE_INTERFACE) != 0 && (object->type->flags & IL2X_TYPE_DYNAMIC) != 0)
+		return il2x_dynamic_cast_is_implemented(object, target, 0);
+	return 0;
+}
+#endif
 
 /* ---- enums ---- */
 

@@ -29,6 +29,9 @@ public sealed class DevirtualizationPass : IOptimizationPass
 		var receiverType = method.DeclaringType;
 		ResolvedMethod? target = null;
 
+		// the object decides when the call runs what implements the interface for it (IDynamicInterfaceCastable)
+		if (receiverType.IsInterface && context.DynamicInterfaces.Contains(receiverType)) return null;
+
 		foreach (var type in context.ConstructedTypes)
 		{
 			ResolvedMethod? implementation;

@@ -329,6 +329,16 @@ public sealed class ResolvedType
 		}
 	}
 
+	private bool? isDynamicImplementation;
+
+	/// <summary>
+	/// An interface marked [DynamicInterfaceCastableImplementation]: the bodies it gives the methods of the
+	/// interfaces it extends are what runs for an object that names it as its implementation of one of them
+	/// (System.Runtime.InteropServices.IDynamicInterfaceCastable).
+	/// </summary>
+	public bool IsDynamicImplementation => isDynamicImplementation ??= IsInterface && Definition is { HasCustomAttributes: true } definition
+		&& definition.CustomAttributes.Any(attribute => attribute.AttributeType.FullName == "System.Runtime.InteropServices.DynamicInterfaceCastableImplementationAttribute");
+
 	private bool? hasFinalizer;
 
 	/// <summary>A class with a finalizer (~T), its own or the one of a base class: its objects have it run when they are found dead.</summary>
@@ -651,9 +661,13 @@ public sealed class ResolvedType
 					if (overridden.Name != interfaceMethod.Name) continue;
 					if (!type.IsOverrideOf(overridden, interfaceMethod)) continue;
 					var implementation = type.GetMethod(definition, methodArguments);
+					if (IsInterface) return implementation.HasILBody ? implementation : null;
 					return implementation.IsStatic ? implementation : FindMostDerivedOverride(implementation);
 				}
 			}
+
+			// an interface implements methods of the interfaces it extends only by naming them
+			if (IsInterface) break;
 
 			// implicit implementations: a public method with the same name and signature (virtual unless static)
 			foreach (var definition in type.Definition.Methods)

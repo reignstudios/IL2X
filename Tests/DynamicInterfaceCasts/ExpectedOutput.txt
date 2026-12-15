@@ -1,0 +1,73 @@
+-- casts
+    [first asked for ITest, throw=False: True]
+is ITest: True
+    [first asked for IDerived, throw=False: False]
+is IDerived: False
+    [first asked for ITest, throw=False: True]
+as ITest: True
+    [first asked for IDerived, throw=False: False]
+as IDerived: False
+is IState: True
+is IPlain: True, plain first
+    [first asked for IGeneric`1, throw=False: False]
+is IGeneric<int>: False
+is IDynamicInterfaceCastable: True
+    [first asked for ITest, throw=False: True]
+IsInstanceOfType ITest: True
+    [first asked for IDerived, throw=False: False]
+IsInstanceOfType IDerived: False
+IsInstanceOfType IState: True, False
+IsAssignableFrom ITest: False
+    [first asked for ITest, throw=True: True]
+cast to ITest: same object True
+    [first asked for IDerived, throw=True: False]
+cast to IDerived: InvalidCastException
+    [thrower asked for ITest, throw=False: False]
+is ITest: False
+    [thrower asked for ITest, throw=True: False]
+cast: NotSupportedException: thrower is no ITest
+null is ITest: False, cast of null: True
+    [first asked for IMarker, throw=False: True]
+    [first asked for IMarker, throw=True: True]
+is IMarker: True, cast: True
+-- calls
+GetNumber: 21
+Describe: <abcabcabc
+Value: 42
+Value after set: 100, GetNumber: 50
+Fallback: ITest default 50
+nothing of abc
+delegates: 50, dabcabc
+in an array: 57
+constrained: T:abc 50
+-- interfaces that extend each other
+Both: 1003+4=1007
+GetNumber through IDerived: 1003
+Describe through IDerived: p/derived/9
+Fallback through IDerived: derived fallback
+Value: -1, Number: -12
+GetNumber through ITest: 988
+other GetNumber: 3, is IDerived: False
+-- generic interfaces
+42, Int32 of g
+text, String of g
+is IGeneric<long>: False, is ITest: False
+-- methods of the implementation interface
+own 10 helper 8
+GetNumber through ITestImpl: 8
+-- ordinary and asked objects together
+ITest 7 xordinary1
+ITest 1 xm1
+other a string
+IDerived 1002+1=1003
+IPlain plain m3
+-- errors
+no implementation: InvalidCastException
+a class: InvalidOperationException
+not marked: InvalidOperationException
+another interface: InvalidOperationException
+Has: 1
+a method with a body: no exception
+a method without a body: EntryPointNotFoundException
+-- many objects
+total: 3057890, kept: 20

@@ -969,7 +969,7 @@ namespace System
 			return !ReferenceEquals(this, c) && !c.IsInterface && ReflectionNative.TypeIsAssignable(c._handle, _handle);
 		}
 
-		public bool IsInstanceOfType(object? o) => o != null && ReflectionNative.TypeIsAssignable(_handle, RuntimeNative.ObjectType(o));
+		public bool IsInstanceOfType(object? o) => o != null && ReflectionNative.TypeIsInstance(_handle, o);
 
 		public override string ToString() => FullName;
 		public override bool Equals(object? o) => ReferenceEquals(this, o);

@@ -285,6 +285,39 @@ Deviations from .NET:
 
 Memory the marshallers hand over or take over (a string or an array as the result, `ref` and `out` arguments) is allocated and released as in .NET, see [Memory that crosses to native code](#memory-that-crosses-to-native-code).
 
+### Objects that are asked which interfaces they implement
+
+`IDynamicInterfaceCastable` works: an object of a class with that interface is asked, while the program runs, whether it can be used through an interface its class does not implement, and names the interface that has the code. .NET's generated COM code uses it for the object that stands for a COM object.
+
+```csharp
+class Remote : IDynamicInterfaceCastable
+{
+    public bool IsInterfaceImplemented(RuntimeTypeHandle interfaceType, bool throwIfNotImplemented)
+        => interfaceType.Equals(typeof(IGreeter).TypeHandle);
+
+    public RuntimeTypeHandle GetInterfaceImplementation(RuntimeTypeHandle interfaceType)
+        => typeof(IGreeterCode).TypeHandle;
+}
+
+[DynamicInterfaceCastableImplementation]
+interface IGreeterCode : IGreeter
+{
+    string IGreeter.Greet(string name) => "hello " + name;   // 'this' is the Remote object
+}
+
+IGreeter greeter = (IGreeter)(object)new Remote();
+```
+
+- **Casts and type tests** (`is`, `as`, a cast, a `switch` on the type, `Type.IsInstanceOfType`) ask the object when its class does not implement the interface, with `throwIfNotImplemented` as in .NET. Interfaces the class implements itself are used without asking. `Type.IsAssignableFrom` and `Type.GetInterfaces` look at the class only, as in .NET.
+- **A call through the interface**, directly or through a delegate made of the method, asks `GetInterfaceImplementation` and runs the method of the interface it names: one that interface implements for the interface that is called, or a default method of the interface that is called. The errors are those of .NET: `InvalidCastException` for no answer (`default`), `InvalidOperationException` for an answer that is a class, an interface without `[DynamicInterfaceCastableImplementation]` or an interface that does not extend the one that is called, and `EntryPointNotFoundException` for a method the named interface has no body for.
+- **What it costs.** A program without a class that implements `IDynamicInterfaceCastable` has nothing of it: no code, no data and no extra step in a cast. In a program with one, a cast that fails for an ordinary object costs one more test of a flag, and calls through an interface that a `[DynamicInterfaceCastableImplementation]` interface extends are always made through the table of the object (the optimizer does not turn them into direct calls).
+
+Deviations from .NET:
+
+- **The object is asked at every call.** .NET remembers per class which interface has the code for a method, so `GetInterfaceImplementation` usually runs once per class and method; in IL2X it runs for every call through the interface. Answers that depend on the object, not only on its class, therefore work in IL2X and are not reliable in .NET.
+- **A cast to an interface that nothing in the program has code for fails**, also when the object says yes: an interface that no `[DynamicInterfaceCastableImplementation]` interface of the program extends. .NET lets the cast pass and throws at the first call.
+- **Generic methods of the interface** (`T Get<T>()`) cannot be called on such an object; the call throws `InvalidCastException`. Generic interfaces (`IGreeter<T>`) work.
+
 ### Threads that native code starts
 
 A thread that native code started and that called the program has what every thread of the program has: thread static fields, `ThreadLocal<T>` values, a `Thread` object, and with PortableGC a small record in the collector. Nothing tells the runtime when such a thread ends, so all of that stays until the program ends. Native code that started a thread and called the program on it can say that the thread is about to end, with a function of the IL2X runtime:

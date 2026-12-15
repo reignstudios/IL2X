@@ -77,6 +77,17 @@ const il2x_type* il2x_type_interface(const il2x_type* type, il2x_i32 index);
 /* A variable of type 'target' can hold an instance of 'type' (same type, base class or implemented interface). */
 il2x_bool il2x_type_is_assignable(const il2x_type* target, const il2x_type* type);
 
+/*
+ * 'object' (not null) can be used as a 'target'. More than il2x_type_is_assignable with the type of the
+ * object only in a program with objects that say so themselves when asked (il2x_dynamic_cast.h); every
+ * other program has no function for it.
+ */
+#if defined(IL2X_DYNAMIC_CASTS)
+il2x_bool il2x_type_is_instance(const il2x_type* target, il2x_object* object);
+#else
+#define il2x_type_is_instance(target, object) il2x_type_is_assignable((target), ((il2x_object*)(object))->type)
+#endif
+
 /* ---- enums ---- */
 
 il2x_i32 il2x_type_enum_count(const il2x_type* type);

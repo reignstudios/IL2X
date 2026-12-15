@@ -47,6 +47,8 @@ typedef struct il2x_interface_map
 #define IL2X_TYPE_GENERIC_DEFINITION 0x800 /* a generic type without type arguments (typeof(List<>)), see il2x_generic.h; elementSize is the number of its type parameters */
 #define IL2X_TYPE_CREATED       0x1000 /* the program has objects of the type; only set in programs that ask (RuntimeHelpers.GetUninitializedObject) */
 #define IL2X_TYPE_FINALIZABLE   0x2000 /* a class with a finalizer: its objects are created with their finalizer still to run */
+#define IL2X_TYPE_DYNAMIC       0x4000 /* a class whose objects say which interfaces they can be used through, or an interface they can be used through that way (il2x_dynamic_cast.h) */
+#define IL2X_TYPE_DYNAMIC_IMPLEMENTATION 0x8000 /* an interface with the code that runs for such an object: methods for the interfaces it extends, and for itself as vtable */
 
 /*
  * Bits 16 to 23 of the flags of a type are the index of the assembly that defined it (il2x_assembly.h).
@@ -416,6 +418,15 @@ il2x_object* il2x_unbox(il2x_object* object, const il2x_type* type);
 
 /* Method table object provides for the interface; object must implement it. */
 const il2x_fnptr* il2x_interface_methods(il2x_object* object, const il2x_type* interfaceType);
+
+/*
+ * In a program with objects that say when a call runs what implements an interface for them
+ * (il2x_dynamic_cast.h): one method of that table, for a call through an interface such an object can be
+ * used through. Throws EntryPointNotFoundException when what the object names has no body for the method.
+ */
+#if defined(IL2X_DYNAMIC_CASTS)
+il2x_fnptr il2x_dynamic_cast_method(il2x_object* object, const il2x_type* interfaceType, il2x_u32 slot);
+#endif
 
 /*
  * ---- memory on the stack (localloc, 'stackalloc') ----

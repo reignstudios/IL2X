@@ -37,6 +37,13 @@ internal static class CRuntimeFiles
 	/// </summary>
 	public const string FinalizersDefine = "IL2X_FINALIZERS";
 
+	/// <summary>
+	/// Defined for a program that creates objects of a class that implements IDynamicInterfaceCastable: a cast
+	/// to an interface and a call through one then ask the object when its class does not implement the
+	/// interface (il2x_dynamic_cast.h). Every other program is built without that.
+	/// </summary>
+	public const string DynamicCastsDefine = "IL2X_DYNAMIC_CASTS";
+
 	/// <summary>Native name of the function that hands the runtime the thread that runs finalizers, which the runtime starts.</summary>
 	public const string FinalizerThreadNativeName = "il2x_finalizers_on_thread";
 

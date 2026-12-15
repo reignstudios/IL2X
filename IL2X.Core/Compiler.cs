@@ -289,7 +289,7 @@ public sealed class Compiler
 		}
 
 		var optimizer = new ILOptimizer(description.Optimization);
-		optimizer.Optimize(analyzer.ReachableMethods, new OptimizationContext(types, description.Optimization, analyzer.ConstructedTypes));
+		optimizer.Optimize(analyzer.ReachableMethods, new OptimizationContext(types, description.Optimization, analyzer.ConstructedTypes) { DynamicInterfaces = analyzer.DynamicInterfaces });
 
 		// an assembly whose methods were all copied into their callers still has code in the program
 		roots.AddRange(analyzer.ModuleInitializers.Select(type => type.StaticConstructor!));
@@ -303,7 +303,9 @@ public sealed class Compiler
 			ReflectedTypes = analyzer.ReflectedTypes,
 			ModuleInitializers = analyzer.ModuleInitializers,
 			FinalizerStarter = analyzer.FinalizerStarter,
-			NativeThreadStarter = analyzer.NativeThreadStarter
+			NativeThreadStarter = analyzer.NativeThreadStarter,
+			DynamicCastStarter = analyzer.DynamicCastStarter,
+			DynamicInterfaces = analyzer.DynamicInterfaces
 		};
 	}
 

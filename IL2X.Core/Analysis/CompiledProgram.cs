@@ -93,6 +93,19 @@ public sealed class CompiledProgram
 	/// </summary>
 	public ResolvedType? NativeThreadStarter { get; init; }
 
+	/// <summary>
+	/// The type whose static constructor tells the runtime how to ask an object which interfaces it can be
+	/// used through, in a program that creates objects of a class that implements IDynamicInterfaceCastable;
+	/// null in every other program (see <see cref="ProgramAnalyzer.DynamicCastStarter"/>).
+	/// </summary>
+	public ResolvedType? DynamicCastStarter { get; init; }
+
+	/// <summary>
+	/// The interfaces such an object can be used through without its class implementing them: the ones marked
+	/// [DynamicInterfaceCastableImplementation] and what they extend (see <see cref="ProgramAnalyzer.DynamicInterfaces"/>).
+	/// </summary>
+	public IReadOnlySet<ResolvedType> DynamicInterfaces { get; init; } = new HashSet<ResolvedType>();
+
 	public OptimizationDescription Optimization { get; }
 
 	/// <summary>Reachable methods declared by a type.</summary>

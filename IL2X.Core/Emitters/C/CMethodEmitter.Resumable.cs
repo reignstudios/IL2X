@@ -560,9 +560,7 @@ internal sealed partial class CMethodEmitter
 				"IL2X_VTABLE(" + (call.NullCheck ? "IL2X_NULL_CHECK(" + receiverText + ")" : receiverText)
 				+ ")[" + Number(target.VTableSlot) + "]",
 			IRCallKind.GenericVirtual => names.GenericVirtualDispatcher(target),
-			_ =>
-				"il2x_interface_methods(" + Strip(As(receiver, types.Object)) + ", &"
-				+ names.TypeInfo(target.DeclaringType) + ")[" + Number(target.VTableSlot) + "]"
+			_ => InterfaceMethod(Strip(As(receiver, types.Object)), target)
 		};
 	}
 

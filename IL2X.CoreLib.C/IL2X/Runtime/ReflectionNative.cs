@@ -133,6 +133,9 @@ namespace IL2X.Runtime
 		[NativeExtern(NativeTarget.C, "il2x_type_is_assignable", Header = "il2x_reflection.h")]
 		internal static extern bool TypeIsAssignable(void* target, void* type);
 
+		[NativeExtern(NativeTarget.C, "il2x_type_is_instance", Header = "il2x_reflection.h")]
+		internal static extern bool TypeIsInstance(void* target, object instance);
+
 		/// <summary>The number of named members of an enum; 0 when member names are stripped from the build.</summary>
 		[NativeExtern(NativeTarget.C, "il2x_type_enum_count", Header = "il2x_reflection.h")]
 		internal static extern int EnumCount(void* type);

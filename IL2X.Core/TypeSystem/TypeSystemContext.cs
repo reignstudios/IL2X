@@ -373,6 +373,20 @@ public sealed partial class TypeSystemContext
 	/// </summary>
 	public ResolvedType NativeThreadsType => GetCoreType("IL2X.Runtime", "NativeThreads");
 
+	private ResolvedType? dynamicCastable;
+
+	/// <summary>
+	/// System.Runtime.InteropServices.IDynamicInterfaceCastable: an object of a class that implements it is
+	/// asked when it is cast to an interface its class does not implement, or called through one.
+	/// </summary>
+	public ResolvedType DynamicCastable => dynamicCastable ??= GetCoreType("System.Runtime.InteropServices", "IDynamicInterfaceCastable");
+
+	/// <summary>
+	/// IL2X.Runtime.DynamicCasts: its static constructor runs before Main in a program that creates objects of
+	/// a class that implements <see cref="DynamicCastable"/> (see <see cref="Analysis.ProgramAnalyzer.DynamicCastStarter"/>).
+	/// </summary>
+	public ResolvedType DynamicCastsType => GetCoreType("IL2X.Runtime", "DynamicCasts");
+
 	private ResolvedMethod? uninitializedLookup;
 
 	/// <summary>

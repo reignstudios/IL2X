@@ -1567,8 +1567,7 @@ internal sealed partial class CMethodEmitter
 				string target = Expr(function.Target);
 				if (function.Method.DeclaringType.IsInterface)
 				{
-					return "il2x_interface_methods(" + Strip(As(function.Target, types.Object)) + ", &" + names.TypeInfo(function.Method.DeclaringType)
-						+ ")[" + Number(function.Method.VTableSlot) + "]";
+					return InterfaceMethod(Strip(As(function.Target, types.Object)), function.Method);
 				}
 				return "IL2X_VTABLE(IL2X_NULL_CHECK(" + target + "))[" + Number(function.Method.VTableSlot) + "]";
 			}
@@ -2106,9 +2105,8 @@ internal sealed partial class CMethodEmitter
 				{
 					// il2x_interface_methods throws NullReferenceException for a null receiver
 					string receiverObject = Strip(As(receiver, types.Object));
-					builder.Append("((").Append(state.FunctionPointerType(target, "il2x_object*")).Append(")il2x_interface_methods(")
-						.Append(receiverObject).Append(", &").Append(names.TypeInfo(target.DeclaringType)).Append(")[")
-						.Append(Number(target.VTableSlot)).Append("])(").Append(receiverObject);
+					builder.Append("((").Append(state.FunctionPointerType(target, "il2x_object*")).Append(')').Append(InterfaceMethod(receiverObject, target))
+						.Append(")(").Append(receiverObject);
 					break;
 				}
 			}
@@ -2209,6 +2207,23 @@ internal sealed partial class CMethodEmitter
 		var parameter = method.Definition.Parameters[parameterIndex];
 		return parameter.HasCustomAttributes
 			&& parameter.CustomAttributes.Any(attribute => attribute.AttributeType.FullName == "System.Diagnostics.CodeAnalysis.ConstantExpectedAttribute");
+	}
+
+	/// <summary>
+	/// The function that runs for an object when a method is called through an interface, as il2x_fnptr. The
+	/// runtime throws NullReferenceException for a null receiver.
+	/// </summary>
+	private string InterfaceMethod(string receiverObject, ResolvedMethod method)
+	{
+		string type = "&" + names.TypeInfo(method.DeclaringType);
+
+		// an object that names what implements the interface for it when the call runs (IDynamicInterfaceCastable)
+		// may name something without a body for the method
+		if (state.Program.DynamicInterfaces.Contains(method.DeclaringType))
+		{
+			return "il2x_dynamic_cast_method(" + receiverObject + ", " + type + ", " + Number(method.VTableSlot) + ")";
+		}
+		return "il2x_interface_methods(" + receiverObject + ", " + type + ")[" + Number(method.VTableSlot) + "]";
 	}
 
 	private string TypeCheck(IRExpression value, ResolvedType targetType, ResolvedType resultType, string function)

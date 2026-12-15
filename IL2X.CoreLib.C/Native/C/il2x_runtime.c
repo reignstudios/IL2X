@@ -9,6 +9,10 @@
 #include "il2x_resumable.h"
 #endif
 
+#if defined(IL2X_DYNAMIC_CASTS)
+#include "il2x_dynamic_cast.h"
+#endif
+
 #include <stdlib.h>
 #include <string.h>
 #include <math.h>
@@ -833,6 +837,9 @@ il2x_object* il2x_is_instance_of_interface(il2x_object* object, const il2x_type*
 	{
 		if (type->interfaces[i].interfaceType == interfaceType) return object;
 	}
+#if defined(IL2X_DYNAMIC_CASTS)
+	if ((type->flags & IL2X_TYPE_DYNAMIC) != 0 && il2x_dynamic_cast_is_implemented(object, interfaceType, 0)) return object;
+#endif
 	return 0;
 }
 
@@ -860,7 +867,20 @@ il2x_object* il2x_cast_class(il2x_object* object, const il2x_type* type)
 
 il2x_object* il2x_cast_interface(il2x_object* object, const il2x_type* interfaceType)
 {
+#if defined(IL2X_DYNAMIC_CASTS)
+	const il2x_type* type;
+	il2x_u32 i;
+	if (object == 0) return 0;
+	type = object->type;
+	for (i = 0; i != type->interfaceCount; ++i)
+	{
+		if (type->interfaces[i].interfaceType == interfaceType) return object;
+	}
+	/* the object is told that the cast throws when it says no, so that it can throw something of its own */
+	if ((type->flags & IL2X_TYPE_DYNAMIC) == 0 || !il2x_dynamic_cast_is_implemented(object, interfaceType, 1)) il2x_throw_invalid_cast();
+#else
 	if (object != 0 && il2x_is_instance_of_interface(object, interfaceType) == 0) il2x_throw_invalid_cast();
+#endif
 	return object;
 }
 
@@ -894,6 +914,9 @@ const il2x_fnptr* il2x_interface_methods(il2x_object* object, const il2x_type* i
 	{
 		if (type->interfaces[i].interfaceType == interfaceType) return type->interfaces[i].methods;
 	}
+#if defined(IL2X_DYNAMIC_CASTS)
+	if ((type->flags & IL2X_TYPE_DYNAMIC) != 0) return il2x_dynamic_cast_methods(object, interfaceType);
+#endif
 	il2x_throw_invalid_cast();
 	return 0;
 }

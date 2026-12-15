@@ -63,6 +63,9 @@ public sealed partial class CEmitter : IEmitter
 					&& method.IsStatic
 					&& method.DeclaringType.FullName == "System.Threading.Thread")
 					method.NeedsManagedEntryStub = true;
+				// what the runtime calls to ask an object which interfaces it can be used through
+				if (method.DeclaringType == context.Program.DynamicCastStarter && !method.IsStaticConstructor && state.UsesResumableAbi(method))
+					method.NeedsManagedEntryStub = true;
 				// what native code is given as a function pointer: a delegate's callback, an [UnmanagedCallersOnly] method
 				if (method.IsNativeEntry && state.UsesResumableAbi(method))
 					method.NeedsManagedEntryStub = true;
@@ -1038,6 +1041,12 @@ public sealed partial class CEmitter : IEmitter
 			code.Append("\tif (!IL2X_STATIC_INIT_DONE(").Append(names.StaticInitFlag(finalizerStarter)).Append(")) ").Append(names.StaticInitFunction(finalizerStarter)).Append("();\n");
 		}
 
+		// how an object is asked which interfaces it can be used through is set before the program can create one
+		if (program.DynamicCastStarter is { } dynamicCastStarter)
+		{
+			code.Append("\tif (!IL2X_STATIC_INIT_DONE(").Append(names.StaticInitFlag(dynamicCastStarter)).Append(")) ").Append(names.StaticInitFunction(dynamicCastStarter)).Append("();\n");
+		}
+
 		// what is done for a thread native code started when it ends is set before native code can call the program
 		if (program.NativeThreadStarter is { } nativeThreadStarter)
 		{
@@ -1454,6 +1463,7 @@ public sealed partial class CEmitter : IEmitter
 		{
 			request.Defines.Add(CRuntimeFiles.FinalizersDefine);
 		}
+		if (state.Program.DynamicCastStarter != null) request.Defines.Add(CRuntimeFiles.DynamicCastsDefine);
 
 		// Asm.js: any threaded build uses emulation (no -pthread). Primary gate is reachable Thread.Start;
 		// ThreadHeader from emit is the err-towards-on safety net (same as threads above).

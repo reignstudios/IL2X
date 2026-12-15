@@ -80,6 +80,12 @@ public sealed class ProgramAnalyzer
 	// the program creates objects of a class with a finalizer
 	private bool hasFinalizers;
 
+	// the program creates objects that say at run time which interfaces they can be used through
+	// (IDynamicInterfaceCastable): the interfaces that hold the code for them, and what those implement
+	private bool hasDynamicCasts;
+	private readonly List<ResolvedType> dynamicImplementations = [];
+	private readonly HashSet<ResolvedType> dynamicInterfaces = [];
+
 	/// <param name="getBody">Returns the body of a method, or null when it has none (extern, abstract, failed to lower).</param>
 	public ProgramAnalyzer(TypeSystemContext types, Func<ResolvedMethod, IRMethod?> getBody)
 	{
@@ -146,6 +152,20 @@ public sealed class ProgramAnalyzer
 	/// when native code says that the thread ends (il2x_thread_detach). Null in every other program.
 	/// </summary>
 	public ResolvedType? NativeThreadStarter { get; private set; }
+
+	/// <summary>
+	/// In a program that creates objects of a class that implements IDynamicInterfaceCastable: the type of the
+	/// core library whose static constructor, run before Main, tells the runtime how to ask such an object.
+	/// Null in every other program, whose casts and interface calls only look at the class of an object.
+	/// </summary>
+	public ResolvedType? DynamicCastStarter { get; private set; }
+
+	/// <summary>
+	/// In a program with <see cref="DynamicCastStarter"/>: the interfaces marked
+	/// [DynamicInterfaceCastableImplementation] that the program has a runtime description of, and every
+	/// interface they extend. A call through one of these can land in code no class of the program has.
+	/// </summary>
+	public IReadOnlySet<ResolvedType> DynamicInterfaces => dynamicInterfaces;
 
 	public void Run(IEnumerable<ResolvedMethod> roots)
 	{
@@ -299,7 +319,31 @@ public sealed class ProgramAnalyzer
 		if (describesGenerics) RequireGenericParts(type);
 		if (findsArrayTypes && type.IsArray) MarkConstructed(type);
 		if (boxesDescribedValues && type.IsValueType && !type.IsGenericDefinition) MarkConstructed(type);
+		if (hasDynamicCasts && type.IsDynamicImplementation) MarkDynamicImplementation(type);
 	}
+
+	/// <summary>
+	/// An interface an object can name as its implementation of the interfaces it extends: the bodies it has
+	/// for the methods the program calls through those are part of the program.
+	/// </summary>
+	private void MarkDynamicImplementation(ResolvedType type)
+	{
+		if (dynamicImplementations.Contains(type)) return;
+		dynamicImplementations.Add(type);
+		dynamicInterfaces.Add(type);
+		foreach (var implemented in type.Interfaces) dynamicInterfaces.Add(implemented);
+
+		foreach (var interfaceMethod in calledInterfaceMethods)
+		{
+			if (dynamicInterfaces.Contains(interfaceMethod.DeclaringType) && ImplementsDynamically(type, interfaceMethod.DeclaringType))
+			{
+				MarkInterfaceImplementation(type, interfaceMethod);
+			}
+		}
+	}
+
+	private static bool ImplementsDynamically(ResolvedType implementation, ResolvedType interfaceType) =>
+		implementation == interfaceType || implementation.Interfaces.Contains(interfaceType);
 
 	/// <summary>The runtime boxes elements of this array type that are values: of a Nullable&lt;T&gt; it boxes the T.</summary>
 	private void MarkBoxedElement(ResolvedType arrayType)
@@ -406,6 +450,18 @@ public sealed class ProgramAnalyzer
 		}
 		if (boxesArrayElements && type.IsArray) MarkBoxedElement(type);
 
+		// objects of the class are asked which interfaces they can be used through: the runtime calls them
+		if (!hasDynamicCasts && type.Kind == ResolvedTypeKind.Class && type.Interfaces.Contains(types.DynamicCastable))
+		{
+			hasDynamicCasts = true;
+			DynamicCastStarter = types.DynamicCastsType;
+			MarkMethod(DynamicCastStarter.StaticConstructor!);
+			foreach (var described in runtimeTypes.ToList())
+			{
+				if (described.IsDynamicImplementation) MarkDynamicImplementation(described);
+			}
+		}
+
 		// implementations of everything that is already called dynamically
 		foreach (var slot in type.VTable)
 		{
@@ -500,6 +556,10 @@ public sealed class ProgramAnalyzer
 		for (int i = 0; i < constructedTypes.Count; ++i)
 		{
 			if (constructedTypes[i].Implements(method.DeclaringType)) MarkInterfaceImplementation(constructedTypes[i], method);
+		}
+		for (int i = 0; i < dynamicImplementations.Count; ++i)
+		{
+			if (ImplementsDynamically(dynamicImplementations[i], method.DeclaringType)) MarkInterfaceImplementation(dynamicImplementations[i], method);
 		}
 	}
 
@@ -970,6 +1030,9 @@ public sealed class ProgramAnalyzer
 
 			// the same for what is done for threads of native code (StartNativeThreads)
 			if (type == types.NativeThreadsType) return;
+
+			// ... and for how objects are asked which interfaces they can be used through (MarkConstructed)
+			if (type == types.DynamicCastsType) return;
 			runner = types.TypeListing.GetInitializerRunner(type);
 		}
 		catch (CompilationException)

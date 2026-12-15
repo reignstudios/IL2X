@@ -19,6 +19,13 @@ public sealed class OptimizationContext
 
 	/// <summary>Types that are instantiated somewhere in the program; no other type can be the runtime type of an object.</summary>
 	public IReadOnlyList<ResolvedType> ConstructedTypes { get; }
+
+	/// <summary>
+	/// The interfaces an object can be used through without its class implementing them (see
+	/// <see cref="Analysis.ProgramAnalyzer.DynamicInterfaces"/>): what a call through one of them runs is not
+	/// known from the classes of the program. Empty in a program without such objects.
+	/// </summary>
+	public IReadOnlySet<ResolvedType> DynamicInterfaces { get; init; } = new HashSet<ResolvedType>();
 }
 
 /// <summary>A transformation of one method body. Passes are target independent: every emitter benefits from them.</summary>

@@ -546,6 +546,50 @@ internal sealed class CTypeEmitter
 				tables.Append("static const il2x_interface_map ").Append(interfaces).Append("[] =\n{\n").Append(string.Join(",\n", maps)).Append("\n};\n\n");
 			}
 		}
+		else if (state.Program.DynamicCastStarter != null && type.IsDynamicImplementation)
+		{
+			// An interface an object can name as its implementation of the interfaces it extends
+			// (IDynamicInterfaceCastable): the methods it has for each of those, and in the place of the
+			// virtual table of a class the ones for itself.
+			if (type.InterfaceMethods.Count != 0)
+			{
+				vtable = name + "__vtable";
+				tables.Append("static const il2x_fnptr ").Append(vtable).Append("[] =\n{\n");
+				foreach (var interfaceMethod in type.InterfaceMethods)
+				{
+					tables.Append('\t').Append(TableEntry(type.FindInterfaceImplementation(interfaceMethod), thunks)).Append(", /* ")
+						.Append(Comment(interfaceMethod.Name)).Append(" */\n");
+				}
+				tables.Append("};\n\n");
+			}
+
+			var maps = new List<string>();
+			foreach (var implemented in type.Interfaces)
+			{
+				if (!implemented.RequiresRuntimeType) continue;
+
+				string methods = "0";
+				if (implemented.InterfaceMethods.Count != 0)
+				{
+					methods = name + "__imap_" + maps.Count;
+					tables.Append("/* ").Append(Comment(implemented.FullName)).Append(" */\n");
+					tables.Append("static const il2x_fnptr ").Append(methods).Append("[] =\n{\n");
+					foreach (var interfaceMethod in implemented.InterfaceMethods)
+					{
+						tables.Append('\t').Append(TableEntry(type.FindInterfaceImplementation(interfaceMethod), thunks)).Append(", /* ")
+							.Append(Comment(interfaceMethod.Name)).Append(" */\n");
+					}
+					tables.Append("};\n\n");
+				}
+				maps.Add("\t{ &" + names.TypeInfo(implemented) + ", " + methods + " }");
+			}
+			if (maps.Count != 0)
+			{
+				interfaces = name + "__interfaces";
+				interfaceCount = maps.Count;
+				tables.Append("static const il2x_interface_map ").Append(interfaces).Append("[] =\n{\n").Append(string.Join(",\n", maps)).Append("\n};\n\n");
+			}
+		}
 		else if ((state.ListsInterfaces || state.ComparesTypes) && type.Kind != ResolvedTypeKind.Void)
 		{
 			// a type without instances in a program that lists interfaces or compares types: what it implements, without anything to call
@@ -607,6 +651,16 @@ internal sealed class CTypeEmitter
 		if (state.TellsSealed && (type.GenericDefinition is { } sealable ? sealable.IsSealed : type.IsSealed)) flags.Add("IL2X_TYPE_SEALED");
 		if (state.CreatesUninitialized && type.IsConstructed && !type.IsArray && type != state.Types.String) flags.Add("IL2X_TYPE_CREATED");
 		if (state.Program.FinalizerStarter != null && type.IsConstructed && type.HasFinalizer) flags.Add("IL2X_TYPE_FINALIZABLE");
+		if (state.Program.DynamicCastStarter != null)
+		{
+			// a class whose objects are asked, and the interfaces such an object can be used through
+			if (type.IsInterface ? state.Program.DynamicInterfaces.Contains(type)
+				: type.IsConstructed && type.Kind == ResolvedTypeKind.Class && type.Interfaces.Contains(state.Types.DynamicCastable))
+			{
+				flags.Add("IL2X_TYPE_DYNAMIC");
+			}
+			if (type.IsDynamicImplementation) flags.Add("IL2X_TYPE_DYNAMIC_IMPLEMENTATION");
+		}
 
 		// which assembly defined the type, for programs that ask (System.Type.Assembly)
 		int assembly = state.AssemblyIndex(type);

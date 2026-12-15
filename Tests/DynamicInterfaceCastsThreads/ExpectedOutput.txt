@@ -1,0 +1,6 @@
+thread 0: counter 1, sum 502501, caught 5
+thread 1: counter 2, sum 502501, caught 5
+thread 2: counter 3, sum 502501, caught 5
+thread 3: counter 4, sum 502501, caught 5
+shared total: 20000
+shared is ICounter: True, is IDisposable: False
