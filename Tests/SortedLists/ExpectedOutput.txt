@@ -1,0 +1,46 @@
+-- sorted lists
+empty: 0, capacity 0
+5=five 10=ten 20=twenty 30=thirty 40=forty (5)
+set: TWENTY, index of 20: 2, of 25: -1
+contains: True False True False
+index of value: 3 -1
+at 0: 5=five
+try: True thirty, False null
+try add: False True
+ArgumentException
+KeyNotFoundException
+remove: True False
+15=FIFTEEN 20=TWENTY 30=thirty 40=forty (4)
+grown: 24, first 15, last 100, capacity at least count: True
+trimmed: True
+InvalidOperationException
+cleared: 0
+descending: 3=three 2=two 1=one (3)
+names: Alpha=1 beta=2 GAMMA=3 (3), gamma 3
+copied: a=1 m=13 z=26 (3)
+as dictionary: True False False True False
+copy: null=0 a=1 m=13 z=26
+-- keys and values
+keys: 1,2,3 (3), values: a,b,c (3)
+keys: 0,1,2,3, first 0, values: zero,a,b,c, last c
+index: 2 -1 2 -1, contains: True False
+read-only: True True
+copy: 0,0,1,2,3
+NotSupportedException
+NotSupportedException
+read-only keys: 0,1,2,3, values: zero,a,b,c
+-- bags
+empty: True 0 False 0 False
+count: 5, empty: False
+items: 10,20,30,40,50, sum of the enumeration: 150
+peek: True, in the bag: True, count 5
+taken: 10,20,30,40,50, left: 0
+filled: 3, copy: null,a,b,c
+cleared: True
+threads: 4000 items, sum 8002000
+-- extensions
+value or default: 1 0 -1
+texts: A null none
+try add: True False 1
+remove: True 1 False 0 0
+read-only view: 1,2,3,4 (4)
