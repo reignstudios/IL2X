@@ -259,7 +259,7 @@ What the generated code needs is in the core library of IL2X:
 
 - **`[SuppressGCTransition]`** on a P/Invoke method, and `CallConvSuppressGCTransition` in the convention of a function pointer, leave the two steps out. As in .NET that is for short functions that neither wait nor call back: a collection has to wait until such a function returns.
 - **What it costs.** Only PortableGC in a program that can start threads does anything around a call into native code; with BoehmGC, with `--gc none` and in a program without threads such a call is a plain C call. A call from native code costs two small calls of the runtime everywhere.
-- **An exception that leaves a method native code called** goes on to the handlers of the code that made the native call, as in .NET on Windows. The native functions in between are left without a chance to clean up, since C has nothing to unwind them with. On a thread that native code started there is no such code, and the program ends with the unhandled exception. (.NET on other systems, and .NET Native AOT, end the program in both cases.)
+- **An exception that leaves a method native code called** ends the program as an unhandled exception (the report on standard error, exit code 255), as in .NET Native AOT and in .NET on Linux and macOS. It does not reach a `catch` or `finally` of the code that made the native call: C has nothing to unwind the native functions in between with. Deviation from .NET with its JIT on Windows, which passes the exception on through native functions the system can unwind. Catch inside the method what the caller should not die of.
 - **A thread that native code started** keeps a small record in PortableGC until the program ends, also after the thread has ended.
 
 Deviations from .NET:
