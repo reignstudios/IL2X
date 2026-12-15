@@ -372,6 +372,38 @@ namespace System.Runtime.InteropServices
 		// same that is used when such a value is passed to a P/Invoke method. The bodies here are what runs
 		// for every other type and for types the compiler does not know at the call.
 
+		// An enum is not a structure: like .NET, the four methods refuse an enum type with ArgumentException.
+		// Where the compiler knows the type at the call (a type argument, typeof(E), a value that is boxed
+		// for the call) it calls one of the Enum... methods below instead, and for a type that is no enum the
+		// method that does the work without a test. What is left are the calls with a Type or an object the
+		// compiler knows nothing about: the public methods, which test one flag of the description of the type.
+
+		private const string NoLayout = "The specified structure must be blittable or have layout information.";
+
+		private static bool IsEnum(void* type) => (ReflectionNative.TypeFlags(type) & ReflectionNative.FlagEnum) != 0;
+
+		private static ArgumentException NotMarshalable(void* type)
+		{
+			return new ArgumentException("Type '" + String.CreateFromUtf8(ReflectionNative.TypeName(type)) + "' cannot be marshaled as an unmanaged structure; no meaningful size or offset can be computed.");
+		}
+
+		/// <summary>Marshal.SizeOf of an enum E that is known at the call.</summary>
+		internal static int EnumSizeOf<T>() => throw NotMarshalable(typeof(T)._handle);
+
+		/// <summary>Marshal.StructureToPtr of a value of an enum type that is known at the call. Like .NET, the address is looked at first.</summary>
+		internal static void EnumStructureToPtr(IntPtr ptr)
+		{
+			if (ptr == 0) throw new ArgumentNullException("ptr");
+			throw new ArgumentException(NoLayout, "structure");
+		}
+
+		/// <summary>Marshal.DestroyStructure of an enum type that is known at the call. Like .NET, the address is looked at first.</summary>
+		internal static void EnumDestroyStructure(IntPtr ptr)
+		{
+			if (ptr == 0) throw new ArgumentNullException("ptr");
+			throw new ArgumentException(NoLayout, "structuretype");
+		}
+
 		/// <summary>
 		/// The size of a value in native memory, in bytes.
 		/// Deviation from .NET: for a type that is only known at run time (a System.Type that is not typeof(X)
@@ -390,6 +422,13 @@ namespace System.Runtime.InteropServices
 		[RuntimeIntrinsic(RuntimeIntrinsics.MarshalSizeOf)]
 		public static int SizeOf(Type t)
 		{
+			if (t != null && IsEnum(t._handle)) throw NotMarshalable(t._handle);
+			return SizeOfType(t!);
+		}
+
+		/// <summary>SizeOf(Type) without the test for enums: the compiler calls this where the type is typeof(X) and X is no enum.</summary>
+		internal static int SizeOfType(Type t)
+		{
 			if (t == null) throw new ArgumentNullException("t");
 
 			int size = ReflectionNative.TypeValueSize(t._handle);
@@ -399,6 +438,17 @@ namespace System.Runtime.InteropServices
 
 		[RuntimeIntrinsic(RuntimeIntrinsics.MarshalSizeOf)]
 		public static int SizeOf(object structure)
+		{
+			if (structure != null)
+			{
+				void* type = RuntimeNative.ObjectType(structure);
+				if (IsEnum(type)) throw NotMarshalable(type);
+			}
+			return SizeOfObject(structure!);
+		}
+
+		/// <summary>SizeOf(object) without the test for enums: the compiler calls this where it sees the value being boxed for the call and it is no enum.</summary>
+		internal static int SizeOfObject(object structure)
 		{
 			if (structure == null) throw new ArgumentNullException("structure");
 
@@ -445,24 +495,30 @@ namespace System.Runtime.InteropServices
 		{
 			// like .NET, which looks at the address first
 			if (ptr == 0) ThrowHelper.ThrowNullReference();
-			throw new ArgumentException("The specified structure must be blittable or have layout information.", "structure");
+			throw new ArgumentException(NoLayout, "structure");
 		}
 
 		/// <summary>The same for PtrToStructure(ptr, typeof(E)), where a null address gives null.</summary>
 		internal static object? EnumPtrToStructureBoxed(IntPtr ptr)
 		{
 			if (ptr == 0) return null;
-			throw new ArgumentException("The specified structure must be blittable or have layout information.", "structure");
+			throw new ArgumentException(NoLayout, "structure");
 		}
 
 		/// <summary>
 		/// Reads a structure of a type given as an object and returns it boxed; a null address gives null.
-		/// Deviations from .NET when the type is not typeof(X) at the call: the bytes are copied as they are,
-		/// and an enum type is read like its underlying type where .NET throws ArgumentException (it is
-		/// refused where the compiler knows the type, which costs nothing at run time).
+		/// Deviation from .NET: when the type is not typeof(X) at the call the bytes are copied as they are.
 		/// </summary>
 		[RuntimeIntrinsic(RuntimeIntrinsics.MarshalPtrToStructure)]
 		public static object? PtrToStructure(IntPtr ptr, Type structureType)
+		{
+			// like .NET: the address, then the type, then what the type is
+			if (ptr != 0 && structureType != null && IsEnum(structureType._handle)) throw new ArgumentException(NoLayout, "structure");
+			return PtrToStructureOfType(ptr, structureType!);
+		}
+
+		/// <summary>PtrToStructure(IntPtr, Type) without the test for enums: the compiler calls this where the type is typeof(X) and X is no enum.</summary>
+		internal static object? PtrToStructureOfType(IntPtr ptr, Type structureType)
 		{
 			if (ptr == 0) return null;
 			if (structureType == null) throw new ArgumentNullException("structureType");
@@ -496,6 +552,14 @@ namespace System.Runtime.InteropServices
 		[RuntimeIntrinsic(RuntimeIntrinsics.MarshalStructureToPtr)]
 		public static void StructureToPtr(object structure, IntPtr ptr, bool fDeleteOld)
 		{
+			// like .NET: the address, then the object, then what its type is
+			if (ptr != 0 && structure != null && IsEnum(RuntimeNative.ObjectType(structure))) throw new ArgumentException(NoLayout, "structure");
+			StructureToPtrOfObject(structure!, ptr, fDeleteOld);
+		}
+
+		/// <summary>StructureToPtr(object, IntPtr, bool) without the test for enums: the compiler calls this where it sees the value being boxed for the call and it is no enum.</summary>
+		internal static void StructureToPtrOfObject(object structure, IntPtr ptr, bool fDeleteOld)
+		{
 			if (ptr == 0) throw new ArgumentNullException("ptr");
 			if (structure == null) throw new ArgumentNullException("structure");
 
@@ -517,6 +581,14 @@ namespace System.Runtime.InteropServices
 
 		[RuntimeIntrinsic(RuntimeIntrinsics.MarshalDestroyStructure)]
 		public static void DestroyStructure(IntPtr ptr, Type structuretype)
+		{
+			// like .NET: the address, then the type, then what the type is
+			if (ptr != 0 && structuretype != null && IsEnum(structuretype._handle)) throw new ArgumentException(NoLayout, "structuretype");
+			DestroyStructureOfType(ptr, structuretype!);
+		}
+
+		/// <summary>DestroyStructure(IntPtr, Type) without the test for enums: the compiler calls this where the type is typeof(X) and X is no enum.</summary>
+		internal static void DestroyStructureOfType(IntPtr ptr, Type structuretype)
 		{
 			if (ptr == 0) throw new ArgumentNullException("ptr");
 			if (structuretype == null) throw new ArgumentNullException("structuretype");

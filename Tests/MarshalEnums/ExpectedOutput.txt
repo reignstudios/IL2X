@@ -1,0 +1,60 @@
+-- SizeOf
+SizeOf<Level>(): ArgumentException [] Type 'Model.Level' cannot be marshaled as an unmanaged structure; no meaningful size or offset can be computed.
+SizeOf<Small>(): ArgumentException [] Type 'Small' cannot be marshaled as an unmanaged structure; no meaningful size or offset can be computed.
+SizeOf<Wide>(): ArgumentException [] Type 'Wide' cannot be marshaled as an unmanaged structure; no meaningful size or offset can be computed.
+SizeOf<Bits>(): ArgumentException [] Type 'Bits' cannot be marshaled as an unmanaged structure; no meaningful size or offset can be computed.
+SizeOf<Inner>(): ArgumentException [] Type 'Model.Outer+Inner' cannot be marshaled as an unmanaged structure; no meaningful size or offset can be computed.
+SizeOf<T>() of Level: ArgumentException [] Type 'Model.Level' cannot be marshaled as an unmanaged structure; no meaningful size or offset can be computed.
+SizeOf<T>() of Tagged: 12
+SizeOf<T>() of int: 4
+SizeOf(typeof(Level)): ArgumentException [] Type 'Model.Level' cannot be marshaled as an unmanaged structure; no meaningful size or offset can be computed.
+SizeOf(typeof(Inner)): ArgumentException [] Type 'Model.Outer+Inner' cannot be marshaled as an unmanaged structure; no meaningful size or offset can be computed.
+SizeOf(typeof(Tagged)): 12
+SizeOf(a type: Level): ArgumentException [] Type 'Model.Level' cannot be marshaled as an unmanaged structure; no meaningful size or offset can be computed.
+SizeOf(a type: Wide): ArgumentException [] Type 'Wide' cannot be marshaled as an unmanaged structure; no meaningful size or offset can be computed.
+SizeOf(a type: Inner): ArgumentException [] Type 'Model.Outer+Inner' cannot be marshaled as an unmanaged structure; no meaningful size or offset can be computed.
+SizeOf(a type: Tagged): 12
+SizeOf(a type: int): 4
+SizeOf(Level.High): ArgumentException [] Type 'Model.Level' cannot be marshaled as an unmanaged structure; no meaningful size or offset can be computed.
+SizeOf(Bits.Two): ArgumentException [] Type 'Bits' cannot be marshaled as an unmanaged structure; no meaningful size or offset can be computed.
+SizeOf((object)Level.High): ArgumentException [] Type 'Model.Level' cannot be marshaled as an unmanaged structure; no meaningful size or offset can be computed.
+SizeOf((object)Small.A): ArgumentException [] Type 'Small' cannot be marshaled as an unmanaged structure; no meaningful size or offset can be computed.
+SizeOf(an object: Level): ArgumentException [] Type 'Model.Level' cannot be marshaled as an unmanaged structure; no meaningful size or offset can be computed.
+SizeOf(an object: Small): ArgumentException [] Type 'Small' cannot be marshaled as an unmanaged structure; no meaningful size or offset can be computed.
+SizeOf(an object: Tagged): 12
+SizeOf(an object: long): 8
+-- PtrToStructure
+PtrToStructure<Level>(memory): ArgumentException [structure] The specified structure must be blittable or have layout information. (Parameter 'structure')
+PtrToStructure<Level>(0): NullReferenceException
+PtrToStructure(memory, typeof(Level)): ArgumentException [structure] The specified structure must be blittable or have layout information. (Parameter 'structure')
+PtrToStructure(0, typeof(Level)): null
+PtrToStructure(memory, a type: Level): ArgumentException [structure] The specified structure must be blittable or have layout information. (Parameter 'structure')
+PtrToStructure(memory, a type: Small): ArgumentException [structure] The specified structure must be blittable or have layout information. (Parameter 'structure')
+PtrToStructure(0, a type: Level): null
+PtrToStructure(memory, a type: Tagged): 0
+PtrToStructure(memory, a type: int): 0
+-- StructureToPtr
+StructureToPtr<Level>(memory): ArgumentException [structure] The specified structure must be blittable or have layout information. (Parameter 'structure')
+StructureToPtr<Small>(memory): ArgumentException [structure] The specified structure must be blittable or have layout information. (Parameter 'structure')
+StructureToPtr<Level>(0): ArgumentNullException [ptr] Value cannot be null. (Parameter 'ptr')
+StructureToPtr<T>(memory) of Level: ArgumentException [structure] The specified structure must be blittable or have layout information. (Parameter 'structure')
+StructureToPtr<T>(memory) of Tagged: written (memory 77)
+StructureToPtr<T>(memory) of int: written (memory 9)
+StructureToPtr((object)Level, memory): ArgumentException [structure] The specified structure must be blittable or have layout information. (Parameter 'structure')
+StructureToPtr((object)Level, 0): ArgumentNullException [ptr] Value cannot be null. (Parameter 'ptr')
+StructureToPtr(an object: Level, memory): ArgumentException [structure] The specified structure must be blittable or have layout information. (Parameter 'structure')
+StructureToPtr(an object: Wide, memory): ArgumentException [structure] The specified structure must be blittable or have layout information. (Parameter 'structure')
+StructureToPtr(an object: Level, 0): ArgumentNullException [ptr] Value cannot be null. (Parameter 'ptr')
+StructureToPtr(an object: Tagged, memory): written (memory 4294967297)
+StructureToPtr(an object: int, memory): written (memory 12)
+-- DestroyStructure
+DestroyStructure<Level>(memory): ArgumentException [structuretype] The specified structure must be blittable or have layout information. (Parameter 'structuretype')
+DestroyStructure<Level>(0): ArgumentNullException [ptr] Value cannot be null. (Parameter 'ptr')
+DestroyStructure<T>(memory) of Small: ArgumentException [structuretype] The specified structure must be blittable or have layout information. (Parameter 'structuretype')
+DestroyStructure<T>(memory) of Tagged: destroyed
+DestroyStructure(memory, typeof(Level)): ArgumentException [structuretype] The specified structure must be blittable or have layout information. (Parameter 'structuretype')
+DestroyStructure(0, typeof(Level)): ArgumentNullException [ptr] Value cannot be null. (Parameter 'ptr')
+DestroyStructure(memory, typeof(Tagged)): destroyed
+DestroyStructure(memory, a type: Level): ArgumentException [structuretype] The specified structure must be blittable or have layout information. (Parameter 'structuretype')
+DestroyStructure(0, a type: Level): ArgumentNullException [ptr] Value cannot be null. (Parameter 'ptr')
+DestroyStructure(memory, a type: Tagged): destroyed

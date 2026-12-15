@@ -1660,11 +1660,28 @@ public sealed partial class IRBuilder
 			// is converted by code that is generated for it, so the type has to be known here: as the type
 			// argument, as typeof(X), or as the type of the value that is boxed for the call. For every other
 			// type, and when the type is not known, the bodies of the methods copy the bytes as they are.
+			// An enum is refused like in .NET (ArgumentException). Where the type is known here, that is decided
+			// here: the call of a method that throws for an enum, and for any other type the method that does
+			// the work without a test. Only the methods that are given a Type or an object nothing is known
+			// about test for an enum when the program runs.
 			case RuntimeIntrinsics.MarshalSizeOf:
 			{
-				var measured = MarshalledType(target, arguments.Length == 1 ? arguments[0] : null, out _);
+				var measured = MarshalledType(target, arguments.Length == 1 ? arguments[0] : null, out var measuredValue);
+				if (measured is { Kind: ResolvedTypeKind.Enum })
+				{
+					Push(new IRCall(MarshalMethod(target, "EnumSizeOf", measured), [], IRCallKind.Direct));
+					return;
+				}
+
 				var sizeOf = measured != null ? types.Interop.GetStructureMethod(measured, StructureOperation.SizeOf) : null;
-				if (sizeOf == null) break;
+				if (sizeOf == null)
+				{
+					if (IsTypeOf(target, arguments, 0)) sizeOf = MarshalMethod(target, "SizeOfType", null);
+					else if (target.GenericArguments.Count == 0 && measuredValue != null) sizeOf = MarshalMethod(target, "SizeOfObject", null);
+					else break;
+					Push(new IRCall(sizeOf, [arguments[0]], IRCallKind.Direct));
+					return;
+				}
 				Push(new IRCall(sizeOf, [], IRCallKind.Direct));
 				return;
 			}
@@ -1673,21 +1690,12 @@ public sealed partial class IRBuilder
 				// the overload that takes the type as an object returns the structure as an object
 				var structureType = MarshalledType(target, arguments.Length == 2 ? arguments[1] : null, out _);
 
-				// An enum is refused like in .NET (ArgumentException), where the type is known here: as the type
-				// argument or as typeof(E). The call is replaced, so no program tests for it at run time.
-				if (structureType is { Kind: ResolvedTypeKind.Enum } && (target.GenericArguments.Count == 1 || arguments[1] is IRLoadToken))
+				if (structureType is { Kind: ResolvedTypeKind.Enum })
 				{
-					string refusalName = target.GenericArguments.Count == 1 ? "EnumPtrToStructure" : "EnumPtrToStructureBoxed";
-					var refusal = target.DeclaringType.Definition!.Methods.FirstOrDefault(candidate => candidate.Name == refusalName)
-						?? throw new CompilationException($"IL2X.CoreLib.C does not define Marshal.{refusalName}");
-					MethodReference refused = refusal;
-					if (refusal.HasGenericParameters)
-					{
-						var instance = new GenericInstanceMethod(refusal);
-						instance.GenericArguments.Add(SyntheticCode.Reference(structureType));
-						refused = instance;
-					}
-					Push(new IRCall(types.ResolveMethod(refused, context), [arguments[0]], IRCallKind.Direct));
+					var refusal = target.GenericArguments.Count == 1
+						? MarshalMethod(target, "EnumPtrToStructure", structureType)
+						: MarshalMethod(target, "EnumPtrToStructureBoxed", null);
+					Push(new IRCall(refusal, [arguments[0]], IRCallKind.Direct));
 					return;
 				}
 
@@ -1707,11 +1715,12 @@ public sealed partial class IRBuilder
 					&& structureType is { GenericArguments.Count: 0, Definition.HasGenericParameters: false }
 					&& (structureType.Kind == ResolvedTypeKind.Struct || structureType.IsPrimitive) && !types.IsMissingType(structureType))
 				{
-					var helper = target.DeclaringType.Definition!.Methods.FirstOrDefault(candidate => candidate.Name == "PtrToStructureBoxed")
-						?? throw new CompilationException("IL2X.CoreLib.C does not define Marshal.PtrToStructureBoxed");
-					var instance = new GenericInstanceMethod(helper);
-					instance.GenericArguments.Add(SyntheticCode.Reference(structureType));
-					Push(new IRCall(types.ResolveMethod(instance, context), [arguments[0]], IRCallKind.Direct));
+					Push(new IRCall(MarshalMethod(target, "PtrToStructureBoxed", structureType), [arguments[0]], IRCallKind.Direct));
+					return;
+				}
+				if (IsTypeOf(target, arguments, 1))
+				{
+					Push(new IRCall(MarshalMethod(target, "PtrToStructureOfType", null), [arguments[0], arguments[1]], IRCallKind.Direct));
 					return;
 				}
 				break;
@@ -1719,16 +1728,38 @@ public sealed partial class IRBuilder
 			case RuntimeIntrinsics.MarshalStructureToPtr:
 			{
 				var structureType = MarshalledType(target, arguments[0], out var unboxed);
+				if (structureType is { Kind: ResolvedTypeKind.Enum })
+				{
+					Emit(new IREvaluate(new IRCall(MarshalMethod(target, "EnumStructureToPtr", null), [arguments[1]], IRCallKind.Direct)));
+					return;
+				}
+
 				var write = structureType != null ? types.Interop.GetStructureMethod(structureType, StructureOperation.Write) : null;
-				if (write == null) break;
+				if (write == null)
+				{
+					if (target.GenericArguments.Count != 0 || unboxed == null) break;
+					Emit(new IREvaluate(new IRCall(MarshalMethod(target, "StructureToPtrOfObject", null), [arguments[0], arguments[1], arguments[2]], IRCallKind.Direct)));
+					return;
+				}
 				Emit(new IREvaluate(new IRCall(write, [unboxed ?? arguments[0], arguments[1]], IRCallKind.Direct)));
 				return;
 			}
 			case RuntimeIntrinsics.MarshalDestroyStructure:
 			{
 				var structureType = MarshalledType(target, arguments.Length == 2 ? arguments[1] : null, out _);
+				if (structureType is { Kind: ResolvedTypeKind.Enum })
+				{
+					Emit(new IREvaluate(new IRCall(MarshalMethod(target, "EnumDestroyStructure", null), [arguments[0]], IRCallKind.Direct)));
+					return;
+				}
+
 				var destroy = structureType != null ? types.Interop.GetStructureMethod(structureType, StructureOperation.Destroy) : null;
-				if (destroy == null) break;
+				if (destroy == null)
+				{
+					if (!IsTypeOf(target, arguments, 1)) break;
+					Emit(new IREvaluate(new IRCall(MarshalMethod(target, "DestroyStructureOfType", null), [arguments[0], arguments[1]], IRCallKind.Direct)));
+					return;
+				}
 				Emit(new IREvaluate(new IRCall(destroy, [arguments[0]], IRCallKind.Direct)));
 				return;
 			}
@@ -1838,6 +1869,25 @@ public sealed partial class IRBuilder
 		var call = new IRCall(target, arguments, kind) { NullCheck = nullCheck };
 		if (target.ReturnType.Kind == ResolvedTypeKind.Void) Emit(new IREvaluate(call));
 		else Push(call);
+	}
+
+	/// <summary>Whether a member of Marshal that takes the type as a System.Type is called with typeof(X) for it.</summary>
+	private bool IsTypeOf(ResolvedMethod target, IRExpression[] arguments, int position)
+	{
+		return target.GenericArguments.Count == 0 && position < arguments.Length
+			&& target.ParameterTypes[position] == types.TypeClass && arguments[position] is IRLoadToken { TokenType: not null };
+	}
+
+	/// <summary>A method of the core library's Marshal class the compiler calls in place of 'target': by name, with a type argument when it is generic.</summary>
+	private ResolvedMethod MarshalMethod(ResolvedMethod target, string name, ResolvedType? typeArgument)
+	{
+		var method = target.DeclaringType.Definition!.Methods.FirstOrDefault(candidate => candidate.Name == name)
+			?? throw new CompilationException($"IL2X.CoreLib.C does not define Marshal.{name}");
+		if (typeArgument == null) return types.ResolveMethod(method, context);
+
+		var instance = new GenericInstanceMethod(method);
+		instance.GenericArguments.Add(SyntheticCode.Reference(typeArgument));
+		return types.ResolveMethod(instance, context);
 	}
 
 	/// <summary>
