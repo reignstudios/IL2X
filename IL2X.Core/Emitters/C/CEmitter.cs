@@ -1165,6 +1165,8 @@ public sealed partial class CEmitter : IEmitter
 	/// </summary>
 	private void WritePerTypeFiles(Dictionary<string, string> files)
 	{
+		bool twoParts = units.Any(unit => unit.FrameDependencies.Count != 0);
+
 		foreach (var unit in units)
 		{
 			string name = unit.FileName;
@@ -1179,8 +1181,6 @@ public sealed partial class CEmitter : IEmitter
 			if (unit.HasHeader)
 			{
 				string guard = Guard(name + "_h");
-		bool twoParts = units.Any(unit => unit.FrameDependencies.Count != 0);
-
 				var header = new StringBuilder(Banner);
 				header.Append("#ifndef ").Append(guard).Append("\n#define ").Append(guard).Append("\n\n");
 

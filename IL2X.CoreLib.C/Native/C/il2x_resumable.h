@@ -83,15 +83,15 @@ il2x_resumable_thread* il2x_resumable_current(void);
 void il2x_resumable_set_current(il2x_resumable_thread* thread);
 il2x_resumable_frame* il2x_resumable_push(il2x_resumable_fn fn, size_t bytes);
 void il2x_resumable_pop(void);
-int il2x_resumable_run(il2x_resumable_fn fn, size_t frame_bytes);
-int il2x_resumable_invoke(il2x_resumable_frame* frame);
-size_t il2x_resumable_frame_bytes(il2x_resumable_fn fn);
 /*
  * Memory for localloc ('stackalloc') of the running frame: behind the frame on the stack of the logical
  * thread, so it is still there when the function comes back from a call (it returns to the driver for every
  * call, which is the end of anything it has on the C stack). Gone when the frame is popped.
  */
 void* il2x_resumable_stack_alloc(size_t bytes, int zeroed);
+int il2x_resumable_run(il2x_resumable_fn fn, size_t frame_bytes);
+int il2x_resumable_invoke(il2x_resumable_frame* frame);
+size_t il2x_resumable_frame_bytes(il2x_resumable_fn fn);
 
 il2x_resumable_thread* il2x_emulation_thread_create(size_t stack_cap);
 void il2x_emulation_switch(il2x_resumable_thread* thread);
