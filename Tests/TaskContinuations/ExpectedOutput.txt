@@ -1,0 +1,54 @@
+-- options --
+None: RanToCompletion, RanToCompletion, RanToCompletion, ran 111
+OnlyOnRanToCompletion: RanToCompletion, Canceled (TaskCanceledException), Canceled (TaskCanceledException), ran 1
+OnlyOnFaulted: Canceled (TaskCanceledException), RanToCompletion, Canceled (TaskCanceledException), ran 10
+OnlyOnCanceled: Canceled (TaskCanceledException), Canceled (TaskCanceledException), RanToCompletion, ran 100
+NotOnRanToCompletion: Canceled (TaskCanceledException), RanToCompletion, RanToCompletion, ran 110
+NotOnFaulted: RanToCompletion, Canceled (TaskCanceledException), RanToCompletion, ran 101
+NotOnCanceled: RanToCompletion, RanToCompletion, Canceled (TaskCanceledException), ran 11
+before: WaitingForActivation, WaitingForActivation
+after: result 42, Canceled (TaskCanceledException)
+after: Canceled (TaskCanceledException), failure no result
+the one before was Canceled
+creation options: None
+-- ExecuteSynchronously --
+completed by this thread: True, RanToCompletion
+of a completed task: True, RanToCompletion
+without: True
+completed by a thread: True
+throwing: Faulted, thrown
+-- tokens --
+before: WaitingForActivation
+cancelled: Canceled
+completed: Canceled (TaskCanceledException), ran False
+lazy, cancelled: WaitingForActivation
+lazy, completed: Canceled (TaskCanceledException), ran False
+cancelled token: Canceled, ran False
+not cancelled: 21
+cancelled afterwards: RanToCompletion
+-- state --
+action with a state after RanToCompletion
+AsyncState: a state
+function with 12, AsyncState: 12
+action with b and 5
+RanToCompletion
+sum: 12
+never: Canceled (TaskCanceledException)
+-- schedulers --
+no context: InvalidOperationException
+concurrency: 1, default: True, other id: True
+work on this thread: False, continuation on this thread: True
+posted: 1
+inline: RanToCompletion, posted: 1
+from a thread: True, posted: 2
+started: WaitingToRun
+started: True, posted: 3
+skipped: Canceled, posted: 3
+-- arguments --
+no action: ArgumentNullException
+no function: ArgumentNullException
+no scheduler: ArgumentNullException
+nothing left: ArgumentOutOfRangeException
+long and synchronous: ArgumentOutOfRangeException
+unknown option: ArgumentOutOfRangeException
+long running: no exception

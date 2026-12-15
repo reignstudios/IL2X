@@ -31,6 +31,31 @@ namespace System.Threading.Tasks
 		RunContinuationsAsynchronously = 64
 	}
 
+	/// <summary>
+	/// When and how a continuation of ContinueWith runs. The options that say after which ends of the task
+	/// the continuation runs, ExecuteSynchronously, LazyCancellation and LongRunning have an effect; the
+	/// others are accepted and ignored, like those of <see cref="TaskCreationOptions"/>.
+	/// </summary>
+	[Flags]
+	public enum TaskContinuationOptions
+	{
+		None = 0,
+		PreferFairness = 1,
+		LongRunning = 2,
+		AttachedToParent = 4,
+		DenyChildAttach = 8,
+		HideScheduler = 16,
+		LazyCancellation = 32,
+		RunContinuationsAsynchronously = 64,
+		NotOnRanToCompletion = 0x10000,
+		NotOnFaulted = 0x20000,
+		NotOnCanceled = 0x40000,
+		OnlyOnRanToCompletion = NotOnFaulted | NotOnCanceled,
+		OnlyOnFaulted = NotOnRanToCompletion | NotOnCanceled,
+		OnlyOnCanceled = NotOnRanToCompletion | NotOnFaulted,
+		ExecuteSynchronously = 0x80000
+	}
+
 	/// <summary>The result of tasks that have none: the task of an async method that returns Task is a Task&lt;VoidTaskResult&gt;.</summary>
 	internal struct VoidTaskResult
 	{
@@ -66,9 +91,12 @@ namespace System.Threading.Tasks
 	/// for a task, and async methods can await it.
 	///
 	/// Deviations from .NET:
-	/// - There is one task scheduler (TaskScheduler.Default): every task runs on the thread pool, or on a thread of its own when it is
-	///   created with TaskCreationOptions.LongRunning. Continuations of ContinueWith are queued to the pool
-	///   when their task completes; ContinueWith has no overloads with options, tokens or schedulers.
+	/// - There are two task schedulers, the one of the thread pool (TaskScheduler.Default) and the one of a
+	///   SynchronizationContext, and a program cannot write its own. A task runs on the thread pool, or on
+	///   a thread of its own when it is created with TaskCreationOptions.LongRunning, unless it is started
+	///   with the scheduler of a context. TaskScheduler.Current is always the default one, so a
+	///   continuation that is given no scheduler runs on the pool also when it is added by a task of a
+	///   context.
 	/// - The code after an await runs on the thread that completes the awaited task, like in .NET, but only
 	///   up to a fixed depth of such completions inside each other (.NET looks at the room on the stack
 	///   instead); beyond that, and for tasks created with RunContinuationsAsynchronously, it is queued to
@@ -102,6 +130,12 @@ namespace System.Threading.Tasks
 		private Action<object?>? _actionWithState;
 		private object? _state;
 		private readonly TaskCreationOptions _options;
+
+		/// <summary>
+		/// In the options of a task that is run by another scheduler than the one of the thread pool: a thread
+		/// that waits for the task must not run it.
+		/// </summary>
+		internal const TaskCreationOptions OwnScheduler = (TaskCreationOptions)0x1000000;
 
 		// the token the task was created with; for a task that was cancelled, the token it was cancelled through
 		private CancellationToken _token;
@@ -223,7 +257,7 @@ namespace System.Threading.Tasks
 		/// <summary>The state object the task was created with.</summary>
 		public object? AsyncState => _state;
 
-		public TaskCreationOptions CreationOptions => _options;
+		public TaskCreationOptions CreationOptions => _options & ~OwnScheduler;
 
 		/// <summary>A number that tells tasks apart, handed out when it is first asked for.</summary>
 		public int Id
@@ -305,7 +339,21 @@ namespace System.Threading.Tasks
 			Schedule();
 		}
 
-		private void Schedule()
+		/// <summary>Like <see cref="Activate()"/>, for a task that the scheduler runs.</summary>
+		internal void Activate(TaskScheduler scheduler)
+		{
+			if (scheduler == TaskScheduler.Default)
+			{
+				Activate();
+				return;
+			}
+
+			Volatile.Write(ref _status, (int)TaskStatus.WaitingToRun);
+			scheduler.Queue(this);
+		}
+
+		/// <summary>Has the thread pool run the task, or a thread of its own.</summary>
+		internal void Schedule()
 		{
 			if ((_options & TaskCreationOptions.LongRunning) != 0)
 			{
@@ -328,7 +376,7 @@ namespace System.Threading.Tasks
 		/// Runs the task unless another thread has started to: a task that is waited for may be run by the
 		/// waiting thread while it is still in the queue of the pool.
 		/// </summary>
-		private void Execute()
+		internal void Execute()
 		{
 			if (Interlocked.CompareExchange(ref _status, (int)TaskStatus.Running, (int)TaskStatus.WaitingToRun) != (int)TaskStatus.WaitingToRun) return;
 
@@ -471,7 +519,7 @@ namespace System.Threading.Tasks
 
 			// see the deviations of the class
 			if (Volatile.Read(ref _status) == (int)TaskStatus.WaitingToRun
-				&& (_options & TaskCreationOptions.LongRunning) == 0
+				&& (_options & (TaskCreationOptions.LongRunning | OwnScheduler)) == 0
 				&& Thread.CurrentThread.IsThreadPoolThread)
 			{
 				Execute();
@@ -686,28 +734,6 @@ namespace System.Threading.Tasks
 
 		// ---- continuations ----
 
-		/// <summary>
-		/// Has the action run on the thread pool once this task has completed, however it ended. Returns the
-		/// task that stands for the action.
-		/// </summary>
-		public Task ContinueWith(Action<Task> continuationAction)
-		{
-			if (continuationAction == null) throw new ArgumentNullException("continuationAction");
-
-			var continuation = new ContinuationAction(this, continuationAction);
-			AddContinuation(continuation);
-			return continuation;
-		}
-
-		public Task<TResult> ContinueWith<TResult>(Func<Task, TResult> continuationFunction)
-		{
-			if (continuationFunction == null) throw new ArgumentNullException("continuationFunction");
-
-			var continuation = new ContinuationFunction<TResult>(this, continuationFunction);
-			AddContinuation(continuation);
-			return continuation;
-		}
-
 		/// <summary>Has the task (which waits for activation) started when this one completes: right away when it has.</summary>
 		internal void AddContinuation(Task continuation)
 		{
@@ -830,26 +856,33 @@ namespace System.Threading.Tasks
 		{
 		}
 
+		/// <summary>The task of ContinueWith with an action: one of the two delegates is given.</summary>
 		private sealed class ContinuationAction : Task
 		{
 			private Task? _antecedent;
 			private Action<Task>? _continuation;
+			private Action<Task, object?>? _continuationWithState;
 
-			internal ContinuationAction(Task antecedent, Action<Task> continuation) : base(TaskStatus.WaitingForActivation, null, default, TaskCreationOptions.None)
+			internal ContinuationAction(Task antecedent, Action<Task>? continuation, Action<Task, object?>? continuationWithState, object? state,
+				CancellationToken cancellationToken, TaskCreationOptions creationOptions)
+				: base(TaskStatus.WaitingForActivation, state, cancellationToken, creationOptions)
 			{
 				_antecedent = antecedent;
 				_continuation = continuation;
+				_continuationWithState = continuationWithState;
 			}
 
 			internal override void Invoke()
 			{
-				_continuation!(_antecedent!);
+				if (_continuation != null) _continuation(_antecedent!);
+				else _continuationWithState!(_antecedent!, AsyncState);
 			}
 
 			internal override void ReleaseWork()
 			{
 				_antecedent = null;
 				_continuation = null;
+				_continuationWithState = null;
 			}
 		}
 	}
@@ -905,6 +938,12 @@ namespace System.Threading.Tasks
 
 		/// <summary>A task whose result is set by other code: a continuation, or the task of a TaskCompletionSource.</summary>
 		internal Task(TaskCreationOptions creationOptions, object? state) : base(TaskStatus.WaitingForActivation, state, default, creationOptions)
+		{
+		}
+
+		/// <summary>A continuation, which waits for activation and can be cancelled through the token until it runs.</summary>
+		internal Task(TaskCreationOptions creationOptions, object? state, CancellationToken cancellationToken)
+			: base(TaskStatus.WaitingForActivation, state, cancellationToken, creationOptions)
 		{
 		}
 
@@ -965,48 +1004,32 @@ namespace System.Threading.Tasks
 
 		internal override object? ResultAsObject => _result;
 
-		/// <summary>
-		/// Has the action run on the thread pool once this task has completed, however it ended. Returns the
-		/// task that stands for the action.
-		/// </summary>
-		public Task ContinueWith(Action<Task<TResult>> continuationAction)
-		{
-			if (continuationAction == null) throw new ArgumentNullException("continuationAction");
-
-			var continuation = new ResultContinuationAction(this, continuationAction);
-			AddContinuation(continuation);
-			return continuation;
-		}
-
-		public Task<TNewResult> ContinueWith<TNewResult>(Func<Task<TResult>, TNewResult> continuationFunction)
-		{
-			if (continuationFunction == null) throw new ArgumentNullException("continuationFunction");
-
-			var continuation = new ResultContinuationFunction<TResult, TNewResult>(this, continuationFunction);
-			AddContinuation(continuation);
-			return continuation;
-		}
-
 		private sealed class ResultContinuationAction : Task
 		{
 			private Task<TResult>? _antecedent;
 			private Action<Task<TResult>>? _continuation;
+			private Action<Task<TResult>, object?>? _continuationWithState;
 
-			internal ResultContinuationAction(Task<TResult> antecedent, Action<Task<TResult>> continuation) : base(TaskStatus.WaitingForActivation, null, default, TaskCreationOptions.None)
+			internal ResultContinuationAction(Task<TResult> antecedent, Action<Task<TResult>>? continuation, Action<Task<TResult>, object?>? continuationWithState,
+				object? state, CancellationToken cancellationToken, TaskCreationOptions creationOptions)
+				: base(TaskStatus.WaitingForActivation, state, cancellationToken, creationOptions)
 			{
 				_antecedent = antecedent;
 				_continuation = continuation;
+				_continuationWithState = continuationWithState;
 			}
 
 			internal override void Invoke()
 			{
-				_continuation!(_antecedent!);
+				if (_continuation != null) _continuation(_antecedent!);
+				else _continuationWithState!(_antecedent!, AsyncState);
 			}
 
 			internal override void ReleaseWork()
 			{
 				_antecedent = null;
 				_continuation = null;
+				_continuationWithState = null;
 			}
 		}
 	}
@@ -1016,22 +1039,27 @@ namespace System.Threading.Tasks
 	{
 		private Task? _antecedent;
 		private Func<Task, TResult>? _continuation;
+		private Func<Task, object?, TResult>? _continuationWithState;
 
-		internal ContinuationFunction(Task antecedent, Func<Task, TResult> continuation) : base(TaskCreationOptions.None, null)
+		internal ContinuationFunction(Task antecedent, Func<Task, TResult>? continuation, Func<Task, object?, TResult>? continuationWithState, object? state,
+			CancellationToken cancellationToken, TaskCreationOptions creationOptions)
+			: base(creationOptions, state, cancellationToken)
 		{
 			_antecedent = antecedent;
 			_continuation = continuation;
+			_continuationWithState = continuationWithState;
 		}
 
 		internal override void Invoke()
 		{
-			SetResult(_continuation!(_antecedent!));
+			SetResult(_continuation != null ? _continuation(_antecedent!) : _continuationWithState!(_antecedent!, AsyncState));
 		}
 
 		internal override void ReleaseWork()
 		{
 			_antecedent = null;
 			_continuation = null;
+			_continuationWithState = null;
 		}
 	}
 
@@ -1040,28 +1068,33 @@ namespace System.Threading.Tasks
 	{
 		private Task<TAntecedent>? _antecedent;
 		private Func<Task<TAntecedent>, TResult>? _continuation;
+		private Func<Task<TAntecedent>, object?, TResult>? _continuationWithState;
 
-		internal ResultContinuationFunction(Task<TAntecedent> antecedent, Func<Task<TAntecedent>, TResult> continuation) : base(TaskCreationOptions.None, null)
+		internal ResultContinuationFunction(Task<TAntecedent> antecedent, Func<Task<TAntecedent>, TResult>? continuation,
+			Func<Task<TAntecedent>, object?, TResult>? continuationWithState, object? state, CancellationToken cancellationToken, TaskCreationOptions creationOptions)
+			: base(creationOptions, state, cancellationToken)
 		{
 			_antecedent = antecedent;
 			_continuation = continuation;
+			_continuationWithState = continuationWithState;
 		}
 
 		internal override void Invoke()
 		{
-			SetResult(_continuation!(_antecedent!));
+			SetResult(_continuation != null ? _continuation(_antecedent!) : _continuationWithState!(_antecedent!, AsyncState));
 		}
 
 		internal override void ReleaseWork()
 		{
 			_antecedent = null;
 			_continuation = null;
+			_continuationWithState = null;
 		}
 	}
 
 	/// <summary>
 	/// Creates tasks and starts them; what <see cref="Task.Factory"/> returns.
-	/// Deviation from .NET: there is one scheduler and there are no continuation options, so a factory has no settings.
+	/// Deviation from .NET: a factory has no settings; the scheduler and the options are given to StartNew.
 	/// </summary>
 	public class TaskFactory
 	{
@@ -1086,8 +1119,9 @@ namespace System.Threading.Tasks
 
 		public Task StartNew(Action action, CancellationToken cancellationToken, TaskCreationOptions creationOptions, TaskScheduler scheduler)
 		{
-			TaskScheduler.Check(scheduler);
-			return StartNew(action, cancellationToken, creationOptions);
+			var task = new Task(action, cancellationToken, creationOptions | TaskScheduler.Check(scheduler));
+			task.Activate(scheduler);
+			return task;
 		}
 
 		private static Task StartNew(Action action, CancellationToken cancellationToken, TaskCreationOptions creationOptions)
@@ -1114,8 +1148,9 @@ namespace System.Threading.Tasks
 
 		public Task StartNew(Action<object?> action, object? state, CancellationToken cancellationToken, TaskCreationOptions creationOptions, TaskScheduler scheduler)
 		{
-			TaskScheduler.Check(scheduler);
-			return StartNew(action, state, cancellationToken, creationOptions);
+			var task = new Task(action, state, cancellationToken, creationOptions | TaskScheduler.Check(scheduler));
+			task.Activate(scheduler);
+			return task;
 		}
 
 		private static Task StartNew(Action<object?> action, object? state, CancellationToken cancellationToken, TaskCreationOptions creationOptions)
@@ -1142,8 +1177,9 @@ namespace System.Threading.Tasks
 
 		public Task<TResult> StartNew<TResult>(Func<TResult> function, CancellationToken cancellationToken, TaskCreationOptions creationOptions, TaskScheduler scheduler)
 		{
-			TaskScheduler.Check(scheduler);
-			return TaskFactory<TResult>.Start(function, cancellationToken, creationOptions);
+			var task = new Task<TResult>(function, cancellationToken, creationOptions | TaskScheduler.Check(scheduler));
+			task.Activate(scheduler);
+			return task;
 		}
 
 		public Task<TResult> StartNew<TResult>(Func<object?, TResult> function, object? state)
@@ -1163,8 +1199,9 @@ namespace System.Threading.Tasks
 
 		public Task<TResult> StartNew<TResult>(Func<object?, TResult> function, object? state, CancellationToken cancellationToken, TaskCreationOptions creationOptions, TaskScheduler scheduler)
 		{
-			TaskScheduler.Check(scheduler);
-			return TaskFactory<TResult>.Start(function, state, cancellationToken, creationOptions);
+			var task = new Task<TResult>(function, state, cancellationToken, creationOptions | TaskScheduler.Check(scheduler));
+			task.Activate(scheduler);
+			return task;
 		}
 	}
 
@@ -1192,8 +1229,9 @@ namespace System.Threading.Tasks
 
 		public Task<TResult> StartNew(Func<TResult> function, CancellationToken cancellationToken, TaskCreationOptions creationOptions, TaskScheduler scheduler)
 		{
-			TaskScheduler.Check(scheduler);
-			return Start(function, cancellationToken, creationOptions);
+			var task = new Task<TResult>(function, cancellationToken, creationOptions | TaskScheduler.Check(scheduler));
+			task.Activate(scheduler);
+			return task;
 		}
 
 		public Task<TResult> StartNew(Func<object?, TResult> function, object? state)
@@ -1213,8 +1251,9 @@ namespace System.Threading.Tasks
 
 		public Task<TResult> StartNew(Func<object?, TResult> function, object? state, CancellationToken cancellationToken, TaskCreationOptions creationOptions, TaskScheduler scheduler)
 		{
-			TaskScheduler.Check(scheduler);
-			return Start(function, state, cancellationToken, creationOptions);
+			var task = new Task<TResult>(function, state, cancellationToken, creationOptions | TaskScheduler.Check(scheduler));
+			task.Activate(scheduler);
+			return task;
 		}
 
 		internal static Task<TResult> Start(Func<TResult> function, CancellationToken cancellationToken, TaskCreationOptions creationOptions)
