@@ -69,6 +69,9 @@ struct il2x_resumable_thread
 	int is_background; /* mirrors Thread.IsBackground for shutdown */
 	il2x_bool* background_flag; /* points at Thread._background while the worker is alive */
 	il2x_object* thread_object;
+#if defined(IL2X_THREAD_STATICS)
+	char* thread_statics; /* il2x_thread_statics of this logical thread */
+#endif
 	il2x_exception_frame* saved_exc_frame;
 	il2x_object* saved_exc_current;
 	void* gc_thread; /* PortableGC il2x_gc_thread* for this logical thread */

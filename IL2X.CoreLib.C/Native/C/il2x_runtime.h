@@ -289,6 +289,31 @@ il2x_bool il2x_static_init_done(il2x_bool* flag);
 il2x_object* il2x_thread_get_object(void);
 void il2x_thread_set_object(il2x_object* thread);
 
+/*
+ * Thread static fields ([ThreadStatic]).
+ *
+ * All thread static fields of a program lie in one block of memory per thread, each at an offset that
+ * il2x_thread_static_add hands out when the program starts (the generated startup code calls it once per
+ * field, before any other code of the program runs). A thread gets its block, zeroed, the first time it
+ * touches such a field, and the block is released when the thread ends. The collector takes every word of
+ * a block for a possible reference (il2x_gc_alloc_roots).
+ *
+ * il2x_thread_static(offset) is the address of the field at that offset for the running thread; generated
+ * code reads and writes the field through it. A field is aligned to 16 bytes when it is that large, to 8
+ * otherwise.
+ *
+ * Only a program that has such fields is built with IL2X_THREAD_STATICS; any other has none of this.
+ *
+ * A thread that native code started and that was called on keeps its block until the program ends.
+ */
+#if defined(IL2X_THREAD_STATICS)
+extern IL2X_THREAD_LOCAL char* il2x_thread_statics;
+size_t il2x_thread_static_add(size_t size);
+char* il2x_thread_statics_create(void);
+void il2x_thread_statics_release(void);
+#define il2x_thread_static(offset) ((il2x_thread_statics != 0 ? il2x_thread_statics : il2x_thread_statics_create()) + (offset))
+#endif
+
 #if defined(IL2X_THREADS)
 
 /*

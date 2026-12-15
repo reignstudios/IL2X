@@ -43,6 +43,17 @@ void* il2x_gc_alloc_raw(size_t size, const il2x_u32* ref_offsets, il2x_u32 ref_c
  */
 void il2x_gc_add_roots(void* start, void* end);
 
+/*
+ * Memory of the runtime in which every word may hold a reference to a managed object: zeroed, never moved,
+ * and kept until il2x_gc_free_roots is called for it. The address is a multiple of the size of a pointer.
+ * The thread static fields of a thread live in such a block, and only a program that has such fields
+ * (IL2X_THREAD_STATICS) has these functions. Returns 0 when there is no memory.
+ */
+#if defined(IL2X_THREAD_STATICS)
+void* il2x_gc_alloc_roots(size_t size);
+void il2x_gc_free_roots(void* block);
+#endif
+
 /* Runs a full collection if the backend supports collecting. */
 void il2x_gc_collect(void);
 

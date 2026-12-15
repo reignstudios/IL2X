@@ -61,6 +61,18 @@ void il2x_gc_add_roots(void* start, void* end)
 	(void)end;
 }
 
+#if defined(IL2X_THREAD_STATICS)
+void* il2x_gc_alloc_roots(size_t size)
+{
+	return calloc(1, size != 0 ? size : sizeof(void*));
+}
+
+void il2x_gc_free_roots(void* block)
+{
+	free(block);
+}
+#endif
+
 void il2x_gc_collect(void)
 {
 }

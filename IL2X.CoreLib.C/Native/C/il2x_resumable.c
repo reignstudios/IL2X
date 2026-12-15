@@ -159,6 +159,9 @@ static void il2x_emulation_save_tls(il2x_resumable_thread* t)
 {
 	if (t == 0) return;
 	t->thread_object = il2x_thread_get_object();
+#if defined(IL2X_THREAD_STATICS)
+	t->thread_statics = il2x_thread_statics;
+#endif
 	t->saved_exc_frame = il2x_exception_frame_top;
 	t->saved_exc_current = il2x_exception_current;
 }
@@ -167,6 +170,9 @@ static void il2x_emulation_load_tls(il2x_resumable_thread* t)
 {
 	if (t == 0) return;
 	il2x_thread_set_object(t->thread_object);
+#if defined(IL2X_THREAD_STATICS)
+	il2x_thread_statics = t->thread_statics;
+#endif
 	il2x_exception_frame_top = t->saved_exc_frame;
 	il2x_exception_current = t->saved_exc_current;
 }
@@ -884,6 +890,10 @@ static void il2x_emulation_handle_frame_result(il2x_resumable_thread* t, int r)
 			t->alive = 0;
 			t->ready = 0;
 			t->wait = IL2X_EMU_WAIT_NONE;
+#if defined(IL2X_THREAD_STATICS)
+			/* the thread static fields of the thread that ended: t is the thread that just ran */
+			if (t != &il2x_resumable_main_thread && t == il2x_resumable_self) il2x_thread_statics_release();
+#endif
 			/* Drop this logical mutator from STW walks once its managed stack is empty. */
 			il2x_emulation_detach_gc(t);
 			/*

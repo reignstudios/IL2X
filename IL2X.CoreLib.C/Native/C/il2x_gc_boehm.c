@@ -325,6 +325,19 @@ void il2x_gc_add_roots(void* start, void* end)
 	(void)end;
 }
 
+#if defined(IL2X_THREAD_STATICS)
+void* il2x_gc_alloc_roots(size_t size)
+{
+	/* scanned like an object, but only freed by GC_FREE; comes back zeroed */
+	return GC_MALLOC_UNCOLLECTABLE(size != 0 ? size : sizeof(void*));
+}
+
+void il2x_gc_free_roots(void* block)
+{
+	if (block != 0) GC_FREE(block);
+}
+#endif
+
 void il2x_gc_collect(void)
 {
 	GC_gcollect();

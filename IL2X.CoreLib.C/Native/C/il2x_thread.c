@@ -71,6 +71,9 @@ static void il2x_thread_main(il2x_thread_start_info* info, const volatile void* 
 
 	run(thread);
 	il2x_thread_set_object(0);
+#if defined(IL2X_THREAD_STATICS)
+	il2x_thread_statics_release();
+#endif
 	il2x_gc_thread_detach();
 }
 
@@ -232,6 +235,10 @@ il2x_i32 il2x_thread_start(il2x_object* thread, il2x_fnptr run, il2x_i32 stackSi
 void il2x_thread_finish(il2x_bool* finished, il2x_bool* background)
 {
 	il2x_resumable_thread* self = il2x_resumable_current();
+#if defined(IL2X_THREAD_STATICS)
+	/* before the thread counts as finished: what its thread static fields hold is free once Join returns */
+	il2x_thread_statics_release();
+#endif
 	il2x_mutex_lock(&il2x_thread_mutex);
 	*finished = 1;
 	if (!*background) --il2x_thread_foreground_count;
@@ -389,6 +396,10 @@ il2x_i32 il2x_thread_start(il2x_object* thread, il2x_fnptr run, il2x_i32 stackSi
 
 void il2x_thread_finish(il2x_bool* finished, il2x_bool* background)
 {
+#if defined(IL2X_THREAD_STATICS)
+	/* before the thread counts as finished: what its thread static fields hold is free once Join returns */
+	il2x_thread_statics_release();
+#endif
 	il2x_mutex_lock(&il2x_thread_mutex);
 	*finished = 1;
 	if (!*background) --il2x_thread_foreground_count;

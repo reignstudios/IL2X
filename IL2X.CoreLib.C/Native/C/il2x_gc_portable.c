@@ -2583,6 +2583,44 @@ void il2x_gc_add_roots(void* start, void* end)
 	IL2X_GC_HEAP_UNLOCK();
 }
 
+#if defined(IL2X_THREAD_STATICS)
+/* the block lies behind its range, in one piece of memory */
+void* il2x_gc_alloc_roots(size_t size)
+{
+	il2x_gc_root_range* range;
+	size = (size + sizeof(void*) - 1) / sizeof(void*) * sizeof(void*);
+	if (size == 0) size = sizeof(void*);
+	range = (il2x_gc_root_range*)calloc(1, sizeof(il2x_gc_root_range) + size);
+	if (range == 0) return 0;
+	range->start = (void**)(range + 1);
+	range->end = (void**)((char*)(range + 1) + size);
+	IL2X_GC_HEAP_LOCK();
+	range->next = il2x_gc_roots;
+	il2x_gc_roots = range;
+	IL2X_GC_HEAP_UNLOCK();
+	return range->start;
+}
+
+void il2x_gc_free_roots(void* block)
+{
+	il2x_gc_root_range** link;
+	il2x_gc_root_range* range = 0;
+	if (block == 0) return;
+	IL2X_GC_HEAP_LOCK();
+	for (link = &il2x_gc_roots; *link != 0; link = &(*link)->next)
+	{
+		if ((void*)(*link)->start == block)
+		{
+			range = *link;
+			*link = range->next;
+			break;
+		}
+	}
+	IL2X_GC_HEAP_UNLOCK();
+	if (range != 0 && (void*)(range + 1) == block) free(range);
+}
+#endif
+
 void il2x_gc_collect(void)
 {
 #if defined(IL2X_GC_STRESS)

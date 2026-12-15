@@ -42,6 +42,55 @@ void il2x_thread_set_object(il2x_object* thread)
 	il2x_thread_object = thread;
 }
 
+/* ---- thread static fields ---- */
+
+#if defined(IL2X_THREAD_STATICS)
+
+IL2X_THREAD_LOCAL char* il2x_thread_statics = 0;
+
+/* What all thread static fields of the program take; only grows while the program starts, on the main thread. */
+static size_t il2x_thread_statics_size = 0;
+
+size_t il2x_thread_static_add(size_t size)
+{
+	size_t alignment = size >= 16 ? 16 : 8;
+	size_t offset = (il2x_thread_statics_size + alignment - 1) / alignment * alignment;
+	il2x_thread_statics_size = offset + size;
+	return offset;
+}
+
+/*
+ * The block starts at a multiple of 16 inside what the collector hands out, and the address the collector
+ * gave lies in the pointer-sized word before it (not a reference to an object, so the collector passes over it).
+ */
+char* il2x_thread_statics_create(void)
+{
+	size_t size = il2x_thread_statics_size + 16 + sizeof(void*);
+	char* memory = (char*)il2x_gc_alloc_roots(size);
+	char* block;
+	if (memory == 0)
+	{
+		fprintf(stderr, "Out of memory for the thread static fields of a thread\n");
+		fflush(stderr);
+		abort();
+	}
+	block = memory + sizeof(void*);
+	block += (16 - (size_t)block % 16) % 16;
+	*(void**)(block - sizeof(void*)) = memory;
+	il2x_thread_statics = block;
+	return block;
+}
+
+void il2x_thread_statics_release(void)
+{
+	char* block = il2x_thread_statics;
+	if (block == 0) return;
+	il2x_thread_statics = 0;
+	il2x_gc_free_roots(*(void**)(block - sizeof(void*)));
+}
+
+#endif /* IL2X_THREAD_STATICS */
+
 /* ---- startup ---- */
 
 #if defined(IL2X_THREADS)
