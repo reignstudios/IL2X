@@ -98,7 +98,7 @@ PortableGC **root mode is not a user option.** An internal compiler table maps p
 
 **Weak references** work as in .NET with PortableGC and BoehmGC: `WeakReference`, `WeakReference<T>`, a `GCHandle` of type `Weak` or `WeakTrackResurrection`, and the keys of a `ConditionalWeakTable` do not keep their object alive, a freed object reads back as gone (`null`, `IsAlive` false, `TryGetTarget` false), and a value of a `ConditionalWeakTable` lives only as long as its key. What differs from .NET:
 
-- **When an object is freed.** On the platforms whose stacks are scanned conservatively (every desktop build, and BoehmGC always), a value left over in a stack slot or a register that looks like a pointer to an object keeps that object alive, so a weak reference can still have its target after a collection that frees it in .NET. A program can rely on a target being gone only in the way a .NET program can rely on it at all: not at a particular moment.
+- **When an object is freed.** On the platforms whose stacks are scanned conservatively (every desktop build, NaCl and PNaCl, and BoehmGC always), a value left over in a stack slot or a register that looks like a pointer to an object keeps that object alive, so a weak reference can still have its target after a collection that frees it in .NET. A program can rely on a target being gone only in the way a .NET program can rely on it at all: not at a particular moment.
 - **Finalizers are never run**, so `GC.WaitForPendingFinalizers()` returns at once and `WeakTrackResurrection` behaves like `Weak`. The values of a `ConditionalWeakTable` that is itself no longer referenced are freed by the next collection; .NET frees them after the finalizer of the table has run.
 - **`--gc none`** frees nothing, so every target stays.
 
