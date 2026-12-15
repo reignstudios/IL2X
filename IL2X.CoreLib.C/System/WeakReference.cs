@@ -8,8 +8,9 @@ namespace System
 	/// A reference to an object that does not keep the object alive: once nothing else refers to the target,
 	/// the garbage collector frees it and the reference reads as null.
 	///
-	/// Deviation from .NET: finalizers never run, so a reference that tracks resurrection is no different
-	/// from one that does not.
+	/// A reference that tracks resurrection still has its target while the finalizer of the target runs, and
+	/// keeps it when the finalizer has made the object reachable again; one that does not is empty from the
+	/// moment the finalizer is due.
 	/// </summary>
 	public class WeakReference
 	{
@@ -22,14 +23,15 @@ namespace System
 		public WeakReference(object? target, bool trackResurrection)
 		{
 			_trackResurrection = trackResurrection;
-			WeakSlot.Add(ref _target);
+			if (trackResurrection) WeakSlot.AddTracking(ref _target);
+			else WeakSlot.Add(ref _target);
 			WeakSlot.Set(ref _target, target);
 		}
 
 		/// <summary>Whether there is a target that has not been collected.</summary>
 		public virtual bool IsAlive => WeakSlot.Get(ref _target) != null;
 
-		/// <summary>Whether the object is tracked after its finalizer ran. Finalizers never run, so the value has no effect.</summary>
+		/// <summary>Whether the reference still has its target once the finalizer of the target is due.</summary>
 		public virtual bool TrackResurrection => _trackResurrection;
 
 		/// <summary>The target; null once it has been collected.</summary>
@@ -52,7 +54,8 @@ namespace System
 
 		public WeakReference(T target, bool trackResurrection)
 		{
-			WeakSlot.Add(ref _target);
+			if (trackResurrection) WeakSlot.AddTracking(ref _target);
+			else WeakSlot.Add(ref _target);
 			WeakSlot.Set(ref _target, target);
 		}
 

@@ -38,7 +38,7 @@ internal static class CRuntimeFiles
 
 	/// <summary>The functions of il2x_gc.h that only exist with <see cref="WeakReferencesDefine"/>.</summary>
 	public static bool IsWeakSlotFunction(string name) =>
-		name is "il2x_gc_weak_add" or "il2x_gc_weak_set" or "il2x_gc_weak_get" or "il2x_gc_ephemeron_add";
+		name is "il2x_gc_weak_add" or "il2x_gc_weak_add_tracking" or "il2x_gc_weak_set" or "il2x_gc_weak_get" or "il2x_gc_ephemeron_add";
 
 	/// <summary>
 	/// Asm.js (fastcomp) only: logical threads via IL2X-owned resumable frames (no pthreads).

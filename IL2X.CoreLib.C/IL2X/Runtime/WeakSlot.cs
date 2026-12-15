@@ -16,6 +16,16 @@ namespace IL2X.Runtime
 			fixed (nint* address = &slot) Add(address);
 		}
 
+		/// <summary>
+		/// Adds a slot that follows its target for as long as the target exists: it is still there while the
+		/// finalizer of the target runs and afterwards, when the finalizer has kept the object alive. A slot
+		/// added with <see cref="Add(ref nint)"/> is empty from the moment the finalizer is due.
+		/// </summary>
+		internal static void AddTracking(ref nint slot)
+		{
+			fixed (nint* address = &slot) AddTracking(address);
+		}
+
 		internal static void Set(ref nint slot, object? target)
 		{
 			fixed (nint* address = &slot) Set(address, target);
@@ -39,6 +49,9 @@ namespace IL2X.Runtime
 
 		[NativeExtern(NativeTarget.C, "il2x_gc_weak_add", Header = "il2x_gc.h")]
 		private static extern void Add(nint* slot);
+
+		[NativeExtern(NativeTarget.C, "il2x_gc_weak_add_tracking", Header = "il2x_gc.h")]
+		private static extern void AddTracking(nint* slot);
 
 		[NativeExtern(NativeTarget.C, "il2x_gc_ephemeron_add", Header = "il2x_gc.h")]
 		private static extern void AddEphemeron(nint* keySlot, nint* valueSlot);

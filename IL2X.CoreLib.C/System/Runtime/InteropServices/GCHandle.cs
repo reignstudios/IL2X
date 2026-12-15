@@ -5,7 +5,8 @@ namespace System.Runtime.InteropServices
 {
 	/// <summary>
 	/// What a <see cref="GCHandle"/> does with its object: the weak kinds do not keep it alive, the others do.
-	/// Deviation from .NET: finalizers never run, so WeakTrackResurrection is no different from Weak.
+	/// A WeakTrackResurrection handle still has its object while the finalizer of the object runs and when the
+	/// finalizer has made the object reachable again; a Weak handle is empty from the moment the finalizer is due.
 	/// </summary>
 	public enum GCHandleType
 	{
@@ -49,7 +50,7 @@ namespace System.Runtime.InteropServices
 		{
 			if ((uint)type > (uint)GCHandleType.Pinned) throw new ArgumentOutOfRangeException("type", "Enum value was out of legal range.");
 
-			nint handle = ((nint)GCHandleTable.Add(value, type <= GCHandleType.WeakTrackResurrection) + 1) << 1;
+			nint handle = ((nint)GCHandleTable.Add(value, type) + 1) << 1;
 			if (type == GCHandleType.Pinned) handle |= 1;
 			return new GCHandle(handle);
 		}
@@ -147,9 +148,10 @@ namespace System.Runtime.InteropServices
 			// a weak slot of the collector, see WeakSlot
 			private nint _target;
 
-			internal WeakTarget(object? target)
+			internal WeakTarget(object? target, bool tracking)
 			{
-				WeakSlot.Add(ref _target);
+				if (tracking) WeakSlot.AddTracking(ref _target);
+				else WeakSlot.Add(ref _target);
 				WeakSlot.Set(ref _target, target);
 			}
 
@@ -171,9 +173,9 @@ namespace System.Runtime.InteropServices
 
 		private static void Unlock() => Interlocked.Exchange(ref s_lock, 0);
 
-		internal static int Add(object? target, bool weak)
+		internal static int Add(object? target, GCHandleType type)
 		{
-			if (weak) target = new WeakTarget(target);
+			if (type <= GCHandleType.WeakTrackResurrection) target = new WeakTarget(target, type == GCHandleType.WeakTrackResurrection);
 			Lock();
 			try
 			{
