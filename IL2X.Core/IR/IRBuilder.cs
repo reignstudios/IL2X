@@ -1675,10 +1675,27 @@ public sealed partial class IRBuilder
 				var read = structureType != null
 					? types.Interop.GetStructureMethod(structureType, target.GenericArguments.Count == 0 ? StructureOperation.ReadObject : StructureOperation.Read)
 					: null;
-				if (read == null) break;
+				if (read != null)
+				{
+					Push(new IRCall(read, [arguments[0]], IRCallKind.Direct));
+					return;
+				}
 
-				Push(new IRCall(read, [arguments[0]], IRCallKind.Direct));
-				return;
+				// PtrToStructure(ptr, typeof(X)) for a structure that is copied as it is: the value is boxed by
+				// code of the program, like any other value of X. The body of the method makes the object from
+				// the description of the type, which is only complete for types the program boxes somewhere.
+				if (target.GenericArguments.Count == 0 && arguments.Length == 2 && arguments[1] is IRLoadToken
+					&& structureType is { GenericArguments.Count: 0, Definition.HasGenericParameters: false }
+					&& (structureType.Kind == ResolvedTypeKind.Struct || structureType.IsPrimitive) && !types.IsMissingType(structureType))
+				{
+					var helper = target.DeclaringType.Definition!.Methods.FirstOrDefault(candidate => candidate.Name == "PtrToStructureBoxed")
+						?? throw new CompilationException("IL2X.CoreLib.C does not define Marshal.PtrToStructureBoxed");
+					var instance = new GenericInstanceMethod(helper);
+					instance.GenericArguments.Add(SyntheticCode.Reference(structureType));
+					Push(new IRCall(types.ResolveMethod(instance, context), [arguments[0]], IRCallKind.Direct));
+					return;
+				}
+				break;
 			}
 			case RuntimeIntrinsics.MarshalStructureToPtr:
 			{

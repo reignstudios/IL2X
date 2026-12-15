@@ -27,6 +27,16 @@ internal static unsafe class Program
 		public override string ToString() => Tag.ToString() + " " + Value.ToString() + " " + Small.ToString() + " " + Large.ToString() + " " + Ratio.ToString();
 	}
 
+	// a structure the program only ever has as an object through Marshal.PtrToStructure(IntPtr, Type)
+	[StructLayout(LayoutKind.Sequential)]
+	private struct Whole : IComparable<Whole>
+	{
+		public int Number;
+		public int Other;
+		public int CompareTo(Whole other) => Number.CompareTo(other.Number);
+		public override string ToString() => "whole " + Number.ToString() + " " + Other.ToString();
+	}
+
 	[StructLayout(LayoutKind.Sequential, Pack = 1)]
 	private struct Packed
 	{
@@ -265,12 +275,34 @@ internal static unsafe class Program
 			IntPtr at = (IntPtr)(s_memory + offset);
 			Marshal.StructureToPtr(new Vector3(offset, 0.25f * offset, -offset), at, false);
 			Vector3 vector = Marshal.PtrToStructure<Vector3>(at);
+			object boxed = Marshal.PtrToStructure(at, typeof(Vector3))!;
 
 			IntPtr second = (IntPtr)(s_memory + 40 + offset);
 			Marshal.StructureToPtr((object)new Record { Tag = (byte)offset, Value = 1.0 / offset, Small = (short)-offset, Large = 1L << (8 * offset), Ratio = offset }, second, true);
-			Console.WriteLine("+" + offset + ": " + vector + " " + Marshal.PtrToStructure<Record>(second)
+			Console.WriteLine("+" + offset + ": " + vector + " " + boxed + " " + Marshal.PtrToStructure<Record>(second) + " | " + (Record)Marshal.PtrToStructure(second, typeof(Record))!
 				+ " " + s_memory[offset - 1].ToString("X2") + s_memory[offset + 12].ToString("X2"));
 		}
+
+		// the type as an object: the structure comes back as an object of that type
+		for (int offset = 0; offset != 2; ++offset)
+		{
+			IntPtr at = (IntPtr)(s_memory + 80 + offset);
+			Marshal.StructureToPtr(new Vector3(1, 2, 3), at, false);
+			object vector = Marshal.PtrToStructure(at, typeof(Vector3))!;
+			Console.WriteLine(vector.ToString() + " " + (vector.GetType() == typeof(Vector3)) + " " + (vector is Vector3) + " " + vector.Equals(new Vector3(1, 2, 3)) + " " + vector.Equals(new Vector3(1, 2, 4))
+				+ " " + (vector.GetHashCode() == new Vector3(1, 2, 3).GetHashCode()) + " " + ((Vector3)vector).Z + " " + ReferenceEquals(vector, Marshal.PtrToStructure(at, typeof(Vector3))));
+
+			Marshal.StructureToPtr(new Whole { Number = 77 + offset, Other = -5 }, at, false);
+			object whole = Marshal.PtrToStructure(at, typeof(Whole))!;
+			IComparable<Whole> comparable = (IComparable<Whole>)whole;
+			Console.WriteLine(whole + " " + whole.GetType().Name + " " + comparable.CompareTo(new Whole { Number = 78 }) + " " + whole.Equals(whole));
+
+			Marshal.WriteInt64(at, 0x0102030405060708);
+			object number = Marshal.PtrToStructure(at, typeof(int))!;
+			object real = Marshal.PtrToStructure(at, typeof(double))!;
+			Console.WriteLine(number + " " + number.GetType().Name + " " + ((int)number).ToString("X") + " " + real + " " + ((long)Marshal.PtrToStructure(at, typeof(long))!).ToString("X"));
+		}
+		Console.WriteLine((Marshal.PtrToStructure(IntPtr.Zero, typeof(Vector3)) == null) + " " + (Marshal.PtrToStructure(IntPtr.Zero, typeof(int)) == null));
 
 		Fill();
 		Marshal.StructureToPtr(new Vector3(7, 8, 9), (IntPtr)(s_memory + 13), true);

@@ -428,6 +428,16 @@ namespace System.Runtime.InteropServices
 		}
 
 		/// <summary>
+		/// PtrToStructure(ptr, typeof(T)) for a structure that is copied as it is: the compiler calls this
+		/// instead, so the value is boxed by code it sees and the object is a T like any other.
+		/// </summary>
+		internal static object? PtrToStructureBoxed<T>(IntPtr ptr) where T : struct
+		{
+			if (ptr == 0) return null;
+			return Unsafe.ReadUnaligned<T>((void*)ptr);
+		}
+
+		/// <summary>
 		/// Reads a structure of a type given as an object and returns it boxed; a null address gives null.
 		/// Deviation from .NET: when the type is not typeof(X) at the call the bytes are copied as they are.
 		/// </summary>
