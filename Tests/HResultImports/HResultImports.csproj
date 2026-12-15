@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <IL2XExpectedExitCode>18</IL2XExpectedExitCode>
+  </PropertyGroup>
+
+  <!-- the static library that becomes part of the program, and the library whose P/Invoke methods the linker binds to it -->
+  <ItemGroup>
+    <DirectPInvoke Include="HResultNative" />
+    <NativeLibrary Include="HResultNative.c" />
+  </ItemGroup>
+
+</Project>

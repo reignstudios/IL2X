@@ -519,6 +519,12 @@ namespace IL2X.Runtime
 
 		internal static void ThrowArgumentNull(string name) => throw new ArgumentNullException(name);
 
+		/// <summary>What a native function returned whose HRESULT is not the result of its method (PreserveSig = false).</summary>
+		internal static void ThrowForHResult(int result)
+		{
+			if (result < 0) throw Marshal.GetExceptionForHR(result)!;
+		}
+
 		/// <summary>A structure is read from a null address (Marshal.PtrToStructure of a value type).</summary>
 		internal static void ThrowNullReference() => throw new NullReferenceException();
 

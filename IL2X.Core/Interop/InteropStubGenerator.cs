@@ -29,7 +29,7 @@ namespace IL2X.Core.Interop;
 /// signature cannot be converted; the caller turns that into code that throws when it is reached.
 /// Not supported: arrays of structures with fields that need conversion, arrays by reference, 'ref string',
 /// arrays as fields other than by-value arrays (UnmanagedType.ByValArray) of elements that need no
-/// conversion, COM interfaces, VARIANT, BSTR, SAFEARRAY, custom marshallers, PreserveSig = false.
+/// conversion, COM interfaces, VARIANT, BSTR, SAFEARRAY, custom marshallers.
 /// </summary>
 /// <summary>
 /// A P/Invoke method the linker binds (<see cref="DirectPInvokeSet"/>): the method, the library it names, the
@@ -861,7 +861,6 @@ internal sealed partial class InteropStubGenerator
 	{
 		var info = method.PInvokeInfo;
 		if (info?.Module == null) throw Unsupported("it does not name a native library");
-		if (!method.IsPreserveSig) throw Unsupported("PreserveSig = false is not supported");
 		if (method.HasGenericParameters || method.DeclaringType.HasGenericParameters) throw Unsupported("generic P/Invoke methods are not supported");
 
 		string entryPoint = string.IsNullOrEmpty(info.EntryPoint) ? method.Name : info.EntryPoint;
@@ -912,7 +911,7 @@ internal sealed partial class InteropStubGenerator
 			il.Append(found);
 		}
 
-		var site = EmitNativeCall(il, method, stub, 0, settings, function);
+		var site = EmitNativeCall(il, method, stub, 0, settings, function, !method.IsPreserveSig);
 		Finish(stub);
 		holder.Type.Methods.Add(stub);
 		if (direct) directImports.Add(address, new DirectImport(method, info.Module.Name, symbol, site));
@@ -934,8 +933,14 @@ internal sealed partial class InteropStubGenerator
 	/// (starting at <paramref name="firstArgument"/>) as the parameters of <paramref name="signature"/> say,
 	/// calls the function whose address is in <paramref name="function"/>, converts and returns the result.
 	/// Returns the signature the native function is called with.
+	///
+	/// With <paramref name="returnsHResult"/> (PreserveSig = false) the native function returns an HRESULT, which
+	/// becomes an exception when it says failure, and what the method returns is written through an address
+	/// that is passed as one more argument, the last one. Arguments are copied back and released before the
+	/// exception is thrown (.NET does not copy back after a failure).
 	/// </summary>
-	private CallSite EmitNativeCall(ILProcessor il, MethodDefinition signature, MethodDefinition stub, int firstArgument, CallSettings settings, VariableDefinition function)
+	private CallSite EmitNativeCall(ILProcessor il, MethodDefinition signature, MethodDefinition stub, int firstArgument, CallSettings settings, VariableDefinition function,
+		bool returnsHResult = false)
 	{
 		// ---- result ----
 		var returnType = StripModifiers(signature.ReturnType);
@@ -1004,7 +1009,7 @@ internal sealed partial class InteropStubGenerator
 		}
 
 		// ---- arguments ----
-		var site = new CallSite(nativeReturnType) { CallingConvention = settings.Convention };
+		var site = new CallSite(returnsHResult ? int32Type : nativeReturnType) { CallingConvention = settings.Convention };
 		var plans = new List<ArgumentPlan>();
 		for (int i = 0; i != signature.Parameters.Count; ++i)
 		{
@@ -1026,16 +1031,29 @@ internal sealed partial class InteropStubGenerator
 		}
 		prepareResult?.Invoke();
 
+		VariableDefinition? result = returnsValue ? Local(il, nativeReturnType) : null;
+		if (returnsHResult && result != null)
+		{
+			site.Parameters.Add(new ParameterDefinition(new PointerType(nativeReturnType)));
+			il.Emit(OpCodes.Ldloca, result);
+			il.Emit(OpCodes.Initobj, nativeReturnType);
+		}
+
 		// ---- the call ----
 		if (settings.SetLastError) il.Emit(OpCodes.Call, Helper("ClearLastError"));
 		foreach (var plan in plans) plan.Load();
+		if (returnsHResult && result != null) il.Emit(OpCodes.Ldloca, result);
 		il.Emit(OpCodes.Ldloc, function);
 		il.Emit(OpCodes.Calli, site);
 
-		VariableDefinition? result = null;
-		if (returnsValue)
+		VariableDefinition? hresult = null;
+		if (returnsHResult)
 		{
-			result = Local(il, nativeReturnType);
+			hresult = Local(il, int32Type);
+			il.Emit(OpCodes.Stloc, hresult);
+		}
+		else if (result != null)
+		{
 			il.Emit(OpCodes.Stloc, result);
 		}
 
@@ -1043,6 +1061,12 @@ internal sealed partial class InteropStubGenerator
 		if (settings.SetLastError) il.Emit(OpCodes.Call, Helper("SaveLastError"));
 
 		foreach (var plan in plans) plan.After?.Invoke();
+
+		if (hresult != null)
+		{
+			il.Emit(OpCodes.Ldloc, hresult);
+			il.Emit(OpCodes.Call, Helper("ThrowForHResult"));
+		}
 
 		if (result != null)
 		{

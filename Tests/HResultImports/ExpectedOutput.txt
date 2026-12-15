@@ -1,0 +1,14 @@
+checked: 0 1 80070057
+check -1: ArgumentException 80070057
+check 101: COMException 80004005
+divide: 8 -3
+divide by zero: ArgumentException 80070057
+half: 2.5
+even: True False
+even -1: NotImplementedException 80004001
+next: 1 True
+next: 2 True
+next: 3 True
+next: COMException 80004005
+counter: 4
+calls: 18
