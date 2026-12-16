@@ -1422,15 +1422,18 @@ public sealed partial class IRBuilder
 
 			// ---- constants of the SIMD level ----
 			case RuntimeIntrinsics.InstructionSetIsSupported:
-				PushInt32(target.DeclaringType.IsInstructionSetSupported ? 1 : 0);
+				// in the code of Vector128, Vector256 and Vector512 only the sets that vector type runs on
+				PushInt32(target.DeclaringType.IsInstructionSetSupportedIn(method.DeclaringType) ? 1 : 0);
 				return;
 			case RuntimeIntrinsics.Vector64IsHardwareAccelerated:
 				// no level has instructions for vectors of 64 bits: they are plain code everywhere
 				PushInt32(0);
 				return;
 			case RuntimeIntrinsics.Vector128IsHardwareAccelerated:
-			case RuntimeIntrinsics.VectorIsHardwareAccelerated:
 				PushInt32(types.Simd.IsVector128Accelerated ? 1 : 0);
+				return;
+			case RuntimeIntrinsics.VectorIsHardwareAccelerated:
+				PushInt32(types.Simd.IsVectorAccelerated ? 1 : 0);
 				return;
 			case RuntimeIntrinsics.Vector256IsHardwareAccelerated:
 				PushInt32(types.Simd.IsVector256Accelerated ? 1 : 0);
@@ -1815,7 +1818,7 @@ public sealed partial class IRBuilder
 		// A hardware intrinsic of an instruction set the SIMD level does not have. Code that tests
 		// IsSupported first never gets here, because the branch on that constant is dropped; what is left are
 		// unguarded calls, which throw like they do in .NET on a CPU without the instruction set.
-		if (target.DeclaringType.IsInstructionSetClass && !target.DeclaringType.IsInstructionSetSupported)
+		if (target.DeclaringType.IsInstructionSetClass && !target.DeclaringType.IsInstructionSetSupportedIn(method.DeclaringType))
 		{
 			EmitThrow("ThrowPlatformNotSupported");
 			if (target.ReturnType.Kind != ResolvedTypeKind.Void) stack.Add(DefaultValue(target.ReturnType));

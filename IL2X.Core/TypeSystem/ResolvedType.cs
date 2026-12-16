@@ -212,6 +212,35 @@ public sealed class ResolvedType
 		}
 	}
 
+	/// <summary>
+	/// The methods of this hardware intrinsics class can be used in the code of a type. That is
+	/// <see cref="IsInstructionSetSupported"/> everywhere but in the code of Vector128, Vector256 and Vector512
+	/// (the static class and the struct of each): there the instruction set also has to be one the vector type
+	/// runs on (see <see cref="SimdDescription.IsSupportedIn"/>), so that a vector type that was taken off its
+	/// instructions goes down its other path although the program is built for them.
+	/// </summary>
+	public bool IsInstructionSetSupportedIn(ResolvedType user)
+	{
+		if (!IsInstructionSetSupported) return false;
+		return user.VectorCodeType is not { } vectorType || Context.Simd.IsSupportedIn(vectorType, instructionSet);
+	}
+
+	/// <summary>Vector128, Vector256 or Vector512 for the static class and the struct of that name in System.Runtime.Intrinsics; null for every other type.</summary>
+	private VectorType? VectorCodeType
+	{
+		get
+		{
+			if ((Definition ?? GenericDefinition) is not { Namespace: "System.Runtime.Intrinsics", DeclaringType: null } definition) return null;
+			return definition.Name switch
+			{
+				"Vector128" or "Vector128`1" => VectorType.Vector128,
+				"Vector256" or "Vector256`1" => VectorType.Vector256,
+				"Vector512" or "Vector512`1" => VectorType.Vector512,
+				_ => null
+			};
+		}
+	}
+
 	/// <summary>A SIMD vector struct ([NativeVector]): Vector64&lt;T&gt;, Vector128&lt;T&gt;, Vector256&lt;T&gt;, Vector512&lt;T&gt; or System.Numerics.Vector&lt;T&gt;.</summary>
 	public bool IsVector
 	{

@@ -153,6 +153,32 @@ public sealed class SimdDescription
 	/// </summary>
 	public VectorSet VectorChoice(VectorType type) => vectorChoices[(int)type];
 
+	/// <summary>
+	/// Whether the code of a vector type may use an instruction set: the build level has it, and it is not above
+	/// what the type runs on. The build level alone would not do: with Vector256 put on
+	/// <see cref="VectorSet.Sse"/> in a build for x86-64-v3, <c>Avx2.IsSupported</c> is true for the program, but
+	/// the code of Vector256 has to take the path of the two halves. <see cref="VectorSet.Sse"/> covers the sets
+	/// up to x86-64-v2, <see cref="VectorSet.Avx2"/> up to x86-64-v3 and <see cref="VectorSet.Avx512"/> all of
+	/// them; a type on <see cref="VectorSet.Software"/> uses none.
+	/// </summary>
+	public bool IsSupportedIn(VectorType type, InstructionSet instructionSet)
+	{
+		if (!IsSupported(instructionSet)) return false;
+
+		// the x86 levels are the first rows of the table, so an index is a level there
+		int highest = VectorChoice(type) switch
+		{
+			VectorSet.Sse => 1,
+			VectorSet.Avx2 => 2,
+			VectorSet.Avx512 => 3,
+			_ => -1
+		};
+		return Array.FindIndex(levels, level => level.Adds.Contains(instructionSet)) <= highest;
+	}
+
+	/// <summary>Vector&lt;T&gt; operations run on SIMD instructions, of 128 or 256 bits.</summary>
+	public bool IsVectorAccelerated => VectorChoice(VectorType.Vector) != VectorSet.Software;
+
 	/// <summary>Vector128 operations run on SIMD instructions. As in .NET this needs SSE2 on x86.</summary>
 	public bool IsVector128Accelerated => VectorChoice(VectorType.Vector128) == VectorSet.Sse;
 

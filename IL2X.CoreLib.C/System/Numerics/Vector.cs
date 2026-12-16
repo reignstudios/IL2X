@@ -7,8 +7,11 @@ using IL2X;
 namespace System.Numerics
 {
 	/// <summary>
-	/// Operations on <see cref="Vector{T}"/>. They are the operations of <see cref="Vector256"/> in a SIMD
-	/// level where Vector&lt;T&gt; has 256 bits and those of <see cref="Vector128"/> in all others.
+	/// Operations on <see cref="Vector{T}"/>. They are the operations of <see cref="Vector256"/> in a build
+	/// where Vector&lt;T&gt; has 256 bits and those of <see cref="Vector128"/> in all others. Every operation
+	/// picks the one of the two by the size of Vector&lt;T&gt; ('Vector&lt;byte&gt;.Count == 32'), not by
+	/// <c>Vector256.IsHardwareAccelerated</c>: a build can put Vector256 on 256 bit instructions and leave
+	/// Vector&lt;T&gt; at 128 bits.
 	///
 	/// How vector code is compiled (the model of .NET Native AOT):
 	///  - <c>IsHardwareAccelerated</c>, the <c>IsSupported</c> of the hardware intrinsics classes, <c>Count</c> and
@@ -22,7 +25,7 @@ namespace System.Numerics
 	/// </summary>
 	public static unsafe partial class Vector
 	{
-		/// <summary>Operations on Vector&lt;T&gt; use vector instructions in the SIMD level of the build.</summary>
+		/// <summary>Operations on Vector&lt;T&gt; use vector instructions in this build.</summary>
 		public static extern bool IsHardwareAccelerated { [RuntimeIntrinsic(RuntimeIntrinsics.VectorIsHardwareAccelerated)] get; }
 
 		// ---- reinterpretation ----
@@ -73,7 +76,7 @@ namespace System.Numerics
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		public static Vector<T> Create<T>(T value)
 		{
-			if (Vector256.IsHardwareAccelerated) return Vector256.Create(value).AsVector();
+			if (Vector<byte>.Count == 32) return Vector256.Create(value).AsVector();
 			return Vector128.Create(value).AsVector();
 		}
 
@@ -181,21 +184,21 @@ namespace System.Numerics
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		public static Vector<T> Add<T>(Vector<T> left, Vector<T> right)
 		{
-			if (Vector256.IsHardwareAccelerated) return Vector256.Add(left.AsVector256(), right.AsVector256()).AsVector();
+			if (Vector<byte>.Count == 32) return Vector256.Add(left.AsVector256(), right.AsVector256()).AsVector();
 			return Vector128.Add(left.AsVector128(), right.AsVector128()).AsVector();
 		}
 
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		public static Vector<T> Subtract<T>(Vector<T> left, Vector<T> right)
 		{
-			if (Vector256.IsHardwareAccelerated) return Vector256.Subtract(left.AsVector256(), right.AsVector256()).AsVector();
+			if (Vector<byte>.Count == 32) return Vector256.Subtract(left.AsVector256(), right.AsVector256()).AsVector();
 			return Vector128.Subtract(left.AsVector128(), right.AsVector128()).AsVector();
 		}
 
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		public static Vector<T> Multiply<T>(Vector<T> left, Vector<T> right)
 		{
-			if (Vector256.IsHardwareAccelerated) return Vector256.Multiply(left.AsVector256(), right.AsVector256()).AsVector();
+			if (Vector<byte>.Count == 32) return Vector256.Multiply(left.AsVector256(), right.AsVector256()).AsVector();
 			return Vector128.Multiply(left.AsVector128(), right.AsVector128()).AsVector();
 		}
 
@@ -208,7 +211,7 @@ namespace System.Numerics
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		public static Vector<T> Divide<T>(Vector<T> left, Vector<T> right)
 		{
-			if (Vector256.IsHardwareAccelerated) return Vector256.Divide(left.AsVector256(), right.AsVector256()).AsVector();
+			if (Vector<byte>.Count == 32) return Vector256.Divide(left.AsVector256(), right.AsVector256()).AsVector();
 			return Vector128.Divide(left.AsVector128(), right.AsVector128()).AsVector();
 		}
 
@@ -218,7 +221,7 @@ namespace System.Numerics
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		public static Vector<T> Negate<T>(Vector<T> value)
 		{
-			if (Vector256.IsHardwareAccelerated) return Vector256.Negate(value.AsVector256()).AsVector();
+			if (Vector<byte>.Count == 32) return Vector256.Negate(value.AsVector256()).AsVector();
 			return Vector128.Negate(value.AsVector128()).AsVector();
 		}
 
@@ -226,14 +229,14 @@ namespace System.Numerics
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		public static Vector<T> Abs<T>(Vector<T> value)
 		{
-			if (Vector256.IsHardwareAccelerated) return Vector256.Abs(value.AsVector256()).AsVector();
+			if (Vector<byte>.Count == 32) return Vector256.Abs(value.AsVector256()).AsVector();
 			return Vector128.Abs(value.AsVector128()).AsVector();
 		}
 
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		public static Vector<T> SquareRoot<T>(Vector<T> value)
 		{
-			if (Vector256.IsHardwareAccelerated) return Vector256.Sqrt(value.AsVector256()).AsVector();
+			if (Vector<byte>.Count == 32) return Vector256.Sqrt(value.AsVector256()).AsVector();
 			return Vector128.Sqrt(value.AsVector128()).AsVector();
 		}
 
@@ -241,7 +244,7 @@ namespace System.Numerics
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		public static T Sum<T>(Vector<T> vector)
 		{
-			if (Vector256.IsHardwareAccelerated) return Vector256.Sum(vector.AsVector256());
+			if (Vector<byte>.Count == 32) return Vector256.Sum(vector.AsVector256());
 			return Vector128.Sum(vector.AsVector128());
 		}
 
@@ -255,7 +258,7 @@ namespace System.Numerics
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		public static Vector<T> Min<T>(Vector<T> left, Vector<T> right)
 		{
-			if (Vector256.IsHardwareAccelerated) return Vector256.Min(left.AsVector256(), right.AsVector256()).AsVector();
+			if (Vector<byte>.Count == 32) return Vector256.Min(left.AsVector256(), right.AsVector256()).AsVector();
 			return Vector128.Min(left.AsVector128(), right.AsVector128()).AsVector();
 		}
 
@@ -263,7 +266,7 @@ namespace System.Numerics
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		public static Vector<T> Max<T>(Vector<T> left, Vector<T> right)
 		{
-			if (Vector256.IsHardwareAccelerated) return Vector256.Max(left.AsVector256(), right.AsVector256()).AsVector();
+			if (Vector<byte>.Count == 32) return Vector256.Max(left.AsVector256(), right.AsVector256()).AsVector();
 			return Vector128.Max(left.AsVector128(), right.AsVector128()).AsVector();
 		}
 
@@ -271,7 +274,7 @@ namespace System.Numerics
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		public static Vector<T> MinNative<T>(Vector<T> left, Vector<T> right)
 		{
-			if (Vector256.IsHardwareAccelerated) return Vector256.MinNative(left.AsVector256(), right.AsVector256()).AsVector();
+			if (Vector<byte>.Count == 32) return Vector256.MinNative(left.AsVector256(), right.AsVector256()).AsVector();
 			return Vector128.MinNative(left.AsVector128(), right.AsVector128()).AsVector();
 		}
 
@@ -279,7 +282,7 @@ namespace System.Numerics
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		public static Vector<T> MaxNative<T>(Vector<T> left, Vector<T> right)
 		{
-			if (Vector256.IsHardwareAccelerated) return Vector256.MaxNative(left.AsVector256(), right.AsVector256()).AsVector();
+			if (Vector<byte>.Count == 32) return Vector256.MaxNative(left.AsVector256(), right.AsVector256()).AsVector();
 			return Vector128.MaxNative(left.AsVector128(), right.AsVector128()).AsVector();
 		}
 
@@ -291,21 +294,21 @@ namespace System.Numerics
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		public static Vector<T> BitwiseAnd<T>(Vector<T> left, Vector<T> right)
 		{
-			if (Vector256.IsHardwareAccelerated) return Vector256.BitwiseAnd(left.AsVector256(), right.AsVector256()).AsVector();
+			if (Vector<byte>.Count == 32) return Vector256.BitwiseAnd(left.AsVector256(), right.AsVector256()).AsVector();
 			return Vector128.BitwiseAnd(left.AsVector128(), right.AsVector128()).AsVector();
 		}
 
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		public static Vector<T> BitwiseOr<T>(Vector<T> left, Vector<T> right)
 		{
-			if (Vector256.IsHardwareAccelerated) return Vector256.BitwiseOr(left.AsVector256(), right.AsVector256()).AsVector();
+			if (Vector<byte>.Count == 32) return Vector256.BitwiseOr(left.AsVector256(), right.AsVector256()).AsVector();
 			return Vector128.BitwiseOr(left.AsVector128(), right.AsVector128()).AsVector();
 		}
 
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		public static Vector<T> Xor<T>(Vector<T> left, Vector<T> right)
 		{
-			if (Vector256.IsHardwareAccelerated) return Vector256.Xor(left.AsVector256(), right.AsVector256()).AsVector();
+			if (Vector<byte>.Count == 32) return Vector256.Xor(left.AsVector256(), right.AsVector256()).AsVector();
 			return Vector128.Xor(left.AsVector128(), right.AsVector128()).AsVector();
 		}
 
@@ -313,14 +316,14 @@ namespace System.Numerics
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		public static Vector<T> AndNot<T>(Vector<T> left, Vector<T> right)
 		{
-			if (Vector256.IsHardwareAccelerated) return Vector256.AndNot(left.AsVector256(), right.AsVector256()).AsVector();
+			if (Vector<byte>.Count == 32) return Vector256.AndNot(left.AsVector256(), right.AsVector256()).AsVector();
 			return Vector128.AndNot(left.AsVector128(), right.AsVector128()).AsVector();
 		}
 
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		public static Vector<T> OnesComplement<T>(Vector<T> vector)
 		{
-			if (Vector256.IsHardwareAccelerated) return Vector256.OnesComplement(vector.AsVector256()).AsVector();
+			if (Vector<byte>.Count == 32) return Vector256.OnesComplement(vector.AsVector256()).AsVector();
 			return Vector128.OnesComplement(vector.AsVector128()).AsVector();
 		}
 
@@ -332,7 +335,7 @@ namespace System.Numerics
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		public static Vector<T> ShiftLeft<T>(Vector<T> value, int shiftCount)
 		{
-			if (Vector256.IsHardwareAccelerated) return Vector256.ShiftLeft(value.AsVector256(), shiftCount).AsVector();
+			if (Vector<byte>.Count == 32) return Vector256.ShiftLeft(value.AsVector256(), shiftCount).AsVector();
 			return Vector128.ShiftLeft(value.AsVector128(), shiftCount).AsVector();
 		}
 
@@ -340,14 +343,14 @@ namespace System.Numerics
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		public static Vector<T> ShiftRightArithmetic<T>(Vector<T> value, int shiftCount)
 		{
-			if (Vector256.IsHardwareAccelerated) return Vector256.ShiftRightArithmetic(value.AsVector256(), shiftCount).AsVector();
+			if (Vector<byte>.Count == 32) return Vector256.ShiftRightArithmetic(value.AsVector256(), shiftCount).AsVector();
 			return Vector128.ShiftRightArithmetic(value.AsVector128(), shiftCount).AsVector();
 		}
 
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		public static Vector<T> ShiftRightLogical<T>(Vector<T> value, int shiftCount)
 		{
-			if (Vector256.IsHardwareAccelerated) return Vector256.ShiftRightLogical(value.AsVector256(), shiftCount).AsVector();
+			if (Vector<byte>.Count == 32) return Vector256.ShiftRightLogical(value.AsVector256(), shiftCount).AsVector();
 			return Vector128.ShiftRightLogical(value.AsVector128(), shiftCount).AsVector();
 		}
 
@@ -454,35 +457,35 @@ namespace System.Numerics
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		public static Vector<T> Equals<T>(Vector<T> left, Vector<T> right)
 		{
-			if (Vector256.IsHardwareAccelerated) return Vector256.Equals(left.AsVector256(), right.AsVector256()).AsVector();
+			if (Vector<byte>.Count == 32) return Vector256.Equals(left.AsVector256(), right.AsVector256()).AsVector();
 			return Vector128.Equals(left.AsVector128(), right.AsVector128()).AsVector();
 		}
 
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		public static Vector<T> GreaterThan<T>(Vector<T> left, Vector<T> right)
 		{
-			if (Vector256.IsHardwareAccelerated) return Vector256.GreaterThan(left.AsVector256(), right.AsVector256()).AsVector();
+			if (Vector<byte>.Count == 32) return Vector256.GreaterThan(left.AsVector256(), right.AsVector256()).AsVector();
 			return Vector128.GreaterThan(left.AsVector128(), right.AsVector128()).AsVector();
 		}
 
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		public static Vector<T> GreaterThanOrEqual<T>(Vector<T> left, Vector<T> right)
 		{
-			if (Vector256.IsHardwareAccelerated) return Vector256.GreaterThanOrEqual(left.AsVector256(), right.AsVector256()).AsVector();
+			if (Vector<byte>.Count == 32) return Vector256.GreaterThanOrEqual(left.AsVector256(), right.AsVector256()).AsVector();
 			return Vector128.GreaterThanOrEqual(left.AsVector128(), right.AsVector128()).AsVector();
 		}
 
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		public static Vector<T> LessThan<T>(Vector<T> left, Vector<T> right)
 		{
-			if (Vector256.IsHardwareAccelerated) return Vector256.LessThan(left.AsVector256(), right.AsVector256()).AsVector();
+			if (Vector<byte>.Count == 32) return Vector256.LessThan(left.AsVector256(), right.AsVector256()).AsVector();
 			return Vector128.LessThan(left.AsVector128(), right.AsVector128()).AsVector();
 		}
 
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		public static Vector<T> LessThanOrEqual<T>(Vector<T> left, Vector<T> right)
 		{
-			if (Vector256.IsHardwareAccelerated) return Vector256.LessThanOrEqual(left.AsVector256(), right.AsVector256()).AsVector();
+			if (Vector<byte>.Count == 32) return Vector256.LessThanOrEqual(left.AsVector256(), right.AsVector256()).AsVector();
 			return Vector128.LessThanOrEqual(left.AsVector128(), right.AsVector128()).AsVector();
 		}
 
@@ -506,70 +509,70 @@ namespace System.Numerics
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		public static bool EqualsAll<T>(Vector<T> left, Vector<T> right)
 		{
-			if (Vector256.IsHardwareAccelerated) return Vector256.EqualsAll(left.AsVector256(), right.AsVector256());
+			if (Vector<byte>.Count == 32) return Vector256.EqualsAll(left.AsVector256(), right.AsVector256());
 			return Vector128.EqualsAll(left.AsVector128(), right.AsVector128());
 		}
 
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		public static bool EqualsAny<T>(Vector<T> left, Vector<T> right)
 		{
-			if (Vector256.IsHardwareAccelerated) return Vector256.EqualsAny(left.AsVector256(), right.AsVector256());
+			if (Vector<byte>.Count == 32) return Vector256.EqualsAny(left.AsVector256(), right.AsVector256());
 			return Vector128.EqualsAny(left.AsVector128(), right.AsVector128());
 		}
 
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		public static bool GreaterThanAll<T>(Vector<T> left, Vector<T> right)
 		{
-			if (Vector256.IsHardwareAccelerated) return Vector256.GreaterThanAll(left.AsVector256(), right.AsVector256());
+			if (Vector<byte>.Count == 32) return Vector256.GreaterThanAll(left.AsVector256(), right.AsVector256());
 			return Vector128.GreaterThanAll(left.AsVector128(), right.AsVector128());
 		}
 
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		public static bool GreaterThanAny<T>(Vector<T> left, Vector<T> right)
 		{
-			if (Vector256.IsHardwareAccelerated) return Vector256.GreaterThanAny(left.AsVector256(), right.AsVector256());
+			if (Vector<byte>.Count == 32) return Vector256.GreaterThanAny(left.AsVector256(), right.AsVector256());
 			return Vector128.GreaterThanAny(left.AsVector128(), right.AsVector128());
 		}
 
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		public static bool GreaterThanOrEqualAll<T>(Vector<T> left, Vector<T> right)
 		{
-			if (Vector256.IsHardwareAccelerated) return Vector256.GreaterThanOrEqualAll(left.AsVector256(), right.AsVector256());
+			if (Vector<byte>.Count == 32) return Vector256.GreaterThanOrEqualAll(left.AsVector256(), right.AsVector256());
 			return Vector128.GreaterThanOrEqualAll(left.AsVector128(), right.AsVector128());
 		}
 
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		public static bool GreaterThanOrEqualAny<T>(Vector<T> left, Vector<T> right)
 		{
-			if (Vector256.IsHardwareAccelerated) return Vector256.GreaterThanOrEqualAny(left.AsVector256(), right.AsVector256());
+			if (Vector<byte>.Count == 32) return Vector256.GreaterThanOrEqualAny(left.AsVector256(), right.AsVector256());
 			return Vector128.GreaterThanOrEqualAny(left.AsVector128(), right.AsVector128());
 		}
 
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		public static bool LessThanAll<T>(Vector<T> left, Vector<T> right)
 		{
-			if (Vector256.IsHardwareAccelerated) return Vector256.LessThanAll(left.AsVector256(), right.AsVector256());
+			if (Vector<byte>.Count == 32) return Vector256.LessThanAll(left.AsVector256(), right.AsVector256());
 			return Vector128.LessThanAll(left.AsVector128(), right.AsVector128());
 		}
 
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		public static bool LessThanAny<T>(Vector<T> left, Vector<T> right)
 		{
-			if (Vector256.IsHardwareAccelerated) return Vector256.LessThanAny(left.AsVector256(), right.AsVector256());
+			if (Vector<byte>.Count == 32) return Vector256.LessThanAny(left.AsVector256(), right.AsVector256());
 			return Vector128.LessThanAny(left.AsVector128(), right.AsVector128());
 		}
 
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		public static bool LessThanOrEqualAll<T>(Vector<T> left, Vector<T> right)
 		{
-			if (Vector256.IsHardwareAccelerated) return Vector256.LessThanOrEqualAll(left.AsVector256(), right.AsVector256());
+			if (Vector<byte>.Count == 32) return Vector256.LessThanOrEqualAll(left.AsVector256(), right.AsVector256());
 			return Vector128.LessThanOrEqualAll(left.AsVector128(), right.AsVector128());
 		}
 
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		public static bool LessThanOrEqualAny<T>(Vector<T> left, Vector<T> right)
 		{
-			if (Vector256.IsHardwareAccelerated) return Vector256.LessThanOrEqualAny(left.AsVector256(), right.AsVector256());
+			if (Vector<byte>.Count == 32) return Vector256.LessThanOrEqualAny(left.AsVector256(), right.AsVector256());
 			return Vector128.LessThanOrEqualAny(left.AsVector128(), right.AsVector128());
 		}
 
@@ -578,28 +581,28 @@ namespace System.Numerics
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		public static Vector<float> Floor(Vector<float> vector)
 		{
-			if (Vector256.IsHardwareAccelerated) return Vector256.Floor(vector.AsVector256()).AsVector();
+			if (Vector<byte>.Count == 32) return Vector256.Floor(vector.AsVector256()).AsVector();
 			return Vector128.Floor(vector.AsVector128()).AsVector();
 		}
 
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		public static Vector<double> Floor(Vector<double> vector)
 		{
-			if (Vector256.IsHardwareAccelerated) return Vector256.Floor(vector.AsVector256()).AsVector();
+			if (Vector<byte>.Count == 32) return Vector256.Floor(vector.AsVector256()).AsVector();
 			return Vector128.Floor(vector.AsVector128()).AsVector();
 		}
 
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		public static Vector<float> Ceiling(Vector<float> vector)
 		{
-			if (Vector256.IsHardwareAccelerated) return Vector256.Ceiling(vector.AsVector256()).AsVector();
+			if (Vector<byte>.Count == 32) return Vector256.Ceiling(vector.AsVector256()).AsVector();
 			return Vector128.Ceiling(vector.AsVector128()).AsVector();
 		}
 
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		public static Vector<double> Ceiling(Vector<double> vector)
 		{
-			if (Vector256.IsHardwareAccelerated) return Vector256.Ceiling(vector.AsVector256()).AsVector();
+			if (Vector<byte>.Count == 32) return Vector256.Ceiling(vector.AsVector256()).AsVector();
 			return Vector128.Ceiling(vector.AsVector128()).AsVector();
 		}
 
@@ -607,28 +610,28 @@ namespace System.Numerics
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		public static Vector<float> Round(Vector<float> vector)
 		{
-			if (Vector256.IsHardwareAccelerated) return Vector256.Round(vector.AsVector256()).AsVector();
+			if (Vector<byte>.Count == 32) return Vector256.Round(vector.AsVector256()).AsVector();
 			return Vector128.Round(vector.AsVector128()).AsVector();
 		}
 
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		public static Vector<double> Round(Vector<double> vector)
 		{
-			if (Vector256.IsHardwareAccelerated) return Vector256.Round(vector.AsVector256()).AsVector();
+			if (Vector<byte>.Count == 32) return Vector256.Round(vector.AsVector256()).AsVector();
 			return Vector128.Round(vector.AsVector128()).AsVector();
 		}
 
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		public static Vector<float> Truncate(Vector<float> vector)
 		{
-			if (Vector256.IsHardwareAccelerated) return Vector256.Truncate(vector.AsVector256()).AsVector();
+			if (Vector<byte>.Count == 32) return Vector256.Truncate(vector.AsVector256()).AsVector();
 			return Vector128.Truncate(vector.AsVector128()).AsVector();
 		}
 
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		public static Vector<double> Truncate(Vector<double> vector)
 		{
-			if (Vector256.IsHardwareAccelerated) return Vector256.Truncate(vector.AsVector256()).AsVector();
+			if (Vector<byte>.Count == 32) return Vector256.Truncate(vector.AsVector256()).AsVector();
 			return Vector128.Truncate(vector.AsVector128()).AsVector();
 		}
 
@@ -636,7 +639,7 @@ namespace System.Numerics
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		public static Vector<int> ConvertToInt32(Vector<float> vector)
 		{
-			if (Vector256.IsHardwareAccelerated) return Vector256.ConvertToInt32(vector.AsVector256()).AsVector();
+			if (Vector<byte>.Count == 32) return Vector256.ConvertToInt32(vector.AsVector256()).AsVector();
 			return Vector128.ConvertToInt32(vector.AsVector128()).AsVector();
 		}
 
@@ -644,7 +647,7 @@ namespace System.Numerics
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		public static Vector<int> ConvertToInt32Native(Vector<float> vector)
 		{
-			if (Vector256.IsHardwareAccelerated) return Vector256.ConvertToInt32Native(vector.AsVector256()).AsVector();
+			if (Vector<byte>.Count == 32) return Vector256.ConvertToInt32Native(vector.AsVector256()).AsVector();
 			return Vector128.ConvertToInt32Native(vector.AsVector128()).AsVector();
 		}
 
@@ -652,7 +655,7 @@ namespace System.Numerics
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		public static Vector<uint> ConvertToUInt32(Vector<float> vector)
 		{
-			if (Vector256.IsHardwareAccelerated) return Vector256.ConvertToUInt32(vector.AsVector256()).AsVector();
+			if (Vector<byte>.Count == 32) return Vector256.ConvertToUInt32(vector.AsVector256()).AsVector();
 			return Vector128.ConvertToUInt32(vector.AsVector128()).AsVector();
 		}
 
@@ -660,7 +663,7 @@ namespace System.Numerics
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		public static Vector<long> ConvertToInt64(Vector<double> vector)
 		{
-			if (Vector256.IsHardwareAccelerated) return Vector256.ConvertToInt64(vector.AsVector256()).AsVector();
+			if (Vector<byte>.Count == 32) return Vector256.ConvertToInt64(vector.AsVector256()).AsVector();
 			return Vector128.ConvertToInt64(vector.AsVector128()).AsVector();
 		}
 
@@ -668,35 +671,35 @@ namespace System.Numerics
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		public static Vector<ulong> ConvertToUInt64(Vector<double> vector)
 		{
-			if (Vector256.IsHardwareAccelerated) return Vector256.ConvertToUInt64(vector.AsVector256()).AsVector();
+			if (Vector<byte>.Count == 32) return Vector256.ConvertToUInt64(vector.AsVector256()).AsVector();
 			return Vector128.ConvertToUInt64(vector.AsVector128()).AsVector();
 		}
 
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		public static Vector<float> ConvertToSingle(Vector<int> vector)
 		{
-			if (Vector256.IsHardwareAccelerated) return Vector256.ConvertToSingle(vector.AsVector256()).AsVector();
+			if (Vector<byte>.Count == 32) return Vector256.ConvertToSingle(vector.AsVector256()).AsVector();
 			return Vector128.ConvertToSingle(vector.AsVector128()).AsVector();
 		}
 
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		public static Vector<float> ConvertToSingle(Vector<uint> vector)
 		{
-			if (Vector256.IsHardwareAccelerated) return Vector256.ConvertToSingle(vector.AsVector256()).AsVector();
+			if (Vector<byte>.Count == 32) return Vector256.ConvertToSingle(vector.AsVector256()).AsVector();
 			return Vector128.ConvertToSingle(vector.AsVector128()).AsVector();
 		}
 
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		public static Vector<double> ConvertToDouble(Vector<long> vector)
 		{
-			if (Vector256.IsHardwareAccelerated) return Vector256.ConvertToDouble(vector.AsVector256()).AsVector();
+			if (Vector<byte>.Count == 32) return Vector256.ConvertToDouble(vector.AsVector256()).AsVector();
 			return Vector128.ConvertToDouble(vector.AsVector128()).AsVector();
 		}
 
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		public static Vector<double> ConvertToDouble(Vector<ulong> vector)
 		{
-			if (Vector256.IsHardwareAccelerated) return Vector256.ConvertToDouble(vector.AsVector256()).AsVector();
+			if (Vector<byte>.Count == 32) return Vector256.ConvertToDouble(vector.AsVector256()).AsVector();
 			return Vector128.ConvertToDouble(vector.AsVector128()).AsVector();
 		}
 

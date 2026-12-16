@@ -18,6 +18,9 @@ namespace System.Runtime.Intrinsics
 	///    branch that is not taken is never compiled. Nothing is tested when the program runs.
 	///  - What is left of a method is the one path for its element type and level: a hardware intrinsic
 	///    where the level has one, and plain element by element code otherwise (always with --simd none).
+	///  - In the code of Vector128, Vector256 and Vector512 the <c>IsSupported</c> of an intrinsics class is only
+	///    true for the instructions the build runs that vector type on, which can be fewer than the program is
+	///    built for. Everywhere else it says what the program is built for.
 	///  - The results are the same in every level; where .NET leaves a result to the CPU, the documentation
 	///    of the member says what it is here.
 	/// </summary>
@@ -985,8 +988,8 @@ namespace System.Runtime.Intrinsics
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		public static Vector256<T> AsVector256<T>(this Vector<T> value)
 		{
-			// Vector<T> has 256 bits exactly when 256 bit vectors are hardware accelerated
-			if (IsHardwareAccelerated) return *(Vector256<T>*)&value;
+			// by the size of Vector<T>, not by IsHardwareAccelerated: a build can have one without the other
+			if (Vector<byte>.Count == 32) return *(Vector256<T>*)&value;
 			return Create(value.AsVector128(), default);
 		}
 	}
