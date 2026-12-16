@@ -5,7 +5,7 @@ namespace System.Runtime.Intrinsics.Arm
 {
 	/// <summary>
 	/// Instructions every ARM CPU has. As all hardware intrinsic classes, <see cref="IsSupported"/> is a constant
-	/// of the SIMD permutation a program is compiled for, and code behind a false check is not compiled.
+	/// of the SIMD level a program is compiled for, and code behind a false check is not compiled.
 	///
 	/// The ARM classes are compiled with the cross compilers of this machine, but have not run on an ARM CPU yet.
 	/// </summary>

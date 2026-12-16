@@ -8,7 +8,7 @@ namespace System.Numerics
 	///
 	/// These types are plain scalar code: a handful of float operations per member that C compilers inline and
 	/// vectorize themselves. .NET computes them with 128 bit vector instructions, and the code here is written
-	/// to return the very bits .NET returns on a x64 CPU with FMA, in every SIMD permutation:
+	/// to return the very bits .NET returns on a x64 CPU with FMA, in every SIMD level:
 	///  - Sums are added in the order of the vector code: a dot product is (x*x + y*y) + (z*z + w*w), with zeros
 	///    for the elements a type does not have.
 	///  - Where .NET uses a fused multiply-add (MultiplyAddEstimate: Lerp, Reflect, Transform, ...) so does this
@@ -194,11 +194,11 @@ namespace System.Numerics
 		/// <summary>
 		/// (left * right) + addend the way .NET computes MultiplyAddEstimate on a CPU with FMA: fused, the product
 		/// is not rounded. Members documented to use it (Lerp, Reflect, Transform, ...) therefore return the bits
-		/// they return in .NET on such a CPU, in every SIMD permutation.
+		/// they return in .NET on such a CPU, in every SIMD level.
 		///
 		/// Deviation from .NET: on a CPU without FMA .NET rounds the product, which gives a result that can differ
-		/// in the last bit; here the result does not depend on the CPU. SIMD permutations without the instruction
-		/// (all but the ones with fma, like --simd avx2+fma, and the ones for ARM) compute the fused result in double
+		/// in the last bit; here the result does not depend on the CPU. SIMD levels without the instruction
+		/// (all but x86-64-v3, x86-64-v4 and the ones for ARM) compute the fused result in double
 		/// precision, see <see cref="MathF.FusedMultiplyAdd"/>: a product, a sum and a test of its bits.
 		/// </summary>
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]

@@ -316,7 +316,7 @@ namespace System
 
 		/// <summary>
 		/// (x * y) + z with the product not rounded: the exact result is rounded once. This is the instruction of
-		/// the CPU in SIMD permutations that have one and computed in double precision otherwise, with the same
+		/// the CPU in SIMD levels that have one and computed in double precision otherwise, with the same
 		/// result.
 		/// </summary>
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]

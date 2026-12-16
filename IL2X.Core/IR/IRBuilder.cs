@@ -1116,7 +1116,7 @@ public sealed partial class IRBuilder
 	}
 
 	// ---- constants known while lowering ----
-	// Code specialized on a SIMD permutation or on a generic argument tests constants: 'Vector<T>.Count >= 8',
+	// Code specialized on a SIMD level or on a generic argument tests constants: 'Vector<T>.Count >= 8',
 	// 'sizeof(T) == 4', 'Avx2.IsSupported & Bmi2.IsSupported'. Evaluating those here lets the branch on the result
 	// drop the path that is not taken before it is lowered, like the importer of the .NET JIT does.
 
@@ -1291,7 +1291,7 @@ public sealed partial class IRBuilder
 
 	private void Branch(IRExpression condition, IRBlock ifTrue, IRBlock ifFalse)
 	{
-		// a condition known while lowering (a constant of the SIMD permutation or of the generic instantiation,
+		// a condition known while lowering (a constant of the SIMD level or of the generic instantiation,
 		// see also FoldBoxedNullTest) leaves the other path unvisited: its code is never compiled
 		if (condition is IRConstInt constant)
 		{
@@ -1420,7 +1420,7 @@ public sealed partial class IRBuilder
 				return;
 			}
 
-			// ---- constants of the SIMD permutation ----
+			// ---- constants of the SIMD level ----
 			case RuntimeIntrinsics.InstructionSetIsSupported:
 				PushInt32(target.DeclaringType.IsInstructionSetSupported ? 1 : 0);
 				return;
@@ -1808,7 +1808,7 @@ public sealed partial class IRBuilder
 			target = types.Interop.GetPInvokeStub(target);
 		}
 
-		// A hardware intrinsic of an instruction set the SIMD permutation does not have. Code that tests
+		// A hardware intrinsic of an instruction set the SIMD level does not have. Code that tests
 		// IsSupported first never gets here, because the branch on that constant is dropped; what is left are
 		// unguarded calls, which throw like they do in .NET on a CPU without the instruction set.
 		if (target.DeclaringType.IsInstructionSetClass && !target.DeclaringType.IsInstructionSetSupported)

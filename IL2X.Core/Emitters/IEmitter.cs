@@ -18,7 +18,7 @@ public sealed class EmitContext
 	public required CompilerDescription Compiler { get; init; }
 	public required TargetDescription Target { get; init; }
 
-	/// <summary>The SIMD permutation <see cref="Program"/> was compiled for.</summary>
+	/// <summary>The SIMD level <see cref="Program"/> was compiled for.</summary>
 	public required SimdDescription Simd { get; init; }
 
 	/// <summary>Absolute directory the target writes its output into.</summary>
@@ -34,7 +34,7 @@ public sealed class EmitResult
 {
 	public required string TargetName { get; init; }
 
-	/// <summary>The SIMD permutation this output was generated for.</summary>
+	/// <summary>The SIMD level this output was generated for.</summary>
 	public required SimdDescription Simd { get; init; }
 
 	public required string OutputDirectory { get; init; }

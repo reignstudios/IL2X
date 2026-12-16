@@ -63,7 +63,7 @@ public sealed class CBuildRequest
 	public CBuildConfiguration Configuration { get; init; } = CBuildConfiguration.Release;
 
 	/// <summary>
-	/// The SIMD permutation the sources were generated for. Compilers are allowed to use its instruction sets
+	/// The SIMD level the sources were generated for. Compilers are allowed to use its instruction sets
 	/// (which Clang and GCC need to compile the intrinsics at all); third party code is built without them.
 	/// </summary>
 	public SimdDescription Simd { get; init; } = SimdDescription.None;

@@ -128,7 +128,7 @@ public abstract class TargetDescription
 	public PlatformDescription Platform { get; set; } = PlatformDescription.HostDefault;
 
 	/// <summary>
-	/// The SIMD permutation of the build: the instruction sets the program is compiled for. One publish makes one
+	/// The SIMD level of the build: the instruction sets the program is compiled for. One publish makes one
 	/// build. Without a value the output uses no intrinsics: portable code that runs on any CPU.
 	/// </summary>
 	public SimdDescription Simd { get; set; } = SimdDescription.None;

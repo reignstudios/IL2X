@@ -7,7 +7,7 @@ namespace System.Numerics
 	/// A plane in three dimensions: the points p with Dot(Normal, p) + D = 0.
 	///
 	/// The code is scalar and written to return the bits .NET returns on a x64 CPU with FMA, in every SIMD
-	/// permutation: see <see cref="VectorElement"/> for the order of sums and the fused multiply-add.
+	/// level: see <see cref="VectorElement"/> for the order of sums and the fused multiply-add.
 	///
 	/// Deviation from .NET: GetHashCode is not randomized per process.
 	/// </summary>

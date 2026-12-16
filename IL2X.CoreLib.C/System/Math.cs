@@ -547,7 +547,7 @@ namespace System
 
 		/// <summary>
 		/// (x * y) + z with the product not rounded: the exact result is rounded once. This is the instruction of
-		/// the CPU in SIMD permutations that have one and computed with integers otherwise, with the same result.
+		/// the CPU in SIMD levels that have one and computed with integers otherwise, with the same result.
 		/// </summary>
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		public static double FusedMultiplyAdd(double x, double y, double z)

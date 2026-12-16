@@ -8,7 +8,7 @@ namespace System.Numerics
 	/// of the axes, the row W is the translation, and a product of matrices applies the left one first.
 	///
 	/// The code is scalar and written to return the bits .NET returns on a x64 CPU with FMA, in every SIMD
-	/// permutation: it follows the vector code of .NET element by element, see <see cref="VectorElement"/> for the
+	/// level: it follows the vector code of .NET element by element, see <see cref="VectorElement"/> for the
 	/// order of sums and the fused multiply-add.
 	///
 	/// Deviations from .NET:

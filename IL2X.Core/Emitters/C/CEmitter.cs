@@ -191,7 +191,7 @@ public sealed partial class CEmitter : IEmitter
 			return result;
 		}
 
-		// Hosted toolchains ignore host SIMD permutations and always build portable code.
+		// Hosted toolchains ignore host SIMD levels and always build portable code.
 		var build = toolchain.Build(new CBuildRequest
 		{
 			Name = request.Name,

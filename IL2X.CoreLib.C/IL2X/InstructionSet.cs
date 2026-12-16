@@ -5,10 +5,10 @@ namespace IL2X
 	/// <summary>
 	/// CPU instruction sets hardware intrinsic classes (System.Runtime.Intrinsics.X86.Sse2, ...) stand for.
 	///
-	/// IL2X decides at compile time which of them a program may use: every SIMD permutation a program is published
-	/// for names its instruction sets, and <c>IsSupported</c> of a class is a constant in the code of that
-	/// permutation. This is what .NET Native AOT does for the instruction sets it was told to target; unlike
-	/// Native AOT there are no checks left for run time, so a permutation must only run on CPUs that have
+	/// IL2X decides at compile time which of them a program may use: the SIMD level a program is published
+	/// for stands for its instruction sets, and <c>IsSupported</c> of a class is a constant in the code of that
+	/// program. This is what .NET Native AOT does for the instruction sets it was told to target; unlike
+	/// Native AOT there are no checks left for run time, so a program must only run on CPUs that have
 	/// everything it was built for.
 	/// </summary>
 	public enum InstructionSet
@@ -34,8 +34,8 @@ namespace IL2X
 
 		/// <summary>
 		/// AVX-512 Foundation. IL2X only knows AVX-512 as the unit every CPU with 512 bit vectors has: F, BW, CD,
-		/// DQ and VL together, on top of AVX2 with FMA, BMI1, BMI2 and LZCNT (the 'avx512' level of --simd, which
-		/// is x86-64-v4). So the nested VL classes are supported exactly when their outer class is, and there is
+		/// DQ and VL together, on top of AVX2 with FMA, BMI1, BMI2 and LZCNT (the level
+		/// x86-64-v4 of --simd). So the nested VL classes are supported exactly when their outer class is, and there is
 		/// no member for VL here. Deviation from the .NET versions that accept any combination of the AVX-512
 		/// instruction sets (.NET 10 treats them as one unit as well).
 		/// </summary>
@@ -44,7 +44,7 @@ namespace IL2X
 		Avx512CD,
 		Avx512DQ,
 
-		/// <summary>AVX-512 VBMI, which is not part of the 'avx512' level: permutations name it in addition (avx512+vbmi).</summary>
+		/// <summary>AVX-512 VBMI. It is part of no level of --simd, so its classes are never supported.</summary>
 		Avx512Vbmi,
 
 		// ---- ARM ----
@@ -58,7 +58,7 @@ namespace IL2X
 	/// <summary>
 	/// Marks a hardware intrinsics class with the instruction set its methods need. The compiler answers
 	/// <c>IsSupported</c> from it and replaces calls to methods of a class that is not supported in the
-	/// permutation being compiled with code throwing <see cref="PlatformNotSupportedException"/>.
+	/// SIMD level of the build with code throwing <see cref="PlatformNotSupportedException"/>.
 	/// </summary>
 	[AttributeUsage(AttributeTargets.Class, AllowMultiple = false, Inherited = false)]
 	public sealed class InstructionSetAttribute : Attribute
@@ -76,7 +76,7 @@ namespace IL2X
 
 	/// <summary>
 	/// Marks a SIMD vector struct. <see cref="Bits"/> is its size (128, 256 or 512), or 0 for System.Numerics.Vector&lt;T&gt;
-	/// whose size is chosen by the SIMD permutation being compiled.
+	/// whose size is chosen by the SIMD level of the build.
 	///
 	/// Vectors are ordinary structs in generated code, so they work without any SIMD support. Vectors of a fixed
 	/// size are converted to and from the vector type of the C compiler (__m128, __m512i, float32x4_t, ...) where they are
@@ -95,8 +95,8 @@ namespace IL2X
 	}
 
 	/// <summary>
-	/// The field only exists in SIMD permutations whose System.Numerics.Vector&lt;T&gt; has at least
-	/// <see cref="MinimumBits"/> bits. This is how Vector&lt;T&gt; has a different size per permutation.
+	/// The field only exists in SIMD levels whose System.Numerics.Vector&lt;T&gt; has at least
+	/// <see cref="MinimumBits"/> bits. This is how Vector&lt;T&gt; has a different size per level.
 	/// </summary>
 	[AttributeUsage(AttributeTargets.Field, AllowMultiple = false, Inherited = false)]
 	public sealed class VectorSizeFieldAttribute : Attribute

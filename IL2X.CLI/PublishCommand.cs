@@ -72,18 +72,19 @@ internal static class PublishCommand
 		                               Only one per run: a list is an error.
 		                               gcc is not supported on Windows and is an error there: use msvc or clang.
 		  --no-build                   Only generate C code. With --compiler it is the code for that compiler.
-		  --simd <name>                The SIMD permutation of the build: the instruction sets the program is compiled
+		  --simd <level>               The SIMD level of the build: the instruction sets the program is compiled
 		                               for. One value; a list is an error, because a run makes one build.
-		                                 none      no intrinsics: portable code that runs on any CPU (default)
-		                                 baseline  what every CPU of the architecture has: sse2 on x64/x86, neon on arm64
-		                                 native    everything the CPU of this machine supports
-		                                 sse, sse2, sse3, ssse3, sse4.1, sse4.2, avx, avx2, avx512,
-		                                 x86-64-v2, x86-64-v3, x86-64-v4, neon
-		                               A level includes the ones before it; avx512 is x86-64-v4 (AVX-512 F, BW, CD, DQ, VL).
-		                               Single instruction sets are added with '+': fma, bmi1, bmi2, lzcnt, popcnt,
-		                               vbmi (for example avx2+fma+bmi2). As in .NET Native AOT,
-		                               IsSupported checks are constants of a permutation and nothing is checked at run
-		                               time, so a permutation only runs on CPUs that have all of its instruction sets.
+		                                 none       no intrinsics: portable code that runs on any CPU (default)
+		                                 x86-64-v1  SSE, SSE2
+		                                 x86-64-v2  + SSE3, SSSE3, SSE4.1, SSE4.2, POPCNT
+		                                 x86-64-v3  + AVX, AVX2, FMA, BMI1, BMI2, LZCNT
+		                                 x86-64-v4  + AVX-512 F, BW, CD, DQ, VL
+		                                 arm64-v1   NEON (--arch arm64)
+		                                 arm-v1     NEON (--arch arm)
+		                               The x86-64 levels are those of x64 and x86. As in .NET Native AOT,
+		                               IsSupported checks are constants of the build. Nothing is checked at run time
+		                               or at launch: a program built for a level needs a CPU that has it and ends
+		                               with an illegal instruction on one that does not.
 		                               For CPUs of several kinds, publish once for each with its own --output.
 		  --arch <x64|x86|arm64|arm>   CPU family of the output (default: this machine). Code for another architecture
 		                               is generated but not built: build it on the target or from an IDE project.

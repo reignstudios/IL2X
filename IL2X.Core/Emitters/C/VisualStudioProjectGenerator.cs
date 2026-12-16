@@ -12,13 +12,13 @@ namespace IL2X.Core.Emitters.C;
 internal static class VisualStudioProjectGenerator
 {
 	private static readonly string[] configurations = ["Debug", "Release"];
-	// portable code (no SIMD permutation) builds for every platform
+	// portable code (no SIMD level) builds for every platform
 	private static readonly string[] allPlatforms = ["x64", "Win32", "ARM64"];
 
 	/// <summary>Writes NAME.sln and NAME.vcxproj into <paramref name="directory"/> and returns their paths.</summary>
 	public static IReadOnlyList<string> Generate(string directory, CBuildRequest request, IEnumerable<string> headers)
 	{
-		// code generated with hardware intrinsics only builds for the architecture of its SIMD permutation
+		// code generated with hardware intrinsics only builds for the architecture of its SIMD level
 		string[] platforms = request.Simd.Architecture switch
 		{
 			TargetArchitecture.X64 => ["x64"],

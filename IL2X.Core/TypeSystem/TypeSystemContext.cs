@@ -92,7 +92,7 @@ public sealed partial class TypeSystemContext
 	public bool IsMissingType(ResolvedType type) => missingTypeDefinition != null && type.Definition == missingTypeDefinition;
 
 	/// <summary>
-	/// The SIMD permutation everything resolved here is compiled for. It is part of the type system because it
+	/// The SIMD level everything resolved here is compiled for. It is part of the type system because it
 	/// decides the size of System.Numerics.Vector&lt;T&gt; and the value of the constants code is specialized on.
 	/// </summary>
 	public SimdDescription Simd { get; }

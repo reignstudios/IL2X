@@ -7,7 +7,7 @@ namespace System.Numerics
 	/// <summary>
 	/// Operations on the bits of integers.
 	///
-	/// Each one is the instruction of the CPU where the SIMD permutation being compiled has it (the IsSupported
+	/// Each one is the instruction of the CPU where the SIMD level of the build has it (the IsSupported
 	/// tests are constants, see <see cref="Vector"/>) and a few shifts and additions otherwise. The fallbacks do
 	/// not branch and use no tables, which C compilers turn into the instruction where they know the target has it.
 	/// The results are the same either way, and the same as in .NET.

@@ -6,7 +6,7 @@ namespace System.Runtime.Intrinsics.X86
 	// The hardware intrinsic classes of x86 and x64. As in .NET, a class stands for one instruction set, its
 	// methods for single instructions, and IsSupported says whether they can be used.
 	//
-	// How IL2X compiles them (see IL2X.InstructionSet): IsSupported is a constant of the SIMD permutation a
+	// How IL2X compiles them (see IL2X.InstructionSet): IsSupported is a constant of the SIMD level a
 	// program is published for, so the code behind a check that is false is not compiled at all. Every method
 	// is mapped to the intrinsic function of the C compilers named by its [NativeExtern] attribute. Calling a
 	// method of a class that is not supported throws PlatformNotSupportedException.

@@ -25,8 +25,8 @@ internal static class TestCommand
 		compiler has to give for the program (<IL2XExpectedDiagnostics>, one per line as printed); a file
 		ExpectedOutput.txt next to it holds the expected standard output and
 		a file Input.txt what the program reads from its standard input (empty when there is no file).
-		A test whose output depends on the SIMD permutation has one file per permutation instead,
-		named after its instruction sets: ExpectedOutput.none.txt, ExpectedOutput.sse2.txt, ...
+		A test whose output depends on the SIMD level can have a file for a run with that level
+		next to it, named after the level: ExpectedOutput.x86-64-v1.txt, ...
 		The compiler is given the assembly of a test; with <IL2XInput> in the project file it is given
 		the executable of the program instead ('launcher') or the program published as a single file
 		('single-file', which the project publishes to the directory 'single' of its output).
@@ -52,9 +52,9 @@ internal static class TestCommand
 		  --platform <name>        OS / API floor: win-11, win-10, win-7, linux, macos
 		                           (default: inferred from the host OS). Same meaning as publish --platform.
 		  --layout <list>          Output layouts to test: types, single (default: types).
-		  --simd <name>            The SIMD permutation the tests are built for, see 'help publish' (default: none).
-		                           One value. The CPU of this machine has to have its instruction sets: nothing
-		                           checks that, and a program built for more ends with an illegal instruction.
+		  --simd <level>           The SIMD level the tests are built for, see 'help publish' (default: none).
+		                           One value. The CPU of this machine has to have the level: nothing checks
+		                           that, and a program built for more ends with an illegal instruction.
 		  --configuration <cfg>    debug or release (default: release).
 		  --ide <vs>               Also generate IDE projects for every test.
 		  --no-build-tests         Do not rebuild the test programs with dotnet first.
@@ -98,10 +98,11 @@ internal static class TestCommand
 		/// <summary>The static libraries that become part of the program (NativeLibrary items): library files, or C sources to build one from.</summary>
 		public string[] NativeLibraries { get; init; } = [];
 
-		/// <summary>The output expected from a SIMD permutation: its own file when the test has one, otherwise the common one.</summary>
-		public string? ExpectedOutputFor(SimdDescription simd) => ExpectedOutputFor(simd, compiler: null);
-
-		/// <summary>Hosted compilers may have ExpectedOutput.wasm.txt / .hosted.txt / .unix.txt before the desktop file.</summary>
+		/// <summary>
+		/// The output expected from a run: ExpectedOutput.stress.txt under --gc-stress, for a hosted compiler
+		/// ExpectedOutput.wasm.txt / .hosted.txt / .unix.txt, and for a SIMD level ExpectedOutput.&lt;level&gt;.txt,
+		/// each when the test has it; otherwise the common file.
+		/// </summary>
 		public string? ExpectedOutputFor(SimdDescription simd, CCompiler? compiler, bool singleFile = false, bool gcStress = false)
 		{
 			if (gcStress)
@@ -117,9 +118,9 @@ internal static class TestCommand
 					if (File.Exists(hostedPath)) return Normalize(File.ReadAllText(hostedPath));
 				}
 			}
-			foreach (string name in new[] { simd.Name, simd.CanonicalName })
+			if (simd.IsEnabled)
 			{
-				string path = Path.Combine(ProjectDirectory, "ExpectedOutput." + name + ".txt");
+				string path = Path.Combine(ProjectDirectory, "ExpectedOutput." + simd.Name + ".txt");
 				if (File.Exists(path)) return Normalize(File.ReadAllText(path));
 			}
 			return ExpectedOutput;
@@ -263,7 +264,7 @@ internal static class TestCommand
 		if (collectors.Count == 0) collectors.Add(CGarbageCollector.Portable);
 		if (layouts.Count == 0) layouts.Add(false);
 
-		// every test is built once, for this permutation; the hosted compilers have no intrinsics
+		// every test is built once, for this level; the hosted compilers have no intrinsics
 		var simd = CommandLine.ParseSimd(simdValues, SimdDescription.HostArchitecture);
 		if (hostedRun) simd = SimdDescription.None;
 

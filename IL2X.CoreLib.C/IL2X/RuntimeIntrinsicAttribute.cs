@@ -44,9 +44,9 @@ namespace IL2X
 		/// <summary><c>void Unsafe.SkipInit&lt;T&gt;(out T)</c>: a local variable passed directly starts zeroed, nothing else.</summary>
 		public const string UnsafeSkipInit = "Unsafe.SkipInit";
 
-		// ---- constants of the SIMD permutation being compiled ----
+		// ---- constants of the SIMD level of the build ----
 		// Calls to these become constants while IL is lowered, so the code of the branch that is not taken is
-		// never compiled (it may use instructions the permutation does not have).
+		// never compiled (it may use instructions the level does not have).
 
 		/// <summary><c>bool IsSupported</c> of a class marked with <see cref="InstructionSetAttribute"/>.</summary>
 		public const string InstructionSetIsSupported = "InstructionSet.IsSupported";

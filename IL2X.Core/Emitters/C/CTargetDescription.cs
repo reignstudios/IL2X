@@ -97,7 +97,7 @@ public sealed class CTargetDescription : TargetDescription
 	public CToolLocations Tools { get; set; } = new();
 
 	/// <summary>
-	/// CPU family the output is for; decides which SIMD instruction sets exist and what the baseline is.
+	/// CPU family the output is for; decides which SIMD levels exist.
 	/// Defaults to the machine the compiler runs on. The bundled toolchains only build for that machine,
 	/// so another architecture can be generated (and built by hand or from an IDE project) but not built here.
 	/// </summary>

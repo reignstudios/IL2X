@@ -224,7 +224,7 @@ internal sealed class GnuToolchain : CToolchain
 
 	/// <summary>
 	/// Clang and GCC only compile an intrinsic when its instruction set is switched on, and then also use the
-	/// instruction set for ordinary code. The permutation therefore has to match the CPUs the program runs on.
+	/// instruction set for ordinary code. The level therefore has to match the CPUs the program runs on.
 	/// </summary>
 	internal static string SimdOptions(SimdDescription simd)
 	{
@@ -252,7 +252,6 @@ internal sealed class GnuToolchain : CToolchain
 				InstructionSet.Avx512BW => "-mavx512bw",
 				InstructionSet.Avx512CD => "-mavx512cd",
 				InstructionSet.Avx512DQ => "-mavx512dq",
-				InstructionSet.Avx512Vbmi => "-mavx512vbmi",
 
 				// NEON is always there on ARM64 and an option of the floating point unit on 32 bit ARM
 				InstructionSet.AdvSimd when simd.Architecture == TargetArchitecture.Arm => "-mfpu=neon",

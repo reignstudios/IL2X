@@ -4,11 +4,12 @@ using System.Runtime.Intrinsics;
 using System.Runtime.Intrinsics.Arm;
 using System.Runtime.Intrinsics.X86;
 
-// What a SIMD permutation is: the answers of IsSupported, IsHardwareAccelerated and Vector<T>.Count, which are
+// What a SIMD level is: the answers of IsSupported, IsHardwareAccelerated and Vector<T>.Count, which are
 // constants of the compiled program, and the code path each of them selects.
 //
-// The output differs per permutation: ExpectedOutput.<permutation>.txt holds it for the common ones. For all
-// others (and on .NET, where the CPU decides) the exit code counts the answers that contradict each other.
+// The output differs per level: ExpectedOutput.txt holds it for the default (none) and
+// ExpectedOutput.<level>.txt for a level. On .NET, where the CPU decides, the exit code counts the answers
+// that contradict each other.
 internal static class Program
 {
 	private static int failures;

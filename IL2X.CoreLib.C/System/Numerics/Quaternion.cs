@@ -7,7 +7,7 @@ namespace System.Numerics
 	/// A rotation in three dimensions as a quaternion: the vector part (X, Y, Z) and the scalar part W.
 	///
 	/// The code is scalar and written to return the bits .NET returns on a x64 CPU with FMA, in every SIMD
-	/// permutation: see <see cref="VectorElement"/> for the order of sums and the fused multiply-add.
+	/// level: see <see cref="VectorElement"/> for the order of sums and the fused multiply-add.
 	///
 	/// Deviations from .NET:
 	///  - GetHashCode is not randomized per process: equal quaternions have the same hash code in every run.

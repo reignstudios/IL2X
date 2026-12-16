@@ -24,7 +24,7 @@ internal sealed class CEmitState
 	public CStringTable Strings { get; }
 	public TypeSystemContext Types => Program.Types;
 
-	/// <summary>The SIMD permutation the program was compiled for.</summary>
+	/// <summary>The SIMD level the program was compiled for.</summary>
 	public SimdDescription Simd => Program.Simd;
 
 	/// <summary>Native headers needed by the code generated since this was set (from NativeExtern attributes).</summary>
@@ -80,8 +80,8 @@ internal sealed class CEmitState
 	// ---- SIMD vectors ----
 
 	/// <summary>
-	/// Name of the native vector type a vector struct converts to in the SIMD permutation being emitted, as used
-	/// by the IL2X_SIMD_VECTOR_* macros of il2x_simd.h; null when the permutation has no such type.
+	/// Name of the native vector type a vector struct converts to in the SIMD level being emitted, as used
+	/// by the IL2X_SIMD_VECTOR_* macros of il2x_simd.h; null when the level has no such type.
 	///
 	/// Vector128&lt;T&gt;, Vector256&lt;T&gt; and Vector512&lt;T&gt; are plain structs in generated code (so they need no SIMD support,
 	/// have no alignment requirements and can live in arrays and objects like any other struct). Only where one

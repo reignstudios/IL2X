@@ -1,7 +1,7 @@
 /*
  * IL2X SIMD support: the vector types and intrinsics of the C compiler.
  *
- * This header is only part of programs published for a SIMD permutation with hardware intrinsics. Such code
+ * This header is only part of programs published for a SIMD level with hardware intrinsics. Such code
  * is specific to a CPU family by design; programs published with '--simd none' never include it and stay
  * portable C89.
  *
@@ -63,12 +63,12 @@
 #define IL2X_SIMD_VECTOR_M128D(TYPE) IL2X_SIMD_VECTOR(TYPE, __m128d, _mm_loadu_pd((const double*)&value), _mm_storeu_pd((double*)&value, native))
 #define IL2X_SIMD_VECTOR_M128I(TYPE) IL2X_SIMD_VECTOR(TYPE, __m128i, _mm_loadu_si128((const __m128i*)&value), _mm_storeu_si128((__m128i*)&value, native))
 
-/* 256 bits: only used by permutations with AVX */
+/* 256 bits: only used by levels with AVX */
 #define IL2X_SIMD_VECTOR_M256(TYPE) IL2X_SIMD_VECTOR(TYPE, __m256, _mm256_loadu_ps((const float*)&value), _mm256_storeu_ps((float*)&value, native))
 #define IL2X_SIMD_VECTOR_M256D(TYPE) IL2X_SIMD_VECTOR(TYPE, __m256d, _mm256_loadu_pd((const double*)&value), _mm256_storeu_pd((double*)&value, native))
 #define IL2X_SIMD_VECTOR_M256I(TYPE) IL2X_SIMD_VECTOR(TYPE, __m256i, _mm256_loadu_si256((const __m256i*)&value), _mm256_storeu_si256((__m256i*)&value, native))
 
-/* 512 bits: only used by permutations with AVX-512 */
+/* 512 bits: only used by levels with AVX-512 */
 #define IL2X_SIMD_VECTOR_M512(TYPE) IL2X_SIMD_VECTOR(TYPE, __m512, _mm512_loadu_ps((const float*)&value), _mm512_storeu_ps((float*)&value, native))
 #define IL2X_SIMD_VECTOR_M512D(TYPE) IL2X_SIMD_VECTOR(TYPE, __m512d, _mm512_loadu_pd((const double*)&value), _mm512_storeu_pd((double*)&value, native))
 #define IL2X_SIMD_VECTOR_M512I(TYPE) IL2X_SIMD_VECTOR(TYPE, __m512i, _mm512_loadu_si512((const void*)&value), _mm512_storeu_si512((void*)&value, native))
@@ -87,7 +87,7 @@
 
 /*
  * AVX-512 where the managed methods differ from the intrinsics: comparisons and blends work with mask registers
- * (the methods of .NET return and take vectors with all bits of an element set or clear), the permutations take
+ * (the methods of .NET return and take vectors with all bits of an element set or clear), the levels take
  * their indices first, and some instructions on halves only exist for other element types.
  */
 /* ---- generated: AVX-512 intrinsics in the form of the managed signatures ---- */

@@ -19,7 +19,7 @@ public sealed class CompilationResult
 /// <summary>
 /// The IL2X pipeline: load assemblies, resolve and lower everything reachable from the entry point,
 /// run the IL optimizer over the whole program, then hand the result to the emitter of the target.
-/// A run makes one build, for the SIMD permutation of the target, which decides which code paths exist
+/// A run makes one build, for the SIMD level of the target, which decides which code paths exist
 /// (see <see cref="SimdDescription"/>).
 /// </summary>
 public sealed class Compiler
@@ -151,7 +151,7 @@ public sealed class Compiler
 	}
 
 	/// <summary>
-	/// Runs the pipeline up to the emitter for the SIMD permutation of the build: load, resolve and lower
+	/// Runs the pipeline up to the emitter for the SIMD level of the build: load, resolve and lower
 	/// everything reachable from the entry point, optimize, and find out what is still needed. Returns null
 	/// after reporting errors.
 	/// </summary>

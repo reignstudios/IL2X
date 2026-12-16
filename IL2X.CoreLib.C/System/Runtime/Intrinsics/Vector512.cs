@@ -8,17 +8,17 @@ using IL2X;
 namespace System.Runtime.Intrinsics
 {
 	/// <summary>
-	/// Operations on <see cref="Vector512{T}"/>, a vector of 512 bits. Where the SIMD permutation has no 512 bit
+	/// Operations on <see cref="Vector512{T}"/>, a vector of 512 bits. Where the SIMD level has no 512 bit
 	/// instruction for an operation, it is carried out on the two 256 bit halves, so the type works (and gives
-	/// the same results) in every permutation. See <see cref="Vector128"/> for how vector code is compiled.
+	/// the same results) in every level. See <see cref="Vector128"/> for how vector code is compiled.
 	/// </summary>
 	public static unsafe class Vector512
 	{
 		/// <summary>
-		/// Operations on 512 bit vectors use 512 bit vector instructions in the SIMD permutation being compiled:
-		/// AVX-512 on x86 (--simd avx512, which is x86-64-v4: AVX-512 F, BW, CD, DQ and VL as in .NET).
+		/// Operations on 512 bit vectors use 512 bit vector instructions in the SIMD level of the build:
+		/// AVX-512 on x86 (--simd x86-64-v4: AVX-512 F, BW, CD, DQ and VL as in .NET).
 		/// Deviation from .NET, which reports false on the CPUs that lower their clock rate for 512 bit instructions
-		/// even though they have AVX-512: a permutation is compiled for AVX-512 on request, so it is true there too.
+		/// even though they have AVX-512: a program is compiled for AVX-512 on request, so it is true there too.
 		/// </summary>
 		public static extern bool IsHardwareAccelerated { [RuntimeIntrinsic(RuntimeIntrinsics.Vector512IsHardwareAccelerated)] get; }
 
@@ -424,7 +424,7 @@ namespace System.Runtime.Intrinsics
 			return Create(Vector256.Sqrt(value._lower), Vector256.Sqrt(value._upper));
 		}
 
-		/// <summary>The sum of all elements. The elements are added in pairs, (e0 + e1) + (e2 + e3), with the halves of wider vectors added last: the order in which .NET adds them on the CPUs it has vector instructions for. It is the same in every SIMD permutation, so the rounding of floating point sums does not depend on the permutation.</summary>
+		/// <summary>The sum of all elements. The elements are added in pairs, (e0 + e1) + (e2 + e3), with the halves of wider vectors added last: the order in which .NET adds them on the CPUs it has vector instructions for. It is the same in every SIMD level, so the rounding of floating point sums does not depend on the level.</summary>
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		public static T Sum<T>(Vector512<T> vector) => Scalar<T>.Add(Vector256.Sum(vector._lower), Vector256.Sum(vector._upper));
 

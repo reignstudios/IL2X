@@ -1,6 +1,4 @@
 using System.Runtime.InteropServices;
-using Arm = System.Runtime.Intrinsics.Arm;
-using X86 = System.Runtime.Intrinsics.X86;
 
 namespace IL2X.Core;
 
@@ -16,32 +14,45 @@ public enum TargetArchitecture
 }
 
 /// <summary>
-/// One SIMD permutation: the CPU instruction sets the generated code may use.
+/// One SIMD level: the CPU instruction sets the generated code may use.
 ///
 /// IL2X models what .NET Native AOT does for a fixed set of instruction sets: <c>Sse2.IsSupported</c>,
-/// <c>Vector128.IsHardwareAccelerated</c>, <c>Vector&lt;T&gt;.Count</c> and the like are constants of the permutation,
-/// and code behind a check that is false is not compiled at all. Nothing is checked at run time. A publish makes
-/// one build for one permutation (see <see cref="TargetDescription.Simd"/>); to cover CPUs with different
-/// capabilities a program is published once for each. <see cref="None"/> uses no intrinsics at all: every vector
-/// operation runs its portable implementation, on any CPU and with any C compiler.
+/// <c>Vector128.IsHardwareAccelerated</c>, <c>Vector&lt;T&gt;.Count</c> and the like are constants of the level,
+/// and code behind a check that is false is not compiled at all. Nothing is checked at run time, not at launch
+/// either: a program built for a level needs a CPU that has it and ends with an illegal instruction on one that
+/// does not. A publish makes one build for one level (see <see cref="TargetDescription.Simd"/>); to cover CPUs
+/// with different capabilities a program is published once for each. <see cref="None"/>, the default, uses no
+/// intrinsics at all: every vector operation runs its portable implementation, on any CPU and with any C compiler.
 /// </summary>
 public sealed class SimdDescription
 {
-	// each level includes the ones before it
-	private static readonly (string Name, InstructionSet Set)[] x86Levels =
+	private static readonly TargetArchitecture[] x86 = [TargetArchitecture.X64, TargetArchitecture.X86];
+	private static readonly TargetArchitecture[] arm64 = [TargetArchitecture.Arm64];
+	private static readonly TargetArchitecture[] arm = [TargetArchitecture.Arm];
+
+	/// <summary>
+	/// The levels: (architecture, level) -> instruction sets. A row names what its level adds to the rows of the
+	/// same architecture before it.
+	///
+	/// x86 and x64: the levels of the x86-64 psABI, with the instruction sets IL2X has classes for. AVX-512 only
+	/// exists as the unit x86-64-v4 defines (F, BW, CD, DQ and VL, which has no member of its own).
+	/// Avx512Vbmi is in no level, so it is never supported.
+	///
+	/// ARM has no such standard: the levels follow the versions of the architecture. Only the first of each
+	/// exists so far (ARMv8.0-A for arm64, ARMv7-A with NEON for arm).
+	/// </summary>
+	private static readonly (string Name, TargetArchitecture[] Architectures, InstructionSet[] Adds)[] levels =
 	[
-		("sse", InstructionSet.Sse), ("sse2", InstructionSet.Sse2), ("sse3", InstructionSet.Sse3), ("ssse3", InstructionSet.Ssse3),
-		("sse4.1", InstructionSet.Sse41), ("sse4.2", InstructionSet.Sse42), ("avx", InstructionSet.Avx), ("avx2", InstructionSet.Avx2),
-		("avx512", InstructionSet.Avx512F)
+		("x86-64-v1", x86, [InstructionSet.X86Base, InstructionSet.Sse, InstructionSet.Sse2]),
+		("x86-64-v2", x86, [InstructionSet.Sse3, InstructionSet.Ssse3, InstructionSet.Sse41, InstructionSet.Sse42, InstructionSet.Popcnt]),
+		("x86-64-v3", x86, [InstructionSet.Avx, InstructionSet.Avx2, InstructionSet.Fma, InstructionSet.Bmi1, InstructionSet.Bmi2, InstructionSet.Lzcnt]),
+		("x86-64-v4", x86, [InstructionSet.Avx512F, InstructionSet.Avx512BW, InstructionSet.Avx512CD, InstructionSet.Avx512DQ]),
+		("arm64-v1", arm64, [InstructionSet.ArmBase, InstructionSet.AdvSimd]),
+		("arm-v1", arm, [InstructionSet.ArmBase, InstructionSet.AdvSimd]),
 	];
 
-	// AVX-512 is one level, x86-64-v4: the instruction sets every CPU with 512 bit vectors has (with VL, which has
-	// no member of its own). As in .NET that includes what x86-64-v3 adds to AVX2.
-	private static readonly InstructionSet[] avx512Sets =
-	[
-		InstructionSet.Avx512F, InstructionSet.Avx512BW, InstructionSet.Avx512CD, InstructionSet.Avx512DQ,
-		InstructionSet.Fma, InstructionSet.Bmi1, InstructionSet.Bmi2, InstructionSet.Lzcnt
-	];
+	/// <summary>Names kept for levels IL2X has no classes for yet (ARMv8.2-A, ARMv9.0-A, ARMv8 in 32 bit mode).</summary>
+	private static readonly string[] reservedLevels = ["arm64-v2", "arm64-v3", "arm-v2"];
 
 	private readonly SortedSet<InstructionSet> instructionSets;
 
@@ -52,10 +63,10 @@ public sealed class SimdDescription
 		Architecture = this.instructionSets.Count == 0 ? TargetArchitecture.Unknown : architecture;
 	}
 
-	/// <summary>No intrinsics: portable code only.</summary>
+	/// <summary>The level without intrinsics: portable code only. The default on every architecture.</summary>
 	public static SimdDescription None { get; } = new("none", TargetArchitecture.Unknown, []);
 
-	/// <summary>Name as given by the user.</summary>
+	/// <summary>The name of the level.</summary>
 	public string Name { get; }
 
 	/// <summary>The CPU family the intrinsics are for; <see cref="TargetArchitecture.Unknown"/> when there are none.</summary>
@@ -87,11 +98,11 @@ public sealed class SimdDescription
 
 	/// <summary>
 	/// Vector512 operations run on 512 bit instructions. As in .NET this needs x86-64-v4 (AVX-512 F, BW, CD, DQ
-	/// and VL on top of x86-64-v3), which is one level here ('avx512').
+	/// and VL on top of x86-64-v3).
 	///
 	/// Deviation from .NET, which reports false on the CPUs that lower their clock rate for 512 bit instructions
-	/// (the first Intel generations with AVX-512): a permutation does not know the CPU it will run on, so
-	/// naming AVX-512 is taken as the wish to use it.
+	/// (the first Intel generations with AVX-512): a level does not know the CPU it will run on, so
+	/// naming x86-64-v4 is taken as the wish to use it.
 	/// </summary>
 	public bool IsVector512Accelerated => IsSupported(InstructionSet.Avx512F);
 
@@ -100,42 +111,6 @@ public sealed class SimdDescription
 	/// 256 bits with AVX-512; programs that want 512 bit vectors use Vector512.
 	/// </summary>
 	public int VectorBits => IsVector256Accelerated ? 256 : 128;
-
-	/// <summary>
-	/// A name that only depends on the instruction sets: the highest level followed by the instruction sets it
-	/// does not include, for example <c>sse2</c> for the baseline of x64, <c>avx2+lzcnt+bmi1+bmi2+fma</c> for
-	/// x86-64-v3, <c>avx512</c> for x86-64-v4 (which includes those four) or <c>avx512+vbmi</c>.
-	/// </summary>
-	public string CanonicalName
-	{
-		get
-		{
-			if (!IsEnabled) return "none";
-			if (IsArm) return IsSupported(InstructionSet.AdvSimd) ? "neon" : "arm";
-
-			string name = "x86";
-			foreach (var (levelName, set) in x86Levels)
-			{
-				if (IsSupported(set)) name = levelName;
-			}
-			if (IsSupported(InstructionSet.Popcnt) && !IsSupported(InstructionSet.Sse42)) name += "+popcnt";
-			if (!IsSupported(InstructionSet.Avx512F))
-			{
-				if (IsSupported(InstructionSet.Lzcnt)) name += "+lzcnt";
-				if (IsSupported(InstructionSet.Bmi1)) name += "+bmi1";
-				if (IsSupported(InstructionSet.Bmi2)) name += "+bmi2";
-				if (IsSupported(InstructionSet.Fma)) name += "+fma";
-			}
-			if (IsSupported(InstructionSet.Avx512Vbmi)) name += "+vbmi";
-			return name;
-		}
-	}
-
-	/// <summary>The instruction sets every CPU of the architecture .NET runs on has: SSE2 on x86 and x64, NEON on ARM64.</summary>
-	public static SimdDescription Baseline(TargetArchitecture architecture) => Parse("baseline", architecture);
-
-	/// <summary>Everything the CPU this compiler runs on supports. The result only runs on CPUs that are at least as capable.</summary>
-	public static SimdDescription Native(TargetArchitecture architecture) => Parse("native", architecture);
 
 	public static TargetArchitecture HostArchitecture => RuntimeInformation.ProcessArchitecture switch
 	{
@@ -146,173 +121,44 @@ public sealed class SimdDescription
 		_ => TargetArchitecture.Unknown
 	};
 
-	/// <summary>Short description of the accepted names, for help texts and error messages.</summary>
-	public const string Syntax = "none, baseline, native, sse, sse2, sse3, ssse3, sse4.1, sse4.2, avx, avx2, avx512, "
-		+ "x86-64-v2, x86-64-v3, x86-64-v4, neon; add single instruction sets with '+': fma, bmi1, bmi2, lzcnt, popcnt, vbmi (avx2+fma+bmi2)";
+	/// <summary>The accepted levels, for help texts and error messages.</summary>
+	public const string Syntax = "none, x86-64-v1, x86-64-v2, x86-64-v3, x86-64-v4, arm64-v1 or arm-v1";
 
 	/// <summary>
-	/// Parses one permutation, for example <c>none</c>, <c>sse4.2</c> or <c>avx2+fma+bmi2</c> (see <see cref="Syntax"/>).
-	/// A level includes the levels below it (avx2 includes avx, sse4.2, ..., sse); sse4.2 includes popcnt, and
-	/// avx512 stands for x86-64-v4: AVX-512 F, BW, CD, DQ and VL with fma, bmi1, bmi2 and lzcnt.
-	/// Throws <see cref="FormatException"/> for names that are unknown or not available on the architecture.
+	/// The level of a name (see <see cref="Syntax"/>) for an architecture. A level has the instruction sets of the
+	/// levels of its architecture before it; the four x86-64 levels are the same for x86 and x64.
+	/// Throws <see cref="FormatException"/> for a name that is not a level, is reserved for later, or belongs to
+	/// another architecture.
 	/// </summary>
 	public static SimdDescription Parse(string text, TargetArchitecture architecture)
 	{
 		string name = text.Trim().ToLowerInvariant();
-		if (name.Length == 0) throw new FormatException("Empty SIMD permutation name");
+		if (name == "none") return None;
 
-		var sets = new HashSet<InstructionSet>();
-		bool none = false;
-		string[] parts = name.Split('+', StringSplitOptions.TrimEntries);
-		foreach (string part in parts)
+		if (reservedLevels.Contains(name))
 		{
-			switch (part)
-			{
-				case "none":
-					none = true;
-					break;
-				case "baseline":
-					if (architecture is TargetArchitecture.X86 or TargetArchitecture.X64) AddX86Level(sets, InstructionSet.Sse2);
-					else if (architecture == TargetArchitecture.Arm64) AddArm(sets);
-					else none = true;
-					break;
-				case "native":
-					AddNative(sets, architecture);
-					none |= sets.Count == 0;
-					break;
-
-				case "sse4.1" or "sse41":
-					AddX86Level(sets, InstructionSet.Sse41);
-					break;
-				case "sse4.2" or "sse42" or "x86-64-v2":
-					AddX86Level(sets, InstructionSet.Sse42);
-					break;
-				case "x86-64-v1" or "x86-64":
-					AddX86Level(sets, InstructionSet.Sse2);
-					break;
-				case "x86-64-v3":
-					AddX86Level(sets, InstructionSet.Avx2);
-					sets.UnionWith([InstructionSet.Fma, InstructionSet.Bmi1, InstructionSet.Bmi2, InstructionSet.Lzcnt]);
-					break;
-				case "avx512f" or "avx-512" or "x86-64-v4":
-					AddX86Level(sets, InstructionSet.Avx512F);
-					break;
-				case "vbmi" or "avx512vbmi":
-					AddX86Level(sets, InstructionSet.Avx512F);
-					sets.Add(InstructionSet.Avx512Vbmi);
-					break;
-				case "fma":
-					AddX86Level(sets, InstructionSet.Avx);
-					sets.Add(InstructionSet.Fma);
-					break;
-				case "bmi1" or "bmi":
-					sets.UnionWith([InstructionSet.X86Base, InstructionSet.Bmi1]);
-					break;
-				case "bmi2":
-					sets.UnionWith([InstructionSet.X86Base, InstructionSet.Bmi2]);
-					break;
-				case "lzcnt" or "abm":
-					sets.UnionWith([InstructionSet.X86Base, InstructionSet.Lzcnt]);
-					break;
-				case "popcnt":
-					sets.UnionWith([InstructionSet.X86Base, InstructionSet.Popcnt]);
-					break;
-
-				case "neon" or "advsimd":
-					AddArm(sets);
-					break;
-
-				default:
-				{
-					int level = Array.FindIndex(x86Levels, candidate => candidate.Name == part);
-					if (level < 0) throw new FormatException($"Unknown SIMD instruction set '{part}' (expected {Syntax})");
-					AddX86Level(sets, x86Levels[level].Set);
-					break;
-				}
-			}
+			throw new FormatException($"The SIMD level '{name}' is reserved for later: IL2X has no instruction sets for it yet (expected {Syntax})");
 		}
 
-		if (none)
+		int index = Array.FindIndex(levels, level => level.Name == name);
+		if (index < 0) throw new FormatException($"Unknown SIMD level '{text.Trim()}' (expected {Syntax})");
+
+		var architectures = levels[index].Architectures;
+		if (!architectures.Contains(architecture))
 		{
-			if (parts.Length != 1 && sets.Count != 0) throw new FormatException($"'{name}' combines 'none' with instruction sets");
-			return new SimdDescription(name, TargetArchitecture.Unknown, []);
+			string family = string.Join(" and ", architectures.Select(ArchitectureName));
+			throw new FormatException($"'{name}' is a SIMD level of {family}, but the target architecture is {ArchitectureName(architecture)}");
 		}
 
-		bool x86 = sets.Contains(InstructionSet.X86Base);
-		bool arm = sets.Contains(InstructionSet.ArmBase);
-		if (x86 && arm) throw new FormatException($"'{name}' mixes x86 and ARM instruction sets");
-		if (x86 && architecture is not (TargetArchitecture.X86 or TargetArchitecture.X64))
+		var sets = new List<InstructionSet>();
+		for (int i = 0; i <= index; ++i)
 		{
-			throw new FormatException($"'{name}' names x86 instruction sets, but the target architecture is {architecture}");
-		}
-		if (arm && architecture is not (TargetArchitecture.Arm or TargetArchitecture.Arm64))
-		{
-			throw new FormatException($"'{name}' names ARM instruction sets, but the target architecture is {architecture}");
+			if (levels[i].Architectures == architectures) sets.AddRange(levels[i].Adds);
 		}
 		return new SimdDescription(name, architecture, sets);
 	}
 
-	private static void AddX86Level(HashSet<InstructionSet> sets, InstructionSet level)
-	{
-		sets.Add(InstructionSet.X86Base);
-		foreach (var (_, set) in x86Levels)
-		{
-			sets.Add(set);
-			if (set == level) break;
-		}
-
-		// Every CPU with SSE4.2 has POPCNT, and .NET treats the two as one level (x86-64-v2).
-		if (sets.Contains(InstructionSet.Sse42)) sets.Add(InstructionSet.Popcnt);
-		if (sets.Contains(InstructionSet.Avx512F)) sets.UnionWith(avx512Sets);
-	}
-
-	private static void AddArm(HashSet<InstructionSet> sets)
-	{
-		sets.Add(InstructionSet.ArmBase);
-		sets.Add(InstructionSet.AdvSimd);
-	}
-
-	/// <summary>Instruction sets of the CPU the compiler itself runs on, as reported by the .NET runtime.</summary>
-	private static void AddNative(HashSet<InstructionSet> sets, TargetArchitecture architecture)
-	{
-		if (architecture != HostArchitecture)
-		{
-			throw new FormatException($"'native' needs the target architecture ({architecture}) to be the one of this machine ({HostArchitecture})");
-		}
-
-		if (architecture is TargetArchitecture.X86 or TargetArchitecture.X64)
-		{
-			// levels are only usable in order: AVX2 without SSE4.1 is not a permutation the vector code is written for
-			(bool Supported, InstructionSet Set)[] levels =
-			[
-				(X86.Sse.IsSupported, InstructionSet.Sse), (X86.Sse2.IsSupported, InstructionSet.Sse2), (X86.Sse3.IsSupported, InstructionSet.Sse3),
-				(X86.Ssse3.IsSupported, InstructionSet.Ssse3), (X86.Sse41.IsSupported, InstructionSet.Sse41), (X86.Sse42.IsSupported, InstructionSet.Sse42),
-				(X86.Avx.IsSupported, InstructionSet.Avx), (X86.Avx2.IsSupported, InstructionSet.Avx2),
-
-				// one level here: a CPU that only has some of x86-64-v4 is treated as one without AVX-512
-				(X86.Avx512F.IsSupported && X86.Avx512BW.IsSupported && X86.Avx512CD.IsSupported && X86.Avx512DQ.IsSupported
-					&& X86.Avx512F.VL.IsSupported && X86.Fma.IsSupported && X86.Bmi1.IsSupported && X86.Bmi2.IsSupported
-					&& X86.Lzcnt.IsSupported, InstructionSet.Avx512F)
-			];
-			foreach (var (supported, set) in levels)
-			{
-				if (!supported) break;
-				AddX86Level(sets, set);
-			}
-
-			if (sets.Count == 0) return;
-			if (X86.Fma.IsSupported && sets.Contains(InstructionSet.Avx)) sets.Add(InstructionSet.Fma);
-			if (X86.Bmi1.IsSupported) sets.Add(InstructionSet.Bmi1);
-			if (X86.Bmi2.IsSupported) sets.Add(InstructionSet.Bmi2);
-			if (X86.Lzcnt.IsSupported) sets.Add(InstructionSet.Lzcnt);
-			if (X86.Popcnt.IsSupported) sets.Add(InstructionSet.Popcnt);
-			if (X86.Avx512Vbmi.IsSupported && sets.Contains(InstructionSet.Avx512F)) sets.Add(InstructionSet.Avx512Vbmi);
-		}
-		else if (architecture is TargetArchitecture.Arm or TargetArchitecture.Arm64)
-		{
-			if (Arm.AdvSimd.IsSupported) AddArm(sets);
-		}
-	}
+	private static string ArchitectureName(TargetArchitecture architecture) => architecture.ToString().ToLowerInvariant();
 
 	public override string ToString() => Name;
 }

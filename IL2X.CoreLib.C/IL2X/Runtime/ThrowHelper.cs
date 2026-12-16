@@ -28,7 +28,7 @@ namespace IL2X.Runtime
 
 		// ---- called by code the compiler generates in place of something that cannot be compiled ----
 
-		/// <summary>Stands in for a hardware intrinsic of an instruction set the SIMD permutation was not built for.</summary>
+		/// <summary>Stands in for a hardware intrinsic of an instruction set the SIMD level was not built for.</summary>
 		internal static void ThrowPlatformNotSupported() => throw new PlatformNotSupportedException();
 
 		/// <summary>

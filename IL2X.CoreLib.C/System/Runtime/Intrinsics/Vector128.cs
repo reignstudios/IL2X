@@ -12,18 +12,18 @@ namespace System.Runtime.Intrinsics
 	///
 	/// How vector code is compiled (the model of .NET Native AOT):
 	///  - <c>IsHardwareAccelerated</c>, the <c>IsSupported</c> of the hardware intrinsics classes, <c>Count</c> and
-	///    'typeof(T) == typeof(float)' are constants of the SIMD permutation a program is compiled for
+	///    'typeof(T) == typeof(float)' are constants of the SIMD level a program is compiled for
 	///    (--simd on the command line). The compiler evaluates them while it lowers IL, and the side of a
 	///    branch that is not taken is never compiled. Nothing is tested when the program runs.
-	///  - What is left of a method is the one path for its element type and permutation: a hardware intrinsic
-	///    where the permutation has one, and plain element by element code otherwise (always with --simd none).
-	///  - The results are the same in every permutation; where .NET leaves a result to the CPU, the documentation
+	///  - What is left of a method is the one path for its element type and level: a hardware intrinsic
+	///    where the level has one, and plain element by element code otherwise (always with --simd none).
+	///  - The results are the same in every level; where .NET leaves a result to the CPU, the documentation
 	///    of the member says what it is here.
 	/// </summary>
 	public static unsafe class Vector128
 	{
 		/// <summary>
-		/// Operations on 128 bit vectors use vector instructions in the SIMD permutation being compiled: SSE2 on x86.
+		/// Operations on 128 bit vectors use vector instructions in the SIMD level of the build: SSE2 on x86.
 		/// Deviation from .NET: false on ARM also with NEON, where the operations run their portable implementation
 		/// for now (the NEON instructions are available through System.Runtime.Intrinsics.Arm.AdvSimd).
 		/// </summary>
@@ -496,7 +496,7 @@ namespace System.Runtime.Intrinsics
 			return result;
 		}
 
-		/// <summary>The sum of all elements. The elements are added in pairs, (e0 + e1) + (e2 + e3), with the halves of wider vectors added last: the order in which .NET adds them on the CPUs it has vector instructions for. It is the same in every SIMD permutation, so the rounding of floating point sums does not depend on the permutation.</summary>
+		/// <summary>The sum of all elements. The elements are added in pairs, (e0 + e1) + (e2 + e3), with the halves of wider vectors added last: the order in which .NET adds them on the CPUs it has vector instructions for. It is the same in every SIMD level, so the rounding of floating point sums does not depend on the level.</summary>
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		public static T Sum<T>(Vector128<T> vector)
 		{

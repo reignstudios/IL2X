@@ -9,7 +9,7 @@ using System.Runtime.Intrinsics;
 //
 // The expected output is the output of this program on .NET (x64 with FMA). Results of additions, products,
 // divisions, square roots and fused multiply-adds are printed with all their bits: IL2X computes them in the
-// order .NET does, in every SIMD permutation. Results of functions like the sine, which are up to the C library,
+// order .NET does, in every SIMD level. Results of functions like the sine, which are up to the C library,
 // and of the estimates of reciprocals are printed rounded to four decimals. Hash codes differ between .NET and
 // IL2X (and between runs of .NET), so only their equality is printed. The sign and the payload of a NaN are not
 // printed either: all NaN are printed as 7FC00000.
@@ -2449,7 +2449,7 @@ internal static unsafe class Program
 
 	// ---- Vector<T> ----
 
-	// Vector<T> has as many elements as the SIMD permutation gives it, so only whether the results are right is printed.
+	// Vector<T> has as many elements as the SIMD level gives it, so only whether the results are right is printed.
 	private static void GenericVectors()
 	{
 		Console.WriteLine("-- Vector<T>");

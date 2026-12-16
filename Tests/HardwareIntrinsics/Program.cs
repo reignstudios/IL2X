@@ -7,9 +7,10 @@ using System.Runtime.Intrinsics.X86;
 // way they are meant to be used, behind a test of IsSupported.
 //
 // Every operation is computed twice: by plain code, whose result is printed, and by the intrinsic, when the
-// SIMD permutation the program is compiled for has it. The two must agree; the exit code is the number of
-// operations where they did not. The output is therefore the same in every permutation (and on .NET), while
-// each permutation runs a different part of the intrinsics: none of them with --simd none, all of x86 with avx512+vbmi.
+// SIMD level the program is compiled for has it. The two must agree; the exit code is the number of
+// operations where they did not. The output is therefore the same in every level (and on .NET), while
+// each level runs a different part of the intrinsics: none of them with --simd none, all of x86 but those of
+// AVX-512 VBMI, which no level has, with x86-64-v4.
 internal static unsafe class Program
 {
 	private static int failures;

@@ -199,10 +199,10 @@ public sealed class ResolvedType
 		}
 	}
 
-	/// <summary>A hardware intrinsics class, whether its methods can be used in the SIMD permutation being compiled or not.</summary>
+	/// <summary>A hardware intrinsics class, whether its methods can be used in the SIMD level of the build or not.</summary>
 	public bool IsInstructionSetClass => InstructionSet != InstructionSet.None;
 
-	/// <summary>The methods of this hardware intrinsics class can be used in the SIMD permutation being compiled.</summary>
+	/// <summary>The methods of this hardware intrinsics class can be used in the SIMD level of the build.</summary>
 	public bool IsInstructionSetSupported
 	{
 		get
@@ -222,7 +222,7 @@ public sealed class ResolvedType
 		}
 	}
 
-	/// <summary>Size of a vector struct in bits; for System.Numerics.Vector&lt;T&gt; the size the SIMD permutation gives it. 0 for other types.</summary>
+	/// <summary>Size of a vector struct in bits; for System.Numerics.Vector&lt;T&gt; the size the SIMD level gives it. 0 for other types.</summary>
 	public int VectorBits
 	{
 		get
@@ -604,7 +604,7 @@ public sealed class ResolvedType
 
 		// instance field of a primitive or enum (m_value, value__): not part of Fields, see CreateFields
 		if (definition.DeclaringType == Definition && (IsPrimitive || Kind == ResolvedTypeKind.Enum)) return new ResolvedField(this, definition);
-		if (definition.DeclaringType == Definition) throw new CompilationException($"Field '{definition.FullName}' does not exist in the SIMD permutation being compiled");
+		if (definition.DeclaringType == Definition) throw new CompilationException($"Field '{definition.FullName}' does not exist in the SIMD level of the build");
 		throw new ArgumentException($"{definition.FullName} is not declared by {FullName}");
 	}
 
@@ -774,7 +774,7 @@ public sealed class ResolvedType
 		return result;
 	}
 
-	/// <summary>Fields marked [VectorSizeField] only exist when the vectors of the SIMD permutation are large enough.</summary>
+	/// <summary>Fields marked [VectorSizeField] only exist when the vectors of the SIMD level are large enough.</summary>
 	private bool IsFieldInVectorSize(FieldDefinition definition)
 	{
 		if (!definition.HasCustomAttributes) return true;
