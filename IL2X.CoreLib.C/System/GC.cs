@@ -50,7 +50,10 @@ namespace System
 		/// <summary>
 		/// Waits until the finalizers of the objects found dead so far have run. Returns at once on the thread
 		/// that runs them. In a program that cannot start threads the finalizers run here, on the calling
-		/// thread, unless the program is inside a <c>lock</c> or a finalizer.
+		/// thread, also when the program is inside a <c>lock</c> (the finalizer thread of .NET runs them while
+		/// the program waits there too), but not inside a finalizer.
+		/// Deviation from .NET in such a program: a finalizer that takes a lock the caller holds gets it,
+		/// because it runs on the thread that holds it; in .NET the two threads wait for each other forever.
 		/// </summary>
 		public static void WaitForPendingFinalizers()
 		{

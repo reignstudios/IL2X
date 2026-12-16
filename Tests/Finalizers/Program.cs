@@ -4,7 +4,7 @@ using System.Runtime.CompilerServices;
 
 // Finalizers in a program that starts no thread. .NET runs them on a thread of its own; a program like
 // this one gets them run on its main thread: when it waits for them, at the end of a collection it asked
-// for, and when it creates the next object that has one - but never while it is inside a lock.
+// for, and when it creates the next object that has one - the last two never while it is inside a lock.
 //
 // A collector may find a stale pointer to a dead object on the stack, so the tests use many objects and
 // ask for most of them, not all. Objects that have to be dead are made in methods of their own, which
@@ -419,6 +419,18 @@ internal static class Program
 		}
 		Collect();
 		Console.WriteLine("with a lock: " + Most(Guarded.Seen, Count * 2) + ", saw it half done: " + Guarded.SawHalfDone);
+
+		// a program that waits for its finalizers while it is inside a lock gets them run there, as the
+		// finalizer thread of .NET runs them during that wait (these do not take the lock)
+		int inside;
+		lock (Guarded.Gate)
+		{
+			Make(6, null);
+			GC.Collect();
+			GC.WaitForPendingFinalizers();
+			inside = Tracked.Ran[6];
+		}
+		Console.WriteLine("waited for inside a lock: " + Most(inside, Count));
 
 		MakeResources(true);
 		Collect();

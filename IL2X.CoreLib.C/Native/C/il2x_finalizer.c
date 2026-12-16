@@ -15,15 +15,16 @@ static il2x_i32 il2x_finalizers_done = 0;
 
 /* ---- on the main thread ---- */
 
-static void (*il2x_finalizers_run)(void) = 0;
+static void (*il2x_finalizers_run)(il2x_bool) = 0;
 static il2x_bool il2x_finalizers_running = 0;
 
 void il2x_finalizers_on_main_thread(il2x_fnptr run)
 {
-	il2x_finalizers_run = (void (*)(void))run;
+	il2x_finalizers_run = (void (*)(il2x_bool))run;
 }
 
-static void il2x_finalizers_run_on_main_thread(void)
+/* asked: the program waits for its finalizers here (il2x_finalizers_busy), so they run inside a lock too */
+static void il2x_finalizers_run_on_main_thread(il2x_bool asked)
 {
 	il2x_exception_frame* frames;
 
@@ -33,7 +34,7 @@ static void il2x_finalizers_run_on_main_thread(void)
 	il2x_finalizers_running = 1;
 	frames = il2x_exception_frame_top;
 	il2x_exception_frame_top = 0;
-	il2x_finalizers_run();
+	il2x_finalizers_run(asked);
 	il2x_exception_frame_top = frames;
 	il2x_finalizers_running = 0;
 }
@@ -100,17 +101,22 @@ il2x_bool il2x_finalizers_idle(void)
 
 /* ---- both ---- */
 
-void il2x_finalizers_poll(void)
+static void il2x_finalizers_see_to(il2x_bool asked)
 {
-	if (il2x_finalizers_run != 0) il2x_finalizers_run_on_main_thread();
+	if (il2x_finalizers_run != 0) il2x_finalizers_run_on_main_thread(asked);
 #if defined(IL2X_THREADS)
 	else if (il2x_gc_finalizers_due) il2x_finalizers_wake();
 #endif
 }
 
+void il2x_finalizers_poll(void)
+{
+	il2x_finalizers_see_to(0);
+}
+
 il2x_bool il2x_finalizers_busy(void)
 {
-	il2x_finalizers_poll();
+	il2x_finalizers_see_to(1);
 #if defined(IL2X_THREADS)
 	if (il2x_finalizers_thread != 0 && il2x_thread_get_object() != il2x_finalizers_thread)
 	{

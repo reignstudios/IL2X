@@ -9,7 +9,7 @@ namespace IL2X.Runtime
 	internal static unsafe class FinalizerNative
 	{
 		[NativeExtern(NativeTarget.C, "il2x_finalizers_on_main_thread", Header = "il2x_finalizer.h")]
-		internal static extern void OnMainThread(delegate*<void> run);
+		internal static extern void OnMainThread(delegate*<bool, void> run);
 
 		[NativeExtern(NativeTarget.C, "il2x_finalizers_on_thread", Header = "il2x_finalizer.h")]
 		internal static extern void OnThread(object thread, delegate*<object, void> run, ref bool started, ref bool background, ref int wake);
@@ -52,12 +52,16 @@ namespace IL2X.Runtime
 			FinalizerNative.OnMainThread(&Run);
 		}
 
-		/// <summary>Called by the native runtime on the main thread, between two steps of the program.</summary>
-		private static void Run()
+		/// <summary>
+		/// Called by the native runtime on the main thread, between two steps of the program.
+		/// <paramref name="asked"/>: the program waits for its finalizers here (GC.WaitForPendingFinalizers).
+		/// </summary>
+		private static void Run(bool asked)
 		{
-			// a finalizer that takes the lock the interrupted code holds would get it, and find what the
-			// lock guards half changed
-			if (SyncNative.MonitorAnyEntered()) return;
+			// Where the program did not ask, a finalizer that takes the lock the interrupted code holds would
+			// get it, and find what the lock guards half changed. Where it waits for its finalizers it has
+			// chosen the place itself, and the finalizer thread of .NET runs them during that wait as well.
+			if (!asked && SyncNative.MonitorAnyEntered()) return;
 
 			object? obj;
 			while ((obj = FinalizerNative.Take()) != null) FinalizerNative.Finalize(obj);

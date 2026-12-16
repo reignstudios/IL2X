@@ -13,6 +13,7 @@ parents: most, children intact: True
 derived before base: most, wrong: 0
 generations: most, most, most
 with a lock: most, saw it half done: 0
+waited for inside a lock: most
 disposed: 200, leaked: 0
 not disposed: most
 generic: most, most

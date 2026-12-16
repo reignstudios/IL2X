@@ -13,10 +13,11 @@
  *     time after that. The thread takes the objects with il2x_finalizers_next and says with
  *     il2x_finalizers_idle that it found none; it waits for the counter when that returns true.
  *   - il2x_finalizers_on_main_thread, in a program that cannot: the runtime calls 'run' on the main thread,
- *     which runs the finalizers that are due unless the thread holds a lock. That happens before an object
- *     with a finalizer is created, after a collection the program asked for (il2x_collect) and in
- *     il2x_finalizers_busy, and never while a finalizer is running. An exception that leaves a finalizer
- *     ends the program, like an unhandled one.
+ *     which runs the finalizers that are due. That happens before an object with a finalizer is created
+ *     and after a collection the program asked for (il2x_collect), both unless the thread holds a lock,
+ *     and in il2x_finalizers_busy, where the program waits for them and gets them run inside a lock too
+ *     ('run' is told which it is). It never happens while a finalizer is running. An exception that leaves
+ *     a finalizer ends the program, like an unhandled one.
  *
  * il2x_finalizers_busy is what GC.WaitForPendingFinalizers waits for: whether a finalizer is due or
  * running that the calling thread can wait for. Every time that may have changed a counter is raised, so a
