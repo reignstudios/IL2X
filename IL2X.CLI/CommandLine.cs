@@ -45,6 +45,7 @@ internal sealed class SimdOptions
 	/// <summary>The options as they were given, each with its value ("--simd x86-64-v3"), in their order.</summary>
 	private readonly List<string> given = new();
 	private readonly List<string> levels = new();
+	private readonly List<string> vectorChoices = new();
 	private bool off;
 
 	/// <summary>Takes <paramref name="option"/> when it is one of the SIMD options. Returns false when it is not.</summary>
@@ -56,6 +57,13 @@ internal sealed class SimdOptions
 			{
 				string value = reader.Value(option);
 				levels.Add(value);
+				given.Add($"{option} {value}");
+				return true;
+			}
+			case "--simd-vector":
+			{
+				string value = reader.Value(option);
+				vectorChoices.Add(value);
 				given.Add($"{option} {value}");
 				return true;
 			}
@@ -81,8 +89,9 @@ internal sealed class SimdOptions
 			if (given.Count != 0) Console.WriteLine($"note: {reason}: ignoring {string.Join(", ", given)}");
 			given.Clear();
 			levels.Clear();
+			vectorChoices.Clear();
 		}
-		return CommandLine.ParseSimd(levels, architecture);
+		return CommandLine.ParseSimd(levels, vectorChoices, architecture);
 	}
 }
 
@@ -217,21 +226,24 @@ internal static class CommandLine
 	}
 
 	/// <summary>
-	/// The SIMD level of the build from what <c>--simd</c> was given (<paramref name="values"/>, one entry
-	/// each time the option was there; none means no intrinsics). A run makes one build, so a list is an
-	/// error, and so is the option given a second time.
+	/// The SIMD side of the build from what <c>--simd</c> and <c>--simd-vector</c> were given
+	/// (<paramref name="values"/> and <paramref name="vectorChoices"/>, one entry each time the option was
+	/// there; no level means none, which has no intrinsics). A run makes one build, so a list of levels is an
+	/// error, and so is <c>--simd</c> given a second time. <c>--simd-vector</c> may be there more than once: the
+	/// choices add up, and a type named twice is an error wherever it stands.
 	/// </summary>
-	public static SimdDescription ParseSimd(IReadOnlyList<string> values, TargetArchitecture architecture)
+	public static SimdDescription ParseSimd(IReadOnlyList<string> values, IReadOnlyList<string> vectorChoices, TargetArchitecture architecture)
 	{
 		const string oneOnly = "A run makes one build; run once for each level.";
-		if (values.Count == 0) return SimdDescription.None;
 		if (values.Count > 1) throw new UsageException($"--simd was given more than once. {oneOnly}");
 
-		string value = values[0];
+		string value = values.Count == 0 ? SimdDescription.None.Name : values[0];
 		if (value.Contains(',') || value.Contains(';')) throw new UsageException($"'--simd {value}' names more than one SIMD level. {oneOnly}");
 		try
 		{
-			return SimdDescription.Parse(value, architecture);
+			var choices = new List<KeyValuePair<VectorType, VectorSet>>();
+			foreach (string text in vectorChoices) choices.AddRange(SimdDescription.ParseVectorChoices(text));
+			return SimdDescription.Parse(value, architecture, choices);
 		}
 		catch (FormatException exception)
 		{

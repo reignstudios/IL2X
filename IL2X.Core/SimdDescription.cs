@@ -101,9 +101,10 @@ public sealed class SimdDescription
 	private readonly SortedSet<InstructionSet> instructionSets;
 	private readonly VectorSet[] vectorChoices;
 
-	private SimdDescription(string name, string buildLevel, TargetArchitecture architecture, IEnumerable<InstructionSet> instructionSets, VectorSet[] vectorChoices)
+	private SimdDescription(string name, string givenChoices, string buildLevel, TargetArchitecture architecture, IEnumerable<InstructionSet> instructionSets, VectorSet[] vectorChoices)
 	{
 		Name = name;
+		GivenVectorChoices = givenChoices;
 		BuildLevel = buildLevel;
 		this.instructionSets = new SortedSet<InstructionSet>(instructionSets);
 		this.vectorChoices = vectorChoices;
@@ -111,10 +112,23 @@ public sealed class SimdDescription
 	}
 
 	/// <summary>The level without intrinsics: portable code only. The default on every architecture.</summary>
-	public static SimdDescription None { get; } = new("none", "none", TargetArchitecture.Unknown, [], new VectorSet[5]);
+	public static SimdDescription None { get; } = new("none", "", "none", TargetArchitecture.Unknown, [], new VectorSet[5]);
 
 	/// <summary>The name of the level that was asked for.</summary>
 	public string Name { get; }
+
+	/// <summary>
+	/// The choices that were given for single vector types, as the command line takes them and in the order of
+	/// <see cref="VectorType"/> ("vector256=sse,vector=sse"); empty when there are none.
+	/// </summary>
+	public string GivenVectorChoices { get; }
+
+	/// <summary>
+	/// What was asked for in one name: the level, and after a '+' the choices given for vector types
+	/// ("x86-64-v3", "x86-64-v3+vector256=sse,vector=sse"). The test command looks for the expected output of a
+	/// SIMD run under this name.
+	/// </summary>
+	public string FullName => GivenVectorChoices.Length == 0 ? Name : Name + "+" + GivenVectorChoices;
 
 	/// <summary>
 	/// The name of the level the program is built for and a CPU has to have to run it: <see cref="Name"/>, or the
@@ -221,11 +235,61 @@ public sealed class SimdDescription
 	/// </summary>
 	public static SimdDescription Parse(string text, TargetArchitecture architecture) => Parse(text, architecture, []);
 
+	/// <summary>The form of the choices for vector types, for help texts and error messages.</summary>
+	public const string VectorChoiceSyntax = "<type>=<set>[,<type>=<set>...], with the types vector64, vector128, vector256, vector512 and vector, and the sets software, sse, avx2 and avx512";
+
+	/// <summary>
+	/// Reads choices for vector types (see <see cref="VectorChoiceSyntax"/>). Throws <see cref="FormatException"/>
+	/// for a type or a set that does not exist. Whether a choice can be built is for
+	/// <see cref="Parse(string, TargetArchitecture, IReadOnlyList{KeyValuePair{VectorType, VectorSet}})"/> to say.
+	/// </summary>
+	public static IReadOnlyList<KeyValuePair<VectorType, VectorSet>> ParseVectorChoices(string text)
+	{
+		var choices = new List<KeyValuePair<VectorType, VectorSet>>();
+		foreach (string part in text.Split(','))
+		{
+			string entry = part.Trim().ToLowerInvariant();
+			int separator = entry.IndexOf('=');
+			if (separator <= 0 || separator == entry.Length - 1)
+			{
+				throw new FormatException($"'{part.Trim()}' does not put a vector type on a set (expected {VectorChoiceSyntax})");
+			}
+
+			string typeName = entry[..separator].Trim();
+			string setName = entry[(separator + 1)..].Trim();
+			int type = Array.IndexOf(vectorTypeNames, typeName);
+			if (type < 0) throw new FormatException($"Unknown vector type '{typeName}' (expected {string.Join(", ", vectorTypeNames[..^1])} or {vectorTypeNames[^1]})");
+			if (setName == "neon")
+			{
+				throw new FormatException($"'{entry}': the vector types have no NEON code yet; on ARM they only take software");
+			}
+			int set = Array.IndexOf(vectorSetNames, setName);
+			if (set < 0) throw new FormatException($"Unknown set '{setName}' for a vector type (expected {string.Join(", ", vectorSetNames[..^1])} or {vectorSetNames[^1]})");
+			choices.Add(new((VectorType)type, (VectorSet)set));
+		}
+		return choices;
+	}
+
+	/// <summary>The names of <see cref="VectorType"/> and <see cref="VectorSet"/> on the command line, in the order of their values.</summary>
+	private static readonly string[] vectorTypeNames = ["vector64", "vector128", "vector256", "vector512", "vector"];
+	private static readonly string[] vectorSetNames = ["software", "sse", "avx2", "avx512"];
+
+	/// <summary>What the documentation calls a vector type.</summary>
+	private static readonly string[] vectorTypeTitles = ["Vector64", "Vector128", "Vector256", "Vector512", "Vector<T>"];
+
+	private static string ChoiceText(VectorType type, VectorSet set) => vectorTypeNames[(int)type] + "=" + vectorSetNames[(int)set];
+
 	/// <summary>
 	/// The build of a level (see <see cref="Parse(string, TargetArchitecture)"/>) with the vector types of
 	/// <paramref name="vectorChoices"/> put on the set named for them. The other types keep what the level gives
 	/// them (see <see cref="VectorChoice"/>). The build level is the level, or the lowest level above it that has
-	/// every set named. Throws <see cref="FormatException"/> for a set the architecture does not have.
+	/// every set named.
+	///
+	/// Throws <see cref="FormatException"/> for what cannot be built: a type named twice, a set of another
+	/// architecture, a set there is no code for (one wider than the type, anything but software for Vector64), and
+	/// a choice the next narrower type contradicts. A type that is not on the instructions of its own width runs
+	/// on the next narrower type, so it can only be on what that type is on; the message names the choice that
+	/// is missing.
 	/// </summary>
 	public static SimdDescription Parse(string text, TargetArchitecture architecture, IReadOnlyList<KeyValuePair<VectorType, VectorSet>> vectorChoices)
 	{
@@ -252,13 +316,32 @@ public sealed class SimdDescription
 		// The build level: the level, raised to the one the sets named for vector types need. Those sets are x86
 		// instructions, and the x86 levels are the first rows of the table, so an index is a level there.
 		int buildIndex = index;
+		var given = new SortedDictionary<VectorType, VectorSet>();
 		foreach (var choice in vectorChoices)
 		{
-			int needed = LevelIndex(choice.Value);
+			var (type, set) = (choice.Key, choice.Value);
+			string choiceText = ChoiceText(type, set);
+			if (!given.TryAdd(type, set)) throw new FormatException($"{vectorTypeNames[(int)type]} is put on a set more than once");
+
+			int needed = LevelIndex(set);
 			if (needed < 0) continue;
 			if (!x86.Contains(architecture))
 			{
-				throw new FormatException($"'{choice.Value.ToString().ToLowerInvariant()}' is an instruction set of {string.Join(" and ", x86.Select(ArchitectureName))}, but the target architecture is {ArchitectureName(architecture)}");
+				throw new FormatException($"'{choiceText}': {vectorSetNames[(int)set]} is an instruction set of {string.Join(" and ", x86.Select(ArchitectureName))}, but the target architecture is {ArchitectureName(architecture)}");
+			}
+
+			// no code for it
+			string title = vectorTypeTitles[(int)type];
+			switch (type)
+			{
+				case VectorType.Vector64:
+					throw new FormatException($"'{choiceText}': {title} has no code for an instruction set yet and only takes software");
+				case VectorType.Vector128 when set > VectorSet.Sse:
+					throw new FormatException($"'{choiceText}': {vectorSetNames[(int)set]} is wider than {title}, which takes software or sse");
+				case VectorType.Vector256 when set > VectorSet.Avx2:
+					throw new FormatException($"'{choiceText}': {vectorSetNames[(int)set]} is wider than {title}, which takes software, sse or avx2");
+				case VectorType.Vector when set > VectorSet.Avx2:
+					throw new FormatException($"'{choiceText}': {title} has at most 256 bits and takes software, sse or avx2");
 			}
 			buildIndex = Math.Max(buildIndex, needed);
 		}
@@ -277,8 +360,6 @@ public sealed class SimdDescription
 		{
 			if (levels[i].Architectures == levels[index].Architectures) levelSets.UnionWith(levels[i].Adds);
 		}
-		var given = new Dictionary<VectorType, VectorSet>();
-		foreach (var choice in vectorChoices) given[choice.Key] = choice.Value;
 
 		var choices = new VectorSet[5];
 		VectorSet Choose(VectorType type, bool levelHasOwnWidth, VectorSet ownWidth, VectorType narrower)
@@ -292,7 +373,43 @@ public sealed class SimdDescription
 		choices[(int)VectorType.Vector512] = Choose(VectorType.Vector512, levelSets.Contains(InstructionSet.Avx512F), VectorSet.Avx512, VectorType.Vector256);
 		choices[(int)VectorType.Vector] = Choose(VectorType.Vector, levelSets.Contains(InstructionSet.Avx2), VectorSet.Avx2, VectorType.Vector128);
 
-		return new SimdDescription(name, levels[buildIndex].Name, architecture, sets, choices);
+		// A type below its own width runs on the next narrower type: it cannot be on anything but what that type
+		// is on. A type nobody named follows by itself above, unless the level gives it its own width.
+		void RunsOn(VectorType type, VectorSet ownWidth, VectorType narrower, string how)
+		{
+			var set = choices[(int)type];
+			var needed = choices[(int)narrower];
+			if (set == ownWidth || set == needed) return;
+			throw new FormatException($"'{ChoiceText(type, set)}' needs '{ChoiceText(narrower, set)}': {vectorTypeTitles[(int)type]} {how} {vectorTypeTitles[(int)narrower]}, which is on {vectorSetNames[(int)needed]}");
+		}
+		RunsOn(VectorType.Vector256, VectorSet.Avx2, VectorType.Vector128, "without AVX2 is two halves of");
+		RunsOn(VectorType.Vector512, VectorSet.Avx512, VectorType.Vector256, "without AVX-512 is two halves of");
+
+		// Vector<T> has no code of its own: with 256 bits it is Vector256 and has to find that on AVX2, with 128
+		// bits it is Vector128.
+		var vector = choices[(int)VectorType.Vector];
+		if (vector == VectorSet.Avx2)
+		{
+			var vector256 = choices[(int)VectorType.Vector256];
+			if (vector256 != VectorSet.Avx2)
+			{
+				// who has to give way is the one that was not named: Vector<T> when the level gave it 256 bits
+				throw new FormatException(given.ContainsKey(VectorType.Vector)
+					? $"'{ChoiceText(VectorType.Vector, vector)}' needs '{ChoiceText(VectorType.Vector256, VectorSet.Avx2)}': Vector<T> with 256 bits runs on Vector256, which is on {vectorSetNames[(int)vector256]}"
+					: $"'{ChoiceText(VectorType.Vector256, vector256)}' needs '{ChoiceText(VectorType.Vector, choices[(int)VectorType.Vector128])}': Vector<T> has 256 bits in {name} and runs on Vector256, which would not be on AVX2");
+			}
+		}
+		else
+		{
+			var vector128 = choices[(int)VectorType.Vector128];
+			if (vector != vector128)
+			{
+				throw new FormatException($"'{ChoiceText(VectorType.Vector, vector)}' needs '{ChoiceText(VectorType.Vector128, vector)}': Vector<T> with 128 bits runs on Vector128, which is on {vectorSetNames[(int)vector128]}");
+			}
+		}
+
+		string givenText = string.Join(",", given.Select(choice => ChoiceText(choice.Key, choice.Value)));
+		return new SimdDescription(name, givenText, levels[buildIndex].Name, architecture, sets, choices);
 	}
 
 	private static string ArchitectureName(TargetArchitecture architecture) => architecture.ToString().ToLowerInvariant();

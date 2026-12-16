@@ -76,6 +76,7 @@ A run compiles the program for **one target and one C compiler**. Building it fo
 | `--compiler` | one of `msvc` (`vc`, `vc++`, `cl`), `clang`, `gcc`, `wasm` (`emcc`, `emscripten`), `asmjs` (`asm.js`), `pnacl`, `nacl` | first installed **desktop** compiler (on Windows `msvc`, then `clang`; on macOS `clang`, then `gcc`; elsewhere `gcc`, then `clang`) | The compiler to build with. One per run: a list, or the option given twice, is an error. Hosted compilers (`wasm`, `asmjs`, `pnacl`, `nacl`) are used only when named. `gcc` is not supported on Windows and is an error there (see below the table). |
 | `--no-build` | flag | off | Only generate C; do not invoke a C toolchain. With `--compiler` the code is the one for that compiler (the hosted compilers get different code than the desktop ones), and its tools need not be installed; without it, the code is for the desktop compilers. |
 | `--simd` | one level, see below | `none` | The SIMD level of the build: the instruction sets the program is compiled for. One per run: a list, or the option given twice, is an error. |
+| `--simd-vector` | `<type>=<set>[,<type>=<set>...]` | what the level gives each type | Puts single vector types on other instructions than the level gives them, below or above the level. See [`--simd-vector`](#--simd-vector). |
 | `--no-simd` | flag | off; always on for `wasm`, `asmjs`, `nacl`, `pnacl` | Builds without intrinsics, whatever else the command line says. See [`--no-simd`](#--no-simd). |
 | `--arch` | `x64` (`amd64`, `x86-64`, `x86_64`), `x86` (`i386`, `i686`, `win32`), `arm64` (`aarch64`), `arm` (`arm32`) | this machine | CPU family of the output. Without `--compiler`, other architectures are generated but not built. **Currently** naming a desktop compiler (`msvc`, `clang`, `gcc`) with a non-host `--arch` fails publish (exit 1, "The desktop C compilers are only driven for the architecture of this machine"); see **Native architecture** below. |
 | `--gc` | `portable` (`portablegc`), `boehm`, `none` | `portable` | Garbage collector. **Boehm** is allow-listed only for PC platforms **Windows, macOS, and Linux**; `--gc boehm` on wasm, asm.js, NaCl, PNaCl, or any other C target fails at compile time naming that list. Hosted targets use PortableGC (or `none`). |
@@ -171,17 +172,63 @@ One value. A level stands for the instruction sets the program is compiled for, 
 
 Without `--simd` the program uses no intrinsics and runs on any CPU of the architecture. A level other than `none` is only used when it is named.
 
-#### `--no-simd`
+#### `--simd-vector`
 
-The master switch: the build has no intrinsics, as the default build. It wins over `--simd` wherever it stands on the command line. The other SIMD options are dropped as the texts they are, right after the command line is read and before anything parses or checks them, so a level that does not exist is no error next to it. One note says what was dropped:
+`--simd-vector <type>=<set>[,<type>=<set>...]` puts single vector types on other instructions than the level gives them. The types are `vector64`, `vector128`, `vector256`, `vector512` and `vector` (`Vector<T>`). The option may be given more than once; a type named twice is an error.
+
+| Set | What the type runs on | Types that take it | Level it needs |
+|---|---|---|---|
+| `software` | portable code, element by element | all | none |
+| `sse` | 128 bit instructions (SSE2, and the SSE4 forms where the build has them) | `vector128`, `vector256`, `vector512`, `vector` (128 bits) | `x86-64-v1` |
+| `avx2` | 256 bit instructions | `vector256`, `vector512`, `vector` (256 bits) | `x86-64-v3` |
+| `avx512` | 512 bit instructions | `vector512` | `x86-64-v4` |
+
+- **A type that is not named keeps what the level gives it:** the instructions of its own width when the level has them, and otherwise it runs on the next narrower type (`Vector512` as two `Vector256` halves, `Vector256` as two `Vector128` halves, `Vector<T>` with 128 bits as `Vector128`). A choice changes the type it names and the types that run on it, nothing else.
+- **A set above the level raises the whole build.** The program is then built for the lowest level that has every set named, the *build level*, and `publish` prints it. The C compiler gets the flags of the build level for the whole program, and the intrinsics classes report it (`Avx2.IsSupported` is true). **The CPU has to have the build level**: nothing checks that, and on a CPU without it the program ends with an illegal instruction.
+- **A set below the level takes instructions away from that type only.** Its `IsHardwareAccelerated` turns false and its operations take their other path, while the intrinsics classes still report the level for code that calls them directly.
+- `none` is a level like the others, the one with nothing on, and it is the default: choices given without `--simd` add to it. With only `software` choices the build is the default one.
 
 ```text
-note: --no-simd: ignoring --simd x86-64-v3
+IL2X.CLI publish App.dll --simd-vector vector128=sse                            the same build as --simd x86-64-v1
+IL2X.CLI publish App.dll --simd-vector vector256=avx2                           build level x86-64-v3; Vector256 on AVX2, Vector128 and Vector<T> portable code
+IL2X.CLI publish App.dll --simd x86-64-v1 --simd-vector vector256=avx2          build level x86-64-v3; Vector128 on SSE, Vector<T> 128 bits, Vector256 on AVX2
+IL2X.CLI publish App.dll --simd x86-64-v3 --simd-vector vector256=sse,vector=sse  Vector256 as two SSE halves, Vector<T> 128 bits, Avx2.IsSupported still true
+IL2X.CLI publish App.dll --simd x86-64-v4 --simd-vector vector512=avx2          Vector512 as two AVX2 halves
+IL2X.CLI publish App.dll --simd x86-64-v3 --simd-vector vector128=software      Vector128 portable code, Vector256 and Vector<T> on AVX2
 ```
 
-`--simd none` is a level, the one with nothing on; `--no-simd` is a switch that ends the discussion. Alone, both make the default build.
+`publish` names the build in its last line, with the build level where it is not the level asked for:
 
-**The hosted compilers (`wasm`, `asmjs`, `nacl`, `pnacl`) have no SIMD support** and use this same switch: naming one of them turns it on. Their build is the default one, and a level given for them is dropped with a note of the same kind, on `publish` (with `--no-build` too) and on `test`:
+```text
+c [simd x86-64-v1+vector256=avx2, build level x86-64-v3]: 219 files written to ...
+```
+
+An error, before anything is written, is what cannot be built:
+
+- A type or a set that does not exist, or a type named twice.
+- A set of another architecture: `avx2` with `--arch arm64`. On ARM the vector types only take `software` for now, because they have no NEON code yet.
+- A set there is no code for: one wider than the type (`vector128=avx2`), `vector=avx512` (`Vector<T>` has at most 256 bits), and anything but `software` for `vector64`.
+- A choice the next narrower type contradicts. A type below its own width runs on the next narrower type, so it can only be on what that type is on. The message names the choice that is missing:
+
+| Given | Error | Why |
+|---|---|---|
+| `--simd x86-64-v3 --simd-vector vector512=sse` | needs `vector256=sse` | `Vector512` without AVX-512 is two `Vector256` halves |
+| `--simd x86-64-v1 --simd-vector vector256=software` | needs `vector128=software` | `Vector256` without AVX2 is two `Vector128` halves |
+| `--simd x86-64-v1 --simd-vector vector=avx2` | needs `vector256=avx2` | `Vector<T>` with 256 bits is `Vector256` |
+| `--simd x86-64-v3 --simd-vector vector256=sse` | needs `vector=sse` | the level gives `Vector<T>` 256 bits, which needs `Vector256` on AVX2 |
+| `--simd x86-64-v1 --simd-vector vector=software` | needs `vector128=software` | `Vector<T>` with 128 bits is `Vector128` |
+
+#### `--no-simd`
+
+The master switch: the build has no intrinsics, as the default build. It wins over `--simd` and `--simd-vector` wherever it stands on the command line. The other SIMD options are dropped as the texts they are, right after the command line is read and before anything parses or checks them, so a level or a choice that does not exist is no error next to it. One note says what was dropped:
+
+```text
+note: --no-simd: ignoring --simd x86-64-v3, --simd-vector vector256=avx2
+```
+
+`--simd none` is a level, the one with nothing on; `--no-simd` is a switch that ends the discussion. Alone, both make the default build. With choices they differ: `--simd none --simd-vector vector128=sse` builds for `x86-64-v1`, and `--no-simd --simd-vector vector128=sse` builds without intrinsics.
+
+**The hosted compilers (`wasm`, `asmjs`, `nacl`, `pnacl`) have no SIMD support** and use this same switch: naming one of them turns it on. Their build is the default one, and a level or a choice given for them is dropped with a note of the same kind, on `publish` (with `--no-build` too) and on `test`:
 
 ```text
 note: wasm has no SIMD support: ignoring --simd x86-64-v3
@@ -652,7 +699,7 @@ A program that does not use `AppDomain` carries nothing of it. The list of assem
 IL2X.CLI test [options]
 ```
 
-Each test is a console project under the tests directory. Project metadata can set expected exit code (`IL2XExpectedExitCode`), arguments (`IL2XArguments`), embed limit (`IL2XEmbedResources`), reflectable assemblies and types (`IL2XReflect`, see `--reflect`), messages the compiler has to give for the program (`IL2XExpectedDiagnostics`, one per line as printed), errors the compiler has to refuse the program with (`IL2XExpectedErrors`, one per line as printed: such a test passes when no executable is built and every one of them was given), and input kind (`IL2XInput`: assembly / `launcher` / `single-file`). The P/Invoke methods the linker binds are project items under the names of .NET Native AOT, `<DirectPInvoke Include="library" />`, `<DirectPInvoke Include="library!function" />` and `<DirectPInvokeList Include="file" />` (the file relative to the project; see [Direct P/Invoke](#direct-pinvoke)), and so is a static library that becomes part of the program, `<NativeLibrary Include="file" />`. A test cannot carry a library for every compiler, so it names a C source there (`<NativeLibrary Include="SuiteNative.c" />`): the runner builds it into a static library with the compiler of the run (`Tests/out/<test>/native/<compiler>`) and passes that as `--native-library`. The project file is read as it is written, without evaluating properties or conditions. `ExpectedOutput.txt` / `Input.txt` sit next to the project; A run with a SIMD level uses `ExpectedOutput.<level>.txt` (for example `ExpectedOutput.x86-64-v3.txt`) where the test has it, and `ExpectedOutput.txt` otherwise.
+Each test is a console project under the tests directory. Project metadata can set expected exit code (`IL2XExpectedExitCode`), arguments (`IL2XArguments`), embed limit (`IL2XEmbedResources`), reflectable assemblies and types (`IL2XReflect`, see `--reflect`), messages the compiler has to give for the program (`IL2XExpectedDiagnostics`, one per line as printed), errors the compiler has to refuse the program with (`IL2XExpectedErrors`, one per line as printed: such a test passes when no executable is built and every one of them was given), and input kind (`IL2XInput`: assembly / `launcher` / `single-file`). The P/Invoke methods the linker binds are project items under the names of .NET Native AOT, `<DirectPInvoke Include="library" />`, `<DirectPInvoke Include="library!function" />` and `<DirectPInvokeList Include="file" />` (the file relative to the project; see [Direct P/Invoke](#direct-pinvoke)), and so is a static library that becomes part of the program, `<NativeLibrary Include="file" />`. A test cannot carry a library for every compiler, so it names a C source there (`<NativeLibrary Include="SuiteNative.c" />`): the runner builds it into a static library with the compiler of the run (`Tests/out/<test>/native/<compiler>`) and passes that as `--native-library`. The project file is read as it is written, without evaluating properties or conditions. `ExpectedOutput.txt` / `Input.txt` sit next to the project; A run with a SIMD level uses `ExpectedOutput.<level>.txt` (for example `ExpectedOutput.x86-64-v3.txt`) where the test has it, and `ExpectedOutput.txt` otherwise. A run with `--simd-vector` looks for `ExpectedOutput.<level>+<choices>.txt` instead, the level as it was given (`none` without one) and the choices in the order `vector64`, `vector128`, `vector256`, `vector512`, `vector`: `ExpectedOutput.x86-64-v3+vector256=sse,vector=sse.txt`. No other name is tried.
 
 | Option | Values | Default | Meaning |
 |--------|--------|---------|---------|
@@ -663,7 +710,8 @@ Each test is a console project under the tests directory. Project metadata can s
 | `--gc-stress` | flag | off | PortableGC stress collects (compile-time). |
 | `--layout` | `types`, `single` (list) | `types` | Output layouts to test. |
 | `--simd` | same as publish | `none` | The SIMD level every test of the run is built for. One value. The CPU of this machine has to have the level: nothing checks that, and a test built for more ends with an illegal instruction. A run with a level writes to the same `Tests/out/<Test>/<gc>-<layout>` as a run without. |
-| `--no-simd` | flag | off; always on for the hosted compilers | As for publish: `--simd` is dropped with a note, and the run is the default one, checked against the plain `ExpectedOutput.txt`. |
+| `--simd-vector` | same as publish | what the level gives each type | The instructions single vector types run on in every test of the run. The CPU of this machine has to have the build level. |
+| `--no-simd` | flag | off; always on for the hosted compilers | As for publish: `--simd` and `--simd-vector` are dropped with a note, and the run is the default one, checked against the plain `ExpectedOutput.txt`. |
 | `--configuration` | `debug`, `release` | `release` | Build configuration. |
 | `--ide` | `vs` | none | Also generate IDE projects for every test. |
 | `--no-build-tests` | flag | off | Do not rebuild test programs with `dotnet` first. |

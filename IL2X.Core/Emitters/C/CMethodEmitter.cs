@@ -2200,7 +2200,7 @@ internal sealed partial class CMethodEmitter
 	{
 		if (state.NativeVectorKind(vectorType) == null)
 		{
-			throw new CompilationException($"'{vectorType.FullName}' has no native vector type in the SIMD level '{state.Simd.Name}', "
+			throw new CompilationException($"'{vectorType.FullName}' has no native vector type in the SIMD level '{state.Simd.BuildLevel}', "
 				+ $"so '{target.FullName}' cannot be called");
 		}
 		names.Uses?.Add(vectorType);

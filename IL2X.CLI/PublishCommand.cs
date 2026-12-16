@@ -86,8 +86,23 @@ internal static class PublishCommand
 		                               or at launch: a program built for a level needs a CPU that has it and ends
 		                               with an illegal instruction on one that does not.
 		                               For CPUs of several kinds, publish once for each with its own --output.
-		  --no-simd                    Build without intrinsics, whatever else the command line says: --simd is
-		                               dropped unread, wherever it stands, and a note names what was dropped.
+		  --simd-vector <type>=<set>[,<type>=<set>...]
+		                               Puts single vector types on other instructions than the level gives them.
+		                                 types: vector64, vector128, vector256, vector512, vector (Vector<T>)
+		                                 sets:  software   portable code (every type)
+		                                        sse        128 bit instructions (vector128, vector256, vector512,
+		                                                   vector); needs x86-64-v1
+		                                        avx2       256 bit instructions (vector256, vector512, vector);
+		                                                   needs x86-64-v3
+		                                        avx512     512 bit instructions (vector512); needs x86-64-v4
+		                               The types not named keep what the level gives them. A set above the level
+		                               raises the whole build to the lowest level that has it (the build level,
+		                               which is printed): the CPU has to have that level. A type below its own
+		                               width runs on the next narrower type and has to be on what that one is on;
+		                               the error names the choice that is missing. See DOCS.md.
+		  --no-simd                    Build without intrinsics, whatever else the command line says: --simd and
+		                               --simd-vector are dropped unread, wherever they stand, and a note names
+		                               what was dropped.
 		                               The hosted compilers (wasm, asmjs, pnacl, nacl) have no intrinsics and
 		                               always build this way.
 		  --arch <x64|x86|arm64|arm>   CPU family of the output (default: this machine). Code for another architecture
@@ -283,7 +298,9 @@ internal static class PublishCommand
 
 		if (result.Output is { } emitted)
 		{
-			Console.WriteLine($"{emitted.TargetName} [simd {emitted.Simd.Name}]: {emitted.GeneratedFiles.Count} files written to {emitted.OutputDirectory}");
+			// the level a CPU has to have is not the one that was asked for when a vector type was put on more
+			string buildLevel = emitted.Simd.BuildLevel == emitted.Simd.Name ? "" : ", build level " + emitted.Simd.BuildLevel;
+			Console.WriteLine($"{emitted.TargetName} [simd {emitted.Simd.FullName}{buildLevel}]: {emitted.GeneratedFiles.Count} files written to {emitted.OutputDirectory}");
 			if (emitted.Executable is { } executable) Console.WriteLine($"  {executable.Toolchain}: {executable.Path}");
 		}
 

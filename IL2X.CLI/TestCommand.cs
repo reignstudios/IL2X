@@ -55,8 +55,12 @@ internal static class TestCommand
 		  --simd <level>           The SIMD level the tests are built for, see 'help publish' (default: none).
 		                           One value. The CPU of this machine has to have the level: nothing checks
 		                           that, and a program built for more ends with an illegal instruction.
+		  --simd-vector <type>=<set>[,...]
+		                           Puts single vector types on other instructions, see 'help publish'. The CPU
+		                           of this machine has to have the level this raises the build to.
 		  --no-simd                Build the tests without intrinsics, whatever else the command line says:
-		                           --simd is dropped unread, with a note. The run is the default one.
+		                           --simd and --simd-vector are dropped unread, with a note. The run is the
+		                           default one.
 		                           Always on for the hosted compilers, which have no intrinsics.
 		  --configuration <cfg>    debug or release (default: release).
 		  --ide <vs>               Also generate IDE projects for every test.
@@ -103,7 +107,9 @@ internal static class TestCommand
 
 		/// <summary>
 		/// The output expected from a run: ExpectedOutput.stress.txt under --gc-stress, for a hosted compiler
-		/// ExpectedOutput.wasm.txt / .hosted.txt / .unix.txt, and for a SIMD level ExpectedOutput.&lt;level&gt;.txt,
+		/// ExpectedOutput.wasm.txt / .hosted.txt / .unix.txt, and for a SIMD level ExpectedOutput.&lt;level&gt;.txt
+		/// (with choices for vector types ExpectedOutput.&lt;level&gt;+&lt;choices&gt;.txt, the choices in the order
+		/// vector64, vector128, vector256, vector512, vector: ExpectedOutput.x86-64-v3+vector256=sse,vector=sse.txt),
 		/// each when the test has it; otherwise the common file.
 		/// </summary>
 		public string? ExpectedOutputFor(SimdDescription simd, CCompiler? compiler, bool singleFile = false, bool gcStress = false)
@@ -123,7 +129,7 @@ internal static class TestCommand
 			}
 			if (simd.IsEnabled)
 			{
-				string path = Path.Combine(ProjectDirectory, "ExpectedOutput." + simd.Name + ".txt");
+				string path = Path.Combine(ProjectDirectory, "ExpectedOutput." + simd.FullName + ".txt");
 				if (File.Exists(path)) return Normalize(File.ReadAllText(path));
 			}
 			return ExpectedOutput;
@@ -292,7 +298,7 @@ internal static class TestCommand
 		}
 
 		// ---- compile and run ----
-		Console.WriteLine($"Running {tests.Count} tests with {toolchain}{(firefox ? " in Firefox" : chrome ? " in Chrome" : "")} in {variants.Count} configuration(s): {string.Join(", ", variants.Select(variant => variant.Name))}{(simd.IsEnabled ? ", simd " + simd.Name : "")}");
+		Console.WriteLine($"Running {tests.Count} tests with {toolchain}{(firefox ? " in Firefox" : chrome ? " in Chrome" : "")} in {variants.Count} configuration(s): {string.Join(", ", variants.Select(variant => variant.Name))}{(simd.IsEnabled ? ", simd " + simd.FullName + (simd.BuildLevel == simd.Name ? "" : " (build level " + simd.BuildLevel + ")") : "")}");
 		Console.WriteLine();
 
 		int passed = 0;
