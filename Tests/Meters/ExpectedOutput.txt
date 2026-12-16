@@ -1,0 +1,142 @@
+-- no listener
+Test.Quiet null null True
+Counter Test.Quiet/requests unit {request} description Requests so far tags null enabled False observable False
+Histogram Test.Quiet/duration unit ms description null tags null enabled False observable False
+UpDownCounter Test.Quiet/queued unit null description null tags null enabled False observable False
+Gauge Test.Quiet/level unit null description null tags null enabled False observable False
+False
+Test.Described 2.1 {area=7, zone=west} True
+1.0 null
+Test.Options 4 {k=v} True https://example.org/schema
+True False False True
+{x=1, y=2} True False
+ArgumentNullException name
+InvalidOperationException
+-- publishing
+False
+  first published Test.Published/before same listener True
+True
+  first published Test.Published/after same listener True
+True
+  first published Test.NotWanted/unwanted same listener True
+False
+  first int before 6 {} state first's before
+-- measurements
+  m int counter 1 {} state m's counter
+  m int counter 2 {one=1} state m's counter
+  m int counter 3 {one=1, two=2} state m's counter
+  m int counter 4 {one=1, two=2, three=null} state m's counter
+  m int counter 5 {one=1, two=2, three=3.5, four=True} state m's counter
+  m int counter 6 {array=1} state m's counter
+  m int counter 7 {span=1, span=2} state m's counter
+  m int counter 8 {list=1, more=2} state m's counter
+  m int counter 9 {t0=0, t1=1, t2=2, t3=3, t4=4, t5=5, t6=6, t7=7, t8=8, t9=9} state m's counter
+  m double histogram 0.25 {} state m's histogram
+  m double histogram 1.5 {one=1} state m's histogram
+  m double histogram 2.75 {one=1, two=2} state m's histogram
+  m double histogram 3 {one=1, two=2, three=3} state m's histogram
+  m double histogram 4.125 {list=1} state m's histogram
+  m long updown 10 {} state m's updown
+  m long updown -4 {why=left} state m's updown
+  m long updown 9223372036854775807 {big=True} state m's updown
+  m int gauge 42 {} state m's gauge
+  m int gauge -1 {one=1, two=2} state m's gauge
+  m int counter 100 {to=both} state m's counter
+  n int counter 100 {to=both} state n's counter
+True
+  m int counter 101 {} state m's counter
+-- observable instruments
+ObservableCounter Test.Observed/total unit {item} description Items so far tags null enabled False observable True
+ObservableGauge Test.Observed/temperature unit null description null tags null enabled False observable True
+ObservableUpDownCounter Test.Observed/sizes unit null description null tags null enabled False observable True
+ObservableGauge Test.Observed/tagged unit null description null tags {a=1, b=2} enabled False observable True
+False
+True False 10
+  n completed counter state n's counter
+  n completed histogram state n's histogram
+  n completed updown state n's updown
+  n completed gauge state n's gauge
+  n completed shorts state n's shorts
+  m completed counter state m's counter
+  m completed histogram state m's histogram
+  m completed updown state m's updown
+  m completed gauge state m's gauge
+  m completed shorts state m's shorts
+  int total 10 {} state TOTAL
+  double temperature 21.5 {room=hall} state TEMPERATURE
+  long sizes 3 {queue=a} state SIZES
+  long sizes 5 {queue=b, slow=True} state SIZES
+  int tagged 1 {} state TAGGED
+  int total 10 {} state TOTAL
+  int total 25 {} state TOTAL
+  double temperature 21.5 {room=hall} state TEMPERATURE
+  long sizes 3 {queue=a} state SIZES
+  long sizes 5 {queue=b, slow=True} state SIZES
+  int tagged 1 {} state TAGGED
+  int total 25 {} state TOTAL
+AggregateException 1 InvalidOperationException cannot count
+6
+7 {a=1} 8 {} {l=1, m=2} {e=1} 0 0
+-- enabling and disabling
+True
+  int 1 state first
+  completed counter state first
+  int 2 state second
+  completed counter state second
+  int 3 state null
+null
+  completed counter state null
+False
+0 null 0 null
+third
+  completed counter state third
+  completed no instrument state nothing
+-- disposing a meter
+  d completed counter state d's counter
+  d completed histogram state d's histogram
+False False
+0
+0 False True
+  d completed late state too late
+False
+0
+-- disposing a listener
+  gone completed first state gone's first
+  gone completed second state gone's second
+False False
+0
+  gone completed first state again
+False 0
+-- the types of numbers
+  byte 200
+  short -30000
+  int -2147483648
+  long -9223372036854775808
+  float 1.25
+  double -2.5E+100
+  decimal 79228162514264337593543950335
+  decimal -0.0000000000000000000000000001
+InvalidOperationException
+InvalidOperationException
+InvalidOperationException
+InvalidOperationException
+InvalidOperationException
+InvalidOperationException
+4 2.5 True True
+ArgumentException value
+ArgumentNullException value
+-- instruments of the program's own
+  own published Test.Own/laps same listener True
+  own published Test.Own/levels same listener True
+Stopwatches Test.Own/laps unit ms description Own instrument tags null enabled True observable False
+Levels Test.Own/levels unit null description null tags null enabled True observable True
+  own double laps 12.5 {runner=ann} state own's laps
+  own int levels 1 {tank=north} state own's levels
+  own int levels 2 {tank=south} state own's levels
+ArgumentNullException meter
+ArgumentNullException name
+-- a factory
+Test.Factory 5 {made=here} True
+Test.Factory.Plain null null 2
+second null True True
+ArgumentNullException value

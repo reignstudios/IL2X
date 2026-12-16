@@ -154,6 +154,16 @@ namespace System.Diagnostics
 		private static int Value(char digit) => digit <= '9' ? digit - '0' : digit - 'a' + 10;
 	}
 
+	/// <summary>What an activity tells of itself, for the listeners of its source. See Activity.s_notifier.</summary>
+	internal abstract class ActivityNotifier
+	{
+		internal abstract void Started(Activity activity);
+
+		internal abstract void Stopped(Activity activity);
+
+		internal abstract void ExceptionAdded(Activity activity, Exception exception, ref TagList tags);
+	}
+
 	/// <summary>
 	/// A piece of work that is traced: it has a name, a time span, ids that tie it to the work it is part of,
 	/// and tags and baggage a program attaches to it.
@@ -162,13 +172,21 @@ namespace System.Diagnostics
 	/// - <see cref="Current"/> belongs to the thread. In .NET it flows with the execution context, so code after
 	///   an await and threads and tasks an activity starts see it; here they do not.
 	/// - Ids are always in the W3C format (a trace id and a span id). The older hierarchical format, which
-	///   .NET only uses when a program asks for it, does not exist.
-	/// - Nothing listens: there are no ActivitySource, ActivityListener and DiagnosticListener, and no events
-	///   and links.
+	///   .NET only uses when a program asks for it, does not exist: an activity whose parent is given as an id
+	///   in that format keeps it as <see cref="ParentId"/> and starts a trace of its own.
+	/// - Listening is that of <see cref="ActivityListener"/>; there is no DiagnosticListener.
 	/// </summary>
 	public class Activity : IDisposable
 	{
+		// Tells the listeners of the source of an activity. ActivitySource puts it here when the program first
+		// uses that class; nothing can listen before. So a program that only makes activities has no source
+		// and no listener in it.
+		internal static ActivityNotifier? s_notifier;
+
+		// null for an activity the program made itself: its source is ActivitySource.Default
+		internal ActivitySource? _source;
 		private Activity? _parent;
+		private Activity? _previousActiveActivity;
 		private string? _traceId;
 		private string? _spanId;
 		private string? _parentSpanId;
@@ -179,12 +197,59 @@ namespace System.Diagnostics
 		private bool _stopped;
 		private List<KeyValuePair<string, object?>>? _tags;
 		private List<KeyValuePair<string, string?>>? _baggage;
+		private List<ActivityEvent>? _events;
+		private List<ActivityLink>? _links;
 
 		public Activity(string operationName)
 		{
 			OperationName = operationName ?? string.Empty;
 			_displayName = OperationName;
 			IsAllDataRequested = true;
+		}
+
+		// What ActivitySource makes once a listener asked for the activity.
+		internal static Activity Create(ActivitySource source, string name, ActivityKind kind, string? parentId, ActivityContext parentContext,
+			IEnumerable<KeyValuePair<string, object?>>? tags, IEnumerable<ActivityLink>? links, DateTimeOffset startTime,
+			ActivityTagsCollection? samplerTags, ActivitySamplingResult request, bool startIt, string? traceState)
+		{
+			var activity = new Activity(name);
+			activity._source = source;
+			activity.Kind = kind;
+			activity.TraceStateString = traceState;
+
+			if (links != null)
+			{
+				foreach (ActivityLink link in links) (activity._links ??= new List<ActivityLink>()).Add(link);
+			}
+
+			if (tags != null)
+			{
+				foreach (KeyValuePair<string, object?> tag in tags) (activity._tags ??= new List<KeyValuePair<string, object?>>()).Add(tag);
+			}
+
+			if (samplerTags != null)
+			{
+				foreach (KeyValuePair<string, object?> tag in samplerTags) (activity._tags ??= new List<KeyValuePair<string, object?>>()).Add(tag);
+			}
+
+			if (parentId != null)
+			{
+				activity._parentId = parentId;
+			}
+			else if (parentContext != default)
+			{
+				activity._traceId = parentContext.TraceId.ToHexString();
+				if (parentContext.SpanId != default) activity._parentSpanId = parentContext.SpanId.ToHexString();
+				activity.ActivityTraceFlags = parentContext.TraceFlags;
+				activity._parentTraceFlags = (byte)parentContext.TraceFlags;
+				activity.HasRemoteParent = parentContext.IsRemote;
+			}
+
+			activity.IsAllDataRequested = request == ActivitySamplingResult.AllData || request == ActivitySamplingResult.AllDataAndRecorded;
+			if (request == ActivitySamplingResult.AllDataAndRecorded) activity.ActivityTraceFlags |= ActivityTraceFlags.Recorded;
+			if (startTime != default) activity.StartTimeUtc = startTime.UtcDateTime;
+			if (startIt) activity.Start();
+			return activity;
 		}
 
 		public static Activity? Current
@@ -200,6 +265,17 @@ namespace System.Diagnostics
 		public static ActivityIdFormat DefaultIdFormat => ActivityIdFormat.W3C;
 
 		public string OperationName { get; }
+
+		/// <summary>The source that made the activity; one with an empty name for an activity the program made itself.</summary>
+		public ActivitySource Source => _source ?? ActivitySource.Default;
+
+		public ActivityKind Kind { get; private set; }
+
+		/// <summary>Whether the parent is an activity of another process or machine, as the context it was made from said.</summary>
+		public bool HasRemoteParent { get; private set; }
+
+		/// <summary>The ids, flags and trace state that make another activity a child of this one.</summary>
+		public ActivityContext Context => new ActivityContext(TraceId, SpanId, ActivityTraceFlags, TraceStateString);
 
 		public string DisplayName
 		{
@@ -290,6 +366,24 @@ namespace System.Diagnostics
 			}
 		}
 
+		public IEnumerable<ActivityEvent> Events
+		{
+			get
+			{
+				if (_events == null) yield break;
+				for (int i = 0; i < _events.Count; ++i) yield return _events[i];
+			}
+		}
+
+		public IEnumerable<ActivityLink> Links
+		{
+			get
+			{
+				if (_links == null) yield break;
+				for (int i = 0; i < _links.Count; ++i) yield return _links[i];
+			}
+		}
+
 		/// <summary>The baggage of this activity, newest first, then that of its parents.</summary>
 		public IEnumerable<KeyValuePair<string, string?>> Baggage
 		{
@@ -308,7 +402,10 @@ namespace System.Diagnostics
 		{
 			if (_id != null) return this;
 
-			if (_parentSpanId == null && _parent == null)
+			// what was current comes back when this one stops, also when it is not the parent
+			_previousActiveActivity = Current;
+
+			if (_parentId == null && _parentSpanId == null && _parent == null)
 			{
 				Activity? current = Current;
 				if (current != null) _parent = current;
@@ -333,6 +430,7 @@ namespace System.Diagnostics
 			_spanId = ActivityIds.Random(8);
 			_id = "00-" + _traceId + "-" + _spanId + (Recorded ? "-01" : "-00");
 			Thread.CurrentThread._currentActivity = this;
+			s_notifier?.Started(this);
 			return this;
 		}
 
@@ -342,7 +440,10 @@ namespace System.Diagnostics
 
 			_stopped = true;
 			if (Duration == TimeSpan.Zero) SetEndTime(DateTime.UtcNow);
-			Thread.CurrentThread._currentActivity = _parent;
+
+			// the listeners still see the activity as the current one
+			s_notifier?.Stopped(this);
+			Thread.CurrentThread._currentActivity = _previousActiveActivity;
 		}
 
 		public void Dispose()
@@ -425,6 +526,49 @@ namespace System.Diagnostics
 			}
 
 			return null;
+		}
+
+		public Activity AddEvent(ActivityEvent e)
+		{
+			(_events ??= new List<ActivityEvent>()).Add(e);
+			return this;
+		}
+
+		public Activity AddLink(ActivityLink link)
+		{
+			(_links ??= new List<ActivityLink>()).Add(link);
+			return this;
+		}
+
+		/// <summary>
+		/// Adds an event named "exception" with the message, the text and the type of the exception as tags,
+		/// after the listeners had their say about the tags.
+		/// </summary>
+		public Activity AddException(Exception exception, in TagList tags = default, DateTimeOffset timestamp = default)
+		{
+			if (exception == null) throw new ArgumentNullException("exception");
+
+			TagList exceptionTags = tags;
+			s_notifier?.ExceptionAdded(this, exception, ref exceptionTags);
+
+			bool hasMessage = false;
+			bool hasStackTrace = false;
+			bool hasType = false;
+			for (int i = 0; i < exceptionTags.Count; ++i)
+			{
+				string key = exceptionTags[i].Key;
+				if (key == "exception.message") hasMessage = true;
+				else if (key == "exception.stacktrace") hasStackTrace = true;
+				else if (key == "exception.type") hasType = true;
+			}
+
+			if (!hasMessage) exceptionTags.Add(new KeyValuePair<string, object?>("exception.message", exception.Message));
+			if (!hasStackTrace) exceptionTags.Add(new KeyValuePair<string, object?>("exception.stacktrace", exception.ToString()));
+			if (!hasType) exceptionTags.Add(new KeyValuePair<string, object?>("exception.type", exception.GetType().ToString()));
+
+			var collection = new ActivityTagsCollection();
+			for (int i = 0; i < exceptionTags.Count; ++i) collection[exceptionTags[i].Key] = exceptionTags[i].Value;
+			return AddEvent(new ActivityEvent("exception", timestamp, collection));
 		}
 
 		public Activity AddBaggage(string key, string? value)

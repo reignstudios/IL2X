@@ -1,0 +1,128 @@
+-- no listener
+Test.Quiet 1.2 False null
+null
+null
+True
+'' True
+{area=7, zone=west}
+Test.Options 9 https://example.org/schema
+ArgumentNullException name
+-- listening
+False True
+True False
+outer [Server] source 'Test.Loud' all data True recorded False parent none
+True True W3C
+inner [Internal] source 'Test.Loud' all data True recorded False parent outer
+True True True
+null
+late [Internal] source 'Test.Late' all data True recorded False parent inner
+True
+True
+  first started outer, current outer
+  first started inner, current inner
+  early started late, current late
+  early stopped late, current late, stopped True
+  first stopped inner, current inner, stopped True
+  first stopped outer, current outer, stopped True
+created [Producer] source 'Test.Loud' all data True recorded False parent none id none current none
+True True
+  first started created, current created
+  first stopped created, current created, stopped True
+Listening Internal
+Listening Consumer
+  first started both, current both
+  second started both, current both
+  first stopped both, current both, stopped True
+  second stopped both, current both, stopped True
+  second started one, current one
+  second stopped one, current one, stopped True
+False null
+True
+False null
+False
+ArgumentNullException listener
+-- sampling
+None: null
+PropagationData: sampled [Internal] source 'Test.Sampled' all data False recorded False parent none flags None id ends -00
+AllData: sampled [Internal] source 'Test.Sampled' all data True recorded False parent none flags None id ends -00
+AllDataAndRecorded: sampled [Internal] source 'Test.Sampled' all data True recorded True parent none flags Recorded id ends -01
+highest [Internal] source 'Test.Sampled' all data True recorded True parent none
+True null
+  asked: described [Client] source Test.Sampled tags {given=True} links null parent none trace id True same again True state null
+described [Client] source 'Test.Sampled' all data True recorded False parent none tags {given=True, sampler=curious, rate=4} state k=v
+  asked: child [Internal] source Test.Sampled tags null links null parent set trace id True same again True state k=v
+True {sampler=curious, rate=4}
+-- parents
+  context: remote child 0af7651916cd43dd8448eb211c80319c b7ad6b7169203331 remote True state vendor=1
+remote child [Server] source 'Test.Parents' all data True recorded True parent none
+0af7651916cd43dd8448eb211c80319c b7ad6b7169203331 True vendor=1 00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-00
+True True 0af7651916cd43dd8448eb211c80319c
+  context: text child 0af7651916cd43dd8448eb211c80319c b7ad6b7169203331 remote False state null
+text child [Consumer] source 'Test.Parents' all data True recorded True parent none
+0af7651916cd43dd8448eb211c80319c b7ad6b7169203331 False 00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01
+  context: both asked 0af7651916cd43dd8448eb211c80319c b7ad6b7169203331 remote False state null
+  id: both asked 00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-00 trace 0af7651916cd43dd8448eb211c80319c
+both asked [Internal] source 'Test.Parents' all data True recorded True parent none b7ad6b7169203331
+timed [Producer] source 'Test.Parents' all data True recorded True parent none
+2024-05-06 05:08:09 Utc {a=1, b=null}
+link b7ad6b7169203331 None True null
+link b7ad6b7169203331 Recorded False {why=follows}
+True
+-- contexts
+True
+0af7651916cd43dd8448eb211c80319c b7ad6b7169203331 Recorded a=b False
+True True None True
+FFFFFFTFT False
+True True True True True
+ArgumentException
+ArgumentNullException traceParent
+True True Recorded s=t False
+-- events and links
+0 0
+event 'first' 03:04:05 {}
+event 'second' 03:04:06 {n=2, s=two}
+event '' 03:04:05 {}
+True True True 
+link 0af7651916cd43dd8448eb211c80319c {k=v}
+link 0af7651916cd43dd8448eb211c80319c null
+null True True
+False False False True
+Internal '' False True
+-- exceptions
+  recorder: failing InvalidOperationException 1
+  recorder: failing FormatException 0
+event exception at the time given: extra=1 seen.by=listener exception.message=went wrong exception.stacktrace=True exception.type=System.InvalidOperationException
+event exception now: seen.by=listener exception.message=replaced exception.stacktrace=True exception.type=System.FormatException
+ArgumentNullException exception
+-- tags collection
+3 {one=11, two=2, three=3.5} 11 True False
+True False True False True 3.5 False True
+one,two,three | 11,2,3.5
+InvalidOperationException
+ArgumentNullException key
+True False True 0
+{kept=null} True
+{a=3, b=2} True ab
+True a True False
+0
+-- tag lists
+0 False
+8 {k0=0, k1=1, k2=2, k3=3, k4=4, k5=5, k6=6, k7=7}
+10 {k0=0, k1=1, in=serted, k2=2, k3=3, k4=4, k5=5, k6=6, k7=7, last=null}
+True False True 3 -1 8
+k1 set last
+True k1 last
+last
+ArgumentOutOfRangeException index
+ArgumentException
+8 9 only in the copy
+{a=1, b=2} {z=26, b=2, c=3}
+{x=1, y=2} 13 m11 m12
+78
+0 {}
+-- activities the program makes itself
+  plain started made by hand, current made by hand
+  plain started nested, current nested
+  plain stopped nested, current nested, stopped True
+  plain stopped made by hand, current made by hand, stopped True
+nested [Internal] source '' all data True recorded False parent made by hand | True
