@@ -76,6 +76,7 @@ A run compiles the program for **one target and one C compiler**. Building it fo
 | `--compiler` | one of `msvc` (`vc`, `vc++`, `cl`), `clang`, `gcc`, `wasm` (`emcc`, `emscripten`), `asmjs` (`asm.js`), `pnacl`, `nacl` | first installed **desktop** compiler (on Windows `msvc`, then `clang`; on macOS `clang`, then `gcc`; elsewhere `gcc`, then `clang`) | The compiler to build with. One per run: a list, or the option given twice, is an error. Hosted compilers (`wasm`, `asmjs`, `pnacl`, `nacl`) are used only when named. `gcc` is not supported on Windows and is an error there (see below the table). |
 | `--no-build` | flag | off | Only generate C; do not invoke a C toolchain. With `--compiler` the code is the one for that compiler (the hosted compilers get different code than the desktop ones), and its tools need not be installed; without it, the code is for the desktop compilers. |
 | `--simd` | one level, see below | `none` | The SIMD level of the build: the instruction sets the program is compiled for. One per run: a list, or the option given twice, is an error. |
+| `--no-simd` | flag | off | Builds without intrinsics, whatever else the command line says. See [`--no-simd`](#--no-simd). |
 | `--arch` | `x64` (`amd64`, `x86-64`, `x86_64`), `x86` (`i386`, `i686`, `win32`), `arm64` (`aarch64`), `arm` (`arm32`) | this machine | CPU family of the output. Without `--compiler`, other architectures are generated but not built. **Currently** naming a desktop compiler (`msvc`, `clang`, `gcc`) with a non-host `--arch` fails publish (exit 1, "The desktop C compilers are only driven for the architecture of this machine"); see **Native architecture** below. |
 | `--gc` | `portable` (`portablegc`), `boehm`, `none` | `portable` | Garbage collector. **Boehm** is allow-listed only for PC platforms **Windows, macOS, and Linux**; `--gc boehm` on wasm, asm.js, NaCl, PNaCl, or any other C target fails at compile time naming that list. Hosted targets use PortableGC (or `none`). |
 | `--gc-stress` | flag | off | PortableGC: collect on every managed allocation (`IL2X_GC_STRESS`). |
@@ -168,6 +169,16 @@ One value. A level stands for the instruction sets the program is compiled for, 
 - One publish makes one build, for one level. To cover CPUs of several kinds, publish once for each level, each with its own `--output`.
 
 Without `--simd` the program uses no intrinsics and runs on any CPU of the architecture. A level other than `none` is only used when it is named.
+
+#### `--no-simd`
+
+The master switch: the build has no intrinsics, as the default build. It wins over `--simd` wherever it stands on the command line. The other SIMD options are dropped as the texts they are, right after the command line is read and before anything parses or checks them, so a level that does not exist is no error next to it. One note says what was dropped:
+
+```text
+note: --no-simd: ignoring --simd x86-64-v3
+```
+
+`--simd none` is a level, the one with nothing on; `--no-simd` is a switch that ends the discussion. Alone, both make the default build.
 
 ### Direct P/Invoke
 
@@ -645,6 +656,7 @@ Each test is a console project under the tests directory. Project metadata can s
 | `--gc-stress` | flag | off | PortableGC stress collects (compile-time). |
 | `--layout` | `types`, `single` (list) | `types` | Output layouts to test. |
 | `--simd` | same as publish | `none` | The SIMD level every test of the run is built for. One value. The CPU of this machine has to have the level: nothing checks that, and a test built for more ends with an illegal instruction. A run with a level writes to the same `Tests/out/<Test>/<gc>-<layout>` as a run without. |
+| `--no-simd` | flag | off | As for publish: `--simd` is dropped with a note, and the run is the default one, checked against the plain `ExpectedOutput.txt`. |
 | `--configuration` | `debug`, `release` | `release` | Build configuration. |
 | `--ide` | `vs` | none | Also generate IDE projects for every test. |
 | `--no-build-tests` | flag | off | Do not rebuild test programs with `dotnet` first. |

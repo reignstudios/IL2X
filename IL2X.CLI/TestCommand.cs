@@ -55,6 +55,8 @@ internal static class TestCommand
 		  --simd <level>           The SIMD level the tests are built for, see 'help publish' (default: none).
 		                           One value. The CPU of this machine has to have the level: nothing checks
 		                           that, and a program built for more ends with an illegal instruction.
+		  --no-simd                Build the tests without intrinsics, whatever else the command line says:
+		                           --simd is dropped unread, with a note. The run is the default one.
 		  --configuration <cfg>    debug or release (default: release).
 		  --ide <vs>               Also generate IDE projects for every test.
 		  --no-build-tests         Do not rebuild the test programs with dotnet first.
@@ -141,7 +143,7 @@ internal static class TestCommand
 		CCompiler? named = null;
 		var collectors = new List<CGarbageCollector>();
 		var layouts = new List<bool>();
-		var simdValues = new List<string>();
+		var simdOptions = new SimdOptions();
 		var configuration = CBuildConfiguration.Release;
 		var optimization = new OptimizationDescription();
 		var tools = new CToolLocations();
@@ -161,6 +163,7 @@ internal static class TestCommand
 			string option = reader.Next();
 			if (CommandLine.TryParseOptimizationOption(option, optimization)) continue;
 			if (CommandLine.TryParseToolLocation(option, reader, tools)) continue;
+			if (simdOptions.TryRead(option, reader)) continue;
 
 			switch (option)
 			{
@@ -170,7 +173,6 @@ internal static class TestCommand
 				case "--configuration": configuration = CommandLine.ParseConfiguration(reader.Value(option)); break;
 				case "--3rdparty": thirdParty = reader.Value(option); break;
 				case "--no-build-tests": buildTests = false; break;
-				case "--simd": simdValues.Add(reader.Value(option)); break;
 				case "-v" or "--verbose": verbose = true; break;
 				case "--platform": platform = CommandLine.ParsePlatform(reader.Value(option)); break;
 
@@ -230,6 +232,9 @@ internal static class TestCommand
 		if (chrome && named != CCompiler.PNaCl && named != CCompiler.NaCl)
 			throw new UsageException("--host chrome runs NaCl and PNaCl programs only; use it with --compiler nacl or --compiler pnacl");
 
+		// every test is built once, for this level
+		var simd = simdOptions.Resolve(SimdDescription.HostArchitecture);
+
 		// ---- what to run ----
 		testsDirectory = testsDirectory != null ? Path.GetFullPath(testsDirectory) : FindTestsDirectory();
 		if (testsDirectory == null || !Directory.Exists(testsDirectory))
@@ -264,8 +269,7 @@ internal static class TestCommand
 		if (collectors.Count == 0) collectors.Add(CGarbageCollector.Portable);
 		if (layouts.Count == 0) layouts.Add(false);
 
-		// every test is built once, for this level; the hosted compilers have no intrinsics
-		var simd = CommandLine.ParseSimd(simdValues, SimdDescription.HostArchitecture);
+		// the hosted compilers have no intrinsics
 		if (hostedRun) simd = SimdDescription.None;
 
 		var variants = new List<Variant>();

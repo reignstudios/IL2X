@@ -34,6 +34,53 @@ internal sealed class ArgumentReader
 	}
 }
 
+/// <summary>
+/// The SIMD options of a run, kept as the texts the command line has until <see cref="Resolve"/> reads them.
+/// Both commands hand their options to <see cref="TryRead"/> and ask for the result once the whole command
+/// line is read: this is the one place that turns SIMD off, before a text is parsed or checked, so nothing
+/// behind it has a case for that.
+/// </summary>
+internal sealed class SimdOptions
+{
+	/// <summary>The options as they were given, each with its value ("--simd x86-64-v3"), in their order.</summary>
+	private readonly List<string> given = new();
+	private readonly List<string> levels = new();
+	private bool off;
+
+	/// <summary>Takes <paramref name="option"/> when it is one of the SIMD options. Returns false when it is not.</summary>
+	public bool TryRead(string option, ArgumentReader reader)
+	{
+		switch (option)
+		{
+			case "--simd":
+			{
+				string value = reader.Value(option);
+				levels.Add(value);
+				given.Add($"{option} {value}");
+				return true;
+			}
+			case "--no-simd": off = true; return true;
+			default: return false;
+		}
+	}
+
+	/// <summary>
+	/// What the build is compiled for. With <c>--no-simd</c> the other options are dropped as the texts they
+	/// are, wherever they stand and whatever they say (a level that does not exist is no error then), and a
+	/// note names them so that nobody is left thinking they applied.
+	/// </summary>
+	public SimdDescription Resolve(TargetArchitecture architecture)
+	{
+		if (off)
+		{
+			if (given.Count != 0) Console.WriteLine($"note: --no-simd: ignoring {string.Join(", ", given)}");
+			given.Clear();
+			levels.Clear();
+		}
+		return CommandLine.ParseSimd(levels, architecture);
+	}
+}
+
 /// <summary>Parsing of the options that are shared by the publish and test commands.</summary>
 internal static class CommandLine
 {

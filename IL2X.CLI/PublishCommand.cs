@@ -86,6 +86,8 @@ internal static class PublishCommand
 		                               or at launch: a program built for a level needs a CPU that has it and ends
 		                               with an illegal instruction on one that does not.
 		                               For CPUs of several kinds, publish once for each with its own --output.
+		  --no-simd                    Build without intrinsics, whatever else the command line says: --simd is
+		                               dropped unread, wherever it stands, and a note names what was dropped.
 		  --arch <x64|x86|arm64|arm>   CPU family of the output (default: this machine). Code for another architecture
 		                               is generated but not built: build it on the target or from an IDE project.
 		  --gc <portable|boehm|none>   Garbage collector (default: portable).
@@ -129,13 +131,14 @@ internal static class PublishCommand
 		var target = new CTargetDescription();
 		bool targetNamed = false;
 		bool noBuild = false;
-		var simd = new List<string>();
+		var simd = new SimdOptions();
 
 		while (reader.HasMore)
 		{
 			string option = reader.Next();
 			if (CommandLine.TryParseOptimizationOption(option, optimization)) continue;
 			if (CommandLine.TryParseToolLocation(option, reader, tools)) continue;
+			if (simd.TryRead(option, reader)) continue;
 
 			switch (option)
 			{
@@ -165,7 +168,6 @@ internal static class PublishCommand
 
 				case "--compiler": target.Compiler = CommandLine.ParseCompiler(reader.Value(option), target.Compiler); break;
 				case "--no-build": noBuild = true; break;
-				case "--simd": simd.Add(reader.Value(option)); break;
 				case "--arch": target.Architecture = CommandLine.ParseArchitecture(reader.Value(option)); break;
 				case "--gc": target.GarbageCollector = CommandLine.ParseGarbageCollector(reader.Value(option)); break;
 				case "--gc-stress": target.GcStress = true; break;
@@ -228,8 +230,8 @@ internal static class PublishCommand
 		// where tools are is a fact of this machine, not of the target
 		target.Tools = tools;
 
-		// parsed last: the names depend on the architecture, which may be given after them
-		target.Simd = CommandLine.ParseSimd(simd, target.Architecture);
+		// read last: --no-simd counts wherever it stands, and the levels depend on the architecture, which may be given after them
+		target.Simd = simd.Resolve(target.Architecture);
 
 		if (noBuild)
 		{
