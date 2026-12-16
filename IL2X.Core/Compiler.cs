@@ -12,14 +12,14 @@ public sealed class CompilationResult
 	public bool Success { get; internal set; }
 	public DiagnosticBag Diagnostics { get; } = new();
 
-	/// <summary>One result per target and SIMD permutation that was emitted, in the order of <see cref="CompilerDescription.Targets"/>.</summary>
-	public List<EmitResult> Targets { get; } = [];
+	/// <summary>One result per SIMD permutation of the target that was emitted, in the order the target names them.</summary>
+	public List<EmitResult> Outputs { get; } = [];
 }
 
 /// <summary>
 /// The IL2X pipeline: load assemblies, resolve and lower everything reachable from the entry point,
-/// run the IL optimizer over the whole program, then hand the result to the emitter of each target in turn.
-/// The pipeline runs once per SIMD permutation a target asks for, because the permutation decides which
+/// run the IL optimizer over the whole program, then hand the result to the emitter of the target.
+/// The pipeline runs once per SIMD permutation the target asks for, because the permutation decides which
 /// code paths exist (see <see cref="SimdDescription"/>).
 /// </summary>
 public sealed class Compiler
@@ -38,12 +38,17 @@ public sealed class Compiler
 
 		try
 		{
-			if (description.Targets.Count == 0) diagnostics.Warning("No emit targets were given; nothing was written");
+			var target = description.Target;
+			if (target == null)
+			{
+				diagnostics.Warning("No emit target was given; nothing was written");
+				result.Success = true;
+				return result;
+			}
 
 			// a compiler this machine cannot build with is an error before anything is read or written
-			foreach (var compiler in description.Targets.OfType<Emitters.C.CTargetDescription>().SelectMany(target => target.Compilers).Distinct())
+			if (target is Emitters.C.CTargetDescription { Compiler: { } compiler } && !Emitters.C.Toolchains.HostedPlatform.CanUseCompiler(compiler, out string reason))
 			{
-				if (Emitters.C.Toolchains.HostedPlatform.CanUseCompiler(compiler, out string reason)) continue;
 				diagnostics.Error(reason);
 				return result;
 			}
@@ -56,36 +61,33 @@ public sealed class Compiler
 			DescribeInput(input, diagnostics);
 
 			bool success = true;
-			foreach (var target in description.Targets)
+			string targetDirectory = Path.GetFullPath(Path.Combine(description.OutputDirectory, target.OutputDirectory ?? target.TargetName));
+			IReadOnlyList<SimdDescription> permutations = target.Simd.Count != 0 ? target.Simd : [target.DefaultSimd];
+
+			foreach (var simd in permutations)
 			{
-				string targetDirectory = Path.GetFullPath(Path.Combine(description.OutputDirectory, target.OutputDirectory ?? target.TargetName));
-				IReadOnlyList<SimdDescription> permutations = target.Simd.Count != 0 ? target.Simd : [target.DefaultSimd];
-
-				foreach (var simd in permutations)
+				// names that mean the same instruction sets share one compiled program
+				if (!programs.TryGetValue(simd.Key, out var program))
 				{
-					// targets that ask for the same instruction sets share one compiled program
-					if (!programs.TryGetValue(simd.Key, out var program))
-					{
-						program = CompileProgram(description, input, simd, directPInvokes, diagnostics, loaders);
-						programs.Add(simd.Key, program);
-					}
-					if (program == null) return result;
-
-					string outputDirectory = permutations.Count == 1 ? targetDirectory : Path.Combine(targetDirectory, DirectoryName(simd));
-					Directory.CreateDirectory(outputDirectory);
-
-					var emitResult = target.CreateEmitter().Emit(new EmitContext
-					{
-						Program = program,
-						Compiler = description,
-						Target = target,
-						Simd = simd,
-						OutputDirectory = outputDirectory,
-						Diagnostics = diagnostics
-					});
-					result.Targets.Add(emitResult);
-					success &= emitResult.Success;
+					program = CompileProgram(description, input, simd, directPInvokes, diagnostics, loaders);
+					programs.Add(simd.Key, program);
 				}
+				if (program == null) return result;
+
+				string outputDirectory = permutations.Count == 1 ? targetDirectory : Path.Combine(targetDirectory, DirectoryName(simd));
+				Directory.CreateDirectory(outputDirectory);
+
+				var emitResult = target.CreateEmitter().Emit(new EmitContext
+				{
+					Program = program,
+					Compiler = description,
+					Target = target,
+					Simd = simd,
+					OutputDirectory = outputDirectory,
+					Diagnostics = diagnostics
+				});
+				result.Outputs.Add(emitResult);
+				success &= emitResult.Success;
 			}
 
 			result.Success = success && !diagnostics.HasErrors;
@@ -281,9 +283,11 @@ public sealed class Compiler
 
 		// ---- optimize, then find out what is still needed ----
 		// PortableGC baseline needs ref-typed temps left in place so the C emitter can root them by construction.
-		if (description.Targets.OfType<Emitters.C.CTargetDescription>().Any(target =>
-			    target.GarbageCollector == Emitters.C.CGarbageCollector.Portable
-			    && target.PortableGcRooting == Emitters.C.PortableGcRootingMode.Baseline))
+		if (description.Target is Emitters.C.CTargetDescription
+		    {
+			    GarbageCollector: Emitters.C.CGarbageCollector.Portable,
+			    PortableGcRooting: Emitters.C.PortableGcRootingMode.Baseline
+		    })
 		{
 			description.Optimization.PreciseGcBaselineRooting = true;
 		}

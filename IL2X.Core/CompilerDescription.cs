@@ -3,8 +3,9 @@ using IL2X.Core.Emitters;
 namespace IL2X.Core;
 
 /// <summary>
-/// Everything the compiler needs for one publish run: the input, options shared by every emit target
-/// and one <see cref="TargetDescription"/> per target to emit. Targets are emitted one after the other.
+/// Everything the compiler needs for one publish run: the input, the options of the shared pipeline and
+/// the <see cref="TargetDescription"/> of the target to emit. A run has one target; another target is
+/// another run.
 /// </summary>
 public sealed class CompilerDescription
 {
@@ -23,7 +24,7 @@ public sealed class CompilerDescription
 	/// <summary>Additional directories searched for referenced assemblies.</summary>
 	public List<string> ReferenceSearchPaths { get; } = [];
 
-	/// <summary>Root output directory; each target writes into its own sub directory unless it overrides it.</summary>
+	/// <summary>Root output directory; the target writes into its own sub directory unless it overrides it.</summary>
 	public required string OutputDirectory { get; init; }
 
 	/// <summary>Directory holding third party native libraries (3rdParty). Located automatically when null.</summary>
@@ -56,7 +57,8 @@ public sealed class CompilerDescription
 	/// </summary>
 	public bool TreatUnsupportedCodeAsError { get; set; }
 
-	public List<TargetDescription> Targets { get; } = [];
+	/// <summary>The target to emit. Without one nothing is written.</summary>
+	public TargetDescription? Target { get; set; }
 }
 
 /// <summary>Options applied to the shared IL pipeline, independent of the emit target and of project settings.</summary>
@@ -85,7 +87,7 @@ public sealed class OptimizationDescription
 
 	/// <summary>
 	/// PortableGC baseline: do not fold managed ref/byref temps back into surrounding expressions, so every
-	/// ref-typed value stays in a shadow slot across may-safepoint evaluations. Set automatically when any C
+	/// ref-typed value stays in a shadow slot across may-safepoint evaluations. Set automatically when the C
 	/// target uses <c>PortableGcRootingMode.Baseline</c>.
 	/// </summary>
 	public bool PreciseGcBaselineRooting { get; set; }

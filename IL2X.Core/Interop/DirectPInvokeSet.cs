@@ -6,8 +6,8 @@ namespace IL2X.Core.Interop;
 /// <c>library!function</c>. The library <c>*</c> is always direct.
 ///
 /// The rules are those of .NET (ILCompiler's DirectPInvokeSet) with one difference: .NET compares the names
-/// of libraries the way the target platform does, and one run of IL2X can build the same code for several
-/// platforms. So there is one rule for all of them: the case of a library name is ignored, and so is the
+/// of libraries the way the target platform does. Here there is one rule for all of them, so that the same
+/// options bind the same functions whatever the program is built for: the case of a library name is ignored, and so is the
 /// extension of a shared library (".dll", ".so", ".dylib") on both sides; the name a method imports from also
 /// matches without its "lib" prefix.
 /// </summary>

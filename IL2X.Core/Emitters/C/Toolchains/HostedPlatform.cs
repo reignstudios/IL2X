@@ -85,13 +85,6 @@ public static class HostedPlatform
 		+ "; not for " + CompilerLabel(compiler) + ". Use --gc portable or --gc none.";
 
 	/// <summary>
-	/// Default GC when a publish/test names no <c>--gc</c>. Always PortableGC (hosted targets are not
-	/// on the Boehm allow-list; desktop default is PortableGC).
-	/// </summary>
-	public static CGarbageCollector DefaultGarbageCollectorFor(IEnumerable<CCompiler> compilers) =>
-		CGarbageCollector.Portable;
-
-	/// <summary>
 	/// Historical flag for “hosted PortableGC suite is green.” Hosted targets always allow PortableGC now
 	/// (Boehm is PC-only); this remains for docs / future suite gating announcements.
 	/// </summary>

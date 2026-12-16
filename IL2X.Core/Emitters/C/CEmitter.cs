@@ -6,7 +6,7 @@ namespace IL2X.Core.Emitters.C;
 
 /// <summary>
 /// The C89 emitter. Generates the code of every used type, writes it in the requested layout together with the
-/// IL2X runtime, optionally generates IDE projects and builds the result with each requested C compiler.
+/// IL2X runtime, optionally generates IDE projects and builds the result with the C compiler of the run.
 /// </summary>
 public sealed partial class CEmitter : IEmitter
 {
@@ -41,7 +41,7 @@ public sealed partial class CEmitter : IEmitter
 		// Asm.js + reachable Thread.Start (il2x_thread_start): logical-thread emulation (no pthreads)
 		// and resumable method emit. Programs that never start threads stay on today's emit/runtime.
 		bool canStartThreads = CEmitState.ProgramCanStartThreads(context.Program);
-		if (target.Compilers.Contains(CCompiler.AsmJs) && canStartThreads)
+		if (target.Compiler == CCompiler.AsmJs && canStartThreads)
 			target.ThreadEmulation = true;
 
 		// Native / calli / C-expression → managed: C-ABI stubs that push resumable frames
@@ -153,7 +153,7 @@ public sealed partial class CEmitter : IEmitter
 		}
 
 		result.Success = true;
-		if (target.Compilers.Count == 0) return result;
+		if (target.Compiler is not { } compiler) return result;
 
 		if (buildProblem != null)
 		{
@@ -162,68 +162,57 @@ public sealed partial class CEmitter : IEmitter
 			return result;
 		}
 
-		bool anyHosted = target.Compilers.Any(HostedPlatform.IsHosted);
-		bool anyDesktop = target.Compilers.Any(compiler => !HostedPlatform.IsHosted(compiler));
-		if (anyDesktop && target.Architecture != SimdDescription.HostArchitecture)
+		bool hosted = HostedPlatform.IsHosted(compiler);
+		if (!hosted && target.Architecture != SimdDescription.HostArchitecture)
 		{
 			context.Diagnostics.Error($"The desktop C compilers are only driven for the architecture of this machine ({SimdDescription.HostArchitecture}); "
 				+ $"code for {target.Architecture} can be generated without naming a compiler and built on the target or from an IDE project");
 			result.Success = false;
 			return result;
 		}
-		if (anyHosted && anyDesktop)
+		if (!HostedPlatform.CanUseGarbageCollector(compiler, target.GarbageCollector, out string gcReason))
 		{
-			context.Diagnostics.Error("Hosted compilers (wasm, asmjs, pnacl, nacl) cannot be mixed with desktop compilers (msvc, clang, gcc) in one target; publish them as separate targets");
-			result.Success = false;
-			return result;
-		}
-		foreach (var compiler in target.Compilers.Distinct())
-		{
-			if (HostedPlatform.CanUseGarbageCollector(compiler, target.GarbageCollector, out string gcReason)) continue;
 			context.Diagnostics.Error(gcReason);
 			result.Success = false;
 			return result;
 		}
 
-		foreach (var compiler in target.Compilers.Distinct())
+		var toolchain = CToolchain.Create(compiler, target);
+		if (!toolchain.IsAvailable(out string problem))
 		{
-			var toolchain = CToolchain.Create(compiler, target);
-			if (!toolchain.IsAvailable(out string problem))
-			{
-				context.Diagnostics.Error($"Cannot build with {toolchain.Name}: {problem}");
-				result.Success = false;
-				continue;
-			}
+			context.Diagnostics.Error($"Cannot build with {toolchain.Name}: {problem}");
+			result.Success = false;
+			return result;
+		}
 
-			// Hosted toolchains ignore host SIMD permutations and always build portable code.
-			var build = toolchain.Build(new CBuildRequest
-			{
-				Name = request.Name,
-				ObjectDirectory = Path.Combine(context.OutputDirectory, "obj", toolchain.Name),
-				OutputDirectory = Path.Combine(context.OutputDirectory, "bin", toolchain.Name),
-				Configuration = request.Configuration,
-				Simd = HostedPlatform.IsHosted(compiler) ? SimdDescription.None : request.Simd,
-				CStandard = request.CStandard
-			}.CopyFrom(request));
+		// Hosted toolchains ignore host SIMD permutations and always build portable code.
+		var build = toolchain.Build(new CBuildRequest
+		{
+			Name = request.Name,
+			ObjectDirectory = Path.Combine(context.OutputDirectory, "obj", toolchain.Name),
+			OutputDirectory = Path.Combine(context.OutputDirectory, "bin", toolchain.Name),
+			Configuration = request.Configuration,
+			Simd = hosted ? SimdDescription.None : request.Simd,
+			CStandard = request.CStandard
+		}.CopyFrom(request));
 
-			if (build.Success)
+		if (build.Success)
+		{
+			CopyDataFiles(request, Path.GetDirectoryName(build.ExecutablePath!)!);
+			result.Executable = new BuiltExecutable(toolchain.Name, build.ExecutablePath!);
+			string warnings = build.Output.Trim();
+			if (warnings.Length != 0) context.Diagnostics.Warning($"{toolchain.Name} reported:\n{warnings}");
+			if (build.Note != null)
 			{
-				CopyDataFiles(request, Path.GetDirectoryName(build.ExecutablePath!)!);
-				result.Executables.Add(new BuiltExecutable(toolchain.Name, build.ExecutablePath!));
-				string warnings = build.Output.Trim();
-				if (warnings.Length != 0) context.Diagnostics.Warning($"{toolchain.Name} reported:\n{warnings}");
-				if (build.Note != null)
-				{
-					context.Diagnostics.Info(build.Note + (request.DataFiles.Count != 0 ? " The data files of the program in that directory belong to it as well." : ""));
-				}
+				context.Diagnostics.Info(build.Note + (request.DataFiles.Count != 0 ? " The data files of the program in that directory belong to it as well." : ""));
 			}
-			else
-			{
-				string output = build.Output.Trim();
-				context.Diagnostics.Error($"Building with {toolchain.Name} failed:\n{output}");
-				foreach (string missing in DescribeMissingDirectImports(output)) context.Diagnostics.Error(missing);
-				result.Success = false;
-			}
+		}
+		else
+		{
+			string output = build.Output.Trim();
+			context.Diagnostics.Error($"Building with {toolchain.Name} failed:\n{output}");
+			foreach (string missing in DescribeMissingDirectImports(output)) context.Diagnostics.Error(missing);
+			result.Success = false;
 		}
 		return result;
 	}
@@ -1467,7 +1456,7 @@ public sealed partial class CEmitter : IEmitter
 
 		// Asm.js: any threaded build uses emulation (no -pthread). Primary gate is reachable Thread.Start;
 		// ThreadHeader from emit is the err-towards-on safety net (same as threads above).
-		if (threads && target.Compilers.Contains(CCompiler.AsmJs))
+		if (threads && target.Compiler == CCompiler.AsmJs)
 			target.ThreadEmulation = true;
 		request.ThreadEmulation = target.ThreadEmulation;
 
@@ -1515,7 +1504,7 @@ public sealed partial class CEmitter : IEmitter
 				{
 					sources.CompilerIncludeDirectories[CCompiler.Msvc] = [atomicOps];
 				}
-				else if (target.Compilers.Contains(CCompiler.Msvc) || target.IdeProjects.Contains(CIdeProject.VisualStudio))
+				else if (target.Compiler == CCompiler.Msvc || target.IdeProjects.Contains(CIdeProject.VisualStudio))
 				{
 					buildProblem = "The program starts threads, for which the Boehm GC needs libatomic_ops when it is built with MSVC, "
 						+ "and its sources were not found (3rdParty/libatomic_ops). Run 'git submodule update --init', "

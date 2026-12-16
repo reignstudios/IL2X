@@ -24,7 +24,7 @@ Run the built CLI (for example `dotnet IL2X.CLI/bin/Release/net10.0/IL2X.CLI.dll
 IL2X.CLI publish <program> [options]
 ```
 
-Targets are emitted one after another. Options that follow a `--target` apply to that target.
+A run compiles the program for **one target and one C compiler**. Building it for another compiler (or another target) is another run with its own `--output`; `--compiler msvc,clang`, a second `--compiler` and a second `--target` are errors.
 
 ### General options
 
@@ -50,8 +50,8 @@ Targets are emitted one after another. Options that follow a `--target` apply to
 
 | Option | Values | Default | Meaning |
 |--------|--------|---------|---------|
-| `--target` | `c` | `c` when no target is given | Start a new emit target (backend). |
-| `--target-output` | directory | the target name | Output subdirectory under `--output` for this target. |
+| `--target` | `c` | `c` | The emit target (backend). Only one per run. |
+| `--target-output` | directory | the target name | Output subdirectory under `--output` for the target. |
 | `--platform` | `win-11`, `win-10`, `win-7`, `linux`, `macos` | inferred from the host OS (Windows 11 build ≥22000 → `win-11`, else `win-10` / `win-7`; macOS → `macos`; Linux → `linux`) | OS / API floor for every emitter. Orthogonal to `--target` (emit backend), `--compiler`, and `--arch`. See **What `--platform` decides** below. |
 
 **What `--platform` decides (C target, desktop compilers).** Every platform-dependent choice hangs off this option; none of them is a separate option.
@@ -73,7 +73,7 @@ Targets are emitted one after another. Options that follow a `--target` apply to
 
 | Option | Values | Default | Meaning |
 |--------|--------|---------|---------|
-| `--compiler` | comma/semicolon list: `msvc` (`vc`, `vc++`, `cl`), `clang`, `gcc`, `wasm` (`emcc`, `emscripten`), `asmjs` (`asm.js`), `pnacl`, `nacl` | first installed **desktop** compiler (on Windows `msvc`, then `clang`) | Compilers to build with. Hosted compilers (`wasm`, `asmjs`, `pnacl`, `nacl`) are used only when named. `gcc` is not supported on Windows and is an error there (see below the table). |
+| `--compiler` | one of `msvc` (`vc`, `vc++`, `cl`), `clang`, `gcc`, `wasm` (`emcc`, `emscripten`), `asmjs` (`asm.js`), `pnacl`, `nacl` | first installed **desktop** compiler (on Windows `msvc`, then `clang`; on macOS `clang`, then `gcc`; elsewhere `gcc`, then `clang`) | The compiler to build with. One per run: a list, or the option given twice, is an error. Hosted compilers (`wasm`, `asmjs`, `pnacl`, `nacl`) are used only when named. `gcc` is not supported on Windows and is an error there (see below the table). |
 | `--no-build` | flag | off | Only generate C; do not invoke a C toolchain. |
 | `--simd` | see below | `baseline` | SIMD permutations; each is a complete output. |
 | `--arch` | `x64` (`amd64`, `x86-64`, `x86_64`), `x86` (`i386`, `i686`, `win32`), `arm64` (`aarch64`), `arm` (`arm32`) | this machine | CPU family of the output. Without `--compiler`, other architectures are generated but not built. **Currently** naming a desktop compiler (`msvc`, `clang`, `gcc`) with a non-host `--arch` fails publish (exit 1, "The desktop C compilers are only driven for the architecture of this machine"); see **Native architecture** below. |
@@ -194,7 +194,7 @@ The generated C declares each function once, in `il2x_pinvoke_direct.c` (functio
 
 Deviations from .NET Native AOT:
 
-- **How library names are compared.** .NET compares the name in `[DllImport]` with the entries by the rules of the target: on Windows without regard to case and with `.dll` taken off the `[DllImport]` name; elsewhere with regard to case and with `lib` and `.so` (`.dylib`) taken off. IL2X uses one rule for every target, because one publish can build the same program for several compilers: case is ignored, the extensions `.dll`, `.so` and `.dylib` are taken off both the `[DllImport]` name and the entry, and a `[DllImport]` name that begins with `lib` also matches the entry without it. So `--direct-pinvoke sqlite3` covers `[DllImport("sqlite3")]`, `[DllImport("SQLite3.dll")]` and `[DllImport("libsqlite3.so")]`.
+- **How library names are compared.** .NET compares the name in `[DllImport]` with the entries by the rules of the target: on Windows without regard to case and with `.dll` taken off the `[DllImport]` name; elsewhere with regard to case and with `lib` and `.so` (`.dylib`) taken off. IL2X uses one rule for every target, so that the same options bind the same functions whatever the program is built for: case is ignored, the extensions `.dll`, `.so` and `.dylib` are taken off both the `[DllImport]` name and the entry, and a `[DllImport]` name that begins with `lib` also matches the entry without it. So `--direct-pinvoke sqlite3` covers `[DllImport("sqlite3")]`, `[DllImport("SQLite3.dll")]` and `[DllImport("libsqlite3.so")]`.
 - **`NameW` / `NameA` are tried for every target**, not only when the target is Windows.
 - **No Windows API is direct by default.** .NET Native AOT binds a list of Windows functions it knows are always there directly; IL2X binds only what is named.
 - **The name has to be an identifier of C** (letters, digits and `_`). A direct P/Invoke method with another entry point, for example a decorated name, is not compiled: it gives a warning and throws `NotSupportedException` when called (an error with `--strict`).
@@ -609,13 +609,13 @@ A program that does not use `AppDomain` carries nothing of it. The list of assem
 IL2X.CLI test [options]
 ```
 
-Each test is a console project under the tests directory. Project metadata can set expected exit code (`IL2XExpectedExitCode`), arguments (`IL2XArguments`), embed limit (`IL2XEmbedResources`), reflectable assemblies and types (`IL2XReflect`, see `--reflect`), messages the compiler has to give for the program (`IL2XExpectedDiagnostics`, one per line as printed), errors the compiler has to refuse the program with (`IL2XExpectedErrors`, one per line as printed: such a test passes when no executable is built and every one of them was given), and input kind (`IL2XInput`: assembly / `launcher` / `single-file`). The P/Invoke methods the linker binds are project items under the names of .NET Native AOT, `<DirectPInvoke Include="library" />`, `<DirectPInvoke Include="library!function" />` and `<DirectPInvokeList Include="file" />` (the file relative to the project; see [Direct P/Invoke](#direct-pinvoke)), and so is a static library that becomes part of the program, `<NativeLibrary Include="file" />`. A test cannot carry a library for every compiler, so it names a C source there (`<NativeLibrary Include="SuiteNative.c" />`): the runner builds it into a static library with the compiler of the run (`Tests/out/<test>/native/<compiler>`) and passes that as `--native-library`; a test with such a source is compiled once per compiler. The project file is read as it is written, without evaluating properties or conditions. `ExpectedOutput.txt` / `Input.txt` sit next to the project; SIMD-specific expected output uses `ExpectedOutput.<simd>.txt`.
+Each test is a console project under the tests directory. Project metadata can set expected exit code (`IL2XExpectedExitCode`), arguments (`IL2XArguments`), embed limit (`IL2XEmbedResources`), reflectable assemblies and types (`IL2XReflect`, see `--reflect`), messages the compiler has to give for the program (`IL2XExpectedDiagnostics`, one per line as printed), errors the compiler has to refuse the program with (`IL2XExpectedErrors`, one per line as printed: such a test passes when no executable is built and every one of them was given), and input kind (`IL2XInput`: assembly / `launcher` / `single-file`). The P/Invoke methods the linker binds are project items under the names of .NET Native AOT, `<DirectPInvoke Include="library" />`, `<DirectPInvoke Include="library!function" />` and `<DirectPInvokeList Include="file" />` (the file relative to the project; see [Direct P/Invoke](#direct-pinvoke)), and so is a static library that becomes part of the program, `<NativeLibrary Include="file" />`. A test cannot carry a library for every compiler, so it names a C source there (`<NativeLibrary Include="SuiteNative.c" />`): the runner builds it into a static library with the compiler of the run (`Tests/out/<test>/native/<compiler>`) and passes that as `--native-library`. The project file is read as it is written, without evaluating properties or conditions. `ExpectedOutput.txt` / `Input.txt` sit next to the project; SIMD-specific expected output uses `ExpectedOutput.<simd>.txt`.
 
 | Option | Values | Default | Meaning |
 |--------|--------|---------|---------|
 | `--tests` | directory | `Tests` (found automatically) | Directory of test projects. |
 | `--filter` | text (repeatable) | all tests | Only tests whose name contains the text. |
-| `--compiler` | same list as publish | every installed **desktop** compiler | Compilers to test. Hosted ones only when named. |
+| `--compiler` | same names as publish | first installed **desktop** compiler, as publish | The compiler to test. One per run: a list, or the option given twice, is an error; testing another compiler is another run. Hosted ones only when named. |
 | `--gc` | `portable`, `boehm`, `none` (list) | `portable` | GCs to test. Boehm only on Windows, macOS, and Linux (same allow-list as publish). |
 | `--gc-stress` | flag | off | PortableGC stress collects (compile-time). |
 | `--layout` | `types`, `single` (list) | `types` | Output layouts to test. |
@@ -624,7 +624,7 @@ Each test is a console project under the tests directory. Project metadata can s
 | `--ide` | `vs` | none | Also generate IDE projects for every test. |
 | `--no-build-tests` | flag | off | Do not rebuild test programs with `dotnet` first. |
 | `--timeout` | seconds | `60` | Time limit for one test run. |
-| `--host` | `node`, `firefox`, `chrome` | the default of the compiler | Where the programs run. `firefox`: **asm.js** in headless Firefox instead of Node (`--compiler asmjs` alone); pass `--firefox` (or set `IL2X_FIREFOX`) with `firefox.exe` when needed. `chrome`: **NaCl** and **PNaCl** in a page of a Chrome that still has Native Client instead of `sel_ldr` (`--compiler nacl`, `--compiler pnacl` or both, and no other); `--chrome` (or `IL2X_CHROME`) names its `chrome.exe`. See [NaCl and PNaCl in Chrome](#nacl-and-pnacl-in-chrome). |
+| `--host` | `node`, `firefox`, `chrome` | the default of the compiler | Where the programs run. `firefox`: **asm.js** in headless Firefox instead of Node (needs `--compiler asmjs`); pass `--firefox` (or set `IL2X_FIREFOX`) with `firefox.exe` when needed. `chrome`: **NaCl** and **PNaCl** in a page of a Chrome that still has Native Client instead of `sel_ldr` (needs `--compiler nacl` or `--compiler pnacl`); `--chrome` (or `IL2X_CHROME`) names its `chrome.exe`. See [NaCl and PNaCl in Chrome](#nacl-and-pnacl-in-chrome). |
 | `--3rdparty` | directory | found automatically | Native third-party libraries. |
 | `--gcc`, `--clang`, `--emsdk`, `--emsdk-node`, `--asmjs-emsdk`, `--nacl-sdk`, `--nacl-sel-ldr`, `--python27`, `--firefox`, `--chrome` | path | environment variable of the tool, then PATH | Same as publish. See [Tool locations](#tool-locations). |
 | `--remove-bounds-checks`, `--remove-null-checks`, `--no-stack-nulling`, `--no-inline`, `--no-optimize` | flags | off | Same IL pipeline options as publish. |
@@ -633,9 +633,9 @@ Each test is a console project under the tests directory. Project metadata can s
 
 Root mode follows the same internal platform table as publish (no user rooting flags). Until that table fully owns selection, the test harness may keep an **undocumented internal** override for suite cells only; it is not part of the product CLI.
 
-Run **one compiler’s suite at a time**. Suites share `Tests/out/<Test>/<gc>-<layout>`; parallel runs race.
+A run tests one compiler, and only **one run at a time**: runs share `Tests/out/<Test>/<gc>-<layout>`, so two of them at once race.
 
-`gcc` is not part of the tests on Windows, where it is [not supported](#c-target-options): the default compiler list leaves it out, and `--compiler gcc` ends the run with the same error as publish before any test is built. Every run on Windows also checks that the compiler gives that error.
+`gcc` is not part of the tests on Windows, where it is [not supported](#c-target-options): it is never the default compiler, and `--compiler gcc` ends the run with the same error as publish before any test is built. Every run on Windows also checks that the compiler gives that error.
 
 ---
 

@@ -43,6 +43,6 @@ public sealed class EmitResult
 	/// <summary>Files written by the emitter, relative to <see cref="OutputDirectory"/>.</summary>
 	public List<string> GeneratedFiles { get; } = [];
 
-	/// <summary>One entry per native toolchain the output was built with.</summary>
-	public List<BuiltExecutable> Executables { get; } = [];
+	/// <summary>What the compiler of the target built from the output; null when it was not built.</summary>
+	public BuiltExecutable? Executable { get; set; }
 }

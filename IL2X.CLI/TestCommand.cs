@@ -8,8 +8,8 @@ using IL2X.Core.Emitters.C.Toolchains;
 namespace IL2X.CLI;
 
 /// <summary>
-/// The test command: builds the console programs under Tests/, compiles each with IL2X in every requested
-/// configuration, runs the result and compares its exit code and output with what the test expects.
+/// The test command: builds the console programs under Tests/, compiles each with IL2X for one C compiler in
+/// every requested configuration, runs the result and compares its exit code and output with what the test expects.
 /// </summary>
 internal static class TestCommand
 {
@@ -42,9 +42,10 @@ internal static class TestCommand
 		Options:
 		  --tests <dir>            Directory with the test projects (default: 'Tests', found automatically).
 		  --filter <text>          Only run tests whose name contains the text. Repeatable.
-		  --compiler <list>        C compilers to test: msvc, clang, gcc, wasm, asmjs, pnacl, nacl
-		                           (default: every installed desktop one). Hosted compilers are only used when named.
-		                           gcc is not supported on Windows and is an error there.
+		  --compiler <name>        C compiler to test, one of: msvc, clang, gcc, wasm, asmjs, pnacl, nacl
+		                           (default: first desktop one installed). Hosted compilers are only used when named.
+		                           Only one per run: a list is an error. gcc is not supported on Windows and is
+		                           an error there.
 		  --gc <list>              Garbage collectors to test: portable, boehm, none
 		                           (default: portable). Boehm only on Windows, macOS, and Linux.
 		  --gc-stress              PortableGC: collect on every managed allocation (compile-time).
@@ -62,7 +63,7 @@ internal static class TestCommand
 		                           names firefox.exe). Only with --compiler asmjs.
 		                           chrome: NaCl and PNaCl in a page of a Chrome that still has Native Client
 		                           instead of sel_ldr (--chrome or IL2X_CHROME names its chrome.exe). Only with
-		                           --compiler nacl and pnacl. Tests that need arguments or standard input are
+		                           --compiler nacl or pnacl. Tests that need arguments or standard input are
 		                           skipped.
 		  --3rdparty <dir>         The 3rdParty directory with native libraries (default: found automatically).
 		  --gcc, --clang, --emsdk, --emsdk-node, --asmjs-emsdk, --nacl-sdk, --nacl-sel-ldr, --python27, --firefox,
@@ -136,7 +137,7 @@ internal static class TestCommand
 		string? testsDirectory = null;
 		string? thirdParty = null;
 		var filters = new List<string>();
-		var compilers = new List<CCompiler>();
+		CCompiler? named = null;
 		var collectors = new List<CGarbageCollector>();
 		var layouts = new List<bool>();
 		string? simdList = null;
@@ -164,7 +165,7 @@ internal static class TestCommand
 			{
 				case "--tests": testsDirectory = reader.Value(option); break;
 				case "--filter": filters.Add(reader.Value(option)); break;
-				case "--compiler": compilers.AddRange(CommandLine.ParseCompilers(reader.Value(option))); break;
+				case "--compiler": named = CommandLine.ParseCompiler(reader.Value(option), named); break;
 				case "--configuration": configuration = CommandLine.ParseConfiguration(reader.Value(option)); break;
 				case "--3rdparty": thirdParty = reader.Value(option); break;
 				case "--no-build-tests": buildTests = false; break;
@@ -223,10 +224,10 @@ internal static class TestCommand
 				default: throw new UsageException($"Unknown option '{option}'");
 			}
 		}
-		if (firefox && (compilers.Count == 0 || compilers.Any(compiler => compiler != CCompiler.AsmJs)))
-			throw new UsageException("--host firefox runs asm.js programs only; use it with --compiler asmjs alone");
-		if (chrome && (compilers.Count == 0 || compilers.Any(compiler => compiler != CCompiler.PNaCl && compiler != CCompiler.NaCl)))
-			throw new UsageException("--host chrome runs NaCl and PNaCl programs only; use it with --compiler nacl, --compiler pnacl or both, and no other");
+		if (firefox && named != CCompiler.AsmJs)
+			throw new UsageException("--host firefox runs asm.js programs only; use it with --compiler asmjs");
+		if (chrome && named != CCompiler.PNaCl && named != CCompiler.NaCl)
+			throw new UsageException("--host chrome runs NaCl and PNaCl programs only; use it with --compiler nacl or --compiler pnacl");
 
 		// ---- what to run ----
 		testsDirectory = testsDirectory != null ? Path.GetFullPath(testsDirectory) : FindTestsDirectory();
@@ -240,30 +241,26 @@ internal static class TestCommand
 		var options = new CTargetDescription { GcStress = gcStress, Tools = tools };
 		string ToolchainName(CCompiler compiler) => CToolchain.Create(compiler, options).Name;
 
-		if (compilers.Count == 0)
+		// a run tests one compiler: the one that was named, else the first desktop one that is installed
+		if (named == null)
 		{
-			foreach (var compiler in CommandLine.AllCompilers)
+			named = CommandLine.FindDefaultCompiler(options);
+			if (named == null)
 			{
-				var toolchain = CToolchain.Create(compiler, options);
-				if (toolchain.IsAvailable(out string problem)) compilers.Add(compiler);
-				else Console.WriteLine($"Skipping {toolchain.Name}: {problem}");
-			}
-			if (compilers.Count == 0)
-			{
-				Console.Error.WriteLine($"error: No C compiler was found (looked for {CommandLine.AllCompilerNames}).");
+				Console.Error.WriteLine($"error: No C compiler was found (looked for {CommandLine.DesktopCompilerNames}).");
 				return 1;
 			}
 		}
-		compilers = compilers.Distinct().ToList();
-		foreach (var compiler in compilers)
+		CCompiler compiler = named.Value;
+		if (!HostedPlatform.CanUseCompiler(compiler, out string unusable))
 		{
-			if (HostedPlatform.CanUseCompiler(compiler, out string reason)) continue;
-			Console.Error.WriteLine("error: " + reason);
+			Console.Error.WriteLine("error: " + unusable);
 			return 1;
 		}
+		string toolchain = ToolchainName(compiler);
+		bool hostedRun = HostedPlatform.IsHosted(compiler);
 
-		if (collectors.Count == 0)
-			collectors.Add(HostedPlatform.DefaultGarbageCollectorFor(compilers));
+		if (collectors.Count == 0) collectors.Add(CGarbageCollector.Portable);
 		if (layouts.Count == 0) layouts.Add(false);
 		var permutations = new List<SimdDescription?>();
 		if (simdList != null)
@@ -311,8 +308,7 @@ internal static class TestCommand
 		}
 
 		// ---- compile and run ----
-		string compilerNames = string.Join(", ", compilers.Select(ToolchainName)) + (firefox ? " in Firefox" : chrome ? " in Chrome" : "");
-		Console.WriteLine($"Running {tests.Count} tests with {compilerNames} in {variants.Count} configuration(s): {string.Join(", ", variants.Select(variant => variant.Name))}");
+		Console.WriteLine($"Running {tests.Count} tests with {toolchain}{(firefox ? " in Firefox" : chrome ? " in Chrome" : "")} in {variants.Count} configuration(s): {string.Join(", ", variants.Select(variant => variant.Name))}");
 		Console.WriteLine();
 
 		int passed = 0;
@@ -320,32 +316,25 @@ internal static class TestCommand
 		var failures = new List<string>();
 		var skipReasons = new Dictionary<string, int>(StringComparer.Ordinal);
 		var stopwatch = Stopwatch.StartNew();
-		bool hostedRun = compilers.All(HostedPlatform.IsHosted);
+		var rooting = portableGcRootingOverride ?? CTargetDescription.PortableGcRootingForCompiler(compiler);
 
-		var nativeLibraries = new Dictionary<(string Source, CCompiler Compiler), CBuildResult>();
+		// the native libraries of the tests that are built from C source, by the compiler of the run
+		var nativeLibraries = new Dictionary<string, CBuildResult>();
 
 		foreach (var test in tests)
 		{
-			// A native library that is built from C source is built by the compiler that links it, so a test
-			// with one is compiled for one compiler at a time.
-			List<List<CCompiler>> compilerSets = test.NativeLibraries.Any(IsCSource) ? compilers.Select(compiler => new List<CCompiler> { compiler }).ToList() : [compilers];
-
 			foreach (var variant in variants)
-			foreach (var compilerSet in compilerSets)
 			{
-				// Skip before compiling when every requested compiler cannot run this test.
-				PortableGcRootingMode RootingFor(CCompiler compiler) =>
-					portableGcRootingOverride ?? CTargetDescription.PortableGcRootingForCompiler(compiler);
-				var runnable = compilerSet.Where(compiler => HostedPlatform.CanRunTest(test.Name, compiler, variant.GarbageCollector, RootingFor(compiler), out _)).ToList();
-				foreach (var compiler in compilerSet.Except(runnable))
+				string label = $"{test.Name} [{toolchain}{(firefox ? "/firefox" : chrome ? "/chrome" : "")}, {variant.Name}]";
+
+				// skip before compiling when the compiler cannot run this test
+				if (!HostedPlatform.CanRunTest(test.Name, compiler, variant.GarbageCollector, rooting, out string unrunnable))
 				{
-					HostedPlatform.CanRunTest(test.Name, compiler, variant.GarbageCollector, RootingFor(compiler), out string reason);
-					string label = $"{test.Name} [{ToolchainName(compiler)}, {variant.Name}]";
 					++skipped;
-					skipReasons[reason] = skipReasons.GetValueOrDefault(reason) + 1;
-					Console.WriteLine($"SKIP  {label}: {reason}");
+					skipReasons[unrunnable] = skipReasons.GetValueOrDefault(unrunnable) + 1;
+					Console.WriteLine($"SKIP  {test.Name} [{toolchain}, {variant.Name}]: {unrunnable}");
+					continue;
 				}
-				if (runnable.Count == 0) continue;
 
 				var target = new CTargetDescription
 				{
@@ -357,13 +346,13 @@ internal static class TestCommand
 					VerifyGcRooting = verifyGcRooting ?? true,
 					Platform = platform ?? PlatformDescription.HostDefault
 				};
-				target.Compilers.AddRange(runnable);
+				target.Compiler = compiler;
 				if (portableGcRootingOverride is { } rootingOverride)
 				{
 					target.PortableGcRooting = rootingOverride;
 					target.PortableGcRootingOverride = true;
 				}
-				else target.ApplyPortableGcRootingForCompilers();
+				else target.ApplyPortableGcRootingForCompiler();
 				if (test.MaxEmbeddedResourceSize is long resourceLimit) target.MaxEmbeddedResourceSize = resourceLimit;
 				if (hostedRun) target.Simd.Add(SimdDescription.None);
 				else if (variant.Simd != null) target.Simd.Add(variant.Simd);
@@ -385,7 +374,7 @@ internal static class TestCommand
 				description.Reflectable.AddRange(test.Reflectable);
 				description.DirectPInvokes.AddRange(test.DirectPInvokes);
 				description.DirectPInvokeLists.AddRange(test.DirectPInvokeLists);
-				description.Targets.Add(target);
+				description.Target = target;
 
 				string? nativeProblem = null;
 				foreach (string library in test.NativeLibraries)
@@ -396,11 +385,10 @@ internal static class TestCommand
 						continue;
 					}
 
-					var key = (library, runnable[0]);
-					if (!nativeLibraries.TryGetValue(key, out var built))
+					if (!nativeLibraries.TryGetValue(library, out var built))
 					{
-						var toolchain = CToolchain.Create(runnable[0], target);
-						string directory = Path.Combine(testsDirectory, "out", test.Name, "native", toolchain.Name);
+						var librarian = CToolchain.Create(compiler, target);
+						string directory = Path.Combine(testsDirectory, "out", test.Name, "native", toolchain);
 						var request = new CStaticLibraryRequest
 						{
 							Name = Path.GetFileNameWithoutExtension(library),
@@ -408,7 +396,7 @@ internal static class TestCommand
 							OutputDirectory = directory
 						};
 						request.Sources.Add(library);
-						nativeLibraries[key] = built = toolchain.BuildStaticLibrary(request);
+						nativeLibraries[library] = built = librarian.BuildStaticLibrary(request);
 					}
 					if (built.Success) target.NativeLibraries.Add(built.ExecutablePath!);
 					else nativeProblem ??= $"The native library of {Path.GetFileName(library)} was not built:\n{built.Output.Trim()}";
@@ -431,74 +419,70 @@ internal static class TestCommand
 					result.Diagnostics.Error("Internal compiler error: " + exception);
 				}
 
-				var executables = result.Targets.SelectMany(emitted => emitted.Executables).ToDictionary(executable => executable.Toolchain, executable => executable.Path);
-				foreach (var compiler in runnable)
+				// one SIMD permutation per variant, so one output
+				string? executable = result.Outputs.Select(emitted => emitted.Executable?.Path).FirstOrDefault(path => path != null);
+				string? failure;
+
+				if (test.ExpectedErrors.Length != 0)
 				{
-					string toolchain = ToolchainName(compiler);
-					string label = $"{test.Name} [{toolchain}{(firefox ? "/firefox" : chrome ? "/chrome" : "")}, {variant.Name}]";
-					string? failure;
+					// a program the compiler has to refuse: there is nothing to run
+					var said = result.Diagnostics.All.Select(diagnostic => diagnostic.ToString()).ToHashSet();
+					string? unsaid = test.ExpectedErrors.FirstOrDefault(expected => !said.Contains(expected));
+					if (executable != null) failure = "was built, but the compiler has to refuse the program with: " + test.ExpectedErrors[0];
+					else if (unsaid != null) failure = "the compiler did not say: " + unsaid + "\nit said:\n" + DescribeErrors(result.Diagnostics, verbose);
+					else failure = null;
+				}
+				else if (executable != null)
+				{
+					// Build may succeed for another --arch; only run when it matches this machine's native family.
+					if (!HostedPlatform.IsHosted(compiler)
+						&& target.Architecture != SimdDescription.HostArchitecture)
+					{
+						++skipped;
+						string reason = $"compiled for {target.Architecture}; host is {SimdDescription.HostArchitecture} (native architecture required at launch)";
+						skipReasons[reason] = skipReasons.GetValueOrDefault(reason) + 1;
+						Console.WriteLine($"SKIP  {label}: {reason}");
+						continue;
+					}
+					if (chrome && (test.Arguments.Length != 0 || test.Input.Length != 0))
+					{
+						++skipped;
+						string reason = "needs arguments or standard input, which a Native Client module in a page does not get";
+						skipReasons[reason] = skipReasons.GetValueOrDefault(reason) + 1;
+						Console.WriteLine($"SKIP  {label}: {reason}");
+						continue;
+					}
+					var expectedSimd = hostedRun ? SimdDescription.None : (variant.Simd ?? target.DefaultSimd);
+					string? expected = test.ExpectedOutputFor(expectedSimd, compiler, variant.SingleFile, options.GcStress);
+					failure = firefox ? RunTestInFirefox(test, executable, expected, timeoutSeconds, tools)
+						: chrome ? RunTestInChrome(test, compiler, executable, expected, timeoutSeconds, tools)
+						: RunTest(test, compiler, executable, expected, timeoutSeconds, tools);
+				}
+				else
+				{
+					failure = "did not compile\n" + DescribeErrors(result.Diagnostics, verbose);
+				}
 
-					if (test.ExpectedErrors.Length != 0)
+				if (failure == null)
+				{
+					var printed = result.Diagnostics.All.Select(diagnostic => diagnostic.ToString()).ToHashSet();
+					string? missing = test.ExpectedDiagnostics.FirstOrDefault(expected => !printed.Contains(expected));
+					if (missing != null)
 					{
-						// a program the compiler has to refuse: there is nothing to run
-						var said = result.Diagnostics.All.Select(diagnostic => diagnostic.ToString()).ToHashSet();
-						string? unsaid = test.ExpectedErrors.FirstOrDefault(expected => !said.Contains(expected));
-						if (executables.ContainsKey(toolchain)) failure = "was built, but the compiler has to refuse the program with: " + test.ExpectedErrors[0];
-						else if (unsaid != null) failure = "the compiler did not say: " + unsaid + "\nit said:\n" + DescribeErrors(result.Diagnostics, toolchain, verbose);
-						else failure = null;
+						failure = "the compiler did not say: " + missing + "\nit said: "
+							+ string.Join("\n          ", result.Diagnostics.All.Where(diagnostic => diagnostic.Summary || diagnostic.Severity != DiagnosticSeverity.Warning).Select(diagnostic => diagnostic.ToString()).DefaultIfEmpty("nothing"));
 					}
-					else if (executables.TryGetValue(toolchain, out string? executable))
-					{
-						// Build may succeed for another --arch; only run when it matches this machine's native family.
-						if (!HostedPlatform.IsHosted(compiler)
-							&& target.Architecture != SimdDescription.HostArchitecture)
-						{
-							++skipped;
-							string reason = $"compiled for {target.Architecture}; host is {SimdDescription.HostArchitecture} (native architecture required at launch)";
-							skipReasons[reason] = skipReasons.GetValueOrDefault(reason) + 1;
-							Console.WriteLine($"SKIP  {label}: {reason}");
-							continue;
-						}
-						if (chrome && (test.Arguments.Length != 0 || test.Input.Length != 0))
-						{
-							++skipped;
-							string reason = "needs arguments or standard input, which a Native Client module in a page does not get";
-							skipReasons[reason] = skipReasons.GetValueOrDefault(reason) + 1;
-							Console.WriteLine($"SKIP  {label}: {reason}");
-							continue;
-						}
-						var expectedSimd = hostedRun ? SimdDescription.None : (variant.Simd ?? target.DefaultSimd);
-						string? expected = test.ExpectedOutputFor(expectedSimd, compiler, variant.SingleFile, options.GcStress);
-						failure = firefox ? RunTestInFirefox(test, executable, expected, timeoutSeconds, tools)
-							: chrome ? RunTestInChrome(test, compiler, executable, expected, timeoutSeconds, tools)
-							: RunTest(test, compiler, executable, expected, timeoutSeconds, tools);
-					}
-					else
-					{
-						failure = "did not compile\n" + DescribeErrors(result.Diagnostics, toolchain, verbose);
-					}
+				}
 
-					if (failure == null)
-					{
-						var printed = result.Diagnostics.All.Select(diagnostic => diagnostic.ToString()).ToHashSet();
-						string? missing = test.ExpectedDiagnostics.FirstOrDefault(expected => !printed.Contains(expected));
-						if (missing != null)
-						{
-							failure = "the compiler did not say: " + missing + "\nit said: "
-								+ string.Join("\n          ", result.Diagnostics.All.Where(diagnostic => diagnostic.Summary || diagnostic.Severity != DiagnosticSeverity.Warning).Select(diagnostic => diagnostic.ToString()).DefaultIfEmpty("nothing"));
-						}
-					}
-
-					if (failure == null)
-					{
-						++passed;
-						Console.WriteLine($"PASS  {label}");
-					}
-					else
-					{
-						failures.Add(label);
-						Console.WriteLine($"FAIL  {label}: {Indent(failure)}");
-					}
+				if (failure == null)
+				{
+					++passed;
+					Console.WriteLine($"PASS  {label}");
+				}
+				else
+				{
+					failures.Add(label);
+					Console.WriteLine($"FAIL  {label}: {Indent(failure)}");
 				}
 
 				if (verbose)
@@ -529,9 +513,9 @@ internal static class TestCommand
 		if (Directory.Exists(output)) Directory.Delete(output, recursive: true);
 
 		var target = new CTargetDescription();
-		target.Compilers.Add(CCompiler.Gcc);
+		target.Compiler = CCompiler.Gcc;
 		var description = new CompilerDescription { InputAssemblyPath = test.ProgramPath, OutputDirectory = output };
-		description.Targets.Add(target);
+		description.Target = target;
 		var result = new Compiler().Compile(description);
 
 		string said = string.Join(" | ", result.Diagnostics.All.Select(diagnostic => diagnostic.ToString()).DefaultIfEmpty("nothing"));
@@ -669,16 +653,15 @@ internal static class TestCommand
 		return text.ToString();
 	}
 
-	/// <summary>The errors that explain why a toolchain produced no executable; long compiler output is cut unless verbose.</summary>
-	private static string DescribeErrors(DiagnosticBag diagnostics, string toolchain, bool verbose)
+	/// <summary>The errors that explain why no executable was built; long compiler output is cut unless verbose.</summary>
+	private static string DescribeErrors(DiagnosticBag diagnostics, bool verbose)
 	{
 		const int MaxLines = 25;
 		var errors = diagnostics.All.Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error).Select(diagnostic => diagnostic.ToString()).ToList();
 
-		// with several compilers, only show the build output of this one; errors of IL2X itself concern all of them
-		var own = errors.Where(error => error.Contains("with " + toolchain, StringComparison.Ordinal)).ToList();
-		var general = errors.Where(error => !error.Contains("Building with ", StringComparison.Ordinal) && !error.Contains("Cannot build with ", StringComparison.Ordinal)).ToList();
-		string[] lines = string.Join("\n", general.Concat(own)).Split('\n');
+		// the errors of IL2X itself first, then what the C compiler said
+		static bool IsOfBuild(string error) => error.Contains("Building with ", StringComparison.Ordinal) || error.Contains("Cannot build with ", StringComparison.Ordinal);
+		string[] lines = string.Join("\n", errors.Where(error => !IsOfBuild(error)).Concat(errors.Where(IsOfBuild))).Split('\n');
 
 		if (verbose || lines.Length <= MaxLines) return string.Join("\n", lines);
 		return string.Join("\n", lines.Take(MaxLines)) + $"\n... {lines.Length - MaxLines} more lines (use --verbose to see all)";

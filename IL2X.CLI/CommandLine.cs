@@ -37,15 +37,28 @@ internal sealed class ArgumentReader
 /// <summary>Parsing of the options that are shared by the publish and test commands.</summary>
 internal static class CommandLine
 {
-	/// <summary>Desktop compilers discovered when <c>--compiler</c> is omitted: the ones this machine can build with (no GCC on Windows).</summary>
-	public static readonly CCompiler[] AllCompilers = new[] { CCompiler.Msvc, CCompiler.Clang, CCompiler.Gcc }
+	/// <summary>
+	/// The desktop compilers this machine can build with (no GCC on Windows), the native one of the system
+	/// first: the order they are looked for in when <c>--compiler</c> is omitted. Hosted compilers (wasm,
+	/// asmjs, pnacl, nacl) are only used when named.
+	/// </summary>
+	public static readonly CCompiler[] DesktopCompilers =
+		(OperatingSystem.IsWindows() ? new[] { CCompiler.Msvc, CCompiler.Clang }
+			: OperatingSystem.IsMacOS() ? new[] { CCompiler.Clang, CCompiler.Gcc } : new[] { CCompiler.Gcc, CCompiler.Clang })
 		.Where(compiler => HostedPlatform.CanUseCompiler(compiler, out _)).ToArray();
 
-	/// <summary>The names of <see cref="AllCompilers"/> for the error that none of them was found.</summary>
-	public static string AllCompilerNames => AllCompilers.Contains(CCompiler.Gcc) ? "msvc, clang and gcc" : "msvc and clang";
+	/// <summary>The names of <see cref="DesktopCompilers"/> for the error that none of them was found.</summary>
+	public static string DesktopCompilerNames => string.Join(" and ", DesktopCompilers.Select(compiler => compiler.ToString().ToLowerInvariant()));
 
-	/// <summary>Hosted / sandbox compilers; only used when named explicitly with <c>--compiler</c>.</summary>
-	public static readonly CCompiler[] HostedCompilers = [CCompiler.Wasm, CCompiler.AsmJs, CCompiler.PNaCl, CCompiler.NaCl];
+	/// <summary>The first of <see cref="DesktopCompilers"/> that is installed, or null when none is.</summary>
+	public static CCompiler? FindDefaultCompiler(CTargetDescription options)
+	{
+		foreach (var compiler in DesktopCompilers)
+		{
+			if (CToolchain.Create(compiler, options).IsAvailable(out _)) return compiler;
+		}
+		return null;
+	}
 
 	/// <summary>Handles an option of the shared IL pipeline. Returns false when the option is not one of them.</summary>
 	public static bool TryParseOptimizationOption(string option, OptimizationDescription optimization)
@@ -80,24 +93,28 @@ internal static class CommandLine
 		}
 	}
 
-	public static List<CCompiler> ParseCompilers(string value)
+	/// <summary>
+	/// The value of <c>--compiler</c>: one compiler. A run compiles for one compiler, so a list is an error,
+	/// and so is the option given a second time (<paramref name="given"/> is what an earlier one named).
+	/// </summary>
+	public static CCompiler ParseCompiler(string value, CCompiler? given)
 	{
-		var compilers = new List<CCompiler>();
-		foreach (string name in Split(value))
+		const string oneOnly = "A run compiles for one C compiler; run once for each compiler.";
+		if (value.Contains(',') || value.Contains(';')) throw new UsageException($"'--compiler {value}' names more than one compiler. {oneOnly}");
+		if (given != null) throw new UsageException($"--compiler was given more than once. {oneOnly}");
+
+		string name = value.Trim();
+		return name.ToLowerInvariant() switch
 		{
-			compilers.Add(name.ToLowerInvariant() switch
-			{
-				"msvc" or "vc" or "vc++" or "cl" => CCompiler.Msvc,
-				"clang" => CCompiler.Clang,
-				"gcc" => CCompiler.Gcc,
-				"wasm" or "emcc" or "emscripten" => CCompiler.Wasm,
-				"asmjs" or "asm.js" => CCompiler.AsmJs,
-				"pnacl" => CCompiler.PNaCl,
-				"nacl" => CCompiler.NaCl,
-				_ => throw new UsageException($"Unknown C compiler '{name}' (expected msvc, clang, gcc, wasm, asmjs, pnacl or nacl)")
-			});
-		}
-		return compilers;
+			"msvc" or "vc" or "vc++" or "cl" => CCompiler.Msvc,
+			"clang" => CCompiler.Clang,
+			"gcc" => CCompiler.Gcc,
+			"wasm" or "emcc" or "emscripten" => CCompiler.Wasm,
+			"asmjs" or "asm.js" => CCompiler.AsmJs,
+			"pnacl" => CCompiler.PNaCl,
+			"nacl" => CCompiler.NaCl,
+			_ => throw new UsageException($"Unknown C compiler '{name}' (expected msvc, clang, gcc, wasm, asmjs, pnacl or nacl)")
+		};
 	}
 
 	public static CGarbageCollector ParseGarbageCollector(string value) => value.ToLowerInvariant() switch

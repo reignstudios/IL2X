@@ -80,8 +80,11 @@ public sealed class CTargetDescription : TargetDescription
 {
 	public override string TargetName => "c";
 
-	/// <summary>Compilers to build the generated code with, one executable each. Leave empty to only generate code.</summary>
-	public List<CCompiler> Compilers { get; } = [];
+	/// <summary>
+	/// The compiler the generated code is built with. Null to only generate code. A target has one: code for
+	/// another compiler is another run.
+	/// </summary>
+	public CCompiler? Compiler { get; set; }
 
 	/// <summary>Where compilers, their SDKs and the tools that run their output are, when named explicitly.</summary>
 	public CToolLocations Tools { get; set; } = new();
@@ -110,7 +113,7 @@ public sealed class CTargetDescription : TargetDescription
 	/// <summary>
 	/// PortableGC only: rooting strategy from the internal platform table (or an undocumented suite override).
 	/// Not a documented user publish flag. Default <see cref="PortableGcRootingMode.Conservative"/> matches
-	/// non-shadow platforms; call <see cref="ApplyPortableGcRootingForCompilers"/> before emit when compilers are known.
+	/// non-shadow platforms; call <see cref="ApplyPortableGcRootingForCompiler"/> before emit when the compiler is known.
 	/// </summary>
 	public PortableGcRootingMode PortableGcRooting { get; set; } = PortableGcRootingMode.Conservative;
 
@@ -145,20 +148,12 @@ public sealed class CTargetDescription : TargetDescription
 
 	/// <summary>
 	/// Sets <see cref="PortableGcRooting"/> from <see cref="PortableGcRootingForCompiler"/> unless
-	/// <see cref="PortableGcRootingOverride"/> is set. If compilers disagree, prefers shadow (Optimized)
-	/// so a mixed hosted+desktop request cannot silently drop shadow for WASM/asm.js.
+	/// <see cref="PortableGcRootingOverride"/> is set.
 	/// </summary>
-	public void ApplyPortableGcRootingForCompilers()
+	public void ApplyPortableGcRootingForCompiler()
 	{
 		if (PortableGcRootingOverride || GarbageCollector != CGarbageCollector.Portable) return;
-		if (Compilers.Count == 0)
-		{
-			PortableGcRooting = PortableGcRootingMode.Conservative;
-			return;
-		}
-		PortableGcRooting = Compilers.Any(c => PortableGcRootingForCompiler(c) == PortableGcRootingMode.Optimized)
-			? PortableGcRootingMode.Optimized
-			: PortableGcRootingMode.Conservative;
+		PortableGcRooting = Compiler is { } compiler ? PortableGcRootingForCompiler(compiler) : PortableGcRootingMode.Conservative;
 	}
 
 	public CBuildConfiguration Configuration { get; set; } = CBuildConfiguration.Release;
@@ -206,7 +201,7 @@ public sealed class CTargetDescription : TargetDescription
 	/// <summary>
 	/// Static libraries that become part of the executable (NativeLibrary of .NET Native AOT): what defines the
 	/// functions of direct P/Invoke methods, so that the program needs no separate file for them. Each is a file
-	/// built for the compilers of this target; a relative path is relative to the current directory.
+	/// built for the compiler of this target; a relative path is relative to the current directory.
 	/// </summary>
 	public List<string> NativeLibraries { get; } = [];
 

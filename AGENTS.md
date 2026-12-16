@@ -44,13 +44,13 @@ You are working on **IL2X**, an ahead-of-time compiler that takes .NET IL and em
    - Shared logic lives in IL2X.Core.
    - Target-specific emitter logic must live under its own namespaces.
    - Compiler options are passed via a **Description** class that can carry target-specific settings (C, Java, JS, platform OS version, etc.).
-   - Support emitting to multiple targets sequentially in one publish run.
+   - One target and one compiler per run. IL2X compiles one target at a time; a run never takes a list of targets or of compilers, so no rule or code path exists for runs that mix them (PC and hosted compilers, for example). Another target or compiler is another run.
    - Emitter outputs should support an option to generate IDE project files (e.g. Visual Studio `.sln`/`.vcxproj`, etc.) so the generated code can be manually compiled in IDEs.
    - `--platform` (win-11, win-10, win-7, classic_mac-os9, …; host-inferred when omitted) is available to every emitter so each can pick APIs, language dialect, and runtime shape for that platform. `--target` remains the emit backend (default `c`).
 
 4. **C Emitter Specifics**
    - Prefer C89 in generated output; allow C99 or higher for newer platform targets when it helps correctness, GC rooting, or performance. Legacy platforms that need C89 keep a C89 dialect.
-   - C output must support targeting an array of C compilers. Initial targets: **VC++**, **Clang**, and **GCC**. Additional compilers may be added later. **GCC is not supported on Windows** and is not built or tested there (`--compiler gcc` is an error on Windows, where the desktop compilers are VC++ and Clang). GCC stays a supported target on Linux and other platforms where it is the native compiler.
+   - C output must build with every supported C compiler, one compiler per run (`--compiler` names one; a list is an error). Initial compilers: **VC++**, **Clang**, and **GCC**. Additional compilers may be added later. **GCC is not supported on Windows** and is not built or tested there (`--compiler gcc` is an error on Windows, where the desktop compilers are VC++ and Clang). GCC stays a supported target on Linux and other platforms where it is the native compiler.
    - Default output should emit **each type into its own header(s) and .c file**.
    - Multiple headers per type may be required to correctly resolve C dependency / include order issues.
    - There must be a compiler option to instead emit everything into a **single .c file** (this is not the default).

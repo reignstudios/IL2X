@@ -4,7 +4,7 @@ using IL2X.Core.Emitters.C.Toolchains;
 
 namespace IL2X.CLI;
 
-/// <summary>The publish command: compiles one .NET assembly for one or more emit targets.</summary>
+/// <summary>The publish command: compiles one .NET program for one emit target and one C compiler.</summary>
 internal static class PublishCommand
 {
 	public const string Help = """
@@ -14,7 +14,7 @@ internal static class PublishCommand
 		(App.dll), as its executable (App.exe on Windows, App elsewhere), which starts the assembly next
 		to it, or as a single-file app, which has its assemblies inside. The .NET runtime a self-contained
 		program carries with it is not compiled: IL2X.CoreLib.C takes its place.
-		Targets are emitted one after the other; options that follow a --target apply to that target.
+		A run has one target and one C compiler; another target or compiler is another run.
 
 		General options:
 		  -o, --output <dir>           Output directory (default: 'il2x' next to the program).
@@ -60,15 +60,16 @@ internal static class PublishCommand
 		  --firefox <file>             Firefox for 'test --host firefox' (IL2X_FIREFOX).
 		  --chrome <file>              A Chrome with Native Client for 'test --host chrome' (IL2X_CHROME).
 
-		Targets:
-		  --target <name>              Start a new emit target. Supported: c (default when no target is given).
+		Target:
+		  --target <name>              The emit target. Supported: c (the default). Only one per run.
 		  --target-output <dir>        Output directory of the target, relative to --output (default: target name).
-		  --platform <name>            OS / API floor for this target: win-11, win-10, win-7, linux,
+		  --platform <name>            OS / API floor for the target: win-11, win-10, win-7, linux,
 		                               macos (default: inferred from the host OS). Orthogonal to --target.
 
 		Options of the C target:
-		  --compiler <list>            C compilers to build with: msvc, clang, gcc, wasm, asmjs, pnacl, nacl
+		  --compiler <name>            C compiler to build with, one of: msvc, clang, gcc, wasm, asmjs, pnacl, nacl
 		                               (default: first desktop one installed). Hosted compilers are only used when named.
+		                               Only one per run: a list is an error.
 		                               gcc is not supported on Windows and is an error there: use msvc or clang.
 		  --no-build                   Only generate C code.
 		  --simd <list>                SIMD permutations to publish, each a complete output of its own:
@@ -104,7 +105,7 @@ internal static class PublishCommand
 		  --lib <library>              Additional library to link. Repeatable.
 		  --native-library <file>      Static library that becomes part of the executable, as NativeLibrary of .NET
 		                               Native AOT does: with --direct-pinvoke the program needs no separate file
-		                               for its native code. The file is one built for the compilers of the target.
+		                               for its native code. The file is one built for the compiler of the run.
 		                               Repeatable.
 		""";
 
@@ -123,17 +124,10 @@ internal static class PublishCommand
 		var directPInvokeLists = new List<string>();
 		var optimization = new OptimizationDescription();
 		var tools = new CToolLocations();
-		var targets = new List<CTargetDescription>();
-		var noBuild = new HashSet<CTargetDescription>();
-		var simdLists = new Dictionary<CTargetDescription, string>();
-		var gcExplicit = new HashSet<CTargetDescription>();
-		CTargetDescription? current = null;
-
-		CTargetDescription Target()
-		{
-			if (current == null) targets.Add(current = new CTargetDescription());
-			return current;
-		}
+		var target = new CTargetDescription();
+		bool targetNamed = false;
+		bool noBuild = false;
+		string? simdList = null;
 
 		while (reader.HasMore)
 		{
@@ -160,59 +154,57 @@ internal static class PublishCommand
 					{
 						throw new UsageException($"Unknown target '{name}'. Only the C target is implemented so far.");
 					}
-					targets.Add(current = new CTargetDescription());
+					if (targetNamed) throw new UsageException("--target was given more than once. A run compiles for one target; run once for each target.");
+					targetNamed = true;
 					break;
 				}
-				case "--target-output": Target().OutputDirectory = reader.Value(option); break;
-				case "--platform": Target().Platform = CommandLine.ParsePlatform(reader.Value(option)); break;
+				case "--target-output": target.OutputDirectory = reader.Value(option); break;
+				case "--platform": target.Platform = CommandLine.ParsePlatform(reader.Value(option)); break;
 
-				case "--compiler": Target().Compilers.AddRange(CommandLine.ParseCompilers(reader.Value(option))); break;
-				case "--no-build": noBuild.Add(Target()); break;
-				case "--simd": simdLists[Target()] = reader.Value(option); break;
-				case "--arch": Target().Architecture = CommandLine.ParseArchitecture(reader.Value(option)); break;
-				case "--gc":
-					Target().GarbageCollector = CommandLine.ParseGarbageCollector(reader.Value(option));
-					gcExplicit.Add(Target());
-					break;
-				case "--gc-stress": Target().GcStress = true; break;
-				case "--gc-unsafe-per-thread": Target().UnsafePerThreadGc = true; break;
+				case "--compiler": target.Compiler = CommandLine.ParseCompiler(reader.Value(option), target.Compiler); break;
+				case "--no-build": noBuild = true; break;
+				case "--simd": simdList = reader.Value(option); break;
+				case "--arch": target.Architecture = CommandLine.ParseArchitecture(reader.Value(option)); break;
+				case "--gc": target.GarbageCollector = CommandLine.ParseGarbageCollector(reader.Value(option)); break;
+				case "--gc-stress": target.GcStress = true; break;
+				case "--gc-unsafe-per-thread": target.UnsafePerThreadGc = true; break;
 				/* Undocumented suite/debug overrides — root mode is the internal platform table. */
 				case "--portable-gc-rooting":
-					Target().PortableGcRooting = CommandLine.ParsePortableGcRooting(reader.Value(option));
-					Target().PortableGcRootingOverride = true;
+					target.PortableGcRooting = CommandLine.ParsePortableGcRooting(reader.Value(option));
+					target.PortableGcRootingOverride = true;
 					break;
-				case "--verify-gc-rooting": Target().VerifyGcRooting = true; break;
-				case "--no-verify-gc-rooting": Target().VerifyGcRooting = false; break;
-				case "--configuration": Target().Configuration = CommandLine.ParseConfiguration(reader.Value(option)); break;
-				case "--single-file": Target().SingleFile = true; break;
-				case "--strip-type-names": Target().StripTypeNames = true; break;
+				case "--verify-gc-rooting": target.VerifyGcRooting = true; break;
+				case "--no-verify-gc-rooting": target.VerifyGcRooting = false; break;
+				case "--configuration": target.Configuration = CommandLine.ParseConfiguration(reader.Value(option)); break;
+				case "--single-file": target.SingleFile = true; break;
+				case "--strip-type-names": target.StripTypeNames = true; break;
 				case "--embed-resources":
 				{
 					string value = reader.Value(option);
-					if (value.Equals("all", StringComparison.OrdinalIgnoreCase)) Target().MaxEmbeddedResourceSize = -1;
-					else if (value.Equals("none", StringComparison.OrdinalIgnoreCase)) Target().MaxEmbeddedResourceSize = 0;
-					else if (long.TryParse(value, out long limit) && limit >= 0) Target().MaxEmbeddedResourceSize = limit;
+					if (value.Equals("all", StringComparison.OrdinalIgnoreCase)) target.MaxEmbeddedResourceSize = -1;
+					else if (value.Equals("none", StringComparison.OrdinalIgnoreCase)) target.MaxEmbeddedResourceSize = 0;
+					else if (long.TryParse(value, out long limit) && limit >= 0) target.MaxEmbeddedResourceSize = limit;
 					else throw new UsageException($"'{value}' is not a valid resource size limit (expected a number of bytes, all or none)");
 					break;
 				}
-				case "--define": Target().Defines.Add(reader.Value(option)); break;
-				case "--include-dir": Target().IncludeDirectories.Add(reader.Value(option)); break;
-				case "--source": Target().AdditionalSourceFiles.Add(reader.Value(option)); break;
-				case "--lib": Target().Libraries.Add(reader.Value(option)); break;
-				case "--native-library": Target().NativeLibraries.Add(Path.GetFullPath(reader.Value(option))); break;
+				case "--define": target.Defines.Add(reader.Value(option)); break;
+				case "--include-dir": target.IncludeDirectories.Add(reader.Value(option)); break;
+				case "--source": target.AdditionalSourceFiles.Add(reader.Value(option)); break;
+				case "--lib": target.Libraries.Add(reader.Value(option)); break;
+				case "--native-library": target.NativeLibraries.Add(Path.GetFullPath(reader.Value(option))); break;
 
 				case "--max-identifier-length":
 				{
 					string value = reader.Value(option);
 					if (!int.TryParse(value, out int length) || length < 0) throw new UsageException($"'{value}' is not a valid identifier length");
-					Target().MaxIdentifierLength = length;
+					target.MaxIdentifierLength = length;
 					break;
 				}
 				case "--ide":
 					foreach (string ide in CommandLine.Split(reader.Value(option)))
 					{
 						if (ide.ToLowerInvariant() is not ("vs" or "visualstudio")) throw new UsageException($"Unknown IDE '{ide}' (expected vs)");
-						Target().IdeProjects.Add(CIdeProject.VisualStudio);
+						target.IdeProjects.Add(CIdeProject.VisualStudio);
 					}
 					break;
 
@@ -230,43 +222,35 @@ internal static class PublishCommand
 			Console.Error.WriteLine($"error: File not found: {Path.GetFullPath(input)}");
 			return 1;
 		}
-		if (targets.Count == 0) Target();
 
-		foreach (var target in targets)
+		// where tools are is a fact of this machine, not of the target
+		target.Tools = tools;
+
+		// parsed last: the names depend on the architecture, which may be given after them
+		if (simdList != null) target.Simd.AddRange(CommandLine.ParseSimd(simdList, target.Architecture));
+
+		if (noBuild)
 		{
-			// where tools are is a fact of this machine, not of a target
-			target.Tools = tools;
-
-			// parsed last: the names depend on the architecture, which may be given after them
-			if (simdLists.TryGetValue(target, out string? simdList)) target.Simd.AddRange(CommandLine.ParseSimd(simdList, target.Architecture));
-
-			if (noBuild.Contains(target))
+			target.Compiler = null;
+		}
+		else if (target.Compiler == null)
+		{
+			if (target.Architecture != SimdDescription.HostArchitecture)
 			{
-				target.Compilers.Clear();
+				// the C compilers are only driven for this machine
+				Console.WriteLine($"note: C code for {target.Architecture} is generated but not built here; build it on the target or from an IDE project (--ide vs)");
 			}
-			else if (target.Compilers.Count == 0)
+			else
 			{
-				if (target.Architecture != SimdDescription.HostArchitecture)
+				target.Compiler = CommandLine.FindDefaultCompiler(target);
+				if (target.Compiler == null)
 				{
-					// the C compilers are only driven for this machine
-					Console.WriteLine($"note: C code for {target.Architecture} is generated but not built here; build it on the target or from an IDE project (--ide vs)");
-					continue;
-				}
-
-				var available = FindDefaultCompiler(target);
-				if (available == null)
-				{
-					Console.Error.WriteLine($"error: No C compiler was found (looked for {CommandLine.AllCompilerNames}). Install one or pass --no-build to only generate C code.");
+					Console.Error.WriteLine($"error: No C compiler was found (looked for {CommandLine.DesktopCompilerNames}). Install one or pass --no-build to only generate C code.");
 					return 1;
 				}
-				target.Compilers.Add(available.Value);
 			}
-
-			if (!gcExplicit.Contains(target) && target.Compilers.Count != 0)
-				target.GarbageCollector = HostedPlatform.DefaultGarbageCollectorFor(target.Compilers);
-
-			target.ApplyPortableGcRootingForCompilers();
 		}
+		target.ApplyPortableGcRootingForCompiler();
 
 		var description = new CompilerDescription
 		{
@@ -285,15 +269,15 @@ internal static class PublishCommand
 		description.Optimization.RemoveBoundsChecks = optimization.RemoveBoundsChecks;
 		description.Optimization.RemoveNullChecks = optimization.RemoveNullChecks;
 		description.Optimization.DisableStackNulling = optimization.DisableStackNulling;
-		description.Targets.AddRange(targets);
+		description.Target = target;
 
 		var result = new Compiler().Compile(description);
 		CommandLine.PrintDiagnostics(result.Diagnostics, verbose);
 
-		foreach (var target in result.Targets)
+		foreach (var emitted in result.Outputs)
 		{
-			Console.WriteLine($"{target.TargetName} [simd {target.Simd.Name}]: {target.GeneratedFiles.Count} files written to {target.OutputDirectory}");
-			foreach (var executable in target.Executables) Console.WriteLine($"  {executable.Toolchain}: {executable.Path}");
+			Console.WriteLine($"{emitted.TargetName} [simd {emitted.Simd.Name}]: {emitted.GeneratedFiles.Count} files written to {emitted.OutputDirectory}");
+			if (emitted.Executable is { } executable) Console.WriteLine($"  {executable.Toolchain}: {executable.Path}");
 		}
 
 		if (!result.Success)
@@ -302,19 +286,5 @@ internal static class PublishCommand
 			return 1;
 		}
 		return 0;
-	}
-
-	/// <summary>The compiler to use when none was asked for: the native one of the platform first.</summary>
-	private static CCompiler? FindDefaultCompiler(CTargetDescription target)
-	{
-		CCompiler[] order = OperatingSystem.IsWindows()
-			? [CCompiler.Msvc, CCompiler.Clang]
-			: OperatingSystem.IsMacOS() ? [CCompiler.Clang, CCompiler.Gcc] : [CCompiler.Gcc, CCompiler.Clang];
-
-		foreach (var compiler in order)
-		{
-			if (CToolchain.Create(compiler, target).IsAvailable(out _)) return compiler;
-		}
-		return null;
 	}
 }
