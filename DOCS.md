@@ -281,7 +281,7 @@ What the generated code needs is in the core library of IL2X:
 Deviations from .NET:
 
 - **`AnsiStringMarshaller` writes and reads UTF-8** on every system, like `CharSet.Ansi` and `Marshal.PtrToStringAnsi` in IL2X. .NET uses the ANSI code page of the system on Windows.
-- **The COM marshallers** (`ComVariantMarshaller`, `[GeneratedComInterface]`, ...) are not part of the core library. A program that uses them is compiled with a warning and throws `NotSupportedException` where it reaches them. `ComWrappers`, the class under them, is there: see [COM objects](#com-objects).
+- **The COM marshallers** (`ComVariantMarshaller`, `ComInterfaceMarshaller<T>`, ...) are not part of the core library. A program that uses them is compiled with a warning and throws `NotSupportedException` where it reaches them. `ComWrappers` and `StrategyBasedComWrappers`, the classes under them, are there: see [COM objects](#com-objects).
 
 Memory the marshallers hand over or take over (a string or an array as the result, `ref` and `out` arguments) is allocated and released as in .NET, see [Memory that crosses to native code](#memory-that-crosses-to-native-code).
 
@@ -327,11 +327,20 @@ Deviations from .NET:
 - **A managed object for a COM object.** `GetOrCreateObjectForComInstance` calls `CreateObject` the first time and gives the same managed object afterwards, whichever interface pointer of the COM object it gets; `GetOrRegisterObjectForComInstance` takes an object of the caller instead. `CreateObjectFlags.UniqueInstance` and `Unwrap`, the overloads with a user state, `TryGetComInstance` and `TryGetObject` work as in .NET. As in .NET the managed object holds no reference of its own: `CreateObject` takes the references it needs and the object gives them back.
 - **What it costs.** A program that does not use `ComWrappers` has nothing of it. One that does has the finalizer thread, which frees the memory of a COM object after its managed object is gone.
 
+`StrategyBasedComWrappers` and `ComObject` (`System.Runtime.InteropServices.Marshalling`), the `ComWrappers` of the COM code the .NET SDK writes for `[GeneratedComInterface]` and `[GeneratedComClass]`, work as in .NET:
+
+- **A COM object of native code becomes a `ComObject`.** It has no interface of its own. A cast to a COM interface asks the COM object (`QueryInterface`) the first time and remembers the answer; calls through the interface run the code written for it (see [Objects that are asked which interfaces they implement](#objects-that-are-asked-which-interfaces-they-implement)). The `ComObject` gives the COM object up when the collector frees it, or in `FinalRelease` when it was made with `CreateObjectFlags.UniqueInstance`; after that it throws `ObjectDisposedException`.
+- **A managed object** has the interfaces that are listed for its class (`IComExposedDetails`).
+- **The three strategies** of .NET are there with their defaults, and a derived class can give its own: `IIUnknownStrategy` (how a COM object is held, asked and given up), `IIUnknownCacheStrategy` (what is remembered of its interfaces) and `IIUnknownInterfaceDetailsStrategy` (what is known of an interface or class: its id, its table of functions, the interface with its code).
+
 Deviations from .NET:
 
 - **No reference tracking.** `CreateComInterfaceFlags.TrackerSupport`, `CreateObjectFlags.TrackerObject` and `RegisterForTrackerSupport` are accepted and do nothing; `ReleaseObjects` is never called. (.NET uses them for WinRT XAML objects.)
 - **No aggregation.** `CreateObjectFlags.Aggregation` throws `NotSupportedException`.
 - **`RegisterForMarshalling` has no effect.** The methods of `Marshal` that would use the registered instance belong to built-in COM, which is not supported.
+- **What the SDK writes is not found by itself yet.** .NET finds it through the attributes the SDK puts on the interface and the class (`IUnknownDerivedAttribute`, `ComExposedClassAttribute`). In IL2X `StrategyBasedComWrappers.DefaultIUnknownInterfaceDetailsStrategy` knows no type so far: a program names the details itself, in a class derived from `StrategyBasedComWrappers` that overrides `GetOrCreateInterfaceDetailsStrategy`.
+- **No built-in COM.** A `ComObject` is used through interfaces with written code only, not through `[ComImport]` interfaces.
+- **A failure code becomes the exception of its number.** On Windows, .NET keeps the exception a managed method threw under native code as the error information of the thread (`IErrorInfo`), and when the failure code comes back to managed code on that thread it throws that exception again. IL2X has no such information: `Marshal.ThrowExceptionForHR` and `Marshal.GetExceptionForHR` make a new exception of the type the number stands for, as .NET does on Linux and macOS.
 - **Its own COM objects are known by the `QueryInterface` of `GetIUnknownImpl`.** `TryGetObject` and `Unwrap` look at the first function of the table behind the pointer. A table that starts with another `QueryInterface` is a foreign COM object to them.
 
 ### Threads that native code starts

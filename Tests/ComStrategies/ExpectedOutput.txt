@@ -1,0 +1,66 @@
+-- native code uses a managed object
+five times Next, then Add 10: 0x00000000, 25
+the object: 25
+name: 7 letters, managed
+QueryInterface ICounter: 0x00000000, INamed: 0x00000000, ISink: 0x80004002, IStranger: 0x80004002
+Add of a negative number: 0x80131502, the number of ArgumentOutOfRangeException, the object: 26
+a class without interfaces: ICounter 0x80004002, used as a counter: 0x80004002
+references: 0, 0
+-- managed code uses an object of native code
+references: 1
+System.Runtime.InteropServices.Marshalling.ComObject, references: 2, taken 1, asked 0, released 0, caches: 1
+Next: 101, Add 5: 106
+references: 3, taken 1, asked 1, released 0
+again: 107, is ICounter: True, taken 1, asked 1, released 0
+is INamed: True, name: native
+references: 4, taken 1, asked 2, released 0
+the pointer of INamed: True, its table: True, not the one of ICounter: True
+the same object: True, True, taken 1, asked 2, released 0, caches: 1
+driven by the C code: 0x00000000, 110, managed code sees: 111
+TryGetComInstance: True, the object: True
+references: 4
+-- what a COM object does not have
+is ISink: False, is IStranger: False, is IPlain: False, is IDisposable: False
+cast to IStranger: InvalidCastException 0x80004002
+cast to IPlain: InvalidCastException 0x80004002
+the table of IStranger: InvalidCastException 0x80004002
+the table of IPlain: no exception
+taken 1, asked 4, released 0
+Add of a negative number: ArgumentException 0x80070057
+a letter that is not there: ArgumentException 0x80070057
+a tracker object: NotSupportedException 0x80131515
+-- an object of its own, given up by hand
+three objects: True, caches: 3
+Next: 51, 52, 53, name: native
+given up: references -3, taken 3, asked 4, released 3
+used afterwards: ObjectDisposedException 0x80131622
+asked afterwards: ObjectDisposedException 0x80131622
+given up twice: references -3, taken 3, asked 4, released 3
+the shared one: references -3, Next: 54, 55
+-- there and back
+unwrapped: True
+another ComWrappers: ComObject, Next: 1, Add 4: 5, name: round, the object: 5
+Add of a negative number: ArgumentOutOfRangeException 0x80131502
+is ISink: False
+the same managed object: True, Next: 8
+-- native code hands its object to a managed object
+taken: 0x00000000, 88, as ComObject, 1 time
+refused: 0x80131509, the number of InvalidOperationException, 0, 1 time
+not a sink: 0x80004002
+references: 0, 0
+-- without strategies of the program
+the defaults: True, True, the same ones: True
+ICounter: True, Counter: True, string: True
+a managed object: ICounter 0x80004002
+a COM object: ComObject, is ICounter: False
+held: True, references 1
+asked for INamed: 0x00000000, True, references 2
+asked for ISink: 0x80004002, True
+given up: references 0
+-- many objects
+total: 365400, failures: 0
+-- the collector gives COM objects up
+total: 21300, caches: 200
+freed: most
+left of the parts before: few
+-- the end
