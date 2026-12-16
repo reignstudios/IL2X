@@ -757,6 +757,149 @@ namespace System.Runtime.InteropServices
 			}
 		}
 
+		// ---- built-in COM ----
+		// The COM support inside the .NET runtime on Windows, which makes COM objects of managed objects and
+		// managed objects of COM objects by itself. IL2X does not have it; COM goes through ComWrappers. The
+		// methods are there and behave as in .NET on a system without built-in COM: nothing is a COM object of
+		// that kind, and what would need one throws PlatformNotSupportedException.
+
+		private static PlatformNotSupportedException NoBuiltInCom() => new PlatformNotSupportedException("COM Interop is not supported on this platform.");
+
+		public static bool AreComObjectsAvailableForCleanup() => false;
+
+		public static void CleanupUnusedObjectsInCurrentContext()
+		{
+		}
+
+		public static bool IsComObject(object o)
+		{
+			if (o == null) throw new ArgumentNullException(nameof(o));
+			return false;
+		}
+
+		public static bool IsTypeVisibleFromCom(Type t)
+		{
+			if (t == null) throw new ArgumentNullException(nameof(t));
+			return false;
+		}
+
+		public static int ReleaseComObject(object o)
+		{
+			// what .NET throws for null on Windows
+			if (o == null) throw new NullReferenceException();
+			throw NoBuiltInCom();
+		}
+
+		public static int FinalReleaseComObject(object o)
+		{
+			if (o == null) throw new ArgumentNullException(nameof(o));
+			throw NoBuiltInCom();
+		}
+
+		public static object? GetComObjectData(object obj, object key)
+		{
+			if (obj == null) throw new ArgumentNullException(nameof(obj));
+			if (key == null) throw new ArgumentNullException(nameof(key));
+			throw NoBuiltInCom();
+		}
+
+		public static bool SetComObjectData(object obj, object key, object? data)
+		{
+			if (obj == null) throw new ArgumentNullException(nameof(obj));
+			if (key == null) throw new ArgumentNullException(nameof(key));
+			throw NoBuiltInCom();
+		}
+
+		public static IntPtr GetIUnknownForObject(object o)
+		{
+			if (o == null) throw new ArgumentNullException(nameof(o));
+			throw NoBuiltInCom();
+		}
+
+		public static IntPtr GetIDispatchForObject(object o)
+		{
+			if (o == null) throw new ArgumentNullException(nameof(o));
+			throw NoBuiltInCom();
+		}
+
+		public static IntPtr GetComInterfaceForObject(object o, Type T)
+		{
+			if (o == null) throw new ArgumentNullException(nameof(o));
+			if (T == null) throw new ArgumentNullException(nameof(T));
+			throw NoBuiltInCom();
+		}
+
+		public static IntPtr GetComInterfaceForObject(object o, Type T, CustomQueryInterfaceMode mode)
+		{
+			if (o == null) throw new ArgumentNullException(nameof(o));
+			if (T == null) throw new ArgumentNullException(nameof(T));
+			throw NoBuiltInCom();
+		}
+
+		public static IntPtr GetComInterfaceForObject<T, TInterface>(T o) => throw NoBuiltInCom();
+
+		public static object GetObjectForIUnknown(IntPtr pUnk)
+		{
+			if (pUnk == 0) throw new ArgumentNullException(nameof(pUnk));
+			throw NoBuiltInCom();
+		}
+
+		public static object GetUniqueObjectForIUnknown(IntPtr unknown) => throw NoBuiltInCom();
+
+		public static object GetTypedObjectForIUnknown(IntPtr pUnk, Type t) => throw NoBuiltInCom();
+
+		public static IntPtr CreateAggregatedObject(IntPtr pOuter, object o) => throw NoBuiltInCom();
+
+		public static IntPtr CreateAggregatedObject<T>(IntPtr pOuter, T o) where T : notnull => throw NoBuiltInCom();
+
+		public static object? CreateWrapperOfType(object? o, Type t) => throw NoBuiltInCom();
+
+		public static TWrapper CreateWrapperOfType<T, TWrapper>(T? o) => throw NoBuiltInCom();
+
+		public static void ChangeWrapperHandleStrength(object otp, bool fIsWeak) => throw NoBuiltInCom();
+
+		public static object BindToMoniker(string monikerName) => throw NoBuiltInCom();
+
+		public static int GetStartComSlot(Type t) => throw NoBuiltInCom();
+
+		public static int GetEndComSlot(Type t) => throw NoBuiltInCom();
+
+		public static void GetNativeVariantForObject(object? obj, IntPtr pDstNativeVariant)
+		{
+			if (pDstNativeVariant == 0) throw new ArgumentNullException(nameof(pDstNativeVariant));
+			throw NoBuiltInCom();
+		}
+
+		public static void GetNativeVariantForObject<T>(T? obj, IntPtr pDstNativeVariant)
+		{
+			if (pDstNativeVariant == 0) throw new ArgumentNullException(nameof(pDstNativeVariant));
+			throw NoBuiltInCom();
+		}
+
+		public static object? GetObjectForNativeVariant(IntPtr pSrcNativeVariant)
+		{
+			if (pSrcNativeVariant == 0) throw new ArgumentNullException(nameof(pSrcNativeVariant));
+			throw NoBuiltInCom();
+		}
+
+		public static T? GetObjectForNativeVariant<T>(IntPtr pSrcNativeVariant)
+		{
+			if (pSrcNativeVariant == 0) throw new ArgumentNullException(nameof(pSrcNativeVariant));
+			throw NoBuiltInCom();
+		}
+
+		public static object?[] GetObjectsForNativeVariants(IntPtr aSrcNativeVariant, int cVars)
+		{
+			if (aSrcNativeVariant == 0) throw new ArgumentNullException(nameof(aSrcNativeVariant));
+			throw NoBuiltInCom();
+		}
+
+		public static T[] GetObjectsForNativeVariants<T>(IntPtr aSrcNativeVariant, int cVars)
+		{
+			if (aSrcNativeVariant == 0) throw new ArgumentNullException(nameof(aSrcNativeVariant));
+			throw NoBuiltInCom();
+		}
+
 		// ---- HRESULTs ----
 
 		/// <summary>

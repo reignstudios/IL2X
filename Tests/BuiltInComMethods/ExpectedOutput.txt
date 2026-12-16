@@ -1,0 +1,23 @@
+-- no object is a COM object
+IsComObject: False, False, False
+AreComObjectsAvailableForCleanup: False
+CleanupUnusedObjectsInCurrentContext: done
+-- an object that is no COM object
+ReleaseComObject: refused
+FinalReleaseComObject: refused
+GetComObjectData: refused
+SetComObjectData: refused
+-- arguments that are refused
+IsComObject: ArgumentNullException o
+ReleaseComObject: refused
+FinalReleaseComObject: ArgumentNullException o
+GetComObjectData: ArgumentNullException obj, ArgumentNullException key
+SetComObjectData: ArgumentNullException obj, ArgumentNullException key
+GetIUnknownForObject: ArgumentNullException o
+GetIDispatchForObject: ArgumentNullException o
+GetComInterfaceForObject: ArgumentNullException o, ArgumentNullException T
+GetObjectForIUnknown: ArgumentNullException pUnk
+IsTypeVisibleFromCom: ArgumentNullException t
+GetNativeVariantForObject: ArgumentNullException pDstNativeVariant, ArgumentNullException pDstNativeVariant
+GetObjectForNativeVariant: ArgumentNullException pSrcNativeVariant, ArgumentNullException pSrcNativeVariant
+GetObjectsForNativeVariants: ArgumentNullException aSrcNativeVariant, ArgumentNullException aSrcNativeVariant
