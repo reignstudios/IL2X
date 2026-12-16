@@ -42,5 +42,8 @@ alive while the thread waits: 50 of 50
 gone after the thread ended: True
 alive while the thread waits: 50 of 50
 tracked, alive after the thread ended: 50 of 50, values 1
+-- dropped without Dispose
+values of the main thread gone: True
+values of a thread that still runs gone: True
 -- thread pool
 pool: counted 6000, wrong 0, main has a value: False

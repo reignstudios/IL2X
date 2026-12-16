@@ -1,0 +1,9 @@
+dropped: most
+disposed: 200, after a collection: 200
+invalid: 0, not owned: 0, set as invalid: 0, still in use: 0
+no longer in use: most
+constructors threw: 400, released: most, never built: 0
+values of dropped thread locals gone: True
+stale values: 0
+constructors threw: 200, the others intact: True
+done

@@ -308,6 +308,52 @@ internal static class Program
 		GC.KeepAlive(plain);
 	}
 
+	// ---- a ThreadLocal that is dropped without Dispose lets go of the values, also of threads that still run ----
+
+	[MethodImpl(MethodImplOptions.NoInlining)]
+	private static void Fill(ThreadLocal<object>[] locals, WeakReference<object>[] references)
+	{
+		for (int i = 0; i < Objects; i++)
+		{
+			var value = new object();
+			locals[i].Value = value;
+			references[i] = new WeakReference<object>(value);
+		}
+	}
+
+	[MethodImpl(MethodImplOptions.NoInlining)]
+	private static void FillAndDrop(WeakReference<object>[] mine, WeakReference<object>[] theirs, ManualResetEvent done, out Thread thread)
+	{
+		var locals = new ThreadLocal<object>[Objects];
+		for (int i = 0; i < Objects; i++) locals[i] = new ThreadLocal<object>();
+
+		using var filled = new ManualResetEvent(false);
+		thread = new Thread(() =>
+		{
+			Fill(locals, theirs);
+			filled.Set();
+			done.WaitOne();
+		});
+		thread.Start();
+		filled.WaitOne();
+		Fill(locals, mine);
+
+		// emptied, because a stale pointer to the array itself would keep all of them
+		Array.Clear(locals, 0, locals.Length);
+	}
+
+	private static void Dropped()
+	{
+		var mine = new WeakReference<object>[Objects];
+		var theirs = new WeakReference<object>[Objects];
+		using var done = new ManualResetEvent(false);
+		FillAndDrop(mine, theirs, done, out Thread thread);
+		Console.WriteLine("values of the main thread gone: " + Gone(mine));
+		Console.WriteLine("values of a thread that still runs gone: " + Gone(theirs));
+		done.Set();
+		thread.Join();
+	}
+
 	// ---- the thread pool and tasks ----
 
 	private static void Pool()
@@ -353,6 +399,8 @@ internal static class Program
 		Failing();
 		Console.WriteLine("-- lifetime");
 		Lifetime();
+		Console.WriteLine("-- dropped without Dispose");
+		Dropped();
 		Console.WriteLine("-- thread pool");
 		Pool();
 	}

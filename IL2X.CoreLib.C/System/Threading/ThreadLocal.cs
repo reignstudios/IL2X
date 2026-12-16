@@ -11,8 +11,8 @@ namespace System.Threading
 	/// When a thread ends, its slots leave the lists, unless the ThreadLocal tracks all values: then the
 	/// value stays in <see cref="Values"/>, like in .NET.
 	///
-	/// Deviation from .NET: a ThreadLocal that is dropped without <see cref="Dispose()"/> keeps its number,
-	/// and the values threads stored in it stay alive until those threads end.
+	/// A ThreadLocal that is dropped without <see cref="Dispose()"/> is disposed by its finalizer: the slots
+	/// do not refer to their ThreadLocal, so it can be collected while threads still have values in it.
 	/// </summary>
 	public class ThreadLocal<T> : IDisposable
 	{
@@ -21,8 +21,9 @@ namespace System.Threading
 		private readonly Func<T>? _valueFactory;
 		private readonly bool _trackAllValues;
 
-		// the number of this ThreadLocal, -1 once it is disposed
-		private volatile int _id;
+		// the number of this ThreadLocal, -1 once it is disposed and before it has one (the finalizer also
+		// runs for an object whose constructor threw)
+		private volatile int _id = -1;
 
 		// before the first slot of the list of slots; guarded by ThreadLocalTable.Lock
 		private readonly ThreadLocalSlot _head = new ThreadLocalSlot();
@@ -47,6 +48,11 @@ namespace System.Threading
 			_valueFactory = valueFactory;
 			_trackAllValues = trackAllValues;
 			_id = ThreadLocalTable.AllocateId();
+		}
+
+		~ThreadLocal()
+		{
+			Dispose(false);
 		}
 
 		/// <summary>The value of the running thread. The first read on a thread calls the value factory, or yields the default value when there is none.</summary>

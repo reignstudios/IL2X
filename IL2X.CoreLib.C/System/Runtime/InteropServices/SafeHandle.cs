@@ -6,9 +6,11 @@ namespace System.Runtime.InteropServices
 	/// Owner of a handle of the operating system: counts who uses the handle and releases it when the last
 	/// user is gone after the handle has been closed.
 	///
-	/// Deviations from .NET:
-	/// - Finalizers do not run in IL2X, so a handle that is neither disposed nor closed is never released.
-	/// - The class does not derive from CriticalFinalizerObject, which does not exist.
+	/// A handle that is neither disposed nor closed is released by the finalizer, some time after the
+	/// garbage collector has found the object unused; a handle of an object that is still there when the
+	/// program ends is left to the operating system, as in .NET.
+	///
+	/// Deviation from .NET: the class does not derive from CriticalFinalizerObject.
 	/// </summary>
 	public abstract class SafeHandle : IDisposable
 	{
@@ -29,6 +31,15 @@ namespace System.Runtime.InteropServices
 			handle = invalidHandleValue;
 			_state = StateCountOne;
 			_ownsHandle = ownsHandle;
+
+			// there is nothing to release
+			if (!ownsHandle) GC.SuppressFinalize(this);
+		}
+
+		~SafeHandle()
+		{
+			// an object whose constructor never ran (a field initializer of a derived class threw) owns nothing
+			if (_state != 0) Dispose(false);
 		}
 
 		/// <summary>Whether the handle is a value that stands for "no handle".</summary>
