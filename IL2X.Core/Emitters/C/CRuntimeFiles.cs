@@ -101,6 +101,9 @@ internal static class CRuntimeFiles
 	/// <summary>Header of the table of the array types. A program that uses it gets the table.</summary>
 	public const string ArrayTypeHeader = "il2x_arraytype.h";
 
+	/// <summary>Header of the table of the delegate types with their signatures. A program that uses it gets the table.</summary>
+	public const string DelegateHeader = "il2x_delegate.h";
+
 	/// <summary>The table of the types of the program by name, for programs that look types up by a name of the running program.</summary>
 	public const string TypeNameHeader = "il2x_typename.h";
 	public const string GenericMethodHeader = "il2x_genericmethod.h";

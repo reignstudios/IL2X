@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    The types whose methods the program makes delegates of at run time, and two delegate types no code of the
+    program names: Expression.GetDelegateType finds them because they are named here.
+  -->
+  <PropertyGroup>
+    <IL2XReflect>Model.IShape;Model.Shape;Model.Circle;Model.Square;Model.Point;Model.Tools;Model.Described;System.Func&lt;System.Double,System.String&gt;;System.Action&lt;System.Double,System.String&gt;</IL2XReflect>
+  </PropertyGroup>
+
+</Project>

@@ -149,6 +149,36 @@ namespace System.Reflection
 		/// </summary>
 		public virtual MethodInfo MakeGenericMethod(params Type[] typeArguments) => throw new NotSupportedException();
 
+		/// <summary>
+		/// A delegate of the given type that calls this method: a static method, or an instance method that
+		/// takes the object it is called on as the first argument of the delegate. See
+		/// <see cref="CreateDelegate(Type, object)"/> for what can be bound.
+		/// </summary>
+		public virtual Delegate CreateDelegate(Type delegateType) => throw new NotSupportedException();
+
+		/// <summary>
+		/// A delegate of the given type that calls this method on <paramref name="target"/>, or with it as the
+		/// first argument of a static method. As in .NET the method has to fit the delegate type without any
+		/// conversion: the same value types, and reference types that can be used as the ones the delegate
+		/// type names (a method that takes an object fits a delegate that passes a string, one that returns a
+		/// string fits a delegate that returns an object); ArgumentException when it does not.
+		///
+		/// Deviation from .NET, which is what a program without code generation at run time can do: the method
+		/// is one of a reflectable type (--reflect) or one the program makes a delegate of somewhere, and the
+		/// delegate type is one the program has (an instantiation of a generic delegate type like
+		/// Func&lt;string, int&gt; exists when the program uses it or was published with it as reflectable).
+		/// NotSupportedException for a generic method, for a method without code whose implementation cannot
+		/// be found, for a delegate that is closed over a null reference, and for a virtual method that is
+		/// to be called on the first argument of the delegate. A virtual method bound to an object is the
+		/// override of the type of that object when that type is reflectable, as in .NET; otherwise it is the
+		/// method itself.
+		/// </summary>
+		public virtual Delegate CreateDelegate(Type delegateType, object? target) => throw new NotSupportedException();
+
+		public T CreateDelegate<T>() where T : Delegate => (T)CreateDelegate(typeof(T));
+
+		public T CreateDelegate<T>(object? target) where T : Delegate => (T)CreateDelegate(typeof(T), target);
+
 		public static bool operator ==(MethodInfo? left, MethodInfo? right) => left is null ? right is null : ReferenceEquals(left, right) || left.Equals(right);
 		public static bool operator !=(MethodInfo? left, MethodInfo? right) => !(left == right);
 
@@ -502,6 +532,202 @@ namespace System.Reflection
 				if (!DeclaringType!.IsInstanceOfType(obj)) throw new TargetException("Object does not match target type.");
 			}
 			return Call(_index, obj, parameters);
+		}
+
+		/// <summary>
+		/// Calls the method the way a delegate with this target does (Delegate.DynamicInvoke): a delegate
+		/// without a target of an instance method takes the object as its first argument, and one with a
+		/// target of a static method passes the target as the first argument.
+		/// </summary>
+		internal object? InvokeBound(object? target, object?[]? arguments)
+		{
+			bool isStatic = IsStatic;
+			if (isStatic != (target == null))
+			{
+				int count = arguments != null ? arguments.Length : 0;
+				if (count == MethodNative.ParameterCount(_index) + (isStatic ? -1 : 1))
+				{
+					if (isStatic)
+					{
+						var all = new object?[count + 1];
+						all[0] = target;
+						for (int i = 0; i != count; ++i) all[i + 1] = arguments![i];
+						return Invoke(null, all);
+					}
+					var rest = new object?[count - 1];
+					for (int i = 0; i != rest.Length; ++i) rest[i] = arguments![i + 1];
+					return Invoke(arguments![0], rest);
+				}
+			}
+			return Invoke(target, arguments);
+		}
+
+		public override Delegate CreateDelegate(Type delegateType) => Bind(delegateType, null, false);
+
+		public override Delegate CreateDelegate(Type delegateType, object? target) => Bind(delegateType, target, true);
+
+		/// <summary>The delegate of the type that calls the method; a first argument was given or not, and it can be null.</summary>
+		private Delegate Bind(Type delegateType, object? target, bool withFirstArgument)
+		{
+			if (delegateType is null) throw new ArgumentNullException("delegateType");
+			int row = DelegateNative.Find(delegateType._handle);
+			if (row < 0)
+			{
+				if (!ReferenceEquals(delegateType.BaseType, typeof(MulticastDelegate))) throw new ArgumentException("Type must derive from Delegate.", "delegateType");
+				throw new NotSupportedException("No delegate of the type '" + delegateType.FullName + "' can be made: it is a generic type without its type arguments.");
+			}
+
+			uint flags = MethodNative.Flags(_index);
+			if ((flags & (MethodNative.FlagGenericDefinition | MethodNative.FlagGeneric)) != 0)
+			{
+				throw new NotSupportedException("A delegate of the generic method '" + Name + "' cannot be made at run time.");
+			}
+
+			int index = _index;
+			object? bound = null;
+			if ((flags & MethodNative.FlagStatic) != 0)
+			{
+				if (target == null)
+				{
+					if (!Fits(row, 0, index, 0))
+					{
+						if (withFirstArgument && MethodNative.ParameterCount(index) != 0 && Fits(row, 0, index, 1)) throw ClosedOverNull();
+						throw CannotBind();
+					}
+				}
+				else
+				{
+					// the target is the first argument of the method, which has to be an object
+					void* first = MethodNative.ParameterCount(index) != 0 ? MethodNative.ParameterType(index, 0) : null;
+					if (first == null || !Fits(row, 0, index, 1)) throw CannotBind();
+					Type firstType = RuntimeType.FromHandle(first);
+					if (firstType.IsValueType || !firstType.IsInstanceOfType(target)) throw CannotBind();
+					bound = target;
+				}
+			}
+			else
+			{
+				Type declaringType = DeclaringType!;
+				if (target != null)
+				{
+					if (!declaringType.IsInstanceOfType(target) || !Fits(row, 0, index, 0)) throw CannotBind();
+					index = ImplementationFor(target);
+					bound = target;
+				}
+				else if (!declaringType.IsValueType && DelegateNative.ParameterCount(row) == MethodNative.ParameterCount(index) + 1
+					&& ConvertsTo(DelegateNative.ParameterType(row, 0), declaringType._handle) && Fits(row, 1, index, 0))
+				{
+					// the delegate takes the object the method is called on: which override that is can only be said when it is called
+					var attributes = (MethodAttributes)(int)(flags >> 16);
+					if ((attributes & MethodAttributes.Virtual) != 0 && (attributes & MethodAttributes.Final) == 0 && !declaringType.IsSealed)
+					{
+						throw new NotSupportedException("A delegate that takes the object the virtual method '" + Name + "' is called on cannot be made at run time.");
+					}
+				}
+				else
+				{
+					if (withFirstArgument && Fits(row, 0, index, 0)) throw ClosedOverNull();
+					throw CannotBind();
+				}
+			}
+
+			delegate*<void> function = MethodNative.Function(index);
+			if (function == null)
+			{
+				throw new NotSupportedException("A delegate of the method '" + Name + "' of '" + DeclaringType!.FullName + "' cannot be made at run time: "
+					+ "the method has no code of its own, and the type of the object is not reflectable (--reflect), so that its implementation is not known.");
+			}
+
+			var result = (Delegate)DelegateNative.New(row);
+			result._target = bound;
+			result._functionPointer = function;
+			return result;
+		}
+
+		private static Exception CannotBind()
+		{
+			return new ArgumentException("Cannot bind to the target method because its signature is not compatible with that of the delegate type.");
+		}
+
+		private static Exception ClosedOverNull()
+		{
+			return new NotSupportedException("A delegate that is closed over a null reference cannot be made at run time.");
+		}
+
+		/// <summary>
+		/// Whether the method can be called the way the delegate type is, the first parameters of the two left
+		/// out as told: nothing is converted when a delegate calls its method.
+		/// </summary>
+		private static bool Fits(int row, int delegateFirst, int index, int methodFirst)
+		{
+			int count = DelegateNative.ParameterCount(row) - delegateFirst;
+			if (count != MethodNative.ParameterCount(index) - methodFirst) return false;
+			if (!ConvertsTo(MethodNative.ReturnType(index), DelegateNative.ReturnType(row))) return false;
+			for (int i = 0; i != count; ++i)
+			{
+				if (!ConvertsTo(DelegateNative.ParameterType(row, delegateFirst + i), MethodNative.ParameterType(index, methodFirst + i))) return false;
+			}
+			return true;
+		}
+
+		/// <summary>Whether a value of the one type is a value of the other as it is: the same type, or a reference that can be used as the other.</summary>
+		private static bool ConvertsTo(void* from, void* to)
+		{
+			if (from == null || to == null) return false;
+			if (from == to) return true;
+			Type source = RuntimeType.FromHandle(from);
+			Type target = RuntimeType.FromHandle(to);
+			if (source.IsValueType || target.IsValueType || ReferenceEquals(source, typeof(void)) || ReferenceEquals(target, typeof(void))) return false;
+			return target.IsAssignableFrom(source);
+		}
+
+		/// <summary>
+		/// The method a call of this virtual method on the object runs: the override of the most derived
+		/// reflectable class, or the method of the class that implements this method of an interface.
+		/// </summary>
+		private int ImplementationFor(object target)
+		{
+			var attributes = (MethodAttributes)(int)(MethodNative.Flags(_index) >> 16);
+			if ((attributes & MethodAttributes.Virtual) == 0) return _index;
+
+			Type declaringType = DeclaringType!;
+			bool ofInterface = declaringType.IsInterface;
+			string name = Name;
+			string? explicitName = ofInterface ? declaringType.FullName!.Replace('+', '.') + "." + name : null;
+
+			// from the class that declares the method to the class of the object: a later override replaces an earlier one
+			var classes = new List<Type>();
+			for (Type? type = target.GetType(); type is not null && !ReferenceEquals(type, declaringType); type = type.BaseType) classes.Add(type);
+
+			int found = _index;
+			for (int i = classes.Count - 1; i >= 0; --i)
+			{
+				int memberRow = classes[i].MemberRow;
+				if (memberRow < 0) continue;
+				int first = MemberNative.FirstMethod(memberRow);
+				int end = first + MemberNative.MethodCount(memberRow);
+				for (int index = first; index < end; ++index)
+				{
+					uint flags = MethodNative.Flags(index);
+					if ((flags & (MethodNative.FlagStatic | MethodNative.FlagConstructor | MethodNative.FlagGenericDefinition | MethodNative.FlagGeneric)) != 0) continue;
+					if (MethodNative.ReturnType(index) != MethodNative.ReturnType(_index) || !HaveSameParameters(_index, index)) continue;
+
+					var candidate = (MethodAttributes)(int)(flags >> 16);
+					string candidateName = NameOf(index);
+					if (ofInterface)
+					{
+						// the public method with the name, or the one that is written for the interface alone
+						if (candidateName == explicitName || (candidateName == name && (flags & MethodNative.FlagPublic) != 0)) found = index;
+					}
+					else if (candidateName == name && (candidate & MethodAttributes.Virtual) != 0)
+					{
+						// a method that hides this one starts a new one: the overrides of the classes below are overrides of that
+						if ((candidate & MethodAttributes.NewSlot) != 0) return found;
+						found = index;
+					}
+				}
+			}
+			return found;
 		}
 
 		/// <summary>Calls the generated function of an entry of the table with the arguments as the method takes them.</summary>

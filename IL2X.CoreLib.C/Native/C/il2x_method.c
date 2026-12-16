@@ -60,6 +60,11 @@ il2x_fnptr il2x_method_invoker(il2x_i32 index)
 	return il2x_methods[index].invoker;
 }
 
+il2x_fnptr il2x_method_function(il2x_i32 index)
+{
+	return il2x_methods[index].function;
+}
+
 il2x_fnptr il2x_method_details(il2x_i32 index)
 {
 	return il2x_methods[index].details;

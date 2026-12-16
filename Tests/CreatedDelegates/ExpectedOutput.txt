@@ -1,0 +1,126 @@
+-- static methods
+Func: 7
+target: null
+method: Add, same: True
+Binary: 11
+generic form: 5
+null first argument: 3
+Delegate.CreateDelegate: 7
+equal to one of the same method: True
+equal to a compiled one: True
+equal to one of another method: False
+equal to one of another type: False
+combined: 15, 2 methods
+Show: <12>
+log: 1.5 m
+-- instance methods
+Scale: 3
+target is the circle: True
+method: Scale
+DynamicInvoke: 5
+of the base class: circle?
+Delegate.CreateDelegate: square.
+open: 20, target: null
+open, DynamicInvoke: 2
+open, of the base class: square#
+open, with a derived class: circle+
+the method that hides: round
+-- virtual methods
+override: a circle!
+no override: a square
+abstract, circle: 12
+abstract, square: 9
+hidden by a new method: shape
+interface, circle: the circle!
+interface, square: the a square of 3
+interface, area: 9
+DynamicInvoke: one circle!
+method of: Circle
+-- value types
+Sum: 7
+after Move: 27 (13, 14) (13, 14)
+target is the box: True
+DynamicInvoke: 27
+method: Move
+-- a static method with its first argument
+Repeat: ababab
+target: ab
+DynamicInvoke: abab
+NameOf: named circle!
+Show: <text>
+-- types that fit without being the same
+takes an object, given a string: <s>
+returns a string as an object: <o>
+takes an interface, given a class: named a square of 2
+both: named circle!
+-- the methods of delegates the program makes
+static: 42, equal: True
+as an object: 8
+closure: 201, equal: True
+value type: 7 9 9
+-- what does not fit
+no type: ArgumentNullException
+not a delegate type: ArgumentException
+System.Delegate: ArgumentException
+System.MulticastDelegate: ArgumentException
+fewer parameters: ArgumentException
+more parameters: ArgumentException
+another parameter type: ArgumentException
+another return type: ArgumentException
+no return value: ArgumentException
+an int as an object: ArgumentException
+an object for an int: ArgumentException
+a long for an int: ArgumentException
+an object as a string: ArgumentException
+a static method with an object it does not take: ArgumentException
+a static method with a value for its first argument: ArgumentException
+a static method with the wrong first argument: ArgumentException
+an instance method without an object: ArgumentException
+an instance method with an object of another class: ArgumentException
+an instance method with a string: ArgumentException
+an instance method with too many parameters: ArgumentException
+open, with a base class: ArgumentException
+open, with an object: ArgumentException
+Delegate.CreateDelegate, no type: ArgumentNullException
+Delegate.CreateDelegate, no method: ArgumentNullException
+Delegate.CreateDelegate, does not fit: ArgumentException
+Delegate.CreateDelegate, does not fit, no exception: null
+Delegate.CreateDelegate, fits, no exception: 4
+Delegate.CreateDelegate, wrong object, no exception: null
+Delegate.CreateDelegate, not a delegate type, no exception: ArgumentException
+-- delegate types by their types
+System.Func`3[System.Int32,System.Int32,System.Int32], the Func: True
+System.Action`2[System.Double,System.String]
+System.Action System.Func`1[System.String]
+System.Func`2[System.Double,System.String] System.Action`2[System.Int32,System.Int32]
+Action: True
+TryGetFuncType: True System.Func`2[System.Int32,System.Int32]
+TryGetFuncType, none: False True
+TryGetActionType: True System.Action`1[System.Int32]
+no types: ArgumentException
+no array: ArgumentNullException
+no type in the array: ArgumentNullException
+a Func that returns nothing: ArgumentException
+a Func of no types: ArgumentException
+Format as System.Func`2[System.Double,System.String]: value 2.5
+Add as System.Func`3[System.Int32,System.Int32,System.Int32]: 42
+log: 7.5 kg
+Log as System.Action`2[System.Double,System.String]: nothing
+Area as System.Func`1[System.Double]: 27
+Scale as System.Func`2[System.Double,System.Double]: 6
+Describe as System.Func`2[System.String,System.String]: it is square
+-- RuntimeReflectionExtensions
+type: Model.Described
+Title: described
+Title: changed
+no property: True
+properties: Size, Title
+methods: Add, Format, Log, NameOf, Repeat, Show, Subtract, Wide
+fields: X, Y
+field: System.Int32
+method: Repeat, other parameters: True
+event: Changed, events: 1
+GetMethodInfo: Add
+base definition: Add
+no type: ArgumentNullException
+no delegate: ArgumentNullException

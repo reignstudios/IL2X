@@ -69,6 +69,10 @@ public sealed class ProgramAnalyzer
 	private bool boxesArrayElements;
 	private bool boxesDescribedValues;
 
+	// the program makes delegates of methods and of delegate types it only knows at run time (MethodInfo.CreateDelegate):
+	// every described delegate type can be created, and a method of a reflectable value type can be called on a box
+	private bool bindsDelegates;
+
 	// the program makes instantiations of generic methods at run time: the reflectable types list their generic methods
 	private bool makesGenericMethods;
 	private bool keepsNamedGenericMethods;
@@ -323,6 +327,7 @@ public sealed class ProgramAnalyzer
 		if (listsInterfaces) RequireInterfaces(type);
 		if (describesGenerics) RequireGenericParts(type);
 		if (findsArrayTypes && type.IsArray) MarkConstructed(type);
+		if (bindsDelegates && type.IsDelegate) MarkBoundDelegateType(type);
 		if (boxesDescribedValues && type.IsValueType && !type.IsGenericDefinition) MarkConstructed(type);
 		if (hasDynamicCasts && type.IsDynamicImplementation) MarkDynamicImplementation(type);
 		if (findsComDetails) MarkComDetails(type);
@@ -671,6 +676,20 @@ public sealed class ProgramAnalyzer
 			for (int i = 0; i < describedDelegateTypes.Count; ++i) MarkDelegateFactory(describedDelegateTypes[i]);
 		}
 
+		// the program makes delegates of methods and of delegate types it only knows at run time
+		if (!bindsDelegates && method == types.DelegateTypeLookup)
+		{
+			bindsDelegates = true;
+			foreach (var described in runtimeTypes.ToList())
+			{
+				if (described.IsDelegate) MarkBoundDelegateType(described);
+			}
+			for (int i = 0; i < reflectedTypes.Count; ++i)
+			{
+				foreach (var member in reflectedTypes[i].MemberMethods) MarkBoundMember(member);
+			}
+		}
+
 		// the program asks delegates for their methods
 		if (!describesMethods && method == types.MethodTableLookup)
 		{
@@ -1017,9 +1036,46 @@ public sealed class ProgramAnalyzer
 			method.IsMember = true;
 			method.DescriptionInvoker = invoker;
 			method.DescriptionDetails = details;
+			if (bindsDelegates) MarkBoundMember(method);
 			members.Add(method);
 			MarkMethod(invoker);
 			if (details != null) MarkMethod(details);
+		}
+	}
+
+	/// <summary>
+	/// A method of a reflectable type in a program that makes delegates of such methods at run time. A delegate
+	/// holds the function of the method, so the method is part of the program even when the code that calls it
+	/// with objects as arguments has a copy of it; and a delegate of an instance method of a value type has
+	/// the box as its receiver, so such a method gets the entry that takes it.
+	/// </summary>
+	private void MarkBoundMember(ResolvedMethod method)
+	{
+		if (method.IsConstructor || !method.HasILBody) return;
+		MarkMethod(method);
+		if (method.DeclaringType.IsValueType && !method.IsStatic) method.NeedsUnboxingEntry = true;
+	}
+
+	/// <summary>
+	/// A delegate type with a runtime description in a program that makes delegates of types it only knows at
+	/// run time: objects of it can be made, and the types its Invoke method returns and takes are described,
+	/// which is what a method is compared with.
+	/// </summary>
+	private void MarkBoundDelegateType(ResolvedType type)
+	{
+		if (type.IsGenericDefinition || type.IsAbstract || type.Definition == null) return;
+		ResolvedMethod? invoke;
+		try
+		{
+			invoke = type.FindMethod("Invoke");
+			if (invoke == null) return;
+			MarkConstructed(type);
+			RequireRuntimeType(invoke.ReturnType);
+			foreach (var parameter in invoke.ParameterTypes) RequireRuntimeType(parameter);
+		}
+		catch (CompilationException)
+		{
+			// a delegate type with a signature that cannot be resolved: nothing can be bound to it
 		}
 	}
 

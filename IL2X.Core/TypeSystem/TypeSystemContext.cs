@@ -643,6 +643,30 @@ public sealed partial class TypeSystemContext
 		}
 	}
 
+	private ResolvedMethod? delegateTypeLookup;
+	private bool delegateTypeLookupSearched;
+
+	/// <summary>
+	/// IL2X.Runtime.DelegateNative.Find(void*): finds what the Invoke method of a delegate type returns and
+	/// takes (System.Reflection.MethodInfo.CreateDelegate). A program that calls it makes delegates of methods
+	/// and of delegate types it only knows at run time: it carries the table of its delegate types, every
+	/// delegate type it has a runtime description of counts as one it creates, and the instance methods of
+	/// its reflectable value types have the entry that takes the boxed value. Null when the core library has
+	/// no such method.
+	/// </summary>
+	public ResolvedMethod? DelegateTypeLookup
+	{
+		get
+		{
+			if (!delegateTypeLookupSearched)
+			{
+				delegateTypeLookupSearched = true;
+				if (CoreLibModule.GetType("IL2X.Runtime", "DelegateNative") != null) delegateTypeLookup = GetCoreType("IL2X.Runtime", "DelegateNative").FindMethod("Find");
+			}
+			return delegateTypeLookup;
+		}
+	}
+
 	private ResolvedMethod? genericMethodLookup;
 	private bool genericMethodLookupSearched;
 

@@ -369,6 +369,19 @@ internal sealed class CEmitState
 
 	private bool? findsArrayTypes;
 
+	/// <summary>
+	/// The program makes delegates of methods and of delegate types it only knows at run time
+	/// (MethodInfo.CreateDelegate), so it has the table of its delegate types.
+	/// </summary>
+	public bool BindsDelegates => bindsDelegates ??= Types.DelegateTypeLookup is { } lookup && Program.Methods.Contains(lookup);
+
+	private bool? bindsDelegates;
+
+	/// <summary>Like <see cref="ReadsMethodTable"/>, for the table of the delegate types (il2x_delegate.h).</summary>
+	public bool ReadsDelegateTable => readsDelegateTable ??= CallsNativeOf(Types.DelegateTypeLookup);
+
+	private bool? readsDelegateTable;
+
 	/// <summary>Whether the program finds types by a name of the running program (Type.GetType, Assembly.GetType) and needs the table of its types for it.</summary>
 	public bool FindsTypesByName => findsTypesByName ??= Types.TypeNameTableLookup is { } lookup && Program.Methods.Contains(lookup);
 

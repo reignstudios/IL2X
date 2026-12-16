@@ -62,6 +62,13 @@ const il2x_type* il2x_method_parameter_type(il2x_i32 index, il2x_i32 parameter);
 const char* il2x_method_parameter_name(il2x_i32 index, il2x_i32 parameter);    /* 0 when names are stripped */
 il2x_u32 il2x_method_parameter_flags(il2x_i32 index, il2x_i32 parameter);
 il2x_fnptr il2x_method_invoker(il2x_i32 index);
+
+/*
+ * What a delegate of the method holds, or 0 for a method no delegate can be made of. In a program that makes
+ * delegates of methods it only knows at run time (see il2x_delegate.h) the instance methods of its
+ * reflectable value types have the entry that takes the boxed value, and this is that entry.
+ */
+il2x_fnptr il2x_method_function(il2x_i32 index);
 il2x_fnptr il2x_method_details(il2x_i32 index);                                /* 0 when there are none */
 
 #endif

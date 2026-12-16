@@ -68,6 +68,15 @@ namespace IL2X.Runtime
 		internal static extern delegate*<object?, object?[], object?> Invoker(int index);
 
 		/// <summary>
+		/// The function a delegate of the method holds, or null for a method no delegate can be made of. In a
+		/// program that makes delegates of methods it only knows at run time (see <see cref="DelegateNative"/>)
+		/// the instance methods of its reflectable value types have the entry that takes the boxed value, and
+		/// this is that entry.
+		/// </summary>
+		[NativeExtern(NativeTarget.C, "il2x_method_function", Header = "il2x_method.h")]
+		internal static extern delegate*<void> Function(int index);
+
+		/// <summary>
 		/// The generated function that creates the attributes of the method, the attributes of each parameter
 		/// and the default values of the parameters; null when there are none.
 		/// </summary>

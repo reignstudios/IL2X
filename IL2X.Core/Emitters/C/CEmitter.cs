@@ -17,6 +17,7 @@ public sealed partial class CEmitter : IEmitter
 	private const string GenericsUnitName = "il2x_generics";
 	private const string ArrayTypesUnitName = "il2x_arraytypes";
 	private const string TypeNamesUnitName = "il2x_typenames";
+	private const string DelegateTypesUnitName = "il2x_delegatetypes";
 	private const string ComDetailsUnitName = "il2x_comdetails";
 	private const string VoidUnitName = "il2x_void";
 	private const string ResourceUnitPrefix = "il2x_resource_";
@@ -288,6 +289,7 @@ public sealed partial class CEmitter : IEmitter
 		GenerateGenerics();
 		if (state.FindsArrayTypes) GenerateArrayTypes();
 		if (state.FindsTypesByName) GenerateTypeNames();
+		if (state.BindsDelegates || state.ReadsDelegateTable) GenerateDelegateTypes();
 		if (state.UsesAssemblies) GenerateAssemblies();
 		if (state.DescribesMethods || state.ReflectsMethods || state.ReadsMethodTable || state.ReadsGenericMethodTable) GenerateMethods();
 		if (state.ReflectsMembers || state.ReadsMemberTable || state.ReflectsEvents) GenerateMembers();
@@ -827,6 +829,57 @@ public sealed partial class CEmitter : IEmitter
 		var code = new StringBuilder();
 		code.Append("const il2x_type* const il2x_array_type_table[] =\n{\n").Append(rows).Append("\n};\n\n");
 		code.Append("const il2x_u32 il2x_array_type_count = ").Append(count.ToString(System.Globalization.CultureInfo.InvariantCulture)).Append(";\n");
+		unit.Code = code.ToString();
+		units.Add(unit);
+	}
+
+	/// <summary>
+	/// The table of il2x_delegate.h, in a program that makes delegates of delegate types it only knows at run
+	/// time: a row for each delegate type that has a runtime description, with the types its Invoke method
+	/// returns and takes. A type without a description (by reference, pointers) is 0, and nothing matches it.
+	/// </summary>
+	private void GenerateDelegateTypes()
+	{
+		var invariant = System.Globalization.CultureInfo.InvariantCulture;
+		var names = state.Names;
+		var unit = new CUnit(DelegateTypesUnitName);
+		unit.NativeHeaders.Add(CRuntimeFiles.DelegateHeader);
+		names.Uses = unit.CodeDependencies;
+
+		var tables = new StringBuilder();
+		var rows = new StringBuilder();
+		int count = 0;
+		if (state.BindsDelegates)
+		{
+			foreach (var type in state.Program.UsedTypes)
+			{
+				if (!type.IsDelegate || !type.RequiresRuntimeType || !type.IsConstructed || type.IsGenericDefinition) continue;
+				if (type.FindMethod("Invoke") is not { } invoke) continue;
+
+				string Cell(ResolvedType described) => described.RequiresRuntimeType ? "&" + names.TypeInfo(described) : "0";
+
+				string parameters = "0";
+				if (invoke.ParameterTypes.Count != 0)
+				{
+					parameters = "il2x_delegate_type_" + count.ToString(invariant) + "_parameters";
+					tables.Append("static const il2x_type* const ").Append(parameters).Append("[] = { ")
+						.Append(string.Join(", ", invoke.ParameterTypes.Select(Cell))).Append(" };\n");
+				}
+				if (count != 0) rows.Append(",\n");
+				rows.Append("\t{ &").Append(names.TypeInfo(type)).Append(", ").Append(Cell(invoke.ReturnType)).Append(", ")
+					.Append(invoke.ParameterTypes.Count.ToString(invariant)).Append(", ").Append(parameters).Append(" }");
+				++count;
+			}
+		}
+		names.Uses = null;
+
+		// C has no arrays without elements
+		if (count == 0) rows.Append("\t{ 0, 0, 0, 0 }");
+
+		var code = new StringBuilder();
+		if (tables.Length != 0) code.Append(tables).Append('\n');
+		code.Append("const il2x_delegate_type il2x_delegate_types[] =\n{\n").Append(rows).Append("\n};\n\n");
+		code.Append("const il2x_u32 il2x_delegate_type_count = ").Append(count.ToString(invariant)).Append(";\n");
 		unit.Code = code.ToString();
 		units.Add(unit);
 	}

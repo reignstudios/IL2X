@@ -7,7 +7,9 @@ namespace System
 	/// the constructor stores <see cref="_target"/> and <see cref="_functionPointer"/>, Invoke calls the function
 	/// with the target as the first argument when there is one, or every delegate of <see cref="_invocationList"/>
 	/// in order (the names of the three fields are relied on by the compiler).
-	/// Deviation from .NET: CreateDelegate needs reflection and is not supported; <see cref="Method"/> and
+	/// Deviation from .NET: <see cref="CreateDelegate(Type, object, System.Reflection.MethodInfo)"/> makes
+	/// delegates of the methods System.Reflection.MethodInfo.CreateDelegate can bind (see there); the forms
+	/// that find the method by its name are not supported. <see cref="Method"/> and
 	/// <see cref="DynamicInvoke"/> work for the methods that are described (see System.Reflection.MethodBase).
 	/// </summary>
 	public abstract unsafe class Delegate
@@ -43,11 +45,49 @@ namespace System
 		/// </summary>
 		public object? DynamicInvoke(params object?[]? args)
 		{
-			if (_invocationList == null) return System.Reflection.RuntimeMethodInfo.OfFunction(_functionPointer).Invoke(_target, args);
+			if (_invocationList == null) return System.Reflection.RuntimeMethodInfo.OfFunction(_functionPointer).InvokeBound(_target, args);
 
 			object? result = null;
 			for (int i = 0; i != _invocationList.Length; ++i) result = _invocationList[i].DynamicInvoke(args);
 			return result;
+		}
+
+		/// <summary>A delegate of the type that calls the method; see System.Reflection.MethodInfo.CreateDelegate(Type).</summary>
+		public static Delegate CreateDelegate(Type type, System.Reflection.MethodInfo method)
+		{
+			if (type is null) throw new ArgumentNullException("type");
+			if (method is null) throw new ArgumentNullException("method");
+			return method.CreateDelegate(type);
+		}
+
+		/// <summary>A delegate of the type that calls the method on the object; see System.Reflection.MethodInfo.CreateDelegate(Type, object).</summary>
+		public static Delegate CreateDelegate(Type type, object? firstArgument, System.Reflection.MethodInfo method)
+		{
+			if (type is null) throw new ArgumentNullException("type");
+			if (method is null) throw new ArgumentNullException("method");
+			return method.CreateDelegate(type, firstArgument);
+		}
+
+		/// <summary>Like <see cref="CreateDelegate(Type, System.Reflection.MethodInfo)"/>; null instead of an ArgumentException when the method does not fit and that is asked for.</summary>
+		public static Delegate? CreateDelegate(Type type, System.Reflection.MethodInfo method, bool throwOnBindFailure)
+		{
+			return CreateDelegate(type, null, method, throwOnBindFailure);
+		}
+
+		public static Delegate? CreateDelegate(Type type, object? firstArgument, System.Reflection.MethodInfo method, bool throwOnBindFailure)
+		{
+			if (type is null) throw new ArgumentNullException("type");
+			if (method is null) throw new ArgumentNullException("method");
+			if (throwOnBindFailure) return method.CreateDelegate(type, firstArgument);
+			if (!ReferenceEquals(type.BaseType, typeof(MulticastDelegate))) throw new ArgumentException("Type must derive from Delegate.", "type");
+			try
+			{
+				return method.CreateDelegate(type, firstArgument);
+			}
+			catch (ArgumentException)
+			{
+				return null;
+			}
 		}
 
 		public virtual Delegate[] GetInvocationList()
