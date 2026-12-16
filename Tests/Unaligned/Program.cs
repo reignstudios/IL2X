@@ -1,12 +1,15 @@
 using System;
+using System.Numerics;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+using System.Runtime.Intrinsics;
 using System.Text;
 
 // Values at addresses that are not a multiple of their size: Unsafe.ReadUnaligned and WriteUnaligned, the
 // methods that are built on them (Marshal.ReadInt32, MemoryMarshal.Read, ...) and the structures of
 // Marshal.StructureToPtr and PtrToStructure, both those that are copied as they are and those that are
-// converted field by field. ExpectedOutput.txt is what .NET prints.
+// converted field by field, and the vector types, whose Load, Store, Create and CopyTo take any address.
+// ExpectedOutput.txt is what .NET prints.
 internal static unsafe class Program
 {
 	private struct Vector3
@@ -89,6 +92,7 @@ internal static unsafe class Program
 		Spans();
 		Structures();
 		ConvertedStructures();
+		Vectors();
 
 		Marshal.FreeHGlobal((IntPtr)s_memory);
 		return 0;
@@ -365,5 +369,42 @@ internal static unsafe class Program
 		object asObject = Marshal.PtrToStructure(headerAt, typeof(Header))!;
 		Console.WriteLine(copy.Size + " " + copy.Valid + " " + copy.Scale + " " + ReferenceEquals(copy, header) + " " + ((Header)asObject).Scale + " " + Hex(s_memory + 100, 9));
 		Marshal.DestroyStructure<Header>(headerAt);
+	}
+
+	// ---- vectors: Load, LoadUnsafe, Store, StoreUnsafe, Create and CopyTo at addresses that are not a multiple of 8 ----
+	private static void Vectors()
+	{
+		Console.WriteLine("== vectors");
+		var bytes = new byte[80];
+		for (int i = 0; i != bytes.Length; ++i) bytes[i] = (byte)(i + 1);
+		var shorts = new short[44];
+		for (int i = 0; i != shorts.Length; ++i) shorts[i] = (short)(100 + i);
+
+		Console.WriteLine(Vector128.Create(bytes, 1) + " " + Vector128.Create(shorts, 3));
+		Console.WriteLine(Vector128.LoadUnsafe(ref bytes[3]) + " " + Vector128.LoadUnsafe(ref shorts[0], 1));
+		Console.WriteLine(Vector128.Create((ReadOnlySpan<byte>)bytes.AsSpan(5, 20)) + " " + Vector256.LoadUnsafe(ref shorts[1]));
+		Console.WriteLine(Vector256.Create(bytes, 5));
+		Console.WriteLine(Vector512.Create(bytes, 7));
+		// Vector<T> has the width of the build, so only what does not depend on it is printed
+		Console.WriteLine(new Vector<short>(shorts, 3)[1] + " " + new Vector<byte>(bytes.AsSpan(5))[0] + " " + Vector.LoadUnsafe(ref shorts[0], 5)[2]);
+		fixed (byte* pinned = bytes)
+		{
+			Console.WriteLine(Vector128.Load(pinned + 7) + " " + Vector256.Load(pinned + 2).GetUpper() + " " + Vector512.Load(pinned + 13).GetUpper().GetUpper()
+				+ " " + Vector.Load(pinned + 3)[1]);
+			Vector128.Create((byte)200).Store(pinned + 9);
+			Vector256.Create((byte)150).Store(pinned + 27);
+		}
+		Console.WriteLine(string.Join(" ", bytes));
+
+		Vector128.Create((short)-1).StoreUnsafe(ref shorts[1]);
+		Vector512.Create((short)-3).StoreUnsafe(ref shorts[0], 11);
+		Vector128.Create((short)7).CopyTo(shorts, 13);
+		Vector256.Create((short)9).CopyTo(shorts.AsSpan(23));
+		Console.WriteLine(string.Join(" ", shorts));
+
+		var wide = new short[Vector<short>.Count + 3];
+		new Vector<short>(-2).CopyTo(wide, 1);
+		Vector.StoreUnsafe(new Vector<short>(-4), ref wide[0], 2);
+		Console.WriteLine(wide[0] + " " + wide[1] + " " + wide[2] + " " + wide[wide.Length - 2] + " " + wide[wide.Length - 1]);
 	}
 }

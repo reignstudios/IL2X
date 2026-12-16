@@ -117,10 +117,13 @@ namespace System.Numerics
 		public static T ToScalar<T>(this Vector<T> vector) => *(T*)&vector;
 
 		// ---- memory ----
+		// Load, LoadUnsafe, Store and StoreUnsafe work for any address, so they copy the bytes: a read or write
+		// through a pointer to the vector would let the C compiler rely on an aligned address, and on asm.js such
+		// a read gives the bytes at the address rounded down.
 
 		/// <summary>Reads a vector from memory, which does not have to be aligned.</summary>
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
-		public static Vector<T> Load<T>(T* source) => *(Vector<T>*)source;
+		public static Vector<T> Load<T>(T* source) => Unsafe.ReadUnaligned<Vector<T>>(source);
 
 		/// <summary>Deviation from .NET: the alignment of the address is not checked; the vector is read like <see cref="Load{T}(T*)"/> reads it.</summary>
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -133,19 +136,19 @@ namespace System.Numerics
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		public static Vector<T> LoadUnsafe<T>(ref readonly T source)
 		{
-			fixed (T* pointer = &source) return *(Vector<T>*)pointer;
+			fixed (T* pointer = &source) return Unsafe.ReadUnaligned<Vector<T>>(pointer);
 		}
 
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		public static Vector<T> LoadUnsafe<T>(ref readonly T source, nuint elementOffset)
 		{
-			fixed (T* pointer = &source) return *(Vector<T>*)(pointer + elementOffset);
+			fixed (T* pointer = &source) return Unsafe.ReadUnaligned<Vector<T>>(pointer + elementOffset);
 		}
 
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		public static void Store<T>(this Vector<T> source, T* destination)
 		{
-			*(Vector<T>*)destination = source;
+			Unsafe.WriteUnaligned(destination, source);
 		}
 
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -164,13 +167,13 @@ namespace System.Numerics
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		public static void StoreUnsafe<T>(this Vector<T> source, ref T destination)
 		{
-			fixed (T* pointer = &destination) *(Vector<T>*)pointer = source;
+			fixed (T* pointer = &destination) Unsafe.WriteUnaligned(pointer, source);
 		}
 
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		public static void StoreUnsafe<T>(this Vector<T> source, ref T destination, nuint elementOffset)
 		{
-			fixed (T* pointer = &destination) *(Vector<T>*)(pointer + elementOffset) = source;
+			fixed (T* pointer = &destination) Unsafe.WriteUnaligned(pointer + elementOffset, source);
 		}
 
 		// ---- arithmetic ----
