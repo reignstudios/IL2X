@@ -53,12 +53,14 @@ namespace System.Runtime.InteropServices.Marshalling
 		void** ManagedVirtualMethodTable { get; }
 
 		/// <summary>
-		/// What the SDK wrote for an interface. .NET reads the attribute of the interface by reflection; a
-		/// compiled program does not carry the attributes of its types.
+		/// What the SDK wrote for an interface: the [IUnknownDerived] attribute it put on the interface, which
+		/// .NET reads by reflection. A compiled program does not carry the attributes of its types; the
+		/// compiler keeps the code that creates this one, for the types the program can ask for at run time.
 		/// </summary>
 		internal static IIUnknownDerivedDetails? GetFromAttribute(RuntimeTypeHandle handle)
 		{
-			return null;
+			delegate*<object> create = IL2X.Runtime.ComDetailsNative.Find((void*)handle.Value, IL2X.Runtime.ComDetailsNative.OfInterface);
+			return create != null ? (IIUnknownDerivedDetails)create() : null;
 		}
 	}
 
@@ -90,7 +92,8 @@ namespace System.Runtime.InteropServices.Marshalling
 		/// <summary>What the SDK wrote for a class; see <see cref="IIUnknownDerivedDetails.GetFromAttribute"/>.</summary>
 		internal static IComExposedDetails? GetFromAttribute(RuntimeTypeHandle handle)
 		{
-			return null;
+			delegate*<object> create = IL2X.Runtime.ComDetailsNative.Find((void*)handle.Value, IL2X.Runtime.ComDetailsNative.OfClass);
+			return create != null ? (IComExposedDetails)create() : null;
 		}
 	}
 

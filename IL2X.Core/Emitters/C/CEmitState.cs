@@ -392,6 +392,11 @@ internal sealed class CEmitState
 
 	private bool? reflectsAttributes;
 
+	/// <summary>The program asks for what the .NET SDK wrote for COM interfaces and classes, so it has the table of il2x_com_details.h.</summary>
+	public bool FindsComDetails => findsComDetails ??= Types.ComDetailsLookup is { } lookup && Program.Methods.Contains(lookup);
+
+	private bool? findsComDetails;
+
 	// ---- assemblies ----
 
 	/// <summary>The program uses System.Reflection.Assembly, so it carries the table of its assemblies and types say which one defined them.</summary>

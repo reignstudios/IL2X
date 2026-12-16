@@ -1,0 +1,41 @@
+-- what the default strategy finds
+ICounter: 5d2a4c10-91b7-4e0d-a356-0b1e6f2c7001, CounterImplementation, the table: True
+INamed: 5d2a4c10-91b7-4e0d-a356-0b1e6f2c7002, NamedImplementation, the table: True
+ISink: 5d2a4c10-91b7-4e0d-a356-0b1e6f2c7003, SinkImplementation, IUnknownDerivedAttribute`2
+without the attribute: IPlain True, IDisposable True, a class True, int True
+Counter: 2 interfaces, 5d2a4c10-91b7-4e0d-a356-0b1e6f2c7001, 5d2a4c10-91b7-4e0d-a356-0b1e6f2c7002, ComExposedClassAttribute`1
+Sink: 1 interface, 5d2a4c10-91b7-4e0d-a356-0b1e6f2c7003
+without the attribute: Unlisted True, a derived class True, an interface True, string True
+-- native code uses a managed object
+five times Next, then Add 10: 0x00000000, 25, the object: 25
+name: 7 letters, managed
+QueryInterface ICounter: 0x00000000, INamed: 0x00000000, ISink: 0x80004002
+Add of a negative number: 0x80131502, the number of ArgumentOutOfRangeException
+without the attribute: ICounter 0x80004002, of the derived class 0x80004002
+references: 0, 0, 0
+-- managed code uses an object of native code
+System.Runtime.InteropServices.Marshalling.ComObject, is ICounter: True, is INamed: True, is ISink: False, is IPlain: False
+Next: 101, Add 5: 106, name: native
+Add of a negative number: ArgumentException 0x80070057
+cast to ISink: InvalidCastException 0x80004002
+cast to IPlain: InvalidCastException 0x80004002
+-- the marshallers
+null: True, True, True, True
+two interfaces: True, the one of INamed: True
+driven through it: 0x00000000, 25
+name: marshalled
+back: True, True
+unique: ComObject, Next: 26, the object: 26
+not a sink for native code: InvalidCastException 0x80004002
+IPlain: ICounter 0x00000000
+ComObject, Next: 301, the same again: True
+out: True, references 3
+as INamed: True, length 6
+unique: True, Next: 302
+-- a COM interface as a parameter
+taken: 0x00000000, 88, as ComObject, 1 time
+refused: 0x80131509, the number of InvalidOperationException, 0
+through the table: ComObject, 8, as Counter, itself: True, the object: 6
+a counter of native code: 2008, as ComObject, itself: True
+references: 0
+-- the end

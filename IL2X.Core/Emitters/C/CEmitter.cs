@@ -17,6 +17,7 @@ public sealed partial class CEmitter : IEmitter
 	private const string GenericsUnitName = "il2x_generics";
 	private const string ArrayTypesUnitName = "il2x_arraytypes";
 	private const string TypeNamesUnitName = "il2x_typenames";
+	private const string ComDetailsUnitName = "il2x_comdetails";
 	private const string VoidUnitName = "il2x_void";
 	private const string ResourceUnitPrefix = "il2x_resource_";
 	private const string DataDirectoryName = "data";
@@ -83,6 +84,8 @@ public sealed partial class CEmitter : IEmitter
 					fieldSetter.NeedsManagedEntryStub = true;
 				if (type.AttributeFactory is { } attributeFactory && state.UsesResumableAbi(attributeFactory))
 					attributeFactory.NeedsManagedEntryStub = true;
+				if (type.ComDetailsFactory is { } comDetailsFactory && state.UsesResumableAbi(comDetailsFactory))
+					comDetailsFactory.NeedsManagedEntryStub = true;
 				foreach (var member in type.MemberMethods)
 				{
 					if (member.DescriptionInvoker is { } invoker && state.UsesResumableAbi(invoker))
@@ -286,6 +289,7 @@ public sealed partial class CEmitter : IEmitter
 		if (state.UsesAssemblies) GenerateAssemblies();
 		if (state.DescribesMethods || state.ReflectsMethods || state.ReadsMethodTable || state.ReadsGenericMethodTable) GenerateMethods();
 		if (state.ReflectsMembers || state.ReadsMemberTable || state.ReflectsEvents) GenerateMembers();
+		if (state.FindsComDetails) GenerateComDetails();
 		units.Add(GenerateMain());
 		if (state.ResumableEmit) units.Add(GenerateResumableMeta());
 
@@ -853,6 +857,42 @@ public sealed partial class CEmitter : IEmitter
 		var code = new StringBuilder();
 		code.Append("const il2x_type* const il2x_named_type_table[] =\n{\n").Append(rows).Append("\n};\n\n");
 		code.Append("const il2x_u32 il2x_named_type_count = ").Append(count.ToString(System.Globalization.CultureInfo.InvariantCulture)).Append(";\n");
+		unit.Code = code.ToString();
+		units.Add(unit);
+	}
+
+	/// <summary>
+	/// The table of il2x_com_details.h, in a program that asks for what the .NET SDK wrote for a COM interface
+	/// or COM class it only knows at run time: a row for each type that has a runtime description and the
+	/// attribute that names it, with the generated function that creates the attribute.
+	/// </summary>
+	private void GenerateComDetails()
+	{
+		var names = state.Names;
+		var unit = new CUnit(ComDetailsUnitName);
+		unit.NativeHeaders.Add(CRuntimeFiles.ComDetailsHeader);
+		names.Uses = unit.CodeDependencies;
+
+		var rows = new StringBuilder();
+		int count = 0;
+		foreach (var type in state.Program.UsedTypes)
+		{
+			if (!type.RequiresRuntimeType || type.ComDetailsFactory == null) continue;
+			string factory = GeneratedFunction(type.ComDetailsFactory);
+			if (factory == "0") continue;
+			if (count != 0) rows.Append(",\n");
+			rows.Append("\t{ &").Append(names.TypeInfo(type)).Append(", ")
+				.Append(type.ComDetailsKind.ToString(System.Globalization.CultureInfo.InvariantCulture)).Append(", ").Append(factory).Append(" }");
+			++count;
+		}
+		names.Uses = null;
+
+		// C has no arrays without elements
+		if (count == 0) rows.Append("\t{ 0, 0, 0 }");
+
+		var code = new StringBuilder();
+		code.Append("const il2x_com_details il2x_com_details_table[] =\n{\n").Append(rows).Append("\n};\n\n");
+		code.Append("const il2x_u32 il2x_com_details_count = ").Append(count.ToString(System.Globalization.CultureInfo.InvariantCulture)).Append(";\n");
 		unit.Code = code.ToString();
 		units.Add(unit);
 	}

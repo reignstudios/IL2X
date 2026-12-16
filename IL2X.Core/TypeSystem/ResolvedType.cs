@@ -467,6 +467,16 @@ public sealed class ResolvedType
 	public ResolvedMethod? AttributeFactory { get; internal set; }
 
 	/// <summary>
+	/// Of a COM interface or COM class the .NET SDK wrote code for, in a program that asks for it: the generated
+	/// method 'static object Create()' that creates the attribute the SDK put on the type (see
+	/// MethodDescriptionGenerator.GetComDetails); null for every other type.
+	/// </summary>
+	public ResolvedMethod? ComDetailsFactory { get; internal set; }
+
+	/// <summary>With <see cref="ComDetailsFactory"/>: which of the two attributes it creates (the kinds of il2x_com_details.h).</summary>
+	public int ComDetailsKind { get; internal set; }
+
+	/// <summary>
 	/// For an interface with variant type parameters: the program casts to it, calls through it or names it
 	/// with typeof, so types that can be used through it by variance are found (see <see cref="FindVariantOf"/>).
 	/// </summary>

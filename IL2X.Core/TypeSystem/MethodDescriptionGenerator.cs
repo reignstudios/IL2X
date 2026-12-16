@@ -66,6 +66,7 @@ internal sealed class MethodDescriptionGenerator
 	private readonly Dictionary<ResolvedMethod, MethodDefinition> invokers = [];
 	private readonly Dictionary<ResolvedMethod, MethodDefinition> memberInvokers = [];
 	private readonly Dictionary<ResolvedType, MethodDefinition?> memberAttributes = [];
+	private readonly Dictionary<ResolvedType, (MethodDefinition? Factory, int Kind)> comDetails = [];
 	private readonly Dictionary<ResolvedMethod, MethodDefinition?> details = [];
 	private readonly Dictionary<(ResolvedType, MethodDefinition), MethodDefinition?> genericDetails = [];
 	private MethodDefinition? assemblyAttributes;
@@ -736,6 +737,57 @@ internal sealed class MethodDescriptionGenerator
 		il.Emit(OpCodes.Ret);
 		SyntheticCode.Finish(factory);
 		return factory;
+	}
+
+	/// <summary>The kinds of <see cref="GetComDetails"/>, as il2x_com_details.h has them.</summary>
+	public const int ComDetailsOfInterface = 0, ComDetailsOfClass = 1;
+
+	/// <summary>
+	/// The method 'static object Create()' of a COM interface or COM class the .NET SDK wrote code for: it
+	/// creates the attribute the SDK put on the type, IUnknownDerivedAttribute&lt;T, TImpl&gt; on an interface
+	/// (kind 0) and ComExposedClassAttribute&lt;T&gt; on a class (kind 1). The attribute names what the SDK
+	/// wrote through its type arguments, and .NET reads it by reflection. Null for a type without one.
+	/// </summary>
+	public ResolvedMethod? GetComDetails(ResolvedType type, out int kind)
+	{
+		if (!comDetails.TryGetValue(type, out var found))
+		{
+			found = type.Definition != null && type.GenericArguments.Count == 0 && !types.IsMissingType(type) ? CreateComDetails(type, type.Definition) : (null, 0);
+			comDetails.Add(type, found);
+		}
+		kind = found.Kind;
+		return found.Factory != null ? types.ResolveMethod(found.Factory, GenericContext.Empty) : null;
+	}
+
+	private (MethodDefinition? Factory, int Kind) CreateComDetails(ResolvedType type, TypeDefinition definition)
+	{
+		if (!definition.HasCustomAttributes) return (null, 0);
+
+		foreach (var attribute in definition.CustomAttributes)
+		{
+			var attributeType = attribute.AttributeType;
+			if (attributeType.Namespace != "System.Runtime.InteropServices.Marshalling") continue;
+
+			int kind;
+			if (attributeType.Name == "IUnknownDerivedAttribute`2") kind = ComDetailsOfInterface;
+			else if (attributeType.Name == "ComExposedClassAttribute`1") kind = ComDetailsOfClass;
+			else continue;
+
+			var constructor = types.ResolveMethod(attribute.Constructor, GenericContext.Empty);
+			if (types.IsMissingType(constructor.DeclaringType) || !constructor.HasILBody || attribute.Constructor.Parameters.Count != 0) continue;
+
+			var holder = new TypeDefinition("IL2X.Reflection", "ComDetails_" + type.FullName.Replace('/', '+'),
+				TypeAttributes.Abstract | TypeAttributes.Sealed | TypeAttributes.BeforeFieldInit, types.Object.Definition!);
+			var factory = SyntheticCode.CreateStaticMethod("Create", types.CoreLibModule.TypeSystem.Object, ref nextRowId);
+			holder.Methods.Add(factory);
+
+			var il = factory.Body.GetILProcessor();
+			il.Emit(OpCodes.Newobj, attribute.Constructor);
+			il.Emit(OpCodes.Ret);
+			SyntheticCode.Finish(factory);
+			return (factory, kind);
+		}
+		return (null, 0);
 	}
 
 	/// <summary>Whether derived classes have the attribute of their base class too: what the AttributeUsage of its type says, true without one.</summary>

@@ -89,6 +89,9 @@ internal static class CRuntimeFiles
 	/// <summary>Header of the table of the members of reflectable types. A program that uses it gets the table.</summary>
 	public const string MemberHeader = "il2x_member.h";
 
+	/// <summary>Header of the table of what the .NET SDK wrote for COM interfaces and classes. A program that uses it gets the table.</summary>
+	public const string ComDetailsHeader = "il2x_com_details.h";
+
 	/// <summary>Header of the table of the events of reflectable types. A program that uses it gets the table.</summary>
 	public const string MemberEventHeader = "il2x_memberevent.h";
 

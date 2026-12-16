@@ -80,6 +80,10 @@ public sealed class ProgramAnalyzer
 	// the program creates objects of a class with a finalizer
 	private bool hasFinalizers;
 
+	// the program asks for what the .NET SDK wrote for COM interfaces and COM classes: the described types
+	// that have the attribute which names it keep the code that creates that attribute
+	private bool findsComDetails;
+
 	// the program creates objects that say at run time which interfaces they can be used through
 	// (IDynamicInterfaceCastable): the interfaces that hold the code for them, and what those implement
 	private bool hasDynamicCasts;
@@ -264,6 +268,7 @@ public sealed class ProgramAnalyzer
 			type.GenericMemberDefinitions = [];
 			type.GenericMemberMethods = [];
 			type.AttributeFactory = null;
+			type.ComDetailsFactory = null;
 			type.HasDerivedTypes = false;
 			foreach (var method in type.InstantiatedMethods)
 			{
@@ -320,6 +325,24 @@ public sealed class ProgramAnalyzer
 		if (findsArrayTypes && type.IsArray) MarkConstructed(type);
 		if (boxesDescribedValues && type.IsValueType && !type.IsGenericDefinition) MarkConstructed(type);
 		if (hasDynamicCasts && type.IsDynamicImplementation) MarkDynamicImplementation(type);
+		if (findsComDetails) MarkComDetails(type);
+	}
+
+	/// <summary>Makes the code that creates the COM attribute of a described type part of the program (see MethodDescriptionGenerator.GetComDetails).</summary>
+	private void MarkComDetails(ResolvedType type)
+	{
+		if (type.ComDetailsFactory != null) return;
+		try
+		{
+			type.ComDetailsFactory = types.MethodDescriptions.GetComDetails(type, out int kind);
+			type.ComDetailsKind = kind;
+		}
+		catch (CompilationException)
+		{
+			// asking for the type finds nothing
+			return;
+		}
+		if (type.ComDetailsFactory != null) MarkMethod(type.ComDetailsFactory);
 	}
 
 	/// <summary>
@@ -705,6 +728,13 @@ public sealed class ProgramAnalyzer
 		{
 			reflectsAttributes = true;
 			for (int i = 0; i < reflectedTypes.Count; ++i) MarkMemberAttributes(reflectedTypes[i]);
+		}
+
+		// the program asks for what the .NET SDK wrote for COM interfaces and classes
+		if (!findsComDetails && method == types.ComDetailsLookup)
+		{
+			findsComDetails = true;
+			foreach (var described in runtimeTypes.ToList()) MarkComDetails(described);
 		}
 	}
 

@@ -460,6 +460,28 @@ public sealed partial class TypeSystemContext
 	/// </summary>
 	public ResolvedMethod? MemberAttributesLookup => MemberTableLookup?.DeclaringType.FindMethod("Attributes");
 
+	/// <summary>
+	/// IL2X.Runtime.ComDetailsNative.Find(void*, int): what the .NET SDK wrote for a COM interface or COM class
+	/// ([GeneratedComInterface], [GeneratedComClass]), which .NET finds through an attribute of the type. In a
+	/// program that calls it, the described types with such an attribute keep the code that creates it.
+	/// Null when the core library has no such method.
+	/// </summary>
+	public ResolvedMethod? ComDetailsLookup
+	{
+		get
+		{
+			if (!comDetailsLookupSearched)
+			{
+				comDetailsLookupSearched = true;
+				if (CoreLibModule.GetType("IL2X.Runtime", "ComDetailsNative") != null) comDetailsLookup = GetCoreType("IL2X.Runtime", "ComDetailsNative").FindMethod("Find");
+			}
+			return comDetailsLookup;
+		}
+	}
+
+	private ResolvedMethod? comDetailsLookup;
+	private bool comDetailsLookupSearched;
+
 	private MemberAccessGenerator? memberAccess;
 
 	/// <summary>Generates the code that reads and writes the members of reflectable types.</summary>
