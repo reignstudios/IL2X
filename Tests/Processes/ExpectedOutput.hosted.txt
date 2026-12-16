@@ -1,0 +1,15 @@
+-- what to start
+[] [] [] [] 0 False False Normal
+[program] [one two] [somewhere] [open] 0 False True Minimized
+[program] [] 2 [two three]
+[] []
+no such window style
+True True
+not started: no id
+no file name: not started
+arguments twice: not started
+-- this program
+True True False
+True True
+-- processes
+processes cannot be started here

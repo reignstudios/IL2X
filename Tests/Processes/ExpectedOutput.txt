@@ -1,0 +1,48 @@
+-- what to start
+[] [] [] [] 0 False False Normal
+[program] [one two] [somewhere] [open] 0 False True Minimized
+[program] [] 2 [two three]
+[] []
+no such window style
+True True
+not started: no id
+no file name: not started
+arguments twice: not started
+-- this program
+True True False
+True True
+-- processes
+True True
+True 7 True 7
+exit 0: 0
+exit 255: 255
+no arguments: 0
+three arguments: 3
+sum of 1: as sent
+sum of 2: as sent
+sum of 1: as sent
+sum of 2: as sent
+sum of 3: as sent
+sum of 3: as sent
+as text: as sent
+in a directory: 21
+in this directory: 22
+True
+not closed: nothing else to start
+True
+True 11 12
+closed: no exit code
+-- waiting and ending
+False False False
+still running: no exit code
+True True
+True
+no such time
+-- what cannot be started
+Win32Exception 2
+Win32Exception True
+ArgumentNullException startInfo
+-- through the shell
+exit 5: 5
+sum: as sent
+Win32Exception 2
