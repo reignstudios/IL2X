@@ -73,8 +73,8 @@ internal static class PublishCommand
 		                               gcc is not supported on Windows and is an error there: use msvc or clang.
 		  --no-build                   Only generate C code.
 		  --simd <list>                SIMD permutations to publish, each a complete output of its own:
-		                                 none      no intrinsics: portable code that runs on any CPU
-		                                 baseline  what every CPU of the architecture has: sse2 on x64/x86, neon on arm64 (default)
+		                                 none      no intrinsics: portable code that runs on any CPU (default)
+		                                 baseline  what every CPU of the architecture has: sse2 on x64/x86, neon on arm64
 		                                 native    everything the CPU of this machine supports
 		                                 sse, sse2, sse3, ssse3, sse4.1, sse4.2, avx, avx2, avx512,
 		                                 x86-64-v2, x86-64-v3, x86-64-v4, neon

@@ -97,10 +97,10 @@ public sealed class CTargetDescription : TargetDescription
 	public TargetArchitecture Architecture { get; set; } = SimdDescription.HostArchitecture;
 
 	/// <summary>
-	/// Without explicit permutations the output uses what every CPU of the architecture has (SSE2 on x86/x64,
-	/// NEON on ARM64), like .NET does by default. Use <see cref="SimdDescription.None"/> for portable code only.
+	/// Without explicit permutations the output uses no intrinsics: portable code that runs on any CPU of the
+	/// architecture. An instruction set is only used when a permutation names it.
 	/// </summary>
-	public override SimdDescription DefaultSimd => SimdDescription.Baseline(Architecture);
+	public override SimdDescription DefaultSimd => SimdDescription.None;
 
 	public CGarbageCollector GarbageCollector { get; set; } = CGarbageCollector.Portable;
 

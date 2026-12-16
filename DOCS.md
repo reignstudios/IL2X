@@ -75,7 +75,7 @@ A run compiles the program for **one target and one C compiler**. Building it fo
 |--------|--------|---------|---------|
 | `--compiler` | one of `msvc` (`vc`, `vc++`, `cl`), `clang`, `gcc`, `wasm` (`emcc`, `emscripten`), `asmjs` (`asm.js`), `pnacl`, `nacl` | first installed **desktop** compiler (on Windows `msvc`, then `clang`; on macOS `clang`, then `gcc`; elsewhere `gcc`, then `clang`) | The compiler to build with. One per run: a list, or the option given twice, is an error. Hosted compilers (`wasm`, `asmjs`, `pnacl`, `nacl`) are used only when named. `gcc` is not supported on Windows and is an error there (see below the table). |
 | `--no-build` | flag | off | Only generate C; do not invoke a C toolchain. |
-| `--simd` | see below | `baseline` | SIMD permutations; each is a complete output. |
+| `--simd` | see below | `none` | SIMD permutations; each is a complete output. |
 | `--arch` | `x64` (`amd64`, `x86-64`, `x86_64`), `x86` (`i386`, `i686`, `win32`), `arm64` (`aarch64`), `arm` (`arm32`) | this machine | CPU family of the output. Without `--compiler`, other architectures are generated but not built. **Currently** naming a desktop compiler (`msvc`, `clang`, `gcc`) with a non-host `--arch` fails publish (exit 1, "The desktop C compilers are only driven for the architecture of this machine"); see **Native architecture** below. |
 | `--gc` | `portable` (`portablegc`), `boehm`, `none` | `portable` | Garbage collector. **Boehm** is allow-listed only for PC platforms **Windows, macOS, and Linux**; `--gc boehm` on wasm, asm.js, NaCl, PNaCl, or any other C target fails at compile time naming that list. Hosted targets use PortableGC (or `none`). |
 | `--gc-stress` | flag | off | PortableGC: collect on every managed allocation (`IL2X_GC_STRESS`). |
@@ -147,13 +147,15 @@ The conservative scan reads `[saved SP, stack end)` for each thread, and what th
 
 #### `--simd` values
 
-- `none` — no intrinsics; portable on any CPU of the architecture  
+- `none` — no intrinsics; portable on any CPU of the architecture (the default)  
 - `baseline` — what every CPU of the architecture has (`sse2` on x64/x86, `neon` on arm64)  
 - `native` — everything this machine’s CPU supports  
 - levels: `sse`, `sse2`, `sse3`, `ssse3`, `sse4.1`, `sse4.2`, `avx`, `avx2`, `avx512`, `x86-64-v2`, `x86-64-v3`, `x86-64-v4`, `neon`  
 - extras with `+`: `fma`, `bmi1`, `bmi2`, `lzcnt`, `popcnt`, `vbmi` (example: `avx2+fma+bmi2`)  
 
 A level includes the ones before it. With more than one permutation, each is written to a subdirectory named after it. `IsSupported` checks are compile-time constants per permutation.
+
+Without `--simd` the program uses no intrinsics: `IsSupported` and `IsHardwareAccelerated` are false everywhere and the vector types run their portable code. A permutation other than `none` is only used when it is named, and its program needs a CPU that has all of its instruction sets.
 
 ### Direct P/Invoke
 
@@ -629,7 +631,7 @@ Each test is a console project under the tests directory. Project metadata can s
 | `--gc` | `portable`, `boehm`, `none` (list) | `portable` | GCs to test. Boehm only on Windows, macOS, and Linux (same allow-list as publish). |
 | `--gc-stress` | flag | off | PortableGC stress collects (compile-time). |
 | `--layout` | `types`, `single` (list) | `types` | Output layouts to test. |
-| `--simd` | same as publish | `baseline` | SIMD permutations; ones this CPU cannot run are skipped at run time. |
+| `--simd` | same as publish | `none` | SIMD permutations; ones this CPU cannot run are skipped at run time. |
 | `--configuration` | `debug`, `release` | `release` | Build configuration. |
 | `--ide` | `vs` | none | Also generate IDE projects for every test. |
 | `--no-build-tests` | flag | off | Do not rebuild test programs with `dotnet` first. |

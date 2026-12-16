@@ -52,7 +52,7 @@ internal static class TestCommand
 		  --platform <name>        OS / API floor: win-11, win-10, win-7, linux, macos
 		                           (default: inferred from the host OS). Same meaning as publish --platform.
 		  --layout <list>          Output layouts to test: types, single (default: types).
-		  --simd <list>            SIMD permutations to test, see 'help publish' (default: baseline). Permutations
+		  --simd <list>            SIMD permutations to test, see 'help publish' (default: none). Permutations
 		                           the CPU of this machine cannot run are skipped.
 		  --configuration <cfg>    debug or release (default: release).
 		  --ide <vs>               Also generate IDE projects for every test.
