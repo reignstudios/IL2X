@@ -47,8 +47,20 @@ namespace System.IO
 		/// <summary>Like in .NET this is the method for arrays unless a stream has its own: overriding that one is enough.</summary>
 		public virtual ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
 		{
-			Task<int> task = ReadAsync(buffer.Array ?? Array.Empty<byte>(), buffer.Start, buffer.Length, cancellationToken);
+			byte[]? array = buffer.Array;
+			if (array == null && buffer.Length != 0) return new ValueTask<int>(ReadThroughArrayAsync(buffer, cancellationToken));
+
+			Task<int> task = ReadAsync(array ?? Array.Empty<byte>(), buffer.Start, buffer.Length, cancellationToken);
 			return task.IsCompletedSuccessfully ? new ValueTask<int>(task.Result) : new ValueTask<int>(task);
+		}
+
+		// memory of a manager: the method for arrays reads into an array, which is copied
+		private async Task<int> ReadThroughArrayAsync(Memory<byte> buffer, CancellationToken cancellationToken)
+		{
+			byte[] array = new byte[buffer.Length];
+			int read = await ReadAsync(array, 0, array.Length, cancellationToken).ConfigureAwait(false);
+			new ReadOnlySpan<byte>(array, 0, read).CopyTo(buffer.Span);
+			return read;
 		}
 
 		public ValueTask ReadExactlyAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
@@ -104,7 +116,17 @@ namespace System.IO
 
 		public virtual ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default)
 		{
-			Task task = WriteAsync(buffer.Array ?? Array.Empty<byte>(), buffer.Start, buffer.Length, cancellationToken);
+			byte[]? array = buffer.Array;
+			int start = buffer.Start;
+
+			// memory of a manager is written from a copy
+			if (array == null && buffer.Length != 0)
+			{
+				array = buffer.ToArray();
+				start = 0;
+			}
+
+			Task task = WriteAsync(array ?? Array.Empty<byte>(), start, buffer.Length, cancellationToken);
 			return task.IsCompletedSuccessfully ? default : new ValueTask(task);
 		}
 

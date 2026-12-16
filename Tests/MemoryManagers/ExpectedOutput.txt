@@ -1,0 +1,54 @@
+-- memory of native code
+length 16 empty False
+00 03 06 09 0C 0F 12 15 18 1B 1E 21 24 27 2A 2D
+part 6: 0C 0F 12 15 18 1B
+part of the part: 12 15 18 1B | 0F 12
+00 03 06 09 EE 0F 12 15 18 FF 1E 21 24 27 2A 2D
+read only 6: EE 0F 12 15 18 FF | 18 FF
+array of it: EE 0F 12 15 18 FF
+copied: 00 EE 0F 12 15 18 FF 00, too long: False
+first: 00 03 06, part: 27 2A 2D
+equal: True True False True
+text: System.Memory<Byte>[16] / System.ReadOnlyMemory<Byte>[6]
+too long: 17
+ArgumentOutOfRangeException
+ArgumentOutOfRangeException
+ArgumentOutOfRangeException
+pinned 1: EE 0F
+pinned 2: 12
+pinned 1, pointer gone: True
+pinned 1
+pinned 0
+owner: 16
+disposed 1
+ObjectDisposedException NativeMemory
+-- text of a manager
+19 [the quick brown fox] [quick] [brown fox]
+manager: True True 4 5
+manager of the base type: True True
+manager of another type: False True 0 0
+manager of an array: False True
+manager of a string: False True
+manager of nothing: False
+string of it: False True
+array: True 9 5 24 [quick]
+array of native memory: False True
+manager: [the quick]
+manager with a gap: not joined
+two managers: not joined
+string: [one two]
+array: [five six]
+string and array: not joined
+manager and string: not joined
+-- pinning arrays and strings
+20 30 40
+99 99
+text
+True
+True
+unpinned 0
+unpinned once 0
+-- streams
+written: 06 09 0C 0F
+read 3: 00 01 02 03 0C 0F 12 15
+read 2: 00 01 02 03 0C 04 05 15

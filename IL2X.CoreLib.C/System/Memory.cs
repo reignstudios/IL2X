@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Collections;
 using System.Collections.Generic;
 using System.Runtime.CompilerServices;
@@ -8,18 +9,19 @@ namespace System
 	/// <summary>
 	/// A part of an array that, unlike a <see cref="Span{T}"/>, can be kept in fields and across awaits.
 	///
-	/// Deviation from .NET: memory is always a part of an array (or, when it is only read, of a string).
-	/// There are no memory managers (MemoryManager, IMemoryOwner, MemoryPool) and no Pin.
+	/// The memory is a part of an array, or of what a <see cref="MemoryManager{T}"/> manages, which may be
+	/// memory outside of the garbage collector.
 	/// </summary>
 	public readonly struct Memory<T> : IEquatable<Memory<T>>
 	{
-		private readonly T[]? _array;
+		// a T[] or a MemoryManager<T>
+		private readonly object? _object;
 		private readonly int _start;
 		private readonly int _length;
 
 		public Memory(T[]? array)
 		{
-			_array = array;
+			_object = array;
 			_start = 0;
 			_length = array != null ? array.Length : 0;
 		}
@@ -34,60 +36,106 @@ namespace System
 			}
 			if ((uint)start > (uint)array.Length || (uint)length > (uint)(array.Length - start)) throw new ArgumentOutOfRangeException("start");
 
-			_array = array;
+			_object = array;
+			_start = start;
+			_length = length;
+		}
+
+		/// <summary>The first elements of what a manager manages.</summary>
+		internal Memory(MemoryManager<T> manager, int length)
+		{
+			if (length < 0) throw new ArgumentOutOfRangeException("length");
+
+			_object = manager;
+			_start = 0;
+			_length = length;
+		}
+
+		/// <summary>A part of what a manager manages. Whether the part is inside of it shows when the memory is used, like in .NET.</summary>
+		internal Memory(MemoryManager<T> manager, int start, int length)
+		{
+			if (length < 0 || start < 0) throw new ArgumentOutOfRangeException(length < 0 ? "length" : "start");
+
+			_object = manager;
+			_start = start;
+			_length = length;
+		}
+
+		private Memory(object? arrayOrManager, int start, int length)
+		{
+			_object = arrayOrManager;
 			_start = start;
 			_length = length;
 		}
 
 		public static implicit operator Memory<T>(T[]? array) => new Memory<T>(array);
 		public static implicit operator Memory<T>(ArraySegment<T> segment) => new Memory<T>(segment.Array, segment.Offset, segment.Count);
-		public static implicit operator ReadOnlyMemory<T>(Memory<T> memory) => new ReadOnlyMemory<T>((object?)memory._array, memory._start, memory._length);
+		public static implicit operator ReadOnlyMemory<T>(Memory<T> memory) => new ReadOnlyMemory<T>(memory._object, memory._start, memory._length);
 
 		public static Memory<T> Empty => default;
 
 		public int Length => _length;
 		public bool IsEmpty => _length == 0;
 
-		/// <summary>The array the memory is a part of, and where in it the memory starts.</summary>
-		internal T[]? Array => _array;
+		/// <summary>The array the memory is a part of, and where in it the memory starts. Null for empty memory and for memory of a manager.</summary>
+		internal T[]? Array => _object as T[];
 		internal int Start => _start;
 
-		public Span<T> Span => _array == null ? default : new Span<T>(_array, _start, _length);
+		public Span<T> Span
+		{
+			get
+			{
+				object? value = _object;
+				if (value == null) return default;
+				if (value is T[] array) return new Span<T>(array, _start, _length);
+
+				// the manager is asked every time, it may hand out other memory than before
+				return ((MemoryManager<T>)value).GetSpan().Slice(_start, _length);
+			}
+		}
 
 		public Memory<T> Slice(int start)
 		{
 			if ((uint)start > (uint)_length) throw new ArgumentOutOfRangeException("start");
-			return new Memory<T>(_array, _start + start, _length - start);
+			return new Memory<T>(_object, _start + start, _length - start);
 		}
 
 		public Memory<T> Slice(int start, int length)
 		{
 			if ((uint)start > (uint)_length || (uint)length > (uint)(_length - start)) throw new ArgumentOutOfRangeException("start");
-			return new Memory<T>(_array, _start + start, length);
+			return new Memory<T>(_object, _start + start, length);
 		}
+
+		/// <summary>
+		/// The address of the memory, which stays where it is and alive until the handle is disposed.
+		/// Memory of a manager is pinned by the manager.
+		/// </summary>
+		public unsafe MemoryHandle Pin() => ((ReadOnlyMemory<T>)this).Pin();
 
 		public void CopyTo(Memory<T> destination) => Span.CopyTo(destination.Span);
 		public bool TryCopyTo(Memory<T> destination) => Span.TryCopyTo(destination.Span);
 		public T[] ToArray() => Span.ToArray();
 
-		public bool Equals(Memory<T> other) => ReferenceEquals(_array, other._array) && _start == other._start && _length == other._length;
+		public bool Equals(Memory<T> other) => ReferenceEquals(_object, other._object) && _start == other._start && _length == other._length;
 		public override bool Equals(object? obj) => obj is Memory<T> other && Equals(other);
-		public override int GetHashCode() => _array == null ? 0 : _array.GetHashCode() ^ (_start * 31) ^ (_length * 961);
+		public override int GetHashCode() => _object == null ? 0 : _object.GetHashCode() ^ (_start * 31) ^ (_length * 961);
+
 		/// <summary>Memory of characters is its text, like in .NET.</summary>
 		public override string ToString()
 		{
-			if (_array is char[] chars) return new string(chars, _start, _length);
+			if (_object is char[] chars) return new string(chars, _start, _length);
+			if (_object is MemoryManager<T> && typeof(T) == typeof(char)) return ReadOnlyMemory<T>.ManagedText(Span);
 			return "System.Memory<" + typeof(T).Name + ">[" + _length.ToString() + "]";
 		}
 	}
 
 	/// <summary>
-	/// A part of an array, or of a string (as ReadOnlyMemory of char), that can be read but not changed.
-	/// See <see cref="Memory{T}"/> for the deviations from .NET.
+	/// A part of an array, of a string (as ReadOnlyMemory of char) or of what a <see cref="MemoryManager{T}"/>
+	/// manages, that can be read but not changed.
 	/// </summary>
 	public readonly struct ReadOnlyMemory<T> : IEquatable<ReadOnlyMemory<T>>
 	{
-		// a T[], or a string when T is char
+		// a T[], a MemoryManager<T>, or a string when T is char
 		private readonly object? _object;
 		private readonly int _start;
 		private readonly int _length;
@@ -114,10 +162,10 @@ namespace System
 			_length = length;
 		}
 
-		/// <summary>A part of an array or a string that is known to be inside of it.</summary>
-		internal ReadOnlyMemory(object? arrayOrString, int start, int length)
+		/// <summary>A part of an array or a string that is known to be inside of it, or a part of what a manager manages.</summary>
+		internal ReadOnlyMemory(object? arrayStringOrManager, int start, int length)
 		{
-			_object = arrayOrString;
+			_object = arrayStringOrManager;
 			_start = start;
 			_length = length;
 		}
@@ -130,7 +178,7 @@ namespace System
 		public int Length => _length;
 		public bool IsEmpty => _length == 0;
 
-		/// <summary>The array the memory is a part of: null for empty memory and for memory of a string.</summary>
+		/// <summary>The array the memory is a part of: null for empty memory and for memory of a string or a manager.</summary>
 		internal T[]? Array => _object as T[];
 		internal object? Object => _object;
 		internal int Start => _start;
@@ -142,6 +190,7 @@ namespace System
 				object? value = _object;
 				if (value == null) return default;
 				if (value is T[] array) return new ReadOnlySpan<T>(array, _start, _length);
+				if (value is MemoryManager<T> manager) return manager.GetSpan().Slice(_start, _length);
 
 				// a string: T is char
 				if (_length == 0) return default;
@@ -162,6 +211,23 @@ namespace System
 			return new ReadOnlyMemory<T>(_object, _start + start, length);
 		}
 
+		/// <summary>
+		/// The address of the memory, which stays where it is and alive until the handle is disposed.
+		/// Memory of a manager is pinned by the manager.
+		///
+		/// Deviation from .NET: an array of any type of element can be pinned, see <see cref="GCHandle"/>.
+		/// </summary>
+		public unsafe MemoryHandle Pin()
+		{
+			object? value = _object;
+			if (value == null) return default;
+			if (value is MemoryManager<T> manager) return manager.Pin(_start);
+
+			// an array or a string: the handle keeps it alive, and objects never move
+			GCHandle handle = GCHandle.Alloc(value, GCHandleType.Pinned);
+			return new MemoryHandle((byte*)handle.AddrOfPinnedObject() + (nint)_start * sizeof(T), handle);
+		}
+
 		public void CopyTo(Memory<T> destination) => Span.CopyTo(destination.Span);
 		public bool TryCopyTo(Memory<T> destination) => Span.TryCopyTo(destination.Span);
 		public T[] ToArray() => Span.ToArray();
@@ -175,7 +241,14 @@ namespace System
 		{
 			if (_object is string text) return text.Substring(_start, _length);
 			if (_object is char[] chars) return new string(chars, _start, _length);
+			if (_object is MemoryManager<T> && typeof(T) == typeof(char)) return ManagedText(Span);
 			return "System.ReadOnlyMemory<" + typeof(T).Name + ">[" + _length.ToString() + "]";
+		}
+
+		/// <summary>The text of characters of a manager; T is char.</summary>
+		internal static string ManagedText(ReadOnlySpan<T> span)
+		{
+			return new string(MemoryMarshal.CreateReadOnlySpan(ref Unsafe.As<T, char>(ref MemoryMarshal.GetReference(span)), span.Length));
 		}
 	}
 
@@ -434,7 +507,10 @@ namespace System.Runtime.InteropServices
 {
 	public static partial class MemoryMarshal
 	{
-		/// <summary>The array the memory is a part of; empty memory is a part of an empty array. False for memory of a string.</summary>
+		/// <summary>
+		/// The array the memory is a part of; empty memory is a part of an empty array. False for memory of a
+		/// string, and for memory of a manager unless the manager says that it manages an array.
+		/// </summary>
 		public static bool TryGetArray<T>(ReadOnlyMemory<T> memory, out ArraySegment<T> segment)
 		{
 			T[]? array = memory.Array;
@@ -442,6 +518,16 @@ namespace System.Runtime.InteropServices
 			{
 				segment = new ArraySegment<T>(array, memory.Start, memory.Length);
 				return true;
+			}
+			if (memory.Object is MemoryManager<T> manager)
+			{
+				if (manager.TryGetArray(out ArraySegment<T> managed))
+				{
+					segment = new ArraySegment<T>(managed.Array!, managed.Offset + memory.Start, memory.Length);
+					return true;
+				}
+				segment = default;
+				return false;
 			}
 			if (memory.Length == 0)
 			{
@@ -463,6 +549,30 @@ namespace System.Runtime.InteropServices
 				return true;
 			}
 			text = null;
+			start = 0;
+			length = 0;
+			return false;
+		}
+
+		/// <summary>The manager of the memory. False for memory of an array or a string, and for a manager of another type.</summary>
+		public static bool TryGetMemoryManager<T, TManager>(ReadOnlyMemory<T> memory, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out TManager? manager)
+			where TManager : MemoryManager<T>
+		{
+			manager = memory.Object as TManager;
+			return manager != null;
+		}
+
+		/// <summary>The manager of the memory, and which part of what it manages the memory is.</summary>
+		public static bool TryGetMemoryManager<T, TManager>(ReadOnlyMemory<T> memory, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out TManager? manager, out int start, out int length)
+			where TManager : MemoryManager<T>
+		{
+			manager = memory.Object as TManager;
+			if (manager != null)
+			{
+				start = memory.Start;
+				length = memory.Length;
+				return true;
+			}
 			start = 0;
 			length = 0;
 			return false;
