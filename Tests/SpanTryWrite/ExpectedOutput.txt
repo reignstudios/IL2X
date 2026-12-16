@@ -1,0 +1,27 @@
+-- what fits
+literal: True 10 [plain text]
+empty: True 0 []
+number: True 2 [42]
+mixed: True 19 [a span of 42 and q!]
+formats: True 35 [002A 00042 -42 42000000000 200 True]
+aligned: True 46 [[    42] [42    ] [    span] [span    ] [span]]
+aligned formats: True 33 [[      2A] [2A      ] [  q] [q  ]]
+nulls: True 18 [<> <> <> <7> <   >]
+own types: True 28 [(3, 4) 3 4 (3, 4) High   Low]
+spans: True 19 [abc efg [  x] [y  ]]
+provider: True 25 [1.5 2.2 1234.50   0.50 -3]
+frame time: True 15 [Layout:  3.14ms]
+-- the limits
+exactly: True 10 [0123456789]
+exactly with a value: True 10 [0123412345]
+literal too long: False 0 []
+value too long: False 0 []
+last part too long: False 0 []
+alignment too wide: False 0 []
+alignment fits: True 10 [     12345]
+computed: False 0 3
+computed: False 0 0
+computed: True 3 2
+nowhere: True 0
+nowhere: False 0
+True 7 ....<12345>.....
