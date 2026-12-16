@@ -1,4 +1,5 @@
 using IL2X.Runtime;
+using System.Runtime.CompilerServices;
 
 namespace System.Threading
 {
@@ -6,10 +7,11 @@ namespace System.Threading
 	/// Atomic operations on variables shared between threads, implemented by il2x_atomic.c.
 	///
 	/// Deviations from .NET:
-	/// - Exchange and CompareExchange have no overloads for the integers smaller than int (.NET 9), and their
-	///   generic forms throw NotSupportedException for value types that are not 4 or 8 bytes large. They do
-	///   not check what else .NET rejects: other value types of these sizes are exchanged as their bits, and
-	///   Nullable&lt;T&gt; must not be used.
+	/// - The generic forms of Exchange and CompareExchange throw NotSupportedException for value types that
+	///   hold references or are not 1, 2, 4 or 8 bytes large. They do not check what else .NET rejects:
+	///   other value types of these sizes (structures, Nullable&lt;T&gt;) are exchanged as their bits.
+	/// - A variable of 2 bytes has to lie at an even address, which every variable does unless a structure
+	///   is packed by hand ([StructLayout(Pack = 1)]); NotSupportedException otherwise.
 	/// - MemoryBarrierProcessWide is the barrier of the calling thread only: the runtime has no way of
 	///   interrupting the other threads. Code that pairs it with plain reads on other threads (instead of
 	///   volatile ones) is not safe here.
@@ -107,6 +109,90 @@ namespace System.Threading
 		public static nuint CompareExchange(ref nuint location1, nuint value, nuint comparand)
 		{
 			fixed (nuint* address = &location1) return (nuint)RuntimeNative.AtomicCompareExchangePointer((void**)address, (void*)value, (void*)comparand);
+		}
+
+		// ---- the integers of 1 and 2 bytes (.NET 9) ----
+		// Not every processor and C compiler the runtime is built for has an instruction for these sizes, so
+		// the variable is replaced as a part of the 4 bytes it lies in: those are read, the part is replaced,
+		// and they are stored when they still hold what was read; otherwise again. The bytes beside the
+		// variable are stored as they were read and only when no thread changed them, so they never change.
+		// The 4 bytes begin at an address that is a multiple of 4, where every memory the variable can lie in
+		// has 4 bytes.
+
+		public static byte Exchange(ref byte location1, byte value)
+		{
+			fixed (byte* address = &location1) return (byte)ExchangePart(address, value, 1);
+		}
+
+		public static sbyte Exchange(ref sbyte location1, sbyte value)
+		{
+			fixed (sbyte* address = &location1) return (sbyte)ExchangePart(address, (byte)value, 1);
+		}
+
+		public static short Exchange(ref short location1, short value)
+		{
+			fixed (short* address = &location1) return (short)ExchangePart(address, (ushort)value, 2);
+		}
+
+		public static ushort Exchange(ref ushort location1, ushort value)
+		{
+			fixed (ushort* address = &location1) return (ushort)ExchangePart(address, value, 2);
+		}
+
+		public static byte CompareExchange(ref byte location1, byte value, byte comparand)
+		{
+			fixed (byte* address = &location1) return (byte)CompareExchangePart(address, value, comparand, 1);
+		}
+
+		public static sbyte CompareExchange(ref sbyte location1, sbyte value, sbyte comparand)
+		{
+			fixed (sbyte* address = &location1) return (sbyte)CompareExchangePart(address, (byte)value, (byte)comparand, 1);
+		}
+
+		public static short CompareExchange(ref short location1, short value, short comparand)
+		{
+			fixed (short* address = &location1) return (short)CompareExchangePart(address, (ushort)value, (ushort)comparand, 2);
+		}
+
+		public static ushort CompareExchange(ref ushort location1, ushort value, ushort comparand)
+		{
+			fixed (ushort* address = &location1) return (ushort)CompareExchangePart(address, value, comparand, 2);
+		}
+
+		/// <summary>The 4 bytes a variable of 1 or 2 bytes lies in, and where in their number its bits are.</summary>
+		private static int* PartOf(void* address, int size, out int shift)
+		{
+			int offset = (int)((nuint)address & 3);
+			if (offset + size > 4) throw new NotSupportedException("The variable of 2 bytes does not lie at an even address.");
+			shift = (BitConverter.IsLittleEndian ? offset : 4 - size - offset) * 8;
+			return (int*)((byte*)address - offset);
+		}
+
+		private static uint ExchangePart(void* address, uint value, int size)
+		{
+			int* word = PartOf(address, size, out int shift);
+			uint mask = (size == 1 ? 0xFFu : 0xFFFFu) << shift;
+			while (true)
+			{
+				int seen = Volatile.Read(ref *word);
+				int replaced = (int)(((uint)seen & ~mask) | (value << shift));
+				if (RuntimeNative.AtomicCompareExchange(ref *word, replaced, seen) == seen) return ((uint)seen & mask) >> shift;
+			}
+		}
+
+		private static uint CompareExchangePart(void* address, uint value, uint comparand, int size)
+		{
+			int* word = PartOf(address, size, out int shift);
+			uint mask = (size == 1 ? 0xFFu : 0xFFFFu) << shift;
+			while (true)
+			{
+				int seen = Volatile.Read(ref *word);
+				uint held = ((uint)seen & mask) >> shift;
+				if (held != comparand) return held;
+
+				int replaced = (int)(((uint)seen & ~mask) | (value << shift));
+				if (RuntimeNative.AtomicCompareExchange(ref *word, replaced, seen) == seen) return held;
+			}
 		}
 
 		// ---- floating point numbers: exchanged and compared as their bits, like in .NET ----
@@ -216,16 +302,21 @@ namespace System.Threading
 
 		/// <summary>
 		/// Stores value in the variable and returns what it held before. T is a reference type or, like in
-		/// .NET 9, a value type of 4 or 8 bytes without references (int, an enum, a struct of two floats, ...).
+		/// .NET 9, a value type of 1, 2, 4 or 8 bytes without references (bool, char, int, an enum, ...).
 		/// </summary>
 		public static T Exchange<T>(ref T location1, T value)
 		{
 			T result = default!;
 			fixed (T* address = &location1)
 			{
-				// which branch is taken is known when the method is compiled for a T
-				if (default(T) == null)
+				// Which branch is taken is known when the method is compiled for a T. The first test is one the
+				// compiler decides itself: for a reference type it does not compile the branches after it, so
+				// a program that only exchanges references does not get the code for 1 and 2 bytes.
+				if (RuntimeHelpers.IsReferenceOrContainsReferences<T>())
 				{
+					// a structure that holds references
+					if (default(T) != null) throw new NotSupportedException("The specified type must be a reference type, a primitive type, or an enum type.");
+
 					// stored through a pointer so the result needs no cast back to T, which would be checked at run time
 					*(object?*)&result = RuntimeNative.AtomicExchangeObject(ref *(object?*)address, *(object?*)&value);
 				}
@@ -236,6 +327,14 @@ namespace System.Threading
 				else if (sizeof(T) == sizeof(long))
 				{
 					*(long*)&result = RuntimeNative.AtomicExchange(ref *(long*)address, *(long*)&value);
+				}
+				else if (sizeof(T) == sizeof(byte))
+				{
+					*(byte*)&result = (byte)ExchangePart(address, *(byte*)&value, 1);
+				}
+				else if (sizeof(T) == sizeof(ushort))
+				{
+					*(ushort*)&result = (ushort)ExchangePart(address, *(ushort*)&value, 2);
 				}
 				else
 				{
@@ -254,8 +353,10 @@ namespace System.Threading
 			T result = default!;
 			fixed (T* address = &location1)
 			{
-				if (default(T) == null)
+				if (RuntimeHelpers.IsReferenceOrContainsReferences<T>())
 				{
+					if (default(T) != null) throw new NotSupportedException("The specified type must be a reference type, a primitive type, or an enum type.");
+
 					*(object?*)&result = RuntimeNative.AtomicCompareExchangeObject(ref *(object?*)address, *(object?*)&value, *(object?*)&comparand);
 				}
 				else if (sizeof(T) == sizeof(int))
@@ -265,6 +366,14 @@ namespace System.Threading
 				else if (sizeof(T) == sizeof(long))
 				{
 					*(long*)&result = RuntimeNative.AtomicCompareExchange(ref *(long*)address, *(long*)&value, *(long*)&comparand);
+				}
+				else if (sizeof(T) == sizeof(byte))
+				{
+					*(byte*)&result = (byte)CompareExchangePart(address, *(byte*)&value, *(byte*)&comparand, 1);
+				}
+				else if (sizeof(T) == sizeof(ushort))
+				{
+					*(ushort*)&result = (ushort)CompareExchangePart(address, *(ushort*)&value, *(ushort*)&comparand, 2);
 				}
 				else
 				{

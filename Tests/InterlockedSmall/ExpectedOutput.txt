@@ -1,0 +1,28 @@
+-- the overloads
+byte: 1 -> 255, equal: 255 -> 0, different: 0 -> 0
+sbyte: -128 -> 127, equal: 127 -> -1, different: -1 -> -1
+short: -32768 -> 32767, equal: 32767 -> -2, different: -2 -> -2
+ushort: 65535 -> 1, equal: 1 -> 40000, different: 40000 -> 40000
+-- the generic forms
+11 False 22 -5 3333 97 4444 None 55 Zero
+bool: False, True, True, False -> False
+char: a, b, 8364 -> 8364
+an enum of 1 byte: None, Last, One -> One
+an enum of 2 bytes: Zero, Low, High -> High
+sbyte: -5, -128 -> 127
+int: 0, long: 1099511627776, uint: 4000000000
+11 False 22 127 3333 8364 4444 One 55 High
+-- the bytes beside the variable
+a structure: 100 101 102 103 104 105 106 107, before: 108
+an array of bytes: 0 wrong, the last: 218
+an array of shorts: 0 wrong, the last: 1008
+an array of bools: False, False True False True False
+-- static variables
+byte: 7 -> 8, bool: False -> True, short: -2 -> 3
+-- what is not exchanged
+a Guid: NotSupportedException
+-- several threads
+bytes side by side: 208 208 208 208
+shorts side by side: 2000 2000 2000 2000
+one variable for all: 8000
+under a lock of one bool: 8000
