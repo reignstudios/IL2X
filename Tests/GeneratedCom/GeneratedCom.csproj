@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    The native code of the test is the C library of the ComWrappersNative test. It is part of the program:
+    the test runner builds ComNative.c with the compiler of the run, and the linker binds the P/Invoke
+    methods to it.
+  -->
+  <ItemGroup>
+    <DirectPInvoke Include="ComNative" />
+    <NativeLibrary Include="..\ComWrappersNative\ComNative.c" />
+  </ItemGroup>
+
+</Project>

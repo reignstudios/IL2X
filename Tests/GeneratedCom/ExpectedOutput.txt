@@ -1,0 +1,52 @@
+-- what the SDK wrote is found
+ICounter: 5d2a4c10-91b7-4e0d-a356-0b1e6f2c7001, a table: True, an interface with the code: True
+INamed: 5d2a4c10-91b7-4e0d-a356-0b1e6f2c7002, a table: True, an interface with the code: True
+ISink: 5d2a4c10-91b7-4e0d-a356-0b1e6f2c7003, a table: True, an interface with the code: True
+IShape: 5d2a4c10-91b7-4e0d-a356-0b1e6f2c7010, a table: True, an interface with the code: True
+ISolid: 5d2a4c10-91b7-4e0d-a356-0b1e6f2c7011, a table: True, an interface with the code: True
+Counter: 2 interfaces, 7001 7002
+Sink: 1 interfaces, 7003
+Box: 2 interfaces, 7011 7010
+nothing for: IDisposable True, string True, a class as an interface True
+-- native code uses a managed object
+five times Next, then Add 10: 0x00000000, 25, the object: 25
+name: 7 letters, managed
+QueryInterface ICounter: 0x00000000, INamed: 0x00000000, ISink: 0x80004002
+Add of a negative number: 0x80131502, the number of ArgumentOutOfRangeException
+references: 0
+-- managed code uses an object of native code
+System.Runtime.InteropServices.Marshalling.ComObject, is ICounter: True, is INamed: True, is ISink: False, is IShape: False
+Next: 101, Add 5: 106, name: native
+Add of a negative number: ArgumentException 0x80070057
+a letter that is not there: ArgumentException 0x80070057
+cast to ISink: InvalidCastException 0x80004002
+the same object: False, the pointer of INamed: True, length 0
+-- native code hands its object to a managed object
+taken: 0x00000000, 88, as ComObject, 1 time
+refused: 0x80131509, the number of InvalidOperationException, 0
+through the table: ComObject, 8, as Counter
+references: 0
+-- strings, arrays, out parameters and a derived interface
+QueryInterface IShape: 0x00000000, ISolid: 0x00000000, ICounter: 0x80004002
+ComObject, is IShape: True, is ISolid: True, is ICounter: False
+Name: box, Sides: 6
+renamed: crate, 8 letters, the last two: 228 20013
+empty: ''
+Size: 2 x 3, Contains (1, 2): True, (2, 2): False
+scaled: 4 x 6, factor became 192
+Sum: 5015, of the first two: 2003, of none: 0
+Fill: 4 8 12 0
+Counter: Counter, Next: 11, name: crate, none: True
+Count: 25, of a new one: 13, of none: -1, the object: 13
+Fail 0: no exception
+Fail 1: InvalidOperationException 0x80131509
+Fail 2: NullReferenceException 0x80004003
+Fail 3: NotImplementedException 0x80004001
+Fail 4: FormatException 0x80131537
+Volume: 192, Describe: a crate 4x6x8, Name through it: crate, Sides: 6
+renamed through it: chest, the object: chest
+used afterwards: ObjectDisposedException 0x80131622
+references: 0
+-- many objects
+total: 1046490, failures: 0
+-- the end

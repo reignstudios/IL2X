@@ -32,3 +32,6 @@ ArgumentException
 ArgumentException
 ArgumentException
 OverflowException
+-- code that is never reached
+The program executed an instruction that was thought to be unreachable. 80131500, a SystemException: False
+custom, True, FormatException

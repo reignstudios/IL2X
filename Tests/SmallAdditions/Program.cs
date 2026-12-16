@@ -108,6 +108,12 @@ internal static class Program
 		{
 			Console.WriteLine("OverflowException");
 		}
+
+		Console.WriteLine("-- code that is never reached");
+		var unreachable = new UnreachableException();
+		Console.WriteLine(unreachable.Message + " " + unreachable.HResult.ToString("X8") + ", a SystemException: " + ((Exception)unreachable is SystemException));
+		Console.WriteLine(new UnreachableException("custom").Message + ", " + (new UnreachableException(null).Message == unreachable.Message) + ", "
+			+ new UnreachableException("outer", new FormatException()).InnerException!.GetType().Name);
 		return 0;
 	}
 }
