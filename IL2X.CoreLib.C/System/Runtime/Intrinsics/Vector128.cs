@@ -227,6 +227,14 @@ namespace System.Runtime.Intrinsics
 			return result;
 		}
 
+		/// <summary>A vector made of two halves.</summary>
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector128<T> Create<T>(Vector64<T> lower, Vector64<T> upper) => new Vector128<T>(lower._value, upper._value);
+
+		/// <summary>A vector whose two halves are the same.</summary>
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector128<T> Create<T>(Vector64<T> value) => new Vector128<T>(value._value, value._value);
+
 		/// <summary>A vector with the first element set to a value and all others zero.</summary>
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		public static Vector128<T> CreateScalar<T>(T value)
@@ -288,6 +296,20 @@ namespace System.Runtime.Intrinsics
 		/// <summary>The first element.</summary>
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		public static T ToScalar<T>(this Vector128<T> vector) => *(T*)&vector;
+
+		/// <summary>The lower 64 bits.</summary>
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector64<T> GetLower<T>(this Vector128<T> vector) => new Vector64<T>(vector._lower);
+
+		/// <summary>The upper 64 bits.</summary>
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector64<T> GetUpper<T>(this Vector128<T> vector) => new Vector64<T>(vector._upper);
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector128<T> WithLower<T>(this Vector128<T> vector, Vector64<T> value) => new Vector128<T>(value._value, vector._upper);
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector128<T> WithUpper<T>(this Vector128<T> vector, Vector64<T> value) => new Vector128<T>(vector._lower, value._value);
 
 		/// <summary>A 256 bit vector with this vector as its lower half and zero as its upper half.</summary>
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]

@@ -6,8 +6,8 @@ namespace System.Runtime.Intrinsics.Arm
 	/// <summary>
 	/// NEON (Advanced SIMD): 128 bit vectors of all element types.
 	///
-	/// Deviations from .NET: IL2X has no Vector64&lt;T&gt;, so the methods taking or returning one (the 64 bit forms,
-	/// widening and narrowing, the sums and extremes across a vector) are missing; this class holds the 128 bit
+	/// Deviations from .NET: Vector64&lt;T&gt; is plain code here and has no NEON type behind it, so the methods taking
+	/// or returning one (the 64 bit forms, widening and narrowing, the sums and extremes across a vector) are missing; this class holds the 128 bit
 	/// forms of the common operations. On 32 bit ARM (where .NET has no intrinsics at all) the methods for
 	/// Vector128&lt;double&gt; do not compile, and rounding, fused multiplication, MinNumber and MaxNumber need a
 	/// CPU and compiler options for ARMv8.

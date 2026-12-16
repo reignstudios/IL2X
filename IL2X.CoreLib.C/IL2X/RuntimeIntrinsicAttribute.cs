@@ -51,6 +51,9 @@ namespace IL2X
 		/// <summary><c>bool IsSupported</c> of a class marked with <see cref="InstructionSetAttribute"/>.</summary>
 		public const string InstructionSetIsSupported = "InstructionSet.IsSupported";
 
+		/// <summary><c>bool Vector64.IsHardwareAccelerated</c>: false in every SIMD level.</summary>
+		public const string Vector64IsHardwareAccelerated = "Vector64.IsHardwareAccelerated";
+
 		/// <summary><c>bool Vector128.IsHardwareAccelerated</c>.</summary>
 		public const string Vector128IsHardwareAccelerated = "Vector128.IsHardwareAccelerated";
 

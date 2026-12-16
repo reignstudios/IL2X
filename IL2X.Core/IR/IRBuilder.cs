@@ -1424,6 +1424,10 @@ public sealed partial class IRBuilder
 			case RuntimeIntrinsics.InstructionSetIsSupported:
 				PushInt32(target.DeclaringType.IsInstructionSetSupported ? 1 : 0);
 				return;
+			case RuntimeIntrinsics.Vector64IsHardwareAccelerated:
+				// no level has instructions for vectors of 64 bits: they are plain code everywhere
+				PushInt32(0);
+				return;
 			case RuntimeIntrinsics.Vector128IsHardwareAccelerated:
 			case RuntimeIntrinsics.VectorIsHardwareAccelerated:
 				PushInt32(types.Simd.IsVector128Accelerated ? 1 : 0);

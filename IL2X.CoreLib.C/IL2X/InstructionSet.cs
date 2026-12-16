@@ -75,7 +75,7 @@ namespace IL2X
 	}
 
 	/// <summary>
-	/// Marks a SIMD vector struct. <see cref="Bits"/> is its size (128, 256 or 512), or 0 for System.Numerics.Vector&lt;T&gt;
+	/// Marks a SIMD vector struct. <see cref="Bits"/> is its size (64, 128, 256 or 512), or 0 for System.Numerics.Vector&lt;T&gt;
 	/// whose size is chosen by the SIMD level of the build.
 	///
 	/// Vectors are ordinary structs in generated code, so they work without any SIMD support. Vectors of a fixed
