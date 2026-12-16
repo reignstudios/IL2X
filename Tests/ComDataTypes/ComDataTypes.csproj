@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    The native code of the test is part of the program, as in the NativeLibrary test: the test runner builds
+    DataNative.c with the compiler of the run, and the linker binds the P/Invoke methods to it.
+  -->
+  <ItemGroup>
+    <DirectPInvoke Include="DataNative" />
+    <NativeLibrary Include="DataNative.c" />
+  </ItemGroup>
+
+</Project>
