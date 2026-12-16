@@ -1,0 +1,110 @@
+-- the Gregorian calendar
+1 1 1 0 SolarCalendar Localized False
+0001-01-01 00:00:00.000 Unspecified | 9999-12-31 23:59:59.999 Unspecified
+USEnglish 3 ArgumentOutOfRangeException type ArgumentOutOfRangeException type
+2024 2 29 Thursday 60 1 13 45 59 123
+1: 31 28 31 30 31 30 31 31 30 31 30 31 365 leap False False 0
+1900: 31 28 31 30 31 30 31 31 30 31 30 31 365 leap False False 0
+2000: 31 29 31 30 31 30 31 31 30 31 30 31 366 leap True True 0
+2023: 31 28 31 30 31 30 31 31 30 31 30 31 365 leap False False 0
+2024: 31 29 31 30 31 30 31 31 30 31 30 31 366 leap True True 0
+2100: 31 28 31 30 31 30 31 31 30 31 30 31 365 leap False False 0
+9999: 31 28 31 30 31 30 31 31 30 31 30 31 365 leap False False 0
+True False False False 29
+ArgumentOutOfRangeException month | ArgumentOutOfRangeException year | ArgumentOutOfRangeException year | ArgumentOutOfRangeException era
+ArgumentOutOfRangeException year | ArgumentOutOfRangeException era | ArgumentOutOfRangeException day | ArgumentOutOfRangeException year
+2024-12-31 23:59:58.007 Unspecified | 0001-01-01 00:00:00.000 Unspecified
+ArgumentOutOfRangeException  | ArgumentOutOfRangeException era
+2049 2000 2049 1950 1999 1987 ArgumentOutOfRangeException year ArgumentOutOfRangeException year
+2099 2000 2050 2099 ArgumentOutOfRangeException value
+2029 2099 False
+-- adding
+2024-02-01 22:30:15.500 Unspecified | 2023-12-31 22:30:15.500 Unspecified | 2025-01-31 22:30:15.500 Unspecified
+2024-02-29 22:30:15.500 Unspecified | 2024-04-30 22:30:15.500 Unspecified | 2023-11-30 22:30:15.500 Unspecified | 2025-02-28 22:30:15.500 Unspecified
+2023-12-31 22:30:15.500 Unspecified | 2023-01-31 22:30:15.500 Unspecified | 2022-12-31 22:30:15.500 Unspecified | 2024-01-31 22:30:15.500 Unspecified
+2025-02-28 00:00:00.000 Unspecified | 2028-02-29 00:00:00.000 Unspecified | 0001-01-31 22:30:15.500 Unspecified
+2024-02-14 22:30:15.500 Unspecified | 2024-02-01 00:30:15.500 Unspecified | 2024-01-31 21:59:15.500 Unspecified | 2024-01-31 22:31:00.500 Unspecified | 2024-01-31 22:30:16.000 Unspecified
+ArgumentOutOfRangeException months | ArgumentOutOfRangeException  | ArgumentOutOfRangeException  | ArgumentException | ArgumentException | ArgumentOutOfRangeException value
+-- the week of the year
+                day   FirstDay  FullWeek  FourDays  (first day of the week Sunday / Monday)
+2024-01-01 Monday          1/1      53/1       1/1
+2024-01-06 Saturday        1/1      53/1       1/1
+2024-01-07 Sunday          2/1       1/1       2/1
+2024-01-08 Monday          2/2       1/2       2/2
+2024-06-15 Saturday      24/24     23/24     24/24
+2024-12-29 Sunday        53/52     52/52     53/52
+2024-12-31 Tuesday       53/53     52/53     53/53
+2021-01-01 Friday          1/1     52/52     53/53
+2021-01-03 Sunday          2/1      1/52      1/53
+2021-01-04 Monday          2/2       1/1       1/1
+2020-12-31 Thursday      53/53     52/52     53/53
+2023-01-01 Sunday          1/1      1/52      1/52
+2022-12-31 Saturday      53/53     52/52     52/52
+2016-01-03 Sunday          2/1      1/52      1/53
+0001-01-01 Monday          1/1      53/1       1/1
+0001-01-07 Sunday          2/1       1/1       2/1
+9999-12-31 Friday        53/53     52/52     52/52
+18 52
+ArgumentOutOfRangeException rule | ArgumentOutOfRangeException firstDayOfWeek
+-- weeks of ISO 8601
+2024-01-01 Monday    week  1 of 2024
+2024-12-29 Sunday    week 52 of 2024
+2024-12-30 Monday    week  1 of 2025
+2021-01-01 Friday    week 53 of 2020
+2021-01-03 Sunday    week 53 of 2020
+2021-01-04 Monday    week  1 of 2021
+2020-12-31 Thursday  week 53 of 2020
+2023-01-01 Sunday    week 52 of 2022
+2026-12-31 Thursday  week 53 of 2026
+2027-01-03 Sunday    week 53 of 2026
+2024-06-15 Saturday  week 24 of 2024
+0001-01-01 Monday    week  1 of 1
+9999-12-31 Friday    week 52 of 9999
+1:52 2015:53 2019:52 2020:53 2021:52 2024:52 2026:53 2032:53 9999:52 
+2021-01-04 00:00:00.000 Unspecified | 2022-01-02 00:00:00.000 Unspecified | 2019-12-30 00:00:00.000 Unspecified | 2021-01-03 00:00:00.000 Unspecified
+2024-01-01 00:00:00.000 Unspecified | 2024-01-07 00:00:00.000 Unspecified | 2024-01-07 00:00:00.000 Unspecified | 2021-01-01 00:00:00.000 Unspecified | 2022-01-03 00:00:00.000 Unspecified
+53 2020 2024-03-06
+ArgumentOutOfRangeException year | ArgumentOutOfRangeException week | ArgumentOutOfRangeException week | ArgumentOutOfRangeException dayOfWeek | ArgumentOutOfRangeException year
+-- the names and patterns of the invariant culture
+Sunday,Monday,Tuesday,Wednesday,Thursday,Friday,Saturday
+Sun,Mon,Tue,Wed,Thu,Fri,Sat
+Su,Mo,Tu,We,Th,Fr,Sa
+13: January,February,March,April,May,June,July,August,September,October,November,December,
+13: Jan,Feb,Mar,Apr,May,Jun,Jul,Aug,Sep,Oct,Nov,Dec,
+January,February,March,April,May,June,July,August,September,October,November,December, | Jan,Feb,Mar,Apr,May,Jun,Jul,Aug,Sep,Oct,Nov,Dec,
+Wednesday Sat Su September Dec [] ArgumentOutOfRangeException month ArgumentOutOfRangeException dayofweek
+AM PM / : Sunday FirstDay True True
+MM/dd/yyyy | dddd, dd MMMM yyyy | HH:mm | HH:mm:ss | dddd, dd MMMM yyyy HH:mm:ss
+MMMM dd | yyyy MMMM | ddd, dd MMM yyyy HH':'mm':'ss 'GMT' | yyyy'-'MM'-'dd'T'HH':'mm':'ss | yyyy'-'MM'-'dd HH':'mm':'ss'Z'
+A.D. A.D. AD 1 1 1 -1 -1 ArgumentOutOfRangeException era
+Sunday False
+Saturday, 09 March 2024 | 03/09/2024 | Saturday, 09 March 2024 07:05:03 | 2024 March | 2024-03-09T07:05:03
+False True Sa Sunday True True
+InvalidOperationException
+ArgumentOutOfRangeException value True
+ArgumentNullException value
+False True False True False True
+True Sunday Mo May 1 True True True
+-- months
+2024 February, weeks start with Sunday
+    Su Mo Tu We Th Fr Sa
+ 5:  .  .  .  .  1  2  3
+ 6:  4  5  6  7  8  9 10
+ 7: 11 12 13 14 15 16 17
+ 8: 18 19 20 21 22 23 24
+ 9: 25 26 27 28 29  .  .
+2024 December, weeks start with Monday
+    Mo Tu We Th Fr Sa Su
+48:  .  .  .  .  .  .  1
+49:  2  3  4  5  6  7  8
+50:  9 10 11 12 13 14 15
+51: 16 17 18 19 20 21 22
+52: 23 24 25 26 27 28 29
+53: 30 31  .  .  .  .  .
+2021 January, weeks start with Monday
+    Mo Tu We Th Fr Sa Su
+53:  .  .  .  .  1  2  3
+ 1:  4  5  6  7  8  9 10
+ 2: 11 12 13 14 15 16 17
+ 3: 18 19 20 21 22 23 24
+ 4: 25 26 27 28 29 30 31

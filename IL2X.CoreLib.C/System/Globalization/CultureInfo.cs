@@ -105,6 +105,12 @@ namespace System.Globalization
 
 		public virtual NumberFormatInfo NumberFormat => NumberFormatInfo.InvariantInfo;
 		public virtual TextInfo TextInfo => TextInfo.Invariant;
+		public virtual DateTimeFormatInfo DateTimeFormat => DateTimeFormatInfo.InvariantInfo;
+
+		/// <summary>The calendar of the culture: the Gregorian one, the only calendar of this library.</summary>
+		public virtual Calendar Calendar => DateTimeFormatInfo.InvariantInfo.Calendar;
+
+		public virtual Calendar[] OptionalCalendars => new Calendar[] { new GregorianCalendar() };
 
 		/// <summary>Deviation from .NET: always null, because type objects do not exist at run time.</summary>
 		public virtual object? GetFormat(Type? formatType) => null;
