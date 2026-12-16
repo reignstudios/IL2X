@@ -1,0 +1,36 @@
+-- fields of objects
+1
+name1.0 name1.1 name1.2 name1.3
+pair1.0=0/0 pair1.1=pair1. value 1/1 pair1.2=22/2 pair1.3=pair1. value 3/3 pair1.4=44/4
+entry1.0=0,0 entry1.1=null entry1.2=2,4
+100 [row1.0.0=0/0 row1.0.1=row1.0. value 1/1 row1.0.2=22/2 row1.0.3=row1.0. value 3/3 row1.0.4=44/4] row1. after 0 | 101 [row1.1.0=0/0 row1.1.1=row1.1. value 1/1 row1.1.2=22/2 row1.1.3=row1.1. value 3/3 row1.1.4=44/4] row1. after 1
+generic.0=0/0 generic.1=generic. value 1/1 generic.2=22/2 generic.3=generic. value 3/3 generic.4=44/4
+-- boxes
+boxed.0=0/0 boxed.1=boxed. value 1/1 boxed.2=22/2 boxed.3=boxed. value 3/3 boxed.4=44/4
+boxed entry.0=0,0 boxed entry.1=null boxed entry.2=2,4
+100 [boxed row.0.0=0/0 boxed row.0.1=boxed row.0. value 1/1 boxed row.0.2=22/2 boxed row.0.3=boxed row.0. value 3/3 boxed row.0.4=44/4] boxed row. after 0 | 101 [boxed row.1.0=0/0 boxed row.1.1=boxed row.1. value 1/1 boxed row.1.2=22/2 boxed row.1.3=boxed row.1. value 3/3 boxed row.1.4=44/4] boxed row. after 1
+-- elements of arrays and collections
+array0.0=0/0 array0.1=array0. value 1/1 array0.2=22/2 array0.3=array0. value 3/3 array0.4=44/4
+array1.0=0/0 array1.1=array1. value 1/1 array1.2=22/2 array1.3=array1. value 3/3 array1.4=44/4
+array2.0=0/0 array2.1=array2. value 1/1 array2.2=22/2 array2.3=array2. value 3/3 array2.4=44/4
+list0.0=0,0 list0.1=null list0.2=2,4
+list1.0=0,0 list1.1=null list1.2=2,4
+list2.0=0,0 list2.1=null list2.2=2,4
+table0.0 table0.1 table0.2 table0.3
+table1.0 table1.1 table1.2 table1.3
+table2.0 table2.1 table2.2 table2.3
+-- static fields
+static.0=0/0 static.1=static. value 1/1 static.2=22/2 static.3=static. value 3/3 static.4=44/4
+100 [static row.0.0=0/0 static row.0.1=static row.0. value 1/1 static row.0.2=22/2 static row.0.3=static row.0. value 3/3 static row.0.4=44/4] static row. after 0 | 101 [static row.1.0=0/0 static row.1.1=static row.1. value 1/1 static row.1.2=22/2 static row.1.3=static row.1. value 3/3 static row.1.4=44/4] static row. after 1
+-- locals, arguments and results
+local.0 local.1 local.2 local.3
+local pair.0=0/0 local pair.1=local pair. value 1/1 local pair.2=22/2 local pair.3=local pair. value 3/3 local pair.4=44/4
+local entry.0=0,0 local entry.1=null local entry.2=2,4
+100 [local row.0.0=0/0 local row.0.1=local row.0. value 1/1 local row.0.2=22/2 local row.0.3=local row.0. value 3/3 local row.0.4=44/4] local row. after 0 | 101 [local row.1.0=0/0 local row.1.1=local row.1. value 1/1 local row.1.2=22/2 local row.1.3=local row.1. value 3/3 local row.1.4=44/4] local row. after 1
+local pair.0=0/0 local pair.1=local pair. value 1/1 local pair.2=22/2 local pair.3=local pair. value 3/3 changed 4=changed value 4/4 ; 100 [argument.0.0=0/0 argument.0.1=argument.0. value 1/1 argument.0.2=22/2 argument.0.3=argument.0. value 3/3 argument.0.4=44/4] argument. after 0 | 101 [argument.1.0=0/0 argument.1.1=argument.1. value 1/1 argument.1.2=22/2 argument.1.3=argument.1. value 3/3 argument.1.4=44/4] argument. after 1
+local pair.0=0/0 local pair.1=local pair. value 1/1 local pair.2=22/2 local pair.3=local pair. value 3/3 local pair.4=44/4
+5 local pair.0=through the span 0/0 local pair.1=local pair. value 1/1 local pair.2=22/2 local pair.3=local pair. value 3/3 by reference 4=44/4
+5
+static.0=0/0 static.1=static. value 1/1 static.2=22/2 static.3=static. value 3/3 static.4=44/4
+100 [boxed row.0.0=0/0 boxed row.0.1=boxed row.0. value 1/1 boxed row.0.2=22/2 boxed row.0.3=boxed row.0. value 3/3 boxed row.0.4=44/4] boxed row. after 0 | 101 [boxed row.1.0=0/0 boxed row.1.1=boxed row.1. value 1/1 boxed row.1.2=22/2 boxed row.1.3=boxed row.1. value 3/3 boxed row.1.4=44/4] boxed row. after 1
+done

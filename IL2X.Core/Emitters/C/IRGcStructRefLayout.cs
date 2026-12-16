@@ -24,7 +24,9 @@ internal static class IRGcStructRefLayout
 			}
 			else if (field.FieldType.Kind == ResolvedTypeKind.Struct && field.FieldType.ContainsReferences)
 			{
-				count += CountLeaves(field.FieldType);
+				// the elements of an inline array of structs hold their references each
+				int length = structType.InlineArrayLength > 1 ? structType.InlineArrayLength : 1;
+				count += length * CountLeaves(field.FieldType);
 			}
 		}
 		return count;
@@ -57,8 +59,14 @@ internal static class IRGcStructRefLayout
 			{
 				var nested = new List<string>();
 				AppendOffsetExpressions(field.FieldType, names.CType(field.FieldType), names, nested);
-				foreach (string leaf in nested)
-					offsets.Add("(il2x_u32)(" + fieldOffset + ") + (" + leaf + ")");
+				int length = structType.InlineArrayLength > 1 ? structType.InlineArrayLength : 1;
+				string elementSize = "sizeof(" + names.CType(field.FieldType) + ")";
+				for (int i = 0; i != length; ++i)
+				{
+					string elementOffset = i == 0 ? fieldOffset : fieldOffset + " + " + i.ToString(System.Globalization.CultureInfo.InvariantCulture) + " * " + elementSize;
+					foreach (string leaf in nested)
+						offsets.Add("(il2x_u32)(" + elementOffset + ") + (" + leaf + ")");
+				}
 			}
 		}
 	}
@@ -82,7 +90,10 @@ internal static class IRGcStructRefLayout
 			}
 			else if (field.FieldType.Kind == ResolvedTypeKind.Struct && field.FieldType.ContainsReferences)
 			{
+				int length = structType.InlineArrayLength > 1 ? structType.InlineArrayLength : 1;
 				AppendFieldAccesses(field.FieldType, first, names, accesses);
+				for (int i = 1; i < length; ++i)
+					AppendFieldAccesses(field.FieldType, prefix + ".il2x_more[" + (i - 1).ToString(System.Globalization.CultureInfo.InvariantCulture) + "]", names, accesses);
 			}
 		}
 	}
