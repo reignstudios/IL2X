@@ -30,6 +30,12 @@ namespace System
 		/// <summary>The number of processors the program can use; 1 on platforms that cannot tell.</summary>
 		public static int ProcessorCount => RuntimeNative.EnvironmentProcessorCount();
 
+		/// <summary>
+		/// The number the system gave the process of the program. In the browser and in Native Client, where
+		/// there are no processes, it is 42, as in .NET in the browser.
+		/// </summary>
+		public static int ProcessId => RuntimeNative.ProcessId();
+
 		/// <summary>The operating system the program runs on and its version (the release of the kernel outside Windows).</summary>
 		public static OperatingSystem OSVersion => OperatingSystem.Current;
 

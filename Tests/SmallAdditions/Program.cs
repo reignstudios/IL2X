@@ -114,6 +114,10 @@ internal static class Program
 		Console.WriteLine(unreachable.Message + " " + unreachable.HResult.ToString("X8") + ", a SystemException: " + ((Exception)unreachable is SystemException));
 		Console.WriteLine(new UnreachableException("custom").Message + ", " + (new UnreachableException(null).Message == unreachable.Message) + ", "
 			+ new UnreachableException("outer", new FormatException()).InnerException!.GetType().Name);
+
+		Console.WriteLine("-- the process");
+		int process = Environment.ProcessId;
+		Console.WriteLine((process > 0) + " " + (process == Environment.ProcessId));
 		return 0;
 	}
 }

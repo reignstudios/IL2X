@@ -111,6 +111,10 @@ namespace IL2X.Runtime
 		[NativeExtern(NativeTarget.C, "il2x_environment_processor_count", Header = "il2x_environment.h")]
 		internal static extern int EnvironmentProcessorCount();
 
+		/// <summary>The number the system gave this process; 42 where there are no processes.</summary>
+		[NativeExtern(NativeTarget.C, "il2x_process_id", Header = "il2x_process.h")]
+		internal static extern int ProcessId();
+
 		/// <summary>The length of the value of an environment variable, stored in the buffer when it fits; -1 when there is no such variable.</summary>
 		[NativeExtern(NativeTarget.C, "il2x_environment_get_variable", Header = "il2x_environment.h")]
 		internal static extern int EnvironmentGetVariable(char* name, int nameLength, char* buffer, int capacity);
