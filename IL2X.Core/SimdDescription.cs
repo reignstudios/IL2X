@@ -13,16 +13,51 @@ public enum TargetArchitecture
 	Arm64
 }
 
+/// <summary>The vector types whose instructions a build chooses (see <see cref="SimdDescription.VectorChoice"/>).</summary>
+public enum VectorType
+{
+	Vector64,
+	Vector128,
+	Vector256,
+	Vector512,
+	/// <summary>System.Numerics.Vector&lt;T&gt;.</summary>
+	Vector
+}
+
+/// <summary>What the operations of a vector type run on.</summary>
+public enum VectorSet
+{
+	/// <summary>Portable code, element by element.</summary>
+	Software,
+	/// <summary>128 bit instructions (SSE2 and what the build level has above it). Needs x86-64-v1.</summary>
+	Sse,
+	/// <summary>256 bit instructions. Needs x86-64-v3.</summary>
+	Avx2,
+	/// <summary>512 bit instructions. Needs x86-64-v4.</summary>
+	Avx512
+}
+
 /// <summary>
-/// One SIMD level: the CPU instruction sets the generated code may use.
+/// The SIMD side of one build: the CPU instruction sets the generated code may use, and what each vector type
+/// runs on.
 ///
 /// IL2X models what .NET Native AOT does for a fixed set of instruction sets: <c>Sse2.IsSupported</c>,
-/// <c>Vector128.IsHardwareAccelerated</c>, <c>Vector&lt;T&gt;.Count</c> and the like are constants of the level,
+/// <c>Vector128.IsHardwareAccelerated</c>, <c>Vector&lt;T&gt;.Count</c> and the like are constants of the build,
 /// and code behind a check that is false is not compiled at all. Nothing is checked at run time, not at launch
-/// either: a program built for a level needs a CPU that has it and ends with an illegal instruction on one that
-/// does not. A publish makes one build for one level (see <see cref="TargetDescription.Simd"/>); to cover CPUs
-/// with different capabilities a program is published once for each. <see cref="None"/>, the default, uses no
-/// intrinsics at all: every vector operation runs its portable implementation, on any CPU and with any C compiler.
+/// either: a program needs a CPU that has its build level and ends with an illegal instruction on one that does
+/// not. A publish makes one build (see <see cref="TargetDescription.Simd"/>); to cover CPUs with different
+/// capabilities a program is published once for each. <see cref="None"/>, the default, uses no intrinsics at all:
+/// every vector operation runs its portable implementation, on any CPU and with any C compiler.
+///
+/// Two things are kept apart:
+///  - The build level (<see cref="BuildLevel"/>, <see cref="InstructionSets"/>): what the CPU has to have. The
+///    intrinsics classes (<c>Avx2.IsSupported</c>), the C compiler flags and the C types of the vectors follow it.
+///  - The choice for each vector type (<see cref="VectorChoice"/>): what its operations run on.
+///    <c>IsHardwareAccelerated</c> and the size of <c>Vector&lt;T&gt;</c> follow it.
+/// A level alone gives every type the widest instructions the level has for it, and the build level is that level.
+/// A choice may be given for a single type: below the level it takes instructions away from that type only; above
+/// the level it raises the build level to the lowest level that has the set, for the whole program, because the
+/// C compiler flags cannot be limited to one type.
 /// </summary>
 public sealed class SimdDescription
 {
@@ -54,20 +89,38 @@ public sealed class SimdDescription
 	/// <summary>Names kept for levels IL2X has no classes for yet (ARMv8.2-A, ARMv9.0-A, ARMv8 in 32 bit mode).</summary>
 	private static readonly string[] reservedLevels = ["arm64-v2", "arm64-v3", "arm-v2"];
 
-	private readonly SortedSet<InstructionSet> instructionSets;
+	/// <summary>The level a set of <see cref="VectorSet"/> needs, as an index into the x86 rows of <see cref="levels"/>; -1 for none.</summary>
+	private static int LevelIndex(VectorSet set) => set switch
+	{
+		VectorSet.Sse => 0,
+		VectorSet.Avx2 => 2,
+		VectorSet.Avx512 => 3,
+		_ => -1
+	};
 
-	private SimdDescription(string name, TargetArchitecture architecture, IEnumerable<InstructionSet> instructionSets)
+	private readonly SortedSet<InstructionSet> instructionSets;
+	private readonly VectorSet[] vectorChoices;
+
+	private SimdDescription(string name, string buildLevel, TargetArchitecture architecture, IEnumerable<InstructionSet> instructionSets, VectorSet[] vectorChoices)
 	{
 		Name = name;
+		BuildLevel = buildLevel;
 		this.instructionSets = new SortedSet<InstructionSet>(instructionSets);
+		this.vectorChoices = vectorChoices;
 		Architecture = this.instructionSets.Count == 0 ? TargetArchitecture.Unknown : architecture;
 	}
 
 	/// <summary>The level without intrinsics: portable code only. The default on every architecture.</summary>
-	public static SimdDescription None { get; } = new("none", TargetArchitecture.Unknown, []);
+	public static SimdDescription None { get; } = new("none", "none", TargetArchitecture.Unknown, [], new VectorSet[5]);
 
-	/// <summary>The name of the level.</summary>
+	/// <summary>The name of the level that was asked for.</summary>
 	public string Name { get; }
+
+	/// <summary>
+	/// The name of the level the program is built for and a CPU has to have to run it: <see cref="Name"/>, or the
+	/// lowest level above it that has every set a vector type was put on. <see cref="InstructionSets"/> are its sets.
+	/// </summary>
+	public string BuildLevel { get; }
 
 	/// <summary>The CPU family the intrinsics are for; <see cref="TargetArchitecture.Unknown"/> when there are none.</summary>
 	public TargetArchitecture Architecture { get; }
@@ -81,20 +134,30 @@ public sealed class SimdDescription
 	public bool IsArm => Architecture is TargetArchitecture.Arm or TargetArchitecture.Arm64;
 	public bool Is64Bit => Architecture is TargetArchitecture.X64 or TargetArchitecture.Arm64;
 
+	/// <summary>Whether the build level has the instruction set: what the intrinsics classes and the C compiler flags go by.</summary>
 	public bool IsSupported(InstructionSet instructionSet) => instructionSets.Contains(instructionSet);
 
 	/// <summary>
-	/// Vector128 operations run on SIMD instructions. As in .NET this needs SSE2 on x86.
+	/// What the operations of a vector type run on. A type that is not on the instructions of its own width runs
+	/// on the next narrower type and has that type's choice: Vector256 on <see cref="VectorSet.Sse"/> is two
+	/// Vector128 halves, Vector512 on <see cref="VectorSet.Avx2"/> two Vector256 halves.
 	///
-	/// Deviation from .NET: with NEON the answer is false. The vector types of IL2X.CoreLib.C have no NEON
-	/// implementation yet, so on ARM they run their portable code (which C compilers vectorize where they can);
-	/// reporting acceleration would send programs down the path they wrote for fast vectors. The NEON
-	/// instructions themselves are available through System.Runtime.Intrinsics.Arm.AdvSimd.
+	/// A level gives every type the widest instructions it has for it: Vector128 SSE from x86-64-v1, Vector256
+	/// AVX2 from x86-64-v3, Vector512 AVX-512 with x86-64-v4. Vector&lt;T&gt; is on AVX2 (256 bits) from x86-64-v3
+	/// and goes with Vector128 below it. Vector64 is portable code in every level.
+	///
+	/// Deviation from .NET: with NEON every type is <see cref="VectorSet.Software"/>. The vector types of
+	/// IL2X.CoreLib.C have no NEON implementation yet, so on ARM they run their portable code (which C compilers
+	/// vectorize where they can); reporting acceleration would send programs down the path they wrote for fast
+	/// vectors. The NEON instructions themselves are available through System.Runtime.Intrinsics.Arm.AdvSimd.
 	/// </summary>
-	public bool IsVector128Accelerated => IsSupported(InstructionSet.Sse2);
+	public VectorSet VectorChoice(VectorType type) => vectorChoices[(int)type];
+
+	/// <summary>Vector128 operations run on SIMD instructions. As in .NET this needs SSE2 on x86.</summary>
+	public bool IsVector128Accelerated => VectorChoice(VectorType.Vector128) == VectorSet.Sse;
 
 	/// <summary>Vector256 operations run on 256 bit instructions. As in .NET this needs AVX2 (AVX alone has no integer operations).</summary>
-	public bool IsVector256Accelerated => IsSupported(InstructionSet.Avx2);
+	public bool IsVector256Accelerated => VectorChoice(VectorType.Vector256) == VectorSet.Avx2;
 
 	/// <summary>
 	/// Vector512 operations run on 512 bit instructions. As in .NET this needs x86-64-v4 (AVX-512 F, BW, CD, DQ
@@ -104,13 +167,13 @@ public sealed class SimdDescription
 	/// (the first Intel generations with AVX-512): a level does not know the CPU it will run on, so
 	/// naming x86-64-v4 is taken as the wish to use it.
 	/// </summary>
-	public bool IsVector512Accelerated => IsSupported(InstructionSet.Avx512F);
+	public bool IsVector512Accelerated => VectorChoice(VectorType.Vector512) == VectorSet.Avx512;
 
 	/// <summary>
-	/// Size of System.Numerics.Vector&lt;T&gt;: 256 bits with AVX2 and 128 bits otherwise. As in .NET it stays at
+	/// Size of System.Numerics.Vector&lt;T&gt;: 256 bits on AVX2 and 128 bits otherwise. As in .NET it stays at
 	/// 256 bits with AVX-512; programs that want 512 bit vectors use Vector512.
 	/// </summary>
-	public int VectorBits => IsVector256Accelerated ? 256 : 128;
+	public int VectorBits => VectorChoice(VectorType.Vector) == VectorSet.Avx2 ? 256 : 128;
 
 	public static TargetArchitecture HostArchitecture => RuntimeInformation.ProcessArchitecture switch
 	{
@@ -130,32 +193,80 @@ public sealed class SimdDescription
 	/// Throws <see cref="FormatException"/> for a name that is not a level, is reserved for later, or belongs to
 	/// another architecture.
 	/// </summary>
-	public static SimdDescription Parse(string text, TargetArchitecture architecture)
+	public static SimdDescription Parse(string text, TargetArchitecture architecture) => Parse(text, architecture, []);
+
+	/// <summary>
+	/// The build of a level (see <see cref="Parse(string, TargetArchitecture)"/>) with the vector types of
+	/// <paramref name="vectorChoices"/> put on the set named for them. The other types keep what the level gives
+	/// them (see <see cref="VectorChoice"/>). The build level is the level, or the lowest level above it that has
+	/// every set named. Throws <see cref="FormatException"/> for a set the architecture does not have.
+	/// </summary>
+	public static SimdDescription Parse(string text, TargetArchitecture architecture, IReadOnlyList<KeyValuePair<VectorType, VectorSet>> vectorChoices)
 	{
 		string name = text.Trim().ToLowerInvariant();
-		if (name == "none") return None;
-
-		if (reservedLevels.Contains(name))
+		int index = -1;
+		if (name != "none")
 		{
-			throw new FormatException($"The SIMD level '{name}' is reserved for later: IL2X has no instruction sets for it yet (expected {Syntax})");
+			if (reservedLevels.Contains(name))
+			{
+				throw new FormatException($"The SIMD level '{name}' is reserved for later: IL2X has no instruction sets for it yet (expected {Syntax})");
+			}
+
+			index = Array.FindIndex(levels, level => level.Name == name);
+			if (index < 0) throw new FormatException($"Unknown SIMD level '{text.Trim()}' (expected {Syntax})");
+
+			var architectures = levels[index].Architectures;
+			if (!architectures.Contains(architecture))
+			{
+				string family = string.Join(" and ", architectures.Select(ArchitectureName));
+				throw new FormatException($"'{name}' is a SIMD level of {family}, but the target architecture is {ArchitectureName(architecture)}");
+			}
 		}
 
-		int index = Array.FindIndex(levels, level => level.Name == name);
-		if (index < 0) throw new FormatException($"Unknown SIMD level '{text.Trim()}' (expected {Syntax})");
-
-		var architectures = levels[index].Architectures;
-		if (!architectures.Contains(architecture))
+		// The build level: the level, raised to the one the sets named for vector types need. Those sets are x86
+		// instructions, and the x86 levels are the first rows of the table, so an index is a level there.
+		int buildIndex = index;
+		foreach (var choice in vectorChoices)
 		{
-			string family = string.Join(" and ", architectures.Select(ArchitectureName));
-			throw new FormatException($"'{name}' is a SIMD level of {family}, but the target architecture is {ArchitectureName(architecture)}");
+			int needed = LevelIndex(choice.Value);
+			if (needed < 0) continue;
+			if (!x86.Contains(architecture))
+			{
+				throw new FormatException($"'{choice.Value.ToString().ToLowerInvariant()}' is an instruction set of {string.Join(" and ", x86.Select(ArchitectureName))}, but the target architecture is {ArchitectureName(architecture)}");
+			}
+			buildIndex = Math.Max(buildIndex, needed);
 		}
+		if (buildIndex < 0) return None;
 
 		var sets = new List<InstructionSet>();
+		for (int i = 0; i <= buildIndex; ++i)
+		{
+			if (levels[i].Architectures == levels[buildIndex].Architectures) sets.AddRange(levels[i].Adds);
+		}
+
+		// What the level asked for gives each type, narrowest first: a type without instructions of its own width
+		// goes with the next narrower one, so a choice for that one reaches it too.
+		var levelSets = new HashSet<InstructionSet>();
 		for (int i = 0; i <= index; ++i)
 		{
-			if (levels[i].Architectures == architectures) sets.AddRange(levels[i].Adds);
+			if (levels[i].Architectures == levels[index].Architectures) levelSets.UnionWith(levels[i].Adds);
 		}
-		return new SimdDescription(name, architecture, sets);
+		var given = new Dictionary<VectorType, VectorSet>();
+		foreach (var choice in vectorChoices) given[choice.Key] = choice.Value;
+
+		var choices = new VectorSet[5];
+		VectorSet Choose(VectorType type, bool levelHasOwnWidth, VectorSet ownWidth, VectorType narrower)
+		{
+			if (given.TryGetValue(type, out var set)) return set;
+			return levelHasOwnWidth ? ownWidth : choices[(int)narrower];
+		}
+		choices[(int)VectorType.Vector64] = given.GetValueOrDefault(VectorType.Vector64, VectorSet.Software);
+		choices[(int)VectorType.Vector128] = given.GetValueOrDefault(VectorType.Vector128, levelSets.Contains(InstructionSet.Sse2) ? VectorSet.Sse : VectorSet.Software);
+		choices[(int)VectorType.Vector256] = Choose(VectorType.Vector256, levelSets.Contains(InstructionSet.Avx2), VectorSet.Avx2, VectorType.Vector128);
+		choices[(int)VectorType.Vector512] = Choose(VectorType.Vector512, levelSets.Contains(InstructionSet.Avx512F), VectorSet.Avx512, VectorType.Vector256);
+		choices[(int)VectorType.Vector] = Choose(VectorType.Vector, levelSets.Contains(InstructionSet.Avx2), VectorSet.Avx2, VectorType.Vector128);
+
+		return new SimdDescription(name, levels[buildIndex].Name, architecture, sets, choices);
 	}
 
 	private static string ArchitectureName(TargetArchitecture architecture) => architecture.ToString().ToLowerInvariant();
