@@ -7,9 +7,10 @@ using System.Runtime.Intrinsics.X86;
 // What a SIMD level is: the answers of IsSupported, IsHardwareAccelerated and Vector<T>.Count, which are
 // constants of the compiled program, and the code path each of them selects.
 //
-// The output differs per level: ExpectedOutput.txt holds it for the default (none) and
-// ExpectedOutput.<level>.txt for a level. On .NET, where the CPU decides, the exit code counts the answers
-// that contradict each other.
+// The output differs per level: ExpectedOutput.txt holds it for the default (none),
+// ExpectedOutput.<level>.txt for a level and ExpectedOutput.<level>+<choices>.txt for a level with vector
+// types put on other instructions (--simd-vector). On .NET, where the CPU decides, the exit code counts the
+// answers that contradict each other.
 internal static class Program
 {
 	private static int failures;
@@ -206,15 +207,19 @@ internal static class Program
 		Console.WriteLine("Vector256<float>.Count: " + Vector256<float>.Count.ToString());
 		Console.WriteLine("Vector512<float>.Count: " + Vector512<float>.Count.ToString());
 
+		// A vector type is accelerated with the instructions of its own width. A wider type says nothing about a
+		// narrower one: a build can put Vector256 on AVX2 and leave Vector128 without SSE (--simd-vector).
 		Implies("Vector64", vector64, neon);
 		Implies("Vector128", vector128, sse2 || neon);
 		Implies("Vector256", vector256, avx2);
-		Implies("Vector256 without Vector128", vector256, vector128);
 		Implies("Vector512", vector512, avx512f && avx512bw && avx512cd && avx512dq && avx512fvl);
-		Implies("Vector512 without Vector256", vector512, vector256);
-		Implies("Vector", vector, vector128);
-		Implies("Vector128 without Vector", vector128, vector);
-		Implies("Vector<byte>.Count", true, Vector<byte>.Count == (vector256 ? 32 : 16) || !x86);
+
+		// Vector<T> is Vector256 where it has 256 bits and Vector128 where it has 128
+		bool wide = Vector<byte>.Count == 32;
+		Implies("Vector<byte>.Count", true, wide || Vector<byte>.Count == 16);
+		Implies("Vector<T> of 256 bits", wide, vector256);
+		Implies("Vector", vector, wide ? vector256 : vector128);
+		Implies("Vector128 without Vector", vector128 && !wide, vector);
 		Implies("Vector<short>.Count", true, Vector<short>.Count * 2 == Vector<byte>.Count);
 		Implies("Vector<int>.Count", true, Vector<int>.Count * 4 == Vector<byte>.Count);
 		Implies("Vector<float>.Count", true, Vector<float>.Count * 4 == Vector<byte>.Count);
