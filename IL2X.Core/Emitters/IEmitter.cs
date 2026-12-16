@@ -21,7 +21,7 @@ public sealed class EmitContext
 	/// <summary>The SIMD permutation <see cref="Program"/> was compiled for.</summary>
 	public required SimdDescription Simd { get; init; }
 
-	/// <summary>Absolute directory the target writes this permutation into.</summary>
+	/// <summary>Absolute directory the target writes its output into.</summary>
 	public required string OutputDirectory { get; init; }
 
 	public required DiagnosticBag Diagnostics { get; init; }

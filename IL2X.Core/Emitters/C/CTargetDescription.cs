@@ -103,12 +103,6 @@ public sealed class CTargetDescription : TargetDescription
 	/// </summary>
 	public TargetArchitecture Architecture { get; set; } = SimdDescription.HostArchitecture;
 
-	/// <summary>
-	/// Without explicit permutations the output uses no intrinsics: portable code that runs on any CPU of the
-	/// architecture. An instruction set is only used when a permutation names it.
-	/// </summary>
-	public override SimdDescription DefaultSimd => SimdDescription.None;
-
 	public CGarbageCollector GarbageCollector { get; set; } = CGarbageCollector.Portable;
 
 	/// <summary>PortableGC only: collect on every managed allocation (compile-time <c>IL2X_GC_STRESS</c>).</summary>

@@ -164,12 +164,22 @@ internal static class CommandLine
 		}
 	}
 
-	/// <summary>Parses a list of SIMD permutations, for example "none,sse2,avx2+fma".</summary>
-	public static List<SimdDescription> ParseSimd(string value, TargetArchitecture architecture)
+	/// <summary>
+	/// The SIMD permutation of the build from what <c>--simd</c> was given (<paramref name="values"/>, one entry
+	/// each time the option was there; none means no intrinsics). A run makes one build, so a list is an
+	/// error, and so is the option given a second time.
+	/// </summary>
+	public static SimdDescription ParseSimd(IReadOnlyList<string> values, TargetArchitecture architecture)
 	{
+		const string oneOnly = "A run makes one build; run once for each permutation.";
+		if (values.Count == 0) return SimdDescription.None;
+		if (values.Count > 1) throw new UsageException($"--simd was given more than once. {oneOnly}");
+
+		string value = values[0];
+		if (value.Contains(',') || value.Contains(';')) throw new UsageException($"'--simd {value}' names more than one SIMD permutation. {oneOnly}");
 		try
 		{
-			return SimdDescription.ParseList(value.Replace(';', ','), architecture);
+			return SimdDescription.Parse(value, architecture);
 		}
 		catch (FormatException exception)
 		{

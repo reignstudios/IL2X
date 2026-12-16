@@ -52,8 +52,9 @@ internal static class TestCommand
 		  --platform <name>        OS / API floor: win-11, win-10, win-7, linux, macos
 		                           (default: inferred from the host OS). Same meaning as publish --platform.
 		  --layout <list>          Output layouts to test: types, single (default: types).
-		  --simd <list>            SIMD permutations to test, see 'help publish' (default: none). Permutations
-		                           the CPU of this machine cannot run are skipped.
+		  --simd <name>            The SIMD permutation the tests are built for, see 'help publish' (default: none).
+		                           One value. The CPU of this machine has to have its instruction sets: nothing
+		                           checks that, and a program built for more ends with an illegal instruction.
 		  --configuration <cfg>    debug or release (default: release).
 		  --ide <vs>               Also generate IDE projects for every test.
 		  --no-build-tests         Do not rebuild the test programs with dotnet first.
@@ -125,10 +126,9 @@ internal static class TestCommand
 		}
 	}
 
-	/// <param name="Simd">The SIMD permutation, or null for the default of the target (not part of the name then).</param>
-	private sealed record Variant(CGarbageCollector GarbageCollector, bool SingleFile, SimdDescription? Simd)
+	private sealed record Variant(CGarbageCollector GarbageCollector, bool SingleFile)
 	{
-		public string Name => GarbageCollector.ToString().ToLowerInvariant() + "-" + (SingleFile ? "single" : "types") + (Simd != null ? "-" + Simd.Name : "");
+		public string Name => GarbageCollector.ToString().ToLowerInvariant() + "-" + (SingleFile ? "single" : "types");
 	}
 
 	public static int Run(string[] arguments)
@@ -140,7 +140,7 @@ internal static class TestCommand
 		CCompiler? named = null;
 		var collectors = new List<CGarbageCollector>();
 		var layouts = new List<bool>();
-		string? simdList = null;
+		var simdValues = new List<string>();
 		var configuration = CBuildConfiguration.Release;
 		var optimization = new OptimizationDescription();
 		var tools = new CToolLocations();
@@ -169,7 +169,7 @@ internal static class TestCommand
 				case "--configuration": configuration = CommandLine.ParseConfiguration(reader.Value(option)); break;
 				case "--3rdparty": thirdParty = reader.Value(option); break;
 				case "--no-build-tests": buildTests = false; break;
-				case "--simd": simdList = reader.Value(option); break;
+				case "--simd": simdValues.Add(reader.Value(option)); break;
 				case "-v" or "--verbose": verbose = true; break;
 				case "--platform": platform = CommandLine.ParsePlatform(reader.Value(option)); break;
 
@@ -262,32 +262,15 @@ internal static class TestCommand
 
 		if (collectors.Count == 0) collectors.Add(CGarbageCollector.Portable);
 		if (layouts.Count == 0) layouts.Add(false);
-		var permutations = new List<SimdDescription?>();
-		if (simdList != null)
-		{
-			foreach (var permutation in CommandLine.ParseSimd(simdList, SimdDescription.HostArchitecture))
-			{
-				if (permutation.CanRunOnHost) permutations.Add(permutation);
-				else Console.WriteLine($"Skipping the SIMD permutation '{permutation.Name}': the CPU of this machine does not support it");
-			}
-			if (permutations.Count == 0)
-			{
-				Console.Error.WriteLine("error: None of the SIMD permutations can run on this machine.");
-				return 1;
-			}
-		}
-		else
-		{
-			permutations.Add(null);
-		}
+
+		// every test is built once, for this permutation; the hosted compilers have no intrinsics
+		var simd = CommandLine.ParseSimd(simdValues, SimdDescription.HostArchitecture);
+		if (hostedRun) simd = SimdDescription.None;
 
 		var variants = new List<Variant>();
 		foreach (var collector in collectors.Distinct())
 		{
-			foreach (bool singleFile in layouts.Distinct())
-			{
-				foreach (var permutation in permutations) variants.Add(new Variant(collector, singleFile, permutation));
-			}
+			foreach (bool singleFile in layouts.Distinct()) variants.Add(new Variant(collector, singleFile));
 		}
 
 		// ---- build the test programs ----
@@ -308,7 +291,7 @@ internal static class TestCommand
 		}
 
 		// ---- compile and run ----
-		Console.WriteLine($"Running {tests.Count} tests with {toolchain}{(firefox ? " in Firefox" : chrome ? " in Chrome" : "")} in {variants.Count} configuration(s): {string.Join(", ", variants.Select(variant => variant.Name))}");
+		Console.WriteLine($"Running {tests.Count} tests with {toolchain}{(firefox ? " in Firefox" : chrome ? " in Chrome" : "")} in {variants.Count} configuration(s): {string.Join(", ", variants.Select(variant => variant.Name))}{(simd.IsEnabled ? ", simd " + simd.Name : "")}");
 		Console.WriteLine();
 
 		int passed = 0;
@@ -354,8 +337,7 @@ internal static class TestCommand
 				}
 				else target.ApplyPortableGcRootingForCompiler();
 				if (test.MaxEmbeddedResourceSize is long resourceLimit) target.MaxEmbeddedResourceSize = resourceLimit;
-				if (hostedRun) target.Simd.Add(SimdDescription.None);
-				else if (variant.Simd != null) target.Simd.Add(variant.Simd);
+				target.Simd = simd;
 				if (visualStudio) target.IdeProjects.Add(CIdeProject.VisualStudio);
 
 				var description = new CompilerDescription
@@ -419,8 +401,7 @@ internal static class TestCommand
 					result.Diagnostics.Error("Internal compiler error: " + exception);
 				}
 
-				// one SIMD permutation per variant, so one output
-				string? executable = result.Outputs.Select(emitted => emitted.Executable?.Path).FirstOrDefault(path => path != null);
+				string? executable = result.Output?.Executable?.Path;
 				string? failure;
 
 				if (test.ExpectedErrors.Length != 0)
@@ -452,8 +433,7 @@ internal static class TestCommand
 						Console.WriteLine($"SKIP  {label}: {reason}");
 						continue;
 					}
-					var expectedSimd = hostedRun ? SimdDescription.None : (variant.Simd ?? target.DefaultSimd);
-					string? expected = test.ExpectedOutputFor(expectedSimd, compiler, variant.SingleFile, options.GcStress);
+					string? expected = test.ExpectedOutputFor(simd, compiler, variant.SingleFile, options.GcStress);
 					failure = firefox ? RunTestInFirefox(test, executable, expected, timeoutSeconds, tools)
 						: chrome ? RunTestInChrome(test, compiler, executable, expected, timeoutSeconds, tools)
 						: RunTest(test, compiler, executable, expected, timeoutSeconds, tools);

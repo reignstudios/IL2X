@@ -12,15 +12,15 @@ public sealed class CompilationResult
 	public bool Success { get; internal set; }
 	public DiagnosticBag Diagnostics { get; } = new();
 
-	/// <summary>One result per SIMD permutation of the target that was emitted, in the order the target names them.</summary>
-	public List<EmitResult> Outputs { get; } = [];
+	/// <summary>What the target emitted; null when the run ended before that.</summary>
+	public EmitResult? Output { get; internal set; }
 }
 
 /// <summary>
 /// The IL2X pipeline: load assemblies, resolve and lower everything reachable from the entry point,
 /// run the IL optimizer over the whole program, then hand the result to the emitter of the target.
-/// The pipeline runs once per SIMD permutation the target asks for, because the permutation decides which
-/// code paths exist (see <see cref="SimdDescription"/>).
+/// A run makes one build, for the SIMD permutation of the target, which decides which code paths exist
+/// (see <see cref="SimdDescription"/>).
 /// </summary>
 public sealed class Compiler
 {
@@ -31,10 +31,7 @@ public sealed class Compiler
 		var result = new CompilationResult();
 		var diagnostics = result.Diagnostics;
 
-		// The metadata of a program is loaded once per SIMD permutation: resolved types carry the results of
-		// the analysis and the lowered code, both of which differ between permutations.
 		var loaders = new List<AssemblyLoader>();
-		var programs = new Dictionary<string, CompiledProgram?>(StringComparer.Ordinal);
 
 		try
 		{
@@ -60,37 +57,23 @@ public sealed class Compiler
 			var input = ProgramInput.Open(description.InputAssemblyPath);
 			DescribeInput(input, diagnostics);
 
-			bool success = true;
-			string targetDirectory = Path.GetFullPath(Path.Combine(description.OutputDirectory, target.OutputDirectory ?? target.TargetName));
-			IReadOnlyList<SimdDescription> permutations = target.Simd.Count != 0 ? target.Simd : [target.DefaultSimd];
+			var program = CompileProgram(description, input, target.Simd, directPInvokes, diagnostics, loaders);
+			if (program == null) return result;
 
-			foreach (var simd in permutations)
+			string outputDirectory = Path.GetFullPath(Path.Combine(description.OutputDirectory, target.OutputDirectory ?? target.TargetName));
+			Directory.CreateDirectory(outputDirectory);
+
+			var emitResult = target.CreateEmitter().Emit(new EmitContext
 			{
-				// names that mean the same instruction sets share one compiled program
-				if (!programs.TryGetValue(simd.Key, out var program))
-				{
-					program = CompileProgram(description, input, simd, directPInvokes, diagnostics, loaders);
-					programs.Add(simd.Key, program);
-				}
-				if (program == null) return result;
-
-				string outputDirectory = permutations.Count == 1 ? targetDirectory : Path.Combine(targetDirectory, DirectoryName(simd));
-				Directory.CreateDirectory(outputDirectory);
-
-				var emitResult = target.CreateEmitter().Emit(new EmitContext
-				{
-					Program = program,
-					Compiler = description,
-					Target = target,
-					Simd = simd,
-					OutputDirectory = outputDirectory,
-					Diagnostics = diagnostics
-				});
-				result.Outputs.Add(emitResult);
-				success &= emitResult.Success;
-			}
-
-			result.Success = success && !diagnostics.HasErrors;
+				Program = program,
+				Compiler = description,
+				Target = target,
+				Simd = target.Simd,
+				OutputDirectory = outputDirectory,
+				Diagnostics = diagnostics
+			});
+			result.Output = emitResult;
+			result.Success = emitResult.Success && !diagnostics.HasErrors;
 			return result;
 		}
 		catch (CompilationException exception)
@@ -167,16 +150,10 @@ public sealed class Compiler
 		}
 	}
 
-	/// <summary>Name of the output sub directory of a permutation.</summary>
-	private static string DirectoryName(SimdDescription simd)
-	{
-		char[] invalid = Path.GetInvalidFileNameChars();
-		return new string(simd.Name.Select(character => invalid.Contains(character) ? '_' : character).ToArray());
-	}
-
 	/// <summary>
-	/// Runs the shared pipeline for one SIMD permutation: load, resolve and lower everything reachable from the
-	/// entry point, optimize, and find out what is still needed. Returns null after reporting errors.
+	/// Runs the pipeline up to the emitter for the SIMD permutation of the build: load, resolve and lower
+	/// everything reachable from the entry point, optimize, and find out what is still needed. Returns null
+	/// after reporting errors.
 	/// </summary>
 	private static CompiledProgram? CompileProgram(CompilerDescription description, ProgramInput program, SimdDescription simd, Interop.DirectPInvokeSet directPInvokes, DiagnosticBag diagnostics, List<AssemblyLoader> loaders)
 	{

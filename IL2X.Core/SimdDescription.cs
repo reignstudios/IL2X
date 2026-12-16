@@ -20,9 +20,9 @@ public enum TargetArchitecture
 ///
 /// IL2X models what .NET Native AOT does for a fixed set of instruction sets: <c>Sse2.IsSupported</c>,
 /// <c>Vector128.IsHardwareAccelerated</c>, <c>Vector&lt;T&gt;.Count</c> and the like are constants of the permutation,
-/// and code behind a check that is false is not compiled at all. Nothing is checked at run time. To cover CPUs
-/// with different capabilities a program is published once per permutation (see <see cref="TargetDescription.Simd"/>);
-/// each permutation is a complete, independent output. <see cref="None"/> uses no intrinsics at all: every vector
+/// and code behind a check that is false is not compiled at all. Nothing is checked at run time. A publish makes
+/// one build for one permutation (see <see cref="TargetDescription.Simd"/>); to cover CPUs with different
+/// capabilities a program is published once for each. <see cref="None"/> uses no intrinsics at all: every vector
 /// operation runs its portable implementation, on any CPU and with any C compiler.
 /// </summary>
 public sealed class SimdDescription
@@ -55,7 +55,7 @@ public sealed class SimdDescription
 	/// <summary>No intrinsics: portable code only.</summary>
 	public static SimdDescription None { get; } = new("none", TargetArchitecture.Unknown, []);
 
-	/// <summary>Name as given by the user; names the output directory when more than one permutation is emitted.</summary>
+	/// <summary>Name as given by the user.</summary>
 	public string Name { get; }
 
 	/// <summary>The CPU family the intrinsics are for; <see cref="TargetArchitecture.Unknown"/> when there are none.</summary>
@@ -101,9 +101,6 @@ public sealed class SimdDescription
 	/// </summary>
 	public int VectorBits => IsVector256Accelerated ? 256 : 128;
 
-	/// <summary>Two permutations with the same key generate the same code.</summary>
-	public string Key => Architecture + ":" + string.Join(",", instructionSets);
-
 	/// <summary>
 	/// A name that only depends on the instruction sets: the highest level followed by the instruction sets it
 	/// does not include, for example <c>sse2</c> for the baseline of x64, <c>avx2+lzcnt+bmi1+bmi2+fma</c> for
@@ -131,19 +128,6 @@ public sealed class SimdDescription
 			}
 			if (IsSupported(InstructionSet.Avx512Vbmi)) name += "+vbmi";
 			return name;
-		}
-	}
-
-	/// <summary>The CPU this compiler runs on has every instruction set of the permutation, so its output can be run here.</summary>
-	public bool CanRunOnHost
-	{
-		get
-		{
-			if (!IsEnabled) return true;
-			if (Architecture != HostArchitecture) return false;
-			var native = new HashSet<InstructionSet>();
-			AddNative(native, Architecture);
-			return instructionSets.IsSubsetOf(native);
 		}
 	}
 
@@ -266,20 +250,6 @@ public sealed class SimdDescription
 			throw new FormatException($"'{name}' names ARM instruction sets, but the target architecture is {architecture}");
 		}
 		return new SimdDescription(name, architecture, sets);
-	}
-
-	/// <summary>Parses a comma separated list of permutations. A name that is listed twice is kept once.</summary>
-	public static List<SimdDescription> ParseList(string text, TargetArchitecture architecture)
-	{
-		var result = new List<SimdDescription>();
-		foreach (string item in text.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
-		{
-			var permutation = Parse(item, architecture);
-			if (result.Any(existing => existing.Name == permutation.Name)) continue;
-			result.Add(permutation);
-		}
-		if (result.Count == 0) throw new FormatException("Empty SIMD permutation list");
-		return result;
 	}
 
 	private static void AddX86Level(HashSet<InstructionSet> sets, InstructionSet level)

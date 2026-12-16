@@ -128,14 +128,10 @@ public abstract class TargetDescription
 	public PlatformDescription Platform { get; set; } = PlatformDescription.HostDefault;
 
 	/// <summary>
-	/// SIMD permutations to emit. The whole program is compiled and emitted once per permutation, each into a
-	/// sub directory named after the permutation; a single permutation is written to the target directory itself.
-	/// When empty, <see cref="DefaultSimd"/> is the only permutation.
+	/// The SIMD permutation of the build: the instruction sets the program is compiled for. One publish makes one
+	/// build. Without a value the output uses no intrinsics: portable code that runs on any CPU.
 	/// </summary>
-	public List<SimdDescription> Simd { get; } = [];
-
-	/// <summary>The permutation used when <see cref="Simd"/> is empty. Targets without intrinsics support emit portable code.</summary>
-	public virtual SimdDescription DefaultSimd => SimdDescription.None;
+	public SimdDescription Simd { get; set; } = SimdDescription.None;
 
 	/// <summary>What copying methods into their callers aims at for this target. Decided by the target, not by the user.</summary>
 	public virtual InliningPreference InliningPreference => InliningPreference.Speed;

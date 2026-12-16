@@ -72,7 +72,8 @@ internal static class PublishCommand
 		                               Only one per run: a list is an error.
 		                               gcc is not supported on Windows and is an error there: use msvc or clang.
 		  --no-build                   Only generate C code. With --compiler it is the code for that compiler.
-		  --simd <list>                SIMD permutations to publish, each a complete output of its own:
+		  --simd <name>                The SIMD permutation of the build: the instruction sets the program is compiled
+		                               for. One value; a list is an error, because a run makes one build.
 		                                 none      no intrinsics: portable code that runs on any CPU (default)
 		                                 baseline  what every CPU of the architecture has: sse2 on x64/x86, neon on arm64
 		                                 native    everything the CPU of this machine supports
@@ -83,7 +84,7 @@ internal static class PublishCommand
 		                               vbmi (for example avx2+fma+bmi2). As in .NET Native AOT,
 		                               IsSupported checks are constants of a permutation and nothing is checked at run
 		                               time, so a permutation only runs on CPUs that have all of its instruction sets.
-		                               With more than one permutation each is written to a sub directory with its name.
+		                               For CPUs of several kinds, publish once for each with its own --output.
 		  --arch <x64|x86|arm64|arm>   CPU family of the output (default: this machine). Code for another architecture
 		                               is generated but not built: build it on the target or from an IDE project.
 		  --gc <portable|boehm|none>   Garbage collector (default: portable).
@@ -127,7 +128,7 @@ internal static class PublishCommand
 		var target = new CTargetDescription();
 		bool targetNamed = false;
 		bool noBuild = false;
-		string? simdList = null;
+		var simd = new List<string>();
 
 		while (reader.HasMore)
 		{
@@ -163,7 +164,7 @@ internal static class PublishCommand
 
 				case "--compiler": target.Compiler = CommandLine.ParseCompiler(reader.Value(option), target.Compiler); break;
 				case "--no-build": noBuild = true; break;
-				case "--simd": simdList = reader.Value(option); break;
+				case "--simd": simd.Add(reader.Value(option)); break;
 				case "--arch": target.Architecture = CommandLine.ParseArchitecture(reader.Value(option)); break;
 				case "--gc": target.GarbageCollector = CommandLine.ParseGarbageCollector(reader.Value(option)); break;
 				case "--gc-stress": target.GcStress = true; break;
@@ -227,7 +228,7 @@ internal static class PublishCommand
 		target.Tools = tools;
 
 		// parsed last: the names depend on the architecture, which may be given after them
-		if (simdList != null) target.Simd.AddRange(CommandLine.ParseSimd(simdList, target.Architecture));
+		target.Simd = CommandLine.ParseSimd(simd, target.Architecture);
 
 		if (noBuild)
 		{
@@ -275,7 +276,7 @@ internal static class PublishCommand
 		var result = new Compiler().Compile(description);
 		CommandLine.PrintDiagnostics(result.Diagnostics, verbose);
 
-		foreach (var emitted in result.Outputs)
+		if (result.Output is { } emitted)
 		{
 			Console.WriteLine($"{emitted.TargetName} [simd {emitted.Simd.Name}]: {emitted.GeneratedFiles.Count} files written to {emitted.OutputDirectory}");
 			if (emitted.Executable is { } executable) Console.WriteLine($"  {executable.Toolchain}: {executable.Path}");
