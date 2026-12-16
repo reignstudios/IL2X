@@ -12,7 +12,7 @@ namespace System.Collections.Immutable
 	/// reading from it fails with a NullReferenceException like in .NET.
 	///
 	/// Deviations from .NET:
-	/// - Of the immutable collections only this one exists.
+	/// - Of the immutable collections only this one and <see cref="ImmutableDictionary{TKey, TValue}"/> exist.
 	/// - The members that work on a part of the type hierarchy (As, CastUp, CastArray, OfType) and the
 	///   structural comparisons (IStructuralEquatable, IStructuralComparable) are left out, and so are the
 	///   non-generic interfaces (IList, ICollection).

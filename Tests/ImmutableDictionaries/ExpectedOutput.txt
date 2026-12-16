@@ -1,0 +1,72 @@
+-- empty
+0 True {}
+True True True
+True True
+0 False False True 0 0
+KeyNotFoundException
+-- changes
+{5=five} {-2=minus two, 5=five, 9=nine} 1 3 False
+True
+ArgumentException: An element with the same key but a different value already exists. Key: '9'
+{-2=minus two, 0=zero, 5=five, 9=NINE} {-2=minus two, 5=five, 9=nine} True
+{-2=minus two, 0=zero, 9=NINE} 3 True
+True
+NINE True False True minus two False True
+True False False True False
+five True none
+-2,0,5,9 | minus two,zero,five,NINE
+{-30=minus thirty, -2=minus two, 0=zero, 5=five, 9=NINE, 20=twenty}
+{-30=minus thirty, -2=minus two, 0=zero, 5=five, 9=NINE, 20=XX, 21=XXI}
+{-30=minus thirty, 0=zero, 9=NINE} True True
+True True
+ArgumentNullException key
+-- many keys
+2000 500,1000,1500,2000
+ordered True, 2000 pairs, sum 1999000
+-1000,-999,-998,-997,-996 ... 998,999,1000,1001,1002
+found True False False
+1000 2000 True 1000000
+0 True 500 124750
+-- keys with the same hash code
+12 {#0=t0, #4=t4, #8=t8, #1=t1, #5=t5, #9=t9, #2=t2, #6=t6, #10=t10, #3=t3, #7=t7, #11=t11}
+t9 False True
+10 {#4=t4, #8=t8, #1=t1, #5=FIVE, #9=t9, #2=t2, #6=t6, #3=t3, #7=t7, #11=t11}
+{#16=t16, #1=t1, #5=FIVE, #9=t9, #2=t2, #6=t6, #3=t3, #7=t7, #11=t11}
+12 t5
+-- comparers
+2 1 True True
+True One False three
+{ONE=11, two=2} True
+0 True False True
+True
+3 2 2 True True
+ArgumentException
+True True True True one
+-- builder
+5 {-8=minus eight, 1=one, 2=two, 3=THREE, 8=eight} THREE True True False
+True {-8=minus eight, 1=one, 2=two, 3=THREE, 8=eight}
+True
+ArgumentException
+True False False True
+{-8=minus eight, 3=THREE} {-8=minus eight, 1=one, 2=two, 3=THREE, 8=eight} False
+True THREE minus eight none True 3
+-8,3 | minus eight,THREE
+0 False 2
+True
+{-8=minus eight, 3=THREE, 50=fifty} {-8=minus eight, 3=THREE} {-8=minus eight, 3=THREE, 50=fifty}
+1 2 True
+-- making one
+{2=two, 4=four, 6=six} True
+{1=a, 3=c}
+{3=fig, 4=pear, 5=melon, 6=banana}
+{3=FIG, 4=PEAR, 5=MELON, 6=BANANA}
+{banana=6, fig=3, melon=5, pear=4} True
+ArgumentException
+True 3 four 3 two,four,six True
+NotSupportedException
+NotSupportedException
+{0=, 2=two, 4=four, 6=six, 0=}
+{4=FOUR, 6=six, 8=eight} 0 True 6
+InvalidOperationException
+True 2 True True 6 False False
+True two
