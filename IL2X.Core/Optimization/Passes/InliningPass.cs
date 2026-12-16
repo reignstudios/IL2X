@@ -33,6 +33,13 @@ public sealed class InliningPass
 	private const int MaxInlinedMethodSize = 2000;
 	private const int MaxMethodSize = 100000;
 
+	/// <summary>
+	/// What each throw of a method adds to its size when size comes first (<see cref="InliningPreference.Size"/>).
+	/// A throw is one node, and the C code for it is a call with the place it happens at and the way out of the
+	/// method: copied into every caller that is far more code than the call of the method.
+	/// </summary>
+	private const int ThrowCharge = 5;
+
 	private readonly OptimizationContext context;
 	private readonly Func<IRMethod, bool> optimize;
 	private readonly Dictionary<IRMethod, int> optimizedSizes = [];
@@ -130,6 +137,7 @@ public sealed class InliningPass
 		if (!optimizedSizes.TryGetValue(body, out int size))
 		{
 			size = Size(body);
+			if (context.Options.InliningPreference == InliningPreference.Size) size += ThrowCharge * body.Blocks.Count(block => block.Terminator is IRThrow);
 			optimizedSizes.Add(body, size);
 		}
 		return size <= (requested ? MaxInlinedMethodSize : SmallMethodSize) ? body : null;

@@ -73,6 +73,12 @@ public sealed class OptimizationDescription
 	/// </summary>
 	public bool InlineMethods { get; set; } = true;
 
+	/// <summary>
+	/// What copying methods into their callers aims at. Not an option of the user: the compiler sets it from
+	/// the target (<see cref="TargetDescription.InliningPreference"/>).
+	/// </summary>
+	public InliningPreference InliningPreference { get; set; } = InliningPreference.Speed;
+
 	/// <summary>Do not check array indices. Out of range accesses become undefined behaviour.</summary>
 	public bool RemoveBoundsChecks { get; set; }
 
@@ -91,6 +97,19 @@ public sealed class OptimizationDescription
 	/// target uses <c>PortableGcRootingMode.Baseline</c>.
 	/// </summary>
 	public bool PreciseGcBaselineRooting { get; set; }
+}
+
+/// <summary>What the optimizer aims at where it decides whether a method is small enough to be copied into its callers.</summary>
+public enum InliningPreference
+{
+	/// <summary>The fastest program.</summary>
+	Speed,
+
+	/// <summary>
+	/// A smaller program where that costs little speed: a method that throws counts as larger than it is, so
+	/// fewer methods with a check that throws are copied. For programs that are downloaded.
+	/// </summary>
+	Size,
 }
 
 /// <summary>Base of the per target option sets (C, later Java, JS, ...).</summary>
@@ -117,6 +136,9 @@ public abstract class TargetDescription
 
 	/// <summary>The permutation used when <see cref="Simd"/> is empty. Targets without intrinsics support emit portable code.</summary>
 	public virtual SimdDescription DefaultSimd => SimdDescription.None;
+
+	/// <summary>What copying methods into their callers aims at for this target. Decided by the target, not by the user.</summary>
+	public virtual InliningPreference InliningPreference => InliningPreference.Speed;
 
 	/// <summary>Creates the emitter that understands this description.</summary>
 	public abstract IEmitter CreateEmitter();

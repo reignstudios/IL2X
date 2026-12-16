@@ -147,6 +147,14 @@ public sealed class CTargetDescription : TargetDescription
 	};
 
 	/// <summary>
+	/// The hosted compilers (wasm, asm.js, NaCl, PNaCl) build programs that are downloaded, and their code
+	/// for a copied method with a check that throws is large: size comes first there. The PC compilers get
+	/// the fastest program.
+	/// </summary>
+	public override InliningPreference InliningPreference =>
+		Compiler is { } compiler && Toolchains.HostedPlatform.IsHosted(compiler) ? InliningPreference.Size : InliningPreference.Speed;
+
+	/// <summary>
 	/// Sets <see cref="PortableGcRooting"/> from <see cref="PortableGcRootingForCompiler"/> unless
 	/// <see cref="PortableGcRootingOverride"/> is set.
 	/// </summary>

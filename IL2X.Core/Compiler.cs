@@ -292,6 +292,8 @@ public sealed class Compiler
 			description.Optimization.PreciseGcBaselineRooting = true;
 		}
 
+		if (description.Target is { } emitTarget) description.Optimization.InliningPreference = emitTarget.InliningPreference;
+
 		var optimizer = new ILOptimizer(description.Optimization);
 		optimizer.Optimize(analyzer.ReachableMethods, new OptimizationContext(types, description.Optimization, analyzer.ConstructedTypes) { DynamicInterfaces = analyzer.DynamicInterfaces });
 
