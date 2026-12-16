@@ -158,6 +158,14 @@ public sealed partial class CEmitter : IEmitter
 		result.Success = true;
 		if (target.Compiler is not { } compiler) return result;
 
+		if (!HostedPlatform.CanUseGarbageCollector(compiler, target.GarbageCollector, out string gcReason))
+		{
+			context.Diagnostics.Error(gcReason);
+			result.Success = false;
+			return result;
+		}
+		if (target.GenerateOnly) return result;
+
 		if (buildProblem != null)
 		{
 			context.Diagnostics.Error(buildProblem);
@@ -170,12 +178,6 @@ public sealed partial class CEmitter : IEmitter
 		{
 			context.Diagnostics.Error($"The desktop C compilers are only driven for the architecture of this machine ({SimdDescription.HostArchitecture}); "
 				+ $"code for {target.Architecture} can be generated without naming a compiler and built on the target or from an IDE project");
-			result.Success = false;
-			return result;
-		}
-		if (!HostedPlatform.CanUseGarbageCollector(compiler, target.GarbageCollector, out string gcReason))
-		{
-			context.Diagnostics.Error(gcReason);
 			result.Success = false;
 			return result;
 		}

@@ -86,6 +86,13 @@ public sealed class CTargetDescription : TargetDescription
 	/// </summary>
 	public CCompiler? Compiler { get; set; }
 
+	/// <summary>
+	/// The code is written for <see cref="Compiler"/> and not built. What depends on the compiler (how
+	/// PortableGC finds roots, thread emulation on asm.js, the inlining preference) is as in a build, so the
+	/// code can be built with that compiler by hand.
+	/// </summary>
+	public bool GenerateOnly { get; set; }
+
 	/// <summary>Where compilers, their SDKs and the tools that run their output are, when named explicitly.</summary>
 	public CToolLocations Tools { get; set; } = new();
 

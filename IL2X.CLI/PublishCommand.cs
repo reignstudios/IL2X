@@ -71,7 +71,7 @@ internal static class PublishCommand
 		                               (default: first desktop one installed). Hosted compilers are only used when named.
 		                               Only one per run: a list is an error.
 		                               gcc is not supported on Windows and is an error there: use msvc or clang.
-		  --no-build                   Only generate C code.
+		  --no-build                   Only generate C code. With --compiler it is the code for that compiler.
 		  --simd <list>                SIMD permutations to publish, each a complete output of its own:
 		                                 none      no intrinsics: portable code that runs on any CPU (default)
 		                                 baseline  what every CPU of the architecture has: sse2 on x64/x86, neon on arm64
@@ -231,7 +231,8 @@ internal static class PublishCommand
 
 		if (noBuild)
 		{
-			target.Compiler = null;
+			// the code is still the one for the compiler that was named: what it is like depends on the compiler
+			target.GenerateOnly = true;
 		}
 		else if (target.Compiler == null)
 		{
