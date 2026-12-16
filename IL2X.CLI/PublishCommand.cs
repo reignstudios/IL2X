@@ -88,6 +88,8 @@ internal static class PublishCommand
 		                               For CPUs of several kinds, publish once for each with its own --output.
 		  --no-simd                    Build without intrinsics, whatever else the command line says: --simd is
 		                               dropped unread, wherever it stands, and a note names what was dropped.
+		                               The hosted compilers (wasm, asmjs, pnacl, nacl) have no intrinsics and
+		                               always build this way.
 		  --arch <x64|x86|arm64|arm>   CPU family of the output (default: this machine). Code for another architecture
 		                               is generated but not built: build it on the target or from an IDE project.
 		  --gc <portable|boehm|none>   Garbage collector (default: portable).
@@ -231,7 +233,7 @@ internal static class PublishCommand
 		target.Tools = tools;
 
 		// read last: --no-simd counts wherever it stands, and the levels depend on the architecture, which may be given after them
-		target.Simd = simd.Resolve(target.Architecture);
+		target.Simd = simd.Resolve(target.Architecture, target.Compiler);
 
 		if (noBuild)
 		{

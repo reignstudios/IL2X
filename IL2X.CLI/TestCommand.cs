@@ -57,6 +57,7 @@ internal static class TestCommand
 		                           that, and a program built for more ends with an illegal instruction.
 		  --no-simd                Build the tests without intrinsics, whatever else the command line says:
 		                           --simd is dropped unread, with a note. The run is the default one.
+		                           Always on for the hosted compilers, which have no intrinsics.
 		  --configuration <cfg>    debug or release (default: release).
 		  --ide <vs>               Also generate IDE projects for every test.
 		  --no-build-tests         Do not rebuild the test programs with dotnet first.
@@ -232,8 +233,8 @@ internal static class TestCommand
 		if (chrome && named != CCompiler.PNaCl && named != CCompiler.NaCl)
 			throw new UsageException("--host chrome runs NaCl and PNaCl programs only; use it with --compiler nacl or --compiler pnacl");
 
-		// every test is built once, for this level
-		var simd = simdOptions.Resolve(SimdDescription.HostArchitecture);
+		// every test is built once, for this level (a hosted compiler is only used when it is named)
+		var simd = simdOptions.Resolve(SimdDescription.HostArchitecture, named);
 
 		// ---- what to run ----
 		testsDirectory = testsDirectory != null ? Path.GetFullPath(testsDirectory) : FindTestsDirectory();
@@ -264,13 +265,8 @@ internal static class TestCommand
 			return 1;
 		}
 		string toolchain = ToolchainName(compiler);
-		bool hostedRun = HostedPlatform.IsHosted(compiler);
-
 		if (collectors.Count == 0) collectors.Add(CGarbageCollector.Portable);
 		if (layouts.Count == 0) layouts.Add(false);
-
-		// the hosted compilers have no intrinsics
-		if (hostedRun) simd = SimdDescription.None;
 
 		var variants = new List<Variant>();
 		foreach (var collector in collectors.Distinct())

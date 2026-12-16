@@ -37,8 +37,8 @@ internal sealed class ArgumentReader
 /// <summary>
 /// The SIMD options of a run, kept as the texts the command line has until <see cref="Resolve"/> reads them.
 /// Both commands hand their options to <see cref="TryRead"/> and ask for the result once the whole command
-/// line is read: this is the one place that turns SIMD off, before a text is parsed or checked, so nothing
-/// behind it has a case for that.
+/// line is read: this is the one place that turns SIMD off, for <c>--no-simd</c> and for the hosted
+/// compilers, before a text is parsed or checked, so nothing behind it has a case for that.
 /// </summary>
 internal sealed class SimdOptions
 {
@@ -65,15 +65,20 @@ internal sealed class SimdOptions
 	}
 
 	/// <summary>
-	/// What the build is compiled for. With <c>--no-simd</c> the other options are dropped as the texts they
-	/// are, wherever they stand and whatever they say (a level that does not exist is no error then), and a
-	/// note names them so that nobody is left thinking they applied.
+	/// What the build is compiled for. SIMD is off with <c>--no-simd</c> and for the hosted compilers (wasm,
+	/// asmjs, nacl, pnacl; <paramref name="compiler"/> is the one that was named), which have no intrinsics.
+	/// The other options are then dropped as the texts they are, wherever they stand and whatever they say
+	/// (a level that does not exist is no error then), and a note names them so that nobody is left thinking
+	/// they applied.
 	/// </summary>
-	public SimdDescription Resolve(TargetArchitecture architecture)
+	public SimdDescription Resolve(TargetArchitecture architecture, CCompiler? compiler)
 	{
-		if (off)
+		string? reason = off ? "--no-simd"
+			: compiler is { } named && HostedPlatform.IsHosted(named) ? $"{named.ToString().ToLowerInvariant()} has no SIMD support"
+			: null;
+		if (reason != null)
 		{
-			if (given.Count != 0) Console.WriteLine($"note: --no-simd: ignoring {string.Join(", ", given)}");
+			if (given.Count != 0) Console.WriteLine($"note: {reason}: ignoring {string.Join(", ", given)}");
 			given.Clear();
 			levels.Clear();
 		}
