@@ -115,5 +115,162 @@ namespace System
 		public static long TickCount64 => RuntimeNative.TimeTicks() / RuntimeNative.TimeTicksPerSecond() * 1000 + RuntimeNative.TimeTicks() % RuntimeNative.TimeTicksPerSecond() * 1000 / RuntimeNative.TimeTicksPerSecond();
 
 		public static int TickCount => (int)TickCount64;
+
+		// ---- special folders ----
+
+		/// <summary>The folders the system has a place for. The numbers are those Windows knows them by.</summary>
+		public enum SpecialFolder
+		{
+			ApplicationData = 26,
+			CommonApplicationData = 35,
+			LocalApplicationData = 28,
+			Cookies = 33,
+			Desktop = 0,
+			Favorites = 6,
+			History = 34,
+			InternetCache = 32,
+			Programs = 2,
+			MyComputer = 17,
+			MyMusic = 13,
+			MyPictures = 39,
+			MyVideos = 14,
+			Recent = 8,
+			SendTo = 9,
+			StartMenu = 11,
+			Startup = 7,
+			System = 37,
+			Templates = 21,
+			DesktopDirectory = 16,
+			Personal = 5,
+			MyDocuments = 5,
+			ProgramFiles = 38,
+			CommonProgramFiles = 43,
+			AdminTools = 48,
+			CDBurning = 59,
+			CommonAdminTools = 47,
+			CommonDocuments = 46,
+			CommonMusic = 53,
+			CommonOemLinks = 58,
+			CommonPictures = 54,
+			CommonStartMenu = 22,
+			CommonPrograms = 23,
+			CommonStartup = 24,
+			CommonDesktopDirectory = 25,
+			CommonTemplates = 45,
+			CommonVideos = 55,
+			Fonts = 20,
+			NetworkShortcuts = 19,
+			PrinterShortcuts = 27,
+			UserProfile = 40,
+			CommonProgramFilesX86 = 44,
+			ProgramFilesX86 = 42,
+			Resources = 56,
+			LocalizedResources = 57,
+			SystemX86 = 41,
+			Windows = 36
+		}
+
+		/// <summary>What <see cref="GetFolderPath(SpecialFolder, SpecialFolderOption)"/> does about a folder that does not exist.</summary>
+		public enum SpecialFolderOption
+		{
+			/// <summary>The result is "".</summary>
+			None = 0,
+
+			/// <summary>The folder is created.</summary>
+			Create = 0x8000,
+
+			/// <summary>The path is returned without a look at the disk.</summary>
+			DoNotVerify = 0x4000
+		}
+
+		/// <summary>The path of a special folder; "" when the system has no such folder or the folder does not exist.</summary>
+		public static string GetFolderPath(SpecialFolder folder) => GetFolderPath(folder, SpecialFolderOption.None);
+
+		/// <summary>
+		/// The path of a special folder; "" when the system has no such folder.
+		///
+		/// On Windows the system is asked (SHGetFolderPath). On Linux, macOS and FreeBSD the folders are those
+		/// of the XDG rules, like in .NET: the home directory is the environment variable HOME, and the
+		/// folders of the user are XDG_CONFIG_HOME, XDG_DATA_HOME, XDG_DESKTOP_DIR and the others, or their
+		/// usual names in the home directory. Everywhere else, and so on the hosted targets, the result is "".
+		///
+		/// Deviations from .NET: outside Windows the file user-dirs.dirs and the user database are not read,
+		/// and macOS has the same folders as Linux and not those of its Library directory.
+		/// </summary>
+		public static unsafe string GetFolderPath(SpecialFolder folder, SpecialFolderOption option)
+		{
+			if (!IsSpecialFolder((int)folder)) throw new ArgumentOutOfRangeException("folder", "Illegal enum value: " + ((int)folder).ToString() + ".");
+			if (option != SpecialFolderOption.None && option != SpecialFolderOption.Create && option != SpecialFolderOption.DoNotVerify)
+			{
+				throw new ArgumentOutOfRangeException("option", "Illegal enum value: " + ((int)option).ToString() + ".");
+			}
+
+			int platform = InteropNative.OSPlatform();
+			if (platform == OSInfoPlatform.Windows)
+			{
+				char* buffer = stackalloc char[260];
+				int length = RuntimeNative.FolderPath((int)folder, (int)option, buffer);
+				return length > 0 ? new string(buffer, 0, length) : "";
+			}
+
+			if (platform != OSInfoPlatform.Linux && platform != OSInfoPlatform.OSX && platform != OSInfoPlatform.FreeBSD) return "";
+
+			string path = XdgFolderPath(folder);
+			if (path.Length == 0) return path;
+
+			if (option == SpecialFolderOption.None)
+			{
+				if (!System.IO.Directory.Exists(path)) return "";
+			}
+			else if (option == SpecialFolderOption.Create)
+			{
+				System.IO.Directory.CreateDirectory(path);
+			}
+			return path;
+		}
+
+		private static bool IsSpecialFolder(int folder)
+		{
+			if (folder < 0 || folder > 59) return false;
+			switch (folder)
+			{
+				case 1: case 3: case 4: case 10: case 12: case 15: case 18:
+				case 29: case 30: case 31: case 49: case 50: case 51: case 52:
+					return false;
+			}
+			return true;
+		}
+
+		private static string XdgFolderPath(SpecialFolder folder)
+		{
+			if (folder == SpecialFolder.CommonApplicationData) return "/usr/share";
+			if (folder == SpecialFolder.CommonTemplates) return "/usr/share/templates";
+
+			string? home = GetEnvironmentVariable("HOME");
+			if (string.IsNullOrEmpty(home)) home = "/";
+
+			switch (folder)
+			{
+				case SpecialFolder.UserProfile: return home;
+				case SpecialFolder.Templates: return XdgUserFolder(home, "XDG_TEMPLATES_DIR", "Templates");
+				case SpecialFolder.Desktop:
+				case SpecialFolder.DesktopDirectory: return XdgUserFolder(home, "XDG_DESKTOP_DIR", "Desktop");
+				case SpecialFolder.MyDocuments: return XdgUserFolder(home, "XDG_DOCUMENTS_DIR", "Documents");
+				case SpecialFolder.MyMusic: return XdgUserFolder(home, "XDG_MUSIC_DIR", "Music");
+				case SpecialFolder.MyVideos: return XdgUserFolder(home, "XDG_VIDEOS_DIR", "Videos");
+				case SpecialFolder.MyPictures: return XdgUserFolder(home, "XDG_PICTURES_DIR", "Pictures");
+				case SpecialFolder.Fonts: return System.IO.Path.Combine(home, ".fonts");
+				case SpecialFolder.ApplicationData: return XdgUserFolder(home, "XDG_CONFIG_HOME", ".config");
+				case SpecialFolder.LocalApplicationData: return XdgUserFolder(home, "XDG_DATA_HOME", System.IO.Path.Combine(".local", "share"));
+			}
+			return "";
+		}
+
+		// the variable when it holds an absolute path, else the usual name in the home directory
+		private static string XdgUserFolder(string home, string variable, string usual)
+		{
+			string? path = GetEnvironmentVariable(variable);
+			return path != null && path.Length != 0 && path[0] == '/' ? path : System.IO.Path.Combine(home, usual);
+		}
 	}
 }

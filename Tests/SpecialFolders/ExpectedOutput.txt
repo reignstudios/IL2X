@@ -1,0 +1,38 @@
+-- the values
+Desktop=0 Programs=2 Personal=5 MyDocuments=5 Favorites=6 Startup=7 Recent=8 SendTo=9 StartMenu=11
+MyMusic=13 MyVideos=14 DesktopDirectory=16 MyComputer=17 NetworkShortcuts=19 Fonts=20 Templates=21
+CommonStartMenu=22 CommonPrograms=23 CommonStartup=24 CommonDesktopDirectory=25 ApplicationData=26
+PrinterShortcuts=27 LocalApplicationData=28 InternetCache=32 Cookies=33 History=34
+CommonApplicationData=35 Windows=36 System=37 ProgramFiles=38 MyPictures=39 UserProfile=40
+SystemX86=41 ProgramFilesX86=42 CommonProgramFiles=43 CommonProgramFilesX86=44 CommonTemplates=45
+CommonDocuments=46 CommonAdminTools=47 AdminTools=48 CommonMusic=53 CommonPictures=54 CommonVideos=55
+Resources=56 LocalizedResources=57 CommonOemLinks=58 CDBurning=59
+0 32768 16384
+LocalApplicationData DoNotVerify
+asked: 47
+-1: ArgumentOutOfRangeException folder
+1: ArgumentOutOfRangeException folder
+3: ArgumentOutOfRangeException folder
+4: ArgumentOutOfRangeException folder
+10: ArgumentOutOfRangeException folder
+12: ArgumentOutOfRangeException folder
+15: ArgumentOutOfRangeException folder
+18: ArgumentOutOfRangeException folder
+29: ArgumentOutOfRangeException folder
+30: ArgumentOutOfRangeException folder
+31: ArgumentOutOfRangeException folder
+49: ArgumentOutOfRangeException folder
+52: ArgumentOutOfRangeException folder
+60: ArgumentOutOfRangeException folder
+32768: ArgumentOutOfRangeException folder
+option: ArgumentOutOfRangeException option
+-- the folders
+profile: True True True
+data: True True True
+desktop: True True
+documents: True
+computer: []
+verified: True True
+system: True True True True
+common: True True True True
+root: True

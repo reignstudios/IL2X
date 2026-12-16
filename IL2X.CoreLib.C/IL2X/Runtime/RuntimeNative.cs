@@ -119,6 +119,10 @@ namespace IL2X.Runtime
 		[NativeExtern(NativeTarget.C, "il2x_environment_get_variable", Header = "il2x_environment.h")]
 		internal static extern int EnvironmentGetVariable(char* name, int nameLength, char* buffer, int capacity);
 
+		/// <summary>The length of the path of a special folder of Windows, stored in a buffer of 260 characters; 0 when there is none.</summary>
+		[NativeExtern(NativeTarget.C, "il2x_folder_path", Header = "il2x_folder.h")]
+		internal static extern int FolderPath(int folder, int options, char* buffer);
+
 		/// <summary>True when the program uses asm.js logical-thread emulation.</summary>
 		[NativeExtern(NativeTarget.C, "il2x_thread_emulation", Header = "il2x_environment.h")]
 		internal static extern bool ThreadEmulation();
