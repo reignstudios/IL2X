@@ -162,6 +162,7 @@ One value. A level stands for the instruction sets the program is compiled for, 
 | `arm-v1` | `arm` | `ArmBase`, `AdvSimd` (ARMv7-A with NEON) | portable code |
 
 - The x86-64 levels are those of the x86-64 psABI, limited to what IL2X has classes for. `Avx512Vbmi` is in no level: its `IsSupported` is always false.
+- `Vector64<T>` runs its portable code at every level, and `Vector64.IsHardwareAccelerated` is always false. That is what .NET does on x86 and x64 too; on ARM, where .NET uses the 64 bit forms of NEON, the results are the same.
 - `arm64-v2`, `arm64-v3` and `arm-v2` are reserved names for later ARM versions and are an error for now. **The ARM levels are untested**: nothing has been built or run on ARM hardware yet.
 - Anything else is an error that lists the levels: a name that is no level, a level of another architecture (`arm64-v1` with `--arch x64`), a list, and the names older versions took (`baseline`, `native`, single instruction sets such as `sse2` or `avx2`, extras with `+`).
 - `IsSupported` and `IsHardwareAccelerated` are compile-time constants of the build, and the code behind a check that is false is not compiled.

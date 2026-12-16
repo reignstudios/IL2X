@@ -190,6 +190,7 @@ internal static class Program
 		Implies("64 bit", x64 || arm64, IntPtr.Size == 8);
 
 		Console.WriteLine("---- vectors ----");
+		bool vector64 = Report("Vector64.IsHardwareAccelerated", Vector64.IsHardwareAccelerated);
 		bool vector128 = Report("Vector128.IsHardwareAccelerated", Vector128.IsHardwareAccelerated);
 		bool vector256 = Report("Vector256.IsHardwareAccelerated", Vector256.IsHardwareAccelerated);
 		bool vector512 = Report("Vector512.IsHardwareAccelerated", Vector512.IsHardwareAccelerated);
@@ -200,10 +201,12 @@ internal static class Program
 		Console.WriteLine("Vector<float>.Count: " + Vector<float>.Count.ToString());
 		Console.WriteLine("Vector<long>.Count: " + Vector<long>.Count.ToString());
 		Console.WriteLine("Vector<double>.Count: " + Vector<double>.Count.ToString());
+		Console.WriteLine("Vector64<float>.Count: " + Vector64<float>.Count.ToString());
 		Console.WriteLine("Vector128<float>.Count: " + Vector128<float>.Count.ToString());
 		Console.WriteLine("Vector256<float>.Count: " + Vector256<float>.Count.ToString());
 		Console.WriteLine("Vector512<float>.Count: " + Vector512<float>.Count.ToString());
 
+		Implies("Vector64", vector64, neon);
 		Implies("Vector128", vector128, sse2 || neon);
 		Implies("Vector256", vector256, avx2);
 		Implies("Vector256 without Vector128", vector256, vector128);
@@ -217,6 +220,7 @@ internal static class Program
 		Implies("Vector<float>.Count", true, Vector<float>.Count * 4 == Vector<byte>.Count);
 		Implies("Vector<long>.Count", true, Vector<long>.Count * 8 == Vector<byte>.Count);
 		Implies("Vector<double>.Count", true, Vector<double>.Count * 8 == Vector<byte>.Count);
+		Implies("Vector64<float>.Count", true, Vector64<float>.Count == 2);
 		Implies("Vector128<float>.Count", true, Vector128<float>.Count == 4 && Vector256<float>.Count == 8);
 		Implies("Vector512<float>.Count", true, Vector512<float>.Count == 16);
 
@@ -225,6 +229,7 @@ internal static class Program
 		int total = 0;
 		for (int i = 0; i < Vector<int>.Count; i++) total += sequence[i];
 		Implies("Vector<int>", true, total == 2 * Vector<int>.Count);
+		Implies("Vector64<int>", true, Vector64.Sum(Vector64.Create(1, 2) * Vector64.Create(2)) == 6);
 		Implies("Vector128<int>", true, Vector128.Sum(Vector128.Create(1, 2, 3, 4) * Vector128.Create(2)) == 20);
 		Implies("Vector256<int>", true, Vector256.Sum(Vector256.Create(1, 2, 3, 4, 5, 6, 7, 8) * Vector256.Create(2)) == 72);
 		Implies("Vector512<int>", true, Vector512.Sum(Vector512.Create(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16) * Vector512.Create(2)) == 272);

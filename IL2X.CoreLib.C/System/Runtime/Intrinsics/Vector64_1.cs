@@ -50,6 +50,60 @@ namespace System.Runtime.Intrinsics
 			get => Vector64.GetElement(this, index);
 		}
 
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector64<T> operator +(Vector64<T> left, Vector64<T> right) => Vector64.Add(left, right);
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector64<T> operator -(Vector64<T> left, Vector64<T> right) => Vector64.Subtract(left, right);
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector64<T> operator *(Vector64<T> left, Vector64<T> right) => Vector64.Multiply(left, right);
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector64<T> operator *(Vector64<T> left, T right) => Vector64.Multiply(left, right);
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector64<T> operator *(T left, Vector64<T> right) => Vector64.Multiply(left, right);
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector64<T> operator /(Vector64<T> left, Vector64<T> right) => Vector64.Divide(left, right);
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector64<T> operator /(Vector64<T> left, T right) => Vector64.Divide(left, right);
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector64<T> operator -(Vector64<T> value) => Vector64.Negate(value);
+
+		public static Vector64<T> operator +(Vector64<T> value) => value;
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector64<T> operator &(Vector64<T> left, Vector64<T> right) => Vector64.BitwiseAnd(left, right);
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector64<T> operator |(Vector64<T> left, Vector64<T> right) => Vector64.BitwiseOr(left, right);
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector64<T> operator ^(Vector64<T> left, Vector64<T> right) => Vector64.Xor(left, right);
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector64<T> operator ~(Vector64<T> value) => Vector64.OnesComplement(value);
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector64<T> operator <<(Vector64<T> value, int shiftCount) => Vector64.ShiftLeft(value, shiftCount);
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector64<T> operator >>(Vector64<T> value, int shiftCount) => Vector64.ShiftRightArithmetic(value, shiftCount);
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static Vector64<T> operator >>>(Vector64<T> value, int shiftCount) => Vector64.ShiftRightLogical(value, shiftCount);
+
+		/// <summary>All elements are equal (a NaN is not equal to anything, as with ==).</summary>
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static bool operator ==(Vector64<T> left, Vector64<T> right) => Vector64.EqualsAll(left, right);
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static bool operator !=(Vector64<T> left, Vector64<T> right) => !Vector64.EqualsAll(left, right);
+
 		public override bool Equals(object? obj) => obj is Vector64<T> other && Equals(other);
 
 		/// <summary>All elements are equal as Object.Equals defines it: a NaN equals a NaN.</summary>

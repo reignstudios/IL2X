@@ -39,6 +39,7 @@ Avx512CD.VL: no
 Avx512DQ.VL: no
 Avx512Vbmi.VL: no
 ---- vectors ----
+Vector64.IsHardwareAccelerated: no
 Vector128.IsHardwareAccelerated: yes
 Vector256.IsHardwareAccelerated: no
 Vector512.IsHardwareAccelerated: no
@@ -49,6 +50,7 @@ Vector<int>.Count: 4
 Vector<float>.Count: 4
 Vector<long>.Count: 2
 Vector<double>.Count: 2
+Vector64<float>.Count: 2
 Vector128<float>.Count: 4
 Vector256<float>.Count: 8
 Vector512<float>.Count: 16
