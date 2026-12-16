@@ -1,0 +1,136 @@
+-- creating
+U+0061 U+20AC U+1F600 U+10FFFF U+0000 U+FFFD
+U+007A U+1F600 U+00E9
+U+0061: ascii True, bmp True, plane 0, chars 1, bytes 1, text 0061
+U+00E9: ascii False, bmp True, plane 0, chars 1, bytes 2, text 00E9
+U+20AC: ascii False, bmp True, plane 0, chars 1, bytes 3, text 20AC
+U+1F600: ascii False, bmp False, plane 1, chars 2, bytes 4, text D83D DE00
+U+10FFFF: ascii False, bmp False, plane 16, chars 2, bytes 4, text DBFF DFFF
+True True False False True True False False False
+True U+0078
+False U+0000
+True U+1F601
+False U+0000
+True U+1F4A9
+False U+0000
+False U+0000
+surrogate char: ArgumentOutOfRangeException
+low before high: ArgumentOutOfRangeException
+high without low: ArgumentOutOfRangeException
+surrogate value: ArgumentOutOfRangeException
+too large: ArgumentOutOfRangeException
+negative: ArgumentOutOfRangeException
+-- from a string
+0: True U+0061
+1: True U+00E9
+2: True U+20AC
+3: True U+1F600
+4: False U+0000
+5: False U+0000
+6: True U+0062
+7: False U+0000
+U+0061 U+1F600
+second half: ArgumentException index
+past the end: ArgumentOutOfRangeException index
+no string: ArgumentNullException input
+string, 7: U+0061 U+00E9 U+20AC U+1F600 U+FFFD U+0062 U+FFFD
+span, 4: U+00E9 U+20AC U+1F600 U+FFFD
+interface: U+0078 U+1F600
+empty: 0
+-- UTF-16
+[] first NeedMoreData U+FFFD 0, last NeedMoreData U+FFFD 0
+[0061] first Done U+0061 1, last Done U+0061 1
+[20AC 0078] first Done U+20AC 1, last Done U+0078 1
+[D83D DE00 0078] first Done U+1F600 2, last Done U+0078 1
+[D83D] first NeedMoreData U+FFFD 1, last NeedMoreData U+FFFD 1
+[D83D 0078] first InvalidData U+FFFD 1, last Done U+0078 1
+[DE00] first InvalidData U+FFFD 1, last InvalidData U+FFFD 1
+[DE00 D83D] first InvalidData U+FFFD 1, last NeedMoreData U+FFFD 1
+[0078 D83D DE00] first Done U+0078 1, last Done U+1F600 2
+[0078 D83D] first Done U+0078 1, last NeedMoreData U+FFFD 1
+[D83D D83D DE00] first InvalidData U+FFFD 1, last Done U+1F600 2
+2: D83D DE00
+1: 20AC
+True 1 20AC
+False 0
+False 0
+too short: ArgumentException destination
+True 2 D83D DE00
+-- UTF-8
+U+0024: 24 -> Done U+0024 1, Done U+0024 1
+U+007F: 7F -> Done U+007F 1, Done U+007F 1
+U+0080: C2 80 -> Done U+0080 2, Done U+0080 2
+U+00E9: C3 A9 -> Done U+00E9 2, Done U+00E9 2
+U+07FF: DF BF -> Done U+07FF 2, Done U+07FF 2
+U+0800: E0 A0 80 -> Done U+0800 3, Done U+0800 3
+U+20AC: E2 82 AC -> Done U+20AC 3, Done U+20AC 3
+U+D7FF: ED 9F BF -> Done U+D7FF 3, Done U+D7FF 3
+U+E000: EE 80 80 -> Done U+E000 3, Done U+E000 3
+U+FFFF: EF BF BF -> Done U+FFFF 3, Done U+FFFF 3
+U+10000: F0 90 80 80 -> Done U+10000 4, Done U+10000 4
+U+1F600: F0 9F 98 80 -> Done U+1F600 4, Done U+1F600 4
+U+10FFFF: F4 8F BF BF -> Done U+10FFFF 4, Done U+10FFFF 4
+False 0
+too short: ArgumentException destination
+[] first NeedMoreData U+FFFD 0, last NeedMoreData U+FFFD 0
+[80] first InvalidData U+FFFD 1, last InvalidData U+FFFD 1
+[C0 80] first InvalidData U+FFFD 1, last InvalidData U+FFFD 1
+[C1 BF] first InvalidData U+FFFD 1, last InvalidData U+FFFD 1
+[C3] first NeedMoreData U+FFFD 1, last NeedMoreData U+FFFD 1
+[C3 41] first InvalidData U+FFFD 1, last Done U+0041 1
+[E2 82] first NeedMoreData U+FFFD 2, last NeedMoreData U+FFFD 2
+[E2 82 41] first InvalidData U+FFFD 2, last Done U+0041 1
+[E0 80 80] first InvalidData U+FFFD 1, last InvalidData U+FFFD 1
+[ED A0 80] first InvalidData U+FFFD 1, last InvalidData U+FFFD 1
+[ED 9F BF] first Done U+D7FF 3, last Done U+D7FF 3
+[F0 9F 98] first NeedMoreData U+FFFD 3, last NeedMoreData U+FFFD 3
+[F0 9F 98 41] first InvalidData U+FFFD 3, last Done U+0041 1
+[F0 80 80 80] first InvalidData U+FFFD 1, last InvalidData U+FFFD 1
+[F4 90 80 80] first InvalidData U+FFFD 1, last InvalidData U+FFFD 1
+[F5 80 80 80] first InvalidData U+FFFD 1, last InvalidData U+FFFD 1
+[FF] first InvalidData U+FFFD 1, last InvalidData U+FFFD 1
+[41 E2 82 AC] first Done U+0041 1, last Done U+20AC 3
+[E2 82 AC 41] first Done U+20AC 3, last Done U+0041 1
+[80 80 80 80 80] first InvalidData U+FFFD 1, last InvalidData U+FFFD 1
+[41 80] first Done U+0041 1, last InvalidData U+FFFD 1
+[E2 82 AC 80] first Done U+20AC 3, last InvalidData U+FFFD 1
+[F0 9F 98 80 F0 9F] first Done U+1F600 4, last NeedMoreData U+FFFD 2
+forwards: U+0048 U+00E9 U+FFFD U+1F600 U+FFFD U+0021
+backwards: U+0021 U+FFFD U+1F600 U+FFFD U+00E9 U+0048
+-- comparing
+False True True True False False
+True True True False False
+-1 1 0 1
+1 -1
+97 128512 True
+not a Rune: ArgumentException
+sorted: U+0061 U+0062 U+00E9 U+20AC U+1F600
+distinct: 3
+-- classifying (ASCII and Latin-1)
+U+0009: Control control whiteSpace, value -1, lower U+0009, upper U+0009
+U+0020: SpaceSeparator separator whiteSpace, value -1, lower U+0020, upper U+0020
+U+0024: CurrencySymbol symbol, value -1, lower U+0024, upper U+0024
+U+002C: OtherPunctuation punctuation, value -1, lower U+002C, upper U+002C
+U+0035: DecimalDigitNumber digit letterOrDigit number, value 5, lower U+0035, upper U+0035
+U+0041: UppercaseLetter letter letterOrDigit upper, value -1, lower U+0061, upper U+0041
+U+0061: LowercaseLetter letter letterOrDigit lower, value -1, lower U+0061, upper U+0041
+U+007F: Control control, value -1, lower U+007F, upper U+007F
+U+0085: Control control whiteSpace, value -1, lower U+0085, upper U+0085
+U+00A0: SpaceSeparator separator whiteSpace, value -1, lower U+00A0, upper U+00A0
+U+00A9: OtherSymbol symbol, value -1, lower U+00A9, upper U+00A9
+U+00B2: OtherNumber number, value 2, lower U+00B2, upper U+00B2
+U+00BD: OtherNumber number, value 0.5, lower U+00BD, upper U+00BD
+U+00C9: UppercaseLetter letter letterOrDigit upper, value -1, lower U+00E9, upper U+00C9
+U+00E9: LowercaseLetter letter letterOrDigit lower, value -1, lower U+00E9, upper U+00C9
+U+00F7: MathSymbol symbol, value -1, lower U+00F7, upper U+00F7
+U+0051 U+0071
+True True False
+PrivateUse PrivateUse OtherNotAssigned
+-- an access key
+[004F 0070 0065 006E] key U+004F of 1 at 0
+[0045 0078 0069 0074] key U+0058 of 1 at 1
+[0053 0061 0076 0065 0020 00E4 0073] key U+00C4 of 1 at 5
+[D83D DE00 0020 0073 006D 0069 006C 0065] key U+1F600 of 2 at 0
+[006E 006F 0020 006B 0065 0079] none
+[0031 0030 0030 005F 0070 0065 0072 0063 0065 006E 0074] key U+005F of 1 at 3
+[0065 006E 0064 005F] none

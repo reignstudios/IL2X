@@ -20,7 +20,7 @@ namespace System
 	/// - Case mapping (ToUpper, ToLower and the comparisons that ignore case) covers ASCII and Latin-1, see Char.
 	/// - Format providers are ignored, see IFormatProvider.
 	/// - GetHashCode is not randomized.
-	/// - Missing: normalization, EnumerateRunes, Intern, Create with a SpanAction, CompositeFormat.
+	/// - Missing: normalization, Intern, Create with a SpanAction, CompositeFormat.
 	/// </summary>
 	public sealed unsafe partial class String : IEquatable<string>, IComparable, IComparable<string>, IEnumerable<char>
 	{
@@ -250,6 +250,9 @@ namespace System
 		IEnumerator<char> IEnumerable<char>.GetEnumerator() => new CharEnumerator(this);
 
 		IEnumerator IEnumerable.GetEnumerator() => new CharEnumerator(this);
+
+		/// <summary>The Unicode scalar values of the string, one after the other; a char is one or half of one.</summary>
+		public System.Text.StringRuneEnumerator EnumerateRunes() => new System.Text.StringRuneEnumerator(this);
 
 		public override string ToString() => this;
 		public string ToString(IFormatProvider? provider) => this;
