@@ -210,10 +210,13 @@ internal sealed class HostedToolchain : CToolchain
 			 * -O1/-O2 still emit "use asm"; only the post-emit JS peep-hole passes are skipped.
 			 * EMULATED_FUNCTION_POINTERS=1: asm.js table indices alias across signatures by default for
 			 * comparison purposes in some builds; MethodNative.Find compares function pointers and needs
-			 * distinct values (otherwise Delegate.Method can resolve to the wrong described method). */
+			 * distinct values (otherwise Delegate.Method can resolve to the wrong described method).
+			 * PRECISE_F32=1: every float operation is rounded to a float (Math.fround). Without it fastcomp
+			 * computes floats as doubles and only rounds what is stored to memory, so 16777216f + 1f is
+			 * 16777217, float comparisons differ from .NET and MathF.Round(2.5f, AwayFromZero) is 2. */
 			string asmJs = compiler == CCompiler.AsmJs
 				? (request.Configuration == CBuildConfiguration.Release ? " -O2" : " -O1")
-					+ " -sWASM=0 --js-opts 0 -sEMULATED_FUNCTION_POINTERS=1 -sALIASING_FUNCTION_POINTERS=0"
+					+ " -sWASM=0 -sPRECISE_F32=1 --js-opts 0 -sEMULATED_FUNCTION_POINTERS=1 -sALIASING_FUNCTION_POINTERS=0"
 				: "";
 			string commonLink = " -sEXIT_RUNTIME=1" + memory + threads + asmJs
 				+ string.Concat(request.Libraries.Select(library => " \"" + library + "\""));
