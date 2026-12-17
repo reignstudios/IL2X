@@ -20,8 +20,9 @@ namespace IL2X.Core.Emitters.C;
 ///    exception frame of the method holds: escaped memory stays current across calls and setjmp without
 ///    volatile struct copies, which PNaCl and Emscripten reject and which lose the qualifier when passed by ref.
 ///  - under ThreadEmulation, exception frames and try bookkeeping live in the resumable heap frame;
-///    setjmp is re-armed on every C entry before resumable code, and longjmp is only valid within that
-///    C invocation (after a park/return the next entry re-arms).
+///    the frames are re-armed on every C entry before resumable code, and longjmp is only valid within that
+///    C invocation (after a park/return the next entry re-arms). On asm.js there is one setjmp per C entry,
+///    and every frame the entry arms gets its context (CTargetDescription.SetjmpPerCall).
 /// </summary>
 internal sealed partial class CMethodEmitter
 {
@@ -68,6 +69,19 @@ internal sealed partial class CMethodEmitter
 	private bool portableGcBaseline;
 	private readonly bool resumable;
 
+	/// <summary>
+	/// The method runs setjmp once per call of its C function and arms its exception frames from that context
+	/// (<see cref="CTargetDescription.SetjmpPerCall"/>).
+	/// </summary>
+	private readonly bool setjmpPerCall;
+	/// <summary>The context of the one setjmp of a call.</summary>
+	private const string CallContext = "il2x_call_context";
+	/// <summary>
+	/// With <see cref="setjmpPerCall"/>: every exception frame the method arms, and the label at which an
+	/// exception that unwound to the frame goes on.
+	/// </summary>
+	private readonly List<(string Frame, string Label)> frameLandings = [];
+
 	private readonly record struct GcStructLeaf(int Slot, string AccessSuffix);
 	private sealed record GcTypedStructRoot(IRVariable Variable, string StorageName, List<string> OffsetExpressions);
 
@@ -82,6 +96,7 @@ internal sealed partial class CMethodEmitter
 		portableGcShadow = portableGc && state.Target.PortableGcRooting != PortableGcRootingMode.Conservative;
 		portableGcBaseline = portableGcShadow && state.Target.PortableGcRooting == PortableGcRootingMode.Baseline;
 		resumable = state.UsesResumableAbi(method);
+		setjmpPerCall = resumable && state.Target.SetjmpPerCall;
 	}
 
 	/// <summary>Appends the definition of the function for a method that has a body.</summary>
@@ -1317,6 +1332,46 @@ internal sealed partial class CMethodEmitter
 	}
 
 	/// <summary>
+	/// Marks the point an exception that unwinds to a frame continues at, and jumps to the code the frame
+	/// protects. That point is the code that follows, at <paramref name="landing"/>: a setjmp of the frame's
+	/// own returns there a second time. With <see cref="setjmpPerCall"/> the frame gets the context of the one
+	/// setjmp of the call instead, whose code jumps to the label (<see cref="EmitCallSetjmp"/>).
+	/// </summary>
+	private void EmitFrameArm(StringBuilder code, string frame, string start, string landing)
+	{
+		if (!setjmpPerCall)
+		{
+			Line(code, "if (setjmp(" + frame + ".context) == 0) goto " + start);
+			return;
+		}
+
+		frameLandings.Add((frame, landing));
+		Line(code, "IL2X_EXCEPTION_FRAME_ARM(" + frame + ", " + CallContext + ")");
+		Line(code, "goto " + start);
+	}
+
+	/// <summary>
+	/// The one setjmp of a call (<see cref="setjmpPerCall"/>): it runs before any frame is armed, and every
+	/// exception that unwinds to a frame of this call arrives here. il2x_throw has popped that frame and says
+	/// which one it was.
+	/// </summary>
+	private void EmitCallSetjmp(StringBuilder output)
+	{
+		if (frameLandings.Count == 0) return;
+
+		output.Append("\tif (setjmp(").Append(CallContext).Append(") != 0)\n\t{\n");
+		for (int i = 0; i != frameLandings.Count; ++i)
+		{
+			var (frame, label) = frameLandings[i];
+			output.Append("\t\t");
+			// the last one without a test: the exception unwound to one of the frames
+			if (i + 1 != frameLandings.Count) output.Append("if (il2x_exception_frame_landed == &").Append(frame).Append(") ");
+			output.Append("goto ").Append(label).Append(";\n");
+		}
+		output.Append("\t}\n");
+	}
+
+	/// <summary>
 	/// Code that enters a protected region: it pushes the frame and marks the point exceptions unwind to.
 	/// When an exception arrives the frame has already been popped; the code after setjmp picks the handler.
 	/// Under resumable emit the frame lives in the heap method frame and <c>il2x_try_active_*</c> marks it for
@@ -1335,7 +1390,7 @@ internal sealed partial class CMethodEmitter
 		if (resumable) Line(code, TryActiveAccess(region) + " = 1");
 		EmitTryLocalsEscape(code, frame);
 		Line(code, "IL2X_EXCEPTION_FRAME_PUSH(" + frame + ")");
-		Line(code, "if (setjmp(" + frame + ".context) == 0) goto " + start);
+		EmitFrameArm(code, frame, start, RegionUnwindLabel(region));
 		// Shared with EmitResumableExceptionRearm: throw/longjmp lands here (frame already popped by il2x_throw).
 		if (resumable)
 		{
@@ -1364,7 +1419,7 @@ internal sealed partial class CMethodEmitter
 					Line(code, caught + " = " + exception);
 					EmitTryLocalsEscape(code, filterFrame);
 					Line(code, "IL2X_EXCEPTION_FRAME_PUSH(" + filterFrame + ")");
-					Line(code, "if (setjmp(" + filterFrame + ".context) == 0) goto " + Label(FindTarget(region.TryEntry, handler.Filter)));
+					EmitFrameArm(code, filterFrame, Label(FindTarget(region.TryEntry, handler.Filter)), FilterEndLabel(handler));
 					code.Append(FilterEndLabel(handler)).Append(":\n");
 					exception = caught;
 					continue;

@@ -28,6 +28,10 @@
 
 IL2X_THREAD_LOCAL il2x_exception_frame* il2x_exception_frame_top = 0;
 IL2X_THREAD_LOCAL il2x_object* il2x_exception_current = 0;
+#if defined(IL2X_SETJMP_PER_CALL)
+/* the frame il2x_throw unwound to; read by the function of that frame right after its setjmp returns */
+IL2X_THREAD_LOCAL il2x_exception_frame* il2x_exception_frame_landed = 0;
+#endif
 
 #if defined(IL2X_THREADS)
 /* set on the thread that called il2x_runtime_init; a thread native code started reads 0 */
@@ -732,6 +736,9 @@ void il2x_throw(il2x_object* exception)
 	il2x_gc_set_thrown(exception);
 #endif
 	il2x_gc_unwind_shadow(frame->gc_shadow);
+#if defined(IL2X_SETJMP_PER_CALL)
+	il2x_exception_frame_landed = frame;
+#endif
 	longjmp(frame->context, 1);
 }
 

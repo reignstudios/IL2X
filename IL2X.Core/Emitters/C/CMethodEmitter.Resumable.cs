@@ -9,8 +9,8 @@ namespace IL2X.Core.Emitters.C;
 /// Resumable method ABI under <see cref="CTargetDescription.ThreadEmulation"/>:
 /// locals live in a heap frame; managed calls use push/call/pop with a resume pc.
 /// Intra-method control flow keeps C gotos (valid within one C invocation).
-/// Try/catch setjmp state also lives in the heap frame and is re-armed on every C entry;
-/// longjmp is only valid within that same C invocation (see <see cref="EmitResumableExceptionRearm"/>).
+/// Try/catch state also lives in the heap frame and is re-armed on every C entry (asm.js: from the one setjmp
+/// of the entry); longjmp is only valid within that same C invocation (see <see cref="EmitResumableExceptionRearm"/>).
 /// </summary>
 internal sealed partial class CMethodEmitter
 {
@@ -208,6 +208,7 @@ internal sealed partial class CMethodEmitter
 		output.Append('\t').Append(state.FrameTypeName(method)).Append("* ").Append(FramePointer)
 			.Append(" = (").Append(state.FrameTypeName(method)).Append("*)bf;\n");
 		output.Append("\tint ").Append(ResumableStatusLocal).Append(";\n");
+		if (frameLandings.Count != 0) output.Append("\tjmp_buf ").Append(CallContext).Append(";\n");
 
 		bool zeroLocals = body.InitLocals && !state.Program.Optimization.DisableStackNulling;
 		if (tryLocals.Count != 0)
@@ -258,13 +259,17 @@ internal sealed partial class CMethodEmitter
 	}
 
 	/// <summary>
-	/// Re-arm every active try setjmp before pc dispatch. Outer regions first so the TLS chain is
+	/// Re-arm every active try frame before pc dispatch. Outer regions first so the TLS chain is
 	/// outermost→innermost. A longjmp from <c>il2x_throw</c> is only valid until this C function returns;
 	/// when a managed call parks we detach the chain and re-arm on the next entry (same shape as
 	/// <c>Tests_Hosted/_fiber_exp/resumable_try.c</c>).
+	/// With <see cref="setjmpPerCall"/> the one setjmp of the entry comes first (<see cref="EmitCallSetjmp"/>),
+	/// and the active frames get its context, like the frames this entry arms later.
 	/// </summary>
 	private void EmitResumableExceptionRearm(StringBuilder output)
 	{
+		if (setjmpPerCall) EmitCallSetjmp(output);
+
 		// Only regions that received a try_N stub (and thus an unwind label).
 		if (requestedStubs.Count == 0) return;
 
@@ -280,8 +285,15 @@ internal sealed partial class CMethodEmitter
 					.Append("->").Append(TryLocals).Append(";\n");
 			}
 			output.Append("\t\tIL2X_EXCEPTION_FRAME_PUSH(").Append(frame).Append(");\n");
-			output.Append("\t\tif (setjmp(").Append(frame).Append(".context) != 0) goto ")
-				.Append(RegionUnwindLabel(region)).Append(";\n");
+			if (setjmpPerCall)
+			{
+				output.Append("\t\tIL2X_EXCEPTION_FRAME_ARM(").Append(frame).Append(", ").Append(CallContext).Append(");\n");
+			}
+			else
+			{
+				output.Append("\t\tif (setjmp(").Append(frame).Append(".context) != 0) goto ")
+					.Append(RegionUnwindLabel(region)).Append(";\n");
+			}
 			output.Append("\t}\n");
 		}
 	}

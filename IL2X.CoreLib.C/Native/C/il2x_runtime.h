@@ -199,6 +199,24 @@ extern IL2X_THREAD_LOCAL il2x_object* il2x_exception_current;
 #define IL2X_EXCEPTION_FRAME_PUSH(frame) ((frame).previous = il2x_exception_frame_top, (frame).gc_shadow = il2x_gc_shadow_checkpoint(), il2x_exception_frame_top = &(frame))
 #define IL2X_EXCEPTION_FRAME_POP(frame) (il2x_exception_frame_top = (frame).previous)
 
+#if defined(IL2X_SETJMP_PER_CALL)
+/*
+ * One setjmp for each call of a function, whatever number of protected regions it has and however often it
+ * enters them (asm.js). The fastcomp compiler has no setjmp of its own: a function that calls setjmp keeps a
+ * table with an entry for every setjmp it has run, which it searches from the start and which grows until the
+ * function returns, and after every call that can throw it writes a jump to every setjmp call of the function
+ * together with the copies of the variables each of those jumps needs. A region entered n times in one call
+ * costs n * n / 2 steps that way, and a function with several regions grows with calls x regions.
+ *
+ * So a function runs setjmp once, when it starts, for a context of its own, and a frame is armed by copying
+ * that context into it. Every frame of the call then unwinds to the same place, and il2x_throw says which
+ * frame it unwound to. Copying a jmp_buf is good for Emscripten, whose jmp_buf holds the number of a setjmp
+ * and no stack or register contents.
+ */
+extern IL2X_THREAD_LOCAL il2x_exception_frame* il2x_exception_frame_landed;
+#define IL2X_EXCEPTION_FRAME_ARM(frame, call_context) ((void)memcpy((frame).context, (call_context), sizeof(jmp_buf)))
+#endif
+
 /* Unwinds to the innermost exception frame, which is popped. Ends the program when there is none. */
 IL2X_NORETURN void il2x_throw(il2x_object* exception);
 

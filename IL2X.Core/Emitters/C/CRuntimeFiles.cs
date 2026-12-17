@@ -63,6 +63,13 @@ internal static class CRuntimeFiles
 	public const string ThreadEmulationDefine = "IL2X_THREAD_EMULATION";
 
 	/// <summary>
+	/// Functions run setjmp once per call and arm their exception frames from that context
+	/// (<see cref="CTargetDescription.SetjmpPerCall"/>); the runtime then tells which frame an exception
+	/// unwound to.
+	/// </summary>
+	public const string SetjmpPerCallDefine = "IL2X_SETJMP_PER_CALL";
+
+	/// <summary>
 	/// Header of il2x_thread_detach, the function native code calls on a thread it started before that thread
 	/// ends. Part of a program that native code can call (<see cref="CallbackEnterNativeName"/>) or that is
 	/// linked with native code of its own, which may refer to the function.

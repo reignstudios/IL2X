@@ -163,6 +163,19 @@ public sealed class CTargetDescription : TargetDescription
 	public override bool NeedsAlignedAddresses => Compiler == CCompiler.AsmJs;
 
 	/// <summary>
+	/// asm.js: a method runs setjmp once per call of its C function and arms the frames of its protected
+	/// regions from that one context, instead of one setjmp per entry of a region. The fastcomp compiler has
+	/// no setjmp of its own. After every call that can throw it writes a jump to each setjmp call of the
+	/// function, with the copies of the variables each jump needs, so a method with several regions became a
+	/// JavaScript function of tens of megabytes; and it keeps a table of the setjmps a function has run that
+	/// it searches from the start, so a region entered n times in one call took n * n / 2 steps. Every other
+	/// compiler has a setjmp that costs the same wherever it is called, and keeps one per entry of a region.
+	/// For the methods a program that emulates threads can resume (<see cref="ThreadEmulation"/>); the other
+	/// methods on asm.js still run setjmp per entry of a region.
+	/// </summary>
+	public bool SetjmpPerCall => Compiler == CCompiler.AsmJs && ThreadEmulation;
+
+	/// <summary>
 	/// Sets <see cref="PortableGcRooting"/> from <see cref="PortableGcRootingForCompiler"/> unless
 	/// <see cref="PortableGcRootingOverride"/> is set.
 	/// </summary>

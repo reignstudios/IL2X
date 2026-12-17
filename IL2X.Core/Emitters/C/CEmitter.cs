@@ -1553,6 +1553,7 @@ public sealed partial class CEmitter : IEmitter
 		if (threads && target.Compiler == CCompiler.AsmJs)
 			target.ThreadEmulation = true;
 		request.ThreadEmulation = target.ThreadEmulation;
+		if (target.SetjmpPerCall) request.Defines.Add(CRuntimeFiles.SetjmpPerCallDefine);
 
 		if (target.GarbageCollector == CGarbageCollector.Portable)
 		{

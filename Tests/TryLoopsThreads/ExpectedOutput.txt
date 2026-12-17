@@ -1,0 +1,17 @@
+main thread: finally 3875000 1000000
+main thread: catch 3875000
+main thread: filter 3875000
+main thread: nested 4875000
+main thread: two regions 1000000
+main thread: leave 3875001
+main thread: throw 1001000002
+main thread: throw from a call 500500001
+started thread: finally 3875000 1000000
+started thread: catch 3875000
+started thread: filter 3875000
+started thread: nested 4875000
+started thread: two regions 1000000
+started thread: leave 3875001
+started thread: throw 1001000002
+started thread: throw from a call 500500001
+done
