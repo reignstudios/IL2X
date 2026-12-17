@@ -1,0 +1,40 @@
+before region, catch: 28
+before region, finally: t8:8:y:8
+after region: 27 v27 27 4.5 27/29686813949952 28
+after region in a loop: 4535
+inside region: 4 2.5 True c 2
+through ref locals: True d 300 3298534883328 0.375
+through calls: True d 300 3298534883328 0.375
+through pointers: 3000 203
+own checks: index at 1 (1)
+own checks: divide at 2 (2)
+own checks: cast at 3 (3)
+own checks: overflow at 4 (4)
+own checks: s0 (5)
+null check: null 101 202
+null check: no value 102 204
+null check: length 3 3
+loop: 333 4 9
+loop with finally: end 5 20 1 4
+loop with finally: left 7 42 1 6
+retry: a1;a2;ok after 3
+retry: a1;a2;a3;a4;a5;gave up
+filter: first 33 23
+filter: second 33 43
+filter: third 0 5
+filter writes: outer 12 12
+nested: a8b9c5n2d5e39n2 3 5 9
+two regions: 1041 2082
+two regions: 42 84
+two regions: none 43 -1
+from deep: deep 3 60 0
+from deep: returned 0 7
+parameters: 1 9 9 p 5/5 51 p 51 106
+this: ok 4, too much 4 9 4, ok 9
+this of a struct: ok, was 3 is 7, 7
+generic: 1 2, x y, ok 2.5
+kinds: 3/301 n3 4 2 3799 5 4 4
+temporaries: open r7,close r7,t8 15 True
+expressions: 3,6,3:3:6:0
+many: 40 44 62 q1!r1
+return through finally: 11 111

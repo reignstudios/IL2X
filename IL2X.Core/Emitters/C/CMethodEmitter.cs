@@ -16,9 +16,10 @@ namespace IL2X.Core.Emitters.C;
 ///  - blocks become labels and terminators become gotos (jump points)
 ///  - protected regions use setjmp/longjmp frames; scalar and reference locals that are written inside one are
 ///    declared volatile so they keep their value when an exception unwinds to a handler. All struct locals and
-///    parameters of such a method live in one per-method struct (il2x_tl) instead, whose address every
-///    exception frame of the method holds: escaped memory stays current across calls and setjmp without
-///    volatile struct copies, which PNaCl and Emscripten reject and which lose the qualifier when passed by ref.
+///    parameters of such a method, and all whose address is taken, live in one per-method struct (il2x_tl)
+///    instead, whose address every exception frame of the method holds: escaped memory stays current across
+///    calls and setjmp without volatile struct copies, which PNaCl and Emscripten reject, and without the
+///    qualifier, which a variable loses when it is passed by ref.
 ///  - under ThreadEmulation, exception frames and try bookkeeping live in the resumable heap frame;
 ///    the frames are re-armed on every C entry before resumable code, and longjmp is only valid within that
 ///    C invocation (after a park/return the next entry re-arms). On asm.js there is one setjmp per C entry,
@@ -559,8 +560,9 @@ internal sealed partial class CMethodEmitter
 
 	/// <summary>
 	/// After longjmp, locals changed since the matching setjmp are indeterminate unless they are volatile.
-	/// That concerns parameters and locals written inside protected regions or handlers, and those whose address
-	/// is taken. Temps and stack slots never carry a value from a protected part into a handler.
+	/// That concerns parameters and locals written inside protected regions or handlers. Those whose address is
+	/// taken, and all structs, live in the struct of try-locals instead (<see cref="tryLocals"/>).
+	/// Temps and stack slots never carry a value from a protected part into a handler.
 	/// </summary>
 	private void FindVolatileVariables()
 	{
@@ -580,21 +582,35 @@ internal sealed partial class CMethodEmitter
 				if (statement is IRAssign { Target.Kind: IRVariableKind.Parameter or IRVariableKind.Local } assign) volatileVariables.Add(assign.Target);
 			}
 		}
-		foreach (var variable in body.Parameters.Concat(body.Locals))
-		{
-			if (variable.IsAddressTaken) volatileVariables.Add(variable);
-		}
 		// Every struct parameter and local of a method with a protected region, without the written-in-region
-		// analysis: one safe form for all compilers.
+		// analysis: one safe form for all compilers. And every parameter and local whose address is taken,
+		// whatever its type: a read or write through the address is not volatile, however the variable is
+		// declared, and a C compiler that sees which variable the address belongs to gives a handler the value
+		// the variable had when setjmp was called. In the struct it is memory the frame was told of before.
 		foreach (var variable in body.Parameters.Concat(body.Locals))
 		{
-			if (variable.Type.Kind != ResolvedTypeKind.Struct) continue;
+			if (variable.Type.Kind != ResolvedTypeKind.Struct)
+			{
+				if (!variable.IsAddressTaken) continue;
+				if (IsGcSlotBacked(variable))
+				{
+					volatileVariables.Add(variable);
+					continue;
+				}
+			}
 			volatileVariables.Remove(variable);
 			tryLocals.Add(variable);
 		}
 	}
 
-	/// <summary>The member of <see cref="TryLocals"/> that holds a struct variable.</summary>
+	/// <summary>
+	/// Whether the variable has no storage but its slot of the GC frame (see CollectGcRoots): a reference
+	/// whose address is taken. The collector gets that frame when the method starts, before any setjmp.
+	/// </summary>
+	private bool IsGcSlotBacked(IRVariable variable) =>
+		portableGcShadow && variable.IsAddressTaken && (variable.Type.IsObjectReference || variable.Type.Kind == ResolvedTypeKind.ByRef);
+
+	/// <summary>The member of <see cref="TryLocals"/> that holds a variable.</summary>
 	private string TryLocalMember(IRVariable variable) =>
 		portableGcShadow && gcStructStorageNames.TryGetValue(variable, out string? storage) ? storage : variableNames[variable];
 
