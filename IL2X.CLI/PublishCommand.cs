@@ -54,6 +54,8 @@ internal static class PublishCommand
 		  --emsdk <dir>                Emscripten SDK of the wasm compiler (EMSDK / IL2X_EMSDK, then emcc on PATH).
 		  --emsdk-node <file>          Node that runs wasm output (EMSDK_NODE, then node on PATH).
 		  --asmjs-emsdk <dir>          Fastcomp Emscripten SDK of the asmjs compiler (IL2X_ASMJS_EMSDK).
+		  --asmjs-node <file>          Node that runs asm.js output in 'test' (IL2X_ASMJS_NODE, then the node inside
+		                               the fastcomp SDK). The build always uses the SDK's own node.
 		  --nacl-sdk <dir>             Pepper SDK (pepper_*) of the nacl and pnacl compilers (NACL_SDK_ROOT / IL2X_NACL_SDK).
 		  --nacl-sel-ldr <file>        sel_ldr that runs nacl and pnacl output (IL2X_NACL_SEL_LDR).
 		  --python27 <file>            Python 2.7 of the pnacl drivers (IL2X_PYTHON27, then python on PATH, then C:\Python27).

@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
 
 namespace IL2X.Core.Emitters.C.Toolchains;
@@ -482,7 +483,10 @@ public static class HostedPlatform
 		}
 	}
 
-	/// <summary>Node to run the output of <paramref name="compiler"/>: asm.js uses the Node of its fastcomp SDK.</summary>
+	/// <summary>
+	/// Node the build of <paramref name="compiler"/> needs: asm.js is built with the Node of its fastcomp SDK and no
+	/// other. What runs a built program is <see cref="FindRunNode"/>.
+	/// </summary>
 	public static string? FindNode(CCompiler compiler, CToolLocations? tools = null)
 	{
 		if (compiler == CCompiler.AsmJs)
@@ -494,6 +498,67 @@ public static class HostedPlatform
 				?? CToolchain.FindExecutableOnPath("node");
 		}
 		return FindNode(tools);
+	}
+
+	/// <summary>
+	/// Node that runs a program built by <paramref name="compiler"/>. asm.js: --asmjs-node, otherwise IL2X_ASMJS_NODE,
+	/// then the Node the program was built with (the one of the fastcomp SDK, which is from 2020). WASM: the Node
+	/// of the build.
+	/// </summary>
+	public static string? FindRunNode(CCompiler compiler, CToolLocations? tools = null)
+	{
+		if (compiler != CCompiler.AsmJs) return FindNode(compiler, tools);
+		if (tools?.AsmJsNode is string given) return File.Exists(given) ? Path.GetFullPath(given) : null;
+
+		string? fromEnvironment = Environment.GetEnvironmentVariable("IL2X_ASMJS_NODE");
+		if (!string.IsNullOrWhiteSpace(fromEnvironment) && File.Exists(fromEnvironment)) return Path.GetFullPath(fromEnvironment);
+		return FindNode(compiler, tools);
+	}
+
+	private static readonly ConcurrentDictionary<string, bool> nodesWithMaglev = new(StringComparer.OrdinalIgnoreCase);
+
+	/// <summary>
+	/// The options a Node needs before an asm.js program: --no-maglev for a Node whose V8 has the Maglev compiler
+	/// (Node 22 and later), none for an older one. The Node is asked for its V8 options once; nothing is assumed
+	/// from its version.
+	///
+	/// Maglev compiles a function that runs often whatever its size, and the functions of asm.js output have tens
+	/// of megabytes where the program emulates threads. The machine code of such a function does not fit V8's
+	/// code buffer and the process ends with "FATAL ERROR: Assembler::GrowBuffer Allocation failed", exit 134.
+	/// </summary>
+	public static IReadOnlyList<string> AsmJsNodeOptions(string node) =>
+		nodesWithMaglev.GetOrAdd(node, HasMaglev) ? ["--no-maglev"] : [];
+
+	private static bool HasMaglev(string node)
+	{
+		try
+		{
+			var info = new ProcessStartInfo(node)
+			{
+				Arguments = "--v8-options",
+				RedirectStandardOutput = true,
+				RedirectStandardError = true,
+				UseShellExecute = false,
+				CreateNoWindow = true
+			};
+			using var process = Process.Start(info);
+			if (process == null) return false;
+			// the error stream is read on the side: a Node that fills it would otherwise never finish
+			var errors = process.StandardError.ReadToEndAsync();
+			string text = process.StandardOutput.ReadToEnd();
+			process.WaitForExit(10000);
+			errors.Wait(1000);
+			// the list has one entry per option: "  --maglev (enable the maglev optimizing compiler)"
+			foreach (string line in text.Split('\n'))
+			{
+				if (line.TrimStart().StartsWith("--maglev ", StringComparison.Ordinal)) return true;
+			}
+			return false;
+		}
+		catch (Exception)
+		{
+			return false;
+		}
 	}
 
 	/// <summary>Node for WASM output: --emsdk-node, otherwise EMSDK_NODE, then node on PATH.</summary>
@@ -585,8 +650,8 @@ public static class HostedPlatform
 
 		if (compiler is CCompiler.Wasm or CCompiler.AsmJs)
 		{
-			string? node = FindNode(compiler, tools)
-				?? throw new InvalidOperationException("node was not found to run Emscripten output" + (compiler == CCompiler.Wasm ? " (pass --emsdk-node <file>)" : ""));
+			string? node = FindRunNode(compiler, tools)
+				?? throw new InvalidOperationException("node was not found to run Emscripten output (pass " + (compiler == CCompiler.Wasm ? "--emsdk-node" : "--asmjs-node") + " <file>)");
 			var start = new ProcessStartInfo(node)
 			{
 				WorkingDirectory = Path.GetDirectoryName(builtPath)!,
@@ -599,6 +664,10 @@ public static class HostedPlatform
 			// V8's optimizing wasm tier aborts with "Fatal process out of memory: Zone" on very large functions
 			// (Vectors' Vector512 tests are ~1.7 MB each); the baseline tier runs them.
 			if (compiler == CCompiler.Wasm) start.ArgumentList.Add("--liftoff-only");
+			else
+			{
+				foreach (string option in AsmJsNodeOptions(node)) start.ArgumentList.Add(option);
+			}
 			start.ArgumentList.Add(builtPath);
 			foreach (string argument in arguments) start.ArgumentList.Add(argument);
 			return start;

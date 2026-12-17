@@ -74,6 +74,12 @@ internal static class TestCommand
 		                           --compiler nacl or pnacl. Tests that need arguments or standard input are
 		                           skipped.
 		  --3rdparty <dir>         The 3rdParty directory with native libraries (default: found automatically).
+		  --asmjs-node <file>      The node that runs the asm.js programs (IL2X_ASMJS_NODE). Without it they run
+		                           on the node inside the fastcomp SDK, which is from 2020 and much slower on
+		                           large functions than a current one. The programs are always built with the
+		                           SDK's own node. A node that has the option gets --no-maglev: V8's Maglev
+		                           compiler aborts on the large functions of programs that emulate threads.
+		                           The run prints which node it uses and with which options.
 		  --gcc, --clang, --emsdk, --emsdk-node, --asmjs-emsdk, --nacl-sdk, --nacl-sel-ldr, --python27, --firefox,
 		  --chrome
 		                           Where a compiler, its SDK or the tool that runs its output is, as in
@@ -270,6 +276,13 @@ internal static class TestCommand
 			Console.Error.WriteLine("error: " + unusable);
 			return 1;
 		}
+		// a node that was named for the asm.js programs and is not there is an error of the run, not of every test
+		string? asmJsNode = compiler == CCompiler.AsmJs && !firefox ? HostedPlatform.FindRunNode(compiler, tools) : null;
+		if (compiler == CCompiler.AsmJs && !firefox && asmJsNode == null && tools.AsmJsNode != null)
+		{
+			Console.Error.WriteLine($"error: The node named with --asmjs-node was not found: {tools.AsmJsNode}");
+			return 1;
+		}
 		string toolchain = ToolchainName(compiler);
 		if (collectors.Count == 0) collectors.Add(CGarbageCollector.Portable);
 		if (layouts.Count == 0) layouts.Add(false);
@@ -299,6 +312,11 @@ internal static class TestCommand
 
 		// ---- compile and run ----
 		Console.WriteLine($"Running {tests.Count} tests with {toolchain}{(firefox ? " in Firefox" : chrome ? " in Chrome" : "")} in {variants.Count} configuration(s): {string.Join(", ", variants.Select(variant => variant.Name))}{(simd.IsEnabled ? ", simd " + simd.FullName + (simd.BuildLevel == simd.Name ? "" : " (build level " + simd.BuildLevel + ")") : "")}");
+		if (asmJsNode != null)
+		{
+			var nodeOptions = HostedPlatform.AsmJsNodeOptions(asmJsNode);
+			Console.WriteLine("The programs run on " + asmJsNode + (nodeOptions.Count == 0 ? "" : " with " + string.Join(" ", nodeOptions)));
+		}
 		Console.WriteLine();
 
 		int passed = 0;
