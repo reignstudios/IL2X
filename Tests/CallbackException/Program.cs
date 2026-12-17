@@ -9,7 +9,7 @@ using System.Threading;
 // exception, and neither a handler nor a finally block of the code that made the native call runs.
 //
 // That is what .NET Native AOT does, and the expected output is what this program prints there. .NET with
-// its JIT on Windows passes the exception on to the caller instead (see DOCS.md, Native calls and the
+// its JIT on Windows passes the exception on to the caller instead (see SPEC.md, Native calls and the
 // garbage collector).
 //
 // The methods are called through their function pointers, which is a call out of the program and back in.

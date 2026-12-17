@@ -119,9 +119,11 @@ You are working on **IL2X**, an ahead-of-time compiler that takes .NET IL and em
 - Design for extensibility (new emitters, new GC backends, additional C compilers, additional `--platform` values).
 - When generating C, favor explicit control flow (jump points) that can later be adapted to languages without `goto` (Java, JS).
 - Some platform targets that don't support unsafe pointers or other advanced features may reduce the CoreLib and runtime into a subset using compiler directives etc. (Which may be required for Java, JS etc)
-- Document any intentional deviations from .NET Native AOT behavior.
+- Document any intentional deviations from .NET behavior (CoreCLR, .NET Native AOT, Mono) in `SPEC.md`.
 - IL2X.Core may reference IL2X-specific types, attributes, and helpers defined in IL2X.CoreLib.C when necessary.
 - Any change to a user-facing option (CLI flag, value, default, or meaning) updates `DOCS.md` in the same commit.
+- `DOCS.md` is how to use the compiler: commands, options, targets, toolchains. `SPEC.md` is how a compiled program behaves at run time and where that differs from the other .NET runtimes: behavior differences, unsupported areas, per-target differences. A change to runtime behavior updates `SPEC.md` in the same commit.
+- A text is in one of the two files only. Where a runtime difference matters for using the compiler (an option that changes behavior, a target limit to know before picking it), `DOCS.md` keeps a short note that links to the full text in `SPEC.md`.
 
 ## Priorities When Making Changes
 

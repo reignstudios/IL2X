@@ -1,0 +1,381 @@
+# IL2X runtime specification
+
+How a program compiled with IL2X behaves at run time, and where that differs from the same program on the other .NET runtimes: CoreCLR (the JIT runtime of .NET), .NET Native AOT and Mono. Where nothing is said, the behaviour of .NET is what IL2X aims for; every intended difference is listed here. The text follows the code as it exists today.
+
+How to run the compiler (commands, options, targets, toolchains) is in [DOCS.md](DOCS.md).
+
+## The runtime in short
+
+| | CoreCLR | .NET Native AOT | Mono | IL2X |
+|---|---|---|---|---|
+| How code runs | compiled by a JIT when it runs | compiled ahead of time to machine code | JIT, interpreter or ahead of time | compiled ahead of time to C89 source, which a C compiler builds |
+| Code added when the program runs (`Assembly.LoadFrom`, `System.Reflection.Emit`) | yes | no | yes, except with full AOT | no |
+| Reflection | everything | what trimming keeps | everything | what the program reaches, and what it is published with (`--reflect`) |
+| Garbage collector | generational, moving | the same | generational, moving (SGen) | PortableGC (non-moving mark and sweep), BoehmGC, or none |
+| An exception filter (`catch ... when`) runs | before any `finally` block between the throw and the handler | the same | the same | after those `finally` blocks |
+
+- **One program, one executable.** Everything the program can reach is compiled into it: its own code, its libraries, and the core library of IL2X (`IL2X.CoreLib.C`), which takes the place of the .NET runtime and base class library. Nothing is loaded, compiled or interpreted when the program runs. `RuntimeFeature.IsDynamicCodeSupported` and `IsDynamicCodeCompiled` are false.
+- **A part of the runtime is in a program only when the program can use it.** Threads, weak references, finalizers, thread static fields, COM and the tables of reflection each cost code, data and work at run time, and a program that cannot reach them has none of it. The sections below say what each one costs ("What it costs").
+- **A place IL2X cannot compile** (a method the core library does not have, a construct that is not supported) gives a warning when the program is published and throws `NotSupportedException` when the program reaches it. With `--strict` it is an error instead.
+- **The core library is IL2X's own** and does not have all of the .NET base class library.
+
+## Targets
+
+A program is built for one C compiler. What the runtime does depends on it:
+
+| | `msvc`, `clang`, `gcc` (desktop) | `wasm` | `asmjs` | `nacl`, `pnacl` |
+|---|---|---|---|---|
+| Collectors (`--gc`) | PortableGC, BoehmGC, none | PortableGC, none | PortableGC, none | PortableGC, none |
+| How PortableGC finds the references on a stack | conservative scan of stack and registers | shadow stack | shadow stack | conservative scan of stack and registers |
+| Threads | threads of the system | pthreads (`-pthread`) | [emulated on one thread](#thread-emulation-on-asmjs) | pthreads |
+| Finalizer thread, in a program that can start a thread | a background thread | a background thread | one of the emulated threads | a background thread |
+| Native libraries loaded when the program runs | yes | no: direct P/Invoke only | no: direct P/Invoke only | no: direct P/Invoke only |
+| Sockets, HTTP, starting processes, named pipes, serial ports | yes | no | no | no |
+| SIMD instructions | the level of `--simd` | none | none | none |
+| Check of the CPU architecture at launch | yes | no | no | no |
+| [Program arguments](#program-arguments) outside ASCII | yes | yes | yes | lost under `sel_ldr` on Windows |
+
+- **Tested:** `msvc` and `clang` on Windows x64, and the four hosted compilers. Linux, macOS and the ARM architectures are written for and have not been built or run yet.
+- **`gcc` on Windows** is refused, see [DOCS.md](DOCS.md#c-target-options).
+- **The CPU architecture check** and the SIMD levels are options of the build: see [Native architecture](DOCS.md#native-architecture) and [`--simd` levels](DOCS.md#--simd-levels) in `DOCS.md`. What they mean at run time: `IsSupported` and `IsHardwareAccelerated` are constants of the build, and nothing checks at launch that the CPU has the level the program was built for.
+
+## Garbage collection
+
+Three collectors: **PortableGC** (the default; IL2X's own, a non-moving mark and sweep collector that knows exactly where the references inside objects are), **BoehmGC** (the conservative collector of Boehm, Demers and Weiser; desktop compilers only) and **none** (nothing is ever freed). Objects never move with any of them.
+
+### How references on the stack are found
+
+How PortableGC finds the references that local variables and registers hold is fixed for each compiler; it is not an option.
+
+- **`wasm` and `asmjs`: a shadow stack.** These targets give a program no way to read its own stack, so compiled methods keep their references in slots the collector knows, and a slot is cleared when its variable is no longer used. A collection finds exactly the references that are still in use.
+- **Every other compiler (desktop, NaCl, PNaCl): a conservative scan** of the stack and the registers of each thread. Every word there that looks like the address of an object keeps that object alive, whether it is a reference or a number, and whether or not the variable is still used. Inside objects the collector stays exact: it follows the fields by their types.
+- **BoehmGC** scans stacks conservatively as well, on every target it is available for.
+
+What a program can notice of the conservative scan is under [Weak references](#weak-references) and [Finalizers](#finalizers): an object can live longer than in .NET. How the scan finds the stack of a thread:
+
+The conservative scan reads `[saved SP, stack end)` for each thread, and what the thread put aside when it stopped: its registers, and the stack words of the runtime functions that stopped it. Those functions save registers of their caller on the stack before they use them, and that part of the stack is written over once they return, while the thread still counts as stopped for the whole of a native call or a wait. The stack end comes from the platform at thread attach: Windows `VirtualQuery`, macOS `pthread_get_stackaddr_np`, Linux `pthread_getattr_np`, NaCl `pthread_get_stack_end_np` (main thread only; NaCl reuses freed thread stack blocks, so started threads use a marker in their entry frame, checked against the API end), Emscripten `emscripten_stack_get_base`. A failed call aborts with its name; there is no guessed window. A platform not on this list fails to compile (`#error`) in `il2x_gc_portable.c` until a stack-end method is added. Under `--gc-stress`, each thread also checks that its stack end is above its entry frame and no more than 4MiB above it.
+
+### `GC.Collect()`
+
+**`GC.Collect()`** runs a full collection every time it is called, with PortableGC and BoehmGC, whether or not the program has started threads. With `--gc none` it does nothing.
+
+### Weak references
+
+**Weak references** work as in .NET with PortableGC and BoehmGC: `WeakReference`, `WeakReference<T>`, a `GCHandle` of type `Weak` or `WeakTrackResurrection`, and the keys of a `ConditionalWeakTable` do not keep their object alive, a freed object reads back as gone (`null`, `IsAlive` false, `TryGetTarget` false), and a value of a `ConditionalWeakTable` lives only as long as its key. For an object with a finalizer (see below) the order is the one of .NET: a weak reference is empty from the moment the finalizer is due, while one that tracks resurrection (`new WeakReference(target, true)`, `WeakTrackResurrection`) and the entry of a `ConditionalWeakTable` are still there when the finalizer runs, and stay when the finalizer makes the object reachable again. What differs from .NET:
+
+- **When an object is freed.** On the platforms whose stacks are scanned conservatively (every desktop build, NaCl and PNaCl, and BoehmGC always), a value left over in a stack slot or a register that looks like a pointer to an object keeps that object alive, so a weak reference can still have its target after a collection that frees it in .NET. A program can rely on a target being gone only in the way a .NET program can rely on it at all: not at a particular moment.
+- **The values of a `ConditionalWeakTable` that is itself no longer referenced** are freed by the next collection; .NET frees them after the finalizer of the table has run.
+- **`--gc none`** frees nothing, so every target stays.
+- **What it costs.** A program that can create a weak reference is built with `IL2X_WEAK_REFERENCES`: the collector then has the pass that empties them, and runs it in every collection while at least one exists. A program that cannot reach any of these types has none of it.
+
+### Finalizers
+
+**Finalizers** run as in .NET with PortableGC and BoehmGC. An object of a class with a finalizer (`~T()`) has it run once, some time after a collection found that nothing refers to the object any more, and everything the object refers to is still there when it runs. `GC.SuppressFinalize` and `GC.ReRegisterForFinalize` work, an object its finalizer stores somewhere stays, `GC.WaitForPendingFinalizers()` waits until the finalizers of the objects found so far have run, an exception that leaves a finalizer ends the program like any unhandled one, and the finalizers of the objects that are left when the program ends are not run. What differs from .NET:
+
+- **Which thread runs them.** A program that can start a thread (it can reach `Thread.Start`, the same rule that makes the runtime thread-safe) has a finalizer thread like .NET: a background thread, started when the first finalizer is due; on asm.js it is one of the emulated threads. A program that cannot start a thread gets no thread for this. Its finalizers run on the main thread, at three places: inside `GC.WaitForPendingFinalizers()`, at the end of `GC.Collect()`, and when the program creates the next object of a class with a finalizer. At the last two they never run while the main thread is inside a `lock`; they run at the next of the three places after it. So a finalizer never finds what a lock guards half changed unless the program asked for it there, which is what the finalizer thread of .NET gives by waiting for the lock. `GC.WaitForPendingFinalizers()` is where the program asks: it runs them inside a `lock` too, as the finalizer thread of .NET runs them while the program waits. A finalizer that takes a lock the caller holds gets it there, because it runs on the thread that holds it; in .NET the two threads wait for each other forever. At none of the places do they run inside a finalizer.
+- **When an object is found dead.** As with weak references: where stacks are scanned conservatively, a stale value can keep an object alive for longer than in .NET, so its finalizer runs later, or not before the program ends.
+- **`GC.ReRegisterForFinalize`** called several times for one object makes its finalizer run once more, not once per call.
+- **`GC.SuppressFinalize` for an object whose finalizer is already due** comes too late: once a collection has found the object dead and put it in the queue, its finalizer runs. .NET still skips it. Only the finalizer of another object of the same queue can reach such an object, so this is rare.
+- **Of the classes of the core library only `SafeHandle` and `ThreadLocal<T>` have a finalizer.** A `SafeHandle` that is dropped releases its handle, and a `ThreadLocal<T>` that is dropped lets go of the values the threads stored in it, as in .NET. A stream, a socket, a serial port or a timer that is dropped without `Dispose` is not closed by a finalizer.
+- **`--gc none`** never finds an object dead, so no finalizer runs.
+- **What it costs.** A program that creates an object of a class with a finalizer (a class derived from `SafeHandle` and `ThreadLocal<T>` are such classes) is built with `IL2X_FINALIZERS`: the collector then looks for the objects whose finalizers are due in every collection, creating such an object registers it, and the program has the code that runs them (and, with threads, the thread). A program that creates no such object has none of it: no code, no thread, no work in a collection.
+
+## Threads
+
+Programs that cannot reach `Thread.Start` (which includes the ThreadPool, `Task`, `async` methods and `System.Threading.Timer`) are built without threads: the runtime is then not made thread-safe and has no thread for finalizers.
+
+### Thread static fields and `ThreadLocal<T>`
+
+**Thread static fields and `ThreadLocal<T>`** work as in .NET on every target and with every collector. Each thread has its own value of a `[ThreadStatic]` field: a thread that has not written the field reads zero or `null` whatever the initializer says (the initializer runs once, in the static constructor), what such a field refers to lives as long as its thread, and reflection (`FieldInfo.GetValue` / `SetValue`) reads and writes the value of the calling thread. `ThreadLocal<T>` has the value factory, `IsValueCreated`, `Values` (with `trackAllValues`) and `Dispose` of .NET.
+
+- **What it costs.** A program with such fields is built with `IL2X_THREAD_STATICS`: every thread that touches one gets one block of memory for all of them, and reading a field is one check and an addition more than reading an ordinary static field. A program without such fields has none of it, and the fields work in a program without threads too.
+- **A `ThreadLocal<T>` that is dropped without `Dispose`** lets go of its values when its finalizer has run, as in .NET, so a program that uses `ThreadLocal<T>` is one with finalizers (see above).
+- **A thread that native code started** and that called into the program keeps its thread static fields, its `ThreadLocal<T>` values and its `Thread` object until the program ends, also after the thread has ended, unless the native code says that the thread ends (`il2x_thread_detach`, see [Threads that native code starts](#threads-that-native-code-starts)). `Thread.CurrentThread` on such a thread is a `Thread` of its own, a background thread as in .NET.
+
+### Threads that native code starts
+
+A thread that native code started and that called the program has what every thread of the program has: thread static fields, `ThreadLocal<T>` values, a `Thread` object, and with PortableGC a small record in the collector. Nothing tells the runtime when such a thread ends, so all of that stays until the program ends. Native code that started a thread and called the program on it can say that the thread is about to end, with a function of the IL2X runtime:
+
+```c
+void il2x_thread_detach(void);
+```
+
+It is the same function on every system and with every compiler, like `mono_thread_detach` of Mono and `DetachCurrentThread` of JNI, and it is public API of the runtime: its name and what it does stay. Native code that is linked into the program (`--native-library`, `--lib`, `--source`) declares it as above and calls it on the thread that ends, when no function of the program is running on that thread any more.
+
+- **What the call does.** The thread is what it was before its first call into the program. Its thread static fields and its `ThreadLocal<T>` values are let go, so the collector frees what only they held. Its `Thread` object reads as a thread that has ended (`IsAlive` is `false`, `Join` returns), as in .NET once such a thread is gone. PortableGC drops its record of the thread.
+- **A thread may carry on after the call.** The next call into the program makes it known again, as a new thread to the program: new thread static fields, and a new `Thread` object with a new `ManagedThreadId`.
+- **Where the call does nothing:** on the main thread and on a thread the program started with `Thread.Start`, which end on their own; while a function of the program is still running on the thread, that is inside a call from native code; on a thread that never called the program, or a second time; in a program that never starts a thread, which has its main thread only; on asm.js, where native code has no threads of its own; with `--gc none`.
+- **A thread that ends without the call** behaves as before: what it had stays until the program ends. That is no error, only memory that is not given back, and it matters for a program whose native code starts many threads over its run.
+- **Native code in a library that is loaded when the program runs** (a DLL or a shared library) cannot reach the function: the executable does not export it. Such code ends its threads without the call.
+- **What it costs.** The function is part of a program that native code can call or that is linked with native code of its own; other programs do not have it.
+
+### Thread emulation on asm.js
+
+asm.js has no pthreads, so IL2X runs managed threads as **logical threads** on the one OS thread.
+
+**When it is on.** There is no flag. The C emitter turns it on when the target is `asmjs` and the program can reach `Thread.Start`, which includes the ThreadPool, `Task`, `async` methods and `System.Threading.Timer`. A program that never starts a thread is emitted and run as before. Only asm.js does this; WASM uses real pthreads.
+
+**What it is.**
+
+- The build defines `IL2X_THREADS` and `IL2X_THREAD_EMULATION`, and **every** managed method is emitted as a resumable function: its locals live in a frame on the logical thread's own frame stack (1 MiB, or the size given to the `Thread` constructor), memory from `stackalloc` lies behind that frame on the same stack, and it can return to a scheduler in the middle and continue later at the same place.
+- A method that calls another one returns to a loop (`il2x_emulation_drive` in `il2x_resumable.c`) that runs the callee, so the JS stack stays flat however deep the managed calls go.
+- A thread gives the others a turn where it would block: `Thread.Sleep`, `Yield`, `Join`, `Monitor.Enter` / `Wait`, wait handles and semaphores, and a static constructor that another thread is running. A loop that does none of these still steps aside, at every 64th back-edge or volatile read, for a thread whose sleep is over, for one that is ready, and for the main thread after it yielded.
+- Native code that calls managed code (static constructors, reflection invoke, `typeof`, a callback from a C library) runs the scheduler nested on the C stack until its call is done. Inside such a call a thread gives the others a turn only where it would block, not in a loop: a thread that gets its turn there may make such a call too, and the first one then continues only after the second has returned.
+- Each logical thread is its own PortableGC mutator with its own shadow stack, so the collector sees the roots of parked threads.
+- When every thread waits and none can ever run, the program prints a line that starts with `IL2X: deadlock` to stderr and exits `1` instead of hanging.
+
+**What is not supported.**
+
+- **No parallelism and no preemption.** One thread runs at a time and the others get a turn only at the points above. A thread that computes for a long time in straight-line or recursive code holds up all the others, timers included.
+- **Calls from native code finish in the reverse order they began.** A thread that blocks inside a call from native code (a callback, a static constructor) continues only after every such call that began later on another thread has returned. When one of those waits for something the first thread holds, neither finishes. `Main` is such a call for the main thread, wherever that gives the others a turn, loops included: a thread that waits inside a call from native code for a lock the main thread holds never gets it.
+- **Waiting burns CPU and blocks the host.** When all threads sleep, the scheduler busy-waits on the clock; it does not return to the JS event loop (`emscripten_sleep` / Asyncify are not used). In a browser the page does not respond until `Main` returns, and JS callbacks (timers, network, input) do not run in between.
+- **Sockets and HTTP** stay unsupported on asm.js, so the `AsyncIO` test is skipped.
+- **Frame stack overflow is fatal:** a logical thread that fills its frame stack prints `IL2X: resumable stack overflow` and exits `1`; it is not a catchable exception.
+- **Size and speed:** a program that starts threads is larger and slower than the same code without, since every method pays for being resumable. All frame stacks come out of the fixed 256 MiB heap.
+- The ThreadPool starts up to 64 workers (not `Environment.ProcessorCount`), because a blocked worker cannot be replaced by a real one.
+
+The tests that need threads (`Threading`, `UnhandledThreadException`, `WaitHandles`, `Monitors`, `Tasks`, `Async`, `GcStackReuse`, `GcThreadAttachStress`, `GcRetainDepth`) and others that start threads on the way (`Json`) run on this path.
+
+## Exceptions
+
+Exceptions are C `setjmp` / `longjmp`: the stack is unwound handler by handler, in one pass. .NET looks for the handler first and unwinds afterwards. What follows from that:
+
+- **A filter (`catch ... when`) runs after the `finally` blocks between the throw and its handler.** In .NET the filters of all handlers on the stack run before anything is unwound.
+- **An exception that nothing catches** is reported on the standard error stream (`Unhandled exception. <type>: <message>`) and ends the program with exit code 255. The `finally` blocks on the way have run by then, before the report; .NET prints the report first. .NET on Windows ends with the exit code `0xE0434352`.
+- **No stack trace.** `Exception.StackTrace` is `null`, the report of an unhandled exception has none, and `System.Diagnostics.StackTrace` and `StackFrame` do not exist.
+- **No managed code runs for an unhandled exception or at exit**: the events of `AppDomain` are never raised, see [The application domain](#the-application-domain).
+- **An exception that leaves a method native code called** ends the program, see [Native calls and the garbage collector](#native-calls-and-the-garbage-collector).
+- **An exception that leaves a finalizer** ends the program like any unhandled one, as in .NET.
+- **On asm.js a method calls `setjmp` once each time it is called**, not once for each `try` block it enters. What the program does is the same; why, and what it costs, is under [asm.js](DOCS.md#asmjs) in `DOCS.md`.
+
+## Native code
+
+How P/Invoke methods are bound, and the options for it, is in [Direct P/Invoke](DOCS.md#direct-pinvoke) of `DOCS.md`, with the differences from .NET Native AOT in how the options match libraries and functions. On the hosted targets nothing can be loaded when the program runs: a P/Invoke method that is not direct throws `DllNotFoundException`.
+
+### `[LibraryImport]`
+
+`[LibraryImport]` methods are supported. Their marshalling is written as C# code by the LibraryImport source generator of the .NET SDK when the program is compiled to IL; what IL2X compiles is that code and an inner `[DllImport]` method whose arguments need no conversion. So a `[LibraryImport]` method is looked up or bound like any other P/Invoke method, and [direct P/Invoke](DOCS.md#direct-pinvoke) applies to it by the name of its library.
+
+What the generated code needs is in the core library of IL2X:
+
+| Part | Types |
+|------|-------|
+| Declarations | `LibraryImportAttribute`, `StringMarshalling`, and in `System.Runtime.InteropServices.Marshalling`: `MarshalUsingAttribute`, `NativeMarshallingAttribute`, `CustomMarshallerAttribute`, `MarshalMode`, `ContiguousCollectionMarshallerAttribute` |
+| Strings | `Utf16StringMarshaller` (`StringMarshalling.Utf16`, `UnmanagedType.LPWStr`), `Utf8StringMarshaller` (`StringMarshalling.Utf8`, `UnmanagedType.LPUTF8Str`), `AnsiStringMarshaller` (`UnmanagedType.LPStr`), `BStrStringMarshaller` (`UnmanagedType.BStr`) |
+| Arrays and spans | `ArrayMarshaller<T, TUnmanagedElement>`, `PointerArrayMarshaller<T, TUnmanagedElement>`, `SpanMarshaller<T, TUnmanagedElement>`, `ReadOnlySpanMarshaller<T, TUnmanagedElement>`. Elements that are the same in native code are pinned and passed without a copy; others (`bool`, strings, elements with a marshaller) are converted one by one. |
+| Handles | `SafeHandleMarshaller<T>` (a `SafeHandle` as an argument, a `ref` / `out` argument or the result) and `Marshal.InitHandle` |
+| Calling conventions | `CallConvCdecl`, `CallConvStdcall`, `CallConvThiscall`, `CallConvFastcall`, `CallConvMemberFunction`, `CallConvSuppressGCTransition`. `[UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]` on a P/Invoke method that names no convention itself decides its convention, as in .NET. `CallConvMemberFunction` is accepted and changes nothing; `CallConvSuppressGCTransition` and `[SuppressGCTransition]` leave out what is done around a native call for the garbage collector, see below. |
+
+`SetLastError = true` (`Marshal.GetLastPInvokeError()`), `bool` and `char` arguments, `in` / `ref` / `out` arguments, function pointers and delegates as callbacks, and marshallers a program writes itself (`[CustomMarshaller]`, named with `[MarshalUsing]` or `[NativeMarshalling]`, with or without state) work as in .NET.
+
+### Native calls and the garbage collector
+
+**Native calls and the garbage collector** work together as in .NET. A thread leaves the program for the time of a P/Invoke call, of a call through an unmanaged function pointer (`delegate* unmanaged`) and of a call of a delegate that `Marshal.GetDelegateForFunctionPointer` made: a collection that another thread starts does not wait for the native function to return, however long it takes (a message loop, a blocking read, a wait). When native code calls back, through a delegate it was given as a function pointer or through an `[UnmanagedCallersOnly]` method, the thread is back in the program for the time of that call. That also holds for a call that arrives on a thread native code started itself; the thread is made known to the collector by its first call.
+
+- **`[SuppressGCTransition]`** on a P/Invoke method, and `CallConvSuppressGCTransition` in the convention of a function pointer, leave the two steps out. As in .NET that is for short functions that neither wait nor call back: a collection has to wait until such a function returns.
+- **What it costs.** Only PortableGC in a program that can start threads does anything around a call into native code; with BoehmGC, with `--gc none` and in a program without threads such a call is a plain C call. A call from native code costs two small calls of the runtime everywhere.
+- **An exception that leaves a method native code called** ends the program as an unhandled exception (the report on standard error, exit code 255), as in .NET Native AOT and in .NET on Linux and macOS. It does not reach a `catch` or `finally` of the code that made the native call: C has nothing to unwind the native functions in between with. Deviation from .NET with its JIT on Windows, which passes the exception on through native functions the system can unwind. Catch inside the method what the caller should not die of.
+- **A thread that native code started** keeps a small record in PortableGC until the program ends, also after the thread has ended. The same goes for its thread static fields, its `ThreadLocal<T>` values and its `Thread` object, with every collector. Nothing tells the runtime that such a thread has ended, unless the native code does, see [Threads that native code starts](#threads-that-native-code-starts).
+
+### Differences in marshalling
+
+Deviations from .NET:
+
+- **`AnsiStringMarshaller` writes and reads UTF-8** on every system, like `CharSet.Ansi` and `Marshal.PtrToStringAnsi` in IL2X. .NET uses the ANSI code page of the system on Windows.
+- **`ComVariantMarshaller`** is not part of the core library. A program that uses it is compiled with a warning and throws `NotSupportedException` where it reaches it. `ComInterfaceMarshaller<T>` and `UniqueComInterfaceMarshaller<T>` are there, with `ComWrappers` and `StrategyBasedComWrappers`, the classes under them: see [COM objects](#com-objects).
+
+Memory the marshallers hand over or take over (a string or an array as the result, `ref` and `out` arguments) is allocated and released as in .NET, see [Memory that crosses to native code](#memory-that-crosses-to-native-code).
+
+### Memory that crosses to native code
+
+A block that is allocated on one side of a native call and released on the other has to come from an allocator both sides use. IL2X uses the ones .NET uses, so native code written for .NET works unchanged:
+
+| In the program | Windows (`msvc`, `clang`) | Hosted targets |
+|----------------|---------------------------|----------------|
+| `Marshal.AllocCoTaskMem`, `ReAllocCoTaskMem`, `FreeCoTaskMem`, `StringToCoTaskMemUni` / `UTF8` / `Ansi` / `Auto`, `ZeroFreeCoTaskMemUnicode` / `UTF8` | `CoTaskMemAlloc`, `CoTaskMemRealloc`, `CoTaskMemFree` | `malloc`, `realloc`, `free` |
+| `Marshal.AllocHGlobal`, `ReAllocHGlobal`, `FreeHGlobal`, `StringToHGlobalUni` / `Ansi` / `Auto`, `ZeroFreeGlobalAllocUnicode` / `Ansi` | `LocalAlloc`, `LocalReAlloc`, `LocalFree` | `malloc`, `realloc`, `free` |
+| `Marshal.StringToBSTR`, `PtrToStringBSTR`, `FreeBSTR`, `ZeroFreeBSTR`, `BStrStringMarshaller` (`UnmanagedType.BStr` of `[LibraryImport]`) | `SysAllocStringLen`, `SysFreeString` | `malloc` and `free` of a block that starts one pointer before the text, see below |
+| `NativeMemory.Alloc`, `AllocZeroed`, `Realloc`, `Free` | `malloc`, `calloc`, `realloc`, `free` | the same |
+| `NativeMemory.AlignedAlloc`, `AlignedRealloc`, `AlignedFree` | `_aligned_malloc`, `_aligned_realloc`, `_aligned_free` | blocks of IL2X's own, see the deviations |
+
+What the marshalling of P/Invoke does with it, for `[DllImport]` and `[LibraryImport]` alike:
+
+- **A string a native function returns is copied and then released** with `Marshal.FreeCoTaskMem`: the function has to allocate it with `CoTaskMemAlloc` on Windows and with `malloc` elsewhere. The same holds for a string result of a delegate made from a function pointer, and for the arrays and spans a `[LibraryImport]` method returns. A function that returns text it keeps itself (a literal, a static buffer) must not be declared as returning `string`: declare the result as `IntPtr` and read it with `Marshal.PtrToStringUTF8` or `Marshal.PtrToStringUni`.
+- **Text in a structure** (`string` fields as `LPWStr`, `LPStr`, `LPUTF8Str`) is task memory. Native code that is given the structure by reference may release a text with `CoTaskMemFree` and store another from `CoTaskMemAlloc`; after the call the marshalling reads the texts and releases whatever the structure holds then. `Marshal.StructureToPtr` allocates the texts and `Marshal.DestroyStructure` releases them.
+- **The texts of a `string[]` argument** are task memory as well, each text on its own. Native code may release one with `CoTaskMemFree` and store another from `CoTaskMemAlloc`; after the call the marshalling reads the texts back if the argument is `[Out]`, and releases whatever the array holds then. The array of addresses itself, like the copy of a `bool[]` or of an ANSI `char[]`, only lives for the time of the call.
+- **A string argument by value** is a copy that only lives for the time of the call (or the characters of the string itself for UTF-16). Native code must not keep or release it.
+- **`Marshal.FreeCoTaskMem` and `Marshal.FreeHGlobal` ignore zero**, and on Windows every value below 64K, which Windows uses for atoms and resource numbers in place of addresses.
+- **`Marshal.ReAllocCoTaskMem` with a size of 0** releases the block and returns zero on Windows.
+- **A BSTR**, the string of COM, is UTF-16 text that is followed by a zero and has its length in bytes, as a 32 bit number, in the four bytes before it; it may contain zeroes. On Windows it comes from `SysAllocStringLen` and is released with `SysFreeString`, by either side. On the hosted targets, which have no BSTR of their own, it has the layout .NET uses outside Windows: `malloc(sizeof(void*) + bytes + 2)`, the text starting `sizeof(void*)` into the block, released with `free` of the start of the block. A `[LibraryImport]` method with `[MarshalAs(UnmanagedType.BStr)]` releases a BSTR it gets as its result or through `out` / `ref`; a BSTR argument by value may lie on the stack of the caller, so native code must not keep or release it.
+
+`ole32.dll`, which has the task allocator, and `oleaut32.dll`, which has the BSTR functions, are not link dependencies of the program: the runtime loads each when the program first allocates or releases such memory, like the other libraries of Windows it uses. A program that never does has no reference to them and no code for them.
+
+Deviations from .NET:
+
+- **`NativeMemory` is the heap of the C runtime the program is linked with**, which is the static one. Native code that is part of the program (`--native-library`, `--source`) uses the same heap. .NET uses the C runtime DLL of Windows.
+- **Aligned blocks on the hosted targets** are ordinary blocks with the aligned address somewhere inside, because C89 has no aligned allocation. Native code cannot release them with `free`, and `NativeMemory.AlignedFree` cannot release a block of `aligned_alloc`.
+- **A size of 0 on the hosted targets**: `Marshal.ReAllocCoTaskMem(block, 0)` returns a block of the smallest size; .NET on Unix releases the block and returns zero.
+- **ANSI elements of an array** (`[DllImport]` without `CharSet.Unicode`): the texts of a `string[]` are UTF-8, like every ANSI text in IL2X, and a `char` of a `char[]` is its low byte. .NET uses the ANSI code page of the system on Windows for both. `ArraySubType = UnmanagedType.LPUTF8Str` is accepted for a `string[]`; .NET refuses it.
+
+### Objects that are asked which interfaces they implement
+
+`IDynamicInterfaceCastable` works: an object of a class with that interface is asked, while the program runs, whether it can be used through an interface its class does not implement, and names the interface that has the code. .NET's generated COM code uses it for the object that stands for a COM object.
+
+```csharp
+class Remote : IDynamicInterfaceCastable
+{
+    public bool IsInterfaceImplemented(RuntimeTypeHandle interfaceType, bool throwIfNotImplemented)
+        => interfaceType.Equals(typeof(IGreeter).TypeHandle);
+
+    public RuntimeTypeHandle GetInterfaceImplementation(RuntimeTypeHandle interfaceType)
+        => typeof(IGreeterCode).TypeHandle;
+}
+
+[DynamicInterfaceCastableImplementation]
+interface IGreeterCode : IGreeter
+{
+    string IGreeter.Greet(string name) => "hello " + name;   // 'this' is the Remote object
+}
+
+IGreeter greeter = (IGreeter)(object)new Remote();
+```
+
+- **Casts and type tests** (`is`, `as`, a cast, a `switch` on the type, `Type.IsInstanceOfType`) ask the object when its class does not implement the interface, with `throwIfNotImplemented` as in .NET. Interfaces the class implements itself are used without asking. `Type.IsAssignableFrom` and `Type.GetInterfaces` look at the class only, as in .NET.
+- **A call through the interface**, directly or through a delegate made of the method, asks `GetInterfaceImplementation` and runs the method of the interface it names: one that interface implements for the interface that is called, or a default method of the interface that is called. The errors are those of .NET: `InvalidCastException` for no answer (`default`), `InvalidOperationException` for an answer that is a class, an interface without `[DynamicInterfaceCastableImplementation]` or an interface that does not extend the one that is called, and `EntryPointNotFoundException` for a method the named interface has no body for.
+- **What it costs.** A program without a class that implements `IDynamicInterfaceCastable` has nothing of it: no code, no data and no extra step in a cast. In a program with one, a cast that fails for an ordinary object costs one more test of a flag, and calls through an interface that a `[DynamicInterfaceCastableImplementation]` interface extends are always made through the table of the object (the optimizer does not turn them into direct calls).
+
+Deviations from .NET:
+
+- **The object is asked at every call.** .NET remembers per class which interface has the code for a method, so `GetInterfaceImplementation` usually runs once per class and method; in IL2X it runs for every call through the interface. Answers that depend on the object, not only on its class, therefore work in IL2X and are not reliable in .NET.
+- **A cast to an interface that nothing in the program has code for fails**, also when the object says yes: an interface that no `[DynamicInterfaceCastableImplementation]` interface of the program extends. .NET lets the cast pass and throws at the first call.
+- **Generic methods of the interface** (`T Get<T>()`) cannot be called on such an object; the call throws `InvalidCastException`. Generic interfaces (`IGreeter<T>`) work.
+
+### COM objects
+
+`System.Runtime.InteropServices.ComWrappers` works, on every target: a COM object is a pointer to tables of functions with reference counting and `QueryInterface`, and nothing of Windows is needed for it. A program derives a class from `ComWrappers`, as in .NET.
+
+- **A managed object for native code.** `GetOrCreateComInterfaceForObject` gives the `IUnknown` of a COM object for a managed object; the same object gives the same pointer, with one more reference. Its interfaces are the tables `ComputeVtables` returns, each starting with the three functions of `GetIUnknownImpl`; a function of such a table finds its managed object with `ComInterfaceDispatch.GetInstance<T>`. `CreateComInterfaceFlags.CallerDefinedIUnknown` and `ICustomQueryInterface` work as in .NET.
+- **How long it lives.** While native code holds a reference the managed object stays, also when nothing managed refers to it. After the last `Release` it lives as long as managed code refers to it, and native code that kept the pointer without a reference must not use it once the object is gone.
+- **A managed object for a COM object.** `GetOrCreateObjectForComInstance` calls `CreateObject` the first time and gives the same managed object afterwards, whichever interface pointer of the COM object it gets; `GetOrRegisterObjectForComInstance` takes an object of the caller instead. `CreateObjectFlags.UniqueInstance` and `Unwrap`, the overloads with a user state, `TryGetComInstance` and `TryGetObject` work as in .NET. As in .NET the managed object holds no reference of its own: `CreateObject` takes the references it needs and the object gives them back.
+- **What it costs.** A program that does not use `ComWrappers` has nothing of it. One that does has the finalizer thread, which frees the memory of a COM object after its managed object is gone.
+
+**`[GeneratedComInterface]` and `[GeneratedComClass]` work**, on every target: the COM code the .NET SDK writes for them when the program is built is compiled like the rest of the program. It calls COM objects of native code through the interface, lets native code call managed objects, and converts parameters and results (strings, arrays, COM interfaces, `out` and `ref` parameters, exceptions as failure codes). Under it are `StrategyBasedComWrappers` and `ComObject` (`System.Runtime.InteropServices.Marshalling`), which work as in .NET:
+
+- **A COM object of native code becomes a `ComObject`.** It has no interface of its own. A cast to a COM interface asks the COM object (`QueryInterface`) the first time and remembers the answer; calls through the interface run the code written for it (see [Objects that are asked which interfaces they implement](#objects-that-are-asked-which-interfaces-they-implement)). The `ComObject` gives the COM object up when the collector frees it, or in `FinalRelease` when it was made with `CreateObjectFlags.UniqueInstance`; after that it throws `ObjectDisposedException`.
+- **A managed object** has the interfaces that are listed for its class (`IComExposedDetails`).
+- **The three strategies** of .NET are there with their defaults, and a derived class can give its own: `IIUnknownStrategy` (how a COM object is held, asked and given up), `IIUnknownCacheStrategy` (what is remembered of its interfaces) and `IIUnknownInterfaceDetailsStrategy` (what is known of an interface or class: its id, its table of functions, the interface with its code).
+- **What the SDK wrote is found by itself**, as in .NET: the SDK names it with an attribute on the interface (`IUnknownDerivedAttribute<T, TImpl>`) and on the class (`ComExposedClassAttribute<T>`), and the default `IIUnknownInterfaceDetailsStrategy` finds it there. .NET reads the attribute by reflection. IL2X keeps the code that creates it, and needs no reflection option for it: a program that uses the default strategy has a small table with a row for each COM interface and COM class it can meet at run time, and other programs have nothing of it. As in .NET the attribute of a class is not the attribute of the classes derived from it.
+- **`ComInterfaceMarshaller<T>` and `UniqueComInterfaceMarshaller<T>`**, which the code of the SDK uses for a parameter or result that is a COM interface, work as in .NET. They share one `StrategyBasedComWrappers` with the default strategies, so a COM object gets the same managed object from all of them.
+
+Deviations from .NET:
+
+- **No reference tracking.** `CreateComInterfaceFlags.TrackerSupport`, `CreateObjectFlags.TrackerObject` and `RegisterForTrackerSupport` are accepted and do nothing; `ReleaseObjects` is never called. (.NET uses them for WinRT XAML objects.)
+- **No aggregation.** `CreateObjectFlags.Aggregation` throws `NotSupportedException`.
+- **`RegisterForMarshalling` has no effect.** The methods of `Marshal` that would use the registered instance belong to built-in COM, which is not supported.
+- **No built-in COM.** A `ComObject` is used through interfaces with written code only, not through `[ComImport]` interfaces. The methods of `Marshal` for the COM support inside the .NET runtime (`GetObjectForIUnknown`, `GetIUnknownForObject`, `GetComInterfaceForObject`, `ReleaseComObject`, `GetNativeVariantForObject`, ...) are there and throw `PlatformNotSupportedException`, as in .NET on a system without built-in COM; `Marshal.IsComObject` is false for every object.
+- **A failure code becomes the exception of its number.** On Windows, .NET keeps the exception a managed method threw under native code as the error information of the thread (`IErrorInfo`), and when the failure code comes back to managed code on that thread it throws that exception again. IL2X has no such information: `Marshal.ThrowExceptionForHR` and `Marshal.GetExceptionForHR` make a new exception of the type the number stands for, as .NET does on Linux and macOS.
+- **Its own COM objects are known by the `QueryInterface` of `GetIUnknownImpl`.** `TryGetObject` and `Unwrap` look at the first function of the table behind the pointer. A table that starts with another `QueryInterface` is a foreign COM object to them.
+
+## Reflection
+
+A compiled program contains only the types and methods it can reach. Reflection that looks things up when the program runs finds what is there: what the program uses in a way that needs a description, and what it was published with (`--reflect`). For anything else it answers as for something that does not exist (`null`, an empty list) or throws `NotSupportedException` with a message that names the `--reflect` value to publish with. Which calls keep what, what that costs, and how names are written is in [Reflection and program size](DOCS.md#reflection-and-program-size) of `DOCS.md`. The differences from .NET that remain for things that are there:
+
+### Objects made without a constructor
+
+- `RuntimeHelpers.GetUninitializedObject` and `FormatterServices.GetUninitializedObject` do not run the static constructor of a type that is only known at run time; it runs when the program first uses a static member of the type or constructs an object of it.
+- Of `FormatterServices` only `GetUninitializedObject` and `GetSafeUninitializedObject` exist.
+
+### Generic types and methods
+
+A generic type without type arguments (`typeof(List<>)`, or what `GetGenericTypeDefinition()` returns) is only a name in a published program: it can be compared, asked what kind of type it is and used with `MakeGenericType`, but it has no base type, interfaces or members, nothing is assignable to it, and `GetGenericArguments()` throws `NotSupportedException` for it because type parameters have no `Type` objects. Naming one costs about 0.1 KB.
+
+- A type lists its generic methods only in a program that calls `MakeGenericMethod`. Generic methods without code (abstract ones and those of interfaces) and generic methods with by-ref, pointer or `ref struct` parameters are never listed.
+- A generic method without type arguments (what `GetMethod` returns) tells its name, its attributes, its parameters with their names and default values, and whether it is static or public. Type parameters have no `Type` objects: `GetGenericArguments()` throws `NotSupportedException` for it, and so do `ReturnType` and `ParameterInfo.ParameterType` where a type parameter is part of the type (`T`, `List<T>`, `T[]`). `ToString()` shows `?` in those places. The method `MakeGenericMethod` returns answers all of these.
+- Whether the type arguments are ones the constraints of the method allow is not checked, neither for a named instantiation nor by `MakeGenericMethod`.
+- A delegate that is made of an instantiation of a generic method does not tell its method (`Delegate.Method` throws `NotSupportedException`), as before.
+
+### Arrays
+
+- `Array.CreateInstance` with lower bounds other than 0 throws `PlatformNotSupportedException`.
+- `MakeArrayType(1)` returns `T[]` where .NET returns the type of a one-dimensional array that can have a lower bound (`T[*]`).
+
+### Types by name
+
+- The names of the assemblies of the .NET base class library (`System.Private.CoreLib`, `mscorlib`, `System.Runtime`, ...) all mean the core library.
+- An assembly that is named with a type argument has to be part of the program, but type arguments are compared by their names alone, whatever assembly defines them.
+- Without regard to case (`ignoreCase`), only the letters A to Z are compared that way.
+- Pointer and by-reference types (`System.Int32*`, `System.Int32&`) are never found.
+- Where `Type.GetType` is called through a delegate, the calling assembly is not known and a name without an assembly is looked for in every assembly.
+- A program published with `--strip-type-names` finds no type by name.
+
+### `TypeDescriptor`
+
+`TypeDescriptor.GetProperties`, `GetEvents` and `GetAttributes` (`System.ComponentModel`) find the properties, events and attributes of reflectable types; for any other type they answer with an empty list where .NET lists its members.
+
+- A list of attributes (`AttributeCollection`, `MemberDescriptor.Attributes`) that is asked for an attribute type it has no attribute of answers with the default attribute of that type only for `BrowsableAttribute`, `ReadOnlyAttribute`, `DisplayNameAttribute`, `DescriptionAttribute`, `CategoryAttribute`, `DesignOnlyAttribute`, `LocalizableAttribute`, `DesignerSerializationVisibilityAttribute` and `TypeConverterAttribute`, and with `null` for any other type. .NET finds the static field `Default` of every attribute class by reflection.
+- The converter a property names with `[TypeConverter]` is only used when the converter class is reflectable; otherwise the property has the converter of its type.
+- `TypeDescriptor.GetEvents` also lists the events of types that are not public, and `TypeDescriptor.GetAttributes` leaves out the attributes of the interfaces of a type.
+- There are no editors (`PropertyDescriptor.GetEditor` returns `null`), type description providers, extender properties, default properties and events, components and sites.
+
+### The application domain
+
+`AppDomain.CurrentDomain` is there for programs and libraries that ask it where the program is and what it is made of. A compiled program is one executable, which makes these the deviations from .NET:
+
+- `GetAssemblies()` returns every assembly the program was compiled from, the core library first. In .NET the list grows while assemblies are loaded; here it is complete from the start and never changes. An assembly that is only part of the program because it was named with `--reflect` is listed as well.
+- The events take handlers, but none of them is ever raised:
+  - `UnhandledException` and `FirstChanceException`: an exception that nothing catches is reported by the runtime on the standard error stream and ends the program with exit code 255, without running managed code.
+  - `ProcessExit` and `DomainUnload`: no managed code runs after `Main` returns.
+  - `AssemblyLoad`, `AssemblyResolve`, `TypeResolve` and `ResourceResolve`: nothing is loaded or looked for outside the program at run time.
+- `GetData` returns what `SetData` or `AppContext.SetData` stored and `null` for every other name: the runtime has no settings of its own.
+- `ExecuteAssembly`, `CreateInstance` and the methods like it, the principal methods and the monitoring counters do not exist. `CreateDomain` and `Unload` throw as they do in .NET.
+
+A program that does not use `AppDomain` carries nothing of it. The list of assemblies is the table `Assembly.Load` and `Assembly.GetEntryAssembly` read.
+
+## Program arguments
+
+`Main(string[] args)` gets the arguments the program was started with, and `Environment.GetCommandLineArgs()` gets the program as element 0 and the same arguments after it, as in .NET. On Windows the arguments are read as UTF-16 (the entry point of the generated C is `wmain`), so every character arrives; on the hosted targets they are UTF-8.
+
+Element 0 is the program as the system names it to the entry point of C:
+
+| Target | Element 0 |
+|--------|-----------|
+| `msvc`, `clang` on Windows | The program the way it was written on the command line (`App`, `bin\App.exe`, or a full path when the program that started it gave one), as in .NET Native AOT. |
+| `wasm`, `asmjs` under Node | The path of the `.js` file of the program, with `/` between its parts. In a page: `./this.program`. |
+| `nacl`, `pnacl` under `sel_ldr` | `NaClMain`, whatever the `.nexe` is called. |
+
+Deviations from .NET:
+
+- **Started with `dotnet App.dll`, .NET gives the path of `App.dll`** as element 0. A program published with .NET Native AOT gives what IL2X gives.
+- **Under `sel_ldr` on Windows, characters outside ASCII are lost** before the program gets them: `sel_ldr` reads its own arguments in the code page of the system.
+
+## Numbers and memory on asm.js
+
+An asm.js program is JavaScript, and a program can see that in two places. The other targets do not have these differences.
+
+### Floats on asm.js
+
+- **Floats are computed as floats.** The link uses `-sPRECISE_F32=1`, so every `float` operation is rounded to single precision as in .NET: `16777216f + 1f` is `16777216`, float comparisons give what .NET gives, and `MathF.Round(2.5f, MidpointRounding.AwayFromZero)` is `3`. Without the option the fastcomp compiler computes floats as doubles and only rounds what is stored to memory.
+  - **What it costs.** Float arithmetic that stays in local variables is about 3.5 to 4 times slower than it would be without the option, and than the same code on `double` (measured: a float polynomial in a loop, 40 million steps, 70 ms as doubles and 260 to 300 ms as floats). Float code that reads and writes arrays, vectors or matrices pays little or nothing (a dot product of two float arrays: about 20 % slower), and whole programs of the suite take the same time. Code that is only about speed can compute in `double`. The programs are 0.02 to 0.6 % larger.
+  - **What still differs from .NET: the bits of a NaN.** A JavaScript engine does not keep the bits of a NaN that passes through a number. This holds for `float` and for `double`, and the option does not change it. A `float` whose bits are all ones can read back as the plain NaN `7FC00000`: that is `AllBitsSet` of `Vector2`, `Vector3` and `Vector4`, and the "true" elements of the comparisons of these types that return a vector (`Equals`, `GreaterThan`, `IsNaN`, ...). Which values pass through a number is the C compiler's choice: one that is only copied in memory keeps its bits, so the same expression can give `FFFFFFFF` in one method and `7FC00000` in another. `Math.CopySign(double.NaN, -1)` gives a NaN without the sign. Do not rely on the bits or the sign of a NaN on asm.js: use the methods that return `bool` (`EqualsAll`, `EqualsAny`, `float.IsNaN`, ...).
+
+### Pointers and packed fields on asm.js
+
+- **Pointers have to be aligned.** Reading or writing through a pointer whose address is not a multiple of the size of its type (`*(double*)(bytes + 9)`) gives the value at the address rounded down. Use `Unsafe.ReadUnaligned` / `Unsafe.WriteUnaligned` (or `MemoryMarshal.Read` / `Write`, `BinaryPrimitives`) for such addresses; these work on every target. Vectors are read correctly at any address: `Load`, `LoadUnsafe`, `Store`, `StoreUnsafe`, `CopyTo` and `Create` from an array or a span of the vector types (`Vector128<T>`, `Vector<T>` and the others).
+- **Fields that are not aligned** (a field of a structure with `Pack = 1`, `2` or `4` that is larger than the pack, or a field at an odd `FieldOffset`) work as fields and as `ref`, `out` and `in` arguments:
+  - Reading and writing the field, `x.Field += 1`, a `ref` local to it, a pointer to it (`&x.Field`, `fixed`) and the methods of `Unsafe` and `MemoryMarshal` on it give what .NET gives, as long as the reference or pointer is used in the method that took it.
+  - **Passed to a method** (`Change(ref x.Field)`, `int.TryParse(text, out x.Field)`, `x.Field.ToString()`, `x.Pair.Swap()`, `Interlocked.Increment(ref x.Field)`, also through a delegate, an interface or a function pointer), the method gets a copy of the field and the copy is written back when the call returns. **The one difference from .NET: the write shows in the field when the call returns, not at the moment the method writes it.** A method that reads the field another way during the call (through a second reference or the object itself) sees the old value, a write made that other way during the call is overwritten on return, a call that throws leaves the field as it was, and `Interlocked` on such a field is not one step for another thread. `in` arguments and methods of a `readonly struct` are not written back.
+  - **Not covered:** a reference or pointer to such a field that leaves the method which took it another way: returned by a method of your own (`ref int Value(ref Packed p) => ref p.Value`), stored in a `Span<T>` or another `ref struct`, or passed as a pointer parameter (`int*`). Reads and writes through it give the value at the address rounded down, as for any other pointer that is not aligned. Copy the field to a local first, or use `Unsafe.ReadUnaligned` / `WriteUnaligned`.
+
+## What is not supported
+
+A list of the larger areas, each described where it belongs above or in `DOCS.md`:
+
+- **Code that is made or loaded when the program runs:** `System.Reflection.Emit`, expression trees (of `System.Linq.Expressions` only the methods that find a `Func` or `Action` type exist), `Assembly.LoadFrom` and `LoadFile`, loading an assembly that was not compiled into the program. `Assembly.Load` finds the assemblies of the program by name.
+- **Reflection on what the program does not contain**, see [Reflection](#reflection).
+- **Stack traces**, see [Exceptions](#exceptions).
+- **Application domains** other than the one of the program, and the events of `AppDomain`, see [The application domain](#the-application-domain).
+- **Built-in COM** (`[ComImport]` interfaces, the COM methods of `Marshal`), COM aggregation and reference tracking, see [COM objects](#com-objects).
+- **Arrays with lower bounds other than 0**, see [Arrays](#arrays).
+- **Finalizers in the core library** other than those of `SafeHandle` and `ThreadLocal<T>`: a stream, socket or timer that is dropped without `Dispose` is not closed, see [Finalizers](#finalizers).
+- **On the hosted targets:** native libraries loaded at run time, sockets and HTTP, starting processes, named pipes and serial ports, SIMD instructions. On asm.js also threads that run in parallel, see [Thread emulation on asm.js](#thread-emulation-on-asmjs).
+- **`gcc` on Windows**, and for now a desktop compiler with an architecture (`--arch`) other than the one of the machine that builds, see [DOCS.md](DOCS.md#c-target-options).
