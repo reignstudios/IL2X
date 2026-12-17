@@ -11,7 +11,7 @@ public enum CCompiler
 	/// <summary>Emscripten (emcc) to WebAssembly; run with Node (suite runner).</summary>
 	Wasm,
 
-	/// <summary>Emscripten (emcc) to asm.js (<c>-sWASM=0</c>); run with Node or Firefox.</summary>
+	/// <summary>Fastcomp Emscripten (emcc) to asm.js (<c>-sWASM=0</c>); run in a page of Firefox (suite runner).</summary>
 	AsmJs,
 
 	/// <summary>Portable Native Client (pnacl-clang → .pexe / translated .nexe); run with sel_ldr or Chrome.</summary>

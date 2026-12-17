@@ -7,15 +7,25 @@ using System.Text.Json;
 namespace IL2X.Core.Emitters.C.Toolchains;
 
 /// <summary>What a program run in a browser did: its exit code and the exact bytes of its standard output and error.</summary>
-public sealed record BrowserRunResult(int ExitCode, byte[] Output, byte[] Error, string Note);
+public sealed record BrowserRunResult(int ExitCode, byte[] Output, byte[] Error, string Note)
+{
+	/// <summary>
+	/// Why Firefox did not run the program as asm.js, in the words of Firefox, or null when it compiled the
+	/// module as asm.js and linked it. Always null for a run in Chrome.
+	/// </summary>
+	public string? AsmJsProblem { get; init; }
+
+	/// <summary>What the browser itself wrote to its standard error and output during the run, one message per line.</summary>
+	public string BrowserOutput { get; init; } = "";
+}
 
 /// <summary>
 /// Runs a program in a browser. A local HTTP server on 127.0.0.1 serves the directory of the program and a
 /// generated page that loads it; the page posts the exit code back to the server.
 /// <para>
-/// asm.js (linked with <c>-sENVIRONMENT=web,node</c>) in headless Firefox: the page passes the arguments and
-/// standard input through <c>Module</c> and collects standard output and error byte by byte. The WASM suite
-/// runs in Node only.
+/// asm.js in headless Firefox, which is the only place the asm.js tests run: the page passes the arguments
+/// and standard input through <c>Module</c> and collects standard output and error byte by byte. Firefox
+/// has to compile the module as asm.js; see <see cref="RunInFirefox"/>. The WASM suite runs in Node only.
 /// </para>
 /// <para>
 /// NaCl and PNaCl in a Chrome that still has Native Client: the page embeds the .nexe, which Chrome runs, or
@@ -30,17 +40,24 @@ public static class HostedBrowserRunner
 	private const string ManifestPath = "/__il2x_run.nmf";
 
 	/// <summary>
-	/// Runs <paramref name="scriptPath"/> in the user-supplied Firefox. Returns null and a reason when Firefox is
-	/// missing, the page reported nothing within <paramref name="timeoutSeconds"/>, or the server could not start.
+	/// Runs <paramref name="scriptPath"/> in the Firefox that was named with --firefox or IL2X_FIREFOX, on a new
+	/// profile in the temporary directory that is deleted afterwards; no profile of the user is read or written.
+	/// Returns null and a reason when there is no such Firefox, the page reported nothing within
+	/// <paramref name="timeoutSeconds"/>, or the server could not start. The reason has what Firefox wrote.
+	/// <para>
+	/// Whether Firefox ran the program as asm.js is read from what Firefox says about the script. It writes
+	/// "Successfully compiled asm.js code" for a module it accepted, "asm.js type error" for one it rejected and
+	/// "asm.js link error" for one it compiled and then could not link to its heap and imports. A page cannot
+	/// ask for these, and without them a rejected module runs as ordinary JavaScript with the same output. So
+	/// the profile has Firefox write its script messages to its standard error
+	/// (browser.dom.window.dump.enabled), and has a rejected module throw instead of running
+	/// (javascript.options.throw_on_asmjs_validation_failure), which ends such a run at once.
+	/// </para>
 	/// </summary>
 	public static BrowserRunResult? RunInFirefox(string scriptPath, IReadOnlyList<string> arguments, byte[] input, int timeoutSeconds, out string problem, CToolLocations? tools = null)
 	{
-		string? firefox = HostedPlatform.FindFirefox(tools);
-		if (firefox == null)
-		{
-			problem = "Firefox was not found (pass --firefox <file> or set IL2X_FIREFOX to firefox.exe)";
-			return null;
-		}
+		string? firefox = HostedPlatform.FindFirefox(tools, out problem);
+		if (firefox == null) return null;
 
 		string directory = Path.GetFullPath(Path.GetDirectoryName(scriptPath)!);
 		string page = Page(Path.GetFileName(scriptPath), arguments, input);
@@ -75,44 +92,135 @@ public static class HostedBrowserRunner
 			UseShellExecute = false,
 			CreateNoWindow = true,
 			RedirectStandardOutput = true,
-			RedirectStandardError = true
+			RedirectStandardError = true,
+			StandardOutputEncoding = Encoding.UTF8,
+			StandardErrorEncoding = Encoding.UTF8
 		};
 		foreach (string argument in new[] { "-headless", "-no-remote", "-new-instance", "-profile", profile, origin + PagePath.TrimStart('/') })
 			start.ArgumentList.Add(argument);
 
 		using var browser = new Process { StartInfo = start };
+		BrowserRunResult? reported = null;
+		ProcessText? written = null, said = null;
 		try
 		{
-			try
-			{
-				browser.Start();
-			}
-			catch (Exception exception) when (exception is System.ComponentModel.Win32Exception or IOException)
-			{
-				problem = "could not start Firefox: " + exception.Message;
-				return null;
-			}
-			// Firefox writes a lot of its own diagnostics; drain them so it never blocks on a full pipe.
-			browser.OutputDataReceived += (_, _) => { };
-			browser.ErrorDataReceived += (_, _) => { };
-			browser.BeginOutputReadLine();
-			browser.BeginErrorReadLine();
+			browser.Start();
+			// read as it comes, so that Firefox never blocks on a full pipe
+			written = new ProcessText(browser.StandardOutput);
+			said = new ProcessText(browser.StandardError);
 
-			if (!result.Task.Wait(TimeSpan.FromSeconds(timeoutSeconds)))
-			{
-				problem = $"did not finish within {timeoutSeconds} seconds";
-				return null;
-			}
-			problem = "";
-			return result.Task.Result;
+			if (result.Task.Wait(TimeSpan.FromSeconds(timeoutSeconds))) reported = result.Task.Result;
+			else problem = $"did not finish within {timeoutSeconds} seconds";
+		}
+		catch (Exception exception) when (exception is System.ComponentModel.Win32Exception or IOException)
+		{
+			problem = "could not start Firefox: " + exception.Message;
 		}
 		finally
 		{
+			// the page of a program that has ended, or that hangs, cannot close its browser: the processes
+			// this run started are ended, and only those
 			try { if (!browser.HasExited) browser.Kill(entireProcessTree: true); } catch (InvalidOperationException) { }
 			try { browser.WaitForExit(10000); } catch (InvalidOperationException) { }
 			listener.Stop();
 			try { serving.Wait(5000); } catch (AggregateException) { }
 			DeleteProfile(profile);
+		}
+
+		string errorText = said?.Finish() ?? "", outputText = written?.Finish() ?? "";
+		string browserOutput = Lines(errorText + "\n" + outputText);
+		if (reported == null)
+		{
+			if (browserOutput.Length != 0) problem += "\nFirefox wrote:\n" + browserOutput;
+			return null;
+		}
+		problem = "";
+		return reported with { AsmJsProblem = AsmJsProblem(errorText, reported.Note, origin), BrowserOutput = browserOutput };
+	}
+
+	private const string TypeError = "asm.js type error: ";
+	private const string LinkError = "asm.js link error: ";
+	private const string NotLoaded = "the script could not be loaded: ";
+	private const string Uncaught = "uncaught error: ";
+
+	/// <summary>
+	/// What Firefox said against the program being asm.js, or null when it compiled the module as asm.js and
+	/// said nothing against it. <paramref name="browserError"/> is the standard error of a Firefox that writes
+	/// its script messages there, each as "JavaScript warning: URL, line N: message" (or "error"), and
+	/// <paramref name="origin"/> the start of the URLs of the run. <paramref name="note"/> is what the page
+	/// reported: a module that is rejected throws, and the page has the message of that error before Firefox
+	/// has written it, which it may never do, since the browser is ended once the page has reported.
+	/// </summary>
+	internal static string? AsmJsProblem(string browserError, string note, string origin)
+	{
+		bool compiled = false;
+		var reasons = new List<string>();
+		foreach (string line in browserError.Split('\n'))
+		{
+			int url = line.IndexOf(origin, StringComparison.Ordinal);
+			if (url < 0) continue;
+			if (line.Contains("Successfully compiled asm.js code", StringComparison.Ordinal))
+			{
+				compiled = true;
+				continue;
+			}
+			if (!line.Contains(TypeError, StringComparison.Ordinal) && !line.Contains(LinkError, StringComparison.Ordinal)) continue;
+
+			// from "line N: " on: where in the script and the message
+			int place = line.IndexOf(", line ", url, StringComparison.Ordinal);
+			string reason = (place < 0 ? line : line[(place + 2)..]).Trim();
+			if (!reasons.Contains(reason)) reasons.Add(reason);
+		}
+
+		if (note.StartsWith(Uncaught, StringComparison.Ordinal) && (note.Contains(TypeError, StringComparison.Ordinal) || note.Contains(LinkError, StringComparison.Ordinal)))
+		{
+			// "uncaught error: TypeError: asm.js type error: message (line N of Program.js)"
+			string thrown = note[Uncaught.Length..];
+			int end = thrown.LastIndexOf(" (line ", StringComparison.Ordinal);
+			string message = end < 0 ? thrown : thrown[..end];
+			if (!reasons.Any(reason => reason.Contains(message, StringComparison.Ordinal))) reasons.Add(thrown);
+		}
+
+		if (reasons.Count != 0) return string.Join("\n", reasons);
+		// a script that was never there was not rejected either
+		return compiled || note.StartsWith(NotLoaded, StringComparison.Ordinal) ? null : "it did not say that it compiled the module as asm.js";
+	}
+
+	/// <summary>The lines of a text that have something in them, without the space at their ends.</summary>
+	private static string Lines(string text) =>
+		string.Join("\n", text.Split('\n').Select(line => line.Trim()).Where(line => line.Length != 0));
+
+	/// <summary>Reads what a process writes to one of its streams while it runs.</summary>
+	private sealed class ProcessText
+	{
+		private readonly StringBuilder text = new();
+		private readonly Task reading;
+
+		public ProcessText(StreamReader reader)
+		{
+			reading = Task.Run(() =>
+			{
+				var buffer = new char[4096];
+				try
+				{
+					int count;
+					while ((count = reader.Read(buffer, 0, buffer.Length)) > 0)
+					{
+						lock (text) text.Append(buffer, 0, count);
+					}
+				}
+				catch (Exception exception) when (exception is IOException or ObjectDisposedException)
+				{
+					// the process is gone
+				}
+			});
+		}
+
+		/// <summary>What was written. Call it when the process has ended: it waits a short time for the last of the text.</summary>
+		public string Finish()
+		{
+			try { reading.Wait(5000); } catch (AggregateException) { }
+			lock (text) return text.ToString();
 		}
 	}
 
@@ -345,7 +453,13 @@ public static class HostedBrowserRunner
 	/// Emscripten only links these devices into a program that uses its file system. One that never opens a
 	/// file has none: what it writes reaches the page line by line as text, through Module.print and
 	/// Module.printErr, which default to the console of the browser. The page takes those lines too, as the
-	/// bytes Node writes for them (UTF-8 and a line feed). A program has one of the two paths, never both.
+	/// bytes a console gets for them (UTF-8 and a line feed). A program has one of the two paths, never both.
+	/// </para>
+	/// <para>
+	/// The page names the program (Module.thisProgram) by the file name of its script, which is element 0 of
+	/// Environment.GetCommandLineArgs; a page that names nothing leaves it at Emscripten's "./this.program".
+	/// A script that cannot be fetched is reported as such, where the page would otherwise wait for an exit
+	/// that never comes.
 	/// </para>
 	/// </summary>
 	private static string Page(string script, IReadOnlyList<string> arguments, byte[] input) => $$"""
@@ -354,6 +468,7 @@ public static class HostedBrowserRunner
 		<script>
 		(function () {
 			var input = atob("{{Convert.ToBase64String(input)}}");
+			var script = {{JsonSerializer.Serialize(script)}};
 			var position = 0, output = [], error = [], sent = false;
 			function base64(bytes) {
 				var text = "";
@@ -376,6 +491,7 @@ public static class HostedBrowserRunner
 				};
 			}
 			window.Module = {
+				thisProgram: script,
 				print: lines(output),
 				printErr: lines(error),
 				arguments: {{JsonSerializer.Serialize(arguments)}},
@@ -387,11 +503,14 @@ public static class HostedBrowserRunner
 			};
 			window.addEventListener("error", function (e) {
 				if (e.error && e.error.name === "ExitStatus") return;
-				send(-1, "uncaught error: " + e.message);
+				send(-1, "{{Uncaught}}" + e.message + (e.lineno ? " (line " + e.lineno + " of " + String(e.filename).split("/").pop() + ")" : ""));
 			});
+			var element = document.createElement("script");
+			element.onerror = function () { send(-1, "{{NotLoaded}}" + element.src); };
+			element.src = encodeURIComponent(script);
+			document.body.appendChild(element);
 		})();
 		</script>
-		<script src="{{script}}"></script>
 		</body></html>
 		""";
 
@@ -434,7 +553,12 @@ public static class HostedBrowserRunner
 		</body></html>
 		""";
 
-	/// <summary>A fresh profile per run: no updates, telemetry, first-run pages or slow-script dialogs.</summary>
+	/// <summary>
+	/// A fresh profile per run: no updates, telemetry, first-run pages or slow-script dialogs. The last four
+	/// are what tells whether Firefox ran a program as asm.js: asm.js is on whatever the default of the version
+	/// is, a module that is rejected throws, script messages go to standard error, and the notice that asm.js
+	/// is deprecated, which every module gets, is left out of them.
+	/// </summary>
 	private const string FirefoxPreferences = """
 		user_pref("app.update.disabledForTesting", true);
 		user_pref("app.update.auto", false);
@@ -451,6 +575,10 @@ public static class HostedBrowserRunner
 		user_pref("network.connectivity-service.enabled", false);
 		user_pref("dom.max_script_run_time", 0);
 		user_pref("dom.max_chrome_script_run_time", 0);
+		user_pref("javascript.options.asmjs", true);
+		user_pref("javascript.options.throw_on_asmjs_validation_failure", true);
+		user_pref("browser.dom.window.dump.enabled", true);
+		user_pref("javascript.options.warn_asmjs_deprecation", false);
 		""";
 
 	private static int FreePort()

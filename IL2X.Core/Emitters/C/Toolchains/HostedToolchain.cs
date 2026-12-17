@@ -92,7 +92,7 @@ internal sealed class HostedToolchain : CToolchain
 		{
 			problem = compiler == CCompiler.Wasm
 				? "'node' was not found (needed to run Emscripten output; pass --emsdk-node <file>, set EMSDK_NODE, or put node on PATH)"
-				: "'node' was not found (needed to run Emscripten output; looked in the node directory of the fastcomp SDK and on PATH)";
+				: "'node' was not found (emcc of the fastcomp SDK runs on it; looked in the node directory of the SDK and on PATH)";
 			return false;
 		}
 
@@ -190,7 +190,7 @@ internal sealed class HostedToolchain : CToolchain
 
 		if (compiler is CCompiler.Wasm or CCompiler.AsmJs)
 		{
-			// Primary artifact is a Node-runnable .js (suite runner for WASM and asm.js).
+			// Primary artifact is a .js: the suite runs the one of WASM under Node and the one of asm.js in a page of Firefox.
 			// Boehm is not allow-listed for Emscripten; PortableGC / none use growable memory.
 			string jsPath = Path.Combine(request.OutputDirectory, request.Name + ".js");
 			// 64 MiB initial: Vectors and similar single-file wasm modules OOMed Node's Zone at 16 MiB
@@ -205,7 +205,8 @@ internal sealed class HostedToolchain : CToolchain
 			// Real OS threads: -pthread (SharedArrayBuffer), Wasm only. Asm.js uses IL2X_THREAD_EMULATION (no -pthread).
 			string threads = request.Threads && compiler == CCompiler.Wasm ? " -pthread -sPTHREAD_POOL_SIZE=8 -sDEFAULT_PTHREAD_STACK_SIZE=1048576" : "";
 			// The asm.js optimizer and "use asm" emission run at link time, so the link gets the -O level too.
-			// One asm.js artifact runs in Node and in a browser page (see HostedBrowserRunner).
+			// The asm.js artifact is tested in a page of Firefox (see HostedBrowserRunner); -sENVIRONMENT=web,node
+			// lets it start under Node as well, which no test does.
 			/* --js-opts 0: fastcomp's optimizer.exe aborts (0xC0000409) on large asm.js modules (e.g. LowLevel).
 			 * -O1/-O2 still emit "use asm"; only the post-emit JS peep-hole passes are skipped.
 			 * EMULATED_FUNCTION_POINTERS=1: asm.js table indices alias across signatures by default for
@@ -256,7 +257,7 @@ internal sealed class HostedToolchain : CToolchain
 				return new CBuildResult(false, null, output + "\nemcc did not emit asm.js (no \"use asm\" in " + jsPath + ")");
 
 			string note = compiler == CCompiler.AsmJs
-				? "asm.js entry (Node, or a page that loads it): " + jsPath
+				? "asm.js entry (for a page to load): " + jsPath
 				: "Node entry: " + jsPath;
 			return new CBuildResult(true, jsPath, output.ToString()) { Note = note };
 		}

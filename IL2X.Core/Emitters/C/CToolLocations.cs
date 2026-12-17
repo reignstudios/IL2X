@@ -19,14 +19,11 @@ public sealed class CToolLocations
 	/// <summary>The Node binary that runs WASM output (--emsdk-node; EMSDK_NODE).</summary>
 	public string? EmscriptenNode { get; set; }
 
-	/// <summary>Root of the fastcomp Emscripten SDK that builds asm.js (--asmjs-emsdk; IL2X_ASMJS_EMSDK).</summary>
-	public string? AsmJsEmscriptenSdk { get; set; }
-
 	/// <summary>
-	/// The Node binary that runs asm.js output in tests (--asmjs-node; IL2X_ASMJS_NODE). Building asm.js always
-	/// uses the Node inside its SDK; without this, tests run on that one too.
+	/// Root of the fastcomp Emscripten SDK that builds asm.js (--asmjs-emsdk; IL2X_ASMJS_EMSDK). The build
+	/// uses the Node inside that SDK; no Node runs the programs.
 	/// </summary>
-	public string? AsmJsNode { get; set; }
+	public string? AsmJsEmscriptenSdk { get; set; }
 
 	/// <summary>Pepper SDK root, a pepper_* directory, of NaCl and PNaCl (--nacl-sdk; NACL_SDK_ROOT / IL2X_NACL_SDK).</summary>
 	public string? NaClSdk { get; set; }
@@ -37,7 +34,7 @@ public sealed class CToolLocations
 	/// <summary>The Python 2.7 interpreter of the PNaCl drivers (--python27; IL2X_PYTHON27).</summary>
 	public string? Python27 { get; set; }
 
-	/// <summary>The Firefox that runs asm.js tests in a browser (--firefox; IL2X_FIREFOX).</summary>
+	/// <summary>The Firefox that runs the asm.js tests (--firefox; IL2X_FIREFOX). It is not looked for anywhere else.</summary>
 	public string? Firefox { get; set; }
 
 	/// <summary>The Chrome, a build that still has Native Client, that runs NaCl and PNaCl tests in a browser (--chrome; IL2X_CHROME).</summary>

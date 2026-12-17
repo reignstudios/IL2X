@@ -340,7 +340,8 @@ Element 0 is the program as the system names it to the entry point of C:
 | Target | Element 0 |
 |--------|-----------|
 | `msvc`, `clang` on Windows | The program the way it was written on the command line (`App`, `bin\App.exe`, or a full path when the program that started it gave one), as in .NET Native AOT. |
-| `wasm`, `asmjs` under Node | The path of the `.js` file of the program, with `/` between its parts. In a page: `./this.program`. |
+| `wasm` under Node | The path of the `.js` file of the program, with `/` between its parts. |
+| `asmjs` in a page | What the page set as `Module.thisProgram` before it loaded the program; the page of `il2x test` sets the file name of the script (`App.js`). `./this.program` when the page set nothing. |
 | `nacl`, `pnacl` under `sel_ldr` | `NaClMain`, whatever the `.nexe` is called. |
 
 Deviations from .NET:

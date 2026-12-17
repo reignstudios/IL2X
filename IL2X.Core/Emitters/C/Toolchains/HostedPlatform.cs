@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using System.Diagnostics;
 
 namespace IL2X.Core.Emitters.C.Toolchains;
@@ -46,10 +45,10 @@ public static class HostedPlatform
 {
 	public static bool IsHosted(CCompiler compiler) => compiler is CCompiler.Wasm or CCompiler.AsmJs or CCompiler.PNaCl or CCompiler.NaCl;
 
-	/// <summary>Capabilities of a hosted compiler when the program is run the way IL2X drives it (Node for Emscripten, sel_ldr for NaCl).</summary>
+	/// <summary>Capabilities of a hosted compiler when the program is run the way IL2X drives it (Node for WASM, a page in Firefox for asm.js, sel_ldr for NaCl).</summary>
 	public static HostedCapabilities Capabilities(CCompiler compiler) => compiler switch
 	{
-		// Node + MEMFS: files. Wasm uses -pthread. Asm.js uses IL2X thread emulation (IL2X_THREAD_EMULATION; no pthreads).
+		// MEMFS: files. Wasm uses -pthread. Asm.js uses IL2X thread emulation (IL2X_THREAD_EMULATION; no pthreads).
 		CCompiler.Wasm =>
 			HostedCapabilities.Stdio | HostedCapabilities.FileIO | HostedCapabilities.Directories | HostedCapabilities.Threads | HostedCapabilities.SecureRandom
 			| HostedCapabilities.UnicodeArguments,
@@ -485,7 +484,8 @@ public static class HostedPlatform
 
 	/// <summary>
 	/// Node the build of <paramref name="compiler"/> needs: asm.js is built with the Node of its fastcomp SDK and no
-	/// other. What runs a built program is <see cref="FindRunNode"/>.
+	/// other, since emcc of that SDK runs on it. No Node runs an asm.js program: those run in Firefox
+	/// (<see cref="HostedBrowserRunner"/>). For WASM it is the Node that runs the program as well.
 	/// </summary>
 	public static string? FindNode(CCompiler compiler, CToolLocations? tools = null)
 	{
@@ -498,67 +498,6 @@ public static class HostedPlatform
 				?? CToolchain.FindExecutableOnPath("node");
 		}
 		return FindNode(tools);
-	}
-
-	/// <summary>
-	/// Node that runs a program built by <paramref name="compiler"/>. asm.js: --asmjs-node, otherwise IL2X_ASMJS_NODE,
-	/// then the Node the program was built with (the one of the fastcomp SDK, which is from 2020). WASM: the Node
-	/// of the build.
-	/// </summary>
-	public static string? FindRunNode(CCompiler compiler, CToolLocations? tools = null)
-	{
-		if (compiler != CCompiler.AsmJs) return FindNode(compiler, tools);
-		if (tools?.AsmJsNode is string given) return File.Exists(given) ? Path.GetFullPath(given) : null;
-
-		string? fromEnvironment = Environment.GetEnvironmentVariable("IL2X_ASMJS_NODE");
-		if (!string.IsNullOrWhiteSpace(fromEnvironment) && File.Exists(fromEnvironment)) return Path.GetFullPath(fromEnvironment);
-		return FindNode(compiler, tools);
-	}
-
-	private static readonly ConcurrentDictionary<string, bool> nodesWithMaglev = new(StringComparer.OrdinalIgnoreCase);
-
-	/// <summary>
-	/// The options a Node needs before an asm.js program: --no-maglev for a Node whose V8 has the Maglev compiler
-	/// (Node 22 and later), none for an older one. The Node is asked for its V8 options once; nothing is assumed
-	/// from its version.
-	///
-	/// Maglev compiles a function that runs often whatever its size, and the functions of asm.js output have tens
-	/// of megabytes where the program emulates threads. The machine code of such a function does not fit V8's
-	/// code buffer and the process ends with "FATAL ERROR: Assembler::GrowBuffer Allocation failed", exit 134.
-	/// </summary>
-	public static IReadOnlyList<string> AsmJsNodeOptions(string node) =>
-		nodesWithMaglev.GetOrAdd(node, HasMaglev) ? ["--no-maglev"] : [];
-
-	private static bool HasMaglev(string node)
-	{
-		try
-		{
-			var info = new ProcessStartInfo(node)
-			{
-				Arguments = "--v8-options",
-				RedirectStandardOutput = true,
-				RedirectStandardError = true,
-				UseShellExecute = false,
-				CreateNoWindow = true
-			};
-			using var process = Process.Start(info);
-			if (process == null) return false;
-			// the error stream is read on the side: a Node that fills it would otherwise never finish
-			var errors = process.StandardError.ReadToEndAsync();
-			string text = process.StandardOutput.ReadToEnd();
-			process.WaitForExit(10000);
-			errors.Wait(1000);
-			// the list has one entry per option: "  --maglev (enable the maglev optimizing compiler)"
-			foreach (string line in text.Split('\n'))
-			{
-				if (line.TrimStart().StartsWith("--maglev ", StringComparison.Ordinal)) return true;
-			}
-			return false;
-		}
-		catch (Exception)
-		{
-			return false;
-		}
 	}
 
 	/// <summary>Node for WASM output: --emsdk-node, otherwise EMSDK_NODE, then node on PATH.</summary>
@@ -616,19 +555,75 @@ public static class HostedPlatform
 	}
 
 	/// <summary>
-	/// Firefox (asm.js browser host; the WASM suite uses Node only), or null. Looks at --firefox, otherwise at
-	/// IL2X_FIREFOX, then at the Firefox installed in the program files folder of the system, then on PATH.
+	/// The Firefox that runs asm.js programs, or null and why. Looks at --firefox, otherwise at IL2X_FIREFOX, and
+	/// nowhere else: the Firefox that is installed as the browser of the system is never taken, since the one
+	/// to test with is a particular version and the installed one belongs to the user.
 	/// </summary>
-	public static string? FindFirefox(CToolLocations? tools = null)
+	public static string? FindFirefox(CToolLocations? tools, out string problem)
 	{
-		if (tools?.Firefox is string given) return File.Exists(given) ? Path.GetFullPath(given) : null;
+		problem = "";
+		if (tools?.Firefox is string given)
+		{
+			if (File.Exists(given)) return Path.GetFullPath(given);
+			problem = "The Firefox named with --firefox was not found: " + given;
+			return null;
+		}
 
 		string? fromEnv = Environment.GetEnvironmentVariable("IL2X_FIREFOX");
-		if (!string.IsNullOrWhiteSpace(fromEnv) && File.Exists(fromEnv)) return fromEnv;
+		if (!string.IsNullOrWhiteSpace(fromEnv))
+		{
+			if (File.Exists(fromEnv)) return Path.GetFullPath(fromEnv);
+			problem = "The Firefox named by IL2X_FIREFOX was not found: " + fromEnv;
+			return null;
+		}
 
-		string installed = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Mozilla Firefox", "firefox.exe");
-		if (File.Exists(installed)) return installed;
-		return CToolchain.FindExecutableOnPath("firefox");
+		problem = "asm.js programs run in Firefox, and none was named: pass --firefox <file> with its firefox.exe or set IL2X_FIREFOX";
+		return null;
+	}
+
+	/// <summary>
+	/// The version of a Firefox as the files next to it state it, "147.0.4 (build 20260212191108)", or null
+	/// when they do not. Firefox is not started for it.
+	/// </summary>
+	public static string? FirefoxVersion(string firefox)
+	{
+		string directory = Path.GetDirectoryName(Path.GetFullPath(firefox))!;
+		// application.ini has Version, platform.ini Milestone; on macOS they are in Resources next to MacOS
+		foreach (string file in new[]
+		{
+			Path.Combine(directory, "application.ini"),
+			Path.Combine(directory, "platform.ini"),
+			Path.Combine(directory, "..", "Resources", "application.ini")
+		})
+		{
+			string? version = null, build = null;
+			try
+			{
+				if (!File.Exists(file)) continue;
+				foreach (string line in File.ReadLines(file))
+				{
+					if (line.StartsWith("Version=", StringComparison.Ordinal) || line.StartsWith("Milestone=", StringComparison.Ordinal))
+						version ??= line[(line.IndexOf('=') + 1)..].Trim();
+					else if (line.StartsWith("BuildID=", StringComparison.Ordinal))
+						build ??= line["BuildID=".Length..].Trim();
+				}
+			}
+			catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+			{
+				continue;
+			}
+			if (!string.IsNullOrEmpty(version)) return string.IsNullOrEmpty(build) ? version : version + " (build " + build + ")";
+		}
+
+		try
+		{
+			string? product = FileVersionInfo.GetVersionInfo(firefox).ProductVersion;
+			return string.IsNullOrWhiteSpace(product) ? null : product.Trim();
+		}
+		catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+		{
+			return null;
+		}
 	}
 
 	/// <summary>
@@ -643,15 +638,20 @@ public static class HostedPlatform
 		return !string.IsNullOrWhiteSpace(fromEnv) && File.Exists(fromEnv) ? fromEnv : null;
 	}
 
-	/// <summary>How the test runner starts a hosted build. Returns null when the desktop default (run the path itself) is fine.</summary>
+	/// <summary>
+	/// How the test runner starts a hosted build as a process. Returns null when the desktop default (run the
+	/// path itself) is fine. asm.js has no such start: its programs run in a page of Firefox
+	/// (<see cref="HostedBrowserRunner.RunInFirefox"/>).
+	/// </summary>
 	public static ProcessStartInfo? CreateStartInfo(CCompiler compiler, string builtPath, IEnumerable<string> arguments, CToolLocations? tools = null)
 	{
 		if (!IsHosted(compiler)) return null;
+		if (compiler == CCompiler.AsmJs) throw new InvalidOperationException("asm.js programs run in Firefox, not as a process");
 
-		if (compiler is CCompiler.Wasm or CCompiler.AsmJs)
+		if (compiler == CCompiler.Wasm)
 		{
-			string? node = FindRunNode(compiler, tools)
-				?? throw new InvalidOperationException("node was not found to run Emscripten output (pass " + (compiler == CCompiler.Wasm ? "--emsdk-node" : "--asmjs-node") + " <file>)");
+			string? node = FindNode(compiler, tools)
+				?? throw new InvalidOperationException("node was not found to run Emscripten output (pass --emsdk-node <file>)");
 			var start = new ProcessStartInfo(node)
 			{
 				WorkingDirectory = Path.GetDirectoryName(builtPath)!,
@@ -663,11 +663,7 @@ public static class HostedPlatform
 			};
 			// V8's optimizing wasm tier aborts with "Fatal process out of memory: Zone" on very large functions
 			// (Vectors' Vector512 tests are ~1.7 MB each); the baseline tier runs them.
-			if (compiler == CCompiler.Wasm) start.ArgumentList.Add("--liftoff-only");
-			else
-			{
-				foreach (string option in AsmJsNodeOptions(node)) start.ArgumentList.Add(option);
-			}
+			start.ArgumentList.Add("--liftoff-only");
 			start.ArgumentList.Add(builtPath);
 			foreach (string argument in arguments) start.ArgumentList.Add(argument);
 			return start;

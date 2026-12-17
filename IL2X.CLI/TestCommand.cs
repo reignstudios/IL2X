@@ -67,21 +67,20 @@ internal static class TestCommand
 		  --no-build-tests         Do not rebuild the test programs with dotnet first.
 		  --timeout <seconds>      Time limit for one test run (default: 60).
 		  --host <name>            Where the programs run instead of the default of their compiler:
-		                           firefox: asm.js in headless Firefox instead of node (--firefox or IL2X_FIREFOX
-		                           names firefox.exe). Only with --compiler asmjs.
 		                           chrome: NaCl and PNaCl in a page of a Chrome that still has Native Client
 		                           instead of sel_ldr (--chrome or IL2X_CHROME names its chrome.exe). Only with
 		                           --compiler nacl or pnacl. Tests that need arguments or standard input are
 		                           skipped.
+		                           The defaults can be named too: node (wasm), firefox (asmjs). asm.js has no
+		                           other host.
 		  --3rdparty <dir>         The 3rdParty directory with native libraries (default: found automatically).
-		  --asmjs-node <file>      The node that runs the asm.js programs (IL2X_ASMJS_NODE). Without it they run
-		                           on the node inside the fastcomp SDK, which is from 2020 and much slower on
-		                           large functions than a current one. The programs are always built with the
-		                           SDK's own node. A node that has the option gets --no-maglev: V8's Maglev
-		                           compiler aborts on the large functions of programs that emulate threads.
-		                           The run prints which node it uses and with which options.
-		  --gcc, --clang, --emsdk, --emsdk-node, --asmjs-emsdk, --nacl-sdk, --nacl-sel-ldr, --python27, --firefox,
-		  --chrome
+		  --firefox <file>         The Firefox that runs the asm.js programs (IL2X_FIREFOX): they run in a page of
+		                           it, headless, on a temporary profile, and nowhere else. It has to be named:
+		                           no installed Firefox is looked for, and a run of --compiler asmjs without
+		                           one is an error before any test. The run prints which Firefox it uses and
+		                           its version. A program that Firefox does not compile as asm.js fails, with
+		                           what Firefox said.
+		  --gcc, --clang, --emsdk, --emsdk-node, --asmjs-emsdk, --nacl-sdk, --nacl-sel-ldr, --python27, --chrome
 		                           Where a compiler, its SDK or the tool that runs its output is, as in
 		                           'help publish' (default: the environment variable of the tool, then PATH).
 		  --remove-bounds-checks, --remove-null-checks, --no-stack-nulling, --no-inline, --no-optimize
@@ -168,8 +167,7 @@ internal static class TestCommand
 		PortableGcRootingMode? portableGcRootingOverride = null;
 		bool? verifyGcRooting = null;
 		int timeoutSeconds = 60;
-		bool firefox = false;
-		bool chrome = false;
+		string? host = null;
 
 		while (reader.HasMore)
 		{
@@ -230,18 +228,21 @@ internal static class TestCommand
 				case "--host":
 				{
 					string value = reader.Value(option);
-					string host = value.ToLowerInvariant();
+					host = value.ToLowerInvariant();
 					if (host != "node" && host != "firefox" && host != "chrome") throw new UsageException($"Unknown host '{value}' (expected node, firefox or chrome)");
-					firefox = host == "firefox";
-					chrome = host == "chrome";
 					break;
 				}
 
 				default: throw new UsageException($"Unknown option '{option}'");
 			}
 		}
-		if (firefox && named != CCompiler.AsmJs)
+		// asm.js programs run in Firefox and nowhere else
+		bool firefox = named == CCompiler.AsmJs;
+		bool chrome = host == "chrome";
+		if (host == "firefox" && !firefox)
 			throw new UsageException("--host firefox runs asm.js programs only; use it with --compiler asmjs");
+		if (firefox && host != null && host != "firefox")
+			throw new UsageException($"asm.js programs run in Firefox only; --host {host} cannot be used with --compiler asmjs");
 		if (chrome && named != CCompiler.PNaCl && named != CCompiler.NaCl)
 			throw new UsageException("--host chrome runs NaCl and PNaCl programs only; use it with --compiler nacl or --compiler pnacl");
 
@@ -276,12 +277,16 @@ internal static class TestCommand
 			Console.Error.WriteLine("error: " + unusable);
 			return 1;
 		}
-		// a node that was named for the asm.js programs and is not there is an error of the run, not of every test
-		string? asmJsNode = compiler == CCompiler.AsmJs && !firefox ? HostedPlatform.FindRunNode(compiler, tools) : null;
-		if (compiler == CCompiler.AsmJs && !firefox && asmJsNode == null && tools.AsmJsNode != null)
+		// no Firefox for the asm.js programs is an error of the run, before anything is built, not of every test
+		string? firefoxPath = null;
+		if (firefox)
 		{
-			Console.Error.WriteLine($"error: The node named with --asmjs-node was not found: {tools.AsmJsNode}");
-			return 1;
+			firefoxPath = HostedPlatform.FindFirefox(tools, out string noFirefox);
+			if (firefoxPath == null)
+			{
+				Console.Error.WriteLine("error: " + noFirefox);
+				return 1;
+			}
 		}
 		string toolchain = ToolchainName(compiler);
 		if (collectors.Count == 0) collectors.Add(CGarbageCollector.Portable);
@@ -311,12 +316,9 @@ internal static class TestCommand
 		}
 
 		// ---- compile and run ----
-		Console.WriteLine($"Running {tests.Count} tests with {toolchain}{(firefox ? " in Firefox" : chrome ? " in Chrome" : "")} in {variants.Count} configuration(s): {string.Join(", ", variants.Select(variant => variant.Name))}{(simd.IsEnabled ? ", simd " + simd.FullName + (simd.BuildLevel == simd.Name ? "" : " (build level " + simd.BuildLevel + ")") : "")}");
-		if (asmJsNode != null)
-		{
-			var nodeOptions = HostedPlatform.AsmJsNodeOptions(asmJsNode);
-			Console.WriteLine("The programs run on " + asmJsNode + (nodeOptions.Count == 0 ? "" : " with " + string.Join(" ", nodeOptions)));
-		}
+		Console.WriteLine($"Running {tests.Count} tests with {toolchain}{(chrome ? " in Chrome" : "")} in {variants.Count} configuration(s): {string.Join(", ", variants.Select(variant => variant.Name))}{(simd.IsEnabled ? ", simd " + simd.FullName + (simd.BuildLevel == simd.Name ? "" : " (build level " + simd.BuildLevel + ")") : "")}");
+		if (firefoxPath != null)
+			Console.WriteLine("The programs run in Firefox " + (HostedPlatform.FirefoxVersion(firefoxPath) ?? "of an unknown version") + ": " + firefoxPath);
 		Console.WriteLine();
 
 		int passed = 0;
@@ -333,7 +335,7 @@ internal static class TestCommand
 		{
 			foreach (var variant in variants)
 			{
-				string label = $"{test.Name} [{toolchain}{(firefox ? "/firefox" : chrome ? "/chrome" : "")}, {variant.Name}]";
+				string label = $"{test.Name} [{toolchain}{(chrome ? "/chrome" : "")}, {variant.Name}]";
 
 				// skip before compiling when the compiler cannot run this test
 				if (!HostedPlatform.CanRunTest(test.Name, compiler, variant.GarbageCollector, rooting, out string unrunnable))
@@ -459,7 +461,7 @@ internal static class TestCommand
 						continue;
 					}
 					string? expected = test.ExpectedOutputFor(simd, compiler, variant.SingleFile, options.GcStress);
-					failure = firefox ? RunTestInFirefox(test, executable, expected, timeoutSeconds, tools)
+					failure = firefox ? RunTestInFirefox(test, executable, expected, timeoutSeconds, tools, verbose)
 						: chrome ? RunTestInChrome(test, compiler, executable, expected, timeoutSeconds, tools)
 						: RunTest(test, compiler, executable, expected, timeoutSeconds, tools);
 				}
@@ -604,11 +606,31 @@ internal static class TestCommand
 		return problems.ToString().TrimEnd();
 	}
 
-	/// <summary>Runs one compiled asm.js test in Firefox. Returns null when it behaved as expected, otherwise what went wrong.</summary>
-	private static string? RunTestInFirefox(TestCase test, string script, string? expectedOutput, int timeoutSeconds, CToolLocations tools)
+	/// <summary>
+	/// Runs one compiled asm.js test in Firefox. Returns null when it behaved as expected and Firefox ran it as
+	/// asm.js, otherwise what went wrong, with what Firefox itself wrote during the run.
+	/// </summary>
+	private static string? RunTestInFirefox(TestCase test, string script, string? expectedOutput, int timeoutSeconds, CToolLocations tools, bool verbose)
 	{
 		var run = HostedBrowserRunner.RunInFirefox(script, test.Arguments, test.Input, timeoutSeconds, out string problem, tools);
-		return run == null ? problem : DescribeBrowserRun(test, run, expectedOutput);
+		if (run == null) return problem;
+
+		// a program that prints and returns what it should, but as ordinary JavaScript, has not passed
+		string? behaved = DescribeBrowserRun(test, run, expectedOutput);
+		if (behaved == null && run.AsmJsProblem == null) return null;
+
+		var problems = new StringBuilder();
+		if (run.AsmJsProblem != null) problems.Append("Firefox did not run the program as asm.js: ").Append(run.AsmJsProblem).Append('\n');
+		if (behaved != null) problems.Append(behaved).Append('\n');
+		if (run.BrowserOutput.Length != 0)
+		{
+			const int MaxLines = 30;
+			string[] lines = run.BrowserOutput.Split('\n');
+			problems.Append("Firefox wrote:\n").Append(verbose || lines.Length <= MaxLines
+				? run.BrowserOutput
+				: string.Join("\n", lines.Take(MaxLines)) + $"\n... {lines.Length - MaxLines} more lines (use --verbose to see all)");
+		}
+		return problems.ToString().TrimEnd();
 	}
 
 	/// <summary>
