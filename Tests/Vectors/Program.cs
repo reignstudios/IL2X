@@ -39,6 +39,10 @@ internal static unsafe class Program
 
 	private static void Print<T>(string label, Vector128<T> vector) => Console.WriteLine(label + ": " + vector.ToString());
 
+	// The tests of Vector128<T>, Vector256<T> and Vector512<T> are one method per group of operations and not one
+	// method per type. A method of that length becomes one C function, and the compiler of Firefox for asm.js takes
+	// more memory the larger a function is (DOCS.md, "asm.js"): with one method per type it ran out of memory.
+
 	/// <param name="x">Values with the extremes of the type among them.</param>
 	/// <param name="y">Values of which some equal those of x.</param>
 	/// <param name="d">Small values greater than zero.</param>
@@ -65,7 +69,18 @@ internal static unsafe class Program
 		Print("scalar", Vector128.CreateScalar(x[5]));
 		Print("sequence", Vector128.CreateSequence(d[0], d[1]));
 
-		// arithmetic
+		Arithmetic128(a, b, small, positive, d);
+		MinMax128(a, b, positive);
+		Compare128(a, b);
+		AllAny128(a, b, small);
+		Equality128(name, a, b, small, x, y, d);
+		Bits128(a, b);
+		Elements128(a, b, small, positive, x, y, d);
+		OutOfRange128(a, x);
+	}
+
+	private static void Arithmetic128<T>(Vector128<T> a, Vector128<T> b, Vector128<T> small, Vector128<T> positive, T[] d)
+	{
 		Print("a + b", a + b);
 		Print("add", Vector128.Add(a, b));
 		Print("a - b", a - b);
@@ -80,15 +95,19 @@ internal static unsafe class Program
 		Print("sqrt", Vector128.Sqrt(positive));
 		Console.WriteLine("sum " + Vector128.Sum(small)!.ToString() + " " + Vector128.Sum(a + b - a - b)!.ToString());
 		Console.WriteLine("dot " + Vector128.Dot(small, small)!.ToString());
+	}
 
-		// minimum and maximum
+	private static void MinMax128<T>(Vector128<T> a, Vector128<T> b, Vector128<T> positive)
+	{
 		Print("min", Vector128.Min(a, b));
 		Print("max", Vector128.Max(a, b));
 		Print("min native", Vector128.MinNative(a, b));
 		Print("max native", Vector128.MaxNative(a, b));
 		Print("clamp", Vector128.Clamp(a, Vector128.Min(b, positive), Vector128.Max(b, positive)));
+	}
 
-		// comparison
+	private static void Compare128<T>(Vector128<T> a, Vector128<T> b)
+	{
 		Print("==", Vector128.Equals(a, b));
 		Print(">", Vector128.GreaterThan(a, b));
 		Print(">=", Vector128.GreaterThanOrEqual(a, b));
@@ -97,6 +116,10 @@ internal static unsafe class Program
 		Print("is nan", Vector128.IsNaN(a));
 		Print("is negative", Vector128.IsNegative(a));
 		Print("select", Vector128.ConditionalSelect(Vector128.GreaterThan(a, b), a, b));
+	}
+
+	private static void AllAny128<T>(Vector128<T> a, Vector128<T> b, Vector128<T> small)
+	{
 		Console.WriteLine("all " + Bool(Vector128.EqualsAll(a, a)) + Bool(Vector128.EqualsAll(a, b)) + Bool(Vector128.EqualsAll(small, small))
 			+ Bool(Vector128.GreaterThanAll(a, b)) + Bool(Vector128.GreaterThanAll(small, Vector128<T>.Zero))
 			+ Bool(Vector128.GreaterThanOrEqualAll(small, small)) + Bool(Vector128.GreaterThanOrEqualAll(a, b))
@@ -107,11 +130,17 @@ internal static unsafe class Program
 			+ Bool(Vector128.GreaterThanOrEqualAny(a, b)) + Bool(Vector128.GreaterThanOrEqualAny(Vector128<T>.Zero, small))
 			+ Bool(Vector128.LessThanAny(a, b)) + Bool(Vector128.LessThanAny(small, Vector128<T>.Zero))
 			+ Bool(Vector128.LessThanOrEqualAny(a, b)) + Bool(Vector128.LessThanOrEqualAny(small, Vector128<T>.Zero)));
+	}
+
+	private static void Equality128<T>(string name, Vector128<T> a, Vector128<T> b, Vector128<T> small, T[] x, T[] y, T[] d)
+	{
 		Console.WriteLine("operators " + Bool(a == b) + Bool(a != b) + Bool(small == Vector128.Create(d)) + Bool(small != Vector128.Create(d)) + Bool(b == Vector128.Create(y)));
 		Console.WriteLine("equals " + Bool(a.Equals(a)) + Bool(a.Equals(b)) + Bool(a.Equals((object)Vector128.Create(x))) + Bool(a.Equals((object)name))
 			+ Bool(a.GetHashCode() == Vector128.Create(x).GetHashCode()));
+	}
 
-		// bits
+	private static void Bits128<T>(Vector128<T> a, Vector128<T> b)
+	{
 		Print("&", a & b);
 		Print("|", a | b);
 		Print("^", a ^ b);
@@ -124,6 +153,11 @@ internal static unsafe class Program
 		Print(">> 65", a >> 65);
 		Print(">>> 65", a >>> 65);
 		Console.WriteLine("sign bits " + a.ExtractMostSignificantBits().ToString() + " " + Vector128<T>.AllBitsSet.ExtractMostSignificantBits().ToString());
+	}
+
+	private static void Elements128<T>(Vector128<T> a, Vector128<T> b, Vector128<T> small, Vector128<T> positive, T[] x, T[] y, T[] d)
+	{
+		int count = Vector128<T>.Count;
 
 		// elements
 		Console.WriteLine("elements " + a.GetElement(1)!.ToString() + " " + a[count - 1]!.ToString() + " " + a.ToScalar()!.ToString());
@@ -144,8 +178,11 @@ internal static unsafe class Program
 		small.StoreUnsafe(ref copy[2]);
 		positive.StoreUnsafe(ref copy[0], 1);
 		Print("store", copy);
+	}
 
-		// arguments that are out of range
+	private static void OutOfRange128<T>(Vector128<T> a, T[] x)
+	{
+		int count = Vector128<T>.Count;
 		try { a.GetElement(count); Console.WriteLine("no exception"); }
 		catch (ArgumentOutOfRangeException) { Console.WriteLine("GetElement: ArgumentOutOfRangeException"); }
 		try { a.WithElement(-1, x[0]); Console.WriteLine("no exception"); }
@@ -186,7 +223,18 @@ internal static unsafe class Program
 		Print("scalar", Vector256.CreateScalar(x[5]));
 		Print("sequence", Vector256.CreateSequence(d[0], d[1]));
 
-		// arithmetic
+		Arithmetic256(a, b, small, positive, d);
+		MinMax256(a, b, positive);
+		Compare256(a, b);
+		AllAny256(a, b, small);
+		Equality256(name, a, b, small, x, y, d);
+		Bits256(a, b);
+		Elements256(a, b, small, positive, x, y, d);
+		OutOfRange256(a, x);
+	}
+
+	private static void Arithmetic256<T>(Vector256<T> a, Vector256<T> b, Vector256<T> small, Vector256<T> positive, T[] d)
+	{
 		Print("a + b", a + b);
 		Print("add", Vector256.Add(a, b));
 		Print("a - b", a - b);
@@ -201,15 +249,19 @@ internal static unsafe class Program
 		Print("sqrt", Vector256.Sqrt(positive));
 		Console.WriteLine("sum " + Vector256.Sum(small)!.ToString() + " " + Vector256.Sum(a + b - a - b)!.ToString());
 		Console.WriteLine("dot " + Vector256.Dot(small, small)!.ToString());
+	}
 
-		// minimum and maximum
+	private static void MinMax256<T>(Vector256<T> a, Vector256<T> b, Vector256<T> positive)
+	{
 		Print("min", Vector256.Min(a, b));
 		Print("max", Vector256.Max(a, b));
 		Print("min native", Vector256.MinNative(a, b));
 		Print("max native", Vector256.MaxNative(a, b));
 		Print("clamp", Vector256.Clamp(a, Vector256.Min(b, positive), Vector256.Max(b, positive)));
+	}
 
-		// comparison
+	private static void Compare256<T>(Vector256<T> a, Vector256<T> b)
+	{
 		Print("==", Vector256.Equals(a, b));
 		Print(">", Vector256.GreaterThan(a, b));
 		Print(">=", Vector256.GreaterThanOrEqual(a, b));
@@ -218,6 +270,10 @@ internal static unsafe class Program
 		Print("is nan", Vector256.IsNaN(a));
 		Print("is negative", Vector256.IsNegative(a));
 		Print("select", Vector256.ConditionalSelect(Vector256.GreaterThan(a, b), a, b));
+	}
+
+	private static void AllAny256<T>(Vector256<T> a, Vector256<T> b, Vector256<T> small)
+	{
 		Console.WriteLine("all " + Bool(Vector256.EqualsAll(a, a)) + Bool(Vector256.EqualsAll(a, b)) + Bool(Vector256.EqualsAll(small, small))
 			+ Bool(Vector256.GreaterThanAll(a, b)) + Bool(Vector256.GreaterThanAll(small, Vector256<T>.Zero))
 			+ Bool(Vector256.GreaterThanOrEqualAll(small, small)) + Bool(Vector256.GreaterThanOrEqualAll(a, b))
@@ -228,11 +284,17 @@ internal static unsafe class Program
 			+ Bool(Vector256.GreaterThanOrEqualAny(a, b)) + Bool(Vector256.GreaterThanOrEqualAny(Vector256<T>.Zero, small))
 			+ Bool(Vector256.LessThanAny(a, b)) + Bool(Vector256.LessThanAny(small, Vector256<T>.Zero))
 			+ Bool(Vector256.LessThanOrEqualAny(a, b)) + Bool(Vector256.LessThanOrEqualAny(small, Vector256<T>.Zero)));
+	}
+
+	private static void Equality256<T>(string name, Vector256<T> a, Vector256<T> b, Vector256<T> small, T[] x, T[] y, T[] d)
+	{
 		Console.WriteLine("operators " + Bool(a == b) + Bool(a != b) + Bool(small == Vector256.Create(d)) + Bool(small != Vector256.Create(d)) + Bool(b == Vector256.Create(y)));
 		Console.WriteLine("equals " + Bool(a.Equals(a)) + Bool(a.Equals(b)) + Bool(a.Equals((object)Vector256.Create(x))) + Bool(a.Equals((object)name))
 			+ Bool(a.GetHashCode() == Vector256.Create(x).GetHashCode()));
+	}
 
-		// bits
+	private static void Bits256<T>(Vector256<T> a, Vector256<T> b)
+	{
 		Print("&", a & b);
 		Print("|", a | b);
 		Print("^", a ^ b);
@@ -245,6 +307,11 @@ internal static unsafe class Program
 		Print(">> 65", a >> 65);
 		Print(">>> 65", a >>> 65);
 		Console.WriteLine("sign bits " + a.ExtractMostSignificantBits().ToString() + " " + Vector256<T>.AllBitsSet.ExtractMostSignificantBits().ToString());
+	}
+
+	private static void Elements256<T>(Vector256<T> a, Vector256<T> b, Vector256<T> small, Vector256<T> positive, T[] x, T[] y, T[] d)
+	{
+		int count = Vector256<T>.Count;
 
 		// elements
 		Console.WriteLine("elements " + a.GetElement(1)!.ToString() + " " + a[count - 1]!.ToString() + " " + a.ToScalar()!.ToString());
@@ -265,8 +332,11 @@ internal static unsafe class Program
 		small.StoreUnsafe(ref copy[2]);
 		positive.StoreUnsafe(ref copy[0], 1);
 		Print("store", copy);
+	}
 
-		// arguments that are out of range
+	private static void OutOfRange256<T>(Vector256<T> a, T[] x)
+	{
+		int count = Vector256<T>.Count;
 		try { a.GetElement(count); Console.WriteLine("no exception"); }
 		catch (ArgumentOutOfRangeException) { Console.WriteLine("GetElement: ArgumentOutOfRangeException"); }
 		try { a.WithElement(-1, x[0]); Console.WriteLine("no exception"); }
@@ -307,7 +377,18 @@ internal static unsafe class Program
 		Print("scalar", Vector512.CreateScalar(x[5]));
 		Print("sequence", Vector512.CreateSequence(d[0], d[1]));
 
-		// arithmetic
+		Arithmetic512(a, b, small, positive, d);
+		MinMax512(a, b, positive);
+		Compare512(a, b);
+		AllAny512(a, b, small);
+		Equality512(name, a, b, small, x, y, d);
+		Bits512(a, b);
+		Elements512(a, b, small, positive, x, y, d);
+		OutOfRange512(a, x);
+	}
+
+	private static void Arithmetic512<T>(Vector512<T> a, Vector512<T> b, Vector512<T> small, Vector512<T> positive, T[] d)
+	{
 		Print("a + b", a + b);
 		Print("add", Vector512.Add(a, b));
 		Print("a - b", a - b);
@@ -322,15 +403,19 @@ internal static unsafe class Program
 		Print("sqrt", Vector512.Sqrt(positive));
 		Console.WriteLine("sum " + Vector512.Sum(small)!.ToString() + " " + Vector512.Sum(a + b - a - b)!.ToString());
 		Console.WriteLine("dot " + Vector512.Dot(small, small)!.ToString());
+	}
 
-		// minimum and maximum
+	private static void MinMax512<T>(Vector512<T> a, Vector512<T> b, Vector512<T> positive)
+	{
 		Print("min", Vector512.Min(a, b));
 		Print("max", Vector512.Max(a, b));
 		Print("min native", Vector512.MinNative(a, b));
 		Print("max native", Vector512.MaxNative(a, b));
 		Print("clamp", Vector512.Clamp(a, Vector512.Min(b, positive), Vector512.Max(b, positive)));
+	}
 
-		// comparison
+	private static void Compare512<T>(Vector512<T> a, Vector512<T> b)
+	{
 		Print("==", Vector512.Equals(a, b));
 		Print(">", Vector512.GreaterThan(a, b));
 		Print(">=", Vector512.GreaterThanOrEqual(a, b));
@@ -339,6 +424,10 @@ internal static unsafe class Program
 		Print("is nan", Vector512.IsNaN(a));
 		Print("is negative", Vector512.IsNegative(a));
 		Print("select", Vector512.ConditionalSelect(Vector512.GreaterThan(a, b), a, b));
+	}
+
+	private static void AllAny512<T>(Vector512<T> a, Vector512<T> b, Vector512<T> small)
+	{
 		Console.WriteLine("all " + Bool(Vector512.EqualsAll(a, a)) + Bool(Vector512.EqualsAll(a, b)) + Bool(Vector512.EqualsAll(small, small))
 			+ Bool(Vector512.GreaterThanAll(a, b)) + Bool(Vector512.GreaterThanAll(small, Vector512<T>.Zero))
 			+ Bool(Vector512.GreaterThanOrEqualAll(small, small)) + Bool(Vector512.GreaterThanOrEqualAll(a, b))
@@ -349,11 +438,17 @@ internal static unsafe class Program
 			+ Bool(Vector512.GreaterThanOrEqualAny(a, b)) + Bool(Vector512.GreaterThanOrEqualAny(Vector512<T>.Zero, small))
 			+ Bool(Vector512.LessThanAny(a, b)) + Bool(Vector512.LessThanAny(small, Vector512<T>.Zero))
 			+ Bool(Vector512.LessThanOrEqualAny(a, b)) + Bool(Vector512.LessThanOrEqualAny(small, Vector512<T>.Zero)));
+	}
+
+	private static void Equality512<T>(string name, Vector512<T> a, Vector512<T> b, Vector512<T> small, T[] x, T[] y, T[] d)
+	{
 		Console.WriteLine("operators " + Bool(a == b) + Bool(a != b) + Bool(small == Vector512.Create(d)) + Bool(small != Vector512.Create(d)) + Bool(b == Vector512.Create(y)));
 		Console.WriteLine("equals " + Bool(a.Equals(a)) + Bool(a.Equals(b)) + Bool(a.Equals((object)Vector512.Create(x))) + Bool(a.Equals((object)name))
 			+ Bool(a.GetHashCode() == Vector512.Create(x).GetHashCode()));
+	}
 
-		// bits
+	private static void Bits512<T>(Vector512<T> a, Vector512<T> b)
+	{
 		Print("&", a & b);
 		Print("|", a | b);
 		Print("^", a ^ b);
@@ -366,6 +461,11 @@ internal static unsafe class Program
 		Print(">> 65", a >> 65);
 		Print(">>> 65", a >>> 65);
 		Console.WriteLine("sign bits " + a.ExtractMostSignificantBits().ToString() + " " + Vector512<T>.AllBitsSet.ExtractMostSignificantBits().ToString());
+	}
+
+	private static void Elements512<T>(Vector512<T> a, Vector512<T> b, Vector512<T> small, Vector512<T> positive, T[] x, T[] y, T[] d)
+	{
+		int count = Vector512<T>.Count;
 
 		// elements
 		Console.WriteLine("elements " + a.GetElement(1)!.ToString() + " " + a[count - 1]!.ToString() + " " + a.ToScalar()!.ToString());
@@ -386,8 +486,11 @@ internal static unsafe class Program
 		small.StoreUnsafe(ref copy[2]);
 		positive.StoreUnsafe(ref copy[0], 1);
 		Print("store", copy);
+	}
 
-		// arguments that are out of range
+	private static void OutOfRange512<T>(Vector512<T> a, T[] x)
+	{
+		int count = Vector512<T>.Count;
 		try { a.GetElement(count); Console.WriteLine("no exception"); }
 		catch (ArgumentOutOfRangeException) { Console.WriteLine("GetElement: ArgumentOutOfRangeException"); }
 		try { a.WithElement(-1, x[0]); Console.WriteLine("no exception"); }
