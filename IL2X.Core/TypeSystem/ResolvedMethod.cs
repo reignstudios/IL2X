@@ -12,12 +12,14 @@ public sealed class ResolvedMethod
 	private static readonly string nativeExternAttributeName = typeof(NativeExternAttribute).FullName!;
 	private static readonly string nativeExportAttributeName = typeof(NativeExportAttribute).FullName!;
 	private static readonly string runtimeIntrinsicAttributeName = typeof(RuntimeIntrinsicAttribute).FullName!;
+	private static readonly string inlineForSpeedAttributeName = typeof(InlineForSpeedAttribute).FullName!;
 
 	private ResolvedType? returnType;
 	private IReadOnlyList<ResolvedType>? parameterTypes;
 	private int? vtableSlot;
 	private bool attributesRead;
 	private string? intrinsicName;
+	private bool inlinedForSpeedOnly;
 	private Dictionary<NativeTarget, NativeExternInfo>? nativeExterns;
 	private Dictionary<NativeTarget, string>? nativeExports;
 
@@ -131,6 +133,16 @@ public sealed class ResolvedMethod
 		}
 	}
 
+	/// <summary>Marked <see cref="InlineForSpeedAttribute"/>: not copied into its callers where the target inlines for size.</summary>
+	public bool IsInlinedForSpeedOnly
+	{
+		get
+		{
+			ReadAttributes();
+			return inlinedForSpeedOnly;
+		}
+	}
+
 	/// <summary>The native function this extern method maps to on the given target, or null.</summary>
 	public NativeExternInfo? GetNativeExtern(NativeTarget target)
 	{
@@ -240,6 +252,10 @@ public sealed class ResolvedMethod
 					if (property.Name == nameof(NativeExternAttribute.Header)) header = property.Argument.Value as string;
 				}
 				(nativeExterns ??= [])[target] = new NativeExternInfo(nativeName, header);
+			}
+			else if (name == inlineForSpeedAttributeName)
+			{
+				inlinedForSpeedOnly = true;
 			}
 			else if (name == nativeExportAttributeName)
 			{

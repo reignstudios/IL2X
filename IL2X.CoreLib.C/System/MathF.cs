@@ -336,8 +336,12 @@ namespace System
 		///
 		/// This needs double arithmetic that rounds to double precision, which every target with SSE2 or a
 		/// comparable FPU has; code for the x87 FPU computes with more bits and can be off in the last bit.
+		///
+		/// A call, not a copy, on the hosted targets: what looks like three lines is a lot of code there (the
+		/// test of the bits of a double is 64 bit arithmetic in 32 bit pieces on asm.js), and the vector and
+		/// matrix code calls it up to 48 times in one method.
 		/// </summary>
-		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		[MethodImpl(MethodImplOptions.AggressiveInlining), InlineForSpeed]
 		private static unsafe float SoftwareFusedMultiplyAdd(float x, float y, float z)
 		{
 			double product = (double)x * y;

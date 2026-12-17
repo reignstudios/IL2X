@@ -12,7 +12,8 @@ namespace IL2X.Core.Optimization.Passes;
 /// What is inlined:
 ///  - methods marked AggressiveInlining, up to <see cref="MaxInlinedMethodSize"/>
 ///  - small methods (property accessors, simple constructors and the like), up to <see cref="SmallMethodSize"/>
-/// What is not: methods marked NoInlining, methods with exception handlers, static constructors and recursion.
+/// What is not: methods marked NoInlining, methods with exception handlers, static constructors and recursion,
+/// and where size comes first (<see cref="InliningPreference.Size"/>) methods marked [InlineForSpeed].
 /// Nothing is inlined into a function that native code calls.
 ///
 /// The pass runs on a freshly lowered body, where every call is a statement of its own. A called method is
@@ -124,6 +125,7 @@ public sealed class InliningPass
 
 		var definition = target.Definition;
 		if (definition.NoInlining || target.IsStaticConstructor) return null;
+		if (target.IsInlinedForSpeedOnly && context.Options.InliningPreference == InliningPreference.Size) return null;
 		if (body.Regions.Count != 0 || call.Operands.Length != body.Parameters.Count) return null;
 
 		// memory from localloc lives until the method returns; in a caller it would pile up with every iteration of a loop
