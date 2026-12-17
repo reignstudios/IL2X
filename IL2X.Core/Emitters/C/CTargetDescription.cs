@@ -170,10 +170,8 @@ public sealed class CTargetDescription : TargetDescription
 	/// JavaScript function of tens of megabytes; and it keeps a table of the setjmps a function has run that
 	/// it searches from the start, so a region entered n times in one call took n * n / 2 steps. Every other
 	/// compiler has a setjmp that costs the same wherever it is called, and keeps one per entry of a region.
-	/// For the methods a program that emulates threads can resume (<see cref="ThreadEmulation"/>); the other
-	/// methods on asm.js still run setjmp per entry of a region.
 	/// </summary>
-	public bool SetjmpPerCall => Compiler == CCompiler.AsmJs && ThreadEmulation;
+	public bool SetjmpPerCall => Compiler == CCompiler.AsmJs;
 
 	/// <summary>
 	/// Sets <see cref="PortableGcRooting"/> from <see cref="PortableGcRootingForCompiler"/> unless

@@ -1,0 +1,10 @@
+finally 3875000 1000000
+catch 3875000
+filter 3875000
+nested 4875000
+two regions 1000000
+leave 3875001
+throw 1001000002
+throw from a call 500500001
+calls 3875000 2000000
+done

@@ -75,8 +75,19 @@ internal sealed partial class CMethodEmitter
 	/// (<see cref="CTargetDescription.SetjmpPerCall"/>).
 	/// </summary>
 	private readonly bool setjmpPerCall;
-	/// <summary>The context of the one setjmp of a call.</summary>
-	private const string CallContext = "il2x_call_context";
+	/// <summary>
+	/// The context of the one setjmp of a call. A method that is not resumable keeps it in one struct with its
+	/// exception frames (<see cref="CallBlock"/>).
+	/// </summary>
+	private string CallContext => resumable ? "il2x_call_context" : CallBlock + ".context";
+	/// <summary>
+	/// With <see cref="setjmpPerCall"/> in a method that is not resumable: the struct of the setjmp context and
+	/// the exception frames of the method. setjmp gets its address, so the C compiler has to take what is in
+	/// it from memory after an exception arrived; a frame that is a variable of its own, first written after
+	/// the setjmp, is one the compiler may take for never written on the way from the setjmp to a handler.
+	/// </summary>
+	private const string CallBlock = "il2x_call";
+	private readonly List<string> callBlockFrames = [];
 	/// <summary>
 	/// With <see cref="setjmpPerCall"/>: every exception frame the method arms, and the label at which an
 	/// exception that unwound to the frame goes on.
@@ -97,7 +108,7 @@ internal sealed partial class CMethodEmitter
 		portableGcShadow = portableGc && state.Target.PortableGcRooting != PortableGcRootingMode.Conservative;
 		portableGcBaseline = portableGcShadow && state.Target.PortableGcRooting == PortableGcRootingMode.Baseline;
 		resumable = state.UsesResumableAbi(method);
-		setjmpPerCall = resumable && state.Target.SetjmpPerCall;
+		setjmpPerCall = state.Target.SetjmpPerCall;
 	}
 
 	/// <summary>Appends the definition of the function for a method that has a body.</summary>
@@ -216,6 +227,9 @@ internal sealed partial class CMethodEmitter
 			output.Append(zeroing);
 			EmitGcFramePush(output);
 			EmitGcParameterRoots(output);
+			// After the GC frame is pushed: the collector then has the address of the slots and typed roots,
+			// which keeps what handlers read of them current like the struct setjmp gets.
+			if (setjmpPerCall) EmitCallSetjmp(output);
 		}
 
 		if (entryJump != null) output.Append("\tgoto ").Append(entryJump).Append(";\n");
@@ -563,10 +577,14 @@ internal sealed partial class CMethodEmitter
 	/// That concerns parameters and locals written inside protected regions or handlers. Those whose address is
 	/// taken, and all structs, live in the struct of try-locals instead (<see cref="tryLocals"/>).
 	/// Temps and stack slots never carry a value from a protected part into a handler.
+	/// With <see cref="setjmpPerCall"/> the setjmp is the one at the start of the call, and every write of the
+	/// method comes after it: see <see cref="FindVariablesHandlersRead"/>.
 	/// </summary>
 	private void FindVolatileVariables()
 	{
 		if (body.Regions.Count == 0) return;
+		// not for a resumable method: its variables are in the heap frame
+		if (setjmpPerCall && !resumable) FindVariablesHandlersRead();
 
 		foreach (var node in body.AllNodes())
 		{
@@ -600,6 +618,62 @@ internal sealed partial class CMethodEmitter
 			}
 			volatileVariables.Remove(variable);
 			tryLocals.Add(variable);
+		}
+	}
+
+	/// <summary>
+	/// One setjmp at the start of the call (<see cref="setjmpPerCall"/>): a variable of any kind that the method
+	/// writes, and that is still read after an exception arrived at one of its handlers or filters, has to be
+	/// taken from memory there. Without it the C compiler gives the handler the value the variable had when
+	/// setjmp was called, at the start of the method. A variable that is in use where a handler or a filter
+	/// starts is such a one, whether the handler itself reads it or code after the handler; a parameter that
+	/// is never written keeps its value. Scalars are declared volatile; structs, and temporaries whose address
+	/// is taken, join the try-locals like the parameters and locals of those kinds
+	/// (<see cref="FindVolatileVariables"/>).
+	/// </summary>
+	private void FindVariablesHandlersRead()
+	{
+		var liveness = IRGcLiveness.Analyze(body, body.Parameters.Concat(body.Locals).Concat(body.Temps).Concat(body.StackSlots));
+		if (liveness == null) return;
+
+		// a variable whose address is taken counts as written: the write may go through the address
+		var written = new HashSet<IRVariable>();
+		foreach (var node in body.AllNodes())
+		{
+			if (node is IRAssign assign) written.Add(assign.Target);
+		}
+		foreach (var variable in body.Parameters.Concat(body.Locals).Concat(body.Temps).Concat(body.StackSlots))
+		{
+			if (variable.IsAddressTaken) written.Add(variable);
+		}
+
+		var read = new HashSet<IRVariable>();
+		foreach (var region in body.Regions)
+		{
+			foreach (var handler in region.Handlers)
+			{
+				read.UnionWith(liveness.LiveIn(handler.Entry));
+				if (handler.Filter != null) read.UnionWith(liveness.LiveIn(handler.Filter));
+			}
+		}
+
+		// in the order of the method, for the same code from the same program
+		foreach (var variable in body.Parameters.Concat(body.Locals).Concat(body.Temps).Concat(body.StackSlots))
+		{
+			if (!read.Contains(variable) || !written.Contains(variable)) continue;
+			if (variable.Kind is IRVariableKind.Parameter or IRVariableKind.Local)
+			{
+				// structs and those whose address is taken: FindVolatileVariables
+				if (variable.Type.Kind != ResolvedTypeKind.Struct) volatileVariables.Add(variable);
+			}
+			else if (variable.Type.Kind == ResolvedTypeKind.Struct || (variable.IsAddressTaken && !IsGcSlotBacked(variable)))
+			{
+				tryLocals.Add(variable);
+			}
+			else
+			{
+				volatileVariables.Add(variable);
+			}
 		}
 	}
 
@@ -697,6 +771,12 @@ internal sealed partial class CMethodEmitter
 		}
 
 		foreach (string declaration in exceptionVariables) output.Append('\t').Append(declaration).Append(";\n");
+		if (callBlockFrames.Count != 0)
+		{
+			output.Append("\tstruct\n\t{\n\t\tjmp_buf context;\n");
+			foreach (string frame in callBlockFrames) output.Append("\t\til2x_exception_frame ").Append(frame).Append(";\n");
+			output.Append("\t} ").Append(CallBlock).Append(";\n");
+		}
 
 		// Shadow only: stage returns so retain can reset and a bridge retain installs before the frame pops.
 		// Conservative: no frames/retain — values stay in C locals/registers scanned at the next STW.
@@ -1217,10 +1297,18 @@ internal sealed partial class CMethodEmitter
 		return FramePointer + "->" + name;
 	}
 
+	/// <summary>An exception frame of a method that is not resumable.</summary>
+	private string ExceptionFrame(string name)
+	{
+		if (!setjmpPerCall) return ExceptionVariable("il2x_exception_frame", name);
+		if (declaredExceptionVariables.Add(name)) callBlockFrames.Add(name);
+		return CallBlock + "." + name;
+	}
+
 	private string FrameVariable(IRProtectedRegion region)
 	{
 		string name = "frame" + Number(region.Id);
-		return resumable ? ResumableExceptionField("il2x_exception_frame", name) : ExceptionVariable("il2x_exception_frame", name);
+		return resumable ? ResumableExceptionField("il2x_exception_frame", name) : ExceptionFrame(name);
 	}
 
 	// The exception bookkeeping of handlers is volatile like the locals: a nested region can longjmp back into
@@ -1258,7 +1346,7 @@ internal sealed partial class CMethodEmitter
 	private string FilterFrameVariable(IRHandler handler)
 	{
 		string name = "filterframe" + HandlerNumber(handler);
-		return resumable ? ResumableExceptionField("il2x_exception_frame", name) : ExceptionVariable("il2x_exception_frame", name);
+		return resumable ? ResumableExceptionField("il2x_exception_frame", name) : ExceptionFrame(name);
 	}
 
 	/// <summary>Where the search for a handler goes on when a filter has turned the exception down.</summary>
@@ -1375,6 +1463,10 @@ internal sealed partial class CMethodEmitter
 	{
 		if (frameLandings.Count == 0) return;
 
+		// The struct locals have to be known to setjmp like the frames (see CallBlock). A frame holds their
+		// address anyway once its region is entered; the first one gets it here, before the setjmp.
+		if (!resumable) EmitTryLocalsEscape(output, frameLandings[0].Frame);
+
 		output.Append("\tif (setjmp(").Append(CallContext).Append(") != 0)\n\t{\n");
 		for (int i = 0; i != frameLandings.Count; ++i)
 		{
@@ -1415,6 +1507,10 @@ internal sealed partial class CMethodEmitter
 			// A throw from a nested resumable callee longjmps here without returning; pop those heap frames
 			// so top is this method again before the handler runs (or resumes after a later park).
 			code.Append("\twhile (il2x_resumable_current()->top != bf) il2x_resumable_pop();\n");
+		}
+		else if (setjmpPerCall)
+		{
+			code.Append(RegionUnwindLabel(region)).Append(":\n");
 		}
 
 		if (region.Kind == IRRegionKind.Catch)
