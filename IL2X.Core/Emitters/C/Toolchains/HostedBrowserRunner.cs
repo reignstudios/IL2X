@@ -42,6 +42,7 @@ public static class HostedBrowserRunner
 	/// <summary>
 	/// Runs <paramref name="scriptPath"/> in the Firefox that was named with --firefox or IL2X_FIREFOX, on a new
 	/// profile in the temporary directory that is deleted afterwards; no profile of the user is read or written.
+	/// The profile keeps that Firefox from connecting to anything but this machine (FirefoxStaysLocal).
 	/// Returns null and a reason when there is no such Firefox, the page reported nothing within
 	/// <paramref name="timeoutSeconds"/>, or the server could not start. The reason has what Firefox wrote.
 	/// <para>
@@ -85,7 +86,7 @@ public static class HostedBrowserRunner
 
 		string profile = Path.Combine(Path.GetTempPath(), "il2x-firefox-" + Guid.NewGuid().ToString("N"));
 		Directory.CreateDirectory(profile);
-		File.WriteAllText(Path.Combine(profile, "user.js"), FirefoxPreferences);
+		File.WriteAllText(Path.Combine(profile, "user.js"), FirefoxPreferences + "\n" + FirefoxStaysLocal(port) + "\n");
 
 		var start = new ProcessStartInfo(firefox)
 		{
@@ -96,6 +97,8 @@ public static class HostedBrowserRunner
 			StandardOutputEncoding = Encoding.UTF8,
 			StandardErrorEncoding = Encoding.UTF8
 		};
+		// lets the profile replace the settings server; see FirefoxStaysLocal
+		start.Environment["MOZ_REMOTE_SETTINGS_DEVTOOLS"] = "1";
 		foreach (string argument in new[] { "-headless", "-no-remote", "-new-instance", "-profile", profile, origin + PagePath.TrimStart('/') })
 			start.ArgumentList.Add(argument);
 
@@ -579,6 +582,45 @@ public static class HostedBrowserRunner
 		user_pref("javascript.options.throw_on_asmjs_validation_failure", true);
 		user_pref("browser.dom.window.dump.enabled", true);
 		user_pref("javascript.options.warn_asmjs_deprecation", false);
+		""";
+
+	/// <summary>
+	/// Keeps the Firefox of a run on this machine: a browser contacts its maker's servers on its own (settings
+	/// it syncs, experiments, updates of media plugins and built-in add-ons, push, its region, lists of unsafe
+	/// sites), and a test needs none of it. Two layers:
+	/// <para>
+	/// Everything that is not for 127.0.0.1 goes to a proxy, and the proxy is the server of the run at
+	/// <paramref name="port"/>, which serves 127.0.0.1 only and turns such a request down. Firefox is told not
+	/// to go around a proxy that fails, which it otherwise does for its own requests.
+	/// </para>
+	/// <para>
+	/// The parts that were seen asking are switched off, so that they do not try, and the two that complain
+	/// about every failed try are kept from writing. The settings server can only be replaced in a release of
+	/// Firefox that is started with MOZ_REMOTE_SETTINGS_DEVTOOLS in its environment, which the run sets.
+	/// </para>
+	/// </summary>
+	private static string FirefoxStaysLocal(int port) => $"""
+		user_pref("network.proxy.type", 1);
+		user_pref("network.proxy.http", "127.0.0.1");
+		user_pref("network.proxy.http_port", {port});
+		user_pref("network.proxy.ssl", "127.0.0.1");
+		user_pref("network.proxy.ssl_port", {port});
+		user_pref("network.proxy.no_proxies_on", "127.0.0.1");
+		user_pref("network.proxy.failover_direct", false);
+		user_pref("network.proxy.allow_bypass", false);
+		user_pref("services.settings.server", "data:,#remote-settings-dummy/v1");
+		user_pref("services.settings.loglevel", "off");
+		user_pref("messaging-system.log", "off");
+		user_pref("app.normandy.enabled", false);
+		user_pref("app.shield.optoutstudies.enabled", false);
+		user_pref("media.gmp-manager.updateEnabled", false);
+		user_pref("extensions.systemAddon.update.enabled", false);
+		user_pref("dom.push.connection.enabled", false);
+		user_pref("browser.region.update.enabled", false);
+		user_pref("browser.region.network.url", "");
+		user_pref("browser.safebrowsing.malware.enabled", false);
+		user_pref("browser.safebrowsing.phishing.enabled", false);
+		user_pref("browser.safebrowsing.downloads.remote.enabled", false);
 		""";
 
 	private static int FreePort()
