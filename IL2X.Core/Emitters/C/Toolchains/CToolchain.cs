@@ -76,7 +76,19 @@ public sealed record CBuildResult(bool Success, string? ExecutablePath, string O
 {
 	/// <summary>What was built when it is more than the one executable (the files of a package), for the user to read.</summary>
 	public string? Note { get; init; }
+
+	/// <summary>
+	/// Functions the build made larger than the runtime of the target takes, largest first (asm.js: larger
+	/// than Firefox compiles, see <see cref="AsmJsModule"/>). Empty for every other target.
+	/// </summary>
+	public IReadOnlyList<CLargeFunction> LargeFunctions { get; init; } = [];
 }
+
+/// <summary>
+/// A function of the built program by its C name, with its size in characters and the number of local
+/// variables it has in the output.
+/// </summary>
+public sealed record CLargeFunction(string Name, int Size, int Locals);
 
 /// <summary>
 /// C sources to build a static library from: native code in the form that is linked into a program

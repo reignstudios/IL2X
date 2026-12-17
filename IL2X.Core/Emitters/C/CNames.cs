@@ -204,6 +204,16 @@ internal sealed class CNames
 		return name;
 	}
 
+	/// <summary>The method a C function was generated for, by the name of the function; null for every other function.</summary>
+	public ResolvedMethod? MethodOfFunction(string function)
+	{
+		foreach (var (method, name) in methodNames)
+		{
+			if (name == function) return method;
+		}
+		return null;
+	}
+
 	/// <summary>Thunk that takes a boxed receiver and calls a value type method with the address of the value.</summary>
 	public string UnboxThunk(ResolvedMethod method) => Method(method) + "__unbox";
 

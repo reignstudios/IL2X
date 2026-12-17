@@ -207,17 +207,25 @@ internal sealed class HostedToolchain : CToolchain
 			// The asm.js optimizer and "use asm" emission run at link time, so the link gets the -O level too.
 			// The asm.js artifact is tested in a page of Firefox (see HostedBrowserRunner); -sENVIRONMENT=web,node
 			// lets it start under Node as well, which no test does.
-			/* --js-opts 0: fastcomp's optimizer.exe aborts (0xC0000409) on large asm.js modules (e.g. LowLevel).
-			 * -O1/-O2 still emit "use asm"; only the post-emit JS peep-hole passes are skipped.
-			 * EMULATED_FUNCTION_POINTERS=1: asm.js table indices alias across signatures by default for
-			 * comparison purposes in some builds; MethodNative.Find compares function pointers and needs
-			 * distinct values (otherwise Delegate.Method can resolve to the wrong described method).
+			/* The JavaScript optimizer of fastcomp stays on (no --js-opts 0): it is what merges the local
+			 * variables of a function and makes the output a quarter of the size. Without it every value
+			 * has a variable of its own, a long method has more than the 50,000 Firefox compiles, and
+			 * Firefox then runs the whole program as ordinary JavaScript without saying so (see AsmJsModule).
+			 * ALIASING_FUNCTION_POINTERS=0: at -O2 functions of different signatures share table indices;
+			 * MethodNative.Find compares function pointers and needs distinct values (otherwise
+			 * Delegate.Method can resolve to the wrong described method).
+			 * No EMULATED_FUNCTION_POINTERS: with it every call through a function pointer leaves the module
+			 * for a JavaScript function and comes back, and fastcomp no longer wraps the C library functions
+			 * that are JavaScript's own (abs, sqrtf, ...) where one lands in a function table, which is not
+			 * valid asm.js (direct P/Invoke of abs; any call of sqrtf in a method with a try block).
 			 * PRECISE_F32=1: every float operation is rounded to a float (Math.fround). Without it fastcomp
 			 * computes floats as doubles and only rounds what is stored to memory, so 16777216f + 1f is
-			 * 16777217, float comparisons differ from .NET and MathF.Round(2.5f, AwayFromZero) is 2. */
+			 * 16777217, float comparisons differ from .NET and MathF.Round(2.5f, AwayFromZero) is 2.
+			 * --emit-symbol-map: the optimizer shortens the names of the functions; the map is read for the
+			 * names of the functions that are too large and then deleted. */
 			string asmJs = compiler == CCompiler.AsmJs
 				? (request.Configuration == CBuildConfiguration.Release ? " -O2" : " -O1")
-					+ " -sWASM=0 -sPRECISE_F32=1 --js-opts 0 -sEMULATED_FUNCTION_POINTERS=1 -sALIASING_FUNCTION_POINTERS=0"
+					+ " -sWASM=0 -sPRECISE_F32=1 -sALIASING_FUNCTION_POINTERS=0 --emit-symbol-map"
 				: "";
 			string commonLink = " -sEXIT_RUNTIME=1" + memory + threads + asmJs
 				+ string.Concat(request.Libraries.Select(library => " \"" + library + "\""));
@@ -249,17 +257,34 @@ internal sealed class HostedToolchain : CToolchain
 				+ commonLink + preloads + jsLibrary + (compiler == CCompiler.AsmJs ? " -sENVIRONMENT=web,node" : " -sENVIRONMENT=node");
 
 			var (exitCode, text) = Run(tool, link, request.ObjectDirectory, ToolEnvironment());
+			string symbolMap = jsPath + ".symbols";
+			if (compiler == CCompiler.AsmJs)
+			{
+				// emcc says where it wrote the map, which is not a warning of the build
+				text = string.Join("\n", text.Split('\n').Where(line => !line.StartsWith("wrote symbol map file to ", StringComparison.Ordinal)));
+			}
 			output.Append(text);
-			if (exitCode != 0) return new CBuildResult(false, null, output.ToString());
+			if (exitCode != 0)
+			{
+				File.Delete(symbolMap);
+				return new CBuildResult(false, null, output.ToString());
+			}
 
-			if (compiler == CCompiler.AsmJs && File.ReadAllText(jsPath) is string script
-				&& !script.Contains("\"use asm\"", StringComparison.Ordinal) && !script.Contains("'use asm'", StringComparison.Ordinal))
-				return new CBuildResult(false, null, output + "\nemcc did not emit asm.js (no \"use asm\" in " + jsPath + ")");
+			IReadOnlyList<CLargeFunction> largeFunctions = [];
+			if (compiler == CCompiler.AsmJs)
+			{
+				string script = File.ReadAllText(jsPath);
+				string[] symbols = File.Exists(symbolMap) ? File.ReadAllLines(symbolMap) : [];
+				File.Delete(symbolMap);
+				if (!script.Contains("\"use asm\"", StringComparison.Ordinal) && !script.Contains("'use asm'", StringComparison.Ordinal))
+					return new CBuildResult(false, null, output + "\nemcc did not emit asm.js (no \"use asm\" in " + jsPath + ")");
+				largeFunctions = AsmJsModule.LargeFunctions(script, symbols);
+			}
 
 			string note = compiler == CCompiler.AsmJs
 				? "asm.js entry (for a page to load): " + jsPath
 				: "Node entry: " + jsPath;
-			return new CBuildResult(true, jsPath, output.ToString()) { Note = note };
+			return new CBuildResult(true, jsPath, output.ToString()) { Note = note, LargeFunctions = largeFunctions };
 		}
 
 		if (compiler == CCompiler.PNaCl)

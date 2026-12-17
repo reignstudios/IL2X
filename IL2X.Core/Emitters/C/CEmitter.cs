@@ -207,6 +207,7 @@ public sealed partial class CEmitter : IEmitter
 			result.Executable = new BuiltExecutable(toolchain.Name, build.ExecutablePath!);
 			string warnings = build.Output.Trim();
 			if (warnings.Length != 0) context.Diagnostics.Warning($"{toolchain.Name} reported:\n{warnings}");
+			if (build.LargeFunctions.Count != 0) context.Diagnostics.SummaryWarning(DescribeLargeAsmJsFunctions(build.LargeFunctions));
 			if (build.Note != null)
 			{
 				context.Diagnostics.Info(build.Note + (request.DataFiles.Count != 0 ? " The data files of the program in that directory belong to it as well." : ""));
@@ -220,6 +221,33 @@ public sealed partial class CEmitter : IEmitter
 			result.Success = false;
 		}
 		return result;
+	}
+
+	/// <summary>
+	/// What to say about the functions of an asm.js program that are too large for Firefox (see
+	/// <see cref="AsmJsModule"/>): each with the method it was generated for, or as the C function when it is
+	/// not the body of a method.
+	/// </summary>
+	private string DescribeLargeAsmJsFunctions(IReadOnlyList<CLargeFunction> functions)
+	{
+		var culture = System.Globalization.CultureInfo.InvariantCulture;
+		const double megabyte = 1024 * 1024;
+		var text = new StringBuilder();
+		text.Append(functions.Count == 1 ? "1 function of the program is" : $"{functions.Count} functions of the program are");
+		text.Append(" too large for Firefox as asm.js. Firefox takes several GB of memory to compile a function of ");
+		text.Append((AsmJsModule.FirefoxFunctionSize / megabyte).ToString("0.0", culture));
+		text.Append(" MB or more, compiles several at the same time, and compiles none with more than ");
+		text.Append(AsmJsModule.FirefoxLocalsLimit.ToString("N0", culture));
+		text.Append(" local variables. When it cannot compile a function, it runs the whole program as ordinary JavaScript, ");
+		text.Append("which is slower and loses the bits of a NaN, and does not say so. Split into smaller methods:");
+		foreach (var function in functions)
+		{
+			var method = state.Names.MethodOfFunction(function.Name);
+			text.Append("\n  ").Append((function.Size / megabyte).ToString("0.00", culture)).Append(" MB, ");
+			text.Append(function.Locals.ToString("N0", culture)).Append(" local variables: ");
+			text.Append(method != null ? $"{method.FullName} (C function {function.Name})" : $"C function {function.Name}");
+		}
+		return text.ToString();
 	}
 
 	/// <summary>Copies the files the program reads at run time next to an executable.</summary>
