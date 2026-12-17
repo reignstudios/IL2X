@@ -102,6 +102,24 @@ internal sealed class CStructLayout
 		type.Definition is { HasLayoutInfo: true, PackingSize: > 0 } && !type.ContainsReferences;
 
 	/// <summary>
+	/// Whether the address of the field need not be a multiple of the alignment of its type: the struct is
+	/// packed below that alignment, or places the field at an offset that is not a multiple of it. C reads and
+	/// writes such a field correctly where it is named as a member of its struct. Through a pointer to the
+	/// type of the field it does not, on a target that needs aligned addresses (see IRUnalignedAddresses).
+	/// </summary>
+	public static bool IsUnaligned(ResolvedField field)
+	{
+		var type = field.DeclaringType;
+		var definition = type.Definition;
+		if (field.IsStatic || definition == null || type.Kind != ResolvedTypeKind.Struct || type.IsVector) return false;
+
+		int alignment = Alignment(field.FieldType);
+		if (alignment == 1) return false;
+		if (definition.IsExplicitLayout) return field.Definition.Offset % alignment != 0;
+		return IsPacked(type) && definition.PackingSize < alignment;
+	}
+
+	/// <summary>
 	/// An upper bound of the alignment C compilers give a type: exact for the fixed size primitives, and the
 	/// alignment of 64 bit targets for everything pointer sized. An offset that is a multiple of it is aligned
 	/// on every target.

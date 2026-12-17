@@ -34,6 +34,9 @@ internal sealed partial class CMethodEmitter
 	private readonly Dictionary<IRVariable, string> variableNames = [];
 	private readonly HashSet<IRVariable> usedVariables = [];
 	private readonly HashSet<IRVariable> volatileVariables = [];
+
+	/// <summary>The addresses of the method that need not be aligned; null when it has none or the target reads any address.</summary>
+	private IRUnalignedAddresses? unalignedAddresses;
 	/// <summary>All struct parameters and locals of a method with protected regions; they are members of <see cref="TryLocals"/>.</summary>
 	private readonly List<IRVariable> tryLocals = [];
 	private const string TryLocals = "il2x_tl";
@@ -103,6 +106,7 @@ internal sealed partial class CMethodEmitter
 			state.UseNativeHeader(CRuntimeFiles.ResumableHeader);
 		}
 		FindVolatileVariables();
+		if (state.Target.NeedsAlignedAddresses) unalignedAddresses = IRUnalignedAddresses.Find(body);
 		PlanLeaves();
 		if (portableGcShadow)
 		{
@@ -1909,6 +1913,8 @@ internal sealed partial class CMethodEmitter
 		if (target is IRVariableAddress address && address.Variable.Type == declaringType) return Variable(address.Variable) + "." + name;
 		if (target.Type == declaringType && declaringType.IsValueType) return Expr(target) + "." + name;
 
+		if (IsUnalignedAccess(target, declaringType)) return UnalignedAccess(target, declaringType) + "." + name;
+
 		string pointerType = declaringType.IsValueType ? names.CType(declaringType) + "*" : names.CType(declaringType);
 		string pointer = Expr(target);
 		if (nullCheck) pointer = "IL2X_NULL_CHECK(" + pointer + ")";
@@ -1965,6 +1971,7 @@ internal sealed partial class CMethodEmitter
 		}
 
 		if (address is IRVariableAddress variable && variable.Variable.Type == type) return Variable(variable.Variable);
+		if (IsUnalignedAccess(address, type)) return UnalignedAccess(address, type);
 
 		string pointerType = names.CType(type) + "*";
 		string? throughInteger = AddressThroughInteger(address);
@@ -1972,6 +1979,23 @@ internal sealed partial class CMethodEmitter
 
 		string pointer = Expr(address);
 		return names.CType(address.Type) == pointerType ? "(*" + pointer + ")" : "(*(" + pointerType + ")" + pointer + ")";
+	}
+
+	/// <summary>
+	/// Whether a value of the type is read or written through an address that need not be a multiple of the
+	/// alignment of the type, on a target where that matters (<see cref="IRUnalignedAddresses"/>).
+	/// </summary>
+	private bool IsUnalignedAccess(IRExpression address, ResolvedType type) =>
+		unalignedAddresses != null && IRUnalignedAddresses.NeedsAlignment(type) && unalignedAddresses.Contains(address);
+
+	/// <summary>The location of type <paramref name="type"/> at such an address: the same as a member of a packed struct, see il2x_unaligned.h.</summary>
+	private string UnalignedAccess(IRExpression address, ResolvedType type)
+	{
+		// the address of a field that is used right here: the field as the member of its struct that it is
+		if (address is IRFieldAddress field && field.Field.FieldType == type) return FieldAccess(field.Target, field.Field, field.NullCheck);
+
+		state.UseNativeHeader(CRuntimeFiles.UnalignedHeader);
+		return "IL2X_UNALIGNED(" + names.CType(type) + ", " + (AddressThroughInteger(address) ?? Expr(address)) + ")";
 	}
 
 	/// <summary>
@@ -1991,7 +2015,8 @@ internal sealed partial class CMethodEmitter
 
 		// Struct locals a handler can observe are try-locals (escaped memory, not volatile); a volatile struct
 		// store would only reintroduce the volatile struct copies that PNaCl and Emscripten reject.
-		if (body.Regions.Count == 0 || type.Kind == ResolvedTypeKind.Struct) return Dereference(address, type);
+		// An unaligned address is that of a field of a struct, which is such memory as well.
+		if (body.Regions.Count == 0 || type.Kind == ResolvedTypeKind.Struct || IsUnalignedAccess(address, type)) return Dereference(address, type);
 
 		string pointerType = "volatile " + names.CType(type) + "*";
 		string? throughInteger = AddressThroughInteger(address);

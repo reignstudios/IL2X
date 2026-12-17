@@ -156,6 +156,13 @@ public sealed class CTargetDescription : TargetDescription
 		Compiler is { } compiler && Toolchains.HostedPlatform.IsHosted(compiler) ? InliningPreference.Size : InliningPreference.Speed;
 
 	/// <summary>
+	/// asm.js reads and writes memory through typed arrays, which drop the low bits of an address that is not
+	/// a multiple of the size of the value. Every other compiler builds for a machine that reads the address
+	/// as it is.
+	/// </summary>
+	public override bool NeedsAlignedAddresses => Compiler == CCompiler.AsmJs;
+
+	/// <summary>
 	/// Sets <see cref="PortableGcRooting"/> from <see cref="PortableGcRootingForCompiler"/> unless
 	/// <see cref="PortableGcRootingOverride"/> is set.
 	/// </summary>

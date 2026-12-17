@@ -61,6 +61,9 @@ public sealed class ILOptimizer
 		// requested removal of checks is not an optimization that can be switched off
 		preparation.Add(new CheckRemovalPass());
 
+		// neither is this: without it the program is wrong on such a target
+		if (options.NeedsAlignedAddresses) preparation.Add(new UnalignedArgumentPass());
+
 		if (!options.OptimizeIL) return;
 
 		preparation.Add(new DevirtualizationPass());

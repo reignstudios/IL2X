@@ -1,0 +1,29 @@
+assigned: 1 7 20 -5 0.25
+compound on a local: 1 107 21 3000000007 3
+compound through ref: 1 107 21 3000000007 3
+ref locals: 1 55 20 -1 1.5 | 55 -1
+ref arguments: 1 77 -3 78 7.5
+out arguments: 1 61 20 -62 1.5 | in arguments: -1
+methods on fields: 100 3000000000 1.5 20 0 True 100
+concatenation: 100 3000000000 1.5 20
+interpolation: 100 3000000000 1.5 20
+Interlocked: 1 500 20 14 2.5 | 101 3000000000 101 14 14 2.5
+array element: 1 107 20 3000000007 4.5 | 107 3000000007 | 0 0 0 0 0 | 0 0 0 0 0
+span element: 1 99 20 3000000001 2 | 0 0 0 1 0 | 3000000008
+field of a class: 1 107 33 3000000007 2.5 | 107 11 22
+static field: 1 107 20 12 0.375
+Pack = 2: 2 107 3000000008 | 3000000008
+Pack = 4: 5 37.75 2999999999 | 37.75
+explicit offsets: 3 1007 7000008 | 7000008 1007
+nested struct: 5 107 3 3 98 | 110
+methods and refs of the nested struct: 5 -3 1107 3 98 | 1104
+nested struct as ref argument: 5 -9 3321 9 98
+pointers: 1 108 20 0 6
+fixed: 1 115 33 3000000007 2.5 | 1 107 25 3000000008 5.5
+stackalloc: 1 214 20 3000000001 1.5
+fixed buffer: 9 100 207 300 8 | 607
+Unsafe: 1 -294967196 44 3000000000 1.5 | True 7 -294967196
+delegate: 1 107 20 2999999993 1.5
+function pointer, interface and virtual method: 1 234 986 5999999986 0.75
+try, catch and finally: 1 108 22 3000000108 7.5 | 108
+loop: 1 499600 20 3000000000 501.5 | 3000166766500

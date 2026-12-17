@@ -79,6 +79,13 @@ public sealed class OptimizationDescription
 	/// </summary>
 	public InliningPreference InliningPreference { get; set; } = InliningPreference.Speed;
 
+	/// <summary>
+	/// A method that is given the address of a field that lies unaligned in its struct gets the address of a
+	/// copy instead. Not an option of the user: the compiler sets it from the target
+	/// (<see cref="TargetDescription.NeedsAlignedAddresses"/>).
+	/// </summary>
+	public bool NeedsAlignedAddresses { get; set; }
+
 	/// <summary>Do not check array indices. Out of range accesses become undefined behaviour.</summary>
 	public bool RemoveBoundsChecks { get; set; }
 
@@ -135,6 +142,14 @@ public abstract class TargetDescription
 
 	/// <summary>What copying methods into their callers aims at for this target. Decided by the target, not by the user.</summary>
 	public virtual InliningPreference InliningPreference => InliningPreference.Speed;
+
+	/// <summary>
+	/// The target reads and writes a value correctly only at an address that is a multiple of the alignment of
+	/// its type. The fields of a struct with a Pack or with explicit offsets can lie elsewhere, so code that
+	/// reaches one through its address is compiled differently for such a target (see
+	/// <see cref="IR.IRUnalignedAddresses"/>). Decided by the target, not by the user.
+	/// </summary>
+	public virtual bool NeedsAlignedAddresses => false;
 
 	/// <summary>Creates the emitter that understands this description.</summary>
 	public abstract IEmitter CreateEmitter();
