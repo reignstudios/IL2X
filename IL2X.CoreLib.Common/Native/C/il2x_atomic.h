@@ -20,6 +20,12 @@ il2x_i32 il2x_atomic_compare_exchange_i32(il2x_i32* location, il2x_i32 value, il
 il2x_i64 il2x_atomic_compare_exchange_i64(il2x_i64* location, il2x_i64 value, il2x_i64 comparand);
 void* il2x_atomic_compare_exchange_pointer(void** location, void* value, void* comparand);
 
+/* Variables of 1 and 2 bytes. One of 2 bytes lies at an even address. */
+il2x_u8 il2x_atomic_exchange_u8(il2x_u8* location, il2x_u8 value);
+il2x_u16 il2x_atomic_exchange_u16(il2x_u16* location, il2x_u16 value);
+il2x_u8 il2x_atomic_compare_exchange_u8(il2x_u8* location, il2x_u8 value, il2x_u8 comparand);
+il2x_u16 il2x_atomic_compare_exchange_u16(il2x_u16* location, il2x_u16 value, il2x_u16 comparand);
+
 /* What was written before the call is visible to every thread after it, and the other way around. */
 void il2x_atomic_memory_barrier(void);
 

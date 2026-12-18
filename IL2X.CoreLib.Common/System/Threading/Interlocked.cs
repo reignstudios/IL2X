@@ -112,87 +112,51 @@ namespace System.Threading
 		}
 
 		// ---- the integers of 1 and 2 bytes (.NET 9) ----
-		// Not every processor and C compiler the runtime is built for has an instruction for these sizes, so
-		// the variable is replaced as a part of the 4 bytes it lies in: those are read, the part is replaced,
-		// and they are stored when they still hold what was read; otherwise again. The bytes beside the
-		// variable are stored as they were read and only when no thread changed them, so they never change.
-		// The 4 bytes begin at an address that is a multiple of 4, where every memory the variable can lie in
-		// has 4 bytes.
+		// Not every processor has an instruction for these sizes. il2x_atomic.c uses the operations of the
+		// C compiler where it says that the processor has them, and its own way where it does not.
 
-		public static byte Exchange(ref byte location1, byte value)
-		{
-			fixed (byte* address = &location1) return (byte)ExchangePart(address, value, 1);
-		}
+		public static byte Exchange(ref byte location1, byte value) => RuntimeNative.AtomicExchange(ref location1, value);
 
 		public static sbyte Exchange(ref sbyte location1, sbyte value)
 		{
-			fixed (sbyte* address = &location1) return (sbyte)ExchangePart(address, (byte)value, 1);
+			fixed (sbyte* address = &location1) return (sbyte)RuntimeNative.AtomicExchange(ref *(byte*)address, (byte)value);
 		}
 
 		public static short Exchange(ref short location1, short value)
 		{
-			fixed (short* address = &location1) return (short)ExchangePart(address, (ushort)value, 2);
+			fixed (short* address = &location1) return (short)RuntimeNative.AtomicExchange(ref *TwoBytes(address), (ushort)value);
 		}
 
 		public static ushort Exchange(ref ushort location1, ushort value)
 		{
-			fixed (ushort* address = &location1) return (ushort)ExchangePart(address, value, 2);
+			fixed (ushort* address = &location1) return RuntimeNative.AtomicExchange(ref *TwoBytes(address), value);
 		}
 
-		public static byte CompareExchange(ref byte location1, byte value, byte comparand)
-		{
-			fixed (byte* address = &location1) return (byte)CompareExchangePart(address, value, comparand, 1);
-		}
+		public static byte CompareExchange(ref byte location1, byte value, byte comparand) => RuntimeNative.AtomicCompareExchange(ref location1, value, comparand);
 
 		public static sbyte CompareExchange(ref sbyte location1, sbyte value, sbyte comparand)
 		{
-			fixed (sbyte* address = &location1) return (sbyte)CompareExchangePart(address, (byte)value, (byte)comparand, 1);
+			fixed (sbyte* address = &location1) return (sbyte)RuntimeNative.AtomicCompareExchange(ref *(byte*)address, (byte)value, (byte)comparand);
 		}
 
 		public static short CompareExchange(ref short location1, short value, short comparand)
 		{
-			fixed (short* address = &location1) return (short)CompareExchangePart(address, (ushort)value, (ushort)comparand, 2);
+			fixed (short* address = &location1) return (short)RuntimeNative.AtomicCompareExchange(ref *TwoBytes(address), (ushort)value, (ushort)comparand);
 		}
 
 		public static ushort CompareExchange(ref ushort location1, ushort value, ushort comparand)
 		{
-			fixed (ushort* address = &location1) return (ushort)CompareExchangePart(address, value, comparand, 2);
+			fixed (ushort* address = &location1) return RuntimeNative.AtomicCompareExchange(ref *TwoBytes(address), value, comparand);
 		}
 
-		/// <summary>The 4 bytes a variable of 1 or 2 bytes lies in, and where in their number its bits are.</summary>
-		private static int* PartOf(void* address, int size, out int shift)
+		/// <summary>
+		/// A variable of 2 bytes that is exchanged. It has to lie at an even address: only some processors
+		/// can exchange one that does not in one step.
+		/// </summary>
+		private static ushort* TwoBytes(void* address)
 		{
-			int offset = (int)((nuint)address & 3);
-			if (offset + size > 4) throw new NotSupportedException("The variable of 2 bytes does not lie at an even address.");
-			shift = (BitConverter.IsLittleEndian ? offset : 4 - size - offset) * 8;
-			return (int*)((byte*)address - offset);
-		}
-
-		private static uint ExchangePart(void* address, uint value, int size)
-		{
-			int* word = PartOf(address, size, out int shift);
-			uint mask = (size == 1 ? 0xFFu : 0xFFFFu) << shift;
-			while (true)
-			{
-				int seen = Volatile.Read(ref *word);
-				int replaced = (int)(((uint)seen & ~mask) | (value << shift));
-				if (RuntimeNative.AtomicCompareExchange(ref *word, replaced, seen) == seen) return ((uint)seen & mask) >> shift;
-			}
-		}
-
-		private static uint CompareExchangePart(void* address, uint value, uint comparand, int size)
-		{
-			int* word = PartOf(address, size, out int shift);
-			uint mask = (size == 1 ? 0xFFu : 0xFFFFu) << shift;
-			while (true)
-			{
-				int seen = Volatile.Read(ref *word);
-				uint held = ((uint)seen & mask) >> shift;
-				if (held != comparand) return held;
-
-				int replaced = (int)(((uint)seen & ~mask) | (value << shift));
-				if (RuntimeNative.AtomicCompareExchange(ref *word, replaced, seen) == seen) return held;
-			}
+			if (((nuint)address & 1) != 0) throw new NotSupportedException("The variable of 2 bytes does not lie at an even address.");
+			return (ushort*)address;
 		}
 
 		// ---- floating point numbers: exchanged and compared as their bits, like in .NET ----
@@ -330,11 +294,11 @@ namespace System.Threading
 				}
 				else if (sizeof(T) == sizeof(byte))
 				{
-					*(byte*)&result = (byte)ExchangePart(address, *(byte*)&value, 1);
+					*(byte*)&result = RuntimeNative.AtomicExchange(ref *(byte*)address, *(byte*)&value);
 				}
 				else if (sizeof(T) == sizeof(ushort))
 				{
-					*(ushort*)&result = (ushort)ExchangePart(address, *(ushort*)&value, 2);
+					*(ushort*)&result = RuntimeNative.AtomicExchange(ref *TwoBytes(address), *(ushort*)&value);
 				}
 				else
 				{
@@ -369,11 +333,11 @@ namespace System.Threading
 				}
 				else if (sizeof(T) == sizeof(byte))
 				{
-					*(byte*)&result = (byte)CompareExchangePart(address, *(byte*)&value, *(byte*)&comparand, 1);
+					*(byte*)&result = RuntimeNative.AtomicCompareExchange(ref *(byte*)address, *(byte*)&value, *(byte*)&comparand);
 				}
 				else if (sizeof(T) == sizeof(ushort))
 				{
-					*(ushort*)&result = (ushort)CompareExchangePart(address, *(ushort*)&value, *(ushort*)&comparand, 2);
+					*(ushort*)&result = RuntimeNative.AtomicCompareExchange(ref *TwoBytes(address), *(ushort*)&value, *(ushort*)&comparand);
 				}
 				else
 				{

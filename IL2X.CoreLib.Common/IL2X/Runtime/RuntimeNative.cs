@@ -192,6 +192,20 @@ namespace IL2X.Runtime
 		[NativeExtern(NativeTarget.C, "il2x_atomic_compare_exchange_pointer", Header = "il2x_atomic.h")]
 		internal static extern object? AtomicCompareExchangeObject(ref object? location, object? value, object? comparand);
 
+		// variables of 1 and 2 bytes; one of 2 bytes lies at an even address
+
+		[NativeExtern(NativeTarget.C, "il2x_atomic_exchange_u8", Header = "il2x_atomic.h")]
+		internal static extern byte AtomicExchange(ref byte location, byte value);
+
+		[NativeExtern(NativeTarget.C, "il2x_atomic_exchange_u16", Header = "il2x_atomic.h")]
+		internal static extern ushort AtomicExchange(ref ushort location, ushort value);
+
+		[NativeExtern(NativeTarget.C, "il2x_atomic_compare_exchange_u8", Header = "il2x_atomic.h")]
+		internal static extern byte AtomicCompareExchange(ref byte location, byte value, byte comparand);
+
+		[NativeExtern(NativeTarget.C, "il2x_atomic_compare_exchange_u16", Header = "il2x_atomic.h")]
+		internal static extern ushort AtomicCompareExchange(ref ushort location, ushort value, ushort comparand);
+
 		[NativeExtern(NativeTarget.C, "il2x_atomic_memory_barrier", Header = "il2x_atomic.h")]
 		internal static extern void AtomicMemoryBarrier();
 	}

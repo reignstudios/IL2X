@@ -12,6 +12,9 @@
  * On 32 bit targets without 64 bit atomic instructions GCC and Clang call into libatomic for the 64 bit
  * functions; add it to the libraries of the build (-latomic) when the linker asks for it.
  *
+ * Variables of 1 and 2 bytes have a part of their own behind the blocks of the compilers: not every
+ * processor has instructions for these sizes, and the compilers say whether theirs does.
+ *
  * The end of the file has what does not depend on the compiler as much: the functions behind the volatile
  * accesses of il2x_atomic.h, for the compilers and types that have no macro there, and il2x_atomic_spin.
  */
@@ -325,6 +328,203 @@ void* il2x_atomic_compare_exchange_pointer(void** location, void* value, void* c
 
 void il2x_atomic_memory_barrier(void)
 {
+}
+
+#endif
+
+/* ---- variables of 1 and 2 bytes ---- */
+
+/*
+ * IL2X_ATOMIC_SMALL_AS_PARTS, defined for a build, takes the last of the blocks below with any compiler. It
+ * is there to try that block with a compiler that has the operations.
+ */
+#if defined(IL2X_ATOMIC_SMALL_AS_PARTS)
+#define IL2X_ATOMIC_SMALL_PARTS 1
+#elif defined(IL2X_GNU_EXTENSIONS) && !defined(__pnacl__) && (defined(__clang__) || __GNUC__ > 4 || (__GNUC__ == 4 && __GNUC_MINOR__ >= 7))
+/*
+ * The builtins exist for every size, and call into libatomic where the processor has no instruction. The
+ * x86 processors have them. For the others the compiler says so with 2 ("always lock free"); Clang has
+ * the macros of GCC only when it does not imitate Visual C++, and its own always.
+ */
+#if defined(__i386__) || defined(__x86_64__)
+#define IL2X_ATOMIC_SMALL_ATOMIC 1
+#elif defined(__GCC_ATOMIC_CHAR_LOCK_FREE) && __GCC_ATOMIC_CHAR_LOCK_FREE == 2 && defined(__GCC_ATOMIC_SHORT_LOCK_FREE) && __GCC_ATOMIC_SHORT_LOCK_FREE == 2
+#define IL2X_ATOMIC_SMALL_ATOMIC 1
+#elif defined(__CLANG_ATOMIC_CHAR_LOCK_FREE) && __CLANG_ATOMIC_CHAR_LOCK_FREE == 2 && defined(__CLANG_ATOMIC_SHORT_LOCK_FREE) && __CLANG_ATOMIC_SHORT_LOCK_FREE == 2
+#define IL2X_ATOMIC_SMALL_ATOMIC 1
+#else
+#define IL2X_ATOMIC_SMALL_PARTS 1
+#endif
+#elif defined(IL2X_GNU_EXTENSIONS)
+/* PNaCl has the operations for every size in its portable code; its Clang does not define the macros */
+#if defined(__pnacl__) || (defined(__GCC_HAVE_SYNC_COMPARE_AND_SWAP_1) && defined(__GCC_HAVE_SYNC_COMPARE_AND_SWAP_2))
+#define IL2X_ATOMIC_SMALL_SYNC 1
+#else
+#define IL2X_ATOMIC_SMALL_PARTS 1
+#endif
+#elif defined(IL2X_COMPILER_MSVC)
+#define IL2X_ATOMIC_SMALL_INTERLOCKED 1
+#endif
+
+#if defined(IL2X_ATOMIC_SMALL_ATOMIC)
+
+il2x_u8 il2x_atomic_exchange_u8(il2x_u8* location, il2x_u8 value)
+{
+	return __atomic_exchange_n(location, value, __ATOMIC_SEQ_CST);
+}
+
+il2x_u16 il2x_atomic_exchange_u16(il2x_u16* location, il2x_u16 value)
+{
+	return __atomic_exchange_n(location, value, __ATOMIC_SEQ_CST);
+}
+
+IL2X_ATOMIC_COMPARE_EXCHANGE il2x_u8 il2x_atomic_compare_exchange_u8(il2x_u8* location, il2x_u8 value, il2x_u8 comparand)
+{
+	__atomic_compare_exchange_n(location, &comparand, value, 0, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST);
+	return comparand;
+}
+
+IL2X_ATOMIC_COMPARE_EXCHANGE il2x_u16 il2x_atomic_compare_exchange_u16(il2x_u16* location, il2x_u16 value, il2x_u16 comparand)
+{
+	__atomic_compare_exchange_n(location, &comparand, value, 0, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST);
+	return comparand;
+}
+
+#elif defined(IL2X_ATOMIC_SMALL_SYNC)
+
+il2x_u8 il2x_atomic_exchange_u8(il2x_u8* location, il2x_u8 value)
+{
+	il2x_u8 old;
+	do old = *location; while (__sync_val_compare_and_swap(location, old, value) != old);
+	return old;
+}
+
+il2x_u16 il2x_atomic_exchange_u16(il2x_u16* location, il2x_u16 value)
+{
+	il2x_u16 old;
+	do old = *location; while (__sync_val_compare_and_swap(location, old, value) != old);
+	return old;
+}
+
+il2x_u8 il2x_atomic_compare_exchange_u8(il2x_u8* location, il2x_u8 value, il2x_u8 comparand)
+{
+	return __sync_val_compare_and_swap(location, comparand, value);
+}
+
+il2x_u16 il2x_atomic_compare_exchange_u16(il2x_u16* location, il2x_u16 value, il2x_u16 comparand)
+{
+	return __sync_val_compare_and_swap(location, comparand, value);
+}
+
+#elif defined(IL2X_ATOMIC_SMALL_INTERLOCKED)
+
+il2x_u8 il2x_atomic_exchange_u8(il2x_u8* location, il2x_u8 value)
+{
+	return (il2x_u8)_InterlockedExchange8((char*)location, (char)value);
+}
+
+il2x_u16 il2x_atomic_exchange_u16(il2x_u16* location, il2x_u16 value)
+{
+	return (il2x_u16)_InterlockedExchange16((short*)location, (short)value);
+}
+
+il2x_u8 il2x_atomic_compare_exchange_u8(il2x_u8* location, il2x_u8 value, il2x_u8 comparand)
+{
+	return (il2x_u8)_InterlockedCompareExchange8((char*)location, (char)value, (char)comparand);
+}
+
+il2x_u16 il2x_atomic_compare_exchange_u16(il2x_u16* location, il2x_u16 value, il2x_u16 comparand)
+{
+	return (il2x_u16)_InterlockedCompareExchange16((short*)location, (short)value, (short)comparand);
+}
+
+#elif defined(IL2X_ATOMIC_SMALL_PARTS)
+
+/*
+ * No operation of these sizes: the variable is replaced as a part of the 4 bytes it lies in. Those are read,
+ * the part is replaced, and they are stored when they still hold what was read; otherwise again. The bytes
+ * beside the variable are stored as they were read and only when no thread changed them, so they never
+ * change. The 4 bytes begin at an address that is a multiple of 4, where every memory the variable can lie
+ * in has 4 bytes.
+ *
+ * The 4 bytes are more than the variable the caller named. A compiler that sees the caller together with
+ * this function (a program in one file, link time optimization) knows how large that variable is, and what
+ * it makes of an access beyond it is anything: Clang left a loop that never ended. The address therefore
+ * goes through a volatile variable, behind which the compiler does not know what it points to.
+ *
+ * compare is 0 for an exchange. Returns what the variable held before.
+ */
+static il2x_u32 il2x_atomic_replace_part(void* location, il2x_u32 value, il2x_u32 comparand, int size, int compare)
+{
+	static const il2x_u32 one = 1;
+	void* volatile unknown = location;
+	il2x_u8* address = (il2x_u8*)unknown;
+	int offset = (int)((il2x_native_uint)address & 3u);
+	il2x_i32* word = (il2x_i32*)(address - offset);
+	/* where the bits of the variable are in the number: the byte order of the processor decides */
+	int shift = (*(const il2x_u8*)&one != 0 ? offset : 4 - size - offset) * 8;
+	il2x_u32 mask = (size == 1 ? 0xFFu : 0xFFFFu) << shift;
+
+	for (;;)
+	{
+		il2x_u32 seen = (il2x_u32)*(il2x_i32 volatile*)word;
+		il2x_u32 held = (seen & mask) >> shift;
+		il2x_u32 replaced = (seen & ~mask) | (value << shift);
+		if (compare && held != comparand) return held;
+		if (il2x_atomic_compare_exchange_i32(word, (il2x_i32)replaced, (il2x_i32)seen) == (il2x_i32)seen) return held;
+	}
+}
+
+il2x_u8 il2x_atomic_exchange_u8(il2x_u8* location, il2x_u8 value)
+{
+	return (il2x_u8)il2x_atomic_replace_part(location, value, 0, 1, 0);
+}
+
+il2x_u16 il2x_atomic_exchange_u16(il2x_u16* location, il2x_u16 value)
+{
+	return (il2x_u16)il2x_atomic_replace_part(location, value, 0, 2, 0);
+}
+
+il2x_u8 il2x_atomic_compare_exchange_u8(il2x_u8* location, il2x_u8 value, il2x_u8 comparand)
+{
+	return (il2x_u8)il2x_atomic_replace_part(location, value, comparand, 1, 1);
+}
+
+il2x_u16 il2x_atomic_compare_exchange_u16(il2x_u16* location, il2x_u16 value, il2x_u16 comparand)
+{
+	return (il2x_u16)il2x_atomic_replace_part(location, value, comparand, 2, 1);
+}
+
+#else
+
+/* a compiler without atomic operations: the program has one thread */
+
+il2x_u8 il2x_atomic_exchange_u8(il2x_u8* location, il2x_u8 value)
+{
+	il2x_u8 old = *location;
+	*location = value;
+	return old;
+}
+
+il2x_u16 il2x_atomic_exchange_u16(il2x_u16* location, il2x_u16 value)
+{
+	il2x_u16 old = *location;
+	*location = value;
+	return old;
+}
+
+il2x_u8 il2x_atomic_compare_exchange_u8(il2x_u8* location, il2x_u8 value, il2x_u8 comparand)
+{
+	il2x_u8 old = *location;
+	if (old == comparand) *location = value;
+	return old;
+}
+
+il2x_u16 il2x_atomic_compare_exchange_u16(il2x_u16* location, il2x_u16 value, il2x_u16 comparand)
+{
+	il2x_u16 old = *location;
+	if (old == comparand) *location = value;
+	return old;
 }
 
 #endif
