@@ -47,7 +47,7 @@ internal static class TestCommand
 		  --target <name>          The target to test: c (the default) or llvm. One per run. The LLVM target
 		                           is built with the Clang of the Visual Studio LLVM toolset, which is found
 		                           on its own, in one layout. With it the options of a run are --tests,
-		                           --filter, --gc (portable, none), --platform, --configuration,
+		                           --filter, --gc (portable, none), --gc-stress, --platform, --configuration,
 		                           --no-build-tests, --timeout, --3rdparty, --no-simd, the pipeline options
 		                           and --verbose: every other one is an error, --compiler too.
 		  --compiler <name>        C compiler to test, one of: msvc, clang, gcc, wasm, asmjs, pnacl, nacl
@@ -160,7 +160,7 @@ internal static class TestCommand
 	/// </summary>
 	private static readonly HashSet<string> llvmOptions =
 	[
-		"--tests", "--filter", "--target", "--gc", "--platform", "--configuration", "--no-build-tests", "--timeout", "--3rdparty", "--no-simd",
+		"--tests", "--filter", "--target", "--gc", "--gc-stress", "--platform", "--configuration", "--no-build-tests", "--timeout", "--3rdparty", "--no-simd",
 		"--remove-bounds-checks", "--remove-null-checks", "--no-stack-nulling", "--no-inline", "--no-optimize", "-v", "--verbose"
 	];
 
@@ -472,6 +472,7 @@ internal static class TestCommand
 					description.Target = new LlvmTargetDescription
 					{
 						GarbageCollector = CommandLine.ToLlvmGarbageCollector(variant.GarbageCollector),
+						GcStress = options.GcStress,
 						Configuration = configuration == CBuildConfiguration.Debug ? LlvmBuildConfiguration.Debug : LlvmBuildConfiguration.Release,
 						Platform = platform ?? PlatformDescription.HostDefault,
 						Simd = simd

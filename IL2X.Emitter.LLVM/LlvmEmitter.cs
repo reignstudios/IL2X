@@ -90,6 +90,11 @@ public sealed class LlvmEmitter : IEmitter
 		request.Sources.AddRange(files.Keys.Where(file => file.EndsWith(".c", StringComparison.Ordinal)).Order(StringComparer.Ordinal).Select(file => Path.Combine(sourceDirectory, file)));
 		request.Defines.AddRange(Defines());
 
+		// The collector keeps its functions to itself. The one that stops a thread tells where its own frame
+		// lies, and what the thread left for the collector is read from there down (il2x_gc_park_capture):
+		// inlined into a method of the program, that frame is the frame of the method.
+		if (state.PortableGc) request.SeparateSources.Add(Path.Combine(sourceDirectory, LlvmRuntimeFiles.GCSource(target.GarbageCollector)));
+
 		var build = toolchain.Build(request);
 		if (build.Success)
 		{
@@ -216,6 +221,15 @@ public sealed class LlvmEmitter : IEmitter
 			&& entryPoint.Definition.CustomAttributes.Any(attribute => attribute.AttributeType.FullName == "System.STAThreadAttribute"))
 		{
 			StoreStatic(singleThreadedField, "1", state.ValueType(singleThreadedField.FieldType));
+		}
+
+		// a collector that collects on every allocation also checks what it took for the end of this stack
+		// (IL2X_GC_ENTRY_FRAME_CHECK of il2x_gc.h): a local of this function has to lie below it
+		if (state.PortableGc && target.GcStress)
+		{
+			Line("%entrylocal = alloca i8, align 1");
+			Line("store volatile i8 0, ptr %entrylocal, align 1");
+			Line("call void " + runtime.Function(module, "il2x_gc_stress_check_entry_frame") + "(ptr %entrylocal)");
 		}
 
 		// The message of an exception for the report of an unhandled one: read from the fields, no managed code runs.
@@ -448,6 +462,7 @@ public sealed class LlvmEmitter : IEmitter
 			// The collector finds the references of running methods by scanning their stacks: the IR keeps no
 			// list of them. Precise roots are a later step.
 			Add("IL2X_GC_CONSERVATIVE");
+			if (target.GcStress) Add("IL2X_GC_STRESS");
 		}
 		return defines;
 	}

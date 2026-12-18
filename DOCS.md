@@ -230,12 +230,13 @@ note: wasm has no SIMD support: ignoring --simd x86-64-v3
 | `--no-build` | flag | off | Only generate the code: the IR of the program and the C files of the runtime. Clang need not be installed. |
 | `--arch` | `x64` | this machine | CPU family of the output. Only `x64`; another one is an error. |
 | `--gc` | `portable` (`portablegc`), `none` | `portable` | Garbage collector. PortableGC scans stacks conservatively, as it does for the desktop C compilers. `boehm` is an error. |
+| `--gc-stress` | flag | off | PortableGC: collect on every managed allocation (`IL2X_GC_STRESS`), as on the C target. |
 | `--configuration` | `debug`, `release` | `release` | Build configuration: `release` is `-O2` with the program optimized as a whole when it is linked (ThinLTO, see below), `debug` is `-O0 -g`. |
 | `--strip-type-names` | flag | off | Leave type names out of the binary. |
 | `--define` | `NAME[=VALUE]` (repeatable) | — | C preprocessor definition for the C files of the runtime. |
 | `--no-simd` | flag | always on | Accepted. The target has no SIMD levels yet and always builds without intrinsics. |
 
-The [general options](#general-options), `--target-output` and `--platform` apply as on the C target. **Every other option is an error with `--target llvm`**, so that none is given and then has no effect: `--compiler`, the tool locations (`--clang` among them), `--simd`, `--simd-vector`, `--gc-stress`, `--gc-unsafe-per-thread`, `--single-file`, `--ide`, `--max-identifier-length`, `--embed-resources`, `--include-dir`, `--source`, `--lib` and `--native-library`.
+The [general options](#general-options), `--target-output` and `--platform` apply as on the C target. **Every other option is an error with `--target llvm`**, so that none is given and then has no effect: `--compiler`, the tool locations (`--clang` among them), `--simd`, `--simd-vector`, `--gc-unsafe-per-thread`, `--single-file`, `--ide`, `--max-identifier-length`, `--embed-resources`, `--include-dir`, `--source`, `--lib` and `--native-library`.
 
 ```text
 error: --compiler cannot be used with --target llvm: the LLVM target builds with the Clang of the Visual Studio LLVM toolset, which it finds on its own
@@ -249,7 +250,7 @@ error: --compiler cannot be used with --target llvm: the LLVM target builds with
 - `obj/` — the object files. In a release build they hold IR, and `obj/lto` is the cache of the linker: the code it generated, which it uses again for what has not changed when the program is published again.
 - `bin/<Program>.exe` — the executable.
 
-**Release builds are optimized as one program.** Clang compiles every module of IR and every C file of the runtime to IR (`-flto=thin`), and the linker of LLVM (`lld-link`, part of the same toolset) optimizes them together and generates the code. A native function the program calls through `il2x_bridge.c` then costs no call where its body is small: `Interlocked.Add` becomes one `lock xadd` in its caller, `Math.Sqrt` one `sqrtsd`. A method marked `[MethodImpl(MethodImplOptions.NoInlining)]` stays a function of its own. Debug builds are compiled file by file and linked as they are.
+**Release builds are optimized as one program.** Clang compiles every module of IR and every C file of the runtime to IR (`-flto=thin`), and the linker of LLVM (`lld-link`, part of the same toolset) optimizes them together and generates the code. A native function the program calls through `il2x_bridge.c` then costs no call where its body is small: `Interlocked.Add` becomes one `lock xadd` in its caller, `Math.Sqrt` one `sqrtsd`. A method marked `[MethodImpl(MethodImplOptions.NoInlining)]` stays a function of its own. PortableGC (`il2x_gc_portable.c`) is compiled to code of its own: the collector reads the stack of a thread from the frames of its own functions, so they are never made part of another function, and creating an object stays a call. Debug builds are compiled file by file and linked as they are.
 
 ### Direct P/Invoke
 
@@ -584,7 +585,7 @@ A run tests one target and one compiler, and only **one run at a time**: runs sh
 
 `test --target llvm` compiles every test for the [LLVM target](#llvm-target-options) and runs it. The target has one toolchain, the Clang of the LLVM toolset of Visual Studio, and one layout, so a run has one configuration for each collector: `--gc portable` (the default) and `none`. The results are listed as `[llvm, portable-types]`, and a test is written to `Tests/out/<Test>/<gc>-types/llvm`, next to the `c` directory of the C target. When that Clang is not installed, the run ends with an error before any test is built.
 
-The options of such a run are `--tests`, `--filter`, `--gc`, `--platform`, `--configuration`, `--no-build-tests`, `--timeout`, `--3rdparty`, `--no-simd`, the IL pipeline options and `--verbose`. **Every other option is an error**, as for publish: `--compiler`, `--layout`, `--gc-stress`, `--simd`, `--simd-vector`, `--ide`, `--host` and the tool locations.
+The options of such a run are `--tests`, `--filter`, `--gc`, `--gc-stress`, `--platform`, `--configuration`, `--no-build-tests`, `--timeout`, `--3rdparty`, `--no-simd`, the IL pipeline options and `--verbose`. **Every other option is an error**, as for publish: `--compiler`, `--layout`, `--simd`, `--simd-vector`, `--ide`, `--host` and the tool locations.
 
 A test passes on the same terms as on the C target: its exit code and its output are the expected ones, from the same `ExpectedOutput.txt`. While the target is under construction, a test that uses something the target cannot generate yet fails with the error of the compiler (`... not supported by the LLVM target yet`), and so does a test that asks for something the runner cannot give it on this target yet: a native library (`NativeLibrary` items) or a size limit for embedded resources (`IL2XEmbedResources`). `LiveSlots` is skipped: it checks that a local that is no longer used does not keep its object alive, and the target scans its stacks conservatively.
 

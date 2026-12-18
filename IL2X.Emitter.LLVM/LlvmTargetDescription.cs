@@ -36,6 +36,9 @@ public sealed class LlvmTargetDescription : TargetDescription
 
 	public LlvmGarbageCollector GarbageCollector { get; set; } = LlvmGarbageCollector.Portable;
 
+	/// <summary>PortableGC only: collect on every managed allocation (the runtime is compiled with <c>IL2X_GC_STRESS</c>).</summary>
+	public bool GcStress { get; set; }
+
 	public LlvmBuildConfiguration Configuration { get; set; } = LlvmBuildConfiguration.Release;
 
 	/// <summary>Write the IR and the runtime, build nothing.</summary>

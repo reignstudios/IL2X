@@ -231,6 +231,8 @@ internal sealed class LlvmRuntime
 		Function("il2x_new_array", "ptr", "ptr, i64", "il2x_array* (*{0})(const il2x_type*, il2x_native_int)");
 		Function("il2x_gc_add_roots", "void", "ptr, ptr", "void (*{0})(void*, void*)");
 		Function("il2x_gc_safepoint_slow", "void", "", "void (*{0})(void)");
+		// only in a runtime that collects on every allocation (--gc-stress)
+		Function("il2x_gc_stress_check_entry_frame", "void", "ptr", "void (*{0})(const volatile void*)");
 
 		// functions of a runtime with threads and the portable collector only; macros that do nothing otherwise
 		Function("il2x_gc_native_enter", "void", "", "void (*{0})(void)");

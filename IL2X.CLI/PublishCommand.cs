@@ -142,6 +142,7 @@ internal static class PublishCommand
 		  --no-build                   Only generate the code: the IR of the program and the C files of the runtime.
 		  --arch <x64>                 CPU family of the output (default: this machine). Only x64.
 		  --gc <portable|none>         Garbage collector (default: portable).
+		  --gc-stress                  PortableGC: collect on every managed allocation (compile-time).
 		  --configuration <cfg>        debug or release (default: release).
 		  --strip-type-names           Leave type names out of the binary.
 		  --define <NAME[=VALUE]>      Preprocessor definition for the C files of the runtime. Repeatable.
@@ -159,7 +160,7 @@ internal static class PublishCommand
 		"-o", "--output", "--corelib", "--reference-path", "--3rdparty", "--reflect", "--direct-pinvoke", "--direct-pinvoke-list",
 		"--remove-bounds-checks", "--remove-null-checks", "--no-stack-nulling", "--no-inline", "--no-optimize", "--strict", "-v", "--verbose",
 		"--target", "--target-output", "--platform",
-		"--no-build", "--arch", "--gc", "--configuration", "--strip-type-names", "--define", "--no-simd"
+		"--no-build", "--arch", "--gc", "--gc-stress", "--configuration", "--strip-type-names", "--define", "--no-simd"
 	];
 
 	/// <summary>
@@ -175,6 +176,7 @@ internal static class PublishCommand
 		{
 			Architecture = parsed.Architecture,
 			GarbageCollector = CommandLine.ToLlvmGarbageCollector(parsed.GarbageCollector),
+			GcStress = parsed.GcStress,
 			Configuration = parsed.Configuration == CBuildConfiguration.Debug ? LlvmBuildConfiguration.Debug : LlvmBuildConfiguration.Release,
 			GenerateOnly = noBuild,
 			StripTypeNames = parsed.StripTypeNames,

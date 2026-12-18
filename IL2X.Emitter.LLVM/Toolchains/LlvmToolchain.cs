@@ -23,6 +23,12 @@ internal sealed class LlvmBuildRequest
 	/// <summary>The C files: the runtime and the bridge, as paths.</summary>
 	public List<string> Sources { get; } = [];
 
+	/// <summary>
+	/// The files of <see cref="Sources"/> that are compiled to code of their own in every configuration: no
+	/// function of theirs becomes part of a function of another file when the program is optimized as one.
+	/// </summary>
+	public HashSet<string> SeparateSources { get; } = new(StringComparer.OrdinalIgnoreCase);
+
 	/// <summary>Preprocessor definitions of the C files.</summary>
 	public List<string> Defines { get; } = [];
 }
@@ -61,6 +67,7 @@ internal sealed class LlvmToolchain
 		// file is its IR, and the linker of LLVM generates the code. That is what makes a call of the bridge
 		// cost nothing: the function behind it, C that was compiled to IR as well, is inlined into its
 		// caller, and so is what the runtime keeps in its own files. A debug build stays as it is written.
+		// Files named by SeparateSources are compiled to code in both.
 		string wholeProgram = release ? " -flto=thin" : "";
 
 		// A module and a file of the runtime can have the same name; their object files cannot
@@ -83,9 +90,14 @@ internal sealed class LlvmToolchain
 				+ " -fno-strict-aliasing -ffp-contract=off -fno-ms-volatile");
 			options.Append(" -I\"").Append(request.SourceDirectory.TrimEnd('\\', '/').Replace('\\', '/')).Append('"');
 			foreach (string define in request.Defines) options.Append(" -D").Append(define);
-			options.Append(wholeProgram);
 
-			if (!Compile(tool, options.ToString(), request.Sources, sourceObjects, environment, output)) return new LlvmBuildResult(false, null, output.ToString());
+			var separate = request.Sources.Where(request.SeparateSources.Contains).ToList();
+			var joined = request.Sources.Where(source => !request.SeparateSources.Contains(source)).ToList();
+			if (!Compile(tool, options.ToString(), separate, sourceObjects, environment, output, "separate")
+				|| !Compile(tool, options + wholeProgram, joined, sourceObjects, environment, output))
+			{
+				return new LlvmBuildResult(false, null, output.ToString());
+			}
 			objects.AddRange(request.Sources.Select(source => Path.Combine(sourceObjects, Path.GetFileNameWithoutExtension(source) + ".o")));
 		}
 
@@ -118,7 +130,7 @@ internal sealed class LlvmToolchain
 	}
 
 	/// <summary>Compiles files into object files of a directory: one compiler process per batch of files, batches in parallel.</summary>
-	private static bool Compile(string tool, string options, List<string> files, string objectDirectory, IReadOnlyDictionary<string, string>? environment, StringBuilder output)
+	private static bool Compile(string tool, string options, List<string> files, string objectDirectory, IReadOnlyDictionary<string, string>? environment, StringBuilder output, string responseFileName = "sources")
 	{
 		if (files.Count == 0) return true;
 
@@ -130,7 +142,7 @@ internal sealed class LlvmToolchain
 
 		Parallel.For(0, batchCount, batch =>
 		{
-			string responseFile = ToolRunner.WriteResponseFile(Path.Combine(objectDirectory, "sources" + batch + ".rsp"), batches[batch]);
+			string responseFile = ToolRunner.WriteResponseFile(Path.Combine(objectDirectory, responseFileName + batch + ".rsp"), batches[batch]);
 			results[batch] = ToolRunner.Run(tool, options + " @\"" + responseFile + "\"", objectDirectory, environment);
 		});
 

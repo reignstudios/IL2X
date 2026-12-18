@@ -100,9 +100,10 @@ internal sealed partial class LlvmMethodEmitter
 	/// <summary>
 	/// A value as an object on the heap: the header every object has, and the value behind it.
 	///
-	/// The value is copied after the object was created, from where it lies. The collector can run while
-	/// the object is created; what the value refers to stays alive because the value itself is in memory
-	/// the collector looks through (a variable of a running function, a field, an element).
+	/// The value is written into the object after it was created. The collector can run while the object
+	/// is created; what the value refers to stays alive without a call that says so, because the value is
+	/// then in the registers or the stack of this function, or in a field or an element, and the collector
+	/// reads all of them (the conservative scan).
 	/// </summary>
 	private Value Box(IRBox box)
 	{

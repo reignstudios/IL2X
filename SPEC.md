@@ -110,6 +110,14 @@ It is the same function on every system and with every compiler, like `mono_thre
 - **Native code in a library that is loaded when the program runs** (a DLL or a shared library) cannot reach the function: the executable does not export it. Such code ends its threads without the call.
 - **What it costs.** The function is part of a program that native code can call or that is linked with native code of its own; other programs do not have it.
 
+### `Interlocked`
+
+`System.Threading.Interlocked` works as in .NET, with these differences:
+
+- **A variable of 2 bytes has to lie at an even address** for `Exchange` and `CompareExchange` (`short`, `ushort`, and through the generic forms `char` and an enum of that size). Every variable does, unless code reaches one through a pointer into memory it laid out itself, such as a structure packed by hand (`[StructLayout(Pack = 1)]`). A variable at an odd address is refused with `NotSupportedException`, a rule .NET does not have: not every processor can exchange such a variable in one step, and the rule is the same on every target.
+- **The generic `Exchange<T>` and `CompareExchange<T>`** take reference types and value types of 1, 2, 4 or 8 bytes without references, and throw `NotSupportedException` for a value type that holds references or has another size. They do not check what else .NET rejects: other value types of these sizes (structures, `Nullable<T>`) are exchanged as their bits.
+- **`MemoryBarrierProcessWide`** is the barrier of the calling thread only: the runtime has no way of interrupting the other threads. Code that pairs it with plain reads on other threads, instead of volatile ones, is not safe here.
+
 ### Thread emulation on asm.js
 
 asm.js has no pthreads, so IL2X runs managed threads as **logical threads** on the one OS thread.
