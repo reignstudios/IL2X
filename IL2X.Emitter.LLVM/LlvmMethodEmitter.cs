@@ -1050,8 +1050,13 @@ internal sealed partial class LlvmMethodEmitter
 		var list = new StringBuilder();
 		int first = 0;
 		string function;
+		var immediates = Immediates(target, arguments);
 
-		if (target.IsStatic)
+		if (immediates != null)
+		{
+			function = state.Bridge.Function(module, target, immediates);
+		}
+		else if (target.IsStatic)
 		{
 			function = FunctionOf(target);
 		}
@@ -1070,9 +1075,38 @@ internal sealed partial class LlvmMethodEmitter
 			}
 			list.Append("ptr ").Append(receiver);
 		}
-		for (int i = first; i != arguments.Length; ++i) Argument(list, arguments[i], target.ParameterTypes[i - first]);
+		for (int i = first; i != arguments.Length; ++i)
+		{
+			if (immediates?[i] == null) Argument(list, arguments[i], target.ParameterTypes[i - first]);
+		}
 
 		return CallWith(function, list, target.ReturnType);
+	}
+
+	/// <summary>
+	/// The constants a call gives a native function for its immediate operands ([ConstantExpected]), with null
+	/// for every other parameter; null when the method has no such operand. The bridge has a function for the
+	/// method with these constants, which takes the other arguments only (see <see cref="LlvmBridge"/>).
+	/// </summary>
+	private static long?[]? Immediates(ResolvedMethod target, IReadOnlyList<IRExpression> arguments)
+	{
+		if (!target.IsStatic || target.GetNativeExtern(NativeTarget.C) == null) return null;
+
+		long?[]? immediates = null;
+		for (int i = 0; i != target.ParameterTypes.Count; ++i)
+		{
+			if (target.ParameterTypes[i].IsNativeVector || !LlvmBridge.IsConstantExpected(target, i)) continue;
+
+			// Deviation from .NET: there is no fallback for an immediate operand that is not a constant;
+			// the C intrinsic behind the method only compiles with a literal.
+			if (arguments[i] is not IRConstInt immediate)
+			{
+				throw new CompilationException($"Argument '{target.Definition.Parameters[i].Name}' of '{target.FullName}' must be a constant: "
+					+ "it is an immediate operand of the instruction");
+			}
+			(immediates ??= new long?[target.ParameterTypes.Count])[i] = immediate.Value;
+		}
+		return immediates;
 	}
 
 	/// <summary>

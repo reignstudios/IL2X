@@ -20,50 +20,82 @@ namespace IL2X.Emitter.LLVM;
 /// the bridge is compiled to IR as well, and LLVM inlines a bridge function and what it calls of the runtime
 /// into its caller.
 ///
-/// No bridge function takes or returns a struct yet. The only [NativeExtern] methods of the core library
-/// that do are the ones of the SIMD vector types, which come with the SIMD levels of the target.
+/// Two kinds of [NativeExtern] methods are more than a call with the arguments of the caller, both of them
+/// the intrinsics of a SIMD level (il2x_simd.h):
+///  - A vector struct (Vector128&lt;T&gt;, ...) is passed to an intrinsic as the vector type of the C compiler
+///    and comes back as one. The IR knows a struct as its bytes, so the bridge has a struct of its own for each
+///    vector type, of the same size and alignment, and converts it with the functions il2x_simd.h defines for
+///    it (IL2X_SIMD_VECTOR_*), as the C emitter does where it calls the intrinsic.
+///  - An immediate operand ([ConstantExpected]) has to be a literal where the intrinsic is called. A parameter
+///    is none, so there is one bridge function for each combination of constants the program calls the method
+///    with, which has the literals in its body and no parameters for them.
+/// Another struct by value is not supported yet: nothing in the core library passes one.
 /// </summary>
 internal sealed class LlvmBridge
 {
 	public const string FileName = "il2x_bridge.c";
 
+	/// <summary>One bridge function: of a method, and of the constants it is called with when it has immediate operands (a value for each such parameter, null for the others).</summary>
+	private sealed record Entry(ResolvedMethod Method, IReadOnlyList<long?>? Immediates, string Name);
 
 	private readonly LlvmEmitState state;
-	private readonly Dictionary<ResolvedMethod, string> functions = [];
-	private readonly List<ResolvedMethod> methods = [];
+	private readonly Dictionary<(ResolvedMethod Method, string Immediates), Entry> functions = [];
+	private readonly List<Entry> entries = [];
+	private readonly List<ResolvedType> vectorTypes = [];
 
 	public LlvmBridge(LlvmEmitState state)
 	{
 		this.state = state;
 	}
 
-	public bool IsUsed => methods.Count != 0;
-
+	public bool IsUsed => entries.Count != 0;
 
 	/// <summary>The headers the [NativeExtern] methods the program calls name, in the order of their first use.</summary>
-	public IEnumerable<string> Headers => methods.Select(method => method.GetNativeExtern(NativeTarget.C)!.Header).Where(header => header != null).Select(header => header!).Distinct();
+	public IEnumerable<string> Headers => entries.Select(entry => entry.Method.GetNativeExtern(NativeTarget.C)!.Header).Where(header => header != null).Select(header => header!).Distinct();
 
-	/// <summary>The bridge function of a [NativeExtern] method as the operand of a call, declared in the module.</summary>
-	public string Function(LlvmModule module, ResolvedMethod method)
+	/// <summary>
+	/// The bridge function of a [NativeExtern] method as the operand of a call, declared in the module.
+	/// <paramref name="immediates"/> has the constant of the call for each immediate operand of the method and
+	/// null for every other parameter: the function then takes the other parameters only.
+	/// </summary>
+	public string Function(LlvmModule module, ResolvedMethod method, IReadOnlyList<long?>? immediates = null)
 	{
-		if (!functions.TryGetValue(method, out string? name))
+		string key = immediates == null ? "" : string.Join(",", immediates.Select(value => value?.ToString(CultureInfo.InvariantCulture) ?? ""));
+		if (!functions.TryGetValue((method, key), out var entry))
 		{
-			var native = method.GetNativeExtern(NativeTarget.C) ?? throw new CompilationException($"Internal error: '{method.FullName}' is not mapped to a native function");
+			if (method.GetNativeExtern(NativeTarget.C) == null) throw new CompilationException($"Internal error: '{method.FullName}' is not mapped to a native function");
 			if (!method.IsStatic) throw new CompilationException($"[NativeExtern] methods must be static: {method.FullName}");
+
 			// the types have to be ones the bridge can write before the function is promised to a caller
-			foreach (var parameterType in method.ParameterTypes) CType(parameterType, method);
-			if (method.ReturnType.Kind != ResolvedTypeKind.Void) CType(method.ReturnType, method);
+			string name = state.Names.BridgeFunction(method);
 			for (int i = 0; i != method.ParameterTypes.Count; ++i)
 			{
-				if (IsConstantExpected(method, i)) throw LlvmEmitState.NotSupported($"Native functions with an immediate operand ({method.FullName}) are");
+				if (immediates?[i] is { } immediate)
+				{
+					name += "_" + (immediate < 0 ? "m" : "") + Math.Abs((decimal)immediate).ToString(CultureInfo.InvariantCulture);
+					continue;
+				}
+				if (IsConstantExpected(method, i))
+				{
+					// Deviation from .NET, as on the C target: the intrinsic only compiles with a literal, and a function that is called through its address has none
+					throw new CompilationException($"'{method.FullName}' can only be called directly: argument '{method.Definition.Parameters[i].Name}' is an immediate operand of the instruction and must be a constant");
+				}
+				CType(method.ParameterTypes[i], method);
 			}
+			if (method.ReturnType.Kind != ResolvedTypeKind.Void) CType(method.ReturnType, method);
 
-			name = state.Names.BridgeFunction(method);
-			functions.Add(method, name);
-			methods.Add(method);
+			entry = new Entry(method, immediates, name);
+			functions.Add((method, key), entry);
+			entries.Add(entry);
 		}
-		module.Declare(name, "declare " + state.Signature(method, name, named: false));
-		return "@" + name;
+		module.Declare(entry.Name, "declare " + state.FunctionType(method.ReturnType, PassedParameters(entry).Select(index => method.ParameterTypes[index]), "@" + entry.Name, named: false));
+		return "@" + entry.Name;
+	}
+
+	/// <summary>The parameters of the method a bridge function has parameters for: all but the immediate operands.</summary>
+	private static IEnumerable<int> PassedParameters(Entry entry)
+	{
+		return Enumerable.Range(0, entry.Method.ParameterTypes.Count).Where(index => entry.Immediates?[index] == null);
 	}
 
 	/// <summary>The C file with the bridge functions of the program.</summary>
@@ -82,34 +114,60 @@ internal sealed class LlvmBridge
 		output.Append(" * write (the name can be a macro, and the declared types are those of the header).\n");
 		output.Append(" */\n");
 
-		foreach (var method in methods)
+		// The vector structs: the bytes the IR passes, as a struct of the size and alignment LlvmLayout gives the
+		// type, with the two functions that convert it to the vector type of the compiler and back.
+		foreach (var type in vectorTypes)
 		{
+			string name = state.Names.Type(type);
+			int alignment = state.Layout.AlignOf(type);
+			string part = alignment switch
+			{
+				8 => "il2x_u64",
+				4 => "il2x_u32",
+				2 => "il2x_u16",
+				_ => "il2x_u8"
+			};
+			int parts = state.Layout.SizeOf(type) / Math.Min(alignment, 8);
+			output.Append("\n/* ").Append(type.FullName.Replace("*/", "* /")).Append(" */\n");
+			output.Append("typedef struct ").Append(name).Append(" { ").Append(part).Append(" parts[").Append(parts.ToString(CultureInfo.InvariantCulture)).Append("]; } ").Append(name).Append(";\n");
+			output.Append("IL2X_SIMD_VECTOR_").Append(LlvmSimd.NativeVectorKind(type, state.Simd)).Append('(').Append(name).Append(")\n");
+		}
+
+		foreach (var entry in entries)
+		{
+			var method = entry.Method;
 			var native = method.GetNativeExtern(NativeTarget.C)!;
-			string name = functions[method];
 			string returnType = method.ReturnType.Kind == ResolvedTypeKind.Void ? "void" : CType(method.ReturnType, method);
 
 			var parameters = new StringBuilder();
 			var arguments = new StringBuilder();
 			for (int i = 0; i != method.ParameterTypes.Count; ++i)
 			{
-				string argument = "a" + i.ToString(CultureInfo.InvariantCulture);
-				if (i != 0)
+				if (i != 0) arguments.Append(", ");
+				if (entry.Immediates?[i] is { } immediate)
 				{
-					parameters.Append(", ");
-					arguments.Append(", ");
+					arguments.Append(immediate.ToString(CultureInfo.InvariantCulture));
+					continue;
 				}
-				parameters.Append(CType(method.ParameterTypes[i], method)).Append(' ').Append(argument);
-				arguments.Append(argument);
-			}
-			if (method.ParameterTypes.Count == 0) parameters.Append("void");
 
-			string prototype = returnType + " " + name + "(" + parameters + ")";
+				var parameterType = method.ParameterTypes[i];
+				string argument = "a" + i.ToString(CultureInfo.InvariantCulture);
+				if (parameters.Length != 0) parameters.Append(", ");
+				parameters.Append(CType(parameterType, method)).Append(' ').Append(argument);
+				if (parameterType.IsNativeVector) arguments.Append(state.Names.Type(parameterType)).Append("__to_simd(").Append(argument).Append(')');
+				else arguments.Append(argument);
+			}
+			if (parameters.Length == 0) parameters.Append("void");
+
+			string prototype = returnType + " " + entry.Name + "(" + parameters + ")";
 			output.Append("\n/* ").Append(method.FullName.Replace("*/", "* /")).Append(" */\n");
 			output.Append(prototype).Append(";\n");
 			output.Append(prototype).Append("\n{\n");
+			string call = native.Name + "(" + arguments + ")";
+			if (returnType == "void") output.Append('\t').Append(call).Append(";\n");
+			else if (method.ReturnType.IsNativeVector) output.Append("\treturn ").Append(returnType).Append("__from_simd(").Append(call).Append(");\n");
 			// native functions may declare another return type than the managed signature (const char*, size_t, ...)
-			if (returnType == "void") output.Append('\t').Append(native.Name).Append('(').Append(arguments).Append(");\n");
-			else output.Append("\treturn (").Append(returnType).Append(')').Append(native.Name).Append('(').Append(arguments).Append(");\n");
+			else output.Append("\treturn (").Append(returnType).Append(')').Append(call).Append(";\n");
 			output.Append("}\n");
 		}
 		return output.ToString();
@@ -119,8 +177,19 @@ internal sealed class LlvmBridge
 	/// The C type a bridge function takes or returns for a managed type. References and addresses are void*:
 	/// the declared parameter types of native functions are unknown, and void* converts to any object pointer.
 	/// </summary>
-	private static string CType(ResolvedType type, ResolvedMethod method)
+	private string CType(ResolvedType type, ResolvedMethod method)
 	{
+		// a vector struct is passed as the struct the bridge has for it
+		if (type.IsNativeVector)
+		{
+			if (LlvmSimd.NativeVectorKind(type, state.Simd) == null)
+			{
+				throw new CompilationException($"'{type.FullName}' has no native vector type in the SIMD level '{state.Simd.BuildLevel}', so '{method.FullName}' cannot be called");
+			}
+			if (!vectorTypes.Contains(type)) vectorTypes.Add(type);
+			return state.Names.Type(type);
+		}
+
 		switch (type.Kind)
 		{
 			case ResolvedTypeKind.Boolean: return "il2x_bool";
@@ -158,7 +227,7 @@ internal sealed class LlvmBridge
 	}
 
 	/// <summary>The parameter is an immediate operand of an instruction ([ConstantExpected]): the C behind it only compiles with a literal.</summary>
-	private static bool IsConstantExpected(ResolvedMethod method, int parameterIndex)
+	public static bool IsConstantExpected(ResolvedMethod method, int parameterIndex)
 	{
 		var parameter = method.Definition.Parameters[parameterIndex];
 		return parameter.HasCustomAttributes

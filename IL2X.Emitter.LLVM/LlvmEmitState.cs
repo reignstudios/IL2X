@@ -18,7 +18,7 @@ internal sealed class LlvmEmitState
 		Strings = new LlvmStringTable(this);
 		Bridge = new LlvmBridge(this);
 		Threads = ThreadStarts.CanStartThreads(program.Methods);
-		Runtime = new LlvmRuntime(Threads);
+		Runtime = new LlvmRuntime(Threads, program.Simd);
 	}
 
 	public CompiledProgram Program { get; }
@@ -32,6 +32,9 @@ internal sealed class LlvmEmitState
 	public LlvmBridge Bridge { get; }
 
 	public bool PortableGc => Target.GarbageCollector == LlvmGarbageCollector.Portable;
+
+	/// <summary>The SIMD level the program was compiled for.</summary>
+	public SimdDescription Simd => Program.Simd;
 
 	/// <summary>The P/Invoke methods of the program the linker binds (direct P/Invoke): what has to be linked for it to build.</summary>
 	public List<DirectImport> DirectImports { get; } = [];

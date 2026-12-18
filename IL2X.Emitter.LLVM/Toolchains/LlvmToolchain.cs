@@ -32,6 +32,9 @@ internal sealed class LlvmBuildRequest
 	/// <summary>Preprocessor definitions of the C files.</summary>
 	public List<string> Defines { get; } = [];
 
+	/// <summary>The options that switch on the instruction sets of the SIMD level for the C files, each with a space before it (<see cref="LlvmSimd.ClangOptions"/>). The modules of IR name the level themselves.</summary>
+	public string SimdOptions { get; init; } = "";
+
 	/// <summary>Where the C files find headers, besides <see cref="SourceDirectory"/>.</summary>
 	public List<string> IncludeDirectories { get; } = [];
 
@@ -93,7 +96,7 @@ internal sealed class LlvmToolchain
 			// the atomic one cl gives it (see GnuToolchain of the C target).
 			string standard = request.CStandard == CLanguageStandard.C99 ? "c99" : "c89";
 			var options = new StringBuilder("-c -std=" + standard + " -pedantic -Wall " + (release ? "-O2 -DNDEBUG" : "-O0 -g")
-				+ " -fno-strict-aliasing -ffp-contract=off -fno-ms-volatile");
+				+ " -fno-strict-aliasing -ffp-contract=off -fno-ms-volatile" + request.SimdOptions);
 			foreach (string directory in request.IncludeDirectories.Prepend(request.SourceDirectory))
 			{
 				options.Append(" -I\"").Append(directory.TrimEnd('\\', '/').Replace('\\', '/')).Append('"');

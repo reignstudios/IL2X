@@ -52,9 +52,10 @@ public sealed partial class LlvmEmitter : IEmitter
 		foreach (string stale in Directory.EnumerateFiles(sourceDirectory).Where(file => Path.GetExtension(file) is ".ll" or ".c" or ".h")) File.Delete(stale);
 
 		var files = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+		string features = LlvmSimd.Features(context.Simd);
 		foreach (var module in modules)
 		{
-			if (!files.TryAdd(module.Name + ".ll", module.Write())) throw new CompilationException($"Internal error: two modules are named '{module.Name}'");
+			if (!files.TryAdd(module.Name + ".ll", module.Write(features))) throw new CompilationException($"Internal error: two modules are named '{module.Name}'");
 		}
 		if (state.Bridge.IsUsed) files.Add(LlvmBridge.FileName, state.Bridge.Generate());
 		files.Add(LlvmRuntime.LayoutCheckFile, state.Runtime.GenerateLayoutCheck());
@@ -88,7 +89,8 @@ public sealed partial class LlvmEmitter : IEmitter
 			ObjectDirectory = Path.Combine(context.OutputDirectory, "obj"),
 			OutputDirectory = Path.Combine(context.OutputDirectory, "bin"),
 			Configuration = target.Configuration,
-			CStandard = target.Platform.CStandard
+			CStandard = target.Platform.CStandard,
+			SimdOptions = LlvmSimd.ClangOptions(context.Simd)
 		};
 		request.Modules.AddRange(files.Keys.Where(file => file.EndsWith(".ll", StringComparison.Ordinal)).Order(StringComparer.Ordinal).Select(file => Path.Combine(sourceDirectory, file)));
 		request.Sources.AddRange(files.Keys.Where(file => file.EndsWith(".c", StringComparison.Ordinal)).Order(StringComparer.Ordinal).Select(file => Path.Combine(sourceDirectory, file)));

@@ -35,12 +35,15 @@ internal sealed class LlvmRuntime
 	private readonly List<string> tableHeaders = [];
 	private readonly List<(string Name, string Condition)> tableChecks = [];
 	private readonly bool threads;
+	private readonly SimdDescription simd;
 	private bool exceptionFrames;
 
 	/// <param name="threads">The program is built with the runtime for threads (IL2X_THREADS).</param>
-	public LlvmRuntime(bool threads)
+	/// <param name="simd">The SIMD level the program was compiled for.</param>
+	public LlvmRuntime(bool threads, SimdDescription simd)
 	{
 		this.threads = threads;
+		this.simd = simd;
 	}
 
 	/// <summary>
@@ -137,6 +140,12 @@ internal sealed class LlvmRuntime
 		output.Append(" * IR do not fit, it does not compile.\n");
 		output.Append(" */\n");
 		output.Append("#define IL2X_LAYOUT_CHECK(name, condition) typedef char il2x_layout_check_##name[(condition) ? 1 : -1]\n\n");
+
+		// the functions of the IR name the CPU features of the SIMD level: the C files are compiled for the same ones
+		foreach (var (condition, message) in LlvmSimd.LayoutChecks(simd))
+		{
+			output.Append("#if ").Append(condition).Append("\n#error \"IL2X: ").Append(message).Append("\"\n#endif\n");
+		}
 
 		void Check(string name, string condition) => output.Append("IL2X_LAYOUT_CHECK(").Append(name).Append(", ").Append(condition).Append(");\n");
 

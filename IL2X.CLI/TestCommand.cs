@@ -49,8 +49,9 @@ internal static class TestCommand
 		                           is built with the Clang of the Visual Studio LLVM toolset, which is found
 		                           on its own, in one layout. With it the options of a run are --tests,
 		                           --filter, --gc (portable, none), --gc-stress, --platform, --configuration,
-		                           --no-build-tests, --timeout, --3rdparty, --no-simd, the pipeline options
-		                           and --verbose: every other one is an error, --compiler too.
+		                           --no-build-tests, --timeout, --3rdparty, --simd, --simd-vector, --no-simd,
+		                           the pipeline options and --verbose: every other one is an error,
+		                           --compiler too.
 		  --compiler <name>        C compiler to test, one of: msvc, clang, gcc, wasm, asmjs, pnacl, nacl
 		                           (default: first desktop one installed). Hosted compilers are only used when named.
 		                           Only one per run: a list is an error. gcc is not supported on Windows and is
@@ -161,7 +162,8 @@ internal static class TestCommand
 	/// </summary>
 	private static readonly HashSet<string> llvmOptions =
 	[
-		"--tests", "--filter", "--target", "--gc", "--gc-stress", "--platform", "--configuration", "--no-build-tests", "--timeout", "--3rdparty", "--no-simd",
+		"--tests", "--filter", "--target", "--gc", "--gc-stress", "--platform", "--configuration", "--no-build-tests", "--timeout", "--3rdparty",
+		"--simd", "--simd-vector", "--no-simd",
 		"--remove-bounds-checks", "--remove-null-checks", "--no-stack-nulling", "--no-inline", "--no-optimize", "-v", "--verbose"
 	];
 
@@ -280,7 +282,7 @@ internal static class TestCommand
 			throw new UsageException("--host chrome runs NaCl and PNaCl programs only; use it with --compiler nacl or --compiler pnacl");
 
 		// every test is built once, for this level (a hosted compiler is only used when it is named)
-		var simd = llvm ? CommandLine.ParseSimd([], [], SimdDescription.HostArchitecture) : simdOptions.Resolve(SimdDescription.HostArchitecture, named);
+		var simd = simdOptions.Resolve(SimdDescription.HostArchitecture, named);
 
 		// ---- what to run ----
 		testsDirectory = testsDirectory != null ? Path.GetFullPath(testsDirectory) : FindTestsDirectory();

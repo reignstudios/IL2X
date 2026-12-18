@@ -154,8 +154,11 @@ internal static class PublishCommand
 		                               option of Clang when it begins with '-' (-luser32). Repeatable.
 		  --native-library <file>      Static library that becomes part of the executable, as on the C target:
 		                               one the linker of LLVM reads. Repeatable.
-		  --no-simd                    Build without intrinsics, which this target always does: it has no SIMD
-		                               levels yet.
+		  --simd <level>               The SIMD level of the build, as on the C target: none (the default) or
+		                               x86-64-v1 to x86-64-v4. The CPU has to have the level.
+		  --simd-vector <type>=<set>[,<type>=<set>...]
+		                               Puts single vector types on other instructions, as on the C target.
+		  --no-simd                    Build without intrinsics, whatever else the command line says.
 		                               Every other option of the C target is an error with this target.
 		""";
 
@@ -169,7 +172,7 @@ internal static class PublishCommand
 		"--remove-bounds-checks", "--remove-null-checks", "--no-stack-nulling", "--no-inline", "--no-optimize", "--strict", "-v", "--verbose",
 		"--target", "--target-output", "--platform",
 		"--no-build", "--arch", "--gc", "--gc-stress", "--configuration", "--strip-type-names", "--embed-resources", "--define", "--include-dir", "--source", "--lib",
-		"--native-library", "--no-simd"
+		"--native-library", "--simd", "--simd-vector", "--no-simd"
 	];
 
 	/// <summary>
@@ -177,7 +180,7 @@ internal static class PublishCommand
 	/// which has every option the LLVM target has: <paramref name="parsed"/> holds their values and
 	/// <paramref name="given"/> names the options that were on the command line.
 	/// </summary>
-	private static LlvmTargetDescription CreateLlvmTarget(CTargetDescription parsed, IReadOnlyList<string> given, bool noBuild)
+	private static LlvmTargetDescription CreateLlvmTarget(CTargetDescription parsed, IReadOnlyList<string> given, SimdOptions simd, bool noBuild)
 	{
 		CommandLine.RequireLlvmOptions(given, llvmOptions);
 
@@ -192,7 +195,8 @@ internal static class PublishCommand
 			MaxEmbeddedResourceSize = parsed.MaxEmbeddedResourceSize,
 			OutputDirectory = parsed.OutputDirectory,
 			Platform = parsed.Platform,
-			Simd = CommandLine.ParseSimd([], [], parsed.Architecture)
+			// read last, as for the C target: --no-simd counts wherever it stands, and the levels depend on the architecture
+			Simd = simd.Resolve(parsed.Architecture, null)
 		};
 		target.Defines.AddRange(parsed.Defines);
 		target.IncludeDirectories.AddRange(parsed.IncludeDirectories);
@@ -315,7 +319,7 @@ internal static class PublishCommand
 		TargetDescription emitTarget = target;
 		if (llvm)
 		{
-			emitTarget = CreateLlvmTarget(target, given, noBuild);
+			emitTarget = CreateLlvmTarget(target, given, simd, noBuild);
 		}
 		else
 		{
