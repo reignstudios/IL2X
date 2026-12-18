@@ -93,6 +93,15 @@ internal sealed class LlvmNames
 		return name;
 	}
 
+	/// <summary>
+	/// The function tables and delegates call an instance method of a value type through: it takes the boxed
+	/// value as an object and calls the method with the address of the value in the box.
+	/// </summary>
+	public string UnboxThunk(ResolvedMethod method) => Method(method) + "__unbox";
+
+	/// <summary>The function that calls the implementation of a generic virtual method for the type of the receiver.</summary>
+	public string GenericVirtualDispatcher(ResolvedMethod method) => Method(method) + "__dispatch";
+
 	/// <summary>The C function of the bridge that calls the native function a [NativeExtern] method stands for.</summary>
 	public string BridgeFunction(ResolvedMethod method) => Method(method) + "__bridge";
 

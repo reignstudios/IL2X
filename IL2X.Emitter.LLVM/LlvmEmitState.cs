@@ -37,6 +37,31 @@ internal sealed class LlvmEmitState
 	/// </summary>
 	public bool Threads { get; }
 
+	// ---- what the program asks types at run time, and so what their descriptions carry ----
+
+	private bool? usesReflection, listsFields, tellsSealed, createsUninitialized, listsInterfaces, comparesTypes;
+
+	/// <summary>The program uses System.Type or the members of enums, so runtime type descriptions carry the details reflection needs.</summary>
+	public bool UsesReflection => usesReflection ??= Program.Methods.Any(method => method.GetNativeExtern(NativeTarget.C)?.Header == LlvmRuntimeFiles.ReflectionHeader);
+
+	/// <summary>The program lists the fields of types (System.Type.GetFields), so the types carry field tables.</summary>
+	public bool ListsFields => listsFields ??= Types.FieldTableLookup is { } lookup && Program.Methods.Contains(lookup);
+
+	/// <summary>The program asks types whether they are sealed (System.Type.IsSealed), so the types say it.</summary>
+	public bool TellsSealed => tellsSealed ??= Types.SealedLookup is { } lookup && Program.Methods.Contains(lookup);
+
+	/// <summary>The program makes objects of types it only knows at run time without a constructor (RuntimeHelpers.GetUninitializedObject), so the types say whether the program has objects of them.</summary>
+	public bool CreatesUninitialized => createsUninitialized ??= Types.UninitializedLookup is { } lookup && Program.Methods.Contains(lookup);
+
+	/// <summary>The program lists the interfaces of types (System.Type.GetInterfaces), so every described type names all of its interfaces.</summary>
+	public bool ListsInterfaces => listsInterfaces ??= Types.InterfaceTableLookup is { } lookup && Program.Methods.Contains(lookup);
+
+	/// <summary>
+	/// The program asks whether a type can be assigned to another (System.Type.IsAssignableFrom), so a type
+	/// without instances names the interfaces it implements among those the program describes.
+	/// </summary>
+	public bool ComparesTypes => comparesTypes ??= Types.TypeAssignableLookup is { } lookup && Program.Methods.Contains(lookup);
+
 	/// <summary>What the emitter cannot generate yet: an error that names the feature, so that no program is built without it.</summary>
 	public static CompilationException NotSupported(string what) => new(what + " not supported by the LLVM target yet");
 
@@ -207,6 +232,32 @@ internal sealed class LlvmEmitState
 	public string Signature(ResolvedMethod method, string name, bool named)
 	{
 		return FunctionType(method.ReturnType, ParameterTypes(method), "@" + name, named);
+	}
+
+	/// <summary>
+	/// 'RESULT @name(PARAMETERS)' of a function that is called in the place of an instance method with the
+	/// receiver as an object: what a table or a delegate calls for a method of a value type, and what a call
+	/// of a generic virtual method goes through.
+	/// </summary>
+	public string ObjectReceiverSignature(ResolvedMethod method, string name, bool named)
+	{
+		return FunctionType(method.ReturnType, method.ParameterTypes.Prepend(Types.Object), "@" + name, named);
+	}
+
+	/// <summary>The function a table or a delegate calls for an instance method of a value type, as the operand of a call.</summary>
+	public string UnboxThunk(LlvmModule module, ResolvedMethod method)
+	{
+		string name = Names.UnboxThunk(method);
+		module.Declare(name, "declare " + ObjectReceiverSignature(method, name, named: false));
+		return "@" + name;
+	}
+
+	/// <summary>The function a generic virtual method is called through, as the operand of a call.</summary>
+	public string GenericVirtualDispatcher(LlvmModule module, ResolvedMethod method)
+	{
+		string name = Names.GenericVirtualDispatcher(method);
+		module.Declare(name, "declare " + ObjectReceiverSignature(method, name, named: false));
+		return "@" + name;
 	}
 
 	/// <summary>The types of what a method is called with: the receiver, when it has one, and its parameters.</summary>

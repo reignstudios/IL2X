@@ -16,6 +16,9 @@ internal static class LlvmRuntimeFiles
 	public const string RuntimeHeader = "il2x_runtime.h";
 	public const string RuntimeSource = "il2x_runtime.c";
 
+	/// <summary>Header of what System.Type and System.Enum ask the runtime about a type. A program that names it carries the details in its type descriptions.</summary>
+	public const string ReflectionHeader = "il2x_reflection.h";
+
 	/// <summary>Header of the PortableGC; il2x_runtime.h includes it when that collector is selected.</summary>
 	public const string PortableGCHeader = "il2x_gc_portable.h";
 

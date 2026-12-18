@@ -13,7 +13,7 @@ namespace IL2X.Emitter.LLVM;
 /// names. What a module uses of another one it declares itself (<see cref="LlvmModule.Declare"/>), so there
 /// are no headers and no order between the modules.
 /// </summary>
-internal sealed class LlvmTypeEmitter
+internal sealed partial class LlvmTypeEmitter
 {
 	private readonly LlvmEmitState state;
 	private readonly LlvmNames names;
@@ -82,17 +82,26 @@ internal sealed class LlvmTypeEmitter
 		}
 
 		// ---- runtime description ----
+		// the methods of a value type its tables name are called with the boxed value: through a function for each
+		var thunks = new List<ResolvedMethod>();
 		if (type.RequiresRuntimeType)
 		{
 			try
 			{
-				EmitRuntimeType(module, type);
+				EmitRuntimeType(module, type, thunks);
 			}
 			catch (CompilationException exception)
 			{
 				state.Diagnostics.Error(exception.Message, type.FullName);
 			}
 		}
+
+		// and so are the ones a delegate is made of
+		foreach (var method in methods)
+		{
+			if (method.NeedsUnboxingEntry && LlvmEmitState.HasFunction(method) && !thunks.Contains(method)) thunks.Add(method);
+		}
+		foreach (var method in thunks) EmitUnboxThunk(module, method);
 
 		// ---- methods ----
 		foreach (var method in methods)
@@ -108,10 +117,8 @@ internal sealed class LlvmTypeEmitter
 
 			try
 			{
-				// the entry a delegate calls an instance method of a value type through
-				if (method.NeedsUnboxingEntry) throw LlvmEmitState.NotSupported("Delegates of methods of value types are");
-				if (method.Body == null) throw LlvmEmitState.NotSupported("Delegates are");
-				LlvmMethodEmitter.Emit(state, module, method);
+				if (method.Body != null) LlvmMethodEmitter.Emit(state, module, method);
+				else EmitDelegateMethod(module, method);
 			}
 			catch (CompilationException exception)
 			{
@@ -121,7 +128,7 @@ internal sealed class LlvmTypeEmitter
 
 		foreach (var method in state.Program.GenericVirtualCalls)
 		{
-			if (method.DeclaringType == type) state.Diagnostics.Error(LlvmEmitState.NotSupported("Generic virtual methods are").Message, method.FullName);
+			if (method.DeclaringType == type) EmitGenericVirtualDispatcher(module, method);
 		}
 		return module;
 	}
@@ -153,10 +160,10 @@ internal sealed class LlvmTypeEmitter
 	/// The runtime description of a type (il2x_type of il2x_runtime.h) and the tables it names. The members
 	/// are the ones the C emitter writes (CTypeEmitter.EmitRuntimeType); the runtime reads both the same way.
 	/// </summary>
-	public void EmitRuntimeType(LlvmModule module, ResolvedType type)
+	/// <param name="thunks">Takes the methods of the value type its tables name: the caller emits the functions the tables call them through.</param>
+	public void EmitRuntimeType(LlvmModule module, ResolvedType type, List<ResolvedMethod>? thunks = null)
 	{
-		if (type.GenericDefinition != null) throw LlvmEmitState.NotSupported("Descriptions of generic types without type arguments (typeof(List<>)) are");
-
+		thunks ??= [];
 		string name = names.Type(type);
 		var globals = module.Globals;
 		string vtable = "null", interfaces = "null";
@@ -168,7 +175,7 @@ internal sealed class LlvmTypeEmitter
 			if (type.VTable.Count != 0)
 			{
 				vtable = "@" + name + "__vtable";
-				EmitTable(module, vtable, null, type.VTable.Select(slot => ((ResolvedMethod?)slot.Implementation, slot.Index.ToString(CultureInfo.InvariantCulture) + ": " + slot.Declaration.Name)));
+				EmitTable(module, vtable, null, thunks, type.VTable.Select(slot => ((ResolvedMethod?)slot.Implementation, slot.Index.ToString(CultureInfo.InvariantCulture) + ": " + slot.Declaration.Name)));
 			}
 
 			var maps = new List<string>();
@@ -182,7 +189,7 @@ internal sealed class LlvmTypeEmitter
 				if (implemented.InterfaceMethods.Count != 0)
 				{
 					methods = "@" + name + "__imap_" + maps.Count.ToString(CultureInfo.InvariantCulture);
-					EmitTable(module, methods, implemented.FullName, implemented.InterfaceMethods.Select(method => (type.FindInterfaceImplementation(method), method.Name)));
+					EmitTable(module, methods, implemented.FullName, thunks, implemented.InterfaceMethods.Select(method => (type.FindInterfaceImplementation(method), method.Name)));
 				}
 				methodTables.Add(implemented, methods);
 				maps.Add("{ ptr, ptr } { ptr " + state.TypeInfo(module, implemented) + ", ptr " + methods + " }");
@@ -198,28 +205,56 @@ internal sealed class LlvmTypeEmitter
 				if (variant.InterfaceMethods.Count != 0 && !methodTables.TryGetValue(type.FindVariantOf(variant)!, out methods!))
 				{
 					methods = "@" + name + "__imap_" + maps.Count.ToString(CultureInfo.InvariantCulture);
-					EmitTable(module, methods, variant.FullName, variant.InterfaceMethods.Select(method => (type.FindInterfaceImplementation(method), method.Name)));
+					EmitTable(module, methods, variant.FullName, thunks, variant.InterfaceMethods.Select(method => (type.FindInterfaceImplementation(method), method.Name)));
 					methodTables.Add(type.FindVariantOf(variant)!, methods);
 				}
 				maps.Add("{ ptr, ptr } { ptr " + state.TypeInfo(module, variant) + ", ptr " + methods + " }");
 			}
 
-			if (maps.Count != 0)
-			{
-				interfaces = "@" + name + "__interfaces";
-				interfaceCount = maps.Count;
-				globals.Append(interfaces).Append(" = internal constant [").Append(maps.Count.ToString(CultureInfo.InvariantCulture)).Append(" x { ptr, ptr }] [\n  ")
-					.Append(string.Join(",\n  ", maps)).Append("\n], align 8\n");
-			}
+			EmitInterfaceMaps(maps);
 		}
+		else if (state.Program.DynamicCastStarter != null && type.IsDynamicImplementation)
+		{
+			throw LlvmEmitState.NotSupported("Objects that say which interfaces they implement when they are asked (IDynamicInterfaceCastable) are");
+		}
+		else if ((state.ListsInterfaces || state.ComparesTypes) && type.Kind != ResolvedTypeKind.Void)
+		{
+			// a type without instances in a program that lists interfaces or compares types: what it implements, without anything to call
+			var maps = type.Interfaces.Where(implemented => implemented.RequiresRuntimeType)
+				.Select(implemented => "{ ptr, ptr } { ptr " + state.TypeInfo(module, implemented) + ", ptr null }").ToList();
+			var variants = VariantInterfaces(type);
+			if (variants.Count != 0) maps.Add("{ ptr, ptr } zeroinitializer");
+			foreach (var variant in variants) maps.Add("{ ptr, ptr } { ptr " + state.TypeInfo(module, variant) + ", ptr null }");
+			EmitInterfaceMaps(maps);
+		}
+
+		void EmitInterfaceMaps(List<string> maps)
+		{
+			if (maps.Count == 0) return;
+			interfaces = "@" + name + "__interfaces";
+			interfaceCount = maps.Count;
+			globals.Append(interfaces).Append(" = internal constant [").Append(maps.Count.ToString(CultureInfo.InvariantCulture)).Append(" x { ptr, ptr }] [\n  ")
+				.Append(string.Join(",\n  ", maps)).Append("\n], align 8\n");
+		}
+
+		string reflection = EmitTypeInfo(module, type, name);
 
 		int size = 0;
 		if (type.IsArray) size = LlvmLayout.ArrayHeaderSize;
 		else if (type.IsValueType) size = state.Layout.BoxedSize(type);
 		else if (type.Kind == ResolvedTypeKind.Class && !LlvmNames.IsStaticClass(type)) size = state.Layout.InstanceSize(type);
-		if (type.IsMultiDimArray) throw LlvmEmitState.NotSupported("Multi-dimensional arrays are");
 
 		uint flags = 0;
+
+		// the size of an array type is where the elements start: behind the lengths of the dimensions in an
+		// array of more than one, which its flags count (IL2X_TYPE_ARRAY_RANK of il2x_mdarray.h)
+		if (type.IsMultiDimArray)
+		{
+			state.Runtime.UseMultiDimRank(type.ArrayRank);
+			size = LlvmLayout.MultiDimDataOffset(type.ArrayRank);
+			flags |= (uint)type.ArrayRank << 24;
+		}
+
 		if (!type.IsInterface && !type.InstanceContainsReferences) flags |= 0x1; // IL2X_TYPE_NO_REFERENCES
 		if (type.IsValueType || type.Kind == ResolvedTypeKind.Void) flags |= 0x2; // IL2X_TYPE_VALUE_TYPE
 		if (type.IsInterface) flags |= 0x4; // IL2X_TYPE_INTERFACE
@@ -229,9 +264,22 @@ internal sealed class LlvmTypeEmitter
 		if (type.GenericArguments.Count != 0 && !type.IsArray) flags |= 0x40; // IL2X_TYPE_GENERIC
 		if (IsPrimitive(type)) flags |= 0x80; // IL2X_TYPE_PRIMITIVE
 
+		// a generic type without type arguments (typeof(List<>)): what the type is, said by its definition
+		if (type.GenericDefinition is { } open)
+		{
+			flags = 0x40 | 0x800; // IL2X_TYPE_GENERIC | IL2X_TYPE_GENERIC_DEFINITION
+			if (open.IsInterface) flags |= 0x4;
+			else if (open.IsValueType) flags |= 0x2;
+			if (open.IsEnum) flags |= 0x10;
+			if (open.IsAbstract && !open.IsInterface) flags |= 0x20;
+		}
+
 		// a Nullable<T> names T where an array names its elements
 		bool isNullable = TypeSystemContext.IsNullable(type);
 		if (isNullable) flags |= 0x100; // IL2X_TYPE_NULLABLE
+		if (ReflectionActivator(type) != null) flags |= 0x200; // IL2X_TYPE_REFLECTABLE
+		if (state.TellsSealed && (type.GenericDefinition is { } sealable ? sealable.IsSealed : type.IsSealed)) flags |= 0x400; // IL2X_TYPE_SEALED
+		if (state.CreatesUninitialized && type.IsConstructed && !type.IsArray && type != state.Types.String) flags |= 0x1000; // IL2X_TYPE_CREATED
 		if (state.Program.FinalizerStarter != null && type.IsConstructed && type.HasFinalizer) flags |= 0x2000; // IL2X_TYPE_FINALIZABLE
 
 		string typeName = "null";
@@ -273,7 +321,8 @@ internal sealed class LlvmTypeEmitter
 
 		string elementType = type.IsArray || type.Kind == ResolvedTypeKind.Enum ? state.TypeInfoOrNull(module, type.ElementType)
 			: isNullable ? state.TypeInfoOrNull(module, type.GenericArguments[0]) : "null";
-		int elementSize = type.IsArray ? state.Layout.SizeOf(type.ElementType!) : 0;
+		int elementSize = type.IsArray ? state.Layout.SizeOf(type.ElementType!)
+			: type.GenericDefinition is { } parameterized ? parameterized.GenericParameters.Count : 0;
 		string baseType = state.TypeInfoOrNull(module, type.BaseType);
 
 		string info = names.TypeInfo(type);
@@ -290,7 +339,7 @@ internal sealed class LlvmTypeEmitter
 		globals.Append("  i32 ").Append(interfaceCount.ToString(CultureInfo.InvariantCulture)).Append(", ; interfaces\n");
 		globals.Append("  ptr ").Append(interfaces).Append(",\n");
 		globals.Append("  ptr ").Append(vtable).Append(", ; virtual table\n");
-		globals.Append("  ptr null, ; reflection\n");
+		globals.Append("  ptr ").Append(reflection).Append(", ; reflection\n");
 		globals.Append("  i32 ").Append(gcRefCount.ToString(CultureInfo.InvariantCulture)).Append(", ; references the collector follows\n");
 		globals.Append("  ptr ").Append(gcRefs).Append(",\n");
 		globals.Append("  i32 ").Append(gcBoxOffset.ToString(CultureInfo.InvariantCulture)).Append(" ; where the value of a boxed value type starts\n");
@@ -298,7 +347,7 @@ internal sealed class LlvmTypeEmitter
 	}
 
 	/// <summary>A table of functions calls are dispatched through: one entry for each method, null for methods that are never called.</summary>
-	private void EmitTable(LlvmModule module, string name, string? comment, IEnumerable<(ResolvedMethod? Implementation, string Comment)> entries)
+	private void EmitTable(LlvmModule module, string name, string? comment, List<ResolvedMethod> thunks, IEnumerable<(ResolvedMethod? Implementation, string Comment)> entries)
 	{
 		var rows = entries.ToList();
 		var globals = module.Globals;
@@ -306,18 +355,22 @@ internal sealed class LlvmTypeEmitter
 		globals.Append(name).Append(" = internal constant [").Append(rows.Count.ToString(CultureInfo.InvariantCulture)).Append(" x ptr] [\n");
 		for (int i = 0; i != rows.Count; ++i)
 		{
-			globals.Append("  ptr ").Append(TableEntry(module, rows[i].Implementation)).Append(i + 1 != rows.Count ? ", ; " : " ; ").Append(Comment(rows[i].Comment)).Append('\n');
+			globals.Append("  ptr ").Append(TableEntry(module, rows[i].Implementation, thunks)).Append(i + 1 != rows.Count ? ", ; " : " ; ").Append(Comment(rows[i].Comment)).Append('\n');
 		}
 		globals.Append("], align 8\n");
 	}
 
-	private string TableEntry(LlvmModule module, ResolvedMethod? implementation)
+	private string TableEntry(LlvmModule module, ResolvedMethod? implementation, List<ResolvedMethod> thunks)
 	{
 		// methods that are never called have no function; neither do abstract ones
 		if (implementation == null || !implementation.IsReachable || !LlvmEmitState.HasFunction(implementation)) return "null";
 
 		// Methods of value types take the address of the value, and tables are called with the boxed object
-		if (implementation.DeclaringType.IsValueType) throw LlvmEmitState.NotSupported("Virtual and interface methods of value types are");
+		if (implementation.DeclaringType.IsValueType)
+		{
+			if (!thunks.Contains(implementation)) thunks.Add(implementation);
+			return state.UnboxThunk(module, implementation);
+		}
 		return state.Function(module, implementation);
 	}
 

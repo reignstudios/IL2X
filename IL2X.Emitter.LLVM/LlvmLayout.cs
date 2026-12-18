@@ -27,6 +27,19 @@ internal sealed class LlvmLayout
 	/// <summary>offsetof(il2x_array, length).</summary>
 	public const int ArrayLengthOffset = 8;
 
+	/// <summary>offsetof(il2x_type, size): for an array type, where the elements start.</summary>
+	public const int TypeSizeOffset = 24;
+
+	/// <summary>offsetof(il2x_type, vtable).</summary>
+	public const int TypeVTableOffset = 48;
+
+	/// <summary>
+	/// Where the elements of an array of more than one dimension start (IL2X_MDARRAY_DATA_OFFSET of
+	/// il2x_mdarray.h): behind the header and the lengths of the dimensions, which take whole headers so
+	/// that the elements are aligned.
+	/// </summary>
+	public static int MultiDimDataOffset(int rank) => ArrayHeaderSize + (rank * 4 + ArrayHeaderSize - 1) / ArrayHeaderSize * ArrayHeaderSize;
+
 	private sealed record Fields(int Size, int Alignment, Dictionary<ResolvedField, int> Offsets);
 
 	private readonly Dictionary<ResolvedType, Fields> layouts = [];

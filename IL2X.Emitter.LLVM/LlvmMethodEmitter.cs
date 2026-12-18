@@ -18,7 +18,7 @@ namespace IL2X.Emitter.LLVM;
 /// of the runtime are called. Where C says it with the type of an expression (signed or unsigned, how wide),
 /// LLVM says it with the instruction.
 /// </summary>
-internal sealed class LlvmMethodEmitter
+internal sealed partial class LlvmMethodEmitter
 {
 	/// <summary>
 	/// An operand: a constant or the name of a value ('%v12', '@symbol'), and its LLVM type.
@@ -45,6 +45,9 @@ internal sealed class LlvmMethodEmitter
 	private readonly StringBuilder entry = new();
 	private readonly StringBuilder code = new();
 	private readonly Dictionary<IRVariable, string> slots = [];
+
+	/// <summary>The arrays the lengths of the dimensions of a new array are handed to the runtime in, by the number of dimensions.</summary>
+	private readonly Dictionary<int, string> lengthArrays = [];
 
 	// Where each block stands in the method. A loop has a jump to a block that stands at or before the one
 	// it comes from, whatever the order is; the ids of the blocks do not give that order.
@@ -290,7 +293,7 @@ internal sealed class LlvmMethodEmitter
 	/// <summary>The address of an element of an array, behind the checks .NET makes in their order: the array for null, then the index.</summary>
 	private string ElementAddress(IRExpression array, IRExpression index, ResolvedType elementType, bool nullCheck, bool boundsCheck)
 	{
-		if (!array.Type.IsSZArray && array.Type.IsArray) throw LlvmEmitState.NotSupported("Multi-dimensional arrays are");
+		if (array.Type.IsMultiDimArray) throw new CompilationException($"Internal error: an element of an array of {array.Type.ArrayRank} dimensions is reached with one index");
 
 		string reference = Pointer(array);
 		var position = CastTo(Stack(index), sourceUnsigned: false, "i64");
@@ -627,14 +630,32 @@ internal sealed class LlvmMethodEmitter
 				return CallIndirect(indirect);
 
 			case IRFunctionPointer function:
-			{
-				if (function.Unboxing) throw LlvmEmitState.NotSupported("Delegates of methods of value types are");
-				if (function.Method.NeedsManagedEntryStub)
-				{
-					throw LlvmEmitState.NotSupported($"Methods that native code calls ([UnmanagedCallersOnly]: {function.Method.FullName}) are");
-				}
-				return new Value(FunctionOf(function.Method), "ptr");
-			}
+				// a delegate calls an instance method of a value type with the boxed value as receiver
+				return new Value(function.Unboxing ? state.UnboxThunk(module, function.Method) : FunctionOf(function.Method), "ptr");
+
+			case IRVirtualFunctionPointer function:
+				return VirtualFunctionPointer(function);
+
+			case IRCastClass cast:
+				return TypeCheck(cast.Value, cast.TargetType, "il2x_cast");
+
+			case IRIsInstance test:
+				return TypeCheck(test.Value, test.TargetType, "il2x_is_instance_of");
+
+			case IRBox box:
+				return Box(box);
+
+			case IRUnbox unbox:
+				return Unbox(unbox);
+
+			case IRTypeObject typeObject:
+				return TypeObject(typeObject);
+
+			case IRMultiDimElementAddress address:
+				return MultiDimElementAddress(address);
+
+			case IRNewMultiDimArray array:
+				return NewMultiDimArray(array);
 
 			case IRLocalAlloc allocation:
 			{
@@ -998,18 +1019,28 @@ internal sealed class LlvmMethodEmitter
 	private Value Call(IRCall call)
 	{
 		var target = call.Method;
-		if (call.Kind != IRCallKind.Direct) throw LlvmEmitState.NotSupported("Calls of virtual and interface methods are");
-
 		var arguments = call.Operands;
 		var list = new StringBuilder();
 		int first = 0;
-		string function = FunctionOf(target);
+		string function;
 
-		if (!target.IsStatic)
+		if (target.IsStatic)
+		{
+			function = FunctionOf(target);
+		}
+		else
 		{
 			first = 1;
 			string receiver = Pointer(arguments[0]);
-			if (call.NullCheck) NullCheck(receiver);
+			if (call.Kind == IRCallKind.Direct)
+			{
+				function = FunctionOf(target);
+				if (call.NullCheck) NullCheck(receiver);
+			}
+			else
+			{
+				function = DispatchedFunction(call, receiver);
+			}
 			list.Append("ptr ").Append(receiver);
 		}
 		for (int i = first; i != arguments.Length; ++i) Argument(list, arguments[i], target.ParameterTypes[i - first]);
@@ -1163,13 +1194,11 @@ internal sealed class LlvmMethodEmitter
 
 			case IRInitArray init:
 			{
-				if (!init.Array.Type.IsSZArray) throw LlvmEmitState.NotSupported("Multi-dimensional arrays are");
-
 				// the bytes are the memory of the elements on a little endian machine, which every target so far is
 				byte[] data = init.DataField.InitialValue!;
 				string constant = module.NewPrivateName("data");
 				module.Globals.Append(constant).Append(" = private unnamed_addr constant ").Append(ByteArray(data)).Append(", align 8\n");
-				string elements = Offset(Pointer(init.Array), LlvmLayout.ArrayHeaderSize);
+				string elements = ArrayElements(init.Array);
 				Line("call void " + state.Runtime.Function(module, "llvm.memcpy.p0.p0.i64") + "(ptr " + elements + ", ptr " + constant + ", i64 "
 					+ Number(data.Length) + ", i1 false)");
 				break;

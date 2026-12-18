@@ -19,6 +19,7 @@ public sealed class LlvmEmitter : IEmitter
 {
 	private const string ArraysModuleName = "il2x_arrays";
 	private const string VoidModuleName = "il2x_void";
+	private const string GenericsModuleName = "il2x_generics";
 	private const string MainModuleName = "il2x_main";
 
 	private LlvmEmitState state = null!;
@@ -113,7 +114,7 @@ public sealed class LlvmEmitter : IEmitter
 		if (program.DynamicCastStarter != null) diagnostics.Error(LlvmEmitState.NotSupported("Objects that say which interfaces they implement when they are asked (IDynamicInterfaceCastable) are").Message);
 		if (program.Methods.FirstOrDefault(method => method.GetNativeExtern(NativeTarget.C) is { Header: { } header } && LlvmBridge.IsTableHeader(header)) is { } reflecting)
 		{
-			diagnostics.Error(LlvmEmitState.NotSupported("Reflection (System.Type and the tables of types, members and methods behind it) is").Message, reflecting.FullName);
+			diagnostics.Error(LlvmEmitState.NotSupported("Reflection beyond System.Type itself (the tables of types, members, methods and assemblies) is").Message, reflecting.FullName);
 		}
 
 		var typeEmitter = new LlvmTypeEmitter(state);
@@ -140,6 +141,15 @@ public sealed class LlvmEmitter : IEmitter
 			var module = new LlvmModule(VoidModuleName);
 			EmitRuntimeType(typeEmitter, module, voidType);
 			modules.Add(module);
+		}
+
+		// ---- the generic types without type arguments the program names (typeof(List<>)) ----
+		var definitions = program.UsedTypes.Where(type => type.IsGenericDefinition && type.RequiresRuntimeType).ToList();
+		if (definitions.Count != 0)
+		{
+			var generics = new LlvmModule(GenericsModuleName);
+			foreach (var definition in definitions) EmitRuntimeType(typeEmitter, generics, definition);
+			modules.Add(generics);
 		}
 
 		modules.Add(GenerateMain());
@@ -374,7 +384,7 @@ public sealed class LlvmEmitter : IEmitter
 		};
 		if (state.PortableGc) needed.Add(LlvmRuntimeFiles.PortableGCHeader);
 
-		var headers = state.Bridge.Headers.ToList();
+		var headers = state.Bridge.Headers.Concat(state.Runtime.Headers).Distinct().ToList();
 
 		// Native code that started a thread and called the program on it can say when that thread ends (il2x_thread_detach)
 		if (!headers.Contains(LlvmRuntimeFiles.NativeThreadHeader)

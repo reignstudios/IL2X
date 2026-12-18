@@ -222,8 +222,8 @@ note: wasm has no SIMD support: ignoring --simd x86-64-v3
 
 | | |
 |---|---|
-| Generated today | integer and floating point arithmetic (checked and unchecked), comparisons and conversions, branches, loops and `switch`, calls of static and non-virtual methods, calls through function pointers, struct values (with sequential, packed, sized and explicit layouts), objects and their fields, static fields and static constructors, arrays of one dimension, strings and string literals, pointers and `stackalloc`, native functions of the runtime (`[NativeExtern]`) that take and return no struct, `throw` of an exception nobody catches |
-| Not yet | virtual and interface calls, casts and type tests, boxing, delegates, `try` / `catch` / `finally`, thread static fields, reflection, multi-dimensional arrays, native functions with struct values, methods native code calls (`[UnmanagedCallersOnly]`), direct P/Invoke, SIMD |
+| Generated today | integer and floating point arithmetic (checked and unchecked), comparisons and conversions, branches, loops and `switch`, calls of static and non-virtual methods, virtual and interface calls (default interface methods, variant interfaces and generic virtual methods among them), calls through function pointers, struct values (with sequential, packed, sized and explicit layouts), objects and their fields, static fields and static constructors, casts and type tests, boxing and unboxing, delegates (combined ones too), generic types and methods, arrays of one and of more dimensions, strings and string literals, pointers and `stackalloc`, `typeof` and what `System.Type` says about a type itself (its name, base type, interfaces, element type, enum members, fields, GUID), native functions of the runtime (`[NativeExtern]`) that take and return no struct, `throw` of an exception nobody catches |
+| Not yet | `try` / `catch` / `finally`, thread static fields, reflection over the members of types and over assemblies (methods, properties, attributes, types by name, `Activator`, `MakeGenericType`), `IDynamicInterfaceCastable`, `BeginInvoke` / `EndInvoke` of delegates, native functions with struct values, methods native code calls (`[UnmanagedCallersOnly]`), direct P/Invoke, SIMD |
 
 | Option | Values | Default | Meaning |
 |--------|--------|---------|---------|
@@ -245,7 +245,7 @@ error: --compiler cannot be used with --target llvm: the LLVM target builds with
 
 **What is written** to `<output>/llvm`:
 
-- `src/` — one module of IR as text (`.ll`) for each type, `il2x_main.ll` with the entry point, `il2x_strings.ll` with the string literals and `il2x_arrays.ll` with the descriptions of array types; the C files of the runtime the program uses; and two generated C files that connect the two: `il2x_bridge.c`, through which the IR calls native functions, and `il2x_layout_check.c`, which fails to compile when the runtime does not have the layout and the functions the IR relies on.
+- `src/` — one module of IR as text (`.ll`) for each type, `il2x_main.ll` with the entry point, `il2x_strings.ll` with the string literals, `il2x_arrays.ll` with the descriptions of array types and `il2x_generics.ll` with those of the generic type definitions `typeof` names (`typeof(List<>)`); the C files of the runtime the program uses; and two generated C files that connect the two: `il2x_bridge.c`, through which the IR calls native functions, and `il2x_layout_check.c`, which fails to compile when the runtime does not have the layout and the functions the IR relies on.
 - `obj/` — the object files. In a release build they hold IR, and `obj/lto` is the cache of the linker: the code it generated, which it uses again for what has not changed when the program is published again.
 - `bin/<Program>.exe` — the executable.
 
