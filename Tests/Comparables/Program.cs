@@ -46,7 +46,19 @@ static class Program
 		}
 	}
 
+	// One method per part and not all in Main: a method of that length becomes one C function, and the compiler
+	// of Firefox for asm.js takes more memory the larger a function is (DOCS.md, "asm.js").
 	static void Main()
+	{
+		NonGeneric();
+		TypeTests();
+		ObjectComparer();
+		SortingObjects();
+		Tuples();
+		TuplesInCollections();
+	}
+
+	static void NonGeneric()
 	{
 		Console.WriteLine("-- IComparable");
 		Show("bool", true, false, 1);
@@ -72,12 +84,18 @@ static class Program
 		Show("Guid", new Guid("00000000-0000-0000-0000-000000000002"), new Guid("00000000-0000-0000-0000-000000000001"), "guid");
 		Show("enum", Level.High, Level.Low, 2);
 		Show("Version", new Version(1, 10), new Version(1, 2), "1.10");
+	}
 
+	static void TypeTests()
+	{
 		Console.WriteLine("-- type tests");
 		object[] values = { true, 'a', (sbyte)1, (byte)1, (short)1, (ushort)1, 1, 1u, 1L, 1ul, (nint)1, (nuint)1, 1f, 1.0, 1m, "a", Level.Mid, (1, 2), new Plain(), new object() };
 		Console.WriteLine(string.Join(" ", values.Select(value => value is IComparable ? "1" : "0")));
 		Console.WriteLine(Order(1, 2) + " " + Order("b", "a") + " " + Order(2.5, 2.5) + " " + Order('a', 'b') + " " + Order(Level.High, Level.Mid) + " " + Order((1, 2), (1, 1)));
+	}
 
+	static void ObjectComparer()
+	{
 		Console.WriteLine("-- Comparer<object>");
 		var objects = Comparer<object>.Default;
 		Console.WriteLine(objects.Compare(1, 2) + " " + objects.Compare(2, 1) + " " + objects.Compare(2, 2) + " " + objects.Compare(null, 2) + " " + objects.Compare(2, null)
@@ -96,7 +114,10 @@ static class Program
 		var strings = StringComparer.Ordinal;
 		Console.WriteLine(Math.Sign(strings.Compare((object)"a", "b")) + " " + strings.Compare((object)3, 4) + " " + strings.Compare((object)4.5, 3.5)
 			+ " " + Try(() => strings.Compare(new Plain(), 1)));
+	}
 
+	static void SortingObjects()
+	{
 		Console.WriteLine("-- sorting objects");
 		object[] numbers = { 5, 3, 9, -1, 4 };
 		Array.Sort(numbers);
@@ -118,7 +139,10 @@ static class Program
 		{
 			Console.WriteLine(e.GetType().Name);
 		}
+	}
 
+	static void Tuples()
+	{
 		Console.WriteLine("-- tuples");
 		Console.WriteLine((1, 2).CompareTo((1, 3)) + " " + (2, 0).CompareTo((1, 9)) + " " + (1, 2).CompareTo((1, 2)));
 		Console.WriteLine(Math.Sign((1, "b").CompareTo((1, "a"))) + " " + Math.Sign(("a", 1).CompareTo(("b", 0))) + " " + (1, (string?)null).CompareTo((1, "a")));
@@ -145,7 +169,10 @@ static class Program
 			+ " " + new ValueTuple<string?>(null).Equals(new ValueTuple<string?>(null)) + " " + (1.0, double.NaN).Equals((1.0, double.NaN)));
 		Console.WriteLine(((1, 2).GetHashCode() == (1, 2).GetHashCode()) + " " + (new ValueTuple<int>(7).GetHashCode() == new ValueTuple<int>(7).GetHashCode())
 			+ " " + (("a", 1, 2.5).GetHashCode() == ("a", 1, 2.5).GetHashCode()));
+	}
 
+	static void TuplesInCollections()
+	{
 		Console.WriteLine("-- tuples in collections");
 		var pairs = new List<(int, string)> { (2, "b"), (1, "c"), (2, "a"), (1, "b"), (0, "z") };
 		pairs.Sort();

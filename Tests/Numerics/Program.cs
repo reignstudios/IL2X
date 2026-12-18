@@ -1021,6 +1021,13 @@ internal static unsafe class Program
 
 	private static Quaternion SampleQuaternion() => Quaternion.Normalize(new Quaternion(0.3f, -0.5f, 0.2f, 0.8f));
 
+	// The tests of Vector2, Vector3 and Vector4 are one method per group of operations and not one method per type.
+	// A method of that length becomes one C function, and the compiler of Firefox for asm.js takes more memory the
+	// larger a function is (DOCS.md, "asm.js"): with one method per type, Firefox took 16 GB to compile this test.
+	// The indexer with its try blocks and the comparisons stay in the method of the type: on asm.js the elements of
+	// a comparison that are "true" keep all their bits there, and in a method without a try block they would read
+	// back as the plain NaN (SPEC.md, "Floats on asm.js"), which is not what ExpectedOutput.asmjs.txt has.
+
 	// ---- Vector2 ----
 
 	private static void TestVector2()
@@ -1037,27 +1044,7 @@ internal static unsafe class Program
 		Matrix3x2 m32 = SampleMatrix3x2();
 		Quaternion q = SampleQuaternion();
 
-		P("sizeof", sizeof(Vector2));
-		P("new(value)", new Vector2(3f));
-		P("new(span)", new Vector2(new float[] { 9f, 8f, 7f }));
-		P("Create(value)", Vector2.Create(4f));
-		P("Create(x, y)", Vector2.Create(4f, 5f));
-		P("Create(span)", Vector2.Create(new float[] { 9f, 8f }));
-		P("CreateScalar", Vector2.CreateScalar(6f));
-		P("CreateScalarUnsafe.X", Vector2.CreateScalarUnsafe(6f).X);
-		P("Zero", Vector2.Zero);
-		P("One", Vector2.One);
-		P("UnitX", Vector2.UnitX);
-		P("UnitY", Vector2.UnitY);
-		P("E", Vector2.E);
-		P("Pi", Vector2.Pi);
-		P("Tau", Vector2.Tau);
-		P("Epsilon", Vector2.Epsilon);
-		P("NaN", Vector2.NaN);
-		P("NegativeInfinity", Vector2.NegativeInfinity);
-		P("PositiveInfinity", Vector2.PositiveInfinity);
-		P("NegativeZero", Vector2.NegativeZero);
-		M("AllBitsSet", Vector2.AllBitsSet);
+		Create2();
 
 		P("a[0]", a[0]);
 		P("a[1]", a[1]);
@@ -1090,101 +1077,10 @@ internal static unsafe class Program
 			Console.WriteLine("new(short span) throws ArgumentOutOfRangeException");
 		}
 
-		P("a + b", a + b);
-		P("a - b", a - b);
-		P("a * b", a * b);
-		P("a * 3", a * 3.3f);
-		P("3 * a", 3.3f * a);
-		P("a / b", a / b);
-		P("a / 3", a / 3.3f);
-		P("-a", -a);
-		P("-Zero", -Vector2.Zero);
-		P("+a", +a);
-		P("a == a", a == a);
-		P("a == b", a == b);
-		P("a != b", a != b);
-		P("NaN == NaN", special == special);
-		P("NaN.Equals(NaN)", special.Equals(special));
-		P("a.Equals(b)", a.Equals(b));
-		P("a.Equals(object)", a.Equals((object)a));
-		P("a.Equals(other object)", a.Equals((object)"a"));
-		P("0 == -0", Vector2.Zero == Vector2.NegativeZero);
-		P("hash codes", a.GetHashCode() == new Vector2(1.5f, -2.25f).GetHashCode());
-		P("ToString", a.ToString());
-		P("ToString(G)", a.ToString("G"));
-		P("ToString special", special.ToString() + " " + special2.ToString());
-
-		M("a & b", a & b);
-		M("a | b", a | b);
-		M("a ^ b", a ^ b);
-		M("~a", ~a);
-		M("a << 3", a << 3);
-		M("a >> 3", a >> 3);
-		M("a >>> 3", a >>> 3);
-		M("BitwiseAnd", Vector2.BitwiseAnd(a, b));
-		M("BitwiseOr", Vector2.BitwiseOr(a, b));
-		M("Xor", Vector2.Xor(a, b));
-		M("AndNot", Vector2.AndNot(a, b));
-		M("OnesComplement", Vector2.OnesComplement(a));
-		P("ConditionalSelect", Vector2.ConditionalSelect(Vector2.GreaterThan(a, b), a, b));
-
-		P("Abs", Vector2.Abs(a));
-		P("Add", Vector2.Add(a, b));
-		P("Subtract", Vector2.Subtract(a, b));
-		P("Multiply", Vector2.Multiply(a, b));
-		P("Multiply(v, s)", Vector2.Multiply(a, 0.7f));
-		P("Multiply(s, v)", Vector2.Multiply(0.7f, a));
-		P("Divide", Vector2.Divide(a, b));
-		P("Divide(v, s)", Vector2.Divide(a, 0.7f));
-		P("Negate", Vector2.Negate(a));
-		P("SquareRoot", Vector2.SquareRoot(b));
-		P("SquareRoot(negative)", Vector2.SquareRoot(a));
-		P("MultiplyAddEstimate", Vector2.MultiplyAddEstimate(a, b, c));
-		P("FusedMultiplyAdd", Vector2.FusedMultiplyAdd(a, b, c));
-		P("Sum", Vector2.Sum(b));
-		P("Dot", Vector2.Dot(a, b));
-		P("Cross", Vector2.Cross(a, b));
-		P("Distance", Vector2.Distance(a, b));
-		P("DistanceSquared", Vector2.DistanceSquared(a, b));
-		P("Length", b.Length());
-		P("LengthSquared", b.LengthSquared());
-		P("Normalize", Vector2.Normalize(b));
-		P("Normalize(Zero)", Vector2.Normalize(Vector2.Zero));
-		P("Reflect", Vector2.Reflect(a, Vector2.Normalize(b)));
-		P("Lerp", Vector2.Lerp(a, b, 0.3f));
-		P("Lerp(0)", Vector2.Lerp(a, b, 0f));
-		P("Lerp(1)", Vector2.Lerp(a, b, 1f));
-		P("Lerp(vector)", Vector2.Lerp(a, b, new Vector2(0.25f, 0.9f)));
-		P("Min", Vector2.Min(a, b));
-		P("Max", Vector2.Max(a, b));
-		P("Clamp", Vector2.Clamp(c, a, b));
-		P("Min(NaN, -0)", Vector2.Min(special, new Vector2(1f, 0f)));
-		P("Max(NaN, -0)", Vector2.Max(special, new Vector2(1f, 0f)));
-		P("MinNumber", Vector2.MinNumber(special, new Vector2(1f, 0f)));
-		P("MaxNumber", Vector2.MaxNumber(special, new Vector2(1f, 0f)));
-		P("MinNative", Vector2.MinNative(a, b));
-		P("MaxNative", Vector2.MaxNative(a, b));
-		P("ClampNative", Vector2.ClampNative(c, a, b));
-		P("MinMagnitude", Vector2.MinMagnitude(a, c));
-		P("MaxMagnitude", Vector2.MaxMagnitude(a, c));
-		P("MinMagnitudeNumber", Vector2.MinMagnitudeNumber(special, c));
-		P("MaxMagnitudeNumber", Vector2.MaxMagnitudeNumber(special, c));
-		P("CopySign", Vector2.CopySign(a, c));
-		P("Round", Vector2.Round(new Vector2(2.5f, -3.5f)));
-		P("Round(AwayFromZero)", Vector2.Round(new Vector2(2.5f, -3.5f), MidpointRounding.AwayFromZero));
-		P("Round(ToZero)", Vector2.Round(new Vector2(2.7f, -3.7f), MidpointRounding.ToZero));
-		P("Truncate", Vector2.Truncate(new Vector2(2.7f, -3.7f)));
-		P("DegreesToRadians", Vector2.DegreesToRadians(new Vector2(90f, -37.5f)));
-		P("RadiansToDegrees", Vector2.RadiansToDegrees(a));
-		P("Hypot", Vector2.Hypot(a, b));
-		A("Sin", Vector2.Sin(a));
-		A("Cos", Vector2.Cos(a));
-		(Vector2 sin, Vector2 cos) = Vector2.SinCos(b);
-		A("SinCos sin", sin);
-		A("SinCos cos", cos);
-		A("Exp", Vector2.Exp(a));
-		A("Log", Vector2.Log(b));
-		A("Log2", Vector2.Log2(b));
+		Operators2(a, b, special, special2);
+		Bits2(a, b);
+		Arithmetic2(a, b, c);
+		Functions2(a, b, c, special);
 
 		M("Equals", Vector2.Equals(a, new Vector2(1.5f, 0f)));
 		M("GreaterThan", Vector2.GreaterThan(a, b));
@@ -1229,6 +1125,147 @@ internal static unsafe class Program
 		P("Shuffle", Vector2.Shuffle(a, 1, 0));
 		P("Shuffle out of range", Vector2.Shuffle(a, 1, 2));
 
+		Memory2(a, b, c);
+		Transform2(a, m, m32, q);
+		Random2();
+	}
+
+	private static void Create2()
+	{
+		P("sizeof", sizeof(Vector2));
+		P("new(value)", new Vector2(3f));
+		P("new(span)", new Vector2(new float[] { 9f, 8f, 7f }));
+		P("Create(value)", Vector2.Create(4f));
+		P("Create(x, y)", Vector2.Create(4f, 5f));
+		P("Create(span)", Vector2.Create(new float[] { 9f, 8f }));
+		P("CreateScalar", Vector2.CreateScalar(6f));
+		P("CreateScalarUnsafe.X", Vector2.CreateScalarUnsafe(6f).X);
+		P("Zero", Vector2.Zero);
+		P("One", Vector2.One);
+		P("UnitX", Vector2.UnitX);
+		P("UnitY", Vector2.UnitY);
+		P("E", Vector2.E);
+		P("Pi", Vector2.Pi);
+		P("Tau", Vector2.Tau);
+		P("Epsilon", Vector2.Epsilon);
+		P("NaN", Vector2.NaN);
+		P("NegativeInfinity", Vector2.NegativeInfinity);
+		P("PositiveInfinity", Vector2.PositiveInfinity);
+		P("NegativeZero", Vector2.NegativeZero);
+		M("AllBitsSet", Vector2.AllBitsSet);
+	}
+
+	private static void Operators2(Vector2 a, Vector2 b, Vector2 special, Vector2 special2)
+	{
+		P("a + b", a + b);
+		P("a - b", a - b);
+		P("a * b", a * b);
+		P("a * 3", a * 3.3f);
+		P("3 * a", 3.3f * a);
+		P("a / b", a / b);
+		P("a / 3", a / 3.3f);
+		P("-a", -a);
+		P("-Zero", -Vector2.Zero);
+		P("+a", +a);
+		P("a == a", a == a);
+		P("a == b", a == b);
+		P("a != b", a != b);
+		P("NaN == NaN", special == special);
+		P("NaN.Equals(NaN)", special.Equals(special));
+		P("a.Equals(b)", a.Equals(b));
+		P("a.Equals(object)", a.Equals((object)a));
+		P("a.Equals(other object)", a.Equals((object)"a"));
+		P("0 == -0", Vector2.Zero == Vector2.NegativeZero);
+		P("hash codes", a.GetHashCode() == new Vector2(1.5f, -2.25f).GetHashCode());
+		P("ToString", a.ToString());
+		P("ToString(G)", a.ToString("G"));
+		P("ToString special", special.ToString() + " " + special2.ToString());
+	}
+
+	private static void Bits2(Vector2 a, Vector2 b)
+	{
+		M("a & b", a & b);
+		M("a | b", a | b);
+		M("a ^ b", a ^ b);
+		M("~a", ~a);
+		M("a << 3", a << 3);
+		M("a >> 3", a >> 3);
+		M("a >>> 3", a >>> 3);
+		M("BitwiseAnd", Vector2.BitwiseAnd(a, b));
+		M("BitwiseOr", Vector2.BitwiseOr(a, b));
+		M("Xor", Vector2.Xor(a, b));
+		M("AndNot", Vector2.AndNot(a, b));
+		M("OnesComplement", Vector2.OnesComplement(a));
+		P("ConditionalSelect", Vector2.ConditionalSelect(Vector2.GreaterThan(a, b), a, b));
+	}
+
+	private static void Arithmetic2(Vector2 a, Vector2 b, Vector2 c)
+	{
+		P("Abs", Vector2.Abs(a));
+		P("Add", Vector2.Add(a, b));
+		P("Subtract", Vector2.Subtract(a, b));
+		P("Multiply", Vector2.Multiply(a, b));
+		P("Multiply(v, s)", Vector2.Multiply(a, 0.7f));
+		P("Multiply(s, v)", Vector2.Multiply(0.7f, a));
+		P("Divide", Vector2.Divide(a, b));
+		P("Divide(v, s)", Vector2.Divide(a, 0.7f));
+		P("Negate", Vector2.Negate(a));
+		P("SquareRoot", Vector2.SquareRoot(b));
+		P("SquareRoot(negative)", Vector2.SquareRoot(a));
+		P("MultiplyAddEstimate", Vector2.MultiplyAddEstimate(a, b, c));
+		P("FusedMultiplyAdd", Vector2.FusedMultiplyAdd(a, b, c));
+		P("Sum", Vector2.Sum(b));
+		P("Dot", Vector2.Dot(a, b));
+		P("Cross", Vector2.Cross(a, b));
+		P("Distance", Vector2.Distance(a, b));
+		P("DistanceSquared", Vector2.DistanceSquared(a, b));
+		P("Length", b.Length());
+		P("LengthSquared", b.LengthSquared());
+		P("Normalize", Vector2.Normalize(b));
+		P("Normalize(Zero)", Vector2.Normalize(Vector2.Zero));
+		P("Reflect", Vector2.Reflect(a, Vector2.Normalize(b)));
+		P("Lerp", Vector2.Lerp(a, b, 0.3f));
+		P("Lerp(0)", Vector2.Lerp(a, b, 0f));
+		P("Lerp(1)", Vector2.Lerp(a, b, 1f));
+		P("Lerp(vector)", Vector2.Lerp(a, b, new Vector2(0.25f, 0.9f)));
+	}
+
+	private static void Functions2(Vector2 a, Vector2 b, Vector2 c, Vector2 special)
+	{
+		P("Min", Vector2.Min(a, b));
+		P("Max", Vector2.Max(a, b));
+		P("Clamp", Vector2.Clamp(c, a, b));
+		P("Min(NaN, -0)", Vector2.Min(special, new Vector2(1f, 0f)));
+		P("Max(NaN, -0)", Vector2.Max(special, new Vector2(1f, 0f)));
+		P("MinNumber", Vector2.MinNumber(special, new Vector2(1f, 0f)));
+		P("MaxNumber", Vector2.MaxNumber(special, new Vector2(1f, 0f)));
+		P("MinNative", Vector2.MinNative(a, b));
+		P("MaxNative", Vector2.MaxNative(a, b));
+		P("ClampNative", Vector2.ClampNative(c, a, b));
+		P("MinMagnitude", Vector2.MinMagnitude(a, c));
+		P("MaxMagnitude", Vector2.MaxMagnitude(a, c));
+		P("MinMagnitudeNumber", Vector2.MinMagnitudeNumber(special, c));
+		P("MaxMagnitudeNumber", Vector2.MaxMagnitudeNumber(special, c));
+		P("CopySign", Vector2.CopySign(a, c));
+		P("Round", Vector2.Round(new Vector2(2.5f, -3.5f)));
+		P("Round(AwayFromZero)", Vector2.Round(new Vector2(2.5f, -3.5f), MidpointRounding.AwayFromZero));
+		P("Round(ToZero)", Vector2.Round(new Vector2(2.7f, -3.7f), MidpointRounding.ToZero));
+		P("Truncate", Vector2.Truncate(new Vector2(2.7f, -3.7f)));
+		P("DegreesToRadians", Vector2.DegreesToRadians(new Vector2(90f, -37.5f)));
+		P("RadiansToDegrees", Vector2.RadiansToDegrees(a));
+		P("Hypot", Vector2.Hypot(a, b));
+		A("Sin", Vector2.Sin(a));
+		A("Cos", Vector2.Cos(a));
+		(Vector2 sin, Vector2 cos) = Vector2.SinCos(b);
+		A("SinCos sin", sin);
+		A("SinCos cos", cos);
+		A("Exp", Vector2.Exp(a));
+		A("Log", Vector2.Log(b));
+		A("Log2", Vector2.Log2(b));
+	}
+
+	private static void Memory2(Vector2 a, Vector2 b, Vector2 c)
+	{
 		float[] array = new float[5];
 		a.CopyTo(array);
 		b.CopyTo(array, 3);
@@ -1243,13 +1280,19 @@ internal static unsafe class Program
 		}
 		P("LoadUnsafe", Vector2.LoadUnsafe(ref array[0]));
 		P("LoadUnsafe offset", Vector2.LoadUnsafe(ref array[0], 3));
+	}
 
+	private static void Transform2(Vector2 a, Matrix4x4 m, Matrix3x2 m32, Quaternion q)
+	{
 		P("Transform(Matrix3x2)", Vector2.Transform(a, m32));
 		P("Transform(Matrix4x4)", Vector2.Transform(a, m));
 		P("Transform(Quaternion)", Vector2.Transform(a, q));
 		P("TransformNormal(Matrix3x2)", Vector2.TransformNormal(a, m32));
 		P("TransformNormal(Matrix4x4)", Vector2.TransformNormal(a, m));
+	}
 
+	private static void Random2()
+	{
 		seed = 20;
 		for (int i = 0; i < 300; i++)
 		{
@@ -1300,30 +1343,7 @@ internal static unsafe class Program
 		Matrix4x4 m = SampleMatrix();
 		Quaternion q = SampleQuaternion();
 
-		P("sizeof", sizeof(Vector3));
-		P("new(value)", new Vector3(3f));
-		P("new(Vector2, z)", new Vector3(new Vector2(1f, 2f), 3f));
-		P("new(span)", new Vector3(new float[] { 9f, 8f, 7f, 6f }));
-		P("Create(value)", Vector3.Create(4f));
-		P("Create(Vector2, z)", Vector3.Create(new Vector2(1f, 2f), 3f));
-		P("Create(x, y, z)", Vector3.Create(4f, 5f, 6f));
-		P("Create(span)", Vector3.Create(new float[] { 9f, 8f, 7f }));
-		P("CreateScalar", Vector3.CreateScalar(6f));
-		P("CreateScalarUnsafe.X", Vector3.CreateScalarUnsafe(6f).X);
-		P("Zero", Vector3.Zero);
-		P("One", Vector3.One);
-		P("UnitX", Vector3.UnitX);
-		P("UnitY", Vector3.UnitY);
-		P("UnitZ", Vector3.UnitZ);
-		P("E", Vector3.E);
-		P("Pi", Vector3.Pi);
-		P("Tau", Vector3.Tau);
-		P("Epsilon", Vector3.Epsilon);
-		P("NaN", Vector3.NaN);
-		P("NegativeInfinity", Vector3.NegativeInfinity);
-		P("PositiveInfinity", Vector3.PositiveInfinity);
-		P("NegativeZero", Vector3.NegativeZero);
-		M("AllBitsSet", Vector3.AllBitsSet);
+		Create3();
 
 		P("a[0]", a[0]);
 		P("a[1]", a[1]);
@@ -1357,101 +1377,10 @@ internal static unsafe class Program
 			Console.WriteLine("new(short span) throws ArgumentOutOfRangeException");
 		}
 
-		P("a + b", a + b);
-		P("a - b", a - b);
-		P("a * b", a * b);
-		P("a * 3", a * 3.3f);
-		P("3 * a", 3.3f * a);
-		P("a / b", a / b);
-		P("a / 3", a / 3.3f);
-		P("-a", -a);
-		P("-Zero", -Vector3.Zero);
-		P("+a", +a);
-		P("a == a", a == a);
-		P("a == b", a == b);
-		P("a != b", a != b);
-		P("NaN == NaN", special == special);
-		P("NaN.Equals(NaN)", special.Equals(special));
-		P("a.Equals(b)", a.Equals(b));
-		P("a.Equals(object)", a.Equals((object)a));
-		P("a.Equals(other object)", a.Equals((object)"a"));
-		P("0 == -0", Vector3.Zero == Vector3.NegativeZero);
-		P("hash codes", a.GetHashCode() == new Vector3(1.1f, -2.2f, 3.3f).GetHashCode());
-		P("ToString", a.ToString());
-		P("ToString(G)", a.ToString("G"));
-		P("ToString special", special.ToString() + " " + special2.ToString());
-
-		M("a & b", a & b);
-		M("a | b", a | b);
-		M("a ^ b", a ^ b);
-		M("~a", ~a);
-		M("a << 3", a << 3);
-		M("a >> 3", a >> 3);
-		M("a >>> 3", a >>> 3);
-		M("BitwiseAnd", Vector3.BitwiseAnd(a, b));
-		M("BitwiseOr", Vector3.BitwiseOr(a, b));
-		M("Xor", Vector3.Xor(a, b));
-		M("AndNot", Vector3.AndNot(a, b));
-		M("OnesComplement", Vector3.OnesComplement(a));
-		P("ConditionalSelect", Vector3.ConditionalSelect(Vector3.GreaterThan(a, b), a, b));
-
-		P("Abs", Vector3.Abs(a));
-		P("Add", Vector3.Add(a, b));
-		P("Subtract", Vector3.Subtract(a, b));
-		P("Multiply", Vector3.Multiply(a, b));
-		P("Multiply(v, s)", Vector3.Multiply(a, 0.7f));
-		P("Multiply(s, v)", Vector3.Multiply(0.7f, a));
-		P("Divide", Vector3.Divide(a, b));
-		P("Divide(v, s)", Vector3.Divide(a, 0.7f));
-		P("Negate", Vector3.Negate(a));
-		P("SquareRoot", Vector3.SquareRoot(Vector3.Abs(a)));
-		P("MultiplyAddEstimate", Vector3.MultiplyAddEstimate(a, b, c));
-		P("FusedMultiplyAdd", Vector3.FusedMultiplyAdd(a, b, c));
-		P("Sum", Vector3.Sum(b));
-		P("Dot", Vector3.Dot(a, b));
-		P("Cross", Vector3.Cross(a, b));
-		P("Cross(UnitX, UnitY)", Vector3.Cross(Vector3.UnitX, Vector3.UnitY));
-		P("Distance", Vector3.Distance(a, b));
-		P("DistanceSquared", Vector3.DistanceSquared(a, b));
-		P("Length", b.Length());
-		P("LengthSquared", b.LengthSquared());
-		P("Normalize", Vector3.Normalize(b));
-		P("Normalize(Zero)", Vector3.Normalize(Vector3.Zero));
-		P("Reflect", Vector3.Reflect(a, Vector3.Normalize(b)));
-		P("Lerp", Vector3.Lerp(a, b, 0.3f));
-		P("Lerp(0)", Vector3.Lerp(a, b, 0f));
-		P("Lerp(1)", Vector3.Lerp(a, b, 1f));
-		P("Lerp(vector)", Vector3.Lerp(a, b, new Vector3(0.25f, 0.9f, -0.5f)));
-		P("Min", Vector3.Min(a, b));
-		P("Max", Vector3.Max(a, b));
-		P("Clamp", Vector3.Clamp(c, Vector3.Min(a, b), Vector3.Max(a, b)));
-		P("Min(NaN, -0, inf)", Vector3.Min(special, new Vector3(1f, 0f, 5f)));
-		P("Max(NaN, -0, inf)", Vector3.Max(special, new Vector3(1f, 0f, 5f)));
-		P("MinNumber", Vector3.MinNumber(special, new Vector3(1f, 0f, 5f)));
-		P("MaxNumber", Vector3.MaxNumber(special, new Vector3(1f, 0f, 5f)));
-		P("MinNative", Vector3.MinNative(a, b));
-		P("MaxNative", Vector3.MaxNative(a, b));
-		P("ClampNative", Vector3.ClampNative(c, Vector3.Min(a, b), Vector3.Max(a, b)));
-		P("MinMagnitude", Vector3.MinMagnitude(a, c));
-		P("MaxMagnitude", Vector3.MaxMagnitude(a, c));
-		P("MinMagnitudeNumber", Vector3.MinMagnitudeNumber(special, c));
-		P("MaxMagnitudeNumber", Vector3.MaxMagnitudeNumber(special, c));
-		P("CopySign", Vector3.CopySign(a, c));
-		P("Round", Vector3.Round(new Vector3(2.5f, -3.5f, 0.4f)));
-		P("Round(AwayFromZero)", Vector3.Round(new Vector3(2.5f, -3.5f, 0.4f), MidpointRounding.AwayFromZero));
-		P("Round(ToPositiveInfinity)", Vector3.Round(new Vector3(2.5f, -3.5f, 0.4f), MidpointRounding.ToPositiveInfinity));
-		P("Truncate", Vector3.Truncate(new Vector3(2.7f, -3.7f, 0.4f)));
-		P("DegreesToRadians", Vector3.DegreesToRadians(new Vector3(90f, -37.5f, 180f)));
-		P("RadiansToDegrees", Vector3.RadiansToDegrees(a));
-		P("Hypot", Vector3.Hypot(a, b));
-		A("Sin", Vector3.Sin(a));
-		A("Cos", Vector3.Cos(a));
-		(Vector3 sin, Vector3 cos) = Vector3.SinCos(b);
-		A("SinCos sin", sin);
-		A("SinCos cos", cos);
-		A("Exp", Vector3.Exp(a));
-		A("Log", Vector3.Log(Vector3.Abs(b)));
-		A("Log2", Vector3.Log2(Vector3.Abs(b)));
+		Operators3(a, b, special, special2);
+		Bits3(a, b);
+		Arithmetic3(a, b, c);
+		Functions3(a, b, c, special);
 
 		M("Equals", Vector3.Equals(a, new Vector3(1.1f, 0f, 3.3f)));
 		M("GreaterThan", Vector3.GreaterThan(a, b));
@@ -1496,6 +1425,150 @@ internal static unsafe class Program
 		P("Shuffle", Vector3.Shuffle(a, 2, 0, 1));
 		P("Shuffle out of range", Vector3.Shuffle(a, 1, 3, 0));
 
+		Memory3(a, b, c);
+		Transform3(a, m, q);
+		Random3();
+	}
+
+	private static void Create3()
+	{
+		P("sizeof", sizeof(Vector3));
+		P("new(value)", new Vector3(3f));
+		P("new(Vector2, z)", new Vector3(new Vector2(1f, 2f), 3f));
+		P("new(span)", new Vector3(new float[] { 9f, 8f, 7f, 6f }));
+		P("Create(value)", Vector3.Create(4f));
+		P("Create(Vector2, z)", Vector3.Create(new Vector2(1f, 2f), 3f));
+		P("Create(x, y, z)", Vector3.Create(4f, 5f, 6f));
+		P("Create(span)", Vector3.Create(new float[] { 9f, 8f, 7f }));
+		P("CreateScalar", Vector3.CreateScalar(6f));
+		P("CreateScalarUnsafe.X", Vector3.CreateScalarUnsafe(6f).X);
+		P("Zero", Vector3.Zero);
+		P("One", Vector3.One);
+		P("UnitX", Vector3.UnitX);
+		P("UnitY", Vector3.UnitY);
+		P("UnitZ", Vector3.UnitZ);
+		P("E", Vector3.E);
+		P("Pi", Vector3.Pi);
+		P("Tau", Vector3.Tau);
+		P("Epsilon", Vector3.Epsilon);
+		P("NaN", Vector3.NaN);
+		P("NegativeInfinity", Vector3.NegativeInfinity);
+		P("PositiveInfinity", Vector3.PositiveInfinity);
+		P("NegativeZero", Vector3.NegativeZero);
+		M("AllBitsSet", Vector3.AllBitsSet);
+	}
+
+	private static void Operators3(Vector3 a, Vector3 b, Vector3 special, Vector3 special2)
+	{
+		P("a + b", a + b);
+		P("a - b", a - b);
+		P("a * b", a * b);
+		P("a * 3", a * 3.3f);
+		P("3 * a", 3.3f * a);
+		P("a / b", a / b);
+		P("a / 3", a / 3.3f);
+		P("-a", -a);
+		P("-Zero", -Vector3.Zero);
+		P("+a", +a);
+		P("a == a", a == a);
+		P("a == b", a == b);
+		P("a != b", a != b);
+		P("NaN == NaN", special == special);
+		P("NaN.Equals(NaN)", special.Equals(special));
+		P("a.Equals(b)", a.Equals(b));
+		P("a.Equals(object)", a.Equals((object)a));
+		P("a.Equals(other object)", a.Equals((object)"a"));
+		P("0 == -0", Vector3.Zero == Vector3.NegativeZero);
+		P("hash codes", a.GetHashCode() == new Vector3(1.1f, -2.2f, 3.3f).GetHashCode());
+		P("ToString", a.ToString());
+		P("ToString(G)", a.ToString("G"));
+		P("ToString special", special.ToString() + " " + special2.ToString());
+	}
+
+	private static void Bits3(Vector3 a, Vector3 b)
+	{
+		M("a & b", a & b);
+		M("a | b", a | b);
+		M("a ^ b", a ^ b);
+		M("~a", ~a);
+		M("a << 3", a << 3);
+		M("a >> 3", a >> 3);
+		M("a >>> 3", a >>> 3);
+		M("BitwiseAnd", Vector3.BitwiseAnd(a, b));
+		M("BitwiseOr", Vector3.BitwiseOr(a, b));
+		M("Xor", Vector3.Xor(a, b));
+		M("AndNot", Vector3.AndNot(a, b));
+		M("OnesComplement", Vector3.OnesComplement(a));
+		P("ConditionalSelect", Vector3.ConditionalSelect(Vector3.GreaterThan(a, b), a, b));
+	}
+
+	private static void Arithmetic3(Vector3 a, Vector3 b, Vector3 c)
+	{
+		P("Abs", Vector3.Abs(a));
+		P("Add", Vector3.Add(a, b));
+		P("Subtract", Vector3.Subtract(a, b));
+		P("Multiply", Vector3.Multiply(a, b));
+		P("Multiply(v, s)", Vector3.Multiply(a, 0.7f));
+		P("Multiply(s, v)", Vector3.Multiply(0.7f, a));
+		P("Divide", Vector3.Divide(a, b));
+		P("Divide(v, s)", Vector3.Divide(a, 0.7f));
+		P("Negate", Vector3.Negate(a));
+		P("SquareRoot", Vector3.SquareRoot(Vector3.Abs(a)));
+		P("MultiplyAddEstimate", Vector3.MultiplyAddEstimate(a, b, c));
+		P("FusedMultiplyAdd", Vector3.FusedMultiplyAdd(a, b, c));
+		P("Sum", Vector3.Sum(b));
+		P("Dot", Vector3.Dot(a, b));
+		P("Cross", Vector3.Cross(a, b));
+		P("Cross(UnitX, UnitY)", Vector3.Cross(Vector3.UnitX, Vector3.UnitY));
+		P("Distance", Vector3.Distance(a, b));
+		P("DistanceSquared", Vector3.DistanceSquared(a, b));
+		P("Length", b.Length());
+		P("LengthSquared", b.LengthSquared());
+		P("Normalize", Vector3.Normalize(b));
+		P("Normalize(Zero)", Vector3.Normalize(Vector3.Zero));
+		P("Reflect", Vector3.Reflect(a, Vector3.Normalize(b)));
+		P("Lerp", Vector3.Lerp(a, b, 0.3f));
+		P("Lerp(0)", Vector3.Lerp(a, b, 0f));
+		P("Lerp(1)", Vector3.Lerp(a, b, 1f));
+		P("Lerp(vector)", Vector3.Lerp(a, b, new Vector3(0.25f, 0.9f, -0.5f)));
+	}
+
+	private static void Functions3(Vector3 a, Vector3 b, Vector3 c, Vector3 special)
+	{
+		P("Min", Vector3.Min(a, b));
+		P("Max", Vector3.Max(a, b));
+		P("Clamp", Vector3.Clamp(c, Vector3.Min(a, b), Vector3.Max(a, b)));
+		P("Min(NaN, -0, inf)", Vector3.Min(special, new Vector3(1f, 0f, 5f)));
+		P("Max(NaN, -0, inf)", Vector3.Max(special, new Vector3(1f, 0f, 5f)));
+		P("MinNumber", Vector3.MinNumber(special, new Vector3(1f, 0f, 5f)));
+		P("MaxNumber", Vector3.MaxNumber(special, new Vector3(1f, 0f, 5f)));
+		P("MinNative", Vector3.MinNative(a, b));
+		P("MaxNative", Vector3.MaxNative(a, b));
+		P("ClampNative", Vector3.ClampNative(c, Vector3.Min(a, b), Vector3.Max(a, b)));
+		P("MinMagnitude", Vector3.MinMagnitude(a, c));
+		P("MaxMagnitude", Vector3.MaxMagnitude(a, c));
+		P("MinMagnitudeNumber", Vector3.MinMagnitudeNumber(special, c));
+		P("MaxMagnitudeNumber", Vector3.MaxMagnitudeNumber(special, c));
+		P("CopySign", Vector3.CopySign(a, c));
+		P("Round", Vector3.Round(new Vector3(2.5f, -3.5f, 0.4f)));
+		P("Round(AwayFromZero)", Vector3.Round(new Vector3(2.5f, -3.5f, 0.4f), MidpointRounding.AwayFromZero));
+		P("Round(ToPositiveInfinity)", Vector3.Round(new Vector3(2.5f, -3.5f, 0.4f), MidpointRounding.ToPositiveInfinity));
+		P("Truncate", Vector3.Truncate(new Vector3(2.7f, -3.7f, 0.4f)));
+		P("DegreesToRadians", Vector3.DegreesToRadians(new Vector3(90f, -37.5f, 180f)));
+		P("RadiansToDegrees", Vector3.RadiansToDegrees(a));
+		P("Hypot", Vector3.Hypot(a, b));
+		A("Sin", Vector3.Sin(a));
+		A("Cos", Vector3.Cos(a));
+		(Vector3 sin, Vector3 cos) = Vector3.SinCos(b);
+		A("SinCos sin", sin);
+		A("SinCos cos", cos);
+		A("Exp", Vector3.Exp(a));
+		A("Log", Vector3.Log(Vector3.Abs(b)));
+		A("Log2", Vector3.Log2(Vector3.Abs(b)));
+	}
+
+	private static void Memory3(Vector3 a, Vector3 b, Vector3 c)
+	{
 		float[] array = new float[8];
 		a.CopyTo(array);
 		b.CopyTo(array, 4);
@@ -1510,11 +1583,17 @@ internal static unsafe class Program
 		}
 		P("LoadUnsafe", Vector3.LoadUnsafe(ref array[0]));
 		P("LoadUnsafe offset", Vector3.LoadUnsafe(ref array[0], 4));
+	}
 
+	private static void Transform3(Vector3 a, Matrix4x4 m, Quaternion q)
+	{
 		P("Transform(Matrix4x4)", Vector3.Transform(a, m));
 		P("Transform(Quaternion)", Vector3.Transform(a, q));
 		P("TransformNormal(Matrix4x4)", Vector3.TransformNormal(a, m));
+	}
 
+	private static void Random3()
+	{
 		seed = 30;
 		for (int i = 0; i < 300; i++)
 		{
@@ -1563,33 +1642,7 @@ internal static unsafe class Program
 		Matrix4x4 m = SampleMatrix();
 		Quaternion q = SampleQuaternion();
 
-		P("sizeof", sizeof(Vector4));
-		P("new(value)", new Vector4(3f));
-		P("new(Vector2, z, w)", new Vector4(new Vector2(1f, 2f), 3f, 4f));
-		P("new(Vector3, w)", new Vector4(new Vector3(1f, 2f, 3f), 4f));
-		P("new(span)", new Vector4(new float[] { 9f, 8f, 7f, 6f, 5f }));
-		P("Create(value)", Vector4.Create(4f));
-		P("Create(Vector2, z, w)", Vector4.Create(new Vector2(1f, 2f), 3f, 4f));
-		P("Create(Vector3, w)", Vector4.Create(new Vector3(1f, 2f, 3f), 4f));
-		P("Create(x, y, z, w)", Vector4.Create(4f, 5f, 6f, 7f));
-		P("Create(span)", Vector4.Create(new float[] { 9f, 8f, 7f, 6f }));
-		P("CreateScalar", Vector4.CreateScalar(6f));
-		P("CreateScalarUnsafe.X", Vector4.CreateScalarUnsafe(6f).X);
-		P("Zero", Vector4.Zero);
-		P("One", Vector4.One);
-		P("UnitX", Vector4.UnitX);
-		P("UnitY", Vector4.UnitY);
-		P("UnitZ", Vector4.UnitZ);
-		P("UnitW", Vector4.UnitW);
-		P("E", Vector4.E);
-		P("Pi", Vector4.Pi);
-		P("Tau", Vector4.Tau);
-		P("Epsilon", Vector4.Epsilon);
-		P("NaN", Vector4.NaN);
-		P("NegativeInfinity", Vector4.NegativeInfinity);
-		P("PositiveInfinity", Vector4.PositiveInfinity);
-		P("NegativeZero", Vector4.NegativeZero);
-		M("AllBitsSet", Vector4.AllBitsSet);
+		Create4();
 
 		P("a[0]", a[0]);
 		P("a[3]", a[3]);
@@ -1622,99 +1675,10 @@ internal static unsafe class Program
 			Console.WriteLine("new(short span) throws ArgumentOutOfRangeException");
 		}
 
-		P("a + b", a + b);
-		P("a - b", a - b);
-		P("a * b", a * b);
-		P("a * 3", a * 3.3f);
-		P("3 * a", 3.3f * a);
-		P("a / b", a / b);
-		P("a / 3", a / 3.3f);
-		P("-a", -a);
-		P("-Zero", -Vector4.Zero);
-		P("+a", +a);
-		P("a == a", a == a);
-		P("a == b", a == b);
-		P("a != b", a != b);
-		P("NaN == NaN", special == special);
-		P("NaN.Equals(NaN)", special.Equals(special));
-		P("a.Equals(b)", a.Equals(b));
-		P("a.Equals(object)", a.Equals((object)a));
-		P("a.Equals(other object)", a.Equals((object)"a"));
-		P("0 == -0", Vector4.Zero == Vector4.NegativeZero);
-		P("hash codes", a.GetHashCode() == new Vector4(1.1f, -2.2f, 3.3f, -4.4f).GetHashCode());
-		P("ToString", a.ToString());
-		P("ToString(G)", a.ToString("G"));
-		P("ToString special", special.ToString() + " " + special2.ToString());
-
-		M("a & b", a & b);
-		M("a | b", a | b);
-		M("a ^ b", a ^ b);
-		M("~a", ~a);
-		M("a << 3", a << 3);
-		M("a >> 3", a >> 3);
-		M("a >>> 3", a >>> 3);
-		M("BitwiseAnd", Vector4.BitwiseAnd(a, b));
-		M("BitwiseOr", Vector4.BitwiseOr(a, b));
-		M("Xor", Vector4.Xor(a, b));
-		M("AndNot", Vector4.AndNot(a, b));
-		M("OnesComplement", Vector4.OnesComplement(a));
-		P("ConditionalSelect", Vector4.ConditionalSelect(Vector4.GreaterThan(a, b), a, b));
-
-		P("Abs", Vector4.Abs(a));
-		P("Add", Vector4.Add(a, b));
-		P("Subtract", Vector4.Subtract(a, b));
-		P("Multiply", Vector4.Multiply(a, b));
-		P("Multiply(v, s)", Vector4.Multiply(a, 0.7f));
-		P("Multiply(s, v)", Vector4.Multiply(0.7f, a));
-		P("Divide", Vector4.Divide(a, b));
-		P("Divide(v, s)", Vector4.Divide(a, 0.7f));
-		P("Negate", Vector4.Negate(a));
-		P("SquareRoot", Vector4.SquareRoot(Vector4.Abs(a)));
-		P("MultiplyAddEstimate", Vector4.MultiplyAddEstimate(a, b, c));
-		P("FusedMultiplyAdd", Vector4.FusedMultiplyAdd(a, b, c));
-		P("Sum", Vector4.Sum(b));
-		P("Dot", Vector4.Dot(a, b));
-		P("Cross", Vector4.Cross(a, b));
-		P("Distance", Vector4.Distance(a, b));
-		P("DistanceSquared", Vector4.DistanceSquared(a, b));
-		P("Length", b.Length());
-		P("LengthSquared", b.LengthSquared());
-		P("Normalize", Vector4.Normalize(b));
-		P("Normalize(Zero)", Vector4.Normalize(Vector4.Zero));
-		P("Lerp", Vector4.Lerp(a, b, 0.3f));
-		P("Lerp(0)", Vector4.Lerp(a, b, 0f));
-		P("Lerp(1)", Vector4.Lerp(a, b, 1f));
-		P("Lerp(vector)", Vector4.Lerp(a, b, new Vector4(0.25f, 0.9f, -0.5f, 2f)));
-		P("Min", Vector4.Min(a, b));
-		P("Max", Vector4.Max(a, b));
-		P("Clamp", Vector4.Clamp(c, Vector4.Min(a, b), Vector4.Max(a, b)));
-		P("Min(special)", Vector4.Min(special, new Vector4(1f, 0f, 5f, 5f)));
-		P("Max(special)", Vector4.Max(special, new Vector4(1f, 0f, 5f, 5f)));
-		P("MinNumber", Vector4.MinNumber(special, new Vector4(1f, 0f, 5f, 5f)));
-		P("MaxNumber", Vector4.MaxNumber(special, new Vector4(1f, 0f, 5f, 5f)));
-		P("MinNative", Vector4.MinNative(a, b));
-		P("MaxNative", Vector4.MaxNative(a, b));
-		P("ClampNative", Vector4.ClampNative(c, Vector4.Min(a, b), Vector4.Max(a, b)));
-		P("MinMagnitude", Vector4.MinMagnitude(a, c));
-		P("MaxMagnitude", Vector4.MaxMagnitude(a, c));
-		P("MinMagnitudeNumber", Vector4.MinMagnitudeNumber(special, c));
-		P("MaxMagnitudeNumber", Vector4.MaxMagnitudeNumber(special, c));
-		P("CopySign", Vector4.CopySign(a, c));
-		P("Round", Vector4.Round(new Vector4(2.5f, -3.5f, 0.4f, -0.6f)));
-		P("Round(AwayFromZero)", Vector4.Round(new Vector4(2.5f, -3.5f, 0.4f, -0.5f), MidpointRounding.AwayFromZero));
-		P("Round(ToNegativeInfinity)", Vector4.Round(new Vector4(2.5f, -3.5f, 0.4f, -0.5f), MidpointRounding.ToNegativeInfinity));
-		P("Truncate", Vector4.Truncate(new Vector4(2.7f, -3.7f, 0.4f, -0.6f)));
-		P("DegreesToRadians", Vector4.DegreesToRadians(new Vector4(90f, -37.5f, 180f, 1f)));
-		P("RadiansToDegrees", Vector4.RadiansToDegrees(a));
-		P("Hypot", Vector4.Hypot(a, b));
-		A("Sin", Vector4.Sin(a));
-		A("Cos", Vector4.Cos(a));
-		(Vector4 sin, Vector4 cos) = Vector4.SinCos(b);
-		A("SinCos sin", sin);
-		A("SinCos cos", cos);
-		A("Exp", Vector4.Exp(a));
-		A("Log", Vector4.Log(Vector4.Abs(b)));
-		A("Log2", Vector4.Log2(Vector4.Abs(b)));
+		Operators4(a, b, special, special2);
+		Bits4(a, b);
+		Arithmetic4(a, b, c);
+		Functions4(a, b, c, special);
 
 		M("Equals", Vector4.Equals(a, new Vector4(1.1f, 0f, 3.3f, 0f)));
 		M("GreaterThan", Vector4.GreaterThan(a, b));
@@ -1763,6 +1727,151 @@ internal static unsafe class Program
 		P("Shuffle", Vector4.Shuffle(a, 3, 2, 0, 1));
 		P("Shuffle out of range", Vector4.Shuffle(a, 1, 4, 0, 200));
 
+		Memory4(a, b, c);
+		Transform4(a, m, q);
+		Random4();
+	}
+
+	private static void Create4()
+	{
+		P("sizeof", sizeof(Vector4));
+		P("new(value)", new Vector4(3f));
+		P("new(Vector2, z, w)", new Vector4(new Vector2(1f, 2f), 3f, 4f));
+		P("new(Vector3, w)", new Vector4(new Vector3(1f, 2f, 3f), 4f));
+		P("new(span)", new Vector4(new float[] { 9f, 8f, 7f, 6f, 5f }));
+		P("Create(value)", Vector4.Create(4f));
+		P("Create(Vector2, z, w)", Vector4.Create(new Vector2(1f, 2f), 3f, 4f));
+		P("Create(Vector3, w)", Vector4.Create(new Vector3(1f, 2f, 3f), 4f));
+		P("Create(x, y, z, w)", Vector4.Create(4f, 5f, 6f, 7f));
+		P("Create(span)", Vector4.Create(new float[] { 9f, 8f, 7f, 6f }));
+		P("CreateScalar", Vector4.CreateScalar(6f));
+		P("CreateScalarUnsafe.X", Vector4.CreateScalarUnsafe(6f).X);
+		P("Zero", Vector4.Zero);
+		P("One", Vector4.One);
+		P("UnitX", Vector4.UnitX);
+		P("UnitY", Vector4.UnitY);
+		P("UnitZ", Vector4.UnitZ);
+		P("UnitW", Vector4.UnitW);
+		P("E", Vector4.E);
+		P("Pi", Vector4.Pi);
+		P("Tau", Vector4.Tau);
+		P("Epsilon", Vector4.Epsilon);
+		P("NaN", Vector4.NaN);
+		P("NegativeInfinity", Vector4.NegativeInfinity);
+		P("PositiveInfinity", Vector4.PositiveInfinity);
+		P("NegativeZero", Vector4.NegativeZero);
+		M("AllBitsSet", Vector4.AllBitsSet);
+	}
+
+	private static void Operators4(Vector4 a, Vector4 b, Vector4 special, Vector4 special2)
+	{
+		P("a + b", a + b);
+		P("a - b", a - b);
+		P("a * b", a * b);
+		P("a * 3", a * 3.3f);
+		P("3 * a", 3.3f * a);
+		P("a / b", a / b);
+		P("a / 3", a / 3.3f);
+		P("-a", -a);
+		P("-Zero", -Vector4.Zero);
+		P("+a", +a);
+		P("a == a", a == a);
+		P("a == b", a == b);
+		P("a != b", a != b);
+		P("NaN == NaN", special == special);
+		P("NaN.Equals(NaN)", special.Equals(special));
+		P("a.Equals(b)", a.Equals(b));
+		P("a.Equals(object)", a.Equals((object)a));
+		P("a.Equals(other object)", a.Equals((object)"a"));
+		P("0 == -0", Vector4.Zero == Vector4.NegativeZero);
+		P("hash codes", a.GetHashCode() == new Vector4(1.1f, -2.2f, 3.3f, -4.4f).GetHashCode());
+		P("ToString", a.ToString());
+		P("ToString(G)", a.ToString("G"));
+		P("ToString special", special.ToString() + " " + special2.ToString());
+	}
+
+	private static void Bits4(Vector4 a, Vector4 b)
+	{
+		M("a & b", a & b);
+		M("a | b", a | b);
+		M("a ^ b", a ^ b);
+		M("~a", ~a);
+		M("a << 3", a << 3);
+		M("a >> 3", a >> 3);
+		M("a >>> 3", a >>> 3);
+		M("BitwiseAnd", Vector4.BitwiseAnd(a, b));
+		M("BitwiseOr", Vector4.BitwiseOr(a, b));
+		M("Xor", Vector4.Xor(a, b));
+		M("AndNot", Vector4.AndNot(a, b));
+		M("OnesComplement", Vector4.OnesComplement(a));
+		P("ConditionalSelect", Vector4.ConditionalSelect(Vector4.GreaterThan(a, b), a, b));
+	}
+
+	private static void Arithmetic4(Vector4 a, Vector4 b, Vector4 c)
+	{
+		P("Abs", Vector4.Abs(a));
+		P("Add", Vector4.Add(a, b));
+		P("Subtract", Vector4.Subtract(a, b));
+		P("Multiply", Vector4.Multiply(a, b));
+		P("Multiply(v, s)", Vector4.Multiply(a, 0.7f));
+		P("Multiply(s, v)", Vector4.Multiply(0.7f, a));
+		P("Divide", Vector4.Divide(a, b));
+		P("Divide(v, s)", Vector4.Divide(a, 0.7f));
+		P("Negate", Vector4.Negate(a));
+		P("SquareRoot", Vector4.SquareRoot(Vector4.Abs(a)));
+		P("MultiplyAddEstimate", Vector4.MultiplyAddEstimate(a, b, c));
+		P("FusedMultiplyAdd", Vector4.FusedMultiplyAdd(a, b, c));
+		P("Sum", Vector4.Sum(b));
+		P("Dot", Vector4.Dot(a, b));
+		P("Cross", Vector4.Cross(a, b));
+		P("Distance", Vector4.Distance(a, b));
+		P("DistanceSquared", Vector4.DistanceSquared(a, b));
+		P("Length", b.Length());
+		P("LengthSquared", b.LengthSquared());
+		P("Normalize", Vector4.Normalize(b));
+		P("Normalize(Zero)", Vector4.Normalize(Vector4.Zero));
+		P("Lerp", Vector4.Lerp(a, b, 0.3f));
+		P("Lerp(0)", Vector4.Lerp(a, b, 0f));
+		P("Lerp(1)", Vector4.Lerp(a, b, 1f));
+		P("Lerp(vector)", Vector4.Lerp(a, b, new Vector4(0.25f, 0.9f, -0.5f, 2f)));
+	}
+
+	private static void Functions4(Vector4 a, Vector4 b, Vector4 c, Vector4 special)
+	{
+		P("Min", Vector4.Min(a, b));
+		P("Max", Vector4.Max(a, b));
+		P("Clamp", Vector4.Clamp(c, Vector4.Min(a, b), Vector4.Max(a, b)));
+		P("Min(special)", Vector4.Min(special, new Vector4(1f, 0f, 5f, 5f)));
+		P("Max(special)", Vector4.Max(special, new Vector4(1f, 0f, 5f, 5f)));
+		P("MinNumber", Vector4.MinNumber(special, new Vector4(1f, 0f, 5f, 5f)));
+		P("MaxNumber", Vector4.MaxNumber(special, new Vector4(1f, 0f, 5f, 5f)));
+		P("MinNative", Vector4.MinNative(a, b));
+		P("MaxNative", Vector4.MaxNative(a, b));
+		P("ClampNative", Vector4.ClampNative(c, Vector4.Min(a, b), Vector4.Max(a, b)));
+		P("MinMagnitude", Vector4.MinMagnitude(a, c));
+		P("MaxMagnitude", Vector4.MaxMagnitude(a, c));
+		P("MinMagnitudeNumber", Vector4.MinMagnitudeNumber(special, c));
+		P("MaxMagnitudeNumber", Vector4.MaxMagnitudeNumber(special, c));
+		P("CopySign", Vector4.CopySign(a, c));
+		P("Round", Vector4.Round(new Vector4(2.5f, -3.5f, 0.4f, -0.6f)));
+		P("Round(AwayFromZero)", Vector4.Round(new Vector4(2.5f, -3.5f, 0.4f, -0.5f), MidpointRounding.AwayFromZero));
+		P("Round(ToNegativeInfinity)", Vector4.Round(new Vector4(2.5f, -3.5f, 0.4f, -0.5f), MidpointRounding.ToNegativeInfinity));
+		P("Truncate", Vector4.Truncate(new Vector4(2.7f, -3.7f, 0.4f, -0.6f)));
+		P("DegreesToRadians", Vector4.DegreesToRadians(new Vector4(90f, -37.5f, 180f, 1f)));
+		P("RadiansToDegrees", Vector4.RadiansToDegrees(a));
+		P("Hypot", Vector4.Hypot(a, b));
+		A("Sin", Vector4.Sin(a));
+		A("Cos", Vector4.Cos(a));
+		(Vector4 sin, Vector4 cos) = Vector4.SinCos(b);
+		A("SinCos sin", sin);
+		A("SinCos cos", cos);
+		A("Exp", Vector4.Exp(a));
+		A("Log", Vector4.Log(Vector4.Abs(b)));
+		A("Log2", Vector4.Log2(Vector4.Abs(b)));
+	}
+
+	private static void Memory4(Vector4 a, Vector4 b, Vector4 c)
+	{
 		float[] array = new float[9];
 		a.CopyTo(array);
 		b.CopyTo(array, 5);
@@ -1777,14 +1886,20 @@ internal static unsafe class Program
 		}
 		P("LoadUnsafe", Vector4.LoadUnsafe(ref array[0]));
 		P("LoadUnsafe offset", Vector4.LoadUnsafe(ref array[0], 5));
+	}
 
+	private static void Transform4(Vector4 a, Matrix4x4 m, Quaternion q)
+	{
 		P("Transform(Vector2, Matrix4x4)", Vector4.Transform(new Vector2(1.5f, -2.25f), m));
 		P("Transform(Vector3, Matrix4x4)", Vector4.Transform(new Vector3(1.1f, -2.2f, 3.3f), m));
 		P("Transform(Vector4, Matrix4x4)", Vector4.Transform(a, m));
 		P("Transform(Vector2, Quaternion)", Vector4.Transform(new Vector2(1.5f, -2.25f), q));
 		P("Transform(Vector3, Quaternion)", Vector4.Transform(new Vector3(1.1f, -2.2f, 3.3f), q));
 		P("Transform(Vector4, Quaternion)", Vector4.Transform(a, q));
+	}
 
+	private static void Random4()
+	{
 		seed = 40;
 		for (int i = 0; i < 300; i++)
 		{

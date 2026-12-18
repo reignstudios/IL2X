@@ -467,10 +467,23 @@ internal static class Program
 		}
 	}
 
+	// Several methods and not one: a method of that length becomes one C function, and the compiler of Firefox
+	// for asm.js takes more memory the larger a function is (DOCS.md, "asm.js").
 	private static void Serializer()
 	{
 		Console.WriteLine("-- serializer");
 
+		SerializerPerson();
+		SerializerLists();
+		SerializerAttributes();
+		SerializerCollections();
+		SerializerCallbacks();
+		SerializerTypes();
+		SerializerFailures();
+	}
+
+	private static void SerializerPerson()
+	{
 		var person = new Person
 		{
 			Name = "Ada <Lovelace>",
@@ -501,7 +514,10 @@ internal static class Program
 			+ " " + JsonSerializer.Deserialize("\"write, READ\"", WebContext.Default.Access) + " " + JsonSerializer.Deserialize("4", WebContext.Default.Access));
 		Person web = JsonSerializer.Deserialize("{\"NAME\": \"Upper\", \"age\": \"41\", \"priority\": \"normal\", \"key\": \"01234567-89ab-cdef-0123-456789abcdef\", \"unknown\": [1, {\"x\": 2}]}", WebContext.Default.Person)!;
 		Console.WriteLine(web.Name + " " + web.Age + " " + web.Priority);
+	}
 
+	private static void SerializerLists()
+	{
 		// lists, records with constructors, structs, dictionaries of anything
 		string list = JsonSerializer.Serialize(new List<Todo> { new Todo(1, "a", false), new Todo(2, "b", true, new DateTime(2024, 5, 17)) }, AppJsonContext.Default.ListTodo);
 		Console.WriteLine(list);
@@ -522,7 +538,10 @@ internal static class Program
 		var kinds = new List<string>();
 		foreach (KeyValuePair<string, object> entry in bagBack) kinds.Add(entry.Key + ":" + (entry.Value == null ? "null" : entry.Value.GetType().Name + "/" + ((JsonElement)entry.Value).ValueKind));
 		Console.WriteLine(string.Join(" ", kinds));
+	}
 
+	private static void SerializerAttributes()
+	{
 		// attributes of properties and the built-in converters
 		var settings = new Settings
 		{
@@ -547,7 +566,10 @@ internal static class Program
 		Try("element that is no value", () => JsonSerializer.Serialize(sparse, PlainContext.Default.Settings));
 		sparse.Raw = JsonDocument.Parse("7").RootElement;
 		Console.WriteLine(Ascii(JsonSerializer.Serialize(sparse, PlainContext.Default.Settings)));
+	}
 
+	private static void SerializerCollections()
+	{
 		// collections
 		var shapes = new Shapes
 		{
@@ -568,12 +590,18 @@ internal static class Program
 		Console.WriteLine(JsonSerializer.Serialize(shapesBack, PlainContext.Default.Shapes) == shapesJson);
 		Console.WriteLine(shapesBack.Named["a"].X + " " + shapesBack.ById[7] + " " + shapesBack.ByPriority[Priority.High] + " " + shapesBack.Numbers.Count + " " + shapesBack.Grid[2][0]
 			+ " " + shapesBack.Maybe[0]!.Value.Y + " " + (shapesBack.Maybe[1] == null) + " " + shapesBack.Queue.Dequeue() + " " + shapesBack.Set.Contains(5));
+	}
 
+	private static void SerializerCallbacks()
+	{
 		// callbacks
 		var tracked = new Tracked { Value = 3 };
 		Console.WriteLine(JsonSerializer.Serialize(tracked, PlainContext.Default.Tracked) + " " + tracked.Log);
 		Console.WriteLine(JsonSerializer.Deserialize("{\"Value\": 8}", PlainContext.Default.Tracked)!.Log);
+	}
 
+	private static void SerializerTypes()
+	{
 		// other ways to say which type
 		Console.WriteLine(JsonSerializer.Serialize(new Todo(1, "by type", false), typeof(Todo), PlainContext.Default));
 		Console.WriteLine(JsonSerializer.Serialize(new Todo(2, "by options", false), PlainContext.Default.Options));
@@ -603,7 +631,10 @@ internal static class Program
 			writer.WriteEndObject();
 		}
 		Console.WriteLine(Utf8(stream));
+	}
 
+	private static void SerializerFailures()
+	{
 		// what goes wrong
 		Fail("wrong type", () => JsonSerializer.Deserialize("{\"name\": \"x\", \"age\": \"old\", \"key\": \"01234567-89ab-cdef-0123-456789abcdef\"}", AppJsonContext.Default.Person));
 		Fail("nested", () => JsonSerializer.Deserialize("{\"key\": \"01234567-89ab-cdef-0123-456789abcdef\",\n \"todos\": [{\"id\": 1}, {\"id\": true}]}", AppJsonContext.Default.Person));

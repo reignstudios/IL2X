@@ -79,13 +79,29 @@ internal static partial class Program
 		P("categories", ((int)char.GetUnicodeCategory('A')).ToString() + " " + ((int)char.GetUnicodeCategory('a')).ToString() + " " + ((int)char.GetUnicodeCategory('1')).ToString() + " " + ((int)char.GetUnicodeCategory(' ')).ToString() + " " + ((int)char.GetUnicodeCategory('\n')).ToString() + " " + ((int)char.GetUnicodeCategory('$')).ToString() + " " + ((int)char.GetUnicodeCategory('_')).ToString() + " " + ((int)char.GetUnicodeCategory('\u00AB')).ToString() + " " + ((int)char.GetUnicodeCategory("a-", 1)).ToString());
 	}
 
-	private static unsafe void Strings()
+	// Several methods and not one: a method of that length becomes one C function, and the compiler of Firefox
+	// for asm.js takes more memory the larger a function is (DOCS.md, "asm.js").
+	private static void Strings()
 	{
 		Section("strings");
 
 		string text = "Hello, World";
 		string? nothing = null;
 
+		StringConstructors();
+		StringBasics(text, nothing);
+		StringCompare(nothing);
+		StringSearching(text);
+		StringParts(text);
+		StringCopies(text);
+		StringSpans(text, nothing);
+		StringEnumeration();
+		StringSplit();
+		StringJoin(nothing);
+	}
+
+	private static unsafe void StringConstructors()
+	{
 		// constructors
 		char[] letters = { 'a', 'b', 'c', 'd', 'e' };
 		P("ctor", new string('x', 3) + " " + new string(letters) + " " + new string(letters, 1, 3) + " " + new string(letters.AsSpan(2)) + " [" + new string('x', 0) + "] [" + new string((char[]?)null) + "] " + Try(() => new string('x', -1)) + " " + Try(() => new string(letters, 3, 5)));
@@ -100,14 +116,20 @@ internal static partial class Program
 		{
 			P("ctor terminated", new string(pointer) + " " + new string((sbyte*)bytePointer) + " " + new string((sbyte*)bytePointer, 1, 2));
 		}
+	}
 
+	private static void StringBasics(string text, string? nothing)
+	{
 		// basics
 		P("length", text.Length.ToString() + " " + string.Empty.Length.ToString() + " " + "".Length.ToString());
 		P("indexer", text[0].ToString() + text[text.Length - 1].ToString() + " " + Try(() => text[text.Length].ToString()) + " " + Try(() => text[-1].ToString()));
 		P("null or empty", string.IsNullOrEmpty(nothing).ToString() + " " + string.IsNullOrEmpty("").ToString() + " " + string.IsNullOrEmpty(" ").ToString() + " " + string.IsNullOrWhiteSpace(nothing).ToString() + " " + string.IsNullOrWhiteSpace(" \t\r\n\u00A0\u2003").ToString() + " " + string.IsNullOrWhiteSpace(" x ").ToString());
 		P("equality", (text == "Hello, " + "World".ToString()).ToString() + " " + (text != "hello, world").ToString() + " " + text.Equals("Hello, World").ToString() + " " + text.Equals((object)"Hello, World").ToString() + " " + text.Equals((object)5).ToString() + " " + text.Equals(nothing).ToString() + " " + string.Equals(nothing, nothing).ToString() + " " + string.Equals(nothing, "").ToString() + " " + string.Equals("a", "a").ToString());
 		P("equality comparison", text.Equals("HELLO, WORLD", StringComparison.OrdinalIgnoreCase).ToString() + " " + text.Equals("HELLO, WORLD", StringComparison.Ordinal).ToString() + " " + string.Equals("abc", "ABC", StringComparison.InvariantCultureIgnoreCase).ToString() + " " + string.Equals("abc", "ABC", StringComparison.CurrentCulture).ToString() + " " + string.Equals("\u00E4", "\u00C4", StringComparison.OrdinalIgnoreCase).ToString() + " " + string.Equals(nothing, "a", StringComparison.OrdinalIgnoreCase).ToString() + " " + Try(() => "a".Equals("a", (StringComparison)99).ToString()));
+	}
 
+	private static void StringCompare(string? nothing)
+	{
 		// comparison: only the sign is defined
 		P("Compare", Sign(string.Compare("a", "b")).ToString() + " " + Sign(string.Compare("b", "a")).ToString() + " " + Sign(string.Compare("a", "a")).ToString() + " " + Sign(string.Compare("a", "B")).ToString() + " " + Sign(string.Compare("a", "B", true)).ToString() + " " + Sign(string.Compare("a", "B", StringComparison.OrdinalIgnoreCase)).ToString() + " " + Sign(string.Compare("_", "a", StringComparison.OrdinalIgnoreCase)).ToString() + " " + Sign(string.Compare("_", "a", StringComparison.Ordinal)).ToString() + " " + Sign(string.Compare(nothing, "a")).ToString() + " " + Sign(string.Compare("a", nothing)).ToString() + " " + Sign(string.Compare(nothing, nothing)).ToString() + " " + Sign(string.Compare("abc", "ab")).ToString() + " " + Sign(string.Compare("", "a")).ToString());
 		P("Compare ranges", Sign(string.Compare("xxabc", 2, "yyabd", 2, 2)).ToString() + " " + Sign(string.Compare("xxabc", 2, "yyabd", 2, 3)).ToString() + " " + Sign(string.Compare("xxABC", 2, "yyabc", 2, 3, true)).ToString() + " " + Sign(string.Compare("xxABC", 2, "yyabc", 2, 3, StringComparison.Ordinal)).ToString() + " " + Sign(string.Compare("abc", 1, "abc", 1, 10)).ToString() + " " + Sign(string.Compare("a", "A", false, CultureInfo.InvariantCulture)).ToString() + " " + Sign(string.Compare("a", "A", true, CultureInfo.InvariantCulture)).ToString());
@@ -116,7 +138,10 @@ internal static partial class Program
 		IComparable<string> comparable = "b";
 		IEquatable<string> equatable = "b";
 		P("interfaces", Sign(comparable.CompareTo("a")).ToString() + " " + equatable.Equals("b").ToString() + " " + ("abc".GetHashCode() == ("ab" + "c".ToString()).GetHashCode()).ToString() + " " + ("abc".GetHashCode(StringComparison.OrdinalIgnoreCase) == "ABC".GetHashCode(StringComparison.OrdinalIgnoreCase)).ToString() + " " + (string.GetHashCode("abc".AsSpan()) == string.GetHashCode("xabc".AsSpan(1))).ToString());
+	}
 
+	private static void StringSearching(string text)
+	{
 		// searching
 		P("Contains", text.Contains("World").ToString() + " " + text.Contains("world").ToString() + " " + text.Contains("world", StringComparison.OrdinalIgnoreCase).ToString() + " " + text.Contains('W').ToString() + " " + text.Contains('w').ToString() + " " + text.Contains('w', StringComparison.OrdinalIgnoreCase).ToString() + " " + text.Contains("").ToString() + " " + Try(() => text.Contains((string)null!).ToString()));
 		P("StartsWith", text.StartsWith("Hello").ToString() + " " + text.StartsWith("hello").ToString() + " " + text.StartsWith("hello", StringComparison.OrdinalIgnoreCase).ToString() + " " + text.StartsWith("hello", true, CultureInfo.InvariantCulture).ToString() + " " + text.StartsWith('H').ToString() + " " + text.StartsWith('h').ToString() + " " + text.StartsWith("").ToString() + " " + "".StartsWith('a').ToString() + " " + text.StartsWith(text + "!").ToString() + " " + Try(() => text.StartsWith((string)null!).ToString()));
@@ -126,7 +151,10 @@ internal static partial class Program
 		P("LastIndexOf char", text.LastIndexOf('o').ToString() + " " + text.LastIndexOf('o', 7).ToString() + " " + text.LastIndexOf('o', 7, 3).ToString() + " " + text.LastIndexOf('o', 7, 4).ToString() + " " + text.LastIndexOf('z').ToString() + " " + "".LastIndexOf('a').ToString() + " " + text.LastIndexOf('H', 0).ToString());
 		P("LastIndexOf string", text.LastIndexOf("o").ToString() + " " + text.LastIndexOf("l", 8).ToString() + " " + text.LastIndexOf("l", 8, 5).ToString() + " " + text.LastIndexOf("l", 8, 6).ToString() + " " + text.LastIndexOf("WORLD").ToString() + " " + text.LastIndexOf("WORLD", StringComparison.OrdinalIgnoreCase).ToString() + " " + text.LastIndexOf("L", 8, StringComparison.OrdinalIgnoreCase).ToString() + " " + text.LastIndexOf("L", 8, 6, StringComparison.OrdinalIgnoreCase).ToString() + " " + text.LastIndexOf("").ToString() + " " + text.LastIndexOf("", 3).ToString() + " " + "".LastIndexOf("").ToString() + " " + "".LastIndexOf("a").ToString() + " " + "abcabc".LastIndexOf("abc").ToString() + " " + "abcabc".LastIndexOf("abc", 4).ToString() + " " + "abcabc".LastIndexOf("abc", 5).ToString() + " " + "abcabc".LastIndexOf("abc", 2).ToString() + " " + "abcabc".LastIndexOf("abc", 1).ToString());
 		P("IndexOfAny", text.IndexOfAny(new char[] { 'x', 'o', 'W' }).ToString() + " " + text.IndexOfAny(new char[] { 'x', 'o', 'W' }, 5).ToString() + " " + text.IndexOfAny(new char[] { 'x', 'o', 'W' }, 5, 2).ToString() + " " + text.IndexOfAny(new char[] { 'x', 'y' }).ToString() + " " + text.IndexOfAny(new char[0]).ToString() + " " + text.LastIndexOfAny(new char[] { 'x', 'o', 'W' }).ToString() + " " + text.LastIndexOfAny(new char[] { 'x', 'o', 'W' }, 7).ToString() + " " + text.LastIndexOfAny(new char[] { 'x', 'o', 'W' }, 7, 3).ToString() + " " + text.LastIndexOfAny(new char[] { 'x', 'y' }).ToString() + " " + Try(() => text.IndexOfAny(null!).ToString()));
+	}
 
+	private static void StringParts(string text)
+	{
 		// parts
 		P("Substring", text.Substring(7) + " " + text.Substring(0, 5) + " [" + text.Substring(text.Length) + "] [" + text.Substring(3, 0) + "] " + Try(() => text.Substring(13)) + " " + Try(() => text.Substring(-1)) + " " + Try(() => text.Substring(10, 5)) + " " + Try(() => text.Substring(0, -1)) + " " + object.ReferenceEquals(text.Substring(0), text).ToString());
 		P("Remove", text.Remove(5) + " " + text.Remove(5, 2) + " [" + text.Remove(0) + "] " + text.Remove(0, 0) + " " + Try(() => text.Remove(13)) + " " + Try(() => text.Remove(10, 5)) + " " + Try(() => text.Remove(-1)));
@@ -137,7 +165,10 @@ internal static partial class Program
 		P("Trim", "[" + "  x y  ".Trim() + "] [" + "  x y  ".TrimStart() + "] [" + "  x y  ".TrimEnd() + "] [" + "\t\r\n x \u00A0\u2003".Trim() + "] [" + "   ".Trim() + "] [" + "".Trim() + "] [" + "xxhixx".Trim('x') + "] [" + "xxhixx".TrimStart('x') + "] [" + "xxhixx".TrimEnd('x') + "] [" + "abhiba".Trim('a', 'b') + "] [" + "abhiba".TrimStart('a', 'b') + "] [" + "abhiba".TrimEnd(new char[] { 'a', 'b' }) + "] [" + " hi ".Trim((char[]?)null) + "] [" + " hi ".Trim(new char[0]) + "] [" + "xxx".Trim('x') + "]");
 		P("case", text.ToUpper() + " " + text.ToLower() + " " + text.ToUpperInvariant() + " " + text.ToLowerInvariant() + " " + text.ToUpper(CultureInfo.InvariantCulture) + " " + text.ToLower(CultureInfo.InvariantCulture) + " " + Codes("stra\u00DFe \u00FF\u00B5\u00E9".ToUpperInvariant()) + " " + Codes("\u00C9\u00D7\u0178 I".ToLowerInvariant()) + " " + object.ReferenceEquals("abc".ToLower(), "abc".ToLower()).ToString());
 		P("chars", new string(text.ToCharArray()) + " " + new string(text.ToCharArray(7, 5)) + " " + text.ToCharArray(3, 0).Length.ToString() + " " + Try(() => new string(text.ToCharArray(10, 5))));
+	}
 
+	private static void StringCopies(string text)
+	{
 		char[] target = new char[8];
 		for (int i = 0; i < target.Length; ++i) target[i] = '.';
 		text.CopyTo(7, target, 2, 5);
@@ -146,12 +177,18 @@ internal static partial class Program
 		text.CopyTo(destination);
 		bool copied = text.TryCopyTo(destination.Slice(0, 5));
 		P("CopyTo span", new string(destination) + " " + copied.ToString() + " " + text.TryCopyTo(destination).ToString());
+	}
 
+	private static void StringSpans(string text, string? nothing)
+	{
 		// spans
 		ReadOnlySpan<char> span = text.AsSpan(7, 5);
 		ReadOnlySpan<char> implicitSpan = text;
 		P("AsSpan", new string(span) + " " + span.Length.ToString() + " " + text.AsSpan().Length.ToString() + " " + new string(text.AsSpan(7)) + " " + implicitSpan.Length.ToString() + " " + nothing.AsSpan().Length.ToString() + " " + implicitSpan[4].ToString());
+	}
 
+	private static void StringEnumeration()
+	{
 		// enumeration
 		StringBuilder builder = new StringBuilder();
 		foreach (char c in "abc") builder.Append(c).Append('.');
@@ -162,13 +199,19 @@ internal static partial class Program
 		enumerator.Reset();
 		builder.Append(enumerator.MoveNext() ? enumerator.Current : '?');
 		P("enumeration", builder.ToString());
+	}
 
+	private static void StringSplit()
+	{
 		// Split
 		P("Split char", Show("a,b,,c".Split(',')) + " " + Show("a,b,,c".Split(',', StringSplitOptions.RemoveEmptyEntries)) + " " + Show("a,b,,c".Split(',', 2)) + " " + Show("a,b,,c".Split(',', 3, StringSplitOptions.RemoveEmptyEntries)) + " " + Show("".Split(',')) + " " + Show("".Split(',', StringSplitOptions.RemoveEmptyEntries)) + " " + Show(",".Split(',')) + " " + Show("abc".Split(',')));
 		P("Split chars", Show("a,b;c d".Split(',', ';')) + " " + Show("a,b;c d".Split(new char[] { ',', ';', ' ' }, 3)) + " " + Show("a,,b;;c".Split(new char[] { ',', ';' }, StringSplitOptions.RemoveEmptyEntries)) + " " + Show("a,,b;;c".Split(new char[] { ',', ';' }, 2, StringSplitOptions.RemoveEmptyEntries)) + " " + Show(" a  b\tc\nd ".Split((char[]?)null)) + " " + Show(" a  b\tc\nd ".Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)) + " " + Show(" a  b ".Split(new char[0])) + " " + Show("a b".Split()));
 		P("Split string", Show("a, b, c".Split(", ")) + " " + Show("a, b, c".Split(", ", 2)) + " " + Show("a--b----c".Split("--", StringSplitOptions.RemoveEmptyEntries)) + " " + Show("abc".Split("")) + " " + Show("abc".Split((string?)null)) + " " + Show("aXXbXc".Split(new string[] { "XX", "X" }, StringSplitOptions.None)) + " " + Show("aXXbXc".Split(new string[] { "X", "XX" }, StringSplitOptions.None)) + " " + Show("a1b22c".Split(new string[] { "1", "22", "" }, 2, StringSplitOptions.None)) + " " + Show(" a b ".Split((string[]?)null, StringSplitOptions.RemoveEmptyEntries)) + " " + Show("aaa".Split("a")) + " " + Show("abab".Split("ab", 10, StringSplitOptions.None)));
 		P("Split options", Show(" a , b ,, c ".Split(',', StringSplitOptions.TrimEntries)) + " " + Show(" a , b , , c ".Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)) + " " + Show(" a , b , , c ".Split(',', 2, StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)) + " " + Show(" a , b , , c ".Split(',', 3, StringSplitOptions.TrimEntries)) + " " + Show("  ".Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)) + " " + Show(" x ".Split(',', 1, StringSplitOptions.TrimEntries)) + " " + Show("a,b".Split(',', 0)) + " " + Show("a,b".Split(',', 1)) + " " + Try(() => Show("a,b".Split(',', -1))) + " " + Show("a,,b,,c".Split(',', 2, StringSplitOptions.RemoveEmptyEntries)) + " " + Show(",,a,,".Split(',', 2, StringSplitOptions.RemoveEmptyEntries)));
+	}
 
+	private static void StringJoin(string? nothing)
+	{
 		// Join and Concat
 		List<string> names = new List<string>();
 		names.Add("x");
