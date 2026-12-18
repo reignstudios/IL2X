@@ -23,7 +23,8 @@ internal sealed class LlvmRuntime
 	/// <param name="ReturnType">Functions: the type of the result.</param>
 	/// <param name="CDeclarator">A C declaration of a variable that the symbol initializes, with {0} for its name; null for what C has no name for.</param>
 	/// <param name="Header">The header of the runtime that declares the symbol, when it is not il2x_runtime.h or one that header includes.</param>
-	private sealed record Symbol(string Name, string Declaration, string ReturnType, string? CDeclarator, bool IsFunction, string? Header = null);
+	/// <param name="ThreadLocal">A variable every thread has its own copy of, in a program with threads (IL2X_THREAD_LOCAL).</param>
+	private sealed record Symbol(string Name, string Declaration, string ReturnType, string? CDeclarator, bool IsFunction, string? Header = null, bool ThreadLocal = false);
 
 	public const string MultiDimArrayHeader = "il2x_mdarray.h";
 
@@ -31,6 +32,14 @@ internal sealed class LlvmRuntime
 
 	private readonly SortedSet<string> used = new(StringComparer.Ordinal);
 	private readonly SortedSet<int> multiDimRanks = [];
+	private readonly bool threads;
+	private bool exceptionFrames;
+
+	/// <param name="threads">The program is built with the runtime for threads (IL2X_THREADS).</param>
+	public LlvmRuntime(bool threads)
+	{
+		this.threads = threads;
+	}
 
 	/// <summary>
 	/// The headers of the parts of the runtime the IR uses directly, beyond its core. The files of those parts
@@ -40,6 +49,15 @@ internal sealed class LlvmRuntime
 
 	/// <summary>The program has code for arrays of this many dimensions, which reaches the elements at an offset the layout check holds the runtime to.</summary>
 	public void UseMultiDimRank(int rank) => multiDimRanks.Add(rank);
+
+	/// <summary>The program has frames of protected regions (il2x_exception_frame) on the stacks of its functions, laid out as the layout check holds the runtime to.</summary>
+	public void UseExceptionFrames() => exceptionFrames = true;
+
+	/// <summary>
+	/// Whether a variable of the runtime is one every thread has its own copy of. Such a variable is an
+	/// ordinary one in a program without threads, as in the runtime (IL2X_THREAD_LOCAL).
+	/// </summary>
+	public bool IsThreadLocal(string name) => threads && Find(name).ThreadLocal;
 
 	/// <summary>A function of the runtime as the operand of a call ('@name'), declared in the module.</summary>
 	public string Function(LlvmModule module, string name)
@@ -59,7 +77,7 @@ internal sealed class LlvmRuntime
 	{
 		var symbol = Find(name);
 		if (symbol.IsFunction) throw new CompilationException($"Internal error: '{name}' of the runtime is not a variable");
-		module.Declare(name, symbol.Declaration);
+		module.Declare(name, symbol.ThreadLocal && threads ? symbol.Declaration.Replace(" external global ", " external thread_local global ") : symbol.Declaration);
 		used.Add(name);
 		return "@" + name;
 	}
@@ -137,6 +155,25 @@ internal sealed class LlvmRuntime
 		}
 		if (multiDimRanks.Count != 0) Check("mdarray_lengths", "sizeof(il2x_array_header) == " + Number(LlvmLayout.ArrayHeaderSize) + " && sizeof(il2x_i32) == 4");
 
+		if (exceptionFrames)
+		{
+			// the frames of protected regions, which the functions of the program have on their stacks
+			Check("exception_frame", "sizeof(il2x_exception_frame) == " + Number(LlvmLayout.ExceptionFrameSize));
+			Check("exception_frame_previous", "offsetof(il2x_exception_frame, previous) == 0");
+			Check("exception_frame_context", "offsetof(il2x_exception_frame, context) == " + Number(LlvmLayout.ExceptionFrameContextOffset));
+			Check("exception_frame_jmp_buf", "sizeof(jmp_buf) == " + Number(LlvmLayout.JumpBufferSize));
+			Check("exception_frame_gc_shadow", "offsetof(il2x_exception_frame, gc_shadow) == " + Number(LlvmLayout.ExceptionFrameShadowOffset));
+			Check("exception_frame_locals", "offsetof(il2x_exception_frame, locals) == " + Number(LlvmLayout.ExceptionFrameLocalsOffset));
+		}
+
+		if (used.Any(name => symbols[name].ThreadLocal))
+		{
+			// the IR declares these variables as the runtime defines them: one for each thread, or one
+			output.Append(threads ? "\n#if !defined(IL2X_THREADS)\n" : "\n#if defined(IL2X_THREADS)\n");
+			output.Append("#error \"IL2X: the program was generated ").Append(threads ? "for" : "without").Append(" the runtime for threads, and the runtime is built ")
+				.Append(threads ? "without" : "with").Append(" it\"\n#endif\n");
+		}
+
 		var checkedSymbols = used.Select(name => symbols[name]).Where(symbol => symbol.CDeclarator != null).ToList();
 		output.Append("\n/* What the program declared of the runtime. Nothing calls this function. */\n");
 		output.Append("void il2x_layout_check(void);\n");
@@ -164,9 +201,9 @@ internal sealed class LlvmRuntime
 			result.Add(name, new Symbol(name, declaration, returnType, cDeclarator, IsFunction: true, header));
 		}
 
-		void Global(string name, string type, string cDeclarator)
+		void Global(string name, string type, string cDeclarator, bool threadLocal = false)
 		{
-			result.Add(name, new Symbol(name, "@" + name + " = external global " + type, type, cDeclarator, IsFunction: false));
+			result.Add(name, new Symbol(name, "@" + name + " = external global " + type, type, cDeclarator, IsFunction: false, ThreadLocal: threadLocal));
 		}
 
 		// ---- startup ----
@@ -180,6 +217,13 @@ internal sealed class LlvmRuntime
 		{
 			Function("il2x_throw_" + helper, "void", "", "void (*{0})(void)", noReturn: true);
 		}
+		Global("il2x_exception_frame_top", "ptr", "il2x_exception_frame** {0}", threadLocal: true);
+		Global("il2x_exception_current", "ptr", "il2x_object** {0}", threadLocal: true);
+		Function("il2x_gc_shadow_checkpoint", "ptr", "", "void* (*{0})(void)");
+
+		// setjmp as the C compiler of the platform calls it (Windows x64: the context and the frame of the caller,
+		// which tells longjmp to unwind the stack up to that frame). A macro in C, so nothing checks it.
+		result.Add("_setjmp", new Symbol("_setjmp", "declare i32 @_setjmp(ptr, ptr) returns_twice", "i32", null, IsFunction: true));
 
 		// ---- allocation and the collector ----
 		Function("il2x_allocate", "ptr", "i64, i32", "void* (*{0})(size_t, int)");
@@ -229,6 +273,8 @@ internal sealed class LlvmRuntime
 		// ---- intrinsics of LLVM: nothing of the runtime, and nothing C could check ----
 		Function("llvm.memset.p0.i64", "void", "ptr, i8, i64, i1", null);
 		Function("llvm.memcpy.p0.p0.i64", "void", "ptr, ptr, i64, i1", null);
+		Function("llvm.frameaddress.p0", "ptr", "i32", null);
+		Function("llvm.threadlocal.address.p0", "ptr", "ptr", null);
 		foreach (string integer in new[] { "i32", "i64" })
 		{
 			Function("llvm.fptosi.sat." + integer + ".f32", integer, "float", null);

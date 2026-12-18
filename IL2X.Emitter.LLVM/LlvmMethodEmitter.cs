@@ -79,11 +79,10 @@ internal sealed partial class LlvmMethodEmitter
 
 	private string Emit()
 	{
-		if (body.Regions.Count != 0) throw LlvmEmitState.NotSupported("Exception handling (try, catch and finally) is");
-
 		string name = state.Names.Method(method);
 		string signature = state.Signature(method, name, named: true);
 
+		FindHandlerVariables();
 		for (int i = 0; i != body.Blocks.Count; ++i) blockPositions.Add(body.Blocks[i], i);
 		foreach (var block in body.Blocks)
 		{
@@ -91,6 +90,10 @@ internal sealed partial class LlvmMethodEmitter
 			foreach (var statement in block.Statements) EmitStatement(statement);
 			EmitTerminator(block);
 		}
+
+		// the method may start inside a protected region
+		string first = Target(null, body.Blocks[0]);
+		EmitRegionCode();
 
 		// what the checks of the method jump to: one call for all of them, away from the code that runs
 		if (throwsNull) EmitThrowBlock(ThrowNullLabel, "il2x_throw_null_reference");
@@ -100,7 +103,7 @@ internal sealed partial class LlvmMethodEmitter
 		output.Append("\n; ").Append(method.FullName.ReplaceLineEndings(" ")).Append('\n');
 		output.Append("define ").Append(signature).Append(method.Definition.NoInlining ? " #2 {\n" : " #0 {\n");
 		output.Append("entry:\n").Append(entry);
-		output.Append("  br label %").Append(BlockLabel(body.Blocks[0])).Append('\n');
+		output.Append("  br label %").Append(first).Append('\n');
 		output.Append(code);
 		output.Append("}\n");
 		return output.ToString();
@@ -153,10 +156,12 @@ internal sealed partial class LlvmMethodEmitter
 		} + Number(variable.Index);
 		entry.Append("  ").Append(slot).Append(" = alloca ").Append(type).Append(", align ").Append(alignment).Append('\n');
 
+		// every write of a variable a handler can see changed is volatile, the first one too (FindHandlerVariables)
+		string store = volatileVariables.Contains(variable) ? "  store volatile " : "  store ";
 		if (variable.Kind == IRVariableKind.Parameter)
 		{
 			// a small struct arrives as an integer of its size, which is its bytes
-			entry.Append("  store ").Append(state.PassedType(variable.Type)).Append(" %p").Append(Number(variable.Index)).Append(", ptr ").Append(slot)
+			entry.Append(store).Append(state.PassedType(variable.Type)).Append(" %p").Append(Number(variable.Index)).Append(", ptr ").Append(slot)
 				.Append(", align ").Append(alignment).Append('\n');
 		}
 		else if (zeroLocals && variable.Kind == IRVariableKind.Local)
@@ -169,7 +174,7 @@ internal sealed partial class LlvmMethodEmitter
 			}
 			else
 			{
-				entry.Append("  store ").Append(type).Append(' ').Append(LlvmEmitState.Zero(type)).Append(", ptr ").Append(slot)
+				entry.Append(store).Append(type).Append(' ').Append(LlvmEmitState.Zero(type)).Append(", ptr ").Append(slot)
 					.Append(", align ").Append(alignment).Append('\n');
 			}
 		}
@@ -556,7 +561,7 @@ internal sealed partial class LlvmMethodEmitter
 				return new Value(state.Strings.Reference(module, constant.Value), "ptr");
 
 			case IRVariableRef reference:
-				return Load(Slot(reference.Variable), reference.Variable.Type, state.Layout.AlignOf(reference.Variable.Type));
+				return LoadVariable(reference.Variable);
 
 			case IRVariableAddress address:
 				return new Value(Slot(address.Variable), "ptr");
@@ -675,6 +680,9 @@ internal sealed partial class LlvmMethodEmitter
 				Line(result + " = call ptr " + state.Runtime.Function(module, "il2x_new_object") + "(ptr " + state.TypeInfo(module, allocation.Type) + ")");
 				return new Value(result, "ptr");
 			}
+
+			case IRCaughtException caught:
+				return LoadVolatile(CaughtSlot(caught.Handler), "ptr", 8);
 
 			case IRLoadToken token:
 				throw new CompilationException($"Metadata tokens are not supported (typeof and reflection): {token.Description}");
@@ -1135,8 +1143,7 @@ internal sealed partial class LlvmMethodEmitter
 		{
 			case IRAssign assign:
 			{
-				var value = As(assign.Value, assign.Target.Type);
-				Store(value, Slot(assign.Target), state.Layout.AlignOf(assign.Target.Type));
+				StoreVariable(assign.Target, As(assign.Value, assign.Target.Type));
 				break;
 			}
 
@@ -1263,7 +1270,7 @@ internal sealed partial class LlvmMethodEmitter
 		{
 			case IRJump jump:
 				EmitSafepointIfBackEdge(block, jump.Target);
-				Line("br label %" + BlockLabel(jump.Target));
+				Line("br label %" + Target(block, jump.Target));
 				break;
 
 			case IRBranch branch:
@@ -1271,7 +1278,7 @@ internal sealed partial class LlvmMethodEmitter
 				EmitSafepointIfBackEdge(block, branch.IfTrue);
 				EmitSafepointIfBackEdge(block, branch.IfFalse);
 				string condition = Condition(branch.Condition);
-				Line("br i1 " + condition + ", label %" + BlockLabel(branch.IfTrue) + ", label %" + BlockLabel(branch.IfFalse));
+				Line("br i1 " + condition + ", label %" + Target(block, branch.IfTrue) + ", label %" + Target(block, branch.IfFalse));
 				break;
 			}
 
@@ -1281,9 +1288,9 @@ internal sealed partial class LlvmMethodEmitter
 				var cases = new StringBuilder();
 				for (int i = 0; i != jumpTable.Targets.Length; ++i)
 				{
-					cases.Append(" i32 ").Append(Number(i)).Append(", label %").Append(BlockLabel(jumpTable.Targets[i]));
+					cases.Append(" i32 ").Append(Number(i)).Append(", label %").Append(Target(block, jumpTable.Targets[i]));
 				}
-				Line("switch i32 " + value.Text + ", label %" + BlockLabel(jumpTable.Default) + " [" + cases + " ]");
+				Line("switch i32 " + value.Text + ", label %" + Target(block, jumpTable.Default) + " [" + cases + " ]");
 				break;
 			}
 
@@ -1311,15 +1318,27 @@ internal sealed partial class LlvmMethodEmitter
 				break;
 
 			case IRThrow thrown:
-			{
-				var exception = As(thrown.Exception, types.Object);
-				Line("call void " + state.Runtime.Function(module, "il2x_throw") + "(ptr " + exception.Text + ") #1");
-				Line("unreachable");
+				EmitThrow(As(thrown.Exception, types.Object).Text);
 				break;
-			}
+
+			case IRRethrow rethrow:
+				EmitThrow(LoadVolatile(CaughtSlot(rethrow.Handler), "ptr", 8).Text);
+				break;
+
+			case IRLeave leave:
+				EmitLeave(block, leave.Target);
+				break;
+
+			case IREndFinally endFinally:
+				EmitEndFinally(endFinally.Handler.Region);
+				break;
+
+			case IREndFilter endFilter:
+				EmitEndFilter(endFilter);
+				break;
 
 			default:
-				throw LlvmEmitState.NotSupported($"'{block.Terminator?.GetType().Name}' (exception handling) is");
+				throw new CompilationException($"Internal error: the LLVM emitter does not know the terminator '{block.Terminator?.GetType().Name}'");
 		}
 	}
 

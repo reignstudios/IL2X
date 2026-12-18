@@ -17,6 +17,7 @@ internal sealed class LlvmEmitState
 		Strings = new LlvmStringTable(this);
 		Bridge = new LlvmBridge(this);
 		Threads = ThreadStarts.CanStartThreads(program.Methods);
+		Runtime = new LlvmRuntime(Threads);
 	}
 
 	public CompiledProgram Program { get; }
@@ -25,7 +26,7 @@ internal sealed class LlvmEmitState
 	public DiagnosticBag Diagnostics { get; }
 	public LlvmNames Names { get; }
 	public LlvmLayout Layout { get; } = new();
-	public LlvmRuntime Runtime { get; } = new();
+	public LlvmRuntime Runtime { get; }
 	public LlvmStringTable Strings { get; }
 	public LlvmBridge Bridge { get; }
 
