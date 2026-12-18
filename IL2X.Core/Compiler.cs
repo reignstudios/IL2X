@@ -24,8 +24,6 @@ public sealed class CompilationResult
 /// </summary>
 public sealed class Compiler
 {
-	private const string CoreLibFileName = "IL2X.CoreLib.C.dll";
-
 	public CompilationResult Compile(CompilerDescription description)
 	{
 		var result = new CompilationResult();
@@ -55,9 +53,9 @@ public sealed class Compiler
 
 			// what was given is the assembly of the program, its launcher, or a single-file app
 			var input = ProgramInput.Open(description.InputAssemblyPath);
-			DescribeInput(input, diagnostics);
+			DescribeInput(input, target.CoreLibFileName, diagnostics);
 
-			var program = CompileProgram(description, input, target.Simd, directPInvokes, diagnostics, loaders);
+			var program = CompileProgram(description, input, target, directPInvokes, diagnostics, loaders);
 			if (program == null) return result;
 
 			string outputDirectory = Path.GetFullPath(Path.Combine(description.OutputDirectory, target.OutputDirectory ?? target.TargetName));
@@ -130,7 +128,7 @@ public sealed class Compiler
 	}
 
 	/// <summary>Says what is compiled when that is not the file that was given.</summary>
-	private static void DescribeInput(ProgramInput input, DiagnosticBag diagnostics)
+	private static void DescribeInput(ProgramInput input, string coreLibFileName, DiagnosticBag diagnostics)
 	{
 		string name = Path.GetFileName(input.Path);
 		switch (input.Kind)
@@ -146,7 +144,7 @@ public sealed class Compiler
 
 		if (input.RuntimeAssemblies.Count != 0)
 		{
-			diagnostics.Info($"The program carries the .NET runtime with it (self-contained): {CoreLibFileName} is used in place of its {input.RuntimeAssemblies.Count} assemblies");
+			diagnostics.Info($"The program carries the .NET runtime with it (self-contained): {coreLibFileName} is used in place of its {input.RuntimeAssemblies.Count} assemblies");
 		}
 	}
 
@@ -155,14 +153,16 @@ public sealed class Compiler
 	/// everything reachable from the entry point, optimize, and find out what is still needed. Returns null
 	/// after reporting errors.
 	/// </summary>
-	private static CompiledProgram? CompileProgram(CompilerDescription description, ProgramInput program, SimdDescription simd, Interop.DirectPInvokeSet directPInvokes, DiagnosticBag diagnostics, List<AssemblyLoader> loaders)
+	private static CompiledProgram? CompileProgram(CompilerDescription description, ProgramInput program, TargetDescription target, Interop.DirectPInvokeSet directPInvokes, DiagnosticBag diagnostics, List<AssemblyLoader> loaders)
 	{
 		// ---- load ----
 		string inputDirectory = program.Directory;
-		string? coreLibPath = FindCoreLib(description, inputDirectory);
+		string? coreLibPath = FindCoreLib(description, target.CoreLibFileName, inputDirectory);
 		if (coreLibPath == null)
 		{
-			diagnostics.Error($"{CoreLibFileName} was not found next to the input assembly or the compiler");
+			diagnostics.Error(description.CoreLibPath != null
+				? $"The core library was not found: {description.CoreLibPath}"
+				: $"{target.CoreLibFileName} was not found next to the input assembly or the compiler");
 			return null;
 		}
 
@@ -188,7 +188,7 @@ public sealed class Compiler
 		if (reflectable == null) return null;
 
 		// ---- resolve roots ----
-		var types = new TypeSystemContext(loader, simd) { Reflectable = reflectable, DirectPInvokes = directPInvokes };
+		var types = new TypeSystemContext(loader, target.Simd) { Reflectable = reflectable, DirectPInvokes = directPInvokes };
 		var entryPoint = types.ResolveMethod(input.EntryPoint, GenericContext.Empty);
 		var roots = new List<ResolvedMethod> { entryPoint };
 		ResolvedMethod? createArguments = null;
@@ -197,7 +197,7 @@ public sealed class Compiler
 		if (entryPoint.ParameterTypes.Count != 0)
 		{
 			createArguments = types.GetCoreType("IL2X.Runtime", "Startup").FindMethod("CreateArguments")
-				?? throw new CompilationException("IL2X.CoreLib.C does not define IL2X.Runtime.Startup.CreateArguments");
+				?? throw new CompilationException("The core library does not define IL2X.Runtime.Startup.CreateArguments");
 			roots.Add(createArguments);
 		}
 
@@ -332,13 +332,13 @@ public sealed class Compiler
 		return false;
 	}
 
-	private static string? FindCoreLib(CompilerDescription description, string inputDirectory)
+	private static string? FindCoreLib(CompilerDescription description, string coreLibFileName, string inputDirectory)
 	{
 		if (description.CoreLibPath != null) return File.Exists(description.CoreLibPath) ? description.CoreLibPath : null;
 
 		foreach (string directory in new[] { inputDirectory, AppContext.BaseDirectory })
 		{
-			string candidate = Path.Combine(directory, CoreLibFileName);
+			string candidate = Path.Combine(directory, coreLibFileName);
 			if (File.Exists(candidate)) return candidate;
 		}
 		return null;

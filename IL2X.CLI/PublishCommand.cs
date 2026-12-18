@@ -1,10 +1,11 @@
 using IL2X.Core;
 using IL2X.Emitter.C;
 using IL2X.Emitter.C.Toolchains;
+using IL2X.Emitter.LLVM;
 
 namespace IL2X.CLI;
 
-/// <summary>The publish command: compiles one .NET program for one emit target and one C compiler.</summary>
+/// <summary>The publish command: compiles one .NET program for one emit target and, on the C target, one C compiler.</summary>
 internal static class PublishCommand
 {
 	public const string Help = """
@@ -13,12 +14,13 @@ internal static class PublishCommand
 		Compiles a .NET program ahead of time. The program is given as the assembly with the entry point
 		(App.dll), as its executable (App.exe on Windows, App elsewhere), which starts the assembly next
 		to it, or as a single-file app, which has its assemblies inside. The .NET runtime a self-contained
-		program carries with it is not compiled: IL2X.CoreLib.C takes its place.
-		A run has one target and one C compiler; another target or compiler is another run.
+		program carries with it is not compiled: the core library of IL2X takes its place.
+		A run has one target and, on the C target, one C compiler; another target or compiler is another run.
 
 		General options:
 		  -o, --output <dir>           Output directory (default: 'il2x' next to the program).
-		  --corelib <path>             IL2X.CoreLib.C.dll to use (default: next to the program, then next to the compiler).
+		  --corelib <path>             The core library to use in place of the one of the target (IL2X.CoreLib.C.dll,
+		                               IL2X.CoreLib.LLVM.dll; default: next to the program, then next to the compiler).
 		  --reference-path <dir>       Additional directory to search for referenced assemblies. Repeatable.
 		  --3rdparty <dir>             The 3rdParty directory with native libraries (default: found automatically).
 		  --reflect <names>            Assemblies and types that stay reflectable, separated by ',' or ';'. Repeatable.
@@ -47,7 +49,8 @@ internal static class PublishCommand
 		                               it: the libraries of the program that are not marked AOT compatible
 		                               (IsAotCompatible in their project), which are compiled anyway.
 
-		Tool locations (each is the only place tried when given; otherwise the environment variable, then PATH):
+		Tool locations of the C target (each is the only place tried when given; otherwise the environment variable,
+		then PATH):
 		  --gcc <file>                 The gcc executable (IL2X_GCC, then gcc on PATH). Not on Windows.
 		  --clang <file>               A clang executable to use in place of the Clang of Visual Studio
 		                               (IL2X_CLANG). On Windows no other Clang is looked for, not on PATH either.
@@ -63,7 +66,7 @@ internal static class PublishCommand
 		  --chrome <file>              A Chrome with Native Client for 'test --host chrome' (IL2X_CHROME).
 
 		Target:
-		  --target <name>              The emit target. Supported: c (the default). Only one per run.
+		  --target <name>              The emit target. Supported: c (the default), llvm. Only one per run.
 		  --target-output <dir>        Output directory of the target, relative to --output (default: target name).
 		  --platform <name>            OS / API floor for the target: win-11, win-10, win-7, linux,
 		                               macos (default: inferred from the host OS). Orthogonal to --target.
@@ -130,7 +133,73 @@ internal static class PublishCommand
 		                               Native AOT does: with --direct-pinvoke the program needs no separate file
 		                               for its native code. The file is one built for the compiler of the run.
 		                               Repeatable.
+
+		Options of the LLVM target (--target llvm). It generates LLVM IR and builds it with the Clang of the LLVM
+		toolset of Visual Studio (its component 'C++ Clang tools for Windows'), which it finds on its own: there
+		is no option for another one, and --compiler and the tool locations are errors with this target. Windows
+		on x64 only. The target is under construction: a program that uses what it cannot generate yet is not
+		built, and the errors name what is missing.
+		  --no-build                   Only generate the code: the IR of the program and the C files of the runtime.
+		  --arch <x64>                 CPU family of the output (default: this machine). Only x64.
+		  --gc <portable|none>         Garbage collector (default: portable).
+		  --configuration <cfg>        debug or release (default: release).
+		  --strip-type-names           Leave type names out of the binary.
+		  --define <NAME[=VALUE]>      Preprocessor definition for the C files of the runtime. Repeatable.
+		  --no-simd                    Build without intrinsics, which this target always does: it has no SIMD
+		                               levels yet.
+		                               Every other option of the C target is an error with this target.
 		""";
+
+	/// <summary>
+	/// The options that can be used with the LLVM target: the general ones and the ones it has itself. Every
+	/// other option is an error with it, so that none is given and then silently has no effect.
+	/// </summary>
+	private static readonly HashSet<string> llvmOptions =
+	[
+		"-o", "--output", "--corelib", "--reference-path", "--3rdparty", "--reflect", "--direct-pinvoke", "--direct-pinvoke-list",
+		"--remove-bounds-checks", "--remove-null-checks", "--no-stack-nulling", "--no-inline", "--no-optimize", "--strict", "-v", "--verbose",
+		"--target", "--target-output", "--platform",
+		"--no-build", "--arch", "--gc", "--configuration", "--strip-type-names", "--define", "--no-simd"
+	];
+
+	/// <summary>
+	/// The description of the LLVM target from the options of the run. They were read as those of the C target,
+	/// which has every option the LLVM target has: <paramref name="parsed"/> holds their values and
+	/// <paramref name="given"/> names the options that were on the command line.
+	/// </summary>
+	private static LlvmTargetDescription CreateLlvmTarget(CTargetDescription parsed, IReadOnlyList<string> given, bool noBuild)
+	{
+		const string ownClang = "the LLVM target builds with the Clang of the Visual Studio LLVM toolset, which it finds on its own";
+		foreach (string option in given)
+		{
+			if (llvmOptions.Contains(option)) continue;
+			throw new UsageException(option switch
+			{
+				"--compiler" => $"--compiler cannot be used with --target llvm: {ownClang}",
+				"--clang" => $"--clang cannot be used with --target llvm: {ownClang}; it has no option for another one",
+				_ => $"{option} is an option of the C target and cannot be used with --target llvm"
+			});
+		}
+
+		var target = new LlvmTargetDescription
+		{
+			Architecture = parsed.Architecture,
+			GarbageCollector = parsed.GarbageCollector switch
+			{
+				CGarbageCollector.Portable => LlvmGarbageCollector.Portable,
+				CGarbageCollector.None => LlvmGarbageCollector.None,
+				_ => throw new UsageException("--gc boehm cannot be used with --target llvm: the collectors of the LLVM target are portable and none")
+			},
+			Configuration = parsed.Configuration == CBuildConfiguration.Debug ? LlvmBuildConfiguration.Debug : LlvmBuildConfiguration.Release,
+			GenerateOnly = noBuild,
+			StripTypeNames = parsed.StripTypeNames,
+			OutputDirectory = parsed.OutputDirectory,
+			Platform = parsed.Platform,
+			Simd = CommandLine.ParseSimd([], [], parsed.Architecture)
+		};
+		target.Defines.AddRange(parsed.Defines);
+		return target;
+	}
 
 	public static int Run(string[] arguments)
 	{
@@ -149,12 +218,15 @@ internal static class PublishCommand
 		var tools = new CToolLocations();
 		var target = new CTargetDescription();
 		bool targetNamed = false;
+		bool llvm = false;
 		bool noBuild = false;
 		var simd = new SimdOptions();
+		var given = new List<string>();
 
 		while (reader.HasMore)
 		{
 			string option = reader.Next();
+			if (option.StartsWith('-')) given.Add(option);
 			if (CommandLine.TryParseOptimizationOption(option, optimization)) continue;
 			if (CommandLine.TryParseToolLocation(option, reader, tools)) continue;
 			if (simd.TryRead(option, reader)) continue;
@@ -174,12 +246,14 @@ internal static class PublishCommand
 				case "--target":
 				{
 					string name = reader.Value(option);
-					if (!name.Equals("c", StringComparison.OrdinalIgnoreCase))
-					{
-						throw new UsageException($"Unknown target '{name}'. Only the C target is implemented so far.");
-					}
 					if (targetNamed) throw new UsageException("--target was given more than once. A run compiles for one target; run once for each target.");
 					targetNamed = true;
+					llvm = name.ToLowerInvariant() switch
+					{
+						"c" => false,
+						"llvm" => true,
+						_ => throw new UsageException($"Unknown target '{name}' (expected c or llvm)")
+					};
 					break;
 				}
 				case "--target-output": target.OutputDirectory = reader.Value(option); break;
@@ -246,6 +320,61 @@ internal static class PublishCommand
 			return 1;
 		}
 
+		TargetDescription emitTarget = target;
+		if (llvm)
+		{
+			emitTarget = CreateLlvmTarget(target, given, noBuild);
+		}
+		else
+		{
+			if (!PrepareCTarget(target, tools, simd, noBuild)) return 1;
+		}
+
+		var description = new CompilerDescription
+		{
+			InputAssemblyPath = input,
+			OutputDirectory = output ?? Path.Combine(Path.GetDirectoryName(Path.GetFullPath(input))!, "il2x"),
+			CoreLibPath = coreLib,
+			ThirdPartyDirectory = thirdParty
+		};
+		description.ReferenceSearchPaths.AddRange(referencePaths);
+		description.Reflectable.AddRange(reflectable);
+		description.DirectPInvokes.AddRange(directPInvokes);
+		description.DirectPInvokeLists.AddRange(directPInvokeLists);
+		description.TreatUnsupportedCodeAsError = strict;
+		description.Optimization.OptimizeIL = optimization.OptimizeIL;
+		description.Optimization.InlineMethods = optimization.InlineMethods;
+		description.Optimization.RemoveBoundsChecks = optimization.RemoveBoundsChecks;
+		description.Optimization.RemoveNullChecks = optimization.RemoveNullChecks;
+		description.Optimization.DisableStackNulling = optimization.DisableStackNulling;
+		description.Target = emitTarget;
+
+		var result = new Compiler().Compile(description);
+		CommandLine.PrintDiagnostics(result.Diagnostics, verbose);
+
+		if (result.Output is { } emitted)
+		{
+			// the level a CPU has to have is not the one that was asked for when a vector type was put on more
+			string buildLevel = emitted.Simd.BuildLevel == emitted.Simd.Name ? "" : ", build level " + emitted.Simd.BuildLevel;
+			Console.WriteLine($"{emitted.TargetName} [simd {emitted.Simd.FullName}{buildLevel}]: {emitted.GeneratedFiles.Count} files written to {emitted.OutputDirectory}");
+			if (emitted.Executable is { } executable) Console.WriteLine($"  {executable.Toolchain}: {executable.Path}");
+		}
+
+		if (!result.Success)
+		{
+			Console.Error.WriteLine("Publish failed.");
+			return 1;
+		}
+		return 0;
+	}
+
+	/// <summary>
+	/// Completes the description of the C target with what depends on the options as a whole: where the tools
+	/// are, the SIMD level, and the compiler of the run when none was named. Returns false when the run
+	/// cannot go on, after it said why.
+	/// </summary>
+	private static bool PrepareCTarget(CTargetDescription target, CToolLocations tools, SimdOptions simd, bool noBuild)
+	{
 		// where tools are is a fact of this machine, not of the target
 		target.Tools = tools;
 
@@ -270,47 +399,11 @@ internal static class PublishCommand
 				if (target.Compiler == null)
 				{
 					Console.Error.WriteLine($"error: No C compiler was found (looked for {CommandLine.DesktopCompilerNames}). Install one or pass --no-build to only generate C code.");
-					return 1;
+					return false;
 				}
 			}
 		}
 		target.ApplyPortableGcRootingForCompiler();
-
-		var description = new CompilerDescription
-		{
-			InputAssemblyPath = input,
-			OutputDirectory = output ?? Path.Combine(Path.GetDirectoryName(Path.GetFullPath(input))!, "il2x"),
-			CoreLibPath = coreLib,
-			ThirdPartyDirectory = thirdParty
-		};
-		description.ReferenceSearchPaths.AddRange(referencePaths);
-		description.Reflectable.AddRange(reflectable);
-		description.DirectPInvokes.AddRange(directPInvokes);
-		description.DirectPInvokeLists.AddRange(directPInvokeLists);
-		description.TreatUnsupportedCodeAsError = strict;
-		description.Optimization.OptimizeIL = optimization.OptimizeIL;
-		description.Optimization.InlineMethods = optimization.InlineMethods;
-		description.Optimization.RemoveBoundsChecks = optimization.RemoveBoundsChecks;
-		description.Optimization.RemoveNullChecks = optimization.RemoveNullChecks;
-		description.Optimization.DisableStackNulling = optimization.DisableStackNulling;
-		description.Target = target;
-
-		var result = new Compiler().Compile(description);
-		CommandLine.PrintDiagnostics(result.Diagnostics, verbose);
-
-		if (result.Output is { } emitted)
-		{
-			// the level a CPU has to have is not the one that was asked for when a vector type was put on more
-			string buildLevel = emitted.Simd.BuildLevel == emitted.Simd.Name ? "" : ", build level " + emitted.Simd.BuildLevel;
-			Console.WriteLine($"{emitted.TargetName} [simd {emitted.Simd.FullName}{buildLevel}]: {emitted.GeneratedFiles.Count} files written to {emitted.OutputDirectory}");
-			if (emitted.Executable is { } executable) Console.WriteLine($"  {executable.Toolchain}: {executable.Path}");
-		}
-
-		if (!result.Success)
-		{
-			Console.Error.WriteLine("Publish failed.");
-			return 1;
-		}
-		return 0;
+		return true;
 	}
 }

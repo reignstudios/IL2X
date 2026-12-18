@@ -8,13 +8,13 @@ How to run the compiler (commands, options, targets, toolchains) is in [DOCS.md]
 
 | | CoreCLR | .NET Native AOT | Mono | IL2X |
 |---|---|---|---|---|
-| How code runs | compiled by a JIT when it runs | compiled ahead of time to machine code | JIT, interpreter or ahead of time | compiled ahead of time to C89 source, which a C compiler builds |
+| How code runs | compiled by a JIT when it runs | compiled ahead of time to machine code | JIT, interpreter or ahead of time | compiled ahead of time to C89 source, which a C compiler builds, or to LLVM IR, which Clang builds |
 | Code added when the program runs (`Assembly.LoadFrom`, `System.Reflection.Emit`) | yes | no | yes, except with full AOT | no |
 | Reflection | everything | what trimming keeps | everything | what the program reaches, and what it is published with (`--reflect`) |
 | Garbage collector | generational, moving | the same | generational, moving (SGen) | PortableGC (non-moving mark and sweep), BoehmGC, or none |
 | An exception filter (`catch ... when`) runs | before any `finally` block between the throw and the handler | the same | the same | after those `finally` blocks |
 
-- **One program, one executable.** Everything the program can reach is compiled into it: its own code, its libraries, and the core library of IL2X (`IL2X.CoreLib.C`), which takes the place of the .NET runtime and base class library. Nothing is loaded, compiled or interpreted when the program runs. `RuntimeFeature.IsDynamicCodeSupported` and `IsDynamicCodeCompiled` are false.
+- **One program, one executable.** Everything the program can reach is compiled into it: its own code, its libraries, and the core library of IL2X (`IL2X.CoreLib.C`, or `IL2X.CoreLib.LLVM` on the LLVM target), which takes the place of the .NET runtime and base class library. Nothing is loaded, compiled or interpreted when the program runs. `RuntimeFeature.IsDynamicCodeSupported` and `IsDynamicCodeCompiled` are false.
 - **A part of the runtime is in a program only when the program can use it.** Threads, weak references, finalizers, thread static fields, COM and the tables of reflection each cost code, data and work at run time, and a program that cannot reach them has none of it. The sections below say what each one costs ("What it costs").
 - **A place IL2X cannot compile** (a method the core library does not have, a construct that is not supported) gives a warning when the program is published and throws `NotSupportedException` when the program reaches it. With `--strict` it is an error instead.
 - **The core library is IL2X's own** and does not have all of the .NET base class library.
@@ -35,6 +35,7 @@ A program is built for one C compiler. What the runtime does depends on it:
 | Check of the CPU architecture at launch | yes | no | no | no |
 | [Program arguments](#program-arguments) outside ASCII | yes | yes | yes | lost under `sel_ldr` on Windows |
 
+- **The LLVM target** (`--target llvm`) has no C compiler to choose. A program it builds behaves like one the desktop compilers build, in the first column, with these differences: the collectors are PortableGC and none (no BoehmGC), and there are no SIMD instructions. It runs on the same runtime, so nothing else differs by intent. The target is under construction and builds for Windows on x64 only: what it cannot generate yet is an error when the program is published, never a difference when it runs. See [DOCS.md](DOCS.md#llvm-target-options).
 - **Tested:** `msvc` and `clang` on Windows x64, and the four hosted compilers. Linux, macOS and the ARM architectures are written for and have not been built or run yet.
 - **`gcc` on Windows** is refused, see [DOCS.md](DOCS.md#c-target-options).
 - **The CPU architecture check** and the SIMD levels are options of the build: see [Native architecture](DOCS.md#native-architecture) and [`--simd` levels](DOCS.md#--simd-levels) in `DOCS.md`. What they mean at run time: `IsSupported` and `IsHardwareAccelerated` are constants of the build, and nothing checks at launch that the CPU has the level the program was built for.

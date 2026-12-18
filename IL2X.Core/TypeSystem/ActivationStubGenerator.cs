@@ -11,7 +11,7 @@ namespace IL2X.Core.TypeSystem;
 /// The method is generated as IL like the code of <see cref="ValueTypeMethodSynthesizer"/>, so every emitter
 /// gets it without knowing about it. It makes every public constructor of the type part of the program.
 ///
-/// Deviations from .NET (also documented with System.Activator of IL2X.CoreLib.C): arguments are not converted
+/// Deviations from .NET (also documented with System.Activator of the core library): arguments are not converted
 /// (an int does not match a long parameter), the first constructor that matches is taken instead of the best
 /// one, constructors with by-ref or pointer parameters are never chosen, and instantiations of generic types
 /// are only supported where the program was published with them as reflectable.
@@ -95,14 +95,14 @@ internal sealed class ActivationStubGenerator
 		var definition = CheckCreatable(type, "ServiceActivator.Create");
 		var coreLib = types.CoreLibModule;
 		var objectType = coreLib.TypeSystem.Object;
-		var typeType = coreLib.GetType("System", "Type") ?? throw new CompilationException("IL2X.CoreLib.C does not define System.Type");
+		var typeType = coreLib.GetType("System", "Type") ?? throw new CompilationException("The core library does not define System.Type");
 		var fromHandle = typeType.Methods.FirstOrDefault(method => method.Name == "GetTypeFromHandle")
-			?? throw new CompilationException("IL2X.CoreLib.C does not define System.Type.GetTypeFromHandle");
-		var resolverType = coreLib.GetType("IL2X.Runtime", "ServiceResolver") ?? throw new CompilationException("IL2X.CoreLib.C does not define IL2X.Runtime.ServiceResolver");
+			?? throw new CompilationException("The core library does not define System.Type.GetTypeFromHandle");
+		var resolverType = coreLib.GetType("IL2X.Runtime", "ServiceResolver") ?? throw new CompilationException("The core library does not define IL2X.Runtime.ServiceResolver");
 		var canResolve = resolverType.Methods.First(method => method.Name == "CanResolve");
 		var resolve = resolverType.Methods.First(method => method.Name == "Resolve");
 		var fail = coreLib.GetType("IL2X.Runtime", "ServiceActivator")?.Methods.FirstOrDefault(method => method.Name == "ThrowNoConstructor")
-			?? throw new CompilationException("IL2X.CoreLib.C does not define IL2X.Runtime.ServiceActivator.ThrowNoConstructor");
+			?? throw new CompilationException("The core library does not define IL2X.Runtime.ServiceActivator.ThrowNoConstructor");
 
 		var holder = new TypeDefinition("IL2X.Reflection", "ServiceActivation_" + type.FullName,
 			TypeAttributes.Abstract | TypeAttributes.Sealed | TypeAttributes.BeforeFieldInit, types.Object.Definition!);
@@ -180,7 +180,7 @@ internal sealed class ActivationStubGenerator
 		var coreLib = types.CoreLibModule;
 		var objectType = coreLib.TypeSystem.Object;
 		var fail = coreLib.GetType("System", "Activator")?.Methods.FirstOrDefault(method => method.Name == "ThrowMissingConstructor")
-			?? throw new CompilationException("IL2X.CoreLib.C does not define System.Activator.ThrowMissingConstructor");
+			?? throw new CompilationException("The core library does not define System.Activator.ThrowMissingConstructor");
 
 		var holder = new TypeDefinition("IL2X.Reflection", (allConstructors ? "Activator_" : "Activation_") + type.FullName,
 			TypeAttributes.Abstract | TypeAttributes.Sealed | TypeAttributes.BeforeFieldInit, types.Object.Definition!);

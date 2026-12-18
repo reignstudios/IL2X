@@ -1,0 +1,82 @@
+using IL2X.Core.Toolchains;
+
+namespace IL2X.Emitter.LLVM;
+
+/// <summary>The garbage collectors of the LLVM target.</summary>
+public enum LlvmGarbageCollector
+{
+	/// <summary>The collector of IL2X (il2x_gc_portable.c). It finds the references on the stacks by scanning them.</summary>
+	Portable,
+
+	/// <summary>No collection: memory is only released when the program ends.</summary>
+	None
+}
+
+public enum LlvmBuildConfiguration
+{
+	Debug,
+	Release
+}
+
+/// <summary>
+/// Options of the LLVM target: the program becomes LLVM IR (text, one module per type) that the Clang of the
+/// LLVM toolset of Visual Studio compiles and links, together with the runtime, which is C for this target too.
+///
+/// The toolset is found, not named: the target is written against one LLVM, the one that comes with Visual
+/// Studio, and has no option for another.
+/// </summary>
+public sealed class LlvmTargetDescription : TargetDescription
+{
+	public override string TargetName => "llvm";
+
+	public override string CoreLibFileName => "IL2X.CoreLib.LLVM.dll";
+
+	/// <summary>CPU family of the output. Only x64 so far.</summary>
+	public TargetArchitecture Architecture { get; set; } = SimdDescription.HostArchitecture;
+
+	public LlvmGarbageCollector GarbageCollector { get; set; } = LlvmGarbageCollector.Portable;
+
+	public LlvmBuildConfiguration Configuration { get; set; } = LlvmBuildConfiguration.Release;
+
+	/// <summary>Write the IR and the runtime, build nothing.</summary>
+	public bool GenerateOnly { get; set; }
+
+	/// <summary>Leave type names out of the binary.</summary>
+	public bool StripTypeNames { get; set; }
+
+	/// <summary>Preprocessor definitions for the C files of the program: the runtime and the bridge to it.</summary>
+	public List<string> Defines { get; } = [];
+
+	/// <summary>
+	/// The layout of objects and the calls are those of Windows on x64, so nothing else is generated, built or
+	/// not. Building also needs the Clang of Visual Studio.
+	/// </summary>
+	public override bool CanBuild(out string reason)
+	{
+		reason = "";
+		if (Architecture != TargetArchitecture.X64)
+		{
+			reason = $"The LLVM target only generates code for x64 so far, not for {Architecture.ToString().ToLowerInvariant()}";
+			return false;
+		}
+		if (!OperatingSystem.IsWindows())
+		{
+			reason = "The LLVM target only generates code for Windows so far, and is only built there";
+			return false;
+		}
+		if (!GenerateOnly && FindClang() == null)
+		{
+			reason = "The LLVM target builds with " + ClangNotFound + ", or pass --no-build to only generate the code";
+			return false;
+		}
+		return true;
+	}
+
+	/// <summary>What to say when <see cref="FindClang"/> finds nothing.</summary>
+	internal const string ClangNotFound = "the Clang of Visual Studio, which was not found: install its component 'C++ Clang tools for Windows'";
+
+	/// <summary>The clang.exe of the LLVM toolset of Visual Studio, or null when it is not installed.</summary>
+	internal static string? FindClang() => OperatingSystem.IsWindows() ? VisualStudioEnvironment.Current?.FindLlvmTool("clang") : null;
+
+	public override IEmitter CreateEmitter() => new LlvmEmitter();
+}

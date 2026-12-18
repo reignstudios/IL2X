@@ -1,6 +1,6 @@
-using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text;
+using IL2X.Core.Toolchains;
 
 namespace IL2X.Emitter.C.Toolchains;
 
@@ -185,77 +185,10 @@ public abstract class CToolchain
 		FindOnPath(fileName, Environment.GetEnvironmentVariable("PATH"));
 
 	/// <summary>Searches a PATH style list for an executable.</summary>
-	protected static string? FindOnPath(string fileName, string? pathVariable)
-	{
-		if (string.IsNullOrEmpty(pathVariable)) return null;
-		string[] extensions = OperatingSystem.IsWindows() ? [".exe", ".cmd", ".bat", ""] : [""];
+	protected static string? FindOnPath(string fileName, string? pathVariable) => ToolRunner.FindOnPath(fileName, pathVariable);
 
-		foreach (string directory in pathVariable.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries))
-		{
-			foreach (string extension in extensions)
-			{
-				string candidate;
-				try
-				{
-					candidate = Path.Combine(directory.Trim().Trim('"'), fileName + extension);
-				}
-				catch (ArgumentException)
-				{
-					continue; // malformed PATH entry
-				}
-				if (File.Exists(candidate)) return candidate;
-			}
-		}
-		return null;
-	}
-
-	protected static (int ExitCode, string Output) Run(string fileName, string arguments, string workingDirectory, IReadOnlyDictionary<string, string>? environment = null)
-	{
-		var startInfo = new ProcessStartInfo(fileName, arguments)
-		{
-			WorkingDirectory = workingDirectory,
-			UseShellExecute = false,
-			CreateNoWindow = true,
-			RedirectStandardOutput = true,
-			RedirectStandardError = true
-		};
-		if (environment != null)
-		{
-			startInfo.Environment.Clear();
-			foreach (var pair in environment) startInfo.Environment[pair.Key] = pair.Value;
-		}
-
-		var output = new StringBuilder();
-		using var process = new Process { StartInfo = startInfo };
-		process.OutputDataReceived += (_, e) => Append(e.Data);
-		process.ErrorDataReceived += (_, e) => Append(e.Data);
-
-		try
-		{
-			process.Start();
-		}
-		catch (Exception exception) when (exception is System.ComponentModel.Win32Exception or IOException)
-		{
-			return (-1, $"Cannot start '{fileName}': {exception.Message}");
-		}
-
-		process.BeginOutputReadLine();
-		process.BeginErrorReadLine();
-		/* Single-file layouts (e.g. Vectors) can exceed 15 minutes under --gc-stress / PortableGC. */
-		if (!process.WaitForExit(45 * 60 * 1000))
-		{
-			process.Kill(entireProcessTree: true);
-			return (-1, output + "\nThe compiler did not finish within 45 minutes.");
-		}
-		process.WaitForExit(); // flushes the output handlers
-		return (process.ExitCode, output.ToString());
-
-		void Append(string? line)
-		{
-			if (line == null) return;
-			lock (output) output.AppendLine(line);
-		}
-	}
+	protected static (int ExitCode, string Output) Run(string fileName, string arguments, string workingDirectory, IReadOnlyDictionary<string, string>? environment = null) =>
+		ToolRunner.Run(fileName, arguments, workingDirectory, environment);
 
 	/// <summary>Collects object files in a new archive with a tool that takes the arguments of ar (ar, llvm-ar, emar).</summary>
 	protected static (int ExitCode, string Output) Archive(string archiver, string library, IEnumerable<string> objects, string workingDirectory, IReadOnlyDictionary<string, string>? environment)
@@ -267,9 +200,5 @@ public abstract class CToolchain
 	}
 
 	/// <summary>Writes a response file with one quoted path per line. Forward slashes are understood by every compiler.</summary>
-	protected static string WriteResponseFile(string path, IEnumerable<string> files)
-	{
-		File.WriteAllLines(path, files.Select(file => "\"" + file.Replace('\\', '/') + "\""));
-		return path;
-	}
+	protected static string WriteResponseFile(string path, IEnumerable<string> files) => ToolRunner.WriteResponseFile(path, files);
 }

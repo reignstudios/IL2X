@@ -16,8 +16,8 @@ public sealed class CompilerDescription
 	public required string InputAssemblyPath { get; init; }
 
 	/// <summary>
-	/// Path of IL2X.CoreLib.C.dll. When null the copy next to the input assembly is used,
-	/// falling back to the one shipped next to the compiler.
+	/// Path of the core library to use in place of the one of the target (<see cref="TargetDescription.CoreLibFileName"/>).
+	/// When null the copy next to the input assembly is used, falling back to the one shipped next to the compiler.
 	/// </summary>
 	public string? CoreLibPath { get; init; }
 
@@ -119,11 +119,18 @@ public enum InliningPreference
 	Size,
 }
 
-/// <summary>Base of the per target option sets (C, later Java, JS, ...).</summary>
+/// <summary>Base of the per target option sets (C, LLVM, later Java, JS, ...).</summary>
 public abstract class TargetDescription
 {
 	/// <summary>Short name of the target, also the default output sub directory.</summary>
 	public abstract string TargetName { get; }
+
+	/// <summary>
+	/// File name of the core library of the target (IL2X.CoreLib.C.dll, IL2X.CoreLib.LLVM.dll). The program is
+	/// compiled with it whichever core library its assemblies were built against: a reference to the core
+	/// library of another target means this one (see <see cref="TypeSystem.AssemblyLoader"/>).
+	/// </summary>
+	public abstract string CoreLibFileName { get; }
 
 	/// <summary>Output directory for this target; relative paths are relative to <see cref="CompilerDescription.OutputDirectory"/>.</summary>
 	public string? OutputDirectory { get; set; }

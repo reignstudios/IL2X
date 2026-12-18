@@ -1,0 +1,125 @@
+using System.Text;
+using IL2X.Core.Toolchains;
+
+namespace IL2X.Emitter.LLVM.Toolchains;
+
+/// <summary>What the toolchain builds a program from.</summary>
+internal sealed class LlvmBuildRequest
+{
+	/// <summary>File name of the executable without its extension.</summary>
+	public required string Name { get; init; }
+
+	/// <summary>The directory of the generated files: the modules of IR, the bridge and the runtime.</summary>
+	public required string SourceDirectory { get; init; }
+
+	public required string ObjectDirectory { get; init; }
+	public required string OutputDirectory { get; init; }
+	public required LlvmBuildConfiguration Configuration { get; init; }
+	public required CLanguageStandard CStandard { get; init; }
+
+	/// <summary>The modules of IR (.ll), as paths.</summary>
+	public List<string> Modules { get; } = [];
+
+	/// <summary>The C files: the runtime and the bridge, as paths.</summary>
+	public List<string> Sources { get; } = [];
+
+	/// <summary>Preprocessor definitions of the C files.</summary>
+	public List<string> Defines { get; } = [];
+}
+
+internal sealed record LlvmBuildResult(bool Success, string? ExecutablePath, string Output);
+
+/// <summary>
+/// Builds a program of the LLVM target with the Clang of the LLVM toolset of Visual Studio: it compiles the
+/// modules of IR and the C files of the runtime, and links them with the libraries of Windows. One tool that
+/// reads both, so the IR is the IR of the LLVM version the runtime is compiled with.
+/// </summary>
+internal sealed class LlvmToolchain
+{
+	private readonly string? clang = LlvmTargetDescription.FindClang();
+
+	/// <summary>The name builds are reported under.</summary>
+	public string Name => "clang";
+
+	public bool IsAvailable(out string problem)
+	{
+		problem = clang != null ? "" : LlvmTargetDescription.ClangNotFound;
+		return problem.Length == 0;
+	}
+
+	public LlvmBuildResult Build(LlvmBuildRequest request)
+	{
+		if (!IsAvailable(out string problem)) return new LlvmBuildResult(false, null, problem);
+
+		string tool = clang!;
+		var environment = VisualStudioEnvironment.Current?.Variables;
+		var output = new StringBuilder();
+		var objects = new List<string>();
+		bool release = request.Configuration == LlvmBuildConfiguration.Release;
+
+		// A module and a file of the runtime can have the same name; their object files cannot
+		string moduleObjects = Path.Combine(request.ObjectDirectory, "ir");
+		string sourceObjects = Path.Combine(request.ObjectDirectory, "c");
+		foreach (string directory in new[] { moduleObjects, sourceObjects })
+		{
+			if (Directory.Exists(directory)) Directory.Delete(directory, recursive: true);
+			Directory.CreateDirectory(directory);
+		}
+		Directory.CreateDirectory(request.OutputDirectory);
+
+		// ---- the runtime and the bridge: C, with the options the C target compiles it with ----
+		{
+			// Managed code may reinterpret memory through pointers of another type; a multiplication followed by
+			// an addition stays two operations that are each rounded; volatile has the meaning of ISO C and not
+			// the atomic one cl gives it (see GnuToolchain of the C target).
+			string standard = request.CStandard == CLanguageStandard.C99 ? "c99" : "c89";
+			var options = new StringBuilder("-c -std=" + standard + " -pedantic -Wall " + (release ? "-O2 -DNDEBUG" : "-O0 -g")
+				+ " -fno-strict-aliasing -ffp-contract=off -fno-ms-volatile");
+			options.Append(" -I\"").Append(request.SourceDirectory.TrimEnd('\\', '/').Replace('\\', '/')).Append('"');
+			foreach (string define in request.Defines) options.Append(" -D").Append(define);
+
+			if (!Compile(tool, options.ToString(), request.Sources, sourceObjects, environment, output)) return new LlvmBuildResult(false, null, output.ToString());
+			objects.AddRange(request.Sources.Select(source => Path.Combine(sourceObjects, Path.GetFileNameWithoutExtension(source) + ".o")));
+		}
+
+		// ---- the program: IR ----
+		{
+			// A module carries no target triple: it is compiled for the one this Clang compiles C for, which is
+			// what the runtime is compiled for. Clang says so for every file.
+			string options = "-c " + (release ? "-O2" : "-O0") + " -Wno-override-module";
+			if (!Compile(tool, options, request.Modules, moduleObjects, environment, output)) return new LlvmBuildResult(false, null, output.ToString());
+			objects.AddRange(request.Modules.Select(module => Path.Combine(moduleObjects, Path.GetFileNameWithoutExtension(module) + ".o")));
+		}
+
+		// ---- link ----
+		{
+			string executablePath = Path.Combine(request.OutputDirectory, request.Name + ".exe");
+			string responseFile = ToolRunner.WriteResponseFile(Path.Combine(request.ObjectDirectory, "objects.rsp"), objects);
+			string arguments = "@\"" + responseFile + "\" -o \"" + executablePath + "\"" + (release ? "" : " -g");
+			var (exitCode, text) = ToolRunner.Run(tool, arguments, request.ObjectDirectory, environment);
+			output.Append(text);
+			return new LlvmBuildResult(exitCode == 0, exitCode == 0 ? executablePath : null, output.ToString());
+		}
+	}
+
+	/// <summary>Compiles files into object files of a directory: one compiler process per batch of files, batches in parallel.</summary>
+	private static bool Compile(string tool, string options, List<string> files, string objectDirectory, IReadOnlyDictionary<string, string>? environment, StringBuilder output)
+	{
+		if (files.Count == 0) return true;
+
+		int batchCount = Math.Clamp(Environment.ProcessorCount, 1, files.Count);
+		var batches = Enumerable.Range(0, batchCount)
+			.Select(batch => files.Where((_, index) => index % batchCount == batch).ToList())
+			.ToList();
+		var results = new (int ExitCode, string Output)[batchCount];
+
+		Parallel.For(0, batchCount, batch =>
+		{
+			string responseFile = ToolRunner.WriteResponseFile(Path.Combine(objectDirectory, "sources" + batch + ".rsp"), batches[batch]);
+			results[batch] = ToolRunner.Run(tool, options + " @\"" + responseFile + "\"", objectDirectory, environment);
+		});
+
+		foreach (var result in results) output.Append(result.Output);
+		return results.All(result => result.ExitCode == 0);
+	}
+}

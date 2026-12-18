@@ -10,7 +10,7 @@ IL2X.CLI test [options]
 IL2X.CLI help [command]
 ```
 
-- **publish** — Compile a .NET program ahead of time. The program is an assembly with an entry point (`.dll`), its launcher executable (`.exe` / native name), or a single-file app. IL2X.CoreLib.C replaces the .NET runtime a self-contained app may carry.
+- **publish** — Compile a .NET program ahead of time. The program is an assembly with an entry point (`.dll`), its launcher executable (`.exe` / native name), or a single-file app. The core library of IL2X (`IL2X.CoreLib.C`, or `IL2X.CoreLib.LLVM` on the LLVM target) replaces the .NET runtime a self-contained app may carry.
 - **test** — Build the console projects under `Tests/`, compile each with IL2X, run it, and check exit code and stdout against the test’s expectations.
 - **help** — Show the top-level help, or `help publish` / `help test` for that command.
 
@@ -24,20 +24,20 @@ Run the built CLI (for example `dotnet IL2X.CLI/bin/Release/net10.0/IL2X.CLI.dll
 IL2X.CLI publish <program> [options]
 ```
 
-A run compiles the program for **one target and one C compiler**. Building it for another compiler (or another target) is another run with its own `--output`; `--compiler msvc,clang`, a second `--compiler` and a second `--target` are errors.
+A run compiles the program for **one target and one C compiler**. Building it for another compiler (or another target) is another run with its own `--output`; `--compiler msvc,clang`, a second `--compiler` and a second `--target` are errors. The LLVM target has one compiler of its own and takes no `--compiler` (see [LLVM target options](#llvm-target-options)).
 
 ### General options
 
 | Option | Values | Default | Meaning |
 |--------|--------|---------|---------|
 | `-o`, `--output` | directory | `il2x` next to the program | Output directory. |
-| `--corelib` | path | next to the program, then next to the compiler | `IL2X.CoreLib.C.dll` to use. |
+| `--corelib` | path | next to the program, then next to the compiler | The core library to use in place of the one of the target (`IL2X.CoreLib.C.dll` on the C target, `IL2X.CoreLib.LLVM.dll` on the LLVM target). |
 | `--reference-path` | directory (repeatable) | — | Extra directory to search for referenced assemblies. |
 | `--3rdparty` | directory | found automatically | Directory with native third-party libraries. |
 | `--reflect` | names separated by `,` or `;` (repeatable) | — | Assemblies, types, instantiations of generic types and of generic methods, and array types that stay reflectable. An assembly whose name is written where `Assembly.Load` is called needs no naming. See [Reflectable assemblies and types](#reflectable-assemblies-and-types). |
 | `--direct-pinvoke` | `library` or `library!function`, separated by `;` (repeatable) | — | P/Invoke methods the linker binds instead of looking their library up when the program runs (`DirectPInvoke` of .NET Native AOT). See [Direct P/Invoke](#direct-pinvoke). |
 | `--direct-pinvoke-list` | file (repeatable) | — | A file with one such entry per line (`DirectPInvokeList` of .NET Native AOT). |
-| `--gcc`, `--clang`, `--emsdk`, `--emsdk-node`, `--asmjs-emsdk`, `--nacl-sdk`, `--nacl-sel-ldr`, `--python27`, `--firefox`, `--chrome` | path | environment variable of the tool, then PATH | Where a compiler, its SDK or the tool that runs its output is. See [Tool locations](#tool-locations). |
+| `--gcc`, `--clang`, `--emsdk`, `--emsdk-node`, `--asmjs-emsdk`, `--nacl-sdk`, `--nacl-sel-ldr`, `--python27`, `--firefox`, `--chrome` | path | environment variable of the tool, then PATH | Where a compiler of the C target, its SDK or the tool that runs its output is. See [Tool locations](#tool-locations). Errors with `--target llvm`. |
 | `--remove-bounds-checks` | flag | off | Do not check array indices. |
 | `--remove-null-checks` | flag | off | Do not check references for null. |
 | `--no-stack-nulling` | flag | off | Never zero locals, regardless of assembly settings. |
@@ -50,7 +50,7 @@ A run compiles the program for **one target and one C compiler**. Building it fo
 
 | Option | Values | Default | Meaning |
 |--------|--------|---------|---------|
-| `--target` | `c` | `c` | The emit target (backend). Only one per run. |
+| `--target` | `c`, `llvm` | `c` | The emit target (backend). Only one per run. `c` generates C and builds it with a C compiler ([C target options](#c-target-options)); `llvm` generates LLVM IR and builds it with the Clang of Visual Studio ([LLVM target options](#llvm-target-options)). |
 | `--target-output` | directory | the target name | Output subdirectory under `--output` for the target. |
 | `--platform` | `win-11`, `win-10`, `win-7`, `linux`, `macos` | inferred from the host OS (Windows 11 build ≥22000 → `win-11`, else `win-10` / `win-7`; macOS → `macos`; Linux → `linux`) | OS / API floor for every emitter. Orthogonal to `--target` (emit backend), `--compiler`, and `--arch`. See **What `--platform` decides** below. |
 
@@ -213,6 +213,41 @@ note: --no-simd: ignoring --simd x86-64-v3, --simd-vector vector256=avx2
 ```text
 note: wasm has no SIMD support: ignoring --simd x86-64-v3
 ```
+
+### LLVM target options
+
+`--target llvm` generates LLVM IR in place of C and builds it with the Clang of the LLVM toolset of Visual Studio: its optional component "C++ Clang tools for Windows" (LLVM 22 in Visual Studio 2026). The same Clang compiles the runtime, which is the C runtime of the C target. It is found through the Visual Studio installation; the target has no option that names another Clang or where one is.
+
+**The target is under construction.** It builds for Windows on x64 only, and it does not generate everything yet. A program that uses something it cannot generate is not built: publish fails, and each error names what is missing (`... not supported by the LLVM target yet`). No program is built that would behave differently from the C target's.
+
+| | |
+|---|---|
+| Generated today | integer arithmetic (checked and unchecked), comparisons and conversions, branches, loops and `switch`, calls of static and non-virtual methods, objects and their fields, static fields and static constructors, arrays of one dimension, strings and string literals, pointers and `stackalloc`, native functions of the runtime (`[NativeExtern]`), `throw` of an exception nobody catches |
+| Not yet | floating point, struct values, virtual and interface calls, casts and type tests, boxing, delegates, `try` / `catch` / `finally`, thread static fields, reflection, multi-dimensional arrays, direct P/Invoke, SIMD |
+
+| Option | Values | Default | Meaning |
+|--------|--------|---------|---------|
+| `--no-build` | flag | off | Only generate the code: the IR of the program and the C files of the runtime. Clang need not be installed. |
+| `--arch` | `x64` | this machine | CPU family of the output. Only `x64`; another one is an error. |
+| `--gc` | `portable` (`portablegc`), `none` | `portable` | Garbage collector. PortableGC scans stacks conservatively, as it does for the desktop C compilers. `boehm` is an error. |
+| `--configuration` | `debug`, `release` | `release` | Build configuration: `release` is `-O2`, `debug` is `-O0 -g`. |
+| `--strip-type-names` | flag | off | Leave type names out of the binary. |
+| `--define` | `NAME[=VALUE]` (repeatable) | — | C preprocessor definition for the C files of the runtime. |
+| `--no-simd` | flag | always on | Accepted. The target has no SIMD levels yet and always builds without intrinsics. |
+
+The [general options](#general-options), `--target-output` and `--platform` apply as on the C target. **Every other option is an error with `--target llvm`**, so that none is given and then has no effect: `--compiler`, the tool locations (`--clang` among them), `--simd`, `--simd-vector`, `--gc-stress`, `--gc-unsafe-per-thread`, `--single-file`, `--ide`, `--max-identifier-length`, `--embed-resources`, `--include-dir`, `--source`, `--lib` and `--native-library`.
+
+```text
+error: --compiler cannot be used with --target llvm: the LLVM target builds with the Clang of the Visual Studio LLVM toolset, which it finds on its own
+```
+
+**The core library** of the target is `IL2X.CoreLib.LLVM.dll`, which ships next to the compiler like `IL2X.CoreLib.C.dll`. A program needs no rebuild for it: whichever of the two its assemblies were built against, the program is compiled with the core library of the target of the run.
+
+**What is written** to `<output>/llvm`:
+
+- `src/` — one module of IR as text (`.ll`) for each type, `il2x_main.ll` with the entry point, `il2x_strings.ll` with the string literals and `il2x_arrays.ll` with the descriptions of array types; the C files of the runtime the program uses; and two generated C files that connect the two: `il2x_bridge.c`, through which the IR calls native functions, and `il2x_layout_check.c`, which fails to compile when the runtime does not have the layout and the functions the IR relies on.
+- `obj/` — the object files.
+- `bin/<Program>.exe` — the executable.
 
 ### Direct P/Invoke
 

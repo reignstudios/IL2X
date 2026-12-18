@@ -80,6 +80,8 @@ public sealed class CTargetDescription : TargetDescription
 {
 	public override string TargetName => "c";
 
+	public override string CoreLibFileName => "IL2X.CoreLib.C.dll";
+
 	/// <summary>
 	/// The compiler the generated code is built with. Null to only generate code. A target has one: code for
 	/// another compiler is another run.

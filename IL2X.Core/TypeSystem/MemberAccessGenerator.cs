@@ -14,7 +14,7 @@ namespace IL2X.Core.TypeSystem;
 /// The methods are generated as IL like the code of <see cref="MethodDescriptionGenerator"/>, so every emitter
 /// gets them without knowing about them. They make every field they access part of the program.
 ///
-/// Deviations from .NET (also documented with System.Reflection.FieldInfo of IL2X.CoreLib.C): fields of
+/// Deviations from .NET (also documented with System.Reflection.FieldInfo of the core library): fields of
 /// pointer and ref struct types cannot be accessed, and what is stored has to be of the type of the field
 /// (the caller converts it).
 /// </summary>
@@ -101,7 +101,7 @@ internal sealed class MemberAccessGenerator
 	private MethodDefinition Fail()
 	{
 		return types.CoreLibModule.GetType("System.Reflection", "RuntimeFieldInfo")?.Methods.FirstOrDefault(method => method.Name == "ThrowNoAccess")
-			?? throw new CompilationException("IL2X.CoreLib.C does not define System.Reflection.RuntimeFieldInfo.ThrowNoAccess");
+			?? throw new CompilationException("The core library does not define System.Reflection.RuntimeFieldInfo.ThrowNoAccess");
 	}
 
 	private MethodDefinition CreateFieldGetter(ResolvedType type)

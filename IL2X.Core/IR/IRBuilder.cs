@@ -83,7 +83,7 @@ public sealed partial class IRBuilder
 	private static IRExpression NotCompiledException(TypeSystemContext types, string message)
 	{
 		var helper = types.GetCoreType("IL2X.Runtime", "ThrowHelper").FindMethod("CreateNotCompiled", [types.String])
-			?? throw new CompilationException("IL2X.CoreLib.C does not define IL2X.Runtime.ThrowHelper.CreateNotCompiled");
+			?? throw new CompilationException("The core library does not define IL2X.Runtime.ThrowHelper.CreateNotCompiled");
 		return new IRCall(helper, [new IRConstString(message, types.String)], IRCallKind.Direct);
 	}
 
@@ -1412,7 +1412,7 @@ public sealed partial class IRBuilder
 				if (elementSize == 0) throw new CompilationException($"RuntimeHelpers.CreateSpan<{elementType.FullName}>: the elements have to be of a primitive type or an enum");
 
 				var helper = target.DeclaringType.Definition!.Methods.FirstOrDefault(candidate => candidate.Name == "CreateSpanOfData")
-					?? throw new CompilationException("IL2X.CoreLib.C does not define RuntimeHelpers.CreateSpanOfData");
+					?? throw new CompilationException("The core library does not define RuntimeHelpers.CreateSpanOfData");
 				var instance = new GenericInstanceMethod(helper);
 				instance.GenericArguments.Add(((GenericInstanceMethod)reference).GenericArguments[0]);
 				Push(new IRCall(types.ResolveMethod(instance, context),
@@ -1534,7 +1534,7 @@ public sealed partial class IRBuilder
 			{
 				// the assembly of the code that is being compiled: the one that defined the type of this method
 				var assemblyOfType = types.TypeClass.FindMethod("get_Assembly", [])
-					?? throw new CompilationException("IL2X.CoreLib.C does not define System.Type.Assembly");
+					?? throw new CompilationException("The core library does not define System.Type.Assembly");
 				var self = new IRLoadToken(types.TypeClass, method.DeclaringType.FullName) { TokenType = method.DeclaringType };
 				Push(new IRCall(assemblyOfType, [self], IRCallKind.Direct));
 				RememberAssembly(method.DeclaringType);
@@ -1913,7 +1913,7 @@ public sealed partial class IRBuilder
 	{
 		var method = target.DeclaringType.Definition!.Methods.FirstOrDefault(candidate => candidate.Name == target.Name && !candidate.HasGenericParameters
 				&& candidate.Parameters.Count == target.ParameterTypes.Count && candidate.Parameters[0].ParameterType.FullName == "System.Object")
-			?? throw new CompilationException($"IL2X.CoreLib.C does not define Marshal.{target.Name}(object)");
+			?? throw new CompilationException($"The core library does not define Marshal.{target.Name}(object)");
 		return types.ResolveMethod(method, context);
 	}
 
@@ -1921,7 +1921,7 @@ public sealed partial class IRBuilder
 	private ResolvedMethod MarshalMethod(ResolvedMethod target, string name, ResolvedType? typeArgument)
 	{
 		var method = target.DeclaringType.Definition!.Methods.FirstOrDefault(candidate => candidate.Name == name)
-			?? throw new CompilationException($"IL2X.CoreLib.C does not define Marshal.{name}");
+			?? throw new CompilationException($"The core library does not define Marshal.{name}");
 		if (typeArgument == null) return types.ResolveMethod(method, context);
 
 		var instance = new GenericInstanceMethod(method);
@@ -2048,7 +2048,7 @@ public sealed partial class IRBuilder
 	private void EmitThrow(string helperName)
 	{
 		var helper = types.GetCoreType("IL2X.Runtime", "ThrowHelper").FindMethod(helperName, [])
-			?? throw new CompilationException($"IL2X.CoreLib.C does not define IL2X.Runtime.ThrowHelper.{helperName}");
+			?? throw new CompilationException($"The core library does not define IL2X.Runtime.ThrowHelper.{helperName}");
 		Emit(new IREvaluate(new IRCall(helper, [], IRCallKind.Direct)));
 	}
 
@@ -2263,7 +2263,7 @@ public sealed partial class IRBuilder
 
 		var byRefType = types.GetByRefType(type);
 		return types.GetCoreType("System.Threading", "Volatile").FindMethod(name, write ? [byRefType, type] : [byRefType])
-			?? throw new CompilationException($"IL2X.CoreLib.C does not define System.Threading.Volatile.{name} for {type.FullName}");
+			?? throw new CompilationException($"The core library does not define System.Threading.Volatile.{name} for {type.FullName}");
 	}
 
 	private void PushVolatileRead(ResolvedMethod read, IRExpression address, ResolvedType type)

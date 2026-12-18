@@ -1,4 +1,5 @@
 using System.Text;
+using IL2X.Core.Toolchains;
 
 namespace IL2X.Emitter.C.Toolchains;
 
@@ -56,11 +57,7 @@ internal sealed class GnuToolchain : CToolchain
 		// up; it is used when it is named, with --clang or one of the variables above.
 		if (compiler == CCompiler.Clang && OperatingSystem.IsWindows())
 		{
-			if (VisualStudioEnvironment.Current is { } visualStudio)
-			{
-				string bundled = Path.Combine(visualStudio.InstallationPath, "VC", "Tools", "Llvm", "x64", "bin", "clang.exe");
-				if (File.Exists(bundled)) executable = bundled;
-			}
+			executable = VisualStudioEnvironment.Current?.FindLlvmTool("clang");
 			return executable;
 		}
 

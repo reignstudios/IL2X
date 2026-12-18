@@ -1,6 +1,6 @@
 # IL2X Agent Instructions
 
-You are working on **IL2X**, an ahead-of-time compiler that takes .NET IL and emits C (prefer C89; C99 or higher where a newer platform target needs it), with additional emitters for Java, JS, and other backends.
+You are working on **IL2X**, an ahead-of-time compiler that takes .NET IL and emits C (prefer C89; C99 or higher where a newer platform target needs it) or LLVM IR, with additional emitters for Java, JS, and other backends.
 
 ## Project Goals
 
@@ -19,7 +19,10 @@ You are working on **IL2X**, an ahead-of-time compiler that takes .NET IL and em
   Core compiler library. Uses Mono.Cecil. Contains shared infrastructure, IL analysis, generic resolution, optimization, and emitter interfaces. Must support multiple backends (C, Java, JS, custom ASM, etc.). It contains no emitter and references none: nothing in it may name a type of an emitter library.
 
 - **IL2X.Emitter.C**  
-  The C emitter (folder, project, assembly and namespace `IL2X.Emitter.C`): its target description, the code that writes C, the C toolchains (`Toolchains`) and, as embedded resources, the native runtime files of its core library (those of `IL2X.CoreLib.Common` and those of `IL2X.CoreLib.C`). References IL2X.Core. Every further backend gets a library of its own beside it (`IL2X.Emitter.LLVM`, ...); an emitter library never references another emitter library.
+  The C emitter (folder, project, assembly and namespace `IL2X.Emitter.C`): its target description, the code that writes C, the C toolchains (`Toolchains`) and, as embedded resources, the native runtime files of its core library (those of `IL2X.CoreLib.Common` and those of `IL2X.CoreLib.C`). References IL2X.Core. Every backend has a library of its own beside it; an emitter library never references another emitter library.
+
+- **IL2X.Emitter.LLVM**  
+  The LLVM emitter (`--target llvm`; folder, project, assembly and namespace `IL2X.Emitter.LLVM`): its target description, the code that writes LLVM IR as text (`.ll`), its toolchain (`Toolchains`) and, as embedded resources, the native runtime files of its core library (those of `IL2X.CoreLib.Common` and those of `IL2X.CoreLib.LLVM`). References IL2X.Core. Its code is its own: it shares none with the C emitter, and the C emitter is the reference for what every operation means.
 
 - **IL2X.CLI**  
   Console application that drives IL2X.Core and the emitter libraries. Handles argument parsing, multi-target publishing, and validation test execution.
@@ -37,6 +40,10 @@ You are working on **IL2X**, an ahead-of-time compiler that takes .NET IL and em
   - Should aim for a similar feature set to .NET Native AOT where practical, except when targeting non-C emitter subsets.  
   - Classes that are not further implemented should be auto-sealed for AOT.  
   - **May contain IL2X-specific code** (attributes, helper types, compiler-facing APIs, etc.). IL2X.Core is allowed to reference and use these files when needed.
+
+- **IL2X.CoreLib.LLVM**  
+  The core library of the LLVM target (folder, project and assembly `IL2X.CoreLib.LLVM`, built as `IL2X.CoreLib.LLVM.dll`), under the same rules as `IL2X.CoreLib.C`. So far it has no file of its own: it is built from the files of `IL2X.CoreLib.Common` alone.  
+  - The compiler takes the core library of the target of the run (`TargetDescription.CoreLibFileName`), whichever core library the assemblies of the program were built against: a reference to any `IL2X.CoreLib.*` means the one of the run. Nothing in shared code names the core library of one target.
 
 ## Core Architecture Rules
 
@@ -68,7 +75,16 @@ You are working on **IL2X**, an ahead-of-time compiler that takes .NET IL and em
    - Runtime type metadata in C should have a lazy load option that caches after load so as not to bloat program memory
    - **GCC-only** `-fno-ipa-ra` (shadow-stack mode only): GnuToolchain passes it for `CCompiler.Gcc` when PortableGC uses the shadow stack (not Clang, HostedToolchain Emscripten/NaCl, or **conservative** root mode). Needed because GCC IPA register allocation across dense same-TU `il2x_gc_retain_reset` barriers in large single-file methods can keep caller-saved XMM values live incorrectly (PortableGC Vectors Clamp under shadow-stack stress). It does **not** apply once the native default is conservative stack/register scan (no retain_reset call density from shadow frames). MSVC has no equivalent switch; Clang has not shown the failure. GCC is not supported on Windows and is not built or tested there, so this only concerns GCC on Linux and other platforms where it is native.
 
-5. **Runtime & GC**
+5. **LLVM Emitter Specifics**
+   - The output is LLVM IR as text, one module (`.ll`) per type, built by the `clang.exe` of the LLVM toolset of Visual Studio, which is found through the Visual Studio installation. The target has no option that names a compiler or its place: `--compiler` and the tool locations of the C target are errors with it, as is every other option it does not have. Windows on x64 only so far.
+   - The runtime is the C runtime of the core library, compiled by that same Clang. Parts of it move to IR or to managed code later, where it helps.
+   - IR declares what it uses of the runtime itself, and no compiler compares that with the headers. Two generated C files stand in for the check a C compiler makes for the C target, and nothing reaches the runtime around them:
+     * `il2x_bridge.c`: one C function for each `[NativeExtern]` method the program calls, with a signature of managed types only. IR never calls the native name: it can be a macro, and its declared types are those of a header.
+     * `il2x_layout_check.c`: the sizes and offsets of the structs of the runtime the IR relies on (`LlvmLayout`), and the C type of every function and variable of the runtime the IR declares itself (`LlvmRuntime`). A runtime that no longer fits the IR does not compile. A symbol of the runtime that IR uses directly is added to `LlvmRuntime` with its C type, never declared where it is used.
+   - What the emitter cannot generate yet is an error that names it ("... not supported by the LLVM target yet"), never output that behaves differently. A guard goes away in the commit that adds the feature.
+   - Collectors: PortableGC with the conservative scan, and none. No Boehm.
+
+6. **Runtime & GC**
    - GC interaction must go through **agnostic C functions**.
    - GC backends must be interchangeable.
    - Desktop apps: compiled architecture must match the OS’s native architecture (no WOW64, no x64-on-ARM64, no ARM64EC, no Rosetta). Fail at startup on a mismatch (stderr + error exit), before GC init and thread registration. Hosted guests (wasm32, wasm2js, NaCl) are exempt. **No GC code path for emulated execution** — do not write, keep, or test WOW64 context capture or other emulated-arch GC paths; the startup check makes them unreachable. Compiling other architectures on this host remains allowed (`--arch` unchanged); only launch validates. On current x64 test machines, only x64 desktop paths are run; other architecture register-scanning paths may be implemented and assumed correct until tested on native hardware.
@@ -89,12 +105,12 @@ You are working on **IL2X**, an ahead-of-time compiler that takes .NET IL and em
    - Support options for building a reduced runtime subset (especially for C89 / legacy platforms) aimed at low-memory embedded or retro platforms with custom GCs.
    - Non-C emitter targets may receive a generated runtime subset.
 
-6. **Performance & Size Options**
+7. **Performance & Size Options**
    - Option to remove bounds checks.
    - Option to disable stack nulling (memory zeroing) solution-wide, independent of project settings.
    - SIMD support: compile IL paths in multiple ways depending on target architecture compatibility.
 
-7. **AOT Behavior**
+8. **AOT Behavior**
    - Auto-seal classes that are not further implemented.
    - CoreLib types must be AOT-optimized.
    - Prefer static resolution wherever possible.
