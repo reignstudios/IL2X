@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text;
 using IL2X.Core.Analysis;
+using IL2X.Core.Interop;
 using IL2X.Core.TypeSystem;
 
 namespace IL2X.Emitter.LLVM;
@@ -31,6 +32,9 @@ internal sealed class LlvmEmitState
 	public LlvmBridge Bridge { get; }
 
 	public bool PortableGc => Target.GarbageCollector == LlvmGarbageCollector.Portable;
+
+	/// <summary>The P/Invoke methods of the program the linker binds (direct P/Invoke): what has to be linked for it to build.</summary>
+	public List<DirectImport> DirectImports { get; } = [];
 
 	/// <summary>
 	/// The program can start threads, so it is built with the thread safe runtime and its static constructors

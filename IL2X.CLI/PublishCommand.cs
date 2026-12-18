@@ -146,6 +146,12 @@ internal static class PublishCommand
 		  --configuration <cfg>        debug or release (default: release).
 		  --strip-type-names           Leave type names out of the binary.
 		  --define <NAME[=VALUE]>      Preprocessor definition for the C files of the runtime. Repeatable.
+		  --include-dir <dir>          Additional include directory for those files. Repeatable.
+		  --source <file.c>            Additional C source to compile and link. Repeatable.
+		  --lib <library>              Additional library to link, as the linker names it (user32.lib), or an
+		                               option of Clang when it begins with '-' (-luser32). Repeatable.
+		  --native-library <file>      Static library that becomes part of the executable, as on the C target:
+		                               one the linker of LLVM reads. Repeatable.
 		  --no-simd                    Build without intrinsics, which this target always does: it has no SIMD
 		                               levels yet.
 		                               Every other option of the C target is an error with this target.
@@ -160,7 +166,8 @@ internal static class PublishCommand
 		"-o", "--output", "--corelib", "--reference-path", "--3rdparty", "--reflect", "--direct-pinvoke", "--direct-pinvoke-list",
 		"--remove-bounds-checks", "--remove-null-checks", "--no-stack-nulling", "--no-inline", "--no-optimize", "--strict", "-v", "--verbose",
 		"--target", "--target-output", "--platform",
-		"--no-build", "--arch", "--gc", "--gc-stress", "--configuration", "--strip-type-names", "--define", "--no-simd"
+		"--no-build", "--arch", "--gc", "--gc-stress", "--configuration", "--strip-type-names", "--define", "--include-dir", "--source", "--lib",
+		"--native-library", "--no-simd"
 	];
 
 	/// <summary>
@@ -185,6 +192,10 @@ internal static class PublishCommand
 			Simd = CommandLine.ParseSimd([], [], parsed.Architecture)
 		};
 		target.Defines.AddRange(parsed.Defines);
+		target.IncludeDirectories.AddRange(parsed.IncludeDirectories);
+		target.AdditionalSourceFiles.AddRange(parsed.AdditionalSourceFiles);
+		target.Libraries.AddRange(parsed.Libraries);
+		target.NativeLibraries.AddRange(parsed.NativeLibraries);
 		return target;
 	}
 

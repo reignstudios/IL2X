@@ -31,6 +31,12 @@ internal sealed class LlvmBuildRequest
 
 	/// <summary>Preprocessor definitions of the C files.</summary>
 	public List<string> Defines { get; } = [];
+
+	/// <summary>Where the C files find headers, besides <see cref="SourceDirectory"/>.</summary>
+	public List<string> IncludeDirectories { get; } = [];
+
+	/// <summary>Libraries the program is linked with, as the linker is given them: names or paths. One that begins with '-' is an option of Clang instead.</summary>
+	public List<string> Libraries { get; } = [];
 }
 
 internal sealed record LlvmBuildResult(bool Success, string? ExecutablePath, string Output);
@@ -88,7 +94,10 @@ internal sealed class LlvmToolchain
 			string standard = request.CStandard == CLanguageStandard.C99 ? "c99" : "c89";
 			var options = new StringBuilder("-c -std=" + standard + " -pedantic -Wall " + (release ? "-O2 -DNDEBUG" : "-O0 -g")
 				+ " -fno-strict-aliasing -ffp-contract=off -fno-ms-volatile");
-			options.Append(" -I\"").Append(request.SourceDirectory.TrimEnd('\\', '/').Replace('\\', '/')).Append('"');
+			foreach (string directory in request.IncludeDirectories.Prepend(request.SourceDirectory))
+			{
+				options.Append(" -I\"").Append(directory.TrimEnd('\\', '/').Replace('\\', '/')).Append('"');
+			}
 			foreach (string define in request.Defines) options.Append(" -D").Append(define);
 
 			var separate = request.Sources.Where(request.SeparateSources.Contains).ToList();
@@ -114,7 +123,11 @@ internal sealed class LlvmToolchain
 		{
 			string executablePath = Path.Combine(request.OutputDirectory, request.Name + ".exe");
 			string responseFile = ToolRunner.WriteResponseFile(Path.Combine(request.ObjectDirectory, "objects.rsp"), objects);
-			string arguments = "@\"" + responseFile + "\" -o \"" + executablePath + "\"" + (release ? "" : " -g");
+			// A library is given to the linker as it is named, so that the linker looks it up where it looks
+			// for libraries (user32.lib): Clang would take the name for a file and look for it itself. What
+			// begins with '-' is an option of Clang (-luser32).
+			string arguments = "@\"" + responseFile + "\" -o \"" + executablePath + "\"" + (release ? "" : " -g")
+				+ string.Concat(request.Libraries.Select(library => library.StartsWith('-') ? " " + library : " -Xlinker \"" + library + "\""));
 			if (release)
 			{
 				// The linker of LLVM, which reads IR; the one of Visual Studio does not. It keeps the code it

@@ -135,7 +135,21 @@ internal sealed partial class LlvmTypeEmitter
 
 	private void EmitStaticField(LlvmModule module, ResolvedField field)
 	{
-		if (state.Types.GetDirectImport(field.Definition) != null) throw LlvmEmitState.NotSupported("Functions of native libraries the linker binds (direct P/Invoke) are");
+		// The address of a function the linker binds (direct P/Invoke): the stub of the method calls the
+		// function through this field like every other stub, but nothing looks the function up. The field
+		// starts as the address of the function, which is declared here without its types: only its address
+		// is taken, and the stub calls it with the types it passes. The name is an identifier of C, or the
+		// method would not be a direct one.
+		if (state.Types.GetDirectImport(field.Definition) is { } import)
+		{
+			state.DirectImports.Add(import);
+			string variable = names.StaticField(field), function = "@" + import.Symbol;
+			module.Define(variable);
+			module.Declare(import.Symbol, "declare void " + function + "()");
+			module.Globals.Append("; ").Append(Comment(import.Method.DeclaringType.FullName + "::" + import.Method.Name + " of " + import.Library)).Append('\n');
+			module.Globals.Append('@').Append(variable).Append(" = global ptr ").Append(function).Append(", align 8\n");
+			return;
+		}
 
 		// a thread static field is a place in the block of each thread (il2x_runtime.h): what the module has is where
 		if (field.IsThreadStatic)

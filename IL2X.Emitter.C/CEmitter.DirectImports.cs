@@ -1,5 +1,4 @@
 using System.Text;
-using System.Text.RegularExpressions;
 using IL2X.Core.Interop;
 using IL2X.Core.TypeSystem;
 using Mono.Cecil;
@@ -187,38 +186,4 @@ public sealed partial class CEmitter
 	}
 
 	private static string CommentText(string text) => text.Replace("*/", "* /").Replace("/*", "/ *").Replace('\n', ' ').Replace('\r', ' ');
-
-	// how the linkers say that nothing defines a function: link.exe, lld and wasm-ld, GNU ld, the JS linker of Emscripten
-	private static readonly string[] MissingSymbolPhrases = ["unresolved external symbol", "undefined symbol", "undefined reference", "unresolved symbol"];
-
-	/// <summary>
-	/// A linker that does not find a function names the function and an object file, which says nothing to
-	/// someone who wrote a P/Invoke method. For every function of a direct P/Invoke method that the output of
-	/// a failed build reports as missing: which method it is, and what can be done. The same text for every
-	/// compiler, so that it is given once when several of them miss the function.
-	/// </summary>
-	private IEnumerable<string> DescribeMissingDirectImports(string buildOutput)
-	{
-		if (state.DirectImports.Count == 0) yield break;
-
-		var lines = buildOutput.Split('\n')
-			.Where(line => MissingSymbolPhrases.Any(phrase => line.Contains(phrase, StringComparison.OrdinalIgnoreCase)))
-			.ToList();
-		if (lines.Count == 0) yield break;
-
-		foreach (var imports in state.DirectImports.Select(entry => entry.Import).GroupBy(import => import.Symbol, StringComparer.Ordinal).OrderBy(group => group.Key, StringComparer.Ordinal))
-		{
-			// the name as a whole, also the way a linker for 32 bits writes it ('_name', '_name@8', '__imp__name')
-			var name = new Regex(@"(?<![A-Za-z0-9_$])(?:__imp_)?_?" + Regex.Escape(imports.Key) + @"(?:@\d+)?(?![A-Za-z0-9_$@])");
-			if (!lines.Any(name.IsMatch)) continue;
-
-			var methods = imports.Select(import => import.Method).Distinct().OrderBy(method => method.FullName, StringComparer.Ordinal).ToList();
-			var first = imports.First(import => import.Method == methods[0]);
-			string others = methods.Count == 1 ? "" : $" (and {methods.Count - 1} other{(methods.Count == 2 ? "" : "s")})";
-			yield return $"The linker did not find the function '{imports.Key}' for the P/Invoke method '{first.Method.DeclaringType.FullName}.{first.Method.Name}'{others} "
-				+ $"of the library '{first.Library}', which is bound when the program is linked (direct P/Invoke). "
-				+ "Link what defines the function (--native-library, --lib or --source), "
-				+ "or do not name the method with --direct-pinvoke, so that the function is looked up when the program runs.";
-		}
-	}
 }

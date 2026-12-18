@@ -50,6 +50,23 @@ public sealed class LlvmTargetDescription : TargetDescription
 	/// <summary>Preprocessor definitions for the C files of the program: the runtime and the bridge to it.</summary>
 	public List<string> Defines { get; } = [];
 
+	/// <summary>Additional include directories for the C files of the program: where the headers named by NativeExtern attributes are.</summary>
+	public List<string> IncludeDirectories { get; } = [];
+
+	/// <summary>Additional C source files to compile and link, for example the implementation of NativeExtern functions.</summary>
+	public List<string> AdditionalSourceFiles { get; } = [];
+
+	/// <summary>Additional libraries to link.</summary>
+	public List<string> Libraries { get; } = [];
+
+	/// <summary>
+	/// Static libraries that become part of the executable (NativeLibrary of .NET Native AOT): what defines the
+	/// functions of direct P/Invoke methods, so that the program needs no separate file for them. Each is a file
+	/// the linker of LLVM reads (object files of Clang or of the compiler of Visual Studio); a relative path is
+	/// relative to the current directory.
+	/// </summary>
+	public List<string> NativeLibraries { get; } = [];
+
 	/// <summary>
 	/// The layout of objects and the calls are those of Windows on x64, so nothing else is generated, built or
 	/// not. Building also needs the Clang of Visual Studio.

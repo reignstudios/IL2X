@@ -5,6 +5,7 @@ using IL2X.Core;
 using IL2X.Emitter.C;
 using IL2X.Emitter.C.Toolchains;
 using IL2X.Emitter.LLVM;
+using IL2X.Emitter.LLVM.Toolchains;
 
 namespace IL2X.CLI;
 
@@ -378,6 +379,7 @@ internal static class TestCommand
 
 		// the native libraries of the tests that are built from C source, by the compiler of the run
 		var nativeLibraries = new Dictionary<string, CBuildResult>();
+		var llvmNativeLibraries = new Dictionary<string, LlvmStaticLibraryResult>();
 
 		foreach (var test in tests)
 		{
@@ -469,7 +471,7 @@ internal static class TestCommand
 				}
 				else
 				{
-					description.Target = new LlvmTargetDescription
+					var llvmTarget = new LlvmTargetDescription
 					{
 						GarbageCollector = CommandLine.ToLlvmGarbageCollector(variant.GarbageCollector),
 						GcStress = options.GcStress,
@@ -477,9 +479,34 @@ internal static class TestCommand
 						Platform = platform ?? PlatformDescription.HostDefault,
 						Simd = simd
 					};
+					description.Target = llvmTarget;
+
+					foreach (string library in test.NativeLibraries)
+					{
+						if (!IsCSource(library))
+						{
+							llvmTarget.NativeLibraries.Add(library);
+							continue;
+						}
+
+						if (!llvmNativeLibraries.TryGetValue(library, out var built))
+						{
+							string directory = Path.Combine(testsDirectory, "out", test.Name, "native", toolchain);
+							var request = new LlvmStaticLibraryRequest
+							{
+								Name = Path.GetFileNameWithoutExtension(library),
+								ObjectDirectory = Path.Combine(directory, "obj"),
+								OutputDirectory = directory
+							};
+							request.Sources.Add(library);
+							llvmNativeLibraries[library] = built = LlvmStaticLibrary.Build(request);
+						}
+						if (built.Success) llvmTarget.NativeLibraries.Add(built.LibraryPath!);
+						else problem ??= $"The native library of {Path.GetFileName(library)} was not built:\n{built.Output.Trim()}";
+					}
+
 					// what a test asks of its target and this one does not have yet: the test fails, as it does for code that is not supported yet
-					if (test.NativeLibraries.Length != 0) problem = LlvmNotYet("Native libraries (NativeLibrary items) are");
-					else if (test.MaxEmbeddedResourceSize != null) problem = LlvmNotYet("A size limit for embedded resources (IL2XEmbedResources) is");
+					if (test.MaxEmbeddedResourceSize != null) problem ??= LlvmNotYet("A size limit for embedded resources (IL2XEmbedResources) is");
 				}
 
 				CompilationResult result;

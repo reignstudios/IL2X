@@ -1,5 +1,6 @@
 using System.Text;
 using IL2X.Emitter.C.Toolchains;
+using IL2X.Core.Interop;
 using IL2X.Core.TypeSystem;
 
 namespace IL2X.Emitter.C;
@@ -217,7 +218,7 @@ public sealed partial class CEmitter : IEmitter
 		{
 			string output = build.Output.Trim();
 			context.Diagnostics.Error($"Building with {toolchain.Name} failed:\n{output}");
-			foreach (string missing in DescribeMissingDirectImports(output)) context.Diagnostics.Error(missing);
+			foreach (string missing in DirectImportErrors.DescribeMissing(state.DirectImports.Select(entry => entry.Import).ToList(), output)) context.Diagnostics.Error(missing);
 			result.Success = false;
 		}
 		return result;

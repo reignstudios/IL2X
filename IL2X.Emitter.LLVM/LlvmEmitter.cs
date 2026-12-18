@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text;
 using IL2X.Core.Analysis;
+using IL2X.Core.Interop;
 using IL2X.Core.TypeSystem;
 using IL2X.Emitter.LLVM.Toolchains;
 
@@ -88,7 +89,21 @@ public sealed class LlvmEmitter : IEmitter
 		};
 		request.Modules.AddRange(files.Keys.Where(file => file.EndsWith(".ll", StringComparison.Ordinal)).Order(StringComparer.Ordinal).Select(file => Path.Combine(sourceDirectory, file)));
 		request.Sources.AddRange(files.Keys.Where(file => file.EndsWith(".c", StringComparison.Ordinal)).Order(StringComparer.Ordinal).Select(file => Path.Combine(sourceDirectory, file)));
+		request.Sources.AddRange(target.AdditionalSourceFiles.Select(Path.GetFullPath));
+		request.IncludeDirectories.AddRange(target.IncludeDirectories.Select(Path.GetFullPath));
 		request.Defines.AddRange(Defines());
+		request.Libraries.AddRange(target.Libraries);
+		foreach (string library in target.NativeLibraries.Select(Path.GetFullPath))
+		{
+			// the linker would name the file too, among the messages for every function the library was to define
+			if (!File.Exists(library))
+			{
+				context.Diagnostics.Error($"The native library was not found: {library}");
+				result.Success = false;
+				return result;
+			}
+			request.Libraries.Add(library);
+		}
 
 		// The collector keeps its functions to itself. The one that stops a thread tells where its own frame
 		// lies, and what the thread left for the collector is read from there down (il2x_gc_park_capture):
@@ -104,7 +119,9 @@ public sealed class LlvmEmitter : IEmitter
 		}
 		else
 		{
-			context.Diagnostics.Error($"Building with {toolchain.Name} failed:\n{build.Output.Trim()}");
+			string output = build.Output.Trim();
+			context.Diagnostics.Error($"Building with {toolchain.Name} failed:\n{output}");
+			foreach (string missing in DirectImportErrors.DescribeMissing(state.DirectImports, output)) context.Diagnostics.Error(missing);
 			result.Success = false;
 		}
 		return result;
@@ -401,9 +418,12 @@ public sealed class LlvmEmitter : IEmitter
 
 		var headers = state.Bridge.Headers.Concat(state.Runtime.Headers).Distinct().ToList();
 
-		// Native code that started a thread and called the program on it can say when that thread ends (il2x_thread_detach)
+		// Native code that started a thread and called the program on it can say when that thread ends
+		// (il2x_thread_detach). Native code that is linked into the program may refer to that function
+		// whether the program can be called or not.
 		if (!headers.Contains(LlvmRuntimeFiles.NativeThreadHeader)
-			&& state.Program.Methods.Any(method => method.GetNativeExtern(NativeTarget.C)?.Name == LlvmRuntimeFiles.CallbackEnterNativeName))
+			&& (target.NativeLibraries.Count != 0 || target.AdditionalSourceFiles.Count != 0 || target.Libraries.Count != 0
+				|| state.Program.Methods.Any(method => method.GetNativeExtern(NativeTarget.C)?.Name == LlvmRuntimeFiles.CallbackEnterNativeName)))
 		{
 			headers.Add(LlvmRuntimeFiles.NativeThreadHeader);
 		}
