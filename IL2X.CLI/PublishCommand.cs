@@ -128,7 +128,9 @@ internal static class PublishCommand
 		  --define <NAME[=VALUE]>      Preprocessor definition. Repeatable.
 		  --include-dir <dir>          Include directory for native headers. Repeatable.
 		  --source <file.c>            Additional C source to compile and link. Repeatable.
-		  --lib <library>              Additional library to link. Repeatable.
+		  --lib <library>              Additional library to link. Repeatable. With msvc and with clang on Windows
+		                               as the linker names it (user32.lib); otherwise a file or an option of the
+		                               compiler (-lz). With clang on Windows, what begins with '-' is an option too.
 		  --native-library <file>      Static library that becomes part of the executable, as NativeLibrary of .NET
 		                               Native AOT does: with --direct-pinvoke the program needs no separate file
 		                               for its native code. The file is one built for the compiler of the run.

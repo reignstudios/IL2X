@@ -172,10 +172,15 @@ internal sealed class GnuToolchain : CToolchain
 		{
 			string executablePath = Path.Combine(request.OutputDirectory, request.Name + ExecutableExtension);
 			string responseFile = WriteResponseFile(Path.Combine(request.ObjectDirectory, "objects.rsp"), objects);
+			// The Clang of Windows links with the linker of Visual Studio, and a library is given to that
+			// linker as it is named, so that it looks the library up where it looks for libraries
+			// (user32.lib), as with cl: Clang would take the name for a file and look for it itself. What
+			// begins with '-' is an option of Clang (-luser32). Everywhere else the compiler gets the value.
+			bool linkerNames = compiler == CCompiler.Clang && OperatingSystem.IsWindows();
 			string arguments = "@\"" + responseFile + "\" -o \"" + executablePath + "\""
 				+ (request.Configuration == CBuildConfiguration.Release ? "" : " -g")
 				+ (request.Threads ? threadOption : "")
-				+ string.Concat(request.Libraries.Select(library => " \"" + library + "\""))
+				+ string.Concat(request.Libraries.Select(library => linkerNames && !library.StartsWith('-') ? " -Xlinker \"" + library + "\"" : " \"" + library + "\""))
 				+ (OperatingSystem.IsWindows() ? "" : " -lm")
 				// dlopen of il2x_interop.c: a library of its own before glibc 2.34, an empty one since
 				+ (OperatingSystem.IsLinux() ? " -ldl" : "");

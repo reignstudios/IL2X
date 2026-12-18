@@ -91,7 +91,7 @@ A run compiles the program for **one target and one C compiler**. Building it fo
 | `--define` | `NAME[=VALUE]` (repeatable) | — | C preprocessor definition. |
 | `--include-dir` | directory (repeatable) | — | Extra include directory. |
 | `--source` | `.c` file (repeatable) | — | Extra C source to compile and link. |
-| `--lib` | library (repeatable) | — | Extra library to link. |
+| `--lib` | library (repeatable) | — | Extra library to link. With `msvc` and with `clang` on Windows it is named as the linker reads it: a name it looks up (`user32.lib`) or a path. With `clang` on Windows a value that begins with `-` is given to Clang as an option instead (`-luser32`). With `gcc`, with `clang` on other systems and with the hosted compilers the value goes to the compiler as it is: a file, or an option such as `-lz`. |
 | `--native-library` | file (repeatable) | — | Static library that becomes part of the executable (`NativeLibrary` of .NET Native AOT). See [A native library inside the executable](#a-native-library-inside-the-executable). |
 
 **What the collectors do when the program runs** (`GC.Collect()`, weak references, finalizers, thread static fields, and where each differs from .NET) is in [SPEC.md](SPEC.md#garbage-collection). What matters for choosing the options:
