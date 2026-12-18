@@ -335,9 +335,19 @@ public sealed partial class LlvmEmitter : IEmitter
 		}
 		Line("ret i32 " + result);
 
+		const string run = "il2x_main_run";
+		module.Define(run);
+		module.Functions.Append("\n; What the entry point does: starts the runtime and calls Main.\n");
+		module.Functions.Append("define internal i32 @").Append(run).Append("(i32 %argc, ptr %argv) #0 {\nentry:\n").Append(code).Append("}\n");
+
+		// an exception that nothing of the program catches arrives here, when its finally blocks have run
 		module.Define("wmain");
 		module.Functions.Append("\n; The entry point of the executable. The arguments are texts of UTF-16.\n");
-		module.Functions.Append("define i32 @wmain(i32 %argc, ptr %argv) #0 {\nentry:\n").Append(code).Append("}\n");
+		module.Functions.Append("define i32 @wmain(i32 %argc, ptr %argv) #0 ").Append(state.Personality(module)).Append(" {\nentry:\n");
+		module.Functions.Append("  %result = invoke i32 @").Append(run).Append("(i32 %argc, ptr %argv)\n          to label %done unwind label %unhandled\n");
+		module.Functions.Append("done:\n  ret i32 %result\n");
+		module.Functions.Append(state.CatchAll(module, "unhandled"));
+		module.Functions.Append("  call void ").Append(runtime.Function(module, "il2x_unwind_unhandled")).Append("() #1\n  unreachable\n}\n");
 		return module;
 
 		void StoreStatic(ResolvedField field, string value, string valueType)

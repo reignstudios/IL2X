@@ -61,6 +61,16 @@ internal static class LlvmRuntimeFiles
 		name is "il2x_finalizers_on_main_thread" or IL2X.Core.Analysis.ThreadStarts.FinalizerThreadNativeName or "il2x_finalizers_next" or "il2x_finalizers_idle"
 			or "il2x_gc_finalizer_take" or "il2x_monitor_any_entered";
 
+	/// <summary>
+	/// The functions of the runtime that are given a method of the core library to call with nothing of the
+	/// program below it on the stack: what a thread runs, what runs finalizers on the main thread, what is
+	/// done when a thread native code started ends. An exception that leaves such a method has no handler to
+	/// go to and ends the program; the runtime must not be unwound by it (<see cref="LlvmEmitState.EntryGuard"/>).
+	/// </summary>
+	public static bool TakesEntryFunction(string name) =>
+		name is IL2X.Core.Analysis.ThreadStarts.ThreadStartNativeName or IL2X.Core.Analysis.ThreadStarts.FinalizerThreadNativeName
+			or "il2x_finalizers_on_main_thread" or "il2x_thread_on_detach";
+
 	/// <summary>The functions of il2x_gc.h that only exist with <see cref="WeakReferencesDefine"/>.</summary>
 	public static bool IsWeakSlotFunction(string name) =>
 		name is "il2x_gc_weak_add" or "il2x_gc_weak_add_tracking" or "il2x_gc_weak_set" or "il2x_gc_weak_get" or "il2x_gc_ephemeron_add";

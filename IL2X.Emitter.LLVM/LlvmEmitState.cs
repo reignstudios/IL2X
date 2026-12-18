@@ -377,6 +377,109 @@ internal sealed class LlvmEmitState
 		return FunctionType(method.ReturnType, method.ParameterTypes.Prepend(Types.Object), "@" + name, named);
 	}
 
+	/// <summary>
+	/// What a catch of the type asks an exception that looks for its handler, as the filter of a pad: a
+	/// function of the runtime (il2x_unwind.h), given the type where the catch names one.
+	/// </summary>
+	public string CatchFilter(LlvmModule module, IReadOnlyList<ResolvedType> types)
+	{
+		// IL can throw objects of any class, and a catch of System.Object takes them all
+		if (types.Contains(Types.Object)) return Runtime.Function(module, "il2x_unwind_catch_all");
+
+		string name = "il2x_catch_" + string.Join("_or_", types.Select(Names.TypeInfo));
+		if (module.Define(name))
+		{
+			var code = module.Functions;
+			code.Append("\n; Whether a catch of ").Append(string.Join(" or ", types.Select(type => type.FullName.ReplaceLineEndings(" ")))).Append(" takes an exception that looks for its handler\n");
+			code.Append("define internal i32 @").Append(name).Append("(ptr %information, ptr %frame) #0 {\n");
+			code.Append("entry:\n");
+			for (int i = 0; i != types.Count; ++i)
+			{
+				var type = types[i];
+				string taken = "%taken" + i.ToString(CultureInfo.InvariantCulture);
+				code.Append("  ").Append(taken).Append(" = call i32 ").Append(Runtime.Function(module, type.IsInterface ? "il2x_unwind_catch_interface" : "il2x_unwind_catch_class"))
+					.Append("(ptr %information, ptr ").Append(TypeInfo(module, type)).Append(")\n");
+				if (i + 1 == types.Count)
+				{
+					code.Append("  ret i32 ").Append(taken).Append('\n');
+					break;
+				}
+				string index = i.ToString(CultureInfo.InvariantCulture);
+				code.Append("  %is").Append(index).Append(" = icmp ne i32 ").Append(taken).Append(", 0\n");
+				code.Append("  br i1 %is").Append(index).Append(", label %yes, label %next").Append(index).Append('\n');
+				code.Append("next").Append(index).Append(":\n");
+			}
+			if (types.Count > 1) code.Append("yes:\n  ret i32 1\n");
+			code.Append("}\n");
+		}
+		return "@" + name;
+	}
+
+	/// <summary>
+	/// The blocks of a function that take the exceptions of IL2X that arrive at <paramref name="label"/> and
+	/// that <paramref name="filter"/> says yes to; the others go on to <paramref name="next"/> (to the caller
+	/// when it is null). What follows is ordinary code of the function, run when the stack has been unwound
+	/// to it.
+	///
+	/// A region has one such pad however many catch handlers it has (the personality function of C knows one
+	/// handler for a pad), and the pad stands behind a cleanup pad that does nothing. That cleanup pad is
+	/// what the calls of the function unwind to, so the catchswitch has one way into it and LLVM never has
+	/// to merge values there (a phi). LLVM 22 loses such a value: when a phi on a catchswitch is used by the
+	/// phi of a pad further out, WinEHPrepare stores poison for it, and a variable written in a try reads as
+	/// garbage after the catch of an outer region in optimized builds (seen with TryHandlerLocals). A phi on
+	/// a cleanup pad is handled correctly. llvm.sideeffect produces no code and keeps the pad from being
+	/// removed as empty, which would bring the calls back to the catchswitch.
+	/// </summary>
+	public string CatchPad(LlvmModule module, string label, string filter, string? next)
+	{
+		return label + ":\n"
+			+ "  %" + label + ".passing = cleanuppad within none []\n"
+			+ "  call void " + Runtime.Function(module, "llvm.sideeffect") + "() [ \"funclet\"(token %" + label + ".passing) ]\n"
+			+ "  cleanupret from %" + label + ".passing unwind label %" + label + ".take\n"
+			+ label + ".take:\n"
+			+ "  %" + label + ".switch = catchswitch within none [label %" + label + ".catch] unwind " + (next != null ? "label %" + next : "to caller") + "\n"
+			+ label + ".catch:\n"
+			+ "  %" + label + ".pad = catchpad within %" + label + ".switch [ptr " + filter + "]\n"
+			+ "  catchret from %" + label + ".pad to label %" + label + ".caught\n"
+			+ label + ".caught:\n";
+	}
+
+	/// <summary>A pad that takes every exception of IL2X that arrives at <paramref name="label"/> (<see cref="CatchPad"/>).</summary>
+	public string CatchAll(LlvmModule module, string label) => CatchPad(module, label, Runtime.Function(module, "il2x_unwind_catch_all"), null);
+
+	/// <summary>'personality ptr @function' of a function with pads: who reads its tables when an exception passes.</summary>
+	public string Personality(LlvmModule module) => "personality ptr " + Runtime.Function(module, LlvmRuntime.Personality);
+
+	/// <summary>
+	/// The function the runtime is given in the place of a method it calls with nothing of the program below
+	/// it on the stack (<see cref="LlvmRuntimeFiles.TakesEntryFunction"/>), as a value: it calls the method,
+	/// and an exception that leaves the method is reported and ends the program there, before the system
+	/// unwinds the functions of the runtime that called it.
+	/// </summary>
+	public string EntryGuard(LlvmModule module, ResolvedMethod method)
+	{
+		string name = Names.Method(method) + "__entry";
+		if (!module.Define(name)) return "@" + name;
+
+		if (IsPassedByAddress(method.ReturnType)) throw new CompilationException($"Internal error: '{method.FullName}' returns a struct and is called by the runtime");
+		string returnType = PassedType(method.ReturnType);
+		var parameters = ParameterTypes(method).Select((type, index) => PassedType(type) + " %p" + index.ToString(CultureInfo.InvariantCulture)).ToList();
+
+		var code = module.Functions;
+		code.Append("\n; ").Append(method.FullName.ReplaceLineEndings(" ")).Append(" as the runtime calls it: an exception that leaves it ends the program\n");
+		code.Append("define internal ").Append(returnType).Append(" @").Append(name).Append('(').Append(string.Join(", ", parameters)).Append(") #0 ").Append(Personality(module)).Append(" {\n");
+		code.Append("entry:\n");
+		code.Append(returnType == "void" ? "  invoke void " : "  %result = invoke " + returnType + " ").Append(Function(module, method)).Append('(').Append(string.Join(", ", parameters)).Append(")\n");
+		code.Append("          to label %done unwind label %unhandled\n");
+		code.Append("done:\n");
+		code.Append(returnType == "void" ? "  ret void\n" : "  ret " + returnType + " %result\n");
+		code.Append(CatchAll(module, "unhandled"));
+		code.Append("  call void ").Append(Runtime.Function(module, "il2x_unwind_unhandled")).Append("() #1\n");
+		code.Append("  unreachable\n");
+		code.Append("}\n");
+		return "@" + name;
+	}
+
 	/// <summary>The function a table or a delegate calls for an instance method of a value type, as the operand of a call.</summary>
 	public string UnboxThunk(LlvmModule module, ResolvedMethod method)
 	{

@@ -147,7 +147,7 @@ The tests that need threads (`Threading`, `UnhandledThreadException`, `WaitHandl
 
 ## Exceptions
 
-Exceptions are C `setjmp` / `longjmp`: the stack is unwound handler by handler, in one pass. .NET looks for the handler first and unwinds afterwards. What follows from that:
+On the C target exceptions are C `setjmp` / `longjmp`: the stack is unwound handler by handler, in one pass. .NET looks for the handler first and unwinds afterwards. The LLVM target gives its exceptions to the unwinder of Windows, which works in the two passes of .NET, and keeps what is listed here all the same; what differs on it is under [Exceptions on the LLVM target](#exceptions-on-the-llvm-target). What follows from the one pass:
 
 - **A filter (`catch ... when`) runs after the `finally` blocks between the throw and its handler.** In .NET the filters of all handlers on the stack run before anything is unwound.
 - **An exception that nothing catches** is reported on the standard error stream (`Unhandled exception. <type>: <message>`) and ends the program with exit code 255. The `finally` blocks on the way have run by then, before the report; .NET prints the report first. .NET on Windows ends with the exit code `0xE0434352`.
@@ -156,6 +156,20 @@ Exceptions are C `setjmp` / `longjmp`: the stack is unwound handler by handler, 
 - **An exception that leaves a method native code called** ends the program, see [Native calls and the garbage collector](#native-calls-and-the-garbage-collector).
 - **An exception that leaves a finalizer** ends the program like any unhandled one, as in .NET.
 - **On asm.js a method calls `setjmp` once each time it is called**, not once for each `try` block it enters. What the program does is the same; why, and what it costs, is under [asm.js](DOCS.md#asmjs) in `DOCS.md`.
+
+### Exceptions on the LLVM target
+
+A program built with `--target llvm` throws with `RaiseException` of Windows (exception code `0xE0494C58`, the object as its one argument), and the system unwinds the stack with the tables Clang writes for `__try` of C (structured exception handling). A `try` block costs nothing until an exception is thrown in it. What a throw costs, against the C target, is under [LLVM target options](DOCS.md#llvm-target-options) in `DOCS.md`.
+
+The program does what it does on the C target:
+
+- **An exception that nothing catches** is reported when its `finally` blocks have run, and the program ends with exit code 255. The same goes for one that leaves a thread, a finalizer or a method native code called.
+- **A `finally` block that throws while an exception unwinds the stack** replaces that exception with its own, as in .NET.
+
+What is different:
+
+- **A debugger sees every throw** as a first-chance exception with the code above, before any handler has run, and so does a vectored exception handler that native code of the process has registered (`AddVectoredExceptionHandler`).
+- **An exception of the system** (an access violation, a stack overflow) is no exception of the program on any target, and no `catch` takes it. On this target the system looks through the handlers of the program for it and finds none; when native code further up the stack takes it, the `finally` blocks of the program in between run.
 
 ## Native code
 

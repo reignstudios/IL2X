@@ -260,6 +260,19 @@ error: --compiler cannot be used with --target llvm: the LLVM target builds with
 
 **Release builds are optimized as one program.** Clang compiles every module of IR and every C file of the runtime to IR (`-flto=thin`), and the linker of LLVM (`lld-link`, part of the same toolset) optimizes them together and generates the code. A native function the program calls through `il2x_bridge.c` then costs no call where its body is small: `Interlocked.Add` becomes one `lock xadd` in its caller, `Math.Sqrt` one `sqrtsd`. A method marked `[MethodImpl(MethodImplOptions.NoInlining)]` stays a function of its own. PortableGC (`il2x_gc_portable.c`) is part of that program too. What that gains depends on the program: in one without threads, creating an object needs no call into the runtime until memory has to be fetched or a collection is due, and the collection poll of a loop is reduced to reading one variable; one with threads keeps the test of that variable in its loops, and creating an object is as a rule still a call. Only the functions of the collector that stop a thread stay functions of their own, because the collector reads the stack of a thread from their frames. Debug builds are compiled file by file and linked as they are.
 
+**Exceptions go through the unwinder of Windows.** The C target enters a `try` block with `setjmp` and throws with `longjmp`; this target writes unwind tables instead and throws with `RaiseException` ([SPEC.md](SPEC.md#exceptions-on-the-llvm-target) has what that changes for a program). A `try` block then costs nothing until an exception is thrown in it, and a throw costs more, except where it passes `finally` blocks. Measured on one machine, release builds, nanoseconds for each pass of a loop:
+
+| | this target with `setjmp` (before the change) | this target now | C target, Clang |
+|---|---|---|---|
+| A call in `try` / `finally`, over the call alone | 3.0 | 0.0 | 3.0 |
+| A call in `try` / `catch`, over the call alone | 3.2 | 0.1 | 3.5 |
+| A call in `try` / `catch` / `finally`, over the call alone | 6.3 | 0.1 | 6.7 |
+| Throw and catch in one method | 449 | 645 | 455 |
+| Throw, caught 16 calls up | 1,151 | 1,661 | 1,092 |
+| Throw, caught 16 calls up, each with a `finally` block | 9,012 | 2,029 | 8,367 |
+
+A program that throws as a matter of course and has few `finally` blocks on the way is slower for it by about 200 ns a throw; one that enters `try` blocks in its loops (`lock`, `using`, `foreach` over a collection) is faster for it on every pass.
+
 **SIMD levels on this target.** A level means what it means on the C target: the same instruction sets, the same `IsSupported` and `IsHardwareAccelerated` constants, the same vector types, and the same need for a CPU that has the build level. What differs is how it is built:
 
 - Clang compiles the C files with the options the C target gives it for the level (`-msse4.2`, `-mavx2`, ...), and every function of the IR names the CPU features Clang gives a C function for those options. Only then LLVM makes the functions of the two part of each other; `il2x_layout_check.c` fails to compile when the C files are compiled for another level than the IR.

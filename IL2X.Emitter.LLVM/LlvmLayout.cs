@@ -40,27 +40,6 @@ internal sealed class LlvmLayout
 	/// </summary>
 	public static int MultiDimDataOffset(int rank) => ArrayHeaderSize + (rank * 4 + ArrayHeaderSize - 1) / ArrayHeaderSize * ArrayHeaderSize;
 
-	// il2x_exception_frame, the frame of a protected region. It holds a jmp_buf, whose size and alignment are
-	// those of the C library of the platform: 256 bytes that start at a multiple of 16 on Windows x64, the
-	// only platform so far. A new platform gives its own numbers here.
-
-	/// <summary>sizeof(il2x_exception_frame).</summary>
-	public const int ExceptionFrameSize = 288;
-
-	/// <summary>The alignment of il2x_exception_frame, which is the one of its jmp_buf.</summary>
-	public const int ExceptionFrameAlignment = 16;
-
-	/// <summary>offsetof(il2x_exception_frame, context); 'previous' is the first member.</summary>
-	public const int ExceptionFrameContextOffset = 16;
-
-	/// <summary>sizeof(jmp_buf).</summary>
-	public const int JumpBufferSize = 256;
-
-	/// <summary>offsetof(il2x_exception_frame, gc_shadow).</summary>
-	public const int ExceptionFrameShadowOffset = 272;
-
-	/// <summary>offsetof(il2x_exception_frame, locals).</summary>
-	public const int ExceptionFrameLocalsOffset = 280;
 
 	private sealed record Fields(int Size, int Alignment, Dictionary<ResolvedField, int> Offsets);
 

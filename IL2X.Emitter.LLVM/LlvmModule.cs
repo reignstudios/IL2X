@@ -20,12 +20,14 @@ internal sealed class LlvmModule
 	/// <summary>
 	/// The attributes of every generated function (#0). They are those Clang gives the functions of the
 	/// runtime, so that code of both kinds can be inlined into each other once the program is linked as IR:
-	/// the same CPU and features (<see cref="LlvmSimd.Features"/>), and tables for unwinding, which longjmp
-	/// needs on Windows to leave a function.
+	/// the same CPU and features (<see cref="LlvmSimd.Features"/>), and tables for unwinding, which the
+	/// system reads to carry an exception through a function. None of them says that it throws nothing
+	/// (nounwind): LLVM finds that out for the functions it is true of, and drops the handlers around a call
+	/// of one that says so.
 	/// </summary>
 	private static string CommonAttributes(string features)
 	{
-		return "nounwind uwtable \"target-cpu\"=\"x86-64\" \"target-features\"=\"" + features + "\" \"tune-cpu\"=\"generic\"";
+		return "uwtable \"target-cpu\"=\"x86-64\" \"target-features\"=\"" + features + "\" \"tune-cpu\"=\"generic\"";
 	}
 
 	/// <summary>The attributes of a call that does not return (the functions that throw).</summary>
@@ -34,6 +36,13 @@ internal sealed class LlvmModule
 	// #2 are the attributes of the function of a method that says it must not be inlined
 	// ([MethodImpl(MethodImplOptions.NoInlining)]). A release build is optimized as one program, where
 	// nothing else keeps a method out of its callers.
+
+	/// <summary>
+	/// The attributes of the call of a handler from the place an exception passes (#3). The call stays one:
+	/// a handler with a try block of its own has tables of its own, which only a function can have (see
+	/// LlvmMethodEmitter, protected regions).
+	/// </summary>
+	private const string HandlerCallAttributes = "attributes #3 = { noinline }";
 
 	private readonly HashSet<string> defined = new(StringComparer.Ordinal);
 	private readonly SortedDictionary<string, string> declared = new(StringComparer.Ordinal);
@@ -86,7 +95,8 @@ internal sealed class LlvmModule
 		if (Functions.Length != 0)
 		{
 			string common = CommonAttributes(features);
-			output.Append("\nattributes #0 = { ").Append(common).Append(" }\n").Append(NoReturnAttributes).Append("\nattributes #2 = { noinline ").Append(common).Append(" }\n");
+			output.Append("\nattributes #0 = { ").Append(common).Append(" }\n").Append(NoReturnAttributes).Append("\nattributes #2 = { noinline ").Append(common).Append(" }\n")
+				.Append(HandlerCallAttributes).Append('\n');
 		}
 		return output.ToString();
 	}

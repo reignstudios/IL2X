@@ -176,9 +176,8 @@ internal sealed partial class LlvmMethodEmitter
 				// (native uint)index < (native uint)length: one comparison that also catches a negative index
 				string inRange = NewValue(), next = NewLabel();
 				Line(inRange + " = icmp ult i64 " + indices[dimension] + ", " + Length(dimension));
-				Line("br i1 " + inRange + ", label %" + next + ", label %" + ThrowIndexLabel);
+				Line("br i1 " + inRange + ", label %" + next + ", label %" + ThrowIndexLabel());
 				StartBlock(next);
-				throwsIndex = true;
 			}
 		}
 
@@ -208,11 +207,11 @@ internal sealed partial class LlvmMethodEmitter
 		int rank = array.Rank;
 		state.Runtime.UseMultiDimRank(rank);
 
-		if (!lengthArrays.TryGetValue(rank, out string? lengths))
+		if (!part.LengthArrays.TryGetValue(rank, out string? lengths))
 		{
 			lengths = "%mdlengths" + Number(rank);
 			entry.Append("  ").Append(lengths).Append(" = alloca [").Append(Number(rank)).Append(" x i32], align 4\n");
-			lengthArrays.Add(rank, lengths);
+			part.LengthArrays.Add(rank, lengths);
 		}
 
 		for (int dimension = 0; dimension != rank; ++dimension)

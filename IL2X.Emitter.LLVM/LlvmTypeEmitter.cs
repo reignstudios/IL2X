@@ -69,13 +69,33 @@ internal sealed partial class LlvmTypeEmitter
 
 			string function = state.Function(module, staticConstructor);
 			var code = module.Functions;
+			if (state.Threads)
+			{
+				// The runtime makes other threads wait until the constructor has finished, and has to hear of
+				// it when an exception ends the constructor: it calls a function that keeps the exception
+				// (il2x_unwind_keep), and the exception goes on when the runtime is done.
+				string guarded = run + "_guarded";
+				module.Define(guarded);
+				code.Append("\n; The static constructor of ").Append(Comment(type.FullName)).Append(" as the runtime calls it\n");
+				code.Append("define internal void @").Append(guarded).Append("() #0 ").Append(state.Personality(module)).Append(" {\n");
+				code.Append("entry:\n");
+				code.Append("  invoke void ").Append(function).Append("()\n");
+				code.Append("          to label %done unwind label %thrown\n");
+				code.Append("done:\n");
+				code.Append("  ret void\n");
+				code.Append(state.CatchAll(module, "thrown"));
+				code.Append("  call void ").Append(state.Runtime.Function(module, "il2x_unwind_keep")).Append("()\n");
+				code.Append("  ret void\n");
+				code.Append("}\n");
+				function = "@" + guarded;
+			}
 			code.Append("\n; Runs the static constructor of ").Append(Comment(type.FullName)).Append('\n');
 			code.Append("define void @").Append(run).Append("() #0 {\n");
 			code.Append("entry:\n");
 			if (state.Threads)
 			{
-				// the runtime makes other threads wait until the constructor has finished
 				code.Append("  call void ").Append(state.Runtime.Function(module, "il2x_static_init")).Append("(ptr @").Append(flag).Append(", ptr ").Append(function).Append(")\n");
+				code.Append("  call void ").Append(state.Runtime.Function(module, "il2x_unwind_throw_kept")).Append("()\n");
 			}
 			else
 			{

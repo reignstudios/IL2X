@@ -31,8 +31,6 @@ internal sealed partial class LlvmMethodEmitter
 	/// </summary>
 	private readonly record struct Value(string Text, string Type, bool Fresh = false);
 
-	private const string ThrowNullLabel = "throw.null";
-	private const string ThrowIndexLabel = "throw.index";
 
 	private readonly LlvmEmitState state;
 	private readonly LlvmModule module;
@@ -41,13 +39,7 @@ internal sealed partial class LlvmMethodEmitter
 	private readonly TypeSystemContext types;
 	private readonly bool zeroLocals;
 
-	/// <summary>The entry block: the slots of the variables and what they start with.</summary>
-	private readonly StringBuilder entry = new();
-	private readonly StringBuilder code = new();
 	private readonly Dictionary<IRVariable, string> slots = [];
-
-	/// <summary>The arrays the lengths of the dimensions of a new array are handed to the runtime in, by the number of dimensions.</summary>
-	private readonly Dictionary<int, string> lengthArrays = [];
 
 	// Where each block stands in the method. A loop has a jump to a block that stands at or before the one
 	// it comes from, whatever the order is; the ids of the blocks do not give that order.
@@ -56,8 +48,6 @@ internal sealed partial class LlvmMethodEmitter
 	private int nextValue;
 	private int nextLabel;
 	private int nextTemporary;
-	private bool throwsNull;
-	private bool throwsIndex;
 
 	private LlvmMethodEmitter(LlvmEmitState state, LlvmModule module, ResolvedMethod method)
 	{
@@ -67,6 +57,7 @@ internal sealed partial class LlvmMethodEmitter
 		body = method.Body!;
 		types = state.Types;
 		zeroLocals = body.InitLocals && !state.Program.Optimization.DisableStackNulling;
+		part = root;
 	}
 
 	/// <summary>Appends the function of the method to the module.</summary>
@@ -82,36 +73,32 @@ internal sealed partial class LlvmMethodEmitter
 		string name = state.Names.Method(method);
 		string signature = state.Signature(method, name, named: true);
 
-		FindHandlerVariables();
+		FindHandlers();
 		for (int i = 0; i != body.Blocks.Count; ++i) blockPositions.Add(body.Blocks[i], i);
-		foreach (var block in body.Blocks)
-		{
-			StartBlock(BlockLabel(block));
-			foreach (var statement in block.Statements) EmitStatement(statement);
-			EmitTerminator(block);
-		}
-
-		// the method may start inside a protected region
-		string first = Target(null, body.Blocks[0]);
-		EmitRegionCode();
-
-		// what the checks of the method jump to: one call for all of them, away from the code that runs
-		if (throwsNull) EmitThrowBlock(ThrowNullLabel, "il2x_throw_null_reference");
-		if (throwsIndex) EmitThrowBlock(ThrowIndexLabel, "il2x_throw_index_out_of_range");
+		Line("br label %" + BlockLabel(body.Blocks[0]));
+		EmitBlocks(body.Blocks);
+		FinishPart();
 
 		var output = new StringBuilder();
 		output.Append("\n; ").Append(method.FullName.ReplaceLineEndings(" ")).Append('\n');
-		output.Append("define ").Append(signature).Append(method.Definition.NoInlining ? " #2 {\n" : " #0 {\n");
-		output.Append("entry:\n").Append(entry);
-		output.Append("  br label %").Append(first).Append('\n');
-		output.Append(code);
-		output.Append("}\n");
+		output.Append("define ").Append(signature).Append(method.Definition.NoInlining ? " #2" : " #0");
+		if (root.Pads.Count != 0) output.Append(Personality());
+		output.Append(" {\nentry:\n").Append(root.Entry).Append(root.Code).Append("}\n");
+		output.Append(handlerFunctions);
 		return output.ToString();
 	}
 
 	// ---- text ----
 
-	private void Line(string text) => code.Append("  ").Append(text).Append('\n');
+	/// <summary>
+	/// A line of the block being written. A call that can throw inside a try block says where its exception
+	/// goes (see the part of the class about protected regions).
+	/// </summary>
+	private void Line(string text)
+	{
+		if (IsCall(text) && Unwind() is { } pad) Invoke(text, pad);
+		else Raw(text);
+	}
 
 	private void StartBlock(string label) => code.Append(label).Append(":\n");
 
@@ -142,31 +129,29 @@ internal sealed partial class LlvmMethodEmitter
 
 	private static string Number(long value) => value.ToString(CultureInfo.InvariantCulture);
 
-	private void EmitThrowBlock(string label, string helper)
-	{
-		StartBlock(label);
-		Line("call void " + state.Runtime.Function(module, helper) + "() #1");
-		Line("unreachable");
-	}
 
 	// ---- variables ----
 
-	/// <summary>The stack slot of a variable, created in the entry block when the variable is first met.</summary>
+	/// <summary>
+	/// The stack slot of a variable, created in the entry block of the method when the variable is first met.
+	/// The function of a handler is given its address (see <see cref="UnwindHandlerFunction"/>).
+	/// </summary>
 	private string Slot(IRVariable variable)
 	{
-		if (slots.TryGetValue(variable, out string? slot)) return slot;
+		if (!slots.TryGetValue(variable, out string? slot)) slots.Add(variable, slot = CreateSlot(variable));
+		if (part != root) CaptureFrom(root, new Capture(slot, null, "", 0));
+		return slot;
+	}
 
+	private string CreateSlot(IRVariable variable)
+	{
 		// a struct that is passed as the address of a copy: the copy is the parameter
-		if (variable.Kind == IRVariableKind.Parameter && state.IsPassedByAddress(variable.Type))
-		{
-			slot = "%p" + Number(variable.Index);
-			slots.Add(variable, slot);
-			return slot;
-		}
+		if (variable.Kind == IRVariableKind.Parameter && state.IsPassedByAddress(variable.Type)) return "%p" + Number(variable.Index);
 
+		var entry = root.Entry;
 		string type = state.ValueType(variable.Type);
 		string alignment = Number(state.Layout.AlignOf(variable.Type));
-		slot = variable.Kind switch
+		string slot = variable.Kind switch
 		{
 			IRVariableKind.Parameter => "%arg",
 			IRVariableKind.Local => "%loc",
@@ -175,8 +160,7 @@ internal sealed partial class LlvmMethodEmitter
 		} + Number(variable.Index);
 		entry.Append("  ").Append(slot).Append(" = alloca ").Append(type).Append(", align ").Append(alignment).Append('\n');
 
-		// every write of a variable a handler can see changed is volatile, the first one too (FindHandlerVariables)
-		string store = volatileVariables.Contains(variable) ? "  store volatile " : "  store ";
+		const string store = "  store ";
 		if (variable.Kind == IRVariableKind.Parameter)
 		{
 			// a small struct arrives as an integer of its size, which is its bytes
@@ -197,10 +181,12 @@ internal sealed partial class LlvmMethodEmitter
 					.Append(", align ").Append(alignment).Append('\n');
 			}
 		}
-
-		slots.Add(variable, slot);
 		return slot;
 	}
+
+	private Value LoadVariable(IRVariable variable) => Load(Slot(variable), variable.Type, state.Layout.AlignOf(variable.Type));
+
+	private void StoreVariable(IRVariable variable, Value value) => Store(value, Slot(variable), state.Layout.AlignOf(variable.Type));
 
 	/// <summary>Memory of the function for one value of a struct type: the result of a call, the copy a callee is given.</summary>
 	private string Temporary(ResolvedType type)
@@ -278,10 +264,12 @@ internal sealed partial class LlvmMethodEmitter
 		string isNull = NewValue();
 		string next = NewLabel();
 		Line(isNull + " = icmp eq ptr " + pointer + ", null");
-		Line("br i1 " + isNull + ", label %" + ThrowNullLabel + ", label %" + next);
+		Line("br i1 " + isNull + ", label %" + ThrowLabel("throw.null", "il2x_throw_null_reference") + ", label %" + next);
 		StartBlock(next);
-		throwsNull = true;
 	}
+
+	/// <summary>The block a failed check of an index jumps to.</summary>
+	private string ThrowIndexLabel() => ThrowLabel("throw.index", "il2x_throw_index_out_of_range");
 
 	/// <summary>
 	/// The address of an instance field of an object, of a struct behind an address or of a struct that is a
@@ -330,9 +318,8 @@ internal sealed partial class LlvmMethodEmitter
 			Line(length + " = load i32, ptr " + Offset(reference, LlvmLayout.ArrayLengthOffset) + ", align 4");
 			Line(wide + " = sext i32 " + length + " to i64");
 			Line(inRange + " = icmp ult i64 " + position.Text + ", " + wide);
-			Line("br i1 " + inRange + ", label %" + next + ", label %" + ThrowIndexLabel);
+			Line("br i1 " + inRange + ", label %" + next + ", label %" + ThrowIndexLabel());
 			StartBlock(next);
-			throwsIndex = true;
 		}
 
 		string elements = Offset(reference, LlvmLayout.ArrayHeaderSize);
@@ -701,7 +688,7 @@ internal sealed partial class LlvmMethodEmitter
 			}
 
 			case IRCaughtException caught:
-				return LoadVolatile(CaughtSlot(caught.Handler), "ptr", 8);
+				return LoadCaught(caught.Handler);
 
 			case IRLoadToken token:
 				throw new CompilationException($"Metadata tokens are not supported (typeof and reflection): {token.Description}");
@@ -1075,9 +1062,22 @@ internal sealed partial class LlvmMethodEmitter
 			}
 			list.Append("ptr ").Append(receiver);
 		}
+		bool takesEntry = target.GetNativeExtern(NativeTarget.C) is { } native && LlvmRuntimeFiles.TakesEntryFunction(native.Name);
 		for (int i = first; i != arguments.Length; ++i)
 		{
-			if (immediates?[i] == null) Argument(list, arguments[i], target.ParameterTypes[i - first]);
+			if (immediates?[i] != null) continue;
+			if (takesEntry && target.ParameterTypes[i - first].Kind == ResolvedTypeKind.FunctionPointer)
+			{
+				// the runtime calls the method with nothing of the program below it: an exception ends there
+				if (arguments[i] is not IRFunctionPointer { Unboxing: false } entryFunction)
+				{
+					throw new CompilationException($"Internal error: '{target.FullName}' is not given a method by name, so an exception that leaves the method cannot be stopped there");
+				}
+				if (list.Length != 0) list.Append(", ");
+				list.Append("ptr ").Append(state.EntryGuard(module, entryFunction.Method));
+				continue;
+			}
+			Argument(list, arguments[i], target.ParameterTypes[i - first]);
 		}
 
 		return CallWith(function, list, target.ReturnType);
@@ -1324,7 +1324,7 @@ internal sealed partial class LlvmMethodEmitter
 		{
 			case IRJump jump:
 				EmitSafepointIfBackEdge(block, jump.Target);
-				Line("br label %" + Target(block, jump.Target));
+				Line("br label %" + BlockLabel(jump.Target));
 				break;
 
 			case IRBranch branch:
@@ -1332,7 +1332,7 @@ internal sealed partial class LlvmMethodEmitter
 				EmitSafepointIfBackEdge(block, branch.IfTrue);
 				EmitSafepointIfBackEdge(block, branch.IfFalse);
 				string condition = Condition(branch.Condition);
-				Line("br i1 " + condition + ", label %" + Target(block, branch.IfTrue) + ", label %" + Target(block, branch.IfFalse));
+				Line("br i1 " + condition + ", label %" + BlockLabel(branch.IfTrue) + ", label %" + BlockLabel(branch.IfFalse));
 				break;
 			}
 
@@ -1342,9 +1342,9 @@ internal sealed partial class LlvmMethodEmitter
 				var cases = new StringBuilder();
 				for (int i = 0; i != jumpTable.Targets.Length; ++i)
 				{
-					cases.Append(" i32 ").Append(Number(i)).Append(", label %").Append(Target(block, jumpTable.Targets[i]));
+					cases.Append(" i32 ").Append(Number(i)).Append(", label %").Append(BlockLabel(jumpTable.Targets[i]));
 				}
-				Line("switch i32 " + value.Text + ", label %" + Target(block, jumpTable.Default) + " [" + cases + " ]");
+				Line("switch i32 " + value.Text + ", label %" + BlockLabel(jumpTable.Default) + " [" + cases + " ]");
 				break;
 			}
 
@@ -1376,7 +1376,7 @@ internal sealed partial class LlvmMethodEmitter
 				break;
 
 			case IRRethrow rethrow:
-				EmitThrow(LoadVolatile(CaughtSlot(rethrow.Handler), "ptr", 8).Text);
+				EmitThrow(LoadCaught(rethrow.Handler).Text);
 				break;
 
 			case IRLeave leave:

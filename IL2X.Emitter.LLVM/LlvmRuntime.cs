@@ -28,6 +28,12 @@ internal sealed class LlvmRuntime
 
 	public const string MultiDimArrayHeader = "il2x_mdarray.h";
 
+	/// <summary>Header of the exceptions of this target, which the unwinder of the system carries (il2x_unwind.h of IL2X.CoreLib.LLVM).</summary>
+	public const string UnwindHeader = "il2x_unwind.h";
+
+	/// <summary>The function a function with handlers names as its personality: the one that reads its tables when an exception passes.</summary>
+	public const string Personality = "__C_specific_handler";
+
 	private static readonly Dictionary<string, Symbol> symbols = CreateSymbols();
 
 	private readonly SortedSet<string> used = new(StringComparer.Ordinal);
@@ -36,7 +42,6 @@ internal sealed class LlvmRuntime
 	private readonly List<(string Name, string Condition)> tableChecks = [];
 	private readonly bool threads;
 	private readonly SimdDescription simd;
-	private bool exceptionFrames;
 
 	/// <param name="threads">The program is built with the runtime for threads (IL2X_THREADS).</param>
 	/// <param name="simd">The SIMD level the program was compiled for.</param>
@@ -85,8 +90,6 @@ internal sealed class LlvmRuntime
 		UseHeader(MultiDimArrayHeader);
 	}
 
-	/// <summary>The program has frames of protected regions (il2x_exception_frame) on the stacks of its functions, laid out as the layout check holds the runtime to.</summary>
-	public void UseExceptionFrames() => exceptionFrames = true;
 
 	/// <summary>
 	/// Whether a variable of the runtime is one every thread has its own copy of. Such a variable is an
@@ -205,16 +208,6 @@ internal sealed class LlvmRuntime
 		// the rows of the tables the program has for the runtime (LlvmEmitter.GenerateTables)
 		foreach (var (name, condition) in tableChecks) Check(name, condition);
 
-		if (exceptionFrames)
-		{
-			// the frames of protected regions, which the functions of the program have on their stacks
-			Check("exception_frame", "sizeof(il2x_exception_frame) == " + Number(LlvmLayout.ExceptionFrameSize));
-			Check("exception_frame_previous", "offsetof(il2x_exception_frame, previous) == 0");
-			Check("exception_frame_context", "offsetof(il2x_exception_frame, context) == " + Number(LlvmLayout.ExceptionFrameContextOffset));
-			Check("exception_frame_jmp_buf", "sizeof(jmp_buf) == " + Number(LlvmLayout.JumpBufferSize));
-			Check("exception_frame_gc_shadow", "offsetof(il2x_exception_frame, gc_shadow) == " + Number(LlvmLayout.ExceptionFrameShadowOffset));
-			Check("exception_frame_locals", "offsetof(il2x_exception_frame, locals) == " + Number(LlvmLayout.ExceptionFrameLocalsOffset));
-		}
 
 		if (used.Any(name => symbols[name].ThreadLocal))
 		{
@@ -251,9 +244,9 @@ internal sealed class LlvmRuntime
 			result.Add(name, new Symbol(name, declaration, returnType, cDeclarator, IsFunction: true, header));
 		}
 
-		void Global(string name, string type, string cDeclarator, bool threadLocal = false)
+		void Global(string name, string type, string cDeclarator, bool threadLocal = false, string? header = null)
 		{
-			result.Add(name, new Symbol(name, "@" + name + " = external global " + type, type, cDeclarator, IsFunction: false, ThreadLocal: threadLocal));
+			result.Add(name, new Symbol(name, "@" + name + " = external global " + type, type, cDeclarator, IsFunction: false, header, ThreadLocal: threadLocal));
 		}
 
 		// ---- startup ----
@@ -261,19 +254,25 @@ internal sealed class LlvmRuntime
 		Function("il2x_runtime_shutdown", "void", "", "void (*{0})(void)");
 		Global("il2x_exception_message", "ptr", "il2x_exception_message_function* {0}");
 
-		// ---- exceptions ----
-		Function("il2x_throw", "void", "ptr", "void (*{0})(il2x_object*)", noReturn: true);
+		// ---- exceptions: through the unwinder of the system (il2x_unwind.h) ----
 		foreach (string helper in new[] { "null_reference", "index_out_of_range", "invalid_cast", "divide_by_zero", "overflow", "out_of_memory" })
 		{
 			Function("il2x_throw_" + helper, "void", "", "void (*{0})(void)", noReturn: true);
 		}
-		Global("il2x_exception_frame_top", "ptr", "il2x_exception_frame** {0}", threadLocal: true);
+		Function("il2x_unwind_throw", "void", "ptr", "void (*{0})(il2x_object*)", noReturn: true, header: UnwindHeader);
+		Function("il2x_unwind_catch_all", "i32", "ptr, ptr", "int (*{0})(void*, void*)", header: UnwindHeader);
+		Function("il2x_unwind_catch_class", "i32", "ptr, ptr", "int (*{0})(void*, const il2x_type*)", header: UnwindHeader);
+		Function("il2x_unwind_catch_interface", "i32", "ptr, ptr", "int (*{0})(void*, const il2x_type*)", header: UnwindHeader);
+		Function("il2x_unwind_caught", "ptr", "", "il2x_object* (*{0})(void)", header: UnwindHeader);
+		Function("il2x_unwind_unhandled", "void", "", "void (*{0})(void)", noReturn: true, header: UnwindHeader);
+		Function("il2x_unwind_keep", "void", "", "void (*{0})(void)", header: UnwindHeader);
+		Function("il2x_unwind_throw_kept", "void", "", "void (*{0})(void)", header: UnwindHeader);
 		Global("il2x_exception_current", "ptr", "il2x_object** {0}", threadLocal: true);
-		Function("il2x_gc_shadow_checkpoint", "ptr", "", "void* (*{0})(void)");
+		Global("il2x_unwind_handlers_run", "i8", "volatile il2x_bool* {0}", header: UnwindHeader);
 
-		// setjmp as the C compiler of the platform calls it (Windows x64: the context and the frame of the caller,
-		// which tells longjmp to unwind the stack up to that frame). A macro in C, so nothing checks it.
-		result.Add("_setjmp", new Symbol("_setjmp", "declare i32 @_setjmp(ptr, ptr) returns_twice", "i32", null, IsFunction: true));
+		// What the tables of a function with handlers name as the one who reads them: the handler of the C
+		// library for __try of C. Nothing calls it by name, so nothing checks it.
+		result.Add(Personality, new Symbol(Personality, "declare i32 @" + Personality + "(...)", "i32", null, IsFunction: true));
 
 		// ---- allocation and the collector ----
 		Function("il2x_allocate", "ptr", "i64, i32", "void* (*{0})(size_t, int)");
@@ -332,8 +331,9 @@ internal sealed class LlvmRuntime
 		// ---- intrinsics of LLVM: nothing of the runtime, and nothing C could check ----
 		Function("llvm.memset.p0.i64", "void", "ptr, i8, i64, i1", null);
 		Function("llvm.memcpy.p0.p0.i64", "void", "ptr, ptr, i64, i1", null);
-		Function("llvm.frameaddress.p0", "ptr", "i32", null);
+
 		Function("llvm.threadlocal.address.p0", "ptr", "ptr", null);
+		Function("llvm.sideeffect", "void", "", null);
 		foreach (string integer in new[] { "i32", "i64" })
 		{
 			Function("llvm.fptosi.sat." + integer + ".f32", integer, "float", null);

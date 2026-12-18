@@ -89,10 +89,13 @@ internal sealed class LlvmToolchain
 		{
 			// Managed code may reinterpret memory through pointers of another type; a multiplication followed by
 			// an addition stays two operations that are each rounded; volatile has the meaning of ISO C and not
-			// the atomic one cl gives it (see GnuToolchain of the C target).
+			// the atomic one cl gives it (see GnuToolchain of the C target). Exceptions of the program pass
+			// through functions of the runtime (a division that throws, a method the runtime calls), so no
+			// function of C says of itself that it throws nothing (-fexceptions): LLVM would drop the
+			// handlers around its calls.
 			string standard = request.CStandard == CLanguageStandard.C99 ? "c99" : "c89";
 			var options = new StringBuilder("-c -std=" + standard + " -pedantic -Wall " + (release ? "-O2 -DNDEBUG" : "-O0 -g")
-				+ " -fno-strict-aliasing -ffp-contract=off -fno-ms-volatile" + request.SimdOptions);
+				+ " -fno-strict-aliasing -ffp-contract=off -fno-ms-volatile -fexceptions" + request.SimdOptions);
 			foreach (string directory in request.IncludeDirectories.Prepend(request.SourceDirectory))
 			{
 				options.Append(" -I\"").Append(directory.TrimEnd('\\', '/').Replace('\\', '/')).Append('"');
