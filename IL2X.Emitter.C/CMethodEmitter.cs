@@ -1190,6 +1190,8 @@ internal sealed partial class CMethodEmitter
 
 			case IRLeave leave:
 			{
+				// a leave can be the only way back to the start of a loop ('continue' inside a try block)
+				EmitSafepointIfBackEdge(code, block, leave.Target);
 				var plan = leavePlans[leave];
 				if (plan.Jump != null) EmitJump(code, plan.Jump.Value, next);
 				else code.Append(plan.Code);
