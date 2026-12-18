@@ -35,11 +35,11 @@ IL2X_THREAD_LOCAL il2x_exception_frame* il2x_exception_frame_landed = 0;
 
 #if defined(IL2X_THREADS)
 /* set on the thread that called il2x_runtime_init; a thread native code started reads 0 */
-static IL2X_THREAD_LOCAL il2x_bool il2x_thread_main = 0;
+static IL2X_THREAD_LOCAL il2x_bool il2x_on_main_thread = 0;
 
 il2x_bool il2x_thread_is_main(void)
 {
-	return il2x_thread_main;
+	return il2x_on_main_thread;
 }
 #endif
 
@@ -291,7 +291,7 @@ void il2x_runtime_init(void)
 	il2x_require_native_architecture();
 	il2x_gc_init();
 #if defined(IL2X_THREADS)
-	il2x_thread_main = 1;
+	il2x_on_main_thread = 1;
 #endif
 }
 
