@@ -3,7 +3,7 @@ using System;
 namespace IL2X.Runtime
 {
 	/// <summary>
-	/// Functions of the hand written native runtime (IL2X.CoreLib.C/Native) used by the managed core library.
+	/// Functions of the hand written native runtime (Native/C of the core library) used by the managed core library.
 	/// </summary>
 	internal static unsafe class RuntimeNative
 	{

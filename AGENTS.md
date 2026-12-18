@@ -19,13 +19,19 @@ You are working on **IL2X**, an ahead-of-time compiler that takes .NET IL and em
   Core compiler library. Uses Mono.Cecil. Contains shared infrastructure, IL analysis, generic resolution, optimization, and emitter interfaces. Must support multiple backends (C, Java, JS, custom ASM, etc.). It contains no emitter and references none: nothing in it may name a type of an emitter library.
 
 - **IL2X.Emitter.C**  
-  The C emitter (folder, project, assembly and namespace `IL2X.Emitter.C`): its target description, the code that writes C, the C toolchains (`Toolchains`) and, as embedded resources, the native runtime files of `IL2X.CoreLib.C`. References IL2X.Core. Every further backend gets a library of its own beside it (`IL2X.Emitter.LLVM`, ...); an emitter library never references another emitter library.
+  The C emitter (folder, project, assembly and namespace `IL2X.Emitter.C`): its target description, the code that writes C, the C toolchains (`Toolchains`) and, as embedded resources, the native runtime files of its core library (those of `IL2X.CoreLib.Common` and those of `IL2X.CoreLib.C`). References IL2X.Core. Every further backend gets a library of its own beside it (`IL2X.Emitter.LLVM`, ...); an emitter library never references another emitter library.
 
 - **IL2X.CLI**  
   Console application that drives IL2X.Core and the emitter libraries. Handles argument parsing, multi-target publishing, and validation test execution.
 
+- **IL2X.CoreLib.Common**  
+  The files the core libraries share: the managed sources (`System`, `IL2X`, `Properties`) and the native runtime (`Native/C`), with the build settings every core library has (`IL2X.CoreLib.Common.props`). A folder of files, not a project and not an assembly: each core library compiles the files of it that it uses.
+
 - **IL2X.CoreLib.C**  
-  Custom AOT-oriented runtime library of the C target (folder, project and assembly `IL2X.CoreLib.C`, built as `IL2X.CoreLib.C.dll`). Future targets get their own copy under their own name.  
+  Custom AOT-oriented runtime library of the C target (folder, project and assembly `IL2X.CoreLib.C`, built as `IL2X.CoreLib.C.dll`). Every target has a core library of its own, under its own name (`IL2X.CoreLib.LLVM`, ...). It is built from the files of `IL2X.CoreLib.Common` and the files of its own folder, which holds only what differs for its target.  
+  - **Shared until it differs.** A file of a core library, managed or native, is in `IL2X.CoreLib.Common` until it must differ for a target. On that day it moves out of the shared folder into the library that needs it different, at the same relative path, and every other library that uses it gets a copy at the same relative path: a commit of its own, without a change of content. Only then is it changed for one target. A file is either shared or has a copy in each library, never both. Nothing is copied up front.  
+  - A change to a shared file is tested on every target that uses it.  
+  - A fix in a file that has split says in its commit message whether the copies of the other libraries have the same problem. When they do, porting the fix is part of the same task, tested on that target.  
   - All types must be designed for AOT.  
   - Support attributes that allow `extern` methods to map directly to C functions.  
   - Should aim for a similar feature set to .NET Native AOT where practical, except when targeting non-C emitter subsets.  
@@ -123,7 +129,7 @@ You are working on **IL2X**, an ahead-of-time compiler that takes .NET IL and em
 - When generating C, favor explicit control flow (jump points) that can later be adapted to languages without `goto` (Java, JS).
 - Some platform targets that don't support unsafe pointers or other advanced features may reduce the CoreLib and runtime into a subset using compiler directives etc. (Which may be required for Java, JS etc)
 - Document any intentional deviations from .NET behavior (CoreCLR, .NET Native AOT, Mono) in `SPEC.md`.
-- IL2X.Core may reference IL2X-specific types, attributes, and helpers defined in IL2X.CoreLib.C when necessary.
+- IL2X.Core may reference IL2X-specific types, attributes, and helpers defined in the core libraries (`IL2X.CoreLib.Common/IL2X`) when necessary.
 - Any change to a user-facing option (CLI flag, value, default, or meaning) updates `DOCS.md` in the same commit.
 - `DOCS.md` is how to use the compiler: commands, options, targets, toolchains. `SPEC.md` is how a compiled program behaves at run time and where that differs from the other .NET runtimes: behavior differences, unsupported areas, per-target differences. A change to runtime behavior updates `SPEC.md` in the same commit.
 - A text is in one of the two files only. Where a runtime difference matters for using the compiler (an option that changes behavior, a target limit to know before picking it), `DOCS.md` keeps a short note that links to the full text in `SPEC.md`.

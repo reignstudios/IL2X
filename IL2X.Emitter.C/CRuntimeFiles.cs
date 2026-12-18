@@ -4,7 +4,7 @@ using IL2X.Core.Analysis;
 namespace IL2X.Emitter.C;
 
 /// <summary>
-/// The hand written C runtime (IL2X.CoreLib.C/Native/C), embedded into this assembly so the compiler can copy it
+/// The hand written C runtime (Native/C of IL2X.CoreLib.Common and of IL2X.CoreLib.C), embedded into this assembly so the compiler can copy it
 /// next to the generated code.
 /// </summary>
 internal static class CRuntimeFiles
