@@ -77,16 +77,36 @@ __declspec(dllimport) unsigned long __stdcall GetTickCount(void);
 #define IL2X_GC_ALLOC_PAD 0
 #endif
 
-/* Empty by default: noinline was a Vectors bisect probe and must not ship (except park SP below). */
+/* Empty by default: noinline was a Vectors bisect probe and must not ship (except park SP and the stop frames below). */
 #define IL2X_GC_NOINLINE
 #if defined(IL2X_GC_HAS_STACK_SCAN)
+/*
+ * Not __GNUC__: Clang does not define it where it compiles for the ABI of Microsoft, and the attribute
+ * was left out there.
+ */
 #if defined(IL2X_COMPILER_MSVC)
 #define IL2X_GC_PARK_NOINLINE __declspec(noinline)
-#elif defined(__GNUC__)
+#elif defined(IL2X_GNU_EXTENSIONS)
 #define IL2X_GC_PARK_NOINLINE __attribute__((noinline))
 #else
-#define IL2X_GC_PARK_NOINLINE
+#error "PortableGC: no way known to keep this compiler from inlining a function, which the functions that stop a thread need. Add one to IL2X_GC_PARK_NOINLINE."
 #endif
+/*
+ * For a function that owns a stop frame: one with the local whose address tells il2x_gc_park_capture
+ * where the frame of the function that stops the thread lies. Such a function has to be a function of
+ * its own. Where the compiler sees its callers (the program as one C file, a program that is optimized
+ * when it is linked) and copies it into one, the local lies in the frame of that caller, which is as
+ * large as the method of the program it belongs to: more words than a thread has room for then lie
+ * between the stop and the frame it names (IL2X_GC_PARK_KEPT_WORDS).
+ * Negative control: --define IL2X_GC_NEG_INLINE_STOP_FRAME leaves the choice to the compiler again.
+ */
+#if defined(IL2X_GC_NEG_INLINE_STOP_FRAME)
+#define IL2X_GC_STOP_FRAME
+#else
+#define IL2X_GC_STOP_FRAME IL2X_GC_PARK_NOINLINE
+#endif
+#else
+#define IL2X_GC_STOP_FRAME
 #endif
 #define IL2X_GC_STORE_PTR(dest, value) do { *(void**)(dest) = (void*)(value); } while (0)
 #define IL2X_GC_LOAD_PTR(src) (*(void**)(src))
@@ -411,6 +431,7 @@ static void il2x_gc_set_blocking(il2x_gc_thread* self);
  */
 static il2x_raw_mutex il2x_gc_heap_mutex = IL2X_RAW_MUTEX_INIT;
 
+IL2X_GC_STOP_FRAME
 static void il2x_gc_heap_lock(void)
 {
 #if defined(IL2X_GC_HAS_STACK_SCAN)
@@ -500,6 +521,7 @@ static void il2x_gc_set_blocking(il2x_gc_thread* self)
  * ran: the thread has run code of the program since it last counted as stopped. One that has not (it
  * comes out of a blocking region, out of native code into a callback) keeps what it left then.
  */
+IL2X_GC_STOP_FRAME
 static void il2x_gc_cooperate_after(int ran)
 {
 	il2x_gc_thread* self = il2x_gc_self;
@@ -1140,6 +1162,7 @@ static void il2x_gc_diag_scan_words(void* start, void* end, il2x_gc_thread* thre
 	}
 }
 
+IL2X_GC_STOP_FRAME
 static void il2x_gc_diag_conservative_report(void)
 {
 	il2x_gc_thread* thread;
@@ -1613,6 +1636,7 @@ static void il2x_gc_mark_conservative_words(void* start, void* end)
 		il2x_gc_mark_pointer(*(void**)p);
 }
 
+IL2X_GC_STOP_FRAME
 static void il2x_gc_mark_thread_conservative(il2x_gc_thread* thread)
 {
 	void* sp;
@@ -2180,6 +2204,7 @@ void il2x_gc_stress_check_entry_frame(const volatile void* entry_local)
  * Not run in non-stress conservative builds: pad lookup is cheap but the park-depth abort depends on
  * frame layout; keeping aborting checks to stress avoids false kills on other compilers/OSes.
  */
+IL2X_GC_STOP_FRAME
 static void il2x_gc_selfcheck_hazards(void)
 {
 	static const size_t sizes[] = { 1u, 7u, 8u, 15u, 16u, 64u, 128u, 4096u };
@@ -2583,6 +2608,7 @@ il2x_bool il2x_gc_finalizer_pending(void)
 }
 #endif /* IL2X_FINALIZERS */
 
+IL2X_GC_STOP_FRAME
 static void il2x_gc_collect_world(void)
 {
 	il2x_gc_object* object;
@@ -3262,6 +3288,7 @@ static void il2x_gc_blocking_enter_from(const volatile void* frame)
 	(void)frame;
 }
 
+IL2X_GC_STOP_FRAME
 void il2x_gc_blocking_enter(void)
 {
 	volatile char frame = 0;
@@ -3325,6 +3352,7 @@ void il2x_gc_blocking_leave(void)
 #endif
 }
 
+IL2X_GC_STOP_FRAME
 int il2x_gc_mutex_block_enter(void)
 {
 #if defined(IL2X_THREADS)
@@ -3355,6 +3383,7 @@ void il2x_gc_mutex_block_leave(int entered)
 }
 
 #if defined(IL2X_THREADS)
+IL2X_GC_STOP_FRAME
 void il2x_gc_native_enter(void)
 {
 	volatile char frame = 0;
@@ -3590,6 +3619,7 @@ void* il2x_gc_emulation_create_mutator(void)
 #endif
 }
 
+IL2X_GC_STOP_FRAME
 void il2x_gc_emulation_switch(void* leaving, void* entering)
 {
 #if !defined(IL2X_THREADS)
