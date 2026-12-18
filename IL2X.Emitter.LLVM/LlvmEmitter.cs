@@ -110,10 +110,6 @@ public sealed partial class LlvmEmitter : IEmitter
 			request.Libraries.Add(library);
 		}
 
-		// The collector keeps its functions to itself. The one that stops a thread tells where its own frame
-		// lies, and what the thread left for the collector is read from there down (il2x_gc_park_capture):
-		// inlined into a method of the program, that frame is the frame of the method.
-		if (state.PortableGc) request.SeparateSources.Add(Path.Combine(sourceDirectory, LlvmRuntimeFiles.GCSource(target.GarbageCollector)));
 
 		var build = toolchain.Build(request);
 		if (build.Success)
