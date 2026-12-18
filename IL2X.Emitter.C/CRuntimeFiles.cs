@@ -1,6 +1,7 @@
 using System.Reflection;
+using IL2X.Core.Analysis;
 
-namespace IL2X.Core.Emitters.C;
+namespace IL2X.Emitter.C;
 
 /// <summary>
 /// The hand written C runtime (IL2X.CoreLib.C/Native/C), embedded into this assembly so the compiler can copy it
@@ -45,7 +46,7 @@ internal static class CRuntimeFiles
 	public const string DynamicCastsDefine = "IL2X_DYNAMIC_CASTS";
 
 	/// <summary>Native name of the function that hands the runtime the thread that runs finalizers, which the runtime starts.</summary>
-	public const string FinalizerThreadNativeName = "il2x_finalizers_on_thread";
+	public const string FinalizerThreadNativeName = ThreadStarts.FinalizerThreadNativeName;
 
 	/// <summary>The functions of the runtime that only exist with <see cref="FinalizersDefine"/>.</summary>
 	public static bool IsFinalizerFunction(string name) =>
@@ -80,7 +81,7 @@ internal static class CRuntimeFiles
 	public const string CallbackEnterNativeName = "il2x_callback_enter";
 
 	/// <summary>Native name of <c>Thread.Start</c> / <c>UnsafeStart</c> (<see cref="ThreadHeader"/>).</summary>
-	public const string ThreadStartNativeName = "il2x_thread_start";
+	public const string ThreadStartNativeName = ThreadStarts.ThreadStartNativeName;
 
 	/// <summary>Resumable-frame helpers for asm.js thread emulation.</summary>
 	public const string ResumableHeader = "il2x_resumable.h";

@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\IL2X.Core\IL2X.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- What every file of the emitter uses of the shared compiler. -->
+    <Using Include="IL2X.Core" />
+    <Using Include="IL2X.Core.Emitters" />
+
+    <!-- The native half of the runtime is carried inside the emitter and written next to the generated code. -->
+    <EmbeddedResource Include="..\IL2X.CoreLib.C\Native\C\*" LogicalName="IL2X.Native.C.%(Filename)%(Extension)" />
+  </ItemGroup>
+
+</Project>

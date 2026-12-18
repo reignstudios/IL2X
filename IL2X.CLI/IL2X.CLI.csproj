@@ -9,6 +9,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\IL2X.Core\IL2X.Core.csproj" />
+    <ProjectReference Include="..\IL2X.Emitter.C\IL2X.Emitter.C.csproj" />
 
     <!-- IL2X.CoreLib.C is not referenced as code: it is the core library of compiled programs and ships next to the compiler. -->
     <ProjectReference Include="..\IL2X.CoreLib.C\IL2X.CoreLib.C.csproj" ReferenceOutputAssembly="false" Private="false"

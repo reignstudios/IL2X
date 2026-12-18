@@ -2,7 +2,7 @@ using System.Text;
 using IL2X.Core.Analysis;
 using IL2X.Core.TypeSystem;
 
-namespace IL2X.Core.Emitters.C;
+namespace IL2X.Emitter.C;
 
 /// <summary>
 /// Maps types, methods and fields to C identifiers and C types.

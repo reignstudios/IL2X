@@ -3,7 +3,7 @@ using System.Text;
 using IL2X.Core.Analysis;
 using IL2X.Core.TypeSystem;
 
-namespace IL2X.Core.Emitters.C;
+namespace IL2X.Emitter.C;
 
 /// <summary>State shared by the parts of the C emitter while one program is emitted.</summary>
 internal sealed class CEmitState
@@ -34,7 +34,7 @@ internal sealed class CEmitState
 	public bool UsesStrings { get; set; }
 
 	/// <summary>The address fields of the P/Invoke methods the linker binds, as far as the program uses them.</summary>
-	internal List<(ResolvedField Field, Interop.DirectImport Import)> DirectImports { get; } = [];
+	internal List<(ResolvedField Field, IL2X.Core.Interop.DirectImport Import)> DirectImports { get; } = [];
 
 	private int nextDataId;
 
@@ -53,29 +53,7 @@ internal sealed class CEmitState
 	/// <c>Sleep</c>, …) does not count. When uncertain, callers should treat a positive
 	/// <see cref="CUnit"/> <c>il2x_thread.h</c> include from a start call as on as well.
 	/// </summary>
-	public static bool ProgramCanStartThreads(CompiledProgram program) => CanStartThreads(program.Methods);
-
-	/// <summary>Whether one of the methods starts a thread: what makes a program one with threads.</summary>
-	public static bool CanStartThreads(IEnumerable<ResolvedMethod> methods)
-	{
-		foreach (var method in methods)
-		{
-			var native = method.GetNativeExtern(NativeTarget.C);
-			if (native != null && native.Name is CRuntimeFiles.ThreadStartNativeName or CRuntimeFiles.FinalizerThreadNativeName)
-				return true;
-
-			// Managed Thread.Start / UnsafeStart (they call the native above).
-			if (IsManagedThreadStart(method))
-				return true;
-		}
-		return false;
-	}
-
-	static bool IsManagedThreadStart(ResolvedMethod method)
-	{
-		if (method.Name is not ("Start" or "UnsafeStart")) return false;
-		return method.DeclaringType.FullName == "System.Threading.Thread";
-	}
+	public static bool ProgramCanStartThreads(CompiledProgram program) => ThreadStarts.CanStartThreads(program.Methods);
 
 	// ---- SIMD vectors ----
 

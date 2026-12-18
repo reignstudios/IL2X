@@ -44,7 +44,7 @@ public sealed class Compiler
 			}
 
 			// a compiler this machine cannot build with is an error before anything is read or written
-			if (target is Emitters.C.CTargetDescription { Compiler: { } compiler } && !Emitters.C.Toolchains.HostedPlatform.CanUseCompiler(compiler, out string reason))
+			if (!target.CanBuild(out string reason))
 			{
 				diagnostics.Error(reason);
 				return result;
@@ -259,12 +259,8 @@ public sealed class Compiler
 		ReportLibrariesNotMarkedAotCompatible(analyzer.ReachableMethods, input, loader.CoreLib, diagnostics);
 
 		// ---- optimize, then find out what is still needed ----
-		// PortableGC baseline needs ref-typed temps left in place so the C emitter can root them by construction.
-		if (description.Target is Emitters.C.CTargetDescription
-		    {
-			    GarbageCollector: Emitters.C.CGarbageCollector.Portable,
-			    PortableGcRooting: Emitters.C.PortableGcRootingMode.Baseline
-		    })
+		// a target that roots ref-typed temps by construction needs them left in place
+		if (description.Target is { RootsReferenceTemporaries: true })
 		{
 			description.Optimization.PreciseGcBaselineRooting = true;
 		}

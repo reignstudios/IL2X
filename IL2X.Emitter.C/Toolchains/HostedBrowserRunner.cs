@@ -4,7 +4,7 @@ using System.Net.Sockets;
 using System.Text;
 using System.Text.Json;
 
-namespace IL2X.Core.Emitters.C.Toolchains;
+namespace IL2X.Emitter.C.Toolchains;
 
 /// <summary>What a program run in a browser did: its exit code and the exact bytes of its standard output and error.</summary>
 public sealed record BrowserRunResult(int ExitCode, byte[] Output, byte[] Error, string Note)

@@ -1,4 +1,4 @@
-namespace IL2X.Core.Emitters.C;
+namespace IL2X.Emitter.C;
 
 /// <summary>C compilers the generated code can be built with. Add an entry and a toolchain to support another one.</summary>
 public enum CCompiler
@@ -161,6 +161,17 @@ public sealed class CTargetDescription : TargetDescription
 	/// as it is.
 	/// </summary>
 	public override bool NeedsAlignedAddresses => Compiler == CCompiler.AsmJs;
+
+	/// <summary>PortableGC baseline needs ref-typed temps left in place so the C emitter can root them by construction.</summary>
+	public override bool RootsReferenceTemporaries =>
+		GarbageCollector == CGarbageCollector.Portable && PortableGcRooting == PortableGcRootingMode.Baseline;
+
+	/// <summary>A compiler this machine cannot build with (GCC on Windows) is an error before anything is read or written.</summary>
+	public override bool CanBuild(out string reason)
+	{
+		reason = "";
+		return Compiler is not { } compiler || Toolchains.HostedPlatform.CanUseCompiler(compiler, out reason);
+	}
 
 	/// <summary>
 	/// asm.js: a method runs setjmp once per call of its C function and arms the frames of its protected

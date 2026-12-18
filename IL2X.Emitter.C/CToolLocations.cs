@@ -1,4 +1,4 @@
-namespace IL2X.Core.Emitters.C;
+namespace IL2X.Emitter.C;
 
 /// <summary>
 /// Where tools of the C target are on this machine, as named on the command line. A location that is set is

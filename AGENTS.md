@@ -16,10 +16,13 @@ You are working on **IL2X**, an ahead-of-time compiler that takes .NET IL and em
 ## Solution Structure
 
 - **IL2X.Core**  
-  Core compiler library. Uses Mono.Cecil. Contains shared infrastructure, IL analysis, generic resolution, optimization, and emitter interfaces. Must support multiple backends (C, Java, JS, custom ASM, etc.).
+  Core compiler library. Uses Mono.Cecil. Contains shared infrastructure, IL analysis, generic resolution, optimization, and emitter interfaces. Must support multiple backends (C, Java, JS, custom ASM, etc.). It contains no emitter and references none: nothing in it may name a type of an emitter library.
+
+- **IL2X.Emitter.C**  
+  The C emitter (folder, project, assembly and namespace `IL2X.Emitter.C`): its target description, the code that writes C, the C toolchains (`Toolchains`) and, as embedded resources, the native runtime files of `IL2X.CoreLib.C`. References IL2X.Core. Every further backend gets a library of its own beside it (`IL2X.Emitter.LLVM`, ...); an emitter library never references another emitter library.
 
 - **IL2X.CLI**  
-  Console application that drives IL2X.Core. Handles argument parsing, multi-target publishing, and validation test execution.
+  Console application that drives IL2X.Core and the emitter libraries. Handles argument parsing, multi-target publishing, and validation test execution.
 
 - **IL2X.CoreLib.C**  
   Custom AOT-oriented runtime library of the C target (folder, project and assembly `IL2X.CoreLib.C`, built as `IL2X.CoreLib.C.dll`). Future targets get their own copy under their own name.  
@@ -42,7 +45,7 @@ You are working on **IL2X**, an ahead-of-time compiler that takes .NET IL and em
 
 3. **Emitter Design**
    - Shared logic lives in IL2X.Core.
-   - Target-specific emitter logic must live under its own namespaces.
+   - Target-specific emitter logic must live in the library of its emitter (`IL2X.Emitter.C`, ...), under its own namespace. Where shared code needs an answer from the target, it asks the `TargetDescription` through a virtual member; it never checks for the description class of one emitter.
    - Compiler options are passed via a **Description** class that can carry target-specific settings (C, Java, JS, platform OS version, etc.).
    - One target and one compiler per run. IL2X compiles one target at a time; a run never takes a list of targets or of compilers, so no rule or code path exists for runs that mix them (PC and hosted compilers, for example). Another target or compiler is another run.
    - Emitter outputs should support an option to generate IDE project files (e.g. Visual Studio `.sln`/`.vcxproj`, etc.) so the generated code can be manually compiled in IDEs.

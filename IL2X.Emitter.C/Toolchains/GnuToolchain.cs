@@ -1,6 +1,6 @@
 using System.Text;
 
-namespace IL2X.Core.Emitters.C.Toolchains;
+namespace IL2X.Emitter.C.Toolchains;
 
 /// <summary>
 /// Clang and GCC, which share their command line. Generated code is compiled with -std=c89 -pedantic,

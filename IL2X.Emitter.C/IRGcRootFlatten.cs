@@ -1,7 +1,7 @@
 using IL2X.Core.IR;
 using IL2X.Core.TypeSystem;
 
-namespace IL2X.Core.Emitters.C;
+namespace IL2X.Emitter.C;
 
 /// <summary>
 /// PortableGC baseline rooting: every managed ref / byref is a variable in a shadow slot before the next

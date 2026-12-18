@@ -1,6 +1,6 @@
 using System.Text;
 
-namespace IL2X.Core.Emitters.C.Toolchains;
+namespace IL2X.Emitter.C.Toolchains;
 
 /// <summary>The environment of a Visual Studio developer command prompt, captured once per process.</summary>
 internal sealed class VisualStudioEnvironment

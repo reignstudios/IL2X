@@ -24,8 +24,9 @@ This projects focus is on translating .NET IL for non-supported .NET targets & p
 * Documentation
 
 ## Project libraries
-* IL2X.Core: .NET IL compiler/emitter lib
-* IL2X.CLI: CLI interface for IL2X.Core
+* IL2X.Core: .NET IL compiler lib shared by every emitter
+* IL2X.Emitter.C: The C emitter and its C toolchains
+* IL2X.CLI: CLI interface for IL2X.Core and the emitters
 * IL2X.CoreLib.C: The IL2X CoreLib & runtime base of the C target (builds `IL2X.CoreLib.C.dll`)
 
 ## What IL2X aims to provide CoreCLR / .NET-Native / Mono / Mono-AOT doesn't

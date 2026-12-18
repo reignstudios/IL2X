@@ -100,8 +100,8 @@ public sealed class OptimizationDescription
 
 	/// <summary>
 	/// PortableGC baseline: do not fold managed ref/byref temps back into surrounding expressions, so every
-	/// ref-typed value stays in a shadow slot across may-safepoint evaluations. Set automatically when the C
-	/// target uses <c>PortableGcRootingMode.Baseline</c>.
+	/// ref-typed value stays in a shadow slot across may-safepoint evaluations. Not an option of the user: the
+	/// compiler sets it from the target (<see cref="TargetDescription.RootsReferenceTemporaries"/>).
 	/// </summary>
 	public bool PreciseGcBaselineRooting { get; set; }
 }
@@ -150,6 +150,23 @@ public abstract class TargetDescription
 	/// <see cref="IR.IRUnalignedAddresses"/>). Decided by the target, not by the user.
 	/// </summary>
 	public virtual bool NeedsAlignedAddresses => false;
+
+	/// <summary>
+	/// The target roots the temporaries that hold references where they are, so the optimizer must leave them
+	/// in place (<see cref="OptimizationDescription.PreciseGcBaselineRooting"/>). Decided by the target, not by
+	/// the user.
+	/// </summary>
+	public virtual bool RootsReferenceTemporaries => false;
+
+	/// <summary>
+	/// Whether this machine can build what the description asks for. When it cannot, the reason is an error
+	/// before anything is read or written.
+	/// </summary>
+	public virtual bool CanBuild(out string reason)
+	{
+		reason = "";
+		return true;
+	}
 
 	/// <summary>Creates the emitter that understands this description.</summary>
 	public abstract IEmitter CreateEmitter();

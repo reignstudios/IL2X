@@ -32,7 +32,7 @@
     <NoWarn>$(NoWarn);CS0626;CS0824;CS0169;CS0649;CA1050</NoWarn>
   </PropertyGroup>
 
-  <!-- The native half of the runtime ships inside IL2X.Core as embedded resources. -->
+  <!-- The native half of the runtime ships inside IL2X.Emitter.C as embedded resources. -->
   <ItemGroup>
     <None Include="Native\**\*" />
   </ItemGroup>

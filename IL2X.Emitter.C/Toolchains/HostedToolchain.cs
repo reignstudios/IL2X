@@ -1,6 +1,6 @@
 using System.Text;
 
-namespace IL2X.Core.Emitters.C.Toolchains;
+namespace IL2X.Emitter.C.Toolchains;
 
 /// <summary>
 /// One toolchain for the four hosted C targets (Wasm, Asm.js, PNaCl, NaCl). Compile flags and batching

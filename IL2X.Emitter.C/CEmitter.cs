@@ -1,8 +1,8 @@
 using System.Text;
-using IL2X.Core.Emitters.C.Toolchains;
+using IL2X.Emitter.C.Toolchains;
 using IL2X.Core.TypeSystem;
 
-namespace IL2X.Core.Emitters.C;
+namespace IL2X.Emitter.C;
 
 /// <summary>
 /// The C89 emitter. Generates the code of every used type, writes it in the requested layout together with the
@@ -484,7 +484,6 @@ public sealed partial class CEmitter : IEmitter
 	{
 		var invariant = System.Globalization.CultureInfo.InvariantCulture;
 		var names = state.Names;
-		var generator = state.Types.MethodDescriptions;
 		bool withNames = !target.StripTypeNames;
 		bool withGenerics = state.ReflectsMethods && state.MakesGenericMethods;
 		var unit = new CUnit(MethodsUnitName);
@@ -589,7 +588,7 @@ public sealed partial class CEmitter : IEmitter
 			if (member && !generic) memberMethodRow[method] = count;
 			string invokerFn = invoker.NeedsManagedEntryStub ? names.ManagedEntryStub(invoker) : names.Method(invoker);
 			AppendCells(function, method.Definition, method.DeclaringType, method.ReturnType, method.ParameterTypes, flags,
-				index => generator.ParameterFlags(method, index), "(il2x_fnptr)" + invokerFn, DetailsCell(details));
+				index => state.Types.ParameterFlags(method, index), "(il2x_fnptr)" + invokerFn, DetailsCell(details));
 		}
 
 		// a generic method without type arguments: nothing can call it
@@ -606,7 +605,7 @@ public sealed partial class CEmitter : IEmitter
 
 			var details = described.Details is { IsReachable: true } reachable && CEmitState.HasFunction(reachable) ? reachable : null;
 			AppendCells("0", definition, type, described.ReturnType, described.ParameterTypes, flags,
-				index => generator.ParameterFlags(definition, index, described.ParameterTypes[index] is { IsValueType: false }), "0", DetailsCell(details));
+				index => state.Types.ParameterFlags(definition, index, described.ParameterTypes[index] is { IsValueType: false }), "0", DetailsCell(details));
 		}
 
 		string TypeParameterCount(int typeParameters) => "0x" + (typeParameters << 8).ToString("X4", invariant);

@@ -1,9 +1,9 @@
 using System.Security;
 using System.Security.Cryptography;
 using System.Text;
-using IL2X.Core.Emitters.C.Toolchains;
+using IL2X.Emitter.C.Toolchains;
 
-namespace IL2X.Core.Emitters.C;
+namespace IL2X.Emitter.C;
 
 /// <summary>
 /// Writes a Visual Studio solution and C++ project for emitted C code, so it can be built, browsed and debugged

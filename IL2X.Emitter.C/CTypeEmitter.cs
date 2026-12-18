@@ -1,7 +1,7 @@
 using System.Text;
 using IL2X.Core.TypeSystem;
 
-namespace IL2X.Core.Emitters.C;
+namespace IL2X.Emitter.C;
 
 /// <summary>Generates the C code of one type: its struct, runtime type description, static fields and methods.</summary>
 internal sealed class CTypeEmitter
@@ -143,7 +143,7 @@ internal sealed class CTypeEmitter
 		foreach (var field in staticFields)
 		{
 			// the address of a function the linker binds: defined where the function is declared (CDirectImports)
-			if (state.Types.Interop.GetDirectImport(field.Definition) is { } import)
+			if (state.Types.GetDirectImport(field.Definition) is { } import)
 			{
 				state.DirectImports.Add((field, import));
 				continue;

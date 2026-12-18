@@ -1,7 +1,7 @@
 using IL2X.Core.IR;
 using IL2X.Core.TypeSystem;
 
-namespace IL2X.Core.Emitters.C;
+namespace IL2X.Emitter.C;
 
 /// <summary>
 /// Bitset-free liveness of selected variables over an <see cref="IRMethod"/> CFG.

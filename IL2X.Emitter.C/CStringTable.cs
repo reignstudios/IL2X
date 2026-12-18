@@ -2,7 +2,7 @@ using System.Globalization;
 using System.Text;
 using IL2X.Core.TypeSystem;
 
-namespace IL2X.Core.Emitters.C;
+namespace IL2X.Emitter.C;
 
 /// <summary>
 /// String literals of the program. Each distinct literal is emitted once as constant data laid out exactly like a

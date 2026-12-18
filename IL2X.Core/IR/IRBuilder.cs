@@ -1405,7 +1405,7 @@ public sealed partial class IRBuilder
 			case RuntimeIntrinsics.CreateSpan:
 			{
 				// The span is the data of the field where it is in the program: the field is defined with its bytes
-				// and aligned like the elements (see CNames.IsDataBlock), or a primitive that is filled at the start.
+				// and aligned like the elements (see CNames.IsDataBlock of the C emitter), or a primitive that is filled at the start.
 				if (arguments[0] is not IRLoadToken { Field: { InitialValue: { } data } dataField }) throw new CompilationException("RuntimeHelpers.CreateSpan needs the token of a field with constant data");
 				var elementType = target.GenericArguments[0];
 				int elementSize = elementType.IsVector ? 0 : FixedSize(elementType);

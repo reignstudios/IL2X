@@ -2,7 +2,7 @@ using System.Linq;
 using IL2X.Core.IR;
 using IL2X.Core.TypeSystem;
 
-namespace IL2X.Core.Emitters.C;
+namespace IL2X.Emitter.C;
 
 /// <summary>
 /// Fails the build when PortableGC rooting is incomplete: unrooted refs across may-safepoint

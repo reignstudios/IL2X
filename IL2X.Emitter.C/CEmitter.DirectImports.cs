@@ -4,7 +4,7 @@ using IL2X.Core.Interop;
 using IL2X.Core.TypeSystem;
 using Mono.Cecil;
 
-namespace IL2X.Core.Emitters.C;
+namespace IL2X.Emitter.C;
 
 /// <summary>
 /// The native functions the linker binds (direct P/Invoke, see <see cref="DirectPInvokeSet"/>).

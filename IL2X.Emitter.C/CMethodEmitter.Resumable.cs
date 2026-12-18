@@ -3,7 +3,7 @@ using System.Text;
 using IL2X.Core.IR;
 using IL2X.Core.TypeSystem;
 
-namespace IL2X.Core.Emitters.C;
+namespace IL2X.Emitter.C;
 
 /// <summary>
 /// Resumable method ABI under <see cref="CTargetDescription.ThreadEmulation"/>:

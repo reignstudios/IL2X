@@ -4,7 +4,7 @@ using System.Text;
 using IL2X.Core.IR;
 using IL2X.Core.TypeSystem;
 
-namespace IL2X.Core.Emitters.C;
+namespace IL2X.Emitter.C;
 
 /// <summary>
 /// Translates the IR of one method into a C89 function.

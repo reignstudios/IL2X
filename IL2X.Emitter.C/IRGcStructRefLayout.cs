@@ -1,6 +1,6 @@
 using IL2X.Core.TypeSystem;
 
-namespace IL2X.Core.Emitters.C;
+namespace IL2X.Emitter.C;
 
 /// <summary>
 /// Layout of managed-ref leaves inside structs for PortableGC, including

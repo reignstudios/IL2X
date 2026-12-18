@@ -1,4 +1,4 @@
-namespace IL2X.Core.Emitters.C.Toolchains;
+namespace IL2X.Emitter.C.Toolchains;
 
 /// <summary>
 /// The functions of an asm.js module that are too large for Firefox, read from the JavaScript fastcomp wrote.

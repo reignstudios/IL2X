@@ -1,6 +1,6 @@
 using IL2X.Core.TypeSystem;
 
-namespace IL2X.Core.Emitters.C;
+namespace IL2X.Emitter.C;
 
 /// <summary>
 /// Generated C code for one type (or one generated helper such as the string table), split into the sections

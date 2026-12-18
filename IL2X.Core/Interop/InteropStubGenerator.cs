@@ -35,7 +35,7 @@ namespace IL2X.Core.Interop;
 /// A P/Invoke method the linker binds (<see cref="DirectPInvokeSet"/>): the method, the library it names, the
 /// symbol of the function and the signature the function is called with after the arguments are converted.
 /// </summary>
-internal sealed record DirectImport(MethodDefinition Method, string Library, string Symbol, CallSite Signature);
+public sealed record DirectImport(MethodDefinition Method, string Library, string Symbol, CallSite Signature);
 
 internal sealed partial class InteropStubGenerator
 {

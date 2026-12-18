@@ -138,6 +138,9 @@ public sealed partial class TypeSystemContext
 	/// <summary>Generates the methods that call native functions and the entry points native code calls (P/Invoke, delegates as function pointers).</summary>
 	internal InteropStubGenerator Interop => interop ??= new InteropStubGenerator(this);
 
+	/// <summary>The P/Invoke method the linker binds whose address the generated field holds, or null (see <see cref="DirectImport"/>).</summary>
+	public DirectImport? GetDirectImport(FieldDefinition field) => Interop.GetDirectImport(field);
+
 	private ActivationStubGenerator? activation;
 
 	/// <summary>Generates the methods that create objects of a type from an array of arguments (Activator.CreateInstance(Type, object[])).</summary>
@@ -301,6 +304,12 @@ public sealed partial class TypeSystemContext
 
 	/// <summary>Generates the code behind the descriptions of methods.</summary>
 	internal MethodDescriptionGenerator MethodDescriptions => methodDescriptions ??= new MethodDescriptionGenerator(this);
+
+	/// <summary>The IL2X_PARAMETER flags of a parameter of a described method.</summary>
+	public int ParameterFlags(ResolvedMethod method, int index) => MethodDescriptions.ParameterFlags(method, index);
+
+	/// <summary>The IL2X_PARAMETER flags of a parameter of a described method that is known by its definition alone.</summary>
+	public int ParameterFlags(MethodDefinition definition, int index, bool isReference) => MethodDescriptions.ParameterFlags(definition, index, isReference);
 
 	private TypeListingGenerator? typeListing;
 

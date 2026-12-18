@@ -1,7 +1,7 @@
 using System.Text;
 using IL2X.Core.IR;
 
-namespace IL2X.Core.Emitters.C;
+namespace IL2X.Emitter.C;
 
 // Multi-dimensional arrays (T[,], T[,,], ...): see il2x_mdarray.h for how they are laid out.
 internal sealed partial class CMethodEmitter

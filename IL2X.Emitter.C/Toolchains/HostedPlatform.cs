@@ -1,6 +1,6 @@
 using System.Diagnostics;
 
-namespace IL2X.Core.Emitters.C.Toolchains;
+namespace IL2X.Emitter.C.Toolchains;
 
 /// <summary>
 /// What a hosted (non-desktop) C target can do at run time. The four web / sandbox compilers share this

@@ -1,6 +1,6 @@
 using IL2X.Core;
-using IL2X.Core.Emitters.C;
-using IL2X.Core.Emitters.C.Toolchains;
+using IL2X.Emitter.C;
+using IL2X.Emitter.C.Toolchains;
 
 namespace IL2X.CLI;
 
