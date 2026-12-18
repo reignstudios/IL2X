@@ -239,6 +239,11 @@ internal sealed class LlvmRuntime
 		Function("il2x_gc_native_leave", "void", "", "void (*{0})(void)");
 		Global("il2x_gc_stop_requested", "i32", "volatile int* {0}");
 
+		// ---- thread static fields: only in a runtime built for a program that has them ----
+		Global("il2x_thread_statics", "ptr", "char** {0}", threadLocal: true);
+		Function("il2x_thread_static_add", "i64", "i64", "size_t (*{0})(size_t)");
+		Function("il2x_thread_statics_create", "ptr", "", "char* (*{0})(void)");
+
 		// ---- static constructors and types ----
 		Function("il2x_static_init", "void", "ptr, ptr", "void (*{0})(il2x_bool*, void (*)(void))");
 		foreach (string kind in new[] { "class", "interface", "exact", "array" })

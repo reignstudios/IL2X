@@ -59,8 +59,8 @@ internal sealed class LlvmModule
 
 	public bool IsEmpty => Globals.Length == 0 && Functions.Length == 0;
 
-	/// <summary>The module defines the symbol (without the '@').</summary>
-	public void Define(string name) => defined.Add(name);
+	/// <summary>The module defines the symbol (without the '@'). False when it already did.</summary>
+	public bool Define(string name) => defined.Add(name);
 
 	/// <summary>The module uses the symbol; <paramref name="declaration"/> is the line that declares it in a module that does not define it.</summary>
 	public void Declare(string name, string declaration) => declared.TryAdd(name, declaration);

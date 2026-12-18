@@ -196,12 +196,13 @@ public sealed class LlvmEmitter : IEmitter
 
 		Line("call void " + runtime.Function(module, "il2x_runtime_init") + "()");
 
-		foreach (var type in program.UsedTypes)
+		// where each thread static field lies in the block of a thread: fixed before any code of the program runs
+		foreach (var field in ThreadStaticFields())
 		{
-			if (type.Definition != null && type.StaticFields.Any(field => field.IsUsed && field.IsThreadStatic))
-			{
-				throw LlvmEmitState.NotSupported($"Thread static fields ({type.FullName}) are");
-			}
+			string offset = NewValue();
+			Line(offset + " = call i64 " + runtime.Function(module, "il2x_thread_static_add") + "(i64 "
+				+ state.Layout.SizeOf(field.FieldType).ToString(CultureInfo.InvariantCulture) + ")");
+			Line("store i64 " + offset + ", ptr " + state.ThreadStaticOffset(module, field) + ", align 8");
 		}
 
 		// Environment.GetCommandLineArgs reads the arguments later: kept in a program that calls it.
@@ -251,7 +252,7 @@ public sealed class LlvmEmitter : IEmitter
 			foreach (var field in type.StaticFields)
 			{
 				// a field of a struct type starts with its data (LlvmTypeEmitter)
-				if (!field.IsUsed || field.InitialValue is not { } data || field.FieldType.Kind == ResolvedTypeKind.Struct) continue;
+				if (!field.IsUsed || field.IsThreadStatic || field.InitialValue is not { } data || field.FieldType.Kind == ResolvedTypeKind.Struct) continue;
 				string constant = module.NewPrivateName("data");
 				module.Globals.Append(constant).Append(" = private unnamed_addr constant ").Append(LlvmMethodEmitter.ByteArray(data)).Append(", align 8\n");
 				int size = Math.Min(state.Layout.SizeOf(field.FieldType), data.Length);
@@ -430,6 +431,13 @@ public sealed class LlvmEmitter : IEmitter
 		foreach (string file in needed.Distinct()) files[file] = LlvmRuntimeFiles.Read(file);
 	}
 
+	/// <summary>The thread static fields of the program, in the order of its types.</summary>
+	private IEnumerable<ResolvedField> ThreadStaticFields()
+	{
+		return state.Program.UsedTypes.Where(type => type.Definition != null)
+			.SelectMany(type => type.StaticFields.Where(field => field.IsUsed && field.IsThreadStatic));
+	}
+
 	/// <summary>The preprocessor definitions the C files of the program are compiled with: what the program uses of the runtime.</summary>
 	private List<string> Defines()
 	{
@@ -454,6 +462,8 @@ public sealed class LlvmEmitter : IEmitter
 		{
 			Add(LlvmRuntimeFiles.FinalizersDefine);
 		}
+
+		if (ThreadStaticFields().Any()) Add(LlvmRuntimeFiles.ThreadStaticsDefine);
 
 		if (state.PortableGc)
 		{

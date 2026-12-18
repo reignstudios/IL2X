@@ -136,7 +136,15 @@ internal sealed partial class LlvmTypeEmitter
 	private void EmitStaticField(LlvmModule module, ResolvedField field)
 	{
 		if (state.Types.GetDirectImport(field.Definition) != null) throw LlvmEmitState.NotSupported("Functions of native libraries the linker binds (direct P/Invoke) are");
-		if (field.IsThreadStatic) throw LlvmEmitState.NotSupported("Thread static fields are");
+
+		// a thread static field is a place in the block of each thread (il2x_runtime.h): what the module has is where
+		if (field.IsThreadStatic)
+		{
+			string offset = names.ThreadStaticOffset(field);
+			module.Define(offset);
+			module.Globals.Append('@').Append(offset).Append(" = global i64 0, align 8\n");
+			return;
+		}
 
 		string type = state.ValueType(field.FieldType);
 		string name = names.StaticField(field);

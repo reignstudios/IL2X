@@ -267,12 +267,63 @@ internal sealed class LlvmEmitState
 		return method.IsStatic ? method.ParameterTypes : method.ParameterTypes.Prepend(method.ThisType!);
 	}
 
-	/// <summary>The global variable of a static field as an address.</summary>
+	/// <summary>The global variable of a static field as an address. Not for a thread static field, which has no variable (<see cref="ThreadStaticOffset"/>).</summary>
 	public string StaticField(LlvmModule module, ResolvedField field)
 	{
-		if (field.IsThreadStatic) throw NotSupported($"Thread static fields ({field.FullName}) are");
+		if (field.IsThreadStatic) throw new CompilationException($"Internal error: the thread static field '{field.FullName}' was taken for a variable");
 		string name = Names.StaticField(field);
 		module.Declare(name, "@" + name + " = external global " + ValueType(field.FieldType));
+		return "@" + name;
+	}
+
+	/// <summary>
+	/// The variable that holds where a thread static field lies in the block of a thread, as an address. The
+	/// startup code sets it before any code of the program runs.
+	/// </summary>
+	public string ThreadStaticOffset(LlvmModule module, ResolvedField field)
+	{
+		string name = Names.ThreadStaticOffset(field);
+		module.Declare(name, "@" + name + " = external global i64");
+		return "@" + name;
+	}
+
+	/// <summary>How the value of a thread static field is aligned in the block: what il2x_thread_static_add of the runtime gives it, at most.</summary>
+	public int ThreadStaticAlignment(ResolvedField field)
+	{
+		return Math.Min(Layout.AlignOf(field.FieldType), Layout.SizeOf(field.FieldType) >= 16 ? 16 : 8);
+	}
+
+	/// <summary>
+	/// The function of a module that returns the address of a thread static field of the running thread from
+	/// the offset of the field, as the operand of a call. It is il2x_thread_static of il2x_runtime.h, a macro:
+	/// the block of the thread, which is created the first time the thread touches such a field.
+	/// </summary>
+	public string ThreadStaticAddressFunction(LlvmModule module)
+	{
+		const string name = "il2x_thread_static";
+		if (!module.Define(name)) return "@" + name;
+
+		string block = Runtime.Global(module, "il2x_thread_statics");
+		var code = module.Functions;
+		code.Append("\n; The address of a thread static field of the running thread.\n");
+		code.Append("define internal ptr @").Append(name).Append("(i64 %offset) #0 {\n");
+		code.Append("entry:\n");
+		if (Runtime.IsThreadLocal("il2x_thread_statics"))
+		{
+			code.Append("  %variable = call ptr ").Append(Runtime.Function(module, "llvm.threadlocal.address.p0")).Append("(ptr ").Append(block).Append(")\n");
+			block = "%variable";
+		}
+		code.Append("  %block = load ptr, ptr ").Append(block).Append(", align 8\n");
+		code.Append("  %missing = icmp eq ptr %block, null\n");
+		code.Append("  br i1 %missing, label %create, label %found\n");
+		code.Append("create:\n");
+		code.Append("  %created = call ptr ").Append(Runtime.Function(module, "il2x_thread_statics_create")).Append("()\n");
+		code.Append("  br label %found\n");
+		code.Append("found:\n");
+		code.Append("  %fields = phi ptr [ %block, %entry ], [ %created, %create ]\n");
+		code.Append("  %address = getelementptr i8, ptr %fields, i64 %offset\n");
+		code.Append("  ret ptr %address\n");
+		code.Append("}\n");
 		return "@" + name;
 	}
 

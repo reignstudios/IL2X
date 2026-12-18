@@ -115,6 +115,25 @@ internal sealed partial class LlvmMethodEmitter
 
 	private void StartBlock(string label) => code.Append(label).Append(":\n");
 
+	/// <summary>
+	/// The address of a static field: its variable, or for a thread static field its place in the block of
+	/// the running thread.
+	/// </summary>
+	private string StaticFieldAddress(ResolvedField field, out int alignment)
+	{
+		if (!field.IsThreadStatic)
+		{
+			alignment = state.Layout.AlignOf(field.FieldType);
+			return state.StaticField(module, field);
+		}
+
+		alignment = state.ThreadStaticAlignment(field);
+		string offset = NewValue(), address = NewValue();
+		Line(offset + " = load i64, ptr " + state.ThreadStaticOffset(module, field) + ", align 8");
+		Line(address + " = call ptr " + state.ThreadStaticAddressFunction(module) + "(i64 " + offset + ")");
+		return address;
+	}
+
 	private string NewValue() => "%v" + Number(nextValue++);
 
 	private string NewLabel() => "n" + Number(nextLabel++);
@@ -594,10 +613,10 @@ internal sealed partial class LlvmMethodEmitter
 				return new Value(FieldAddress(address.Target, address.Field, address.NullCheck, out _), "ptr");
 
 			case IRLoadStaticField load:
-				return Load(state.StaticField(module, load.Field), load.Field.FieldType, state.Layout.AlignOf(load.Field.FieldType));
+				return Load(StaticFieldAddress(load.Field, out int staticAlignment), load.Field.FieldType, staticAlignment);
 
 			case IRStaticFieldAddress address:
-				return new Value(state.StaticField(module, address.Field), "ptr");
+				return new Value(StaticFieldAddress(address.Field, out _), "ptr");
 
 			case IRLoadElement load:
 				return Load(ElementAddress(load.Array, load.Index, load.Type, load.NullCheck, load.BoundsCheck), load.Type, state.Layout.AlignOf(load.Type));
@@ -1157,7 +1176,8 @@ internal sealed partial class LlvmMethodEmitter
 			case IRStoreStaticField store:
 			{
 				var value = As(store.Value, store.Field.FieldType);
-				Store(value, state.StaticField(module, store.Field), state.Layout.AlignOf(store.Field.FieldType));
+				string address = StaticFieldAddress(store.Field, out int alignment);
+				Store(value, address, alignment);
 				break;
 			}
 

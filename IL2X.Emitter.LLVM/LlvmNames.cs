@@ -116,6 +116,9 @@ internal sealed class LlvmNames
 		return Type(field.DeclaringType) + "__" + name;
 	}
 
+	/// <summary>Global variable holding where a thread static field lies in the block of a thread (il2x_thread_static of il2x_runtime.h).</summary>
+	public string ThreadStaticOffset(ResolvedField field) => StaticField(field) + "__offset";
+
 	/// <summary>Turns any text into identifier characters without leading, trailing or repeated underscores.</summary>
 	public static string Sanitize(string text)
 	{

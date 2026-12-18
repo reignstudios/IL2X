@@ -34,6 +34,9 @@ internal static class LlvmRuntimeFiles
 	/// <summary>Preprocessor definition that selects the thread safe variant of the runtime.</summary>
 	public const string ThreadsDefine = "IL2X_THREADS";
 
+	/// <summary>Defined for a program with thread static fields: the runtime then gives every thread a block of memory for them.</summary>
+	public const string ThreadStaticsDefine = "IL2X_THREAD_STATICS";
+
 	/// <summary>A program that can create a weak reference is built with this: the collector then has the pass that empties weak slots.</summary>
 	public const string WeakReferencesDefine = "IL2X_WEAK_REFERENCES";
 
