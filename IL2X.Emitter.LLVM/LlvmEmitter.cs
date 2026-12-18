@@ -226,7 +226,7 @@ public sealed class LlvmEmitter : IEmitter
 			if (type.Definition == null) continue;
 			foreach (var field in type.StaticFields)
 			{
-				// a field of a struct type was reported where it is defined (LlvmTypeEmitter)
+				// a field of a struct type starts with its data (LlvmTypeEmitter)
 				if (!field.IsUsed || field.InitialValue is not { } data || field.FieldType.Kind == ResolvedTypeKind.Struct) continue;
 				string constant = module.NewPrivateName("data");
 				module.Globals.Append(constant).Append(" = private unnamed_addr constant ").Append(LlvmMethodEmitter.ByteArray(data)).Append(", align 8\n");
@@ -242,7 +242,7 @@ public sealed class LlvmEmitter : IEmitter
 			if (type.Definition == null) continue;
 			foreach (var field in type.StaticFields)
 			{
-				if (!field.IsUsed || !field.FieldType.ContainsReferences || field.IsThreadStatic || field.FieldType.Kind == ResolvedTypeKind.Struct) continue;
+				if (!field.IsUsed || !field.FieldType.ContainsReferences || field.IsThreadStatic) continue;
 				string variable = state.StaticField(module, field);
 				Line("call void " + runtime.Function(module, "il2x_gc_add_roots") + "(ptr " + variable + ", ptr getelementptr (i8, ptr " + variable + ", i64 "
 					+ state.Layout.SizeOf(field.FieldType).ToString(CultureInfo.InvariantCulture) + "))");

@@ -155,9 +155,10 @@ internal sealed class LlvmLayout
 		{
 			throw new CompilationException($"Internal error: '{type.FullName}' has no fields to lay out");
 		}
-		if (type.Kind == ResolvedTypeKind.Struct && HasDeclaredLayout(type))
+		if (type.Kind == ResolvedTypeKind.Struct && DeclaredLayout(type) is { } declared)
 		{
-			throw new CompilationException($"Structs with a declared layout ([StructLayout] with Explicit, Size or Pack, fixed size buffers) are not supported by the LLVM target yet: {type.FullName}");
+			layouts.Add(type, declared);
+			return declared;
 		}
 
 		int offset = 0;
@@ -188,21 +189,77 @@ internal sealed class LlvmLayout
 	}
 
 	/// <summary>
-	/// The struct says where its fields lie or how large it is, in a way that changes its layout: what the C
-	/// emitter writes a union for (CStructLayout).
+	/// The layout of a struct that says where its fields lie or how large it is ([StructLayout] with Explicit,
+	/// Size or Pack, and the fixed size buffers of C#), or null for a struct whose declaration changes nothing.
+	///
+	/// The result is what a C compiler makes of the struct the C emitter writes for the type (CStructLayout),
+	/// whose rules decide which declarations count:
+	///   a size           a union of that many bytes and the fields: the larger of the two, rounded up to the alignment
+	///   a packing        the fields are aligned to the packing at most, and so is the struct; only when the packing
+	///                    is below the alignment of a field, and not together with explicit offsets
+	///   explicit offsets every field at its offset; the struct is aligned like the most aligned of its fields
 	/// </summary>
-	private static bool HasDeclaredLayout(ResolvedType type)
+	private Fields? DeclaredLayout(ResolvedType type)
 	{
 		var definition = type.Definition;
-		if (definition == null || type.IsVector) return false;
+		if (definition == null || type.IsVector) return null;
 
-		int size = definition.HasLayoutInfo && definition.ClassSize > 0 ? definition.ClassSize : 0;
-		if (!type.InstanceFields.Any() && size <= 1) return false;
+		var fields = type.InstanceFields.ToList();
+		int declaredSize = definition.HasLayoutInfo && definition.ClassSize > 0 ? definition.ClassSize : 0;
+		if (fields.Count == 0 && declaredSize <= 1) return null;
 
 		int natural = 1;
-		foreach (var field in type.InstanceFields) natural = Math.Max(natural, StructAlignment.Alignment(field.FieldType));
-		bool packed = StructAlignment.IsPacked(type) && definition.PackingSize < natural;
-		return definition.IsExplicitLayout || size != 0 || packed;
+		foreach (var field in fields) natural = Math.Max(natural, StructAlignment.Alignment(field.FieldType));
+		int pack = StructAlignment.IsPacked(type) && definition.PackingSize < natural ? definition.PackingSize : 0;
+
+		bool isExplicit = definition.IsExplicitLayout;
+		if (!isExplicit && declaredSize == 0 && pack == 0) return null;
+
+		var offsets = new Dictionary<ResolvedField, int>();
+		int alignment = 1;
+		int end = 0;
+		if (isExplicit)
+		{
+			foreach (var field in fields)
+			{
+				int offset = field.Definition.Offset;
+				if (offset < 0) throw new CompilationException($"Field '{field.FullName}' of a type with explicit layout has no offset");
+				offsets.Add(field, offset);
+				end = Math.Max(end, offset + SizeOf(field.FieldType));
+				alignment = Math.Max(alignment, AlignOf(field.FieldType));
+			}
+
+			// a block of constant data (the C# compiler declares those without fields) is aligned like the elements it holds
+			if (fields.Count == 0 && definition.PackingSize is 2 or 4 or 8) alignment = definition.PackingSize;
+		}
+		else
+		{
+			foreach (var field in fields)
+			{
+				int fieldAlignment = AlignOf(field.FieldType);
+				if (pack != 0) fieldAlignment = Math.Min(fieldAlignment, pack);
+				end = RoundUp(end, fieldAlignment);
+				offsets.Add(field, end);
+				end += SizeOf(field.FieldType);
+				alignment = Math.Max(alignment, fieldAlignment);
+			}
+		}
+
+		int size = RoundUp(Math.Max(Math.Max(end, declaredSize), 1), alignment);
+		return new Fields(size, alignment, offsets);
+	}
+
+	/// <summary>
+	/// What is known of the address of a field when its struct lies at an address that is a multiple of
+	/// <paramref name="baseAlignment"/>: the alignment of the field type, unless the struct places the field
+	/// at an offset that is not a multiple of it (a packing, explicit offsets).
+	/// </summary>
+	public int FieldAlignment(ResolvedField field, int baseAlignment)
+	{
+		int alignment = Math.Min(AlignOf(field.FieldType), baseAlignment);
+		int offset = FieldOffset(field);
+		while (alignment > 1 && offset % alignment != 0) alignment /= 2;
+		return alignment;
 	}
 
 	private static int RoundUp(int value, int alignment) => (value + alignment - 1) / alignment * alignment;

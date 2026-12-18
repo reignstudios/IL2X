@@ -131,11 +131,21 @@ internal sealed class LlvmTypeEmitter
 		if (state.Types.GetDirectImport(field.Definition) != null) throw LlvmEmitState.NotSupported("Functions of native libraries the linker binds (direct P/Invoke) are");
 		if (field.IsThreadStatic) throw LlvmEmitState.NotSupported("Thread static fields are");
 
-		// the constant data of a field of a primitive type is copied into it when the program starts (see LlvmEmitter)
 		string type = state.ValueType(field.FieldType);
 		string name = names.StaticField(field);
 		module.Define(name);
-		module.Globals.Append('@').Append(name).Append(" = global ").Append(type).Append(' ').Append(LlvmEmitState.Zero(type))
+
+		// Constant data the C# compiler keeps in a field (array and stackalloc initializers, ReadOnlySpan<byte>
+		// literals): a struct is its bytes, so the field starts with them. The data of a field of a primitive
+		// type is copied into it when the program starts (see LlvmEmitter).
+		string value = type + " " + LlvmEmitState.Zero(type);
+		if (field.InitialValue is { } data && field.FieldType.Kind == ResolvedTypeKind.Struct)
+		{
+			byte[] bytes = new byte[state.Layout.SizeOf(field.FieldType)];
+			Array.Copy(data, bytes, Math.Min(data.Length, bytes.Length));
+			value = LlvmMethodEmitter.ByteArray(bytes);
+		}
+		module.Globals.Append('@').Append(name).Append(" = global ").Append(value)
 			.Append(", align ").Append(state.Layout.AlignOf(field.FieldType).ToString(CultureInfo.InvariantCulture)).Append('\n');
 	}
 

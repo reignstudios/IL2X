@@ -153,6 +153,10 @@ internal sealed class LlvmRuntime
 		Function("il2x_new_array", "ptr", "ptr, i64", "il2x_array* (*{0})(const il2x_type*, il2x_native_int)");
 		Function("il2x_gc_add_roots", "void", "ptr, ptr", "void (*{0})(void*, void*)");
 		Function("il2x_gc_safepoint_slow", "void", "", "void (*{0})(void)");
+
+		// functions of a runtime with threads and the portable collector only; macros that do nothing otherwise
+		Function("il2x_gc_native_enter", "void", "", "void (*{0})(void)");
+		Function("il2x_gc_native_leave", "void", "", "void (*{0})(void)");
 		Global("il2x_gc_stop_requested", "i32", "volatile int* {0}");
 
 		// ---- static constructors and types ----
@@ -178,10 +182,19 @@ internal sealed class LlvmRuntime
 		}
 		Function("il2x_conv_ovf_i64", "i64", "i64, i32", "il2x_i64 (*{0})(il2x_i64, int)");
 		Function("il2x_conv_ovf_u64", "i64", "i64, i32", "il2x_u64 (*{0})(il2x_u64, int)");
+		Function("il2x_conv_ovf_f64", "double", "double, i32", "il2x_f64 (*{0})(il2x_f64, int)");
+		Function("il2x_rem_f64", "double", "double, double", "il2x_f64 (*{0})(il2x_f64, il2x_f64)");
 
 		// ---- intrinsics of LLVM: nothing of the runtime, and nothing C could check ----
 		Function("llvm.memset.p0.i64", "void", "ptr, i8, i64, i1", null);
 		Function("llvm.memcpy.p0.p0.i64", "void", "ptr, ptr, i64, i1", null);
+		foreach (string integer in new[] { "i32", "i64" })
+		{
+			Function("llvm.fptosi.sat." + integer + ".f32", integer, "float", null);
+			Function("llvm.fptosi.sat." + integer + ".f64", integer, "double", null);
+			Function("llvm.fptoui.sat." + integer + ".f32", integer, "float", null);
+			Function("llvm.fptoui.sat." + integer + ".f64", integer, "double", null);
+		}
 		return result;
 	}
 }

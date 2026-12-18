@@ -1,3 +1,5 @@
+using System.Globalization;
+using System.Text;
 using IL2X.Core.Analysis;
 using IL2X.Core.TypeSystem;
 
@@ -55,6 +57,11 @@ internal sealed class LlvmEmitState
 	/// <summary>
 	/// The LLVM type of a value of the type. Integers have no sign in LLVM: whether a value is extended with
 	/// its sign is said by the instruction that widens it, from the managed type (<see cref="IsUnsigned"/>).
+	///
+	/// A struct is the bytes it is made of ('[16 x i8]'): where its fields lie is worked out by
+	/// <see cref="LlvmLayout"/> and not by LLVM. That is the type of the memory a struct lies in. Code never
+	/// holds a struct as a value of LLVM; it holds the address of memory that has the value and copies the
+	/// bytes (<see cref="IsInMemory"/>), as Clang does for the structs of C.
 	/// </summary>
 	public string ValueType(ResolvedType type)
 	{
@@ -76,9 +83,74 @@ internal sealed class LlvmEmitState
 			case ResolvedTypeKind.Single: return "float";
 			case ResolvedTypeKind.Double: return "double";
 			case ResolvedTypeKind.Enum: return ValueType(type.ElementType!);
-			case ResolvedTypeKind.Struct: throw NotSupported($"Values of struct types ({type.FullName}) are");
+			case ResolvedTypeKind.Struct: return "[" + Layout.SizeOf(type).ToString(CultureInfo.InvariantCulture) + " x i8]";
 			default: return "ptr";
 		}
+	}
+
+	/// <summary>Whether values of the LLVM type are handled through the address of the memory they lie in: the structs.</summary>
+	public static bool IsInMemory(string valueType) => valueType.StartsWith('[');
+
+	// ---- how values are passed ----
+	//
+	// Functions take and return values the way the C compiler of the platform passes the same values, so
+	// that generated code and native code can call each other through function pointers and the bridge
+	// without anything in between. For Windows on x64, the only platform so far: a struct of 1, 2, 4 or 8
+	// bytes travels as an integer of that size, whatever its fields are. Any other struct is passed as the
+	// address of a copy the caller made, and returned into memory of the caller whose address is a hidden
+	// first argument.
+
+	/// <summary>The LLVM type an argument or a result of the type has in the signature of a function.</summary>
+	public string PassedType(ResolvedType type)
+	{
+		if (type.Kind != ResolvedTypeKind.Struct) return ValueType(type);
+		return Layout.SizeOf(type) switch
+		{
+			1 => "i8",
+			2 => "i16",
+			4 => "i32",
+			8 => "i64",
+			_ => "ptr"
+		};
+	}
+
+	/// <summary>Whether a value of the type is passed as the address of a copy, and returned into memory the caller names.</summary>
+	public bool IsPassedByAddress(ResolvedType type) => type.Kind == ResolvedTypeKind.Struct && PassedType(type) == "ptr";
+
+	/// <summary>The hidden first argument of a function that returns a struct into memory of its caller, without the name of the value.</summary>
+	public string ReturnBuffer(ResolvedType type)
+	{
+		return "ptr sret(" + ValueType(type) + ") align " + Layout.AlignOf(type).ToString(CultureInfo.InvariantCulture);
+	}
+
+	/// <summary>
+	/// 'RESULT (PARAMETERS)' of a function with the given result and parameters, with a name for each
+	/// parameter when <paramref name="named"/>: '%sret' for the memory of the result and '%p0', '%p1', ... in
+	/// the order of <paramref name="parameterTypes"/>.
+	/// </summary>
+	public string FunctionType(ResolvedType returnType, IEnumerable<ResolvedType> parameterTypes, string name, bool named)
+	{
+		var builder = new StringBuilder();
+		bool returnsIntoMemory = IsPassedByAddress(returnType);
+		builder.Append(returnsIntoMemory ? "void" : PassedType(returnType)).Append(' ').Append(name).Append('(');
+
+		bool first = true;
+		if (returnsIntoMemory)
+		{
+			builder.Append(ReturnBuffer(returnType));
+			if (named) builder.Append(" %sret");
+			first = false;
+		}
+		int index = 0;
+		foreach (var parameterType in parameterTypes)
+		{
+			if (!first) builder.Append(", ");
+			first = false;
+			builder.Append(PassedType(parameterType));
+			if (named) builder.Append(" %p").Append(index.ToString(CultureInfo.InvariantCulture));
+			++index;
+		}
+		return builder.Append(')').ToString();
 	}
 
 	/// <summary>Whether a value of the integer type is widened with zeros, as C does for its unsigned types.</summary>
@@ -98,7 +170,7 @@ internal sealed class LlvmEmitState
 	{
 		"ptr" => "null",
 		"float" or "double" => "0.0",
-		_ => "0"
+		_ => IsInMemory(valueType) ? "zeroinitializer" : "0"
 	};
 
 	// ---- symbols of the program, declared in the module that uses them ----
@@ -129,24 +201,18 @@ internal sealed class LlvmEmitState
 	/// <summary>
 	/// 'RESULT @name(PARAMETERS)' of the function of a method. The receiver comes first. Parameters are passed
 	/// as the platform passes the same values of C, which is what the functions of the runtime are called with:
-	/// small integers as they are (no extension the callee could rely on), references and addresses as pointers.
+	/// small integers as they are (no extension the callee could rely on), references and addresses as pointers,
+	/// structs as <see cref="PassedType"/> says.
 	/// </summary>
 	public string Signature(ResolvedMethod method, string name, bool named)
 	{
-		var builder = new System.Text.StringBuilder();
-		builder.Append(ValueType(method.ReturnType)).Append(" @").Append(name).Append('(');
-		int index = 0;
-		if (!method.IsStatic) Append(method.ThisType!);
-		foreach (var parameterType in method.ParameterTypes) Append(parameterType);
-		return builder.Append(')').ToString();
+		return FunctionType(method.ReturnType, ParameterTypes(method), "@" + name, named);
+	}
 
-		void Append(ResolvedType type)
-		{
-			if (index != 0) builder.Append(", ");
-			builder.Append(ValueType(type));
-			if (named) builder.Append(" %p").Append(index.ToString(System.Globalization.CultureInfo.InvariantCulture));
-			++index;
-		}
+	/// <summary>The types of what a method is called with: the receiver, when it has one, and its parameters.</summary>
+	public static IEnumerable<ResolvedType> ParameterTypes(ResolvedMethod method)
+	{
+		return method.IsStatic ? method.ParameterTypes : method.ParameterTypes.Prepend(method.ThisType!);
 	}
 
 	/// <summary>The global variable of a static field as an address.</summary>

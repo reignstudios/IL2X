@@ -20,8 +20,16 @@ namespace IL2X.Emitter.LLVM;
 /// </summary>
 internal sealed class LlvmMethodEmitter
 {
-	/// <summary>An operand: a constant or the name of a value ('%v12', '@symbol'), and its LLVM type.</summary>
-	private readonly record struct Value(string Text, string Type);
+	/// <summary>
+	/// An operand: a constant or the name of a value ('%v12', '@symbol'), and its LLVM type.
+	///
+	/// A struct is not a value of LLVM (see <see cref="LlvmEmitState.ValueType"/>): its operand is the address of
+	/// memory that holds the value, to be read before the statement it is part of changes anything. That is the
+	/// variable, field or element the value was read from, or memory of the function that was made for this
+	/// value alone (<paramref name="Fresh"/>: the result of a call), which the one who takes the value may
+	/// keep instead of copying it.
+	/// </summary>
+	private readonly record struct Value(string Text, string Type, bool Fresh = false);
 
 	private const string ThrowNullLabel = "throw.null";
 	private const string ThrowIndexLabel = "throw.index";
@@ -44,6 +52,7 @@ internal sealed class LlvmMethodEmitter
 
 	private int nextValue;
 	private int nextLabel;
+	private int nextTemporary;
 	private bool throwsNull;
 	private bool throwsIndex;
 
@@ -122,6 +131,14 @@ internal sealed class LlvmMethodEmitter
 	{
 		if (slots.TryGetValue(variable, out string? slot)) return slot;
 
+		// a struct that is passed as the address of a copy: the copy is the parameter
+		if (variable.Kind == IRVariableKind.Parameter && state.IsPassedByAddress(variable.Type))
+		{
+			slot = "%p" + Number(variable.Index);
+			slots.Add(variable, slot);
+			return slot;
+		}
+
 		string type = state.ValueType(variable.Type);
 		string alignment = Number(state.Layout.AlignOf(variable.Type));
 		slot = variable.Kind switch
@@ -135,18 +152,35 @@ internal sealed class LlvmMethodEmitter
 
 		if (variable.Kind == IRVariableKind.Parameter)
 		{
-			entry.Append("  store ").Append(type).Append(" %p").Append(Number(variable.Index)).Append(", ptr ").Append(slot)
+			// a small struct arrives as an integer of its size, which is its bytes
+			entry.Append("  store ").Append(state.PassedType(variable.Type)).Append(" %p").Append(Number(variable.Index)).Append(", ptr ").Append(slot)
 				.Append(", align ").Append(alignment).Append('\n');
 		}
 		else if (zeroLocals && variable.Kind == IRVariableKind.Local)
 		{
 			// Locals follow InitLocals. Temporaries and stack slots are always written before they are read.
-			entry.Append("  store ").Append(type).Append(' ').Append(LlvmEmitState.Zero(type)).Append(", ptr ").Append(slot)
-				.Append(", align ").Append(alignment).Append('\n');
+			if (LlvmEmitState.IsInMemory(type))
+			{
+				entry.Append("  call void ").Append(state.Runtime.Function(module, "llvm.memset.p0.i64")).Append("(ptr ").Append(slot).Append(", i8 0, i64 ")
+					.Append(Number(state.Layout.SizeOf(variable.Type))).Append(", i1 false)\n");
+			}
+			else
+			{
+				entry.Append("  store ").Append(type).Append(' ').Append(LlvmEmitState.Zero(type)).Append(", ptr ").Append(slot)
+					.Append(", align ").Append(alignment).Append('\n');
+			}
 		}
 
 		slots.Add(variable, slot);
 		return slot;
+	}
+
+	/// <summary>Memory of the function for one value of a struct type: the result of a call, the copy a callee is given.</summary>
+	private string Temporary(ResolvedType type)
+	{
+		string memory = "%st" + Number(nextTemporary++);
+		entry.Append("  ").Append(memory).Append(" = alloca ").Append(state.ValueType(type)).Append(", align ").Append(Number(state.Layout.AlignOf(type))).Append('\n');
+		return memory;
 	}
 
 	// ---- memory ----
@@ -154,6 +188,10 @@ internal sealed class LlvmMethodEmitter
 	private Value Load(string address, ResolvedType type, int alignment)
 	{
 		string valueType = state.ValueType(type);
+
+		// a struct is used where it lies
+		if (LlvmEmitState.IsInMemory(valueType)) return new Value(address, valueType);
+
 		string result = NewValue();
 		Line(result + " = load " + valueType + ", ptr " + address + ", align " + Number(alignment));
 		return new Value(result, valueType);
@@ -161,7 +199,32 @@ internal sealed class LlvmMethodEmitter
 
 	private void Store(Value value, string address, int alignment)
 	{
+		if (LlvmEmitState.IsInMemory(value.Type))
+		{
+			// the same place or two that share no byte: what an assignment of structs can be made of
+			if (value.Text != address) Copy(address, value.Text, MemorySize(value.Type));
+			return;
+		}
 		Line("store " + value.Type + " " + value.Text + ", ptr " + address + ", align " + Number(alignment));
+	}
+
+	private void Copy(string destination, string source, int size)
+	{
+		Line("call void " + state.Runtime.Function(module, "llvm.memcpy.p0.p0.i64") + "(ptr " + destination + ", ptr " + source + ", i64 " + Number(size) + ", i1 false)");
+	}
+
+	/// <summary>The number of bytes of the LLVM type of a struct ('[16 x i8]').</summary>
+	private static int MemorySize(string valueType)
+	{
+		return int.Parse(valueType.AsSpan(1, valueType.IndexOf(' ') - 1), NumberStyles.None, CultureInfo.InvariantCulture);
+	}
+
+	/// <summary>The bytes of a small struct as the integer it is passed and returned as.</summary>
+	private Value LoadPassed(Value value, string passedType)
+	{
+		string result = NewValue();
+		Line(result + " = load " + passedType + ", ptr " + value.Text + ", align 1");
+		return new Value(result, passedType);
 	}
 
 	/// <summary>
@@ -193,24 +256,35 @@ internal sealed class LlvmMethodEmitter
 		throwsNull = true;
 	}
 
-	/// <summary>The address of an instance field of an object or of a value behind an address.</summary>
-	private string FieldAddress(IRExpression target, ResolvedField field, bool nullCheck)
+	/// <summary>
+	/// The address of an instance field of an object, of a struct behind an address or of a struct that is a
+	/// value, and what is known of that address: a multiple of <paramref name="alignment"/>.
+	/// </summary>
+	private string FieldAddress(IRExpression target, ResolvedField field, bool nullCheck, out int alignment)
 	{
 		var declaringType = field.DeclaringType;
+		int offset = state.Layout.FieldOffset(field);
 
 		// a field of a struct held in a variable
 		if (target is IRVariableAddress address && address.Variable.Type == declaringType)
 		{
-			return Offset(Slot(address.Variable), state.Layout.FieldOffset(field));
+			alignment = state.Layout.FieldAlignment(field, state.Layout.AlignOf(declaringType));
+			return Offset(Slot(address.Variable), offset);
 		}
+
+		// a struct that is behind an address lies wherever the program put it: in a buffer of bytes as well
+		alignment = 1;
 		if (target.Type == declaringType && declaringType.IsValueType)
 		{
-			throw LlvmEmitState.NotSupported($"Values of struct types ({declaringType.FullName}) are");
+			// a field of a struct that is a value: of the memory the value lies in
+			if (declaringType.Kind != ResolvedTypeKind.Struct) throw new CompilationException($"Internal error: a field of a value of the type '{declaringType.FullName}' is read ({field.FullName})");
+			return Offset(Expr(target).Text, offset);
 		}
 
 		string pointer = Pointer(target);
 		if (nullCheck) NullCheck(pointer);
-		return Offset(pointer, state.Layout.FieldOffset(field));
+		if (!declaringType.IsValueType) alignment = state.Layout.FieldAlignment(field, LlvmLayout.PointerSize);
+		return Offset(pointer, offset);
 	}
 
 	/// <summary>The address of an element of an array, behind the checks .NET makes in their order: the array for null, then the index.</summary>
@@ -324,16 +398,64 @@ internal sealed class LlvmMethodEmitter
 		return (low & (1L << (bits - 1))) != 0 ? low - (1L << bits) : low;
 	}
 
+	private static bool IsFloat(string type) => type is "float" or "double";
+
+	/// <summary>A floating point constant. LLVM takes the bits of the double; a float is written as the double of the same value.</summary>
+	private static string FloatLiteral(double value, string type)
+	{
+		if (type == "float") value = (float)value;
+		return "0x" + BitConverter.DoubleToInt64Bits(value).ToString("X16", CultureInfo.InvariantCulture);
+	}
+
+	/// <summary>
+	/// A floating point number as an integer of the managed type, the fraction cut off. A small integer type
+	/// takes the low bits of the number as an int32, as in IL.
+	///
+	/// Deviation from the C target: a number the integer type cannot hold becomes the nearest one it can
+	/// hold, and NaN becomes 0, which is what .NET does. C leaves the result of such a conversion open, and
+	/// so does the plain conversion of LLVM, whose result must not even be used.
+	/// </summary>
+	private Value FloatToInteger(Value value, string target, bool targetUnsigned)
+	{
+		bool small = Bits(target) < 32;
+		string integer = small ? "i32" : target;
+		string function = "llvm." + (targetUnsigned && !small ? "fptoui" : "fptosi") + ".sat." + integer + "." + (value.Type == "float" ? "f32" : "f64");
+		string result = NewValue();
+		Line(result + " = call " + integer + " " + state.Runtime.Function(module, function) + "(" + value.Type + " " + value.Text + ")");
+		return CastTo(new Value(result, integer), sourceUnsigned: false, target);
+	}
+
 	/// <summary>
 	/// What a cast of C does to a value: integers are cut off or widened, with zeros when the type they have
-	/// is unsigned and with their sign otherwise; addresses and integers turn into each other.
+	/// is unsigned and with their sign otherwise; addresses and integers turn into each other; numbers change
+	/// between integer and floating point, and between the two floating point types.
 	/// </summary>
-	private Value CastTo(Value value, bool sourceUnsigned, string target)
+	private Value CastTo(Value value, bool sourceUnsigned, string target, bool targetUnsigned = false)
 	{
 		if (value.Type == target) return value;
-		if (value.Type is "float" or "double" || target is "float" or "double")
+		if (LlvmEmitState.IsInMemory(value.Type) || LlvmEmitState.IsInMemory(target))
 		{
-			throw LlvmEmitState.NotSupported("Floating point numbers are");
+			throw new CompilationException($"Internal error: a value of the type '{value.Type}' is converted to '{target}'");
+		}
+
+		if (IsFloat(value.Type))
+		{
+			if (!IsFloat(target)) return FloatToInteger(value, target, targetUnsigned);
+			string converted = NewValue();
+			Line(converted + " = " + (target == "double" ? "fpext" : "fptrunc") + " " + value.Type + " " + value.Text + " to " + target);
+			return new Value(converted, target);
+		}
+		if (IsFloat(target))
+		{
+			if (long.TryParse(value.Text, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out long number))
+			{
+				if (sourceUnsigned && number < 0 && Bits(value.Type) < 64) number += 1L << Bits(value.Type);
+				double floating = sourceUnsigned && number < 0 ? (ulong)number : number;
+				return new Value(FloatLiteral(floating, target), target);
+			}
+			string converted = NewValue();
+			Line(converted + " = " + (sourceUnsigned ? "uitofp" : "sitofp") + " " + value.Type + " " + value.Text + " to " + target);
+			return new Value(converted, target);
 		}
 
 		if (value.Type == "ptr")
@@ -375,7 +497,10 @@ internal sealed class LlvmMethodEmitter
 
 		if (IsAddress(target) && AddressThroughInteger(value) is { } pointer) return pointer;
 
-		return CastTo(Expr(value), LlvmEmitState.IsUnsigned(value.Type), targetType);
+		// values of struct types are never converted
+		if (target.Kind == ResolvedTypeKind.Struct || value.Type.Kind == ResolvedTypeKind.Struct) return Expr(value);
+
+		return CastTo(Expr(value), LlvmEmitState.IsUnsigned(value.Type), targetType, LlvmEmitState.IsUnsigned(target));
 	}
 
 	/// <summary>The expression as its evaluation stack type: small and unsigned integers become int32, int64 or native int.</summary>
@@ -411,12 +536,15 @@ internal sealed class LlvmMethodEmitter
 				{
 					return constant.Value == 0 ? new Value("null", "ptr") : new Value("inttoptr (i64 " + Number(constant.Value) + " to ptr)", "ptr");
 				}
-				if (type is "float" or "double") throw LlvmEmitState.NotSupported("Floating point numbers are");
+				if (IsFloat(type)) return new Value(FloatLiteral(constant.Value, type), type);
 				return new Value(Number(Wrap(constant.Value, Bits(type))), type);
 			}
 
-			case IRConstFloat:
-				throw LlvmEmitState.NotSupported("Floating point numbers are");
+			case IRConstFloat constant:
+			{
+				string type = state.ValueType(constant.Type);
+				return new Value(FloatLiteral(constant.Value, type), type);
+			}
 
 			case IRConstNull:
 				return new Value("null", "ptr");
@@ -449,10 +577,13 @@ internal sealed class LlvmMethodEmitter
 				return Convert(convert);
 
 			case IRLoadField load:
-				return Load(FieldAddress(load.Target, load.Field, load.NullCheck), load.Field.FieldType, state.Layout.AlignOf(load.Field.FieldType));
+			{
+				string address = FieldAddress(load.Target, load.Field, load.NullCheck, out int alignment);
+				return Load(address, load.Field.FieldType, alignment);
+			}
 
 			case IRFieldAddress address:
-				return new Value(FieldAddress(address.Target, address.Field, address.NullCheck), "ptr");
+				return new Value(FieldAddress(address.Target, address.Field, address.NullCheck, out _), "ptr");
 
 			case IRLoadStaticField load:
 				return Load(state.StaticField(module, load.Field), load.Field.FieldType, state.Layout.AlignOf(load.Field.FieldType));
@@ -492,6 +623,19 @@ internal sealed class LlvmMethodEmitter
 			case IRCall call:
 				return Call(call);
 
+			case IRCallIndirect indirect:
+				return CallIndirect(indirect);
+
+			case IRFunctionPointer function:
+			{
+				if (function.Unboxing) throw LlvmEmitState.NotSupported("Delegates of methods of value types are");
+				if (function.Method.NeedsManagedEntryStub)
+				{
+					throw LlvmEmitState.NotSupported($"Methods that native code calls ([UnmanagedCallersOnly]: {function.Method.FullName}) are");
+				}
+				return new Value(FunctionOf(function.Method), "ptr");
+			}
+
 			case IRLocalAlloc allocation:
 			{
 				var size = Int(allocation.Size, types.IntPtr);
@@ -522,7 +666,13 @@ internal sealed class LlvmMethodEmitter
 	private Value Unary(IRUnary unary)
 	{
 		var type = unary.Type;
-		if (type.IsFloatingPoint) throw LlvmEmitState.NotSupported("Floating point numbers are");
+		if (type.IsFloatingPoint)
+		{
+			var number = As(unary.Operand, type);
+			string negated = NewValue();
+			Line(negated + " = fneg " + number.Type + " " + number.Text);
+			return new Value(negated, number.Type);
+		}
 		if (type.Kind is not (ResolvedTypeKind.Int32 or ResolvedTypeKind.Int64 or ResolvedTypeKind.IntPtr))
 		{
 			throw new CompilationException($"Unary operator on '{type.FullName}' is not supported");
@@ -542,7 +692,7 @@ internal sealed class LlvmMethodEmitter
 		var left = binary.Left;
 		var right = binary.Right;
 
-		if (type.IsFloatingPoint) throw LlvmEmitState.NotSupported("Floating point numbers are");
+		if (type.IsFloatingPoint) return FloatBinary(binary);
 
 		if (IsAddress(type))
 		{
@@ -576,6 +726,33 @@ internal sealed class LlvmMethodEmitter
 		}
 
 		throw new CompilationException($"Arithmetic on '{type.FullName}' is not supported");
+	}
+
+	private Value FloatBinary(IRBinary binary)
+	{
+		var a = As(binary.Left, binary.Type);
+		var b = As(binary.Right, binary.Type);
+		string result = NewValue();
+
+		if (binary.Op == IRBinaryOp.Remainder)
+		{
+			// the remainder of the runtime (fmod), which works on doubles: exact for floats as well
+			var wideA = CastTo(a, sourceUnsigned: false, "double");
+			var wideB = CastTo(b, sourceUnsigned: false, "double");
+			Line(result + " = call double " + state.Runtime.Function(module, "il2x_rem_f64") + "(double " + wideA.Text + ", double " + wideB.Text + ")");
+			return CastTo(new Value(result, "double"), sourceUnsigned: false, a.Type);
+		}
+
+		string instruction = binary.Op switch
+		{
+			IRBinaryOp.Add => "fadd",
+			IRBinaryOp.Subtract => "fsub",
+			IRBinaryOp.Multiply => "fmul",
+			IRBinaryOp.Divide => "fdiv",
+			_ => throw new CompilationException($"Operator '{binary.Op}' is not defined for floating point values")
+		};
+		Line(result + " = " + instruction + " " + a.Type + " " + a.Text + ", " + b.Text);
+		return new Value(result, a.Type);
 	}
 
 	private Value IntegerBinary(IRBinary binary, ResolvedType type)
@@ -679,7 +856,28 @@ internal sealed class LlvmMethodEmitter
 		var rightType = right.Type.StackType;
 		bool isEquality = compare.Op is IRCompareOp.Equal or IRCompareOp.NotEqual;
 
-		if (leftType.IsFloatingPoint || rightType.IsFloatingPoint) throw LlvmEmitState.NotSupported("Floating point numbers are");
+		if (leftType.IsFloatingPoint || rightType.IsFloatingPoint)
+		{
+			// as C compares a float with a double: both as doubles
+			var widest = leftType.Kind == ResolvedTypeKind.Single && rightType.Kind == ResolvedTypeKind.Single ? types.Single : types.Double;
+			var a = As(left, widest);
+			var b = As(right, widest);
+
+			// The unsigned comparisons of IL are the unordered ones of floating point: true as well when an
+			// operand is NaN. Equality has one form only, and 'not equal' is true for NaN.
+			string predicate = compare.Op switch
+			{
+				IRCompareOp.Equal => "oeq",
+				IRCompareOp.NotEqual => "une",
+				IRCompareOp.Less => compare.Unsigned ? "ult" : "olt",
+				IRCompareOp.LessOrEqual => compare.Unsigned ? "ule" : "ole",
+				IRCompareOp.Greater => compare.Unsigned ? "ugt" : "ogt",
+				_ => compare.Unsigned ? "uge" : "oge"
+			};
+			string result = NewValue();
+			Line(result + " = fcmp " + predicate + " " + a.Type + " " + a.Text + ", " + b.Text);
+			return result;
+		}
 
 		bool leftIsReference = IsReferenceOrAddress(leftType), rightIsReference = IsReferenceOrAddress(rightType);
 		if (leftIsReference || rightIsReference)
@@ -728,9 +926,9 @@ internal sealed class LlvmMethodEmitter
 		if (expression is IRCompare compare) return Compare(compare);
 
 		var value = Expr(expression);
-		if (value.Type is "float" or "double") throw LlvmEmitState.NotSupported("Floating point numbers are");
 		string result = NewValue();
-		Line(result + " = icmp ne " + value.Type + " " + value.Text + ", " + LlvmEmitState.Zero(value.Type));
+		// a NaN is not zero
+		Line(result + (IsFloat(value.Type) ? " = fcmp une " : " = icmp ne ") + value.Type + " " + value.Text + ", " + LlvmEmitState.Zero(value.Type));
 		return result;
 	}
 
@@ -742,7 +940,6 @@ internal sealed class LlvmMethodEmitter
 
 		// addresses convert through native int
 		var sourceType = IsReferenceOrAddress(source.Type) ? types.IntPtr : source.Type.StackType;
-		if (sourceType.IsFloatingPoint || target.IsFloatingPoint) throw LlvmEmitState.NotSupported("Floating point numbers are");
 		var value = IsReferenceOrAddress(source.Type) ? CastTo(Expr(source), sourceUnsigned: true, "i64") : Stack(source);
 
 		if (convert.Checked)
@@ -762,12 +959,23 @@ internal sealed class LlvmMethodEmitter
 				ResolvedTypeKind.UIntPtr => 9,
 				_ => throw new CompilationException($"Checked conversion to '{target.FullName}' is not supported")
 			};
+			string result = NewValue();
+			if (sourceType.IsFloatingPoint)
+			{
+				// the runtime returns the number it was given, which the target type can hold
+				var number = CastTo(value, sourceUnsigned: false, "double");
+				Line(result + " = call double " + state.Runtime.Function(module, "il2x_conv_ovf_f64") + "(double " + number.Text + ", i32 " + Number(range) + ")");
+				return CastTo(new Value(result, "double"), sourceUnsigned: false, targetType, LlvmEmitState.IsUnsigned(target));
+			}
 			var wide = CastTo(value, convert.SourceUnsigned, "i64");
 			string function = convert.SourceUnsigned ? "il2x_conv_ovf_u64" : "il2x_conv_ovf_i64";
-			string result = NewValue();
 			Line(result + " = call i64 " + state.Runtime.Function(module, function) + "(i64 " + wide.Text + ", i32 " + Number(range) + ")");
 			return CastTo(new Value(result, "i64"), sourceUnsigned: false, targetType);
 		}
+
+		// an integer becomes a floating point number as the signed or the unsigned number the instruction of IL takes it for
+		if (target.IsFloatingPoint) return CastTo(value, convert.SourceUnsigned, targetType);
+		if (sourceType.IsFloatingPoint) return CastTo(value, sourceUnsigned: false, targetType, LlvmEmitState.IsUnsigned(target));
 
 		// converting to an unsigned type zero extends: the value on the stack is taken as unsigned first
 		return CastTo(value, LlvmEmitState.IsUnsigned(target), targetType);
@@ -775,58 +983,117 @@ internal sealed class LlvmMethodEmitter
 
 	// ---- calls ----
 
+	/// <summary>The function to call for a method, as the operand of a call or as the value of a function pointer.</summary>
+	private string FunctionOf(ResolvedMethod target)
+	{
+		if (target.GetNativeExtern(NativeTarget.C) != null) return state.Bridge.Function(module, target);
+		if (target.IntrinsicName == RuntimeIntrinsics.StringAllocate) return state.Strings.AllocateFunction(module);
+		if (!LlvmEmitState.HasFunction(target))
+		{
+			throw new CompilationException($"'{target.FullName}' has no body and is not mapped to a native function with [NativeExtern]");
+		}
+		return state.Function(module, target);
+	}
+
 	private Value Call(IRCall call)
 	{
 		var target = call.Method;
 		if (call.Kind != IRCallKind.Direct) throw LlvmEmitState.NotSupported("Calls of virtual and interface methods are");
 
 		var arguments = call.Operands;
-		var builder = new StringBuilder();
+		var list = new StringBuilder();
 		int first = 0;
-
-		string function;
-		if (target.GetNativeExtern(NativeTarget.C) != null)
-		{
-			function = state.Bridge.Function(module, target);
-		}
-		else if (target.IntrinsicName == RuntimeIntrinsics.StringAllocate)
-		{
-			function = state.Strings.AllocateFunction(module);
-		}
-		else if (LlvmEmitState.HasFunction(target))
-		{
-			function = state.Function(module, target);
-		}
-		else
-		{
-			throw new CompilationException($"'{target.FullName}' has no body and is not mapped to a native function with [NativeExtern]");
-		}
+		string function = FunctionOf(target);
 
 		if (!target.IsStatic)
 		{
 			first = 1;
 			string receiver = Pointer(arguments[0]);
 			if (call.NullCheck) NullCheck(receiver);
-			builder.Append("ptr ").Append(receiver);
+			list.Append("ptr ").Append(receiver);
 		}
+		for (int i = first; i != arguments.Length; ++i) Argument(list, arguments[i], target.ParameterTypes[i - first]);
 
-		for (int i = first; i != arguments.Length; ++i)
+		return CallWith(function, list, target.ReturnType);
+	}
+
+	/// <summary>
+	/// A call through a function pointer. The signature is the one of the call site; a pointer that IL keeps
+	/// in an integer or in a data pointer (the tables of native interfaces) is called the same way. The
+	/// calling conventions of IL are one convention on the x64 platforms, the only ones so far.
+	/// </summary>
+	private Value CallIndirect(IRCallIndirect call)
+	{
+		var list = new StringBuilder();
+		for (int i = 0; i != call.ParameterTypes.Count; ++i) Argument(list, call.Operands[i], call.ParameterTypes[i]);
+		string function = Pointer(call.Function);
+
+		// The function is native code: a collection does not wait for it to return. Only a program with
+		// threads has anyone to collect meanwhile, and only then the runtime has the two functions.
+		bool transition = call.GcTransition && state.Threads && state.PortableGc;
+		if (transition) Line("call void " + state.Runtime.Function(module, "il2x_gc_native_enter") + "()");
+		var result = CallWith(function, list, call.Type);
+		if (transition) Line("call void " + state.Runtime.Function(module, "il2x_gc_native_leave") + "()");
+		return result;
+	}
+
+	/// <summary>Appends an argument to the list of a call, as the callee takes a value of the type of its parameter (see <see cref="LlvmEmitState.PassedType"/>).</summary>
+	private void Argument(StringBuilder list, IRExpression argument, ResolvedType parameterType)
+	{
+		var value = As(argument, parameterType);
+		if (parameterType.Kind == ResolvedTypeKind.Struct)
 		{
-			var argument = As(arguments[i], target.ParameterTypes[i - first]);
-			if (i != 0) builder.Append(", ");
-			builder.Append(argument.Type).Append(' ').Append(argument.Text);
+			string passedType = state.PassedType(parameterType);
+			if (passedType != "ptr")
+			{
+				value = LoadPassed(value, passedType);
+			}
+			else if (value.Fresh)
+			{
+				value = new Value(value.Text, "ptr");
+			}
+			else
+			{
+				// the parameter is a variable of the callee, which may change it: it gets a copy
+				string copy = Temporary(parameterType);
+				Copy(copy, value.Text, state.Layout.SizeOf(parameterType));
+				value = new Value(copy, "ptr");
+			}
 		}
+		if (list.Length != 0) list.Append(", ");
+		list.Append(value.Type).Append(' ').Append(value.Text);
+	}
 
-		string returnType = state.ValueType(target.ReturnType);
-		if (returnType == "void")
+	/// <summary>The call of a function with a list of arguments, and its result as a value of the managed type.</summary>
+	private Value CallWith(string function, StringBuilder arguments, ResolvedType returnType)
+	{
+		if (returnType.Kind == ResolvedTypeKind.Void)
 		{
-			Line("call void " + function + "(" + builder + ")");
+			Line("call void " + function + "(" + arguments + ")");
 			return new Value("", "void");
 		}
 
-		string result = NewValue();
-		Line(result + " = call " + returnType + " " + function + "(" + builder + ")");
-		return new Value(result, returnType);
+		string passedType = state.PassedType(returnType);
+		if (returnType.Kind != ResolvedTypeKind.Struct)
+		{
+			string value = NewValue();
+			Line(value + " = call " + passedType + " " + function + "(" + arguments + ")");
+			return new Value(value, passedType);
+		}
+
+		// a struct comes back into memory of this function: written by the callee, or as the integer its bytes are
+		string memory = Temporary(returnType);
+		if (passedType == "ptr")
+		{
+			Line("call void " + function + "(" + state.ReturnBuffer(returnType) + " " + memory + (arguments.Length != 0 ? ", " : "") + arguments + ")");
+		}
+		else
+		{
+			string bytes = NewValue();
+			Line(bytes + " = call " + passedType + " " + function + "(" + arguments + ")");
+			Line("store " + passedType + " " + bytes + ", ptr " + memory + ", align " + Number(state.Layout.AlignOf(returnType)));
+		}
+		return new Value(memory, state.ValueType(returnType), Fresh: true);
 	}
 
 	// ---- statements ----
@@ -844,8 +1111,8 @@ internal sealed class LlvmMethodEmitter
 
 			case IRStoreField store:
 			{
-				string address = FieldAddress(store.Target, store.Field, store.NullCheck);
-				Store(As(store.Value, store.Field.FieldType), address, state.Layout.AlignOf(store.Field.FieldType));
+				string address = FieldAddress(store.Target, store.Field, store.NullCheck, out int alignment);
+				Store(As(store.Value, store.Field.FieldType), address, alignment);
 				break;
 			}
 
@@ -999,6 +1266,17 @@ internal sealed class LlvmMethodEmitter
 				else
 				{
 					var value = As(result.Value, method.ReturnType);
+					if (method.ReturnType.Kind == ResolvedTypeKind.Struct)
+					{
+						string passedType = state.PassedType(method.ReturnType);
+						if (passedType == "ptr")
+						{
+							Copy("%sret", value.Text, state.Layout.SizeOf(method.ReturnType));
+							Line("ret void");
+							break;
+						}
+						value = LoadPassed(value, passedType);
+					}
 					Line("ret " + value.Type + " " + value.Text);
 				}
 				break;

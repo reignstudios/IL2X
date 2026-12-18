@@ -218,12 +218,12 @@ note: wasm has no SIMD support: ignoring --simd x86-64-v3
 
 `--target llvm` generates LLVM IR in place of C and builds it with the Clang of the LLVM toolset of Visual Studio: its optional component "C++ Clang tools for Windows" (LLVM 22 in Visual Studio 2026). The same Clang compiles the runtime, which is the C runtime of the C target. It is found through the Visual Studio installation; the target has no option that names another Clang or where one is.
 
-**The target is under construction.** It builds for Windows on x64 only, and it does not generate everything yet. A program that uses something it cannot generate is not built: publish fails, and each error names what is missing (`... not supported by the LLVM target yet`). No program is built that would behave differently from the C target's.
+**The target is under construction.** It builds for Windows on x64 only, and it does not generate everything yet. A program that uses something it cannot generate is not built: publish fails, and each error names what is missing (`... not supported by the LLVM target yet`). No program is built that would behave differently from the C target's, with the one exception [SPEC.md](SPEC.md) names: a floating point number that is converted to an integer type that cannot hold it.
 
 | | |
 |---|---|
-| Generated today | integer arithmetic (checked and unchecked), comparisons and conversions, branches, loops and `switch`, calls of static and non-virtual methods, objects and their fields, static fields and static constructors, arrays of one dimension, strings and string literals, pointers and `stackalloc`, native functions of the runtime (`[NativeExtern]`), `throw` of an exception nobody catches |
-| Not yet | floating point, struct values, virtual and interface calls, casts and type tests, boxing, delegates, `try` / `catch` / `finally`, thread static fields, reflection, multi-dimensional arrays, direct P/Invoke, SIMD |
+| Generated today | integer and floating point arithmetic (checked and unchecked), comparisons and conversions, branches, loops and `switch`, calls of static and non-virtual methods, calls through function pointers, struct values (with sequential, packed, sized and explicit layouts), objects and their fields, static fields and static constructors, arrays of one dimension, strings and string literals, pointers and `stackalloc`, native functions of the runtime (`[NativeExtern]`) that take and return no struct, `throw` of an exception nobody catches |
+| Not yet | virtual and interface calls, casts and type tests, boxing, delegates, `try` / `catch` / `finally`, thread static fields, reflection, multi-dimensional arrays, native functions with struct values, methods native code calls (`[UnmanagedCallersOnly]`), direct P/Invoke, SIMD |
 
 | Option | Values | Default | Meaning |
 |--------|--------|---------|---------|
