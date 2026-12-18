@@ -2,4 +2,13 @@
   <PropertyGroup>
     <IL2XExpectedExitCode>0</IL2XExpectedExitCode>
   </PropertyGroup>
+
+  <!--
+    The native code of the test is part of the program: the test runner builds Target.c with the compiler
+    of the run, and the linker binds the P/Invoke method to it.
+  -->
+  <ItemGroup>
+    <DirectPInvoke Include="Target" />
+    <NativeLibrary Include="Target.c" />
+  </ItemGroup>
 </Project>
