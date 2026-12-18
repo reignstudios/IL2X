@@ -22,11 +22,20 @@ internal sealed class LlvmModule
 	/// that code of both kinds can be inlined into each other once the program is linked as IR: the same CPU
 	/// and features, and tables for unwinding, which longjmp needs on Windows to leave a function.
 	/// </summary>
-	private const string FunctionAttributes =
-		"attributes #0 = { nounwind uwtable \"target-cpu\"=\"x86-64\" \"target-features\"=\"+cmov,+cx8,+fxsr,+mmx,+sse,+sse2,+x87\" \"tune-cpu\"=\"generic\" }";
+	private const string CommonAttributes =
+		"nounwind uwtable \"target-cpu\"=\"x86-64\" \"target-features\"=\"+cmov,+cx8,+fxsr,+mmx,+sse,+sse2,+x87\" \"tune-cpu\"=\"generic\"";
+
+	private const string FunctionAttributes = "attributes #0 = { " + CommonAttributes + " }";
 
 	/// <summary>The attributes of a call that does not return (the functions that throw).</summary>
 	private const string NoReturnAttributes = "attributes #1 = { noreturn }";
+
+	/// <summary>
+	/// The attributes of the function of a method that says it must not be inlined
+	/// ([MethodImpl(MethodImplOptions.NoInlining)]). A release build is optimized as one program, where
+	/// nothing else keeps a method out of its callers.
+	/// </summary>
+	private const string NoInlineAttributes = "attributes #2 = { noinline " + CommonAttributes + " }";
 
 	private readonly HashSet<string> defined = new(StringComparer.Ordinal);
 	private readonly SortedDictionary<string, string> declared = new(StringComparer.Ordinal);
@@ -75,7 +84,10 @@ internal sealed class LlvmModule
 			output.Append(declaration).Append('\n');
 		}
 
-		if (Functions.Length != 0) output.Append('\n').Append(FunctionAttributes).Append('\n').Append(NoReturnAttributes).Append('\n');
+		if (Functions.Length != 0)
+		{
+			output.Append('\n').Append(FunctionAttributes).Append('\n').Append(NoReturnAttributes).Append('\n').Append(NoInlineAttributes).Append('\n');
+		}
 		return output.ToString();
 	}
 }

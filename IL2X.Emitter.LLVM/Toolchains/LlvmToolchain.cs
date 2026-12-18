@@ -57,6 +57,12 @@ internal sealed class LlvmToolchain
 		var objects = new List<string>();
 		bool release = request.Configuration == LlvmBuildConfiguration.Release;
 
+		// A release build is optimized as one program when it is linked (ThinLTO): what Clang writes for a
+		// file is its IR, and the linker of LLVM generates the code. That is what makes a call of the bridge
+		// cost nothing: the function behind it, C that was compiled to IR as well, is inlined into its
+		// caller, and so is what the runtime keeps in its own files. A debug build stays as it is written.
+		string wholeProgram = release ? " -flto=thin" : "";
+
 		// A module and a file of the runtime can have the same name; their object files cannot
 		string moduleObjects = Path.Combine(request.ObjectDirectory, "ir");
 		string sourceObjects = Path.Combine(request.ObjectDirectory, "c");
@@ -77,6 +83,7 @@ internal sealed class LlvmToolchain
 				+ " -fno-strict-aliasing -ffp-contract=off -fno-ms-volatile");
 			options.Append(" -I\"").Append(request.SourceDirectory.TrimEnd('\\', '/').Replace('\\', '/')).Append('"');
 			foreach (string define in request.Defines) options.Append(" -D").Append(define);
+			options.Append(wholeProgram);
 
 			if (!Compile(tool, options.ToString(), request.Sources, sourceObjects, environment, output)) return new LlvmBuildResult(false, null, output.ToString());
 			objects.AddRange(request.Sources.Select(source => Path.Combine(sourceObjects, Path.GetFileNameWithoutExtension(source) + ".o")));
@@ -86,7 +93,7 @@ internal sealed class LlvmToolchain
 		{
 			// A module carries no target triple: it is compiled for the one this Clang compiles C for, which is
 			// what the runtime is compiled for. Clang says so for every file.
-			string options = "-c " + (release ? "-O2" : "-O0") + " -Wno-override-module";
+			string options = "-c " + (release ? "-O2" : "-O0") + " -Wno-override-module" + wholeProgram;
 			if (!Compile(tool, options, request.Modules, moduleObjects, environment, output)) return new LlvmBuildResult(false, null, output.ToString());
 			objects.AddRange(request.Modules.Select(module => Path.Combine(moduleObjects, Path.GetFileNameWithoutExtension(module) + ".o")));
 		}
@@ -96,6 +103,14 @@ internal sealed class LlvmToolchain
 			string executablePath = Path.Combine(request.OutputDirectory, request.Name + ".exe");
 			string responseFile = ToolRunner.WriteResponseFile(Path.Combine(request.ObjectDirectory, "objects.rsp"), objects);
 			string arguments = "@\"" + responseFile + "\" -o \"" + executablePath + "\"" + (release ? "" : " -g");
+			if (release)
+			{
+				// The linker of LLVM, which reads IR; the one of Visual Studio does not. It keeps the code it
+				// generated for a module, so that a program that is built again only pays for what changed.
+				string cache = Path.Combine(request.ObjectDirectory, "lto");
+				Directory.CreateDirectory(cache);
+				arguments += " -O2" + wholeProgram + " -fuse-ld=lld \"-Wl,/lldltocache:" + cache.Replace('\\', '/') + "\"";
+			}
 			var (exitCode, text) = ToolRunner.Run(tool, arguments, request.ObjectDirectory, environment);
 			output.Append(text);
 			return new LlvmBuildResult(exitCode == 0, exitCode == 0 ? executablePath : null, output.ToString());

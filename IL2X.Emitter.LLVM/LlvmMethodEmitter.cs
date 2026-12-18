@@ -95,7 +95,7 @@ internal sealed class LlvmMethodEmitter
 
 		var output = new StringBuilder();
 		output.Append("\n; ").Append(method.FullName.ReplaceLineEndings(" ")).Append('\n');
-		output.Append("define ").Append(signature).Append(" #0 {\n");
+		output.Append("define ").Append(signature).Append(method.Definition.NoInlining ? " #2 {\n" : " #0 {\n");
 		output.Append("entry:\n").Append(entry);
 		output.Append("  br label %").Append(BlockLabel(body.Blocks[0])).Append('\n');
 		output.Append(code);

@@ -230,7 +230,7 @@ note: wasm has no SIMD support: ignoring --simd x86-64-v3
 | `--no-build` | flag | off | Only generate the code: the IR of the program and the C files of the runtime. Clang need not be installed. |
 | `--arch` | `x64` | this machine | CPU family of the output. Only `x64`; another one is an error. |
 | `--gc` | `portable` (`portablegc`), `none` | `portable` | Garbage collector. PortableGC scans stacks conservatively, as it does for the desktop C compilers. `boehm` is an error. |
-| `--configuration` | `debug`, `release` | `release` | Build configuration: `release` is `-O2`, `debug` is `-O0 -g`. |
+| `--configuration` | `debug`, `release` | `release` | Build configuration: `release` is `-O2` with the program optimized as a whole when it is linked (ThinLTO, see below), `debug` is `-O0 -g`. |
 | `--strip-type-names` | flag | off | Leave type names out of the binary. |
 | `--define` | `NAME[=VALUE]` (repeatable) | — | C preprocessor definition for the C files of the runtime. |
 | `--no-simd` | flag | always on | Accepted. The target has no SIMD levels yet and always builds without intrinsics. |
@@ -246,8 +246,10 @@ error: --compiler cannot be used with --target llvm: the LLVM target builds with
 **What is written** to `<output>/llvm`:
 
 - `src/` — one module of IR as text (`.ll`) for each type, `il2x_main.ll` with the entry point, `il2x_strings.ll` with the string literals and `il2x_arrays.ll` with the descriptions of array types; the C files of the runtime the program uses; and two generated C files that connect the two: `il2x_bridge.c`, through which the IR calls native functions, and `il2x_layout_check.c`, which fails to compile when the runtime does not have the layout and the functions the IR relies on.
-- `obj/` — the object files.
+- `obj/` — the object files. In a release build they hold IR, and `obj/lto` is the cache of the linker: the code it generated, which it uses again for what has not changed when the program is published again.
 - `bin/<Program>.exe` — the executable.
+
+**Release builds are optimized as one program.** Clang compiles every module of IR and every C file of the runtime to IR (`-flto=thin`), and the linker of LLVM (`lld-link`, part of the same toolset) optimizes them together and generates the code. A native function the program calls through `il2x_bridge.c` then costs no call where its body is small: `Interlocked.Add` becomes one `lock xadd` in its caller, `Math.Sqrt` one `sqrtsd`. A method marked `[MethodImpl(MethodImplOptions.NoInlining)]` stays a function of its own. Debug builds are compiled file by file and linked as they are.
 
 ### Direct P/Invoke
 

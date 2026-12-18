@@ -16,8 +16,12 @@ namespace IL2X.Emitter.LLVM;
 /// bridge function, whose signature is made of the managed types and nothing else, and the bridge function is
 /// C: it includes the header and makes the call the C emitter would write in place.
 ///
-/// The cost of the extra call goes away where it matters once the program is linked as IR (the bridge is
-/// compiled to IR as well), which is a later step.
+/// The extra call costs nothing in a release build: the program is linked as IR (ThinLTO, see LlvmToolchain),
+/// the bridge is compiled to IR as well, and LLVM inlines a bridge function and what it calls of the runtime
+/// into its caller.
+///
+/// No bridge function takes or returns a struct yet. The only [NativeExtern] methods of the core library
+/// that do are the ones of the SIMD vector types, which come with the SIMD levels of the target.
 /// </summary>
 internal sealed class LlvmBridge
 {
