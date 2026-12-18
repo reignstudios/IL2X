@@ -16,7 +16,7 @@ namespace IL2X.Emitter.LLVM;
 /// the same object layout. What differs is who writes the machine code of the program: here LLVM gets it as
 /// IR, with nothing of C in between.
 /// </summary>
-public sealed class LlvmEmitter : IEmitter
+public sealed partial class LlvmEmitter : IEmitter
 {
 	private const string ArraysModuleName = "il2x_arrays";
 	private const string VoidModuleName = "il2x_void";
@@ -66,6 +66,9 @@ public sealed class LlvmEmitter : IEmitter
 			result.GeneratedFiles.Add(Path.Combine("src", file.Key));
 		}
 
+		// files the program reads at run time; a build copies them next to the executable
+		var data = WriteDataFiles(context.OutputDirectory, result);
+
 		result.Success = true;
 		if (target.GenerateOnly) return result;
 
@@ -113,6 +116,7 @@ public sealed class LlvmEmitter : IEmitter
 		var build = toolchain.Build(request);
 		if (build.Success)
 		{
+			CopyDataFiles(data, Path.GetDirectoryName(build.ExecutablePath!)!);
 			result.Executable = new BuiltExecutable(toolchain.Name, build.ExecutablePath!);
 			string warnings = build.Output.Trim();
 			if (warnings.Length != 0) context.Diagnostics.Warning($"{toolchain.Name} reported:\n{warnings}");
@@ -131,13 +135,6 @@ public sealed class LlvmEmitter : IEmitter
 	{
 		var program = state.Program;
 		var diagnostics = state.Diagnostics;
-
-		// What the emitter cannot generate yet and no method of the program would show: said once, for the program
-		if (program.DynamicCastStarter != null) diagnostics.Error(LlvmEmitState.NotSupported("Objects that say which interfaces they implement when they are asked (IDynamicInterfaceCastable) are").Message);
-		if (program.Methods.FirstOrDefault(method => method.GetNativeExtern(NativeTarget.C) is { Header: { } header } && LlvmBridge.IsTableHeader(header)) is { } reflecting)
-		{
-			diagnostics.Error(LlvmEmitState.NotSupported("Reflection beyond System.Type itself (the tables of types, members, methods and assemblies) is").Message, reflecting.FullName);
-		}
 
 		var typeEmitter = new LlvmTypeEmitter(state);
 		foreach (var type in program.UsedTypes)
@@ -167,13 +164,15 @@ public sealed class LlvmEmitter : IEmitter
 
 		// ---- the generic types without type arguments the program names (typeof(List<>)) ----
 		var definitions = program.UsedTypes.Where(type => type.IsGenericDefinition && type.RequiresRuntimeType).ToList();
-		if (definitions.Count != 0)
+		if (definitions.Count != 0 || state.DescribesGenerics)
 		{
 			var generics = new LlvmModule(GenericsModuleName);
 			foreach (var definition in definitions) EmitRuntimeType(typeEmitter, generics, definition);
+			if (state.DescribesGenerics) GenerateGenericTable(generics);
 			modules.Add(generics);
 		}
 
+		GenerateTables();
 		modules.Add(GenerateMain());
 
 		// ---- string table: last, when every literal is known ----
@@ -483,6 +482,7 @@ public sealed class LlvmEmitter : IEmitter
 			Add(LlvmRuntimeFiles.FinalizersDefine);
 		}
 
+		if (program.DynamicCastStarter != null) Add(LlvmRuntimeFiles.DynamicCastsDefine);
 		if (ThreadStaticFields().Any()) Add(LlvmRuntimeFiles.ThreadStaticsDefine);
 
 		if (state.PortableGc)

@@ -19,6 +19,19 @@ internal static class LlvmRuntimeFiles
 	/// <summary>Header of what System.Type and System.Enum ask the runtime about a type. A program that names it carries the details in its type descriptions.</summary>
 	public const string ReflectionHeader = "il2x_reflection.h";
 
+	/// <summary>Header of the assembly tables (System.Reflection.Assembly). A program that uses it gets the tables.</summary>
+	public const string AssemblyHeader = "il2x_assembly.h";
+
+	/// <summary>The functions of <see cref="AssemblyHeader"/> that read manifest resources start with this; a program that calls one gets the resources.</summary>
+	public const string ResourceFunctionPrefix = "il2x_assembly_resource_";
+
+	/// <summary>
+	/// Defined for a program that creates objects of a class that implements IDynamicInterfaceCastable: a cast
+	/// to an interface and a call through one then ask the object when its class does not implement the
+	/// interface (il2x_dynamic_cast.h). Every other program is built without that.
+	/// </summary>
+	public const string DynamicCastsDefine = "IL2X_DYNAMIC_CASTS";
+
 	/// <summary>Header of the PortableGC; il2x_runtime.h includes it when that collector is selected.</summary>
 	public const string PortableGCHeader = "il2x_gc_portable.h";
 

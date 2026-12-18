@@ -27,17 +27,6 @@ internal sealed class LlvmBridge
 {
 	public const string FileName = "il2x_bridge.c";
 
-	/// <summary>
-	/// Headers of tables the compiler generates for programs that use reflection. The tables are not
-	/// generated yet, so a program with a function of one of them is an error (see LlvmEmitter) and not a
-	/// program that gives wrong answers. What System.Type asks about one type (il2x_reflection.h) is not
-	/// among them: that is part of the description of the type.
-	/// </summary>
-	private static readonly HashSet<string> tableHeaders = new(StringComparer.Ordinal)
-	{
-		"il2x_method.h", "il2x_member.h", "il2x_memberevent.h", "il2x_generic.h", "il2x_genericmethod.h",
-		"il2x_arraytype.h", "il2x_delegate.h", "il2x_typename.h", "il2x_assembly.h", "il2x_com_details.h"
-	};
 
 	private readonly LlvmEmitState state;
 	private readonly Dictionary<ResolvedMethod, string> functions = [];
@@ -50,8 +39,6 @@ internal sealed class LlvmBridge
 
 	public bool IsUsed => methods.Count != 0;
 
-	/// <summary>Whether a header declares functions that read tables the compiler generates for the program.</summary>
-	public static bool IsTableHeader(string header) => tableHeaders.Contains(header);
 
 	/// <summary>The headers the [NativeExtern] methods the program calls name, in the order of their first use.</summary>
 	public IEnumerable<string> Headers => methods.Select(method => method.GetNativeExtern(NativeTarget.C)!.Header).Where(header => header != null).Select(header => header!).Distinct();

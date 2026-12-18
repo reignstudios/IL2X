@@ -15,6 +15,9 @@ namespace IL2X.Emitter.LLVM;
 /// </summary>
 internal sealed partial class LlvmTypeEmitter
 {
+	/// <summary>The longest name a module gets from its type. A longer one is cut and ends in the number of the type, as the files of the C target do.</summary>
+	private const int MaxModuleNameLength = 80;
+
 	private readonly LlvmEmitState state;
 	private readonly LlvmNames names;
 	private Dictionary<Mono.Cecil.TypeDefinition, List<ResolvedType>>? variantInterfaces;
@@ -28,7 +31,9 @@ internal sealed partial class LlvmTypeEmitter
 	public LlvmModule Emit(ResolvedType type)
 	{
 		string name = names.Type(type);
-		var module = new LlvmModule(name);
+
+		// the name of a generic instantiation can be longer than the name of a file may be
+		var module = new LlvmModule(name.Length <= MaxModuleNameLength ? name : name[..(MaxModuleNameLength - 10)].TrimEnd('_') + "_" + type.Id.ToString(CultureInfo.InvariantCulture));
 		var methods = state.Program.MethodsOf(type);
 		var staticConstructor = type.StaticConstructor is { IsReachable: true } constructor ? constructor : null;
 
@@ -237,7 +242,29 @@ internal sealed partial class LlvmTypeEmitter
 		}
 		else if (state.Program.DynamicCastStarter != null && type.IsDynamicImplementation)
 		{
-			throw LlvmEmitState.NotSupported("Objects that say which interfaces they implement when they are asked (IDynamicInterfaceCastable) are");
+			// An interface an object can name as its implementation of the interfaces it extends
+			// (IDynamicInterfaceCastable): the methods it has for each of those, and in the place of the
+			// virtual table of a class the ones for itself.
+			if (type.InterfaceMethods.Count != 0)
+			{
+				vtable = "@" + name + "__vtable";
+				EmitTable(module, vtable, null, thunks, type.InterfaceMethods.Select(method => (type.FindInterfaceImplementation(method), method.Name)));
+			}
+
+			var maps = new List<string>();
+			foreach (var implemented in type.Interfaces)
+			{
+				if (!implemented.RequiresRuntimeType) continue;
+
+				string methods = "null";
+				if (implemented.InterfaceMethods.Count != 0)
+				{
+					methods = "@" + name + "__imap_" + maps.Count.ToString(CultureInfo.InvariantCulture);
+					EmitTable(module, methods, implemented.FullName, thunks, implemented.InterfaceMethods.Select(method => (type.FindInterfaceImplementation(method), method.Name)));
+				}
+				maps.Add("{ ptr, ptr } { ptr " + state.TypeInfo(module, implemented) + ", ptr " + methods + " }");
+			}
+			EmitInterfaceMaps(maps);
 		}
 		else if ((state.ListsInterfaces || state.ComparesTypes) && type.Kind != ResolvedTypeKind.Void)
 		{
@@ -303,6 +330,19 @@ internal sealed partial class LlvmTypeEmitter
 		if (state.TellsSealed && (type.GenericDefinition is { } sealable ? sealable.IsSealed : type.IsSealed)) flags |= 0x400; // IL2X_TYPE_SEALED
 		if (state.CreatesUninitialized && type.IsConstructed && !type.IsArray && type != state.Types.String) flags |= 0x1000; // IL2X_TYPE_CREATED
 		if (state.Program.FinalizerStarter != null && type.IsConstructed && type.HasFinalizer) flags |= 0x2000; // IL2X_TYPE_FINALIZABLE
+		if (state.Program.DynamicCastStarter != null)
+		{
+			// a class whose objects are asked, and the interfaces such an object can be used through
+			if (type.IsInterface ? state.Program.DynamicInterfaces.Contains(type)
+				: type.IsConstructed && type.Kind == ResolvedTypeKind.Class && type.Interfaces.Contains(state.Types.DynamicCastable))
+			{
+				flags |= 0x4000; // IL2X_TYPE_DYNAMIC
+			}
+			if (type.IsDynamicImplementation) flags |= 0x8000; // IL2X_TYPE_DYNAMIC_IMPLEMENTATION
+		}
+
+		// which assembly defined the type, for programs that ask (System.Type.Assembly)
+		flags |= (uint)state.AssemblyIndex(type) << 16; // IL2X_TYPE_ASSEMBLY_SHIFT
 
 		string typeName = "null";
 		if (!state.Target.StripTypeNames)

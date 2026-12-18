@@ -47,6 +47,16 @@ public sealed class LlvmTargetDescription : TargetDescription
 	/// <summary>Leave type names out of the binary.</summary>
 	public bool StripTypeNames { get; set; }
 
+	/// <summary>
+	/// The largest manifest resource, in bytes, that becomes part of the executable (as a constant of the IR).
+	/// Larger resources are written as files into the directory "NAME.resources" next to the executable,
+	/// where the program opens them when the resource is read; that directory has to be shipped with the
+	/// executable. The default is 1 MiB, as on the C target, so that a program has the same files whichever
+	/// target built it. -1 makes every resource part of the executable, 0 none.
+	/// Resources are only kept at all in programs that read manifest resources.
+	/// </summary>
+	public long MaxEmbeddedResourceSize { get; set; } = 1024 * 1024;
+
 	/// <summary>Preprocessor definitions for the C files of the program: the runtime and the bridge to it.</summary>
 	public List<string> Defines { get; } = [];
 

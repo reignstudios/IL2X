@@ -504,9 +504,7 @@ internal static class TestCommand
 						if (built.Success) llvmTarget.NativeLibraries.Add(built.LibraryPath!);
 						else problem ??= $"The native library of {Path.GetFileName(library)} was not built:\n{built.Output.Trim()}";
 					}
-
-					// what a test asks of its target and this one does not have yet: the test fails, as it does for code that is not supported yet
-					if (test.MaxEmbeddedResourceSize != null) problem ??= LlvmNotYet("A size limit for embedded resources (IL2XEmbedResources) is");
+					if (test.MaxEmbeddedResourceSize is long resourceLimit) llvmTarget.MaxEmbeddedResourceSize = resourceLimit;
 				}
 
 				CompilationResult result;
@@ -630,8 +628,6 @@ internal static class TestCommand
 		return null;
 	}
 
-	/// <summary>What a test asks for and the LLVM target does not have yet, in the words of the errors of its emitter.</summary>
-	private static string LlvmNotYet(string what) => what + " not supported by the LLVM target yet";
 
 	/// <summary>
 	/// Whether a test can pass on the LLVM target at all. LiveSlots checks that a local that is no longer used

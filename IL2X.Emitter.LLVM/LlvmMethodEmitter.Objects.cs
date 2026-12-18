@@ -30,9 +30,14 @@ internal sealed partial class LlvmMethodEmitter
 	/// </summary>
 	private string InterfaceFunction(string receiver, ResolvedMethod target)
 	{
+		// an object that names what implements the interface for it when the call runs (IDynamicInterfaceCastable)
+		// may name something without a body for the method
 		if (state.Program.DynamicInterfaces.Contains(target.DeclaringType))
 		{
-			throw LlvmEmitState.NotSupported("Objects that say which interfaces they implement when they are asked (IDynamicInterfaceCastable) are");
+			string found = NewValue();
+			Line(found + " = call ptr " + state.Runtime.Function(module, "il2x_dynamic_cast_method") + "(ptr " + receiver + ", ptr " + state.TypeInfo(module, target.DeclaringType)
+				+ ", i32 " + target.VTableSlot.ToString(System.Globalization.CultureInfo.InvariantCulture) + ")");
+			return found;
 		}
 
 		string methods = NewValue(), function = NewValue();

@@ -32,6 +32,8 @@ internal sealed class LlvmRuntime
 
 	private readonly SortedSet<string> used = new(StringComparer.Ordinal);
 	private readonly SortedSet<int> multiDimRanks = [];
+	private readonly List<string> tableHeaders = [];
+	private readonly List<(string Name, string Condition)> tableChecks = [];
 	private readonly bool threads;
 	private bool exceptionFrames;
 
@@ -45,10 +47,40 @@ internal sealed class LlvmRuntime
 	/// The headers of the parts of the runtime the IR uses directly, beyond its core. The files of those parts
 	/// belong to the program like the ones the bridge names.
 	/// </summary>
-	public IEnumerable<string> Headers => used.Select(name => symbols[name].Header).Where(header => header != null).Select(header => header!).Distinct();
+	public IEnumerable<string> Headers => used.Select(name => symbols[name].Header).Where(header => header != null).Select(header => header!).Concat(tableHeaders).Distinct();
+
+	/// <summary>The program has a table that a part of the runtime reads: the files of that part belong to the program.</summary>
+	public void UseHeader(string header)
+	{
+		if (!tableHeaders.Contains(header)) tableHeaders.Add(header);
+	}
+
+	/// <summary>Something the IR of the program assumes about what a header of the runtime declares, as a condition in C the layout check holds the runtime to.</summary>
+	public void Check(string header, string name, string condition)
+	{
+		UseHeader(header);
+		tableChecks.Add((name, condition));
+	}
+
+	/// <summary>
+	/// The program has rows of a struct of the runtime, which the IR writes member by member as LLVM lays a
+	/// struct of those members out: the layout check holds the runtime to the size and to where each member lies.
+	/// </summary>
+	public void CheckStruct(string header, string type, int size, params (string Member, int Offset)[] members)
+	{
+		string name = type.StartsWith("il2x_", StringComparison.Ordinal) ? type[5..] : type;
+		Check(header, name, "sizeof(" + type + ") == " + Number(size));
+		foreach (var (member, offset) in members) Check(header, name + "_" + member, "offsetof(" + type + ", " + member + ") == " + Number(offset));
+	}
 
 	/// <summary>The program has code for arrays of this many dimensions, which reaches the elements at an offset the layout check holds the runtime to.</summary>
-	public void UseMultiDimRank(int rank) => multiDimRanks.Add(rank);
+	public void UseMultiDimRank(int rank)
+	{
+		multiDimRanks.Add(rank);
+
+		// a program can have such an array without creating one itself, when only the runtime creates them (Array.CreateInstance)
+		UseHeader(MultiDimArrayHeader);
+	}
 
 	/// <summary>The program has frames of protected regions (il2x_exception_frame) on the stacks of its functions, laid out as the layout check holds the runtime to.</summary>
 	public void UseExceptionFrames() => exceptionFrames = true;
@@ -136,6 +168,12 @@ internal sealed class LlvmRuntime
 		Check("type", "sizeof(il2x_type) == 88");
 		if (LlvmLayout.TypeSizeOffset != 24 || LlvmLayout.TypeVTableOffset != 48) throw new CompilationException("Internal error: the offsets of the members of il2x_type do not fit its layout");
 
+		// the flags of a type, which the emitter writes as numbers (LlvmTypeEmitter.EmitRuntimeType)
+		Check("type_flags", "IL2X_TYPE_NO_REFERENCES == 0x1 && IL2X_TYPE_VALUE_TYPE == 0x2 && IL2X_TYPE_INTERFACE == 0x4 && IL2X_TYPE_ARRAY == 0x8 && IL2X_TYPE_ENUM == 0x10"
+			+ " && IL2X_TYPE_ABSTRACT == 0x20 && IL2X_TYPE_GENERIC == 0x40 && IL2X_TYPE_PRIMITIVE == 0x80 && IL2X_TYPE_NULLABLE == 0x100 && IL2X_TYPE_REFLECTABLE == 0x200"
+			+ " && IL2X_TYPE_SEALED == 0x400 && IL2X_TYPE_GENERIC_DEFINITION == 0x800 && IL2X_TYPE_CREATED == 0x1000 && IL2X_TYPE_FINALIZABLE == 0x2000"
+			+ " && IL2X_TYPE_DYNAMIC == 0x4000 && IL2X_TYPE_DYNAMIC_IMPLEMENTATION == 0x8000 && IL2X_TYPE_ASSEMBLY_SHIFT == 16 && IL2X_TYPE_RANK_SHIFT == 24");
+
 		// what System.Type reads of a type (LlvmTypeEmitter.EmitTypeInfo), as the structs of LLVM lay their members out
 		string[] infoMembers = ["valueSize", "valueOffset", "enumCount", "enumNames", "enumValues", "enumFlags", "guid", "delegateFactory", "fieldCount", "fields", "initializer"];
 		int[] infoOffsets = [0, 4, 8, 16, 24, 32, 40, 48, 56, 64, 72];
@@ -154,6 +192,9 @@ internal sealed class LlvmRuntime
 			Check("mdarray_" + Number(rank), "IL2X_MDARRAY_DATA_OFFSET(" + Number(rank) + ") == " + Number(LlvmLayout.MultiDimDataOffset(rank)));
 		}
 		if (multiDimRanks.Count != 0) Check("mdarray_lengths", "sizeof(il2x_array_header) == " + Number(LlvmLayout.ArrayHeaderSize) + " && sizeof(il2x_i32) == 4");
+
+		// the rows of the tables the program has for the runtime (LlvmEmitter.GenerateTables)
+		foreach (var (name, condition) in tableChecks) Check(name, condition);
 
 		if (exceptionFrames)
 		{
@@ -253,6 +294,8 @@ internal sealed class LlvmRuntime
 		}
 		Function("il2x_unbox", "ptr", "ptr, ptr", "il2x_object* (*{0})(il2x_object*, const il2x_type*)");
 		Function("il2x_interface_methods", "ptr", "ptr, ptr", "const il2x_fnptr* (*{0})(il2x_object*, const il2x_type*)");
+		// only in a runtime for a program with objects that say which interfaces they implement (IL2X_DYNAMIC_CASTS)
+		Function("il2x_dynamic_cast_method", "ptr", "ptr, ptr, i32", "il2x_fnptr (*{0})(il2x_object*, const il2x_type*, il2x_u32)");
 		Function("il2x_new_mdarray", "ptr", "ptr, ptr", "il2x_array* (*{0})(const il2x_type*, const il2x_i32*)", header: MultiDimArrayHeader);
 
 		// ---- arithmetic with managed semantics ----

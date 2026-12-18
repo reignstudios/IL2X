@@ -67,6 +67,131 @@ internal sealed class LlvmEmitState
 	/// </summary>
 	public bool ComparesTypes => comparesTypes ??= Types.TypeAssignableLookup is { } lookup && Program.Methods.Contains(lookup);
 
+	// ---- what the program asks at run time about methods, members and assemblies, and so which tables it has ----
+	//
+	// A table is part of a program whose code can reach the method of the core library that reads it
+	// (TypeSystemContext names those). The questions are the ones the C emitter asks (CEmitState).
+
+	private bool? describesMethods, readsMethodTable, readsMemberTable, reflectsMembers, reflectsMethods, reflectsProperties, reflectsEvents,
+		describesGenerics, findsArrayTypes, bindsDelegates, readsDelegateTable, findsTypesByName, makesGenericMethods, readsGenericMethodTable,
+		reflectsAttributes, findsComDetails, usesAssemblies, usesResources;
+
+	private List<Mono.Cecil.AssemblyDefinition>? assemblies;
+
+	/// <summary>The program asks delegates for their methods (System.Delegate.Method), so it carries the table of the methods delegates are made of.</summary>
+	public bool DescribesMethods => describesMethods ??= Types.MethodTableLookup is { } lookup && Program.Methods.Contains(lookup);
+
+	/// <summary>
+	/// Code of the program reads the table of described methods (il2x_method.h) although nothing is in it: a
+	/// question about a method that cannot be answered before the program runs. The table has to be there.
+	/// </summary>
+	public bool ReadsMethodTable => readsMethodTable ??= CallsNativeOf(Types.MethodTableLookup);
+
+	/// <summary>Like <see cref="ReadsMethodTable"/>, for the table of the members of the reflectable types (il2x_member.h).</summary>
+	public bool ReadsMemberTable => readsMemberTable ??= CallsNativeOf(Types.MemberTableLookup);
+
+	/// <summary>The program asks types it only knows at run time for their members, so it carries the table of the members of its reflectable types.</summary>
+	public bool ReflectsMembers => reflectsMembers ??= Types.MemberTableLookup is { } lookup && Program.Methods.Contains(lookup);
+
+	/// <summary>The program asks types it only knows at run time for their methods and constructors, so its reflectable types keep theirs.</summary>
+	public bool ReflectsMethods => reflectsMethods ??= (Types.MemberMethodsLookup is { } lookup && Program.Methods.Contains(lookup)) || ReflectsProperties || ReflectsEvents;
+
+	/// <summary>The program asks types it only knows at run time for their properties, so its reflectable types keep theirs, and their methods for the accessors.</summary>
+	public bool ReflectsProperties => reflectsProperties ??= Types.MemberPropertiesLookup is { } lookup && Program.Methods.Contains(lookup);
+
+	/// <summary>The program asks types it only knows at run time for their events, so its reflectable types keep theirs, and their methods for the ones that add and remove handlers.</summary>
+	public bool ReflectsEvents => reflectsEvents ??= Types.MemberEventsLookup is { } lookup && Program.Methods.Contains(lookup);
+
+	/// <summary>The program asks types what generic type they were made of or makes instantiations of generic types, so it has the table of the instantiations of generic types.</summary>
+	public bool DescribesGenerics => describesGenerics ??= (Types.GenericTableLookup is { } lookup && Program.Methods.Contains(lookup))
+		|| (Types.GenericTableMaker is { } maker && Program.Methods.Contains(maker));
+
+	/// <summary>The program finds array types by their element type at run time, so it has the table of its array types.</summary>
+	public bool FindsArrayTypes => findsArrayTypes ??= Types.ArrayTypeTableLookup is { } lookup && Program.Methods.Contains(lookup);
+
+	/// <summary>
+	/// The program makes delegates of methods and of delegate types it only knows at run time
+	/// (MethodInfo.CreateDelegate), so it has the table of its delegate types.
+	/// </summary>
+	public bool BindsDelegates => bindsDelegates ??= Types.DelegateTypeLookup is { } lookup && Program.Methods.Contains(lookup);
+
+	/// <summary>Like <see cref="ReadsMethodTable"/>, for the table of the delegate types (il2x_delegate.h).</summary>
+	public bool ReadsDelegateTable => readsDelegateTable ??= CallsNativeOf(Types.DelegateTypeLookup);
+
+	/// <summary>Whether the program finds types by a name of the running program (Type.GetType, Assembly.GetType) and needs the table of its types for it.</summary>
+	public bool FindsTypesByName => findsTypesByName ??= Types.TypeNameTableLookup is { } lookup && Program.Methods.Contains(lookup);
+
+	/// <summary>
+	/// The program makes instantiations of generic methods at run time (MethodInfo.MakeGenericMethod), so its
+	/// reflectable types list their generic methods and it has the table of the instantiations of those.
+	/// </summary>
+	public bool MakesGenericMethods => makesGenericMethods ??= Types.GenericMethodLookup is { } lookup && Program.Methods.Contains(lookup);
+
+	/// <summary>Like <see cref="ReadsMethodTable"/>, for the table of the instantiations of generic methods (il2x_genericmethod.h).</summary>
+	public bool ReadsGenericMethodTable => readsGenericMethodTable ??= CallsNativeOf(Types.GenericMethodLookup);
+
+	/// <summary>The program asks types it only knows at run time for their attributes, so its reflectable types keep theirs.</summary>
+	public bool ReflectsAttributes => reflectsAttributes ??= Types.MemberAttributesLookup is { } lookup && Program.Methods.Contains(lookup);
+
+	/// <summary>The program asks for what the .NET SDK wrote for COM interfaces and classes, so it has the table of il2x_com_details.h.</summary>
+	public bool FindsComDetails => findsComDetails ??= Types.ComDetailsLookup is { } lookup && Program.Methods.Contains(lookup);
+
+	/// <summary>The program uses System.Reflection.Assembly, so it carries the table of its assemblies and types say which one defined them.</summary>
+	public bool UsesAssemblies => usesAssemblies ??= Program.Methods.Any(method => method.GetNativeExtern(NativeTarget.C)?.Header == LlvmRuntimeFiles.AssemblyHeader);
+
+	/// <summary>The program reads manifest resources, so it carries them.</summary>
+	public bool UsesResources => usesResources ??= Program.Methods.Any(method =>
+		method.GetNativeExtern(NativeTarget.C) is { Header: LlvmRuntimeFiles.AssemblyHeader } native && native.Name.StartsWith(LlvmRuntimeFiles.ResourceFunctionPrefix, StringComparison.Ordinal));
+
+	/// <summary>The assemblies of the program in the order of the assembly table: the core library first, the others by name.</summary>
+	public IReadOnlyList<Mono.Cecil.AssemblyDefinition> Assemblies
+	{
+		get
+		{
+			if (assemblies == null)
+			{
+				var loader = Types.Loader;
+				assemblies = [loader.CoreLib];
+				assemblies.AddRange(loader.Assemblies.Where(assembly => assembly != loader.CoreLib).OrderBy(assembly => assembly.Name.Name, StringComparer.Ordinal));
+			}
+			return assemblies;
+		}
+	}
+
+	/// <summary>
+	/// The index of the assembly that defined a type in the assembly table; 0 (the core library) in programs
+	/// without the table and for types the compiler made up. Arrays belong to the assembly of their elements.
+	/// </summary>
+	public int AssemblyIndex(ResolvedType type)
+	{
+		if (!UsesAssemblies) return 0;
+		while (type.Definition == null && type.ElementType != null) type = type.ElementType;
+
+		var assembly = (type.Definition ?? type.GenericDefinition)?.Module?.Assembly;
+		for (int i = 0; assembly != null && i != Assemblies.Count; ++i)
+		{
+			if (Assemblies[i] == assembly) return i;
+		}
+		return 0;
+	}
+
+	/// <summary>Whether the program calls a native function of the class a table lookup is declared in.</summary>
+	private bool CallsNativeOf(ResolvedMethod? lookup)
+	{
+		if (lookup == null) return false;
+		var native = lookup.DeclaringType;
+		return Program.Methods.Any(method => method.DeclaringType == native && !method.HasILBody);
+	}
+
+	/// <summary>
+	/// A generated method as an entry of a table of the runtime: the function native code calls, or null when
+	/// the program does not contain it.
+	/// </summary>
+	public string GeneratedFunction(LlvmModule module, ResolvedMethod? method)
+	{
+		return method is { IsReachable: true } && HasFunction(method) ? Function(module, method) : "null";
+	}
+
 	/// <summary>What the emitter cannot generate yet: an error that names the feature, so that no program is built without it.</summary>
 	public static CompilationException NotSupported(string what) => new(what + " not supported by the LLVM target yet");
 

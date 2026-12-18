@@ -142,7 +142,7 @@ internal sealed partial class LlvmTypeEmitter
 	}
 
 	/// <summary>A text as a constant of the module that ends with a zero, in UTF-8: what the runtime reads names as.</summary>
-	private static string Text(LlvmModule module, string text)
+	internal static string Text(LlvmModule module, string text)
 	{
 		string name = module.NewPrivateName("text");
 		module.Globals.Append(name).Append(" = private unnamed_addr constant ").Append(LlvmMethodEmitter.ByteArray(Encoding.UTF8.GetBytes(text + "\0"))).Append(", align 1\n");

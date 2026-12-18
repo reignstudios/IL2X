@@ -145,6 +145,8 @@ internal static class PublishCommand
 		  --gc-stress                  PortableGC: collect on every managed allocation (compile-time).
 		  --configuration <cfg>        debug or release (default: release).
 		  --strip-type-names           Leave type names out of the binary.
+		  --embed-resources <limit>    Manifest resources up to this many bytes become part of the executable; larger
+		                               ones are files next to it, as on the C target. 'all', 'none' (default: 1048576).
 		  --define <NAME[=VALUE]>      Preprocessor definition for the C files of the runtime. Repeatable.
 		  --include-dir <dir>          Additional include directory for those files. Repeatable.
 		  --source <file.c>            Additional C source to compile and link. Repeatable.
@@ -166,7 +168,7 @@ internal static class PublishCommand
 		"-o", "--output", "--corelib", "--reference-path", "--3rdparty", "--reflect", "--direct-pinvoke", "--direct-pinvoke-list",
 		"--remove-bounds-checks", "--remove-null-checks", "--no-stack-nulling", "--no-inline", "--no-optimize", "--strict", "-v", "--verbose",
 		"--target", "--target-output", "--platform",
-		"--no-build", "--arch", "--gc", "--gc-stress", "--configuration", "--strip-type-names", "--define", "--include-dir", "--source", "--lib",
+		"--no-build", "--arch", "--gc", "--gc-stress", "--configuration", "--strip-type-names", "--embed-resources", "--define", "--include-dir", "--source", "--lib",
 		"--native-library", "--no-simd"
 	];
 
@@ -187,6 +189,7 @@ internal static class PublishCommand
 			Configuration = parsed.Configuration == CBuildConfiguration.Debug ? LlvmBuildConfiguration.Debug : LlvmBuildConfiguration.Release,
 			GenerateOnly = noBuild,
 			StripTypeNames = parsed.StripTypeNames,
+			MaxEmbeddedResourceSize = parsed.MaxEmbeddedResourceSize,
 			OutputDirectory = parsed.OutputDirectory,
 			Platform = parsed.Platform,
 			Simd = CommandLine.ParseSimd([], [], parsed.Architecture)
