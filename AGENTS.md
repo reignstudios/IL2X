@@ -82,6 +82,7 @@ You are working on **IL2X**, an ahead-of-time compiler that takes .NET IL and em
      * `il2x_bridge.c`: one C function for each `[NativeExtern]` method the program calls, with a signature of managed types only. IR never calls the native name: it can be a macro, and its declared types are those of a header.
      * `il2x_layout_check.c`: the sizes and offsets of the structs of the runtime the IR relies on (`LlvmLayout`), and the C type of every function and variable of the runtime the IR declares itself (`LlvmRuntime`). A runtime that no longer fits the IR does not compile. A symbol of the runtime that IR uses directly is added to `LlvmRuntime` with its C type, never declared where it is used.
    - What the emitter cannot generate yet is an error that names it ("... not supported by the LLVM target yet"), never output that behaves differently. A guard goes away in the commit that adds the feature.
+   - `IL2X.CLI test --target llvm` runs the tests on this target: one configuration for each collector (`portable`, `none`), the same expected output as the C target, no `--compiler`. Its runs share `Tests/out` with the runs of the C target, so it is never run at the same time as one of them.
    - Collectors: PortableGC with the conservative scan, and none. No Boehm.
 
 6. **Runtime & GC**

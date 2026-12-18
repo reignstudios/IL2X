@@ -169,27 +169,12 @@ internal static class PublishCommand
 	/// </summary>
 	private static LlvmTargetDescription CreateLlvmTarget(CTargetDescription parsed, IReadOnlyList<string> given, bool noBuild)
 	{
-		const string ownClang = "the LLVM target builds with the Clang of the Visual Studio LLVM toolset, which it finds on its own";
-		foreach (string option in given)
-		{
-			if (llvmOptions.Contains(option)) continue;
-			throw new UsageException(option switch
-			{
-				"--compiler" => $"--compiler cannot be used with --target llvm: {ownClang}",
-				"--clang" => $"--clang cannot be used with --target llvm: {ownClang}; it has no option for another one",
-				_ => $"{option} is an option of the C target and cannot be used with --target llvm"
-			});
-		}
+		CommandLine.RequireLlvmOptions(given, llvmOptions);
 
 		var target = new LlvmTargetDescription
 		{
 			Architecture = parsed.Architecture,
-			GarbageCollector = parsed.GarbageCollector switch
-			{
-				CGarbageCollector.Portable => LlvmGarbageCollector.Portable,
-				CGarbageCollector.None => LlvmGarbageCollector.None,
-				_ => throw new UsageException("--gc boehm cannot be used with --target llvm: the collectors of the LLVM target are portable and none")
-			},
+			GarbageCollector = CommandLine.ToLlvmGarbageCollector(parsed.GarbageCollector),
 			Configuration = parsed.Configuration == CBuildConfiguration.Debug ? LlvmBuildConfiguration.Debug : LlvmBuildConfiguration.Release,
 			GenerateOnly = noBuild,
 			StripTypeNames = parsed.StripTypeNames,
@@ -244,18 +229,9 @@ internal static class PublishCommand
 				case "--strict": strict = true; break;
 
 				case "--target":
-				{
-					string name = reader.Value(option);
-					if (targetNamed) throw new UsageException("--target was given more than once. A run compiles for one target; run once for each target.");
+					llvm = CommandLine.ParseLlvmTarget(reader.Value(option), targetNamed);
 					targetNamed = true;
-					llvm = name.ToLowerInvariant() switch
-					{
-						"c" => false,
-						"llvm" => true,
-						_ => throw new UsageException($"Unknown target '{name}' (expected c or llvm)")
-					};
 					break;
-				}
 				case "--target-output": target.OutputDirectory = reader.Value(option); break;
 				case "--platform": target.Platform = CommandLine.ParsePlatform(reader.Value(option)); break;
 

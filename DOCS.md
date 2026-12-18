@@ -553,6 +553,7 @@ Each test is a console project under the tests directory. Project metadata can s
 |--------|--------|---------|---------|
 | `--tests` | directory | `Tests` (found automatically) | Directory of test projects. |
 | `--filter` | text (repeatable) | all tests | Only tests whose name contains the text. |
+| `--target` | `c`, `llvm` | `c` | The target to test. One per run: the option given twice is an error; testing another target is another run. See [Testing the LLVM target](#testing-the-llvm-target). |
 | `--compiler` | same names as publish | first installed **desktop** compiler, as publish | The compiler to test. One per run: a list, or the option given twice, is an error; testing another compiler is another run. Hosted ones only when named. |
 | `--gc` | `portable`, `boehm`, `none` (list) | `portable` | GCs to test. Boehm only on Windows, macOS, and Linux (same allow-list as publish). |
 | `--gc-stress` | flag | off | PortableGC stress collects (compile-time). |
@@ -573,9 +574,17 @@ Each test is a console project under the tests directory. Project metadata can s
 
 Root mode follows the same internal platform table as publish (no user rooting flags). Until that table fully owns selection, the test harness may keep an **undocumented internal** override for suite cells only; it is not part of the product CLI.
 
-A run tests one compiler, and only **one run at a time**: runs share `Tests/out/<Test>/<gc>-<layout>`, so two of them at once race.
+A run tests one target and one compiler, and only **one run at a time**: runs share `Tests/out/<Test>/<gc>-<layout>`, so two of them at once race.
 
-`gcc` is not part of the tests on Windows, where it is [not supported](#c-target-options): it is never the default compiler, and `--compiler gcc` ends the run with the same error as publish before any test is built. Every run on Windows also checks that the compiler gives that error.
+`gcc` is not part of the tests on Windows, where it is [not supported](#c-target-options): it is never the default compiler, and `--compiler gcc` ends the run with the same error as publish before any test is built. Every run of the C target on Windows also checks that the compiler gives that error.
+
+### Testing the LLVM target
+
+`test --target llvm` compiles every test for the [LLVM target](#llvm-target-options) and runs it. The target has one toolchain, the Clang of the LLVM toolset of Visual Studio, and one layout, so a run has one configuration for each collector: `--gc portable` (the default) and `none`. The results are listed as `[llvm, portable-types]`, and a test is written to `Tests/out/<Test>/<gc>-types/llvm`, next to the `c` directory of the C target. When that Clang is not installed, the run ends with an error before any test is built.
+
+The options of such a run are `--tests`, `--filter`, `--gc`, `--platform`, `--configuration`, `--no-build-tests`, `--timeout`, `--3rdparty`, `--no-simd`, the IL pipeline options and `--verbose`. **Every other option is an error**, as for publish: `--compiler`, `--layout`, `--gc-stress`, `--simd`, `--simd-vector`, `--ide`, `--host` and the tool locations.
+
+A test passes on the same terms as on the C target: its exit code and its output are the expected ones, from the same `ExpectedOutput.txt`. While the target is under construction, a test that uses something the target cannot generate yet fails with the error of the compiler (`... not supported by the LLVM target yet`), and so does a test that asks for something the runner cannot give it on this target yet: a native library (`NativeLibrary` items) or a size limit for embedded resources (`IL2XEmbedResources`). `LiveSlots` is skipped: it checks that a local that is no longer used does not keep its object alive, and the target scans its stacks conservatively.
 
 ---
 

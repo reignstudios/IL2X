@@ -4,12 +4,14 @@ using System.Xml.Linq;
 using IL2X.Core;
 using IL2X.Emitter.C;
 using IL2X.Emitter.C.Toolchains;
+using IL2X.Emitter.LLVM;
 
 namespace IL2X.CLI;
 
 /// <summary>
-/// The test command: builds the console programs under Tests/, compiles each with IL2X for one C compiler in
-/// every requested configuration, runs the result and compares its exit code and output with what the test expects.
+/// The test command: builds the console programs under Tests/, compiles each with IL2X for one target (the C
+/// target with one C compiler, or the LLVM target) in every requested configuration, runs the result and
+/// compares its exit code and output with what the test expects.
 /// </summary>
 internal static class TestCommand
 {
@@ -42,6 +44,12 @@ internal static class TestCommand
 		Options:
 		  --tests <dir>            Directory with the test projects (default: 'Tests', found automatically).
 		  --filter <text>          Only run tests whose name contains the text. Repeatable.
+		  --target <name>          The target to test: c (the default) or llvm. One per run. The LLVM target
+		                           is built with the Clang of the Visual Studio LLVM toolset, which is found
+		                           on its own, in one layout. With it the options of a run are --tests,
+		                           --filter, --gc (portable, none), --platform, --configuration,
+		                           --no-build-tests, --timeout, --3rdparty, --no-simd, the pipeline options
+		                           and --verbose: every other one is an error, --compiler too.
 		  --compiler <name>        C compiler to test, one of: msvc, clang, gcc, wasm, asmjs, pnacl, nacl
 		                           (default: first desktop one installed). Hosted compilers are only used when named.
 		                           Only one per run: a list is an error. gcc is not supported on Windows and is
@@ -146,12 +154,25 @@ internal static class TestCommand
 		public string Name => GarbageCollector.ToString().ToLowerInvariant() + "-" + (SingleFile ? "single" : "types");
 	}
 
+	/// <summary>
+	/// The options of a run for the LLVM target. Every other option is an error with it, so that none is given
+	/// and then has no effect.
+	/// </summary>
+	private static readonly HashSet<string> llvmOptions =
+	[
+		"--tests", "--filter", "--target", "--gc", "--platform", "--configuration", "--no-build-tests", "--timeout", "--3rdparty", "--no-simd",
+		"--remove-bounds-checks", "--remove-null-checks", "--no-stack-nulling", "--no-inline", "--no-optimize", "-v", "--verbose"
+	];
+
 	public static int Run(string[] arguments)
 	{
 		var reader = new ArgumentReader(arguments, 1);
 		string? testsDirectory = null;
 		string? thirdParty = null;
 		var filters = new List<string>();
+		var given = new List<string>();
+		bool llvm = false;
+		bool targetNamed = false;
 		CCompiler? named = null;
 		var collectors = new List<CGarbageCollector>();
 		var layouts = new List<bool>();
@@ -172,6 +193,7 @@ internal static class TestCommand
 		while (reader.HasMore)
 		{
 			string option = reader.Next();
+			given.Add(option);
 			if (CommandLine.TryParseOptimizationOption(option, optimization)) continue;
 			if (CommandLine.TryParseToolLocation(option, reader, tools)) continue;
 			if (simdOptions.TryRead(option, reader)) continue;
@@ -180,6 +202,10 @@ internal static class TestCommand
 			{
 				case "--tests": testsDirectory = reader.Value(option); break;
 				case "--filter": filters.Add(reader.Value(option)); break;
+				case "--target":
+					llvm = CommandLine.ParseLlvmTarget(reader.Value(option), targetNamed);
+					targetNamed = true;
+					break;
 				case "--compiler": named = CommandLine.ParseCompiler(reader.Value(option), named); break;
 				case "--configuration": configuration = CommandLine.ParseConfiguration(reader.Value(option)); break;
 				case "--3rdparty": thirdParty = reader.Value(option); break;
@@ -236,6 +262,12 @@ internal static class TestCommand
 				default: throw new UsageException($"Unknown option '{option}'");
 			}
 		}
+		if (llvm)
+		{
+			CommandLine.RequireLlvmOptions(given, llvmOptions);
+			foreach (var collector in collectors) CommandLine.ToLlvmGarbageCollector(collector);
+		}
+
 		// asm.js programs run in Firefox and nowhere else
 		bool firefox = named == CCompiler.AsmJs;
 		bool chrome = host == "chrome";
@@ -247,7 +279,7 @@ internal static class TestCommand
 			throw new UsageException("--host chrome runs NaCl and PNaCl programs only; use it with --compiler nacl or --compiler pnacl");
 
 		// every test is built once, for this level (a hosted compiler is only used when it is named)
-		var simd = simdOptions.Resolve(SimdDescription.HostArchitecture, named);
+		var simd = llvm ? CommandLine.ParseSimd([], [], SimdDescription.HostArchitecture) : simdOptions.Resolve(SimdDescription.HostArchitecture, named);
 
 		// ---- what to run ----
 		testsDirectory = testsDirectory != null ? Path.GetFullPath(testsDirectory) : FindTestsDirectory();
@@ -261,34 +293,51 @@ internal static class TestCommand
 		var options = new CTargetDescription { GcStress = gcStress, Tools = tools };
 		string ToolchainName(CCompiler compiler) => CToolchain.Create(compiler, options).Name;
 
-		// a run tests one compiler: the one that was named, else the first desktop one that is installed
-		if (named == null)
+		// The C compiler of the run, null in a run for the LLVM target, which has one toolchain and none to choose.
+		CCompiler? compiler = null;
+		string toolchain;
+		string? firefoxPath = null;
+		if (llvm)
 		{
-			named = CommandLine.FindDefaultCompiler(options);
+			// without the toolchain no test can be built: an error of the run, before anything is built, not of every test
+			var probe = new LlvmTargetDescription();
+			if (!probe.CanBuild(out string cannotBuild))
+			{
+				Console.Error.WriteLine("error: " + cannotBuild);
+				return 1;
+			}
+			toolchain = probe.TargetName;
+		}
+		else
+		{
+			// a run tests one compiler: the one that was named, else the first desktop one that is installed
 			if (named == null)
 			{
-				Console.Error.WriteLine($"error: No C compiler was found (looked for {CommandLine.DesktopCompilerNames}).");
-				return 1;
+				named = CommandLine.FindDefaultCompiler(options);
+				if (named == null)
+				{
+					Console.Error.WriteLine($"error: No C compiler was found (looked for {CommandLine.DesktopCompilerNames}).");
+					return 1;
+				}
 			}
-		}
-		CCompiler compiler = named.Value;
-		if (!HostedPlatform.CanUseCompiler(compiler, out string unusable))
-		{
-			Console.Error.WriteLine("error: " + unusable);
-			return 1;
-		}
-		// no Firefox for the asm.js programs is an error of the run, before anything is built, not of every test
-		string? firefoxPath = null;
-		if (firefox)
-		{
-			firefoxPath = HostedPlatform.FindFirefox(tools, out string noFirefox);
-			if (firefoxPath == null)
+			compiler = named.Value;
+			if (!HostedPlatform.CanUseCompiler(named.Value, out string unusable))
 			{
-				Console.Error.WriteLine("error: " + noFirefox);
+				Console.Error.WriteLine("error: " + unusable);
 				return 1;
 			}
+			// no Firefox for the asm.js programs is an error of the run, before anything is built, not of every test
+			if (firefox)
+			{
+				firefoxPath = HostedPlatform.FindFirefox(tools, out string noFirefox);
+				if (firefoxPath == null)
+				{
+					Console.Error.WriteLine("error: " + noFirefox);
+					return 1;
+				}
+			}
+			toolchain = ToolchainName(named.Value);
 		}
-		string toolchain = ToolchainName(compiler);
 		if (collectors.Count == 0) collectors.Add(CGarbageCollector.Portable);
 		if (layouts.Count == 0) layouts.Add(false);
 
@@ -308,8 +357,8 @@ internal static class TestCommand
 			return 1;
 		}
 
-		// A test cannot name its own compiler, so the error for gcc on Windows is checked here in every run.
-		if (OperatingSystem.IsWindows() && GccRefusalProblem(tests[0], testsDirectory) is string refusalProblem)
+		// A test cannot name its own compiler, so the error for gcc on Windows is checked here in every run of the C target.
+		if (!llvm && OperatingSystem.IsWindows() && GccRefusalProblem(tests[0], testsDirectory) is string refusalProblem)
 		{
 			Console.Error.WriteLine("error: The compiler has to refuse gcc on Windows: " + refusalProblem);
 			return 1;
@@ -326,7 +375,6 @@ internal static class TestCommand
 		var failures = new List<string>();
 		var skipReasons = new Dictionary<string, int>(StringComparer.Ordinal);
 		var stopwatch = Stopwatch.StartNew();
-		var rooting = portableGcRootingOverride ?? CTargetDescription.PortableGcRootingForCompiler(compiler);
 
 		// the native libraries of the tests that are built from C source, by the compiler of the run
 		var nativeLibraries = new Dictionary<string, CBuildResult>();
@@ -337,35 +385,18 @@ internal static class TestCommand
 			{
 				string label = $"{test.Name} [{toolchain}{(chrome ? "/chrome" : "")}, {variant.Name}]";
 
-				// skip before compiling when the compiler cannot run this test
-				if (!HostedPlatform.CanRunTest(test.Name, compiler, variant.GarbageCollector, rooting, out string unrunnable))
+				// skip before compiling when the test cannot run in this configuration
+				string unrunnable;
+				bool runnable = compiler is CCompiler tested
+					? HostedPlatform.CanRunTest(test.Name, tested, variant.GarbageCollector, portableGcRootingOverride ?? CTargetDescription.PortableGcRootingForCompiler(tested), out unrunnable)
+					: CanRunLlvmTest(test.Name, out unrunnable);
+				if (!runnable)
 				{
 					++skipped;
 					skipReasons[unrunnable] = skipReasons.GetValueOrDefault(unrunnable) + 1;
 					Console.WriteLine($"SKIP  {test.Name} [{toolchain}, {variant.Name}]: {unrunnable}");
 					continue;
 				}
-
-				var target = new CTargetDescription
-				{
-					GarbageCollector = variant.GarbageCollector,
-					SingleFile = variant.SingleFile,
-					Configuration = configuration,
-					GcStress = options.GcStress,
-					Tools = tools,
-					VerifyGcRooting = verifyGcRooting ?? true,
-					Platform = platform ?? PlatformDescription.HostDefault
-				};
-				target.Compiler = compiler;
-				if (portableGcRootingOverride is { } rootingOverride)
-				{
-					target.PortableGcRooting = rootingOverride;
-					target.PortableGcRootingOverride = true;
-				}
-				else target.ApplyPortableGcRootingForCompiler();
-				if (test.MaxEmbeddedResourceSize is long resourceLimit) target.MaxEmbeddedResourceSize = resourceLimit;
-				target.Simd = simd;
-				if (visualStudio) target.IdeProjects.Add(CIdeProject.VisualStudio);
 
 				var description = new CompilerDescription
 				{
@@ -383,41 +414,80 @@ internal static class TestCommand
 				description.Reflectable.AddRange(test.Reflectable);
 				description.DirectPInvokes.AddRange(test.DirectPInvokes);
 				description.DirectPInvokeLists.AddRange(test.DirectPInvokeLists);
-				description.Target = target;
 
-				string? nativeProblem = null;
-				foreach (string library in test.NativeLibraries)
+				// what keeps the test from being compiled at all
+				string? problem = null;
+				CTargetDescription? cTarget = null;
+				if (compiler is CCompiler ofRun)
 				{
-					if (!IsCSource(library))
+					var target = new CTargetDescription
 					{
-						target.NativeLibraries.Add(library);
-						continue;
+						GarbageCollector = variant.GarbageCollector,
+						SingleFile = variant.SingleFile,
+						Configuration = configuration,
+						GcStress = options.GcStress,
+						Tools = tools,
+						VerifyGcRooting = verifyGcRooting ?? true,
+						Platform = platform ?? PlatformDescription.HostDefault
+					};
+					target.Compiler = ofRun;
+					if (portableGcRootingOverride is { } rootingOverride)
+					{
+						target.PortableGcRooting = rootingOverride;
+						target.PortableGcRootingOverride = true;
 					}
+					else target.ApplyPortableGcRootingForCompiler();
+					if (test.MaxEmbeddedResourceSize is long resourceLimit) target.MaxEmbeddedResourceSize = resourceLimit;
+					target.Simd = simd;
+					if (visualStudio) target.IdeProjects.Add(CIdeProject.VisualStudio);
+					description.Target = cTarget = target;
 
-					if (!nativeLibraries.TryGetValue(library, out var built))
+					foreach (string library in test.NativeLibraries)
 					{
-						var librarian = CToolchain.Create(compiler, target);
-						string directory = Path.Combine(testsDirectory, "out", test.Name, "native", toolchain);
-						var request = new CStaticLibraryRequest
+						if (!IsCSource(library))
 						{
-							Name = Path.GetFileNameWithoutExtension(library),
-							ObjectDirectory = Path.Combine(directory, "obj"),
-							OutputDirectory = directory
-						};
-						request.Sources.Add(library);
-						nativeLibraries[library] = built = librarian.BuildStaticLibrary(request);
+							target.NativeLibraries.Add(library);
+							continue;
+						}
+
+						if (!nativeLibraries.TryGetValue(library, out var built))
+						{
+							var librarian = CToolchain.Create(ofRun, target);
+							string directory = Path.Combine(testsDirectory, "out", test.Name, "native", toolchain);
+							var request = new CStaticLibraryRequest
+							{
+								Name = Path.GetFileNameWithoutExtension(library),
+								ObjectDirectory = Path.Combine(directory, "obj"),
+								OutputDirectory = directory
+							};
+							request.Sources.Add(library);
+							nativeLibraries[library] = built = librarian.BuildStaticLibrary(request);
+						}
+						if (built.Success) target.NativeLibraries.Add(built.ExecutablePath!);
+						else problem ??= $"The native library of {Path.GetFileName(library)} was not built:\n{built.Output.Trim()}";
 					}
-					if (built.Success) target.NativeLibraries.Add(built.ExecutablePath!);
-					else nativeProblem ??= $"The native library of {Path.GetFileName(library)} was not built:\n{built.Output.Trim()}";
+				}
+				else
+				{
+					description.Target = new LlvmTargetDescription
+					{
+						GarbageCollector = CommandLine.ToLlvmGarbageCollector(variant.GarbageCollector),
+						Configuration = configuration == CBuildConfiguration.Debug ? LlvmBuildConfiguration.Debug : LlvmBuildConfiguration.Release,
+						Platform = platform ?? PlatformDescription.HostDefault,
+						Simd = simd
+					};
+					// what a test asks of its target and this one does not have yet: the test fails, as it does for code that is not supported yet
+					if (test.NativeLibraries.Length != 0) problem = LlvmNotYet("Native libraries (NativeLibrary items) are");
+					else if (test.MaxEmbeddedResourceSize != null) problem = LlvmNotYet("A size limit for embedded resources (IL2XEmbedResources) is");
 				}
 
 				CompilationResult result;
 				try
 				{
-					if (nativeProblem != null)
+					if (problem != null)
 					{
 						result = new CompilationResult();
-						result.Diagnostics.Error(nativeProblem);
+						result.Diagnostics.Error(problem);
 					}
 					else result = new Compiler().Compile(description);
 				}
@@ -443,11 +513,11 @@ internal static class TestCommand
 				else if (executable != null)
 				{
 					// Build may succeed for another --arch; only run when it matches this machine's native family.
-					if (!HostedPlatform.IsHosted(compiler)
-						&& target.Architecture != SimdDescription.HostArchitecture)
+					if (cTarget != null && compiler is CCompiler desktop && !HostedPlatform.IsHosted(desktop)
+						&& cTarget.Architecture != SimdDescription.HostArchitecture)
 					{
 						++skipped;
-						string reason = $"compiled for {target.Architecture}; host is {SimdDescription.HostArchitecture} (native architecture required at launch)";
+						string reason = $"compiled for {cTarget.Architecture}; host is {SimdDescription.HostArchitecture} (native architecture required at launch)";
 						skipReasons[reason] = skipReasons.GetValueOrDefault(reason) + 1;
 						Console.WriteLine($"SKIP  {label}: {reason}");
 						continue;
@@ -462,7 +532,7 @@ internal static class TestCommand
 					}
 					string? expected = test.ExpectedOutputFor(simd, compiler, variant.SingleFile, options.GcStress);
 					failure = firefox ? RunTestInFirefox(test, executable, expected, timeoutSeconds, tools, verbose)
-						: chrome ? RunTestInChrome(test, compiler, executable, expected, timeoutSeconds, tools)
+						: chrome ? RunTestInChrome(test, compiler!.Value, executable, expected, timeoutSeconds, tools)
 						: RunTest(test, compiler, executable, expected, timeoutSeconds, tools);
 				}
 				else
@@ -532,10 +602,27 @@ internal static class TestCommand
 		return null;
 	}
 
-	/// <summary>Runs one compiled test. Returns null when it behaved as expected, otherwise what went wrong.</summary>
-	private static string? RunTest(TestCase test, CCompiler compiler, string executable, string? expectedOutput, int timeoutSeconds, CToolLocations tools)
+	/// <summary>What a test asks for and the LLVM target does not have yet, in the words of the errors of its emitter.</summary>
+	private static string LlvmNotYet(string what) => what + " not supported by the LLVM target yet";
+
+	/// <summary>
+	/// Whether a test can pass on the LLVM target at all. LiveSlots checks that a local that is no longer used
+	/// does not keep its object alive, which a stack that is scanned conservatively cannot promise.
+	/// </summary>
+	private static bool CanRunLlvmTest(string testName, out string reason)
 	{
-		ProcessStartInfo startInfo = HostedPlatform.CreateStartInfo(compiler, executable, test.Arguments, tools)
+		reason = testName == "LiveSlots" ? "LiveSlots requires precise liveness of stack slots (the LLVM target scans its stacks conservatively)" : "";
+		return reason.Length == 0;
+	}
+
+	/// <summary>
+	/// Runs one compiled test. Returns null when it behaved as expected, otherwise what went wrong.
+	/// <paramref name="compiler"/> is null for a program of the LLVM target, which is an executable of this machine.
+	/// </summary>
+	private static string? RunTest(TestCase test, CCompiler? compiler, string executable, string? expectedOutput, int timeoutSeconds, CToolLocations tools)
+	{
+		bool hosted = compiler is CCompiler ofRun && HostedPlatform.IsHosted(ofRun);
+		ProcessStartInfo startInfo = (compiler is CCompiler started ? HostedPlatform.CreateStartInfo(started, executable, test.Arguments, tools) : null)
 			?? new ProcessStartInfo(executable)
 			{
 				WorkingDirectory = Path.GetDirectoryName(executable)!,
@@ -547,7 +634,7 @@ internal static class TestCommand
 				StandardOutputEncoding = Encoding.UTF8,
 				StandardErrorEncoding = Encoding.UTF8
 			};
-		if (HostedPlatform.IsHosted(compiler))
+		if (hosted)
 		{
 			startInfo.StandardOutputEncoding = Encoding.UTF8;
 			startInfo.StandardErrorEncoding = Encoding.UTF8;
