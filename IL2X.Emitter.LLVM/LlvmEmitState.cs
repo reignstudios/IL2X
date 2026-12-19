@@ -496,6 +496,60 @@ internal sealed class LlvmEmitState
 		return "@" + name;
 	}
 
+	// ---- calls that are dispatched on the type of the receiver, with few types it can be ----
+
+	/// <summary>The most types a receiver can have for its call to compare types in the place of reading a table (<see cref="FewTargets"/>).</summary>
+	private const int MostReceiverTypes = 3;
+
+	private readonly Dictionary<(ResolvedMethod Method, bool ThroughInterface), IReadOnlyList<(ResolvedMethod Implementation, IReadOnlyList<ResolvedType> Types)>?> fewTargets = [];
+	private List<ResolvedType>? constructedTypes;
+
+	/// <summary>
+	/// What a virtual or an interface call of the method runs, when the program has objects of at most
+	/// <see cref="MostReceiverTypes"/> types the receiver can be: each implementation with the types that run
+	/// it. Null for every other call. The whole program is known, so the types are all there are (the same
+	/// the devirtualization pass relies on, which made a direct call of every call with one implementation).
+	///
+	/// Such a call compares the type of its receiver and calls the implementations by name, which LLVM can
+	/// copy into the caller; a call through a table it can only leave as it is. Null as well when a table
+	/// would not hold the plain function of an implementation (a method of a value type is called through a
+	/// function that takes the box, a method nothing calls has no function) or when the interface is one an
+	/// object names its implementation for when the call runs.
+	/// </summary>
+	public IReadOnlyList<(ResolvedMethod Implementation, IReadOnlyList<ResolvedType> Types)>? FewTargets(ResolvedMethod method, bool throughInterface)
+	{
+		if (fewTargets.TryGetValue((method, throughInterface), out var known)) return known;
+
+		var found = FindFewTargets(method, throughInterface);
+		fewTargets.Add((method, throughInterface), found);
+		return found;
+	}
+
+	private IReadOnlyList<(ResolvedMethod Implementation, IReadOnlyList<ResolvedType> Types)>? FindFewTargets(ResolvedMethod method, bool throughInterface)
+	{
+		var receiverType = method.DeclaringType;
+		if (throughInterface && Program.DynamicInterfaces.Contains(receiverType)) return null;
+
+		constructedTypes ??= Program.UsedTypes.Where(type => type.IsConstructed).ToList();
+		string signature = ObjectReceiverSignature(method, "", named: false);
+		var targets = new List<(ResolvedMethod Implementation, List<ResolvedType> Types)>();
+		int count = 0;
+		foreach (var type in constructedTypes)
+		{
+			if (throughInterface ? !type.Implements(receiverType) : !type.IsAssignableTo(receiverType)) continue;
+			if (++count > MostReceiverTypes) return null;
+
+			var implementation = throughInterface ? type.FindInterfaceImplementation(method) : type.VTable[method.VTableSlot].Implementation;
+			if (implementation == null || implementation.IsAbstract || !implementation.IsReachable || !HasFunction(implementation)) return null;
+			if (implementation.DeclaringType.IsValueType || ObjectReceiverSignature(implementation, "", named: false) != signature) return null;
+
+			var entry = targets.FirstOrDefault(target => target.Implementation == implementation);
+			if (entry.Implementation == null) targets.Add(entry = (implementation, []));
+			entry.Types.Add(type);
+		}
+		return count == 0 ? null : targets.Select(target => (target.Implementation, (IReadOnlyList<ResolvedType>)target.Types)).ToList();
+	}
+
 	/// <summary>The types of what a method is called with: the receiver, when it has one, and its parameters.</summary>
 	public static IEnumerable<ResolvedType> ParameterTypes(ResolvedMethod method)
 	{

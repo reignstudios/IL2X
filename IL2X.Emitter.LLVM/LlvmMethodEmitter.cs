@@ -1064,6 +1064,8 @@ internal sealed partial class LlvmMethodEmitter
 		var list = new StringBuilder();
 		int first = 0;
 		string function;
+		string? receiver = null;
+		IReadOnlyList<(ResolvedMethod Implementation, IReadOnlyList<ResolvedType> Types)>? fewTargets = null;
 		var immediates = Immediates(target, arguments);
 
 		if (immediates != null)
@@ -1077,11 +1079,17 @@ internal sealed partial class LlvmMethodEmitter
 		else
 		{
 			first = 1;
-			string receiver = Pointer(arguments[0]);
+			receiver = Pointer(arguments[0]);
 			if (call.Kind == IRCallKind.Direct)
 			{
 				function = FunctionOf(target);
 				if (call.NullCheck) NullCheck(receiver);
+			}
+			else if (call.Kind != IRCallKind.GenericVirtual && (fewTargets = state.FewTargets(target, call.Kind == IRCallKind.Interface)) != null)
+			{
+				// the type of the receiver is read here; a call through an interface leaves the check to the runtime otherwise
+				function = "";
+				if (call.NullCheck || call.Kind == IRCallKind.Interface) NullCheck(receiver);
 			}
 			else
 			{
@@ -1107,7 +1115,73 @@ internal sealed partial class LlvmMethodEmitter
 			Argument(list, arguments[i], target.ParameterTypes[i - first]);
 		}
 
-		return CallWith(function, list, target.ReturnType);
+		return fewTargets != null ? CallOneOf(call, receiver!, fewTargets, list) : CallWith(function, list, target.ReturnType);
+	}
+
+	/// <summary>
+	/// A virtual or an interface call whose receiver is one of a few types (<see cref="LlvmEmitState.FewTargets"/>):
+	/// the type of the receiver is compared with each of them, and the implementation of the type that matches
+	/// is called by name. The receiver is not null.
+	///
+	/// A receiver of another type is not reached: the program has no object of one, and such a type has no
+	/// tables a call could go through either (only types with instances have them). The last case says so
+	/// with InvalidCastException, as the dispatcher of a generic virtual method does; keeping the call through
+	/// the table there was measured as half of what these calls add to the size of a program.
+	/// </summary>
+	private Value CallOneOf(IRCall call, string receiver, IReadOnlyList<(ResolvedMethod Implementation, IReadOnlyList<ResolvedType> Types)> targets, StringBuilder arguments)
+	{
+		var returnType = call.Method.ReturnType;
+
+		// a struct comes back into the same memory whichever function is called; any other result is merged
+		string? memory = returnType.Kind == ResolvedTypeKind.Struct ? Temporary(returnType) : null;
+		string join = NewLabel();
+		var results = new List<string>();
+		Value result = default;
+
+		void CallAndJoin(string function)
+		{
+			result = CallWith(function, arguments, returnType, memory);
+
+			// the call may have ended its block (a call in a try block does): the result is merged from a block of its own
+			string done = NewLabel();
+			Line("br label %" + done);
+			StartBlock(done);
+			Line("br label %" + join);
+			results.Add("[ " + result.Text + ", %" + done + " ]");
+		}
+
+		string type = NewValue();
+		Line(type + " = load ptr, ptr " + receiver + ", align 8" + LlvmAlias.TypePointer);
+		foreach (var (implementation, implementingTypes) in targets)
+		{
+			string matches = "";
+			foreach (var implementingType in implementingTypes)
+			{
+				string match = NewValue();
+				Line(match + " = icmp eq ptr " + type + ", " + state.TypeInfo(module, implementingType));
+				if (matches.Length != 0)
+				{
+					string any = NewValue();
+					Line(any + " = or i1 " + matches + ", " + match);
+					match = any;
+				}
+				matches = match;
+			}
+
+			string direct = NewLabel(), next = NewLabel();
+			Line("br i1 " + matches + ", label %" + direct + ", label %" + next);
+			StartBlock(direct);
+			CallAndJoin(state.Function(module, implementation));
+			StartBlock(next);
+		}
+		Line("br label %" + ThrowLabel("throw.cast", "il2x_throw_invalid_cast"));
+
+		StartBlock(join);
+		if (memory != null || returnType.Kind == ResolvedTypeKind.Void) return result;
+
+		string merged = NewValue();
+		Line(merged + " = phi " + result.Type + " " + string.Join(", ", results));
+		return new Value(merged, result.Type);
 	}
 
 	/// <summary>
@@ -1183,8 +1257,11 @@ internal sealed partial class LlvmMethodEmitter
 		list.Append(value.Type).Append(' ').Append(value.Text);
 	}
 
-	/// <summary>The call of a function with a list of arguments, and its result as a value of the managed type.</summary>
-	private Value CallWith(string function, StringBuilder arguments, ResolvedType returnType)
+	/// <summary>
+	/// The call of a function with a list of arguments, and its result as a value of the managed type. A
+	/// struct comes back into <paramref name="memory"/> when the caller names memory of the function for it.
+	/// </summary>
+	private Value CallWith(string function, StringBuilder arguments, ResolvedType returnType, string? memory = null)
 	{
 		if (returnType.Kind == ResolvedTypeKind.Void)
 		{
@@ -1201,7 +1278,7 @@ internal sealed partial class LlvmMethodEmitter
 		}
 
 		// a struct comes back into memory of this function: written by the callee, or as the integer its bytes are
-		string memory = Temporary(returnType);
+		memory ??= Temporary(returnType);
 		if (passedType == "ptr")
 		{
 			Line("call void " + function + "(" + state.ReturnBuffer(returnType) + " " + memory + (arguments.Length != 0 ? ", " : "") + arguments + ")");
