@@ -159,10 +159,10 @@ public sealed class IRHandler
 	/// part of the handler: its blocks come before <see cref="Entry"/> in the range of the handler, and the
 	/// catch type of such a handler is System.Object.
 	///
-	/// Deviation from .NET: there the filters of all handlers on the stack run before anything is unwound, so
-	/// a filter runs before the finally blocks between the throw and the handler. Here the stack is unwound
-	/// handler by handler, and a filter runs when the exception arrives at its try block: after those finally
-	/// blocks.
+	/// When a filter runs is up to the target. In .NET the filters of all handlers on the stack run before
+	/// anything is unwound, so a filter runs before the finally blocks between the throw and the handler, and
+	/// the LLVM target does the same. The C target unwinds the stack handler by handler, and a filter runs
+	/// when the exception arrives at its try block: after those finally blocks (a deviation, see SPEC.md).
 	/// </summary>
 	public IRBlock? Filter { get; internal set; }
 

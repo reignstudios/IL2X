@@ -263,6 +263,8 @@ internal sealed class LlvmRuntime
 		Function("il2x_unwind_catch_all", "i32", "ptr, ptr", "int (*{0})(void*, void*)", header: UnwindHeader);
 		Function("il2x_unwind_catch_class", "i32", "ptr, ptr", "int (*{0})(void*, const il2x_type*)", header: UnwindHeader);
 		Function("il2x_unwind_catch_interface", "i32", "ptr, ptr", "int (*{0})(void*, const il2x_type*)", header: UnwindHeader);
+		Function("il2x_unwind_thrown", "ptr", "ptr", "il2x_object* (*{0})(void*)", header: UnwindHeader);
+		Function("il2x_unwind_take", "void", "ptr", "void (*{0})(il2x_object*)", header: UnwindHeader);
 		Function("il2x_unwind_caught", "ptr", "", "il2x_object* (*{0})(void)", header: UnwindHeader);
 		Function("il2x_unwind_unhandled", "void", "", "void (*{0})(void)", noReturn: true, header: UnwindHeader);
 		Function("il2x_unwind_keep", "void", "", "void (*{0})(void)", header: UnwindHeader);
@@ -334,6 +336,9 @@ internal sealed class LlvmRuntime
 
 		Function("llvm.threadlocal.address.p0", "ptr", "ptr", null);
 		Function("llvm.sideeffect", "void", "", null);
+		Function("llvm.localescape", "void", "...", null);
+		Function("llvm.localrecover", "ptr", "ptr, ptr, i32", null);
+		Function("llvm.eh.recoverfp", "ptr", "ptr, ptr", null);
 		foreach (string integer in new[] { "i32", "i64" })
 		{
 			Function("llvm.fptosi.sat." + integer + ".f32", integer, "float", null);

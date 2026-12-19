@@ -1,0 +1,55 @@
+order in one method:
+  inner finally
+  filter one method
+  handler one method
+order across methods:
+  finally 0
+  finally 1
+  finally 2
+  filter deep
+  handler deep
+filter says no:
+  inner finally
+  first filter says no
+  middle finally
+  outer filter
+  outer handler turned down
+filter throws:
+  filter that throws
+  next handler filter throws
+filter catches:
+  filter caught inside a filter
+  handler filter catches
+filter reads and writes:
+  [0:5:7:1](1:8:9:1)[2:11:11:2] 11 11 2
+filter in generic: 2 x 112
+filter in struct:
+  meter filter 1
+  under11 over12 12
+finally throws:
+  finally throws
+  outer finally
+  caught second 7
+finally catches:
+  finally in finally
+  filter in finally in finally
+  handler in finally in finally
+  caught kept False
+handler throws:
+  handler throws after first
+  finally of the handler's region
+  filter from handler
+  caught from handler
+rethrows:
+  rethrows again
+  finally after rethrow
+  caught again
+which: second first marked invalid other
+values: a6b7c7s0d7e47s0|b109d9|b10d9e410r2| 4 9 10
+loops: 10341423
+deep: filter ran after the finally blocks, bottom 201
+frames:
+  stackalloc 109 1004
+  spans 6
+  addresses 11 11
+  recursion 1005 1003 1040

@@ -17,6 +17,10 @@ namespace IL2X.Emitter.LLVM;
 /// as ordinary code of it, with the exception at hand (il2x_unwind_caught): it picks the handler. The pad
 /// is one for all handlers of the region and stands behind a cleanup pad, see LlvmEmitState.CatchPad.
 ///
+/// A region with a filter (catch ... when) has a filter function of its own, which runs the filters of the
+/// region while the system looks for the handler: before any finally block between the throw and the
+/// handler has run, as in .NET (FilterFunction).
+///
 /// A finally handler is written twice. Code that leaves the try block runs it in place: the leave stores
 /// which continuation to resume and jumps to the handler, whose end jumps to that continuation. An
 /// exception runs it as a function of its own, which the pad of the region calls while the system unwinds
@@ -31,13 +35,18 @@ namespace IL2X.Emitter.LLVM;
 internal sealed partial class LlvmMethodEmitter
 {
 	/// <summary>
-	/// A function that is being written: the one of the method, or the one of a finally or fault handler as
-	/// an exception runs it (<see cref="Handler"/>).
+	/// A function that is being written: the one of the method, the one of a finally or fault handler as
+	/// an exception runs it (<see cref="Handler"/>), or the one that says whether a region with filters
+	/// takes an exception (<see cref="FilterRegion"/>).
 	/// </summary>
-	private sealed class Part(Part? parent, IRHandler? handler)
+	private sealed class Part(Part? parent, IRHandler? handler, IRProtectedRegion? filterRegion, string function)
 	{
 		public Part? Parent { get; } = parent;
 		public IRHandler? Handler { get; } = handler;
+		public IRProtectedRegion? FilterRegion { get; } = filterRegion;
+
+		/// <summary>The function as a value ('@name').</summary>
+		public string Function { get; } = function;
 
 		/// <summary>The entry block: the memory of the function.</summary>
 		public StringBuilder Entry { get; } = new();
@@ -46,9 +55,16 @@ internal sealed partial class LlvmMethodEmitter
 		/// <summary>The memory for exception handling the function has made (<see cref="ExceptionSlot"/>).</summary>
 		public HashSet<string> Defined { get; } = new(StringComparer.Ordinal);
 
-		/// <summary>The memory of the functions around it that the function uses: its parameters, in their order.</summary>
+		/// <summary>
+		/// The memory of the functions around it that the function uses. The function of a handler takes the
+		/// addresses as its parameters, in this order; a filter function finds them in the frame of the
+		/// function around it.
+		/// </summary>
 		public List<Capture> Captured { get; } = [];
 		public HashSet<string> CapturedNames { get; } = new(StringComparer.Ordinal);
+
+		/// <summary>The memory of the function that the filter functions inside it reach through its frame (llvm.localescape), in the order of their numbers there.</summary>
+		public List<string> Escaped { get; } = [];
 
 		public Dictionary<int, string> LengthArrays { get; } = [];
 
@@ -72,7 +88,7 @@ internal sealed partial class LlvmMethodEmitter
 	/// <summary>The function of a finally or fault handler as an exception runs it, and what it is called with.</summary>
 	private sealed record UnwindHandler(string Function, List<Capture> Captures);
 
-	private readonly Part root = new(null, null);
+	private readonly Part root;
 	private Part part;
 
 	/// <summary>The functions of the handlers of the method, which follow its own.</summary>
@@ -81,8 +97,14 @@ internal sealed partial class LlvmMethodEmitter
 
 	private readonly HashSet<IRHandler> handlersUsingException = [];
 
-	/// <summary>The blocks of each filter (catch ... when), which runs before its handler is entered.</summary>
+	/// <summary>The blocks of each filter (catch ... when), with those of the regions inside it.</summary>
 	private readonly Dictionary<IRHandler, HashSet<IRBlock>> filterBlocks = [];
+
+	/// <summary>For a block of a filter: the region the filter belongs to, the innermost one when filters are nested.</summary>
+	private readonly Dictionary<IRBlock, IRProtectedRegion> filterRegions = [];
+
+	/// <summary>The parameters that are the address of a struct: memory of the method that is not an alloca of its function.</summary>
+	private readonly HashSet<string> addressParameters = new(StringComparer.Ordinal);
 
 	/// <summary>The method is one native code calls: an exception that leaves it has nowhere to go.</summary>
 	private bool calledByNativeCode;
@@ -111,7 +133,8 @@ internal sealed partial class LlvmMethodEmitter
 			else if (node is IRRethrow rethrow) handlersUsingException.Add(rethrow.Handler);
 		}
 
-		foreach (var handler in body.Regions.SelectMany(region => region.Handlers))
+		// outer regions first, so that a block of a filter inside a filter ends up with the inner one
+		foreach (var handler in body.Regions.OrderBy(Depth).SelectMany(region => region.Handlers))
 		{
 			if (handler.Filter == null) continue;
 
@@ -125,8 +148,27 @@ internal sealed partial class LlvmMethodEmitter
 				if (!blocks.Add(block) || block.Terminator is IREndFilter) continue;
 				foreach (var successor in block.Terminator.Successors) pending.Push(successor);
 			}
+
+			// the handlers of a region inside the filter are only reached by an exception
+			foreach (var block in body.Blocks)
+			{
+				for (var region = block.Region; region != null; region = region.Parent)
+				{
+					if (region.ParentHandler != handler || !blocks.Contains(region.TryEntry)) continue;
+					blocks.Add(block);
+					break;
+				}
+			}
 			filterBlocks.Add(handler, blocks);
+			foreach (var block in blocks) filterRegions[block] = handler.Region;
 		}
+	}
+
+	private static int Depth(IRProtectedRegion region)
+	{
+		int depth = 0;
+		for (var current = region.Parent; current != null; current = current.Parent) ++depth;
+		return depth;
 	}
 
 	// ---- where blocks are ----
@@ -167,7 +209,8 @@ internal sealed partial class LlvmMethodEmitter
 		{
 			if (handler != null)
 			{
-				if (handler == part.Handler) return false;
+				// the function being written is the one of this handler, or of the filters of this region
+				if (handler == part.Handler || (handler.Filter != null && region == part.FilterRegion)) return false;
 				if (region.Kind == IRRegionKind.Fault) return true;
 			}
 			handler = region.ParentHandler;
@@ -269,10 +312,17 @@ internal sealed partial class LlvmMethodEmitter
 	private string ExceptionSlot(string name, string type, int alignment, IRProtectedRegion region)
 	{
 		var owner = part;
-		while (owner.Handler != null && !IsNestedIn(region, owner.Handler)) owner = owner.Parent!;
+		while (!Contains(owner, region)) owner = owner.Parent!;
 		if (owner.Defined.Add(name)) owner.Entry.Append("  ").Append(name).Append(" = alloca ").Append(type).Append(", align ").Append(Number(alignment)).Append('\n');
 		CaptureFrom(owner, new Capture(name, region, type, alignment));
 		return name;
+	}
+
+	/// <summary>The region lies in the code the function is written from.</summary>
+	private bool Contains(Part function, IRProtectedRegion region)
+	{
+		if (function.FilterRegion != null) return filterRegions.TryGetValue(region.TryEntry, out var filtered) && filtered == function.FilterRegion;
+		return function.Handler == null || IsNestedIn(region, function.Handler);
 	}
 
 	/// <summary>The function being written uses memory of a function around it: every function between the two is given the address.</summary>
@@ -286,6 +336,9 @@ internal sealed partial class LlvmMethodEmitter
 
 	/// <summary>Which leave runs a finally handler: the number of its continuation.</summary>
 	private string ContinuationSlot(IRProtectedRegion region) => ExceptionSlot("%continuation" + Number(region.Id), "i32", 4, region);
+
+	/// <summary>Which handler of a region with filters has taken the exception: its number, which the filter function of the region stores.</summary>
+	private string TakenSlot(IRProtectedRegion region) => ExceptionSlot("%taken" + Number(region.Id), "i32", 4, region);
 
 	/// <summary>The exception a catch handler has taken.</summary>
 	private string CaughtSlot(IRHandler handler) => ExceptionSlot("%caught" + HandlerNumber(handler), "ptr", 8, handler.Region);
@@ -329,7 +382,9 @@ internal sealed partial class LlvmMethodEmitter
 	{
 		foreach (var block in blocks)
 		{
+			// a fault handler and the filters of a region have functions of their own
 			if (IsInFaultHandler(block)) continue;
+			if (filterRegions.TryGetValue(block, out var filtered) && filtered != part.FilterRegion) continue;
 			StartBlock(BlockLabel(block));
 			SetContext(block, block.Region, block.Handler);
 			foreach (var statement in block.Statements) EmitStatement(statement);
@@ -408,53 +463,183 @@ internal sealed partial class LlvmMethodEmitter
 			return;
 		}
 
+		if (region.Handlers.Any(handler => handler.Filter != null))
+		{
+			// The filter function of the region has run the filters and has stored which handler takes the
+			// exception, before anything was unwound.
+			string function = FilterFunction(region);
+			StartCatch(label, function, outer);
+			SetUnwind(outer);
+			string taken = Caught(), which = NewValue();
+			Raw(which + " = load i32, ptr " + TakenSlot(region) + ", align 4");
+			var cases = new StringBuilder();
+			for (int i = 1; i != region.Handlers.Count; ++i) cases.Append(" i32 ").Append(Number(i)).Append(", label %enter").Append(HandlerNumber(region.Handlers[i]));
+			Raw("switch i32 " + which + ", label %enter" + HandlerNumber(region.Handlers[0]) + " [" + cases + " ]");
+			foreach (var handler in region.Handlers)
+			{
+				StartBlock("enter" + HandlerNumber(handler));
+				EmitHandlerEntry(handler, taken);
+			}
+			return;
+		}
+
 		// The pad takes what one of the handlers takes, and the code behind it picks the handler: the catch
-		// types are compared in the order of the handlers. A region with a filter (catch ... when) takes
-		// every exception: its filters run here, in the order of the handlers, and an exception none of
-		// them takes is thrown again.
-		// (Filters run when the exception arrives here, not before the unwinding: see IRHandler.Filter.)
-		bool filters = region.Handlers.Any(handler => handler.Filter != null);
-		StartCatch(label, state.CatchFilter(module, filters ? [types.Object] : [.. region.Handlers.Select(handler => handler.CatchType!)]), outer);
+		// types are compared in the order of the handlers.
+		StartCatch(label, state.CatchFilter(module, [.. region.Handlers.Select(handler => handler.CatchType!)]), outer);
 		SetUnwind(outer);
 		string exception = Caught();
 
 		foreach (var handler in region.Handlers)
 		{
-			if (handler.Filter != null)
-			{
-				// The filter ends with IREndFilter, which enters the handler or comes back here. An exception
-				// that leaves a filter means that the handler does not take the exception, like in .NET.
-				string caught = CaughtSlot(handler);
-				Raw("store ptr " + exception + ", ptr " + caught + ", align 8");
-				Raw("br label %" + BlockLabel(handler.Filter));
-				StartBlock(FilterEndLabel(handler));
-				// a filter can throw and catch exceptions of its own: this one is taken from where it was kept
-				exception = NewValue();
-				Raw(exception + " = load ptr, ptr " + caught + ", align 8");
-				continue;
-			}
-
-			// the last handler of a region without filters is the one left when the pad took the exception
+			// the last handler is the one left when the pad took the exception
 			var catchType = handler.CatchType!;
-			if (catchType == types.Object || (!filters && handler == region.Handlers[^1]))
+			if (catchType == types.Object || handler == region.Handlers[^1])
 			{
 				EmitHandlerEntry(handler, exception);
 				return;
 			}
 
-			string test = catchType.IsInterface ? "il2x_is_instance_of_interface" : "il2x_is_instance_of_class";
 			string instance = NewValue(), matches = NewValue();
 			string enter = "catch" + HandlerNumber(handler), next = "nocatch" + HandlerNumber(handler);
-			Raw(instance + " = call ptr " + state.Runtime.Function(module, test) + "(ptr " + exception + ", ptr " + state.TypeInfo(module, catchType) + ")");
+			Raw(instance + " = call ptr " + state.Runtime.Function(module, InstanceTest(catchType)) + "(ptr " + exception + ", ptr " + state.TypeInfo(module, catchType) + ")");
 			Raw(matches + " = icmp ne ptr " + instance + ", null");
 			Raw("br i1 " + matches + ", label %" + enter + ", label %" + next);
 			StartBlock(enter);
 			EmitHandlerEntry(handler, exception);
 			StartBlock(next);
 		}
+	}
 
-		// no handler matched: the exception goes on
-		EmitThrow(exception);
+	private static string InstanceTest(ResolvedType type) => type.IsInterface ? "il2x_is_instance_of_interface" : "il2x_is_instance_of_class";
+
+	/// <summary>
+	/// The filter function of a region with filters (catch ... when): what the system asks while it looks for
+	/// the handler of an exception, before anything is unwound, as .NET runs its filters. It goes through
+	/// the handlers in their order, compares the catch types and runs the filters, and when one takes the
+	/// exception it stores the number of that handler for the code behind the pad.
+	///
+	/// The filters are code of the method that runs in another function while the method waits in a call, so
+	/// they reach the variables of the method through its frame: the function around this one names the
+	/// memory (llvm.localescape, <see cref="EntryOf"/>) and this one finds it by number (llvm.localrecover).
+	/// LLVM then keeps that memory up to date around every call, and never inlines the function around.
+	/// </summary>
+	private string FilterFunction(IRProtectedRegion region)
+	{
+		var (outerPart, outerAnchor, outerRegion, outerHandler, outerUnwind, outerKnown) = (part, contextAnchor, contextRegion, contextHandler, unwind, unwindKnown);
+		var function = new Part(outerPart, null, region, outerPart.Function + "__filter" + Number(region.Id));
+		part = function;
+		SetUnwind(null);
+
+		// an exception of the system that is not one of the program passes
+		Raw("%thrown = call ptr " + state.Runtime.Function(module, "il2x_unwind_thrown") + "(ptr %information)");
+		Raw("%ours = icmp ne ptr %thrown, null");
+		Raw("br i1 %ours, label %search, label %pass");
+		StartBlock("search");
+		foreach (var handler in region.Handlers)
+		{
+			string take = "take" + HandlerNumber(handler);
+			if (handler.Filter != null)
+			{
+				// The filter ends with IREndFilter, which takes the exception or comes back here. An exception
+				// that leaves a filter means that the handler does not take the exception, like in .NET.
+				if (handlersUsingException.Contains(handler)) Raw("store ptr %thrown, ptr " + CaughtSlot(handler) + ", align 8");
+				Raw("br label %" + BlockLabel(handler.Filter));
+				StartBlock(FilterEndLabel(handler));
+				continue;
+			}
+
+			var catchType = handler.CatchType!;
+			if (catchType == types.Object)
+			{
+				// the handlers behind a catch of everything are never asked
+				Raw("br label %" + take);
+				StartBlock("behind" + HandlerNumber(handler));
+				continue;
+			}
+
+			string instance = NewValue(), matches = NewValue(), next = "nocatch" + HandlerNumber(handler);
+			Raw(instance + " = call ptr " + state.Runtime.Function(module, InstanceTest(catchType)) + "(ptr %thrown, ptr " + state.TypeInfo(module, catchType) + ")");
+			Raw(matches + " = icmp ne ptr " + instance + ", null");
+			Raw("br i1 " + matches + ", label %" + take + ", label %" + next);
+			StartBlock(next);
+		}
+		Raw("br label %pass");
+		StartBlock("pass");
+		Raw("ret i32 0");
+		for (int i = 0; i != region.Handlers.Count; ++i)
+		{
+			StartBlock("take" + HandlerNumber(region.Handlers[i]));
+			Raw("store i32 " + Number(i) + ", ptr " + TakenSlot(region) + ", align 4");
+			Raw("call void " + state.Runtime.Function(module, "il2x_unwind_take") + "(ptr %thrown)");
+			Raw("ret i32 1");
+		}
+		EmitBlocks(body.Blocks.Where(block => filterRegions.TryGetValue(block, out var filtered) && filtered == region));
+		FinishPart();
+
+		// the memory of the function around this one, found in its frame
+		var recover = new StringBuilder();
+		if (function.Captured.Count != 0)
+		{
+			recover.Append("  %around = call ptr ").Append(state.Runtime.Function(module, "llvm.eh.recoverfp")).Append("(ptr ").Append(outerPart.Function).Append(", ptr %frame)\n");
+			foreach (var capture in function.Captured)
+			{
+				int index = outerPart.Escaped.IndexOf(capture.Name);
+				if (index < 0)
+				{
+					index = outerPart.Escaped.Count;
+					outerPart.Escaped.Add(capture.Name);
+				}
+				string found = "call ptr " + state.Runtime.Function(module, "llvm.localrecover") + "(ptr " + outerPart.Function + ", ptr %around, i32 " + Number(index) + ")";
+				if (IsAddressIn(outerPart, capture.Name))
+				{
+					// what the frame holds is the address the function around was given
+					recover.Append("  ").Append(capture.Name).Append(".found = ").Append(found).Append('\n');
+					recover.Append("  ").Append(capture.Name).Append(" = load ptr, ptr ").Append(capture.Name).Append(".found, align 8\n");
+				}
+				else
+				{
+					recover.Append("  ").Append(capture.Name).Append(" = ").Append(found).Append('\n');
+				}
+			}
+		}
+
+		handlerFunctions.Append("\n; Whether region ").Append(Number(region.Id)).Append(" of ").Append(outerPart.Function)
+			.Append(" takes an exception: its filters, which the system runs while it looks for the handler\n");
+		handlerFunctions.Append("define internal i32 ").Append(function.Function).Append("(ptr %information, ptr %frame) #0");
+		if (function.Pads.Count != 0) handlerFunctions.Append(Personality());
+		handlerFunctions.Append(" {\nentry:\n").Append(EntryOf(function, recover.ToString())).Append(function.Code).Append("}\n");
+
+		(part, contextAnchor, contextRegion, contextHandler, unwind, unwindKnown) = (outerPart, outerAnchor, outerRegion, outerHandler, outerUnwind, outerKnown);
+		return function.Function;
+	}
+
+	/// <summary>The name is an address the function was given or has found, not memory of its own frame.</summary>
+	private bool IsAddressIn(Part function, string name) => function.CapturedNames.Contains(name) || addressParameters.Contains(name);
+
+	/// <summary>
+	/// The entry block of a function: its memory and, when filter functions inside it reach memory through
+	/// its frame, the call that names that memory to them. Only memory of the frame can be named, so an
+	/// address the function was given is stored in the frame first.
+	/// </summary>
+	private string EntryOf(Part function, string found = "")
+	{
+		var text = new StringBuilder().Append(function.Entry).Append(found);
+		if (function.Escaped.Count == 0) return text.ToString();
+
+		var named = new List<string>();
+		foreach (string name in function.Escaped)
+		{
+			if (!IsAddressIn(function, name))
+			{
+				named.Add("ptr " + name);
+				continue;
+			}
+			text.Append("  ").Append(name).Append(".kept = alloca ptr, align 8\n");
+			text.Append("  store ptr ").Append(name).Append(", ptr ").Append(name).Append(".kept, align 8\n");
+			named.Add("ptr " + name + ".kept");
+		}
+		text.Append("  call void (...) ").Append(state.Runtime.Function(module, "llvm.localescape")).Append('(').Append(string.Join(", ", named)).Append(")\n");
+		return text.ToString();
 	}
 
 	private void EmitHandlerEntry(IRHandler handler, string exception)
@@ -467,8 +652,7 @@ internal sealed partial class LlvmMethodEmitter
 	/// <summary>Where an exception arrives that leaves a filter: the handler does not take the exception the filter was asked about.</summary>
 	private void EmitFilterPad(IRHandler handler)
 	{
-		var region = handler.Region;
-		StartCatch("filterpad" + HandlerNumber(handler), state.CatchFilter(module, [types.Object]), UnwindLabel(region.TryEntry, region.Parent, region.ParentHandler));
+		StartCatch("filterpad" + HandlerNumber(handler), state.CatchFilter(module, [types.Object]), null);
 		Caught();
 		Raw("br label %" + FilterEndLabel(handler));
 	}
@@ -509,7 +693,7 @@ internal sealed partial class LlvmMethodEmitter
 		string name = state.Names.Method(method) + "__unwind" + Number(region.Id);
 		var (outerPart, outerAnchor, outerRegion, outerHandler, outerUnwind, outerKnown) = (part, contextAnchor, contextRegion, contextHandler, unwind, unwindKnown);
 
-		part = new Part(outerPart, handler);
+		part = new Part(outerPart, handler, null, "@" + name);
 		SetUnwind(null);
 		Line("%unwinding = load ptr, ptr " + ThreadVariable("il2x_exception_current") + ", align 8");
 		Line("br label %" + BlockLabel(handler.Entry));
@@ -518,9 +702,10 @@ internal sealed partial class LlvmMethodEmitter
 
 		handlerFunctions.Append("\n; The ").Append(region.Kind == IRRegionKind.Fault ? "fault" : "finally").Append(" handler of region ").Append(Number(region.Id))
 			.Append(" of the method above, as an exception runs it\n");
-		handlerFunctions.Append("define internal void @").Append(name).Append('(').Append(string.Join(", ", part.Captured.Select(capture => "ptr " + capture.Name))).Append(") #0");
+		handlerFunctions.Append("define internal void @").Append(name).Append('(').Append(string.Join(", ", part.Captured.Select(capture => "ptr " + capture.Name))).Append(')')
+			.Append(part.Escaped.Count != 0 ? " #2" : " #0");
 		if (part.Pads.Count != 0) handlerFunctions.Append(Personality());
-		handlerFunctions.Append(" {\nentry:\n").Append(part.Entry).Append(part.Code).Append("}\n");
+		handlerFunctions.Append(" {\nentry:\n").Append(EntryOf(part)).Append(part.Code).Append("}\n");
 
 		var result = new UnwindHandler("@" + name, part.Captured);
 		unwindHandlers.Add(handler, result);
@@ -610,14 +795,11 @@ internal sealed partial class LlvmMethodEmitter
 		Raw("switch i32 " + continuation + ", label %" + list[0] + " [" + cases + " ]");
 	}
 
-	/// <summary>The end of a filter, which was entered by the code that picks the handler (see <see cref="EmitPad"/>).</summary>
+	/// <summary>The end of a filter: its handler takes the exception, or the filter function of the region goes on with the next handler (<see cref="FilterFunction"/>).</summary>
 	private void EmitEndFilter(IREndFilter endFilter)
 	{
 		var handler = endFilter.Handler;
-		// the code that goes on with the next handler belongs to the pad of the region
-		PadLabel(handler.Region);
-
 		string taken = Condition(endFilter.Value);
-		Line("br i1 " + taken + ", label %" + BlockLabel(handler.Entry) + ", label %" + FilterEndLabel(handler));
+		Line("br i1 " + taken + ", label %take" + HandlerNumber(handler) + ", label %" + FilterEndLabel(handler));
 	}
 }

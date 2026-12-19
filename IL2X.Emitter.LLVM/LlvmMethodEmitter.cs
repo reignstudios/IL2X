@@ -57,7 +57,7 @@ internal sealed partial class LlvmMethodEmitter
 		body = method.Body!;
 		types = state.Types;
 		zeroLocals = body.InitLocals && !state.Program.Optimization.DisableStackNulling;
-		part = root;
+		part = root = new Part(null, null, null, "@" + state.Names.Method(method));
 	}
 
 	/// <summary>Appends the function of the method to the module.</summary>
@@ -81,9 +81,10 @@ internal sealed partial class LlvmMethodEmitter
 
 		var output = new StringBuilder();
 		output.Append("\n; ").Append(method.FullName.ReplaceLineEndings(" ")).Append('\n');
-		output.Append("define ").Append(signature).Append(method.Definition.NoInlining ? " #2" : " #0");
+		// a function whose frame its filter functions read is never inlined: LLVM does not allow it
+		output.Append("define ").Append(signature).Append(method.Definition.NoInlining || root.Escaped.Count != 0 ? " #2" : " #0");
 		if (root.Pads.Count != 0) output.Append(Personality());
-		output.Append(" {\nentry:\n").Append(root.Entry).Append(root.Code).Append("}\n");
+		output.Append(" {\nentry:\n").Append(EntryOf(root)).Append(root.Code).Append("}\n");
 		output.Append(handlerFunctions);
 		return output.ToString();
 	}
@@ -146,7 +147,12 @@ internal sealed partial class LlvmMethodEmitter
 	private string CreateSlot(IRVariable variable)
 	{
 		// a struct that is passed as the address of a copy: the copy is the parameter
-		if (variable.Kind == IRVariableKind.Parameter && state.IsPassedByAddress(variable.Type)) return "%p" + Number(variable.Index);
+		if (variable.Kind == IRVariableKind.Parameter && state.IsPassedByAddress(variable.Type))
+		{
+			string parameter = "%p" + Number(variable.Index);
+			addressParameters.Add(parameter);
+			return parameter;
+		}
 
 		var entry = root.Entry;
 		string type = state.ValueType(variable.Type);

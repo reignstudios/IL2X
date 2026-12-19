@@ -56,8 +56,7 @@ void il2x_unwind_throw(il2x_object* exception)
 	abort();
 }
 
-/* the object of an exception of IL2X, or null for any other exception of the system */
-static il2x_object* il2x_unwind_object(void* information)
+il2x_object* il2x_unwind_thrown(void* information)
 {
 	il2x_unwind_record* record = ((il2x_unwind_pointers*)information)->record;
 	if (record->code != IL2X_UNWIND_CODE || record->count != 1) return 0;
@@ -68,29 +67,34 @@ static il2x_object* il2x_unwind_object(void* information)
  * The catch takes the exception. The handler reads it here when the stack is unwound; the finally blocks
  * that run before that put back what they found here (the code generated for them does).
  */
-static int il2x_unwind_take(il2x_object* exception)
+void il2x_unwind_take(il2x_object* exception)
 {
 	il2x_exception_current = exception;
+}
+
+static int il2x_unwind_taken(il2x_object* exception)
+{
+	il2x_unwind_take(exception);
 	return 1;
 }
 
 int il2x_unwind_catch_all(void* information, void* frame)
 {
-	il2x_object* exception = il2x_unwind_object(information);
+	il2x_object* exception = il2x_unwind_thrown(information);
 	(void)frame;
-	return exception != 0 ? il2x_unwind_take(exception) : 0;
+	return exception != 0 ? il2x_unwind_taken(exception) : 0;
 }
 
 int il2x_unwind_catch_class(void* information, const il2x_type* type)
 {
-	il2x_object* exception = il2x_unwind_object(information);
-	return exception != 0 && il2x_is_instance_of_class(exception, type) != 0 ? il2x_unwind_take(exception) : 0;
+	il2x_object* exception = il2x_unwind_thrown(information);
+	return exception != 0 && il2x_is_instance_of_class(exception, type) != 0 ? il2x_unwind_taken(exception) : 0;
 }
 
 int il2x_unwind_catch_interface(void* information, const il2x_type* type)
 {
-	il2x_object* exception = il2x_unwind_object(information);
-	return exception != 0 && il2x_is_instance_of_interface(exception, type) != 0 ? il2x_unwind_take(exception) : 0;
+	il2x_object* exception = il2x_unwind_thrown(information);
+	return exception != 0 && il2x_is_instance_of_interface(exception, type) != 0 ? il2x_unwind_taken(exception) : 0;
 }
 
 il2x_object* il2x_unwind_caught(void)

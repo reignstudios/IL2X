@@ -30,6 +30,7 @@ internal static class TestCommand
 		a file Input.txt what the program reads from its standard input (empty when there is no file).
 		A test whose output depends on the SIMD level can have a file for a run with that level
 		next to it, named after the level: ExpectedOutput.x86-64-v1.txt, ...
+		A test whose output differs on the LLVM target has ExpectedOutput.llvm.txt for it.
 		The compiler is given the assembly of a test; with <IL2XInput> in the project file it is given
 		the executable of the program instead ('launcher') or the program published as a single file
 		('single-file', which the project publishes to the directory 'single' of its output).
@@ -121,18 +122,24 @@ internal static class TestCommand
 		public string[] NativeLibraries { get; init; } = [];
 
 		/// <summary>
-		/// The output expected from a run: ExpectedOutput.stress.txt under --gc-stress, for a hosted compiler
+		/// The output expected from a run: ExpectedOutput.stress.txt under --gc-stress, ExpectedOutput.llvm.txt
+		/// on the LLVM target (where it differs from the C target on purpose, see SPEC.md), for a hosted compiler
 		/// ExpectedOutput.wasm.txt / .hosted.txt / .unix.txt, and for a SIMD level ExpectedOutput.&lt;level&gt;.txt
 		/// (with choices for vector types ExpectedOutput.&lt;level&gt;+&lt;choices&gt;.txt, the choices in the order
 		/// vector64, vector128, vector256, vector512, vector: ExpectedOutput.x86-64-v3+vector256=sse,vector=sse.txt),
 		/// each when the test has it; otherwise the common file.
 		/// </summary>
-		public string? ExpectedOutputFor(SimdDescription simd, CCompiler? compiler, bool singleFile = false, bool gcStress = false)
+		public string? ExpectedOutputFor(SimdDescription simd, CCompiler? compiler, bool singleFile = false, bool gcStress = false, bool llvm = false)
 		{
 			if (gcStress)
 			{
 				string stressPath = Path.Combine(ProjectDirectory, "ExpectedOutput.stress.txt");
 				if (File.Exists(stressPath)) return Normalize(File.ReadAllText(stressPath));
+			}
+			if (llvm)
+			{
+				string llvmPath = Path.Combine(ProjectDirectory, "ExpectedOutput.llvm.txt");
+				if (File.Exists(llvmPath)) return Normalize(File.ReadAllText(llvmPath));
 			}
 			if (compiler is CCompiler hosted && HostedPlatform.IsHosted(hosted))
 			{
@@ -558,7 +565,7 @@ internal static class TestCommand
 						Console.WriteLine($"SKIP  {label}: {reason}");
 						continue;
 					}
-					string? expected = test.ExpectedOutputFor(simd, compiler, variant.SingleFile, options.GcStress);
+					string? expected = test.ExpectedOutputFor(simd, compiler, variant.SingleFile, options.GcStress, llvm);
 					failure = firefox ? RunTestInFirefox(test, executable, expected, timeoutSeconds, tools, verbose)
 						: chrome ? RunTestInChrome(test, compiler!.Value, executable, expected, timeoutSeconds, tools)
 						: RunTest(test, compiler, executable, expected, timeoutSeconds, tools);

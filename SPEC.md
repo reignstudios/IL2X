@@ -12,7 +12,7 @@ How to run the compiler (commands, options, targets, toolchains) is in [DOCS.md]
 | Code added when the program runs (`Assembly.LoadFrom`, `System.Reflection.Emit`) | yes | no | yes, except with full AOT | no |
 | Reflection | everything | what trimming keeps | everything | what the program reaches, and what it is published with (`--reflect`) |
 | Garbage collector | generational, moving | the same | generational, moving (SGen) | PortableGC (non-moving mark and sweep), BoehmGC, or none |
-| An exception filter (`catch ... when`) runs | before any `finally` block between the throw and the handler | the same | the same | after those `finally` blocks |
+| An exception filter (`catch ... when`) runs | before any `finally` block between the throw and the handler | the same | the same | after those `finally` blocks on the C target, before them on the LLVM target |
 
 - **One program, one executable.** Everything the program can reach is compiled into it: its own code, its libraries, and the core library of IL2X (`IL2X.CoreLib.C`, or `IL2X.CoreLib.LLVM` on the LLVM target), which takes the place of the .NET runtime and base class library. Nothing is loaded, compiled or interpreted when the program runs. `RuntimeFeature.IsDynamicCodeSupported` and `IsDynamicCodeCompiled` are false.
 - **A part of the runtime is in a program only when the program can use it.** Threads, weak references, finalizers, thread static fields, COM and the tables of reflection each cost code, data and work at run time, and a program that cannot reach them has none of it. The sections below say what each one costs ("What it costs").
@@ -147,9 +147,9 @@ The tests that need threads (`Threading`, `UnhandledThreadException`, `WaitHandl
 
 ## Exceptions
 
-On the C target exceptions are C `setjmp` / `longjmp`: the stack is unwound handler by handler, in one pass. .NET looks for the handler first and unwinds afterwards. The LLVM target gives its exceptions to the unwinder of Windows, which works in the two passes of .NET, and keeps what is listed here all the same; what differs on it is under [Exceptions on the LLVM target](#exceptions-on-the-llvm-target). What follows from the one pass:
+On the C target exceptions are C `setjmp` / `longjmp`: the stack is unwound handler by handler, in one pass. .NET looks for the handler first and unwinds afterwards. The LLVM target gives its exceptions to the unwinder of Windows, which works in the two passes of .NET: filters run on it as they do in .NET, and the rest of this list holds on it too. What differs on it is under [Exceptions on the LLVM target](#exceptions-on-the-llvm-target). What follows from the one pass:
 
-- **A filter (`catch ... when`) runs after the `finally` blocks between the throw and its handler.** In .NET the filters of all handlers on the stack run before anything is unwound.
+- **On the C target a filter (`catch ... when`) runs after the `finally` blocks between the throw and its handler.** In .NET, and on the LLVM target, the filters of all handlers on the stack run before anything is unwound.
 - **An exception that nothing catches** is reported on the standard error stream (`Unhandled exception. <type>: <message>`) and ends the program with exit code 255. The `finally` blocks on the way have run by then, before the report; .NET prints the report first. .NET on Windows ends with the exit code `0xE0434352`.
 - **No stack trace.** `Exception.StackTrace` is `null`, the report of an unhandled exception has none, and `System.Diagnostics.StackTrace` and `StackFrame` do not exist.
 - **No managed code runs for an unhandled exception or at exit**: the events of `AppDomain` are never raised, see [The application domain](#the-application-domain).
@@ -161,7 +161,11 @@ On the C target exceptions are C `setjmp` / `longjmp`: the stack is unwound hand
 
 A program built with `--target llvm` throws with `RaiseException` of Windows (exception code `0xE0494C58`, the object as its one argument), and the system unwinds the stack with the tables Clang writes for `__try` of C (structured exception handling). A `try` block costs nothing until an exception is thrown in it. What a throw costs, against the C target, is under [LLVM target options](DOCS.md#llvm-target-options) in `DOCS.md`.
 
-The program does what it does on the C target:
+Unlike the C target, and like .NET:
+
+- **A filter (`catch ... when`) runs before the `finally` blocks between the throw and its handler.** The system first asks the handlers on the stack, from the throw outwards, whether they take the exception, and a filter runs then: the methods between the throw and the filter are still on the stack, with their `finally` blocks not run and their locks still held. Only when a handler has taken the exception do the `finally` blocks run, and then the handler. A filter that answers no has run all the same, before those `finally` blocks. An exception that leaves a filter is dropped, and the filter counts as a no. A program whose output shows the order prints something else on the two targets (the test `ExceptionEdges`).
+
+Like the C target:
 
 - **An exception that nothing catches** is reported when its `finally` blocks have run, and the program ends with exit code 255. The same goes for one that leaves a thread, a finalizer or a method native code called.
 - **A `finally` block that throws while an exception unwinds the stack** replaces that exception with its own, as in .NET.

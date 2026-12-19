@@ -39,6 +39,14 @@ int il2x_unwind_catch_interface(void* information, const il2x_type* type);
  */
 extern volatile il2x_bool il2x_unwind_handlers_run;
 
+/*
+ * For a region with filters (catch ... when), whose question is a function generated with the program:
+ * the object of the exception the system asks about, null for an exception that is not one of IL2X, and
+ * the note that the region takes it (what the three functions above do when they say 1).
+ */
+il2x_object* il2x_unwind_thrown(void* information);
+void il2x_unwind_take(il2x_object* exception);
+
 /* The exception a catch has just taken: called first thing where the handler starts. */
 il2x_object* il2x_unwind_caught(void);
 
