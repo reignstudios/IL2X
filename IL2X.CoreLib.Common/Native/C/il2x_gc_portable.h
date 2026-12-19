@@ -98,11 +98,23 @@ void il2x_gc_set_thrown(void* exception);
 #define IL2X_GC_DROP(local) \
 	do { il2x_gc_publish(0, 0, (void*)(local)); (local) = 0; } while (0)
 
-/* Fast path: loop polls skip a call when no collection is waiting (precise; still cooperates when flagged). */
+/*
+ * Fast path: loop polls skip a call when no collection is waiting (precise; still cooperates when flagged).
+ *
+ * Only a collection in a program built for threads asks anyone to stop: il2x_gc_stop_requested is written
+ * under IL2X_THREADS alone (collect_world in il2x_gc_portable.c), and asm.js thread emulation is built
+ * with IL2X_THREADS too. Without it the flag stays 0 for the life of the program, so the poll is nothing.
+ * It has to be left out here and cannot be left to the C compiler: the read is volatile, so the compiler
+ * keeps it, and a loop with a volatile read in it is not vectorized.
+ */
 extern volatile int il2x_gc_stop_requested;
 void il2x_gc_safepoint_slow(void);
 #undef il2x_gc_safepoint
+#if defined(IL2X_THREADS)
 #define il2x_gc_safepoint() do { if (il2x_gc_stop_requested) il2x_gc_safepoint_slow(); } while (0)
+#else
+#define il2x_gc_safepoint() ((void)0)
+#endif
 
 #endif /* IL2X_PORTABLE_GC */
 
