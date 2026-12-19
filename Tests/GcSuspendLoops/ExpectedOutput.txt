@@ -1,0 +1,5 @@
+collections while three threads were in loops without a call: 20
+rounds of the counting loop with a wrong result: 0
+rounds of the summing loop with a wrong sum: 0
+times the spinning loop saw the field change: 20
+threads that ended: 3

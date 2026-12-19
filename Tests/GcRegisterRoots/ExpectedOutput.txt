@@ -1,0 +1,4 @@
+collections while 2 threads held their objects in locals: 30
+each thread summed them between the collections: True
+sums that were wrong: 0
+threads that ended: 2
