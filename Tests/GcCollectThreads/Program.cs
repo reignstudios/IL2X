@@ -20,6 +20,7 @@ internal static class Program
 	private const int PerRound = 50;
 
 	private static int s_stop;
+	private static int s_rounds;
 	private static long s_sum;
 
 	[MethodImpl(MethodImplOptions.NoInlining)]
@@ -49,6 +50,7 @@ internal static class Program
 		{
 			var item = new Item(3);
 			sum += item.Id;
+			Volatile.Write(ref s_rounds, 1);
 			Thread.Sleep(1);
 		}
 		Volatile.Write(ref s_sum, sum);
@@ -67,6 +69,8 @@ internal static class Program
 			if (Gone(references) * 10 >= PerRound * 9) collected++;
 		}
 
+		// the collections above can be over before the worker has its first turn; it is stopped after that
+		while (Volatile.Read(ref s_rounds) == 0) Thread.Sleep(1);
 		Volatile.Write(ref s_stop, 1);
 		worker.Join();
 		Console.WriteLine("calls after which the dropped objects were gone: " + collected + " of " + Rounds);
