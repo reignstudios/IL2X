@@ -97,6 +97,7 @@ internal sealed class LlvmModule
 			string common = CommonAttributes(features);
 			output.Append("\nattributes #0 = { ").Append(common).Append(" }\n").Append(NoReturnAttributes).Append("\nattributes #2 = { noinline ").Append(common).Append(" }\n")
 				.Append(HandlerCallAttributes).Append('\n');
+			output.Append('\n').Append(LlvmAlias.Definitions);
 		}
 		return output.ToString();
 	}

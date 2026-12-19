@@ -122,6 +122,9 @@ internal sealed partial class LlvmMethodEmitter
 		return address;
 	}
 
+	/// <summary>The kind of memory a static field lies in (<see cref="LlvmAlias"/>) when it is read or written by its name.</summary>
+	private static string StaticAlias(ResolvedField field) => field.IsThreadStatic ? "" : LlvmAlias.StaticField;
+
 	private string NewValue() => "%v" + Number(nextValue++);
 
 	private string NewLabel() => "n" + Number(nextLabel++);
@@ -204,7 +207,8 @@ internal sealed partial class LlvmMethodEmitter
 
 	// ---- memory ----
 
-	private Value Load(string address, ResolvedType type, int alignment)
+	/// <summary>Reads a value. <paramref name="alias"/> is the kind of memory it lies in (<see cref="LlvmAlias"/>), when the way it is reached says so.</summary>
+	private Value Load(string address, ResolvedType type, int alignment, string alias = "")
 	{
 		string valueType = state.ValueType(type);
 
@@ -212,11 +216,11 @@ internal sealed partial class LlvmMethodEmitter
 		if (LlvmEmitState.IsInMemory(valueType)) return new Value(address, valueType);
 
 		string result = NewValue();
-		Line(result + " = load " + valueType + ", ptr " + address + ", align " + Number(alignment));
+		Line(result + " = load " + valueType + ", ptr " + address + ", align " + Number(alignment) + alias);
 		return new Value(result, valueType);
 	}
 
-	private void Store(Value value, string address, int alignment)
+	private void Store(Value value, string address, int alignment, string alias = "")
 	{
 		if (LlvmEmitState.IsInMemory(value.Type))
 		{
@@ -224,7 +228,7 @@ internal sealed partial class LlvmMethodEmitter
 			if (value.Text != address) Copy(address, value.Text, MemorySize(value.Type));
 			return;
 		}
-		Line("store " + value.Type + " " + value.Text + ", ptr " + address + ", align " + Number(alignment));
+		Line("store " + value.Type + " " + value.Text + ", ptr " + address + ", align " + Number(alignment) + alias);
 	}
 
 	private void Copy(string destination, string source, int size)
@@ -279,12 +283,15 @@ internal sealed partial class LlvmMethodEmitter
 
 	/// <summary>
 	/// The address of an instance field of an object, of a struct behind an address or of a struct that is a
-	/// value, and what is known of that address: a multiple of <paramref name="alignment"/>.
+	/// value, and what is known of that address: a multiple of <paramref name="alignment"/>, and the kind
+	/// of memory a value read or written there lies in (<paramref name="alias"/>, see <see cref="LlvmAlias"/>).
+	/// Only a field of an object that is reached through a reference to the object has a kind.
 	/// </summary>
-	private string FieldAddress(IRExpression target, ResolvedField field, bool nullCheck, out int alignment)
+	private string FieldAddress(IRExpression target, ResolvedField field, bool nullCheck, out int alignment, out string alias)
 	{
 		var declaringType = field.DeclaringType;
 		int offset = state.Layout.FieldOffset(field);
+		alias = "";
 
 		// a field of a struct held in a variable
 		if (target is IRVariableAddress address && address.Variable.Type == declaringType)
@@ -304,7 +311,11 @@ internal sealed partial class LlvmMethodEmitter
 
 		string pointer = Pointer(target);
 		if (nullCheck) NullCheck(pointer);
-		if (!declaringType.IsValueType) alignment = state.Layout.FieldAlignment(field, LlvmLayout.PointerSize);
+		if (!declaringType.IsValueType)
+		{
+			alignment = state.Layout.FieldAlignment(field, LlvmLayout.PointerSize);
+			if (target.Type.IsObjectReference) alias = LlvmAlias.Field;
+		}
 		return Offset(pointer, offset);
 	}
 
@@ -321,7 +332,7 @@ internal sealed partial class LlvmMethodEmitter
 		{
 			// (native uint)index < (native uint)length: one comparison that also catches a negative index
 			string length = NewValue(), wide = NewValue(), inRange = NewValue(), next = NewLabel();
-			Line(length + " = load i32, ptr " + Offset(reference, LlvmLayout.ArrayLengthOffset) + ", align 4");
+			Line(length + " = load i32, ptr " + Offset(reference, LlvmLayout.ArrayLengthOffset) + ", align 4" + LlvmAlias.Length);
 			Line(wide + " = sext i32 " + length + " to i64");
 			Line(inRange + " = icmp ult i64 " + position.Text + ", " + wide);
 			Line("br i1 " + inRange + ", label %" + next + ", label %" + ThrowIndexLabel());
@@ -598,21 +609,21 @@ internal sealed partial class LlvmMethodEmitter
 
 			case IRLoadField load:
 			{
-				string address = FieldAddress(load.Target, load.Field, load.NullCheck, out int alignment);
-				return Load(address, load.Field.FieldType, alignment);
+				string address = FieldAddress(load.Target, load.Field, load.NullCheck, out int alignment, out string alias);
+				return Load(address, load.Field.FieldType, alignment, alias);
 			}
 
 			case IRFieldAddress address:
-				return new Value(FieldAddress(address.Target, address.Field, address.NullCheck, out _), "ptr");
+				return new Value(FieldAddress(address.Target, address.Field, address.NullCheck, out _, out _), "ptr");
 
 			case IRLoadStaticField load:
-				return Load(StaticFieldAddress(load.Field, out int staticAlignment), load.Field.FieldType, staticAlignment);
+				return Load(StaticFieldAddress(load.Field, out int staticAlignment), load.Field.FieldType, staticAlignment, StaticAlias(load.Field));
 
 			case IRStaticFieldAddress address:
 				return new Value(StaticFieldAddress(address.Field, out _), "ptr");
 
 			case IRLoadElement load:
-				return Load(ElementAddress(load.Array, load.Index, load.Type, load.NullCheck, load.BoundsCheck), load.Type, state.Layout.AlignOf(load.Type));
+				return Load(ElementAddress(load.Array, load.Index, load.Type, load.NullCheck, load.BoundsCheck), load.Type, state.Layout.AlignOf(load.Type), LlvmAlias.Element);
 
 			case IRElementAddress address:
 				return new Value(ElementAddress(address.Array, address.Index, address.ElementType, address.NullCheck, address.BoundsCheck), "ptr");
@@ -622,7 +633,7 @@ internal sealed partial class LlvmMethodEmitter
 				string array = Pointer(length.Array);
 				if (length.NullCheck) NullCheck(array);
 				string result = NewValue();
-				Line(result + " = load i32, ptr " + Offset(array, LlvmLayout.ArrayLengthOffset) + ", align 4");
+				Line(result + " = load i32, ptr " + Offset(array, LlvmLayout.ArrayLengthOffset) + ", align 4" + LlvmAlias.Length);
 				return new Value(result, "i32");
 			}
 
@@ -1208,8 +1219,8 @@ internal sealed partial class LlvmMethodEmitter
 
 			case IRStoreField store:
 			{
-				string address = FieldAddress(store.Target, store.Field, store.NullCheck, out int alignment);
-				Store(As(store.Value, store.Field.FieldType), address, alignment);
+				string address = FieldAddress(store.Target, store.Field, store.NullCheck, out int alignment, out string alias);
+				Store(As(store.Value, store.Field.FieldType), address, alignment, alias);
 				break;
 			}
 
@@ -1217,14 +1228,14 @@ internal sealed partial class LlvmMethodEmitter
 			{
 				var value = As(store.Value, store.Field.FieldType);
 				string address = StaticFieldAddress(store.Field, out int alignment);
-				Store(value, address, alignment);
+				Store(value, address, alignment, StaticAlias(store.Field));
 				break;
 			}
 
 			case IRStoreElement store:
 			{
 				string address = ElementAddress(store.Array, store.Index, store.ElementType, store.NullCheck, store.BoundsCheck);
-				Store(As(store.Value, store.ElementType), address, state.Layout.AlignOf(store.ElementType));
+				Store(As(store.Value, store.ElementType), address, state.Layout.AlignOf(store.ElementType), LlvmAlias.Element);
 				break;
 			}
 
@@ -1276,7 +1287,7 @@ internal sealed partial class LlvmMethodEmitter
 				// what the constructor wrote has to be visible to a thread that sees the flag set
 				string flag = NewValue(), ran = NewValue(), run = NewLabel(), done = NewLabel();
 				string address = state.StaticInitFlag(module, init.Type);
-				Line(flag + (state.Threads ? " = load atomic i8, ptr " + address + " acquire, align 1" : " = load i8, ptr " + address + ", align 1"));
+				Line(flag + (state.Threads ? " = load atomic i8, ptr " + address + " acquire, align 1" : " = load i8, ptr " + address + ", align 1") + LlvmAlias.StaticInitFlag);
 				Line(ran + " = icmp ne i8 " + flag + ", 0");
 				Line("br i1 " + ran + ", label %" + done + ", label %" + run);
 				StartBlock(run);

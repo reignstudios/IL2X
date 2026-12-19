@@ -17,7 +17,7 @@ internal sealed partial class LlvmMethodEmitter
 	private string VirtualFunction(string receiver, int slot)
 	{
 		string type = NewValue(), table = NewValue(), function = NewValue();
-		Line(type + " = load ptr, ptr " + receiver + ", align 8");
+		Line(type + " = load ptr, ptr " + receiver + ", align 8" + LlvmAlias.TypePointer);
 		Line(table + " = load ptr, ptr " + Offset(type, LlvmLayout.TypeVTableOffset) + ", align 8");
 		Line(function + " = load ptr, ptr " + Offset(table, (long)slot * LlvmLayout.PointerSize) + ", align 8");
 		return function;
@@ -164,7 +164,7 @@ internal sealed partial class LlvmMethodEmitter
 		{
 			if (lengths[dimension] is { } known) return known;
 			string length = NewValue(), wide = NewValue();
-			Line(length + " = load i32, ptr " + Offset(array, LlvmLayout.ArrayHeaderSize + 4L * dimension) + ", align 4");
+			Line(length + " = load i32, ptr " + Offset(array, LlvmLayout.ArrayHeaderSize + 4L * dimension) + ", align 4" + LlvmAlias.Length);
 			Line(wide + " = sext i32 " + length + " to i64");
 			return lengths[dimension] = wide;
 		}
@@ -238,7 +238,7 @@ internal sealed partial class LlvmMethodEmitter
 		// the type of the expression does not say what kind of array it is (System.Array): the array itself
 		// knows, the size its type states is where its elements start
 		string type = NewValue(), size = NewValue(), wide = NewValue(), elements = NewValue();
-		Line(type + " = load ptr, ptr " + reference + ", align 8");
+		Line(type + " = load ptr, ptr " + reference + ", align 8" + LlvmAlias.TypePointer);
 		Line(size + " = load i32, ptr " + Offset(type, LlvmLayout.TypeSizeOffset) + ", align 4");
 		Line(wide + " = zext i32 " + size + " to i64");
 		Line(elements + " = getelementptr i8, ptr " + reference + ", i64 " + wide);
