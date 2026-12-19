@@ -49,6 +49,7 @@ You are working on **IL2X**, an ahead-of-time compiler that takes .NET IL and em
 
 1. **IL Pipeline**
    - IL must first run through an **IL optimizer** before being handed to any emitter.
+   - A pass of the optimizer may move code only where .NET allows it. `StaticInitHoistingPass` moves the static constructor check of a `beforefieldinit` class in front of a loop that reaches it on every round, within the same `try` block or handler; a class with a static constructor of its own is never moved. What a program can notice is in SPEC.md ("When a class is initialized"), and `Tests/StaticInitLoops` fails when a class with a static constructor, a check behind an `if` or a check in a `try` block in the loop is moved.
    - Goal: maximize performance and reduce code complexity.
    - IL parsing and analysis steps should be modeled as resolved C# classes (including resolved generics) to surface AOT issues early.
 

@@ -157,6 +157,19 @@ On the C target exceptions are C `setjmp` / `longjmp`: the stack is unwound hand
 - **An exception that leaves a finalizer** ends the program like any unhandled one, as in .NET.
 - **On asm.js a method calls `setjmp` once each time it is called**, not once for each `try` block it enters. What the program does is the same; why, and what it costs, is under [asm.js](DOCS.md#asmjs) in `DOCS.md`.
 
+### When a class is initialized
+
+A class with a static constructor written out runs it exactly where .NET does: at the first access to one of its static fields, the first call of one of its static methods or constructors, and not before. That holds everywhere, loops included.
+
+A class whose static fields have initializers and that has no static constructor of its own (the C# compiler marks it `beforefieldinit`) may, by the rules of .NET, be initialized at any time before the first access to one of its static fields. .NET and IL2X both do it at that first access, with one exception in IL2X, on every target, unless the program is built with `--no-optimize`:
+
+- **A loop that reaches a static field of such a class on every round initializes the class in front of the loop.** The question whether the class is initialized is asked once, before the first round, and not in each round. The field can be reached in the loop itself or in a method the compiler inlined there. This is what lets a loop that sums into a static field run as fast as one that sums into a local (1.5 -> 0.03 ns a round on the LLVM target and with `clang`, 1.5 -> 0.4 ns with `msvc`; a program with threads on the LLVM target does not gain as long as its loops ask whether a collection waits).
+- **What a program can notice.** The initializers run before anything the first round does ahead of the access, and they also run when the loop makes no round, or leaves its first round before it reaches the field. .NET would run them later, or not at all.
+- **An initializer that throws** does so in front of the loop then, so a loop that makes no round can throw `TypeInitializationException` where .NET throws nothing. A `try` block around the loop catches the exception as before. A field that is reached inside a `try` block in the loop is not moved out of it: the `catch` in the loop sees the exception in every round, as in .NET.
+- **A field that only some rounds reach** (behind an `if`) initializes its class in the round that reaches it, as in .NET.
+
+The test `StaticInitLoops` has both kinds of class in loops, and initializers that throw.
+
 ### Static constructors that throw
 
 As in .NET, on every target: a static constructor that ends with an exception has failed for good.
