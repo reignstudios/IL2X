@@ -325,6 +325,24 @@ static unsigned long il2x_gc_stress_collect_begin_ms;
 #ifndef IL2X_GC_STRESS_HANG_MS
 #define IL2X_GC_STRESS_HANG_MS 120000ul
 #endif
+/*
+ * Set on the thread that collects for as long as the other threads are stopped. The functions of this
+ * file that call the heap of the C library ask here first, and in a stress build a call from inside a
+ * collection ends the program: the rule at il2x_gc_collect_world is checked by every stress run.
+ * Negative control: --define IL2X_GC_NEG_HEAP_IN_STOP lets the mark make its room when it needs it, as
+ * it used to, and every program that collects must end here.
+ */
+static IL2X_THREAD_LOCAL int il2x_gc_others_stopped;
+static void il2x_gc_c_heap_call(const char* who)
+{
+	if (!il2x_gc_others_stopped) return;
+	fprintf(stderr, "PortableGC selfcheck: %s calls the heap of the C library while the other threads are stopped\n", who);
+	fflush(stderr);
+	abort();
+}
+#define IL2X_GC_C_HEAP_CALL(who) il2x_gc_c_heap_call(who)
+#else
+#define IL2X_GC_C_HEAP_CALL(who) ((void)0)
 #endif
 #if defined(IL2X_GC_HAS_STACK_SCAN) && defined(_WIN32)
 /* Layout matches MEMORY_BASIC_INFORMATION; keep a private typedef so we never include windows.h. */
@@ -858,23 +876,31 @@ static void il2x_gc_park_capture_sp(il2x_gc_thread* self)
 }
 
 #if defined(IL2X_THREADS)
+/* Room for count entries of il2x_gc_park_outer_push. */
+static void il2x_gc_park_outer_reserve(il2x_gc_thread* self, unsigned count)
+{
+	unsigned capacity;
+	il2x_gc_parked* grown;
+	if (count <= self->outer_capacity) return;
+	capacity = self->outer_capacity == 0 ? 2u : self->outer_capacity * 2u;
+	while (capacity < count) capacity *= 2u;
+	IL2X_GC_C_HEAP_CALL("il2x_gc_park_outer_reserve");
+	grown = (il2x_gc_parked*)realloc(self->outer, (size_t)capacity * sizeof(il2x_gc_parked));
+	if (grown == 0)
+	{
+		fprintf(stderr, "PortableGC: out of memory for a call from native code\n");
+		fflush(stderr);
+		abort();
+	}
+	self->outer = grown;
+	self->outer_capacity = capacity;
+}
+
 /* Puts aside what the thread left, for the code that waits for a call from native code to return. */
 static void il2x_gc_park_outer_push(il2x_gc_thread* self)
 {
 	il2x_gc_parked* entry;
-	if (self->outer_count == self->outer_capacity)
-	{
-		unsigned capacity = self->outer_capacity == 0 ? 2u : self->outer_capacity * 2u;
-		il2x_gc_parked* grown = (il2x_gc_parked*)realloc(self->outer, (size_t)capacity * sizeof(il2x_gc_parked));
-		if (grown == 0)
-		{
-			fprintf(stderr, "PortableGC: out of memory for a call from native code\n");
-			fflush(stderr);
-			abort();
-		}
-		self->outer = grown;
-		self->outer_capacity = capacity;
-	}
+	il2x_gc_park_outer_reserve(self, self->outer_count + 1u);
 	entry = &self->outer[self->outer_count];
 	entry->sp = self->parked_sp;
 	memcpy((void*)&entry->jmp, (void*)&self->parked_jmp, sizeof(entry->jmp));
@@ -893,6 +919,19 @@ static void il2x_gc_park_outer_pop(il2x_gc_thread* self)
 	self->outer_count -= 1u;
 }
 #endif
+
+/*
+ * What il2x_gc_park_capture asks of the C library and of the system, ahead of it: for the thread that
+ * collects, whose capture lies where the other threads are stopped (see il2x_gc_collect_world).
+ */
+static void il2x_gc_park_prepare(il2x_gc_thread* self)
+{
+	if (self->stack_hi == 0)
+		il2x_gc_stack_bounds(&self->stack_lo, &self->stack_hi);
+#if defined(IL2X_THREADS)
+	il2x_gc_park_outer_reserve(self, self->outer_wanted);
+#endif
+}
 
 /*
  * frame is the address of a local of the function that stops the thread: the one that waits until the
@@ -1429,7 +1468,12 @@ static unsigned il2x_gc_page_hash(void* key)
 	return (unsigned)(value & (IL2X_GC_PAGE_HASH - 1));
 }
 
-static il2x_gc_page* il2x_gc_page_acquire(void)
+/*
+ * fresh: whether a node may come from the C library when none is free. Not while the other threads are
+ * stopped (see il2x_gc_collect_world): the sweep builds the directory again out of the nodes it has just
+ * taken apart, which are enough, because the objects that stay need no more nodes than all of them did.
+ */
+static il2x_gc_page* il2x_gc_page_acquire(int fresh)
 {
 	il2x_gc_page* page = il2x_gc_page_free;
 	if (page != 0)
@@ -1437,10 +1481,12 @@ static il2x_gc_page* il2x_gc_page_acquire(void)
 		il2x_gc_page_free = page->next;
 		return page;
 	}
+	if (!fresh) return 0;
+	IL2X_GC_C_HEAP_CALL("il2x_gc_page_acquire");
 	return (il2x_gc_page*)malloc(sizeof(il2x_gc_page));
 }
 
-static il2x_gc_page_ref* il2x_gc_ref_acquire(void)
+static il2x_gc_page_ref* il2x_gc_ref_acquire(int fresh)
 {
 	il2x_gc_page_ref* ref = il2x_gc_ref_free;
 	if (ref != 0)
@@ -1448,10 +1494,12 @@ static il2x_gc_page_ref* il2x_gc_ref_acquire(void)
 		il2x_gc_ref_free = ref->next;
 		return ref;
 	}
+	if (!fresh) return 0;
+	IL2X_GC_C_HEAP_CALL("il2x_gc_ref_acquire");
 	return (il2x_gc_page_ref*)malloc(sizeof(il2x_gc_page_ref));
 }
 
-static void il2x_gc_page_add(il2x_gc_object* object)
+static void il2x_gc_page_add(il2x_gc_object* object, int fresh)
 {
 	il2x_u8* start = (il2x_u8*)object;
 	/* Include trailing alloc pad so one-past-end payload pointers still resolve (conservative). */
@@ -1466,14 +1514,14 @@ static void il2x_gc_page_add(il2x_gc_object* object)
 		while (entry != 0 && entry->key != (void*)page) entry = entry->next;
 		if (entry == 0)
 		{
-			entry = il2x_gc_page_acquire();
+			entry = il2x_gc_page_acquire(fresh);
 			if (entry == 0) continue;
 			entry->key = page;
 			entry->refs = 0;
 			entry->next = il2x_gc_pages[bucket];
 			il2x_gc_pages[bucket] = entry;
 		}
-		ref = il2x_gc_ref_acquire();
+		ref = il2x_gc_ref_acquire(fresh);
 		if (ref == 0) continue;
 		ref->object = object;
 		ref->next = entry->refs;
@@ -1508,16 +1556,49 @@ static il2x_gc_object* il2x_gc_find_object(void* pointer)
 static il2x_gc_object** il2x_gc_gray;
 static size_t il2x_gc_gray_count;
 static size_t il2x_gc_gray_capacity;
+/*
+ * How many objects the list has when a collection begins. The walk that clears the marks counts them
+ * anyway; to count only those that can hold references made that walk about a third slower with msvc.
+ */
+static size_t il2x_gc_gray_wanted;
+
+/*
+ * Room for every object the mark can push (il2x_gc_gray_wanted), made before the mark begins: an object
+ * is pushed once at most, when its mark is set. The mark runs while the
+ * other threads are stopped and calls nothing of the C library that has a lock (see
+ * il2x_gc_collect_world). Returns whether the room is there.
+ */
+static int il2x_gc_gray_reserve(void)
+{
+	size_t capacity;
+	il2x_gc_object** grown;
+	if (il2x_gc_gray_wanted <= il2x_gc_gray_capacity) return 1;
+	capacity = il2x_gc_gray_capacity == 0 ? 256 : il2x_gc_gray_capacity * 2;
+	if (capacity < il2x_gc_gray_wanted) capacity = il2x_gc_gray_wanted;
+	IL2X_GC_C_HEAP_CALL("il2x_gc_gray_reserve");
+	grown = (il2x_gc_object**)realloc(il2x_gc_gray, capacity * sizeof(il2x_gc_object*));
+	if (grown == 0) return 0;
+	il2x_gc_gray = grown;
+	il2x_gc_gray_capacity = capacity;
+	return 1;
+}
 
 static void il2x_gc_gray_push(il2x_gc_object* object)
 {
+#if defined(IL2X_GC_NEG_HEAP_IN_STOP)
+	/* Negative control: see il2x_gc_c_heap_call. */
 	if (il2x_gc_gray_count == il2x_gc_gray_capacity)
 	{
-		size_t capacity = il2x_gc_gray_capacity == 0 ? 256 : il2x_gc_gray_capacity * 2;
-		il2x_gc_object** grown = (il2x_gc_object**)realloc(il2x_gc_gray, capacity * sizeof(il2x_gc_object*));
-		if (grown == 0) return;
-		il2x_gc_gray = grown;
-		il2x_gc_gray_capacity = capacity;
+		il2x_gc_gray_wanted = il2x_gc_gray_count + 1;
+		(void)il2x_gc_gray_reserve();
+	}
+#endif
+	if (il2x_gc_gray_count == il2x_gc_gray_capacity)
+	{
+		/* more objects were pushed than il2x_gc_collect_world counted */
+		fprintf(stderr, "PortableGC: the mark has no room for another object (%lu)\n", (unsigned long)il2x_gc_gray_capacity);
+		fflush(stderr);
+		abort();
 	}
 	il2x_gc_gray[il2x_gc_gray_count++] = object;
 }
@@ -2043,6 +2124,12 @@ static void il2x_gc_pages_clear(void)
 	}
 }
 
+/*
+ * Under the heap lock. Without IL2X_GC_STRESS the other threads run again by now (see
+ * il2x_gc_collect_world): the sweep gives the dead objects back to the C library, which it may not do
+ * while they are stopped. Nothing they can do meets it: what it frees is unreachable, and the lists it
+ * changes are changed under the heap lock only.
+ */
 static void il2x_gc_sweep(void)
 {
 	il2x_gc_object** link = &il2x_gc_all;
@@ -2074,7 +2161,7 @@ static void il2x_gc_sweep(void)
 
 	il2x_gc_pages_clear();
 	for (live = il2x_gc_all; live != 0; live = live->next_all)
-		il2x_gc_page_add(live);
+		il2x_gc_page_add(live, 0);
 }
 
 /* How long a collection waits for the other threads to stop before it gives up and reports it (a bug signal). */
@@ -2121,6 +2208,57 @@ static void il2x_gc_stress_dump_threads(const char* why)
 	fflush(stderr);
 }
 
+/*
+ * What the collector has to say while the other threads are stopped, and that does not end the program:
+ * kept here and printed when they run again (il2x_gc_stop_messages_print). Written under the heap lock.
+ * It is put together here and not by the printf family of the C library, which reads the locale, and
+ * the locale has a lock like the streams have (see il2x_gc_collect_world). What does not fit is left out.
+ */
+#define IL2X_GC_STOP_MESSAGE_ROOM 1024
+static char il2x_gc_stop_messages[IL2X_GC_STOP_MESSAGE_ROOM];
+static size_t il2x_gc_stop_messages_length;
+
+static void il2x_gc_stop_message_text(const char* text)
+{
+	while (*text != 0 && il2x_gc_stop_messages_length != IL2X_GC_STOP_MESSAGE_ROOM)
+		il2x_gc_stop_messages[il2x_gc_stop_messages_length++] = *text++;
+}
+
+static void il2x_gc_stop_message_number(unsigned long value)
+{
+	char digits[24];
+	unsigned count = 0;
+	do
+	{
+		digits[count++] = (char)('0' + (int)(value % 10ul));
+		value /= 10ul;
+	} while (value != 0ul);
+	while (count != 0 && il2x_gc_stop_messages_length != IL2X_GC_STOP_MESSAGE_ROOM)
+		il2x_gc_stop_messages[il2x_gc_stop_messages_length++] = digits[--count];
+}
+
+/*
+ * After the collection, without the heap lock. A function of its own, so that the copy does not lie in
+ * the frame of il2x_gc_collect_world (see IL2X_GC_STOP_FRAME).
+ */
+#if defined(IL2X_GC_HAS_STACK_SCAN)
+IL2X_GC_PARK_NOINLINE
+#endif
+static void il2x_gc_stop_messages_print(void)
+{
+	char text[IL2X_GC_STOP_MESSAGE_ROOM];
+	size_t length;
+	IL2X_GC_HEAP_LOCK();
+	length = il2x_gc_stop_messages_length;
+	memcpy(text, il2x_gc_stop_messages, length);
+	il2x_gc_stop_messages_length = 0;
+	IL2X_GC_HEAP_UNLOCK();
+	if (length == 0) return;
+	fwrite(text, 1, length, stderr);
+	fflush(stderr);
+}
+
+/* Inside a collection, under the heap lock: the line is printed when the collection is over. */
 static void il2x_gc_stress_progress(const char* where)
 {
 	unsigned long now = il2x_gc_now_ms();
@@ -2128,14 +2266,17 @@ static void il2x_gc_stress_progress(const char* where)
 		|| (il2x_gc_collect_serial % 1000ul) == 0ul
 		|| (now - il2x_gc_stress_last_progress_ms) >= 5000ul)
 	{
-		fprintf(stderr,
-			"PortableGC stress progress: collect=%lu alloc=%lu quarantine=%lu where=%s elapsed_ms=%lu\n",
-			(unsigned long)il2x_gc_collect_serial,
-			(unsigned long)il2x_gc_alloc_serial,
-			(unsigned long)il2x_gc_quarantine_count,
-			where != 0 ? where : "?",
-			now);
-		fflush(stderr);
+		il2x_gc_stop_message_text("PortableGC stress progress: collect=");
+		il2x_gc_stop_message_number((unsigned long)il2x_gc_collect_serial);
+		il2x_gc_stop_message_text(" alloc=");
+		il2x_gc_stop_message_number((unsigned long)il2x_gc_alloc_serial);
+		il2x_gc_stop_message_text(" quarantine=");
+		il2x_gc_stop_message_number((unsigned long)il2x_gc_quarantine_count);
+		il2x_gc_stop_message_text(" where=");
+		il2x_gc_stop_message_text(where != 0 ? where : "?");
+		il2x_gc_stop_message_text(" elapsed_ms=");
+		il2x_gc_stop_message_number(now);
+		il2x_gc_stop_message_text("\n");
 		il2x_gc_stress_last_progress_ms = now;
 	}
 }
@@ -2608,11 +2749,37 @@ il2x_bool il2x_gc_finalizer_pending(void)
 }
 #endif /* IL2X_FINALIZERS */
 
+/* Under the heap lock: no collection for the next 256 KiB that are allocated, unless one is asked for. */
+static void il2x_gc_collect_back_off(void)
+{
+	size_t until = il2x_gc_allocated + 256 * 1024;
+	if (until > il2x_gc_stw_backoff_until) il2x_gc_stw_backoff_until = until;
+}
+
+/*
+ * From the moment the other threads are stopped until they run again, the collector calls nothing of the
+ * C library that takes a lock: not malloc, realloc or free, and no stream. A thread that is stopped from
+ * outside (where the system can do that) can be in the middle of such a call and hold the lock, and
+ * would keep it until the collection is over. So:
+ *
+ *   - the mark has its room before it begins (il2x_gc_gray_reserve), and the lists it fills during a
+ *     collection have theirs from the time an object was added to them (il2x_gc_finalizer_add);
+ *   - the sweep, which frees the dead objects, runs when the other threads run again, still under the
+ *     heap lock (a stress build frees nothing and sweeps before that);
+ *   - the thread that collects makes the room for what it leaves of itself before it asks the others to
+ *     stop (il2x_gc_park_prepare), and leaves it where it always did, in front of the mark;
+ *   - a message is kept and printed afterwards (il2x_gc_stop_message_text).
+ *
+ * What is left are the messages in front of abort(), and the reports of IL2X_GC_STRESS.
+ */
 IL2X_GC_STOP_FRAME
 static void il2x_gc_collect_world(void)
 {
 	il2x_gc_object* object;
 	il2x_u32 previous_state = IL2X_GC_STATE_RUNNING;
+#if defined(IL2X_GC_STRESS)
+	size_t messages = 0;
+#endif
 #if defined(IL2X_GC_HAS_STACK_SCAN)
 	volatile char frame = 0;
 #endif
@@ -2633,6 +2800,11 @@ static void il2x_gc_collect_world(void)
 	il2x_gc_collecting = 1;
 	il2x_gc_stw_owner = il2x_gc_self; /* cooperate/heap_lock: only this thread skips the park path */
 	IL2X_GC_HEAP_UNLOCK();
+
+#if defined(IL2X_GC_HAS_STACK_SCAN)
+	/* what the capture below would ask of the C library, while that is still allowed (see above) */
+	if (il2x_gc_self != 0) il2x_gc_park_prepare(il2x_gc_self);
+#endif
 
 #if defined(IL2X_THREADS)
 	il2x_gc_stop_requested = 1;
@@ -2706,11 +2878,8 @@ static void il2x_gc_collect_world(void)
 
 	IL2X_GC_HEAP_LOCK();
 
-	il2x_gc_collections_completed += 1u;
 #if defined(IL2X_GC_STRESS)
-	il2x_gc_collect_serial = il2x_gc_collections_completed;
 	il2x_gc_stress_collect_begin_ms = il2x_gc_now_ms();
-	il2x_gc_stress_progress("collect_begin");
 #endif
 	{
 		size_t walked = 0;
@@ -2723,7 +2892,41 @@ static void il2x_gc_collect_world(void)
 #endif
 			if (++walked > 100000000) break; /* corrupt next_all cycle guard */
 		}
+		il2x_gc_gray_wanted = walked;
 	}
+
+	/*
+	 * The threads have stopped themselves, none of them inside the C library with a lock of it, and no
+	 * object is added from here on: the last moment for the room of the mark. Where threads are stopped
+	 * from outside, this lies before the first of them is stopped.
+	 */
+#if !defined(IL2X_GC_NEG_HEAP_IN_STOP)
+	if (!il2x_gc_gray_reserve())
+	{
+		/* No memory for it. Nothing is marked yet, so nothing is freed: the collection is given up. */
+		il2x_gc_collect_back_off();
+		il2x_gc_collecting = 0;
+		il2x_gc_stw_owner = 0;
+#if defined(IL2X_GC_STRESS)
+		il2x_gc_stress_collect_begin_ms = 0;
+#endif
+		IL2X_GC_HEAP_UNLOCK();
+#if defined(IL2X_THREADS)
+		il2x_gc_stop_requested = 0;
+		if (il2x_gc_self != 0) il2x_gc_self->state = previous_state;
+#endif
+		return;
+	}
+#endif
+#if defined(IL2X_GC_STRESS)
+	il2x_gc_others_stopped = 1;
+#endif
+
+	il2x_gc_collections_completed += 1u;
+#if defined(IL2X_GC_STRESS)
+	il2x_gc_collect_serial = il2x_gc_collections_completed;
+	il2x_gc_stress_progress("collect_begin");
+#endif
 
 	il2x_gc_gray_count = 0;
 #if defined(IL2X_GC_HAS_STACK_SCAN)
@@ -2812,8 +3015,30 @@ static void il2x_gc_collect_world(void)
 #endif
 #if defined(IL2X_GC_STRESS)
 	il2x_gc_stress_check_hang("before_sweep");
-#endif
+	/*
+	 * A stress build frees nothing (il2x_gc_diag_quarantine), and what is dead has to be poisoned
+	 * before a thread can touch it again: its sweep runs while the others are stopped.
+	 */
 	il2x_gc_sweep();
+	il2x_gc_stress_progress("collect_end");
+	il2x_gc_stress_collect_begin_ms = 0;
+	messages = il2x_gc_stop_messages_length;
+	il2x_gc_others_stopped = 0;
+#endif
+
+	/*
+	 * The other threads run again from here. The heap lock is kept: everything that is marked stays,
+	 * and what is not can no longer be reached, so the rest of the collection needs no thread stopped,
+	 * only the lists as they are. A thread that allocates, attaches or collects waits for the lock.
+	 */
+#if defined(IL2X_THREADS)
+	il2x_gc_stop_requested = 0;
+	if (il2x_gc_self != 0) il2x_gc_self->state = previous_state;
+#endif
+
+#if !defined(IL2X_GC_STRESS)
+	il2x_gc_sweep();
+#endif
 
 	if (il2x_gc_allocated * 2 > il2x_gc_threshold)
 		il2x_gc_threshold = il2x_gc_allocated * 2;
@@ -2827,13 +3052,7 @@ static void il2x_gc_collect_world(void)
 	IL2X_GC_HEAP_UNLOCK();
 
 #if defined(IL2X_GC_STRESS)
-	il2x_gc_stress_progress("collect_end");
-	il2x_gc_stress_collect_begin_ms = 0;
-#endif
-
-#if defined(IL2X_THREADS)
-	il2x_gc_stop_requested = 0;
-	if (il2x_gc_self != 0) il2x_gc_self->state = previous_state;
+	if (messages != 0) il2x_gc_stop_messages_print();
 #endif
 }
 
@@ -2891,7 +3110,7 @@ static void* il2x_gc_alloc_common(size_t size, il2x_u32 kind, const il2x_u32* re
 		IL2X_GC_HEAP_LOCK();
 		object->next_all = il2x_gc_all;
 		il2x_gc_all = object;
-		il2x_gc_page_add(object);
+		il2x_gc_page_add(object, 1);
 		il2x_gc_allocated += size;
 #if !defined(IL2X_GC_CONSERVATIVE)
 		/*
