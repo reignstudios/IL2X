@@ -171,6 +171,47 @@ namespace System
 		public InvalidCastException(string? message) : base(message) { }
 	}
 
+	/// <summary>
+	/// The static constructor of a type has thrown: what the access that ran the constructor throws, and every
+	/// later access to the type, with the exception of the constructor as <see cref="Exception.InnerException"/>.
+	/// </summary>
+	public sealed unsafe class TypeInitializationException : SystemException
+	{
+		private string? _typeName;
+
+		/// <summary>The name as the runtime has it (UTF-8 text), until the name is asked for.</summary>
+		private readonly byte* _nativeTypeName;
+
+		public TypeInitializationException(string? fullTypeName, Exception? innerException)
+			: base(null, innerException)
+		{
+			_typeName = fullTypeName ?? "";
+		}
+
+		/// <summary>
+		/// For the runtime (IL2X.Runtime.ThrowHelper). It makes the exception in a place where no method can
+		/// be called (a thread of asm.js could be suspended in one), so this only stores what it is given,
+		/// and the name becomes a string when the program asks for it.
+		/// </summary>
+		internal TypeInitializationException(byte* typeName, Exception? innerException)
+			: base(null, innerException)
+		{
+			_nativeTypeName = typeName;
+		}
+
+		public string TypeName
+		{
+			get
+			{
+				// two threads that come here at once store strings with the same text
+				if (_typeName == null) _typeName = _nativeTypeName != null ? String.CreateFromUtf8(_nativeTypeName) : "";
+				return _typeName;
+			}
+		}
+
+		public override string Message => "The type initializer for '" + TypeName + "' threw an exception.";
+	}
+
 	public class ArrayTypeMismatchException : SystemException
 	{
 		public ArrayTypeMismatchException() : base("Attempted to access an element as a type incompatible with the array.") { }

@@ -182,18 +182,33 @@ internal sealed class CTypeEmitter
 		}
 		if (staticConstructor != null)
 		{
-			// Deviation from .NET: a static constructor that throws is not run again and no
-			// TypeInitializationException is raised; the original exception propagates.
 			// IL2X_STATIC_INIT (il2x_runtime.h) sets the flag and calls the constructor; in programs with
-			// threads it also makes other threads wait until the constructor has finished.
+			// threads it also makes other threads wait until the constructor has finished. A constructor
+			// that throws has failed, as in .NET: the runtime keeps a TypeInitializationException for the
+			// type in the variable it is given here, and every access to the type throws it.
 			Separate(code);
-			code.Append("il2x_bool ").Append(names.StaticInitFlag(type)).Append(";\n\n");
+			string flag = names.StaticInitFlag(type), failure = flag + "_failure", failureName = "0";
+			code.Append("il2x_bool ").Append(flag).Append(";\n");
+			code.Append("static il2x_object* ").Append(failure).Append(";\n");
+			if (!state.Target.StripTypeNames)
+			{
+				failureName = CEmitState.StringLiteral(type.FullName);
+				if (failureName.Length - 2 > MaxStringLiteralLength)
+				{
+					// as for the name in the description of the type: an array of characters
+					failureName = flag + "_name";
+					code.Append("static const char ").Append(failureName).Append("[] =\n{\n");
+					AppendBytes(code, Encoding.UTF8.GetBytes(type.FullName + "\0"));
+					code.Append("};\n");
+				}
+			}
+			code.Append('\n');
 			if (state.UsesResumableAbi(staticConstructor))
 			{
 				// cctor is resumable; IL2X_STATIC_INIT still expects void(*)(void). Nested sync
 				// il2x_resumable_run is correct until a scheduler exists: waiters that would block
 				// then park by return-to-scheduler instead of nested run (see plan static-constructors).
-				// Propagate uncaught exceptions so IL2X_STATIC_INIT does not mark the type done.
+				// Propagate uncaught exceptions: il2x_throw then marks the type as failed.
 				string runner = names.StaticInitFunction(type) + "_run";
 				code.Append("static void ").Append(runner).Append("(void)\n{\n");
 				code.Append("\tif (il2x_resumable_run((il2x_resumable_fn)").Append(names.Method(staticConstructor))
@@ -201,12 +216,12 @@ internal sealed class CTypeEmitter
 					.Append(") == IL2X_RESUMABLE_EXCEPTION)\n");
 				code.Append("\t\til2x_throw(il2x_exception_current);\n}\n\n");
 				code.Append("void ").Append(names.StaticInitFunction(type)).Append("(void)\n{\n\tIL2X_STATIC_INIT(")
-					.Append(names.StaticInitFlag(type)).Append(", ").Append(runner).Append(");\n}\n");
+					.Append(flag).Append(", ").Append(failure).Append(", ").Append(runner).Append(", ").Append(failureName).Append(");\n}\n");
 			}
 			else
 			{
 				code.Append("void ").Append(names.StaticInitFunction(type)).Append("(void)\n{\n\tIL2X_STATIC_INIT(")
-					.Append(names.StaticInitFlag(type)).Append(", ").Append(names.Method(staticConstructor)).Append(");\n}\n");
+					.Append(flag).Append(", ").Append(failure).Append(", ").Append(names.Method(staticConstructor)).Append(", ").Append(failureName).Append(");\n}\n");
 			}
 		}
 

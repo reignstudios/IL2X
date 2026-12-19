@@ -57,12 +57,4 @@ il2x_object* il2x_unwind_caught(void);
  */
 IL2X_NORETURN void il2x_unwind_unhandled(void);
 
-/*
- * A static constructor of a program with threads is called by il2x_static_init, which must return: other
- * threads wait for it. So the constructor is called through a function that catches what it throws and
- * keeps it here, and the exception is thrown again when il2x_static_init has returned.
- */
-void il2x_unwind_keep(void);
-void il2x_unwind_throw_kept(void);
-
 #endif

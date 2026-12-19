@@ -267,8 +267,6 @@ internal sealed class LlvmRuntime
 		Function("il2x_unwind_take", "void", "ptr", "void (*{0})(il2x_object*)", header: UnwindHeader);
 		Function("il2x_unwind_caught", "ptr", "", "il2x_object* (*{0})(void)", header: UnwindHeader);
 		Function("il2x_unwind_unhandled", "void", "", "void (*{0})(void)", noReturn: true, header: UnwindHeader);
-		Function("il2x_unwind_keep", "void", "", "void (*{0})(void)", header: UnwindHeader);
-		Function("il2x_unwind_throw_kept", "void", "", "void (*{0})(void)", header: UnwindHeader);
 		Global("il2x_exception_current", "ptr", "il2x_object** {0}", threadLocal: true);
 		Global("il2x_unwind_handlers_run", "i8", "volatile il2x_bool* {0}", header: UnwindHeader);
 
@@ -296,7 +294,9 @@ internal sealed class LlvmRuntime
 		Function("il2x_thread_statics_create", "ptr", "", "char* (*{0})(void)");
 
 		// ---- static constructors and types ----
-		Function("il2x_static_init", "void", "ptr, ptr", "void (*{0})(il2x_bool*, void (*)(void))");
+		Function("il2x_static_init", "ptr", "ptr, ptr, ptr, ptr", "il2x_object* (*{0})(il2x_bool*, il2x_object**, void (*)(void), const char*)");
+		Function("il2x_static_init_failed", "void", "ptr", "void (*{0})(il2x_object*)");
+		Function("il2x_static_init_failure", "ptr", "ptr, ptr", "il2x_object* (*{0})(void*, il2x_object*)");
 		foreach (string kind in new[] { "class", "interface", "exact", "array" })
 		{
 			Function("il2x_is_instance_of_" + kind, "ptr", "ptr, ptr", "il2x_object* (*{0})(il2x_object*, const il2x_type*)");

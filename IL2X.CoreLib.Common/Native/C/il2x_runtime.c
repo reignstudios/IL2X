@@ -450,10 +450,13 @@ void il2x_condition_notify_all(il2x_condition* condition)
 
 /* ---- static constructors ---- */
 
-#if defined(IL2X_THREADS)
-
 /*
- * A static constructor runs once, on the first thread that needs the type. Other threads that need the type
+ * A static constructor runs once. One that ends with an exception has failed for good, as in .NET: the
+ * exception is wrapped in a TypeInitializationException (il2x_static_init_failure, a function of the core
+ * library), which is kept in the variable the type has for it and thrown at this access and at every later
+ * one. The flag of such a type stays unset, so those accesses come back to il2x_static_init.
+ *
+ * With threads the constructor runs on the first thread that needs the type. Other threads that need the type
  * wait until it has finished, with the two exceptions .NET makes as well:
  *
  *   - The thread that runs the constructor needs the type again (a constructor that calls a method of its own
@@ -471,8 +474,49 @@ typedef struct il2x_static_init_record
 	struct il2x_static_init_record* previous; /* constructor the same thread was running when it started this one */
 	il2x_static_init_thread* owner;
 	il2x_bool* flag;
+	il2x_object** failure;                    /* where the exception of a failed constructor is kept */
+	const char* name;                         /* of the type, for that exception */
 	il2x_exception_frame* frame;              /* innermost protected region when the constructor started */
+	il2x_bool wrapping;                       /* the exception of the constructor is being wrapped */
 } il2x_static_init_record;
+
+#if !defined(IL2X_THREADS)
+
+/* innermost constructor that is running */
+static il2x_static_init_record* il2x_static_init_current = 0;
+#define IL2X_STATIC_INIT_CURRENT() il2x_static_init_current
+
+void il2x_static_init_failed(il2x_object* exception)
+{
+	il2x_static_init_record* record = il2x_static_init_current;
+	il2x_gc_add_roots(record->failure, record->failure + 1);
+	*record->failure = exception;
+	*record->flag = 0;
+	il2x_static_init_current = record->previous;
+}
+
+il2x_object* il2x_static_init(il2x_bool* flag, il2x_object** failure, void (*constructor)(void), const char* name)
+{
+	il2x_static_init_record record;
+	if (*failure != 0) return *failure;
+
+	record.previous = il2x_static_init_current;
+	record.flag = flag;
+	record.failure = failure;
+	record.name = name;
+	record.frame = il2x_exception_frame_top;
+	record.wrapping = 0;
+	il2x_static_init_current = &record;
+	/* set first: a constructor that needs its own type again carries on with what is initialized so far */
+	*flag = 1;
+	constructor();
+	/* a constructor that failed without unwinding past this function was taken off by il2x_static_init_failed */
+	if (il2x_static_init_current != &record) return *failure;
+	il2x_static_init_current = record.previous;
+	return 0;
+}
+
+#else
 
 struct il2x_static_init_thread
 {
@@ -505,9 +549,11 @@ static il2x_static_init_thread* il2x_static_init_self_ptr(void)
 }
 #else
 static IL2X_THREAD_LOCAL il2x_static_init_thread il2x_static_init_self = { 0, 0 };
+#define il2x_static_init_self_ptr() (&il2x_static_init_self)
 #endif
+#define IL2X_STATIC_INIT_CURRENT() (il2x_static_init_self_ptr()->running)
 
-/* Guards the list and the fields of all records and threads. */
+/* Guards the list, the fields of all records and threads, and the exceptions of failed constructors. */
 static il2x_mutex il2x_static_init_mutex = IL2X_MUTEX_INIT;
 static il2x_condition il2x_static_init_finished = IL2X_CONDITION_INIT;
 static il2x_static_init_record* il2x_static_init_running = 0;
@@ -530,24 +576,25 @@ il2x_bool il2x_static_init_done(il2x_bool* flag)
 }
 #endif
 
-/* Marks the innermost constructor of this thread as done and wakes the threads waiting for it. */
-static void il2x_static_init_finish(void)
+/*
+ * The innermost constructor of this thread has ended: it is done, or it has failed with the exception. Wakes
+ * the threads waiting for it, which find the flag set or the exception.
+ */
+static void il2x_static_init_finish(il2x_object* exception)
 {
-#if defined(IL2X_THREAD_EMULATION)
 	il2x_static_init_thread* self = il2x_static_init_self_ptr();
-#else
-	il2x_static_init_thread* self = &il2x_static_init_self;
-#endif
 	il2x_static_init_record* record = self->running;
 	il2x_static_init_record** link;
 
+	if (exception != 0) il2x_gc_add_roots(record->failure, record->failure + 1);
 	il2x_mutex_lock(&il2x_static_init_mutex);
 	for (link = &il2x_static_init_running; *link != record; link = &(*link)->next)
 	{
 	}
 	*link = record->next;
 	self->running = record->previous;
-	IL2X_STATIC_INIT_SET(record->flag);
+	if (exception != 0) *record->failure = exception;
+	else IL2X_STATIC_INIT_SET(record->flag);
 #if defined(IL2X_THREAD_EMULATION)
 	il2x_emulation_wake_static_init();
 #else
@@ -556,13 +603,16 @@ static void il2x_static_init_finish(void)
 	il2x_mutex_unlock(&il2x_static_init_mutex);
 }
 
-void il2x_static_init(il2x_bool* flag, void (*constructor)(void))
+void il2x_static_init_failed(il2x_object* exception)
 {
-#if defined(IL2X_THREAD_EMULATION)
+	il2x_static_init_finish(exception);
+}
+
+il2x_object* il2x_static_init(il2x_bool* flag, il2x_object** failure, void (*constructor)(void), const char* name)
+{
 	il2x_static_init_thread* self = il2x_static_init_self_ptr();
+#if defined(IL2X_THREAD_EMULATION)
 	il2x_resumable_thread* rt = il2x_resumable_current();
-#else
-	il2x_static_init_thread* self = &il2x_static_init_self;
 #endif
 	il2x_static_init_record record;
 	il2x_static_init_record* other;
@@ -571,15 +621,17 @@ void il2x_static_init(il2x_bool* flag, void (*constructor)(void))
 	il2x_mutex_lock(&il2x_static_init_mutex);
 	while (1)
 	{
-		if (*flag)
+		/* done, or failed: by another thread while this one waited, or at an earlier access */
+		if (*flag || *failure != 0)
 		{
+			il2x_object* failed = *flag ? 0 : *failure;
 			self->waiting = 0;
 #if defined(IL2X_THREAD_EMULATION)
 			if (rt != 0 && rt->sync_phase == IL2X_STATIC_INIT_SYNC_PHASE)
 				rt->sync_phase = 0;
 #endif
 			il2x_mutex_unlock(&il2x_static_init_mutex);
-			return;
+			return failed;
 		}
 
 		for (other = il2x_static_init_running; other != 0 && other->flag != flag; other = other->next)
@@ -594,7 +646,7 @@ void il2x_static_init(il2x_bool* flag, void (*constructor)(void))
 		if (thread == self)
 		{
 			il2x_mutex_unlock(&il2x_static_init_mutex);
-			return;
+			return 0;
 		}
 
 		self->waiting = other;
@@ -607,7 +659,7 @@ void il2x_static_init(il2x_bool* flag, void (*constructor)(void))
 		if (rt != 0) rt->sync_phase = IL2X_STATIC_INIT_SYNC_PHASE;
 		il2x_emulation_park_sync(-1);
 		il2x_mutex_unlock(&il2x_static_init_mutex);
-		return;
+		return 0;
 #else
 		il2x_condition_wait(&il2x_static_init_finished, &il2x_static_init_mutex, -1);
 		self->waiting = 0;
@@ -624,16 +676,51 @@ void il2x_static_init(il2x_bool* flag, void (*constructor)(void))
 	record.previous = self->running;
 	record.owner = self;
 	record.flag = flag;
+	record.failure = failure;
+	record.name = name;
 	record.frame = il2x_exception_frame_top;
+	record.wrapping = 0;
 	il2x_static_init_running = &record;
 	self->running = &record;
 	il2x_mutex_unlock(&il2x_static_init_mutex);
 
 	constructor();
-	il2x_static_init_finish();
+	/* a constructor that failed without unwinding past this function was taken off by il2x_static_init_failed */
+	if (self->running != &record) return *failure;
+	il2x_static_init_finish(0);
+	return 0;
 }
 
 #endif
+
+/*
+ * An exception unwinds to the frame (il2x_throw): the static constructors of this thread that started inside
+ * the protected region of that frame are left by it and have failed. The exception that goes on is the
+ * TypeInitializationException of the outermost of them.
+ */
+static il2x_object* il2x_static_init_unwind(il2x_exception_frame* frame, il2x_object* exception)
+{
+	il2x_static_init_record* record;
+	while ((record = IL2X_STATIC_INIT_CURRENT()) != 0 && record->frame == frame)
+	{
+		if (!record->wrapping)
+		{
+			record->wrapping = 1;
+#if defined(IL2X_PORTABLE_GC)
+			/* nothing else holds the object while the other one is created */
+			il2x_gc_set_thrown(exception);
+#endif
+			/* when this throws (no memory), il2x_throw comes by here again and the type fails with that exception as it is */
+			exception = il2x_static_init_failure((void*)record->name, exception);
+		}
+#if defined(IL2X_PORTABLE_GC)
+		/* and nothing holds this one until it is in the variable of the type */
+		il2x_gc_set_thrown(exception);
+#endif
+		il2x_static_init_failed(exception);
+	}
+	return exception;
+}
 
 /* ---- exceptions ---- */
 
@@ -712,22 +799,8 @@ void il2x_throw(il2x_object* exception)
 	if (exception == 0) il2x_throw_null_reference();
 
 	frame = il2x_exception_frame_top;
+	exception = il2x_static_init_unwind(frame, exception);
 	if (frame == 0) il2x_unhandled_exception(exception);
-
-#if defined(IL2X_THREADS)
-	/*
-	 * Static constructors that started inside the protected region the exception unwinds to are left by it.
-	 * Like without threads they count as done, so threads waiting for them carry on.
-	 */
-	{
-#if defined(IL2X_THREAD_EMULATION)
-		il2x_static_init_thread* self = il2x_static_init_self_ptr();
-#else
-		il2x_static_init_thread* self = &il2x_static_init_self;
-#endif
-		while (self->running != 0 && self->running->frame == frame) il2x_static_init_finish();
-	}
-#endif
 
 	il2x_exception_frame_top = frame->previous;
 	il2x_exception_current = exception;

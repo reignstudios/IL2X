@@ -275,19 +275,48 @@ void il2x_runtime_shutdown(void);
 /*
  * Generated code keeps one flag per type with a static constructor and tests it before the type is used:
  *
- *     if (!IL2X_STATIC_INIT_DONE(flag)) run();     with     void run(void) { IL2X_STATIC_INIT(flag, constructor); }
+ *     if (!IL2X_STATIC_INIT_DONE(flag)) run();
+ *     void run(void) { IL2X_STATIC_INIT(flag, failure, constructor, name); }
  *
  * Without threads the flag is set before the constructor runs, so a constructor that needs its own type again
  * carries on with what is initialized so far, like in .NET. With threads il2x_static_init also makes sure that
  * the constructor runs once and that other threads wait until it has finished; there the flag is only set when
  * the constructor is done.
+ *
+ * A constructor that ends with an exception has failed, and the type with it: 'failure', a variable of the
+ * type, then holds the TypeInitializationException every access to the type throws from there on, and the
+ * flag stays unset. 'name' is the name of the type for that exception, or 0.
+ *
+ * il2x_static_init returns 0, or the exception to throw when the constructor has failed, at this access or at
+ * an earlier one. Where exceptions are thrown with il2x_throw it does not return from the access that fails:
+ * il2x_throw, on its way out of the constructor, marks the type as failed and goes on with the
+ * TypeInitializationException. Code that throws in another way (the LLVM target) catches what the constructor
+ * throws in the function it passes as 'constructor', and calls il2x_static_init_failed there.
  */
+il2x_object* il2x_static_init(il2x_bool* flag, il2x_object** failure, void (*constructor)(void), const char* name);
+#define IL2X_STATIC_INIT(flag, failure, constructor, name) \
+	do \
+	{ \
+		il2x_object* il2x_static_init_result = il2x_static_init(&(flag), &(failure), constructor, name); \
+		if (il2x_static_init_result != 0) il2x_throw(il2x_static_init_result); \
+	} while (0)
+
+/*
+ * The innermost static constructor this thread runs has ended with an exception: the type has failed, and
+ * 'exception' is what accesses to it throw from here on.
+ */
+void il2x_static_init_failed(il2x_object* exception);
+
+/*
+ * The exception for a type whose static constructor has thrown 'exception': a TypeInitializationException
+ * with the name of the type ('name', UTF-8, or 0) and 'exception' inside it. A function of the core library
+ * (IL2X.Runtime.ThrowHelper).
+ */
+il2x_object* il2x_static_init_failure(void* name, il2x_object* exception);
+
 #if !defined(IL2X_THREADS)
 #define IL2X_STATIC_INIT_DONE(flag) (flag)
-#define IL2X_STATIC_INIT(flag, constructor) ((flag) = 1, constructor())
 #else
-void il2x_static_init(il2x_bool* flag, void (*constructor)(void));
-#define IL2X_STATIC_INIT(flag, constructor) il2x_static_init(&(flag), constructor)
 
 /* What the constructor wrote has to be visible to a thread that sees the flag set. */
 #if defined(IL2X_GNU_EXTENSIONS) && (defined(__clang__) || __GNUC__ > 4 || (__GNUC__ == 4 && __GNUC_MINOR__ >= 7))

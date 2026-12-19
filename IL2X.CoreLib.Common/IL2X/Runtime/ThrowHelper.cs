@@ -26,6 +26,17 @@ namespace IL2X.Runtime
 		[NativeExport(NativeTarget.C, "il2x_throw_out_of_memory")]
 		internal static void ThrowOutOfMemory() => throw new OutOfMemoryException();
 
+		/// <summary>
+		/// The exception of a type whose static constructor has thrown, which the runtime keeps for the type
+		/// and throws at every access to it (il2x_static_init in il2x_runtime.h). The name is UTF-8 text, or
+		/// null in a program without type names. IL can throw any object; one that is no exception is left out.
+		/// Like the helpers above this may only call what the compiler inlines: with the threads of asm.js a
+		/// method the runtime calls by name cannot call one that a thread could be suspended in.
+		/// </summary>
+		[NativeExport(NativeTarget.C, "il2x_static_init_failure")]
+		internal static unsafe object CreateStaticConstructorFailure(void* typeName, object thrown)
+			=> new TypeInitializationException((byte*)typeName, thrown as Exception);
+
 		// ---- called by code the compiler generates in place of something that cannot be compiled ----
 
 		/// <summary>Stands in for a hardware intrinsic of an instruction set the SIMD level was not built for.</summary>

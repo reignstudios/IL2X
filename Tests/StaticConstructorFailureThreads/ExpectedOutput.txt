@@ -1,0 +1,6 @@
+the thread that ran the constructor: TypeInitializationException [Slow]
+inner: InvalidOperationException: slow constructor failed
+the threads that waited get the same object: True True
+a thread started afterwards: True
+this thread again: True
+the constructor ran 1 time(s)

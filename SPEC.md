@@ -157,6 +157,17 @@ On the C target exceptions are C `setjmp` / `longjmp`: the stack is unwound hand
 - **An exception that leaves a finalizer** ends the program like any unhandled one, as in .NET.
 - **On asm.js a method calls `setjmp` once each time it is called**, not once for each `try` block it enters. What the program does is the same; why, and what it costs, is under [asm.js](DOCS.md#asmjs) in `DOCS.md`.
 
+### Static constructors that throw
+
+As in .NET, on every target: a static constructor that ends with an exception has failed for good.
+
+- The access that ran the constructor throws `TypeInitializationException`. Its `InnerException` is the exception of the constructor, and `TypeName` and the message name the type (an empty name in a program published with `--strip-type-names`).
+- The constructor is not run again. Every later access that would have run it, on any thread, throws the same exception object, and so does a thread that waited while another one ran the constructor.
+- A constructor that fails because the constructor of another type failed carries that type's `TypeInitializationException` as its inner exception. A constructor that catches the exception itself has not failed.
+- When nothing catches it, the report on standard error names the `TypeInitializationException` and its message; the inner exception is not printed (.NET prints it too).
+
+The test `StaticConstructorFailure` has these cases, and `StaticConstructorFailureThreads` the threads that wait.
+
 ### Exceptions on the LLVM target
 
 A program built with `--target llvm` throws with `RaiseException` of Windows (exception code `0xE0494C58`, the object as its one argument), and the system unwinds the stack with the tables Clang writes for `__try` of C (structured exception handling). A `try` block costs nothing until an exception is thrown in it. What a throw costs, against the C target, is under [LLVM target options](DOCS.md#llvm-target-options) in `DOCS.md`.

@@ -37,9 +37,6 @@ __declspec(dllimport) void __stdcall RaiseException(unsigned long code, unsigned
 
 volatile il2x_bool il2x_unwind_handlers_run = 1;
 
-/* the exception a static constructor threw, until il2x_static_init has returned (il2x_unwind_keep) */
-static IL2X_THREAD_LOCAL il2x_object* il2x_unwind_kept = 0;
-
 void il2x_unwind_throw(il2x_object* exception)
 {
 	il2x_native_uint arguments[1];
@@ -111,22 +108,4 @@ void il2x_unwind_unhandled(void)
 	/* without a frame to jump to, il2x_throw reports the exception and ends the program */
 	il2x_exception_frame_top = 0;
 	il2x_throw(exception);
-}
-
-void il2x_unwind_keep(void)
-{
-	il2x_object* exception = il2x_unwind_caught();
-	il2x_unwind_kept = exception;
-#if defined(IL2X_PORTABLE_GC)
-	/* nothing on the stack refers to the object while il2x_static_init finishes */
-	il2x_gc_set_thrown(exception);
-#endif
-}
-
-void il2x_unwind_throw_kept(void)
-{
-	il2x_object* exception = il2x_unwind_kept;
-	if (exception == 0) return;
-	il2x_unwind_kept = 0;
-	il2x_unwind_throw(exception);
 }

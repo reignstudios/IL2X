@@ -60,49 +60,56 @@ internal sealed partial class LlvmTypeEmitter
 		// ---- static constructor ----
 		if (staticConstructor != null)
 		{
-			// Deviation from .NET: a static constructor that throws is not run again and no
-			// TypeInitializationException is raised; the original exception propagates.
-			string flag = names.StaticInitFlag(type), run = names.StaticInitFunction(type);
+			// il2x_static_init (il2x_runtime.h) runs the constructor once and, with threads, makes other
+			// threads wait until it has finished. A constructor that throws has failed, as in .NET: the
+			// runtime keeps a TypeInitializationException for the type in the variable it is given here,
+			// and every access to the type throws it.
+			string flag = names.StaticInitFlag(type), run = names.StaticInitFunction(type), failure = flag + "_failure", guarded = run + "_guarded";
 			module.Define(flag);
 			module.Define(run);
+			module.Define(failure);
+			module.Define(guarded);
 			module.Globals.Append('@').Append(flag).Append(" = global i8 0, align 1\n");
+			module.Globals.Append('@').Append(failure).Append(" = internal global ptr null, align 8\n");
+			string typeName = state.Target.StripTypeNames ? "null" : Text(module, type.FullName);
 
-			string function = state.Function(module, staticConstructor);
+			// The runtime has to hear of it when an exception ends the constructor, and no exception may
+			// pass through it: the constructor is called through a function that catches what it throws,
+			// has the exception for the type made (a function of the core library, which can throw as
+			// well: then the type fails with that exception) and tells the runtime.
 			var code = module.Functions;
-			if (state.Threads)
-			{
-				// The runtime makes other threads wait until the constructor has finished, and has to hear of
-				// it when an exception ends the constructor: it calls a function that keeps the exception
-				// (il2x_unwind_keep), and the exception goes on when the runtime is done.
-				string guarded = run + "_guarded";
-				module.Define(guarded);
-				code.Append("\n; The static constructor of ").Append(Comment(type.FullName)).Append(" as the runtime calls it\n");
-				code.Append("define internal void @").Append(guarded).Append("() #0 ").Append(state.Personality(module)).Append(" {\n");
-				code.Append("entry:\n");
-				code.Append("  invoke void ").Append(function).Append("()\n");
-				code.Append("          to label %done unwind label %thrown\n");
-				code.Append("done:\n");
-				code.Append("  ret void\n");
-				code.Append(state.CatchAll(module, "thrown"));
-				code.Append("  call void ").Append(state.Runtime.Function(module, "il2x_unwind_keep")).Append("()\n");
-				code.Append("  ret void\n");
-				code.Append("}\n");
-				function = "@" + guarded;
-			}
-			code.Append("\n; Runs the static constructor of ").Append(Comment(type.FullName)).Append('\n');
+			string failed = state.Runtime.Function(module, "il2x_static_init_failed"), caught = state.Runtime.Function(module, "il2x_unwind_caught");
+			code.Append("\n; The static constructor of ").Append(Comment(type.FullName)).Append(" as the runtime calls it\n");
+			code.Append("define internal void @").Append(guarded).Append("() #0 ").Append(state.Personality(module)).Append(" {\n");
+			code.Append("entry:\n");
+			code.Append("  invoke void ").Append(state.Function(module, staticConstructor)).Append("()\n");
+			code.Append("          to label %done unwind label %thrown\n");
+			code.Append("done:\n");
+			code.Append("  ret void\n");
+			code.Append(state.CatchAll(module, "thrown"));
+			code.Append("  %exception = call ptr ").Append(caught).Append("()\n");
+			code.Append("  %failure = invoke ptr ").Append(state.Runtime.Function(module, "il2x_static_init_failure")).Append("(ptr ").Append(typeName).Append(", ptr %exception)\n");
+			code.Append("          to label %wrapped unwind label %unwrapped\n");
+			code.Append("wrapped:\n");
+			code.Append("  call void ").Append(failed).Append("(ptr %failure)\n");
+			code.Append("  ret void\n");
+			code.Append(state.CatchAll(module, "unwrapped"));
+			code.Append("  %other = call ptr ").Append(caught).Append("()\n");
+			code.Append("  call void ").Append(failed).Append("(ptr %other)\n");
+			code.Append("  ret void\n");
+			code.Append("}\n");
+
+			code.Append("\n; Runs the static constructor of ").Append(Comment(type.FullName)).Append(", or throws what the type has failed with\n");
 			code.Append("define void @").Append(run).Append("() #0 {\n");
 			code.Append("entry:\n");
-			if (state.Threads)
-			{
-				code.Append("  call void ").Append(state.Runtime.Function(module, "il2x_static_init")).Append("(ptr @").Append(flag).Append(", ptr ").Append(function).Append(")\n");
-				code.Append("  call void ").Append(state.Runtime.Function(module, "il2x_unwind_throw_kept")).Append("()\n");
-			}
-			else
-			{
-				// the flag is set first: code the constructor calls sees the type as initialized
-				code.Append("  store i8 1, ptr @").Append(flag).Append(", align 1\n");
-				code.Append("  call void ").Append(function).Append("()\n");
-			}
+			code.Append("  %failure = call ptr ").Append(state.Runtime.Function(module, "il2x_static_init")).Append("(ptr @").Append(flag).Append(", ptr @").Append(failure)
+				.Append(", ptr @").Append(guarded).Append(", ptr ").Append(typeName).Append(")\n");
+			code.Append("  %failed = icmp ne ptr %failure, null\n");
+			code.Append("  br i1 %failed, label %throw, label %done\n");
+			code.Append("throw:\n");
+			code.Append("  call void ").Append(state.Runtime.Function(module, "il2x_unwind_throw")).Append("(ptr %failure) #1\n");
+			code.Append("  unreachable\n");
+			code.Append("done:\n");
 			code.Append("  ret void\n}\n");
 		}
 
