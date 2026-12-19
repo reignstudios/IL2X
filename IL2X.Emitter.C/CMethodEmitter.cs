@@ -52,6 +52,8 @@ internal sealed partial class CMethodEmitter
 	private readonly Dictionary<IRProtectedRegion, List<StringBuilder>> continuations = [];
 	private readonly Dictionary<IRLeave, LeavePlan> leavePlans = [];
 	private readonly HashSet<IRProtectedRegion> requestedStubs = [];
+	/// <summary>The handlers with a filter whose frame a resumable method arms again on every entry, see <see cref="FilterActiveAccess"/>.</summary>
+	private readonly List<IRHandler> resumableFilters = [];
 	private readonly Queue<IRProtectedRegion> pendingStubs = new();
 	private readonly StringBuilder prelude = new();
 	private readonly List<IRVariable> gcRootVariables = [];
@@ -1205,6 +1207,7 @@ internal sealed partial class CMethodEmitter
 			case IREndFilter endFilter:
 				// the filter ran with a frame of its own, see EmitRegionEntry
 				Line(code, "IL2X_EXCEPTION_FRAME_POP(" + FilterFrameVariable(endFilter.Handler) + ")");
+				if (resumable) Line(code, FilterActiveAccess(endFilter.Handler) + " = 0");
 				Line(code, "if (" + Strip(Expr(endFilter.Value)) + ") goto " + HandlerLabel(endFilter.Handler));
 				Line(code, "goto " + FilterEndLabel(endFilter.Handler));
 				break;
@@ -1350,6 +1353,14 @@ internal sealed partial class CMethodEmitter
 		string name = "filterframe" + HandlerNumber(handler);
 		return resumable ? ResumableExceptionField("il2x_exception_frame", name) : ExceptionFrame(name);
 	}
+
+	/// <summary>
+	/// Whether the filter of the handler is running, in the frame of a resumable method: the filter has a
+	/// frame of its own, which has to be armed again like the frame of a try block when the method is entered
+	/// again (a filter that calls a method returns to the scheduler for it). Without this an exception of
+	/// that call would pass the filter by and leave the method.
+	/// </summary>
+	private string FilterActiveAccess(IRHandler handler) => ResumableExceptionField("il2x_u8", "filteractive" + HandlerNumber(handler));
 
 	/// <summary>Where the search for a handler goes on when a filter has turned the exception down.</summary>
 	private string FilterEndLabel(IRHandler handler) => "nofilter_" + HandlerNumber(handler);
@@ -1531,10 +1542,21 @@ internal sealed partial class CMethodEmitter
 					string caught = CaughtVariable(handler);
 					string filterFrame = FilterFrameVariable(handler);
 					Line(code, caught + " = " + exception);
+					if (resumable)
+					{
+						resumableFilters.Add(handler);
+						Line(code, FilterActiveAccess(handler) + " = 1");
+					}
 					EmitTryLocalsEscape(code, filterFrame);
 					Line(code, "IL2X_EXCEPTION_FRAME_PUSH(" + filterFrame + ")");
 					EmitFrameArm(code, filterFrame, Label(FindTarget(region.TryEntry, handler.Filter)), FilterEndLabel(handler));
 					code.Append(FilterEndLabel(handler)).Append(":\n");
+					if (resumable)
+					{
+						// as at the unwind label of a region: an exception of the filter arrives here
+						Line(code, FilterActiveAccess(handler) + " = 0");
+						code.Append("\twhile (il2x_resumable_current()->top != bf) il2x_resumable_pop();\n");
+					}
 					exception = caught;
 					continue;
 				}

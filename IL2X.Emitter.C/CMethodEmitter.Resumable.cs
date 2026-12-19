@@ -259,8 +259,9 @@ internal sealed partial class CMethodEmitter
 	}
 
 	/// <summary>
-	/// Re-arm every active try frame before pc dispatch. Outer regions first so the TLS chain is
-	/// outermost→innermost. A longjmp from <c>il2x_throw</c> is only valid until this C function returns;
+	/// Re-arm every active try frame before pc dispatch, and the frame of a filter that is running. Outer
+	/// regions first so the TLS chain is outermost→innermost; a filter runs inside the regions around the
+	/// region of its handler. A longjmp from <c>il2x_throw</c> is only valid until this C function returns;
 	/// when a managed call parks we detach the chain and re-arm on the next entry (same shape as
 	/// <c>Tests_Hosted/_fiber_exp/resumable_try.c</c>).
 	/// With <see cref="setjmpPerCall"/> the one setjmp of the entry comes first (<see cref="EmitCallSetjmp"/>),
@@ -273,12 +274,15 @@ internal sealed partial class CMethodEmitter
 		// Only regions that received a try_N stub (and thus an unwind label).
 		if (requestedStubs.Count == 0) return;
 
-		var regions = requestedStubs.OrderBy(RegionDepth).ToList();
+		var frames = requestedStubs
+			.Select(region => (Depth: RegionDepth(region) * 2, Active: TryActiveAccess(region), Frame: FrameVariable(region), Landing: RegionUnwindLabel(region)))
+			.Concat(resumableFilters.Select(handler =>
+				(Depth: RegionDepth(handler.Region) * 2 + 1, Active: FilterActiveAccess(handler), Frame: FilterFrameVariable(handler), Landing: FilterEndLabel(handler))))
+			.OrderBy(entry => entry.Depth).ToList();
 		output.Append("\t/* Re-arm active try frames; longjmp only valid within this C invocation. */\n");
-		foreach (var region in regions)
+		foreach (var (_, active, frame, landing) in frames)
 		{
-			string frame = FrameVariable(region);
-			output.Append("\tif (").Append(TryActiveAccess(region)).Append(")\n\t{\n");
+			output.Append("\tif (").Append(active).Append(")\n\t{\n");
 			if (tryLocals.Count != 0)
 			{
 				output.Append("\t\t").Append(frame).Append(".locals = (void*)&").Append(FramePointer)
@@ -292,7 +296,7 @@ internal sealed partial class CMethodEmitter
 			else
 			{
 				output.Append("\t\tif (setjmp(").Append(frame).Append(".context) != 0) goto ")
-					.Append(RegionUnwindLabel(region)).Append(";\n");
+					.Append(landing).Append(";\n");
 			}
 			output.Append("\t}\n");
 		}
