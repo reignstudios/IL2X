@@ -166,6 +166,12 @@ public static class HostedPlatform
 			reason = "GcConservativeHazards requires conservative stack scan (skipped on shadow-stack platforms)";
 			return false;
 		}
+		// The program is built with a define of il2x_gc_portable.c and calls what that define adds.
+		if (testName == "GcDirectoryOutOfMemory" && gc != CGarbageCollector.Portable)
+		{
+			reason = "GcDirectoryOutOfMemory tests the page directory of PortableGC";
+			return false;
+		}
 
 		if (!IsHosted(compiler)) return true;
 

@@ -1468,6 +1468,35 @@ static unsigned il2x_gc_page_hash(void* key)
 	return (unsigned)(value & (IL2X_GC_PAGE_HASH - 1));
 }
 
+#if defined(IL2X_GC_TEST_DIRECTORY_OOM)
+/*
+ * For the test GcDirectoryOutOfMemory only, which is built with this define. An allocation gets no node
+ * for the page directory, as if the C library had no memory left, until one has failed because of it
+ * (the exception that says so is an object too): with nth above 0 from the nth node on that an
+ * allocation asks for, wherever it would come from; with nth below 0 whenever no node is free, which is
+ * when the C library would be asked. 0 switches it off. Returns how many allocations got their nodes
+ * only after the collection that is made for them.
+ */
+static int il2x_gc_test_directory_countdown;
+static int il2x_gc_test_directory_retried;
+
+int il2x_gc_test_directory_oom(int nth);
+int il2x_gc_test_directory_oom(int nth)
+{
+	il2x_gc_test_directory_countdown = nth;
+	return il2x_gc_test_directory_retried;
+}
+
+static int il2x_gc_test_directory_refuses(int none_free)
+{
+	if (il2x_gc_test_directory_countdown == 0) return 0;
+	if (il2x_gc_test_directory_countdown < 0) return none_free;
+	if (il2x_gc_test_directory_countdown == 1) return 1;
+	il2x_gc_test_directory_countdown -= 1;
+	return 0;
+}
+#endif
+
 /*
  * fresh: whether a node may come from the C library when none is free. Not while the other threads are
  * stopped (see il2x_gc_collect_world): the sweep builds the directory again out of the nodes it has just
@@ -1476,6 +1505,9 @@ static unsigned il2x_gc_page_hash(void* key)
 static il2x_gc_page* il2x_gc_page_acquire(int fresh)
 {
 	il2x_gc_page* page = il2x_gc_page_free;
+#if defined(IL2X_GC_TEST_DIRECTORY_OOM)
+	if (fresh && il2x_gc_test_directory_refuses(page == 0)) return 0;
+#endif
 	if (page != 0)
 	{
 		il2x_gc_page_free = page->next;
@@ -1489,6 +1521,9 @@ static il2x_gc_page* il2x_gc_page_acquire(int fresh)
 static il2x_gc_page_ref* il2x_gc_ref_acquire(int fresh)
 {
 	il2x_gc_page_ref* ref = il2x_gc_ref_free;
+#if defined(IL2X_GC_TEST_DIRECTORY_OOM)
+	if (fresh && il2x_gc_test_directory_refuses(ref == 0)) return 0;
+#endif
 	if (ref != 0)
 	{
 		il2x_gc_ref_free = ref->next;
@@ -1499,12 +1534,43 @@ static il2x_gc_page_ref* il2x_gc_ref_acquire(int fresh)
 	return (il2x_gc_page_ref*)malloc(sizeof(il2x_gc_page_ref));
 }
 
-static void il2x_gc_page_add(il2x_gc_object* object, int fresh)
+#if !defined(IL2X_GC_NEG_DIRECTORY_OOM)
+/* Takes the object out of the pages from its first one up to end, where it is in them. */
+static void il2x_gc_page_take_back(il2x_gc_object* object, il2x_u8* end)
+{
+	il2x_u8* page;
+	for (page = (il2x_u8*)il2x_gc_page_key(object); page < end; page += IL2X_GC_PAGE_SIZE)
+	{
+		il2x_gc_page* entry = il2x_gc_pages[il2x_gc_page_hash(page)];
+		il2x_gc_page_ref** link;
+		while (entry != 0 && entry->key != (void*)page) entry = entry->next;
+		if (entry == 0) continue;
+		for (link = &entry->refs; *link != 0; link = &(*link)->next)
+		{
+			il2x_gc_page_ref* ref = *link;
+			if (ref->object != object) continue;
+			*link = ref->next;
+			ref->next = il2x_gc_ref_free;
+			il2x_gc_ref_free = ref;
+			break;
+		}
+	}
+}
+#endif
+
+/*
+ * Lists the object under every page it lies on, and returns whether it did. When a node cannot be had
+ * the object is under none of them afterwards. The caller must not keep such an object: the collector
+ * finds an object only here (il2x_gc_find_object), so it would never mark it and would free it while
+ * the program uses it.
+ */
+static int il2x_gc_page_add(il2x_gc_object* object, int fresh)
 {
 	il2x_u8* start = (il2x_u8*)object;
 	/* Include trailing alloc pad so one-past-end payload pointers still resolve (conservative). */
 	il2x_u8* end = start + IL2X_GC_OBJECT_SIZE + object->size + IL2X_GC_ALLOC_PAD;
 	il2x_u8* page;
+	int listed = 1;
 
 	for (page = (il2x_u8*)il2x_gc_page_key(start); page < end; page += IL2X_GC_PAGE_SIZE)
 	{
@@ -1515,19 +1581,59 @@ static void il2x_gc_page_add(il2x_gc_object* object, int fresh)
 		if (entry == 0)
 		{
 			entry = il2x_gc_page_acquire(fresh);
-			if (entry == 0) continue;
+			if (entry == 0)
+			{
+				listed = 0;
+				continue;
+			}
 			entry->key = page;
 			entry->refs = 0;
 			entry->next = il2x_gc_pages[bucket];
 			il2x_gc_pages[bucket] = entry;
 		}
 		ref = il2x_gc_ref_acquire(fresh);
-		if (ref == 0) continue;
+		if (ref == 0)
+		{
+			listed = 0;
+			continue;
+		}
 		ref->object = object;
 		ref->next = entry->refs;
 		entry->refs = ref;
 	}
+#if defined(IL2X_GC_NEG_DIRECTORY_OOM)
+	/* Negative control: the object is kept as it is, under fewer pages than it lies on. */
+	(void)listed;
+	return 1;
+#else
+	if (listed) return 1;
+	il2x_gc_page_take_back(object, end);
+	return 0;
+#endif
 }
+
+#if defined(IL2X_GC_TEST_DIRECTORY_OOM)
+/* After an allocation has failed for want of a node: no page may still name its object. */
+static void il2x_gc_test_directory_unlisted(il2x_gc_object* object)
+{
+	unsigned bucket;
+	for (bucket = 0; bucket != IL2X_GC_PAGE_HASH; ++bucket)
+	{
+		il2x_gc_page* entry;
+		for (entry = il2x_gc_pages[bucket]; entry != 0; entry = entry->next)
+		{
+			il2x_gc_page_ref* ref;
+			for (ref = entry->refs; ref != 0; ref = ref->next)
+			{
+				if (ref->object != object) continue;
+				fprintf(stderr, "PortableGC selfcheck: the page directory names an object whose allocation failed\n");
+				fflush(stderr);
+				abort();
+			}
+		}
+	}
+}
+#endif
 
 static il2x_gc_object* il2x_gc_find_object(void* pointer)
 {
@@ -2161,7 +2267,13 @@ static void il2x_gc_sweep(void)
 
 	il2x_gc_pages_clear();
 	for (live = il2x_gc_all; live != 0; live = live->next_all)
-		il2x_gc_page_add(live, 0);
+	{
+		if (il2x_gc_page_add(live, 0)) continue;
+		/* cannot be: every object that stays had all its nodes, and they were just set free */
+		fprintf(stderr, "PortableGC: the page directory has no node for an object that stays\n");
+		fflush(stderr);
+		abort();
+	}
 }
 
 /* How long a collection waits for the other threads to stop before it gives up and reports it (a bug signal). */
@@ -3108,9 +3220,32 @@ static void* il2x_gc_alloc_common(size_t size, il2x_u32 kind, const il2x_u32* re
 		void* payload = il2x_gc_payload(object);
 		memset(payload, 0, size + IL2X_GC_ALLOC_PAD);
 		IL2X_GC_HEAP_LOCK();
+		if (!il2x_gc_page_add(object, 1))
+		{
+			/*
+			 * No memory for a node of the page directory. As with the object itself: a collection,
+			 * which sets nodes free, and once more. Then the allocation has failed, and the caller
+			 * throws OutOfMemoryException: an object the directory does not name is never handed out.
+			 */
+			IL2X_GC_HEAP_UNLOCK();
+			il2x_gc_collect_world();
+			IL2X_GC_HEAP_LOCK();
+			if (!il2x_gc_page_add(object, 1))
+			{
+#if defined(IL2X_GC_TEST_DIRECTORY_OOM)
+				il2x_gc_test_directory_unlisted(object);
+				il2x_gc_test_directory_countdown = 0;
+#endif
+				IL2X_GC_HEAP_UNLOCK();
+				free(object);
+				return 0;
+			}
+#if defined(IL2X_GC_TEST_DIRECTORY_OOM)
+			il2x_gc_test_directory_retried += 1;
+#endif
+		}
 		object->next_all = il2x_gc_all;
 		il2x_gc_all = object;
-		il2x_gc_page_add(object, 1);
 		il2x_gc_allocated += size;
 #if !defined(IL2X_GC_CONSERVATIVE)
 		/*

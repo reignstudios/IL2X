@@ -42,6 +42,8 @@ internal static class TestCommand
 		is built into a static library with the compiler of the run before the program is linked.
 		A test for a program the compiler has to refuse lists the errors (<IL2XExpectedErrors>, one per
 		line as printed): it passes when no executable is built and every one of them was given.
+		A test of something only a special build of the runtime can show names the preprocessor
+		definitions of that build (<IL2XDefines>, separated by ';', see --define of 'help publish').
 
 		Options:
 		  --tests <dir>            Directory with the test projects (default: 'Tests', found automatically).
@@ -120,6 +122,9 @@ internal static class TestCommand
 
 		/// <summary>The static libraries that become part of the program (NativeLibrary items): library files, or C sources to build one from.</summary>
 		public string[] NativeLibraries { get; init; } = [];
+
+		/// <summary>Preprocessor definitions the program is compiled with (IL2XDefines), as --define of publish gives them.</summary>
+		public string[] Defines { get; init; } = [];
 
 		/// <summary>
 		/// The output expected from a run: ExpectedOutput.stress.txt under --gc-stress, ExpectedOutput.llvm.txt
@@ -400,7 +405,7 @@ internal static class TestCommand
 				string unrunnable;
 				bool runnable = compiler is CCompiler tested
 					? HostedPlatform.CanRunTest(test.Name, tested, variant.GarbageCollector, portableGcRootingOverride ?? CTargetDescription.PortableGcRootingForCompiler(tested), out unrunnable)
-					: CanRunLlvmTest(test.Name, out unrunnable);
+					: CanRunLlvmTest(test.Name, variant.GarbageCollector, out unrunnable);
 				if (!runnable)
 				{
 					++skipped;
@@ -450,6 +455,7 @@ internal static class TestCommand
 					else target.ApplyPortableGcRootingForCompiler();
 					if (test.MaxEmbeddedResourceSize is long resourceLimit) target.MaxEmbeddedResourceSize = resourceLimit;
 					target.Simd = simd;
+					target.Defines.AddRange(test.Defines);
 					if (visualStudio) target.IdeProjects.Add(CIdeProject.VisualStudio);
 					description.Target = cTarget = target;
 
@@ -488,6 +494,7 @@ internal static class TestCommand
 						Platform = platform ?? PlatformDescription.HostDefault,
 						Simd = simd
 					};
+					llvmTarget.Defines.AddRange(test.Defines);
 					description.Target = llvmTarget;
 
 					foreach (string library in test.NativeLibraries)
@@ -642,9 +649,11 @@ internal static class TestCommand
 	/// Whether a test can pass on the LLVM target at all. LiveSlots checks that a local that is no longer used
 	/// does not keep its object alive, which a stack that is scanned conservatively cannot promise.
 	/// </summary>
-	private static bool CanRunLlvmTest(string testName, out string reason)
+	private static bool CanRunLlvmTest(string testName, CGarbageCollector gc, out string reason)
 	{
-		reason = testName == "LiveSlots" ? "LiveSlots requires precise liveness of stack slots (the LLVM target scans its stacks conservatively)" : "";
+		reason = testName == "LiveSlots" ? "LiveSlots requires precise liveness of stack slots (the LLVM target scans its stacks conservatively)"
+			: testName == "GcDirectoryOutOfMemory" && gc != CGarbageCollector.Portable ? "GcDirectoryOutOfMemory tests the page directory of PortableGC"
+			: "";
 		return reason.Length == 0;
 	}
 
@@ -959,7 +968,8 @@ internal static class TestCommand
 				ExpectedErrors = (Property("IL2XExpectedErrors") ?? "").Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries),
 				DirectPInvokes = Items("DirectPInvoke"),
 				DirectPInvokeLists = Items("DirectPInvokeList").Select(file => Path.GetFullPath(file, directory)).ToArray(),
-				NativeLibraries = Items("NativeLibrary").Select(file => Path.GetFullPath(file, directory)).ToArray()
+				NativeLibraries = Items("NativeLibrary").Select(file => Path.GetFullPath(file, directory)).ToArray(),
+				Defines = (Property("IL2XDefines") ?? "").Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
 			});
 		}
 		return tests;
