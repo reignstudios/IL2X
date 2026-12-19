@@ -9,9 +9,15 @@ namespace IL2X.Emitter.LLVM;
 /// it again, and is not vectorized.
 ///
 /// The kinds below never share a byte in a program, whatever it does within the rules of .NET: they are
-/// different places by how objects are laid out and by who writes them. Types of fields play no part: two
-/// fields of an object are of one kind whatever their types, so a class with explicit layout, whose fields
-/// overlap, is read correctly.
+/// different places by how objects are laid out and by who writes them.
+///
+/// The fields of objects are one kind, divided by the form a field is stored in (<see cref="FieldOf"/>): a
+/// number of 8, 16, 32 or 64 bits, a float, a double, a reference or pointer. A class lays its fields
+/// out side by side, so a field of one form shares no byte with a field of another, in the same object
+/// or in any other. That is not so in a class with explicit layout, whose fields lie where the program
+/// puts them: they all stay of the undivided kind, which overlaps with every form. (Today the fields of
+/// such a class are laid out side by side like any other, with a warning; the rule is here so that it
+/// holds on the day they overlap.) The fields of a struct have no kind, see below.
 ///
 /// A read or write that carries no kind may touch anything. That is every access through a managed
 /// pointer ('ref', the fields of a struct behind an address, a span) or an unmanaged one, every copy of a
@@ -21,8 +27,12 @@ namespace IL2X.Emitter.LLVM;
 ///
 /// What would break it is a field access on a reference that is not an object of that class, which only
 /// Unsafe.As on an object can make: reading the elements or the length of an array as fields of a class,
-/// or the reverse. Such a cast is not allowed by .NET either ("the caller must ensure the cast is legal").
-/// The core library does not do it; code that needs the memory of an array takes a 'ref' to it.
+/// or the reverse, or reading a field of one form where the class of the object has one of another (an
+/// int where it has a float). Such a cast is not allowed by .NET either ("the caller must ensure the
+/// cast is legal"). The core library does not do it; code that needs the memory of an array or the bytes
+/// of a field takes a 'ref' to it. A cast to a class that has fields of the same forms at the same
+/// places, which code does to reach the private fields of a class it cannot name, reads correctly:
+/// that is why the forms are the division, and not the types or the fields themselves.
 /// </summary>
 internal static class LlvmAlias
 {
@@ -44,15 +54,37 @@ internal static class LlvmAlias
 	/// <summary>A static field that is read or written by its name. Not a thread static field: its place comes from the runtime.</summary>
 	public const string StaticField = ", !tbaa !8";
 
-	/// <summary>A field of an object of a class, reached through a reference to the object.</summary>
+	/// <summary>
+	/// A field of an object of a class, reached through a reference to the object, when nothing says which
+	/// form it has: a field of a class with explicit layout. It overlaps with the fields of every form.
+	/// </summary>
 	public const string Field = ", !tbaa !10";
+
+	/// <summary>
+	/// A field of an object of a class without explicit layout, reached through a reference to the object:
+	/// the kind of the form it is stored in, the LLVM type of its value (<see cref="LlvmEmitState.ValueType"/>).
+	/// Signed and unsigned numbers, enums, bool and char are the numbers of their size, and every reference
+	/// and pointer is one form. A form that is not listed is of the undivided kind.
+	/// </summary>
+	public static string FieldOf(string valueType) => valueType switch
+	{
+		"i8" => ", !tbaa !15",
+		"i16" => ", !tbaa !17",
+		"i32" => ", !tbaa !19",
+		"i64" => ", !tbaa !21",
+		"float" => ", !tbaa !23",
+		"double" => ", !tbaa !25",
+		"ptr" => ", !tbaa !27",
+		_ => Field,
+	};
 
 	/// <summary>An element of an array, reached through a reference to the array and an index.</summary>
 	public const string Element = ", !tbaa !12";
 
 	/// <summary>
 	/// The nodes the kinds above name: a root, and below it a type and the tag of an access for each kind;
-	/// last the range of a length, which ends before the number it names. The same in every module.
+	/// then the range of a length, which ends before the number it names; last the forms of fields, each
+	/// a type below "field of an object" with its tag. The same in every module.
 	/// </summary>
 	public const string Definitions =
 		"!0 = !{!\"IL2X\"}\n"
@@ -68,5 +100,19 @@ internal static class LlvmAlias
 		+ "!10 = !{!9, !9, i64 0}\n"
 		+ "!11 = !{!\"element of an array\", !0, i64 0}\n"
 		+ "!12 = !{!11, !11, i64 0}\n"
-		+ "!13 = !{i32 0, i32 -2147483648}\n";
+		+ "!13 = !{i32 0, i32 -2147483648}\n"
+		+ "!14 = !{!\"field of 8 bits\", !9, i64 0}\n"
+		+ "!15 = !{!14, !14, i64 0}\n"
+		+ "!16 = !{!\"field of 16 bits\", !9, i64 0}\n"
+		+ "!17 = !{!16, !16, i64 0}\n"
+		+ "!18 = !{!\"field of 32 bits\", !9, i64 0}\n"
+		+ "!19 = !{!18, !18, i64 0}\n"
+		+ "!20 = !{!\"field of 64 bits\", !9, i64 0}\n"
+		+ "!21 = !{!20, !20, i64 0}\n"
+		+ "!22 = !{!\"float field\", !9, i64 0}\n"
+		+ "!23 = !{!22, !22, i64 0}\n"
+		+ "!24 = !{!\"double field\", !9, i64 0}\n"
+		+ "!25 = !{!24, !24, i64 0}\n"
+		+ "!26 = !{!\"reference or pointer field\", !9, i64 0}\n"
+		+ "!27 = !{!26, !26, i64 0}\n";
 }

@@ -1,0 +1,38 @@
+in an object, float then int: 17340046
+in an object, int then float: 5532096
+in an object, short then long: 500500
+in an object, long then byte: 124948
+in an object, double then ulong: 123792
+in an object, with its neighbours: 2002000
+two references to one object: 17588786
+two references to two objects: 244000
+by reference, float then int: 17340046
+by reference, byte then int: 1148846204948
+by reference, of an object: 17340046
+an object and a reference into it: 6032596
+an object and a reference elsewhere: 65000000
+in an array: 17840546
+in a local: 17840546
+field then ref: 5532096
+ref then field: 17340046
+float field then ref: 17340046
+ref then double field: 2760768
+ref of the same type: 1001000
+small fields: 629448
+handle and number: 500500
+reference field: 4000
+span then field: 500500
+field then span: 500500
+bytes then field: 282792
+field then halves: 501500
+pointer then field: 17340046
+field then pointer: 500500
+double field then pointer: 123792
+fixed buffers: 18966494
+one object, two references: 1004500
+two objects: 1000000
+base and derived, one object: 1501500
+base and derived, two objects: 2000000
+mirror class: 1501500
+different types, two objects: 1251122250
+different types, one object: 189000750750

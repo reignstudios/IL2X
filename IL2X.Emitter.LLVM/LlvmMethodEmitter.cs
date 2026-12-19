@@ -285,7 +285,8 @@ internal sealed partial class LlvmMethodEmitter
 	/// The address of an instance field of an object, of a struct behind an address or of a struct that is a
 	/// value, and what is known of that address: a multiple of <paramref name="alignment"/>, and the kind
 	/// of memory a value read or written there lies in (<paramref name="alias"/>, see <see cref="LlvmAlias"/>).
-	/// Only a field of an object that is reached through a reference to the object has a kind.
+	/// Only a field of an object that is reached through a reference to the object has a kind: that of the
+	/// form it is stored in, or, in a class with explicit layout, the one that overlaps with every form.
 	/// </summary>
 	private string FieldAddress(IRExpression target, ResolvedField field, bool nullCheck, out int alignment, out string alias)
 	{
@@ -314,7 +315,7 @@ internal sealed partial class LlvmMethodEmitter
 		if (!declaringType.IsValueType)
 		{
 			alignment = state.Layout.FieldAlignment(field, LlvmLayout.PointerSize);
-			if (target.Type.IsObjectReference) alias = LlvmAlias.Field;
+			if (target.Type.IsObjectReference) alias = declaringType.HasExplicitLayout ? LlvmAlias.Field : LlvmAlias.FieldOf(state.ValueType(field.FieldType));
 		}
 		return Offset(pointer, offset);
 	}
