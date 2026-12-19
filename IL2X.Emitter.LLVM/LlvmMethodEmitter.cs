@@ -1405,10 +1405,14 @@ internal sealed partial class LlvmMethodEmitter
 	/// <summary>
 	/// A loop that never allocates still has to stop when another thread collects: on the way back to a block
 	/// that stands at or before this one, the method asks whether a collection waits for it.
+	///
+	/// A program that cannot start threads has no such question. The runtime sets the flag only when it is
+	/// built for threads, but the read is volatile, so LLVM keeps it even where the whole program shows that
+	/// nothing writes the flag, and a loop with a volatile read in it is not vectorized.
 	/// </summary>
 	private void EmitSafepointIfBackEdge(IRBlock from, IRBlock to)
 	{
-		if (!state.PortableGc || blockPositions[to] > blockPositions[from]) return;
+		if (!state.PortableGc || !state.Threads || blockPositions[to] > blockPositions[from]) return;
 
 		string requested = NewValue(), stop = NewValue(), slow = NewLabel(), next = NewLabel();
 		Line(requested + " = load volatile i32, ptr " + state.Runtime.Global(module, "il2x_gc_stop_requested") + ", align 4");
