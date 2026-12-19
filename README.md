@@ -1,4 +1,4 @@
-# <a href="https://discord.gg/QmJEGER9An"><image src="https://theme.zdassets.com/theme_assets/678183/cc59daa07820943e943c2fc283b9079d7003ff76.svg"/></a>
+# <a href="https://disboard.org/s/bgESoIRL"><image src="https://theme.zdassets.com/theme_assets/678183/cc59daa07820943e943c2fc283b9079d7003ff76.svg"/></a>
 
 # IL2X
 Translates .NET IL to supported and unsuported .NET platforms and architectures. (Powered by Cecil)<br>
@@ -7,7 +7,7 @@ See [Docs](DOCS.md) for usage, and the [Spec](SPEC.md) for how the IL2X runtime 
 
 ## Support
 
-If IL2X is useful to you, consider sponsoring the project.  
+If IL2X is useful to you, consider sponsoring the project. This project along with CS2X costs a lot to make and maintain.<br>
 Sponsorships help cover development time, infrastructure, and ongoing maintenance.
 
 [Sponsor Reign-Studios on GitHub](https://github.com/sponsors/reignstudios)
