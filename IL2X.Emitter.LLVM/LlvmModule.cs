@@ -44,6 +44,16 @@ internal sealed class LlvmModule
 	/// </summary>
 	private const string HandlerCallAttributes = "attributes #3 = { noinline }";
 
+	/// <summary>
+	/// The attributes of a call that creates an object nobody has to see created (#4): the call does nothing
+	/// but return memory no one else has. LLVM removes such a call when the object turns out unused. Nothing
+	/// is said about the content of the memory (no "zeroed", no "uninitialized"): the header the runtime
+	/// writes is neither.
+	/// </summary>
+	public const string AllocationAttributes = "#4";
+
+	private const string AllocationAttributesDefinition = "attributes #4 = { allockind(\"alloc\") }";
+
 	private readonly HashSet<string> defined = new(StringComparer.Ordinal);
 	private readonly SortedDictionary<string, string> declared = new(StringComparer.Ordinal);
 	private int nextPrivateId;
@@ -96,7 +106,7 @@ internal sealed class LlvmModule
 		{
 			string common = CommonAttributes(features);
 			output.Append("\nattributes #0 = { ").Append(common).Append(" }\n").Append(NoReturnAttributes).Append("\nattributes #2 = { noinline ").Append(common).Append(" }\n")
-				.Append(HandlerCallAttributes).Append('\n');
+				.Append(HandlerCallAttributes).Append('\n').Append(AllocationAttributesDefinition).Append('\n');
 			output.Append('\n').Append(LlvmAlias.Definitions);
 		}
 		return output.ToString();

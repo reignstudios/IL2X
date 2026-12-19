@@ -114,9 +114,26 @@ internal sealed partial class LlvmMethodEmitter
 	{
 		var valueType = box.ValueType;
 		var value = As(box.Value, valueType);
+		var result = NewObject(valueType);
+		Store(value, Offset(result.Text, state.Layout.BoxedValueOffset(valueType)), state.Layout.AlignOf(valueType));
+		return result;
+	}
+
+	/// <summary>
+	/// A new object of a class, or the box of a value: memory with the header of the type, everything else zero.
+	///
+	/// The call says that it only fetches memory (<see cref="LlvmModule.AllocationAttributes"/>), so LLVM
+	/// drops it when nothing but stores into the object is left of its uses: an object the method never
+	/// lets go of and never reads, which is what inlining a constructor and its callers often leaves. It
+	/// says nothing about what the memory holds, so what the runtime wrote there (the type, and zero) is
+	/// read from the object like anything else. An object of a class with a finalizer is created with an
+	/// ordinary call: creating it is what makes the finalizer run, whoever uses the object.
+	/// </summary>
+	private Value NewObject(ResolvedType type)
+	{
 		string result = NewValue();
-		Line(result + " = call ptr " + state.Runtime.Function(module, "il2x_new_object") + "(ptr " + state.TypeInfo(module, valueType) + ")");
-		Store(value, Offset(result, state.Layout.BoxedValueOffset(valueType)), state.Layout.AlignOf(valueType));
+		Line(result + " = call ptr " + state.Runtime.Function(module, "il2x_new_object") + "(ptr " + state.TypeInfo(module, type) + ")"
+			+ (type.HasFinalizer ? "" : " " + LlvmModule.AllocationAttributes));
 		return new Value(result, "ptr");
 	}
 

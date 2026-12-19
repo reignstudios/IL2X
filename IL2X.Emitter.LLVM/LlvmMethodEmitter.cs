@@ -698,11 +698,7 @@ internal sealed partial class LlvmMethodEmitter
 			}
 
 			case IRAllocateObject allocation:
-			{
-				string result = NewValue();
-				Line(result + " = call ptr " + state.Runtime.Function(module, "il2x_new_object") + "(ptr " + state.TypeInfo(module, allocation.Type) + ")");
-				return new Value(result, "ptr");
-			}
+				return NewObject(allocation.Type);
 
 			case IRCaughtException caught:
 				return LoadCaught(caught.Handler);
