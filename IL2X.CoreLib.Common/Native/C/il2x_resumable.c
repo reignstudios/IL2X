@@ -703,6 +703,20 @@ int il2x_emulation_park_yield(void)
 	il2x_resumable_thread* t = il2x_resumable_self;
 
 	if (t == 0) return 0;
+	/*
+	 * A thread inside a call from native code (the main thread in Main) stepped aside and gets
+	 * its turn when the queue is empty. Two threads that loop would each find the other ready
+	 * and go back into the queue, which then never is empty: this one leaves it instead, as the
+	 * only looping thread does below, and comes back with the others when the queue has drained.
+	 */
+	if (t->driver_depth == 0 && il2x_emulation_yielded_driver(t))
+	{
+		t->ready = 0;
+		t->wait = IL2X_EMU_WAIT_YIELD;
+		t->deadline_ms = -1;
+		il2x_emulation_blocked_sticky = 1;
+		return 1;
+	}
 	if (il2x_emulation_other_runnable(t))
 	{
 		/*
