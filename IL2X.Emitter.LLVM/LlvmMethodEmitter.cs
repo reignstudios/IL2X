@@ -832,13 +832,12 @@ internal sealed partial class LlvmMethodEmitter
 			case IRBinaryOp.ShiftRight: return Shift("ashr");
 			case IRBinaryOp.ShiftRightUnsigned: return Shift("lshr");
 
-			// checked arithmetic goes through the runtime, which throws OverflowException
-			case IRBinaryOp.AddChecked: return Runtime("il2x_add_ovf_" + Suffix(signed: true));
-			case IRBinaryOp.AddCheckedUnsigned: return Runtime("il2x_add_ovf_" + Suffix(signed: false));
-			case IRBinaryOp.SubtractChecked: return Runtime("il2x_sub_ovf_" + Suffix(signed: true));
-			case IRBinaryOp.SubtractCheckedUnsigned: return Runtime("il2x_sub_ovf_" + Suffix(signed: false));
-			case IRBinaryOp.MultiplyChecked: return Runtime("il2x_mul_ovf_" + Suffix(signed: true));
-			case IRBinaryOp.MultiplyCheckedUnsigned: return Runtime("il2x_mul_ovf_" + Suffix(signed: false));
+			case IRBinaryOp.AddChecked: return Checked("sadd");
+			case IRBinaryOp.AddCheckedUnsigned: return Checked("uadd");
+			case IRBinaryOp.SubtractChecked: return Checked("ssub");
+			case IRBinaryOp.SubtractCheckedUnsigned: return Checked("usub");
+			case IRBinaryOp.MultiplyChecked: return Checked("smul");
+			case IRBinaryOp.MultiplyCheckedUnsigned: return Checked("umul");
 
 			default: throw new CompilationException($"Operator '{binary.Op}' cannot be emitted as LLVM IR");
 		}
@@ -859,6 +858,24 @@ internal sealed partial class LlvmMethodEmitter
 			return new Value(result, valueType);
 		}
 
+		// Checked arithmetic is the operation of LLVM that also says whether the result fits, which is the
+		// overflow flag of the processor: one instruction and a branch that is not taken. The runtime has
+		// functions for the same (il2x_add_ovf_i32, ...), written in C without that flag; they cost a call
+		// in a debug build and two comparisons in a release build, where they are inlined.
+		Value Checked(string operation)
+		{
+			var right = Int(binary.Right, type);
+			string pair = "{ " + valueType + ", i1 }";
+			string both = NewValue(), result = NewValue(), overflow = NewValue(), next = NewLabel();
+			Line(both + " = call " + pair + " " + state.Runtime.Function(module, "llvm." + operation + ".with.overflow." + valueType)
+				+ "(" + valueType + " " + left.Text + ", " + valueType + " " + right.Text + ")");
+			Line(result + " = extractvalue " + pair + " " + both + ", 0");
+			Line(overflow + " = extractvalue " + pair + " " + both + ", 1");
+			Line("br i1 " + overflow + ", label %" + ThrowLabel("throw.overflow", "il2x_throw_overflow") + ", label %" + next);
+			StartBlock(next);
+			return new Value(result, valueType);
+		}
+
 		Value Shift(string instruction)
 		{
 			string count = ShiftCount(binary.Right, valueType);
@@ -869,13 +886,6 @@ internal sealed partial class LlvmMethodEmitter
 
 		// native int uses the 64 bit helpers of the division, which are as wide
 		string Width(bool signed) => (signed ? "i" : "u") + (type.Kind == ResolvedTypeKind.Int32 ? "32" : "64");
-
-		string Suffix(bool signed) => type.Kind switch
-		{
-			ResolvedTypeKind.Int32 => signed ? "i32" : "u32",
-			ResolvedTypeKind.Int64 => signed ? "i64" : "u64",
-			_ => signed ? "native_int" : "native_uint"
-		};
 	}
 
 	/// <summary>

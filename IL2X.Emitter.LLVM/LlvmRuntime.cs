@@ -309,19 +309,10 @@ internal sealed class LlvmRuntime
 		Function("il2x_new_mdarray", "ptr", "ptr, ptr", "il2x_array* (*{0})(const il2x_type*, const il2x_i32*)", header: MultiDimArrayHeader);
 
 		// ---- arithmetic with managed semantics ----
-		(string Suffix, string Type, string CType)[] integers =
-		[
-			("i32", "i32", "il2x_i32"), ("u32", "i32", "il2x_u32"), ("i64", "i64", "il2x_i64"), ("u64", "i64", "il2x_u64"),
-			("native_int", "i64", "il2x_native_int"), ("native_uint", "i64", "il2x_native_uint")
-		];
+		(string Suffix, string Type, string CType)[] integers = [("i32", "i32", "il2x_i32"), ("u32", "i32", "il2x_u32"), ("i64", "i64", "il2x_i64"), ("u64", "i64", "il2x_u64")];
 		foreach (var (suffix, type, cType) in integers)
 		{
 			string cDeclarator = cType + " (*{0})(" + cType + ", " + cType + ")";
-			foreach (string operation in new[] { "add", "sub", "mul" })
-			{
-				Function("il2x_" + operation + "_ovf_" + suffix, type, type + ", " + type, cDeclarator);
-			}
-			if (suffix.StartsWith("native", StringComparison.Ordinal)) continue;
 			Function("il2x_div_" + suffix, type, type + ", " + type, cDeclarator);
 			Function("il2x_rem_" + suffix, type, type + ", " + type, cDeclarator);
 		}
@@ -341,6 +332,10 @@ internal sealed class LlvmRuntime
 		Function("llvm.eh.recoverfp", "ptr", "ptr, ptr", null);
 		foreach (string integer in new[] { "i32", "i64" })
 		{
+			foreach (string operation in new[] { "sadd", "uadd", "ssub", "usub", "smul", "umul" })
+			{
+				Function("llvm." + operation + ".with.overflow." + integer, "{ " + integer + ", i1 }", integer + ", " + integer, null);
+			}
 			Function("llvm.fptosi.sat." + integer + ".f32", integer, "float", null);
 			Function("llvm.fptosi.sat." + integer + ".f64", integer, "double", null);
 			Function("llvm.fptoui.sat." + integer + ".f32", integer, "float", null);
