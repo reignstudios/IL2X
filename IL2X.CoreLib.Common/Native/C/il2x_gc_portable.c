@@ -458,19 +458,17 @@ static il2x_raw_mutex il2x_gc_heap_mutex = IL2X_RAW_MUTEX_INIT;
  * it as 0 knows that no collection has begun, and the one that begins later reads its state as running
  * (the lock is released and taken in between).
  *
- * So far only where the collector reads the frames of real threads (the LLVM target with --gc-roots
- * precise), where a stress build sees the race as "mark-roots-mutated" (GcThreadAttachStress, debug).
- * With the conservative scan the same window exists; whether it is closed there the same way is not
- * decided.
+ * The same on every target and with every way the roots are found: with the conservative scan the
+ * thread that runs on is marked from what it left when it stopped, so an object it creates with the
+ * lock in its hand, or a reference it moves afterwards, is not seen. With emulated threads (asm.js)
+ * no thread runs while another collects, and the test is never true. IL2X_GC_NEG_HEAP_LOCK_RACE is the
+ * negative control: a stress build ends the program when a thread goes on with a collection begun
+ * ("heap-lock-race", below).
  */
-#if !defined(IL2X_GC_CONSERVATIVE) && !defined(IL2X_THREAD_EMULATION) && !defined(IL2X_GC_NEG_HEAP_LOCK_RACE)
-#define IL2X_GC_HEAP_LOCK_SEES_COLLECTION
+#if !defined(IL2X_GC_NEG_HEAP_LOCK_RACE)
 #define IL2X_GC_HEAP_LOCK_HAS_TO_WAIT (il2x_gc_stop_requested || il2x_gc_collecting != 0)
-#define IL2X_GC_HEAP_LOCK_TAKEN 1
 #else
-/* the function is the one it was: no answer, and the request alone makes it wait */
 #define IL2X_GC_HEAP_LOCK_HAS_TO_WAIT il2x_gc_stop_requested
-#define IL2X_GC_HEAP_LOCK_TAKEN
 #endif
 
 /*
@@ -478,11 +476,7 @@ static il2x_raw_mutex il2x_gc_heap_mutex = IL2X_RAW_MUTEX_INIT;
  * it does not wait for the lock and collect once more: it gives up, without the lock, and the answer is 0.
  */
 IL2X_GC_STOP_FRAME
-#if defined(IL2X_GC_HEAP_LOCK_SEES_COLLECTION)
 static int il2x_gc_heap_lock_for(int wanted_to_collect)
-#else
-static void il2x_gc_heap_lock(void)
-#endif
 {
 #if defined(IL2X_GC_HAS_STACK_SCAN)
 	volatile char frame = 0;
@@ -496,7 +490,7 @@ static void il2x_gc_heap_lock(void)
 	if (il2x_gc_self != 0 && il2x_gc_self == il2x_gc_stw_owner)
 	{
 		il2x_raw_mutex_lock(&il2x_gc_heap_mutex);
-		return IL2X_GC_HEAP_LOCK_TAKEN;
+		return 1;
 	}
 	for (;;)
 	{
@@ -518,7 +512,6 @@ static void il2x_gc_heap_lock(void)
 			 * left when it stopped above still holds: it has not left this function since.
 			 */
 			if (il2x_gc_self != 0) il2x_gc_self->state = IL2X_GC_STATE_SAFEPOINT;
-#if defined(IL2X_GC_HEAP_LOCK_SEES_COLLECTION)
 			if (wanted_to_collect)
 			{
 				/* stops for that collection if it has asked already, and runs again */
@@ -526,23 +519,32 @@ static void il2x_gc_heap_lock(void)
 				return 0;
 			}
 			il2x_gc_yield(); /* the collection has begun and may not have asked the threads to stop yet */
-#endif
 			while (il2x_gc_stop_requested) il2x_gc_yield();
 			continue;
 		}
+#if defined(IL2X_GC_STRESS)
+		/*
+		 * A collection that has begun takes this thread for stopped, or will in a moment, and marks as
+		 * soon as it has the lock. Only IL2X_GC_NEG_HEAP_LOCK_RACE gets here.
+		 */
+		if (il2x_gc_collecting != 0)
+		{
+			fprintf(stderr, "PortableGC stress: heap-lock-race: a thread has the heap lock and runs on while a collection has begun\n");
+			fflush(stderr);
+			abort();
+		}
+#endif
 		/* Hold the heap lock across the BLOCKING→RUNNING flip so mark (which takes this lock)
 		 * cannot run while we resume. */
 		if (il2x_gc_self != 0) il2x_gc_self->state = IL2X_GC_STATE_RUNNING;
-		return IL2X_GC_HEAP_LOCK_TAKEN;
+		return 1;
 	}
 }
 
-#if defined(IL2X_GC_HEAP_LOCK_SEES_COLLECTION)
 static void il2x_gc_heap_lock(void)
 {
 	(void)il2x_gc_heap_lock_for(0);
 }
-#endif
 
 static void il2x_gc_heap_unlock(void)
 {
@@ -2965,7 +2967,7 @@ static void il2x_gc_collect_world(void)
 		return;
 	}
 
-#if defined(IL2X_THREADS) && defined(IL2X_GC_HEAP_LOCK_SEES_COLLECTION)
+#if defined(IL2X_THREADS)
 	if (!il2x_gc_heap_lock_for(1)) return; /* another thread collects */
 #else
 	IL2X_GC_HEAP_LOCK();
