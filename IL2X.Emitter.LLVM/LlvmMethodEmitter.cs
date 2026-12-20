@@ -59,33 +59,56 @@ internal sealed partial class LlvmMethodEmitter
 		zeroLocals = body.InitLocals && !state.Program.Optimization.DisableStackNulling;
 		part = root = new Part(null, null, null, "@" + state.Names.Method(method));
 		precise = state.PreciseRoots;
-		if (precise) liveness = LlvmRootLiveness.Analyze(body, IsTracked);
+		if (precise)
+		{
+			liveness = LlvmRootLiveness.Analyze(body, IsTracked);
+			selective = true;
+			hasRegions = body.Regions.Count != 0;
+			Summarize();
+		}
 	}
 
 	/// <summary>Appends the function of the method to the module.</summary>
 	public static void Emit(LlvmEmitState state, LlvmModule module, ResolvedMethod method)
 	{
-		string function = new LlvmMethodEmitter(state, module, method).Emit();
+		var emitter = new LlvmMethodEmitter(state, module, method);
+		emitter.Write();
 		module.Define(state.Names.Method(method));
-		module.Functions.Append(function);
+
+		// with precise roots, what the frame of a method names depends on the methods it calls
+		if (emitter.selective)
+		{
+			module.HasDeferred = true;
+			state.DeferredFunctions.Add(() => module.Functions.Append(emitter.Function()));
+		}
+		else
+		{
+			module.Functions.Append(emitter.Function());
+		}
 	}
 
-	private string Emit()
+	private void Write()
 	{
-		string name = state.Names.Method(method);
-		string signature = state.Signature(method, name, named: true);
-
 		FindHandlers();
 		for (int i = 0; i != body.Blocks.Count; ++i) blockPositions.Add(body.Blocks[i], i);
 		Line("br label %" + BlockLabel(body.Blocks[0]));
+		if (precise) entryCalls = TakeCalls();
 		EmitBlocks(body.Blocks);
 		FinishPart();
+		if (precise) FinishSummary();
+	}
+
+	private string Function()
+	{
+		string name = state.Names.Method(method);
+		string signature = state.Signature(method, name, named: true);
 
 		var output = new StringBuilder();
 		output.Append("\n; ").Append(method.FullName.ReplaceLineEndings(" ")).Append('\n');
 		// a function whose frame its filter functions read is never inlined: LLVM does not allow it
 		output.Append("define ").Append(signature).Append(method.Definition.NoInlining || root.Escaped.Count != 0 ? " #2" : " #0");
 		if (root.Pads.Count != 0) output.Append(Personality());
+		if (precise) ChooseRoots();
 		output.Append(" {\nentry:\n").Append(EntryOf(root)).Append(CodeOf(root)).Append("}\n");
 		output.Append(handlerFunctions);
 		return output.ToString();
@@ -157,7 +180,7 @@ internal sealed partial class LlvmMethodEmitter
 		{
 			string parameter = "%p" + Number(variable.Index);
 			addressParameters.Add(parameter);
-			if (precise) RootMemory(root, parameter, variable.Type, zero: false);
+			if (precise) RootMemory(root, parameter, variable.Type, zero: false, variable);
 			return parameter;
 		}
 
@@ -173,9 +196,14 @@ internal sealed partial class LlvmMethodEmitter
 		} + Number(variable.Index);
 		// with precise roots, a reference lies in a slot of the frame of the method, under the same name
 		bool inFrame = precise && IsRootValue(variable.Type);
-		if (inFrame) RootSlot(root, slot);
+		if (inFrame && selective)
+		{
+			slotCandidates.Add((slot, variable));
+			ownMemory.Add(slot);
+		}
+		else if (inFrame) RootSlot(root, slot);
 		else entry.Append("  ").Append(slot).Append(" = alloca ").Append(type).Append(", align ").Append(alignment).Append('\n');
-		if (precise && !inFrame) RootMemory(root, slot, variable.Type, zero: variable.Kind != IRVariableKind.Parameter && !(zeroLocals && variable.Kind == IRVariableKind.Local));
+		if (precise && !inFrame) RootMemory(root, slot, variable.Type, zero: variable.Kind != IRVariableKind.Parameter && !(zeroLocals && variable.Kind == IRVariableKind.Local), variable);
 
 		const string store = "  store ";
 		if (variable.Kind == IRVariableKind.Parameter)
@@ -1134,9 +1162,13 @@ internal sealed partial class LlvmMethodEmitter
 			// what the runtime retains of the arguments would keep them alive for the whole call
 			if (retainsPossible) CutRetained();
 			consumedFrom = argumentsFrom;
+
+			// whether a collection can start in the callee is known when the whole program is written
+			namedCallee = target;
 		}
 		var result = fewTargets != null ? CallOneOf(call, receiver!, fewTargets, list) : CallWith(function, list, target.ReturnType);
 		consumedFrom = -1;
+		namedCallee = null;
 		return result;
 	}
 
@@ -1160,9 +1192,11 @@ internal sealed partial class LlvmMethodEmitter
 		var results = new List<string>();
 		Value result = default;
 
-		void CallAndJoin(string function)
+		void CallAndJoin(ResolvedMethod implementation)
 		{
-			result = CallWith(function, arguments, returnType, memory);
+			namedCallee = KeepsItsArguments(implementation) ? implementation : null;
+			result = CallWith(state.Function(module, implementation), arguments, returnType, memory);
+			namedCallee = null;
 
 			// the call may have ended its block (a call in a try block does): the result is merged from a block of its own
 			string done = NewLabel();
@@ -1193,7 +1227,7 @@ internal sealed partial class LlvmMethodEmitter
 			string direct = NewLabel(), next = NewLabel();
 			Line("br i1 " + matches + ", label %" + direct + ", label %" + next);
 			StartBlock(direct);
-			CallAndJoin(state.Function(module, implementation));
+			CallAndJoin(implementation);
 			StartBlock(next);
 		}
 		Line("br label %" + ThrowLabel("throw.cast", "il2x_throw_invalid_cast"));

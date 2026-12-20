@@ -413,13 +413,18 @@ internal sealed partial class LlvmMethodEmitter
 				// a block that ended with a throw left its last values behind
 				ForgetInFlight();
 				Empty(liveness.DeadAtEntry(block));
+				leavingBlock = !hasRegions && block.Terminator is IRThrow ? block : null;
+				leavingNoted = false;
 			}
 			foreach (var statement in block.Statements)
 			{
 				EmitStatement(statement);
 				EndStatement(liveness?.DeadAfter(statement));
+				if (precise && TakeCalls() is { } called) statementCalls[statement] = called;
 			}
 			EmitTerminator(block);
+			if (precise && TakeCalls() is { } calledAtEnd) terminatorCalls[block] = calledAtEnd;
+			leavingBlock = null;
 		}
 	}
 

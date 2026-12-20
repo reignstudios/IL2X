@@ -47,6 +47,40 @@ internal sealed class LlvmRootLiveness
 	/// <summary>The variables a block before this one still used, and that nothing reads from here on.</summary>
 	public IReadOnlyList<IRVariable> DeadAtEntry(IRBlock block) => deadAtEntry.TryGetValue(block, out var dead) ? dead : none;
 
+	/// <summary>
+	/// The variables that are in use at one of the given statements or ends of blocks: read there, or read
+	/// later without being assigned there.
+	/// </summary>
+	/// <param name="handlers">Also what the handlers and filters behind a block read: in use in the whole block.</param>
+	public HashSet<IRVariable> InUseAt(HashSet<IRStatement> statements, HashSet<IRBlock> terminators, bool handlers)
+	{
+		var found = new HashSet<IRVariable>();
+		if (statements.Count == 0 && terminators.Count == 0 && !handlers) return found;
+
+		foreach (var block in liveOut.Keys)
+		{
+			var behind = new HashSet<IRVariable>();
+			foreach (var handler in handlersBehind[block]) behind.UnionWith(liveIn[handler]);
+			if (handlers) found.UnionWith(behind);
+
+			var live = new HashSet<IRVariable>(liveOut[block]);
+			live.UnionWith(behind);
+			live.UnionWith(Uses(block.Terminator));
+			if (terminators.Contains(block)) found.UnionWith(live);
+
+			for (int i = block.Statements.Count - 1; i >= 0; --i)
+			{
+				var statement = block.Statements[i];
+				var (uses, definitions) = UsesAndDefinitions(statement);
+				live.ExceptWith(definitions);
+				live.UnionWith(uses);
+				live.UnionWith(behind);
+				if (statements.Contains(statement)) found.UnionWith(live);
+			}
+		}
+		return found;
+	}
+
 	private void Run(IRMethod body)
 	{
 		FindSuccessors(body);

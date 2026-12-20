@@ -50,6 +50,9 @@ public sealed partial class LlvmEmitter : IEmitter
 		try
 		{
 			GenerateModules();
+
+			// precise roots: the functions that wait for the whole program to be known
+			foreach (var write in state.DeferredFunctions) write();
 		}
 		catch (CompilationException exception)
 		{
