@@ -161,6 +161,12 @@ internal static class PublishCommand
 		  --simd-vector <type>=<set>[,<type>=<set>...]
 		                               Puts single vector types on other instructions, as on the C target.
 		  --no-simd                    Build without intrinsics, whatever else the command line says.
+		  --jit                        Under construction. Also write, next to the executable, the program as LLVM
+		                               bitcode (<name>.il2x-ir) and the LLVM of the toolset (LLVM-C.dll), for
+		                               compiling it again for the processor of the PC it runs on. Nothing uses
+		                               the two files yet, and the executable is the one of a build without the
+		                               option. Release builds only: an error with --configuration debug and
+		                               with --no-build.
 		                               Every other option of the C target is an error with this target.
 		""";
 
@@ -174,7 +180,7 @@ internal static class PublishCommand
 		"--remove-bounds-checks", "--remove-null-checks", "--no-stack-nulling", "--no-inline", "--no-optimize", "--strict", "-v", "--verbose",
 		"--target", "--target-output", "--platform",
 		"--no-build", "--arch", "--gc", "--gc-stress", "--configuration", "--strip-type-names", "--embed-resources", "--define", "--include-dir", "--source", "--lib",
-		"--native-library", "--simd", "--simd-vector", "--no-simd"
+		"--native-library", "--simd", "--simd-vector", "--no-simd", "--jit"
 	];
 
 	/// <summary>
@@ -227,6 +233,7 @@ internal static class PublishCommand
 		bool targetNamed = false;
 		bool llvm = false;
 		bool noBuild = false;
+		bool jit = false;
 		var simd = new SimdOptions();
 		var given = new List<string>();
 
@@ -259,6 +266,7 @@ internal static class PublishCommand
 
 				case "--compiler": target.Compiler = CommandLine.ParseCompiler(reader.Value(option), target.Compiler); break;
 				case "--no-build": noBuild = true; break;
+				case "--jit": jit = true; break;
 				case "--arch": target.Architecture = CommandLine.ParseArchitecture(reader.Value(option)); break;
 				case "--gc": target.GarbageCollector = CommandLine.ParseGarbageCollector(reader.Value(option)); break;
 				case "--gc-stress": target.GcStress = true; break;
@@ -321,10 +329,13 @@ internal static class PublishCommand
 		TargetDescription emitTarget = target;
 		if (llvm)
 		{
-			emitTarget = CreateLlvmTarget(target, given, simd, noBuild);
+			var llvmTarget = CreateLlvmTarget(target, given, simd, noBuild);
+			llvmTarget.Jit = jit;
+			emitTarget = llvmTarget;
 		}
 		else
 		{
+			if (jit) throw new UsageException("--jit is an option of the LLVM target and needs --target llvm");
 			if (!PrepareCTarget(target, tools, simd, noBuild)) return 1;
 		}
 
@@ -356,6 +367,7 @@ internal static class PublishCommand
 			string buildLevel = emitted.Simd.BuildLevel == emitted.Simd.Name ? "" : ", build level " + emitted.Simd.BuildLevel;
 			Console.WriteLine($"{emitted.TargetName} [simd {emitted.Simd.FullName}{buildLevel}]: {emitted.GeneratedFiles.Count} files written to {emitted.OutputDirectory}");
 			if (emitted.Executable is { } executable) Console.WriteLine($"  {executable.Toolchain}: {executable.Path}");
+			foreach (string file in emitted.PackageFiles) Console.WriteLine($"  with it: {file} ({new FileInfo(file).Length} bytes)");
 		}
 
 		if (!result.Success)

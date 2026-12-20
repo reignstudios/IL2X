@@ -37,7 +37,8 @@ internal sealed class LlvmBuildRequest
 	public List<string> Libraries { get; } = [];
 }
 
-internal sealed record LlvmBuildResult(bool Success, string? ExecutablePath, string Output);
+/// <param name="Objects">What the linker was given of the program itself, in its order: the object files of the C files and of the modules. In a release build they hold IR.</param>
+internal sealed record LlvmBuildResult(bool Success, string? ExecutablePath, string Output, IReadOnlyList<string>? Objects = null);
 
 /// <summary>
 /// Builds a program of the LLVM target with the Clang of the LLVM toolset of Visual Studio: it compiles the
@@ -135,7 +136,7 @@ internal sealed class LlvmToolchain
 			}
 			var (exitCode, text) = ToolRunner.Run(tool, arguments, request.ObjectDirectory, environment);
 			output.Append(text);
-			return new LlvmBuildResult(exitCode == 0, exitCode == 0 ? executablePath : null, output.ToString());
+			return new LlvmBuildResult(exitCode == 0, exitCode == 0 ? executablePath : null, output.ToString(), objects);
 		}
 	}
 

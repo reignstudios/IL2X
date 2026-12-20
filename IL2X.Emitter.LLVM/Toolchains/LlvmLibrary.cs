@@ -1,0 +1,161 @@
+using System.Runtime.InteropServices;
+
+namespace IL2X.Emitter.LLVM.Toolchains;
+
+/// <summary>
+/// LLVM as a library: the <c>LLVM-C.dll</c> of the LLVM toolset of Visual Studio, which lies next to its
+/// Clang. It is the LLVM that compiled the program, and the one a package of <c>--jit</c> carries.
+///
+/// Visual Studio ships no headers for it, so the functions that are used are declared here, with the types
+/// the C interface of LLVM gives them.
+/// </summary>
+internal sealed class LlvmLibrary : IDisposable
+{
+	public const string FileName = "LLVM-C.dll";
+
+	/// <summary>What to say when <see cref="Find"/> finds nothing.</summary>
+	public const string NotFound = FileName + " was not found next to the Clang of Visual Studio";
+
+	/// <summary>The file of the library, or null when the toolset has none.</summary>
+	public static string? Find()
+	{
+		string? clang = LlvmTargetDescription.FindClang();
+		if (clang == null) return null;
+		string file = Path.Combine(Path.GetDirectoryName(clang)!, FileName);
+		return File.Exists(file) ? file : null;
+	}
+
+	[UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate void GetVersionFunction(out uint major, out uint minor, out uint patch);
+	[UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate IntPtr CreateFunction();
+	[UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate void DisposeFunction(IntPtr value);
+	[UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate void DiagnosticHandler(IntPtr diagnostic, IntPtr context);
+	[UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate void SetDiagnosticHandlerFunction(IntPtr context, IntPtr handler, IntPtr handlerContext);
+	[UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate int GetSeverityFunction(IntPtr diagnostic);
+	[UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate IntPtr GetPointerFunction(IntPtr value);
+	[UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate nuint GetSizeFunction(IntPtr value);
+	[UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate IntPtr CreateBufferFunction(byte[] data, nuint length, [MarshalAs(UnmanagedType.LPUTF8Str)] string name);
+	[UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate int ParseBitcodeFunction(IntPtr context, IntPtr buffer, out IntPtr module);
+	[UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate int LinkModulesFunction(IntPtr destination, IntPtr source);
+	[UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate void SetIdentifierFunction(IntPtr module, byte[] name, nuint length);
+
+	private readonly IntPtr library;
+	private readonly GetVersionFunction getVersion;
+	private readonly CreateFunction contextCreate;
+	private readonly DisposeFunction contextDispose, disposeModule, disposeMemoryBuffer, disposeMessage;
+	private readonly SetDiagnosticHandlerFunction setDiagnosticHandler;
+	private readonly GetSeverityFunction getDiagnosticSeverity;
+	private readonly GetPointerFunction getDiagnosticDescription, writeBitcodeToMemoryBuffer, getBufferStart;
+	private readonly GetSizeFunction getBufferSize;
+	private readonly CreateBufferFunction createMemoryBuffer;
+	private readonly ParseBitcodeFunction parseBitcode;
+	private readonly LinkModulesFunction linkModules;
+	private readonly SetIdentifierFunction setModuleIdentifier, setSourceFileName;
+
+	// the handler LLVM reports problems to, kept so that it is not collected while LLVM holds its address
+	private readonly DiagnosticHandler diagnosticHandler;
+	private readonly List<string> errors = [];
+
+	public LlvmLibrary(string file)
+	{
+		library = NativeLibrary.Load(file);
+		getVersion = Function<GetVersionFunction>("LLVMGetVersion");
+		contextCreate = Function<CreateFunction>("LLVMContextCreate");
+		contextDispose = Function<DisposeFunction>("LLVMContextDispose");
+		disposeModule = Function<DisposeFunction>("LLVMDisposeModule");
+		disposeMemoryBuffer = Function<DisposeFunction>("LLVMDisposeMemoryBuffer");
+		disposeMessage = Function<DisposeFunction>("LLVMDisposeMessage");
+		setDiagnosticHandler = Function<SetDiagnosticHandlerFunction>("LLVMContextSetDiagnosticHandler");
+		getDiagnosticSeverity = Function<GetSeverityFunction>("LLVMGetDiagInfoSeverity");
+		getDiagnosticDescription = Function<GetPointerFunction>("LLVMGetDiagInfoDescription");
+		writeBitcodeToMemoryBuffer = Function<GetPointerFunction>("LLVMWriteBitcodeToMemoryBuffer");
+		getBufferStart = Function<GetPointerFunction>("LLVMGetBufferStart");
+		getBufferSize = Function<GetSizeFunction>("LLVMGetBufferSize");
+		createMemoryBuffer = Function<CreateBufferFunction>("LLVMCreateMemoryBufferWithMemoryRangeCopy");
+		parseBitcode = Function<ParseBitcodeFunction>("LLVMParseBitcodeInContext2");
+		linkModules = Function<LinkModulesFunction>("LLVMLinkModules2");
+		setModuleIdentifier = Function<SetIdentifierFunction>("LLVMSetModuleIdentifier");
+		setSourceFileName = Function<SetIdentifierFunction>("LLVMSetSourceFileName");
+		diagnosticHandler = OnDiagnostic;
+	}
+
+	private T Function<T>(string name) where T : Delegate
+	{
+		if (!NativeLibrary.TryGetExport(library, name, out IntPtr address)) throw new CompilationException($"{FileName} has no function {name}: it is not the LLVM this compiler was written for");
+		return Marshal.GetDelegateForFunctionPointer<T>(address);
+	}
+
+	/// <summary>The version of LLVM, as "22.1.3".</summary>
+	public (uint Major, uint Minor, uint Patch) Version
+	{
+		get
+		{
+			getVersion(out uint major, out uint minor, out uint patch);
+			return (major, minor, patch);
+		}
+	}
+
+	// Without a handler of its own LLVM prints an error and ends the process
+	private void OnDiagnostic(IntPtr diagnostic, IntPtr context)
+	{
+		if (getDiagnosticSeverity(diagnostic) != 0) return;   // 0: an error
+		IntPtr text = getDiagnosticDescription(diagnostic);
+		errors.Add(Marshal.PtrToStringUTF8(text) ?? "");
+		disposeMessage(text);
+	}
+
+	/// <summary>
+	/// Makes one module of bitcode files and returns it as bitcode: what the linker would make of them, before
+	/// anything is optimized. <paramref name="files"/> are read in their order; <paramref name="name"/> is the
+	/// name the module is known by. Throws with what LLVM said when a file is no bitcode or the modules do not
+	/// fit together.
+	/// </summary>
+	public byte[] Merge(IReadOnlyList<string> files, string name)
+	{
+		IntPtr context = contextCreate();
+		IntPtr program = IntPtr.Zero;
+		errors.Clear();
+		try
+		{
+			setDiagnosticHandler(context, Marshal.GetFunctionPointerForDelegate(diagnosticHandler), IntPtr.Zero);
+			foreach (string file in files)
+			{
+				byte[] content = File.ReadAllBytes(file);
+				// LLVM copies the bytes; the name is only what messages call the buffer
+				IntPtr buffer = createMemoryBuffer(content, (nuint)content.Length, Path.GetFileName(file));
+				bool failed = parseBitcode(context, buffer, out IntPtr module) != 0;
+				disposeMemoryBuffer(buffer);
+				if (failed) throw new CompilationException($"{file} could not be read as LLVM bitcode{Said()}");
+
+				if (program == IntPtr.Zero) program = module;
+				else if (linkModules(program, module) != 0) throw new CompilationException($"{file} could not be added to the program as one module{Said()}");   // LLVM has released the module
+			}
+			if (program == IntPtr.Zero) throw new CompilationException("Internal error: a program without bitcode files");
+
+			// what the first file was called, a path of this machine, says nothing about the whole
+			byte[] identifier = System.Text.Encoding.UTF8.GetBytes(name);
+			setModuleIdentifier(program, identifier, (nuint)identifier.Length);
+			setSourceFileName(program, identifier, (nuint)identifier.Length);
+
+			IntPtr written = writeBitcodeToMemoryBuffer(program);
+			try
+			{
+				byte[] bitcode = new byte[checked((int)getBufferSize(written))];
+				Marshal.Copy(getBufferStart(written), bitcode, 0, bitcode.Length);
+				return bitcode;
+			}
+			finally
+			{
+				disposeMemoryBuffer(written);
+			}
+		}
+		finally
+		{
+			if (program != IntPtr.Zero) disposeModule(program);
+			contextDispose(context);
+		}
+	}
+
+	private string Said() => errors.Count == 0 ? "" : ": " + string.Join("; ", errors);
+
+	public void Dispose() => NativeLibrary.Free(library);
+}

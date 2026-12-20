@@ -116,6 +116,18 @@ public sealed partial class LlvmEmitter : IEmitter
 		{
 			CopyDataFiles(data, Path.GetDirectoryName(build.ExecutablePath!)!);
 			result.Executable = new BuiltExecutable(toolchain.Name, build.ExecutablePath!);
+			if (target.Jit)
+			{
+				try
+				{
+					result.PackageFiles.AddRange(LlvmJitPackage.Write(request.Name, request.OutputDirectory, build.Objects!));
+				}
+				catch (Exception exception) when (exception is CompilationException or IOException or UnauthorizedAccessException or DllNotFoundException or BadImageFormatException)
+				{
+					context.Diagnostics.Error($"The package of --jit could not be written: {exception.Message}");
+					result.Success = false;
+				}
+			}
 			string warnings = build.Output.Trim();
 			if (warnings.Length != 0) context.Diagnostics.Warning($"{toolchain.Name} reported:\n{warnings}");
 		}

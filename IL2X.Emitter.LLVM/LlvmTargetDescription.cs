@@ -44,6 +44,14 @@ public sealed class LlvmTargetDescription : TargetDescription
 	/// <summary>Write the IR and the runtime, build nothing.</summary>
 	public bool GenerateOnly { get; set; }
 
+	/// <summary>
+	/// Write the package of <c>--jit</c> next to the executable (<see cref="Toolchains.LlvmJitPackage"/>): the
+	/// program as LLVM bitcode and the LLVM of the toolset, for compiling the program again on the machine it
+	/// runs on, for the processor found there. Release builds only. The executable is the one a build without
+	/// the option makes.
+	/// </summary>
+	public bool Jit { get; set; }
+
 	/// <summary>Leave type names out of the binary.</summary>
 	public bool StripTypeNames { get; set; }
 
@@ -98,6 +106,14 @@ public sealed class LlvmTargetDescription : TargetDescription
 		{
 			reason = "The LLVM target builds with " + ClangNotFound + ", or pass --no-build to only generate the code";
 			return false;
+		}
+		if (Jit)
+		{
+			// the package is made of what a release build gives the linker, and its code is not for a debugger
+			if (Configuration == LlvmBuildConfiguration.Debug) reason = "--jit cannot be used with --configuration debug: the package is made from a release build";
+			else if (GenerateOnly) reason = "--jit cannot be used with --no-build: the package is made from what the build compiles";
+			else if (Toolchains.LlvmLibrary.Find() == null) reason = "--jit puts the LLVM of the toolset into the package, but " + Toolchains.LlvmLibrary.NotFound;
+			if (reason.Length != 0) return false;
 		}
 		return true;
 	}
