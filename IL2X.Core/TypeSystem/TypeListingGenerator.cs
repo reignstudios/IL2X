@@ -62,10 +62,10 @@ internal sealed class TypeListingGenerator
 	private MethodDefinition CreateLister(AssemblyDefinition assembly)
 	{
 		var coreLib = types.CoreLibModule;
-		var typeType = coreLib.GetType("System", "Type") ?? throw new CompilationException("IL2X.CoreLib.C does not define System.Type");
-		var assemblyType = coreLib.GetType("System.Reflection", "Assembly") ?? throw new CompilationException("IL2X.CoreLib.C does not define System.Reflection.Assembly");
+		var typeType = coreLib.GetType("System", "Type") ?? throw new CompilationException("The core library does not define System.Type");
+		var assemblyType = coreLib.GetType("System.Reflection", "Assembly") ?? throw new CompilationException("The core library does not define System.Reflection.Assembly");
 		var list = coreLib.GetType("System.Reflection", "RuntimeAssembly")?.Methods.FirstOrDefault(method => method.Name == "ListTypes" && method.IsStatic)
-			?? throw new CompilationException("IL2X.CoreLib.C does not define System.Reflection.RuntimeAssembly.ListTypes");
+			?? throw new CompilationException("The core library does not define System.Reflection.RuntimeAssembly.ListTypes");
 
 		var holder = new TypeDefinition("IL2X.Reflection", "Types_" + assembly.Name.Name,
 			TypeAttributes.Abstract | TypeAttributes.Sealed | TypeAttributes.BeforeFieldInit, types.Object.Definition!);
@@ -95,7 +95,7 @@ internal sealed class TypeListingGenerator
 
 		var coreLib = types.CoreLibModule;
 		var run = coreLib.GetType("System.Runtime.CompilerServices", "RuntimeHelpers")?.Methods.FirstOrDefault(method => method.Name == "RunClassConstructor")
-			?? throw new CompilationException("IL2X.CoreLib.C does not define System.Runtime.CompilerServices.RuntimeHelpers.RunClassConstructor");
+			?? throw new CompilationException("The core library does not define System.Runtime.CompilerServices.RuntimeHelpers.RunClassConstructor");
 
 		var holder = new TypeDefinition("IL2X.Reflection", "TypeInitializer_" + type.FullName,
 			TypeAttributes.Abstract | TypeAttributes.Sealed | TypeAttributes.BeforeFieldInit, types.Object.Definition!);

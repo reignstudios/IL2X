@@ -442,7 +442,7 @@ public sealed class ProgramAnalyzer
 	private bool StartFinalizers()
 	{
 		if (!hasFinalizers) return false;
-		var starter = Emitters.C.CEmitState.CanStartThreads(reachableMethods) ? types.FinalizerThreadType : types.FinalizerMainType;
+		var starter = ThreadStarts.CanStartThreads(reachableMethods) ? types.FinalizerThreadType : types.FinalizerMainType;
 		if (FinalizerStarter == starter || FinalizerStarter == types.FinalizerThreadType) return false;
 		FinalizerStarter = starter;
 		MarkMethod(starter.StaticConstructor!);
@@ -457,7 +457,7 @@ public sealed class ProgramAnalyzer
 	private bool StartNativeThreads()
 	{
 		if (NativeThreadStarter != null || types.CallbackEnter is not { } enter || !reachableMethods.Contains(enter)) return false;
-		if (!Emitters.C.CEmitState.CanStartThreads(reachableMethods)) return false;
+		if (!ThreadStarts.CanStartThreads(reachableMethods)) return false;
 		NativeThreadStarter = types.NativeThreadsType;
 		MarkMethod(NativeThreadStarter.StaticConstructor!);
 		return true;

@@ -1,0 +1,66 @@
+  [InFor]
+for: 18
+for, again: 18
+  [InWhile]
+while: 110
+  [InDoWhile]
+do while: 15
+  [InForeach]
+foreach: 1010
+  [InNested]
+nested: 48
+  round 0
+  round 1
+  [InBranch]
+  round 2
+  round 3
+branch: 14
+  [NoRound]
+no round, then a read: 11
+  [LeftEarly]
+left early, then a read: 13
+  [InTry]
+  [InCatch]
+  [InFinally]
+try, catch and finally: 118
+  [TwoLoops]
+one loop after the other: 84
+  [First]
+  [Second]
+two classes: 136
+  [Generic of Int32]
+generic of int: 82
+  [Generic of String]
+generic of string: 123
+generic of int, again: 164
+  [Point]
+struct: 129
+  [Accumulator]
+its own fields: 136
+its own fields, again: 272
+  [Needs]
+  [Needed]
+chain: 200
+static constructor:
+  round 0
+  [Precise]
+  round 1
+  round 2
+static constructor: 177
+static constructor, no round: 0
+static constructor, then a read:
+  [PreciseWritten]
+static constructor, then a read: 61
+  [BrokenAround fails]
+try around the loop: TypeInitializationException for BrokenAround, inside InvalidOperationException: BrokenAround failed
+try around the loop, again: the same exception True
+  [BrokenInside fails]
+try in the loop: 3 caught, the same exception each time: True, sum 0
+  [BrokenNested fails]
+loop in a try in a loop: 2 caught, sum 0
+  [BrokenCalled fails]
+try around the call: TypeInitializationException for BrokenCalled, inside InvalidOperationException: BrokenCalled failed
+  round 0
+  [BrokenPrecise fails]
+static constructor that throws: TypeInitializationException for BrokenPrecise, inside InvalidOperationException: BrokenPrecise failed
+initializers run: 27

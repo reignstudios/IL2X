@@ -1,0 +1,179 @@
+using System.Text;
+using IL2X.Core.Toolchains;
+
+namespace IL2X.Emitter.LLVM.Toolchains;
+
+/// <summary>What the toolchain builds a program from.</summary>
+internal sealed class LlvmBuildRequest
+{
+	/// <summary>File name of the executable without its extension.</summary>
+	public required string Name { get; init; }
+
+	/// <summary>The directory of the generated files: the modules of IR, the bridge and the runtime.</summary>
+	public required string SourceDirectory { get; init; }
+
+	public required string ObjectDirectory { get; init; }
+	public required string OutputDirectory { get; init; }
+	public required LlvmBuildConfiguration Configuration { get; init; }
+	public required CLanguageStandard CStandard { get; init; }
+
+	/// <summary>The modules of IR (.ll), as paths.</summary>
+	public List<string> Modules { get; } = [];
+
+	/// <summary>The C files: the runtime and the bridge, as paths.</summary>
+	public List<string> Sources { get; } = [];
+
+
+	/// <summary>Preprocessor definitions of the C files.</summary>
+	public List<string> Defines { get; } = [];
+
+	/// <summary>The options that switch on the instruction sets of the SIMD level for the C files, each with a space before it (<see cref="LlvmSimd.ClangOptions"/>). The modules of IR name the level themselves.</summary>
+	public string SimdOptions { get; init; } = "";
+
+	/// <summary>Where the C files find headers, besides <see cref="SourceDirectory"/>.</summary>
+	public List<string> IncludeDirectories { get; } = [];
+
+	/// <summary>Libraries the program is linked with, as the linker is given them: names or paths. One that begins with '-' is an option of Clang instead.</summary>
+	public List<string> Libraries { get; } = [];
+
+	/// <summary>
+	/// Called between compiling and linking with the object files of the program, in the order the linker would
+	/// get them (--jit: <see cref="LlvmJitPackage"/>). It returns the files the executable is linked of in
+	/// their place, as they stand on the command line of the link, or that it failed and what to say. The
+	/// libraries are linked as always. Null: the executable is made of the object files of the program.
+	/// </summary>
+	public Func<IReadOnlyList<string>, (bool Success, string Text)>? LinkedInstead { get; set; }
+}
+
+/// <param name="Objects">What the linker was given of the program itself, in its order: the object files of the C files and of the modules. In a release build they hold IR.</param>
+internal sealed record LlvmBuildResult(bool Success, string? ExecutablePath, string Output, IReadOnlyList<string>? Objects = null);
+
+/// <summary>
+/// Builds a program of the LLVM target with the Clang of the LLVM toolset of Visual Studio: it compiles the
+/// modules of IR and the C files of the runtime, and links them with the libraries of Windows. One tool that
+/// reads both, so the IR is the IR of the LLVM version the runtime is compiled with.
+/// </summary>
+internal sealed class LlvmToolchain
+{
+	private readonly string? clang = LlvmTargetDescription.FindClang();
+
+	/// <summary>The name builds are reported under.</summary>
+	public string Name => "clang";
+
+	public bool IsAvailable(out string problem)
+	{
+		problem = clang != null ? "" : LlvmTargetDescription.ClangNotFound;
+		return problem.Length == 0;
+	}
+
+	public LlvmBuildResult Build(LlvmBuildRequest request)
+	{
+		if (!IsAvailable(out string problem)) return new LlvmBuildResult(false, null, problem);
+
+		string tool = clang!;
+		var environment = VisualStudioEnvironment.Current?.Variables;
+		var output = new StringBuilder();
+		var objects = new List<string>();
+		bool release = request.Configuration == LlvmBuildConfiguration.Release;
+
+		// A release build is optimized as one program when it is linked (ThinLTO): what Clang writes for a
+		// file is its IR, and the linker of LLVM generates the code. That is what makes a call of the bridge
+		// cost nothing: the function behind it, C that was compiled to IR as well, is inlined into its
+		// caller, and so is what the runtime keeps in its own files, the collector among them: the functions
+		// of PortableGC that must stay functions of their own say so themselves (IL2X_GC_STOP_FRAME). A debug
+		// build stays as it is written.
+		string wholeProgram = release ? " -flto=thin" : "";
+
+		// A module and a file of the runtime can have the same name; their object files cannot
+		string moduleObjects = Path.Combine(request.ObjectDirectory, "ir");
+		string sourceObjects = Path.Combine(request.ObjectDirectory, "c");
+		foreach (string directory in new[] { moduleObjects, sourceObjects })
+		{
+			if (Directory.Exists(directory)) Directory.Delete(directory, recursive: true);
+			Directory.CreateDirectory(directory);
+		}
+		Directory.CreateDirectory(request.OutputDirectory);
+
+		// ---- the runtime and the bridge: C, with the options the C target compiles it with ----
+		{
+			// Managed code may reinterpret memory through pointers of another type; a multiplication followed by
+			// an addition stays two operations that are each rounded; volatile has the meaning of ISO C and not
+			// the atomic one cl gives it (see GnuToolchain of the C target). Exceptions of the program pass
+			// through functions of the runtime (a division that throws, a method the runtime calls), so no
+			// function of C says of itself that it throws nothing (-fexceptions): LLVM would drop the
+			// handlers around its calls.
+			string standard = request.CStandard == CLanguageStandard.C99 ? "c99" : "c89";
+			var options = new StringBuilder("-c -std=" + standard + " -pedantic -Wall " + (release ? "-O2 -DNDEBUG" : "-O0 -g")
+				+ " -fno-strict-aliasing -ffp-contract=off -fno-ms-volatile -fexceptions" + request.SimdOptions);
+			foreach (string directory in request.IncludeDirectories.Prepend(request.SourceDirectory))
+			{
+				options.Append(" -I\"").Append(directory.TrimEnd('\\', '/').Replace('\\', '/')).Append('"');
+			}
+			foreach (string define in request.Defines) options.Append(" -D").Append(define);
+
+			options.Append(wholeProgram);
+			if (!Compile(tool, options.ToString(), request.Sources, sourceObjects, environment, output)) return new LlvmBuildResult(false, null, output.ToString());
+			objects.AddRange(request.Sources.Select(source => Path.Combine(sourceObjects, Path.GetFileNameWithoutExtension(source) + ".o")));
+		}
+
+		// ---- the program: IR ----
+		{
+			// A module carries no target triple: it is compiled for the one this Clang compiles C for, which is
+			// what the runtime is compiled for. Clang says so for every file.
+			string options = "-c " + (release ? "-O2" : "-O0") + " -Wno-override-module" + wholeProgram;
+			if (!Compile(tool, options, request.Modules, moduleObjects, environment, output)) return new LlvmBuildResult(false, null, output.ToString());
+			objects.AddRange(request.Modules.Select(module => Path.Combine(moduleObjects, Path.GetFileNameWithoutExtension(module) + ".o")));
+		}
+
+		// ---- link ----
+		{
+			string executablePath = Path.Combine(request.OutputDirectory, request.Name + ".exe");
+			string responseFile = ToolRunner.WriteResponseFile(Path.Combine(request.ObjectDirectory, "objects.rsp"), objects);
+			// A library is given to the linker as it is named, so that the linker looks it up where it looks
+			// for libraries (user32.lib): Clang would take the name for a file and look for it itself. What
+			// begins with '-' is an option of Clang (-luser32).
+			string inputs = "@\"" + responseFile + "\"";
+			if (request.LinkedInstead != null)
+			{
+				// --jit: the executable is not made of the program
+				var (success, instead) = request.LinkedInstead(objects);
+				if (!success) return new LlvmBuildResult(false, null, output.Append(instead).ToString());
+				inputs = instead;
+			}
+			string arguments = inputs + " -o \"" + executablePath + "\"" + (release ? "" : " -g")
+				+ string.Concat(request.Libraries.Select(library => library.StartsWith('-') ? " " + library : " -Xlinker \"" + library + "\""));
+			if (release)
+			{
+				// The linker of LLVM, which reads IR; the one of Visual Studio does not. It keeps the code it
+				// generated for a module, so that a program that is built again only pays for what changed.
+				string cache = Path.Combine(request.ObjectDirectory, "lto");
+				Directory.CreateDirectory(cache);
+				arguments += " -O2" + wholeProgram + " -fuse-ld=lld \"-Wl,/lldltocache:" + cache.Replace('\\', '/') + "\"";
+			}
+			var (exitCode, text) = ToolRunner.Run(tool, arguments, request.ObjectDirectory, environment);
+			output.Append(text);
+			return new LlvmBuildResult(exitCode == 0, exitCode == 0 ? executablePath : null, output.ToString(), objects);
+		}
+	}
+
+	/// <summary>Compiles files into object files of a directory: one compiler process per batch of files, batches in parallel.</summary>
+	private static bool Compile(string tool, string options, List<string> files, string objectDirectory, IReadOnlyDictionary<string, string>? environment, StringBuilder output)
+	{
+		if (files.Count == 0) return true;
+
+		int batchCount = Math.Clamp(Environment.ProcessorCount, 1, files.Count);
+		var batches = Enumerable.Range(0, batchCount)
+			.Select(batch => files.Where((_, index) => index % batchCount == batch).ToList())
+			.ToList();
+		var results = new (int ExitCode, string Output)[batchCount];
+
+		Parallel.For(0, batchCount, batch =>
+		{
+			string responseFile = ToolRunner.WriteResponseFile(Path.Combine(objectDirectory, "sources" + batch + ".rsp"), batches[batch]);
+			results[batch] = ToolRunner.Run(tool, options + " @\"" + responseFile + "\"", objectDirectory, environment);
+		});
+
+		foreach (var result in results) output.Append(result.Output);
+		return results.All(result => result.ExitCode == 0);
+	}
+}

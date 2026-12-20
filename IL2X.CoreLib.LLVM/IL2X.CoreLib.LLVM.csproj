@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    IL2X.CoreLib.LLVM is the core library of the LLVM target. It is built from the files the native targets
+    share (IL2X.CoreLib.Common) and from the files of this folder: those that differ for the LLVM target.
+  -->
+  <PropertyGroup>
+    <AssemblyName>IL2X.CoreLib.LLVM</AssemblyName>
+  </PropertyGroup>
+
+  <Import Project="..\IL2X.CoreLib.Common\IL2X.CoreLib.Common.props" />
+
+</Project>

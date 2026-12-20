@@ -1,0 +1,128 @@
+using IL2X.Core.Toolchains;
+
+namespace IL2X.Emitter.LLVM;
+
+/// <summary>The garbage collectors of the LLVM target.</summary>
+public enum LlvmGarbageCollector
+{
+	/// <summary>The collector of IL2X (il2x_gc_portable.c). It finds the references on the stacks by scanning them.</summary>
+	Portable,
+
+	/// <summary>No collection: memory is only released when the program ends.</summary>
+	None
+}
+
+public enum LlvmBuildConfiguration
+{
+	Debug,
+	Release
+}
+
+/// <summary>
+/// Options of the LLVM target: the program becomes LLVM IR (text, one module per type) that the Clang of the
+/// LLVM toolset of Visual Studio compiles and links, together with the runtime, which is C for this target too.
+///
+/// The toolset is found, not named: the target is written against one LLVM, the one that comes with Visual
+/// Studio, and has no option for another.
+/// </summary>
+public sealed class LlvmTargetDescription : TargetDescription
+{
+	public override string TargetName => "llvm";
+
+	public override string CoreLibFileName => "IL2X.CoreLib.LLVM.dll";
+
+	/// <summary>CPU family of the output. Only x64 so far.</summary>
+	public TargetArchitecture Architecture { get; set; } = SimdDescription.HostArchitecture;
+
+	public LlvmGarbageCollector GarbageCollector { get; set; } = LlvmGarbageCollector.Portable;
+
+	/// <summary>PortableGC only: collect on every managed allocation (the runtime is compiled with <c>IL2X_GC_STRESS</c>).</summary>
+	public bool GcStress { get; set; }
+
+	public LlvmBuildConfiguration Configuration { get; set; } = LlvmBuildConfiguration.Release;
+
+	/// <summary>Write the IR and the runtime, build nothing.</summary>
+	public bool GenerateOnly { get; set; }
+
+	/// <summary>
+	/// Write the package of <c>--jit</c> next to the executable (<see cref="Toolchains.LlvmJitPackage"/>): the
+	/// program as LLVM bitcode and the LLVM of the toolset, for compiling the program again on the machine it
+	/// runs on, for the processor found there. Release builds only. The executable then holds a loader in place
+	/// of the program, and the program does not run without that package.
+	/// </summary>
+	public bool Jit { get; set; }
+
+	/// <summary>Leave type names out of the binary.</summary>
+	public bool StripTypeNames { get; set; }
+
+	/// <summary>
+	/// The largest manifest resource, in bytes, that becomes part of the executable (as a constant of the IR).
+	/// Larger resources are written as files into the directory "NAME.resources" next to the executable,
+	/// where the program opens them when the resource is read; that directory has to be shipped with the
+	/// executable. The default is 1 MiB, as on the C target, so that a program has the same files whichever
+	/// target built it. -1 makes every resource part of the executable, 0 none.
+	/// Resources are only kept at all in programs that read manifest resources.
+	/// </summary>
+	public long MaxEmbeddedResourceSize { get; set; } = 1024 * 1024;
+
+	/// <summary>Preprocessor definitions for the C files of the program: the runtime and the bridge to it.</summary>
+	public List<string> Defines { get; } = [];
+
+	/// <summary>Additional include directories for the C files of the program: where the headers named by NativeExtern attributes are.</summary>
+	public List<string> IncludeDirectories { get; } = [];
+
+	/// <summary>Additional C source files to compile and link, for example the implementation of NativeExtern functions.</summary>
+	public List<string> AdditionalSourceFiles { get; } = [];
+
+	/// <summary>Additional libraries to link.</summary>
+	public List<string> Libraries { get; } = [];
+
+	/// <summary>
+	/// Static libraries that become part of the executable (NativeLibrary of .NET Native AOT): what defines the
+	/// functions of direct P/Invoke methods, so that the program needs no separate file for them. Each is a file
+	/// the linker of LLVM reads (object files of Clang or of the compiler of Visual Studio); a relative path is
+	/// relative to the current directory.
+	/// </summary>
+	public List<string> NativeLibraries { get; } = [];
+
+	/// <summary>
+	/// The layout of objects and the calls are those of Windows on x64, so nothing else is generated, built or
+	/// not. Building also needs the Clang of Visual Studio.
+	/// </summary>
+	public override bool CanBuild(out string reason)
+	{
+		reason = "";
+		if (Architecture != TargetArchitecture.X64)
+		{
+			reason = $"The LLVM target only generates code for x64 so far, not for {Architecture.ToString().ToLowerInvariant()}";
+			return false;
+		}
+		if (!OperatingSystem.IsWindows())
+		{
+			reason = "The LLVM target only generates code for Windows so far, and is only built there";
+			return false;
+		}
+		if (!GenerateOnly && FindClang() == null)
+		{
+			reason = "The LLVM target builds with " + ClangNotFound + ", or pass --no-build to only generate the code";
+			return false;
+		}
+		if (Jit)
+		{
+			// the package is made of what a release build gives the linker, and its code is not for a debugger
+			if (Configuration == LlvmBuildConfiguration.Debug) reason = "--jit cannot be used with --configuration debug: the package is made from a release build";
+			else if (GenerateOnly) reason = "--jit cannot be used with --no-build: the package is made from what the build compiles";
+			else if (Toolchains.LlvmLibrary.Find() == null) reason = "--jit puts the LLVM of the toolset into the package, but " + Toolchains.LlvmLibrary.NotFound;
+			if (reason.Length != 0) return false;
+		}
+		return true;
+	}
+
+	/// <summary>What to say when <see cref="FindClang"/> finds nothing.</summary>
+	internal const string ClangNotFound = "the Clang of Visual Studio, which was not found: install its component 'C++ Clang tools for Windows'";
+
+	/// <summary>The clang.exe of the LLVM toolset of Visual Studio, or null when it is not installed.</summary>
+	internal static string? FindClang() => OperatingSystem.IsWindows() ? VisualStudioEnvironment.Current?.FindLlvmTool("clang") : null;
+
+	public override IEmitter CreateEmitter() => new LlvmEmitter();
+}

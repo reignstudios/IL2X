@@ -1,0 +1,5 @@
+collections of the main thread while references moved: 30
+sums of the ids that were wrong on the way: 0
+elements of the array in their places: 2000 of 2000
+elements of the list in their places: 2000 of 2000, count 2000
+threads that ended: 2

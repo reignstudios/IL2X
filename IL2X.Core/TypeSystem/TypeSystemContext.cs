@@ -78,7 +78,7 @@ public sealed partial class TypeSystemContext
 
 	/// <summary>
 	/// When set, a type that does not exist in the loaded assemblies does not stop the compilation: it is
-	/// reported here once and resolves to the class IL2X.Runtime.MissingType of IL2X.CoreLib.C, which has no
+	/// reported here once and resolves to the class IL2X.Runtime.MissingType of the core library, which has no
 	/// members and no instances. A field of such a type is a reference that stays null, a cast to it fails,
 	/// and using a member of it is code that cannot be compiled (it throws when it is reached).
 	/// Programs carry such types in code for platforms and features they never use at run time.
@@ -138,6 +138,9 @@ public sealed partial class TypeSystemContext
 	/// <summary>Generates the methods that call native functions and the entry points native code calls (P/Invoke, delegates as function pointers).</summary>
 	internal InteropStubGenerator Interop => interop ??= new InteropStubGenerator(this);
 
+	/// <summary>The P/Invoke method the linker binds whose address the generated field holds, or null (see <see cref="DirectImport"/>).</summary>
+	public DirectImport? GetDirectImport(FieldDefinition field) => Interop.GetDirectImport(field);
+
 	private ActivationStubGenerator? activation;
 
 	/// <summary>Generates the methods that create objects of a type from an array of arguments (Activator.CreateInstance(Type, object[])).</summary>
@@ -195,7 +198,7 @@ public sealed partial class TypeSystemContext
 
 	/// <summary>System.RuntimeType.FromHandle(void*): returns the System.Type object for the runtime description of a type.</summary>
 	public ResolvedMethod TypeObjectFactory => typeObjectFactory ??= GetCoreType("System", "RuntimeType").FindMethod("FromHandle")
-		?? throw new CompilationException("IL2X.CoreLib.C does not define System.RuntimeType.FromHandle");
+		?? throw new CompilationException("The core library does not define System.RuntimeType.FromHandle");
 
 	private CustomAttributeIndex? customAttributes;
 
@@ -301,6 +304,12 @@ public sealed partial class TypeSystemContext
 
 	/// <summary>Generates the code behind the descriptions of methods.</summary>
 	internal MethodDescriptionGenerator MethodDescriptions => methodDescriptions ??= new MethodDescriptionGenerator(this);
+
+	/// <summary>The IL2X_PARAMETER flags of a parameter of a described method.</summary>
+	public int ParameterFlags(ResolvedMethod method, int index) => MethodDescriptions.ParameterFlags(method, index);
+
+	/// <summary>The IL2X_PARAMETER flags of a parameter of a described method that is known by its definition alone.</summary>
+	public int ParameterFlags(MethodDefinition definition, int index, bool isReference) => MethodDescriptions.ParameterFlags(definition, index, isReference);
 
 	private TypeListingGenerator? typeListing;
 
@@ -493,11 +502,11 @@ public sealed partial class TypeSystemContext
 	/// <summary>Every type resolved so far, in creation order.</summary>
 	public IReadOnlyList<ResolvedType> AllTypes => allTypes;
 
-	/// <summary>Returns a non generic type of IL2X.CoreLib.C.</summary>
+	/// <summary>Returns a non generic type of the core library.</summary>
 	public ResolvedType GetCoreType(string @namespace, string name)
 	{
 		var definition = CoreLibModule.GetType(@namespace, name)
-			?? throw new CompilationException($"IL2X.CoreLib.C does not define {@namespace}.{name}");
+			?? throw new CompilationException($"The core library does not define {@namespace}.{name}");
 		return GetDefinitionType(definition, []);
 	}
 
@@ -536,7 +545,7 @@ public sealed partial class TypeSystemContext
 	}
 
 	/// <summary>
-	/// The class of IL2X.CoreLib.C whose methods implement the generic collection interfaces for arrays of the
+	/// The class of the core library whose methods implement the generic collection interfaces for arrays of the
 	/// element type (IL2X.Runtime.SZArrayHelper&lt;T&gt;); null when arrays of the type implement none.
 	/// The methods are compiled like those of any class, but only ever run with an array as 'this'.
 	/// </summary>

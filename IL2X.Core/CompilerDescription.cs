@@ -16,8 +16,8 @@ public sealed class CompilerDescription
 	public required string InputAssemblyPath { get; init; }
 
 	/// <summary>
-	/// Path of IL2X.CoreLib.C.dll. When null the copy next to the input assembly is used,
-	/// falling back to the one shipped next to the compiler.
+	/// Path of the core library to use in place of the one of the target (<see cref="TargetDescription.CoreLibFileName"/>).
+	/// When null the copy next to the input assembly is used, falling back to the one shipped next to the compiler.
 	/// </summary>
 	public string? CoreLibPath { get; init; }
 
@@ -100,8 +100,8 @@ public sealed class OptimizationDescription
 
 	/// <summary>
 	/// PortableGC baseline: do not fold managed ref/byref temps back into surrounding expressions, so every
-	/// ref-typed value stays in a shadow slot across may-safepoint evaluations. Set automatically when the C
-	/// target uses <c>PortableGcRootingMode.Baseline</c>.
+	/// ref-typed value stays in a shadow slot across may-safepoint evaluations. Not an option of the user: the
+	/// compiler sets it from the target (<see cref="TargetDescription.RootsReferenceTemporaries"/>).
 	/// </summary>
 	public bool PreciseGcBaselineRooting { get; set; }
 }
@@ -119,11 +119,18 @@ public enum InliningPreference
 	Size,
 }
 
-/// <summary>Base of the per target option sets (C, later Java, JS, ...).</summary>
+/// <summary>Base of the per target option sets (C, LLVM, later Java, JS, ...).</summary>
 public abstract class TargetDescription
 {
 	/// <summary>Short name of the target, also the default output sub directory.</summary>
 	public abstract string TargetName { get; }
+
+	/// <summary>
+	/// File name of the core library of the target (IL2X.CoreLib.C.dll, IL2X.CoreLib.LLVM.dll). The program is
+	/// compiled with it whichever core library its assemblies were built against: a reference to the core
+	/// library of another target means this one (see <see cref="TypeSystem.AssemblyLoader"/>).
+	/// </summary>
+	public abstract string CoreLibFileName { get; }
 
 	/// <summary>Output directory for this target; relative paths are relative to <see cref="CompilerDescription.OutputDirectory"/>.</summary>
 	public string? OutputDirectory { get; set; }
@@ -150,6 +157,23 @@ public abstract class TargetDescription
 	/// <see cref="IR.IRUnalignedAddresses"/>). Decided by the target, not by the user.
 	/// </summary>
 	public virtual bool NeedsAlignedAddresses => false;
+
+	/// <summary>
+	/// The target roots the temporaries that hold references where they are, so the optimizer must leave them
+	/// in place (<see cref="OptimizationDescription.PreciseGcBaselineRooting"/>). Decided by the target, not by
+	/// the user.
+	/// </summary>
+	public virtual bool RootsReferenceTemporaries => false;
+
+	/// <summary>
+	/// Whether this machine can build what the description asks for. When it cannot, the reason is an error
+	/// before anything is read or written.
+	/// </summary>
+	public virtual bool CanBuild(out string reason)
+	{
+		reason = "";
+		return true;
+	}
 
 	/// <summary>Creates the emitter that understands this description.</summary>
 	public abstract IEmitter CreateEmitter();

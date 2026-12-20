@@ -1,0 +1,4 @@
+from try: collected True, looped True, finally blocks none
+from catch: collected True, looped True, finally blocks none
+through finally: collected True, looped True, finally blocks all
+done

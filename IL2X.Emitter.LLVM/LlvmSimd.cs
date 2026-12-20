@@ -1,0 +1,112 @@
+using IL2X.Core.TypeSystem;
+
+namespace IL2X.Emitter.LLVM;
+
+/// <summary>
+/// What a SIMD level (--simd, --simd-vector) means to the LLVM target: the options Clang compiles the C files
+/// with, the features every function of IR names, and the vector type of C a vector struct is passed to an
+/// intrinsic as.
+///
+/// The two have to agree. Clang only compiles an intrinsic when its instruction set is switched on, and
+/// LLVM only makes a function part of another one (the bridge function of an intrinsic part of the method
+/// that calls it) when the caller has every feature the callee has. So the IR names exactly the features
+/// Clang gives the functions of the C files for the options of the level, the ones each instruction set
+/// brings with it included; <see cref="LayoutChecks"/> holds the C files to the same level.
+/// </summary>
+internal static class LlvmSimd
+{
+	/// <summary>The features of a function Clang compiles for x64 without an option.</summary>
+	private static readonly string[] baseFeatures = ["cmov", "cx8", "fxsr", "mmx", "sse", "sse2", "x87"];
+
+	/// <summary>
+	/// The instruction sets of the x86 levels: the options of Clang that switch one on (those the C target gives
+	/// Clang), the features Clang then gives a function (what the set brings with it of its own accord: CRC32
+	/// with SSE4.2, XSAVE with AVX, F16C with AVX-512), and the macros Clang defines for it.
+	/// </summary>
+	private static readonly (InstructionSet Set, string Options, string[] Features, string[] Macros)[] sets =
+	[
+		(InstructionSet.Sse, "-msse", ["sse"], ["__SSE__"]),
+		(InstructionSet.Sse2, "-msse2", ["sse2"], ["__SSE2__"]),
+		(InstructionSet.Sse3, "-msse3", ["sse3"], ["__SSE3__"]),
+		(InstructionSet.Ssse3, "-mssse3", ["ssse3"], ["__SSSE3__"]),
+		(InstructionSet.Sse41, "-msse4.1", ["sse4.1"], ["__SSE4_1__"]),
+		(InstructionSet.Sse42, "-msse4.2", ["sse4.2", "crc32"], ["__SSE4_2__"]),
+		(InstructionSet.Popcnt, "-mpopcnt", ["popcnt"], ["__POPCNT__"]),
+		(InstructionSet.Avx, "-mavx", ["avx", "xsave"], ["__AVX__"]),
+		(InstructionSet.Avx2, "-mavx2", ["avx2"], ["__AVX2__"]),
+		(InstructionSet.Fma, "-mfma", ["fma"], ["__FMA__"]),
+		(InstructionSet.Bmi1, "-mbmi", ["bmi"], ["__BMI__"]),
+		(InstructionSet.Bmi2, "-mbmi2", ["bmi2"], ["__BMI2__"]),
+		(InstructionSet.Lzcnt, "-mlzcnt", ["lzcnt"], ["__LZCNT__"]),
+
+		// AVX-512 is one unit in IL2X (see InstructionSet.Avx512F), which includes VL
+		(InstructionSet.Avx512F, "-mavx512f -mavx512vl", ["avx512f", "avx512vl", "f16c"], ["__AVX512F__", "__AVX512VL__"]),
+		(InstructionSet.Avx512BW, "-mavx512bw", ["avx512bw"], ["__AVX512BW__"]),
+		(InstructionSet.Avx512CD, "-mavx512cd", ["avx512cd"], ["__AVX512CD__"]),
+		(InstructionSet.Avx512DQ, "-mavx512dq", ["avx512dq"], ["__AVX512DQ__"])
+	];
+
+	/// <summary>The options Clang compiles the C files of a program of the level with, each with a space before it.</summary>
+	public static string ClangOptions(SimdDescription simd)
+	{
+		return string.Concat(sets.Where(entry => simd.IsSupported(entry.Set)).Select(entry => " " + entry.Options));
+	}
+
+	/// <summary>The value of "target-features" of every function of a program of the level, as Clang writes it for <see cref="ClangOptions"/>.</summary>
+	public static string Features(SimdDescription simd)
+	{
+		var features = new SortedSet<string>(baseFeatures, StringComparer.Ordinal);
+		foreach (var entry in sets)
+		{
+			if (simd.IsSupported(entry.Set)) features.UnionWith(entry.Features);
+		}
+		return string.Join(",", features.Select(feature => "+" + feature));
+	}
+
+	/// <summary>
+	/// What the layout check of a program says about the level, as conditions of the preprocessor: the C files
+	/// are compiled with every instruction set of the level and with no other one of the table. A C file that
+	/// is compiled for less does not have the intrinsics; one that is compiled for more has functions LLVM does
+	/// not make part of the functions of the IR.
+	/// </summary>
+	public static IEnumerable<(string Condition, string Message)> LayoutChecks(SimdDescription simd)
+	{
+		foreach (var entry in sets)
+		{
+			bool supported = simd.IsSupported(entry.Set);
+
+			// every x64 CPU has SSE and SSE2, and Clang uses them at every level
+			if (!supported && entry.Set is InstructionSet.Sse or InstructionSet.Sse2) continue;
+			foreach (string macro in entry.Macros)
+			{
+				yield return supported
+					? ("!defined(" + macro + ")", "the IR of the program was generated for the SIMD level " + simd.BuildLevel + ", which has " + entry.Set + ", but this file is compiled without it")
+					: ("defined(" + macro + ")", "the IR of the program was generated for the SIMD level " + simd.BuildLevel + ", which does not have " + entry.Set + ", but this file is compiled with it");
+			}
+		}
+	}
+
+	/// <summary>
+	/// The vector type of the C compiler a vector struct is passed to an intrinsic as, as the
+	/// IL2X_SIMD_VECTOR_* macros of il2x_simd.h name it; null when the level has no such type. The same types
+	/// the C emitter converts to (CEmitState.NativeVectorKind), for x86: the target has no other architecture.
+	/// </summary>
+	public static string? NativeVectorKind(ResolvedType type, SimdDescription simd)
+	{
+		if (!type.IsNativeVector || type.GenericArguments.Count != 1 || !simd.IsX86) return null;
+
+		string suffix = type.GenericArguments[0].Kind switch
+		{
+			ResolvedTypeKind.Single => "",
+			ResolvedTypeKind.Double => "D",
+			_ => "I"
+		};
+		return type.VectorBits switch
+		{
+			128 when simd.IsSupported(InstructionSet.Sse2) || (suffix.Length == 0 && simd.IsSupported(InstructionSet.Sse)) => "M128" + suffix,
+			256 when simd.IsSupported(InstructionSet.Avx) => "M256" + suffix,
+			512 when simd.IsSupported(InstructionSet.Avx512F) => "M512" + suffix,
+			_ => null
+		};
+	}
+}

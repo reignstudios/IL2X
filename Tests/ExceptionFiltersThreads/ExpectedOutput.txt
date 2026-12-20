@@ -1,0 +1,60 @@
+main: a filter that throws
+  filter: throws
+  next handler: first
+main: a filter that throws further down
+  filter: throws three calls down
+  filter: next filter sees ArgumentException second
+  handler: second
+main: a filter that throws and no other handler
+  filter: throws, and there is no other handler
+  outer handler: ArgumentException third
+main: a filter that waits
+  filter: waits and says no
+  filter: waits and says yes
+  handler: fourth
+main: a filter that catches an exception of its own
+  filter: caught its own inner
+  filter: still has fifth
+  handler: fifth
+main: inside try blocks and a handler
+  filter: throws inside a handler
+  filter: says yes inside a handler
+  handler: inner after outer, state 4
+  outermost handler: from the handler, state 5
+main: filters in filters
+  second handler of level 3
+  handler of level 2
+  second handler of level 1
+  handler of level 0
+  reached level 3
+thread: a filter that throws
+  filter: throws
+  next handler: first
+thread: a filter that throws further down
+  filter: throws three calls down
+  filter: next filter sees ArgumentException second
+  handler: second
+thread: a filter that throws and no other handler
+  filter: throws, and there is no other handler
+  outer handler: ArgumentException third
+thread: a filter that waits
+  filter: waits and says no
+  filter: waits and says yes
+  handler: fourth
+thread: a filter that catches an exception of its own
+  filter: caught its own inner
+  filter: still has fifth
+  handler: fifth
+thread: inside try blocks and a handler
+  filter: throws inside a handler
+  filter: says yes inside a handler
+  handler: inner after outer, state 4
+  outermost handler: from the handler, state 5
+thread: filters in filters
+  second handler of level 3
+  handler of level 2
+  second handler of level 1
+  handler of level 0
+  reached level 3
+two threads: 7 taken, 13 passed on; 7 taken, 13 passed on
+done
