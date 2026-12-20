@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using IL2X.Core.Toolchains;
 using System.Security.Cryptography;
 
 namespace IL2X.Emitter.LLVM.Toolchains;
@@ -12,8 +13,12 @@ namespace IL2X.Emitter.LLVM.Toolchains;
 /// - <c>LLVM-C.dll</c>: the LLVM of the toolset that built the program, which is the one that compiles the
 ///   bitcode on the machine the program runs on.
 ///
-/// The executable is the one a build without the option makes. What compiles the bitcode and what loads the
-/// result are not part of the package yet.
+/// - <c>il2x-jit.exe</c>: the compile step (Jit\il2x_jit.c, carried inside this library and built by the Clang of
+///   the toolset): it reads the first file, compiles it for the processor of its machine with the second, and
+///   writes the code with the names it needs from outside.
+///
+/// The executable is the one a build without the option makes. What loads the result of the compile step is
+/// not part of it yet.
 /// </summary>
 internal static class LlvmJitPackage
 {
@@ -31,7 +36,7 @@ internal static class LlvmJitPackage
 	/// Writes the package into the directory of the executable and returns its files. <paramref name="objects"/>
 	/// are the bitcode files of the build, in the order the linker got them.
 	/// </summary>
-	public static List<string> Write(string name, string outputDirectory, IReadOnlyList<string> objects)
+	public static List<string> Write(string name, string outputDirectory, string objectDirectory, IReadOnlyList<string> objects)
 	{
 		string libraryFile = LlvmLibrary.Find() ?? throw new CompilationException("--jit needs the LLVM of the toolset as a library: " + LlvmLibrary.NotFound);
 
@@ -81,6 +86,43 @@ internal static class LlvmJitPackage
 			File.Copy(libraryFile, libraryCopy, overwrite: true);
 		}
 
-		return [programFile, libraryCopy];
+		return [programFile, libraryCopy, BuildCompileStep(outputDirectory, objectDirectory)];
+	}
+
+	public const string CompileStepFileName = "il2x-jit.exe";
+	private const string CompileStepSource = "il2x_jit.c";
+
+	/// <summary>
+	/// Builds the compile step and puts it next to the executable. It is the same program for every package of
+	/// one compiler, so it is only compiled when the output directory has none of this source yet.
+	/// </summary>
+	private static string BuildCompileStep(string outputDirectory, string objectDirectory)
+	{
+		string source;
+		using (var stream = typeof(LlvmJitPackage).Assembly.GetManifestResourceStream("IL2X.Jit." + CompileStepSource)
+			?? throw new CompilationException("Internal error: the source of the compile step of --jit is not part of the compiler"))
+		using (var reader = new StreamReader(stream))
+		{
+			source = reader.ReadToEnd();
+		}
+
+		string directory = Path.Combine(objectDirectory, "jit");
+		Directory.CreateDirectory(directory);
+		string sourceFile = Path.Combine(directory, CompileStepSource);
+		string built = Path.Combine(directory, CompileStepFileName);
+		if (!File.Exists(built) || !File.Exists(sourceFile) || File.ReadAllText(sourceFile) != source)
+		{
+			if (File.Exists(built)) File.Delete(built);
+			File.WriteAllText(sourceFile, source);
+			string clang = LlvmTargetDescription.FindClang() ?? throw new CompilationException("Cannot build the compile step of --jit with " + LlvmTargetDescription.ClangNotFound);
+			// bcrypt: the hashes of the two file formats
+			var (exitCode, text) = ToolRunner.Run(clang, "-O2 -Wall \"" + sourceFile.Replace('\\', '/') + "\" -o \"" + built.Replace('\\', '/') + "\" -lbcrypt",
+				directory, VisualStudioEnvironment.Current?.Variables);
+			if (exitCode != 0 || !File.Exists(built)) throw new CompilationException("The compile step of --jit (" + CompileStepSource + ") could not be built:\n" + text.Trim());
+		}
+
+		string copy = Path.Combine(outputDirectory, CompileStepFileName);
+		File.Copy(built, copy, overwrite: true);
+		return copy;
 	}
 }

@@ -120,7 +120,7 @@ public sealed partial class LlvmEmitter : IEmitter
 			{
 				try
 				{
-					result.PackageFiles.AddRange(LlvmJitPackage.Write(request.Name, request.OutputDirectory, build.Objects!));
+					result.PackageFiles.AddRange(LlvmJitPackage.Write(request.Name, request.OutputDirectory, request.ObjectDirectory, build.Objects!));
 				}
 				catch (Exception exception) when (exception is CompilationException or IOException or UnauthorizedAccessException or DllNotFoundException or BadImageFormatException)
 				{

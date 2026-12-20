@@ -162,9 +162,10 @@ internal static class PublishCommand
 		                               Puts single vector types on other instructions, as on the C target.
 		  --no-simd                    Build without intrinsics, whatever else the command line says.
 		  --jit                        Under construction. Also write, next to the executable, the program as LLVM
-		                               bitcode (<name>.il2x-ir) and the LLVM of the toolset (LLVM-C.dll), for
-		                               compiling it again for the processor of the PC it runs on. Nothing uses
-		                               the two files yet, and the executable is the one of a build without the
+		                               bitcode (<name>.il2x-ir), the LLVM of the toolset (LLVM-C.dll) and the
+		                               program that compiles it again for the processor of the PC it runs on
+		                               (il2x-jit.exe). The executable does not use the three files yet: it is
+		                               the one of a build without the
 		                               option. Release builds only: an error with --configuration debug and
 		                               with --no-build.
 		                               Every other option of the C target is an error with this target.
