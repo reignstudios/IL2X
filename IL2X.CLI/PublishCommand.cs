@@ -161,7 +161,7 @@ internal static class PublishCommand
 		  --simd-vector <type>=<set>[,<type>=<set>...]
 		                               Puts single vector types on other instructions, as on the C target.
 		  --no-simd                    Build without intrinsics, whatever else the command line says.
-		  --jit                        Under construction. Also write, next to the executable, the program as LLVM
+		  --jit                        Also write, next to the executable, the program as LLVM
 		                               bitcode (<name>.il2x-ir), the LLVM of the toolset (LLVM-C.dll) and the
 		                               program that compiles it again for the processor of the PC it runs on
 		                               (il2x-jit.exe). The executable holds no code of the program: the first

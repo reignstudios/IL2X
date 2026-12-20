@@ -242,7 +242,7 @@ note: wasm has no SIMD support: ignoring --simd x86-64-v3
 | `--simd` | `none`, `x86-64-v1` to `x86-64-v4` | `none` | The SIMD level of the build, with the meaning it has on the C target ([`--simd` levels](#--simd-levels)). See **SIMD levels on this target** below. |
 | `--simd-vector` | `<type>=<set>[,...]` (repeatable) | — | Puts single vector types on other instructions than the level gives them, as on the C target ([`--simd-vector`](#--simd-vector)). |
 | `--no-simd` | flag | off | Build without intrinsics, whatever else the command line says: `--simd` and `--simd-vector` are dropped unread, and a note names what was dropped. |
-| `--jit` | flag | off | **Under construction.** The program is compiled again on the PC it runs on, for the processor found there, and every start runs that code. Writes the program as LLVM bitcode, the LLVM of the toolset and the compile step next to the executable, and the executable itself holds a loader in place of the program. See **The package of `--jit`** below. |
+| `--jit` | flag | off | The program is compiled again on the PC it runs on, for the processor found there, and every start runs that code. Writes the program as LLVM bitcode, the LLVM of the toolset and the compile step next to the executable, and the executable itself holds a loader in place of the program. See **The package of `--jit`** below. |
 
 The [general options](#general-options), `--target-output` and `--platform` apply as on the C target. **Every other option is an error with `--target llvm`**, so that none is given and then has no effect: `--compiler`, the tool locations (`--clang` among them), `--gc-unsafe-per-thread`, `--single-file`, `--ide` and `--max-identifier-length`. `--jit` is the other way round: an option of this target only, and an error without `--target llvm`.
 
@@ -259,7 +259,24 @@ error: --compiler cannot be used with --target llvm: the LLVM target builds with
 - `obj/` — the object files. In a release build they hold IR, and `obj/lto` is the cache of the linker: the code it generated, which it uses again for what has not changed when the program is published again.
 - `bin/<Program>.exe` — the executable. With `--jit`, `bin/<Program>.il2x-ir`, `bin/LLVM-C.dll` and `bin/il2x-jit.exe` next to it.
 
-**The package of `--jit` (under construction).** A program that carries its own LLVM IR, so that LLVM compiles it again on the PC it runs on, for the processor found there, and keeps the result for later starts. The executable holds no code of the program: the first start has the program compiled and waits for it, and every start runs the compiled code from a cache. **Nothing stands in for that code.** When it cannot be made or run, the program ends with a message and exit code 125 (see **Starting a program built with `--jit`** below); a program that has to run without all this is published without `--jit`. What a program does at its start, and what it can notice, is in [SPEC.md](SPEC.md#programs-built-with---jit). The feature is not finished: it has been run with a handful of programs, not with the test suite, and what it gains is not measured yet.
+**The package of `--jit`.** A program that carries its own LLVM IR, so that LLVM compiles it again on the PC it runs on, for the processor found there, and keeps the result for later starts. The executable holds no code of the program: the first start has the program compiled and waits for it, and every start runs the compiled code from a cache. **Nothing stands in for that code.** When it cannot be made or run, the program ends with a message and exit code 125 (see **Starting a program built with `--jit`** below); a program that has to run without all this is published without `--jit`. What a program does at its start, and what it can notice, is in [SPEC.md](SPEC.md#programs-built-with---jit). Every test of the suite passes when it is built this way ([`test --target llvm --jit`](#testing-the-llvm-target)); a start of an elevated process or a service has not been tested on such a process.
+
+**When to use `--jit`, and when not.** Measured on a 12th generation Core i7 (an AVX2-class processor, which LLVM compiles for as `alderlake`) against builds without the option:
+
+- **What it gains:** loops over arrays and spans that LLVM can vectorize ran 1.4 to 2.8 times faster than in a build at the default level. Nothing else did: checked arithmetic, division, walking linked objects, creating arrays and virtual or interface calls ran at the same speed, and so did the whole programs that were measured (a web server, the vector tests). A loop was never slower than in the default build.
+- **Much of that gain is also in a build with `--simd x86-64-v3`**, which costs nothing at the start and nothing in size, but does not start on a processor below that level. About half of the loops that gained were faster still with `--jit`, most of the others the same, and two were slower. `--jit` is for a program that has to run on old and on new processors from one package and spends its time in such loops.
+- **What it costs:** the package is about 26 MB larger as a zip file (71 MB on the disk), nearly all of it `LLVM-C.dll`; the first start on a PC waits for the compile, 0.2 seconds for a small program and about 9 for a web server; a start of an elevated process or a service compiles every time; and a package or a cache that is broken means the program does not start (exit code 125), where a build without the option has nothing that can break.
+- **Not measured:** a processor with AVX-512, where the distance to a build that has to start everywhere is larger.
+- `--jit` together with a `--simd` level gives other code than `--jit` alone, loop by loop and in both directions: the level is what the program is built for before it is compiled again.
+
+**Limits of `--jit`:**
+
+- Windows on x64 only, as the target itself.
+- Release builds only: an error with `--configuration debug` and with `--no-build`. Not with `--single-file`, which the target does not have.
+- The program can have 1,024 bytes of thread-local variables of native code (the runtime uses 64 in a program with threads); with more it does not start.
+- A static library (`--native-library`, `--lib` with a file) can call functions of the program by name, but cannot use a variable of the program by name: an error at publish.
+- A process that runs elevated or as a service compiles the program at every start.
+- A program whose `Main` returns 125 cannot be told by its exit code from one that could not start; only the line on standard error differs.
 
 | File in `bin/` | What | Size |
 |---|---|---|
