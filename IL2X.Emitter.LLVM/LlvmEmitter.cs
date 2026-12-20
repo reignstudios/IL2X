@@ -120,7 +120,7 @@ public sealed partial class LlvmEmitter : IEmitter
 			{
 				try
 				{
-					var (packageFiles, linkArguments) = LlvmJitPackage.Write(request.Name, request.OutputDirectory, request.ObjectDirectory, objects);
+					var (packageFiles, linkArguments) = LlvmJitPackage.Write(request.Name, request.OutputDirectory, request.ObjectDirectory, objects, request.Libraries);
 					package.AddRange(packageFiles);
 					return (true, linkArguments);
 				}

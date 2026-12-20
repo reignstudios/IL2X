@@ -38,6 +38,13 @@ extern const wchar_t il2x_jit_program_name[];
 extern const unsigned il2x_jit_name_count;
 extern const il2x_jit_name il2x_jit_names[];    /* sorted by name */
 
+/* The other way round: the functions of the program that code of the executable calls by name (a static
+   library that calls back into the program). The executable has a jump for each, through a place that gets
+   the address of the function when the code of the program is in memory. */
+typedef struct { const char* name; void** place; } il2x_jit_inside_name;
+extern const unsigned il2x_jit_inside_count;
+extern const il2x_jit_inside_name il2x_jit_inside[];
+
 typedef int (*program_entry)(int, wchar_t**, wchar_t**);
 
 #define ENTRY_FORMAT 1u          /* the format of the output of il2x-jit.exe this loader reads */
@@ -509,6 +516,7 @@ static int image_load(image* loaded, const uint8_t* data, size_t size, program_e
 	char buffer[9];
 	HANDLE heap = GetProcessHeap();
 	uint8_t* wmainAddress = 0;
+	unsigned j;
 
 	memset(loaded, 0, sizeof(*loaded));
 	loaded->data = data;
@@ -688,10 +696,23 @@ static int image_load(image* loaded, const uint8_t* data, size_t size, program_e
 		{
 			const char* name = symbol_name(loaded, symbol, buffer);
 			if (name != 0 && strcmp(name, "wmain") == 0) wmainAddress = loaded->address[symbol->SectionNumber - 1] + symbol->Value;
+			/* a function of the program that code of the executable calls by name */
+			for (j = 0; name != 0 && j < il2x_jit_inside_count; j++)
+			{
+				if (strcmp(name, il2x_jit_inside[j].name) == 0) *il2x_jit_inside[j].place = loaded->address[symbol->SectionNumber - 1] + symbol->Value;
+			}
 		}
 		i += symbol->NumberOfAuxSymbols;
 	}
 	if (wmainAddress == 0) { refuse("the code has no wmain"); goto failed; }
+	for (j = 0; j < il2x_jit_inside_count; j++)
+	{
+		if (*il2x_jit_inside[j].place == 0)
+		{
+			refuse("the code has no function '%s', which a library of the executable calls", il2x_jit_inside[j].name);
+			goto failed;
+		}
+	}
 
 	/* ---- the unwind table, sorted as Windows wants it; code may be run, constants not written ---- */
 	qsort(loaded->unwind, loaded->unwindSize / sizeof(RUNTIME_FUNCTION), sizeof(RUNTIME_FUNCTION), compare_functions);

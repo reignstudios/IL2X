@@ -38,6 +38,8 @@ internal sealed class LlvmLibrary : IDisposable
 	[UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate int LinkModulesFunction(IntPtr destination, IntPtr source);
 	[UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate void SetIdentifierFunction(IntPtr module, byte[] name, nuint length);
 	[UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate IntPtr GetNameFunction(IntPtr value, out nuint length);
+	[UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate IntPtr CreateStringAttributeFunction(IntPtr context, byte[] kind, uint kindLength, byte[] value, uint valueLength);
+	[UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate void AddAttributeFunction(IntPtr function, uint index, IntPtr attribute);
 
 	private readonly IntPtr library;
 	private readonly GetVersionFunction getVersion;
@@ -52,7 +54,9 @@ internal sealed class LlvmLibrary : IDisposable
 	private readonly LinkModulesFunction linkModules;
 	private readonly SetIdentifierFunction setModuleIdentifier, setSourceFileName;
 	private readonly GetPointerFunction getFirstFunction, getNextFunction, getFirstGlobal, getNextGlobal, getFirstUse;
-	private readonly GetSeverityFunction isDeclaration, getDllStorageClass;
+	private readonly GetSeverityFunction isDeclaration, getDllStorageClass, getLinkage;
+	private readonly CreateStringAttributeFunction createStringAttribute;
+	private readonly AddAttributeFunction addAttribute;
 	private readonly GetNameFunction getValueName;
 
 	// the handler LLVM reports problems to, kept so that it is not collected while LLVM holds its address
@@ -87,6 +91,9 @@ internal sealed class LlvmLibrary : IDisposable
 		isDeclaration = Function<GetSeverityFunction>("LLVMIsDeclaration");
 		getDllStorageClass = Function<GetSeverityFunction>("LLVMGetDLLStorageClass");
 		getValueName = Function<GetNameFunction>("LLVMGetValueName2");
+		getLinkage = Function<GetSeverityFunction>("LLVMGetLinkage");
+		createStringAttribute = Function<CreateStringAttributeFunction>("LLVMCreateStringAttribute");
+		addAttribute = Function<AddAttributeFunction>("LLVMAddAttributeAtIndex");
 		diagnosticHandler = OnDiagnostic;
 	}
 
@@ -122,8 +129,11 @@ internal sealed class LlvmLibrary : IDisposable
 	/// fit together. <paramref name="outside"/> gets every name the module uses and does not define: what the
 	/// program takes from the C library, Windows and other libraries, and the intrinsics of LLVM ("llvm.").
 	/// A variable of a DLL is left out: nothing has an address for it that code could use directly.
+	/// <paramref name="wantedInside"/> are names code outside the module may call (what the libraries of the
+	/// program use and do not define): each function of the module among them is marked to stay visible when
+	/// the program is compiled (<see cref="KeepAttribute"/>) and added to <paramref name="inside"/>.
 	/// </summary>
-	public byte[] Merge(IReadOnlyList<string> files, string name, List<(string Name, bool IsFunction)> outside)
+	public byte[] Merge(IReadOnlyList<string> files, string name, List<(string Name, bool IsFunction)> outside, IReadOnlySet<string> wantedInside, List<string> inside)
 	{
 		IntPtr context = contextCreate();
 		IntPtr program = IntPtr.Zero;
@@ -149,6 +159,28 @@ internal sealed class LlvmLibrary : IDisposable
 			byte[] identifier = System.Text.Encoding.UTF8.GetBytes(name);
 			setModuleIdentifier(program, identifier, (nuint)identifier.Length);
 			setSourceFileName(program, identifier, (nuint)identifier.Length);
+
+			if (wantedInside.Count != 0)
+			{
+				byte[] kind = System.Text.Encoding.ASCII.GetBytes(KeepAttribute);
+				for (IntPtr function = getFirstFunction(program); function != IntPtr.Zero; function = getNextFunction(function))
+				{
+					if (isDeclaration(function) != 0 || getLinkage(function) != 0) continue;   // 0: visible to other files
+					IntPtr text = getValueName(function, out nuint length);
+					string functionName = Marshal.PtrToStringUTF8(text, checked((int)length));
+					if (!wantedInside.Contains(functionName)) continue;
+					addAttribute(function, 0xFFFFFFFF, createStringAttribute(context, kind, (uint)kind.Length, [], 0));   // the index of the function itself
+					inside.Add(functionName);
+				}
+				for (IntPtr global = getFirstGlobal(program); global != IntPtr.Zero; global = getNextGlobal(global))
+				{
+					if (isDeclaration(global) != 0 || getLinkage(global) != 0) continue;
+					IntPtr text = getValueName(global, out nuint length);
+					string globalName = Marshal.PtrToStringUTF8(text, checked((int)length));
+					if (wantedInside.Contains(globalName))
+						throw new CompilationException($"A library of the program uses the variable '{globalName}' of the program by name, which is not supported with --jit yet: only functions of the program can be called from a library");
+				}
+			}
 
 			for (IntPtr function = getFirstFunction(program); function != IntPtr.Zero; function = getNextFunction(function)) AddOutside(function, true);
 			for (IntPtr global = getFirstGlobal(program); global != IntPtr.Zero; global = getNextGlobal(global)) AddOutside(global, false);
@@ -179,6 +211,12 @@ internal sealed class LlvmLibrary : IDisposable
 			contextDispose(context);
 		}
 	}
+
+	/// <summary>
+	/// The attribute of a function that code outside the program calls by name: the compile step of --jit
+	/// (il2x_jit.c) leaves such a function visible, and the loader gives its address to the executable.
+	/// </summary>
+	public const string KeepAttribute = "il2x-jit-keep";
 
 	private string Said() => errors.Count == 0 ? "" : ": " + string.Join("; ", errors);
 

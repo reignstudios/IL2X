@@ -38,19 +38,22 @@ internal static class LlvmJitPackage
 
 	/// <summary>
 	/// Writes the package into the directory of the executable and returns its files. <paramref name="objects"/>
-	/// are the bitcode files of the build, in the order the linker got them.
+	/// are the bitcode files of the build, in the order the linker got them, and <paramref name="libraries"/>
+	/// what the executable is linked with besides, as the linker is given it.
 	/// </summary>
-	public static (List<string> Files, string LinkArguments) Write(string name, string outputDirectory, string objectDirectory, IReadOnlyList<string> objects)
+	public static (List<string> Files, string LinkArguments) Write(string name, string outputDirectory, string objectDirectory, IReadOnlyList<string> objects, IReadOnlyList<string> libraries)
 	{
 		string libraryFile = LlvmLibrary.Find() ?? throw new CompilationException("--jit needs the LLVM of the toolset as a library: " + LlvmLibrary.NotFound);
 
 		byte[] bitcode;
 		(uint Major, uint Minor, uint Patch) version;
 		var outside = new List<(string Name, bool IsFunction)>();
+		var inside = new List<string>();
+		var wantedInside = LibraryNeeds(libraries);
 		using (var llvm = new LlvmLibrary(libraryFile))
 		{
 			version = llvm.Version;
-			bitcode = llvm.Merge(objects, name, outside);
+			bitcode = llvm.Merge(objects, name, outside, wantedInside, inside);
 		}
 		byte[] hash = SHA256.HashData(bitcode);
 
@@ -101,10 +104,39 @@ internal static class LlvmJitPackage
 		// it uses, the functions of Windows, and what it uses of the libraries of --lib.
 		string directory = Path.Combine(objectDirectory, "jit");
 		string loader = BuildObject(directory, LoaderSource, Resource(LoaderSource), "-Wall");
-		string facts = BuildObject(directory, FactsSource, ProgramFacts(name, hash, version, outside), "-w");
+		string facts = BuildObject(directory, FactsSource, ProgramFacts(name, hash, version, outside, inside), "-w");
 		string linkArguments = "\"" + loader.Replace('\\', '/') + "\" \"" + facts.Replace('\\', '/') + "\"";
 
 		return ([programFile, libraryCopy, compileStep], linkArguments);
+	}
+
+	/// <summary>
+	/// The names the static libraries of the program use and do not define. Such a library is code of the
+	/// executable, so a function of the program among these names is one the executable has to reach in the
+	/// compiled code: a native function that calls back into the runtime by name (il2x_thread_detach). Asked of
+	/// llvm-nm of the toolset. A library it does not read (one that is given by name and found by the linker,
+	/// or not a library of object files) is left out; when it does call the program, the link says which
+	/// function is missing.
+	/// </summary>
+	private static HashSet<string> LibraryNeeds(IReadOnlyList<string> libraries)
+	{
+		var names = new HashSet<string>(StringComparer.Ordinal);
+		var files = libraries.Where(library => !library.StartsWith('-') && File.Exists(library)).ToList();
+		if (files.Count == 0) return names;
+		string tool = VisualStudioEnvironment.Current?.FindLlvmTool("llvm-nm")
+			?? throw new CompilationException("--jit with a static library needs llvm-nm of the LLVM toolset of Visual Studio, which was not found next to its Clang");
+		foreach (string file in files)
+		{
+			var (exitCode, text) = ToolRunner.Run(tool, "--undefined-only \"" + file + "\"", Path.GetDirectoryName(file)!, VisualStudioEnvironment.Current?.Variables);
+			if (exitCode != 0) continue;
+			foreach (string line in text.Split('\n'))
+			{
+				// "                 U name"
+				string trimmed = line.Trim();
+				if (trimmed.StartsWith("U ", StringComparison.Ordinal)) names.Add(trimmed.Substring(2).Trim());
+			}
+		}
+		return names;
 	}
 
 	public const string CompileStepFileName = "il2x-jit.exe";
@@ -186,7 +218,9 @@ internal static class LlvmJitPackage
 	/// compiled program can need from outside itself, sorted by name. A name is declared with a label, as bytes:
 	/// only its address is used, and no header has to agree with it.
 	/// </summary>
-	private static string ProgramFacts(string name, byte[] hash, (uint Major, uint Minor, uint Patch) version, List<(string Name, bool IsFunction)> outside)
+	/// <paramref name="inside"/> are the functions of the program the libraries of the executable call by name:
+	/// the executable gets a function of that name which jumps to where the loader says the function is.
+	private static string ProgramFacts(string name, byte[] hash, (uint Major, uint Minor, uint Patch) version, List<(string Name, bool IsFunction)> outside, List<string> inside)
 	{
 		var names = new SortedDictionary<string, bool>(StringComparer.Ordinal);
 		foreach (var (outsideName, isFunction) in outside)
@@ -224,6 +258,26 @@ internal static class LlvmJitPackage
 			text.Append("\t{ \"").Append(outsideName.Replace("\\", "\\\\").Replace("\"", "\\\"")).Append("\", &n").Append(index++).Append(", ").Append(isFunction ? 1 : 2).Append(" },\n");
 		}
 		text.Append("};\n");
+
+		// A function of the program that a library calls: a jump through a place the loader fills. No frame and
+		// no unwind entry, so the unwinder of Windows takes it for a function that has not moved the stack,
+		// which is right for a jump.
+		static string Quoted(string value) => value.Replace("\\", "\\\\").Replace("\"", "\\\"");
+		inside.Sort(StringComparer.Ordinal);
+		text.Append("\ntypedef struct { const char* name; void** place; } il2x_jit_inside_name;\n");
+		for (index = 0; index < inside.Count; index++)
+		{
+			text.Append("void* il2x_jit_place").Append(index).Append(" __asm__(\"il2x_jit_place").Append(index).Append("\") = 0;\n");
+			text.Append("__attribute__((naked)) void il2x_jit_jump").Append(index).Append("(void) __asm__(\"").Append(Quoted(inside[index])).Append("\");\n");
+			text.Append("__attribute__((naked)) void il2x_jit_jump").Append(index).Append("(void) { __asm__(\"jmpq *il2x_jit_place").Append(index).Append("(%rip)\"); }\n");
+		}
+		text.Append("const unsigned il2x_jit_inside_count = ").Append(inside.Count).Append(";\n");
+		text.Append("const il2x_jit_inside_name il2x_jit_inside[] =\n{\n");
+		for (index = 0; index < inside.Count; index++)
+		{
+			text.Append("\t{ \"").Append(Quoted(inside[index])).Append("\", &il2x_jit_place").Append(index).Append(" },\n");
+		}
+		text.Append("\t{ 0, 0 }\n};\n");
 		return text.ToString();
 	}
 }

@@ -53,8 +53,12 @@ internal static class TestCommand
 		                           on its own, in one layout. With it the options of a run are --tests,
 		                           --filter, --gc (portable, none), --gc-stress, --platform, --configuration,
 		                           --no-build-tests, --timeout, --3rdparty, --simd, --simd-vector, --no-simd,
-		                           the pipeline options and --verbose: every other one is an error,
+		                           --jit, the pipeline options and --verbose: every other one is an error,
 		                           --compiler too.
+		  --jit                    LLVM target, release builds: build every test with --jit and start it
+		                           three times. The first start has to compile the program, the second and
+		                           third have to run it from the cache without compiling. The cache of the
+		                           run is Tests/out/jit/cache, emptied when the run starts.
 		  --compiler <name>        C compiler to test, one of: msvc, clang, gcc, wasm, asmjs, pnacl, nacl
 		                           (default: first desktop one installed). Hosted compilers are only used when named.
 		                           Only one per run: a list is an error. gcc is not supported on Windows and is
@@ -175,7 +179,7 @@ internal static class TestCommand
 	private static readonly HashSet<string> llvmOptions =
 	[
 		"--tests", "--filter", "--target", "--gc", "--gc-stress", "--platform", "--configuration", "--no-build-tests", "--timeout", "--3rdparty",
-		"--simd", "--simd-vector", "--no-simd",
+		"--simd", "--simd-vector", "--no-simd", "--jit",
 		"--remove-bounds-checks", "--remove-null-checks", "--no-stack-nulling", "--no-inline", "--no-optimize", "-v", "--verbose"
 	];
 
@@ -199,6 +203,7 @@ internal static class TestCommand
 		bool buildTests = true;
 		bool verbose = false;
 		bool gcStress = false;
+		bool jit = false;
 		PlatformDescription? platform = null;
 		PortableGcRootingMode? portableGcRootingOverride = null;
 		bool? verifyGcRooting = null;
@@ -232,6 +237,7 @@ internal static class TestCommand
 					foreach (string name in CommandLine.Split(reader.Value(option))) collectors.Add(CommandLine.ParseGarbageCollector(name));
 					break;
 				case "--gc-stress": gcStress = true; break;
+				case "--jit": jit = true; break;
 				/* Undocumented suite/debug overrides — root mode is the internal platform table. */
 				case "--portable-gc-rooting":
 					portableGcRootingOverride = CommandLine.ParsePortableGcRooting(reader.Value(option));
@@ -277,6 +283,7 @@ internal static class TestCommand
 				default: throw new UsageException($"Unknown option '{option}'");
 			}
 		}
+		if (jit && !llvm) throw new UsageException("--jit is an option of the LLVM target and needs --target llvm");
 		if (llvm)
 		{
 			CommandLine.RequireLlvmOptions(given, llvmOptions);
@@ -315,7 +322,7 @@ internal static class TestCommand
 		if (llvm)
 		{
 			// without the toolchain no test can be built: an error of the run, before anything is built, not of every test
-			var probe = new LlvmTargetDescription();
+			var probe = new LlvmTargetDescription { Jit = jit, Configuration = configuration == CBuildConfiguration.Debug ? LlvmBuildConfiguration.Debug : LlvmBuildConfiguration.Release };
 			if (!probe.CanBuild(out string cannotBuild))
 			{
 				Console.Error.WriteLine("error: " + cannotBuild);
@@ -394,6 +401,18 @@ internal static class TestCommand
 		// the native libraries of the tests that are built from C source, by the compiler of the run
 		var nativeLibraries = new Dictionary<string, CBuildResult>();
 		var llvmNativeLibraries = new Dictionary<string, LlvmStaticLibraryResult>();
+
+		// --jit: the cache of the run, empty at its start so that the first start of every program compiles,
+		// and the one LLVM-C.dll all packages of the run share
+		string jitDirectory = Path.Combine(testsDirectory, "out", "jit");
+		string jitCache = Path.Combine(jitDirectory, "cache");
+		bool jitCacheChecked = false;
+		string? jitCacheProblem = null;   // of the test that was just run: empty when the cache did all it has to
+		if (jit)
+		{
+			if (Directory.Exists(jitCache)) Directory.Delete(jitCache, recursive: true);
+			Directory.CreateDirectory(jitCache);
+		}
 
 		foreach (var test in tests)
 		{
@@ -492,7 +511,8 @@ internal static class TestCommand
 						GcStress = options.GcStress,
 						Configuration = configuration == CBuildConfiguration.Debug ? LlvmBuildConfiguration.Debug : LlvmBuildConfiguration.Release,
 						Platform = platform ?? PlatformDescription.HostDefault,
-						Simd = simd
+						Simd = simd,
+						Jit = jit
 					};
 					llvmTarget.Defines.AddRange(test.Defines);
 					description.Target = llvmTarget;
@@ -573,7 +593,17 @@ internal static class TestCommand
 						continue;
 					}
 					string? expected = test.ExpectedOutputFor(simd, compiler, variant.SingleFile, options.GcStress, llvm);
-					failure = firefox ? RunTestInFirefox(test, executable, expected, timeoutSeconds, tools, verbose)
+					if (jit)
+					{
+						failure = ShareJitLibrary(executable, jitDirectory) ?? RunJitTest(test, executable, expected, timeoutSeconds, tools, jitCache);
+						// how the cache behaves is checked once in a run, with the first program that passed
+						if (failure == null && !jitCacheChecked)
+						{
+							jitCacheChecked = true;
+							jitCacheProblem = JitCacheProblem(test, executable, expected, timeoutSeconds, tools, jitCache) ?? "";
+						}
+					}
+					else failure = firefox ? RunTestInFirefox(test, executable, expected, timeoutSeconds, tools, verbose)
 						: chrome ? RunTestInChrome(test, compiler!.Value, executable, expected, timeoutSeconds, tools)
 						: RunTest(test, compiler, executable, expected, timeoutSeconds, tools);
 				}
@@ -602,6 +632,23 @@ internal static class TestCommand
 				{
 					failures.Add(label);
 					Console.WriteLine($"FAIL  {label}: {Indent(failure)}");
+				}
+
+				if (jitCacheProblem != null)
+				{
+					// counted as a test of its own
+					string cacheLabel = "the cache of --jit, with " + label;
+					if (jitCacheProblem.Length == 0)
+					{
+						++passed;
+						Console.WriteLine($"PASS  {cacheLabel}");
+					}
+					else
+					{
+						failures.Add(cacheLabel);
+						Console.WriteLine($"FAIL  {cacheLabel}: {Indent(jitCacheProblem)}");
+					}
+					jitCacheProblem = null;
 				}
 
 				if (verbose)
@@ -662,7 +709,15 @@ internal static class TestCommand
 	/// <paramref name="compiler"/> is null for a program of the LLVM target, which is an executable of this machine.
 	/// </summary>
 	private static string? RunTest(TestCase test, CCompiler? compiler, string executable, string? expectedOutput, int timeoutSeconds, CToolLocations tools)
+		=> RunTest(test, compiler, executable, expectedOutput, timeoutSeconds, tools, null, out _);
+
+	/// <summary>
+	/// As above, with variables added to the environment of the program, and with what it wrote to standard error.
+	/// </summary>
+	private static string? RunTest(TestCase test, CCompiler? compiler, string executable, string? expectedOutput, int timeoutSeconds, CToolLocations tools,
+		IReadOnlyDictionary<string, string>? environment, out string standardError)
 	{
+		standardError = "";
 		bool hosted = compiler is CCompiler ofRun && HostedPlatform.IsHosted(ofRun);
 		ProcessStartInfo startInfo = (compiler is CCompiler started ? HostedPlatform.CreateStartInfo(started, executable, test.Arguments, tools) : null)
 			?? new ProcessStartInfo(executable)
@@ -676,6 +731,10 @@ internal static class TestCommand
 				StandardOutputEncoding = Encoding.UTF8,
 				StandardErrorEncoding = Encoding.UTF8
 			};
+		if (environment != null)
+		{
+			foreach (var pair in environment) startInfo.Environment[pair.Key] = pair.Value;
+		}
 		if (hosted)
 		{
 			startInfo.StandardOutputEncoding = Encoding.UTF8;
@@ -719,6 +778,7 @@ internal static class TestCommand
 
 		string output = Normalize(outputTask.Result);
 		string error = Normalize(errorTask.Result);
+		standardError = error;
 		var problems = new StringBuilder();
 
 		if (process.ExitCode != test.ExpectedExitCode)
@@ -733,6 +793,136 @@ internal static class TestCommand
 
 		if (error.Length != 0) problems.Append("standard error:\n").Append(error).Append('\n');
 		return problems.ToString().TrimEnd();
+	}
+
+	// ---- --jit ------------------------------------------------------------------------------------------------
+
+	private const string JitCompiled = "compiled the program in ";
+	private const string JitRan = "il2x jit: running the code of ";
+
+	private static Dictionary<string, string> JitEnvironment(string cache)
+		=> new() { ["IL2X_JIT_CACHE"] = cache, ["IL2X_JIT_LOG"] = "1" };
+
+	/// <summary>
+	/// Runs a program built with --jit three times with the cache of the run: the first start has to compile the
+	/// program and run it, the second and third have to run the entry without compiling. Each has to behave as
+	/// the test expects. The loader says what it did on standard error (IL2X_JIT_LOG=1).
+	/// </summary>
+	private static string? RunJitTest(TestCase test, string executable, string? expectedOutput, int timeoutSeconds, CToolLocations tools, string cache)
+	{
+		var environment = JitEnvironment(cache);
+		for (int start = 1; start <= 3; start++)
+		{
+			string name = start == 1 ? "the first start (it compiles)" : start == 2 ? "the second start (from the cache)" : "the third start (from the cache)";
+			string? failure = RunTest(test, null, executable, expectedOutput, timeoutSeconds, tools, environment, out string error);
+			if (failure != null) return name + ": " + failure;
+			bool compiled = error.Contains(JitCompiled, StringComparison.Ordinal);
+			if (!error.Contains(JitRan, StringComparison.Ordinal)) return name + ": the loader did not say that it ran the compiled code\nstandard error:\n" + error;
+			if (start == 1 && !compiled) return name + ": the program was not compiled, the cache had an entry for it\nstandard error:\n" + error;
+			if (start != 1 && compiled) return name + ": the program was compiled again\nstandard error:\n" + error;
+		}
+		return null;
+	}
+
+	/// <summary>
+	/// The entry of the cache a start ran, as the loader names it.
+	/// </summary>
+	private static string? JitEntry(string standardError)
+	{
+		int at = standardError.IndexOf(JitRan, StringComparison.Ordinal);
+		if (at < 0) return null;
+		at += JitRan.Length;
+		int end = standardError.IndexOf(".il2x-jit (", at, StringComparison.Ordinal);
+		return end < 0 ? null : standardError.Substring(at, end - at + ".il2x-jit".Length);
+	}
+
+	/// <summary>
+	/// What the cache of --jit has to do, with a program that has just passed: an entry that is damaged is made
+	/// again and the program runs; the start after it does not compile; and a program file next to the executable
+	/// that is not the one of the build is an error with exit code 125 and nothing on standard output. Returns
+	/// null when all of it held, otherwise what did not.
+	/// </summary>
+	private static string? JitCacheProblem(TestCase test, string executable, string? expectedOutput, int timeoutSeconds, CToolLocations tools, string cache)
+	{
+		var environment = JitEnvironment(cache);
+		string? failure = RunTest(test, null, executable, expectedOutput, timeoutSeconds, tools, environment, out string error);
+		if (failure != null) return "a start with an entry: " + failure;
+		string? entry = JitEntry(error);
+		if (entry == null || !File.Exists(entry)) return "the loader did not name the entry it ran\nstandard error:\n" + error;
+
+		// a damaged entry: one bit of its last byte
+		byte[] bytes = File.ReadAllBytes(entry);
+		bytes[^1] ^= 1;
+		File.WriteAllBytes(entry, bytes);
+		failure = RunTest(test, null, executable, expectedOutput, timeoutSeconds, tools, environment, out error);
+		if (failure != null) return "a start with a damaged entry: " + failure;
+		if (!error.Contains("its content does not have the hash it names", StringComparison.Ordinal) || !error.Contains(JitCompiled, StringComparison.Ordinal))
+			return "a start with a damaged entry did not make the entry again\nstandard error:\n" + error;
+		failure = RunTest(test, null, executable, expectedOutput, timeoutSeconds, tools, environment, out error);
+		if (failure != null) return "the start after a damaged entry: " + failure;
+		if (error.Contains(JitCompiled, StringComparison.Ordinal)) return "the start after a damaged entry compiled again\nstandard error:\n" + error;
+
+		// a program file of another build, and no entry: the header names another hash
+		string programFile = Path.ChangeExtension(executable, ".il2x-ir");
+		byte[] program = File.ReadAllBytes(programFile);
+		try
+		{
+			byte[] stale = (byte[])program.Clone();
+			stale[24] ^= 1;
+			File.WriteAllBytes(programFile, stale);
+			File.Delete(entry);
+			var refused = new TestCase(test.Name, test.ProjectDirectory, test.ProgramPath, 125, "", test.Input, test.Arguments);
+			failure = RunTest(refused, null, executable, "", timeoutSeconds, tools, environment, out error);
+			if (failure != null) return "a start with the program file of another build: " + failure;
+			if (!error.Contains(": cannot start: ", StringComparison.Ordinal) || !error.Contains("is not the program this executable was built with", StringComparison.Ordinal))
+				return "a start with the program file of another build did not say so\nstandard error:\n" + error;
+			if (File.Exists(entry)) return "a start with the program file of another build made an entry";
+		}
+		finally
+		{
+			File.WriteAllBytes(programFile, program);
+		}
+
+		// and with the right file again the program runs, after compiling
+		failure = RunTest(test, null, executable, expectedOutput, timeoutSeconds, tools, environment, out error);
+		if (failure != null) return "a start with the program file of the build again: " + failure;
+		if (!error.Contains(JitCompiled, StringComparison.Ordinal)) return "a start without an entry did not compile\nstandard error:\n" + error;
+		return null;
+	}
+
+	[System.Runtime.InteropServices.DllImport("kernel32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode, SetLastError = true)]
+	private static extern bool CreateHardLinkW(string newFile, string existingFile, IntPtr securityAttributes);
+
+	/// <summary>
+	/// The packages of a run share one LLVM-C.dll: the file next to each executable becomes a second name of the
+	/// same file (a hard link) in place of a copy of 71 MB for every test. Publish leaves such a file alone when
+	/// the test is built again, since it has the size and the time of the DLL of the toolset. Returns null, or
+	/// why the file could not be shared.
+	/// </summary>
+	private static string? ShareJitLibrary(string executable, string jitDirectory)
+	{
+		string library = Path.Combine(Path.GetDirectoryName(executable)!, "LLVM-C.dll");
+		string shared = Path.Combine(jitDirectory, "LLVM-C.dll");
+		try
+		{
+			var own = new FileInfo(library);
+			if (!own.Exists) return "the package has no LLVM-C.dll: " + library;
+			var common = new FileInfo(shared);
+			if (!common.Exists || common.Length != own.Length || common.LastWriteTimeUtc != own.LastWriteTimeUtc)
+			{
+				// the first package of the run gives its file
+				Directory.CreateDirectory(jitDirectory);
+				File.Copy(library, shared, overwrite: true);
+			}
+			File.Delete(library);
+			// a file system without hard links: the package keeps a copy of its own
+			if (!CreateHardLinkW(library, shared, IntPtr.Zero)) File.Copy(shared, library);
+			return null;
+		}
+		catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+		{
+			return "LLVM-C.dll of the package could not be shared with the other tests: " + exception.Message;
+		}
 	}
 
 	/// <summary>

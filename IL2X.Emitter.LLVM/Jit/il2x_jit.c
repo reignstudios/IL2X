@@ -223,7 +223,7 @@ static int has_prefix(const char* text, size_t length, const char* prefix)
 /* Everything but the entry point becomes internal, as the link of the ordinary build makes it: nothing
    outside the module names anything in it, so LLVM may drop what nothing uses and copy a function into
    its callers. */
-static void make_internal(LLVMRef value)
+static void make_internal(LLVMRef value, int isFunction)
 {
 	size_t length;
 	const char* name;
@@ -232,6 +232,8 @@ static void make_internal(LLVMRef value)
 	name = LLVMGetValueName2(value, &length);
 	if (has_prefix(name, length, "llvm.")) return;                 /* what LLVM itself reads by name */
 	if (length == 5 && memcmp(name, "wmain", 5) == 0) return;
+	/* a function a library of the executable calls by name, marked when the program was published */
+	if (isFunction && LLVMGetStringAttributeAtIndex(value, LLVM_FUNCTION_INDEX, "il2x-jit-keep", 13) != 0) return;
 	linkage = LLVMGetLinkage(value);
 	if (linkage == LLVM_LINKAGE_INTERNAL || linkage == LLVM_LINKAGE_PRIVATE || linkage == LLVM_LINKAGE_APPENDING
 		|| linkage == LLVM_LINKAGE_AVAILABLE_EXTERNALLY) return;
@@ -550,10 +552,10 @@ int wmain(int argc, wchar_t** argv)
 		LLVMAddTargetDependentFunctionAttr(function, "target-cpu", processor);
 		LLVMAddTargetDependentFunctionAttr(function, "tune-cpu", processor);
 		LLVMAddTargetDependentFunctionAttr(function, "target-features", features);
-		make_internal(function);
+		make_internal(function, 1);
 	}
-	for (value = LLVMGetFirstGlobal(module); value != 0; value = LLVMGetNextGlobal(value)) make_internal(value);
-	for (value = LLVMGetFirstGlobalAlias(module); value != 0; value = LLVMGetNextGlobalAlias(value)) make_internal(value);
+	for (value = LLVMGetFirstGlobal(module); value != 0; value = LLVMGetNextGlobal(value)) make_internal(value, 0);
+	for (value = LLVMGetFirstGlobalAlias(module); value != 0; value = LLVMGetNextGlobalAlias(value)) make_internal(value, 0);
 
 	/* code generation at the level of -O2, relocation model and code model as Clang has them for Windows */
 	machine = LLVMCreateTargetMachine(target, triple, processor, features, 2, 0, 0);
