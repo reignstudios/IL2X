@@ -715,11 +715,13 @@ internal static class TestCommand
 	/// <summary>
 	/// Whether a test can pass on the LLVM target at all. LiveSlots checks that a local that is no longer used
 	/// does not keep its object alive, which a stack that is scanned conservatively cannot promise: it runs
-	/// with <c>--gc-roots precise</c> only.
+	/// with <c>--gc-roots precise</c> only. GcConservativeHazards is its mirror image: an array that only a
+	/// number names stays alive with the conservative scan alone, so it runs without the option only.
 	/// </summary>
 	private static bool CanRunLlvmTest(string testName, CGarbageCollector gc, bool preciseRoots, out string reason)
 	{
 		reason = testName == "LiveSlots" && !preciseRoots ? "LiveSlots requires precise liveness of stack slots (the LLVM target scans its stacks conservatively without --gc-roots precise)"
+			: testName == "GcConservativeHazards" && preciseRoots && gc == CGarbageCollector.Portable ? "GcConservativeHazards requires the conservative stack scan (a number keeps no object alive with --gc-roots precise)"
 			: testName == "GcDirectoryOutOfMemory" && gc != CGarbageCollector.Portable ? "GcDirectoryOutOfMemory tests the page directory of PortableGC"
 			: "";
 		return reason.Length == 0;

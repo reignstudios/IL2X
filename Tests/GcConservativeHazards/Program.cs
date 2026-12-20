@@ -1,39 +1,14 @@
 using System;
 using System.Runtime.CompilerServices;
 
-// PortableGC conservative root hazards (must stay alive at full opt):
-// 1) managed ref only as a parameter across Collect (register / jmp_buf / deeper-SP park)
-// 2) one-past-end address as the only derived root across Collect (alloc pad) — no live array local
+// PortableGC conservative root hazard (must stay alive at full opt):
+// a one-past-end address as the only derived root across Collect (alloc pad), with no live array local.
+// Only a collector that reads the stacks word by word can pass: a number is no reference, so the test is
+// skipped where the roots are frames (the shadow stack, --gc-roots precise of the LLVM target). The hazard
+// that holds everywhere, an object that lives only as a parameter, is GcParameterRoots.
 internal static class Program
 {
 	private static int s_sink;
-
-	[MethodImpl(MethodImplOptions.NoInlining)]
-	private static byte[] NewPayload(int size)
-	{
-		byte[] data = new byte[size];
-		data[0] = 0xA5;
-		data[size - 1] = 0x5A;
-		return data;
-	}
-
-	/// <summary>
-	/// Object lives only as a parameter across Collect. Callee-saved spills / jmp_buf / deeper SP must keep it.
-	/// </summary>
-	[MethodImpl(MethodImplOptions.NoInlining)]
-	private static int SurviveAcrossCollect(byte[] live)
-	{
-		GC.Collect();
-		GC.Collect();
-		s_sink = live[0] + live[live.Length - 1];
-		return s_sink;
-	}
-
-	[MethodImpl(MethodImplOptions.NoInlining)]
-	private static int NestedSurvive(byte[] live)
-	{
-		return SurviveAcrossCollect(live);
-	}
 
 	/// <summary>
 	/// Build a one-past-end address and return it; the array must not escape.
@@ -60,7 +35,7 @@ internal static class Program
 		return *last;
 	}
 
-	/// <summary>Overwrite stale stack slots so a prior array local cannot false-positive-root hazard 2.</summary>
+	/// <summary>Overwrite stale stack slots so a prior array local cannot false-positive-root the hazard.</summary>
 	[MethodImpl(MethodImplOptions.NoInlining)]
 	private static void ScrubStack()
 	{
@@ -71,10 +46,6 @@ internal static class Program
 
 	private static int Main()
 	{
-		byte[] a = NewPayload(4096);
-		int sum = NestedSurvive(a);
-		if (sum != 0xA5 + 0x5A) return 1;
-
 		IntPtr end = MakeOnePastEnd();
 		ScrubStack();
 		if (SurviveOnePastEnd(end) != 4242) return 2;
