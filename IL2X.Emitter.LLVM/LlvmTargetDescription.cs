@@ -47,8 +47,8 @@ public sealed class LlvmTargetDescription : TargetDescription
 	/// <summary>
 	/// Write the package of <c>--jit</c> next to the executable (<see cref="Toolchains.LlvmJitPackage"/>): the
 	/// program as LLVM bitcode and the LLVM of the toolset, for compiling the program again on the machine it
-	/// runs on, for the processor found there. Release builds only. The executable is the one a build without
-	/// the option makes.
+	/// runs on, for the processor found there. Release builds only. The executable then holds a loader in place
+	/// of the program, and the program does not run without that package.
 	/// </summary>
 	public bool Jit { get; set; }
 

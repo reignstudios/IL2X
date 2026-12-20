@@ -37,11 +37,12 @@ internal sealed class LlvmBuildRequest
 	public List<string> Libraries { get; } = [];
 
 	/// <summary>
-	/// Called between compiling and linking with the object files of the program, in the order the linker gets
-	/// them (--jit: <see cref="LlvmJitPackage"/>). It returns what to add to the command line of the link, or
-	/// that it failed and what to say. Null: a build has no such step.
+	/// Called between compiling and linking with the object files of the program, in the order the linker would
+	/// get them (--jit: <see cref="LlvmJitPackage"/>). It returns the files the executable is linked of in
+	/// their place, as they stand on the command line of the link, or that it failed and what to say. The
+	/// libraries are linked as always. Null: the executable is made of the object files of the program.
 	/// </summary>
-	public Func<IReadOnlyList<string>, (bool Success, string Text)>? BeforeLink { get; set; }
+	public Func<IReadOnlyList<string>, (bool Success, string Text)>? LinkedInstead { get; set; }
 }
 
 /// <param name="Objects">What the linker was given of the program itself, in its order: the object files of the C files and of the modules. In a release build they hold IR.</param>
@@ -131,7 +132,15 @@ internal sealed class LlvmToolchain
 			// A library is given to the linker as it is named, so that the linker looks it up where it looks
 			// for libraries (user32.lib): Clang would take the name for a file and look for it itself. What
 			// begins with '-' is an option of Clang (-luser32).
-			string arguments = "@\"" + responseFile + "\" -o \"" + executablePath + "\"" + (release ? "" : " -g")
+			string inputs = "@\"" + responseFile + "\"";
+			if (request.LinkedInstead != null)
+			{
+				// --jit: the executable is not made of the program
+				var (success, instead) = request.LinkedInstead(objects);
+				if (!success) return new LlvmBuildResult(false, null, output.Append(instead).ToString());
+				inputs = instead;
+			}
+			string arguments = inputs + " -o \"" + executablePath + "\"" + (release ? "" : " -g")
 				+ string.Concat(request.Libraries.Select(library => library.StartsWith('-') ? " " + library : " -Xlinker \"" + library + "\""));
 			if (release)
 			{
@@ -140,12 +149,6 @@ internal sealed class LlvmToolchain
 				string cache = Path.Combine(request.ObjectDirectory, "lto");
 				Directory.CreateDirectory(cache);
 				arguments += " -O2" + wholeProgram + " -fuse-ld=lld \"-Wl,/lldltocache:" + cache.Replace('\\', '/') + "\"";
-			}
-			if (request.BeforeLink != null)
-			{
-				var (success, added) = request.BeforeLink(objects);
-				if (!success) return new LlvmBuildResult(false, null, output.Append(added).ToString());
-				arguments += added;
 			}
 			var (exitCode, text) = ToolRunner.Run(tool, arguments, request.ObjectDirectory, environment);
 			output.Append(text);

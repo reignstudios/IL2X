@@ -17,10 +17,12 @@ namespace IL2X.Emitter.LLVM.Toolchains;
 ///   the toolset): it reads the first file, compiles it for the processor of its machine with the second, and
 ///   writes the code with the names it needs from outside.
 ///
-/// The executable is made of the object files of a build without the option and two more, which are code of
-/// the executable alone and not part of the bitcode: the loader (Jit\il2x_jit_loader.c), which runs before the
-/// program and runs the result of the compile step from the cache when it is there, and a generated file with
-/// what the loader has to know of the program (<see cref="ProgramFacts"/>).
+/// The executable is not made of the program. It is linked of two files that are compiled to code and are not
+/// part of the bitcode, and of the libraries: the loader (Jit\il2x_jit_loader.c), which has the compile step
+/// run when the cache has no result of it and then runs that result, and a generated file with what the loader
+/// has to know of the program (<see cref="ProgramFacts"/>). That file names everything the program uses from
+/// outside itself, which is what makes the linker put the C library and the imports of Windows into the
+/// executable. The object files of the program are still built as without the option: the bitcode is made of them.
 /// </summary>
 internal static class LlvmJitPackage
 {
@@ -92,14 +94,15 @@ internal static class LlvmJitPackage
 
 		string compileStep = BuildCompileStep(outputDirectory, objectDirectory);
 
-		// ---- the loader, and what it has to know of this program ----
-		// Both are code of the executable alone, not of the program: they are compiled to code and are not part
-		// of the bitcode. The linker gives the name wmain to the loader and the wmain of the program the name
-		// __real_wmain (/wrap), so the generated code is the same with and without the option.
+		// ---- the executable: the loader, and what it has to know of this program ----
+		// The executable is linked of these two files and the libraries, not of the program: the code of the
+		// program comes from the cache. The second file names every function and variable the compiled program
+		// takes from outside itself, which is what brings them into the executable: the parts of the C library
+		// it uses, the functions of Windows, and what it uses of the libraries of --lib.
 		string directory = Path.Combine(objectDirectory, "jit");
 		string loader = BuildObject(directory, LoaderSource, Resource(LoaderSource), "-Wall");
 		string facts = BuildObject(directory, FactsSource, ProgramFacts(name, hash, version, outside), "-w");
-		string linkArguments = " \"" + loader.Replace('\\', '/') + "\" \"" + facts.Replace('\\', '/') + "\" -Wl,/wrap:wmain";
+		string linkArguments = "\"" + loader.Replace('\\', '/') + "\" \"" + facts.Replace('\\', '/') + "\"";
 
 		return ([programFile, libraryCopy, compileStep], linkArguments);
 	}
@@ -155,7 +158,8 @@ internal static class LlvmJitPackage
 		{
 			if (File.Exists(built)) File.Delete(built);
 			File.WriteAllText(sourceFile, source);
-			var (exitCode, text) = ToolRunner.Run(Clang(), "-c -O2 " + warnings + " \"" + sourceFile.Replace('\\', '/') + "\" -o \"" + built.Replace('\\', '/') + "\"",
+			// for size: the loader runs once, and what it copies and hashes is done by Windows and the C library
+			var (exitCode, text) = ToolRunner.Run(Clang(), "-c -Os " + warnings + " \"" + sourceFile.Replace('\\', '/') + "\" -o \"" + built.Replace('\\', '/') + "\"",
 				directory, VisualStudioEnvironment.Current?.Variables);
 			if (exitCode != 0 || !File.Exists(built)) throw new CompilationException($"{file} of --jit could not be compiled:\n" + text.Trim());
 		}
@@ -163,9 +167,9 @@ internal static class LlvmJitPackage
 	}
 
 	// What the code generator of LLVM calls in the C library without the program naming it: for copies and
-	// comparisons it writes itself, for a loop it recognizes, for a large frame, for the remainder of a division
-	// of floating-point numbers.
-	private static readonly string[] alwaysNeeded = ["memcpy", "memmove", "memset", "memcmp", "strlen", "wcslen", "__chkstk", "fmod", "fmodf"];
+	// comparisons it writes itself, for a loop it recognizes, for a large frame. (The emitter writes no frem,
+	// so no fmod: a remainder of floating-point numbers is a call the runtime names.)
+	private static readonly string[] alwaysNeeded = ["memcpy", "memmove", "memset", "memcmp", "strlen", "wcslen", "__chkstk"];
 
 	// An intrinsic of LLVM that becomes a call of the C library on a processor without an instruction for it
 	private static readonly Dictionary<string, string> intrinsicCalls = new(StringComparer.Ordinal)

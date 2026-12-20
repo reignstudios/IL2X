@@ -164,11 +164,11 @@ internal static class PublishCommand
 		  --jit                        Under construction. Also write, next to the executable, the program as LLVM
 		                               bitcode (<name>.il2x-ir), the LLVM of the toolset (LLVM-C.dll) and the
 		                               program that compiles it again for the processor of the PC it runs on
-		                               (il2x-jit.exe). The first start of the program has that done in the
-		                               background, and later starts run the result from a cache; the code of
-		                               the executable runs whenever that is not possible. IL2X_JIT=0 switches
-		                               it off, IL2X_JIT_CACHE names the folder of the cache, IL2X_JIT_LOG=1
-		                               says what was done.
+		                               (il2x-jit.exe). The executable holds no code of the program: the first
+		                               start has it compiled and waits, and every start runs the result from
+		                               a cache. When that is not possible the program ends with a message
+		                               and exit code 125. IL2X_JIT_CACHE names the folder of the cache,
+		                               IL2X_JIT_LOG=1 says what was done.
 		                               Release builds only: an error with --configuration debug and
 		                               with --no-build.
 		                               Every other option of the C target is an error with this target.

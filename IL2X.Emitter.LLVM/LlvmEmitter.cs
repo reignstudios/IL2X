@@ -111,12 +111,12 @@ public sealed partial class LlvmEmitter : IEmitter
 		}
 
 
-		// --jit: the package is made of the object files, before the link, which takes the loader and what the
-		// loader has to know of the program
+		// --jit: the package is made of the object files, and the executable is linked of the loader and what
+		// the loader has to know of the program, not of the program
 		var package = new List<string>();
 		if (target.Jit)
 		{
-			request.BeforeLink = objects =>
+			request.LinkedInstead = objects =>
 			{
 				try
 				{

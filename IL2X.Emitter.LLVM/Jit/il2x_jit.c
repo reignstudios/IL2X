@@ -1,6 +1,6 @@
 /* il2x-jit: the compile step of a package of --jit (IL2X, LLVM target; Windows on x64).
 
-     il2x-jit.exe <program>.il2x-ir <output file> [--background]
+     il2x-jit.exe <program>.il2x-ir <output file>
 
    Reads the program as LLVM bitcode, compiles it for the processor of this machine with the LLVM-C.dll that
    lies next to this file, and writes the result: a header, the names the code needs from outside, and the
@@ -14,9 +14,9 @@
    was built for; 6 LLVM produced something the loader does not read; 7 the output cannot be written.
    Every failure says what happened on the standard error stream.
 
-   --background is how the loader of a program starts it for its cache (il2x_jit_loader.c): at the lowest
-   priority, one run for an output at a time, and with a file <output>.attempts that keeps a line for every
-   start and for a failure that would repeat (exit codes 3 to 6), which a run that writes the output removes.
+   The loader of a program (il2x_jit_loader.c) starts it when the cache has no entry and waits for it. With
+   - as the output file the output goes to the standard output stream instead of a file, with nothing else
+   on that stream: for a process that may not read what others can write.
 
    This file is carried inside the compiler and built by the Clang of the toolset when a program is published
    with --jit. Visual Studio ships no headers for LLVM-C.dll, so the functions it uses are declared here. */
@@ -73,37 +73,14 @@ typedef unsigned long long u64;
 static wchar_t* temporaryPath = 0;
 static HANDLE temporaryFile = INVALID_HANDLE_VALUE;
 
-/* --background: the file that says how often the compile step was started for this output and whether it
-   failed in a way that would repeat (<output>.attempts). The program that starts it reads the file before
-   it starts it again. */
-static wchar_t* attemptsPath = 0;
-
-static void attempts_add(const char* line)
-{
-	HANDLE file;
-	DWORD written;
-	if (attemptsPath == 0) return;
-	file = CreateFileW(attemptsPath, FILE_APPEND_DATA, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, 0, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, 0);
-	if (file == INVALID_HANDLE_VALUE) return;
-	WriteFile(file, line, (DWORD)strlen(line), &written, 0);
-	WriteFile(file, "\n", 1, &written, 0);
-	CloseHandle(file);
-}
-
 static void fail(int code, const char* format, ...)
 {
-	char text[1024], line[1100];
 	va_list arguments;
 	va_start(arguments, format);
-	vsnprintf(text, sizeof(text), format, arguments);
+	fputs("il2x-jit: ", stderr);
+	vfprintf(stderr, format, arguments);
+	fputc('\n', stderr);
 	va_end(arguments);
-	fprintf(stderr, "il2x-jit: %s\n", text);
-	/* what the same program on the same machine would run into again; not a disk that is full */
-	if (code == 3 || code == 4 || code == 5 || code == 6)
-	{
-		snprintf(line, sizeof(line), "failed: %s", text);
-		attempts_add(line);
-	}
 	if (temporaryFile != INVALID_HANDLE_VALUE) CloseHandle(temporaryFile);
 	if (temporaryPath != 0) DeleteFileW(temporaryPath);
 	fflush(stderr);
@@ -502,42 +479,23 @@ int wmain(int argc, wchar_t** argv)
 	const char* lastBuilt = 0;
 	const byte* object;
 	outside_name* names;
-	wchar_t* outputPath;
+	wchar_t* outputPath = 0;
 	double start = clock_ms(), read, optimized, generated;
+	int toStream;
 
-	if (argc != 3 && !(argc == 4 && wcscmp(argv[3], L"--background") == 0))
+	if (argc != 3)
 	{
 		fputs("il2x-jit: compiles a program published with --jit for the processor of this machine.\n"
-			"usage: il2x-jit.exe <program>.il2x-ir <output file> [--background]\n", stderr);
+			"usage: il2x-jit.exe <program>.il2x-ir <output file>   (- as the output file: the standard output stream)\n", stderr);
 		return EXIT_ARGUMENTS;
 	}
+	toStream = wcscmp(argv[2], L"-") == 0;
+	if (!toStream)
 	{
 		/* the whole path: the rename takes no path that is relative to the current directory */
 		DWORD pathLength = GetFullPathNameW(argv[2], 0, 0, 0);
 		outputPath = (wchar_t*)allocate(((size_t)pathLength + 1) * sizeof(wchar_t));
 		if (pathLength == 0 || GetFullPathNameW(argv[2], pathLength + 1, outputPath, 0) == 0) fail(EXIT_OUTPUT, "%ls is not a path", argv[2]);
-	}
-	if (argc == 4)
-	{
-		/* Started by a program for its cache, while the program runs: one compile step for an output at a
-		   time (a second one ends at once; the file goes away with this process, however it ends), with the
-		   processor, the disk and the memory only when nothing else wants them, and a note of the start. */
-		size_t length = wcslen(outputPath);
-		wchar_t* lockPath = (wchar_t*)allocate((length + 16) * sizeof(wchar_t));
-		HANDLE lock;
-		swprintf(lockPath, length + 16, L"%ls.lock", outputPath);
-		lock = CreateFileW(lockPath, GENERIC_WRITE, 0, 0, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL | FILE_FLAG_DELETE_ON_CLOSE, 0);
-		if (lock == INVALID_HANDLE_VALUE && GetLastError() == ERROR_SHARING_VIOLATION)
-		{
-			fputs("il2x-jit: another il2x-jit.exe is compiling for this output\n", stderr);
-			return 0;
-		}
-		/* a folder that takes no file: said before the work, since no note of this start can be kept either */
-		if (lock == INVALID_HANDLE_VALUE) fail(EXIT_OUTPUT, "%ls cannot be written (Windows error %lu)", outputPath, GetLastError());
-		SetPriorityClass(GetCurrentProcess(), PROCESS_MODE_BACKGROUND_BEGIN);
-		attemptsPath = (wchar_t*)allocate((length + 16) * sizeof(wchar_t));
-		swprintf(attemptsPath, length + 16, L"%ls.attempts", outputPath);
-		attempts_add("started");
 	}
 
 	/* ---- the program ---- */
@@ -646,9 +604,23 @@ int wmain(int argc, wchar_t** argv)
 	memcpy(output + at, object, objectSize);
 	sha256(output, outputSize, output + 24);   /* the place of the hash is still zero */
 
+	if (toStream)
+	{
+		/* For a program that keeps nothing on a disk (its loader, in a process that runs elevated): the
+		   bytes of the output and nothing else. Whoever reads them checks length and hash. */
+		HANDLE stream = GetStdHandle(STD_OUTPUT_HANDLE);
+		size_t done = 0;
+		while (done < outputSize)
+		{
+			DWORD part = 0;
+			if (!WriteFile(stream, output + done, outputSize - done > 0x100000u ? 0x100000u : (DWORD)(outputSize - done), &part, 0) || part == 0)
+				fail(EXIT_OUTPUT, "the standard output stream cannot be written (Windows error %lu)", GetLastError());
+			done += part;
+		}
+		return 0;
+	}
 	remove_leftovers(outputPath);
 	write_output(outputPath, output, outputSize);
-	if (attemptsPath != 0) DeleteFileW(attemptsPath);
 
 	printf("il2x-jit: %ls: %llu bytes for %s (LLVM %u.%u.%u), %u names from outside; read %.0f ms, optimized %.0f ms, generated code %.0f ms\n",
 		outputPath, (u64)outputSize, processor, major, minor, patch, nameCount, read - start, optimized - read, generated - optimized);

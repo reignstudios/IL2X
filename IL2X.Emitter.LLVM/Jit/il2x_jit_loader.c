@@ -1,20 +1,22 @@
-/* The loader of --jit (IL2X, LLVM target; Windows on x64): part of every executable built with the option.
+/* The loader of --jit (IL2X, LLVM target; Windows on x64): the executable of a program built with the option.
 
-   The linker gives it the name wmain (/wrap:wmain), so it runs first. It looks in the cache for the code
-   il2x-jit.exe made of this program for the processor of this machine. When the entry is there and whole, it
-   places the object file in memory and runs the wmain of that copy; the program linked into the executable
-   (__real_wmain) is then never started. In every other case the linked program runs, as in a build without
-   the option, and when the entry is only missing, il2x-jit.exe is started in the background to make it for
-   the next start. A process runs one of the two copies, never both: each has its own runtime and its own
-   static fields.
+   The executable holds no code of the program. It is this file, the C library and the functions of Windows
+   and of other libraries the program uses, and a table of their addresses (il2x_jit_program.c). The code of
+   the program is what il2x-jit.exe makes of the bitcode next to the executable for the processor of this
+   machine, kept in a cache. The loader looks for that entry; when it is missing, damaged or of another
+   build, it runs il2x-jit.exe, waits for it, and goes on. Then it places the object file in memory and runs
+   its wmain.
 
-   Nothing here may use the runtime of IL2X: that is part of the copy that may never run. The C library and
-   Windows are shared by both copies, through the table of names the build wrote (il2x_jit_program.c).
+   Nothing stands in for the compiled code: whatever keeps it from running (a file that is missing next to
+   the executable, a compile step that fails, a processor below the level the program was built for, a cache
+   folder that cannot be used, code that cannot be placed) ends the program with one line on the standard
+   error stream and the exit code EXIT_CANNOT_START. A program that has to run without all this is published
+   without --jit.
 
-   The environment: IL2X_JIT=0 switches the loader off; IL2X_JIT_CACHE=<folder> names the cache (the default
-   is %LOCALAPPDATA%\IL2X\cache); IL2X_JIT_LOG=1 says on the standard error stream what was done. A process
-   that runs elevated or as a service does not use the cache: what an ordinary process can write there would
-   be run with its rights.
+   The environment: IL2X_JIT_CACHE=<folder> names the cache (the default is %LOCALAPPDATA%\IL2X\cache);
+   IL2X_JIT_LOG=1 says on the standard error stream what was done. A process that runs elevated or as a
+   service does not use the cache, since what an ordinary process can write there would be run with its
+   rights: it has the program compiled at every start and takes the code through a pipe.
 
    The formats of the two files are described in il2x_jit.c. This file is carried inside the compiler and
    compiled by the Clang of the toolset when a program is published with --jit. */
@@ -37,15 +39,14 @@ extern const unsigned il2x_jit_name_count;
 extern const il2x_jit_name il2x_jit_names[];    /* sorted by name */
 
 typedef int (*program_entry)(int, wchar_t**, wchar_t**);
-int __real_wmain(int argc, wchar_t** argv, wchar_t** environment);
 
 #define ENTRY_FORMAT 1u          /* the format of the output of il2x-jit.exe this loader reads */
 #define ENTRY_HEADER_SIZE 160u
 #define LOADER_VERSION 1u        /* part of the key: raised when the loader places code differently */
-#define MAX_ATTEMPTS 3
+#define EXIT_CANNOT_START 125    /* the exit code of a program whose compiled code could not be run */
 
-/* The thread-local variables of the compiled copy live in this block, which every thread of the process
-   gets with the thread-local data of the executable. A program that needs more runs the linked copy. */
+/* The thread-local variables of the program live in this block, which every thread of the process gets
+   with the thread-local data of the executable. A program that needs more does not start. */
 #define TLS_SIZE 1024
 static __declspec(thread) __declspec(align(16)) char tlsBlock[TLS_SIZE];
 extern unsigned long _tls_index;
@@ -55,16 +56,98 @@ extern unsigned long _tls_index;
 static int logging = 0;
 static char reason[512];
 
+/* Text with %s, %ls (as UTF-8), %u, %lu, %d, %p and %% in it: all the loader says. The printf family of the
+   C library is not used, so that it is in the executable only when the program itself needs it. */
+static size_t text_format(char* buffer, size_t size, const char* format, va_list arguments)
+{
+	size_t at = 0;
+	char number[32];
+	const char* digits = "0123456789ABCDEF";
+	for (; *format != 0 && at + 1 < size; format++)
+	{
+		const char* text = 0;
+		if (*format != '%') { buffer[at++] = *format; continue; }
+		format++;
+		if (*format == 'l' && format[1] == 's')
+		{
+			const wchar_t* wide = va_arg(arguments, const wchar_t*);
+			int written = WideCharToMultiByte(CP_UTF8, 0, wide, -1, buffer + at, (int)(size - at - 1), 0, 0);
+			format++;
+			if (written > 0) at += (size_t)written - 1; else at = size - 1;     /* it does not fit: the text ends here */
+			continue;
+		}
+		if (*format == 's') text = va_arg(arguments, const char*);
+		else if (*format == '%') text = "%";
+		else if (*format == 'p')
+		{
+			uintptr_t value = (uintptr_t)va_arg(arguments, void*);
+			int index;
+			for (index = 0; index < 16; index++) number[index] = digits[(value >> (60 - index * 4)) & 15];
+			number[16] = 0;
+			text = number;
+		}
+		else
+		{
+			/* %u, %lu (both 32 bits here), %d */
+			unsigned value;
+			int index = 31, negative = 0;
+			if (*format == 'l') format++;
+			value = va_arg(arguments, unsigned);
+			if (*format == 'd' && (int)value < 0) { negative = 1; value = 0u - value; }
+			number[index] = 0;
+			do { number[--index] = (char)('0' + value % 10); value /= 10; } while (value != 0);
+			if (negative) number[--index] = '-';
+			text = number + index;
+		}
+		while (text != 0 && *text != 0 && at + 1 < size) buffer[at++] = *text++;
+	}
+	buffer[at] = 0;
+	return at;
+}
+
+static size_t text_print(char* buffer, size_t size, const char* format, ...)
+{
+	size_t length;
+	va_list arguments;
+	va_start(arguments, format);
+	length = text_format(buffer, size, format, arguments);
+	va_end(arguments);
+	return length;
+}
+
+static void text_write(const char* text, size_t length)
+{
+	DWORD written;
+	WriteFile(GetStdHandle(STD_ERROR_HANDLE), text, (DWORD)length, &written, 0);
+}
+
 static void note(const char* format, ...)
 {
+	char text[2048];
+	size_t length;
 	va_list arguments;
 	if (!logging) return;
 	va_start(arguments, format);
-	fputs("il2x jit: ", stderr);
-	vfprintf(stderr, format, arguments);
-	fputc('\n', stderr);
-	fflush(stderr);
+	memcpy(text, "il2x jit: ", 10);
+	length = 10 + text_format(text + 10, sizeof(text) - 12, format, arguments);
 	va_end(arguments);
+	text[length++] = '\n';
+	text_write(text, length);
+}
+
+/* The program cannot run: one line that says why and names the file or folder, and the exit code. */
+__declspec(noreturn) static void die(const char* format, ...)
+{
+	char text[2560];
+	size_t length;
+	va_list arguments;
+	length = text_print(text, sizeof(text) - 2, "%ls: cannot start: ", il2x_jit_program_name);
+	va_start(arguments, format);
+	length += text_format(text + length, sizeof(text) - 2 - length, format, arguments);
+	va_end(arguments);
+	text[length++] = '\n';
+	text_write(text, length);
+	ExitProcess(EXIT_CANNOT_START);
 }
 
 /* Why an entry is not used; always returns 0. */
@@ -72,7 +155,7 @@ static int refuse(const char* format, ...)
 {
 	va_list arguments;
 	va_start(arguments, format);
-	vsnprintf(reason, sizeof(reason), format, arguments);
+	text_format(reason, sizeof(reason), format, arguments);
 	va_end(arguments);
 	return 0;
 }
@@ -721,7 +804,7 @@ static int entry_check(uint8_t* file, size_t size, const uint8_t** object, size_
 	return 1;
 }
 
-/* ---- the first start: il2x-jit.exe makes the entry, in the background ------------------------------------- */
+/* ---- no entry: il2x-jit.exe makes it, and the start waits ------------------------------------------------- */
 
 #define PATH_SIZE 1024
 
@@ -738,38 +821,6 @@ static int file_exists(const wchar_t* path)
 {
 	DWORD attributes = GetFileAttributesW(path);
 	return attributes != INVALID_FILE_ATTRIBUTES && !(attributes & FILE_ATTRIBUTE_DIRECTORY);
-}
-
-/* May the compile step be started once more? It writes down every start and every failure that would repeat
-   (<entry>.attempts) and removes the file when it has written the entry. */
-static int attempts_allow(const wchar_t* entryPath)
-{
-	wchar_t path[PATH_SIZE];
-	char text[2048];
-	HANDLE file;
-	DWORD read = 0, index;
-	int starts = 0;
-	if (!path_join(path, entryPath, L".attempts")) return 0;
-	file = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, 0, OPEN_EXISTING, 0, 0);
-	if (file == INVALID_HANDLE_VALUE) return 1;
-	if (!ReadFile(file, text, sizeof(text) - 1, &read, 0)) read = 0;
-	CloseHandle(file);
-	text[read] = 0;
-	if (strstr(text, "failed:") != 0)
-	{
-		char* line = strstr(text, "failed:");
-		char* end = strpbrk(line, "\r\n");
-		if (end != 0) *end = 0;
-		note("the compile step is not started again: it %s", line);
-		return 0;
-	}
-	for (index = 0; index < read; index++) if (text[index] == '\n') starts++;
-	if (starts >= MAX_ATTEMPTS)
-	{
-		note("the compile step is not started again: %d starts did not end (remove %ls to try again)", starts, path);
-		return 0;
-	}
-	return 1;
 }
 
 /* Entries of this program for another key (an earlier build, another LLVM, another processor): one program
@@ -792,65 +843,123 @@ static void remove_old_entries(const wchar_t* cache, const wchar_t* prefix /* "<
 	FindClose(search);
 }
 
-static void compile_start(const wchar_t* directory, const wchar_t* cache, const wchar_t* prefix, const wchar_t* entryName, const wchar_t* entryPath)
+/* What the compile step wrote to one of its streams, read while it runs. */
+typedef struct { HANDLE stream; uint8_t* data; size_t size, capacity; int failed; } stream_reader;
+
+static DWORD WINAPI stream_read(void* argument)
+{
+	stream_reader* reader = (stream_reader*)argument;
+	HANDLE heap = GetProcessHeap();
+	for (;;)
+	{
+		DWORD part = 0;
+		if (reader->size + 0x10000 + 1 > reader->capacity)
+		{
+			size_t capacity = reader->capacity == 0 ? 0x20000 : reader->capacity * 2;
+			uint8_t* data = reader->data == 0 ? (uint8_t*)HeapAlloc(heap, 0, capacity) : (uint8_t*)HeapReAlloc(heap, 0, reader->data, capacity);
+			if (data == 0) { reader->failed = 1; break; }
+			reader->data = data;
+			reader->capacity = capacity;
+		}
+		if (!ReadFile(reader->stream, reader->data + reader->size, 0x10000, &part, 0) || part == 0) break;    /* the other end is closed */
+		reader->size += part;
+	}
+	if (reader->data != 0) reader->data[reader->size] = 0;
+	return 0;
+}
+
+/* Runs il2x-jit.exe and waits for it. With an output path it writes the entry there; without one its output
+   comes back in memory (toMemory), and nothing is written anywhere. Any failure ends the program. */
+static void compile(const wchar_t* directory, const wchar_t* output, uint8_t** toMemory, size_t* memorySize)
 {
 	wchar_t tool[PATH_SIZE], library[PATH_SIZE], program[PATH_SIZE], command[PATH_SIZE * 3 + 64];
 	uint8_t header[80];
-	HANDLE file;
-	DWORD read = 0, flags = IDLE_PRIORITY_CLASS | CREATE_NO_WINDOW;
+	HANDLE file, nothing, outRead = 0, outWrite = 0, errRead = 0, errWrite = 0, threads[2];
+	DWORD read = 0, exitCode = 0;
+	SECURITY_ATTRIBUTES inherited;
 	STARTUPINFOW startup;
 	PROCESS_INFORMATION process;
+	stream_reader said, made;
+	char* message;
+	char* line;
+	size_t length;
+	double start = clock_ms();
 
 	if (!path_join(tool, directory, L"il2x-jit.exe") || !path_join(library, directory, L"LLVM-C.dll")
-		|| !path_join(program, directory, il2x_jit_program_name) || !path_join(program, program, L".il2x-ir")) return;
-	if (!file_exists(tool) || !file_exists(library) || !file_exists(program))
-	{
-		note("nothing to compile with: il2x-jit.exe, LLVM-C.dll and %ls.il2x-ir are not all next to the executable", il2x_jit_program_name);
-		return;
-	}
-	/* the program file of another build would only give an entry this executable does not take */
+		|| !path_join(program, directory, il2x_jit_program_name) || !path_join(program, program, L".il2x-ir")) die("the path of the executable is too long: %ls", directory);
+	if (!file_exists(tool)) die("the program has to be compiled for this processor, and %ls is missing", tool);
+	if (!file_exists(library)) die("the program has to be compiled for this processor, and %ls is missing", library);
+	if (!file_exists(program)) die("the program has to be compiled for this processor, and %ls is missing", program);
+	/* the program file of another build would give code this executable does not take */
 	file = CreateFileW(program, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_DELETE, 0, OPEN_EXISTING, 0, 0);
-	if (file == INVALID_HANDLE_VALUE) return;
+	if (file == INVALID_HANDLE_VALUE) die("%ls cannot be read (Windows error %lu)", program, GetLastError());
 	if (!ReadFile(file, header, sizeof(header), &read, 0)) read = 0;
 	CloseHandle(file);
 	if (read != sizeof(header) || memcmp(header, "IL2X-IR\0", 8) != 0 || memcmp(header + 24, il2x_jit_program_hash, 32) != 0)
-	{
-		note("%ls is not the program this executable was built from; nothing is compiled", program);
-		return;
-	}
-	if (!attempts_allow(entryPath)) return;
+		die("%ls is not the program this executable was built with (it is of another build, or damaged)", program);
 
-	/* the folder of the cache: the last two levels are made when they are missing (IL2X\cache) */
-	if (GetFileAttributesW(cache) == INVALID_FILE_ATTRIBUTES)
-	{
-		wchar_t parent[PATH_SIZE];
-		size_t length = wcslen(cache);
-		memcpy(parent, cache, (length + 1) * sizeof(wchar_t));
-		while (length > 0 && parent[length - 1] != L'\\' && parent[length - 1] != L'/') length--;
-		if (length > 1) { parent[length - 1] = 0; CreateDirectoryW(parent, 0); }
-		if (!CreateDirectoryW(cache, 0) && GetLastError() != ERROR_ALREADY_EXISTS)
-		{
-			note("the folder of the cache, %ls, cannot be made (Windows error %lu)", cache, GetLastError());
-			return;
-		}
-	}
-	remove_old_entries(cache, prefix, entryName);
+	/* The compile step gets three streams and no other handle that matters: nothing to read, a pipe for what
+	   it says, and for its output a pipe or nothing. The program's own streams stay untouched. */
+	memset(&inherited, 0, sizeof(inherited));
+	inherited.nLength = sizeof(inherited);
+	inherited.bInheritHandle = TRUE;
+	nothing = CreateFileW(L"NUL", GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, &inherited, OPEN_EXISTING, 0, 0);
+	if (nothing == INVALID_HANDLE_VALUE || !CreatePipe(&errRead, &errWrite, &inherited, 0x10000) || (toMemory != 0 && !CreatePipe(&outRead, &outWrite, &inherited, 0x100000)))
+		die("%ls could not be started: no pipe (Windows error %lu)", tool, GetLastError());
+	SetHandleInformation(errRead, HANDLE_FLAG_INHERIT, 0);
+	if (outRead != 0) SetHandleInformation(outRead, HANDLE_FLAG_INHERIT, 0);
 
-	/* Low priority and no window; outside the job of this process where that is allowed, so that it lives on
-	   when the program has ended. It gets no handle of this process: its output goes nowhere. */
-	_snwprintf(command, sizeof(command) / sizeof(command[0]), L"\"%ls\" \"%ls\" \"%ls\" --background", tool, program, entryPath);
-	command[sizeof(command) / sizeof(command[0]) - 1] = 0;
+	/* "tool" "program" "output"; put together by hand: the wide printf family would be in the executable for this line alone */
+	command[0] = 0;
+	wcscat(command, L"\""); wcscat(command, tool); wcscat(command, L"\" \""); wcscat(command, program); wcscat(command, L"\" \"");
+	wcscat(command, output != 0 ? output : L"-"); wcscat(command, L"\"");
 	memset(&startup, 0, sizeof(startup));
 	startup.cb = sizeof(startup);
-	if (!CreateProcessW(tool, command, 0, 0, FALSE, flags | CREATE_BREAKAWAY_FROM_JOB, 0, directory, &startup, &process)
-		&& !CreateProcessW(tool, command, 0, 0, FALSE, flags, 0, directory, &startup, &process))
-	{
-		note("il2x-jit.exe could not be started (Windows error %lu)", GetLastError());
-		return;
-	}
-	note("started il2x-jit.exe in the background (process %lu); this start runs the code of the executable", process.dwProcessId);
+	startup.dwFlags = STARTF_USESTDHANDLES;
+	startup.hStdInput = nothing;
+	startup.hStdOutput = toMemory != 0 ? outWrite : nothing;
+	startup.hStdError = errWrite;
+	if (!CreateProcessW(tool, command, 0, 0, TRUE, CREATE_NO_WINDOW, 0, directory, &startup, &process))
+		die("%ls could not be started (Windows error %lu)", tool, GetLastError());
 	CloseHandle(process.hThread);
+	CloseHandle(nothing);
+	CloseHandle(errWrite);
+	if (outWrite != 0) CloseHandle(outWrite);
+
+	memset(&said, 0, sizeof(said));
+	memset(&made, 0, sizeof(made));
+	said.stream = errRead;
+	made.stream = outRead;
+	threads[0] = CreateThread(0, 0, stream_read, &said, 0, 0);
+	if (threads[0] == 0) die("%ls could not be waited for (Windows error %lu)", tool, GetLastError());
+	if (toMemory != 0) stream_read(&made);
+	WaitForSingleObject(threads[0], INFINITE);
+	WaitForSingleObject(process.hProcess, INFINITE);
+	GetExitCodeProcess(process.hProcess, &exitCode);
+	CloseHandle(threads[0]);
 	CloseHandle(process.hProcess);
+	CloseHandle(errRead);
+	if (outRead != 0) CloseHandle(outRead);
+
+	if (exitCode != 0)
+	{
+		/* its last line says what happened */
+		message = said.data != 0 ? (char*)said.data : "";
+		length = strlen(message);
+		while (length > 0 && (message[length - 1] == '\n' || message[length - 1] == '\r')) message[--length] = 0;
+		line = strrchr(message, '\n');
+		line = line != 0 ? line + 1 : message;
+		if (strncmp(line, "il2x-jit: ", 10) == 0) line += 10;
+		die("the program could not be compiled for this processor: %ls ended with exit code %lu%s%s", tool, exitCode, line[0] != 0 ? ": " : "", line);
+	}
+	if (toMemory != 0)
+	{
+		if (made.failed || made.data == 0) die("the program could not be compiled for this processor: no memory for what %ls made", tool);
+		*toMemory = made.data;
+		*memorySize = made.size;
+	}
+	if (said.data != 0) HeapFree(GetProcessHeap(), 0, said.data);
+	note("%ls compiled the program in %u ms", tool, (unsigned)(clock_ms() - start));
 }
 
 /* ---- the start -------------------------------------------------------------------------------------------- */
@@ -867,102 +976,163 @@ static void hex(const uint8_t* bytes, int count, wchar_t* text)
 	text[count * 2] = 0;
 }
 
-/* The wmain of the compiled copy, or 0: the linked copy runs. */
+/* The entry of the cache, read and checked: its bytes, or 0 with the reason (and whether it is only missing). */
+static uint8_t* entry_read(const wchar_t* path, size_t* size, const uint8_t** object, size_t* objectSize, int* missing)
+{
+	DWORD error;
+	uint8_t* file = file_read(path, size, &error);
+	*missing = 0;
+	if (file == 0)
+	{
+		*missing = error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND;
+		if (!*missing) die("the entry of the cache cannot be read: %ls (Windows error %lu)", path, error);
+		refuse("it is not there");
+		return 0;
+	}
+	if (!entry_check(file, *size, object, objectSize))
+	{
+		VirtualFree(file, 0, MEM_RELEASE);
+		return 0;
+	}
+	return file;
+}
+
+/* The wmain of the program, compiled for this processor. Does not return when there is none. */
 static program_entry compiled_program(void)
 {
-	wchar_t value[8], executable[PATH_SIZE], directory[PATH_SIZE], cache[PATH_SIZE], prefix[PATH_SIZE], entryName[PATH_SIZE], entryPath[PATH_SIZE];
+	wchar_t value[8], executable[PATH_SIZE], directory[PATH_SIZE], cache[PATH_SIZE], prefix[PATH_SIZE], entryName[PATH_SIZE], entryPath[PATH_SIZE], lockPath[PATH_SIZE];
 	wchar_t pathText[17], keyText[33];
 	uint32_t identity[24], versions[2];
 	uint8_t hash[32];
-	DWORD length, error;
+	DWORD length;
 	size_t at, size = 0, objectSize = 0;
-	uint8_t* file;
+	uint8_t* file = 0;
 	const uint8_t* object = 0;
+	const wchar_t* source = L"what il2x-jit.exe made for this start";
 	image loaded;
 	program_entry entry = 0;
-	double start = clock_ms(), keyed, found, checked;
+	int missing = 0, fromHeap = 0;
+	char processor[24];
+	double start = clock_ms(), ready;
 
 	length = GetEnvironmentVariableW(L"IL2X_JIT_LOG", value, 8);
 	logging = length == 1 && value[0] == L'1';
-	length = GetEnvironmentVariableW(L"IL2X_JIT", value, 8);
-	if (length == 1 && value[0] == L'0') { note("off (IL2X_JIT=0)"); return 0; }
-	if (is_privileged()) { note("off: the process runs elevated or as a service, and such a process does not use the cache"); return 0; }
 
-	/* ---- where the executable is, and where the cache ---- */
 	length = GetModuleFileNameW(0, executable, PATH_SIZE);
-	if (length == 0 || length >= PATH_SIZE - 1) { note("off: the path of the executable is too long"); return 0; }
+	if (length == 0 || length >= PATH_SIZE - 1) die("the path of the executable is too long");
 	memcpy(directory, executable, ((size_t)length + 1) * sizeof(wchar_t));
 	at = length;
 	while (at > 0 && directory[at - 1] != L'\\' && directory[at - 1] != L'/') at--;
 	directory[at] = 0;
-	length = GetEnvironmentVariableW(L"IL2X_JIT_CACHE", cache, PATH_SIZE - 16);
-	if (length == 0 || length >= PATH_SIZE - 16)
+	if (!hash_available()) die("Windows gave no SHA-256 (bcrypt.dll)");
+
+	if (is_privileged())
 	{
-		length = GetEnvironmentVariableW(L"LOCALAPPDATA", cache, PATH_SIZE - 16);
-		if (length == 0 || length >= PATH_SIZE - 16) { note("off: no IL2X_JIT_CACHE and no LOCALAPPDATA"); return 0; }
-		wcscat(cache, L"\\IL2X\\cache");
+		/* Elevated, or a service: nothing is read that a process with fewer rights can write, so the cache
+		   is not used. The program is compiled at every start, and the code comes through a pipe. */
+		note("the process runs elevated or as a service: the cache is not used, the program is compiled for this start");
+		compile(directory, 0, &file, &size);
+		if (!entry_check(file, size, &object, &objectSize)) die("what %lsil2x-jit.exe made cannot be used: %s", directory, reason);
+		fromHeap = 1;
 	}
-	length = (DWORD)wcslen(cache);
-	while (length > 3 && (cache[length - 1] == L'\\' || cache[length - 1] == L'/')) cache[--length] = 0;
-
-	/* ---- the name of the entry: the program, where it is installed, and the key ----
-	   The key is the hash of all that code depends on: the bitcode, the LLVM that compiles it, the processor,
-	   and the two formats. */
-	if (!hash_available()) { note("off: Windows gave no SHA-256"); return 0; }
-	for (at = 0; executable[at] != 0; at++) if (executable[at] >= L'A' && executable[at] <= L'Z') executable[at] += L'a' - L'A';
-	if (!sha256(executable, at * sizeof(wchar_t), 0, 0, 0, 0, hash)) return 0;
-	hex(hash, 8, pathText);
-	processor_identity(identity);
-	versions[0] = ENTRY_FORMAT;
-	versions[1] = LOADER_VERSION;
-	if (!sha256(il2x_jit_program_hash, 32, il2x_jit_llvm_version, 3 * sizeof(unsigned), identity, sizeof(identity), hash)
-		|| !sha256(hash, 32, versions, sizeof(versions), 0, 0, hash)) return 0;
-	hex(hash, 16, keyText);
-	if (!path_join(prefix, il2x_jit_program_name, L".") || !path_join(prefix, prefix, pathText) || !path_join(prefix, prefix, L".")
-		|| !path_join(entryName, prefix, keyText) || !path_join(entryName, entryName, L".il2x-jit")
-		|| !path_join(entryPath, cache, L"\\") || !path_join(entryPath, entryPath, entryName)) { note("off: the path of the entry is too long"); return 0; }
-
-	/* ---- the entry ---- */
-	keyed = clock_ms();
-	file = file_read(entryPath, &size, &error);
-	found = clock_ms();
-	if (file == 0)
+	else
 	{
-		if (error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND)
+		/* ---- the folder of the cache ---- */
+		length = GetEnvironmentVariableW(L"IL2X_JIT_CACHE", cache, PATH_SIZE - 16);
+		if (length >= PATH_SIZE - 16) die("the folder of the cache has too long a path (IL2X_JIT_CACHE)");
+		if (length == 0)
 		{
-			note("no entry %ls", entryPath);
-			compile_start(directory, cache, prefix, entryName, entryPath);
+			length = GetEnvironmentVariableW(L"LOCALAPPDATA", cache, PATH_SIZE - 16);
+			if (length == 0 || length >= PATH_SIZE - 16) die("no folder for the cache: neither IL2X_JIT_CACHE nor LOCALAPPDATA is set");
+			wcscat(cache, L"\\IL2X\\cache");
 		}
-		else note("the entry %ls cannot be read (Windows error %lu); the code of the executable runs", entryPath, error);
-		return 0;
+		length = (DWORD)wcslen(cache);
+		while (length > 3 && (cache[length - 1] == L'\\' || cache[length - 1] == L'/')) cache[--length] = 0;
+
+		/* ---- the name of the entry: the program, where it is installed, and the key ----
+		   The key is the hash of all that the code depends on: the bitcode, the LLVM that compiles it, the
+		   processor, and the two formats. */
+		for (at = 0; executable[at] != 0; at++) if (executable[at] >= L'A' && executable[at] <= L'Z') executable[at] += L'a' - L'A';
+		if (!sha256(executable, at * sizeof(wchar_t), 0, 0, 0, 0, hash)) die("Windows gave no SHA-256");
+		hex(hash, 8, pathText);
+		processor_identity(identity);
+		versions[0] = ENTRY_FORMAT;
+		versions[1] = LOADER_VERSION;
+		if (!sha256(il2x_jit_program_hash, 32, il2x_jit_llvm_version, 3 * sizeof(unsigned), identity, sizeof(identity), hash)
+			|| !sha256(hash, 32, versions, sizeof(versions), 0, 0, hash)) die("Windows gave no SHA-256");
+		hex(hash, 16, keyText);
+		if (!path_join(prefix, il2x_jit_program_name, L".") || !path_join(prefix, prefix, pathText) || !path_join(prefix, prefix, L".")
+			|| !path_join(entryName, prefix, keyText) || !path_join(entryName, entryName, L".il2x-jit")
+			|| !path_join(entryPath, cache, L"\\") || !path_join(entryPath, entryPath, entryName)
+			|| !path_join(lockPath, entryPath, L".lock")) die("the folder of the cache has too long a path: %ls", cache);
+		source = entryPath;
+
+		file = entry_read(entryPath, &size, &object, &objectSize, &missing);
+		if (file == 0)
+		{
+			/* No entry, or one that is damaged or of another build: it is made now. One start makes it at a
+			   time: the others wait for the file that start holds open, and then find the entry. */
+			HANDLE lock;
+			int waited = 0, denied = 0;
+			note("the entry %ls is not used: %s", entryPath, reason);
+			if (GetFileAttributesW(cache) == INVALID_FILE_ATTRIBUTES)
+			{
+				/* the last two levels are made when they are missing (IL2X\cache) */
+				wchar_t parent[PATH_SIZE];
+				size_t parentLength = wcslen(cache);
+				memcpy(parent, cache, (parentLength + 1) * sizeof(wchar_t));
+				while (parentLength > 0 && parent[parentLength - 1] != L'\\' && parent[parentLength - 1] != L'/') parentLength--;
+				if (parentLength > 1) { parent[parentLength - 1] = 0; CreateDirectoryW(parent, 0); }
+				if (!CreateDirectoryW(cache, 0) && GetLastError() != ERROR_ALREADY_EXISTS)
+					die("the folder of the cache cannot be made: %ls (Windows error %lu)", cache, GetLastError());
+			}
+			for (;;)
+			{
+				lock = CreateFileW(lockPath, GENERIC_WRITE, 0, 0, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL | FILE_FLAG_DELETE_ON_CLOSE, 0);
+				if (lock != INVALID_HANDLE_VALUE) break;
+				length = GetLastError();
+				if (length == ERROR_SHARING_VIOLATION)
+				{
+					/* held by another start */
+					if (waited == 0) note("another start of the program is compiling it; waiting");
+					waited++;
+					Sleep(20);
+				}
+				else if ((length == ERROR_ACCESS_DENIED || length == ERROR_DELETE_PENDING) && denied < 20)
+				{
+					/* just being removed by the start that held it; a folder that takes no file says the same */
+					denied++;
+					Sleep(10);
+				}
+				else die("the folder of the cache cannot be written: %ls (Windows error %lu)", cache, length);
+			}
+			file = waited != 0 || denied != 0 ? entry_read(entryPath, &size, &object, &objectSize, &missing) : 0;
+			if (file == 0)
+			{
+				remove_old_entries(cache, prefix, entryName);
+				compile(directory, entryPath, 0, 0);
+				file = entry_read(entryPath, &size, &object, &objectSize, &missing);
+				if (file == 0) { CloseHandle(lock); die("what %lsil2x-jit.exe made cannot be used: %ls: %s", directory, entryPath, reason); }
+			}
+			CloseHandle(lock);
+		}
 	}
-	if (!entry_check(file, size, &object, &objectSize))
-	{
-		/* damaged or of another build: made again, which replaces it */
-		note("the entry %ls is not used: %s", entryPath, reason);
-		VirtualFree(file, 0, MEM_RELEASE);
-		compile_start(directory, cache, prefix, entryName, entryPath);
-		return 0;
-	}
-	checked = clock_ms();
-	if (!image_load(&loaded, object, objectSize, &entry))
-	{
-		/* whole, but not code this loader places: to make it again would give the same */
-		note("the entry %ls is not used: %s; the code of the executable runs", entryPath, reason);
-		VirtualFree(file, 0, MEM_RELEASE);
-		return 0;
-	}
-	note("running the code of %ls (%u bytes, for '%.23s'): image of %u bytes at %p, %u relocations, %u unwind entries, %u jumps and %u slots to the outside, %u bytes of thread-local variables",
-		entryPath, (unsigned)size, (const char*)file + 136, (unsigned)loaded.imageSize, (void*)loaded.base, (unsigned)loaded.relocations,
+
+	ready = clock_ms();
+	if (!image_load(&loaded, object, objectSize, &entry)) die("the compiled program cannot be loaded: %ls: %s", source, reason);
+	memcpy(processor, file + 136, 23);
+	processor[23] = 0;
+	note("running the code of %ls (%u bytes, for '%s'): image of %u bytes at %p, %u relocations, %u unwind entries, %u jumps and %u slots to the outside, %u bytes of thread-local variables",
+		source, (unsigned)size, processor, (unsigned)loaded.imageSize, (void*)loaded.base, (unsigned)loaded.relocations,
 		(unsigned)(loaded.unwindSize / sizeof(RUNTIME_FUNCTION)), (unsigned)loaded.stubCount, (unsigned)loaded.slotCount, (unsigned)loaded.tlsSize);
-	VirtualFree(file, 0, MEM_RELEASE);
-	note("time: %.2f ms in all: the key %.2f, reading the entry %.2f, checking it %.2f, placing it %.2f",
-		clock_ms() - start, keyed - start, found - keyed, checked - found, clock_ms() - checked);
+	if (fromHeap) HeapFree(GetProcessHeap(), 0, file); else VirtualFree(file, 0, MEM_RELEASE);
+	note("time: %u microseconds in all: until the entry was read and checked %u, placing it %u",
+		(unsigned)((clock_ms() - start) * 1000.0), (unsigned)((ready - start) * 1000.0), (unsigned)((clock_ms() - ready) * 1000.0));
 	return entry;
 }
 
-int __wrap_wmain(int argc, wchar_t** argv, wchar_t** environment)
+int wmain(int argc, wchar_t** argv, wchar_t** environment)
 {
 	program_entry entry = compiled_program();
-	return entry != 0 ? entry(argc, argv, environment) : __real_wmain(argc, argv, environment);
+	return entry(argc, argv, environment);
 }
