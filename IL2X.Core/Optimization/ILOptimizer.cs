@@ -72,6 +72,7 @@ public sealed class ILOptimizer
 		passes.Add(new StackSlotPromotionPass());
 		passes.Add(new NullCheckEliminationPass());
 		passes.Add(new StaticInitCheckEliminationPass());
+		passes.Add(new StaticInitHoistingPass());
 		passes.Add(new ExpressionFoldingPass());
 		passes.Add(new ZeroStoreForwardingPass());
 		passes.Add(new DeadStoreEliminationPass());

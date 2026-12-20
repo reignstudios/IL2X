@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    The runtime of this program is built with a define of il2x_gc_portable.c that lets the program say
+    when PortableGC gets no memory for a node of its page directory. The P/Invoke method of the program is
+    bound to the function that define adds, which is part of the program, so there is no library to name.
+  -->
+  <PropertyGroup>
+    <IL2XDefines>IL2X_GC_TEST_DIRECTORY_OOM</IL2XDefines>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <DirectPInvoke Include="il2x_gc_portable" />
+  </ItemGroup>
+</Project>

@@ -45,4 +45,7 @@ public sealed class EmitResult
 
 	/// <summary>What the compiler of the target built from the output; null when it was not built.</summary>
 	public BuiltExecutable? Executable { get; set; }
+
+	/// <summary>Files a build wrote next to the executable that are shipped with it, besides the data files of the program; as full paths.</summary>
+	public List<string> PackageFiles { get; } = [];
 }

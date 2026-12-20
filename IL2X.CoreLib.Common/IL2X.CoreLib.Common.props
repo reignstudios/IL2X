@@ -1,0 +1,58 @@
+<Project>
+
+  <!--
+    What the core libraries of the native targets have in common (IL2X.CoreLib.C, IL2X.CoreLib.LLVM): how they
+    are built, and the files of this folder. A project that imports this file sets its AssemblyName and has
+    nothing else to say until one of its files has to differ from the shared one.
+
+    A core library is a standalone assembly: it defines System.Object and friends itself and references no
+    other assembly. The framework references the SDK adds are stripped below.
+
+    This folder is not a library. A file in it is compiled into every library that imports this file; a file
+    that has to differ for one target moves out of this folder into each of the libraries, at the same
+    relative path (see AGENTS.md).
+  -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <RootNamespace />
+
+    <NoStdLib>true</NoStdLib>
+    <NoConfig>true</NoConfig>
+    <DisableImplicitFrameworkReferences>true</DisableImplicitFrameworkReferences>
+    <RuntimeMetadataVersion>v4.0.30319</RuntimeMetadataVersion>
+    <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
+    <GenerateTargetFrameworkAttribute>false</GenerateTargetFrameworkAttribute>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <ProduceReferenceAssembly>false</ProduceReferenceAssembly>
+    <Deterministic>true</Deterministic>
+    <DebugType>portable</DebugType>
+
+    <!-- The IL of the core library ends up in every compiled program, so it is always built optimized. -->
+    <Optimize>true</Optimize>
+
+    <!-- CS0626/CS0824: extern members are implemented by the emitter or mapped with [NativeExtern]. -->
+    <!-- CS8632 etc. are left on: nullable annotations are part of the public surface. -->
+    <NoWarn>$(NoWarn);CS0626;CS0824;CS0169;CS0649;CA1050</NoWarn>
+  </PropertyGroup>
+
+  <!--
+    The shared files, under the paths they have in this folder. The files of the library's own folder are
+    compiled as in any project. The native half of the runtime is not part of the assembly: it ships inside
+    the emitter of the target as embedded resources.
+  -->
+  <ItemGroup>
+    <Compile Include="$(MSBuildThisFileDirectory)**\*.cs" Link="%(RecursiveDir)%(Filename)%(Extension)" />
+    <None Include="$(MSBuildThisFileDirectory)Native\**\*" Link="Native\%(RecursiveDir)%(Filename)%(Extension)" />
+  </ItemGroup>
+
+  <Target Name="IL2XRemoveFrameworkReferences" BeforeTargets="BeforeCompile" AfterTargets="FindReferenceAssembliesForReferences">
+    <ItemGroup>
+      <ReferencePathWithRefAssemblies Remove="@(ReferencePathWithRefAssemblies)" />
+      <ReferencePath Remove="@(ReferencePath)" />
+    </ItemGroup>
+  </Target>
+
+</Project>

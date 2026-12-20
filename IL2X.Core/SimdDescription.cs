@@ -161,7 +161,7 @@ public sealed class SimdDescription
 	/// and goes with Vector128 below it. Vector64 is portable code in every level.
 	///
 	/// Deviation from .NET: with NEON every type is <see cref="VectorSet.Software"/>. The vector types of
-	/// IL2X.CoreLib.C have no NEON implementation yet, so on ARM they run their portable code (which C compilers
+	/// the core library have no NEON implementation yet, so on ARM they run their portable code (which C compilers
 	/// vectorize where they can); reporting acceleration would send programs down the path they wrote for fast
 	/// vectors. The NEON instructions themselves are available through System.Runtime.Intrinsics.Arm.AdvSimd.
 	/// </summary>

@@ -34,19 +34,37 @@ internal static class Program
 
 	private static string Most(int collected, int of) => collected * 10 >= of * 9 ? "most" : collected + " of " + of;
 
-	// overwrites what earlier calls left on the stack
+	// Overwrites what earlier calls left on the stack: one block of 32 KB below the caller, every word of it,
+	// which is deeper than a collection goes. Frames that each clear a part leave what lies between the parts,
+	// and a collector that scans its own stack found the array of outer keys there when its frame moved.
 	[MethodImpl(MethodImplOptions.NoInlining)]
-	private static int Scrub(int depth)
+	private static void Scrub()
 	{
-		Span<long> words = stackalloc long[32];
-		words.Clear();
-		return depth == 0 ? (int)words[0] : Scrub(depth - 1) + (int)words[depth & 31];
+		Span<long> words = stackalloc long[4096];
+		Fill(words);
+		if (Sum(words) != 0) throw new InvalidOperationException("the stack was not overwritten");
+	}
+
+	// The block is written and read by methods of their own: a compiler that sees all of it in one method
+	// knows what a read gives without the writes, and leaves them out.
+	[MethodImpl(MethodImplOptions.NoInlining)]
+	private static void Fill(Span<long> words)
+	{
+		for (int i = 0; i < words.Length; i++) words[i] = 0;
+	}
+
+	[MethodImpl(MethodImplOptions.NoInlining)]
+	private static long Sum(Span<long> words)
+	{
+		long sum = 0;
+		for (int i = 0; i < words.Length; i++) sum |= words[i];
+		return sum;
 	}
 
 	// .NET frees what a dead table held for live keys only once its finalizer has run twice
 	private static void Collect()
 	{
-		Scrub(24);
+		Scrub();
 		GC.Collect();
 		GC.WaitForPendingFinalizers();
 		GC.Collect();

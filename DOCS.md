@@ -10,7 +10,7 @@ IL2X.CLI test [options]
 IL2X.CLI help [command]
 ```
 
-- **publish** — Compile a .NET program ahead of time. The program is an assembly with an entry point (`.dll`), its launcher executable (`.exe` / native name), or a single-file app. IL2X.CoreLib.C replaces the .NET runtime a self-contained app may carry.
+- **publish** — Compile a .NET program ahead of time. The program is an assembly with an entry point (`.dll`), its launcher executable (`.exe` / native name), or a single-file app. The core library of IL2X (`IL2X.CoreLib.C`, or `IL2X.CoreLib.LLVM` on the LLVM target) replaces the .NET runtime a self-contained app may carry.
 - **test** — Build the console projects under `Tests/`, compile each with IL2X, run it, and check exit code and stdout against the test’s expectations.
 - **help** — Show the top-level help, or `help publish` / `help test` for that command.
 
@@ -24,20 +24,20 @@ Run the built CLI (for example `dotnet IL2X.CLI/bin/Release/net10.0/IL2X.CLI.dll
 IL2X.CLI publish <program> [options]
 ```
 
-A run compiles the program for **one target and one C compiler**. Building it for another compiler (or another target) is another run with its own `--output`; `--compiler msvc,clang`, a second `--compiler` and a second `--target` are errors.
+A run compiles the program for **one target and one C compiler**. Building it for another compiler (or another target) is another run with its own `--output`; `--compiler msvc,clang`, a second `--compiler` and a second `--target` are errors. The LLVM target has one compiler of its own and takes no `--compiler` (see [LLVM target options](#llvm-target-options)).
 
 ### General options
 
 | Option | Values | Default | Meaning |
 |--------|--------|---------|---------|
 | `-o`, `--output` | directory | `il2x` next to the program | Output directory. |
-| `--corelib` | path | next to the program, then next to the compiler | `IL2X.CoreLib.C.dll` to use. |
+| `--corelib` | path | next to the program, then next to the compiler | The core library to use in place of the one of the target (`IL2X.CoreLib.C.dll` on the C target, `IL2X.CoreLib.LLVM.dll` on the LLVM target). |
 | `--reference-path` | directory (repeatable) | — | Extra directory to search for referenced assemblies. |
 | `--3rdparty` | directory | found automatically | Directory with native third-party libraries. |
 | `--reflect` | names separated by `,` or `;` (repeatable) | — | Assemblies, types, instantiations of generic types and of generic methods, and array types that stay reflectable. An assembly whose name is written where `Assembly.Load` is called needs no naming. See [Reflectable assemblies and types](#reflectable-assemblies-and-types). |
 | `--direct-pinvoke` | `library` or `library!function`, separated by `;` (repeatable) | — | P/Invoke methods the linker binds instead of looking their library up when the program runs (`DirectPInvoke` of .NET Native AOT). See [Direct P/Invoke](#direct-pinvoke). |
 | `--direct-pinvoke-list` | file (repeatable) | — | A file with one such entry per line (`DirectPInvokeList` of .NET Native AOT). |
-| `--gcc`, `--clang`, `--emsdk`, `--emsdk-node`, `--asmjs-emsdk`, `--nacl-sdk`, `--nacl-sel-ldr`, `--python27`, `--firefox`, `--chrome` | path | environment variable of the tool, then PATH | Where a compiler, its SDK or the tool that runs its output is. See [Tool locations](#tool-locations). |
+| `--gcc`, `--clang`, `--emsdk`, `--emsdk-node`, `--asmjs-emsdk`, `--nacl-sdk`, `--nacl-sel-ldr`, `--python27`, `--firefox`, `--chrome` | path | environment variable of the tool, then PATH | Where a compiler of the C target, its SDK or the tool that runs its output is. See [Tool locations](#tool-locations). Errors with `--target llvm`. |
 | `--remove-bounds-checks` | flag | off | Do not check array indices. |
 | `--remove-null-checks` | flag | off | Do not check references for null. |
 | `--no-stack-nulling` | flag | off | Never zero locals, regardless of assembly settings. |
@@ -50,7 +50,7 @@ A run compiles the program for **one target and one C compiler**. Building it fo
 
 | Option | Values | Default | Meaning |
 |--------|--------|---------|---------|
-| `--target` | `c` | `c` | The emit target (backend). Only one per run. |
+| `--target` | `c`, `llvm` | `c` | The emit target (backend). Only one per run. `c` generates C and builds it with a C compiler ([C target options](#c-target-options)); `llvm` generates LLVM IR and builds it with the Clang of Visual Studio ([LLVM target options](#llvm-target-options)). |
 | `--target-output` | directory | the target name | Output subdirectory under `--output` for the target. |
 | `--platform` | `win-11`, `win-10`, `win-7`, `linux`, `macos` | inferred from the host OS (Windows 11 build ≥22000 → `win-11`, else `win-10` / `win-7`; macOS → `macos`; Linux → `linux`) | OS / API floor for every emitter. Orthogonal to `--target` (emit backend), `--compiler`, and `--arch`. See **What `--platform` decides** below. |
 
@@ -91,7 +91,7 @@ A run compiles the program for **one target and one C compiler**. Building it fo
 | `--define` | `NAME[=VALUE]` (repeatable) | — | C preprocessor definition. |
 | `--include-dir` | directory (repeatable) | — | Extra include directory. |
 | `--source` | `.c` file (repeatable) | — | Extra C source to compile and link. |
-| `--lib` | library (repeatable) | — | Extra library to link. |
+| `--lib` | library (repeatable) | — | Extra library to link. With `msvc` and with `clang` on Windows it is named as the linker reads it: a name it looks up (`user32.lib`) or a path. With `clang` on Windows a value that begins with `-` is given to Clang as an option instead (`-luser32`). With `gcc`, with `clang` on other systems and with the hosted compilers the value goes to the compiler as it is: a file, or an option such as `-lz`. |
 | `--native-library` | file (repeatable) | — | Static library that becomes part of the executable (`NativeLibrary` of .NET Native AOT). See [A native library inside the executable](#a-native-library-inside-the-executable). |
 
 **What the collectors do when the program runs** (`GC.Collect()`, weak references, finalizers, thread static fields, and where each differs from .NET) is in [SPEC.md](SPEC.md#garbage-collection). What matters for choosing the options:
@@ -214,6 +214,147 @@ note: --no-simd: ignoring --simd x86-64-v3, --simd-vector vector256=avx2
 note: wasm has no SIMD support: ignoring --simd x86-64-v3
 ```
 
+### LLVM target options
+
+`--target llvm` generates LLVM IR in place of C and builds it with the Clang of the LLVM toolset of Visual Studio: its optional component "C++ Clang tools for Windows" (LLVM 22 in Visual Studio 2026). The same Clang compiles the runtime, which is the C runtime of the C target. It is found through the Visual Studio installation; the target has no option that names another Clang or where one is.
+
+**The target is under construction.** It builds for Windows on x64 only. It passes the test suite ([Testing the LLVM target](#testing-the-llvm-target)); what it does not generate yet is in the table below. A program that uses something of that is not built: publish fails, and each error names what is missing (`... not supported by the LLVM target yet`). No program is built that would behave differently from the C target's, with the two exceptions [SPEC.md](SPEC.md) names: a floating point number that is converted to an integer type that cannot hold it, and an exception filter (`catch ... when`), which runs before the `finally` blocks between the throw and its handler, as it does in .NET.
+
+| | |
+|---|---|
+| Generated today | integer and floating point arithmetic (checked and unchecked), comparisons and conversions, branches, loops and `switch`, calls of static and non-virtual methods, virtual and interface calls (default interface methods, variant interfaces and generic virtual methods among them), calls through function pointers, struct values (with sequential, packed, sized and explicit layouts), objects and their fields, static fields and static constructors, thread static fields (`[ThreadStatic]`, and with them `ThreadLocal<T>`), threads and what waits on them (monitors, wait handles, tasks, `async`), casts and type tests, boxing and unboxing, delegates (combined ones too), generic types and methods, arrays of one and of more dimensions, strings and string literals, pointers and `stackalloc`, `typeof` and what `System.Type` says about a type itself (its name, base type, interfaces, element type, enum members, fields, GUID), reflection over the members of reflectable types (methods, constructors, properties, events, fields and attributes, and calls through them), the methods of delegates, assemblies with their types and manifest resources, types by name, `Activator`, `MakeGenericType` and `MakeGenericMethod`, `IDynamicInterfaceCastable`, native functions (`[NativeExtern]`) that take and return no struct, P/Invoke methods (`[DllImport]`, `[LibraryImport]`), those the linker binds among them ([direct P/Invoke](#direct-pinvoke)), with their marshalling, function pointers and delegates native code calls, methods it calls (`[UnmanagedCallersOnly]`), COM objects through `ComWrappers`, native code that is linked into the program (`--source`, `--lib`, `--native-library`), the SIMD levels of x64 with their hardware intrinsics and vector types (`--simd`, `--simd-vector`), exceptions: `throw` and rethrow, `try` with `catch`, `finally` and fault handlers, exception filters (`when`), and what hides one of these (`using`, `foreach`, `lock`) |
+| Not yet | `[NativeExtern]` functions that take or return a struct by value, other than the vector types (`Vector128<T>`, `Vector256<T>`, `Vector512<T>`) |
+
+| Option | Values | Default | Meaning |
+|--------|--------|---------|---------|
+| `--no-build` | flag | off | Only generate the code: the IR of the program and the C files of the runtime. Clang need not be installed. |
+| `--arch` | `x64` | this machine | CPU family of the output. Only `x64`; another one is an error. |
+| `--gc` | `portable` (`portablegc`), `none` | `portable` | Garbage collector. PortableGC scans stacks conservatively, as it does for the desktop C compilers. `boehm` is an error. |
+| `--gc-stress` | flag | off | PortableGC: collect on every managed allocation (`IL2X_GC_STRESS`), as on the C target. |
+| `--configuration` | `debug`, `release` | `release` | Build configuration: `release` is `-O2` with the program optimized as a whole when it is linked (ThinLTO, see below), `debug` is `-O0 -g`. |
+| `--strip-type-names` | flag | off | Leave type names out of the binary. |
+| `--embed-resources` | bytes, `all`, `none` | `1048576` | Manifest resources up to this size are embedded; larger ones go beside the executable, as on the C target. |
+| `--define` | `NAME[=VALUE]` (repeatable) | — | C preprocessor definition for the C files of the runtime. |
+| `--include-dir` | directory (repeatable) | — | Extra include directory for the C files: where the headers `[NativeExtern]` methods name are. |
+| `--source` | `.c` file (repeatable) | — | Extra C source to compile and link. In a release build it is optimized with the program. |
+| `--lib` | library (repeatable) | — | Extra library to link, named as the linker reads it: a name it looks up (`user32.lib`) or a path. A value that begins with `-` is given to Clang as an option instead (`-luser32`). |
+| `--native-library` | file (repeatable) | — | Static library that becomes part of the executable, as on the C target. See [A native library inside the executable](#a-native-library-inside-the-executable). |
+| `--simd` | `none`, `x86-64-v1` to `x86-64-v4` | `none` | The SIMD level of the build, with the meaning it has on the C target ([`--simd` levels](#--simd-levels)). See **SIMD levels on this target** below. |
+| `--simd-vector` | `<type>=<set>[,...]` (repeatable) | — | Puts single vector types on other instructions than the level gives them, as on the C target ([`--simd-vector`](#--simd-vector)). |
+| `--no-simd` | flag | off | Build without intrinsics, whatever else the command line says: `--simd` and `--simd-vector` are dropped unread, and a note names what was dropped. |
+| `--jit` | flag | off | The program is compiled again on the PC it runs on, for the processor found there, and every start runs that code. Writes the program as LLVM bitcode, the LLVM of the toolset and the compile step next to the executable, and the executable itself holds a loader in place of the program. See **The package of `--jit`** below. |
+
+The [general options](#general-options), `--target-output` and `--platform` apply as on the C target. **Every other option is an error with `--target llvm`**, so that none is given and then has no effect: `--compiler`, the tool locations (`--clang` among them), `--gc-unsafe-per-thread`, `--single-file`, `--ide` and `--max-identifier-length`. `--jit` is the other way round: an option of this target only, and an error without `--target llvm`.
+
+```text
+error: --compiler cannot be used with --target llvm: the LLVM target builds with the Clang of the Visual Studio LLVM toolset, which it finds on its own
+```
+
+**The core library** of the target is `IL2X.CoreLib.LLVM.dll`, which ships next to the compiler like `IL2X.CoreLib.C.dll`. A program needs no rebuild for it: whichever of the two its assemblies were built against, the program is compiled with the core library of the target of the run.
+
+**What is written** to `<output>/llvm`:
+
+- `src/` — one module of IR as text (`.ll`) for each type, `il2x_main.ll` with the entry point, `il2x_strings.ll` with the string literals, `il2x_arrays.ll` with the descriptions of array types and `il2x_generics.ll` with those of the generic type definitions `typeof` names (`typeof(List<>)`); in a program that uses reflection, a module for each table the runtime then reads (`il2x_assemblies.ll`, `il2x_methods.ll`, `il2x_members.ll`, `il2x_typenames.ll`, `il2x_arraytypes.ll`, `il2x_delegatetypes.ll`, `il2x_comdetails.ll`); the C files of the runtime the program uses; and two generated C files that connect the two: `il2x_bridge.c`, through which the IR calls native functions, and `il2x_layout_check.c`, which fails to compile when the runtime does not have the layout and the functions the IR relies on.
+- `data/` — the files the program reads at run time: the manifest resources above the limit of `--embed-resources`, in `<Program>.resources/<Assembly>/`. A build copies them next to the executable, and they have to be shipped with it.
+- `obj/` — the object files. In a release build they hold IR, and `obj/lto` is the cache of the linker: the code it generated, which it uses again for what has not changed when the program is published again.
+- `bin/<Program>.exe` — the executable. With `--jit`, `bin/<Program>.il2x-ir`, `bin/LLVM-C.dll` and `bin/il2x-jit.exe` next to it.
+
+**The package of `--jit`.** A program that carries its own LLVM IR, so that LLVM compiles it again on the PC it runs on, for the processor found there, and keeps the result for later starts. The executable holds no code of the program: the first start has the program compiled and waits for it, and every start runs the compiled code from a cache. **Nothing stands in for that code.** When it cannot be made or run, the program ends with a message and exit code 125 (see **Starting a program built with `--jit`** below); a program that has to run without all this is published without `--jit`. What a program does at its start, and what it can notice, is in [SPEC.md](SPEC.md#programs-built-with---jit). Every test of the suite passes when it is built this way ([`test --target llvm --jit`](#testing-the-llvm-target)); a start of an elevated process or a service has not been tested on such a process.
+
+**When to use `--jit`, and when not.** Measured on a 12th generation Core i7 (an AVX2-class processor, which LLVM compiles for as `alderlake`) against builds without the option:
+
+- **What it gains:** loops over arrays and spans that LLVM can vectorize ran 1.4 to 2.8 times faster than in a build at the default level. Nothing else did: checked arithmetic, division, walking linked objects, creating arrays and virtual or interface calls ran at the same speed, and so did the whole programs that were measured (a web server, the vector tests). A loop was never slower than in the default build.
+- **Much of that gain is also in a build with `--simd x86-64-v3`**, which costs nothing at the start and nothing in size, but does not start on a processor below that level. About half of the loops that gained were faster still with `--jit`, most of the others the same, and two were slower. `--jit` is for a program that has to run on old and on new processors from one package and spends its time in such loops.
+- **What it costs:** the package is about 26 MB larger as a zip file (71 MB on the disk), nearly all of it `LLVM-C.dll`; the first start on a PC waits for the compile, 0.2 seconds for a small program and about 9 for a web server; a start of an elevated process or a service compiles every time; and a package or a cache that is broken means the program does not start (exit code 125), where a build without the option has nothing that can break.
+- **Not measured:** a processor with AVX-512, where the distance to a build that has to start everywhere is larger.
+- `--jit` together with a `--simd` level gives other code than `--jit` alone, loop by loop and in both directions: the level is what the program is built for before it is compiled again.
+
+**Limits of `--jit`:**
+
+- Windows on x64 only, as the target itself.
+- Release builds only: an error with `--configuration debug` and with `--no-build`. Not with `--single-file`, which the target does not have.
+- The program can have 1,024 bytes of thread-local variables of native code (the runtime uses 64 in a program with threads); with more it does not start.
+- A static library (`--native-library`, `--lib` with a file) can call functions of the program by name, but cannot use a variable of the program by name: an error at publish.
+- A process that runs elevated or as a service compiles the program at every start.
+- A program whose `Main` returns 125 cannot be told by its exit code from one that could not start; only the line on standard error differs.
+
+| File in `bin/` | What | Size |
+|---|---|---|
+| `<Program>.exe` | The executable: a loader (`obj/jit`), the C library, and what the program uses of Windows and of the libraries of `--lib` and `--native-library`, with a table of their addresses. The generated code and the object files are those of a build without the option, but they are not linked into it. | 180 KB for a program that prints a line (161 KB without the option), 210 KB for a web server (2.1 MB without) |
+| `<Program>.il2x-ir` | The program as one module of LLVM bitcode: the modules of the program, the C files of the runtime, the bridge and the files of `--source`, as the linker is given them, before the link optimizes anything. Libraries (`--lib`, `--native-library`) are not in it. | 64 KB for a program that prints a line, 5.4 MB for a web server with a 2.1 MB executable |
+| `LLVM-C.dll` | The LLVM of the toolset that built the program, copied from the Visual Studio installation. | 71 MB (LLVM 22) |
+| `il2x-jit.exe` | The compile step: a program of its own that reads `<Program>.il2x-ir` and writes the code of the program for the processor of the PC it is run on. Built by the Clang of the toolset from a C file the compiler carries (`obj/jit`). The same for every program. | 170 KB |
+
+- `<Program>.il2x-ir` begins with a header of 80 bytes, all numbers little-endian: the text `IL2X-IR` and a zero byte; the number of the format (1) as 4 bytes; the size of the header as 4 bytes; the length of the bitcode as 8 bytes; the SHA-256 of the bitcode as 32 bytes; the version of the LLVM that wrote it as three numbers of 4 bytes (major, minor, patch); 12 bytes of zero. The bitcode follows. The same program published again into the same directory gives the same file.
+- **Only release builds**, which are the builds whose object files hold IR: `--jit` with `--configuration debug` is an error, and so is `--jit` with `--no-build`. `--single-file` is an error with this target as it is. `--jit` without `--target llvm` is an error too.
+- **Publishing takes longer**: the bitcode files are made one module by LLVM itself, loaded from that DLL. For the web server above that is 5 seconds on top of 13.
+- **`LLVM-C.dll` is a file of Visual Studio.** LLVM's own license (Apache 2.0 with the LLVM exception) allows shipping LLVM; whether the terms of Visual Studio allow shipping the copy that came with it is for whoever ships a program to check. The DLL of the LLVM project's own release of the same version is the alternative.
+- When the toolset has no `LLVM-C.dll`, publish with `--jit` ends with an error before anything is generated.
+- **Ship the four files together.** The executable alone does not run on a PC that has no cache entry for it. The three other files are read when an entry has to be made: at the first start, after the program was built again, on another processor, after the cache was emptied, and at every start of an elevated process.
+- **What the executable is made of.** The loader, 19 KB; the table of addresses and the hash of the bitcode; and the parts of the statically linked C library the program names (its streams, heap, text and number formatting, math) with the startup code of the C library, which is most of the file. They stay because the compiled code calls them at their addresses in the executable: the process has one C library, one heap and one set of streams. The functions of Windows are reached through the import table of the executable, and a function of a static library of `--lib` or `--native-library` is linked in when the program names it. The files of `--source` are part of the bitcode, not of the executable.
+- **A static library that calls a function of the program by name** (native code that calls `il2x_thread_detach`, or a method the program exports) works: publish asks `llvm-nm` of the toolset what the libraries of `--native-library`, and of `--lib` when it names a file, use and do not define, and for each function of the program among those names the executable gets a jump to it. A library that uses a variable of the program by name is an error at publish. A library the linker finds by name (`--lib ws2_32`) is not looked at; when one calls the program, the link fails and names the function.
+
+**Starting a program built with `--jit`.** Two environment variables are read by the program itself, before anything else:
+
+| Variable | Meaning |
+|---|---|
+| `IL2X_JIT_CACHE=<folder>` | The folder of the cache, in place of `%LOCALAPPDATA%\IL2X\cache`. The folder and the one above it are made when they are missing. |
+| `IL2X_JIT_LOG=1` | The loader says on standard error what it did and why: which entry it ran, how long it took to place, why an entry was made again and how long that took. |
+
+- **The cache** holds one file for each program and each place it is installed in: `<Program>.<hash of the path of the executable>.<key>.il2x-jit`. The key is a hash of the bitcode of the program, the version of LLVM, the processor (who made it, family, model and stepping, its instruction sets and which of them Windows keeps the registers of) and the two file formats. A program that was built again, a new processor, or another LLVM give another key; when the new entry is made, the old ones of the same program in the same place are removed. While an entry is made, `<entry>.lock` and `<entry>.<process id>.tmp` lie next to it. The folder can be emptied at any time; the next start of each program then compiles again.
+- **A start without an entry** runs `il2x-jit.exe <Program>.il2x-ir <entry>`, without a window, waits for it, and then runs the entry: the program starts later by the times given below (0.1 s for a program that prints a line, 9 s for the web server above), once. The same happens when the entry is damaged or was made of another build, by another LLVM or in another format: it is made again, and that is no error. When several starts of a program find no entry at the same time, one of them compiles and the others wait for it.
+- **A start that cannot run the compiled code is an error**: one line on standard error, `<Program>: cannot start: <what happened>`, which names the file or folder concerned, nothing on standard output, and **exit code 125**. The cases: `LLVM-C.dll`, `il2x-jit.exe` or `<Program>.il2x-ir` is missing next to the executable when an entry has to be made; `<Program>.il2x-ir` is of another build than the executable; the compile step failed (the line gives its exit code and its message; a processor below the level of `--simd` the program was built for is exit code 5); the folder of the cache cannot be made or written, or neither `IL2X_JIT_CACHE` nor `LOCALAPPDATA` is set; the entry is whole and cannot be placed in memory. For example:
+
+```text
+MinimalApi: cannot start: the program has to be compiled for this processor, and C:\Apps\MinimalApi\LLVM-C.dll is missing
+HelloWorld: cannot start: the program could not be compiled for this processor: C:\Apps\HelloWorld\il2x-jit.exe ended with exit code 5: this processor (alderlake) does not have 'avx512bw', which the program was built for (its SIMD level)
+```
+
+- **A process that runs elevated (as administrator) or in session 0 (a service)** does not use the cache: a file that any process of the user can write would otherwise be run with more rights. It has the program compiled at every start (`il2x-jit.exe <Program>.il2x-ir -`) and takes the code through a pipe, so it reads nothing but the files next to the executable, and writes nothing. Every such start costs the compile time. A service that should start quickly is published without `--jit`.
+- **Start time with an entry**: the loader takes 0.9 ms for a program that prints a line and 4.6 ms for the web server above (reading the 3.9 MB entry, checking its hash, placing it). The whole run of the test programs took the same time as a build without the option, within what the measurements differ by.
+
+**The compile step, `il2x-jit.exe`.** `il2x-jit.exe <Program>.il2x-ir <output file>` compiles the program for the processor it finds and writes the result to the output file: by hand, or run by the loader of the program for its cache. It loads the `LLVM-C.dll` next to itself, checks the program file against the hash in its header, sets every function to the processor of the PC, keeps only `wmain` visible from outside, runs LLVM's standard optimization of `-O2` on the whole program and generates one object file. With `-` as the output file, the output goes to standard output and nothing is written to a disk.
+
+- **The output is whole or not there.** It is written under another name in the same folder (`<output file>.<process id>.tmp`) and takes its name only when it is complete. A run that fails, or is ended from outside, leaves no file with the name of the output, and an output that was there before stays as it was. What an ended run leaves under the other name is removed by the next run onto the same output. Several runs onto the same output at the same time all end well, and the same program on the same PC always gives the same bytes.
+- **It takes a second process on purpose**: LLVM ends the process it runs in on some errors, and a compile that takes seconds can be ended without harm. Times on a 12th generation Core i7, one thread: 0.07 s for a program that prints a line, 0.5 s for a test with threads, 9 s for the web server above (output 3.9 MB), about half of it optimization and half code generation.
+- **A program runs only on a processor that has what it was built for** (`--simd`): the compile step ends with exit code 5 on a processor below that level, as the executable itself does not run there. On a better processor the code uses what that processor has.
+- A line on standard output says what was written (not with `-` as the output file); errors go to standard error. Exit codes:
+
+| Exit code | Meaning |
+|---|---|
+| 0 | The output was written. |
+| 2 | Wrong arguments. |
+| 3 | The program file cannot be read, is not a program of `--jit`, has another format number, or is damaged (its length or its hash is not what the header says, or LLVM does not read the bitcode). |
+| 4 | `LLVM-C.dll` is not next to `il2x-jit.exe`, is another version than the one that wrote the program, or failed. |
+| 5 | The processor of this PC lacks something the program was built for. |
+| 6 | LLVM generated something the loader does not read (a guard; not seen so far). |
+| 7 | The output cannot be written or put in place: the folder is missing or may not be written, the disk is full, another program has the output open. |
+
+- The output begins with a header of 160 bytes, all numbers little-endian: the text `IL2X-JIT`; the number of the format (1) as 4 bytes; the size of the header as 4 bytes; the length of the file as 8 bytes; the SHA-256 of the file, taken with these 32 bytes as zero; the SHA-256 of the bitcode it was made of, as the program file names it; the version of LLVM as three numbers of 4 bytes; the number of names from outside as 4 bytes; offset and length of the table of those names, 8 bytes each; offset and length of the object file, 8 bytes each (the offset is a multiple of 16); the name of the processor as LLVM calls it, 24 bytes filled with zero.
+- The table of names lists what the code needs from outside itself, which is the C library, Windows and the libraries of `--lib`, since they are not in the bitcode. The executable has the address of each: the build writes a table of every name the bitcode uses and does not define, and of the functions of the C library LLVM calls on its own (`obj/jit/il2x_jit_program.c`). An entry that needs a name the table does not have cannot be run, and the program does not start. Each entry is the kind as one byte, a zero byte, the length of the name as 2 bytes, the name and a zero byte. The kinds: 1 a function, 2 data, 3 a place that holds the address of the name (what C calls `__imp_<name>`, a function of a DLL). The object file alone does not say whether a name is a function or data.
+- The object file is the COFF object LLVM writes for Windows on x64, with its unwind tables.
+
+**Release builds are optimized as one program.** Clang compiles every module of IR and every C file of the runtime to IR (`-flto=thin`), and the linker of LLVM (`lld-link`, part of the same toolset) optimizes them together and generates the code. A native function the program calls through `il2x_bridge.c` then costs no call where its body is small: `Interlocked.Add` becomes one `lock xadd` in its caller, `Math.Sqrt` one `sqrtsd`. A method marked `[MethodImpl(MethodImplOptions.NoInlining)]` stays a function of its own. PortableGC (`il2x_gc_portable.c`) is part of that program too. What that gains depends on the program: in one without threads, creating an object needs no call into the runtime until memory has to be fetched or a collection is due, and the collection poll of a loop is reduced to reading one variable; one with threads keeps the test of that variable in its loops, and creating an object is as a rule still a call. Only the functions of the collector that stop a thread stay functions of their own, because the collector reads the stack of a thread from their frames. Debug builds are compiled file by file and linked as they are.
+
+**Exceptions go through the unwinder of Windows.** The C target enters a `try` block with `setjmp` and throws with `longjmp`; this target writes unwind tables instead and throws with `RaiseException` ([SPEC.md](SPEC.md#exceptions-on-the-llvm-target) has what that changes for a program: the order of filters and `finally` blocks is that of .NET). A `try` block then costs nothing until an exception is thrown in it, and a throw costs more, except where it passes `finally` blocks. Measured on one machine, release builds, nanoseconds for each pass of a loop:
+
+| | this target with `setjmp` (before the change) | this target now | C target, Clang |
+|---|---|---|---|
+| A call in `try` / `finally`, over the call alone | 3.0 | 0.0 | 3.0 |
+| A call in `try` / `catch`, over the call alone | 3.2 | 0.1 | 3.5 |
+| A call in `try` / `catch` / `finally`, over the call alone | 6.3 | 0.1 | 6.7 |
+| Throw and catch in one method | 449 | 645 | 455 |
+| Throw, caught 16 calls up | 1,151 | 1,661 | 1,092 |
+| Throw, caught 16 calls up, each with a `finally` block | 9,012 | 2,029 | 8,367 |
+
+A program that throws as a matter of course and has few `finally` blocks on the way is slower for it by about 200 ns a throw; one that enters `try` blocks in its loops (`lock`, `using`, `foreach` over a collection) is faster for it on every pass.
+
+**SIMD levels on this target.** A level means what it means on the C target: the same instruction sets, the same `IsSupported` and `IsHardwareAccelerated` constants, the same vector types, and the same need for a CPU that has the build level. What differs is how it is built:
+
+- Clang compiles the C files with the options the C target gives it for the level (`-msse4.2`, `-mavx2`, ...), and every function of the IR names the CPU features Clang gives a C function for those options. Only then LLVM makes the functions of the two part of each other; `il2x_layout_check.c` fails to compile when the C files are compiled for another level than the IR.
+- A hardware intrinsic is a function of `il2x_bridge.c` like every other native function. A vector (`Vector128<T>`, `Vector256<T>`, `Vector512<T>`) is passed to it as its bytes, and the bridge converts it to the vector type of the compiler and back with the functions of `il2x_simd.h`, as the generated C of the C target does. In a release build nothing of that is left: the bridge function and the conversions become part of the caller, and the intrinsic is its instruction there.
+- **An immediate operand has to be a constant**, as on the C target (`Sse2.Shuffle(value, 27)`): a value that is none is an error when the program is published. The bridge has one function for each constant a method is called with. A method with an immediate operand can only be called, not turned into a function pointer.
+
 ### Direct P/Invoke
 
 A P/Invoke method (`[DllImport]`) normally finds its function when it is called for the first time: the library is loaded by its name and the function is looked up in it. A library or function that is missing shows as a `DllNotFoundException` or `EntryPointNotFoundException` at that call.
@@ -225,7 +366,7 @@ A **direct** P/Invoke method is bound by the linker instead, as with `DirectPInv
 | `<DirectPInvoke Include="library" />` | `--direct-pinvoke library` | Every P/Invoke method of the library is direct. |
 | `<DirectPInvoke Include="library!function" />` | `--direct-pinvoke library!function` | That function of the library is direct, the others are not. |
 | `<DirectPInvokeList Include="file" />` | `--direct-pinvoke-list file` | A text file with one `library` or `library!function` per line. Empty lines and lines that begin with `#` are skipped. |
-| `<NativeLibrary Include="file" />` | `--native-library file` | A static library that is linked into the executable (an option of the C target). |
+| `<NativeLibrary Include="file" />` | `--native-library file` | A static library that is linked into the executable (an option of the C target and of the LLVM target). |
 
 `publish` takes an assembly, not a project, so it does not read the project file: pass the options. Several entries are written as one value with `;` between them or by repeating the option. The files of `--direct-pinvoke-list` are read first, then the entries of `--direct-pinvoke`; naming a library as a whole wins over naming functions of it, in either order. The tests name them as project items (see [`test`](#test)).
 
@@ -250,6 +391,8 @@ error: The linker did not find the function 'sqlite3_open' for the P/Invoke meth
 .NET Native AOT shows the error of the linker alone.
 
 The generated C declares each function once, in `il2x_pinvoke_direct.c` (functions that take or return a struct by value are in `il2x_pinvoke_direct_structs.c`), with the types the P/Invoke method passes after marshalling and the calling convention of the method. Two P/Invoke methods that name the same function share the declaration of the first.
+
+The [LLVM target](#llvm-target-options) binds the same methods under the same options and gives the same error for a function that nothing defines. Its IR has no such file: the module of the type that declares the P/Invoke method names the function where the method keeps its address, and the linker reports that module (`lld-link: error: undefined symbol: sqlite3_open`).
 
 Deviations from .NET Native AOT:
 
@@ -294,7 +437,7 @@ The same in a project for .NET Native AOT, for comparison:
 - **The file has to exist.** A relative path is relative to the current directory, and the linker is given the full path. A file that is missing is an error before anything is built: `error: The native library was not found: <path>`. (`--lib` passes its value on as it is, for a library the linker finds itself, such as `user32.lib`.)
 - **The name of the file plays no part in binding.** `--direct-pinvoke` selects the methods by the name in `[DllImport]`; the linker finds their functions in whatever is linked.
 - **Without `--direct-pinvoke` the library is linked but not used**: the P/Invoke methods still look for a shared library when they are called, as in .NET.
-- **The library is one for the compiler that links it.** `msvc` and `clang` on Windows link the same `.lib`. Build it with the static C runtime, which is what cl and clang use unless told otherwise (`/MT`) and what IL2X builds programs with; a library built with `/MD` brings the DLL form of the runtime into the same program. A hosted compiler needs a library built by its own tools, so publish for it on its own.
+- **The library is one for the compiler that links it.** `msvc` and `clang` on Windows link the same `.lib`, and so does the LLVM target. Build it with the static C runtime, which is what cl and clang use unless told otherwise (`/MT`) and what IL2X builds programs with; a library built with `/MD` brings the DLL form of the runtime into the same program. A hosted compiler needs a library built by its own tools, so publish for it on its own.
 
 #### The hosted targets
 
@@ -512,15 +655,17 @@ Only the assemblies that refer to `Assembly.Load`, or to a method that passes a 
 IL2X.CLI test [options]
 ```
 
-Each test is a console project under the tests directory. Project metadata can set expected exit code (`IL2XExpectedExitCode`), arguments (`IL2XArguments`), embed limit (`IL2XEmbedResources`), reflectable assemblies and types (`IL2XReflect`, see `--reflect`), messages the compiler has to give for the program (`IL2XExpectedDiagnostics`, one per line as printed), errors the compiler has to refuse the program with (`IL2XExpectedErrors`, one per line as printed: such a test passes when no executable is built and every one of them was given), and input kind (`IL2XInput`: assembly / `launcher` / `single-file`). The P/Invoke methods the linker binds are project items under the names of .NET Native AOT, `<DirectPInvoke Include="library" />`, `<DirectPInvoke Include="library!function" />` and `<DirectPInvokeList Include="file" />` (the file relative to the project; see [Direct P/Invoke](#direct-pinvoke)), and so is a static library that becomes part of the program, `<NativeLibrary Include="file" />`. A test cannot carry a library for every compiler, so it names a C source there (`<NativeLibrary Include="SuiteNative.c" />`): the runner builds it into a static library with the compiler of the run (`Tests/out/<test>/native/<compiler>`) and passes that as `--native-library`. The project file is read as it is written, without evaluating properties or conditions. `ExpectedOutput.txt` / `Input.txt` sit next to the project; A run with a SIMD level uses `ExpectedOutput.<level>.txt` (for example `ExpectedOutput.x86-64-v3.txt`) where the test has it, and `ExpectedOutput.txt` otherwise. A run with `--simd-vector` looks for `ExpectedOutput.<level>+<choices>.txt` instead, the level as it was given (`none` without one) and the choices in the order `vector64`, `vector128`, `vector256`, `vector512`, `vector`: `ExpectedOutput.x86-64-v3+vector256=sse,vector=sse.txt`. No other name is tried.
+Each test is a console project under the tests directory. Project metadata can set expected exit code (`IL2XExpectedExitCode`), arguments (`IL2XArguments`), embed limit (`IL2XEmbedResources`), reflectable assemblies and types (`IL2XReflect`, see `--reflect`), messages the compiler has to give for the program (`IL2XExpectedDiagnostics`, one per line as printed), errors the compiler has to refuse the program with (`IL2XExpectedErrors`, one per line as printed: such a test passes when no executable is built and every one of them was given), input kind (`IL2XInput`: assembly / `launcher` / `single-file`), and preprocessor definitions the program is compiled with as `--define` gives them (`IL2XDefines`, separated by `;`), for a test of something only a special build of the runtime can show. The P/Invoke methods the linker binds are project items under the names of .NET Native AOT, `<DirectPInvoke Include="library" />`, `<DirectPInvoke Include="library!function" />` and `<DirectPInvokeList Include="file" />` (the file relative to the project; see [Direct P/Invoke](#direct-pinvoke)), and so is a static library that becomes part of the program, `<NativeLibrary Include="file" />`. A test cannot carry a library for every compiler, so it names a C source there (`<NativeLibrary Include="SuiteNative.c" />`): the runner builds it into a static library with the compiler of the run (`Tests/out/<test>/native/<compiler>`; with the Clang of the LLVM target in a run of that target, `native/llvm`) and passes that as `--native-library`. The project file is read as it is written, without evaluating properties or conditions. `ExpectedOutput.txt` / `Input.txt` sit next to the project; A run with a SIMD level uses `ExpectedOutput.<level>.txt` (for example `ExpectedOutput.x86-64-v3.txt`) where the test has it, and `ExpectedOutput.txt` otherwise. A run with `--simd-vector` looks for `ExpectedOutput.<level>+<choices>.txt` instead, the level as it was given (`none` without one) and the choices in the order `vector64`, `vector128`, `vector256`, `vector512`, `vector`: `ExpectedOutput.x86-64-v3+vector256=sse,vector=sse.txt`. No other name is tried.
 
 | Option | Values | Default | Meaning |
 |--------|--------|---------|---------|
 | `--tests` | directory | `Tests` (found automatically) | Directory of test projects. |
 | `--filter` | text (repeatable) | all tests | Only tests whose name contains the text. |
+| `--target` | `c`, `llvm` | `c` | The target to test. One per run: the option given twice is an error; testing another target is another run. See [Testing the LLVM target](#testing-the-llvm-target). |
 | `--compiler` | same names as publish | first installed **desktop** compiler, as publish | The compiler to test. One per run: a list, or the option given twice, is an error; testing another compiler is another run. Hosted ones only when named. |
 | `--gc` | `portable`, `boehm`, `none` (list) | `portable` | GCs to test. Boehm only on Windows, macOS, and Linux (same allow-list as publish). |
 | `--gc-stress` | flag | off | PortableGC stress collects (compile-time). |
+| `--jit` | flag | off | LLVM target only, release builds: every test is built with `--jit` and started three times. See [Testing the LLVM target](#testing-the-llvm-target). |
 | `--layout` | `types`, `single` (list) | `types` | Output layouts to test. |
 | `--simd` | same as publish | `none` | The SIMD level every test of the run is built for. One value. The CPU of this machine has to have the level: nothing checks that, and a test built for more ends with an illegal instruction. A run with a level writes to the same `Tests/out/<Test>/<gc>-<layout>` as a run without. |
 | `--simd-vector` | same as publish | what the level gives each type | The instructions single vector types run on in every test of the run. The CPU of this machine has to have the build level. |
@@ -538,9 +683,19 @@ Each test is a console project under the tests directory. Project metadata can s
 
 Root mode follows the same internal platform table as publish (no user rooting flags). Until that table fully owns selection, the test harness may keep an **undocumented internal** override for suite cells only; it is not part of the product CLI.
 
-A run tests one compiler, and only **one run at a time**: runs share `Tests/out/<Test>/<gc>-<layout>`, so two of them at once race.
+A run tests one target and one compiler, and only **one run at a time**: runs share `Tests/out/<Test>/<gc>-<layout>`, so two of them at once race.
 
-`gcc` is not part of the tests on Windows, where it is [not supported](#c-target-options): it is never the default compiler, and `--compiler gcc` ends the run with the same error as publish before any test is built. Every run on Windows also checks that the compiler gives that error.
+`gcc` is not part of the tests on Windows, where it is [not supported](#c-target-options): it is never the default compiler, and `--compiler gcc` ends the run with the same error as publish before any test is built. Every run of the C target on Windows also checks that the compiler gives that error.
+
+### Testing the LLVM target
+
+`test --target llvm` compiles every test for the [LLVM target](#llvm-target-options) and runs it. The target has one toolchain, the Clang of the LLVM toolset of Visual Studio, and one layout, so a run has one configuration for each collector: `--gc portable` (the default) and `none`. The results are listed as `[llvm, portable-types]`, and a test is written to `Tests/out/<Test>/<gc>-types/llvm`, next to the `c` directory of the C target. When that Clang is not installed, the run ends with an error before any test is built.
+
+The options of such a run are `--tests`, `--filter`, `--gc`, `--gc-stress`, `--platform`, `--configuration`, `--no-build-tests`, `--timeout`, `--3rdparty`, `--simd`, `--simd-vector`, `--no-simd`, `--jit`, the IL pipeline options and `--verbose`. **Every other option is an error**, as for publish: `--compiler`, `--layout`, `--ide`, `--host` and the tool locations. A run with `--simd` builds every test for that level and compares with the expected output of the level, as on the C target; the CPU of this machine has to have the level.
+
+A test passes on the same terms as on the C target: its exit code and its output are the expected ones, from the same `ExpectedOutput.txt`. Where the target differs from the C target on purpose, the test has `ExpectedOutput.llvm.txt` next to it, and a run of this target reads that file instead (`ExceptionEdges`, for the order of exception filters and `finally` blocks); under `--gc-stress` `ExpectedOutput.stress.txt` comes first, as on the C target. A test that uses something the target cannot generate yet fails with the error of the compiler (`... not supported by the LLVM target yet`); no test of the suite does today. `LiveSlots` is skipped: it checks that a local that is no longer used does not keep its object alive, and the target scans its stacks conservatively. Every other test passes with PortableGC, in release and debug builds and with `--gc-stress`. With `--gc none` the tests that wait for a collection fail (finalizers, weak references, what a thread leaves behind), as they do on the C target: that collector frees nothing.
+
+**`test --target llvm --jit`** builds every test with [`--jit`](#llvm-target-options) and starts it three times. The first start has to compile the program and run it; the second and the third have to run it from the cache without compiling. Each start has to give the expected exit code and output, within the time limit of `--timeout`, which for the first start includes the compile. The programs get `IL2X_JIT_LOG=1`, and the run reads from what the loader says whether it compiled. The cache of the run is `Tests/out/jit/cache` (`IL2X_JIT_CACHE`), emptied when the run starts; the cache of the user is never used. The packages share one `LLVM-C.dll`: `Tests/out/jit/LLVM-C.dll`, of which the file next to each executable is a hard link, so the 71 MB are on the disk once. With the first test that passes, the run also checks the cache itself, listed as a test of its own (`the cache of --jit, with <test>`): an entry with one bit changed is made again and the program runs, the start after it does not compile, and with the program file of another build next to the executable and no entry the program ends with exit code 125, its message and nothing on standard output. Release builds only: `--jit` with `--configuration debug` is an error, as for publish, and so is `--jit` without `--target llvm`. A test is written to the directory of a run without the option, and its executable there is then the one of `--jit`.
 
 ---
 

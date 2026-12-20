@@ -1,6 +1,7 @@
 using IL2X.Core;
-using IL2X.Core.Emitters.C;
-using IL2X.Core.Emitters.C.Toolchains;
+using IL2X.Emitter.C;
+using IL2X.Emitter.C.Toolchains;
+using IL2X.Emitter.LLVM;
 
 namespace IL2X.CLI;
 
@@ -177,6 +178,51 @@ internal static class CommandLine
 			_ => throw new UsageException($"Unknown C compiler '{name}' (expected msvc, clang, gcc, wasm, asmjs, pnacl or nacl)")
 		};
 	}
+
+	/// <summary>
+	/// The value of <c>--target</c>, the emit backend of the run: true for the LLVM target, false for the C
+	/// target. A run compiles for one target, so the option given a second time is an error
+	/// (<paramref name="given"/> says whether an earlier one was read).
+	/// </summary>
+	public static bool ParseLlvmTarget(string value, bool given)
+	{
+		if (given) throw new UsageException("--target was given more than once. A run compiles for one target; run once for each target.");
+		return value.ToLowerInvariant() switch
+		{
+			"c" => false,
+			"llvm" => true,
+			_ => throw new UsageException($"Unknown target '{value}' (expected c or llvm)")
+		};
+	}
+
+	/// <summary>
+	/// Refuses the options of a run for the LLVM target that are not in <paramref name="allowed"/>. The commands
+	/// read the options of the C target whatever the target is, and one the LLVM target does not have must not
+	/// be accepted and then have no effect.
+	/// </summary>
+	public static void RequireLlvmOptions(IEnumerable<string> given, HashSet<string> allowed)
+	{
+		const string ownClang = "the LLVM target builds with the Clang of the Visual Studio LLVM toolset, which it finds on its own";
+		foreach (string option in given)
+		{
+			if (allowed.Contains(option)) continue;
+			throw new UsageException(option switch
+			{
+				"--compiler" => $"--compiler cannot be used with --target llvm: {ownClang}",
+				"--clang" => $"--clang cannot be used with --target llvm: {ownClang}; it has no option for another one",
+				"--layout" => "--layout cannot be used with --target llvm: the LLVM target has one layout, a module for every type",
+				_ => $"{option} is an option of the C target and cannot be used with --target llvm"
+			});
+		}
+	}
+
+	/// <summary>The collector of the LLVM target for a value of <c>--gc</c>.</summary>
+	public static LlvmGarbageCollector ToLlvmGarbageCollector(CGarbageCollector collector) => collector switch
+	{
+		CGarbageCollector.Portable => LlvmGarbageCollector.Portable,
+		CGarbageCollector.None => LlvmGarbageCollector.None,
+		_ => throw new UsageException("--gc boehm cannot be used with --target llvm: the collectors of the LLVM target are portable and none")
+	};
 
 	public static CGarbageCollector ParseGarbageCollector(string value) => value.ToLowerInvariant() switch
 	{

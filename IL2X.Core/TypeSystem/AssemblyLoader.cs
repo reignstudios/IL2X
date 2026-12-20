@@ -4,15 +4,20 @@ namespace IL2X.Core.TypeSystem;
 
 /// <summary>
 /// Loads assemblies with Cecil and resolves assembly references.
-/// References to the .NET base class library are redirected to IL2X.CoreLib.C, which is what lets
+/// References to the .NET base class library are redirected to the core library of IL2X, which is what lets
 /// assemblies compiled against the regular framework be consumed.
 ///
+/// Every target has a core library of its own (IL2X.CoreLib.C, IL2X.CoreLib.LLVM), and a run has one: the
+/// one of its target. Programs and IL2X libraries are built once, against one of them, and compiled for
+/// any target, so a reference to the core library of another target means the one of the run. The core
+/// libraries declare the same types and members to the outside; they differ in how they are implemented.
+///
 /// A reference is looked for in this order: the assemblies loaded so far, the IL2X libraries, the assemblies
-/// of the .NET runtime a self-contained program carries with it (they mean IL2X.CoreLib.C, see
+/// of the .NET runtime a self-contained program carries with it (they mean the core library, see
 /// <see cref="ProgramInput"/>), the files inside a single-file app, the search directories, and the names of
 /// the base class library.
 ///
-/// An IL2X library is an assembly with the name of an assembly of .NET that is compiled against IL2X.CoreLib.C
+/// An IL2X library is an assembly with the name of an assembly of .NET that is compiled against a core library of IL2X
 /// (System.Text.Json, ...): the parts of .NET that are not in the core library of IL2X. It takes the place of
 /// the assembly of .NET whether the program was compiled against it or against the one of .NET. Libraries are
 /// looked for where the core library is, in a "libraries" directory next to it, and in the directories
@@ -138,6 +143,7 @@ public sealed class AssemblyLoader : IAssemblyResolver
 	public AssemblyDefinition Resolve(AssemblyNameReference name)
 	{
 		if (assemblies.TryGetValue(name.Name, out var assembly)) return assembly;
+		if (IsCoreLibName(name.Name)) return CoreLib;
 		if (FindLibrary(name.Name) is { } library) return Load(library);
 		if (runtimeAssemblies.Contains(name.Name)) return CoreLib;
 		if (bundle?.FindAssembly(name.Name) is { } file) return Load(file);
@@ -163,6 +169,7 @@ public sealed class AssemblyLoader : IAssemblyResolver
 	public AssemblyDefinition? Find(string name)
 	{
 		if (assemblies.TryGetValue(name, out var assembly)) return assembly;
+		if (IsCoreLibName(name)) return CoreLib;
 		if (name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0) return null;
 		if (FindLibrary(name) is { } library) return Load(library);
 		if (runtimeAssemblies.Contains(name)) return null;
@@ -201,7 +208,7 @@ public sealed class AssemblyLoader : IAssemblyResolver
 		try
 		{
 			using var module = ModuleDefinition.ReadModule(path, new ReaderParameters { InMemory = true });
-			return module.AssemblyReferences.Any(reference => string.Equals(reference.Name, CoreLib.Name.Name, StringComparison.OrdinalIgnoreCase));
+			return module.AssemblyReferences.Any(reference => IsCoreLibName(reference.Name));
 		}
 		catch (Exception exception) when (exception is BadImageFormatException or IOException or UnauthorizedAccessException)
 		{
@@ -209,6 +216,14 @@ public sealed class AssemblyLoader : IAssemblyResolver
 			return false;
 		}
 	}
+
+	/// <summary>
+	/// Whether a name is that of a core library of IL2X: the one of this run or the one of another target
+	/// (IL2X.CoreLib.C, IL2X.CoreLib.LLVM, ...), which means the one of this run.
+	/// </summary>
+	public static bool IsCoreLibName(string name) => name.StartsWith(CoreLibNamePrefix, StringComparison.OrdinalIgnoreCase);
+
+	private const string CoreLibNamePrefix = "IL2X.CoreLib.";
 
 	/// <summary>Whether a name is one of the assemblies of the .NET base class library, which all resolve to the core library.</summary>
 	public bool IsFrameworkAssemblyName(string name) => IsFrameworkAssembly(name) || runtimeAssemblies.Contains(name);

@@ -8,13 +8,13 @@ How to run the compiler (commands, options, targets, toolchains) is in [DOCS.md]
 
 | | CoreCLR | .NET Native AOT | Mono | IL2X |
 |---|---|---|---|---|
-| How code runs | compiled by a JIT when it runs | compiled ahead of time to machine code | JIT, interpreter or ahead of time | compiled ahead of time to C89 source, which a C compiler builds |
+| How code runs | compiled by a JIT when it runs | compiled ahead of time to machine code | JIT, interpreter or ahead of time | compiled ahead of time to C89 source, which a C compiler builds, or to LLVM IR, which Clang builds |
 | Code added when the program runs (`Assembly.LoadFrom`, `System.Reflection.Emit`) | yes | no | yes, except with full AOT | no |
 | Reflection | everything | what trimming keeps | everything | what the program reaches, and what it is published with (`--reflect`) |
 | Garbage collector | generational, moving | the same | generational, moving (SGen) | PortableGC (non-moving mark and sweep), BoehmGC, or none |
-| An exception filter (`catch ... when`) runs | before any `finally` block between the throw and the handler | the same | the same | after those `finally` blocks |
+| An exception filter (`catch ... when`) runs | before any `finally` block between the throw and the handler | the same | the same | after those `finally` blocks on the C target, before them on the LLVM target |
 
-- **One program, one executable.** Everything the program can reach is compiled into it: its own code, its libraries, and the core library of IL2X (`IL2X.CoreLib.C`), which takes the place of the .NET runtime and base class library. Nothing is loaded, compiled or interpreted when the program runs. `RuntimeFeature.IsDynamicCodeSupported` and `IsDynamicCodeCompiled` are false.
+- **One program, one executable.** Everything the program can reach is compiled into it: its own code, its libraries, and the core library of IL2X (`IL2X.CoreLib.C`, or `IL2X.CoreLib.LLVM` on the LLVM target), which takes the place of the .NET runtime and base class library. Nothing is loaded, compiled or interpreted when the program runs. `RuntimeFeature.IsDynamicCodeSupported` and `IsDynamicCodeCompiled` are false.
 - **A part of the runtime is in a program only when the program can use it.** Threads, weak references, finalizers, thread static fields, COM and the tables of reflection each cost code, data and work at run time, and a program that cannot reach them has none of it. The sections below say what each one costs ("What it costs").
 - **A place IL2X cannot compile** (a method the core library does not have, a construct that is not supported) gives a warning when the program is published and throws `NotSupportedException` when the program reaches it. With `--strict` it is an error instead.
 - **The core library is IL2X's own** and does not have all of the .NET base class library.
@@ -35,6 +35,7 @@ A program is built for one C compiler. What the runtime does depends on it:
 | Check of the CPU architecture at launch | yes | no | no | no |
 | [Program arguments](#program-arguments) outside ASCII | yes | yes | yes | lost under `sel_ldr` on Windows |
 
+- **The LLVM target** (`--target llvm`) has no C compiler to choose. A program it builds behaves like one the desktop compilers build, in the first column, with these differences: the collectors are PortableGC and none (no BoehmGC), and a floating point number that is converted to an integer type that cannot hold it becomes what .NET makes of it: the nearest value of the type (of `int` for the types smaller than `int`, whose low bits are then taken), and 0 for NaN. On the C targets the result of such a conversion is whatever the C compiler and the processor give, since C leaves it undefined. It runs on the same runtime, so nothing else differs by intent. One more difference can show only in a program that breaks a rule of .NET: `Unsafe.As<T>(object)` that turns an array into an object of a class or the reverse, or an object into one of a class that has a field of another form at the same place (an `int` where the class of the object has a `float`), which .NET does not allow, and then reads or writes fields or elements through the result. A release build may then read a value from before a write, because the optimizer is told that the fields of objects, the elements of arrays and their lengths are different memory, and that two fields of objects stored in different forms are too (the forms are a number of 8, 16, 32 or 64 bits, a `float`, a `double`, a reference or pointer). A cast to a class that has fields of the same forms at the same places reads and writes correctly. A `ref`, a span or a pointer into the same memory is read and written as on the C targets, whatever its type, and so are the fields of a struct, which can overlap when its layout is explicit. Likewise, a virtual or an interface call on a reference that `Unsafe.As` gave a type its object does not have can throw InvalidCastException where the C targets call whatever the tables of the object hold. A release build also leaves out the creation of an object that nothing reads and that never leaves the method it is created in, once the methods it is passed to have become part of that method, unless its class has a finalizer. So `GC.GetTotalMemory` and the number of collections can be lower than on the C targets, an OutOfMemoryException that such an object would have caused is not thrown, and a loop that creates objects only to make the collector run may never make it run (`GC.Collect` does). The target is under construction and builds for Windows on x64 only: what it cannot generate yet is an error when the program is published, never a difference when it runs. See [DOCS.md](DOCS.md#llvm-target-options).
 - **Tested:** `msvc` and `clang` on Windows x64, and the four hosted compilers. Linux, macOS and the ARM architectures are written for and have not been built or run yet.
 - **`gcc` on Windows** is refused, see [DOCS.md](DOCS.md#c-target-options).
 - **The CPU architecture check** and the SIMD levels are options of the build: see [Native architecture](DOCS.md#native-architecture) and [`--simd` levels](DOCS.md#--simd-levels) in `DOCS.md`. What they mean at run time: `IsSupported` and `IsHardwareAccelerated` are constants of the build, and nothing checks at launch that the CPU has the level the program was built for.
@@ -109,6 +110,14 @@ It is the same function on every system and with every compiler, like `mono_thre
 - **Native code in a library that is loaded when the program runs** (a DLL or a shared library) cannot reach the function: the executable does not export it. Such code ends its threads without the call.
 - **What it costs.** The function is part of a program that native code can call or that is linked with native code of its own; other programs do not have it.
 
+### `Interlocked`
+
+`System.Threading.Interlocked` works as in .NET, with these differences:
+
+- **A variable of 2 bytes has to lie at an even address** for `Exchange` and `CompareExchange` (`short`, `ushort`, and through the generic forms `char` and an enum of that size). Every variable does, unless code reaches one through a pointer into memory it laid out itself, such as a structure packed by hand (`[StructLayout(Pack = 1)]`). A variable at an odd address is refused with `NotSupportedException`, a rule .NET does not have: not every processor can exchange such a variable in one step, and the rule is the same on every target.
+- **The generic `Exchange<T>` and `CompareExchange<T>`** take reference types and value types of 1, 2, 4 or 8 bytes without references, and throw `NotSupportedException` for a value type that holds references or has another size. They do not check what else .NET rejects: other value types of these sizes (structures, `Nullable<T>`) are exchanged as their bits.
+- **`MemoryBarrierProcessWide`** is the barrier of the calling thread only: the runtime has no way of interrupting the other threads. Code that pairs it with plain reads on other threads, instead of volatile ones, is not safe here.
+
 ### Thread emulation on asm.js
 
 asm.js has no pthreads, so IL2X runs managed threads as **logical threads** on the one OS thread.
@@ -119,7 +128,7 @@ asm.js has no pthreads, so IL2X runs managed threads as **logical threads** on t
 
 - The build defines `IL2X_THREADS` and `IL2X_THREAD_EMULATION`, and **every** managed method is emitted as a resumable function: its locals live in a frame on the logical thread's own frame stack (1 MiB, or the size given to the `Thread` constructor), memory from `stackalloc` lies behind that frame on the same stack, and it can return to a scheduler in the middle and continue later at the same place.
 - A method that calls another one returns to a loop (`il2x_emulation_drive` in `il2x_resumable.c`) that runs the callee, so the JS stack stays flat however deep the managed calls go.
-- A thread gives the others a turn where it would block: `Thread.Sleep`, `Yield`, `Join`, `Monitor.Enter` / `Wait`, wait handles and semaphores, and a static constructor that another thread is running. A loop that does none of these still steps aside, at every 64th back-edge or volatile read, for a thread whose sleep is over, for one that is ready, and for the main thread after it yielded.
+- A thread gives the others a turn where it would block: `Thread.Sleep`, `Yield`, `Join`, `Monitor.Enter` / `Wait`, wait handles and semaphores, and a static constructor that another thread is running. A loop that does none of these still steps aside, at every 64th back-edge or volatile read, for a thread whose sleep is over, for one that is ready, and for the main thread after it yielded, however many threads are in such loops.
 - Native code that calls managed code (static constructors, reflection invoke, `typeof`, a callback from a C library) runs the scheduler nested on the C stack until its call is done. Inside such a call a thread gives the others a turn only where it would block, not in a loop: a thread that gets its turn there may make such a call too, and the first one then continues only after the second has returned.
 - Each logical thread is its own PortableGC mutator with its own shadow stack, so the collector sees the roots of parked threads.
 - When every thread waits and none can ever run, the program prints a line that starts with `IL2X: deadlock` to stderr and exits `1` instead of hanging.
@@ -138,15 +147,57 @@ The tests that need threads (`Threading`, `UnhandledThreadException`, `WaitHandl
 
 ## Exceptions
 
-Exceptions are C `setjmp` / `longjmp`: the stack is unwound handler by handler, in one pass. .NET looks for the handler first and unwinds afterwards. What follows from that:
+On the C target exceptions are C `setjmp` / `longjmp`: the stack is unwound handler by handler, in one pass. .NET looks for the handler first and unwinds afterwards. The LLVM target gives its exceptions to the unwinder of Windows, which works in the two passes of .NET: filters run on it as they do in .NET, and the rest of this list holds on it too. What differs on it is under [Exceptions on the LLVM target](#exceptions-on-the-llvm-target). What follows from the one pass:
 
-- **A filter (`catch ... when`) runs after the `finally` blocks between the throw and its handler.** In .NET the filters of all handlers on the stack run before anything is unwound.
+- **On the C target a filter (`catch ... when`) runs after the `finally` blocks between the throw and its handler.** In .NET, and on the LLVM target, the filters of all handlers on the stack run before anything is unwound.
 - **An exception that nothing catches** is reported on the standard error stream (`Unhandled exception. <type>: <message>`) and ends the program with exit code 255. The `finally` blocks on the way have run by then, before the report; .NET prints the report first. .NET on Windows ends with the exit code `0xE0434352`.
 - **No stack trace.** `Exception.StackTrace` is `null`, the report of an unhandled exception has none, and `System.Diagnostics.StackTrace` and `StackFrame` do not exist.
 - **No managed code runs for an unhandled exception or at exit**: the events of `AppDomain` are never raised, see [The application domain](#the-application-domain).
 - **An exception that leaves a method native code called** ends the program, see [Native calls and the garbage collector](#native-calls-and-the-garbage-collector).
 - **An exception that leaves a finalizer** ends the program like any unhandled one, as in .NET.
 - **On asm.js a method calls `setjmp` once each time it is called**, not once for each `try` block it enters. What the program does is the same; why, and what it costs, is under [asm.js](DOCS.md#asmjs) in `DOCS.md`.
+
+### When a class is initialized
+
+A class with a static constructor written out runs it exactly where .NET does: at the first access to one of its static fields, the first call of one of its static methods or constructors, and not before. That holds everywhere, loops included.
+
+A class whose static fields have initializers and that has no static constructor of its own (the C# compiler marks it `beforefieldinit`) may, by the rules of .NET, be initialized at any time before the first access to one of its static fields. .NET and IL2X both do it at that first access, with one exception in IL2X, on every target, unless the program is built with `--no-optimize`:
+
+- **A loop that reaches a static field of such a class on every round initializes the class in front of the loop.** The question whether the class is initialized is asked once, before the first round, and not in each round. The field can be reached in the loop itself or in a method the compiler inlined there. This is what lets a loop that sums into a static field run as fast as one that sums into a local (1.5 -> 0.03 ns a round on the LLVM target and with `clang`, 1.5 -> 0.4 ns with `msvc`; a program with threads on the LLVM target does not gain as long as its loops ask whether a collection waits).
+- **What a program can notice.** The initializers run before anything the first round does ahead of the access, and they also run when the loop makes no round, or leaves its first round before it reaches the field. .NET would run them later, or not at all.
+- **An initializer that throws** does so in front of the loop then, so a loop that makes no round can throw `TypeInitializationException` where .NET throws nothing. A `try` block around the loop catches the exception as before. A field that is reached inside a `try` block in the loop is not moved out of it: the `catch` in the loop sees the exception in every round, as in .NET.
+- **A field that only some rounds reach** (behind an `if`) initializes its class in the round that reaches it, as in .NET.
+
+The test `StaticInitLoops` has both kinds of class in loops, and initializers that throw.
+
+### Static constructors that throw
+
+As in .NET, on every target: a static constructor that ends with an exception has failed for good.
+
+- The access that ran the constructor throws `TypeInitializationException`. Its `InnerException` is the exception of the constructor, and `TypeName` and the message name the type (an empty name in a program published with `--strip-type-names`).
+- The constructor is not run again. Every later access that would have run it, on any thread, throws the same exception object, and so does a thread that waited while another one ran the constructor.
+- A constructor that fails because the constructor of another type failed carries that type's `TypeInitializationException` as its inner exception. A constructor that catches the exception itself has not failed.
+- When nothing catches it, the report on standard error names the `TypeInitializationException` and its message; the inner exception is not printed (.NET prints it too).
+
+The test `StaticConstructorFailure` has these cases, and `StaticConstructorFailureThreads` the threads that wait.
+
+### Exceptions on the LLVM target
+
+A program built with `--target llvm` throws with `RaiseException` of Windows (exception code `0xE0494C58`, the object as its one argument), and the system unwinds the stack with the tables Clang writes for `__try` of C (structured exception handling). A `try` block costs nothing until an exception is thrown in it. What a throw costs, against the C target, is under [LLVM target options](DOCS.md#llvm-target-options) in `DOCS.md`.
+
+Unlike the C target, and like .NET:
+
+- **A filter (`catch ... when`) runs before the `finally` blocks between the throw and its handler.** The system first asks the handlers on the stack, from the throw outwards, whether they take the exception, and a filter runs then: the methods between the throw and the filter are still on the stack, with their `finally` blocks not run and their locks still held. Only when a handler has taken the exception do the `finally` blocks run, and then the handler. A filter that answers no has run all the same, before those `finally` blocks. An exception that leaves a filter is dropped, and the filter counts as a no. A program whose output shows the order prints something else on the two targets (the test `ExceptionEdges`).
+
+Like the C target:
+
+- **An exception that nothing catches** is reported when its `finally` blocks have run, and the program ends with exit code 255. The same goes for one that leaves a thread, a finalizer or a method native code called.
+- **A `finally` block that throws while an exception unwinds the stack** replaces that exception with its own, as in .NET.
+
+What is different:
+
+- **A debugger sees every throw** as a first-chance exception with the code above, before any handler has run, and so does a vectored exception handler that native code of the process has registered (`AddVectoredExceptionHandler`).
+- **An exception of the system** (an access violation, a stack overflow) is no exception of the program on any target, and no `catch` takes it. On this target the system looks through the handlers of the program for it and finds none; when native code further up the stack takes it, the `finally` blocks of the program in between run.
 
 ## Native code
 
@@ -349,6 +400,15 @@ Deviations from .NET:
 - **Started with `dotnet App.dll`, .NET gives the path of `App.dll`** as element 0. A program published with .NET Native AOT gives what IL2X gives.
 - **Under `sel_ldr` on Windows, characters outside ASCII are lost** before the program gets them: `sel_ldr` reads its own arguments in the code page of the system.
 
+## Programs built with `--jit`
+
+A program of the LLVM target that was published with `--jit` (the files and the environment variables are in `DOCS.md`, "The package of `--jit`") has no code of its own in its executable. Its code is what LLVM compiles from the IR next to the executable, on the PC and for the processor of that PC, kept in a cache.
+
+- **The program runs that code or does not run.** There is no second copy to fall back on. A start that cannot get the code (a file of the package is missing when the code has to be made, the compile step fails, the processor is below the `--simd` level of the build, the cache folder cannot be used, the code cannot be placed) prints one line on standard error and ends with exit code 125, before `Main`, before the collector and before any static constructor. Nothing is written to standard output. A program that has to start under all conditions is published without `--jit`.
+- **A start that finds no code waits for it.** The first start on a PC, the first after the program was built again or the cache was emptied, and every start of a process that runs elevated or as a service run the compile step (`il2x-jit.exe`, a process of its own) and wait: a tenth of a second for a small program, about 9 seconds for a web server with a 2 MB executable. Nothing of the program runs until then. Later starts take about a millisecond more than a build without the option for a small program, a few for a large one.
+- **What a program can notice besides that.** It is the same program as a build without the option: the same IL, the same runtime, the same `--simd` level for `IsSupported` and the sizes of `Vector<T>`, which are fixed when the program is built and do not follow the processor. It is compiled by the same LLVM with other instructions, so what differs is what differs between two builds for two processor levels: the speed, and the bits of floating-point results where LLVM may choose the instruction (a multiplication and an addition are never contracted into one operation, so ordinary arithmetic is the same). Exceptions, threads, thread static fields, the collector and calls of native code work the same way. The C library, its heap and its streams are those of the executable.
+- **Exit code 125 belongs to the loader.** A program that returns 125 from `Main` cannot be told from one that did not start by its exit code alone; the line on standard error (`<Program>: cannot start: ...`) is only written by the loader.
+
 ## Numbers and memory on asm.js
 
 An asm.js program is JavaScript, and a program can see that in two places. The other targets do not have these differences.
@@ -377,6 +437,7 @@ A list of the larger areas, each described where it belongs above or in `DOCS.md
 - **Application domains** other than the one of the program, and the events of `AppDomain`, see [The application domain](#the-application-domain).
 - **Built-in COM** (`[ComImport]` interfaces, the COM methods of `Marshal`), COM aggregation and reference tracking, see [COM objects](#com-objects).
 - **Arrays with lower bounds other than 0**, see [Arrays](#arrays).
+- **Explicit layout of a class** (`[StructLayout(LayoutKind.Explicit)]` on a class). In .NET the fields of such a class lie at their `FieldOffset` and can overlap. Here they do not overlap on any target: they lie one after the other like the fields of any class, and the compiler warns when it builds the class (`Explicit layout of classes is not supported; the fields do not overlap`). A struct with explicit layout does overlap as in .NET, wherever it lies: as a field of a class, as an element of an array, in a local and behind a `ref`. So the way to get a union inside a class is a field whose type is such a struct.
 - **Finalizers in the core library** other than those of `SafeHandle` and `ThreadLocal<T>`: a stream, socket or timer that is dropped without `Dispose` is not closed, see [Finalizers](#finalizers).
 - **On the hosted targets:** native libraries loaded at run time, sockets and HTTP, starting processes, named pipes and serial ports, SIMD instructions. On asm.js also threads that run in parallel, see [Thread emulation on asm.js](#thread-emulation-on-asmjs).
 - **`gcc` on Windows**, and for now a desktop compiler with an architecture (`--arch`) other than the one of the machine that builds, see [DOCS.md](DOCS.md#c-target-options).

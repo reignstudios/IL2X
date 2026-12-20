@@ -1,0 +1,61 @@
+using System.Text;
+using IL2X.Core.Toolchains;
+
+namespace IL2X.Emitter.LLVM.Toolchains;
+
+/// <summary>
+/// C sources to build a static library from: native code in the form that is linked into a program of the
+/// LLVM target (<see cref="LlvmTargetDescription.NativeLibraries"/>). The sources are code of the user,
+/// compiled as Clang reads C by default.
+/// </summary>
+public sealed class LlvmStaticLibraryRequest
+{
+	/// <summary>Name of the library without its extension.</summary>
+	public required string Name { get; init; }
+
+	public List<string> Sources { get; } = [];
+	public List<string> Defines { get; } = [];
+
+	public required string ObjectDirectory { get; init; }
+	public required string OutputDirectory { get; init; }
+}
+
+/// <summary>The library that was built, or what the tools said when it was not.</summary>
+public sealed record LlvmStaticLibraryResult(bool Success, string? LibraryPath, string Output);
+
+/// <summary>Builds static libraries with the tools the LLVM target builds programs with.</summary>
+public static class LlvmStaticLibrary
+{
+	/// <summary>
+	/// Compiles the sources with the Clang of the LLVM toolset of Visual Studio and collects the object files
+	/// with its archiver. The object files hold code, not IR, so the library can be linked by any linker.
+	/// </summary>
+	public static LlvmStaticLibraryResult Build(LlvmStaticLibraryRequest request)
+	{
+		string? clang = LlvmTargetDescription.FindClang();
+		if (clang == null) return new LlvmStaticLibraryResult(false, null, "Cannot build with " + LlvmTargetDescription.ClangNotFound);
+		string? archiver = VisualStudioEnvironment.Current?.FindLlvmTool("llvm-ar");
+		if (archiver == null) return new LlvmStaticLibraryResult(false, null, $"No archiver was found (llvm-ar next to {Path.GetFileName(clang)})");
+
+		var environment = VisualStudioEnvironment.Current?.Variables;
+		Directory.CreateDirectory(request.ObjectDirectory);
+		Directory.CreateDirectory(request.OutputDirectory);
+		var output = new StringBuilder();
+
+		var options = new StringBuilder("-c -Wall -O2 -DNDEBUG");
+		foreach (string define in request.Defines) options.Append(" -D").Append(define);
+		string sources = ToolRunner.WriteResponseFile(Path.Combine(request.ObjectDirectory, "sources.rsp"), request.Sources);
+		var (compileExit, compileText) = ToolRunner.Run(clang, options + " @\"" + sources + "\"", request.ObjectDirectory, environment);
+		output.Append(compileText);
+		if (compileExit != 0) return new LlvmStaticLibraryResult(false, null, output.ToString());
+
+		// the archiver adds to a library that exists
+		string library = Path.Combine(request.OutputDirectory, request.Name + ".lib");
+		if (File.Exists(library)) File.Delete(library);
+		var objects = request.Sources.Select(source => Path.Combine(request.ObjectDirectory, Path.GetFileNameWithoutExtension(source) + ".o"));
+		string arguments = "rcs \"" + library.Replace('\\', '/') + "\"" + string.Concat(objects.Select(file => " \"" + file.Replace('\\', '/') + "\""));
+		var (exitCode, text) = ToolRunner.Run(archiver, arguments, request.ObjectDirectory, environment);
+		output.Append(text);
+		return new LlvmStaticLibraryResult(exitCode == 0, exitCode == 0 ? library : null, output.ToString());
+	}
+}

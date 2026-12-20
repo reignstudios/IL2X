@@ -1,0 +1,40 @@
+first access:
+  TypeInitializationException: The type initializer for 'Failing' threw an exception. [Failing]
+    InvalidOperationException: constructor failed
+later accesses:
+  same object: True True True
+  same inner object: True
+  constructor ran 1 time(s)
+a constructor that needs the failed type:
+  TypeInitializationException: The type initializer for 'Outer' threw an exception. [Outer]
+    TypeInitializationException: The type initializer for 'Failing' threw an exception. [Failing]
+      InvalidOperationException: constructor failed
+  inner is the exception of the failed type: True
+  again the same: True, ran 1 time(s)
+a constructor that catches the failure:
+  caught Failing
+a field initializer:
+  TypeInitializationException: The type initializer for 'FieldInitializer' threw an exception. [FieldInitializer]
+    ArgumentException: initializer failed
+  again the same: True
+a struct:
+  TypeInitializationException: The type initializer for 'FailingStruct' threw an exception. [FailingStruct]
+    NotSupportedException: struct failed
+  again the same: True
+a generic class:
+  FormatException: no integers
+  no exception, value 7
+  again the same: True
+a constructor that needs its own type:
+  TypeInitializationException: The type initializer for 'Recursive' threw an exception. [Recursive]
+    InvalidOperationException: saw 3
+  again the same: True, ran 1 time(s)
+a constructor that catches its own exception:
+  recovered from inside
+types in a namespace:
+  TypeInitializationException: The type initializer for 'Deep.Space.Station' threw an exception. [Deep.Space.Station]
+    TypeInitializationException: The type initializer for 'Deep.Space.Dock' threw an exception. [Deep.Space.Dock]
+      IndexOutOfRangeException: dock
+with a finally block on the way:
+  finally
+  TypeInitializationException, the same: True

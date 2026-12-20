@@ -1,0 +1,4 @@
+collections while 2 threads were in malloc and free of native code: 30
+each thread called the native function between the collections: True
+blocks of native memory that did not hold what was written: 0
+threads that ended: 2

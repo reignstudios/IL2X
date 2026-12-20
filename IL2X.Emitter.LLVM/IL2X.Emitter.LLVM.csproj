@@ -1,0 +1,46 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\IL2X.Core\IL2X.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- What every file of the emitter uses of the shared compiler. -->
+    <Using Include="IL2X.Core" />
+    <Using Include="IL2X.Core.Emitters" />
+  </ItemGroup>
+
+  <!--
+    The native half of the runtime is carried inside the emitter and written next to the generated code:
+    the files the native targets share and the files of the core library of this target, under one flat
+    list of names. The runtime of this target is C that the Clang of the LLVM toolset compiles.
+  -->
+  <ItemGroup>
+    <IL2XNativeFile Include="..\IL2X.CoreLib.Common\Native\C\*" />
+    <IL2XNativeFile Include="..\IL2X.CoreLib.LLVM\Native\C\*" />
+    <EmbeddedResource Include="@(IL2XNativeFile)" LogicalName="IL2X.Native.LLVM.%(Filename)%(Extension)" />
+  </ItemGroup>
+
+  <!-- The compile step of the package of the jit option: a program of its own, built when a program is published with the option. -->
+  <ItemGroup>
+    <EmbeddedResource Include="Jit\il2x_jit.c" LogicalName="IL2X.Jit.il2x_jit.c" />
+    <EmbeddedResource Include="Jit\il2x_jit_loader.c" LogicalName="IL2X.Jit.il2x_jit_loader.c" />
+  </ItemGroup>
+
+  <!-- A file is shared or belongs to the target, never both: the same name in both folders would be embedded twice. -->
+  <Target Name="IL2XCheckNativeFiles" BeforeTargets="BeforeBuild">
+    <ItemGroup>
+      <_IL2XNativeFileName Include="@(IL2XNativeFile->'%(Filename)%(Extension)')" />
+      <_IL2XNativeFileNameOnce Include="@(_IL2XNativeFileName->Distinct())" />
+    </ItemGroup>
+    <Error Condition="'@(_IL2XNativeFileName->Count())' != '@(_IL2XNativeFileNameOnce->Count())'"
+           Text="A native runtime file exists in IL2X.CoreLib.Common and in IL2X.CoreLib.LLVM under the same name. A file that differs for a target is moved out of IL2X.CoreLib.Common, not copied (AGENTS.md)." />
+  </Target>
+
+</Project>

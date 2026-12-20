@@ -33,7 +33,7 @@ public sealed record GenericMemberDefinition(MethodDefinition Definition, Resolv
 /// The attributes of the assemblies a program was published with as reflectable are created the same way
 /// (<see cref="GetAssemblyAttributes"/>).
 ///
-/// Deviations from .NET (also documented with System.Reflection.MethodInfo of IL2X.CoreLib.C): methods with
+/// Deviations from .NET (also documented with System.Reflection.MethodInfo of the core library): methods with
 /// by-ref, pointer or ref struct parameters and, for delegates, generic methods and methods of generic
 /// types are not described; attributes of the namespaces the compilers use for themselves are left out, as are attributes
 /// with arguments that cannot be written as code.
@@ -559,7 +559,7 @@ internal sealed class MethodDescriptionGenerator
 		var objectType = coreLib.TypeSystem.Object;
 		var objectArray = new ArrayType(objectType);
 		var equals = coreLib.GetType("System", "String")?.Methods.FirstOrDefault(method => method.Name == "op_Equality")
-			?? throw new CompilationException("IL2X.CoreLib.C does not define System.String.op_Equality");
+			?? throw new CompilationException("The core library does not define System.String.op_Equality");
 
 		var holder = new TypeDefinition("IL2X.Reflection", "AssemblyAttributes",
 			TypeAttributes.Abstract | TypeAttributes.Sealed | TypeAttributes.BeforeFieldInit, types.Object.Definition!);
@@ -962,7 +962,7 @@ internal sealed class MethodDescriptionGenerator
 	private void EmitTypeObject(ILProcessor il, TypeReference type)
 	{
 		var fromHandle = types.CoreLibModule.GetType("System", "Type")?.Methods.FirstOrDefault(method => method.Name == "GetTypeFromHandle")
-			?? throw new CompilationException("IL2X.CoreLib.C does not define System.Type.GetTypeFromHandle");
+			?? throw new CompilationException("The core library does not define System.Type.GetTypeFromHandle");
 		il.Emit(OpCodes.Ldtoken, type);
 		il.Emit(OpCodes.Call, fromHandle);
 	}

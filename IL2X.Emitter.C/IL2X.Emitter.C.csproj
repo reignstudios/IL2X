@@ -1,0 +1,40 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\IL2X.Core\IL2X.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- What every file of the emitter uses of the shared compiler. -->
+    <Using Include="IL2X.Core" />
+    <Using Include="IL2X.Core.Emitters" />
+  </ItemGroup>
+
+  <!--
+    The native half of the runtime is carried inside the emitter and written next to the generated code:
+    the files the native targets share and the files of the core library of this target, under one flat
+    list of names.
+  -->
+  <ItemGroup>
+    <IL2XNativeFile Include="..\IL2X.CoreLib.Common\Native\C\*" />
+    <IL2XNativeFile Include="..\IL2X.CoreLib.C\Native\C\*" />
+    <EmbeddedResource Include="@(IL2XNativeFile)" LogicalName="IL2X.Native.C.%(Filename)%(Extension)" />
+  </ItemGroup>
+
+  <!-- A file is shared or belongs to the target, never both: the same name in both folders would be embedded twice. -->
+  <Target Name="IL2XCheckNativeFiles" BeforeTargets="BeforeBuild">
+    <ItemGroup>
+      <_IL2XNativeFileName Include="@(IL2XNativeFile->'%(Filename)%(Extension)')" />
+      <_IL2XNativeFileNameOnce Include="@(_IL2XNativeFileName->Distinct())" />
+    </ItemGroup>
+    <Error Condition="'@(_IL2XNativeFileName->Count())' != '@(_IL2XNativeFileNameOnce->Count())'"
+           Text="A native runtime file exists in IL2X.CoreLib.Common and in IL2X.CoreLib.C under the same name. A file that differs for a target is moved out of IL2X.CoreLib.Common, not copied (AGENTS.md)." />
+  </Target>
+
+</Project>

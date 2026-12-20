@@ -1,11 +1,10 @@
-using IL2X.Core.Emitters.C;
 using IL2X.Core.TypeSystem;
 
 namespace IL2X.Core.IR;
 
 /// <summary>
 /// The addresses in a method body that need not be a multiple of the alignment of what they point to. They
-/// all start at the address of a field that lies unaligned in its struct (<see cref="CStructLayout.IsUnaligned"/>:
+/// all start at the address of a field that lies unaligned in its struct (<see cref="StructAlignment.IsUnaligned"/>:
 /// a struct with a Pack, or explicit offsets), and reach everything that is made of such an address in the
 /// method: the fields of a struct that lies there, the variables it is copied to ('ref' locals, the
 /// pointer of a 'fixed' statement), pointer arithmetic on it and what a method returns that was given it
@@ -30,7 +29,7 @@ public sealed class IRUnalignedAddresses
 		bool any = false;
 		foreach (var node in method.AllNodes())
 		{
-			if (node is IRFieldAddress address && CStructLayout.IsUnaligned(address.Field))
+			if (node is IRFieldAddress address && StructAlignment.IsUnaligned(address.Field))
 			{
 				any = true;
 				break;
@@ -70,7 +69,7 @@ public sealed class IRUnalignedAddresses
 
 			case IRFieldAddress field:
 				// a field of a struct that itself lies at such an address
-				return CStructLayout.IsUnaligned(field.Field) || (field.Field.DeclaringType.IsValueType && Contains(field.Target));
+				return StructAlignment.IsUnaligned(field.Field) || (field.Field.DeclaringType.IsValueType && Contains(field.Target));
 
 			case IRConvert convert:
 				return IsAddress(convert.Type) && Contains(convert.Operand);
@@ -103,7 +102,7 @@ public sealed class IRUnalignedAddresses
 	/// and not references: the collector reads those where they lie, so a struct that holds one is never packed.
 	/// </summary>
 	public static bool NeedsAlignment(ResolvedType type) =>
-		type.Kind != ResolvedTypeKind.Void && !type.ContainsReferences && CStructLayout.Alignment(type) > 1;
+		type.Kind != ResolvedTypeKind.Void && !type.ContainsReferences && StructAlignment.Alignment(type) > 1;
 
 	/// <summary>
 	/// Whether a method works with the addresses it is given as such, so that it has to get the address itself
