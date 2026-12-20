@@ -33,6 +33,37 @@ internal sealed class LlvmEmitState
 
 	public bool PortableGc => Target.GarbageCollector == LlvmGarbageCollector.Portable;
 
+	/// <summary>
+	/// The methods of the program keep lists of the references they hold (<c>--gc-roots precise</c>, see
+	/// LlvmMethodEmitter.Roots.cs), and the collector reads those instead of the stacks.
+	/// </summary>
+	public bool PreciseRoots => PortableGc && Target.PreciseRoots;
+
+	/// <summary>
+	/// Negative control of <see cref="PreciseRoots"/> (<c>--define IL2X_GC_NEG_NO_ROOT_SLOTS</c>): every frame
+	/// says that it has no slots, so a collection frees what only a variable of a method refers to.
+	/// </summary>
+	public bool NoRootSlots => Target.Defines.Contains("IL2X_GC_NEG_NO_ROOT_SLOTS");
+
+	private readonly Dictionary<(LlvmModule, ResolvedType), string> rootOffsets = [];
+
+	/// <summary>
+	/// Where the references of a value of a struct type lie, as a constant of the module: what the frame of a
+	/// method names for a variable of the type (ref_offsets of il2x_gc_typed_root).
+	/// </summary>
+	public string RootOffsets(LlvmModule module, ResolvedType type, out int count)
+	{
+		var offsets = Layout.ValueReferenceOffsets(type);
+		count = offsets.Count;
+		if (rootOffsets.TryGetValue((module, type), out string? known)) return known;
+
+		string name = module.NewPrivateName("gcrefs");
+		module.Globals.Append(name).Append(" = private unnamed_addr constant [").Append(count.ToString(CultureInfo.InvariantCulture)).Append(" x i32] [")
+			.Append(string.Join(", ", offsets.Select(offset => "i32 " + offset.ToString(CultureInfo.InvariantCulture)))).Append("], align 4\n");
+		rootOffsets.Add((module, type), name);
+		return name;
+	}
+
 	/// <summary>The SIMD level the program was compiled for.</summary>
 	public SimdDescription Simd => Program.Simd;
 

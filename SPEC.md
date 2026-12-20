@@ -46,15 +46,31 @@ Three collectors: **PortableGC** (the default; IL2X's own, a non-moving mark and
 
 ### How references on the stack are found
 
-How PortableGC finds the references that local variables and registers hold is fixed for each compiler; it is not an option.
+How PortableGC finds the references that local variables and registers hold is fixed for each compiler. The one exception is the LLVM target, which has an option for it (`--gc-roots`).
 
 - **`wasm` and `asmjs`: a shadow stack.** These targets give a program no way to read its own stack, so compiled methods keep their references in slots the collector knows, and a slot is cleared when its variable is no longer used. A collection finds exactly the references that are still in use.
 - **Every other compiler (desktop, NaCl, PNaCl): a conservative scan** of the stack and the registers of each thread. Every word there that looks like the address of an object keeps that object alive, whether it is a reference or a number, and whether or not the variable is still used. Inside objects the collector stays exact: it follows the fields by their types.
+- **The LLVM target with `--gc-roots precise`: frames.** Every compiled method that can reach a collection tells the collector which references it holds, and no stack is read at all. See [Precise roots on the LLVM target](#precise-roots-on-the-llvm-target).
 - **BoehmGC** scans stacks conservatively as well, on every target it is available for.
 
 What a program can notice of the conservative scan is under [Weak references](#weak-references) and [Finalizers](#finalizers): an object can live longer than in .NET. How the scan finds the stack of a thread:
 
 The conservative scan reads `[saved SP, stack end)` for each thread, and what the thread put aside when it stopped: its registers, and the stack words of the runtime functions that stopped it. Those functions save registers of their caller on the stack before they use them, and that part of the stack is written over once they return, while the thread still counts as stopped for the whole of a native call or a wait. The stack end comes from the platform at thread attach: Windows `VirtualQuery`, macOS `pthread_get_stackaddr_np`, Linux `pthread_getattr_np`, NaCl `pthread_get_stack_end_np` (main thread only; NaCl reuses freed thread stack blocks, so started threads use a marker in their entry frame, checked against the API end), Emscripten `emscripten_stack_get_base`. A failed call aborts with its name; there is no guessed window. A platform not on this list fails to compile (`#error`) in `il2x_gc_portable.c` until a stack-end method is added. Under `--gc-stress`, each thread also checks that its stack end is above its entry frame and no more than 4MiB above it.
+
+### Precise roots on the LLVM target
+
+A program published with `--target llvm --gc-roots precise` (off by default; programs without threads only so far, see `DOCS.md`) has the same collector and the same heap: nothing moves, and the references inside objects are found as before. What changes is which objects count as in use by the methods that are running. Without the option that is every object a word of a stack or a register points to. With it, it is exactly:
+
+- **a variable or parameter that is still read later.** A variable is taken out when the last statement that reads it is done, not when the method returns. A variable whose address was taken (`ref`, `out`, a struct whose methods are called) and a variable of a `fixed` statement stay until the method returns.
+- **a value a statement has computed and still needs**: the object a method is being called on, the address of a field or an array element, a struct on its way into a call.
+- **the exception that is being thrown**, until a `catch` has it.
+
+What a program can notice, all of it in the direction of .NET:
+
+- **Objects die earlier.** An object whose last use is behind is collected by the next collection, while the method that created it still runs. Finalizers run earlier and weak references lose their targets earlier than in a build without the option, where a stale word of the stack can keep an object for any length of time. The tests that expect an exact number of collected objects pass (`LiveSlots`), which they cannot with the conservative scan.
+- **`GC.KeepAlive` matters**, as in .NET: an object that only native code or a finalizer-sensitive resource still needs has to be kept with it.
+- **A number that looks like an address keeps nothing alive.** A pointer into an object that the program holds as `IntPtr` or `void*` is a number: the object has to be pinned (`fixed`, a pinned `GCHandle`) or referenced elsewhere while the pointer is used. PortableGC never moves an object, so the pointer stays valid for as long as the object lives.
+- An object a method no longer uses can still be kept for a while: a value a statement held when an exception left it stays until its method returns, and the last exception a thread threw stays until the next one is caught.
 
 ### `GC.Collect()`
 

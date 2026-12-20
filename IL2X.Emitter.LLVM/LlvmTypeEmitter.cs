@@ -82,19 +82,26 @@ internal sealed partial class LlvmTypeEmitter
 			code.Append("\n; The static constructor of ").Append(Comment(type.FullName)).Append(" as the runtime calls it\n");
 			code.Append("define internal void @").Append(guarded).Append("() #0 ").Append(state.Personality(module)).Append(" {\n");
 			code.Append("entry:\n");
+
+			// precise roots: the list of frames of the thread is set back to where it is now when an exception arrives here
+			string Caught(string exception) => state.PreciseRoots
+				? "  " + exception + " = load ptr, ptr " + state.Runtime.Global(module, "il2x_exception_current") + ", align 8\n"
+					+ "  call void " + state.Runtime.Function(module, "il2x_gc_unwind_shadow") + "(ptr %frames)\n"
+				: "  " + exception + " = call ptr " + caught + "()\n";
+			if (state.PreciseRoots) code.Append("  %frames = call ptr ").Append(state.Runtime.Function(module, "il2x_gc_shadow_checkpoint")).Append("()\n");
 			code.Append("  invoke void ").Append(state.Function(module, staticConstructor)).Append("()\n");
 			code.Append("          to label %done unwind label %thrown\n");
 			code.Append("done:\n");
 			code.Append("  ret void\n");
 			code.Append(state.CatchAll(module, "thrown"));
-			code.Append("  %exception = call ptr ").Append(caught).Append("()\n");
+			code.Append(Caught("%exception"));
 			code.Append("  %failure = invoke ptr ").Append(state.Runtime.Function(module, "il2x_static_init_failure")).Append("(ptr ").Append(typeName).Append(", ptr %exception)\n");
 			code.Append("          to label %wrapped unwind label %unwrapped\n");
 			code.Append("wrapped:\n");
 			code.Append("  call void ").Append(failed).Append("(ptr %failure)\n");
 			code.Append("  ret void\n");
 			code.Append(state.CatchAll(module, "unwrapped"));
-			code.Append("  %other = call ptr ").Append(caught).Append("()\n");
+			code.Append(Caught("%other"));
 			code.Append("  call void ").Append(failed).Append("(ptr %other)\n");
 			code.Append("  ret void\n");
 			code.Append("}\n");

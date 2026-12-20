@@ -39,6 +39,16 @@ public sealed class LlvmTargetDescription : TargetDescription
 	/// <summary>PortableGC only: collect on every managed allocation (the runtime is compiled with <c>IL2X_GC_STRESS</c>).</summary>
 	public bool GcStress { get; set; }
 
+	/// <summary>
+	/// PortableGC only (<c>--gc-roots precise</c>): every method keeps a list of the references it holds, in a
+	/// frame the collector reads, and the stacks are not scanned. An object is then alive only as long as a
+	/// method still uses it. Programs that start threads or are called by native code are an error so far.
+	/// </summary>
+	public bool PreciseRoots { get; set; }
+
+	/// <summary>How the message of the error ends that a program gets which <see cref="PreciseRoots"/> cannot build yet.</summary>
+	public const string PreciseRootsNotYet = "is not supported with --gc-roots precise yet";
+
 	public LlvmBuildConfiguration Configuration { get; set; } = LlvmBuildConfiguration.Release;
 
 	/// <summary>Write the IR and the runtime, build nothing.</summary>
@@ -105,6 +115,11 @@ public sealed class LlvmTargetDescription : TargetDescription
 		if (!GenerateOnly && FindClang() == null)
 		{
 			reason = "The LLVM target builds with " + ClangNotFound + ", or pass --no-build to only generate the code";
+			return false;
+		}
+		if (PreciseRoots && GarbageCollector != LlvmGarbageCollector.Portable)
+		{
+			reason = "--gc-roots precise is an option of the collector of IL2X and needs --gc portable";
 			return false;
 		}
 		if (Jit)

@@ -81,6 +81,34 @@ internal sealed class LlvmRuntime
 		foreach (var (member, offset) in members) Check(header, name + "_" + member, "offsetof(" + type + ", " + member + ") == " + Number(offset));
 	}
 
+	/// <summary>The header of the collector of IL2X, which declares the frames of the methods.</summary>
+	public const string PortableGcHeader = "il2x_gc_portable.h";
+
+	/// <summary>Size of il2x_gc_frame, and where its members lie.</summary>
+	public const int RootFrameSize = 48, RootFrameCount = 8, RootFrameSlots = 16, RootFrameTypedCount = 24, RootFrameTyped = 32, RootFrameRetainBase = 40;
+
+	/// <summary>Size of il2x_gc_typed_root, and where its members lie.</summary>
+	public const int TypedRootSize = 32, TypedRootAddress = 0, TypedRootType = 8, TypedRootOffsets = 16, TypedRootOffsetCount = 24;
+
+	private bool rootFrames;
+
+	/// <summary>
+	/// The methods of the program keep frames with their references (--gc-roots precise), which the IR writes
+	/// member by member: the layout check holds the runtime to where the members lie, and to being the one
+	/// that reads frames and not the stacks.
+	/// </summary>
+	public void UseRootFrames()
+	{
+		if (rootFrames) return;
+		rootFrames = true;
+		CheckStruct(PortableGcHeader, "il2x_gc_frame", RootFrameSize, ("previous", 0), ("count", RootFrameCount), ("slots", RootFrameSlots),
+			("typed_count", RootFrameTypedCount), ("typed", RootFrameTyped), ("retain_base", RootFrameRetainBase));
+		CheckStruct(PortableGcHeader, "il2x_gc_typed_root", TypedRootSize, ("address", TypedRootAddress), ("type", TypedRootType),
+			("ref_offsets", TypedRootOffsets), ("ref_count", TypedRootOffsetCount));
+		Check(PortableGcHeader, "gc_frame_members", "sizeof(((il2x_gc_frame*)0)->count) == 4 && sizeof(((il2x_gc_frame*)0)->retain_base) == 4 && sizeof(((il2x_gc_typed_root*)0)->ref_count) == 4");
+		Check(PortableGcHeader, "gc_reads_frames", "IL2X_GC_READS_FRAMES");
+	}
+
 	/// <summary>The program has code for arrays of this many dimensions, which reaches the elements at an offset the layout check holds the runtime to.</summary>
 	public void UseMultiDimRank(int rank)
 	{
@@ -205,6 +233,12 @@ internal sealed class LlvmRuntime
 		}
 		if (multiDimRanks.Count != 0) Check("mdarray_lengths", "sizeof(il2x_array_header) == " + Number(LlvmLayout.ArrayHeaderSize) + " && sizeof(il2x_i32) == 4");
 
+		// the IR keeps frames for a collector that reads them: one that scans the stacks would never look
+		if (rootFrames)
+		{
+			output.Append("#if defined(IL2X_GC_CONSERVATIVE)\n#define IL2X_GC_READS_FRAMES 0\n#else\n#define IL2X_GC_READS_FRAMES 1\n#endif\n");
+		}
+
 		// the rows of the tables the program has for the runtime (LlvmEmitter.GenerateTables)
 		foreach (var (name, condition) in tableChecks) Check(name, condition);
 
@@ -287,6 +321,15 @@ internal sealed class LlvmRuntime
 		Function("il2x_gc_native_enter", "void", "", "void (*{0})(void)");
 		Function("il2x_gc_native_leave", "void", "", "void (*{0})(void)");
 		Global("il2x_gc_stop_requested", "i32", "volatile int* {0}");
+
+		// ---- the frames of the methods (--gc-roots precise): only in a runtime that reads them, built without IL2X_GC_CONSERVATIVE ----
+		Function("il2x_gc_frame_push", "void", "ptr", "void (*{0})(il2x_gc_frame*)");
+		Function("il2x_gc_frame_pop", "void", "ptr", "void (*{0})(il2x_gc_frame*)");
+		Function("il2x_gc_retain_reset", "void", "ptr", "void (*{0})(il2x_gc_frame*)");
+		Function("il2x_gc_shadow_checkpoint", "ptr", "", "void* (*{0})(void)");
+		Function("il2x_gc_unwind_shadow", "void", "ptr", "void (*{0})(void*)");
+		Function("il2x_gc_set_thrown", "void", "ptr", "void (*{0})(void*)");
+		Global("il2x_gc_tls_retain_count", "i32", "unsigned* {0}", threadLocal: true);
 
 		// ---- thread static fields: only in a runtime built for a program that has them ----
 		Global("il2x_thread_statics", "ptr", "char** {0}", threadLocal: true);

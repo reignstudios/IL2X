@@ -80,6 +80,18 @@ internal sealed partial class LlvmMethodEmitter
 
 		/// <summary>What the checks of the function jump to: one call for each helper and each place its exception goes.</summary>
 		public List<(string Label, string Helper, string? Unwind)> ThrowBlocks { get; } = [];
+
+		// ---- precise roots (LlvmMethodEmitter.Roots.cs) ----
+
+		/// <summary>The slots of the frame of the function, by the names its code uses for them, in their order in the frame.</summary>
+		public List<string> RootSlots { get; } = [];
+		public HashSet<string> RootSlotNames { get; } = new(StringComparer.Ordinal);
+
+		/// <summary>The memory of the function that holds structs with references, which its frame names with the type.</summary>
+		public List<(string Memory, ResolvedType Type)> TypedRoots { get; } = [];
+
+		/// <summary>The function calls something a collection can start in.</summary>
+		public bool NeedsFrame { get; set; }
 	}
 
 	/// <summary>Memory of a function that the function of a handler inside it uses: a variable of the method (no region), or memory for exception handling.</summary>
@@ -285,7 +297,11 @@ internal sealed partial class LlvmMethodEmitter
 	private string BarrierLabel() => Pad("barrier", EmitBarrier);
 
 	/// <summary>A line that is written as it is: a call that throws nothing stays a call inside a try block.</summary>
-	private void Raw(string text) => code.Append("  ").Append(text).Append('\n');
+	private void Raw(string text)
+	{
+		if (precise && text.StartsWith("ret ", StringComparison.Ordinal)) BeforeReturn();
+		code.Append("  ").Append(text).Append('\n');
+	}
 
 	private static bool IsCall(string text)
 	{
@@ -313,7 +329,12 @@ internal sealed partial class LlvmMethodEmitter
 	{
 		var owner = part;
 		while (!Contains(owner, region)) owner = owner.Parent!;
-		if (owner.Defined.Add(name)) owner.Entry.Append("  ").Append(name).Append(" = alloca ").Append(type).Append(", align ").Append(Number(alignment)).Append('\n');
+		if (owner.Defined.Add(name))
+		{
+			// with precise roots, the exception a handler has taken lies in a slot of the frame of the function
+			if (precise && type == "ptr") RootSlot(owner, name);
+			else owner.Entry.Append("  ").Append(name).Append(" = alloca ").Append(type).Append(", align ").Append(Number(alignment)).Append('\n');
+		}
 		CaptureFrom(owner, new Capture(name, region, type, alignment));
 		return name;
 	}
@@ -387,7 +408,17 @@ internal sealed partial class LlvmMethodEmitter
 			if (filterRegions.TryGetValue(block, out var filtered) && filtered != part.FilterRegion) continue;
 			StartBlock(BlockLabel(block));
 			SetContext(block, block.Region, block.Handler);
-			foreach (var statement in block.Statements) EmitStatement(statement);
+			if (liveness != null)
+			{
+				// a block that ended with a throw left its last values behind
+				ForgetInFlight();
+				Empty(liveness.DeadAtEntry(block));
+			}
+			foreach (var statement in block.Statements)
+			{
+				EmitStatement(statement);
+				EndStatement(liveness?.DeadAfter(statement));
+			}
 			EmitTerminator(block);
 		}
 	}
@@ -420,6 +451,15 @@ internal sealed partial class LlvmMethodEmitter
 	private string Caught()
 	{
 		string exception = NewValue();
+		if (precise)
+		{
+			// what il2x_unwind_caught does, with the frame of this function as the one the thread is back in:
+			// the frames of the functions the exception left are still in its list
+			string current = ThreadVariable("il2x_exception_current");
+			Raw(exception + " = load ptr, ptr " + current + ", align 8");
+			Raw("call void " + state.Runtime.Function(module, "il2x_gc_unwind_shadow") + "(ptr " + Frame + ")");
+			return exception;
+		}
 		Raw(exception + " = call ptr " + state.Runtime.Function(module, "il2x_unwind_caught") + "()");
 		return exception;
 	}
@@ -532,6 +572,9 @@ internal sealed partial class LlvmMethodEmitter
 
 		// an exception of the system that is not one of the program passes
 		Raw("%thrown = call ptr " + state.Runtime.Function(module, "il2x_unwind_thrown") + "(ptr %information)");
+
+		// precise roots: a filter can throw and catch exceptions of its own, and the one it is asked about is still on its way
+		if (precise) Raw("store ptr %thrown, ptr " + OwnSlot("%gcthrown") + ", align 8");
 		Raw("%ours = icmp ne ptr %thrown, null");
 		Raw("br i1 %ours, label %search, label %pass");
 		StartBlock("search");
@@ -563,6 +606,7 @@ internal sealed partial class LlvmMethodEmitter
 			Raw("br i1 " + matches + ", label %" + take + ", label %" + next);
 			StartBlock(next);
 		}
+		if (precise) SetThrown("%thrown");
 		Raw("br label %pass");
 		StartBlock("pass");
 		Raw("ret i32 0");
@@ -571,6 +615,7 @@ internal sealed partial class LlvmMethodEmitter
 			StartBlock("take" + HandlerNumber(region.Handlers[i]));
 			Raw("store i32 " + Number(i) + ", ptr " + TakenSlot(region) + ", align 4");
 			Raw("call void " + state.Runtime.Function(module, "il2x_unwind_take") + "(ptr %thrown)");
+			if (precise) SetThrown("%thrown");
 			Raw("ret i32 1");
 		}
 		EmitBlocks(body.Blocks.Where(block => filterRegions.TryGetValue(block, out var filtered) && filtered == region));
@@ -607,14 +652,22 @@ internal sealed partial class LlvmMethodEmitter
 			.Append(" takes an exception: its filters, which the system runs while it looks for the handler\n");
 		handlerFunctions.Append("define internal i32 ").Append(function.Function).Append("(ptr %information, ptr %frame) #0");
 		if (function.Pads.Count != 0) handlerFunctions.Append(Personality());
-		handlerFunctions.Append(" {\nentry:\n").Append(EntryOf(function, recover.ToString())).Append(function.Code).Append("}\n");
+		handlerFunctions.Append(" {\nentry:\n").Append(EntryOf(function, recover.ToString())).Append(CodeOf(function)).Append("}\n");
 
 		(part, contextAnchor, contextRegion, contextHandler, unwind, unwindKnown) = (outerPart, outerAnchor, outerRegion, outerHandler, outerUnwind, outerKnown);
 		return function.Function;
 	}
 
 	/// <summary>The name is an address the function was given or has found, not memory of its own frame.</summary>
-	private bool IsAddressIn(Part function, string name) => function.CapturedNames.Contains(name) || addressParameters.Contains(name);
+	/// <remarks>
+	/// With precise roots every name counts as one: a slot of the frame is an address in an array, and the
+	/// others go the same way because of what LLVM 22 makes of a filter function whose entry block the link
+	/// has split (the frame is linked there, and the link inlines that call): an address that
+	/// llvm.localrecover gives is then computed again in the block that uses it, without the distance of the
+	/// frame pointer (TryHandlerLocals, "filter": the filter read other memory for its int variables). A
+	/// pointer that is loaded in the entry block is an ordinary value.
+	/// </remarks>
+	private bool IsAddressIn(Part function, string name) => precise || function.CapturedNames.Contains(name) || addressParameters.Contains(name);
 
 	/// <summary>
 	/// The entry block of a function: its memory and, when filter functions inside it reach memory through
@@ -623,8 +676,13 @@ internal sealed partial class LlvmMethodEmitter
 	/// </summary>
 	private string EntryOf(Part function, string found = "")
 	{
-		var text = new StringBuilder().Append(function.Entry).Append(found);
-		if (function.Escaped.Count == 0) return text.ToString();
+		var text = new StringBuilder();
+		if (precise) text.Append(FramePrologue(function));
+		text.Append(function.Entry).Append(found);
+
+		// the frame is linked last: llvm.localescape has to stay in the entry block, and the call that links
+		// the frame can become code with branches when the link inlines it
+		if (function.Escaped.Count == 0) return precise ? text.Append(FrameLink(function)).ToString() : text.ToString();
 
 		var named = new List<string>();
 		foreach (string name in function.Escaped)
@@ -639,6 +697,7 @@ internal sealed partial class LlvmMethodEmitter
 			named.Add("ptr " + name + ".kept");
 		}
 		text.Append("  call void (...) ").Append(state.Runtime.Function(module, "llvm.localescape")).Append('(').Append(string.Join(", ", named)).Append(")\n");
+		if (precise) text.Append(FrameLink(function));
 		return text.ToString();
 	}
 
@@ -646,6 +705,9 @@ internal sealed partial class LlvmMethodEmitter
 	{
 		// handlers that ignore the exception object ('catch (X)' without a variable) do not need it stored
 		if (handlersUsingException.Contains(handler)) Raw("store ptr " + exception + ", ptr " + CaughtSlot(handler) + ", align 8");
+
+		// precise roots: the exception has arrived, and only the handler keeps it alive from here on
+		if (precise) SetThrown("null");
 		Raw("br label %" + BlockLabel(handler.Entry));
 	}
 
@@ -696,6 +758,9 @@ internal sealed partial class LlvmMethodEmitter
 		part = new Part(outerPart, handler, null, "@" + name);
 		SetUnwind(null);
 		Line("%unwinding = load ptr, ptr " + ThreadVariable("il2x_exception_current") + ", align 8");
+
+		// precise roots: the handler can throw and catch exceptions of its own, and the one that runs it is still on its way
+		if (precise) Raw("store ptr %unwinding, ptr " + OwnSlot("%gcunwinding") + ", align 8");
 		Line("br label %" + BlockLabel(handler.Entry));
 		EmitBlocks(body.Blocks.Where(block => IsInside(block, region, handler)));
 		FinishPart();
@@ -705,7 +770,7 @@ internal sealed partial class LlvmMethodEmitter
 		handlerFunctions.Append("define internal void @").Append(name).Append('(').Append(string.Join(", ", part.Captured.Select(capture => "ptr " + capture.Name))).Append(')')
 			.Append(part.Escaped.Count != 0 ? " #2" : " #0");
 		if (part.Pads.Count != 0) handlerFunctions.Append(Personality());
-		handlerFunctions.Append(" {\nentry:\n").Append(EntryOf(part)).Append(part.Code).Append("}\n");
+		handlerFunctions.Append(" {\nentry:\n").Append(EntryOf(part)).Append(CodeOf(part)).Append("}\n");
 
 		var result = new UnwindHandler("@" + name, part.Captured);
 		unwindHandlers.Add(handler, result);
@@ -763,6 +828,7 @@ internal sealed partial class LlvmMethodEmitter
 		{
 			// the exception that ran the handler goes on
 			Line("store ptr %unwinding, ptr " + ThreadVariable("il2x_exception_current") + ", align 8");
+			if (precise) SetThrown("%unwinding");
 			Line("ret void");
 			return;
 		}
@@ -800,6 +866,7 @@ internal sealed partial class LlvmMethodEmitter
 	{
 		var handler = endFilter.Handler;
 		string taken = Condition(endFilter.Value);
+		EndStatement(null);
 		Line("br i1 " + taken + ", label %take" + HandlerNumber(handler) + ", label %" + FilterEndLabel(handler));
 	}
 }

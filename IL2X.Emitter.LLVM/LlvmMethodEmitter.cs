@@ -58,6 +58,8 @@ internal sealed partial class LlvmMethodEmitter
 		types = state.Types;
 		zeroLocals = body.InitLocals && !state.Program.Optimization.DisableStackNulling;
 		part = root = new Part(null, null, null, "@" + state.Names.Method(method));
+		precise = state.PreciseRoots;
+		if (precise) liveness = LlvmRootLiveness.Analyze(body, IsTracked);
 	}
 
 	/// <summary>Appends the function of the method to the module.</summary>
@@ -84,7 +86,7 @@ internal sealed partial class LlvmMethodEmitter
 		// a function whose frame its filter functions read is never inlined: LLVM does not allow it
 		output.Append("define ").Append(signature).Append(method.Definition.NoInlining || root.Escaped.Count != 0 ? " #2" : " #0");
 		if (root.Pads.Count != 0) output.Append(Personality());
-		output.Append(" {\nentry:\n").Append(EntryOf(root)).Append(root.Code).Append("}\n");
+		output.Append(" {\nentry:\n").Append(EntryOf(root)).Append(CodeOf(root)).Append("}\n");
 		output.Append(handlerFunctions);
 		return output.ToString();
 	}
@@ -97,6 +99,7 @@ internal sealed partial class LlvmMethodEmitter
 	/// </summary>
 	private void Line(string text)
 	{
+		if (precise && IsCall(text)) BeforeCall(text);
 		if (IsCall(text) && Unwind() is { } pad) Invoke(text, pad);
 		else Raw(text);
 	}
@@ -154,6 +157,7 @@ internal sealed partial class LlvmMethodEmitter
 		{
 			string parameter = "%p" + Number(variable.Index);
 			addressParameters.Add(parameter);
+			if (precise) RootMemory(root, parameter, variable.Type, zero: false);
 			return parameter;
 		}
 
@@ -167,7 +171,11 @@ internal sealed partial class LlvmMethodEmitter
 			IRVariableKind.Temp => "%tmp",
 			_ => "%slot"
 		} + Number(variable.Index);
-		entry.Append("  ").Append(slot).Append(" = alloca ").Append(type).Append(", align ").Append(alignment).Append('\n');
+		// with precise roots, a reference lies in a slot of the frame of the method, under the same name
+		bool inFrame = precise && IsRootValue(variable.Type);
+		if (inFrame) RootSlot(root, slot);
+		else entry.Append("  ").Append(slot).Append(" = alloca ").Append(type).Append(", align ").Append(alignment).Append('\n');
+		if (precise && !inFrame) RootMemory(root, slot, variable.Type, zero: variable.Kind != IRVariableKind.Parameter && !(zeroLocals && variable.Kind == IRVariableKind.Local));
 
 		const string store = "  store ";
 		if (variable.Kind == IRVariableKind.Parameter)
@@ -202,6 +210,11 @@ internal sealed partial class LlvmMethodEmitter
 	{
 		string memory = "%st" + Number(nextTemporary++);
 		entry.Append("  ").Append(memory).Append(" = alloca ").Append(state.ValueType(type)).Append(", align ").Append(Number(state.Layout.AlignOf(type))).Append('\n');
+		if (precise)
+		{
+			RootMemory(part, memory, type, zero: true);
+			if (IsRootStruct(type)) statementTemporaries.Add((memory, state.Layout.SizeOf(type)));
+		}
 		return memory;
 	}
 
@@ -557,7 +570,7 @@ internal sealed partial class LlvmMethodEmitter
 
 	// ---- expressions ----
 
-	private Value Expr(IRExpression expression)
+	private Value Evaluate(IRExpression expression)
 	{
 		switch (expression)
 		{
@@ -1065,6 +1078,10 @@ internal sealed partial class LlvmMethodEmitter
 		IReadOnlyList<(ResolvedMethod Implementation, IReadOnlyList<ResolvedType> Types)>? fewTargets = null;
 		var immediates = Immediates(target, arguments);
 
+		// precise roots: a method of the program that is called by name keeps its arguments alive itself
+		int argumentsFrom = inFlight.Count;
+		bool keepsArguments = immediates == null && (target.IsStatic || call.Kind == IRCallKind.Direct) && KeepsItsArguments(target);
+
 		if (immediates != null)
 		{
 			function = state.Bridge.Function(module, target, immediates);
@@ -1109,10 +1126,18 @@ internal sealed partial class LlvmMethodEmitter
 				list.Append("ptr ").Append(state.EntryGuard(module, entryFunction.Method));
 				continue;
 			}
-			Argument(list, arguments[i], target.ParameterTypes[i - first]);
+			Argument(list, arguments[i], target.ParameterTypes[i - first], keepsArguments);
 		}
 
-		return fewTargets != null ? CallOneOf(call, receiver!, fewTargets, list) : CallWith(function, list, target.ReturnType);
+		if (keepsArguments)
+		{
+			// what the runtime retains of the arguments would keep them alive for the whole call
+			if (retainsPossible) CutRetained();
+			consumedFrom = argumentsFrom;
+		}
+		var result = fewTargets != null ? CallOneOf(call, receiver!, fewTargets, list) : CallWith(function, list, target.ReturnType);
+		consumedFrom = -1;
+		return result;
 	}
 
 	/// <summary>
@@ -1228,7 +1253,7 @@ internal sealed partial class LlvmMethodEmitter
 	}
 
 	/// <summary>Appends an argument to the list of a call, as the callee takes a value of the type of its parameter (see <see cref="LlvmEmitState.PassedType"/>).</summary>
-	private void Argument(StringBuilder list, IRExpression argument, ResolvedType parameterType)
+	private void Argument(StringBuilder list, IRExpression argument, ResolvedType parameterType, bool calleeKeeps = false)
 	{
 		var value = As(argument, parameterType);
 		if (parameterType.Kind == ResolvedTypeKind.Struct)
@@ -1236,7 +1261,12 @@ internal sealed partial class LlvmMethodEmitter
 			string passedType = state.PassedType(parameterType);
 			if (passedType != "ptr")
 			{
+				string memory = value.Text;
+				bool handedOver = calleeKeeps && value.Fresh && IsRootStruct(parameterType);
 				value = LoadPassed(value, passedType);
+
+				// precise roots: the callee has the value now, and the memory it came back into would keep it alive beyond that
+				if (handedOver) Line("call void " + state.Runtime.Function(module, "llvm.memset.p0.i64") + "(ptr " + memory + ", i8 0, i64 " + Number(state.Layout.SizeOf(parameterType)) + ", i1 false)");
 			}
 			else if (value.Fresh)
 			{
@@ -1424,6 +1454,7 @@ internal sealed partial class LlvmMethodEmitter
 		switch (block.Terminator)
 		{
 			case IRJump jump:
+				EndStatement(liveness?.DeadAfterTerminator(block));
 				EmitSafepointIfBackEdge(block, jump.Target);
 				Line("br label %" + BlockLabel(jump.Target));
 				break;
@@ -1433,6 +1464,7 @@ internal sealed partial class LlvmMethodEmitter
 				EmitSafepointIfBackEdge(block, branch.IfTrue);
 				EmitSafepointIfBackEdge(block, branch.IfFalse);
 				string condition = Condition(branch.Condition);
+				EndStatement(liveness?.DeadAfterTerminator(block));
 				Line("br i1 " + condition + ", label %" + BlockLabel(branch.IfTrue) + ", label %" + BlockLabel(branch.IfFalse));
 				break;
 			}
@@ -1445,6 +1477,7 @@ internal sealed partial class LlvmMethodEmitter
 				{
 					cases.Append(" i32 ").Append(Number(i)).Append(", label %").Append(BlockLabel(jumpTable.Targets[i]));
 				}
+				EndStatement(liveness?.DeadAfterTerminator(block));
 				Line("switch i32 " + value.Text + ", label %" + BlockLabel(jumpTable.Default) + " [" + cases + " ]");
 				break;
 			}
@@ -1481,10 +1514,12 @@ internal sealed partial class LlvmMethodEmitter
 				break;
 
 			case IRLeave leave:
+				EndStatement(liveness?.DeadAfterTerminator(block));
 				EmitLeave(block, leave.Target);
 				break;
 
 			case IREndFinally endFinally:
+				EndStatement(liveness?.DeadAfterTerminator(block));
 				EmitEndFinally(endFinally.Handler.Region);
 				break;
 
