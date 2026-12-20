@@ -1535,6 +1535,7 @@ internal sealed partial class LlvmMethodEmitter
 						}
 						value = LoadPassed(value, passedType);
 					}
+					KeepReturned(value, method.ReturnType);
 					Line("ret " + value.Type + " " + value.Text);
 				}
 				break;

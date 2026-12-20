@@ -51,6 +51,19 @@ internal sealed class LlvmEmitState
 	/// </summary>
 	public bool AllNeverCollect => Target.Defines.Contains("IL2X_GC_NEG_NEVER_COLLECTS");
 
+	/// <summary>
+	/// With <c>IL2X_GC_NEG_LOOP_CHECKS</c> the question of a loop whether a collection waits does not count as
+	/// a place a collection starts in: the negative control of the frames of methods with loops, in a program
+	/// with threads.
+	/// </summary>
+	public bool LoopChecksUncounted => Target.Defines.Contains("IL2X_GC_NEG_LOOP_CHECKS");
+
+	/// <summary>
+	/// With <c>IL2X_GC_NEG_RETURN_UNROOTED</c> the value a function returns is not kept while its frame
+	/// leaves the list of the thread: the negative control of that slot, in a program with threads.
+	/// </summary>
+	public bool ReturnsUnrooted => Target.Defines.Contains("IL2X_GC_NEG_RETURN_UNROOTED");
+
 	/// <summary>What the callers of a method have to know of it for precise roots.</summary>
 	public sealed class RootSummaryOf
 	{

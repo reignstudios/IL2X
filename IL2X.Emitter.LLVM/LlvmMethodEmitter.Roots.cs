@@ -46,6 +46,14 @@ namespace IL2X.Emitter.LLVM;
 /// the list was in a variable. On the way to a throw that leaves the method nothing is cut: the function
 /// that catches the exception does it.
 ///
+/// Threads: a thread stops for a collection of another thread only where its frames are complete. In a
+/// program with threads the question of a loop whether a collection waits is a call a collection can start
+/// in, so a method with a loop keeps what it uses across the question in its frame. The call that takes a
+/// frame out of the list stops too, with the frame still in the list: the value the function returns is
+/// written into a slot of that frame first (<see cref="KeepReturned"/>). A thread in native code counts as
+/// stopped, and its frames are read meanwhile: nothing is written into a frame between the two calls that
+/// bracket native code. A function native code calls has no frame (see <see cref="ChooseRoots"/>).
+///
 /// Exceptions: the object on its way is the thread's "thrown" root from the throw on. A filter function and
 /// the function of a finally handler keep it in a slot of their own frame while they run, since code in them
 /// can throw and catch other exceptions, and name it again when they end. A catch sets the list of frames
@@ -419,6 +427,20 @@ internal sealed partial class LlvmMethodEmitter
 			bool needed = variable != null ? Needed(variable) : temporaryCalls.TryGetValue(memory, out var record) ? everywhere || Collects(record) : anywhere;
 			if (needed) root.TypedRoots.Add((memory, type));
 		}
+
+		// the value the function returns, while its frame leaves the list (KeepReturned)
+		if (keepsReturned && HasFrame(root))
+		{
+			root.RootSlots.Add(ReturnedSlot);
+			root.RootSlotNames.Add(ReturnedSlot);
+		}
+
+		// A function native code calls is written to hold no references (EmitCallFromNative of the compiler):
+		// a frame would be linked before the thread has said that it runs code of the program again.
+		if (calledByNativeCode && HasFrame(root))
+		{
+			throw new CompilationException($"Internal error: '{method.FullName}' is called by native code and holds references, which --gc-roots precise cannot keep there");
+		}
 	}
 
 	/// <summary>The calls written since this was last asked, when there were any.</summary>
@@ -526,7 +548,13 @@ internal sealed partial class LlvmMethodEmitter
 		if (!HasFrame(function))
 		{
 			if (!function.NeedsFrame) return "";
-			return "  " + Frame + ".start = load i32, ptr " + state.Runtime.Global(module, "il2x_gc_tls_retain_count") + ", align 4\n"
+			string counter = state.Runtime.Global(module, "il2x_gc_tls_retain_count"), address = "";
+			if (state.Runtime.IsThreadLocal("il2x_gc_tls_retain_count"))
+			{
+				address = "  " + Frame + ".counter = call ptr " + state.Runtime.Function(module, "llvm.threadlocal.address.p0") + "(ptr " + counter + ")\n";
+				counter = Frame + ".counter";
+			}
+			return address + "  " + Frame + ".start = load i32, ptr " + counter + ", align 4\n"
 				+ "  store i32 " + Frame + ".start, ptr " + Frame + ".base, align 4\n";
 		}
 
@@ -621,6 +649,7 @@ internal sealed partial class LlvmMethodEmitter
 		if (text.EndsWith(" #1", StringComparison.Ordinal)) return;
 		string? name = CalledFunction(text);
 		if (name != null && NeverCollects(name)) return;
+		if (name == "il2x_gc_safepoint_slow" && state.LoopChecksUncounted) return;
 
 		callsAnything = true;
 
@@ -645,8 +674,12 @@ internal sealed partial class LlvmMethodEmitter
 		{
 			calls.Collects = true;
 
+			// The question of a loop whether a collection waits: the thread stops there, so the method is one
+			// a collection can start in, but nothing runs on the thread and nothing is retained for it.
+			if (name == "il2x_gc_safepoint_slow") summary.Collects = true;
+
 			// what the runtime retains is cut back by the function that catches the exception
-			if (!leaving)
+			else if (!leaving)
 			{
 				summary.Collects = true;
 				part.NeedsFrame = true;
@@ -781,6 +814,27 @@ internal sealed partial class LlvmMethodEmitter
 		code.Append("  call void ").Append(state.Runtime.Function(module, "il2x_gc_retain_reset")).Append("(ptr ").Append(Frame).Append(")\n");
 		code.Append("  br label %").Append(next).Append('\n');
 		StartBlock(next);
+	}
+
+	/// <summary>The slot of a frame for the value its function returns, see <see cref="KeepReturned"/>.</summary>
+	private const string ReturnedSlot = "%gcret";
+
+	private bool keepsReturned;
+
+	/// <summary>
+	/// In a program with threads, a function that takes its frame out of the list of the thread stops there
+	/// when a collection waits (il2x_gc_frame_pop), with the frame still in the list. The value it returns is
+	/// in a register by then, and the caller stores it only afterwards: so it is written into a slot of the
+	/// frame that is leaving, which keeps the object for that one collection. Objects do not move, so the
+	/// register still holds the value afterwards. A struct that is returned through memory lies in memory of
+	/// the caller, which its frame names.
+	/// </summary>
+	private void KeepReturned(Value value, ResolvedType type)
+	{
+		if (!precise || !state.Threads || part != root || state.ReturnsUnrooted) return;
+		if (!IsRootValue(type) && !IsRootStruct(type)) return;
+		keepsReturned = true;
+		FrameOnlyLine("store " + value.Type + " " + value.Text + ", ptr " + ReturnedSlot + ", align 8");
 	}
 
 	/// <summary>Before a function returns: its frame leaves the list of the thread.</summary>

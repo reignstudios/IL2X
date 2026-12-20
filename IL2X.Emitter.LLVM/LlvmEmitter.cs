@@ -35,16 +35,6 @@ public sealed partial class LlvmEmitter : IEmitter
 
 		var result = new EmitResult { TargetName = target.TargetName, Simd = context.Simd, OutputDirectory = context.OutputDirectory };
 
-		// --gc-roots precise: the frames are written for one thread that only the program itself calls, so far
-		if (state.PreciseRoots)
-		{
-			if (state.Threads) context.Diagnostics.Error("A program that starts threads " + LlvmTargetDescription.PreciseRootsNotYet);
-			if (state.Types.CallbackEnter is { } enter && context.Program.Methods.Contains(enter))
-			{
-				context.Diagnostics.Error("A program with methods that native code calls " + LlvmTargetDescription.PreciseRootsNotYet);
-			}
-			if (context.Diagnostics.HasErrors) return result;
-		}
 
 		// ---- generate ----
 		try

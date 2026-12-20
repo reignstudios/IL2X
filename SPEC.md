@@ -59,7 +59,7 @@ The conservative scan reads `[saved SP, stack end)` for each thread, and what th
 
 ### Precise roots on the LLVM target
 
-A program published with `--target llvm --gc-roots precise` (off by default; programs without threads only so far, see `DOCS.md`) has the same collector and the same heap: nothing moves, and the references inside objects are found as before. What changes is which objects count as in use by the methods that are running. Without the option that is every object a word of a stack or a register points to. With it, it is exactly:
+A program published with `--target llvm --gc-roots precise` (off by default, see `DOCS.md`) has the same collector and the same heap: nothing moves, and the references inside objects are found as before. What changes is which objects count as in use by the methods that are running. Without the option that is every object a word of a stack or a register points to. With it, it is exactly:
 
 - **a variable or parameter that is still read later.** A variable is taken out when the last statement that reads it is done, not when the method returns. A variable whose address was taken (`ref`, `out`, a struct whose methods are called) and a variable of a `fixed` statement stay until the method returns or an exception leaves it.
 - **a value a statement has computed and still needs**: the object a method is being called on, the address of a field or an array element, a struct on its way into a call.

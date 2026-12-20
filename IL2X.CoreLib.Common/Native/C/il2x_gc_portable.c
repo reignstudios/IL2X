@@ -449,8 +449,40 @@ static void il2x_gc_set_blocking(il2x_gc_thread* self);
  */
 static il2x_raw_mutex il2x_gc_heap_mutex = IL2X_RAW_MUTEX_INIT;
 
+/*
+ * A thread that has the heap lock and has read that no stop is asked for says that it runs again and
+ * goes on. Between that read and the store of its state, the thread that collects can ask for the stop
+ * and still read this thread as stopped; it then waits for the heap lock, and when it has it, it marks
+ * while this thread runs code of the program. il2x_gc_collecting closes that: it is set and cleared
+ * under the heap lock only, and before the stop is asked for, so a thread that holds the lock and reads
+ * it as 0 knows that no collection has begun, and the one that begins later reads its state as running
+ * (the lock is released and taken in between).
+ *
+ * So far only where the collector reads the frames of real threads (the LLVM target with --gc-roots
+ * precise), where a stress build sees the race as "mark-roots-mutated" (GcThreadAttachStress, debug).
+ * With the conservative scan the same window exists; whether it is closed there the same way is not
+ * decided.
+ */
+#if !defined(IL2X_GC_CONSERVATIVE) && !defined(IL2X_THREAD_EMULATION) && !defined(IL2X_GC_NEG_HEAP_LOCK_RACE)
+#define IL2X_GC_HEAP_LOCK_SEES_COLLECTION
+#define IL2X_GC_HEAP_LOCK_HAS_TO_WAIT (il2x_gc_stop_requested || il2x_gc_collecting != 0)
+#define IL2X_GC_HEAP_LOCK_TAKEN 1
+#else
+/* the function is the one it was: no answer, and the request alone makes it wait */
+#define IL2X_GC_HEAP_LOCK_HAS_TO_WAIT il2x_gc_stop_requested
+#define IL2X_GC_HEAP_LOCK_TAKEN
+#endif
+
+/*
+ * wanted_to_collect: the caller takes the lock to begin a collection. When another thread has begun one,
+ * it does not wait for the lock and collect once more: it gives up, without the lock, and the answer is 0.
+ */
 IL2X_GC_STOP_FRAME
+#if defined(IL2X_GC_HEAP_LOCK_SEES_COLLECTION)
+static int il2x_gc_heap_lock_for(int wanted_to_collect)
+#else
 static void il2x_gc_heap_lock(void)
+#endif
 {
 #if defined(IL2X_GC_HAS_STACK_SCAN)
 	volatile char frame = 0;
@@ -464,7 +496,7 @@ static void il2x_gc_heap_lock(void)
 	if (il2x_gc_self != 0 && il2x_gc_self == il2x_gc_stw_owner)
 	{
 		il2x_raw_mutex_lock(&il2x_gc_heap_mutex);
-		return;
+		return IL2X_GC_HEAP_LOCK_TAKEN;
 	}
 	for (;;)
 	{
@@ -478,7 +510,7 @@ static void il2x_gc_heap_lock(void)
 			il2x_gc_set_blocking(il2x_gc_self);
 		}
 		il2x_raw_mutex_lock(&il2x_gc_heap_mutex);
-		if (il2x_gc_stop_requested)
+		if (IL2X_GC_HEAP_LOCK_HAS_TO_WAIT)
 		{
 			il2x_raw_mutex_unlock(&il2x_gc_heap_mutex);
 			/*
@@ -486,15 +518,31 @@ static void il2x_gc_heap_lock(void)
 			 * left when it stopped above still holds: it has not left this function since.
 			 */
 			if (il2x_gc_self != 0) il2x_gc_self->state = IL2X_GC_STATE_SAFEPOINT;
+#if defined(IL2X_GC_HEAP_LOCK_SEES_COLLECTION)
+			if (wanted_to_collect)
+			{
+				/* stops for that collection if it has asked already, and runs again */
+				il2x_gc_cooperate();
+				return 0;
+			}
+			il2x_gc_yield(); /* the collection has begun and may not have asked the threads to stop yet */
+#endif
 			while (il2x_gc_stop_requested) il2x_gc_yield();
 			continue;
 		}
 		/* Hold the heap lock across the BLOCKING→RUNNING flip so mark (which takes this lock)
 		 * cannot run while we resume. */
 		if (il2x_gc_self != 0) il2x_gc_self->state = IL2X_GC_STATE_RUNNING;
-		return;
+		return IL2X_GC_HEAP_LOCK_TAKEN;
 	}
 }
+
+#if defined(IL2X_GC_HEAP_LOCK_SEES_COLLECTION)
+static void il2x_gc_heap_lock(void)
+{
+	(void)il2x_gc_heap_lock_for(0);
+}
+#endif
 
 static void il2x_gc_heap_unlock(void)
 {
@@ -2063,6 +2111,21 @@ static void il2x_gc_mark_roots(void)
 				&& snap_state != IL2X_GC_STATE_RUNNING);
 			int content_changed = 0;
 			unsigned si;
+#if defined(IL2X_THREADS)
+			/*
+			 * A thread that was told to run again just before this collection asked for its stop says
+			 * that it runs, reads the request and stops again without touching a frame (the loop of
+			 * il2x_gc_cooperate_after). Seen here in between, it is no thread that runs during the mark:
+			 * that one stays running, or has moved its frames.
+			 */
+			if (became_running)
+			{
+				unsigned waits;
+				for (waits = 0; waits != 1000u && *(volatile il2x_u32*)&thread->state == IL2X_GC_STATE_RUNNING; ++waits)
+					il2x_gc_yield();
+				became_running = *(volatile il2x_u32*)&thread->state == IL2X_GC_STATE_RUNNING;
+			}
+#endif
 			for (si = 0; si != snap_n; ++si)
 			{
 				il2x_gc_frame* s = snap_frames[si];
@@ -2902,7 +2965,11 @@ static void il2x_gc_collect_world(void)
 		return;
 	}
 
+#if defined(IL2X_THREADS) && defined(IL2X_GC_HEAP_LOCK_SEES_COLLECTION)
+	if (!il2x_gc_heap_lock_for(1)) return; /* another thread collects */
+#else
 	IL2X_GC_HEAP_LOCK();
+#endif
 	if (il2x_gc_collecting)
 	{
 		IL2X_GC_HEAP_UNLOCK();
