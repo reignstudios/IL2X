@@ -111,23 +111,32 @@ public sealed partial class LlvmEmitter : IEmitter
 		}
 
 
+		// --jit: the package is made of the object files, before the link, which takes the loader and what the
+		// loader has to know of the program
+		var package = new List<string>();
+		if (target.Jit)
+		{
+			request.BeforeLink = objects =>
+			{
+				try
+				{
+					var (packageFiles, linkArguments) = LlvmJitPackage.Write(request.Name, request.OutputDirectory, request.ObjectDirectory, objects);
+					package.AddRange(packageFiles);
+					return (true, linkArguments);
+				}
+				catch (Exception exception) when (exception is CompilationException or IOException or UnauthorizedAccessException or DllNotFoundException or BadImageFormatException)
+				{
+					return (false, $"The package of --jit could not be written: {exception.Message}");
+				}
+			};
+		}
+
 		var build = toolchain.Build(request);
 		if (build.Success)
 		{
 			CopyDataFiles(data, Path.GetDirectoryName(build.ExecutablePath!)!);
 			result.Executable = new BuiltExecutable(toolchain.Name, build.ExecutablePath!);
-			if (target.Jit)
-			{
-				try
-				{
-					result.PackageFiles.AddRange(LlvmJitPackage.Write(request.Name, request.OutputDirectory, request.ObjectDirectory, build.Objects!));
-				}
-				catch (Exception exception) when (exception is CompilationException or IOException or UnauthorizedAccessException or DllNotFoundException or BadImageFormatException)
-				{
-					context.Diagnostics.Error($"The package of --jit could not be written: {exception.Message}");
-					result.Success = false;
-				}
-			}
+			result.PackageFiles.AddRange(package);
 			string warnings = build.Output.Trim();
 			if (warnings.Length != 0) context.Diagnostics.Warning($"{toolchain.Name} reported:\n{warnings}");
 		}

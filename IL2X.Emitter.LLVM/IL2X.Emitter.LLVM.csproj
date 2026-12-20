@@ -30,6 +30,7 @@
   <!-- The compile step of the package of the jit option: a program of its own, built when a program is published with the option. -->
   <ItemGroup>
     <EmbeddedResource Include="Jit\il2x_jit.c" LogicalName="IL2X.Jit.il2x_jit.c" />
+    <EmbeddedResource Include="Jit\il2x_jit_loader.c" LogicalName="IL2X.Jit.il2x_jit_loader.c" />
   </ItemGroup>
 
   <!-- A file is shared or belongs to the target, never both: the same name in both folders would be embedded twice. -->

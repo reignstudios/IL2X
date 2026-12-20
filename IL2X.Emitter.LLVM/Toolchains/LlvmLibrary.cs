@@ -37,6 +37,7 @@ internal sealed class LlvmLibrary : IDisposable
 	[UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate int ParseBitcodeFunction(IntPtr context, IntPtr buffer, out IntPtr module);
 	[UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate int LinkModulesFunction(IntPtr destination, IntPtr source);
 	[UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate void SetIdentifierFunction(IntPtr module, byte[] name, nuint length);
+	[UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate IntPtr GetNameFunction(IntPtr value, out nuint length);
 
 	private readonly IntPtr library;
 	private readonly GetVersionFunction getVersion;
@@ -50,6 +51,9 @@ internal sealed class LlvmLibrary : IDisposable
 	private readonly ParseBitcodeFunction parseBitcode;
 	private readonly LinkModulesFunction linkModules;
 	private readonly SetIdentifierFunction setModuleIdentifier, setSourceFileName;
+	private readonly GetPointerFunction getFirstFunction, getNextFunction, getFirstGlobal, getNextGlobal, getFirstUse;
+	private readonly GetSeverityFunction isDeclaration, getDllStorageClass;
+	private readonly GetNameFunction getValueName;
 
 	// the handler LLVM reports problems to, kept so that it is not collected while LLVM holds its address
 	private readonly DiagnosticHandler diagnosticHandler;
@@ -75,6 +79,14 @@ internal sealed class LlvmLibrary : IDisposable
 		linkModules = Function<LinkModulesFunction>("LLVMLinkModules2");
 		setModuleIdentifier = Function<SetIdentifierFunction>("LLVMSetModuleIdentifier");
 		setSourceFileName = Function<SetIdentifierFunction>("LLVMSetSourceFileName");
+		getFirstFunction = Function<GetPointerFunction>("LLVMGetFirstFunction");
+		getNextFunction = Function<GetPointerFunction>("LLVMGetNextFunction");
+		getFirstGlobal = Function<GetPointerFunction>("LLVMGetFirstGlobal");
+		getNextGlobal = Function<GetPointerFunction>("LLVMGetNextGlobal");
+		getFirstUse = Function<GetPointerFunction>("LLVMGetFirstUse");
+		isDeclaration = Function<GetSeverityFunction>("LLVMIsDeclaration");
+		getDllStorageClass = Function<GetSeverityFunction>("LLVMGetDLLStorageClass");
+		getValueName = Function<GetNameFunction>("LLVMGetValueName2");
 		diagnosticHandler = OnDiagnostic;
 	}
 
@@ -107,9 +119,11 @@ internal sealed class LlvmLibrary : IDisposable
 	/// Makes one module of bitcode files and returns it as bitcode: what the linker would make of them, before
 	/// anything is optimized. <paramref name="files"/> are read in their order; <paramref name="name"/> is the
 	/// name the module is known by. Throws with what LLVM said when a file is no bitcode or the modules do not
-	/// fit together.
+	/// fit together. <paramref name="outside"/> gets every name the module uses and does not define: what the
+	/// program takes from the C library, Windows and other libraries, and the intrinsics of LLVM ("llvm.").
+	/// A variable of a DLL is left out: nothing has an address for it that code could use directly.
 	/// </summary>
-	public byte[] Merge(IReadOnlyList<string> files, string name)
+	public byte[] Merge(IReadOnlyList<string> files, string name, List<(string Name, bool IsFunction)> outside)
 	{
 		IntPtr context = contextCreate();
 		IntPtr program = IntPtr.Zero;
@@ -135,6 +149,17 @@ internal sealed class LlvmLibrary : IDisposable
 			byte[] identifier = System.Text.Encoding.UTF8.GetBytes(name);
 			setModuleIdentifier(program, identifier, (nuint)identifier.Length);
 			setSourceFileName(program, identifier, (nuint)identifier.Length);
+
+			for (IntPtr function = getFirstFunction(program); function != IntPtr.Zero; function = getNextFunction(function)) AddOutside(function, true);
+			for (IntPtr global = getFirstGlobal(program); global != IntPtr.Zero; global = getNextGlobal(global)) AddOutside(global, false);
+
+			void AddOutside(IntPtr value, bool isFunction)
+			{
+				if (isDeclaration(value) == 0 || getFirstUse(value) == IntPtr.Zero) return;
+				if (!isFunction && getDllStorageClass(value) == 1) return;   // 1: dllimport
+				IntPtr text = getValueName(value, out nuint length);
+				outside.Add((Marshal.PtrToStringUTF8(text, checked((int)length)), isFunction));
+			}
 
 			IntPtr written = writeBitcodeToMemoryBuffer(program);
 			try

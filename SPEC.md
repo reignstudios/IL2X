@@ -400,6 +400,16 @@ Deviations from .NET:
 - **Started with `dotnet App.dll`, .NET gives the path of `App.dll`** as element 0. A program published with .NET Native AOT gives what IL2X gives.
 - **Under `sel_ldr` on Windows, characters outside ASCII are lost** before the program gets them: `sel_ldr` reads its own arguments in the code page of the system.
 
+## Programs built with `--jit`
+
+A program of the LLVM target that was published with `--jit` (under construction; the files and the environment variables are in `DOCS.md`, "The package of `--jit`") has its code twice: the code of the executable, compiled for the level of `--simd`, and, once the compile step has run on the PC, a copy in the cache that LLVM compiled from the same IR for the processor of that PC.
+
+- **A process runs one of the two, from its first instruction to its last.** The choice is made before `Main`, before the collector and before any static constructor, and is never changed. The copy from the cache has its own static fields, its own collector and its own thread static fields; the other copy is never started in that process. The C library, its heap and its streams, and Windows are the same for both.
+- **The code of the executable runs whenever the copy cannot be used**, and the program then behaves as one built without the option: no entry yet (the first start, which has it made in the background for the next one), an entry that is damaged, of another build, of another LLVM or for another processor, code the loader cannot place, `IL2X_JIT=0`, a process that runs elevated or as a service, a cache folder that cannot be used. None of these is an error, and nothing is printed unless `IL2X_JIT_LOG=1`.
+- **What a program can notice.** Both copies are the same program: the same IL, the same runtime, the same `--simd` level for `IsSupported` and the sizes of `Vector<T>`, which are fixed when the program is built and do not follow the processor. They are compiled by the same LLVM with other instructions, so what differs is what differs between two builds for two processor levels: the speed, and the bits of floating-point results where LLVM may choose the instruction (a multiplication and an addition are never contracted into one operation in either copy, so ordinary arithmetic is the same). Exceptions, threads, thread static fields, the collector and calls of native code work the same way in both.
+- **Start time** grows by the time to read, check and place the entry: about a millisecond for a small program, a few for a large one.
+- **The first start also starts a second process** (`il2x-jit.exe`) that outlives the program and uses the processor at the lowest priority for as long as the compile takes.
+
 ## Numbers and memory on asm.js
 
 An asm.js program is JavaScript, and a program can see that in two places. The other targets do not have these differences.

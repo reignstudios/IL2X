@@ -17,8 +17,10 @@ namespace IL2X.Emitter.LLVM.Toolchains;
 ///   the toolset): it reads the first file, compiles it for the processor of its machine with the second, and
 ///   writes the code with the names it needs from outside.
 ///
-/// The executable is the one a build without the option makes. What loads the result of the compile step is
-/// not part of it yet.
+/// The executable is made of the object files of a build without the option and two more, which are code of
+/// the executable alone and not part of the bitcode: the loader (Jit\il2x_jit_loader.c), which runs before the
+/// program and runs the result of the compile step from the cache when it is there, and a generated file with
+/// what the loader has to know of the program (<see cref="ProgramFacts"/>).
 /// </summary>
 internal static class LlvmJitPackage
 {
@@ -36,17 +38,19 @@ internal static class LlvmJitPackage
 	/// Writes the package into the directory of the executable and returns its files. <paramref name="objects"/>
 	/// are the bitcode files of the build, in the order the linker got them.
 	/// </summary>
-	public static List<string> Write(string name, string outputDirectory, string objectDirectory, IReadOnlyList<string> objects)
+	public static (List<string> Files, string LinkArguments) Write(string name, string outputDirectory, string objectDirectory, IReadOnlyList<string> objects)
 	{
 		string libraryFile = LlvmLibrary.Find() ?? throw new CompilationException("--jit needs the LLVM of the toolset as a library: " + LlvmLibrary.NotFound);
 
 		byte[] bitcode;
 		(uint Major, uint Minor, uint Patch) version;
+		var outside = new List<(string Name, bool IsFunction)>();
 		using (var llvm = new LlvmLibrary(libraryFile))
 		{
 			version = llvm.Version;
-			bitcode = llvm.Merge(objects, name);
+			bitcode = llvm.Merge(objects, name, outside);
 		}
+		byte[] hash = SHA256.HashData(bitcode);
 
 		// ---- the program: header, then bitcode ----
 		// All numbers little-endian:
@@ -62,7 +66,7 @@ internal static class LlvmJitPackage
 		BinaryPrimitives.WriteUInt32LittleEndian(header.AsSpan(8), FormatVersion);
 		BinaryPrimitives.WriteUInt32LittleEndian(header.AsSpan(12), HeaderSize);
 		BinaryPrimitives.WriteUInt64LittleEndian(header.AsSpan(16), (ulong)bitcode.Length);
-		SHA256.HashData(bitcode).CopyTo(header, 24);
+		hash.CopyTo(header, 24);
 		BinaryPrimitives.WriteUInt32LittleEndian(header.AsSpan(56), version.Major);
 		BinaryPrimitives.WriteUInt32LittleEndian(header.AsSpan(60), version.Minor);
 		BinaryPrimitives.WriteUInt32LittleEndian(header.AsSpan(64), version.Patch);
@@ -86,11 +90,34 @@ internal static class LlvmJitPackage
 			File.Copy(libraryFile, libraryCopy, overwrite: true);
 		}
 
-		return [programFile, libraryCopy, BuildCompileStep(outputDirectory, objectDirectory)];
+		string compileStep = BuildCompileStep(outputDirectory, objectDirectory);
+
+		// ---- the loader, and what it has to know of this program ----
+		// Both are code of the executable alone, not of the program: they are compiled to code and are not part
+		// of the bitcode. The linker gives the name wmain to the loader and the wmain of the program the name
+		// __real_wmain (/wrap), so the generated code is the same with and without the option.
+		string directory = Path.Combine(objectDirectory, "jit");
+		string loader = BuildObject(directory, LoaderSource, Resource(LoaderSource), "-Wall");
+		string facts = BuildObject(directory, FactsSource, ProgramFacts(name, hash, version, outside), "-w");
+		string linkArguments = " \"" + loader.Replace('\\', '/') + "\" \"" + facts.Replace('\\', '/') + "\" -Wl,/wrap:wmain";
+
+		return ([programFile, libraryCopy, compileStep], linkArguments);
 	}
 
 	public const string CompileStepFileName = "il2x-jit.exe";
 	private const string CompileStepSource = "il2x_jit.c";
+	private const string LoaderSource = "il2x_jit_loader.c";
+	private const string FactsSource = "il2x_jit_program.c";
+
+	private static string Resource(string file)
+	{
+		using var stream = typeof(LlvmJitPackage).Assembly.GetManifestResourceStream("IL2X.Jit." + file)
+			?? throw new CompilationException($"Internal error: {file} of --jit is not part of the compiler");
+		using var reader = new StreamReader(stream);
+		return reader.ReadToEnd();
+	}
+
+	private static string Clang() => LlvmTargetDescription.FindClang() ?? throw new CompilationException("Cannot build the files of --jit with " + LlvmTargetDescription.ClangNotFound);
 
 	/// <summary>
 	/// Builds the compile step and puts it next to the executable. It is the same program for every package of
@@ -98,14 +125,7 @@ internal static class LlvmJitPackage
 	/// </summary>
 	private static string BuildCompileStep(string outputDirectory, string objectDirectory)
 	{
-		string source;
-		using (var stream = typeof(LlvmJitPackage).Assembly.GetManifestResourceStream("IL2X.Jit." + CompileStepSource)
-			?? throw new CompilationException("Internal error: the source of the compile step of --jit is not part of the compiler"))
-		using (var reader = new StreamReader(stream))
-		{
-			source = reader.ReadToEnd();
-		}
-
+		string source = Resource(CompileStepSource);
 		string directory = Path.Combine(objectDirectory, "jit");
 		Directory.CreateDirectory(directory);
 		string sourceFile = Path.Combine(directory, CompileStepSource);
@@ -114,9 +134,8 @@ internal static class LlvmJitPackage
 		{
 			if (File.Exists(built)) File.Delete(built);
 			File.WriteAllText(sourceFile, source);
-			string clang = LlvmTargetDescription.FindClang() ?? throw new CompilationException("Cannot build the compile step of --jit with " + LlvmTargetDescription.ClangNotFound);
 			// bcrypt: the hashes of the two file formats
-			var (exitCode, text) = ToolRunner.Run(clang, "-O2 -Wall \"" + sourceFile.Replace('\\', '/') + "\" -o \"" + built.Replace('\\', '/') + "\" -lbcrypt",
+			var (exitCode, text) = ToolRunner.Run(Clang(), "-O2 -Wall \"" + sourceFile.Replace('\\', '/') + "\" -o \"" + built.Replace('\\', '/') + "\" -lbcrypt",
 				directory, VisualStudioEnvironment.Current?.Variables);
 			if (exitCode != 0 || !File.Exists(built)) throw new CompilationException("The compile step of --jit (" + CompileStepSource + ") could not be built:\n" + text.Trim());
 		}
@@ -124,5 +143,83 @@ internal static class LlvmJitPackage
 		string copy = Path.Combine(outputDirectory, CompileStepFileName);
 		File.Copy(built, copy, overwrite: true);
 		return copy;
+	}
+
+	/// <summary>Compiles a C file of the executable to code (never to IR: it is not part of the program), when its text has changed.</summary>
+	private static string BuildObject(string directory, string file, string source, string warnings)
+	{
+		Directory.CreateDirectory(directory);
+		string sourceFile = Path.Combine(directory, file);
+		string built = Path.ChangeExtension(sourceFile, ".obj");
+		if (!File.Exists(built) || !File.Exists(sourceFile) || File.ReadAllText(sourceFile) != source)
+		{
+			if (File.Exists(built)) File.Delete(built);
+			File.WriteAllText(sourceFile, source);
+			var (exitCode, text) = ToolRunner.Run(Clang(), "-c -O2 " + warnings + " \"" + sourceFile.Replace('\\', '/') + "\" -o \"" + built.Replace('\\', '/') + "\"",
+				directory, VisualStudioEnvironment.Current?.Variables);
+			if (exitCode != 0 || !File.Exists(built)) throw new CompilationException($"{file} of --jit could not be compiled:\n" + text.Trim());
+		}
+		return built;
+	}
+
+	// What the code generator of LLVM calls in the C library without the program naming it: for copies and
+	// comparisons it writes itself, for a loop it recognizes, for a large frame, for the remainder of a division
+	// of floating-point numbers.
+	private static readonly string[] alwaysNeeded = ["memcpy", "memmove", "memset", "memcmp", "strlen", "wcslen", "__chkstk", "fmod", "fmodf"];
+
+	// An intrinsic of LLVM that becomes a call of the C library on a processor without an instruction for it
+	private static readonly Dictionary<string, string> intrinsicCalls = new(StringComparer.Ordinal)
+	{
+		["sqrt"] = "sqrt", ["floor"] = "floor", ["ceil"] = "ceil", ["trunc"] = "trunc", ["round"] = "round", ["rint"] = "rint",
+		["nearbyint"] = "nearbyint", ["fma"] = "fma", ["fmuladd"] = "fma", ["pow"] = "pow", ["exp"] = "exp", ["exp2"] = "exp2",
+		["log"] = "log", ["log2"] = "log2", ["log10"] = "log10", ["sin"] = "sin", ["cos"] = "cos", ["tan"] = "tan",
+		["minnum"] = "fmin", ["maxnum"] = "fmax", ["memcpy"] = "memcpy", ["memmove"] = "memmove", ["memset"] = "memset"
+	};
+
+	/// <summary>
+	/// The C file that tells the loader about the program: the hash of its bitcode and the LLVM that wrote it
+	/// (which an entry of the cache must name), its name, and the address in this executable of every name the
+	/// compiled program can need from outside itself, sorted by name. A name is declared with a label, as bytes:
+	/// only its address is used, and no header has to agree with it.
+	/// </summary>
+	private static string ProgramFacts(string name, byte[] hash, (uint Major, uint Minor, uint Patch) version, List<(string Name, bool IsFunction)> outside)
+	{
+		var names = new SortedDictionary<string, bool>(StringComparer.Ordinal);
+		foreach (var (outsideName, isFunction) in outside)
+		{
+			if (outsideName is "_tls_index" or "_fltused") continue;   // the loader's own
+			if (!outsideName.StartsWith("llvm.", StringComparison.Ordinal))
+			{
+				names[outsideName] = isFunction;
+				continue;
+			}
+			string[] parts = outsideName.Split('.');
+			if (parts.Length < 2 || !intrinsicCalls.TryGetValue(parts[1], out string? call)) continue;
+			names[call] = true;
+			if (!call.StartsWith("mem", StringComparison.Ordinal)) names[call + "f"] = true;
+		}
+		foreach (string needed in alwaysNeeded) names[needed] = true;
+
+		var text = new System.Text.StringBuilder();
+		text.Append("/* Generated by IL2X for --jit: what the loader of this executable knows of the program. */\n");
+		text.Append("#include <stddef.h>\n");
+		text.Append("typedef struct { const char* name; void* address; unsigned char kind; } il2x_jit_name;\n\n");
+		int index = 0;
+		foreach (string outsideName in names.Keys)
+		{
+			text.Append("extern char n").Append(index++).Append(" __asm__(\"").Append(outsideName.Replace("\\", "\\\\").Replace("\"", "\\\"")).Append("\");\n");
+		}
+		text.Append("\nconst unsigned char il2x_jit_program_hash[32] = { ").Append(string.Join(", ", hash)).Append(" };\n");
+		text.Append("const unsigned il2x_jit_llvm_version[3] = { ").Append(version.Major).Append(", ").Append(version.Minor).Append(", ").Append(version.Patch).Append(" };\n");
+		text.Append("const wchar_t il2x_jit_program_name[] = { ").Append(string.Concat(name.Select(character => (int)character + ", "))).Append("0 };\n");
+		text.Append("const unsigned il2x_jit_name_count = ").Append(names.Count).Append(";\n");
+		text.Append("const il2x_jit_name il2x_jit_names[] =\n{\n");
+		index = 0;
+		foreach (var (outsideName, isFunction) in names)
+		{
+			text.Append("\t{ \"").Append(outsideName.Replace("\\", "\\\\").Replace("\"", "\\\"")).Append("\", &n").Append(index++).Append(", ").Append(isFunction ? 1 : 2).Append(" },\n");
+		}
+		text.Append("};\n");
+		return text.ToString();
 	}
 }

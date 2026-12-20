@@ -35,6 +35,13 @@ internal sealed class LlvmBuildRequest
 
 	/// <summary>Libraries the program is linked with, as the linker is given them: names or paths. One that begins with '-' is an option of Clang instead.</summary>
 	public List<string> Libraries { get; } = [];
+
+	/// <summary>
+	/// Called between compiling and linking with the object files of the program, in the order the linker gets
+	/// them (--jit: <see cref="LlvmJitPackage"/>). It returns what to add to the command line of the link, or
+	/// that it failed and what to say. Null: a build has no such step.
+	/// </summary>
+	public Func<IReadOnlyList<string>, (bool Success, string Text)>? BeforeLink { get; set; }
 }
 
 /// <param name="Objects">What the linker was given of the program itself, in its order: the object files of the C files and of the modules. In a release build they hold IR.</param>
@@ -133,6 +140,12 @@ internal sealed class LlvmToolchain
 				string cache = Path.Combine(request.ObjectDirectory, "lto");
 				Directory.CreateDirectory(cache);
 				arguments += " -O2" + wholeProgram + " -fuse-ld=lld \"-Wl,/lldltocache:" + cache.Replace('\\', '/') + "\"";
+			}
+			if (request.BeforeLink != null)
+			{
+				var (success, added) = request.BeforeLink(objects);
+				if (!success) return new LlvmBuildResult(false, null, output.Append(added).ToString());
+				arguments += added;
 			}
 			var (exitCode, text) = ToolRunner.Run(tool, arguments, request.ObjectDirectory, environment);
 			output.Append(text);
