@@ -12,6 +12,9 @@ using System.Runtime.InteropServices;
  * IL2X_GC_TEST_DIRECTORY_OOM (IL2XDefines of the project), which adds the function below.
  * The negative control is a build with IL2X_GC_NEG_DIRECTORY_OOM as well, which keeps the object as before:
  * no exception, and under --gc-stress the objects read as poison after the next collection.
+ *
+ * Only a large object is in the page directory: a small one lies in a block of cells (the test GcCells),
+ * so every object of this program is an array of more than 512 bytes.
  */
 internal static class Program
 {
@@ -24,11 +27,8 @@ internal static class Program
 	[DllImport("il2x_gc_portable", EntryPoint = "il2x_gc_test_directory_oom", CallingConvention = CallingConvention.Cdecl)]
 	private static extern int RefuseNodes(int nth);
 
-	private sealed class Node
-	{
-		public int Value;
-		public Node? Next;
-	}
+	// 640 bytes of elements: a large object on one page, or on two
+	private const int NodeLength = 80;
 
 	private const int KeptNodes = 1000;
 	private const int KeptArrays = 4;
@@ -36,13 +36,13 @@ internal static class Program
 	private const int GarbageNodes = 4000;
 	private const int LateNodes = 1000;
 
-	private static readonly Node?[] s_nodes = new Node?[KeptNodes];
+	private static readonly long[]?[] s_nodes = new long[]?[KeptNodes];
 	private static readonly byte[]?[] s_arrays = new byte[]?[KeptArrays];
-	private static readonly Node?[] s_late = new Node?[LateNodes];
-	private static readonly Node?[] s_garbage = new Node?[GarbageNodes];
+	private static readonly long[]?[] s_late = new long[]?[LateNodes];
+	private static readonly long[]?[] s_garbage = new long[]?[GarbageNodes];
 
 	// what an allocation handed out although it should have thrown: only in the negative control
-	private static Node? s_handedOut;
+	private static long[]? s_handedOut;
 	private static byte[]? s_handedOutArray;
 
 	private static int Main()
@@ -50,19 +50,19 @@ internal static class Program
 		Fill();
 		Console.WriteLine("kept objects before: " + (KeptAreIntact() ? "intact" : "DAMAGED"));
 
-		// 1. an object of one page, and not even the first node for it
+		// 1. an object of one page or two, and not even the first node for it
 		bool thrown = false;
 		RefuseNodes(1);
 		try
 		{
-			s_handedOut = NewNode(12345, null);
+			s_handedOut = NewNode(12345);
 		}
 		catch (OutOfMemoryException)
 		{
 			thrown = true;
 		}
 		RefuseNodes(0);
-		Console.WriteLine("small object, no node for it: OutOfMemoryException " + thrown);
+		Console.WriteLine("object of 640 bytes, no node for it: OutOfMemoryException " + thrown);
 
 		// 2. an array over 17 pages: it is in the directory under its first page when the third node is refused
 		thrown = false;
@@ -83,14 +83,14 @@ internal static class Program
 		// finds no node, collects and tries again; with it every allocation collects before it begins.
 		// Each object is let go by itself: a stale word on the stack can then keep one of them, not all.
 		GC.Collect();
-		for (int i = 0; i < GarbageNodes; i++) s_garbage[i] = NewNode(i, null);
+		for (int i = 0; i < GarbageNodes; i++) s_garbage[i] = NewNode(i);
 		for (int i = 0; i < GarbageNodes; i++) s_garbage[i] = null;
 		thrown = false;
 		int allocated = 0;
 		int retriedBefore = RefuseNodes(-1);
 		try
 		{
-			for (; allocated < LateNodes; allocated++) s_late[allocated] = NewNode(allocated * 3 + 2, null);
+			for (; allocated < LateNodes; allocated++) s_late[allocated] = NewNode(allocated * 3 + 2);
 		}
 		catch (OutOfMemoryException)
 		{
@@ -104,16 +104,15 @@ internal static class Program
 		bool lateIntact = true;
 		for (int i = 0; i < allocated; i++)
 		{
-			Node? node = s_late[i];
-			if (node == null || node.Value != i * 3 + 2) lateIntact = false;
+			if (!IsNode(s_late[i], i * 3 + 2)) lateIntact = false;
 		}
 		Console.WriteLine("kept objects after: " + (KeptAreIntact() && lateIntact ? "intact" : "DAMAGED"));
 
 		// everything is as it was: the same allocations work
-		Node again = NewNode(777, s_nodes[0]);
+		long[] again = NewNode(777);
 		byte[] arrayAgain = NewArray(64 * 1024, 0x5C);
 		GC.Collect();
-		bool works = again.Value == 777 && again.Next == s_nodes[0] && arrayAgain.Length == 64 * 1024 && arrayAgain[0] == 0x5C && arrayAgain[64 * 1024 - 1] == 0x5C;
+		bool works = IsNode(again, 777) && arrayAgain.Length == 64 * 1024 && arrayAgain[0] == 0x5C && arrayAgain[64 * 1024 - 1] == 0x5C;
 		Console.WriteLine("allocation afterwards: " + (works ? "works" : "FAILS"));
 
 		if (s_handedOut != null || s_handedOutArray != null)
@@ -121,11 +120,11 @@ internal static class Program
 			// other objects of the same sizes, so that memory that was freed is used again
 			for (int round = 0; round < 4; round++)
 			{
-				for (int i = 0; i < LateNodes; i++) s_late[i] = NewNode(-1, null);
+				for (int i = 0; i < LateNodes; i++) s_late[i] = NewNode(-1);
 				s_arrays[round] = NewArray(64 * 1024, 0x11);
 			}
 			GC.Collect();
-			bool intact = s_handedOut == null || s_handedOut.Value == 12345;
+			bool intact = s_handedOut == null || IsNode(s_handedOut, 12345);
 			if (s_handedOutArray != null)
 			{
 				for (int i = 0; i < s_handedOutArray.Length; i++)
@@ -138,7 +137,7 @@ internal static class Program
 
 	private static void Fill()
 	{
-		for (int i = 0; i < KeptNodes; i++) s_nodes[i] = NewNode(i * 7 + 1, i == 0 ? null : s_nodes[i - 1]);
+		for (int i = 0; i < KeptNodes; i++) s_nodes[i] = NewNode(i * 7 + 1);
 		for (int i = 0; i < KeptArrays; i++) s_arrays[i] = NewArray(ArrayLength, (byte)(i + 1));
 	}
 
@@ -146,9 +145,7 @@ internal static class Program
 	{
 		for (int i = 0; i < KeptNodes; i++)
 		{
-			Node? node = s_nodes[i];
-			if (node == null || node.Value != i * 7 + 1) return false;
-			if (node.Next != (i == 0 ? null : s_nodes[i - 1])) return false;
+			if (!IsNode(s_nodes[i], i * 7 + 1)) return false;
 		}
 		for (int i = 0; i < KeptArrays; i++)
 		{
@@ -162,12 +159,17 @@ internal static class Program
 
 
 	[MethodImpl(MethodImplOptions.NoInlining)]
-	private static Node NewNode(int value, Node? next)
+	private static long[] NewNode(int value)
 	{
-		var node = new Node();
-		node.Value = value;
-		node.Next = next;
+		var node = new long[NodeLength];
+		node[0] = value;
+		node[NodeLength - 1] = ~(long)value;
 		return node;
+	}
+
+	private static bool IsNode(long[]? node, int value)
+	{
+		return node != null && node.Length == NodeLength && node[0] == value && node[NodeLength - 1] == ~(long)value;
 	}
 
 	[MethodImpl(MethodImplOptions.NoInlining)]

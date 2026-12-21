@@ -724,6 +724,7 @@ internal static class TestCommand
 			: testName == "GcConservativeHazards" && preciseRoots && gc == CGarbageCollector.Portable ? "GcConservativeHazards requires the conservative stack scan (a number keeps no object alive with --gc-roots precise)"
 			: testName == "GcDirectoryOutOfMemory" && gc != CGarbageCollector.Portable ? "GcDirectoryOutOfMemory tests the page directory of PortableGC"
 			: testName == "GcPageTableGrowth" && gc != CGarbageCollector.Portable ? "GcPageTableGrowth tests the page directory of PortableGC"
+			: testName == "GcCells" && gc != CGarbageCollector.Portable ? "GcCells tests the blocks of cells of PortableGC"
 			: "";
 		return reason.Length == 0;
 	}

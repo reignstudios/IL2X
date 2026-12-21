@@ -1,0 +1,9 @@
+arrays of 0 to 700 bytes: new ones cleared: True, after a collection: intact, more blocks than at the start: True
+every second array replaced: new ones cleared: True, after a collection: intact
+3000 objects of one size: intact, more blocks: True
+half of them replaced and 3000 more: intact
+arrays kept by an address inside them: intact
+arrays kept by the address one past their end, where stacks are scanned: intact
+no memory for a new block: OutOfMemoryException True, objects before it: intact
+everything kept: intact
+allocation afterwards: works

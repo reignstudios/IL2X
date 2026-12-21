@@ -44,13 +44,12 @@ internal static class Program
 	[DllImport("il2x_gc_portable", EntryPoint = "il2x_gc_test_start_table_right", CallingConvention = CallingConvention.Cdecl)]
 	private static extern int StartsAreRight();
 
-	private sealed class Small
-	{
-		public int Value;
-		public Small? Next;
-	}
+	// The page directory and the table of object starts are for large objects only (a small one lies in a
+	// block of cells: the test GcCells), so what is "small" here is an array of 640 bytes.
+	private const int SmallLength = 80;
+	private const int MostSmall = 12000;
 
-	private static Small? s_small;
+	private static readonly long[]?[] s_small = new long[]?[MostSmall];
 	private static int s_smallCount;
 
 	private sealed class Holder
@@ -134,23 +133,23 @@ internal static class Program
 	[MethodImpl(MethodImplOptions.NoInlining)]
 	private static void AddSmall()
 	{
-		var small = new Small();
-		small.Value = s_smallCount * 7 + 3;
-		small.Next = s_small;
-		s_small = small;
+		var small = new long[SmallLength];
+		small[0] = s_smallCount * 7 + 3;
+		small[SmallLength - 1] = ~(long)s_smallCount;
+		s_small[s_smallCount] = small;
 		s_smallCount += 1;
 	}
 
 	[MethodImpl(MethodImplOptions.NoInlining)]
 	private static bool SmallAreIntact()
 	{
-		int index = s_smallCount;
-		for (Small? small = s_small; small != null; small = small.Next)
+		for (int index = 0; index < s_smallCount; ++index)
 		{
-			index -= 1;
-			if (small.Value != index * 7 + 3) return false;
+			long[]? small = s_small[index];
+			if (small == null || small.Length != SmallLength) return false;
+			if (small[0] != index * 7 + 3 || small[SmallLength - 1] != ~(long)index) return false;
 		}
-		return index == 0;
+		return true;
 	}
 
 	[MethodImpl(MethodImplOptions.NoInlining)]

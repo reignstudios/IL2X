@@ -44,6 +44,16 @@ A program is built for one C compiler. What the runtime does depends on it:
 
 Three collectors: **PortableGC** (the default; IL2X's own, a non-moving mark and sweep collector that knows exactly where the references inside objects are), **BoehmGC** (the conservative collector of Boehm, Demers and Weiser; desktop compilers only) and **none** (nothing is ever freed). Objects never move with any of them.
 
+### Where PortableGC keeps objects
+
+PortableGC takes its memory from the C library (`malloc`), on every target. An object of up to about 470 bytes (512 with what the collector keeps in front of it) lies in a cell of a 64 KB block of cells of one size; the blocks are cut from chunks of 256 KB while the heap is small and of 1 MB later. A larger object is memory of its own. What a program can notice:
+
+- **Memory grows in steps.** The first small object takes a chunk of 256 KB from the system, and a program whose objects have many different sizes holds a block for each size it uses.
+- **The memory of small objects is used again, but not given back so far.** A cell whose object is dead is used for the next object of the same size class. A block stays with its size class and a chunk stays with the program until it ends, so a program that had many objects of one size and later has many of another holds the memory of both. Large objects are given back to the C library when they are found dead.
+- **Out of memory.** An allocation that gets no memory collects, tries once more and throws `OutOfMemoryException`. For a small object that happens when no cell of its size is free and the C library has no chunk left, which can be while memory for a smaller request would still be there.
+- **Addresses and order.** A new object can lie where an object of the same size class died before. Nothing may depend on the address of an object or on the order of addresses.
+- **Tools that watch `malloc`** see chunks and large objects, not single small objects.
+
 ### How references on the stack are found
 
 How PortableGC finds the references that local variables and registers hold is fixed for each compiler. The one exception is the LLVM target, which has an option for it (`--gc-roots`).

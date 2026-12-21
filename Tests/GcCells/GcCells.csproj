@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    The runtime of this program is built with a define of il2x_gc_portable.c that lets the program ask how
+    many blocks of cells PortableGC has, and refuse it the memory for new ones. The P/Invoke
+    methods of the program are bound to the functions that define adds, which are part of the program, so
+    there is no library to name.
+  -->
+  <PropertyGroup>
+    <IL2XDefines>IL2X_GC_TEST_DIRECTORY_OOM</IL2XDefines>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <DirectPInvoke Include="il2x_gc_portable" />
+  </ItemGroup>
+</Project>
