@@ -13,9 +13,17 @@ using System.Runtime.InteropServices;
  * loses its objects in the next collection. It also takes the memory for a larger table away for a while:
  * the table then stays as it is and stays right, and it grows when it can again.
  *
- * The runtime is built with IL2X_GC_TEST_DIRECTORY_OOM (IL2XDefines of the project), which adds the two
- * functions below. The negative control is a build with IL2X_GC_NEG_PAGE_TABLE_GROW as well, in which a
- * grow loses the pages of every eighth chain: the kept objects are then damaged, or the program ends.
+ * The collector has a second table, of the addresses objects begin at, which the mark asks first for a
+ * reference in an object. A collection fills it when it begins, unless it expects to keep few objects or
+ * gets no memory for it; it then goes without, and the directory answers. The program has collections
+ * with the table and one without it, and asks at every step whether a table that is filled as a
+ * collection fills it names every object.
+ *
+ * The runtime is built with IL2X_GC_TEST_DIRECTORY_OOM (IL2XDefines of the project), which adds the
+ * functions below. The negative controls are builds with IL2X_GC_NEG_PAGE_TABLE_GROW as well, in which a
+ * grow of the directory loses the pages of every eighth chain (the kept objects are then damaged, or the
+ * program ends), and with IL2X_GC_NEG_START_TABLE, in which the table of object starts is not given
+ * every eighth object (the program then prints False for the table).
  */
 internal static class Program
 {
@@ -26,6 +34,24 @@ internal static class Program
 	// how many pages the directory has
 	[DllImport("il2x_gc_portable", EntryPoint = "il2x_gc_test_page_table_pages", CallingConvention = CallingConvention.Cdecl)]
 	private static extern int Pages();
+
+	// how many slots the table of object starts had in the last collection, 0 when it went without the table;
+	// with refuse other than 0 the table gets no memory to grow until 0 is passed
+	[DllImport("il2x_gc_portable", EntryPoint = "il2x_gc_test_start_table_slots", CallingConvention = CallingConvention.Cdecl)]
+	private static extern int StartSlots(int refuse);
+
+	// fills a table as a collection does: 1 when it names every object, 0 when not, -1 when there is no memory for it
+	[DllImport("il2x_gc_portable", EntryPoint = "il2x_gc_test_start_table_right", CallingConvention = CallingConvention.Cdecl)]
+	private static extern int StartsAreRight();
+
+	private sealed class Small
+	{
+		public int Value;
+		public Small? Next;
+	}
+
+	private static Small? s_small;
+	private static int s_smallCount;
 
 	private sealed class Holder
 	{
@@ -47,6 +73,26 @@ internal static class Program
 		int atStart = Buckets(0);
 		Console.WriteLine("buckets at the start: " + atStart);
 
+		// 0. the table of object starts: a collection that expects to keep most objects fills one
+		for (int i = 0; i < 3000; ++i) AddSmall();
+		GC.Collect();
+		GC.Collect();
+		Console.WriteLine("object starts, a collection with the table: " + (StartSlots(0) > 0)
+			+ ", small objects: " + (SmallAreIntact() ? "intact" : "DAMAGED") + ", every object in it: " + (StartsAreRight() == 1));
+
+		// no memory for a larger one, and four times the objects: the collection goes without the table
+		StartSlots(1);
+		for (int i = 0; i < 9000; ++i) AddSmall();
+		GC.Collect();
+		Console.WriteLine("object starts, no memory to grow: a collection without the table: " + (StartSlots(1) == 0)
+			+ ", small objects: " + (SmallAreIntact() ? "intact" : "DAMAGED") + ", no table to fill: " + (StartsAreRight() == -1));
+
+		// memory again
+		StartSlots(0);
+		GC.Collect();
+		Console.WriteLine("object starts, memory again: a collection with the table: " + (StartSlots(0) > 0)
+			+ ", small objects: " + (SmallAreIntact() ? "intact" : "DAMAGED") + ", every object in it: " + (StartsAreRight() == 1));
+
 		// an object over hundreds of pages
 		s_large = NewLarge();
 
@@ -56,7 +102,7 @@ internal static class Program
 		int grown = Buckets(0);
 		Console.WriteLine("more than 2048 pages: " + enough + ", at least 4096 buckets: " + (grown >= 4096)
 			+ ", a bucket for every page: " + (Pages() <= grown));
-		Console.WriteLine("kept objects after the table grew: " + (KeptAreIntact() ? "intact" : "DAMAGED"));
+		Console.WriteLine("kept objects after the table grew: " + (KeptAreIntact() ? "intact" : "DAMAGED") + ", every object in the table of object starts: " + (StartsAreRight() == 1));
 
 		// 2. no memory for a larger table, and more than twice as many pages as it has buckets
 		Buckets(1);
@@ -81,8 +127,30 @@ internal static class Program
 		GC.Collect();
 		Console.WriteLine("a tenth of the objects left: " + (s_count < kept && s_count * 10 >= kept)
 			+ ", fewer pages than buckets: " + (Pages() < caughtUp) + ", the table as large as before: " + (Buckets(0) == caughtUp));
-		Console.WriteLine("kept objects after most are gone: " + (KeptAreIntact() ? "intact" : "DAMAGED"));
+		Console.WriteLine("kept objects after most are gone: " + (KeptAreIntact() && SmallAreIntact() ? "intact" : "DAMAGED") + ", every object in the table of object starts: " + (StartsAreRight() == 1));
 		return 0;
+	}
+
+	[MethodImpl(MethodImplOptions.NoInlining)]
+	private static void AddSmall()
+	{
+		var small = new Small();
+		small.Value = s_smallCount * 7 + 3;
+		small.Next = s_small;
+		s_small = small;
+		s_smallCount += 1;
+	}
+
+	[MethodImpl(MethodImplOptions.NoInlining)]
+	private static bool SmallAreIntact()
+	{
+		int index = s_smallCount;
+		for (Small? small = s_small; small != null; small = small.Next)
+		{
+			index -= 1;
+			if (small.Value != index * 7 + 3) return false;
+		}
+		return index == 0;
 	}
 
 	[MethodImpl(MethodImplOptions.NoInlining)]

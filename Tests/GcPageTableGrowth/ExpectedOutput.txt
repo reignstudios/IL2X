@@ -1,9 +1,12 @@
 buckets at the start: 1024
+object starts, a collection with the table: True, small objects: intact, every object in it: True
+object starts, no memory to grow: a collection without the table: True, small objects: intact, no table to fill: True
+object starts, memory again: a collection with the table: True, small objects: intact, every object in it: True
 more than 2048 pages: True, at least 4096 buckets: True, a bucket for every page: True
-kept objects after the table grew: intact
+kept objects after the table grew: intact, every object in the table of object starts: True
 more than two pages for each bucket: True, the table as it was: True
 kept objects while the table cannot grow: intact
 at least four times the buckets with the next object: True, a bucket for every page: True
 kept objects after two doublings at once: intact
 a tenth of the objects left: True, fewer pages than buckets: True, the table as large as before: True
-kept objects after most are gone: intact
+kept objects after most are gone: intact, every object in the table of object starts: True
