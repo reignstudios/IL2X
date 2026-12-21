@@ -1,0 +1,171 @@
+using System;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+
+/*
+ * PortableGC finds the object an address belongs to through its page directory: a table of chains of pages.
+ * The table had 1024 buckets whatever the size of the heap, so a chain was 40 pages long in a heap of
+ * 128 MB and a collection spent most of its time walking chains. The table is doubled now when the
+ * directory has more pages than it has buckets.
+ *
+ * The program lets the heap grow over several doublings, among them two at once, and checks after
+ * collections that every object it kept is still what it was: a page that is lost when the table grows
+ * loses its objects in the next collection. It also takes the memory for a larger table away for a while:
+ * the table then stays as it is and stays right, and it grows when it can again.
+ *
+ * The runtime is built with IL2X_GC_TEST_DIRECTORY_OOM (IL2XDefines of the project), which adds the two
+ * functions below. The negative control is a build with IL2X_GC_NEG_PAGE_TABLE_GROW as well, in which a
+ * grow loses the pages of every eighth chain: the kept objects are then damaged, or the program ends.
+ */
+internal static class Program
+{
+	// how many buckets the table has; with refuse other than 0 it gets no memory to grow until 0 is passed
+	[DllImport("il2x_gc_portable", EntryPoint = "il2x_gc_test_page_table_buckets", CallingConvention = CallingConvention.Cdecl)]
+	private static extern int Buckets(int refuse);
+
+	// how many pages the directory has
+	[DllImport("il2x_gc_portable", EntryPoint = "il2x_gc_test_page_table_pages", CallingConvention = CallingConvention.Cdecl)]
+	private static extern int Pages();
+
+	private sealed class Holder
+	{
+		public int Index;
+		public int[]? Data;
+		public Holder? Next;
+	}
+
+	private const int DataLength = 4000; // an array of 16 KB lies on four or five pages
+	private const int MostHolders = 20000;
+
+	private static Holder? s_first;
+	private static Holder? s_last;
+	private static int s_count;
+	private static byte[]? s_large;
+
+	private static int Main()
+	{
+		int atStart = Buckets(0);
+		Console.WriteLine("buckets at the start: " + atStart);
+
+		// an object over hundreds of pages
+		s_large = NewLarge();
+
+		// 1. more than 2048 pages: the table has doubled twice
+		bool enough = AddUntil(2100);
+		GC.Collect();
+		int grown = Buckets(0);
+		Console.WriteLine("more than 2048 pages: " + enough + ", at least 4096 buckets: " + (grown >= 4096)
+			+ ", a bucket for every page: " + (Pages() <= grown));
+		Console.WriteLine("kept objects after the table grew: " + (KeptAreIntact() ? "intact" : "DAMAGED"));
+
+		// 2. no memory for a larger table, and more than twice as many pages as it has buckets
+		Buckets(1);
+		enough = AddUntil(2 * grown + 100);
+		GC.Collect();
+		Console.WriteLine("more than two pages for each bucket: " + enough + ", the table as it was: " + (Buckets(1) == grown));
+		Console.WriteLine("kept objects while the table cannot grow: " + (KeptAreIntact() ? "intact" : "DAMAGED"));
+
+		// 3. memory again: the next allocation doubles the table twice at once
+		Buckets(0);
+		Add();
+		int caughtUp = Buckets(0);
+		Console.WriteLine("at least four times the buckets with the next object: " + (caughtUp >= 4 * grown)
+			+ ", a bucket for every page: " + (Pages() <= caughtUp));
+		GC.Collect();
+		Console.WriteLine("kept objects after two doublings at once: " + (KeptAreIntact() ? "intact" : "DAMAGED"));
+
+		// 4. the heap is given back: the table keeps its size, and what is left is still found
+		int kept = s_count;
+		DropAllButEveryTenth();
+		GC.Collect();
+		GC.Collect();
+		Console.WriteLine("a tenth of the objects left: " + (s_count < kept && s_count * 10 >= kept)
+			+ ", fewer pages than buckets: " + (Pages() < caughtUp) + ", the table as large as before: " + (Buckets(0) == caughtUp));
+		Console.WriteLine("kept objects after most are gone: " + (KeptAreIntact() ? "intact" : "DAMAGED"));
+		return 0;
+	}
+
+	[MethodImpl(MethodImplOptions.NoInlining)]
+	private static byte[] NewLarge()
+	{
+		var large = new byte[3 * 1024 * 1024];
+		for (int i = 0; i < large.Length; i += 1024) large[i] = (byte)(i >> 10);
+		return large;
+	}
+
+	[MethodImpl(MethodImplOptions.NoInlining)]
+	private static void Add()
+	{
+		var holder = new Holder();
+		holder.Index = s_count;
+		var data = new int[DataLength];
+		data[0] = s_count;
+		data[DataLength / 2] = s_count * 3 + 1;
+		data[DataLength - 1] = ~s_count;
+		holder.Data = data;
+		if (s_last == null) s_first = holder;
+		else s_last.Next = holder;
+		s_last = holder;
+		s_count += 1;
+	}
+
+	// adds objects until the directory has more than that many pages; false when it never has
+	[MethodImpl(MethodImplOptions.NoInlining)]
+	private static bool AddUntil(int pages)
+	{
+		while (Pages() <= pages)
+		{
+			if (s_count >= MostHolders) return false;
+			Add();
+		}
+		return true;
+	}
+
+	[MethodImpl(MethodImplOptions.NoInlining)]
+	private static void DropAllButEveryTenth()
+	{
+		Holder? first = null;
+		Holder? last = null;
+		int count = 0;
+		for (Holder? holder = s_first; holder != null; )
+		{
+			Holder? next = holder.Next;
+			if (holder.Index % 10 == 0)
+			{
+				holder.Next = null;
+				if (last == null) first = holder;
+				else last.Next = holder;
+				last = holder;
+				count += 1;
+			}
+			holder = next;
+		}
+		s_first = first;
+		s_last = last;
+		s_count = count;
+	}
+
+	[MethodImpl(MethodImplOptions.NoInlining)]
+	private static bool KeptAreIntact()
+	{
+		byte[] large = s_large!;
+		if (large.Length != 3 * 1024 * 1024) return false;
+		for (int i = 0; i < large.Length; i += 1024)
+		{
+			if (large[i] != (byte)(i >> 10)) return false;
+		}
+
+		int count = 0;
+		int previous = -1;
+		for (Holder? holder = s_first; holder != null; holder = holder.Next)
+		{
+			int index = holder.Index;
+			int[]? data = holder.Data;
+			if (index <= previous || data == null || data.Length != DataLength) return false;
+			if (data[0] != index || data[DataLength / 2] != index * 3 + 1 || data[DataLength - 1] != ~index) return false;
+			previous = index;
+			count += 1;
+		}
+		return count == s_count;
+	}
+}

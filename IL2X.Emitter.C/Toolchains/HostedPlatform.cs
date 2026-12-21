@@ -175,9 +175,9 @@ public static class HostedPlatform
 			return false;
 		}
 		// The program is built with a define of il2x_gc_portable.c and calls what that define adds.
-		if (testName == "GcDirectoryOutOfMemory" && gc != CGarbageCollector.Portable)
+		if ((testName == "GcDirectoryOutOfMemory" || testName == "GcPageTableGrowth") && gc != CGarbageCollector.Portable)
 		{
-			reason = "GcDirectoryOutOfMemory tests the page directory of PortableGC";
+			reason = testName + " tests the page directory of PortableGC";
 			return false;
 		}
 

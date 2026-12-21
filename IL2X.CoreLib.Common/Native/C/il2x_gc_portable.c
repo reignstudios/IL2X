@@ -129,7 +129,7 @@ __declspec(dllimport) unsigned long __stdcall GetTickCount(void);
 
 #define IL2X_GC_PAGE_SHIFT 12
 #define IL2X_GC_PAGE_SIZE ((size_t)1 << IL2X_GC_PAGE_SHIFT)
-#define IL2X_GC_PAGE_HASH 1024
+#define IL2X_GC_PAGE_BUCKETS_AT_START 1024 /* a power of two, as every size of the table is */
 #define IL2X_GC_MARK 1u
 /* Allocation kind recorded at alloc time — tracer never guesses from payload contents. */
 #define IL2X_GC_KIND_MASK 0xEu
@@ -290,7 +290,16 @@ typedef struct il2x_gc_thread
 static unsigned il2x_gc_retain_high_water;
 
 static il2x_gc_object* il2x_gc_all;
-static il2x_gc_page* il2x_gc_pages[IL2X_GC_PAGE_HASH];
+/*
+ * The table of the page directory: il2x_gc_page_buckets chains of pages. It begins as the array below and
+ * is doubled when the directory has more pages than it has buckets (il2x_gc_pages_grow), so that a chain
+ * stays about one page long however large the heap is. It never shrinks. Read and changed under the heap
+ * lock only; the thread that collects holds that lock.
+ */
+static il2x_gc_page* il2x_gc_pages_at_start[IL2X_GC_PAGE_BUCKETS_AT_START];
+static il2x_gc_page** il2x_gc_pages = il2x_gc_pages_at_start;
+static size_t il2x_gc_page_buckets = IL2X_GC_PAGE_BUCKETS_AT_START;
+static size_t il2x_gc_page_count;             /* pages in the table */
 static il2x_gc_page* il2x_gc_page_free;       /* recycled page directory nodes */
 static il2x_gc_page_ref* il2x_gc_ref_free;    /* recycled page→object links */
 static il2x_gc_root_range* il2x_gc_roots;
@@ -1512,10 +1521,67 @@ static void* il2x_gc_page_key(void* pointer)
 	return (void*)(((il2x_native_uint)(il2x_u8*)pointer) & ~((il2x_native_uint)IL2X_GC_PAGE_SIZE - 1));
 }
 
-static unsigned il2x_gc_page_hash(void* key)
+static size_t il2x_gc_page_bucket(void* key, size_t buckets)
 {
 	il2x_native_uint value = (il2x_native_uint)key >> IL2X_GC_PAGE_SHIFT;
-	return (unsigned)(value & (IL2X_GC_PAGE_HASH - 1));
+	return (size_t)(value & (il2x_native_uint)(buckets - 1));
+}
+
+static size_t il2x_gc_page_hash(void* key)
+{
+	return il2x_gc_page_bucket(key, il2x_gc_page_buckets);
+}
+
+#if defined(IL2X_GC_TEST_DIRECTORY_OOM)
+static int il2x_gc_test_page_table_refused;
+#endif
+
+/*
+ * Gives the table room for that many pages: twice the buckets until they are enough, and every page moved
+ * to its new chain. At an allocation only, under the heap lock and never while the other threads are
+ * stopped (the sweep adds no page the table did not have before it). The new table is whole before the
+ * old one is given up: when the C library has no memory for it, the old one stays as it is and stays
+ * right, only with longer chains, and the next allocation asks again.
+ */
+static void il2x_gc_pages_grow(size_t pages)
+{
+	size_t buckets = il2x_gc_page_buckets;
+	size_t bucket;
+	il2x_gc_page** table;
+
+	while (buckets < pages)
+	{
+		if (buckets > ((size_t)-1) / sizeof(il2x_gc_page*) / 2) return;
+		buckets *= 2;
+	}
+	if (buckets == il2x_gc_page_buckets) return;
+#if defined(IL2X_GC_TEST_DIRECTORY_OOM)
+	if (il2x_gc_test_page_table_refused) return;
+#endif
+	IL2X_GC_C_HEAP_CALL("il2x_gc_pages_grow");
+	table = (il2x_gc_page**)malloc(buckets * sizeof(il2x_gc_page*));
+	if (table == 0) return;
+	memset(table, 0, buckets * sizeof(il2x_gc_page*));
+
+	for (bucket = 0; bucket != il2x_gc_page_buckets; ++bucket)
+	{
+		il2x_gc_page* entry = il2x_gc_pages[bucket];
+#if defined(IL2X_GC_NEG_PAGE_TABLE_GROW)
+		/* Negative control: the pages of every eighth chain are lost. GcPageTableGrowth must fail. */
+		if ((bucket & 7) == 0) continue;
+#endif
+		while (entry != 0)
+		{
+			il2x_gc_page* next = entry->next;
+			size_t moved = il2x_gc_page_bucket(entry->key, buckets);
+			entry->next = table[moved];
+			table[moved] = entry;
+			entry = next;
+		}
+	}
+	if (il2x_gc_pages != il2x_gc_pages_at_start) free(il2x_gc_pages);
+	il2x_gc_pages = table;
+	il2x_gc_page_buckets = buckets;
 }
 
 #if defined(IL2X_GC_TEST_DIRECTORY_OOM)
@@ -1535,6 +1601,23 @@ int il2x_gc_test_directory_oom(int nth)
 {
 	il2x_gc_test_directory_countdown = nth;
 	return il2x_gc_test_directory_retried;
+}
+
+/*
+ * For the test GcPageTableGrowth: how many buckets the table of the directory has, and how many pages.
+ * With refuse the table gets no memory to grow, as if the C library had none left, until it is 0 again.
+ */
+int il2x_gc_test_page_table_buckets(int refuse);
+int il2x_gc_test_page_table_buckets(int refuse)
+{
+	il2x_gc_test_page_table_refused = refuse;
+	return (int)il2x_gc_page_buckets;
+}
+
+int il2x_gc_test_page_table_pages(void);
+int il2x_gc_test_page_table_pages(void)
+{
+	return (int)il2x_gc_page_count;
 }
 
 static int il2x_gc_test_directory_refuses(int none_free)
@@ -1624,7 +1707,7 @@ static int il2x_gc_page_add(il2x_gc_object* object, int fresh)
 
 	for (page = (il2x_u8*)il2x_gc_page_key(start); page < end; page += IL2X_GC_PAGE_SIZE)
 	{
-		unsigned bucket = il2x_gc_page_hash(page);
+		size_t bucket = il2x_gc_page_hash(page);
 		il2x_gc_page* entry = il2x_gc_pages[bucket];
 		il2x_gc_page_ref* ref;
 		while (entry != 0 && entry->key != (void*)page) entry = entry->next;
@@ -1640,6 +1723,7 @@ static int il2x_gc_page_add(il2x_gc_object* object, int fresh)
 			entry->refs = 0;
 			entry->next = il2x_gc_pages[bucket];
 			il2x_gc_pages[bucket] = entry;
+			il2x_gc_page_count += 1;
 		}
 		ref = il2x_gc_ref_acquire(fresh);
 		if (ref == 0)
@@ -1666,8 +1750,8 @@ static int il2x_gc_page_add(il2x_gc_object* object, int fresh)
 /* After an allocation has failed for want of a node: no page may still name its object. */
 static void il2x_gc_test_directory_unlisted(il2x_gc_object* object)
 {
-	unsigned bucket;
-	for (bucket = 0; bucket != IL2X_GC_PAGE_HASH; ++bucket)
+	size_t bucket;
+	for (bucket = 0; bucket != il2x_gc_page_buckets; ++bucket)
 	{
 		il2x_gc_page* entry;
 		for (entry = il2x_gc_pages[bucket]; entry != 0; entry = entry->next)
@@ -2272,8 +2356,9 @@ void il2x_gc_set_thrown(void* exception)
 
 static void il2x_gc_pages_clear(void)
 {
-	unsigned bucket;
-	for (bucket = 0; bucket != IL2X_GC_PAGE_HASH; ++bucket)
+	size_t bucket;
+	il2x_gc_page_count = 0;
+	for (bucket = 0; bucket != il2x_gc_page_buckets; ++bucket)
 	{
 		il2x_gc_page* entry = il2x_gc_pages[bucket];
 		il2x_gc_pages[bucket] = 0;
@@ -3289,6 +3374,9 @@ static void* il2x_gc_alloc_common(size_t size, il2x_u32 kind, const il2x_u32* re
 		void* payload = il2x_gc_payload(object);
 		memset(payload, 0, size + IL2X_GC_ALLOC_PAD);
 		IL2X_GC_HEAP_LOCK();
+		/* a bucket for every page the directory has, with the ones this object can add */
+		if (il2x_gc_page_count + (bytes >> IL2X_GC_PAGE_SHIFT) + 2 > il2x_gc_page_buckets)
+			il2x_gc_pages_grow(il2x_gc_page_count + (bytes >> IL2X_GC_PAGE_SHIFT) + 2);
 		if (!il2x_gc_page_add(object, 1))
 		{
 			/*

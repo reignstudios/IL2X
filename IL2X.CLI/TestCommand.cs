@@ -723,6 +723,7 @@ internal static class TestCommand
 		reason = testName == "LiveSlots" && !preciseRoots ? "LiveSlots requires precise liveness of stack slots (the LLVM target scans its stacks conservatively without --gc-roots precise)"
 			: testName == "GcConservativeHazards" && preciseRoots && gc == CGarbageCollector.Portable ? "GcConservativeHazards requires the conservative stack scan (a number keeps no object alive with --gc-roots precise)"
 			: testName == "GcDirectoryOutOfMemory" && gc != CGarbageCollector.Portable ? "GcDirectoryOutOfMemory tests the page directory of PortableGC"
+			: testName == "GcPageTableGrowth" && gc != CGarbageCollector.Portable ? "GcPageTableGrowth tests the page directory of PortableGC"
 			: "";
 		return reason.Length == 0;
 	}
