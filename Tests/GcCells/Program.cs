@@ -21,11 +21,20 @@ using System.Runtime.InteropServices;
  * build never uses a cell twice and gives nothing back (so that an address that is used after its object
  * died finds poison), so this part is not run there, and ExpectedOutput.stress.txt says so.
  *
+ * Whether a cell holds an object and whether a collection has marked it are bits beside the blocks, and
+ * the collector reads no dead object: it finds the dead cells from the bits alone. So the program also has
+ * objects with finalizers among many that die without one (each finalizer must find its object as it was,
+ * though its block was otherwise dead and other sizes were created meanwhile), weak references to small
+ * objects (the ones to dead objects are cleared and stay so when the cells are used again), and it asks
+ * GC.GetTotalMemory, which must go up with new objects and down when they have died.
+ *
  * The runtime is built with IL2X_GC_TEST_DIRECTORY_OOM (IL2XDefines of the project), which adds the
  * functions below. The negative controls are builds with one more define: IL2X_GC_NEG_CELL_LOOKUP (every
  * eighth cell of a block is not found: its object is freed while the program uses it),
- * IL2X_GC_NEG_BLOCK_GIVE_BACK (a block goes to the pool while one of its objects is alive) and
- * IL2X_GC_NEG_CHUNK_TABLE (the collector still takes the memory of a chunk it gave back for blocks).
+ * IL2X_GC_NEG_BLOCK_GIVE_BACK (a block goes to the pool while one of its objects is alive),
+ * IL2X_GC_NEG_CHUNK_TABLE (the collector still takes the memory of a chunk it gave back for blocks),
+ * IL2X_GC_NEG_MARK_BITS (the object of every eighth cell is not marked) and IL2X_GC_NEG_TAKEN_BITS (every
+ * eighth cell still counts as holding an object when that has died).
  */
 internal static class Program
 {
@@ -99,6 +108,38 @@ internal static class Program
 	private static readonly long[] s_firstAddresses = new long[Samples];
 	private static readonly long[] s_secondAddresses = new long[Samples];
 
+	private sealed class Plain
+	{
+		public int Index;
+		public long Check;
+		public object? Other = null;
+	}
+
+	// as large as Plain, so that both lie in the same blocks
+	private sealed class Final
+	{
+		public int Index;
+		public long Check;
+		public object? Other = null;
+
+		~Final()
+		{
+			if (Check == ~(long)Index * 7 && Other == null) s_finalIntact += 1;
+			else s_finalDamaged += 1;
+		}
+	}
+
+	private const int Mixed = 20000;
+	// in arrays of a hundred: a word some method left on a stack then keeps a hundred of them at most
+	private static readonly object?[]?[] s_mixed = new object?[]?[Mixed / 100];
+	private static int s_finalIntact;
+	private static int s_finalDamaged;
+
+	private const int Weaks = 2000;
+	private static readonly WeakReference<Item>?[] s_weak = new WeakReference<Item>?[Weaks];
+	private static readonly Item?[] s_strong = new Item?[Weaks];
+	private static readonly Item?[]?[] s_counted = new Item?[]?[200];
+
 	private static int Main()
 	{
 		int atStart = Blocks(0);
@@ -155,11 +196,58 @@ internal static class Program
 		else
 		{
 			Console.WriteLine("a second size in the blocks of the first: not in a stress build");
+			Console.WriteLine("blocks whose objects all died: not in a stress build");
 			Console.WriteLine("one collection after the second size died: not in a stress build");
 			Console.WriteLine("two collections after it died: not in a stress build");
 		}
 
-		// 6. no memory for a new chunk: the blocks and cells that are free are handed out, then the allocation fails
+		// 6. objects with finalizers among objects without: nine of ten die at once and their blocks hold only
+		// the tenth, which waits for its finalizer while another size is created
+		Below(0);
+		Scrub();
+		GC.Collect();
+		long other = OtherSize();
+		GC.WaitForPendingFinalizers();
+		// a word a method left on the stack can keep the array of them all for a collection or two
+		for (int round = 0; round < 4 && s_finalIntact + s_finalDamaged < Mixed / 10 * 9 / 10; ++round)
+		{
+			Scrub();
+			GC.Collect();
+			other += OtherSize();
+			GC.WaitForPendingFinalizers();
+		}
+		GC.Collect();
+		Console.WriteLine("objects with finalizers among the dead: most finalizers ran: " + (s_finalIntact + s_finalDamaged >= Mixed / 10 * 9 / 10)
+			+ ", each found its object: " + (s_finalDamaged == 0 ? "intact" : "DAMAGED") + ", the other size: " + (other == 0 ? "intact" : "DAMAGED"));
+
+		// 7. weak references to small objects
+		Below(1);
+		Scrub();
+		GC.Collect();
+		GC.Collect();
+		int weakCleared = WeakCleared(out bool kept);
+		MoreItems();
+		GC.Collect();
+		int clearedLater = WeakCleared(out bool keptLater);
+		Console.WriteLine("weak references to small objects: the kept ones: " + (kept && keptLater ? "intact" : "DAMAGED")
+			+ ", most of the others cleared: " + (weakCleared >= Weaks / 2 * 9 / 10) + ", none came back when the cells were used again: " + (clearedLater >= weakCleared));
+
+		// 8. GC.GetTotalMemory counts small objects by what their cells hold, and gives it back when they die
+		GC.Collect();
+		long memoryBefore = GC.GetTotalMemory(false);
+		long memoryWith = Below(2);
+		long memoryAfter = memoryWith;
+		// as above: a word on the stack can keep them for a collection or two
+		for (int round = 0; round < 4 && memoryWith - memoryAfter < (memoryWith - memoryBefore) / 10 * 9; ++round)
+		{
+			Scrub();
+			GC.Collect();
+			memoryAfter = GC.GetTotalMemory(false);
+		}
+		Console.WriteLine("GC.GetTotalMemory: up by 16 bytes or more for each of 20000 objects: " + (memoryWith - memoryBefore >= 20000 * 16L)
+			+ ", down by nine tenths of it when they died: " + (memoryWith - memoryAfter >= (memoryWith - memoryBefore) / 10 * 9));
+
+		// 9. no memory for a new chunk: the blocks and cells that are free are handed out, then the allocation fails
 		bool thrown = false;
 		int late = 0;
 		Blocks(1);
@@ -199,7 +287,9 @@ internal static class Program
 			if (i % FirstsApart != 0 || i >= FirstsApartEnd) s_first[i] = null;
 		}
 		GC.Collect();
+		int pooled = Pool();
 		for (int i = 0; i < Seconds; ++i) s_second[i] = NewLongs(SecondLength, i);
+		int pooledLater = Pool();
 		GC.Collect();
 		int blocksSecond = Blocks(0);
 		bool intact = LongsAreIntact(s_first, FirstsKept, FirstLength) && LongsAreIntact(s_second, Seconds, SecondLength) && ApartAreIntact();
@@ -208,6 +298,8 @@ internal static class Program
 		Console.WriteLine("a second size in the blocks of the first: both " + (intact ? "intact" : "DAMAGED")
 			+ ", no more than a quarter more blocks: " + (blocksSecond <= blocksFirst + blocksFirst / 4 + 16)
 			+ ", addresses of the dead lead into blocks: " + (inBlocks >= Samples - 8));
+		Console.WriteLine("blocks whose objects all died: in the pool after one collection: " + (pooled >= 24)
+			+ ", taken from it by the second size: " + (pooledLater <= pooled / 2));
 
 		// the second size dies. Chunks that were empty before go first, so that only its own are counted.
 		GC.Collect();
@@ -229,6 +321,139 @@ internal static class Program
 		Console.WriteLine("two collections after it died: chunks given back: " + (chunks - chunksAfterTwo >= 2)
 			+ ", its addresses lead to no object: " + (noObject >= Samples - 8) + ", a quarter of them to nothing at all: " + (gone >= Samples / 4)
 			+ ", what was kept of the first size: " + (LongsAreIntact(s_first, FirstsKept, FirstLength) && ApartAreIntact() ? "intact" : "DAMAGED"));
+	}
+
+	[MethodImpl(MethodImplOptions.NoInlining)]
+	private static long MixedDie()
+	{
+		MakeMixed();
+		GC.Collect();
+		for (int i = 0; i < s_mixed.Length; ++i) s_mixed[i] = null;
+		return 0;
+	}
+
+	[MethodImpl(MethodImplOptions.NoInlining)]
+	private static void MakeMixed()
+	{
+		for (int i = 0; i < Mixed; ++i)
+		{
+			if (i % 100 == 0) s_mixed[i / 100] = new object?[100];
+			object?[] all = s_mixed[i / 100]!;
+			if (i % 10 == 9)
+			{
+				var final = new Final();
+				final.Index = i;
+				final.Check = ~(long)i * 7;
+				all[i % 100] = final;
+			}
+			else
+			{
+				var plain = new Plain();
+				plain.Index = i;
+				plain.Check = i;
+				all[i % 100] = plain;
+			}
+		}
+	}
+
+	// as many bytes of another size, which take the blocks and cells that are free; 0 when they are what was written
+	[MethodImpl(MethodImplOptions.NoInlining)]
+	private static long OtherSize()
+	{
+		var all = new long[Mixed][];
+		for (int i = 0; i < Mixed; ++i)
+		{
+			var longs = new long[9];
+			for (int at = 0; at < 9; ++at) longs[at] = (long)i * 11 + at;
+			all[i] = longs;
+		}
+		long wrong = 0;
+		for (int i = 0; i < Mixed; ++i)
+		{
+			for (int at = 0; at < 9; ++at)
+			{
+				if (all[i][at] != (long)i * 11 + at) wrong += 1;
+			}
+		}
+		return wrong;
+	}
+
+	[MethodImpl(MethodImplOptions.NoInlining)]
+	private static long MakeWeak()
+	{
+		for (int i = 0; i < Weaks; ++i)
+		{
+			var item = new Item();
+			item.Index = i;
+			item.Check = ~(long)i * 3;
+			s_weak[i] = new WeakReference<Item>(item);
+			if (i % 2 == 0) s_strong[i] = item;
+		}
+		return 0;
+	}
+
+	// how many of the references to objects nothing else keeps are cleared; kept: the others lead to their objects
+	[MethodImpl(MethodImplOptions.NoInlining)]
+	private static int WeakCleared(out bool kept)
+	{
+		int cleared = 0;
+		kept = true;
+		for (int i = 0; i < Weaks; ++i)
+		{
+			bool has = s_weak[i]!.TryGetTarget(out Item? item);
+			if (i % 2 == 0)
+			{
+				if (!has || !ReferenceEquals(item, s_strong[i]) || item!.Index != i || item.Check != ~(long)i * 3) kept = false;
+			}
+			else if (!has) cleared += 1;
+			// a reference that still has its object has that object and no other
+			else if (item!.Index != i || item.Check != ~(long)i * 3) kept = false;
+		}
+		return cleared;
+	}
+
+	// objects of the size of the ones that died, into their cells
+	[MethodImpl(MethodImplOptions.NoInlining)]
+	private static int MoreItems()
+	{
+		var more = new Item[3000];
+		for (int i = 0; i < more.Length; ++i)
+		{
+			more[i] = new Item();
+			more[i].Index = -1 - i;
+		}
+		return more.Length;
+	}
+
+	// Runs a part two kilobytes down the stack. Scrub overwrites the words below its own frame, but not
+	// every word of that frame, which lies where the frames of a method Main calls lie: a reference such
+	// a method left there would keep its objects for good.
+	[MethodImpl(MethodImplOptions.NoInlining)]
+	private static long Below(int part)
+	{
+		Span<long> room = stackalloc long[256];
+		room[255] = part;
+		long result = part == 0 ? MixedDie() : part == 1 ? MakeWeak() : CountedDie();
+		return result + room[255] - part;
+	}
+	// what GC.GetTotalMemory says with them, before they die
+	[MethodImpl(MethodImplOptions.NoInlining)]
+	private static long CountedDie()
+	{
+		MakeCounted();
+		long with = GC.GetTotalMemory(false);
+		for (int i = 0; i < s_counted.Length; ++i) s_counted[i] = null;
+		return with;
+	}
+
+	[MethodImpl(MethodImplOptions.NoInlining)]
+	private static void MakeCounted()
+	{
+		for (int i = 0; i < 20000; ++i)
+		{
+			if (i % 100 == 0) s_counted[i / 100] = new Item?[100];
+			s_counted[i / 100]![i % 100] = new Item();
+		}
 	}
 
 	[MethodImpl(MethodImplOptions.NoInlining)]
