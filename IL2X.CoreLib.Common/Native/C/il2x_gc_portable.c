@@ -162,13 +162,43 @@ __declspec(dllimport) unsigned long __stdcall GetTickCount(void);
 #define IL2X_GC_STRESS_ATTACH_RACE_HOOK 1
 #endif
 
+/*
+ * What the collector keeps in front of an object, in two parts.
+ *
+ * il2x_gc_object is the part every object has, directly in front of its payload: an il2x_gc_object* is
+ * always the payload less IL2X_GC_OBJECT_SIZE, whatever the object is. It is 16 bytes with pointers of
+ * 64 bits (12 with pointers of 32 bits, rounded up to 16).
+ *
+ * il2x_gc_long lies in front of that, and only a large object has it (memory of its own from the C
+ * library, which begins there): the link of the list of all large objects and the size. A small object,
+ * one in a cell (IL2X_GC_SMALL), has neither: it is in no list, its mark is a bit of its block, and its
+ * size, which is below 512, is in the upper half of its flags. So a small object costs 16 bytes of
+ * header where it cost 32 (24 with pointers of 32 bits). Its cell begins at its il2x_gc_object.
+ *
+ * A stress build keeps what it wants to know of every object (where it was made, when it died) in
+ * il2x_gc_long, and its dead objects are linked there, so there a small object has that part as well
+ * (IL2X_GC_SMALL_FRONT): its cell begins at its il2x_gc_long. Everything else is the same in both
+ * builds, and the size of a small object is read from its flags in a stress build too, which checks it
+ * against the one in il2x_gc_long before each mark (il2x_gc_cells_selfcheck).
+ *
+ * Nothing but the macros and functions here knows where a field lies: IL2X_GC_LONG for the part in
+ * front, il2x_gc_size for the size, IL2X_GC_CELL_OBJECT for the object of a cell.
+ */
+#define IL2X_GC_SMALL 0x40u      /* flags of an object: it lies in a cell, and its size is in the flags */
+#define IL2X_GC_SMALL_SIZE_SHIFT 16
+#define IL2X_GC_SMALL_SIZE(object) ((size_t)((object)->flags >> IL2X_GC_SMALL_SIZE_SHIFT))
+
 typedef struct il2x_gc_object
+{
+	il2x_u32 flags;                  /* of a small object: its size in the upper 16 bits */
+	il2x_u32 ref_count;              /* KIND_RAW only */
+	const il2x_u32* ref_offsets;     /* KIND_RAW only */
+} il2x_gc_object;
+
+typedef struct il2x_gc_long
 {
 	struct il2x_gc_object* next_all;
 	size_t size;
-	il2x_u32 flags;
-	il2x_u32 ref_count;              /* KIND_RAW only */
-	const il2x_u32* ref_offsets;     /* KIND_RAW only */
 #if defined(IL2X_GC_STRESS)
 	unsigned long alloc_serial;
 	void* alloc_site;                /* immediate caller of the alloc entry */
@@ -178,11 +208,36 @@ typedef struct il2x_gc_object
 	unsigned long poison_collect_serial; /* collection that unmarked and quarantined this block */
 	void* hint_stack_slot;           /* conservative-diff stack address from that collection, if any */
 #endif
-} il2x_gc_object;
+} il2x_gc_long;
 
-/* Round the header up so the managed payload is 8-byte aligned when malloc is (WASM i64 atomics). */
-#define IL2X_GC_OBJECT_SIZE ((sizeof(il2x_gc_object) + (size_t)7) & ~(size_t)7)
+/*
+ * Both parts are rounded up so that the payload is aligned as before: to 16 bytes with pointers of 64
+ * bits, where the C library and the cells give memory at multiples of 16, and to 8 bytes with pointers
+ * of 32 bits (WASM i64 atomics).
+ */
+#define IL2X_GC_HEAD_ROUND (sizeof(void*) == 8 ? (size_t)16 : (size_t)8)
+#define IL2X_GC_OBJECT_SIZE ((sizeof(il2x_gc_object) + IL2X_GC_HEAD_ROUND - 1) & ~(IL2X_GC_HEAD_ROUND - 1))
+#define IL2X_GC_LONG_SIZE ((sizeof(il2x_gc_long) + IL2X_GC_HEAD_ROUND - 1) & ~(IL2X_GC_HEAD_ROUND - 1))
+#define IL2X_GC_LONG(object) ((il2x_gc_long*)((il2x_u8*)(object) - IL2X_GC_LONG_SIZE))
+#if defined(IL2X_GC_STRESS)
+#define IL2X_GC_SMALL_FRONT IL2X_GC_LONG_SIZE
+#else
+#define IL2X_GC_SMALL_FRONT ((size_t)0)
+#endif
+/* the size of a small object has to fit the upper half of the flags, and no flag lies there */
+typedef char il2x_gc_small_size_fits[sizeof(il2x_u32) == 4 ? 1 : -1];
 
+/* The bytes of the payload of an object, as the program asked for them. */
+static size_t il2x_gc_size(const il2x_gc_object* object)
+{
+#if defined(IL2X_GC_NEG_SMALL_HEADER)
+	/* Negative control: the size of a small object is read where a large one has it. The tests must fail. */
+	return ((const il2x_gc_long*)((const il2x_u8*)object - IL2X_GC_LONG_SIZE))->size;
+#else
+	if ((object->flags & IL2X_GC_SMALL) != 0) return IL2X_GC_SMALL_SIZE(object);
+	return ((const il2x_gc_long*)((const il2x_u8*)object - IL2X_GC_LONG_SIZE))->size;
+#endif
+}
 typedef struct il2x_gc_page_ref
 {
 	il2x_gc_object* object;
@@ -1073,7 +1128,7 @@ static const char* il2x_gc_diag_object_type_name(il2x_gc_object* object)
 {
 	il2x_u32 kind;
 	if (object == 0) return "?";
-	if (object->type_name != 0) return object->type_name;
+	if (IL2X_GC_LONG(object)->type_name != 0) return IL2X_GC_LONG(object)->type_name;
 	kind = object->flags & IL2X_GC_KIND_MASK;
 	if (kind == IL2X_GC_KIND_MANAGED)
 	{
@@ -1086,7 +1141,7 @@ static const char* il2x_gc_diag_object_type_name(il2x_gc_object* object)
 
 static void il2x_gc_diag_snapshot_type(il2x_gc_object* object)
 {
-	object->type_name = il2x_gc_diag_object_type_name(object);
+	IL2X_GC_LONG(object)->type_name = il2x_gc_diag_object_type_name(object);
 }
 
 static const char* il2x_gc_diag_state_name(il2x_u32 state)
@@ -1188,21 +1243,21 @@ static void il2x_gc_diag_report_object(const char* tag, il2x_gc_object* object, 
 		"PortableGC %s: payload=%p size=%lu kind=%s type=%s serial=%lu alloc_site=%p slot=%p\n",
 		tag,
 		il2x_gc_payload(object),
-		(unsigned long)object->size,
+		(unsigned long)il2x_gc_size(object),
 		il2x_gc_kind_name(kind),
 		il2x_gc_diag_object_type_name(object),
-		object->alloc_serial,
-		object->alloc_site,
+		IL2X_GC_LONG(object)->alloc_serial,
+		IL2X_GC_LONG(object)->alloc_site,
 		slot_addr);
-	if (object->alloc_site != 0)
+	if (IL2X_GC_LONG(object)->alloc_site != 0)
 	{
 		fprintf(stderr, "  allocating function (alloc_site):\n");
-		il2x_gc_diag_print_pc(0, object->alloc_site);
+		il2x_gc_diag_print_pc(0, IL2X_GC_LONG(object)->alloc_site);
 	}
-	if (object->alloc_frame_count != 0)
+	if (IL2X_GC_LONG(object)->alloc_frame_count != 0)
 	{
 		fprintf(stderr, "  alloc frames:\n");
-		il2x_gc_diag_print_frames((const void* const*)object->alloc_frames, object->alloc_frame_count);
+		il2x_gc_diag_print_frames((const void* const*)IL2X_GC_LONG(object)->alloc_frames, IL2X_GC_LONG(object)->alloc_frame_count);
 	}
 	if (thread != 0)
 	{
@@ -1251,7 +1306,7 @@ static void il2x_gc_diag_scan_words(void* start, void* end, il2x_gc_thread* thre
 		 * Hint only: stale dead pointers on the stack are expected under stress and are not
 		 * proof of a missing root. Authoritative signal is poison (AV / 0xD1) on a quarantined block.
 		 */
-		if (object->hint_stack_slot == 0) object->hint_stack_slot = p;
+		if (IL2X_GC_LONG(object)->hint_stack_slot == 0) IL2X_GC_LONG(object)->hint_stack_slot = p;
 		if (*reported < 64u)
 		{
 			il2x_gc_diag_report_object("missing-root-hint", object, p, thread);
@@ -1308,7 +1363,7 @@ static void il2x_gc_diag_conservative_report(void)
 	}
 
 	/* Clear temporary DIAG_SEEN marks so sweep still sees true reachability. */
-	for (object = il2x_gc_all; object != 0; object = object->next_all)
+	for (object = il2x_gc_all; object != 0; object = IL2X_GC_LONG(object)->next_all)
 	{
 		if ((object->flags & 0x100u) != 0)
 			object->flags &= ~(IL2X_GC_MARK | 0x100u);
@@ -1328,10 +1383,10 @@ static void il2x_gc_diag_quarantine(il2x_gc_object* object)
 {
 	void* payload = il2x_gc_payload(object);
 	il2x_gc_diag_snapshot_type(object);
-	object->poison_collect_serial = il2x_gc_collect_serial;
-	if (payload != 0 && object->size != 0)
-		memset(payload, IL2X_GC_POISON_BYTE, object->size);
-	object->next_all = il2x_gc_quarantine;
+	IL2X_GC_LONG(object)->poison_collect_serial = il2x_gc_collect_serial;
+	if (payload != 0 && il2x_gc_size(object) != 0)
+		memset(payload, IL2X_GC_POISON_BYTE, il2x_gc_size(object));
+	IL2X_GC_LONG(object)->next_all = il2x_gc_quarantine;
 	il2x_gc_quarantine = object;
 	il2x_gc_quarantine_count += 1u;
 }
@@ -1342,10 +1397,10 @@ static il2x_gc_object* il2x_gc_diag_find_quarantined(void* addr)
 	il2x_gc_object* object;
 	il2x_u8* p = (il2x_u8*)addr;
 	if (p == 0) return 0;
-	for (object = il2x_gc_quarantine; object != 0; object = object->next_all)
+	for (object = il2x_gc_quarantine; object != 0; object = IL2X_GC_LONG(object)->next_all)
 	{
-		il2x_u8* start = (il2x_u8*)object;
-		il2x_u8* end = (il2x_u8*)il2x_gc_payload(object) + object->size;
+		il2x_u8* start = (il2x_u8*)IL2X_GC_LONG(object); /* a stress build: every object has that part */
+		il2x_u8* end = (il2x_u8*)il2x_gc_payload(object) + il2x_gc_size(object);
 		if (p >= start && p < end) return object;
 	}
 	return 0;
@@ -1388,28 +1443,28 @@ static void il2x_gc_diag_report_poison_fault(void* fault_addr, void* ip, unsigne
 		{
 			fprintf(stderr, "PortableGC poison-fault: no quarantined block contains fault/ip; recent quarantines:\n");
 		}
-		for (q = il2x_gc_quarantine; q != 0 && n < 8u; q = q->next_all, ++n)
+		for (q = il2x_gc_quarantine; q != 0 && n < 8u; q = IL2X_GC_LONG(q)->next_all, ++n)
 		{
-			if (hinted == 0 && q->hint_stack_slot != 0) hinted = q;
+			if (hinted == 0 && IL2X_GC_LONG(q)->hint_stack_slot != 0) hinted = q;
 			fprintf(stderr,
 				"  #%u payload=%p size=%lu type=%s alloc_serial=%lu poison_collect=%lu hint_slot=%p\n",
 				n + 1u,
 				il2x_gc_payload(q),
-				(unsigned long)q->size,
-				q->type_name != 0 ? q->type_name : "?",
-				q->alloc_serial,
-				q->poison_collect_serial,
-				q->hint_stack_slot);
+				(unsigned long)il2x_gc_size(q),
+				IL2X_GC_LONG(q)->type_name != 0 ? IL2X_GC_LONG(q)->type_name : "?",
+				IL2X_GC_LONG(q)->alloc_serial,
+				IL2X_GC_LONG(q)->poison_collect_serial,
+				IL2X_GC_LONG(q)->hint_stack_slot);
 		}
 		if (hinted != 0)
 		{
 			fprintf(stderr,
 				"PortableGC poison-fault: likeliest block payload=%p type=%s alloc_serial=%lu poison_collect=%lu hint_slot=%p\n",
 				il2x_gc_payload(hinted),
-				hinted->type_name != 0 ? hinted->type_name : "?",
-				hinted->alloc_serial,
-				hinted->poison_collect_serial,
-				hinted->hint_stack_slot);
+				IL2X_GC_LONG(hinted)->type_name != 0 ? IL2X_GC_LONG(hinted)->type_name : "?",
+				IL2X_GC_LONG(hinted)->alloc_serial,
+				IL2X_GC_LONG(hinted)->poison_collect_serial,
+				IL2X_GC_LONG(hinted)->hint_stack_slot);
 		}
 		fflush(stderr);
 		il2x_gc_poison_fault_reports += 1u;
@@ -1425,21 +1480,21 @@ static void il2x_gc_diag_report_poison_fault(void* fault_addr, void* ip, unsigne
 		fault_addr,
 		code,
 		il2x_gc_payload(object),
-		(unsigned long)object->size,
+		(unsigned long)il2x_gc_size(object),
 		il2x_gc_kind_name(kind),
-		object->type_name != 0 ? object->type_name : "?",
-		object->alloc_serial,
-		object->poison_collect_serial,
-		object->alloc_site,
-		object->hint_stack_slot);
-	if (object->alloc_frame_count != 0)
+		IL2X_GC_LONG(object)->type_name != 0 ? IL2X_GC_LONG(object)->type_name : "?",
+		IL2X_GC_LONG(object)->alloc_serial,
+		IL2X_GC_LONG(object)->poison_collect_serial,
+		IL2X_GC_LONG(object)->alloc_site,
+		IL2X_GC_LONG(object)->hint_stack_slot);
+	if (IL2X_GC_LONG(object)->alloc_frame_count != 0)
 	{
 		fprintf(stderr, "  alloc frames:\n");
-		il2x_gc_diag_print_frames((const void* const*)object->alloc_frames, object->alloc_frame_count);
+		il2x_gc_diag_print_frames((const void* const*)IL2X_GC_LONG(object)->alloc_frames, IL2X_GC_LONG(object)->alloc_frame_count);
 	}
 	fprintf(stderr,
 		"  story: live at alloc #%lu; unmarked and poisoned at collect #%lu; touched after free (missing root or mutator-during-mark).\n",
-		object->alloc_serial, object->poison_collect_serial);
+		IL2X_GC_LONG(object)->alloc_serial, IL2X_GC_LONG(object)->poison_collect_serial);
 	fflush(stderr);
 }
 
@@ -1744,7 +1799,6 @@ static il2x_gc_page_ref* il2x_gc_ref_acquire(int fresh)
  * with the cells (il2x_gc_cells_selfcheck), which is the check of what the sweep without stress takes
  * from the bits alone.
  */
-#define IL2X_GC_SMALL 0x40u      /* flags of an object: it lies in a cell */
 #define IL2X_GC_CELL_FREE 0x80u  /* flags of a dead object in the quarantine of a stress build: its cell is not handed out again */
 #define IL2X_GC_BLOCK_SHIFT 16
 #define IL2X_GC_BLOCK_SIZE ((size_t)1 << IL2X_GC_BLOCK_SHIFT)
@@ -1758,7 +1812,7 @@ static il2x_gc_page_ref* il2x_gc_ref_acquire(int fresh)
 struct il2x_gc_chunk;
 
 /* a cell is 32 bytes or more: the header, a byte and the pad are more than 16 */
-typedef char il2x_gc_cells_have_bits[IL2X_GC_OBJECT_SIZE + 1 + IL2X_GC_ALLOC_PAD > 16 ? 1 : -1];
+typedef char il2x_gc_cells_have_bits[IL2X_GC_SMALL_FRONT + IL2X_GC_OBJECT_SIZE + 1 + IL2X_GC_ALLOC_PAD > 16 ? 1 : -1];
 
 typedef struct il2x_gc_block
 {
@@ -1897,9 +1951,9 @@ static int il2x_gc_cell_find(void* pointer, il2x_gc_object** found)
 	if (block == 0) return 0;
 	*found = 0;
 	if (at == IL2X_GC_NO_CELL) return 1;
-	object = (il2x_gc_object*)(block->cells + at * block->cell);
+	object = (il2x_gc_object*)(block->cells + IL2X_GC_SMALL_FRONT + at * block->cell);
 	/* Half-open [object, payload+size+pad), as in the page directory. */
-	if ((il2x_u8*)pointer >= (il2x_u8*)il2x_gc_payload(object) + object->size + IL2X_GC_ALLOC_PAD) return 1;
+	if ((il2x_u8*)pointer >= (il2x_u8*)il2x_gc_payload(object) + il2x_gc_size(object) + IL2X_GC_ALLOC_PAD) return 1;
 	*found = object;
 	return 1;
 }
@@ -2162,11 +2216,11 @@ static il2x_gc_object* il2x_gc_cell_take(size_t bytes)
 #endif
 	il2x_gc_small_count += 1;
 	il2x_gc_cell_bytes_taken += block->cell;
-	return (il2x_gc_object*)(block->cells + index * block->cell);
+	return (il2x_gc_object*)(block->cells + IL2X_GC_SMALL_FRONT + index * block->cell);
 }
 
 /* The bytes an object in a cell of that size counts for: what the cell can hold. */
-#define IL2X_GC_CELL_HOLDS(cell) ((size_t)(cell) - IL2X_GC_OBJECT_SIZE - IL2X_GC_ALLOC_PAD)
+#define IL2X_GC_CELL_HOLDS(cell) ((size_t)(cell) - IL2X_GC_SMALL_FRONT - IL2X_GC_OBJECT_SIZE - IL2X_GC_ALLOC_PAD)
 
 #if defined(IL2X_GC_STRESS)
 static void il2x_gc_diag_quarantine(il2x_gc_object* object);
@@ -2206,8 +2260,7 @@ static void il2x_gc_cells_sweep(void)
 				while (gone != 0)
 				{
 					il2x_u32 bit = gone & (0u - gone);
-					il2x_gc_object* object = (il2x_gc_object*)(block->cells
-						+ ((size_t)word * 32u + il2x_gc_bits_count(bit - 1u)) * block->cell);
+					il2x_gc_object* object = (il2x_gc_object*)(block->cells + IL2X_GC_SMALL_FRONT + ((size_t)word * 32u + il2x_gc_bits_count(bit - 1u)) * block->cell);
 					gone ^= bit;
 					/* poisoned and in quarantine: never handed out again, so that a use after the death shows the pattern */
 					il2x_gc_diag_quarantine(object);
@@ -2244,7 +2297,7 @@ static void il2x_gc_cells_sweep(void)
 	}
 }
 
-#if defined(IL2X_GC_STRESS)
+#if defined(IL2X_GC_STRESS) || defined(IL2X_GC_TEST_DIRECTORY_OOM)
 static il2x_gc_object* il2x_gc_find_object(void* pointer);
 
 static void il2x_gc_cells_selfcheck_failed(const char* what)
@@ -2262,12 +2315,20 @@ static void il2x_gc_cells_selfcheck_failed(const char* what)
  * handed out and are not taken are read as well: each holds an object of the quarantine, no address
  * leads to it, and its poison is whole. A stress build collects at every allocation and never hands a
  * dead cell out again, so to read all the dead each time would take longer with every object that dies.
+ *
+ * The part about the cells that are taken also runs in a build without stress that has the functions
+ * for the tests (IL2X_GC_TEST_DIRECTORY_OOM: GcCells, GcPageTableGrowth, GcDirectoryOutOfMemory). There
+ * a small object has the short header alone, which a stress build never has, so this is where a field
+ * read at the wrong place is found: the size in the flags has to be the one that puts the object into
+ * the class of its cell, and the first and the last byte of the cell's object have to lead to it.
  */
 static void il2x_gc_cells_selfcheck(void)
 {
 	il2x_gc_chunk* chunk;
 	size_t number = 0;
+#if defined(IL2X_GC_STRESS)
 	size_t turn = il2x_gc_block_count != 0 ? (size_t)(il2x_gc_collect_serial % il2x_gc_block_count) : 0;
+#endif
 	for (chunk = il2x_gc_chunks; chunk != 0; chunk = chunk->next)
 	{
 		il2x_u32 i;
@@ -2288,23 +2349,35 @@ static void il2x_gc_cells_selfcheck(void)
 					il2x_u8* payload;
 					taken ^= bit;
 					index = word * 32u + il2x_gc_bits_count(bit - 1u);
+#if defined(IL2X_GC_STRESS)
 					if (index >= block->cursor) il2x_gc_cells_selfcheck_failed("a cell that was never handed out counts as holding an object");
-					object = (il2x_gc_object*)(block->cells + (size_t)index * block->cell);
+#else
+					if (index >= block->count) il2x_gc_cells_selfcheck_failed("a cell behind the last one counts as holding an object");
+#endif
+					object = (il2x_gc_object*)(block->cells + IL2X_GC_SMALL_FRONT + (size_t)index * block->cell);
 					payload = (il2x_u8*)il2x_gc_payload(object);
+					/* the size is the one of an object of this class: with header and pad it fills the cell to less than 16 bytes */
 					if ((object->flags & (IL2X_GC_SMALL | IL2X_GC_CELL_FREE)) != IL2X_GC_SMALL
-						|| IL2X_GC_OBJECT_SIZE + object->size + IL2X_GC_ALLOC_PAD > block->cell)
+						|| il2x_gc_size(object) == 0
+						|| ((IL2X_GC_SMALL_FRONT + IL2X_GC_OBJECT_SIZE + il2x_gc_size(object) + IL2X_GC_ALLOC_PAD + 15) & ~(size_t)15) != block->cell)
 						il2x_gc_cells_selfcheck_failed("a cell that counts as holding an object has no header of one");
 					/* every address of a cell leads to its object: the first and the last byte, and what lies between */
-					if (il2x_gc_find_object(object) != object || il2x_gc_find_object(payload) != object
-						|| il2x_gc_find_object(payload + object->size + IL2X_GC_ALLOC_PAD - 1) != object)
+					if (il2x_gc_find_object((il2x_u8*)object - IL2X_GC_SMALL_FRONT) != object || il2x_gc_find_object(payload) != object
+						|| il2x_gc_find_object(payload + il2x_gc_size(object) + IL2X_GC_ALLOC_PAD - 1) != object)
 						il2x_gc_cells_selfcheck_failed("the blocks of cells do not name an object that lies in one");
-					object->hint_stack_slot = 0;
+#if defined(IL2X_GC_STRESS)
+					/* a stress build has the size a second time, in the part in front */
+					if (IL2X_GC_LONG(object)->size != IL2X_GC_SMALL_SIZE(object))
+						il2x_gc_cells_selfcheck_failed("the two sizes of a small object differ");
+					IL2X_GC_LONG(object)->hint_stack_slot = 0;
+#endif
 				}
 			}
+#if defined(IL2X_GC_STRESS)
 			if (number != turn) continue;
 			for (index = 0; index != block->cursor; ++index)
 			{
-				il2x_gc_object* object = (il2x_gc_object*)(block->cells + (size_t)index * block->cell);
+				il2x_gc_object* object = (il2x_gc_object*)(block->cells + IL2X_GC_SMALL_FRONT + (size_t)index * block->cell);
 				il2x_u8* payload = (il2x_u8*)il2x_gc_payload(object);
 				size_t at;
 				if (((block->taken[index >> 5] >> (index & 31)) & 1u) != 0) continue;
@@ -2312,15 +2385,20 @@ static void il2x_gc_cells_selfcheck(void)
 					il2x_gc_cells_selfcheck_failed("a cell that holds no object is not one of the quarantine");
 				if (il2x_gc_find_object(payload) != 0)
 					il2x_gc_cells_selfcheck_failed("an address in a dead cell leads to an object");
-				for (at = 0; at != object->size; ++at)
+				for (at = 0; at != il2x_gc_size(object); ++at)
 				{
 					if (payload[at] != (il2x_u8)IL2X_GC_POISON_BYTE)
 						il2x_gc_cells_selfcheck_failed("a dead object in a cell is not poisoned: something wrote to it after it died");
 				}
 			}
+#endif
 		}
 	}
+	(void)number;
 }
+#endif
+
+#if defined(IL2X_GC_STRESS)
 /* Takes back the marks il2x_gc_diag_conservative_report has set for its report (flag 0x100). */
 static void il2x_gc_cells_diag_unmark(void)
 {
@@ -2339,8 +2417,7 @@ static void il2x_gc_cells_diag_unmark(void)
 				while (marks != 0)
 				{
 					il2x_u32 bit = marks & (0u - marks);
-					il2x_gc_object* object = (il2x_gc_object*)(block->cells
-						+ ((size_t)word * 32u + il2x_gc_bits_count(bit - 1u)) * block->cell);
+					il2x_gc_object* object = (il2x_gc_object*)(block->cells + IL2X_GC_SMALL_FRONT + ((size_t)word * 32u + il2x_gc_bits_count(bit - 1u)) * block->cell);
 					marks ^= bit;
 					if ((object->flags & 0x100u) == 0) continue;
 					object->flags &= ~0x100u;
@@ -2456,9 +2533,10 @@ static void il2x_gc_page_take_back(il2x_gc_object* object, il2x_u8* end)
  */
 static int il2x_gc_page_add(il2x_gc_object* object, int fresh)
 {
-	il2x_u8* start = (il2x_u8*)object;
+	/* from the first byte of its memory, which is the part in front of a large object */
+	il2x_u8* start = (il2x_u8*)IL2X_GC_LONG(object);
 	/* Include trailing alloc pad so one-past-end payload pointers still resolve (conservative). */
-	il2x_u8* end = start + IL2X_GC_OBJECT_SIZE + object->size + IL2X_GC_ALLOC_PAD;
+	il2x_u8* end = (il2x_u8*)il2x_gc_payload(object) + il2x_gc_size(object) + IL2X_GC_ALLOC_PAD;
 	il2x_u8* page;
 	int listed = 1;
 
@@ -2544,9 +2622,9 @@ static il2x_gc_object* il2x_gc_find_large(void* pointer)
 	for (ref = entry->refs; ref != 0; ref = ref->next)
 	{
 		il2x_gc_object* object = ref->object;
-		/* Half-open [object, payload+size+pad): address equal to logical end hits the pad word. */
-		il2x_u8* end = (il2x_u8*)il2x_gc_payload(object) + object->size + IL2X_GC_ALLOC_PAD;
-		if (p >= (il2x_u8*)object && p < end) return object;
+		/* Half-open [its memory, payload+size+pad): address equal to logical end hits the pad word. */
+		il2x_u8* end = (il2x_u8*)il2x_gc_payload(object) + il2x_gc_size(object) + IL2X_GC_ALLOC_PAD;
+		if (p >= (il2x_u8*)IL2X_GC_LONG(object) && p < end) return object;
 	}
 	return 0;
 }
@@ -2664,7 +2742,7 @@ static int il2x_gc_starts_are_right(void)
 {
 	il2x_gc_object* object;
 	size_t count = 0;
-	for (object = il2x_gc_all; object != 0; object = object->next_all)
+	for (object = il2x_gc_all; object != 0; object = IL2X_GC_LONG(object)->next_all)
 	{
 		if ((object->flags & IL2X_GC_SMALL) != 0) continue;
 		if (il2x_gc_start_find(il2x_gc_payload(object)) != object) return 0;
@@ -2697,7 +2775,7 @@ int il2x_gc_test_start_table_right(void)
 	il2x_gc_starts_begin(1);
 	if (il2x_gc_start_slots != 0)
 	{
-		for (object = il2x_gc_all; object != 0; object = object->next_all)
+		for (object = il2x_gc_all; object != 0; object = IL2X_GC_LONG(object)->next_all)
 		{
 			if ((object->flags & IL2X_GC_SMALL) == 0) il2x_gc_start_put(object);
 		}
@@ -2825,8 +2903,8 @@ static void il2x_gc_mark_cell(il2x_gc_block* block, size_t at, il2x_u8* p)
 	il2x_u32* word = &block->marks[at >> 5];
 	il2x_gc_object* object;
 	if ((*word & bit) != 0) return;
-	object = (il2x_gc_object*)(block->cells + at * block->cell);
-	if (p >= (il2x_u8*)il2x_gc_payload(object) + object->size + IL2X_GC_ALLOC_PAD) return;
+	object = (il2x_gc_object*)(block->cells + IL2X_GC_SMALL_FRONT + at * block->cell);
+	if (p >= (il2x_u8*)il2x_gc_payload(object) + il2x_gc_size(object) + IL2X_GC_ALLOC_PAD) return;
 #if defined(IL2X_GC_NEG_MARK_BITS)
 	/* Negative control: the object of every eighth cell is not marked. The tests must fail. */
 	if ((at & 7) == 7) return;
@@ -2925,7 +3003,7 @@ static void il2x_gc_trace_object(il2x_gc_object* object)
 
 	if (kind == IL2X_GC_KIND_REFS)
 	{
-		il2x_gc_scan_ref_slots(base, object->size);
+		il2x_gc_scan_ref_slots(base, il2x_gc_size(object));
 		return;
 	}
 
@@ -2934,7 +3012,7 @@ static void il2x_gc_trace_object(il2x_gc_object* object)
 		for (i = 0; i != object->ref_count; ++i)
 		{
 			il2x_u32 offset = object->ref_offsets[i];
-			if (offset + sizeof(void*) > object->size) continue;
+			if (offset + sizeof(void*) > il2x_gc_size(object)) continue;
 			il2x_gc_mark_reference(*(void**)(base + offset));
 		}
 		return;
@@ -3419,7 +3497,7 @@ static void il2x_gc_sweep(void)
 		if ((object->flags & IL2X_GC_MARK) != 0)
 		{
 			object->flags &= ~IL2X_GC_MARK;
-			link = &object->next_all;
+			link = &IL2X_GC_LONG(object)->next_all;
 			if (il2x_gc_page_add(object, 0)) continue;
 			/* cannot be: every object that stays had all its nodes, and they were just set free */
 			fprintf(stderr, "PortableGC: the page directory has no node for an object that stays\n");
@@ -3428,14 +3506,14 @@ static void il2x_gc_sweep(void)
 		}
 		else
 		{
-			*link = object->next_all;
-			il2x_gc_allocated -= object->size;
+			*link = IL2X_GC_LONG(object)->next_all;
+			il2x_gc_allocated -= il2x_gc_size(object);
 			il2x_gc_object_count -= 1;
 #if defined(IL2X_GC_STRESS)
 			/* poisoned and in quarantine: never freed under stress, so that a use after the death shows the pattern */
 			il2x_gc_diag_quarantine(object);
 #else
-			free(object);
+			free(IL2X_GC_LONG(object));
 #endif
 		}
 	}
@@ -4170,12 +4248,12 @@ static void il2x_gc_collect_world(void)
 	{
 		size_t walked = 0;
 		/* the large objects: the marks of the small ones are bits the sweep has left clear, and nothing of them is walked */
-		for (object = il2x_gc_all; object != 0; object = object->next_all)
+		for (object = il2x_gc_all; object != 0; object = IL2X_GC_LONG(object)->next_all)
 		{
 			object->flags &= ~IL2X_GC_MARK;
 			if (il2x_gc_start_slots != 0) il2x_gc_start_put(object);
 #if defined(IL2X_GC_STRESS)
-			object->hint_stack_slot = 0;
+			IL2X_GC_LONG(object)->hint_stack_slot = 0;
 			if ((walked & 0xFFFFu) == 0u) il2x_gc_stress_check_hang("clear_marks");
 #endif
 			if (++walked > 100000000) break; /* corrupt next_all cycle guard */
@@ -4183,6 +4261,9 @@ static void il2x_gc_collect_world(void)
 		il2x_gc_gray_wanted = walked + il2x_gc_small_count;
 		il2x_gc_marked = 0;
 	}
+#if defined(IL2X_GC_TEST_DIRECTORY_OOM) && !defined(IL2X_GC_STRESS)
+	il2x_gc_cells_selfcheck();
+#endif
 #if defined(IL2X_GC_STRESS)
 	il2x_gc_cells_selfcheck();
 	if (il2x_gc_start_slots != 0 && !il2x_gc_starts_are_right())
@@ -4357,8 +4438,14 @@ static void il2x_gc_collect_world(void)
 /* The header of a new object, and its payload cleared. */
 static void il2x_gc_object_begin(il2x_gc_object* object, size_t size, il2x_u32 flags, const il2x_u32* ref_offsets, il2x_u32 ref_count)
 {
-	object->next_all = 0;
-	object->size = size;
+#if !defined(IL2X_GC_STRESS)
+	if ((flags & IL2X_GC_SMALL) == 0)
+#endif
+	{
+		IL2X_GC_LONG(object)->next_all = 0;
+		IL2X_GC_LONG(object)->size = size;
+	}
+	if ((flags & IL2X_GC_SMALL) != 0) flags |= (il2x_u32)size << IL2X_GC_SMALL_SIZE_SHIFT;
 	object->flags = flags;
 	object->ref_count = ref_count;
 	object->ref_offsets = ref_offsets;
@@ -4371,10 +4458,10 @@ static void il2x_gc_object_begin(il2x_gc_object* object, size_t size, il2x_u32 f
 	do \
 	{ \
 		il2x_gc_alloc_serial += 1u; \
-		(object)->alloc_serial = il2x_gc_alloc_serial; \
-		(object)->type_name = 0; \
-		il2x_gc_diag_capture_frames((object)->alloc_frames, &(object)->alloc_frame_count, IL2X_GC_DIAG_FRAMES, 2u); \
-		(object)->alloc_site = (object)->alloc_frame_count != 0 ? (object)->alloc_frames[0] : 0; \
+		IL2X_GC_LONG(object)->alloc_serial = il2x_gc_alloc_serial; \
+		IL2X_GC_LONG(object)->type_name = 0; \
+		il2x_gc_diag_capture_frames(IL2X_GC_LONG(object)->alloc_frames, &IL2X_GC_LONG(object)->alloc_frame_count, IL2X_GC_DIAG_FRAMES, 2u); \
+		IL2X_GC_LONG(object)->alloc_site = IL2X_GC_LONG(object)->alloc_frame_count != 0 ? IL2X_GC_LONG(object)->alloc_frames[0] : 0; \
 	} while (0)
 #else
 #define IL2X_GC_OBJECT_DIAG(object) ((void)0)
@@ -4389,7 +4476,7 @@ static void* il2x_gc_alloc_common(size_t size, il2x_u32 kind, const il2x_u32* re
 #endif
 
 	if (size == 0) size = 1;
-	bytes = IL2X_GC_OBJECT_SIZE + size + IL2X_GC_ALLOC_PAD;
+	bytes = IL2X_GC_SMALL_FRONT + IL2X_GC_OBJECT_SIZE + size + IL2X_GC_ALLOC_PAD; /* what a cell has to hold */
 
 	il2x_gc_cooperate();
 
@@ -4437,13 +4524,16 @@ static void* il2x_gc_alloc_common(size_t size, il2x_u32 kind, const il2x_u32* re
 	else
 	{
 		/* malloc outside the heap lock — a slow/failing allocator must not block STW as RUNNING. */
-		object = (il2x_gc_object*)malloc(bytes);
-		if (object == 0)
+		il2x_u8* memory;
+		bytes += IL2X_GC_LONG_SIZE - IL2X_GC_SMALL_FRONT; /* a large object has the part in front */
+		memory = (il2x_u8*)malloc(bytes);
+		if (memory == 0)
 		{
 			il2x_gc_collect_world();
-			object = (il2x_gc_object*)malloc(bytes);
-			if (object == 0) return 0;
+			memory = (il2x_u8*)malloc(bytes);
+			if (memory == 0) return 0;
 		}
+		object = (il2x_gc_object*)(memory + IL2X_GC_LONG_SIZE);
 		il2x_gc_object_begin(object, size, kind, ref_offsets, ref_count);
 		IL2X_GC_OBJECT_DIAG(object);
 		IL2X_GC_HEAP_LOCK();
@@ -4467,7 +4557,7 @@ static void* il2x_gc_alloc_common(size_t size, il2x_u32 kind, const il2x_u32* re
 				il2x_gc_test_directory_countdown = 0;
 #endif
 				IL2X_GC_HEAP_UNLOCK();
-				free(object);
+				free(IL2X_GC_LONG(object));
 				return 0;
 			}
 #if defined(IL2X_GC_TEST_DIRECTORY_OOM)
@@ -4487,7 +4577,7 @@ static void* il2x_gc_alloc_common(size_t size, il2x_u32 kind, const il2x_u32* re
 		}
 		else
 		{
-			object->next_all = il2x_gc_all;
+			IL2X_GC_LONG(object)->next_all = il2x_gc_all;
 			il2x_gc_all = object;
 			il2x_gc_allocated += size;
 		}
