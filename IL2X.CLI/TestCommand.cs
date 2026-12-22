@@ -51,7 +51,7 @@ internal static class TestCommand
 		  --target <name>          The target to test: c (the default) or llvm. One per run. The LLVM target
 		                           is built with the Clang of the Visual Studio LLVM toolset, which is found
 		                           on its own, in one layout. With it the options of a run are --tests,
-		                           --filter, --gc (portable, none), --gc-stress, --platform, --configuration,
+		                           --filter, --gc (portable, none), --gc-stress, --gc-roots, --platform, --configuration,
 		                           --no-build-tests, --timeout, --3rdparty, --simd, --simd-vector, --no-simd,
 		                           --jit, the pipeline options and --verbose: every other one is an error,
 		                           --compiler too.
@@ -66,6 +66,10 @@ internal static class TestCommand
 		  --gc <list>              Garbage collectors to test: portable, boehm, none
 		                           (default: portable). Boehm only on Windows, macOS, and Linux.
 		  --gc-stress              PortableGC: collect on every managed allocation (compile-time).
+		  --gc-roots <mode>        LLVM target, PortableGC: conservative (the default) or precise, see
+		                           'help publish'. With precise, a test whose program starts threads or is
+		                           called by native code is skipped, since such a program is not built yet,
+		                           and LiveSlots runs. It writes into the directories of a run without it.
 		  --platform <name>        OS / API floor: win-11, win-10, win-7, linux, macos
 		                           (default: inferred from the host OS). Same meaning as publish --platform.
 		  --layout <list>          Output layouts to test: types, single (default: types).
@@ -178,7 +182,7 @@ internal static class TestCommand
 	/// </summary>
 	private static readonly HashSet<string> llvmOptions =
 	[
-		"--tests", "--filter", "--target", "--gc", "--gc-stress", "--platform", "--configuration", "--no-build-tests", "--timeout", "--3rdparty",
+		"--tests", "--filter", "--target", "--gc", "--gc-stress", "--gc-roots", "--platform", "--configuration", "--no-build-tests", "--timeout", "--3rdparty",
 		"--simd", "--simd-vector", "--no-simd", "--jit",
 		"--remove-bounds-checks", "--remove-null-checks", "--no-stack-nulling", "--no-inline", "--no-optimize", "-v", "--verbose"
 	];
@@ -204,6 +208,7 @@ internal static class TestCommand
 		bool verbose = false;
 		bool gcStress = false;
 		bool jit = false;
+		bool? preciseRootsNamed = null;
 		PlatformDescription? platform = null;
 		PortableGcRootingMode? portableGcRootingOverride = null;
 		bool? verifyGcRooting = null;
@@ -237,6 +242,7 @@ internal static class TestCommand
 					foreach (string name in CommandLine.Split(reader.Value(option))) collectors.Add(CommandLine.ParseGarbageCollector(name));
 					break;
 				case "--gc-stress": gcStress = true; break;
+				case "--gc-roots": preciseRootsNamed = CommandLine.ParseGcRoots(reader.Value(option)); break;
 				case "--jit": jit = true; break;
 				/* Undocumented suite/debug overrides — root mode is the internal platform table. */
 				case "--portable-gc-rooting":
@@ -284,10 +290,13 @@ internal static class TestCommand
 			}
 		}
 		if (jit && !llvm) throw new UsageException("--jit is an option of the LLVM target and needs --target llvm");
+		if (preciseRootsNamed != null && !llvm) throw new UsageException(CommandLine.GcRootsNeedsLlvm);
+		bool preciseRoots = preciseRootsNamed == true;
 		if (llvm)
 		{
 			CommandLine.RequireLlvmOptions(given, llvmOptions);
 			foreach (var collector in collectors) CommandLine.ToLlvmGarbageCollector(collector);
+			if (preciseRoots && collectors.Any(collector => collector != CGarbageCollector.Portable)) throw new UsageException(CommandLine.GcRootsNeedsPortable);
 		}
 
 		// asm.js programs run in Firefox and nowhere else
@@ -387,7 +396,7 @@ internal static class TestCommand
 		}
 
 		// ---- compile and run ----
-		Console.WriteLine($"Running {tests.Count} tests with {toolchain}{(chrome ? " in Chrome" : "")} in {variants.Count} configuration(s): {string.Join(", ", variants.Select(variant => variant.Name))}{(simd.IsEnabled ? ", simd " + simd.FullName + (simd.BuildLevel == simd.Name ? "" : " (build level " + simd.BuildLevel + ")") : "")}");
+		Console.WriteLine($"Running {tests.Count} tests with {toolchain}{(chrome ? " in Chrome" : "")} in {variants.Count} configuration(s): {string.Join(", ", variants.Select(variant => variant.Name))}{(preciseRoots ? ", precise roots" : "")}{(simd.IsEnabled ? ", simd " + simd.FullName + (simd.BuildLevel == simd.Name ? "" : " (build level " + simd.BuildLevel + ")") : "")}");
 		if (firefoxPath != null)
 			Console.WriteLine("The programs run in Firefox " + (HostedPlatform.FirefoxVersion(firefoxPath) ?? "of an unknown version") + ": " + firefoxPath);
 		Console.WriteLine();
@@ -424,7 +433,7 @@ internal static class TestCommand
 				string unrunnable;
 				bool runnable = compiler is CCompiler tested
 					? HostedPlatform.CanRunTest(test.Name, tested, variant.GarbageCollector, portableGcRootingOverride ?? CTargetDescription.PortableGcRootingForCompiler(tested), out unrunnable)
-					: CanRunLlvmTest(test.Name, variant.GarbageCollector, out unrunnable);
+					: CanRunLlvmTest(test.Name, variant.GarbageCollector, preciseRoots, out unrunnable);
 				if (!runnable)
 				{
 					++skipped;
@@ -509,6 +518,7 @@ internal static class TestCommand
 					{
 						GarbageCollector = CommandLine.ToLlvmGarbageCollector(variant.GarbageCollector),
 						GcStress = options.GcStress,
+						PreciseRoots = preciseRoots,
 						Configuration = configuration == CBuildConfiguration.Debug ? LlvmBuildConfiguration.Debug : LlvmBuildConfiguration.Release,
 						Platform = platform ?? PlatformDescription.HostDefault,
 						Simd = simd,
@@ -562,6 +572,16 @@ internal static class TestCommand
 
 				string? executable = result.Output?.Executable?.Path;
 				string? failure;
+
+				// --gc-roots precise: a program that starts threads or is called by native code is not built so far
+				if (preciseRoots && executable == null
+					&& result.Diagnostics.All.Select(diagnostic => diagnostic.Message).FirstOrDefault(message => message.EndsWith(LlvmTargetDescription.PreciseRootsNotYet, StringComparison.Ordinal)) is { } notYet)
+				{
+					++skipped;
+					skipReasons[notYet] = skipReasons.GetValueOrDefault(notYet) + 1;
+					Console.WriteLine($"SKIP  {label}: {notYet}");
+					continue;
+				}
 
 				if (test.ExpectedErrors.Length != 0)
 				{
@@ -694,12 +714,17 @@ internal static class TestCommand
 
 	/// <summary>
 	/// Whether a test can pass on the LLVM target at all. LiveSlots checks that a local that is no longer used
-	/// does not keep its object alive, which a stack that is scanned conservatively cannot promise.
+	/// does not keep its object alive, which a stack that is scanned conservatively cannot promise: it runs
+	/// with <c>--gc-roots precise</c> only. GcConservativeHazards is its mirror image: an array that only a
+	/// number names stays alive with the conservative scan alone, so it runs without the option only.
 	/// </summary>
-	private static bool CanRunLlvmTest(string testName, CGarbageCollector gc, out string reason)
+	private static bool CanRunLlvmTest(string testName, CGarbageCollector gc, bool preciseRoots, out string reason)
 	{
-		reason = testName == "LiveSlots" ? "LiveSlots requires precise liveness of stack slots (the LLVM target scans its stacks conservatively)"
+		reason = testName == "LiveSlots" && !preciseRoots ? "LiveSlots requires precise liveness of stack slots (the LLVM target scans its stacks conservatively without --gc-roots precise)"
+			: testName == "GcConservativeHazards" && preciseRoots && gc == CGarbageCollector.Portable ? "GcConservativeHazards requires the conservative stack scan (a number keeps no object alive with --gc-roots precise)"
 			: testName == "GcDirectoryOutOfMemory" && gc != CGarbageCollector.Portable ? "GcDirectoryOutOfMemory tests the page directory of PortableGC"
+			: testName == "GcPageTableGrowth" && gc != CGarbageCollector.Portable ? "GcPageTableGrowth tests the page directory of PortableGC"
+			: testName == "GcCells" && gc != CGarbageCollector.Portable ? "GcCells tests the blocks of cells of PortableGC"
 			: "";
 		return reason.Length == 0;
 	}

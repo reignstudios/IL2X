@@ -35,10 +35,14 @@ public sealed partial class LlvmEmitter : IEmitter
 
 		var result = new EmitResult { TargetName = target.TargetName, Simd = context.Simd, OutputDirectory = context.OutputDirectory };
 
+
 		// ---- generate ----
 		try
 		{
 			GenerateModules();
+
+			// precise roots: the functions that wait for the whole program to be known
+			foreach (var write in state.DeferredFunctions) write();
 		}
 		catch (CompilationException exception)
 		{
@@ -261,7 +265,7 @@ public sealed partial class LlvmEmitter : IEmitter
 
 		// a collector that collects on every allocation also checks what it took for the end of this stack
 		// (IL2X_GC_ENTRY_FRAME_CHECK of il2x_gc.h): a local of this function has to lie below it
-		if (state.PortableGc && target.GcStress)
+		if (state.PortableGc && target.GcStress && !state.PreciseRoots)
 		{
 			Line("%entrylocal = alloca i8, align 1");
 			Line("store volatile i8 0, ptr %entrylocal, align 1");
@@ -519,8 +523,9 @@ public sealed partial class LlvmEmitter : IEmitter
 			Add("IL2X_PORTABLE_GC");
 
 			// The collector finds the references of running methods by scanning their stacks: the IR keeps no
-			// list of them. Precise roots are a later step.
-			Add("IL2X_GC_CONSERVATIVE");
+			// list of them. With --gc-roots precise it does, and the collector reads the frames of the methods
+			// instead (the way of the runtime without this definition).
+			if (!state.PreciseRoots) Add("IL2X_GC_CONSERVATIVE");
 			if (target.GcStress) Add("IL2X_GC_STRESS");
 		}
 		return defines;

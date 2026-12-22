@@ -33,6 +33,156 @@ internal sealed class LlvmEmitState
 
 	public bool PortableGc => Target.GarbageCollector == LlvmGarbageCollector.Portable;
 
+	/// <summary>
+	/// The methods of the program keep lists of the references they hold (<c>--gc-roots precise</c>, see
+	/// LlvmMethodEmitter.Roots.cs), and the collector reads those instead of the stacks.
+	/// </summary>
+	public bool PreciseRoots => PortableGc && Target.PreciseRoots;
+
+	/// <summary>
+	/// Negative control of <see cref="PreciseRoots"/> (<c>--define IL2X_GC_NEG_NO_ROOT_SLOTS</c>): every frame
+	/// says that it has no slots, so a collection frees what only a variable of a method refers to.
+	/// </summary>
+	public bool NoRootSlots => Target.Defines.Contains("IL2X_GC_NEG_NO_ROOT_SLOTS");
+
+	/// <summary>
+	/// With <c>IL2X_GC_NEG_NEVER_COLLECTS</c> every method of the program counts as one no collection can
+	/// start in: the negative control of <see cref="NeverCollect"/>.
+	/// </summary>
+	public bool AllNeverCollect => Target.Defines.Contains("IL2X_GC_NEG_NEVER_COLLECTS");
+
+	/// <summary>
+	/// With <c>IL2X_GC_NEG_LOOP_CHECKS</c> the question of a loop whether a collection waits does not count as
+	/// a place a collection starts in: the negative control of the frames of methods with loops, in a program
+	/// with threads.
+	/// </summary>
+	public bool LoopChecksUncounted => Target.Defines.Contains("IL2X_GC_NEG_LOOP_CHECKS");
+
+	/// <summary>
+	/// With <c>IL2X_GC_NEG_RETURN_UNROOTED</c> the value a function returns is not kept while its frame
+	/// leaves the list of the thread: the negative control of that slot, in a program with threads.
+	/// </summary>
+	public bool ReturnsUnrooted => Target.Defines.Contains("IL2X_GC_NEG_RETURN_UNROOTED");
+
+	/// <summary>What the callers of a method have to know of it for precise roots.</summary>
+	public sealed class RootSummaryOf
+	{
+		/// <summary>It calls something a collection can start in that is no method of the program called by name, or it has handlers.</summary>
+		public bool Collects;
+
+		/// <summary>On a way to a throw that leaves it, it calls something and can still use an address it was given.</summary>
+		public bool ThrowsWithAddresses;
+
+		/// <summary>It has variables whose addresses it passes to the methods it calls.</summary>
+		public bool PassesAddresses;
+
+		/// <summary>The methods of the program it calls by name.</summary>
+		public HashSet<string> Callees { get; } = new(StringComparer.Ordinal);
+	}
+
+	private readonly Dictionary<string, RootSummaryOf> rootSummaries = new(StringComparer.Ordinal);
+	private HashSet<string>? neverCollect, neverCollectOrPass;
+
+	/// <summary>The functions of methods that are written when every method has its summary.</summary>
+	public List<Action> DeferredFunctions { get; } = [];
+
+	public RootSummaryOf RootSummary(string function)
+	{
+		if (neverCollect != null) throw new CompilationException($"Internal error: the method '{function}' is written after the methods no collection can start in were decided");
+		if (!rootSummaries.TryGetValue(function, out var summary)) rootSummaries.Add(function, summary = new RootSummaryOf());
+		return summary;
+	}
+
+	/// <summary>
+	/// The methods no collection can start in, by the names of their functions: a method without handlers
+	/// that calls nothing but methods of this set by name and functions that never collect. It calls nothing
+	/// of the runtime that creates an object, runs a static constructor or leaves for native code, and
+	/// nothing through a table or a pointer, except in a block that ends in a throw: a method without
+	/// handlers does not go on after an exception, and neither do its callers of this set; a caller with
+	/// handlers keeps what they read (<see cref="LlvmRootLiveness.InUseAt"/>).
+	/// The set is the largest one there is, so methods that only call each other are in it.
+	/// </summary>
+	public HashSet<string> NeverCollect
+	{
+		get
+		{
+			if (neverCollect == null) FindNeverCollect();
+			return neverCollect!;
+		}
+	}
+
+	/// <summary>
+	/// The methods of <see cref="NeverCollect"/> that also use no address they were given on a way to a throw
+	/// on which something collects, themselves or through what they call: a variable whose address such a
+	/// method is given is not used after a collection.
+	/// </summary>
+	public HashSet<string> NeverCollectOrPass
+	{
+		get
+		{
+			if (neverCollect == null) FindNeverCollect();
+			return neverCollectOrPass!;
+		}
+	}
+
+	private void FindNeverCollect()
+	{
+		var never = new HashSet<string>(StringComparer.Ordinal);
+		var strict = new HashSet<string>(StringComparer.Ordinal);
+		foreach (var (function, summary) in rootSummaries)
+		{
+			if (AllNeverCollect || !summary.Collects) never.Add(function);
+		}
+		strict.UnionWith(never);
+
+		bool changed = !AllNeverCollect;
+		while (changed)
+		{
+			changed = false;
+			foreach (var (function, summary) in rootSummaries)
+			{
+				if (!never.Contains(function)) continue;
+				bool inStrict = strict.Contains(function);
+				if (inStrict && (summary.ThrowsWithAddresses || !summary.Callees.IsSubsetOf(strict)))
+				{
+					strict.Remove(function);
+					inStrict = false;
+					changed = true;
+				}
+
+				// a method that would have to keep a variable for its callees is not in the set: a method of the set has no frame
+				if (!summary.Callees.IsSubsetOf(never) || (summary.PassesAddresses && !inStrict))
+				{
+					never.Remove(function);
+					strict.Remove(function);
+					changed = true;
+				}
+			}
+		}
+		neverCollect = never;
+		neverCollectOrPass = strict;
+
+	}
+
+	private readonly Dictionary<(LlvmModule, ResolvedType), string> rootOffsets = [];
+
+	/// <summary>
+	/// Where the references of a value of a struct type lie, as a constant of the module: what the frame of a
+	/// method names for a variable of the type (ref_offsets of il2x_gc_typed_root).
+	/// </summary>
+	public string RootOffsets(LlvmModule module, ResolvedType type, out int count)
+	{
+		var offsets = Layout.ValueReferenceOffsets(type);
+		count = offsets.Count;
+		if (rootOffsets.TryGetValue((module, type), out string? known)) return known;
+
+		string name = module.NewPrivateName("gcrefs");
+		module.Globals.Append(name).Append(" = private unnamed_addr constant [").Append(count.ToString(CultureInfo.InvariantCulture)).Append(" x i32] [")
+			.Append(string.Join(", ", offsets.Select(offset => "i32 " + offset.ToString(CultureInfo.InvariantCulture)))).Append("], align 4\n");
+		rootOffsets.Add((module, type), name);
+		return name;
+	}
+
 	/// <summary>The SIMD level the program was compiled for.</summary>
 	public SimdDescription Simd => Program.Simd;
 

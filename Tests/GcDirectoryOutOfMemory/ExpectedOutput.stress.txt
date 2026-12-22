@@ -1,5 +1,5 @@
 kept objects before: intact
-small object, no node for it: OutOfMemoryException True
+object of 640 bytes, no node for it: OutOfMemoryException True
 large array, no third node for it: OutOfMemoryException True
 objects while the C library has no node: 1000 of 1000, OutOfMemoryException False
 allocations that needed a collection and a second try: none

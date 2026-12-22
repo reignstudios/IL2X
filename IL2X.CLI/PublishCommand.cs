@@ -145,6 +145,12 @@ internal static class PublishCommand
 		  --arch <x64>                 CPU family of the output (default: this machine). Only x64.
 		  --gc <portable|none>         Garbage collector (default: portable).
 		  --gc-stress                  PortableGC: collect on every managed allocation (compile-time).
+		  --gc-roots <conservative|precise>
+		                               PortableGC: how a collection finds the references of running methods.
+		                               conservative (the default) reads their stacks word by word. precise
+		                               reads a list each method keeps of its references, so an object can be
+		                               freed as soon as no method uses it any more. Programs that start
+		                               threads or are called by native code are an error with precise so far.
 		  --configuration <cfg>        debug or release (default: release).
 		  --strip-type-names           Leave type names out of the binary.
 		  --embed-resources <limit>    Manifest resources up to this many bytes become part of the executable; larger
@@ -183,7 +189,7 @@ internal static class PublishCommand
 		"-o", "--output", "--corelib", "--reference-path", "--3rdparty", "--reflect", "--direct-pinvoke", "--direct-pinvoke-list",
 		"--remove-bounds-checks", "--remove-null-checks", "--no-stack-nulling", "--no-inline", "--no-optimize", "--strict", "-v", "--verbose",
 		"--target", "--target-output", "--platform",
-		"--no-build", "--arch", "--gc", "--gc-stress", "--configuration", "--strip-type-names", "--embed-resources", "--define", "--include-dir", "--source", "--lib",
+		"--no-build", "--arch", "--gc", "--gc-stress", "--gc-roots", "--configuration", "--strip-type-names", "--embed-resources", "--define", "--include-dir", "--source", "--lib",
 		"--native-library", "--simd", "--simd-vector", "--no-simd", "--jit"
 	];
 
@@ -192,15 +198,17 @@ internal static class PublishCommand
 	/// which has every option the LLVM target has: <paramref name="parsed"/> holds their values and
 	/// <paramref name="given"/> names the options that were on the command line.
 	/// </summary>
-	private static LlvmTargetDescription CreateLlvmTarget(CTargetDescription parsed, IReadOnlyList<string> given, SimdOptions simd, bool noBuild)
+	private static LlvmTargetDescription CreateLlvmTarget(CTargetDescription parsed, IReadOnlyList<string> given, SimdOptions simd, bool noBuild, bool preciseRoots)
 	{
 		CommandLine.RequireLlvmOptions(given, llvmOptions);
+		if (preciseRoots && parsed.GarbageCollector != CGarbageCollector.Portable) throw new UsageException(CommandLine.GcRootsNeedsPortable);
 
 		var target = new LlvmTargetDescription
 		{
 			Architecture = parsed.Architecture,
 			GarbageCollector = CommandLine.ToLlvmGarbageCollector(parsed.GarbageCollector),
 			GcStress = parsed.GcStress,
+			PreciseRoots = preciseRoots,
 			Configuration = parsed.Configuration == CBuildConfiguration.Debug ? LlvmBuildConfiguration.Debug : LlvmBuildConfiguration.Release,
 			GenerateOnly = noBuild,
 			StripTypeNames = parsed.StripTypeNames,
@@ -238,6 +246,7 @@ internal static class PublishCommand
 		bool llvm = false;
 		bool noBuild = false;
 		bool jit = false;
+		bool? preciseRoots = null;
 		var simd = new SimdOptions();
 		var given = new List<string>();
 
@@ -274,6 +283,7 @@ internal static class PublishCommand
 				case "--arch": target.Architecture = CommandLine.ParseArchitecture(reader.Value(option)); break;
 				case "--gc": target.GarbageCollector = CommandLine.ParseGarbageCollector(reader.Value(option)); break;
 				case "--gc-stress": target.GcStress = true; break;
+				case "--gc-roots": preciseRoots = CommandLine.ParseGcRoots(reader.Value(option)); break;
 				case "--gc-unsafe-per-thread": target.UnsafePerThreadGc = true; break;
 				/* Undocumented suite/debug overrides — root mode is the internal platform table. */
 				case "--portable-gc-rooting":
@@ -333,13 +343,14 @@ internal static class PublishCommand
 		TargetDescription emitTarget = target;
 		if (llvm)
 		{
-			var llvmTarget = CreateLlvmTarget(target, given, simd, noBuild);
+			var llvmTarget = CreateLlvmTarget(target, given, simd, noBuild, preciseRoots == true);
 			llvmTarget.Jit = jit;
 			emitTarget = llvmTarget;
 		}
 		else
 		{
 			if (jit) throw new UsageException("--jit is an option of the LLVM target and needs --target llvm");
+			if (preciseRoots != null) throw new UsageException(CommandLine.GcRootsNeedsLlvm);
 			if (!PrepareCTarget(target, tools, simd, noBuild)) return 1;
 		}
 

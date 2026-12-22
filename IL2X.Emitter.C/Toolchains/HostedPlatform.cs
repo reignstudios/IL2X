@@ -159,17 +159,25 @@ public static class HostedPlatform
 			reason = "LiveSlots requires shadow-stack Optimized live-slot clearing (skipped for Conservative / Baseline)";
 			return false;
 		}
-		// Hazard 2 (one-past-end as sole root) is conservative-scan only; shadow-stack platforms cannot pass it.
+		// One-past-end as sole root is conservative-scan only; shadow-stack platforms cannot pass it.
 		if (testName == "GcConservativeHazards" && gc == CGarbageCollector.Portable
 			&& portableGcRooting == PortableGcRootingMode.Optimized)
 		{
 			reason = "GcConservativeHazards requires conservative stack scan (skipped on shadow-stack platforms)";
 			return false;
 		}
-		// The program is built with a define of il2x_gc_portable.c and calls what that define adds.
-		if (testName == "GcDirectoryOutOfMemory" && gc != CGarbageCollector.Portable)
+		// The other half of what GcConservativeHazards was (an object that lives only as a parameter). It
+		// was skipped with it on these platforms and has not been run there: nothing in it needs the scan.
+		if (testName == "GcParameterRoots" && gc == CGarbageCollector.Portable
+			&& portableGcRooting == PortableGcRootingMode.Optimized)
 		{
-			reason = "GcDirectoryOutOfMemory tests the page directory of PortableGC";
+			reason = "GcParameterRoots was part of GcConservativeHazards, which is skipped on shadow-stack platforms; not yet run there";
+			return false;
+		}
+		// The program is built with a define of il2x_gc_portable.c and calls what that define adds.
+		if ((testName == "GcDirectoryOutOfMemory" || testName == "GcPageTableGrowth" || testName == "GcCells") && gc != CGarbageCollector.Portable)
+		{
+			reason = testName + " tests the page directory and the blocks of cells of PortableGC";
 			return false;
 		}
 

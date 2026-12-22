@@ -1,0 +1,16 @@
+arrays of 0 to 700 bytes: new ones cleared: True, after a collection: intact, more blocks than at the start: True
+every second array replaced: new ones cleared: True, after a collection: intact
+3000 objects of one size: intact, more blocks in use: True
+half of them replaced and 3000 more: intact
+arrays kept by an address inside them: intact
+arrays kept by the address one past their end, where stacks are scanned: intact
+a second size in the blocks of the first: not in a stress build
+blocks whose objects all died: not in a stress build
+one collection after the second size died: not in a stress build
+two collections after it died: not in a stress build
+objects with finalizers among the dead: most finalizers ran: True, each found its object: intact, the other size: intact
+weak references to small objects: the kept ones: intact, most of the others cleared: True, none came back when the cells were used again: True
+GC.GetTotalMemory: up by 16 bytes or more for each of 20000 objects: True, down by nine tenths of it when they died: True
+no memory for a new chunk: OutOfMemoryException True, objects before it: intact
+everything kept: intact
+allocation afterwards: works

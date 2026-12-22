@@ -224,6 +224,17 @@ internal static class CommandLine
 		_ => throw new UsageException("--gc boehm cannot be used with --target llvm: the collectors of the LLVM target are portable and none")
 	};
 
+	/// <summary>The value of <c>--gc-roots</c>: whether the methods of the program keep lists of their references (precise).</summary>
+	public static bool ParseGcRoots(string value) => value.ToLowerInvariant() switch
+	{
+		"conservative" => false,
+		"precise" => true,
+		_ => throw new UsageException($"Unknown value '{value}' of --gc-roots (expected conservative or precise)")
+	};
+
+	public const string GcRootsNeedsLlvm = "--gc-roots is an option of the LLVM target and needs --target llvm";
+	public const string GcRootsNeedsPortable = "--gc-roots precise is an option of the collector of IL2X and needs --gc portable";
+
 	public static CGarbageCollector ParseGarbageCollector(string value) => value.ToLowerInvariant() switch
 	{
 		"boehm" => CGarbageCollector.Boehm,

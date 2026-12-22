@@ -74,7 +74,10 @@ internal sealed class LlvmModule
 
 	public bool UsesTypeDescription { get; set; }
 
-	public bool IsEmpty => Globals.Length == 0 && Functions.Length == 0;
+	/// <summary>Functions of the module are written when the whole program is known (precise roots).</summary>
+	public bool HasDeferred { get; set; }
+
+	public bool IsEmpty => Globals.Length == 0 && Functions.Length == 0 && !HasDeferred;
 
 	/// <summary>The module defines the symbol (without the '@'). False when it already did.</summary>
 	public bool Define(string name) => defined.Add(name);
