@@ -352,18 +352,19 @@ public sealed class SimdDescription
 	public static SimdDescription Parse(string text, TargetArchitecture architecture) => Parse(text, architecture, [], []);
 
 	/// <summary>
-	/// Why a program of this description cannot be built for a platform, or null. SVE is for Linux so far: no
-	/// CPU of Apple has it outside the streaming mode of SME, the C compiler of Microsoft has no intrinsics
-	/// for it, and how a Windows program gets registers of 128 bits has not been written (on Linux it asks
-	/// the system when it starts, il2x_require_sve_width in il2x_runtime.c). SM4 is not for macOS: the
-	/// compilers are told no extension there, because the CPU they compile for has all the others, and no
-	/// CPU of Apple has SM4.
+	/// Why a program of this description cannot be built for a platform, or null. SVE is for Linux and
+	/// Windows: no CPU of Apple has it outside the streaming mode of SME. On Linux the program asks the system
+	/// for registers of 128 bits when it starts, on Windows, which has no call for that, it ends on a CPU
+	/// with wider ones (il2x_require_sve_width in il2x_runtime.c). The C compiler of Microsoft has no SVE
+	/// vectors of a fixed width, which the C target says itself (CTargetDescription.CanBuild). SM4 is not
+	/// for macOS: the compilers are told no extension there, because the CPU they compile for has all the
+	/// others, and no CPU of Apple has SM4.
 	/// </summary>
 	public string? ProblemOn(PlatformDescription platform)
 	{
-		if (IsSupported(InstructionSet.ArmSve) && !platform.Equals(PlatformDescription.Linux))
+		if (IsSupported(InstructionSet.ArmSve) && !platform.Equals(PlatformDescription.Linux) && platform.WindowsVersion == null)
 		{
-			return $"The SIMD extension 'sve' is for Linux so far, not for {platform.Id}";
+			return $"The SIMD extension 'sve' is for Linux and Windows, not for {platform.Id}";
 		}
 		if (IsSupported(InstructionSet.ArmSm4) && platform.Equals(PlatformDescription.MacOs))
 		{

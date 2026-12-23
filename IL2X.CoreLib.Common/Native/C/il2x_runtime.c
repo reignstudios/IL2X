@@ -397,6 +397,11 @@ static void il2x_raise_open_file_limit(void)
  * it, and the registers of NEON keep their content across the change. So the width is set here, on the
  * first thread, before anything of the program has run. Written for CPUs with wider registers and not run
  * on one: the Cortex-A720 it was tested on has 128 bits, where nothing is set.
+ *
+ * Windows has no call that sets the width, so there the program asks the CPU for it (the instruction RDVL;
+ * the compiler, which was told the width, would answer svcntb() itself) and ends where it is not 128 bits.
+ * Windows says whether it keeps the registers of SVE for a program at all (Windows 11 24H2 and later do,
+ * on a CPU that has them).
  */
 #if defined(__linux__) && defined(__aarch64__) && defined(__ARM_FEATURE_SVE)
 #include <sys/prctl.h>
@@ -413,6 +418,27 @@ static void il2x_require_sve_width(void)
 	fprintf(stderr, width < 0
 		? "IL2X: this program was built with the SIMD extension sve, and this CPU or system has no SVE.\n"
 		: "IL2X: this program was built for SVE registers of 128 bits, and the system did not set that width.\n");
+	fflush(stderr);
+	exit(1);
+}
+#elif defined(_WIN32) && defined(__aarch64__) && defined(__ARM_FEATURE_SVE)
+#if !defined(PF_ARM_SVE_INSTRUCTIONS_AVAILABLE)
+#define PF_ARM_SVE_INSTRUCTIONS_AVAILABLE 46
+#endif
+#if !defined(_WINDOWS_) && !defined(_WINDOWS_H)
+__declspec(dllimport) int __stdcall IsProcessorFeaturePresent(unsigned long feature);
+#endif
+static void il2x_require_sve_width(void)
+{
+	unsigned long long width = 0;
+	if (IsProcessorFeaturePresent(PF_ARM_SVE_INSTRUCTIONS_AVAILABLE))
+	{
+		__asm__ volatile("rdvl %0, #1" : "=r"(width));
+		if (width == 16) return;
+	}
+	fprintf(stderr, width == 0
+		? "IL2X: this program was built with the SIMD extension sve, and this CPU or system has no SVE.\n"
+		: "IL2X: this program was built for SVE registers of 128 bits, and this CPU has wider ones, which Windows cannot set to that width.\n");
 	fflush(stderr);
 	exit(1);
 }

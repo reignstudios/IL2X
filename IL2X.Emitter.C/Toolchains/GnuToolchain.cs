@@ -431,7 +431,7 @@ internal sealed class GnuToolchain : CToolchain
 	///    only for ARMv8.2, as for the dot product.
 	///  - Both take +sve, and with it the width of the registers the build is for (-msve-vector-bits=128):
 	///    the functions of il2x_simd.h cast between a NEON vector and an SVE vector, which a compiler only
-	///    allows when it knows that the two have the same size. The extension is for Linux alone
+	///    allows when it knows that the two have the same size. The extension is for Linux and Windows
 	///    (SimdDescription.ProblemOn), so the line about macOS below never meets it.
 	/// Nothing is named on macOS: the CPU Clang compiles for there, the first of Apple, has all of them.
 	/// </summary>

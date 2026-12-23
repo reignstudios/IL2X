@@ -177,6 +177,13 @@ public sealed class CTargetDescription : TargetDescription
 	public override bool CanBuild(out string reason)
 	{
 		reason = "";
+		// The functions of SVE in il2x_simd.h take a vector of NEON for one of SVE of the same size, which needs
+		// SVE types of a fixed width (arm_sve_vector_bits of Clang and GCC). The C compiler of Microsoft has none.
+		if (Compiler == CCompiler.Msvc && Simd.IsSupported(InstructionSet.ArmSve))
+		{
+			reason = "The SIMD extension 'sve' is not for the compiler msvc, which has no SVE vectors of a fixed width: use --compiler clang or --target llvm";
+			return false;
+		}
 		return Compiler is not { } compiler || Toolchains.HostedPlatform.CanUseCompiler(compiler, out reason);
 	}
 
