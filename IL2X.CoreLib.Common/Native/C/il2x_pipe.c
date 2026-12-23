@@ -382,6 +382,8 @@ struct il2x_pipe
 {
 	int fd;           /* listening socket (server not connected) or the connected one */
 	int listenFd;     /* listening socket kept after accept, or -1 for a client */
+	                  /* A server has a connection of its own to close exactly while fd is not listenFd, whatever
+	                     'connected' says: the other end closing clears 'connected' and leaves the descriptor open. */
 	int connected;
 	int isServer;
 	int direction;
@@ -549,6 +551,10 @@ il2x_i32 il2x_pipe_server_wait(il2x_pipe* pipe)
 
 	if (pipe == 0 || pipe->listenFd < 0 || !pipe->isServer) return IL2X_PIPE_ERROR;
 	if (pipe->connected) return IL2X_PIPE_ERROR;
+
+	/* the connection of a client that has closed its end, which nothing disconnected */
+	if (pipe->fd >= 0 && pipe->fd != pipe->listenFd) close(pipe->fd);
+	pipe->fd = pipe->listenFd;
 
 	/* waits for a client: a collection does not wait for this thread meanwhile */
 	il2x_gc_blocking_enter();
@@ -731,9 +737,13 @@ il2x_bool il2x_pipe_write(il2x_pipe* pipe, const void* buffer, il2x_i32 count)
 void il2x_pipe_close(il2x_pipe* pipe)
 {
 	if (pipe == 0) return;
-	if (pipe->connected && pipe->fd >= 0 && pipe->fd != pipe->listenFd) close(pipe->fd);
+	/*
+	 * Every descriptor is closed once. A second close would close whatever got the number in between: the
+	 * connection another thread of the program has just accepted, for example (seen on macOS: a server
+	 * whose read then failed with EBADF, when its client closed twice).
+	 */
+	if (pipe->fd >= 0 && pipe->fd != pipe->listenFd) close(pipe->fd);
 	if (pipe->listenFd >= 0) close(pipe->listenFd);
-	else if (!pipe->isServer && pipe->fd >= 0) close(pipe->fd);
 	if (pipe->path != 0)
 	{
 		unlink(pipe->path);
