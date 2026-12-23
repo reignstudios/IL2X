@@ -45,13 +45,16 @@ internal sealed class LlvmRuntime
 	private readonly List<(string Name, string Condition)> tableChecks = [];
 	private readonly bool threads;
 	private readonly SimdDescription simd;
+	private readonly LlvmVersion llvm;
 
 	/// <param name="threads">The program is built with the runtime for threads (IL2X_THREADS).</param>
 	/// <param name="simd">The SIMD level the program was compiled for.</param>
-	public LlvmRuntime(bool threads, SimdDescription simd)
+	/// <param name="llvm">The LLVM the IR is written for.</param>
+	public LlvmRuntime(bool threads, SimdDescription simd, LlvmVersion llvm)
 	{
 		this.threads = threads;
 		this.simd = simd;
+		this.llvm = llvm;
 	}
 
 	/// <summary>
@@ -127,6 +130,25 @@ internal sealed class LlvmRuntime
 	/// ordinary one in a program without threads, as in the runtime (IL2X_THREAD_LOCAL).
 	/// </summary>
 	public bool IsThreadLocal(string name) => threads && Find(name).ThreadLocal;
+
+	/// <summary>
+	/// The address of a variable of the runtime: the variable itself, or, for one every thread has its own
+	/// copy of, what llvm.threadlocal.address gives for it, where the LLVM of the run has that intrinsic
+	/// (<see cref="LlvmVersion.HasThreadLocalAddress"/>). The instruction that asks is in
+	/// <paramref name="instruction"/> then, and has to stand in front of the use.
+	/// </summary>
+	public string AddressOf(LlvmModule module, string name, string value, out string? instruction)
+	{
+		string global = Global(module, name);
+		instruction = null;
+		if (!IsThreadLocal(name) || !llvm.HasThreadLocalAddress) return global;
+
+		instruction = value + " = call ptr " + Function(module, "llvm.threadlocal.address.p0") + "(ptr " + global + ")";
+		return value;
+	}
+
+	/// <summary>The intrinsic that gives the number a landing pad has for a type, under the name the LLVM of the run knows.</summary>
+	public string TypeIdFor(LlvmModule module) => Function(module, llvm.TypeIdFor);
 
 	/// <summary>A function of the runtime as the operand of a call ('@name'), declared in the module.</summary>
 	public string Function(LlvmModule module, string name)
@@ -384,6 +406,7 @@ internal sealed class LlvmRuntime
 		Function("llvm.localrecover", "ptr", "ptr, ptr, i32", null);
 		Function("llvm.eh.recoverfp", "ptr", "ptr, ptr", null);
 		Function("llvm.eh.typeid.for.p0", "i32", "ptr", null);
+		Function("llvm.eh.typeid.for", "i32", "ptr", null);
 		foreach (string integer in new[] { "i32", "i64" })
 		{
 			foreach (string operation in new[] { "sadd", "uadd", "ssub", "usub", "smul", "umul" })

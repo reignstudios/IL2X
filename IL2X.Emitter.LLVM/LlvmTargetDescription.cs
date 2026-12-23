@@ -128,6 +128,11 @@ public sealed class LlvmTargetDescription : TargetDescription
 			reason = "The LLVM target builds with " + ClangNotFound + ", or pass --no-build to only generate the code";
 			return false;
 		}
+		if (!GenerateOnly && Llvm.Major < LlvmVersion.Oldest)
+		{
+			reason = $"The LLVM target needs LLVM {LlvmVersion.Oldest} or newer, and the Clang it found is older: {Llvm.Text} ({FindClang()})";
+			return false;
+		}
 		if (Jit && !ForWindows)
 		{
 			reason = "--jit is only for Windows so far: the loader it puts into the executable is one for Windows";
@@ -148,6 +153,12 @@ public sealed class LlvmTargetDescription : TargetDescription
 		}
 		return true;
 	}
+
+	/// <summary>
+	/// The LLVM the IR of the run is written for: the one of the Clang that builds it, or the newest form
+	/// when the run only generates code.
+	/// </summary>
+	internal LlvmVersion Llvm => !GenerateOnly && FindClang() is string clang ? LlvmVersion.Of(clang) : LlvmVersion.Newest;
 
 	/// <summary>What to say when <see cref="FindClang"/> finds nothing.</summary>
 	internal static string ClangNotFound => OperatingSystem.IsWindows()

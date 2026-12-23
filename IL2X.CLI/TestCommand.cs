@@ -50,7 +50,7 @@ internal static class TestCommand
 		  --filter <text>          Only run tests whose name contains the text. Repeatable.
 		  --target <name>          The target to test: c (the default) or llvm. One per run. The LLVM target
 		                           is built with the Clang it finds on its own (the one of the Visual Studio
-		                           LLVM toolset on Windows, the one on the PATH on Linux), in one layout. With it the options of a run are --tests,
+		                           LLVM toolset on Windows, the one on the PATH on Linux and macOS), in one layout. With it the options of a run are --tests,
 		                           --filter, --gc (portable, none), --gc-stress, --gc-roots, --platform, --configuration,
 		                           --no-build-tests, --timeout, --3rdparty, --simd, --simd-vector, --no-simd,
 		                           --jit, the pipeline options and --verbose: every other one is an error,

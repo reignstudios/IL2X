@@ -202,7 +202,7 @@ internal static class CommandLine
 	/// </summary>
 	public static void RequireLlvmOptions(IEnumerable<string> given, HashSet<string> allowed)
 	{
-		const string ownClang = "the LLVM target builds with a Clang it finds on its own: the one of the Visual Studio LLVM toolset on Windows, the one on the PATH on Linux";
+		const string ownClang = "the LLVM target builds with a Clang it finds on its own: the one of the Visual Studio LLVM toolset on Windows, the one on the PATH on Linux and macOS";
 		foreach (string option in given)
 		{
 			if (allowed.Contains(option)) continue;

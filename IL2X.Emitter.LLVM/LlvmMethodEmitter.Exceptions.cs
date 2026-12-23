@@ -403,7 +403,7 @@ internal sealed partial class LlvmMethodEmitter
 		StartBlock(label + ".dispatch");
 		if (filter == null) return;
 
-		Raw(name + ".question = call i32 " + state.Runtime.Function(module, "llvm.eh.typeid.for.p0") + "(ptr " + filter + ")");
+		Raw(name + ".question = call i32 " + state.Runtime.TypeIdFor(module) + "(ptr " + filter + ")");
 		Raw(name + ".answer = load i32, ptr " + selector + ", align 4");
 		Raw(name + ".taken = icmp eq i32 " + name + ".answer, " + name + ".question");
 		Raw("br i1 " + name + ".taken, label %" + label + ".caught, label %" + PassOn(outer));
@@ -496,11 +496,8 @@ internal sealed partial class LlvmMethodEmitter
 	/// <summary>The address of a variable of the runtime that every thread has its own copy of in a program with threads.</summary>
 	private string ThreadVariable(string name)
 	{
-		string global = state.Runtime.Global(module, name);
-		if (!state.Runtime.IsThreadLocal(name)) return global;
-
-		string address = NewValue();
-		Line(address + " = call ptr " + state.Runtime.Function(module, "llvm.threadlocal.address.p0") + "(ptr " + global + ")");
+		string address = state.Runtime.AddressOf(module, name, state.Runtime.IsThreadLocal(name) ? NewValue() : "", out string? asked);
+		if (asked != null) Line(asked);
 		return address;
 	}
 

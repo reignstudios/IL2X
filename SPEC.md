@@ -214,7 +214,7 @@ The test `StaticConstructorFailure` has these cases, and `StaticConstructorFailu
 
 ### Exceptions on the LLVM target
 
-A program built with `--target llvm` hands its exceptions to the unwinder of the system. On Windows it throws with `RaiseException` (exception code `0xE0494C58`, the object as its one argument), and the system unwinds the stack with the tables Clang writes for `__try` of C (structured exception handling). On Linux it throws with `_Unwind_RaiseException`, the unwinder C++ uses there, with an exception class of its own (`IL2XCLR` followed by a zero byte), and the tables of its functions are read by a function of the runtime of IL2X. A `try` block costs nothing until an exception is thrown in it. What a throw costs, against the C target, is under [LLVM target options](DOCS.md#llvm-target-options) in `DOCS.md`.
+A program built with `--target llvm` hands its exceptions to the unwinder of the system. On Windows it throws with `RaiseException` (exception code `0xE0494C58`, the object as its one argument), and the system unwinds the stack with the tables Clang writes for `__try` of C (structured exception handling). On Linux and macOS it throws with `_Unwind_RaiseException`, the unwinder C++ uses there, with an exception class of its own (`IL2XCLR` followed by a zero byte), and the tables of its functions are read by a function of the runtime of IL2X. A `try` block costs nothing until an exception is thrown in it. What a throw costs, against the C target, is under [LLVM target options](DOCS.md#llvm-target-options) in `DOCS.md`.
 
 Unlike the C target, and like .NET:
 

@@ -19,7 +19,7 @@ internal sealed class LlvmEmitState
 		Strings = new LlvmStringTable(this);
 		Bridge = new LlvmBridge(this);
 		Threads = ThreadStarts.CanStartThreads(program.Methods);
-		Runtime = new LlvmRuntime(Threads, program.Simd);
+		Runtime = new LlvmRuntime(Threads, program.Simd, target.Llvm);
 	}
 
 	public CompiledProgram Program { get; }
@@ -768,16 +768,12 @@ internal sealed class LlvmEmitState
 		const string name = "il2x_thread_static";
 		if (!module.Define(name)) return "@" + name;
 
-		string block = Runtime.Global(module, "il2x_thread_statics");
+		string block = Runtime.AddressOf(module, "il2x_thread_statics", "%variable", out string? variable);
 		var code = module.Functions;
 		code.Append("\n; The address of a thread static field of the running thread.\n");
 		code.Append("define internal ptr @").Append(name).Append("(i64 %offset) #0 {\n");
 		code.Append("entry:\n");
-		if (Runtime.IsThreadLocal("il2x_thread_statics"))
-		{
-			code.Append("  %variable = call ptr ").Append(Runtime.Function(module, "llvm.threadlocal.address.p0")).Append("(ptr ").Append(block).Append(")\n");
-			block = "%variable";
-		}
+		if (variable != null) code.Append("  ").Append(variable).Append('\n');
 		code.Append("  %block = load ptr, ptr ").Append(block).Append(", align 8\n");
 		code.Append("  %missing = icmp eq ptr %block, null\n");
 		code.Append("  br i1 %missing, label %create, label %found\n");

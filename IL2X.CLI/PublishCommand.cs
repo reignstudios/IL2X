@@ -144,8 +144,9 @@ internal static class PublishCommand
 
 		Options of the LLVM target (--target llvm). It generates LLVM IR and builds it with a Clang it finds on
 		its own: on Windows the one of the LLVM toolset of Visual Studio (its component 'C++ Clang tools for
-		Windows'), on Linux the one on the PATH. There is no option for another one, and --compiler and the
-		tool locations are errors with this target. Windows and Linux on x64 only. The target is under
+		Windows'), on Linux and macOS the one on the PATH (LLVM 15 or newer). There is no option for another
+		one, and --compiler and the tool locations are errors with this target. Windows, Linux and macOS on
+		x64 only. The target is under
 		construction: a program that uses what it cannot generate yet is not built, and the errors name what
 		is missing.
 		  --no-build                   Only generate the code: the IR of the program and the C files of the runtime.

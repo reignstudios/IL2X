@@ -553,12 +553,8 @@ internal sealed partial class LlvmMethodEmitter
 		if (!HasFrame(function))
 		{
 			if (!function.NeedsFrame) return "";
-			string counter = state.Runtime.Global(module, "il2x_gc_tls_retain_count"), address = "";
-			if (state.Runtime.IsThreadLocal("il2x_gc_tls_retain_count"))
-			{
-				address = "  " + Frame + ".counter = call ptr " + state.Runtime.Function(module, "llvm.threadlocal.address.p0") + "(ptr " + counter + ")\n";
-				counter = Frame + ".counter";
-			}
+			string counter = state.Runtime.AddressOf(module, "il2x_gc_tls_retain_count", Frame + ".counter", out string? asked);
+			string address = asked == null ? "" : "  " + asked + "\n";
 			return address + "  " + Frame + ".start = load i32, ptr " + counter + ", align 4\n"
 				+ "  store i32 " + Frame + ".start, ptr " + Frame + ".base, align 4\n";
 		}
