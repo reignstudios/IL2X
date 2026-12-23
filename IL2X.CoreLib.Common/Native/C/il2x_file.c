@@ -302,6 +302,15 @@ il2x_i32 il2x_file_open(const il2x_char* path, il2x_i32 pathLength, il2x_i32 mod
 			break;
 	}
 
+#if defined(IL2X_FILE_POSIX)
+	if (status == IL2X_FILE_OK)
+	{
+		/* the C library of Linux opens a directory for reading, and only reading from it fails; Windows and .NET do not open one */
+		struct stat directory;
+		if (stat(nativePath, &directory) == 0 && S_ISDIR(directory.st_mode)) status = IL2X_FILE_ACCESS_DENIED;
+	}
+#endif
+
 	if (status == IL2X_FILE_OK)
 	{
 		errno = 0;
@@ -894,6 +903,10 @@ il2x_i32 il2x_directory_open(const il2x_char* path, il2x_i32 pathLength, il2x_di
 	if (stream == 0)
 	{
 		il2x_i32 status = il2x_file_error_status();
+#if defined(ENOTDIR)
+		/* the path names a file: an error of its own on Windows and in .NET, not a directory that is missing */
+		if (errno == ENOTDIR && il2x_file_path_exists(nativePath)) status = IL2X_FILE_ERROR;
+#endif
 		free(nativePath);
 		return status;
 	}
@@ -995,6 +1008,10 @@ il2x_i32 il2x_directory_delete(const il2x_char* path, il2x_i32 pathLength)
 		if (errno == ENOTEMPTY) status = IL2X_FILE_NOT_EMPTY;
 #endif
 		if (errno == EEXIST) status = IL2X_FILE_NOT_EMPTY;
+#if defined(ENOTDIR)
+		/* the path names a file, see il2x_directory_open */
+		if (errno == ENOTDIR && il2x_file_path_exists(nativePath)) status = IL2X_FILE_ERROR;
+#endif
 	}
 	free(nativePath);
 	return status;

@@ -1083,9 +1083,42 @@ il2x_i32 il2x_socket_send(il2x_native_int socketHandle, const void* buffer, il2x
 	return 0;
 }
 
+/*
+ * Receives once. A datagram that is longer than the buffer is cut by the system, which gives the part that
+ * fits and says so in the flags of the message only (MSG_TRUNC); recv and recvfrom do not show them. Windows
+ * fails such a call with WSAEMSGSIZE and .NET reports MessageSize on every system, so it is an error here.
+ * A stream socket never sets the flag.
+ */
+static long il2x_posix_receive_message(int handle, void* buffer, size_t count, struct sockaddr* address, socklen_t* length, int* truncated)
+{
+	struct msghdr message;
+	struct iovec part;
+	long step;
+
+	memset(&message, 0, sizeof(message));
+	part.iov_base = buffer;
+	part.iov_len = count;
+	message.msg_iov = &part;
+	message.msg_iovlen = 1;
+	if (address != NULL)
+	{
+		message.msg_name = address;
+		message.msg_namelen = *length;
+	}
+
+	step = (long)recvmsg(handle, &message, 0);
+	if (step >= 0)
+	{
+		if (address != NULL) *length = message.msg_namelen;
+		*truncated = (message.msg_flags & MSG_TRUNC) != 0;
+	}
+	return step;
+}
+
 il2x_i32 il2x_socket_receive(il2x_native_int socketHandle, void* buffer, il2x_i32 count, il2x_i32* received)
 {
 	long step;
+	int truncated = 0;
 	volatile void* keep = buffer;
 	*received = 0;
 
@@ -1093,12 +1126,13 @@ il2x_i32 il2x_socket_receive(il2x_native_int socketHandle, void* buffer, il2x_i3
 	il2x_gc_blocking_enter();
 	do
 	{
-		step = (long)recv((int)socketHandle, (char*)keep, (size_t)count, 0);
+		step = il2x_posix_receive_message((int)socketHandle, (void*)keep, (size_t)count, NULL, NULL, &truncated);
 	}
 	while (step < 0 && errno == EINTR);
 	il2x_gc_blocking_leave();
 	(void)keep;
 	if (step < 0) return il2x_socket_last_error();
+	if (truncated) return IL2X_SOCKET_ERROR_MESSAGE_SIZE;
 
 	*received = (il2x_i32)step;
 	return 0;
@@ -1133,6 +1167,7 @@ il2x_i32 il2x_socket_receive_from(il2x_native_int socketHandle, void* buffer, il
 	il2x_posix_sockaddr native;
 	socklen_t length;
 	long step;
+	int truncated = 0;
 	volatile void* keep = buffer;
 	*received = 0;
 	memset(remote, 0, sizeof(*remote));
@@ -1143,12 +1178,13 @@ il2x_i32 il2x_socket_receive_from(il2x_native_int socketHandle, void* buffer, il
 	{
 		length = (socklen_t)sizeof(native);
 		memset(&native, 0, sizeof(native));
-		step = (long)recvfrom((int)socketHandle, (char*)keep, (size_t)count, 0, &native.any, &length);
+		step = il2x_posix_receive_message((int)socketHandle, (void*)keep, (size_t)count, &native.any, &length, &truncated);
 	}
 	while (step < 0 && errno == EINTR);
 	il2x_gc_blocking_leave();
 	(void)keep;
 	if (step < 0) return il2x_socket_last_error();
+	if (truncated) return IL2X_SOCKET_ERROR_MESSAGE_SIZE;
 
 	*received = (il2x_i32)step;
 	il2x_posix_from_native(&native.any, remote);
@@ -1184,6 +1220,10 @@ il2x_i32 il2x_socket_remote_address(il2x_native_int socketHandle, il2x_socket_ad
 #define IL2X_POSIX_OPTION_TIMEOUT 2 /* a struct timeval */
 #define IL2X_POSIX_OPTION_ERROR   3 /* an error number */
 #define IL2X_POSIX_OPTION_BYTE    4 /* an unsigned char: the multicast options of IPv4 on the systems that come from BSD */
+#define IL2X_POSIX_OPTION_PATH_MTU 5 /* DontFragment where the system has IP_MTU_DISCOVER in its place */
+#if !defined(IP_DONTFRAG) && defined(IP_MTU_DISCOVER) && defined(IP_PMTUDISC_DO) && defined(IP_PMTUDISC_DONT)
+#define IL2X_POSIX_HAS_PATH_MTU 1
+#endif
 
 static int il2x_posix_option(il2x_i32 level, il2x_i32 name, int* nativeLevel, int* nativeName)
 {
@@ -1239,6 +1279,9 @@ static int il2x_posix_option(il2x_i32 level, il2x_i32 name, int* nativeLevel, in
 #endif
 #if defined(IP_DONTFRAG)
 			case IL2X_SOCKET_OPTION_DONT_FRAGMENT: *nativeName = IP_DONTFRAG; return IL2X_POSIX_OPTION_INT;
+#elif defined(IP_MTU_DISCOVER) && defined(IP_PMTUDISC_DO) && defined(IP_PMTUDISC_DONT)
+			/* Linux has no option of that name: there a socket is told how to find the size a path takes */
+			case IL2X_SOCKET_OPTION_DONT_FRAGMENT: *nativeName = IP_MTU_DISCOVER; return IL2X_POSIX_OPTION_PATH_MTU;
 #endif
 			default: return 0;
 		}
@@ -1258,6 +1301,13 @@ il2x_i32 il2x_socket_set_option(il2x_native_int socketHandle, il2x_i32 level, il
 		int nativeValue = (int)value;
 		result = setsockopt((int)socketHandle, nativeLevel, nativeName, &nativeValue, (socklen_t)sizeof(nativeValue));
 	}
+#if defined(IL2X_POSIX_HAS_PATH_MTU)
+	else if (kind == IL2X_POSIX_OPTION_PATH_MTU)
+	{
+		int nativeValue = value != 0 ? IP_PMTUDISC_DO : IP_PMTUDISC_DONT;
+		result = setsockopt((int)socketHandle, nativeLevel, nativeName, &nativeValue, (socklen_t)sizeof(nativeValue));
+	}
+#endif
 	else if (kind == IL2X_POSIX_OPTION_BYTE)
 	{
 		unsigned char nativeValue = (unsigned char)(value < 0 ? 0 : (value > 255 ? 255 : value));
@@ -1296,6 +1346,16 @@ il2x_i32 il2x_socket_get_option(il2x_native_int socketHandle, il2x_i32 level, il
 		else *value = (il2x_i32)nativeValue;
 		return 0;
 	}
+#if defined(IL2X_POSIX_HAS_PATH_MTU)
+	if (kind == IL2X_POSIX_OPTION_PATH_MTU)
+	{
+		int nativeValue = 0;
+		socklen_t length = (socklen_t)sizeof(nativeValue);
+		if (getsockopt((int)socketHandle, nativeLevel, nativeName, &nativeValue, &length) != 0) return il2x_socket_last_error();
+		*value = nativeValue == IP_PMTUDISC_DO;
+		return 0;
+	}
+#endif
 	if (kind == IL2X_POSIX_OPTION_BYTE)
 	{
 		/* some systems store one byte, others an int */
@@ -1350,6 +1410,8 @@ il2x_i32 il2x_socket_set_membership(il2x_native_int socketHandle, const il2x_soc
 		memcpy(&request[0], group->bytes, 4);
 		memset(&request[1], 0, sizeof(request[1]));
 		if (interfaceAddress != 0) memcpy(&request[1], interfaceAddress, 4);
+		/* an address that is no group (224.0.0.0 to 239.255.255.255): Linux calls that an invalid argument, Windows and so .NET an address that is not available */
+		if ((group->bytes[0] & 0xF0) != 0xE0) return IL2X_SOCKET_ERROR_ADDRESS_UNAVAILABLE;
 		return setsockopt((int)socketHandle, IPPROTO_IP, join ? IP_ADD_MEMBERSHIP : IP_DROP_MEMBERSHIP, request, (socklen_t)sizeof(request)) == 0 ? 0 : il2x_socket_last_error();
 #else
 		(void)socketHandle;

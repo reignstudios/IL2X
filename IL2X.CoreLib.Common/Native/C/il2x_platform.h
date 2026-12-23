@@ -16,6 +16,15 @@
 #define _POSIX_C_SOURCE 200112L
 #endif
 
+/*
+ * The headers of macOS hide what is not POSIX once _POSIX_C_SOURCE is defined, among it what the runtime needs
+ * of the system itself: the bounds of a thread's stack (pthread_get_stackaddr_np), sysctlbyname, CRTSCTS.
+ * _DARWIN_C_SOURCE brings all of it back.
+ */
+#if defined(__APPLE__) && !defined(_DARWIN_C_SOURCE)
+#define _DARWIN_C_SOURCE 1
+#endif
+
 /* file positions are 64 bits wide on 32 bit systems as well */
 #if !defined(_FILE_OFFSET_BITS)
 #define _FILE_OFFSET_BITS 64

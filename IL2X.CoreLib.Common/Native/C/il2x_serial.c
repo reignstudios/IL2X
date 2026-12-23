@@ -3,6 +3,9 @@
  *
  * Define IL2X_NO_SERIAL to build without serial ports on a platform that would have them.
  */
+#if defined(__linux__) && !defined(_DEFAULT_SOURCE)
+#define _DEFAULT_SOURCE 1 /* CRTSCTS and the speeds above 38400 in <termios.h>; must precede the first system header */
+#endif
 #include "il2x_serial.h"
 #include "il2x_runtime.h"
 
@@ -725,7 +728,9 @@ static il2x_i32 il2x_serial_posix_configure(int fd, il2x_i32 baudRate, il2x_i32 
 	}
 
 	settings.c_cflag |= CLOCAL | CREAD;
+#ifdef CRTSCTS
 	settings.c_cflag &= ~(unsigned long)CRTSCTS;
+#endif
 	settings.c_iflag &= ~(unsigned long)(IXON | IXOFF | IXANY);
 
 	if (handshake == IL2X_SERIAL_HANDSHAKE_REQUEST_TO_SEND || handshake == IL2X_SERIAL_HANDSHAKE_REQUEST_TO_SEND_XON_XOFF)

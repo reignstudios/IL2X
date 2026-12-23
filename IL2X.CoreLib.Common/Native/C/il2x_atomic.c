@@ -43,13 +43,96 @@ static pthread_mutex_t il2x_atomic_i64_unaligned_lock = PTHREAD_MUTEX_INITIALIZE
 
 #if defined(IL2X_GNU_EXTENSIONS) && !defined(__pnacl__) && (defined(__clang__) || __GNUC__ > 4 || (__GNUC__ == 4 && __GNUC_MINOR__ >= 7))
 
+/*
+ * A value at an address that is not a multiple of its size: a field of a struct with Pack = 1, reached with
+ * Interlocked (PackedFieldRefs). The atomic instructions of x86 take any address. Those of the other
+ * processors do not: RISC-V ends the program (amoadd.w, lr/sc: SIGSEGV on Linux), and so does ARM without
+ * LSE2. There such a value is changed under one lock for all of them, read and written byte by byte. Every
+ * Interlocked call on the address takes the lock, so the calls are one step for each other; a plain read
+ * or write of the field next to them is not held back, as it is not on x86 either.
+ */
+#if !defined(__i386__) && !defined(__x86_64__) && !defined(__EMSCRIPTEN__) && !defined(__wasm__)
+#include <string.h>
+#define IL2X_ATOMIC_UNALIGNED_BY_LOCK 1
+#define IL2X_ATOMIC_IS_UNALIGNED(location, type) ((((size_t)(const void*)(location)) & (sizeof(type) - 1)) != 0)
+static il2x_i32 il2x_atomic_unaligned_busy;
+
+static void il2x_atomic_unaligned_enter(void)
+{
+	while (__atomic_exchange_n(&il2x_atomic_unaligned_busy, 1, __ATOMIC_ACQUIRE) != 0)
+	{
+		while (__atomic_load_n(&il2x_atomic_unaligned_busy, __ATOMIC_RELAXED) != 0) { }
+	}
+}
+
+static void il2x_atomic_unaligned_leave(void)
+{
+	__atomic_store_n(&il2x_atomic_unaligned_busy, 0, __ATOMIC_RELEASE);
+}
+
+/* The value the location held; it holds value afterwards, if compare is 0 or it held comparand. size is 4 or 8. */
+static il2x_u64 il2x_atomic_unaligned_exchange(void* location, size_t size, il2x_u64 value, int compare, il2x_u64 comparand)
+{
+	il2x_u64 old64 = 0;
+	il2x_u32 old32 = 0;
+	il2x_u32 value32 = (il2x_u32)value;
+	il2x_u64 old;
+
+	il2x_atomic_unaligned_enter();
+	if (size == sizeof(il2x_u32))
+	{
+		memcpy(&old32, location, sizeof(old32));
+		old = old32;
+		if (!compare || old32 == (il2x_u32)comparand) memcpy(location, &value32, sizeof(value32));
+	}
+	else
+	{
+		memcpy(&old64, location, sizeof(old64));
+		old = old64;
+		if (!compare || old64 == comparand) memcpy(location, &value, sizeof(value));
+	}
+	il2x_atomic_unaligned_leave();
+	return old;
+}
+
+/* The new value of the location. */
+static il2x_u64 il2x_atomic_unaligned_add(void* location, size_t size, il2x_u64 value)
+{
+	il2x_u64 sum64 = 0;
+	il2x_u32 sum32 = 0;
+
+	il2x_atomic_unaligned_enter();
+	if (size == sizeof(il2x_u32))
+	{
+		memcpy(&sum32, location, sizeof(sum32));
+		sum32 = (il2x_u32)(sum32 + (il2x_u32)value);
+		memcpy(location, &sum32, sizeof(sum32));
+		sum64 = sum32;
+	}
+	else
+	{
+		memcpy(&sum64, location, sizeof(sum64));
+		sum64 += value;
+		memcpy(location, &sum64, sizeof(sum64));
+	}
+	il2x_atomic_unaligned_leave();
+	return sum64;
+}
+#endif
+
 il2x_i32 il2x_atomic_add_i32(il2x_i32* location, il2x_i32 value)
 {
+#if defined(IL2X_ATOMIC_UNALIGNED_BY_LOCK)
+	if (IL2X_ATOMIC_IS_UNALIGNED(location, il2x_i32)) return (il2x_i32)(il2x_u32)il2x_atomic_unaligned_add(location, sizeof(il2x_i32), (il2x_u32)value);
+#endif
 	return __atomic_add_fetch(location, value, __ATOMIC_SEQ_CST);
 }
 
 il2x_i64 il2x_atomic_add_i64(il2x_i64* location, il2x_i64 value)
 {
+#if defined(IL2X_ATOMIC_UNALIGNED_BY_LOCK)
+	if (IL2X_ATOMIC_IS_UNALIGNED(location, il2x_i64)) return (il2x_i64)il2x_atomic_unaligned_add(location, sizeof(il2x_i64), (il2x_u64)value);
+#endif
 #if defined(IL2X_ATOMIC_I64_IS_ALIGNED)
 	if (!IL2X_ATOMIC_I64_IS_ALIGNED(location))
 	{
@@ -65,11 +148,17 @@ il2x_i64 il2x_atomic_add_i64(il2x_i64* location, il2x_i64 value)
 
 il2x_i32 il2x_atomic_exchange_i32(il2x_i32* location, il2x_i32 value)
 {
+#if defined(IL2X_ATOMIC_UNALIGNED_BY_LOCK)
+	if (IL2X_ATOMIC_IS_UNALIGNED(location, il2x_i32)) return (il2x_i32)(il2x_u32)il2x_atomic_unaligned_exchange(location, sizeof(il2x_i32), (il2x_u32)value, 0, 0);
+#endif
 	return __atomic_exchange_n(location, value, __ATOMIC_SEQ_CST);
 }
 
 il2x_i64 il2x_atomic_exchange_i64(il2x_i64* location, il2x_i64 value)
 {
+#if defined(IL2X_ATOMIC_UNALIGNED_BY_LOCK)
+	if (IL2X_ATOMIC_IS_UNALIGNED(location, il2x_i64)) return (il2x_i64)il2x_atomic_unaligned_exchange(location, sizeof(il2x_i64), (il2x_u64)value, 0, 0);
+#endif
 #if defined(IL2X_ATOMIC_I64_IS_ALIGNED)
 	if (!IL2X_ATOMIC_I64_IS_ALIGNED(location))
 	{
@@ -86,6 +175,9 @@ il2x_i64 il2x_atomic_exchange_i64(il2x_i64* location, il2x_i64 value)
 
 void* il2x_atomic_exchange_pointer(void** location, void* value)
 {
+#if defined(IL2X_ATOMIC_UNALIGNED_BY_LOCK)
+	if (IL2X_ATOMIC_IS_UNALIGNED(location, void*)) return (void*)(size_t)il2x_atomic_unaligned_exchange(location, sizeof(void*), (il2x_u64)(size_t)value, 0, 0);
+#endif
 	return __atomic_exchange_n(location, value, __ATOMIC_SEQ_CST);
 }
 
@@ -105,6 +197,9 @@ void* il2x_atomic_exchange_pointer(void** location, void* value)
 
 IL2X_ATOMIC_COMPARE_EXCHANGE il2x_i32 il2x_atomic_compare_exchange_i32(il2x_i32* location, il2x_i32 value, il2x_i32 comparand)
 {
+#if defined(IL2X_ATOMIC_UNALIGNED_BY_LOCK)
+	if (IL2X_ATOMIC_IS_UNALIGNED(location, il2x_i32)) return (il2x_i32)(il2x_u32)il2x_atomic_unaligned_exchange(location, sizeof(il2x_i32), (il2x_u32)value, 1, (il2x_u32)comparand);
+#endif
 	/* on failure the builtin stores the value it found in comparand */
 	__atomic_compare_exchange_n(location, &comparand, value, 0, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST);
 	return comparand;
@@ -112,6 +207,9 @@ IL2X_ATOMIC_COMPARE_EXCHANGE il2x_i32 il2x_atomic_compare_exchange_i32(il2x_i32*
 
 IL2X_ATOMIC_COMPARE_EXCHANGE il2x_i64 il2x_atomic_compare_exchange_i64(il2x_i64* location, il2x_i64 value, il2x_i64 comparand)
 {
+#if defined(IL2X_ATOMIC_UNALIGNED_BY_LOCK)
+	if (IL2X_ATOMIC_IS_UNALIGNED(location, il2x_i64)) return (il2x_i64)il2x_atomic_unaligned_exchange(location, sizeof(il2x_i64), (il2x_u64)value, 1, (il2x_u64)comparand);
+#endif
 #if defined(IL2X_ATOMIC_I64_IS_ALIGNED)
 	if (!IL2X_ATOMIC_I64_IS_ALIGNED(location))
 	{
@@ -129,6 +227,9 @@ IL2X_ATOMIC_COMPARE_EXCHANGE il2x_i64 il2x_atomic_compare_exchange_i64(il2x_i64*
 
 IL2X_ATOMIC_COMPARE_EXCHANGE void* il2x_atomic_compare_exchange_pointer(void** location, void* value, void* comparand)
 {
+#if defined(IL2X_ATOMIC_UNALIGNED_BY_LOCK)
+	if (IL2X_ATOMIC_IS_UNALIGNED(location, void*)) return (void*)(size_t)il2x_atomic_unaligned_exchange(location, sizeof(void*), (il2x_u64)(size_t)value, 1, (il2x_u64)(size_t)comparand);
+#endif
 	__atomic_compare_exchange_n(location, &comparand, value, 0, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST);
 	return comparand;
 }

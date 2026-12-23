@@ -32,7 +32,9 @@ internal class Tracked
 
 internal sealed class Phoenix
 {
-	public static List<Phoenix> Saved = new List<Phoenix>();
+	// With room for all of them from the start: a list that grows leaves its smaller arrays behind with what
+	// they held, and one stale pointer to such an array keeps as many objects as it has places (32 of 200 on RISC-V).
+	public static List<Phoenix> Saved = new List<Phoenix>(256);
 
 	public int Value;
 	public int Runs;
@@ -263,7 +265,7 @@ internal static class Program
 	private static int CheckPhoenixes(int runs, bool again)
 	{
 		var saved = Phoenix.Saved;
-		Phoenix.Saved = new List<Phoenix>();
+		Phoenix.Saved = new List<Phoenix>(256);
 
 		int good = 0;
 		foreach (var phoenix in saved)

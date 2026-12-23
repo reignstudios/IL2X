@@ -323,7 +323,8 @@ internal static class Program
 		client.DontFragment = true;
 		Console.WriteLine("dont fragment: " + client.DontFragment + ", " + socket.DontFragment);
 		socket.ReceiveBufferSize = 32768;
-		Console.WriteLine("receive buffer: " + socket.ReceiveBufferSize);
+		// Linux keeps twice what it is asked for, for its own bookkeeping, and that is what it reports (as in .NET there)
+		Console.WriteLine("receive buffer: " + (socket.ReceiveBufferSize == (OperatingSystem.IsLinux() ? 65536 : 32768)));
 		Console.WriteLine("ipv6: " + Socket.OSSupportsIPv6 + ", ipv4: " + Socket.OSSupportsIPv4);
 
 		// what Open.NAT does to say where the datagrams of a search leave the machine
@@ -349,7 +350,9 @@ internal static class Program
 		IPAddress group = IPAddress.Parse("239.77.12.9");
 
 		// a group on the loopback interface: who is in it hears what is sent to it
-		using var listener = new UdpClient(new IPEndPoint(IPAddress.Loopback, 0));
+		// Windows gives what is sent to a group to a socket that is bound to one address of the machine;
+		// Linux and macOS give it only to a socket that is bound to every address
+		using var listener = new UdpClient(new IPEndPoint(OperatingSystem.IsWindows() ? IPAddress.Loopback : IPAddress.Any, 0));
 		using var sender = new UdpClient(new IPEndPoint(IPAddress.Loopback, 0));
 		int port = PortOf(listener.Client);
 		listener.JoinMulticastGroup(group, IPAddress.Loopback);
@@ -366,7 +369,9 @@ internal static class Program
 		}
 		else Console.WriteLine("nothing received");
 
-		listener.DropMulticastGroup(group);
+		// Windows leaves the group whatever interface it was joined on; Linux and macOS want the interface named again
+		if (OperatingSystem.IsWindows()) listener.DropMulticastGroup(group);
+		else listener.Client.SetSocketOption(SocketOptionLevel.IP, SocketOptionName.DropMembership, new MulticastOption(group, IPAddress.Loopback));
 		Console.WriteLine("dropped");
 		sender.Send(data, data.Length, new IPEndPoint(group, port));
 		Console.WriteLine("more: " + listener.Client.Poll(200000, SelectMode.SelectRead));
@@ -463,8 +468,16 @@ internal static class Program
 			Console.WriteLine("no loopback interface");
 			return;
 		}
-		Console.WriteLine("loopback: " + loopback.NetworkInterfaceType + ", " + loopback.OperationalStatus + ", IPv4: " + loopback.Supports(NetworkInterfaceComponent.IPv4)
-			+ ", hardware address: '" + loopback.GetPhysicalAddress() + "'");
+		// Linux does not say whether its loopback interface is up and gives it a hardware address of six zero bytes (as .NET shows there)
+		string status = loopback.OperationalStatus.ToString();
+		string hardware = loopback.GetPhysicalAddress().ToString();
+		if (OperatingSystem.IsLinux())
+		{
+			if (status == "Unknown") status = "Up";
+			if (hardware == "000000000000") hardware = "";
+		}
+		Console.WriteLine("loopback: " + loopback.NetworkInterfaceType + ", " + status + ", IPv4: " + loopback.Supports(NetworkInterfaceComponent.IPv4)
+			+ ", hardware address: '" + hardware + "'");
 		IPInterfaceProperties loopbackProperties = loopback.GetIPProperties();
 		foreach (UnicastIPAddressInformation address in loopbackProperties.UnicastAddresses)
 		{

@@ -645,7 +645,17 @@ namespace System.Net.Sockets
 			}
 			else error = SocketNative.SetOption(handle, (int)optionLevel, (int)optionName, optionValue);
 			if (error != 0) throw Failure(error);
+			if (optionLevel == SocketOptionLevel.Socket)
+			{
+				if (optionName == SocketOptionName.ReceiveTimeout) receiveTimeout = optionValue;
+				else if (optionName == SocketOptionName.SendTimeout) sendTimeout = optionValue;
+			}
 		}
+
+		// The two timeouts as the program set them, -1 while it has not. They are what it reads back, as in
+		// .NET: Linux keeps such a time in ticks of its clock and gives 252 for 250 where a tick is 4 ms.
+		private int receiveTimeout = -1;
+		private int sendTimeout = -1;
 
 		public void SetSocketOption(SocketOptionLevel optionLevel, SocketOptionName optionName, bool optionValue)
 		{
@@ -660,6 +670,11 @@ namespace System.Net.Sockets
 
 		private int GetOption(SocketOptionLevel optionLevel, SocketOptionName optionName)
 		{
+			if (optionLevel == SocketOptionLevel.Socket)
+			{
+				if (optionName == SocketOptionName.ReceiveTimeout && receiveTimeout >= 0) { OpenHandle(); return receiveTimeout; }
+				if (optionName == SocketOptionName.SendTimeout && sendTimeout >= 0) { OpenHandle(); return sendTimeout; }
+			}
 			int value = 0;
 			int error = SocketNative.GetOption(OpenHandle(), (int)optionLevel, (int)optionName, &value);
 			if (error != 0) throw Failure(error);

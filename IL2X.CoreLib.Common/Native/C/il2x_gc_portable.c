@@ -283,6 +283,16 @@ typedef struct il2x_gc_root_range
  */
 #define IL2X_GC_PARK_KEPT_WORDS 256
 /*
+ * Linux and macOS with GCC or Clang: the registers a callee has to keep are saved in the frame of
+ * il2x_gc_park_capture as well, because setjmp there cannot be relied on to store them as they are (see
+ * there). IL2X_GC_NEG_MANGLED_REGISTERS is the negative control: without it NativeCallRoots fails with GCC
+ * on Linux x64.
+ */
+#if defined(IL2X_GNU_EXTENSIONS) && (defined(__linux__) || defined(__APPLE__)) \
+	&& !defined(__EMSCRIPTEN__) && !defined(__native_client__) && !defined(IL2X_GC_NEG_MANGLED_REGISTERS)
+#define IL2X_GC_SAVES_REGISTERS_IN_FRAME 1
+#endif
+/*
  * How far above a local of the function that stops the thread its frame may reach, in bytes: the
  * registers it saved, the return address, the room a callee has in its caller's frame on Windows x64.
  * That is 19 slots at most for a function with a few words of locals; a slot has 8 bytes where
@@ -1065,6 +1075,18 @@ static void il2x_gc_park_capture(il2x_gc_thread* self, const volatile void* fram
 		il2x_gc_stack_bounds(&self->stack_lo, &self->stack_hi);
 #if defined(IL2X_THREADS)
 	while (self->outer_count < self->outer_wanted) il2x_gc_park_outer_push(self);
+#endif
+#if defined(IL2X_GC_SAVES_REGISTERS_IN_FRAME)
+	/*
+	 * setjmp does not store every register as it is everywhere. The C library of Linux (glibc) stores the
+	 * registers a forged jmp_buf could do harm with changed by a secret of the process: on x86-64 rbp, rsp
+	 * and the return address. GCC uses rbp like any other register, so a method of the program can hold a
+	 * reference in rbp and nowhere else when it calls native code, and the collector then reads a number in
+	 * the jmp_buf that is no address (NativeCallRoots, GCC on Linux x64: objects a thread inside native code
+	 * held were freed). This has the compiler save every register a callee has to keep in the frame of this
+	 * function, which lies in the words that are kept below.
+	 */
+	__builtin_unwind_init();
 #endif
 	/* Register spills into jmp_buf — never longjmp'd; scanned as conservative roots. */
 	(void)setjmp(self->parked_jmp);
