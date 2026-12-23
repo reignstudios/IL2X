@@ -493,6 +493,34 @@
 #define il2x_mm512_movemask_pd_k(value) ((int)il2x_k512_pd(value))
 #define il2x_mm512_movemask_epi64_k(value) ((int)il2x_k512_epi64(value))
 
+/*
+ * AVX-512 on floating point vectors: the bit operations (the instruction is one of integers), GetMantissa,
+ * whose two parts are two operands of the intrinsic, and what gives a mask register where the managed method
+ * gives a vector with all bits of an element set or clear (Classify, the comparisons on 128 and 256 bits).
+ */
+#define il2x_mm512_getmant_pd(value, control) _mm512_getmant_pd(value, (_MM_MANTISSA_NORM_ENUM)((control) & 3), (_MM_MANTISSA_SIGN_ENUM)(((control) >> 2) & 3))
+#define il2x_mm512_getmant_ps(value, control) _mm512_getmant_ps(value, (_MM_MANTISSA_NORM_ENUM)((control) & 3), (_MM_MANTISSA_SIGN_ENUM)(((control) >> 2) & 3))
+#define il2x_mm512_ternarylogic_pd(a, b, c, control) _mm512_castsi512_pd(_mm512_ternarylogic_epi64(_mm512_castpd_si512(a), _mm512_castpd_si512(b), _mm512_castpd_si512(c), control))
+#define il2x_mm512_ternarylogic_ps(a, b, c, control) _mm512_castsi512_ps(_mm512_ternarylogic_epi32(_mm512_castps_si512(a), _mm512_castps_si512(b), _mm512_castps_si512(c), control))
+#define il2x_mm_cmp_pd_k(left, right, mode) _mm_castsi128_pd(_mm_movm_epi64(_mm_cmp_pd_mask(left, right, mode)))
+#define il2x_mm_cmp_ps_k(left, right, mode) _mm_castsi128_ps(_mm_movm_epi32(_mm_cmp_ps_mask(left, right, mode)))
+#define il2x_mm256_cmp_pd_k(left, right, mode) _mm256_castsi256_pd(_mm256_movm_epi64(_mm256_cmp_pd_mask(left, right, mode)))
+#define il2x_mm256_cmp_ps_k(left, right, mode) _mm256_castsi256_ps(_mm256_movm_epi32(_mm256_cmp_ps_mask(left, right, mode)))
+#define il2x_mm_getmant_pd(value, control) _mm_getmant_pd(value, (_MM_MANTISSA_NORM_ENUM)((control) & 3), (_MM_MANTISSA_SIGN_ENUM)(((control) >> 2) & 3))
+#define il2x_mm_getmant_ps(value, control) _mm_getmant_ps(value, (_MM_MANTISSA_NORM_ENUM)((control) & 3), (_MM_MANTISSA_SIGN_ENUM)(((control) >> 2) & 3))
+#define il2x_mm256_getmant_pd(value, control) _mm256_getmant_pd(value, (_MM_MANTISSA_NORM_ENUM)((control) & 3), (_MM_MANTISSA_SIGN_ENUM)(((control) >> 2) & 3))
+#define il2x_mm256_getmant_ps(value, control) _mm256_getmant_ps(value, (_MM_MANTISSA_NORM_ENUM)((control) & 3), (_MM_MANTISSA_SIGN_ENUM)(((control) >> 2) & 3))
+#define il2x_mm_ternarylogic_pd(a, b, c, control) _mm_castsi128_pd(_mm_ternarylogic_epi64(_mm_castpd_si128(a), _mm_castpd_si128(b), _mm_castpd_si128(c), control))
+#define il2x_mm_ternarylogic_ps(a, b, c, control) _mm_castsi128_ps(_mm_ternarylogic_epi32(_mm_castps_si128(a), _mm_castps_si128(b), _mm_castps_si128(c), control))
+#define il2x_mm256_ternarylogic_pd(a, b, c, control) _mm256_castsi256_pd(_mm256_ternarylogic_epi64(_mm256_castpd_si256(a), _mm256_castpd_si256(b), _mm256_castpd_si256(c), control))
+#define il2x_mm256_ternarylogic_ps(a, b, c, control) _mm256_castsi256_ps(_mm256_ternarylogic_epi32(_mm256_castps_si256(a), _mm256_castps_si256(b), _mm256_castps_si256(c), control))
+#define il2x_mm512_fpclass_pd(value, control) _mm512_castsi512_pd(_mm512_movm_epi64(_mm512_fpclass_pd_mask(value, control)))
+#define il2x_mm512_fpclass_ps(value, control) _mm512_castsi512_ps(_mm512_movm_epi32(_mm512_fpclass_ps_mask(value, control)))
+#define il2x_mm_fpclass_pd(value, control) _mm_castsi128_pd(_mm_movm_epi64(_mm_fpclass_pd_mask(value, control)))
+#define il2x_mm_fpclass_ps(value, control) _mm_castsi128_ps(_mm_movm_epi32(_mm_fpclass_ps_mask(value, control)))
+#define il2x_mm256_fpclass_pd(value, control) _mm256_castsi256_pd(_mm256_movm_epi64(_mm256_fpclass_pd_mask(value, control)))
+#define il2x_mm256_fpclass_ps(value, control) _mm256_castsi256_ps(_mm256_movm_epi32(_mm256_fpclass_ps_mask(value, control)))
+
 #elif defined(IL2X_SIMD_ARM)
 
 /* NEON has one vector type per element type */

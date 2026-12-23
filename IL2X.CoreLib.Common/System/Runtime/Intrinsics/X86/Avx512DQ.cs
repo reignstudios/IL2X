@@ -203,6 +203,12 @@ namespace System.Runtime.Intrinsics.X86
 		[NativeExtern(NativeTarget.C, "il2x_mm512_movemask_epi64_k", Header = "il2x_simd.h")]
 		public static extern int MoveMask(Vector512<ulong> value);
 
+		[NativeExtern(NativeTarget.C, "il2x_mm512_fpclass_pd", Header = "il2x_simd.h")]
+		public static extern Vector512<double> Classify(Vector512<double> value, [ConstantExpected] byte control);
+
+		[NativeExtern(NativeTarget.C, "il2x_mm512_fpclass_ps", Header = "il2x_simd.h")]
+		public static extern Vector512<float> Classify(Vector512<float> value, [ConstantExpected] byte control);
+
 		/// <summary>The instructions on 128 and 256 bit vectors (AVX-512 VL), which IL2X always has together with the ones on 512 bit vectors.</summary>
 		[InstructionSet(InstructionSet.Avx512DQ)]
 		public new abstract class VL : Avx512F.VL
@@ -318,6 +324,18 @@ namespace System.Runtime.Intrinsics.X86
 
 			[NativeExtern(NativeTarget.C, "_mm_reduce_pd", Header = "il2x_simd.h")]
 			public static extern Vector128<double> Reduce(Vector128<double> value, [ConstantExpected] byte control);
+
+			[NativeExtern(NativeTarget.C, "il2x_mm_fpclass_pd", Header = "il2x_simd.h")]
+			public static extern Vector128<double> Classify(Vector128<double> value, [ConstantExpected] byte control);
+
+			[NativeExtern(NativeTarget.C, "il2x_mm_fpclass_ps", Header = "il2x_simd.h")]
+			public static extern Vector128<float> Classify(Vector128<float> value, [ConstantExpected] byte control);
+
+			[NativeExtern(NativeTarget.C, "il2x_mm256_fpclass_pd", Header = "il2x_simd.h")]
+			public static extern Vector256<double> Classify(Vector256<double> value, [ConstantExpected] byte control);
+
+			[NativeExtern(NativeTarget.C, "il2x_mm256_fpclass_ps", Header = "il2x_simd.h")]
+			public static extern Vector256<float> Classify(Vector256<float> value, [ConstantExpected] byte control);
 		}
 
 		/// <summary>The instructions that only exist in 64 bit processes.</summary>

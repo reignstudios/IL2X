@@ -432,6 +432,9 @@ namespace System.Runtime.Intrinsics.X86
 
 		public static new void Store(ushort* address, Vector512<ushort> source) => Avx512F.Store(address, source);
 
+		[NativeExtern(NativeTarget.C, "_mm512_dbsad_epu8", Header = "il2x_simd.h")]
+		public static extern Vector512<ushort> SumAbsoluteDifferencesInBlock32(Vector512<byte> left, Vector512<byte> right, [ConstantExpected] byte control);
+
 		/// <summary>The instructions on 128 and 256 bit vectors (AVX-512 VL), which IL2X always has together with the ones on 512 bit vectors.</summary>
 		[InstructionSet(InstructionSet.Avx512BW)]
 		public new abstract class VL : Avx512F.VL
@@ -739,6 +742,12 @@ namespace System.Runtime.Intrinsics.X86
 
 			[NativeExtern(NativeTarget.C, "il2x_mm256_mask_storeu_epi16", Header = "il2x_simd.h")]
 			public static extern void MaskStore(ushort* address, Vector256<ushort> mask, Vector256<ushort> source);
+
+			[NativeExtern(NativeTarget.C, "_mm_dbsad_epu8", Header = "il2x_simd.h")]
+			public static extern Vector128<ushort> SumAbsoluteDifferencesInBlock32(Vector128<byte> left, Vector128<byte> right, [ConstantExpected] byte control);
+
+			[NativeExtern(NativeTarget.C, "_mm256_dbsad_epu8", Header = "il2x_simd.h")]
+			public static extern Vector256<ushort> SumAbsoluteDifferencesInBlock32(Vector256<byte> left, Vector256<byte> right, [ConstantExpected] byte control);
 		}
 
 		/// <summary>The instructions that only exist in 64 bit processes.</summary>

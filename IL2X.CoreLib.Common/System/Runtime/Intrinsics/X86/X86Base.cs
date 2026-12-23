@@ -22,9 +22,7 @@ namespace System.Runtime.Intrinsics.X86
 	//    avx512vbmi2, avx512vnni).
 	//    Its classes have the instructions on whole vectors and the ones that take a mask, which is a vector
 	//    whose elements count by their top bit (compress and expand, masked loads and stores, blends, MoveMask).
-	//    Missing are the forms with embedded rounding and on scalars, Classify, Fixup, GetMantissa, TernaryLogic
-	//    on floating point vectors, the comparisons of the VL classes on floating point vectors, and some
-	//    conversions.
+	//    Missing are the forms with embedded rounding and on scalars, and some conversions.
 
 	/// <summary>Instructions every x86 CPU has.</summary>
 	[InstructionSet(InstructionSet.X86Base)]

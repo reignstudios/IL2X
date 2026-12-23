@@ -1472,6 +1472,24 @@ namespace System.Runtime.Intrinsics.X86
 		[NativeExtern(NativeTarget.C, "il2x_mm512_movemask_epi32_k", Header = "il2x_simd.h")]
 		public static extern int MoveMask(Vector512<uint> value);
 
+		[NativeExtern(NativeTarget.C, "_mm512_fixupimm_pd", Header = "il2x_simd.h")]
+		public static extern Vector512<double> Fixup(Vector512<double> left, Vector512<double> right, Vector512<long> table, [ConstantExpected] byte control);
+
+		[NativeExtern(NativeTarget.C, "_mm512_fixupimm_ps", Header = "il2x_simd.h")]
+		public static extern Vector512<float> Fixup(Vector512<float> left, Vector512<float> right, Vector512<int> table, [ConstantExpected] byte control);
+
+		[NativeExtern(NativeTarget.C, "il2x_mm512_getmant_pd", Header = "il2x_simd.h")]
+		public static extern Vector512<double> GetMantissa(Vector512<double> value, [ConstantExpected(Max = (byte)15)] byte control);
+
+		[NativeExtern(NativeTarget.C, "il2x_mm512_getmant_ps", Header = "il2x_simd.h")]
+		public static extern Vector512<float> GetMantissa(Vector512<float> value, [ConstantExpected(Max = (byte)15)] byte control);
+
+		[NativeExtern(NativeTarget.C, "il2x_mm512_ternarylogic_pd", Header = "il2x_simd.h")]
+		public static extern Vector512<double> TernaryLogic(Vector512<double> a, Vector512<double> b, Vector512<double> c, [ConstantExpected] byte control);
+
+		[NativeExtern(NativeTarget.C, "il2x_mm512_ternarylogic_ps", Header = "il2x_simd.h")]
+		public static extern Vector512<float> TernaryLogic(Vector512<float> a, Vector512<float> b, Vector512<float> c, [ConstantExpected] byte control);
+
 		/// <summary>The instructions on 128 and 256 bit vectors (AVX-512 VL), which IL2X always has together with the ones on 512 bit vectors.</summary>
 		[InstructionSet(InstructionSet.Avx512F)]
 		public abstract class VL
@@ -2454,6 +2472,150 @@ namespace System.Runtime.Intrinsics.X86
 
 			[NativeExtern(NativeTarget.C, "il2x_mm256_mask_store_epi64", Header = "il2x_simd.h")]
 			public static extern void MaskStoreAligned(ulong* address, Vector256<ulong> mask, Vector256<ulong> source);
+
+			[NativeExtern(NativeTarget.C, "il2x_mm_cmp_pd_k", Header = "il2x_simd.h")]
+			public static extern Vector128<double> Compare(Vector128<double> left, Vector128<double> right, [ConstantExpected(Max = (byte)31)] FloatComparisonMode mode);
+
+			[NativeExtern(NativeTarget.C, "il2x_mm_cmp_ps_k", Header = "il2x_simd.h")]
+			public static extern Vector128<float> Compare(Vector128<float> left, Vector128<float> right, [ConstantExpected(Max = (byte)31)] FloatComparisonMode mode);
+
+			[NativeExtern(NativeTarget.C, "il2x_mm256_cmp_pd_k", Header = "il2x_simd.h")]
+			public static extern Vector256<double> Compare(Vector256<double> left, Vector256<double> right, [ConstantExpected(Max = (byte)31)] FloatComparisonMode mode);
+
+			[NativeExtern(NativeTarget.C, "il2x_mm256_cmp_ps_k", Header = "il2x_simd.h")]
+			public static extern Vector256<float> Compare(Vector256<float> left, Vector256<float> right, [ConstantExpected(Max = (byte)31)] FloatComparisonMode mode);
+
+			public static Vector128<double> CompareEqual(Vector128<double> left, Vector128<double> right) => Compare(left, right, FloatComparisonMode.OrderedEqualNonSignaling);
+
+			public static Vector128<float> CompareEqual(Vector128<float> left, Vector128<float> right) => Compare(left, right, FloatComparisonMode.OrderedEqualNonSignaling);
+
+			public static Vector256<double> CompareEqual(Vector256<double> left, Vector256<double> right) => Compare(left, right, FloatComparisonMode.OrderedEqualNonSignaling);
+
+			public static Vector256<float> CompareEqual(Vector256<float> left, Vector256<float> right) => Compare(left, right, FloatComparisonMode.OrderedEqualNonSignaling);
+
+			public static Vector128<double> CompareGreaterThan(Vector128<double> left, Vector128<double> right) => Compare(left, right, FloatComparisonMode.OrderedGreaterThanSignaling);
+
+			public static Vector128<float> CompareGreaterThan(Vector128<float> left, Vector128<float> right) => Compare(left, right, FloatComparisonMode.OrderedGreaterThanSignaling);
+
+			public static Vector256<double> CompareGreaterThan(Vector256<double> left, Vector256<double> right) => Compare(left, right, FloatComparisonMode.OrderedGreaterThanSignaling);
+
+			public static Vector256<float> CompareGreaterThan(Vector256<float> left, Vector256<float> right) => Compare(left, right, FloatComparisonMode.OrderedGreaterThanSignaling);
+
+			public static Vector128<double> CompareGreaterThanOrEqual(Vector128<double> left, Vector128<double> right) => Compare(left, right, FloatComparisonMode.OrderedGreaterThanOrEqualSignaling);
+
+			public static Vector128<float> CompareGreaterThanOrEqual(Vector128<float> left, Vector128<float> right) => Compare(left, right, FloatComparisonMode.OrderedGreaterThanOrEqualSignaling);
+
+			public static Vector256<double> CompareGreaterThanOrEqual(Vector256<double> left, Vector256<double> right) => Compare(left, right, FloatComparisonMode.OrderedGreaterThanOrEqualSignaling);
+
+			public static Vector256<float> CompareGreaterThanOrEqual(Vector256<float> left, Vector256<float> right) => Compare(left, right, FloatComparisonMode.OrderedGreaterThanOrEqualSignaling);
+
+			public static Vector128<double> CompareLessThan(Vector128<double> left, Vector128<double> right) => Compare(left, right, FloatComparisonMode.OrderedLessThanSignaling);
+
+			public static Vector128<float> CompareLessThan(Vector128<float> left, Vector128<float> right) => Compare(left, right, FloatComparisonMode.OrderedLessThanSignaling);
+
+			public static Vector256<double> CompareLessThan(Vector256<double> left, Vector256<double> right) => Compare(left, right, FloatComparisonMode.OrderedLessThanSignaling);
+
+			public static Vector256<float> CompareLessThan(Vector256<float> left, Vector256<float> right) => Compare(left, right, FloatComparisonMode.OrderedLessThanSignaling);
+
+			public static Vector128<double> CompareLessThanOrEqual(Vector128<double> left, Vector128<double> right) => Compare(left, right, FloatComparisonMode.OrderedLessThanOrEqualSignaling);
+
+			public static Vector128<float> CompareLessThanOrEqual(Vector128<float> left, Vector128<float> right) => Compare(left, right, FloatComparisonMode.OrderedLessThanOrEqualSignaling);
+
+			public static Vector256<double> CompareLessThanOrEqual(Vector256<double> left, Vector256<double> right) => Compare(left, right, FloatComparisonMode.OrderedLessThanOrEqualSignaling);
+
+			public static Vector256<float> CompareLessThanOrEqual(Vector256<float> left, Vector256<float> right) => Compare(left, right, FloatComparisonMode.OrderedLessThanOrEqualSignaling);
+
+			public static Vector128<double> CompareNotEqual(Vector128<double> left, Vector128<double> right) => Compare(left, right, FloatComparisonMode.UnorderedNotEqualNonSignaling);
+
+			public static Vector128<float> CompareNotEqual(Vector128<float> left, Vector128<float> right) => Compare(left, right, FloatComparisonMode.UnorderedNotEqualNonSignaling);
+
+			public static Vector256<double> CompareNotEqual(Vector256<double> left, Vector256<double> right) => Compare(left, right, FloatComparisonMode.UnorderedNotEqualNonSignaling);
+
+			public static Vector256<float> CompareNotEqual(Vector256<float> left, Vector256<float> right) => Compare(left, right, FloatComparisonMode.UnorderedNotEqualNonSignaling);
+
+			public static Vector128<double> CompareNotGreaterThan(Vector128<double> left, Vector128<double> right) => Compare(left, right, FloatComparisonMode.UnorderedNotGreaterThanSignaling);
+
+			public static Vector128<float> CompareNotGreaterThan(Vector128<float> left, Vector128<float> right) => Compare(left, right, FloatComparisonMode.UnorderedNotGreaterThanSignaling);
+
+			public static Vector256<double> CompareNotGreaterThan(Vector256<double> left, Vector256<double> right) => Compare(left, right, FloatComparisonMode.UnorderedNotGreaterThanSignaling);
+
+			public static Vector256<float> CompareNotGreaterThan(Vector256<float> left, Vector256<float> right) => Compare(left, right, FloatComparisonMode.UnorderedNotGreaterThanSignaling);
+
+			public static Vector128<double> CompareNotGreaterThanOrEqual(Vector128<double> left, Vector128<double> right) => Compare(left, right, FloatComparisonMode.UnorderedNotGreaterThanOrEqualSignaling);
+
+			public static Vector128<float> CompareNotGreaterThanOrEqual(Vector128<float> left, Vector128<float> right) => Compare(left, right, FloatComparisonMode.UnorderedNotGreaterThanOrEqualSignaling);
+
+			public static Vector256<double> CompareNotGreaterThanOrEqual(Vector256<double> left, Vector256<double> right) => Compare(left, right, FloatComparisonMode.UnorderedNotGreaterThanOrEqualSignaling);
+
+			public static Vector256<float> CompareNotGreaterThanOrEqual(Vector256<float> left, Vector256<float> right) => Compare(left, right, FloatComparisonMode.UnorderedNotGreaterThanOrEqualSignaling);
+
+			public static Vector128<double> CompareNotLessThan(Vector128<double> left, Vector128<double> right) => Compare(left, right, FloatComparisonMode.UnorderedNotLessThanSignaling);
+
+			public static Vector128<float> CompareNotLessThan(Vector128<float> left, Vector128<float> right) => Compare(left, right, FloatComparisonMode.UnorderedNotLessThanSignaling);
+
+			public static Vector256<double> CompareNotLessThan(Vector256<double> left, Vector256<double> right) => Compare(left, right, FloatComparisonMode.UnorderedNotLessThanSignaling);
+
+			public static Vector256<float> CompareNotLessThan(Vector256<float> left, Vector256<float> right) => Compare(left, right, FloatComparisonMode.UnorderedNotLessThanSignaling);
+
+			public static Vector128<double> CompareNotLessThanOrEqual(Vector128<double> left, Vector128<double> right) => Compare(left, right, FloatComparisonMode.UnorderedNotLessThanOrEqualSignaling);
+
+			public static Vector128<float> CompareNotLessThanOrEqual(Vector128<float> left, Vector128<float> right) => Compare(left, right, FloatComparisonMode.UnorderedNotLessThanOrEqualSignaling);
+
+			public static Vector256<double> CompareNotLessThanOrEqual(Vector256<double> left, Vector256<double> right) => Compare(left, right, FloatComparisonMode.UnorderedNotLessThanOrEqualSignaling);
+
+			public static Vector256<float> CompareNotLessThanOrEqual(Vector256<float> left, Vector256<float> right) => Compare(left, right, FloatComparisonMode.UnorderedNotLessThanOrEqualSignaling);
+
+			public static Vector128<double> CompareOrdered(Vector128<double> left, Vector128<double> right) => Compare(left, right, FloatComparisonMode.OrderedNonSignaling);
+
+			public static Vector128<float> CompareOrdered(Vector128<float> left, Vector128<float> right) => Compare(left, right, FloatComparisonMode.OrderedNonSignaling);
+
+			public static Vector256<double> CompareOrdered(Vector256<double> left, Vector256<double> right) => Compare(left, right, FloatComparisonMode.OrderedNonSignaling);
+
+			public static Vector256<float> CompareOrdered(Vector256<float> left, Vector256<float> right) => Compare(left, right, FloatComparisonMode.OrderedNonSignaling);
+
+			public static Vector128<double> CompareUnordered(Vector128<double> left, Vector128<double> right) => Compare(left, right, FloatComparisonMode.UnorderedNonSignaling);
+
+			public static Vector128<float> CompareUnordered(Vector128<float> left, Vector128<float> right) => Compare(left, right, FloatComparisonMode.UnorderedNonSignaling);
+
+			public static Vector256<double> CompareUnordered(Vector256<double> left, Vector256<double> right) => Compare(left, right, FloatComparisonMode.UnorderedNonSignaling);
+
+			public static Vector256<float> CompareUnordered(Vector256<float> left, Vector256<float> right) => Compare(left, right, FloatComparisonMode.UnorderedNonSignaling);
+
+			[NativeExtern(NativeTarget.C, "_mm_fixupimm_pd", Header = "il2x_simd.h")]
+			public static extern Vector128<double> Fixup(Vector128<double> left, Vector128<double> right, Vector128<long> table, [ConstantExpected] byte control);
+
+			[NativeExtern(NativeTarget.C, "_mm_fixupimm_ps", Header = "il2x_simd.h")]
+			public static extern Vector128<float> Fixup(Vector128<float> left, Vector128<float> right, Vector128<int> table, [ConstantExpected] byte control);
+
+			[NativeExtern(NativeTarget.C, "_mm256_fixupimm_pd", Header = "il2x_simd.h")]
+			public static extern Vector256<double> Fixup(Vector256<double> left, Vector256<double> right, Vector256<long> table, [ConstantExpected] byte control);
+
+			[NativeExtern(NativeTarget.C, "_mm256_fixupimm_ps", Header = "il2x_simd.h")]
+			public static extern Vector256<float> Fixup(Vector256<float> left, Vector256<float> right, Vector256<int> table, [ConstantExpected] byte control);
+
+			[NativeExtern(NativeTarget.C, "il2x_mm_getmant_pd", Header = "il2x_simd.h")]
+			public static extern Vector128<double> GetMantissa(Vector128<double> value, [ConstantExpected(Max = (byte)15)] byte control);
+
+			[NativeExtern(NativeTarget.C, "il2x_mm_getmant_ps", Header = "il2x_simd.h")]
+			public static extern Vector128<float> GetMantissa(Vector128<float> value, [ConstantExpected(Max = (byte)15)] byte control);
+
+			[NativeExtern(NativeTarget.C, "il2x_mm256_getmant_pd", Header = "il2x_simd.h")]
+			public static extern Vector256<double> GetMantissa(Vector256<double> value, [ConstantExpected(Max = (byte)15)] byte control);
+
+			[NativeExtern(NativeTarget.C, "il2x_mm256_getmant_ps", Header = "il2x_simd.h")]
+			public static extern Vector256<float> GetMantissa(Vector256<float> value, [ConstantExpected(Max = (byte)15)] byte control);
+
+			[NativeExtern(NativeTarget.C, "il2x_mm_ternarylogic_pd", Header = "il2x_simd.h")]
+			public static extern Vector128<double> TernaryLogic(Vector128<double> a, Vector128<double> b, Vector128<double> c, [ConstantExpected] byte control);
+
+			[NativeExtern(NativeTarget.C, "il2x_mm_ternarylogic_ps", Header = "il2x_simd.h")]
+			public static extern Vector128<float> TernaryLogic(Vector128<float> a, Vector128<float> b, Vector128<float> c, [ConstantExpected] byte control);
+
+			[NativeExtern(NativeTarget.C, "il2x_mm256_ternarylogic_pd", Header = "il2x_simd.h")]
+			public static extern Vector256<double> TernaryLogic(Vector256<double> a, Vector256<double> b, Vector256<double> c, [ConstantExpected] byte control);
+
+			[NativeExtern(NativeTarget.C, "il2x_mm256_ternarylogic_ps", Header = "il2x_simd.h")]
+			public static extern Vector256<float> TernaryLogic(Vector256<float> a, Vector256<float> b, Vector256<float> c, [ConstantExpected] byte control);
 		}
 
 		/// <summary>The instructions that only exist in 64 bit processes.</summary>
