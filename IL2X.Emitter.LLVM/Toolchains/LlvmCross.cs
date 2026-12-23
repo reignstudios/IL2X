@@ -14,6 +14,8 @@ internal sealed record LlvmCross(string Compile, string Link, string? Problem)
 	private static readonly LlvmCross own = new("", "", null);
 
 	/// <summary>
+	/// Windows: no other processor than the one of the machine, so far.
+	///
 	/// macOS: Xcode has the tools and the libraries of both processors, so the Clang is told the one that is
 	/// not the machine's own ('-arch').
 	///
@@ -27,7 +29,7 @@ internal sealed record LlvmCross(string Compile, string Link, string? Problem)
 	/// </summary>
 	public static LlvmCross For(TargetArchitecture architecture)
 	{
-		if (architecture == SimdDescription.HostArchitecture || OperatingSystem.IsWindows()) return own;
+		if (architecture == SimdDescription.HostArchitecture) return own;
 		lock (known)
 		{
 			if (!known.TryGetValue(architecture, out var cross)) known.Add(architecture, cross = Find(architecture));
@@ -38,6 +40,11 @@ internal sealed record LlvmCross(string Compile, string Link, string? Problem)
 	private static LlvmCross Find(TargetArchitecture architecture)
 	{
 		string name = architecture.ToString().ToLowerInvariant();
+		if (OperatingSystem.IsWindows())
+		{
+			// the Clang of Visual Studio that the target finds is the one for the processor of this machine
+			return new LlvmCross("", "", $"The LLVM target builds on Windows for the processor of the machine ({SimdDescription.HostArchitecture.ToString().ToLowerInvariant()}) only, not for {name}");
+		}
 		if (OperatingSystem.IsMacOS())
 		{
 			string? option = architecture switch

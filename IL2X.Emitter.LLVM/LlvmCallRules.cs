@@ -53,6 +53,9 @@ internal readonly record struct LlvmPart(string Register, string Memory, int Off
 /// copy the caller made, and returned into memory whose address has a register of its own ('sret'). Small
 /// integers are passed as they are: the function that receives one widens it.
 ///
+/// Windows on ARM64: the rules of Linux on ARM64. Clang writes the same types for the structs of C there
+/// (a function of C++ returns some structs another way, which no function here is).
+///
 /// Linux on RISC-V with 64 bit registers (the rules of the processor with floating point registers of 64
 /// bits, 'lp64d'), as Clang writes them: a struct that is one float or double, or two members of which at
 /// least one is a float or double and the other an integer of up to 8 bytes, travels member by member, each
@@ -100,7 +103,7 @@ internal sealed class LlvmCallRules
 	public LlvmPassed Returned(ResolvedType type)
 	{
 		if (type.Kind != ResolvedTypeKind.Struct) return new LlvmPassed(state.ValueType(type), false, "");
-		if (Windows)
+		if (Windows && !Arm64)
 		{
 			string integer = WindowsInteger(type);
 			return new LlvmPassed(integer, integer == "ptr", "");
@@ -587,7 +590,7 @@ internal sealed class LlvmCallRules
 			else --integers;
 			return new LlvmPassed(state.ValueType(type), false, "");
 		}
-		if (Windows)
+		if (Windows && !Arm64)
 		{
 			string integer = WindowsInteger(type);
 			return new LlvmPassed(integer, integer == "ptr", "");

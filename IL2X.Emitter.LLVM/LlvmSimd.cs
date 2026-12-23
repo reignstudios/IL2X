@@ -82,7 +82,7 @@ internal static class LlvmSimd
 	/// the same set of features to LLVM as what either Clang writes, which is what counts when LLVM makes a
 	/// function part of another one. The SIMD levels add nothing there: arm64-v1 is NEON.
 	/// </summary>
-	public static string Processor(SimdDescription simd, TargetArchitecture architecture, bool mac)
+	public static string Processor(SimdDescription simd, TargetArchitecture architecture, bool mac, bool windows)
 	{
 		// macOS: every Mac with an ARM64 processor has at least the one Clang compiles C for there, and the
 		// processor brings its features with it, under whatever names the LLVM of an Xcode has for them
@@ -96,6 +96,8 @@ internal static class LlvmSimd
 
 		// RISC-V: RV64GC, the processor Linux distributions are built for, as Clang 23 names its features
 		if (architecture == TargetArchitecture.RiscV64) return "\"target-cpu\"=\"generic-rv64\" \"target-features\"=\"" + RiscFeatures + "\"";
+		// Windows: the same processor without the atomic operations of the C library, which Clang does not ask for there
+		if (architecture == TargetArchitecture.Arm64 && windows) return "\"target-cpu\"=\"generic\" \"target-features\"=\"+neon,+v8a\"";
 		if (architecture == TargetArchitecture.Arm64) return "\"target-cpu\"=\"generic\" \"target-features\"=\"+neon,+outline-atomics,+v8a\"";
 		return "\"target-cpu\"=\"x86-64\" \"target-features\"=\"" + Features(simd) + "\" \"tune-cpu\"=\"generic\"";
 	}

@@ -107,12 +107,11 @@ public sealed class LlvmTargetDescription : TargetDescription
 	public override bool CanBuild(out string reason)
 	{
 		reason = "";
-		bool known = Architecture == TargetArchitecture.X64
-			|| (Architecture == TargetArchitecture.Arm64 && !ForWindows)
+		bool known = Architecture is TargetArchitecture.X64 or TargetArchitecture.Arm64
 			|| (Architecture == TargetArchitecture.RiscV64 && Platform.Equals(PlatformDescription.Linux));
 		if (!known)
 		{
-			reason = $"The LLVM target only generates code for x64, for ARM64 on Linux and macOS and for RISC-V on Linux so far, not for {Architecture.ToString().ToLowerInvariant()} on {Platform.Id}";
+			reason = $"The LLVM target only generates code for x64 and ARM64, and for RISC-V on Linux, so far, not for {Architecture.ToString().ToLowerInvariant()} on {Platform.Id}";
 			return false;
 		}
 		if (!ForWindows && !Platform.Equals(PlatformDescription.Linux) && !Platform.Equals(PlatformDescription.MacOs))
@@ -126,7 +125,7 @@ public sealed class LlvmTargetDescription : TargetDescription
 			reason = $"The LLVM target builds a program for {Platform.Id} on that system only; pass --no-build to only generate the code";
 			return false;
 		}
-		if (!GenerateOnly && !ForWindows && Toolchains.LlvmCross.For(Architecture).Problem is string cannotCross)
+		if (!GenerateOnly && Toolchains.LlvmCross.For(Architecture).Problem is string cannotCross)
 		{
 			reason = cannotCross + "; pass --no-build to only generate the code";
 			return false;
@@ -141,9 +140,9 @@ public sealed class LlvmTargetDescription : TargetDescription
 			reason = $"The LLVM target needs LLVM {LlvmVersion.Oldest} or newer, and the Clang it found is older: {Llvm.Text} ({FindClang()})";
 			return false;
 		}
-		if (Jit && !ForWindows)
+		if (Jit && (!ForWindows || Architecture != TargetArchitecture.X64))
 		{
-			reason = "--jit is only for Windows so far: the loader it puts into the executable is one for Windows";
+			reason = "--jit is only for Windows on x64 so far: the loader it puts into the executable is one for that system";
 			return false;
 		}
 		if (PreciseRoots && GarbageCollector != LlvmGarbageCollector.Portable)

@@ -56,7 +56,7 @@ public sealed partial class LlvmEmitter : IEmitter
 		foreach (string stale in Directory.EnumerateFiles(sourceDirectory).Where(file => Path.GetExtension(file) is ".ll" or ".c" or ".h")) File.Delete(stale);
 
 		var files = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-		string processor = LlvmSimd.Processor(context.Simd, target.Architecture, target.Platform.Equals(PlatformDescription.MacOs));
+		string processor = LlvmSimd.Processor(context.Simd, target.Architecture, target.Platform.Equals(PlatformDescription.MacOs), target.ForWindows);
 		string moduleFlags = LlvmSimd.ModuleFlags(target.Architecture);
 		foreach (var module in modules)
 		{
