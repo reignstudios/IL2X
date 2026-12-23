@@ -94,7 +94,8 @@ public sealed partial class LlvmEmitter : IEmitter
 			OutputDirectory = Path.Combine(context.OutputDirectory, "bin"),
 			Configuration = target.Configuration,
 			CStandard = target.Platform.CStandard,
-			SimdOptions = LlvmSimd.ClangOptions(context.Simd)
+			SimdOptions = LlvmSimd.ClangOptions(context.Simd),
+			Threads = state.Threads
 		};
 		request.Modules.AddRange(files.Keys.Where(file => file.EndsWith(".ll", StringComparison.Ordinal)).Order(StringComparer.Ordinal).Select(file => Path.Combine(sourceDirectory, file)));
 		request.Sources.AddRange(files.Keys.Where(file => file.EndsWith(".c", StringComparison.Ordinal)).Order(StringComparer.Ordinal).Select(file => Path.Combine(sourceDirectory, file)));
@@ -253,7 +254,7 @@ public sealed partial class LlvmEmitter : IEmitter
 		{
 			StoreStatic(argumentCountField, "%argc", "i32");
 			StoreStatic(argumentsField, "%argv", "ptr");
-			StoreStatic(argumentsUtf16Field, "1", state.ValueType(argumentsUtf16Field.FieldType));
+			StoreStatic(argumentsUtf16Field, target.ForWindows ? "1" : "0", state.ValueType(argumentsUtf16Field.FieldType));
 		}
 
 		// Thread.GetApartmentState of the main thread reads what Main declares
@@ -334,7 +335,8 @@ public sealed partial class LlvmEmitter : IEmitter
 		{
 			var create = program.CreateArguments!;
 			string created = NewValue();
-			Line(created + " = call ptr " + state.Function(module, create) + "(i32 %argc, ptr %argv, " + state.ValueType(create.ParameterTypes[2]) + " 1)");
+			Line(created + " = call ptr " + state.Function(module, create) + "(i32 %argc, ptr %argv, " + state.ValueType(create.ParameterTypes[2])
+				+ state.Calls.Extension(create.ParameterTypes[2]) + (target.ForWindows ? " 1)" : " 0)"));
 			arguments = "ptr " + created;
 		}
 
@@ -366,9 +368,10 @@ public sealed partial class LlvmEmitter : IEmitter
 		module.Functions.Append("define internal i32 @").Append(run).Append("(i32 %argc, ptr %argv) #0 {\nentry:\n").Append(code).Append("}\n");
 
 		// an exception that nothing of the program catches arrives here, when its finally blocks have run
-		module.Define("wmain");
-		module.Functions.Append("\n; The entry point of the executable. The arguments are texts of UTF-16.\n");
-		module.Functions.Append("define i32 @wmain(i32 %argc, ptr %argv) #0 ").Append(state.Personality(module)).Append(" {\nentry:\n");
+		string entryName = target.ForWindows ? "wmain" : "main";
+		module.Define(entryName);
+		module.Functions.Append("\n; The entry point of the executable. The arguments are texts of ").Append(target.ForWindows ? "UTF-16" : "UTF-8").Append(".\n");
+		module.Functions.Append("define i32 @").Append(entryName).Append("(i32 %argc, ptr %argv) #0 ").Append(state.Personality(module)).Append(" {\nentry:\n");
 		module.Functions.Append("  %result = invoke i32 @").Append(run).Append("(i32 %argc, ptr %argv)\n          to label %done unwind label %unhandled\n");
 		module.Functions.Append("done:\n  ret i32 %result\n");
 		module.Functions.Append(state.CatchAll(module, "unhandled"));

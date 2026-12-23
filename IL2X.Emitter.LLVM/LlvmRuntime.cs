@@ -31,8 +31,11 @@ internal sealed class LlvmRuntime
 	/// <summary>Header of the exceptions of this target, which the unwinder of the system carries (il2x_unwind.h of IL2X.CoreLib.LLVM).</summary>
 	public const string UnwindHeader = "il2x_unwind.h";
 
-	/// <summary>The function a function with handlers names as its personality: the one that reads its tables when an exception passes.</summary>
+	/// <summary>The function a function with handlers names as its personality on Windows: the one that reads its tables when an exception passes.</summary>
 	public const string Personality = "__C_specific_handler";
+
+	/// <summary>The same on every other system: a function of the runtime (il2x_unwind.c).</summary>
+	public const string LandingPersonality = "il2x_unwind_personality";
 
 	private static readonly Dictionary<string, Symbol> symbols = CreateSymbols();
 
@@ -308,6 +311,13 @@ internal sealed class LlvmRuntime
 		// library for __try of C. Nothing calls it by name, so nothing checks it.
 		result.Add(Personality, new Symbol(Personality, "declare i32 @" + Personality + "(...)", "i32", null, IsFunction: true));
 
+		// ---- exceptions on the systems with the unwinder of the Itanium C++ ABI (the second half of il2x_unwind.h) ----
+		result.Add(LandingPersonality, new Symbol(LandingPersonality, "declare i32 @" + LandingPersonality + "(...)", "i32",
+			"int (*{0})(int, int, il2x_u64, void*, void*)", IsFunction: true, UnwindHeader));
+		Function("il2x_unwind_landed", "void", "ptr", "void (*{0})(void*)", header: UnwindHeader);
+		Function("il2x_unwind_frame_push", "void", "ptr", "void (*{0})(void**)", header: UnwindHeader);
+		Function("il2x_unwind_frame_pop", "void", "ptr", "void (*{0})(void**)", header: UnwindHeader);
+
 		// ---- allocation and the collector ----
 		Function("il2x_allocate", "ptr", "i64, i32", "void* (*{0})(size_t, int)");
 		Function("il2x_new_object", "ptr", "ptr", "il2x_object* (*{0})(const il2x_type*)");
@@ -373,6 +383,7 @@ internal sealed class LlvmRuntime
 		Function("llvm.localescape", "void", "...", null);
 		Function("llvm.localrecover", "ptr", "ptr, ptr, i32", null);
 		Function("llvm.eh.recoverfp", "ptr", "ptr, ptr", null);
+		Function("llvm.eh.typeid.for.p0", "i32", "ptr", null);
 		foreach (string integer in new[] { "i32", "i64" })
 		{
 			foreach (string operation in new[] { "sadd", "uadd", "ssub", "usub", "smul", "umul" })

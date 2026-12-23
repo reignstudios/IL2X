@@ -214,7 +214,7 @@ The test `StaticConstructorFailure` has these cases, and `StaticConstructorFailu
 
 ### Exceptions on the LLVM target
 
-A program built with `--target llvm` throws with `RaiseException` of Windows (exception code `0xE0494C58`, the object as its one argument), and the system unwinds the stack with the tables Clang writes for `__try` of C (structured exception handling). A `try` block costs nothing until an exception is thrown in it. What a throw costs, against the C target, is under [LLVM target options](DOCS.md#llvm-target-options) in `DOCS.md`.
+A program built with `--target llvm` hands its exceptions to the unwinder of the system. On Windows it throws with `RaiseException` (exception code `0xE0494C58`, the object as its one argument), and the system unwinds the stack with the tables Clang writes for `__try` of C (structured exception handling). On Linux it throws with `_Unwind_RaiseException`, the unwinder C++ uses there, with an exception class of its own (`IL2XCLR` followed by a zero byte), and the tables of its functions are read by a function of the runtime of IL2X. A `try` block costs nothing until an exception is thrown in it. What a throw costs, against the C target, is under [LLVM target options](DOCS.md#llvm-target-options) in `DOCS.md`.
 
 Unlike the C target, and like .NET:
 
@@ -227,8 +227,9 @@ Like the C target:
 
 What is different:
 
-- **A debugger sees every throw** as a first-chance exception with the code above, before any handler has run, and so does a vectored exception handler that native code of the process has registered (`AddVectoredExceptionHandler`).
-- **An exception of the system** (an access violation, a stack overflow) is no exception of the program on any target, and no `catch` takes it. On this target the system looks through the handlers of the program for it and finds none; when native code further up the stack takes it, the `finally` blocks of the program in between run.
+- **On Windows a debugger sees every throw** as a first-chance exception with the code above, before any handler has run, and so does a vectored exception handler that native code of the process has registered (`AddVectoredExceptionHandler`).
+- **An exception of the system** (an access violation, a stack overflow) is no exception of the program on any target, and no `catch` takes it. On this target Windows looks through the handlers of the program for it and finds none; when native code further up the stack takes it, the `finally` blocks of the program in between run. On Linux such a fault is a signal, which no unwinder carries, and the program ends as on the C target.
+- **On Linux an exception of another language that passes through the program** (a C++ exception thrown by native code the program called, caught by native code that called the program) is taken by no `catch` of the program, and its `finally` blocks run as it passes. The other way round, C++ code that catches everything (`catch (...)`) takes an exception of the program that reaches it.
 
 ## Native code
 

@@ -142,11 +142,12 @@ internal static class PublishCommand
 		                               for its native code. The file is one built for the compiler of the run.
 		                               Repeatable.
 
-		Options of the LLVM target (--target llvm). It generates LLVM IR and builds it with the Clang of the LLVM
-		toolset of Visual Studio (its component 'C++ Clang tools for Windows'), which it finds on its own: there
-		is no option for another one, and --compiler and the tool locations are errors with this target. Windows
-		on x64 only. The target is under construction: a program that uses what it cannot generate yet is not
-		built, and the errors name what is missing.
+		Options of the LLVM target (--target llvm). It generates LLVM IR and builds it with a Clang it finds on
+		its own: on Windows the one of the LLVM toolset of Visual Studio (its component 'C++ Clang tools for
+		Windows'), on Linux the one on the PATH. There is no option for another one, and --compiler and the
+		tool locations are errors with this target. Windows and Linux on x64 only. The target is under
+		construction: a program that uses what it cannot generate yet is not built, and the errors name what
+		is missing.
 		  --no-build                   Only generate the code: the IR of the program and the C files of the runtime.
 		  --arch <x64>                 CPU family of the output (default: this machine). Only x64.
 		  --gc <portable|none>         Garbage collector (default: portable).

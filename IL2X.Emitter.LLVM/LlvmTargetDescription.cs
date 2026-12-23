@@ -19,11 +19,11 @@ public enum LlvmBuildConfiguration
 }
 
 /// <summary>
-/// Options of the LLVM target: the program becomes LLVM IR (text, one module per type) that the Clang of the
-/// LLVM toolset of Visual Studio compiles and links, together with the runtime, which is C for this target too.
+/// Options of the LLVM target: the program becomes LLVM IR (text, one module per type) that Clang compiles
+/// and links, together with the runtime, which is C for this target too.
 ///
-/// The toolset is found, not named: the target is written against one LLVM, the one that comes with Visual
-/// Studio, and has no option for another.
+/// The Clang is found, not named, and the target has no option for another: on Windows the one of the LLVM
+/// toolset of Visual Studio, on Linux the one on the PATH.
 /// </summary>
 public sealed class LlvmTargetDescription : TargetDescription
 {
@@ -95,9 +95,12 @@ public sealed class LlvmTargetDescription : TargetDescription
 	/// </summary>
 	public List<string> NativeLibraries { get; } = [];
 
+	/// <summary>The program is for Windows: its calls, its exceptions and its entry point are those of Windows.</summary>
+	public bool ForWindows => Platform.WindowsVersion != null;
+
 	/// <summary>
-	/// The layout of objects and the calls are those of Windows on x64, so nothing else is generated, built or
-	/// not. Building also needs the Clang of Visual Studio.
+	/// The layout of objects, the calls and the exceptions are those of Windows or of Linux on x64, so nothing
+	/// else is generated, built or not. Building needs the system the program is for, and its Clang.
 	/// </summary>
 	public override bool CanBuild(out string reason)
 	{
@@ -107,14 +110,24 @@ public sealed class LlvmTargetDescription : TargetDescription
 			reason = $"The LLVM target only generates code for x64 so far, not for {Architecture.ToString().ToLowerInvariant()}";
 			return false;
 		}
-		if (Platform.WindowsVersion == null)
+		if (!ForWindows && !Platform.Equals(PlatformDescription.Linux))
 		{
-			reason = "The LLVM target only generates code for Windows so far, and is only built there";
+			reason = $"The LLVM target only generates code for Windows and Linux so far, not for {Platform.Id}";
+			return false;
+		}
+		if (!GenerateOnly && (ForWindows ? !OperatingSystem.IsWindows() : !OperatingSystem.IsLinux()))
+		{
+			reason = $"The LLVM target builds a program for {Platform.Id} on that system only; pass --no-build to only generate the code";
 			return false;
 		}
 		if (!GenerateOnly && FindClang() == null)
 		{
 			reason = "The LLVM target builds with " + ClangNotFound + ", or pass --no-build to only generate the code";
+			return false;
+		}
+		if (Jit && !ForWindows)
+		{
+			reason = "--jit is only for Windows so far: the loader it puts into the executable is one for Windows";
 			return false;
 		}
 		if (PreciseRoots && GarbageCollector != LlvmGarbageCollector.Portable)
@@ -134,10 +147,22 @@ public sealed class LlvmTargetDescription : TargetDescription
 	}
 
 	/// <summary>What to say when <see cref="FindClang"/> finds nothing.</summary>
-	internal const string ClangNotFound = "the Clang of Visual Studio, which was not found: install its component 'C++ Clang tools for Windows'";
+	internal static string ClangNotFound => OperatingSystem.IsWindows()
+		? "the Clang of Visual Studio, which was not found: install its component 'C++ Clang tools for Windows'"
+		: "Clang, which was not found on the PATH";
 
-	/// <summary>The clang.exe of the LLVM toolset of Visual Studio, or null when it is not installed.</summary>
-	internal static string? FindClang() => OperatingSystem.IsWindows() ? VisualStudioEnvironment.Current?.FindLlvmTool("clang") : null;
+	/// <summary>The Clang of this machine: the clang.exe of the LLVM toolset of Visual Studio on Windows, the one on the PATH elsewhere. Null when there is none.</summary>
+	internal static string? FindClang() => OperatingSystem.IsWindows()
+		? VisualStudioEnvironment.Current?.FindLlvmTool("clang")
+		: ToolRunner.FindOnPath("clang", Environment.GetEnvironmentVariable("PATH"));
+
+	/// <summary>A tool that comes with <see cref="FindClang"/> (llvm-ar, ld.lld), or null.</summary>
+	internal static string? FindLlvmTool(string name) => OperatingSystem.IsWindows()
+		? VisualStudioEnvironment.Current?.FindLlvmTool(name)
+		: ToolRunner.FindOnPath(name, Environment.GetEnvironmentVariable("PATH"));
+
+	/// <summary>The environment the tools run in: the one of Visual Studio on Windows, the one of this process elsewhere.</summary>
+	internal static IReadOnlyDictionary<string, string>? ToolEnvironment => OperatingSystem.IsWindows() ? VisualStudioEnvironment.Current?.Variables : null;
 
 	public override IEmitter CreateEmitter() => new LlvmEmitter();
 }

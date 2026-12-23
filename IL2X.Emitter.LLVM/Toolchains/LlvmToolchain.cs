@@ -36,6 +36,9 @@ internal sealed class LlvmBuildRequest
 	/// <summary>Libraries the program is linked with, as the linker is given them: names or paths. One that begins with '-' is an option of Clang instead.</summary>
 	public List<string> Libraries { get; } = [];
 
+	/// <summary>The program can start threads: on the systems where threads are an option of the compiler and the linker, it is given.</summary>
+	public bool Threads { get; init; }
+
 	/// <summary>
 	/// Called between compiling and linking with the object files of the program, in the order the linker would
 	/// get them (--jit: <see cref="LlvmJitPackage"/>). It returns the files the executable is linked of in
@@ -49,9 +52,10 @@ internal sealed class LlvmBuildRequest
 internal sealed record LlvmBuildResult(bool Success, string? ExecutablePath, string Output, IReadOnlyList<string>? Objects = null);
 
 /// <summary>
-/// Builds a program of the LLVM target with the Clang of the LLVM toolset of Visual Studio: it compiles the
-/// modules of IR and the C files of the runtime, and links them with the libraries of Windows. One tool that
-/// reads both, so the IR is the IR of the LLVM version the runtime is compiled with.
+/// Builds a program of the LLVM target with the Clang of this machine (the one of the LLVM toolset of Visual
+/// Studio on Windows, the one on the PATH on Linux): it compiles the modules of IR and the C files of the
+/// runtime, and links them with the libraries of the system. One tool that reads both, so the IR is the IR
+/// of the LLVM version the runtime is compiled with.
 /// </summary>
 internal sealed class LlvmToolchain
 {
@@ -71,7 +75,11 @@ internal sealed class LlvmToolchain
 		if (!IsAvailable(out string problem)) return new LlvmBuildResult(false, null, problem);
 
 		string tool = clang!;
-		var environment = VisualStudioEnvironment.Current?.Variables;
+		var environment = LlvmTargetDescription.ToolEnvironment;
+		bool windows = OperatingSystem.IsWindows();
+
+		// POSIX threads are an option of the compiler and the linker
+		string threads = request.Threads && !windows ? " -pthread" : "";
 		var output = new StringBuilder();
 		var objects = new List<string>();
 		bool release = request.Configuration == LlvmBuildConfiguration.Release;
@@ -104,7 +112,7 @@ internal sealed class LlvmToolchain
 			// handlers around its calls.
 			string standard = request.CStandard == CLanguageStandard.C99 ? "c99" : "c89";
 			var options = new StringBuilder("-c -std=" + standard + " -pedantic -Wall " + (release ? "-O2 -DNDEBUG" : "-O0 -g")
-				+ " -fno-strict-aliasing -ffp-contract=off -fno-ms-volatile -fexceptions" + request.SimdOptions);
+				+ " -fno-strict-aliasing -ffp-contract=off" + (windows ? " -fno-ms-volatile" : "") + " -fexceptions" + threads + request.SimdOptions);
 			foreach (string directory in request.IncludeDirectories.Prepend(request.SourceDirectory))
 			{
 				options.Append(" -I\"").Append(directory.TrimEnd('\\', '/').Replace('\\', '/')).Append('"');
@@ -127,7 +135,7 @@ internal sealed class LlvmToolchain
 
 		// ---- link ----
 		{
-			string executablePath = Path.Combine(request.OutputDirectory, request.Name + ".exe");
+			string executablePath = Path.Combine(request.OutputDirectory, request.Name + (windows ? ".exe" : ""));
 			string responseFile = ToolRunner.WriteResponseFile(Path.Combine(request.ObjectDirectory, "objects.rsp"), objects);
 			// A library is given to the linker as it is named, so that the linker looks it up where it looks
 			// for libraries (user32.lib): Clang would take the name for a file and look for it itself. What
@@ -140,15 +148,28 @@ internal sealed class LlvmToolchain
 				if (!success) return new LlvmBuildResult(false, null, output.Append(instead).ToString());
 				inputs = instead;
 			}
-			string arguments = inputs + " -o \"" + executablePath + "\"" + (release ? "" : " -g")
-				+ string.Concat(request.Libraries.Select(library => library.StartsWith('-') ? " " + library : " -Xlinker \"" + library + "\""));
+			string arguments = inputs + " -o \"" + executablePath + "\"" + (release ? "" : " -g") + threads
+				+ string.Concat(request.Libraries.Select(library => library.StartsWith('-') ? " " + library : windows ? " -Xlinker \"" + library + "\"" : " \"" + library + "\""));
+
+			// the mathematics of C, and dlopen of il2x_interop.c, which was a library of its own before glibc 2.34
+			if (!windows) arguments += " -lm -ldl";
 			if (release)
 			{
-				// The linker of LLVM, which reads IR; the one of Visual Studio does not. It keeps the code it
-				// generated for a module, so that a program that is built again only pays for what changed.
 				string cache = Path.Combine(request.ObjectDirectory, "lto");
 				Directory.CreateDirectory(cache);
-				arguments += " -O2" + wholeProgram + " -fuse-ld=lld \"-Wl,/lldltocache:" + cache.Replace('\\', '/') + "\"";
+				arguments += " -O2" + wholeProgram;
+				if (windows)
+				{
+					// The linker of LLVM, which reads IR; the one of Visual Studio does not. It keeps the code it
+					// generated for a module, so that a program that is built again only pays for what changed.
+					arguments += " -fuse-ld=lld \"-Wl,/lldltocache:" + cache.Replace('\\', '/') + "\"";
+				}
+				else if (LlvmTargetDescription.FindLlvmTool("ld.lld") != null)
+				{
+					// The same where the linker of LLVM is installed. Without it the linker of the system reads
+					// the IR through the plugin of LLVM, and generates all the code at every build.
+					arguments += " -fuse-ld=lld \"-Wl,--thinlto-cache-dir=" + cache + "\"";
+				}
 			}
 			var (exitCode, text) = ToolRunner.Run(tool, arguments, request.ObjectDirectory, environment);
 			output.Append(text);

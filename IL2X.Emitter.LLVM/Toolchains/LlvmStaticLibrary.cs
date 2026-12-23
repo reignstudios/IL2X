@@ -27,17 +27,23 @@ public sealed record LlvmStaticLibraryResult(bool Success, string? LibraryPath, 
 public static class LlvmStaticLibrary
 {
 	/// <summary>
-	/// Compiles the sources with the Clang of the LLVM toolset of Visual Studio and collects the object files
-	/// with its archiver. The object files hold code, not IR, so the library can be linked by any linker.
+	/// Compiles the sources with the Clang the target builds with and collects the object files with its
+	/// archiver (on Linux the one of the system when LLVM's is not installed). The object files hold code,
+	/// not IR, so the library can be linked by any linker.
 	/// </summary>
 	public static LlvmStaticLibraryResult Build(LlvmStaticLibraryRequest request)
 	{
 		string? clang = LlvmTargetDescription.FindClang();
 		if (clang == null) return new LlvmStaticLibraryResult(false, null, "Cannot build with " + LlvmTargetDescription.ClangNotFound);
-		string? archiver = VisualStudioEnvironment.Current?.FindLlvmTool("llvm-ar");
-		if (archiver == null) return new LlvmStaticLibraryResult(false, null, $"No archiver was found (llvm-ar next to {Path.GetFileName(clang)})");
+		string? archiver = LlvmTargetDescription.FindLlvmTool("llvm-ar") ?? (OperatingSystem.IsWindows() ? null : LlvmTargetDescription.FindLlvmTool("ar"));
+		if (archiver == null)
+		{
+			return new LlvmStaticLibraryResult(false, null, OperatingSystem.IsWindows()
+				? $"No archiver was found (llvm-ar next to {Path.GetFileName(clang)})"
+				: "No archiver was found (llvm-ar or ar on the PATH)");
+		}
 
-		var environment = VisualStudioEnvironment.Current?.Variables;
+		var environment = LlvmTargetDescription.ToolEnvironment;
 		Directory.CreateDirectory(request.ObjectDirectory);
 		Directory.CreateDirectory(request.OutputDirectory);
 		var output = new StringBuilder();
@@ -50,7 +56,7 @@ public static class LlvmStaticLibrary
 		if (compileExit != 0) return new LlvmStaticLibraryResult(false, null, output.ToString());
 
 		// the archiver adds to a library that exists
-		string library = Path.Combine(request.OutputDirectory, request.Name + ".lib");
+		string library = Path.Combine(request.OutputDirectory, OperatingSystem.IsWindows() ? request.Name + ".lib" : "lib" + request.Name + ".a");
 		if (File.Exists(library)) File.Delete(library);
 		var objects = request.Sources.Select(source => Path.Combine(request.ObjectDirectory, Path.GetFileNameWithoutExtension(source) + ".o"));
 		string arguments = "rcs \"" + library.Replace('\\', '/') + "\"" + string.Concat(objects.Select(file => " \"" + file.Replace('\\', '/') + "\""));

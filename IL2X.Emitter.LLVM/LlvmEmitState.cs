@@ -590,6 +590,17 @@ internal sealed class LlvmEmitState
 	/// </summary>
 	public string CatchPad(LlvmModule module, string label, string filter, string? next)
 	{
+		if (!WindowsUnwinder)
+		{
+			// A landing pad that names the filter as what it catches: il2x_unwind_personality asks it while the
+			// unwinder looks for the handler, and the pad is only reached with an exception it said yes to.
+			if (next != null) throw new CompilationException("Internal error: a landing pad that passes exceptions on is written by the method it is in");
+			return label + ":\n"
+				+ "  %" + label + ".landed = landingpad { ptr, i32 }\n"
+				+ "          catch ptr " + filter + "\n"
+				+ "  %" + label + ".arrived = extractvalue { ptr, i32 } %" + label + ".landed, 0\n"
+				+ "  call void " + Runtime.Function(module, "il2x_unwind_landed") + "(ptr %" + label + ".arrived)\n";
+		}
 		return label + ":\n"
 			+ "  %" + label + ".passing = cleanuppad within none []\n"
 			+ "  call void " + Runtime.Function(module, "llvm.sideeffect") + "() [ \"funclet\"(token %" + label + ".passing) ]\n"
@@ -606,7 +617,14 @@ internal sealed class LlvmEmitState
 	public string CatchAll(LlvmModule module, string label) => CatchPad(module, label, Runtime.Function(module, "il2x_unwind_catch_all"), null);
 
 	/// <summary>'personality ptr @function' of a function with pads: who reads its tables when an exception passes.</summary>
-	public string Personality(LlvmModule module) => "personality ptr " + Runtime.Function(module, LlvmRuntime.Personality);
+	public string Personality(LlvmModule module) => "personality ptr " + Runtime.Function(module, WindowsUnwinder ? LlvmRuntime.Personality : LlvmRuntime.LandingPersonality);
+
+	/// <summary>
+	/// Exceptions travel with the unwinder of Windows, and the functions have its pads (cleanuppad,
+	/// catchswitch). False for the unwinder of the Itanium C++ ABI, whose functions have landing pads
+	/// (LlvmMethodEmitter, protected regions).
+	/// </summary>
+	public bool WindowsUnwinder => Calls.Windows;
 
 	/// <summary>
 	/// The function the runtime is given in the place of a method it calls with nothing of the program below

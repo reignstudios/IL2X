@@ -78,6 +78,15 @@ internal sealed partial class LlvmMethodEmitter
 		public HashSet<string> Pads { get; } = new(StringComparer.Ordinal);
 		public Queue<Action> PendingPads { get; } = new();
 
+		/// <summary>For each pad the region it is the pad of; null for a pad that takes every exception and has nothing further out.</summary>
+		public Dictionary<string, IRProtectedRegion?> PadRegions { get; } = new(StringComparer.Ordinal);
+
+		/// <summary>The filter functions of the regions with filters that are written (<see cref="FilterFunction"/>).</summary>
+		public Dictionary<IRProtectedRegion, string> FilterFunctions { get; } = [];
+
+		/// <summary>Landing pads: an exception that no pad of the function takes goes on to the caller from one block.</summary>
+		public bool Resumes { get; set; }
+
 		/// <summary>What the checks of the function jump to: one call for each helper and each place its exception goes.</summary>
 		public List<(string Label, string Helper, string? Unwind)> ThrowBlocks { get; } = [];
 
@@ -290,16 +299,129 @@ internal sealed partial class LlvmMethodEmitter
 		return label;
 	}
 
-	private string PadLabel(IRProtectedRegion region) => Pad("pad" + Number(region.Id), () => EmitPad(region));
+	private string PadLabel(IRProtectedRegion region)
+	{
+		string label = "pad" + Number(region.Id);
+		part.PadRegions.TryAdd(label, region);
+		return Pad(label, () => EmitPad(region));
+	}
 
-	private string FilterPadLabel(IRHandler handler) => Pad("filterpad" + HandlerNumber(handler), () => EmitFilterPad(handler));
+	private string FilterPadLabel(IRHandler handler)
+	{
+		string label = "filterpad" + HandlerNumber(handler);
+		part.PadRegions.TryAdd(label, null);
+		return Pad(label, () => EmitFilterPad(handler));
+	}
 
-	private string BarrierLabel() => Pad("barrier", EmitBarrier);
+	private string BarrierLabel()
+	{
+		part.PadRegions.TryAdd("barrier", null);
+		return Pad("barrier", EmitBarrier);
+	}
+
+	// ---- landing pads: the unwinder of the Itanium C++ ABI (every system but Windows) ----
+	//
+	// There a function has no pads the system enters one after the other. An exception arrives at one
+	// place, the landing pad of the call it left, and that pad names all the questions the unwinder has to
+	// ask on behalf of the function: the filter of every region with catch handlers around the call,
+	// innermost first, and whether a finally or fault handler has to run when the exception passes. So the
+	// landing pad of a region names what the regions around it in the same function take as well, and its
+	// code goes on with theirs: after the block that takes the exception or runs the handler ('.dispatch')
+	// comes the '.dispatch' of the region further out, and after the outermost the exception goes on to the
+	// caller (resume). The number the unwinder hands the landing pad (the selector) says which filter said
+	// yes; 0 when the exception only passes.
+	//
+	// What a pad names as the type it catches is the filter function itself, the one the pad of Windows
+	// names: il2x_unwind_personality of the runtime reads the tables and calls it.
+
+	/// <summary>The filter function of a pad of the function being written, null for one that only runs a handler, and the pad further out.</summary>
+	private (string? Filter, string? Outer) PadChain(string label)
+	{
+		var region = part.PadRegions[label];
+		if (region == null) return (state.Runtime.Function(module, "il2x_unwind_catch_all"), null);
+
+		string? outer = UnwindLabel(region.TryEntry, region.Parent, region.ParentHandler);
+		return (region.Kind == IRRegionKind.Catch ? RegionFilter(region) : null, outer);
+	}
+
+	/// <summary>The function that says whether a region with catch handlers takes an exception.</summary>
+	private string RegionFilter(IRProtectedRegion region)
+	{
+		if (!region.Handlers.Any(handler => handler.Filter != null)) return state.CatchFilter(module, [.. region.Handlers.Select(handler => handler.CatchType!)]);
+		if (!part.FilterFunctions.TryGetValue(region, out string? function)) part.FilterFunctions.Add(region, function = FilterFunction(region));
+		return function;
+	}
+
+	/// <summary>Where the exception and the selector of the landing pad that was reached last are kept.</summary>
+	private string LandingSlot(string name, string type, int alignment)
+	{
+		if (part.Defined.Add(name)) part.Entry.Append("  ").Append(name).Append(" = alloca ").Append(type).Append(", align ").Append(Number(alignment)).Append('\n');
+		return name;
+	}
+
+	/// <summary>Where the code of a pad goes on when its region does not take the exception: the pad further out, or the caller.</summary>
+	private string PassOn(string? outer)
+	{
+		if (outer != null) return outer + ".dispatch";
+		part.Resumes = true;
+		return "eh.resume";
+	}
+
+	/// <summary>
+	/// The landing pad of a region and the start of its code ('.dispatch'). With a filter, the code written
+	/// next is run when that filter took the exception, as ordinary code of the function with the exception
+	/// in il2x_exception_current; without one, it is run for every exception that arrives.
+	/// </summary>
+	private void Landing(string label, string? filter, string? outer)
+	{
+		var clauses = new StringBuilder();
+		bool passes = filter == null;
+		if (filter != null) clauses.Append("\n          catch ptr ").Append(filter);
+		for (string? further = outer; further != null;)
+		{
+			var (question, next) = PadChain(further);
+			if (question != null) clauses.Append("\n          catch ptr ").Append(question);
+			else passes = true;
+			further = next;
+		}
+		// 'cleanup' stands in front of the catches
+		if (passes) clauses.Insert(0, "\n          cleanup");
+
+		string exception = LandingSlot("%eh.exception", "ptr", 8), selector = LandingSlot("%eh.selector", "i32", 4);
+		string name = "%" + label;
+		StartBlock(label);
+		Raw(name + ".landed = landingpad { ptr, i32 }" + clauses);
+		Raw(name + ".exception = extractvalue { ptr, i32 } " + name + ".landed, 0");
+		Raw("store ptr " + name + ".exception, ptr " + exception + ", align 8");
+		Raw(name + ".selector = extractvalue { ptr, i32 } " + name + ".landed, 1");
+		Raw("store i32 " + name + ".selector, ptr " + selector + ", align 4");
+
+		// precise roots: the functions the exception left are gone, and their frames with them. A function
+		// without a frame (one native code calls) ends the program at its pad, which drops every frame.
+		if (precise) FrameOnlyLine("call void " + state.Runtime.Function(module, "il2x_gc_unwind_shadow") + "(ptr " + Frame + ")");
+		Raw("br label %" + label + ".dispatch");
+		StartBlock(label + ".dispatch");
+		if (filter == null) return;
+
+		Raw(name + ".question = call i32 " + state.Runtime.Function(module, "llvm.eh.typeid.for.p0") + "(ptr " + filter + ")");
+		Raw(name + ".answer = load i32, ptr " + selector + ", align 4");
+		Raw(name + ".taken = icmp eq i32 " + name + ".answer, " + name + ".question");
+		Raw("br i1 " + name + ".taken, label %" + label + ".caught, label %" + PassOn(outer));
+		StartBlock(label + ".caught");
+		Raw(name + ".arrived = load ptr, ptr " + exception + ", align 8");
+		Raw("call void " + state.Runtime.Function(module, "il2x_unwind_landed") + "(ptr " + name + ".arrived)");
+	}
 
 	/// <summary>A line that is written as it is: a call that throws nothing stays a call inside a try block.</summary>
 	private void Raw(string text)
 	{
 		if (precise && text.StartsWith("ret ", StringComparison.Ordinal)) BeforeReturn();
+
+		// landing pads: a function whose filter functions were given its memory takes that back
+		if (filterBlocks.Count != 0 && !state.WindowsUnwinder && text.StartsWith("ret ", StringComparison.Ordinal))
+		{
+			code.Append(FiltersOnly).Append("  call void ").Append(state.Runtime.Function(module, "il2x_unwind_frame_pop")).Append("(ptr %eh.frame)\n");
+		}
 		code.Append("  ").Append(text).Append('\n');
 	}
 
@@ -433,6 +555,15 @@ internal sealed partial class LlvmMethodEmitter
 	{
 		while (part.PendingPads.Count != 0) part.PendingPads.Dequeue()();
 		foreach (var region in part.HandlerEnds) EmitHandlerEnd(region);
+		if (part.Resumes)
+		{
+			StartBlock("eh.resume");
+			Raw("%eh.resume.exception = load ptr, ptr %eh.exception, align 8");
+			Raw("%eh.resume.selector = load i32, ptr %eh.selector, align 4");
+			Raw("%eh.resume.first = insertvalue { ptr, i32 } poison, ptr %eh.resume.exception, 0");
+			Raw("%eh.resume.both = insertvalue { ptr, i32 } %eh.resume.first, i32 %eh.resume.selector, 1");
+			Raw("resume { ptr, i32 } %eh.resume.both");
+		}
 		foreach (var (label, helper, pad) in part.ThrowBlocks)
 		{
 			StartBlock(label);
@@ -450,7 +581,11 @@ internal sealed partial class LlvmMethodEmitter
 	/// A pad that takes the exceptions its filter says yes to, and passes the others on. The code that follows
 	/// is ordinary code of the function, run when the stack has been unwound to it.
 	/// </summary>
-	private void StartCatch(string label, string filter, string? next) => code.Append(state.CatchPad(module, label, filter, next));
+	private void StartCatch(string label, string filter, string? next)
+	{
+		if (state.WindowsUnwinder) code.Append(state.CatchPad(module, label, filter, next));
+		else Landing(label, filter, next);
+	}
 
 	/// <summary>The exception the pad before this code has taken.</summary>
 	private string Caught()
@@ -482,6 +617,24 @@ internal sealed partial class LlvmMethodEmitter
 			// The handler runs while the system unwinds the stack, then the exception goes on. The call is
 			// never inlined: see the class.
 			var handler = UnwindHandlerFunction(region.Handlers[0]);
+			if (!state.WindowsUnwinder)
+			{
+				// the handler runs when the stack is unwound to the function, then the exception goes on;
+				// an exception of the handler itself takes its place and arrives further out
+				string handlerCall = "void " + handler.Function + "(" + string.Join(", ", handler.Captures.Select(capture => "ptr " + capture.Name)) + ")";
+				Landing(label, null, outer);
+				if (outer == null)
+				{
+					Raw("call " + handlerCall);
+				}
+				else
+				{
+					Raw("invoke " + handlerCall + "\n          to label %" + label + ".end unwind label %" + outer);
+					StartBlock(label + ".end");
+				}
+				Raw("br label %" + PassOn(outer));
+				return;
+			}
 			string pad = "%" + label + ".pad";
 			string call = "void " + handler.Function + "(" + string.Join(", ", handler.Captures.Select(capture => "ptr " + capture.Name)) + ") #3 [ \"funclet\"(token " + pad + ") ]";
 			StartBlock(label);
@@ -512,7 +665,7 @@ internal sealed partial class LlvmMethodEmitter
 		{
 			// The filter function of the region has run the filters and has stored which handler takes the
 			// exception, before anything was unwound.
-			string function = FilterFunction(region);
+			string function = RegionFilter(region);
 			StartCatch(label, function, outer);
 			SetUnwind(outer);
 			string taken = Caught(), which = NewValue();
@@ -630,7 +783,7 @@ internal sealed partial class LlvmMethodEmitter
 		var recover = new StringBuilder();
 		if (function.Captured.Count != 0)
 		{
-			recover.Append("  %around = call ptr ").Append(state.Runtime.Function(module, "llvm.eh.recoverfp")).Append("(ptr ").Append(outerPart.Function).Append(", ptr %frame)\n");
+			if (state.WindowsUnwinder) recover.Append("  %around = call ptr ").Append(state.Runtime.Function(module, "llvm.eh.recoverfp")).Append("(ptr ").Append(outerPart.Function).Append(", ptr %frame)\n");
 			foreach (var capture in function.Captured)
 			{
 				int index = outerPart.Escaped.IndexOf(capture.Name);
@@ -638,6 +791,13 @@ internal sealed partial class LlvmMethodEmitter
 				{
 					index = outerPart.Escaped.Count;
 					outerPart.Escaped.Add(capture.Name);
+				}
+				if (!state.WindowsUnwinder)
+				{
+					// landing pads: the function around this one has put the addresses into an array, which is what this one was given
+					recover.Append("  ").Append(capture.Name).Append(".found = getelementptr i8, ptr %frame, i64 ").Append(Number(8 * (index + 1))).Append('\n');
+					recover.Append("  ").Append(capture.Name).Append(" = load ptr, ptr ").Append(capture.Name).Append(".found, align 8\n");
+					continue;
 				}
 				string found = "call ptr " + state.Runtime.Function(module, "llvm.localrecover") + "(ptr " + outerPart.Function + ", ptr %around, i32 " + Number(index) + ")";
 				if (IsAddressIn(outerPart, capture.Name))
@@ -688,6 +848,22 @@ internal sealed partial class LlvmMethodEmitter
 		// the frame is linked last: llvm.localescape has to stay in the entry block, and the call that links
 		// the frame can become code with branches when the link inlines it
 		if (function.Escaped.Count == 0) return precise ? text.Append(FrameLink(function)).ToString() : text.ToString();
+
+		if (!state.WindowsUnwinder)
+		{
+			// Landing pads: the addresses stand in an array the runtime finds for the filter functions
+			// (il2x_unwind_frame_push), whose first element is the runtime's own.
+			text.Append("  %eh.frame = alloca [").Append(Number(function.Escaped.Count + 1)).Append(" x ptr], align 8\n");
+			for (int i = 0; i != function.Escaped.Count; ++i)
+			{
+				string element = "%eh.frame." + Number(i);
+				text.Append("  ").Append(element).Append(" = getelementptr i8, ptr %eh.frame, i64 ").Append(Number(8 * (i + 1))).Append('\n');
+				text.Append("  store ptr ").Append(function.Escaped[i]).Append(", ptr ").Append(element).Append(", align 8\n");
+			}
+			text.Append("  call void ").Append(state.Runtime.Function(module, "il2x_unwind_frame_push")).Append("(ptr %eh.frame)\n");
+			if (precise) text.Append(FrameLink(function));
+			return text.ToString();
+		}
 
 		var named = new List<string>();
 		foreach (string name in function.Escaped)
@@ -833,7 +1009,10 @@ internal sealed partial class LlvmMethodEmitter
 		{
 			// the exception that ran the handler goes on
 			Line("store ptr %unwinding, ptr " + ThreadVariable("il2x_exception_current") + ", align 8");
-			if (precise) SetThrown("%unwinding");
+
+			// Landing pads: the functions the exception came through are gone when the handler runs, and with
+			// them what kept its object alive while the handler threw and caught exceptions of its own.
+			if (precise || (!state.WindowsUnwinder && state.PortableGc)) SetThrown("%unwinding");
 			Line("ret void");
 			return;
 		}

@@ -590,8 +590,21 @@ internal sealed partial class LlvmMethodEmitter
 	private string CodeOf(Part function)
 	{
 		string text = function.Code.ToString();
+		if (text.Contains(FiltersOnly, StringComparison.Ordinal)) text = Marked(text, FiltersOnly, function.Escaped.Count != 0);
 		if (!precise || !text.Contains(FrameOnly, StringComparison.Ordinal)) return text;
-		if (HasFrame(function)) return text.Replace(FrameOnly, "", StringComparison.Ordinal);
+		return Marked(text, FrameOnly, HasFrame(function));
+	}
+
+	/// <summary>
+	/// What is only for a function whose filter functions were given its memory (landing pads, see EntryOf):
+	/// written behind this marker, and kept or dropped when the function is put together.
+	/// </summary>
+	private const string FiltersOnly = ";@eh ";
+
+	/// <summary>The text with the lines behind the marker as they are, or without them.</summary>
+	private static string Marked(string text, string marker, bool keep)
+	{
+		if (keep) return text.Replace(marker, "", StringComparison.Ordinal);
 
 		var kept = new StringBuilder(text.Length);
 		int start = 0;
@@ -599,7 +612,7 @@ internal sealed partial class LlvmMethodEmitter
 		{
 			int end = text.IndexOf('\n', start);
 			end = end < 0 ? text.Length : end + 1;
-			if (string.CompareOrdinal(text, start, FrameOnly, 0, FrameOnly.Length) != 0) kept.Append(text, start, end - start);
+			if (string.CompareOrdinal(text, start, marker, 0, marker.Length) != 0) kept.Append(text, start, end - start);
 			start = end;
 		}
 		return kept.ToString();
