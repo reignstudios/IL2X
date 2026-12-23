@@ -100,6 +100,15 @@ namespace IL2X
 		ArmSha3,
 		/// <summary>The SM4 instructions of ARMv8.2 (--simd-extension sm4): the class Arm.Sm4.</summary>
 		ArmSm4,
+		/// <summary>
+		/// SVE2 with registers of 128 bits (--simd-extension sve2, which is this and <see cref="ArmSve"/>: a CPU
+		/// with SVE2 has SVE): the class Arm.Sve2.
+		/// </summary>
+		ArmSve2,
+		/// <summary>The SHA-3 instruction of SVE2, RAX1 (--simd-extension svesha3, which brings <see cref="ArmSve2"/> with it): the class Arm.SveSha3.</summary>
+		ArmSveSha3,
+		/// <summary>The SM4 instructions of SVE2 (--simd-extension svesm4, which brings <see cref="ArmSve2"/> with it): the class Arm.SveSm4.</summary>
+		ArmSveSm4,
 
 		// ---- RISC-V ----
 		/// <summary>

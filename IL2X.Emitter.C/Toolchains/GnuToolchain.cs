@@ -460,6 +460,12 @@ internal sealed class GnuToolchain : CToolchain
 		// taken for one of SVE and back without going through memory (il2x_simd.h)
 		bool sve = simd.IsSupported(InstructionSet.ArmSve);
 		if (sve) parts.Add("+sve");
+		// SVE2 and its two options, under the names both compilers have for them (tried with GCC 12, Clang 15
+		// and Clang 22; GCC 12 and Clang 22 turn SHA-3 or SM4 on with the option of SVE2 for it, Clang 15 does
+		// not)
+		if (simd.IsSupported(InstructionSet.ArmSve2)) parts.Add("+sve2");
+		if (simd.IsSupported(InstructionSet.ArmSveSha3)) parts.Add("+sve2-sha3");
+		if (simd.IsSupported(InstructionSet.ArmSveSm4)) parts.Add("+sve2-sm4");
 		if (parts.Count == 0 && !rdm) return "";
 		string architecture = gcc ? (dotProduct || sha3 || sm4 ? "armv8.2-a" : "armv8-a") : (rdm ? "armv8.1-a" : "armv8-a");
 		return " -march=" + architecture + string.Concat(parts.Distinct()) + (sve ? " -msve-vector-bits=128" : "");

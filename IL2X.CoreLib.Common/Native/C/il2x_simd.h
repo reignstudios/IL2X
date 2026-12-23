@@ -2638,6 +2638,1329 @@ IL2X_SIMD_INLINE il2x_sve_neon_u32 il2x_svx_ZipLow_u32_u32_ru32(il2x_sve_neon_u3
 IL2X_SIMD_INLINE il2x_sve_neon_u64 il2x_svx_ZipLow_u64_u64_ru64(il2x_sve_neon_u64 a0, il2x_sve_neon_u64 a1) { return il2x_sve_out_u64(svzip1(il2x_sve_in_u64(a0), il2x_sve_in_u64(a1))); }
 IL2X_SIMD_INLINE il2x_sve_neon_u16 il2x_svx_ZipLow_u16_u16_ru16(il2x_sve_neon_u16 a0, il2x_sve_neon_u16 a1) { return il2x_sve_out_u16(svzip1(il2x_sve_in_u16(a0), il2x_sve_in_u16(a1))); }
 /* ---- end of generated: more of SVE ---- */
+
+/*
+ * SVE2 (--simd-extension sve2): the class Arm.Sve2, under the rules of the functions above. The functions are
+ * written by a generator from the declarations of .NET 11, one for each method (il2x_sv2_<method>_<types>).
+ */
+#if defined(__ARM_FEATURE_SVE2)
+/* ---- generated: SVE2 ---- */
+/* the cases of an immediate operand that is every number of a range: F(n) is the expression for the number n */
+#define IL2X_SV2_CASES_0_1(F) case 0: return F(0); default: return F(1);
+#define IL2X_SV2_CASES_0_3(F) case 0: return F(0); case 1: return F(1); case 2: return F(2); default: return F(3);
+#define IL2X_SV2_CASES_0_7(F) case 0: return F(0); case 1: return F(1); case 2: return F(2); case 3: return F(3); case 4: return F(4); case 5: return F(5); case 6: return F(6); default: return F(7);
+#define IL2X_SV2_CASES_0_15(F) case 0: return F(0); case 1: return F(1); case 2: return F(2); case 3: return F(3); case 4: return F(4); case 5: return F(5); case 6: return F(6); case 7: return F(7); case 8: return F(8); case 9: return F(9); case 10: return F(10); case 11: return F(11); case 12: return F(12); case 13: return F(13); case 14: return F(14); default: return F(15);
+#define IL2X_SV2_CASES_0_31(F) case 0: return F(0); case 1: return F(1); case 2: return F(2); case 3: return F(3); case 4: return F(4); case 5: return F(5); case 6: return F(6); case 7: return F(7); case 8: return F(8); case 9: return F(9); case 10: return F(10); case 11: return F(11); case 12: return F(12); case 13: return F(13); case 14: return F(14); case 15: return F(15); case 16: return F(16); case 17: return F(17); case 18: return F(18); case 19: return F(19); case 20: return F(20); case 21: return F(21); case 22: return F(22); case 23: return F(23); case 24: return F(24); case 25: return F(25); case 26: return F(26); case 27: return F(27); case 28: return F(28); case 29: return F(29); case 30: return F(30); default: return F(31);
+#define IL2X_SV2_CASES_0_63(F) case 0: return F(0); case 1: return F(1); case 2: return F(2); case 3: return F(3); case 4: return F(4); case 5: return F(5); case 6: return F(6); case 7: return F(7); case 8: return F(8); case 9: return F(9); case 10: return F(10); case 11: return F(11); case 12: return F(12); case 13: return F(13); case 14: return F(14); case 15: return F(15); case 16: return F(16); case 17: return F(17); case 18: return F(18); case 19: return F(19); case 20: return F(20); case 21: return F(21); case 22: return F(22); case 23: return F(23); case 24: return F(24); case 25: return F(25); case 26: return F(26); case 27: return F(27); case 28: return F(28); case 29: return F(29); case 30: return F(30); case 31: return F(31); case 32: return F(32); case 33: return F(33); case 34: return F(34); case 35: return F(35); case 36: return F(36); case 37: return F(37); case 38: return F(38); case 39: return F(39); case 40: return F(40); case 41: return F(41); case 42: return F(42); case 43: return F(43); case 44: return F(44); case 45: return F(45); case 46: return F(46); case 47: return F(47); case 48: return F(48); case 49: return F(49); case 50: return F(50); case 51: return F(51); case 52: return F(52); case 53: return F(53); case 54: return F(54); case 55: return F(55); case 56: return F(56); case 57: return F(57); case 58: return F(58); case 59: return F(59); case 60: return F(60); case 61: return F(61); case 62: return F(62); default: return F(63);
+#define IL2X_SV2_CASES_1_8(F) case 1: return F(1); case 2: return F(2); case 3: return F(3); case 4: return F(4); case 5: return F(5); case 6: return F(6); case 7: return F(7); default: return F(8);
+#define IL2X_SV2_CASES_1_16(F) case 1: return F(1); case 2: return F(2); case 3: return F(3); case 4: return F(4); case 5: return F(5); case 6: return F(6); case 7: return F(7); case 8: return F(8); case 9: return F(9); case 10: return F(10); case 11: return F(11); case 12: return F(12); case 13: return F(13); case 14: return F(14); case 15: return F(15); default: return F(16);
+#define IL2X_SV2_CASES_1_32(F) case 1: return F(1); case 2: return F(2); case 3: return F(3); case 4: return F(4); case 5: return F(5); case 6: return F(6); case 7: return F(7); case 8: return F(8); case 9: return F(9); case 10: return F(10); case 11: return F(11); case 12: return F(12); case 13: return F(13); case 14: return F(14); case 15: return F(15); case 16: return F(16); case 17: return F(17); case 18: return F(18); case 19: return F(19); case 20: return F(20); case 21: return F(21); case 22: return F(22); case 23: return F(23); case 24: return F(24); case 25: return F(25); case 26: return F(26); case 27: return F(27); case 28: return F(28); case 29: return F(29); case 30: return F(30); case 31: return F(31); default: return F(32);
+#define IL2X_SV2_CASES_1_64(F) case 1: return F(1); case 2: return F(2); case 3: return F(3); case 4: return F(4); case 5: return F(5); case 6: return F(6); case 7: return F(7); case 8: return F(8); case 9: return F(9); case 10: return F(10); case 11: return F(11); case 12: return F(12); case 13: return F(13); case 14: return F(14); case 15: return F(15); case 16: return F(16); case 17: return F(17); case 18: return F(18); case 19: return F(19); case 20: return F(20); case 21: return F(21); case 22: return F(22); case 23: return F(23); case 24: return F(24); case 25: return F(25); case 26: return F(26); case 27: return F(27); case 28: return F(28); case 29: return F(29); case 30: return F(30); case 31: return F(31); case 32: return F(32); case 33: return F(33); case 34: return F(34); case 35: return F(35); case 36: return F(36); case 37: return F(37); case 38: return F(38); case 39: return F(39); case 40: return F(40); case 41: return F(41); case 42: return F(42); case 43: return F(43); case 44: return F(44); case 45: return F(45); case 46: return F(46); case 47: return F(47); case 48: return F(48); case 49: return F(49); case 50: return F(50); case 51: return F(51); case 52: return F(52); case 53: return F(53); case 54: return F(54); case 55: return F(55); case 56: return F(56); case 57: return F(57); case 58: return F(58); case 59: return F(59); case 60: return F(60); case 61: return F(61); case 62: return F(62); case 63: return F(63); default: return F(64);
+IL2X_SIMD_INLINE il2x_sve_neon_s32 il2x_sv2_AbsSaturate_s32_rs32(il2x_sve_neon_s32 a0) { return il2x_sve_out_s32(svqabs_x(svptrue_b32(), il2x_sve_in_s32(a0))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s64 il2x_sv2_AbsSaturate_s64_rs64(il2x_sve_neon_s64 a0) { return il2x_sve_out_s64(svqabs_x(svptrue_b64(), il2x_sve_in_s64(a0))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s8 il2x_sv2_AbsSaturate_s8_rs8(il2x_sve_neon_s8 a0) { return il2x_sve_out_s8(svqabs_x(svptrue_b8(), il2x_sve_in_s8(a0))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s16 il2x_sv2_AbsSaturate_s16_rs16(il2x_sve_neon_s16 a0) { return il2x_sve_out_s16(svqabs_x(svptrue_b16(), il2x_sve_in_s16(a0))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u8 il2x_sv2_AbsoluteDifferenceAdd_u8_u8_u8_ru8(il2x_sve_neon_u8 a0, il2x_sve_neon_u8 a1, il2x_sve_neon_u8 a2) { return il2x_sve_out_u8(svaba(il2x_sve_in_u8(a0), il2x_sve_in_u8(a1), il2x_sve_in_u8(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s32 il2x_sv2_AbsoluteDifferenceAdd_s32_s32_s32_rs32(il2x_sve_neon_s32 a0, il2x_sve_neon_s32 a1, il2x_sve_neon_s32 a2) { return il2x_sve_out_s32(svaba(il2x_sve_in_s32(a0), il2x_sve_in_s32(a1), il2x_sve_in_s32(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s64 il2x_sv2_AbsoluteDifferenceAdd_s64_s64_s64_rs64(il2x_sve_neon_s64 a0, il2x_sve_neon_s64 a1, il2x_sve_neon_s64 a2) { return il2x_sve_out_s64(svaba(il2x_sve_in_s64(a0), il2x_sve_in_s64(a1), il2x_sve_in_s64(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s8 il2x_sv2_AbsoluteDifferenceAdd_s8_s8_s8_rs8(il2x_sve_neon_s8 a0, il2x_sve_neon_s8 a1, il2x_sve_neon_s8 a2) { return il2x_sve_out_s8(svaba(il2x_sve_in_s8(a0), il2x_sve_in_s8(a1), il2x_sve_in_s8(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s16 il2x_sv2_AbsoluteDifferenceAdd_s16_s16_s16_rs16(il2x_sve_neon_s16 a0, il2x_sve_neon_s16 a1, il2x_sve_neon_s16 a2) { return il2x_sve_out_s16(svaba(il2x_sve_in_s16(a0), il2x_sve_in_s16(a1), il2x_sve_in_s16(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u32 il2x_sv2_AbsoluteDifferenceAdd_u32_u32_u32_ru32(il2x_sve_neon_u32 a0, il2x_sve_neon_u32 a1, il2x_sve_neon_u32 a2) { return il2x_sve_out_u32(svaba(il2x_sve_in_u32(a0), il2x_sve_in_u32(a1), il2x_sve_in_u32(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u64 il2x_sv2_AbsoluteDifferenceAdd_u64_u64_u64_ru64(il2x_sve_neon_u64 a0, il2x_sve_neon_u64 a1, il2x_sve_neon_u64 a2) { return il2x_sve_out_u64(svaba(il2x_sve_in_u64(a0), il2x_sve_in_u64(a1), il2x_sve_in_u64(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u16 il2x_sv2_AbsoluteDifferenceAdd_u16_u16_u16_ru16(il2x_sve_neon_u16 a0, il2x_sve_neon_u16 a1, il2x_sve_neon_u16 a2) { return il2x_sve_out_u16(svaba(il2x_sve_in_u16(a0), il2x_sve_in_u16(a1), il2x_sve_in_u16(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u16 il2x_sv2_AbsoluteDifferenceWideningEven_u8_u8_ru16(il2x_sve_neon_u8 a0, il2x_sve_neon_u8 a1) { return il2x_sve_out_u16(svabdlb(il2x_sve_in_u8(a0), il2x_sve_in_u8(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s64 il2x_sv2_AbsoluteDifferenceWideningEven_s32_s32_rs64(il2x_sve_neon_s32 a0, il2x_sve_neon_s32 a1) { return il2x_sve_out_s64(svabdlb(il2x_sve_in_s32(a0), il2x_sve_in_s32(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s16 il2x_sv2_AbsoluteDifferenceWideningEven_s8_s8_rs16(il2x_sve_neon_s8 a0, il2x_sve_neon_s8 a1) { return il2x_sve_out_s16(svabdlb(il2x_sve_in_s8(a0), il2x_sve_in_s8(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s32 il2x_sv2_AbsoluteDifferenceWideningEven_s16_s16_rs32(il2x_sve_neon_s16 a0, il2x_sve_neon_s16 a1) { return il2x_sve_out_s32(svabdlb(il2x_sve_in_s16(a0), il2x_sve_in_s16(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u64 il2x_sv2_AbsoluteDifferenceWideningEven_u32_u32_ru64(il2x_sve_neon_u32 a0, il2x_sve_neon_u32 a1) { return il2x_sve_out_u64(svabdlb(il2x_sve_in_u32(a0), il2x_sve_in_u32(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u32 il2x_sv2_AbsoluteDifferenceWideningEven_u16_u16_ru32(il2x_sve_neon_u16 a0, il2x_sve_neon_u16 a1) { return il2x_sve_out_u32(svabdlb(il2x_sve_in_u16(a0), il2x_sve_in_u16(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s32 il2x_sv2_AbsoluteDifferenceWideningLowerAndAddEven_s32_s16_s16_rs32(il2x_sve_neon_s32 a0, il2x_sve_neon_s16 a1, il2x_sve_neon_s16 a2) { return il2x_sve_out_s32(svabalb(il2x_sve_in_s32(a0), il2x_sve_in_s16(a1), il2x_sve_in_s16(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s64 il2x_sv2_AbsoluteDifferenceWideningLowerAndAddEven_s64_s32_s32_rs64(il2x_sve_neon_s64 a0, il2x_sve_neon_s32 a1, il2x_sve_neon_s32 a2) { return il2x_sve_out_s64(svabalb(il2x_sve_in_s64(a0), il2x_sve_in_s32(a1), il2x_sve_in_s32(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s16 il2x_sv2_AbsoluteDifferenceWideningLowerAndAddEven_s16_s8_s8_rs16(il2x_sve_neon_s16 a0, il2x_sve_neon_s8 a1, il2x_sve_neon_s8 a2) { return il2x_sve_out_s16(svabalb(il2x_sve_in_s16(a0), il2x_sve_in_s8(a1), il2x_sve_in_s8(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u32 il2x_sv2_AbsoluteDifferenceWideningLowerAndAddEven_u32_u16_u16_ru32(il2x_sve_neon_u32 a0, il2x_sve_neon_u16 a1, il2x_sve_neon_u16 a2) { return il2x_sve_out_u32(svabalb(il2x_sve_in_u32(a0), il2x_sve_in_u16(a1), il2x_sve_in_u16(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u64 il2x_sv2_AbsoluteDifferenceWideningLowerAndAddEven_u64_u32_u32_ru64(il2x_sve_neon_u64 a0, il2x_sve_neon_u32 a1, il2x_sve_neon_u32 a2) { return il2x_sve_out_u64(svabalb(il2x_sve_in_u64(a0), il2x_sve_in_u32(a1), il2x_sve_in_u32(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u16 il2x_sv2_AbsoluteDifferenceWideningLowerAndAddEven_u16_u8_u8_ru16(il2x_sve_neon_u16 a0, il2x_sve_neon_u8 a1, il2x_sve_neon_u8 a2) { return il2x_sve_out_u16(svabalb(il2x_sve_in_u16(a0), il2x_sve_in_u8(a1), il2x_sve_in_u8(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s32 il2x_sv2_AbsoluteDifferenceWideningLowerAndAddOdd_s32_s16_s16_rs32(il2x_sve_neon_s32 a0, il2x_sve_neon_s16 a1, il2x_sve_neon_s16 a2) { return il2x_sve_out_s32(svabalt(il2x_sve_in_s32(a0), il2x_sve_in_s16(a1), il2x_sve_in_s16(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s64 il2x_sv2_AbsoluteDifferenceWideningLowerAndAddOdd_s64_s32_s32_rs64(il2x_sve_neon_s64 a0, il2x_sve_neon_s32 a1, il2x_sve_neon_s32 a2) { return il2x_sve_out_s64(svabalt(il2x_sve_in_s64(a0), il2x_sve_in_s32(a1), il2x_sve_in_s32(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s16 il2x_sv2_AbsoluteDifferenceWideningLowerAndAddOdd_s16_s8_s8_rs16(il2x_sve_neon_s16 a0, il2x_sve_neon_s8 a1, il2x_sve_neon_s8 a2) { return il2x_sve_out_s16(svabalt(il2x_sve_in_s16(a0), il2x_sve_in_s8(a1), il2x_sve_in_s8(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u32 il2x_sv2_AbsoluteDifferenceWideningLowerAndAddOdd_u32_u16_u16_ru32(il2x_sve_neon_u32 a0, il2x_sve_neon_u16 a1, il2x_sve_neon_u16 a2) { return il2x_sve_out_u32(svabalt(il2x_sve_in_u32(a0), il2x_sve_in_u16(a1), il2x_sve_in_u16(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u64 il2x_sv2_AbsoluteDifferenceWideningLowerAndAddOdd_u64_u32_u32_ru64(il2x_sve_neon_u64 a0, il2x_sve_neon_u32 a1, il2x_sve_neon_u32 a2) { return il2x_sve_out_u64(svabalt(il2x_sve_in_u64(a0), il2x_sve_in_u32(a1), il2x_sve_in_u32(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u16 il2x_sv2_AbsoluteDifferenceWideningLowerAndAddOdd_u16_u8_u8_ru16(il2x_sve_neon_u16 a0, il2x_sve_neon_u8 a1, il2x_sve_neon_u8 a2) { return il2x_sve_out_u16(svabalt(il2x_sve_in_u16(a0), il2x_sve_in_u8(a1), il2x_sve_in_u8(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u16 il2x_sv2_AbsoluteDifferenceWideningOdd_u8_u8_ru16(il2x_sve_neon_u8 a0, il2x_sve_neon_u8 a1) { return il2x_sve_out_u16(svabdlt(il2x_sve_in_u8(a0), il2x_sve_in_u8(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s64 il2x_sv2_AbsoluteDifferenceWideningOdd_s32_s32_rs64(il2x_sve_neon_s32 a0, il2x_sve_neon_s32 a1) { return il2x_sve_out_s64(svabdlt(il2x_sve_in_s32(a0), il2x_sve_in_s32(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s16 il2x_sv2_AbsoluteDifferenceWideningOdd_s8_s8_rs16(il2x_sve_neon_s8 a0, il2x_sve_neon_s8 a1) { return il2x_sve_out_s16(svabdlt(il2x_sve_in_s8(a0), il2x_sve_in_s8(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s32 il2x_sv2_AbsoluteDifferenceWideningOdd_s16_s16_rs32(il2x_sve_neon_s16 a0, il2x_sve_neon_s16 a1) { return il2x_sve_out_s32(svabdlt(il2x_sve_in_s16(a0), il2x_sve_in_s16(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u64 il2x_sv2_AbsoluteDifferenceWideningOdd_u32_u32_ru64(il2x_sve_neon_u32 a0, il2x_sve_neon_u32 a1) { return il2x_sve_out_u64(svabdlt(il2x_sve_in_u32(a0), il2x_sve_in_u32(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u32 il2x_sv2_AbsoluteDifferenceWideningOdd_u16_u16_ru32(il2x_sve_neon_u16 a0, il2x_sve_neon_u16 a1) { return il2x_sve_out_u32(svabdlt(il2x_sve_in_u16(a0), il2x_sve_in_u16(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u32 il2x_sv2_AddCarryWideningEven_u32_u32_u32_ru32(il2x_sve_neon_u32 a0, il2x_sve_neon_u32 a1, il2x_sve_neon_u32 a2) { return il2x_sve_out_u32(svadclb(il2x_sve_in_u32(a0), il2x_sve_in_u32(a1), il2x_sve_in_u32(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u64 il2x_sv2_AddCarryWideningEven_u64_u64_u64_ru64(il2x_sve_neon_u64 a0, il2x_sve_neon_u64 a1, il2x_sve_neon_u64 a2) { return il2x_sve_out_u64(svadclb(il2x_sve_in_u64(a0), il2x_sve_in_u64(a1), il2x_sve_in_u64(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u32 il2x_sv2_AddCarryWideningOdd_u32_u32_u32_ru32(il2x_sve_neon_u32 a0, il2x_sve_neon_u32 a1, il2x_sve_neon_u32 a2) { return il2x_sve_out_u32(svadclt(il2x_sve_in_u32(a0), il2x_sve_in_u32(a1), il2x_sve_in_u32(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u64 il2x_sv2_AddCarryWideningOdd_u64_u64_u64_ru64(il2x_sve_neon_u64 a0, il2x_sve_neon_u64 a1, il2x_sve_neon_u64 a2) { return il2x_sve_out_u64(svadclt(il2x_sve_in_u64(a0), il2x_sve_in_u64(a1), il2x_sve_in_u64(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s16 il2x_sv2_AddHighNarrowingEven_s32_s32_rs16(il2x_sve_neon_s32 a0, il2x_sve_neon_s32 a1) { return il2x_sve_out_s16(svaddhnb(il2x_sve_in_s32(a0), il2x_sve_in_s32(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s32 il2x_sv2_AddHighNarrowingEven_s64_s64_rs32(il2x_sve_neon_s64 a0, il2x_sve_neon_s64 a1) { return il2x_sve_out_s32(svaddhnb(il2x_sve_in_s64(a0), il2x_sve_in_s64(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s8 il2x_sv2_AddHighNarrowingEven_s16_s16_rs8(il2x_sve_neon_s16 a0, il2x_sve_neon_s16 a1) { return il2x_sve_out_s8(svaddhnb(il2x_sve_in_s16(a0), il2x_sve_in_s16(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u16 il2x_sv2_AddHighNarrowingEven_u32_u32_ru16(il2x_sve_neon_u32 a0, il2x_sve_neon_u32 a1) { return il2x_sve_out_u16(svaddhnb(il2x_sve_in_u32(a0), il2x_sve_in_u32(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u32 il2x_sv2_AddHighNarrowingEven_u64_u64_ru32(il2x_sve_neon_u64 a0, il2x_sve_neon_u64 a1) { return il2x_sve_out_u32(svaddhnb(il2x_sve_in_u64(a0), il2x_sve_in_u64(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u8 il2x_sv2_AddHighNarrowingEven_u16_u16_ru8(il2x_sve_neon_u16 a0, il2x_sve_neon_u16 a1) { return il2x_sve_out_u8(svaddhnb(il2x_sve_in_u16(a0), il2x_sve_in_u16(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u8 il2x_sv2_AddHighNarrowingOdd_u8_u16_u16_ru8(il2x_sve_neon_u8 a0, il2x_sve_neon_u16 a1, il2x_sve_neon_u16 a2) { return il2x_sve_out_u8(svaddhnt(il2x_sve_in_u8(a0), il2x_sve_in_u16(a1), il2x_sve_in_u16(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s32 il2x_sv2_AddHighNarrowingOdd_s32_s64_s64_rs32(il2x_sve_neon_s32 a0, il2x_sve_neon_s64 a1, il2x_sve_neon_s64 a2) { return il2x_sve_out_s32(svaddhnt(il2x_sve_in_s32(a0), il2x_sve_in_s64(a1), il2x_sve_in_s64(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s8 il2x_sv2_AddHighNarrowingOdd_s8_s16_s16_rs8(il2x_sve_neon_s8 a0, il2x_sve_neon_s16 a1, il2x_sve_neon_s16 a2) { return il2x_sve_out_s8(svaddhnt(il2x_sve_in_s8(a0), il2x_sve_in_s16(a1), il2x_sve_in_s16(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s16 il2x_sv2_AddHighNarrowingOdd_s16_s32_s32_rs16(il2x_sve_neon_s16 a0, il2x_sve_neon_s32 a1, il2x_sve_neon_s32 a2) { return il2x_sve_out_s16(svaddhnt(il2x_sve_in_s16(a0), il2x_sve_in_s32(a1), il2x_sve_in_s32(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u32 il2x_sv2_AddHighNarrowingOdd_u32_u64_u64_ru32(il2x_sve_neon_u32 a0, il2x_sve_neon_u64 a1, il2x_sve_neon_u64 a2) { return il2x_sve_out_u32(svaddhnt(il2x_sve_in_u32(a0), il2x_sve_in_u64(a1), il2x_sve_in_u64(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u16 il2x_sv2_AddHighNarrowingOdd_u16_u32_u32_ru16(il2x_sve_neon_u16 a0, il2x_sve_neon_u32 a1, il2x_sve_neon_u32 a2) { return il2x_sve_out_u16(svaddhnt(il2x_sve_in_u16(a0), il2x_sve_in_u32(a1), il2x_sve_in_u32(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u8 il2x_sv2_AddPairwise_u8_u8_ru8(il2x_sve_neon_u8 a0, il2x_sve_neon_u8 a1) { return il2x_sve_out_u8(svaddp_x(svptrue_b8(), il2x_sve_in_u8(a0), il2x_sve_in_u8(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_f64 il2x_sv2_AddPairwise_f64_f64_rf64(il2x_sve_neon_f64 a0, il2x_sve_neon_f64 a1) { return il2x_sve_out_f64(svaddp_x(svptrue_b64(), il2x_sve_in_f64(a0), il2x_sve_in_f64(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_f32 il2x_sv2_AddPairwise_f32_f32_rf32(il2x_sve_neon_f32 a0, il2x_sve_neon_f32 a1) { return il2x_sve_out_f32(svaddp_x(svptrue_b32(), il2x_sve_in_f32(a0), il2x_sve_in_f32(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s32 il2x_sv2_AddPairwise_s32_s32_rs32(il2x_sve_neon_s32 a0, il2x_sve_neon_s32 a1) { return il2x_sve_out_s32(svaddp_x(svptrue_b32(), il2x_sve_in_s32(a0), il2x_sve_in_s32(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s64 il2x_sv2_AddPairwise_s64_s64_rs64(il2x_sve_neon_s64 a0, il2x_sve_neon_s64 a1) { return il2x_sve_out_s64(svaddp_x(svptrue_b64(), il2x_sve_in_s64(a0), il2x_sve_in_s64(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s8 il2x_sv2_AddPairwise_s8_s8_rs8(il2x_sve_neon_s8 a0, il2x_sve_neon_s8 a1) { return il2x_sve_out_s8(svaddp_x(svptrue_b8(), il2x_sve_in_s8(a0), il2x_sve_in_s8(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s16 il2x_sv2_AddPairwise_s16_s16_rs16(il2x_sve_neon_s16 a0, il2x_sve_neon_s16 a1) { return il2x_sve_out_s16(svaddp_x(svptrue_b16(), il2x_sve_in_s16(a0), il2x_sve_in_s16(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u32 il2x_sv2_AddPairwise_u32_u32_ru32(il2x_sve_neon_u32 a0, il2x_sve_neon_u32 a1) { return il2x_sve_out_u32(svaddp_x(svptrue_b32(), il2x_sve_in_u32(a0), il2x_sve_in_u32(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u64 il2x_sv2_AddPairwise_u64_u64_ru64(il2x_sve_neon_u64 a0, il2x_sve_neon_u64 a1) { return il2x_sve_out_u64(svaddp_x(svptrue_b64(), il2x_sve_in_u64(a0), il2x_sve_in_u64(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u16 il2x_sv2_AddPairwise_u16_u16_ru16(il2x_sve_neon_u16 a0, il2x_sve_neon_u16 a1) { return il2x_sve_out_u16(svaddp_x(svptrue_b16(), il2x_sve_in_u16(a0), il2x_sve_in_u16(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s32 il2x_sv2_AddPairwiseWideningAndAdd_s32_s16_rs32(il2x_sve_neon_s32 a0, il2x_sve_neon_s16 a1) { return il2x_sve_out_s32(svadalp_x(svptrue_b32(), il2x_sve_in_s32(a0), il2x_sve_in_s16(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s64 il2x_sv2_AddPairwiseWideningAndAdd_s64_s32_rs64(il2x_sve_neon_s64 a0, il2x_sve_neon_s32 a1) { return il2x_sve_out_s64(svadalp_x(svptrue_b64(), il2x_sve_in_s64(a0), il2x_sve_in_s32(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s16 il2x_sv2_AddPairwiseWideningAndAdd_s16_s8_rs16(il2x_sve_neon_s16 a0, il2x_sve_neon_s8 a1) { return il2x_sve_out_s16(svadalp_x(svptrue_b16(), il2x_sve_in_s16(a0), il2x_sve_in_s8(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u32 il2x_sv2_AddPairwiseWideningAndAdd_u32_u16_ru32(il2x_sve_neon_u32 a0, il2x_sve_neon_u16 a1) { return il2x_sve_out_u32(svadalp_x(svptrue_b32(), il2x_sve_in_u32(a0), il2x_sve_in_u16(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u64 il2x_sv2_AddPairwiseWideningAndAdd_u64_u32_ru64(il2x_sve_neon_u64 a0, il2x_sve_neon_u32 a1) { return il2x_sve_out_u64(svadalp_x(svptrue_b64(), il2x_sve_in_u64(a0), il2x_sve_in_u32(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u16 il2x_sv2_AddPairwiseWideningAndAdd_u16_u8_ru16(il2x_sve_neon_u16 a0, il2x_sve_neon_u8 a1) { return il2x_sve_out_u16(svadalp_x(svptrue_b16(), il2x_sve_in_u16(a0), il2x_sve_in_u8(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u8 il2x_sv2_AddRotateComplex_u8_u8_nu8_ru8(il2x_sve_neon_u8 a0, il2x_sve_neon_u8 a1, int a2) { switch (a2) { case 0: return il2x_sve_out_u8(svcadd(il2x_sve_in_u8(a0), il2x_sve_in_u8(a1), 90)); default: return il2x_sve_out_u8(svcadd(il2x_sve_in_u8(a0), il2x_sve_in_u8(a1), 270)); } }
+IL2X_SIMD_INLINE il2x_sve_neon_s32 il2x_sv2_AddRotateComplex_s32_s32_nu8_rs32(il2x_sve_neon_s32 a0, il2x_sve_neon_s32 a1, int a2) { switch (a2) { case 0: return il2x_sve_out_s32(svcadd(il2x_sve_in_s32(a0), il2x_sve_in_s32(a1), 90)); default: return il2x_sve_out_s32(svcadd(il2x_sve_in_s32(a0), il2x_sve_in_s32(a1), 270)); } }
+IL2X_SIMD_INLINE il2x_sve_neon_s64 il2x_sv2_AddRotateComplex_s64_s64_nu8_rs64(il2x_sve_neon_s64 a0, il2x_sve_neon_s64 a1, int a2) { switch (a2) { case 0: return il2x_sve_out_s64(svcadd(il2x_sve_in_s64(a0), il2x_sve_in_s64(a1), 90)); default: return il2x_sve_out_s64(svcadd(il2x_sve_in_s64(a0), il2x_sve_in_s64(a1), 270)); } }
+IL2X_SIMD_INLINE il2x_sve_neon_s8 il2x_sv2_AddRotateComplex_s8_s8_nu8_rs8(il2x_sve_neon_s8 a0, il2x_sve_neon_s8 a1, int a2) { switch (a2) { case 0: return il2x_sve_out_s8(svcadd(il2x_sve_in_s8(a0), il2x_sve_in_s8(a1), 90)); default: return il2x_sve_out_s8(svcadd(il2x_sve_in_s8(a0), il2x_sve_in_s8(a1), 270)); } }
+IL2X_SIMD_INLINE il2x_sve_neon_s16 il2x_sv2_AddRotateComplex_s16_s16_nu8_rs16(il2x_sve_neon_s16 a0, il2x_sve_neon_s16 a1, int a2) { switch (a2) { case 0: return il2x_sve_out_s16(svcadd(il2x_sve_in_s16(a0), il2x_sve_in_s16(a1), 90)); default: return il2x_sve_out_s16(svcadd(il2x_sve_in_s16(a0), il2x_sve_in_s16(a1), 270)); } }
+IL2X_SIMD_INLINE il2x_sve_neon_u32 il2x_sv2_AddRotateComplex_u32_u32_nu8_ru32(il2x_sve_neon_u32 a0, il2x_sve_neon_u32 a1, int a2) { switch (a2) { case 0: return il2x_sve_out_u32(svcadd(il2x_sve_in_u32(a0), il2x_sve_in_u32(a1), 90)); default: return il2x_sve_out_u32(svcadd(il2x_sve_in_u32(a0), il2x_sve_in_u32(a1), 270)); } }
+IL2X_SIMD_INLINE il2x_sve_neon_u64 il2x_sv2_AddRotateComplex_u64_u64_nu8_ru64(il2x_sve_neon_u64 a0, il2x_sve_neon_u64 a1, int a2) { switch (a2) { case 0: return il2x_sve_out_u64(svcadd(il2x_sve_in_u64(a0), il2x_sve_in_u64(a1), 90)); default: return il2x_sve_out_u64(svcadd(il2x_sve_in_u64(a0), il2x_sve_in_u64(a1), 270)); } }
+IL2X_SIMD_INLINE il2x_sve_neon_u16 il2x_sv2_AddRotateComplex_u16_u16_nu8_ru16(il2x_sve_neon_u16 a0, il2x_sve_neon_u16 a1, int a2) { switch (a2) { case 0: return il2x_sve_out_u16(svcadd(il2x_sve_in_u16(a0), il2x_sve_in_u16(a1), 90)); default: return il2x_sve_out_u16(svcadd(il2x_sve_in_u16(a0), il2x_sve_in_u16(a1), 270)); } }
+IL2X_SIMD_INLINE il2x_sve_neon_s16 il2x_sv2_AddRoundedHighNarrowingEven_s32_s32_rs16(il2x_sve_neon_s32 a0, il2x_sve_neon_s32 a1) { return il2x_sve_out_s16(svraddhnb(il2x_sve_in_s32(a0), il2x_sve_in_s32(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s32 il2x_sv2_AddRoundedHighNarrowingEven_s64_s64_rs32(il2x_sve_neon_s64 a0, il2x_sve_neon_s64 a1) { return il2x_sve_out_s32(svraddhnb(il2x_sve_in_s64(a0), il2x_sve_in_s64(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s8 il2x_sv2_AddRoundedHighNarrowingEven_s16_s16_rs8(il2x_sve_neon_s16 a0, il2x_sve_neon_s16 a1) { return il2x_sve_out_s8(svraddhnb(il2x_sve_in_s16(a0), il2x_sve_in_s16(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u16 il2x_sv2_AddRoundedHighNarrowingEven_u32_u32_ru16(il2x_sve_neon_u32 a0, il2x_sve_neon_u32 a1) { return il2x_sve_out_u16(svraddhnb(il2x_sve_in_u32(a0), il2x_sve_in_u32(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u32 il2x_sv2_AddRoundedHighNarrowingEven_u64_u64_ru32(il2x_sve_neon_u64 a0, il2x_sve_neon_u64 a1) { return il2x_sve_out_u32(svraddhnb(il2x_sve_in_u64(a0), il2x_sve_in_u64(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u8 il2x_sv2_AddRoundedHighNarrowingEven_u16_u16_ru8(il2x_sve_neon_u16 a0, il2x_sve_neon_u16 a1) { return il2x_sve_out_u8(svraddhnb(il2x_sve_in_u16(a0), il2x_sve_in_u16(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u8 il2x_sv2_AddRoundedHighNarrowingOdd_u8_u16_u16_ru8(il2x_sve_neon_u8 a0, il2x_sve_neon_u16 a1, il2x_sve_neon_u16 a2) { return il2x_sve_out_u8(svraddhnt(il2x_sve_in_u8(a0), il2x_sve_in_u16(a1), il2x_sve_in_u16(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s32 il2x_sv2_AddRoundedHighNarrowingOdd_s32_s64_s64_rs32(il2x_sve_neon_s32 a0, il2x_sve_neon_s64 a1, il2x_sve_neon_s64 a2) { return il2x_sve_out_s32(svraddhnt(il2x_sve_in_s32(a0), il2x_sve_in_s64(a1), il2x_sve_in_s64(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s8 il2x_sv2_AddRoundedHighNarrowingOdd_s8_s16_s16_rs8(il2x_sve_neon_s8 a0, il2x_sve_neon_s16 a1, il2x_sve_neon_s16 a2) { return il2x_sve_out_s8(svraddhnt(il2x_sve_in_s8(a0), il2x_sve_in_s16(a1), il2x_sve_in_s16(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s16 il2x_sv2_AddRoundedHighNarrowingOdd_s16_s32_s32_rs16(il2x_sve_neon_s16 a0, il2x_sve_neon_s32 a1, il2x_sve_neon_s32 a2) { return il2x_sve_out_s16(svraddhnt(il2x_sve_in_s16(a0), il2x_sve_in_s32(a1), il2x_sve_in_s32(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u32 il2x_sv2_AddRoundedHighNarrowingOdd_u32_u64_u64_ru32(il2x_sve_neon_u32 a0, il2x_sve_neon_u64 a1, il2x_sve_neon_u64 a2) { return il2x_sve_out_u32(svraddhnt(il2x_sve_in_u32(a0), il2x_sve_in_u64(a1), il2x_sve_in_u64(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u16 il2x_sv2_AddRoundedHighNarrowingOdd_u16_u32_u32_ru16(il2x_sve_neon_u16 a0, il2x_sve_neon_u32 a1, il2x_sve_neon_u32 a2) { return il2x_sve_out_u16(svraddhnt(il2x_sve_in_u16(a0), il2x_sve_in_u32(a1), il2x_sve_in_u32(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u8 il2x_sv2_AddSaturate_u8_u8_ru8(il2x_sve_neon_u8 a0, il2x_sve_neon_u8 a1) { return il2x_sve_out_u8(svqadd_x(svptrue_b8(), il2x_sve_in_u8(a0), il2x_sve_in_u8(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u8 il2x_sv2_AddSaturate_u8_s8_ru8(il2x_sve_neon_u8 a0, il2x_sve_neon_s8 a1) { return il2x_sve_out_u8(svsqadd_x(svptrue_b8(), il2x_sve_in_u8(a0), il2x_sve_in_s8(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s32 il2x_sv2_AddSaturate_s32_s32_rs32(il2x_sve_neon_s32 a0, il2x_sve_neon_s32 a1) { return il2x_sve_out_s32(svqadd_x(svptrue_b32(), il2x_sve_in_s32(a0), il2x_sve_in_s32(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s32 il2x_sv2_AddSaturate_s32_u32_rs32(il2x_sve_neon_s32 a0, il2x_sve_neon_u32 a1) { return il2x_sve_out_s32(svuqadd_x(svptrue_b32(), il2x_sve_in_s32(a0), il2x_sve_in_u32(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s64 il2x_sv2_AddSaturate_s64_s64_rs64(il2x_sve_neon_s64 a0, il2x_sve_neon_s64 a1) { return il2x_sve_out_s64(svqadd_x(svptrue_b64(), il2x_sve_in_s64(a0), il2x_sve_in_s64(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s64 il2x_sv2_AddSaturate_s64_u64_rs64(il2x_sve_neon_s64 a0, il2x_sve_neon_u64 a1) { return il2x_sve_out_s64(svuqadd_x(svptrue_b64(), il2x_sve_in_s64(a0), il2x_sve_in_u64(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s8 il2x_sv2_AddSaturate_s8_u8_rs8(il2x_sve_neon_s8 a0, il2x_sve_neon_u8 a1) { return il2x_sve_out_s8(svuqadd_x(svptrue_b8(), il2x_sve_in_s8(a0), il2x_sve_in_u8(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s8 il2x_sv2_AddSaturate_s8_s8_rs8(il2x_sve_neon_s8 a0, il2x_sve_neon_s8 a1) { return il2x_sve_out_s8(svqadd_x(svptrue_b8(), il2x_sve_in_s8(a0), il2x_sve_in_s8(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s16 il2x_sv2_AddSaturate_s16_s16_rs16(il2x_sve_neon_s16 a0, il2x_sve_neon_s16 a1) { return il2x_sve_out_s16(svqadd_x(svptrue_b16(), il2x_sve_in_s16(a0), il2x_sve_in_s16(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s16 il2x_sv2_AddSaturate_s16_u16_rs16(il2x_sve_neon_s16 a0, il2x_sve_neon_u16 a1) { return il2x_sve_out_s16(svuqadd_x(svptrue_b16(), il2x_sve_in_s16(a0), il2x_sve_in_u16(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u32 il2x_sv2_AddSaturate_u32_s32_ru32(il2x_sve_neon_u32 a0, il2x_sve_neon_s32 a1) { return il2x_sve_out_u32(svsqadd_x(svptrue_b32(), il2x_sve_in_u32(a0), il2x_sve_in_s32(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u32 il2x_sv2_AddSaturate_u32_u32_ru32(il2x_sve_neon_u32 a0, il2x_sve_neon_u32 a1) { return il2x_sve_out_u32(svqadd_x(svptrue_b32(), il2x_sve_in_u32(a0), il2x_sve_in_u32(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u64 il2x_sv2_AddSaturate_u64_s64_ru64(il2x_sve_neon_u64 a0, il2x_sve_neon_s64 a1) { return il2x_sve_out_u64(svsqadd_x(svptrue_b64(), il2x_sve_in_u64(a0), il2x_sve_in_s64(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u64 il2x_sv2_AddSaturate_u64_u64_ru64(il2x_sve_neon_u64 a0, il2x_sve_neon_u64 a1) { return il2x_sve_out_u64(svqadd_x(svptrue_b64(), il2x_sve_in_u64(a0), il2x_sve_in_u64(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u16 il2x_sv2_AddSaturate_u16_s16_ru16(il2x_sve_neon_u16 a0, il2x_sve_neon_s16 a1) { return il2x_sve_out_u16(svsqadd_x(svptrue_b16(), il2x_sve_in_u16(a0), il2x_sve_in_s16(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u16 il2x_sv2_AddSaturate_u16_u16_ru16(il2x_sve_neon_u16 a0, il2x_sve_neon_u16 a1) { return il2x_sve_out_u16(svqadd_x(svptrue_b16(), il2x_sve_in_u16(a0), il2x_sve_in_u16(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s32 il2x_sv2_AddSaturateRotateComplex_s32_s32_nu8_rs32(il2x_sve_neon_s32 a0, il2x_sve_neon_s32 a1, int a2) { switch (a2) { case 0: return il2x_sve_out_s32(svqcadd(il2x_sve_in_s32(a0), il2x_sve_in_s32(a1), 90)); default: return il2x_sve_out_s32(svqcadd(il2x_sve_in_s32(a0), il2x_sve_in_s32(a1), 270)); } }
+IL2X_SIMD_INLINE il2x_sve_neon_s64 il2x_sv2_AddSaturateRotateComplex_s64_s64_nu8_rs64(il2x_sve_neon_s64 a0, il2x_sve_neon_s64 a1, int a2) { switch (a2) { case 0: return il2x_sve_out_s64(svqcadd(il2x_sve_in_s64(a0), il2x_sve_in_s64(a1), 90)); default: return il2x_sve_out_s64(svqcadd(il2x_sve_in_s64(a0), il2x_sve_in_s64(a1), 270)); } }
+IL2X_SIMD_INLINE il2x_sve_neon_s8 il2x_sv2_AddSaturateRotateComplex_s8_s8_nu8_rs8(il2x_sve_neon_s8 a0, il2x_sve_neon_s8 a1, int a2) { switch (a2) { case 0: return il2x_sve_out_s8(svqcadd(il2x_sve_in_s8(a0), il2x_sve_in_s8(a1), 90)); default: return il2x_sve_out_s8(svqcadd(il2x_sve_in_s8(a0), il2x_sve_in_s8(a1), 270)); } }
+IL2X_SIMD_INLINE il2x_sve_neon_s16 il2x_sv2_AddSaturateRotateComplex_s16_s16_nu8_rs16(il2x_sve_neon_s16 a0, il2x_sve_neon_s16 a1, int a2) { switch (a2) { case 0: return il2x_sve_out_s16(svqcadd(il2x_sve_in_s16(a0), il2x_sve_in_s16(a1), 90)); default: return il2x_sve_out_s16(svqcadd(il2x_sve_in_s16(a0), il2x_sve_in_s16(a1), 270)); } }
+IL2X_SIMD_INLINE il2x_sve_neon_u16 il2x_sv2_AddWideningEven_u8_u8_ru16(il2x_sve_neon_u8 a0, il2x_sve_neon_u8 a1) { return il2x_sve_out_u16(svaddlb(il2x_sve_in_u8(a0), il2x_sve_in_u8(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s64 il2x_sv2_AddWideningEven_s32_s32_rs64(il2x_sve_neon_s32 a0, il2x_sve_neon_s32 a1) { return il2x_sve_out_s64(svaddlb(il2x_sve_in_s32(a0), il2x_sve_in_s32(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s32 il2x_sv2_AddWideningEven_s32_s16_rs32(il2x_sve_neon_s32 a0, il2x_sve_neon_s16 a1) { return il2x_sve_out_s32(svaddwb(il2x_sve_in_s32(a0), il2x_sve_in_s16(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s64 il2x_sv2_AddWideningEven_s64_s32_rs64(il2x_sve_neon_s64 a0, il2x_sve_neon_s32 a1) { return il2x_sve_out_s64(svaddwb(il2x_sve_in_s64(a0), il2x_sve_in_s32(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s16 il2x_sv2_AddWideningEven_s8_s8_rs16(il2x_sve_neon_s8 a0, il2x_sve_neon_s8 a1) { return il2x_sve_out_s16(svaddlb(il2x_sve_in_s8(a0), il2x_sve_in_s8(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s16 il2x_sv2_AddWideningEven_s16_s8_rs16(il2x_sve_neon_s16 a0, il2x_sve_neon_s8 a1) { return il2x_sve_out_s16(svaddwb(il2x_sve_in_s16(a0), il2x_sve_in_s8(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s32 il2x_sv2_AddWideningEven_s16_s16_rs32(il2x_sve_neon_s16 a0, il2x_sve_neon_s16 a1) { return il2x_sve_out_s32(svaddlb(il2x_sve_in_s16(a0), il2x_sve_in_s16(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u64 il2x_sv2_AddWideningEven_u32_u32_ru64(il2x_sve_neon_u32 a0, il2x_sve_neon_u32 a1) { return il2x_sve_out_u64(svaddlb(il2x_sve_in_u32(a0), il2x_sve_in_u32(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u32 il2x_sv2_AddWideningEven_u32_u16_ru32(il2x_sve_neon_u32 a0, il2x_sve_neon_u16 a1) { return il2x_sve_out_u32(svaddwb(il2x_sve_in_u32(a0), il2x_sve_in_u16(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u64 il2x_sv2_AddWideningEven_u64_u32_ru64(il2x_sve_neon_u64 a0, il2x_sve_neon_u32 a1) { return il2x_sve_out_u64(svaddwb(il2x_sve_in_u64(a0), il2x_sve_in_u32(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u16 il2x_sv2_AddWideningEven_u16_u8_ru16(il2x_sve_neon_u16 a0, il2x_sve_neon_u8 a1) { return il2x_sve_out_u16(svaddwb(il2x_sve_in_u16(a0), il2x_sve_in_u8(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u32 il2x_sv2_AddWideningEven_u16_u16_ru32(il2x_sve_neon_u16 a0, il2x_sve_neon_u16 a1) { return il2x_sve_out_u32(svaddlb(il2x_sve_in_u16(a0), il2x_sve_in_u16(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s64 il2x_sv2_AddWideningEvenOdd_s32_s32_rs64(il2x_sve_neon_s32 a0, il2x_sve_neon_s32 a1) { return il2x_sve_out_s64(svaddlbt(il2x_sve_in_s32(a0), il2x_sve_in_s32(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s16 il2x_sv2_AddWideningEvenOdd_s8_s8_rs16(il2x_sve_neon_s8 a0, il2x_sve_neon_s8 a1) { return il2x_sve_out_s16(svaddlbt(il2x_sve_in_s8(a0), il2x_sve_in_s8(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s32 il2x_sv2_AddWideningEvenOdd_s16_s16_rs32(il2x_sve_neon_s16 a0, il2x_sve_neon_s16 a1) { return il2x_sve_out_s32(svaddlbt(il2x_sve_in_s16(a0), il2x_sve_in_s16(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u16 il2x_sv2_AddWideningOdd_u8_u8_ru16(il2x_sve_neon_u8 a0, il2x_sve_neon_u8 a1) { return il2x_sve_out_u16(svaddlt(il2x_sve_in_u8(a0), il2x_sve_in_u8(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s64 il2x_sv2_AddWideningOdd_s32_s32_rs64(il2x_sve_neon_s32 a0, il2x_sve_neon_s32 a1) { return il2x_sve_out_s64(svaddlt(il2x_sve_in_s32(a0), il2x_sve_in_s32(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s32 il2x_sv2_AddWideningOdd_s32_s16_rs32(il2x_sve_neon_s32 a0, il2x_sve_neon_s16 a1) { return il2x_sve_out_s32(svaddwt(il2x_sve_in_s32(a0), il2x_sve_in_s16(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s64 il2x_sv2_AddWideningOdd_s64_s32_rs64(il2x_sve_neon_s64 a0, il2x_sve_neon_s32 a1) { return il2x_sve_out_s64(svaddwt(il2x_sve_in_s64(a0), il2x_sve_in_s32(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s16 il2x_sv2_AddWideningOdd_s8_s8_rs16(il2x_sve_neon_s8 a0, il2x_sve_neon_s8 a1) { return il2x_sve_out_s16(svaddlt(il2x_sve_in_s8(a0), il2x_sve_in_s8(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s16 il2x_sv2_AddWideningOdd_s16_s8_rs16(il2x_sve_neon_s16 a0, il2x_sve_neon_s8 a1) { return il2x_sve_out_s16(svaddwt(il2x_sve_in_s16(a0), il2x_sve_in_s8(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s32 il2x_sv2_AddWideningOdd_s16_s16_rs32(il2x_sve_neon_s16 a0, il2x_sve_neon_s16 a1) { return il2x_sve_out_s32(svaddlt(il2x_sve_in_s16(a0), il2x_sve_in_s16(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u64 il2x_sv2_AddWideningOdd_u32_u32_ru64(il2x_sve_neon_u32 a0, il2x_sve_neon_u32 a1) { return il2x_sve_out_u64(svaddlt(il2x_sve_in_u32(a0), il2x_sve_in_u32(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u32 il2x_sv2_AddWideningOdd_u32_u16_ru32(il2x_sve_neon_u32 a0, il2x_sve_neon_u16 a1) { return il2x_sve_out_u32(svaddwt(il2x_sve_in_u32(a0), il2x_sve_in_u16(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u64 il2x_sv2_AddWideningOdd_u64_u32_ru64(il2x_sve_neon_u64 a0, il2x_sve_neon_u32 a1) { return il2x_sve_out_u64(svaddwt(il2x_sve_in_u64(a0), il2x_sve_in_u32(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u16 il2x_sv2_AddWideningOdd_u16_u8_ru16(il2x_sve_neon_u16 a0, il2x_sve_neon_u8 a1) { return il2x_sve_out_u16(svaddwt(il2x_sve_in_u16(a0), il2x_sve_in_u8(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u32 il2x_sv2_AddWideningOdd_u16_u16_ru32(il2x_sve_neon_u16 a0, il2x_sve_neon_u16 a1) { return il2x_sve_out_u32(svaddlt(il2x_sve_in_u16(a0), il2x_sve_in_u16(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u8 il2x_sv2_BitwiseClearXor_u8_u8_u8_ru8(il2x_sve_neon_u8 a0, il2x_sve_neon_u8 a1, il2x_sve_neon_u8 a2) { return il2x_sve_out_u8(svbcax(il2x_sve_in_u8(a0), il2x_sve_in_u8(a1), il2x_sve_in_u8(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s32 il2x_sv2_BitwiseClearXor_s32_s32_s32_rs32(il2x_sve_neon_s32 a0, il2x_sve_neon_s32 a1, il2x_sve_neon_s32 a2) { return il2x_sve_out_s32(svbcax(il2x_sve_in_s32(a0), il2x_sve_in_s32(a1), il2x_sve_in_s32(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s64 il2x_sv2_BitwiseClearXor_s64_s64_s64_rs64(il2x_sve_neon_s64 a0, il2x_sve_neon_s64 a1, il2x_sve_neon_s64 a2) { return il2x_sve_out_s64(svbcax(il2x_sve_in_s64(a0), il2x_sve_in_s64(a1), il2x_sve_in_s64(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s8 il2x_sv2_BitwiseClearXor_s8_s8_s8_rs8(il2x_sve_neon_s8 a0, il2x_sve_neon_s8 a1, il2x_sve_neon_s8 a2) { return il2x_sve_out_s8(svbcax(il2x_sve_in_s8(a0), il2x_sve_in_s8(a1), il2x_sve_in_s8(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s16 il2x_sv2_BitwiseClearXor_s16_s16_s16_rs16(il2x_sve_neon_s16 a0, il2x_sve_neon_s16 a1, il2x_sve_neon_s16 a2) { return il2x_sve_out_s16(svbcax(il2x_sve_in_s16(a0), il2x_sve_in_s16(a1), il2x_sve_in_s16(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u32 il2x_sv2_BitwiseClearXor_u32_u32_u32_ru32(il2x_sve_neon_u32 a0, il2x_sve_neon_u32 a1, il2x_sve_neon_u32 a2) { return il2x_sve_out_u32(svbcax(il2x_sve_in_u32(a0), il2x_sve_in_u32(a1), il2x_sve_in_u32(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u64 il2x_sv2_BitwiseClearXor_u64_u64_u64_ru64(il2x_sve_neon_u64 a0, il2x_sve_neon_u64 a1, il2x_sve_neon_u64 a2) { return il2x_sve_out_u64(svbcax(il2x_sve_in_u64(a0), il2x_sve_in_u64(a1), il2x_sve_in_u64(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u16 il2x_sv2_BitwiseClearXor_u16_u16_u16_ru16(il2x_sve_neon_u16 a0, il2x_sve_neon_u16 a1, il2x_sve_neon_u16 a2) { return il2x_sve_out_u16(svbcax(il2x_sve_in_u16(a0), il2x_sve_in_u16(a1), il2x_sve_in_u16(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u8 il2x_sv2_BitwiseSelect_u8_u8_u8_ru8(il2x_sve_neon_u8 a0, il2x_sve_neon_u8 a1, il2x_sve_neon_u8 a2) { return il2x_sve_out_u8(svbsl(il2x_sve_in_u8(a1), il2x_sve_in_u8(a2), il2x_sve_in_u8(a0))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s32 il2x_sv2_BitwiseSelect_s32_s32_s32_rs32(il2x_sve_neon_s32 a0, il2x_sve_neon_s32 a1, il2x_sve_neon_s32 a2) { return il2x_sve_out_s32(svbsl(il2x_sve_in_s32(a1), il2x_sve_in_s32(a2), il2x_sve_in_s32(a0))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s64 il2x_sv2_BitwiseSelect_s64_s64_s64_rs64(il2x_sve_neon_s64 a0, il2x_sve_neon_s64 a1, il2x_sve_neon_s64 a2) { return il2x_sve_out_s64(svbsl(il2x_sve_in_s64(a1), il2x_sve_in_s64(a2), il2x_sve_in_s64(a0))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s8 il2x_sv2_BitwiseSelect_s8_s8_s8_rs8(il2x_sve_neon_s8 a0, il2x_sve_neon_s8 a1, il2x_sve_neon_s8 a2) { return il2x_sve_out_s8(svbsl(il2x_sve_in_s8(a1), il2x_sve_in_s8(a2), il2x_sve_in_s8(a0))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s16 il2x_sv2_BitwiseSelect_s16_s16_s16_rs16(il2x_sve_neon_s16 a0, il2x_sve_neon_s16 a1, il2x_sve_neon_s16 a2) { return il2x_sve_out_s16(svbsl(il2x_sve_in_s16(a1), il2x_sve_in_s16(a2), il2x_sve_in_s16(a0))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u32 il2x_sv2_BitwiseSelect_u32_u32_u32_ru32(il2x_sve_neon_u32 a0, il2x_sve_neon_u32 a1, il2x_sve_neon_u32 a2) { return il2x_sve_out_u32(svbsl(il2x_sve_in_u32(a1), il2x_sve_in_u32(a2), il2x_sve_in_u32(a0))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u64 il2x_sv2_BitwiseSelect_u64_u64_u64_ru64(il2x_sve_neon_u64 a0, il2x_sve_neon_u64 a1, il2x_sve_neon_u64 a2) { return il2x_sve_out_u64(svbsl(il2x_sve_in_u64(a1), il2x_sve_in_u64(a2), il2x_sve_in_u64(a0))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u16 il2x_sv2_BitwiseSelect_u16_u16_u16_ru16(il2x_sve_neon_u16 a0, il2x_sve_neon_u16 a1, il2x_sve_neon_u16 a2) { return il2x_sve_out_u16(svbsl(il2x_sve_in_u16(a1), il2x_sve_in_u16(a2), il2x_sve_in_u16(a0))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u8 il2x_sv2_BitwiseSelectLeftInverted_u8_u8_u8_ru8(il2x_sve_neon_u8 a0, il2x_sve_neon_u8 a1, il2x_sve_neon_u8 a2) { return il2x_sve_out_u8(svbsl1n(il2x_sve_in_u8(a1), il2x_sve_in_u8(a2), il2x_sve_in_u8(a0))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s32 il2x_sv2_BitwiseSelectLeftInverted_s32_s32_s32_rs32(il2x_sve_neon_s32 a0, il2x_sve_neon_s32 a1, il2x_sve_neon_s32 a2) { return il2x_sve_out_s32(svbsl1n(il2x_sve_in_s32(a1), il2x_sve_in_s32(a2), il2x_sve_in_s32(a0))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s64 il2x_sv2_BitwiseSelectLeftInverted_s64_s64_s64_rs64(il2x_sve_neon_s64 a0, il2x_sve_neon_s64 a1, il2x_sve_neon_s64 a2) { return il2x_sve_out_s64(svbsl1n(il2x_sve_in_s64(a1), il2x_sve_in_s64(a2), il2x_sve_in_s64(a0))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s8 il2x_sv2_BitwiseSelectLeftInverted_s8_s8_s8_rs8(il2x_sve_neon_s8 a0, il2x_sve_neon_s8 a1, il2x_sve_neon_s8 a2) { return il2x_sve_out_s8(svbsl1n(il2x_sve_in_s8(a1), il2x_sve_in_s8(a2), il2x_sve_in_s8(a0))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s16 il2x_sv2_BitwiseSelectLeftInverted_s16_s16_s16_rs16(il2x_sve_neon_s16 a0, il2x_sve_neon_s16 a1, il2x_sve_neon_s16 a2) { return il2x_sve_out_s16(svbsl1n(il2x_sve_in_s16(a1), il2x_sve_in_s16(a2), il2x_sve_in_s16(a0))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u32 il2x_sv2_BitwiseSelectLeftInverted_u32_u32_u32_ru32(il2x_sve_neon_u32 a0, il2x_sve_neon_u32 a1, il2x_sve_neon_u32 a2) { return il2x_sve_out_u32(svbsl1n(il2x_sve_in_u32(a1), il2x_sve_in_u32(a2), il2x_sve_in_u32(a0))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u64 il2x_sv2_BitwiseSelectLeftInverted_u64_u64_u64_ru64(il2x_sve_neon_u64 a0, il2x_sve_neon_u64 a1, il2x_sve_neon_u64 a2) { return il2x_sve_out_u64(svbsl1n(il2x_sve_in_u64(a1), il2x_sve_in_u64(a2), il2x_sve_in_u64(a0))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u16 il2x_sv2_BitwiseSelectLeftInverted_u16_u16_u16_ru16(il2x_sve_neon_u16 a0, il2x_sve_neon_u16 a1, il2x_sve_neon_u16 a2) { return il2x_sve_out_u16(svbsl1n(il2x_sve_in_u16(a1), il2x_sve_in_u16(a2), il2x_sve_in_u16(a0))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u8 il2x_sv2_BitwiseSelectRightInverted_u8_u8_u8_ru8(il2x_sve_neon_u8 a0, il2x_sve_neon_u8 a1, il2x_sve_neon_u8 a2) { return il2x_sve_out_u8(svbsl2n(il2x_sve_in_u8(a1), il2x_sve_in_u8(a2), il2x_sve_in_u8(a0))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s32 il2x_sv2_BitwiseSelectRightInverted_s32_s32_s32_rs32(il2x_sve_neon_s32 a0, il2x_sve_neon_s32 a1, il2x_sve_neon_s32 a2) { return il2x_sve_out_s32(svbsl2n(il2x_sve_in_s32(a1), il2x_sve_in_s32(a2), il2x_sve_in_s32(a0))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s64 il2x_sv2_BitwiseSelectRightInverted_s64_s64_s64_rs64(il2x_sve_neon_s64 a0, il2x_sve_neon_s64 a1, il2x_sve_neon_s64 a2) { return il2x_sve_out_s64(svbsl2n(il2x_sve_in_s64(a1), il2x_sve_in_s64(a2), il2x_sve_in_s64(a0))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s8 il2x_sv2_BitwiseSelectRightInverted_s8_s8_s8_rs8(il2x_sve_neon_s8 a0, il2x_sve_neon_s8 a1, il2x_sve_neon_s8 a2) { return il2x_sve_out_s8(svbsl2n(il2x_sve_in_s8(a1), il2x_sve_in_s8(a2), il2x_sve_in_s8(a0))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s16 il2x_sv2_BitwiseSelectRightInverted_s16_s16_s16_rs16(il2x_sve_neon_s16 a0, il2x_sve_neon_s16 a1, il2x_sve_neon_s16 a2) { return il2x_sve_out_s16(svbsl2n(il2x_sve_in_s16(a1), il2x_sve_in_s16(a2), il2x_sve_in_s16(a0))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u32 il2x_sv2_BitwiseSelectRightInverted_u32_u32_u32_ru32(il2x_sve_neon_u32 a0, il2x_sve_neon_u32 a1, il2x_sve_neon_u32 a2) { return il2x_sve_out_u32(svbsl2n(il2x_sve_in_u32(a1), il2x_sve_in_u32(a2), il2x_sve_in_u32(a0))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u64 il2x_sv2_BitwiseSelectRightInverted_u64_u64_u64_ru64(il2x_sve_neon_u64 a0, il2x_sve_neon_u64 a1, il2x_sve_neon_u64 a2) { return il2x_sve_out_u64(svbsl2n(il2x_sve_in_u64(a1), il2x_sve_in_u64(a2), il2x_sve_in_u64(a0))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u16 il2x_sv2_BitwiseSelectRightInverted_u16_u16_u16_ru16(il2x_sve_neon_u16 a0, il2x_sve_neon_u16 a1, il2x_sve_neon_u16 a2) { return il2x_sve_out_u16(svbsl2n(il2x_sve_in_u16(a1), il2x_sve_in_u16(a2), il2x_sve_in_u16(a0))); }
+IL2X_SIMD_INLINE il2x_sve_neon_f64 il2x_sv2_ConvertToDoubleOdd_f32_rf64(il2x_sve_neon_f32 a0) { return il2x_sve_out_f64(svcvtlt_f64_x(svptrue_b64(), il2x_sve_in_f32(a0))); }
+IL2X_SIMD_INLINE il2x_sve_neon_f32 il2x_sv2_ConvertToSingleEvenRoundToOdd_f64_rf32(il2x_sve_neon_f64 a0) { return il2x_sve_out_f32(svcvtx_f32_x(svptrue_b64(), il2x_sve_in_f64(a0))); }
+IL2X_SIMD_INLINE il2x_sve_neon_f32 il2x_sv2_ConvertToSingleOdd_f32_f64_rf32(il2x_sve_neon_f32 a0, il2x_sve_neon_f64 a1) { return il2x_sve_out_f32(svcvtnt_f32_m(il2x_sve_in_f32(a0), svptrue_b64(), il2x_sve_in_f64(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_f32 il2x_sv2_ConvertToSingleOddRoundToOdd_f32_f64_rf32(il2x_sve_neon_f32 a0, il2x_sve_neon_f64 a1) { return il2x_sve_out_f32(svcvtxnt_f32_m(il2x_sve_in_f32(a0), svptrue_b64(), il2x_sve_in_f64(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u32 il2x_sv2_CountMatchingElements_s32_s32_s32_ru32(il2x_sve_neon_s32 a0, il2x_sve_neon_s32 a1, il2x_sve_neon_s32 a2) { return il2x_sve_out_u32(svhistcnt_z(il2x_sve_mask_s32(a0), il2x_sve_in_s32(a1), il2x_sve_in_s32(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u64 il2x_sv2_CountMatchingElements_s64_s64_s64_ru64(il2x_sve_neon_s64 a0, il2x_sve_neon_s64 a1, il2x_sve_neon_s64 a2) { return il2x_sve_out_u64(svhistcnt_z(il2x_sve_mask_s64(a0), il2x_sve_in_s64(a1), il2x_sve_in_s64(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u32 il2x_sv2_CountMatchingElements_u32_u32_u32_ru32(il2x_sve_neon_u32 a0, il2x_sve_neon_u32 a1, il2x_sve_neon_u32 a2) { return il2x_sve_out_u32(svhistcnt_z(il2x_sve_mask_u32(a0), il2x_sve_in_u32(a1), il2x_sve_in_u32(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u64 il2x_sv2_CountMatchingElements_u64_u64_u64_ru64(il2x_sve_neon_u64 a0, il2x_sve_neon_u64 a1, il2x_sve_neon_u64 a2) { return il2x_sve_out_u64(svhistcnt_z(il2x_sve_mask_u64(a0), il2x_sve_in_u64(a1), il2x_sve_in_u64(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u8 il2x_sv2_CountMatchingElementsIn128BitSegments_u8_u8_ru8(il2x_sve_neon_u8 a0, il2x_sve_neon_u8 a1) { return il2x_sve_out_u8(svhistseg(il2x_sve_in_u8(a0), il2x_sve_in_u8(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u8 il2x_sv2_CountMatchingElementsIn128BitSegments_s8_s8_ru8(il2x_sve_neon_s8 a0, il2x_sve_neon_s8 a1) { return il2x_sve_out_u8(svhistseg(il2x_sve_in_s8(a0), il2x_sve_in_s8(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u8 il2x_sv2_CreateWhileGreaterThanMaskByte_ns32_ns32_ru8(il2x_sve_scalar_s32 a0, il2x_sve_scalar_s32 a1) { return il2x_sve_unmask_u8(svwhilegt_b8(a0, a1)); }
+IL2X_SIMD_INLINE il2x_sve_neon_u8 il2x_sv2_CreateWhileGreaterThanMaskByte_ns64_ns64_ru8(il2x_sve_scalar_s64 a0, il2x_sve_scalar_s64 a1) { return il2x_sve_unmask_u8(svwhilegt_b8(a0, a1)); }
+IL2X_SIMD_INLINE il2x_sve_neon_u8 il2x_sv2_CreateWhileGreaterThanMaskByte_nu32_nu32_ru8(il2x_sve_scalar_u32 a0, il2x_sve_scalar_u32 a1) { return il2x_sve_unmask_u8(svwhilegt_b8(a0, a1)); }
+IL2X_SIMD_INLINE il2x_sve_neon_u8 il2x_sv2_CreateWhileGreaterThanMaskByte_nu64_nu64_ru8(il2x_sve_scalar_u64 a0, il2x_sve_scalar_u64 a1) { return il2x_sve_unmask_u8(svwhilegt_b8(a0, a1)); }
+IL2X_SIMD_INLINE il2x_sve_neon_f64 il2x_sv2_CreateWhileGreaterThanMaskDouble_ns32_ns32_rf64(il2x_sve_scalar_s32 a0, il2x_sve_scalar_s32 a1) { return il2x_sve_unmask_f64(svwhilegt_b64(a0, a1)); }
+IL2X_SIMD_INLINE il2x_sve_neon_f64 il2x_sv2_CreateWhileGreaterThanMaskDouble_ns64_ns64_rf64(il2x_sve_scalar_s64 a0, il2x_sve_scalar_s64 a1) { return il2x_sve_unmask_f64(svwhilegt_b64(a0, a1)); }
+IL2X_SIMD_INLINE il2x_sve_neon_f64 il2x_sv2_CreateWhileGreaterThanMaskDouble_nu32_nu32_rf64(il2x_sve_scalar_u32 a0, il2x_sve_scalar_u32 a1) { return il2x_sve_unmask_f64(svwhilegt_b64(a0, a1)); }
+IL2X_SIMD_INLINE il2x_sve_neon_f64 il2x_sv2_CreateWhileGreaterThanMaskDouble_nu64_nu64_rf64(il2x_sve_scalar_u64 a0, il2x_sve_scalar_u64 a1) { return il2x_sve_unmask_f64(svwhilegt_b64(a0, a1)); }
+IL2X_SIMD_INLINE il2x_sve_neon_s16 il2x_sv2_CreateWhileGreaterThanMaskInt16_ns32_ns32_rs16(il2x_sve_scalar_s32 a0, il2x_sve_scalar_s32 a1) { return il2x_sve_unmask_s16(svwhilegt_b16(a0, a1)); }
+IL2X_SIMD_INLINE il2x_sve_neon_s16 il2x_sv2_CreateWhileGreaterThanMaskInt16_ns64_ns64_rs16(il2x_sve_scalar_s64 a0, il2x_sve_scalar_s64 a1) { return il2x_sve_unmask_s16(svwhilegt_b16(a0, a1)); }
+IL2X_SIMD_INLINE il2x_sve_neon_s16 il2x_sv2_CreateWhileGreaterThanMaskInt16_nu32_nu32_rs16(il2x_sve_scalar_u32 a0, il2x_sve_scalar_u32 a1) { return il2x_sve_unmask_s16(svwhilegt_b16(a0, a1)); }
+IL2X_SIMD_INLINE il2x_sve_neon_s16 il2x_sv2_CreateWhileGreaterThanMaskInt16_nu64_nu64_rs16(il2x_sve_scalar_u64 a0, il2x_sve_scalar_u64 a1) { return il2x_sve_unmask_s16(svwhilegt_b16(a0, a1)); }
+IL2X_SIMD_INLINE il2x_sve_neon_s32 il2x_sv2_CreateWhileGreaterThanMaskInt32_ns32_ns32_rs32(il2x_sve_scalar_s32 a0, il2x_sve_scalar_s32 a1) { return il2x_sve_unmask_s32(svwhilegt_b32(a0, a1)); }
+IL2X_SIMD_INLINE il2x_sve_neon_s32 il2x_sv2_CreateWhileGreaterThanMaskInt32_ns64_ns64_rs32(il2x_sve_scalar_s64 a0, il2x_sve_scalar_s64 a1) { return il2x_sve_unmask_s32(svwhilegt_b32(a0, a1)); }
+IL2X_SIMD_INLINE il2x_sve_neon_s32 il2x_sv2_CreateWhileGreaterThanMaskInt32_nu32_nu32_rs32(il2x_sve_scalar_u32 a0, il2x_sve_scalar_u32 a1) { return il2x_sve_unmask_s32(svwhilegt_b32(a0, a1)); }
+IL2X_SIMD_INLINE il2x_sve_neon_s32 il2x_sv2_CreateWhileGreaterThanMaskInt32_nu64_nu64_rs32(il2x_sve_scalar_u64 a0, il2x_sve_scalar_u64 a1) { return il2x_sve_unmask_s32(svwhilegt_b32(a0, a1)); }
+IL2X_SIMD_INLINE il2x_sve_neon_s64 il2x_sv2_CreateWhileGreaterThanMaskInt64_ns32_ns32_rs64(il2x_sve_scalar_s32 a0, il2x_sve_scalar_s32 a1) { return il2x_sve_unmask_s64(svwhilegt_b64(a0, a1)); }
+IL2X_SIMD_INLINE il2x_sve_neon_s64 il2x_sv2_CreateWhileGreaterThanMaskInt64_ns64_ns64_rs64(il2x_sve_scalar_s64 a0, il2x_sve_scalar_s64 a1) { return il2x_sve_unmask_s64(svwhilegt_b64(a0, a1)); }
+IL2X_SIMD_INLINE il2x_sve_neon_s64 il2x_sv2_CreateWhileGreaterThanMaskInt64_nu32_nu32_rs64(il2x_sve_scalar_u32 a0, il2x_sve_scalar_u32 a1) { return il2x_sve_unmask_s64(svwhilegt_b64(a0, a1)); }
+IL2X_SIMD_INLINE il2x_sve_neon_s64 il2x_sv2_CreateWhileGreaterThanMaskInt64_nu64_nu64_rs64(il2x_sve_scalar_u64 a0, il2x_sve_scalar_u64 a1) { return il2x_sve_unmask_s64(svwhilegt_b64(a0, a1)); }
+IL2X_SIMD_INLINE il2x_sve_neon_s8 il2x_sv2_CreateWhileGreaterThanMaskSByte_ns32_ns32_rs8(il2x_sve_scalar_s32 a0, il2x_sve_scalar_s32 a1) { return il2x_sve_unmask_s8(svwhilegt_b8(a0, a1)); }
+IL2X_SIMD_INLINE il2x_sve_neon_s8 il2x_sv2_CreateWhileGreaterThanMaskSByte_ns64_ns64_rs8(il2x_sve_scalar_s64 a0, il2x_sve_scalar_s64 a1) { return il2x_sve_unmask_s8(svwhilegt_b8(a0, a1)); }
+IL2X_SIMD_INLINE il2x_sve_neon_s8 il2x_sv2_CreateWhileGreaterThanMaskSByte_nu32_nu32_rs8(il2x_sve_scalar_u32 a0, il2x_sve_scalar_u32 a1) { return il2x_sve_unmask_s8(svwhilegt_b8(a0, a1)); }
+IL2X_SIMD_INLINE il2x_sve_neon_s8 il2x_sv2_CreateWhileGreaterThanMaskSByte_nu64_nu64_rs8(il2x_sve_scalar_u64 a0, il2x_sve_scalar_u64 a1) { return il2x_sve_unmask_s8(svwhilegt_b8(a0, a1)); }
+IL2X_SIMD_INLINE il2x_sve_neon_f32 il2x_sv2_CreateWhileGreaterThanMaskSingle_ns32_ns32_rf32(il2x_sve_scalar_s32 a0, il2x_sve_scalar_s32 a1) { return il2x_sve_unmask_f32(svwhilegt_b32(a0, a1)); }
+IL2X_SIMD_INLINE il2x_sve_neon_f32 il2x_sv2_CreateWhileGreaterThanMaskSingle_ns64_ns64_rf32(il2x_sve_scalar_s64 a0, il2x_sve_scalar_s64 a1) { return il2x_sve_unmask_f32(svwhilegt_b32(a0, a1)); }
+IL2X_SIMD_INLINE il2x_sve_neon_f32 il2x_sv2_CreateWhileGreaterThanMaskSingle_nu32_nu32_rf32(il2x_sve_scalar_u32 a0, il2x_sve_scalar_u32 a1) { return il2x_sve_unmask_f32(svwhilegt_b32(a0, a1)); }
+IL2X_SIMD_INLINE il2x_sve_neon_f32 il2x_sv2_CreateWhileGreaterThanMaskSingle_nu64_nu64_rf32(il2x_sve_scalar_u64 a0, il2x_sve_scalar_u64 a1) { return il2x_sve_unmask_f32(svwhilegt_b32(a0, a1)); }
+IL2X_SIMD_INLINE il2x_sve_neon_u16 il2x_sv2_CreateWhileGreaterThanMaskUInt16_ns32_ns32_ru16(il2x_sve_scalar_s32 a0, il2x_sve_scalar_s32 a1) { return il2x_sve_unmask_u16(svwhilegt_b16(a0, a1)); }
+IL2X_SIMD_INLINE il2x_sve_neon_u16 il2x_sv2_CreateWhileGreaterThanMaskUInt16_ns64_ns64_ru16(il2x_sve_scalar_s64 a0, il2x_sve_scalar_s64 a1) { return il2x_sve_unmask_u16(svwhilegt_b16(a0, a1)); }
+IL2X_SIMD_INLINE il2x_sve_neon_u16 il2x_sv2_CreateWhileGreaterThanMaskUInt16_nu32_nu32_ru16(il2x_sve_scalar_u32 a0, il2x_sve_scalar_u32 a1) { return il2x_sve_unmask_u16(svwhilegt_b16(a0, a1)); }
+IL2X_SIMD_INLINE il2x_sve_neon_u16 il2x_sv2_CreateWhileGreaterThanMaskUInt16_nu64_nu64_ru16(il2x_sve_scalar_u64 a0, il2x_sve_scalar_u64 a1) { return il2x_sve_unmask_u16(svwhilegt_b16(a0, a1)); }
+IL2X_SIMD_INLINE il2x_sve_neon_u32 il2x_sv2_CreateWhileGreaterThanMaskUInt32_ns32_ns32_ru32(il2x_sve_scalar_s32 a0, il2x_sve_scalar_s32 a1) { return il2x_sve_unmask_u32(svwhilegt_b32(a0, a1)); }
+IL2X_SIMD_INLINE il2x_sve_neon_u32 il2x_sv2_CreateWhileGreaterThanMaskUInt32_ns64_ns64_ru32(il2x_sve_scalar_s64 a0, il2x_sve_scalar_s64 a1) { return il2x_sve_unmask_u32(svwhilegt_b32(a0, a1)); }
+IL2X_SIMD_INLINE il2x_sve_neon_u32 il2x_sv2_CreateWhileGreaterThanMaskUInt32_nu32_nu32_ru32(il2x_sve_scalar_u32 a0, il2x_sve_scalar_u32 a1) { return il2x_sve_unmask_u32(svwhilegt_b32(a0, a1)); }
+IL2X_SIMD_INLINE il2x_sve_neon_u32 il2x_sv2_CreateWhileGreaterThanMaskUInt32_nu64_nu64_ru32(il2x_sve_scalar_u64 a0, il2x_sve_scalar_u64 a1) { return il2x_sve_unmask_u32(svwhilegt_b32(a0, a1)); }
+IL2X_SIMD_INLINE il2x_sve_neon_u64 il2x_sv2_CreateWhileGreaterThanMaskUInt64_ns32_ns32_ru64(il2x_sve_scalar_s32 a0, il2x_sve_scalar_s32 a1) { return il2x_sve_unmask_u64(svwhilegt_b64(a0, a1)); }
+IL2X_SIMD_INLINE il2x_sve_neon_u64 il2x_sv2_CreateWhileGreaterThanMaskUInt64_ns64_ns64_ru64(il2x_sve_scalar_s64 a0, il2x_sve_scalar_s64 a1) { return il2x_sve_unmask_u64(svwhilegt_b64(a0, a1)); }
+IL2X_SIMD_INLINE il2x_sve_neon_u64 il2x_sv2_CreateWhileGreaterThanMaskUInt64_nu32_nu32_ru64(il2x_sve_scalar_u32 a0, il2x_sve_scalar_u32 a1) { return il2x_sve_unmask_u64(svwhilegt_b64(a0, a1)); }
+IL2X_SIMD_INLINE il2x_sve_neon_u64 il2x_sv2_CreateWhileGreaterThanMaskUInt64_nu64_nu64_ru64(il2x_sve_scalar_u64 a0, il2x_sve_scalar_u64 a1) { return il2x_sve_unmask_u64(svwhilegt_b64(a0, a1)); }
+IL2X_SIMD_INLINE il2x_sve_neon_u8 il2x_sv2_CreateWhileGreaterThanOrEqualMaskByte_ns32_ns32_ru8(il2x_sve_scalar_s32 a0, il2x_sve_scalar_s32 a1) { return il2x_sve_unmask_u8(svwhilege_b8(a0, a1)); }
+IL2X_SIMD_INLINE il2x_sve_neon_u8 il2x_sv2_CreateWhileGreaterThanOrEqualMaskByte_ns64_ns64_ru8(il2x_sve_scalar_s64 a0, il2x_sve_scalar_s64 a1) { return il2x_sve_unmask_u8(svwhilege_b8(a0, a1)); }
+IL2X_SIMD_INLINE il2x_sve_neon_u8 il2x_sv2_CreateWhileGreaterThanOrEqualMaskByte_nu32_nu32_ru8(il2x_sve_scalar_u32 a0, il2x_sve_scalar_u32 a1) { return il2x_sve_unmask_u8(svwhilege_b8(a0, a1)); }
+IL2X_SIMD_INLINE il2x_sve_neon_u8 il2x_sv2_CreateWhileGreaterThanOrEqualMaskByte_nu64_nu64_ru8(il2x_sve_scalar_u64 a0, il2x_sve_scalar_u64 a1) { return il2x_sve_unmask_u8(svwhilege_b8(a0, a1)); }
+IL2X_SIMD_INLINE il2x_sve_neon_f64 il2x_sv2_CreateWhileGreaterThanOrEqualMaskDouble_ns32_ns32_rf64(il2x_sve_scalar_s32 a0, il2x_sve_scalar_s32 a1) { return il2x_sve_unmask_f64(svwhilege_b64(a0, a1)); }
+IL2X_SIMD_INLINE il2x_sve_neon_f64 il2x_sv2_CreateWhileGreaterThanOrEqualMaskDouble_ns64_ns64_rf64(il2x_sve_scalar_s64 a0, il2x_sve_scalar_s64 a1) { return il2x_sve_unmask_f64(svwhilege_b64(a0, a1)); }
+IL2X_SIMD_INLINE il2x_sve_neon_f64 il2x_sv2_CreateWhileGreaterThanOrEqualMaskDouble_nu32_nu32_rf64(il2x_sve_scalar_u32 a0, il2x_sve_scalar_u32 a1) { return il2x_sve_unmask_f64(svwhilege_b64(a0, a1)); }
+IL2X_SIMD_INLINE il2x_sve_neon_f64 il2x_sv2_CreateWhileGreaterThanOrEqualMaskDouble_nu64_nu64_rf64(il2x_sve_scalar_u64 a0, il2x_sve_scalar_u64 a1) { return il2x_sve_unmask_f64(svwhilege_b64(a0, a1)); }
+IL2X_SIMD_INLINE il2x_sve_neon_s16 il2x_sv2_CreateWhileGreaterThanOrEqualMaskInt16_ns32_ns32_rs16(il2x_sve_scalar_s32 a0, il2x_sve_scalar_s32 a1) { return il2x_sve_unmask_s16(svwhilege_b16(a0, a1)); }
+IL2X_SIMD_INLINE il2x_sve_neon_s16 il2x_sv2_CreateWhileGreaterThanOrEqualMaskInt16_ns64_ns64_rs16(il2x_sve_scalar_s64 a0, il2x_sve_scalar_s64 a1) { return il2x_sve_unmask_s16(svwhilege_b16(a0, a1)); }
+IL2X_SIMD_INLINE il2x_sve_neon_s16 il2x_sv2_CreateWhileGreaterThanOrEqualMaskInt16_nu32_nu32_rs16(il2x_sve_scalar_u32 a0, il2x_sve_scalar_u32 a1) { return il2x_sve_unmask_s16(svwhilege_b16(a0, a1)); }
+IL2X_SIMD_INLINE il2x_sve_neon_s16 il2x_sv2_CreateWhileGreaterThanOrEqualMaskInt16_nu64_nu64_rs16(il2x_sve_scalar_u64 a0, il2x_sve_scalar_u64 a1) { return il2x_sve_unmask_s16(svwhilege_b16(a0, a1)); }
+IL2X_SIMD_INLINE il2x_sve_neon_s32 il2x_sv2_CreateWhileGreaterThanOrEqualMaskInt32_ns32_ns32_rs32(il2x_sve_scalar_s32 a0, il2x_sve_scalar_s32 a1) { return il2x_sve_unmask_s32(svwhilege_b32(a0, a1)); }
+IL2X_SIMD_INLINE il2x_sve_neon_s32 il2x_sv2_CreateWhileGreaterThanOrEqualMaskInt32_ns64_ns64_rs32(il2x_sve_scalar_s64 a0, il2x_sve_scalar_s64 a1) { return il2x_sve_unmask_s32(svwhilege_b32(a0, a1)); }
+IL2X_SIMD_INLINE il2x_sve_neon_s32 il2x_sv2_CreateWhileGreaterThanOrEqualMaskInt32_nu32_nu32_rs32(il2x_sve_scalar_u32 a0, il2x_sve_scalar_u32 a1) { return il2x_sve_unmask_s32(svwhilege_b32(a0, a1)); }
+IL2X_SIMD_INLINE il2x_sve_neon_s32 il2x_sv2_CreateWhileGreaterThanOrEqualMaskInt32_nu64_nu64_rs32(il2x_sve_scalar_u64 a0, il2x_sve_scalar_u64 a1) { return il2x_sve_unmask_s32(svwhilege_b32(a0, a1)); }
+IL2X_SIMD_INLINE il2x_sve_neon_s64 il2x_sv2_CreateWhileGreaterThanOrEqualMaskInt64_ns32_ns32_rs64(il2x_sve_scalar_s32 a0, il2x_sve_scalar_s32 a1) { return il2x_sve_unmask_s64(svwhilege_b64(a0, a1)); }
+IL2X_SIMD_INLINE il2x_sve_neon_s64 il2x_sv2_CreateWhileGreaterThanOrEqualMaskInt64_ns64_ns64_rs64(il2x_sve_scalar_s64 a0, il2x_sve_scalar_s64 a1) { return il2x_sve_unmask_s64(svwhilege_b64(a0, a1)); }
+IL2X_SIMD_INLINE il2x_sve_neon_s64 il2x_sv2_CreateWhileGreaterThanOrEqualMaskInt64_nu32_nu32_rs64(il2x_sve_scalar_u32 a0, il2x_sve_scalar_u32 a1) { return il2x_sve_unmask_s64(svwhilege_b64(a0, a1)); }
+IL2X_SIMD_INLINE il2x_sve_neon_s64 il2x_sv2_CreateWhileGreaterThanOrEqualMaskInt64_nu64_nu64_rs64(il2x_sve_scalar_u64 a0, il2x_sve_scalar_u64 a1) { return il2x_sve_unmask_s64(svwhilege_b64(a0, a1)); }
+IL2X_SIMD_INLINE il2x_sve_neon_s8 il2x_sv2_CreateWhileGreaterThanOrEqualMaskSByte_ns32_ns32_rs8(il2x_sve_scalar_s32 a0, il2x_sve_scalar_s32 a1) { return il2x_sve_unmask_s8(svwhilege_b8(a0, a1)); }
+IL2X_SIMD_INLINE il2x_sve_neon_s8 il2x_sv2_CreateWhileGreaterThanOrEqualMaskSByte_ns64_ns64_rs8(il2x_sve_scalar_s64 a0, il2x_sve_scalar_s64 a1) { return il2x_sve_unmask_s8(svwhilege_b8(a0, a1)); }
+IL2X_SIMD_INLINE il2x_sve_neon_s8 il2x_sv2_CreateWhileGreaterThanOrEqualMaskSByte_nu32_nu32_rs8(il2x_sve_scalar_u32 a0, il2x_sve_scalar_u32 a1) { return il2x_sve_unmask_s8(svwhilege_b8(a0, a1)); }
+IL2X_SIMD_INLINE il2x_sve_neon_s8 il2x_sv2_CreateWhileGreaterThanOrEqualMaskSByte_nu64_nu64_rs8(il2x_sve_scalar_u64 a0, il2x_sve_scalar_u64 a1) { return il2x_sve_unmask_s8(svwhilege_b8(a0, a1)); }
+IL2X_SIMD_INLINE il2x_sve_neon_f32 il2x_sv2_CreateWhileGreaterThanOrEqualMaskSingle_ns32_ns32_rf32(il2x_sve_scalar_s32 a0, il2x_sve_scalar_s32 a1) { return il2x_sve_unmask_f32(svwhilege_b32(a0, a1)); }
+IL2X_SIMD_INLINE il2x_sve_neon_f32 il2x_sv2_CreateWhileGreaterThanOrEqualMaskSingle_ns64_ns64_rf32(il2x_sve_scalar_s64 a0, il2x_sve_scalar_s64 a1) { return il2x_sve_unmask_f32(svwhilege_b32(a0, a1)); }
+IL2X_SIMD_INLINE il2x_sve_neon_f32 il2x_sv2_CreateWhileGreaterThanOrEqualMaskSingle_nu32_nu32_rf32(il2x_sve_scalar_u32 a0, il2x_sve_scalar_u32 a1) { return il2x_sve_unmask_f32(svwhilege_b32(a0, a1)); }
+IL2X_SIMD_INLINE il2x_sve_neon_f32 il2x_sv2_CreateWhileGreaterThanOrEqualMaskSingle_nu64_nu64_rf32(il2x_sve_scalar_u64 a0, il2x_sve_scalar_u64 a1) { return il2x_sve_unmask_f32(svwhilege_b32(a0, a1)); }
+IL2X_SIMD_INLINE il2x_sve_neon_u16 il2x_sv2_CreateWhileGreaterThanOrEqualMaskUInt16_ns32_ns32_ru16(il2x_sve_scalar_s32 a0, il2x_sve_scalar_s32 a1) { return il2x_sve_unmask_u16(svwhilege_b16(a0, a1)); }
+IL2X_SIMD_INLINE il2x_sve_neon_u16 il2x_sv2_CreateWhileGreaterThanOrEqualMaskUInt16_ns64_ns64_ru16(il2x_sve_scalar_s64 a0, il2x_sve_scalar_s64 a1) { return il2x_sve_unmask_u16(svwhilege_b16(a0, a1)); }
+IL2X_SIMD_INLINE il2x_sve_neon_u16 il2x_sv2_CreateWhileGreaterThanOrEqualMaskUInt16_nu32_nu32_ru16(il2x_sve_scalar_u32 a0, il2x_sve_scalar_u32 a1) { return il2x_sve_unmask_u16(svwhilege_b16(a0, a1)); }
+IL2X_SIMD_INLINE il2x_sve_neon_u16 il2x_sv2_CreateWhileGreaterThanOrEqualMaskUInt16_nu64_nu64_ru16(il2x_sve_scalar_u64 a0, il2x_sve_scalar_u64 a1) { return il2x_sve_unmask_u16(svwhilege_b16(a0, a1)); }
+IL2X_SIMD_INLINE il2x_sve_neon_u32 il2x_sv2_CreateWhileGreaterThanOrEqualMaskUInt32_ns32_ns32_ru32(il2x_sve_scalar_s32 a0, il2x_sve_scalar_s32 a1) { return il2x_sve_unmask_u32(svwhilege_b32(a0, a1)); }
+IL2X_SIMD_INLINE il2x_sve_neon_u32 il2x_sv2_CreateWhileGreaterThanOrEqualMaskUInt32_ns64_ns64_ru32(il2x_sve_scalar_s64 a0, il2x_sve_scalar_s64 a1) { return il2x_sve_unmask_u32(svwhilege_b32(a0, a1)); }
+IL2X_SIMD_INLINE il2x_sve_neon_u32 il2x_sv2_CreateWhileGreaterThanOrEqualMaskUInt32_nu32_nu32_ru32(il2x_sve_scalar_u32 a0, il2x_sve_scalar_u32 a1) { return il2x_sve_unmask_u32(svwhilege_b32(a0, a1)); }
+IL2X_SIMD_INLINE il2x_sve_neon_u32 il2x_sv2_CreateWhileGreaterThanOrEqualMaskUInt32_nu64_nu64_ru32(il2x_sve_scalar_u64 a0, il2x_sve_scalar_u64 a1) { return il2x_sve_unmask_u32(svwhilege_b32(a0, a1)); }
+IL2X_SIMD_INLINE il2x_sve_neon_u64 il2x_sv2_CreateWhileGreaterThanOrEqualMaskUInt64_ns32_ns32_ru64(il2x_sve_scalar_s32 a0, il2x_sve_scalar_s32 a1) { return il2x_sve_unmask_u64(svwhilege_b64(a0, a1)); }
+IL2X_SIMD_INLINE il2x_sve_neon_u64 il2x_sv2_CreateWhileGreaterThanOrEqualMaskUInt64_ns64_ns64_ru64(il2x_sve_scalar_s64 a0, il2x_sve_scalar_s64 a1) { return il2x_sve_unmask_u64(svwhilege_b64(a0, a1)); }
+IL2X_SIMD_INLINE il2x_sve_neon_u64 il2x_sv2_CreateWhileGreaterThanOrEqualMaskUInt64_nu32_nu32_ru64(il2x_sve_scalar_u32 a0, il2x_sve_scalar_u32 a1) { return il2x_sve_unmask_u64(svwhilege_b64(a0, a1)); }
+IL2X_SIMD_INLINE il2x_sve_neon_u64 il2x_sv2_CreateWhileGreaterThanOrEqualMaskUInt64_nu64_nu64_ru64(il2x_sve_scalar_u64 a0, il2x_sve_scalar_u64 a1) { return il2x_sve_unmask_u64(svwhilege_b64(a0, a1)); }
+IL2X_SIMD_INLINE il2x_sve_neon_u8 il2x_sv2_CreateWhileReadAfterWriteMaskByte_pu8_pu8_ru8(void* a0, void* a1) { return il2x_sve_unmask_u8(svwhilerw((il2x_sve_scalar_u8*)a0, (il2x_sve_scalar_u8*)a1)); }
+IL2X_SIMD_INLINE il2x_sve_neon_f64 il2x_sv2_CreateWhileReadAfterWriteMaskDouble_pf64_pf64_rf64(void* a0, void* a1) { return il2x_sve_unmask_f64(svwhilerw((il2x_sve_scalar_f64*)a0, (il2x_sve_scalar_f64*)a1)); }
+IL2X_SIMD_INLINE il2x_sve_neon_s16 il2x_sv2_CreateWhileReadAfterWriteMaskInt16_ps16_ps16_rs16(void* a0, void* a1) { return il2x_sve_unmask_s16(svwhilerw((il2x_sve_scalar_s16*)a0, (il2x_sve_scalar_s16*)a1)); }
+IL2X_SIMD_INLINE il2x_sve_neon_s32 il2x_sv2_CreateWhileReadAfterWriteMaskInt32_ps32_ps32_rs32(void* a0, void* a1) { return il2x_sve_unmask_s32(svwhilerw((il2x_sve_scalar_s32*)a0, (il2x_sve_scalar_s32*)a1)); }
+IL2X_SIMD_INLINE il2x_sve_neon_s64 il2x_sv2_CreateWhileReadAfterWriteMaskInt64_ps64_ps64_rs64(void* a0, void* a1) { return il2x_sve_unmask_s64(svwhilerw((il2x_sve_scalar_s64*)a0, (il2x_sve_scalar_s64*)a1)); }
+IL2X_SIMD_INLINE il2x_sve_neon_s8 il2x_sv2_CreateWhileReadAfterWriteMaskSByte_ps8_ps8_rs8(void* a0, void* a1) { return il2x_sve_unmask_s8(svwhilerw((il2x_sve_scalar_s8*)a0, (il2x_sve_scalar_s8*)a1)); }
+IL2X_SIMD_INLINE il2x_sve_neon_f32 il2x_sv2_CreateWhileReadAfterWriteMaskSingle_pf32_pf32_rf32(void* a0, void* a1) { return il2x_sve_unmask_f32(svwhilerw((il2x_sve_scalar_f32*)a0, (il2x_sve_scalar_f32*)a1)); }
+IL2X_SIMD_INLINE il2x_sve_neon_u16 il2x_sv2_CreateWhileReadAfterWriteMaskUInt16_pu16_pu16_ru16(void* a0, void* a1) { return il2x_sve_unmask_u16(svwhilerw((il2x_sve_scalar_u16*)a0, (il2x_sve_scalar_u16*)a1)); }
+IL2X_SIMD_INLINE il2x_sve_neon_u32 il2x_sv2_CreateWhileReadAfterWriteMaskUInt32_pu32_pu32_ru32(void* a0, void* a1) { return il2x_sve_unmask_u32(svwhilerw((il2x_sve_scalar_u32*)a0, (il2x_sve_scalar_u32*)a1)); }
+IL2X_SIMD_INLINE il2x_sve_neon_u64 il2x_sv2_CreateWhileReadAfterWriteMaskUInt64_pu64_pu64_ru64(void* a0, void* a1) { return il2x_sve_unmask_u64(svwhilerw((il2x_sve_scalar_u64*)a0, (il2x_sve_scalar_u64*)a1)); }
+IL2X_SIMD_INLINE il2x_sve_neon_u8 il2x_sv2_CreateWhileWriteAfterReadMaskByte_pu8_pu8_ru8(void* a0, void* a1) { return il2x_sve_unmask_u8(svwhilewr((il2x_sve_scalar_u8*)a0, (il2x_sve_scalar_u8*)a1)); }
+IL2X_SIMD_INLINE il2x_sve_neon_f64 il2x_sv2_CreateWhileWriteAfterReadMaskDouble_pf64_pf64_rf64(void* a0, void* a1) { return il2x_sve_unmask_f64(svwhilewr((il2x_sve_scalar_f64*)a0, (il2x_sve_scalar_f64*)a1)); }
+IL2X_SIMD_INLINE il2x_sve_neon_s16 il2x_sv2_CreateWhileWriteAfterReadMaskInt16_ps16_ps16_rs16(void* a0, void* a1) { return il2x_sve_unmask_s16(svwhilewr((il2x_sve_scalar_s16*)a0, (il2x_sve_scalar_s16*)a1)); }
+IL2X_SIMD_INLINE il2x_sve_neon_s32 il2x_sv2_CreateWhileWriteAfterReadMaskInt32_ps32_ps32_rs32(void* a0, void* a1) { return il2x_sve_unmask_s32(svwhilewr((il2x_sve_scalar_s32*)a0, (il2x_sve_scalar_s32*)a1)); }
+IL2X_SIMD_INLINE il2x_sve_neon_s64 il2x_sv2_CreateWhileWriteAfterReadMaskInt64_ps64_ps64_rs64(void* a0, void* a1) { return il2x_sve_unmask_s64(svwhilewr((il2x_sve_scalar_s64*)a0, (il2x_sve_scalar_s64*)a1)); }
+IL2X_SIMD_INLINE il2x_sve_neon_s8 il2x_sv2_CreateWhileWriteAfterReadMaskSByte_ps8_ps8_rs8(void* a0, void* a1) { return il2x_sve_unmask_s8(svwhilewr((il2x_sve_scalar_s8*)a0, (il2x_sve_scalar_s8*)a1)); }
+IL2X_SIMD_INLINE il2x_sve_neon_f32 il2x_sv2_CreateWhileWriteAfterReadMaskSingle_pf32_pf32_rf32(void* a0, void* a1) { return il2x_sve_unmask_f32(svwhilewr((il2x_sve_scalar_f32*)a0, (il2x_sve_scalar_f32*)a1)); }
+IL2X_SIMD_INLINE il2x_sve_neon_u16 il2x_sv2_CreateWhileWriteAfterReadMaskUInt16_pu16_pu16_ru16(void* a0, void* a1) { return il2x_sve_unmask_u16(svwhilewr((il2x_sve_scalar_u16*)a0, (il2x_sve_scalar_u16*)a1)); }
+IL2X_SIMD_INLINE il2x_sve_neon_u32 il2x_sv2_CreateWhileWriteAfterReadMaskUInt32_pu32_pu32_ru32(void* a0, void* a1) { return il2x_sve_unmask_u32(svwhilewr((il2x_sve_scalar_u32*)a0, (il2x_sve_scalar_u32*)a1)); }
+IL2X_SIMD_INLINE il2x_sve_neon_u64 il2x_sv2_CreateWhileWriteAfterReadMaskUInt64_pu64_pu64_ru64(void* a0, void* a1) { return il2x_sve_unmask_u64(svwhilewr((il2x_sve_scalar_u64*)a0, (il2x_sve_scalar_u64*)a1)); }
+IL2X_SIMD_INLINE il2x_sve_neon_s32 il2x_sv2_DotProductRotateComplex_s32_s8_s8_nu8_rs32(il2x_sve_neon_s32 a0, il2x_sve_neon_s8 a1, il2x_sve_neon_s8 a2, int a3) { switch (a3) { case 0: return il2x_sve_out_s32(svcdot(il2x_sve_in_s32(a0), il2x_sve_in_s8(a1), il2x_sve_in_s8(a2), 0)); case 1: return il2x_sve_out_s32(svcdot(il2x_sve_in_s32(a0), il2x_sve_in_s8(a1), il2x_sve_in_s8(a2), 90)); case 2: return il2x_sve_out_s32(svcdot(il2x_sve_in_s32(a0), il2x_sve_in_s8(a1), il2x_sve_in_s8(a2), 180)); default: return il2x_sve_out_s32(svcdot(il2x_sve_in_s32(a0), il2x_sve_in_s8(a1), il2x_sve_in_s8(a2), 270)); } }
+IL2X_SIMD_INLINE il2x_sve_neon_s64 il2x_sv2_DotProductRotateComplex_s64_s16_s16_nu8_rs64(il2x_sve_neon_s64 a0, il2x_sve_neon_s16 a1, il2x_sve_neon_s16 a2, int a3) { switch (a3) { case 0: return il2x_sve_out_s64(svcdot(il2x_sve_in_s64(a0), il2x_sve_in_s16(a1), il2x_sve_in_s16(a2), 0)); case 1: return il2x_sve_out_s64(svcdot(il2x_sve_in_s64(a0), il2x_sve_in_s16(a1), il2x_sve_in_s16(a2), 90)); case 2: return il2x_sve_out_s64(svcdot(il2x_sve_in_s64(a0), il2x_sve_in_s16(a1), il2x_sve_in_s16(a2), 180)); default: return il2x_sve_out_s64(svcdot(il2x_sve_in_s64(a0), il2x_sve_in_s16(a1), il2x_sve_in_s16(a2), 270)); } }
+IL2X_SIMD_INLINE il2x_sve_neon_s32 il2x_sv2_DotProductRotateComplexBySelectedIndex_s32_s8_s8_nu8_nu8_rs32(il2x_sve_neon_s32 a0, il2x_sve_neon_s8 a1, il2x_sve_neon_s8 a2, int a3, int a4) { switch (a3 * 4 + a4) { case 0: return il2x_sve_out_s32(svcdot_lane(il2x_sve_in_s32(a0), il2x_sve_in_s8(a1), il2x_sve_in_s8(a2), 0, 0)); case 1: return il2x_sve_out_s32(svcdot_lane(il2x_sve_in_s32(a0), il2x_sve_in_s8(a1), il2x_sve_in_s8(a2), 0, 90)); case 2: return il2x_sve_out_s32(svcdot_lane(il2x_sve_in_s32(a0), il2x_sve_in_s8(a1), il2x_sve_in_s8(a2), 0, 180)); case 3: return il2x_sve_out_s32(svcdot_lane(il2x_sve_in_s32(a0), il2x_sve_in_s8(a1), il2x_sve_in_s8(a2), 0, 270)); case 4: return il2x_sve_out_s32(svcdot_lane(il2x_sve_in_s32(a0), il2x_sve_in_s8(a1), il2x_sve_in_s8(a2), 1, 0)); case 5: return il2x_sve_out_s32(svcdot_lane(il2x_sve_in_s32(a0), il2x_sve_in_s8(a1), il2x_sve_in_s8(a2), 1, 90)); case 6: return il2x_sve_out_s32(svcdot_lane(il2x_sve_in_s32(a0), il2x_sve_in_s8(a1), il2x_sve_in_s8(a2), 1, 180)); default: return il2x_sve_out_s32(svcdot_lane(il2x_sve_in_s32(a0), il2x_sve_in_s8(a1), il2x_sve_in_s8(a2), 1, 270)); } }
+IL2X_SIMD_INLINE il2x_sve_neon_s64 il2x_sv2_DotProductRotateComplexBySelectedIndex_s64_s16_s16_nu8_nu8_rs64(il2x_sve_neon_s64 a0, il2x_sve_neon_s16 a1, il2x_sve_neon_s16 a2, int a3, int a4) { switch (a3 * 4 + a4) { case 0: return il2x_sve_out_s64(svcdot_lane(il2x_sve_in_s64(a0), il2x_sve_in_s16(a1), il2x_sve_in_s16(a2), 0, 0)); case 1: return il2x_sve_out_s64(svcdot_lane(il2x_sve_in_s64(a0), il2x_sve_in_s16(a1), il2x_sve_in_s16(a2), 0, 90)); case 2: return il2x_sve_out_s64(svcdot_lane(il2x_sve_in_s64(a0), il2x_sve_in_s16(a1), il2x_sve_in_s16(a2), 0, 180)); default: return il2x_sve_out_s64(svcdot_lane(il2x_sve_in_s64(a0), il2x_sve_in_s16(a1), il2x_sve_in_s16(a2), 0, 270)); } }
+IL2X_SIMD_INLINE il2x_sve_neon_u8 il2x_sv2_FusedAddHalving_u8_u8_ru8(il2x_sve_neon_u8 a0, il2x_sve_neon_u8 a1) { return il2x_sve_out_u8(svhadd_x(svptrue_b8(), il2x_sve_in_u8(a0), il2x_sve_in_u8(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s32 il2x_sv2_FusedAddHalving_s32_s32_rs32(il2x_sve_neon_s32 a0, il2x_sve_neon_s32 a1) { return il2x_sve_out_s32(svhadd_x(svptrue_b32(), il2x_sve_in_s32(a0), il2x_sve_in_s32(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s64 il2x_sv2_FusedAddHalving_s64_s64_rs64(il2x_sve_neon_s64 a0, il2x_sve_neon_s64 a1) { return il2x_sve_out_s64(svhadd_x(svptrue_b64(), il2x_sve_in_s64(a0), il2x_sve_in_s64(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s8 il2x_sv2_FusedAddHalving_s8_s8_rs8(il2x_sve_neon_s8 a0, il2x_sve_neon_s8 a1) { return il2x_sve_out_s8(svhadd_x(svptrue_b8(), il2x_sve_in_s8(a0), il2x_sve_in_s8(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s16 il2x_sv2_FusedAddHalving_s16_s16_rs16(il2x_sve_neon_s16 a0, il2x_sve_neon_s16 a1) { return il2x_sve_out_s16(svhadd_x(svptrue_b16(), il2x_sve_in_s16(a0), il2x_sve_in_s16(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u32 il2x_sv2_FusedAddHalving_u32_u32_ru32(il2x_sve_neon_u32 a0, il2x_sve_neon_u32 a1) { return il2x_sve_out_u32(svhadd_x(svptrue_b32(), il2x_sve_in_u32(a0), il2x_sve_in_u32(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u64 il2x_sv2_FusedAddHalving_u64_u64_ru64(il2x_sve_neon_u64 a0, il2x_sve_neon_u64 a1) { return il2x_sve_out_u64(svhadd_x(svptrue_b64(), il2x_sve_in_u64(a0), il2x_sve_in_u64(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u16 il2x_sv2_FusedAddHalving_u16_u16_ru16(il2x_sve_neon_u16 a0, il2x_sve_neon_u16 a1) { return il2x_sve_out_u16(svhadd_x(svptrue_b16(), il2x_sve_in_u16(a0), il2x_sve_in_u16(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u8 il2x_sv2_FusedAddRoundedHalving_u8_u8_ru8(il2x_sve_neon_u8 a0, il2x_sve_neon_u8 a1) { return il2x_sve_out_u8(svrhadd_x(svptrue_b8(), il2x_sve_in_u8(a0), il2x_sve_in_u8(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s32 il2x_sv2_FusedAddRoundedHalving_s32_s32_rs32(il2x_sve_neon_s32 a0, il2x_sve_neon_s32 a1) { return il2x_sve_out_s32(svrhadd_x(svptrue_b32(), il2x_sve_in_s32(a0), il2x_sve_in_s32(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s64 il2x_sv2_FusedAddRoundedHalving_s64_s64_rs64(il2x_sve_neon_s64 a0, il2x_sve_neon_s64 a1) { return il2x_sve_out_s64(svrhadd_x(svptrue_b64(), il2x_sve_in_s64(a0), il2x_sve_in_s64(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s8 il2x_sv2_FusedAddRoundedHalving_s8_s8_rs8(il2x_sve_neon_s8 a0, il2x_sve_neon_s8 a1) { return il2x_sve_out_s8(svrhadd_x(svptrue_b8(), il2x_sve_in_s8(a0), il2x_sve_in_s8(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s16 il2x_sv2_FusedAddRoundedHalving_s16_s16_rs16(il2x_sve_neon_s16 a0, il2x_sve_neon_s16 a1) { return il2x_sve_out_s16(svrhadd_x(svptrue_b16(), il2x_sve_in_s16(a0), il2x_sve_in_s16(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u32 il2x_sv2_FusedAddRoundedHalving_u32_u32_ru32(il2x_sve_neon_u32 a0, il2x_sve_neon_u32 a1) { return il2x_sve_out_u32(svrhadd_x(svptrue_b32(), il2x_sve_in_u32(a0), il2x_sve_in_u32(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u64 il2x_sv2_FusedAddRoundedHalving_u64_u64_ru64(il2x_sve_neon_u64 a0, il2x_sve_neon_u64 a1) { return il2x_sve_out_u64(svrhadd_x(svptrue_b64(), il2x_sve_in_u64(a0), il2x_sve_in_u64(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u16 il2x_sv2_FusedAddRoundedHalving_u16_u16_ru16(il2x_sve_neon_u16 a0, il2x_sve_neon_u16 a1) { return il2x_sve_out_u16(svrhadd_x(svptrue_b16(), il2x_sve_in_u16(a0), il2x_sve_in_u16(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u8 il2x_sv2_FusedSubtractHalving_u8_u8_ru8(il2x_sve_neon_u8 a0, il2x_sve_neon_u8 a1) { return il2x_sve_out_u8(svhsub_x(svptrue_b8(), il2x_sve_in_u8(a0), il2x_sve_in_u8(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s32 il2x_sv2_FusedSubtractHalving_s32_s32_rs32(il2x_sve_neon_s32 a0, il2x_sve_neon_s32 a1) { return il2x_sve_out_s32(svhsub_x(svptrue_b32(), il2x_sve_in_s32(a0), il2x_sve_in_s32(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s64 il2x_sv2_FusedSubtractHalving_s64_s64_rs64(il2x_sve_neon_s64 a0, il2x_sve_neon_s64 a1) { return il2x_sve_out_s64(svhsub_x(svptrue_b64(), il2x_sve_in_s64(a0), il2x_sve_in_s64(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s8 il2x_sv2_FusedSubtractHalving_s8_s8_rs8(il2x_sve_neon_s8 a0, il2x_sve_neon_s8 a1) { return il2x_sve_out_s8(svhsub_x(svptrue_b8(), il2x_sve_in_s8(a0), il2x_sve_in_s8(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s16 il2x_sv2_FusedSubtractHalving_s16_s16_rs16(il2x_sve_neon_s16 a0, il2x_sve_neon_s16 a1) { return il2x_sve_out_s16(svhsub_x(svptrue_b16(), il2x_sve_in_s16(a0), il2x_sve_in_s16(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u32 il2x_sv2_FusedSubtractHalving_u32_u32_ru32(il2x_sve_neon_u32 a0, il2x_sve_neon_u32 a1) { return il2x_sve_out_u32(svhsub_x(svptrue_b32(), il2x_sve_in_u32(a0), il2x_sve_in_u32(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u64 il2x_sv2_FusedSubtractHalving_u64_u64_ru64(il2x_sve_neon_u64 a0, il2x_sve_neon_u64 a1) { return il2x_sve_out_u64(svhsub_x(svptrue_b64(), il2x_sve_in_u64(a0), il2x_sve_in_u64(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u16 il2x_sv2_FusedSubtractHalving_u16_u16_ru16(il2x_sve_neon_u16 a0, il2x_sve_neon_u16 a1) { return il2x_sve_out_u16(svhsub_x(svptrue_b16(), il2x_sve_in_u16(a0), il2x_sve_in_u16(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s32 il2x_sv2_GatherVectorByteZeroExtendNonTemporal_s32_pu8_u32_rs32(il2x_sve_neon_s32 a0, void* a1, il2x_sve_neon_u32 a2) { return il2x_sve_out_s32(svldnt1ub_gather_offset_s32(il2x_sve_mask_s32(a0), (il2x_sve_scalar_u8*)a1, il2x_sve_in_u32(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s64 il2x_sv2_GatherVectorByteZeroExtendNonTemporal_s64_u64_rs64(il2x_sve_neon_s64 a0, il2x_sve_neon_u64 a1) { return il2x_sve_out_s64(svldnt1ub_gather_s64(il2x_sve_mask_s64(a0), il2x_sve_in_u64(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s64 il2x_sv2_GatherVectorByteZeroExtendNonTemporal_s64_pu8_s64_rs64(il2x_sve_neon_s64 a0, void* a1, il2x_sve_neon_s64 a2) { return il2x_sve_out_s64(svldnt1ub_gather_offset_s64(il2x_sve_mask_s64(a0), (il2x_sve_scalar_u8*)a1, il2x_sve_in_s64(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s64 il2x_sv2_GatherVectorByteZeroExtendNonTemporal_s64_pu8_u64_rs64(il2x_sve_neon_s64 a0, void* a1, il2x_sve_neon_u64 a2) { return il2x_sve_out_s64(svldnt1ub_gather_offset_s64(il2x_sve_mask_s64(a0), (il2x_sve_scalar_u8*)a1, il2x_sve_in_u64(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u32 il2x_sv2_GatherVectorByteZeroExtendNonTemporal_u32_pu8_u32_ru32(il2x_sve_neon_u32 a0, void* a1, il2x_sve_neon_u32 a2) { return il2x_sve_out_u32(svldnt1ub_gather_offset_u32(il2x_sve_mask_u32(a0), (il2x_sve_scalar_u8*)a1, il2x_sve_in_u32(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u64 il2x_sv2_GatherVectorByteZeroExtendNonTemporal_u64_u64_ru64(il2x_sve_neon_u64 a0, il2x_sve_neon_u64 a1) { return il2x_sve_out_u64(svldnt1ub_gather_u64(il2x_sve_mask_u64(a0), il2x_sve_in_u64(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u64 il2x_sv2_GatherVectorByteZeroExtendNonTemporal_u64_pu8_s64_ru64(il2x_sve_neon_u64 a0, void* a1, il2x_sve_neon_s64 a2) { return il2x_sve_out_u64(svldnt1ub_gather_offset_u64(il2x_sve_mask_u64(a0), (il2x_sve_scalar_u8*)a1, il2x_sve_in_s64(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u64 il2x_sv2_GatherVectorByteZeroExtendNonTemporal_u64_pu8_u64_ru64(il2x_sve_neon_u64 a0, void* a1, il2x_sve_neon_u64 a2) { return il2x_sve_out_u64(svldnt1ub_gather_offset_u64(il2x_sve_mask_u64(a0), (il2x_sve_scalar_u8*)a1, il2x_sve_in_u64(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s64 il2x_sv2_GatherVectorInt16SignExtendNonTemporal_s64_u64_rs64(il2x_sve_neon_s64 a0, il2x_sve_neon_u64 a1) { return il2x_sve_out_s64(svldnt1sh_gather_s64(il2x_sve_mask_s64(a0), il2x_sve_in_u64(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s64 il2x_sv2_GatherVectorInt16SignExtendNonTemporal_s64_ps16_s64_rs64(il2x_sve_neon_s64 a0, void* a1, il2x_sve_neon_s64 a2) { return il2x_sve_out_s64(svldnt1sh_gather_index_s64(il2x_sve_mask_s64(a0), (il2x_sve_scalar_s16*)a1, il2x_sve_in_s64(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s64 il2x_sv2_GatherVectorInt16SignExtendNonTemporal_s64_ps16_u64_rs64(il2x_sve_neon_s64 a0, void* a1, il2x_sve_neon_u64 a2) { return il2x_sve_out_s64(svldnt1sh_gather_index_s64(il2x_sve_mask_s64(a0), (il2x_sve_scalar_s16*)a1, il2x_sve_in_u64(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u64 il2x_sv2_GatherVectorInt16SignExtendNonTemporal_u64_u64_ru64(il2x_sve_neon_u64 a0, il2x_sve_neon_u64 a1) { return il2x_sve_out_u64(svldnt1sh_gather_u64(il2x_sve_mask_u64(a0), il2x_sve_in_u64(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u64 il2x_sv2_GatherVectorInt16SignExtendNonTemporal_u64_ps16_s64_ru64(il2x_sve_neon_u64 a0, void* a1, il2x_sve_neon_s64 a2) { return il2x_sve_out_u64(svldnt1sh_gather_index_u64(il2x_sve_mask_u64(a0), (il2x_sve_scalar_s16*)a1, il2x_sve_in_s64(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u64 il2x_sv2_GatherVectorInt16SignExtendNonTemporal_u64_ps16_u64_ru64(il2x_sve_neon_u64 a0, void* a1, il2x_sve_neon_u64 a2) { return il2x_sve_out_u64(svldnt1sh_gather_index_u64(il2x_sve_mask_u64(a0), (il2x_sve_scalar_s16*)a1, il2x_sve_in_u64(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s32 il2x_sv2_GatherVectorInt16WithByteOffsetsSignExtendNonTemporal_s32_ps16_u32_rs32(il2x_sve_neon_s32 a0, void* a1, il2x_sve_neon_u32 a2) { return il2x_sve_out_s32(svldnt1sh_gather_offset_s32(il2x_sve_mask_s32(a0), (il2x_sve_scalar_s16*)a1, il2x_sve_in_u32(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s64 il2x_sv2_GatherVectorInt16WithByteOffsetsSignExtendNonTemporal_s64_ps16_s64_rs64(il2x_sve_neon_s64 a0, void* a1, il2x_sve_neon_s64 a2) { return il2x_sve_out_s64(svldnt1sh_gather_offset_s64(il2x_sve_mask_s64(a0), (il2x_sve_scalar_s16*)a1, il2x_sve_in_s64(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s64 il2x_sv2_GatherVectorInt16WithByteOffsetsSignExtendNonTemporal_s64_ps16_u64_rs64(il2x_sve_neon_s64 a0, void* a1, il2x_sve_neon_u64 a2) { return il2x_sve_out_s64(svldnt1sh_gather_offset_s64(il2x_sve_mask_s64(a0), (il2x_sve_scalar_s16*)a1, il2x_sve_in_u64(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u32 il2x_sv2_GatherVectorInt16WithByteOffsetsSignExtendNonTemporal_u32_ps16_u32_ru32(il2x_sve_neon_u32 a0, void* a1, il2x_sve_neon_u32 a2) { return il2x_sve_out_u32(svldnt1sh_gather_offset_u32(il2x_sve_mask_u32(a0), (il2x_sve_scalar_s16*)a1, il2x_sve_in_u32(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u64 il2x_sv2_GatherVectorInt16WithByteOffsetsSignExtendNonTemporal_u64_ps16_s64_ru64(il2x_sve_neon_u64 a0, void* a1, il2x_sve_neon_s64 a2) { return il2x_sve_out_u64(svldnt1sh_gather_offset_u64(il2x_sve_mask_u64(a0), (il2x_sve_scalar_s16*)a1, il2x_sve_in_s64(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u64 il2x_sv2_GatherVectorInt16WithByteOffsetsSignExtendNonTemporal_u64_ps16_u64_ru64(il2x_sve_neon_u64 a0, void* a1, il2x_sve_neon_u64 a2) { return il2x_sve_out_u64(svldnt1sh_gather_offset_u64(il2x_sve_mask_u64(a0), (il2x_sve_scalar_s16*)a1, il2x_sve_in_u64(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s64 il2x_sv2_GatherVectorInt32SignExtendNonTemporal_s64_u64_rs64(il2x_sve_neon_s64 a0, il2x_sve_neon_u64 a1) { return il2x_sve_out_s64(svldnt1sw_gather_s64(il2x_sve_mask_s64(a0), il2x_sve_in_u64(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s64 il2x_sv2_GatherVectorInt32SignExtendNonTemporal_s64_ps32_s64_rs64(il2x_sve_neon_s64 a0, void* a1, il2x_sve_neon_s64 a2) { return il2x_sve_out_s64(svldnt1sw_gather_index_s64(il2x_sve_mask_s64(a0), (il2x_sve_scalar_s32*)a1, il2x_sve_in_s64(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s64 il2x_sv2_GatherVectorInt32SignExtendNonTemporal_s64_ps32_u64_rs64(il2x_sve_neon_s64 a0, void* a1, il2x_sve_neon_u64 a2) { return il2x_sve_out_s64(svldnt1sw_gather_index_s64(il2x_sve_mask_s64(a0), (il2x_sve_scalar_s32*)a1, il2x_sve_in_u64(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u64 il2x_sv2_GatherVectorInt32SignExtendNonTemporal_u64_u64_ru64(il2x_sve_neon_u64 a0, il2x_sve_neon_u64 a1) { return il2x_sve_out_u64(svldnt1sw_gather_u64(il2x_sve_mask_u64(a0), il2x_sve_in_u64(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u64 il2x_sv2_GatherVectorInt32SignExtendNonTemporal_u64_ps32_s64_ru64(il2x_sve_neon_u64 a0, void* a1, il2x_sve_neon_s64 a2) { return il2x_sve_out_u64(svldnt1sw_gather_index_u64(il2x_sve_mask_u64(a0), (il2x_sve_scalar_s32*)a1, il2x_sve_in_s64(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u64 il2x_sv2_GatherVectorInt32SignExtendNonTemporal_u64_ps32_u64_ru64(il2x_sve_neon_u64 a0, void* a1, il2x_sve_neon_u64 a2) { return il2x_sve_out_u64(svldnt1sw_gather_index_u64(il2x_sve_mask_u64(a0), (il2x_sve_scalar_s32*)a1, il2x_sve_in_u64(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s64 il2x_sv2_GatherVectorInt32WithByteOffsetsSignExtendNonTemporal_s64_ps32_s64_rs64(il2x_sve_neon_s64 a0, void* a1, il2x_sve_neon_s64 a2) { return il2x_sve_out_s64(svldnt1sw_gather_offset_s64(il2x_sve_mask_s64(a0), (il2x_sve_scalar_s32*)a1, il2x_sve_in_s64(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s64 il2x_sv2_GatherVectorInt32WithByteOffsetsSignExtendNonTemporal_s64_ps32_u64_rs64(il2x_sve_neon_s64 a0, void* a1, il2x_sve_neon_u64 a2) { return il2x_sve_out_s64(svldnt1sw_gather_offset_s64(il2x_sve_mask_s64(a0), (il2x_sve_scalar_s32*)a1, il2x_sve_in_u64(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u64 il2x_sv2_GatherVectorInt32WithByteOffsetsSignExtendNonTemporal_u64_ps32_s64_ru64(il2x_sve_neon_u64 a0, void* a1, il2x_sve_neon_s64 a2) { return il2x_sve_out_u64(svldnt1sw_gather_offset_u64(il2x_sve_mask_u64(a0), (il2x_sve_scalar_s32*)a1, il2x_sve_in_s64(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u64 il2x_sv2_GatherVectorInt32WithByteOffsetsSignExtendNonTemporal_u64_ps32_u64_ru64(il2x_sve_neon_u64 a0, void* a1, il2x_sve_neon_u64 a2) { return il2x_sve_out_u64(svldnt1sw_gather_offset_u64(il2x_sve_mask_u64(a0), (il2x_sve_scalar_s32*)a1, il2x_sve_in_u64(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_f64 il2x_sv2_GatherVectorNonTemporal_f64_u64_rf64(il2x_sve_neon_f64 a0, il2x_sve_neon_u64 a1) { return il2x_sve_out_f64(svldnt1_gather_f64(il2x_sve_mask_f64(a0), il2x_sve_in_u64(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_f64 il2x_sv2_GatherVectorNonTemporal_f64_pf64_s64_rf64(il2x_sve_neon_f64 a0, void* a1, il2x_sve_neon_s64 a2) { return il2x_sve_out_f64(svldnt1_gather_index(il2x_sve_mask_f64(a0), (il2x_sve_scalar_f64*)a1, il2x_sve_in_s64(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_f64 il2x_sv2_GatherVectorNonTemporal_f64_pf64_u64_rf64(il2x_sve_neon_f64 a0, void* a1, il2x_sve_neon_u64 a2) { return il2x_sve_out_f64(svldnt1_gather_index(il2x_sve_mask_f64(a0), (il2x_sve_scalar_f64*)a1, il2x_sve_in_u64(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s64 il2x_sv2_GatherVectorNonTemporal_s64_u64_rs64(il2x_sve_neon_s64 a0, il2x_sve_neon_u64 a1) { return il2x_sve_out_s64(svldnt1_gather_s64(il2x_sve_mask_s64(a0), il2x_sve_in_u64(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s64 il2x_sv2_GatherVectorNonTemporal_s64_ps64_s64_rs64(il2x_sve_neon_s64 a0, void* a1, il2x_sve_neon_s64 a2) { return il2x_sve_out_s64(svldnt1_gather_index(il2x_sve_mask_s64(a0), (il2x_sve_scalar_s64*)a1, il2x_sve_in_s64(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s64 il2x_sv2_GatherVectorNonTemporal_s64_ps64_u64_rs64(il2x_sve_neon_s64 a0, void* a1, il2x_sve_neon_u64 a2) { return il2x_sve_out_s64(svldnt1_gather_index(il2x_sve_mask_s64(a0), (il2x_sve_scalar_s64*)a1, il2x_sve_in_u64(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u64 il2x_sv2_GatherVectorNonTemporal_u64_u64_ru64(il2x_sve_neon_u64 a0, il2x_sve_neon_u64 a1) { return il2x_sve_out_u64(svldnt1_gather_u64(il2x_sve_mask_u64(a0), il2x_sve_in_u64(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u64 il2x_sv2_GatherVectorNonTemporal_u64_pu64_s64_ru64(il2x_sve_neon_u64 a0, void* a1, il2x_sve_neon_s64 a2) { return il2x_sve_out_u64(svldnt1_gather_index(il2x_sve_mask_u64(a0), (il2x_sve_scalar_u64*)a1, il2x_sve_in_s64(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u64 il2x_sv2_GatherVectorNonTemporal_u64_pu64_u64_ru64(il2x_sve_neon_u64 a0, void* a1, il2x_sve_neon_u64 a2) { return il2x_sve_out_u64(svldnt1_gather_index(il2x_sve_mask_u64(a0), (il2x_sve_scalar_u64*)a1, il2x_sve_in_u64(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s32 il2x_sv2_GatherVectorSByteSignExtendNonTemporal_s32_ps8_u32_rs32(il2x_sve_neon_s32 a0, void* a1, il2x_sve_neon_u32 a2) { return il2x_sve_out_s32(svldnt1sb_gather_offset_s32(il2x_sve_mask_s32(a0), (il2x_sve_scalar_s8*)a1, il2x_sve_in_u32(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s64 il2x_sv2_GatherVectorSByteSignExtendNonTemporal_s64_u64_rs64(il2x_sve_neon_s64 a0, il2x_sve_neon_u64 a1) { return il2x_sve_out_s64(svldnt1sb_gather_s64(il2x_sve_mask_s64(a0), il2x_sve_in_u64(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s64 il2x_sv2_GatherVectorSByteSignExtendNonTemporal_s64_ps8_s64_rs64(il2x_sve_neon_s64 a0, void* a1, il2x_sve_neon_s64 a2) { return il2x_sve_out_s64(svldnt1sb_gather_offset_s64(il2x_sve_mask_s64(a0), (il2x_sve_scalar_s8*)a1, il2x_sve_in_s64(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s64 il2x_sv2_GatherVectorSByteSignExtendNonTemporal_s64_ps8_u64_rs64(il2x_sve_neon_s64 a0, void* a1, il2x_sve_neon_u64 a2) { return il2x_sve_out_s64(svldnt1sb_gather_offset_s64(il2x_sve_mask_s64(a0), (il2x_sve_scalar_s8*)a1, il2x_sve_in_u64(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u32 il2x_sv2_GatherVectorSByteSignExtendNonTemporal_u32_ps8_u32_ru32(il2x_sve_neon_u32 a0, void* a1, il2x_sve_neon_u32 a2) { return il2x_sve_out_u32(svldnt1sb_gather_offset_u32(il2x_sve_mask_u32(a0), (il2x_sve_scalar_s8*)a1, il2x_sve_in_u32(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u64 il2x_sv2_GatherVectorSByteSignExtendNonTemporal_u64_u64_ru64(il2x_sve_neon_u64 a0, il2x_sve_neon_u64 a1) { return il2x_sve_out_u64(svldnt1sb_gather_u64(il2x_sve_mask_u64(a0), il2x_sve_in_u64(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u64 il2x_sv2_GatherVectorSByteSignExtendNonTemporal_u64_ps8_s64_ru64(il2x_sve_neon_u64 a0, void* a1, il2x_sve_neon_s64 a2) { return il2x_sve_out_u64(svldnt1sb_gather_offset_u64(il2x_sve_mask_u64(a0), (il2x_sve_scalar_s8*)a1, il2x_sve_in_s64(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u64 il2x_sv2_GatherVectorSByteSignExtendNonTemporal_u64_ps8_u64_ru64(il2x_sve_neon_u64 a0, void* a1, il2x_sve_neon_u64 a2) { return il2x_sve_out_u64(svldnt1sb_gather_offset_u64(il2x_sve_mask_u64(a0), (il2x_sve_scalar_s8*)a1, il2x_sve_in_u64(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s32 il2x_sv2_GatherVectorUInt16WithByteOffsetsZeroExtendNonTemporal_s32_pu16_u32_rs32(il2x_sve_neon_s32 a0, void* a1, il2x_sve_neon_u32 a2) { return il2x_sve_out_s32(svldnt1uh_gather_offset_s32(il2x_sve_mask_s32(a0), (il2x_sve_scalar_u16*)a1, il2x_sve_in_u32(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s64 il2x_sv2_GatherVectorUInt16WithByteOffsetsZeroExtendNonTemporal_s64_pu16_s64_rs64(il2x_sve_neon_s64 a0, void* a1, il2x_sve_neon_s64 a2) { return il2x_sve_out_s64(svldnt1uh_gather_offset_s64(il2x_sve_mask_s64(a0), (il2x_sve_scalar_u16*)a1, il2x_sve_in_s64(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s64 il2x_sv2_GatherVectorUInt16WithByteOffsetsZeroExtendNonTemporal_s64_pu16_u64_rs64(il2x_sve_neon_s64 a0, void* a1, il2x_sve_neon_u64 a2) { return il2x_sve_out_s64(svldnt1uh_gather_offset_s64(il2x_sve_mask_s64(a0), (il2x_sve_scalar_u16*)a1, il2x_sve_in_u64(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u32 il2x_sv2_GatherVectorUInt16WithByteOffsetsZeroExtendNonTemporal_u32_pu16_u32_ru32(il2x_sve_neon_u32 a0, void* a1, il2x_sve_neon_u32 a2) { return il2x_sve_out_u32(svldnt1uh_gather_offset_u32(il2x_sve_mask_u32(a0), (il2x_sve_scalar_u16*)a1, il2x_sve_in_u32(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u64 il2x_sv2_GatherVectorUInt16WithByteOffsetsZeroExtendNonTemporal_u64_pu16_s64_ru64(il2x_sve_neon_u64 a0, void* a1, il2x_sve_neon_s64 a2) { return il2x_sve_out_u64(svldnt1uh_gather_offset_u64(il2x_sve_mask_u64(a0), (il2x_sve_scalar_u16*)a1, il2x_sve_in_s64(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u64 il2x_sv2_GatherVectorUInt16WithByteOffsetsZeroExtendNonTemporal_u64_pu16_u64_ru64(il2x_sve_neon_u64 a0, void* a1, il2x_sve_neon_u64 a2) { return il2x_sve_out_u64(svldnt1uh_gather_offset_u64(il2x_sve_mask_u64(a0), (il2x_sve_scalar_u16*)a1, il2x_sve_in_u64(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s64 il2x_sv2_GatherVectorUInt16ZeroExtendNonTemporal_s64_u64_rs64(il2x_sve_neon_s64 a0, il2x_sve_neon_u64 a1) { return il2x_sve_out_s64(svldnt1uh_gather_s64(il2x_sve_mask_s64(a0), il2x_sve_in_u64(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s64 il2x_sv2_GatherVectorUInt16ZeroExtendNonTemporal_s64_pu16_s64_rs64(il2x_sve_neon_s64 a0, void* a1, il2x_sve_neon_s64 a2) { return il2x_sve_out_s64(svldnt1uh_gather_index_s64(il2x_sve_mask_s64(a0), (il2x_sve_scalar_u16*)a1, il2x_sve_in_s64(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s64 il2x_sv2_GatherVectorUInt16ZeroExtendNonTemporal_s64_pu16_u64_rs64(il2x_sve_neon_s64 a0, void* a1, il2x_sve_neon_u64 a2) { return il2x_sve_out_s64(svldnt1uh_gather_index_s64(il2x_sve_mask_s64(a0), (il2x_sve_scalar_u16*)a1, il2x_sve_in_u64(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u64 il2x_sv2_GatherVectorUInt16ZeroExtendNonTemporal_u64_u64_ru64(il2x_sve_neon_u64 a0, il2x_sve_neon_u64 a1) { return il2x_sve_out_u64(svldnt1uh_gather_u64(il2x_sve_mask_u64(a0), il2x_sve_in_u64(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u64 il2x_sv2_GatherVectorUInt16ZeroExtendNonTemporal_u64_pu16_s64_ru64(il2x_sve_neon_u64 a0, void* a1, il2x_sve_neon_s64 a2) { return il2x_sve_out_u64(svldnt1uh_gather_index_u64(il2x_sve_mask_u64(a0), (il2x_sve_scalar_u16*)a1, il2x_sve_in_s64(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u64 il2x_sv2_GatherVectorUInt16ZeroExtendNonTemporal_u64_pu16_u64_ru64(il2x_sve_neon_u64 a0, void* a1, il2x_sve_neon_u64 a2) { return il2x_sve_out_u64(svldnt1uh_gather_index_u64(il2x_sve_mask_u64(a0), (il2x_sve_scalar_u16*)a1, il2x_sve_in_u64(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s64 il2x_sv2_GatherVectorUInt32WithByteOffsetsZeroExtendNonTemporal_s64_pu32_s64_rs64(il2x_sve_neon_s64 a0, void* a1, il2x_sve_neon_s64 a2) { return il2x_sve_out_s64(svldnt1uw_gather_offset_s64(il2x_sve_mask_s64(a0), (il2x_sve_scalar_u32*)a1, il2x_sve_in_s64(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s64 il2x_sv2_GatherVectorUInt32WithByteOffsetsZeroExtendNonTemporal_s64_pu32_u64_rs64(il2x_sve_neon_s64 a0, void* a1, il2x_sve_neon_u64 a2) { return il2x_sve_out_s64(svldnt1uw_gather_offset_s64(il2x_sve_mask_s64(a0), (il2x_sve_scalar_u32*)a1, il2x_sve_in_u64(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u64 il2x_sv2_GatherVectorUInt32WithByteOffsetsZeroExtendNonTemporal_u64_pu32_s64_ru64(il2x_sve_neon_u64 a0, void* a1, il2x_sve_neon_s64 a2) { return il2x_sve_out_u64(svldnt1uw_gather_offset_u64(il2x_sve_mask_u64(a0), (il2x_sve_scalar_u32*)a1, il2x_sve_in_s64(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u64 il2x_sv2_GatherVectorUInt32WithByteOffsetsZeroExtendNonTemporal_u64_pu32_u64_ru64(il2x_sve_neon_u64 a0, void* a1, il2x_sve_neon_u64 a2) { return il2x_sve_out_u64(svldnt1uw_gather_offset_u64(il2x_sve_mask_u64(a0), (il2x_sve_scalar_u32*)a1, il2x_sve_in_u64(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s64 il2x_sv2_GatherVectorUInt32ZeroExtendNonTemporal_s64_u64_rs64(il2x_sve_neon_s64 a0, il2x_sve_neon_u64 a1) { return il2x_sve_out_s64(svldnt1uw_gather_s64(il2x_sve_mask_s64(a0), il2x_sve_in_u64(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s64 il2x_sv2_GatherVectorUInt32ZeroExtendNonTemporal_s64_pu32_s64_rs64(il2x_sve_neon_s64 a0, void* a1, il2x_sve_neon_s64 a2) { return il2x_sve_out_s64(svldnt1uw_gather_index_s64(il2x_sve_mask_s64(a0), (il2x_sve_scalar_u32*)a1, il2x_sve_in_s64(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s64 il2x_sv2_GatherVectorUInt32ZeroExtendNonTemporal_s64_pu32_u64_rs64(il2x_sve_neon_s64 a0, void* a1, il2x_sve_neon_u64 a2) { return il2x_sve_out_s64(svldnt1uw_gather_index_s64(il2x_sve_mask_s64(a0), (il2x_sve_scalar_u32*)a1, il2x_sve_in_u64(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u64 il2x_sv2_GatherVectorUInt32ZeroExtendNonTemporal_u64_u64_ru64(il2x_sve_neon_u64 a0, il2x_sve_neon_u64 a1) { return il2x_sve_out_u64(svldnt1uw_gather_u64(il2x_sve_mask_u64(a0), il2x_sve_in_u64(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u64 il2x_sv2_GatherVectorUInt32ZeroExtendNonTemporal_u64_pu32_s64_ru64(il2x_sve_neon_u64 a0, void* a1, il2x_sve_neon_s64 a2) { return il2x_sve_out_u64(svldnt1uw_gather_index_u64(il2x_sve_mask_u64(a0), (il2x_sve_scalar_u32*)a1, il2x_sve_in_s64(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u64 il2x_sv2_GatherVectorUInt32ZeroExtendNonTemporal_u64_pu32_u64_ru64(il2x_sve_neon_u64 a0, void* a1, il2x_sve_neon_u64 a2) { return il2x_sve_out_u64(svldnt1uw_gather_index_u64(il2x_sve_mask_u64(a0), (il2x_sve_scalar_u32*)a1, il2x_sve_in_u64(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_f64 il2x_sv2_GatherVectorWithByteOffsetsNonTemporal_f64_pf64_s64_rf64(il2x_sve_neon_f64 a0, void* a1, il2x_sve_neon_s64 a2) { return il2x_sve_out_f64(svldnt1_gather_offset(il2x_sve_mask_f64(a0), (il2x_sve_scalar_f64*)a1, il2x_sve_in_s64(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_f64 il2x_sv2_GatherVectorWithByteOffsetsNonTemporal_f64_pf64_u64_rf64(il2x_sve_neon_f64 a0, void* a1, il2x_sve_neon_u64 a2) { return il2x_sve_out_f64(svldnt1_gather_offset(il2x_sve_mask_f64(a0), (il2x_sve_scalar_f64*)a1, il2x_sve_in_u64(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_f32 il2x_sv2_GatherVectorWithByteOffsetsNonTemporal_f32_pf32_u32_rf32(il2x_sve_neon_f32 a0, void* a1, il2x_sve_neon_u32 a2) { return il2x_sve_out_f32(svldnt1_gather_offset(il2x_sve_mask_f32(a0), (il2x_sve_scalar_f32*)a1, il2x_sve_in_u32(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s32 il2x_sv2_GatherVectorWithByteOffsetsNonTemporal_s32_ps32_u32_rs32(il2x_sve_neon_s32 a0, void* a1, il2x_sve_neon_u32 a2) { return il2x_sve_out_s32(svldnt1_gather_offset(il2x_sve_mask_s32(a0), (il2x_sve_scalar_s32*)a1, il2x_sve_in_u32(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s64 il2x_sv2_GatherVectorWithByteOffsetsNonTemporal_s64_ps64_s64_rs64(il2x_sve_neon_s64 a0, void* a1, il2x_sve_neon_s64 a2) { return il2x_sve_out_s64(svldnt1_gather_offset(il2x_sve_mask_s64(a0), (il2x_sve_scalar_s64*)a1, il2x_sve_in_s64(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s64 il2x_sv2_GatherVectorWithByteOffsetsNonTemporal_s64_ps64_u64_rs64(il2x_sve_neon_s64 a0, void* a1, il2x_sve_neon_u64 a2) { return il2x_sve_out_s64(svldnt1_gather_offset(il2x_sve_mask_s64(a0), (il2x_sve_scalar_s64*)a1, il2x_sve_in_u64(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u32 il2x_sv2_GatherVectorWithByteOffsetsNonTemporal_u32_pu32_u32_ru32(il2x_sve_neon_u32 a0, void* a1, il2x_sve_neon_u32 a2) { return il2x_sve_out_u32(svldnt1_gather_offset(il2x_sve_mask_u32(a0), (il2x_sve_scalar_u32*)a1, il2x_sve_in_u32(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u64 il2x_sv2_GatherVectorWithByteOffsetsNonTemporal_u64_pu64_s64_ru64(il2x_sve_neon_u64 a0, void* a1, il2x_sve_neon_s64 a2) { return il2x_sve_out_u64(svldnt1_gather_offset(il2x_sve_mask_u64(a0), (il2x_sve_scalar_u64*)a1, il2x_sve_in_s64(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u64 il2x_sv2_GatherVectorWithByteOffsetsNonTemporal_u64_pu64_u64_ru64(il2x_sve_neon_u64 a0, void* a1, il2x_sve_neon_u64 a2) { return il2x_sve_out_u64(svldnt1_gather_offset(il2x_sve_mask_u64(a0), (il2x_sve_scalar_u64*)a1, il2x_sve_in_u64(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u8 il2x_sv2_InterleavingXorEvenOdd_u8_u8_u8_ru8(il2x_sve_neon_u8 a0, il2x_sve_neon_u8 a1, il2x_sve_neon_u8 a2) { return il2x_sve_out_u8(sveorbt(il2x_sve_in_u8(a0), il2x_sve_in_u8(a1), il2x_sve_in_u8(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s32 il2x_sv2_InterleavingXorEvenOdd_s32_s32_s32_rs32(il2x_sve_neon_s32 a0, il2x_sve_neon_s32 a1, il2x_sve_neon_s32 a2) { return il2x_sve_out_s32(sveorbt(il2x_sve_in_s32(a0), il2x_sve_in_s32(a1), il2x_sve_in_s32(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s64 il2x_sv2_InterleavingXorEvenOdd_s64_s64_s64_rs64(il2x_sve_neon_s64 a0, il2x_sve_neon_s64 a1, il2x_sve_neon_s64 a2) { return il2x_sve_out_s64(sveorbt(il2x_sve_in_s64(a0), il2x_sve_in_s64(a1), il2x_sve_in_s64(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s8 il2x_sv2_InterleavingXorEvenOdd_s8_s8_s8_rs8(il2x_sve_neon_s8 a0, il2x_sve_neon_s8 a1, il2x_sve_neon_s8 a2) { return il2x_sve_out_s8(sveorbt(il2x_sve_in_s8(a0), il2x_sve_in_s8(a1), il2x_sve_in_s8(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s16 il2x_sv2_InterleavingXorEvenOdd_s16_s16_s16_rs16(il2x_sve_neon_s16 a0, il2x_sve_neon_s16 a1, il2x_sve_neon_s16 a2) { return il2x_sve_out_s16(sveorbt(il2x_sve_in_s16(a0), il2x_sve_in_s16(a1), il2x_sve_in_s16(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u32 il2x_sv2_InterleavingXorEvenOdd_u32_u32_u32_ru32(il2x_sve_neon_u32 a0, il2x_sve_neon_u32 a1, il2x_sve_neon_u32 a2) { return il2x_sve_out_u32(sveorbt(il2x_sve_in_u32(a0), il2x_sve_in_u32(a1), il2x_sve_in_u32(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u64 il2x_sv2_InterleavingXorEvenOdd_u64_u64_u64_ru64(il2x_sve_neon_u64 a0, il2x_sve_neon_u64 a1, il2x_sve_neon_u64 a2) { return il2x_sve_out_u64(sveorbt(il2x_sve_in_u64(a0), il2x_sve_in_u64(a1), il2x_sve_in_u64(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u16 il2x_sv2_InterleavingXorEvenOdd_u16_u16_u16_ru16(il2x_sve_neon_u16 a0, il2x_sve_neon_u16 a1, il2x_sve_neon_u16 a2) { return il2x_sve_out_u16(sveorbt(il2x_sve_in_u16(a0), il2x_sve_in_u16(a1), il2x_sve_in_u16(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u8 il2x_sv2_InterleavingXorOddEven_u8_u8_u8_ru8(il2x_sve_neon_u8 a0, il2x_sve_neon_u8 a1, il2x_sve_neon_u8 a2) { return il2x_sve_out_u8(sveortb(il2x_sve_in_u8(a0), il2x_sve_in_u8(a1), il2x_sve_in_u8(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s32 il2x_sv2_InterleavingXorOddEven_s32_s32_s32_rs32(il2x_sve_neon_s32 a0, il2x_sve_neon_s32 a1, il2x_sve_neon_s32 a2) { return il2x_sve_out_s32(sveortb(il2x_sve_in_s32(a0), il2x_sve_in_s32(a1), il2x_sve_in_s32(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s64 il2x_sv2_InterleavingXorOddEven_s64_s64_s64_rs64(il2x_sve_neon_s64 a0, il2x_sve_neon_s64 a1, il2x_sve_neon_s64 a2) { return il2x_sve_out_s64(sveortb(il2x_sve_in_s64(a0), il2x_sve_in_s64(a1), il2x_sve_in_s64(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s8 il2x_sv2_InterleavingXorOddEven_s8_s8_s8_rs8(il2x_sve_neon_s8 a0, il2x_sve_neon_s8 a1, il2x_sve_neon_s8 a2) { return il2x_sve_out_s8(sveortb(il2x_sve_in_s8(a0), il2x_sve_in_s8(a1), il2x_sve_in_s8(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s16 il2x_sv2_InterleavingXorOddEven_s16_s16_s16_rs16(il2x_sve_neon_s16 a0, il2x_sve_neon_s16 a1, il2x_sve_neon_s16 a2) { return il2x_sve_out_s16(sveortb(il2x_sve_in_s16(a0), il2x_sve_in_s16(a1), il2x_sve_in_s16(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u32 il2x_sv2_InterleavingXorOddEven_u32_u32_u32_ru32(il2x_sve_neon_u32 a0, il2x_sve_neon_u32 a1, il2x_sve_neon_u32 a2) { return il2x_sve_out_u32(sveortb(il2x_sve_in_u32(a0), il2x_sve_in_u32(a1), il2x_sve_in_u32(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u64 il2x_sv2_InterleavingXorOddEven_u64_u64_u64_ru64(il2x_sve_neon_u64 a0, il2x_sve_neon_u64 a1, il2x_sve_neon_u64 a2) { return il2x_sve_out_u64(sveortb(il2x_sve_in_u64(a0), il2x_sve_in_u64(a1), il2x_sve_in_u64(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u16 il2x_sv2_InterleavingXorOddEven_u16_u16_u16_ru16(il2x_sve_neon_u16 a0, il2x_sve_neon_u16 a1, il2x_sve_neon_u16 a2) { return il2x_sve_out_u16(sveortb(il2x_sve_in_u16(a0), il2x_sve_in_u16(a1), il2x_sve_in_u16(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s64 il2x_sv2_Log2_f64_rs64(il2x_sve_neon_f64 a0) { return il2x_sve_out_s64(svlogb_x(svptrue_b64(), il2x_sve_in_f64(a0))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s32 il2x_sv2_Log2_f32_rs32(il2x_sve_neon_f32 a0) { return il2x_sve_out_s32(svlogb_x(svptrue_b32(), il2x_sve_in_f32(a0))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u8 il2x_sv2_Match_u8_u8_u8_ru8(il2x_sve_neon_u8 a0, il2x_sve_neon_u8 a1, il2x_sve_neon_u8 a2) { return il2x_sve_unmask_u8(svmatch(il2x_sve_mask_u8(a0), il2x_sve_in_u8(a1), il2x_sve_in_u8(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s8 il2x_sv2_Match_s8_s8_s8_rs8(il2x_sve_neon_s8 a0, il2x_sve_neon_s8 a1, il2x_sve_neon_s8 a2) { return il2x_sve_unmask_s8(svmatch(il2x_sve_mask_s8(a0), il2x_sve_in_s8(a1), il2x_sve_in_s8(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s16 il2x_sv2_Match_s16_s16_s16_rs16(il2x_sve_neon_s16 a0, il2x_sve_neon_s16 a1, il2x_sve_neon_s16 a2) { return il2x_sve_unmask_s16(svmatch(il2x_sve_mask_s16(a0), il2x_sve_in_s16(a1), il2x_sve_in_s16(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u16 il2x_sv2_Match_u16_u16_u16_ru16(il2x_sve_neon_u16 a0, il2x_sve_neon_u16 a1, il2x_sve_neon_u16 a2) { return il2x_sve_unmask_u16(svmatch(il2x_sve_mask_u16(a0), il2x_sve_in_u16(a1), il2x_sve_in_u16(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_f64 il2x_sv2_MaxNumberPairwise_f64_f64_rf64(il2x_sve_neon_f64 a0, il2x_sve_neon_f64 a1) { return il2x_sve_out_f64(svmaxnmp_x(svptrue_b64(), il2x_sve_in_f64(a0), il2x_sve_in_f64(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_f32 il2x_sv2_MaxNumberPairwise_f32_f32_rf32(il2x_sve_neon_f32 a0, il2x_sve_neon_f32 a1) { return il2x_sve_out_f32(svmaxnmp_x(svptrue_b32(), il2x_sve_in_f32(a0), il2x_sve_in_f32(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u8 il2x_sv2_MaxPairwise_u8_u8_ru8(il2x_sve_neon_u8 a0, il2x_sve_neon_u8 a1) { return il2x_sve_out_u8(svmaxp_x(svptrue_b8(), il2x_sve_in_u8(a0), il2x_sve_in_u8(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_f64 il2x_sv2_MaxPairwise_f64_f64_rf64(il2x_sve_neon_f64 a0, il2x_sve_neon_f64 a1) { return il2x_sve_out_f64(svmaxp_x(svptrue_b64(), il2x_sve_in_f64(a0), il2x_sve_in_f64(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_f32 il2x_sv2_MaxPairwise_f32_f32_rf32(il2x_sve_neon_f32 a0, il2x_sve_neon_f32 a1) { return il2x_sve_out_f32(svmaxp_x(svptrue_b32(), il2x_sve_in_f32(a0), il2x_sve_in_f32(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s32 il2x_sv2_MaxPairwise_s32_s32_rs32(il2x_sve_neon_s32 a0, il2x_sve_neon_s32 a1) { return il2x_sve_out_s32(svmaxp_x(svptrue_b32(), il2x_sve_in_s32(a0), il2x_sve_in_s32(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s64 il2x_sv2_MaxPairwise_s64_s64_rs64(il2x_sve_neon_s64 a0, il2x_sve_neon_s64 a1) { return il2x_sve_out_s64(svmaxp_x(svptrue_b64(), il2x_sve_in_s64(a0), il2x_sve_in_s64(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s8 il2x_sv2_MaxPairwise_s8_s8_rs8(il2x_sve_neon_s8 a0, il2x_sve_neon_s8 a1) { return il2x_sve_out_s8(svmaxp_x(svptrue_b8(), il2x_sve_in_s8(a0), il2x_sve_in_s8(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s16 il2x_sv2_MaxPairwise_s16_s16_rs16(il2x_sve_neon_s16 a0, il2x_sve_neon_s16 a1) { return il2x_sve_out_s16(svmaxp_x(svptrue_b16(), il2x_sve_in_s16(a0), il2x_sve_in_s16(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u32 il2x_sv2_MaxPairwise_u32_u32_ru32(il2x_sve_neon_u32 a0, il2x_sve_neon_u32 a1) { return il2x_sve_out_u32(svmaxp_x(svptrue_b32(), il2x_sve_in_u32(a0), il2x_sve_in_u32(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u64 il2x_sv2_MaxPairwise_u64_u64_ru64(il2x_sve_neon_u64 a0, il2x_sve_neon_u64 a1) { return il2x_sve_out_u64(svmaxp_x(svptrue_b64(), il2x_sve_in_u64(a0), il2x_sve_in_u64(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u16 il2x_sv2_MaxPairwise_u16_u16_ru16(il2x_sve_neon_u16 a0, il2x_sve_neon_u16 a1) { return il2x_sve_out_u16(svmaxp_x(svptrue_b16(), il2x_sve_in_u16(a0), il2x_sve_in_u16(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_f64 il2x_sv2_MinNumberPairwise_f64_f64_rf64(il2x_sve_neon_f64 a0, il2x_sve_neon_f64 a1) { return il2x_sve_out_f64(svminnmp_x(svptrue_b64(), il2x_sve_in_f64(a0), il2x_sve_in_f64(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_f32 il2x_sv2_MinNumberPairwise_f32_f32_rf32(il2x_sve_neon_f32 a0, il2x_sve_neon_f32 a1) { return il2x_sve_out_f32(svminnmp_x(svptrue_b32(), il2x_sve_in_f32(a0), il2x_sve_in_f32(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u8 il2x_sv2_MinPairwise_u8_u8_ru8(il2x_sve_neon_u8 a0, il2x_sve_neon_u8 a1) { return il2x_sve_out_u8(svminp_x(svptrue_b8(), il2x_sve_in_u8(a0), il2x_sve_in_u8(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_f64 il2x_sv2_MinPairwise_f64_f64_rf64(il2x_sve_neon_f64 a0, il2x_sve_neon_f64 a1) { return il2x_sve_out_f64(svminp_x(svptrue_b64(), il2x_sve_in_f64(a0), il2x_sve_in_f64(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_f32 il2x_sv2_MinPairwise_f32_f32_rf32(il2x_sve_neon_f32 a0, il2x_sve_neon_f32 a1) { return il2x_sve_out_f32(svminp_x(svptrue_b32(), il2x_sve_in_f32(a0), il2x_sve_in_f32(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s32 il2x_sv2_MinPairwise_s32_s32_rs32(il2x_sve_neon_s32 a0, il2x_sve_neon_s32 a1) { return il2x_sve_out_s32(svminp_x(svptrue_b32(), il2x_sve_in_s32(a0), il2x_sve_in_s32(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s64 il2x_sv2_MinPairwise_s64_s64_rs64(il2x_sve_neon_s64 a0, il2x_sve_neon_s64 a1) { return il2x_sve_out_s64(svminp_x(svptrue_b64(), il2x_sve_in_s64(a0), il2x_sve_in_s64(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s8 il2x_sv2_MinPairwise_s8_s8_rs8(il2x_sve_neon_s8 a0, il2x_sve_neon_s8 a1) { return il2x_sve_out_s8(svminp_x(svptrue_b8(), il2x_sve_in_s8(a0), il2x_sve_in_s8(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s16 il2x_sv2_MinPairwise_s16_s16_rs16(il2x_sve_neon_s16 a0, il2x_sve_neon_s16 a1) { return il2x_sve_out_s16(svminp_x(svptrue_b16(), il2x_sve_in_s16(a0), il2x_sve_in_s16(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u32 il2x_sv2_MinPairwise_u32_u32_ru32(il2x_sve_neon_u32 a0, il2x_sve_neon_u32 a1) { return il2x_sve_out_u32(svminp_x(svptrue_b32(), il2x_sve_in_u32(a0), il2x_sve_in_u32(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u64 il2x_sv2_MinPairwise_u64_u64_ru64(il2x_sve_neon_u64 a0, il2x_sve_neon_u64 a1) { return il2x_sve_out_u64(svminp_x(svptrue_b64(), il2x_sve_in_u64(a0), il2x_sve_in_u64(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u16 il2x_sv2_MinPairwise_u16_u16_ru16(il2x_sve_neon_u16 a0, il2x_sve_neon_u16 a1) { return il2x_sve_out_u16(svminp_x(svptrue_b16(), il2x_sve_in_u16(a0), il2x_sve_in_u16(a1))); }
+#define IL2X_SV2_OF(n_) il2x_sve_out_s32(svmla_lane(il2x_sve_in_s32(a0), il2x_sve_in_s32(a1), il2x_sve_in_s32(a2), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_s32 il2x_sv2_MultiplyAddBySelectedScalar_s32_s32_s32_nu8_rs32(il2x_sve_neon_s32 a0, il2x_sve_neon_s32 a1, il2x_sve_neon_s32 a2, int a3) { switch (a3) { IL2X_SV2_CASES_0_3(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+#define IL2X_SV2_OF(n_) il2x_sve_out_s64(svmla_lane(il2x_sve_in_s64(a0), il2x_sve_in_s64(a1), il2x_sve_in_s64(a2), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_s64 il2x_sv2_MultiplyAddBySelectedScalar_s64_s64_s64_nu8_rs64(il2x_sve_neon_s64 a0, il2x_sve_neon_s64 a1, il2x_sve_neon_s64 a2, int a3) { switch (a3) { IL2X_SV2_CASES_0_1(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+#define IL2X_SV2_OF(n_) il2x_sve_out_s16(svmla_lane(il2x_sve_in_s16(a0), il2x_sve_in_s16(a1), il2x_sve_in_s16(a2), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_s16 il2x_sv2_MultiplyAddBySelectedScalar_s16_s16_s16_nu8_rs16(il2x_sve_neon_s16 a0, il2x_sve_neon_s16 a1, il2x_sve_neon_s16 a2, int a3) { switch (a3) { IL2X_SV2_CASES_0_7(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+#define IL2X_SV2_OF(n_) il2x_sve_out_u32(svmla_lane(il2x_sve_in_u32(a0), il2x_sve_in_u32(a1), il2x_sve_in_u32(a2), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_u32 il2x_sv2_MultiplyAddBySelectedScalar_u32_u32_u32_nu8_ru32(il2x_sve_neon_u32 a0, il2x_sve_neon_u32 a1, il2x_sve_neon_u32 a2, int a3) { switch (a3) { IL2X_SV2_CASES_0_3(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+#define IL2X_SV2_OF(n_) il2x_sve_out_u64(svmla_lane(il2x_sve_in_u64(a0), il2x_sve_in_u64(a1), il2x_sve_in_u64(a2), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_u64 il2x_sv2_MultiplyAddBySelectedScalar_u64_u64_u64_nu8_ru64(il2x_sve_neon_u64 a0, il2x_sve_neon_u64 a1, il2x_sve_neon_u64 a2, int a3) { switch (a3) { IL2X_SV2_CASES_0_1(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+#define IL2X_SV2_OF(n_) il2x_sve_out_u16(svmla_lane(il2x_sve_in_u16(a0), il2x_sve_in_u16(a1), il2x_sve_in_u16(a2), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_u16 il2x_sv2_MultiplyAddBySelectedScalar_u16_u16_u16_nu8_ru16(il2x_sve_neon_u16 a0, il2x_sve_neon_u16 a1, il2x_sve_neon_u16 a2, int a3) { switch (a3) { IL2X_SV2_CASES_0_7(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+IL2X_SIMD_INLINE il2x_sve_neon_u8 il2x_sv2_MultiplyAddRotateComplex_u8_u8_u8_nu8_ru8(il2x_sve_neon_u8 a0, il2x_sve_neon_u8 a1, il2x_sve_neon_u8 a2, int a3) { switch (a3) { case 0: return il2x_sve_out_u8(svcmla(il2x_sve_in_u8(a0), il2x_sve_in_u8(a1), il2x_sve_in_u8(a2), 0)); case 1: return il2x_sve_out_u8(svcmla(il2x_sve_in_u8(a0), il2x_sve_in_u8(a1), il2x_sve_in_u8(a2), 90)); case 2: return il2x_sve_out_u8(svcmla(il2x_sve_in_u8(a0), il2x_sve_in_u8(a1), il2x_sve_in_u8(a2), 180)); default: return il2x_sve_out_u8(svcmla(il2x_sve_in_u8(a0), il2x_sve_in_u8(a1), il2x_sve_in_u8(a2), 270)); } }
+IL2X_SIMD_INLINE il2x_sve_neon_s32 il2x_sv2_MultiplyAddRotateComplex_s32_s32_s32_nu8_rs32(il2x_sve_neon_s32 a0, il2x_sve_neon_s32 a1, il2x_sve_neon_s32 a2, int a3) { switch (a3) { case 0: return il2x_sve_out_s32(svcmla(il2x_sve_in_s32(a0), il2x_sve_in_s32(a1), il2x_sve_in_s32(a2), 0)); case 1: return il2x_sve_out_s32(svcmla(il2x_sve_in_s32(a0), il2x_sve_in_s32(a1), il2x_sve_in_s32(a2), 90)); case 2: return il2x_sve_out_s32(svcmla(il2x_sve_in_s32(a0), il2x_sve_in_s32(a1), il2x_sve_in_s32(a2), 180)); default: return il2x_sve_out_s32(svcmla(il2x_sve_in_s32(a0), il2x_sve_in_s32(a1), il2x_sve_in_s32(a2), 270)); } }
+IL2X_SIMD_INLINE il2x_sve_neon_s64 il2x_sv2_MultiplyAddRotateComplex_s64_s64_s64_nu8_rs64(il2x_sve_neon_s64 a0, il2x_sve_neon_s64 a1, il2x_sve_neon_s64 a2, int a3) { switch (a3) { case 0: return il2x_sve_out_s64(svcmla(il2x_sve_in_s64(a0), il2x_sve_in_s64(a1), il2x_sve_in_s64(a2), 0)); case 1: return il2x_sve_out_s64(svcmla(il2x_sve_in_s64(a0), il2x_sve_in_s64(a1), il2x_sve_in_s64(a2), 90)); case 2: return il2x_sve_out_s64(svcmla(il2x_sve_in_s64(a0), il2x_sve_in_s64(a1), il2x_sve_in_s64(a2), 180)); default: return il2x_sve_out_s64(svcmla(il2x_sve_in_s64(a0), il2x_sve_in_s64(a1), il2x_sve_in_s64(a2), 270)); } }
+IL2X_SIMD_INLINE il2x_sve_neon_s8 il2x_sv2_MultiplyAddRotateComplex_s8_s8_s8_nu8_rs8(il2x_sve_neon_s8 a0, il2x_sve_neon_s8 a1, il2x_sve_neon_s8 a2, int a3) { switch (a3) { case 0: return il2x_sve_out_s8(svcmla(il2x_sve_in_s8(a0), il2x_sve_in_s8(a1), il2x_sve_in_s8(a2), 0)); case 1: return il2x_sve_out_s8(svcmla(il2x_sve_in_s8(a0), il2x_sve_in_s8(a1), il2x_sve_in_s8(a2), 90)); case 2: return il2x_sve_out_s8(svcmla(il2x_sve_in_s8(a0), il2x_sve_in_s8(a1), il2x_sve_in_s8(a2), 180)); default: return il2x_sve_out_s8(svcmla(il2x_sve_in_s8(a0), il2x_sve_in_s8(a1), il2x_sve_in_s8(a2), 270)); } }
+IL2X_SIMD_INLINE il2x_sve_neon_s16 il2x_sv2_MultiplyAddRotateComplex_s16_s16_s16_nu8_rs16(il2x_sve_neon_s16 a0, il2x_sve_neon_s16 a1, il2x_sve_neon_s16 a2, int a3) { switch (a3) { case 0: return il2x_sve_out_s16(svcmla(il2x_sve_in_s16(a0), il2x_sve_in_s16(a1), il2x_sve_in_s16(a2), 0)); case 1: return il2x_sve_out_s16(svcmla(il2x_sve_in_s16(a0), il2x_sve_in_s16(a1), il2x_sve_in_s16(a2), 90)); case 2: return il2x_sve_out_s16(svcmla(il2x_sve_in_s16(a0), il2x_sve_in_s16(a1), il2x_sve_in_s16(a2), 180)); default: return il2x_sve_out_s16(svcmla(il2x_sve_in_s16(a0), il2x_sve_in_s16(a1), il2x_sve_in_s16(a2), 270)); } }
+IL2X_SIMD_INLINE il2x_sve_neon_u32 il2x_sv2_MultiplyAddRotateComplex_u32_u32_u32_nu8_ru32(il2x_sve_neon_u32 a0, il2x_sve_neon_u32 a1, il2x_sve_neon_u32 a2, int a3) { switch (a3) { case 0: return il2x_sve_out_u32(svcmla(il2x_sve_in_u32(a0), il2x_sve_in_u32(a1), il2x_sve_in_u32(a2), 0)); case 1: return il2x_sve_out_u32(svcmla(il2x_sve_in_u32(a0), il2x_sve_in_u32(a1), il2x_sve_in_u32(a2), 90)); case 2: return il2x_sve_out_u32(svcmla(il2x_sve_in_u32(a0), il2x_sve_in_u32(a1), il2x_sve_in_u32(a2), 180)); default: return il2x_sve_out_u32(svcmla(il2x_sve_in_u32(a0), il2x_sve_in_u32(a1), il2x_sve_in_u32(a2), 270)); } }
+IL2X_SIMD_INLINE il2x_sve_neon_u64 il2x_sv2_MultiplyAddRotateComplex_u64_u64_u64_nu8_ru64(il2x_sve_neon_u64 a0, il2x_sve_neon_u64 a1, il2x_sve_neon_u64 a2, int a3) { switch (a3) { case 0: return il2x_sve_out_u64(svcmla(il2x_sve_in_u64(a0), il2x_sve_in_u64(a1), il2x_sve_in_u64(a2), 0)); case 1: return il2x_sve_out_u64(svcmla(il2x_sve_in_u64(a0), il2x_sve_in_u64(a1), il2x_sve_in_u64(a2), 90)); case 2: return il2x_sve_out_u64(svcmla(il2x_sve_in_u64(a0), il2x_sve_in_u64(a1), il2x_sve_in_u64(a2), 180)); default: return il2x_sve_out_u64(svcmla(il2x_sve_in_u64(a0), il2x_sve_in_u64(a1), il2x_sve_in_u64(a2), 270)); } }
+IL2X_SIMD_INLINE il2x_sve_neon_u16 il2x_sv2_MultiplyAddRotateComplex_u16_u16_u16_nu8_ru16(il2x_sve_neon_u16 a0, il2x_sve_neon_u16 a1, il2x_sve_neon_u16 a2, int a3) { switch (a3) { case 0: return il2x_sve_out_u16(svcmla(il2x_sve_in_u16(a0), il2x_sve_in_u16(a1), il2x_sve_in_u16(a2), 0)); case 1: return il2x_sve_out_u16(svcmla(il2x_sve_in_u16(a0), il2x_sve_in_u16(a1), il2x_sve_in_u16(a2), 90)); case 2: return il2x_sve_out_u16(svcmla(il2x_sve_in_u16(a0), il2x_sve_in_u16(a1), il2x_sve_in_u16(a2), 180)); default: return il2x_sve_out_u16(svcmla(il2x_sve_in_u16(a0), il2x_sve_in_u16(a1), il2x_sve_in_u16(a2), 270)); } }
+IL2X_SIMD_INLINE il2x_sve_neon_s32 il2x_sv2_MultiplyAddRotateComplexBySelectedScalar_s32_s32_s32_nu8_nu8_rs32(il2x_sve_neon_s32 a0, il2x_sve_neon_s32 a1, il2x_sve_neon_s32 a2, int a3, int a4) { switch (a3 * 4 + a4) { case 0: return il2x_sve_out_s32(svcmla_lane(il2x_sve_in_s32(a0), il2x_sve_in_s32(a1), il2x_sve_in_s32(a2), 0, 0)); case 1: return il2x_sve_out_s32(svcmla_lane(il2x_sve_in_s32(a0), il2x_sve_in_s32(a1), il2x_sve_in_s32(a2), 0, 90)); case 2: return il2x_sve_out_s32(svcmla_lane(il2x_sve_in_s32(a0), il2x_sve_in_s32(a1), il2x_sve_in_s32(a2), 0, 180)); case 3: return il2x_sve_out_s32(svcmla_lane(il2x_sve_in_s32(a0), il2x_sve_in_s32(a1), il2x_sve_in_s32(a2), 0, 270)); case 4: return il2x_sve_out_s32(svcmla_lane(il2x_sve_in_s32(a0), il2x_sve_in_s32(a1), il2x_sve_in_s32(a2), 1, 0)); case 5: return il2x_sve_out_s32(svcmla_lane(il2x_sve_in_s32(a0), il2x_sve_in_s32(a1), il2x_sve_in_s32(a2), 1, 90)); case 6: return il2x_sve_out_s32(svcmla_lane(il2x_sve_in_s32(a0), il2x_sve_in_s32(a1), il2x_sve_in_s32(a2), 1, 180)); default: return il2x_sve_out_s32(svcmla_lane(il2x_sve_in_s32(a0), il2x_sve_in_s32(a1), il2x_sve_in_s32(a2), 1, 270)); } }
+IL2X_SIMD_INLINE il2x_sve_neon_s16 il2x_sv2_MultiplyAddRotateComplexBySelectedScalar_s16_s16_s16_nu8_nu8_rs16(il2x_sve_neon_s16 a0, il2x_sve_neon_s16 a1, il2x_sve_neon_s16 a2, int a3, int a4) { switch (a3 * 4 + a4) { case 0: return il2x_sve_out_s16(svcmla_lane(il2x_sve_in_s16(a0), il2x_sve_in_s16(a1), il2x_sve_in_s16(a2), 0, 0)); case 1: return il2x_sve_out_s16(svcmla_lane(il2x_sve_in_s16(a0), il2x_sve_in_s16(a1), il2x_sve_in_s16(a2), 0, 90)); case 2: return il2x_sve_out_s16(svcmla_lane(il2x_sve_in_s16(a0), il2x_sve_in_s16(a1), il2x_sve_in_s16(a2), 0, 180)); case 3: return il2x_sve_out_s16(svcmla_lane(il2x_sve_in_s16(a0), il2x_sve_in_s16(a1), il2x_sve_in_s16(a2), 0, 270)); case 4: return il2x_sve_out_s16(svcmla_lane(il2x_sve_in_s16(a0), il2x_sve_in_s16(a1), il2x_sve_in_s16(a2), 1, 0)); case 5: return il2x_sve_out_s16(svcmla_lane(il2x_sve_in_s16(a0), il2x_sve_in_s16(a1), il2x_sve_in_s16(a2), 1, 90)); case 6: return il2x_sve_out_s16(svcmla_lane(il2x_sve_in_s16(a0), il2x_sve_in_s16(a1), il2x_sve_in_s16(a2), 1, 180)); case 7: return il2x_sve_out_s16(svcmla_lane(il2x_sve_in_s16(a0), il2x_sve_in_s16(a1), il2x_sve_in_s16(a2), 1, 270)); case 8: return il2x_sve_out_s16(svcmla_lane(il2x_sve_in_s16(a0), il2x_sve_in_s16(a1), il2x_sve_in_s16(a2), 2, 0)); case 9: return il2x_sve_out_s16(svcmla_lane(il2x_sve_in_s16(a0), il2x_sve_in_s16(a1), il2x_sve_in_s16(a2), 2, 90)); case 10: return il2x_sve_out_s16(svcmla_lane(il2x_sve_in_s16(a0), il2x_sve_in_s16(a1), il2x_sve_in_s16(a2), 2, 180)); case 11: return il2x_sve_out_s16(svcmla_lane(il2x_sve_in_s16(a0), il2x_sve_in_s16(a1), il2x_sve_in_s16(a2), 2, 270)); case 12: return il2x_sve_out_s16(svcmla_lane(il2x_sve_in_s16(a0), il2x_sve_in_s16(a1), il2x_sve_in_s16(a2), 3, 0)); case 13: return il2x_sve_out_s16(svcmla_lane(il2x_sve_in_s16(a0), il2x_sve_in_s16(a1), il2x_sve_in_s16(a2), 3, 90)); case 14: return il2x_sve_out_s16(svcmla_lane(il2x_sve_in_s16(a0), il2x_sve_in_s16(a1), il2x_sve_in_s16(a2), 3, 180)); default: return il2x_sve_out_s16(svcmla_lane(il2x_sve_in_s16(a0), il2x_sve_in_s16(a1), il2x_sve_in_s16(a2), 3, 270)); } }
+IL2X_SIMD_INLINE il2x_sve_neon_u32 il2x_sv2_MultiplyAddRotateComplexBySelectedScalar_u32_u32_u32_nu8_nu8_ru32(il2x_sve_neon_u32 a0, il2x_sve_neon_u32 a1, il2x_sve_neon_u32 a2, int a3, int a4) { switch (a3 * 4 + a4) { case 0: return il2x_sve_out_u32(svcmla_lane(il2x_sve_in_u32(a0), il2x_sve_in_u32(a1), il2x_sve_in_u32(a2), 0, 0)); case 1: return il2x_sve_out_u32(svcmla_lane(il2x_sve_in_u32(a0), il2x_sve_in_u32(a1), il2x_sve_in_u32(a2), 0, 90)); case 2: return il2x_sve_out_u32(svcmla_lane(il2x_sve_in_u32(a0), il2x_sve_in_u32(a1), il2x_sve_in_u32(a2), 0, 180)); case 3: return il2x_sve_out_u32(svcmla_lane(il2x_sve_in_u32(a0), il2x_sve_in_u32(a1), il2x_sve_in_u32(a2), 0, 270)); case 4: return il2x_sve_out_u32(svcmla_lane(il2x_sve_in_u32(a0), il2x_sve_in_u32(a1), il2x_sve_in_u32(a2), 1, 0)); case 5: return il2x_sve_out_u32(svcmla_lane(il2x_sve_in_u32(a0), il2x_sve_in_u32(a1), il2x_sve_in_u32(a2), 1, 90)); case 6: return il2x_sve_out_u32(svcmla_lane(il2x_sve_in_u32(a0), il2x_sve_in_u32(a1), il2x_sve_in_u32(a2), 1, 180)); default: return il2x_sve_out_u32(svcmla_lane(il2x_sve_in_u32(a0), il2x_sve_in_u32(a1), il2x_sve_in_u32(a2), 1, 270)); } }
+IL2X_SIMD_INLINE il2x_sve_neon_u16 il2x_sv2_MultiplyAddRotateComplexBySelectedScalar_u16_u16_u16_nu8_nu8_ru16(il2x_sve_neon_u16 a0, il2x_sve_neon_u16 a1, il2x_sve_neon_u16 a2, int a3, int a4) { switch (a3 * 4 + a4) { case 0: return il2x_sve_out_u16(svcmla_lane(il2x_sve_in_u16(a0), il2x_sve_in_u16(a1), il2x_sve_in_u16(a2), 0, 0)); case 1: return il2x_sve_out_u16(svcmla_lane(il2x_sve_in_u16(a0), il2x_sve_in_u16(a1), il2x_sve_in_u16(a2), 0, 90)); case 2: return il2x_sve_out_u16(svcmla_lane(il2x_sve_in_u16(a0), il2x_sve_in_u16(a1), il2x_sve_in_u16(a2), 0, 180)); case 3: return il2x_sve_out_u16(svcmla_lane(il2x_sve_in_u16(a0), il2x_sve_in_u16(a1), il2x_sve_in_u16(a2), 0, 270)); case 4: return il2x_sve_out_u16(svcmla_lane(il2x_sve_in_u16(a0), il2x_sve_in_u16(a1), il2x_sve_in_u16(a2), 1, 0)); case 5: return il2x_sve_out_u16(svcmla_lane(il2x_sve_in_u16(a0), il2x_sve_in_u16(a1), il2x_sve_in_u16(a2), 1, 90)); case 6: return il2x_sve_out_u16(svcmla_lane(il2x_sve_in_u16(a0), il2x_sve_in_u16(a1), il2x_sve_in_u16(a2), 1, 180)); case 7: return il2x_sve_out_u16(svcmla_lane(il2x_sve_in_u16(a0), il2x_sve_in_u16(a1), il2x_sve_in_u16(a2), 1, 270)); case 8: return il2x_sve_out_u16(svcmla_lane(il2x_sve_in_u16(a0), il2x_sve_in_u16(a1), il2x_sve_in_u16(a2), 2, 0)); case 9: return il2x_sve_out_u16(svcmla_lane(il2x_sve_in_u16(a0), il2x_sve_in_u16(a1), il2x_sve_in_u16(a2), 2, 90)); case 10: return il2x_sve_out_u16(svcmla_lane(il2x_sve_in_u16(a0), il2x_sve_in_u16(a1), il2x_sve_in_u16(a2), 2, 180)); case 11: return il2x_sve_out_u16(svcmla_lane(il2x_sve_in_u16(a0), il2x_sve_in_u16(a1), il2x_sve_in_u16(a2), 2, 270)); case 12: return il2x_sve_out_u16(svcmla_lane(il2x_sve_in_u16(a0), il2x_sve_in_u16(a1), il2x_sve_in_u16(a2), 3, 0)); case 13: return il2x_sve_out_u16(svcmla_lane(il2x_sve_in_u16(a0), il2x_sve_in_u16(a1), il2x_sve_in_u16(a2), 3, 90)); case 14: return il2x_sve_out_u16(svcmla_lane(il2x_sve_in_u16(a0), il2x_sve_in_u16(a1), il2x_sve_in_u16(a2), 3, 180)); default: return il2x_sve_out_u16(svcmla_lane(il2x_sve_in_u16(a0), il2x_sve_in_u16(a1), il2x_sve_in_u16(a2), 3, 270)); } }
+IL2X_SIMD_INLINE il2x_sve_neon_s32 il2x_sv2_MultiplyAddRoundedDoublingSaturateHighRotateComplex_s32_s32_s32_nu8_rs32(il2x_sve_neon_s32 a0, il2x_sve_neon_s32 a1, il2x_sve_neon_s32 a2, int a3) { switch (a3) { case 0: return il2x_sve_out_s32(svqrdcmlah(il2x_sve_in_s32(a0), il2x_sve_in_s32(a1), il2x_sve_in_s32(a2), 0)); case 1: return il2x_sve_out_s32(svqrdcmlah(il2x_sve_in_s32(a0), il2x_sve_in_s32(a1), il2x_sve_in_s32(a2), 90)); case 2: return il2x_sve_out_s32(svqrdcmlah(il2x_sve_in_s32(a0), il2x_sve_in_s32(a1), il2x_sve_in_s32(a2), 180)); default: return il2x_sve_out_s32(svqrdcmlah(il2x_sve_in_s32(a0), il2x_sve_in_s32(a1), il2x_sve_in_s32(a2), 270)); } }
+IL2X_SIMD_INLINE il2x_sve_neon_s64 il2x_sv2_MultiplyAddRoundedDoublingSaturateHighRotateComplex_s64_s64_s64_nu8_rs64(il2x_sve_neon_s64 a0, il2x_sve_neon_s64 a1, il2x_sve_neon_s64 a2, int a3) { switch (a3) { case 0: return il2x_sve_out_s64(svqrdcmlah(il2x_sve_in_s64(a0), il2x_sve_in_s64(a1), il2x_sve_in_s64(a2), 0)); case 1: return il2x_sve_out_s64(svqrdcmlah(il2x_sve_in_s64(a0), il2x_sve_in_s64(a1), il2x_sve_in_s64(a2), 90)); case 2: return il2x_sve_out_s64(svqrdcmlah(il2x_sve_in_s64(a0), il2x_sve_in_s64(a1), il2x_sve_in_s64(a2), 180)); default: return il2x_sve_out_s64(svqrdcmlah(il2x_sve_in_s64(a0), il2x_sve_in_s64(a1), il2x_sve_in_s64(a2), 270)); } }
+IL2X_SIMD_INLINE il2x_sve_neon_s8 il2x_sv2_MultiplyAddRoundedDoublingSaturateHighRotateComplex_s8_s8_s8_nu8_rs8(il2x_sve_neon_s8 a0, il2x_sve_neon_s8 a1, il2x_sve_neon_s8 a2, int a3) { switch (a3) { case 0: return il2x_sve_out_s8(svqrdcmlah(il2x_sve_in_s8(a0), il2x_sve_in_s8(a1), il2x_sve_in_s8(a2), 0)); case 1: return il2x_sve_out_s8(svqrdcmlah(il2x_sve_in_s8(a0), il2x_sve_in_s8(a1), il2x_sve_in_s8(a2), 90)); case 2: return il2x_sve_out_s8(svqrdcmlah(il2x_sve_in_s8(a0), il2x_sve_in_s8(a1), il2x_sve_in_s8(a2), 180)); default: return il2x_sve_out_s8(svqrdcmlah(il2x_sve_in_s8(a0), il2x_sve_in_s8(a1), il2x_sve_in_s8(a2), 270)); } }
+IL2X_SIMD_INLINE il2x_sve_neon_s16 il2x_sv2_MultiplyAddRoundedDoublingSaturateHighRotateComplex_s16_s16_s16_nu8_rs16(il2x_sve_neon_s16 a0, il2x_sve_neon_s16 a1, il2x_sve_neon_s16 a2, int a3) { switch (a3) { case 0: return il2x_sve_out_s16(svqrdcmlah(il2x_sve_in_s16(a0), il2x_sve_in_s16(a1), il2x_sve_in_s16(a2), 0)); case 1: return il2x_sve_out_s16(svqrdcmlah(il2x_sve_in_s16(a0), il2x_sve_in_s16(a1), il2x_sve_in_s16(a2), 90)); case 2: return il2x_sve_out_s16(svqrdcmlah(il2x_sve_in_s16(a0), il2x_sve_in_s16(a1), il2x_sve_in_s16(a2), 180)); default: return il2x_sve_out_s16(svqrdcmlah(il2x_sve_in_s16(a0), il2x_sve_in_s16(a1), il2x_sve_in_s16(a2), 270)); } }
+IL2X_SIMD_INLINE il2x_sve_neon_s32 il2x_sv2_MultiplyAddRoundedDoublingSaturateHighRotateComplexBySelectedScalar_s32_s32_s32_nu8_nu8_rs32(il2x_sve_neon_s32 a0, il2x_sve_neon_s32 a1, il2x_sve_neon_s32 a2, int a3, int a4) { switch (a3 * 4 + a4) { case 0: return il2x_sve_out_s32(svqrdcmlah_lane(il2x_sve_in_s32(a0), il2x_sve_in_s32(a1), il2x_sve_in_s32(a2), 0, 0)); case 1: return il2x_sve_out_s32(svqrdcmlah_lane(il2x_sve_in_s32(a0), il2x_sve_in_s32(a1), il2x_sve_in_s32(a2), 0, 90)); case 2: return il2x_sve_out_s32(svqrdcmlah_lane(il2x_sve_in_s32(a0), il2x_sve_in_s32(a1), il2x_sve_in_s32(a2), 0, 180)); case 3: return il2x_sve_out_s32(svqrdcmlah_lane(il2x_sve_in_s32(a0), il2x_sve_in_s32(a1), il2x_sve_in_s32(a2), 0, 270)); case 4: return il2x_sve_out_s32(svqrdcmlah_lane(il2x_sve_in_s32(a0), il2x_sve_in_s32(a1), il2x_sve_in_s32(a2), 1, 0)); case 5: return il2x_sve_out_s32(svqrdcmlah_lane(il2x_sve_in_s32(a0), il2x_sve_in_s32(a1), il2x_sve_in_s32(a2), 1, 90)); case 6: return il2x_sve_out_s32(svqrdcmlah_lane(il2x_sve_in_s32(a0), il2x_sve_in_s32(a1), il2x_sve_in_s32(a2), 1, 180)); default: return il2x_sve_out_s32(svqrdcmlah_lane(il2x_sve_in_s32(a0), il2x_sve_in_s32(a1), il2x_sve_in_s32(a2), 1, 270)); } }
+IL2X_SIMD_INLINE il2x_sve_neon_s16 il2x_sv2_MultiplyAddRoundedDoublingSaturateHighRotateComplexBySelectedScalar_s16_s16_s16_nu8_nu8_rs16(il2x_sve_neon_s16 a0, il2x_sve_neon_s16 a1, il2x_sve_neon_s16 a2, int a3, int a4) { switch (a3 * 4 + a4) { case 0: return il2x_sve_out_s16(svqrdcmlah_lane(il2x_sve_in_s16(a0), il2x_sve_in_s16(a1), il2x_sve_in_s16(a2), 0, 0)); case 1: return il2x_sve_out_s16(svqrdcmlah_lane(il2x_sve_in_s16(a0), il2x_sve_in_s16(a1), il2x_sve_in_s16(a2), 0, 90)); case 2: return il2x_sve_out_s16(svqrdcmlah_lane(il2x_sve_in_s16(a0), il2x_sve_in_s16(a1), il2x_sve_in_s16(a2), 0, 180)); case 3: return il2x_sve_out_s16(svqrdcmlah_lane(il2x_sve_in_s16(a0), il2x_sve_in_s16(a1), il2x_sve_in_s16(a2), 0, 270)); case 4: return il2x_sve_out_s16(svqrdcmlah_lane(il2x_sve_in_s16(a0), il2x_sve_in_s16(a1), il2x_sve_in_s16(a2), 1, 0)); case 5: return il2x_sve_out_s16(svqrdcmlah_lane(il2x_sve_in_s16(a0), il2x_sve_in_s16(a1), il2x_sve_in_s16(a2), 1, 90)); case 6: return il2x_sve_out_s16(svqrdcmlah_lane(il2x_sve_in_s16(a0), il2x_sve_in_s16(a1), il2x_sve_in_s16(a2), 1, 180)); case 7: return il2x_sve_out_s16(svqrdcmlah_lane(il2x_sve_in_s16(a0), il2x_sve_in_s16(a1), il2x_sve_in_s16(a2), 1, 270)); case 8: return il2x_sve_out_s16(svqrdcmlah_lane(il2x_sve_in_s16(a0), il2x_sve_in_s16(a1), il2x_sve_in_s16(a2), 2, 0)); case 9: return il2x_sve_out_s16(svqrdcmlah_lane(il2x_sve_in_s16(a0), il2x_sve_in_s16(a1), il2x_sve_in_s16(a2), 2, 90)); case 10: return il2x_sve_out_s16(svqrdcmlah_lane(il2x_sve_in_s16(a0), il2x_sve_in_s16(a1), il2x_sve_in_s16(a2), 2, 180)); case 11: return il2x_sve_out_s16(svqrdcmlah_lane(il2x_sve_in_s16(a0), il2x_sve_in_s16(a1), il2x_sve_in_s16(a2), 2, 270)); case 12: return il2x_sve_out_s16(svqrdcmlah_lane(il2x_sve_in_s16(a0), il2x_sve_in_s16(a1), il2x_sve_in_s16(a2), 3, 0)); case 13: return il2x_sve_out_s16(svqrdcmlah_lane(il2x_sve_in_s16(a0), il2x_sve_in_s16(a1), il2x_sve_in_s16(a2), 3, 90)); case 14: return il2x_sve_out_s16(svqrdcmlah_lane(il2x_sve_in_s16(a0), il2x_sve_in_s16(a1), il2x_sve_in_s16(a2), 3, 180)); default: return il2x_sve_out_s16(svqrdcmlah_lane(il2x_sve_in_s16(a0), il2x_sve_in_s16(a1), il2x_sve_in_s16(a2), 3, 270)); } }
+#define IL2X_SV2_OF(n_) il2x_sve_out_s32(svmul_lane(il2x_sve_in_s32(a0), il2x_sve_in_s32(a1), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_s32 il2x_sv2_MultiplyBySelectedScalar_s32_s32_nu8_rs32(il2x_sve_neon_s32 a0, il2x_sve_neon_s32 a1, int a2) { switch (a2) { IL2X_SV2_CASES_0_3(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+#define IL2X_SV2_OF(n_) il2x_sve_out_s64(svmul_lane(il2x_sve_in_s64(a0), il2x_sve_in_s64(a1), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_s64 il2x_sv2_MultiplyBySelectedScalar_s64_s64_nu8_rs64(il2x_sve_neon_s64 a0, il2x_sve_neon_s64 a1, int a2) { switch (a2) { IL2X_SV2_CASES_0_1(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+#define IL2X_SV2_OF(n_) il2x_sve_out_s16(svmul_lane(il2x_sve_in_s16(a0), il2x_sve_in_s16(a1), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_s16 il2x_sv2_MultiplyBySelectedScalar_s16_s16_nu8_rs16(il2x_sve_neon_s16 a0, il2x_sve_neon_s16 a1, int a2) { switch (a2) { IL2X_SV2_CASES_0_7(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+#define IL2X_SV2_OF(n_) il2x_sve_out_u32(svmul_lane(il2x_sve_in_u32(a0), il2x_sve_in_u32(a1), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_u32 il2x_sv2_MultiplyBySelectedScalar_u32_u32_nu8_ru32(il2x_sve_neon_u32 a0, il2x_sve_neon_u32 a1, int a2) { switch (a2) { IL2X_SV2_CASES_0_3(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+#define IL2X_SV2_OF(n_) il2x_sve_out_u64(svmul_lane(il2x_sve_in_u64(a0), il2x_sve_in_u64(a1), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_u64 il2x_sv2_MultiplyBySelectedScalar_u64_u64_nu8_ru64(il2x_sve_neon_u64 a0, il2x_sve_neon_u64 a1, int a2) { switch (a2) { IL2X_SV2_CASES_0_1(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+#define IL2X_SV2_OF(n_) il2x_sve_out_u16(svmul_lane(il2x_sve_in_u16(a0), il2x_sve_in_u16(a1), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_u16 il2x_sv2_MultiplyBySelectedScalar_u16_u16_nu8_ru16(il2x_sve_neon_u16 a0, il2x_sve_neon_u16 a1, int a2) { switch (a2) { IL2X_SV2_CASES_0_7(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+#define IL2X_SV2_OF(n_) il2x_sve_out_s64(svmullb_lane(il2x_sve_in_s32(a0), il2x_sve_in_s32(a1), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_s64 il2x_sv2_MultiplyBySelectedScalarWideningEven_s32_s32_nu8_rs64(il2x_sve_neon_s32 a0, il2x_sve_neon_s32 a1, int a2) { switch (a2) { IL2X_SV2_CASES_0_3(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+#define IL2X_SV2_OF(n_) il2x_sve_out_s32(svmullb_lane(il2x_sve_in_s16(a0), il2x_sve_in_s16(a1), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_s32 il2x_sv2_MultiplyBySelectedScalarWideningEven_s16_s16_nu8_rs32(il2x_sve_neon_s16 a0, il2x_sve_neon_s16 a1, int a2) { switch (a2) { IL2X_SV2_CASES_0_7(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+#define IL2X_SV2_OF(n_) il2x_sve_out_u64(svmullb_lane(il2x_sve_in_u32(a0), il2x_sve_in_u32(a1), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_u64 il2x_sv2_MultiplyBySelectedScalarWideningEven_u32_u32_nu8_ru64(il2x_sve_neon_u32 a0, il2x_sve_neon_u32 a1, int a2) { switch (a2) { IL2X_SV2_CASES_0_3(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+#define IL2X_SV2_OF(n_) il2x_sve_out_u32(svmullb_lane(il2x_sve_in_u16(a0), il2x_sve_in_u16(a1), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_u32 il2x_sv2_MultiplyBySelectedScalarWideningEven_u16_u16_nu8_ru32(il2x_sve_neon_u16 a0, il2x_sve_neon_u16 a1, int a2) { switch (a2) { IL2X_SV2_CASES_0_7(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+#define IL2X_SV2_OF(n_) il2x_sve_out_s32(svmlalb_lane(il2x_sve_in_s32(a0), il2x_sve_in_s16(a1), il2x_sve_in_s16(a2), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_s32 il2x_sv2_MultiplyBySelectedScalarWideningEvenAndAdd_s32_s16_s16_nu8_rs32(il2x_sve_neon_s32 a0, il2x_sve_neon_s16 a1, il2x_sve_neon_s16 a2, int a3) { switch (a3) { IL2X_SV2_CASES_0_7(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+#define IL2X_SV2_OF(n_) il2x_sve_out_s64(svmlalb_lane(il2x_sve_in_s64(a0), il2x_sve_in_s32(a1), il2x_sve_in_s32(a2), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_s64 il2x_sv2_MultiplyBySelectedScalarWideningEvenAndAdd_s64_s32_s32_nu8_rs64(il2x_sve_neon_s64 a0, il2x_sve_neon_s32 a1, il2x_sve_neon_s32 a2, int a3) { switch (a3) { IL2X_SV2_CASES_0_3(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+#define IL2X_SV2_OF(n_) il2x_sve_out_u32(svmlalb_lane(il2x_sve_in_u32(a0), il2x_sve_in_u16(a1), il2x_sve_in_u16(a2), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_u32 il2x_sv2_MultiplyBySelectedScalarWideningEvenAndAdd_u32_u16_u16_nu8_ru32(il2x_sve_neon_u32 a0, il2x_sve_neon_u16 a1, il2x_sve_neon_u16 a2, int a3) { switch (a3) { IL2X_SV2_CASES_0_7(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+#define IL2X_SV2_OF(n_) il2x_sve_out_u64(svmlalb_lane(il2x_sve_in_u64(a0), il2x_sve_in_u32(a1), il2x_sve_in_u32(a2), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_u64 il2x_sv2_MultiplyBySelectedScalarWideningEvenAndAdd_u64_u32_u32_nu8_ru64(il2x_sve_neon_u64 a0, il2x_sve_neon_u32 a1, il2x_sve_neon_u32 a2, int a3) { switch (a3) { IL2X_SV2_CASES_0_3(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+#define IL2X_SV2_OF(n_) il2x_sve_out_s32(svmlslb_lane(il2x_sve_in_s32(a0), il2x_sve_in_s16(a1), il2x_sve_in_s16(a2), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_s32 il2x_sv2_MultiplyBySelectedScalarWideningEvenAndSubtract_s32_s16_s16_nu8_rs32(il2x_sve_neon_s32 a0, il2x_sve_neon_s16 a1, il2x_sve_neon_s16 a2, int a3) { switch (a3) { IL2X_SV2_CASES_0_7(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+#define IL2X_SV2_OF(n_) il2x_sve_out_s64(svmlslb_lane(il2x_sve_in_s64(a0), il2x_sve_in_s32(a1), il2x_sve_in_s32(a2), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_s64 il2x_sv2_MultiplyBySelectedScalarWideningEvenAndSubtract_s64_s32_s32_nu8_rs64(il2x_sve_neon_s64 a0, il2x_sve_neon_s32 a1, il2x_sve_neon_s32 a2, int a3) { switch (a3) { IL2X_SV2_CASES_0_3(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+#define IL2X_SV2_OF(n_) il2x_sve_out_u32(svmlslb_lane(il2x_sve_in_u32(a0), il2x_sve_in_u16(a1), il2x_sve_in_u16(a2), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_u32 il2x_sv2_MultiplyBySelectedScalarWideningEvenAndSubtract_u32_u16_u16_nu8_ru32(il2x_sve_neon_u32 a0, il2x_sve_neon_u16 a1, il2x_sve_neon_u16 a2, int a3) { switch (a3) { IL2X_SV2_CASES_0_7(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+#define IL2X_SV2_OF(n_) il2x_sve_out_u64(svmlslb_lane(il2x_sve_in_u64(a0), il2x_sve_in_u32(a1), il2x_sve_in_u32(a2), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_u64 il2x_sv2_MultiplyBySelectedScalarWideningEvenAndSubtract_u64_u32_u32_nu8_ru64(il2x_sve_neon_u64 a0, il2x_sve_neon_u32 a1, il2x_sve_neon_u32 a2, int a3) { switch (a3) { IL2X_SV2_CASES_0_3(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+#define IL2X_SV2_OF(n_) il2x_sve_out_s64(svmullt_lane(il2x_sve_in_s32(a0), il2x_sve_in_s32(a1), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_s64 il2x_sv2_MultiplyBySelectedScalarWideningOdd_s32_s32_nu8_rs64(il2x_sve_neon_s32 a0, il2x_sve_neon_s32 a1, int a2) { switch (a2) { IL2X_SV2_CASES_0_3(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+#define IL2X_SV2_OF(n_) il2x_sve_out_s32(svmullt_lane(il2x_sve_in_s16(a0), il2x_sve_in_s16(a1), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_s32 il2x_sv2_MultiplyBySelectedScalarWideningOdd_s16_s16_nu8_rs32(il2x_sve_neon_s16 a0, il2x_sve_neon_s16 a1, int a2) { switch (a2) { IL2X_SV2_CASES_0_7(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+#define IL2X_SV2_OF(n_) il2x_sve_out_u64(svmullt_lane(il2x_sve_in_u32(a0), il2x_sve_in_u32(a1), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_u64 il2x_sv2_MultiplyBySelectedScalarWideningOdd_u32_u32_nu8_ru64(il2x_sve_neon_u32 a0, il2x_sve_neon_u32 a1, int a2) { switch (a2) { IL2X_SV2_CASES_0_3(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+#define IL2X_SV2_OF(n_) il2x_sve_out_u32(svmullt_lane(il2x_sve_in_u16(a0), il2x_sve_in_u16(a1), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_u32 il2x_sv2_MultiplyBySelectedScalarWideningOdd_u16_u16_nu8_ru32(il2x_sve_neon_u16 a0, il2x_sve_neon_u16 a1, int a2) { switch (a2) { IL2X_SV2_CASES_0_7(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+#define IL2X_SV2_OF(n_) il2x_sve_out_s32(svmlalt_lane(il2x_sve_in_s32(a0), il2x_sve_in_s16(a1), il2x_sve_in_s16(a2), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_s32 il2x_sv2_MultiplyBySelectedScalarWideningOddAndAdd_s32_s16_s16_nu8_rs32(il2x_sve_neon_s32 a0, il2x_sve_neon_s16 a1, il2x_sve_neon_s16 a2, int a3) { switch (a3) { IL2X_SV2_CASES_0_7(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+#define IL2X_SV2_OF(n_) il2x_sve_out_s64(svmlalt_lane(il2x_sve_in_s64(a0), il2x_sve_in_s32(a1), il2x_sve_in_s32(a2), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_s64 il2x_sv2_MultiplyBySelectedScalarWideningOddAndAdd_s64_s32_s32_nu8_rs64(il2x_sve_neon_s64 a0, il2x_sve_neon_s32 a1, il2x_sve_neon_s32 a2, int a3) { switch (a3) { IL2X_SV2_CASES_0_3(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+#define IL2X_SV2_OF(n_) il2x_sve_out_u32(svmlalt_lane(il2x_sve_in_u32(a0), il2x_sve_in_u16(a1), il2x_sve_in_u16(a2), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_u32 il2x_sv2_MultiplyBySelectedScalarWideningOddAndAdd_u32_u16_u16_nu8_ru32(il2x_sve_neon_u32 a0, il2x_sve_neon_u16 a1, il2x_sve_neon_u16 a2, int a3) { switch (a3) { IL2X_SV2_CASES_0_7(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+#define IL2X_SV2_OF(n_) il2x_sve_out_u64(svmlalt_lane(il2x_sve_in_u64(a0), il2x_sve_in_u32(a1), il2x_sve_in_u32(a2), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_u64 il2x_sv2_MultiplyBySelectedScalarWideningOddAndAdd_u64_u32_u32_nu8_ru64(il2x_sve_neon_u64 a0, il2x_sve_neon_u32 a1, il2x_sve_neon_u32 a2, int a3) { switch (a3) { IL2X_SV2_CASES_0_3(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+#define IL2X_SV2_OF(n_) il2x_sve_out_s32(svmlslt_lane(il2x_sve_in_s32(a0), il2x_sve_in_s16(a1), il2x_sve_in_s16(a2), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_s32 il2x_sv2_MultiplyBySelectedScalarWideningOddAndSubtract_s32_s16_s16_nu8_rs32(il2x_sve_neon_s32 a0, il2x_sve_neon_s16 a1, il2x_sve_neon_s16 a2, int a3) { switch (a3) { IL2X_SV2_CASES_0_7(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+#define IL2X_SV2_OF(n_) il2x_sve_out_s64(svmlslt_lane(il2x_sve_in_s64(a0), il2x_sve_in_s32(a1), il2x_sve_in_s32(a2), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_s64 il2x_sv2_MultiplyBySelectedScalarWideningOddAndSubtract_s64_s32_s32_nu8_rs64(il2x_sve_neon_s64 a0, il2x_sve_neon_s32 a1, il2x_sve_neon_s32 a2, int a3) { switch (a3) { IL2X_SV2_CASES_0_3(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+#define IL2X_SV2_OF(n_) il2x_sve_out_u32(svmlslt_lane(il2x_sve_in_u32(a0), il2x_sve_in_u16(a1), il2x_sve_in_u16(a2), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_u32 il2x_sv2_MultiplyBySelectedScalarWideningOddAndSubtract_u32_u16_u16_nu8_ru32(il2x_sve_neon_u32 a0, il2x_sve_neon_u16 a1, il2x_sve_neon_u16 a2, int a3) { switch (a3) { IL2X_SV2_CASES_0_7(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+#define IL2X_SV2_OF(n_) il2x_sve_out_u64(svmlslt_lane(il2x_sve_in_u64(a0), il2x_sve_in_u32(a1), il2x_sve_in_u32(a2), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_u64 il2x_sv2_MultiplyBySelectedScalarWideningOddAndSubtract_u64_u32_u32_nu8_ru64(il2x_sve_neon_u64 a0, il2x_sve_neon_u32 a1, il2x_sve_neon_u32 a2, int a3) { switch (a3) { IL2X_SV2_CASES_0_3(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+#define IL2X_SV2_OF(n_) il2x_sve_out_s32(svqdmulh_lane(il2x_sve_in_s32(a0), il2x_sve_in_s32(a1), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_s32 il2x_sv2_MultiplyDoublingBySelectedScalarSaturateHigh_s32_s32_nu8_rs32(il2x_sve_neon_s32 a0, il2x_sve_neon_s32 a1, int a2) { switch (a2) { IL2X_SV2_CASES_0_3(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+#define IL2X_SV2_OF(n_) il2x_sve_out_s64(svqdmulh_lane(il2x_sve_in_s64(a0), il2x_sve_in_s64(a1), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_s64 il2x_sv2_MultiplyDoublingBySelectedScalarSaturateHigh_s64_s64_nu8_rs64(il2x_sve_neon_s64 a0, il2x_sve_neon_s64 a1, int a2) { switch (a2) { IL2X_SV2_CASES_0_1(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+#define IL2X_SV2_OF(n_) il2x_sve_out_s16(svqdmulh_lane(il2x_sve_in_s16(a0), il2x_sve_in_s16(a1), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_s16 il2x_sv2_MultiplyDoublingBySelectedScalarSaturateHigh_s16_s16_nu8_rs16(il2x_sve_neon_s16 a0, il2x_sve_neon_s16 a1, int a2) { switch (a2) { IL2X_SV2_CASES_0_7(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+IL2X_SIMD_INLINE il2x_sve_neon_s32 il2x_sv2_MultiplyDoublingSaturateHigh_s32_s32_rs32(il2x_sve_neon_s32 a0, il2x_sve_neon_s32 a1) { return il2x_sve_out_s32(svqdmulh_s32(il2x_sve_in_s32(a0), il2x_sve_in_s32(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s64 il2x_sv2_MultiplyDoublingSaturateHigh_s64_s64_rs64(il2x_sve_neon_s64 a0, il2x_sve_neon_s64 a1) { return il2x_sve_out_s64(svqdmulh_s64(il2x_sve_in_s64(a0), il2x_sve_in_s64(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s8 il2x_sv2_MultiplyDoublingSaturateHigh_s8_s8_rs8(il2x_sve_neon_s8 a0, il2x_sve_neon_s8 a1) { return il2x_sve_out_s8(svqdmulh_s8(il2x_sve_in_s8(a0), il2x_sve_in_s8(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s16 il2x_sv2_MultiplyDoublingSaturateHigh_s16_s16_rs16(il2x_sve_neon_s16 a0, il2x_sve_neon_s16 a1) { return il2x_sve_out_s16(svqdmulh_s16(il2x_sve_in_s16(a0), il2x_sve_in_s16(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s32 il2x_sv2_MultiplyDoublingWideningAndAddSaturateEven_s32_s16_s16_rs32(il2x_sve_neon_s32 a0, il2x_sve_neon_s16 a1, il2x_sve_neon_s16 a2) { return il2x_sve_out_s32(svqdmlalb(il2x_sve_in_s32(a0), il2x_sve_in_s16(a1), il2x_sve_in_s16(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s64 il2x_sv2_MultiplyDoublingWideningAndAddSaturateEven_s64_s32_s32_rs64(il2x_sve_neon_s64 a0, il2x_sve_neon_s32 a1, il2x_sve_neon_s32 a2) { return il2x_sve_out_s64(svqdmlalb(il2x_sve_in_s64(a0), il2x_sve_in_s32(a1), il2x_sve_in_s32(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s16 il2x_sv2_MultiplyDoublingWideningAndAddSaturateEven_s16_s8_s8_rs16(il2x_sve_neon_s16 a0, il2x_sve_neon_s8 a1, il2x_sve_neon_s8 a2) { return il2x_sve_out_s16(svqdmlalb(il2x_sve_in_s16(a0), il2x_sve_in_s8(a1), il2x_sve_in_s8(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s32 il2x_sv2_MultiplyDoublingWideningAndAddSaturateEvenOdd_s32_s16_s16_rs32(il2x_sve_neon_s32 a0, il2x_sve_neon_s16 a1, il2x_sve_neon_s16 a2) { return il2x_sve_out_s32(svqdmlalbt(il2x_sve_in_s32(a0), il2x_sve_in_s16(a1), il2x_sve_in_s16(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s64 il2x_sv2_MultiplyDoublingWideningAndAddSaturateEvenOdd_s64_s32_s32_rs64(il2x_sve_neon_s64 a0, il2x_sve_neon_s32 a1, il2x_sve_neon_s32 a2) { return il2x_sve_out_s64(svqdmlalbt(il2x_sve_in_s64(a0), il2x_sve_in_s32(a1), il2x_sve_in_s32(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s16 il2x_sv2_MultiplyDoublingWideningAndAddSaturateEvenOdd_s16_s8_s8_rs16(il2x_sve_neon_s16 a0, il2x_sve_neon_s8 a1, il2x_sve_neon_s8 a2) { return il2x_sve_out_s16(svqdmlalbt(il2x_sve_in_s16(a0), il2x_sve_in_s8(a1), il2x_sve_in_s8(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s32 il2x_sv2_MultiplyDoublingWideningAndAddSaturateOdd_s32_s16_s16_rs32(il2x_sve_neon_s32 a0, il2x_sve_neon_s16 a1, il2x_sve_neon_s16 a2) { return il2x_sve_out_s32(svqdmlalt(il2x_sve_in_s32(a0), il2x_sve_in_s16(a1), il2x_sve_in_s16(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s64 il2x_sv2_MultiplyDoublingWideningAndAddSaturateOdd_s64_s32_s32_rs64(il2x_sve_neon_s64 a0, il2x_sve_neon_s32 a1, il2x_sve_neon_s32 a2) { return il2x_sve_out_s64(svqdmlalt(il2x_sve_in_s64(a0), il2x_sve_in_s32(a1), il2x_sve_in_s32(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s16 il2x_sv2_MultiplyDoublingWideningAndAddSaturateOdd_s16_s8_s8_rs16(il2x_sve_neon_s16 a0, il2x_sve_neon_s8 a1, il2x_sve_neon_s8 a2) { return il2x_sve_out_s16(svqdmlalt(il2x_sve_in_s16(a0), il2x_sve_in_s8(a1), il2x_sve_in_s8(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s32 il2x_sv2_MultiplyDoublingWideningAndSubtractSaturateEven_s32_s16_s16_rs32(il2x_sve_neon_s32 a0, il2x_sve_neon_s16 a1, il2x_sve_neon_s16 a2) { return il2x_sve_out_s32(svqdmlslb(il2x_sve_in_s32(a0), il2x_sve_in_s16(a1), il2x_sve_in_s16(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s64 il2x_sv2_MultiplyDoublingWideningAndSubtractSaturateEven_s64_s32_s32_rs64(il2x_sve_neon_s64 a0, il2x_sve_neon_s32 a1, il2x_sve_neon_s32 a2) { return il2x_sve_out_s64(svqdmlslb(il2x_sve_in_s64(a0), il2x_sve_in_s32(a1), il2x_sve_in_s32(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s16 il2x_sv2_MultiplyDoublingWideningAndSubtractSaturateEven_s16_s8_s8_rs16(il2x_sve_neon_s16 a0, il2x_sve_neon_s8 a1, il2x_sve_neon_s8 a2) { return il2x_sve_out_s16(svqdmlslb(il2x_sve_in_s16(a0), il2x_sve_in_s8(a1), il2x_sve_in_s8(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s32 il2x_sv2_MultiplyDoublingWideningAndSubtractSaturateEvenOdd_s32_s16_s16_rs32(il2x_sve_neon_s32 a0, il2x_sve_neon_s16 a1, il2x_sve_neon_s16 a2) { return il2x_sve_out_s32(svqdmlslbt(il2x_sve_in_s32(a0), il2x_sve_in_s16(a1), il2x_sve_in_s16(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s64 il2x_sv2_MultiplyDoublingWideningAndSubtractSaturateEvenOdd_s64_s32_s32_rs64(il2x_sve_neon_s64 a0, il2x_sve_neon_s32 a1, il2x_sve_neon_s32 a2) { return il2x_sve_out_s64(svqdmlslbt(il2x_sve_in_s64(a0), il2x_sve_in_s32(a1), il2x_sve_in_s32(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s16 il2x_sv2_MultiplyDoublingWideningAndSubtractSaturateEvenOdd_s16_s8_s8_rs16(il2x_sve_neon_s16 a0, il2x_sve_neon_s8 a1, il2x_sve_neon_s8 a2) { return il2x_sve_out_s16(svqdmlslbt(il2x_sve_in_s16(a0), il2x_sve_in_s8(a1), il2x_sve_in_s8(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s32 il2x_sv2_MultiplyDoublingWideningAndSubtractSaturateOdd_s32_s16_s16_rs32(il2x_sve_neon_s32 a0, il2x_sve_neon_s16 a1, il2x_sve_neon_s16 a2) { return il2x_sve_out_s32(svqdmlslt(il2x_sve_in_s32(a0), il2x_sve_in_s16(a1), il2x_sve_in_s16(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s64 il2x_sv2_MultiplyDoublingWideningAndSubtractSaturateOdd_s64_s32_s32_rs64(il2x_sve_neon_s64 a0, il2x_sve_neon_s32 a1, il2x_sve_neon_s32 a2) { return il2x_sve_out_s64(svqdmlslt(il2x_sve_in_s64(a0), il2x_sve_in_s32(a1), il2x_sve_in_s32(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s16 il2x_sv2_MultiplyDoublingWideningAndSubtractSaturateOdd_s16_s8_s8_rs16(il2x_sve_neon_s16 a0, il2x_sve_neon_s8 a1, il2x_sve_neon_s8 a2) { return il2x_sve_out_s16(svqdmlslt(il2x_sve_in_s16(a0), il2x_sve_in_s8(a1), il2x_sve_in_s8(a2))); }
+#define IL2X_SV2_OF(n_) il2x_sve_out_s32(svqdmlalb_lane(il2x_sve_in_s32(a0), il2x_sve_in_s16(a1), il2x_sve_in_s16(a2), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_s32 il2x_sv2_MultiplyDoublingWideningBySelectedScalarAndAddSaturateEven_s32_s16_s16_nu8_rs32(il2x_sve_neon_s32 a0, il2x_sve_neon_s16 a1, il2x_sve_neon_s16 a2, int a3) { switch (a3) { IL2X_SV2_CASES_0_7(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+#define IL2X_SV2_OF(n_) il2x_sve_out_s64(svqdmlalb_lane(il2x_sve_in_s64(a0), il2x_sve_in_s32(a1), il2x_sve_in_s32(a2), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_s64 il2x_sv2_MultiplyDoublingWideningBySelectedScalarAndAddSaturateEven_s64_s32_s32_nu8_rs64(il2x_sve_neon_s64 a0, il2x_sve_neon_s32 a1, il2x_sve_neon_s32 a2, int a3) { switch (a3) { IL2X_SV2_CASES_0_3(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+#define IL2X_SV2_OF(n_) il2x_sve_out_s32(svqdmlalt_lane(il2x_sve_in_s32(a0), il2x_sve_in_s16(a1), il2x_sve_in_s16(a2), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_s32 il2x_sv2_MultiplyDoublingWideningBySelectedScalarAndAddSaturateOdd_s32_s16_s16_nu8_rs32(il2x_sve_neon_s32 a0, il2x_sve_neon_s16 a1, il2x_sve_neon_s16 a2, int a3) { switch (a3) { IL2X_SV2_CASES_0_7(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+#define IL2X_SV2_OF(n_) il2x_sve_out_s64(svqdmlalt_lane(il2x_sve_in_s64(a0), il2x_sve_in_s32(a1), il2x_sve_in_s32(a2), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_s64 il2x_sv2_MultiplyDoublingWideningBySelectedScalarAndAddSaturateOdd_s64_s32_s32_nu8_rs64(il2x_sve_neon_s64 a0, il2x_sve_neon_s32 a1, il2x_sve_neon_s32 a2, int a3) { switch (a3) { IL2X_SV2_CASES_0_3(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+#define IL2X_SV2_OF(n_) il2x_sve_out_s32(svqdmlslb_lane(il2x_sve_in_s32(a0), il2x_sve_in_s16(a1), il2x_sve_in_s16(a2), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_s32 il2x_sv2_MultiplyDoublingWideningBySelectedScalarAndSubtractSaturateEven_s32_s16_s16_nu8_rs32(il2x_sve_neon_s32 a0, il2x_sve_neon_s16 a1, il2x_sve_neon_s16 a2, int a3) { switch (a3) { IL2X_SV2_CASES_0_7(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+#define IL2X_SV2_OF(n_) il2x_sve_out_s64(svqdmlslb_lane(il2x_sve_in_s64(a0), il2x_sve_in_s32(a1), il2x_sve_in_s32(a2), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_s64 il2x_sv2_MultiplyDoublingWideningBySelectedScalarAndSubtractSaturateEven_s64_s32_s32_nu8_rs64(il2x_sve_neon_s64 a0, il2x_sve_neon_s32 a1, il2x_sve_neon_s32 a2, int a3) { switch (a3) { IL2X_SV2_CASES_0_3(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+#define IL2X_SV2_OF(n_) il2x_sve_out_s32(svqdmlslt_lane(il2x_sve_in_s32(a0), il2x_sve_in_s16(a1), il2x_sve_in_s16(a2), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_s32 il2x_sv2_MultiplyDoublingWideningBySelectedScalarAndSubtractSaturateOdd_s32_s16_s16_nu8_rs32(il2x_sve_neon_s32 a0, il2x_sve_neon_s16 a1, il2x_sve_neon_s16 a2, int a3) { switch (a3) { IL2X_SV2_CASES_0_7(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+#define IL2X_SV2_OF(n_) il2x_sve_out_s64(svqdmlslt_lane(il2x_sve_in_s64(a0), il2x_sve_in_s32(a1), il2x_sve_in_s32(a2), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_s64 il2x_sv2_MultiplyDoublingWideningBySelectedScalarAndSubtractSaturateOdd_s64_s32_s32_nu8_rs64(il2x_sve_neon_s64 a0, il2x_sve_neon_s32 a1, il2x_sve_neon_s32 a2, int a3) { switch (a3) { IL2X_SV2_CASES_0_3(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+IL2X_SIMD_INLINE il2x_sve_neon_s64 il2x_sv2_MultiplyDoublingWideningSaturateEven_s32_s32_rs64(il2x_sve_neon_s32 a0, il2x_sve_neon_s32 a1) { return il2x_sve_out_s64(svqdmullb(il2x_sve_in_s32(a0), il2x_sve_in_s32(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s16 il2x_sv2_MultiplyDoublingWideningSaturateEven_s8_s8_rs16(il2x_sve_neon_s8 a0, il2x_sve_neon_s8 a1) { return il2x_sve_out_s16(svqdmullb(il2x_sve_in_s8(a0), il2x_sve_in_s8(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s32 il2x_sv2_MultiplyDoublingWideningSaturateEven_s16_s16_rs32(il2x_sve_neon_s16 a0, il2x_sve_neon_s16 a1) { return il2x_sve_out_s32(svqdmullb(il2x_sve_in_s16(a0), il2x_sve_in_s16(a1))); }
+#define IL2X_SV2_OF(n_) il2x_sve_out_s64(svqdmullb_lane(il2x_sve_in_s32(a0), il2x_sve_in_s32(a1), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_s64 il2x_sv2_MultiplyDoublingWideningSaturateEvenBySelectedScalar_s32_s32_nu8_rs64(il2x_sve_neon_s32 a0, il2x_sve_neon_s32 a1, int a2) { switch (a2) { IL2X_SV2_CASES_0_3(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+#define IL2X_SV2_OF(n_) il2x_sve_out_s32(svqdmullb_lane(il2x_sve_in_s16(a0), il2x_sve_in_s16(a1), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_s32 il2x_sv2_MultiplyDoublingWideningSaturateEvenBySelectedScalar_s16_s16_nu8_rs32(il2x_sve_neon_s16 a0, il2x_sve_neon_s16 a1, int a2) { switch (a2) { IL2X_SV2_CASES_0_7(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+IL2X_SIMD_INLINE il2x_sve_neon_s64 il2x_sv2_MultiplyDoublingWideningSaturateOdd_s32_s32_rs64(il2x_sve_neon_s32 a0, il2x_sve_neon_s32 a1) { return il2x_sve_out_s64(svqdmullt(il2x_sve_in_s32(a0), il2x_sve_in_s32(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s16 il2x_sv2_MultiplyDoublingWideningSaturateOdd_s8_s8_rs16(il2x_sve_neon_s8 a0, il2x_sve_neon_s8 a1) { return il2x_sve_out_s16(svqdmullt(il2x_sve_in_s8(a0), il2x_sve_in_s8(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s32 il2x_sv2_MultiplyDoublingWideningSaturateOdd_s16_s16_rs32(il2x_sve_neon_s16 a0, il2x_sve_neon_s16 a1) { return il2x_sve_out_s32(svqdmullt(il2x_sve_in_s16(a0), il2x_sve_in_s16(a1))); }
+#define IL2X_SV2_OF(n_) il2x_sve_out_s64(svqdmullt_lane(il2x_sve_in_s32(a0), il2x_sve_in_s32(a1), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_s64 il2x_sv2_MultiplyDoublingWideningSaturateOddBySelectedScalar_s32_s32_nu8_rs64(il2x_sve_neon_s32 a0, il2x_sve_neon_s32 a1, int a2) { switch (a2) { IL2X_SV2_CASES_0_3(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+#define IL2X_SV2_OF(n_) il2x_sve_out_s32(svqdmullt_lane(il2x_sve_in_s16(a0), il2x_sve_in_s16(a1), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_s32 il2x_sv2_MultiplyDoublingWideningSaturateOddBySelectedScalar_s16_s16_nu8_rs32(il2x_sve_neon_s16 a0, il2x_sve_neon_s16 a1, int a2) { switch (a2) { IL2X_SV2_CASES_0_7(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+#define IL2X_SV2_OF(n_) il2x_sve_out_s32(svqrdmulh_lane(il2x_sve_in_s32(a0), il2x_sve_in_s32(a1), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_s32 il2x_sv2_MultiplyRoundedDoublingBySelectedScalarSaturateHigh_s32_s32_nu8_rs32(il2x_sve_neon_s32 a0, il2x_sve_neon_s32 a1, int a2) { switch (a2) { IL2X_SV2_CASES_0_3(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+#define IL2X_SV2_OF(n_) il2x_sve_out_s64(svqrdmulh_lane(il2x_sve_in_s64(a0), il2x_sve_in_s64(a1), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_s64 il2x_sv2_MultiplyRoundedDoublingBySelectedScalarSaturateHigh_s64_s64_nu8_rs64(il2x_sve_neon_s64 a0, il2x_sve_neon_s64 a1, int a2) { switch (a2) { IL2X_SV2_CASES_0_1(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+#define IL2X_SV2_OF(n_) il2x_sve_out_s16(svqrdmulh_lane(il2x_sve_in_s16(a0), il2x_sve_in_s16(a1), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_s16 il2x_sv2_MultiplyRoundedDoublingBySelectedScalarSaturateHigh_s16_s16_nu8_rs16(il2x_sve_neon_s16 a0, il2x_sve_neon_s16 a1, int a2) { switch (a2) { IL2X_SV2_CASES_0_7(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+IL2X_SIMD_INLINE il2x_sve_neon_s32 il2x_sv2_MultiplyRoundedDoublingSaturateAndAddHigh_s32_s32_s32_rs32(il2x_sve_neon_s32 a0, il2x_sve_neon_s32 a1, il2x_sve_neon_s32 a2) { return il2x_sve_out_s32(svqrdmlah(il2x_sve_in_s32(a0), il2x_sve_in_s32(a1), il2x_sve_in_s32(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s64 il2x_sv2_MultiplyRoundedDoublingSaturateAndAddHigh_s64_s64_s64_rs64(il2x_sve_neon_s64 a0, il2x_sve_neon_s64 a1, il2x_sve_neon_s64 a2) { return il2x_sve_out_s64(svqrdmlah(il2x_sve_in_s64(a0), il2x_sve_in_s64(a1), il2x_sve_in_s64(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s8 il2x_sv2_MultiplyRoundedDoublingSaturateAndAddHigh_s8_s8_s8_rs8(il2x_sve_neon_s8 a0, il2x_sve_neon_s8 a1, il2x_sve_neon_s8 a2) { return il2x_sve_out_s8(svqrdmlah(il2x_sve_in_s8(a0), il2x_sve_in_s8(a1), il2x_sve_in_s8(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s16 il2x_sv2_MultiplyRoundedDoublingSaturateAndAddHigh_s16_s16_s16_rs16(il2x_sve_neon_s16 a0, il2x_sve_neon_s16 a1, il2x_sve_neon_s16 a2) { return il2x_sve_out_s16(svqrdmlah(il2x_sve_in_s16(a0), il2x_sve_in_s16(a1), il2x_sve_in_s16(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s32 il2x_sv2_MultiplyRoundedDoublingSaturateAndSubtractHigh_s32_s32_s32_rs32(il2x_sve_neon_s32 a0, il2x_sve_neon_s32 a1, il2x_sve_neon_s32 a2) { return il2x_sve_out_s32(svqrdmlsh(il2x_sve_in_s32(a0), il2x_sve_in_s32(a1), il2x_sve_in_s32(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s64 il2x_sv2_MultiplyRoundedDoublingSaturateAndSubtractHigh_s64_s64_s64_rs64(il2x_sve_neon_s64 a0, il2x_sve_neon_s64 a1, il2x_sve_neon_s64 a2) { return il2x_sve_out_s64(svqrdmlsh(il2x_sve_in_s64(a0), il2x_sve_in_s64(a1), il2x_sve_in_s64(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s8 il2x_sv2_MultiplyRoundedDoublingSaturateAndSubtractHigh_s8_s8_s8_rs8(il2x_sve_neon_s8 a0, il2x_sve_neon_s8 a1, il2x_sve_neon_s8 a2) { return il2x_sve_out_s8(svqrdmlsh(il2x_sve_in_s8(a0), il2x_sve_in_s8(a1), il2x_sve_in_s8(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s16 il2x_sv2_MultiplyRoundedDoublingSaturateAndSubtractHigh_s16_s16_s16_rs16(il2x_sve_neon_s16 a0, il2x_sve_neon_s16 a1, il2x_sve_neon_s16 a2) { return il2x_sve_out_s16(svqrdmlsh(il2x_sve_in_s16(a0), il2x_sve_in_s16(a1), il2x_sve_in_s16(a2))); }
+#define IL2X_SV2_OF(n_) il2x_sve_out_s32(svqrdmlah_lane(il2x_sve_in_s32(a0), il2x_sve_in_s32(a1), il2x_sve_in_s32(a2), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_s32 il2x_sv2_MultiplyRoundedDoublingSaturateBySelectedScalarAndAddHigh_s32_s32_s32_nu8_rs32(il2x_sve_neon_s32 a0, il2x_sve_neon_s32 a1, il2x_sve_neon_s32 a2, int a3) { switch (a3) { IL2X_SV2_CASES_0_3(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+#define IL2X_SV2_OF(n_) il2x_sve_out_s64(svqrdmlah_lane(il2x_sve_in_s64(a0), il2x_sve_in_s64(a1), il2x_sve_in_s64(a2), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_s64 il2x_sv2_MultiplyRoundedDoublingSaturateBySelectedScalarAndAddHigh_s64_s64_s64_nu8_rs64(il2x_sve_neon_s64 a0, il2x_sve_neon_s64 a1, il2x_sve_neon_s64 a2, int a3) { switch (a3) { IL2X_SV2_CASES_0_1(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+#define IL2X_SV2_OF(n_) il2x_sve_out_s16(svqrdmlah_lane(il2x_sve_in_s16(a0), il2x_sve_in_s16(a1), il2x_sve_in_s16(a2), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_s16 il2x_sv2_MultiplyRoundedDoublingSaturateBySelectedScalarAndAddHigh_s16_s16_s16_nu8_rs16(il2x_sve_neon_s16 a0, il2x_sve_neon_s16 a1, il2x_sve_neon_s16 a2, int a3) { switch (a3) { IL2X_SV2_CASES_0_7(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+#define IL2X_SV2_OF(n_) il2x_sve_out_s32(svqrdmlsh_lane(il2x_sve_in_s32(a0), il2x_sve_in_s32(a1), il2x_sve_in_s32(a2), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_s32 il2x_sv2_MultiplyRoundedDoublingSaturateBySelectedScalarAndSubtractHigh_s32_s32_s32_nu8_rs32(il2x_sve_neon_s32 a0, il2x_sve_neon_s32 a1, il2x_sve_neon_s32 a2, int a3) { switch (a3) { IL2X_SV2_CASES_0_3(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+#define IL2X_SV2_OF(n_) il2x_sve_out_s64(svqrdmlsh_lane(il2x_sve_in_s64(a0), il2x_sve_in_s64(a1), il2x_sve_in_s64(a2), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_s64 il2x_sv2_MultiplyRoundedDoublingSaturateBySelectedScalarAndSubtractHigh_s64_s64_s64_nu8_rs64(il2x_sve_neon_s64 a0, il2x_sve_neon_s64 a1, il2x_sve_neon_s64 a2, int a3) { switch (a3) { IL2X_SV2_CASES_0_1(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+#define IL2X_SV2_OF(n_) il2x_sve_out_s16(svqrdmlsh_lane(il2x_sve_in_s16(a0), il2x_sve_in_s16(a1), il2x_sve_in_s16(a2), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_s16 il2x_sv2_MultiplyRoundedDoublingSaturateBySelectedScalarAndSubtractHigh_s16_s16_s16_nu8_rs16(il2x_sve_neon_s16 a0, il2x_sve_neon_s16 a1, il2x_sve_neon_s16 a2, int a3) { switch (a3) { IL2X_SV2_CASES_0_7(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+IL2X_SIMD_INLINE il2x_sve_neon_s32 il2x_sv2_MultiplyRoundedDoublingSaturateHigh_s32_s32_rs32(il2x_sve_neon_s32 a0, il2x_sve_neon_s32 a1) { return il2x_sve_out_s32(svqrdmulh(il2x_sve_in_s32(a0), il2x_sve_in_s32(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s64 il2x_sv2_MultiplyRoundedDoublingSaturateHigh_s64_s64_rs64(il2x_sve_neon_s64 a0, il2x_sve_neon_s64 a1) { return il2x_sve_out_s64(svqrdmulh(il2x_sve_in_s64(a0), il2x_sve_in_s64(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s8 il2x_sv2_MultiplyRoundedDoublingSaturateHigh_s8_s8_rs8(il2x_sve_neon_s8 a0, il2x_sve_neon_s8 a1) { return il2x_sve_out_s8(svqrdmulh(il2x_sve_in_s8(a0), il2x_sve_in_s8(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s16 il2x_sv2_MultiplyRoundedDoublingSaturateHigh_s16_s16_rs16(il2x_sve_neon_s16 a0, il2x_sve_neon_s16 a1) { return il2x_sve_out_s16(svqrdmulh(il2x_sve_in_s16(a0), il2x_sve_in_s16(a1))); }
+#define IL2X_SV2_OF(n_) il2x_sve_out_s32(svmls_lane(il2x_sve_in_s32(a0), il2x_sve_in_s32(a1), il2x_sve_in_s32(a2), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_s32 il2x_sv2_MultiplySubtractBySelectedScalar_s32_s32_s32_nu8_rs32(il2x_sve_neon_s32 a0, il2x_sve_neon_s32 a1, il2x_sve_neon_s32 a2, int a3) { switch (a3) { IL2X_SV2_CASES_0_3(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+#define IL2X_SV2_OF(n_) il2x_sve_out_s64(svmls_lane(il2x_sve_in_s64(a0), il2x_sve_in_s64(a1), il2x_sve_in_s64(a2), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_s64 il2x_sv2_MultiplySubtractBySelectedScalar_s64_s64_s64_nu8_rs64(il2x_sve_neon_s64 a0, il2x_sve_neon_s64 a1, il2x_sve_neon_s64 a2, int a3) { switch (a3) { IL2X_SV2_CASES_0_1(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+#define IL2X_SV2_OF(n_) il2x_sve_out_s16(svmls_lane(il2x_sve_in_s16(a0), il2x_sve_in_s16(a1), il2x_sve_in_s16(a2), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_s16 il2x_sv2_MultiplySubtractBySelectedScalar_s16_s16_s16_nu8_rs16(il2x_sve_neon_s16 a0, il2x_sve_neon_s16 a1, il2x_sve_neon_s16 a2, int a3) { switch (a3) { IL2X_SV2_CASES_0_7(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+#define IL2X_SV2_OF(n_) il2x_sve_out_u32(svmls_lane(il2x_sve_in_u32(a0), il2x_sve_in_u32(a1), il2x_sve_in_u32(a2), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_u32 il2x_sv2_MultiplySubtractBySelectedScalar_u32_u32_u32_nu8_ru32(il2x_sve_neon_u32 a0, il2x_sve_neon_u32 a1, il2x_sve_neon_u32 a2, int a3) { switch (a3) { IL2X_SV2_CASES_0_3(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+#define IL2X_SV2_OF(n_) il2x_sve_out_u64(svmls_lane(il2x_sve_in_u64(a0), il2x_sve_in_u64(a1), il2x_sve_in_u64(a2), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_u64 il2x_sv2_MultiplySubtractBySelectedScalar_u64_u64_u64_nu8_ru64(il2x_sve_neon_u64 a0, il2x_sve_neon_u64 a1, il2x_sve_neon_u64 a2, int a3) { switch (a3) { IL2X_SV2_CASES_0_1(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+#define IL2X_SV2_OF(n_) il2x_sve_out_u16(svmls_lane(il2x_sve_in_u16(a0), il2x_sve_in_u16(a1), il2x_sve_in_u16(a2), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_u16 il2x_sv2_MultiplySubtractBySelectedScalar_u16_u16_u16_nu8_ru16(il2x_sve_neon_u16 a0, il2x_sve_neon_u16 a1, il2x_sve_neon_u16 a2, int a3) { switch (a3) { IL2X_SV2_CASES_0_7(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+IL2X_SIMD_INLINE il2x_sve_neon_u16 il2x_sv2_MultiplyWideningEven_u8_u8_ru16(il2x_sve_neon_u8 a0, il2x_sve_neon_u8 a1) { return il2x_sve_out_u16(svmullb(il2x_sve_in_u8(a0), il2x_sve_in_u8(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s64 il2x_sv2_MultiplyWideningEven_s32_s32_rs64(il2x_sve_neon_s32 a0, il2x_sve_neon_s32 a1) { return il2x_sve_out_s64(svmullb(il2x_sve_in_s32(a0), il2x_sve_in_s32(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s16 il2x_sv2_MultiplyWideningEven_s8_s8_rs16(il2x_sve_neon_s8 a0, il2x_sve_neon_s8 a1) { return il2x_sve_out_s16(svmullb(il2x_sve_in_s8(a0), il2x_sve_in_s8(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s32 il2x_sv2_MultiplyWideningEven_s16_s16_rs32(il2x_sve_neon_s16 a0, il2x_sve_neon_s16 a1) { return il2x_sve_out_s32(svmullb(il2x_sve_in_s16(a0), il2x_sve_in_s16(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u64 il2x_sv2_MultiplyWideningEven_u32_u32_ru64(il2x_sve_neon_u32 a0, il2x_sve_neon_u32 a1) { return il2x_sve_out_u64(svmullb(il2x_sve_in_u32(a0), il2x_sve_in_u32(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u32 il2x_sv2_MultiplyWideningEven_u16_u16_ru32(il2x_sve_neon_u16 a0, il2x_sve_neon_u16 a1) { return il2x_sve_out_u32(svmullb(il2x_sve_in_u16(a0), il2x_sve_in_u16(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s32 il2x_sv2_MultiplyWideningEvenAndAdd_s32_s16_s16_rs32(il2x_sve_neon_s32 a0, il2x_sve_neon_s16 a1, il2x_sve_neon_s16 a2) { return il2x_sve_out_s32(svmlalb(il2x_sve_in_s32(a0), il2x_sve_in_s16(a1), il2x_sve_in_s16(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s64 il2x_sv2_MultiplyWideningEvenAndAdd_s64_s32_s32_rs64(il2x_sve_neon_s64 a0, il2x_sve_neon_s32 a1, il2x_sve_neon_s32 a2) { return il2x_sve_out_s64(svmlalb(il2x_sve_in_s64(a0), il2x_sve_in_s32(a1), il2x_sve_in_s32(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s16 il2x_sv2_MultiplyWideningEvenAndAdd_s16_s8_s8_rs16(il2x_sve_neon_s16 a0, il2x_sve_neon_s8 a1, il2x_sve_neon_s8 a2) { return il2x_sve_out_s16(svmlalb(il2x_sve_in_s16(a0), il2x_sve_in_s8(a1), il2x_sve_in_s8(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u32 il2x_sv2_MultiplyWideningEvenAndAdd_u32_u16_u16_ru32(il2x_sve_neon_u32 a0, il2x_sve_neon_u16 a1, il2x_sve_neon_u16 a2) { return il2x_sve_out_u32(svmlalb(il2x_sve_in_u32(a0), il2x_sve_in_u16(a1), il2x_sve_in_u16(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u64 il2x_sv2_MultiplyWideningEvenAndAdd_u64_u32_u32_ru64(il2x_sve_neon_u64 a0, il2x_sve_neon_u32 a1, il2x_sve_neon_u32 a2) { return il2x_sve_out_u64(svmlalb(il2x_sve_in_u64(a0), il2x_sve_in_u32(a1), il2x_sve_in_u32(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u16 il2x_sv2_MultiplyWideningEvenAndAdd_u16_u8_u8_ru16(il2x_sve_neon_u16 a0, il2x_sve_neon_u8 a1, il2x_sve_neon_u8 a2) { return il2x_sve_out_u16(svmlalb(il2x_sve_in_u16(a0), il2x_sve_in_u8(a1), il2x_sve_in_u8(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s32 il2x_sv2_MultiplyWideningEvenAndSubtract_s32_s16_s16_rs32(il2x_sve_neon_s32 a0, il2x_sve_neon_s16 a1, il2x_sve_neon_s16 a2) { return il2x_sve_out_s32(svmlslb(il2x_sve_in_s32(a0), il2x_sve_in_s16(a1), il2x_sve_in_s16(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s64 il2x_sv2_MultiplyWideningEvenAndSubtract_s64_s32_s32_rs64(il2x_sve_neon_s64 a0, il2x_sve_neon_s32 a1, il2x_sve_neon_s32 a2) { return il2x_sve_out_s64(svmlslb(il2x_sve_in_s64(a0), il2x_sve_in_s32(a1), il2x_sve_in_s32(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s16 il2x_sv2_MultiplyWideningEvenAndSubtract_s16_s8_s8_rs16(il2x_sve_neon_s16 a0, il2x_sve_neon_s8 a1, il2x_sve_neon_s8 a2) { return il2x_sve_out_s16(svmlslb(il2x_sve_in_s16(a0), il2x_sve_in_s8(a1), il2x_sve_in_s8(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u32 il2x_sv2_MultiplyWideningEvenAndSubtract_u32_u16_u16_ru32(il2x_sve_neon_u32 a0, il2x_sve_neon_u16 a1, il2x_sve_neon_u16 a2) { return il2x_sve_out_u32(svmlslb(il2x_sve_in_u32(a0), il2x_sve_in_u16(a1), il2x_sve_in_u16(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u64 il2x_sv2_MultiplyWideningEvenAndSubtract_u64_u32_u32_ru64(il2x_sve_neon_u64 a0, il2x_sve_neon_u32 a1, il2x_sve_neon_u32 a2) { return il2x_sve_out_u64(svmlslb(il2x_sve_in_u64(a0), il2x_sve_in_u32(a1), il2x_sve_in_u32(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u16 il2x_sv2_MultiplyWideningEvenAndSubtract_u16_u8_u8_ru16(il2x_sve_neon_u16 a0, il2x_sve_neon_u8 a1, il2x_sve_neon_u8 a2) { return il2x_sve_out_u16(svmlslb(il2x_sve_in_u16(a0), il2x_sve_in_u8(a1), il2x_sve_in_u8(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u16 il2x_sv2_MultiplyWideningOdd_u8_u8_ru16(il2x_sve_neon_u8 a0, il2x_sve_neon_u8 a1) { return il2x_sve_out_u16(svmullt(il2x_sve_in_u8(a0), il2x_sve_in_u8(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s64 il2x_sv2_MultiplyWideningOdd_s32_s32_rs64(il2x_sve_neon_s32 a0, il2x_sve_neon_s32 a1) { return il2x_sve_out_s64(svmullt(il2x_sve_in_s32(a0), il2x_sve_in_s32(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s16 il2x_sv2_MultiplyWideningOdd_s8_s8_rs16(il2x_sve_neon_s8 a0, il2x_sve_neon_s8 a1) { return il2x_sve_out_s16(svmullt(il2x_sve_in_s8(a0), il2x_sve_in_s8(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s32 il2x_sv2_MultiplyWideningOdd_s16_s16_rs32(il2x_sve_neon_s16 a0, il2x_sve_neon_s16 a1) { return il2x_sve_out_s32(svmullt(il2x_sve_in_s16(a0), il2x_sve_in_s16(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u64 il2x_sv2_MultiplyWideningOdd_u32_u32_ru64(il2x_sve_neon_u32 a0, il2x_sve_neon_u32 a1) { return il2x_sve_out_u64(svmullt(il2x_sve_in_u32(a0), il2x_sve_in_u32(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u32 il2x_sv2_MultiplyWideningOdd_u16_u16_ru32(il2x_sve_neon_u16 a0, il2x_sve_neon_u16 a1) { return il2x_sve_out_u32(svmullt(il2x_sve_in_u16(a0), il2x_sve_in_u16(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s32 il2x_sv2_MultiplyWideningOddAndAdd_s32_s16_s16_rs32(il2x_sve_neon_s32 a0, il2x_sve_neon_s16 a1, il2x_sve_neon_s16 a2) { return il2x_sve_out_s32(svmlalt(il2x_sve_in_s32(a0), il2x_sve_in_s16(a1), il2x_sve_in_s16(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s64 il2x_sv2_MultiplyWideningOddAndAdd_s64_s32_s32_rs64(il2x_sve_neon_s64 a0, il2x_sve_neon_s32 a1, il2x_sve_neon_s32 a2) { return il2x_sve_out_s64(svmlalt(il2x_sve_in_s64(a0), il2x_sve_in_s32(a1), il2x_sve_in_s32(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s16 il2x_sv2_MultiplyWideningOddAndAdd_s16_s8_s8_rs16(il2x_sve_neon_s16 a0, il2x_sve_neon_s8 a1, il2x_sve_neon_s8 a2) { return il2x_sve_out_s16(svmlalt(il2x_sve_in_s16(a0), il2x_sve_in_s8(a1), il2x_sve_in_s8(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u32 il2x_sv2_MultiplyWideningOddAndAdd_u32_u16_u16_ru32(il2x_sve_neon_u32 a0, il2x_sve_neon_u16 a1, il2x_sve_neon_u16 a2) { return il2x_sve_out_u32(svmlalt(il2x_sve_in_u32(a0), il2x_sve_in_u16(a1), il2x_sve_in_u16(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u64 il2x_sv2_MultiplyWideningOddAndAdd_u64_u32_u32_ru64(il2x_sve_neon_u64 a0, il2x_sve_neon_u32 a1, il2x_sve_neon_u32 a2) { return il2x_sve_out_u64(svmlalt(il2x_sve_in_u64(a0), il2x_sve_in_u32(a1), il2x_sve_in_u32(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u16 il2x_sv2_MultiplyWideningOddAndAdd_u16_u8_u8_ru16(il2x_sve_neon_u16 a0, il2x_sve_neon_u8 a1, il2x_sve_neon_u8 a2) { return il2x_sve_out_u16(svmlalt(il2x_sve_in_u16(a0), il2x_sve_in_u8(a1), il2x_sve_in_u8(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s32 il2x_sv2_MultiplyWideningOddAndSubtract_s32_s16_s16_rs32(il2x_sve_neon_s32 a0, il2x_sve_neon_s16 a1, il2x_sve_neon_s16 a2) { return il2x_sve_out_s32(svmlslt(il2x_sve_in_s32(a0), il2x_sve_in_s16(a1), il2x_sve_in_s16(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s64 il2x_sv2_MultiplyWideningOddAndSubtract_s64_s32_s32_rs64(il2x_sve_neon_s64 a0, il2x_sve_neon_s32 a1, il2x_sve_neon_s32 a2) { return il2x_sve_out_s64(svmlslt(il2x_sve_in_s64(a0), il2x_sve_in_s32(a1), il2x_sve_in_s32(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s16 il2x_sv2_MultiplyWideningOddAndSubtract_s16_s8_s8_rs16(il2x_sve_neon_s16 a0, il2x_sve_neon_s8 a1, il2x_sve_neon_s8 a2) { return il2x_sve_out_s16(svmlslt(il2x_sve_in_s16(a0), il2x_sve_in_s8(a1), il2x_sve_in_s8(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u32 il2x_sv2_MultiplyWideningOddAndSubtract_u32_u16_u16_ru32(il2x_sve_neon_u32 a0, il2x_sve_neon_u16 a1, il2x_sve_neon_u16 a2) { return il2x_sve_out_u32(svmlslt(il2x_sve_in_u32(a0), il2x_sve_in_u16(a1), il2x_sve_in_u16(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u64 il2x_sv2_MultiplyWideningOddAndSubtract_u64_u32_u32_ru64(il2x_sve_neon_u64 a0, il2x_sve_neon_u32 a1, il2x_sve_neon_u32 a2) { return il2x_sve_out_u64(svmlslt(il2x_sve_in_u64(a0), il2x_sve_in_u32(a1), il2x_sve_in_u32(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u16 il2x_sv2_MultiplyWideningOddAndSubtract_u16_u8_u8_ru16(il2x_sve_neon_u16 a0, il2x_sve_neon_u8 a1, il2x_sve_neon_u8 a2) { return il2x_sve_out_u16(svmlslt(il2x_sve_in_u16(a0), il2x_sve_in_u8(a1), il2x_sve_in_u8(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s32 il2x_sv2_NegateSaturate_s32_rs32(il2x_sve_neon_s32 a0) { return il2x_sve_out_s32(svqneg_x(svptrue_b32(), il2x_sve_in_s32(a0))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s64 il2x_sv2_NegateSaturate_s64_rs64(il2x_sve_neon_s64 a0) { return il2x_sve_out_s64(svqneg_x(svptrue_b64(), il2x_sve_in_s64(a0))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s8 il2x_sv2_NegateSaturate_s8_rs8(il2x_sve_neon_s8 a0) { return il2x_sve_out_s8(svqneg_x(svptrue_b8(), il2x_sve_in_s8(a0))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s16 il2x_sv2_NegateSaturate_s16_rs16(il2x_sve_neon_s16 a0) { return il2x_sve_out_s16(svqneg_x(svptrue_b16(), il2x_sve_in_s16(a0))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u8 il2x_sv2_NoMatch_u8_u8_u8_ru8(il2x_sve_neon_u8 a0, il2x_sve_neon_u8 a1, il2x_sve_neon_u8 a2) { return il2x_sve_unmask_u8(svnmatch(il2x_sve_mask_u8(a0), il2x_sve_in_u8(a1), il2x_sve_in_u8(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s8 il2x_sv2_NoMatch_s8_s8_s8_rs8(il2x_sve_neon_s8 a0, il2x_sve_neon_s8 a1, il2x_sve_neon_s8 a2) { return il2x_sve_unmask_s8(svnmatch(il2x_sve_mask_s8(a0), il2x_sve_in_s8(a1), il2x_sve_in_s8(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s16 il2x_sv2_NoMatch_s16_s16_s16_rs16(il2x_sve_neon_s16 a0, il2x_sve_neon_s16 a1, il2x_sve_neon_s16 a2) { return il2x_sve_unmask_s16(svnmatch(il2x_sve_mask_s16(a0), il2x_sve_in_s16(a1), il2x_sve_in_s16(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u16 il2x_sv2_NoMatch_u16_u16_u16_ru16(il2x_sve_neon_u16 a0, il2x_sve_neon_u16 a1, il2x_sve_neon_u16 a2) { return il2x_sve_unmask_u16(svnmatch(il2x_sve_mask_u16(a0), il2x_sve_in_u16(a1), il2x_sve_in_u16(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u8 il2x_sv2_PolynomialMultiply_u8_u8_ru8(il2x_sve_neon_u8 a0, il2x_sve_neon_u8 a1) { return il2x_sve_out_u8(svpmul(il2x_sve_in_u8(a0), il2x_sve_in_u8(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s8 il2x_sv2_PolynomialMultiply_s8_s8_rs8(il2x_sve_neon_s8 a0, il2x_sve_neon_s8 a1) { return il2x_sve_out_s8(svreinterpret_s8_u8(svpmul_u8(svreinterpret_u8_s8(il2x_sve_in_s8(a0)), svreinterpret_u8_s8(il2x_sve_in_s8(a1))))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u16 il2x_sv2_PolynomialMultiplyWideningEven_u8_u8_ru16(il2x_sve_neon_u8 a0, il2x_sve_neon_u8 a1) { return il2x_sve_out_u16(svpmullb(il2x_sve_in_u8(a0), il2x_sve_in_u8(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u64 il2x_sv2_PolynomialMultiplyWideningEven_u32_u32_ru64(il2x_sve_neon_u32 a0, il2x_sve_neon_u32 a1) { return il2x_sve_out_u64(svpmullb(il2x_sve_in_u32(a0), il2x_sve_in_u32(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u16 il2x_sv2_PolynomialMultiplyWideningOdd_u8_u8_ru16(il2x_sve_neon_u8 a0, il2x_sve_neon_u8 a1) { return il2x_sve_out_u16(svpmullt(il2x_sve_in_u8(a0), il2x_sve_in_u8(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u64 il2x_sv2_PolynomialMultiplyWideningOdd_u32_u32_ru64(il2x_sve_neon_u32 a0, il2x_sve_neon_u32 a1) { return il2x_sve_out_u64(svpmullt(il2x_sve_in_u32(a0), il2x_sve_in_u32(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u32 il2x_sv2_ReciprocalEstimate_u32_ru32(il2x_sve_neon_u32 a0) { return il2x_sve_out_u32(svrecpe_x(svptrue_b32(), il2x_sve_in_u32(a0))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u32 il2x_sv2_ReciprocalSqrtEstimate_u32_ru32(il2x_sve_neon_u32 a0) { return il2x_sve_out_u32(svrsqrte_x(svptrue_b32(), il2x_sve_in_u32(a0))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s16 il2x_sv2_SaturatingExtractNarrowingLower_s32_rs16(il2x_sve_neon_s32 a0) { return il2x_sve_out_s16(svqxtnb(il2x_sve_in_s32(a0))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s32 il2x_sv2_SaturatingExtractNarrowingLower_s64_rs32(il2x_sve_neon_s64 a0) { return il2x_sve_out_s32(svqxtnb(il2x_sve_in_s64(a0))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s8 il2x_sv2_SaturatingExtractNarrowingLower_s16_rs8(il2x_sve_neon_s16 a0) { return il2x_sve_out_s8(svqxtnb(il2x_sve_in_s16(a0))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u16 il2x_sv2_SaturatingExtractNarrowingLower_u32_ru16(il2x_sve_neon_u32 a0) { return il2x_sve_out_u16(svqxtnb(il2x_sve_in_u32(a0))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u32 il2x_sv2_SaturatingExtractNarrowingLower_u64_ru32(il2x_sve_neon_u64 a0) { return il2x_sve_out_u32(svqxtnb(il2x_sve_in_u64(a0))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u8 il2x_sv2_SaturatingExtractNarrowingLower_u16_ru8(il2x_sve_neon_u16 a0) { return il2x_sve_out_u8(svqxtnb(il2x_sve_in_u16(a0))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u8 il2x_sv2_SaturatingExtractNarrowingUpper_u8_u16_ru8(il2x_sve_neon_u8 a0, il2x_sve_neon_u16 a1) { return il2x_sve_out_u8(svqxtnt(il2x_sve_in_u8(a0), il2x_sve_in_u16(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s32 il2x_sv2_SaturatingExtractNarrowingUpper_s32_s64_rs32(il2x_sve_neon_s32 a0, il2x_sve_neon_s64 a1) { return il2x_sve_out_s32(svqxtnt(il2x_sve_in_s32(a0), il2x_sve_in_s64(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s8 il2x_sv2_SaturatingExtractNarrowingUpper_s8_s16_rs8(il2x_sve_neon_s8 a0, il2x_sve_neon_s16 a1) { return il2x_sve_out_s8(svqxtnt(il2x_sve_in_s8(a0), il2x_sve_in_s16(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s16 il2x_sv2_SaturatingExtractNarrowingUpper_s16_s32_rs16(il2x_sve_neon_s16 a0, il2x_sve_neon_s32 a1) { return il2x_sve_out_s16(svqxtnt(il2x_sve_in_s16(a0), il2x_sve_in_s32(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u32 il2x_sv2_SaturatingExtractNarrowingUpper_u32_u64_ru32(il2x_sve_neon_u32 a0, il2x_sve_neon_u64 a1) { return il2x_sve_out_u32(svqxtnt(il2x_sve_in_u32(a0), il2x_sve_in_u64(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u16 il2x_sv2_SaturatingExtractNarrowingUpper_u16_u32_ru16(il2x_sve_neon_u16 a0, il2x_sve_neon_u32 a1) { return il2x_sve_out_u16(svqxtnt(il2x_sve_in_u16(a0), il2x_sve_in_u32(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u16 il2x_sv2_SaturatingExtractUnsignedNarrowingLower_s32_ru16(il2x_sve_neon_s32 a0) { return il2x_sve_out_u16(svqxtunb(il2x_sve_in_s32(a0))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u32 il2x_sv2_SaturatingExtractUnsignedNarrowingLower_s64_ru32(il2x_sve_neon_s64 a0) { return il2x_sve_out_u32(svqxtunb(il2x_sve_in_s64(a0))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u8 il2x_sv2_SaturatingExtractUnsignedNarrowingLower_s16_ru8(il2x_sve_neon_s16 a0) { return il2x_sve_out_u8(svqxtunb(il2x_sve_in_s16(a0))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u8 il2x_sv2_SaturatingExtractUnsignedNarrowingUpper_u8_s16_ru8(il2x_sve_neon_u8 a0, il2x_sve_neon_s16 a1) { return il2x_sve_out_u8(svqxtunt(il2x_sve_in_u8(a0), il2x_sve_in_s16(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u32 il2x_sv2_SaturatingExtractUnsignedNarrowingUpper_u32_s64_ru32(il2x_sve_neon_u32 a0, il2x_sve_neon_s64 a1) { return il2x_sve_out_u32(svqxtunt(il2x_sve_in_u32(a0), il2x_sve_in_s64(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u16 il2x_sv2_SaturatingExtractUnsignedNarrowingUpper_u16_s32_ru16(il2x_sve_neon_u16 a0, il2x_sve_neon_s32 a1) { return il2x_sve_out_u16(svqxtunt(il2x_sve_in_u16(a0), il2x_sve_in_s32(a1))); }
+IL2X_SIMD_INLINE void il2x_sv2_Scatter16BitNarrowingNonTemporal_s64_u64_s64_rv(il2x_sve_neon_s64 a0, il2x_sve_neon_u64 a1, il2x_sve_neon_s64 a2) { svstnt1h_scatter(il2x_sve_mask_s64(a0), il2x_sve_in_u64(a1), il2x_sve_in_s64(a2)); }
+IL2X_SIMD_INLINE void il2x_sv2_Scatter16BitNarrowingNonTemporal_s64_ps16_s64_s64_rv(il2x_sve_neon_s64 a0, void* a1, il2x_sve_neon_s64 a2, il2x_sve_neon_s64 a3) { svstnt1h_scatter_index(il2x_sve_mask_s64(a0), (il2x_sve_scalar_s16*)a1, il2x_sve_in_s64(a2), il2x_sve_in_s64(a3)); }
+IL2X_SIMD_INLINE void il2x_sv2_Scatter16BitNarrowingNonTemporal_s64_ps16_u64_s64_rv(il2x_sve_neon_s64 a0, void* a1, il2x_sve_neon_u64 a2, il2x_sve_neon_s64 a3) { svstnt1h_scatter_index(il2x_sve_mask_s64(a0), (il2x_sve_scalar_s16*)a1, il2x_sve_in_u64(a2), il2x_sve_in_s64(a3)); }
+IL2X_SIMD_INLINE void il2x_sv2_Scatter16BitNarrowingNonTemporal_u64_u64_u64_rv(il2x_sve_neon_u64 a0, il2x_sve_neon_u64 a1, il2x_sve_neon_u64 a2) { svstnt1h_scatter(il2x_sve_mask_u64(a0), il2x_sve_in_u64(a1), il2x_sve_in_u64(a2)); }
+IL2X_SIMD_INLINE void il2x_sv2_Scatter16BitNarrowingNonTemporal_u64_pu16_s64_u64_rv(il2x_sve_neon_u64 a0, void* a1, il2x_sve_neon_s64 a2, il2x_sve_neon_u64 a3) { svstnt1h_scatter_index(il2x_sve_mask_u64(a0), (il2x_sve_scalar_u16*)a1, il2x_sve_in_s64(a2), il2x_sve_in_u64(a3)); }
+IL2X_SIMD_INLINE void il2x_sv2_Scatter16BitNarrowingNonTemporal_u64_pu16_u64_u64_rv(il2x_sve_neon_u64 a0, void* a1, il2x_sve_neon_u64 a2, il2x_sve_neon_u64 a3) { svstnt1h_scatter_index(il2x_sve_mask_u64(a0), (il2x_sve_scalar_u16*)a1, il2x_sve_in_u64(a2), il2x_sve_in_u64(a3)); }
+IL2X_SIMD_INLINE void il2x_sv2_Scatter16BitWithByteOffsetsNarrowingNonTemporal_s32_ps16_u32_s32_rv(il2x_sve_neon_s32 a0, void* a1, il2x_sve_neon_u32 a2, il2x_sve_neon_s32 a3) { svstnt1h_scatter_offset(il2x_sve_mask_s32(a0), (il2x_sve_scalar_s16*)a1, il2x_sve_in_u32(a2), il2x_sve_in_s32(a3)); }
+IL2X_SIMD_INLINE void il2x_sv2_Scatter16BitWithByteOffsetsNarrowingNonTemporal_s64_ps16_s64_s64_rv(il2x_sve_neon_s64 a0, void* a1, il2x_sve_neon_s64 a2, il2x_sve_neon_s64 a3) { svstnt1h_scatter_offset(il2x_sve_mask_s64(a0), (il2x_sve_scalar_s16*)a1, il2x_sve_in_s64(a2), il2x_sve_in_s64(a3)); }
+IL2X_SIMD_INLINE void il2x_sv2_Scatter16BitWithByteOffsetsNarrowingNonTemporal_s64_ps16_u64_s64_rv(il2x_sve_neon_s64 a0, void* a1, il2x_sve_neon_u64 a2, il2x_sve_neon_s64 a3) { svstnt1h_scatter_offset(il2x_sve_mask_s64(a0), (il2x_sve_scalar_s16*)a1, il2x_sve_in_u64(a2), il2x_sve_in_s64(a3)); }
+IL2X_SIMD_INLINE void il2x_sv2_Scatter16BitWithByteOffsetsNarrowingNonTemporal_u32_pu16_u32_u32_rv(il2x_sve_neon_u32 a0, void* a1, il2x_sve_neon_u32 a2, il2x_sve_neon_u32 a3) { svstnt1h_scatter_offset(il2x_sve_mask_u32(a0), (il2x_sve_scalar_u16*)a1, il2x_sve_in_u32(a2), il2x_sve_in_u32(a3)); }
+IL2X_SIMD_INLINE void il2x_sv2_Scatter16BitWithByteOffsetsNarrowingNonTemporal_u64_pu16_s64_u64_rv(il2x_sve_neon_u64 a0, void* a1, il2x_sve_neon_s64 a2, il2x_sve_neon_u64 a3) { svstnt1h_scatter_offset(il2x_sve_mask_u64(a0), (il2x_sve_scalar_u16*)a1, il2x_sve_in_s64(a2), il2x_sve_in_u64(a3)); }
+IL2X_SIMD_INLINE void il2x_sv2_Scatter16BitWithByteOffsetsNarrowingNonTemporal_u64_pu16_u64_u64_rv(il2x_sve_neon_u64 a0, void* a1, il2x_sve_neon_u64 a2, il2x_sve_neon_u64 a3) { svstnt1h_scatter_offset(il2x_sve_mask_u64(a0), (il2x_sve_scalar_u16*)a1, il2x_sve_in_u64(a2), il2x_sve_in_u64(a3)); }
+IL2X_SIMD_INLINE void il2x_sv2_Scatter32BitNarrowingNonTemporal_s64_u64_s64_rv(il2x_sve_neon_s64 a0, il2x_sve_neon_u64 a1, il2x_sve_neon_s64 a2) { svstnt1w_scatter(il2x_sve_mask_s64(a0), il2x_sve_in_u64(a1), il2x_sve_in_s64(a2)); }
+IL2X_SIMD_INLINE void il2x_sv2_Scatter32BitNarrowingNonTemporal_s64_ps32_s64_s64_rv(il2x_sve_neon_s64 a0, void* a1, il2x_sve_neon_s64 a2, il2x_sve_neon_s64 a3) { svstnt1w_scatter_index(il2x_sve_mask_s64(a0), (il2x_sve_scalar_s32*)a1, il2x_sve_in_s64(a2), il2x_sve_in_s64(a3)); }
+IL2X_SIMD_INLINE void il2x_sv2_Scatter32BitNarrowingNonTemporal_s64_ps32_u64_s64_rv(il2x_sve_neon_s64 a0, void* a1, il2x_sve_neon_u64 a2, il2x_sve_neon_s64 a3) { svstnt1w_scatter_index(il2x_sve_mask_s64(a0), (il2x_sve_scalar_s32*)a1, il2x_sve_in_u64(a2), il2x_sve_in_s64(a3)); }
+IL2X_SIMD_INLINE void il2x_sv2_Scatter32BitNarrowingNonTemporal_u64_u64_u64_rv(il2x_sve_neon_u64 a0, il2x_sve_neon_u64 a1, il2x_sve_neon_u64 a2) { svstnt1w_scatter(il2x_sve_mask_u64(a0), il2x_sve_in_u64(a1), il2x_sve_in_u64(a2)); }
+IL2X_SIMD_INLINE void il2x_sv2_Scatter32BitNarrowingNonTemporal_u64_pu32_s64_u64_rv(il2x_sve_neon_u64 a0, void* a1, il2x_sve_neon_s64 a2, il2x_sve_neon_u64 a3) { svstnt1w_scatter_index(il2x_sve_mask_u64(a0), (il2x_sve_scalar_u32*)a1, il2x_sve_in_s64(a2), il2x_sve_in_u64(a3)); }
+IL2X_SIMD_INLINE void il2x_sv2_Scatter32BitNarrowingNonTemporal_u64_pu32_u64_u64_rv(il2x_sve_neon_u64 a0, void* a1, il2x_sve_neon_u64 a2, il2x_sve_neon_u64 a3) { svstnt1w_scatter_index(il2x_sve_mask_u64(a0), (il2x_sve_scalar_u32*)a1, il2x_sve_in_u64(a2), il2x_sve_in_u64(a3)); }
+IL2X_SIMD_INLINE void il2x_sv2_Scatter32BitWithByteOffsetsNarrowingNonTemporal_s64_ps32_s64_s64_rv(il2x_sve_neon_s64 a0, void* a1, il2x_sve_neon_s64 a2, il2x_sve_neon_s64 a3) { svstnt1w_scatter_offset(il2x_sve_mask_s64(a0), (il2x_sve_scalar_s32*)a1, il2x_sve_in_s64(a2), il2x_sve_in_s64(a3)); }
+IL2X_SIMD_INLINE void il2x_sv2_Scatter32BitWithByteOffsetsNarrowingNonTemporal_s64_ps32_u64_s64_rv(il2x_sve_neon_s64 a0, void* a1, il2x_sve_neon_u64 a2, il2x_sve_neon_s64 a3) { svstnt1w_scatter_offset(il2x_sve_mask_s64(a0), (il2x_sve_scalar_s32*)a1, il2x_sve_in_u64(a2), il2x_sve_in_s64(a3)); }
+IL2X_SIMD_INLINE void il2x_sv2_Scatter32BitWithByteOffsetsNarrowingNonTemporal_u64_pu32_s64_u64_rv(il2x_sve_neon_u64 a0, void* a1, il2x_sve_neon_s64 a2, il2x_sve_neon_u64 a3) { svstnt1w_scatter_offset(il2x_sve_mask_u64(a0), (il2x_sve_scalar_u32*)a1, il2x_sve_in_s64(a2), il2x_sve_in_u64(a3)); }
+IL2X_SIMD_INLINE void il2x_sv2_Scatter32BitWithByteOffsetsNarrowingNonTemporal_u64_pu32_u64_u64_rv(il2x_sve_neon_u64 a0, void* a1, il2x_sve_neon_u64 a2, il2x_sve_neon_u64 a3) { svstnt1w_scatter_offset(il2x_sve_mask_u64(a0), (il2x_sve_scalar_u32*)a1, il2x_sve_in_u64(a2), il2x_sve_in_u64(a3)); }
+IL2X_SIMD_INLINE void il2x_sv2_Scatter8BitNarrowingNonTemporal_s64_u64_s64_rv(il2x_sve_neon_s64 a0, il2x_sve_neon_u64 a1, il2x_sve_neon_s64 a2) { svstnt1b_scatter(il2x_sve_mask_s64(a0), il2x_sve_in_u64(a1), il2x_sve_in_s64(a2)); }
+IL2X_SIMD_INLINE void il2x_sv2_Scatter8BitNarrowingNonTemporal_u64_u64_u64_rv(il2x_sve_neon_u64 a0, il2x_sve_neon_u64 a1, il2x_sve_neon_u64 a2) { svstnt1b_scatter(il2x_sve_mask_u64(a0), il2x_sve_in_u64(a1), il2x_sve_in_u64(a2)); }
+IL2X_SIMD_INLINE void il2x_sv2_Scatter8BitWithByteOffsetsNarrowingNonTemporal_s32_ps8_u32_s32_rv(il2x_sve_neon_s32 a0, void* a1, il2x_sve_neon_u32 a2, il2x_sve_neon_s32 a3) { svstnt1b_scatter_offset(il2x_sve_mask_s32(a0), (il2x_sve_scalar_s8*)a1, il2x_sve_in_u32(a2), il2x_sve_in_s32(a3)); }
+IL2X_SIMD_INLINE void il2x_sv2_Scatter8BitWithByteOffsetsNarrowingNonTemporal_s64_ps8_s64_s64_rv(il2x_sve_neon_s64 a0, void* a1, il2x_sve_neon_s64 a2, il2x_sve_neon_s64 a3) { svstnt1b_scatter_offset(il2x_sve_mask_s64(a0), (il2x_sve_scalar_s8*)a1, il2x_sve_in_s64(a2), il2x_sve_in_s64(a3)); }
+IL2X_SIMD_INLINE void il2x_sv2_Scatter8BitWithByteOffsetsNarrowingNonTemporal_s64_ps8_u64_s64_rv(il2x_sve_neon_s64 a0, void* a1, il2x_sve_neon_u64 a2, il2x_sve_neon_s64 a3) { svstnt1b_scatter_offset(il2x_sve_mask_s64(a0), (il2x_sve_scalar_s8*)a1, il2x_sve_in_u64(a2), il2x_sve_in_s64(a3)); }
+IL2X_SIMD_INLINE void il2x_sv2_Scatter8BitWithByteOffsetsNarrowingNonTemporal_u32_pu8_u32_u32_rv(il2x_sve_neon_u32 a0, void* a1, il2x_sve_neon_u32 a2, il2x_sve_neon_u32 a3) { svstnt1b_scatter_offset(il2x_sve_mask_u32(a0), (il2x_sve_scalar_u8*)a1, il2x_sve_in_u32(a2), il2x_sve_in_u32(a3)); }
+IL2X_SIMD_INLINE void il2x_sv2_Scatter8BitWithByteOffsetsNarrowingNonTemporal_u64_pu8_s64_u64_rv(il2x_sve_neon_u64 a0, void* a1, il2x_sve_neon_s64 a2, il2x_sve_neon_u64 a3) { svstnt1b_scatter_offset(il2x_sve_mask_u64(a0), (il2x_sve_scalar_u8*)a1, il2x_sve_in_s64(a2), il2x_sve_in_u64(a3)); }
+IL2X_SIMD_INLINE void il2x_sv2_Scatter8BitWithByteOffsetsNarrowingNonTemporal_u64_pu8_u64_u64_rv(il2x_sve_neon_u64 a0, void* a1, il2x_sve_neon_u64 a2, il2x_sve_neon_u64 a3) { svstnt1b_scatter_offset(il2x_sve_mask_u64(a0), (il2x_sve_scalar_u8*)a1, il2x_sve_in_u64(a2), il2x_sve_in_u64(a3)); }
+IL2X_SIMD_INLINE void il2x_sv2_ScatterNonTemporal_f64_u64_f64_rv(il2x_sve_neon_f64 a0, il2x_sve_neon_u64 a1, il2x_sve_neon_f64 a2) { svstnt1_scatter(il2x_sve_mask_f64(a0), il2x_sve_in_u64(a1), il2x_sve_in_f64(a2)); }
+IL2X_SIMD_INLINE void il2x_sv2_ScatterNonTemporal_f64_pf64_s64_f64_rv(il2x_sve_neon_f64 a0, void* a1, il2x_sve_neon_s64 a2, il2x_sve_neon_f64 a3) { svstnt1_scatter_index(il2x_sve_mask_f64(a0), (il2x_sve_scalar_f64*)a1, il2x_sve_in_s64(a2), il2x_sve_in_f64(a3)); }
+IL2X_SIMD_INLINE void il2x_sv2_ScatterNonTemporal_f64_pf64_u64_f64_rv(il2x_sve_neon_f64 a0, void* a1, il2x_sve_neon_u64 a2, il2x_sve_neon_f64 a3) { svstnt1_scatter_index(il2x_sve_mask_f64(a0), (il2x_sve_scalar_f64*)a1, il2x_sve_in_u64(a2), il2x_sve_in_f64(a3)); }
+IL2X_SIMD_INLINE void il2x_sv2_ScatterNonTemporal_s64_u64_s64_rv(il2x_sve_neon_s64 a0, il2x_sve_neon_u64 a1, il2x_sve_neon_s64 a2) { svstnt1_scatter(il2x_sve_mask_s64(a0), il2x_sve_in_u64(a1), il2x_sve_in_s64(a2)); }
+IL2X_SIMD_INLINE void il2x_sv2_ScatterNonTemporal_s64_ps64_s64_s64_rv(il2x_sve_neon_s64 a0, void* a1, il2x_sve_neon_s64 a2, il2x_sve_neon_s64 a3) { svstnt1_scatter_index(il2x_sve_mask_s64(a0), (il2x_sve_scalar_s64*)a1, il2x_sve_in_s64(a2), il2x_sve_in_s64(a3)); }
+IL2X_SIMD_INLINE void il2x_sv2_ScatterNonTemporal_s64_ps64_u64_s64_rv(il2x_sve_neon_s64 a0, void* a1, il2x_sve_neon_u64 a2, il2x_sve_neon_s64 a3) { svstnt1_scatter_index(il2x_sve_mask_s64(a0), (il2x_sve_scalar_s64*)a1, il2x_sve_in_u64(a2), il2x_sve_in_s64(a3)); }
+IL2X_SIMD_INLINE void il2x_sv2_ScatterNonTemporal_u64_u64_u64_rv(il2x_sve_neon_u64 a0, il2x_sve_neon_u64 a1, il2x_sve_neon_u64 a2) { svstnt1_scatter(il2x_sve_mask_u64(a0), il2x_sve_in_u64(a1), il2x_sve_in_u64(a2)); }
+IL2X_SIMD_INLINE void il2x_sv2_ScatterNonTemporal_u64_pu64_s64_u64_rv(il2x_sve_neon_u64 a0, void* a1, il2x_sve_neon_s64 a2, il2x_sve_neon_u64 a3) { svstnt1_scatter_index(il2x_sve_mask_u64(a0), (il2x_sve_scalar_u64*)a1, il2x_sve_in_s64(a2), il2x_sve_in_u64(a3)); }
+IL2X_SIMD_INLINE void il2x_sv2_ScatterNonTemporal_u64_pu64_u64_u64_rv(il2x_sve_neon_u64 a0, void* a1, il2x_sve_neon_u64 a2, il2x_sve_neon_u64 a3) { svstnt1_scatter_index(il2x_sve_mask_u64(a0), (il2x_sve_scalar_u64*)a1, il2x_sve_in_u64(a2), il2x_sve_in_u64(a3)); }
+IL2X_SIMD_INLINE void il2x_sv2_ScatterWithByteOffsetsNonTemporal_f64_pf64_s64_f64_rv(il2x_sve_neon_f64 a0, void* a1, il2x_sve_neon_s64 a2, il2x_sve_neon_f64 a3) { svstnt1_scatter_offset(il2x_sve_mask_f64(a0), (il2x_sve_scalar_f64*)a1, il2x_sve_in_s64(a2), il2x_sve_in_f64(a3)); }
+IL2X_SIMD_INLINE void il2x_sv2_ScatterWithByteOffsetsNonTemporal_f64_pf64_u64_f64_rv(il2x_sve_neon_f64 a0, void* a1, il2x_sve_neon_u64 a2, il2x_sve_neon_f64 a3) { svstnt1_scatter_offset(il2x_sve_mask_f64(a0), (il2x_sve_scalar_f64*)a1, il2x_sve_in_u64(a2), il2x_sve_in_f64(a3)); }
+IL2X_SIMD_INLINE void il2x_sv2_ScatterWithByteOffsetsNonTemporal_f32_pf32_u32_f32_rv(il2x_sve_neon_f32 a0, void* a1, il2x_sve_neon_u32 a2, il2x_sve_neon_f32 a3) { svstnt1_scatter_offset(il2x_sve_mask_f32(a0), (il2x_sve_scalar_f32*)a1, il2x_sve_in_u32(a2), il2x_sve_in_f32(a3)); }
+IL2X_SIMD_INLINE void il2x_sv2_ScatterWithByteOffsetsNonTemporal_s32_ps32_u32_s32_rv(il2x_sve_neon_s32 a0, void* a1, il2x_sve_neon_u32 a2, il2x_sve_neon_s32 a3) { svstnt1_scatter_offset(il2x_sve_mask_s32(a0), (il2x_sve_scalar_s32*)a1, il2x_sve_in_u32(a2), il2x_sve_in_s32(a3)); }
+IL2X_SIMD_INLINE void il2x_sv2_ScatterWithByteOffsetsNonTemporal_s64_ps64_s64_s64_rv(il2x_sve_neon_s64 a0, void* a1, il2x_sve_neon_s64 a2, il2x_sve_neon_s64 a3) { svstnt1_scatter_offset(il2x_sve_mask_s64(a0), (il2x_sve_scalar_s64*)a1, il2x_sve_in_s64(a2), il2x_sve_in_s64(a3)); }
+IL2X_SIMD_INLINE void il2x_sv2_ScatterWithByteOffsetsNonTemporal_s64_ps64_u64_s64_rv(il2x_sve_neon_s64 a0, void* a1, il2x_sve_neon_u64 a2, il2x_sve_neon_s64 a3) { svstnt1_scatter_offset(il2x_sve_mask_s64(a0), (il2x_sve_scalar_s64*)a1, il2x_sve_in_u64(a2), il2x_sve_in_s64(a3)); }
+IL2X_SIMD_INLINE void il2x_sv2_ScatterWithByteOffsetsNonTemporal_u32_pu32_u32_u32_rv(il2x_sve_neon_u32 a0, void* a1, il2x_sve_neon_u32 a2, il2x_sve_neon_u32 a3) { svstnt1_scatter_offset(il2x_sve_mask_u32(a0), (il2x_sve_scalar_u32*)a1, il2x_sve_in_u32(a2), il2x_sve_in_u32(a3)); }
+IL2X_SIMD_INLINE void il2x_sv2_ScatterWithByteOffsetsNonTemporal_u64_pu64_s64_u64_rv(il2x_sve_neon_u64 a0, void* a1, il2x_sve_neon_s64 a2, il2x_sve_neon_u64 a3) { svstnt1_scatter_offset(il2x_sve_mask_u64(a0), (il2x_sve_scalar_u64*)a1, il2x_sve_in_s64(a2), il2x_sve_in_u64(a3)); }
+IL2X_SIMD_INLINE void il2x_sv2_ScatterWithByteOffsetsNonTemporal_u64_pu64_u64_u64_rv(il2x_sve_neon_u64 a0, void* a1, il2x_sve_neon_u64 a2, il2x_sve_neon_u64 a3) { svstnt1_scatter_offset(il2x_sve_mask_u64(a0), (il2x_sve_scalar_u64*)a1, il2x_sve_in_u64(a2), il2x_sve_in_u64(a3)); }
+IL2X_SIMD_INLINE il2x_sve_neon_s32 il2x_sv2_ShiftArithmeticRounded_s32_s32_rs32(il2x_sve_neon_s32 a0, il2x_sve_neon_s32 a1) { return il2x_sve_out_s32(svrshl_x(svptrue_b32(), il2x_sve_in_s32(a0), il2x_sve_in_s32(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s64 il2x_sv2_ShiftArithmeticRounded_s64_s64_rs64(il2x_sve_neon_s64 a0, il2x_sve_neon_s64 a1) { return il2x_sve_out_s64(svrshl_x(svptrue_b64(), il2x_sve_in_s64(a0), il2x_sve_in_s64(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s8 il2x_sv2_ShiftArithmeticRounded_s8_s8_rs8(il2x_sve_neon_s8 a0, il2x_sve_neon_s8 a1) { return il2x_sve_out_s8(svrshl_x(svptrue_b8(), il2x_sve_in_s8(a0), il2x_sve_in_s8(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s16 il2x_sv2_ShiftArithmeticRounded_s16_s16_rs16(il2x_sve_neon_s16 a0, il2x_sve_neon_s16 a1) { return il2x_sve_out_s16(svrshl_x(svptrue_b16(), il2x_sve_in_s16(a0), il2x_sve_in_s16(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s32 il2x_sv2_ShiftArithmeticRoundedSaturate_s32_s32_rs32(il2x_sve_neon_s32 a0, il2x_sve_neon_s32 a1) { return il2x_sve_out_s32(svqrshl_x(svptrue_b32(), il2x_sve_in_s32(a0), il2x_sve_in_s32(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s64 il2x_sv2_ShiftArithmeticRoundedSaturate_s64_s64_rs64(il2x_sve_neon_s64 a0, il2x_sve_neon_s64 a1) { return il2x_sve_out_s64(svqrshl_x(svptrue_b64(), il2x_sve_in_s64(a0), il2x_sve_in_s64(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s8 il2x_sv2_ShiftArithmeticRoundedSaturate_s8_s8_rs8(il2x_sve_neon_s8 a0, il2x_sve_neon_s8 a1) { return il2x_sve_out_s8(svqrshl_x(svptrue_b8(), il2x_sve_in_s8(a0), il2x_sve_in_s8(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s16 il2x_sv2_ShiftArithmeticRoundedSaturate_s16_s16_rs16(il2x_sve_neon_s16 a0, il2x_sve_neon_s16 a1) { return il2x_sve_out_s16(svqrshl_x(svptrue_b16(), il2x_sve_in_s16(a0), il2x_sve_in_s16(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s32 il2x_sv2_ShiftArithmeticSaturate_s32_s32_rs32(il2x_sve_neon_s32 a0, il2x_sve_neon_s32 a1) { return il2x_sve_out_s32(svqshl_x(svptrue_b32(), il2x_sve_in_s32(a0), il2x_sve_in_s32(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s64 il2x_sv2_ShiftArithmeticSaturate_s64_s64_rs64(il2x_sve_neon_s64 a0, il2x_sve_neon_s64 a1) { return il2x_sve_out_s64(svqshl_x(svptrue_b64(), il2x_sve_in_s64(a0), il2x_sve_in_s64(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s8 il2x_sv2_ShiftArithmeticSaturate_s8_s8_rs8(il2x_sve_neon_s8 a0, il2x_sve_neon_s8 a1) { return il2x_sve_out_s8(svqshl_x(svptrue_b8(), il2x_sve_in_s8(a0), il2x_sve_in_s8(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s16 il2x_sv2_ShiftArithmeticSaturate_s16_s16_rs16(il2x_sve_neon_s16 a0, il2x_sve_neon_s16 a1) { return il2x_sve_out_s16(svqshl_x(svptrue_b16(), il2x_sve_in_s16(a0), il2x_sve_in_s16(a1))); }
+#define IL2X_SV2_OF(n_) il2x_sve_out_u8(svsli(il2x_sve_in_u8(a0), il2x_sve_in_u8(a1), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_u8 il2x_sv2_ShiftLeftAndInsert_u8_u8_nu8_ru8(il2x_sve_neon_u8 a0, il2x_sve_neon_u8 a1, int a2) { switch (a2) { IL2X_SV2_CASES_0_7(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+#define IL2X_SV2_OF(n_) il2x_sve_out_s32(svsli(il2x_sve_in_s32(a0), il2x_sve_in_s32(a1), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_s32 il2x_sv2_ShiftLeftAndInsert_s32_s32_nu8_rs32(il2x_sve_neon_s32 a0, il2x_sve_neon_s32 a1, int a2) { switch (a2) { IL2X_SV2_CASES_0_31(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+#define IL2X_SV2_OF(n_) il2x_sve_out_s64(svsli(il2x_sve_in_s64(a0), il2x_sve_in_s64(a1), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_s64 il2x_sv2_ShiftLeftAndInsert_s64_s64_nu8_rs64(il2x_sve_neon_s64 a0, il2x_sve_neon_s64 a1, int a2) { switch (a2) { IL2X_SV2_CASES_0_63(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+#define IL2X_SV2_OF(n_) il2x_sve_out_s8(svsli(il2x_sve_in_s8(a0), il2x_sve_in_s8(a1), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_s8 il2x_sv2_ShiftLeftAndInsert_s8_s8_nu8_rs8(il2x_sve_neon_s8 a0, il2x_sve_neon_s8 a1, int a2) { switch (a2) { IL2X_SV2_CASES_0_7(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+#define IL2X_SV2_OF(n_) il2x_sve_out_s16(svsli(il2x_sve_in_s16(a0), il2x_sve_in_s16(a1), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_s16 il2x_sv2_ShiftLeftAndInsert_s16_s16_nu8_rs16(il2x_sve_neon_s16 a0, il2x_sve_neon_s16 a1, int a2) { switch (a2) { IL2X_SV2_CASES_0_15(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+#define IL2X_SV2_OF(n_) il2x_sve_out_u32(svsli(il2x_sve_in_u32(a0), il2x_sve_in_u32(a1), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_u32 il2x_sv2_ShiftLeftAndInsert_u32_u32_nu8_ru32(il2x_sve_neon_u32 a0, il2x_sve_neon_u32 a1, int a2) { switch (a2) { IL2X_SV2_CASES_0_31(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+#define IL2X_SV2_OF(n_) il2x_sve_out_u64(svsli(il2x_sve_in_u64(a0), il2x_sve_in_u64(a1), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_u64 il2x_sv2_ShiftLeftAndInsert_u64_u64_nu8_ru64(il2x_sve_neon_u64 a0, il2x_sve_neon_u64 a1, int a2) { switch (a2) { IL2X_SV2_CASES_0_63(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+#define IL2X_SV2_OF(n_) il2x_sve_out_u16(svsli(il2x_sve_in_u16(a0), il2x_sve_in_u16(a1), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_u16 il2x_sv2_ShiftLeftAndInsert_u16_u16_nu8_ru16(il2x_sve_neon_u16 a0, il2x_sve_neon_u16 a1, int a2) { switch (a2) { IL2X_SV2_CASES_0_15(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+IL2X_SIMD_INLINE il2x_sve_neon_u8 il2x_sv2_ShiftLeftLogicalSaturate_u8_s8_ru8(il2x_sve_neon_u8 a0, il2x_sve_neon_s8 a1) { return il2x_sve_out_u8(svqshl_x(svptrue_b8(), il2x_sve_in_u8(a0), il2x_sve_in_s8(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u32 il2x_sv2_ShiftLeftLogicalSaturate_u32_s32_ru32(il2x_sve_neon_u32 a0, il2x_sve_neon_s32 a1) { return il2x_sve_out_u32(svqshl_x(svptrue_b32(), il2x_sve_in_u32(a0), il2x_sve_in_s32(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u64 il2x_sv2_ShiftLeftLogicalSaturate_u64_s64_ru64(il2x_sve_neon_u64 a0, il2x_sve_neon_s64 a1) { return il2x_sve_out_u64(svqshl_x(svptrue_b64(), il2x_sve_in_u64(a0), il2x_sve_in_s64(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u16 il2x_sv2_ShiftLeftLogicalSaturate_u16_s16_ru16(il2x_sve_neon_u16 a0, il2x_sve_neon_s16 a1) { return il2x_sve_out_u16(svqshl_x(svptrue_b16(), il2x_sve_in_u16(a0), il2x_sve_in_s16(a1))); }
+#define IL2X_SV2_OF(n_) il2x_sve_out_u32(svqshlu_x(svptrue_b32(), il2x_sve_in_s32(a0), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_u32 il2x_sv2_ShiftLeftLogicalSaturateUnsigned_s32_nu8_ru32(il2x_sve_neon_s32 a0, int a1) { switch (a1) { IL2X_SV2_CASES_0_31(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+#define IL2X_SV2_OF(n_) il2x_sve_out_u64(svqshlu_x(svptrue_b64(), il2x_sve_in_s64(a0), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_u64 il2x_sv2_ShiftLeftLogicalSaturateUnsigned_s64_nu8_ru64(il2x_sve_neon_s64 a0, int a1) { switch (a1) { IL2X_SV2_CASES_0_63(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+#define IL2X_SV2_OF(n_) il2x_sve_out_u8(svqshlu_x(svptrue_b8(), il2x_sve_in_s8(a0), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_u8 il2x_sv2_ShiftLeftLogicalSaturateUnsigned_s8_nu8_ru8(il2x_sve_neon_s8 a0, int a1) { switch (a1) { IL2X_SV2_CASES_0_7(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+#define IL2X_SV2_OF(n_) il2x_sve_out_u16(svqshlu_x(svptrue_b16(), il2x_sve_in_s16(a0), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_u16 il2x_sv2_ShiftLeftLogicalSaturateUnsigned_s16_nu8_ru16(il2x_sve_neon_s16 a0, int a1) { switch (a1) { IL2X_SV2_CASES_0_15(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+#define IL2X_SV2_OF(n_) il2x_sve_out_u16(svshllb(il2x_sve_in_u8(a0), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_u16 il2x_sv2_ShiftLeftLogicalWideningEven_u8_nu8_ru16(il2x_sve_neon_u8 a0, int a1) { switch (a1) { IL2X_SV2_CASES_0_7(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+#define IL2X_SV2_OF(n_) il2x_sve_out_s64(svshllb(il2x_sve_in_s32(a0), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_s64 il2x_sv2_ShiftLeftLogicalWideningEven_s32_nu8_rs64(il2x_sve_neon_s32 a0, int a1) { switch (a1) { IL2X_SV2_CASES_0_31(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+#define IL2X_SV2_OF(n_) il2x_sve_out_s16(svshllb(il2x_sve_in_s8(a0), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_s16 il2x_sv2_ShiftLeftLogicalWideningEven_s8_nu8_rs16(il2x_sve_neon_s8 a0, int a1) { switch (a1) { IL2X_SV2_CASES_0_7(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+#define IL2X_SV2_OF(n_) il2x_sve_out_s32(svshllb(il2x_sve_in_s16(a0), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_s32 il2x_sv2_ShiftLeftLogicalWideningEven_s16_nu8_rs32(il2x_sve_neon_s16 a0, int a1) { switch (a1) { IL2X_SV2_CASES_0_15(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+#define IL2X_SV2_OF(n_) il2x_sve_out_u64(svshllb(il2x_sve_in_u32(a0), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_u64 il2x_sv2_ShiftLeftLogicalWideningEven_u32_nu8_ru64(il2x_sve_neon_u32 a0, int a1) { switch (a1) { IL2X_SV2_CASES_0_31(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+#define IL2X_SV2_OF(n_) il2x_sve_out_u32(svshllb(il2x_sve_in_u16(a0), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_u32 il2x_sv2_ShiftLeftLogicalWideningEven_u16_nu8_ru32(il2x_sve_neon_u16 a0, int a1) { switch (a1) { IL2X_SV2_CASES_0_15(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+#define IL2X_SV2_OF(n_) il2x_sve_out_u16(svshllt(il2x_sve_in_u8(a0), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_u16 il2x_sv2_ShiftLeftLogicalWideningOdd_u8_nu8_ru16(il2x_sve_neon_u8 a0, int a1) { switch (a1) { IL2X_SV2_CASES_0_7(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+#define IL2X_SV2_OF(n_) il2x_sve_out_s64(svshllt(il2x_sve_in_s32(a0), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_s64 il2x_sv2_ShiftLeftLogicalWideningOdd_s32_nu8_rs64(il2x_sve_neon_s32 a0, int a1) { switch (a1) { IL2X_SV2_CASES_0_31(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+#define IL2X_SV2_OF(n_) il2x_sve_out_s16(svshllt(il2x_sve_in_s8(a0), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_s16 il2x_sv2_ShiftLeftLogicalWideningOdd_s8_nu8_rs16(il2x_sve_neon_s8 a0, int a1) { switch (a1) { IL2X_SV2_CASES_0_7(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+#define IL2X_SV2_OF(n_) il2x_sve_out_s32(svshllt(il2x_sve_in_s16(a0), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_s32 il2x_sv2_ShiftLeftLogicalWideningOdd_s16_nu8_rs32(il2x_sve_neon_s16 a0, int a1) { switch (a1) { IL2X_SV2_CASES_0_15(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+#define IL2X_SV2_OF(n_) il2x_sve_out_u64(svshllt(il2x_sve_in_u32(a0), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_u64 il2x_sv2_ShiftLeftLogicalWideningOdd_u32_nu8_ru64(il2x_sve_neon_u32 a0, int a1) { switch (a1) { IL2X_SV2_CASES_0_31(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+#define IL2X_SV2_OF(n_) il2x_sve_out_u32(svshllt(il2x_sve_in_u16(a0), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_u32 il2x_sv2_ShiftLeftLogicalWideningOdd_u16_nu8_ru32(il2x_sve_neon_u16 a0, int a1) { switch (a1) { IL2X_SV2_CASES_0_15(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+IL2X_SIMD_INLINE il2x_sve_neon_u8 il2x_sv2_ShiftLogicalRounded_u8_s8_ru8(il2x_sve_neon_u8 a0, il2x_sve_neon_s8 a1) { return il2x_sve_out_u8(svrshl_x(svptrue_b8(), il2x_sve_in_u8(a0), il2x_sve_in_s8(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u32 il2x_sv2_ShiftLogicalRounded_u32_s32_ru32(il2x_sve_neon_u32 a0, il2x_sve_neon_s32 a1) { return il2x_sve_out_u32(svrshl_x(svptrue_b32(), il2x_sve_in_u32(a0), il2x_sve_in_s32(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u64 il2x_sv2_ShiftLogicalRounded_u64_s64_ru64(il2x_sve_neon_u64 a0, il2x_sve_neon_s64 a1) { return il2x_sve_out_u64(svrshl_x(svptrue_b64(), il2x_sve_in_u64(a0), il2x_sve_in_s64(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u16 il2x_sv2_ShiftLogicalRounded_u16_s16_ru16(il2x_sve_neon_u16 a0, il2x_sve_neon_s16 a1) { return il2x_sve_out_u16(svrshl_x(svptrue_b16(), il2x_sve_in_u16(a0), il2x_sve_in_s16(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u8 il2x_sv2_ShiftLogicalRoundedSaturate_u8_s8_ru8(il2x_sve_neon_u8 a0, il2x_sve_neon_s8 a1) { return il2x_sve_out_u8(svqrshl_x(svptrue_b8(), il2x_sve_in_u8(a0), il2x_sve_in_s8(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u32 il2x_sv2_ShiftLogicalRoundedSaturate_u32_s32_ru32(il2x_sve_neon_u32 a0, il2x_sve_neon_s32 a1) { return il2x_sve_out_u32(svqrshl_x(svptrue_b32(), il2x_sve_in_u32(a0), il2x_sve_in_s32(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u64 il2x_sv2_ShiftLogicalRoundedSaturate_u64_s64_ru64(il2x_sve_neon_u64 a0, il2x_sve_neon_s64 a1) { return il2x_sve_out_u64(svqrshl_x(svptrue_b64(), il2x_sve_in_u64(a0), il2x_sve_in_s64(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u16 il2x_sv2_ShiftLogicalRoundedSaturate_u16_s16_ru16(il2x_sve_neon_u16 a0, il2x_sve_neon_s16 a1) { return il2x_sve_out_u16(svqrshl_x(svptrue_b16(), il2x_sve_in_u16(a0), il2x_sve_in_s16(a1))); }
+#define IL2X_SV2_OF(n_) il2x_sve_out_u8(svsri(il2x_sve_in_u8(a0), il2x_sve_in_u8(a1), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_u8 il2x_sv2_ShiftRightAndInsert_u8_u8_nu8_ru8(il2x_sve_neon_u8 a0, il2x_sve_neon_u8 a1, int a2) { switch (a2) { IL2X_SV2_CASES_1_8(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+#define IL2X_SV2_OF(n_) il2x_sve_out_s32(svsri(il2x_sve_in_s32(a0), il2x_sve_in_s32(a1), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_s32 il2x_sv2_ShiftRightAndInsert_s32_s32_nu8_rs32(il2x_sve_neon_s32 a0, il2x_sve_neon_s32 a1, int a2) { switch (a2) { IL2X_SV2_CASES_1_32(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+#define IL2X_SV2_OF(n_) il2x_sve_out_s64(svsri(il2x_sve_in_s64(a0), il2x_sve_in_s64(a1), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_s64 il2x_sv2_ShiftRightAndInsert_s64_s64_nu8_rs64(il2x_sve_neon_s64 a0, il2x_sve_neon_s64 a1, int a2) { switch (a2) { IL2X_SV2_CASES_1_64(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+#define IL2X_SV2_OF(n_) il2x_sve_out_s8(svsri(il2x_sve_in_s8(a0), il2x_sve_in_s8(a1), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_s8 il2x_sv2_ShiftRightAndInsert_s8_s8_nu8_rs8(il2x_sve_neon_s8 a0, il2x_sve_neon_s8 a1, int a2) { switch (a2) { IL2X_SV2_CASES_1_8(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+#define IL2X_SV2_OF(n_) il2x_sve_out_s16(svsri(il2x_sve_in_s16(a0), il2x_sve_in_s16(a1), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_s16 il2x_sv2_ShiftRightAndInsert_s16_s16_nu8_rs16(il2x_sve_neon_s16 a0, il2x_sve_neon_s16 a1, int a2) { switch (a2) { IL2X_SV2_CASES_1_16(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+#define IL2X_SV2_OF(n_) il2x_sve_out_u32(svsri(il2x_sve_in_u32(a0), il2x_sve_in_u32(a1), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_u32 il2x_sv2_ShiftRightAndInsert_u32_u32_nu8_ru32(il2x_sve_neon_u32 a0, il2x_sve_neon_u32 a1, int a2) { switch (a2) { IL2X_SV2_CASES_1_32(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+#define IL2X_SV2_OF(n_) il2x_sve_out_u64(svsri(il2x_sve_in_u64(a0), il2x_sve_in_u64(a1), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_u64 il2x_sv2_ShiftRightAndInsert_u64_u64_nu8_ru64(il2x_sve_neon_u64 a0, il2x_sve_neon_u64 a1, int a2) { switch (a2) { IL2X_SV2_CASES_1_64(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+#define IL2X_SV2_OF(n_) il2x_sve_out_u16(svsri(il2x_sve_in_u16(a0), il2x_sve_in_u16(a1), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_u16 il2x_sv2_ShiftRightAndInsert_u16_u16_nu8_ru16(il2x_sve_neon_u16 a0, il2x_sve_neon_u16 a1, int a2) { switch (a2) { IL2X_SV2_CASES_1_16(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+#define IL2X_SV2_OF(n_) il2x_sve_out_s32(svsra(il2x_sve_in_s32(a0), il2x_sve_in_s32(a1), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_s32 il2x_sv2_ShiftRightArithmeticAdd_s32_s32_nu8_rs32(il2x_sve_neon_s32 a0, il2x_sve_neon_s32 a1, int a2) { switch (a2) { IL2X_SV2_CASES_1_32(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+#define IL2X_SV2_OF(n_) il2x_sve_out_s64(svsra(il2x_sve_in_s64(a0), il2x_sve_in_s64(a1), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_s64 il2x_sv2_ShiftRightArithmeticAdd_s64_s64_nu8_rs64(il2x_sve_neon_s64 a0, il2x_sve_neon_s64 a1, int a2) { switch (a2) { IL2X_SV2_CASES_1_64(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+#define IL2X_SV2_OF(n_) il2x_sve_out_s8(svsra(il2x_sve_in_s8(a0), il2x_sve_in_s8(a1), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_s8 il2x_sv2_ShiftRightArithmeticAdd_s8_s8_nu8_rs8(il2x_sve_neon_s8 a0, il2x_sve_neon_s8 a1, int a2) { switch (a2) { IL2X_SV2_CASES_1_8(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+#define IL2X_SV2_OF(n_) il2x_sve_out_s16(svsra(il2x_sve_in_s16(a0), il2x_sve_in_s16(a1), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_s16 il2x_sv2_ShiftRightArithmeticAdd_s16_s16_nu8_rs16(il2x_sve_neon_s16 a0, il2x_sve_neon_s16 a1, int a2) { switch (a2) { IL2X_SV2_CASES_1_16(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+#define IL2X_SV2_OF(n_) il2x_sve_out_s16(svqshrnb(il2x_sve_in_s32(a0), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_s16 il2x_sv2_ShiftRightArithmeticNarrowingSaturateEven_s32_nu8_rs16(il2x_sve_neon_s32 a0, int a1) { switch (a1) { IL2X_SV2_CASES_1_16(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+#define IL2X_SV2_OF(n_) il2x_sve_out_s32(svqshrnb(il2x_sve_in_s64(a0), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_s32 il2x_sv2_ShiftRightArithmeticNarrowingSaturateEven_s64_nu8_rs32(il2x_sve_neon_s64 a0, int a1) { switch (a1) { IL2X_SV2_CASES_1_32(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+#define IL2X_SV2_OF(n_) il2x_sve_out_s8(svqshrnb(il2x_sve_in_s16(a0), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_s8 il2x_sv2_ShiftRightArithmeticNarrowingSaturateEven_s16_nu8_rs8(il2x_sve_neon_s16 a0, int a1) { switch (a1) { IL2X_SV2_CASES_1_8(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+#define IL2X_SV2_OF(n_) il2x_sve_out_s32(svqshrnt(il2x_sve_in_s32(a0), il2x_sve_in_s64(a1), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_s32 il2x_sv2_ShiftRightArithmeticNarrowingSaturateOdd_s32_s64_nu8_rs32(il2x_sve_neon_s32 a0, il2x_sve_neon_s64 a1, int a2) { switch (a2) { IL2X_SV2_CASES_1_32(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+#define IL2X_SV2_OF(n_) il2x_sve_out_s8(svqshrnt(il2x_sve_in_s8(a0), il2x_sve_in_s16(a1), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_s8 il2x_sv2_ShiftRightArithmeticNarrowingSaturateOdd_s8_s16_nu8_rs8(il2x_sve_neon_s8 a0, il2x_sve_neon_s16 a1, int a2) { switch (a2) { IL2X_SV2_CASES_1_8(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+#define IL2X_SV2_OF(n_) il2x_sve_out_s16(svqshrnt(il2x_sve_in_s16(a0), il2x_sve_in_s32(a1), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_s16 il2x_sv2_ShiftRightArithmeticNarrowingSaturateOdd_s16_s32_nu8_rs16(il2x_sve_neon_s16 a0, il2x_sve_neon_s32 a1, int a2) { switch (a2) { IL2X_SV2_CASES_1_16(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+#define IL2X_SV2_OF(n_) il2x_sve_out_u16(svqshrunb(il2x_sve_in_s32(a0), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_u16 il2x_sv2_ShiftRightArithmeticNarrowingSaturateUnsignedEven_s32_nu8_ru16(il2x_sve_neon_s32 a0, int a1) { switch (a1) { IL2X_SV2_CASES_1_16(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+#define IL2X_SV2_OF(n_) il2x_sve_out_u32(svqshrunb(il2x_sve_in_s64(a0), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_u32 il2x_sv2_ShiftRightArithmeticNarrowingSaturateUnsignedEven_s64_nu8_ru32(il2x_sve_neon_s64 a0, int a1) { switch (a1) { IL2X_SV2_CASES_1_32(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+#define IL2X_SV2_OF(n_) il2x_sve_out_u8(svqshrunb(il2x_sve_in_s16(a0), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_u8 il2x_sv2_ShiftRightArithmeticNarrowingSaturateUnsignedEven_s16_nu8_ru8(il2x_sve_neon_s16 a0, int a1) { switch (a1) { IL2X_SV2_CASES_1_8(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+#define IL2X_SV2_OF(n_) il2x_sve_out_u8(svqshrunt(il2x_sve_in_u8(a0), il2x_sve_in_s16(a1), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_u8 il2x_sv2_ShiftRightArithmeticNarrowingSaturateUnsignedOdd_u8_s16_nu8_ru8(il2x_sve_neon_u8 a0, il2x_sve_neon_s16 a1, int a2) { switch (a2) { IL2X_SV2_CASES_1_8(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+#define IL2X_SV2_OF(n_) il2x_sve_out_u32(svqshrunt(il2x_sve_in_u32(a0), il2x_sve_in_s64(a1), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_u32 il2x_sv2_ShiftRightArithmeticNarrowingSaturateUnsignedOdd_u32_s64_nu8_ru32(il2x_sve_neon_u32 a0, il2x_sve_neon_s64 a1, int a2) { switch (a2) { IL2X_SV2_CASES_1_32(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+#define IL2X_SV2_OF(n_) il2x_sve_out_u16(svqshrunt(il2x_sve_in_u16(a0), il2x_sve_in_s32(a1), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_u16 il2x_sv2_ShiftRightArithmeticNarrowingSaturateUnsignedOdd_u16_s32_nu8_ru16(il2x_sve_neon_u16 a0, il2x_sve_neon_s32 a1, int a2) { switch (a2) { IL2X_SV2_CASES_1_16(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+#define IL2X_SV2_OF(n_) il2x_sve_out_s32(svrshr_x(svptrue_b32(), il2x_sve_in_s32(a0), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_s32 il2x_sv2_ShiftRightArithmeticRounded_s32_nu8_rs32(il2x_sve_neon_s32 a0, int a1) { switch (a1) { IL2X_SV2_CASES_1_32(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+#define IL2X_SV2_OF(n_) il2x_sve_out_s64(svrshr_x(svptrue_b64(), il2x_sve_in_s64(a0), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_s64 il2x_sv2_ShiftRightArithmeticRounded_s64_nu8_rs64(il2x_sve_neon_s64 a0, int a1) { switch (a1) { IL2X_SV2_CASES_1_64(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+#define IL2X_SV2_OF(n_) il2x_sve_out_s8(svrshr_x(svptrue_b8(), il2x_sve_in_s8(a0), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_s8 il2x_sv2_ShiftRightArithmeticRounded_s8_nu8_rs8(il2x_sve_neon_s8 a0, int a1) { switch (a1) { IL2X_SV2_CASES_1_8(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+#define IL2X_SV2_OF(n_) il2x_sve_out_s16(svrshr_x(svptrue_b16(), il2x_sve_in_s16(a0), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_s16 il2x_sv2_ShiftRightArithmeticRounded_s16_nu8_rs16(il2x_sve_neon_s16 a0, int a1) { switch (a1) { IL2X_SV2_CASES_1_16(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+#define IL2X_SV2_OF(n_) il2x_sve_out_s32(svrsra(il2x_sve_in_s32(a0), il2x_sve_in_s32(a1), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_s32 il2x_sv2_ShiftRightArithmeticRoundedAdd_s32_s32_nu8_rs32(il2x_sve_neon_s32 a0, il2x_sve_neon_s32 a1, int a2) { switch (a2) { IL2X_SV2_CASES_1_32(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+#define IL2X_SV2_OF(n_) il2x_sve_out_s64(svrsra(il2x_sve_in_s64(a0), il2x_sve_in_s64(a1), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_s64 il2x_sv2_ShiftRightArithmeticRoundedAdd_s64_s64_nu8_rs64(il2x_sve_neon_s64 a0, il2x_sve_neon_s64 a1, int a2) { switch (a2) { IL2X_SV2_CASES_1_64(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+#define IL2X_SV2_OF(n_) il2x_sve_out_s8(svrsra(il2x_sve_in_s8(a0), il2x_sve_in_s8(a1), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_s8 il2x_sv2_ShiftRightArithmeticRoundedAdd_s8_s8_nu8_rs8(il2x_sve_neon_s8 a0, il2x_sve_neon_s8 a1, int a2) { switch (a2) { IL2X_SV2_CASES_1_8(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+#define IL2X_SV2_OF(n_) il2x_sve_out_s16(svrsra(il2x_sve_in_s16(a0), il2x_sve_in_s16(a1), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_s16 il2x_sv2_ShiftRightArithmeticRoundedAdd_s16_s16_nu8_rs16(il2x_sve_neon_s16 a0, il2x_sve_neon_s16 a1, int a2) { switch (a2) { IL2X_SV2_CASES_1_16(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+#define IL2X_SV2_OF(n_) il2x_sve_out_s16(svqrshrnb(il2x_sve_in_s32(a0), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_s16 il2x_sv2_ShiftRightArithmeticRoundedNarrowingSaturateEven_s32_nu8_rs16(il2x_sve_neon_s32 a0, int a1) { switch (a1) { IL2X_SV2_CASES_1_16(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+#define IL2X_SV2_OF(n_) il2x_sve_out_s32(svqrshrnb(il2x_sve_in_s64(a0), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_s32 il2x_sv2_ShiftRightArithmeticRoundedNarrowingSaturateEven_s64_nu8_rs32(il2x_sve_neon_s64 a0, int a1) { switch (a1) { IL2X_SV2_CASES_1_32(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+#define IL2X_SV2_OF(n_) il2x_sve_out_s8(svqrshrnb(il2x_sve_in_s16(a0), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_s8 il2x_sv2_ShiftRightArithmeticRoundedNarrowingSaturateEven_s16_nu8_rs8(il2x_sve_neon_s16 a0, int a1) { switch (a1) { IL2X_SV2_CASES_1_8(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+#define IL2X_SV2_OF(n_) il2x_sve_out_s32(svqrshrnt(il2x_sve_in_s32(a0), il2x_sve_in_s64(a1), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_s32 il2x_sv2_ShiftRightArithmeticRoundedNarrowingSaturateOdd_s32_s64_nu8_rs32(il2x_sve_neon_s32 a0, il2x_sve_neon_s64 a1, int a2) { switch (a2) { IL2X_SV2_CASES_1_32(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+#define IL2X_SV2_OF(n_) il2x_sve_out_s8(svqrshrnt(il2x_sve_in_s8(a0), il2x_sve_in_s16(a1), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_s8 il2x_sv2_ShiftRightArithmeticRoundedNarrowingSaturateOdd_s8_s16_nu8_rs8(il2x_sve_neon_s8 a0, il2x_sve_neon_s16 a1, int a2) { switch (a2) { IL2X_SV2_CASES_1_8(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+#define IL2X_SV2_OF(n_) il2x_sve_out_s16(svqrshrnt(il2x_sve_in_s16(a0), il2x_sve_in_s32(a1), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_s16 il2x_sv2_ShiftRightArithmeticRoundedNarrowingSaturateOdd_s16_s32_nu8_rs16(il2x_sve_neon_s16 a0, il2x_sve_neon_s32 a1, int a2) { switch (a2) { IL2X_SV2_CASES_1_16(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+#define IL2X_SV2_OF(n_) il2x_sve_out_u16(svqrshrunb(il2x_sve_in_s32(a0), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_u16 il2x_sv2_ShiftRightArithmeticRoundedNarrowingSaturateUnsignedEven_s32_nu8_ru16(il2x_sve_neon_s32 a0, int a1) { switch (a1) { IL2X_SV2_CASES_1_16(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+#define IL2X_SV2_OF(n_) il2x_sve_out_u32(svqrshrunb(il2x_sve_in_s64(a0), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_u32 il2x_sv2_ShiftRightArithmeticRoundedNarrowingSaturateUnsignedEven_s64_nu8_ru32(il2x_sve_neon_s64 a0, int a1) { switch (a1) { IL2X_SV2_CASES_1_32(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+#define IL2X_SV2_OF(n_) il2x_sve_out_u8(svqrshrunb(il2x_sve_in_s16(a0), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_u8 il2x_sv2_ShiftRightArithmeticRoundedNarrowingSaturateUnsignedEven_s16_nu8_ru8(il2x_sve_neon_s16 a0, int a1) { switch (a1) { IL2X_SV2_CASES_1_8(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+#define IL2X_SV2_OF(n_) il2x_sve_out_u8(svqrshrunt(il2x_sve_in_u8(a0), il2x_sve_in_s16(a1), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_u8 il2x_sv2_ShiftRightArithmeticRoundedNarrowingSaturateUnsignedOdd_u8_s16_nu8_ru8(il2x_sve_neon_u8 a0, il2x_sve_neon_s16 a1, int a2) { switch (a2) { IL2X_SV2_CASES_1_8(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+#define IL2X_SV2_OF(n_) il2x_sve_out_u32(svqrshrunt(il2x_sve_in_u32(a0), il2x_sve_in_s64(a1), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_u32 il2x_sv2_ShiftRightArithmeticRoundedNarrowingSaturateUnsignedOdd_u32_s64_nu8_ru32(il2x_sve_neon_u32 a0, il2x_sve_neon_s64 a1, int a2) { switch (a2) { IL2X_SV2_CASES_1_32(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+#define IL2X_SV2_OF(n_) il2x_sve_out_u16(svqrshrunt(il2x_sve_in_u16(a0), il2x_sve_in_s32(a1), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_u16 il2x_sv2_ShiftRightArithmeticRoundedNarrowingSaturateUnsignedOdd_u16_s32_nu8_ru16(il2x_sve_neon_u16 a0, il2x_sve_neon_s32 a1, int a2) { switch (a2) { IL2X_SV2_CASES_1_16(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+#define IL2X_SV2_OF(n_) il2x_sve_out_u8(svsra(il2x_sve_in_u8(a0), il2x_sve_in_u8(a1), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_u8 il2x_sv2_ShiftRightLogicalAdd_u8_u8_nu8_ru8(il2x_sve_neon_u8 a0, il2x_sve_neon_u8 a1, int a2) { switch (a2) { IL2X_SV2_CASES_1_8(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+#define IL2X_SV2_OF(n_) il2x_sve_out_u32(svsra(il2x_sve_in_u32(a0), il2x_sve_in_u32(a1), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_u32 il2x_sv2_ShiftRightLogicalAdd_u32_u32_nu8_ru32(il2x_sve_neon_u32 a0, il2x_sve_neon_u32 a1, int a2) { switch (a2) { IL2X_SV2_CASES_1_32(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+#define IL2X_SV2_OF(n_) il2x_sve_out_u64(svsra(il2x_sve_in_u64(a0), il2x_sve_in_u64(a1), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_u64 il2x_sv2_ShiftRightLogicalAdd_u64_u64_nu8_ru64(il2x_sve_neon_u64 a0, il2x_sve_neon_u64 a1, int a2) { switch (a2) { IL2X_SV2_CASES_1_64(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+#define IL2X_SV2_OF(n_) il2x_sve_out_u16(svsra(il2x_sve_in_u16(a0), il2x_sve_in_u16(a1), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_u16 il2x_sv2_ShiftRightLogicalAdd_u16_u16_nu8_ru16(il2x_sve_neon_u16 a0, il2x_sve_neon_u16 a1, int a2) { switch (a2) { IL2X_SV2_CASES_1_16(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+#define IL2X_SV2_OF(n_) il2x_sve_out_s16(svshrnb(il2x_sve_in_s32(a0), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_s16 il2x_sv2_ShiftRightLogicalNarrowingEven_s32_nu8_rs16(il2x_sve_neon_s32 a0, int a1) { switch (a1) { IL2X_SV2_CASES_1_16(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+#define IL2X_SV2_OF(n_) il2x_sve_out_s32(svshrnb(il2x_sve_in_s64(a0), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_s32 il2x_sv2_ShiftRightLogicalNarrowingEven_s64_nu8_rs32(il2x_sve_neon_s64 a0, int a1) { switch (a1) { IL2X_SV2_CASES_1_32(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+#define IL2X_SV2_OF(n_) il2x_sve_out_s8(svshrnb(il2x_sve_in_s16(a0), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_s8 il2x_sv2_ShiftRightLogicalNarrowingEven_s16_nu8_rs8(il2x_sve_neon_s16 a0, int a1) { switch (a1) { IL2X_SV2_CASES_1_8(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+#define IL2X_SV2_OF(n_) il2x_sve_out_u16(svshrnb(il2x_sve_in_u32(a0), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_u16 il2x_sv2_ShiftRightLogicalNarrowingEven_u32_nu8_ru16(il2x_sve_neon_u32 a0, int a1) { switch (a1) { IL2X_SV2_CASES_1_16(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+#define IL2X_SV2_OF(n_) il2x_sve_out_u32(svshrnb(il2x_sve_in_u64(a0), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_u32 il2x_sv2_ShiftRightLogicalNarrowingEven_u64_nu8_ru32(il2x_sve_neon_u64 a0, int a1) { switch (a1) { IL2X_SV2_CASES_1_32(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+#define IL2X_SV2_OF(n_) il2x_sve_out_u8(svshrnb(il2x_sve_in_u16(a0), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_u8 il2x_sv2_ShiftRightLogicalNarrowingEven_u16_nu8_ru8(il2x_sve_neon_u16 a0, int a1) { switch (a1) { IL2X_SV2_CASES_1_8(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+#define IL2X_SV2_OF(n_) il2x_sve_out_u8(svshrnt(il2x_sve_in_u8(a0), il2x_sve_in_u16(a1), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_u8 il2x_sv2_ShiftRightLogicalNarrowingOdd_u8_u16_nu8_ru8(il2x_sve_neon_u8 a0, il2x_sve_neon_u16 a1, int a2) { switch (a2) { IL2X_SV2_CASES_1_8(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+#define IL2X_SV2_OF(n_) il2x_sve_out_s32(svshrnt(il2x_sve_in_s32(a0), il2x_sve_in_s64(a1), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_s32 il2x_sv2_ShiftRightLogicalNarrowingOdd_s32_s64_nu8_rs32(il2x_sve_neon_s32 a0, il2x_sve_neon_s64 a1, int a2) { switch (a2) { IL2X_SV2_CASES_1_32(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+#define IL2X_SV2_OF(n_) il2x_sve_out_s8(svshrnt(il2x_sve_in_s8(a0), il2x_sve_in_s16(a1), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_s8 il2x_sv2_ShiftRightLogicalNarrowingOdd_s8_s16_nu8_rs8(il2x_sve_neon_s8 a0, il2x_sve_neon_s16 a1, int a2) { switch (a2) { IL2X_SV2_CASES_1_8(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+#define IL2X_SV2_OF(n_) il2x_sve_out_s16(svshrnt(il2x_sve_in_s16(a0), il2x_sve_in_s32(a1), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_s16 il2x_sv2_ShiftRightLogicalNarrowingOdd_s16_s32_nu8_rs16(il2x_sve_neon_s16 a0, il2x_sve_neon_s32 a1, int a2) { switch (a2) { IL2X_SV2_CASES_1_16(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+#define IL2X_SV2_OF(n_) il2x_sve_out_u32(svshrnt(il2x_sve_in_u32(a0), il2x_sve_in_u64(a1), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_u32 il2x_sv2_ShiftRightLogicalNarrowingOdd_u32_u64_nu8_ru32(il2x_sve_neon_u32 a0, il2x_sve_neon_u64 a1, int a2) { switch (a2) { IL2X_SV2_CASES_1_32(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+#define IL2X_SV2_OF(n_) il2x_sve_out_u16(svshrnt(il2x_sve_in_u16(a0), il2x_sve_in_u32(a1), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_u16 il2x_sv2_ShiftRightLogicalNarrowingOdd_u16_u32_nu8_ru16(il2x_sve_neon_u16 a0, il2x_sve_neon_u32 a1, int a2) { switch (a2) { IL2X_SV2_CASES_1_16(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+#define IL2X_SV2_OF(n_) il2x_sve_out_u16(svqshrnb(il2x_sve_in_u32(a0), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_u16 il2x_sv2_ShiftRightLogicalNarrowingSaturateEven_u32_nu8_ru16(il2x_sve_neon_u32 a0, int a1) { switch (a1) { IL2X_SV2_CASES_1_16(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+#define IL2X_SV2_OF(n_) il2x_sve_out_u32(svqshrnb(il2x_sve_in_u64(a0), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_u32 il2x_sv2_ShiftRightLogicalNarrowingSaturateEven_u64_nu8_ru32(il2x_sve_neon_u64 a0, int a1) { switch (a1) { IL2X_SV2_CASES_1_32(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+#define IL2X_SV2_OF(n_) il2x_sve_out_u8(svqshrnb(il2x_sve_in_u16(a0), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_u8 il2x_sv2_ShiftRightLogicalNarrowingSaturateEven_u16_nu8_ru8(il2x_sve_neon_u16 a0, int a1) { switch (a1) { IL2X_SV2_CASES_1_8(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+#define IL2X_SV2_OF(n_) il2x_sve_out_u8(svqshrnt(il2x_sve_in_u8(a0), il2x_sve_in_u16(a1), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_u8 il2x_sv2_ShiftRightLogicalNarrowingSaturateOdd_u8_u16_nu8_ru8(il2x_sve_neon_u8 a0, il2x_sve_neon_u16 a1, int a2) { switch (a2) { IL2X_SV2_CASES_1_8(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+#define IL2X_SV2_OF(n_) il2x_sve_out_u32(svqshrnt(il2x_sve_in_u32(a0), il2x_sve_in_u64(a1), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_u32 il2x_sv2_ShiftRightLogicalNarrowingSaturateOdd_u32_u64_nu8_ru32(il2x_sve_neon_u32 a0, il2x_sve_neon_u64 a1, int a2) { switch (a2) { IL2X_SV2_CASES_1_32(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+#define IL2X_SV2_OF(n_) il2x_sve_out_u16(svqshrnt(il2x_sve_in_u16(a0), il2x_sve_in_u32(a1), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_u16 il2x_sv2_ShiftRightLogicalNarrowingSaturateOdd_u16_u32_nu8_ru16(il2x_sve_neon_u16 a0, il2x_sve_neon_u32 a1, int a2) { switch (a2) { IL2X_SV2_CASES_1_16(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+#define IL2X_SV2_OF(n_) il2x_sve_out_u8(svrshr_x(svptrue_b8(), il2x_sve_in_u8(a0), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_u8 il2x_sv2_ShiftRightLogicalRounded_u8_nu8_ru8(il2x_sve_neon_u8 a0, int a1) { switch (a1) { IL2X_SV2_CASES_1_8(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+#define IL2X_SV2_OF(n_) il2x_sve_out_u32(svrshr_x(svptrue_b32(), il2x_sve_in_u32(a0), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_u32 il2x_sv2_ShiftRightLogicalRounded_u32_nu8_ru32(il2x_sve_neon_u32 a0, int a1) { switch (a1) { IL2X_SV2_CASES_1_32(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+#define IL2X_SV2_OF(n_) il2x_sve_out_u64(svrshr_x(svptrue_b64(), il2x_sve_in_u64(a0), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_u64 il2x_sv2_ShiftRightLogicalRounded_u64_nu8_ru64(il2x_sve_neon_u64 a0, int a1) { switch (a1) { IL2X_SV2_CASES_1_64(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+#define IL2X_SV2_OF(n_) il2x_sve_out_u16(svrshr_x(svptrue_b16(), il2x_sve_in_u16(a0), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_u16 il2x_sv2_ShiftRightLogicalRounded_u16_nu8_ru16(il2x_sve_neon_u16 a0, int a1) { switch (a1) { IL2X_SV2_CASES_1_16(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+#define IL2X_SV2_OF(n_) il2x_sve_out_u8(svrsra(il2x_sve_in_u8(a0), il2x_sve_in_u8(a1), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_u8 il2x_sv2_ShiftRightLogicalRoundedAdd_u8_u8_nu8_ru8(il2x_sve_neon_u8 a0, il2x_sve_neon_u8 a1, int a2) { switch (a2) { IL2X_SV2_CASES_1_8(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+#define IL2X_SV2_OF(n_) il2x_sve_out_u32(svrsra(il2x_sve_in_u32(a0), il2x_sve_in_u32(a1), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_u32 il2x_sv2_ShiftRightLogicalRoundedAdd_u32_u32_nu8_ru32(il2x_sve_neon_u32 a0, il2x_sve_neon_u32 a1, int a2) { switch (a2) { IL2X_SV2_CASES_1_32(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+#define IL2X_SV2_OF(n_) il2x_sve_out_u64(svrsra(il2x_sve_in_u64(a0), il2x_sve_in_u64(a1), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_u64 il2x_sv2_ShiftRightLogicalRoundedAdd_u64_u64_nu8_ru64(il2x_sve_neon_u64 a0, il2x_sve_neon_u64 a1, int a2) { switch (a2) { IL2X_SV2_CASES_1_64(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+#define IL2X_SV2_OF(n_) il2x_sve_out_u16(svrsra(il2x_sve_in_u16(a0), il2x_sve_in_u16(a1), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_u16 il2x_sv2_ShiftRightLogicalRoundedAdd_u16_u16_nu8_ru16(il2x_sve_neon_u16 a0, il2x_sve_neon_u16 a1, int a2) { switch (a2) { IL2X_SV2_CASES_1_16(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+#define IL2X_SV2_OF(n_) il2x_sve_out_s16(svrshrnb(il2x_sve_in_s32(a0), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_s16 il2x_sv2_ShiftRightLogicalRoundedNarrowingEven_s32_nu8_rs16(il2x_sve_neon_s32 a0, int a1) { switch (a1) { IL2X_SV2_CASES_1_16(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+#define IL2X_SV2_OF(n_) il2x_sve_out_s32(svrshrnb(il2x_sve_in_s64(a0), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_s32 il2x_sv2_ShiftRightLogicalRoundedNarrowingEven_s64_nu8_rs32(il2x_sve_neon_s64 a0, int a1) { switch (a1) { IL2X_SV2_CASES_1_32(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+#define IL2X_SV2_OF(n_) il2x_sve_out_s8(svrshrnb(il2x_sve_in_s16(a0), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_s8 il2x_sv2_ShiftRightLogicalRoundedNarrowingEven_s16_nu8_rs8(il2x_sve_neon_s16 a0, int a1) { switch (a1) { IL2X_SV2_CASES_1_8(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+#define IL2X_SV2_OF(n_) il2x_sve_out_u16(svrshrnb(il2x_sve_in_u32(a0), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_u16 il2x_sv2_ShiftRightLogicalRoundedNarrowingEven_u32_nu8_ru16(il2x_sve_neon_u32 a0, int a1) { switch (a1) { IL2X_SV2_CASES_1_16(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+#define IL2X_SV2_OF(n_) il2x_sve_out_u32(svrshrnb(il2x_sve_in_u64(a0), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_u32 il2x_sv2_ShiftRightLogicalRoundedNarrowingEven_u64_nu8_ru32(il2x_sve_neon_u64 a0, int a1) { switch (a1) { IL2X_SV2_CASES_1_32(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+#define IL2X_SV2_OF(n_) il2x_sve_out_u8(svrshrnb(il2x_sve_in_u16(a0), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_u8 il2x_sv2_ShiftRightLogicalRoundedNarrowingEven_u16_nu8_ru8(il2x_sve_neon_u16 a0, int a1) { switch (a1) { IL2X_SV2_CASES_1_8(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+#define IL2X_SV2_OF(n_) il2x_sve_out_u8(svrshrnt(il2x_sve_in_u8(a0), il2x_sve_in_u16(a1), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_u8 il2x_sv2_ShiftRightLogicalRoundedNarrowingOdd_u8_u16_nu8_ru8(il2x_sve_neon_u8 a0, il2x_sve_neon_u16 a1, int a2) { switch (a2) { IL2X_SV2_CASES_1_8(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+#define IL2X_SV2_OF(n_) il2x_sve_out_s32(svrshrnt(il2x_sve_in_s32(a0), il2x_sve_in_s64(a1), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_s32 il2x_sv2_ShiftRightLogicalRoundedNarrowingOdd_s32_s64_nu8_rs32(il2x_sve_neon_s32 a0, il2x_sve_neon_s64 a1, int a2) { switch (a2) { IL2X_SV2_CASES_1_32(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+#define IL2X_SV2_OF(n_) il2x_sve_out_s8(svrshrnt(il2x_sve_in_s8(a0), il2x_sve_in_s16(a1), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_s8 il2x_sv2_ShiftRightLogicalRoundedNarrowingOdd_s8_s16_nu8_rs8(il2x_sve_neon_s8 a0, il2x_sve_neon_s16 a1, int a2) { switch (a2) { IL2X_SV2_CASES_1_8(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+#define IL2X_SV2_OF(n_) il2x_sve_out_s16(svrshrnt(il2x_sve_in_s16(a0), il2x_sve_in_s32(a1), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_s16 il2x_sv2_ShiftRightLogicalRoundedNarrowingOdd_s16_s32_nu8_rs16(il2x_sve_neon_s16 a0, il2x_sve_neon_s32 a1, int a2) { switch (a2) { IL2X_SV2_CASES_1_16(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+#define IL2X_SV2_OF(n_) il2x_sve_out_u32(svrshrnt(il2x_sve_in_u32(a0), il2x_sve_in_u64(a1), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_u32 il2x_sv2_ShiftRightLogicalRoundedNarrowingOdd_u32_u64_nu8_ru32(il2x_sve_neon_u32 a0, il2x_sve_neon_u64 a1, int a2) { switch (a2) { IL2X_SV2_CASES_1_32(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+#define IL2X_SV2_OF(n_) il2x_sve_out_u16(svrshrnt(il2x_sve_in_u16(a0), il2x_sve_in_u32(a1), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_u16 il2x_sv2_ShiftRightLogicalRoundedNarrowingOdd_u16_u32_nu8_ru16(il2x_sve_neon_u16 a0, il2x_sve_neon_u32 a1, int a2) { switch (a2) { IL2X_SV2_CASES_1_16(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+#define IL2X_SV2_OF(n_) il2x_sve_out_u16(svqrshrnb(il2x_sve_in_u32(a0), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_u16 il2x_sv2_ShiftRightLogicalRoundedNarrowingSaturateEven_u32_nu8_ru16(il2x_sve_neon_u32 a0, int a1) { switch (a1) { IL2X_SV2_CASES_1_16(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+#define IL2X_SV2_OF(n_) il2x_sve_out_u32(svqrshrnb(il2x_sve_in_u64(a0), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_u32 il2x_sv2_ShiftRightLogicalRoundedNarrowingSaturateEven_u64_nu8_ru32(il2x_sve_neon_u64 a0, int a1) { switch (a1) { IL2X_SV2_CASES_1_32(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+#define IL2X_SV2_OF(n_) il2x_sve_out_u8(svqrshrnb(il2x_sve_in_u16(a0), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_u8 il2x_sv2_ShiftRightLogicalRoundedNarrowingSaturateEven_u16_nu8_ru8(il2x_sve_neon_u16 a0, int a1) { switch (a1) { IL2X_SV2_CASES_1_8(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+#define IL2X_SV2_OF(n_) il2x_sve_out_u8(svqrshrnt(il2x_sve_in_u8(a0), il2x_sve_in_u16(a1), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_u8 il2x_sv2_ShiftRightLogicalRoundedNarrowingSaturateOdd_u8_u16_nu8_ru8(il2x_sve_neon_u8 a0, il2x_sve_neon_u16 a1, int a2) { switch (a2) { IL2X_SV2_CASES_1_8(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+#define IL2X_SV2_OF(n_) il2x_sve_out_u32(svqrshrnt(il2x_sve_in_u32(a0), il2x_sve_in_u64(a1), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_u32 il2x_sv2_ShiftRightLogicalRoundedNarrowingSaturateOdd_u32_u64_nu8_ru32(il2x_sve_neon_u32 a0, il2x_sve_neon_u64 a1, int a2) { switch (a2) { IL2X_SV2_CASES_1_32(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+#define IL2X_SV2_OF(n_) il2x_sve_out_u16(svqrshrnt(il2x_sve_in_u16(a0), il2x_sve_in_u32(a1), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_u16 il2x_sv2_ShiftRightLogicalRoundedNarrowingSaturateOdd_u16_u32_nu8_ru16(il2x_sve_neon_u16 a0, il2x_sve_neon_u32 a1, int a2) { switch (a2) { IL2X_SV2_CASES_1_16(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+IL2X_SIMD_INLINE il2x_sve_neon_u32 il2x_sv2_SubtractBorrowWideningEven_u32_u32_u32_ru32(il2x_sve_neon_u32 a0, il2x_sve_neon_u32 a1, il2x_sve_neon_u32 a2) { return il2x_sve_out_u32(svsbclb(il2x_sve_in_u32(a0), il2x_sve_in_u32(a1), il2x_sve_in_u32(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u64 il2x_sv2_SubtractBorrowWideningEven_u64_u64_u64_ru64(il2x_sve_neon_u64 a0, il2x_sve_neon_u64 a1, il2x_sve_neon_u64 a2) { return il2x_sve_out_u64(svsbclb(il2x_sve_in_u64(a0), il2x_sve_in_u64(a1), il2x_sve_in_u64(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u32 il2x_sv2_SubtractBorrowWideningOdd_u32_u32_u32_ru32(il2x_sve_neon_u32 a0, il2x_sve_neon_u32 a1, il2x_sve_neon_u32 a2) { return il2x_sve_out_u32(svsbclt(il2x_sve_in_u32(a0), il2x_sve_in_u32(a1), il2x_sve_in_u32(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u64 il2x_sv2_SubtractBorrowWideningOdd_u64_u64_u64_ru64(il2x_sve_neon_u64 a0, il2x_sve_neon_u64 a1, il2x_sve_neon_u64 a2) { return il2x_sve_out_u64(svsbclt(il2x_sve_in_u64(a0), il2x_sve_in_u64(a1), il2x_sve_in_u64(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s16 il2x_sv2_SubtractHighNarrowingEven_s32_s32_rs16(il2x_sve_neon_s32 a0, il2x_sve_neon_s32 a1) { return il2x_sve_out_s16(svsubhnb(il2x_sve_in_s32(a0), il2x_sve_in_s32(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s32 il2x_sv2_SubtractHighNarrowingEven_s64_s64_rs32(il2x_sve_neon_s64 a0, il2x_sve_neon_s64 a1) { return il2x_sve_out_s32(svsubhnb(il2x_sve_in_s64(a0), il2x_sve_in_s64(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s8 il2x_sv2_SubtractHighNarrowingEven_s16_s16_rs8(il2x_sve_neon_s16 a0, il2x_sve_neon_s16 a1) { return il2x_sve_out_s8(svsubhnb(il2x_sve_in_s16(a0), il2x_sve_in_s16(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u16 il2x_sv2_SubtractHighNarrowingEven_u32_u32_ru16(il2x_sve_neon_u32 a0, il2x_sve_neon_u32 a1) { return il2x_sve_out_u16(svsubhnb(il2x_sve_in_u32(a0), il2x_sve_in_u32(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u32 il2x_sv2_SubtractHighNarrowingEven_u64_u64_ru32(il2x_sve_neon_u64 a0, il2x_sve_neon_u64 a1) { return il2x_sve_out_u32(svsubhnb(il2x_sve_in_u64(a0), il2x_sve_in_u64(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u8 il2x_sv2_SubtractHighNarrowingEven_u16_u16_ru8(il2x_sve_neon_u16 a0, il2x_sve_neon_u16 a1) { return il2x_sve_out_u8(svsubhnb(il2x_sve_in_u16(a0), il2x_sve_in_u16(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u8 il2x_sv2_SubtractHighNarrowingOdd_u8_u16_u16_ru8(il2x_sve_neon_u8 a0, il2x_sve_neon_u16 a1, il2x_sve_neon_u16 a2) { return il2x_sve_out_u8(svsubhnt(il2x_sve_in_u8(a0), il2x_sve_in_u16(a1), il2x_sve_in_u16(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s32 il2x_sv2_SubtractHighNarrowingOdd_s32_s64_s64_rs32(il2x_sve_neon_s32 a0, il2x_sve_neon_s64 a1, il2x_sve_neon_s64 a2) { return il2x_sve_out_s32(svsubhnt(il2x_sve_in_s32(a0), il2x_sve_in_s64(a1), il2x_sve_in_s64(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s8 il2x_sv2_SubtractHighNarrowingOdd_s8_s16_s16_rs8(il2x_sve_neon_s8 a0, il2x_sve_neon_s16 a1, il2x_sve_neon_s16 a2) { return il2x_sve_out_s8(svsubhnt(il2x_sve_in_s8(a0), il2x_sve_in_s16(a1), il2x_sve_in_s16(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s16 il2x_sv2_SubtractHighNarrowingOdd_s16_s32_s32_rs16(il2x_sve_neon_s16 a0, il2x_sve_neon_s32 a1, il2x_sve_neon_s32 a2) { return il2x_sve_out_s16(svsubhnt(il2x_sve_in_s16(a0), il2x_sve_in_s32(a1), il2x_sve_in_s32(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u32 il2x_sv2_SubtractHighNarrowingOdd_u32_u64_u64_ru32(il2x_sve_neon_u32 a0, il2x_sve_neon_u64 a1, il2x_sve_neon_u64 a2) { return il2x_sve_out_u32(svsubhnt(il2x_sve_in_u32(a0), il2x_sve_in_u64(a1), il2x_sve_in_u64(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u16 il2x_sv2_SubtractHighNarrowingOdd_u16_u32_u32_ru16(il2x_sve_neon_u16 a0, il2x_sve_neon_u32 a1, il2x_sve_neon_u32 a2) { return il2x_sve_out_u16(svsubhnt(il2x_sve_in_u16(a0), il2x_sve_in_u32(a1), il2x_sve_in_u32(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s16 il2x_sv2_SubtractRoundedHighNarrowingEven_s32_s32_rs16(il2x_sve_neon_s32 a0, il2x_sve_neon_s32 a1) { return il2x_sve_out_s16(svrsubhnb(il2x_sve_in_s32(a0), il2x_sve_in_s32(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s32 il2x_sv2_SubtractRoundedHighNarrowingEven_s64_s64_rs32(il2x_sve_neon_s64 a0, il2x_sve_neon_s64 a1) { return il2x_sve_out_s32(svrsubhnb(il2x_sve_in_s64(a0), il2x_sve_in_s64(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s8 il2x_sv2_SubtractRoundedHighNarrowingEven_s16_s16_rs8(il2x_sve_neon_s16 a0, il2x_sve_neon_s16 a1) { return il2x_sve_out_s8(svrsubhnb(il2x_sve_in_s16(a0), il2x_sve_in_s16(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u16 il2x_sv2_SubtractRoundedHighNarrowingEven_u32_u32_ru16(il2x_sve_neon_u32 a0, il2x_sve_neon_u32 a1) { return il2x_sve_out_u16(svrsubhnb(il2x_sve_in_u32(a0), il2x_sve_in_u32(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u32 il2x_sv2_SubtractRoundedHighNarrowingEven_u64_u64_ru32(il2x_sve_neon_u64 a0, il2x_sve_neon_u64 a1) { return il2x_sve_out_u32(svrsubhnb(il2x_sve_in_u64(a0), il2x_sve_in_u64(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u8 il2x_sv2_SubtractRoundedHighNarrowingEven_u16_u16_ru8(il2x_sve_neon_u16 a0, il2x_sve_neon_u16 a1) { return il2x_sve_out_u8(svrsubhnb(il2x_sve_in_u16(a0), il2x_sve_in_u16(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u8 il2x_sv2_SubtractRoundedHighNarrowingOdd_u8_u16_u16_ru8(il2x_sve_neon_u8 a0, il2x_sve_neon_u16 a1, il2x_sve_neon_u16 a2) { return il2x_sve_out_u8(svrsubhnt(il2x_sve_in_u8(a0), il2x_sve_in_u16(a1), il2x_sve_in_u16(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s32 il2x_sv2_SubtractRoundedHighNarrowingOdd_s32_s64_s64_rs32(il2x_sve_neon_s32 a0, il2x_sve_neon_s64 a1, il2x_sve_neon_s64 a2) { return il2x_sve_out_s32(svrsubhnt(il2x_sve_in_s32(a0), il2x_sve_in_s64(a1), il2x_sve_in_s64(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s8 il2x_sv2_SubtractRoundedHighNarrowingOdd_s8_s16_s16_rs8(il2x_sve_neon_s8 a0, il2x_sve_neon_s16 a1, il2x_sve_neon_s16 a2) { return il2x_sve_out_s8(svrsubhnt(il2x_sve_in_s8(a0), il2x_sve_in_s16(a1), il2x_sve_in_s16(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s16 il2x_sv2_SubtractRoundedHighNarrowingOdd_s16_s32_s32_rs16(il2x_sve_neon_s16 a0, il2x_sve_neon_s32 a1, il2x_sve_neon_s32 a2) { return il2x_sve_out_s16(svrsubhnt(il2x_sve_in_s16(a0), il2x_sve_in_s32(a1), il2x_sve_in_s32(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u32 il2x_sv2_SubtractRoundedHighNarrowingOdd_u32_u64_u64_ru32(il2x_sve_neon_u32 a0, il2x_sve_neon_u64 a1, il2x_sve_neon_u64 a2) { return il2x_sve_out_u32(svrsubhnt(il2x_sve_in_u32(a0), il2x_sve_in_u64(a1), il2x_sve_in_u64(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u16 il2x_sv2_SubtractRoundedHighNarrowingOdd_u16_u32_u32_ru16(il2x_sve_neon_u16 a0, il2x_sve_neon_u32 a1, il2x_sve_neon_u32 a2) { return il2x_sve_out_u16(svrsubhnt(il2x_sve_in_u16(a0), il2x_sve_in_u32(a1), il2x_sve_in_u32(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u8 il2x_sv2_SubtractSaturate_u8_u8_ru8(il2x_sve_neon_u8 a0, il2x_sve_neon_u8 a1) { return il2x_sve_out_u8(svqsub_x(svptrue_b8(), il2x_sve_in_u8(a0), il2x_sve_in_u8(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s32 il2x_sv2_SubtractSaturate_s32_s32_rs32(il2x_sve_neon_s32 a0, il2x_sve_neon_s32 a1) { return il2x_sve_out_s32(svqsub_x(svptrue_b32(), il2x_sve_in_s32(a0), il2x_sve_in_s32(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s64 il2x_sv2_SubtractSaturate_s64_s64_rs64(il2x_sve_neon_s64 a0, il2x_sve_neon_s64 a1) { return il2x_sve_out_s64(svqsub_x(svptrue_b64(), il2x_sve_in_s64(a0), il2x_sve_in_s64(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s8 il2x_sv2_SubtractSaturate_s8_s8_rs8(il2x_sve_neon_s8 a0, il2x_sve_neon_s8 a1) { return il2x_sve_out_s8(svqsub_x(svptrue_b8(), il2x_sve_in_s8(a0), il2x_sve_in_s8(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s16 il2x_sv2_SubtractSaturate_s16_s16_rs16(il2x_sve_neon_s16 a0, il2x_sve_neon_s16 a1) { return il2x_sve_out_s16(svqsub_x(svptrue_b16(), il2x_sve_in_s16(a0), il2x_sve_in_s16(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u32 il2x_sv2_SubtractSaturate_u32_u32_ru32(il2x_sve_neon_u32 a0, il2x_sve_neon_u32 a1) { return il2x_sve_out_u32(svqsub_x(svptrue_b32(), il2x_sve_in_u32(a0), il2x_sve_in_u32(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u64 il2x_sv2_SubtractSaturate_u64_u64_ru64(il2x_sve_neon_u64 a0, il2x_sve_neon_u64 a1) { return il2x_sve_out_u64(svqsub_x(svptrue_b64(), il2x_sve_in_u64(a0), il2x_sve_in_u64(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u16 il2x_sv2_SubtractSaturate_u16_u16_ru16(il2x_sve_neon_u16 a0, il2x_sve_neon_u16 a1) { return il2x_sve_out_u16(svqsub_x(svptrue_b16(), il2x_sve_in_u16(a0), il2x_sve_in_u16(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u16 il2x_sv2_SubtractWideningEven_u8_u8_ru16(il2x_sve_neon_u8 a0, il2x_sve_neon_u8 a1) { return il2x_sve_out_u16(svsublb(il2x_sve_in_u8(a0), il2x_sve_in_u8(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s64 il2x_sv2_SubtractWideningEven_s32_s32_rs64(il2x_sve_neon_s32 a0, il2x_sve_neon_s32 a1) { return il2x_sve_out_s64(svsublb(il2x_sve_in_s32(a0), il2x_sve_in_s32(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s32 il2x_sv2_SubtractWideningEven_s32_s16_rs32(il2x_sve_neon_s32 a0, il2x_sve_neon_s16 a1) { return il2x_sve_out_s32(svsubwb(il2x_sve_in_s32(a0), il2x_sve_in_s16(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s64 il2x_sv2_SubtractWideningEven_s64_s32_rs64(il2x_sve_neon_s64 a0, il2x_sve_neon_s32 a1) { return il2x_sve_out_s64(svsubwb(il2x_sve_in_s64(a0), il2x_sve_in_s32(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s16 il2x_sv2_SubtractWideningEven_s8_s8_rs16(il2x_sve_neon_s8 a0, il2x_sve_neon_s8 a1) { return il2x_sve_out_s16(svsublb(il2x_sve_in_s8(a0), il2x_sve_in_s8(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s16 il2x_sv2_SubtractWideningEven_s16_s8_rs16(il2x_sve_neon_s16 a0, il2x_sve_neon_s8 a1) { return il2x_sve_out_s16(svsubwb(il2x_sve_in_s16(a0), il2x_sve_in_s8(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s32 il2x_sv2_SubtractWideningEven_s16_s16_rs32(il2x_sve_neon_s16 a0, il2x_sve_neon_s16 a1) { return il2x_sve_out_s32(svsublb(il2x_sve_in_s16(a0), il2x_sve_in_s16(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u64 il2x_sv2_SubtractWideningEven_u32_u32_ru64(il2x_sve_neon_u32 a0, il2x_sve_neon_u32 a1) { return il2x_sve_out_u64(svsublb(il2x_sve_in_u32(a0), il2x_sve_in_u32(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u32 il2x_sv2_SubtractWideningEven_u32_u16_ru32(il2x_sve_neon_u32 a0, il2x_sve_neon_u16 a1) { return il2x_sve_out_u32(svsubwb(il2x_sve_in_u32(a0), il2x_sve_in_u16(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u64 il2x_sv2_SubtractWideningEven_u64_u32_ru64(il2x_sve_neon_u64 a0, il2x_sve_neon_u32 a1) { return il2x_sve_out_u64(svsubwb(il2x_sve_in_u64(a0), il2x_sve_in_u32(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u16 il2x_sv2_SubtractWideningEven_u16_u8_ru16(il2x_sve_neon_u16 a0, il2x_sve_neon_u8 a1) { return il2x_sve_out_u16(svsubwb(il2x_sve_in_u16(a0), il2x_sve_in_u8(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u32 il2x_sv2_SubtractWideningEven_u16_u16_ru32(il2x_sve_neon_u16 a0, il2x_sve_neon_u16 a1) { return il2x_sve_out_u32(svsublb(il2x_sve_in_u16(a0), il2x_sve_in_u16(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s64 il2x_sv2_SubtractWideningEvenOdd_s32_s32_rs64(il2x_sve_neon_s32 a0, il2x_sve_neon_s32 a1) { return il2x_sve_out_s64(svsublbt(il2x_sve_in_s32(a0), il2x_sve_in_s32(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s16 il2x_sv2_SubtractWideningEvenOdd_s8_s8_rs16(il2x_sve_neon_s8 a0, il2x_sve_neon_s8 a1) { return il2x_sve_out_s16(svsublbt(il2x_sve_in_s8(a0), il2x_sve_in_s8(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s32 il2x_sv2_SubtractWideningEvenOdd_s16_s16_rs32(il2x_sve_neon_s16 a0, il2x_sve_neon_s16 a1) { return il2x_sve_out_s32(svsublbt(il2x_sve_in_s16(a0), il2x_sve_in_s16(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u16 il2x_sv2_SubtractWideningOdd_u8_u8_ru16(il2x_sve_neon_u8 a0, il2x_sve_neon_u8 a1) { return il2x_sve_out_u16(svsublt(il2x_sve_in_u8(a0), il2x_sve_in_u8(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s64 il2x_sv2_SubtractWideningOdd_s32_s32_rs64(il2x_sve_neon_s32 a0, il2x_sve_neon_s32 a1) { return il2x_sve_out_s64(svsublt(il2x_sve_in_s32(a0), il2x_sve_in_s32(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s32 il2x_sv2_SubtractWideningOdd_s32_s16_rs32(il2x_sve_neon_s32 a0, il2x_sve_neon_s16 a1) { return il2x_sve_out_s32(svsubwt(il2x_sve_in_s32(a0), il2x_sve_in_s16(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s64 il2x_sv2_SubtractWideningOdd_s64_s32_rs64(il2x_sve_neon_s64 a0, il2x_sve_neon_s32 a1) { return il2x_sve_out_s64(svsubwt(il2x_sve_in_s64(a0), il2x_sve_in_s32(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s16 il2x_sv2_SubtractWideningOdd_s8_s8_rs16(il2x_sve_neon_s8 a0, il2x_sve_neon_s8 a1) { return il2x_sve_out_s16(svsublt(il2x_sve_in_s8(a0), il2x_sve_in_s8(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s16 il2x_sv2_SubtractWideningOdd_s16_s8_rs16(il2x_sve_neon_s16 a0, il2x_sve_neon_s8 a1) { return il2x_sve_out_s16(svsubwt(il2x_sve_in_s16(a0), il2x_sve_in_s8(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s32 il2x_sv2_SubtractWideningOdd_s16_s16_rs32(il2x_sve_neon_s16 a0, il2x_sve_neon_s16 a1) { return il2x_sve_out_s32(svsublt(il2x_sve_in_s16(a0), il2x_sve_in_s16(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u64 il2x_sv2_SubtractWideningOdd_u32_u32_ru64(il2x_sve_neon_u32 a0, il2x_sve_neon_u32 a1) { return il2x_sve_out_u64(svsublt(il2x_sve_in_u32(a0), il2x_sve_in_u32(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u32 il2x_sv2_SubtractWideningOdd_u32_u16_ru32(il2x_sve_neon_u32 a0, il2x_sve_neon_u16 a1) { return il2x_sve_out_u32(svsubwt(il2x_sve_in_u32(a0), il2x_sve_in_u16(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u64 il2x_sv2_SubtractWideningOdd_u64_u32_ru64(il2x_sve_neon_u64 a0, il2x_sve_neon_u32 a1) { return il2x_sve_out_u64(svsubwt(il2x_sve_in_u64(a0), il2x_sve_in_u32(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u16 il2x_sv2_SubtractWideningOdd_u16_u8_ru16(il2x_sve_neon_u16 a0, il2x_sve_neon_u8 a1) { return il2x_sve_out_u16(svsubwt(il2x_sve_in_u16(a0), il2x_sve_in_u8(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u32 il2x_sv2_SubtractWideningOdd_u16_u16_ru32(il2x_sve_neon_u16 a0, il2x_sve_neon_u16 a1) { return il2x_sve_out_u32(svsublt(il2x_sve_in_u16(a0), il2x_sve_in_u16(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s64 il2x_sv2_SubtractWideningOddEven_s32_s32_rs64(il2x_sve_neon_s32 a0, il2x_sve_neon_s32 a1) { return il2x_sve_out_s64(svsubltb(il2x_sve_in_s32(a0), il2x_sve_in_s32(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s16 il2x_sv2_SubtractWideningOddEven_s8_s8_rs16(il2x_sve_neon_s8 a0, il2x_sve_neon_s8 a1) { return il2x_sve_out_s16(svsubltb(il2x_sve_in_s8(a0), il2x_sve_in_s8(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s32 il2x_sv2_SubtractWideningOddEven_s16_s16_rs32(il2x_sve_neon_s16 a0, il2x_sve_neon_s16 a1) { return il2x_sve_out_s32(svsubltb(il2x_sve_in_s16(a0), il2x_sve_in_s16(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u8 il2x_sv2_tbl2_u8(il2x_sve_neon_u8 a0, il2x_sve_neon_u8 a1, il2x_sve_neon_u8 a2) { return il2x_sve_out_u8(svtbl2_u8(svcreate2_u8(il2x_sve_in_u8(a0), il2x_sve_in_u8(a1)), il2x_sve_in_u8(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_f64 il2x_sv2_tbl2_f64(il2x_sve_neon_f64 a0, il2x_sve_neon_f64 a1, il2x_sve_neon_u64 a2) { return il2x_sve_out_f64(svtbl2_f64(svcreate2_f64(il2x_sve_in_f64(a0), il2x_sve_in_f64(a1)), il2x_sve_in_u64(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_f32 il2x_sv2_tbl2_f32(il2x_sve_neon_f32 a0, il2x_sve_neon_f32 a1, il2x_sve_neon_u32 a2) { return il2x_sve_out_f32(svtbl2_f32(svcreate2_f32(il2x_sve_in_f32(a0), il2x_sve_in_f32(a1)), il2x_sve_in_u32(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s32 il2x_sv2_tbl2_s32(il2x_sve_neon_s32 a0, il2x_sve_neon_s32 a1, il2x_sve_neon_u32 a2) { return il2x_sve_out_s32(svtbl2_s32(svcreate2_s32(il2x_sve_in_s32(a0), il2x_sve_in_s32(a1)), il2x_sve_in_u32(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s64 il2x_sv2_tbl2_s64(il2x_sve_neon_s64 a0, il2x_sve_neon_s64 a1, il2x_sve_neon_u64 a2) { return il2x_sve_out_s64(svtbl2_s64(svcreate2_s64(il2x_sve_in_s64(a0), il2x_sve_in_s64(a1)), il2x_sve_in_u64(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s8 il2x_sv2_tbl2_s8(il2x_sve_neon_s8 a0, il2x_sve_neon_s8 a1, il2x_sve_neon_u8 a2) { return il2x_sve_out_s8(svtbl2_s8(svcreate2_s8(il2x_sve_in_s8(a0), il2x_sve_in_s8(a1)), il2x_sve_in_u8(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s16 il2x_sv2_tbl2_s16(il2x_sve_neon_s16 a0, il2x_sve_neon_s16 a1, il2x_sve_neon_u16 a2) { return il2x_sve_out_s16(svtbl2_s16(svcreate2_s16(il2x_sve_in_s16(a0), il2x_sve_in_s16(a1)), il2x_sve_in_u16(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u32 il2x_sv2_tbl2_u32(il2x_sve_neon_u32 a0, il2x_sve_neon_u32 a1, il2x_sve_neon_u32 a2) { return il2x_sve_out_u32(svtbl2_u32(svcreate2_u32(il2x_sve_in_u32(a0), il2x_sve_in_u32(a1)), il2x_sve_in_u32(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u64 il2x_sv2_tbl2_u64(il2x_sve_neon_u64 a0, il2x_sve_neon_u64 a1, il2x_sve_neon_u64 a2) { return il2x_sve_out_u64(svtbl2_u64(svcreate2_u64(il2x_sve_in_u64(a0), il2x_sve_in_u64(a1)), il2x_sve_in_u64(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u16 il2x_sv2_tbl2_u16(il2x_sve_neon_u16 a0, il2x_sve_neon_u16 a1, il2x_sve_neon_u16 a2) { return il2x_sve_out_u16(svtbl2_u16(svcreate2_u16(il2x_sve_in_u16(a0), il2x_sve_in_u16(a1)), il2x_sve_in_u16(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u8 il2x_sv2_VectorTableLookupExtension_u8_u8_u8_ru8(il2x_sve_neon_u8 a0, il2x_sve_neon_u8 a1, il2x_sve_neon_u8 a2) { return il2x_sve_out_u8(svtbx(il2x_sve_in_u8(a0), il2x_sve_in_u8(a1), il2x_sve_in_u8(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_f64 il2x_sv2_VectorTableLookupExtension_f64_f64_u64_rf64(il2x_sve_neon_f64 a0, il2x_sve_neon_f64 a1, il2x_sve_neon_u64 a2) { return il2x_sve_out_f64(svtbx(il2x_sve_in_f64(a0), il2x_sve_in_f64(a1), il2x_sve_in_u64(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_f32 il2x_sv2_VectorTableLookupExtension_f32_f32_u32_rf32(il2x_sve_neon_f32 a0, il2x_sve_neon_f32 a1, il2x_sve_neon_u32 a2) { return il2x_sve_out_f32(svtbx(il2x_sve_in_f32(a0), il2x_sve_in_f32(a1), il2x_sve_in_u32(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s32 il2x_sv2_VectorTableLookupExtension_s32_s32_u32_rs32(il2x_sve_neon_s32 a0, il2x_sve_neon_s32 a1, il2x_sve_neon_u32 a2) { return il2x_sve_out_s32(svtbx(il2x_sve_in_s32(a0), il2x_sve_in_s32(a1), il2x_sve_in_u32(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s64 il2x_sv2_VectorTableLookupExtension_s64_s64_u64_rs64(il2x_sve_neon_s64 a0, il2x_sve_neon_s64 a1, il2x_sve_neon_u64 a2) { return il2x_sve_out_s64(svtbx(il2x_sve_in_s64(a0), il2x_sve_in_s64(a1), il2x_sve_in_u64(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s8 il2x_sv2_VectorTableLookupExtension_s8_s8_u8_rs8(il2x_sve_neon_s8 a0, il2x_sve_neon_s8 a1, il2x_sve_neon_u8 a2) { return il2x_sve_out_s8(svtbx(il2x_sve_in_s8(a0), il2x_sve_in_s8(a1), il2x_sve_in_u8(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s16 il2x_sv2_VectorTableLookupExtension_s16_s16_u16_rs16(il2x_sve_neon_s16 a0, il2x_sve_neon_s16 a1, il2x_sve_neon_u16 a2) { return il2x_sve_out_s16(svtbx(il2x_sve_in_s16(a0), il2x_sve_in_s16(a1), il2x_sve_in_u16(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u32 il2x_sv2_VectorTableLookupExtension_u32_u32_u32_ru32(il2x_sve_neon_u32 a0, il2x_sve_neon_u32 a1, il2x_sve_neon_u32 a2) { return il2x_sve_out_u32(svtbx(il2x_sve_in_u32(a0), il2x_sve_in_u32(a1), il2x_sve_in_u32(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u64 il2x_sv2_VectorTableLookupExtension_u64_u64_u64_ru64(il2x_sve_neon_u64 a0, il2x_sve_neon_u64 a1, il2x_sve_neon_u64 a2) { return il2x_sve_out_u64(svtbx(il2x_sve_in_u64(a0), il2x_sve_in_u64(a1), il2x_sve_in_u64(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u16 il2x_sv2_VectorTableLookupExtension_u16_u16_u16_ru16(il2x_sve_neon_u16 a0, il2x_sve_neon_u16 a1, il2x_sve_neon_u16 a2) { return il2x_sve_out_u16(svtbx(il2x_sve_in_u16(a0), il2x_sve_in_u16(a1), il2x_sve_in_u16(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u8 il2x_sv2_Xor_u8_u8_u8_ru8(il2x_sve_neon_u8 a0, il2x_sve_neon_u8 a1, il2x_sve_neon_u8 a2) { return il2x_sve_out_u8(sveor3(il2x_sve_in_u8(a0), il2x_sve_in_u8(a1), il2x_sve_in_u8(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s32 il2x_sv2_Xor_s32_s32_s32_rs32(il2x_sve_neon_s32 a0, il2x_sve_neon_s32 a1, il2x_sve_neon_s32 a2) { return il2x_sve_out_s32(sveor3(il2x_sve_in_s32(a0), il2x_sve_in_s32(a1), il2x_sve_in_s32(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s64 il2x_sv2_Xor_s64_s64_s64_rs64(il2x_sve_neon_s64 a0, il2x_sve_neon_s64 a1, il2x_sve_neon_s64 a2) { return il2x_sve_out_s64(sveor3(il2x_sve_in_s64(a0), il2x_sve_in_s64(a1), il2x_sve_in_s64(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s8 il2x_sv2_Xor_s8_s8_s8_rs8(il2x_sve_neon_s8 a0, il2x_sve_neon_s8 a1, il2x_sve_neon_s8 a2) { return il2x_sve_out_s8(sveor3(il2x_sve_in_s8(a0), il2x_sve_in_s8(a1), il2x_sve_in_s8(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s16 il2x_sv2_Xor_s16_s16_s16_rs16(il2x_sve_neon_s16 a0, il2x_sve_neon_s16 a1, il2x_sve_neon_s16 a2) { return il2x_sve_out_s16(sveor3(il2x_sve_in_s16(a0), il2x_sve_in_s16(a1), il2x_sve_in_s16(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u32 il2x_sv2_Xor_u32_u32_u32_ru32(il2x_sve_neon_u32 a0, il2x_sve_neon_u32 a1, il2x_sve_neon_u32 a2) { return il2x_sve_out_u32(sveor3(il2x_sve_in_u32(a0), il2x_sve_in_u32(a1), il2x_sve_in_u32(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u64 il2x_sv2_Xor_u64_u64_u64_ru64(il2x_sve_neon_u64 a0, il2x_sve_neon_u64 a1, il2x_sve_neon_u64 a2) { return il2x_sve_out_u64(sveor3(il2x_sve_in_u64(a0), il2x_sve_in_u64(a1), il2x_sve_in_u64(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u16 il2x_sv2_Xor_u16_u16_u16_ru16(il2x_sve_neon_u16 a0, il2x_sve_neon_u16 a1, il2x_sve_neon_u16 a2) { return il2x_sve_out_u16(sveor3(il2x_sve_in_u16(a0), il2x_sve_in_u16(a1), il2x_sve_in_u16(a2))); }
+#define IL2X_SV2_OF(n_) il2x_sve_out_u8(svxar(il2x_sve_in_u8(a0), il2x_sve_in_u8(a1), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_u8 il2x_sv2_XorRotateRight_u8_u8_nu8_ru8(il2x_sve_neon_u8 a0, il2x_sve_neon_u8 a1, int a2) { switch (a2) { IL2X_SV2_CASES_1_8(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+#define IL2X_SV2_OF(n_) il2x_sve_out_s32(svxar(il2x_sve_in_s32(a0), il2x_sve_in_s32(a1), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_s32 il2x_sv2_XorRotateRight_s32_s32_nu8_rs32(il2x_sve_neon_s32 a0, il2x_sve_neon_s32 a1, int a2) { switch (a2) { IL2X_SV2_CASES_1_32(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+#define IL2X_SV2_OF(n_) il2x_sve_out_s64(svxar(il2x_sve_in_s64(a0), il2x_sve_in_s64(a1), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_s64 il2x_sv2_XorRotateRight_s64_s64_nu8_rs64(il2x_sve_neon_s64 a0, il2x_sve_neon_s64 a1, int a2) { switch (a2) { IL2X_SV2_CASES_1_64(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+#define IL2X_SV2_OF(n_) il2x_sve_out_s8(svxar(il2x_sve_in_s8(a0), il2x_sve_in_s8(a1), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_s8 il2x_sv2_XorRotateRight_s8_s8_nu8_rs8(il2x_sve_neon_s8 a0, il2x_sve_neon_s8 a1, int a2) { switch (a2) { IL2X_SV2_CASES_1_8(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+#define IL2X_SV2_OF(n_) il2x_sve_out_s16(svxar(il2x_sve_in_s16(a0), il2x_sve_in_s16(a1), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_s16 il2x_sv2_XorRotateRight_s16_s16_nu8_rs16(il2x_sve_neon_s16 a0, il2x_sve_neon_s16 a1, int a2) { switch (a2) { IL2X_SV2_CASES_1_16(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+#define IL2X_SV2_OF(n_) il2x_sve_out_u32(svxar(il2x_sve_in_u32(a0), il2x_sve_in_u32(a1), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_u32 il2x_sv2_XorRotateRight_u32_u32_nu8_ru32(il2x_sve_neon_u32 a0, il2x_sve_neon_u32 a1, int a2) { switch (a2) { IL2X_SV2_CASES_1_32(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+#define IL2X_SV2_OF(n_) il2x_sve_out_u64(svxar(il2x_sve_in_u64(a0), il2x_sve_in_u64(a1), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_u64 il2x_sv2_XorRotateRight_u64_u64_nu8_ru64(il2x_sve_neon_u64 a0, il2x_sve_neon_u64 a1, int a2) { switch (a2) { IL2X_SV2_CASES_1_64(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+#define IL2X_SV2_OF(n_) il2x_sve_out_u16(svxar(il2x_sve_in_u16(a0), il2x_sve_in_u16(a1), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_u16 il2x_sv2_XorRotateRight_u16_u16_nu8_ru16(il2x_sve_neon_u16 a0, il2x_sve_neon_u16 a1, int a2) { switch (a2) { IL2X_SV2_CASES_1_16(IL2X_SV2_OF) } }
+#undef IL2X_SV2_OF
+/* ---- end of generated: SVE2 ---- */
+
+/* the two options of SVE2 that .NET has classes for: SveSha3 (RAX1) and SveSm4 */
+#if defined(__ARM_FEATURE_SVE2_SHA3)
+IL2X_SIMD_INLINE il2x_sve_neon_s64 il2x_sv2_rax1_s64(il2x_sve_neon_s64 a0, il2x_sve_neon_s64 a1) { return il2x_sve_out_s64(svrax1_s64(il2x_sve_in_s64(a0), il2x_sve_in_s64(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u64 il2x_sv2_rax1_u64(il2x_sve_neon_u64 a0, il2x_sve_neon_u64 a1) { return il2x_sve_out_u64(svrax1_u64(il2x_sve_in_u64(a0), il2x_sve_in_u64(a1))); }
+#endif
+#if defined(__ARM_FEATURE_SVE2_SM4)
+IL2X_SIMD_INLINE il2x_sve_neon_u32 il2x_sv2_sm4e_u32(il2x_sve_neon_u32 a0, il2x_sve_neon_u32 a1) { return il2x_sve_out_u32(svsm4e_u32(il2x_sve_in_u32(a0), il2x_sve_in_u32(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u32 il2x_sv2_sm4ekey_u32(il2x_sve_neon_u32 a0, il2x_sve_neon_u32 a1) { return il2x_sve_out_u32(svsm4ekey_u32(il2x_sve_in_u32(a0), il2x_sve_in_u32(a1))); }
+#endif
+#endif
 #endif
 
 #elif defined(IL2X_SIMD_RISCV)

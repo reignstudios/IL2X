@@ -194,6 +194,12 @@ internal static class Program
 		bool armSha364 = Report("Arm.Sha3.Arm64", Sha3.Arm64.IsSupported);
 		bool armSm4 = Report("Arm.Sm4", Sm4.IsSupported);
 		bool armSm464 = Report("Arm.Sm4.Arm64", Sm4.Arm64.IsSupported);
+		bool armSve2 = Report("Arm.Sve2", Sve2.IsSupported);
+		bool armSve264 = Report("Arm.Sve2.Arm64", Sve2.Arm64.IsSupported);
+		bool armSveSha3 = Report("Arm.SveSha3", SveSha3.IsSupported);
+		bool armSveSha364 = Report("Arm.SveSha3.Arm64", SveSha3.Arm64.IsSupported);
+		bool armSveSm4 = Report("Arm.SveSm4", SveSm4.IsSupported);
+		bool armSveSm464 = Report("Arm.SveSm4.Arm64", SveSm4.Arm64.IsSupported);
 
 		Implies("Sse", sse, x86);
 		Implies("Sse2", sse2, sse);
@@ -265,6 +271,12 @@ internal static class Program
 		Implies("Arm.Sha3.Arm64", armSha364, armSha3 && arm64);
 		Implies("Arm.Sm4", armSm4, arm);
 		Implies("Arm.Sm4.Arm64", armSm464, armSm4 && arm64);
+		Implies("Arm.Sve2", armSve2, armSve);
+		Implies("Arm.Sve2.Arm64", armSve264, armSve2 && armSve64);
+		Implies("Arm.SveSha3", armSveSha3, armSve2);
+		Implies("Arm.SveSha3.Arm64", armSveSha364, armSveSha3 && arm64);
+		Implies("Arm.SveSm4", armSveSm4, armSve2);
+		Implies("Arm.SveSm4.Arm64", armSveSm464, armSveSm4 && arm64);
 
 		Console.WriteLine("---- vectors ----");
 		bool vector64 = Report("Vector64.IsHardwareAccelerated", Vector64.IsHardwareAccelerated);
@@ -362,6 +374,9 @@ internal static class Program
 		Call("Arm.Rdm", armRdm, () => Rdm.MultiplyRoundedDoublingAndAddSaturateHigh(Vector128.Create(3), Vector128.Create(1), Vector128.Create(1)).ToScalar());
 		Call("Arm.Sha3", armSha3, () => Sha3.Xor(Vector128.Create(1), Vector128.Create(4), Vector128.Create(6)).ToScalar());
 		Call("Arm.Sm4", armSm4, () => Sm4.Encode(Vector128<uint>.Zero, Vector128<uint>.Zero).ToScalar() == Sm4.Encode(Vector128<uint>.Zero, Vector128<uint>.Zero).GetElement(0) ? 3 : 0);
+		Call("Arm.Sve2", armSve2, () => (int)Sve2.AbsoluteDifferenceAdd(new Vector<int>(1), new Vector<int>(7), new Vector<int>(5)).ToScalar());
+		Call("Arm.SveSha3", armSveSha3, () => (int)SveSha3.BitwiseRotateLeftBy1AndXor(new Vector<ulong>(1), new Vector<ulong>(1)).ToScalar());
+		Call("Arm.SveSm4", armSveSm4, () => SveSm4.Encode(Vector<uint>.Zero, Vector<uint>.Zero).ToScalar() == SveSm4.Encode(Vector<uint>.Zero, Vector<uint>.Zero).GetElement(0) ? 3 : 0);
 		Call("X86.Aes", x86Aes, () => X86Aes.InverseMixColumns(Vector128.Create((byte)3)).ToScalar());
 		Call("X86.Pclmulqdq", pclmulqdq, () => Pclmulqdq.CarrylessMultiply(Vector128.Create(3ul), Vector128.Create(1ul), 0).ToScalar());
 		Call("X86.AvxVnni", avxVnni, () => AvxVnni.MultiplyWideningAndAdd(Vector128.Create(-1), Vector128.Create((byte)1), Vector128.Create((sbyte)1)).ToScalar());

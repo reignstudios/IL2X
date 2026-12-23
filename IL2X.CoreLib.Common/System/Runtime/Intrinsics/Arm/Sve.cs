@@ -16,13 +16,13 @@ namespace System.Runtime.Intrinsics.Arm
 	///
 	/// Each method is a function of il2x_simd.h, which takes the vectors as vectors of NEON.
 	///
-	/// Deviation from .NET: this is a part of the class. Here are the masks, the element counts, the loads and
-	/// stores of one vector, arithmetic, bits and shifts, comparisons, the reductions and Compact. Missing are
-	/// the gathers and scatters, the loads that widen, fault first or do not fault, the stores that narrow, the
-	/// forms on tuples of vectors, the conversions, the saturating counts, the break masks and everything else
-	/// (SPEC.md), and the class Sve2.
+	/// The class has every method of .NET 11. This file has the masks, the element counts, the loads and stores
+	/// of one vector, arithmetic, bits and shifts, comparisons, the reductions and Compact, written by hand;
+	/// Sve.Extended.cs has the rest. Where a method does what the instruction does and .NET 11 does not,
+	/// SPEC.md says so ("The class Arm.Sve").
 	///
-	/// Tested on Linux ARM64 (Cortex-A720, registers of 128 bits) against what .NET prints there.
+	/// Tested on Linux ARM64 (Cortex-A720) and Windows ARM64 (Nvidia N1X), both with registers of 128 bits,
+	/// against what .NET 11 prints on the first.
 	/// </summary>
 	[InstructionSet(InstructionSet.ArmSve)]
 	public abstract unsafe partial class Sve : AdvSimd

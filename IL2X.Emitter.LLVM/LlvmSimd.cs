@@ -71,6 +71,11 @@ internal static class LlvmSimd
 	/// function the features of that architecture: the CRC32 instructions and the atomic instructions besides
 	/// (Clang 22 writes each, Clang 15 writes 'v8.1a' alone, which is the same to LLVM). SHA-3 brings 'sha2'
 	/// with it in Clang.
+	///
+	/// SVE2 is in a build together with SVE (SimdDescription), so its row names only its own feature, and the
+	/// two options of SVE2 likewise. Clang 22 writes more for those two than Clang 15 ('sve-sha3', 'sha3' and
+	/// 'sha2' for '+sve2-sha3', 'sve-sm4' and 'sm4' for '+sve2-sm4'), all of which LLVM takes as part of the
+	/// one feature named here, in both versions.
 	/// </summary>
 	private static readonly (InstructionSet Set, string Option, string[] Features, string Macro)[] armExtensions =
 	[
@@ -81,7 +86,10 @@ internal static class LlvmSimd
 		(InstructionSet.ArmSve, "+sve", ["sve"], "__ARM_FEATURE_SVE"),
 		(InstructionSet.ArmRdm, "", ["crc", "lse", "rdm", "v8.1a"], "__ARM_FEATURE_QRDMX"),
 		(InstructionSet.ArmSha3, "+sha3", ["sha2", "sha3"], "__ARM_FEATURE_SHA3"),
-		(InstructionSet.ArmSm4, "+sm4", ["sm4"], "__ARM_FEATURE_SM4")
+		(InstructionSet.ArmSm4, "+sm4", ["sm4"], "__ARM_FEATURE_SM4"),
+		(InstructionSet.ArmSve2, "+sve2", ["sve2"], "__ARM_FEATURE_SVE2"),
+		(InstructionSet.ArmSveSha3, "+sve2-sha3", ["sve2-sha3"], "__ARM_FEATURE_SVE2_SHA3"),
+		(InstructionSet.ArmSveSm4, "+sve2-sm4", ["sve2-sm4"], "__ARM_FEATURE_SVE2_SM4")
 	];
 
 	/// <summary>The architecture Clang is told for a build with extensions: ARMv8.1 when it has 'rdm', ARMv8.0 otherwise.</summary>

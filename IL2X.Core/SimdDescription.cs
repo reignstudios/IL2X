@@ -145,6 +145,15 @@ public sealed class SimdDescription
 		// width the CPU gives them, from 128 bits up; a build is for 128 bits, which every CPU with SVE can
 		// run at (the program asks the system for that width when it starts).
 		("sve", arm64, "arm64-v1", [InstructionSet.ArmSve]),
+
+		// SVE2 (part of ARMv9.0-A): every CPU of ARMv9 has it (the Cortex-A510, A710 and X2 and everything
+		// later, the Nvidia N1X), the first CPUs with SVE do not (the A64FX, the Neoverse V1). A CPU with SVE2
+		// has SVE, and the class Sve2 derives from Sve, so the extension is both. The SHA-3 and SM4
+		// instructions of SVE2 are options of such a CPU; the compilers turn SVE2 on with either, so these
+		// two bring it with them.
+		("sve2", arm64, "arm64-v1", [InstructionSet.ArmSve, InstructionSet.ArmSve2]),
+		("svesha3", arm64, "arm64-v1", [InstructionSet.ArmSve, InstructionSet.ArmSve2, InstructionSet.ArmSveSha3]),
+		("svesm4", arm64, "arm64-v1", [InstructionSet.ArmSve, InstructionSet.ArmSve2, InstructionSet.ArmSveSm4]),
 	];
 
 	/// <summary>
@@ -364,7 +373,7 @@ public sealed class SimdDescription
 	{
 		if (IsSupported(InstructionSet.ArmSve) && !platform.Equals(PlatformDescription.Linux) && platform.WindowsVersion == null)
 		{
-			return $"The SIMD extension 'sve' is for Linux and Windows, not for {platform.Id}";
+			return $"SVE (the SIMD extensions 'sve', 'sve2', 'svesha3' and 'svesm4') is for Linux and Windows, not for {platform.Id}";
 		}
 		if (IsSupported(InstructionSet.ArmSm4) && platform.Equals(PlatformDescription.MacOs))
 		{

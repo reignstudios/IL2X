@@ -72,6 +72,12 @@ Arm.Sha3: no
 Arm.Sha3.Arm64: no
 Arm.Sm4: no
 Arm.Sm4.Arm64: no
+Arm.Sve2: no
+Arm.Sve2.Arm64: no
+Arm.SveSha3: no
+Arm.SveSha3.Arm64: no
+Arm.SveSm4: no
+Arm.SveSm4.Arm64: no
 ---- vectors ----
 Vector64.IsHardwareAccelerated: no
 Vector128.IsHardwareAccelerated: yes
@@ -133,6 +139,9 @@ Arm.Sve: 3
 Arm.Rdm: PlatformNotSupportedException
 Arm.Sha3: PlatformNotSupportedException
 Arm.Sm4: PlatformNotSupportedException
+Arm.Sve2: PlatformNotSupportedException
+Arm.SveSha3: PlatformNotSupportedException
+Arm.SveSm4: PlatformNotSupportedException
 X86.Aes: PlatformNotSupportedException
 X86.Pclmulqdq: PlatformNotSupportedException
 X86.AvxVnni: PlatformNotSupportedException
