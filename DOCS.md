@@ -229,19 +229,27 @@ An error, before anything is written, is what cannot be built:
 | Extension | Architecture (`--arch`) | Class whose `IsSupported` turns true | Level it needs |
 |---|---|---|---|
 | `avx512vbmi` | `x64`, `x86` | `Avx512Vbmi` (AVX-512 VBMI: permutations of bytes) | `x86-64-v4` |
+| `aes` | `arm64` | `Arm.Aes` (AES rounds, and PMULL: products of polynomials of 64 bits) | `arm64-v1` |
+| `crc32` | `arm64` | `Arm.Crc32` (CRC-32 and CRC-32C) | `arm64-v1` |
+| `dp` | `arm64` | `Arm.Dp` (dot products of bytes: SDOT and UDOT) | `arm64-v1` |
+| `sha` | `arm64` | `Arm.Sha1` and `Arm.Sha256` (a CPU has both or none) | `arm64-v1` |
 
 - **An extension changes what the intrinsics classes report and nothing else.** No vector type runs on other instructions because of it, and the size of `Vector<T>` stays.
 - **An extension never raises the level.** The build level (the level, or what `--simd-vector` raised it to) has to be the level the extension needs or one above it; otherwise the error names the level to ask for with `--simd`.
 - **The CPU has to have every extension named**, besides the level. Nothing checks this, as for the level: on a CPU without it the program ends with an illegal instruction where it uses the extension. AVX-512 VBMI is in Intel CPUs from Ice Lake on and AMD CPUs from Zen 4 on; the first Intel CPUs with AVX-512 (Skylake-X, Cascade Lake) do not have it.
 - An error, before anything is written: a name that is no extension, an extension of another architecture, and an extension whose level the build does not have.
-- The C compiler is told about each extension (`-mavx512vbmi` for Clang and GCC; MSVC compiles every intrinsic at any setting), and on the LLVM target the functions of the program name it as a feature.
+- **Which ARM64 CPUs have what:** `aes` and `sha` are the cryptography extension of ARMv8, which nearly every CPU has but not all (the Raspberry Pi 4 does not); `crc32` is in nearly every ARMv8.0 CPU and in all from ARMv8.1 on; `dp` came with ARMv8.2 (Cortex-A55, A75 and later) and is in every CPU from ARMv8.4 on. Every Apple CPU has all four. On Linux `/proc/cpuinfo` names them `aes` and `pmull`, `sha1` and `sha2`, `crc32`, `asimddp`.
+- The C compiler is told about each extension, and on the LLVM target the functions of the program name it as a feature. x64: `-mavx512vbmi` for Clang and GCC. ARM64: the extensions are parts of `-march` (`-march=armv8-a+aes+sha2+crc+dotprod` for Clang). MSVC compiles every intrinsic at any setting, and on macOS nothing is named, because the CPU Clang compiles for there has all of them.
+- **GCC on ARM64 takes two of them more broadly.** It has the AES and SHA intrinsics only together (`+crypto`), so a GCC build with `aes` or `sha` may use the other one in the C compiler too; the classes still report what was named. And GCC 12 has the dot product intrinsics only for ARMv8.2, so a GCC build with `dp` is compiled for ARMv8.2 (`-march=armv8.2-a+dotprod`): it needs such a CPU, which every CPU with these instructions is.
+- The ARM extensions are for `arm64` only so far, not for `--arch arm`.
 
 ```text
 IL2X.CLI publish App.dll --simd x86-64-v4 --simd-extension avx512vbmi           Avx512Vbmi.IsSupported is true
 IL2X.CLI publish App.dll --simd x86-64-v3 --simd-extension avx512vbmi           error: needs the level x86-64-v4
+IL2X.CLI publish App.dll --arch arm64 --simd arm64-v1 --simd-extension aes,crc32,dp,sha   the four ARM64 extensions
 ```
 
-`publish` names the extensions in its last line, after the level and the vector choices: `c [simd x86-64-v4+avx512vbmi]: ...`. A test finds its expected output for such a run under that name (`ExpectedOutput.x86-64-v4+avx512vbmi.txt`).
+`publish` names the extensions in its last line, after the level and the vector choices, in the order of the table above whatever order they were given in: `c [simd x86-64-v4+avx512vbmi]: ...`, `c [simd arm64-v1+aes+crc32+dp+sha]: ...`. A test finds its expected output for such a run under that name (`ExpectedOutput.x86-64-v4+avx512vbmi.txt`).
 
 #### `--no-simd`
 

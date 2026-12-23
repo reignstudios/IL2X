@@ -111,6 +111,11 @@ internal static class PublishCommand
 		                               Instruction sets on top of the level, which are in no level because the
 		                               CPUs of a level have them or not, one by one. Repeatable.
 		                                 avx512vbmi  AVX-512 VBMI (Avx512Vbmi); needs x86-64-v4
+		                                 aes         AES and PMULL of ARMv8 (Arm.Aes); needs arm64-v1
+		                                 crc32       CRC32 of ARMv8 (Arm.Crc32); needs arm64-v1
+		                                 dp          dot products of ARMv8.2 (Arm.Dp); needs arm64-v1
+		                                 sha         SHA-1 and SHA-256 of ARMv8 (Arm.Sha1, Arm.Sha256);
+		                                             needs arm64-v1
 		                               The level an extension needs has to be the level of the build: an
 		                               extension never raises it. The CPU has to have every extension named.
 		  --no-simd                    Build without intrinsics, whatever else the command line says: --simd,

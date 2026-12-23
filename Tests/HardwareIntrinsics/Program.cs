@@ -9,9 +9,10 @@ using System.Runtime.Intrinsics.X86;
 // Every operation is computed twice: by plain code, whose result is printed, and by the intrinsic, when the
 // SIMD level the program is compiled for has it. The two must agree; the exit code is the number of
 // operations where they did not. The output is therefore the same in every level (and on .NET), while
-// each level runs a different part of the intrinsics: none of them with --simd none, all of x86 but those of
-// AVX-512 VBMI, which no level has, with x86-64-v4.
-internal static unsafe class Program
+// each level runs a different part of the intrinsics: none of them with --simd none, all of x86 that is in a
+// level with x86-64-v4. What is in no level (AVX-512 VBMI, and what Extensions.cs tests) runs when the run names
+// its extension (--simd-extension).
+internal static unsafe partial class Program
 {
 	private static int failures;
 
@@ -1454,6 +1455,7 @@ internal static unsafe class Program
 		TestAvx512BW();
 		TestAvx512Others();
 		TestArm();
+		TestExtensions();
 
 		Console.WriteLine(failures == 0 ? "all intrinsics agree" : failures.ToString() + " mismatches");
 		return failures;

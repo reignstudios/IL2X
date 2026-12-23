@@ -53,7 +53,19 @@ namespace IL2X
 		ArmBase = 64,
 
 		/// <summary>NEON.</summary>
-		AdvSimd
+		AdvSimd,
+
+		// ---- ARM, extensions: in no level of --simd, supported when --simd-extension names them ----
+		/// <summary>AES and PMULL (--simd-extension aes): the class Arm.Aes.</summary>
+		ArmAes,
+		/// <summary>CRC32 (--simd-extension crc32): the class Arm.Crc32.</summary>
+		ArmCrc32,
+		/// <summary>The dot product instructions (--simd-extension dp): the class Arm.Dp.</summary>
+		ArmDp,
+		/// <summary>SHA-1 (--simd-extension sha, which is this and <see cref="ArmSha256"/>: a CPU has both or none): the class Arm.Sha1.</summary>
+		ArmSha1,
+		/// <summary>SHA-256 (--simd-extension sha): the class Arm.Sha256.</summary>
+		ArmSha256
 	}
 
 	/// <summary>

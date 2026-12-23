@@ -99,6 +99,15 @@ public sealed class SimdDescription
 	private static readonly (string Name, TargetArchitecture[] Architectures, string Level, InstructionSet[] Adds)[] extensions =
 	[
 		("avx512vbmi", x86, "x86-64-v4", [InstructionSet.Avx512Vbmi]),
+
+		// ARMv8-A has these as options of the CPU: the cryptography instructions (a CPU without them is the
+		// one of the Raspberry Pi 4), CRC32 (in every CPU from ARMv8.1 on) and the dot product (ARMv8.2, in
+		// every CPU from ARMv8.4 on). SHA-1 and SHA-256 are one extension, because a CPU has both or none.
+		// Only for 64 bit so far: on 32 bit ARM they need the options of ARMv8, which no build has there.
+		("aes", arm64, "arm64-v1", [InstructionSet.ArmAes]),
+		("crc32", arm64, "arm64-v1", [InstructionSet.ArmCrc32]),
+		("dp", arm64, "arm64-v1", [InstructionSet.ArmDp]),
+		("sha", arm64, "arm64-v1", [InstructionSet.ArmSha1, InstructionSet.ArmSha256]),
 	];
 
 	/// <summary>Names kept for levels IL2X has no classes for yet (ARMv8.2-A, ARMv9.0-A, ARMv8 in 32 bit mode).</summary>

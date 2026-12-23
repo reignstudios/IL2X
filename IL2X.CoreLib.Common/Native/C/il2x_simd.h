@@ -31,6 +31,8 @@
 #endif
 #if defined(IL2X_COMPILER_MSVC)
 #include <intrin.h>
+#else
+#include <arm_acle.h>
 #endif
 #include <arm_neon.h>
 #else
@@ -306,6 +308,24 @@
 #define IL2X_SIMD_VECTOR_U64X2(TYPE) IL2X_SIMD_VECTOR(TYPE, uint64x2_t, vld1q_u64((const void*)at), vst1q_u64((void*)at, native))
 #define IL2X_SIMD_VECTOR_F32X4(TYPE) IL2X_SIMD_VECTOR(TYPE, float32x4_t, vld1q_f32((const void*)at), vst1q_f32((void*)at, native))
 #define IL2X_SIMD_VECTOR_F64X2(TYPE) IL2X_SIMD_VECTOR(TYPE, float64x2_t, vld1q_f64((const void*)at), vst1q_f64((void*)at, native))
+
+/*
+ * System.Runtime.Intrinsics.Arm.Aes: the product of two polynomials of 64 bits. The instruction takes its
+ * numbers as a type of their own, which is a number for Clang and GCC and a vector register for cl.
+ */
+#if defined(IL2X_SIMD_ARM64)
+#if defined(IL2X_COMPILER_MSVC)
+#define il2x_arm_pmull_u64(left, right) vmull_p64(vcreate_p64(left), vcreate_p64(right))
+#define il2x_arm_pmull_s64(left, right) vmull_p64(vcreate_p64((unsigned __int64)(left)), vcreate_p64((unsigned __int64)(right)))
+#define il2x_arm_pmull_high_u64(left, right) vmull_high_p64(left, right)
+#define il2x_arm_pmull_high_s64(left, right) vmull_high_p64(left, right)
+#else
+#define il2x_arm_pmull_u64(left, right) vreinterpretq_u64_p128(vmull_p64((poly64_t)(left), (poly64_t)(right)))
+#define il2x_arm_pmull_s64(left, right) vreinterpretq_s64_p128(vmull_p64((poly64_t)(left), (poly64_t)(right)))
+#define il2x_arm_pmull_high_u64(left, right) vreinterpretq_u64_p128(vmull_high_p64(vreinterpretq_p64_u64(left), vreinterpretq_p64_u64(right)))
+#define il2x_arm_pmull_high_s64(left, right) vreinterpretq_s64_p128(vmull_high_p64(vreinterpretq_p64_s64(left), vreinterpretq_p64_s64(right)))
+#endif
+#endif
 
 /* the instructions of System.Runtime.Intrinsics.Arm.ArmBase */
 #if defined(IL2X_COMPILER_MSVC)

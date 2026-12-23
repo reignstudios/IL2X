@@ -95,7 +95,7 @@ public sealed partial class LlvmEmitter : IEmitter
 			OutputDirectory = Path.Combine(context.OutputDirectory, "bin"),
 			Configuration = target.Configuration,
 			CStandard = target.Platform.CStandard,
-			SimdOptions = LlvmSimd.ClangOptions(context.Simd),
+			SimdOptions = LlvmSimd.ClangOptions(context.Simd, target.Platform.Equals(PlatformDescription.MacOs)),
 			Architecture = target.Architecture,
 			Threads = state.Threads
 		};

@@ -38,6 +38,17 @@ Avx512BW.VL: no
 Avx512CD.VL: no
 Avx512DQ.VL: no
 Avx512Vbmi.VL: no
+---- extensions of ARM ----
+Arm.Aes: no
+Arm.Crc32: no
+Arm.Dp: no
+Arm.Sha1: no
+Arm.Sha256: no
+Arm.Aes.Arm64: no
+Arm.Crc32.Arm64: no
+Arm.Dp.Arm64: no
+Arm.Sha1.Arm64: no
+Arm.Sha256.Arm64: no
 ---- vectors ----
 Vector64.IsHardwareAccelerated: no
 Vector128.IsHardwareAccelerated: no
@@ -89,5 +100,11 @@ ArmBase: PlatformNotSupportedException
 AdvSimd: PlatformNotSupportedException
 ArmBase.Arm64: PlatformNotSupportedException
 AdvSimd.Arm64: PlatformNotSupportedException
+Arm.Aes: PlatformNotSupportedException
+Arm.Crc32: PlatformNotSupportedException
+Arm.Crc32.Arm64: PlatformNotSupportedException
+Arm.Dp: PlatformNotSupportedException
+Arm.Sha1: PlatformNotSupportedException
+Arm.Sha256: PlatformNotSupportedException
 ---- the path a program takes ----
 sum: 190 (sse)

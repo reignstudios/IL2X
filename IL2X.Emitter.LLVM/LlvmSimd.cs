@@ -49,9 +49,31 @@ internal static class LlvmSimd
 		(InstructionSet.Avx512Vbmi, "-mavx512vbmi", ["avx512vbmi"], ["__AVX512VBMI__"])
 	];
 
-	/// <summary>The options Clang compiles the C files of a program of the level with, each with a space before it.</summary>
-	public static string ClangOptions(SimdDescription simd)
+	/// <summary>
+	/// The extensions of ARM64 (--simd-extension): the part of -march that switches one on in Clang, the feature
+	/// Clang then gives a function, and the macro it defines. Clang 15 and Clang 22 have the same names for
+	/// all three. SHA-1 and SHA-256 are one extension and one feature.
+	/// </summary>
+	private static readonly (InstructionSet Set, string Option, string Feature, string Macro)[] armExtensions =
+	[
+		(InstructionSet.ArmAes, "+aes", "aes", "__ARM_FEATURE_AES"),
+		(InstructionSet.ArmCrc32, "+crc", "crc", "__ARM_FEATURE_CRC32"),
+		(InstructionSet.ArmDp, "+dotprod", "dotprod", "__ARM_FEATURE_DOTPROD"),
+		(InstructionSet.ArmSha1, "+sha2", "sha2", "__ARM_FEATURE_SHA2")
+	];
+
+	/// <summary>
+	/// The options Clang compiles the C files of a program of the level with, each with a space before it.
+	/// On ARM64 the extensions are parts of -march, on top of the ARMv8-A Clang compiles for anyway. On macOS
+	/// nothing is named: the CPU Clang compiles for there, the first of Apple, has every extension.
+	/// </summary>
+	public static string ClangOptions(SimdDescription simd, bool mac)
 	{
+		if (simd.Architecture == TargetArchitecture.Arm64)
+		{
+			var parts = armExtensions.Where(entry => simd.IsSupported(entry.Set)).Select(entry => entry.Option).ToArray();
+			return parts.Length == 0 || mac ? "" : " -march=armv8-a" + string.Concat(parts);
+		}
 		return string.Concat(sets.Where(entry => simd.IsSupported(entry.Set)).Select(entry => " " + entry.Options));
 	}
 
@@ -100,8 +122,14 @@ internal static class LlvmSimd
 		// RISC-V: RV64GC, the processor Linux distributions are built for, as Clang 23 names its features
 		if (architecture == TargetArchitecture.RiscV64) return "\"target-cpu\"=\"generic-rv64\" \"target-features\"=\"" + RiscFeatures + "\"";
 		// Windows: the same processor without the atomic operations of the C library, which Clang does not ask for there
-		if (architecture == TargetArchitecture.Arm64 && windows) return "\"target-cpu\"=\"generic\" \"target-features\"=\"+neon,+v8a\"";
-		if (architecture == TargetArchitecture.Arm64) return "\"target-cpu\"=\"generic\" \"target-features\"=\"+neon,+outline-atomics,+v8a\"";
+		// The extensions (--simd-extension) are features of their own, which Clang writes for the parts of
+		// -march of ClangOptions.
+		if (architecture == TargetArchitecture.Arm64)
+		{
+			var features = new SortedSet<string>(windows ? ["neon", "v8a"] : ["neon", "outline-atomics", "v8a"], StringComparer.Ordinal);
+			features.UnionWith(armExtensions.Where(entry => simd.IsSupported(entry.Set)).Select(entry => entry.Feature));
+			return "\"target-cpu\"=\"generic\" \"target-features\"=\"" + string.Join(",", features.Select(feature => "+" + feature)) + "\"";
+		}
 		return "\"target-cpu\"=\"x86-64\" \"target-features\"=\"" + Features(simd) + "\" \"tune-cpu\"=\"generic\"";
 	}
 
@@ -136,6 +164,13 @@ internal static class LlvmSimd
 					? ("!defined(" + macro + ")", "the IR of the program was generated for the SIMD level " + simd.BuildLevel + ", which has " + entry.Set + ", but this file is compiled without it")
 					: ("defined(" + macro + ")", "the IR of the program was generated for the SIMD level " + simd.BuildLevel + ", which does not have " + entry.Set + ", but this file is compiled with it");
 			}
+		}
+
+		// The extensions of ARM64 are checked when the program has them, and not the other way round: on
+		// macOS the C files have all of them at every level, as the functions of the IR do there.
+		foreach (var entry in armExtensions)
+		{
+			if (simd.IsSupported(entry.Set)) yield return ("!defined(" + entry.Macro + ")", "the IR of the program was generated with the SIMD extension of " + entry.Set + ", but this file is compiled without it");
 		}
 	}
 

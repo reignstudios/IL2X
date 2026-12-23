@@ -282,7 +282,7 @@ internal sealed class GnuToolchain : CToolchain
 		// ---- generated code: one compiler process per batch of files, batches in parallel ----
 		{
 			string standard = request.CStandard == CLanguageStandard.C99 ? "c99" : "c89";
-			string options = compile + " -std=" + standard + " -pedantic -Wall " + optimization + common + SimdOptions(request.Simd) + (request.Threads ? threadOption : "")
+			string options = compile + " -std=" + standard + " -pedantic -Wall " + optimization + common + SimdOptions(request.Simd, compiler) + (request.Threads ? threadOption : "")
 				+ Options(request.IncludeDirectories, request.Defines);
 			foreach (string directory in request.ThirdParty.SelectMany(thirdParty => thirdParty.PublicIncludeDirectories))
 			{
@@ -368,9 +368,10 @@ internal sealed class GnuToolchain : CToolchain
 	/// Clang and GCC only compile an intrinsic when its instruction set is switched on, and then also use the
 	/// instruction set for ordinary code. The level therefore has to match the CPUs the program runs on.
 	/// </summary>
-	internal static string SimdOptions(SimdDescription simd)
+	internal static string SimdOptions(SimdDescription simd, CCompiler compiler)
 	{
 		var builder = new StringBuilder();
+		builder.Append(ArmExtensionOptions(simd, compiler));
 		foreach (var instructionSet in simd.InstructionSets)
 		{
 			string? option = instructionSet switch
@@ -403,6 +404,32 @@ internal sealed class GnuToolchain : CToolchain
 			if (option != null) builder.Append(' ').Append(option);
 		}
 		return builder.ToString();
+	}
+
+	/// <summary>
+	/// The extensions of ARM64 (--simd-extension) are parts of -march, which names the version of the
+	/// architecture and what the CPU has on top of it. What each compiler takes was tried with Clang 15 and 22
+	/// and with GCC 12:
+	///  - Clang has a name for each: +aes (with PMULL), +sha2 (SHA-1 and SHA-256), +crc, +dotprod.
+	///  - GCC 12 has the AES and the SHA intrinsics only under +crypto, which is both, and the dot product
+	///    intrinsics only for ARMv8.2. So a GCC build with one of the two cryptography extensions may use the
+	///    other in the C compiler too (the classes still report what was named), and a GCC build with the dot
+	///    product is one for ARMv8.2: every CPU that has those instructions is one.
+	/// Nothing is named on macOS: the CPU Clang compiles for there, the first of Apple, has all of them.
+	/// </summary>
+	private static string ArmExtensionOptions(SimdDescription simd, CCompiler compiler)
+	{
+		if (simd.Architecture != TargetArchitecture.Arm64 || OperatingSystem.IsMacOS()) return "";
+
+		bool gcc = compiler == CCompiler.Gcc;
+		var parts = new List<string>();
+		if (simd.IsSupported(InstructionSet.ArmAes)) parts.Add(gcc ? "+crypto" : "+aes");
+		if (simd.IsSupported(InstructionSet.ArmSha1)) parts.Add(gcc ? "+crypto" : "+sha2");
+		if (simd.IsSupported(InstructionSet.ArmCrc32)) parts.Add("+crc");
+		bool dotProduct = simd.IsSupported(InstructionSet.ArmDp);
+		if (dotProduct) parts.Add("+dotprod");
+		if (parts.Count == 0) return "";
+		return " -march=" + (gcc && dotProduct ? "armv8.2-a" : "armv8-a") + string.Concat(parts.Distinct());
 	}
 
 	private static string Options(IEnumerable<string> includeDirectories, IEnumerable<string> defines)

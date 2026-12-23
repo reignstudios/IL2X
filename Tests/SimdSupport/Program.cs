@@ -2,6 +2,11 @@ using System;
 using System.Numerics;
 using System.Runtime.Intrinsics;
 using System.Runtime.Intrinsics.Arm;
+using ArmAes = System.Runtime.Intrinsics.Arm.Aes;
+using ArmCrc32 = System.Runtime.Intrinsics.Arm.Crc32;
+using ArmDp = System.Runtime.Intrinsics.Arm.Dp;
+using ArmSha1 = System.Runtime.Intrinsics.Arm.Sha1;
+using ArmSha256 = System.Runtime.Intrinsics.Arm.Sha256;
 using System.Runtime.Intrinsics.X86;
 
 // What a SIMD level is: the answers of IsSupported, IsHardwareAccelerated and Vector<T>.Count, which are
@@ -153,6 +158,18 @@ internal static class Program
 		bool avx512dqvl = Report("Avx512DQ.VL", Avx512DQ.VL.IsSupported);
 		bool avx512vbmivl = Report("Avx512Vbmi.VL", Avx512Vbmi.VL.IsSupported);
 
+		Console.WriteLine("---- extensions of ARM ----");
+		bool armAes = Report("Arm.Aes", ArmAes.IsSupported);
+		bool armCrc32 = Report("Arm.Crc32", ArmCrc32.IsSupported);
+		bool armDp = Report("Arm.Dp", ArmDp.IsSupported);
+		bool armSha1 = Report("Arm.Sha1", ArmSha1.IsSupported);
+		bool armSha256 = Report("Arm.Sha256", ArmSha256.IsSupported);
+		bool armAes64 = Report("Arm.Aes.Arm64", ArmAes.Arm64.IsSupported);
+		bool armCrc3264 = Report("Arm.Crc32.Arm64", ArmCrc32.Arm64.IsSupported);
+		bool armDp64 = Report("Arm.Dp.Arm64", ArmDp.Arm64.IsSupported);
+		bool armSha164 = Report("Arm.Sha1.Arm64", ArmSha1.Arm64.IsSupported);
+		bool armSha25664 = Report("Arm.Sha256.Arm64", ArmSha256.Arm64.IsSupported);
+
 		Implies("Sse", sse, x86);
 		Implies("Sse2", sse2, sse);
 		Implies("Sse3", sse3, sse2);
@@ -189,6 +206,17 @@ internal static class Program
 		Implies("Popcnt.X64", popcntx64, popcnt && x64);
 		Implies("AdvSimd.Arm64", neon64, neon && arm64);
 		Implies("64 bit", x64 || arm64, IntPtr.Size == 8);
+		Implies("Arm.Aes", armAes, arm);
+		Implies("Arm.Crc32", armCrc32, arm);
+		Implies("Arm.Dp", armDp, neon);
+		Implies("Arm.Sha1", armSha1, arm && armSha256);
+		Implies("Arm.Sha256", armSha256, arm && armSha1);
+		Implies("Arm.Aes.Arm64", armAes64, armAes && arm64);
+		Implies("Arm.Aes.Arm64 of Arm.Aes", armAes && arm64, armAes64);
+		Implies("Arm.Crc32.Arm64", armCrc3264, armCrc32 && arm64);
+		Implies("Arm.Dp.Arm64", armDp64, armDp && arm64);
+		Implies("Arm.Sha1.Arm64", armSha164, armSha1 && arm64);
+		Implies("Arm.Sha256.Arm64", armSha25664, armSha256 && arm64);
 
 		Console.WriteLine("---- vectors ----");
 		bool vector64 = Report("Vector64.IsHardwareAccelerated", Vector64.IsHardwareAccelerated);
@@ -274,6 +302,12 @@ internal static class Program
 		Call("AdvSimd", neon, () => AdvSimd.Add(Vector128.Create(1), Vector128.Create(2)).ToScalar());
 		Call("ArmBase.Arm64", arm64, () => ArmBase.Arm64.LeadingZeroCount(0x1FFFFFFFFFFFFFFFL));
 		Call("AdvSimd.Arm64", neon64, () => AdvSimd.Arm64.Sqrt(Vector128.Create(9f)).ToScalar());
+		Call("Arm.Aes", armAes, () => ArmAes.MixColumns(Vector128.Create((byte)3)).ToScalar());
+		Call("Arm.Crc32", armCrc32, () => ArmCrc32.ComputeCrc32(0u, (byte)0) + 3);
+		Call("Arm.Crc32.Arm64", armCrc3264, () => ArmCrc32.Arm64.ComputeCrc32C(0u, 0ul) + 3);
+		Call("Arm.Dp", armDp, () => ArmDp.DotProduct(Vector128.Create(-1), Vector128.Create((sbyte)1), Vector128.Create((sbyte)1)).ToScalar());
+		Call("Arm.Sha1", armSha1, () => ArmSha1.FixedRotate(Vector64.CreateScalar(12u)).ToScalar());
+		Call("Arm.Sha256", armSha256, () => ArmSha256.ScheduleUpdate0(Vector128<uint>.Zero, Vector128<uint>.Zero).ToScalar() + 3);
 
 		Console.WriteLine("---- the path a program takes ----");
 		float[] values = new float[19];
