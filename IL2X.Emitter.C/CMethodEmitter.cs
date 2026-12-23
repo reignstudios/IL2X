@@ -2352,7 +2352,8 @@ internal sealed partial class CMethodEmitter
 			if (native != null && parameterType.IsNativeVector)
 			{
 				// vector structs are passed to native functions as the vector type of the C compiler
-				builder.Append(NativeVectorFunction(parameterType, toNative: true, target)).Append('(').Append(Strip(As(arguments[i], parameterType))).Append(')');
+				// the value is the argument of a macro: it keeps its parentheses
+				builder.Append(NativeVectorMacro(parameterType, toNative: true, target)).Append(As(arguments[i], parameterType)).Append(')');
 			}
 			else if (native != null && IsConstantExpected(target, i - first))
 			{
@@ -2373,7 +2374,7 @@ internal sealed partial class CMethodEmitter
 
 		if (native != null && target.ReturnType.IsNativeVector)
 		{
-			return NativeVectorFunction(target.ReturnType, toNative: false, target) + "(" + builder + ")";
+			return NativeVectorMacro(target.ReturnType, toNative: false, target) + builder + ")";
 		}
 
 		// native functions may declare another return type than the managed signature (const char*, size_t, ...)
@@ -2417,8 +2418,11 @@ internal sealed partial class CMethodEmitter
 		return builder.Append(')').ToString();
 	}
 
-	/// <summary>The function of il2x_simd.h that converts a vector struct to the vector type of the C compiler or back.</summary>
-	private string NativeVectorFunction(ResolvedType vectorType, bool toNative, ResolvedMethod target)
+	/// <summary>
+	/// The start of the macro of il2x_simd.h that converts a vector struct to the vector type of the C compiler
+	/// or back, up to the value it converts: 'IL2X_TO_SIMD(Type, '.
+	/// </summary>
+	private string NativeVectorMacro(ResolvedType vectorType, bool toNative, ResolvedMethod target)
 	{
 		if (state.NativeVectorKind(vectorType) == null)
 		{
@@ -2426,7 +2430,7 @@ internal sealed partial class CMethodEmitter
 				+ $"so '{target.FullName}' cannot be called");
 		}
 		names.Uses?.Add(vectorType);
-		return toNative ? names.ToNativeVector(vectorType) : names.FromNativeVector(vectorType);
+		return (toNative ? "IL2X_TO_SIMD(" : "IL2X_FROM_SIMD(") + names.Type(vectorType) + ", ";
 	}
 
 	/// <summary>The parameter is marked [ConstantExpected]: an immediate operand the C intrinsic needs as a literal.</summary>

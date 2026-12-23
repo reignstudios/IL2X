@@ -47,31 +47,51 @@
 #endif
 
 /*
- * Defines TYPE__to_simd and TYPE__from_simd for the struct TYPE of a managed vector and its native vector type.
- * LOAD is an expression reading the struct 'value'; STORE a statement writing 'native' into 'value'.
- * The array type only checks that both types have the same size.
+ * Defines the conversions between the struct TYPE of a managed vector and its native vector type.
+ * LOAD is an expression reading the struct at the address 'at'; STORE a statement writing 'native' to the
+ * struct at 'at'. The array type only checks that both types have the same size.
  */
 #define IL2X_SIMD_VECTOR(TYPE, NATIVE, LOAD, STORE) \
 	typedef char TYPE##__simd_size[sizeof(TYPE) == sizeof(NATIVE) ? 1 : -1]; \
-	IL2X_SIMD_INLINE NATIVE TYPE##__to_simd(TYPE value) { return LOAD; } \
-	IL2X_SIMD_INLINE TYPE TYPE##__from_simd(NATIVE native) { TYPE value; STORE; return value; }
+	IL2X_SIMD_INLINE NATIVE TYPE##__simd_load(const TYPE* at) { return LOAD; } \
+	IL2X_SIMD_INLINE void TYPE##__simd_store(TYPE* at, NATIVE native) { STORE; } \
+	IL2X_SIMD_INLINE NATIVE TYPE##__to_simd(TYPE value) { return TYPE##__simd_load(&value); } \
+	IL2X_SIMD_INLINE TYPE TYPE##__from_simd(NATIVE native) { TYPE value; TYPE##__simd_store(&value, native); return value; }
+
+/*
+ * A vector struct as the native vector type of TYPE, and back: what generated code writes around the call of
+ * an intrinsic. On ARM with the GNU extensions the struct never passes through a function by value: a struct
+ * of 16 bytes is an argument in two general registers there, and Clang then keeps a vector that lives across
+ * the rounds of a loop in those two registers and moves it to a vector register and back in every round (min
+ * and max of floats with NEON, Clang 22: 1060 ps for each element in place of 215; GCC 12 is the same either
+ * way). Everything else gets the functions. That includes Clang and GCC on x86, where the same struct is an
+ * argument in two general registers too outside Windows: measured there, the functions are as fast or faster
+ * (Clang 23 at x86-64-v3 turns the selects of that loop into blends only with them: 306 ps against 424).
+ */
+#if defined(IL2X_GNU_EXTENSIONS) && defined(IL2X_SIMD_ARM)
+#define IL2X_TO_SIMD(TYPE, value) (__extension__ ({ TYPE il2x_simd_value = (value); TYPE##__simd_load(&il2x_simd_value); }))
+#define IL2X_FROM_SIMD(TYPE, native) (__extension__ ({ TYPE il2x_simd_value; TYPE##__simd_store(&il2x_simd_value, (native)); il2x_simd_value; }))
+#else
+#define IL2X_TO_SIMD(TYPE, value) TYPE##__to_simd(value)
+#define IL2X_FROM_SIMD(TYPE, native) TYPE##__from_simd(native)
+#endif
 
 #if defined(IL2X_SIMD_X86)
 
 /* 128 bits: float, double and all integer element types */
-#define IL2X_SIMD_VECTOR_M128(TYPE) IL2X_SIMD_VECTOR(TYPE, __m128, _mm_loadu_ps((const float*)&value), _mm_storeu_ps((float*)&value, native))
-#define IL2X_SIMD_VECTOR_M128D(TYPE) IL2X_SIMD_VECTOR(TYPE, __m128d, _mm_loadu_pd((const double*)&value), _mm_storeu_pd((double*)&value, native))
-#define IL2X_SIMD_VECTOR_M128I(TYPE) IL2X_SIMD_VECTOR(TYPE, __m128i, _mm_loadu_si128((const __m128i*)&value), _mm_storeu_si128((__m128i*)&value, native))
+#define IL2X_SIMD_VECTOR_M128(TYPE) IL2X_SIMD_VECTOR(TYPE, __m128, _mm_loadu_ps((const float*)at), _mm_storeu_ps((float*)at, native))
+#define IL2X_SIMD_VECTOR_M128D(TYPE) IL2X_SIMD_VECTOR(TYPE, __m128d, _mm_loadu_pd((const double*)at), _mm_storeu_pd((double*)at, native))
+#define IL2X_SIMD_VECTOR_M128I(TYPE) IL2X_SIMD_VECTOR(TYPE, __m128i, _mm_loadu_si128((const __m128i*)at), _mm_storeu_si128((__m128i*)at, native))
 
 /* 256 bits: only used by levels with AVX */
-#define IL2X_SIMD_VECTOR_M256(TYPE) IL2X_SIMD_VECTOR(TYPE, __m256, _mm256_loadu_ps((const float*)&value), _mm256_storeu_ps((float*)&value, native))
-#define IL2X_SIMD_VECTOR_M256D(TYPE) IL2X_SIMD_VECTOR(TYPE, __m256d, _mm256_loadu_pd((const double*)&value), _mm256_storeu_pd((double*)&value, native))
-#define IL2X_SIMD_VECTOR_M256I(TYPE) IL2X_SIMD_VECTOR(TYPE, __m256i, _mm256_loadu_si256((const __m256i*)&value), _mm256_storeu_si256((__m256i*)&value, native))
+#define IL2X_SIMD_VECTOR_M256(TYPE) IL2X_SIMD_VECTOR(TYPE, __m256, _mm256_loadu_ps((const float*)at), _mm256_storeu_ps((float*)at, native))
+#define IL2X_SIMD_VECTOR_M256D(TYPE) IL2X_SIMD_VECTOR(TYPE, __m256d, _mm256_loadu_pd((const double*)at), _mm256_storeu_pd((double*)at, native))
+#define IL2X_SIMD_VECTOR_M256I(TYPE) IL2X_SIMD_VECTOR(TYPE, __m256i, _mm256_loadu_si256((const __m256i*)at), _mm256_storeu_si256((__m256i*)at, native))
 
 /* 512 bits: only used by levels with AVX-512 */
-#define IL2X_SIMD_VECTOR_M512(TYPE) IL2X_SIMD_VECTOR(TYPE, __m512, _mm512_loadu_ps((const float*)&value), _mm512_storeu_ps((float*)&value, native))
-#define IL2X_SIMD_VECTOR_M512D(TYPE) IL2X_SIMD_VECTOR(TYPE, __m512d, _mm512_loadu_pd((const double*)&value), _mm512_storeu_pd((double*)&value, native))
-#define IL2X_SIMD_VECTOR_M512I(TYPE) IL2X_SIMD_VECTOR(TYPE, __m512i, _mm512_loadu_si512((const void*)&value), _mm512_storeu_si512((void*)&value, native))
+#define IL2X_SIMD_VECTOR_M512(TYPE) IL2X_SIMD_VECTOR(TYPE, __m512, _mm512_loadu_ps((const float*)at), _mm512_storeu_ps((float*)at, native))
+#define IL2X_SIMD_VECTOR_M512D(TYPE) IL2X_SIMD_VECTOR(TYPE, __m512d, _mm512_loadu_pd((const double*)at), _mm512_storeu_pd((double*)at, native))
+#define IL2X_SIMD_VECTOR_M512I(TYPE) IL2X_SIMD_VECTOR(TYPE, __m512i, _mm512_loadu_si512((const void*)at), _mm512_storeu_si512((void*)at, native))
 
 /*
  * Clang defines these two intrinsics as macros that spell 'long long', which it then reports in the C89 code
@@ -276,16 +296,16 @@
 #elif defined(IL2X_SIMD_ARM)
 
 /* NEON has one vector type per element type */
-#define IL2X_SIMD_VECTOR_S8X16(TYPE) IL2X_SIMD_VECTOR(TYPE, int8x16_t, vld1q_s8((const void*)&value), vst1q_s8((void*)&value, native))
-#define IL2X_SIMD_VECTOR_U8X16(TYPE) IL2X_SIMD_VECTOR(TYPE, uint8x16_t, vld1q_u8((const void*)&value), vst1q_u8((void*)&value, native))
-#define IL2X_SIMD_VECTOR_S16X8(TYPE) IL2X_SIMD_VECTOR(TYPE, int16x8_t, vld1q_s16((const void*)&value), vst1q_s16((void*)&value, native))
-#define IL2X_SIMD_VECTOR_U16X8(TYPE) IL2X_SIMD_VECTOR(TYPE, uint16x8_t, vld1q_u16((const void*)&value), vst1q_u16((void*)&value, native))
-#define IL2X_SIMD_VECTOR_S32X4(TYPE) IL2X_SIMD_VECTOR(TYPE, int32x4_t, vld1q_s32((const void*)&value), vst1q_s32((void*)&value, native))
-#define IL2X_SIMD_VECTOR_U32X4(TYPE) IL2X_SIMD_VECTOR(TYPE, uint32x4_t, vld1q_u32((const void*)&value), vst1q_u32((void*)&value, native))
-#define IL2X_SIMD_VECTOR_S64X2(TYPE) IL2X_SIMD_VECTOR(TYPE, int64x2_t, vld1q_s64((const void*)&value), vst1q_s64((void*)&value, native))
-#define IL2X_SIMD_VECTOR_U64X2(TYPE) IL2X_SIMD_VECTOR(TYPE, uint64x2_t, vld1q_u64((const void*)&value), vst1q_u64((void*)&value, native))
-#define IL2X_SIMD_VECTOR_F32X4(TYPE) IL2X_SIMD_VECTOR(TYPE, float32x4_t, vld1q_f32((const void*)&value), vst1q_f32((void*)&value, native))
-#define IL2X_SIMD_VECTOR_F64X2(TYPE) IL2X_SIMD_VECTOR(TYPE, float64x2_t, vld1q_f64((const void*)&value), vst1q_f64((void*)&value, native))
+#define IL2X_SIMD_VECTOR_S8X16(TYPE) IL2X_SIMD_VECTOR(TYPE, int8x16_t, vld1q_s8((const void*)at), vst1q_s8((void*)at, native))
+#define IL2X_SIMD_VECTOR_U8X16(TYPE) IL2X_SIMD_VECTOR(TYPE, uint8x16_t, vld1q_u8((const void*)at), vst1q_u8((void*)at, native))
+#define IL2X_SIMD_VECTOR_S16X8(TYPE) IL2X_SIMD_VECTOR(TYPE, int16x8_t, vld1q_s16((const void*)at), vst1q_s16((void*)at, native))
+#define IL2X_SIMD_VECTOR_U16X8(TYPE) IL2X_SIMD_VECTOR(TYPE, uint16x8_t, vld1q_u16((const void*)at), vst1q_u16((void*)at, native))
+#define IL2X_SIMD_VECTOR_S32X4(TYPE) IL2X_SIMD_VECTOR(TYPE, int32x4_t, vld1q_s32((const void*)at), vst1q_s32((void*)at, native))
+#define IL2X_SIMD_VECTOR_U32X4(TYPE) IL2X_SIMD_VECTOR(TYPE, uint32x4_t, vld1q_u32((const void*)at), vst1q_u32((void*)at, native))
+#define IL2X_SIMD_VECTOR_S64X2(TYPE) IL2X_SIMD_VECTOR(TYPE, int64x2_t, vld1q_s64((const void*)at), vst1q_s64((void*)at, native))
+#define IL2X_SIMD_VECTOR_U64X2(TYPE) IL2X_SIMD_VECTOR(TYPE, uint64x2_t, vld1q_u64((const void*)at), vst1q_u64((void*)at, native))
+#define IL2X_SIMD_VECTOR_F32X4(TYPE) IL2X_SIMD_VECTOR(TYPE, float32x4_t, vld1q_f32((const void*)at), vst1q_f32((void*)at, native))
+#define IL2X_SIMD_VECTOR_F64X2(TYPE) IL2X_SIMD_VECTOR(TYPE, float64x2_t, vld1q_f64((const void*)at), vst1q_f64((void*)at, native))
 
 /* the instructions of System.Runtime.Intrinsics.Arm.ArmBase */
 #if defined(IL2X_COMPILER_MSVC)
