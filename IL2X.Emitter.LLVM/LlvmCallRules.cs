@@ -169,6 +169,18 @@ internal sealed class LlvmCallRules
 		};
 	}
 
+	/// <summary>
+	/// A call of a bridge function by name gives it the address of each vector struct, and of the memory for a
+	/// vector it returns, in place of the struct (<see cref="LlvmBridge"/>). On ARM64 a struct of 16 bytes
+	/// travels in two general registers, and what LLVM makes of a vector that has been two integers is poor
+	/// where the vector lives across the rounds of a loop: it stays in the two general registers and is moved
+	/// to a vector register and back in every round (min and max of floats with NEON: 1110 ps for each
+	/// element). Through an address the vector is memory of the caller that the intrinsic reads as a vector,
+	/// and LLVM keeps it in a vector register. Not on x64: Windows passes such a struct by address anyway, and
+	/// on Linux and macOS the two integers gave the faster code (see IL2X_TO_SIMD in il2x_simd.h).
+	/// </summary>
+	public bool VectorsOfCByAddress => Arm64;
+
 	/// <summary>The type of a struct that travels in registers: its one half, or both as a pair.</summary>
 	private static string Join(string[] parts) => parts.Length == 1 ? parts[0] : "{ " + parts[0] + ", " + parts[1] + " }";
 

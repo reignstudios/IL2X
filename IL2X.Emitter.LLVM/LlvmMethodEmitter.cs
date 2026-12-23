@@ -348,6 +348,19 @@ internal sealed partial class LlvmMethodEmitter
 		public StringBuilder Text { get; } = new();
 		public LlvmPassing Passing { get; } = passing;
 
+		/// <summary>
+		/// The function that is called is written in C (a function of the bridge), so the arguments have the
+		/// types Clang gives its parameters: each half of a struct that travels as a pair is an argument of
+		/// its own. The registers are the same either way, but LLVM copies a function into its caller only
+		/// where the types of the call are those of the function, and an intrinsic behind a bridge function
+		/// that stays a call is several times slower than no intrinsic at all (a sum of floats with SSE on
+		/// Linux x64: 719 ps for each element as a call, 157 without SSE).
+		/// </summary>
+		public bool OfC { get; init; }
+
+		/// <summary>The function takes the address of each vector struct, and first that of the memory for a vector it returns (<see cref="LlvmBridge.VectorsAt"/>).</summary>
+		public bool VectorsAt { get; init; }
+
 		public void Add(string type, string value)
 		{
 			if (Text.Length != 0) Text.Append(", ");
@@ -1174,7 +1187,8 @@ internal sealed partial class LlvmMethodEmitter
 	{
 		var target = call.Method;
 		var arguments = call.Operands;
-		var list = new Arguments(state.NewPassing(target.ReturnType));
+		bool ofC = target.GetNativeExtern(NativeTarget.C) != null;
+		var list = new Arguments(state.NewPassing(target.ReturnType)) { OfC = ofC, VectorsAt = ofC && state.Bridge.VectorsAt(target) };
 		int first = 0;
 		string function;
 		string? receiver = null;
@@ -1187,11 +1201,11 @@ internal sealed partial class LlvmMethodEmitter
 
 		if (immediates != null)
 		{
-			function = state.Bridge.Function(module, target, immediates);
+			function = state.Bridge.Function(module, target, immediates, list.VectorsAt);
 		}
 		else if (target.IsStatic)
 		{
-			function = FunctionOf(target);
+			function = list.VectorsAt ? state.Bridge.Function(module, target, vectorsAt: true) : FunctionOf(target);
 		}
 		else
 		{
@@ -1372,10 +1386,26 @@ internal sealed partial class LlvmMethodEmitter
 		{
 			string passedType = passed.Type;
 			attributes = passed.Attributes;
+			if (list.VectorsAt && parameterType.IsNativeVector)
+			{
+				// the bridge function only reads the vector: it gets the address of the value itself
+				list.Add("ptr", value.Text);
+				return;
+			}
 			if (!passed.ByAddress)
 			{
 				string memory = value.Text;
 				bool handedOver = calleeKeeps && value.Fresh && IsRootStruct(parameterType);
+				if (list.OfC && passed.Parts == null && LlvmCallRules.PairOf(passedType) is { } pair)
+				{
+					// the two halves as Clang names them in the function: two arguments
+					string firstHalf = NewValue(), secondHalf = NewValue();
+					Line(firstHalf + " = load " + pair[0] + ", ptr " + memory + ", align 1");
+					Line(secondHalf + " = load " + pair[1] + ", ptr " + Offset(memory, 8) + ", align 1");
+					list.Add(pair[0], firstHalf);
+					list.Add(pair[1], secondHalf);
+					return;
+				}
 				value = LoadPassed(value, passed);
 
 				// precise roots: the callee has the value now, and the memory it came back into would keep it alive beyond that
@@ -1420,7 +1450,11 @@ internal sealed partial class LlvmMethodEmitter
 
 		// a struct comes back into memory of this function: written by the callee, or as the integer its bytes are
 		memory ??= Temporary(returnType);
-		if (returned.ByAddress)
+		if (list.VectorsAt && returnType.IsNativeVector)
+		{
+			Line("call void " + function + "(ptr " + memory + (arguments.Length != 0 ? ", " : "") + arguments + ")");
+		}
+		else if (returned.ByAddress)
 		{
 			Line("call void " + function + "(" + state.ReturnBuffer(returnType) + " " + memory + (arguments.Length != 0 ? ", " : "") + arguments + ")");
 		}

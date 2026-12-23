@@ -30,13 +30,18 @@ namespace IL2X.Emitter.LLVM;
 ///    is none, so there is one bridge function for each combination of constants the program calls the method
 ///    with, which has the literals in its body and no parameters for them.
 /// Another struct by value is not supported yet: nothing in the core library passes one.
+///
+/// Where a vector struct travels in general registers (<see cref="LlvmCallRules.VectorsOfCByAddress"/>), a call
+/// by name goes to a second form of the bridge function, '..._at', which takes the address of each vector and
+/// of the memory for its result. A function that is called through its address is the first form.
 /// </summary>
 internal sealed class LlvmBridge
 {
 	public const string FileName = "il2x_bridge.c";
 
 	/// <summary>One bridge function: of a method, and of the constants it is called with when it has immediate operands (a value for each such parameter, null for the others).</summary>
-	private sealed record Entry(ResolvedMethod Method, IReadOnlyList<long?>? Immediates, string Name);
+	/// <param name="VectorsAt">The function takes the address of each vector struct and, first, of the memory for a vector it returns.</param>
+	private sealed record Entry(ResolvedMethod Method, IReadOnlyList<long?>? Immediates, string Name, bool VectorsAt);
 
 	private readonly LlvmEmitState state;
 	private readonly Dictionary<(ResolvedMethod Method, string Immediates), Entry> functions = [];
@@ -56,18 +61,19 @@ internal sealed class LlvmBridge
 	/// <summary>
 	/// The bridge function of a [NativeExtern] method as the operand of a call, declared in the module.
 	/// <paramref name="immediates"/> has the constant of the call for each immediate operand of the method and
-	/// null for every other parameter: the function then takes the other parameters only.
+	/// null for every other parameter: the function then takes the other parameters only. With
+	/// <paramref name="vectorsAt"/> it is the form that takes its vectors by address (<see cref="VectorsAt"/>).
 	/// </summary>
-	public string Function(LlvmModule module, ResolvedMethod method, IReadOnlyList<long?>? immediates = null)
+	public string Function(LlvmModule module, ResolvedMethod method, IReadOnlyList<long?>? immediates = null, bool vectorsAt = false)
 	{
-		string key = immediates == null ? "" : string.Join(",", immediates.Select(value => value?.ToString(CultureInfo.InvariantCulture) ?? ""));
+		string key = (vectorsAt ? "at:" : "") + (immediates == null ? "" : string.Join(",", immediates.Select(value => value?.ToString(CultureInfo.InvariantCulture) ?? "")));
 		if (!functions.TryGetValue((method, key), out var entry))
 		{
 			if (method.GetNativeExtern(NativeTarget.C) == null) throw new CompilationException($"Internal error: '{method.FullName}' is not mapped to a native function");
 			if (!method.IsStatic) throw new CompilationException($"[NativeExtern] methods must be static: {method.FullName}");
 
 			// the types have to be ones the bridge can write before the function is promised to a caller
-			string name = state.Names.BridgeFunction(method);
+			string name = state.Names.BridgeFunction(method) + (vectorsAt ? "_at" : "");
 			for (int i = 0; i != method.ParameterTypes.Count; ++i)
 			{
 				if (immediates?[i] is { } immediate)
@@ -84,12 +90,21 @@ internal sealed class LlvmBridge
 			}
 			if (method.ReturnType.Kind != ResolvedTypeKind.Void) CType(method.ReturnType, method);
 
-			entry = new Entry(method, immediates, name);
+			entry = new Entry(method, immediates, name, vectorsAt);
 			functions.Add((method, key), entry);
 			entries.Add(entry);
 		}
-		module.Declare(entry.Name, "declare " + state.FunctionType(method.ReturnType, PassedParameters(entry).Select(index => method.ParameterTypes[index]), "@" + entry.Name, named: false));
+		module.Declare(entry.Name, "declare " + state.FunctionType(method.ReturnType, PassedParameters(entry).Select(index => method.ParameterTypes[index]), "@" + entry.Name, named: false, ofC: true, vectorsAt));
 		return "@" + entry.Name;
+	}
+
+	/// <summary>
+	/// Whether a call of the method by name goes to the form of its bridge function that takes vectors by
+	/// address: the rules of the platform pass a vector struct in general registers, and the method has one.
+	/// </summary>
+	public bool VectorsAt(ResolvedMethod method)
+	{
+		return state.Calls.VectorsOfCByAddress && (method.ReturnType.IsNativeVector || method.ParameterTypes.Any(type => type.IsNativeVector));
 	}
 
 	/// <summary>The parameters of the method a bridge function has parameters for: all but the immediate operands.</summary>
@@ -153,18 +168,23 @@ internal sealed class LlvmBridge
 				var parameterType = method.ParameterTypes[i];
 				string argument = "a" + i.ToString(CultureInfo.InvariantCulture);
 				if (parameters.Length != 0) parameters.Append(", ");
-				parameters.Append(CType(parameterType, method)).Append(' ').Append(argument);
-				if (parameterType.IsNativeVector) arguments.Append(state.Names.Type(parameterType)).Append("__to_simd(").Append(argument).Append(')');
+				bool vectorAt = entry.VectorsAt && parameterType.IsNativeVector;
+				parameters.Append(vectorAt ? "const " : "").Append(CType(parameterType, method)).Append(vectorAt ? "* " : " ").Append(argument);
+				if (vectorAt) arguments.Append(state.Names.Type(parameterType)).Append("__simd_load(").Append(argument).Append(')');
+				else if (parameterType.IsNativeVector) arguments.Append(state.Names.Type(parameterType)).Append("__to_simd(").Append(argument).Append(')');
 				else arguments.Append(argument);
 			}
+			bool resultAt = entry.VectorsAt && method.ReturnType.IsNativeVector;
+			if (resultAt) parameters.Insert(0, returnType + "* result" + (parameters.Length != 0 ? ", " : ""));
 			if (parameters.Length == 0) parameters.Append("void");
 
-			string prototype = returnType + " " + entry.Name + "(" + parameters + ")";
+			string prototype = (resultAt ? "void" : returnType) + " " + entry.Name + "(" + parameters + ")";
 			output.Append("\n/* ").Append(method.FullName.Replace("*/", "* /")).Append(" */\n");
 			output.Append(prototype).Append(";\n");
 			output.Append(prototype).Append("\n{\n");
 			string call = native.Name + "(" + arguments + ")";
 			if (returnType == "void") output.Append('\t').Append(call).Append(";\n");
+			else if (resultAt) output.Append('\t').Append(returnType).Append("__simd_store(result, ").Append(call).Append(");\n");
 			else if (method.ReturnType.IsNativeVector) output.Append("\treturn ").Append(returnType).Append("__from_simd(").Append(call).Append(");\n");
 			// native functions may declare another return type than the managed signature (const char*, size_t, ...)
 			else output.Append("\treturn (").Append(returnType).Append(')').Append(call).Append(";\n");

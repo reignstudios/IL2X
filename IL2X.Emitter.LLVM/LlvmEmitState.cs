@@ -441,13 +441,18 @@ internal sealed class LlvmEmitState
 	/// <summary>
 	/// 'RESULT (PARAMETERS)' of a function with the given result and parameters, with a name for each
 	/// parameter when <paramref name="named"/>: '%sret' for the memory of the result and '%p0', '%p1', ... in
-	/// the order of <paramref name="parameterTypes"/>.
+	/// the order of <paramref name="parameterTypes"/>. With <paramref name="ofC"/> it is the type Clang gives
+	/// the function when it is written in C (<see cref="LlvmCallRules.PairOf"/>: each half of a pair is a
+	/// parameter of its own there); such a type has no names. With <paramref name="vectorsAt"/> it is the
+	/// type of the bridge function that takes the address of each vector struct, and first that of the memory
+	/// for a vector it returns (<see cref="LlvmBridge.VectorsAt"/>).
 	/// </summary>
-	public string FunctionType(ResolvedType returnType, IEnumerable<ResolvedType> parameterTypes, string name, bool named)
+	public string FunctionType(ResolvedType returnType, IEnumerable<ResolvedType> parameterTypes, string name, bool named, bool ofC = false, bool vectorsAt = false)
 	{
 		var builder = new StringBuilder();
-		bool returnsIntoMemory = ReturnsIntoMemory(returnType);
-		builder.Append(returnsIntoMemory ? "void" : ResultOf(returnType)).Append(' ').Append(name).Append('(');
+		bool vectorResultAt = vectorsAt && returnType.IsNativeVector;
+		bool returnsIntoMemory = !vectorResultAt && ReturnsIntoMemory(returnType);
+		builder.Append(returnsIntoMemory || vectorResultAt ? "void" : ResultOf(returnType)).Append(' ').Append(name).Append('(');
 		var passing = NewPassing(returnType);
 
 		bool first = true;
@@ -457,12 +462,20 @@ internal sealed class LlvmEmitState
 			if (named) builder.Append(" %sret");
 			first = false;
 		}
+		if (vectorResultAt)
+		{
+			builder.Append("ptr");
+			first = false;
+		}
 		int index = 0;
 		foreach (var parameterType in parameterTypes)
 		{
 			if (!first) builder.Append(", ");
 			first = false;
-			builder.Append(passing.Next(parameterType).Text);
+			var passed = passing.Next(parameterType);
+			if (vectorsAt && parameterType.IsNativeVector) builder.Append("ptr");
+			else if (ofC && passed.Parts == null && LlvmCallRules.PairOf(passed.Type) is { } pair) builder.Append(pair[0]).Append(", ").Append(pair[1]);
+			else builder.Append(passed.Text);
 			if (named) builder.Append(" %p").Append(index.ToString(CultureInfo.InvariantCulture));
 			++index;
 		}
