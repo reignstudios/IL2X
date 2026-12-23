@@ -1,5 +1,6 @@
 using System.Numerics;
 using System.Runtime.CompilerServices;
+using System.Runtime.Intrinsics.Arm;
 using System.Runtime.Intrinsics.X86;
 using IL2X;
 
@@ -17,6 +18,9 @@ namespace System.Runtime.Intrinsics
 	///    branch that is not taken is never compiled. Nothing is tested when the program runs.
 	///  - What is left of a method is the one path for its element type and level: a hardware intrinsic
 	///    where the level has one, and plain element by element code otherwise (always with --simd none).
+	///  - Every operation has a path for SSE (x86) and one for NEON (ARM). The methods of
+	///    <see cref="AdvSimd.Arm64"/> are for ARM64 only: on 32 bit ARM the operations that need them (everything
+	///    with double, comparisons of 64 bit integers, division, square roots and rounding) are plain code.
 	///  - In the code of Vector128, Vector256 and Vector512 the <c>IsSupported</c> of an intrinsics class is only
 	///    true for the instructions the build runs that vector type on, which can be fewer than the program is
 	///    built for. Everywhere else it says what the program is built for.
@@ -26,9 +30,8 @@ namespace System.Runtime.Intrinsics
 	public static unsafe class Vector128
 	{
 		/// <summary>
-		/// Operations on 128 bit vectors use vector instructions in the SIMD level of the build: SSE2 on x86.
-		/// Deviation from .NET: false on ARM also with NEON, where the operations run their portable implementation
-		/// for now (the NEON instructions are available through System.Runtime.Intrinsics.Arm.AdvSimd).
+		/// Operations on 128 bit vectors use vector instructions in the SIMD level of the build: SSE2 on x86 and
+		/// NEON on ARM.
 		/// </summary>
 		public static extern bool IsHardwareAccelerated { [RuntimeIntrinsic(RuntimeIntrinsics.Vector128IsHardwareAccelerated)] get; }
 
@@ -86,6 +89,22 @@ namespace System.Runtime.Intrinsics
 				if (typeof(T) == typeof(ulong)) return Sse2.SetAllVector128((long)(ulong)(object)value!).As<long, T>();
 				if (typeof(T) == typeof(float)) return Sse.SetAllVector128((float)(object)value!).As<float, T>();
 				if (typeof(T) == typeof(double)) return Sse2.SetAllVector128((double)(object)value!).As<double, T>();
+			}
+			if (AdvSimd.IsSupported)
+			{
+				if (typeof(T) == typeof(sbyte)) return AdvSimd.DuplicateToVector128((sbyte)(object)value!).As<sbyte, T>();
+				if (typeof(T) == typeof(byte)) return AdvSimd.DuplicateToVector128((byte)(object)value!).As<byte, T>();
+				if (typeof(T) == typeof(short)) return AdvSimd.DuplicateToVector128((short)(object)value!).As<short, T>();
+				if (typeof(T) == typeof(ushort)) return AdvSimd.DuplicateToVector128((ushort)(object)value!).As<ushort, T>();
+				if (typeof(T) == typeof(int)) return AdvSimd.DuplicateToVector128((int)(object)value!).As<int, T>();
+				if (typeof(T) == typeof(uint)) return AdvSimd.DuplicateToVector128((uint)(object)value!).As<uint, T>();
+				if (typeof(T) == typeof(float)) return AdvSimd.DuplicateToVector128((float)(object)value!).As<float, T>();
+				if (AdvSimd.Arm64.IsSupported)
+				{
+					if (typeof(T) == typeof(long)) return AdvSimd.Arm64.DuplicateToVector128((long)(object)value!).As<long, T>();
+					if (typeof(T) == typeof(ulong)) return AdvSimd.Arm64.DuplicateToVector128((ulong)(object)value!).As<ulong, T>();
+					if (typeof(T) == typeof(double)) return AdvSimd.Arm64.DuplicateToVector128((double)(object)value!).As<double, T>();
+				}
 			}
 			Vector128<T> result = default;
 			for (int i = 0; i < Vector128<T>.Count; i++) ((T*)&result)[i] = value;
@@ -414,6 +433,18 @@ namespace System.Runtime.Intrinsics
 				if (typeof(T) == typeof(int) || typeof(T) == typeof(uint)) return Sse2.Add(left.AsUInt32(), right.AsUInt32()).As<uint, T>();
 				if (typeof(T) == typeof(long) || typeof(T) == typeof(ulong)) return Sse2.Add(left.AsUInt64(), right.AsUInt64()).As<ulong, T>();
 			}
+			if (AdvSimd.IsSupported)
+			{
+				if (typeof(T) == typeof(float)) return AdvSimd.Add(left.AsSingle(), right.AsSingle()).As<float, T>();
+				if (typeof(T) == typeof(sbyte) || typeof(T) == typeof(byte)) return AdvSimd.Add(left.AsByte(), right.AsByte()).As<byte, T>();
+				if (typeof(T) == typeof(short) || typeof(T) == typeof(ushort)) return AdvSimd.Add(left.AsUInt16(), right.AsUInt16()).As<ushort, T>();
+				if (typeof(T) == typeof(int) || typeof(T) == typeof(uint)) return AdvSimd.Add(left.AsUInt32(), right.AsUInt32()).As<uint, T>();
+				if (typeof(T) == typeof(long) || typeof(T) == typeof(ulong)) return AdvSimd.Add(left.AsUInt64(), right.AsUInt64()).As<ulong, T>();
+				if (AdvSimd.Arm64.IsSupported)
+				{
+					if (typeof(T) == typeof(double)) return AdvSimd.Arm64.Add(left.AsDouble(), right.AsDouble()).As<double, T>();
+				}
+			}
 			Vector128<T> result = default;
 			for (int i = 0; i < Vector128<T>.Count; i++) ((T*)&result)[i] = Scalar<T>.Add(((T*)&left)[i], ((T*)&right)[i]);
 			return result;
@@ -431,6 +462,18 @@ namespace System.Runtime.Intrinsics
 				if (typeof(T) == typeof(int) || typeof(T) == typeof(uint)) return Sse2.Subtract(left.AsUInt32(), right.AsUInt32()).As<uint, T>();
 				if (typeof(T) == typeof(long) || typeof(T) == typeof(ulong)) return Sse2.Subtract(left.AsUInt64(), right.AsUInt64()).As<ulong, T>();
 			}
+			if (AdvSimd.IsSupported)
+			{
+				if (typeof(T) == typeof(float)) return AdvSimd.Subtract(left.AsSingle(), right.AsSingle()).As<float, T>();
+				if (typeof(T) == typeof(sbyte) || typeof(T) == typeof(byte)) return AdvSimd.Subtract(left.AsByte(), right.AsByte()).As<byte, T>();
+				if (typeof(T) == typeof(short) || typeof(T) == typeof(ushort)) return AdvSimd.Subtract(left.AsUInt16(), right.AsUInt16()).As<ushort, T>();
+				if (typeof(T) == typeof(int) || typeof(T) == typeof(uint)) return AdvSimd.Subtract(left.AsUInt32(), right.AsUInt32()).As<uint, T>();
+				if (typeof(T) == typeof(long) || typeof(T) == typeof(ulong)) return AdvSimd.Subtract(left.AsUInt64(), right.AsUInt64()).As<ulong, T>();
+				if (AdvSimd.Arm64.IsSupported)
+				{
+					if (typeof(T) == typeof(double)) return AdvSimd.Arm64.Subtract(left.AsDouble(), right.AsDouble()).As<double, T>();
+				}
+			}
 			Vector128<T> result = default;
 			for (int i = 0; i < Vector128<T>.Count; i++) ((T*)&result)[i] = Scalar<T>.Subtract(((T*)&left)[i], ((T*)&right)[i]);
 			return result;
@@ -447,6 +490,17 @@ namespace System.Runtime.Intrinsics
 				if (Sse41.IsSupported)
 				{
 					if (typeof(T) == typeof(int) || typeof(T) == typeof(uint)) return Sse41.MultiplyLow(left.AsUInt32(), right.AsUInt32()).As<uint, T>();
+				}
+			}
+			if (AdvSimd.IsSupported)
+			{
+				if (typeof(T) == typeof(float)) return AdvSimd.Multiply(left.AsSingle(), right.AsSingle()).As<float, T>();
+				if (typeof(T) == typeof(sbyte) || typeof(T) == typeof(byte)) return AdvSimd.Multiply(left.AsByte(), right.AsByte()).As<byte, T>();
+				if (typeof(T) == typeof(short) || typeof(T) == typeof(ushort)) return AdvSimd.Multiply(left.AsUInt16(), right.AsUInt16()).As<ushort, T>();
+				if (typeof(T) == typeof(int) || typeof(T) == typeof(uint)) return AdvSimd.Multiply(left.AsUInt32(), right.AsUInt32()).As<uint, T>();
+				if (AdvSimd.Arm64.IsSupported)
+				{
+					if (typeof(T) == typeof(double)) return AdvSimd.Arm64.Multiply(left.AsDouble(), right.AsDouble()).As<double, T>();
 				}
 			}
 			Vector128<T> result = default;
@@ -468,6 +522,11 @@ namespace System.Runtime.Intrinsics
 				if (typeof(T) == typeof(float)) return Sse.Divide(left.AsSingle(), right.AsSingle()).As<float, T>();
 				if (typeof(T) == typeof(double)) return Sse2.Divide(left.AsDouble(), right.AsDouble()).As<double, T>();
 			}
+			if (AdvSimd.Arm64.IsSupported)
+			{
+				if (typeof(T) == typeof(float)) return AdvSimd.Arm64.Divide(left.AsSingle(), right.AsSingle()).As<float, T>();
+				if (typeof(T) == typeof(double)) return AdvSimd.Arm64.Divide(left.AsDouble(), right.AsDouble()).As<double, T>();
+			}
 			Vector128<T> result = default;
 			for (int i = 0; i < Vector128<T>.Count; i++) ((T*)&result)[i] = Scalar<T>.Divide(((T*)&left)[i], ((T*)&right)[i]);
 			return result;
@@ -484,6 +543,18 @@ namespace System.Runtime.Intrinsics
 				if (typeof(T) == typeof(float)) return Sse.Xor(value.AsSingle(), Vector128.Create(-0.0f)).As<float, T>();
 				if (typeof(T) == typeof(double)) return Sse2.Xor(value.AsDouble(), Vector128.Create(-0.0)).As<double, T>();
 				return Subtract(default, value);
+			}
+			if (AdvSimd.IsSupported)
+			{
+				if (typeof(T) == typeof(float)) return AdvSimd.Negate(value.AsSingle()).As<float, T>();
+				if (typeof(T) == typeof(sbyte) || typeof(T) == typeof(byte)) return AdvSimd.Negate(value.AsSByte()).As<sbyte, T>();
+				if (typeof(T) == typeof(short) || typeof(T) == typeof(ushort)) return AdvSimd.Negate(value.AsInt16()).As<short, T>();
+				if (typeof(T) == typeof(int) || typeof(T) == typeof(uint)) return AdvSimd.Negate(value.AsInt32()).As<int, T>();
+				if (typeof(T) == typeof(long) || typeof(T) == typeof(ulong)) return Subtract(default, value);
+				if (AdvSimd.Arm64.IsSupported)
+				{
+					if (typeof(T) == typeof(double)) return AdvSimd.Arm64.Negate(value.AsDouble()).As<double, T>();
+				}
 			}
 			Vector128<T> result = default;
 			for (int i = 0; i < Vector128<T>.Count; i++) ((T*)&result)[i] = Scalar<T>.Negate(((T*)&value)[i]);
@@ -506,6 +577,18 @@ namespace System.Runtime.Intrinsics
 					if (typeof(T) == typeof(int)) return Ssse3.Abs(value.AsInt32()).As<uint, T>();
 				}
 			}
+			if (AdvSimd.IsSupported)
+			{
+				if (typeof(T) == typeof(float)) return AdvSimd.Abs(value.AsSingle()).As<float, T>();
+				if (typeof(T) == typeof(sbyte)) return AdvSimd.Abs(value.AsSByte()).As<byte, T>();
+				if (typeof(T) == typeof(short)) return AdvSimd.Abs(value.AsInt16()).As<ushort, T>();
+				if (typeof(T) == typeof(int)) return AdvSimd.Abs(value.AsInt32()).As<uint, T>();
+				if (AdvSimd.Arm64.IsSupported)
+				{
+					if (typeof(T) == typeof(double)) return AdvSimd.Arm64.Abs(value.AsDouble()).As<double, T>();
+					if (typeof(T) == typeof(long)) return AdvSimd.Arm64.Abs(value.AsInt64()).As<ulong, T>();
+				}
+			}
 			Vector128<T> result = default;
 			for (int i = 0; i < Vector128<T>.Count; i++) ((T*)&result)[i] = Scalar<T>.Abs(((T*)&value)[i]);
 			return result;
@@ -518,6 +601,11 @@ namespace System.Runtime.Intrinsics
 			{
 				if (typeof(T) == typeof(float)) return Sse.Sqrt(value.AsSingle()).As<float, T>();
 				if (typeof(T) == typeof(double)) return Sse2.Sqrt(value.AsDouble()).As<double, T>();
+			}
+			if (AdvSimd.Arm64.IsSupported)
+			{
+				if (typeof(T) == typeof(float)) return AdvSimd.Arm64.Sqrt(value.AsSingle()).As<float, T>();
+				if (typeof(T) == typeof(double)) return AdvSimd.Arm64.Sqrt(value.AsDouble()).As<double, T>();
 			}
 			Vector128<T> result = default;
 			for (int i = 0; i < Vector128<T>.Count; i++) ((T*)&result)[i] = Scalar<T>.Sqrt(((T*)&value)[i]);
@@ -558,6 +646,22 @@ namespace System.Runtime.Intrinsics
 				if (typeof(T) == typeof(float) || typeof(T) == typeof(double)) return ConditionalSelect(BitwiseOr(BitwiseOr(LessThan(left, right), IsNaN(left)), BitwiseAnd(Equals(left, right), IsNegative(left))), left, right);
 				return ConditionalSelect(LessThan(left, right), left, right);
 			}
+			if (AdvSimd.IsSupported)
+			{
+				// the minimum instruction of ARM is the IEEE 754 minimum
+				if (typeof(T) == typeof(sbyte)) return AdvSimd.Min(left.AsSByte(), right.AsSByte()).As<sbyte, T>();
+				if (typeof(T) == typeof(byte)) return AdvSimd.Min(left.AsByte(), right.AsByte()).As<byte, T>();
+				if (typeof(T) == typeof(short)) return AdvSimd.Min(left.AsInt16(), right.AsInt16()).As<short, T>();
+				if (typeof(T) == typeof(ushort)) return AdvSimd.Min(left.AsUInt16(), right.AsUInt16()).As<ushort, T>();
+				if (typeof(T) == typeof(int)) return AdvSimd.Min(left.AsInt32(), right.AsInt32()).As<int, T>();
+				if (typeof(T) == typeof(uint)) return AdvSimd.Min(left.AsUInt32(), right.AsUInt32()).As<uint, T>();
+				if (typeof(T) == typeof(float)) return AdvSimd.Min(left.AsSingle(), right.AsSingle()).As<float, T>();
+				if (AdvSimd.Arm64.IsSupported)
+				{
+					if (typeof(T) == typeof(double)) return AdvSimd.Arm64.Min(left.AsDouble(), right.AsDouble()).As<double, T>();
+					if (typeof(T) == typeof(long) || typeof(T) == typeof(ulong)) return ConditionalSelect(LessThan(left, right), left, right);
+				}
+			}
 			Vector128<T> result = default;
 			for (int i = 0; i < Vector128<T>.Count; i++) ((T*)&result)[i] = Scalar<T>.Min(((T*)&left)[i], ((T*)&right)[i]);
 			return result;
@@ -580,6 +684,21 @@ namespace System.Runtime.Intrinsics
 				}
 				if (typeof(T) == typeof(float) || typeof(T) == typeof(double)) return ConditionalSelect(BitwiseOr(BitwiseOr(LessThan(right, left), IsNaN(left)), BitwiseAnd(Equals(left, right), IsNegative(right))), left, right);
 				return ConditionalSelect(GreaterThan(left, right), left, right);
+			}
+			if (AdvSimd.IsSupported)
+			{
+				if (typeof(T) == typeof(sbyte)) return AdvSimd.Max(left.AsSByte(), right.AsSByte()).As<sbyte, T>();
+				if (typeof(T) == typeof(byte)) return AdvSimd.Max(left.AsByte(), right.AsByte()).As<byte, T>();
+				if (typeof(T) == typeof(short)) return AdvSimd.Max(left.AsInt16(), right.AsInt16()).As<short, T>();
+				if (typeof(T) == typeof(ushort)) return AdvSimd.Max(left.AsUInt16(), right.AsUInt16()).As<ushort, T>();
+				if (typeof(T) == typeof(int)) return AdvSimd.Max(left.AsInt32(), right.AsInt32()).As<int, T>();
+				if (typeof(T) == typeof(uint)) return AdvSimd.Max(left.AsUInt32(), right.AsUInt32()).As<uint, T>();
+				if (typeof(T) == typeof(float)) return AdvSimd.Max(left.AsSingle(), right.AsSingle()).As<float, T>();
+				if (AdvSimd.Arm64.IsSupported)
+				{
+					if (typeof(T) == typeof(double)) return AdvSimd.Arm64.Max(left.AsDouble(), right.AsDouble()).As<double, T>();
+					if (typeof(T) == typeof(long) || typeof(T) == typeof(ulong)) return ConditionalSelect(GreaterThan(left, right), left, right);
+				}
 			}
 			Vector128<T> result = default;
 			for (int i = 0; i < Vector128<T>.Count; i++) ((T*)&result)[i] = Scalar<T>.Max(((T*)&left)[i], ((T*)&right)[i]);
@@ -621,6 +740,7 @@ namespace System.Runtime.Intrinsics
 		public static Vector128<T> BitwiseAnd<T>(Vector128<T> left, Vector128<T> right)
 		{
 			if (Sse2.IsSupported) return Sse2.And(left.AsUInt64(), right.AsUInt64()).As<ulong, T>();
+			if (AdvSimd.IsSupported) return AdvSimd.And(left.AsUInt64(), right.AsUInt64()).As<ulong, T>();
 			return new Vector128<T>(left._lower & right._lower, left._upper & right._upper);
 		}
 
@@ -628,6 +748,7 @@ namespace System.Runtime.Intrinsics
 		public static Vector128<T> BitwiseOr<T>(Vector128<T> left, Vector128<T> right)
 		{
 			if (Sse2.IsSupported) return Sse2.Or(left.AsUInt64(), right.AsUInt64()).As<ulong, T>();
+			if (AdvSimd.IsSupported) return AdvSimd.Or(left.AsUInt64(), right.AsUInt64()).As<ulong, T>();
 			return new Vector128<T>(left._lower | right._lower, left._upper | right._upper);
 		}
 
@@ -635,6 +756,7 @@ namespace System.Runtime.Intrinsics
 		public static Vector128<T> Xor<T>(Vector128<T> left, Vector128<T> right)
 		{
 			if (Sse2.IsSupported) return Sse2.Xor(left.AsUInt64(), right.AsUInt64()).As<ulong, T>();
+			if (AdvSimd.IsSupported) return AdvSimd.Xor(left.AsUInt64(), right.AsUInt64()).As<ulong, T>();
 			return new Vector128<T>(left._lower ^ right._lower, left._upper ^ right._upper);
 		}
 
@@ -643,6 +765,7 @@ namespace System.Runtime.Intrinsics
 		public static Vector128<T> AndNot<T>(Vector128<T> left, Vector128<T> right)
 		{
 			if (Sse2.IsSupported) return Sse2.AndNot(right.AsUInt64(), left.AsUInt64()).As<ulong, T>();
+			if (AdvSimd.IsSupported) return AdvSimd.BitwiseClear(left.AsUInt64(), right.AsUInt64()).As<ulong, T>();
 			return new Vector128<T>(left._lower & ~right._lower, left._upper & ~right._upper);
 		}
 
@@ -650,12 +773,17 @@ namespace System.Runtime.Intrinsics
 		public static Vector128<T> OnesComplement<T>(Vector128<T> vector)
 		{
 			if (Sse2.IsSupported) return Sse2.Xor(vector.AsUInt64(), Vector128.Create(ulong.MaxValue)).As<ulong, T>();
+			if (AdvSimd.IsSupported) return AdvSimd.Not(vector.AsUInt64()).As<ulong, T>();
 			return new Vector128<T>(~vector._lower, ~vector._upper);
 		}
 
 		/// <summary>The bits of left where the bits of the condition are set and the bits of right where they are not.</summary>
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
-		public static Vector128<T> ConditionalSelect<T>(Vector128<T> condition, Vector128<T> left, Vector128<T> right) => BitwiseOr(BitwiseAnd(left, condition), AndNot(right, condition));
+		public static Vector128<T> ConditionalSelect<T>(Vector128<T> condition, Vector128<T> left, Vector128<T> right)
+		{
+			if (AdvSimd.IsSupported) return AdvSimd.BitwiseSelect(condition.AsUInt64(), left.AsUInt64(), right.AsUInt64()).As<ulong, T>();
+			return BitwiseOr(BitwiseAnd(left, condition), AndNot(right, condition));
+		}
 
 		/// <summary>Shifts the bits of every element; like in .NET, only as many bits of the count are used as it takes to shift an element.</summary>
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -667,6 +795,14 @@ namespace System.Runtime.Intrinsics
 				if (typeof(T) == typeof(short) || typeof(T) == typeof(ushort)) return Sse2.ShiftLeftLogical(value.AsUInt16(), (byte)shiftCount).As<ushort, T>();
 				if (typeof(T) == typeof(int) || typeof(T) == typeof(uint) || typeof(T) == typeof(float)) return Sse2.ShiftLeftLogical(value.AsUInt32(), (byte)shiftCount).As<uint, T>();
 				if (typeof(T) == typeof(long) || typeof(T) == typeof(ulong) || typeof(T) == typeof(double)) return Sse2.ShiftLeftLogical(value.AsUInt64(), (byte)shiftCount).As<ulong, T>();
+			}
+			if (AdvSimd.IsSupported)
+			{
+				// ARM shifts each element by the count in the same element of a second vector, to the right when it is negative
+				if (typeof(T) == typeof(sbyte) || typeof(T) == typeof(byte)) return AdvSimd.ShiftLogical(value.AsByte(), Vector128.Create((sbyte)shiftCount)).As<byte, T>();
+				if (typeof(T) == typeof(short) || typeof(T) == typeof(ushort)) return AdvSimd.ShiftLogical(value.AsUInt16(), Vector128.Create((short)shiftCount)).As<ushort, T>();
+				if (typeof(T) == typeof(int) || typeof(T) == typeof(uint) || typeof(T) == typeof(float)) return AdvSimd.ShiftLogical(value.AsUInt32(), Vector128.Create(shiftCount)).As<uint, T>();
+				if (typeof(T) == typeof(long) || typeof(T) == typeof(ulong) || typeof(T) == typeof(double)) return AdvSimd.ShiftLogical(value.AsUInt64(), Vector128.Create((long)shiftCount)).As<ulong, T>();
 			}
 			Vector128<T> result = default;
 			for (int i = 0; i < Vector128<T>.Count; i++) ((T*)&result)[i] = Scalar<T>.ShiftLeft(((T*)&value)[i], shiftCount);
@@ -686,6 +822,17 @@ namespace System.Runtime.Intrinsics
 				if (typeof(T) == typeof(uint)) return Sse2.ShiftRightLogical(value.AsUInt32(), (byte)shiftCount).As<uint, T>();
 				if (typeof(T) == typeof(ulong)) return Sse2.ShiftRightLogical(value.AsUInt64(), (byte)shiftCount).As<ulong, T>();
 			}
+			if (AdvSimd.IsSupported)
+			{
+				if (typeof(T) == typeof(sbyte)) return AdvSimd.ShiftArithmetic(value.AsSByte(), Vector128.Create((sbyte)(-shiftCount))).As<sbyte, T>();
+				if (typeof(T) == typeof(short)) return AdvSimd.ShiftArithmetic(value.AsInt16(), Vector128.Create((short)(-shiftCount))).As<short, T>();
+				if (typeof(T) == typeof(int) || typeof(T) == typeof(float)) return AdvSimd.ShiftArithmetic(value.AsInt32(), Vector128.Create(-shiftCount)).As<int, T>();
+				if (typeof(T) == typeof(long) || typeof(T) == typeof(double)) return AdvSimd.ShiftArithmetic(value.AsInt64(), Vector128.Create((long)(-shiftCount))).As<long, T>();
+				if (typeof(T) == typeof(byte)) return AdvSimd.ShiftLogical(value.AsByte(), Vector128.Create((sbyte)(-shiftCount))).As<byte, T>();
+				if (typeof(T) == typeof(ushort)) return AdvSimd.ShiftLogical(value.AsUInt16(), Vector128.Create((short)(-shiftCount))).As<ushort, T>();
+				if (typeof(T) == typeof(uint)) return AdvSimd.ShiftLogical(value.AsUInt32(), Vector128.Create(-shiftCount)).As<uint, T>();
+				if (typeof(T) == typeof(ulong)) return AdvSimd.ShiftLogical(value.AsUInt64(), Vector128.Create((long)(-shiftCount))).As<ulong, T>();
+			}
 			Vector128<T> result = default;
 			for (int i = 0; i < Vector128<T>.Count; i++) ((T*)&result)[i] = Scalar<T>.ShiftRightArithmetic(((T*)&value)[i], shiftCount);
 			return result;
@@ -700,6 +847,13 @@ namespace System.Runtime.Intrinsics
 				if (typeof(T) == typeof(short) || typeof(T) == typeof(ushort)) return Sse2.ShiftRightLogical(value.AsUInt16(), (byte)shiftCount).As<ushort, T>();
 				if (typeof(T) == typeof(int) || typeof(T) == typeof(uint) || typeof(T) == typeof(float)) return Sse2.ShiftRightLogical(value.AsUInt32(), (byte)shiftCount).As<uint, T>();
 				if (typeof(T) == typeof(long) || typeof(T) == typeof(ulong) || typeof(T) == typeof(double)) return Sse2.ShiftRightLogical(value.AsUInt64(), (byte)shiftCount).As<ulong, T>();
+			}
+			if (AdvSimd.IsSupported)
+			{
+				if (typeof(T) == typeof(sbyte) || typeof(T) == typeof(byte)) return AdvSimd.ShiftLogical(value.AsByte(), Vector128.Create((sbyte)(-shiftCount))).As<byte, T>();
+				if (typeof(T) == typeof(short) || typeof(T) == typeof(ushort)) return AdvSimd.ShiftLogical(value.AsUInt16(), Vector128.Create((short)(-shiftCount))).As<ushort, T>();
+				if (typeof(T) == typeof(int) || typeof(T) == typeof(uint) || typeof(T) == typeof(float)) return AdvSimd.ShiftLogical(value.AsUInt32(), Vector128.Create(-shiftCount)).As<uint, T>();
+				if (typeof(T) == typeof(long) || typeof(T) == typeof(ulong) || typeof(T) == typeof(double)) return AdvSimd.ShiftLogical(value.AsUInt64(), Vector128.Create((long)(-shiftCount))).As<ulong, T>();
 			}
 			Vector128<T> result = default;
 			for (int i = 0; i < Vector128<T>.Count; i++) ((T*)&result)[i] = Scalar<T>.ShiftRightLogical(((T*)&value)[i], shiftCount);
@@ -717,6 +871,35 @@ namespace System.Runtime.Intrinsics
 				if (typeof(T) == typeof(sbyte) || typeof(T) == typeof(byte)) return (uint)Sse2.MoveMask(vector.AsByte());
 				// 16 bit elements: narrowed with signed saturation they keep their sign
 				if (typeof(T) == typeof(short) || typeof(T) == typeof(ushort)) return (uint)Sse2.MoveMask(Sse2.PackSignedSaturate(vector.AsInt16(), default));
+			}
+			if (AdvSimd.Arm64.IsSupported)
+			{
+				// ARM has no instruction that collects the sign bits: every element is turned into the bit that stands for it
+				// in the result (or 0), and the elements are added in pairs until one element holds the bits of a half
+				if (typeof(T) == typeof(sbyte) || typeof(T) == typeof(byte))
+				{
+					Vector128<byte> bits = AdvSimd.And(AdvSimd.ShiftRightArithmetic(vector.AsSByte(), 7).AsByte(), Vector128.Create((byte)1, 2, 4, 8, 16, 32, 64, 128, 1, 2, 4, 8, 16, 32, 64, 128));
+					bits = AdvSimd.Arm64.AddPairwise(bits, bits);
+					bits = AdvSimd.Arm64.AddPairwise(bits, bits);
+					bits = AdvSimd.Arm64.AddPairwise(bits, bits);
+					return AdvSimd.Extract(bits.AsUInt16(), 0);
+				}
+				if (typeof(T) == typeof(short) || typeof(T) == typeof(ushort))
+				{
+					Vector128<ushort> bits = AdvSimd.And(AdvSimd.ShiftRightArithmetic(vector.AsInt16(), 15).AsUInt16(), Vector128.Create((ushort)1, 2, 4, 8, 16, 32, 64, 128));
+					bits = AdvSimd.Arm64.AddPairwise(bits, bits);
+					bits = AdvSimd.Arm64.AddPairwise(bits, bits);
+					bits = AdvSimd.Arm64.AddPairwise(bits, bits);
+					return AdvSimd.Extract(bits, 0);
+				}
+				if (typeof(T) == typeof(int) || typeof(T) == typeof(uint) || typeof(T) == typeof(float))
+				{
+					Vector128<uint> bits = AdvSimd.And(AdvSimd.ShiftRightArithmetic(vector.AsInt32(), 31).AsUInt32(), Vector128.Create(1u, 2u, 4u, 8u));
+					bits = AdvSimd.Arm64.AddPairwise(bits, bits);
+					bits = AdvSimd.Arm64.AddPairwise(bits, bits);
+					return AdvSimd.Extract(bits, 0);
+				}
+				return (uint)(vector._lower >> 63) | (uint)(vector._upper >> 63) << 1;
 			}
 			uint result = 0;
 			for (int i = 0; i < Vector128<T>.Count; i++)
@@ -744,6 +927,18 @@ namespace System.Runtime.Intrinsics
 					if (typeof(T) == typeof(long) || typeof(T) == typeof(ulong)) return Sse41.CompareEqual(left.AsUInt64(), right.AsUInt64()).As<ulong, T>();
 				}
 			}
+			if (AdvSimd.IsSupported)
+			{
+				if (typeof(T) == typeof(float)) return AdvSimd.CompareEqual(left.AsSingle(), right.AsSingle()).As<float, T>();
+				if (typeof(T) == typeof(sbyte) || typeof(T) == typeof(byte)) return AdvSimd.CompareEqual(left.AsByte(), right.AsByte()).As<byte, T>();
+				if (typeof(T) == typeof(short) || typeof(T) == typeof(ushort)) return AdvSimd.CompareEqual(left.AsUInt16(), right.AsUInt16()).As<ushort, T>();
+				if (typeof(T) == typeof(int) || typeof(T) == typeof(uint)) return AdvSimd.CompareEqual(left.AsUInt32(), right.AsUInt32()).As<uint, T>();
+				if (AdvSimd.Arm64.IsSupported)
+				{
+					if (typeof(T) == typeof(double)) return AdvSimd.Arm64.CompareEqual(left.AsDouble(), right.AsDouble()).As<double, T>();
+					if (typeof(T) == typeof(long) || typeof(T) == typeof(ulong)) return AdvSimd.Arm64.CompareEqual(left.AsUInt64(), right.AsUInt64()).As<ulong, T>();
+				}
+			}
 			Vector128<T> result = default;
 			for (int i = 0; i < Vector128<T>.Count; i++) ((T*)&result)[i] = Scalar<T>.Equals(((T*)&left)[i], ((T*)&right)[i]) ? Scalar<T>.AllBitsSet : default!;
 			return result;
@@ -768,6 +963,22 @@ namespace System.Runtime.Intrinsics
 					if (typeof(T) == typeof(ulong)) return Sse42.CompareGreaterThan(Sse42.Xor(left.AsInt64(), Vector128.Create(long.MinValue)), Sse42.Xor(right.AsInt64(), Vector128.Create(long.MinValue))).As<long, T>();
 				}
 			}
+			if (AdvSimd.IsSupported)
+			{
+				if (typeof(T) == typeof(float)) return AdvSimd.CompareGreaterThan(left.AsSingle(), right.AsSingle()).As<float, T>();
+				if (typeof(T) == typeof(sbyte)) return AdvSimd.CompareGreaterThan(left.AsSByte(), right.AsSByte()).As<sbyte, T>();
+				if (typeof(T) == typeof(byte)) return AdvSimd.CompareGreaterThan(left.AsByte(), right.AsByte()).As<byte, T>();
+				if (typeof(T) == typeof(short)) return AdvSimd.CompareGreaterThan(left.AsInt16(), right.AsInt16()).As<short, T>();
+				if (typeof(T) == typeof(ushort)) return AdvSimd.CompareGreaterThan(left.AsUInt16(), right.AsUInt16()).As<ushort, T>();
+				if (typeof(T) == typeof(int)) return AdvSimd.CompareGreaterThan(left.AsInt32(), right.AsInt32()).As<int, T>();
+				if (typeof(T) == typeof(uint)) return AdvSimd.CompareGreaterThan(left.AsUInt32(), right.AsUInt32()).As<uint, T>();
+				if (AdvSimd.Arm64.IsSupported)
+				{
+					if (typeof(T) == typeof(double)) return AdvSimd.Arm64.CompareGreaterThan(left.AsDouble(), right.AsDouble()).As<double, T>();
+					if (typeof(T) == typeof(long)) return AdvSimd.Arm64.CompareGreaterThan(left.AsInt64(), right.AsInt64()).As<long, T>();
+					if (typeof(T) == typeof(ulong)) return AdvSimd.Arm64.CompareGreaterThan(left.AsUInt64(), right.AsUInt64()).As<ulong, T>();
+				}
+			}
 			Vector128<T> result = default;
 			for (int i = 0; i < Vector128<T>.Count; i++) ((T*)&result)[i] = Scalar<T>.GreaterThan(((T*)&left)[i], ((T*)&right)[i]) ? Scalar<T>.AllBitsSet : default!;
 			return result;
@@ -781,6 +992,22 @@ namespace System.Runtime.Intrinsics
 				if (typeof(T) == typeof(float)) return Sse.CompareGreaterThanOrEqual(left.AsSingle(), right.AsSingle()).As<float, T>();
 				if (typeof(T) == typeof(double)) return Sse2.CompareGreaterThanOrEqual(left.AsDouble(), right.AsDouble()).As<double, T>();
 				return OnesComplement(GreaterThan(right, left));
+			}
+			if (AdvSimd.IsSupported)
+			{
+				if (typeof(T) == typeof(float)) return AdvSimd.CompareGreaterThanOrEqual(left.AsSingle(), right.AsSingle()).As<float, T>();
+				if (typeof(T) == typeof(sbyte)) return AdvSimd.CompareGreaterThanOrEqual(left.AsSByte(), right.AsSByte()).As<sbyte, T>();
+				if (typeof(T) == typeof(byte)) return AdvSimd.CompareGreaterThanOrEqual(left.AsByte(), right.AsByte()).As<byte, T>();
+				if (typeof(T) == typeof(short)) return AdvSimd.CompareGreaterThanOrEqual(left.AsInt16(), right.AsInt16()).As<short, T>();
+				if (typeof(T) == typeof(ushort)) return AdvSimd.CompareGreaterThanOrEqual(left.AsUInt16(), right.AsUInt16()).As<ushort, T>();
+				if (typeof(T) == typeof(int)) return AdvSimd.CompareGreaterThanOrEqual(left.AsInt32(), right.AsInt32()).As<int, T>();
+				if (typeof(T) == typeof(uint)) return AdvSimd.CompareGreaterThanOrEqual(left.AsUInt32(), right.AsUInt32()).As<uint, T>();
+				if (AdvSimd.Arm64.IsSupported)
+				{
+					if (typeof(T) == typeof(double)) return AdvSimd.Arm64.CompareGreaterThanOrEqual(left.AsDouble(), right.AsDouble()).As<double, T>();
+					if (typeof(T) == typeof(long)) return AdvSimd.Arm64.CompareGreaterThanOrEqual(left.AsInt64(), right.AsInt64()).As<long, T>();
+					if (typeof(T) == typeof(ulong)) return AdvSimd.Arm64.CompareGreaterThanOrEqual(left.AsUInt64(), right.AsUInt64()).As<ulong, T>();
+				}
 			}
 			Vector128<T> result = default;
 			for (int i = 0; i < Vector128<T>.Count; i++) ((T*)&result)[i] = Scalar<T>.GreaterThanOrEqual(((T*)&left)[i], ((T*)&right)[i]) ? Scalar<T>.AllBitsSet : default!;
@@ -796,6 +1023,22 @@ namespace System.Runtime.Intrinsics
 				if (typeof(T) == typeof(double)) return Sse2.CompareLessThan(left.AsDouble(), right.AsDouble()).As<double, T>();
 				return GreaterThan(right, left);
 			}
+			if (AdvSimd.IsSupported)
+			{
+				if (typeof(T) == typeof(float)) return AdvSimd.CompareLessThan(left.AsSingle(), right.AsSingle()).As<float, T>();
+				if (typeof(T) == typeof(sbyte)) return AdvSimd.CompareLessThan(left.AsSByte(), right.AsSByte()).As<sbyte, T>();
+				if (typeof(T) == typeof(byte)) return AdvSimd.CompareLessThan(left.AsByte(), right.AsByte()).As<byte, T>();
+				if (typeof(T) == typeof(short)) return AdvSimd.CompareLessThan(left.AsInt16(), right.AsInt16()).As<short, T>();
+				if (typeof(T) == typeof(ushort)) return AdvSimd.CompareLessThan(left.AsUInt16(), right.AsUInt16()).As<ushort, T>();
+				if (typeof(T) == typeof(int)) return AdvSimd.CompareLessThan(left.AsInt32(), right.AsInt32()).As<int, T>();
+				if (typeof(T) == typeof(uint)) return AdvSimd.CompareLessThan(left.AsUInt32(), right.AsUInt32()).As<uint, T>();
+				if (AdvSimd.Arm64.IsSupported)
+				{
+					if (typeof(T) == typeof(double)) return AdvSimd.Arm64.CompareLessThan(left.AsDouble(), right.AsDouble()).As<double, T>();
+					if (typeof(T) == typeof(long)) return AdvSimd.Arm64.CompareLessThan(left.AsInt64(), right.AsInt64()).As<long, T>();
+					if (typeof(T) == typeof(ulong)) return AdvSimd.Arm64.CompareLessThan(left.AsUInt64(), right.AsUInt64()).As<ulong, T>();
+				}
+			}
 			Vector128<T> result = default;
 			for (int i = 0; i < Vector128<T>.Count; i++) ((T*)&result)[i] = Scalar<T>.LessThan(((T*)&left)[i], ((T*)&right)[i]) ? Scalar<T>.AllBitsSet : default!;
 			return result;
@@ -809,6 +1052,22 @@ namespace System.Runtime.Intrinsics
 				if (typeof(T) == typeof(float)) return Sse.CompareLessThanOrEqual(left.AsSingle(), right.AsSingle()).As<float, T>();
 				if (typeof(T) == typeof(double)) return Sse2.CompareLessThanOrEqual(left.AsDouble(), right.AsDouble()).As<double, T>();
 				return OnesComplement(GreaterThan(left, right));
+			}
+			if (AdvSimd.IsSupported)
+			{
+				if (typeof(T) == typeof(float)) return AdvSimd.CompareLessThanOrEqual(left.AsSingle(), right.AsSingle()).As<float, T>();
+				if (typeof(T) == typeof(sbyte)) return AdvSimd.CompareLessThanOrEqual(left.AsSByte(), right.AsSByte()).As<sbyte, T>();
+				if (typeof(T) == typeof(byte)) return AdvSimd.CompareLessThanOrEqual(left.AsByte(), right.AsByte()).As<byte, T>();
+				if (typeof(T) == typeof(short)) return AdvSimd.CompareLessThanOrEqual(left.AsInt16(), right.AsInt16()).As<short, T>();
+				if (typeof(T) == typeof(ushort)) return AdvSimd.CompareLessThanOrEqual(left.AsUInt16(), right.AsUInt16()).As<ushort, T>();
+				if (typeof(T) == typeof(int)) return AdvSimd.CompareLessThanOrEqual(left.AsInt32(), right.AsInt32()).As<int, T>();
+				if (typeof(T) == typeof(uint)) return AdvSimd.CompareLessThanOrEqual(left.AsUInt32(), right.AsUInt32()).As<uint, T>();
+				if (AdvSimd.Arm64.IsSupported)
+				{
+					if (typeof(T) == typeof(double)) return AdvSimd.Arm64.CompareLessThanOrEqual(left.AsDouble(), right.AsDouble()).As<double, T>();
+					if (typeof(T) == typeof(long)) return AdvSimd.Arm64.CompareLessThanOrEqual(left.AsInt64(), right.AsInt64()).As<long, T>();
+					if (typeof(T) == typeof(ulong)) return AdvSimd.Arm64.CompareLessThanOrEqual(left.AsUInt64(), right.AsUInt64()).As<ulong, T>();
+				}
 			}
 			Vector128<T> result = default;
 			for (int i = 0; i < Vector128<T>.Count; i++) ((T*)&result)[i] = Scalar<T>.LessThanOrEqual(((T*)&left)[i], ((T*)&right)[i]) ? Scalar<T>.AllBitsSet : default!;
@@ -876,6 +1135,7 @@ namespace System.Runtime.Intrinsics
 		public static Vector128<float> Floor(Vector128<float> vector)
 		{
 			if (Sse41.IsSupported) return Sse41.Floor(vector);
+			if (AdvSimd.Arm64.IsSupported) return AdvSimd.Floor(vector);
 			Vector128<float> result = default;
 			for (int i = 0; i < Vector128<float>.Count; i++) ((float*)&result)[i] = MathF.Floor(((float*)&vector)[i]);
 			return result;
@@ -885,6 +1145,7 @@ namespace System.Runtime.Intrinsics
 		public static Vector128<double> Floor(Vector128<double> vector)
 		{
 			if (Sse41.IsSupported) return Sse41.Floor(vector);
+			if (AdvSimd.Arm64.IsSupported) return AdvSimd.Arm64.Floor(vector);
 			Vector128<double> result = default;
 			for (int i = 0; i < Vector128<double>.Count; i++) ((double*)&result)[i] = Math.Floor(((double*)&vector)[i]);
 			return result;
@@ -894,6 +1155,7 @@ namespace System.Runtime.Intrinsics
 		public static Vector128<float> Ceiling(Vector128<float> vector)
 		{
 			if (Sse41.IsSupported) return Sse41.Ceiling(vector);
+			if (AdvSimd.Arm64.IsSupported) return AdvSimd.Ceiling(vector);
 			Vector128<float> result = default;
 			for (int i = 0; i < Vector128<float>.Count; i++) ((float*)&result)[i] = MathF.Ceiling(((float*)&vector)[i]);
 			return result;
@@ -903,6 +1165,7 @@ namespace System.Runtime.Intrinsics
 		public static Vector128<double> Ceiling(Vector128<double> vector)
 		{
 			if (Sse41.IsSupported) return Sse41.Ceiling(vector);
+			if (AdvSimd.Arm64.IsSupported) return AdvSimd.Arm64.Ceiling(vector);
 			Vector128<double> result = default;
 			for (int i = 0; i < Vector128<double>.Count; i++) ((double*)&result)[i] = Math.Ceiling(((double*)&vector)[i]);
 			return result;
@@ -913,6 +1176,7 @@ namespace System.Runtime.Intrinsics
 		public static Vector128<float> Round(Vector128<float> vector)
 		{
 			if (Sse41.IsSupported) return Sse41.RoundToNearestInteger(vector);
+			if (AdvSimd.Arm64.IsSupported) return AdvSimd.RoundToNearest(vector);
 			Vector128<float> result = default;
 			for (int i = 0; i < Vector128<float>.Count; i++) ((float*)&result)[i] = MathF.Round(((float*)&vector)[i]);
 			return result;
@@ -922,6 +1186,7 @@ namespace System.Runtime.Intrinsics
 		public static Vector128<double> Round(Vector128<double> vector)
 		{
 			if (Sse41.IsSupported) return Sse41.RoundToNearestInteger(vector);
+			if (AdvSimd.Arm64.IsSupported) return AdvSimd.Arm64.RoundToNearest(vector);
 			Vector128<double> result = default;
 			for (int i = 0; i < Vector128<double>.Count; i++) ((double*)&result)[i] = Math.Round(((double*)&vector)[i]);
 			return result;
@@ -931,6 +1196,7 @@ namespace System.Runtime.Intrinsics
 		public static Vector128<float> Truncate(Vector128<float> vector)
 		{
 			if (Sse41.IsSupported) return Sse41.RoundToZero(vector);
+			if (AdvSimd.Arm64.IsSupported) return AdvSimd.RoundToZero(vector);
 			Vector128<float> result = default;
 			for (int i = 0; i < Vector128<float>.Count; i++) ((float*)&result)[i] = MathF.Truncate(((float*)&vector)[i]);
 			return result;
@@ -940,6 +1206,7 @@ namespace System.Runtime.Intrinsics
 		public static Vector128<double> Truncate(Vector128<double> vector)
 		{
 			if (Sse41.IsSupported) return Sse41.RoundToZero(vector);
+			if (AdvSimd.Arm64.IsSupported) return AdvSimd.Arm64.RoundToZero(vector);
 			Vector128<double> result = default;
 			for (int i = 0; i < Vector128<double>.Count; i++) ((double*)&result)[i] = Math.Truncate(((double*)&vector)[i]);
 			return result;
@@ -949,6 +1216,7 @@ namespace System.Runtime.Intrinsics
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		public static Vector128<int> ConvertToInt32(Vector128<float> vector)
 		{
+			if (AdvSimd.IsSupported) return AdvSimd.ConvertToInt32RoundToZero(vector); // the instruction of ARM converts like a cast in .NET
 			Vector128<int> result = default;
 			for (int i = 0; i < Vector128<int>.Count; i++) ((int*)&result)[i] = Saturating.ToInt32(((float*)&vector)[i]);
 			return result;
@@ -959,6 +1227,12 @@ namespace System.Runtime.Intrinsics
 		public static Vector128<int> ConvertToInt32Native(Vector128<float> vector)
 		{
 			if (Sse2.IsSupported) return Sse2.ConvertToVector128Int32WithTruncation(vector);
+			if (AdvSimd.IsSupported)
+			{
+				// the instruction of ARM gives the closest value and 0 for NaN; int.MinValue, which x86 gives, is put in their place
+				Vector128<float> inRange = AdvSimd.And(AdvSimd.CompareGreaterThanOrEqual(vector, Vector128.Create(-2147483648f)), AdvSimd.CompareLessThan(vector, Vector128.Create(2147483648f)));
+				return AdvSimd.BitwiseSelect(inRange.AsInt32(), AdvSimd.ConvertToInt32RoundToZero(vector), Vector128.Create(int.MinValue));
+			}
 			Vector128<int> result = default;
 			for (int i = 0; i < Vector128<int>.Count; i++) ((int*)&result)[i] = Saturating.ToInt32Native(((float*)&vector)[i]);
 			return result;
@@ -968,6 +1242,7 @@ namespace System.Runtime.Intrinsics
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		public static Vector128<uint> ConvertToUInt32(Vector128<float> vector)
 		{
+			if (AdvSimd.IsSupported) return AdvSimd.ConvertToUInt32RoundToZero(vector);
 			Vector128<uint> result = default;
 			for (int i = 0; i < Vector128<uint>.Count; i++) ((uint*)&result)[i] = Saturating.ToUInt32(((float*)&vector)[i]);
 			return result;
@@ -977,6 +1252,7 @@ namespace System.Runtime.Intrinsics
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		public static Vector128<long> ConvertToInt64(Vector128<double> vector)
 		{
+			if (AdvSimd.Arm64.IsSupported) return AdvSimd.Arm64.ConvertToInt64RoundToZero(vector);
 			Vector128<long> result = default;
 			for (int i = 0; i < Vector128<long>.Count; i++) ((long*)&result)[i] = Saturating.ToInt64(((double*)&vector)[i]);
 			return result;
@@ -986,6 +1262,7 @@ namespace System.Runtime.Intrinsics
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		public static Vector128<ulong> ConvertToUInt64(Vector128<double> vector)
 		{
+			if (AdvSimd.Arm64.IsSupported) return AdvSimd.Arm64.ConvertToUInt64RoundToZero(vector);
 			Vector128<ulong> result = default;
 			for (int i = 0; i < Vector128<ulong>.Count; i++) ((ulong*)&result)[i] = Saturating.ToUInt64(((double*)&vector)[i]);
 			return result;
@@ -995,6 +1272,7 @@ namespace System.Runtime.Intrinsics
 		public static Vector128<float> ConvertToSingle(Vector128<int> vector)
 		{
 			if (Sse2.IsSupported) return Sse2.ConvertToVector128Single(vector);
+			if (AdvSimd.IsSupported) return AdvSimd.ConvertToSingle(vector);
 			Vector128<float> result = default;
 			for (int i = 0; i < Vector128<float>.Count; i++) ((float*)&result)[i] = (float)((int*)&vector)[i];
 			return result;
@@ -1003,6 +1281,7 @@ namespace System.Runtime.Intrinsics
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		public static Vector128<float> ConvertToSingle(Vector128<uint> vector)
 		{
+			if (AdvSimd.IsSupported) return AdvSimd.ConvertToSingle(vector);
 			Vector128<float> result = default;
 			for (int i = 0; i < Vector128<float>.Count; i++) ((float*)&result)[i] = (float)((uint*)&vector)[i];
 			return result;
@@ -1011,6 +1290,7 @@ namespace System.Runtime.Intrinsics
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		public static Vector128<double> ConvertToDouble(Vector128<long> vector)
 		{
+			if (AdvSimd.Arm64.IsSupported) return AdvSimd.Arm64.ConvertToDouble(vector);
 			Vector128<double> result = default;
 			for (int i = 0; i < Vector128<double>.Count; i++) ((double*)&result)[i] = (double)((long*)&vector)[i];
 			return result;
@@ -1019,6 +1299,7 @@ namespace System.Runtime.Intrinsics
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		public static Vector128<double> ConvertToDouble(Vector128<ulong> vector)
 		{
+			if (AdvSimd.Arm64.IsSupported) return AdvSimd.Arm64.ConvertToDouble(vector);
 			Vector128<double> result = default;
 			for (int i = 0; i < Vector128<double>.Count; i++) ((double*)&result)[i] = (double)((ulong*)&vector)[i];
 			return result;

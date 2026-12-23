@@ -661,7 +661,7 @@ internal static unsafe class Program
 		Vector128<float> f2 = Vector128.Create(-3e9f, 0.5f, 2147483520f, float.NegativeInfinity);
 		Vector128<float> f3 = Vector128.Create(123456.78f, -0.99f, 16777216f, -2147483648f);
 		Print("to int", Vector128.ConvertToInt32(f1)); Print("to int", Vector128.ConvertToInt32(f2)); Print("to int", Vector128.ConvertToInt32(f3));
-		Print("to int native", Vector128.ConvertToInt32Native(f3));
+		Print("to int native", Vector128.ConvertToInt32Native(f1)); Print("to int native", Vector128.ConvertToInt32Native(f2)); Print("to int native", Vector128.ConvertToInt32Native(f3));
 		Print("to uint", Vector128.ConvertToUInt32(f1)); Print("to uint", Vector128.ConvertToUInt32(f2)); Print("to uint", Vector128.ConvertToUInt32(f3));
 		Vector128<double> d1 = Vector128.Create(1.9, -1.9);
 		Vector128<double> d2 = Vector128.Create(1e19, double.NaN);

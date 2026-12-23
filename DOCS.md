@@ -159,11 +159,12 @@ One value. A level stands for the instruction sets the program is compiled for, 
 | `x86-64-v2` | `x64`, `x86` | + `Sse3`, `Ssse3`, `Sse41`, `Sse42`, `Popcnt` | the same, with the SSE4 forms |
 | `x86-64-v3` | `x64`, `x86` | + `Avx`, `Avx2`, `Fma`, `Bmi1`, `Bmi2`, `Lzcnt` | `Vector256` on AVX2; `Vector<T>` has 256 bits |
 | `x86-64-v4` | `x64`, `x86` | + `Avx512F`, `Avx512BW`, `Avx512CD`, `Avx512DQ` and their `VL` classes | `Vector512` on AVX-512; `Vector<T>` stays at 256 bits, as in .NET |
-| `arm64-v1` | `arm64` | `ArmBase`, `AdvSimd` (NEON; ARMv8.0-A, which every ARM64 CPU has) | portable code: the vector types have no NEON code yet |
-| `arm-v1` | `arm` | `ArmBase`, `AdvSimd` (ARMv7-A with NEON) | portable code |
+| `arm64-v1` | `arm64` | `ArmBase`, `AdvSimd` (NEON; ARMv8.0-A, which every ARM64 CPU has) | `Vector128` on NEON; `Vector<T>` has 128 bits; `Vector256` and `Vector512` are halves on NEON, as in .NET |
+| `arm-v1` | `arm` | `ArmBase`, `AdvSimd` (ARMv7-A with NEON) | the same, with portable code where NEON of 32 bit ARM has no instruction (everything with `double`, comparisons of 64 bit integers, division, square roots, rounding) |
 
 - The x86-64 levels are those of the x86-64 psABI, limited to what IL2X has classes for. `Avx512Vbmi` is in no level: its `IsSupported` is always false.
 - `Vector64<T>` runs its portable code at every level, and `Vector64.IsHardwareAccelerated` is always false. That is what .NET does on x86 and x64 too; on ARM, where .NET uses the 64 bit forms of NEON, the results are the same.
+- On ARM `Vector256.IsHardwareAccelerated` and `Vector512.IsHardwareAccelerated` are false, as in .NET: ARM has no instructions of those widths in these levels, and the two types run as halves on `Vector128`.
 - `arm64-v2`, `arm64-v3` and `arm-v2` are reserved names for later ARM versions and are an error for now. `arm64-v1` is tested on Linux (Clang, GCC), Windows (MSVC, Clang) and macOS (Clang). **`arm-v1` is untested**: no test machine has a 32 bit ARM processor.
 - Anything else is an error that lists the levels: a name that is no level, a level of another architecture (`arm64-v1` with `--arch x64`), a list, and the names older versions took (`baseline`, `native`, single instruction sets such as `sse2` or `avx2`, extras with `+`).
 - `IsSupported` and `IsHardwareAccelerated` are compile-time constants of the build, and the code behind a check that is false is not compiled.
@@ -182,6 +183,7 @@ Without `--simd` the program uses no intrinsics and runs on any CPU of the archi
 | `sse` | 128 bit instructions (SSE2, and the SSE4 forms where the build has them) | `vector128`, `vector256`, `vector512`, `vector` (128 bits) | `x86-64-v1` |
 | `avx2` | 256 bit instructions | `vector256`, `vector512`, `vector` (256 bits) | `x86-64-v3` |
 | `avx512` | 512 bit instructions | `vector512` | `x86-64-v4` |
+| `neon` | 128 bit instructions of ARM | `vector128`, `vector256`, `vector512`, `vector` (128 bits) | `arm64-v1`, `arm-v1` |
 
 - **A type that is not named keeps what the level gives it:** the instructions of its own width when the level has them, and otherwise it runs on the next narrower type (`Vector512` as two `Vector256` halves, `Vector256` as two `Vector128` halves, `Vector<T>` with 128 bits as `Vector128`). A choice changes the type it names and the types that run on it, nothing else.
 - **A set above the level raises the whole build.** The program is then built for the lowest level that has every set named, the *build level*, and `publish` prints it. The C compiler gets the flags of the build level for the whole program, and the intrinsics classes report it (`Avx2.IsSupported` is true). **The CPU has to have the build level**: nothing checks that, and on a CPU without it the program ends with an illegal instruction.
@@ -195,6 +197,7 @@ IL2X.CLI publish App.dll --simd x86-64-v1 --simd-vector vector256=avx2          
 IL2X.CLI publish App.dll --simd x86-64-v3 --simd-vector vector256=sse,vector=sse  Vector256 as two SSE halves, Vector<T> 128 bits, Avx2.IsSupported still true
 IL2X.CLI publish App.dll --simd x86-64-v4 --simd-vector vector512=avx2          Vector512 as two AVX2 halves
 IL2X.CLI publish App.dll --simd x86-64-v3 --simd-vector vector128=software      Vector128 portable code, Vector256 and Vector<T> on AVX2
+IL2X.CLI publish App.dll --arch arm64 --simd arm64-v1 --simd-vector vector128=software   every vector type portable code, AdvSimd.IsSupported still true
 ```
 
 `publish` names the build in its last line, with the build level where it is not the level asked for:
@@ -206,7 +209,7 @@ c [simd x86-64-v1+vector256=avx2, build level x86-64-v3]: 219 files written to .
 An error, before anything is written, is what cannot be built:
 
 - A type or a set that does not exist, or a type named twice.
-- A set of another architecture: `avx2` with `--arch arm64`. On ARM the vector types only take `software` for now, because they have no NEON code yet.
+- A set of another architecture: `avx2` with `--arch arm64`, `neon` with `--arch x64`.
 - A set there is no code for: one wider than the type (`vector128=avx2`), `vector=avx512` (`Vector<T>` has at most 256 bits), and anything but `software` for `vector64`.
 - A choice the next narrower type contradicts. A type below its own width runs on the next narrower type, so it can only be on what that type is on. The message names the choice that is missing:
 

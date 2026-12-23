@@ -100,6 +100,8 @@ internal static class PublishCommand
 		                                        avx2       256 bit instructions (vector256, vector512, vector);
 		                                                   needs x86-64-v3
 		                                        avx512     512 bit instructions (vector512); needs x86-64-v4
+		                                        neon       128 bit instructions of ARM (vector128, vector256,
+		                                                   vector512, vector); needs arm64-v1 or arm-v1
 		                               The types not named keep what the level gives them. A set above the level
 		                               raises the whole build to the lowest level that has it (the build level,
 		                               which is printed): the CPU has to have that level. A type below its own

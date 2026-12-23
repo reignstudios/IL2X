@@ -40,10 +40,10 @@ Avx512DQ.VL: no
 Avx512Vbmi.VL: no
 ---- vectors ----
 Vector64.IsHardwareAccelerated: no
-Vector128.IsHardwareAccelerated: no
+Vector128.IsHardwareAccelerated: yes
 Vector256.IsHardwareAccelerated: no
 Vector512.IsHardwareAccelerated: no
-Vector.IsHardwareAccelerated: no
+Vector.IsHardwareAccelerated: yes
 Vector<byte>.Count: 16
 Vector<short>.Count: 8
 Vector<int>.Count: 4

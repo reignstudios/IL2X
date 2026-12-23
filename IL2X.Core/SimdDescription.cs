@@ -36,7 +36,9 @@ public enum VectorSet
 	/// <summary>256 bit instructions. Needs x86-64-v3.</summary>
 	Avx2,
 	/// <summary>512 bit instructions. Needs x86-64-v4.</summary>
-	Avx512
+	Avx512,
+	/// <summary>128 bit instructions of ARM (NEON). Needs arm64-v1 or arm-v1.</summary>
+	Neon
 }
 
 /// <summary>
@@ -91,7 +93,7 @@ public sealed class SimdDescription
 	/// <summary>Names kept for levels IL2X has no classes for yet (ARMv8.2-A, ARMv9.0-A, ARMv8 in 32 bit mode).</summary>
 	private static readonly string[] reservedLevels = ["arm64-v2", "arm64-v3", "arm-v2"];
 
-	/// <summary>The level a set of <see cref="VectorSet"/> needs, as an index into the x86 rows of <see cref="levels"/>; -1 for none.</summary>
+	/// <summary>The level a set of <see cref="VectorSet"/> of x86 needs, as an index into the x86 rows of <see cref="levels"/>; -1 for none.</summary>
 	private static int LevelIndex(VectorSet set) => set switch
 	{
 		VectorSet.Sse => 0,
@@ -99,6 +101,9 @@ public sealed class SimdDescription
 		VectorSet.Avx512 => 3,
 		_ => -1
 	};
+
+	/// <summary>The row of <see cref="levels"/> with the first level of an ARM architecture, which is the one <see cref="VectorSet.Neon"/> needs; -1 for any other architecture.</summary>
+	private static int NeonLevelIndex(TargetArchitecture architecture) => Array.FindIndex(levels, level => level.Architectures != x86 && level.Architectures.Contains(architecture));
 
 	private readonly SortedSet<InstructionSet> instructionSets;
 	private readonly VectorSet[] vectorChoices;
@@ -162,10 +167,12 @@ public sealed class SimdDescription
 	/// AVX2 from x86-64-v3, Vector512 AVX-512 with x86-64-v4. Vector&lt;T&gt; is on AVX2 (256 bits) from x86-64-v3
 	/// and goes with Vector128 below it. Vector64 is portable code in every level.
 	///
-	/// Deviation from .NET: with NEON every type is <see cref="VectorSet.Software"/>. The vector types of
-	/// the core library have no NEON implementation yet, so on ARM they run their portable code (which C compilers
-	/// vectorize where they can); reporting acceleration would send programs down the path they wrote for fast
-	/// vectors. The NEON instructions themselves are available through System.Runtime.Intrinsics.Arm.AdvSimd.
+	/// On ARM a level gives Vector128 NEON (<see cref="VectorSet.Neon"/>), and the wider types and Vector&lt;T&gt;
+	/// run on it: Vector256 is two Vector128 halves there and Vector512 two Vector256 halves, as in .NET, which
+	/// has no wider instructions for them on ARM either.
+	///
+	/// Deviation from .NET: Vector64 is <see cref="VectorSet.Software"/> with NEON too, where .NET runs it on
+	/// the 64 bit forms of NEON.
 	/// </summary>
 	public VectorSet VectorChoice(VectorType type) => vectorChoices[(int)type];
 
@@ -175,11 +182,13 @@ public sealed class SimdDescription
 	/// <see cref="VectorSet.Sse"/> in a build for x86-64-v3, <c>Avx2.IsSupported</c> is true for the program, but
 	/// the code of Vector256 has to take the path of the two halves. <see cref="VectorSet.Sse"/> covers the sets
 	/// up to x86-64-v2, <see cref="VectorSet.Avx2"/> up to x86-64-v3 and <see cref="VectorSet.Avx512"/> all of
-	/// them; a type on <see cref="VectorSet.Software"/> uses none.
+	/// them; a type on <see cref="VectorSet.Software"/> uses none. On ARM there is one set of instructions so
+	/// far, and a type on <see cref="VectorSet.Neon"/> uses all the build level has.
 	/// </summary>
 	public bool IsSupportedIn(VectorType type, InstructionSet instructionSet)
 	{
 		if (!IsSupported(instructionSet)) return false;
+		if (IsArm) return VectorChoice(type) == VectorSet.Neon;
 
 		// the x86 levels are the first rows of the table, so an index is a level there
 		int highest = VectorChoice(type) switch
@@ -195,8 +204,8 @@ public sealed class SimdDescription
 	/// <summary>Vector&lt;T&gt; operations run on SIMD instructions, of 128 or 256 bits.</summary>
 	public bool IsVectorAccelerated => VectorChoice(VectorType.Vector) != VectorSet.Software;
 
-	/// <summary>Vector128 operations run on SIMD instructions. As in .NET this needs SSE2 on x86.</summary>
-	public bool IsVector128Accelerated => VectorChoice(VectorType.Vector128) == VectorSet.Sse;
+	/// <summary>Vector128 operations run on SIMD instructions. As in .NET this needs SSE2 on x86 and NEON on ARM.</summary>
+	public bool IsVector128Accelerated => VectorChoice(VectorType.Vector128) is VectorSet.Sse or VectorSet.Neon;
 
 	/// <summary>Vector256 operations run on 256 bit instructions. As in .NET this needs AVX2 (AVX alone has no integer operations).</summary>
 	public bool IsVector256Accelerated => VectorChoice(VectorType.Vector256) == VectorSet.Avx2;
@@ -244,7 +253,7 @@ public sealed class SimdDescription
 	public static SimdDescription Parse(string text, TargetArchitecture architecture) => Parse(text, architecture, []);
 
 	/// <summary>The form of the choices for vector types, for help texts and error messages.</summary>
-	public const string VectorChoiceSyntax = "<type>=<set>[,<type>=<set>...], with the types vector64, vector128, vector256, vector512 and vector, and the sets software, sse, avx2 and avx512";
+	public const string VectorChoiceSyntax = "<type>=<set>[,<type>=<set>...], with the types vector64, vector128, vector256, vector512 and vector, and the sets software, sse, avx2, avx512 and neon";
 
 	/// <summary>
 	/// Reads choices for vector types (see <see cref="VectorChoiceSyntax"/>). Throws <see cref="FormatException"/>
@@ -267,10 +276,6 @@ public sealed class SimdDescription
 			string setName = entry[(separator + 1)..].Trim();
 			int type = Array.IndexOf(vectorTypeNames, typeName);
 			if (type < 0) throw new FormatException($"Unknown vector type '{typeName}' (expected {string.Join(", ", vectorTypeNames[..^1])} or {vectorTypeNames[^1]})");
-			if (setName == "neon")
-			{
-				throw new FormatException($"'{entry}': the vector types have no NEON code yet; on ARM they only take software");
-			}
 			int set = Array.IndexOf(vectorSetNames, setName);
 			if (set < 0) throw new FormatException($"Unknown set '{setName}' for a vector type (expected {string.Join(", ", vectorSetNames[..^1])} or {vectorSetNames[^1]})");
 			choices.Add(new((VectorType)type, (VectorSet)set));
@@ -280,7 +285,7 @@ public sealed class SimdDescription
 
 	/// <summary>The names of <see cref="VectorType"/> and <see cref="VectorSet"/> on the command line, in the order of their values.</summary>
 	private static readonly string[] vectorTypeNames = ["vector64", "vector128", "vector256", "vector512", "vector"];
-	private static readonly string[] vectorSetNames = ["software", "sse", "avx2", "avx512"];
+	private static readonly string[] vectorSetNames = ["software", "sse", "avx2", "avx512", "neon"];
 
 	/// <summary>What the documentation calls a vector type.</summary>
 	private static readonly string[] vectorTypeTitles = ["Vector64", "Vector128", "Vector256", "Vector512", "Vector<T>"];
@@ -321,8 +326,8 @@ public sealed class SimdDescription
 			}
 		}
 
-		// The build level: the level, raised to the one the sets named for vector types need. Those sets are x86
-		// instructions, and the x86 levels are the first rows of the table, so an index is a level there.
+		// The build level: the level, raised to the one the sets named for vector types need. The x86 levels are
+		// the first rows of the table, so an index is a level there; NEON needs the first level of its architecture.
 		int buildIndex = index;
 		var given = new SortedDictionary<VectorType, VectorSet>();
 		foreach (var choice in vectorChoices)
@@ -331,15 +336,30 @@ public sealed class SimdDescription
 			string choiceText = ChoiceText(type, set);
 			if (!given.TryAdd(type, set)) throw new FormatException($"{vectorTypeNames[(int)type]} is put on a set more than once");
 
+			if (set == VectorSet.Software) continue;
+			string title = vectorTypeTitles[(int)type];
+			if (set == VectorSet.Neon)
+			{
+				int neon = NeonLevelIndex(architecture);
+				if (neon < 0)
+				{
+					throw new FormatException($"'{choiceText}': neon is an instruction set of {string.Join(" and ", arm64.Concat(arm).Select(ArchitectureName))}, but the target architecture is {ArchitectureName(architecture)}");
+				}
+				if (type == VectorType.Vector64)
+				{
+					throw new FormatException($"'{choiceText}': {title} has no code for an instruction set yet and only takes software");
+				}
+				buildIndex = Math.Max(buildIndex, neon);
+				continue;
+			}
+
 			int needed = LevelIndex(set);
-			if (needed < 0) continue;
 			if (!x86.Contains(architecture))
 			{
 				throw new FormatException($"'{choiceText}': {vectorSetNames[(int)set]} is an instruction set of {string.Join(" and ", x86.Select(ArchitectureName))}, but the target architecture is {ArchitectureName(architecture)}");
 			}
 
 			// no code for it
-			string title = vectorTypeTitles[(int)type];
 			switch (type)
 			{
 				case VectorType.Vector64:
@@ -376,7 +396,7 @@ public sealed class SimdDescription
 			return levelHasOwnWidth ? ownWidth : choices[(int)narrower];
 		}
 		choices[(int)VectorType.Vector64] = given.GetValueOrDefault(VectorType.Vector64, VectorSet.Software);
-		choices[(int)VectorType.Vector128] = given.GetValueOrDefault(VectorType.Vector128, levelSets.Contains(InstructionSet.Sse2) ? VectorSet.Sse : VectorSet.Software);
+		choices[(int)VectorType.Vector128] = given.GetValueOrDefault(VectorType.Vector128, levelSets.Contains(InstructionSet.Sse2) ? VectorSet.Sse : levelSets.Contains(InstructionSet.AdvSimd) ? VectorSet.Neon : VectorSet.Software);
 		choices[(int)VectorType.Vector256] = Choose(VectorType.Vector256, levelSets.Contains(InstructionSet.Avx2), VectorSet.Avx2, VectorType.Vector128);
 		choices[(int)VectorType.Vector512] = Choose(VectorType.Vector512, levelSets.Contains(InstructionSet.Avx512F), VectorSet.Avx512, VectorType.Vector256);
 		choices[(int)VectorType.Vector] = Choose(VectorType.Vector, levelSets.Contains(InstructionSet.Avx2), VectorSet.Avx2, VectorType.Vector128);

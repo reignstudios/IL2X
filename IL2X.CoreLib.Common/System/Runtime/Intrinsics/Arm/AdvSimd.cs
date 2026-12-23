@@ -11,8 +11,8 @@ namespace System.Runtime.Intrinsics.Arm
 	/// forms of the common operations. On 32 bit ARM (where .NET has no intrinsics at all) the methods for
 	/// Vector128&lt;double&gt; do not compile, and rounding, fused multiplication, MinNumber and MaxNumber need a
 	/// CPU and compiler options for ARMv8.
-	/// The cross platform vector types (Vector128, Vector&lt;T&gt;) do not use these methods yet: they run their
-	/// portable implementation on ARM and report IsHardwareAccelerated as false.
+	/// The cross platform vector types use these methods: Vector128 runs on them, Vector&lt;T&gt; is Vector128 on
+	/// ARM, and Vector256 and Vector512 are halves of it (see <see cref="Vector128"/>).
 	///
 	/// The ARM classes are tested on ARM64 (Linux, Windows and macOS). On 32 bit ARM they have not run yet: no test
 	/// machine has such a processor.
