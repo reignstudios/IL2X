@@ -146,7 +146,7 @@ internal static class PublishCommand
 		its own: on Windows the one of the LLVM toolset of Visual Studio (its component 'C++ Clang tools for
 		Windows'), on Linux and macOS the one on the PATH (LLVM 15 or newer). There is no option for another
 		one, and --compiler and the tool locations are errors with this target. Windows, Linux and macOS on
-		x64 only. The target is under
+		x64, and Linux on ARM64. The target is under
 		construction: a program that uses what it cannot generate yet is not built, and the errors name what
 		is missing.
 		  --no-build                   Only generate the code: the IR of the program and the C files of the runtime.
