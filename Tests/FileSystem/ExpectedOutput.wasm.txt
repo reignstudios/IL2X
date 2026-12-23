@@ -111,7 +111,7 @@ separators: True /
 -- errors
 files of a missing directory: DirectoryNotFoundException
 directories of a missing directory: DirectoryNotFoundException
-files of a file: DirectoryNotFoundException
+files of a file: IOException
 files of null: ArgumentNullException
 files of '': ArgumentException
 pattern null: ArgumentNullException
