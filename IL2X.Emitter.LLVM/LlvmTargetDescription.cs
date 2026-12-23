@@ -107,7 +107,7 @@ public sealed class LlvmTargetDescription : TargetDescription
 			reason = $"The LLVM target only generates code for x64 so far, not for {Architecture.ToString().ToLowerInvariant()}";
 			return false;
 		}
-		if (!OperatingSystem.IsWindows())
+		if (Platform.WindowsVersion == null)
 		{
 			reason = "The LLVM target only generates code for Windows so far, and is only built there";
 			return false;
