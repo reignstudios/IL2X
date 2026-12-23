@@ -82,3 +82,12 @@ FIXED_ARRAY_API int fixed_sizes_sum(const fixed_sizes* sizes)
 	}
 	return sum;
 }
+
+/*
+ * The structure itself. On Windows x64 a structure of this size is passed as the address of a copy, so the
+ * function above took it too; the System V rules of Linux and macOS on x64 put the copy on the stack.
+ */
+FIXED_ARRAY_API int fixed_sizes_sum_value(fixed_sizes sizes)
+{
+	return fixed_sizes_sum(&sizes);
+}

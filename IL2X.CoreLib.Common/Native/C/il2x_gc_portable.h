@@ -14,7 +14,11 @@
 #if defined(IL2X_PORTABLE_GC)
 
 /* Full il2x_type is in il2x_runtime.h; generated code includes that before marking uses these roots. */
+/* once: C89 has no second typedef of a name, and both headers need this one */
+#ifndef IL2X_TYPE_DECLARED
+#define IL2X_TYPE_DECLARED
 typedef struct il2x_type il2x_type;
+#endif
 
 /*
  * Address-taken struct locals (ContainsReferences) live in method storage registered here.

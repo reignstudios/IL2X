@@ -1807,9 +1807,15 @@ internal sealed partial class CMethodEmitter
 		string? literal = CEmitState.FloatLiteral(constant.Value, single);
 		if (literal != null) return literal;
 
-		// C89 has no literals for these
-		string value = double.IsNaN(constant.Value) ? "il2x_f64_nan()"
-			: constant.Value > 0 ? "il2x_f64_infinity()" : "(-il2x_f64_infinity())";
+		// C89 has no literals for these. A NaN has the sign of the constant: double.NaN and float.NaN have it
+		// set, and negating a NaN changes nothing but the sign on every processor. The float is not the double
+		// converted, which loses the sign on RISC-V.
+		if (double.IsNaN(constant.Value))
+		{
+			string nan = single ? "il2x_f32_nan()" : "il2x_f64_nan()";
+			return BitConverter.DoubleToInt64Bits(constant.Value) < 0 ? nan : "(-" + nan + ")";
+		}
+		string value = constant.Value > 0 ? "il2x_f64_infinity()" : "(-il2x_f64_infinity())";
 		return single ? "((il2x_f32)" + value + ")" : value;
 	}
 

@@ -65,7 +65,7 @@ internal static class Native
 	[DllImport("FixedArrayNative", CallingConvention = CallingConvention.Cdecl, EntryPoint = "fixed_sizes_copy")]
 	public static extern void Copy(IntPtr destination, ref Sizes source);
 
-	[DllImport("FixedArrayNative", CallingConvention = CallingConvention.Cdecl, EntryPoint = "fixed_sizes_sum")]
+	[DllImport("FixedArrayNative", CallingConvention = CallingConvention.Cdecl, EntryPoint = "fixed_sizes_sum_value")]
 	public static extern int Sum(Sizes sizes);
 
 	[DllImport("FixedArrayNative", CallingConvention = CallingConvention.Cdecl, EntryPoint = "fixed_sizes_sum")]

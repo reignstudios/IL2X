@@ -6,6 +6,7 @@ namespace IL2X.Core.Interop;
 public static class DirectImportErrors
 {
 	// how the linkers say that nothing defines a function: link.exe, lld and wasm-ld, GNU ld, the JS linker of Emscripten
+	// (the linker of macOS has a list, see below)
 	private static readonly string[] MissingSymbolPhrases = ["unresolved external symbol", "undefined symbol", "undefined reference", "unresolved symbol"];
 
 	/// <summary>
@@ -21,6 +22,17 @@ public static class DirectImportErrors
 		var lines = buildOutput.Split('\n')
 			.Where(line => MissingSymbolPhrases.Any(phrase => line.Contains(phrase, StringComparison.OrdinalIgnoreCase)))
 			.ToList();
+
+		// The linker of macOS names the functions on lines of their own, in quotes, under one heading:
+		//   Undefined symbols for architecture arm64:
+		//     "_function", referenced from:
+		bool listed = false;
+		foreach (string line in buildOutput.Split('\n'))
+		{
+			if (line.StartsWith("Undefined symbols", StringComparison.OrdinalIgnoreCase)) listed = true;
+			else if (listed && line.Length != 0 && !char.IsWhiteSpace(line[0])) listed = false;
+			else if (listed && line.TrimStart().StartsWith('"')) lines.Add(line);
+		}
 		if (lines.Count == 0) yield break;
 
 		foreach (var imports in directImports.GroupBy(import => import.Symbol, StringComparer.Ordinal).OrderBy(group => group.Key, StringComparer.Ordinal))

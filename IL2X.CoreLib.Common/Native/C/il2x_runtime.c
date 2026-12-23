@@ -1342,11 +1342,22 @@ il2x_f64 il2x_f64_nan(void)
 {
 	/*
 	 * double.NaN of .NET, bit for bit on every processor: the quiet NaN with the sign set. Dividing zero by
-	 * zero gives that one on x86 only; ARM and RISC-V give the quiet NaN without the sign. The conversion to
-	 * float keeps the sign, which makes float.NaN (FFC00000).
+	 * zero gives that one on x86 only; ARM and RISC-V give the quiet NaN without the sign.
 	 */
 	il2x_u64 bits = IL2X_U64_C(0xFFF8000000000000);
 	il2x_f64 value;
+	memcpy(&value, &bits, sizeof(value));
+	return value;
+}
+
+il2x_f32 il2x_f32_nan(void)
+{
+	/*
+	 * float.NaN of .NET (FFC00000). Not the double converted: RISC-V gives the quiet NaN without the sign
+	 * for every operation that has a NaN as its result, the conversion included.
+	 */
+	il2x_u32 bits = 0xFFC00000u;
+	il2x_f32 value;
 	memcpy(&value, &bits, sizeof(value));
 	return value;
 }

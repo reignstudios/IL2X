@@ -145,6 +145,7 @@ It is the same function on every system and with every compiler, like `mono_thre
 `System.Threading.Interlocked` works as in .NET, with these differences:
 
 - **A variable of 2 bytes has to lie at an even address** for `Exchange` and `CompareExchange` (`short`, `ushort`, and through the generic forms `char` and an enum of that size). Every variable does, unless code reaches one through a pointer into memory it laid out itself, such as a structure packed by hand (`[StructLayout(Pack = 1)]`). A variable at an odd address is refused with `NotSupportedException`, a rule .NET does not have: not every processor can exchange such a variable in one step, and the rule is the same on every target.
+- **A variable of 4 or 8 bytes at an address that is not a multiple of its size** (a field of a structure with `Pack = 1`) is changed under one lock of the process on every processor but x86 and x64, which change such a variable in one step: ARM64 and RISC-V have no instruction for it, and RISC-V ends the program on one. The methods of `Interlocked` see each other's changes whole there; a plain read on another thread can see such a variable half written, as it can in .NET on those processors.
 - **The generic `Exchange<T>` and `CompareExchange<T>`** take reference types and value types of 1, 2, 4 or 8 bytes without references, and throw `NotSupportedException` for a value type that holds references or has another size. They do not check what else .NET rejects: other value types of these sizes (structures, `Nullable<T>`) are exchanged as their bits.
 - **`MemoryBarrierProcessWide`** is the barrier of the calling thread only: the runtime has no way of interrupting the other threads. Code that pairs it with plain reads on other threads, instead of volatile ones, is not safe here.
 
@@ -411,6 +412,10 @@ A generic type without type arguments (`typeof(List<>)`, or what `GetGenericType
 - `ExecuteAssembly`, `CreateInstance` and the methods like it, the principal methods and the monitoring counters do not exist. `CreateDomain` and `Unload` throw as they do in .NET.
 
 A program that does not use `AppDomain` carries nothing of it. The list of assemblies is the table `Assembly.Load` and `Assembly.GetEntryAssembly` read.
+
+## Sockets
+
+Errors are those of Windows on every system, as their numbers are in .NET. One case is told apart by the runtime and not by the system: joining or leaving a multicast group with an address that is no group (`224.0.0.0` to `239.255.255.255`) is `AddressNotAvailable` everywhere, where .NET on Linux says `InvalidArgument`.
 
 ## Program arguments
 

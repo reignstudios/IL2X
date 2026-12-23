@@ -15,7 +15,11 @@
 
 /* ---- object model ---- */
 
+/* once: C89 has no second typedef of a name, and both headers need this one */
+#ifndef IL2X_TYPE_DECLARED
+#define IL2X_TYPE_DECLARED
 typedef struct il2x_type il2x_type;
+#endif
 
 /* Untyped function pointer; cast back to the real signature before calling. */
 typedef void (*il2x_fnptr)(void);
@@ -544,6 +548,7 @@ il2x_f64 il2x_rem_f64(il2x_f64 left, il2x_f64 right);
 
 /* C89 has no portable constants for these. */
 il2x_f64 il2x_f64_nan(void);
+il2x_f32 il2x_f32_nan(void);
 il2x_f64 il2x_f64_infinity(void);
 
 /* The IEEE 754 bit pattern of a floating point value and back (System.BitConverter). */
