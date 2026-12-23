@@ -11,7 +11,7 @@ internal sealed class LlvmEmitState
 {
 	public LlvmEmitState(CompiledProgram program, LlvmTargetDescription target, DiagnosticBag diagnostics)
 	{
-		Calls = new LlvmCallRules(this, target.Platform.WindowsVersion != null, target.Architecture, target.Platform.Equals(PlatformDescription.MacOs));
+		Calls = new LlvmCallRules(this, target.Platform.WindowsVersion != null, target.Architecture, target.Platform.Equals(PlatformDescription.MacOs), target.Llvm);
 		Program = program;
 		Target = target;
 		Diagnostics = diagnostics;

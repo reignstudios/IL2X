@@ -74,9 +74,12 @@ internal sealed class LlvmCallRules
 	private readonly Dictionary<ResolvedType, (LlvmPassed Argument, LlvmPassed Result)> arm = [];
 	private readonly Dictionary<ResolvedType, RiscForms> risc = [];
 
-	public LlvmCallRules(LlvmEmitState state, bool windows, TargetArchitecture architecture, bool mac)
+	private readonly LlvmVersion llvm;
+
+	public LlvmCallRules(LlvmEmitState state, bool windows, TargetArchitecture architecture, bool mac, LlvmVersion llvm)
 	{
 		this.state = state;
+		this.llvm = llvm;
 		Windows = windows;
 		Arm64 = architecture == TargetArchitecture.Arm64;
 		RiscV = architecture == TargetArchitecture.RiscV64;
@@ -177,9 +180,10 @@ internal sealed class LlvmCallRules
 	/// to a vector register and back in every round (min and max of floats with NEON: 1110 ps for each
 	/// element). Through an address the vector is memory of the caller that the intrinsic reads as a vector,
 	/// and LLVM keeps it in a vector register. Not on x64: Windows passes such a struct by address anyway, and
-	/// on Linux and macOS the two integers gave the faster code (see IL2X_TO_SIMD in il2x_simd.h).
+	/// on Linux and macOS the two integers gave the faster code (see IL2X_TO_SIMD in il2x_simd.h). And not with
+	/// LLVM 15, whose link does not survive it (<see cref="LlvmVersion.VectorsOfCByAddress"/>).
 	/// </summary>
-	public bool VectorsOfCByAddress => Arm64;
+	public bool VectorsOfCByAddress => Arm64 && llvm.VectorsOfCByAddress;
 
 	/// <summary>The type of a struct that travels in registers: its one half, or both as a pair.</summary>
 	private static string Join(string[] parts) => parts.Length == 1 ? parts[0] : "{ " + parts[0] + ", " + parts[1] + " }";

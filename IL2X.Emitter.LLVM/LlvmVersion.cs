@@ -54,6 +54,16 @@ internal sealed class LlvmVersion
 	/// </summary>
 	public string TypeIdFor => Major >= 19 ? "llvm.eh.typeid.for.p0" : "llvm.eh.typeid.for";
 
+	/// <summary>
+	/// On ARM64 a call of an intrinsic by name gives the bridge function the address of each vector
+	/// (<see cref="LlvmCallRules.VectorsOfCByAddress"/>). The link of LLVM 15.0.6 ends in its own vectorizer
+	/// on that code (a segmentation fault in BoUpSLP::setInsertPointAfterBundle; Tests/Vectors at arm64-v1,
+	/// release builds only), so with LLVM 15 the vectors travel in the registers of the platform, which is
+	/// slower where a vector lives across the rounds of a loop. LLVM 19 (Xcode) and 22 build it; nothing
+	/// between 15 and 19 was tried.
+	/// </summary>
+	public bool VectorsOfCByAddress => Major >= 16;
+
 	// ---- which LLVM a Clang is ----
 
 	/// <summary>The LLVM of a Clang, asked once for each path. A Clang that does not say goes as the newest.</summary>
