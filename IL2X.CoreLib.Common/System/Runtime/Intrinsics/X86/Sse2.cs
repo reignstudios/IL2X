@@ -922,6 +922,24 @@ namespace System.Runtime.Intrinsics.X86
 		[NativeExtern(NativeTarget.C, "_mm_set_epi64x", Header = "il2x_simd.h")]
 		internal static extern Vector128<long> SetVector128Reversed(long e1, long e0);
 
+		[NativeExtern(NativeTarget.C, "il2x_mm_loadu_si32", Header = "il2x_simd.h")]
+		public static extern Vector128<int> LoadScalarVector128(int* address);
+
+		[NativeExtern(NativeTarget.C, "il2x_mm_loadu_si32", Header = "il2x_simd.h")]
+		public static extern Vector128<uint> LoadScalarVector128(uint* address);
+
+		[NativeExtern(NativeTarget.C, "il2x_mm_maskmoveu_si128", Header = "il2x_simd.h")]
+		public static extern void MaskMove(Vector128<byte> source, Vector128<byte> mask, byte* address);
+
+		[NativeExtern(NativeTarget.C, "il2x_mm_maskmoveu_si128", Header = "il2x_simd.h")]
+		public static extern void MaskMove(Vector128<sbyte> source, Vector128<sbyte> mask, sbyte* address);
+
+		[NativeExtern(NativeTarget.C, "il2x_mm_storeu_si32", Header = "il2x_simd.h")]
+		public static extern void StoreScalar(int* address, Vector128<int> source);
+
+		[NativeExtern(NativeTarget.C, "il2x_mm_storeu_si32", Header = "il2x_simd.h")]
+		public static extern void StoreScalar(uint* address, Vector128<uint> source);
+
 		/// <summary>The instructions that only exist in 64 bit processes.</summary>
 		[InstructionSet(InstructionSet.Sse2, Is64Bit = true)]
 		public new abstract class X64 : Sse.X64

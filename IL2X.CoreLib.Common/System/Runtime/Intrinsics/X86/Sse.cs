@@ -260,6 +260,27 @@ namespace System.Runtime.Intrinsics.X86
 		[NativeExtern(NativeTarget.C, "_mm_cvtss_f32", Header = "il2x_simd.h")]
 		internal static extern float ToScalar(Vector128<float> value);
 
+		[NativeExtern(NativeTarget.C, "il2x_mm_rcp_ss_2", Header = "il2x_simd.h")]
+		public static extern Vector128<float> ReciprocalScalar(Vector128<float> upper, Vector128<float> value);
+
+		[NativeExtern(NativeTarget.C, "il2x_mm_rsqrt_ss_2", Header = "il2x_simd.h")]
+		public static extern Vector128<float> ReciprocalSqrtScalar(Vector128<float> upper, Vector128<float> value);
+
+		[NativeExtern(NativeTarget.C, "il2x_mm_sqrt_ss_2", Header = "il2x_simd.h")]
+		public static extern Vector128<float> SqrtScalar(Vector128<float> upper, Vector128<float> value);
+
+		[NativeExtern(NativeTarget.C, "il2x_mm_prefetch_t0", Header = "il2x_simd.h")]
+		public static extern void Prefetch0(void* address);
+
+		[NativeExtern(NativeTarget.C, "il2x_mm_prefetch_t1", Header = "il2x_simd.h")]
+		public static extern void Prefetch1(void* address);
+
+		[NativeExtern(NativeTarget.C, "il2x_mm_prefetch_t2", Header = "il2x_simd.h")]
+		public static extern void Prefetch2(void* address);
+
+		[NativeExtern(NativeTarget.C, "il2x_mm_prefetch_nta", Header = "il2x_simd.h")]
+		public static extern void PrefetchNonTemporal(void* address);
+
 		/// <summary>The instructions that only exist in 64 bit processes.</summary>
 		[InstructionSet(InstructionSet.Sse, Is64Bit = true)]
 		public new abstract class X64 : X86Base.X64

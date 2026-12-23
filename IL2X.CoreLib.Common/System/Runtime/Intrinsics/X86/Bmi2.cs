@@ -20,6 +20,25 @@ namespace System.Runtime.Intrinsics.X86
 		[NativeExtern(NativeTarget.C, "_pext_u32", Header = "il2x_simd.h")]
 		public static extern uint ParallelBitExtract(uint value, uint mask);
 
+		/// <summary>The upper half of the product of two numbers.</summary>
+		public static uint MultiplyNoFlags(uint left, uint right)
+		{
+			uint high;
+			MultiplyLow(left, right, &high);
+			return high;
+		}
+
+		/// <summary>The upper half of the product of two numbers; the lower half is written to <paramref name="low"/>.</summary>
+		public static uint MultiplyNoFlags(uint left, uint right, uint* low)
+		{
+			uint high;
+			*low = MultiplyLow(left, right, &high);
+			return high;
+		}
+
+		[NativeExtern(NativeTarget.C, "il2x_mulx_u32", Header = "il2x_simd.h")]
+		private static extern uint MultiplyLow(uint left, uint right, uint* high);
+
 		/// <summary>The instructions that only exist in 64 bit processes.</summary>
 		[InstructionSet(InstructionSet.Bmi2, Is64Bit = true)]
 		public new abstract class X64 : X86Base.X64
@@ -36,6 +55,25 @@ namespace System.Runtime.Intrinsics.X86
 
 			[NativeExtern(NativeTarget.C, "_pext_u64", Header = "il2x_simd.h")]
 			public static extern ulong ParallelBitExtract(ulong value, ulong mask);
+
+			/// <summary>The upper half of the product of two numbers.</summary>
+			public static ulong MultiplyNoFlags(ulong left, ulong right)
+			{
+				ulong high;
+				MultiplyLow(left, right, &high);
+				return high;
+			}
+
+			/// <summary>The upper half of the product of two numbers; the lower half is written to <paramref name="low"/>.</summary>
+			public static ulong MultiplyNoFlags(ulong left, ulong right, ulong* low)
+			{
+				ulong high;
+				*low = MultiplyLow(left, right, &high);
+				return high;
+			}
+
+			[NativeExtern(NativeTarget.C, "il2x_mulx_u64", Header = "il2x_simd.h")]
+			private static extern ulong MultiplyLow(ulong left, ulong right, ulong* high);
 		}
 	}
 }

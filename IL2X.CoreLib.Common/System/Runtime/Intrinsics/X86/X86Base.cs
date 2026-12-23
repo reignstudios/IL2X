@@ -14,9 +14,8 @@ namespace System.Runtime.Intrinsics.X86
 	// Deviations from .NET:
 	//  - Arguments marked [ConstantExpected] must be constants: they are immediate operands of the instruction,
 	//    and there is no fallback for values only known at run time.
-	//  - Not every method of .NET exists: gather, masked moves, string comparison (SSE4.2), prefetching and
-	//    the overloads taking pointers where a vector overload does the same are missing, as are the
-	//    instruction sets without a class here.
+	//  - The classes here have every method of .NET 11 but DivRem, which
+	//    .NET marks as experimental. The instruction sets without a class here are missing.
 	//  - AVX-512 (Avx512F, Avx512BW, Avx512CD, Avx512DQ) is one unit, see IL2X.InstructionSet.Avx512F.
 	//    Avx512Vbmi, Avx512Vbmi2 and AvxVnni.V512 are extensions on top of it (--simd-extension avx512vbmi,
 	//    avx512vbmi2, avx512vnni).
@@ -34,6 +33,17 @@ namespace System.Runtime.Intrinsics.X86
 
 		[NativeExtern(NativeTarget.C, "_mm_pause", Header = "il2x_simd.h")]
 		public static extern void Pause();
+
+		/// <summary>What the CPU says about itself: the four registers of CPUID for a function and a sub function.</summary>
+		public static (int Eax, int Ebx, int Ecx, int Edx) CpuId(int functionId, int subFunctionId)
+		{
+			int* registers = stackalloc int[4];
+			CpuId(registers, functionId, subFunctionId);
+			return (registers[0], registers[1], registers[2], registers[3]);
+		}
+
+		[NativeExtern(NativeTarget.C, "il2x_x86_cpuid", Header = "il2x_simd.h")]
+		private static extern void CpuId(int* registers, int functionId, int subFunctionId);
 
 		/// <summary>The instructions that only exist in 64 bit processes.</summary>
 		[InstructionSet(InstructionSet.X86Base, Is64Bit = true)]

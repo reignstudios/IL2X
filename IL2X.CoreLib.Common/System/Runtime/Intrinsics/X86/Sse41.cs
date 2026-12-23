@@ -367,6 +367,45 @@ namespace System.Runtime.Intrinsics.X86
 		[NativeExtern(NativeTarget.C, "_mm_stream_load_si128", Header = "il2x_simd.h")]
 		public static extern Vector128<ulong> LoadAlignedVector128NonTemporal(ulong* address);
 
+		[NativeExtern(NativeTarget.C, "il2x_mm_extract_ps_f32", Header = "il2x_simd.h")]
+		public static extern float Extract(Vector128<float> value, [ConstantExpected] byte index);
+
+		[NativeExtern(NativeTarget.C, "il2x_mm_cvtepu8_epi16_at", Header = "il2x_simd.h")]
+		public static extern Vector128<short> ConvertToVector128Int16(byte* address);
+
+		[NativeExtern(NativeTarget.C, "il2x_mm_cvtepi8_epi16_at", Header = "il2x_simd.h")]
+		public static extern Vector128<short> ConvertToVector128Int16(sbyte* address);
+
+		[NativeExtern(NativeTarget.C, "il2x_mm_cvtepu8_epi32_at", Header = "il2x_simd.h")]
+		public static extern Vector128<int> ConvertToVector128Int32(byte* address);
+
+		[NativeExtern(NativeTarget.C, "il2x_mm_cvtepi16_epi32_at", Header = "il2x_simd.h")]
+		public static extern Vector128<int> ConvertToVector128Int32(short* address);
+
+		[NativeExtern(NativeTarget.C, "il2x_mm_cvtepi8_epi32_at", Header = "il2x_simd.h")]
+		public static extern Vector128<int> ConvertToVector128Int32(sbyte* address);
+
+		[NativeExtern(NativeTarget.C, "il2x_mm_cvtepu16_epi32_at", Header = "il2x_simd.h")]
+		public static extern Vector128<int> ConvertToVector128Int32(ushort* address);
+
+		[NativeExtern(NativeTarget.C, "il2x_mm_cvtepu8_epi64_at", Header = "il2x_simd.h")]
+		public static extern Vector128<long> ConvertToVector128Int64(byte* address);
+
+		[NativeExtern(NativeTarget.C, "il2x_mm_cvtepi16_epi64_at", Header = "il2x_simd.h")]
+		public static extern Vector128<long> ConvertToVector128Int64(short* address);
+
+		[NativeExtern(NativeTarget.C, "il2x_mm_cvtepi32_epi64_at", Header = "il2x_simd.h")]
+		public static extern Vector128<long> ConvertToVector128Int64(int* address);
+
+		[NativeExtern(NativeTarget.C, "il2x_mm_cvtepi8_epi64_at", Header = "il2x_simd.h")]
+		public static extern Vector128<long> ConvertToVector128Int64(sbyte* address);
+
+		[NativeExtern(NativeTarget.C, "il2x_mm_cvtepu16_epi64_at", Header = "il2x_simd.h")]
+		public static extern Vector128<long> ConvertToVector128Int64(ushort* address);
+
+		[NativeExtern(NativeTarget.C, "il2x_mm_cvtepu32_epi64_at", Header = "il2x_simd.h")]
+		public static extern Vector128<long> ConvertToVector128Int64(uint* address);
+
 		/// <summary>The instructions that only exist in 64 bit processes.</summary>
 		[InstructionSet(InstructionSet.Sse41, Is64Bit = true)]
 		public new abstract class X64 : Ssse3.X64

@@ -542,6 +542,102 @@
 #define il2x_mm_reduce_sd_1(value, control) _mm_reduce_sd(value, value, control)
 #define il2x_mm_reduce_ss_1(value, control) _mm_reduce_ss(value, value, control)
 
+/*
+ * The methods that take an address in place of a vector, and the ones that pick elements by a mask (SSE to AVX2).
+ * A number of 2 or 4 bytes is read and written byte by byte, since the address may be any, and what is read
+ * is as many bytes as the instruction of .NET reads there. The mask of the floating point forms of AVX is
+ * a vector of floats in .NET and one of whole numbers in C.
+ */
+#if defined(IL2X_GNU_EXTENSIONS)
+IL2X_SIMD_INLINE __m128i il2x_mm_loadu_si16(const void* address) { unsigned short value; __builtin_memcpy(&value, address, 2); return _mm_cvtsi32_si128(value); }
+IL2X_SIMD_INLINE __m128i il2x_mm_loadu_si32(const void* address) { int value; __builtin_memcpy(&value, address, 4); return _mm_cvtsi32_si128(value); }
+IL2X_SIMD_INLINE void il2x_mm_storeu_si32(void* address, __m128i source) { int value = _mm_cvtsi128_si32(source); __builtin_memcpy(address, &value, 4); }
+#else
+#define il2x_mm_loadu_si16(address) _mm_loadu_si16(address)
+#define il2x_mm_loadu_si32(address) _mm_loadu_si32(address)
+#define il2x_mm_storeu_si32(address, source) _mm_storeu_si32(address, source)
+#endif
+#define il2x_mm_maskload_pd(address, mask) _mm_maskload_pd(address, _mm_castpd_si128(mask))
+#define il2x_mm_maskload_ps(address, mask) _mm_maskload_ps(address, _mm_castps_si128(mask))
+#define il2x_mm256_maskload_pd(address, mask) _mm256_maskload_pd(address, _mm256_castpd_si256(mask))
+#define il2x_mm256_maskload_ps(address, mask) _mm256_maskload_ps(address, _mm256_castps_si256(mask))
+#define il2x_mm_maskstore_pd(address, mask, source) _mm_maskstore_pd(address, _mm_castpd_si128(mask), source)
+#define il2x_mm256_maskstore_pd(address, mask, source) _mm256_maskstore_pd(address, _mm256_castpd_si256(mask), source)
+#define il2x_mm_maskstore_ps(address, mask, source) _mm_maskstore_ps(address, _mm_castps_si128(mask), source)
+#define il2x_mm256_maskstore_ps(address, mask, source) _mm256_maskstore_ps(address, _mm256_castps_si256(mask), source)
+#define il2x_mm_broadcastb_at(address) _mm_broadcastb_epi8(_mm_cvtsi32_si128(*(const unsigned char*)(address)))
+#define il2x_mm_broadcastw_at(address) _mm_broadcastw_epi16(il2x_mm_loadu_si16(address))
+#define il2x_mm_broadcastd_at(address) _mm_broadcastd_epi32(il2x_mm_loadu_si32(address))
+#define il2x_mm_broadcastq_at(address) _mm_broadcastq_epi64(_mm_loadl_epi64((const __m128i*)(address)))
+#define il2x_mm256_broadcastb_at(address) _mm256_broadcastb_epi8(_mm_cvtsi32_si128(*(const unsigned char*)(address)))
+#define il2x_mm256_broadcastsi128_at(address) _mm256_broadcastsi128_si256(_mm_loadu_si128((const __m128i*)(address)))
+#define il2x_mm256_broadcastw_at(address) _mm256_broadcastw_epi16(il2x_mm_loadu_si16(address))
+#define il2x_mm256_cvtepu8_epi16_at(address) _mm256_cvtepu8_epi16(_mm_loadu_si128((const __m128i*)(address)))
+#define il2x_mm256_cvtepi8_epi16_at(address) _mm256_cvtepi8_epi16(_mm_loadu_si128((const __m128i*)(address)))
+#define il2x_mm256_broadcastd_at(address) _mm256_broadcastd_epi32(il2x_mm_loadu_si32(address))
+#define il2x_mm256_cvtepu8_epi32_at(address) _mm256_cvtepu8_epi32(_mm_loadl_epi64((const __m128i*)(address)))
+#define il2x_mm256_cvtepi16_epi32_at(address) _mm256_cvtepi16_epi32(_mm_loadu_si128((const __m128i*)(address)))
+#define il2x_mm256_cvtepi8_epi32_at(address) _mm256_cvtepi8_epi32(_mm_loadl_epi64((const __m128i*)(address)))
+#define il2x_mm256_cvtepu16_epi32_at(address) _mm256_cvtepu16_epi32(_mm_loadu_si128((const __m128i*)(address)))
+#define il2x_mm256_broadcastq_at(address) _mm256_broadcastq_epi64(_mm_loadl_epi64((const __m128i*)(address)))
+#define il2x_mm256_cvtepu8_epi64_at(address) _mm256_cvtepu8_epi64(il2x_mm_loadu_si32(address))
+#define il2x_mm256_cvtepi16_epi64_at(address) _mm256_cvtepi16_epi64(_mm_loadl_epi64((const __m128i*)(address)))
+#define il2x_mm256_cvtepi32_epi64_at(address) _mm256_cvtepi32_epi64(_mm_loadu_si128((const __m128i*)(address)))
+#define il2x_mm256_cvtepi8_epi64_at(address) _mm256_cvtepi8_epi64(il2x_mm_loadu_si32(address))
+#define il2x_mm256_cvtepu16_epi64_at(address) _mm256_cvtepu16_epi64(_mm_loadl_epi64((const __m128i*)(address)))
+#define il2x_mm256_cvtepu32_epi64_at(address) _mm256_cvtepu32_epi64(_mm_loadu_si128((const __m128i*)(address)))
+#define il2x_mm_rcp_ss_2(upper, value) _mm_move_ss(upper, _mm_rcp_ss(value))
+#define il2x_mm_rsqrt_ss_2(upper, value) _mm_move_ss(upper, _mm_rsqrt_ss(value))
+#define il2x_mm_sqrt_ss_2(upper, value) _mm_move_ss(upper, _mm_sqrt_ss(value))
+#define il2x_mm_prefetch_t0(address) _mm_prefetch((const char*)(address), _MM_HINT_T0)
+#define il2x_mm_prefetch_t1(address) _mm_prefetch((const char*)(address), _MM_HINT_T1)
+#define il2x_mm_prefetch_t2(address) _mm_prefetch((const char*)(address), _MM_HINT_T2)
+#define il2x_mm_prefetch_nta(address) _mm_prefetch((const char*)(address), _MM_HINT_NTA)
+#define il2x_mm_maskmoveu_si128(source, mask, address) _mm_maskmoveu_si128(source, mask, (char*)(address))
+#define il2x_mm_extract_ps_f32(value, index) _mm_cvtss_f32(_mm_castsi128_ps(_mm_cvtsi32_si128(_mm_extract_ps(value, index))))
+#define il2x_mm_cvtepu8_epi16_at(address) _mm_cvtepu8_epi16(_mm_loadl_epi64((const __m128i*)(address)))
+#define il2x_mm_cvtepi8_epi16_at(address) _mm_cvtepi8_epi16(_mm_loadl_epi64((const __m128i*)(address)))
+#define il2x_mm_cvtepu8_epi32_at(address) _mm_cvtepu8_epi32(il2x_mm_loadu_si32(address))
+#define il2x_mm_cvtepi16_epi32_at(address) _mm_cvtepi16_epi32(_mm_loadl_epi64((const __m128i*)(address)))
+#define il2x_mm_cvtepi8_epi32_at(address) _mm_cvtepi8_epi32(il2x_mm_loadu_si32(address))
+#define il2x_mm_cvtepu16_epi32_at(address) _mm_cvtepu16_epi32(_mm_loadl_epi64((const __m128i*)(address)))
+#define il2x_mm_cvtepu8_epi64_at(address) _mm_cvtepu8_epi64(il2x_mm_loadu_si16(address))
+#define il2x_mm_cvtepi16_epi64_at(address) _mm_cvtepi16_epi64(il2x_mm_loadu_si32(address))
+#define il2x_mm_cvtepi32_epi64_at(address) _mm_cvtepi32_epi64(_mm_loadl_epi64((const __m128i*)(address)))
+#define il2x_mm_cvtepi8_epi64_at(address) _mm_cvtepi8_epi64(il2x_mm_loadu_si16(address))
+#define il2x_mm_cvtepu16_epi64_at(address) _mm_cvtepu16_epi64(il2x_mm_loadu_si32(address))
+#define il2x_mm_cvtepu32_epi64_at(address) _mm_cvtepu32_epi64(_mm_loadl_epi64((const __m128i*)(address)))
+
+/*
+ * BMI2 and CPUID. The product of two 32 bit numbers is plain C: GCC has no _mulx_u32 for 64 bit programs, and the
+ * compilers pick the instruction themselves.
+ */
+IL2X_SIMD_INLINE il2x_u32 il2x_mulx_u32(il2x_u32 left, il2x_u32 right, void* high)
+{
+	il2x_u64 product = (il2x_u64)left * right;
+	*(il2x_u32*)high = (il2x_u32)(product >> 32);
+	return (il2x_u32)product;
+}
+#define il2x_mulx_u64(left, right, high) ((il2x_u64)_mulx_u64(left, right, (void*)(high)))
+
+#if !defined(IL2X_COMPILER_MSVC)
+#include <cpuid.h>
+#endif
+IL2X_SIMD_INLINE void il2x_x86_cpuid(void* registers, il2x_i32 function, il2x_i32 subFunction)
+{
+#if defined(IL2X_COMPILER_MSVC)
+	__cpuidex((int*)registers, function, subFunction);
+#else
+	unsigned int a = 0, b = 0, c = 0, d = 0;
+	il2x_i32* values = (il2x_i32*)registers;
+	__cpuid_count(function, subFunction, a, b, c, d);
+	values[0] = (il2x_i32)a;
+	values[1] = (il2x_i32)b;
+	values[2] = (il2x_i32)c;
+	values[3] = (il2x_i32)d;
+#endif
+}
+
 #elif defined(IL2X_SIMD_ARM)
 
 /* NEON has one vector type per element type */

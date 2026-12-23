@@ -766,6 +766,30 @@ namespace System.Runtime.Intrinsics.X86
 		[NativeExtern(NativeTarget.C, "_mm256_set1_epi64x", Header = "il2x_simd.h")]
 		internal static extern Vector256<long> SetAllVector256(long value);
 
+		[NativeExtern(NativeTarget.C, "il2x_mm_maskload_pd", Header = "il2x_simd.h")]
+		public static extern Vector128<double> MaskLoad(double* address, Vector128<double> mask);
+
+		[NativeExtern(NativeTarget.C, "il2x_mm_maskload_ps", Header = "il2x_simd.h")]
+		public static extern Vector128<float> MaskLoad(float* address, Vector128<float> mask);
+
+		[NativeExtern(NativeTarget.C, "il2x_mm256_maskload_pd", Header = "il2x_simd.h")]
+		public static extern Vector256<double> MaskLoad(double* address, Vector256<double> mask);
+
+		[NativeExtern(NativeTarget.C, "il2x_mm256_maskload_ps", Header = "il2x_simd.h")]
+		public static extern Vector256<float> MaskLoad(float* address, Vector256<float> mask);
+
+		[NativeExtern(NativeTarget.C, "il2x_mm_maskstore_pd", Header = "il2x_simd.h")]
+		public static extern void MaskStore(double* address, Vector128<double> mask, Vector128<double> source);
+
+		[NativeExtern(NativeTarget.C, "il2x_mm256_maskstore_pd", Header = "il2x_simd.h")]
+		public static extern void MaskStore(double* address, Vector256<double> mask, Vector256<double> source);
+
+		[NativeExtern(NativeTarget.C, "il2x_mm_maskstore_ps", Header = "il2x_simd.h")]
+		public static extern void MaskStore(float* address, Vector128<float> mask, Vector128<float> source);
+
+		[NativeExtern(NativeTarget.C, "il2x_mm256_maskstore_ps", Header = "il2x_simd.h")]
+		public static extern void MaskStore(float* address, Vector256<float> mask, Vector256<float> source);
+
 		/// <summary>The instructions that only exist in 64 bit processes.</summary>
 		[InstructionSet(InstructionSet.Avx, Is64Bit = true)]
 		public new abstract class X64 : Sse42.X64

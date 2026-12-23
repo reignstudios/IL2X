@@ -17,6 +17,9 @@ namespace System.Runtime.Intrinsics.X86
 		[NativeExtern(NativeTarget.C, "_bextr_u32", Header = "il2x_simd.h")]
 		public static extern uint BitFieldExtract(uint value, byte start, byte length);
 
+		/// <summary>The same with both numbers in one: the first bit in the low byte of <paramref name="control"/>, the count in the next.</summary>
+		public static uint BitFieldExtract(uint value, ushort control) => BitFieldExtract(value, (byte)control, (byte)(control >> 8));
+
 		[NativeExtern(NativeTarget.C, "_blsi_u32", Header = "il2x_simd.h")]
 		public static extern uint ExtractLowestSetBit(uint value);
 
@@ -42,6 +45,9 @@ namespace System.Runtime.Intrinsics.X86
 
 			[NativeExtern(NativeTarget.C, "_bextr_u64", Header = "il2x_simd.h")]
 			public static extern ulong BitFieldExtract(ulong value, byte start, byte length);
+
+			/// <summary>The same with both numbers in one: the first bit in the low byte of <paramref name="control"/>, the count in the next.</summary>
+			public static ulong BitFieldExtract(ulong value, ushort control) => BitFieldExtract(value, (byte)control, (byte)(control >> 8));
 
 			[NativeExtern(NativeTarget.C, "_blsi_u64", Header = "il2x_simd.h")]
 			public static extern ulong ExtractLowestSetBit(ulong value);

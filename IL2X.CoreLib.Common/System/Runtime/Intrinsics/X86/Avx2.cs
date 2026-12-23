@@ -881,6 +881,315 @@ namespace System.Runtime.Intrinsics.X86
 		[NativeExtern(NativeTarget.C, "_mm256_stream_load_si256", Header = "il2x_simd.h")]
 		public static extern Vector256<ulong> LoadAlignedVector256NonTemporal(ulong* address);
 
+		[NativeExtern(NativeTarget.C, "_mm256_cvtsi256_si32", Header = "il2x_simd.h")]
+		public static extern int ConvertToInt32(Vector256<int> value);
+
+		[NativeExtern(NativeTarget.C, "_mm256_cvtsi256_si32", Header = "il2x_simd.h")]
+		public static extern uint ConvertToUInt32(Vector256<uint> value);
+
+		[NativeExtern(NativeTarget.C, "il2x_mm_broadcastb_at", Header = "il2x_simd.h")]
+		public static extern Vector128<byte> BroadcastScalarToVector128(byte* source);
+
+		[NativeExtern(NativeTarget.C, "_mm_mask_i32gather_pd", Header = "il2x_simd.h")]
+		public static extern Vector128<double> GatherMaskVector128(Vector128<double> source, double* baseAddress, Vector128<int> index, Vector128<double> mask, [ConstantExpected(Min = (byte)1, Max = (byte)8)] byte scale);
+
+		[NativeExtern(NativeTarget.C, "_mm_mask_i64gather_pd", Header = "il2x_simd.h")]
+		public static extern Vector128<double> GatherMaskVector128(Vector128<double> source, double* baseAddress, Vector128<long> index, Vector128<double> mask, [ConstantExpected(Min = (byte)1, Max = (byte)8)] byte scale);
+
+		[NativeExtern(NativeTarget.C, "_mm_i32gather_pd", Header = "il2x_simd.h")]
+		public static extern Vector128<double> GatherVector128(double* baseAddress, Vector128<int> index, [ConstantExpected(Min = (byte)1, Max = (byte)8)] byte scale);
+
+		[NativeExtern(NativeTarget.C, "_mm_i64gather_pd", Header = "il2x_simd.h")]
+		public static extern Vector128<double> GatherVector128(double* baseAddress, Vector128<long> index, [ConstantExpected(Min = (byte)1, Max = (byte)8)] byte scale);
+
+		[NativeExtern(NativeTarget.C, "il2x_mm_broadcastw_at", Header = "il2x_simd.h")]
+		public static extern Vector128<short> BroadcastScalarToVector128(short* source);
+
+		[NativeExtern(NativeTarget.C, "il2x_mm_broadcastd_at", Header = "il2x_simd.h")]
+		public static extern Vector128<int> BroadcastScalarToVector128(int* source);
+
+		[NativeExtern(NativeTarget.C, "_mm_mask_i32gather_epi32", Header = "il2x_simd.h")]
+		public static extern Vector128<int> GatherMaskVector128(Vector128<int> source, int* baseAddress, Vector128<int> index, Vector128<int> mask, [ConstantExpected(Min = (byte)1, Max = (byte)8)] byte scale);
+
+		[NativeExtern(NativeTarget.C, "_mm_mask_i64gather_epi32", Header = "il2x_simd.h")]
+		public static extern Vector128<int> GatherMaskVector128(Vector128<int> source, int* baseAddress, Vector128<long> index, Vector128<int> mask, [ConstantExpected(Min = (byte)1, Max = (byte)8)] byte scale);
+
+		[NativeExtern(NativeTarget.C, "_mm256_mask_i64gather_epi32", Header = "il2x_simd.h")]
+		public static extern Vector128<int> GatherMaskVector128(Vector128<int> source, int* baseAddress, Vector256<long> index, Vector128<int> mask, [ConstantExpected(Min = (byte)1, Max = (byte)8)] byte scale);
+
+		[NativeExtern(NativeTarget.C, "_mm_i32gather_epi32", Header = "il2x_simd.h")]
+		public static extern Vector128<int> GatherVector128(int* baseAddress, Vector128<int> index, [ConstantExpected(Min = (byte)1, Max = (byte)8)] byte scale);
+
+		[NativeExtern(NativeTarget.C, "_mm_i64gather_epi32", Header = "il2x_simd.h")]
+		public static extern Vector128<int> GatherVector128(int* baseAddress, Vector128<long> index, [ConstantExpected(Min = (byte)1, Max = (byte)8)] byte scale);
+
+		[NativeExtern(NativeTarget.C, "_mm256_i64gather_epi32", Header = "il2x_simd.h")]
+		public static extern Vector128<int> GatherVector128(int* baseAddress, Vector256<long> index, [ConstantExpected(Min = (byte)1, Max = (byte)8)] byte scale);
+
+		[NativeExtern(NativeTarget.C, "_mm_maskload_epi32", Header = "il2x_simd.h")]
+		public static extern Vector128<int> MaskLoad(int* address, Vector128<int> mask);
+
+		[NativeExtern(NativeTarget.C, "il2x_mm_broadcastq_at", Header = "il2x_simd.h")]
+		public static extern Vector128<long> BroadcastScalarToVector128(long* source);
+
+		[NativeExtern(NativeTarget.C, "_mm_mask_i32gather_epi64", Header = "il2x_simd.h")]
+		public static extern Vector128<long> GatherMaskVector128(Vector128<long> source, long* baseAddress, Vector128<int> index, Vector128<long> mask, [ConstantExpected(Min = (byte)1, Max = (byte)8)] byte scale);
+
+		[NativeExtern(NativeTarget.C, "_mm_mask_i64gather_epi64", Header = "il2x_simd.h")]
+		public static extern Vector128<long> GatherMaskVector128(Vector128<long> source, long* baseAddress, Vector128<long> index, Vector128<long> mask, [ConstantExpected(Min = (byte)1, Max = (byte)8)] byte scale);
+
+		[NativeExtern(NativeTarget.C, "_mm_i32gather_epi64", Header = "il2x_simd.h")]
+		public static extern Vector128<long> GatherVector128(long* baseAddress, Vector128<int> index, [ConstantExpected(Min = (byte)1, Max = (byte)8)] byte scale);
+
+		[NativeExtern(NativeTarget.C, "_mm_i64gather_epi64", Header = "il2x_simd.h")]
+		public static extern Vector128<long> GatherVector128(long* baseAddress, Vector128<long> index, [ConstantExpected(Min = (byte)1, Max = (byte)8)] byte scale);
+
+		[NativeExtern(NativeTarget.C, "_mm_maskload_epi64", Header = "il2x_simd.h")]
+		public static extern Vector128<long> MaskLoad(long* address, Vector128<long> mask);
+
+		[NativeExtern(NativeTarget.C, "il2x_mm_broadcastb_at", Header = "il2x_simd.h")]
+		public static extern Vector128<sbyte> BroadcastScalarToVector128(sbyte* source);
+
+		[NativeExtern(NativeTarget.C, "_mm_mask_i32gather_ps", Header = "il2x_simd.h")]
+		public static extern Vector128<float> GatherMaskVector128(Vector128<float> source, float* baseAddress, Vector128<int> index, Vector128<float> mask, [ConstantExpected(Min = (byte)1, Max = (byte)8)] byte scale);
+
+		[NativeExtern(NativeTarget.C, "_mm_mask_i64gather_ps", Header = "il2x_simd.h")]
+		public static extern Vector128<float> GatherMaskVector128(Vector128<float> source, float* baseAddress, Vector128<long> index, Vector128<float> mask, [ConstantExpected(Min = (byte)1, Max = (byte)8)] byte scale);
+
+		[NativeExtern(NativeTarget.C, "_mm256_mask_i64gather_ps", Header = "il2x_simd.h")]
+		public static extern Vector128<float> GatherMaskVector128(Vector128<float> source, float* baseAddress, Vector256<long> index, Vector128<float> mask, [ConstantExpected(Min = (byte)1, Max = (byte)8)] byte scale);
+
+		[NativeExtern(NativeTarget.C, "_mm_i32gather_ps", Header = "il2x_simd.h")]
+		public static extern Vector128<float> GatherVector128(float* baseAddress, Vector128<int> index, [ConstantExpected(Min = (byte)1, Max = (byte)8)] byte scale);
+
+		[NativeExtern(NativeTarget.C, "_mm_i64gather_ps", Header = "il2x_simd.h")]
+		public static extern Vector128<float> GatherVector128(float* baseAddress, Vector128<long> index, [ConstantExpected(Min = (byte)1, Max = (byte)8)] byte scale);
+
+		[NativeExtern(NativeTarget.C, "_mm256_i64gather_ps", Header = "il2x_simd.h")]
+		public static extern Vector128<float> GatherVector128(float* baseAddress, Vector256<long> index, [ConstantExpected(Min = (byte)1, Max = (byte)8)] byte scale);
+
+		[NativeExtern(NativeTarget.C, "il2x_mm_broadcastw_at", Header = "il2x_simd.h")]
+		public static extern Vector128<ushort> BroadcastScalarToVector128(ushort* source);
+
+		[NativeExtern(NativeTarget.C, "il2x_mm_broadcastd_at", Header = "il2x_simd.h")]
+		public static extern Vector128<uint> BroadcastScalarToVector128(uint* source);
+
+		[NativeExtern(NativeTarget.C, "_mm_mask_i32gather_epi32", Header = "il2x_simd.h")]
+		public static extern Vector128<uint> GatherMaskVector128(Vector128<uint> source, uint* baseAddress, Vector128<int> index, Vector128<uint> mask, [ConstantExpected(Min = (byte)1, Max = (byte)8)] byte scale);
+
+		[NativeExtern(NativeTarget.C, "_mm_mask_i64gather_epi32", Header = "il2x_simd.h")]
+		public static extern Vector128<uint> GatherMaskVector128(Vector128<uint> source, uint* baseAddress, Vector128<long> index, Vector128<uint> mask, [ConstantExpected(Min = (byte)1, Max = (byte)8)] byte scale);
+
+		[NativeExtern(NativeTarget.C, "_mm256_mask_i64gather_epi32", Header = "il2x_simd.h")]
+		public static extern Vector128<uint> GatherMaskVector128(Vector128<uint> source, uint* baseAddress, Vector256<long> index, Vector128<uint> mask, [ConstantExpected(Min = (byte)1, Max = (byte)8)] byte scale);
+
+		[NativeExtern(NativeTarget.C, "_mm_i32gather_epi32", Header = "il2x_simd.h")]
+		public static extern Vector128<uint> GatherVector128(uint* baseAddress, Vector128<int> index, [ConstantExpected(Min = (byte)1, Max = (byte)8)] byte scale);
+
+		[NativeExtern(NativeTarget.C, "_mm_i64gather_epi32", Header = "il2x_simd.h")]
+		public static extern Vector128<uint> GatherVector128(uint* baseAddress, Vector128<long> index, [ConstantExpected(Min = (byte)1, Max = (byte)8)] byte scale);
+
+		[NativeExtern(NativeTarget.C, "_mm256_i64gather_epi32", Header = "il2x_simd.h")]
+		public static extern Vector128<uint> GatherVector128(uint* baseAddress, Vector256<long> index, [ConstantExpected(Min = (byte)1, Max = (byte)8)] byte scale);
+
+		[NativeExtern(NativeTarget.C, "_mm_maskload_epi32", Header = "il2x_simd.h")]
+		public static extern Vector128<uint> MaskLoad(uint* address, Vector128<uint> mask);
+
+		[NativeExtern(NativeTarget.C, "il2x_mm_broadcastq_at", Header = "il2x_simd.h")]
+		public static extern Vector128<ulong> BroadcastScalarToVector128(ulong* source);
+
+		[NativeExtern(NativeTarget.C, "_mm_mask_i32gather_epi64", Header = "il2x_simd.h")]
+		public static extern Vector128<ulong> GatherMaskVector128(Vector128<ulong> source, ulong* baseAddress, Vector128<int> index, Vector128<ulong> mask, [ConstantExpected(Min = (byte)1, Max = (byte)8)] byte scale);
+
+		[NativeExtern(NativeTarget.C, "_mm_mask_i64gather_epi64", Header = "il2x_simd.h")]
+		public static extern Vector128<ulong> GatherMaskVector128(Vector128<ulong> source, ulong* baseAddress, Vector128<long> index, Vector128<ulong> mask, [ConstantExpected(Min = (byte)1, Max = (byte)8)] byte scale);
+
+		[NativeExtern(NativeTarget.C, "_mm_i32gather_epi64", Header = "il2x_simd.h")]
+		public static extern Vector128<ulong> GatherVector128(ulong* baseAddress, Vector128<int> index, [ConstantExpected(Min = (byte)1, Max = (byte)8)] byte scale);
+
+		[NativeExtern(NativeTarget.C, "_mm_i64gather_epi64", Header = "il2x_simd.h")]
+		public static extern Vector128<ulong> GatherVector128(ulong* baseAddress, Vector128<long> index, [ConstantExpected(Min = (byte)1, Max = (byte)8)] byte scale);
+
+		[NativeExtern(NativeTarget.C, "_mm_maskload_epi64", Header = "il2x_simd.h")]
+		public static extern Vector128<ulong> MaskLoad(ulong* address, Vector128<ulong> mask);
+
+		[NativeExtern(NativeTarget.C, "il2x_mm256_broadcastb_at", Header = "il2x_simd.h")]
+		public static extern Vector256<byte> BroadcastScalarToVector256(byte* source);
+
+		[NativeExtern(NativeTarget.C, "il2x_mm256_broadcastsi128_at", Header = "il2x_simd.h")]
+		public static extern Vector256<byte> BroadcastVector128ToVector256(byte* address);
+
+		[NativeExtern(NativeTarget.C, "_mm256_mask_i32gather_pd", Header = "il2x_simd.h")]
+		public static extern Vector256<double> GatherMaskVector256(Vector256<double> source, double* baseAddress, Vector128<int> index, Vector256<double> mask, [ConstantExpected(Min = (byte)1, Max = (byte)8)] byte scale);
+
+		[NativeExtern(NativeTarget.C, "_mm256_mask_i64gather_pd", Header = "il2x_simd.h")]
+		public static extern Vector256<double> GatherMaskVector256(Vector256<double> source, double* baseAddress, Vector256<long> index, Vector256<double> mask, [ConstantExpected(Min = (byte)1, Max = (byte)8)] byte scale);
+
+		[NativeExtern(NativeTarget.C, "_mm256_i32gather_pd", Header = "il2x_simd.h")]
+		public static extern Vector256<double> GatherVector256(double* baseAddress, Vector128<int> index, [ConstantExpected(Min = (byte)1, Max = (byte)8)] byte scale);
+
+		[NativeExtern(NativeTarget.C, "_mm256_i64gather_pd", Header = "il2x_simd.h")]
+		public static extern Vector256<double> GatherVector256(double* baseAddress, Vector256<long> index, [ConstantExpected(Min = (byte)1, Max = (byte)8)] byte scale);
+
+		[NativeExtern(NativeTarget.C, "il2x_mm256_broadcastw_at", Header = "il2x_simd.h")]
+		public static extern Vector256<short> BroadcastScalarToVector256(short* source);
+
+		[NativeExtern(NativeTarget.C, "il2x_mm256_broadcastsi128_at", Header = "il2x_simd.h")]
+		public static extern Vector256<short> BroadcastVector128ToVector256(short* address);
+
+		[NativeExtern(NativeTarget.C, "il2x_mm256_cvtepu8_epi16_at", Header = "il2x_simd.h")]
+		public static extern Vector256<short> ConvertToVector256Int16(byte* address);
+
+		[NativeExtern(NativeTarget.C, "il2x_mm256_cvtepi8_epi16_at", Header = "il2x_simd.h")]
+		public static extern Vector256<short> ConvertToVector256Int16(sbyte* address);
+
+		[NativeExtern(NativeTarget.C, "il2x_mm256_broadcastd_at", Header = "il2x_simd.h")]
+		public static extern Vector256<int> BroadcastScalarToVector256(int* source);
+
+		[NativeExtern(NativeTarget.C, "il2x_mm256_broadcastsi128_at", Header = "il2x_simd.h")]
+		public static extern Vector256<int> BroadcastVector128ToVector256(int* address);
+
+		[NativeExtern(NativeTarget.C, "il2x_mm256_cvtepu8_epi32_at", Header = "il2x_simd.h")]
+		public static extern Vector256<int> ConvertToVector256Int32(byte* address);
+
+		[NativeExtern(NativeTarget.C, "il2x_mm256_cvtepi16_epi32_at", Header = "il2x_simd.h")]
+		public static extern Vector256<int> ConvertToVector256Int32(short* address);
+
+		[NativeExtern(NativeTarget.C, "il2x_mm256_cvtepi8_epi32_at", Header = "il2x_simd.h")]
+		public static extern Vector256<int> ConvertToVector256Int32(sbyte* address);
+
+		[NativeExtern(NativeTarget.C, "il2x_mm256_cvtepu16_epi32_at", Header = "il2x_simd.h")]
+		public static extern Vector256<int> ConvertToVector256Int32(ushort* address);
+
+		[NativeExtern(NativeTarget.C, "_mm256_mask_i32gather_epi32", Header = "il2x_simd.h")]
+		public static extern Vector256<int> GatherMaskVector256(Vector256<int> source, int* baseAddress, Vector256<int> index, Vector256<int> mask, [ConstantExpected(Min = (byte)1, Max = (byte)8)] byte scale);
+
+		[NativeExtern(NativeTarget.C, "_mm256_i32gather_epi32", Header = "il2x_simd.h")]
+		public static extern Vector256<int> GatherVector256(int* baseAddress, Vector256<int> index, [ConstantExpected(Min = (byte)1, Max = (byte)8)] byte scale);
+
+		[NativeExtern(NativeTarget.C, "_mm256_maskload_epi32", Header = "il2x_simd.h")]
+		public static extern Vector256<int> MaskLoad(int* address, Vector256<int> mask);
+
+		[NativeExtern(NativeTarget.C, "il2x_mm256_broadcastq_at", Header = "il2x_simd.h")]
+		public static extern Vector256<long> BroadcastScalarToVector256(long* source);
+
+		[NativeExtern(NativeTarget.C, "il2x_mm256_broadcastsi128_at", Header = "il2x_simd.h")]
+		public static extern Vector256<long> BroadcastVector128ToVector256(long* address);
+
+		[NativeExtern(NativeTarget.C, "il2x_mm256_cvtepu8_epi64_at", Header = "il2x_simd.h")]
+		public static extern Vector256<long> ConvertToVector256Int64(byte* address);
+
+		[NativeExtern(NativeTarget.C, "il2x_mm256_cvtepi16_epi64_at", Header = "il2x_simd.h")]
+		public static extern Vector256<long> ConvertToVector256Int64(short* address);
+
+		[NativeExtern(NativeTarget.C, "il2x_mm256_cvtepi32_epi64_at", Header = "il2x_simd.h")]
+		public static extern Vector256<long> ConvertToVector256Int64(int* address);
+
+		[NativeExtern(NativeTarget.C, "il2x_mm256_cvtepi8_epi64_at", Header = "il2x_simd.h")]
+		public static extern Vector256<long> ConvertToVector256Int64(sbyte* address);
+
+		[NativeExtern(NativeTarget.C, "il2x_mm256_cvtepu16_epi64_at", Header = "il2x_simd.h")]
+		public static extern Vector256<long> ConvertToVector256Int64(ushort* address);
+
+		[NativeExtern(NativeTarget.C, "il2x_mm256_cvtepu32_epi64_at", Header = "il2x_simd.h")]
+		public static extern Vector256<long> ConvertToVector256Int64(uint* address);
+
+		[NativeExtern(NativeTarget.C, "_mm256_mask_i32gather_epi64", Header = "il2x_simd.h")]
+		public static extern Vector256<long> GatherMaskVector256(Vector256<long> source, long* baseAddress, Vector128<int> index, Vector256<long> mask, [ConstantExpected(Min = (byte)1, Max = (byte)8)] byte scale);
+
+		[NativeExtern(NativeTarget.C, "_mm256_mask_i64gather_epi64", Header = "il2x_simd.h")]
+		public static extern Vector256<long> GatherMaskVector256(Vector256<long> source, long* baseAddress, Vector256<long> index, Vector256<long> mask, [ConstantExpected(Min = (byte)1, Max = (byte)8)] byte scale);
+
+		[NativeExtern(NativeTarget.C, "_mm256_i32gather_epi64", Header = "il2x_simd.h")]
+		public static extern Vector256<long> GatherVector256(long* baseAddress, Vector128<int> index, [ConstantExpected(Min = (byte)1, Max = (byte)8)] byte scale);
+
+		[NativeExtern(NativeTarget.C, "_mm256_i64gather_epi64", Header = "il2x_simd.h")]
+		public static extern Vector256<long> GatherVector256(long* baseAddress, Vector256<long> index, [ConstantExpected(Min = (byte)1, Max = (byte)8)] byte scale);
+
+		[NativeExtern(NativeTarget.C, "_mm256_maskload_epi64", Header = "il2x_simd.h")]
+		public static extern Vector256<long> MaskLoad(long* address, Vector256<long> mask);
+
+		[NativeExtern(NativeTarget.C, "il2x_mm256_broadcastb_at", Header = "il2x_simd.h")]
+		public static extern Vector256<sbyte> BroadcastScalarToVector256(sbyte* source);
+
+		[NativeExtern(NativeTarget.C, "il2x_mm256_broadcastsi128_at", Header = "il2x_simd.h")]
+		public static extern Vector256<sbyte> BroadcastVector128ToVector256(sbyte* address);
+
+		[NativeExtern(NativeTarget.C, "_mm256_mask_i32gather_ps", Header = "il2x_simd.h")]
+		public static extern Vector256<float> GatherMaskVector256(Vector256<float> source, float* baseAddress, Vector256<int> index, Vector256<float> mask, [ConstantExpected(Min = (byte)1, Max = (byte)8)] byte scale);
+
+		[NativeExtern(NativeTarget.C, "_mm256_i32gather_ps", Header = "il2x_simd.h")]
+		public static extern Vector256<float> GatherVector256(float* baseAddress, Vector256<int> index, [ConstantExpected(Min = (byte)1, Max = (byte)8)] byte scale);
+
+		[NativeExtern(NativeTarget.C, "il2x_mm256_broadcastw_at", Header = "il2x_simd.h")]
+		public static extern Vector256<ushort> BroadcastScalarToVector256(ushort* source);
+
+		[NativeExtern(NativeTarget.C, "il2x_mm256_broadcastsi128_at", Header = "il2x_simd.h")]
+		public static extern Vector256<ushort> BroadcastVector128ToVector256(ushort* address);
+
+		[NativeExtern(NativeTarget.C, "_mm256_mpsadbw_epu8", Header = "il2x_simd.h")]
+		public static extern Vector256<ushort> MultipleSumAbsoluteDifferences(Vector256<byte> left, Vector256<byte> right, [ConstantExpected] byte mask);
+
+		[NativeExtern(NativeTarget.C, "il2x_mm256_broadcastd_at", Header = "il2x_simd.h")]
+		public static extern Vector256<uint> BroadcastScalarToVector256(uint* source);
+
+		[NativeExtern(NativeTarget.C, "il2x_mm256_broadcastsi128_at", Header = "il2x_simd.h")]
+		public static extern Vector256<uint> BroadcastVector128ToVector256(uint* address);
+
+		[NativeExtern(NativeTarget.C, "_mm256_mask_i32gather_epi32", Header = "il2x_simd.h")]
+		public static extern Vector256<uint> GatherMaskVector256(Vector256<uint> source, uint* baseAddress, Vector256<int> index, Vector256<uint> mask, [ConstantExpected(Min = (byte)1, Max = (byte)8)] byte scale);
+
+		[NativeExtern(NativeTarget.C, "_mm256_i32gather_epi32", Header = "il2x_simd.h")]
+		public static extern Vector256<uint> GatherVector256(uint* baseAddress, Vector256<int> index, [ConstantExpected(Min = (byte)1, Max = (byte)8)] byte scale);
+
+		[NativeExtern(NativeTarget.C, "_mm256_maskload_epi32", Header = "il2x_simd.h")]
+		public static extern Vector256<uint> MaskLoad(uint* address, Vector256<uint> mask);
+
+		[NativeExtern(NativeTarget.C, "il2x_mm256_broadcastq_at", Header = "il2x_simd.h")]
+		public static extern Vector256<ulong> BroadcastScalarToVector256(ulong* source);
+
+		[NativeExtern(NativeTarget.C, "il2x_mm256_broadcastsi128_at", Header = "il2x_simd.h")]
+		public static extern Vector256<ulong> BroadcastVector128ToVector256(ulong* address);
+
+		[NativeExtern(NativeTarget.C, "_mm256_mask_i32gather_epi64", Header = "il2x_simd.h")]
+		public static extern Vector256<ulong> GatherMaskVector256(Vector256<ulong> source, ulong* baseAddress, Vector128<int> index, Vector256<ulong> mask, [ConstantExpected(Min = (byte)1, Max = (byte)8)] byte scale);
+
+		[NativeExtern(NativeTarget.C, "_mm256_mask_i64gather_epi64", Header = "il2x_simd.h")]
+		public static extern Vector256<ulong> GatherMaskVector256(Vector256<ulong> source, ulong* baseAddress, Vector256<long> index, Vector256<ulong> mask, [ConstantExpected(Min = (byte)1, Max = (byte)8)] byte scale);
+
+		[NativeExtern(NativeTarget.C, "_mm256_i32gather_epi64", Header = "il2x_simd.h")]
+		public static extern Vector256<ulong> GatherVector256(ulong* baseAddress, Vector128<int> index, [ConstantExpected(Min = (byte)1, Max = (byte)8)] byte scale);
+
+		[NativeExtern(NativeTarget.C, "_mm256_i64gather_epi64", Header = "il2x_simd.h")]
+		public static extern Vector256<ulong> GatherVector256(ulong* baseAddress, Vector256<long> index, [ConstantExpected(Min = (byte)1, Max = (byte)8)] byte scale);
+
+		[NativeExtern(NativeTarget.C, "_mm256_maskload_epi64", Header = "il2x_simd.h")]
+		public static extern Vector256<ulong> MaskLoad(ulong* address, Vector256<ulong> mask);
+
+		[NativeExtern(NativeTarget.C, "_mm_maskstore_epi32", Header = "il2x_simd.h")]
+		public static extern void MaskStore(int* address, Vector128<int> mask, Vector128<int> source);
+
+		[NativeExtern(NativeTarget.C, "_mm256_maskstore_epi32", Header = "il2x_simd.h")]
+		public static extern void MaskStore(int* address, Vector256<int> mask, Vector256<int> source);
+
+		[NativeExtern(NativeTarget.C, "_mm_maskstore_epi64", Header = "il2x_simd.h")]
+		public static extern void MaskStore(long* address, Vector128<long> mask, Vector128<long> source);
+
+		[NativeExtern(NativeTarget.C, "_mm256_maskstore_epi64", Header = "il2x_simd.h")]
+		public static extern void MaskStore(long* address, Vector256<long> mask, Vector256<long> source);
+
+		[NativeExtern(NativeTarget.C, "_mm_maskstore_epi32", Header = "il2x_simd.h")]
+		public static extern void MaskStore(uint* address, Vector128<uint> mask, Vector128<uint> source);
+
+		[NativeExtern(NativeTarget.C, "_mm256_maskstore_epi32", Header = "il2x_simd.h")]
+		public static extern void MaskStore(uint* address, Vector256<uint> mask, Vector256<uint> source);
+
+		[NativeExtern(NativeTarget.C, "_mm_maskstore_epi64", Header = "il2x_simd.h")]
+		public static extern void MaskStore(ulong* address, Vector128<ulong> mask, Vector128<ulong> source);
+
+		[NativeExtern(NativeTarget.C, "_mm256_maskstore_epi64", Header = "il2x_simd.h")]
+		public static extern void MaskStore(ulong* address, Vector256<ulong> mask, Vector256<ulong> source);
+
 		/// <summary>The instructions that only exist in 64 bit processes.</summary>
 		[InstructionSet(InstructionSet.Avx2, Is64Bit = true)]
 		public new abstract class X64 : Avx.X64
