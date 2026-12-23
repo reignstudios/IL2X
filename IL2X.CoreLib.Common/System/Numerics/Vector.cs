@@ -1,6 +1,7 @@
 using System.Runtime.CompilerServices;
 using System.Runtime.Intrinsics;
 using IL2X;
+using IL2X.Runtime;
 
 #pragma warning disable CS8500 // pointers to generic types: vectors only hold primitive values
 
@@ -126,7 +127,12 @@ namespace System.Numerics
 
 		/// <summary>Reads a vector from memory, which does not have to be aligned.</summary>
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
-		public static Vector<T> Load<T>(T* source) => Unsafe.ReadUnaligned<Vector<T>>(source);
+		public static Vector<T> Load<T>(T* source)
+		{
+			// RISC-V: Vector<T> is Vector128 there, which reads and writes its bytes with one instruction
+			if (RiscVVector.IsSupported) return Vector128.Load(source).AsVector();
+			return Unsafe.ReadUnaligned<Vector<T>>(source);
+		}
 
 		/// <summary>Deviation from .NET: the alignment of the address is not checked; the vector is read like <see cref="Load{T}(T*)"/> reads it.</summary>
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -139,18 +145,25 @@ namespace System.Numerics
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		public static Vector<T> LoadUnsafe<T>(ref readonly T source)
 		{
+			if (RiscVVector.IsSupported) return Vector128.LoadUnsafe(in source).AsVector();
 			fixed (T* pointer = &source) return Unsafe.ReadUnaligned<Vector<T>>(pointer);
 		}
 
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		public static Vector<T> LoadUnsafe<T>(ref readonly T source, nuint elementOffset)
 		{
+			if (RiscVVector.IsSupported) return Vector128.LoadUnsafe(in source, elementOffset).AsVector();
 			fixed (T* pointer = &source) return Unsafe.ReadUnaligned<Vector<T>>(pointer + elementOffset);
 		}
 
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		public static void Store<T>(this Vector<T> source, T* destination)
 		{
+			if (RiscVVector.IsSupported)
+			{
+				source.AsVector128().Store(destination);
+				return;
+			}
 			Unsafe.WriteUnaligned(destination, source);
 		}
 
@@ -170,12 +183,22 @@ namespace System.Numerics
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		public static void StoreUnsafe<T>(this Vector<T> source, ref T destination)
 		{
+			if (RiscVVector.IsSupported)
+			{
+				source.AsVector128().StoreUnsafe(ref destination);
+				return;
+			}
 			fixed (T* pointer = &destination) Unsafe.WriteUnaligned(pointer, source);
 		}
 
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		public static void StoreUnsafe<T>(this Vector<T> source, ref T destination, nuint elementOffset)
 		{
+			if (RiscVVector.IsSupported)
+			{
+				source.AsVector128().StoreUnsafe(ref destination, elementOffset);
+				return;
+			}
 			fixed (T* pointer = &destination) Unsafe.WriteUnaligned(pointer + elementOffset, source);
 		}
 

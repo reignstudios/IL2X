@@ -87,7 +87,8 @@ internal sealed class CEmitState
 			return null;
 		}
 
-		if (simd.IsArm && bits == 128 && simd.IsSupported(InstructionSet.AdvSimd))
+		// ARM and RISC-V have one vector type for each element type, under the same names
+		if (bits == 128 && ((simd.IsArm && simd.IsSupported(InstructionSet.AdvSimd)) || (simd.IsRiscV && simd.IsSupported(InstructionSet.RiscVVector))))
 		{
 			return element switch
 			{

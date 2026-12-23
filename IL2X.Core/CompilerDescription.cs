@@ -154,7 +154,8 @@ public abstract class TargetDescription
 	/// The target reads and writes a value correctly only at an address that is a multiple of the alignment of
 	/// its type. The fields of a struct with a Pack or with explicit offsets can lie elsewhere, so code that
 	/// reaches one through its address is compiled differently for such a target (see
-	/// <see cref="IR.IRUnalignedAddresses"/>). Decided by the target, not by the user.
+	/// <see cref="IR.IRUnalignedAddresses"/>). Decided by the target, not by the user; it can depend on the
+	/// instruction sets of the build (<see cref="Simd"/>).
 	/// </summary>
 	public virtual bool NeedsAlignedAddresses => false;
 

@@ -71,7 +71,15 @@ namespace IL2X
 		/// <summary>SHA-1 (--simd-extension sha, which is this and <see cref="ArmSha256"/>: a CPU has both or none): the class Arm.Sha1.</summary>
 		ArmSha1,
 		/// <summary>SHA-256 (--simd-extension sha): the class Arm.Sha256.</summary>
-		ArmSha256
+		ArmSha256,
+
+		// ---- RISC-V ----
+		/// <summary>
+		/// The vector extension of RISC-V (V 1.0, with registers of at least 128 bits). .NET has no intrinsics
+		/// classes for RISC-V: the set is what the vector types of a build for riscv64-v1 run on, through the
+		/// internal class IL2X.Runtime.RiscVVector.
+		/// </summary>
+		RiscVVector = 96
 	}
 
 	/// <summary>

@@ -86,6 +86,7 @@ internal static class PublishCommand
 		                                 x86-64-v4  + AVX-512 F, BW, CD, DQ, VL
 		                                 arm64-v1   NEON (--arch arm64)
 		                                 arm-v1     NEON (--arch arm)
+		                                 riscv64-v1 RV64GC with the vector extension (--arch riscv64)
 		                               The x86-64 levels are those of x64 and x86. As in .NET Native AOT,
 		                               IsSupported checks are constants of the build. Nothing is checked at run time
 		                               or at launch: a program built for a level needs a CPU that has it and ends
@@ -102,6 +103,8 @@ internal static class PublishCommand
 		                                        avx512     512 bit instructions (vector512); needs x86-64-v4
 		                                        neon       128 bit instructions of ARM (vector128, vector256,
 		                                                   vector512, vector); needs arm64-v1 or arm-v1
+		                                        rvv        the vector extension of RISC-V, on 128 bits (vector128,
+		                                                   vector256, vector512, vector); needs riscv64-v1
 		                               The types not named keep what the level gives them. A set above the level
 		                               raises the whole build to the lowest level that has it (the build level,
 		                               which is printed): the CPU has to have that level. A type below its own

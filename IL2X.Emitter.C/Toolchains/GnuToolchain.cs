@@ -402,6 +402,8 @@ internal sealed class GnuToolchain : CToolchain
 
 				// NEON is always there on ARM64 and an option of the floating point unit on 32 bit ARM
 				InstructionSet.AdvSimd when simd.Architecture == TargetArchitecture.Arm => "-mfpu=neon",
+				// RV64GC, which the compilers build for anyway, with the vector extension
+				InstructionSet.RiscVVector => "-march=rv64gcv",
 				_ => null
 			};
 			if (option != null) builder.Append(' ').Append(option);

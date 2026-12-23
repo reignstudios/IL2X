@@ -181,9 +181,12 @@ internal sealed class LlvmCallRules
 	/// element). Through an address the vector is memory of the caller that the intrinsic reads as a vector,
 	/// and LLVM keeps it in a vector register. Not on x64: Windows passes such a struct by address anyway, and
 	/// on Linux and macOS the two integers gave the faster code (see IL2X_TO_SIMD in il2x_simd.h). And not with
-	/// LLVM 15, whose link does not survive it (<see cref="LlvmVersion.VectorsOfCByAddress"/>).
+	/// LLVM 15, whose link does not survive it (<see cref="LlvmVersion.VectorsOfCByAddress"/>). RISC-V is as
+	/// ARM64: the struct travels in two general registers, and through them a sum of floats with the vector
+	/// extension took 3156 ps for each element in place of 1427, a sum of ints in Vector&lt;T&gt; 6606 in place of
+	/// 1424 (SpacemiT X60, LLVM 23).
 	/// </summary>
-	public bool VectorsOfCByAddress => Arm64 && llvm.VectorsOfCByAddress;
+	public bool VectorsOfCByAddress => (Arm64 || RiscV) && llvm.VectorsOfCByAddress;
 
 	/// <summary>The type of a struct that travels in registers: its one half, or both as a pair.</summary>
 	private static string Join(string[] parts) => parts.Length == 1 ? parts[0] : "{ " + parts[0] + ", " + parts[1] + " }";

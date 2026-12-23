@@ -161,10 +161,13 @@ public sealed class CTargetDescription : TargetDescription
 
 	/// <summary>
 	/// asm.js reads and writes memory through typed arrays, which drop the low bits of an address that is not
-	/// a multiple of the size of the value. Every other compiler builds for a machine that reads the address
-	/// as it is.
+	/// a multiple of the size of the value. And a RISC-V processor may refuse a vector of numbers at an address
+	/// that is no multiple of their size (the SpacemiT X60 does, with a bus error), while the C compiler, once
+	/// it has the vector extension, reads two fields that lie side by side as one vector through a pointer it
+	/// takes for an aligned one (Tests/PackedFieldRefs with Clang 23 at riscv64-v1). Every other build is for
+	/// a machine that reads the address as it is.
 	/// </summary>
-	public override bool NeedsAlignedAddresses => Compiler == CCompiler.AsmJs;
+	public override bool NeedsAlignedAddresses => Compiler == CCompiler.AsmJs || Simd.IsSupported(InstructionSet.RiscVVector);
 
 	/// <summary>PortableGC baseline needs ref-typed temps left in place so the C emitter can root them by construction.</summary>
 	public override bool RootsReferenceTemporaries =>

@@ -1,7 +1,8 @@
 /*
  * IL2X access to a value at an address that need not be a multiple of the alignment of its type. Only part of
  * programs for a target that reads and writes values at aligned addresses alone (asm.js: its typed arrays
- * drop the low bits of the address), and only of those that take the address of a field that lies unaligned
+ * drop the low bits of the address; RISC-V with the vector extension: the compiler reads neighbouring values
+ * as a vector, which a processor may refuse at such an address), and only of those that take the address of a field that lies unaligned
  * in its struct: a struct with a Pack below the alignment of the field, or with explicit offsets.
  *
  * C reads such a field correctly where it is named as a member of its struct, which is declared packed. Once

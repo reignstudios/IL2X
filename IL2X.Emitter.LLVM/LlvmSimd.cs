@@ -77,6 +77,7 @@ internal static class LlvmSimd
 			var parts = armExtensions.Where(entry => simd.IsSupported(entry.Set)).Select(entry => entry.Option).ToArray();
 			return parts.Length == 0 || mac ? "" : " -march=armv8-a" + string.Concat(parts);
 		}
+		if (simd.IsSupported(InstructionSet.RiscVVector)) return RiscVectorOption;
 		return string.Concat(sets.Where(entry => simd.IsSupported(entry.Set)).Select(entry => " " + entry.Options));
 	}
 
@@ -86,6 +87,15 @@ internal static class LlvmSimd
 	/// not use, which changes nothing.
 	/// </summary>
 	private const string RiscFeatures = "+64bit,+a,+c,+d,+f,+i,+m,+relax,+zaamo,+zalrsc,+zca,+zcd,+zicsr,+zmmul";
+
+	/// <summary>
+	/// The option Clang compiles the C files of a program for riscv64-v1 with, and the features it then gives a
+	/// function (Clang 23, the positive ones again): RV64GC with the vector extension, which brings its parts
+	/// with it (the 'zve' and 'zvl' names). Naming the architecture also brings 'zifencei', which Clang leaves
+	/// out when it is told nothing.
+	/// </summary>
+	private const string RiscVectorOption = " -march=rv64gcv";
+	private const string RiscVectorFeatures = "+64bit,+a,+c,+d,+f,+i,+m,+relax,+v,+zaamo,+zalrsc,+zca,+zcd,+zicsr,+zifencei,+zmmul,+zve32f,+zve32x,+zve64d,+zve64f,+zve64x,+zvl128b,+zvl32b,+zvl64b";
 
 	/// <summary>
 	/// What a module says about the whole of itself, as the last lines of its file; empty for most. RISC-V:
@@ -133,7 +143,7 @@ internal static class LlvmSimd
 		if (architecture == TargetArchitecture.Arm64 && mac) return "uwtable(sync) \"frame-pointer\"=\"non-leaf\" " + (ofClang ?? "\"target-cpu\"=\"apple-m1\"");
 
 		// RISC-V: RV64GC, the processor Linux distributions are built for, as Clang 23 names its features
-		if (architecture == TargetArchitecture.RiscV64) return "\"target-cpu\"=\"generic-rv64\" \"target-features\"=\"" + RiscFeatures + "\"";
+		if (architecture == TargetArchitecture.RiscV64) return "\"target-cpu\"=\"generic-rv64\" \"target-features\"=\"" + (simd.IsSupported(InstructionSet.RiscVVector) ? RiscVectorFeatures : RiscFeatures) + "\"";
 		// Windows: the same processor without the atomic operations of the C library, which Clang does not ask for there
 		// The extensions (--simd-extension) are features of their own, which Clang writes for the parts of
 		// -march of ClangOptions.
@@ -238,6 +248,12 @@ internal static class LlvmSimd
 		{
 			if (simd.IsSupported(entry.Set)) yield return ("!defined(" + entry.Macro + ")", "the IR of the program was generated with the SIMD extension of " + entry.Set + ", but this file is compiled without it");
 		}
+
+		// RISC-V: checked when the program has the vector extension, so that the code of every other program stays what it is
+		if (simd.IsSupported(InstructionSet.RiscVVector))
+		{
+			yield return ("!defined(__riscv_vector)", "the IR of the program was generated for the SIMD level " + simd.BuildLevel + ", which has the vector extension of RISC-V, but this file is compiled without it");
+		}
 	}
 
 	/// <summary>
@@ -248,9 +264,10 @@ internal static class LlvmSimd
 	public static string? NativeVectorKind(ResolvedType type, SimdDescription simd)
 	{
 		if (!type.IsNativeVector || type.GenericArguments.Count != 1) return null;
-		if (simd.IsArm)
+		// ARM and RISC-V have one vector type for each element type, under the same names
+		if (simd.IsArm || simd.IsRiscV)
 		{
-			if (type.VectorBits != 128 || !simd.IsSupported(InstructionSet.AdvSimd)) return null;
+			if (type.VectorBits != 128 || !simd.IsSupported(simd.IsArm ? InstructionSet.AdvSimd : InstructionSet.RiscVVector)) return null;
 			return type.GenericArguments[0].Kind switch
 			{
 				ResolvedTypeKind.SByte => "S8X16",

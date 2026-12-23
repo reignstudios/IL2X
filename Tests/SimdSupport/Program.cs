@@ -253,7 +253,9 @@ internal static class Program
 		// A vector type is accelerated with the instructions of its own width. A wider type says nothing about a
 		// narrower one: a build can put Vector256 on AVX2 and leave Vector128 without SSE (--simd-vector).
 		Implies("Vector64", vector64, neon);
-		Implies("Vector128", vector128, sse2 || neon);
+		// RISC-V has no intrinsics classes: the vector extension is there when Vector128 says so
+		bool riscv = System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture == System.Runtime.InteropServices.Architecture.RiscV64;
+		Implies("Vector128", vector128, sse2 || neon || riscv);
 		Implies("Vector256", vector256, avx2);
 		Implies("Vector512", vector512, avx512f && avx512bw && avx512cd && avx512dq && avx512fvl);
 

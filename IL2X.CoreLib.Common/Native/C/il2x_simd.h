@@ -35,6 +35,9 @@
 #include <arm_acle.h>
 #endif
 #include <arm_neon.h>
+#elif defined(__riscv) && defined(__riscv_vector) && defined(IL2X_GNU_EXTENSIONS)
+/* the vector extension of RISC-V: no header, the vectors are the vector types of Clang and GCC (see below) */
+#define IL2X_SIMD_RISCV 1
 #else
 #error "IL2X: this program was generated with hardware intrinsics, which are not known for this compiler or CPU. Publish it with '--simd none' for portable code."
 #endif
@@ -69,8 +72,10 @@
  * way). Everything else gets the functions. That includes Clang and GCC on x86, where the same struct is an
  * argument in two general registers too outside Windows: measured there, the functions are as fast or faster
  * (Clang 23 at x86-64-v3 turns the selects of that loop into blends only with them: 306 ps against 424).
+ * RISC-V is as ARM: the struct is an argument in two general registers there too (min and max of floats
+ * with Clang 23 on a SpacemiT X60: 13392 ps for each element with the functions, 2205 with the expressions).
  */
-#if defined(IL2X_GNU_EXTENSIONS) && defined(IL2X_SIMD_ARM)
+#if defined(IL2X_GNU_EXTENSIONS) && (defined(IL2X_SIMD_ARM) || defined(IL2X_SIMD_RISCV))
 #define IL2X_TO_SIMD(TYPE, value) (__extension__ ({ TYPE il2x_simd_value = (value); TYPE##__simd_load(&il2x_simd_value); }))
 #define IL2X_FROM_SIMD(TYPE, native) (__extension__ ({ TYPE il2x_simd_value; TYPE##__simd_store(&il2x_simd_value, (native)); il2x_simd_value; }))
 #else
@@ -456,6 +461,254 @@ IL2X_SIMD_INLINE il2x_u64 il2x_arm_umulh(il2x_u64 left, il2x_u64 right) { return
 #define il2x_vqtbl1q_s8__s8_s8(a, b) vqtbl1q_s8(a, vreinterpretq_u8_s8(b))
 #endif
 /* ---- end of generated ---- */
+
+#elif defined(IL2X_SIMD_RISCV)
+
+/*
+ * The vector extension of RISC-V (V 1.0). .NET has no intrinsics classes for it, so these are the functions of
+ * the internal class IL2X.Runtime.RiscVVector, which Vector128 runs on in a build for riscv64-v1.
+ *
+ * A vector is a vector type of the C compiler with 16 bytes ('vector_size' of Clang and GCC), one for each
+ * element type, and an operation is an operator or a builtin function on it. The compilers turn that into
+ * instructions of the vector extension with a length of 16 bytes, which is right on a CPU with registers of any
+ * width from 128 bits up. The intrinsics of riscv_vector.h are not used: their types have no size the compiler
+ * knows, so a vector that is stored into a struct and read again would go through memory every time.
+ */
+typedef il2x_i8 il2x_rvv_s8 __attribute__((__vector_size__(16)));
+typedef il2x_u8 il2x_rvv_u8 __attribute__((__vector_size__(16)));
+typedef il2x_i16 il2x_rvv_s16 __attribute__((__vector_size__(16)));
+typedef il2x_u16 il2x_rvv_u16 __attribute__((__vector_size__(16)));
+typedef il2x_i32 il2x_rvv_s32 __attribute__((__vector_size__(16)));
+typedef il2x_u32 il2x_rvv_u32 __attribute__((__vector_size__(16)));
+typedef il2x_i64 il2x_rvv_s64 __attribute__((__vector_size__(16)));
+typedef il2x_u64 il2x_rvv_u64 __attribute__((__vector_size__(16)));
+typedef il2x_f32 il2x_rvv_f32 __attribute__((__vector_size__(16)));
+typedef il2x_f64 il2x_rvv_f64 __attribute__((__vector_size__(16)));
+
+#define IL2X_SIMD_VECTOR_RVV(TYPE, NATIVE) IL2X_SIMD_VECTOR(TYPE, NATIVE, \
+	(__extension__ ({ NATIVE il2x_rvv_loaded; __builtin_memcpy(&il2x_rvv_loaded, at, 16); il2x_rvv_loaded; })), \
+	__builtin_memcpy(at, &native, 16))
+#define IL2X_SIMD_VECTOR_S8X16(TYPE) IL2X_SIMD_VECTOR_RVV(TYPE, il2x_rvv_s8)
+#define IL2X_SIMD_VECTOR_U8X16(TYPE) IL2X_SIMD_VECTOR_RVV(TYPE, il2x_rvv_u8)
+#define IL2X_SIMD_VECTOR_S16X8(TYPE) IL2X_SIMD_VECTOR_RVV(TYPE, il2x_rvv_s16)
+#define IL2X_SIMD_VECTOR_U16X8(TYPE) IL2X_SIMD_VECTOR_RVV(TYPE, il2x_rvv_u16)
+#define IL2X_SIMD_VECTOR_S32X4(TYPE) IL2X_SIMD_VECTOR_RVV(TYPE, il2x_rvv_s32)
+#define IL2X_SIMD_VECTOR_U32X4(TYPE) IL2X_SIMD_VECTOR_RVV(TYPE, il2x_rvv_u32)
+#define IL2X_SIMD_VECTOR_S64X2(TYPE) IL2X_SIMD_VECTOR_RVV(TYPE, il2x_rvv_s64)
+#define IL2X_SIMD_VECTOR_U64X2(TYPE) IL2X_SIMD_VECTOR_RVV(TYPE, il2x_rvv_u64)
+#define IL2X_SIMD_VECTOR_F32X4(TYPE) IL2X_SIMD_VECTOR_RVV(TYPE, il2x_rvv_f32)
+#define IL2X_SIMD_VECTOR_F64X2(TYPE) IL2X_SIMD_VECTOR_RVV(TYPE, il2x_rvv_f64)
+
+/*
+ * 16 bytes at any address. A vector of bytes is read and written with one instruction wherever it lies; two
+ * numbers of 64 bits at an address that is no multiple of 8 are read byte by byte, because not every CPU has
+ * such a read and the compilers assume none has.
+ */
+IL2X_SIMD_INLINE il2x_rvv_u8 il2x_rvv_load_u8(const void* address) { il2x_rvv_u8 value; __builtin_memcpy(&value, address, 16); return value; }
+IL2X_SIMD_INLINE void il2x_rvv_store_u8(void* address, il2x_rvv_u8 value) { __builtin_memcpy(address, &value, 16); }
+
+/* every element the same value */
+IL2X_SIMD_INLINE il2x_rvv_s8 il2x_rvv_dup_s8(il2x_i8 value) { return __extension__ (il2x_rvv_s8){ value, value, value, value, value, value, value, value, value, value, value, value, value, value, value, value }; }
+IL2X_SIMD_INLINE il2x_rvv_u8 il2x_rvv_dup_u8(il2x_u8 value) { return __extension__ (il2x_rvv_u8){ value, value, value, value, value, value, value, value, value, value, value, value, value, value, value, value }; }
+IL2X_SIMD_INLINE il2x_rvv_s16 il2x_rvv_dup_s16(il2x_i16 value) { return __extension__ (il2x_rvv_s16){ value, value, value, value, value, value, value, value }; }
+IL2X_SIMD_INLINE il2x_rvv_u16 il2x_rvv_dup_u16(il2x_u16 value) { return __extension__ (il2x_rvv_u16){ value, value, value, value, value, value, value, value }; }
+IL2X_SIMD_INLINE il2x_rvv_s32 il2x_rvv_dup_s32(il2x_i32 value) { return __extension__ (il2x_rvv_s32){ value, value, value, value }; }
+IL2X_SIMD_INLINE il2x_rvv_u32 il2x_rvv_dup_u32(il2x_u32 value) { return __extension__ (il2x_rvv_u32){ value, value, value, value }; }
+IL2X_SIMD_INLINE il2x_rvv_s64 il2x_rvv_dup_s64(il2x_i64 value) { return __extension__ (il2x_rvv_s64){ value, value }; }
+IL2X_SIMD_INLINE il2x_rvv_u64 il2x_rvv_dup_u64(il2x_u64 value) { return __extension__ (il2x_rvv_u64){ value, value }; }
+IL2X_SIMD_INLINE il2x_rvv_f32 il2x_rvv_dup_f32(il2x_f32 value) { return __extension__ (il2x_rvv_f32){ value, value, value, value }; }
+IL2X_SIMD_INLINE il2x_rvv_f64 il2x_rvv_dup_f64(il2x_f64 value) { return __extension__ (il2x_rvv_f64){ value, value }; }
+
+/* arithmetic: integers wrap around, which only the unsigned types do in C */
+#define il2x_rvv_add_u8(left, right) ((left) + (right))
+#define il2x_rvv_add_u16(left, right) ((left) + (right))
+#define il2x_rvv_add_u32(left, right) ((left) + (right))
+#define il2x_rvv_add_u64(left, right) ((left) + (right))
+#define il2x_rvv_add_f32(left, right) ((left) + (right))
+#define il2x_rvv_add_f64(left, right) ((left) + (right))
+#define il2x_rvv_sub_u8(left, right) ((left) - (right))
+#define il2x_rvv_sub_u16(left, right) ((left) - (right))
+#define il2x_rvv_sub_u32(left, right) ((left) - (right))
+#define il2x_rvv_sub_u64(left, right) ((left) - (right))
+#define il2x_rvv_sub_f32(left, right) ((left) - (right))
+#define il2x_rvv_sub_f64(left, right) ((left) - (right))
+#define il2x_rvv_mul_u8(left, right) ((left) * (right))
+#define il2x_rvv_mul_u16(left, right) ((left) * (right))
+#define il2x_rvv_mul_u32(left, right) ((left) * (right))
+#define il2x_rvv_mul_u64(left, right) ((left) * (right))
+#define il2x_rvv_mul_f32(left, right) ((left) * (right))
+#define il2x_rvv_mul_f64(left, right) ((left) * (right))
+#define il2x_rvv_div_f32(left, right) ((left) / (right))
+#define il2x_rvv_div_f64(left, right) ((left) / (right))
+#define il2x_rvv_neg_f32(value) (-(value))
+#define il2x_rvv_neg_f64(value) (-(value))
+
+/* the absolute value; the smallest value of a signed type stays what it is */
+IL2X_SIMD_INLINE il2x_rvv_s8 il2x_rvv_abs_s8(il2x_rvv_s8 value) { il2x_rvv_u8 sign = (il2x_rvv_u8)(value >> 7); return (il2x_rvv_s8)((((il2x_rvv_u8)value) ^ sign) - sign); }
+IL2X_SIMD_INLINE il2x_rvv_s16 il2x_rvv_abs_s16(il2x_rvv_s16 value) { il2x_rvv_u16 sign = (il2x_rvv_u16)(value >> 15); return (il2x_rvv_s16)((((il2x_rvv_u16)value) ^ sign) - sign); }
+IL2X_SIMD_INLINE il2x_rvv_s32 il2x_rvv_abs_s32(il2x_rvv_s32 value) { il2x_rvv_u32 sign = (il2x_rvv_u32)(value >> 31); return (il2x_rvv_s32)((((il2x_rvv_u32)value) ^ sign) - sign); }
+IL2X_SIMD_INLINE il2x_rvv_s64 il2x_rvv_abs_s64(il2x_rvv_s64 value) { il2x_rvv_u64 sign = (il2x_rvv_u64)(value >> 63); return (il2x_rvv_s64)((((il2x_rvv_u64)value) ^ sign) - sign); }
+#define il2x_rvv_abs_f32(value) ((il2x_rvv_f32)((il2x_rvv_u32)(value) & 0x7fffffffu))
+#define il2x_rvv_abs_f64(value) ((il2x_rvv_f64)((il2x_rvv_u64)(value) & (il2x_u64)0x7fffffffffffffff))
+
+/* the square root: Clang has a function for a whole vector, GCC makes one instruction of the loop where it can */
+#if defined(__clang__)
+#define il2x_rvv_sqrt_f32(value) __builtin_elementwise_sqrt(value)
+#define il2x_rvv_sqrt_f64(value) __builtin_elementwise_sqrt(value)
+#else
+IL2X_SIMD_INLINE il2x_rvv_f32 il2x_rvv_sqrt_f32(il2x_rvv_f32 value) { int i; for (i = 0; i < 4; i++) value[i] = __builtin_sqrtf(value[i]); return value; }
+IL2X_SIMD_INLINE il2x_rvv_f64 il2x_rvv_sqrt_f64(il2x_rvv_f64 value) { int i; for (i = 0; i < 2; i++) value[i] = __builtin_sqrt(value[i]); return value; }
+#endif
+
+/*
+ * The smaller and the larger elements of integers. C has no conditional operator for these vector types, so
+ * the two are picked with the mask of the comparison; the compilers make the minimum and maximum instructions
+ * of it.
+ */
+IL2X_SIMD_INLINE il2x_rvv_s8 il2x_rvv_min_s8(il2x_rvv_s8 left, il2x_rvv_s8 right) { il2x_rvv_s8 mask = (il2x_rvv_s8)(left < right); return (left & mask) | (right & ~mask); }
+IL2X_SIMD_INLINE il2x_rvv_u8 il2x_rvv_min_u8(il2x_rvv_u8 left, il2x_rvv_u8 right) { il2x_rvv_u8 mask = (il2x_rvv_u8)(left < right); return (left & mask) | (right & ~mask); }
+IL2X_SIMD_INLINE il2x_rvv_s16 il2x_rvv_min_s16(il2x_rvv_s16 left, il2x_rvv_s16 right) { il2x_rvv_s16 mask = (il2x_rvv_s16)(left < right); return (left & mask) | (right & ~mask); }
+IL2X_SIMD_INLINE il2x_rvv_u16 il2x_rvv_min_u16(il2x_rvv_u16 left, il2x_rvv_u16 right) { il2x_rvv_u16 mask = (il2x_rvv_u16)(left < right); return (left & mask) | (right & ~mask); }
+IL2X_SIMD_INLINE il2x_rvv_s32 il2x_rvv_min_s32(il2x_rvv_s32 left, il2x_rvv_s32 right) { il2x_rvv_s32 mask = (il2x_rvv_s32)(left < right); return (left & mask) | (right & ~mask); }
+IL2X_SIMD_INLINE il2x_rvv_u32 il2x_rvv_min_u32(il2x_rvv_u32 left, il2x_rvv_u32 right) { il2x_rvv_u32 mask = (il2x_rvv_u32)(left < right); return (left & mask) | (right & ~mask); }
+IL2X_SIMD_INLINE il2x_rvv_s64 il2x_rvv_min_s64(il2x_rvv_s64 left, il2x_rvv_s64 right) { il2x_rvv_s64 mask = (il2x_rvv_s64)(left < right); return (left & mask) | (right & ~mask); }
+IL2X_SIMD_INLINE il2x_rvv_u64 il2x_rvv_min_u64(il2x_rvv_u64 left, il2x_rvv_u64 right) { il2x_rvv_u64 mask = (il2x_rvv_u64)(left < right); return (left & mask) | (right & ~mask); }
+IL2X_SIMD_INLINE il2x_rvv_s8 il2x_rvv_max_s8(il2x_rvv_s8 left, il2x_rvv_s8 right) { il2x_rvv_s8 mask = (il2x_rvv_s8)(left > right); return (left & mask) | (right & ~mask); }
+IL2X_SIMD_INLINE il2x_rvv_u8 il2x_rvv_max_u8(il2x_rvv_u8 left, il2x_rvv_u8 right) { il2x_rvv_u8 mask = (il2x_rvv_u8)(left > right); return (left & mask) | (right & ~mask); }
+IL2X_SIMD_INLINE il2x_rvv_s16 il2x_rvv_max_s16(il2x_rvv_s16 left, il2x_rvv_s16 right) { il2x_rvv_s16 mask = (il2x_rvv_s16)(left > right); return (left & mask) | (right & ~mask); }
+IL2X_SIMD_INLINE il2x_rvv_u16 il2x_rvv_max_u16(il2x_rvv_u16 left, il2x_rvv_u16 right) { il2x_rvv_u16 mask = (il2x_rvv_u16)(left > right); return (left & mask) | (right & ~mask); }
+IL2X_SIMD_INLINE il2x_rvv_s32 il2x_rvv_max_s32(il2x_rvv_s32 left, il2x_rvv_s32 right) { il2x_rvv_s32 mask = (il2x_rvv_s32)(left > right); return (left & mask) | (right & ~mask); }
+IL2X_SIMD_INLINE il2x_rvv_u32 il2x_rvv_max_u32(il2x_rvv_u32 left, il2x_rvv_u32 right) { il2x_rvv_u32 mask = (il2x_rvv_u32)(left > right); return (left & mask) | (right & ~mask); }
+IL2X_SIMD_INLINE il2x_rvv_s64 il2x_rvv_max_s64(il2x_rvv_s64 left, il2x_rvv_s64 right) { il2x_rvv_s64 mask = (il2x_rvv_s64)(left > right); return (left & mask) | (right & ~mask); }
+IL2X_SIMD_INLINE il2x_rvv_u64 il2x_rvv_max_u64(il2x_rvv_u64 left, il2x_rvv_u64 right) { il2x_rvv_u64 mask = (il2x_rvv_u64)(left > right); return (left & mask) | (right & ~mask); }
+
+/*
+ * The smaller and the larger elements of floating point numbers, as Math.Min and Math.Max of .NET have them
+ * (the minimum and maximum of IEEE 754-2019): NaN wins, and -0 is smaller than +0. The instruction of RISC-V
+ * gives the number where one of the two is NaN. Clang from 20 on has the right function; otherwise the element
+ * of the left is picked where it is smaller, where it is NaN, and where the two are equal and it is the
+ * negative one (for the maximum: the right one is).
+ */
+#if defined(__clang__) && defined(__has_builtin)
+#if __has_builtin(__builtin_elementwise_minimum)
+#define IL2X_RVV_HAS_MINIMUM 1
+#endif
+#endif
+#if defined(IL2X_RVV_HAS_MINIMUM)
+#define il2x_rvv_min_f32(left, right) __builtin_elementwise_minimum(left, right)
+#define il2x_rvv_min_f64(left, right) __builtin_elementwise_minimum(left, right)
+#define il2x_rvv_max_f32(left, right) __builtin_elementwise_maximum(left, right)
+#define il2x_rvv_max_f64(left, right) __builtin_elementwise_maximum(left, right)
+#else
+IL2X_SIMD_INLINE il2x_rvv_f32 il2x_rvv_min_f32(il2x_rvv_f32 left, il2x_rvv_f32 right)
+{
+	il2x_rvv_s32 pick = (il2x_rvv_s32)(left < right) | (il2x_rvv_s32)(left != left) | ((il2x_rvv_s32)(left == right) & (il2x_rvv_s32)((il2x_rvv_s32)left < 0));
+	return (il2x_rvv_f32)(((il2x_rvv_s32)left & pick) | ((il2x_rvv_s32)right & ~pick));
+}
+IL2X_SIMD_INLINE il2x_rvv_f64 il2x_rvv_min_f64(il2x_rvv_f64 left, il2x_rvv_f64 right)
+{
+	il2x_rvv_s64 pick = (il2x_rvv_s64)(left < right) | (il2x_rvv_s64)(left != left) | ((il2x_rvv_s64)(left == right) & (il2x_rvv_s64)((il2x_rvv_s64)left < 0));
+	return (il2x_rvv_f64)(((il2x_rvv_s64)left & pick) | ((il2x_rvv_s64)right & ~pick));
+}
+IL2X_SIMD_INLINE il2x_rvv_f32 il2x_rvv_max_f32(il2x_rvv_f32 left, il2x_rvv_f32 right)
+{
+	il2x_rvv_s32 pick = (il2x_rvv_s32)(right < left) | (il2x_rvv_s32)(left != left) | ((il2x_rvv_s32)(left == right) & (il2x_rvv_s32)((il2x_rvv_s32)right < 0));
+	return (il2x_rvv_f32)(((il2x_rvv_s32)left & pick) | ((il2x_rvv_s32)right & ~pick));
+}
+IL2X_SIMD_INLINE il2x_rvv_f64 il2x_rvv_max_f64(il2x_rvv_f64 left, il2x_rvv_f64 right)
+{
+	il2x_rvv_s64 pick = (il2x_rvv_s64)(right < left) | (il2x_rvv_s64)(left != left) | ((il2x_rvv_s64)(left == right) & (il2x_rvv_s64)((il2x_rvv_s64)right < 0));
+	return (il2x_rvv_f64)(((il2x_rvv_s64)left & pick) | ((il2x_rvv_s64)right & ~pick));
+}
+#endif
+
+/* bits */
+#define il2x_rvv_and_u64(left, right) ((left) & (right))
+#define il2x_rvv_or_u64(left, right) ((left) | (right))
+#define il2x_rvv_xor_u64(left, right) ((left) ^ (right))
+#define il2x_rvv_andnot_u64(left, right) ((left) & ~(right))
+#define il2x_rvv_not_u64(value) (~(value))
+IL2X_SIMD_INLINE il2x_rvv_u64 il2x_rvv_select_u64(il2x_rvv_u64 mask, il2x_rvv_u64 left, il2x_rvv_u64 right) { return (left & mask) | (right & ~mask); }
+
+/* shifts of every element by the same count, which is below the width of an element */
+#define il2x_rvv_shl_u8(value, count) ((value) << (count))
+#define il2x_rvv_shl_u16(value, count) ((value) << (count))
+#define il2x_rvv_shl_u32(value, count) ((value) << (count))
+#define il2x_rvv_shl_u64(value, count) ((value) << (count))
+#define il2x_rvv_shr_u8(value, count) ((value) >> (count))
+#define il2x_rvv_shr_u16(value, count) ((value) >> (count))
+#define il2x_rvv_shr_u32(value, count) ((value) >> (count))
+#define il2x_rvv_shr_u64(value, count) ((value) >> (count))
+#define il2x_rvv_shr_s8(value, count) ((value) >> (count))
+#define il2x_rvv_shr_s16(value, count) ((value) >> (count))
+#define il2x_rvv_shr_s32(value, count) ((value) >> (count))
+#define il2x_rvv_shr_s64(value, count) ((value) >> (count))
+
+/* comparisons: all bits of an element are set where the comparison holds */
+#define il2x_rvv_eq_u8(left, right) ((il2x_rvv_u8)((left) == (right)))
+#define il2x_rvv_eq_u16(left, right) ((il2x_rvv_u16)((left) == (right)))
+#define il2x_rvv_eq_u32(left, right) ((il2x_rvv_u32)((left) == (right)))
+#define il2x_rvv_eq_u64(left, right) ((il2x_rvv_u64)((left) == (right)))
+#define il2x_rvv_eq_f32(left, right) ((il2x_rvv_f32)((left) == (right)))
+#define il2x_rvv_eq_f64(left, right) ((il2x_rvv_f64)((left) == (right)))
+#define il2x_rvv_gt_s8(left, right) ((il2x_rvv_s8)((left) > (right)))
+#define il2x_rvv_gt_u8(left, right) ((il2x_rvv_u8)((left) > (right)))
+#define il2x_rvv_gt_s16(left, right) ((il2x_rvv_s16)((left) > (right)))
+#define il2x_rvv_gt_u16(left, right) ((il2x_rvv_u16)((left) > (right)))
+#define il2x_rvv_gt_s32(left, right) ((il2x_rvv_s32)((left) > (right)))
+#define il2x_rvv_gt_u32(left, right) ((il2x_rvv_u32)((left) > (right)))
+#define il2x_rvv_gt_s64(left, right) ((il2x_rvv_s64)((left) > (right)))
+#define il2x_rvv_gt_u64(left, right) ((il2x_rvv_u64)((left) > (right)))
+#define il2x_rvv_gt_f32(left, right) ((il2x_rvv_f32)((left) > (right)))
+#define il2x_rvv_gt_f64(left, right) ((il2x_rvv_f64)((left) > (right)))
+#define il2x_rvv_ge_s8(left, right) ((il2x_rvv_s8)((left) >= (right)))
+#define il2x_rvv_ge_u8(left, right) ((il2x_rvv_u8)((left) >= (right)))
+#define il2x_rvv_ge_s16(left, right) ((il2x_rvv_s16)((left) >= (right)))
+#define il2x_rvv_ge_u16(left, right) ((il2x_rvv_u16)((left) >= (right)))
+#define il2x_rvv_ge_s32(left, right) ((il2x_rvv_s32)((left) >= (right)))
+#define il2x_rvv_ge_u32(left, right) ((il2x_rvv_u32)((left) >= (right)))
+#define il2x_rvv_ge_s64(left, right) ((il2x_rvv_s64)((left) >= (right)))
+#define il2x_rvv_ge_u64(left, right) ((il2x_rvv_u64)((left) >= (right)))
+#define il2x_rvv_ge_f32(left, right) ((il2x_rvv_f32)((left) >= (right)))
+#define il2x_rvv_ge_f64(left, right) ((il2x_rvv_f64)((left) >= (right)))
+
+/*
+ * Conversions of floating point numbers to integers, like a cast in .NET: a value out of range becomes the
+ * closest value of the type and NaN becomes 0. The conversion of C has no result for either, so only values
+ * in range are converted (0 stands in for the others) and the ends of the range are put in afterwards.
+ */
+IL2X_SIMD_INLINE il2x_rvv_s32 il2x_rvv_f32_to_s32(il2x_rvv_f32 value)
+{
+	il2x_rvv_s32 high = (il2x_rvv_s32)(value >= 2147483648.0f), low = (il2x_rvv_s32)(value < -2147483648.0f);
+	il2x_rvv_s32 inRange = (il2x_rvv_s32)(value >= -2147483648.0f) & ~high;
+	il2x_rvv_s32 result = __builtin_convertvector((il2x_rvv_f32)((il2x_rvv_s32)value & inRange), il2x_rvv_s32);
+	return result | (high & 0x7fffffff) | (low & (-0x7fffffff - 1));
+}
+IL2X_SIMD_INLINE il2x_rvv_u32 il2x_rvv_f32_to_u32(il2x_rvv_f32 value)
+{
+	il2x_rvv_s32 high = (il2x_rvv_s32)(value >= 4294967296.0f);
+	il2x_rvv_s32 inRange = (il2x_rvv_s32)(value >= 0.0f) & ~high;
+	il2x_rvv_u32 result = __builtin_convertvector((il2x_rvv_f32)((il2x_rvv_s32)value & inRange), il2x_rvv_u32);
+	return result | (il2x_rvv_u32)high;
+}
+IL2X_SIMD_INLINE il2x_rvv_s64 il2x_rvv_f64_to_s64(il2x_rvv_f64 value)
+{
+	il2x_rvv_s64 high = (il2x_rvv_s64)(value >= 9223372036854775808.0), low = (il2x_rvv_s64)(value < -9223372036854775808.0);
+	il2x_rvv_s64 inRange = (il2x_rvv_s64)(value >= -9223372036854775808.0) & ~high;
+	il2x_rvv_s64 result = __builtin_convertvector((il2x_rvv_f64)((il2x_rvv_s64)value & inRange), il2x_rvv_s64);
+	return result | (high & (il2x_i64)0x7fffffffffffffff) | (low & (-(il2x_i64)0x7fffffffffffffff - 1));
+}
+IL2X_SIMD_INLINE il2x_rvv_u64 il2x_rvv_f64_to_u64(il2x_rvv_f64 value)
+{
+	il2x_rvv_s64 high = (il2x_rvv_s64)(value >= 18446744073709551616.0);
+	il2x_rvv_s64 inRange = (il2x_rvv_s64)(value >= 0.0) & ~high;
+	il2x_rvv_u64 result = __builtin_convertvector((il2x_rvv_f64)((il2x_rvv_s64)value & inRange), il2x_rvv_u64);
+	return result | (il2x_rvv_u64)high;
+}
+#define il2x_rvv_s32_to_f32(value) __builtin_convertvector(value, il2x_rvv_f32)
+#define il2x_rvv_u32_to_f32(value) __builtin_convertvector(value, il2x_rvv_f32)
+#define il2x_rvv_s64_to_f64(value) __builtin_convertvector(value, il2x_rvv_f64)
+#define il2x_rvv_u64_to_f64(value) __builtin_convertvector(value, il2x_rvv_f64)
 
 #endif
 

@@ -125,7 +125,7 @@ internal static class CRuntimeFiles
 	/// <summary>Header of the multi-dimensional arrays (T[,]); generated code that creates or accesses one includes it.</summary>
 	public const string MultiDimArrayHeader = "il2x_mdarray.h";
 
-	/// <summary>Header of the access to a value at an unaligned address; generated code includes it where a target needs it (asm.js).</summary>
+	/// <summary>Header of the access to a value at an unaligned address; generated code includes it where a target needs it (asm.js, RISC-V with the vector extension).</summary>
 	public const string UnalignedHeader = "il2x_unaligned.h";
 
 	public static string GCSource(CGarbageCollector collector) => collector switch
