@@ -209,6 +209,54 @@ namespace System.Runtime.Intrinsics.X86
 		[NativeExtern(NativeTarget.C, "il2x_mm512_fpclass_ps", Header = "il2x_simd.h")]
 		public static extern Vector512<float> Classify(Vector512<float> value, [ConstantExpected] byte control);
 
+		[NativeExtern(NativeTarget.C, "il2x_mm_fpclass_sd", Header = "il2x_simd.h")]
+		public static extern Vector128<double> ClassifyScalar(Vector128<double> value, [ConstantExpected] byte control);
+
+		[NativeExtern(NativeTarget.C, "il2x_mm_fpclass_ss", Header = "il2x_simd.h")]
+		public static extern Vector128<float> ClassifyScalar(Vector128<float> value, [ConstantExpected] byte control);
+
+		[NativeExtern(NativeTarget.C, "_mm512_cvt_roundepi64_ps", Header = "il2x_simd.h")]
+		public static extern Vector256<float> ConvertToVector256Single(Vector512<long> value, [ConstantExpected(Max = FloatRoundingMode.ToZero)] FloatRoundingMode mode);
+
+		[NativeExtern(NativeTarget.C, "_mm512_cvt_roundepu64_ps", Header = "il2x_simd.h")]
+		public static extern Vector256<float> ConvertToVector256Single(Vector512<ulong> value, [ConstantExpected(Max = FloatRoundingMode.ToZero)] FloatRoundingMode mode);
+
+		[NativeExtern(NativeTarget.C, "_mm512_cvt_roundepi64_pd", Header = "il2x_simd.h")]
+		public static extern Vector512<double> ConvertToVector512Double(Vector512<long> value, [ConstantExpected(Max = FloatRoundingMode.ToZero)] FloatRoundingMode mode);
+
+		[NativeExtern(NativeTarget.C, "_mm512_cvt_roundepu64_pd", Header = "il2x_simd.h")]
+		public static extern Vector512<double> ConvertToVector512Double(Vector512<ulong> value, [ConstantExpected(Max = FloatRoundingMode.ToZero)] FloatRoundingMode mode);
+
+		[NativeExtern(NativeTarget.C, "_mm512_cvt_roundps_epi64", Header = "il2x_simd.h")]
+		public static extern Vector512<long> ConvertToVector512Int64(Vector256<float> value, [ConstantExpected(Max = FloatRoundingMode.ToZero)] FloatRoundingMode mode);
+
+		[NativeExtern(NativeTarget.C, "_mm512_cvt_roundpd_epi64", Header = "il2x_simd.h")]
+		public static extern Vector512<long> ConvertToVector512Int64(Vector512<double> value, [ConstantExpected(Max = FloatRoundingMode.ToZero)] FloatRoundingMode mode);
+
+		[NativeExtern(NativeTarget.C, "_mm512_cvt_roundps_epu64", Header = "il2x_simd.h")]
+		public static extern Vector512<ulong> ConvertToVector512UInt64(Vector256<float> value, [ConstantExpected(Max = FloatRoundingMode.ToZero)] FloatRoundingMode mode);
+
+		[NativeExtern(NativeTarget.C, "_mm512_cvt_roundpd_epu64", Header = "il2x_simd.h")]
+		public static extern Vector512<ulong> ConvertToVector512UInt64(Vector512<double> value, [ConstantExpected(Max = FloatRoundingMode.ToZero)] FloatRoundingMode mode);
+
+		[NativeExtern(NativeTarget.C, "_mm_range_sd", Header = "il2x_simd.h")]
+		public static extern Vector128<double> RangeScalar(Vector128<double> left, Vector128<double> right, [ConstantExpected] byte control);
+
+		[NativeExtern(NativeTarget.C, "_mm_range_ss", Header = "il2x_simd.h")]
+		public static extern Vector128<float> RangeScalar(Vector128<float> left, Vector128<float> right, [ConstantExpected] byte control);
+
+		[NativeExtern(NativeTarget.C, "il2x_mm_reduce_sd_1", Header = "il2x_simd.h")]
+		public static extern Vector128<double> ReduceScalar(Vector128<double> value, [ConstantExpected] byte control);
+
+		[NativeExtern(NativeTarget.C, "_mm_reduce_sd", Header = "il2x_simd.h")]
+		public static extern Vector128<double> ReduceScalar(Vector128<double> upper, Vector128<double> value, [ConstantExpected] byte control);
+
+		[NativeExtern(NativeTarget.C, "il2x_mm_reduce_ss_1", Header = "il2x_simd.h")]
+		public static extern Vector128<float> ReduceScalar(Vector128<float> value, [ConstantExpected] byte control);
+
+		[NativeExtern(NativeTarget.C, "_mm_reduce_ss", Header = "il2x_simd.h")]
+		public static extern Vector128<float> ReduceScalar(Vector128<float> upper, Vector128<float> value, [ConstantExpected] byte control);
+
 		/// <summary>The instructions on 128 and 256 bit vectors (AVX-512 VL), which IL2X always has together with the ones on 512 bit vectors.</summary>
 		[InstructionSet(InstructionSet.Avx512DQ)]
 		public new abstract class VL : Avx512F.VL
@@ -336,6 +384,21 @@ namespace System.Runtime.Intrinsics.X86
 
 			[NativeExtern(NativeTarget.C, "il2x_mm256_fpclass_ps", Header = "il2x_simd.h")]
 			public static extern Vector256<float> Classify(Vector256<float> value, [ConstantExpected] byte control);
+
+			[NativeExtern(NativeTarget.C, "_mm_broadcast_i32x2", Header = "il2x_simd.h")]
+			public static extern Vector128<int> BroadcastPairScalarToVector128(Vector128<int> value);
+
+			[NativeExtern(NativeTarget.C, "_mm_broadcast_i32x2", Header = "il2x_simd.h")]
+			public static extern Vector128<uint> BroadcastPairScalarToVector128(Vector128<uint> value);
+
+			[NativeExtern(NativeTarget.C, "_mm256_broadcast_i32x2", Header = "il2x_simd.h")]
+			public static extern Vector256<int> BroadcastPairScalarToVector256(Vector128<int> value);
+
+			[NativeExtern(NativeTarget.C, "_mm256_broadcast_f32x2", Header = "il2x_simd.h")]
+			public static extern Vector256<float> BroadcastPairScalarToVector256(Vector128<float> value);
+
+			[NativeExtern(NativeTarget.C, "_mm256_broadcast_i32x2", Header = "il2x_simd.h")]
+			public static extern Vector256<uint> BroadcastPairScalarToVector256(Vector128<uint> value);
 		}
 
 		/// <summary>The instructions that only exist in 64 bit processes.</summary>

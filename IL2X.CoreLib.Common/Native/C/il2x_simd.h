@@ -521,6 +521,27 @@
 #define il2x_mm256_fpclass_pd(value, control) _mm256_castsi256_pd(_mm256_movm_epi64(_mm256_fpclass_pd_mask(value, control)))
 #define il2x_mm256_fpclass_ps(value, control) _mm256_castsi256_ps(_mm256_movm_epi32(_mm256_fpclass_ps_mask(value, control)))
 
+/*
+ * AVX-512 on the lowest element of a vector: a managed method with one operand takes the upper elements of
+ * the result from it too, where the intrinsic has an operand of its own for them.
+ */
+#define il2x_mm_getexp_sd_1(value) _mm_getexp_sd(value, value)
+#define il2x_mm_getexp_ss_1(value) _mm_getexp_ss(value, value)
+#define il2x_mm_getmant_sd_1(value, control) _mm_getmant_sd(value, value, (_MM_MANTISSA_NORM_ENUM)((control) & 3), (_MM_MANTISSA_SIGN_ENUM)(((control) >> 2) & 3))
+#define il2x_mm_getmant_sd(upper, value, control) _mm_getmant_sd(upper, value, (_MM_MANTISSA_NORM_ENUM)((control) & 3), (_MM_MANTISSA_SIGN_ENUM)(((control) >> 2) & 3))
+#define il2x_mm_getmant_ss_1(value, control) _mm_getmant_ss(value, value, (_MM_MANTISSA_NORM_ENUM)((control) & 3), (_MM_MANTISSA_SIGN_ENUM)(((control) >> 2) & 3))
+#define il2x_mm_getmant_ss(upper, value, control) _mm_getmant_ss(upper, value, (_MM_MANTISSA_NORM_ENUM)((control) & 3), (_MM_MANTISSA_SIGN_ENUM)(((control) >> 2) & 3))
+#define il2x_mm_rcp14_sd_1(value) _mm_rcp14_sd(value, value)
+#define il2x_mm_rcp14_ss_1(value) _mm_rcp14_ss(value, value)
+#define il2x_mm_rsqrt14_sd_1(value) _mm_rsqrt14_sd(value, value)
+#define il2x_mm_rsqrt14_ss_1(value) _mm_rsqrt14_ss(value, value)
+#define il2x_mm_roundscale_sd_1(value, control) _mm_roundscale_sd(value, value, control)
+#define il2x_mm_roundscale_ss_1(value, control) _mm_roundscale_ss(value, value, control)
+#define il2x_mm_fpclass_sd(value, control) _mm_castsi128_pd(_mm_movm_epi64(_mm_fpclass_sd_mask(value, control)))
+#define il2x_mm_fpclass_ss(value, control) _mm_castsi128_ps(_mm_movm_epi32(_mm_fpclass_ss_mask(value, control)))
+#define il2x_mm_reduce_sd_1(value, control) _mm_reduce_sd(value, value, control)
+#define il2x_mm_reduce_ss_1(value, control) _mm_reduce_ss(value, value, control)
+
 #elif defined(IL2X_SIMD_ARM)
 
 /* NEON has one vector type per element type */

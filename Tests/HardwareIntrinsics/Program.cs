@@ -1456,6 +1456,7 @@ internal static unsafe partial class Program
 		TestAvx512Others();
 		TestAvx512Masks();
 		TestAvx512Numbers();
+		TestAvx512Rounding();
 		TestArm();
 		TestExtensions();
 

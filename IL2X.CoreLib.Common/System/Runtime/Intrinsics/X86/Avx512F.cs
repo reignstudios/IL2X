@@ -1490,6 +1490,264 @@ namespace System.Runtime.Intrinsics.X86
 		[NativeExtern(NativeTarget.C, "il2x_mm512_ternarylogic_ps", Header = "il2x_simd.h")]
 		public static extern Vector512<float> TernaryLogic(Vector512<float> a, Vector512<float> b, Vector512<float> c, [ConstantExpected] byte control);
 
+		[NativeExtern(NativeTarget.C, "_mm512_add_round_pd", Header = "il2x_simd.h")]
+		public static extern Vector512<double> Add(Vector512<double> left, Vector512<double> right, [ConstantExpected(Max = FloatRoundingMode.ToZero)] FloatRoundingMode mode);
+
+		[NativeExtern(NativeTarget.C, "_mm512_add_round_ps", Header = "il2x_simd.h")]
+		public static extern Vector512<float> Add(Vector512<float> left, Vector512<float> right, [ConstantExpected(Max = FloatRoundingMode.ToZero)] FloatRoundingMode mode);
+
+		[NativeExtern(NativeTarget.C, "_mm_add_round_sd", Header = "il2x_simd.h")]
+		public static extern Vector128<double> AddScalar(Vector128<double> left, Vector128<double> right, [ConstantExpected(Max = FloatRoundingMode.ToZero)] FloatRoundingMode mode);
+
+		[NativeExtern(NativeTarget.C, "_mm_add_round_ss", Header = "il2x_simd.h")]
+		public static extern Vector128<float> AddScalar(Vector128<float> left, Vector128<float> right, [ConstantExpected(Max = FloatRoundingMode.ToZero)] FloatRoundingMode mode);
+
+		[NativeExtern(NativeTarget.C, "_mm_cvt_roundi32_ss", Header = "il2x_simd.h")]
+		public static extern Vector128<float> ConvertScalarToVector128Single(Vector128<float> upper, int value, [ConstantExpected(Max = FloatRoundingMode.ToZero)] FloatRoundingMode mode);
+
+		[NativeExtern(NativeTarget.C, "_mm_cvt_roundsd_ss", Header = "il2x_simd.h")]
+		public static extern Vector128<float> ConvertScalarToVector128Single(Vector128<float> upper, Vector128<double> value, [ConstantExpected(Max = FloatRoundingMode.ToZero)] FloatRoundingMode mode);
+
+		[NativeExtern(NativeTarget.C, "_mm_cvt_roundu32_ss", Header = "il2x_simd.h")]
+		public static extern Vector128<float> ConvertScalarToVector128Single(Vector128<float> upper, uint value, [ConstantExpected(Max = FloatRoundingMode.ToZero)] FloatRoundingMode mode);
+
+		[NativeExtern(NativeTarget.C, "_mm_cvt_roundsd_i32", Header = "il2x_simd.h")]
+		public static extern int ConvertToInt32(Vector128<double> value, [ConstantExpected(Max = FloatRoundingMode.ToZero)] FloatRoundingMode mode);
+
+		[NativeExtern(NativeTarget.C, "_mm_cvt_roundss_i32", Header = "il2x_simd.h")]
+		public static extern int ConvertToInt32(Vector128<float> value, [ConstantExpected(Max = FloatRoundingMode.ToZero)] FloatRoundingMode mode);
+
+		[NativeExtern(NativeTarget.C, "_mm_cvt_roundsd_u32", Header = "il2x_simd.h")]
+		public static extern uint ConvertToUInt32(Vector128<double> value, [ConstantExpected(Max = FloatRoundingMode.ToZero)] FloatRoundingMode mode);
+
+		[NativeExtern(NativeTarget.C, "_mm_cvt_roundss_u32", Header = "il2x_simd.h")]
+		public static extern uint ConvertToUInt32(Vector128<float> value, [ConstantExpected(Max = FloatRoundingMode.ToZero)] FloatRoundingMode mode);
+
+		[NativeExtern(NativeTarget.C, "_mm512_cvtepi64_epi16", Header = "il2x_simd.h")]
+		public static extern Vector128<short> ConvertToVector128Int16(Vector512<ulong> value);
+
+		[NativeExtern(NativeTarget.C, "_mm512_cvtepi32_epi8", Header = "il2x_simd.h")]
+		public static extern Vector128<sbyte> ConvertToVector128SByte(Vector512<uint> value);
+
+		[NativeExtern(NativeTarget.C, "_mm512_cvtepi64_epi8", Header = "il2x_simd.h")]
+		public static extern Vector128<sbyte> ConvertToVector128SByte(Vector512<ulong> value);
+
+		[NativeExtern(NativeTarget.C, "_mm512_cvtepi64_epi16", Header = "il2x_simd.h")]
+		public static extern Vector128<ushort> ConvertToVector128UInt16(Vector512<long> value);
+
+		[NativeExtern(NativeTarget.C, "_mm512_cvt_roundpd_epi32", Header = "il2x_simd.h")]
+		public static extern Vector256<int> ConvertToVector256Int32(Vector512<double> value, [ConstantExpected(Max = FloatRoundingMode.ToZero)] FloatRoundingMode mode);
+
+		[NativeExtern(NativeTarget.C, "_mm512_cvt_roundpd_ps", Header = "il2x_simd.h")]
+		public static extern Vector256<float> ConvertToVector256Single(Vector512<double> value, [ConstantExpected(Max = FloatRoundingMode.ToZero)] FloatRoundingMode mode);
+
+		[NativeExtern(NativeTarget.C, "_mm512_cvt_roundpd_epu32", Header = "il2x_simd.h")]
+		public static extern Vector256<uint> ConvertToVector256UInt32(Vector512<double> value, [ConstantExpected(Max = FloatRoundingMode.ToZero)] FloatRoundingMode mode);
+
+		[NativeExtern(NativeTarget.C, "_mm512_cvt_roundps_epi32", Header = "il2x_simd.h")]
+		public static extern Vector512<int> ConvertToVector512Int32(Vector512<float> value, [ConstantExpected(Max = FloatRoundingMode.ToZero)] FloatRoundingMode mode);
+
+		[NativeExtern(NativeTarget.C, "_mm512_cvt_roundepi32_ps", Header = "il2x_simd.h")]
+		public static extern Vector512<float> ConvertToVector512Single(Vector512<int> value, [ConstantExpected(Max = FloatRoundingMode.ToZero)] FloatRoundingMode mode);
+
+		[NativeExtern(NativeTarget.C, "_mm512_cvt_roundepu32_ps", Header = "il2x_simd.h")]
+		public static extern Vector512<float> ConvertToVector512Single(Vector512<uint> value, [ConstantExpected(Max = FloatRoundingMode.ToZero)] FloatRoundingMode mode);
+
+		[NativeExtern(NativeTarget.C, "_mm512_cvt_roundps_epu32", Header = "il2x_simd.h")]
+		public static extern Vector512<uint> ConvertToVector512UInt32(Vector512<float> value, [ConstantExpected(Max = FloatRoundingMode.ToZero)] FloatRoundingMode mode);
+
+		[NativeExtern(NativeTarget.C, "_mm512_div_round_pd", Header = "il2x_simd.h")]
+		public static extern Vector512<double> Divide(Vector512<double> left, Vector512<double> right, [ConstantExpected(Max = FloatRoundingMode.ToZero)] FloatRoundingMode mode);
+
+		[NativeExtern(NativeTarget.C, "_mm512_div_round_ps", Header = "il2x_simd.h")]
+		public static extern Vector512<float> Divide(Vector512<float> left, Vector512<float> right, [ConstantExpected(Max = FloatRoundingMode.ToZero)] FloatRoundingMode mode);
+
+		[NativeExtern(NativeTarget.C, "_mm_div_round_sd", Header = "il2x_simd.h")]
+		public static extern Vector128<double> DivideScalar(Vector128<double> left, Vector128<double> right, [ConstantExpected(Max = FloatRoundingMode.ToZero)] FloatRoundingMode mode);
+
+		[NativeExtern(NativeTarget.C, "_mm_div_round_ss", Header = "il2x_simd.h")]
+		public static extern Vector128<float> DivideScalar(Vector128<float> left, Vector128<float> right, [ConstantExpected(Max = FloatRoundingMode.ToZero)] FloatRoundingMode mode);
+
+		[NativeExtern(NativeTarget.C, "_mm_fixupimm_sd", Header = "il2x_simd.h")]
+		public static extern Vector128<double> FixupScalar(Vector128<double> left, Vector128<double> right, Vector128<long> table, [ConstantExpected] byte control);
+
+		[NativeExtern(NativeTarget.C, "_mm_fixupimm_ss", Header = "il2x_simd.h")]
+		public static extern Vector128<float> FixupScalar(Vector128<float> left, Vector128<float> right, Vector128<int> table, [ConstantExpected] byte control);
+
+		[NativeExtern(NativeTarget.C, "_mm512_fmadd_round_pd", Header = "il2x_simd.h")]
+		public static extern Vector512<double> FusedMultiplyAdd(Vector512<double> a, Vector512<double> b, Vector512<double> c, [ConstantExpected(Max = FloatRoundingMode.ToZero)] FloatRoundingMode mode);
+
+		[NativeExtern(NativeTarget.C, "_mm512_fmadd_round_ps", Header = "il2x_simd.h")]
+		public static extern Vector512<float> FusedMultiplyAdd(Vector512<float> a, Vector512<float> b, Vector512<float> c, [ConstantExpected(Max = FloatRoundingMode.ToZero)] FloatRoundingMode mode);
+
+		[NativeExtern(NativeTarget.C, "_mm512_fnmadd_round_pd", Header = "il2x_simd.h")]
+		public static extern Vector512<double> FusedMultiplyAddNegated(Vector512<double> a, Vector512<double> b, Vector512<double> c, [ConstantExpected(Max = FloatRoundingMode.ToZero)] FloatRoundingMode mode);
+
+		[NativeExtern(NativeTarget.C, "_mm512_fnmadd_round_ps", Header = "il2x_simd.h")]
+		public static extern Vector512<float> FusedMultiplyAddNegated(Vector512<float> a, Vector512<float> b, Vector512<float> c, [ConstantExpected(Max = FloatRoundingMode.ToZero)] FloatRoundingMode mode);
+
+		[NativeExtern(NativeTarget.C, "_mm_fnmadd_round_sd", Header = "il2x_simd.h")]
+		public static extern Vector128<double> FusedMultiplyAddNegatedScalar(Vector128<double> a, Vector128<double> b, Vector128<double> c, [ConstantExpected(Max = FloatRoundingMode.ToZero)] FloatRoundingMode mode);
+
+		[NativeExtern(NativeTarget.C, "_mm_fnmadd_round_ss", Header = "il2x_simd.h")]
+		public static extern Vector128<float> FusedMultiplyAddNegatedScalar(Vector128<float> a, Vector128<float> b, Vector128<float> c, [ConstantExpected(Max = FloatRoundingMode.ToZero)] FloatRoundingMode mode);
+
+		[NativeExtern(NativeTarget.C, "_mm_fmadd_round_sd", Header = "il2x_simd.h")]
+		public static extern Vector128<double> FusedMultiplyAddScalar(Vector128<double> a, Vector128<double> b, Vector128<double> c, [ConstantExpected(Max = FloatRoundingMode.ToZero)] FloatRoundingMode mode);
+
+		[NativeExtern(NativeTarget.C, "_mm_fmadd_round_ss", Header = "il2x_simd.h")]
+		public static extern Vector128<float> FusedMultiplyAddScalar(Vector128<float> a, Vector128<float> b, Vector128<float> c, [ConstantExpected(Max = FloatRoundingMode.ToZero)] FloatRoundingMode mode);
+
+		[NativeExtern(NativeTarget.C, "_mm512_fmaddsub_round_pd", Header = "il2x_simd.h")]
+		public static extern Vector512<double> FusedMultiplyAddSubtract(Vector512<double> a, Vector512<double> b, Vector512<double> c, [ConstantExpected(Max = FloatRoundingMode.ToZero)] FloatRoundingMode mode);
+
+		[NativeExtern(NativeTarget.C, "_mm512_fmaddsub_round_ps", Header = "il2x_simd.h")]
+		public static extern Vector512<float> FusedMultiplyAddSubtract(Vector512<float> a, Vector512<float> b, Vector512<float> c, [ConstantExpected(Max = FloatRoundingMode.ToZero)] FloatRoundingMode mode);
+
+		[NativeExtern(NativeTarget.C, "_mm512_fmsub_round_pd", Header = "il2x_simd.h")]
+		public static extern Vector512<double> FusedMultiplySubtract(Vector512<double> a, Vector512<double> b, Vector512<double> c, [ConstantExpected(Max = FloatRoundingMode.ToZero)] FloatRoundingMode mode);
+
+		[NativeExtern(NativeTarget.C, "_mm512_fmsub_round_ps", Header = "il2x_simd.h")]
+		public static extern Vector512<float> FusedMultiplySubtract(Vector512<float> a, Vector512<float> b, Vector512<float> c, [ConstantExpected(Max = FloatRoundingMode.ToZero)] FloatRoundingMode mode);
+
+		[NativeExtern(NativeTarget.C, "_mm512_fmsubadd_round_pd", Header = "il2x_simd.h")]
+		public static extern Vector512<double> FusedMultiplySubtractAdd(Vector512<double> a, Vector512<double> b, Vector512<double> c, [ConstantExpected(Max = FloatRoundingMode.ToZero)] FloatRoundingMode mode);
+
+		[NativeExtern(NativeTarget.C, "_mm512_fmsubadd_round_ps", Header = "il2x_simd.h")]
+		public static extern Vector512<float> FusedMultiplySubtractAdd(Vector512<float> a, Vector512<float> b, Vector512<float> c, [ConstantExpected(Max = FloatRoundingMode.ToZero)] FloatRoundingMode mode);
+
+		[NativeExtern(NativeTarget.C, "_mm512_fnmsub_round_pd", Header = "il2x_simd.h")]
+		public static extern Vector512<double> FusedMultiplySubtractNegated(Vector512<double> a, Vector512<double> b, Vector512<double> c, [ConstantExpected(Max = FloatRoundingMode.ToZero)] FloatRoundingMode mode);
+
+		[NativeExtern(NativeTarget.C, "_mm512_fnmsub_round_ps", Header = "il2x_simd.h")]
+		public static extern Vector512<float> FusedMultiplySubtractNegated(Vector512<float> a, Vector512<float> b, Vector512<float> c, [ConstantExpected(Max = FloatRoundingMode.ToZero)] FloatRoundingMode mode);
+
+		[NativeExtern(NativeTarget.C, "_mm_fnmsub_round_sd", Header = "il2x_simd.h")]
+		public static extern Vector128<double> FusedMultiplySubtractNegatedScalar(Vector128<double> a, Vector128<double> b, Vector128<double> c, [ConstantExpected(Max = FloatRoundingMode.ToZero)] FloatRoundingMode mode);
+
+		[NativeExtern(NativeTarget.C, "_mm_fnmsub_round_ss", Header = "il2x_simd.h")]
+		public static extern Vector128<float> FusedMultiplySubtractNegatedScalar(Vector128<float> a, Vector128<float> b, Vector128<float> c, [ConstantExpected(Max = FloatRoundingMode.ToZero)] FloatRoundingMode mode);
+
+		[NativeExtern(NativeTarget.C, "_mm_fmsub_round_sd", Header = "il2x_simd.h")]
+		public static extern Vector128<double> FusedMultiplySubtractScalar(Vector128<double> a, Vector128<double> b, Vector128<double> c, [ConstantExpected(Max = FloatRoundingMode.ToZero)] FloatRoundingMode mode);
+
+		[NativeExtern(NativeTarget.C, "_mm_fmsub_round_ss", Header = "il2x_simd.h")]
+		public static extern Vector128<float> FusedMultiplySubtractScalar(Vector128<float> a, Vector128<float> b, Vector128<float> c, [ConstantExpected(Max = FloatRoundingMode.ToZero)] FloatRoundingMode mode);
+
+		[NativeExtern(NativeTarget.C, "il2x_mm_getexp_sd_1", Header = "il2x_simd.h")]
+		public static extern Vector128<double> GetExponentScalar(Vector128<double> value);
+
+		[NativeExtern(NativeTarget.C, "_mm_getexp_sd", Header = "il2x_simd.h")]
+		public static extern Vector128<double> GetExponentScalar(Vector128<double> upper, Vector128<double> value);
+
+		[NativeExtern(NativeTarget.C, "il2x_mm_getexp_ss_1", Header = "il2x_simd.h")]
+		public static extern Vector128<float> GetExponentScalar(Vector128<float> value);
+
+		[NativeExtern(NativeTarget.C, "_mm_getexp_ss", Header = "il2x_simd.h")]
+		public static extern Vector128<float> GetExponentScalar(Vector128<float> upper, Vector128<float> value);
+
+		[NativeExtern(NativeTarget.C, "il2x_mm_getmant_sd_1", Header = "il2x_simd.h")]
+		public static extern Vector128<double> GetMantissaScalar(Vector128<double> value, [ConstantExpected] byte control);
+
+		[NativeExtern(NativeTarget.C, "il2x_mm_getmant_sd", Header = "il2x_simd.h")]
+		public static extern Vector128<double> GetMantissaScalar(Vector128<double> upper, Vector128<double> value, [ConstantExpected] byte control);
+
+		[NativeExtern(NativeTarget.C, "il2x_mm_getmant_ss_1", Header = "il2x_simd.h")]
+		public static extern Vector128<float> GetMantissaScalar(Vector128<float> value, [ConstantExpected] byte control);
+
+		[NativeExtern(NativeTarget.C, "il2x_mm_getmant_ss", Header = "il2x_simd.h")]
+		public static extern Vector128<float> GetMantissaScalar(Vector128<float> upper, Vector128<float> value, [ConstantExpected] byte control);
+
+		[NativeExtern(NativeTarget.C, "_mm512_mul_round_pd", Header = "il2x_simd.h")]
+		public static extern Vector512<double> Multiply(Vector512<double> left, Vector512<double> right, [ConstantExpected(Max = FloatRoundingMode.ToZero)] FloatRoundingMode mode);
+
+		[NativeExtern(NativeTarget.C, "_mm512_mul_round_ps", Header = "il2x_simd.h")]
+		public static extern Vector512<float> Multiply(Vector512<float> left, Vector512<float> right, [ConstantExpected(Max = FloatRoundingMode.ToZero)] FloatRoundingMode mode);
+
+		[NativeExtern(NativeTarget.C, "_mm_mul_round_sd", Header = "il2x_simd.h")]
+		public static extern Vector128<double> MultiplyScalar(Vector128<double> left, Vector128<double> right, [ConstantExpected(Max = FloatRoundingMode.ToZero)] FloatRoundingMode mode);
+
+		[NativeExtern(NativeTarget.C, "_mm_mul_round_ss", Header = "il2x_simd.h")]
+		public static extern Vector128<float> MultiplyScalar(Vector128<float> left, Vector128<float> right, [ConstantExpected(Max = FloatRoundingMode.ToZero)] FloatRoundingMode mode);
+
+		[NativeExtern(NativeTarget.C, "il2x_mm_rcp14_sd_1", Header = "il2x_simd.h")]
+		public static extern Vector128<double> Reciprocal14Scalar(Vector128<double> value);
+
+		[NativeExtern(NativeTarget.C, "_mm_rcp14_sd", Header = "il2x_simd.h")]
+		public static extern Vector128<double> Reciprocal14Scalar(Vector128<double> upper, Vector128<double> value);
+
+		[NativeExtern(NativeTarget.C, "il2x_mm_rcp14_ss_1", Header = "il2x_simd.h")]
+		public static extern Vector128<float> Reciprocal14Scalar(Vector128<float> value);
+
+		[NativeExtern(NativeTarget.C, "_mm_rcp14_ss", Header = "il2x_simd.h")]
+		public static extern Vector128<float> Reciprocal14Scalar(Vector128<float> upper, Vector128<float> value);
+
+		[NativeExtern(NativeTarget.C, "il2x_mm_rsqrt14_sd_1", Header = "il2x_simd.h")]
+		public static extern Vector128<double> ReciprocalSqrt14Scalar(Vector128<double> value);
+
+		[NativeExtern(NativeTarget.C, "_mm_rsqrt14_sd", Header = "il2x_simd.h")]
+		public static extern Vector128<double> ReciprocalSqrt14Scalar(Vector128<double> upper, Vector128<double> value);
+
+		[NativeExtern(NativeTarget.C, "il2x_mm_rsqrt14_ss_1", Header = "il2x_simd.h")]
+		public static extern Vector128<float> ReciprocalSqrt14Scalar(Vector128<float> value);
+
+		[NativeExtern(NativeTarget.C, "_mm_rsqrt14_ss", Header = "il2x_simd.h")]
+		public static extern Vector128<float> ReciprocalSqrt14Scalar(Vector128<float> upper, Vector128<float> value);
+
+		[NativeExtern(NativeTarget.C, "il2x_mm_roundscale_sd_1", Header = "il2x_simd.h")]
+		public static extern Vector128<double> RoundScaleScalar(Vector128<double> value, [ConstantExpected] byte control);
+
+		[NativeExtern(NativeTarget.C, "_mm_roundscale_sd", Header = "il2x_simd.h")]
+		public static extern Vector128<double> RoundScaleScalar(Vector128<double> upper, Vector128<double> value, [ConstantExpected] byte control);
+
+		[NativeExtern(NativeTarget.C, "il2x_mm_roundscale_ss_1", Header = "il2x_simd.h")]
+		public static extern Vector128<float> RoundScaleScalar(Vector128<float> value, [ConstantExpected] byte control);
+
+		[NativeExtern(NativeTarget.C, "_mm_roundscale_ss", Header = "il2x_simd.h")]
+		public static extern Vector128<float> RoundScaleScalar(Vector128<float> upper, Vector128<float> value, [ConstantExpected] byte control);
+
+		[NativeExtern(NativeTarget.C, "_mm512_scalef_round_pd", Header = "il2x_simd.h")]
+		public static extern Vector512<double> Scale(Vector512<double> left, Vector512<double> right, [ConstantExpected(Max = FloatRoundingMode.ToZero)] FloatRoundingMode mode);
+
+		[NativeExtern(NativeTarget.C, "_mm512_scalef_round_ps", Header = "il2x_simd.h")]
+		public static extern Vector512<float> Scale(Vector512<float> left, Vector512<float> right, [ConstantExpected(Max = FloatRoundingMode.ToZero)] FloatRoundingMode mode);
+
+		[NativeExtern(NativeTarget.C, "_mm_scalef_sd", Header = "il2x_simd.h")]
+		public static extern Vector128<double> ScaleScalar(Vector128<double> left, Vector128<double> right);
+
+		[NativeExtern(NativeTarget.C, "_mm_scalef_round_sd", Header = "il2x_simd.h")]
+		public static extern Vector128<double> ScaleScalar(Vector128<double> left, Vector128<double> right, [ConstantExpected(Max = FloatRoundingMode.ToZero)] FloatRoundingMode mode);
+
+		[NativeExtern(NativeTarget.C, "_mm_scalef_ss", Header = "il2x_simd.h")]
+		public static extern Vector128<float> ScaleScalar(Vector128<float> left, Vector128<float> right);
+
+		[NativeExtern(NativeTarget.C, "_mm_scalef_round_ss", Header = "il2x_simd.h")]
+		public static extern Vector128<float> ScaleScalar(Vector128<float> left, Vector128<float> right, [ConstantExpected(Max = FloatRoundingMode.ToZero)] FloatRoundingMode mode);
+
+		[NativeExtern(NativeTarget.C, "_mm512_sqrt_round_pd", Header = "il2x_simd.h")]
+		public static extern Vector512<double> Sqrt(Vector512<double> value, [ConstantExpected(Max = FloatRoundingMode.ToZero)] FloatRoundingMode mode);
+
+		[NativeExtern(NativeTarget.C, "_mm512_sqrt_round_ps", Header = "il2x_simd.h")]
+		public static extern Vector512<float> Sqrt(Vector512<float> value, [ConstantExpected(Max = FloatRoundingMode.ToZero)] FloatRoundingMode mode);
+
+		[NativeExtern(NativeTarget.C, "_mm_sqrt_round_sd", Header = "il2x_simd.h")]
+		public static extern Vector128<double> SqrtScalar(Vector128<double> upper, Vector128<double> value, [ConstantExpected(Max = FloatRoundingMode.ToZero)] FloatRoundingMode mode);
+
+		[NativeExtern(NativeTarget.C, "_mm_sqrt_round_ss", Header = "il2x_simd.h")]
+		public static extern Vector128<float> SqrtScalar(Vector128<float> upper, Vector128<float> value, [ConstantExpected(Max = FloatRoundingMode.ToZero)] FloatRoundingMode mode);
+
+		[NativeExtern(NativeTarget.C, "_mm512_sub_round_pd", Header = "il2x_simd.h")]
+		public static extern Vector512<double> Subtract(Vector512<double> left, Vector512<double> right, [ConstantExpected(Max = FloatRoundingMode.ToZero)] FloatRoundingMode mode);
+
+		[NativeExtern(NativeTarget.C, "_mm512_sub_round_ps", Header = "il2x_simd.h")]
+		public static extern Vector512<float> Subtract(Vector512<float> left, Vector512<float> right, [ConstantExpected(Max = FloatRoundingMode.ToZero)] FloatRoundingMode mode);
+
+		[NativeExtern(NativeTarget.C, "_mm_sub_round_sd", Header = "il2x_simd.h")]
+		public static extern Vector128<double> SubtractScalar(Vector128<double> left, Vector128<double> right, [ConstantExpected(Max = FloatRoundingMode.ToZero)] FloatRoundingMode mode);
+
+		[NativeExtern(NativeTarget.C, "_mm_sub_round_ss", Header = "il2x_simd.h")]
+		public static extern Vector128<float> SubtractScalar(Vector128<float> left, Vector128<float> right, [ConstantExpected(Max = FloatRoundingMode.ToZero)] FloatRoundingMode mode);
+
 		/// <summary>The instructions on 128 and 256 bit vectors (AVX-512 VL), which IL2X always has together with the ones on 512 bit vectors.</summary>
 		[InstructionSet(InstructionSet.Avx512F)]
 		public abstract class VL
@@ -2616,6 +2874,54 @@ namespace System.Runtime.Intrinsics.X86
 
 			[NativeExtern(NativeTarget.C, "il2x_mm256_ternarylogic_ps", Header = "il2x_simd.h")]
 			public static extern Vector256<float> TernaryLogic(Vector256<float> a, Vector256<float> b, Vector256<float> c, [ConstantExpected] byte control);
+
+			[NativeExtern(NativeTarget.C, "_mm_cvtepi32_epi16", Header = "il2x_simd.h")]
+			public static extern Vector128<short> ConvertToVector128Int16(Vector128<uint> value);
+
+			[NativeExtern(NativeTarget.C, "_mm_cvtepi64_epi16", Header = "il2x_simd.h")]
+			public static extern Vector128<short> ConvertToVector128Int16(Vector128<ulong> value);
+
+			[NativeExtern(NativeTarget.C, "_mm256_cvtepi32_epi16", Header = "il2x_simd.h")]
+			public static extern Vector128<short> ConvertToVector128Int16(Vector256<uint> value);
+
+			[NativeExtern(NativeTarget.C, "_mm256_cvtepi64_epi16", Header = "il2x_simd.h")]
+			public static extern Vector128<short> ConvertToVector128Int16(Vector256<ulong> value);
+
+			[NativeExtern(NativeTarget.C, "_mm_cvtepi64_epi32", Header = "il2x_simd.h")]
+			public static extern Vector128<int> ConvertToVector128Int32(Vector128<ulong> value);
+
+			[NativeExtern(NativeTarget.C, "_mm256_cvtepi64_epi32", Header = "il2x_simd.h")]
+			public static extern Vector128<int> ConvertToVector128Int32(Vector256<ulong> value);
+
+			[NativeExtern(NativeTarget.C, "_mm_cvtepi32_epi8", Header = "il2x_simd.h")]
+			public static extern Vector128<sbyte> ConvertToVector128SByte(Vector128<uint> value);
+
+			[NativeExtern(NativeTarget.C, "_mm_cvtepi64_epi8", Header = "il2x_simd.h")]
+			public static extern Vector128<sbyte> ConvertToVector128SByte(Vector128<ulong> value);
+
+			[NativeExtern(NativeTarget.C, "_mm256_cvtepi32_epi8", Header = "il2x_simd.h")]
+			public static extern Vector128<sbyte> ConvertToVector128SByte(Vector256<uint> value);
+
+			[NativeExtern(NativeTarget.C, "_mm256_cvtepi64_epi8", Header = "il2x_simd.h")]
+			public static extern Vector128<sbyte> ConvertToVector128SByte(Vector256<ulong> value);
+
+			[NativeExtern(NativeTarget.C, "_mm_cvtepi32_epi16", Header = "il2x_simd.h")]
+			public static extern Vector128<ushort> ConvertToVector128UInt16(Vector128<int> value);
+
+			[NativeExtern(NativeTarget.C, "_mm_cvtepi64_epi16", Header = "il2x_simd.h")]
+			public static extern Vector128<ushort> ConvertToVector128UInt16(Vector128<long> value);
+
+			[NativeExtern(NativeTarget.C, "_mm256_cvtepi32_epi16", Header = "il2x_simd.h")]
+			public static extern Vector128<ushort> ConvertToVector128UInt16(Vector256<int> value);
+
+			[NativeExtern(NativeTarget.C, "_mm256_cvtepi64_epi16", Header = "il2x_simd.h")]
+			public static extern Vector128<ushort> ConvertToVector128UInt16(Vector256<long> value);
+
+			[NativeExtern(NativeTarget.C, "_mm_cvtepi64_epi32", Header = "il2x_simd.h")]
+			public static extern Vector128<uint> ConvertToVector128UInt32(Vector128<long> value);
+
+			[NativeExtern(NativeTarget.C, "_mm256_cvtepi64_epi32", Header = "il2x_simd.h")]
+			public static extern Vector128<uint> ConvertToVector128UInt32(Vector256<long> value);
 		}
 
 		/// <summary>The instructions that only exist in 64 bit processes.</summary>
@@ -2643,6 +2949,30 @@ namespace System.Runtime.Intrinsics.X86
 
 			[NativeExtern(NativeTarget.C, "_mm_cvtu64_sd", Header = "il2x_simd.h")]
 			public static extern Vector128<double> ConvertScalarToVector128Double(Vector128<double> upper, ulong value);
+
+			[NativeExtern(NativeTarget.C, "_mm_cvt_roundi64_sd", Header = "il2x_simd.h")]
+			public static extern Vector128<double> ConvertScalarToVector128Double(Vector128<double> upper, long value, [ConstantExpected(Max = FloatRoundingMode.ToZero)] FloatRoundingMode mode);
+
+			[NativeExtern(NativeTarget.C, "_mm_cvt_roundu64_sd", Header = "il2x_simd.h")]
+			public static extern Vector128<double> ConvertScalarToVector128Double(Vector128<double> upper, ulong value, [ConstantExpected(Max = FloatRoundingMode.ToZero)] FloatRoundingMode mode);
+
+			[NativeExtern(NativeTarget.C, "_mm_cvt_roundi64_ss", Header = "il2x_simd.h")]
+			public static extern Vector128<float> ConvertScalarToVector128Single(Vector128<float> upper, long value, [ConstantExpected(Max = FloatRoundingMode.ToZero)] FloatRoundingMode mode);
+
+			[NativeExtern(NativeTarget.C, "_mm_cvt_roundu64_ss", Header = "il2x_simd.h")]
+			public static extern Vector128<float> ConvertScalarToVector128Single(Vector128<float> upper, ulong value, [ConstantExpected(Max = FloatRoundingMode.ToZero)] FloatRoundingMode mode);
+
+			[NativeExtern(NativeTarget.C, "_mm_cvt_roundsd_i64", Header = "il2x_simd.h")]
+			public static extern long ConvertToInt64(Vector128<double> value, [ConstantExpected(Max = FloatRoundingMode.ToZero)] FloatRoundingMode mode);
+
+			[NativeExtern(NativeTarget.C, "_mm_cvt_roundss_i64", Header = "il2x_simd.h")]
+			public static extern long ConvertToInt64(Vector128<float> value, [ConstantExpected(Max = FloatRoundingMode.ToZero)] FloatRoundingMode mode);
+
+			[NativeExtern(NativeTarget.C, "_mm_cvt_roundsd_u64", Header = "il2x_simd.h")]
+			public static extern ulong ConvertToUInt64(Vector128<double> value, [ConstantExpected(Max = FloatRoundingMode.ToZero)] FloatRoundingMode mode);
+
+			[NativeExtern(NativeTarget.C, "_mm_cvt_roundss_u64", Header = "il2x_simd.h")]
+			public static extern ulong ConvertToUInt64(Vector128<float> value, [ConstantExpected(Max = FloatRoundingMode.ToZero)] FloatRoundingMode mode);
 		}
 	}
 }

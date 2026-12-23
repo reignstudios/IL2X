@@ -748,6 +748,12 @@ namespace System.Runtime.Intrinsics.X86
 
 			[NativeExtern(NativeTarget.C, "_mm256_dbsad_epu8", Header = "il2x_simd.h")]
 			public static extern Vector256<ushort> SumAbsoluteDifferencesInBlock32(Vector256<byte> left, Vector256<byte> right, [ConstantExpected] byte control);
+
+			[NativeExtern(NativeTarget.C, "_mm_cvtepi16_epi8", Header = "il2x_simd.h")]
+			public static extern Vector128<sbyte> ConvertToVector128SByte(Vector128<ushort> value);
+
+			[NativeExtern(NativeTarget.C, "_mm256_cvtepi16_epi8", Header = "il2x_simd.h")]
+			public static extern Vector128<sbyte> ConvertToVector128SByte(Vector256<ushort> value);
 		}
 
 		/// <summary>The instructions that only exist in 64 bit processes.</summary>

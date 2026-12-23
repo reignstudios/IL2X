@@ -20,9 +20,9 @@ namespace System.Runtime.Intrinsics.X86
 	//  - AVX-512 (Avx512F, Avx512BW, Avx512CD, Avx512DQ) is one unit, see IL2X.InstructionSet.Avx512F.
 	//    Avx512Vbmi, Avx512Vbmi2 and AvxVnni.V512 are extensions on top of it (--simd-extension avx512vbmi,
 	//    avx512vbmi2, avx512vnni).
-	//    Its classes have the instructions on whole vectors and the ones that take a mask, which is a vector
-	//    whose elements count by their top bit (compress and expand, masked loads and stores, blends, MoveMask).
-	//    Missing are the forms with embedded rounding and on scalars, and some conversions.
+	//    Its classes have every method the classes of .NET 11 have. A mask is a vector whose elements count
+	//    by their top bit (compress and expand, masked loads and stores, blends, MoveMask), and a rounding
+	//    mode (FloatRoundingMode) is an immediate operand like any other: it must be a constant.
 
 	/// <summary>Instructions every x86 CPU has.</summary>
 	[InstructionSet(InstructionSet.X86Base)]
