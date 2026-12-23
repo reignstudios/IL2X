@@ -1299,6 +1299,13 @@ il2x_i32 il2x_socket_set_option(il2x_native_int socketHandle, il2x_i32 level, il
 	if (kind == IL2X_POSIX_OPTION_INT)
 	{
 		int nativeValue = (int)value;
+#if defined(__APPLE__) && defined(IPV6_MULTICAST_IF)
+		/*
+		 * Interface 0 is "the one the system chooses" on Windows and Linux. macOS refuses the number, and a
+		 * socket that was never given an interface has that choice already.
+		 */
+		if (nativeLevel == IPPROTO_IPV6 && nativeName == IPV6_MULTICAST_IF && nativeValue == 0) return 0;
+#endif
 		result = setsockopt((int)socketHandle, nativeLevel, nativeName, &nativeValue, (socklen_t)sizeof(nativeValue));
 	}
 #if defined(IL2X_POSIX_HAS_PATH_MTU)
@@ -1440,7 +1447,18 @@ il2x_i32 il2x_socket_set_membership(il2x_native_int socketHandle, const il2x_soc
 
 il2x_i32 il2x_socket_available(il2x_native_int socketHandle, il2x_i32* available)
 {
-#if defined(FIONREAD)
+#if defined(__APPLE__) && defined(SO_NREAD)
+	/*
+	 * macOS counts the address of the sender with every datagram that waits when it is asked with FIONREAD
+	 * (30 for one datagram of 14 bytes). SO_NREAD is the data of the next datagram, or of the stream.
+	 */
+	int count = 0;
+	socklen_t length = (socklen_t)sizeof(count);
+	*available = 0;
+	if (getsockopt((int)socketHandle, SOL_SOCKET, SO_NREAD, &count, &length) != 0) return il2x_socket_last_error();
+	*available = (il2x_i32)count;
+	return 0;
+#elif defined(FIONREAD)
 	int count = 0;
 	*available = 0;
 	if (ioctl((int)socketHandle, FIONREAD, &count) != 0) return il2x_socket_last_error();

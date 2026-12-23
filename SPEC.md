@@ -415,7 +415,7 @@ A program that does not use `AppDomain` carries nothing of it. The list of assem
 
 ## Sockets
 
-Errors are those of Windows on every system, as their numbers are in .NET. One case is told apart by the runtime and not by the system: joining or leaving a multicast group with an address that is no group (`224.0.0.0` to `239.255.255.255`) is `AddressNotAvailable` everywhere, where .NET on Linux says `InvalidArgument`.
+Errors are those of Windows on every system, as their numbers are in .NET. One case is told apart by the runtime and not by the system: joining or leaving a multicast group with an address that is no group (`224.0.0.0` to `239.255.255.255`) is `AddressNotAvailable` everywhere, where .NET on Linux says `InvalidArgument`. On macOS, interface 0 as the multicast interface of an IPv6 socket is accepted and changes nothing: the system has no number for "the interface it chooses", which is what 0 means on Windows and Linux, so a socket that was given an interface before keeps it.
 
 ## Program arguments
 
