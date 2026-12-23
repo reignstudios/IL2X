@@ -425,6 +425,10 @@ internal sealed class GnuToolchain : CToolchain
 	///    intrinsics only for ARMv8.2. So a GCC build with one of the two cryptography extensions may use the
 	///    other in the C compiler too (the classes still report what was named), and a GCC build with the dot
 	///    product is one for ARMv8.2: every CPU that has those instructions is one.
+	///  - Clang has the intrinsics of 'rdm' only when it compiles for ARMv8.1 (-march=armv8.1-a, which also
+	///    lets it use the CRC32 instructions and the atomic instructions of ARMv8.1: every CPU with these
+	///    multiplies has them). GCC has a name for them alone (+rdma), and its intrinsics of SHA-3 and SM4
+	///    only for ARMv8.2, as for the dot product.
 	///  - Both take +sve, and with it the width of the registers the build is for (-msve-vector-bits=128):
 	///    the functions of il2x_simd.h cast between a NEON vector and an SVE vector, which a compiler only
 	///    allows when it knows that the two have the same size. The extension is for Linux alone
@@ -443,12 +447,22 @@ internal sealed class GnuToolchain : CToolchain
 		bool dotProduct = simd.IsSupported(InstructionSet.ArmDp);
 		if (dotProduct) parts.Add("+dotprod");
 
+		// What came after ARMv8.0. Clang has the intrinsics of the rounding doubling multiply accumulate
+		// instructions only for ARMv8.1, of which they are a part, and GCC has those of SHA-3 and SM4 only for
+		// ARMv8.2 (tried with GCC 12, Clang 15 and Clang 22), so such a build is one for that architecture.
+		bool rdm = simd.IsSupported(InstructionSet.ArmRdm);
+		if (rdm && gcc) parts.Add("+rdma");
+		bool sha3 = simd.IsSupported(InstructionSet.ArmSha3), sm4 = simd.IsSupported(InstructionSet.ArmSm4);
+		if (sha3) parts.Add("+sha3");
+		if (sm4) parts.Add("+sm4");
+
 		// SVE with registers of 128 bits: only with a width the compiler knows can a vector of NEON be
 		// taken for one of SVE and back without going through memory (il2x_simd.h)
 		bool sve = simd.IsSupported(InstructionSet.ArmSve);
 		if (sve) parts.Add("+sve");
-		if (parts.Count == 0) return "";
-		return " -march=" + (gcc && dotProduct ? "armv8.2-a" : "armv8-a") + string.Concat(parts.Distinct()) + (sve ? " -msve-vector-bits=128" : "");
+		if (parts.Count == 0 && !rdm) return "";
+		string architecture = gcc ? (dotProduct || sha3 || sm4 ? "armv8.2-a" : "armv8-a") : (rdm ? "armv8.1-a" : "armv8-a");
+		return " -march=" + architecture + string.Concat(parts.Distinct()) + (sve ? " -msve-vector-bits=128" : "");
 	}
 
 	private static string Options(IEnumerable<string> includeDirectories, IEnumerable<string> defines)

@@ -4,7 +4,7 @@ namespace System.Runtime.Intrinsics.Arm
 {
 	/// <summary>
 	/// The SHA-256 instructions of ARMv8. An extension: <see cref="IsSupported"/> is true in a build with
-	/// --simd-extension sha256, and without it the methods throw.
+	/// --simd-extension sha, and without it the methods throw.
 	///
 	/// Tested on ARM64 (Linux, Windows and macOS).
 	/// </summary>

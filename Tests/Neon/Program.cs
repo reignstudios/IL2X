@@ -5,14 +5,16 @@ using System.Runtime.Intrinsics.Arm;
 
 #nullable disable // the generic helpers box numbers, which are never null
 
-// The methods of System.Runtime.Intrinsics.Arm.AdvSimd and AdvSimd.Arm64 (NEON), each for every element type it has.
+// The methods of System.Runtime.Intrinsics.Arm.AdvSimd and AdvSimd.Arm64 (NEON), each for every element type it has,
+// and those of the extensions whose methods work on vectors: Dp, Rdm, Sha3 and Sm4 (--simd-extension dp, rdm, sha3,
+// sm4), which run in a build that has them.
 //
 // Calls.cs has one method for each: it calls the method three times, with vectors and numbers read from the lists
 // below (special numbers among them) and with the lowest, the highest and a middle value of an immediate operand,
 // and makes one number of the three results. Expected.cs has the number .NET itself computed for each: the program is
 // a plain .NET program too, and 'Neon record' under .NET 11 on an ARM64 CPU prints that file. So a method here has to
 // do what the method of .NET does, and what is printed is the same on every CPU and at every SIMD level: a build
-// without NEON calls nothing.
+// without NEON calls nothing. The CPU that records has to have all of it: a class it does not have gets no numbers.
 //
 // Every NaN counts as the same number: which of two NaN operands an instruction hands on depends on their order, and
 // a compiler may swap the operands of an addition.
@@ -41,9 +43,19 @@ internal static unsafe partial class Program
 		Fill();
 		if (AdvSimd.IsSupported) RunAdvSimd();
 		if (AdvSimd.Arm64.IsSupported) RunArm64();
+		if (Dp.IsSupported) RunDp();
+		if (Rdm.IsSupported) RunRdm();
+		if (Rdm.Arm64.IsSupported) RunRdmArm64();
+		if (Sha3.IsSupported) RunSha3();
+		if (Sm4.IsSupported) RunSm4();
 
 		if (record)
 		{
+			if (!(AdvSimd.Arm64.IsSupported && Dp.IsSupported && Rdm.Arm64.IsSupported && Sha3.IsSupported && Sm4.IsSupported))
+			{
+				Console.Error.WriteLine("this CPU or this .NET does not have every class of the test: nothing recorded");
+				return 1;
+			}
 			Console.WriteLine("// The numbers .NET 11 computed for the methods of Calls.cs, printed by 'Neon record' on an ARM64 CPU.");
 			Console.WriteLine("internal static unsafe partial class Program");
 			Console.WriteLine("{");

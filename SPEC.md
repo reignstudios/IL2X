@@ -63,6 +63,15 @@ A program is built for one C compiler. What the runtime does depends on it:
 - **On 32 bit ARM** the methods NEON has only on ARM64 do not compile (everything with `double`, the class `Arm64`, lookups in tables of 16 bytes). No test machine has such a processor.
 - **The class `Vector64` itself is plain code** ([DOCS.md](DOCS.md#--simd-levels)): only the methods of the ARM classes run a `Vector64<T>` on NEON.
 
+### The other ARM classes
+
+`ArmBase`, `Aes`, `Crc32`, `Dp`, `Rdm`, `Sha1`, `Sha256`, `Sha3` and `Sm4` of `System.Runtime.Intrinsics.Arm` have every method of .NET 11. The vector methods of `Dp`, `Rdm`, `Sha3` and `Sm4` were compared with .NET 11 on an ARM64 CPU that has all of them. All but `ArmBase` are there in a program built with their extension ([DOCS.md](DOCS.md#--simd-extension)). What differs from .NET:
+
+- **The index of `Dp.DotProductBySelectedQuadruplet` has the range of the instruction**: 0 to 3 for a group of four bytes of a 128 bit vector, 0 and 1 for one of a 64 bit vector, and a constant above it is an error when the program is published. .NET declares 15 and 7 and throws `ArgumentOutOfRangeException` at run time for what the instruction does not have.
+- **The count of `Sha3.XorRotateRight`** is a constant from 0 to 63.
+- **`Sm4` is not for macOS**: no CPU of Apple has the instructions.
+- **The methods on `nint` and `nuint`** (`ArmBase.LeadingZeroCount`, `ArmBase.ReverseElementBits`, `Crc32.ComputeCrc32`, `Crc32.ComputeCrc32C`) work on 64 bits in a 64 bit process and on 32 bits otherwise, as in .NET.
+
 ### The class `Arm.Sve`
 
 `System.Runtime.Intrinsics.Arm.Sve` is supported in a program built with `--simd-extension sve` ([DOCS.md](DOCS.md#--simd-extension)), on Linux. What differs from .NET:

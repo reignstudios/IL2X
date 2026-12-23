@@ -4,7 +4,7 @@ namespace System.Runtime.Intrinsics.Arm
 {
 	/// <summary>
 	/// The SHA-1 instructions of ARMv8. An extension: <see cref="IsSupported"/> is true in a build with
-	/// --simd-extension sha1, and without it the methods throw.
+	/// --simd-extension sha, and without it the methods throw.
 	///
 	/// Deviation from .NET, where Vector64&lt;T&gt; is a register: it is plain code here (see <see cref="AdvSimd"/>),
 	/// so the methods that take the fifth word of the hash as a Vector64 read the number out of it and give it

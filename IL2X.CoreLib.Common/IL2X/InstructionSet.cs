@@ -94,6 +94,12 @@ namespace IL2X
 		/// whose vectors are Vector&lt;T&gt;. The vector types themselves stay on NEON.
 		/// </summary>
 		ArmSve,
+		/// <summary>The rounding doubling multiply accumulate instructions of ARMv8.1 (--simd-extension rdm): the class Arm.Rdm.</summary>
+		ArmRdm,
+		/// <summary>The SHA-3 instructions of ARMv8.2: EOR3, BCAX, RAX1 and XAR (--simd-extension sha3): the class Arm.Sha3.</summary>
+		ArmSha3,
+		/// <summary>The SM4 instructions of ARMv8.2 (--simd-extension sm4): the class Arm.Sm4.</summary>
+		ArmSm4,
 
 		// ---- RISC-V ----
 		/// <summary>

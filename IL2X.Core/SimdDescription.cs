@@ -131,6 +131,15 @@ public sealed class SimdDescription
 		("dp", arm64, "arm64-v1", [InstructionSet.ArmDp]),
 		("sha", arm64, "arm64-v1", [InstructionSet.ArmSha1, InstructionSet.ArmSha256]),
 
+		// What came after ARMv8.0 and is in no level either. The rounding doubling multiply accumulate
+		// instructions are part of ARMv8.1, so every CPU from then on has them (the Cortex-A55 and A75 and
+		// everything later, every CPU of Apple and of Qualcomm's PCs); a build with them is one for ARMv8.1.
+		// The SHA-3 and SM4 instructions are options of ARMv8.2: the CPUs of Apple have SHA-3 and no SM4, the
+		// Cortex-A720 has both, the Snapdragon 8cx has neither.
+		("rdm", arm64, "arm64-v1", [InstructionSet.ArmRdm]),
+		("sha3", arm64, "arm64-v1", [InstructionSet.ArmSha3]),
+		("sm4", arm64, "arm64-v1", [InstructionSet.ArmSm4]),
+
 		// SVE (an option of ARMv8.2-A, part of ARMv9.0-A): the CPUs of servers since 2020 and those of ARMv9
 		// phones and boards have it, the CPUs of Apple and of Qualcomm's PCs do not. The registers have the
 		// width the CPU gives them, from 128 bits up; a build is for 128 bits, which every CPU with SVE can
@@ -346,13 +355,19 @@ public sealed class SimdDescription
 	/// Why a program of this description cannot be built for a platform, or null. SVE is for Linux so far: no
 	/// CPU of Apple has it outside the streaming mode of SME, the C compiler of Microsoft has no intrinsics
 	/// for it, and how a Windows program gets registers of 128 bits has not been written (on Linux it asks
-	/// the system when it starts, il2x_require_sve_width in il2x_runtime.c).
+	/// the system when it starts, il2x_require_sve_width in il2x_runtime.c). SM4 is not for macOS: the
+	/// compilers are told no extension there, because the CPU they compile for has all the others, and no
+	/// CPU of Apple has SM4.
 	/// </summary>
 	public string? ProblemOn(PlatformDescription platform)
 	{
 		if (IsSupported(InstructionSet.ArmSve) && !platform.Equals(PlatformDescription.Linux))
 		{
 			return $"The SIMD extension 'sve' is for Linux so far, not for {platform.Id}";
+		}
+		if (IsSupported(InstructionSet.ArmSm4) && platform.Equals(PlatformDescription.MacOs))
+		{
+			return "The SIMD extension 'sm4' is not for macos: no CPU of Apple has the SM4 instructions";
 		}
 		return null;
 	}

@@ -1242,6 +1242,25 @@ internal static unsafe partial class Program
 		return leftHigh * rightHigh + (middle >> 32) + (carry >> 32);
 	}
 
+	/// <summary>The lowest <paramref name="bits"/> bits of a number in the opposite order.</summary>
+	private static ulong ReversedBits(ulong value, int bits)
+	{
+		ulong result = 0;
+		for (int i = 0; i < bits; i++)
+		{
+			if ((value & (1UL << i)) != 0) result |= 1UL << (bits - 1 - i);
+		}
+		return result;
+	}
+
+	/// <summary>How many bits below the highest one are equal to it.</summary>
+	private static int LeadingSignsWide(long value)
+	{
+		int count = 0;
+		for (int i = 62; i >= 0 && ((value >> i) & 1) == ((value >> 63) & 1); i--) count++;
+		return count;
+	}
+
 	/// <summary>The number of bits after the sign bit that are equal to it.</summary>
 	private static int LeadingSigns(int value)
 	{
@@ -1324,9 +1343,26 @@ internal static unsafe partial class Program
 		int[] leadingSigns = Expect("leading signs", Each(7, i => LeadingSigns((int)values[i])));
 		ulong[] high = Expect("multiply high", Each(7, i => MultiplyHigh(wide[i], 0xFEDCBA9876543210)));
 
+		ulong[] reversed = Expect("reversed bits", Each(7, i => ReversedBits(values[i], 32)));
+		ulong[] reversedWide = Expect("reversed bits", Each(7, i => ReversedBits(wide[i], 64)));
+		int[] leadingSignsWide = Expect("leading signs", Each(7, i => LeadingSignsWide((long)wide[i])));
+
 		if (ArmBase.IsSupported)
 		{
-			for (int i = 0; i < values.Length; i++) Check("ArmBase.LeadingZeroCount", leadingScalar[i], ArmBase.LeadingZeroCount(values[i]));
+			// a number of the size of a pointer is 64 bits wide in a 64 bit process and 32 bits otherwise
+			bool wideNumbers = IntPtr.Size == 8;
+			for (int i = 0; i < values.Length; i++)
+			{
+				Check("ArmBase.LeadingZeroCount", leadingScalar[i], ArmBase.LeadingZeroCount(values[i]));
+				Check("ArmBase.LeadingZeroCount, int", leadingScalar[i], ArmBase.LeadingZeroCount((int)values[i]));
+				Check("ArmBase.ReverseElementBits, int", (int)reversed[i], ArmBase.ReverseElementBits((int)values[i]));
+				Check("ArmBase.ReverseElementBits, uint", (long)reversed[i], ArmBase.ReverseElementBits(values[i]));
+				nuint number = wideNumbers ? (nuint)wide[i] : values[i];
+				Check("ArmBase.LeadingZeroCount, nuint", wideNumbers ? leadingWide[i] : leadingScalar[i], ArmBase.LeadingZeroCount(number));
+				Check("ArmBase.LeadingZeroCount, nint", wideNumbers ? leadingWide[i] : leadingScalar[i], ArmBase.LeadingZeroCount((nint)number));
+				Check("ArmBase.ReverseElementBits, nuint", (long)(wideNumbers ? reversedWide[i] : reversed[i]), (long)(ulong)ArmBase.ReverseElementBits(number));
+				Check("ArmBase.ReverseElementBits, nint", (long)(wideNumbers ? reversedWide[i] : reversed[i]), (long)(ulong)(nuint)ArmBase.ReverseElementBits((nint)number));
+			}
 		}
 
 		if (ArmBase.Arm64.IsSupported)
@@ -1336,6 +1372,10 @@ internal static unsafe partial class Program
 				Check("ArmBase.Arm64.LeadingZeroCount", leadingWide[i], ArmBase.Arm64.LeadingZeroCount(wide[i]));
 				Check("ArmBase.Arm64.LeadingSignCount", leadingSigns[i], ArmBase.Arm64.LeadingSignCount((int)values[i]));
 				Check("ArmBase.Arm64.MultiplyHigh", (long)high[i], (long)ArmBase.Arm64.MultiplyHigh(wide[i], 0xFEDCBA9876543210));
+				Check("ArmBase.Arm64.LeadingSignCount, long", leadingSignsWide[i], ArmBase.Arm64.LeadingSignCount((long)wide[i]));
+				Check("ArmBase.Arm64.LeadingSignCount, nint", leadingSignsWide[i], ArmBase.Arm64.LeadingSignCount((nint)(long)wide[i]));
+				Check("ArmBase.Arm64.ReverseElementBits, ulong", (long)reversedWide[i], (long)ArmBase.Arm64.ReverseElementBits(wide[i]));
+				Check("ArmBase.Arm64.ReverseElementBits, long", (long)reversedWide[i], ArmBase.Arm64.ReverseElementBits((long)wide[i]));
 			}
 		}
 

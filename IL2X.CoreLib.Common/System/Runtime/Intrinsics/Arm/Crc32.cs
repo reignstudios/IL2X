@@ -25,6 +25,10 @@ namespace System.Runtime.Intrinsics.Arm
 		[NativeExtern(NativeTarget.C, "__crc32w", Header = "il2x_simd.h")]
 		public static extern uint ComputeCrc32(uint crc, uint data);
 
+		/// <summary>The form on a number of the size of a pointer: eight bytes in a 64 bit process, four otherwise.</summary>
+		[NativeExtern(NativeTarget.C, "il2x_arm_crc32_pointer", Header = "il2x_simd.h")]
+		public static extern uint ComputeCrc32(uint crc, nuint data);
+
 		[NativeExtern(NativeTarget.C, "__crc32cb", Header = "il2x_simd.h")]
 		public static extern uint ComputeCrc32C(uint crc, byte data);
 
@@ -33,6 +37,9 @@ namespace System.Runtime.Intrinsics.Arm
 
 		[NativeExtern(NativeTarget.C, "__crc32cw", Header = "il2x_simd.h")]
 		public static extern uint ComputeCrc32C(uint crc, uint data);
+
+		[NativeExtern(NativeTarget.C, "il2x_arm_crc32c_pointer", Header = "il2x_simd.h")]
+		public static extern uint ComputeCrc32C(uint crc, nuint data);
 
 		/// <summary>The instructions that only exist in 64 bit processes.</summary>
 		[InstructionSet(InstructionSet.ArmCrc32, Is64Bit = true)]

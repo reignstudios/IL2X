@@ -5,7 +5,7 @@ using System.Runtime.Intrinsics.Arm;
 // of the results. The numbers .NET 11 computed are in Expected.cs.
 internal static unsafe partial class Program
 {
-	private const int Methods = 2628;
+	private const int Methods = 2696;
 
 	private static void RunAdvSimd()
 	{
@@ -2642,6 +2642,95 @@ internal static unsafe partial class Program
 		C2626();
 		C2627();
 	}
+
+	private static void RunDp()
+	{
+		C2628();
+		C2629();
+		C2630();
+		C2631();
+		C2632();
+		C2633();
+		C2634();
+		C2635();
+		C2636();
+		C2637();
+		C2638();
+		C2639();
+	}
+
+	private static void RunRdm()
+	{
+		C2640();
+		C2641();
+		C2642();
+		C2643();
+		C2644();
+		C2645();
+		C2646();
+		C2647();
+		C2648();
+		C2649();
+		C2650();
+		C2651();
+		C2652();
+		C2653();
+		C2654();
+		C2655();
+		C2656();
+		C2657();
+		C2658();
+		C2659();
+		C2660();
+		C2661();
+		C2662();
+		C2663();
+	}
+
+	private static void RunRdmArm64()
+	{
+		C2664();
+		C2665();
+		C2666();
+		C2667();
+		C2668();
+		C2669();
+		C2670();
+		C2671();
+		C2672();
+		C2673();
+		C2674();
+		C2675();
+	}
+
+	private static void RunSha3()
+	{
+		C2676();
+		C2677();
+		C2678();
+		C2679();
+		C2680();
+		C2681();
+		C2682();
+		C2683();
+		C2684();
+		C2685();
+		C2686();
+		C2687();
+		C2688();
+		C2689();
+		C2690();
+		C2691();
+		C2692();
+		C2693();
+	}
+
+	private static void RunSm4()
+	{
+		C2694();
+		C2695();
+	}
+
 
 	private static void C0000() // AdvSimd.Abs(Vector128<short>)
 	{
@@ -29113,5 +29202,617 @@ internal static unsafe partial class Program
 		hash = MixVector(hash, AdvSimd.Arm64.ZipLow(V64<uint>(7886), V64<uint>(7887)));
 		hash = MixVector(hash, AdvSimd.Arm64.ZipLow(V64<uint>(7891), V64<uint>(7892)));
 		Check(2627, "AdvSimd.Arm64.ZipLow(Vector64<uint>, Vector64<uint>)", hash);
+	}
+
+	private static void C2628() // Dp.DotProduct(Vector128<int>, Vector128<sbyte>, Vector128<sbyte>)
+	{
+		uint hash = 2628;
+		hash = MixVector(hash, Dp.DotProduct(V128<int>(7884), V128<sbyte>(7885), V128<sbyte>(7886)));
+		hash = MixVector(hash, Dp.DotProduct(V128<int>(7889), V128<sbyte>(7890), V128<sbyte>(7891)));
+		hash = MixVector(hash, Dp.DotProduct(V128<int>(7894), V128<sbyte>(7895), V128<sbyte>(7896)));
+		Check(2628, "Dp.DotProduct(Vector128<int>, Vector128<sbyte>, Vector128<sbyte>)", hash);
+	}
+
+	private static void C2629() // Dp.DotProduct(Vector128<uint>, Vector128<byte>, Vector128<byte>)
+	{
+		uint hash = 2629;
+		hash = MixVector(hash, Dp.DotProduct(V128<uint>(7887), V128<byte>(7888), V128<byte>(7889)));
+		hash = MixVector(hash, Dp.DotProduct(V128<uint>(7892), V128<byte>(7893), V128<byte>(7894)));
+		hash = MixVector(hash, Dp.DotProduct(V128<uint>(7897), V128<byte>(7898), V128<byte>(7899)));
+		Check(2629, "Dp.DotProduct(Vector128<uint>, Vector128<byte>, Vector128<byte>)", hash);
+	}
+
+	private static void C2630() // Dp.DotProduct(Vector64<int>, Vector64<sbyte>, Vector64<sbyte>)
+	{
+		uint hash = 2630;
+		hash = MixVector(hash, Dp.DotProduct(V64<int>(7890), V64<sbyte>(7891), V64<sbyte>(7892)));
+		hash = MixVector(hash, Dp.DotProduct(V64<int>(7895), V64<sbyte>(7896), V64<sbyte>(7897)));
+		hash = MixVector(hash, Dp.DotProduct(V64<int>(7900), V64<sbyte>(7901), V64<sbyte>(7902)));
+		Check(2630, "Dp.DotProduct(Vector64<int>, Vector64<sbyte>, Vector64<sbyte>)", hash);
+	}
+
+	private static void C2631() // Dp.DotProduct(Vector64<uint>, Vector64<byte>, Vector64<byte>)
+	{
+		uint hash = 2631;
+		hash = MixVector(hash, Dp.DotProduct(V64<uint>(7893), V64<byte>(7894), V64<byte>(7895)));
+		hash = MixVector(hash, Dp.DotProduct(V64<uint>(7898), V64<byte>(7899), V64<byte>(7900)));
+		hash = MixVector(hash, Dp.DotProduct(V64<uint>(7903), V64<byte>(7904), V64<byte>(7905)));
+		Check(2631, "Dp.DotProduct(Vector64<uint>, Vector64<byte>, Vector64<byte>)", hash);
+	}
+
+	private static void C2632() // Dp.DotProductBySelectedQuadruplet(Vector128<int>, Vector128<sbyte>, Vector128<sbyte>, byte)
+	{
+		uint hash = 2632;
+		hash = MixVector(hash, Dp.DotProductBySelectedQuadruplet(V128<int>(7896), V128<sbyte>(7897), V128<sbyte>(7898), 0));
+		hash = MixVector(hash, Dp.DotProductBySelectedQuadruplet(V128<int>(7901), V128<sbyte>(7902), V128<sbyte>(7903), 3));
+		hash = MixVector(hash, Dp.DotProductBySelectedQuadruplet(V128<int>(7906), V128<sbyte>(7907), V128<sbyte>(7908), 2));
+		Check(2632, "Dp.DotProductBySelectedQuadruplet(Vector128<int>, Vector128<sbyte>, Vector128<sbyte>, byte)", hash);
+	}
+
+	private static void C2633() // Dp.DotProductBySelectedQuadruplet(Vector128<int>, Vector128<sbyte>, Vector64<sbyte>, byte)
+	{
+		uint hash = 2633;
+		hash = MixVector(hash, Dp.DotProductBySelectedQuadruplet(V128<int>(7899), V128<sbyte>(7900), V64<sbyte>(7901), 0));
+		hash = MixVector(hash, Dp.DotProductBySelectedQuadruplet(V128<int>(7904), V128<sbyte>(7905), V64<sbyte>(7906), 1));
+		hash = MixVector(hash, Dp.DotProductBySelectedQuadruplet(V128<int>(7909), V128<sbyte>(7910), V64<sbyte>(7911), 1));
+		Check(2633, "Dp.DotProductBySelectedQuadruplet(Vector128<int>, Vector128<sbyte>, Vector64<sbyte>, byte)", hash);
+	}
+
+	private static void C2634() // Dp.DotProductBySelectedQuadruplet(Vector128<uint>, Vector128<byte>, Vector128<byte>, byte)
+	{
+		uint hash = 2634;
+		hash = MixVector(hash, Dp.DotProductBySelectedQuadruplet(V128<uint>(7902), V128<byte>(7903), V128<byte>(7904), 0));
+		hash = MixVector(hash, Dp.DotProductBySelectedQuadruplet(V128<uint>(7907), V128<byte>(7908), V128<byte>(7909), 3));
+		hash = MixVector(hash, Dp.DotProductBySelectedQuadruplet(V128<uint>(7912), V128<byte>(7913), V128<byte>(7914), 2));
+		Check(2634, "Dp.DotProductBySelectedQuadruplet(Vector128<uint>, Vector128<byte>, Vector128<byte>, byte)", hash);
+	}
+
+	private static void C2635() // Dp.DotProductBySelectedQuadruplet(Vector128<uint>, Vector128<byte>, Vector64<byte>, byte)
+	{
+		uint hash = 2635;
+		hash = MixVector(hash, Dp.DotProductBySelectedQuadruplet(V128<uint>(7905), V128<byte>(7906), V64<byte>(7907), 0));
+		hash = MixVector(hash, Dp.DotProductBySelectedQuadruplet(V128<uint>(7910), V128<byte>(7911), V64<byte>(7912), 1));
+		hash = MixVector(hash, Dp.DotProductBySelectedQuadruplet(V128<uint>(7915), V128<byte>(7916), V64<byte>(7917), 1));
+		Check(2635, "Dp.DotProductBySelectedQuadruplet(Vector128<uint>, Vector128<byte>, Vector64<byte>, byte)", hash);
+	}
+
+	private static void C2636() // Dp.DotProductBySelectedQuadruplet(Vector64<int>, Vector64<sbyte>, Vector128<sbyte>, byte)
+	{
+		uint hash = 2636;
+		hash = MixVector(hash, Dp.DotProductBySelectedQuadruplet(V64<int>(7908), V64<sbyte>(7909), V128<sbyte>(7910), 0));
+		hash = MixVector(hash, Dp.DotProductBySelectedQuadruplet(V64<int>(7913), V64<sbyte>(7914), V128<sbyte>(7915), 3));
+		hash = MixVector(hash, Dp.DotProductBySelectedQuadruplet(V64<int>(7918), V64<sbyte>(7919), V128<sbyte>(7920), 2));
+		Check(2636, "Dp.DotProductBySelectedQuadruplet(Vector64<int>, Vector64<sbyte>, Vector128<sbyte>, byte)", hash);
+	}
+
+	private static void C2637() // Dp.DotProductBySelectedQuadruplet(Vector64<int>, Vector64<sbyte>, Vector64<sbyte>, byte)
+	{
+		uint hash = 2637;
+		hash = MixVector(hash, Dp.DotProductBySelectedQuadruplet(V64<int>(7911), V64<sbyte>(7912), V64<sbyte>(7913), 0));
+		hash = MixVector(hash, Dp.DotProductBySelectedQuadruplet(V64<int>(7916), V64<sbyte>(7917), V64<sbyte>(7918), 1));
+		hash = MixVector(hash, Dp.DotProductBySelectedQuadruplet(V64<int>(7921), V64<sbyte>(7922), V64<sbyte>(7923), 1));
+		Check(2637, "Dp.DotProductBySelectedQuadruplet(Vector64<int>, Vector64<sbyte>, Vector64<sbyte>, byte)", hash);
+	}
+
+	private static void C2638() // Dp.DotProductBySelectedQuadruplet(Vector64<uint>, Vector64<byte>, Vector128<byte>, byte)
+	{
+		uint hash = 2638;
+		hash = MixVector(hash, Dp.DotProductBySelectedQuadruplet(V64<uint>(7914), V64<byte>(7915), V128<byte>(7916), 0));
+		hash = MixVector(hash, Dp.DotProductBySelectedQuadruplet(V64<uint>(7919), V64<byte>(7920), V128<byte>(7921), 3));
+		hash = MixVector(hash, Dp.DotProductBySelectedQuadruplet(V64<uint>(7924), V64<byte>(7925), V128<byte>(7926), 2));
+		Check(2638, "Dp.DotProductBySelectedQuadruplet(Vector64<uint>, Vector64<byte>, Vector128<byte>, byte)", hash);
+	}
+
+	private static void C2639() // Dp.DotProductBySelectedQuadruplet(Vector64<uint>, Vector64<byte>, Vector64<byte>, byte)
+	{
+		uint hash = 2639;
+		hash = MixVector(hash, Dp.DotProductBySelectedQuadruplet(V64<uint>(7917), V64<byte>(7918), V64<byte>(7919), 0));
+		hash = MixVector(hash, Dp.DotProductBySelectedQuadruplet(V64<uint>(7922), V64<byte>(7923), V64<byte>(7924), 1));
+		hash = MixVector(hash, Dp.DotProductBySelectedQuadruplet(V64<uint>(7927), V64<byte>(7928), V64<byte>(7929), 1));
+		Check(2639, "Dp.DotProductBySelectedQuadruplet(Vector64<uint>, Vector64<byte>, Vector64<byte>, byte)", hash);
+	}
+
+	private static void C2640() // Rdm.MultiplyRoundedDoublingAndAddSaturateHigh(Vector128<short>, Vector128<short>, Vector128<short>)
+	{
+		uint hash = 2640;
+		hash = MixVector(hash, Rdm.MultiplyRoundedDoublingAndAddSaturateHigh(V128<short>(7920), V128<short>(7921), V128<short>(7922)));
+		hash = MixVector(hash, Rdm.MultiplyRoundedDoublingAndAddSaturateHigh(V128<short>(7925), V128<short>(7926), V128<short>(7927)));
+		hash = MixVector(hash, Rdm.MultiplyRoundedDoublingAndAddSaturateHigh(V128<short>(7930), V128<short>(7931), V128<short>(7932)));
+		Check(2640, "Rdm.MultiplyRoundedDoublingAndAddSaturateHigh(Vector128<short>, Vector128<short>, Vector128<short>)", hash);
+	}
+
+	private static void C2641() // Rdm.MultiplyRoundedDoublingAndAddSaturateHigh(Vector128<int>, Vector128<int>, Vector128<int>)
+	{
+		uint hash = 2641;
+		hash = MixVector(hash, Rdm.MultiplyRoundedDoublingAndAddSaturateHigh(V128<int>(7923), V128<int>(7924), V128<int>(7925)));
+		hash = MixVector(hash, Rdm.MultiplyRoundedDoublingAndAddSaturateHigh(V128<int>(7928), V128<int>(7929), V128<int>(7930)));
+		hash = MixVector(hash, Rdm.MultiplyRoundedDoublingAndAddSaturateHigh(V128<int>(7933), V128<int>(7934), V128<int>(7935)));
+		Check(2641, "Rdm.MultiplyRoundedDoublingAndAddSaturateHigh(Vector128<int>, Vector128<int>, Vector128<int>)", hash);
+	}
+
+	private static void C2642() // Rdm.MultiplyRoundedDoublingAndAddSaturateHigh(Vector64<short>, Vector64<short>, Vector64<short>)
+	{
+		uint hash = 2642;
+		hash = MixVector(hash, Rdm.MultiplyRoundedDoublingAndAddSaturateHigh(V64<short>(7926), V64<short>(7927), V64<short>(7928)));
+		hash = MixVector(hash, Rdm.MultiplyRoundedDoublingAndAddSaturateHigh(V64<short>(7931), V64<short>(7932), V64<short>(7933)));
+		hash = MixVector(hash, Rdm.MultiplyRoundedDoublingAndAddSaturateHigh(V64<short>(7936), V64<short>(7937), V64<short>(7938)));
+		Check(2642, "Rdm.MultiplyRoundedDoublingAndAddSaturateHigh(Vector64<short>, Vector64<short>, Vector64<short>)", hash);
+	}
+
+	private static void C2643() // Rdm.MultiplyRoundedDoublingAndAddSaturateHigh(Vector64<int>, Vector64<int>, Vector64<int>)
+	{
+		uint hash = 2643;
+		hash = MixVector(hash, Rdm.MultiplyRoundedDoublingAndAddSaturateHigh(V64<int>(7929), V64<int>(7930), V64<int>(7931)));
+		hash = MixVector(hash, Rdm.MultiplyRoundedDoublingAndAddSaturateHigh(V64<int>(7934), V64<int>(7935), V64<int>(7936)));
+		hash = MixVector(hash, Rdm.MultiplyRoundedDoublingAndAddSaturateHigh(V64<int>(7939), V64<int>(7940), V64<int>(7941)));
+		Check(2643, "Rdm.MultiplyRoundedDoublingAndAddSaturateHigh(Vector64<int>, Vector64<int>, Vector64<int>)", hash);
+	}
+
+	private static void C2644() // Rdm.MultiplyRoundedDoublingAndSubtractSaturateHigh(Vector128<short>, Vector128<short>, Vector128<short>)
+	{
+		uint hash = 2644;
+		hash = MixVector(hash, Rdm.MultiplyRoundedDoublingAndSubtractSaturateHigh(V128<short>(7932), V128<short>(7933), V128<short>(7934)));
+		hash = MixVector(hash, Rdm.MultiplyRoundedDoublingAndSubtractSaturateHigh(V128<short>(7937), V128<short>(7938), V128<short>(7939)));
+		hash = MixVector(hash, Rdm.MultiplyRoundedDoublingAndSubtractSaturateHigh(V128<short>(7942), V128<short>(7943), V128<short>(7944)));
+		Check(2644, "Rdm.MultiplyRoundedDoublingAndSubtractSaturateHigh(Vector128<short>, Vector128<short>, Vector128<short>)", hash);
+	}
+
+	private static void C2645() // Rdm.MultiplyRoundedDoublingAndSubtractSaturateHigh(Vector128<int>, Vector128<int>, Vector128<int>)
+	{
+		uint hash = 2645;
+		hash = MixVector(hash, Rdm.MultiplyRoundedDoublingAndSubtractSaturateHigh(V128<int>(7935), V128<int>(7936), V128<int>(7937)));
+		hash = MixVector(hash, Rdm.MultiplyRoundedDoublingAndSubtractSaturateHigh(V128<int>(7940), V128<int>(7941), V128<int>(7942)));
+		hash = MixVector(hash, Rdm.MultiplyRoundedDoublingAndSubtractSaturateHigh(V128<int>(7945), V128<int>(7946), V128<int>(7947)));
+		Check(2645, "Rdm.MultiplyRoundedDoublingAndSubtractSaturateHigh(Vector128<int>, Vector128<int>, Vector128<int>)", hash);
+	}
+
+	private static void C2646() // Rdm.MultiplyRoundedDoublingAndSubtractSaturateHigh(Vector64<short>, Vector64<short>, Vector64<short>)
+	{
+		uint hash = 2646;
+		hash = MixVector(hash, Rdm.MultiplyRoundedDoublingAndSubtractSaturateHigh(V64<short>(7938), V64<short>(7939), V64<short>(7940)));
+		hash = MixVector(hash, Rdm.MultiplyRoundedDoublingAndSubtractSaturateHigh(V64<short>(7943), V64<short>(7944), V64<short>(7945)));
+		hash = MixVector(hash, Rdm.MultiplyRoundedDoublingAndSubtractSaturateHigh(V64<short>(7948), V64<short>(7949), V64<short>(7950)));
+		Check(2646, "Rdm.MultiplyRoundedDoublingAndSubtractSaturateHigh(Vector64<short>, Vector64<short>, Vector64<short>)", hash);
+	}
+
+	private static void C2647() // Rdm.MultiplyRoundedDoublingAndSubtractSaturateHigh(Vector64<int>, Vector64<int>, Vector64<int>)
+	{
+		uint hash = 2647;
+		hash = MixVector(hash, Rdm.MultiplyRoundedDoublingAndSubtractSaturateHigh(V64<int>(7941), V64<int>(7942), V64<int>(7943)));
+		hash = MixVector(hash, Rdm.MultiplyRoundedDoublingAndSubtractSaturateHigh(V64<int>(7946), V64<int>(7947), V64<int>(7948)));
+		hash = MixVector(hash, Rdm.MultiplyRoundedDoublingAndSubtractSaturateHigh(V64<int>(7951), V64<int>(7952), V64<int>(7953)));
+		Check(2647, "Rdm.MultiplyRoundedDoublingAndSubtractSaturateHigh(Vector64<int>, Vector64<int>, Vector64<int>)", hash);
+	}
+
+	private static void C2648() // Rdm.MultiplyRoundedDoublingBySelectedScalarAndAddSaturateHigh(Vector128<short>, Vector128<short>, Vector128<short>, byte)
+	{
+		uint hash = 2648;
+		hash = MixVector(hash, Rdm.MultiplyRoundedDoublingBySelectedScalarAndAddSaturateHigh(V128<short>(7944), V128<short>(7945), V128<short>(7946), 0));
+		hash = MixVector(hash, Rdm.MultiplyRoundedDoublingBySelectedScalarAndAddSaturateHigh(V128<short>(7949), V128<short>(7950), V128<short>(7951), 7));
+		hash = MixVector(hash, Rdm.MultiplyRoundedDoublingBySelectedScalarAndAddSaturateHigh(V128<short>(7954), V128<short>(7955), V128<short>(7956), 4));
+		Check(2648, "Rdm.MultiplyRoundedDoublingBySelectedScalarAndAddSaturateHigh(Vector128<short>, Vector128<short>, Vector128<short>, byte)", hash);
+	}
+
+	private static void C2649() // Rdm.MultiplyRoundedDoublingBySelectedScalarAndAddSaturateHigh(Vector128<short>, Vector128<short>, Vector64<short>, byte)
+	{
+		uint hash = 2649;
+		hash = MixVector(hash, Rdm.MultiplyRoundedDoublingBySelectedScalarAndAddSaturateHigh(V128<short>(7947), V128<short>(7948), V64<short>(7949), 0));
+		hash = MixVector(hash, Rdm.MultiplyRoundedDoublingBySelectedScalarAndAddSaturateHigh(V128<short>(7952), V128<short>(7953), V64<short>(7954), 3));
+		hash = MixVector(hash, Rdm.MultiplyRoundedDoublingBySelectedScalarAndAddSaturateHigh(V128<short>(7957), V128<short>(7958), V64<short>(7959), 2));
+		Check(2649, "Rdm.MultiplyRoundedDoublingBySelectedScalarAndAddSaturateHigh(Vector128<short>, Vector128<short>, Vector64<short>, byte)", hash);
+	}
+
+	private static void C2650() // Rdm.MultiplyRoundedDoublingBySelectedScalarAndAddSaturateHigh(Vector128<int>, Vector128<int>, Vector128<int>, byte)
+	{
+		uint hash = 2650;
+		hash = MixVector(hash, Rdm.MultiplyRoundedDoublingBySelectedScalarAndAddSaturateHigh(V128<int>(7950), V128<int>(7951), V128<int>(7952), 0));
+		hash = MixVector(hash, Rdm.MultiplyRoundedDoublingBySelectedScalarAndAddSaturateHigh(V128<int>(7955), V128<int>(7956), V128<int>(7957), 3));
+		hash = MixVector(hash, Rdm.MultiplyRoundedDoublingBySelectedScalarAndAddSaturateHigh(V128<int>(7960), V128<int>(7961), V128<int>(7962), 2));
+		Check(2650, "Rdm.MultiplyRoundedDoublingBySelectedScalarAndAddSaturateHigh(Vector128<int>, Vector128<int>, Vector128<int>, byte)", hash);
+	}
+
+	private static void C2651() // Rdm.MultiplyRoundedDoublingBySelectedScalarAndAddSaturateHigh(Vector128<int>, Vector128<int>, Vector64<int>, byte)
+	{
+		uint hash = 2651;
+		hash = MixVector(hash, Rdm.MultiplyRoundedDoublingBySelectedScalarAndAddSaturateHigh(V128<int>(7953), V128<int>(7954), V64<int>(7955), 0));
+		hash = MixVector(hash, Rdm.MultiplyRoundedDoublingBySelectedScalarAndAddSaturateHigh(V128<int>(7958), V128<int>(7959), V64<int>(7960), 1));
+		hash = MixVector(hash, Rdm.MultiplyRoundedDoublingBySelectedScalarAndAddSaturateHigh(V128<int>(7963), V128<int>(7964), V64<int>(7965), 1));
+		Check(2651, "Rdm.MultiplyRoundedDoublingBySelectedScalarAndAddSaturateHigh(Vector128<int>, Vector128<int>, Vector64<int>, byte)", hash);
+	}
+
+	private static void C2652() // Rdm.MultiplyRoundedDoublingBySelectedScalarAndAddSaturateHigh(Vector64<short>, Vector64<short>, Vector128<short>, byte)
+	{
+		uint hash = 2652;
+		hash = MixVector(hash, Rdm.MultiplyRoundedDoublingBySelectedScalarAndAddSaturateHigh(V64<short>(7956), V64<short>(7957), V128<short>(7958), 0));
+		hash = MixVector(hash, Rdm.MultiplyRoundedDoublingBySelectedScalarAndAddSaturateHigh(V64<short>(7961), V64<short>(7962), V128<short>(7963), 7));
+		hash = MixVector(hash, Rdm.MultiplyRoundedDoublingBySelectedScalarAndAddSaturateHigh(V64<short>(7966), V64<short>(7967), V128<short>(7968), 4));
+		Check(2652, "Rdm.MultiplyRoundedDoublingBySelectedScalarAndAddSaturateHigh(Vector64<short>, Vector64<short>, Vector128<short>, byte)", hash);
+	}
+
+	private static void C2653() // Rdm.MultiplyRoundedDoublingBySelectedScalarAndAddSaturateHigh(Vector64<short>, Vector64<short>, Vector64<short>, byte)
+	{
+		uint hash = 2653;
+		hash = MixVector(hash, Rdm.MultiplyRoundedDoublingBySelectedScalarAndAddSaturateHigh(V64<short>(7959), V64<short>(7960), V64<short>(7961), 0));
+		hash = MixVector(hash, Rdm.MultiplyRoundedDoublingBySelectedScalarAndAddSaturateHigh(V64<short>(7964), V64<short>(7965), V64<short>(7966), 3));
+		hash = MixVector(hash, Rdm.MultiplyRoundedDoublingBySelectedScalarAndAddSaturateHigh(V64<short>(7969), V64<short>(7970), V64<short>(7971), 2));
+		Check(2653, "Rdm.MultiplyRoundedDoublingBySelectedScalarAndAddSaturateHigh(Vector64<short>, Vector64<short>, Vector64<short>, byte)", hash);
+	}
+
+	private static void C2654() // Rdm.MultiplyRoundedDoublingBySelectedScalarAndAddSaturateHigh(Vector64<int>, Vector64<int>, Vector128<int>, byte)
+	{
+		uint hash = 2654;
+		hash = MixVector(hash, Rdm.MultiplyRoundedDoublingBySelectedScalarAndAddSaturateHigh(V64<int>(7962), V64<int>(7963), V128<int>(7964), 0));
+		hash = MixVector(hash, Rdm.MultiplyRoundedDoublingBySelectedScalarAndAddSaturateHigh(V64<int>(7967), V64<int>(7968), V128<int>(7969), 3));
+		hash = MixVector(hash, Rdm.MultiplyRoundedDoublingBySelectedScalarAndAddSaturateHigh(V64<int>(7972), V64<int>(7973), V128<int>(7974), 2));
+		Check(2654, "Rdm.MultiplyRoundedDoublingBySelectedScalarAndAddSaturateHigh(Vector64<int>, Vector64<int>, Vector128<int>, byte)", hash);
+	}
+
+	private static void C2655() // Rdm.MultiplyRoundedDoublingBySelectedScalarAndAddSaturateHigh(Vector64<int>, Vector64<int>, Vector64<int>, byte)
+	{
+		uint hash = 2655;
+		hash = MixVector(hash, Rdm.MultiplyRoundedDoublingBySelectedScalarAndAddSaturateHigh(V64<int>(7965), V64<int>(7966), V64<int>(7967), 0));
+		hash = MixVector(hash, Rdm.MultiplyRoundedDoublingBySelectedScalarAndAddSaturateHigh(V64<int>(7970), V64<int>(7971), V64<int>(7972), 1));
+		hash = MixVector(hash, Rdm.MultiplyRoundedDoublingBySelectedScalarAndAddSaturateHigh(V64<int>(7975), V64<int>(7976), V64<int>(7977), 1));
+		Check(2655, "Rdm.MultiplyRoundedDoublingBySelectedScalarAndAddSaturateHigh(Vector64<int>, Vector64<int>, Vector64<int>, byte)", hash);
+	}
+
+	private static void C2656() // Rdm.MultiplyRoundedDoublingBySelectedScalarAndSubtractSaturateHigh(Vector128<short>, Vector128<short>, Vector128<short>, byte)
+	{
+		uint hash = 2656;
+		hash = MixVector(hash, Rdm.MultiplyRoundedDoublingBySelectedScalarAndSubtractSaturateHigh(V128<short>(7968), V128<short>(7969), V128<short>(7970), 0));
+		hash = MixVector(hash, Rdm.MultiplyRoundedDoublingBySelectedScalarAndSubtractSaturateHigh(V128<short>(7973), V128<short>(7974), V128<short>(7975), 7));
+		hash = MixVector(hash, Rdm.MultiplyRoundedDoublingBySelectedScalarAndSubtractSaturateHigh(V128<short>(7978), V128<short>(7979), V128<short>(7980), 4));
+		Check(2656, "Rdm.MultiplyRoundedDoublingBySelectedScalarAndSubtractSaturateHigh(Vector128<short>, Vector128<short>, Vector128<short>, byte)", hash);
+	}
+
+	private static void C2657() // Rdm.MultiplyRoundedDoublingBySelectedScalarAndSubtractSaturateHigh(Vector128<short>, Vector128<short>, Vector64<short>, byte)
+	{
+		uint hash = 2657;
+		hash = MixVector(hash, Rdm.MultiplyRoundedDoublingBySelectedScalarAndSubtractSaturateHigh(V128<short>(7971), V128<short>(7972), V64<short>(7973), 0));
+		hash = MixVector(hash, Rdm.MultiplyRoundedDoublingBySelectedScalarAndSubtractSaturateHigh(V128<short>(7976), V128<short>(7977), V64<short>(7978), 3));
+		hash = MixVector(hash, Rdm.MultiplyRoundedDoublingBySelectedScalarAndSubtractSaturateHigh(V128<short>(7981), V128<short>(7982), V64<short>(7983), 2));
+		Check(2657, "Rdm.MultiplyRoundedDoublingBySelectedScalarAndSubtractSaturateHigh(Vector128<short>, Vector128<short>, Vector64<short>, byte)", hash);
+	}
+
+	private static void C2658() // Rdm.MultiplyRoundedDoublingBySelectedScalarAndSubtractSaturateHigh(Vector128<int>, Vector128<int>, Vector128<int>, byte)
+	{
+		uint hash = 2658;
+		hash = MixVector(hash, Rdm.MultiplyRoundedDoublingBySelectedScalarAndSubtractSaturateHigh(V128<int>(7974), V128<int>(7975), V128<int>(7976), 0));
+		hash = MixVector(hash, Rdm.MultiplyRoundedDoublingBySelectedScalarAndSubtractSaturateHigh(V128<int>(7979), V128<int>(7980), V128<int>(7981), 3));
+		hash = MixVector(hash, Rdm.MultiplyRoundedDoublingBySelectedScalarAndSubtractSaturateHigh(V128<int>(7984), V128<int>(7985), V128<int>(7986), 2));
+		Check(2658, "Rdm.MultiplyRoundedDoublingBySelectedScalarAndSubtractSaturateHigh(Vector128<int>, Vector128<int>, Vector128<int>, byte)", hash);
+	}
+
+	private static void C2659() // Rdm.MultiplyRoundedDoublingBySelectedScalarAndSubtractSaturateHigh(Vector128<int>, Vector128<int>, Vector64<int>, byte)
+	{
+		uint hash = 2659;
+		hash = MixVector(hash, Rdm.MultiplyRoundedDoublingBySelectedScalarAndSubtractSaturateHigh(V128<int>(7977), V128<int>(7978), V64<int>(7979), 0));
+		hash = MixVector(hash, Rdm.MultiplyRoundedDoublingBySelectedScalarAndSubtractSaturateHigh(V128<int>(7982), V128<int>(7983), V64<int>(7984), 1));
+		hash = MixVector(hash, Rdm.MultiplyRoundedDoublingBySelectedScalarAndSubtractSaturateHigh(V128<int>(7987), V128<int>(7988), V64<int>(7989), 1));
+		Check(2659, "Rdm.MultiplyRoundedDoublingBySelectedScalarAndSubtractSaturateHigh(Vector128<int>, Vector128<int>, Vector64<int>, byte)", hash);
+	}
+
+	private static void C2660() // Rdm.MultiplyRoundedDoublingBySelectedScalarAndSubtractSaturateHigh(Vector64<short>, Vector64<short>, Vector128<short>, byte)
+	{
+		uint hash = 2660;
+		hash = MixVector(hash, Rdm.MultiplyRoundedDoublingBySelectedScalarAndSubtractSaturateHigh(V64<short>(7980), V64<short>(7981), V128<short>(7982), 0));
+		hash = MixVector(hash, Rdm.MultiplyRoundedDoublingBySelectedScalarAndSubtractSaturateHigh(V64<short>(7985), V64<short>(7986), V128<short>(7987), 7));
+		hash = MixVector(hash, Rdm.MultiplyRoundedDoublingBySelectedScalarAndSubtractSaturateHigh(V64<short>(7990), V64<short>(7991), V128<short>(7992), 4));
+		Check(2660, "Rdm.MultiplyRoundedDoublingBySelectedScalarAndSubtractSaturateHigh(Vector64<short>, Vector64<short>, Vector128<short>, byte)", hash);
+	}
+
+	private static void C2661() // Rdm.MultiplyRoundedDoublingBySelectedScalarAndSubtractSaturateHigh(Vector64<short>, Vector64<short>, Vector64<short>, byte)
+	{
+		uint hash = 2661;
+		hash = MixVector(hash, Rdm.MultiplyRoundedDoublingBySelectedScalarAndSubtractSaturateHigh(V64<short>(7983), V64<short>(7984), V64<short>(7985), 0));
+		hash = MixVector(hash, Rdm.MultiplyRoundedDoublingBySelectedScalarAndSubtractSaturateHigh(V64<short>(7988), V64<short>(7989), V64<short>(7990), 3));
+		hash = MixVector(hash, Rdm.MultiplyRoundedDoublingBySelectedScalarAndSubtractSaturateHigh(V64<short>(7993), V64<short>(7994), V64<short>(7995), 2));
+		Check(2661, "Rdm.MultiplyRoundedDoublingBySelectedScalarAndSubtractSaturateHigh(Vector64<short>, Vector64<short>, Vector64<short>, byte)", hash);
+	}
+
+	private static void C2662() // Rdm.MultiplyRoundedDoublingBySelectedScalarAndSubtractSaturateHigh(Vector64<int>, Vector64<int>, Vector128<int>, byte)
+	{
+		uint hash = 2662;
+		hash = MixVector(hash, Rdm.MultiplyRoundedDoublingBySelectedScalarAndSubtractSaturateHigh(V64<int>(7986), V64<int>(7987), V128<int>(7988), 0));
+		hash = MixVector(hash, Rdm.MultiplyRoundedDoublingBySelectedScalarAndSubtractSaturateHigh(V64<int>(7991), V64<int>(7992), V128<int>(7993), 3));
+		hash = MixVector(hash, Rdm.MultiplyRoundedDoublingBySelectedScalarAndSubtractSaturateHigh(V64<int>(7996), V64<int>(7997), V128<int>(7998), 2));
+		Check(2662, "Rdm.MultiplyRoundedDoublingBySelectedScalarAndSubtractSaturateHigh(Vector64<int>, Vector64<int>, Vector128<int>, byte)", hash);
+	}
+
+	private static void C2663() // Rdm.MultiplyRoundedDoublingBySelectedScalarAndSubtractSaturateHigh(Vector64<int>, Vector64<int>, Vector64<int>, byte)
+	{
+		uint hash = 2663;
+		hash = MixVector(hash, Rdm.MultiplyRoundedDoublingBySelectedScalarAndSubtractSaturateHigh(V64<int>(7989), V64<int>(7990), V64<int>(7991), 0));
+		hash = MixVector(hash, Rdm.MultiplyRoundedDoublingBySelectedScalarAndSubtractSaturateHigh(V64<int>(7994), V64<int>(7995), V64<int>(7996), 1));
+		hash = MixVector(hash, Rdm.MultiplyRoundedDoublingBySelectedScalarAndSubtractSaturateHigh(V64<int>(7999), V64<int>(8000), V64<int>(8001), 1));
+		Check(2663, "Rdm.MultiplyRoundedDoublingBySelectedScalarAndSubtractSaturateHigh(Vector64<int>, Vector64<int>, Vector64<int>, byte)", hash);
+	}
+
+	private static void C2664() // Rdm.Arm64.MultiplyRoundedDoublingAndAddSaturateHighScalar(Vector64<short>, Vector64<short>, Vector64<short>)
+	{
+		uint hash = 2664;
+		hash = MixVector(hash, Rdm.Arm64.MultiplyRoundedDoublingAndAddSaturateHighScalar(V64<short>(7992), V64<short>(7993), V64<short>(7994)));
+		hash = MixVector(hash, Rdm.Arm64.MultiplyRoundedDoublingAndAddSaturateHighScalar(V64<short>(7997), V64<short>(7998), V64<short>(7999)));
+		hash = MixVector(hash, Rdm.Arm64.MultiplyRoundedDoublingAndAddSaturateHighScalar(V64<short>(8002), V64<short>(8003), V64<short>(8004)));
+		Check(2664, "Rdm.Arm64.MultiplyRoundedDoublingAndAddSaturateHighScalar(Vector64<short>, Vector64<short>, Vector64<short>)", hash);
+	}
+
+	private static void C2665() // Rdm.Arm64.MultiplyRoundedDoublingAndAddSaturateHighScalar(Vector64<int>, Vector64<int>, Vector64<int>)
+	{
+		uint hash = 2665;
+		hash = MixVector(hash, Rdm.Arm64.MultiplyRoundedDoublingAndAddSaturateHighScalar(V64<int>(7995), V64<int>(7996), V64<int>(7997)));
+		hash = MixVector(hash, Rdm.Arm64.MultiplyRoundedDoublingAndAddSaturateHighScalar(V64<int>(8000), V64<int>(8001), V64<int>(8002)));
+		hash = MixVector(hash, Rdm.Arm64.MultiplyRoundedDoublingAndAddSaturateHighScalar(V64<int>(8005), V64<int>(8006), V64<int>(8007)));
+		Check(2665, "Rdm.Arm64.MultiplyRoundedDoublingAndAddSaturateHighScalar(Vector64<int>, Vector64<int>, Vector64<int>)", hash);
+	}
+
+	private static void C2666() // Rdm.Arm64.MultiplyRoundedDoublingAndSubtractSaturateHighScalar(Vector64<short>, Vector64<short>, Vector64<short>)
+	{
+		uint hash = 2666;
+		hash = MixVector(hash, Rdm.Arm64.MultiplyRoundedDoublingAndSubtractSaturateHighScalar(V64<short>(7998), V64<short>(7999), V64<short>(8000)));
+		hash = MixVector(hash, Rdm.Arm64.MultiplyRoundedDoublingAndSubtractSaturateHighScalar(V64<short>(8003), V64<short>(8004), V64<short>(8005)));
+		hash = MixVector(hash, Rdm.Arm64.MultiplyRoundedDoublingAndSubtractSaturateHighScalar(V64<short>(8008), V64<short>(8009), V64<short>(8010)));
+		Check(2666, "Rdm.Arm64.MultiplyRoundedDoublingAndSubtractSaturateHighScalar(Vector64<short>, Vector64<short>, Vector64<short>)", hash);
+	}
+
+	private static void C2667() // Rdm.Arm64.MultiplyRoundedDoublingAndSubtractSaturateHighScalar(Vector64<int>, Vector64<int>, Vector64<int>)
+	{
+		uint hash = 2667;
+		hash = MixVector(hash, Rdm.Arm64.MultiplyRoundedDoublingAndSubtractSaturateHighScalar(V64<int>(8001), V64<int>(8002), V64<int>(8003)));
+		hash = MixVector(hash, Rdm.Arm64.MultiplyRoundedDoublingAndSubtractSaturateHighScalar(V64<int>(8006), V64<int>(8007), V64<int>(8008)));
+		hash = MixVector(hash, Rdm.Arm64.MultiplyRoundedDoublingAndSubtractSaturateHighScalar(V64<int>(8011), V64<int>(8012), V64<int>(8013)));
+		Check(2667, "Rdm.Arm64.MultiplyRoundedDoublingAndSubtractSaturateHighScalar(Vector64<int>, Vector64<int>, Vector64<int>)", hash);
+	}
+
+	private static void C2668() // Rdm.Arm64.MultiplyRoundedDoublingScalarBySelectedScalarAndAddSaturateHigh(Vector64<short>, Vector64<short>, Vector128<short>, byte)
+	{
+		uint hash = 2668;
+		hash = MixVector(hash, Rdm.Arm64.MultiplyRoundedDoublingScalarBySelectedScalarAndAddSaturateHigh(V64<short>(8004), V64<short>(8005), V128<short>(8006), 0));
+		hash = MixVector(hash, Rdm.Arm64.MultiplyRoundedDoublingScalarBySelectedScalarAndAddSaturateHigh(V64<short>(8009), V64<short>(8010), V128<short>(8011), 7));
+		hash = MixVector(hash, Rdm.Arm64.MultiplyRoundedDoublingScalarBySelectedScalarAndAddSaturateHigh(V64<short>(8014), V64<short>(8015), V128<short>(8016), 4));
+		Check(2668, "Rdm.Arm64.MultiplyRoundedDoublingScalarBySelectedScalarAndAddSaturateHigh(Vector64<short>, Vector64<short>, Vector128<short>, byte)", hash);
+	}
+
+	private static void C2669() // Rdm.Arm64.MultiplyRoundedDoublingScalarBySelectedScalarAndAddSaturateHigh(Vector64<short>, Vector64<short>, Vector64<short>, byte)
+	{
+		uint hash = 2669;
+		hash = MixVector(hash, Rdm.Arm64.MultiplyRoundedDoublingScalarBySelectedScalarAndAddSaturateHigh(V64<short>(8007), V64<short>(8008), V64<short>(8009), 0));
+		hash = MixVector(hash, Rdm.Arm64.MultiplyRoundedDoublingScalarBySelectedScalarAndAddSaturateHigh(V64<short>(8012), V64<short>(8013), V64<short>(8014), 3));
+		hash = MixVector(hash, Rdm.Arm64.MultiplyRoundedDoublingScalarBySelectedScalarAndAddSaturateHigh(V64<short>(8017), V64<short>(8018), V64<short>(8019), 2));
+		Check(2669, "Rdm.Arm64.MultiplyRoundedDoublingScalarBySelectedScalarAndAddSaturateHigh(Vector64<short>, Vector64<short>, Vector64<short>, byte)", hash);
+	}
+
+	private static void C2670() // Rdm.Arm64.MultiplyRoundedDoublingScalarBySelectedScalarAndAddSaturateHigh(Vector64<int>, Vector64<int>, Vector128<int>, byte)
+	{
+		uint hash = 2670;
+		hash = MixVector(hash, Rdm.Arm64.MultiplyRoundedDoublingScalarBySelectedScalarAndAddSaturateHigh(V64<int>(8010), V64<int>(8011), V128<int>(8012), 0));
+		hash = MixVector(hash, Rdm.Arm64.MultiplyRoundedDoublingScalarBySelectedScalarAndAddSaturateHigh(V64<int>(8015), V64<int>(8016), V128<int>(8017), 3));
+		hash = MixVector(hash, Rdm.Arm64.MultiplyRoundedDoublingScalarBySelectedScalarAndAddSaturateHigh(V64<int>(8020), V64<int>(8021), V128<int>(8022), 2));
+		Check(2670, "Rdm.Arm64.MultiplyRoundedDoublingScalarBySelectedScalarAndAddSaturateHigh(Vector64<int>, Vector64<int>, Vector128<int>, byte)", hash);
+	}
+
+	private static void C2671() // Rdm.Arm64.MultiplyRoundedDoublingScalarBySelectedScalarAndAddSaturateHigh(Vector64<int>, Vector64<int>, Vector64<int>, byte)
+	{
+		uint hash = 2671;
+		hash = MixVector(hash, Rdm.Arm64.MultiplyRoundedDoublingScalarBySelectedScalarAndAddSaturateHigh(V64<int>(8013), V64<int>(8014), V64<int>(8015), 0));
+		hash = MixVector(hash, Rdm.Arm64.MultiplyRoundedDoublingScalarBySelectedScalarAndAddSaturateHigh(V64<int>(8018), V64<int>(8019), V64<int>(8020), 1));
+		hash = MixVector(hash, Rdm.Arm64.MultiplyRoundedDoublingScalarBySelectedScalarAndAddSaturateHigh(V64<int>(8023), V64<int>(8024), V64<int>(8025), 1));
+		Check(2671, "Rdm.Arm64.MultiplyRoundedDoublingScalarBySelectedScalarAndAddSaturateHigh(Vector64<int>, Vector64<int>, Vector64<int>, byte)", hash);
+	}
+
+	private static void C2672() // Rdm.Arm64.MultiplyRoundedDoublingScalarBySelectedScalarAndSubtractSaturateHigh(Vector64<short>, Vector64<short>, Vector128<short>, byte)
+	{
+		uint hash = 2672;
+		hash = MixVector(hash, Rdm.Arm64.MultiplyRoundedDoublingScalarBySelectedScalarAndSubtractSaturateHigh(V64<short>(8016), V64<short>(8017), V128<short>(8018), 0));
+		hash = MixVector(hash, Rdm.Arm64.MultiplyRoundedDoublingScalarBySelectedScalarAndSubtractSaturateHigh(V64<short>(8021), V64<short>(8022), V128<short>(8023), 7));
+		hash = MixVector(hash, Rdm.Arm64.MultiplyRoundedDoublingScalarBySelectedScalarAndSubtractSaturateHigh(V64<short>(8026), V64<short>(8027), V128<short>(8028), 4));
+		Check(2672, "Rdm.Arm64.MultiplyRoundedDoublingScalarBySelectedScalarAndSubtractSaturateHigh(Vector64<short>, Vector64<short>, Vector128<short>, byte)", hash);
+	}
+
+	private static void C2673() // Rdm.Arm64.MultiplyRoundedDoublingScalarBySelectedScalarAndSubtractSaturateHigh(Vector64<short>, Vector64<short>, Vector64<short>, byte)
+	{
+		uint hash = 2673;
+		hash = MixVector(hash, Rdm.Arm64.MultiplyRoundedDoublingScalarBySelectedScalarAndSubtractSaturateHigh(V64<short>(8019), V64<short>(8020), V64<short>(8021), 0));
+		hash = MixVector(hash, Rdm.Arm64.MultiplyRoundedDoublingScalarBySelectedScalarAndSubtractSaturateHigh(V64<short>(8024), V64<short>(8025), V64<short>(8026), 3));
+		hash = MixVector(hash, Rdm.Arm64.MultiplyRoundedDoublingScalarBySelectedScalarAndSubtractSaturateHigh(V64<short>(8029), V64<short>(8030), V64<short>(8031), 2));
+		Check(2673, "Rdm.Arm64.MultiplyRoundedDoublingScalarBySelectedScalarAndSubtractSaturateHigh(Vector64<short>, Vector64<short>, Vector64<short>, byte)", hash);
+	}
+
+	private static void C2674() // Rdm.Arm64.MultiplyRoundedDoublingScalarBySelectedScalarAndSubtractSaturateHigh(Vector64<int>, Vector64<int>, Vector128<int>, byte)
+	{
+		uint hash = 2674;
+		hash = MixVector(hash, Rdm.Arm64.MultiplyRoundedDoublingScalarBySelectedScalarAndSubtractSaturateHigh(V64<int>(8022), V64<int>(8023), V128<int>(8024), 0));
+		hash = MixVector(hash, Rdm.Arm64.MultiplyRoundedDoublingScalarBySelectedScalarAndSubtractSaturateHigh(V64<int>(8027), V64<int>(8028), V128<int>(8029), 3));
+		hash = MixVector(hash, Rdm.Arm64.MultiplyRoundedDoublingScalarBySelectedScalarAndSubtractSaturateHigh(V64<int>(8032), V64<int>(8033), V128<int>(8034), 2));
+		Check(2674, "Rdm.Arm64.MultiplyRoundedDoublingScalarBySelectedScalarAndSubtractSaturateHigh(Vector64<int>, Vector64<int>, Vector128<int>, byte)", hash);
+	}
+
+	private static void C2675() // Rdm.Arm64.MultiplyRoundedDoublingScalarBySelectedScalarAndSubtractSaturateHigh(Vector64<int>, Vector64<int>, Vector64<int>, byte)
+	{
+		uint hash = 2675;
+		hash = MixVector(hash, Rdm.Arm64.MultiplyRoundedDoublingScalarBySelectedScalarAndSubtractSaturateHigh(V64<int>(8025), V64<int>(8026), V64<int>(8027), 0));
+		hash = MixVector(hash, Rdm.Arm64.MultiplyRoundedDoublingScalarBySelectedScalarAndSubtractSaturateHigh(V64<int>(8030), V64<int>(8031), V64<int>(8032), 1));
+		hash = MixVector(hash, Rdm.Arm64.MultiplyRoundedDoublingScalarBySelectedScalarAndSubtractSaturateHigh(V64<int>(8035), V64<int>(8036), V64<int>(8037), 1));
+		Check(2675, "Rdm.Arm64.MultiplyRoundedDoublingScalarBySelectedScalarAndSubtractSaturateHigh(Vector64<int>, Vector64<int>, Vector64<int>, byte)", hash);
+	}
+
+	private static void C2676() // Sha3.BitwiseClearXor(Vector128<byte>, Vector128<byte>, Vector128<byte>)
+	{
+		uint hash = 2676;
+		hash = MixVector(hash, Sha3.BitwiseClearXor(V128<byte>(8028), V128<byte>(8029), V128<byte>(8030)));
+		hash = MixVector(hash, Sha3.BitwiseClearXor(V128<byte>(8033), V128<byte>(8034), V128<byte>(8035)));
+		hash = MixVector(hash, Sha3.BitwiseClearXor(V128<byte>(8038), V128<byte>(8039), V128<byte>(8040)));
+		Check(2676, "Sha3.BitwiseClearXor(Vector128<byte>, Vector128<byte>, Vector128<byte>)", hash);
+	}
+
+	private static void C2677() // Sha3.BitwiseClearXor(Vector128<short>, Vector128<short>, Vector128<short>)
+	{
+		uint hash = 2677;
+		hash = MixVector(hash, Sha3.BitwiseClearXor(V128<short>(8031), V128<short>(8032), V128<short>(8033)));
+		hash = MixVector(hash, Sha3.BitwiseClearXor(V128<short>(8036), V128<short>(8037), V128<short>(8038)));
+		hash = MixVector(hash, Sha3.BitwiseClearXor(V128<short>(8041), V128<short>(8042), V128<short>(8043)));
+		Check(2677, "Sha3.BitwiseClearXor(Vector128<short>, Vector128<short>, Vector128<short>)", hash);
+	}
+
+	private static void C2678() // Sha3.BitwiseClearXor(Vector128<int>, Vector128<int>, Vector128<int>)
+	{
+		uint hash = 2678;
+		hash = MixVector(hash, Sha3.BitwiseClearXor(V128<int>(8034), V128<int>(8035), V128<int>(8036)));
+		hash = MixVector(hash, Sha3.BitwiseClearXor(V128<int>(8039), V128<int>(8040), V128<int>(8041)));
+		hash = MixVector(hash, Sha3.BitwiseClearXor(V128<int>(8044), V128<int>(8045), V128<int>(8046)));
+		Check(2678, "Sha3.BitwiseClearXor(Vector128<int>, Vector128<int>, Vector128<int>)", hash);
+	}
+
+	private static void C2679() // Sha3.BitwiseClearXor(Vector128<long>, Vector128<long>, Vector128<long>)
+	{
+		uint hash = 2679;
+		hash = MixVector(hash, Sha3.BitwiseClearXor(V128<long>(8037), V128<long>(8038), V128<long>(8039)));
+		hash = MixVector(hash, Sha3.BitwiseClearXor(V128<long>(8042), V128<long>(8043), V128<long>(8044)));
+		hash = MixVector(hash, Sha3.BitwiseClearXor(V128<long>(8047), V128<long>(8048), V128<long>(8049)));
+		Check(2679, "Sha3.BitwiseClearXor(Vector128<long>, Vector128<long>, Vector128<long>)", hash);
+	}
+
+	private static void C2680() // Sha3.BitwiseClearXor(Vector128<sbyte>, Vector128<sbyte>, Vector128<sbyte>)
+	{
+		uint hash = 2680;
+		hash = MixVector(hash, Sha3.BitwiseClearXor(V128<sbyte>(8040), V128<sbyte>(8041), V128<sbyte>(8042)));
+		hash = MixVector(hash, Sha3.BitwiseClearXor(V128<sbyte>(8045), V128<sbyte>(8046), V128<sbyte>(8047)));
+		hash = MixVector(hash, Sha3.BitwiseClearXor(V128<sbyte>(8050), V128<sbyte>(8051), V128<sbyte>(8052)));
+		Check(2680, "Sha3.BitwiseClearXor(Vector128<sbyte>, Vector128<sbyte>, Vector128<sbyte>)", hash);
+	}
+
+	private static void C2681() // Sha3.BitwiseClearXor(Vector128<ushort>, Vector128<ushort>, Vector128<ushort>)
+	{
+		uint hash = 2681;
+		hash = MixVector(hash, Sha3.BitwiseClearXor(V128<ushort>(8043), V128<ushort>(8044), V128<ushort>(8045)));
+		hash = MixVector(hash, Sha3.BitwiseClearXor(V128<ushort>(8048), V128<ushort>(8049), V128<ushort>(8050)));
+		hash = MixVector(hash, Sha3.BitwiseClearXor(V128<ushort>(8053), V128<ushort>(8054), V128<ushort>(8055)));
+		Check(2681, "Sha3.BitwiseClearXor(Vector128<ushort>, Vector128<ushort>, Vector128<ushort>)", hash);
+	}
+
+	private static void C2682() // Sha3.BitwiseClearXor(Vector128<uint>, Vector128<uint>, Vector128<uint>)
+	{
+		uint hash = 2682;
+		hash = MixVector(hash, Sha3.BitwiseClearXor(V128<uint>(8046), V128<uint>(8047), V128<uint>(8048)));
+		hash = MixVector(hash, Sha3.BitwiseClearXor(V128<uint>(8051), V128<uint>(8052), V128<uint>(8053)));
+		hash = MixVector(hash, Sha3.BitwiseClearXor(V128<uint>(8056), V128<uint>(8057), V128<uint>(8058)));
+		Check(2682, "Sha3.BitwiseClearXor(Vector128<uint>, Vector128<uint>, Vector128<uint>)", hash);
+	}
+
+	private static void C2683() // Sha3.BitwiseClearXor(Vector128<ulong>, Vector128<ulong>, Vector128<ulong>)
+	{
+		uint hash = 2683;
+		hash = MixVector(hash, Sha3.BitwiseClearXor(V128<ulong>(8049), V128<ulong>(8050), V128<ulong>(8051)));
+		hash = MixVector(hash, Sha3.BitwiseClearXor(V128<ulong>(8054), V128<ulong>(8055), V128<ulong>(8056)));
+		hash = MixVector(hash, Sha3.BitwiseClearXor(V128<ulong>(8059), V128<ulong>(8060), V128<ulong>(8061)));
+		Check(2683, "Sha3.BitwiseClearXor(Vector128<ulong>, Vector128<ulong>, Vector128<ulong>)", hash);
+	}
+
+	private static void C2684() // Sha3.BitwiseRotateLeftBy1AndXor(Vector128<ulong>, Vector128<ulong>)
+	{
+		uint hash = 2684;
+		hash = MixVector(hash, Sha3.BitwiseRotateLeftBy1AndXor(V128<ulong>(8052), V128<ulong>(8053)));
+		hash = MixVector(hash, Sha3.BitwiseRotateLeftBy1AndXor(V128<ulong>(8057), V128<ulong>(8058)));
+		hash = MixVector(hash, Sha3.BitwiseRotateLeftBy1AndXor(V128<ulong>(8062), V128<ulong>(8063)));
+		Check(2684, "Sha3.BitwiseRotateLeftBy1AndXor(Vector128<ulong>, Vector128<ulong>)", hash);
+	}
+
+	private static void C2685() // Sha3.Xor(Vector128<byte>, Vector128<byte>, Vector128<byte>)
+	{
+		uint hash = 2685;
+		hash = MixVector(hash, Sha3.Xor(V128<byte>(8055), V128<byte>(8056), V128<byte>(8057)));
+		hash = MixVector(hash, Sha3.Xor(V128<byte>(8060), V128<byte>(8061), V128<byte>(8062)));
+		hash = MixVector(hash, Sha3.Xor(V128<byte>(8065), V128<byte>(8066), V128<byte>(8067)));
+		Check(2685, "Sha3.Xor(Vector128<byte>, Vector128<byte>, Vector128<byte>)", hash);
+	}
+
+	private static void C2686() // Sha3.Xor(Vector128<short>, Vector128<short>, Vector128<short>)
+	{
+		uint hash = 2686;
+		hash = MixVector(hash, Sha3.Xor(V128<short>(8058), V128<short>(8059), V128<short>(8060)));
+		hash = MixVector(hash, Sha3.Xor(V128<short>(8063), V128<short>(8064), V128<short>(8065)));
+		hash = MixVector(hash, Sha3.Xor(V128<short>(8068), V128<short>(8069), V128<short>(8070)));
+		Check(2686, "Sha3.Xor(Vector128<short>, Vector128<short>, Vector128<short>)", hash);
+	}
+
+	private static void C2687() // Sha3.Xor(Vector128<int>, Vector128<int>, Vector128<int>)
+	{
+		uint hash = 2687;
+		hash = MixVector(hash, Sha3.Xor(V128<int>(8061), V128<int>(8062), V128<int>(8063)));
+		hash = MixVector(hash, Sha3.Xor(V128<int>(8066), V128<int>(8067), V128<int>(8068)));
+		hash = MixVector(hash, Sha3.Xor(V128<int>(8071), V128<int>(8072), V128<int>(8073)));
+		Check(2687, "Sha3.Xor(Vector128<int>, Vector128<int>, Vector128<int>)", hash);
+	}
+
+	private static void C2688() // Sha3.Xor(Vector128<long>, Vector128<long>, Vector128<long>)
+	{
+		uint hash = 2688;
+		hash = MixVector(hash, Sha3.Xor(V128<long>(8064), V128<long>(8065), V128<long>(8066)));
+		hash = MixVector(hash, Sha3.Xor(V128<long>(8069), V128<long>(8070), V128<long>(8071)));
+		hash = MixVector(hash, Sha3.Xor(V128<long>(8074), V128<long>(8075), V128<long>(8076)));
+		Check(2688, "Sha3.Xor(Vector128<long>, Vector128<long>, Vector128<long>)", hash);
+	}
+
+	private static void C2689() // Sha3.Xor(Vector128<sbyte>, Vector128<sbyte>, Vector128<sbyte>)
+	{
+		uint hash = 2689;
+		hash = MixVector(hash, Sha3.Xor(V128<sbyte>(8067), V128<sbyte>(8068), V128<sbyte>(8069)));
+		hash = MixVector(hash, Sha3.Xor(V128<sbyte>(8072), V128<sbyte>(8073), V128<sbyte>(8074)));
+		hash = MixVector(hash, Sha3.Xor(V128<sbyte>(8077), V128<sbyte>(8078), V128<sbyte>(8079)));
+		Check(2689, "Sha3.Xor(Vector128<sbyte>, Vector128<sbyte>, Vector128<sbyte>)", hash);
+	}
+
+	private static void C2690() // Sha3.Xor(Vector128<ushort>, Vector128<ushort>, Vector128<ushort>)
+	{
+		uint hash = 2690;
+		hash = MixVector(hash, Sha3.Xor(V128<ushort>(8070), V128<ushort>(8071), V128<ushort>(8072)));
+		hash = MixVector(hash, Sha3.Xor(V128<ushort>(8075), V128<ushort>(8076), V128<ushort>(8077)));
+		hash = MixVector(hash, Sha3.Xor(V128<ushort>(8080), V128<ushort>(8081), V128<ushort>(8082)));
+		Check(2690, "Sha3.Xor(Vector128<ushort>, Vector128<ushort>, Vector128<ushort>)", hash);
+	}
+
+	private static void C2691() // Sha3.Xor(Vector128<uint>, Vector128<uint>, Vector128<uint>)
+	{
+		uint hash = 2691;
+		hash = MixVector(hash, Sha3.Xor(V128<uint>(8073), V128<uint>(8074), V128<uint>(8075)));
+		hash = MixVector(hash, Sha3.Xor(V128<uint>(8078), V128<uint>(8079), V128<uint>(8080)));
+		hash = MixVector(hash, Sha3.Xor(V128<uint>(8083), V128<uint>(8084), V128<uint>(8085)));
+		Check(2691, "Sha3.Xor(Vector128<uint>, Vector128<uint>, Vector128<uint>)", hash);
+	}
+
+	private static void C2692() // Sha3.Xor(Vector128<ulong>, Vector128<ulong>, Vector128<ulong>)
+	{
+		uint hash = 2692;
+		hash = MixVector(hash, Sha3.Xor(V128<ulong>(8076), V128<ulong>(8077), V128<ulong>(8078)));
+		hash = MixVector(hash, Sha3.Xor(V128<ulong>(8081), V128<ulong>(8082), V128<ulong>(8083)));
+		hash = MixVector(hash, Sha3.Xor(V128<ulong>(8086), V128<ulong>(8087), V128<ulong>(8088)));
+		Check(2692, "Sha3.Xor(Vector128<ulong>, Vector128<ulong>, Vector128<ulong>)", hash);
+	}
+
+	private static void C2693() // Sha3.XorRotateRight(Vector128<ulong>, Vector128<ulong>, byte)
+	{
+		uint hash = 2693;
+		hash = MixVector(hash, Sha3.XorRotateRight(V128<ulong>(8079), V128<ulong>(8080), 0));
+		hash = MixVector(hash, Sha3.XorRotateRight(V128<ulong>(8084), V128<ulong>(8085), 63));
+		hash = MixVector(hash, Sha3.XorRotateRight(V128<ulong>(8089), V128<ulong>(8090), 32));
+		Check(2693, "Sha3.XorRotateRight(Vector128<ulong>, Vector128<ulong>, byte)", hash);
+	}
+
+	private static void C2694() // Sm4.Encode(Vector128<uint>, Vector128<uint>)
+	{
+		uint hash = 2694;
+		hash = MixVector(hash, Sm4.Encode(V128<uint>(8082), V128<uint>(8083)));
+		hash = MixVector(hash, Sm4.Encode(V128<uint>(8087), V128<uint>(8088)));
+		hash = MixVector(hash, Sm4.Encode(V128<uint>(8092), V128<uint>(8093)));
+		Check(2694, "Sm4.Encode(Vector128<uint>, Vector128<uint>)", hash);
+	}
+
+	private static void C2695() // Sm4.KeyUpdate(Vector128<uint>, Vector128<uint>)
+	{
+		uint hash = 2695;
+		hash = MixVector(hash, Sm4.KeyUpdate(V128<uint>(8085), V128<uint>(8086)));
+		hash = MixVector(hash, Sm4.KeyUpdate(V128<uint>(8090), V128<uint>(8091)));
+		hash = MixVector(hash, Sm4.KeyUpdate(V128<uint>(8095), V128<uint>(8096)));
+		Check(2695, "Sm4.KeyUpdate(Vector128<uint>, Vector128<uint>)", hash);
 	}
 }

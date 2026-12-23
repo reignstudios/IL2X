@@ -188,6 +188,12 @@ internal static class Program
 		bool armSha164 = Report("Arm.Sha1.Arm64", ArmSha1.Arm64.IsSupported);
 		bool armSha25664 = Report("Arm.Sha256.Arm64", ArmSha256.Arm64.IsSupported);
 		bool armSve64 = Report("Arm.Sve.Arm64", Sve.Arm64.IsSupported);
+		bool armRdm = Report("Arm.Rdm", Rdm.IsSupported);
+		bool armRdm64 = Report("Arm.Rdm.Arm64", Rdm.Arm64.IsSupported);
+		bool armSha3 = Report("Arm.Sha3", Sha3.IsSupported);
+		bool armSha364 = Report("Arm.Sha3.Arm64", Sha3.Arm64.IsSupported);
+		bool armSm4 = Report("Arm.Sm4", Sm4.IsSupported);
+		bool armSm464 = Report("Arm.Sm4.Arm64", Sm4.Arm64.IsSupported);
 
 		Implies("Sse", sse, x86);
 		Implies("Sse2", sse2, sse);
@@ -252,6 +258,13 @@ internal static class Program
 		Implies("Arm.Sha256.Arm64", armSha25664, armSha256 && arm64);
 		Implies("Arm.Sve", armSve, neon64);
 		Implies("Arm.Sve.Arm64", armSve64, armSve);
+		Implies("Arm.Rdm", armRdm, neon);
+		Implies("Arm.Rdm.Arm64", armRdm64, armRdm && arm64);
+		Implies("Arm.Rdm.Arm64 of Arm.Rdm", armRdm && arm64, armRdm64);
+		Implies("Arm.Sha3", armSha3, arm);
+		Implies("Arm.Sha3.Arm64", armSha364, armSha3 && arm64);
+		Implies("Arm.Sm4", armSm4, arm);
+		Implies("Arm.Sm4.Arm64", armSm464, armSm4 && arm64);
 
 		Console.WriteLine("---- vectors ----");
 		bool vector64 = Report("Vector64.IsHardwareAccelerated", Vector64.IsHardwareAccelerated);
@@ -346,6 +359,9 @@ internal static class Program
 		Call("Arm.Sha1", armSha1, () => ArmSha1.FixedRotate(Vector64.CreateScalar(12u)).ToScalar());
 		Call("Arm.Sha256", armSha256, () => ArmSha256.ScheduleUpdate0(Vector128<uint>.Zero, Vector128<uint>.Zero).ToScalar() + 3);
 		Call("Arm.Sve", armSve, () => (int)Sve.AddAcross(new Vector<int>(1)).ToScalar() - Vector<int>.Count + 3);
+		Call("Arm.Rdm", armRdm, () => Rdm.MultiplyRoundedDoublingAndAddSaturateHigh(Vector128.Create(3), Vector128.Create(1), Vector128.Create(1)).ToScalar());
+		Call("Arm.Sha3", armSha3, () => Sha3.Xor(Vector128.Create(1), Vector128.Create(4), Vector128.Create(6)).ToScalar());
+		Call("Arm.Sm4", armSm4, () => Sm4.Encode(Vector128<uint>.Zero, Vector128<uint>.Zero).ToScalar() == Sm4.Encode(Vector128<uint>.Zero, Vector128<uint>.Zero).GetElement(0) ? 3 : 0);
 		Call("X86.Aes", x86Aes, () => X86Aes.InverseMixColumns(Vector128.Create((byte)3)).ToScalar());
 		Call("X86.Pclmulqdq", pclmulqdq, () => Pclmulqdq.CarrylessMultiply(Vector128.Create(3ul), Vector128.Create(1ul), 0).ToScalar());
 		Call("X86.AvxVnni", avxVnni, () => AvxVnni.MultiplyWideningAndAdd(Vector128.Create(-1), Vector128.Create((byte)1), Vector128.Create((sbyte)1)).ToScalar());

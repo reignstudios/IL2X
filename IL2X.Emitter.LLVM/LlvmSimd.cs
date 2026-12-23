@@ -65,15 +65,27 @@ internal static class LlvmSimd
 	/// all of them. SHA-1 and SHA-256 are one extension and one feature. SVE has one thing more: the width of
 	/// its registers, which the C files are told (<see cref="SveWidthOption"/>) and the functions of the IR
 	/// too (<see cref="SveWidthAttribute"/>).
+	///
+	/// The rounding doubling multiply accumulate instructions have no part of -march that is enough: Clang has
+	/// their intrinsics only when it compiles for ARMv8.1 (<see cref="ArmArchitecture"/>), and it then gives a
+	/// function the features of that architecture: the CRC32 instructions and the atomic instructions besides
+	/// (Clang 22 writes each, Clang 15 writes 'v8.1a' alone, which is the same to LLVM). SHA-3 brings 'sha2'
+	/// with it in Clang.
 	/// </summary>
-	private static readonly (InstructionSet Set, string Option, string Feature, string Macro)[] armExtensions =
+	private static readonly (InstructionSet Set, string Option, string[] Features, string Macro)[] armExtensions =
 	[
-		(InstructionSet.ArmAes, "+aes", "aes", "__ARM_FEATURE_AES"),
-		(InstructionSet.ArmCrc32, "+crc", "crc", "__ARM_FEATURE_CRC32"),
-		(InstructionSet.ArmDp, "+dotprod", "dotprod", "__ARM_FEATURE_DOTPROD"),
-		(InstructionSet.ArmSha1, "+sha2", "sha2", "__ARM_FEATURE_SHA2"),
-		(InstructionSet.ArmSve, "+sve", "sve", "__ARM_FEATURE_SVE")
+		(InstructionSet.ArmAes, "+aes", ["aes"], "__ARM_FEATURE_AES"),
+		(InstructionSet.ArmCrc32, "+crc", ["crc"], "__ARM_FEATURE_CRC32"),
+		(InstructionSet.ArmDp, "+dotprod", ["dotprod"], "__ARM_FEATURE_DOTPROD"),
+		(InstructionSet.ArmSha1, "+sha2", ["sha2"], "__ARM_FEATURE_SHA2"),
+		(InstructionSet.ArmSve, "+sve", ["sve"], "__ARM_FEATURE_SVE"),
+		(InstructionSet.ArmRdm, "", ["crc", "lse", "rdm", "v8.1a"], "__ARM_FEATURE_QRDMX"),
+		(InstructionSet.ArmSha3, "+sha3", ["sha2", "sha3"], "__ARM_FEATURE_SHA3"),
+		(InstructionSet.ArmSm4, "+sm4", ["sm4"], "__ARM_FEATURE_SM4")
 	];
+
+	/// <summary>The architecture Clang is told for a build with extensions: ARMv8.1 when it has 'rdm', ARMv8.0 otherwise.</summary>
+	private static string ArmArchitecture(SimdDescription simd) => simd.IsSupported(InstructionSet.ArmRdm) ? "armv8.1-a" : "armv8-a";
 
 	/// <summary>
 	/// A build with SVE is one for registers of 128 bits: only with a width the compiler knows does Clang
@@ -94,7 +106,7 @@ internal static class LlvmSimd
 		if (simd.Architecture == TargetArchitecture.Arm64)
 		{
 			var parts = armExtensions.Where(entry => simd.IsSupported(entry.Set)).Select(entry => entry.Option).ToArray();
-			return parts.Length == 0 || mac ? "" : " -march=armv8-a" + string.Concat(parts) + (simd.IsSupported(InstructionSet.ArmSve) ? SveWidthOption : "");
+			return parts.Length == 0 || mac ? "" : " -march=" + ArmArchitecture(simd) + string.Concat(parts) + (simd.IsSupported(InstructionSet.ArmSve) ? SveWidthOption : "");
 		}
 		if (simd.IsSupported(InstructionSet.RiscVVector)) return RiscVectorOption;
 		return string.Concat(sets.Where(entry => simd.IsSupported(entry.Set)).Select(entry => " " + entry.Options));
@@ -182,7 +194,7 @@ internal static class LlvmSimd
 		if (architecture == TargetArchitecture.Arm64)
 		{
 			var features = new SortedSet<string>(windows ? ["neon", "v8a"] : ["neon", "outline-atomics", "v8a"], StringComparer.Ordinal);
-			features.UnionWith(armExtensions.Where(entry => simd.IsSupported(entry.Set)).Select(entry => entry.Feature));
+			features.UnionWith(armExtensions.Where(entry => simd.IsSupported(entry.Set)).SelectMany(entry => entry.Features));
 			return (simd.IsSupported(InstructionSet.ArmSve) ? SveWidthAttribute : "") + "\"target-cpu\"=\"generic\" \"target-features\"=\"" + string.Join(",", features.Select(feature => "+" + feature)) + "\"";
 		}
 		return "\"target-cpu\"=\"x86-64\" \"target-features\"=\"" + Features(simd) + "\" \"tune-cpu\"=\"generic\"";

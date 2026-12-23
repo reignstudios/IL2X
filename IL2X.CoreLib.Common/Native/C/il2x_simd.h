@@ -692,6 +692,18 @@ IL2X_SIMD_INLINE void il2x_x86_cpuid(void* registers, il2x_i32 function, il2x_i3
 #define il2x_arm_cls64(value) ((int)_CountLeadingSigns64((__int64)(value)))
 #define il2x_arm_mulh(left, right) __mulh(left, right)
 #define il2x_arm_umulh(left, right) __umulh(left, right)
+#define il2x_arm_rbit32(value) ((il2x_u32)__rbit((unsigned __int32)(value)))
+#define il2x_arm_rbit64(value) ((il2x_u64)__rbitll((unsigned __int64)(value)))
+#else
+/* no RBIT of the compiler is known for 32 bit ARM here: the bits are swapped in halves */
+IL2X_SIMD_INLINE il2x_u32 il2x_arm_rbit32(il2x_u32 value)
+{
+	value = ((value >> 1) & 0x55555555u) | ((value & 0x55555555u) << 1);
+	value = ((value >> 2) & 0x33333333u) | ((value & 0x33333333u) << 2);
+	value = ((value >> 4) & 0x0F0F0F0Fu) | ((value & 0x0F0F0F0Fu) << 4);
+	value = ((value >> 8) & 0x00FF00FFu) | ((value & 0x00FF00FFu) << 8);
+	return (value >> 16) | (value << 16);
+}
 #endif
 #else
 /* __builtin_clz is undefined for 0, the instruction is not */
@@ -707,7 +719,23 @@ IL2X_SIMD_INLINE int il2x_arm_cls32(il2x_i32 value) { return __builtin_clrsb(val
 IL2X_SIMD_INLINE int il2x_arm_cls64(il2x_i64 value) { return __builtin_clrsbll((il2x_arm_ll)value); }
 IL2X_SIMD_INLINE il2x_i64 il2x_arm_mulh(il2x_i64 left, il2x_i64 right) { return (il2x_i64)(((il2x_arm_i128)left * right) >> 64); }
 IL2X_SIMD_INLINE il2x_u64 il2x_arm_umulh(il2x_u64 left, il2x_u64 right) { return (il2x_u64)(((il2x_arm_u128)left * right) >> 64); }
+#define il2x_arm_rbit64(value) ((il2x_u64)__rbitll((il2x_arm_ull)(value)))
 #endif
+#define il2x_arm_rbit32(value) ((il2x_u32)__rbit((il2x_u32)(value)))
+#endif
+
+/* The forms on a number of the size of a pointer (nint, nuint): the instruction on 64 bits in a 64 bit process,
+ * the one on 32 bits otherwise. */
+#if defined(IL2X_SIMD_ARM64)
+#define il2x_arm_clz_pointer(value) il2x_arm_clz64((il2x_u64)(value))
+#define il2x_arm_rbit_pointer(value) il2x_arm_rbit64((il2x_u64)(value))
+#define il2x_arm_crc32_pointer(crc, data) __crc32d(crc, (il2x_u64)(data))
+#define il2x_arm_crc32c_pointer(crc, data) __crc32cd(crc, (il2x_u64)(data))
+#else
+#define il2x_arm_clz_pointer(value) il2x_arm_clz32((il2x_u32)(value))
+#define il2x_arm_rbit_pointer(value) il2x_arm_rbit32((il2x_u32)(value))
+#define il2x_arm_crc32_pointer(crc, data) __crc32w(crc, (il2x_u32)(data))
+#define il2x_arm_crc32c_pointer(crc, data) __crc32cw(crc, (il2x_u32)(data))
 #endif
 
 /*
@@ -1394,6 +1422,18 @@ IL2X_NEON_TABLES(s8, int8x8, int8x16, vreinterpret_u8_s8, vreinterpretq_u8_s8)
 #define il2x_vqsubh_u16__u16_u16(a, b) vset_lane_u16(vqsubh_u16(vget_lane_u16(a, 0), vget_lane_u16(b, 0)), vdup_n_u16(0), 0)
 #define il2x_vqsubs_u32__u32_u32(a, b) vset_lane_u32(vqsubs_u32(vget_lane_u32(a, 0), vget_lane_u32(b, 0)), vdup_n_u32(0), 0)
 #define il2x_vqtbx1q_s8__s8_s8_s8(a, b, c) vqtbx1q_s8(a, b, vreinterpretq_u8_s8(c))
+#define il2x_vqrdmlahh_s16__s16_s16_s16(a, b, c) vset_lane_s16(vqrdmlahh_s16(vget_lane_s16(a, 0), vget_lane_s16(b, 0), vget_lane_s16(c, 0)), vdup_n_s16(0), 0)
+#define il2x_vqrdmlahs_s32__s32_s32_s32(a, b, c) vset_lane_s32(vqrdmlahs_s32(vget_lane_s32(a, 0), vget_lane_s32(b, 0), vget_lane_s32(c, 0)), vdup_n_s32(0), 0)
+#define il2x_vqrdmlshh_s16__s16_s16_s16(a, b, c) vset_lane_s16(vqrdmlshh_s16(vget_lane_s16(a, 0), vget_lane_s16(b, 0), vget_lane_s16(c, 0)), vdup_n_s16(0), 0)
+#define il2x_vqrdmlshs_s32__s32_s32_s32(a, b, c) vset_lane_s32(vqrdmlshs_s32(vget_lane_s32(a, 0), vget_lane_s32(b, 0), vget_lane_s32(c, 0)), vdup_n_s32(0), 0)
+#define il2x_vqrdmlahh_laneq_s16__s16_s16_s16(a, b, c, d) vset_lane_s16(vqrdmlahh_laneq_s16(vget_lane_s16(a, 0), vget_lane_s16(b, 0), c, d), vdup_n_s16(0), 0)
+#define il2x_vqrdmlahh_lane_s16__s16_s16_s16(a, b, c, d) vset_lane_s16(vqrdmlahh_lane_s16(vget_lane_s16(a, 0), vget_lane_s16(b, 0), c, d), vdup_n_s16(0), 0)
+#define il2x_vqrdmlahs_laneq_s32__s32_s32_s32(a, b, c, d) vset_lane_s32(vqrdmlahs_laneq_s32(vget_lane_s32(a, 0), vget_lane_s32(b, 0), c, d), vdup_n_s32(0), 0)
+#define il2x_vqrdmlahs_lane_s32__s32_s32_s32(a, b, c, d) vset_lane_s32(vqrdmlahs_lane_s32(vget_lane_s32(a, 0), vget_lane_s32(b, 0), c, d), vdup_n_s32(0), 0)
+#define il2x_vqrdmlshh_laneq_s16__s16_s16_s16(a, b, c, d) vset_lane_s16(vqrdmlshh_laneq_s16(vget_lane_s16(a, 0), vget_lane_s16(b, 0), c, d), vdup_n_s16(0), 0)
+#define il2x_vqrdmlshh_lane_s16__s16_s16_s16(a, b, c, d) vset_lane_s16(vqrdmlshh_lane_s16(vget_lane_s16(a, 0), vget_lane_s16(b, 0), c, d), vdup_n_s16(0), 0)
+#define il2x_vqrdmlshs_laneq_s32__s32_s32_s32(a, b, c, d) vset_lane_s32(vqrdmlshs_laneq_s32(vget_lane_s32(a, 0), vget_lane_s32(b, 0), c, d), vdup_n_s32(0), 0)
+#define il2x_vqrdmlshs_lane_s32__s32_s32_s32(a, b, c, d) vset_lane_s32(vqrdmlshs_lane_s32(vget_lane_s32(a, 0), vget_lane_s32(b, 0), c, d), vdup_n_s32(0), 0)
 /* ---- end of generated: more of NEON ---- */
 
 /*

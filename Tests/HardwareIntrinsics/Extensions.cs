@@ -372,6 +372,12 @@ internal static unsafe partial class Program
 				Check("Arm.Crc32.ComputeCrc32C, byte", bytesC, ArmCrc32.ComputeCrc32C(seed, (byte)value));
 				Check("Arm.Crc32.ComputeCrc32C, ushort", shortsC, ArmCrc32.ComputeCrc32C(seed, (ushort)value));
 				Check("Arm.Crc32.ComputeCrc32C, uint", intsC, ArmCrc32.ComputeCrc32C(seed, (uint)value));
+
+				// the form on a number of the size of a pointer takes eight bytes in a 64 bit process and four otherwise
+				bool wideNumbers = IntPtr.Size == 8;
+				nuint number = wideNumbers ? (nuint)value : (uint)value;
+				Check("Arm.Crc32.ComputeCrc32, nuint", wideNumbers ? longs : ints, ArmCrc32.ComputeCrc32(seed, number));
+				Check("Arm.Crc32.ComputeCrc32C, nuint", wideNumbers ? longsC : intsC, ArmCrc32.ComputeCrc32C(seed, number));
 			}
 			if (ArmCrc32.Arm64.IsSupported)
 			{

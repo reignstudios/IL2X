@@ -23,6 +23,26 @@ namespace System.Runtime.Intrinsics.Arm
 		[NativeExtern(NativeTarget.C, "il2x_arm_clz32", Header = "il2x_simd.h")]
 		public static extern int LeadingZeroCount(uint value);
 
+		/// <summary>The form on a number of the size of a pointer: CLZ on 64 bits in a 64 bit process, on 32 bits otherwise.</summary>
+		[NativeExtern(NativeTarget.C, "il2x_arm_clz_pointer", Header = "il2x_simd.h")]
+		public static extern int LeadingZeroCount(nint value);
+
+		[NativeExtern(NativeTarget.C, "il2x_arm_clz_pointer", Header = "il2x_simd.h")]
+		public static extern int LeadingZeroCount(nuint value);
+
+		/// <summary>The bits of the number in the opposite order (RBIT).</summary>
+		[NativeExtern(NativeTarget.C, "il2x_arm_rbit32", Header = "il2x_simd.h")]
+		public static extern int ReverseElementBits(int value);
+
+		[NativeExtern(NativeTarget.C, "il2x_arm_rbit32", Header = "il2x_simd.h")]
+		public static extern uint ReverseElementBits(uint value);
+
+		[NativeExtern(NativeTarget.C, "il2x_arm_rbit_pointer", Header = "il2x_simd.h")]
+		public static extern nint ReverseElementBits(nint value);
+
+		[NativeExtern(NativeTarget.C, "il2x_arm_rbit_pointer", Header = "il2x_simd.h")]
+		public static extern nuint ReverseElementBits(nuint value);
+
 		[NativeExtern(NativeTarget.C, "il2x_arm_yield", Header = "il2x_simd.h")]
 		public static extern void Yield();
 
@@ -45,6 +65,15 @@ namespace System.Runtime.Intrinsics.Arm
 
 			[NativeExtern(NativeTarget.C, "il2x_arm_cls64", Header = "il2x_simd.h")]
 			public static extern int LeadingSignCount(long value);
+
+			[NativeExtern(NativeTarget.C, "il2x_arm_cls64", Header = "il2x_simd.h")]
+			public static extern int LeadingSignCount(nint value);
+
+			[NativeExtern(NativeTarget.C, "il2x_arm_rbit64", Header = "il2x_simd.h")]
+			public static extern long ReverseElementBits(long value);
+
+			[NativeExtern(NativeTarget.C, "il2x_arm_rbit64", Header = "il2x_simd.h")]
+			public static extern ulong ReverseElementBits(ulong value);
 
 			[NativeExtern(NativeTarget.C, "il2x_arm_mulh", Header = "il2x_simd.h")]
 			public static extern long MultiplyHigh(long left, long right);
