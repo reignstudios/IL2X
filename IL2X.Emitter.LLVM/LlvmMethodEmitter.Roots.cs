@@ -434,6 +434,11 @@ internal sealed partial class LlvmMethodEmitter
 			root.RootSlots.Add(ReturnedSlot);
 			root.RootSlotNames.Add(ReturnedSlot);
 		}
+		if (keepsReturnedSecond && HasFrame(root))
+		{
+			root.RootSlots.Add(ReturnedSecondSlot);
+			root.RootSlotNames.Add(ReturnedSecondSlot);
+		}
 
 		// A function native code calls is written to hold no references (EmitCallFromNative of the compiler):
 		// a frame would be linked before the thread has said that it runs code of the program again.
@@ -832,7 +837,11 @@ internal sealed partial class LlvmMethodEmitter
 	/// <summary>The slot of a frame for the value its function returns, see <see cref="KeepReturned"/>.</summary>
 	private const string ReturnedSlot = "%gcret";
 
+	/// <summary>The slot for the second half of a struct that is returned in two registers.</summary>
+	private const string ReturnedSecondSlot = "%gcret1";
+
 	private bool keepsReturned;
+	private bool keepsReturnedSecond;
 
 	/// <summary>
 	/// In a program with threads, a function that takes its frame out of the list of the thread stops there
@@ -840,14 +849,30 @@ internal sealed partial class LlvmMethodEmitter
 	/// in a register by then, and the caller stores it only afterwards: so it is written into a slot of the
 	/// frame that is leaving, which keeps the object for that one collection. Objects do not move, so the
 	/// register still holds the value afterwards. A struct that is returned through memory lies in memory of
-	/// the caller, which its frame names.
+	/// the caller, which its frame names. A struct that is returned in two registers (the System V rules) has
+	/// a slot for each half that can hold a reference: a half of 8 bytes that is an integer. One store of the
+	/// pair would write 16 bytes into a slot of 8.
 	/// </summary>
 	private void KeepReturned(Value value, ResolvedType type)
 	{
 		if (!precise || !state.Threads || part != root || state.ReturnsUnrooted) return;
 		if (!IsRootValue(type) && !IsRootStruct(type)) return;
-		keepsReturned = true;
-		FrameOnlyLine("store " + value.Type + " " + value.Text + ", ptr " + ReturnedSlot + ", align 8");
+		string[]? pair = LlvmCallRules.PairOf(value.Type);
+		if (pair == null)
+		{
+			keepsReturned = true;
+			FrameOnlyLine("store " + value.Type + " " + value.Text + ", ptr " + ReturnedSlot + ", align 8");
+			return;
+		}
+		for (int half = 0; half < 2; half++)
+		{
+			if (pair[half] != "i64") continue;
+			string name = NewValue();
+			FrameOnlyLine(name + " = extractvalue " + value.Type + " " + value.Text + ", " + half);
+			FrameOnlyLine("store i64 " + name + ", ptr " + (half == 0 ? ReturnedSlot : ReturnedSecondSlot) + ", align 8");
+			if (half == 0) keepsReturned = true;
+			else keepsReturnedSecond = true;
+		}
 	}
 
 	/// <summary>Before a function returns: its frame leaves the list of the thread.</summary>
