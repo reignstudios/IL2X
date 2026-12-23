@@ -25,7 +25,7 @@ namespace System.Runtime.Intrinsics
 	///  - The results are the same in every level; where .NET leaves a result to the CPU, the documentation
 	///    of the member says what it is here.
 	/// </summary>
-	public static unsafe class Vector256
+	public static unsafe partial class Vector256
 	{
 		/// <summary>Operations on 256 bit vectors use 256 bit vector instructions in the SIMD level of the build: AVX2 on x86.</summary>
 		public static extern bool IsHardwareAccelerated { [RuntimeIntrinsic(RuntimeIntrinsics.Vector256IsHardwareAccelerated)] get; }

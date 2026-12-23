@@ -28,7 +28,7 @@ namespace System.Runtime.Intrinsics
 	///  - The results are the same in every level; where .NET leaves a result to the CPU, the documentation
 	///    of the member says what it is here.
 	/// </summary>
-	public static unsafe class Vector128
+	public static unsafe partial class Vector128
 	{
 		/// <summary>
 		/// Operations on 128 bit vectors use vector instructions in the SIMD level of the build: SSE2 on x86 and

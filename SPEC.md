@@ -41,6 +41,18 @@ A program is built for one C compiler. What the runtime does depends on it:
 - **The CPU architecture check** and the SIMD levels are options of the build: see [Native architecture](DOCS.md#native-architecture) and [`--simd` levels](DOCS.md#--simd-levels) in `DOCS.md`. What they mean at run time: `IsSupported` and `IsHardwareAccelerated` are constants of the build, and nothing checks at launch that the CPU has the level the program was built for.
 - **Vectors on RISC-V.** .NET has no vector code for RISC-V: there `Vector128.IsHardwareAccelerated` and `Vector.IsHardwareAccelerated` are false on every CPU and `Vector<T>` is not accelerated. A program built with `--simd riscv64-v1` reports both as true and runs `Vector128`, `Vector<T>` (128 bits), `Vector256` and `Vector512` on the vector extension, with the results of the portable code (`Min` and `Max` with NaN and with the two zeros, conversions of numbers the target type cannot hold). A vector is read and written at any address, as in .NET.
 
+### The vector types
+
+`Vector64<T>`, `Vector128<T>`, `Vector256<T>`, `Vector512<T>` and `Vector<T>` have the methods of .NET 11. A result is the same in every build, whatever the `--simd` level and whichever instructions a vector type runs on. What differs from .NET:
+
+- **Where .NET leaves a result to the processor, there is one result.** `MinNative` and `MaxNative` are `left < right ? left : right` and `left > right ? left : right`, which is what x86 computes (the second operand when one is NaN or both are zero), and `ClampNative` is the two one after the other. `ConvertToInt32Native` and `ConvertToInt64Native` give the smallest number of the type for a number out of range and for NaN, `ConvertToUInt32Native` and `ConvertToUInt64Native` what `ConvertToUInt32` and `ConvertToUInt64` give. `ShuffleNative` is `Shuffle`: an index outside the vector gives 0. `MultiplyAddEstimate` always multiplies and adds in one step, like `FusedMultiplyAdd`, also on a processor without the instruction.
+- **The functions are computed element by element** with the functions of the C library (`Sin`, `Cos`, `SinCos`, `Asin`, `Exp`, `Log`, `Log2`), where .NET has vector code of its own: a result can differ from .NET in the last bits. The same holds for `Hypot` of doubles.
+- **`DegreesToRadians` and `RadiansToDegrees`** are `(degrees * pi) / 180` and `(radians * 180) / pi` in the element type, the formulas of .NET 10. .NET 11 computes floats through `double`: its result can differ in the last bit, and it has a result where the product here is too large for a `float`.
+- **`CopySign` of the smallest number of a signed integer type with a positive sign** leaves the number as it is. .NET does the same where it has vector instructions for the vector type and throws `OverflowException` where it has none.
+- **`LoadAlignedNonTemporal` and `StoreAlignedNonTemporal`** are the aligned load and store: the processor is not told to keep the memory out of its cache.
+- **The constants** (`Pi`, `E`, `Tau`, `Epsilon`, `NaN`, `PositiveInfinity`, `NegativeInfinity`, `NegativeZero`, `NegativeOne`, `SignSequence`) exist for every element type, and one the element type does not have throws `NotSupportedException` when it is read. In .NET such a program does not compile.
+- **`nint` and `nuint` are no element types**, and the vector types have no string formats.
+
 ### The class `Arm.Sve`
 
 `System.Runtime.Intrinsics.Arm.Sve` is supported in a program built with `--simd-extension sve` ([DOCS.md](DOCS.md#--simd-extension)), on Linux. What differs from .NET:

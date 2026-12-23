@@ -46,6 +46,77 @@ namespace System.Runtime.Intrinsics
 		/// <summary>The elements 0, 1, 2 and so on.</summary>
 		public static Vector128<T> Indices => Vector128.CreateSequence(default(T)!, Scalar<T>.One);
 
+		// ---- constants ----
+		//
+		// .NET has each of these for the element types that have the constant. Deviation from .NET: here they exist for every
+		// element type, and one the type does not have throws NotSupportedException when it is read.
+
+		/// <summary>Every element is -1; for the signed element types.</summary>
+		public static Vector128<T> NegativeOne
+		{
+			[MethodImpl(MethodImplOptions.AggressiveInlining)]
+			get => Vector128.Create(Scalar<T>.NegativeOne);
+		}
+
+		/// <summary>The elements 1, -1, 1, -1 and so on; for the signed element types.</summary>
+		public static Vector128<T> SignSequence => Vector128.CreateAlternatingSequence(Scalar<T>.One, Scalar<T>.NegativeOne);
+
+		/// <summary>Every element is e; for the floating point element types.</summary>
+		public static Vector128<T> E
+		{
+			[MethodImpl(MethodImplOptions.AggressiveInlining)]
+			get => Vector128.Create(Scalar<T>.E);
+		}
+
+		/// <summary>Every element is pi; for the floating point element types.</summary>
+		public static Vector128<T> Pi
+		{
+			[MethodImpl(MethodImplOptions.AggressiveInlining)]
+			get => Vector128.Create(Scalar<T>.Pi);
+		}
+
+		/// <summary>Every element is two times pi; for the floating point element types.</summary>
+		public static Vector128<T> Tau
+		{
+			[MethodImpl(MethodImplOptions.AggressiveInlining)]
+			get => Vector128.Create(Scalar<T>.Tau);
+		}
+
+		/// <summary>Every element is the smallest number above zero; for the floating point element types.</summary>
+		public static Vector128<T> Epsilon
+		{
+			[MethodImpl(MethodImplOptions.AggressiveInlining)]
+			get => Vector128.Create(Scalar<T>.Epsilon);
+		}
+
+		/// <summary>Every element is not a number; for the floating point element types.</summary>
+		public static Vector128<T> NaN
+		{
+			[MethodImpl(MethodImplOptions.AggressiveInlining)]
+			get => Vector128.Create(Scalar<T>.NaN);
+		}
+
+		/// <summary>Every element is the positive infinity; for the floating point element types.</summary>
+		public static Vector128<T> PositiveInfinity
+		{
+			[MethodImpl(MethodImplOptions.AggressiveInlining)]
+			get => Vector128.Create(Scalar<T>.PositiveInfinity);
+		}
+
+		/// <summary>Every element is the negative infinity; for the floating point element types.</summary>
+		public static Vector128<T> NegativeInfinity
+		{
+			[MethodImpl(MethodImplOptions.AggressiveInlining)]
+			get => Vector128.Create(Scalar<T>.NegativeInfinity);
+		}
+
+		/// <summary>Every element is -0; for the floating point element types.</summary>
+		public static Vector128<T> NegativeZero
+		{
+			[MethodImpl(MethodImplOptions.AggressiveInlining)]
+			get => Vector128.Create(Scalar<T>.NegativeZero);
+		}
+
 		public T this[int index]
 		{
 			[MethodImpl(MethodImplOptions.AggressiveInlining)]

@@ -12,7 +12,7 @@ namespace System.Runtime.Intrinsics
 	/// where .NET uses the 64 bit forms of NEON. The results are the same.
 	/// See <see cref="Vector128"/> for how vector code is compiled.
 	/// </summary>
-	public static unsafe class Vector64
+	public static unsafe partial class Vector64
 	{
 		/// <summary>Always false: no SIMD level has vector instructions for 64 bit vectors here.</summary>
 		public static extern bool IsHardwareAccelerated { [RuntimeIntrinsic(RuntimeIntrinsics.Vector64IsHardwareAccelerated)] get; }

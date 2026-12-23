@@ -223,6 +223,44 @@ namespace System.Numerics
 			return (float)Math.Sqrt(dx * dx + dy * dy);
 		}
 
+		/// <summary>
+		/// The length of the hypotenuse of doubles: Sqrt(x * x + y * y), with both numbers scaled by a power of two where a
+		/// square would overflow or lose bits. .NET rounds more carefully, and its result can differ in the last bit.
+		/// </summary>
+		public static double Hypot(double x, double y)
+		{
+			double large = Math.Abs(x);
+			double small = Math.Abs(y);
+
+			// an infinity wins over NaN
+			if (large == double.PositiveInfinity || small == double.PositiveInfinity) return double.PositiveInfinity;
+			if (double.IsNaN(large) || double.IsNaN(small)) return double.NaN;
+			if (large < small)
+			{
+				double swap = large;
+				large = small;
+				small = swap;
+			}
+
+			// the smaller number changes no bit of the result
+			if (small <= large * 1.1102230246251565E-16) return large;
+
+			// 2 to the power of 600 and of -600: multiplying with them rounds nothing, since the two numbers are less than 2 to the power of 53 apart
+			if (large > 1E+150)
+			{
+				large *= 2.409919865102884E-181;
+				small *= 2.409919865102884E-181;
+				return Math.Sqrt(large * large + small * small) * 4.149515568880993E+180;
+			}
+			if (large < 1E-150)
+			{
+				large *= 4.149515568880993E+180;
+				small *= 4.149515568880993E+180;
+				return Math.Sqrt(large * large + small * small) * 2.409919865102884E-181;
+			}
+			return Math.Sqrt(large * large + small * small);
+		}
+
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		public static float DegreesToRadians(float degrees) => (degrees * MathF.PI) / 180.0f;
 

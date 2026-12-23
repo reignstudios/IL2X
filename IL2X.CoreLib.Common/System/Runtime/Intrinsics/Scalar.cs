@@ -401,6 +401,139 @@ namespace System.Runtime.Intrinsics
 				return default!;
 			}
 		}
+
+		/// <summary>The value multiplied with itself as often as the exponent says; 1 for the exponent 0. Floating point numbers go through the Pow function, as in .NET.</summary>
+		public static T Power(T value, int exponent)
+		{
+			if (typeof(T) == typeof(float)) return (T)(object)MathF.Pow((float)(object)value!, exponent);
+			if (typeof(T) == typeof(double)) return (T)(object)Math.Pow((double)(object)value!, exponent);
+			T result = One;
+			for (int i = 0; i < exponent; i++) result = Multiply(result, value);
+			return result;
+		}
+
+		// ---- the constants of the vector types; .NET has them for the element types that have the constant, here the others throw ----
+
+		/// <summary>-1, for the signed types.</summary>
+		public static T NegativeOne
+		{
+			[MethodImpl(MethodImplOptions.AggressiveInlining)]
+			get
+			{
+				if (typeof(T) == typeof(sbyte)) return (T)(object)(sbyte)(-1);
+				if (typeof(T) == typeof(short)) return (T)(object)(short)(-1);
+				if (typeof(T) == typeof(int)) return (T)(object)(int)(-1);
+				if (typeof(T) == typeof(long)) return (T)(object)(long)(-1);
+				if (typeof(T) == typeof(float)) return (T)(object)-1.0f;
+				if (typeof(T) == typeof(double)) return (T)(object)-1.0;
+				ThrowHelper.ThrowNotSupported();
+				return default!;
+			}
+		}
+
+		/// <summary>e, for the floating point types.</summary>
+		public static T E
+		{
+			[MethodImpl(MethodImplOptions.AggressiveInlining)]
+			get
+			{
+				if (typeof(T) == typeof(float)) return (T)(object)MathF.E;
+				if (typeof(T) == typeof(double)) return (T)(object)Math.E;
+				ThrowHelper.ThrowNotSupported();
+				return default!;
+			}
+		}
+
+		/// <summary>pi, for the floating point types.</summary>
+		public static T Pi
+		{
+			[MethodImpl(MethodImplOptions.AggressiveInlining)]
+			get
+			{
+				if (typeof(T) == typeof(float)) return (T)(object)MathF.PI;
+				if (typeof(T) == typeof(double)) return (T)(object)Math.PI;
+				ThrowHelper.ThrowNotSupported();
+				return default!;
+			}
+		}
+
+		/// <summary>Two times pi, for the floating point types.</summary>
+		public static T Tau
+		{
+			[MethodImpl(MethodImplOptions.AggressiveInlining)]
+			get
+			{
+				if (typeof(T) == typeof(float)) return (T)(object)MathF.Tau;
+				if (typeof(T) == typeof(double)) return (T)(object)Math.Tau;
+				ThrowHelper.ThrowNotSupported();
+				return default!;
+			}
+		}
+
+		/// <summary>The smallest number above zero, for the floating point types.</summary>
+		public static T Epsilon
+		{
+			[MethodImpl(MethodImplOptions.AggressiveInlining)]
+			get
+			{
+				if (typeof(T) == typeof(float)) return (T)(object)float.Epsilon;
+				if (typeof(T) == typeof(double)) return (T)(object)double.Epsilon;
+				ThrowHelper.ThrowNotSupported();
+				return default!;
+			}
+		}
+
+		/// <summary>Not a number, for the floating point types.</summary>
+		public static T NaN
+		{
+			[MethodImpl(MethodImplOptions.AggressiveInlining)]
+			get
+			{
+				if (typeof(T) == typeof(float)) return (T)(object)float.NaN;
+				if (typeof(T) == typeof(double)) return (T)(object)double.NaN;
+				ThrowHelper.ThrowNotSupported();
+				return default!;
+			}
+		}
+
+		/// <summary>For the floating point types.</summary>
+		public static T PositiveInfinity
+		{
+			[MethodImpl(MethodImplOptions.AggressiveInlining)]
+			get
+			{
+				if (typeof(T) == typeof(float)) return (T)(object)float.PositiveInfinity;
+				if (typeof(T) == typeof(double)) return (T)(object)double.PositiveInfinity;
+				ThrowHelper.ThrowNotSupported();
+				return default!;
+			}
+		}
+
+		/// <summary>For the floating point types.</summary>
+		public static T NegativeInfinity
+		{
+			[MethodImpl(MethodImplOptions.AggressiveInlining)]
+			get
+			{
+				if (typeof(T) == typeof(float)) return (T)(object)float.NegativeInfinity;
+				if (typeof(T) == typeof(double)) return (T)(object)double.NegativeInfinity;
+				ThrowHelper.ThrowNotSupported();
+				return default!;
+			}
+		}
+
+		/// <summary>For the floating point types.</summary>
+		public static T NegativeZero
+		{
+			[MethodImpl(MethodImplOptions.AggressiveInlining)]
+			get
+			{
+				if (typeof(T) == typeof(float)) return (T)(object)-0.0f;
+				if (typeof(T) == typeof(double)) return (T)(object)-0.0;
+				ThrowHelper.ThrowNotSupported();
+				return default!;
+			}
+		}
 	}
 
 	/// <summary>
@@ -435,6 +568,10 @@ namespace System.Runtime.Intrinsics
 			if (value >= -9223372036854775808.0) return (long)value;
 			return double.IsNaN(value) ? 0L : long.MinValue;
 		}
+
+		/// <summary>What the conversion instruction of x86 gives: long.MinValue for values out of range and NaN.</summary>
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static long ToInt64Native(double value) => value >= -9223372036854775808.0 && value < 9223372036854775808.0 ? (long)value : long.MinValue;
 
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		public static ulong ToUInt64(double value)

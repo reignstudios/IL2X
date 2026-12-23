@@ -1,0 +1,270 @@
+IsZero<sbyte>: FE6A846914FE5D19
+IsZero<byte>: 058EBAB1DCF1EF19
+IsZero<short>: 136CA5DC6AE0F960
+IsZero<ushort>: DB4E05065155F960
+IsZero<int>: A04E22EDDFC9C19B
+IsZero<uint>: 3835EB39DFC9C19B
+IsZero<long>: 37B1DE766CD636DA
+IsZero<ulong>: 37B1DE766CD636DA
+IsZero<float>: 2F823F3A46FD0825
+IsZero<double>: 2F823F3A46FD0825
+IsPositive<sbyte>: 18A09E5473742C95
+IsPositive<byte>: 84CC4DA0E20ECDE5
+IsPositive<short>: 181118FFFB0BF977
+IsPositive<ushort>: 52BF91D3A2C57FE5
+IsPositive<int>: 365E8B0464850E7D
+IsPositive<uint>: F638672B100D7FE5
+IsPositive<long>: FF847C18FDA62686
+IsPositive<ulong>: 88EC793D100D7FE5
+IsPositive<float>: F0F23F3A46FD0825
+IsPositive<double>: F0F23F3A46FD0825
+IsFinite<sbyte>: 88EC793D100D7FE5
+IsFinite<byte>: 84CC4DA0E20ECDE5
+IsFinite<short>: 88EC793D100D7FE5
+IsFinite<ushort>: 52BF91D3A2C57FE5
+IsFinite<int>: 88EC793D100D7FE5
+IsFinite<uint>: F638672B100D7FE5
+IsFinite<long>: 88EC793D100D7FE5
+IsFinite<ulong>: 88EC793D100D7FE5
+IsFinite<float>: F6C23F3A46FD0825
+IsFinite<double>: F6C23F3A46FD0825
+IsInfinity<sbyte>: B9B23F3A46FD0825
+IsInfinity<byte>: B9B23F3A46FD0825
+IsInfinity<short>: B9B23F3A46FD0825
+IsInfinity<ushort>: B9B23F3A46FD0825
+IsInfinity<int>: B9B23F3A46FD0825
+IsInfinity<uint>: B9B23F3A46FD0825
+IsInfinity<long>: B9B23F3A46FD0825
+IsInfinity<ulong>: B9B23F3A46FD0825
+IsInfinity<float>: 99D23F3A46FD0825
+IsInfinity<double>: 99D23F3A46FD0825
+IsPositiveInfinity<sbyte>: B9B23F3A46FD0825
+IsPositiveInfinity<byte>: B9B23F3A46FD0825
+IsPositiveInfinity<short>: B9B23F3A46FD0825
+IsPositiveInfinity<ushort>: B9B23F3A46FD0825
+IsPositiveInfinity<int>: B9B23F3A46FD0825
+IsPositiveInfinity<uint>: B9B23F3A46FD0825
+IsPositiveInfinity<long>: B9B23F3A46FD0825
+IsPositiveInfinity<ulong>: B9B23F3A46FD0825
+IsPositiveInfinity<float>: 336A3F3A46FD0825
+IsPositiveInfinity<double>: 336A3F3A46FD0825
+IsNegativeInfinity<sbyte>: B9B23F3A46FD0825
+IsNegativeInfinity<byte>: B9B23F3A46FD0825
+IsNegativeInfinity<short>: B9B23F3A46FD0825
+IsNegativeInfinity<ushort>: B9B23F3A46FD0825
+IsNegativeInfinity<int>: B9B23F3A46FD0825
+IsNegativeInfinity<uint>: B9B23F3A46FD0825
+IsNegativeInfinity<long>: B9B23F3A46FD0825
+IsNegativeInfinity<ulong>: B9B23F3A46FD0825
+IsNegativeInfinity<float>: 138A3F3A46FD0825
+IsNegativeInfinity<double>: 138A3F3A46FD0825
+IsNormal<sbyte>: ACF921C5E1CF050D
+IsNormal<byte>: F96ABF3585B2890D
+IsNormal<short>: B3DA2E14D5A6A49C
+IsNormal<ushort>: 24DAE3769285A49C
+IsNormal<int>: 1B2E115B5CD4BCF7
+IsNormal<uint>: 576042D55CD4BCF7
+IsNormal<long>: 06EC187935E6AE9A
+IsNormal<ulong>: 06EC187935E6AE9A
+IsNormal<float>: 49A23F3A46FD0825
+IsNormal<double>: 49A23F3A46FD0825
+IsSubnormal<sbyte>: B9B23F3A46FD0825
+IsSubnormal<byte>: B9B23F3A46FD0825
+IsSubnormal<short>: B9B23F3A46FD0825
+IsSubnormal<ushort>: B9B23F3A46FD0825
+IsSubnormal<int>: B9B23F3A46FD0825
+IsSubnormal<uint>: B9B23F3A46FD0825
+IsSubnormal<long>: B9B23F3A46FD0825
+IsSubnormal<ulong>: B9B23F3A46FD0825
+IsSubnormal<float>: F1023F3A46FD0825
+IsSubnormal<double>: F1023F3A46FD0825
+IsInteger<sbyte>: 88EC793D100D7FE5
+IsInteger<byte>: 84CC4DA0E20ECDE5
+IsInteger<short>: 88EC793D100D7FE5
+IsInteger<ushort>: 52BF91D3A2C57FE5
+IsInteger<int>: 88EC793D100D7FE5
+IsInteger<uint>: F638672B100D7FE5
+IsInteger<long>: 88EC793D100D7FE5
+IsInteger<ulong>: 88EC793D100D7FE5
+IsInteger<float>: EEFA3F3A46FD0825
+IsInteger<double>: EEFA3F3A46FD0825
+IsEvenInteger<sbyte>: 32E9BEC4833ED76F
+IsEvenInteger<byte>: CC0E0D78DD8FC96F
+IsEvenInteger<short>: 32E9BEC4833ED76F
+IsEvenInteger<ushort>: EA687D4B4456D76F
+IsEvenInteger<int>: 32E9BEC4833ED76F
+IsEvenInteger<uint>: C554E01E833ED76F
+IsEvenInteger<long>: 32E9BEC4833ED76F
+IsEvenInteger<ulong>: 32E9BEC4833ED76F
+IsEvenInteger<float>: 274A3F3A46FD0825
+IsEvenInteger<double>: 274A3F3A46FD0825
+IsOddInteger<sbyte>: 129FDFF46B5E119B
+IsOddInteger<byte>: BE5F17D07A7BB19B
+IsOddInteger<short>: 129FDFF46B5E119B
+IsOddInteger<ushort>: 50F27048F08E119B
+IsOddInteger<int>: 129FDFF46B5E119B
+IsOddInteger<uint>: 28ADA1D46B5E119B
+IsOddInteger<long>: 129FDFF46B5E119B
+IsOddInteger<ulong>: 129FDFF46B5E119B
+IsOddInteger<float>: 86223F3A46FD0825
+IsOddInteger<double>: 86223F3A46FD0825
+Count, IndexOf, LastIndexOf, All, Any, None and their forms for all bits set: checked
+MaxNumber<sbyte>: 266461EF2F0D3A57
+MaxNumber<byte>: 229A3779364ADA28
+MaxNumber<short>: 5098D0A18153A07F
+MaxNumber<ushort>: 1CF979D4BD801E5C
+MaxNumber<int>: F1217F0DADF5A5A5
+MaxNumber<uint>: 64DAFAA3ACF98CBC
+MaxNumber<long>: 98634791E4EAE947
+MaxNumber<ulong>: 763DE69E68417E8C
+MaxNumber<float>: 9154A9B80B151D7E
+MaxNumber<double>: 0AA17DBC2E5BA4C8
+MinNumber<sbyte>: D796F56FCC290325
+MinNumber<byte>: 8B7DD6890C6C36F9
+MinNumber<short>: 4A119AFDF93021D1
+MinNumber<ushort>: FC535FD9571661C9
+MinNumber<int>: C5B2EA2EF1578A17
+MinNumber<uint>: 1B3570BF281C02ED
+MinNumber<long>: CED7C3F3853AFEC9
+MinNumber<ulong>: 502B9370E36AF22D
+MinNumber<float>: 687E125074FE7DCA
+MinNumber<double>: A8A0E21A1B9882A2
+MaxMagnitude<sbyte>: 87D5691A7DEECF29
+MaxMagnitude<byte>: 229A3779364ADA28
+MaxMagnitude<short>: 8F3BFC9FE6CCFD7C
+MaxMagnitude<ushort>: 1CF979D4BD801E5C
+MaxMagnitude<int>: 54FDE05918864211
+MaxMagnitude<uint>: 64DAFAA3ACF98CBC
+MaxMagnitude<long>: AFD6A1DB9F3E4518
+MaxMagnitude<ulong>: 763DE69E68417E8C
+MaxMagnitude<float>: DBD48EDC11EAF53C
+MaxMagnitude<double>: 7CF8E98FBFCC160C
+MaxMagnitudeNumber<sbyte>: 87D5691A7DEECF29
+MaxMagnitudeNumber<byte>: 229A3779364ADA28
+MaxMagnitudeNumber<short>: 8F3BFC9FE6CCFD7C
+MaxMagnitudeNumber<ushort>: 1CF979D4BD801E5C
+MaxMagnitudeNumber<int>: 54FDE05918864211
+MaxMagnitudeNumber<uint>: 64DAFAA3ACF98CBC
+MaxMagnitudeNumber<long>: AFD6A1DB9F3E4518
+MaxMagnitudeNumber<ulong>: 763DE69E68417E8C
+MaxMagnitudeNumber<float>: 089D06E4E278753C
+MaxMagnitudeNumber<double>: 73B5B98FBFCC160C
+MinMagnitude<sbyte>: 86502A5D9DE53C2B
+MinMagnitude<byte>: 8B7DD6890C6C36F9
+MinMagnitude<short>: E6129F3EF15D78A2
+MinMagnitude<ushort>: FC535FD9571661C9
+MinMagnitude<int>: 5302C67CA4F9F9DB
+MinMagnitude<uint>: 1B3570BF281C02ED
+MinMagnitude<long>: 5C0B0D5EBD3338C2
+MinMagnitude<ulong>: 502B9370E36AF22D
+MinMagnitude<float>: A57BEF4A89AE56D8
+MinMagnitude<double>: A4AF4FDC4144EE6E
+MinMagnitudeNumber<sbyte>: 86502A5D9DE53C2B
+MinMagnitudeNumber<byte>: 8B7DD6890C6C36F9
+MinMagnitudeNumber<short>: E6129F3EF15D78A2
+MinMagnitudeNumber<ushort>: FC535FD9571661C9
+MinMagnitudeNumber<int>: 5302C67CA4F9F9DB
+MinMagnitudeNumber<uint>: 1B3570BF281C02ED
+MinMagnitudeNumber<long>: 5C0B0D5EBD3338C2
+MinMagnitudeNumber<ulong>: 502B9370E36AF22D
+MinMagnitudeNumber<float>: 85BC6A7E287FD6D8
+MinMagnitudeNumber<double>: A34D7FDC4144EE6E
+CopySign<sbyte>: 944ADE732F4EE129
+CopySign<byte>: 5CAA28C60A7B5DD9
+CopySign<short>: 46BF4C586385EBDF
+CopySign<ushort>: E0698CD496E8CCD9
+CopySign<int>: FF8910AF16CB3D0B
+CopySign<uint>: CD97AEB37186CCD9
+CopySign<long>: 5CC1217DFB13A74E
+CopySign<ulong>: 9799134C7186CCD9
+CopySign<float>: 25AF211F2C93CA3B
+CopySign<double>: CD2441AADE51AC65
+ClampNative<sbyte>: 266461EF2F0D3A57
+ClampNative<byte>: 229A3779364ADA28
+ClampNative<short>: 5098D0A18153A07F
+ClampNative<ushort>: 1CF979D4BD801E5C
+ClampNative<int>: F1217F0DADF5A5A5
+ClampNative<uint>: 64DAFAA3ACF98CBC
+ClampNative<long>: 98634791E4EAE947
+ClampNative<ulong>: 763DE69E68417E8C
+ClampNative<float>: 2FC540ACDE9376C3
+ClampNative<double>: 0CB6EB9CBFEDDDBA
+AddSaturate<sbyte>: 25B66B78246E8538
+AddSaturate<byte>: 2560D61E548F5134
+AddSaturate<short>: 3CE224B04E6BC9A0
+AddSaturate<ushort>: 78248E0770EA87E7
+AddSaturate<int>: 4808011F75CDDB77
+AddSaturate<uint>: 659BD2C6F6BDE5C0
+AddSaturate<long>: EED20E6C52F781FE
+AddSaturate<ulong>: 0A4A305B90B6AE35
+AddSaturate<float>: A6ED35E27AB2C114
+AddSaturate<double>: 5C7132B827F58C3E
+SubtractSaturate<sbyte>: 8248D7AE2D4BBDF1
+SubtractSaturate<byte>: 0893E8A39C7FBE13
+SubtractSaturate<short>: A6E9B0E66619BEBA
+SubtractSaturate<ushort>: 5A326162AA0E2321
+SubtractSaturate<int>: E68DA801F8DE4844
+SubtractSaturate<uint>: 35AA44812C34123D
+SubtractSaturate<long>: BB19485C0E46CB15
+SubtractSaturate<ulong>: 165C15C514E1049B
+SubtractSaturate<float>: BC246D51B4C78790
+SubtractSaturate<double>: FF15FA6E16609B48
+FusedMultiplyAdd<float>: 04D46FCCD5BA9A52
+MultiplyAddEstimate<float>: 04D46FCCD5BA9A52
+Lerp<float>: F6C9B24E0A75517D
+Round<float> ToEven: 6605B0CF6377140A
+Round<float> AwayFromZero: 4EC9A43420D5140A
+Round<float> ToZero: 88EE4BF6A7F4C70A
+Round<float> ToNegativeInfinity: 3212691BAEDCC70A
+Round<float> ToPositiveInfinity: 834170DBCDC9140A
+FusedMultiplyAdd<double>: 419D166C75D548E7
+MultiplyAddEstimate<double>: 419D166C75D548E7
+Lerp<double>: 878185F81FBBA423
+Round<double> ToEven: E11B55BBDDE5185E
+Round<double> AwayFromZero: E51A15BBDDE5185E
+Round<double> ToZero: 6D66CD1BDDE5185E
+Round<double> ToNegativeInfinity: 68E44D1BDDE5185E
+Round<double> ToPositiveInfinity: 370295BBDDE5185E
+Sin, Cos, SinCos, Asin, Exp, Log, Log2, Hypot, DegreesToRadians, RadiansToDegrees: checked
+Reverse, Zip, ZipLower, ZipUpper, Unzip, UnzipEven, UnzipOdd, ConcatLowerLower, ConcatLowerUpper, ConcatUpperLower, ConcatUpperUpper: checked
+Narrow<short>: D641D32AD31EE9D9
+Narrow<short> upper: 8BC806BF42384CEF
+NarrowWithSaturation<short>: E678BDB4B72664FD
+NarrowWithSaturation<short> upper: 54054B56814F50F9
+Widen<sbyte>: D641D32AD31EE9D9
+Narrow<ushort>: 5CAA28C60A7B5DD9
+Narrow<ushort> upper: 76A29DD757FCACF0
+NarrowWithSaturation<ushort>: 7ABB92D3B552489D
+NarrowWithSaturation<ushort> upper: DA0F4C4F3B7A71E3
+Widen<byte>: 5CAA28C60A7B5DD9
+Narrow<int>: 6CF5C859508ACCD9
+Narrow<int> upper: F484B746B76FA4EF
+NarrowWithSaturation<int>: 3D5BD1BBC958244B
+NarrowWithSaturation<int> upper: D64DDC3105275EE7
+Widen<short>: 6CF5C859508ACCD9
+Narrow<uint>: E0698CD496E8CCD9
+Narrow<uint> upper: C47CDED6D55F6DF0
+NarrowWithSaturation<uint>: B8A584C369395B6C
+NarrowWithSaturation<uint> upper: 5A5A26B473661277
+Widen<ushort>: E0698CD496E8CCD9
+Narrow<long>: 782B5C897186CCD9
+Narrow<long> upper: BFE645CBD0ACA4EF
+NarrowWithSaturation<long>: CC34F1AE9D8E6CBD
+NarrowWithSaturation<long> upper: 3E9D831B5DAD0CE4
+Widen<int>: 782B5C897186CCD9
+Narrow<ulong>: CD97AEB37186CCD9
+Narrow<ulong> upper: 91381B8535B86DF0
+NarrowWithSaturation<ulong>: E4CB631FD09E8CCC
+NarrowWithSaturation<ulong> upper: 4C1CF54F4B4D0E2C
+Widen<uint>: CD97AEB37186CCD9
+Narrow<double>: F49D56FBB94804A5
+Narrow<double> upper: 772EF07DFA8C8825
+NarrowWithSaturation<double>: F49D56FBB94804A5
+NarrowWithSaturation<double> upper: 772EF07DFA8C8825
+Widen<float>: B9A2032646FD0825
+CreateAlternatingSequence, CreateGeometricSequence, CreateHarmonicSequence and the constants: checked
+ConvertToInt64Native<double>: D8EF12D36825E15F
+ConvertToUInt64Native<double>: 8B73131724C4C71F
+ConvertToUInt32Native<float>: 8B73131724C4C71F
+ShuffleNative, LoadAlignedNonTemporal, StoreAlignedNonTemporal: checked
+all methods agree with the plain code

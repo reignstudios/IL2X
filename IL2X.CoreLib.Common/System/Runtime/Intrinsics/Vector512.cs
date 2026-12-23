@@ -13,7 +13,7 @@ namespace System.Runtime.Intrinsics
 	/// instruction for an operation, it is carried out on the two 256 bit halves, so the type works (and gives
 	/// the same results) in every level. See <see cref="Vector128"/> for how vector code is compiled.
 	/// </summary>
-	public static unsafe class Vector512
+	public static unsafe partial class Vector512
 	{
 		/// <summary>
 		/// Operations on 512 bit vectors use 512 bit vector instructions in the SIMD level of the build:
