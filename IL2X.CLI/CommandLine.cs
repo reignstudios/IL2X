@@ -267,7 +267,8 @@ internal static class CommandLine
 		"x86" or "i386" or "i686" or "win32" => TargetArchitecture.X86,
 		"arm64" or "aarch64" => TargetArchitecture.Arm64,
 		"arm" or "arm32" => TargetArchitecture.Arm,
-		_ => throw new UsageException($"Unknown architecture '{value}' (expected x64, x86, arm64 or arm)")
+		"riscv64" or "rv64" => TargetArchitecture.RiscV64,
+		_ => throw new UsageException($"Unknown architecture '{value}' (expected x64, x86, arm64, arm or riscv64)")
 	};
 
 	public static PlatformDescription ParsePlatform(string value)

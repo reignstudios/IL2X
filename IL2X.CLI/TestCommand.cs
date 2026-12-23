@@ -72,6 +72,20 @@ internal static class TestCommand
 		                           and LiveSlots runs. It writes into the directories of a run without it.
 		  --platform <name>        OS / API floor: win-11, win-10, win-7, linux, macos
 		                           (default: inferred from the host OS). Same meaning as publish --platform.
+		  --arch <name>            The processor the tests are built for: x64, x86, arm64, arm, riscv64 (default:
+		                           the one of this machine). The compiler of the run has to build for it here
+		                           (see --arch of 'help publish'). A program only runs on the processor it was
+		                           built for, so the tests of another one are built and not run: they are
+		                           skipped, or with --package made ready for a machine that can run them.
+		  --package <dir>          Do not run the tests: put every program that was built into the directory,
+		                           with its arguments, its input and what is expected of it, and with the
+		                           script run-tests.sh. Copy the directory to the machine the programs are for
+		                           and run the script there (sh run-tests.sh; it needs a POSIX shell and no
+		                           IL2X, no .NET and no compiler), copy it back and give it to
+		                           --package-results. The directory is emptied first. Desktop compilers of
+		                           Linux and macOS only.
+		  --package-results <dir>  Nothing is built: reads what run-tests.sh left in the directory of a package
+		                           and says for every test whether it passed, as a test run does.
 		  --layout <list>          Output layouts to test: types, single (default: types).
 		  --simd <level>           The SIMD level the tests are built for, see 'help publish' (default: none).
 		                           One value. The CPU of this machine has to have the level: nothing checks
@@ -137,12 +151,14 @@ internal static class TestCommand
 		/// <summary>
 		/// The output expected from a run: ExpectedOutput.stress.txt under --gc-stress, ExpectedOutput.llvm.txt
 		/// on the LLVM target (where it differs from the C target on purpose, see SPEC.md), for a hosted compiler
-		/// ExpectedOutput.wasm.txt / .hosted.txt / .unix.txt, and for a SIMD level ExpectedOutput.&lt;level&gt;.txt
+		/// ExpectedOutput.wasm.txt / .hosted.txt / .unix.txt, for a SIMD level ExpectedOutput.&lt;level&gt;.txt
 		/// (with choices for vector types ExpectedOutput.&lt;level&gt;+&lt;choices&gt;.txt, the choices in the order
 		/// vector64, vector128, vector256, vector512, vector: ExpectedOutput.x86-64-v3+vector256=sse,vector=sse.txt),
+		/// and for a desktop program of Linux or macOS ExpectedOutput.linux.txt / .macos.txt, then .unix.txt
+		/// (line ends, paths and what else those systems do differently, see SPEC.md),
 		/// each when the test has it; otherwise the common file.
 		/// </summary>
-		public string? ExpectedOutputFor(SimdDescription simd, CCompiler? compiler, bool singleFile = false, bool gcStress = false, bool llvm = false)
+		public string? ExpectedOutputFor(SimdDescription simd, CCompiler? compiler, PlatformDescription platform, bool singleFile = false, bool gcStress = false, bool llvm = false)
 		{
 			if (gcStress)
 			{
@@ -166,6 +182,14 @@ internal static class TestCommand
 			{
 				string path = Path.Combine(ProjectDirectory, "ExpectedOutput." + simd.FullName + ".txt");
 				if (File.Exists(path)) return Normalize(File.ReadAllText(path));
+			}
+			if (!(compiler is CCompiler ofRun && HostedPlatform.IsHosted(ofRun)) && platform.WindowsVersion == null)
+			{
+				foreach (string suffix in new[] { platform.Id, "unix" })
+				{
+					string unixPath = Path.Combine(ProjectDirectory, "ExpectedOutput." + suffix + ".txt");
+					if (File.Exists(unixPath)) return Normalize(File.ReadAllText(unixPath));
+				}
 			}
 			return ExpectedOutput;
 		}
@@ -214,6 +238,10 @@ internal static class TestCommand
 		bool? verifyGcRooting = null;
 		int timeoutSeconds = 60;
 		string? host = null;
+		TargetArchitecture architecture = SimdDescription.HostArchitecture;
+		bool architectureNamed = false;
+		string? packageDirectory = null;
+		string? packageResults = null;
 
 		while (reader.HasMore)
 		{
@@ -237,6 +265,12 @@ internal static class TestCommand
 				case "--no-build-tests": buildTests = false; break;
 				case "-v" or "--verbose": verbose = true; break;
 				case "--platform": platform = CommandLine.ParsePlatform(reader.Value(option)); break;
+				case "--arch":
+					architecture = CommandLine.ParseArchitecture(reader.Value(option));
+					architectureNamed = true;
+					break;
+				case "--package": packageDirectory = reader.Value(option); break;
+				case "--package-results": packageResults = reader.Value(option); break;
 
 				case "--gc":
 					foreach (string name in CommandLine.Split(reader.Value(option))) collectors.Add(CommandLine.ParseGarbageCollector(name));
@@ -289,6 +323,11 @@ internal static class TestCommand
 				default: throw new UsageException($"Unknown option '{option}'");
 			}
 		}
+		if (packageResults != null)
+		{
+			if (given.Count != 1) throw new UsageException("--package-results reads the results of a package and builds nothing: it takes no other option");
+			return CheckPackage(packageResults);
+		}
 		if (jit && !llvm) throw new UsageException("--jit is an option of the LLVM target and needs --target llvm");
 		if (preciseRootsNamed != null && !llvm) throw new UsageException(CommandLine.GcRootsNeedsLlvm);
 		bool preciseRoots = preciseRootsNamed == true;
@@ -309,8 +348,16 @@ internal static class TestCommand
 		if (chrome && named != CCompiler.PNaCl && named != CCompiler.NaCl)
 			throw new UsageException("--host chrome runs NaCl and PNaCl programs only; use it with --compiler nacl or --compiler pnacl");
 
+		if (named is CCompiler hostedCompiler && HostedPlatform.IsHosted(hostedCompiler))
+		{
+			if (architectureNamed) throw new UsageException("--arch names the processor of a desktop compiler; a hosted compiler builds for its own machine");
+			if (packageDirectory != null) throw new UsageException("--package is for the programs of a desktop compiler; the programs of a hosted compiler run on this machine");
+		}
+		if (packageDirectory != null && (platform ?? PlatformDescription.HostDefault).WindowsVersion != null)
+			throw new UsageException("--package makes a package for Linux and macOS: its script is a POSIX shell script");
+
 		// every test is built once, for this level (a hosted compiler is only used when it is named)
-		var simd = simdOptions.Resolve(SimdDescription.HostArchitecture, named);
+		var simd = simdOptions.Resolve(architecture, named);
 
 		// ---- what to run ----
 		testsDirectory = testsDirectory != null ? Path.GetFullPath(testsDirectory) : FindTestsDirectory();
@@ -321,7 +368,7 @@ internal static class TestCommand
 		}
 
 		// the options that decide how a compiler builds (and what its results are listed as)
-		var options = new CTargetDescription { GcStress = gcStress, Tools = tools };
+		var options = new CTargetDescription { GcStress = gcStress, Tools = tools, Architecture = architecture };
 		string ToolchainName(CCompiler compiler) => CToolchain.Create(compiler, options).Name;
 
 		// The C compiler of the run, null in a run for the LLVM target, which has one toolchain and none to choose.
@@ -347,9 +394,18 @@ internal static class TestCommand
 				named = CommandLine.FindDefaultCompiler(options);
 				if (named == null)
 				{
-					Console.Error.WriteLine($"error: No C compiler was found (looked for {CommandLine.DesktopCompilerNames}).");
+					Console.Error.WriteLine(architecture == SimdDescription.HostArchitecture
+						? $"error: No C compiler was found (looked for {CommandLine.DesktopCompilerNames})."
+						: $"error: No C compiler of this machine builds for {architecture.ToString().ToLowerInvariant()} (looked for {CommandLine.DesktopCompilerNames}).");
 					return 1;
 				}
+			}
+			else if (!HostedPlatform.IsHosted(named.Value) && architecture != SimdDescription.HostArchitecture
+				&& !CToolchain.Create(named.Value, options).IsAvailable(out string cannotCross))
+			{
+				// a compiler that does not build for the processor is an error of the run, not of every test
+				Console.Error.WriteLine("error: " + cannotCross);
+				return 1;
 			}
 			compiler = named.Value;
 			if (!HostedPlatform.CanUseCompiler(named.Value, out string unusable))
@@ -395,14 +451,26 @@ internal static class TestCommand
 			return 1;
 		}
 
+		TestPackage? package = null;
+		if (packageDirectory != null)
+		{
+			package = new TestPackage(packageDirectory, timeoutSeconds);
+			if (package.Begin() is string noPackage)
+			{
+				Console.Error.WriteLine("error: " + noPackage);
+				return 1;
+			}
+		}
+
 		// ---- compile and run ----
-		Console.WriteLine($"Running {tests.Count} tests with {toolchain}{(chrome ? " in Chrome" : "")} in {variants.Count} configuration(s): {string.Join(", ", variants.Select(variant => variant.Name))}{(preciseRoots ? ", precise roots" : "")}{(simd.IsEnabled ? ", simd " + simd.FullName + (simd.BuildLevel == simd.Name ? "" : " (build level " + simd.BuildLevel + ")") : "")}");
+		Console.WriteLine($"{(package != null ? "Building" : "Running")} {tests.Count} tests with {toolchain}{(chrome ? " in Chrome" : "")} in {variants.Count} configuration(s): {string.Join(", ", variants.Select(variant => variant.Name))}{(preciseRoots ? ", precise roots" : "")}{(simd.IsEnabled ? ", simd " + simd.FullName + (simd.BuildLevel == simd.Name ? "" : " (build level " + simd.BuildLevel + ")") : "")}");
 		if (firefoxPath != null)
 			Console.WriteLine("The programs run in Firefox " + (HostedPlatform.FirefoxVersion(firefoxPath) ?? "of an unknown version") + ": " + firefoxPath);
 		Console.WriteLine();
 
 		int passed = 0;
 		int skipped = 0;
+		int packaged = 0;
 		var failures = new List<string>();
 		var skipReasons = new Dictionary<string, int>(StringComparer.Ordinal);
 		var stopwatch = Stopwatch.StartNew();
@@ -434,6 +502,12 @@ internal static class TestCommand
 				bool runnable = compiler is CCompiler tested
 					? HostedPlatform.CanRunTest(test.Name, tested, variant.GarbageCollector, portableGcRootingOverride ?? CTargetDescription.PortableGcRootingForCompiler(tested), out unrunnable)
 					: CanRunLlvmTest(test.Name, variant.GarbageCollector, preciseRoots, out unrunnable);
+				if (runnable && (platform ?? PlatformDescription.HostDefault).WindowsVersion == null && !(compiler is CCompiler ofHost && HostedPlatform.IsHosted(ofHost))
+					&& WindowsOnlyTests.TryGetValue(test.Name, out string? windowsOnly))
+				{
+					runnable = false;
+					unrunnable = windowsOnly;
+				}
 				if (!runnable)
 				{
 					++skipped;
@@ -471,6 +545,7 @@ internal static class TestCommand
 						Configuration = configuration,
 						GcStress = options.GcStress,
 						Tools = tools,
+						Architecture = architecture,
 						VerifyGcRooting = verifyGcRooting ?? true,
 						Platform = platform ?? PlatformDescription.HostDefault
 					};
@@ -594,12 +669,33 @@ internal static class TestCommand
 				}
 				else if (executable != null)
 				{
+					string? expectedOfRun = test.ExpectedOutputFor(simd, compiler, platform ?? PlatformDescription.HostDefault, variant.SingleFile, options.GcStress, llvm);
+					if (package != null)
+					{
+						// built for a machine that runs it later: what the compiler had to say is checked here, the rest there
+						var said = result.Diagnostics.All.Select(diagnostic => diagnostic.ToString()).ToHashSet();
+						string? unsaid = test.ExpectedDiagnostics.FirstOrDefault(expected => !said.Contains(expected));
+						string? notAdded = unsaid != null ? "the compiler did not say: " + unsaid
+							: package.Add(test.Name, variant.Name, label, executable, test.Arguments, test.Input, expectedOfRun, test.ExpectedExitCode);
+						if (notAdded == null)
+						{
+							++packaged;
+							Console.WriteLine($"BUILT {label}");
+						}
+						else
+						{
+							failures.Add(label);
+							Console.WriteLine($"FAIL  {label}: {Indent(notAdded)}");
+						}
+						continue;
+					}
+
 					// Build may succeed for another --arch; only run when it matches this machine's native family.
 					if (cTarget != null && compiler is CCompiler desktop && !HostedPlatform.IsHosted(desktop)
 						&& cTarget.Architecture != SimdDescription.HostArchitecture)
 					{
 						++skipped;
-						string reason = $"compiled for {cTarget.Architecture}; host is {SimdDescription.HostArchitecture} (native architecture required at launch)";
+						string reason = $"compiled for {cTarget.Architecture}; host is {SimdDescription.HostArchitecture} (a program runs only on the processor it was built for; --package makes the tests ready for a machine that has it)";
 						skipReasons[reason] = skipReasons.GetValueOrDefault(reason) + 1;
 						Console.WriteLine($"SKIP  {label}: {reason}");
 						continue;
@@ -612,7 +708,7 @@ internal static class TestCommand
 						Console.WriteLine($"SKIP  {label}: {reason}");
 						continue;
 					}
-					string? expected = test.ExpectedOutputFor(simd, compiler, variant.SingleFile, options.GcStress, llvm);
+					string? expected = expectedOfRun;
 					if (jit)
 					{
 						failure = ShareJitLibrary(executable, jitDirectory) ?? RunJitTest(test, executable, expected, timeoutSeconds, tools, jitCache);
@@ -682,11 +778,63 @@ internal static class TestCommand
 		}
 
 		Console.WriteLine();
-		Console.WriteLine($"{passed} passed, {failures.Count} failed, {skipped} skipped in {stopwatch.Elapsed.TotalSeconds:F1}s");
+		if (package != null)
+		{
+			Console.WriteLine($"{packaged} built, {passed} passed here, {failures.Count} failed, {skipped} skipped in {stopwatch.Elapsed.TotalSeconds:F1}s");
+			Console.WriteLine($"  the package: {Path.GetFullPath(packageDirectory!)}");
+			Console.WriteLine($"  run it where the programs run (sh {TestPackage.ScriptName}), then: IL2X.CLI test --package-results <the directory, copied back>");
+		}
+		else Console.WriteLine($"{passed} passed, {failures.Count} failed, {skipped} skipped in {stopwatch.Elapsed.TotalSeconds:F1}s");
 		foreach (var pair in skipReasons.OrderByDescending(pair => pair.Value)) Console.WriteLine($"  skipped ({pair.Value}): {pair.Key}");
 		foreach (string failure in failures) Console.WriteLine($"  failed: {failure}");
 		return failures.Count == 0 ? 0 : 1;
 	}
+
+	/// <summary>The verdict for a package that was run on another machine (<c>--package-results</c>).</summary>
+	private static int CheckPackage(string directory)
+	{
+		directory = Path.GetFullPath(directory);
+		if (!Directory.Exists(Path.Combine(directory, "tests")))
+		{
+			Console.Error.WriteLine($"error: {directory} is not a test package (see --package).");
+			return 1;
+		}
+		if (!Directory.Exists(Path.Combine(directory, "results")))
+		{
+			Console.Error.WriteLine($"error: The package was not run: {directory} has no results. Run {TestPackage.ScriptName} on the machine the programs are for and copy the directory back.");
+			return 1;
+		}
+
+		int passed = 0;
+		var failures = new List<string>();
+		foreach (var (label, failure) in TestPackage.Check(directory))
+		{
+			if (failure == null)
+			{
+				++passed;
+				Console.WriteLine($"PASS  {label}");
+			}
+			else
+			{
+				failures.Add(label);
+				Console.WriteLine($"FAIL  {label}: {Indent(failure)}");
+			}
+		}
+
+		Console.WriteLine();
+		Console.WriteLine($"{passed} passed, {failures.Count} failed");
+		foreach (string failure in failures) Console.WriteLine($"  failed: {failure}");
+		return failures.Count == 0 ? 0 : 1;
+	}
+
+	/// <summary>
+	/// Tests whose program is written against Windows itself and has nothing to do elsewhere, with the reason
+	/// they are skipped for on the other desktop systems.
+	/// </summary>
+	private static readonly Dictionary<string, string> WindowsOnlyTests = new(StringComparer.Ordinal)
+	{
+		["LibraryImport"] = "LibraryImport calls functions of the C runtime of Windows (msvcrt.dll) and of kernel32.dll"
+	};
 
 	/// <summary>
 	/// Asks the compiler for a gcc build of a test, as publish does. Returns null when it gave the one error
@@ -1011,7 +1159,7 @@ internal static class TestCommand
 		return problems.ToString().TrimEnd();
 	}
 
-	private static string DescribeOutputDifference(string expected, string actual)
+	internal static string DescribeOutputDifference(string expected, string actual)
 	{
 		string[] expectedLines = expected.Split('\n');
 		string[] actualLines = actual.Split('\n');
@@ -1038,9 +1186,16 @@ internal static class TestCommand
 		return string.Join("\n", lines.Take(MaxLines)) + $"\n... {lines.Length - MaxLines} more lines (use --verbose to see all)";
 	}
 
+	/// <summary>
+	/// The file an item of a project names. A project file is written with '\' between directories, which
+	/// MSBuild reads as the separator on every system, so it is one here too.
+	/// </summary>
+	private static string ProjectPath(string file, string projectDirectory)
+		=> Path.GetFullPath(Path.DirectorySeparatorChar == '\\' ? file : file.Replace('\\', Path.DirectorySeparatorChar), projectDirectory);
+
 	private static bool IsCSource(string file) => Path.GetExtension(file).Equals(".c", StringComparison.OrdinalIgnoreCase);
 
-	private static string Normalize(string text) => text.Replace("\r\n", "\n").Replace('\r', '\n');
+	internal static string Normalize(string text) => text.Replace("\r\n", "\n").Replace('\r', '\n');
 
 	private static string Indent(string text) => text.Replace("\n", "\n      ");
 
@@ -1182,8 +1337,8 @@ internal static class TestCommand
 				ExpectedDiagnostics = (Property("IL2XExpectedDiagnostics") ?? "").Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries),
 				ExpectedErrors = (Property("IL2XExpectedErrors") ?? "").Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries),
 				DirectPInvokes = Items("DirectPInvoke"),
-				DirectPInvokeLists = Items("DirectPInvokeList").Select(file => Path.GetFullPath(file, directory)).ToArray(),
-				NativeLibraries = Items("NativeLibrary").Select(file => Path.GetFullPath(file, directory)).ToArray(),
+				DirectPInvokeLists = Items("DirectPInvokeList").Select(file => ProjectPath(file, directory)).ToArray(),
+				NativeLibraries = Items("NativeLibrary").Select(file => ProjectPath(file, directory)).ToArray(),
 				Defines = (Property("IL2XDefines") ?? "").Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
 			});
 		}

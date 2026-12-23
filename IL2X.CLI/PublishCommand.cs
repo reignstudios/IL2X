@@ -110,8 +110,14 @@ internal static class PublishCommand
 		                               what was dropped.
 		                               The hosted compilers (wasm, asmjs, pnacl, nacl) have no intrinsics and
 		                               always build this way.
-		  --arch <x64|x86|arm64|arm>   CPU family of the output (default: this machine). Code for another architecture
-		                               is generated but not built: build it on the target or from an IDE project.
+		  --arch <x64|x86|arm64|arm|riscv64>
+		                               The processor the program is built for (default: the one of this machine).
+		                               A compiler builds for another processor where it has the tools for it: msvc
+		                               and clang on Windows with the tools of Visual Studio for it, clang on macOS
+		                               (x64, arm64), gcc on Linux as <triple>-gcc (riscv64-linux-gnu-gcc, ...),
+		                               clang on Linux with the libraries of the target. Without --compiler the
+		                               first one that does is taken; when none does the code is generated and not
+		                               built. The program runs only on that processor, never under emulation.
 		  --gc <portable|boehm|none>   Garbage collector (default: portable).
 		                               Boehm is only allowed on Windows, macOS, and Linux.
 		  --gc-stress                  PortableGC: collect on every managed allocation (compile-time).
@@ -413,19 +419,18 @@ internal static class PublishCommand
 		}
 		else if (target.Compiler == null)
 		{
-			if (target.Architecture != SimdDescription.HostArchitecture)
+			// the first compiler of this machine that builds for the architecture
+			target.Compiler = CommandLine.FindDefaultCompiler(target);
+			if (target.Compiler == null && target.Architecture != SimdDescription.HostArchitecture)
 			{
-				// the C compilers are only driven for this machine
-				Console.WriteLine($"note: C code for {target.Architecture} is generated but not built here; build it on the target or from an IDE project (--ide vs)");
+				// none of them builds for that processor here
+				Console.WriteLine($"note: C code for {target.Architecture} is generated but not built here: no compiler of this machine builds for it "
+					+ $"(looked for {CommandLine.DesktopCompilerNames}). Build it on the target or from an IDE project (--ide vs), or name the compiler with --compiler to see what it lacks.");
 			}
-			else
+			else if (target.Compiler == null)
 			{
-				target.Compiler = CommandLine.FindDefaultCompiler(target);
-				if (target.Compiler == null)
-				{
-					Console.Error.WriteLine($"error: No C compiler was found (looked for {CommandLine.DesktopCompilerNames}). Install one or pass --no-build to only generate C code.");
-					return false;
-				}
+				Console.Error.WriteLine($"error: No C compiler was found (looked for {CommandLine.DesktopCompilerNames}). Install one or pass --no-build to only generate C code.");
+				return false;
 			}
 		}
 		target.ApplyPortableGcRootingForCompiler();

@@ -32,10 +32,14 @@ internal sealed class MsvcToolchain : CToolchain
 			return false;
 		}
 
-		var environment = VisualStudioEnvironment.Current;
+		var environment = VisualStudioEnvironment.For(Architecture);
 		if (environment == null || FindOnPath("cl", environment.Path) == null)
 		{
-			problem = "Visual Studio with the 'Desktop development with C++' workload was not found";
+			problem = Architecture is TargetArchitecture.X64 or TargetArchitecture.X86
+				? "Visual Studio with the 'Desktop development with C++' workload was not found"
+				: Architecture is TargetArchitecture.Arm64 or TargetArchitecture.Arm
+					? $"Visual Studio with the C++ build tools for {Architecture.ToString().ToUpperInvariant()} was not found (a component of the 'Desktop development with C++' workload)"
+					: $"MSVC does not build for {Architecture.ToString().ToLowerInvariant()}";
 			return false;
 		}
 		return true;
@@ -45,7 +49,7 @@ internal sealed class MsvcToolchain : CToolchain
 	{
 		if (!IsAvailable(out string problem)) return new CBuildResult(false, null, problem);
 
-		var environment = VisualStudioEnvironment.Current!;
+		var environment = VisualStudioEnvironment.For(Architecture)!;
 		string compiler = FindOnPath("cl", environment.Path)!;
 		var output = new StringBuilder();
 		var objects = new List<string>();
@@ -104,7 +108,7 @@ internal sealed class MsvcToolchain : CToolchain
 	{
 		if (!IsAvailable(out string problem)) return new CBuildResult(false, null, problem);
 
-		var environment = VisualStudioEnvironment.Current!;
+		var environment = VisualStudioEnvironment.For(Architecture)!;
 		string compiler = FindOnPath("cl", environment.Path)!;
 		string? librarian = FindOnPath("lib", environment.Path);
 		if (librarian == null) return new CBuildResult(false, null, "lib.exe of Visual Studio was not found");

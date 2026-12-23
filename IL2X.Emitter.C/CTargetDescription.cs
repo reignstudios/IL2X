@@ -100,8 +100,10 @@ public sealed class CTargetDescription : TargetDescription
 
 	/// <summary>
 	/// CPU family the output is for; decides which SIMD levels exist.
-	/// Defaults to the machine the compiler runs on. The bundled toolchains only build for that machine,
-	/// so another architecture can be generated (and built by hand or from an IDE project) but not built here.
+	/// Defaults to the machine the compiler runs on. A toolchain builds for another architecture where the
+	/// system has a compiler and libraries for it (<see cref="Toolchains.CToolchain.IsAvailable"/>); where it
+	/// has none, the code can still be generated and built by hand or from an IDE project. The program runs
+	/// only on a machine of that architecture.
 	/// </summary>
 	public TargetArchitecture Architecture { get; set; } = SimdDescription.HostArchitecture;
 

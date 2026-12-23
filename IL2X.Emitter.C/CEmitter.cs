@@ -175,15 +175,7 @@ public sealed partial class CEmitter : IEmitter
 			return result;
 		}
 
-		bool hosted = HostedPlatform.IsHosted(compiler);
-		if (!hosted && target.Architecture != SimdDescription.HostArchitecture)
-		{
-			context.Diagnostics.Error($"The desktop C compilers are only driven for the architecture of this machine ({SimdDescription.HostArchitecture}); "
-				+ $"code for {target.Architecture} can be generated without naming a compiler and built on the target or from an IDE project");
-			result.Success = false;
-			return result;
-		}
-
+		// a desktop toolchain says itself whether it builds for the architecture of the target on this machine
 		var toolchain = CToolchain.Create(compiler, target);
 		if (!toolchain.IsAvailable(out string problem))
 		{
@@ -1549,6 +1541,7 @@ public sealed partial class CEmitter : IEmitter
 			TargetArchitecture.X86 => "IL2X_TARGET_ARCH_X86",
 			TargetArchitecture.Arm64 => "IL2X_TARGET_ARCH_ARM64",
 			TargetArchitecture.Arm => "IL2X_TARGET_ARCH_ARM",
+			TargetArchitecture.RiscV64 => "IL2X_TARGET_ARCH_RISCV64",
 			_ => ""
 		};
 		if (archDefine.Length != 0 && !request.Defines.Contains(archDefine))

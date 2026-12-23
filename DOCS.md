@@ -78,7 +78,7 @@ A run compiles the program for **one target and one C compiler**. Building it fo
 | `--simd` | one level, see below | `none` | The SIMD level of the build: the instruction sets the program is compiled for. One per run: a list, or the option given twice, is an error. |
 | `--simd-vector` | `<type>=<set>[,<type>=<set>...]` | what the level gives each type | Puts single vector types on other instructions than the level gives them, below or above the level. See [`--simd-vector`](#--simd-vector). |
 | `--no-simd` | flag | off; always on for `wasm`, `asmjs`, `nacl`, `pnacl` | Builds without intrinsics, whatever else the command line says. See [`--no-simd`](#--no-simd). |
-| `--arch` | `x64` (`amd64`, `x86-64`, `x86_64`), `x86` (`i386`, `i686`, `win32`), `arm64` (`aarch64`), `arm` (`arm32`) | this machine | CPU family of the output. Without `--compiler`, other architectures are generated but not built. **Currently** naming a desktop compiler (`msvc`, `clang`, `gcc`) with a non-host `--arch` fails publish (exit 1, "The desktop C compilers are only driven for the architecture of this machine"); see **Native architecture** below. |
+| `--arch` | `x64` (`amd64`, `x86-64`, `x86_64`), `x86` (`i386`, `i686`, `win32`), `arm64` (`aarch64`), `arm` (`arm32`), `riscv64` (`rv64`) | this machine | The processor the program is built for. A desktop compiler builds for another processor than the one of this machine where it has the tools for it, see **Building for another processor** below; a compiler that does not is an error that says what is missing. Without `--compiler` the first compiler that builds for the processor is taken, and when none does, the C code is generated and not built, with a note. The program runs only on that processor, see **Native architecture** below. |
 | `--gc` | `portable` (`portablegc`), `boehm`, `none` | `portable` | Garbage collector. **Boehm** is allow-listed only for PC platforms **Windows, macOS, and Linux**; `--gc boehm` on wasm, asm.js, NaCl, PNaCl, or any other C target fails at compile time naming that list. Hosted targets use PortableGC (or `none`). |
 | `--gc-stress` | flag | off | PortableGC: collect on every managed allocation (`IL2X_GC_STRESS`). |
 | `--gc-unsafe-per-thread` | flag | off | PortableGC: per-thread heaps without a global STW (unsafe). |
@@ -124,9 +124,27 @@ IL2X: app is x86 but OS native architecture is x64; native architecture required
 | Windows | `IsWow64Process2` native machine; `GetNativeSystemInfo` fallback (sees WOW64, not x64-on-ARM64 emulation) | x64 runs; x86 build on x64 Windows exits 1 with the message above |
 | Linux | `uname` machine (kernel architecture, so 32-bit on a 64-bit kernel fails) | not yet built or run on Linux |
 | macOS | `uname` machine, corrected to `arm64` when `sysctl.proc_translated` is 1 (Rosetta) | not yet built or run on macOS |
-| other / hosted | no check; hosted guests (wasm, asm.js, NaCl, PNaCl) define `IL2X_SKIP_NATIVE_ARCH_CHECK` | — |
+| other / hosted | no check: hosted guests (wasm, asm.js, NaCl, PNaCl) are native to their VM or sandbox | — |
 
-Unknown native machines count as a mismatch. Compiling for another architecture is meant to be never blocked; today it is only allowed without `--compiler` (generate only), because publish rejects a non-host `--arch` with a desktop compiler. The test harness skips **running** cells whose compiled arch is not the host's.
+Unknown native machines count as a mismatch. A desktop program always has the check and nothing turns it off: it goes by the processor the C compiler builds for, and a build that defines `IL2X_SKIP_NATIVE_ARCH_CHECK` (a name older versions gave the hosted compilers) does not compile. On Linux a program that was started by QEMU's user mode emulator (`qemu-riscv64`, `qemu-aarch64-static`, ...) ends the same way, with `IL2X: app is riscv64 but runs in the emulator qemu-riscv64-static; native architecture required`: there `uname` gives the architecture of the program, so the check reads the name of the process, which is the emulator's. Emulation that a program cannot see from inside (a whole machine in QEMU, a hypervisor that translates) is not found.
+
+The C compiler is held to `--arch` as well: the runtime compares the processor the compiler builds for (its own macros, `_M_ARM64`, `__x86_64__`, `__riscv`, ...) with the one the program was generated for, and a build with a compiler for another processor does not compile (`IL2X: the C compiler builds for another processor architecture than the program was generated for (--arch)`). That is what keeps a program from being built for x64 by an x64 compiler on an ARM64 machine and passing the check under emulation. ARM64EC is refused the same way.
+
+#### Building for another processor
+
+Compiling for another processor is never blocked where this machine has a compiler for it. The program is then copied to a machine of that processor: it does not start anywhere else. What each desktop compiler builds for:
+
+| Compiler | On | Builds for | Needs |
+|----------|----|------------|-------|
+| `msvc` | Windows x64, Windows ARM64 | `x64`, `x86`, `arm64`, `arm` | The C++ tools of that processor in Visual Studio (`vcvarsall.bat` with the host and the target). On Windows ARM64 the default is `arm64`, built with the ARM64 tools. |
+| `clang` | Windows | `x64`, `x86`, `arm64`, `arm` | The LLVM toolset of Visual Studio (its ARM64 build on an ARM64 machine) and the MSVC libraries of that processor. Clang is given `--target=<processor>-pc-windows-msvc`. |
+| `clang` | macOS | `x64`, `arm64` | Nothing more: Apple's Clang is given `-arch`. |
+| `clang` | Linux | `x64`, `x86`, `arm64`, `arm`, `riscv64` | The C library and the GCC runtime of that processor where Clang finds them (a sysroot). Clang is given `--target=<triple>`. |
+| `gcc` | Linux | `x64`, `x86`, `arm64`, `arm`, `riscv64` | The cross compiler `<triple>-gcc` on the `PATH` (`riscv64-linux-gnu-gcc`, `aarch64-linux-gnu-gcc`, ...), and `<triple>-ar` for static libraries. `--gcc` names another one. |
+
+The triples are `x86_64-linux-gnu`, `i686-linux-gnu`, `aarch64-linux-gnu`, `arm-linux-gnueabihf` and `riscv64-linux-gnu`. The executable of such a build is in `c/bin/<compiler>-<processor>` (`c/bin/gcc-riscv64`), next to the one of a build for this machine. The LLVM target builds for x64 only.
+
+The tests of another processor are built here and run there: see [`test --arch` and `--package`](#tests-for-another-machine).
 
 #### `--simd` levels
 
@@ -663,7 +681,7 @@ Only the assemblies that refer to `Assembly.Load`, or to a method that passes a 
 IL2X.CLI test [options]
 ```
 
-Each test is a console project under the tests directory. Project metadata can set expected exit code (`IL2XExpectedExitCode`), arguments (`IL2XArguments`), embed limit (`IL2XEmbedResources`), reflectable assemblies and types (`IL2XReflect`, see `--reflect`), messages the compiler has to give for the program (`IL2XExpectedDiagnostics`, one per line as printed), errors the compiler has to refuse the program with (`IL2XExpectedErrors`, one per line as printed: such a test passes when no executable is built and every one of them was given), input kind (`IL2XInput`: assembly / `launcher` / `single-file`), and preprocessor definitions the program is compiled with as `--define` gives them (`IL2XDefines`, separated by `;`), for a test of something only a special build of the runtime can show. The P/Invoke methods the linker binds are project items under the names of .NET Native AOT, `<DirectPInvoke Include="library" />`, `<DirectPInvoke Include="library!function" />` and `<DirectPInvokeList Include="file" />` (the file relative to the project; see [Direct P/Invoke](#direct-pinvoke)), and so is a static library that becomes part of the program, `<NativeLibrary Include="file" />`. A test cannot carry a library for every compiler, so it names a C source there (`<NativeLibrary Include="SuiteNative.c" />`): the runner builds it into a static library with the compiler of the run (`Tests/out/<test>/native/<compiler>`; with the Clang of the LLVM target in a run of that target, `native/llvm`) and passes that as `--native-library`. The project file is read as it is written, without evaluating properties or conditions. `ExpectedOutput.txt` / `Input.txt` sit next to the project; A run with a SIMD level uses `ExpectedOutput.<level>.txt` (for example `ExpectedOutput.x86-64-v3.txt`) where the test has it, and `ExpectedOutput.txt` otherwise. A run with `--simd-vector` looks for `ExpectedOutput.<level>+<choices>.txt` instead, the level as it was given (`none` without one) and the choices in the order `vector64`, `vector128`, `vector256`, `vector512`, `vector`: `ExpectedOutput.x86-64-v3+vector256=sse,vector=sse.txt`. No other name is tried.
+Each test is a console project under the tests directory. Project metadata can set expected exit code (`IL2XExpectedExitCode`), arguments (`IL2XArguments`), embed limit (`IL2XEmbedResources`), reflectable assemblies and types (`IL2XReflect`, see `--reflect`), messages the compiler has to give for the program (`IL2XExpectedDiagnostics`, one per line as printed), errors the compiler has to refuse the program with (`IL2XExpectedErrors`, one per line as printed: such a test passes when no executable is built and every one of them was given), input kind (`IL2XInput`: assembly / `launcher` / `single-file`), and preprocessor definitions the program is compiled with as `--define` gives them (`IL2XDefines`, separated by `;`), for a test of something only a special build of the runtime can show. The P/Invoke methods the linker binds are project items under the names of .NET Native AOT, `<DirectPInvoke Include="library" />`, `<DirectPInvoke Include="library!function" />` and `<DirectPInvokeList Include="file" />` (the file relative to the project; see [Direct P/Invoke](#direct-pinvoke)), and so is a static library that becomes part of the program, `<NativeLibrary Include="file" />`. A test cannot carry a library for every compiler, so it names a C source there (`<NativeLibrary Include="SuiteNative.c" />`): the runner builds it into a static library with the compiler of the run (`Tests/out/<test>/native/<compiler>`; with the Clang of the LLVM target in a run of that target, `native/llvm`) and passes that as `--native-library`. The project file is read as it is written, without evaluating properties or conditions. `ExpectedOutput.txt` / `Input.txt` sit next to the project; A run with a SIMD level uses `ExpectedOutput.<level>.txt` (for example `ExpectedOutput.x86-64-v3.txt`) where the test has it, and `ExpectedOutput.txt` otherwise. A run with `--simd-vector` looks for `ExpectedOutput.<level>+<choices>.txt` instead, the level as it was given (`none` without one) and the choices in the order `vector64`, `vector128`, `vector256`, `vector512`, `vector`: `ExpectedOutput.x86-64-v3+vector256=sse,vector=sse.txt`. No other name is tried. A run of a desktop compiler for Linux or macOS reads `ExpectedOutput.linux.txt` or `ExpectedOutput.macos.txt`, then `ExpectedOutput.unix.txt`, where the test has one: for a test whose output is different there on purpose (`LineEnds`: the line end of the system; `Uris`: a path that begins with `/` is a file). A hosted compiler reads the file of its own name (`ExpectedOutput.wasm.txt`, ...), then `ExpectedOutput.hosted.txt`, then `ExpectedOutput.unix.txt`. A test that is written against Windows itself is skipped on the other desktop systems, with the reason (`LibraryImport`, which calls `msvcrt.dll`).
 
 | Option | Values | Default | Meaning |
 |--------|--------|---------|---------|
@@ -689,10 +707,36 @@ Each test is a console project under the tests directory. Project metadata can s
 | `--remove-bounds-checks`, `--remove-null-checks`, `--no-stack-nulling`, `--no-inline`, `--no-optimize` | flags | off | Same IL pipeline options as publish. |
 | `-v`, `--verbose` | flag | off | Print compiler warnings and full failed-build output. |
 | `--platform` | same as publish | host-inferred | OS / API floor (see publish). |
+| `--arch` | same as publish | this machine | The processor the tests are built for. The compiler of the run has to build for it here; one that does not is an error before any test. Tests of another processor than the one of this machine are built and not run: they are skipped with that reason, or packaged with `--package`. Desktop compilers of the C target only. |
+| `--package` | directory | none | Do not run the tests: make a [test package](#tests-for-another-machine) of the programs that were built. Desktop compilers of the C target, Linux and macOS only. |
+| `--package-results` | directory | none | Build nothing: give the verdict for a test package that was run on another machine. No other option goes with it. |
 
 Root mode follows the same internal platform table as publish (no user rooting flags). Until that table fully owns selection, the test harness may keep an **undocumented internal** override for suite cells only; it is not part of the product CLI.
 
 A run tests one target and one compiler, and only **one run at a time**: runs share `Tests/out/<Test>/<gc>-<layout>`, so two of them at once race.
+
+### Tests for another machine
+
+A program runs only on the processor it was built for, and never under emulation ([Native architecture](#native-architecture)). So the tests for a machine that cannot build them, because it is slow or has no compiler, are built on another one and run there:
+
+```text
+IL2X.CLI test --compiler gcc --arch riscv64 --package out/riscv64      on the machine that builds
+sh run-tests.sh                                                        on the machine the programs are for, in the copied directory
+IL2X.CLI test --package-results out/riscv64                            on the machine that built, with the directory copied back
+```
+
+`--package <dir>` builds every test as a run does and, in place of running it, copies the directory of its executable into the package, with its arguments, its standard input, the expected output of the run and the expected exit code. A test the compiler has to refuse (`IL2XExpectedErrors`) and the messages a test expects of the compiler are checked while building; such a line reads `PASS` or `FAIL`, a packaged test `BUILT`. The directory is emptied first, and only when it is empty or holds a package. `--arch` is not needed for a package: the tests of this machine's processor can be packaged for another machine of the same kind.
+
+`run-tests.sh` needs a POSIX shell and the tools every such system has (`cmp`, `tr`, `sed`, `sleep`, `kill`): no IL2X, no .NET, no compiler. It starts each program in its own directory with its arguments and input, ends one that runs longer than the `--timeout` of the build (`IL2X_TEST_TIMEOUT=<seconds>` sets another limit), and writes what the program printed and its exit code to `results/<test>.<configuration>/` (`output`, `error`, `exit-code`). It prints `PASS` or `FAIL` for each test and exits with 1 when one failed. Arguments are texts: only the tests whose name contains one of them are run.
+
+`--package-results <dir>` reads those results and compares them as a test run does, with the same messages for a difference (the first line that differs, the exit code, what the program wrote to standard error). Its verdict is the one that counts; the script's own is the same except where a program writes a carriage return.
+
+```text
+run-tests.sh
+tests/<test>.<configuration>/label, command.sh, input, expected-output, expected-exit-code
+tests/<test>.<configuration>/bin/           the directory of the executable, as it was built
+results/<test>.<configuration>/output, error, exit-code
+```
 
 `gcc` is not part of the tests on Windows, where it is [not supported](#c-target-options): it is never the default compiler, and `--compiler gcc` ends the run with the same error as publish before any test is built. Every run of the C target on Windows also checks that the compiler gives that error.
 

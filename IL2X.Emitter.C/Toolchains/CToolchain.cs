@@ -114,10 +114,23 @@ public abstract class CToolchain
 {
 	public abstract CCompiler Compiler { get; }
 
-	/// <summary>Short lower case name, used for output directories. Differs from the compiler when a compiler has more than one way to build.</summary>
-	public virtual string Name => Compiler.ToString().ToLowerInvariant();
+	/// <summary>
+	/// The processor architecture the toolchain builds for. The desktop toolchains build for the one of this
+	/// machine unless another is named (<c>--arch</c>), and <see cref="IsAvailable"/> says whether the compiler
+	/// can build for it here. The hosted toolchains have a machine of their own and ignore it.
+	/// </summary>
+	public TargetArchitecture Architecture { get; init; } = SimdDescription.HostArchitecture;
 
-	/// <summary>Whether the compiler is installed; <paramref name="problem"/> says what is missing when it is not.</summary>
+	/// <summary>Whether the toolchain builds for another processor than the one of this machine.</summary>
+	protected bool IsCross => Architecture != SimdDescription.HostArchitecture;
+
+	/// <summary>Short lower case name, used for output directories. Differs from the compiler when a compiler has more than one way to build.</summary>
+	public virtual string Name => Compiler.ToString().ToLowerInvariant() + (IsCross ? "-" + Architecture.ToString().ToLowerInvariant() : "");
+
+	/// <summary>
+	/// Whether the compiler is installed and builds for <see cref="Architecture"/>; <paramref name="problem"/>
+	/// says what is missing when it is not.
+	/// </summary>
 	public abstract bool IsAvailable(out string problem);
 
 	public abstract CBuildResult Build(CBuildRequest request);
@@ -131,9 +144,9 @@ public abstract class CToolchain
 	/// <summary>The toolchain of a compiler; with a target, the one for the options of the target that are specific to the compiler.</summary>
 	public static CToolchain Create(CCompiler compiler, CTargetDescription? target = null) => compiler switch
 	{
-		CCompiler.Msvc => new MsvcToolchain(),
-		CCompiler.Clang => new GnuToolchain(CCompiler.Clang, target?.Tools),
-		CCompiler.Gcc => new GnuToolchain(CCompiler.Gcc, target?.Tools),
+		CCompiler.Msvc => new MsvcToolchain { Architecture = target?.Architecture ?? SimdDescription.HostArchitecture },
+		CCompiler.Clang => new GnuToolchain(CCompiler.Clang, target?.Tools) { Architecture = target?.Architecture ?? SimdDescription.HostArchitecture },
+		CCompiler.Gcc => new GnuToolchain(CCompiler.Gcc, target?.Tools) { Architecture = target?.Architecture ?? SimdDescription.HostArchitecture },
 		CCompiler.Wasm or CCompiler.AsmJs or CCompiler.PNaCl or CCompiler.NaCl => new HostedToolchain(compiler, target?.Tools),
 		_ => throw new ArgumentOutOfRangeException(nameof(compiler))
 	};
@@ -150,7 +163,7 @@ public abstract class CToolchain
 	/// </summary>
 	protected string? GetThirdPartyObjects(CThirdPartySources sources, string settingsKey, string objectExtension, out string output, Func<string, CBuildResult> compile)
 	{
-		var key = new StringBuilder(Name).Append('|').Append(settingsKey);
+		var key = new StringBuilder(Name).Append('|').Append(Architecture).Append('|').Append(settingsKey);
 		foreach (string source in sources.Sources) key.Append('|').Append(source).Append('|').Append(File.GetLastWriteTimeUtc(source).Ticks);
 		foreach (string define in sources.DefinesFor(Compiler)) key.Append('|').Append(define);
 		string hash = System.Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(key.ToString())))[..16];

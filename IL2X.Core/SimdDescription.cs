@@ -10,7 +10,9 @@ public enum TargetArchitecture
 	X86,
 	X64,
 	Arm,
-	Arm64
+	Arm64,
+	/// <summary>RISC-V with 64 bit registers (RV64GC and what a build adds to it).</summary>
+	RiscV64
 }
 
 /// <summary>The vector types whose instructions a build chooses (see <see cref="SimdDescription.VectorChoice"/>).</summary>
@@ -215,12 +217,18 @@ public sealed class SimdDescription
 	/// </summary>
 	public int VectorBits => VectorChoice(VectorType.Vector) == VectorSet.Avx2 ? 256 : 128;
 
-	public static TargetArchitecture HostArchitecture => RuntimeInformation.ProcessArchitecture switch
+	/// <summary>
+	/// The processor of this machine: the one its system runs on, not the one this process was built for. They
+	/// differ when .NET itself runs emulated (an x64 .NET on Windows ARM64 or under Rosetta, a 32 bit .NET on a
+	/// 64 bit system), and a program built for the processor of such a process would not start here.
+	/// </summary>
+	public static TargetArchitecture HostArchitecture => RuntimeInformation.OSArchitecture switch
 	{
 		System.Runtime.InteropServices.Architecture.X86 => TargetArchitecture.X86,
 		System.Runtime.InteropServices.Architecture.X64 => TargetArchitecture.X64,
 		System.Runtime.InteropServices.Architecture.Arm => TargetArchitecture.Arm,
 		System.Runtime.InteropServices.Architecture.Arm64 => TargetArchitecture.Arm64,
+		System.Runtime.InteropServices.Architecture.RiscV64 => TargetArchitecture.RiscV64,
 		_ => TargetArchitecture.Unknown
 	};
 

@@ -116,7 +116,7 @@ void il2x_thread_statics_release(void)
 void il2x_thread_shutdown(void); /* il2x_thread.c, which is part of every program that starts threads */
 #endif
 
-#if defined(_WIN32) && !defined(IL2X_SKIP_NATIVE_ARCH_CHECK) && !defined(__EMSCRIPTEN__) && !defined(__native_client__)
+#if defined(_WIN32) && !defined(__EMSCRIPTEN__) && !defined(__native_client__)
 /* Declared here instead of including <windows.h> (see other runtime files). */
 #if !defined(_WINDOWS_) && !defined(_WINDOWS_H)
 typedef il2x_native_int (__stdcall *il2x_runtime_farproc)(void);
@@ -127,8 +127,11 @@ __declspec(dllimport) void __stdcall GetSystemInfo(void* info);
 #endif
 #endif
 
-#if (defined(__APPLE__) || defined(__linux__)) && !defined(IL2X_SKIP_NATIVE_ARCH_CHECK) && !defined(__EMSCRIPTEN__) && !defined(__native_client__)
+#if (defined(__APPLE__) || defined(__linux__)) && !defined(__EMSCRIPTEN__) && !defined(__native_client__)
 #include <sys/utsname.h>
+#if defined(__linux__)
+#include <unistd.h>
+#endif
 #if defined(__APPLE__)
 /* <sys/sysctl.h> hides it under _POSIX_C_SOURCE (see il2x_platform.h). */
 int sysctlbyname(const char* name, void* oldp, size_t* oldlenp, void* newp, size_t newlen);
@@ -136,12 +139,46 @@ int sysctlbyname(const char* name, void* oldp, size_t* oldlenp, void* newp, size
 #endif
 
 /*
+ * IL2X_TARGET_ARCH_* is what the compiler of IL2X says the program is built for, and the check below compares
+ * it with the machine. So it has to be what the C compiler really builds for: a C compiler that was set up for
+ * another processor (the x64 tools of Visual Studio on Windows ARM64) would otherwise make a program that
+ * passes the check and runs emulated. Such a build does not compile.
+ */
+#if !defined(__EMSCRIPTEN__) && !defined(__native_client__)
+#if defined(_M_ARM64EC)
+#error "IL2X: ARM64EC is not supported; build for arm64"
+#elif defined(_M_X64) || defined(_M_AMD64) || defined(__x86_64__) || defined(__amd64__)
+#define IL2X_COMPILED_ARCH_X64 1
+#elif defined(_M_IX86) || defined(__i386__)
+#define IL2X_COMPILED_ARCH_X86 1
+#elif defined(_M_ARM64) || defined(__aarch64__)
+#define IL2X_COMPILED_ARCH_ARM64 1
+#elif defined(_M_ARM) || defined(__arm__)
+#define IL2X_COMPILED_ARCH_ARM 1
+#elif defined(__riscv) && defined(__riscv_xlen) && __riscv_xlen == 64
+#define IL2X_COMPILED_ARCH_RISCV64 1
+#endif
+#if (defined(IL2X_TARGET_ARCH_X64) && !defined(IL2X_COMPILED_ARCH_X64)) \
+	|| (defined(IL2X_TARGET_ARCH_X86) && !defined(IL2X_COMPILED_ARCH_X86)) \
+	|| (defined(IL2X_TARGET_ARCH_ARM64) && !defined(IL2X_COMPILED_ARCH_ARM64)) \
+	|| (defined(IL2X_TARGET_ARCH_ARM) && !defined(IL2X_COMPILED_ARCH_ARM)) \
+	|| (defined(IL2X_TARGET_ARCH_RISCV64) && !defined(IL2X_COMPILED_ARCH_RISCV64))
+#error "IL2X: the C compiler builds for another processor architecture than the program was generated for (--arch)"
+#endif
+#if defined(IL2X_SKIP_NATIVE_ARCH_CHECK)
+#error "IL2X: the check of the processor architecture cannot be turned off; a program runs only on the processor it was built for"
+#endif
+#endif
+
+/*
  * Fail before GC init when the OS native CPU architecture is not the one this binary was built for
- * (including emulation: x64-on-ARM64, WOW64, Rosetta). Hosted guests define IL2X_SKIP_NATIVE_ARCH_CHECK.
+ * (including emulation: x64-on-ARM64, WOW64, Rosetta). Hosted guests (wasm, asm.js, NaCl) are native to
+ * their VM or sandbox and have no check. A desktop build always has it: it goes by what the C compiler
+ * builds for (IL2X_COMPILED_ARCH_*), so no definition that is left out or added takes it away.
  */
 static void il2x_require_native_architecture(void)
 {
-#if defined(IL2X_SKIP_NATIVE_ARCH_CHECK) || defined(__EMSCRIPTEN__) || defined(__native_client__)
+#if defined(__EMSCRIPTEN__) || defined(__native_client__)
 	return;
 #elif defined(_WIN32)
 	{
@@ -175,16 +212,16 @@ static void il2x_require_native_architecture(void)
 		enum { IL2X_IMAGE_FILE_MACHINE_I386 = 0x014c, IL2X_IMAGE_FILE_MACHINE_AMD64 = 0x8664,
 			IL2X_IMAGE_FILE_MACHINE_ARMNT = 0x01c4, IL2X_IMAGE_FILE_MACHINE_ARM64 = 0xaa64 };
 
-#if defined(IL2X_TARGET_ARCH_X64)
+#if defined(IL2X_COMPILED_ARCH_X64)
 		app_arch = "x64";
-#elif defined(IL2X_TARGET_ARCH_X86)
+#elif defined(IL2X_COMPILED_ARCH_X86)
 		app_arch = "x86";
-#elif defined(IL2X_TARGET_ARCH_ARM64)
+#elif defined(IL2X_COMPILED_ARCH_ARM64)
 		app_arch = "arm64";
-#elif defined(IL2X_TARGET_ARCH_ARM)
+#elif defined(IL2X_COMPILED_ARCH_ARM)
 		app_arch = "arm";
 #else
-		/* Older builds without an arch define: do not refuse to start. */
+		/* a processor IL2X has no name for: nothing to compare */
 		return;
 #endif
 
@@ -223,13 +260,13 @@ static void il2x_require_native_architecture(void)
 		else if (native_machine == IL2X_IMAGE_FILE_MACHINE_ARMNT) os_arch = "arm";
 		else os_arch = "unknown";
 
-#if defined(IL2X_TARGET_ARCH_X64)
+#if defined(IL2X_COMPILED_ARCH_X64)
 		if (native_machine == IL2X_IMAGE_FILE_MACHINE_AMD64) return;
-#elif defined(IL2X_TARGET_ARCH_X86)
+#elif defined(IL2X_COMPILED_ARCH_X86)
 		if (native_machine == IL2X_IMAGE_FILE_MACHINE_I386) return;
-#elif defined(IL2X_TARGET_ARCH_ARM64)
+#elif defined(IL2X_COMPILED_ARCH_ARM64)
 		if (native_machine == IL2X_IMAGE_FILE_MACHINE_ARM64) return;
-#elif defined(IL2X_TARGET_ARCH_ARM)
+#elif defined(IL2X_COMPILED_ARCH_ARM)
 		if (native_machine == IL2X_IMAGE_FILE_MACHINE_ARMNT) return;
 #endif
 #ifndef IL2X_NO_STDIO
@@ -247,14 +284,16 @@ static void il2x_require_native_architecture(void)
 		const char* app_arch;
 		const char* os_arch;
 
-#if defined(IL2X_TARGET_ARCH_X64)
+#if defined(IL2X_COMPILED_ARCH_X64)
 		app_arch = "x64";
-#elif defined(IL2X_TARGET_ARCH_X86)
+#elif defined(IL2X_COMPILED_ARCH_X86)
 		app_arch = "x86";
-#elif defined(IL2X_TARGET_ARCH_ARM64)
+#elif defined(IL2X_COMPILED_ARCH_ARM64)
 		app_arch = "arm64";
-#elif defined(IL2X_TARGET_ARCH_ARM)
+#elif defined(IL2X_COMPILED_ARCH_ARM)
 		app_arch = "arm";
+#elif defined(IL2X_COMPILED_ARCH_RISCV64)
+		app_arch = "riscv64";
 #else
 		return;
 #endif
@@ -265,12 +304,51 @@ static void il2x_require_native_architecture(void)
 			|| strcmp(name.machine, "i586") == 0 || strcmp(name.machine, "i686") == 0) os_arch = "x86";
 		else if (strcmp(name.machine, "aarch64") == 0 || strcmp(name.machine, "arm64") == 0) os_arch = "arm64";
 		else if (strncmp(name.machine, "arm", 3) == 0) os_arch = "arm";
+		else if (strcmp(name.machine, "riscv64") == 0) os_arch = "riscv64";
 		else os_arch = "unknown";
 #if defined(__APPLE__)
 		{
 			int translated = 0;
 			size_t size = sizeof(translated);
 			if (sysctlbyname("sysctl.proc_translated", &translated, &size, 0, 0) == 0 && translated == 1) os_arch = "arm64";
+		}
+#endif
+#if defined(__linux__)
+		{
+			/*
+			 * An emulator for single programs (QEMU user mode) answers uname with the machine it emulates, so
+			 * the comparison below passes there. What it does not change is the name the kernel has for the
+			 * process: that is the emulator (qemu-riscv64, ...), while the link to the program file is the one
+			 * of the program. A program that is itself called qemu-... has that name in both and starts.
+			 */
+			char process[32];
+			char file[1024];
+			const char* base = file;
+			size_t length = 0;
+			long linked;
+			size_t i;
+			FILE* comm = fopen("/proc/self/comm", "r");
+			if (comm != 0)
+			{
+				length = fread(process, 1, sizeof(process) - 1, comm);
+				fclose(comm);
+			}
+			while (length != 0 && (process[length - 1] == '\n' || process[length - 1] == '\r')) --length;
+			process[length] = 0;
+			linked = (long)readlink("/proc/self/exe", file, sizeof(file) - 1);
+			if (linked > 0 && length > 5 && strncmp(process, "qemu-", 5) == 0)
+			{
+				file[linked] = 0;
+				for (i = 0; file[i] != 0; ++i) if (file[i] == '/') base = &file[i + 1];
+				if (strncmp(base, process, length) != 0)
+				{
+#ifndef IL2X_NO_STDIO
+					fprintf(stderr, "IL2X: app is %s but runs in the emulator %s; native architecture required\n", app_arch, process);
+					fflush(stderr);
+#endif
+					exit(1);
+				}
+			}
 		}
 #endif
 		if (strcmp(app_arch, os_arch) == 0) return;
@@ -1262,7 +1340,15 @@ static volatile il2x_f64 il2x_f64_zero = 0.0;
 
 il2x_f64 il2x_f64_nan(void)
 {
-	return il2x_f64_zero / il2x_f64_zero;
+	/*
+	 * double.NaN of .NET, bit for bit on every processor: the quiet NaN with the sign set. Dividing zero by
+	 * zero gives that one on x86 only; ARM and RISC-V give the quiet NaN without the sign. The conversion to
+	 * float keeps the sign, which makes float.NaN (FFC00000).
+	 */
+	il2x_u64 bits = IL2X_U64_C(0xFFF8000000000000);
+	il2x_f64 value;
+	memcpy(&value, &bits, sizeof(value));
+	return value;
 }
 
 il2x_f64 il2x_f64_infinity(void)

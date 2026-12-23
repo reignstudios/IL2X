@@ -6,6 +6,12 @@ namespace IL2X.Emitter.C.Toolchains;
 /// <summary>
 /// Clang and GCC, which share their command line. Generated code is compiled with -std=c89 -pedantic,
 /// which makes these compilers the check that the output really is C89.
+///
+/// Both build for another processor than the one of this machine where the system has what that takes
+/// (<c>--arch</c>). Clang is one compiler for every processor and is told which one: <c>-arch</c> on macOS,
+/// whose SDK has the libraries of both of its processors, and <c>--target</c> elsewhere, where the libraries
+/// of the other processor have to be installed. A GCC builds for one processor, so the GCC for another one is
+/// another program, found by the name its packages give it (<c>riscv64-linux-gnu-gcc</c>).
 /// </summary>
 internal sealed class GnuToolchain : CToolchain
 {
@@ -27,7 +33,7 @@ internal sealed class GnuToolchain : CToolchain
 		if (located) return executable;
 		located = true;
 
-		string name = compiler == CCompiler.Clang ? "clang" : "gcc";
+		string name = compiler == CCompiler.Clang ? "clang" : CrossGccName ?? "gcc";
 
 		// --gcc, --clang: the compiler that was named is the only one tried
 		if ((compiler == CCompiler.Gcc ? tools?.Gcc : tools?.Clang) is string given)
@@ -57,21 +63,110 @@ internal sealed class GnuToolchain : CToolchain
 		// up; it is used when it is named, with --clang or one of the variables above.
 		if (compiler == CCompiler.Clang && OperatingSystem.IsWindows())
 		{
-			executable = VisualStudioEnvironment.Current?.FindLlvmTool("clang");
+			executable = VisualStudioEnvironment.For(Architecture)?.FindLlvmTool("clang");
 			return executable;
 		}
+
+		// a GCC for another processor is not looked for on other systems: only Linux has packages of them under one name
+		if (compiler == CCompiler.Gcc && IsCross && CrossGccName == null) return null;
 
 		executable = FindOnPath(name, Environment.GetEnvironmentVariable("PATH"));
 		return executable;
 	}
 
-	/// <summary>On Windows, Clang uses the headers and libraries of Visual Studio.</summary>
+	/// <summary>On Windows, Clang uses the headers and libraries of Visual Studio, those of the processor it builds for.</summary>
 	private IReadOnlyDictionary<string, string>? ToolEnvironment =>
-		compiler == CCompiler.Clang && OperatingSystem.IsWindows() ? VisualStudioEnvironment.Current?.Variables : null;
+		compiler == CCompiler.Clang && OperatingSystem.IsWindows() ? VisualStudioEnvironment.For(Architecture)?.Variables : null;
+
+	/// <summary>The name Linux distributions give the tools that build for a processor (<c>&lt;name&gt;-gcc</c>, <c>&lt;name&gt;-ar</c>).</summary>
+	private string? LinuxTriple => Architecture switch
+	{
+		TargetArchitecture.X64 => "x86_64-linux-gnu",
+		TargetArchitecture.X86 => "i686-linux-gnu",
+		TargetArchitecture.Arm64 => "aarch64-linux-gnu",
+		TargetArchitecture.Arm => "arm-linux-gnueabihf",
+		TargetArchitecture.RiscV64 => "riscv64-linux-gnu",
+		_ => null
+	};
+
+	/// <summary>The GCC that builds for another processor on Linux; null when the build is for this machine or the system is not Linux.</summary>
+	private string? CrossGccName => compiler == CCompiler.Gcc && IsCross && OperatingSystem.IsLinux() && LinuxTriple is string triple ? triple + "-gcc" : null;
+
+	/// <summary>
+	/// What tells Clang the processor to build for, with a leading space; empty for GCC, which builds for one,
+	/// and for a Clang that builds for this machine. On Windows the Clang of Visual Studio is told always,
+	/// except on x64 for x64: its x64 and ARM64 programs each build for their own processor when nothing is said.
+	/// </summary>
+	private string TargetOptions
+	{
+		get
+		{
+			if (compiler != CCompiler.Clang) return "";
+			if (OperatingSystem.IsWindows())
+			{
+				if (!IsCross && Architecture == TargetArchitecture.X64) return "";
+				return Architecture switch
+				{
+					TargetArchitecture.X64 => " --target=x86_64-pc-windows-msvc",
+					TargetArchitecture.X86 => " --target=i686-pc-windows-msvc",
+					TargetArchitecture.Arm64 => " --target=aarch64-pc-windows-msvc",
+					TargetArchitecture.Arm => " --target=thumbv7-pc-windows-msvc",
+					_ => ""
+				};
+			}
+			if (!IsCross) return "";
+			if (OperatingSystem.IsMacOS())
+			{
+				return Architecture switch
+				{
+					TargetArchitecture.X64 => " -arch x86_64",
+					TargetArchitecture.Arm64 => " -arch arm64",
+					_ => ""
+				};
+			}
+			return LinuxTriple is string triple ? " --target=" + triple : "";
+		}
+	}
+
+	/// <summary>Whether this compiler can be told to build for <see cref="CToolchain.Architecture"/> on this system at all.</summary>
+	private bool KnowsArchitecture =>
+		!IsCross
+		|| (compiler == CCompiler.Gcc ? CrossGccName != null || tools?.Gcc != null
+			: OperatingSystem.IsWindows() ? Architecture is TargetArchitecture.X64 or TargetArchitecture.X86 or TargetArchitecture.Arm64 or TargetArchitecture.Arm
+			: OperatingSystem.IsMacOS() ? Architecture is TargetArchitecture.X64 or TargetArchitecture.Arm64
+			: LinuxTriple != null);
+
+	/// <summary>
+	/// A GCC whose own rules link a library for atomic operations where it is needed (GCC 16) fails every link
+	/// when that library was not installed with it, which is how some distributions package the GCC for another
+	/// processor. Such a GCC is told not to: the runtime uses no operation the processors IL2X builds for lack.
+	/// </summary>
+	private string AtomicLibraryOption(string tool)
+	{
+		if (compiler != CCompiler.Gcc || !IsCross) return "";
+		var (specsExit, specs) = Run(tool, "-dumpspecs", Path.GetTempPath());
+		if (specsExit != 0 || !specs.Contains("fno-link-libatomic", StringComparison.Ordinal)) return "";
+		foreach (string file in new[] { "libatomic_asneeded.so", "libatomic_asneeded.a" })
+		{
+			var (exit, found) = Run(tool, "-print-file-name=" + file, Path.GetTempPath());
+			// a file the compiler does not find is printed as it was asked for
+			if (exit == 0 && found.Trim() != file) return "";
+		}
+		return " -fno-link-libatomic";
+	}
 
 	public override bool IsAvailable(out string problem)
 	{
-		problem = Locate() != null ? ""
+		string architecture = Architecture.ToString().ToLowerInvariant();
+		problem = !KnowsArchitecture
+				? compiler == CCompiler.Gcc
+					? $"a gcc for {architecture} is only looked for on Linux; build for it on a machine of that architecture, or name the compiler for it with --gcc <file>"
+					: $"clang is not driven for {architecture} on this system"
+			: Locate() != null ? ""
+			: CrossGccName is string crossGcc && tools?.Gcc == null
+				? $"'{crossGcc}', the gcc for {architecture}, was not found (install it, pass --gcc <file>, or set IL2X_GCC)"
+			: compiler == CCompiler.Clang && OperatingSystem.IsWindows() && IsCross && VisualStudioEnvironment.For(Architecture) == null
+				? $"Visual Studio with the C++ build tools for {Architecture.ToString().ToUpperInvariant()} was not found"
 			: compiler == CCompiler.Clang && tools?.Clang is string givenClang ? $"the clang given with --clang was not found: {givenClang}"
 			: compiler == CCompiler.Clang && OperatingSystem.IsWindows()
 				? "the Clang of Visual Studio was not found (install its component 'C++ Clang tools for Windows'; another Clang is only used when it is named: pass --clang <file> or set IL2X_CLANG)"
@@ -94,7 +189,7 @@ internal sealed class GnuToolchain : CToolchain
 
 		// Managed code may reinterpret memory through pointers of another type, which C compilers are allowed
 		// to assume never happens unless told otherwise.
-		string common = " -fno-strict-aliasing";
+		string common = TargetOptions + " -fno-strict-aliasing";
 		// Diagnostic / experiment hook (Vectors GCC probe, etc.): space-separated flags from the environment.
 		string? extraCFlags = Environment.GetEnvironmentVariable("IL2X_EXTRA_CFLAGS");
 		if (!string.IsNullOrWhiteSpace(extraCFlags)) common += " " + extraCFlags.Trim();
@@ -181,6 +276,7 @@ internal sealed class GnuToolchain : CToolchain
 				+ (request.Configuration == CBuildConfiguration.Release ? "" : " -g")
 				+ (request.Threads ? threadOption : "")
 				+ string.Concat(request.Libraries.Select(library => linkerNames && !library.StartsWith('-') ? " -Xlinker \"" + library + "\"" : " \"" + library + "\""))
+				+ TargetOptions + AtomicLibraryOption(tool)
 				+ (OperatingSystem.IsWindows() ? "" : " -lm")
 				// dlopen of il2x_interop.c: a library of its own before glibc 2.34, an empty one since
 				+ (OperatingSystem.IsLinux() ? " -ldl" : "");
@@ -200,7 +296,9 @@ internal sealed class GnuToolchain : CToolchain
 		// the archiver that comes with the compiler, then the one of the system; on Windows only the first,
 		// like the compiler itself is not looked for on PATH there
 		string? archiver = FindOnPath("llvm-ar", Path.GetDirectoryName(tool))
-			?? (OperatingSystem.IsWindows() ? null : FindOnPath("ar", Environment.GetEnvironmentVariable("PATH")));
+			?? (OperatingSystem.IsWindows() ? null
+				: (CrossGccName != null && LinuxTriple is string triple ? FindOnPath(triple + "-ar", Environment.GetEnvironmentVariable("PATH")) : null)
+					?? FindOnPath("ar", Environment.GetEnvironmentVariable("PATH")));
 		if (archiver == null)
 		{
 			return new CBuildResult(false, null, OperatingSystem.IsWindows()
@@ -213,7 +311,7 @@ internal sealed class GnuToolchain : CToolchain
 		var output = new StringBuilder();
 
 		string sources = WriteResponseFile(Path.Combine(request.ObjectDirectory, "sources.rsp"), request.Sources);
-		var (compileExit, compileText) = Run(tool, "-c -Wall -O2 -DNDEBUG" + Options([], request.Defines) + " @\"" + sources + "\"", request.ObjectDirectory, environment);
+		var (compileExit, compileText) = Run(tool, "-c -Wall -O2 -DNDEBUG" + TargetOptions + Options([], request.Defines) + " @\"" + sources + "\"", request.ObjectDirectory, environment);
 		output.Append(compileText);
 		if (compileExit != 0) return new CBuildResult(false, null, output.ToString());
 
