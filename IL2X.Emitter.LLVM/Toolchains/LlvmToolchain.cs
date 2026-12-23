@@ -76,7 +76,7 @@ internal sealed class LlvmToolchain
 
 		string tool = clang!;
 		var environment = LlvmTargetDescription.ToolEnvironment;
-		bool windows = OperatingSystem.IsWindows();
+		bool windows = OperatingSystem.IsWindows(), mac = OperatingSystem.IsMacOS();
 
 		// POSIX threads are an option of the compiler and the linker
 		string threads = request.Threads && !windows ? " -pthread" : "";
@@ -112,7 +112,7 @@ internal sealed class LlvmToolchain
 			// handlers around its calls.
 			string standard = request.CStandard == CLanguageStandard.C99 ? "c99" : "c89";
 			var options = new StringBuilder("-c -std=" + standard + " -pedantic -Wall " + (release ? "-O2 -DNDEBUG" : "-O0 -g")
-				+ " -fno-strict-aliasing -ffp-contract=off" + (windows ? " -fno-ms-volatile" : "") + " -fexceptions" + threads + request.SimdOptions);
+				+ " -fno-strict-aliasing -ffp-contract=off" + (windows ? " -fno-ms-volatile" : "") + " -fexceptions" + threads + (mac ? MacProcessor : "") + request.SimdOptions);
 			foreach (string directory in request.IncludeDirectories.Prepend(request.SourceDirectory))
 			{
 				options.Append(" -I\"").Append(directory.TrimEnd('\\', '/').Replace('\\', '/')).Append('"');
@@ -164,6 +164,11 @@ internal sealed class LlvmToolchain
 					// generated for a module, so that a program that is built again only pays for what changed.
 					arguments += " -fuse-ld=lld \"-Wl,/lldltocache:" + cache.Replace('\\', '/') + "\"";
 				}
+				else if (mac)
+				{
+					// the linker of Xcode reads IR itself (libLTO) and has a cache of its own
+					arguments += " \"-Wl,-cache_path_lto," + cache + "\"";
+				}
 				else if (LlvmTargetDescription.FindLlvmTool("ld.lld") != null)
 				{
 					// The same where the linker of LLVM is installed. Without it the linker of the system reads
@@ -176,6 +181,15 @@ internal sealed class LlvmToolchain
 			return new LlvmBuildResult(exitCode == 0, exitCode == 0 ? executablePath : null, output.ToString(), objects);
 		}
 	}
+
+	/// <summary>
+	/// On macOS Clang compiles C for the oldest Mac with an Intel processor that the system still runs on
+	/// (penryn, with SSE4.1), where it compiles for any x64 processor on Windows and Linux. The functions of
+	/// the IR name the features of the SIMD level of the run (<see cref="LlvmSimd"/>), which begins at SSE2,
+	/// and LLVM makes a function of C part of one of the IR only when the two agree. So the C files are
+	/// compiled for the same processor as everywhere else, and the level adds to it as everywhere else.
+	/// </summary>
+	private const string MacProcessor = " -march=x86-64 -mtune=generic";
 
 	/// <summary>Compiles files into object files of a directory: one compiler process per batch of files, batches in parallel.</summary>
 	private static bool Compile(string tool, string options, List<string> files, string objectDirectory, IReadOnlyDictionary<string, string>? environment, StringBuilder output)

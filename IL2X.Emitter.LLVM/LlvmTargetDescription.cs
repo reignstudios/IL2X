@@ -99,8 +99,10 @@ public sealed class LlvmTargetDescription : TargetDescription
 	public bool ForWindows => Platform.WindowsVersion != null;
 
 	/// <summary>
-	/// The layout of objects, the calls and the exceptions are those of Windows or of Linux on x64, so nothing
-	/// else is generated, built or not. Building needs the system the program is for, and its Clang.
+	/// The layout of objects, the calls and the exceptions are those of Windows, of Linux or of macOS on x64,
+	/// so nothing else is generated, built or not. Building needs the system the program is for, and its
+	/// Clang. Linux and macOS have the same calls and exceptions there (the System V rules, the unwinder of
+	/// the Itanium C++ ABI), so the code generated for the two is the same.
 	/// </summary>
 	public override bool CanBuild(out string reason)
 	{
@@ -110,12 +112,13 @@ public sealed class LlvmTargetDescription : TargetDescription
 			reason = $"The LLVM target only generates code for x64 so far, not for {Architecture.ToString().ToLowerInvariant()}";
 			return false;
 		}
-		if (!ForWindows && !Platform.Equals(PlatformDescription.Linux))
+		if (!ForWindows && !Platform.Equals(PlatformDescription.Linux) && !Platform.Equals(PlatformDescription.MacOs))
 		{
-			reason = $"The LLVM target only generates code for Windows and Linux so far, not for {Platform.Id}";
+			reason = $"The LLVM target only generates code for Windows, Linux and macOS so far, not for {Platform.Id}";
 			return false;
 		}
-		if (!GenerateOnly && (ForWindows ? !OperatingSystem.IsWindows() : !OperatingSystem.IsLinux()))
+		bool onItsSystem = ForWindows ? OperatingSystem.IsWindows() : Platform.Equals(PlatformDescription.MacOs) ? OperatingSystem.IsMacOS() : OperatingSystem.IsLinux();
+		if (!GenerateOnly && !onItsSystem)
 		{
 			reason = $"The LLVM target builds a program for {Platform.Id} on that system only; pass --no-build to only generate the code";
 			return false;
