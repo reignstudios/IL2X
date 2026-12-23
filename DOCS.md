@@ -249,7 +249,7 @@ An error, before anything is written, is what cannot be built:
 | `rdm` | `arm64` | `Arm.Rdm` (ARMv8.1: twice a product, rounded, its high half added to or subtracted from a number, saturating: SQRDMLAH and SQRDMLSH) | `arm64-v1` |
 | `sha3` | `arm64` | `Arm.Sha3` (ARMv8.2: EOR3, BCAX, RAX1 and XAR, the steps of SHA-3 on 128 bit vectors) | `arm64-v1` |
 | `sm4` | `arm64`, not macOS | `Arm.Sm4` (ARMv8.2: rounds and round keys of the SM4 cipher) | `arm64-v1` |
-| `sve` | `arm64`, Linux and Windows (not `--compiler msvc`) | `Arm.Sve` (the Scalable Vector Extension with registers of 128 bits; the part of the class [SPEC.md](SPEC.md#the-class-armsve) names) | `arm64-v1` |
+| `sve` | `arm64`, Linux and Windows (not `--compiler msvc`) | `Arm.Sve` (the Scalable Vector Extension with registers of 128 bits; every method of the class; [SPEC.md](SPEC.md#the-class-armsve) says what differs from .NET) | `arm64-v1` |
 
 - **An extension changes what the intrinsics classes report and nothing else.** No vector type runs on other instructions because of it, and the size of `Vector<T>` stays.
 - **The same instruction on wider registers has no name of its own.** `Gfni.V256` and `Gfni.V512`, and `Pclmulqdq.V512`, are there when the extension is named and the build level has registers of that width: `--simd x86-64-v2 --simd-extension gfni` has `Gfni`, the same with `x86-64-v3` also `Gfni.V256`, with `x86-64-v4` all three.

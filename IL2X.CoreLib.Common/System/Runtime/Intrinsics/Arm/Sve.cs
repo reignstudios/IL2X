@@ -25,7 +25,7 @@ namespace System.Runtime.Intrinsics.Arm
 	/// Tested on Linux ARM64 (Cortex-A720, registers of 128 bits) against what .NET prints there.
 	/// </summary>
 	[InstructionSet(InstructionSet.ArmSve)]
-	public abstract unsafe class Sve : AdvSimd
+	public abstract unsafe partial class Sve : AdvSimd
 	{
 		internal Sve() { }
 

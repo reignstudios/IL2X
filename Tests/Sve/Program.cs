@@ -26,7 +26,7 @@ using System.Runtime.Intrinsics.Arm;
 /// GCC 12 computes svwhilele of two constants itself and gets it wrong when the counter passes the largest
 /// number (DOCS.md), and this test is about the instruction.
 /// </summary>
-internal static unsafe class Program
+internal static unsafe partial class Program
 {
 	private static int Main()
 	{
@@ -47,6 +47,7 @@ internal static unsafe class Program
 		OfUInt64();
 		OfSingle();
 		OfDouble();
+		More();
 		return 0;
 	}
 
