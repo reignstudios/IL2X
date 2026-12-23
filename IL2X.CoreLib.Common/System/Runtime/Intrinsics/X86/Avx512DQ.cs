@@ -152,11 +152,56 @@ namespace System.Runtime.Intrinsics.X86
 		[NativeExtern(NativeTarget.C, "il2x_mm512_broadcast_f32x8_load", Header = "il2x_simd.h")]
 		public static extern Vector512<float> BroadcastVector256ToVector512(float* address);
 
-		[NativeExtern(NativeTarget.C, "_mm512_movepi32_mask", Header = "il2x_simd.h")]
-		internal static extern int MoveMask(Vector512<int> value);
+		[NativeExtern(NativeTarget.C, "il2x_mm_movemask_pd_k", Header = "il2x_simd.h")]
+		public static new extern int MoveMask(Vector128<double> value);
 
-		[NativeExtern(NativeTarget.C, "_mm512_movepi64_mask", Header = "il2x_simd.h")]
-		internal static extern int MoveMask(Vector512<long> value);
+		[NativeExtern(NativeTarget.C, "il2x_mm_movemask_epi16_k", Header = "il2x_simd.h")]
+		public static extern int MoveMask(Vector128<short> value);
+
+		[NativeExtern(NativeTarget.C, "il2x_mm_movemask_epi32_k", Header = "il2x_simd.h")]
+		public static extern int MoveMask(Vector128<int> value);
+
+		[NativeExtern(NativeTarget.C, "il2x_mm_movemask_epi64_k", Header = "il2x_simd.h")]
+		public static extern int MoveMask(Vector128<long> value);
+
+		[NativeExtern(NativeTarget.C, "il2x_mm_movemask_ps_k", Header = "il2x_simd.h")]
+		public static new extern int MoveMask(Vector128<float> value);
+
+		[NativeExtern(NativeTarget.C, "il2x_mm_movemask_epi16_k", Header = "il2x_simd.h")]
+		public static extern int MoveMask(Vector128<ushort> value);
+
+		[NativeExtern(NativeTarget.C, "il2x_mm_movemask_epi32_k", Header = "il2x_simd.h")]
+		public static extern int MoveMask(Vector128<uint> value);
+
+		[NativeExtern(NativeTarget.C, "il2x_mm_movemask_epi64_k", Header = "il2x_simd.h")]
+		public static extern int MoveMask(Vector128<ulong> value);
+
+		[NativeExtern(NativeTarget.C, "il2x_mm256_movemask_pd_k", Header = "il2x_simd.h")]
+		public static new extern int MoveMask(Vector256<double> value);
+
+		[NativeExtern(NativeTarget.C, "il2x_mm256_movemask_epi32_k", Header = "il2x_simd.h")]
+		public static extern int MoveMask(Vector256<int> value);
+
+		[NativeExtern(NativeTarget.C, "il2x_mm256_movemask_epi64_k", Header = "il2x_simd.h")]
+		public static extern int MoveMask(Vector256<long> value);
+
+		[NativeExtern(NativeTarget.C, "il2x_mm256_movemask_ps_k", Header = "il2x_simd.h")]
+		public static new extern int MoveMask(Vector256<float> value);
+
+		[NativeExtern(NativeTarget.C, "il2x_mm256_movemask_epi32_k", Header = "il2x_simd.h")]
+		public static extern int MoveMask(Vector256<uint> value);
+
+		[NativeExtern(NativeTarget.C, "il2x_mm256_movemask_epi64_k", Header = "il2x_simd.h")]
+		public static extern int MoveMask(Vector256<ulong> value);
+
+		[NativeExtern(NativeTarget.C, "il2x_mm512_movemask_pd_k", Header = "il2x_simd.h")]
+		public static extern int MoveMask(Vector512<double> value);
+
+		[NativeExtern(NativeTarget.C, "il2x_mm512_movemask_epi64_k", Header = "il2x_simd.h")]
+		public static extern int MoveMask(Vector512<long> value);
+
+		[NativeExtern(NativeTarget.C, "il2x_mm512_movemask_epi64_k", Header = "il2x_simd.h")]
+		public static extern int MoveMask(Vector512<ulong> value);
 
 		/// <summary>The instructions on 128 and 256 bit vectors (AVX-512 VL), which IL2X always has together with the ones on 512 bit vectors.</summary>
 		[InstructionSet(InstructionSet.Avx512DQ)]

@@ -20,9 +20,11 @@ namespace System.Runtime.Intrinsics.X86
 	//  - AVX-512 (Avx512F, Avx512BW, Avx512CD, Avx512DQ) is one unit, see IL2X.InstructionSet.Avx512F.
 	//    Avx512Vbmi, Avx512Vbmi2 and AvxVnni.V512 are extensions on top of it (--simd-extension avx512vbmi,
 	//    avx512vbmi2, avx512vnni).
-	//    Its classes have the instructions on whole vectors. Missing are the forms with a mask register, with
-	//    embedded rounding and on scalars, compress and expand of 32 and 64 bit numbers (those of bytes and
-	//    16 bit numbers are Avx512Vbmi2), and TernaryLogic on floating point vectors.
+	//    Its classes have the instructions on whole vectors and the ones that take a mask, which is a vector
+	//    whose elements count by their top bit (compress and expand, masked loads and stores, blends, MoveMask).
+	//    Missing are the forms with embedded rounding and on scalars, Classify, Fixup, GetMantissa, TernaryLogic
+	//    on floating point vectors, the comparisons of the VL classes on floating point vectors, and some
+	//    conversions.
 
 	/// <summary>Instructions every x86 CPU has.</summary>
 	[InstructionSet(InstructionSet.X86Base)]

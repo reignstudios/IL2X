@@ -1307,6 +1307,171 @@ namespace System.Runtime.Intrinsics.X86
 		[NativeExtern(NativeTarget.C, "_mm_cvtu32_sd", Header = "il2x_simd.h")]
 		public static extern Vector128<double> ConvertScalarToVector128Double(Vector128<double> upper, uint value);
 
+		[NativeExtern(NativeTarget.C, "il2x_mm512_mask_compress_pd", Header = "il2x_simd.h")]
+		public static extern Vector512<double> Compress(Vector512<double> merge, Vector512<double> mask, Vector512<double> value);
+
+		[NativeExtern(NativeTarget.C, "il2x_mm512_mask_compress_epi32", Header = "il2x_simd.h")]
+		public static extern Vector512<int> Compress(Vector512<int> merge, Vector512<int> mask, Vector512<int> value);
+
+		[NativeExtern(NativeTarget.C, "il2x_mm512_mask_compress_epi64", Header = "il2x_simd.h")]
+		public static extern Vector512<long> Compress(Vector512<long> merge, Vector512<long> mask, Vector512<long> value);
+
+		[NativeExtern(NativeTarget.C, "il2x_mm512_mask_compress_ps", Header = "il2x_simd.h")]
+		public static extern Vector512<float> Compress(Vector512<float> merge, Vector512<float> mask, Vector512<float> value);
+
+		[NativeExtern(NativeTarget.C, "il2x_mm512_mask_compress_epi32", Header = "il2x_simd.h")]
+		public static extern Vector512<uint> Compress(Vector512<uint> merge, Vector512<uint> mask, Vector512<uint> value);
+
+		[NativeExtern(NativeTarget.C, "il2x_mm512_mask_compress_epi64", Header = "il2x_simd.h")]
+		public static extern Vector512<ulong> Compress(Vector512<ulong> merge, Vector512<ulong> mask, Vector512<ulong> value);
+
+		[NativeExtern(NativeTarget.C, "il2x_mm512_mask_compressstoreu_pd", Header = "il2x_simd.h")]
+		public static extern void CompressStore(double* address, Vector512<double> mask, Vector512<double> source);
+
+		[NativeExtern(NativeTarget.C, "il2x_mm512_mask_compressstoreu_epi32", Header = "il2x_simd.h")]
+		public static extern void CompressStore(int* address, Vector512<int> mask, Vector512<int> source);
+
+		[NativeExtern(NativeTarget.C, "il2x_mm512_mask_compressstoreu_epi64", Header = "il2x_simd.h")]
+		public static extern void CompressStore(long* address, Vector512<long> mask, Vector512<long> source);
+
+		[NativeExtern(NativeTarget.C, "il2x_mm512_mask_compressstoreu_ps", Header = "il2x_simd.h")]
+		public static extern void CompressStore(float* address, Vector512<float> mask, Vector512<float> source);
+
+		[NativeExtern(NativeTarget.C, "il2x_mm512_mask_compressstoreu_epi32", Header = "il2x_simd.h")]
+		public static extern void CompressStore(uint* address, Vector512<uint> mask, Vector512<uint> source);
+
+		[NativeExtern(NativeTarget.C, "il2x_mm512_mask_compressstoreu_epi64", Header = "il2x_simd.h")]
+		public static extern void CompressStore(ulong* address, Vector512<ulong> mask, Vector512<ulong> source);
+
+		[NativeExtern(NativeTarget.C, "il2x_mm512_mask_expand_pd", Header = "il2x_simd.h")]
+		public static extern Vector512<double> Expand(Vector512<double> merge, Vector512<double> mask, Vector512<double> value);
+
+		[NativeExtern(NativeTarget.C, "il2x_mm512_mask_expand_epi32", Header = "il2x_simd.h")]
+		public static extern Vector512<int> Expand(Vector512<int> merge, Vector512<int> mask, Vector512<int> value);
+
+		[NativeExtern(NativeTarget.C, "il2x_mm512_mask_expand_epi64", Header = "il2x_simd.h")]
+		public static extern Vector512<long> Expand(Vector512<long> merge, Vector512<long> mask, Vector512<long> value);
+
+		[NativeExtern(NativeTarget.C, "il2x_mm512_mask_expand_ps", Header = "il2x_simd.h")]
+		public static extern Vector512<float> Expand(Vector512<float> merge, Vector512<float> mask, Vector512<float> value);
+
+		[NativeExtern(NativeTarget.C, "il2x_mm512_mask_expand_epi32", Header = "il2x_simd.h")]
+		public static extern Vector512<uint> Expand(Vector512<uint> merge, Vector512<uint> mask, Vector512<uint> value);
+
+		[NativeExtern(NativeTarget.C, "il2x_mm512_mask_expand_epi64", Header = "il2x_simd.h")]
+		public static extern Vector512<ulong> Expand(Vector512<ulong> merge, Vector512<ulong> mask, Vector512<ulong> value);
+
+		[NativeExtern(NativeTarget.C, "il2x_mm512_mask_expandloadu_pd", Header = "il2x_simd.h")]
+		public static extern Vector512<double> ExpandLoad(double* address, Vector512<double> mask, Vector512<double> merge);
+
+		[NativeExtern(NativeTarget.C, "il2x_mm512_mask_expandloadu_epi32", Header = "il2x_simd.h")]
+		public static extern Vector512<int> ExpandLoad(int* address, Vector512<int> mask, Vector512<int> merge);
+
+		[NativeExtern(NativeTarget.C, "il2x_mm512_mask_expandloadu_epi64", Header = "il2x_simd.h")]
+		public static extern Vector512<long> ExpandLoad(long* address, Vector512<long> mask, Vector512<long> merge);
+
+		[NativeExtern(NativeTarget.C, "il2x_mm512_mask_expandloadu_ps", Header = "il2x_simd.h")]
+		public static extern Vector512<float> ExpandLoad(float* address, Vector512<float> mask, Vector512<float> merge);
+
+		[NativeExtern(NativeTarget.C, "il2x_mm512_mask_expandloadu_epi32", Header = "il2x_simd.h")]
+		public static extern Vector512<uint> ExpandLoad(uint* address, Vector512<uint> mask, Vector512<uint> merge);
+
+		[NativeExtern(NativeTarget.C, "il2x_mm512_mask_expandloadu_epi64", Header = "il2x_simd.h")]
+		public static extern Vector512<ulong> ExpandLoad(ulong* address, Vector512<ulong> mask, Vector512<ulong> merge);
+
+		[NativeExtern(NativeTarget.C, "il2x_mm512_mask_loadu_pd", Header = "il2x_simd.h")]
+		public static extern Vector512<double> MaskLoad(double* address, Vector512<double> mask, Vector512<double> merge);
+
+		[NativeExtern(NativeTarget.C, "il2x_mm512_mask_loadu_epi32", Header = "il2x_simd.h")]
+		public static extern Vector512<int> MaskLoad(int* address, Vector512<int> mask, Vector512<int> merge);
+
+		[NativeExtern(NativeTarget.C, "il2x_mm512_mask_loadu_epi64", Header = "il2x_simd.h")]
+		public static extern Vector512<long> MaskLoad(long* address, Vector512<long> mask, Vector512<long> merge);
+
+		[NativeExtern(NativeTarget.C, "il2x_mm512_mask_loadu_ps", Header = "il2x_simd.h")]
+		public static extern Vector512<float> MaskLoad(float* address, Vector512<float> mask, Vector512<float> merge);
+
+		[NativeExtern(NativeTarget.C, "il2x_mm512_mask_loadu_epi32", Header = "il2x_simd.h")]
+		public static extern Vector512<uint> MaskLoad(uint* address, Vector512<uint> mask, Vector512<uint> merge);
+
+		[NativeExtern(NativeTarget.C, "il2x_mm512_mask_loadu_epi64", Header = "il2x_simd.h")]
+		public static extern Vector512<ulong> MaskLoad(ulong* address, Vector512<ulong> mask, Vector512<ulong> merge);
+
+		[NativeExtern(NativeTarget.C, "il2x_mm512_mask_load_pd", Header = "il2x_simd.h")]
+		public static extern Vector512<double> MaskLoadAligned(double* address, Vector512<double> mask, Vector512<double> merge);
+
+		[NativeExtern(NativeTarget.C, "il2x_mm512_mask_load_epi32", Header = "il2x_simd.h")]
+		public static extern Vector512<int> MaskLoadAligned(int* address, Vector512<int> mask, Vector512<int> merge);
+
+		[NativeExtern(NativeTarget.C, "il2x_mm512_mask_load_epi64", Header = "il2x_simd.h")]
+		public static extern Vector512<long> MaskLoadAligned(long* address, Vector512<long> mask, Vector512<long> merge);
+
+		[NativeExtern(NativeTarget.C, "il2x_mm512_mask_load_ps", Header = "il2x_simd.h")]
+		public static extern Vector512<float> MaskLoadAligned(float* address, Vector512<float> mask, Vector512<float> merge);
+
+		[NativeExtern(NativeTarget.C, "il2x_mm512_mask_load_epi32", Header = "il2x_simd.h")]
+		public static extern Vector512<uint> MaskLoadAligned(uint* address, Vector512<uint> mask, Vector512<uint> merge);
+
+		[NativeExtern(NativeTarget.C, "il2x_mm512_mask_load_epi64", Header = "il2x_simd.h")]
+		public static extern Vector512<ulong> MaskLoadAligned(ulong* address, Vector512<ulong> mask, Vector512<ulong> merge);
+
+		[NativeExtern(NativeTarget.C, "il2x_mm512_mask_storeu_pd", Header = "il2x_simd.h")]
+		public static extern void MaskStore(double* address, Vector512<double> mask, Vector512<double> source);
+
+		[NativeExtern(NativeTarget.C, "il2x_mm512_mask_storeu_epi32", Header = "il2x_simd.h")]
+		public static extern void MaskStore(int* address, Vector512<int> mask, Vector512<int> source);
+
+		[NativeExtern(NativeTarget.C, "il2x_mm512_mask_storeu_epi64", Header = "il2x_simd.h")]
+		public static extern void MaskStore(long* address, Vector512<long> mask, Vector512<long> source);
+
+		[NativeExtern(NativeTarget.C, "il2x_mm512_mask_storeu_ps", Header = "il2x_simd.h")]
+		public static extern void MaskStore(float* address, Vector512<float> mask, Vector512<float> source);
+
+		[NativeExtern(NativeTarget.C, "il2x_mm512_mask_storeu_epi32", Header = "il2x_simd.h")]
+		public static extern void MaskStore(uint* address, Vector512<uint> mask, Vector512<uint> source);
+
+		[NativeExtern(NativeTarget.C, "il2x_mm512_mask_storeu_epi64", Header = "il2x_simd.h")]
+		public static extern void MaskStore(ulong* address, Vector512<ulong> mask, Vector512<ulong> source);
+
+		[NativeExtern(NativeTarget.C, "il2x_mm512_mask_store_pd", Header = "il2x_simd.h")]
+		public static extern void MaskStoreAligned(double* address, Vector512<double> mask, Vector512<double> source);
+
+		[NativeExtern(NativeTarget.C, "il2x_mm512_mask_store_epi32", Header = "il2x_simd.h")]
+		public static extern void MaskStoreAligned(int* address, Vector512<int> mask, Vector512<int> source);
+
+		[NativeExtern(NativeTarget.C, "il2x_mm512_mask_store_epi64", Header = "il2x_simd.h")]
+		public static extern void MaskStoreAligned(long* address, Vector512<long> mask, Vector512<long> source);
+
+		[NativeExtern(NativeTarget.C, "il2x_mm512_mask_store_ps", Header = "il2x_simd.h")]
+		public static extern void MaskStoreAligned(float* address, Vector512<float> mask, Vector512<float> source);
+
+		[NativeExtern(NativeTarget.C, "il2x_mm512_mask_store_epi32", Header = "il2x_simd.h")]
+		public static extern void MaskStoreAligned(uint* address, Vector512<uint> mask, Vector512<uint> source);
+
+		[NativeExtern(NativeTarget.C, "il2x_mm512_mask_store_epi64", Header = "il2x_simd.h")]
+		public static extern void MaskStoreAligned(ulong* address, Vector512<ulong> mask, Vector512<ulong> source);
+
+		[NativeExtern(NativeTarget.C, "il2x_mm_movemask_epi8_k", Header = "il2x_simd.h")]
+		public static new extern int MoveMask(Vector128<byte> value);
+
+		[NativeExtern(NativeTarget.C, "il2x_mm_movemask_epi8_k", Header = "il2x_simd.h")]
+		public static new extern int MoveMask(Vector128<sbyte> value);
+
+		[NativeExtern(NativeTarget.C, "il2x_mm256_movemask_epi16_k", Header = "il2x_simd.h")]
+		public static extern int MoveMask(Vector256<short> value);
+
+		[NativeExtern(NativeTarget.C, "il2x_mm256_movemask_epi16_k", Header = "il2x_simd.h")]
+		public static extern int MoveMask(Vector256<ushort> value);
+
+		[NativeExtern(NativeTarget.C, "il2x_mm512_movemask_epi32_k", Header = "il2x_simd.h")]
+		public static extern int MoveMask(Vector512<int> value);
+
+		[NativeExtern(NativeTarget.C, "il2x_mm512_movemask_ps_k", Header = "il2x_simd.h")]
+		public static extern int MoveMask(Vector512<float> value);
+
+		[NativeExtern(NativeTarget.C, "il2x_mm512_movemask_epi32_k", Header = "il2x_simd.h")]
+		public static extern int MoveMask(Vector512<uint> value);
+
 		/// <summary>The instructions on 128 and 256 bit vectors (AVX-512 VL), which IL2X always has together with the ones on 512 bit vectors.</summary>
 		[InstructionSet(InstructionSet.Avx512F)]
 		public abstract class VL
@@ -1965,6 +2130,330 @@ namespace System.Runtime.Intrinsics.X86
 
 			[NativeExtern(NativeTarget.C, "_mm256_shuffle_f64x2", Header = "il2x_simd.h")]
 			public static extern Vector256<double> Shuffle2x128(Vector256<double> left, Vector256<double> right, [ConstantExpected] byte control);
+
+			[NativeExtern(NativeTarget.C, "il2x_mm_mask_blend_pd", Header = "il2x_simd.h")]
+			public static extern Vector128<double> BlendVariable(Vector128<double> left, Vector128<double> right, Vector128<double> mask);
+
+			[NativeExtern(NativeTarget.C, "il2x_mm_mask_blend_epi32", Header = "il2x_simd.h")]
+			public static extern Vector128<int> BlendVariable(Vector128<int> left, Vector128<int> right, Vector128<int> mask);
+
+			[NativeExtern(NativeTarget.C, "il2x_mm_mask_blend_epi64", Header = "il2x_simd.h")]
+			public static extern Vector128<long> BlendVariable(Vector128<long> left, Vector128<long> right, Vector128<long> mask);
+
+			[NativeExtern(NativeTarget.C, "il2x_mm_mask_blend_ps", Header = "il2x_simd.h")]
+			public static extern Vector128<float> BlendVariable(Vector128<float> left, Vector128<float> right, Vector128<float> mask);
+
+			[NativeExtern(NativeTarget.C, "il2x_mm_mask_blend_epi32", Header = "il2x_simd.h")]
+			public static extern Vector128<uint> BlendVariable(Vector128<uint> left, Vector128<uint> right, Vector128<uint> mask);
+
+			[NativeExtern(NativeTarget.C, "il2x_mm_mask_blend_epi64", Header = "il2x_simd.h")]
+			public static extern Vector128<ulong> BlendVariable(Vector128<ulong> left, Vector128<ulong> right, Vector128<ulong> mask);
+
+			[NativeExtern(NativeTarget.C, "il2x_mm256_mask_blend_pd", Header = "il2x_simd.h")]
+			public static extern Vector256<double> BlendVariable(Vector256<double> left, Vector256<double> right, Vector256<double> mask);
+
+			[NativeExtern(NativeTarget.C, "il2x_mm256_mask_blend_epi32", Header = "il2x_simd.h")]
+			public static extern Vector256<int> BlendVariable(Vector256<int> left, Vector256<int> right, Vector256<int> mask);
+
+			[NativeExtern(NativeTarget.C, "il2x_mm256_mask_blend_epi64", Header = "il2x_simd.h")]
+			public static extern Vector256<long> BlendVariable(Vector256<long> left, Vector256<long> right, Vector256<long> mask);
+
+			[NativeExtern(NativeTarget.C, "il2x_mm256_mask_blend_ps", Header = "il2x_simd.h")]
+			public static extern Vector256<float> BlendVariable(Vector256<float> left, Vector256<float> right, Vector256<float> mask);
+
+			[NativeExtern(NativeTarget.C, "il2x_mm256_mask_blend_epi32", Header = "il2x_simd.h")]
+			public static extern Vector256<uint> BlendVariable(Vector256<uint> left, Vector256<uint> right, Vector256<uint> mask);
+
+			[NativeExtern(NativeTarget.C, "il2x_mm256_mask_blend_epi64", Header = "il2x_simd.h")]
+			public static extern Vector256<ulong> BlendVariable(Vector256<ulong> left, Vector256<ulong> right, Vector256<ulong> mask);
+
+			[NativeExtern(NativeTarget.C, "il2x_mm_mask_compress_pd", Header = "il2x_simd.h")]
+			public static extern Vector128<double> Compress(Vector128<double> merge, Vector128<double> mask, Vector128<double> value);
+
+			[NativeExtern(NativeTarget.C, "il2x_mm_mask_compress_epi32", Header = "il2x_simd.h")]
+			public static extern Vector128<int> Compress(Vector128<int> merge, Vector128<int> mask, Vector128<int> value);
+
+			[NativeExtern(NativeTarget.C, "il2x_mm_mask_compress_epi64", Header = "il2x_simd.h")]
+			public static extern Vector128<long> Compress(Vector128<long> merge, Vector128<long> mask, Vector128<long> value);
+
+			[NativeExtern(NativeTarget.C, "il2x_mm_mask_compress_ps", Header = "il2x_simd.h")]
+			public static extern Vector128<float> Compress(Vector128<float> merge, Vector128<float> mask, Vector128<float> value);
+
+			[NativeExtern(NativeTarget.C, "il2x_mm_mask_compress_epi32", Header = "il2x_simd.h")]
+			public static extern Vector128<uint> Compress(Vector128<uint> merge, Vector128<uint> mask, Vector128<uint> value);
+
+			[NativeExtern(NativeTarget.C, "il2x_mm_mask_compress_epi64", Header = "il2x_simd.h")]
+			public static extern Vector128<ulong> Compress(Vector128<ulong> merge, Vector128<ulong> mask, Vector128<ulong> value);
+
+			[NativeExtern(NativeTarget.C, "il2x_mm256_mask_compress_pd", Header = "il2x_simd.h")]
+			public static extern Vector256<double> Compress(Vector256<double> merge, Vector256<double> mask, Vector256<double> value);
+
+			[NativeExtern(NativeTarget.C, "il2x_mm256_mask_compress_epi32", Header = "il2x_simd.h")]
+			public static extern Vector256<int> Compress(Vector256<int> merge, Vector256<int> mask, Vector256<int> value);
+
+			[NativeExtern(NativeTarget.C, "il2x_mm256_mask_compress_epi64", Header = "il2x_simd.h")]
+			public static extern Vector256<long> Compress(Vector256<long> merge, Vector256<long> mask, Vector256<long> value);
+
+			[NativeExtern(NativeTarget.C, "il2x_mm256_mask_compress_ps", Header = "il2x_simd.h")]
+			public static extern Vector256<float> Compress(Vector256<float> merge, Vector256<float> mask, Vector256<float> value);
+
+			[NativeExtern(NativeTarget.C, "il2x_mm256_mask_compress_epi32", Header = "il2x_simd.h")]
+			public static extern Vector256<uint> Compress(Vector256<uint> merge, Vector256<uint> mask, Vector256<uint> value);
+
+			[NativeExtern(NativeTarget.C, "il2x_mm256_mask_compress_epi64", Header = "il2x_simd.h")]
+			public static extern Vector256<ulong> Compress(Vector256<ulong> merge, Vector256<ulong> mask, Vector256<ulong> value);
+
+			[NativeExtern(NativeTarget.C, "il2x_mm_mask_compressstoreu_pd", Header = "il2x_simd.h")]
+			public static extern void CompressStore(double* address, Vector128<double> mask, Vector128<double> source);
+
+			[NativeExtern(NativeTarget.C, "il2x_mm256_mask_compressstoreu_pd", Header = "il2x_simd.h")]
+			public static extern void CompressStore(double* address, Vector256<double> mask, Vector256<double> source);
+
+			[NativeExtern(NativeTarget.C, "il2x_mm_mask_compressstoreu_epi32", Header = "il2x_simd.h")]
+			public static extern void CompressStore(int* address, Vector128<int> mask, Vector128<int> source);
+
+			[NativeExtern(NativeTarget.C, "il2x_mm256_mask_compressstoreu_epi32", Header = "il2x_simd.h")]
+			public static extern void CompressStore(int* address, Vector256<int> mask, Vector256<int> source);
+
+			[NativeExtern(NativeTarget.C, "il2x_mm_mask_compressstoreu_epi64", Header = "il2x_simd.h")]
+			public static extern void CompressStore(long* address, Vector128<long> mask, Vector128<long> source);
+
+			[NativeExtern(NativeTarget.C, "il2x_mm256_mask_compressstoreu_epi64", Header = "il2x_simd.h")]
+			public static extern void CompressStore(long* address, Vector256<long> mask, Vector256<long> source);
+
+			[NativeExtern(NativeTarget.C, "il2x_mm_mask_compressstoreu_ps", Header = "il2x_simd.h")]
+			public static extern void CompressStore(float* address, Vector128<float> mask, Vector128<float> source);
+
+			[NativeExtern(NativeTarget.C, "il2x_mm256_mask_compressstoreu_ps", Header = "il2x_simd.h")]
+			public static extern void CompressStore(float* address, Vector256<float> mask, Vector256<float> source);
+
+			[NativeExtern(NativeTarget.C, "il2x_mm_mask_compressstoreu_epi32", Header = "il2x_simd.h")]
+			public static extern void CompressStore(uint* address, Vector128<uint> mask, Vector128<uint> source);
+
+			[NativeExtern(NativeTarget.C, "il2x_mm256_mask_compressstoreu_epi32", Header = "il2x_simd.h")]
+			public static extern void CompressStore(uint* address, Vector256<uint> mask, Vector256<uint> source);
+
+			[NativeExtern(NativeTarget.C, "il2x_mm_mask_compressstoreu_epi64", Header = "il2x_simd.h")]
+			public static extern void CompressStore(ulong* address, Vector128<ulong> mask, Vector128<ulong> source);
+
+			[NativeExtern(NativeTarget.C, "il2x_mm256_mask_compressstoreu_epi64", Header = "il2x_simd.h")]
+			public static extern void CompressStore(ulong* address, Vector256<ulong> mask, Vector256<ulong> source);
+
+			[NativeExtern(NativeTarget.C, "il2x_mm_mask_expand_pd", Header = "il2x_simd.h")]
+			public static extern Vector128<double> Expand(Vector128<double> merge, Vector128<double> mask, Vector128<double> value);
+
+			[NativeExtern(NativeTarget.C, "il2x_mm_mask_expand_epi32", Header = "il2x_simd.h")]
+			public static extern Vector128<int> Expand(Vector128<int> merge, Vector128<int> mask, Vector128<int> value);
+
+			[NativeExtern(NativeTarget.C, "il2x_mm_mask_expand_epi64", Header = "il2x_simd.h")]
+			public static extern Vector128<long> Expand(Vector128<long> merge, Vector128<long> mask, Vector128<long> value);
+
+			[NativeExtern(NativeTarget.C, "il2x_mm_mask_expand_ps", Header = "il2x_simd.h")]
+			public static extern Vector128<float> Expand(Vector128<float> merge, Vector128<float> mask, Vector128<float> value);
+
+			[NativeExtern(NativeTarget.C, "il2x_mm_mask_expand_epi32", Header = "il2x_simd.h")]
+			public static extern Vector128<uint> Expand(Vector128<uint> merge, Vector128<uint> mask, Vector128<uint> value);
+
+			[NativeExtern(NativeTarget.C, "il2x_mm_mask_expand_epi64", Header = "il2x_simd.h")]
+			public static extern Vector128<ulong> Expand(Vector128<ulong> merge, Vector128<ulong> mask, Vector128<ulong> value);
+
+			[NativeExtern(NativeTarget.C, "il2x_mm256_mask_expand_pd", Header = "il2x_simd.h")]
+			public static extern Vector256<double> Expand(Vector256<double> merge, Vector256<double> mask, Vector256<double> value);
+
+			[NativeExtern(NativeTarget.C, "il2x_mm256_mask_expand_epi32", Header = "il2x_simd.h")]
+			public static extern Vector256<int> Expand(Vector256<int> merge, Vector256<int> mask, Vector256<int> value);
+
+			[NativeExtern(NativeTarget.C, "il2x_mm256_mask_expand_epi64", Header = "il2x_simd.h")]
+			public static extern Vector256<long> Expand(Vector256<long> merge, Vector256<long> mask, Vector256<long> value);
+
+			[NativeExtern(NativeTarget.C, "il2x_mm256_mask_expand_ps", Header = "il2x_simd.h")]
+			public static extern Vector256<float> Expand(Vector256<float> merge, Vector256<float> mask, Vector256<float> value);
+
+			[NativeExtern(NativeTarget.C, "il2x_mm256_mask_expand_epi32", Header = "il2x_simd.h")]
+			public static extern Vector256<uint> Expand(Vector256<uint> merge, Vector256<uint> mask, Vector256<uint> value);
+
+			[NativeExtern(NativeTarget.C, "il2x_mm256_mask_expand_epi64", Header = "il2x_simd.h")]
+			public static extern Vector256<ulong> Expand(Vector256<ulong> merge, Vector256<ulong> mask, Vector256<ulong> value);
+
+			[NativeExtern(NativeTarget.C, "il2x_mm_mask_expandloadu_pd", Header = "il2x_simd.h")]
+			public static extern Vector128<double> ExpandLoad(double* address, Vector128<double> mask, Vector128<double> merge);
+
+			[NativeExtern(NativeTarget.C, "il2x_mm256_mask_expandloadu_pd", Header = "il2x_simd.h")]
+			public static extern Vector256<double> ExpandLoad(double* address, Vector256<double> mask, Vector256<double> merge);
+
+			[NativeExtern(NativeTarget.C, "il2x_mm_mask_expandloadu_epi32", Header = "il2x_simd.h")]
+			public static extern Vector128<int> ExpandLoad(int* address, Vector128<int> mask, Vector128<int> merge);
+
+			[NativeExtern(NativeTarget.C, "il2x_mm256_mask_expandloadu_epi32", Header = "il2x_simd.h")]
+			public static extern Vector256<int> ExpandLoad(int* address, Vector256<int> mask, Vector256<int> merge);
+
+			[NativeExtern(NativeTarget.C, "il2x_mm_mask_expandloadu_epi64", Header = "il2x_simd.h")]
+			public static extern Vector128<long> ExpandLoad(long* address, Vector128<long> mask, Vector128<long> merge);
+
+			[NativeExtern(NativeTarget.C, "il2x_mm256_mask_expandloadu_epi64", Header = "il2x_simd.h")]
+			public static extern Vector256<long> ExpandLoad(long* address, Vector256<long> mask, Vector256<long> merge);
+
+			[NativeExtern(NativeTarget.C, "il2x_mm_mask_expandloadu_ps", Header = "il2x_simd.h")]
+			public static extern Vector128<float> ExpandLoad(float* address, Vector128<float> mask, Vector128<float> merge);
+
+			[NativeExtern(NativeTarget.C, "il2x_mm256_mask_expandloadu_ps", Header = "il2x_simd.h")]
+			public static extern Vector256<float> ExpandLoad(float* address, Vector256<float> mask, Vector256<float> merge);
+
+			[NativeExtern(NativeTarget.C, "il2x_mm_mask_expandloadu_epi32", Header = "il2x_simd.h")]
+			public static extern Vector128<uint> ExpandLoad(uint* address, Vector128<uint> mask, Vector128<uint> merge);
+
+			[NativeExtern(NativeTarget.C, "il2x_mm256_mask_expandloadu_epi32", Header = "il2x_simd.h")]
+			public static extern Vector256<uint> ExpandLoad(uint* address, Vector256<uint> mask, Vector256<uint> merge);
+
+			[NativeExtern(NativeTarget.C, "il2x_mm_mask_expandloadu_epi64", Header = "il2x_simd.h")]
+			public static extern Vector128<ulong> ExpandLoad(ulong* address, Vector128<ulong> mask, Vector128<ulong> merge);
+
+			[NativeExtern(NativeTarget.C, "il2x_mm256_mask_expandloadu_epi64", Header = "il2x_simd.h")]
+			public static extern Vector256<ulong> ExpandLoad(ulong* address, Vector256<ulong> mask, Vector256<ulong> merge);
+
+			[NativeExtern(NativeTarget.C, "il2x_mm_mask_loadu_pd", Header = "il2x_simd.h")]
+			public static extern Vector128<double> MaskLoad(double* address, Vector128<double> mask, Vector128<double> merge);
+
+			[NativeExtern(NativeTarget.C, "il2x_mm256_mask_loadu_pd", Header = "il2x_simd.h")]
+			public static extern Vector256<double> MaskLoad(double* address, Vector256<double> mask, Vector256<double> merge);
+
+			[NativeExtern(NativeTarget.C, "il2x_mm_mask_loadu_epi32", Header = "il2x_simd.h")]
+			public static extern Vector128<int> MaskLoad(int* address, Vector128<int> mask, Vector128<int> merge);
+
+			[NativeExtern(NativeTarget.C, "il2x_mm256_mask_loadu_epi32", Header = "il2x_simd.h")]
+			public static extern Vector256<int> MaskLoad(int* address, Vector256<int> mask, Vector256<int> merge);
+
+			[NativeExtern(NativeTarget.C, "il2x_mm_mask_loadu_epi64", Header = "il2x_simd.h")]
+			public static extern Vector128<long> MaskLoad(long* address, Vector128<long> mask, Vector128<long> merge);
+
+			[NativeExtern(NativeTarget.C, "il2x_mm256_mask_loadu_epi64", Header = "il2x_simd.h")]
+			public static extern Vector256<long> MaskLoad(long* address, Vector256<long> mask, Vector256<long> merge);
+
+			[NativeExtern(NativeTarget.C, "il2x_mm_mask_loadu_ps", Header = "il2x_simd.h")]
+			public static extern Vector128<float> MaskLoad(float* address, Vector128<float> mask, Vector128<float> merge);
+
+			[NativeExtern(NativeTarget.C, "il2x_mm256_mask_loadu_ps", Header = "il2x_simd.h")]
+			public static extern Vector256<float> MaskLoad(float* address, Vector256<float> mask, Vector256<float> merge);
+
+			[NativeExtern(NativeTarget.C, "il2x_mm_mask_loadu_epi32", Header = "il2x_simd.h")]
+			public static extern Vector128<uint> MaskLoad(uint* address, Vector128<uint> mask, Vector128<uint> merge);
+
+			[NativeExtern(NativeTarget.C, "il2x_mm256_mask_loadu_epi32", Header = "il2x_simd.h")]
+			public static extern Vector256<uint> MaskLoad(uint* address, Vector256<uint> mask, Vector256<uint> merge);
+
+			[NativeExtern(NativeTarget.C, "il2x_mm_mask_loadu_epi64", Header = "il2x_simd.h")]
+			public static extern Vector128<ulong> MaskLoad(ulong* address, Vector128<ulong> mask, Vector128<ulong> merge);
+
+			[NativeExtern(NativeTarget.C, "il2x_mm256_mask_loadu_epi64", Header = "il2x_simd.h")]
+			public static extern Vector256<ulong> MaskLoad(ulong* address, Vector256<ulong> mask, Vector256<ulong> merge);
+
+			[NativeExtern(NativeTarget.C, "il2x_mm_mask_load_pd", Header = "il2x_simd.h")]
+			public static extern Vector128<double> MaskLoadAligned(double* address, Vector128<double> mask, Vector128<double> merge);
+
+			[NativeExtern(NativeTarget.C, "il2x_mm256_mask_load_pd", Header = "il2x_simd.h")]
+			public static extern Vector256<double> MaskLoadAligned(double* address, Vector256<double> mask, Vector256<double> merge);
+
+			[NativeExtern(NativeTarget.C, "il2x_mm_mask_load_epi32", Header = "il2x_simd.h")]
+			public static extern Vector128<int> MaskLoadAligned(int* address, Vector128<int> mask, Vector128<int> merge);
+
+			[NativeExtern(NativeTarget.C, "il2x_mm256_mask_load_epi32", Header = "il2x_simd.h")]
+			public static extern Vector256<int> MaskLoadAligned(int* address, Vector256<int> mask, Vector256<int> merge);
+
+			[NativeExtern(NativeTarget.C, "il2x_mm_mask_load_epi64", Header = "il2x_simd.h")]
+			public static extern Vector128<long> MaskLoadAligned(long* address, Vector128<long> mask, Vector128<long> merge);
+
+			[NativeExtern(NativeTarget.C, "il2x_mm256_mask_load_epi64", Header = "il2x_simd.h")]
+			public static extern Vector256<long> MaskLoadAligned(long* address, Vector256<long> mask, Vector256<long> merge);
+
+			[NativeExtern(NativeTarget.C, "il2x_mm_mask_load_ps", Header = "il2x_simd.h")]
+			public static extern Vector128<float> MaskLoadAligned(float* address, Vector128<float> mask, Vector128<float> merge);
+
+			[NativeExtern(NativeTarget.C, "il2x_mm256_mask_load_ps", Header = "il2x_simd.h")]
+			public static extern Vector256<float> MaskLoadAligned(float* address, Vector256<float> mask, Vector256<float> merge);
+
+			[NativeExtern(NativeTarget.C, "il2x_mm_mask_load_epi32", Header = "il2x_simd.h")]
+			public static extern Vector128<uint> MaskLoadAligned(uint* address, Vector128<uint> mask, Vector128<uint> merge);
+
+			[NativeExtern(NativeTarget.C, "il2x_mm256_mask_load_epi32", Header = "il2x_simd.h")]
+			public static extern Vector256<uint> MaskLoadAligned(uint* address, Vector256<uint> mask, Vector256<uint> merge);
+
+			[NativeExtern(NativeTarget.C, "il2x_mm_mask_load_epi64", Header = "il2x_simd.h")]
+			public static extern Vector128<ulong> MaskLoadAligned(ulong* address, Vector128<ulong> mask, Vector128<ulong> merge);
+
+			[NativeExtern(NativeTarget.C, "il2x_mm256_mask_load_epi64", Header = "il2x_simd.h")]
+			public static extern Vector256<ulong> MaskLoadAligned(ulong* address, Vector256<ulong> mask, Vector256<ulong> merge);
+
+			[NativeExtern(NativeTarget.C, "il2x_mm_mask_storeu_pd", Header = "il2x_simd.h")]
+			public static extern void MaskStore(double* address, Vector128<double> mask, Vector128<double> source);
+
+			[NativeExtern(NativeTarget.C, "il2x_mm256_mask_storeu_pd", Header = "il2x_simd.h")]
+			public static extern void MaskStore(double* address, Vector256<double> mask, Vector256<double> source);
+
+			[NativeExtern(NativeTarget.C, "il2x_mm_mask_storeu_epi32", Header = "il2x_simd.h")]
+			public static extern void MaskStore(int* address, Vector128<int> mask, Vector128<int> source);
+
+			[NativeExtern(NativeTarget.C, "il2x_mm256_mask_storeu_epi32", Header = "il2x_simd.h")]
+			public static extern void MaskStore(int* address, Vector256<int> mask, Vector256<int> source);
+
+			[NativeExtern(NativeTarget.C, "il2x_mm_mask_storeu_epi64", Header = "il2x_simd.h")]
+			public static extern void MaskStore(long* address, Vector128<long> mask, Vector128<long> source);
+
+			[NativeExtern(NativeTarget.C, "il2x_mm256_mask_storeu_epi64", Header = "il2x_simd.h")]
+			public static extern void MaskStore(long* address, Vector256<long> mask, Vector256<long> source);
+
+			[NativeExtern(NativeTarget.C, "il2x_mm_mask_storeu_ps", Header = "il2x_simd.h")]
+			public static extern void MaskStore(float* address, Vector128<float> mask, Vector128<float> source);
+
+			[NativeExtern(NativeTarget.C, "il2x_mm256_mask_storeu_ps", Header = "il2x_simd.h")]
+			public static extern void MaskStore(float* address, Vector256<float> mask, Vector256<float> source);
+
+			[NativeExtern(NativeTarget.C, "il2x_mm_mask_storeu_epi32", Header = "il2x_simd.h")]
+			public static extern void MaskStore(uint* address, Vector128<uint> mask, Vector128<uint> source);
+
+			[NativeExtern(NativeTarget.C, "il2x_mm256_mask_storeu_epi32", Header = "il2x_simd.h")]
+			public static extern void MaskStore(uint* address, Vector256<uint> mask, Vector256<uint> source);
+
+			[NativeExtern(NativeTarget.C, "il2x_mm_mask_storeu_epi64", Header = "il2x_simd.h")]
+			public static extern void MaskStore(ulong* address, Vector128<ulong> mask, Vector128<ulong> source);
+
+			[NativeExtern(NativeTarget.C, "il2x_mm256_mask_storeu_epi64", Header = "il2x_simd.h")]
+			public static extern void MaskStore(ulong* address, Vector256<ulong> mask, Vector256<ulong> source);
+
+			[NativeExtern(NativeTarget.C, "il2x_mm_mask_store_pd", Header = "il2x_simd.h")]
+			public static extern void MaskStoreAligned(double* address, Vector128<double> mask, Vector128<double> source);
+
+			[NativeExtern(NativeTarget.C, "il2x_mm256_mask_store_pd", Header = "il2x_simd.h")]
+			public static extern void MaskStoreAligned(double* address, Vector256<double> mask, Vector256<double> source);
+
+			[NativeExtern(NativeTarget.C, "il2x_mm_mask_store_epi32", Header = "il2x_simd.h")]
+			public static extern void MaskStoreAligned(int* address, Vector128<int> mask, Vector128<int> source);
+
+			[NativeExtern(NativeTarget.C, "il2x_mm256_mask_store_epi32", Header = "il2x_simd.h")]
+			public static extern void MaskStoreAligned(int* address, Vector256<int> mask, Vector256<int> source);
+
+			[NativeExtern(NativeTarget.C, "il2x_mm_mask_store_epi64", Header = "il2x_simd.h")]
+			public static extern void MaskStoreAligned(long* address, Vector128<long> mask, Vector128<long> source);
+
+			[NativeExtern(NativeTarget.C, "il2x_mm256_mask_store_epi64", Header = "il2x_simd.h")]
+			public static extern void MaskStoreAligned(long* address, Vector256<long> mask, Vector256<long> source);
+
+			[NativeExtern(NativeTarget.C, "il2x_mm_mask_store_ps", Header = "il2x_simd.h")]
+			public static extern void MaskStoreAligned(float* address, Vector128<float> mask, Vector128<float> source);
+
+			[NativeExtern(NativeTarget.C, "il2x_mm256_mask_store_ps", Header = "il2x_simd.h")]
+			public static extern void MaskStoreAligned(float* address, Vector256<float> mask, Vector256<float> source);
+
+			[NativeExtern(NativeTarget.C, "il2x_mm_mask_store_epi32", Header = "il2x_simd.h")]
+			public static extern void MaskStoreAligned(uint* address, Vector128<uint> mask, Vector128<uint> source);
+
+			[NativeExtern(NativeTarget.C, "il2x_mm256_mask_store_epi32", Header = "il2x_simd.h")]
+			public static extern void MaskStoreAligned(uint* address, Vector256<uint> mask, Vector256<uint> source);
+
+			[NativeExtern(NativeTarget.C, "il2x_mm_mask_store_epi64", Header = "il2x_simd.h")]
+			public static extern void MaskStoreAligned(ulong* address, Vector128<ulong> mask, Vector128<ulong> source);
+
+			[NativeExtern(NativeTarget.C, "il2x_mm256_mask_store_epi64", Header = "il2x_simd.h")]
+			public static extern void MaskStoreAligned(ulong* address, Vector256<ulong> mask, Vector256<ulong> source);
 		}
 
 		/// <summary>The instructions that only exist in 64 bit processes.</summary>

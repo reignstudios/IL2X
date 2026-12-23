@@ -374,11 +374,63 @@ namespace System.Runtime.Intrinsics.X86
 		[NativeExtern(NativeTarget.C, "_mm512_permutex2var_epi16", Header = "il2x_simd.h")]
 		public static extern Vector512<ushort> PermuteVar32x16x2(Vector512<ushort> lower, Vector512<ushort> indices, Vector512<ushort> upper);
 
-		[NativeExtern(NativeTarget.C, "_mm512_movepi8_mask", Header = "il2x_simd.h")]
-		internal static extern long MoveMask(Vector512<sbyte> value);
+		public static new Vector512<byte> LoadVector512(byte* address) => Avx512F.LoadVector512(address);
 
-		[NativeExtern(NativeTarget.C, "_mm512_movepi16_mask", Header = "il2x_simd.h")]
-		internal static extern int MoveMask(Vector512<short> value);
+		public static new Vector512<short> LoadVector512(short* address) => Avx512F.LoadVector512(address);
+
+		public static new Vector512<sbyte> LoadVector512(sbyte* address) => Avx512F.LoadVector512(address);
+
+		public static new Vector512<ushort> LoadVector512(ushort* address) => Avx512F.LoadVector512(address);
+
+		[NativeExtern(NativeTarget.C, "il2x_mm512_mask_loadu_epi8", Header = "il2x_simd.h")]
+		public static extern Vector512<byte> MaskLoad(byte* address, Vector512<byte> mask, Vector512<byte> merge);
+
+		[NativeExtern(NativeTarget.C, "il2x_mm512_mask_loadu_epi16", Header = "il2x_simd.h")]
+		public static extern Vector512<short> MaskLoad(short* address, Vector512<short> mask, Vector512<short> merge);
+
+		[NativeExtern(NativeTarget.C, "il2x_mm512_mask_loadu_epi8", Header = "il2x_simd.h")]
+		public static extern Vector512<sbyte> MaskLoad(sbyte* address, Vector512<sbyte> mask, Vector512<sbyte> merge);
+
+		[NativeExtern(NativeTarget.C, "il2x_mm512_mask_loadu_epi16", Header = "il2x_simd.h")]
+		public static extern Vector512<ushort> MaskLoad(ushort* address, Vector512<ushort> mask, Vector512<ushort> merge);
+
+		[NativeExtern(NativeTarget.C, "il2x_mm512_mask_storeu_epi8", Header = "il2x_simd.h")]
+		public static extern void MaskStore(byte* address, Vector512<byte> mask, Vector512<byte> source);
+
+		[NativeExtern(NativeTarget.C, "il2x_mm512_mask_storeu_epi16", Header = "il2x_simd.h")]
+		public static extern void MaskStore(short* address, Vector512<short> mask, Vector512<short> source);
+
+		[NativeExtern(NativeTarget.C, "il2x_mm512_mask_storeu_epi8", Header = "il2x_simd.h")]
+		public static extern void MaskStore(sbyte* address, Vector512<sbyte> mask, Vector512<sbyte> source);
+
+		[NativeExtern(NativeTarget.C, "il2x_mm512_mask_storeu_epi16", Header = "il2x_simd.h")]
+		public static extern void MaskStore(ushort* address, Vector512<ushort> mask, Vector512<ushort> source);
+
+		[NativeExtern(NativeTarget.C, "il2x_mm256_movemask_epi8_k", Header = "il2x_simd.h")]
+		public static new extern int MoveMask(Vector256<byte> value);
+
+		[NativeExtern(NativeTarget.C, "il2x_mm256_movemask_epi8_k", Header = "il2x_simd.h")]
+		public static new extern int MoveMask(Vector256<sbyte> value);
+
+		[NativeExtern(NativeTarget.C, "il2x_mm512_movemask_epi8_k", Header = "il2x_simd.h")]
+		public static extern long MoveMask(Vector512<byte> value);
+
+		[NativeExtern(NativeTarget.C, "il2x_mm512_movemask_epi16_k", Header = "il2x_simd.h")]
+		public static extern int MoveMask(Vector512<short> value);
+
+		[NativeExtern(NativeTarget.C, "il2x_mm512_movemask_epi8_k", Header = "il2x_simd.h")]
+		public static extern long MoveMask(Vector512<sbyte> value);
+
+		[NativeExtern(NativeTarget.C, "il2x_mm512_movemask_epi16_k", Header = "il2x_simd.h")]
+		public static extern int MoveMask(Vector512<ushort> value);
+
+		public static new void Store(byte* address, Vector512<byte> source) => Avx512F.Store(address, source);
+
+		public static new void Store(short* address, Vector512<short> source) => Avx512F.Store(address, source);
+
+		public static new void Store(sbyte* address, Vector512<sbyte> source) => Avx512F.Store(address, source);
+
+		public static new void Store(ushort* address, Vector512<ushort> source) => Avx512F.Store(address, source);
 
 		/// <summary>The instructions on 128 and 256 bit vectors (AVX-512 VL), which IL2X always has together with the ones on 512 bit vectors.</summary>
 		[InstructionSet(InstructionSet.Avx512BW)]
@@ -615,6 +667,78 @@ namespace System.Runtime.Intrinsics.X86
 
 			[NativeExtern(NativeTarget.C, "_mm_cvtsepi16_epi8", Header = "il2x_simd.h")]
 			public static extern Vector128<sbyte> ConvertToVector128SByteWithSaturation(Vector128<short> value);
+
+			[NativeExtern(NativeTarget.C, "il2x_mm_mask_blend_epi8", Header = "il2x_simd.h")]
+			public static extern Vector128<byte> BlendVariable(Vector128<byte> left, Vector128<byte> right, Vector128<byte> mask);
+
+			[NativeExtern(NativeTarget.C, "il2x_mm_mask_blend_epi16", Header = "il2x_simd.h")]
+			public static extern Vector128<short> BlendVariable(Vector128<short> left, Vector128<short> right, Vector128<short> mask);
+
+			[NativeExtern(NativeTarget.C, "il2x_mm_mask_blend_epi8", Header = "il2x_simd.h")]
+			public static extern Vector128<sbyte> BlendVariable(Vector128<sbyte> left, Vector128<sbyte> right, Vector128<sbyte> mask);
+
+			[NativeExtern(NativeTarget.C, "il2x_mm_mask_blend_epi16", Header = "il2x_simd.h")]
+			public static extern Vector128<ushort> BlendVariable(Vector128<ushort> left, Vector128<ushort> right, Vector128<ushort> mask);
+
+			[NativeExtern(NativeTarget.C, "il2x_mm256_mask_blend_epi8", Header = "il2x_simd.h")]
+			public static extern Vector256<byte> BlendVariable(Vector256<byte> left, Vector256<byte> right, Vector256<byte> mask);
+
+			[NativeExtern(NativeTarget.C, "il2x_mm256_mask_blend_epi16", Header = "il2x_simd.h")]
+			public static extern Vector256<short> BlendVariable(Vector256<short> left, Vector256<short> right, Vector256<short> mask);
+
+			[NativeExtern(NativeTarget.C, "il2x_mm256_mask_blend_epi8", Header = "il2x_simd.h")]
+			public static extern Vector256<sbyte> BlendVariable(Vector256<sbyte> left, Vector256<sbyte> right, Vector256<sbyte> mask);
+
+			[NativeExtern(NativeTarget.C, "il2x_mm256_mask_blend_epi16", Header = "il2x_simd.h")]
+			public static extern Vector256<ushort> BlendVariable(Vector256<ushort> left, Vector256<ushort> right, Vector256<ushort> mask);
+
+			[NativeExtern(NativeTarget.C, "il2x_mm_mask_loadu_epi8", Header = "il2x_simd.h")]
+			public static extern Vector128<byte> MaskLoad(byte* address, Vector128<byte> mask, Vector128<byte> merge);
+
+			[NativeExtern(NativeTarget.C, "il2x_mm256_mask_loadu_epi8", Header = "il2x_simd.h")]
+			public static extern Vector256<byte> MaskLoad(byte* address, Vector256<byte> mask, Vector256<byte> merge);
+
+			[NativeExtern(NativeTarget.C, "il2x_mm_mask_loadu_epi16", Header = "il2x_simd.h")]
+			public static extern Vector128<short> MaskLoad(short* address, Vector128<short> mask, Vector128<short> merge);
+
+			[NativeExtern(NativeTarget.C, "il2x_mm256_mask_loadu_epi16", Header = "il2x_simd.h")]
+			public static extern Vector256<short> MaskLoad(short* address, Vector256<short> mask, Vector256<short> merge);
+
+			[NativeExtern(NativeTarget.C, "il2x_mm_mask_loadu_epi8", Header = "il2x_simd.h")]
+			public static extern Vector128<sbyte> MaskLoad(sbyte* address, Vector128<sbyte> mask, Vector128<sbyte> merge);
+
+			[NativeExtern(NativeTarget.C, "il2x_mm256_mask_loadu_epi8", Header = "il2x_simd.h")]
+			public static extern Vector256<sbyte> MaskLoad(sbyte* address, Vector256<sbyte> mask, Vector256<sbyte> merge);
+
+			[NativeExtern(NativeTarget.C, "il2x_mm_mask_loadu_epi16", Header = "il2x_simd.h")]
+			public static extern Vector128<ushort> MaskLoad(ushort* address, Vector128<ushort> mask, Vector128<ushort> merge);
+
+			[NativeExtern(NativeTarget.C, "il2x_mm256_mask_loadu_epi16", Header = "il2x_simd.h")]
+			public static extern Vector256<ushort> MaskLoad(ushort* address, Vector256<ushort> mask, Vector256<ushort> merge);
+
+			[NativeExtern(NativeTarget.C, "il2x_mm_mask_storeu_epi8", Header = "il2x_simd.h")]
+			public static extern void MaskStore(byte* address, Vector128<byte> mask, Vector128<byte> source);
+
+			[NativeExtern(NativeTarget.C, "il2x_mm256_mask_storeu_epi8", Header = "il2x_simd.h")]
+			public static extern void MaskStore(byte* address, Vector256<byte> mask, Vector256<byte> source);
+
+			[NativeExtern(NativeTarget.C, "il2x_mm_mask_storeu_epi16", Header = "il2x_simd.h")]
+			public static extern void MaskStore(short* address, Vector128<short> mask, Vector128<short> source);
+
+			[NativeExtern(NativeTarget.C, "il2x_mm256_mask_storeu_epi16", Header = "il2x_simd.h")]
+			public static extern void MaskStore(short* address, Vector256<short> mask, Vector256<short> source);
+
+			[NativeExtern(NativeTarget.C, "il2x_mm_mask_storeu_epi8", Header = "il2x_simd.h")]
+			public static extern void MaskStore(sbyte* address, Vector128<sbyte> mask, Vector128<sbyte> source);
+
+			[NativeExtern(NativeTarget.C, "il2x_mm256_mask_storeu_epi8", Header = "il2x_simd.h")]
+			public static extern void MaskStore(sbyte* address, Vector256<sbyte> mask, Vector256<sbyte> source);
+
+			[NativeExtern(NativeTarget.C, "il2x_mm_mask_storeu_epi16", Header = "il2x_simd.h")]
+			public static extern void MaskStore(ushort* address, Vector128<ushort> mask, Vector128<ushort> source);
+
+			[NativeExtern(NativeTarget.C, "il2x_mm256_mask_storeu_epi16", Header = "il2x_simd.h")]
+			public static extern void MaskStore(ushort* address, Vector256<ushort> mask, Vector256<ushort> source);
 		}
 
 		/// <summary>The instructions that only exist in 64 bit processes.</summary>
