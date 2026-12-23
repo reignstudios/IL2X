@@ -1216,6 +1216,16 @@ namespace System.Runtime.Intrinsics
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		public static Vector128<int> ConvertToInt32(Vector128<float> vector)
 		{
+			if (Sse2.IsSupported)
+			{
+				// The instruction of x86 gives int.MinValue for NaN and for every value out of range. That is the
+				// value of a cast for the ones below the range; the ones above it become int.MaxValue (all bits
+				// of int.MinValue turned around) and NaN becomes 0.
+				Vector128<int> converted = Sse2.ConvertToVector128Int32WithTruncation(vector);
+				Vector128<float> above = Sse.CompareGreaterThanOrEqual(vector, Vector128.Create(2147483648f));
+				Vector128<float> number = Sse.CompareEqual(vector, vector);
+				return Sse2.And(Sse2.Xor(converted, above.AsInt32()), number.AsInt32());
+			}
 			if (AdvSimd.IsSupported) return AdvSimd.ConvertToInt32RoundToZero(vector); // the instruction of ARM converts like a cast in .NET
 			Vector128<int> result = default;
 			for (int i = 0; i < Vector128<int>.Count; i++) ((int*)&result)[i] = Saturating.ToInt32(((float*)&vector)[i]);

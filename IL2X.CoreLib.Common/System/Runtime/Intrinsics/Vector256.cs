@@ -817,7 +817,18 @@ namespace System.Runtime.Intrinsics
 
 		/// <summary>Converts like a cast does in .NET: values out of range become the closest value of the type and NaN becomes 0.</summary>
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
-		public static Vector256<int> ConvertToInt32(Vector256<float> vector) => Create(Vector128.ConvertToInt32(vector._lower), Vector128.ConvertToInt32(vector._upper));
+		public static Vector256<int> ConvertToInt32(Vector256<float> vector)
+		{
+			if (Avx.IsSupported)
+			{
+				// as Vector128.ConvertToInt32 with SSE2: int.MaxValue above the range and 0 for NaN, where the instruction gives int.MinValue
+				Vector256<float> converted = Avx.ConvertToVector256Int32WithTruncation(vector).AsSingle();
+				Vector256<float> above = Avx.CompareGreaterThanOrEqual(vector, Vector256.Create(2147483648f));
+				Vector256<float> number = Avx.CompareEqual(vector, vector);
+				return Avx.And(Avx.Xor(converted, above), number).AsInt32();
+			}
+			return Create(Vector128.ConvertToInt32(vector._lower), Vector128.ConvertToInt32(vector._upper));
+		}
 
 		/// <summary>Converts with the instruction of the CPU, which is faster than <see cref="ConvertToInt32(Vector256{float})"/> and differs from it for values out of range and NaN: on x86 they become int.MinValue. Deviation from .NET: that is also the result where no instruction is used.</summary>
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
