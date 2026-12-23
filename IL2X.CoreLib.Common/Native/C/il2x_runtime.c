@@ -364,9 +364,35 @@ static void il2x_require_native_architecture(void)
 #endif
 }
 
+/*
+ * Linux and macOS start a program with a low limit of open files and sockets that it may raise itself (256 on
+ * macOS for a program a service started, 1024 on Linux), and .NET raises it to what the system allows when a
+ * program starts. A server with a few hundred connections needs that. macOS refuses more than OPEN_MAX even
+ * where the limit it reports has no end.
+ */
+#if (defined(__APPLE__) || defined(__linux__)) && !defined(__EMSCRIPTEN__) && !defined(__native_client__)
+#include <sys/resource.h>
+static void il2x_raise_open_file_limit(void)
+{
+	struct rlimit limit;
+	rlim_t most;
+	if (getrlimit(RLIMIT_NOFILE, &limit) != 0) return;
+	most = limit.rlim_max;
+#if defined(__APPLE__)
+	if (most > 10240) most = 10240;
+#endif
+	if (limit.rlim_cur >= most) return;
+	limit.rlim_cur = most;
+	setrlimit(RLIMIT_NOFILE, &limit);
+}
+#else
+#define il2x_raise_open_file_limit() ((void)0)
+#endif
+
 void il2x_runtime_init(void)
 {
 	il2x_require_native_architecture();
+	il2x_raise_open_file_limit();
 	il2x_gc_init();
 #if defined(IL2X_THREADS)
 	il2x_on_main_thread = 1;

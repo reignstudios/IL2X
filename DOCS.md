@@ -121,9 +121,9 @@ IL2X: app is x86 but OS native architecture is x64; native architecture required
 
 | OS | Native architecture from | Verified |
 |----|--------------------------|----------|
-| Windows | `IsWow64Process2` native machine; `GetNativeSystemInfo` fallback (sees WOW64, not x64-on-ARM64 emulation) | x64 runs; x86 build on x64 Windows exits 1 with the message above |
-| Linux | `uname` machine (kernel architecture, so 32-bit on a 64-bit kernel fails) | not yet built or run on Linux |
-| macOS | `uname` machine, corrected to `arm64` when `sysctl.proc_translated` is 1 (Rosetta) | not yet built or run on macOS |
+| Windows | `IsWow64Process2` native machine; `GetNativeSystemInfo` fallback (sees WOW64, not x64-on-ARM64 emulation) | x64 and ARM64 run; an x86 build on x64 Windows and an x64 build on Windows ARM64 exit 1 with the message above |
+| Linux | `uname` machine (kernel architecture, so 32-bit on a 64-bit kernel fails) | x64, ARM64 and RISC-V run; a RISC-V build started with `qemu-riscv64-static` on x64 exits 1 with the message below |
+| macOS | `uname` machine, corrected to `arm64` when `sysctl.proc_translated` is 1 (Rosetta) | x64 runs; ARM64 and the refusal under Rosetta not yet run |
 | other / hosted | no check: hosted guests (wasm, asm.js, NaCl, PNaCl) are native to their VM or sandbox | — |
 
 Unknown native machines count as a mismatch. A desktop program always has the check and nothing turns it off: it goes by the processor the C compiler builds for, and a build that defines `IL2X_SKIP_NATIVE_ARCH_CHECK` (a name older versions gave the hosted compilers) does not compile. On Linux a program that was started by QEMU's user mode emulator (`qemu-riscv64`, `qemu-aarch64-static`, ...) ends the same way, with `IL2X: app is riscv64 but runs in the emulator qemu-riscv64-static; native architecture required`: there `uname` gives the architecture of the program, so the check reads the name of the process, which is the emulator's. Emulation that a program cannot see from inside (a whole machine in QEMU, a hypervisor that translates) is not found.
@@ -139,7 +139,7 @@ Compiling for another processor is never blocked where this machine has a compil
 | `msvc` | Windows x64, Windows ARM64 | `x64`, `x86`, `arm64`, `arm` | The C++ tools of that processor in Visual Studio (`vcvarsall.bat` with the host and the target). On Windows ARM64 the default is `arm64`, built with the ARM64 tools. |
 | `clang` | Windows | `x64`, `x86`, `arm64`, `arm` | The LLVM toolset of Visual Studio (its ARM64 build on an ARM64 machine) and the MSVC libraries of that processor. Clang is given `--target=<processor>-pc-windows-msvc`. |
 | `clang` | macOS | `x64`, `arm64` | Nothing more: Apple's Clang is given `-arch`. |
-| `clang` | Linux | `x64`, `x86`, `arm64`, `arm`, `riscv64` | The C library and the GCC runtime of that processor where Clang finds them (a sysroot). Clang is given `--target=<triple>`. |
+| `clang` | Linux | `x64`, `x86`, `arm64`, `arm`, `riscv64` | The C library and the GCC runtime of that processor: where Clang finds them itself (a system root), or the ones of the cross compiler `<triple>-gcc` on the `PATH`, whose folders Clang is then given (`/usr/<triple>/include` and `lib`, as Fedora installs them). Clang is given `--target=<triple>`. |
 | `gcc` | Linux | `x64`, `x86`, `arm64`, `arm`, `riscv64` | The cross compiler `<triple>-gcc` on the `PATH` (`riscv64-linux-gnu-gcc`, `aarch64-linux-gnu-gcc`, ...), and `<triple>-ar` for static libraries. `--gcc` names another one. |
 
 The triples are `x86_64-linux-gnu`, `i686-linux-gnu`, `aarch64-linux-gnu`, `arm-linux-gnueabihf` and `riscv64-linux-gnu`. The executable of such a build is in `c/bin/<compiler>-<processor>` (`c/bin/gcc-riscv64`), next to the one of a build for this machine. The LLVM target builds for x64 only.

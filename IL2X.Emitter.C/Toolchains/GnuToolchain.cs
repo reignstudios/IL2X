@@ -128,6 +128,48 @@ internal sealed class GnuToolchain : CToolchain
 		}
 	}
 
+	private (string Compile, string Link)? crossLibraries;
+
+	/// <summary>
+	/// A Clang on Linux that builds for another processor needs the C library and the GCC runtime of that
+	/// processor. Where a distribution keeps them in the form of a system root, Clang finds them by itself.
+	/// Where they are the files of the cross GCC (<c>/usr/&lt;triple&gt;/include</c> and <c>lib</c> on Fedora),
+	/// that GCC says where they are and Clang is told: the headers for compiling, and for linking the
+	/// libraries, the startup files and where the linker finds the libraries the C library needs itself.
+	/// Without the shared GCC runtime to link against (<c>libgcc_s.so</c>), Clang leaves the unwinder out,
+	/// which C code does not use. Empty when there is no such GCC, and for every other build.
+	/// </summary>
+	private (string Compile, string Link) CrossLibraries
+	{
+		get
+		{
+			if (crossLibraries is { } known) return known;
+			var found = ("", "");
+			if (compiler == CCompiler.Clang && IsCross && OperatingSystem.IsLinux() && LinuxTriple is string triple
+				&& FindOnPath(triple + "-gcc", Environment.GetEnvironmentVariable("PATH")) is string gcc)
+			{
+				var (exit, startup) = Run(gcc, "-print-file-name=crt1.o", Path.GetTempPath());
+				startup = startup.Trim();
+				// a file the compiler does not find is printed as it was asked for
+				if (exit == 0 && startup != "crt1.o" && File.Exists(startup))
+				{
+					string libraries = Path.GetFullPath(Path.GetDirectoryName(startup)!);
+					string headers = Path.Combine(Path.GetDirectoryName(libraries)!, "include");
+					// the directories of a system root are the ones Clang looks into anyway
+					if (libraries.StartsWith("/usr/" + triple, StringComparison.Ordinal) && Directory.Exists(headers))
+					{
+						var (runtimeExit, runtime) = Run(gcc, "-print-file-name=libgcc_s.so", Path.GetTempPath());
+						bool sharedRuntime = runtimeExit == 0 && runtime.Trim() != "libgcc_s.so";
+						found = (" -isystem \"" + headers + "\"",
+							" -L\"" + libraries + "\" -B\"" + libraries + "\" -Wl,-rpath-link,\"" + libraries + "\"" + (sharedRuntime ? "" : " --unwindlib=none"));
+					}
+				}
+			}
+			crossLibraries = found;
+			return found;
+		}
+	}
+
 	/// <summary>Whether this compiler can be told to build for <see cref="CToolchain.Architecture"/> on this system at all.</summary>
 	private bool KnowsArchitecture =>
 		!IsCross
@@ -189,7 +231,7 @@ internal sealed class GnuToolchain : CToolchain
 
 		// Managed code may reinterpret memory through pointers of another type, which C compilers are allowed
 		// to assume never happens unless told otherwise.
-		string common = TargetOptions + " -fno-strict-aliasing";
+		string common = TargetOptions + CrossLibraries.Compile + " -fno-strict-aliasing";
 		// Diagnostic / experiment hook (Vectors GCC probe, etc.): space-separated flags from the environment.
 		string? extraCFlags = Environment.GetEnvironmentVariable("IL2X_EXTRA_CFLAGS");
 		if (!string.IsNullOrWhiteSpace(extraCFlags)) common += " " + extraCFlags.Trim();
@@ -276,7 +318,7 @@ internal sealed class GnuToolchain : CToolchain
 				+ (request.Configuration == CBuildConfiguration.Release ? "" : " -g")
 				+ (request.Threads ? threadOption : "")
 				+ string.Concat(request.Libraries.Select(library => linkerNames && !library.StartsWith('-') ? " -Xlinker \"" + library + "\"" : " \"" + library + "\""))
-				+ TargetOptions + AtomicLibraryOption(tool)
+				+ TargetOptions + CrossLibraries.Link + AtomicLibraryOption(tool)
 				+ (OperatingSystem.IsWindows() ? "" : " -lm")
 				// dlopen of il2x_interop.c: a library of its own before glibc 2.34, an empty one since
 				+ (OperatingSystem.IsLinux() ? " -ldl" : "");
@@ -311,7 +353,7 @@ internal sealed class GnuToolchain : CToolchain
 		var output = new StringBuilder();
 
 		string sources = WriteResponseFile(Path.Combine(request.ObjectDirectory, "sources.rsp"), request.Sources);
-		var (compileExit, compileText) = Run(tool, "-c -Wall -O2 -DNDEBUG" + TargetOptions + Options([], request.Defines) + " @\"" + sources + "\"", request.ObjectDirectory, environment);
+		var (compileExit, compileText) = Run(tool, "-c -Wall -O2 -DNDEBUG" + TargetOptions + CrossLibraries.Compile + Options([], request.Defines) + " @\"" + sources + "\"", request.ObjectDirectory, environment);
 		output.Append(compileText);
 		if (compileExit != 0) return new CBuildResult(false, null, output.ToString());
 
