@@ -128,7 +128,7 @@ internal sealed class LlvmToolchain
 		{
 			// A module carries no target triple: it is compiled for the one this Clang compiles C for, which is
 			// what the runtime is compiled for. Clang says so for every file.
-			string options = "-c " + (release ? "-O2" : "-O0") + " -Wno-override-module" + wholeProgram + (mac ? " -f" + MacUnwindTables : "");
+			string options = "-c " + (release ? "-O2" : "-O0") + " -Wno-override-module" + wholeProgram + (mac && !release ? " -f" + MacUnwindTables : "");
 			if (!Compile(tool, options, request.Modules, moduleObjects, environment, output)) return new LlvmBuildResult(false, null, output.ToString());
 			objects.AddRange(request.Modules.Select(module => Path.Combine(moduleObjects, Path.GetFileNameWithoutExtension(module) + ".o")));
 		}
@@ -203,8 +203,9 @@ internal sealed class LlvmToolchain
 	/// 'objdump --unwind-info' of the program shows the functions with the encoding 0). The object files
 	/// are right, and so is a link of them by the classic linker. With this option LLVM writes the compact
 	/// form for every personality, which the system reads as well, and no function is left out. It is an
-	/// option of Clang where Clang generates the code (-f...) and one of LLVM where the linker does
-	/// (-mllvm; Clang itself does not know it under that name).
+	/// option of Clang where Clang generates the code (-f..., a debug build) and one of LLVM where the
+	/// linker does (-mllvm, a release build; Clang itself does not know it under that name). The code
+	/// cache of the linker does not ask for it: code it made without the option is used again with it.
 	/// </summary>
 	private const string MacUnwindTables = "emit-compact-unwind-non-canonical";
 
