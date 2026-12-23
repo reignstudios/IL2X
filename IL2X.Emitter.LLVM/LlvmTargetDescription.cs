@@ -107,9 +107,12 @@ public sealed class LlvmTargetDescription : TargetDescription
 	public override bool CanBuild(out string reason)
 	{
 		reason = "";
-		if (Architecture != TargetArchitecture.X64 && (Architecture != TargetArchitecture.Arm64 || ForWindows))
+		bool known = Architecture == TargetArchitecture.X64
+			|| (Architecture == TargetArchitecture.Arm64 && !ForWindows)
+			|| (Architecture == TargetArchitecture.RiscV64 && Platform.Equals(PlatformDescription.Linux));
+		if (!known)
 		{
-			reason = $"The LLVM target only generates code for x64, and for ARM64 on Linux and macOS, so far, not for {Architecture.ToString().ToLowerInvariant()} on {Platform.Id}";
+			reason = $"The LLVM target only generates code for x64, for ARM64 on Linux and macOS and for RISC-V on Linux so far, not for {Architecture.ToString().ToLowerInvariant()} on {Platform.Id}";
 			return false;
 		}
 		if (!ForWindows && !Platform.Equals(PlatformDescription.Linux) && !Platform.Equals(PlatformDescription.MacOs))
@@ -123,11 +126,9 @@ public sealed class LlvmTargetDescription : TargetDescription
 			reason = $"The LLVM target builds a program for {Platform.Id} on that system only; pass --no-build to only generate the code";
 			return false;
 		}
-		if (!GenerateOnly && !ForWindows && !OperatingSystem.IsMacOS() && Architecture != SimdDescription.HostArchitecture)
+		if (!GenerateOnly && !ForWindows && Toolchains.LlvmCross.For(Architecture).Problem is string cannotCross)
 		{
-			// the Clang of the system is not told a processor, so it compiles for its own (the one of Xcode
-			// is told: a Mac builds for both processors)
-			reason = $"The LLVM target builds with the Clang of this machine for its own processor ({SimdDescription.HostArchitecture.ToString().ToLowerInvariant()}), not for {Architecture.ToString().ToLowerInvariant()} yet; pass --no-build to only generate the code";
+			reason = cannotCross + "; pass --no-build to only generate the code";
 			return false;
 		}
 		if (!GenerateOnly && FindClang() == null)

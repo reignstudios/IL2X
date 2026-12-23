@@ -46,15 +46,18 @@ internal sealed class LlvmRuntime
 	private readonly bool threads;
 	private readonly SimdDescription simd;
 	private readonly LlvmVersion llvm;
+	private readonly bool riscV;
 
 	/// <param name="threads">The program is built with the runtime for threads (IL2X_THREADS).</param>
 	/// <param name="simd">The SIMD level the program was compiled for.</param>
 	/// <param name="llvm">The LLVM the IR is written for.</param>
-	public LlvmRuntime(bool threads, SimdDescription simd, LlvmVersion llvm)
+	/// <param name="riscV">The program is for RISC-V, where the functions of C rely on an 'int' they are passed being widened (<see cref="LlvmCallRules.RiscDeclaration"/>).</param>
+	public LlvmRuntime(bool threads, SimdDescription simd, LlvmVersion llvm, bool riscV)
 	{
 		this.threads = threads;
 		this.simd = simd;
 		this.llvm = llvm;
+		this.riscV = riscV;
 	}
 
 	/// <summary>
@@ -155,7 +158,7 @@ internal sealed class LlvmRuntime
 	{
 		var symbol = Find(name);
 		if (!symbol.IsFunction) throw new CompilationException($"Internal error: '{name}' of the runtime is not a function");
-		module.Declare(name, symbol.Declaration);
+		module.Declare(name, riscV && symbol.CDeclarator != null ? LlvmCallRules.RiscDeclaration(symbol.Declaration) : symbol.Declaration);
 		used.Add(name);
 		return "@" + name;
 	}

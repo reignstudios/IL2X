@@ -52,18 +52,31 @@ internal readonly record struct LlvmPart(string Register, string Memory, int Off
 /// stack, so nothing depends on the parameters before it. A larger struct is passed as the address of a
 /// copy the caller made, and returned into memory whose address has a register of its own ('sret'). Small
 /// integers are passed as they are: the function that receives one widens it.
+///
+/// Linux on RISC-V with 64 bit registers (the rules of the processor with floating point registers of 64
+/// bits, 'lp64d'), as Clang writes them: a struct that is one float or double, or two members of which at
+/// least one is a float or double and the other an integer of up to 8 bytes, travels member by member, each
+/// in a register of its kind, when the registers that are left hold all of it ('{ float, i32 }', which
+/// LLVM passes like two parameters). Any other struct of up to 16 bytes, and one of these when the
+/// registers do not hold it, travels in one or two integer registers: an integer of its own size up to 8
+/// bytes, '[2 x i64]' above that and 'i128' when it is aligned to 16 bytes. A larger struct is passed as
+/// the address of a copy and returned through 'sret'. So how a struct is passed depends on the parameters
+/// before it, as with the System V rules, with 8 registers of each kind. An integer of 1, 2 or 4 bytes is
+/// handed out widened to the register ('zeroext' / 'signext'; 4 bytes are sign extended, 'uint' too).
 /// </summary>
 internal sealed class LlvmCallRules
 {
 	private readonly LlvmEmitState state;
 	private readonly Dictionary<ResolvedType, string[]?> halves = [];
 	private readonly Dictionary<ResolvedType, (LlvmPassed Argument, LlvmPassed Result)> arm = [];
+	private readonly Dictionary<ResolvedType, RiscForms> risc = [];
 
 	public LlvmCallRules(LlvmEmitState state, bool windows, TargetArchitecture architecture, bool mac)
 	{
 		this.state = state;
 		Windows = windows;
 		Arm64 = architecture == TargetArchitecture.Arm64;
+		RiscV = architecture == TargetArchitecture.RiscV64;
 		Mac = mac;
 	}
 
@@ -72,6 +85,9 @@ internal sealed class LlvmCallRules
 
 	/// <summary>The rules of ARM64 (AAPCS64).</summary>
 	public bool Arm64 { get; }
+
+	/// <summary>The rules of RISC-V with 64 bit registers and floating point registers (lp64d).</summary>
+	public bool RiscV { get; }
 
 	/// <summary>
 	/// The program is for macOS. Its rules for ARM64 are those of the processor with one difference that
@@ -90,6 +106,12 @@ internal sealed class LlvmCallRules
 			return new LlvmPassed(integer, integer == "ptr", "");
 		}
 		if (Arm64) return ArmPassed(type).Result;
+		if (RiscV)
+		{
+			// as the first parameter of a function with two registers of each kind
+			int integers = 2, floats = 2;
+			return RiscNext(type, ref integers, ref floats);
+		}
 		return Halves(type) is { } parts ? new LlvmPassed(Join(parts), false, "") : new LlvmPassed("ptr", true, "");
 	}
 
@@ -97,7 +119,8 @@ internal sealed class LlvmCallRules
 	/// 'zeroext' or 'signext' with a space before it for an integer of 1 or 2 bytes, where the C compiler of
 	/// the platform widens such a value to 32 bits when it passes or returns it and relies on that when it
 	/// receives one (Clang with the System V rules, and for ARM64 on macOS). Generated code widens what it
-	/// hands out, an argument of a call and its own result, and relies on nothing it receives.
+	/// hands out, an argument of a call and its own result, and relies on nothing it receives. On RISC-V an
+	/// integer of 4 bytes is widened too, to the 64 bits of the register and always with its sign.
 	/// </summary>
 	public string Extension(ResolvedType type)
 	{
@@ -107,8 +130,27 @@ internal sealed class LlvmCallRules
 		{
 			ResolvedTypeKind.Boolean or ResolvedTypeKind.Byte or ResolvedTypeKind.Char or ResolvedTypeKind.UInt16 => " zeroext",
 			ResolvedTypeKind.SByte or ResolvedTypeKind.Int16 => " signext",
+			ResolvedTypeKind.Int32 or ResolvedTypeKind.UInt32 when RiscV => " signext",
 			_ => ""
 		};
+	}
+
+	/// <summary>
+	/// The result of a function the emitter writes itself that returns an 'int' of C to the runtime (a filter,
+	/// 'main'): on RISC-V the caller relies on the whole register.
+	/// </summary>
+	public string Int32Result => RiscV ? "signext i32" : "i32";
+
+	/// <summary>
+	/// The declaration of a function of the runtime ('declare ptr @name(ptr, i32)') for RISC-V: an 'int' is
+	/// handed over widened to the register, which the function relies on. A call takes that from the
+	/// declaration of the function it names.
+	/// </summary>
+	public static string RiscDeclaration(string declaration)
+	{
+		int open = declaration.IndexOf('('), close = declaration.LastIndexOf(')');
+		string parameters = string.Join(", ", declaration[(open + 1)..close].Split(", ").Select(parameter => parameter == "i32" ? "i32 signext" : parameter));
+		return declaration[..(open + 1)] + parameters + declaration[close..];
 	}
 
 	/// <summary>The integer a struct travels as on Windows, or 'ptr'.</summary>
@@ -152,7 +194,7 @@ internal sealed class LlvmCallRules
 	public static string Load(LlvmPassed passed, string memory, Func<string> name, Action<string> line)
 	{
 		var parts = passed.Parts!;
-		bool array = passed.Type.StartsWith('[');
+		bool array = passed.Type[0] is '[' or '{';
 		string whole = "poison";
 		for (int i = 0; i != parts.Count; ++i)
 		{
@@ -176,7 +218,7 @@ internal sealed class LlvmCallRules
 	public static void Store(LlvmPassed passed, string value, string memory, Func<string> name, Action<string> line)
 	{
 		var parts = passed.Parts!;
-		bool array = passed.Type.StartsWith('[');
+		bool array = passed.Type[0] is '[' or '{';
 		for (int i = 0; i != parts.Count; ++i)
 		{
 			string part = value;
@@ -301,6 +343,135 @@ internal sealed class LlvmCallRules
 		return true;
 	}
 
+	// ---- RISC-V ----
+
+	/// <summary>The two ways a struct travels on RISC-V: member by member where the registers allow it, and as integers.</summary>
+	/// <param name="Members">Member by member, or null for a struct that never travels so.</param>
+	/// <param name="MemberFloats">The floating point registers <paramref name="Members"/> takes.</param>
+	/// <param name="MemberIntegers">The integer registers <paramref name="Members"/> takes.</param>
+	/// <param name="Integers">In integer registers, or as the address of a copy.</param>
+	/// <param name="IntegerRegisters">The integer registers <paramref name="Integers"/> takes.</param>
+	private sealed record RiscForms(LlvmPassed? Members, int MemberFloats, int MemberIntegers, LlvmPassed Integers, int IntegerRegisters);
+
+	/// <summary>
+	/// How the next parameter is passed on RISC-V, as Clang counts the registers: a float or double takes an
+	/// integer register when no floating point register is left, and what does not fit takes what is left.
+	/// </summary>
+	private LlvmPassed RiscNext(ResolvedType type, ref int integers, ref int floats)
+	{
+		integers = Math.Max(integers, 0);
+		floats = Math.Max(floats, 0);
+		if (type.Kind != ResolvedTypeKind.Struct)
+		{
+			var kind = type;
+			while (kind.Kind == ResolvedTypeKind.Enum) kind = kind.ElementType!;
+			if (kind.Kind is ResolvedTypeKind.Single or ResolvedTypeKind.Double && floats > 0) --floats;
+			else integers = Math.Max(integers - 1, 0);
+			return new LlvmPassed(state.ValueType(type), false, "");
+		}
+
+		if (!risc.TryGetValue(type, out var forms)) risc.Add(type, forms = RiscClassify(type));
+		if (forms.Members is { } members && forms.MemberFloats <= floats && forms.MemberIntegers <= integers)
+		{
+			floats -= forms.MemberFloats;
+			integers -= forms.MemberIntegers;
+			return members;
+		}
+		integers = Math.Max(integers - forms.IntegerRegisters, 0);
+		return forms.Integers;
+	}
+
+	private RiscForms RiscClassify(ResolvedType type)
+	{
+		int size = state.Layout.SizeOf(type);
+		LlvmPassed integers;
+		int registers = size > 8 && size <= 16 ? 2 : 1;
+		if (size > 16) integers = new LlvmPassed("ptr", true, "");
+		else if (state.Layout.AlignOf(type) >= 16) integers = new LlvmPassed("i128", false, "");
+		else if (size <= 8) integers = new LlvmPassed("i" + (size * 8).ToString(CultureInfo.InvariantCulture), false, "");
+		else
+		{
+			integers = new LlvmPassed("[2 x i64]", false, "",
+				[new LlvmPart("i64", "i64", 0), new LlvmPart("i64", "i" + ((size - 8) * 8).ToString(CultureInfo.InvariantCulture), 8)]);
+		}
+
+		// One float or double, or two members of which one at least is a float or double: as a C compiler
+		// sees a struct of C with the same fields at the same places, which is what native code declares for
+		// a struct it is passed.
+		var members = new List<(int Offset, ResolvedType Type)>();
+		if (!RiscMembers(type, 0, members)) return new RiscForms(null, 0, 0, integers, registers);
+		members.Sort((left, right) => left.Offset.CompareTo(right.Offset));
+		int floats = members.Count(member => member.Type.Kind is ResolvedTypeKind.Single or ResolvedTypeKind.Double);
+
+		// The members lie where C puts the members of a struct that has only them: a struct with explicit
+		// layout whose members overlap is a union to C, and one with room between or behind them has more
+		// members there. Neither travels so.
+		int alignment = state.Layout.AlignOf(type), end = 0;
+		bool plain = true;
+		foreach (var member in members)
+		{
+			int memberAlignment = Math.Min(state.Layout.AlignOf(member.Type), alignment);
+			plain &= member.Offset == (end + memberAlignment - 1) / memberAlignment * memberAlignment;
+			end = member.Offset + state.Layout.SizeOf(member.Type);
+		}
+		plain &= size == (end + alignment - 1) / alignment * alignment;
+		if (floats == 0 || !plain) return new RiscForms(null, 0, 0, integers, registers);
+
+		var parts = new LlvmPart[members.Count];
+		for (int i = 0; i != parts.Length; ++i)
+		{
+			// an integer register holds an integer of the size of the member, a reference and an address too
+			string register = members[i].Type.Kind == ResolvedTypeKind.Single ? "float"
+				: members[i].Type.Kind == ResolvedTypeKind.Double ? "double"
+				: "i" + (state.Layout.SizeOf(members[i].Type) * 8).ToString(CultureInfo.InvariantCulture);
+			parts[i] = new LlvmPart(register, register, members[i].Offset);
+		}
+		string passedType = parts.Length == 1 ? parts[0].Register : "{ " + parts[0].Register + ", " + parts[1].Register + " }";
+		return new RiscForms(new LlvmPassed(passedType, false, "", parts), floats, members.Count - floats, integers, registers);
+	}
+
+	/// <summary>Notes the members of the struct at <paramref name="start"/>. False when it has more than two, or is bytes to C.</summary>
+	private bool RiscMembers(ResolvedType type, int start, List<(int Offset, ResolvedType Type)> members)
+	{
+		while (type.Kind == ResolvedTypeKind.Enum) type = type.ElementType!;
+		if (type.Kind != ResolvedTypeKind.Struct)
+		{
+			members.Add((start, type));
+			return members.Count <= 2;
+		}
+
+		// a vector struct is its bytes to C; a struct without fields is one byte, and bytes when it names a size
+		var fields = type.InstanceFields.ToList();
+		if (type.IsVector) return false;
+		if (fields.Count == 0)
+		{
+			if (state.Layout.SizeOf(type) != 1) return false;
+			members.Add((start, type));
+			return members.Count <= 2;
+		}
+
+		// a struct with one field that is larger than the field is an array of it, as in Classify; any other
+		// struct that names its size has bytes where its fields leave room
+		int structSize = state.Layout.SizeOf(type), count = 1;
+		if (fields.Count == 1 && type.Definition is { IsExplicitLayout: false })
+		{
+			count = Math.Max(1, structSize / Math.Max(1, state.Layout.SizeOf(fields[0].FieldType)));
+			if (count > 2) return false;
+		}
+		else if (type.Definition is { HasLayoutInfo: true, ClassSize: > 0 }) return false;
+
+		foreach (var field in fields)
+		{
+			int offset = state.Layout.FieldOffset(field);
+			int size = state.Layout.SizeOf(field.FieldType);
+			for (int i = 0; i != count; ++i)
+			{
+				if (!RiscMembers(field.FieldType, start + offset + i * size, members)) return false;
+			}
+		}
+		return true;
+	}
+
 	// ---- System V ----
 
 	private enum Half
@@ -407,6 +578,7 @@ internal sealed class LlvmCallRules
 	/// <param name="floats">The vector registers that are left; counted down.</param>
 	public LlvmPassed Next(ResolvedType type, ref int integers, ref int floats)
 	{
+		if (RiscV) return RiscNext(type, ref integers, ref floats);
 		if (type.Kind != ResolvedTypeKind.Struct)
 		{
 			var kind = type;
@@ -455,6 +627,7 @@ internal sealed class LlvmPassing
 	public LlvmPassing(LlvmCallRules rules, ResolvedType returnType)
 	{
 		this.rules = rules;
+		if (rules.RiscV) integers = 8;
 		if (returnType.Kind == ResolvedTypeKind.Struct && rules.Returned(returnType).ByAddress) --integers;
 	}
 

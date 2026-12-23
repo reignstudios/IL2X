@@ -210,7 +210,7 @@ internal sealed partial class LlvmMethodEmitter
 		{
 			// a small struct arrives as an integer of its size, which is its bytes, or as its two halves
 			string passedType = ParameterPassed(variable).Type, parameter = "%p" + Number(variable.Index);
-			if (LlvmCallRules.PairOf(passedType) is { } pair)
+			if (ParameterPassed(variable).Parts == null && LlvmCallRules.PairOf(passedType) is { } pair)
 			{
 				entry.Append("  ").Append(parameter).Append(".0 = extractvalue ").Append(passedType).Append(' ').Append(parameter).Append(", 0\n");
 				entry.Append(store).Append(pair[0]).Append(' ').Append(parameter).Append(".0, ptr ").Append(slot).Append(", align ").Append(alignment).Append('\n');

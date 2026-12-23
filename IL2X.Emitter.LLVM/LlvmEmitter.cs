@@ -57,9 +57,10 @@ public sealed partial class LlvmEmitter : IEmitter
 
 		var files = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 		string processor = LlvmSimd.Processor(context.Simd, target.Architecture, target.Platform.Equals(PlatformDescription.MacOs));
+		string moduleFlags = LlvmSimd.ModuleFlags(target.Architecture);
 		foreach (var module in modules)
 		{
-			if (!files.TryAdd(module.Name + ".ll", module.Write(processor))) throw new CompilationException($"Internal error: two modules are named '{module.Name}'");
+			if (!files.TryAdd(module.Name + ".ll", module.Write(processor, moduleFlags))) throw new CompilationException($"Internal error: two modules are named '{module.Name}'");
 		}
 		if (state.Bridge.IsUsed) files.Add(LlvmBridge.FileName, state.Bridge.Generate());
 		files.Add(LlvmRuntime.LayoutCheckFile, state.Runtime.GenerateLayoutCheck());
@@ -366,13 +367,13 @@ public sealed partial class LlvmEmitter : IEmitter
 		const string run = "il2x_main_run";
 		module.Define(run);
 		module.Functions.Append("\n; What the entry point does: starts the runtime and calls Main.\n");
-		module.Functions.Append("define internal i32 @").Append(run).Append("(i32 %argc, ptr %argv) #0 {\nentry:\n").Append(code).Append("}\n");
+		module.Functions.Append("define internal ").Append(state.Calls.Int32Result).Append(" @").Append(run).Append("(i32 %argc, ptr %argv) #0 {\nentry:\n").Append(code).Append("}\n");
 
 		// an exception that nothing of the program catches arrives here, when its finally blocks have run
 		string entryName = target.ForWindows ? "wmain" : "main";
 		module.Define(entryName);
 		module.Functions.Append("\n; The entry point of the executable. The arguments are texts of ").Append(target.ForWindows ? "UTF-16" : "UTF-8").Append(".\n");
-		module.Functions.Append("define i32 @").Append(entryName).Append("(i32 %argc, ptr %argv) #0 ").Append(state.Personality(module)).Append(" {\nentry:\n");
+		module.Functions.Append("define ").Append(state.Calls.Int32Result).Append(" @").Append(entryName).Append("(i32 %argc, ptr %argv) #0 ").Append(state.Personality(module)).Append(" {\nentry:\n");
 		module.Functions.Append("  %result = invoke i32 @").Append(run).Append("(i32 %argc, ptr %argv)\n          to label %done unwind label %unhandled\n");
 		module.Functions.Append("done:\n  ret i32 %result\n");
 		module.Functions.Append(state.CatchAll(module, "unhandled"));
@@ -505,7 +506,12 @@ public sealed partial class LlvmEmitter : IEmitter
 		}
 
 		foreach (string define in target.Platform.Defines) Add(define);
-		Add(target.Architecture == TargetArchitecture.Arm64 ? "IL2X_TARGET_ARCH_ARM64" : "IL2X_TARGET_ARCH_X64");
+		Add(target.Architecture switch
+		{
+			TargetArchitecture.Arm64 => "IL2X_TARGET_ARCH_ARM64",
+			TargetArchitecture.RiscV64 => "IL2X_TARGET_ARCH_RISCV64",
+			_ => "IL2X_TARGET_ARCH_X64"
+		});
 
 		// the thread safe runtime when the program can start a thread, the same question the analysis asks
 		if (state.Threads) Add(LlvmRuntimeFiles.ThreadsDefine);

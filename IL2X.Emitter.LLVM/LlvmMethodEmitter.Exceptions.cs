@@ -812,7 +812,7 @@ internal sealed partial class LlvmMethodEmitter
 
 		handlerFunctions.Append("\n; Whether region ").Append(Number(region.Id)).Append(" of ").Append(outerPart.Function)
 			.Append(" takes an exception: its filters, which the system runs while it looks for the handler\n");
-		handlerFunctions.Append("define internal i32 ").Append(function.Function).Append("(ptr %information, ptr %frame) #0");
+		handlerFunctions.Append("define internal ").Append(state.Calls.Int32Result).Append(' ').Append(function.Function).Append("(ptr %information, ptr %frame) #0");
 		if (function.Pads.Count != 0) handlerFunctions.Append(Personality());
 		handlerFunctions.Append(" {\nentry:\n").Append(EntryOf(function, recover.ToString())).Append(CodeOf(function)).Append("}\n");
 

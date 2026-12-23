@@ -66,7 +66,30 @@ internal sealed partial class LlvmTypeEmitter
 			if (incoming != null && code != null && incoming[i] != passed)
 			{
 				string name = "%" + unique + ".p" + Number(i);
-				if (!passed.ByAddress)
+				if (incoming[i].Parts != null || passed.Parts != null || (!incoming[i].ByAddress && !passed.ByAddress))
+				{
+					// It arrived in registers of one kind and goes on in registers of another kind, or one of
+					// the two is memory (RISC-V, where the registers that are left decide): through memory.
+					string memory = value;
+					int names = 0;
+					string NewName() => name + "." + Number(names++);
+					void Add(string line) => code.Append("  ").Append(line).Append('\n');
+					if (!incoming[i].ByAddress)
+					{
+						memory = name + ".m";
+						Add(memory + " = alloca " + state.ValueType(parameterTypes[i]) + ", align " + Number(state.Layout.AlignOf(parameterTypes[i])));
+						if (incoming[i].Parts != null) LlvmCallRules.Store(incoming[i], value, memory, NewName, Add);
+						else Add("store " + incoming[i].Type + " " + value + ", ptr " + memory + ", align 1");
+					}
+					if (passed.ByAddress) value = memory;
+					else if (passed.Parts != null) value = LlvmCallRules.Load(passed, memory, NewName, Add);
+					else
+					{
+						Add(name + " = load " + passed.Type + ", ptr " + memory + ", align 1");
+						value = name;
+					}
+				}
+				else if (!passed.ByAddress)
 				{
 					// it arrived in memory and goes on in registers
 					if (LlvmCallRules.PairOf(passed.Type) is { } pair)
@@ -81,6 +104,7 @@ internal sealed partial class LlvmTypeEmitter
 					{
 						code.Append("  ").Append(name).Append(" = load ").Append(passed.Type).Append(", ptr ").Append(value).Append(", align 1\n");
 					}
+					value = name;
 				}
 				else
 				{
@@ -98,8 +122,8 @@ internal sealed partial class LlvmTypeEmitter
 					{
 						code.Append("  store ").Append(incoming[i].Type).Append(' ').Append(value).Append(", ptr ").Append(name).Append(", align 1\n");
 					}
+					value = name;
 				}
-				value = name;
 			}
 			arguments.Add(passed.Text + (parameterTypes[i].Kind == ResolvedTypeKind.Struct ? "" : state.Calls.Extension(parameterTypes[i])) + " " + value);
 		}

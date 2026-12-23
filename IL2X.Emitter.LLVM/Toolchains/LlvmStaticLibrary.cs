@@ -51,7 +51,9 @@ public static class LlvmStaticLibrary
 		Directory.CreateDirectory(request.OutputDirectory);
 		var output = new StringBuilder();
 
-		var options = new StringBuilder("-c -Wall -O2 -DNDEBUG" + LlvmToolchain.MacArchitecture(request.Architecture));
+		var cross = LlvmCross.For(request.Architecture);
+		if (cross.Problem != null) return new LlvmStaticLibraryResult(false, null, cross.Problem);
+		var options = new StringBuilder("-c -Wall -O2 -DNDEBUG" + cross.Compile);
 		foreach (string define in request.Defines) options.Append(" -D").Append(define);
 		string sources = ToolRunner.WriteResponseFile(Path.Combine(request.ObjectDirectory, "sources.rsp"), request.Sources);
 		var (compileExit, compileText) = ToolRunner.Run(clang, options + " @\"" + sources + "\"", request.ObjectDirectory, environment);

@@ -19,7 +19,7 @@ internal sealed class LlvmEmitState
 		Strings = new LlvmStringTable(this);
 		Bridge = new LlvmBridge(this);
 		Threads = ThreadStarts.CanStartThreads(program.Methods);
-		Runtime = new LlvmRuntime(Threads, program.Simd, target.Llvm);
+		Runtime = new LlvmRuntime(Threads, program.Simd, target.Llvm, target.Architecture == TargetArchitecture.RiscV64);
 	}
 
 	public CompiledProgram Program { get; }
@@ -549,7 +549,7 @@ internal sealed class LlvmEmitState
 		{
 			var code = module.Functions;
 			code.Append("\n; Whether a catch of ").Append(string.Join(" or ", types.Select(type => type.FullName.ReplaceLineEndings(" ")))).Append(" takes an exception that looks for its handler\n");
-			code.Append("define internal i32 @").Append(name).Append("(ptr %information, ptr %frame) #0 {\n");
+			code.Append("define internal ").Append(Calls.Int32Result).Append(" @").Append(name).Append("(ptr %information, ptr %frame) #0 {\n");
 			code.Append("entry:\n");
 			for (int i = 0; i != types.Count; ++i)
 			{

@@ -53,6 +53,25 @@ internal static class LlvmSimd
 	}
 
 	/// <summary>
+	/// The features of RV64GC: the positive ones of the list Clang 23 writes for a C file of
+	/// riscv64-linux-gnu. The list of Clang also switches off every extension it knows and the program does
+	/// not use, which changes nothing.
+	/// </summary>
+	private const string RiscFeatures = "+64bit,+a,+c,+d,+f,+i,+m,+relax,+zaamo,+zalrsc,+zca,+zcd,+zicsr,+zmmul";
+
+	/// <summary>
+	/// What a module says about the whole of itself, as the last lines of its file; empty for most. RISC-V:
+	/// the calling rules its code is generated for ('lp64d': floating point values travel in the floating
+	/// point registers). The code generator reads them from the module when the program is linked as IR, and
+	/// would take the rules without those registers for a module that says nothing. The number of the node
+	/// is far from the ones of <see cref="LlvmAlias"/>.
+	/// </summary>
+	public static string ModuleFlags(TargetArchitecture architecture)
+	{
+		return architecture == TargetArchitecture.RiscV64 ? "\n!llvm.module.flags = !{!900}\n!900 = !{i32 1, !\"target-abi\", !\"lp64d\"}\n" : "";
+	}
+
+	/// <summary>
 	/// The processor every function of a program names: the attributes "target-cpu", "target-features" and
 	/// "tune-cpu" as Clang writes them for the C files of the program.
 	///
@@ -68,6 +87,9 @@ internal static class LlvmSimd
 		// macOS: every Mac with an ARM64 processor has at least the one Clang compiles C for there, and the
 		// processor brings its features with it, under whatever names the LLVM of an Xcode has for them
 		if (architecture == TargetArchitecture.Arm64 && mac) return "\"target-cpu\"=\"apple-m1\"";
+
+		// RISC-V: RV64GC, the processor Linux distributions are built for, as Clang 23 names its features
+		if (architecture == TargetArchitecture.RiscV64) return "\"target-cpu\"=\"generic-rv64\" \"target-features\"=\"" + RiscFeatures + "\"";
 		if (architecture == TargetArchitecture.Arm64) return "\"target-cpu\"=\"generic\" \"target-features\"=\"+neon,+outline-atomics,+v8a\"";
 		return "\"target-cpu\"=\"x86-64\" \"target-features\"=\"" + Features(simd) + "\" \"tune-cpu\"=\"generic\"";
 	}
