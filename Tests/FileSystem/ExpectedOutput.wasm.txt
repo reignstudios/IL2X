@@ -122,14 +122,14 @@ delete a missing directory and all in it: DirectoryNotFoundException
 delete a missing file: fine
 delete a file in a missing directory: DirectoryNotFoundException
 delete a directory as a file: UnauthorizedAccessException
-delete a file as a directory: DirectoryNotFoundException
+delete a file as a directory: IOException
 create a directory where a file is: IOException
 create a directory below a file: IOException
 create a directory '': ArgumentException
 open a missing file: FileNotFoundException
 open a file in a missing directory: DirectoryNotFoundException
 create a file in a missing directory: DirectoryNotFoundException
-open a directory: fine
+open a directory: UnauthorizedAccessException
 attributes of a missing file: FileNotFoundException
 attributes in a missing directory: DirectoryNotFoundException
 current directory that is missing: DirectoryNotFoundException
