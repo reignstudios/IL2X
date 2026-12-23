@@ -7,7 +7,8 @@ namespace System.Runtime.Intrinsics.Arm
 	/// Instructions every ARM CPU has. As all hardware intrinsic classes, <see cref="IsSupported"/> is a constant
 	/// of the SIMD level a program is compiled for, and code behind a false check is not compiled.
 	///
-	/// The ARM classes are compiled with the cross compilers of this machine, but have not run on an ARM CPU yet.
+	/// The ARM classes are tested on ARM64 (Linux, Windows and macOS). On 32 bit ARM they have not run yet: no test
+	/// machine has such a processor.
 	/// </summary>
 	[InstructionSet(InstructionSet.ArmBase)]
 	public abstract unsafe class ArmBase

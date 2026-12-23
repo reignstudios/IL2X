@@ -14,7 +14,8 @@ namespace System.Runtime.Intrinsics.Arm
 	/// The cross platform vector types (Vector128, Vector&lt;T&gt;) do not use these methods yet: they run their
 	/// portable implementation on ARM and report IsHardwareAccelerated as false.
 	///
-	/// The ARM classes are compiled with the cross compilers of this machine, but have not run on an ARM CPU yet.
+	/// The ARM classes are tested on ARM64 (Linux, Windows and macOS). On 32 bit ARM they have not run yet: no test
+	/// machine has such a processor.
 	/// </summary>
 	[InstructionSet(InstructionSet.AdvSimd)]
 	public abstract unsafe class AdvSimd : ArmBase
