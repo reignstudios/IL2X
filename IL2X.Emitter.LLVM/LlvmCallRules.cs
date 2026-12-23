@@ -9,11 +9,23 @@ namespace IL2X.Emitter.LLVM;
 /// <param name="Type">Its LLVM type in a signature: the type of the value, the integer or the pair a small struct travels as, or 'ptr'.</param>
 /// <param name="ByAddress">A struct that travels as the address of memory that holds it.</param>
 /// <param name="Attributes">What follows the type of such a parameter in a signature and in a call, with a space before it; empty for most.</param>
-internal readonly record struct LlvmPassed(string Type, bool ByAddress, string Attributes)
+/// <param name="Parts">
+/// Where the type the struct travels as is not what its memory holds (ARM64: an integer wider than the
+/// struct, an array of registers), the parts it is put together of. Null where <paramref name="Type"/> is
+/// read from the memory of the struct as it is, or is the pair <see cref="LlvmCallRules.PairOf"/> reads.
+/// One list for each type, so two values of the same type are equal.
+/// </param>
+internal readonly record struct LlvmPassed(string Type, bool ByAddress, string Attributes, IReadOnlyList<LlvmPart>? Parts = null)
 {
 	/// <summary>The type with what follows it: how the parameter stands in a signature, and the argument in a call before its value.</summary>
 	public string Text => Type + Attributes;
 }
+
+/// <summary>
+/// One register of a struct that travels in registers: the type it has there, the type its bytes have in the
+/// memory of the struct (narrower when the struct ends inside the register), and where they lie.
+/// </summary>
+internal readonly record struct LlvmPart(string Register, string Memory, int Offset);
 
 /// <summary>
 /// The calling rules of the platform the program is for: how the C compiler of that platform passes the same
@@ -31,20 +43,34 @@ internal readonly record struct LlvmPassed(string Type, bool ByAddress, string A
 /// are left do not hold all of it: so how a struct is passed depends on the parameters before it, and
 /// <see cref="LlvmPassing"/> counts them. A larger struct is returned through a hidden first argument, which
 /// takes an integer register.
+///
+/// Linux on ARM64 (the rules of the processor, AAPCS64), as Clang writes them: a struct of one to four
+/// members that are all float or all double travels in that many vector registers ('[4 x float]'). Any
+/// other struct of up to 16 bytes travels in one or two integer registers: 'i64' as an argument and an
+/// integer of its own size as a result when it has up to 8 bytes, '[2 x i64]' above that, and 'i128' when it
+/// is aligned to 16 bytes. The array is what makes LLVM pass all of it in registers or all of it on the
+/// stack, so nothing depends on the parameters before it. A larger struct is passed as the address of a
+/// copy the caller made, and returned into memory whose address has a register of its own ('sret'). Small
+/// integers are passed as they are: the function that receives one widens it.
 /// </summary>
 internal sealed class LlvmCallRules
 {
 	private readonly LlvmEmitState state;
 	private readonly Dictionary<ResolvedType, string[]?> halves = [];
+	private readonly Dictionary<ResolvedType, (LlvmPassed Argument, LlvmPassed Result)> arm = [];
 
-	public LlvmCallRules(LlvmEmitState state, bool windows)
+	public LlvmCallRules(LlvmEmitState state, bool windows, TargetArchitecture architecture)
 	{
 		this.state = state;
 		Windows = windows;
+		Arm64 = architecture == TargetArchitecture.Arm64;
 	}
 
-	/// <summary>The rules of Windows; those of System V otherwise.</summary>
+	/// <summary>The rules of Windows; those of System V or of ARM64 otherwise.</summary>
 	public bool Windows { get; }
+
+	/// <summary>The rules of ARM64 (AAPCS64).</summary>
+	public bool Arm64 { get; }
 
 	/// <summary>How a function returns a value of the type. <see cref="LlvmPassed.ByAddress"/>: into memory the caller names with a hidden first argument.</summary>
 	public LlvmPassed Returned(ResolvedType type)
@@ -55,6 +81,7 @@ internal sealed class LlvmCallRules
 			string integer = WindowsInteger(type);
 			return new LlvmPassed(integer, integer == "ptr", "");
 		}
+		if (Arm64) return ArmPassed(type).Result;
 		return Halves(type) is { } parts ? new LlvmPassed(Join(parts), false, "") : new LlvmPassed("ptr", true, "");
 	}
 
@@ -66,7 +93,7 @@ internal sealed class LlvmCallRules
 	/// </summary>
 	public string Extension(ResolvedType type)
 	{
-		if (Windows) return "";
+		if (Windows || Arm64) return "";
 		while (type.Kind == ResolvedTypeKind.Enum) type = type.ElementType!;
 		return type.Kind switch
 		{
@@ -98,6 +125,172 @@ internal sealed class LlvmCallRules
 		if (!passedType.StartsWith('{')) return null;
 		int comma = passedType.IndexOf(',');
 		return [passedType[2..comma], passedType[(comma + 2)..^2]];
+	}
+
+	/// <summary>The types of the registers of a struct that travels as a pair or as an array of registers ('[2 x i64]'), or null for any other type.</summary>
+	public static string[]? RegistersOf(string passedType)
+	{
+		if (PairOf(passedType) is { } pair) return pair;
+		if (!passedType.StartsWith('[')) return null;
+		int x = passedType.IndexOf(" x ", StringComparison.Ordinal);
+		return Enumerable.Repeat(passedType[(x + 3)..^1], int.Parse(passedType.AsSpan(1, x - 1), NumberStyles.None, CultureInfo.InvariantCulture)).ToArray();
+	}
+
+	/// <summary>
+	/// Reads a struct from its memory into the value it travels as (<see cref="LlvmPassed.Parts"/>). The name
+	/// of the value; <paramref name="line"/> is given the instructions, and <paramref name="name"/> a new
+	/// name for a value each time.
+	/// </summary>
+	public static string Load(LlvmPassed passed, string memory, Func<string> name, Action<string> line)
+	{
+		var parts = passed.Parts!;
+		bool array = passed.Type.StartsWith('[');
+		string whole = "poison";
+		for (int i = 0; i != parts.Count; ++i)
+		{
+			string address = Part(parts[i], memory, name, line), read = name(), value = read;
+			line(read + " = load " + parts[i].Memory + ", ptr " + address + ", align 1");
+			if (parts[i].Memory != parts[i].Register)
+			{
+				value = name();
+				line(value + " = zext " + parts[i].Memory + " " + read + " to " + parts[i].Register);
+			}
+			if (!array) return value;
+
+			string next = name();
+			line(next + " = insertvalue " + passed.Type + " " + whole + ", " + parts[i].Register + " " + value + ", " + i.ToString(CultureInfo.InvariantCulture));
+			whole = next;
+		}
+		return whole;
+	}
+
+	/// <summary>Writes a struct that arrived as <paramref name="value"/> (<see cref="LlvmPassed.Parts"/>) into memory.</summary>
+	public static void Store(LlvmPassed passed, string value, string memory, Func<string> name, Action<string> line)
+	{
+		var parts = passed.Parts!;
+		bool array = passed.Type.StartsWith('[');
+		for (int i = 0; i != parts.Count; ++i)
+		{
+			string part = value;
+			if (array)
+			{
+				part = name();
+				line(part + " = extractvalue " + passed.Type + " " + value + ", " + i.ToString(CultureInfo.InvariantCulture));
+			}
+			if (parts[i].Memory != parts[i].Register)
+			{
+				string narrow = name();
+				line(narrow + " = trunc " + parts[i].Register + " " + part + " to " + parts[i].Memory);
+				part = narrow;
+			}
+			line("store " + parts[i].Memory + " " + part + ", ptr " + Part(parts[i], memory, name, line) + ", align 1");
+		}
+	}
+
+	/// <summary>The address of a part of a struct in memory.</summary>
+	private static string Part(LlvmPart part, string memory, Func<string> name, Action<string> line)
+	{
+		if (part.Offset == 0) return memory;
+
+		string address = name();
+		line(address + " = getelementptr i8, ptr " + memory + ", i64 " + part.Offset.ToString(CultureInfo.InvariantCulture));
+		return address;
+	}
+
+	// ---- ARM64 ----
+
+	private (LlvmPassed Argument, LlvmPassed Result) ArmPassed(ResolvedType type)
+	{
+		if (!arm.TryGetValue(type, out var known)) arm.Add(type, known = ArmClassify(type));
+		return known;
+	}
+
+	private (LlvmPassed Argument, LlvmPassed Result) ArmClassify(ResolvedType type)
+	{
+		int size = state.Layout.SizeOf(type);
+		if (Homogeneous(type) is var (element, count, width))
+		{
+			var registers = new LlvmPart[count];
+			for (int i = 0; i != count; ++i) registers[i] = new LlvmPart(element, element, i * width);
+			var vectors = new LlvmPassed("[" + count.ToString(CultureInfo.InvariantCulture) + " x " + element + "]", false, "", registers);
+			return (vectors, vectors);
+		}
+		if (size > 16)
+		{
+			// the address of a copy, which is the callee's
+			var memory = new LlvmPassed("ptr", true, "");
+			return (memory, memory);
+		}
+		if (state.Layout.AlignOf(type) >= 16)
+		{
+			var wide = new LlvmPassed("i128", false, "");
+			return (wide, wide);
+		}
+		if (size <= 8)
+		{
+			string exact = "i" + (size * 8).ToString(CultureInfo.InvariantCulture);
+			var result = new LlvmPassed(exact, false, "");
+			return (size == 8 ? result : new LlvmPassed("i64", false, "", [new LlvmPart("i64", exact, 0)]), result);
+		}
+		string last = "i" + ((size - 8) * 8).ToString(CultureInfo.InvariantCulture);
+		var pair = new LlvmPassed("[2 x i64]", false, "", [new LlvmPart("i64", "i64", 0), new LlvmPart("i64", last, 8)]);
+		return (pair, pair);
+	}
+
+	/// <summary>
+	/// The member type, the number of members and the size of a member of a struct that is one to four floats
+	/// or one to four doubles and nothing else, as a C compiler sees a struct of C with the same fields at the
+	/// same places; null for any other struct.
+	/// </summary>
+	private (string Element, int Count, int Width)? Homogeneous(ResolvedType type)
+	{
+		var members = new SortedDictionary<int, ResolvedTypeKind>();
+		if (!Members(type, 0, members) || members.Count == 0) return null;
+
+		var kind = members.Values.First();
+		if (kind is not (ResolvedTypeKind.Single or ResolvedTypeKind.Double)) return null;
+		int width = kind == ResolvedTypeKind.Single ? 4 : 8, next = 0;
+		if (state.Layout.SizeOf(type) != members.Count * width) return null;
+		foreach (var (offset, member) in members)
+		{
+			if (member != kind || offset != next) return null;
+			next += width;
+		}
+		return (kind == ResolvedTypeKind.Single ? "float" : "double", members.Count, width);
+	}
+
+	/// <summary>Notes the members of the struct at <paramref name="start"/> by their place. False when it has more than four, or one that is not a number where another one is.</summary>
+	private bool Members(ResolvedType type, int start, SortedDictionary<int, ResolvedTypeKind> members)
+	{
+		while (type.Kind == ResolvedTypeKind.Enum) type = type.ElementType!;
+		if (type.Kind != ResolvedTypeKind.Struct)
+		{
+			if (members.TryGetValue(start, out var other) && other != type.Kind) return false;
+			members[start] = type.Kind;
+			return members.Count <= 4;
+		}
+
+		// a vector struct is its bytes to C (the struct the bridge declares for it)
+		var fields = type.InstanceFields.ToList();
+		if (type.IsVector || fields.Count == 0) return false;
+
+		// a struct with one field that is larger than the field is an array of it, as in Classify
+		int structSize = state.Layout.SizeOf(type), count = 1;
+		if (fields.Count == 1 && type.Definition is { IsExplicitLayout: false })
+		{
+			count = Math.Max(1, structSize / Math.Max(1, state.Layout.SizeOf(fields[0].FieldType)));
+			if (count > 4) return false;
+		}
+		foreach (var field in fields)
+		{
+			int offset = state.Layout.FieldOffset(field);
+			int size = state.Layout.SizeOf(field.FieldType);
+			for (int i = 0; i != count; ++i)
+			{
+				if (!Members(field.FieldType, start + offset + i * size, members)) return false;
+			}
+		}
+		return true;
 	}
 
 	// ---- System V ----
@@ -219,6 +412,7 @@ internal sealed class LlvmCallRules
 			string integer = WindowsInteger(type);
 			return new LlvmPassed(integer, integer == "ptr", "");
 		}
+		if (Arm64) return ArmPassed(type).Argument;
 
 		if (Halves(type) is { } parts)
 		{

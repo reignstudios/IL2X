@@ -847,20 +847,20 @@ internal sealed partial class LlvmMethodEmitter
 	/// register still holds the value afterwards. A struct that is returned through memory lies in memory of
 	/// the caller, which its frame names. A struct that is returned in two registers (the System V rules) has
 	/// a slot for each half that can hold a reference: a half of 8 bytes that is an integer. One store of the
-	/// pair would write 16 bytes into a slot of 8.
+	/// pair would write 16 bytes into a slot of 8. The same holds for the two registers of ARM64 ('[2 x i64]').
 	/// </summary>
 	private void KeepReturned(Value value, ResolvedType type)
 	{
 		if (!precise || !state.Threads || part != root || state.ReturnsUnrooted) return;
 		if (!IsRootValue(type) && !IsRootStruct(type)) return;
-		string[]? pair = LlvmCallRules.PairOf(value.Type);
+		string[]? pair = LlvmCallRules.RegistersOf(value.Type);
 		if (pair == null)
 		{
 			keepsReturned = true;
 			FrameOnlyLine("store " + value.Type + " " + value.Text + ", ptr " + ReturnedSlot + ", align 8");
 			return;
 		}
-		for (int half = 0; half < 2; half++)
+		for (int half = 0; half < Math.Min(2, pair.Length); half++)
 		{
 			if (pair[half] != "i64") continue;
 			string name = NewValue();

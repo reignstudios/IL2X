@@ -56,10 +56,10 @@ public sealed partial class LlvmEmitter : IEmitter
 		foreach (string stale in Directory.EnumerateFiles(sourceDirectory).Where(file => Path.GetExtension(file) is ".ll" or ".c" or ".h")) File.Delete(stale);
 
 		var files = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-		string features = LlvmSimd.Features(context.Simd);
+		string processor = LlvmSimd.Processor(context.Simd, target.Architecture);
 		foreach (var module in modules)
 		{
-			if (!files.TryAdd(module.Name + ".ll", module.Write(features))) throw new CompilationException($"Internal error: two modules are named '{module.Name}'");
+			if (!files.TryAdd(module.Name + ".ll", module.Write(processor))) throw new CompilationException($"Internal error: two modules are named '{module.Name}'");
 		}
 		if (state.Bridge.IsUsed) files.Add(LlvmBridge.FileName, state.Bridge.Generate());
 		files.Add(LlvmRuntime.LayoutCheckFile, state.Runtime.GenerateLayoutCheck());
@@ -504,7 +504,7 @@ public sealed partial class LlvmEmitter : IEmitter
 		}
 
 		foreach (string define in target.Platform.Defines) Add(define);
-		Add("IL2X_TARGET_ARCH_X64");
+		Add(target.Architecture == TargetArchitecture.Arm64 ? "IL2X_TARGET_ARCH_ARM64" : "IL2X_TARGET_ARCH_X64");
 
 		// the thread safe runtime when the program can start a thread, the same question the analysis asks
 		if (state.Threads) Add(LlvmRuntimeFiles.ThreadsDefine);

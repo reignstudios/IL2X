@@ -219,6 +219,11 @@ internal sealed partial class LlvmMethodEmitter
 				entry.Append(store).Append(pair[1]).Append(' ').Append(parameter).Append(".1, ptr ").Append(parameter).Append(".at, align ")
 					.Append(Number(Math.Min(8, state.Layout.AlignOf(variable.Type)))).Append('\n');
 			}
+			else if (ParameterPassed(variable).Parts != null)
+			{
+				int names = 0;
+				LlvmCallRules.Store(ParameterPassed(variable), parameter, slot, () => parameter + "." + Number(names++), line => entry.Append("  ").Append(line).Append('\n'));
+			}
 			else
 			{
 				entry.Append(store).Append(passedType).Append(' ').Append(parameter).Append(", ptr ").Append(slot)
@@ -297,8 +302,11 @@ internal sealed partial class LlvmMethodEmitter
 	}
 
 	/// <summary>The bytes of a small struct as the integer it is passed and returned as, or as the pair of its two halves.</summary>
-	private Value LoadPassed(Value value, string passedType)
+	private Value LoadPassed(Value value, LlvmPassed passed)
 	{
+		string passedType = passed.Type;
+		if (passed.Parts != null) return new Value(LlvmCallRules.Load(passed, value.Text, NewValue, Line), passedType);
+
 		string result = NewValue();
 		if (LlvmCallRules.PairOf(passedType) is { } pair)
 		{
@@ -314,8 +322,14 @@ internal sealed partial class LlvmMethodEmitter
 	}
 
 	/// <summary>Writes a small struct that arrived as an integer or as a pair (<see cref="LoadPassed"/>) into memory of the function.</summary>
-	private void StorePassed(string value, string passedType, string memory, int alignment)
+	private void StorePassed(string value, LlvmPassed passed, string memory, int alignment)
 	{
+		string passedType = passed.Type;
+		if (passed.Parts != null)
+		{
+			LlvmCallRules.Store(passed, value, memory, NewValue, Line);
+			return;
+		}
 		if (LlvmCallRules.PairOf(passedType) is { } pair)
 		{
 			string first = NewValue(), second = NewValue();
@@ -1362,7 +1376,7 @@ internal sealed partial class LlvmMethodEmitter
 			{
 				string memory = value.Text;
 				bool handedOver = calleeKeeps && value.Fresh && IsRootStruct(parameterType);
-				value = LoadPassed(value, passedType);
+				value = LoadPassed(value, passed);
 
 				// precise roots: the callee has the value now, and the memory it came back into would keep it alive beyond that
 				if (handedOver) Line("call void " + state.Runtime.Function(module, "llvm.memset.p0.i64") + "(ptr " + memory + ", i8 0, i64 " + Number(state.Layout.SizeOf(parameterType)) + ", i1 false)");
@@ -1414,7 +1428,7 @@ internal sealed partial class LlvmMethodEmitter
 		{
 			string bytes = NewValue();
 			Line(bytes + " = call " + passedType + " " + function + "(" + arguments + ")");
-			StorePassed(bytes, passedType, memory, state.Layout.AlignOf(returnType));
+			StorePassed(bytes, returned, memory, state.Layout.AlignOf(returnType));
 		}
 		return new Value(memory, state.ValueType(returnType), Fresh: true);
 	}
@@ -1600,7 +1614,7 @@ internal sealed partial class LlvmMethodEmitter
 							Line("ret void");
 							break;
 						}
-						value = LoadPassed(value, passedType);
+						value = LoadPassed(value, returned);
 					}
 					KeepReturned(value, method.ReturnType);
 					Line("ret " + value.Type + " " + value.Text);

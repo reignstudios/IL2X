@@ -52,8 +52,25 @@ internal static class LlvmSimd
 		return string.Concat(sets.Where(entry => simd.IsSupported(entry.Set)).Select(entry => " " + entry.Options));
 	}
 
+	/// <summary>
+	/// The processor every function of a program names: the attributes "target-cpu", "target-features" and
+	/// "tune-cpu" as Clang writes them for the C files of the program.
+	///
+	/// ARM64 (Linux): Clang compiles for 'generic' with NEON, and for atomic operations that are functions of
+	/// the C library where the processor of the run has better ones ('outline-atomics'). Clang 22 names two
+	/// more features, '+fp-armv8', which NEON brings with it, and '-fmv', which switches off what is off;
+	/// Clang 15 does not know the second. The three here are what every LLVM from 15 on reads, and they are
+	/// the same set of features to LLVM as what either Clang writes, which is what counts when LLVM makes a
+	/// function part of another one. The SIMD levels add nothing there: arm64-v1 is NEON.
+	/// </summary>
+	public static string Processor(SimdDescription simd, TargetArchitecture architecture)
+	{
+		if (architecture == TargetArchitecture.Arm64) return "\"target-cpu\"=\"generic\" \"target-features\"=\"+neon,+outline-atomics,+v8a\"";
+		return "\"target-cpu\"=\"x86-64\" \"target-features\"=\"" + Features(simd) + "\" \"tune-cpu\"=\"generic\"";
+	}
+
 	/// <summary>The value of "target-features" of every function of a program of the level, as Clang writes it for <see cref="ClangOptions"/>.</summary>
-	public static string Features(SimdDescription simd)
+	private static string Features(SimdDescription simd)
 	{
 		var features = new SortedSet<string>(baseFeatures, StringComparer.Ordinal);
 		foreach (var entry in sets)
@@ -89,11 +106,32 @@ internal static class LlvmSimd
 	/// <summary>
 	/// The vector type of the C compiler a vector struct is passed to an intrinsic as, as the
 	/// IL2X_SIMD_VECTOR_* macros of il2x_simd.h name it; null when the level has no such type. The same types
-	/// the C emitter converts to (CEmitState.NativeVectorKind), for x86: the target has no other architecture.
+	/// the C emitter converts to (CEmitState.NativeVectorKind).
 	/// </summary>
 	public static string? NativeVectorKind(ResolvedType type, SimdDescription simd)
 	{
-		if (!type.IsNativeVector || type.GenericArguments.Count != 1 || !simd.IsX86) return null;
+		if (!type.IsNativeVector || type.GenericArguments.Count != 1) return null;
+		if (simd.IsArm)
+		{
+			if (type.VectorBits != 128 || !simd.IsSupported(InstructionSet.AdvSimd)) return null;
+			return type.GenericArguments[0].Kind switch
+			{
+				ResolvedTypeKind.SByte => "S8X16",
+				ResolvedTypeKind.Byte => "U8X16",
+				ResolvedTypeKind.Int16 => "S16X8",
+				ResolvedTypeKind.UInt16 => "U16X8",
+				ResolvedTypeKind.Int32 => "S32X4",
+				ResolvedTypeKind.UInt32 => "U32X4",
+				ResolvedTypeKind.Int64 => "S64X2",
+				ResolvedTypeKind.UInt64 => "U64X2",
+				ResolvedTypeKind.IntPtr => simd.Is64Bit ? "S64X2" : "S32X4",
+				ResolvedTypeKind.UIntPtr => simd.Is64Bit ? "U64X2" : "U32X4",
+				ResolvedTypeKind.Single => "F32X4",
+				ResolvedTypeKind.Double => simd.Is64Bit ? "F64X2" : null,
+				_ => null
+			};
+		}
+		if (!simd.IsX86) return null;
 
 		string suffix = type.GenericArguments[0].Kind switch
 		{
