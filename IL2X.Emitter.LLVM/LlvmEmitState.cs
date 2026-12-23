@@ -627,6 +627,17 @@ internal sealed class LlvmEmitState
 	public bool WindowsUnwinder => Calls.Windows;
 
 	/// <summary>
+	/// The filter functions are marked as in use for the linker (<see cref="LlvmModule.Keep"/>): macOS on
+	/// ARM64. The linker of Xcode 26 (ld-1230) drops the unwind tables of every function of a release build
+	/// that it reaches from no function in use, and it does not follow the way a filter function is reached:
+	/// the tables of the method name it as the type of a catch. A filter function has tables of its own and
+	/// keeps them, but what only filters call lost them, and an exception thrown there never arrived at the
+	/// pad of the filter: it ended the program. On x64 the same functions are found through the DWARF tables,
+	/// which the object files of ARM64 do not have beside the compact ones.
+	/// </summary>
+	public bool LinkerForgetsFilters => Calls.Mac && Calls.Arm64;
+
+	/// <summary>
 	/// The function the runtime is given in the place of a method it calls with nothing of the program below
 	/// it on the stack (<see cref="LlvmRuntimeFiles.TakesEntryFunction"/>), as a value: it calls the method,
 	/// and an exception that leaves the method is reported and ends the program there, before the system

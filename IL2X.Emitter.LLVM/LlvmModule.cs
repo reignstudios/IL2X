@@ -23,11 +23,12 @@ internal sealed class LlvmModule
 	/// the same CPU and features (<see cref="LlvmSimd.Processor"/>), and tables for unwinding, which the
 	/// system reads to carry an exception through a function. None of them says that it throws nothing
 	/// (nounwind): LLVM finds that out for the functions it is true of, and drops the handlers around a call
-	/// of one that says so.
+	/// of one that says so. The tables are the full ones ('uwtable'), unless the platform names its own
+	/// (macOS on ARM64, see <see cref="LlvmSimd.Processor"/>).
 	/// </summary>
 	private static string CommonAttributes(string processor)
 	{
-		return "uwtable " + processor;
+		return processor.StartsWith("uwtable", StringComparison.Ordinal) ? processor : "uwtable " + processor;
 	}
 
 	/// <summary>The attributes of a call that does not return (the functions that throw).</summary>
@@ -85,6 +86,14 @@ internal sealed class LlvmModule
 	/// <summary>The module uses the symbol; <paramref name="declaration"/> is the line that declares it in a module that does not define it.</summary>
 	public void Declare(string name, string declaration) => declared.TryAdd(name, declaration);
 
+	private readonly List<string> kept = [];
+
+	/// <summary>
+	/// A function of this module the linker has to take for one that is in use ('llvm.used', which marks its
+	/// symbol), although no code names it. See <see cref="LlvmEmitState.LinkerForgetsFilters"/>.
+	/// </summary>
+	public void Keep(string function) => kept.Add(function);
+
 	/// <summary>A name for a constant only this module sees (the data of an array initializer, a type name).</summary>
 	public string NewPrivateName(string prefix) => "@" + prefix + "." + nextPrivateId++.ToString(CultureInfo.InvariantCulture);
 
@@ -105,6 +114,12 @@ internal sealed class LlvmModule
 			if (first) output.Append('\n');
 			first = false;
 			output.Append(declaration).Append('\n');
+		}
+
+		if (kept.Count != 0)
+		{
+			output.Append("\n@llvm.used = appending global [").Append(kept.Count.ToString(CultureInfo.InvariantCulture)).Append(" x ptr] [")
+				.AppendJoin(", ", kept.Select(function => "ptr " + function)).Append("], section \"llvm.metadata\"\n");
 		}
 
 		if (Functions.Length != 0)

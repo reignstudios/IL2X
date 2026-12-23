@@ -815,6 +815,7 @@ internal sealed partial class LlvmMethodEmitter
 		handlerFunctions.Append("define internal ").Append(state.Calls.Int32Result).Append(' ').Append(function.Function).Append("(ptr %information, ptr %frame) #0");
 		if (function.Pads.Count != 0) handlerFunctions.Append(Personality());
 		handlerFunctions.Append(" {\nentry:\n").Append(EntryOf(function, recover.ToString())).Append(CodeOf(function)).Append("}\n");
+		if (state.LinkerForgetsFilters) module.Keep(function.Function);
 
 		(part, contextAnchor, contextRegion, contextHandler, unwind, unwindKnown) = (outerPart, outerAnchor, outerRegion, outerHandler, outerUnwind, outerKnown);
 		return function.Function;

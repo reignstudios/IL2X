@@ -86,7 +86,13 @@ internal static class LlvmSimd
 	{
 		// macOS: every Mac with an ARM64 processor has at least the one Clang compiles C for there, and the
 		// processor brings its features with it, under whatever names the LLVM of an Xcode has for them
-		if (architecture == TargetArchitecture.Arm64 && mac) return "\"target-cpu\"=\"apple-m1\"";
+		// Its unwind tables are for calls only and it keeps the frame pointer, both as Clang writes it for C
+		// there. The compact unwind tables of macOS describe an ARM64 function only when it has a frame
+		// pointer and nothing is said about the instructions that end it; LLVM writes the DWARF form for any
+		// other, the linker of Xcode loses that form for some functions (LlvmToolchain.MacUnwindTables), and
+		// an exception thrown in a filter then ends the program. LlvmModule takes the table attribute from
+		// here.
+		if (architecture == TargetArchitecture.Arm64 && mac) return "uwtable(sync) \"frame-pointer\"=\"non-leaf\" \"target-cpu\"=\"apple-m1\"";
 
 		// RISC-V: RV64GC, the processor Linux distributions are built for, as Clang 23 names its features
 		if (architecture == TargetArchitecture.RiscV64) return "\"target-cpu\"=\"generic-rv64\" \"target-features\"=\"" + RiscFeatures + "\"";
