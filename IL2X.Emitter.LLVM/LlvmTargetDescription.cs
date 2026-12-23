@@ -100,17 +100,16 @@ public sealed class LlvmTargetDescription : TargetDescription
 
 	/// <summary>
 	/// The layout of objects, the calls and the exceptions are those of Windows, of Linux or of macOS on x64,
-	/// or of Linux on ARM64, so nothing else is generated, built or not. Building needs the system the program is for, and its
+	/// or of Linux or macOS on ARM64, so nothing else is generated, built or not. Building needs the system the program is for, and its
 	/// Clang. Linux and macOS have the same calls and exceptions there (the System V rules, the unwinder of
 	/// the Itanium C++ ABI), so the code generated for the two is the same.
 	/// </summary>
 	public override bool CanBuild(out string reason)
 	{
 		reason = "";
-		bool armLinux = Architecture == TargetArchitecture.Arm64 && Platform.Equals(PlatformDescription.Linux);
-		if (Architecture != TargetArchitecture.X64 && !armLinux)
+		if (Architecture != TargetArchitecture.X64 && (Architecture != TargetArchitecture.Arm64 || ForWindows))
 		{
-			reason = $"The LLVM target only generates code for x64, and for ARM64 on Linux, so far, not for {Architecture.ToString().ToLowerInvariant()} on {Platform.Id}";
+			reason = $"The LLVM target only generates code for x64, and for ARM64 on Linux and macOS, so far, not for {Architecture.ToString().ToLowerInvariant()} on {Platform.Id}";
 			return false;
 		}
 		if (!ForWindows && !Platform.Equals(PlatformDescription.Linux) && !Platform.Equals(PlatformDescription.MacOs))
@@ -124,9 +123,10 @@ public sealed class LlvmTargetDescription : TargetDescription
 			reason = $"The LLVM target builds a program for {Platform.Id} on that system only; pass --no-build to only generate the code";
 			return false;
 		}
-		if (!GenerateOnly && !ForWindows && Architecture != SimdDescription.HostArchitecture)
+		if (!GenerateOnly && !ForWindows && !OperatingSystem.IsMacOS() && Architecture != SimdDescription.HostArchitecture)
 		{
-			// the Clang of the system is not told a processor, so it compiles for its own
+			// the Clang of the system is not told a processor, so it compiles for its own (the one of Xcode
+			// is told: a Mac builds for both processors)
 			reason = $"The LLVM target builds with the Clang of this machine for its own processor ({SimdDescription.HostArchitecture.ToString().ToLowerInvariant()}), not for {Architecture.ToString().ToLowerInvariant()} yet; pass --no-build to only generate the code";
 			return false;
 		}

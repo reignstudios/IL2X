@@ -18,6 +18,9 @@ public sealed class LlvmStaticLibraryRequest
 
 	public required string ObjectDirectory { get; init; }
 	public required string OutputDirectory { get; init; }
+
+	/// <summary>The processor the library is for (see <see cref="LlvmBuildRequest.Architecture"/>).</summary>
+	public TargetArchitecture Architecture { get; init; } = SimdDescription.HostArchitecture;
 }
 
 /// <summary>The library that was built, or what the tools said when it was not.</summary>
@@ -48,7 +51,7 @@ public static class LlvmStaticLibrary
 		Directory.CreateDirectory(request.OutputDirectory);
 		var output = new StringBuilder();
 
-		var options = new StringBuilder("-c -Wall -O2 -DNDEBUG");
+		var options = new StringBuilder("-c -Wall -O2 -DNDEBUG" + LlvmToolchain.MacArchitecture(request.Architecture));
 		foreach (string define in request.Defines) options.Append(" -D").Append(define);
 		string sources = ToolRunner.WriteResponseFile(Path.Combine(request.ObjectDirectory, "sources.rsp"), request.Sources);
 		var (compileExit, compileText) = ToolRunner.Run(clang, options + " @\"" + sources + "\"", request.ObjectDirectory, environment);

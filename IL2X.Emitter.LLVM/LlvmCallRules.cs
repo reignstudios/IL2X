@@ -59,11 +59,12 @@ internal sealed class LlvmCallRules
 	private readonly Dictionary<ResolvedType, string[]?> halves = [];
 	private readonly Dictionary<ResolvedType, (LlvmPassed Argument, LlvmPassed Result)> arm = [];
 
-	public LlvmCallRules(LlvmEmitState state, bool windows, TargetArchitecture architecture)
+	public LlvmCallRules(LlvmEmitState state, bool windows, TargetArchitecture architecture, bool mac)
 	{
 		this.state = state;
 		Windows = windows;
 		Arm64 = architecture == TargetArchitecture.Arm64;
+		Mac = mac;
 	}
 
 	/// <summary>The rules of Windows; those of System V or of ARM64 otherwise.</summary>
@@ -71,6 +72,13 @@ internal sealed class LlvmCallRules
 
 	/// <summary>The rules of ARM64 (AAPCS64).</summary>
 	public bool Arm64 { get; }
+
+	/// <summary>
+	/// The program is for macOS. Its rules for ARM64 are those of the processor with one difference that
+	/// shows in the IR: the caller widens an integer of 1 or 2 bytes, and a function relies on that
+	/// ('zeroext' / 'signext', as with the System V rules).
+	/// </summary>
+	public bool Mac { get; }
 
 	/// <summary>How a function returns a value of the type. <see cref="LlvmPassed.ByAddress"/>: into memory the caller names with a hidden first argument.</summary>
 	public LlvmPassed Returned(ResolvedType type)
@@ -88,12 +96,12 @@ internal sealed class LlvmCallRules
 	/// <summary>
 	/// 'zeroext' or 'signext' with a space before it for an integer of 1 or 2 bytes, where the C compiler of
 	/// the platform widens such a value to 32 bits when it passes or returns it and relies on that when it
-	/// receives one (Clang with the System V rules). Generated code widens what it hands out, an argument of
-	/// a call and its own result, and relies on nothing it receives.
+	/// receives one (Clang with the System V rules, and for ARM64 on macOS). Generated code widens what it
+	/// hands out, an argument of a call and its own result, and relies on nothing it receives.
 	/// </summary>
 	public string Extension(ResolvedType type)
 	{
-		if (Windows || Arm64) return "";
+		if (Windows || (Arm64 && !Mac)) return "";
 		while (type.Kind == ResolvedTypeKind.Enum) type = type.ElementType!;
 		return type.Kind switch
 		{

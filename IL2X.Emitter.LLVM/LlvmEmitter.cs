@@ -56,7 +56,7 @@ public sealed partial class LlvmEmitter : IEmitter
 		foreach (string stale in Directory.EnumerateFiles(sourceDirectory).Where(file => Path.GetExtension(file) is ".ll" or ".c" or ".h")) File.Delete(stale);
 
 		var files = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-		string processor = LlvmSimd.Processor(context.Simd, target.Architecture);
+		string processor = LlvmSimd.Processor(context.Simd, target.Architecture, target.Platform.Equals(PlatformDescription.MacOs));
 		foreach (var module in modules)
 		{
 			if (!files.TryAdd(module.Name + ".ll", module.Write(processor))) throw new CompilationException($"Internal error: two modules are named '{module.Name}'");
@@ -95,6 +95,7 @@ public sealed partial class LlvmEmitter : IEmitter
 			Configuration = target.Configuration,
 			CStandard = target.Platform.CStandard,
 			SimdOptions = LlvmSimd.ClangOptions(context.Simd),
+			Architecture = target.Architecture,
 			Threads = state.Threads
 		};
 		request.Modules.AddRange(files.Keys.Where(file => file.EndsWith(".ll", StringComparison.Ordinal)).Order(StringComparer.Ordinal).Select(file => Path.Combine(sourceDirectory, file)));

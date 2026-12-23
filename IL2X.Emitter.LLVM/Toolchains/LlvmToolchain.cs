@@ -30,6 +30,9 @@ internal sealed class LlvmBuildRequest
 	/// <summary>The options that switch on the instruction sets of the SIMD level for the C files, each with a space before it (<see cref="LlvmSimd.ClangOptions"/>). The modules of IR name the level themselves.</summary>
 	public string SimdOptions { get; init; } = "";
 
+	/// <summary>The processor the program is for. Only the Clang of macOS is told one (<see cref="LlvmToolchain.MacArchitecture"/>).</summary>
+	public TargetArchitecture Architecture { get; init; } = SimdDescription.HostArchitecture;
+
 	/// <summary>Where the C files find headers, besides <see cref="SourceDirectory"/>.</summary>
 	public List<string> IncludeDirectories { get; } = [];
 
@@ -77,6 +80,8 @@ internal sealed class LlvmToolchain
 		string tool = clang!;
 		var environment = LlvmTargetDescription.ToolEnvironment;
 		bool windows = OperatingSystem.IsWindows(), mac = OperatingSystem.IsMacOS();
+		string architecture = MacArchitecture(request.Architecture);
+		string macProcessor = mac && request.Architecture == TargetArchitecture.X64 ? MacProcessor : "";
 
 		// POSIX threads are an option of the compiler and the linker
 		string threads = request.Threads && !windows ? " -pthread" : "";
@@ -112,7 +117,7 @@ internal sealed class LlvmToolchain
 			// handlers around its calls.
 			string standard = request.CStandard == CLanguageStandard.C99 ? "c99" : "c89";
 			var options = new StringBuilder("-c -std=" + standard + " -pedantic -Wall " + (release ? "-O2 -DNDEBUG" : "-O0 -g")
-				+ " -fno-strict-aliasing -ffp-contract=off" + (windows ? " -fno-ms-volatile" : "") + " -fexceptions" + threads + (mac ? MacProcessor : "") + request.SimdOptions);
+				+ " -fno-strict-aliasing -ffp-contract=off" + (windows ? " -fno-ms-volatile" : "") + " -fexceptions" + threads + macProcessor + architecture + request.SimdOptions);
 			foreach (string directory in request.IncludeDirectories.Prepend(request.SourceDirectory))
 			{
 				options.Append(" -I\"").Append(directory.TrimEnd('\\', '/').Replace('\\', '/')).Append('"');
@@ -128,7 +133,7 @@ internal sealed class LlvmToolchain
 		{
 			// A module carries no target triple: it is compiled for the one this Clang compiles C for, which is
 			// what the runtime is compiled for. Clang says so for every file.
-			string options = "-c " + (release ? "-O2" : "-O0") + " -Wno-override-module" + wholeProgram + (mac && !release ? " -f" + MacUnwindTables : "");
+			string options = "-c " + (release ? "-O2" : "-O0") + " -Wno-override-module" + wholeProgram + architecture + (mac && !release ? " -f" + MacUnwindTables : "");
 			if (!Compile(tool, options, request.Modules, moduleObjects, environment, output)) return new LlvmBuildResult(false, null, output.ToString());
 			objects.AddRange(request.Modules.Select(module => Path.Combine(moduleObjects, Path.GetFileNameWithoutExtension(module) + ".o")));
 		}
@@ -148,7 +153,7 @@ internal sealed class LlvmToolchain
 				if (!success) return new LlvmBuildResult(false, null, output.Append(instead).ToString());
 				inputs = instead;
 			}
-			string arguments = inputs + " -o \"" + executablePath + "\"" + (release ? "" : " -g") + threads
+			string arguments = inputs + " -o \"" + executablePath + "\"" + (release ? "" : " -g") + threads + architecture
 				+ string.Concat(request.Libraries.Select(library => library.StartsWith('-') ? " " + library : windows ? " -Xlinker \"" + library + "\"" : " \"" + library + "\""));
 
 			// the mathematics of C, and dlopen of il2x_interop.c, which was a library of its own before glibc 2.34
@@ -191,6 +196,18 @@ internal sealed class LlvmToolchain
 	/// compiled for the same processor as everywhere else, and the level adds to it as everywhere else.
 	/// </summary>
 	private const string MacProcessor = " -march=x86-64 -mtune=generic";
+
+	/// <summary>
+	/// The option that tells the Clang of Xcode the processor of the program, with a space before it, where
+	/// that is not the processor of this machine: Xcode has the tools and the libraries of both, so a Mac
+	/// builds for the other one. Empty everywhere else: a Clang is told no processor on Linux, and none on a
+	/// Mac that builds for itself.
+	/// </summary>
+	internal static string MacArchitecture(TargetArchitecture architecture)
+	{
+		if (!OperatingSystem.IsMacOS() || architecture == SimdDescription.HostArchitecture) return "";
+		return architecture == TargetArchitecture.Arm64 ? " -arch arm64" : " -arch x86_64";
+	}
 
 	/// <summary>
 	/// On macOS LLVM describes how a function is unwound in the compact form of the system only when the

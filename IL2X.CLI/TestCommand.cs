@@ -596,6 +596,7 @@ internal static class TestCommand
 						PreciseRoots = preciseRoots,
 						Configuration = configuration == CBuildConfiguration.Debug ? LlvmBuildConfiguration.Debug : LlvmBuildConfiguration.Release,
 						Platform = platform ?? PlatformDescription.HostDefault,
+						Architecture = architecture,
 						Simd = simd,
 						Jit = jit
 					};
@@ -617,7 +618,8 @@ internal static class TestCommand
 							{
 								Name = Path.GetFileNameWithoutExtension(library),
 								ObjectDirectory = Path.Combine(directory, "obj"),
-								OutputDirectory = directory
+								OutputDirectory = directory,
+								Architecture = architecture
 							};
 							request.Sources.Add(library);
 							llvmNativeLibraries[library] = built = LlvmStaticLibrary.Build(request);
@@ -691,11 +693,11 @@ internal static class TestCommand
 					}
 
 					// Build may succeed for another --arch; only run when it matches this machine's native family.
-					if (cTarget != null && compiler is CCompiler desktop && !HostedPlatform.IsHosted(desktop)
-						&& cTarget.Architecture != SimdDescription.HostArchitecture)
+					if ((llvm ? architecture : cTarget != null && compiler is CCompiler desktop && !HostedPlatform.IsHosted(desktop) ? cTarget.Architecture : SimdDescription.HostArchitecture)
+						!= SimdDescription.HostArchitecture)
 					{
 						++skipped;
-						string reason = $"compiled for {cTarget.Architecture}; host is {SimdDescription.HostArchitecture} (a program runs only on the processor it was built for; --package makes the tests ready for a machine that has it)";
+						string reason = $"compiled for {architecture}; host is {SimdDescription.HostArchitecture} (a program runs only on the processor it was built for; --package makes the tests ready for a machine that has it)";
 						skipReasons[reason] = skipReasons.GetValueOrDefault(reason) + 1;
 						Console.WriteLine($"SKIP  {label}: {reason}");
 						continue;
