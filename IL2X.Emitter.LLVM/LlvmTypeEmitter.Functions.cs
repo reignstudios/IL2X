@@ -17,17 +17,19 @@ internal sealed partial class LlvmTypeEmitter
 	/// <param name="receiver">What the function is called with first, or null.</param>
 	/// <param name="parameterTypes">The parameters that are handed on; the first one is '%p' + <paramref name="firstName"/>.</param>
 	/// <param name="result">A name for the result that no other value of the function has.</param>
-	private void AppendForward(StringBuilder code, string function, ResolvedType returnType, string? receiver, IReadOnlyList<ResolvedType> parameterTypes, int firstName, string result)
+	/// <param name="incoming">How the function being written was passed those parameters, when the function it calls may be passed them another way (it takes no receiver, or one more).</param>
+	private void AppendForward(StringBuilder code, string function, ResolvedType returnType, string? receiver, IReadOnlyList<ResolvedType> parameterTypes, int firstName, string result,
+		IReadOnlyList<LlvmPassed>? incoming = null)
 	{
-		string arguments = Arguments(returnType, receiver, parameterTypes, firstName, null);
-		if (returnType.Kind == ResolvedTypeKind.Void || state.IsPassedByAddress(returnType))
+		string arguments = Arguments(returnType, receiver, parameterTypes, firstName, null, incoming, code, result);
+		if (returnType.Kind == ResolvedTypeKind.Void || state.ReturnsIntoMemory(returnType))
 		{
 			code.Append("  call void ").Append(function).Append('(').Append(arguments).Append(")\n");
 			code.Append("  ret void\n");
 			return;
 		}
 
-		string type = state.PassedType(returnType);
+		string type = state.ReturnedType(returnType);
 		code.Append("  %").Append(result).Append(" = call ").Append(type).Append(' ').Append(function).Append('(').Append(arguments).Append(")\n");
 		code.Append("  ret ").Append(type).Append(" %").Append(result).Append('\n');
 	}
@@ -37,15 +39,69 @@ internal sealed partial class LlvmTypeEmitter
 	/// address of a copy is handed on as that address, or as the address of <paramref name="copies"/>'s
 	/// memory for the parameter when the function goes on to use the parameter after the call.
 	/// </summary>
-	private string Arguments(ResolvedType returnType, string? receiver, IReadOnlyList<ResolvedType> parameterTypes, int firstName, Dictionary<int, string>? copies)
+	/// <param name="incoming">
+	/// How the function being written was passed the parameters, or null when the callee is passed them the
+	/// same way. Where the rules of the platform make it differ (a struct that travels in registers only
+	/// while enough of them are left), the struct is read from the memory it arrived in, or written into
+	/// memory for the callee, by code appended to <paramref name="code"/> under names that start with
+	/// <paramref name="unique"/>.
+	/// </param>
+	private string Arguments(ResolvedType returnType, string? receiver, IReadOnlyList<ResolvedType> parameterTypes, int firstName, Dictionary<int, string>? copies,
+		IReadOnlyList<LlvmPassed>? incoming = null, StringBuilder? code = null, string unique = "")
 	{
 		var arguments = new List<string>();
-		if (state.IsPassedByAddress(returnType)) arguments.Add(state.ReturnBuffer(returnType) + " %sret");
-		if (receiver != null) arguments.Add("ptr " + receiver);
+		var passing = state.NewPassing(returnType);
+		if (state.ReturnsIntoMemory(returnType)) arguments.Add(state.ReturnBuffer(returnType) + " %sret");
+		if (receiver != null)
+		{
+			passing.NextPointer();
+			arguments.Add("ptr " + receiver);
+		}
 		for (int i = 0; i != parameterTypes.Count; ++i)
 		{
 			string value = copies != null && copies.TryGetValue(i, out string? copy) ? copy : "%p" + Number(firstName + i);
-			arguments.Add(state.PassedType(parameterTypes[i]) + " " + value);
+
+			// a small integer is handed on widened: the callee may rely on it
+			var passed = passing.Next(parameterTypes[i]);
+			if (incoming != null && code != null && incoming[i] != passed)
+			{
+				string name = "%" + unique + ".p" + Number(i);
+				if (!passed.ByAddress)
+				{
+					// it arrived in memory and goes on in registers
+					if (LlvmCallRules.PairOf(passed.Type) is { } pair)
+					{
+						code.Append("  ").Append(name).Append(".0 = load ").Append(pair[0]).Append(", ptr ").Append(value).Append(", align 1\n");
+						code.Append("  ").Append(name).Append(".at = getelementptr i8, ptr ").Append(value).Append(", i64 8\n");
+						code.Append("  ").Append(name).Append(".1 = load ").Append(pair[1]).Append(", ptr ").Append(name).Append(".at, align 1\n");
+						code.Append("  ").Append(name).Append(".half = insertvalue ").Append(passed.Type).Append(" poison, ").Append(pair[0]).Append(' ').Append(name).Append(".0, 0\n");
+						code.Append("  ").Append(name).Append(" = insertvalue ").Append(passed.Type).Append(' ').Append(name).Append(".half, ").Append(pair[1]).Append(' ').Append(name).Append(".1, 1\n");
+					}
+					else
+					{
+						code.Append("  ").Append(name).Append(" = load ").Append(passed.Type).Append(", ptr ").Append(value).Append(", align 1\n");
+					}
+				}
+				else
+				{
+					// it arrived in registers and goes on in memory
+					code.Append("  ").Append(name).Append(" = alloca ").Append(state.ValueType(parameterTypes[i])).Append(", align ").Append(Number(state.Layout.AlignOf(parameterTypes[i]))).Append('\n');
+					if (LlvmCallRules.PairOf(incoming[i].Type) is { } pair)
+					{
+						code.Append("  ").Append(name).Append(".0 = extractvalue ").Append(incoming[i].Type).Append(' ').Append(value).Append(", 0\n");
+						code.Append("  store ").Append(pair[0]).Append(' ').Append(name).Append(".0, ptr ").Append(name).Append(", align 1\n");
+						code.Append("  ").Append(name).Append(".1 = extractvalue ").Append(incoming[i].Type).Append(' ').Append(value).Append(", 1\n");
+						code.Append("  ").Append(name).Append(".at = getelementptr i8, ptr ").Append(name).Append(", i64 8\n");
+						code.Append("  store ").Append(pair[1]).Append(' ').Append(name).Append(".1, ptr ").Append(name).Append(".at, align 1\n");
+					}
+					else
+					{
+						code.Append("  store ").Append(incoming[i].Type).Append(' ').Append(value).Append(", ptr ").Append(name).Append(", align 1\n");
+					}
+				}
+				value = name;
+			}
+			arguments.Add(passed.Text + (parameterTypes[i].Kind == ResolvedTypeKind.Struct ? "" : state.Calls.Extension(parameterTypes[i])) + " " + value);
 		}
 		return string.Join(", ", arguments);
 	}
@@ -196,9 +252,10 @@ internal sealed partial class LlvmTypeEmitter
 				// Every delegate but the last gets its own copy of a struct that is passed as an address: the
 				// parameter is a variable of the function it reaches, which may change it.
 				var copies = new Dictionary<int, string>();
+				var passedByAddress = state.ParametersPassed(method).Skip(1).Select(passed => passed.ByAddress).ToList();
 				for (int i = 0; i != parameterTypes.Count; ++i)
 				{
-					if (!state.IsPassedByAddress(parameterTypes[i])) continue;
+					if (!passedByAddress[i]) continue;
 					string copy = "%copy" + Number(i);
 					code.Append("  ").Append(copy).Append(" = alloca ").Append(state.ValueType(parameterTypes[i])).Append(", align ")
 						.Append(Number(state.Layout.AlignOf(parameterTypes[i]))).Append('\n');
@@ -231,8 +288,8 @@ internal sealed partial class LlvmTypeEmitter
 					code.Append("  call void ").Append(state.Runtime.Function(module, "llvm.memcpy.p0.p0.i64")).Append("(ptr ").Append(copy).Append(", ptr %p").Append(Number(index + 1))
 						.Append(", i64 ").Append(Number(state.Layout.SizeOf(parameterTypes[index]))).Append(", i1 false)\n");
 				}
-				bool hasValue = returnType.Kind != ResolvedTypeKind.Void && !state.IsPassedByAddress(returnType);
-				code.Append("  ").Append(hasValue ? "%dropped = call " + state.PassedType(returnType) : "call void").Append(' ').Append(self).Append('(')
+				bool hasValue = returnType.Kind != ResolvedTypeKind.Void && !state.ReturnsIntoMemory(returnType);
+				code.Append("  ").Append(hasValue ? "%dropped = call " + state.ReturnedType(returnType) : "call void").Append(' ').Append(self).Append('(')
 					.Append(Arguments(returnType, "%item", parameterTypes, 1, copies)).Append(")\n");
 				code.Append("  %i.next = add i32 %i, 1\n");
 				code.Append("  br label %next\n");
@@ -256,7 +313,7 @@ internal sealed partial class LlvmTypeEmitter
 			code.Append("instance:\n");
 			AppendForward(code, "%function", returnType, "%target", parameterTypes, 1, "result.instance");
 			code.Append("static:\n");
-			AppendForward(code, "%function", returnType, null, parameterTypes, 1, "result.static");
+			AppendForward(code, "%function", returnType, null, parameterTypes, 1, "result.static", [.. state.ParametersPassed(method).Skip(1)]);
 		}
 		else
 		{

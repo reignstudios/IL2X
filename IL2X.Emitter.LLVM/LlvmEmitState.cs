@@ -11,6 +11,7 @@ internal sealed class LlvmEmitState
 {
 	public LlvmEmitState(CompiledProgram program, LlvmTargetDescription target, DiagnosticBag diagnostics)
 	{
+		Calls = new LlvmCallRules(this, target.Platform.WindowsVersion != null);
 		Program = program;
 		Target = target;
 		Diagnostics = diagnostics;
@@ -403,27 +404,33 @@ internal sealed class LlvmEmitState
 	//
 	// Functions take and return values the way the C compiler of the platform passes the same values, so
 	// that generated code and native code can call each other through function pointers and the bridge
-	// without anything in between. For Windows on x64, the only platform so far: a struct of 1, 2, 4 or 8
-	// bytes travels as an integer of that size, whatever its fields are. Any other struct is passed as the
-	// address of a copy the caller made, and returned into memory of the caller whose address is a hidden
-	// first argument.
+	// without anything in between: LlvmCallRules has the rules of each platform.
 
-	/// <summary>The LLVM type an argument or a result of the type has in the signature of a function.</summary>
-	public string PassedType(ResolvedType type)
+	/// <summary>The calling rules of the platform the program is for.</summary>
+	public LlvmCallRules Calls { get; }
+
+	/// <summary>The parameters of a function that returns a value of the type, to ask how each is passed, in their order.</summary>
+	public LlvmPassing NewPassing(ResolvedType returnType) => new(Calls, returnType);
+
+	/// <summary>Whether a function returns a value of the type into memory its caller names with a hidden first argument.</summary>
+	public bool ReturnsIntoMemory(ResolvedType type) => type.Kind == ResolvedTypeKind.Struct && Calls.Returned(type).ByAddress;
+
+	/// <summary>The LLVM type of what a function returns for a value of the type; 'ptr' for a struct it returns into memory.</summary>
+	public string ReturnedType(ResolvedType type) => Calls.Returned(type).Type;
+
+	/// <summary>The result of a function as its signature begins: the type, behind what says that a small integer is returned widened.</summary>
+	private string ResultOf(ResolvedType type)
 	{
-		if (type.Kind != ResolvedTypeKind.Struct) return ValueType(type);
-		return Layout.SizeOf(type) switch
-		{
-			1 => "i8",
-			2 => "i16",
-			4 => "i32",
-			8 => "i64",
-			_ => "ptr"
-		};
+		string extension = Calls.Extension(type);
+		return (extension.Length != 0 ? extension[1..] + " " : "") + ReturnedType(type);
 	}
 
-	/// <summary>Whether a value of the type is passed as the address of a copy, and returned into memory the caller names.</summary>
-	public bool IsPassedByAddress(ResolvedType type) => type.Kind == ResolvedTypeKind.Struct && PassedType(type) == "ptr";
+	/// <summary>How the parameters of the function of a method are passed, the receiver first.</summary>
+	public IReadOnlyList<LlvmPassed> ParametersPassed(ResolvedMethod method)
+	{
+		var passing = NewPassing(method.ReturnType);
+		return [.. ParameterTypes(method).Select(passing.Next)];
+	}
 
 	/// <summary>The hidden first argument of a function that returns a struct into memory of its caller, without the name of the value.</summary>
 	public string ReturnBuffer(ResolvedType type)
@@ -439,8 +446,9 @@ internal sealed class LlvmEmitState
 	public string FunctionType(ResolvedType returnType, IEnumerable<ResolvedType> parameterTypes, string name, bool named)
 	{
 		var builder = new StringBuilder();
-		bool returnsIntoMemory = IsPassedByAddress(returnType);
-		builder.Append(returnsIntoMemory ? "void" : PassedType(returnType)).Append(' ').Append(name).Append('(');
+		bool returnsIntoMemory = ReturnsIntoMemory(returnType);
+		builder.Append(returnsIntoMemory ? "void" : ResultOf(returnType)).Append(' ').Append(name).Append('(');
+		var passing = NewPassing(returnType);
 
 		bool first = true;
 		if (returnsIntoMemory)
@@ -454,7 +462,7 @@ internal sealed class LlvmEmitState
 		{
 			if (!first) builder.Append(", ");
 			first = false;
-			builder.Append(PassedType(parameterType));
+			builder.Append(passing.Next(parameterType).Text);
 			if (named) builder.Append(" %p").Append(index.ToString(CultureInfo.InvariantCulture));
 			++index;
 		}
@@ -611,13 +619,13 @@ internal sealed class LlvmEmitState
 		string name = Names.Method(method) + "__entry";
 		if (!module.Define(name)) return "@" + name;
 
-		if (IsPassedByAddress(method.ReturnType)) throw new CompilationException($"Internal error: '{method.FullName}' returns a struct and is called by the runtime");
-		string returnType = PassedType(method.ReturnType);
-		var parameters = ParameterTypes(method).Select((type, index) => PassedType(type) + " %p" + index.ToString(CultureInfo.InvariantCulture)).ToList();
+		if (ReturnsIntoMemory(method.ReturnType)) throw new CompilationException($"Internal error: '{method.FullName}' returns a struct and is called by the runtime");
+		string returnType = ReturnedType(method.ReturnType);
+		var parameters = ParametersPassed(method).Select((passed, index) => passed.Text + " %p" + index.ToString(CultureInfo.InvariantCulture)).ToList();
 
 		var code = module.Functions;
 		code.Append("\n; ").Append(method.FullName.ReplaceLineEndings(" ")).Append(" as the runtime calls it: an exception that leaves it ends the program\n");
-		code.Append("define internal ").Append(returnType).Append(" @").Append(name).Append('(').Append(string.Join(", ", parameters)).Append(") #0 ").Append(Personality(module)).Append(" {\n");
+		code.Append("define internal ").Append(ResultOf(method.ReturnType)).Append(" @").Append(name).Append('(').Append(string.Join(", ", parameters)).Append(") #0 ").Append(Personality(module)).Append(" {\n");
 		code.Append("entry:\n");
 		code.Append(returnType == "void" ? "  invoke void " : "  %result = invoke " + returnType + " ").Append(Function(module, method)).Append('(').Append(string.Join(", ", parameters)).Append(")\n");
 		code.Append("          to label %done unwind label %unhandled\n");

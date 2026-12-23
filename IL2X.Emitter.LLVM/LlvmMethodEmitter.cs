@@ -176,7 +176,7 @@ internal sealed partial class LlvmMethodEmitter
 	private string CreateSlot(IRVariable variable)
 	{
 		// a struct that is passed as the address of a copy: the copy is the parameter
-		if (variable.Kind == IRVariableKind.Parameter && state.IsPassedByAddress(variable.Type))
+		if (variable.Kind == IRVariableKind.Parameter && ParameterPassed(variable).ByAddress)
 		{
 			string parameter = "%p" + Number(variable.Index);
 			addressParameters.Add(parameter);
@@ -208,9 +208,22 @@ internal sealed partial class LlvmMethodEmitter
 		const string store = "  store ";
 		if (variable.Kind == IRVariableKind.Parameter)
 		{
-			// a small struct arrives as an integer of its size, which is its bytes
-			entry.Append(store).Append(state.PassedType(variable.Type)).Append(" %p").Append(Number(variable.Index)).Append(", ptr ").Append(slot)
-				.Append(", align ").Append(alignment).Append('\n');
+			// a small struct arrives as an integer of its size, which is its bytes, or as its two halves
+			string passedType = ParameterPassed(variable).Type, parameter = "%p" + Number(variable.Index);
+			if (LlvmCallRules.PairOf(passedType) is { } pair)
+			{
+				entry.Append("  ").Append(parameter).Append(".0 = extractvalue ").Append(passedType).Append(' ').Append(parameter).Append(", 0\n");
+				entry.Append(store).Append(pair[0]).Append(' ').Append(parameter).Append(".0, ptr ").Append(slot).Append(", align ").Append(alignment).Append('\n');
+				entry.Append("  ").Append(parameter).Append(".1 = extractvalue ").Append(passedType).Append(' ').Append(parameter).Append(", 1\n");
+				entry.Append("  ").Append(parameter).Append(".at = getelementptr i8, ptr ").Append(slot).Append(", i64 8\n");
+				entry.Append(store).Append(pair[1]).Append(' ').Append(parameter).Append(".1, ptr ").Append(parameter).Append(".at, align ")
+					.Append(Number(Math.Min(8, state.Layout.AlignOf(variable.Type)))).Append('\n');
+			}
+			else
+			{
+				entry.Append(store).Append(passedType).Append(' ').Append(parameter).Append(", ptr ").Append(slot)
+					.Append(", align ").Append(alignment).Append('\n');
+			}
 		}
 		else if (zeroLocals && variable.Kind == IRVariableKind.Local)
 		{
@@ -283,13 +296,61 @@ internal sealed partial class LlvmMethodEmitter
 		return int.Parse(valueType.AsSpan(1, valueType.IndexOf(' ') - 1), NumberStyles.None, CultureInfo.InvariantCulture);
 	}
 
-	/// <summary>The bytes of a small struct as the integer it is passed and returned as.</summary>
+	/// <summary>The bytes of a small struct as the integer it is passed and returned as, or as the pair of its two halves.</summary>
 	private Value LoadPassed(Value value, string passedType)
 	{
 		string result = NewValue();
+		if (LlvmCallRules.PairOf(passedType) is { } pair)
+		{
+			string first = NewValue(), second = NewValue(), half = NewValue();
+			Line(first + " = load " + pair[0] + ", ptr " + value.Text + ", align 1");
+			Line(second + " = load " + pair[1] + ", ptr " + Offset(value.Text, 8) + ", align 1");
+			Line(half + " = insertvalue " + passedType + " poison, " + pair[0] + " " + first + ", 0");
+			Line(result + " = insertvalue " + passedType + " " + half + ", " + pair[1] + " " + second + ", 1");
+			return new Value(result, passedType);
+		}
 		Line(result + " = load " + passedType + ", ptr " + value.Text + ", align 1");
 		return new Value(result, passedType);
 	}
+
+	/// <summary>Writes a small struct that arrived as an integer or as a pair (<see cref="LoadPassed"/>) into memory of the function.</summary>
+	private void StorePassed(string value, string passedType, string memory, int alignment)
+	{
+		if (LlvmCallRules.PairOf(passedType) is { } pair)
+		{
+			string first = NewValue(), second = NewValue();
+			Line(first + " = extractvalue " + passedType + " " + value + ", 0");
+			Line("store " + pair[0] + " " + first + ", ptr " + memory + ", align " + Number(alignment));
+			Line(second + " = extractvalue " + passedType + " " + value + ", 1");
+			Line("store " + pair[1] + " " + second + ", ptr " + Offset(memory, 8) + ", align " + Number(Math.Min(8, alignment)));
+			return;
+		}
+		Line("store " + passedType + " " + value + ", ptr " + memory + ", align " + Number(alignment));
+	}
+
+	/// <summary>The arguments of a call that is being written, and what they have taken of the registers arguments travel in.</summary>
+	private sealed class Arguments(LlvmPassing passing)
+	{
+		public StringBuilder Text { get; } = new();
+		public LlvmPassing Passing { get; } = passing;
+
+		public void Add(string type, string value)
+		{
+			if (Text.Length != 0) Text.Append(", ");
+			Text.Append(type).Append(' ').Append(value);
+		}
+
+		public void AddPointer(string value)
+		{
+			Passing.NextPointer();
+			Add("ptr", value);
+		}
+	}
+
+	private IReadOnlyList<LlvmPassed>? parametersPassed;
+
+	/// <summary>How the method is passed a parameter.</summary>
+	private LlvmPassed ParameterPassed(IRVariable parameter) => (parametersPassed ??= state.ParametersPassed(method))[parameter.Index];
 
 	/// <summary>
 	/// What is known about an address a value of a type is read or written through. The address of a variable
@@ -1099,7 +1160,7 @@ internal sealed partial class LlvmMethodEmitter
 	{
 		var target = call.Method;
 		var arguments = call.Operands;
-		var list = new StringBuilder();
+		var list = new Arguments(state.NewPassing(target.ReturnType));
 		int first = 0;
 		string function;
 		string? receiver = null;
@@ -1137,7 +1198,7 @@ internal sealed partial class LlvmMethodEmitter
 			{
 				function = DispatchedFunction(call, receiver);
 			}
-			list.Append("ptr ").Append(receiver);
+			list.AddPointer(receiver);
 		}
 		bool takesEntry = target.GetNativeExtern(NativeTarget.C) is { } native && LlvmRuntimeFiles.TakesEntryFunction(native.Name);
 		for (int i = first; i != arguments.Length; ++i)
@@ -1150,8 +1211,7 @@ internal sealed partial class LlvmMethodEmitter
 				{
 					throw new CompilationException($"Internal error: '{target.FullName}' is not given a method by name, so an exception that leaves the method cannot be stopped there");
 				}
-				if (list.Length != 0) list.Append(", ");
-				list.Append("ptr ").Append(state.EntryGuard(module, entryFunction.Method));
+				list.AddPointer(state.EntryGuard(module, entryFunction.Method));
 				continue;
 			}
 			Argument(list, arguments[i], target.ParameterTypes[i - first], keepsArguments);
@@ -1182,7 +1242,7 @@ internal sealed partial class LlvmMethodEmitter
 	/// with InvalidCastException, as the dispatcher of a generic virtual method does; keeping the call through
 	/// the table there was measured as half of what these calls add to the size of a program.
 	/// </summary>
-	private Value CallOneOf(IRCall call, string receiver, IReadOnlyList<(ResolvedMethod Implementation, IReadOnlyList<ResolvedType> Types)> targets, StringBuilder arguments)
+	private Value CallOneOf(IRCall call, string receiver, IReadOnlyList<(ResolvedMethod Implementation, IReadOnlyList<ResolvedType> Types)> targets, Arguments arguments)
 	{
 		var returnType = call.Method.ReturnType;
 
@@ -1273,7 +1333,7 @@ internal sealed partial class LlvmMethodEmitter
 	/// </summary>
 	private Value CallIndirect(IRCallIndirect call)
 	{
-		var list = new StringBuilder();
+		var list = new Arguments(state.NewPassing(call.Type));
 		for (int i = 0; i != call.ParameterTypes.Count; ++i) Argument(list, call.Operands[i], call.ParameterTypes[i]);
 		string function = Pointer(call.Function);
 
@@ -1287,13 +1347,18 @@ internal sealed partial class LlvmMethodEmitter
 	}
 
 	/// <summary>Appends an argument to the list of a call, as the callee takes a value of the type of its parameter (see <see cref="LlvmEmitState.PassedType"/>).</summary>
-	private void Argument(StringBuilder list, IRExpression argument, ResolvedType parameterType, bool calleeKeeps = false)
+	private void Argument(Arguments list, IRExpression argument, ResolvedType parameterType, bool calleeKeeps = false)
 	{
 		var value = As(argument, parameterType);
+		var passed = list.Passing.Next(parameterType);
+
+		// a small integer is widened for a callee that relies on it, as native code may
+		string attributes = state.Calls.Extension(parameterType);
 		if (parameterType.Kind == ResolvedTypeKind.Struct)
 		{
-			string passedType = state.PassedType(parameterType);
-			if (passedType != "ptr")
+			string passedType = passed.Type;
+			attributes = passed.Attributes;
+			if (!passed.ByAddress)
 			{
 				string memory = value.Text;
 				bool handedOver = calleeKeeps && value.Fresh && IsRootStruct(parameterType);
@@ -1314,23 +1379,24 @@ internal sealed partial class LlvmMethodEmitter
 				value = new Value(copy, "ptr");
 			}
 		}
-		if (list.Length != 0) list.Append(", ");
-		list.Append(value.Type).Append(' ').Append(value.Text);
+		list.Add(value.Type + attributes, value.Text);
 	}
 
 	/// <summary>
 	/// The call of a function with a list of arguments, and its result as a value of the managed type. A
 	/// struct comes back into <paramref name="memory"/> when the caller names memory of the function for it.
 	/// </summary>
-	private Value CallWith(string function, StringBuilder arguments, ResolvedType returnType, string? memory = null)
+	private Value CallWith(string function, Arguments list, ResolvedType returnType, string? memory = null)
 	{
+		var arguments = list.Text;
 		if (returnType.Kind == ResolvedTypeKind.Void)
 		{
 			Line("call void " + function + "(" + arguments + ")");
 			return new Value("", "void");
 		}
 
-		string passedType = state.PassedType(returnType);
+		var returned = state.Calls.Returned(returnType);
+		string passedType = returned.Type;
 		if (returnType.Kind != ResolvedTypeKind.Struct)
 		{
 			string value = NewValue();
@@ -1340,7 +1406,7 @@ internal sealed partial class LlvmMethodEmitter
 
 		// a struct comes back into memory of this function: written by the callee, or as the integer its bytes are
 		memory ??= Temporary(returnType);
-		if (passedType == "ptr")
+		if (returned.ByAddress)
 		{
 			Line("call void " + function + "(" + state.ReturnBuffer(returnType) + " " + memory + (arguments.Length != 0 ? ", " : "") + arguments + ")");
 		}
@@ -1348,7 +1414,7 @@ internal sealed partial class LlvmMethodEmitter
 		{
 			string bytes = NewValue();
 			Line(bytes + " = call " + passedType + " " + function + "(" + arguments + ")");
-			Line("store " + passedType + " " + bytes + ", ptr " + memory + ", align " + Number(state.Layout.AlignOf(returnType)));
+			StorePassed(bytes, passedType, memory, state.Layout.AlignOf(returnType));
 		}
 		return new Value(memory, state.ValueType(returnType), Fresh: true);
 	}
@@ -1526,8 +1592,9 @@ internal sealed partial class LlvmMethodEmitter
 					var value = As(result.Value, method.ReturnType);
 					if (method.ReturnType.Kind == ResolvedTypeKind.Struct)
 					{
-						string passedType = state.PassedType(method.ReturnType);
-						if (passedType == "ptr")
+						var returned = state.Calls.Returned(method.ReturnType);
+						string passedType = returned.Type;
+						if (returned.ByAddress)
 						{
 							Copy("%sret", value.Text, state.Layout.SizeOf(method.ReturnType));
 							Line("ret void");

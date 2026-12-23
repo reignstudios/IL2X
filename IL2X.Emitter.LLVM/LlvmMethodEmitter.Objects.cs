@@ -150,8 +150,9 @@ internal sealed partial class LlvmMethodEmitter
 	private Value TypeObject(IRTypeObject typeObject)
 	{
 		var factory = types.TypeObjectFactory;
-		var handle = CastTo(new Value(state.TypeInfo(module, typeObject.Described), "ptr"), sourceUnsigned: true, state.PassedType(factory.ParameterTypes[0]));
-		var arguments = new StringBuilder().Append(handle.Type).Append(' ').Append(handle.Text);
+		var arguments = new Arguments(state.NewPassing(factory.ReturnType));
+		var handle = CastTo(new Value(state.TypeInfo(module, typeObject.Described), "ptr"), sourceUnsigned: true, arguments.Passing.Next(factory.ParameterTypes[0]).Type);
+		arguments.Add(handle.Type, handle.Text);
 		return CallWith(state.Function(module, factory), arguments, factory.ReturnType);
 	}
 
