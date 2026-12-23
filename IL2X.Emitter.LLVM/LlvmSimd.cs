@@ -89,6 +89,19 @@ internal static class LlvmSimd
 	private const string RiscFeatures = "+64bit,+a,+c,+d,+f,+i,+m,+relax,+zaamo,+zalrsc,+zca,+zcd,+zicsr,+zmmul";
 
 	/// <summary>
+	/// One feature the functions of the IR have on RISC-V and the functions of C do not: a number of 16, 32 or
+	/// 64 bits is read and written with one instruction at any address. The emitter says of an address the
+	/// program computed that it is a multiple of nothing ('align 1': a 'ref', a span, a field of a struct
+	/// behind an address), and without the feature LLVM reads such a number byte by byte (four 'lbu' and three
+	/// shifts for an 'int' of a span), where Clang reads a number of C through a pointer with one instruction.
+	/// Linux runs such an instruction at an odd address too (the processor does, or the kernel in its place).
+	/// It says nothing about vectors: one that LLVM makes of such reads is read as bytes, which a processor
+	/// that refuses wider elements at an odd address (SpacemiT X60) takes. A function with the feature still
+	/// takes copies of the functions of C, which have fewer features, not more.
+	/// </summary>
+	private const string RiscUnalignedReads = ",+unaligned-scalar-mem";
+
+	/// <summary>
 	/// The option Clang compiles the C files of a program for riscv64-v1 with, and the features it then gives a
 	/// function (Clang 23, the positive ones again): RV64GC with the vector extension, which brings its parts
 	/// with it (the 'zve' and 'zvl' names). Naming the architecture also brings 'zifencei', which Clang leaves
@@ -143,7 +156,7 @@ internal static class LlvmSimd
 		if (architecture == TargetArchitecture.Arm64 && mac) return "uwtable(sync) \"frame-pointer\"=\"non-leaf\" " + (ofClang ?? "\"target-cpu\"=\"apple-m1\"");
 
 		// RISC-V: RV64GC, the processor Linux distributions are built for, as Clang 23 names its features
-		if (architecture == TargetArchitecture.RiscV64) return "\"target-cpu\"=\"generic-rv64\" \"target-features\"=\"" + (simd.IsSupported(InstructionSet.RiscVVector) ? RiscVectorFeatures : RiscFeatures) + "\"";
+		if (architecture == TargetArchitecture.RiscV64) return "\"target-cpu\"=\"generic-rv64\" \"target-features\"=\"" + (simd.IsSupported(InstructionSet.RiscVVector) ? RiscVectorFeatures : RiscFeatures) + RiscUnalignedReads + "\"";
 		// Windows: the same processor without the atomic operations of the C library, which Clang does not ask for there
 		// The extensions (--simd-extension) are features of their own, which Clang writes for the parts of
 		// -march of ClangOptions.
