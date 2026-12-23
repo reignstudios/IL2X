@@ -108,11 +108,19 @@ public sealed class SimdDescription
 	private static readonly (string Name, TargetArchitecture[] Architectures, string Level, InstructionSet[] Adds)[] extensions =
 	[
 		// x86: AES-NI and PCLMULQDQ came with the CPUs of 2010 and are in nearly every CPU since, but in no
-		// level; AVX-VNNI is in the Intel CPUs from the 12th generation on and in AMD's from Zen 5 on.
+		// level; AVX-VNNI is in the Intel CPUs from the 12th generation on and in AMD's from Zen 5 on. GFNI,
+		// VPCLMULQDQ, AVX-512 VBMI2 and AVX-512 VNNI came with Ice Lake and with Zen 4 (VPCLMULQDQ with
+		// Zen 3); GFNI and VPCLMULQDQ are also in the Intel CPUs without AVX-512 from the 12th generation on.
+		// A CPU with VPCLMULQDQ has PCLMULQDQ and one with VBMI2 has VBMI, as the classes of .NET say
+		// (Avx512Vbmi2 : Avx512Vbmi), so those two bring the older set with them.
 		("aes", x86, "x86-64-v1", [InstructionSet.X86Aes]),
 		("pclmulqdq", x86, "x86-64-v1", [InstructionSet.Pclmulqdq]),
+		("gfni", x86, "x86-64-v2", [InstructionSet.Gfni]),
 		("avxvnni", x86, "x86-64-v3", [InstructionSet.AvxVnni]),
+		("vpclmulqdq", x86, "x86-64-v3", [InstructionSet.Pclmulqdq, InstructionSet.PclmulqdqV256]),
 		("avx512vbmi", x86, "x86-64-v4", [InstructionSet.Avx512Vbmi]),
+		("avx512vbmi2", x86, "x86-64-v4", [InstructionSet.Avx512Vbmi, InstructionSet.Avx512Vbmi2]),
+		("avx512vnni", x86, "x86-64-v4", [InstructionSet.Avx512Vnni]),
 
 		// ARMv8-A has these as options of the CPU: the cryptography instructions (a CPU without them is the
 		// one of the Raspberry Pi 4), CRC32 (in every CPU from ARMv8.1 on) and the dot product (ARMv8.2, in
@@ -128,6 +136,19 @@ public sealed class SimdDescription
 		// width the CPU gives them, from 128 bits up; a build is for 128 bits, which every CPU with SVE can
 		// run at (the program asks the system for that width when it starts).
 		("sve", arm64, "arm64-v1", [InstructionSet.ArmSve]),
+	];
+
+	/// <summary>
+	/// The forms of an extension on wider registers (the classes V256 and V512 of .NET): a build has
+	/// <c>Set</c> when it has <c>Of</c> and its build level is at least <c>Level</c>. They have no name of
+	/// their own on the command line, because the instruction is the same one with a wider register: a CPU
+	/// with the extension and with the registers has it.
+	/// </summary>
+	private static readonly (InstructionSet Set, InstructionSet Of, string Level)[] widerForms =
+	[
+		(InstructionSet.GfniV256, InstructionSet.Gfni, "x86-64-v3"),
+		(InstructionSet.GfniV512, InstructionSet.Gfni, "x86-64-v4"),
+		(InstructionSet.PclmulqdqV512, InstructionSet.PclmulqdqV256, "x86-64-v4"),
 	];
 
 	/// <summary>Names kept for levels IL2X has no classes for yet (ARMv8.2-A, ARMv9.0-A, ARMv8 in 32 bit mode).</summary>
@@ -263,7 +284,8 @@ public sealed class SimdDescription
 		int needed = Array.FindIndex(levels, level => level.Adds.Contains(instructionSet));
 		if (needed < 0)
 		{
-			string level = Array.Find(extensions, extension => extension.Adds.Contains(instructionSet)).Level;
+			int wider = Array.FindIndex(widerForms, form => form.Set == instructionSet);
+			string level = wider >= 0 ? widerForms[wider].Level : Array.Find(extensions, extension => extension.Adds.Contains(instructionSet)).Level;
 			needed = Array.FindIndex(levels, entry => entry.Name == level);
 		}
 		return needed <= highest;
@@ -529,6 +551,10 @@ public sealed class SimdDescription
 			if (levels[i].Architectures == levels[buildIndex].Architectures) sets.AddRange(levels[i].Adds);
 		}
 		foreach (int extension in givenExtensions) sets.AddRange(extensions[extension].Adds);
+		foreach (var form in widerForms)
+		{
+			if (sets.Contains(form.Of) && buildIndex >= Array.FindIndex(levels, level => level.Name == form.Level)) sets.Add(form.Set);
+		}
 
 		// What the level asked for gives each type, narrowest first: a type without instructions of its own width
 		// goes with the next narrower one, so a choice for that one reaches it too.

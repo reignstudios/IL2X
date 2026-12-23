@@ -300,6 +300,36 @@
 #define il2x_mm_permutexvar_epi8(a, control) _mm_permutexvar_epi8(control, a)
 /* ---- end of generated AVX-512 ---- */
 
+/*
+ * AVX-512 VBMI2: the mask of a managed method is a vector whose elements count by their top bit, and the
+ * intrinsics take it in a mask register, which is made of those bits (vpmovb2m, vpmovw2m). The managed
+ * methods also name the address first where the intrinsics of a load name it last.
+ */
+#define il2x_mm512_mask_compress_epi8(merge, mask, value) _mm512_mask_compress_epi8(merge, _mm512_movepi8_mask(mask), value)
+#define il2x_mm512_mask_compressstoreu_epi8(address, mask, source) _mm512_mask_compressstoreu_epi8(address, _mm512_movepi8_mask(mask), source)
+#define il2x_mm512_mask_expand_epi8(merge, mask, value) _mm512_mask_expand_epi8(merge, _mm512_movepi8_mask(mask), value)
+#define il2x_mm512_mask_expandloadu_epi8(address, mask, merge) _mm512_mask_expandloadu_epi8(merge, _mm512_movepi8_mask(mask), address)
+#define il2x_mm512_mask_compress_epi16(merge, mask, value) _mm512_mask_compress_epi16(merge, _mm512_movepi16_mask(mask), value)
+#define il2x_mm512_mask_compressstoreu_epi16(address, mask, source) _mm512_mask_compressstoreu_epi16(address, _mm512_movepi16_mask(mask), source)
+#define il2x_mm512_mask_expand_epi16(merge, mask, value) _mm512_mask_expand_epi16(merge, _mm512_movepi16_mask(mask), value)
+#define il2x_mm512_mask_expandloadu_epi16(address, mask, merge) _mm512_mask_expandloadu_epi16(merge, _mm512_movepi16_mask(mask), address)
+#define il2x_mm256_mask_compress_epi8(merge, mask, value) _mm256_mask_compress_epi8(merge, _mm256_movepi8_mask(mask), value)
+#define il2x_mm256_mask_compressstoreu_epi8(address, mask, source) _mm256_mask_compressstoreu_epi8(address, _mm256_movepi8_mask(mask), source)
+#define il2x_mm256_mask_expand_epi8(merge, mask, value) _mm256_mask_expand_epi8(merge, _mm256_movepi8_mask(mask), value)
+#define il2x_mm256_mask_expandloadu_epi8(address, mask, merge) _mm256_mask_expandloadu_epi8(merge, _mm256_movepi8_mask(mask), address)
+#define il2x_mm256_mask_compress_epi16(merge, mask, value) _mm256_mask_compress_epi16(merge, _mm256_movepi16_mask(mask), value)
+#define il2x_mm256_mask_compressstoreu_epi16(address, mask, source) _mm256_mask_compressstoreu_epi16(address, _mm256_movepi16_mask(mask), source)
+#define il2x_mm256_mask_expand_epi16(merge, mask, value) _mm256_mask_expand_epi16(merge, _mm256_movepi16_mask(mask), value)
+#define il2x_mm256_mask_expandloadu_epi16(address, mask, merge) _mm256_mask_expandloadu_epi16(merge, _mm256_movepi16_mask(mask), address)
+#define il2x_mm_mask_compress_epi8(merge, mask, value) _mm_mask_compress_epi8(merge, _mm_movepi8_mask(mask), value)
+#define il2x_mm_mask_compressstoreu_epi8(address, mask, source) _mm_mask_compressstoreu_epi8(address, _mm_movepi8_mask(mask), source)
+#define il2x_mm_mask_expand_epi8(merge, mask, value) _mm_mask_expand_epi8(merge, _mm_movepi8_mask(mask), value)
+#define il2x_mm_mask_expandloadu_epi8(address, mask, merge) _mm_mask_expandloadu_epi8(merge, _mm_movepi8_mask(mask), address)
+#define il2x_mm_mask_compress_epi16(merge, mask, value) _mm_mask_compress_epi16(merge, _mm_movepi16_mask(mask), value)
+#define il2x_mm_mask_compressstoreu_epi16(address, mask, source) _mm_mask_compressstoreu_epi16(address, _mm_movepi16_mask(mask), source)
+#define il2x_mm_mask_expand_epi16(merge, mask, value) _mm_mask_expand_epi16(merge, _mm_movepi16_mask(mask), value)
+#define il2x_mm_mask_expandloadu_epi16(address, mask, merge) _mm_mask_expandloadu_epi16(merge, _mm_movepi16_mask(mask), address)
+
 #elif defined(IL2X_SIMD_ARM)
 
 /* NEON has one vector type per element type */

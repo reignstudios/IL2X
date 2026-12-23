@@ -53,6 +53,23 @@ namespace IL2X
 		Pclmulqdq,
 		/// <summary>AVX-VNNI (--simd-extension avxvnni, on top of x86-64-v3).</summary>
 		AvxVnni,
+		/// <summary>AVX-512 VBMI2 (--simd-extension avx512vbmi2, on top of x86-64-v4; it brings <see cref="Avx512Vbmi"/> with it).</summary>
+		Avx512Vbmi2,
+		/// <summary>AVX-512 VNNI, the class AvxVnni.V512 (--simd-extension avx512vnni, on top of x86-64-v4).</summary>
+		Avx512Vnni,
+		/// <summary>GFNI on 128 bit vectors (--simd-extension gfni, on top of x86-64-v2).</summary>
+		Gfni,
+		/// <summary>GFNI on 256 bit vectors, the class Gfni.V256: there in a build with gfni for x86-64-v3.</summary>
+		GfniV256,
+		/// <summary>GFNI on 512 bit vectors, the class Gfni.V512: there in a build with gfni for x86-64-v4.</summary>
+		GfniV512,
+		/// <summary>
+		/// VPCLMULQDQ on 256 bit vectors, the class Pclmulqdq.V256 (--simd-extension vpclmulqdq, on top of
+		/// x86-64-v3; it brings <see cref="Pclmulqdq"/> with it).
+		/// </summary>
+		PclmulqdqV256,
+		/// <summary>VPCLMULQDQ on 512 bit vectors, the class Pclmulqdq.V512: there in a build with vpclmulqdq for x86-64-v4.</summary>
+		PclmulqdqV512,
 
 		// ---- ARM ----
 		/// <summary>Instructions every ARM CPU has; supported whenever intrinsics are compiled for ARM.</summary>

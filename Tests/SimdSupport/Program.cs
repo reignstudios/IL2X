@@ -166,6 +166,14 @@ internal static class Program
 		bool x86Aes64 = Report("X86.Aes.X64", X86Aes.X64.IsSupported);
 		bool pclmulqdq64 = Report("X86.Pclmulqdq.X64", Pclmulqdq.X64.IsSupported);
 		bool avxVnni64 = Report("X86.AvxVnni.X64", AvxVnni.X64.IsSupported);
+		bool gfni = Report("X86.Gfni", Gfni.IsSupported);
+		bool gfni256 = Report("X86.Gfni.V256", Gfni.V256.IsSupported);
+		bool gfni512 = Report("X86.Gfni.V512", Gfni.V512.IsSupported);
+		bool pclmulqdq256 = Report("X86.Pclmulqdq.V256", Pclmulqdq.V256.IsSupported);
+		bool pclmulqdq512 = Report("X86.Pclmulqdq.V512", Pclmulqdq.V512.IsSupported);
+		bool avx512vbmi2 = Report("X86.Avx512Vbmi2", Avx512Vbmi2.IsSupported);
+		bool avx512vbmi2vl = Report("X86.Avx512Vbmi2.VL", Avx512Vbmi2.VL.IsSupported);
+		bool avx512vnni = Report("X86.AvxVnni.V512", AvxVnni.V512.IsSupported);
 
 		Console.WriteLine("---- extensions of ARM ----");
 		bool armAes = Report("Arm.Aes", ArmAes.IsSupported);
@@ -206,6 +214,14 @@ internal static class Program
 		Implies("X86.Aes.X64", x86Aes64, x86Aes && x64);
 		Implies("X86.Pclmulqdq.X64", pclmulqdq64, pclmulqdq && x64);
 		Implies("X86.AvxVnni.X64", avxVnni64, avxVnni && x64);
+		Implies("X86.Gfni", gfni, sse41);
+		Implies("X86.Gfni.V256", gfni256, gfni && avx);
+		Implies("X86.Gfni.V512", gfni512, gfni && avx512f);
+		Implies("X86.Pclmulqdq.V256", pclmulqdq256, pclmulqdq && avx);
+		Implies("X86.Pclmulqdq.V512", pclmulqdq512, pclmulqdq256 && avx512f);
+		Implies("X86.Avx512Vbmi2", avx512vbmi2, avx512vbmi);
+		Implies("X86.Avx512Vbmi2.VL", avx512vbmi2vl, avx512vbmi2 && avx512vbmivl);
+		Implies("X86.AvxVnni.V512", avx512vnni, avx512f);
 		Implies("Avx512F.VL", avx512fvl, avx512f);
 		Implies("Avx512BW.VL", avx512bwvl, avx512bw && avx512fvl);
 		Implies("Avx512CD.VL", avx512cdvl, avx512cd && avx512fvl);
@@ -333,6 +349,14 @@ internal static class Program
 		Call("X86.Aes", x86Aes, () => X86Aes.InverseMixColumns(Vector128.Create((byte)3)).ToScalar());
 		Call("X86.Pclmulqdq", pclmulqdq, () => Pclmulqdq.CarrylessMultiply(Vector128.Create(3ul), Vector128.Create(1ul), 0).ToScalar());
 		Call("X86.AvxVnni", avxVnni, () => AvxVnni.MultiplyWideningAndAdd(Vector128.Create(-1), Vector128.Create((byte)1), Vector128.Create((sbyte)1)).ToScalar());
+		Call("X86.Gfni", gfni, () => Gfni.GaloisFieldMultiply(Vector128.Create((byte)3), Vector128.Create((byte)1)).ToScalar());
+		Call("X86.Gfni.V256", gfni256, () => Gfni.V256.GaloisFieldMultiply(Vector256.Create((byte)3), Vector256.Create((byte)1)).ToScalar());
+		Call("X86.Gfni.V512", gfni512, () => Gfni.V512.GaloisFieldMultiply(Vector512.Create((byte)3), Vector512.Create((byte)1)).ToScalar());
+		Call("X86.Pclmulqdq.V256", pclmulqdq256, () => Pclmulqdq.V256.CarrylessMultiply(Vector256.Create(3ul), Vector256.Create(1ul), 0).ToScalar());
+		Call("X86.Pclmulqdq.V512", pclmulqdq512, () => Pclmulqdq.V512.CarrylessMultiply(Vector512.Create(3ul), Vector512.Create(1ul), 0).ToScalar());
+		Call("X86.Avx512Vbmi2", avx512vbmi2, () => Avx512Vbmi2.Compress(Vector512.Create((byte)1), Vector512.Create((byte)0x80), Vector512.Create((byte)3)).ToScalar());
+		Call("X86.Avx512Vbmi2.VL", avx512vbmi2vl, () => Avx512Vbmi2.VL.Compress(Vector128.Create((byte)1), Vector128.Create((byte)0x80), Vector128.Create((byte)3)).ToScalar());
+		Call("X86.AvxVnni.V512", avx512vnni, () => AvxVnni.V512.MultiplyWideningAndAdd(Vector512.Create(-1), Vector512.Create((byte)1), Vector512.Create((sbyte)1)).ToScalar());
 
 		Console.WriteLine("---- the path a program takes ----");
 		float[] values = new float[19];

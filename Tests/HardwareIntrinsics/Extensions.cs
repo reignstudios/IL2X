@@ -516,5 +516,6 @@ internal static unsafe partial class Program
 		TestHashes();
 		TestDotProducts();
 		TestProductSums();
+		TestNewerExtensions();
 	}
 }

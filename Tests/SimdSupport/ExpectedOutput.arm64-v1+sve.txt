@@ -45,6 +45,14 @@ X86.AvxVnni: no
 X86.Aes.X64: no
 X86.Pclmulqdq.X64: no
 X86.AvxVnni.X64: no
+X86.Gfni: no
+X86.Gfni.V256: no
+X86.Gfni.V512: no
+X86.Pclmulqdq.V256: no
+X86.Pclmulqdq.V512: no
+X86.Avx512Vbmi2: no
+X86.Avx512Vbmi2.VL: no
+X86.AvxVnni.V512: no
 ---- extensions of ARM ----
 Arm.Aes: no
 Arm.Crc32: no
@@ -119,5 +127,13 @@ Arm.Sve: 3
 X86.Aes: PlatformNotSupportedException
 X86.Pclmulqdq: PlatformNotSupportedException
 X86.AvxVnni: PlatformNotSupportedException
+X86.Gfni: PlatformNotSupportedException
+X86.Gfni.V256: PlatformNotSupportedException
+X86.Gfni.V512: PlatformNotSupportedException
+X86.Pclmulqdq.V256: PlatformNotSupportedException
+X86.Pclmulqdq.V512: PlatformNotSupportedException
+X86.Avx512Vbmi2: PlatformNotSupportedException
+X86.Avx512Vbmi2.VL: PlatformNotSupportedException
+X86.AvxVnni.V512: PlatformNotSupportedException
 ---- the path a program takes ----
 sum: 190 (neon)

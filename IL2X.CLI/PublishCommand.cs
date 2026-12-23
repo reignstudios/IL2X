@@ -115,8 +115,15 @@ internal static class PublishCommand
 		                               CPUs of a level have them or not, one by one. Repeatable.
 		                                 aes         x64: AES-NI (X86.Aes); needs x86-64-v1
 		                                 pclmulqdq   products of polynomials (Pclmulqdq); needs x86-64-v1
+		                                 gfni        GFNI (Gfni, and V256 and V512 where the level has
+		                                             the registers); needs x86-64-v2
 		                                 avxvnni     AVX-VNNI (AvxVnni); needs x86-64-v3
+		                                 vpclmulqdq  VPCLMULQDQ (Pclmulqdq.V256, and V512 with
+		                                             x86-64-v4; brings pclmulqdq); needs x86-64-v3
 		                                 avx512vbmi  AVX-512 VBMI (Avx512Vbmi); needs x86-64-v4
+		                                 avx512vbmi2 AVX-512 VBMI2 (Avx512Vbmi2; brings avx512vbmi);
+		                                             needs x86-64-v4
+		                                 avx512vnni  AVX-512 VNNI (AvxVnni.V512); needs x86-64-v4
 		                                 aes         arm64: AES and PMULL of ARMv8 (Arm.Aes); needs arm64-v1
 		                                 crc32       CRC32 of ARMv8 (Arm.Crc32); needs arm64-v1
 		                                 dp          dot products of ARMv8.2 (Arm.Dp); needs arm64-v1

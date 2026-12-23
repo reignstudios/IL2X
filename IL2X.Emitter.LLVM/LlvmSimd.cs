@@ -49,7 +49,14 @@ internal static class LlvmSimd
 		(InstructionSet.Avx512Vbmi, "-mavx512vbmi", ["avx512vbmi"], ["__AVX512VBMI__"]),
 		(InstructionSet.X86Aes, "-maes", ["aes"], ["__AES__"]),
 		(InstructionSet.Pclmulqdq, "-mpclmul", ["pclmul"], ["__PCLMUL__"]),
-		(InstructionSet.AvxVnni, "-mavxvnni", ["avxvnni"], ["__AVXVNNI__"])
+		(InstructionSet.AvxVnni, "-mavxvnni", ["avxvnni"], ["__AVXVNNI__"]),
+		(InstructionSet.Avx512Vbmi2, "-mavx512vbmi2", ["avx512vbmi2"], ["__AVX512VBMI2__"]),
+		(InstructionSet.Avx512Vnni, "-mavx512vnni", ["avx512vnni"], ["__AVX512VNNI__"]),
+
+		// One option for every width: the wider forms (GfniV256, PclmulqdqV512, ...) are the same feature with
+		// the registers of the level. -mvpclmulqdq brings pclmul with it, as the extension brings Pclmulqdq.
+		(InstructionSet.Gfni, "-mgfni", ["gfni"], ["__GFNI__"]),
+		(InstructionSet.PclmulqdqV256, "-mvpclmulqdq", ["vpclmulqdq"], ["__VPCLMULQDQ__"])
 	];
 
 	/// <summary>

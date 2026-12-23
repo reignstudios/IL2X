@@ -399,6 +399,11 @@ internal sealed class GnuToolchain : CToolchain
 				InstructionSet.X86Aes => "-maes",
 				InstructionSet.Pclmulqdq => "-mpclmul",
 				InstructionSet.AvxVnni => "-mavxvnni",
+				InstructionSet.Avx512Vbmi2 => "-mavx512vbmi2",
+				InstructionSet.Avx512Vnni => "-mavx512vnni",
+				// one option for every width: the wider forms (GfniV256, PclmulqdqV512, ...) come with the level
+				InstructionSet.Gfni => "-mgfni",
+				InstructionSet.PclmulqdqV256 => "-mvpclmulqdq",
 
 				// NEON is always there on ARM64 and an option of the floating point unit on 32 bit ARM
 				InstructionSet.AdvSimd when simd.Architecture == TargetArchitecture.Arm => "-mfpu=neon",

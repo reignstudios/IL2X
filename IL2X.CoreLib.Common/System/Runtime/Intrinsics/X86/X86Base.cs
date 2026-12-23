@@ -18,9 +18,11 @@ namespace System.Runtime.Intrinsics.X86
 	//    the overloads taking pointers where a vector overload does the same are missing, as are the
 	//    instruction sets without a class here.
 	//  - AVX-512 (Avx512F, Avx512BW, Avx512CD, Avx512DQ) is one unit, see IL2X.InstructionSet.Avx512F.
-	//    Avx512Vbmi is an extension on top of it (--simd-extension avx512vbmi).
+	//    Avx512Vbmi, Avx512Vbmi2 and AvxVnni.V512 are extensions on top of it (--simd-extension avx512vbmi,
+	//    avx512vbmi2, avx512vnni).
 	//    Its classes have the instructions on whole vectors. Missing are the forms with a mask register, with
-	//    embedded rounding and on scalars, compress and expand, and TernaryLogic on floating point vectors.
+	//    embedded rounding and on scalars, compress and expand of 32 and 64 bit numbers (those of bytes and
+	//    16 bit numbers are Avx512Vbmi2), and TernaryLogic on floating point vectors.
 
 	/// <summary>Instructions every x86 CPU has.</summary>
 	[InstructionSet(InstructionSet.X86Base)]
