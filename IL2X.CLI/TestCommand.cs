@@ -207,7 +207,7 @@ internal static class TestCommand
 	private static readonly HashSet<string> llvmOptions =
 	[
 		"--tests", "--filter", "--target", "--gc", "--gc-stress", "--gc-roots", "--platform", "--configuration", "--no-build-tests", "--timeout", "--3rdparty",
-		"--simd", "--simd-vector", "--no-simd", "--jit",
+		"--simd", "--simd-vector", "--no-simd", "--jit", "--arch", "--package",
 		"--remove-bounds-checks", "--remove-null-checks", "--no-stack-nulling", "--no-inline", "--no-optimize", "-v", "--verbose"
 	];
 
@@ -378,7 +378,13 @@ internal static class TestCommand
 		if (llvm)
 		{
 			// without the toolchain no test can be built: an error of the run, before anything is built, not of every test
-			var probe = new LlvmTargetDescription { Jit = jit, Configuration = configuration == CBuildConfiguration.Debug ? LlvmBuildConfiguration.Debug : LlvmBuildConfiguration.Release };
+			var probe = new LlvmTargetDescription
+			{
+				Jit = jit,
+				Configuration = configuration == CBuildConfiguration.Debug ? LlvmBuildConfiguration.Debug : LlvmBuildConfiguration.Release,
+				Platform = platform ?? PlatformDescription.HostDefault,
+				Architecture = architecture
+			};
 			if (!probe.CanBuild(out string cannotBuild))
 			{
 				Console.Error.WriteLine("error: " + cannotBuild);
