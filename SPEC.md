@@ -53,6 +53,16 @@ A program is built for one C compiler. What the runtime does depends on it:
 - **The constants** (`Pi`, `E`, `Tau`, `Epsilon`, `NaN`, `PositiveInfinity`, `NegativeInfinity`, `NegativeZero`, `NegativeOne`, `SignSequence`) exist for every element type, and one the element type does not have throws `NotSupportedException` when it is read. In .NET such a program does not compile.
 - **`nint` and `nuint` are no element types**, and the vector types have no string formats.
 
+### The class `Arm.AdvSimd`
+
+`System.Runtime.Intrinsics.Arm.AdvSimd` and `AdvSimd.Arm64` (NEON) have every method of .NET 11, and a method computes what the method of .NET computes: each was compared with .NET 11 on an ARM64 CPU. What differs from .NET:
+
+- **An immediate operand has to be a constant**, as for every intrinsics class: a value that is none is an error when the program is published, and so is a constant outside the range of the instruction, where .NET throws `ArgumentOutOfRangeException` at run time. The exceptions are `LoadAndInsertScalar` and `StoreSelectedScalar` on two to four vectors: their index can be any number, and one outside the vector throws `ArgumentOutOfRangeException`, as in .NET.
+- **The non-temporal forms** (`LoadPairVector64NonTemporal`, `LoadPairVector128NonTemporal`, `LoadPairScalarVector64NonTemporal`, `StorePairNonTemporal`, `StorePairScalarNonTemporal`) are the plain loads and stores: the processor is not told to keep the memory out of its cache.
+- **A result that is NaN can have another sign or payload than in .NET**: which of two NaN operands an instruction hands on depends on their order, and a C compiler may swap the operands of an addition or a multiplication.
+- **On 32 bit ARM** the methods NEON has only on ARM64 do not compile (everything with `double`, the class `Arm64`, lookups in tables of 16 bytes). No test machine has such a processor.
+- **The class `Vector64` itself is plain code** ([DOCS.md](DOCS.md#--simd-levels)): only the methods of the ARM classes run a `Vector64<T>` on NEON.
+
 ### The class `Arm.Sve`
 
 `System.Runtime.Intrinsics.Arm.Sve` is supported in a program built with `--simd-extension sve` ([DOCS.md](DOCS.md#--simd-extension)), on Linux. What differs from .NET:

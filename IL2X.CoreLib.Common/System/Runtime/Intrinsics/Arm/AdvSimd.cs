@@ -4,13 +4,16 @@ using IL2X;
 namespace System.Runtime.Intrinsics.Arm
 {
 	/// <summary>
-	/// NEON (Advanced SIMD): 128 bit vectors of all element types.
+	/// NEON (Advanced SIMD). This file has the 128 bit forms of the common operations, which the cross platform vector
+	/// types run on; AdvSimd.Extended.cs has the rest of what .NET has: the forms on Vector64&lt;T&gt;, the forms on the
+	/// lowest element, widening, narrowing, saturating and rounding, loads and stores, the methods on several vectors.
+	/// A Vector64&lt;T&gt; is a NEON vector of half the width where one of these methods takes or returns it; the
+	/// methods of the class Vector64 itself are plain code.
 	///
-	/// Deviations from .NET: Vector64&lt;T&gt; is plain code here and has no NEON type behind it, so the methods taking
-	/// or returning one (the 64 bit forms, widening and narrowing, the sums and extremes across a vector) are missing; this class holds the 128 bit
-	/// forms of the common operations. On 32 bit ARM (where .NET has no intrinsics at all) the methods for
-	/// Vector128&lt;double&gt; do not compile, and rounding, fused multiplication, MinNumber and MaxNumber need a
-	/// CPU and compiler options for ARMv8.
+	/// Deviations from .NET: SPEC.md, "The class Arm.AdvSimd". On 32 bit ARM (where .NET has no intrinsics at all)
+	/// the methods NEON has only on ARM64 do not compile: those for vectors of double, the class Arm64, the lookups
+	/// in tables of 16 bytes, and rounding, fused multiplication, MinNumber and MaxNumber need a CPU and compiler
+	/// options for ARMv8.
 	/// The cross platform vector types use these methods: Vector128 runs on them, Vector&lt;T&gt; is Vector128 on
 	/// ARM, and Vector256 and Vector512 are halves of it (see <see cref="Vector128"/>).
 	///
@@ -18,7 +21,7 @@ namespace System.Runtime.Intrinsics.Arm
 	/// machine has such a processor.
 	/// </summary>
 	[InstructionSet(InstructionSet.AdvSimd)]
-	public abstract unsafe class AdvSimd : ArmBase
+	public abstract unsafe partial class AdvSimd : ArmBase
 	{
 		internal AdvSimd() { }
 
@@ -1016,7 +1019,7 @@ namespace System.Runtime.Intrinsics.Arm
 
 		/// <summary>The instructions that only exist in 64 bit processes.</summary>
 		[InstructionSet(InstructionSet.AdvSimd, Is64Bit = true)]
-		public new abstract class Arm64 : ArmBase.Arm64
+		public new abstract partial class Arm64 : ArmBase.Arm64
 		{
 			internal Arm64() { }
 

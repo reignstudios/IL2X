@@ -107,6 +107,25 @@ internal sealed class CEmitState
 				_ => null
 			};
 		}
+
+		// NEON has the same for half the width, which is Vector64<T>: the methods of the ARM classes take and return it
+		if (bits == 64 && simd.IsArm && simd.IsSupported(InstructionSet.AdvSimd))
+		{
+			return element switch
+			{
+				ResolvedTypeKind.SByte => "S8X8",
+				ResolvedTypeKind.Byte => "U8X8",
+				ResolvedTypeKind.Int16 => "S16X4",
+				ResolvedTypeKind.UInt16 => "U16X4",
+				ResolvedTypeKind.Int32 => "S32X2",
+				ResolvedTypeKind.UInt32 => "U32X2",
+				ResolvedTypeKind.Int64 => "S64X1",
+				ResolvedTypeKind.UInt64 => "U64X1",
+				ResolvedTypeKind.Single => "F32X2",
+				ResolvedTypeKind.Double => simd.Is64Bit ? "F64X1" : null,
+				_ => null
+			};
+		}
 		return null;
 	}
 

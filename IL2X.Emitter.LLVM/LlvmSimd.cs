@@ -304,7 +304,27 @@ internal static class LlvmSimd
 		// ARM and RISC-V have one vector type for each element type, under the same names
 		if (simd.IsArm || simd.IsRiscV)
 		{
-			if (type.VectorBits != 128 || !simd.IsSupported(simd.IsArm ? InstructionSet.AdvSimd : InstructionSet.RiscVVector)) return null;
+			if (!simd.IsSupported(simd.IsArm ? InstructionSet.AdvSimd : InstructionSet.RiscVVector)) return null;
+
+			// NEON has a type of half the width for each element type, which is Vector64<T>
+			if (type.VectorBits == 64 && simd.IsArm)
+			{
+				return type.GenericArguments[0].Kind switch
+				{
+					ResolvedTypeKind.SByte => "S8X8",
+					ResolvedTypeKind.Byte => "U8X8",
+					ResolvedTypeKind.Int16 => "S16X4",
+					ResolvedTypeKind.UInt16 => "U16X4",
+					ResolvedTypeKind.Int32 => "S32X2",
+					ResolvedTypeKind.UInt32 => "U32X2",
+					ResolvedTypeKind.Int64 => "S64X1",
+					ResolvedTypeKind.UInt64 => "U64X1",
+					ResolvedTypeKind.Single => "F32X2",
+					ResolvedTypeKind.Double => simd.Is64Bit ? "F64X1" : null,
+					_ => null
+				};
+			}
+			if (type.VectorBits != 128) return null;
 			return type.GenericArguments[0].Kind switch
 			{
 				ResolvedTypeKind.SByte => "S8X16",
