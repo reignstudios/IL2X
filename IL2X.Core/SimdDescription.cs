@@ -98,6 +98,11 @@ public sealed class SimdDescription
 	/// </summary>
 	private static readonly (string Name, TargetArchitecture[] Architectures, string Level, InstructionSet[] Adds)[] extensions =
 	[
+		// x86: AES-NI and PCLMULQDQ came with the CPUs of 2010 and are in nearly every CPU since, but in no
+		// level; AVX-VNNI is in the Intel CPUs from the 12th generation on and in AMD's from Zen 5 on.
+		("aes", x86, "x86-64-v1", [InstructionSet.X86Aes]),
+		("pclmulqdq", x86, "x86-64-v1", [InstructionSet.Pclmulqdq]),
+		("avxvnni", x86, "x86-64-v3", [InstructionSet.AvxVnni]),
 		("avx512vbmi", x86, "x86-64-v4", [InstructionSet.Avx512Vbmi]),
 
 		// ARMv8-A has these as options of the CPU: the cryptography instructions (a CPU without them is the

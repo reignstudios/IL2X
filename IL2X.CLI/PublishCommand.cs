@@ -110,8 +110,11 @@ internal static class PublishCommand
 		  --simd-extension <name>[,<name>...]
 		                               Instruction sets on top of the level, which are in no level because the
 		                               CPUs of a level have them or not, one by one. Repeatable.
+		                                 aes         x64: AES-NI (X86.Aes); needs x86-64-v1
+		                                 pclmulqdq   products of polynomials (Pclmulqdq); needs x86-64-v1
+		                                 avxvnni     AVX-VNNI (AvxVnni); needs x86-64-v3
 		                                 avx512vbmi  AVX-512 VBMI (Avx512Vbmi); needs x86-64-v4
-		                                 aes         AES and PMULL of ARMv8 (Arm.Aes); needs arm64-v1
+		                                 aes         arm64: AES and PMULL of ARMv8 (Arm.Aes); needs arm64-v1
 		                                 crc32       CRC32 of ARMv8 (Arm.Crc32); needs arm64-v1
 		                                 dp          dot products of ARMv8.2 (Arm.Dp); needs arm64-v1
 		                                 sha         SHA-1 and SHA-256 of ARMv8 (Arm.Sha1, Arm.Sha256);

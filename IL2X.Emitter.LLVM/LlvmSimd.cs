@@ -46,7 +46,10 @@ internal static class LlvmSimd
 		(InstructionSet.Avx512DQ, "-mavx512dq", ["avx512dq"], ["__AVX512DQ__"]),
 
 		// the extensions (--simd-extension)
-		(InstructionSet.Avx512Vbmi, "-mavx512vbmi", ["avx512vbmi"], ["__AVX512VBMI__"])
+		(InstructionSet.Avx512Vbmi, "-mavx512vbmi", ["avx512vbmi"], ["__AVX512VBMI__"]),
+		(InstructionSet.X86Aes, "-maes", ["aes"], ["__AES__"]),
+		(InstructionSet.Pclmulqdq, "-mpclmul", ["pclmul"], ["__PCLMUL__"]),
+		(InstructionSet.AvxVnni, "-mavxvnni", ["avxvnni"], ["__AVXVNNI__"])
 	];
 
 	/// <summary>

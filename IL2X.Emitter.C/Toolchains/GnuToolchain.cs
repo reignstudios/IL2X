@@ -396,6 +396,9 @@ internal sealed class GnuToolchain : CToolchain
 				InstructionSet.Avx512CD => "-mavx512cd",
 				InstructionSet.Avx512DQ => "-mavx512dq",
 				InstructionSet.Avx512Vbmi => "-mavx512vbmi",
+				InstructionSet.X86Aes => "-maes",
+				InstructionSet.Pclmulqdq => "-mpclmul",
+				InstructionSet.AvxVnni => "-mavxvnni",
 
 				// NEON is always there on ARM64 and an option of the floating point unit on 32 bit ARM
 				InstructionSet.AdvSimd when simd.Architecture == TargetArchitecture.Arm => "-mfpu=neon",

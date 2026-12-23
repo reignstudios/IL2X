@@ -38,6 +38,13 @@ Avx512BW.VL: no
 Avx512CD.VL: no
 Avx512DQ.VL: no
 Avx512Vbmi.VL: no
+---- extensions of x86 ----
+X86.Aes: no
+X86.Pclmulqdq: no
+X86.AvxVnni: no
+X86.Aes.X64: no
+X86.Pclmulqdq.X64: no
+X86.AvxVnni.X64: no
 ---- extensions of ARM ----
 Arm.Aes: no
 Arm.Crc32: no
@@ -106,5 +113,8 @@ Arm.Crc32.Arm64: PlatformNotSupportedException
 Arm.Dp: PlatformNotSupportedException
 Arm.Sha1: PlatformNotSupportedException
 Arm.Sha256: PlatformNotSupportedException
+X86.Aes: PlatformNotSupportedException
+X86.Pclmulqdq: PlatformNotSupportedException
+X86.AvxVnni: PlatformNotSupportedException
 ---- the path a program takes ----
 sum: 190 (avx)

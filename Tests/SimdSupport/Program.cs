@@ -8,6 +8,7 @@ using ArmDp = System.Runtime.Intrinsics.Arm.Dp;
 using ArmSha1 = System.Runtime.Intrinsics.Arm.Sha1;
 using ArmSha256 = System.Runtime.Intrinsics.Arm.Sha256;
 using System.Runtime.Intrinsics.X86;
+using X86Aes = System.Runtime.Intrinsics.X86.Aes;
 
 // What a SIMD level is: the answers of IsSupported, IsHardwareAccelerated and Vector<T>.Count, which are
 // constants of the compiled program, and the code path each of them selects.
@@ -158,6 +159,14 @@ internal static class Program
 		bool avx512dqvl = Report("Avx512DQ.VL", Avx512DQ.VL.IsSupported);
 		bool avx512vbmivl = Report("Avx512Vbmi.VL", Avx512Vbmi.VL.IsSupported);
 
+		Console.WriteLine("---- extensions of x86 ----");
+		bool x86Aes = Report("X86.Aes", X86Aes.IsSupported);
+		bool pclmulqdq = Report("X86.Pclmulqdq", Pclmulqdq.IsSupported);
+		bool avxVnni = Report("X86.AvxVnni", AvxVnni.IsSupported);
+		bool x86Aes64 = Report("X86.Aes.X64", X86Aes.X64.IsSupported);
+		bool pclmulqdq64 = Report("X86.Pclmulqdq.X64", Pclmulqdq.X64.IsSupported);
+		bool avxVnni64 = Report("X86.AvxVnni.X64", AvxVnni.X64.IsSupported);
+
 		Console.WriteLine("---- extensions of ARM ----");
 		bool armAes = Report("Arm.Aes", ArmAes.IsSupported);
 		bool armCrc32 = Report("Arm.Crc32", ArmCrc32.IsSupported);
@@ -189,6 +198,12 @@ internal static class Program
 		Implies("Avx512CD", avx512cd, avx512f);
 		Implies("Avx512DQ", avx512dq, avx512f);
 		Implies("Avx512Vbmi", avx512vbmi, avx512bw);
+		Implies("X86.Aes", x86Aes, sse2);
+		Implies("X86.Pclmulqdq", pclmulqdq, sse2);
+		Implies("X86.AvxVnni", avxVnni, avx2);
+		Implies("X86.Aes.X64", x86Aes64, x86Aes && x64);
+		Implies("X86.Pclmulqdq.X64", pclmulqdq64, pclmulqdq && x64);
+		Implies("X86.AvxVnni.X64", avxVnni64, avxVnni && x64);
 		Implies("Avx512F.VL", avx512fvl, avx512f);
 		Implies("Avx512BW.VL", avx512bwvl, avx512bw && avx512fvl);
 		Implies("Avx512CD.VL", avx512cdvl, avx512cd && avx512fvl);
@@ -308,6 +323,9 @@ internal static class Program
 		Call("Arm.Dp", armDp, () => ArmDp.DotProduct(Vector128.Create(-1), Vector128.Create((sbyte)1), Vector128.Create((sbyte)1)).ToScalar());
 		Call("Arm.Sha1", armSha1, () => ArmSha1.FixedRotate(Vector64.CreateScalar(12u)).ToScalar());
 		Call("Arm.Sha256", armSha256, () => ArmSha256.ScheduleUpdate0(Vector128<uint>.Zero, Vector128<uint>.Zero).ToScalar() + 3);
+		Call("X86.Aes", x86Aes, () => X86Aes.InverseMixColumns(Vector128.Create((byte)3)).ToScalar());
+		Call("X86.Pclmulqdq", pclmulqdq, () => Pclmulqdq.CarrylessMultiply(Vector128.Create(3ul), Vector128.Create(1ul), 0).ToScalar());
+		Call("X86.AvxVnni", avxVnni, () => AvxVnni.MultiplyWideningAndAdd(Vector128.Create(-1), Vector128.Create((byte)1), Vector128.Create((sbyte)1)).ToScalar());
 
 		Console.WriteLine("---- the path a program takes ----");
 		float[] values = new float[19];

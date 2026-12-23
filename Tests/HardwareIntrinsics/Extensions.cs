@@ -5,6 +5,9 @@ using ArmCrc32 = System.Runtime.Intrinsics.Arm.Crc32;
 using ArmDp = System.Runtime.Intrinsics.Arm.Dp;
 using ArmSha1 = System.Runtime.Intrinsics.Arm.Sha1;
 using ArmSha256 = System.Runtime.Intrinsics.Arm.Sha256;
+using AvxVnni = System.Runtime.Intrinsics.X86.AvxVnni;
+using Pclmulqdq = System.Runtime.Intrinsics.X86.Pclmulqdq;
+using X86Aes = System.Runtime.Intrinsics.X86.Aes;
 
 // The instruction sets that are in no SIMD level and are named one by one (--simd-extension): cryptography,
 // checksums and dot products. As in Program.cs every result is computed by plain code, which is printed, and by
@@ -279,6 +282,56 @@ internal static unsafe partial class Program
 			Check("Arm.Aes.PolynomialMultiplyWideningUpper, long", Each(2, i => (long)productOfEnds[i]),
 				ArmAes.PolynomialMultiplyWideningUpper(Vector128.Create(1L, (long)p), Vector128.Create(2L, (long)q)));
 		}
+
+		// the rounds as x86 has them: a whole round is one instruction, and the key is added last
+		byte[] wholeRound = Expect("substitute, shift, mix, add", Xor(MixColumns(ShiftRows(SubBytes(a))), b));
+		byte[] lastRound = Expect("substitute, shift, add", Xor(ShiftRows(SubBytes(a)), b));
+		byte[] roundBack = Expect("shift back, substitute back, mix back, add", Xor(InverseMixColumns(InverseSubBytes(InverseShiftRows(a))), b));
+		byte[] lastRoundBack = Expect("shift back, substitute back, add", Xor(InverseSubBytes(InverseShiftRows(a)), b));
+
+		// what the key expansion needs of a round key: its second and fourth word substituted, and each of
+		// them rotated with the round constant added
+		const byte constant = 0x1B;
+		byte[] assist = Expect("key generation", Each(16, i => (byte)(i % 8 < 4 ? sbox[a[i + 4]] : sbox[a[i / 4 * 4 + (i + 1) % 4]] ^ (i % 4 == 0 ? constant : 0))));
+
+		if (X86Aes.IsSupported)
+		{
+			Vector128<byte> va = Vector128.Create(a), vb = Vector128.Create(b);
+			Check("X86.Aes.Encrypt", wholeRound, X86Aes.Encrypt(va, vb));
+			Check("X86.Aes.EncryptLast", lastRound, X86Aes.EncryptLast(va, vb));
+			Check("X86.Aes.Decrypt", roundBack, X86Aes.Decrypt(va, vb));
+			Check("X86.Aes.DecryptLast", lastRoundBack, X86Aes.DecryptLast(va, vb));
+			Check("X86.Aes.InverseMixColumns", mixedBack, X86Aes.InverseMixColumns(va));
+			Check("X86.Aes.KeygenAssist", assist, X86Aes.KeygenAssist(va, constant));
+
+			// the second round key out of the first, as a program makes it
+			Vector128<uint> first = Vector128.Create(key).AsUInt32();
+			uint word = X86Aes.KeygenAssist(first.AsByte(), 1).AsUInt32().GetElement(3);
+			uint[] second = new uint[4];
+			for (int i = 0; i < 4; i++) second[i] = word ^= first.GetElement(i);
+			Check("X86.Aes, second round key", keys[1], Vector128.Create(second).AsByte());
+
+			// a whole block, there and back: the way back takes the round keys with their columns mixed back
+			Vector128<byte> state = Vector128.Xor(Vector128.Create(block), Vector128.Create(keys[0]));
+			for (int i = 1; i < 10; i++) state = X86Aes.Encrypt(state, Vector128.Create(keys[i]));
+			state = X86Aes.EncryptLast(state, Vector128.Create(keys[10]));
+			Check("X86.Aes, a block", cipher, state);
+
+			state = Vector128.Xor(state, Vector128.Create(keys[10]));
+			for (int i = 9; i > 0; i--) state = X86Aes.Decrypt(state, X86Aes.InverseMixColumns(Vector128.Create(keys[i])));
+			state = X86Aes.DecryptLast(state, Vector128.Create(keys[0]));
+			Check("X86.Aes, a block back", block, state);
+		}
+
+		if (Pclmulqdq.IsSupported)
+		{
+			// bit 0 of the constant picks the half of the left vector, bit 4 the half of the right one
+			Check("X86.Pclmulqdq.CarrylessMultiply, lower halves", product, Pclmulqdq.CarrylessMultiply(Vector128.Create(q, s), Vector128.Create(r, p), 0x00));
+			Check("X86.Pclmulqdq.CarrylessMultiply, upper halves", product, Pclmulqdq.CarrylessMultiply(Vector128.Create(s, q), Vector128.Create(p, r), 0x11));
+			Check("X86.Pclmulqdq.CarrylessMultiply, upper and lower", productOfOnes, Pclmulqdq.CarrylessMultiply(Vector128.Create(p, s), Vector128.Create(s, q), 0x01));
+			Check("X86.Pclmulqdq.CarrylessMultiply, lower and upper, long", Each(2, i => (long)productOfEnds[i]),
+				Pclmulqdq.CarrylessMultiply(Vector128.Create((long)p, 1L), Vector128.Create(2L, (long)q), 0x10));
+		}
 	}
 
 	private static void TestChecksums()
@@ -416,11 +469,52 @@ internal static unsafe partial class Program
 		}
 	}
 
+	private static int Saturate(long value) => value > int.MaxValue ? int.MaxValue : value < int.MinValue ? int.MinValue : (int)value;
+
+	/// <summary>AVX-VNNI: bytes times signed bytes, or 16 bit numbers, added up into 32 bit numbers that wrap around or stop at their ends.</summary>
+	private static void TestProductSums()
+	{
+		Console.WriteLine("---- sums of products ----");
+		sbyte[] signed = Each(32, i => (sbyte)bb[i]);
+		int[] ends = Each(8, i => i % 2 == 0 ? int.MaxValue - 1000 : int.MinValue + 1000);
+		long Bytes(int i) => (long)ba[4 * i] * signed[4 * i] + ba[4 * i + 1] * signed[4 * i + 1] + ba[4 * i + 2] * signed[4 * i + 2] + ba[4 * i + 3] * signed[4 * i + 3];
+		long Shorts(int i) => (long)sa[2 * i] * sb[2 * i] + (long)sa[2 * i + 1] * sb[2 * i + 1];
+
+		int[] bytes = Expect("bytes", Each(8, i => (int)(ia[i] + Bytes(i))));
+		int[] bytesAtEnds = Expect("bytes, at the ends", Each(8, i => (int)(ends[i] + Bytes(i))));
+		int[] bytesStopped = Expect("bytes, stopped at the ends", Each(8, i => Saturate(ends[i] + Bytes(i))));
+		int[] shorts = Expect("16 bit numbers", Each(8, i => (int)(ia[i] + Shorts(i))));
+		int[] shortsAtEnds = Expect("16 bit numbers, at the ends", Each(8, i => (int)(ends[i] + Shorts(i))));
+		int[] shortsStopped = Expect("16 bit numbers, stopped at the ends", Each(8, i => Saturate(ends[i] + Shorts(i))));
+
+		if (AvxVnni.IsSupported)
+		{
+			Vector256<int> addend = Vector256.Create(ia), atEnds = Vector256.Create(ends);
+			Vector256<byte> left = Vector256.Create(ba);
+			Vector256<sbyte> right = Vector256.Create(signed);
+			Vector256<short> leftShorts = Vector256.Create(sa), rightShorts = Vector256.Create(sb);
+			Check("AvxVnni.MultiplyWideningAndAdd, bytes", bytes, AvxVnni.MultiplyWideningAndAdd(addend, left, right));
+			Check("AvxVnni.MultiplyWideningAndAdd, bytes, at the ends", bytesAtEnds, AvxVnni.MultiplyWideningAndAdd(atEnds, left, right));
+			Check("AvxVnni.MultiplyWideningAndAddSaturate, bytes", bytesStopped, AvxVnni.MultiplyWideningAndAddSaturate(atEnds, left, right));
+			Check("AvxVnni.MultiplyWideningAndAdd, 16 bit", shorts, AvxVnni.MultiplyWideningAndAdd(addend, leftShorts, rightShorts));
+			Check("AvxVnni.MultiplyWideningAndAdd, 16 bit, at the ends", shortsAtEnds, AvxVnni.MultiplyWideningAndAdd(atEnds, leftShorts, rightShorts));
+			Check("AvxVnni.MultiplyWideningAndAddSaturate, 16 bit", shortsStopped, AvxVnni.MultiplyWideningAndAddSaturate(atEnds, leftShorts, rightShorts));
+
+			// the 128 bit forms: the lower half of each
+			Check("AvxVnni.MultiplyWideningAndAdd, bytes, 128", Each(4, i => bytes[i]), AvxVnni.MultiplyWideningAndAdd(addend.GetLower(), left.GetLower(), right.GetLower()));
+			Check("AvxVnni.MultiplyWideningAndAddSaturate, bytes, 128", Each(4, i => bytesStopped[i]), AvxVnni.MultiplyWideningAndAddSaturate(atEnds.GetLower(), left.GetLower(), right.GetLower()));
+			Check("AvxVnni.MultiplyWideningAndAdd, 16 bit, 128", Each(4, i => shorts[i]), AvxVnni.MultiplyWideningAndAdd(addend.GetLower(), leftShorts.GetLower(), rightShorts.GetLower()));
+			Check("AvxVnni.MultiplyWideningAndAddSaturate, 16 bit, 128", Each(4, i => shortsStopped[i]),
+				AvxVnni.MultiplyWideningAndAddSaturate(atEnds.GetLower(), leftShorts.GetLower(), rightShorts.GetLower()));
+		}
+	}
+
 	private static void TestExtensions()
 	{
 		TestCryptography();
 		TestChecksums();
 		TestHashes();
 		TestDotProducts();
+		TestProductSums();
 	}
 }

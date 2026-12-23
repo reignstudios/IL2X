@@ -47,6 +47,12 @@ namespace IL2X
 		// ---- x86 and x64, extensions: in no level of --simd, supported when --simd-extension names them ----
 		/// <summary>AVX-512 VBMI (--simd-extension avx512vbmi, on top of x86-64-v4).</summary>
 		Avx512Vbmi,
+		/// <summary>AES-NI (--simd-extension aes, on top of x86-64-v1).</summary>
+		X86Aes,
+		/// <summary>PCLMULQDQ, the product of polynomials (--simd-extension pclmulqdq, on top of x86-64-v1).</summary>
+		Pclmulqdq,
+		/// <summary>AVX-VNNI (--simd-extension avxvnni, on top of x86-64-v3).</summary>
+		AvxVnni,
 
 		// ---- ARM ----
 		/// <summary>Instructions every ARM CPU has; supported whenever intrinsics are compiled for ARM.</summary>
