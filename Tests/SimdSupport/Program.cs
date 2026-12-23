@@ -173,11 +173,13 @@ internal static class Program
 		bool armDp = Report("Arm.Dp", ArmDp.IsSupported);
 		bool armSha1 = Report("Arm.Sha1", ArmSha1.IsSupported);
 		bool armSha256 = Report("Arm.Sha256", ArmSha256.IsSupported);
+		bool armSve = Report("Arm.Sve", Sve.IsSupported);
 		bool armAes64 = Report("Arm.Aes.Arm64", ArmAes.Arm64.IsSupported);
 		bool armCrc3264 = Report("Arm.Crc32.Arm64", ArmCrc32.Arm64.IsSupported);
 		bool armDp64 = Report("Arm.Dp.Arm64", ArmDp.Arm64.IsSupported);
 		bool armSha164 = Report("Arm.Sha1.Arm64", ArmSha1.Arm64.IsSupported);
 		bool armSha25664 = Report("Arm.Sha256.Arm64", ArmSha256.Arm64.IsSupported);
+		bool armSve64 = Report("Arm.Sve.Arm64", Sve.Arm64.IsSupported);
 
 		Implies("Sse", sse, x86);
 		Implies("Sse2", sse2, sse);
@@ -232,6 +234,8 @@ internal static class Program
 		Implies("Arm.Dp.Arm64", armDp64, armDp && arm64);
 		Implies("Arm.Sha1.Arm64", armSha164, armSha1 && arm64);
 		Implies("Arm.Sha256.Arm64", armSha25664, armSha256 && arm64);
+		Implies("Arm.Sve", armSve, neon64);
+		Implies("Arm.Sve.Arm64", armSve64, armSve);
 
 		Console.WriteLine("---- vectors ----");
 		bool vector64 = Report("Vector64.IsHardwareAccelerated", Vector64.IsHardwareAccelerated);
@@ -325,6 +329,7 @@ internal static class Program
 		Call("Arm.Dp", armDp, () => ArmDp.DotProduct(Vector128.Create(-1), Vector128.Create((sbyte)1), Vector128.Create((sbyte)1)).ToScalar());
 		Call("Arm.Sha1", armSha1, () => ArmSha1.FixedRotate(Vector64.CreateScalar(12u)).ToScalar());
 		Call("Arm.Sha256", armSha256, () => ArmSha256.ScheduleUpdate0(Vector128<uint>.Zero, Vector128<uint>.Zero).ToScalar() + 3);
+		Call("Arm.Sve", armSve, () => (int)Sve.AddAcross(new Vector<int>(1)).ToScalar() - Vector<int>.Count + 3);
 		Call("X86.Aes", x86Aes, () => X86Aes.InverseMixColumns(Vector128.Create((byte)3)).ToScalar());
 		Call("X86.Pclmulqdq", pclmulqdq, () => Pclmulqdq.CarrylessMultiply(Vector128.Create(3ul), Vector128.Create(1ul), 0).ToScalar());
 		Call("X86.AvxVnni", avxVnni, () => AvxVnni.MultiplyWideningAndAdd(Vector128.Create(-1), Vector128.Create((byte)1), Vector128.Create((sbyte)1)).ToScalar());

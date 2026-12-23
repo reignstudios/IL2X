@@ -1,0 +1,1464 @@
+Sve is supported, a Vector<byte> has 16 elements
+---- element counts ----
+Count8BitElements: 16
+Count8BitElements, LargestPowerOf2: 16
+Count8BitElements, LargestMultipleOf3: 15
+Count8BitElements, LargestMultipleOf4: 16
+Count8BitElements, VectorCount1: 1
+Count8BitElements, VectorCount2: 2
+Count8BitElements, VectorCount3: 3
+Count8BitElements, VectorCount4: 4
+Count8BitElements, VectorCount5: 5
+Count8BitElements, VectorCount7: 7
+Count8BitElements, VectorCount8: 8
+Count8BitElements, VectorCount16: 16
+Count8BitElements, VectorCount32: 0
+Count8BitElements, VectorCount256: 0
+Count8BitElements, pattern 0: 16
+Count8BitElements, pattern 1: 1
+Count8BitElements, pattern 2: 2
+Count8BitElements, pattern 3: 3
+Count8BitElements, pattern 4: 4
+Count8BitElements, pattern 5: 5
+Count8BitElements, pattern 6: 6
+Count8BitElements, pattern 7: 7
+Count8BitElements, pattern 8: 8
+Count8BitElements, pattern 9: 16
+Count8BitElements, pattern 10: 0
+Count8BitElements, pattern 11: 0
+Count8BitElements, pattern 12: 0
+Count8BitElements, pattern 13: 0
+Count8BitElements, pattern 14: 0
+Count8BitElements, pattern 15: 0
+Count8BitElements, pattern 16: 0
+Count8BitElements, pattern 17: 0
+Count8BitElements, pattern 18: 0
+Count8BitElements, pattern 19: 0
+Count8BitElements, pattern 20: 0
+Count8BitElements, pattern 21: 0
+Count8BitElements, pattern 22: 0
+Count8BitElements, pattern 23: 0
+Count8BitElements, pattern 24: 0
+Count8BitElements, pattern 25: 0
+Count8BitElements, pattern 26: 0
+Count8BitElements, pattern 27: 0
+Count8BitElements, pattern 28: 0
+Count8BitElements, pattern 29: 16
+Count8BitElements, pattern 30: 15
+Count8BitElements, pattern 31: 16
+Count16BitElements: 8
+Count16BitElements, LargestPowerOf2: 8
+Count16BitElements, LargestMultipleOf3: 6
+Count16BitElements, LargestMultipleOf4: 8
+Count16BitElements, VectorCount1: 1
+Count16BitElements, VectorCount2: 2
+Count16BitElements, VectorCount3: 3
+Count16BitElements, VectorCount4: 4
+Count16BitElements, VectorCount5: 5
+Count16BitElements, VectorCount7: 7
+Count16BitElements, VectorCount8: 8
+Count16BitElements, VectorCount16: 0
+Count16BitElements, VectorCount32: 0
+Count16BitElements, VectorCount256: 0
+Count16BitElements, pattern 0: 8
+Count16BitElements, pattern 1: 1
+Count16BitElements, pattern 2: 2
+Count16BitElements, pattern 3: 3
+Count16BitElements, pattern 4: 4
+Count16BitElements, pattern 5: 5
+Count16BitElements, pattern 6: 6
+Count16BitElements, pattern 7: 7
+Count16BitElements, pattern 8: 8
+Count16BitElements, pattern 9: 0
+Count16BitElements, pattern 10: 0
+Count16BitElements, pattern 11: 0
+Count16BitElements, pattern 12: 0
+Count16BitElements, pattern 13: 0
+Count16BitElements, pattern 14: 0
+Count16BitElements, pattern 15: 0
+Count16BitElements, pattern 16: 0
+Count16BitElements, pattern 17: 0
+Count16BitElements, pattern 18: 0
+Count16BitElements, pattern 19: 0
+Count16BitElements, pattern 20: 0
+Count16BitElements, pattern 21: 0
+Count16BitElements, pattern 22: 0
+Count16BitElements, pattern 23: 0
+Count16BitElements, pattern 24: 0
+Count16BitElements, pattern 25: 0
+Count16BitElements, pattern 26: 0
+Count16BitElements, pattern 27: 0
+Count16BitElements, pattern 28: 0
+Count16BitElements, pattern 29: 8
+Count16BitElements, pattern 30: 6
+Count16BitElements, pattern 31: 8
+Count32BitElements: 4
+Count32BitElements, LargestPowerOf2: 4
+Count32BitElements, LargestMultipleOf3: 3
+Count32BitElements, LargestMultipleOf4: 4
+Count32BitElements, VectorCount1: 1
+Count32BitElements, VectorCount2: 2
+Count32BitElements, VectorCount3: 3
+Count32BitElements, VectorCount4: 4
+Count32BitElements, VectorCount5: 0
+Count32BitElements, VectorCount7: 0
+Count32BitElements, VectorCount8: 0
+Count32BitElements, VectorCount16: 0
+Count32BitElements, VectorCount32: 0
+Count32BitElements, VectorCount256: 0
+Count32BitElements, pattern 0: 4
+Count32BitElements, pattern 1: 1
+Count32BitElements, pattern 2: 2
+Count32BitElements, pattern 3: 3
+Count32BitElements, pattern 4: 4
+Count32BitElements, pattern 5: 0
+Count32BitElements, pattern 6: 0
+Count32BitElements, pattern 7: 0
+Count32BitElements, pattern 8: 0
+Count32BitElements, pattern 9: 0
+Count32BitElements, pattern 10: 0
+Count32BitElements, pattern 11: 0
+Count32BitElements, pattern 12: 0
+Count32BitElements, pattern 13: 0
+Count32BitElements, pattern 14: 0
+Count32BitElements, pattern 15: 0
+Count32BitElements, pattern 16: 0
+Count32BitElements, pattern 17: 0
+Count32BitElements, pattern 18: 0
+Count32BitElements, pattern 19: 0
+Count32BitElements, pattern 20: 0
+Count32BitElements, pattern 21: 0
+Count32BitElements, pattern 22: 0
+Count32BitElements, pattern 23: 0
+Count32BitElements, pattern 24: 0
+Count32BitElements, pattern 25: 0
+Count32BitElements, pattern 26: 0
+Count32BitElements, pattern 27: 0
+Count32BitElements, pattern 28: 0
+Count32BitElements, pattern 29: 4
+Count32BitElements, pattern 30: 3
+Count32BitElements, pattern 31: 4
+Count64BitElements: 2
+Count64BitElements, LargestPowerOf2: 2
+Count64BitElements, LargestMultipleOf3: 0
+Count64BitElements, LargestMultipleOf4: 0
+Count64BitElements, VectorCount1: 1
+Count64BitElements, VectorCount2: 2
+Count64BitElements, VectorCount3: 0
+Count64BitElements, VectorCount4: 0
+Count64BitElements, VectorCount5: 0
+Count64BitElements, VectorCount7: 0
+Count64BitElements, VectorCount8: 0
+Count64BitElements, VectorCount16: 0
+Count64BitElements, VectorCount32: 0
+Count64BitElements, VectorCount256: 0
+Count64BitElements, pattern 0: 2
+Count64BitElements, pattern 1: 1
+Count64BitElements, pattern 2: 2
+Count64BitElements, pattern 3: 0
+Count64BitElements, pattern 4: 0
+Count64BitElements, pattern 5: 0
+Count64BitElements, pattern 6: 0
+Count64BitElements, pattern 7: 0
+Count64BitElements, pattern 8: 0
+Count64BitElements, pattern 9: 0
+Count64BitElements, pattern 10: 0
+Count64BitElements, pattern 11: 0
+Count64BitElements, pattern 12: 0
+Count64BitElements, pattern 13: 0
+Count64BitElements, pattern 14: 0
+Count64BitElements, pattern 15: 0
+Count64BitElements, pattern 16: 0
+Count64BitElements, pattern 17: 0
+Count64BitElements, pattern 18: 0
+Count64BitElements, pattern 19: 0
+Count64BitElements, pattern 20: 0
+Count64BitElements, pattern 21: 0
+Count64BitElements, pattern 22: 0
+Count64BitElements, pattern 23: 0
+Count64BitElements, pattern 24: 0
+Count64BitElements, pattern 25: 0
+Count64BitElements, pattern 26: 0
+Count64BitElements, pattern 27: 0
+Count64BitElements, pattern 28: 0
+Count64BitElements, pattern 29: 0
+Count64BitElements, pattern 30: 0
+Count64BitElements, pattern 31: 2
+---- SByte ----
+CreateTrueMask: FF FF FF FF FF FF FF FF FF FF FF FF FF FF FF FF
+CreateFalseMask: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+CreateTrueMask, LargestPowerOf2: FF FF FF FF FF FF FF FF FF FF FF FF FF FF FF FF
+CreateTrueMask, LargestMultipleOf3: FF FF FF FF FF FF FF FF FF FF FF FF FF FF FF 00
+CreateTrueMask, LargestMultipleOf4: FF FF FF FF FF FF FF FF FF FF FF FF FF FF FF FF
+CreateTrueMask, VectorCount1: FF 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+CreateTrueMask, VectorCount2: FF FF 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+CreateTrueMask, VectorCount3: FF FF FF 00 00 00 00 00 00 00 00 00 00 00 00 00
+CreateTrueMask, VectorCount4: FF FF FF FF 00 00 00 00 00 00 00 00 00 00 00 00
+CreateTrueMask, VectorCount5: FF FF FF FF FF 00 00 00 00 00 00 00 00 00 00 00
+CreateTrueMask, VectorCount7: FF FF FF FF FF FF FF 00 00 00 00 00 00 00 00 00
+CreateTrueMask, VectorCount8: FF FF FF FF FF FF FF FF 00 00 00 00 00 00 00 00
+CreateTrueMask, VectorCount16: FF FF FF FF FF FF FF FF FF FF FF FF FF FF FF FF
+CreateTrueMask, pattern 0: FF FF FF FF FF FF FF FF FF FF FF FF FF FF FF FF
+CreateTrueMask, pattern 1: FF 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+CreateTrueMask, pattern 2: FF FF 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+CreateTrueMask, pattern 3: FF FF FF 00 00 00 00 00 00 00 00 00 00 00 00 00
+CreateTrueMask, pattern 4: FF FF FF FF 00 00 00 00 00 00 00 00 00 00 00 00
+CreateTrueMask, pattern 5: FF FF FF FF FF 00 00 00 00 00 00 00 00 00 00 00
+CreateTrueMask, pattern 6: FF FF FF FF FF FF 00 00 00 00 00 00 00 00 00 00
+CreateTrueMask, pattern 7: FF FF FF FF FF FF FF 00 00 00 00 00 00 00 00 00
+CreateTrueMask, pattern 8: FF FF FF FF FF FF FF FF 00 00 00 00 00 00 00 00
+CreateTrueMask, pattern 9: FF FF FF FF FF FF FF FF FF FF FF FF FF FF FF FF
+CreateTrueMask, pattern 10: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+CreateTrueMask, pattern 11: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+CreateTrueMask, pattern 12: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+CreateTrueMask, pattern 13: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+CreateTrueMask, pattern 14: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+CreateTrueMask, pattern 15: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+CreateTrueMask, pattern 16: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+CreateTrueMask, pattern 17: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+CreateTrueMask, pattern 18: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+CreateTrueMask, pattern 19: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+CreateTrueMask, pattern 20: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+CreateTrueMask, pattern 21: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+CreateTrueMask, pattern 22: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+CreateTrueMask, pattern 23: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+CreateTrueMask, pattern 24: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+CreateTrueMask, pattern 25: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+CreateTrueMask, pattern 26: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+CreateTrueMask, pattern 27: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+CreateTrueMask, pattern 28: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+CreateTrueMask, pattern 29: FF FF FF FF FF FF FF FF FF FF FF FF FF FF FF FF
+CreateTrueMask, pattern 30: FF FF FF FF FF FF FF FF FF FF FF FF FF FF FF 00
+CreateTrueMask, pattern 31: FF FF FF FF FF FF FF FF FF FF FF FF FF FF FF FF
+CreateWhileLessThanMask, int 1 3: FF FF 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+CreateWhileLessThanMask, int -2 1: FF FF FF 00 00 00 00 00 00 00 00 00 00 00 00 00
+CreateWhileLessThanMask, int 5 5: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+CreateWhileLessThanMask, int 7 5: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+CreateWhileLessThanMask, int 0 100: FF FF FF FF FF FF FF FF FF FF FF FF FF FF FF FF
+CreateWhileLessThanMask, int to the largest: FF 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+CreateWhileLessThanMask, uint 1 2: FF 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+CreateWhileLessThanMask, uint over the sign: FF FF 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+CreateWhileLessThanMask, long -1 0: FF 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+CreateWhileLessThanMask, long far apart: FF FF FF FF FF FF FF FF FF FF FF FF FF FF FF FF
+CreateWhileLessThanMask, ulong 0 1: FF 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+CreateWhileLessThanMask, ulong to the largest: FF 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+CreateWhileLessThanOrEqualMask, int 1 3: FF FF FF 00 00 00 00 00 00 00 00 00 00 00 00 00
+CreateWhileLessThanOrEqualMask, int -2 1: FF FF FF FF 00 00 00 00 00 00 00 00 00 00 00 00
+CreateWhileLessThanOrEqualMask, int 5 5: FF 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+CreateWhileLessThanOrEqualMask, int 7 5: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+CreateWhileLessThanOrEqualMask, int 0 100: FF FF FF FF FF FF FF FF FF FF FF FF FF FF FF FF
+CreateWhileLessThanOrEqualMask, int to the largest: FF FF FF FF FF FF FF FF FF FF FF FF FF FF FF FF
+CreateWhileLessThanOrEqualMask, uint 1 2: FF FF 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+CreateWhileLessThanOrEqualMask, uint over the sign: FF FF FF 00 00 00 00 00 00 00 00 00 00 00 00 00
+CreateWhileLessThanOrEqualMask, long -1 0: FF FF 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+CreateWhileLessThanOrEqualMask, long far apart: FF FF FF FF FF FF FF FF FF FF FF FF FF FF FF FF
+CreateWhileLessThanOrEqualMask, ulong 0 1: FF FF 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+CreateWhileLessThanOrEqualMask, ulong to the largest: FF FF FF FF FF FF FF FF FF FF FF FF FF FF FF FF
+ConditionalSelect: 01 05 03 01 7F 00 80 64 05 06 07 F8 F7 F6 0C F4
+ConditionalSelect, all: 01 FE 03 80 7F 00 FF 64 05 FA 07 F8 09 F6 0B F4
+ConditionalSelect, none: 01 05 FD 01 01 00 80 64 FB 06 07 08 F7 F6 0C F5
+GetActiveElementCount: 8
+GetActiveElementCount, under a mask: 4
+TestAnyTrue: true
+TestAnyTrue, mask first: true
+TestAnyTrue, none: false
+TestAnyTrue, of itself: true
+TestFirstTrue: true
+TestFirstTrue, mask first: true
+TestFirstTrue, none: false
+TestFirstTrue, of itself: true
+TestLastTrue: true
+TestLastTrue, mask first: true
+TestLastTrue, none: false
+TestLastTrue, of itself: true
+LoadVector: 11 00 13 00 15 00 00 18 19 00 1B 1C 00 00 00 20
+LoadVector, all: 02 03 04 05 06 07 08 09 0A 0B 0C 0D 0E 0F 10 11
+LoadVectorNonTemporal: 11 00 13 00 15 00 00 18 19 00 1B 1C 00 00 00 20
+StoreAndZip, memory 0: 01 02 03 04 05 06 07 08 09 0A 0B 0C 0D 0E 0F 10
+StoreAndZip, memory 1: 01 12 03 14 7F 16 17 64 05 1A 07 F8 1D 1E 1F F4
+StoreAndZip, memory 2: 21 22 23 24 25 26 27 28 29 2A 2B 2C 2D 2E 2F 30
+StoreNonTemporal, memory 2: 01 22 23 24 25 26 27 28 29 2A 2B 2C 2D 2E 2F 30
+Add: 02 03 00 81 80 00 7F C8 00 00 0E 00 00 EC 17 E9
+Subtract: 00 F9 06 7F 7E 00 7F 00 0A F4 00 F0 12 00 FF FF
+Multiply: 01 F6 F7 80 7F 00 80 10 E7 DC 31 C0 AF 64 84 84
+Min: 01 FE FD 80 01 00 80 64 FB FA 07 F8 F7 F6 0B F4
+Max: 01 05 03 01 7F 00 FF 64 05 06 07 08 09 F6 0C F5
+AbsoluteDifference: 00 07 06 81 7E 00 7F 00 0A 0C 00 10 12 00 01 01
+Abs: 01 02 03 80 7F 00 01 64 05 06 07 08 09 0A 0B 0C
+Negate: FF 02 FD 80 81 00 01 9C FB 06 F9 08 F7 0A F5 0C
+AddSaturate: 02 03 00 81 7F 00 80 7F 00 00 0E 00 00 EC 17 E9
+SubtractSaturate: 00 F9 06 80 7E 00 7F 00 0A F4 00 F0 12 00 FF FF
+MultiplyAdd: 03 0D 0F 85 85 00 FF E0 D3 3C 5B 60 8B 60 CB 39
+MultiplySubtract: FF EF F7 7B 79 00 FF E8 37 B8 B3 90 87 8C 4B AF
+And: 01 04 01 00 01 00 80 64 01 02 07 08 01 F6 08 F4
+Or: 01 FF FF 81 7F 00 FF 64 FF FE 07 F8 FF F6 0F F5
+Xor: 00 FB FE 81 7E 00 7F 00 FE FC 00 F0 FE 00 07 01
+BitwiseClear: 00 FA 02 80 7E 00 7F 00 04 F8 00 F0 08 00 03 00
+Not: FE 01 FC 7F 80 FF 00 9B FA 05 F8 07 F6 09 F4 0B
+ShiftLeftLogical: 01 FC 0C 00 F0 00 C0 00 00 00 07 F0 24 B0 80 00
+ShiftRightArithmetic: 01 FF 00 F0 07 00 FF 00 00 FF 07 FC 02 FE 00 FF
+ShiftLeftLogical, counts of 64 bits: 08 F0 18 00 F8 00 F8 20 00 00 00 00 00 00 00 00
+ShiftRightArithmetic, counts of 64 bits: 00 FF 00 F0 0F 00 FF 0C 00 FF 00 FF 00 FF 00 FF
+CompareEqual: FF 00 00 00 00 FF 00 FF 00 00 FF 00 00 FF 00 00
+CompareNotEqualTo: 00 FF FF FF FF 00 FF 00 FF FF 00 FF FF 00 FF FF
+CompareGreaterThan: 00 00 FF 00 FF 00 FF 00 FF 00 00 00 FF 00 00 00
+CompareGreaterThanOrEqual: FF 00 FF 00 FF FF FF FF FF 00 FF 00 FF FF 00 00
+CompareLessThan: 00 FF 00 FF 00 00 00 00 00 FF 00 FF 00 00 FF FF
+CompareLessThanOrEqual: FF FF 00 FF 00 FF 00 FF 00 FF FF FF 00 FF FF FF
+CompareEqual, with 64 bits: each element against the 64 bits it lies in
+CompareNotEqualTo, with 64 bits: each element against the 64 bits it lies in
+CompareGreaterThan, with 64 bits: each element against the 64 bits it lies in
+CompareGreaterThanOrEqual, with 64 bits: each element against the 64 bits it lies in
+CompareLessThan, with 64 bits: each element against the 64 bits it lies in
+CompareLessThanOrEqual, with 64 bits: each element against the 64 bits it lies in
+AddAcross: 0000000000000060 0000000000000000
+MaxAcross: 7F 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+MinAcross: 80 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+AddAcross, of a sum that does not fit an element: 0000000000000106 0000000000000000
+AndAcross: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+OrAcross: FF 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+XorAcross: 98 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+---- Byte ----
+CreateTrueMask: FF FF FF FF FF FF FF FF FF FF FF FF FF FF FF FF
+CreateFalseMask: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+CreateTrueMask, LargestPowerOf2: FF FF FF FF FF FF FF FF FF FF FF FF FF FF FF FF
+CreateTrueMask, LargestMultipleOf3: FF FF FF FF FF FF FF FF FF FF FF FF FF FF FF 00
+CreateTrueMask, LargestMultipleOf4: FF FF FF FF FF FF FF FF FF FF FF FF FF FF FF FF
+CreateTrueMask, VectorCount1: FF 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+CreateTrueMask, VectorCount2: FF FF 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+CreateTrueMask, VectorCount3: FF FF FF 00 00 00 00 00 00 00 00 00 00 00 00 00
+CreateTrueMask, VectorCount4: FF FF FF FF 00 00 00 00 00 00 00 00 00 00 00 00
+CreateTrueMask, VectorCount5: FF FF FF FF FF 00 00 00 00 00 00 00 00 00 00 00
+CreateTrueMask, VectorCount7: FF FF FF FF FF FF FF 00 00 00 00 00 00 00 00 00
+CreateTrueMask, VectorCount8: FF FF FF FF FF FF FF FF 00 00 00 00 00 00 00 00
+CreateTrueMask, VectorCount16: FF FF FF FF FF FF FF FF FF FF FF FF FF FF FF FF
+CreateTrueMask, pattern 0: FF FF FF FF FF FF FF FF FF FF FF FF FF FF FF FF
+CreateTrueMask, pattern 1: FF 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+CreateTrueMask, pattern 2: FF FF 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+CreateTrueMask, pattern 3: FF FF FF 00 00 00 00 00 00 00 00 00 00 00 00 00
+CreateTrueMask, pattern 4: FF FF FF FF 00 00 00 00 00 00 00 00 00 00 00 00
+CreateTrueMask, pattern 5: FF FF FF FF FF 00 00 00 00 00 00 00 00 00 00 00
+CreateTrueMask, pattern 6: FF FF FF FF FF FF 00 00 00 00 00 00 00 00 00 00
+CreateTrueMask, pattern 7: FF FF FF FF FF FF FF 00 00 00 00 00 00 00 00 00
+CreateTrueMask, pattern 8: FF FF FF FF FF FF FF FF 00 00 00 00 00 00 00 00
+CreateTrueMask, pattern 9: FF FF FF FF FF FF FF FF FF FF FF FF FF FF FF FF
+CreateTrueMask, pattern 10: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+CreateTrueMask, pattern 11: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+CreateTrueMask, pattern 12: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+CreateTrueMask, pattern 13: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+CreateTrueMask, pattern 14: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+CreateTrueMask, pattern 15: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+CreateTrueMask, pattern 16: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+CreateTrueMask, pattern 17: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+CreateTrueMask, pattern 18: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+CreateTrueMask, pattern 19: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+CreateTrueMask, pattern 20: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+CreateTrueMask, pattern 21: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+CreateTrueMask, pattern 22: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+CreateTrueMask, pattern 23: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+CreateTrueMask, pattern 24: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+CreateTrueMask, pattern 25: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+CreateTrueMask, pattern 26: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+CreateTrueMask, pattern 27: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+CreateTrueMask, pattern 28: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+CreateTrueMask, pattern 29: FF FF FF FF FF FF FF FF FF FF FF FF FF FF FF FF
+CreateTrueMask, pattern 30: FF FF FF FF FF FF FF FF FF FF FF FF FF FF FF 00
+CreateTrueMask, pattern 31: FF FF FF FF FF FF FF FF FF FF FF FF FF FF FF FF
+CreateWhileLessThanMask, int 1 3: FF FF 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+CreateWhileLessThanMask, int -2 1: FF FF FF 00 00 00 00 00 00 00 00 00 00 00 00 00
+CreateWhileLessThanMask, int 5 5: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+CreateWhileLessThanMask, int 7 5: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+CreateWhileLessThanMask, int 0 100: FF FF FF FF FF FF FF FF FF FF FF FF FF FF FF FF
+CreateWhileLessThanMask, int to the largest: FF 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+CreateWhileLessThanMask, uint 1 2: FF 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+CreateWhileLessThanMask, uint over the sign: FF FF 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+CreateWhileLessThanMask, long -1 0: FF 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+CreateWhileLessThanMask, long far apart: FF FF FF FF FF FF FF FF FF FF FF FF FF FF FF FF
+CreateWhileLessThanMask, ulong 0 1: FF 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+CreateWhileLessThanMask, ulong to the largest: FF 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+CreateWhileLessThanOrEqualMask, int 1 3: FF FF FF 00 00 00 00 00 00 00 00 00 00 00 00 00
+CreateWhileLessThanOrEqualMask, int -2 1: FF FF FF FF 00 00 00 00 00 00 00 00 00 00 00 00
+CreateWhileLessThanOrEqualMask, int 5 5: FF 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+CreateWhileLessThanOrEqualMask, int 7 5: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+CreateWhileLessThanOrEqualMask, int 0 100: FF FF FF FF FF FF FF FF FF FF FF FF FF FF FF FF
+CreateWhileLessThanOrEqualMask, int to the largest: FF FF FF FF FF FF FF FF FF FF FF FF FF FF FF FF
+CreateWhileLessThanOrEqualMask, uint 1 2: FF FF 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+CreateWhileLessThanOrEqualMask, uint over the sign: FF FF FF 00 00 00 00 00 00 00 00 00 00 00 00 00
+CreateWhileLessThanOrEqualMask, long -1 0: FF FF 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+CreateWhileLessThanOrEqualMask, long far apart: FF FF FF FF FF FF FF FF FF FF FF FF FF FF FF FF
+CreateWhileLessThanOrEqualMask, ulong 0 1: FF FF 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+CreateWhileLessThanOrEqualMask, ulong to the largest: FF FF FF FF FF FF FF FF FF FF FF FF FF FF FF FF
+ConditionalSelect: 01 05 03 01 7F 00 80 64 05 06 07 08 F7 0A 0C 0C
+ConditionalSelect, all: 01 FE 03 80 7F 00 FF 64 05 06 07 08 09 0A 0B 0C
+ConditionalSelect, none: 01 05 FD 01 01 00 80 64 FB 06 07 08 F7 0A 0C 0B
+GetActiveElementCount: 8
+GetActiveElementCount, under a mask: 4
+TestAnyTrue: true
+TestAnyTrue, mask first: true
+TestAnyTrue, none: false
+TestAnyTrue, of itself: true
+TestFirstTrue: true
+TestFirstTrue, mask first: true
+TestFirstTrue, none: false
+TestFirstTrue, of itself: true
+TestLastTrue: true
+TestLastTrue, mask first: true
+TestLastTrue, none: false
+TestLastTrue, of itself: true
+LoadVector: 11 00 13 00 15 00 00 18 19 00 1B 1C 00 00 00 20
+LoadVector, all: 02 03 04 05 06 07 08 09 0A 0B 0C 0D 0E 0F 10 11
+LoadVectorNonTemporal: 11 00 13 00 15 00 00 18 19 00 1B 1C 00 00 00 20
+StoreAndZip, memory 0: 01 02 03 04 05 06 07 08 09 0A 0B 0C 0D 0E 0F 10
+StoreAndZip, memory 1: 01 12 03 14 7F 16 17 64 05 1A 07 08 1D 1E 1F 0C
+StoreAndZip, memory 2: 21 22 23 24 25 26 27 28 29 2A 2B 2C 2D 2E 2F 30
+StoreNonTemporal, memory 2: 01 22 23 24 25 26 27 28 29 2A 2B 2C 2D 2E 2F 30
+Add: 02 03 00 81 80 00 7F C8 00 0C 0E 10 00 14 17 17
+Subtract: 00 F9 06 7F 7E 00 7F 00 0A 00 00 00 12 00 FF 01
+Multiply: 01 F6 F7 80 7F 00 80 10 E7 24 31 40 AF 64 84 84
+Min: 01 05 03 01 01 00 80 64 05 06 07 08 09 0A 0B 0B
+Max: 01 FE FD 80 7F 00 FF 64 FB 06 07 08 F7 0A 0C 0C
+AbsoluteDifference: 00 F9 FA 7F 7E 00 7F 00 F6 00 00 00 EE 00 01 01
+AddSaturate: 02 FF FF 81 80 00 FF C8 FF 0C 0E 10 FF 14 17 17
+SubtractSaturate: 00 F9 00 7F 7E 00 7F 00 00 00 00 00 00 00 00 01
+MultiplyAdd: 03 0D F7 85 85 00 FF E8 D3 48 5B 70 8B A0 CB C7
+MultiplySubtract: FF EF 0F 7B 79 00 FF E0 37 C4 B3 A0 87 74 4B 51
+And: 01 04 01 00 01 00 80 64 01 06 07 08 01 0A 08 08
+Or: 01 FF FF 81 7F 00 FF 64 FF 06 07 08 FF 0A 0F 0F
+Xor: 00 FB FE 81 7E 00 7F 00 FE 00 00 00 FE 00 07 07
+BitwiseClear: 00 FA 02 80 7E 00 7F 00 04 00 00 00 08 00 03 04
+Not: FE 01 FC 7F 80 FF 00 9B FA F9 F8 F7 F6 F5 F4 F3
+ShiftLeftLogical: 01 FC 0C 00 F0 00 C0 00 00 00 07 10 24 50 80 00
+ShiftRightLogical: 01 7F 00 10 07 00 03 00 00 00 07 04 02 01 00 00
+ShiftLeftLogical, counts of 64 bits: 08 F0 18 00 F8 00 F8 20 00 00 00 00 00 00 00 00
+ShiftRightLogical, counts of 64 bits: 00 1F 00 10 0F 00 1F 0C 00 00 00 00 00 00 00 00
+CompareEqual: FF 00 00 00 00 FF 00 FF 00 FF FF FF 00 FF 00 00
+CompareNotEqualTo: 00 FF FF FF FF 00 FF 00 FF 00 00 00 FF 00 FF FF
+CompareGreaterThan: 00 FF 00 FF FF 00 FF 00 00 00 00 00 00 00 00 FF
+CompareGreaterThanOrEqual: FF FF 00 FF FF FF FF FF 00 FF FF FF 00 FF 00 FF
+CompareLessThan: 00 00 FF 00 00 00 00 00 FF 00 00 00 FF 00 FF 00
+CompareLessThanOrEqual: FF 00 FF 00 00 FF 00 FF FF FF FF FF FF FF FF 00
+CompareGreaterThan, with 64 bits: each element against the 64 bits it lies in
+CompareGreaterThanOrEqual, with 64 bits: each element against the 64 bits it lies in
+CompareLessThan, with 64 bits: each element against the 64 bits it lies in
+CompareLessThanOrEqual, with 64 bits: each element against the 64 bits it lies in
+AddAcross: 00000000000003A8 0000000000000000
+MaxAcross: FF 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+MinAcross: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+AddAcross, of a sum that does not fit an element: 0000000000000687 0000000000000000
+AndAcross: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+OrAcross: FF 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+XorAcross: 90 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+---- Int16 ----
+CreateTrueMask: FFFF FFFF FFFF FFFF FFFF FFFF FFFF FFFF
+CreateFalseMask: 0000 0000 0000 0000 0000 0000 0000 0000
+CreateTrueMask, LargestPowerOf2: FFFF FFFF FFFF FFFF FFFF FFFF FFFF FFFF
+CreateTrueMask, LargestMultipleOf3: FFFF FFFF FFFF FFFF FFFF FFFF 0000 0000
+CreateTrueMask, LargestMultipleOf4: FFFF FFFF FFFF FFFF FFFF FFFF FFFF FFFF
+CreateTrueMask, VectorCount1: FFFF 0000 0000 0000 0000 0000 0000 0000
+CreateTrueMask, VectorCount2: FFFF FFFF 0000 0000 0000 0000 0000 0000
+CreateTrueMask, VectorCount3: FFFF FFFF FFFF 0000 0000 0000 0000 0000
+CreateTrueMask, VectorCount4: FFFF FFFF FFFF FFFF 0000 0000 0000 0000
+CreateTrueMask, VectorCount5: FFFF FFFF FFFF FFFF FFFF 0000 0000 0000
+CreateTrueMask, VectorCount7: FFFF FFFF FFFF FFFF FFFF FFFF FFFF 0000
+CreateTrueMask, VectorCount8: FFFF FFFF FFFF FFFF FFFF FFFF FFFF FFFF
+CreateTrueMask, pattern 0: FFFF FFFF FFFF FFFF FFFF FFFF FFFF FFFF
+CreateTrueMask, pattern 1: FFFF 0000 0000 0000 0000 0000 0000 0000
+CreateTrueMask, pattern 2: FFFF FFFF 0000 0000 0000 0000 0000 0000
+CreateTrueMask, pattern 3: FFFF FFFF FFFF 0000 0000 0000 0000 0000
+CreateTrueMask, pattern 4: FFFF FFFF FFFF FFFF 0000 0000 0000 0000
+CreateTrueMask, pattern 5: FFFF FFFF FFFF FFFF FFFF 0000 0000 0000
+CreateTrueMask, pattern 6: FFFF FFFF FFFF FFFF FFFF FFFF 0000 0000
+CreateTrueMask, pattern 7: FFFF FFFF FFFF FFFF FFFF FFFF FFFF 0000
+CreateTrueMask, pattern 8: FFFF FFFF FFFF FFFF FFFF FFFF FFFF FFFF
+CreateTrueMask, pattern 9: 0000 0000 0000 0000 0000 0000 0000 0000
+CreateTrueMask, pattern 10: 0000 0000 0000 0000 0000 0000 0000 0000
+CreateTrueMask, pattern 11: 0000 0000 0000 0000 0000 0000 0000 0000
+CreateTrueMask, pattern 12: 0000 0000 0000 0000 0000 0000 0000 0000
+CreateTrueMask, pattern 13: 0000 0000 0000 0000 0000 0000 0000 0000
+CreateTrueMask, pattern 14: 0000 0000 0000 0000 0000 0000 0000 0000
+CreateTrueMask, pattern 15: 0000 0000 0000 0000 0000 0000 0000 0000
+CreateTrueMask, pattern 16: 0000 0000 0000 0000 0000 0000 0000 0000
+CreateTrueMask, pattern 17: 0000 0000 0000 0000 0000 0000 0000 0000
+CreateTrueMask, pattern 18: 0000 0000 0000 0000 0000 0000 0000 0000
+CreateTrueMask, pattern 19: 0000 0000 0000 0000 0000 0000 0000 0000
+CreateTrueMask, pattern 20: 0000 0000 0000 0000 0000 0000 0000 0000
+CreateTrueMask, pattern 21: 0000 0000 0000 0000 0000 0000 0000 0000
+CreateTrueMask, pattern 22: 0000 0000 0000 0000 0000 0000 0000 0000
+CreateTrueMask, pattern 23: 0000 0000 0000 0000 0000 0000 0000 0000
+CreateTrueMask, pattern 24: 0000 0000 0000 0000 0000 0000 0000 0000
+CreateTrueMask, pattern 25: 0000 0000 0000 0000 0000 0000 0000 0000
+CreateTrueMask, pattern 26: 0000 0000 0000 0000 0000 0000 0000 0000
+CreateTrueMask, pattern 27: 0000 0000 0000 0000 0000 0000 0000 0000
+CreateTrueMask, pattern 28: 0000 0000 0000 0000 0000 0000 0000 0000
+CreateTrueMask, pattern 29: FFFF FFFF FFFF FFFF FFFF FFFF FFFF FFFF
+CreateTrueMask, pattern 30: FFFF FFFF FFFF FFFF FFFF FFFF 0000 0000
+CreateTrueMask, pattern 31: FFFF FFFF FFFF FFFF FFFF FFFF FFFF FFFF
+CreateWhileLessThanMask, int 1 3: FFFF FFFF 0000 0000 0000 0000 0000 0000
+CreateWhileLessThanMask, int -2 1: FFFF FFFF FFFF 0000 0000 0000 0000 0000
+CreateWhileLessThanMask, int 5 5: 0000 0000 0000 0000 0000 0000 0000 0000
+CreateWhileLessThanMask, int 7 5: 0000 0000 0000 0000 0000 0000 0000 0000
+CreateWhileLessThanMask, int 0 100: FFFF FFFF FFFF FFFF FFFF FFFF FFFF FFFF
+CreateWhileLessThanMask, int to the largest: FFFF 0000 0000 0000 0000 0000 0000 0000
+CreateWhileLessThanMask, uint 1 2: FFFF 0000 0000 0000 0000 0000 0000 0000
+CreateWhileLessThanMask, uint over the sign: FFFF FFFF 0000 0000 0000 0000 0000 0000
+CreateWhileLessThanMask, long -1 0: FFFF 0000 0000 0000 0000 0000 0000 0000
+CreateWhileLessThanMask, long far apart: FFFF FFFF FFFF FFFF FFFF FFFF FFFF FFFF
+CreateWhileLessThanMask, ulong 0 1: FFFF 0000 0000 0000 0000 0000 0000 0000
+CreateWhileLessThanMask, ulong to the largest: FFFF 0000 0000 0000 0000 0000 0000 0000
+CreateWhileLessThanOrEqualMask, int 1 3: FFFF FFFF FFFF 0000 0000 0000 0000 0000
+CreateWhileLessThanOrEqualMask, int -2 1: FFFF FFFF FFFF FFFF 0000 0000 0000 0000
+CreateWhileLessThanOrEqualMask, int 5 5: FFFF 0000 0000 0000 0000 0000 0000 0000
+CreateWhileLessThanOrEqualMask, int 7 5: 0000 0000 0000 0000 0000 0000 0000 0000
+CreateWhileLessThanOrEqualMask, int 0 100: FFFF FFFF FFFF FFFF FFFF FFFF FFFF FFFF
+CreateWhileLessThanOrEqualMask, int to the largest: FFFF FFFF FFFF FFFF FFFF FFFF FFFF FFFF
+CreateWhileLessThanOrEqualMask, uint 1 2: FFFF FFFF 0000 0000 0000 0000 0000 0000
+CreateWhileLessThanOrEqualMask, uint over the sign: FFFF FFFF FFFF 0000 0000 0000 0000 0000
+CreateWhileLessThanOrEqualMask, long -1 0: FFFF FFFF 0000 0000 0000 0000 0000 0000
+CreateWhileLessThanOrEqualMask, long far apart: FFFF FFFF FFFF FFFF FFFF FFFF FFFF FFFF
+CreateWhileLessThanOrEqualMask, ulong 0 1: FFFF FFFF 0000 0000 0000 0000 0000 0000
+CreateWhileLessThanOrEqualMask, ulong to the largest: FFFF FFFF FFFF FFFF FFFF FFFF FFFF FFFF
+ConditionalSelect: 0001 0005 0003 0001 7FFF 0000 8000 03E8
+ConditionalSelect, all: 0001 FFFE 0003 8000 7FFF 0000 FFFF 03E8
+ConditionalSelect, none: 0001 0005 FFFD 0001 0001 0000 8000 03E8
+GetActiveElementCount: 4
+GetActiveElementCount, under a mask: 2
+TestAnyTrue: true
+TestAnyTrue, mask first: true
+TestAnyTrue, none: false
+TestAnyTrue, of itself: true
+TestFirstTrue: true
+TestFirstTrue, mask first: true
+TestFirstTrue, none: false
+TestFirstTrue, of itself: true
+TestLastTrue: true
+TestLastTrue, mask first: true
+TestLastTrue, none: false
+TestLastTrue, of itself: true
+LoadVector: 0009 0000 000B 0000 000D 0000 0000 0010
+LoadVector, all: 0002 0003 0004 0005 0006 0007 0008 0009
+LoadVectorNonTemporal: 0009 0000 000B 0000 000D 0000 0000 0010
+StoreAndZip, memory 0: 0001 0002 0003 0004 0005 0006 0007 0008
+StoreAndZip, memory 1: 0001 000A 0003 000C 7FFF 000E 000F 03E8
+StoreAndZip, memory 2: 0011 0012 0013 0014 0015 0016 0017 0018
+StoreNonTemporal, memory 2: 0001 0012 0013 0014 0015 0016 0017 0018
+Add: 0002 0003 0000 8001 8000 0000 7FFF 07D0
+Subtract: 0000 FFF9 0006 7FFF 7FFE 0000 7FFF 0000
+Multiply: 0001 FFF6 FFF7 8000 7FFF 0000 8000 4240
+Min: 0001 FFFE FFFD 8000 0001 0000 8000 03E8
+Max: 0001 0005 0003 0001 7FFF 0000 FFFF 03E8
+AbsoluteDifference: 0000 0007 0006 8001 7FFE 0000 7FFF 0000
+Abs: 0001 0002 0003 8000 7FFF 0000 0001 03E8
+Negate: FFFF 0002 FFFD 8000 8001 0000 0001 FC18
+AddSaturate: 0002 0003 0000 8001 7FFF 0000 8000 07D0
+SubtractSaturate: 0000 FFF9 0006 8000 7FFE 0000 7FFF 0000
+MultiplyAdd: 0003 000D 000F 8005 8257 0000 FFFF E0C0
+MultiplySubtract: FFFF FFEF FFF7 7FFB 7DA7 0000 FFFF 2710
+And: 0001 0004 0001 0000 0001 0000 8000 03E8
+Or: 0001 FFFF FFFF 8001 7FFF 0000 FFFF 03E8
+Xor: 0000 FFFB FFFE 8001 7FFE 0000 7FFF 0000
+BitwiseClear: 0000 FFFA 0002 8000 7FFE 0000 7FFF 0000
+Not: FFFE 0001 FFFC 7FFF 8000 FFFF 0000 FC17
+ShiftLeftLogical: 0001 FFFC 0030 0000 0000 0000 FF80 0000
+ShiftRightArithmetic: 0001 FFFF 0000 FFFF 0000 0000 FFFF 0000
+ShiftLeftLogical, counts of 64 bits: 0008 FFF0 0018 0000 0000 0000 0000 0000
+ShiftRightArithmetic, counts of 64 bits: 0000 FFFF 0000 F000 0000 0000 FFFF 0000
+CompareEqual: FFFF 0000 0000 0000 0000 FFFF 0000 FFFF
+CompareNotEqualTo: 0000 FFFF FFFF FFFF FFFF 0000 FFFF 0000
+CompareGreaterThan: 0000 0000 FFFF 0000 FFFF 0000 FFFF 0000
+CompareGreaterThanOrEqual: FFFF 0000 FFFF 0000 FFFF FFFF FFFF FFFF
+CompareLessThan: 0000 FFFF 0000 FFFF 0000 0000 0000 0000
+CompareLessThanOrEqual: FFFF FFFF 0000 FFFF 0000 FFFF 0000 FFFF
+CompareEqual, with 64 bits: each element against the 64 bits it lies in
+CompareNotEqualTo, with 64 bits: each element against the 64 bits it lies in
+CompareGreaterThan, with 64 bits: each element against the 64 bits it lies in
+CompareGreaterThanOrEqual, with 64 bits: each element against the 64 bits it lies in
+CompareLessThan, with 64 bits: each element against the 64 bits it lies in
+CompareLessThanOrEqual, with 64 bits: each element against the 64 bits it lies in
+AddAcross: 00000000000003E8 0000000000000000
+MaxAcross: 7FFF 0000 0000 0000 0000 0000 0000 0000
+MinAcross: 8000 0000 0000 0000 0000 0000 0000 0000
+AddAcross, of a sum that does not fit an element: 00000000000083F0 0000000000000000
+AndAcross: 0000 0000 0000 0000 0000 0000 0000 0000
+OrAcross: FFFF 0000 0000 0000 0000 0000 0000 0000
+XorAcross: FC14 0000 0000 0000 0000 0000 0000 0000
+---- UInt16 ----
+CreateTrueMask: FFFF FFFF FFFF FFFF FFFF FFFF FFFF FFFF
+CreateFalseMask: 0000 0000 0000 0000 0000 0000 0000 0000
+CreateTrueMask, LargestPowerOf2: FFFF FFFF FFFF FFFF FFFF FFFF FFFF FFFF
+CreateTrueMask, LargestMultipleOf3: FFFF FFFF FFFF FFFF FFFF FFFF 0000 0000
+CreateTrueMask, LargestMultipleOf4: FFFF FFFF FFFF FFFF FFFF FFFF FFFF FFFF
+CreateTrueMask, VectorCount1: FFFF 0000 0000 0000 0000 0000 0000 0000
+CreateTrueMask, VectorCount2: FFFF FFFF 0000 0000 0000 0000 0000 0000
+CreateTrueMask, VectorCount3: FFFF FFFF FFFF 0000 0000 0000 0000 0000
+CreateTrueMask, VectorCount4: FFFF FFFF FFFF FFFF 0000 0000 0000 0000
+CreateTrueMask, VectorCount5: FFFF FFFF FFFF FFFF FFFF 0000 0000 0000
+CreateTrueMask, VectorCount7: FFFF FFFF FFFF FFFF FFFF FFFF FFFF 0000
+CreateTrueMask, VectorCount8: FFFF FFFF FFFF FFFF FFFF FFFF FFFF FFFF
+CreateTrueMask, pattern 0: FFFF FFFF FFFF FFFF FFFF FFFF FFFF FFFF
+CreateTrueMask, pattern 1: FFFF 0000 0000 0000 0000 0000 0000 0000
+CreateTrueMask, pattern 2: FFFF FFFF 0000 0000 0000 0000 0000 0000
+CreateTrueMask, pattern 3: FFFF FFFF FFFF 0000 0000 0000 0000 0000
+CreateTrueMask, pattern 4: FFFF FFFF FFFF FFFF 0000 0000 0000 0000
+CreateTrueMask, pattern 5: FFFF FFFF FFFF FFFF FFFF 0000 0000 0000
+CreateTrueMask, pattern 6: FFFF FFFF FFFF FFFF FFFF FFFF 0000 0000
+CreateTrueMask, pattern 7: FFFF FFFF FFFF FFFF FFFF FFFF FFFF 0000
+CreateTrueMask, pattern 8: FFFF FFFF FFFF FFFF FFFF FFFF FFFF FFFF
+CreateTrueMask, pattern 9: 0000 0000 0000 0000 0000 0000 0000 0000
+CreateTrueMask, pattern 10: 0000 0000 0000 0000 0000 0000 0000 0000
+CreateTrueMask, pattern 11: 0000 0000 0000 0000 0000 0000 0000 0000
+CreateTrueMask, pattern 12: 0000 0000 0000 0000 0000 0000 0000 0000
+CreateTrueMask, pattern 13: 0000 0000 0000 0000 0000 0000 0000 0000
+CreateTrueMask, pattern 14: 0000 0000 0000 0000 0000 0000 0000 0000
+CreateTrueMask, pattern 15: 0000 0000 0000 0000 0000 0000 0000 0000
+CreateTrueMask, pattern 16: 0000 0000 0000 0000 0000 0000 0000 0000
+CreateTrueMask, pattern 17: 0000 0000 0000 0000 0000 0000 0000 0000
+CreateTrueMask, pattern 18: 0000 0000 0000 0000 0000 0000 0000 0000
+CreateTrueMask, pattern 19: 0000 0000 0000 0000 0000 0000 0000 0000
+CreateTrueMask, pattern 20: 0000 0000 0000 0000 0000 0000 0000 0000
+CreateTrueMask, pattern 21: 0000 0000 0000 0000 0000 0000 0000 0000
+CreateTrueMask, pattern 22: 0000 0000 0000 0000 0000 0000 0000 0000
+CreateTrueMask, pattern 23: 0000 0000 0000 0000 0000 0000 0000 0000
+CreateTrueMask, pattern 24: 0000 0000 0000 0000 0000 0000 0000 0000
+CreateTrueMask, pattern 25: 0000 0000 0000 0000 0000 0000 0000 0000
+CreateTrueMask, pattern 26: 0000 0000 0000 0000 0000 0000 0000 0000
+CreateTrueMask, pattern 27: 0000 0000 0000 0000 0000 0000 0000 0000
+CreateTrueMask, pattern 28: 0000 0000 0000 0000 0000 0000 0000 0000
+CreateTrueMask, pattern 29: FFFF FFFF FFFF FFFF FFFF FFFF FFFF FFFF
+CreateTrueMask, pattern 30: FFFF FFFF FFFF FFFF FFFF FFFF 0000 0000
+CreateTrueMask, pattern 31: FFFF FFFF FFFF FFFF FFFF FFFF FFFF FFFF
+CreateWhileLessThanMask, int 1 3: FFFF FFFF 0000 0000 0000 0000 0000 0000
+CreateWhileLessThanMask, int -2 1: FFFF FFFF FFFF 0000 0000 0000 0000 0000
+CreateWhileLessThanMask, int 5 5: 0000 0000 0000 0000 0000 0000 0000 0000
+CreateWhileLessThanMask, int 7 5: 0000 0000 0000 0000 0000 0000 0000 0000
+CreateWhileLessThanMask, int 0 100: FFFF FFFF FFFF FFFF FFFF FFFF FFFF FFFF
+CreateWhileLessThanMask, int to the largest: FFFF 0000 0000 0000 0000 0000 0000 0000
+CreateWhileLessThanMask, uint 1 2: FFFF 0000 0000 0000 0000 0000 0000 0000
+CreateWhileLessThanMask, uint over the sign: FFFF FFFF 0000 0000 0000 0000 0000 0000
+CreateWhileLessThanMask, long -1 0: FFFF 0000 0000 0000 0000 0000 0000 0000
+CreateWhileLessThanMask, long far apart: FFFF FFFF FFFF FFFF FFFF FFFF FFFF FFFF
+CreateWhileLessThanMask, ulong 0 1: FFFF 0000 0000 0000 0000 0000 0000 0000
+CreateWhileLessThanMask, ulong to the largest: FFFF 0000 0000 0000 0000 0000 0000 0000
+CreateWhileLessThanOrEqualMask, int 1 3: FFFF FFFF FFFF 0000 0000 0000 0000 0000
+CreateWhileLessThanOrEqualMask, int -2 1: FFFF FFFF FFFF FFFF 0000 0000 0000 0000
+CreateWhileLessThanOrEqualMask, int 5 5: FFFF 0000 0000 0000 0000 0000 0000 0000
+CreateWhileLessThanOrEqualMask, int 7 5: 0000 0000 0000 0000 0000 0000 0000 0000
+CreateWhileLessThanOrEqualMask, int 0 100: FFFF FFFF FFFF FFFF FFFF FFFF FFFF FFFF
+CreateWhileLessThanOrEqualMask, int to the largest: FFFF FFFF FFFF FFFF FFFF FFFF FFFF FFFF
+CreateWhileLessThanOrEqualMask, uint 1 2: FFFF FFFF 0000 0000 0000 0000 0000 0000
+CreateWhileLessThanOrEqualMask, uint over the sign: FFFF FFFF FFFF 0000 0000 0000 0000 0000
+CreateWhileLessThanOrEqualMask, long -1 0: FFFF FFFF 0000 0000 0000 0000 0000 0000
+CreateWhileLessThanOrEqualMask, long far apart: FFFF FFFF FFFF FFFF FFFF FFFF FFFF FFFF
+CreateWhileLessThanOrEqualMask, ulong 0 1: FFFF FFFF 0000 0000 0000 0000 0000 0000
+CreateWhileLessThanOrEqualMask, ulong to the largest: FFFF FFFF FFFF FFFF FFFF FFFF FFFF FFFF
+ConditionalSelect: 0001 0005 0003 0001 7FFF 0000 8000 03E8
+ConditionalSelect, all: 0001 FFFE 0003 8000 7FFF 0000 FFFF 03E8
+ConditionalSelect, none: 0001 0005 FFFD 0001 0001 0000 8000 03E8
+GetActiveElementCount: 4
+GetActiveElementCount, under a mask: 2
+TestAnyTrue: true
+TestAnyTrue, mask first: true
+TestAnyTrue, none: false
+TestAnyTrue, of itself: true
+TestFirstTrue: true
+TestFirstTrue, mask first: true
+TestFirstTrue, none: false
+TestFirstTrue, of itself: true
+TestLastTrue: true
+TestLastTrue, mask first: true
+TestLastTrue, none: false
+TestLastTrue, of itself: true
+LoadVector: 0009 0000 000B 0000 000D 0000 0000 0010
+LoadVector, all: 0002 0003 0004 0005 0006 0007 0008 0009
+LoadVectorNonTemporal: 0009 0000 000B 0000 000D 0000 0000 0010
+StoreAndZip, memory 0: 0001 0002 0003 0004 0005 0006 0007 0008
+StoreAndZip, memory 1: 0001 000A 0003 000C 7FFF 000E 000F 03E8
+StoreAndZip, memory 2: 0011 0012 0013 0014 0015 0016 0017 0018
+StoreNonTemporal, memory 2: 0001 0012 0013 0014 0015 0016 0017 0018
+Add: 0002 0003 0000 8001 8000 0000 7FFF 07D0
+Subtract: 0000 FFF9 0006 7FFF 7FFE 0000 7FFF 0000
+Multiply: 0001 FFF6 FFF7 8000 7FFF 0000 8000 4240
+Min: 0001 0005 0003 0001 0001 0000 8000 03E8
+Max: 0001 FFFE FFFD 8000 7FFF 0000 FFFF 03E8
+AbsoluteDifference: 0000 FFF9 FFFA 7FFF 7FFE 0000 7FFF 0000
+AddSaturate: 0002 FFFF FFFF 8001 8000 0000 FFFF 07D0
+SubtractSaturate: 0000 FFF9 0000 7FFF 7FFE 0000 7FFF 0000
+MultiplyAdd: 0003 000D FFF7 8005 8257 0000 FFFF 2710
+MultiplySubtract: FFFF FFEF 000F 7FFB 7DA7 0000 FFFF E0C0
+And: 0001 0004 0001 0000 0001 0000 8000 03E8
+Or: 0001 FFFF FFFF 8001 7FFF 0000 FFFF 03E8
+Xor: 0000 FFFB FFFE 8001 7FFE 0000 7FFF 0000
+BitwiseClear: 0000 FFFA 0002 8000 7FFE 0000 7FFF 0000
+Not: FFFE 0001 FFFC 7FFF 8000 FFFF 0000 FC17
+ShiftLeftLogical: 0001 FFFC 0030 0000 0000 0000 FF80 0000
+ShiftRightLogical: 0001 7FFF 0000 0001 0000 0000 01FF 0000
+ShiftLeftLogical, counts of 64 bits: 0008 FFF0 0018 0000 0000 0000 0000 0000
+ShiftRightLogical, counts of 64 bits: 0000 1FFF 0000 1000 0000 0000 0000 0000
+CompareEqual: FFFF 0000 0000 0000 0000 FFFF 0000 FFFF
+CompareNotEqualTo: 0000 FFFF FFFF FFFF FFFF 0000 FFFF 0000
+CompareGreaterThan: 0000 FFFF 0000 FFFF FFFF 0000 FFFF 0000
+CompareGreaterThanOrEqual: FFFF FFFF 0000 FFFF FFFF FFFF FFFF FFFF
+CompareLessThan: 0000 0000 FFFF 0000 0000 0000 0000 0000
+CompareLessThanOrEqual: FFFF 0000 FFFF 0000 0000 FFFF 0000 FFFF
+CompareGreaterThan, with 64 bits: each element against the 64 bits it lies in
+CompareGreaterThanOrEqual, with 64 bits: each element against the 64 bits it lies in
+CompareLessThan, with 64 bits: each element against the 64 bits it lies in
+CompareLessThanOrEqual, with 64 bits: each element against the 64 bits it lies in
+AddAcross: 00000000000303E8 0000000000000000
+MaxAcross: FFFF 0000 0000 0000 0000 0000 0000 0000
+MinAcross: 0000 0000 0000 0000 0000 0000 0000 0000
+AddAcross, of a sum that does not fit an element: 00000000000403E2 0000000000000000
+AndAcross: 0000 0000 0000 0000 0000 0000 0000 0000
+OrAcross: FFFF 0000 0000 0000 0000 0000 0000 0000
+XorAcross: FC14 0000 0000 0000 0000 0000 0000 0000
+---- Int32 ----
+CreateTrueMask: FFFFFFFF FFFFFFFF FFFFFFFF FFFFFFFF
+CreateFalseMask: 00000000 00000000 00000000 00000000
+CreateTrueMask, LargestPowerOf2: FFFFFFFF FFFFFFFF FFFFFFFF FFFFFFFF
+CreateTrueMask, LargestMultipleOf3: FFFFFFFF FFFFFFFF FFFFFFFF 00000000
+CreateTrueMask, LargestMultipleOf4: FFFFFFFF FFFFFFFF FFFFFFFF FFFFFFFF
+CreateTrueMask, VectorCount1: FFFFFFFF 00000000 00000000 00000000
+CreateTrueMask, VectorCount2: FFFFFFFF FFFFFFFF 00000000 00000000
+CreateTrueMask, VectorCount3: FFFFFFFF FFFFFFFF FFFFFFFF 00000000
+CreateTrueMask, VectorCount4: FFFFFFFF FFFFFFFF FFFFFFFF FFFFFFFF
+CreateTrueMask, pattern 0: FFFFFFFF FFFFFFFF FFFFFFFF FFFFFFFF
+CreateTrueMask, pattern 1: FFFFFFFF 00000000 00000000 00000000
+CreateTrueMask, pattern 2: FFFFFFFF FFFFFFFF 00000000 00000000
+CreateTrueMask, pattern 3: FFFFFFFF FFFFFFFF FFFFFFFF 00000000
+CreateTrueMask, pattern 4: FFFFFFFF FFFFFFFF FFFFFFFF FFFFFFFF
+CreateTrueMask, pattern 5: 00000000 00000000 00000000 00000000
+CreateTrueMask, pattern 6: 00000000 00000000 00000000 00000000
+CreateTrueMask, pattern 7: 00000000 00000000 00000000 00000000
+CreateTrueMask, pattern 8: 00000000 00000000 00000000 00000000
+CreateTrueMask, pattern 9: 00000000 00000000 00000000 00000000
+CreateTrueMask, pattern 10: 00000000 00000000 00000000 00000000
+CreateTrueMask, pattern 11: 00000000 00000000 00000000 00000000
+CreateTrueMask, pattern 12: 00000000 00000000 00000000 00000000
+CreateTrueMask, pattern 13: 00000000 00000000 00000000 00000000
+CreateTrueMask, pattern 14: 00000000 00000000 00000000 00000000
+CreateTrueMask, pattern 15: 00000000 00000000 00000000 00000000
+CreateTrueMask, pattern 16: 00000000 00000000 00000000 00000000
+CreateTrueMask, pattern 17: 00000000 00000000 00000000 00000000
+CreateTrueMask, pattern 18: 00000000 00000000 00000000 00000000
+CreateTrueMask, pattern 19: 00000000 00000000 00000000 00000000
+CreateTrueMask, pattern 20: 00000000 00000000 00000000 00000000
+CreateTrueMask, pattern 21: 00000000 00000000 00000000 00000000
+CreateTrueMask, pattern 22: 00000000 00000000 00000000 00000000
+CreateTrueMask, pattern 23: 00000000 00000000 00000000 00000000
+CreateTrueMask, pattern 24: 00000000 00000000 00000000 00000000
+CreateTrueMask, pattern 25: 00000000 00000000 00000000 00000000
+CreateTrueMask, pattern 26: 00000000 00000000 00000000 00000000
+CreateTrueMask, pattern 27: 00000000 00000000 00000000 00000000
+CreateTrueMask, pattern 28: 00000000 00000000 00000000 00000000
+CreateTrueMask, pattern 29: FFFFFFFF FFFFFFFF FFFFFFFF FFFFFFFF
+CreateTrueMask, pattern 30: FFFFFFFF FFFFFFFF FFFFFFFF 00000000
+CreateTrueMask, pattern 31: FFFFFFFF FFFFFFFF FFFFFFFF FFFFFFFF
+CreateWhileLessThanMask, int 1 3: FFFFFFFF FFFFFFFF 00000000 00000000
+CreateWhileLessThanMask, int -2 1: FFFFFFFF FFFFFFFF FFFFFFFF 00000000
+CreateWhileLessThanMask, int 5 5: 00000000 00000000 00000000 00000000
+CreateWhileLessThanMask, int 7 5: 00000000 00000000 00000000 00000000
+CreateWhileLessThanMask, int 0 100: FFFFFFFF FFFFFFFF FFFFFFFF FFFFFFFF
+CreateWhileLessThanMask, int to the largest: FFFFFFFF 00000000 00000000 00000000
+CreateWhileLessThanMask, uint 1 2: FFFFFFFF 00000000 00000000 00000000
+CreateWhileLessThanMask, uint over the sign: FFFFFFFF FFFFFFFF 00000000 00000000
+CreateWhileLessThanMask, long -1 0: FFFFFFFF 00000000 00000000 00000000
+CreateWhileLessThanMask, long far apart: FFFFFFFF FFFFFFFF FFFFFFFF FFFFFFFF
+CreateWhileLessThanMask, ulong 0 1: FFFFFFFF 00000000 00000000 00000000
+CreateWhileLessThanMask, ulong to the largest: FFFFFFFF 00000000 00000000 00000000
+CreateWhileLessThanOrEqualMask, int 1 3: FFFFFFFF FFFFFFFF FFFFFFFF 00000000
+CreateWhileLessThanOrEqualMask, int -2 1: FFFFFFFF FFFFFFFF FFFFFFFF FFFFFFFF
+CreateWhileLessThanOrEqualMask, int 5 5: FFFFFFFF 00000000 00000000 00000000
+CreateWhileLessThanOrEqualMask, int 7 5: 00000000 00000000 00000000 00000000
+CreateWhileLessThanOrEqualMask, int 0 100: FFFFFFFF FFFFFFFF FFFFFFFF FFFFFFFF
+CreateWhileLessThanOrEqualMask, int to the largest: FFFFFFFF FFFFFFFF FFFFFFFF FFFFFFFF
+CreateWhileLessThanOrEqualMask, uint 1 2: FFFFFFFF FFFFFFFF 00000000 00000000
+CreateWhileLessThanOrEqualMask, uint over the sign: FFFFFFFF FFFFFFFF FFFFFFFF 00000000
+CreateWhileLessThanOrEqualMask, long -1 0: FFFFFFFF FFFFFFFF 00000000 00000000
+CreateWhileLessThanOrEqualMask, long far apart: FFFFFFFF FFFFFFFF FFFFFFFF FFFFFFFF
+CreateWhileLessThanOrEqualMask, ulong 0 1: FFFFFFFF FFFFFFFF 00000000 00000000
+CreateWhileLessThanOrEqualMask, ulong to the largest: FFFFFFFF FFFFFFFF FFFFFFFF FFFFFFFF
+ConditionalSelect: 00000001 00000005 00000003 80000000
+ConditionalSelect, all: 00000001 FFFFFFFE 00000003 80000000
+ConditionalSelect, none: 00000001 00000005 FFFFFFFD 7FFFFFFF
+GetActiveElementCount: 3
+GetActiveElementCount, under a mask: 1
+TestAnyTrue: true
+TestAnyTrue, mask first: true
+TestAnyTrue, none: false
+TestAnyTrue, of itself: true
+TestFirstTrue: true
+TestFirstTrue, mask first: true
+TestFirstTrue, none: false
+TestFirstTrue, of itself: true
+TestLastTrue: true
+TestLastTrue, mask first: true
+TestLastTrue, none: false
+TestLastTrue, of itself: true
+Compact: 00000001 00000003 80000000 00000000
+Compact, all: 00000001 FFFFFFFE 00000003 80000000
+Compact, none: 00000000 00000000 00000000 00000000
+LoadVector: 00000005 00000000 00000007 00000008
+LoadVector, all: 00000002 00000003 00000004 00000005
+LoadVectorNonTemporal: 00000005 00000000 00000007 00000008
+StoreAndZip, memory 0: 00000001 00000002 00000003 00000004
+StoreAndZip, memory 1: 00000001 00000006 00000003 80000000
+StoreAndZip, memory 2: 00000009 0000000A 0000000B 0000000C
+StoreNonTemporal, memory 2: 00000001 0000000A 0000000B 0000000C
+Add: 00000002 00000003 00000000 FFFFFFFF
+Subtract: 00000000 FFFFFFF9 00000006 00000001
+Multiply: 00000001 FFFFFFF6 FFFFFFF7 80000000
+Min: 00000001 FFFFFFFE FFFFFFFD 80000000
+Max: 00000001 00000005 00000003 7FFFFFFF
+AbsoluteDifference: 00000000 00000007 00000006 FFFFFFFF
+Abs: 00000001 00000002 00000003 80000000
+Negate: FFFFFFFF 00000002 FFFFFFFD 80000000
+AddSaturate: 00000002 00000003 00000000 FFFFFFFF
+SubtractSaturate: 00000000 FFFFFFF9 00000006 80000000
+MultiplyAdd: 00011171 0000000D 0000000F 7FFFFFFE
+MultiplySubtract: FFFEEE91 FFFFFFEF FFFFFFF7 80000002
+And: 00000001 00000004 00000001 00000000
+Or: 00000001 FFFFFFFF FFFFFFFF FFFFFFFF
+Xor: 00000000 FFFFFFFB FFFFFFFE FFFFFFFF
+BitwiseClear: 00000000 FFFFFFFA 00000002 80000000
+Not: FFFFFFFE 00000001 FFFFFFFC 7FFFFFFF
+ShiftLeftLogical: 00000002 00000000 00000000 00000000
+ShiftRightArithmetic: 00000000 FFFFFFFF 00000000 F8000000
+ShiftLeftLogical, counts of 64 bits: 00000008 FFFFFFF0 00000000 00000000
+ShiftRightArithmetic, counts of 64 bits: 00000000 FFFFFFFF 00000000 FFFFFFFF
+CompareEqual: FFFFFFFF 00000000 00000000 00000000
+CompareNotEqualTo: 00000000 FFFFFFFF FFFFFFFF FFFFFFFF
+CompareGreaterThan: 00000000 00000000 FFFFFFFF 00000000
+CompareGreaterThanOrEqual: FFFFFFFF 00000000 FFFFFFFF 00000000
+CompareLessThan: 00000000 FFFFFFFF 00000000 FFFFFFFF
+CompareLessThanOrEqual: FFFFFFFF FFFFFFFF 00000000 FFFFFFFF
+CompareEqual, with 64 bits: each element against the 64 bits it lies in
+CompareNotEqualTo, with 64 bits: each element against the 64 bits it lies in
+CompareGreaterThan, with 64 bits: each element against the 64 bits it lies in
+CompareGreaterThanOrEqual, with 64 bits: each element against the 64 bits it lies in
+CompareLessThan, with 64 bits: each element against the 64 bits it lies in
+CompareLessThanOrEqual, with 64 bits: each element against the 64 bits it lies in
+AddAcross: FFFFFFFF80000002 0000000000000000
+MaxAcross: 00000003 00000000 00000000 00000000
+MinAcross: 80000000 00000000 00000000 00000000
+AddAcross, of a sum that does not fit an element: 0000000080000008 0000000000000000
+AndAcross: 00000000 00000000 00000000 00000000
+OrAcross: FFFFFFFF 00000000 00000000 00000000
+XorAcross: 7FFFFFFC 00000000 00000000 00000000
+---- UInt32 ----
+CreateTrueMask: FFFFFFFF FFFFFFFF FFFFFFFF FFFFFFFF
+CreateFalseMask: 00000000 00000000 00000000 00000000
+CreateTrueMask, LargestPowerOf2: FFFFFFFF FFFFFFFF FFFFFFFF FFFFFFFF
+CreateTrueMask, LargestMultipleOf3: FFFFFFFF FFFFFFFF FFFFFFFF 00000000
+CreateTrueMask, LargestMultipleOf4: FFFFFFFF FFFFFFFF FFFFFFFF FFFFFFFF
+CreateTrueMask, VectorCount1: FFFFFFFF 00000000 00000000 00000000
+CreateTrueMask, VectorCount2: FFFFFFFF FFFFFFFF 00000000 00000000
+CreateTrueMask, VectorCount3: FFFFFFFF FFFFFFFF FFFFFFFF 00000000
+CreateTrueMask, VectorCount4: FFFFFFFF FFFFFFFF FFFFFFFF FFFFFFFF
+CreateTrueMask, pattern 0: FFFFFFFF FFFFFFFF FFFFFFFF FFFFFFFF
+CreateTrueMask, pattern 1: FFFFFFFF 00000000 00000000 00000000
+CreateTrueMask, pattern 2: FFFFFFFF FFFFFFFF 00000000 00000000
+CreateTrueMask, pattern 3: FFFFFFFF FFFFFFFF FFFFFFFF 00000000
+CreateTrueMask, pattern 4: FFFFFFFF FFFFFFFF FFFFFFFF FFFFFFFF
+CreateTrueMask, pattern 5: 00000000 00000000 00000000 00000000
+CreateTrueMask, pattern 6: 00000000 00000000 00000000 00000000
+CreateTrueMask, pattern 7: 00000000 00000000 00000000 00000000
+CreateTrueMask, pattern 8: 00000000 00000000 00000000 00000000
+CreateTrueMask, pattern 9: 00000000 00000000 00000000 00000000
+CreateTrueMask, pattern 10: 00000000 00000000 00000000 00000000
+CreateTrueMask, pattern 11: 00000000 00000000 00000000 00000000
+CreateTrueMask, pattern 12: 00000000 00000000 00000000 00000000
+CreateTrueMask, pattern 13: 00000000 00000000 00000000 00000000
+CreateTrueMask, pattern 14: 00000000 00000000 00000000 00000000
+CreateTrueMask, pattern 15: 00000000 00000000 00000000 00000000
+CreateTrueMask, pattern 16: 00000000 00000000 00000000 00000000
+CreateTrueMask, pattern 17: 00000000 00000000 00000000 00000000
+CreateTrueMask, pattern 18: 00000000 00000000 00000000 00000000
+CreateTrueMask, pattern 19: 00000000 00000000 00000000 00000000
+CreateTrueMask, pattern 20: 00000000 00000000 00000000 00000000
+CreateTrueMask, pattern 21: 00000000 00000000 00000000 00000000
+CreateTrueMask, pattern 22: 00000000 00000000 00000000 00000000
+CreateTrueMask, pattern 23: 00000000 00000000 00000000 00000000
+CreateTrueMask, pattern 24: 00000000 00000000 00000000 00000000
+CreateTrueMask, pattern 25: 00000000 00000000 00000000 00000000
+CreateTrueMask, pattern 26: 00000000 00000000 00000000 00000000
+CreateTrueMask, pattern 27: 00000000 00000000 00000000 00000000
+CreateTrueMask, pattern 28: 00000000 00000000 00000000 00000000
+CreateTrueMask, pattern 29: FFFFFFFF FFFFFFFF FFFFFFFF FFFFFFFF
+CreateTrueMask, pattern 30: FFFFFFFF FFFFFFFF FFFFFFFF 00000000
+CreateTrueMask, pattern 31: FFFFFFFF FFFFFFFF FFFFFFFF FFFFFFFF
+CreateWhileLessThanMask, int 1 3: FFFFFFFF FFFFFFFF 00000000 00000000
+CreateWhileLessThanMask, int -2 1: FFFFFFFF FFFFFFFF FFFFFFFF 00000000
+CreateWhileLessThanMask, int 5 5: 00000000 00000000 00000000 00000000
+CreateWhileLessThanMask, int 7 5: 00000000 00000000 00000000 00000000
+CreateWhileLessThanMask, int 0 100: FFFFFFFF FFFFFFFF FFFFFFFF FFFFFFFF
+CreateWhileLessThanMask, int to the largest: FFFFFFFF 00000000 00000000 00000000
+CreateWhileLessThanMask, uint 1 2: FFFFFFFF 00000000 00000000 00000000
+CreateWhileLessThanMask, uint over the sign: FFFFFFFF FFFFFFFF 00000000 00000000
+CreateWhileLessThanMask, long -1 0: FFFFFFFF 00000000 00000000 00000000
+CreateWhileLessThanMask, long far apart: FFFFFFFF FFFFFFFF FFFFFFFF FFFFFFFF
+CreateWhileLessThanMask, ulong 0 1: FFFFFFFF 00000000 00000000 00000000
+CreateWhileLessThanMask, ulong to the largest: FFFFFFFF 00000000 00000000 00000000
+CreateWhileLessThanOrEqualMask, int 1 3: FFFFFFFF FFFFFFFF FFFFFFFF 00000000
+CreateWhileLessThanOrEqualMask, int -2 1: FFFFFFFF FFFFFFFF FFFFFFFF FFFFFFFF
+CreateWhileLessThanOrEqualMask, int 5 5: FFFFFFFF 00000000 00000000 00000000
+CreateWhileLessThanOrEqualMask, int 7 5: 00000000 00000000 00000000 00000000
+CreateWhileLessThanOrEqualMask, int 0 100: FFFFFFFF FFFFFFFF FFFFFFFF FFFFFFFF
+CreateWhileLessThanOrEqualMask, int to the largest: FFFFFFFF FFFFFFFF FFFFFFFF FFFFFFFF
+CreateWhileLessThanOrEqualMask, uint 1 2: FFFFFFFF FFFFFFFF 00000000 00000000
+CreateWhileLessThanOrEqualMask, uint over the sign: FFFFFFFF FFFFFFFF FFFFFFFF 00000000
+CreateWhileLessThanOrEqualMask, long -1 0: FFFFFFFF FFFFFFFF 00000000 00000000
+CreateWhileLessThanOrEqualMask, long far apart: FFFFFFFF FFFFFFFF FFFFFFFF FFFFFFFF
+CreateWhileLessThanOrEqualMask, ulong 0 1: FFFFFFFF FFFFFFFF 00000000 00000000
+CreateWhileLessThanOrEqualMask, ulong to the largest: FFFFFFFF FFFFFFFF FFFFFFFF FFFFFFFF
+ConditionalSelect: 00000001 00000005 00000003 80000000
+ConditionalSelect, all: 00000001 FFFFFFFE 00000003 80000000
+ConditionalSelect, none: 00000001 00000005 FFFFFFFD 7FFFFFFF
+GetActiveElementCount: 3
+GetActiveElementCount, under a mask: 1
+TestAnyTrue: true
+TestAnyTrue, mask first: true
+TestAnyTrue, none: false
+TestAnyTrue, of itself: true
+TestFirstTrue: true
+TestFirstTrue, mask first: true
+TestFirstTrue, none: false
+TestFirstTrue, of itself: true
+TestLastTrue: true
+TestLastTrue, mask first: true
+TestLastTrue, none: false
+TestLastTrue, of itself: true
+Compact: 00000001 00000003 80000000 00000000
+Compact, all: 00000001 FFFFFFFE 00000003 80000000
+Compact, none: 00000000 00000000 00000000 00000000
+LoadVector: 00000005 00000000 00000007 00000008
+LoadVector, all: 00000002 00000003 00000004 00000005
+LoadVectorNonTemporal: 00000005 00000000 00000007 00000008
+StoreAndZip, memory 0: 00000001 00000002 00000003 00000004
+StoreAndZip, memory 1: 00000001 00000006 00000003 80000000
+StoreAndZip, memory 2: 00000009 0000000A 0000000B 0000000C
+StoreNonTemporal, memory 2: 00000001 0000000A 0000000B 0000000C
+Add: 00000002 00000003 00000000 FFFFFFFF
+Subtract: 00000000 FFFFFFF9 00000006 00000001
+Multiply: 00000001 FFFFFFF6 FFFFFFF7 80000000
+Min: 00000001 00000005 00000003 7FFFFFFF
+Max: 00000001 FFFFFFFE FFFFFFFD 80000000
+AbsoluteDifference: 00000000 FFFFFFF9 FFFFFFFA 00000001
+AddSaturate: 00000002 FFFFFFFF FFFFFFFF FFFFFFFF
+SubtractSaturate: 00000000 FFFFFFF9 00000000 00000001
+MultiplyAdd: 00011171 0000000D FFFFFFF7 7FFFFFFE
+MultiplySubtract: FFFEEE91 FFFFFFEF 0000000F 80000002
+And: 00000001 00000004 00000001 00000000
+Or: 00000001 FFFFFFFF FFFFFFFF FFFFFFFF
+Xor: 00000000 FFFFFFFB FFFFFFFE FFFFFFFF
+BitwiseClear: 00000000 FFFFFFFA 00000002 80000000
+Not: FFFFFFFE 00000001 FFFFFFFC 7FFFFFFF
+ShiftLeftLogical: 00000002 00000000 00000000 00000000
+ShiftRightLogical: 00000000 00000001 00000000 08000000
+ShiftLeftLogical, counts of 64 bits: 00000008 FFFFFFF0 00000000 00000000
+ShiftRightLogical, counts of 64 bits: 00000000 1FFFFFFF 00000000 00000000
+CompareEqual: FFFFFFFF 00000000 00000000 00000000
+CompareNotEqualTo: 00000000 FFFFFFFF FFFFFFFF FFFFFFFF
+CompareGreaterThan: 00000000 FFFFFFFF 00000000 FFFFFFFF
+CompareGreaterThanOrEqual: FFFFFFFF FFFFFFFF 00000000 FFFFFFFF
+CompareLessThan: 00000000 00000000 FFFFFFFF 00000000
+CompareLessThanOrEqual: FFFFFFFF 00000000 FFFFFFFF 00000000
+CompareGreaterThan, with 64 bits: each element against the 64 bits it lies in
+CompareGreaterThanOrEqual, with 64 bits: each element against the 64 bits it lies in
+CompareLessThan, with 64 bits: each element against the 64 bits it lies in
+CompareLessThanOrEqual, with 64 bits: each element against the 64 bits it lies in
+AddAcross: 0000000180000002 0000000000000000
+MaxAcross: FFFFFFFE 00000000 00000000 00000000
+MinAcross: 00000001 00000000 00000000 00000000
+AddAcross, of a sum that does not fit an element: 000000027FFFFFFC 0000000000000000
+AndAcross: 00000000 00000000 00000000 00000000
+OrAcross: FFFFFFFF 00000000 00000000 00000000
+XorAcross: 7FFFFFFC 00000000 00000000 00000000
+---- Int64 ----
+CreateTrueMask: FFFFFFFFFFFFFFFF FFFFFFFFFFFFFFFF
+CreateFalseMask: 0000000000000000 0000000000000000
+CreateTrueMask, LargestPowerOf2: FFFFFFFFFFFFFFFF FFFFFFFFFFFFFFFF
+CreateTrueMask, LargestMultipleOf3: 0000000000000000 0000000000000000
+CreateTrueMask, LargestMultipleOf4: 0000000000000000 0000000000000000
+CreateTrueMask, VectorCount1: FFFFFFFFFFFFFFFF 0000000000000000
+CreateTrueMask, VectorCount2: FFFFFFFFFFFFFFFF FFFFFFFFFFFFFFFF
+CreateTrueMask, pattern 0: FFFFFFFFFFFFFFFF FFFFFFFFFFFFFFFF
+CreateTrueMask, pattern 1: FFFFFFFFFFFFFFFF 0000000000000000
+CreateTrueMask, pattern 2: FFFFFFFFFFFFFFFF FFFFFFFFFFFFFFFF
+CreateTrueMask, pattern 3: 0000000000000000 0000000000000000
+CreateTrueMask, pattern 4: 0000000000000000 0000000000000000
+CreateTrueMask, pattern 5: 0000000000000000 0000000000000000
+CreateTrueMask, pattern 6: 0000000000000000 0000000000000000
+CreateTrueMask, pattern 7: 0000000000000000 0000000000000000
+CreateTrueMask, pattern 8: 0000000000000000 0000000000000000
+CreateTrueMask, pattern 9: 0000000000000000 0000000000000000
+CreateTrueMask, pattern 10: 0000000000000000 0000000000000000
+CreateTrueMask, pattern 11: 0000000000000000 0000000000000000
+CreateTrueMask, pattern 12: 0000000000000000 0000000000000000
+CreateTrueMask, pattern 13: 0000000000000000 0000000000000000
+CreateTrueMask, pattern 14: 0000000000000000 0000000000000000
+CreateTrueMask, pattern 15: 0000000000000000 0000000000000000
+CreateTrueMask, pattern 16: 0000000000000000 0000000000000000
+CreateTrueMask, pattern 17: 0000000000000000 0000000000000000
+CreateTrueMask, pattern 18: 0000000000000000 0000000000000000
+CreateTrueMask, pattern 19: 0000000000000000 0000000000000000
+CreateTrueMask, pattern 20: 0000000000000000 0000000000000000
+CreateTrueMask, pattern 21: 0000000000000000 0000000000000000
+CreateTrueMask, pattern 22: 0000000000000000 0000000000000000
+CreateTrueMask, pattern 23: 0000000000000000 0000000000000000
+CreateTrueMask, pattern 24: 0000000000000000 0000000000000000
+CreateTrueMask, pattern 25: 0000000000000000 0000000000000000
+CreateTrueMask, pattern 26: 0000000000000000 0000000000000000
+CreateTrueMask, pattern 27: 0000000000000000 0000000000000000
+CreateTrueMask, pattern 28: 0000000000000000 0000000000000000
+CreateTrueMask, pattern 29: 0000000000000000 0000000000000000
+CreateTrueMask, pattern 30: 0000000000000000 0000000000000000
+CreateTrueMask, pattern 31: FFFFFFFFFFFFFFFF FFFFFFFFFFFFFFFF
+CreateWhileLessThanMask, int 1 3: FFFFFFFFFFFFFFFF FFFFFFFFFFFFFFFF
+CreateWhileLessThanMask, int -2 1: FFFFFFFFFFFFFFFF FFFFFFFFFFFFFFFF
+CreateWhileLessThanMask, int 5 5: 0000000000000000 0000000000000000
+CreateWhileLessThanMask, int 7 5: 0000000000000000 0000000000000000
+CreateWhileLessThanMask, int 0 100: FFFFFFFFFFFFFFFF FFFFFFFFFFFFFFFF
+CreateWhileLessThanMask, int to the largest: FFFFFFFFFFFFFFFF 0000000000000000
+CreateWhileLessThanMask, uint 1 2: FFFFFFFFFFFFFFFF 0000000000000000
+CreateWhileLessThanMask, uint over the sign: FFFFFFFFFFFFFFFF FFFFFFFFFFFFFFFF
+CreateWhileLessThanMask, long -1 0: FFFFFFFFFFFFFFFF 0000000000000000
+CreateWhileLessThanMask, long far apart: FFFFFFFFFFFFFFFF FFFFFFFFFFFFFFFF
+CreateWhileLessThanMask, ulong 0 1: FFFFFFFFFFFFFFFF 0000000000000000
+CreateWhileLessThanMask, ulong to the largest: FFFFFFFFFFFFFFFF 0000000000000000
+CreateWhileLessThanOrEqualMask, int 1 3: FFFFFFFFFFFFFFFF FFFFFFFFFFFFFFFF
+CreateWhileLessThanOrEqualMask, int -2 1: FFFFFFFFFFFFFFFF FFFFFFFFFFFFFFFF
+CreateWhileLessThanOrEqualMask, int 5 5: FFFFFFFFFFFFFFFF 0000000000000000
+CreateWhileLessThanOrEqualMask, int 7 5: 0000000000000000 0000000000000000
+CreateWhileLessThanOrEqualMask, int 0 100: FFFFFFFFFFFFFFFF FFFFFFFFFFFFFFFF
+CreateWhileLessThanOrEqualMask, int to the largest: FFFFFFFFFFFFFFFF FFFFFFFFFFFFFFFF
+CreateWhileLessThanOrEqualMask, uint 1 2: FFFFFFFFFFFFFFFF FFFFFFFFFFFFFFFF
+CreateWhileLessThanOrEqualMask, uint over the sign: FFFFFFFFFFFFFFFF FFFFFFFFFFFFFFFF
+CreateWhileLessThanOrEqualMask, long -1 0: FFFFFFFFFFFFFFFF FFFFFFFFFFFFFFFF
+CreateWhileLessThanOrEqualMask, long far apart: FFFFFFFFFFFFFFFF FFFFFFFFFFFFFFFF
+CreateWhileLessThanOrEqualMask, ulong 0 1: FFFFFFFFFFFFFFFF FFFFFFFFFFFFFFFF
+CreateWhileLessThanOrEqualMask, ulong to the largest: FFFFFFFFFFFFFFFF FFFFFFFFFFFFFFFF
+ConditionalSelect: 0000000000000003 8000000000000000
+ConditionalSelect, all: FFFFFFFED5FA0E00 8000000000000000
+ConditionalSelect, none: 0000000000000003 7FFFFFFFFFFFFFFF
+GetActiveElementCount: 1
+GetActiveElementCount, under a mask: 0
+TestAnyTrue: true
+TestAnyTrue, mask first: true
+TestAnyTrue, none: false
+TestAnyTrue, of itself: true
+TestFirstTrue: false
+TestFirstTrue, mask first: true
+TestFirstTrue, none: false
+TestFirstTrue, of itself: true
+TestLastTrue: true
+TestLastTrue, mask first: true
+TestLastTrue, none: false
+TestLastTrue, of itself: true
+Compact: 8000000000000000 0000000000000000
+Compact, all: FFFFFFFED5FA0E00 8000000000000000
+Compact, none: 0000000000000000 0000000000000000
+LoadVector: 0000000000000000 0000000000000004
+LoadVector, all: 0000000000000002 0000000000000003
+LoadVectorNonTemporal: 0000000000000000 0000000000000004
+StoreAndZip, memory 0: 0000000000000001 0000000000000002
+StoreAndZip, memory 1: 0000000000000003 8000000000000000
+StoreAndZip, memory 2: 0000000000000005 0000000000000006
+StoreNonTemporal, memory 2: 0000000000000003 0000000000000006
+Add: FFFFFFFED5FA0E03 FFFFFFFFFFFFFFFF
+Subtract: FFFFFFFED5FA0DFD 0000000000000001
+Multiply: FFFFFFFC81EE2A00 8000000000000000
+Min: FFFFFFFED5FA0E00 8000000000000000
+Max: 0000000000000003 7FFFFFFFFFFFFFFF
+AbsoluteDifference: 000000012A05F203 FFFFFFFFFFFFFFFF
+Abs: 000000012A05F200 8000000000000000
+Negate: 000000012A05F200 8000000000000000
+AddSaturate: FFFFFFFED5FA0E03 FFFFFFFFFFFFFFFF
+SubtractSaturate: FFFFFFFED5FA0DFD 8000000000000000
+MultiplyAdd: FFFFFFFED5FD4250 0000000000000003
+MultiplySubtract: FFFFFFFED5F6D9B0 FFFFFFFFFFFFFFFD
+And: 0000000000000000 0000000000000000
+Or: FFFFFFFED5FA0E03 FFFFFFFFFFFFFFFF
+Xor: FFFFFFFED5FA0E03 FFFFFFFFFFFFFFFF
+BitwiseClear: FFFFFFFED5FA0E00 8000000000000000
+Not: 000000012A05F1FF 7FFFFFFFFFFFFFFF
+ShiftLeftLogical: FFFFFFF6AFD07000 0000000000000000
+ShiftRightArithmetic: FFFFFFFFDABF41C0 FFFFFFFFFFFFFFFF
+CompareEqual: 0000000000000000 0000000000000000
+CompareNotEqualTo: FFFFFFFFFFFFFFFF FFFFFFFFFFFFFFFF
+CompareGreaterThan: 0000000000000000 0000000000000000
+CompareGreaterThanOrEqual: 0000000000000000 0000000000000000
+CompareLessThan: FFFFFFFFFFFFFFFF FFFFFFFFFFFFFFFF
+CompareLessThanOrEqual: FFFFFFFFFFFFFFFF FFFFFFFFFFFFFFFF
+AddAcross: 7FFFFFFED5FA0E00 0000000000000000
+MaxAcross: FFFFFFFED5FA0E00 0000000000000000
+MinAcross: 8000000000000000 0000000000000000
+AddAcross, of a sum that does not fit an element: 8000000000000002 0000000000000000
+AndAcross: 8000000000000000 0000000000000000
+OrAcross: FFFFFFFED5FA0E00 0000000000000000
+XorAcross: 7FFFFFFED5FA0E00 0000000000000000
+---- UInt64 ----
+CreateTrueMask: FFFFFFFFFFFFFFFF FFFFFFFFFFFFFFFF
+CreateFalseMask: 0000000000000000 0000000000000000
+CreateTrueMask, LargestPowerOf2: FFFFFFFFFFFFFFFF FFFFFFFFFFFFFFFF
+CreateTrueMask, LargestMultipleOf3: 0000000000000000 0000000000000000
+CreateTrueMask, LargestMultipleOf4: 0000000000000000 0000000000000000
+CreateTrueMask, VectorCount1: FFFFFFFFFFFFFFFF 0000000000000000
+CreateTrueMask, VectorCount2: FFFFFFFFFFFFFFFF FFFFFFFFFFFFFFFF
+CreateTrueMask, pattern 0: FFFFFFFFFFFFFFFF FFFFFFFFFFFFFFFF
+CreateTrueMask, pattern 1: FFFFFFFFFFFFFFFF 0000000000000000
+CreateTrueMask, pattern 2: FFFFFFFFFFFFFFFF FFFFFFFFFFFFFFFF
+CreateTrueMask, pattern 3: 0000000000000000 0000000000000000
+CreateTrueMask, pattern 4: 0000000000000000 0000000000000000
+CreateTrueMask, pattern 5: 0000000000000000 0000000000000000
+CreateTrueMask, pattern 6: 0000000000000000 0000000000000000
+CreateTrueMask, pattern 7: 0000000000000000 0000000000000000
+CreateTrueMask, pattern 8: 0000000000000000 0000000000000000
+CreateTrueMask, pattern 9: 0000000000000000 0000000000000000
+CreateTrueMask, pattern 10: 0000000000000000 0000000000000000
+CreateTrueMask, pattern 11: 0000000000000000 0000000000000000
+CreateTrueMask, pattern 12: 0000000000000000 0000000000000000
+CreateTrueMask, pattern 13: 0000000000000000 0000000000000000
+CreateTrueMask, pattern 14: 0000000000000000 0000000000000000
+CreateTrueMask, pattern 15: 0000000000000000 0000000000000000
+CreateTrueMask, pattern 16: 0000000000000000 0000000000000000
+CreateTrueMask, pattern 17: 0000000000000000 0000000000000000
+CreateTrueMask, pattern 18: 0000000000000000 0000000000000000
+CreateTrueMask, pattern 19: 0000000000000000 0000000000000000
+CreateTrueMask, pattern 20: 0000000000000000 0000000000000000
+CreateTrueMask, pattern 21: 0000000000000000 0000000000000000
+CreateTrueMask, pattern 22: 0000000000000000 0000000000000000
+CreateTrueMask, pattern 23: 0000000000000000 0000000000000000
+CreateTrueMask, pattern 24: 0000000000000000 0000000000000000
+CreateTrueMask, pattern 25: 0000000000000000 0000000000000000
+CreateTrueMask, pattern 26: 0000000000000000 0000000000000000
+CreateTrueMask, pattern 27: 0000000000000000 0000000000000000
+CreateTrueMask, pattern 28: 0000000000000000 0000000000000000
+CreateTrueMask, pattern 29: 0000000000000000 0000000000000000
+CreateTrueMask, pattern 30: 0000000000000000 0000000000000000
+CreateTrueMask, pattern 31: FFFFFFFFFFFFFFFF FFFFFFFFFFFFFFFF
+CreateWhileLessThanMask, int 1 3: FFFFFFFFFFFFFFFF FFFFFFFFFFFFFFFF
+CreateWhileLessThanMask, int -2 1: FFFFFFFFFFFFFFFF FFFFFFFFFFFFFFFF
+CreateWhileLessThanMask, int 5 5: 0000000000000000 0000000000000000
+CreateWhileLessThanMask, int 7 5: 0000000000000000 0000000000000000
+CreateWhileLessThanMask, int 0 100: FFFFFFFFFFFFFFFF FFFFFFFFFFFFFFFF
+CreateWhileLessThanMask, int to the largest: FFFFFFFFFFFFFFFF 0000000000000000
+CreateWhileLessThanMask, uint 1 2: FFFFFFFFFFFFFFFF 0000000000000000
+CreateWhileLessThanMask, uint over the sign: FFFFFFFFFFFFFFFF FFFFFFFFFFFFFFFF
+CreateWhileLessThanMask, long -1 0: FFFFFFFFFFFFFFFF 0000000000000000
+CreateWhileLessThanMask, long far apart: FFFFFFFFFFFFFFFF FFFFFFFFFFFFFFFF
+CreateWhileLessThanMask, ulong 0 1: FFFFFFFFFFFFFFFF 0000000000000000
+CreateWhileLessThanMask, ulong to the largest: FFFFFFFFFFFFFFFF 0000000000000000
+CreateWhileLessThanOrEqualMask, int 1 3: FFFFFFFFFFFFFFFF FFFFFFFFFFFFFFFF
+CreateWhileLessThanOrEqualMask, int -2 1: FFFFFFFFFFFFFFFF FFFFFFFFFFFFFFFF
+CreateWhileLessThanOrEqualMask, int 5 5: FFFFFFFFFFFFFFFF 0000000000000000
+CreateWhileLessThanOrEqualMask, int 7 5: 0000000000000000 0000000000000000
+CreateWhileLessThanOrEqualMask, int 0 100: FFFFFFFFFFFFFFFF FFFFFFFFFFFFFFFF
+CreateWhileLessThanOrEqualMask, int to the largest: FFFFFFFFFFFFFFFF FFFFFFFFFFFFFFFF
+CreateWhileLessThanOrEqualMask, uint 1 2: FFFFFFFFFFFFFFFF FFFFFFFFFFFFFFFF
+CreateWhileLessThanOrEqualMask, uint over the sign: FFFFFFFFFFFFFFFF FFFFFFFFFFFFFFFF
+CreateWhileLessThanOrEqualMask, long -1 0: FFFFFFFFFFFFFFFF FFFFFFFFFFFFFFFF
+CreateWhileLessThanOrEqualMask, long far apart: FFFFFFFFFFFFFFFF FFFFFFFFFFFFFFFF
+CreateWhileLessThanOrEqualMask, ulong 0 1: FFFFFFFFFFFFFFFF FFFFFFFFFFFFFFFF
+CreateWhileLessThanOrEqualMask, ulong to the largest: FFFFFFFFFFFFFFFF FFFFFFFFFFFFFFFF
+ConditionalSelect: 0000000000000003 8000000000000000
+ConditionalSelect, all: 000000012A05F200 8000000000000000
+ConditionalSelect, none: 0000000000000003 7FFFFFFFFFFFFFFF
+GetActiveElementCount: 1
+GetActiveElementCount, under a mask: 0
+TestAnyTrue: true
+TestAnyTrue, mask first: true
+TestAnyTrue, none: false
+TestAnyTrue, of itself: true
+TestFirstTrue: false
+TestFirstTrue, mask first: true
+TestFirstTrue, none: false
+TestFirstTrue, of itself: true
+TestLastTrue: true
+TestLastTrue, mask first: true
+TestLastTrue, none: false
+TestLastTrue, of itself: true
+Compact: 8000000000000000 0000000000000000
+Compact, all: 000000012A05F200 8000000000000000
+Compact, none: 0000000000000000 0000000000000000
+LoadVector: 0000000000000000 0000000000000004
+LoadVector, all: 0000000000000002 0000000000000003
+LoadVectorNonTemporal: 0000000000000000 0000000000000004
+StoreAndZip, memory 0: 0000000000000001 0000000000000002
+StoreAndZip, memory 1: 0000000000000003 8000000000000000
+StoreAndZip, memory 2: 0000000000000005 0000000000000006
+StoreNonTemporal, memory 2: 0000000000000003 0000000000000006
+Add: 000000012A05F203 FFFFFFFFFFFFFFFF
+Subtract: 000000012A05F1FD 0000000000000001
+Multiply: 000000037E11D600 8000000000000000
+Min: 0000000000000003 7FFFFFFFFFFFFFFF
+Max: 000000012A05F200 8000000000000000
+AbsoluteDifference: 000000012A05F1FD 0000000000000001
+AddSaturate: 000000012A05F203 FFFFFFFFFFFFFFFF
+SubtractSaturate: 000000012A05F1FD 0000000000000001
+MultiplyAdd: 000000012A092650 FFFFFFFFFFFFFFFD
+MultiplySubtract: 000000012A02BDB0 0000000000000003
+And: 0000000000000000 0000000000000000
+Or: 000000012A05F203 FFFFFFFFFFFFFFFF
+Xor: 000000012A05F203 FFFFFFFFFFFFFFFF
+BitwiseClear: 000000012A05F200 8000000000000000
+Not: FFFFFFFED5FA0DFF 7FFFFFFFFFFFFFFF
+ShiftLeftLogical: 00000009502F9000 0000000000000000
+ShiftRightLogical: 000000002540BE40 0000000000000001
+CompareEqual: 0000000000000000 0000000000000000
+CompareNotEqualTo: FFFFFFFFFFFFFFFF FFFFFFFFFFFFFFFF
+CompareGreaterThan: FFFFFFFFFFFFFFFF FFFFFFFFFFFFFFFF
+CompareGreaterThanOrEqual: FFFFFFFFFFFFFFFF FFFFFFFFFFFFFFFF
+CompareLessThan: 0000000000000000 0000000000000000
+CompareLessThanOrEqual: 0000000000000000 0000000000000000
+AddAcross: 800000012A05F200 0000000000000000
+MaxAcross: 8000000000000000 0000000000000000
+MinAcross: 000000012A05F200 0000000000000000
+AddAcross, of a sum that does not fit an element: 800000012A05F200 0000000000000000
+AndAcross: 0000000000000000 0000000000000000
+OrAcross: 800000012A05F200 0000000000000000
+XorAcross: 800000012A05F200 0000000000000000
+---- Single ----
+CreateTrueMask: FFFFFFFF FFFFFFFF FFFFFFFF FFFFFFFF
+CreateFalseMask: 00000000 00000000 00000000 00000000
+CreateTrueMask, LargestPowerOf2: FFFFFFFF FFFFFFFF FFFFFFFF FFFFFFFF
+CreateTrueMask, LargestMultipleOf3: FFFFFFFF FFFFFFFF FFFFFFFF 00000000
+CreateTrueMask, LargestMultipleOf4: FFFFFFFF FFFFFFFF FFFFFFFF FFFFFFFF
+CreateTrueMask, VectorCount1: FFFFFFFF 00000000 00000000 00000000
+CreateTrueMask, VectorCount2: FFFFFFFF FFFFFFFF 00000000 00000000
+CreateTrueMask, VectorCount3: FFFFFFFF FFFFFFFF FFFFFFFF 00000000
+CreateTrueMask, VectorCount4: FFFFFFFF FFFFFFFF FFFFFFFF FFFFFFFF
+CreateTrueMask, pattern 0: FFFFFFFF FFFFFFFF FFFFFFFF FFFFFFFF
+CreateTrueMask, pattern 1: FFFFFFFF 00000000 00000000 00000000
+CreateTrueMask, pattern 2: FFFFFFFF FFFFFFFF 00000000 00000000
+CreateTrueMask, pattern 3: FFFFFFFF FFFFFFFF FFFFFFFF 00000000
+CreateTrueMask, pattern 4: FFFFFFFF FFFFFFFF FFFFFFFF FFFFFFFF
+CreateTrueMask, pattern 5: 00000000 00000000 00000000 00000000
+CreateTrueMask, pattern 6: 00000000 00000000 00000000 00000000
+CreateTrueMask, pattern 7: 00000000 00000000 00000000 00000000
+CreateTrueMask, pattern 8: 00000000 00000000 00000000 00000000
+CreateTrueMask, pattern 9: 00000000 00000000 00000000 00000000
+CreateTrueMask, pattern 10: 00000000 00000000 00000000 00000000
+CreateTrueMask, pattern 11: 00000000 00000000 00000000 00000000
+CreateTrueMask, pattern 12: 00000000 00000000 00000000 00000000
+CreateTrueMask, pattern 13: 00000000 00000000 00000000 00000000
+CreateTrueMask, pattern 14: 00000000 00000000 00000000 00000000
+CreateTrueMask, pattern 15: 00000000 00000000 00000000 00000000
+CreateTrueMask, pattern 16: 00000000 00000000 00000000 00000000
+CreateTrueMask, pattern 17: 00000000 00000000 00000000 00000000
+CreateTrueMask, pattern 18: 00000000 00000000 00000000 00000000
+CreateTrueMask, pattern 19: 00000000 00000000 00000000 00000000
+CreateTrueMask, pattern 20: 00000000 00000000 00000000 00000000
+CreateTrueMask, pattern 21: 00000000 00000000 00000000 00000000
+CreateTrueMask, pattern 22: 00000000 00000000 00000000 00000000
+CreateTrueMask, pattern 23: 00000000 00000000 00000000 00000000
+CreateTrueMask, pattern 24: 00000000 00000000 00000000 00000000
+CreateTrueMask, pattern 25: 00000000 00000000 00000000 00000000
+CreateTrueMask, pattern 26: 00000000 00000000 00000000 00000000
+CreateTrueMask, pattern 27: 00000000 00000000 00000000 00000000
+CreateTrueMask, pattern 28: 00000000 00000000 00000000 00000000
+CreateTrueMask, pattern 29: FFFFFFFF FFFFFFFF FFFFFFFF FFFFFFFF
+CreateTrueMask, pattern 30: FFFFFFFF FFFFFFFF FFFFFFFF 00000000
+CreateTrueMask, pattern 31: FFFFFFFF FFFFFFFF FFFFFFFF FFFFFFFF
+CreateWhileLessThanMask, int 1 3: FFFFFFFF FFFFFFFF 00000000 00000000
+CreateWhileLessThanMask, int -2 1: FFFFFFFF FFFFFFFF FFFFFFFF 00000000
+CreateWhileLessThanMask, int 5 5: 00000000 00000000 00000000 00000000
+CreateWhileLessThanMask, int 7 5: 00000000 00000000 00000000 00000000
+CreateWhileLessThanMask, int 0 100: FFFFFFFF FFFFFFFF FFFFFFFF FFFFFFFF
+CreateWhileLessThanMask, int to the largest: FFFFFFFF 00000000 00000000 00000000
+CreateWhileLessThanMask, uint 1 2: FFFFFFFF 00000000 00000000 00000000
+CreateWhileLessThanMask, uint over the sign: FFFFFFFF FFFFFFFF 00000000 00000000
+CreateWhileLessThanMask, long -1 0: FFFFFFFF 00000000 00000000 00000000
+CreateWhileLessThanMask, long far apart: FFFFFFFF FFFFFFFF FFFFFFFF FFFFFFFF
+CreateWhileLessThanMask, ulong 0 1: FFFFFFFF 00000000 00000000 00000000
+CreateWhileLessThanMask, ulong to the largest: FFFFFFFF 00000000 00000000 00000000
+CreateWhileLessThanOrEqualMask, int 1 3: FFFFFFFF FFFFFFFF FFFFFFFF 00000000
+CreateWhileLessThanOrEqualMask, int -2 1: FFFFFFFF FFFFFFFF FFFFFFFF FFFFFFFF
+CreateWhileLessThanOrEqualMask, int 5 5: FFFFFFFF 00000000 00000000 00000000
+CreateWhileLessThanOrEqualMask, int 7 5: 00000000 00000000 00000000 00000000
+CreateWhileLessThanOrEqualMask, int 0 100: FFFFFFFF FFFFFFFF FFFFFFFF FFFFFFFF
+CreateWhileLessThanOrEqualMask, int to the largest: FFFFFFFF FFFFFFFF FFFFFFFF FFFFFFFF
+CreateWhileLessThanOrEqualMask, uint 1 2: FFFFFFFF FFFFFFFF 00000000 00000000
+CreateWhileLessThanOrEqualMask, uint over the sign: FFFFFFFF FFFFFFFF FFFFFFFF 00000000
+CreateWhileLessThanOrEqualMask, long -1 0: FFFFFFFF FFFFFFFF 00000000 00000000
+CreateWhileLessThanOrEqualMask, long far apart: FFFFFFFF FFFFFFFF FFFFFFFF FFFFFFFF
+CreateWhileLessThanOrEqualMask, ulong 0 1: FFFFFFFF FFFFFFFF 00000000 00000000
+CreateWhileLessThanOrEqualMask, ulong to the largest: FFFFFFFF FFFFFFFF FFFFFFFF FFFFFFFF
+ConditionalSelect: 3FC00000 C0100000 FFC00000 7149F2CA
+ConditionalSelect, all: 3FC00000 C0100000 FFC00000 7149F2CA
+ConditionalSelect, none: 3F000000 C0100000 3F800000 F149F2CA
+GetActiveElementCount: 3
+GetActiveElementCount, under a mask: 1
+TestAnyTrue: true
+TestAnyTrue, mask first: true
+TestAnyTrue, none: false
+TestAnyTrue, of itself: true
+TestFirstTrue: true
+TestFirstTrue, mask first: true
+TestFirstTrue, none: false
+TestFirstTrue, of itself: true
+TestLastTrue: true
+TestLastTrue, mask first: true
+TestLastTrue, none: false
+TestLastTrue, of itself: true
+Compact: 3FC00000 FFC00000 7149F2CA 00000000
+Compact, all: 3FC00000 C0100000 FFC00000 7149F2CA
+Compact, none: 00000000 00000000 00000000 00000000
+LoadVector: 40A00000 00000000 40E00000 41000000
+LoadVector, all: 40000000 40400000 40800000 40A00000
+LoadVectorNonTemporal: 40A00000 00000000 40E00000 41000000
+StoreAndZip, memory 0: 3F800000 40000000 40400000 40800000
+StoreAndZip, memory 1: 3FC00000 40C00000 FFC00000 7149F2CA
+StoreAndZip, memory 2: 41100000 41200000 41300000 41400000
+StoreNonTemporal, memory 2: 3F000000 41200000 41300000 41400000
+Add: 40000000 C0900000 FFC00000 00000000
+Subtract: 3F800000 00000000 FFC00000 71C9F2CA
+Multiply: 3F400000 40A20000 FFC00000 FF800000
+Min: 3F000000 C0100000 FFC00000 F149F2CA
+Max: 3FC00000 C0100000 FFC00000 7149F2CA
+AbsoluteDifference: 3F800000 00000000 7FC00000 71C9F2CA
+Abs: 3FC00000 40100000 7FC00000 7149F2CA
+Negate: BFC00000 40100000 7FC00000 F149F2CA
+Divide: 40400000 3F800000 FFC00000 BF800000
+MaxNumber: 3FC00000 C0100000 3F800000 7149F2CA
+MinNumber: 3F000000 C0100000 3F800000 F149F2CA
+Sqrt: 3FDDB3D7 3EA1E89B 3FB504F3 47C35000
+Sqrt, of negative numbers: 3F9CC471 7FC00000 FFC00000 58635FA9
+FusedMultiplyAdd: 40400000 C01E6666 FFC00000 FF800000
+FusedMultiplySubtract: 00000000 C001999A FFC00000 7F800000
+CompareEqual: 00000000 FFFFFFFF 00000000 00000000
+CompareNotEqualTo: FFFFFFFF 00000000 FFFFFFFF FFFFFFFF
+CompareGreaterThan: FFFFFFFF 00000000 00000000 FFFFFFFF
+CompareGreaterThanOrEqual: FFFFFFFF FFFFFFFF 00000000 FFFFFFFF
+CompareLessThan: 00000000 00000000 00000000 00000000
+CompareLessThanOrEqual: 00000000 FFFFFFFF 00000000 00000000
+CompareUnordered: 00000000 00000000 FFFFFFFF 00000000
+AddAcross: FFC00000 00000000 00000000 00000000
+MaxAcross: FFC00000 00000000 00000000 00000000
+MinAcross: FFC00000 00000000 00000000 00000000
+AddAcross, of a sum that does not fit an element: FFC00000 00000000 00000000 00000000
+MaxNumberAcross: 7149F2CA 00000000 00000000 00000000
+MinNumberAcross: C0100000 00000000 00000000 00000000
+MaxAcross, without NaN: 3F800000 00000000 00000000 00000000
+AddAcross, without NaN: 501502F9 00000000 00000000 00000000
+AddSequentialAcross: 501502F9 00000000 00000000 00000000
+---- Double ----
+CreateTrueMask: FFFFFFFFFFFFFFFF FFFFFFFFFFFFFFFF
+CreateFalseMask: 0000000000000000 0000000000000000
+CreateTrueMask, LargestPowerOf2: FFFFFFFFFFFFFFFF FFFFFFFFFFFFFFFF
+CreateTrueMask, LargestMultipleOf3: 0000000000000000 0000000000000000
+CreateTrueMask, LargestMultipleOf4: 0000000000000000 0000000000000000
+CreateTrueMask, VectorCount1: FFFFFFFFFFFFFFFF 0000000000000000
+CreateTrueMask, VectorCount2: FFFFFFFFFFFFFFFF FFFFFFFFFFFFFFFF
+CreateTrueMask, pattern 0: FFFFFFFFFFFFFFFF FFFFFFFFFFFFFFFF
+CreateTrueMask, pattern 1: FFFFFFFFFFFFFFFF 0000000000000000
+CreateTrueMask, pattern 2: FFFFFFFFFFFFFFFF FFFFFFFFFFFFFFFF
+CreateTrueMask, pattern 3: 0000000000000000 0000000000000000
+CreateTrueMask, pattern 4: 0000000000000000 0000000000000000
+CreateTrueMask, pattern 5: 0000000000000000 0000000000000000
+CreateTrueMask, pattern 6: 0000000000000000 0000000000000000
+CreateTrueMask, pattern 7: 0000000000000000 0000000000000000
+CreateTrueMask, pattern 8: 0000000000000000 0000000000000000
+CreateTrueMask, pattern 9: 0000000000000000 0000000000000000
+CreateTrueMask, pattern 10: 0000000000000000 0000000000000000
+CreateTrueMask, pattern 11: 0000000000000000 0000000000000000
+CreateTrueMask, pattern 12: 0000000000000000 0000000000000000
+CreateTrueMask, pattern 13: 0000000000000000 0000000000000000
+CreateTrueMask, pattern 14: 0000000000000000 0000000000000000
+CreateTrueMask, pattern 15: 0000000000000000 0000000000000000
+CreateTrueMask, pattern 16: 0000000000000000 0000000000000000
+CreateTrueMask, pattern 17: 0000000000000000 0000000000000000
+CreateTrueMask, pattern 18: 0000000000000000 0000000000000000
+CreateTrueMask, pattern 19: 0000000000000000 0000000000000000
+CreateTrueMask, pattern 20: 0000000000000000 0000000000000000
+CreateTrueMask, pattern 21: 0000000000000000 0000000000000000
+CreateTrueMask, pattern 22: 0000000000000000 0000000000000000
+CreateTrueMask, pattern 23: 0000000000000000 0000000000000000
+CreateTrueMask, pattern 24: 0000000000000000 0000000000000000
+CreateTrueMask, pattern 25: 0000000000000000 0000000000000000
+CreateTrueMask, pattern 26: 0000000000000000 0000000000000000
+CreateTrueMask, pattern 27: 0000000000000000 0000000000000000
+CreateTrueMask, pattern 28: 0000000000000000 0000000000000000
+CreateTrueMask, pattern 29: 0000000000000000 0000000000000000
+CreateTrueMask, pattern 30: 0000000000000000 0000000000000000
+CreateTrueMask, pattern 31: FFFFFFFFFFFFFFFF FFFFFFFFFFFFFFFF
+CreateWhileLessThanMask, int 1 3: FFFFFFFFFFFFFFFF FFFFFFFFFFFFFFFF
+CreateWhileLessThanMask, int -2 1: FFFFFFFFFFFFFFFF FFFFFFFFFFFFFFFF
+CreateWhileLessThanMask, int 5 5: 0000000000000000 0000000000000000
+CreateWhileLessThanMask, int 7 5: 0000000000000000 0000000000000000
+CreateWhileLessThanMask, int 0 100: FFFFFFFFFFFFFFFF FFFFFFFFFFFFFFFF
+CreateWhileLessThanMask, int to the largest: FFFFFFFFFFFFFFFF 0000000000000000
+CreateWhileLessThanMask, uint 1 2: FFFFFFFFFFFFFFFF 0000000000000000
+CreateWhileLessThanMask, uint over the sign: FFFFFFFFFFFFFFFF FFFFFFFFFFFFFFFF
+CreateWhileLessThanMask, long -1 0: FFFFFFFFFFFFFFFF 0000000000000000
+CreateWhileLessThanMask, long far apart: FFFFFFFFFFFFFFFF FFFFFFFFFFFFFFFF
+CreateWhileLessThanMask, ulong 0 1: FFFFFFFFFFFFFFFF 0000000000000000
+CreateWhileLessThanMask, ulong to the largest: FFFFFFFFFFFFFFFF 0000000000000000
+CreateWhileLessThanOrEqualMask, int 1 3: FFFFFFFFFFFFFFFF FFFFFFFFFFFFFFFF
+CreateWhileLessThanOrEqualMask, int -2 1: FFFFFFFFFFFFFFFF FFFFFFFFFFFFFFFF
+CreateWhileLessThanOrEqualMask, int 5 5: FFFFFFFFFFFFFFFF 0000000000000000
+CreateWhileLessThanOrEqualMask, int 7 5: 0000000000000000 0000000000000000
+CreateWhileLessThanOrEqualMask, int 0 100: FFFFFFFFFFFFFFFF FFFFFFFFFFFFFFFF
+CreateWhileLessThanOrEqualMask, int to the largest: FFFFFFFFFFFFFFFF FFFFFFFFFFFFFFFF
+CreateWhileLessThanOrEqualMask, uint 1 2: FFFFFFFFFFFFFFFF FFFFFFFFFFFFFFFF
+CreateWhileLessThanOrEqualMask, uint over the sign: FFFFFFFFFFFFFFFF FFFFFFFFFFFFFFFF
+CreateWhileLessThanOrEqualMask, long -1 0: FFFFFFFFFFFFFFFF FFFFFFFFFFFFFFFF
+CreateWhileLessThanOrEqualMask, long far apart: FFFFFFFFFFFFFFFF FFFFFFFFFFFFFFFF
+CreateWhileLessThanOrEqualMask, ulong 0 1: FFFFFFFFFFFFFFFF FFFFFFFFFFFFFFFF
+CreateWhileLessThanOrEqualMask, ulong to the largest: FFFFFFFFFFFFFFFF FFFFFFFFFFFFFFFF
+ConditionalSelect: C002000000000000 FFF8000000000000
+ConditionalSelect, all: C002000000000000 FFF8000000000000
+ConditionalSelect, none: 3FB999999999999A 3FF0000000000000
+GetActiveElementCount: 2
+GetActiveElementCount, under a mask: 1
+TestAnyTrue: true
+TestAnyTrue, mask first: true
+TestAnyTrue, none: false
+TestAnyTrue, of itself: true
+TestFirstTrue: true
+TestFirstTrue, mask first: true
+TestFirstTrue, none: false
+TestFirstTrue, of itself: true
+TestLastTrue: true
+TestLastTrue, mask first: true
+TestLastTrue, none: false
+TestLastTrue, of itself: true
+Compact: C002000000000000 FFF8000000000000
+Compact, all: C002000000000000 FFF8000000000000
+Compact, none: 0000000000000000 0000000000000000
+LoadVector: 4008000000000000 4010000000000000
+LoadVector, all: 4000000000000000 4008000000000000
+LoadVectorNonTemporal: 4008000000000000 4010000000000000
+StoreAndZip, memory 0: 3FF0000000000000 4000000000000000
+StoreAndZip, memory 1: C002000000000000 FFF8000000000000
+StoreAndZip, memory 2: 4014000000000000 4018000000000000
+StoreNonTemporal, memory 2: 3FB999999999999A 4018000000000000
+Add: C001333333333333 FFF8000000000000
+Subtract: C002CCCCCCCCCCCD FFF8000000000000
+Multiply: BFCCCCCCCCCCCCCD FFF8000000000000
+Min: C002000000000000 FFF8000000000000
+Max: 3FB999999999999A FFF8000000000000
+AbsoluteDifference: 4002CCCCCCCCCCCD 7FF8000000000000
+Abs: 4002000000000000 7FF8000000000000
+Negate: 4002000000000000 7FF8000000000000
+Divide: C036800000000000 FFF8000000000000
+MaxNumber: 3FB999999999999A 3FF0000000000000
+MinNumber: C002000000000000 3FF0000000000000
+Sqrt: 3FFBB67AE8584CAA 54B249AD2594C37D
+Sqrt, of negative numbers: 7FF8000000000000 FFF8000000000000
+FusedMultiplyAdd: BFFF333333333333 FFF8000000000000
+FusedMultiplySubtract: C004666666666666 FFF8000000000000
+CompareEqual: 0000000000000000 0000000000000000
+CompareNotEqualTo: FFFFFFFFFFFFFFFF FFFFFFFFFFFFFFFF
+CompareGreaterThan: 0000000000000000 0000000000000000
+CompareGreaterThanOrEqual: 0000000000000000 0000000000000000
+CompareLessThan: FFFFFFFFFFFFFFFF 0000000000000000
+CompareLessThanOrEqual: FFFFFFFFFFFFFFFF 0000000000000000
+CompareUnordered: 0000000000000000 FFFFFFFFFFFFFFFF
+AddAcross: FFF8000000000000 0000000000000000
+MaxAcross: FFF8000000000000 0000000000000000
+MinAcross: FFF8000000000000 0000000000000000
+AddAcross, of a sum that does not fit an element: FFF8000000000000 0000000000000000
+MaxNumberAcross: C002000000000000 0000000000000000
+MinNumberAcross: C002000000000000 0000000000000000
+MaxAcross, without NaN: 3FF0000000000000 0000000000000000
+AddAcross, without NaN: 6974E718D7D7625A 0000000000000000
+AddSequentialAcross: 6974E718D7D7625A 0000000000000000

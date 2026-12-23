@@ -122,6 +122,8 @@ internal static class PublishCommand
 		                                 dp          dot products of ARMv8.2 (Arm.Dp); needs arm64-v1
 		                                 sha         SHA-1 and SHA-256 of ARMv8 (Arm.Sha1, Arm.Sha256);
 		                                             needs arm64-v1
+		                                 sve         SVE with registers of 128 bits (Arm.Sve), Linux only;
+		                                             needs arm64-v1
 		                               The level an extension needs has to be the level of the build: an
 		                               extension never raises it. The CPU has to have every extension named.
 		  --no-simd                    Build without intrinsics, whatever else the command line says: --simd,

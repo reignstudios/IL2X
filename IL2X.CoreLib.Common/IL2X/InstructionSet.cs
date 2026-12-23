@@ -72,6 +72,11 @@ namespace IL2X
 		ArmSha1,
 		/// <summary>SHA-256 (--simd-extension sha): the class Arm.Sha256.</summary>
 		ArmSha256,
+		/// <summary>
+		/// The Scalable Vector Extension with registers of 128 bits (--simd-extension sve): the class Arm.Sve,
+		/// whose vectors are Vector&lt;T&gt;. The vector types themselves stay on NEON.
+		/// </summary>
+		ArmSve,
 
 		// ---- RISC-V ----
 		/// <summary>

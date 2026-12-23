@@ -389,9 +389,41 @@ static void il2x_raise_open_file_limit(void)
 #define il2x_raise_open_file_limit() ((void)0)
 #endif
 
+/*
+ * A program built with SVE (--simd-extension sve) is built for registers of 128 bits: the compilers are told
+ * that width (-msve-vector-bits=128), and Vector<T>, which the methods of System.Runtime.Intrinsics.Arm.Sve
+ * work on, has 128 bits. A CPU can have wider registers, and Linux gives a thread the width it is asked for:
+ * every CPU with SVE can run at 128 bits, a thread started later takes the width of the thread that starts
+ * it, and the registers of NEON keep their content across the change. So the width is set here, on the
+ * first thread, before anything of the program has run. Written for CPUs with wider registers and not run
+ * on one: the Cortex-A720 it was tested on has 128 bits, where nothing is set.
+ */
+#if defined(__linux__) && defined(__aarch64__) && defined(__ARM_FEATURE_SVE)
+#include <sys/prctl.h>
+#if !defined(PR_SVE_SET_VL)
+#define PR_SVE_SET_VL 50
+#define PR_SVE_GET_VL 51
+#endif
+static void il2x_require_sve_width(void)
+{
+	/* the lower 16 bits are the width in bytes; an error when the CPU or the system has no SVE */
+	int width = prctl(PR_SVE_GET_VL);
+	if (width >= 0 && (width & 0xffff) != 16) width = prctl(PR_SVE_SET_VL, 16);
+	if (width >= 0 && (width & 0xffff) == 16) return;
+	fprintf(stderr, width < 0
+		? "IL2X: this program was built with the SIMD extension sve, and this CPU or system has no SVE.\n"
+		: "IL2X: this program was built for SVE registers of 128 bits, and the system did not set that width.\n");
+	fflush(stderr);
+	exit(1);
+}
+#else
+#define il2x_require_sve_width() ((void)0)
+#endif
+
 void il2x_runtime_init(void)
 {
 	il2x_require_native_architecture();
+	il2x_require_sve_width();
 	il2x_raise_open_file_limit();
 	il2x_gc_init();
 #if defined(IL2X_THREADS)

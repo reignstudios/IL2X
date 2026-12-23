@@ -462,6 +462,195 @@ IL2X_SIMD_INLINE il2x_u64 il2x_arm_umulh(il2x_u64 left, il2x_u64 right) { return
 #endif
 /* ---- end of generated ---- */
 
+/*
+ * SVE: the functions of System.Runtime.Intrinsics.Arm.Sve (--simd-extension sve).
+ *
+ * The vectors of that class are Vector<T>, which has 128 bits on ARM and is the struct of Vector128<T>, so a
+ * function here takes and returns the vector types of NEON and makes vectors of SVE of them inside. That is
+ * a cast, and no instruction, when the compiler knows that a register of SVE has 128 bits: the program is
+ * compiled with -msve-vector-bits=128, and when it starts it asks the system for that width
+ * (il2x_require_sve_width in il2x_runtime.c). Clang 15 goes through memory for the cast all the same;
+ * Clang 22 and GCC 12 do not.
+ *
+ * A mask is a vector, as in .NET: an element with any bit set counts as true, also for float and double
+ * (the bits are compared, so -0.0 and NaN are true), and a function that returns a mask sets all bits of
+ * its true elements. The instructions take masks in predicate registers, so each mask is compared with
+ * zero on its way in (il2x_sve_mask_*) and written out as a vector on its way back (il2x_sve_unmask_*).
+ * The way back is a select between -1 and 0 and not svdup_z, which is the same vector: LLVM 22 takes the
+ * select for the sign extension of the predicate and drops the comparison that follows it, so a mask one
+ * method returns and the next one takes stays in its predicate register (the sum of the positive ints of
+ * an array, with a mask for the tail: 417 -> 193 ps for each element on a Cortex-A720, which is what the
+ * NEON loop takes). GCC 12 and LLVM 15 keep both instructions with either form.
+ *
+ * One function for each element type, under the name of the instruction: il2x_sve_<name>_<type>. The lists
+ * below name the types an instruction has, and each kind of function is one macro.
+ */
+#if defined(IL2X_SIMD_ARM64) && defined(__ARM_FEATURE_SVE) && defined(IL2X_GNU_EXTENSIONS)
+#if !defined(__ARM_FEATURE_SVE_BITS) || __ARM_FEATURE_SVE_BITS != 128
+#error "IL2X: a program with the SIMD extension sve is compiled for SVE registers of 128 bits (-msve-vector-bits=128)."
+#endif
+#include <arm_sve.h>
+
+/* an element type: its vector of NEON, its vector of SVE with the width fixed, and the conversions */
+#define IL2X_SVE_TYPE(s, SCALAR, NEON, SVE, bits, u) \
+	typedef SCALAR il2x_sve_scalar_##s; \
+	typedef NEON il2x_sve_neon_##s; \
+	typedef SVE il2x_sve_fixed_##s __attribute__((arm_sve_vector_bits(128))); \
+	IL2X_SIMD_INLINE il2x_sve_fixed_##s il2x_sve_in_##s(NEON value) { return (il2x_sve_fixed_##s)value; } \
+	IL2X_SIMD_INLINE NEON il2x_sve_out_##s(il2x_sve_fixed_##s value) { return (NEON)value; } \
+	IL2X_SIMD_INLINE svbool_t il2x_sve_mask_##s(NEON mask) { return svcmpne_n_##u(svptrue_b##bits(), svreinterpret_##u##_##s(il2x_sve_in_##s(mask)), 0); } \
+	IL2X_SIMD_INLINE NEON il2x_sve_unmask_##s(svbool_t mask) { return il2x_sve_out_##s(svreinterpret_##s##_##u(svsel_##u(mask, svdup_n_##u(-1), svdup_n_##u(0)))); } \
+	IL2X_SIMD_INLINE NEON il2x_sve_first_##s(SCALAR value) { return vsetq_lane_##s(value, vdupq_n_##s(0), 0); }
+
+IL2X_SVE_TYPE(s8, int8_t, int8x16_t, svint8_t, 8, u8)
+IL2X_SVE_TYPE(u8, uint8_t, uint8x16_t, svuint8_t, 8, u8)
+IL2X_SVE_TYPE(s16, int16_t, int16x8_t, svint16_t, 16, u16)
+IL2X_SVE_TYPE(u16, uint16_t, uint16x8_t, svuint16_t, 16, u16)
+IL2X_SVE_TYPE(s32, int32_t, int32x4_t, svint32_t, 32, u32)
+IL2X_SVE_TYPE(u32, uint32_t, uint32x4_t, svuint32_t, 32, u32)
+IL2X_SVE_TYPE(s64, int64_t, int64x2_t, svint64_t, 64, u64)
+IL2X_SVE_TYPE(u64, uint64_t, uint64x2_t, svuint64_t, 64, u64)
+IL2X_SVE_TYPE(f32, float32_t, float32x4_t, svfloat32_t, 32, u32)
+IL2X_SVE_TYPE(f64, float64_t, float64x2_t, svfloat64_t, 64, u64)
+
+/* the lists of types: X(name, instruction, type, bits of an element, unsigned type of that size) */
+#define IL2X_SVE_SIGNED_NARROW(X, name, op) X(name, op, s8, 8, u8) X(name, op, s16, 16, u16) X(name, op, s32, 32, u32)
+#define IL2X_SVE_UNSIGNED_NARROW(X, name, op) X(name, op, u8, 8, u8) X(name, op, u16, 16, u16) X(name, op, u32, 32, u32)
+#define IL2X_SVE_SIGNED(X, name, op) IL2X_SVE_SIGNED_NARROW(X, name, op) X(name, op, s64, 64, u64)
+#define IL2X_SVE_UNSIGNED(X, name, op) IL2X_SVE_UNSIGNED_NARROW(X, name, op) X(name, op, u64, 64, u64)
+#define IL2X_SVE_FLOAT(X, name, op) X(name, op, f32, 32, u32) X(name, op, f64, 64, u64)
+#define IL2X_SVE_INT(X, name, op) IL2X_SVE_SIGNED(X, name, op) IL2X_SVE_UNSIGNED(X, name, op)
+#define IL2X_SVE_ALL(X, name, op) IL2X_SVE_INT(X, name, op) IL2X_SVE_FLOAT(X, name, op)
+/* the types with elements of 32 and 64 bits */
+#define IL2X_SVE_WIDE(X, name, op) X(name, op, s32, 32, u32) X(name, op, u32, 32, u32) X(name, op, s64, 64, u64) X(name, op, u64, 64, u64) IL2X_SVE_FLOAT(X, name, op)
+
+/* the kinds of functions; an instruction that has no mask in .NET runs on all elements */
+#define IL2X_SVE_UNARY(name, op, s, bits, u) \
+	IL2X_SIMD_INLINE il2x_sve_neon_##s il2x_sve_##name##_##s(il2x_sve_neon_##s value) { return il2x_sve_out_##s(op##_##s##_x(svptrue_b##bits(), il2x_sve_in_##s(value))); }
+#define IL2X_SVE_BINARY(name, op, s, bits, u) \
+	IL2X_SIMD_INLINE il2x_sve_neon_##s il2x_sve_##name##_##s(il2x_sve_neon_##s left, il2x_sve_neon_##s right) { return il2x_sve_out_##s(op##_##s##_x(svptrue_b##bits(), il2x_sve_in_##s(left), il2x_sve_in_##s(right))); }
+/* an instruction without a mask of its own */
+#define IL2X_SVE_BINARY_PLAIN(name, op, s, bits, u) \
+	IL2X_SIMD_INLINE il2x_sve_neon_##s il2x_sve_##name##_##s(il2x_sve_neon_##s left, il2x_sve_neon_##s right) { return il2x_sve_out_##s(op##_##s(il2x_sve_in_##s(left), il2x_sve_in_##s(right))); }
+#define IL2X_SVE_TERNARY(name, op, s, bits, u) \
+	IL2X_SIMD_INLINE il2x_sve_neon_##s il2x_sve_##name##_##s(il2x_sve_neon_##s first, il2x_sve_neon_##s left, il2x_sve_neon_##s right) { return il2x_sve_out_##s(op##_##s##_x(svptrue_b##bits(), il2x_sve_in_##s(first), il2x_sve_in_##s(left), il2x_sve_in_##s(right))); }
+#define IL2X_SVE_COMPARE(name, op, s, bits, u) \
+	IL2X_SIMD_INLINE il2x_sve_neon_##s il2x_sve_##name##_##s(il2x_sve_neon_##s left, il2x_sve_neon_##s right) { return il2x_sve_unmask_##s(op##_##s(svptrue_b##bits(), il2x_sve_in_##s(left), il2x_sve_in_##s(right))); }
+/* each element against the element of 64 bits it lies in */
+#define IL2X_SVE_COMPARE_SIGNED_64(name, op, s, bits, u) \
+	IL2X_SIMD_INLINE il2x_sve_neon_##s il2x_sve_##name##_wide_##s(il2x_sve_neon_##s left, int64x2_t right) { return il2x_sve_unmask_##s(op##_wide_##s(svptrue_b##bits(), il2x_sve_in_##s(left), il2x_sve_in_s64(right))); }
+#define IL2X_SVE_COMPARE_UNSIGNED_64(name, op, s, bits, u) \
+	IL2X_SIMD_INLINE il2x_sve_neon_##s il2x_sve_##name##_wide_##s(il2x_sve_neon_##s left, uint64x2_t right) { return il2x_sve_unmask_##s(op##_wide_##s(svptrue_b##bits(), il2x_sve_in_##s(left), il2x_sve_in_u64(right))); }
+/* the counts of a shift are unsigned numbers of the size of the elements, or of 64 bits */
+#define IL2X_SVE_SHIFT(name, op, s, bits, u) \
+	IL2X_SIMD_INLINE il2x_sve_neon_##s il2x_sve_##name##_##s(il2x_sve_neon_##s left, il2x_sve_neon_##u right) { return il2x_sve_out_##s(op##_##s##_x(svptrue_b##bits(), il2x_sve_in_##s(left), il2x_sve_in_##u(right))); }
+#define IL2X_SVE_SHIFT_64(name, op, s, bits, u) \
+	IL2X_SIMD_INLINE il2x_sve_neon_##s il2x_sve_##name##_wide_##s(il2x_sve_neon_##s left, uint64x2_t right) { return il2x_sve_out_##s(op##_wide_##s##_x(svptrue_b##bits(), il2x_sve_in_##s(left), il2x_sve_in_u64(right))); }
+#define IL2X_SVE_SELECT(name, op, s, bits, u) \
+	IL2X_SIMD_INLINE il2x_sve_neon_##s il2x_sve_##name##_##s(il2x_sve_neon_##s mask, il2x_sve_neon_##s left, il2x_sve_neon_##s right) { return il2x_sve_out_##s(op##_##s(il2x_sve_mask_##s(mask), il2x_sve_in_##s(left), il2x_sve_in_##s(right))); }
+#define IL2X_SVE_MASKED(name, op, s, bits, u) \
+	IL2X_SIMD_INLINE il2x_sve_neon_##s il2x_sve_##name##_##s(il2x_sve_neon_##s mask, il2x_sve_neon_##s value) { return il2x_sve_out_##s(op##_##s(il2x_sve_mask_##s(mask), il2x_sve_in_##s(value))); }
+/* two masks to a number */
+#define IL2X_SVE_COUNT(name, op, s, bits, u) \
+	IL2X_SIMD_INLINE il2x_u64 il2x_sve_##name##_##s(il2x_sve_neon_##s mask, il2x_sve_neon_##s from) { return op##_b##bits(il2x_sve_mask_##s(mask), il2x_sve_mask_##s(from)); }
+#define IL2X_SVE_TEST(name, op, s, bits, u) \
+	IL2X_SIMD_INLINE int il2x_sve_##name##_##s(il2x_sve_neon_##s mask, il2x_sve_neon_##s from) { return op(il2x_sve_mask_##s(mask), il2x_sve_mask_##s(from)) ? 1 : 0; }
+/* memory: an element whose mask is false is not read (it is 0 in the result) and not written */
+#define IL2X_SVE_LOAD(name, op, s, bits, u) \
+	IL2X_SIMD_INLINE il2x_sve_neon_##s il2x_sve_##name##_##s(il2x_sve_neon_##s mask, const void* address) { return il2x_sve_out_##s(op##_##s(il2x_sve_mask_##s(mask), (const il2x_sve_scalar_##s*)address)); }
+#define IL2X_SVE_STORE(name, op, s, bits, u) \
+	IL2X_SIMD_INLINE void il2x_sve_##name##_##s(il2x_sve_neon_##s mask, void* address, il2x_sve_neon_##s data) { op##_##s(il2x_sve_mask_##s(mask), (il2x_sve_scalar_##s*)address, il2x_sve_in_##s(data)); }
+/* all elements to one number, which is the first element of the result; the others are 0 */
+#define IL2X_SVE_ACROSS(name, op, s, bits, u) \
+	IL2X_SIMD_INLINE il2x_sve_neon_##s il2x_sve_##name##_##s(il2x_sve_neon_##s value) { return il2x_sve_first_##s(op##_##s(svptrue_b##bits(), il2x_sve_in_##s(value))); }
+#define IL2X_SVE_ACROSS_SIGNED_64(name, op, s, bits, u) \
+	IL2X_SIMD_INLINE int64x2_t il2x_sve_##name##_##s(il2x_sve_neon_##s value) { return il2x_sve_first_s64(op##_##s(svptrue_b##bits(), il2x_sve_in_##s(value))); }
+#define IL2X_SVE_ACROSS_UNSIGNED_64(name, op, s, bits, u) \
+	IL2X_SIMD_INLINE uint64x2_t il2x_sve_##name##_##s(il2x_sve_neon_##s value) { return il2x_sve_first_u64(op##_##s(svptrue_b##bits(), il2x_sve_in_##s(value))); }
+/* the elements added one after the other, in their order, to the first element of 'initial' */
+#define IL2X_SVE_ACROSS_IN_ORDER(name, op, s, bits, u) \
+	IL2X_SIMD_INLINE il2x_sve_neon_##s il2x_sve_##name##_##s(il2x_sve_neon_##s initial, il2x_sve_neon_##s value) { return il2x_sve_first_##s(op##_##s(svptrue_b##bits(), vgetq_lane_##s(initial, 0), il2x_sve_in_##s(value))); }
+/* a mask of the elements for which a counter that starts at 'left' is below 'right' (or not above it) */
+#define IL2X_SVE_WHILE(name, op, s, bits, u) \
+	IL2X_SIMD_INLINE il2x_sve_neon_##s il2x_sve_##name##_##s##_s32(il2x_i32 left, il2x_i32 right) { return il2x_sve_unmask_##s(op##_b##bits##_s32(left, right)); } \
+	IL2X_SIMD_INLINE il2x_sve_neon_##s il2x_sve_##name##_##s##_u32(il2x_u32 left, il2x_u32 right) { return il2x_sve_unmask_##s(op##_b##bits##_u32(left, right)); } \
+	IL2X_SIMD_INLINE il2x_sve_neon_##s il2x_sve_##name##_##s##_s64(il2x_i64 left, il2x_i64 right) { return il2x_sve_unmask_##s(op##_b##bits##_s64(left, right)); } \
+	IL2X_SIMD_INLINE il2x_sve_neon_##s il2x_sve_##name##_##s##_u64(il2x_u64 left, il2x_u64 right) { return il2x_sve_unmask_##s(op##_b##bits##_u64(left, right)); }
+
+/* arithmetic */
+IL2X_SVE_SIGNED(IL2X_SVE_UNARY, abs, svabs) IL2X_SVE_FLOAT(IL2X_SVE_UNARY, abs, svabs)
+IL2X_SVE_SIGNED(IL2X_SVE_UNARY, neg, svneg) IL2X_SVE_FLOAT(IL2X_SVE_UNARY, neg, svneg)
+IL2X_SVE_FLOAT(IL2X_SVE_UNARY, sqrt, svsqrt)
+IL2X_SVE_ALL(IL2X_SVE_BINARY, add, svadd)
+IL2X_SVE_ALL(IL2X_SVE_BINARY, sub, svsub)
+IL2X_SVE_ALL(IL2X_SVE_BINARY, mul, svmul)
+IL2X_SVE_FLOAT(IL2X_SVE_BINARY, div, svdiv)
+IL2X_SVE_ALL(IL2X_SVE_BINARY, min, svmin)
+IL2X_SVE_ALL(IL2X_SVE_BINARY, max, svmax)
+IL2X_SVE_FLOAT(IL2X_SVE_BINARY, minnm, svminnm)
+IL2X_SVE_FLOAT(IL2X_SVE_BINARY, maxnm, svmaxnm)
+IL2X_SVE_ALL(IL2X_SVE_BINARY, abd, svabd)
+IL2X_SVE_INT(IL2X_SVE_BINARY_PLAIN, qadd, svqadd)
+IL2X_SVE_INT(IL2X_SVE_BINARY_PLAIN, qsub, svqsub)
+IL2X_SVE_ALL(IL2X_SVE_TERNARY, mla, svmla)
+IL2X_SVE_ALL(IL2X_SVE_TERNARY, mls, svmls)
+
+/* bits and shifts */
+IL2X_SVE_INT(IL2X_SVE_UNARY, not, svnot)
+IL2X_SVE_INT(IL2X_SVE_BINARY, and, svand)
+IL2X_SVE_INT(IL2X_SVE_BINARY, orr, svorr)
+IL2X_SVE_INT(IL2X_SVE_BINARY, eor, sveor)
+IL2X_SVE_INT(IL2X_SVE_BINARY, bic, svbic)
+IL2X_SVE_INT(IL2X_SVE_SHIFT, lsl, svlsl)
+IL2X_SVE_SIGNED(IL2X_SVE_SHIFT, asr, svasr)
+IL2X_SVE_UNSIGNED(IL2X_SVE_SHIFT, lsr, svlsr)
+IL2X_SVE_SIGNED_NARROW(IL2X_SVE_SHIFT_64, lsl, svlsl) IL2X_SVE_UNSIGNED_NARROW(IL2X_SVE_SHIFT_64, lsl, svlsl)
+IL2X_SVE_SIGNED_NARROW(IL2X_SVE_SHIFT_64, asr, svasr)
+IL2X_SVE_UNSIGNED_NARROW(IL2X_SVE_SHIFT_64, lsr, svlsr)
+
+/* comparisons, which return masks */
+IL2X_SVE_ALL(IL2X_SVE_COMPARE, cmpeq, svcmpeq)
+IL2X_SVE_ALL(IL2X_SVE_COMPARE, cmpne, svcmpne)
+IL2X_SVE_ALL(IL2X_SVE_COMPARE, cmpgt, svcmpgt)
+IL2X_SVE_ALL(IL2X_SVE_COMPARE, cmpge, svcmpge)
+IL2X_SVE_ALL(IL2X_SVE_COMPARE, cmplt, svcmplt)
+IL2X_SVE_ALL(IL2X_SVE_COMPARE, cmple, svcmple)
+IL2X_SVE_FLOAT(IL2X_SVE_COMPARE, cmpuo, svcmpuo)
+IL2X_SVE_SIGNED_NARROW(IL2X_SVE_COMPARE_SIGNED_64, cmpeq, svcmpeq)
+IL2X_SVE_SIGNED_NARROW(IL2X_SVE_COMPARE_SIGNED_64, cmpne, svcmpne)
+IL2X_SVE_SIGNED_NARROW(IL2X_SVE_COMPARE_SIGNED_64, cmpgt, svcmpgt) IL2X_SVE_UNSIGNED_NARROW(IL2X_SVE_COMPARE_UNSIGNED_64, cmpgt, svcmpgt)
+IL2X_SVE_SIGNED_NARROW(IL2X_SVE_COMPARE_SIGNED_64, cmpge, svcmpge) IL2X_SVE_UNSIGNED_NARROW(IL2X_SVE_COMPARE_UNSIGNED_64, cmpge, svcmpge)
+IL2X_SVE_SIGNED_NARROW(IL2X_SVE_COMPARE_SIGNED_64, cmplt, svcmplt) IL2X_SVE_UNSIGNED_NARROW(IL2X_SVE_COMPARE_UNSIGNED_64, cmplt, svcmplt)
+IL2X_SVE_SIGNED_NARROW(IL2X_SVE_COMPARE_SIGNED_64, cmple, svcmple) IL2X_SVE_UNSIGNED_NARROW(IL2X_SVE_COMPARE_UNSIGNED_64, cmple, svcmple)
+
+/* masks */
+IL2X_SVE_ALL(IL2X_SVE_WHILE, whilelt, svwhilelt)
+IL2X_SVE_ALL(IL2X_SVE_WHILE, whilele, svwhilele)
+IL2X_SVE_ALL(IL2X_SVE_SELECT, sel, svsel)
+IL2X_SVE_ALL(IL2X_SVE_COUNT, cntp, svcntp)
+IL2X_SVE_ALL(IL2X_SVE_TEST, ptest_any, svptest_any)
+IL2X_SVE_ALL(IL2X_SVE_TEST, ptest_first, svptest_first)
+IL2X_SVE_ALL(IL2X_SVE_TEST, ptest_last, svptest_last)
+IL2X_SVE_WIDE(IL2X_SVE_MASKED, compact, svcompact)
+
+/* memory */
+IL2X_SVE_ALL(IL2X_SVE_LOAD, ld1, svld1)
+IL2X_SVE_ALL(IL2X_SVE_LOAD, ldnt1, svldnt1)
+IL2X_SVE_ALL(IL2X_SVE_STORE, st1, svst1)
+IL2X_SVE_ALL(IL2X_SVE_STORE, stnt1, svstnt1)
+
+/* all elements to one number */
+IL2X_SVE_SIGNED(IL2X_SVE_ACROSS_SIGNED_64, addv, svaddv) IL2X_SVE_UNSIGNED(IL2X_SVE_ACROSS_UNSIGNED_64, addv, svaddv) IL2X_SVE_FLOAT(IL2X_SVE_ACROSS, addv, svaddv)
+IL2X_SVE_ALL(IL2X_SVE_ACROSS, maxv, svmaxv)
+IL2X_SVE_ALL(IL2X_SVE_ACROSS, minv, svminv)
+IL2X_SVE_FLOAT(IL2X_SVE_ACROSS, maxnmv, svmaxnmv)
+IL2X_SVE_FLOAT(IL2X_SVE_ACROSS, minnmv, svminnmv)
+IL2X_SVE_INT(IL2X_SVE_ACROSS, andv, svandv)
+IL2X_SVE_INT(IL2X_SVE_ACROSS, orv, svorv)
+IL2X_SVE_INT(IL2X_SVE_ACROSS, eorv, sveorv)
+IL2X_SVE_FLOAT(IL2X_SVE_ACROSS_IN_ORDER, adda, svadda)
+#endif
+
 #elif defined(IL2X_SIMD_RISCV)
 
 /*

@@ -55,15 +55,27 @@ internal static class LlvmSimd
 	/// <summary>
 	/// The extensions of ARM64 (--simd-extension): the part of -march that switches one on in Clang, the feature
 	/// Clang then gives a function, and the macro it defines. Clang 15 and Clang 22 have the same names for
-	/// all three. SHA-1 and SHA-256 are one extension and one feature.
+	/// all of them. SHA-1 and SHA-256 are one extension and one feature. SVE has one thing more: the width of
+	/// its registers, which the C files are told (<see cref="SveWidthOption"/>) and the functions of the IR
+	/// too (<see cref="SveWidthAttribute"/>).
 	/// </summary>
 	private static readonly (InstructionSet Set, string Option, string Feature, string Macro)[] armExtensions =
 	[
 		(InstructionSet.ArmAes, "+aes", "aes", "__ARM_FEATURE_AES"),
 		(InstructionSet.ArmCrc32, "+crc", "crc", "__ARM_FEATURE_CRC32"),
 		(InstructionSet.ArmDp, "+dotprod", "dotprod", "__ARM_FEATURE_DOTPROD"),
-		(InstructionSet.ArmSha1, "+sha2", "sha2", "__ARM_FEATURE_SHA2")
+		(InstructionSet.ArmSha1, "+sha2", "sha2", "__ARM_FEATURE_SHA2"),
+		(InstructionSet.ArmSve, "+sve", "sve", "__ARM_FEATURE_SVE")
 	];
+
+	/// <summary>
+	/// A build with SVE is one for registers of 128 bits: only with a width the compiler knows does Clang
+	/// take a vector of NEON for one of SVE without going through memory (il2x_simd.h).
+	/// </summary>
+	private const string SveWidthOption = " -msve-vector-bits=128";
+
+	/// <summary>What Clang writes on a function of C for <see cref="SveWidthOption"/>: a register of SVE is one block of 128 bits.</summary>
+	private const string SveWidthAttribute = "vscale_range(1,1) ";
 
 	/// <summary>
 	/// The options Clang compiles the C files of a program of the level with, each with a space before it.
@@ -75,7 +87,7 @@ internal static class LlvmSimd
 		if (simd.Architecture == TargetArchitecture.Arm64)
 		{
 			var parts = armExtensions.Where(entry => simd.IsSupported(entry.Set)).Select(entry => entry.Option).ToArray();
-			return parts.Length == 0 || mac ? "" : " -march=armv8-a" + string.Concat(parts);
+			return parts.Length == 0 || mac ? "" : " -march=armv8-a" + string.Concat(parts) + (simd.IsSupported(InstructionSet.ArmSve) ? SveWidthOption : "");
 		}
 		if (simd.IsSupported(InstructionSet.RiscVVector)) return RiscVectorOption;
 		return string.Concat(sets.Where(entry => simd.IsSupported(entry.Set)).Select(entry => " " + entry.Options));
@@ -164,7 +176,7 @@ internal static class LlvmSimd
 		{
 			var features = new SortedSet<string>(windows ? ["neon", "v8a"] : ["neon", "outline-atomics", "v8a"], StringComparer.Ordinal);
 			features.UnionWith(armExtensions.Where(entry => simd.IsSupported(entry.Set)).Select(entry => entry.Feature));
-			return "\"target-cpu\"=\"generic\" \"target-features\"=\"" + string.Join(",", features.Select(feature => "+" + feature)) + "\"";
+			return (simd.IsSupported(InstructionSet.ArmSve) ? SveWidthAttribute : "") + "\"target-cpu\"=\"generic\" \"target-features\"=\"" + string.Join(",", features.Select(feature => "+" + feature)) + "\"";
 		}
 		return "\"target-cpu\"=\"x86-64\" \"target-features\"=\"" + Features(simd) + "\" \"tune-cpu\"=\"generic\"";
 	}
@@ -260,6 +272,11 @@ internal static class LlvmSimd
 		foreach (var entry in armExtensions)
 		{
 			if (simd.IsSupported(entry.Set)) yield return ("!defined(" + entry.Macro + ")", "the IR of the program was generated with the SIMD extension of " + entry.Set + ", but this file is compiled without it");
+		}
+
+		if (simd.IsSupported(InstructionSet.ArmSve))
+		{
+			yield return ("!defined(__ARM_FEATURE_SVE_BITS) || __ARM_FEATURE_SVE_BITS != 128", "the IR of the program was generated for SVE registers of 128 bits, but this file is compiled for another width or for any");
 		}
 
 		// RISC-V: checked when the program has the vector extension, so that the code of every other program stays what it is

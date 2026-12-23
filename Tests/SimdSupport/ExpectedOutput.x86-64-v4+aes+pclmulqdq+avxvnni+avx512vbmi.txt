@@ -51,11 +51,13 @@ Arm.Crc32: no
 Arm.Dp: no
 Arm.Sha1: no
 Arm.Sha256: no
+Arm.Sve: no
 Arm.Aes.Arm64: no
 Arm.Crc32.Arm64: no
 Arm.Dp.Arm64: no
 Arm.Sha1.Arm64: no
 Arm.Sha256.Arm64: no
+Arm.Sve.Arm64: no
 ---- vectors ----
 Vector64.IsHardwareAccelerated: no
 Vector128.IsHardwareAccelerated: yes
@@ -113,6 +115,7 @@ Arm.Crc32.Arm64: PlatformNotSupportedException
 Arm.Dp: PlatformNotSupportedException
 Arm.Sha1: PlatformNotSupportedException
 Arm.Sha256: PlatformNotSupportedException
+Arm.Sve: PlatformNotSupportedException
 X86.Aes: 3
 X86.Pclmulqdq: 3
 X86.AvxVnni: 3

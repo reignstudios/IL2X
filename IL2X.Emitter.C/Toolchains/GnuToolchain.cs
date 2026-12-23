@@ -420,6 +420,10 @@ internal sealed class GnuToolchain : CToolchain
 	///    intrinsics only for ARMv8.2. So a GCC build with one of the two cryptography extensions may use the
 	///    other in the C compiler too (the classes still report what was named), and a GCC build with the dot
 	///    product is one for ARMv8.2: every CPU that has those instructions is one.
+	///  - Both take +sve, and with it the width of the registers the build is for (-msve-vector-bits=128):
+	///    the functions of il2x_simd.h cast between a NEON vector and an SVE vector, which a compiler only
+	///    allows when it knows that the two have the same size. The extension is for Linux alone
+	///    (SimdDescription.ProblemOn), so the line about macOS below never meets it.
 	/// Nothing is named on macOS: the CPU Clang compiles for there, the first of Apple, has all of them.
 	/// </summary>
 	private static string ArmExtensionOptions(SimdDescription simd, CCompiler compiler)
@@ -433,8 +437,13 @@ internal sealed class GnuToolchain : CToolchain
 		if (simd.IsSupported(InstructionSet.ArmCrc32)) parts.Add("+crc");
 		bool dotProduct = simd.IsSupported(InstructionSet.ArmDp);
 		if (dotProduct) parts.Add("+dotprod");
+
+		// SVE with registers of 128 bits: only with a width the compiler knows can a vector of NEON be
+		// taken for one of SVE and back without going through memory (il2x_simd.h)
+		bool sve = simd.IsSupported(InstructionSet.ArmSve);
+		if (sve) parts.Add("+sve");
 		if (parts.Count == 0) return "";
-		return " -march=" + (gcc && dotProduct ? "armv8.2-a" : "armv8-a") + string.Concat(parts.Distinct());
+		return " -march=" + (gcc && dotProduct ? "armv8.2-a" : "armv8-a") + string.Concat(parts.Distinct()) + (sve ? " -msve-vector-bits=128" : "");
 	}
 
 	private static string Options(IEnumerable<string> includeDirectories, IEnumerable<string> defines)

@@ -47,6 +47,11 @@ public sealed class Compiler
 				diagnostics.Error(reason);
 				return result;
 			}
+			if (target.Simd.ProblemOn(target.Platform) is { } simdProblem)
+			{
+				diagnostics.Error(simdProblem);
+				return result;
+			}
 
 			var directPInvokes = ReadDirectPInvokes(description, diagnostics);
 			if (directPInvokes == null) return result;

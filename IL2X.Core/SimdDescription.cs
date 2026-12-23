@@ -122,6 +122,12 @@ public sealed class SimdDescription
 		("crc32", arm64, "arm64-v1", [InstructionSet.ArmCrc32]),
 		("dp", arm64, "arm64-v1", [InstructionSet.ArmDp]),
 		("sha", arm64, "arm64-v1", [InstructionSet.ArmSha1, InstructionSet.ArmSha256]),
+
+		// SVE (an option of ARMv8.2-A, part of ARMv9.0-A): the CPUs of servers since 2020 and those of ARMv9
+		// phones and boards have it, the CPUs of Apple and of Qualcomm's PCs do not. The registers have the
+		// width the CPU gives them, from 128 bits up; a build is for 128 bits, which every CPU with SVE can
+		// run at (the program asks the system for that width when it starts).
+		("sve", arm64, "arm64-v1", [InstructionSet.ArmSve]),
 	];
 
 	/// <summary>Names kept for levels IL2X has no classes for yet (ARMv8.2-A, ARMv9.0-A, ARMv8 in 32 bit mode).</summary>
@@ -313,6 +319,21 @@ public sealed class SimdDescription
 	/// another architecture.
 	/// </summary>
 	public static SimdDescription Parse(string text, TargetArchitecture architecture) => Parse(text, architecture, [], []);
+
+	/// <summary>
+	/// Why a program of this description cannot be built for a platform, or null. SVE is for Linux so far: no
+	/// CPU of Apple has it outside the streaming mode of SME, the C compiler of Microsoft has no intrinsics
+	/// for it, and how a Windows program gets registers of 128 bits has not been written (on Linux it asks
+	/// the system when it starts, il2x_require_sve_width in il2x_runtime.c).
+	/// </summary>
+	public string? ProblemOn(PlatformDescription platform)
+	{
+		if (IsSupported(InstructionSet.ArmSve) && !platform.Equals(PlatformDescription.Linux))
+		{
+			return $"The SIMD extension 'sve' is for Linux so far, not for {platform.Id}";
+		}
+		return null;
+	}
 
 	/// <summary>The form of a list of extensions, for help texts and error messages.</summary>
 	public static string ExtensionSyntax => "<name>[,<name>...], with the names " + string.Join(", ", extensions.Select(extension => extension.Name).Distinct());
