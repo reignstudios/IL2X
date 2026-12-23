@@ -128,7 +128,7 @@ internal sealed class LlvmToolchain
 		{
 			// A module carries no target triple: it is compiled for the one this Clang compiles C for, which is
 			// what the runtime is compiled for. Clang says so for every file.
-			string options = "-c " + (release ? "-O2" : "-O0") + " -Wno-override-module" + wholeProgram;
+			string options = "-c " + (release ? "-O2" : "-O0") + " -Wno-override-module" + wholeProgram + (mac ? " -mllvm " + MacUnwindTables : "");
 			if (!Compile(tool, options, request.Modules, moduleObjects, environment, output)) return new LlvmBuildResult(false, null, output.ToString());
 			objects.AddRange(request.Modules.Select(module => Path.Combine(moduleObjects, Path.GetFileNameWithoutExtension(module) + ".o")));
 		}
@@ -166,8 +166,9 @@ internal sealed class LlvmToolchain
 				}
 				else if (mac)
 				{
-					// the linker of Xcode reads IR itself (libLTO) and has a cache of its own
-					arguments += " \"-Wl,-cache_path_lto," + cache + "\"";
+					// the linker of Xcode reads IR itself (libLTO) and has a cache of its own; it generates the code,
+					// so the option about the unwind tables goes to it
+					arguments += " \"-Wl,-cache_path_lto," + cache + "\" -Wl,-mllvm,-" + MacUnwindTables.TrimStart('-');
 				}
 				else if (LlvmTargetDescription.FindLlvmTool("ld.lld") != null)
 				{
@@ -190,6 +191,20 @@ internal sealed class LlvmToolchain
 	/// compiled for the same processor as everywhere else, and the level adds to it as everywhere else.
 	/// </summary>
 	private const string MacProcessor = " -march=x86-64 -mtune=generic";
+
+	/// <summary>
+	/// On macOS LLVM describes how a function is unwound in the compact form of the system only when the
+	/// function has one of the personalities it knows (those of C, C++ and Objective-C), and in the DWARF
+	/// form otherwise. The functions of a program have the personality of IL2X (il2x_unwind_personality),
+	/// and the linker of Xcode 26 (ld-1230), when it generates the code of a release build itself, then
+	/// writes no unwind information at all for some of the functions next to them, with or without a
+	/// personality: an exception that has to pass one of those functions finds no handler and ends the
+	/// program as unhandled (ExceptionFiltersThreads and ExceptionEdges: an exception thrown in a filter;
+	/// 'objdump --unwind-info' of the program shows the functions with the encoding 0). The object files
+	/// are right, and so is a link of them by the classic linker. With this option LLVM writes the compact
+	/// form for every personality, which the system reads as well, and no function is left out.
+	/// </summary>
+	private const string MacUnwindTables = "-emit-compact-unwind-non-canonical=true";
 
 	/// <summary>Compiles files into object files of a directory: one compiler process per batch of files, batches in parallel.</summary>
 	private static bool Compile(string tool, string options, List<string> files, string objectDirectory, IReadOnlyDictionary<string, string>? environment, StringBuilder output)
