@@ -160,6 +160,15 @@ public abstract class TargetDescription
 	public virtual bool NeedsAlignedAddresses => false;
 
 	/// <summary>
+	/// A method that is a function of the target's own language ([NativeExtern]) has an address there: a delegate
+	/// or a function pointer can name it as it names any other method. Where it has none (in C the name can be a
+	/// macro, or a function with other types than the method has), the address of such a method is the address of
+	/// a method of the compiler that has its signature and calls it
+	/// (<see cref="Interop.InteropStubGenerator.GetNativeMethodEntry"/>). Decided by the target, not by the user.
+	/// </summary>
+	public virtual bool NativeMethodsHaveAddresses => false;
+
+	/// <summary>
 	/// The target roots the temporaries that hold references where they are, so the optimizer must leave them
 	/// in place (<see cref="OptimizationDescription.PreciseGcBaselineRooting"/>). Decided by the target, not by
 	/// the user.

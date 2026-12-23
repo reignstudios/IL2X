@@ -193,7 +193,7 @@ public sealed class Compiler
 		if (reflectable == null) return null;
 
 		// ---- resolve roots ----
-		var types = new TypeSystemContext(loader, target.Simd) { Reflectable = reflectable, DirectPInvokes = directPInvokes };
+		var types = new TypeSystemContext(loader, target.Simd) { Reflectable = reflectable, DirectPInvokes = directPInvokes, NativeMethodsHaveAddresses = target.NativeMethodsHaveAddresses };
 		var entryPoint = types.ResolveMethod(input.EntryPoint, GenericContext.Empty);
 		var roots = new List<ResolvedMethod> { entryPoint };
 		ResolvedMethod? createArguments = null;

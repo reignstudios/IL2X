@@ -72,6 +72,8 @@ internal sealed partial class InteropStubGenerator
 	private readonly Dictionary<MethodDefinition, object> pinvokeStubs = [];
 	private readonly Dictionary<MethodDefinition, object> unmanagedCallersOnlyEntries = [];
 	private readonly Dictionary<TypeDefinition, TypeDefinition> unmanagedCallersOnlyHolders = [];
+	private readonly Dictionary<MethodDefinition, MethodDefinition> nativeMethodEntries = [];
+	private readonly Dictionary<TypeDefinition, TypeDefinition> nativeMethodHolders = [];
 	private readonly Dictionary<TypeDefinition, PInvokeHolder> pinvokeHolders = [];
 	private readonly Dictionary<FieldDefinition, DirectImport> directImports = [];
 	private readonly Dictionary<ResolvedType, DelegateInterop> delegates = [];
@@ -1826,6 +1828,39 @@ internal sealed partial class InteropStubGenerator
 		}
 		if (entry is string message) throw new CompilationException(message);
 		return types.ResolveMethod((MethodDefinition)entry, GenericContext.Empty);
+	}
+
+	/// <summary>
+	/// The method whose address 'ldftn' of a [NativeExtern] method gives on a target where such a method has no
+	/// address of its own (<see cref="TargetDescription.NativeMethodsHaveAddresses"/>): it has the signature of
+	/// the method and calls it. One for each method, so two delegates over the same method are equal.
+	/// </summary>
+	public ResolvedMethod GetNativeMethodEntry(ResolvedMethod method)
+	{
+		var definition = method.Definition;
+		if (!nativeMethodEntries.TryGetValue(definition, out var entry))
+		{
+			if (!nativeMethodHolders.TryGetValue(definition.DeclaringType, out var holder))
+			{
+				holder = new TypeDefinition(InteropNamespace, "NativeMethods_" + definition.DeclaringType.FullName.Replace('/', '+'),
+					TypeAttributes.Abstract | TypeAttributes.Sealed | TypeAttributes.BeforeFieldInit, objectDefinition);
+				nativeMethodHolders.Add(definition.DeclaringType, holder);
+			}
+
+			entry = CreateMethod(definition.Name, definition.ReturnType);
+			foreach (var parameter in definition.Parameters)
+			{
+				entry.Parameters.Add(new ParameterDefinition(parameter.Name, ParameterAttributes.None, parameter.ParameterType));
+			}
+			var il = entry.Body.GetILProcessor();
+			foreach (var parameter in entry.Parameters) il.Emit(OpCodes.Ldarg, parameter);
+			il.Emit(OpCodes.Call, definition);
+			il.Emit(OpCodes.Ret);
+			Finish(entry);
+			holder.Methods.Add(entry);
+			nativeMethodEntries.Add(definition, entry);
+		}
+		return types.ResolveMethod(entry, GenericContext.Empty);
 	}
 
 	/// <summary>Whether the method is marked [UnmanagedCallersOnly].</summary>

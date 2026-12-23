@@ -1,0 +1,25 @@
+delegates
+1.5
+7.5
+-2
+-1
+True
+1024
+2.5
+3.5
+4
+3
+-2
+2
+1
+0
+picked
+4.103771
+function pointers
+9
+81
+1.5
+multicast and equality
+True
+False
+20

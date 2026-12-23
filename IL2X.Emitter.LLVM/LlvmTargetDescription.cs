@@ -31,6 +31,9 @@ public sealed class LlvmTargetDescription : TargetDescription
 
 	public override string CoreLibFileName => "IL2X.CoreLib.LLVM.dll";
 
+	/// <summary>Every [NativeExtern] method has a function of the bridge, which a delegate or a function pointer names.</summary>
+	public override bool NativeMethodsHaveAddresses => true;
+
 	/// <summary>CPU family of the output. Only x64 so far.</summary>
 	public TargetArchitecture Architecture { get; set; } = SimdDescription.HostArchitecture;
 

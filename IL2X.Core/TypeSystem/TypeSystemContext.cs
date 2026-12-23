@@ -133,6 +133,9 @@ public sealed partial class TypeSystemContext
 	/// <summary>The P/Invoke methods the linker binds; all others are looked up when they are called for the first time.</summary>
 	public DirectPInvokeSet DirectPInvokes { get; init; } = new();
 
+	/// <summary>What the target of the run says of the address of a [NativeExtern] method (<see cref="TargetDescription.NativeMethodsHaveAddresses"/>).</summary>
+	public bool NativeMethodsHaveAddresses { get; init; }
+
 	private InteropStubGenerator? interop;
 
 	/// <summary>Generates the methods that call native functions and the entry points native code calls (P/Invoke, delegates as function pointers).</summary>

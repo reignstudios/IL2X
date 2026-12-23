@@ -2129,6 +2129,13 @@ public sealed partial class IRBuilder
 			// only native code calls such a method: the address is the one of the function that receives the call
 			target = types.Interop.GetUnmanagedCallersOnlyEntry(target);
 		}
+		else if (target.HasNativeExterns && target.IsStatic && !types.NativeMethodsHaveAddresses
+			&& !target.Definition.HasGenericParameters && !target.Definition.DeclaringType.HasGenericParameters)
+		{
+			// a function of the target's own language may have no address (a macro of C): the address is the one
+			// of a method that calls it
+			target = types.Interop.GetNativeMethodEntry(target);
+		}
 
 		// a delegate may call into the type without passing a call site that triggers its static constructor
 		if (target.IsStatic || target.DeclaringType.IsValueType) EnsureStaticInitForMember(target.DeclaringType);
