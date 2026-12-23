@@ -167,6 +167,15 @@ public sealed class LlvmTargetDescription : TargetDescription
 	/// </summary>
 	internal LlvmVersion Llvm => !GenerateOnly && FindClang() is string clang ? LlvmVersion.Of(clang) : LlvmVersion.Newest;
 
+	/// <summary>
+	/// The processor and the features the Clang of the run gives the C files, where the functions of the
+	/// program take them from it: macOS on ARM64 (<see cref="LlvmSimd.Processor"/>). Null everywhere else, and
+	/// when the run only generates code.
+	/// </summary>
+	internal string? ProcessorOfClang => !GenerateOnly && Architecture == TargetArchitecture.Arm64 && Platform.Equals(PlatformDescription.MacOs) && FindClang() is string clang
+		? LlvmSimd.OfClang(clang, Toolchains.LlvmCross.For(Architecture).Compile + LlvmSimd.ClangOptions(Simd, mac: true))
+		: null;
+
 	/// <summary>What to say when <see cref="FindClang"/> finds nothing.</summary>
 	internal static string ClangNotFound => OperatingSystem.IsWindows()
 		? "the Clang of Visual Studio, which was not found: install its component 'C++ Clang tools for Windows'"

@@ -110,17 +110,27 @@ internal static class LlvmSimd
 	/// the same set of features to LLVM as what either Clang writes, which is what counts when LLVM makes a
 	/// function part of another one. The SIMD levels add nothing there: arm64-v1 is NEON.
 	/// </summary>
-	public static string Processor(SimdDescription simd, TargetArchitecture architecture, bool mac, bool windows)
+	/// <param name="ofClang">
+	/// The processor and the features the Clang of the run gives a function of C (<see cref="OfClang"/>), for
+	/// the one platform whose list is not written here; null where it was not asked.
+	/// </param>
+	public static string Processor(SimdDescription simd, TargetArchitecture architecture, bool mac, bool windows, string? ofClang = null)
 	{
-		// macOS: every Mac with an ARM64 processor has at least the one Clang compiles C for there, and the
-		// processor brings its features with it, under whatever names the LLVM of an Xcode has for them
+		// macOS: every Mac with an ARM64 processor has at least the one Clang compiles C for there. The Clang
+		// of Xcode gives a function of C that processor and, by name, a list of features that is longer than
+		// what the processor brings to LLVM (bti, v8.5a and others), and LLVM makes a function part of
+		// another one only when the caller has every feature of the callee: a function that names the
+		// processor alone gets no function of the runtime and no intrinsic copied into it (VectorBench on
+		// the M6: 931 ps for each float of a sum, 144 with the C target). The names of the features are
+		// those of the LLVM of an Xcode, so the list is not written here: the Clang of the run is asked for
+		// it. Code that is only generated (--no-build) names the processor alone.
 		// Its unwind tables are for calls only and it keeps the frame pointer, both as Clang writes it for C
 		// there. The compact unwind tables of macOS describe an ARM64 function only when it has a frame
 		// pointer and nothing is said about the instructions that end it; LLVM writes the DWARF form for any
 		// other, the linker of Xcode loses that form for some functions (LlvmToolchain.MacUnwindTables), and
 		// an exception thrown in a filter then ends the program. LlvmModule takes the table attribute from
 		// here.
-		if (architecture == TargetArchitecture.Arm64 && mac) return "uwtable(sync) \"frame-pointer\"=\"non-leaf\" \"target-cpu\"=\"apple-m1\"";
+		if (architecture == TargetArchitecture.Arm64 && mac) return "uwtable(sync) \"frame-pointer\"=\"non-leaf\" " + (ofClang ?? "\"target-cpu\"=\"apple-m1\"");
 
 		// RISC-V: RV64GC, the processor Linux distributions are built for, as Clang 23 names its features
 		if (architecture == TargetArchitecture.RiscV64) return "\"target-cpu\"=\"generic-rv64\" \"target-features\"=\"" + RiscFeatures + "\"";
@@ -134,6 +144,59 @@ internal static class LlvmSimd
 			return "\"target-cpu\"=\"generic\" \"target-features\"=\"" + string.Join(",", features.Select(feature => "+" + feature)) + "\"";
 		}
 		return "\"target-cpu\"=\"x86-64\" \"target-features\"=\"" + Features(simd) + "\" \"tune-cpu\"=\"generic\"";
+	}
+
+	/// <summary>
+	/// The processor and the features a Clang gives a function of C, as the two attributes it writes
+	/// ("target-cpu"="..." "target-features"="..."), asked once for each Clang and set of options: the Clang
+	/// compiles one function to IR, and its attributes are read. Null when the Clang does not say; the
+	/// functions of the program then name what is written here, and LLVM may make no function of C part of
+	/// them.
+	/// </summary>
+	/// <param name="clang">The Clang of the run.</param>
+	/// <param name="options">The options that choose the processor of the C files, with a space before them.</param>
+	public static string? OfClang(string clang, string options) => ofClang.GetOrAdd((clang, options), static key =>
+	{
+		string source = Path.Combine(Path.GetTempPath(), "il2x-features-" + Guid.NewGuid().ToString("N") + ".c");
+		try
+		{
+			File.WriteAllText(source, "int il2x_features(int value) { return value; }\n");
+			var (exitCode, output) = IL2X.Core.Toolchains.ToolRunner.Run(key.Clang, "-S -emit-llvm -o -" + key.Options + " \"" + source + "\"", Path.GetTempPath(), LlvmTargetDescription.ToolEnvironment);
+			return exitCode == 0 ? ReadAttributes(output) : null;
+		}
+		catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+		{
+			return null;
+		}
+		finally
+		{
+			try { File.Delete(source); } catch (Exception exception) when (exception is IOException or UnauthorizedAccessException) { }
+		}
+	});
+
+	private static readonly System.Collections.Concurrent.ConcurrentDictionary<(string Clang, string Options), string?> ofClang = new();
+
+	/// <summary>
+	/// Reads the processor and the features out of the IR of a function, as Clang prints it:
+	/// attributes #0 = { ... "target-cpu"="apple-m1" "target-features"="+aes,..." }. Null when one is missing.
+	/// </summary>
+	internal static string? ReadAttributes(string text)
+	{
+		string? Of(string name)
+		{
+			string key = "\"" + name + "\"=\"";
+			int start = text.IndexOf(key, StringComparison.Ordinal);
+			if (start < 0) return null;
+			int end = text.IndexOf('"', start + key.Length);
+			if (end < 0) return null;
+			string value = text[(start + key.Length)..end];
+			// what is taken over is written into every module: nothing but the characters such a list has
+			return value.Length != 0 && value.All(c => char.IsAsciiLetterOrDigit(c) || c is '+' or '-' or ',' or '.' or '_') ? value : null;
+		}
+
+		return Of("target-cpu") is string processor && Of("target-features") is string features
+			? "\"target-cpu\"=\"" + processor + "\" \"target-features\"=\"" + features + "\""
+			: null;
 	}
 
 	/// <summary>The value of "target-features" of every function of a program of the level, as Clang writes it for <see cref="ClangOptions"/>.</summary>

@@ -247,7 +247,7 @@ An error, before anything is written, is what cannot be built:
 - The C compiler is told about each extension, and on the LLVM target the functions of the program name it as a feature. x64: an option for each, for Clang and GCC (`-maes`, `-mpclmul`, `-mavxvnni`, `-mavx512vbmi`). ARM64: the extensions are parts of `-march` (`-march=armv8-a+aes+sha2+crc+dotprod` for Clang). MSVC compiles every intrinsic at any setting, and on macOS nothing is named, because the CPU Clang compiles for there has all of them.
 - **GCC on ARM64 takes two of them more broadly.** It has the AES and SHA intrinsics only together (`+crypto`), so a GCC build with `aes` or `sha` may use the other one in the C compiler too; the classes still report what was named. And GCC 12 has the dot product intrinsics only for ARMv8.2, so a GCC build with `dp` is compiled for ARMv8.2 (`-march=armv8.2-a+dotprod`): it needs such a CPU, which every CPU with these instructions is.
 - The ARM extensions are for `arm64` only so far, not for `--arch arm`.
-- **Where each was run on a CPU that has it:** `aes` and `pclmulqdq` of x64 on Linux (Clang, GCC, the LLVM target); `avx512vbmi` on Windows (MSVC, Clang, the LLVM target); the four ARM64 extensions on Linux (Clang, GCC, the LLVM target with LLVM 22 and 15) and on Windows (MSVC, Clang, the LLVM target). **Not yet: `avxvnni` anywhere, and the ARM64 extensions on macOS.**
+- **Where each was run on a CPU that has it**, with every compiler of its system (Linux: Clang, GCC, the LLVM target; Windows: MSVC, Clang, the LLVM target; macOS: Clang, the LLVM target): `aes` and `pclmulqdq` of x64 on Linux, Windows and macOS; `avxvnni` on Windows (Intel and AMD CPUs); `avx512vbmi` on Windows; the four ARM64 extensions on Linux (the LLVM target with LLVM 22 and 15), Windows and macOS. Not yet: `avxvnni` and `avx512vbmi` on Linux and macOS, where no test machine has them.
 
 ```text
 IL2X.CLI publish App.dll --simd x86-64-v4 --simd-extension avx512vbmi           Avx512Vbmi.IsSupported is true
@@ -291,7 +291,7 @@ note: wasm has no SIMD support: ignoring --simd x86-64-v3
 
 | Option | Values | Default | Meaning |
 |--------|--------|---------|---------|
-| `--no-build` | flag | off | Only generate the code: the IR of the program and the C files of the runtime. Clang need not be installed. |
+| `--no-build` | flag | off | Only generate the code: the IR of the program and the C files of the runtime. Clang need not be installed. The code is written for the newest LLVM. For macOS on ARM64 it names the processor (`apple-m1`) without the list of features a build asks its Clang for, so a program compiled from it by hand runs but is slower: LLVM then copies no function of the C files into the functions of the program. |
 | `--arch` | `x64`, `arm64`, `riscv64` | this machine | The processor the program is for. `riscv64` for Linux only. Windows builds for the processor of the machine, a Mac for both of its processors, Linux for another one with the GCC for it installed (see above). Anything else is an error. |
 | `--gc` | `portable` (`portablegc`), `none` | `portable` | Garbage collector. PortableGC scans stacks conservatively, as it does for the desktop C compilers. `boehm` is an error. |
 | `--gc-stress` | flag | off | PortableGC: collect on every managed allocation (`IL2X_GC_STRESS`), as on the C target. |
