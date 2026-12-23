@@ -730,7 +730,10 @@ il2x_i32 il2x_socket_resolve(const char* host, il2x_socket_address* addresses, i
 	hints.socketType = IL2X_SOCKET_TYPE_STREAM;
 
 	/* the result is the error code */
+	/* the lookup waits for the network: a collection does not wait for this thread meanwhile */
+	il2x_gc_blocking_enter();
 	error = il2x_ws.resolve(host, 0, &hints, &list);
+	il2x_gc_blocking_leave();
 	if (error != 0) return (il2x_i32)error;
 
 	for (entry = list; entry != 0 && *count < capacity; entry = entry->next)
@@ -878,6 +881,19 @@ static il2x_i32 il2x_socket_last_error(void)
 	return error != 0 ? error : IL2X_SOCKET_ERROR_UNKNOWN;
 }
 
+/*
+ * The end of a call that waits (il2x_gc_blocking_enter before it). Every call of the system that can wait
+ * is between the two: a collection does not wait for a thread that says it waits, and gives up after two
+ * seconds on one that does not. Waiting out a collection calls into the system, and the caller is about to
+ * read the error of its own call, so that is kept.
+ */
+static void il2x_posix_wait_end(void)
+{
+	int error = errno;
+	il2x_gc_blocking_leave();
+	errno = error;
+}
+
 /* Returns the length of the address of the system, or 0 for a family that is not supported. */
 static socklen_t il2x_posix_to_native(const il2x_socket_address* address, il2x_posix_sockaddr* native)
 {
@@ -1007,7 +1023,7 @@ il2x_i32 il2x_socket_accept(il2x_native_int socketHandle, il2x_native_int* accep
 		handle = accept((int)socketHandle, &native.any, &length);
 	}
 	while (handle < 0 && errno == EINTR);
-	il2x_gc_blocking_leave();
+	il2x_posix_wait_end();
 	if (handle < 0) return il2x_socket_last_error();
 
 	il2x_posix_prepare(handle);
@@ -1020,10 +1036,15 @@ il2x_i32 il2x_socket_connect(il2x_native_int socketHandle, const il2x_socket_add
 {
 	il2x_posix_sockaddr native;
 	int handle = (int)socketHandle;
+	int connected;
 	socklen_t length = il2x_posix_to_native(address, &native);
 	if (length == 0) return IL2X_SOCKET_ERROR_FAMILY;
 
-	if (connect(handle, &native.any, length) == 0) return 0;
+	/* a socket that blocks waits here until the connection is made or refused */
+	il2x_gc_blocking_enter();
+	connected = connect(handle, &native.any, length);
+	il2x_posix_wait_end();
+	if (connected == 0) return 0;
 
 	if (errno == EINTR)
 	{
@@ -1032,6 +1053,7 @@ il2x_i32 il2x_socket_connect(il2x_native_int socketHandle, const il2x_socket_add
 		int pending = 0;
 		socklen_t pendingLength = (socklen_t)sizeof(pending);
 		int count;
+		il2x_gc_blocking_enter();
 		do
 		{
 			entry.fd = handle;
@@ -1040,6 +1062,7 @@ il2x_i32 il2x_socket_connect(il2x_native_int socketHandle, const il2x_socket_add
 			count = poll(&entry, 1, -1);
 		}
 		while (count < 0 && errno == EINTR);
+		il2x_posix_wait_end();
 		if (count < 0) return il2x_socket_last_error();
 		if (getsockopt(handle, SOL_SOCKET, SO_ERROR, &pending, &pendingLength) != 0) return il2x_socket_last_error();
 		return il2x_socket_map_error(pending);
@@ -1062,7 +1085,7 @@ il2x_i32 il2x_socket_send(il2x_native_int socketHandle, const void* buffer, il2x
 		il2x_gc_set_blocking_root((void*)keep);
 		il2x_gc_blocking_enter();
 		step = (long)send((int)socketHandle, (const char*)keep + total, (size_t)(count - total), IL2X_SOCKET_SEND_FLAGS);
-		il2x_gc_blocking_leave();
+		il2x_posix_wait_end();
 		if (step < 0)
 		{
 			il2x_i32 error;
@@ -1129,7 +1152,7 @@ il2x_i32 il2x_socket_receive(il2x_native_int socketHandle, void* buffer, il2x_i3
 		step = il2x_posix_receive_message((int)socketHandle, (void*)keep, (size_t)count, NULL, NULL, &truncated);
 	}
 	while (step < 0 && errno == EINTR);
-	il2x_gc_blocking_leave();
+	il2x_posix_wait_end();
 	(void)keep;
 	if (step < 0) return il2x_socket_last_error();
 	if (truncated) return IL2X_SOCKET_ERROR_MESSAGE_SIZE;
@@ -1154,7 +1177,7 @@ il2x_i32 il2x_socket_send_to(il2x_native_int socketHandle, const void* buffer, i
 		step = (long)sendto((int)socketHandle, (const char*)keep, (size_t)count, IL2X_SOCKET_SEND_FLAGS, &native.any, length);
 	}
 	while (step < 0 && errno == EINTR);
-	il2x_gc_blocking_leave();
+	il2x_posix_wait_end();
 	(void)keep;
 	if (step < 0) return il2x_socket_last_error();
 
@@ -1181,7 +1204,7 @@ il2x_i32 il2x_socket_receive_from(il2x_native_int socketHandle, void* buffer, il
 		step = il2x_posix_receive_message((int)socketHandle, (void*)keep, (size_t)count, &native.any, &length, &truncated);
 	}
 	while (step < 0 && errno == EINTR);
-	il2x_gc_blocking_leave();
+	il2x_posix_wait_end();
 	(void)keep;
 	if (step < 0) return il2x_socket_last_error();
 	if (truncated) return IL2X_SOCKET_ERROR_MESSAGE_SIZE;
@@ -1487,6 +1510,7 @@ il2x_i32 il2x_socket_poll(il2x_native_int socketHandle, il2x_i32 microseconds, i
 	*ready = 0;
 
 	/* a signal starts the wait over with the whole time */
+	il2x_gc_blocking_enter();
 	do
 	{
 		entry.fd = (int)socketHandle;
@@ -1495,6 +1519,7 @@ il2x_i32 il2x_socket_poll(il2x_native_int socketHandle, il2x_i32 microseconds, i
 		count = poll(&entry, 1, timeout);
 	}
 	while (count < 0 && errno == EINTR);
+	il2x_posix_wait_end();
 	if (count < 0) return il2x_socket_last_error();
 
 	if (count > 0)
@@ -1535,12 +1560,14 @@ il2x_i32 il2x_socket_select(const il2x_native_int* sockets, il2x_i32* events, il
 
 	if (selected != 0)
 	{
-		/* a signal starts the wait over with the whole time: the garbage collector stops threads with one */
+		/* a signal starts the wait over with the whole time */
+		il2x_gc_blocking_enter();
 		do
 		{
 			selected = poll(entries, (nfds_t)count, milliseconds < 0 ? -1 : (int)milliseconds);
 		}
 		while (selected < 0 && errno == EINTR);
+		il2x_posix_wait_end();
 	}
 
 	if (selected < 0)
@@ -1585,7 +1612,10 @@ il2x_i32 il2x_socket_resolve(const char* host, il2x_socket_address* addresses, i
 	hints.ai_family = AF_UNSPEC;
 	hints.ai_socktype = SOCK_STREAM;
 
+	/* the lookup waits for the network */
+	il2x_gc_blocking_enter();
 	error = getaddrinfo(host, 0, &hints, &list);
+	il2x_posix_wait_end();
 	if (error != 0)
 	{
 		if (error == EAI_AGAIN) return IL2X_SOCKET_ERROR_TRY_AGAIN;

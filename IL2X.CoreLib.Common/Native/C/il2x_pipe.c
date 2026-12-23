@@ -159,22 +159,38 @@ il2x_i32 il2x_pipe_server_create(const il2x_char* name, il2x_i32 nameLength, il2
 
 il2x_i32 il2x_pipe_server_wait(il2x_pipe* pipe)
 {
+	unsigned long error;
+
 	if (pipe == 0 || pipe->handle == 0 || !pipe->isServer) return IL2X_PIPE_ERROR;
 	if (pipe->connected) return IL2X_PIPE_ERROR;
 
-	if (ConnectNamedPipe(pipe->handle, 0))
-	{
-		pipe->connected = 1;
-		return IL2X_PIPE_OK;
-	}
+	/* waits for a client: a collection does not wait for this thread meanwhile */
+	il2x_gc_blocking_enter();
+	error = ConnectNamedPipe(pipe->handle, 0) ? 0 : GetLastError();
+	il2x_gc_blocking_leave();
 
 	/* a client that connected between CreateNamedPipe and ConnectNamedPipe is fine */
-	if (GetLastError() == IL2X_PIPE_ERROR_PIPE_CONNECTED)
+	if (error == 0 || error == IL2X_PIPE_ERROR_PIPE_CONNECTED)
 	{
 		pipe->connected = 1;
 		return IL2X_PIPE_OK;
 	}
-	return il2x_pipe_windows_status(GetLastError());
+	return il2x_pipe_windows_status(error);
+}
+
+/*
+ * Waits until the pipe has a free instance. A collection does not wait for this thread meanwhile; the
+ * error of the wait is read before the collector is told that the thread runs again, which calls into the
+ * system.
+ */
+static int il2x_pipe_windows_wait(const wchar_t* path, unsigned long milliseconds, unsigned long* error)
+{
+	int free_instance;
+	il2x_gc_blocking_enter();
+	free_instance = WaitNamedPipeW(path, milliseconds);
+	*error = free_instance ? 0 : GetLastError();
+	il2x_gc_blocking_leave();
+	return free_instance;
 }
 
 il2x_i32 il2x_pipe_server_disconnect(il2x_pipe* pipe)
@@ -192,6 +208,7 @@ il2x_i32 il2x_pipe_client_connect(const il2x_char* name, il2x_i32 nameLength, il
 	void* handle;
 	unsigned long access;
 	unsigned long waited;
+	unsigned long error;
 	il2x_pipe* result;
 	il2x_i32 remaining;
 
@@ -205,6 +222,7 @@ il2x_i32 il2x_pipe_client_connect(const il2x_char* name, il2x_i32 nameLength, il
 	access = il2x_pipe_windows_client_access(direction);
 	remaining = timeoutMilliseconds;
 	waited = 0;
+	error = 0;
 
 	for (;;)
 	{
@@ -226,9 +244,9 @@ il2x_i32 il2x_pipe_client_connect(const il2x_char* name, il2x_i32 nameLength, il
 
 		if (timeoutMilliseconds < 0)
 		{
-			if (!WaitNamedPipeW(path, 0xFFFFFFFFUL))
+			if (!il2x_pipe_windows_wait(path, 0xFFFFFFFFUL, &error))
 			{
-				il2x_i32 status = il2x_pipe_windows_status(GetLastError());
+				il2x_i32 status = il2x_pipe_windows_status(error);
 				free(path);
 				return status == IL2X_PIPE_ERROR ? IL2X_PIPE_TIMEOUT : status;
 			}
@@ -242,9 +260,8 @@ il2x_i32 il2x_pipe_client_connect(const il2x_char* name, il2x_i32 nameLength, il
 		}
 
 		waited = remaining > 50 ? 50UL : (unsigned long)remaining;
-		if (!WaitNamedPipeW(path, waited))
+		if (!il2x_pipe_windows_wait(path, waited, &error))
 		{
-			unsigned long error = GetLastError();
 			if (error == IL2X_PIPE_ERROR_SEM_TIMEOUT)
 			{
 				remaining -= (il2x_i32)waited;
@@ -528,12 +545,17 @@ il2x_i32 il2x_pipe_server_create(const il2x_char* name, il2x_i32 nameLength, il2
 il2x_i32 il2x_pipe_server_wait(il2x_pipe* pipe)
 {
 	int accepted;
+	int error;
 
 	if (pipe == 0 || pipe->listenFd < 0 || !pipe->isServer) return IL2X_PIPE_ERROR;
 	if (pipe->connected) return IL2X_PIPE_ERROR;
 
+	/* waits for a client: a collection does not wait for this thread meanwhile */
+	il2x_gc_blocking_enter();
 	accepted = accept(pipe->listenFd, 0, 0);
-	if (accepted < 0) return il2x_pipe_posix_status(errno);
+	error = errno;
+	il2x_gc_blocking_leave();
+	if (accepted < 0) return il2x_pipe_posix_status(error);
 
 	pipe->fd = accepted;
 	pipe->connected = 1;
@@ -555,6 +577,8 @@ il2x_i32 il2x_pipe_client_connect(const il2x_char* name, il2x_i32 nameLength, il
 {
 	char* path;
 	int fd;
+	int connected;
+	int error;
 	struct sockaddr_un address;
 	size_t length;
 	il2x_pipe* result;
@@ -589,10 +613,14 @@ il2x_i32 il2x_pipe_client_connect(const il2x_char* name, il2x_i32 nameLength, il
 		fd = socket(AF_UNIX, SOCK_STREAM, 0);
 		if (fd < 0) return il2x_pipe_posix_status(errno);
 
-		if (connect(fd, (struct sockaddr*)&address, (socklen_t)(offsetof(struct sockaddr_un, sun_path) + length + 1)) == 0) break;
+		/* the connection and the pauses between two tries are waits: a collection does not wait for this thread */
+		il2x_gc_blocking_enter();
+		connected = connect(fd, (struct sockaddr*)&address, (socklen_t)(offsetof(struct sockaddr_un, sun_path) + length + 1));
+		error = errno;
+		il2x_gc_blocking_leave();
+		if (connected == 0) break;
 
 		{
-			int error = errno;
 			close(fd);
 			if (error != ENOENT && error != ECONNREFUSED)
 			{
@@ -603,14 +631,18 @@ il2x_i32 il2x_pipe_client_connect(const il2x_char* name, il2x_i32 nameLength, il
 		if (timeoutMilliseconds == 0) return IL2X_PIPE_NOT_FOUND;
 		if (timeoutMilliseconds < 0)
 		{
+			il2x_gc_blocking_enter();
 			poll(0, 0, 20);
+			il2x_gc_blocking_leave();
 			continue;
 		}
 
 		gettimeofday(&now, 0);
 		remaining = timeoutMilliseconds - (il2x_i32)((now.tv_sec - start.tv_sec) * 1000 + (now.tv_usec - start.tv_usec) / 1000);
 		if (remaining <= 0) return IL2X_PIPE_TIMEOUT;
+		il2x_gc_blocking_enter();
 		poll(0, 0, remaining > 20 ? 20 : remaining);
+		il2x_gc_blocking_leave();
 	}
 
 	result = (il2x_pipe*)malloc(sizeof(il2x_pipe));
