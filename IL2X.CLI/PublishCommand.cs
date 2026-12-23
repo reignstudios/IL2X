@@ -150,7 +150,9 @@ internal static class PublishCommand
 		construction: a program that uses what it cannot generate yet is not built, and the errors name what
 		is missing.
 		  --no-build                   Only generate the code: the IR of the program and the C files of the runtime.
-		  --arch <x64>                 CPU family of the output (default: this machine). Only x64.
+		  --arch <x64|arm64|riscv64>   CPU family of the output (default: this machine). riscv64 for Linux only.
+		                               Windows builds for the processor of the machine, a Mac for both of its
+		                               processors, Linux for another one with the GCC for it installed.
 		  --gc <portable|none>         Garbage collector (default: portable).
 		  --gc-stress                  PortableGC: collect on every managed allocation (compile-time).
 		  --gc-roots <conservative|precise>
