@@ -75,7 +75,7 @@ public sealed class SimdDescription
 	///
 	/// x86 and x64: the levels of the x86-64 psABI, with the instruction sets IL2X has classes for. AVX-512 only
 	/// exists as the unit x86-64-v4 defines (F, BW, CD, DQ and VL, which has no member of its own).
-	/// Avx512Vbmi is in no level, so it is never supported.
+	/// What a CPU can have on top of a level is an extension (<see cref="extensions"/>).
 	///
 	/// ARM has no such standard: the levels follow the versions of the architecture. Only the first of each
 	/// exists so far (ARMv8.0-A for arm64, ARMv7-A with NEON for arm).
@@ -88,6 +88,17 @@ public sealed class SimdDescription
 		("x86-64-v4", x86, [InstructionSet.Avx512F, InstructionSet.Avx512BW, InstructionSet.Avx512CD, InstructionSet.Avx512DQ]),
 		("arm64-v1", arm64, [InstructionSet.ArmBase, InstructionSet.AdvSimd]),
 		("arm-v1", arm, [InstructionSet.ArmBase, InstructionSet.AdvSimd]),
+	];
+
+	/// <summary>
+	/// The extensions: instruction sets that are in no level, because the CPUs of a level have them or not, one
+	/// by one. A build has an extension only when it is named (--simd-extension), and its build level has to be
+	/// at least <c>Level</c>, the level whose instructions the extension builds on. The names are those of the
+	/// command line; one name can stand for different sets on different architectures.
+	/// </summary>
+	private static readonly (string Name, TargetArchitecture[] Architectures, string Level, InstructionSet[] Adds)[] extensions =
+	[
+		("avx512vbmi", x86, "x86-64-v4", [InstructionSet.Avx512Vbmi]),
 	];
 
 	/// <summary>Names kept for levels IL2X has no classes for yet (ARMv8.2-A, ARMv9.0-A, ARMv8 in 32 bit mode).</summary>
@@ -108,10 +119,11 @@ public sealed class SimdDescription
 	private readonly SortedSet<InstructionSet> instructionSets;
 	private readonly VectorSet[] vectorChoices;
 
-	private SimdDescription(string name, string givenChoices, string buildLevel, TargetArchitecture architecture, IEnumerable<InstructionSet> instructionSets, VectorSet[] vectorChoices)
+	private SimdDescription(string name, string givenChoices, string givenExtensions, string buildLevel, TargetArchitecture architecture, IEnumerable<InstructionSet> instructionSets, VectorSet[] vectorChoices)
 	{
 		Name = name;
 		GivenVectorChoices = givenChoices;
+		GivenExtensions = givenExtensions;
 		BuildLevel = buildLevel;
 		this.instructionSets = new SortedSet<InstructionSet>(instructionSets);
 		this.vectorChoices = vectorChoices;
@@ -119,7 +131,7 @@ public sealed class SimdDescription
 	}
 
 	/// <summary>The level without intrinsics: portable code only. The default on every architecture.</summary>
-	public static SimdDescription None { get; } = new("none", "", "none", TargetArchitecture.Unknown, [], new VectorSet[5]);
+	public static SimdDescription None { get; } = new("none", "", "", "none", TargetArchitecture.Unknown, [], new VectorSet[5]);
 
 	/// <summary>The name of the level that was asked for.</summary>
 	public string Name { get; }
@@ -131,15 +143,22 @@ public sealed class SimdDescription
 	public string GivenVectorChoices { get; }
 
 	/// <summary>
-	/// What was asked for in one name: the level, and after a '+' the choices given for vector types
-	/// ("x86-64-v3", "x86-64-v3+vector256=sse,vector=sse"). The test command looks for the expected output of a
-	/// SIMD run under this name.
+	/// The extensions that were given, as the command line takes them and in the order of the table
+	/// ("avx512vbmi"); empty when there are none.
 	/// </summary>
-	public string FullName => GivenVectorChoices.Length == 0 ? Name : Name + "+" + GivenVectorChoices;
+	public string GivenExtensions { get; }
+
+	/// <summary>
+	/// What was asked for in one name: the level, after a '+' the choices given for vector types, and after
+	/// another '+' each extension ("x86-64-v3", "x86-64-v3+vector256=sse,vector=sse", "x86-64-v4+avx512vbmi").
+	/// The test command looks for the expected output of a SIMD run under this name.
+	/// </summary>
+	public string FullName => Name + (GivenVectorChoices.Length == 0 ? "" : "+" + GivenVectorChoices) + (GivenExtensions.Length == 0 ? "" : "+" + GivenExtensions);
 
 	/// <summary>
 	/// The name of the level the program is built for and a CPU has to have to run it: <see cref="Name"/>, or the
-	/// lowest level above it that has every set a vector type was put on. <see cref="InstructionSets"/> are its sets.
+	/// lowest level above it that has every set a vector type was put on. <see cref="InstructionSets"/> are its
+	/// sets and those of the extensions that were given.
 	/// </summary>
 	public string BuildLevel { get; }
 
@@ -183,7 +202,8 @@ public sealed class SimdDescription
 	/// the code of Vector256 has to take the path of the two halves. <see cref="VectorSet.Sse"/> covers the sets
 	/// up to x86-64-v2, <see cref="VectorSet.Avx2"/> up to x86-64-v3 and <see cref="VectorSet.Avx512"/> all of
 	/// them; a type on <see cref="VectorSet.Software"/> uses none. On ARM there is one set of instructions so
-	/// far, and a type on <see cref="VectorSet.Neon"/> uses all the build level has.
+	/// far, and a type on <see cref="VectorSet.Neon"/> uses all the build level has. The set of an extension
+	/// counts as one of the level the extension builds on.
 	/// </summary>
 	public bool IsSupportedIn(VectorType type, InstructionSet instructionSet)
 	{
@@ -198,7 +218,13 @@ public sealed class SimdDescription
 			VectorSet.Avx512 => 3,
 			_ => -1
 		};
-		return Array.FindIndex(levels, level => level.Adds.Contains(instructionSet)) <= highest;
+		int needed = Array.FindIndex(levels, level => level.Adds.Contains(instructionSet));
+		if (needed < 0)
+		{
+			string level = Array.Find(extensions, extension => extension.Adds.Contains(instructionSet)).Level;
+			needed = Array.FindIndex(levels, entry => entry.Name == level);
+		}
+		return needed <= highest;
 	}
 
 	/// <summary>Vector&lt;T&gt; operations run on SIMD instructions, of 128 or 256 bits.</summary>
@@ -250,7 +276,34 @@ public sealed class SimdDescription
 	/// Throws <see cref="FormatException"/> for a name that is not a level, is reserved for later, or belongs to
 	/// another architecture.
 	/// </summary>
-	public static SimdDescription Parse(string text, TargetArchitecture architecture) => Parse(text, architecture, []);
+	public static SimdDescription Parse(string text, TargetArchitecture architecture) => Parse(text, architecture, [], []);
+
+	/// <summary>The form of a list of extensions, for help texts and error messages.</summary>
+	public static string ExtensionSyntax => "<name>[,<name>...], with the names " + string.Join(", ", extensions.Select(extension => extension.Name).Distinct());
+
+	/// <summary>
+	/// Reads a list of extensions (see <see cref="ExtensionSyntax"/>) into their names. Throws
+	/// <see cref="FormatException"/> for a name that is no extension of any architecture. Whether the build can
+	/// have an extension is for
+	/// <see cref="Parse(string, TargetArchitecture, IReadOnlyList{KeyValuePair{VectorType, VectorSet}}, IReadOnlyList{string})"/>
+	/// to say.
+	/// </summary>
+	public static IReadOnlyList<string> ParseExtensions(string text)
+	{
+		var names = new List<string>();
+		foreach (string part in text.Split(','))
+		{
+			string name = part.Trim().ToLowerInvariant();
+			if (name.Length == 0) throw new FormatException($"'{text.Trim()}' has an empty name in it (expected {ExtensionSyntax})");
+			if (!Array.Exists(extensions, extension => extension.Name == name))
+			{
+				string hint = Array.Exists(levels, level => level.Name == name) || name == "none" ? $": '{name}' is a SIMD level, which --simd takes" : "";
+				throw new FormatException($"Unknown SIMD extension '{part.Trim()}'{hint} (expected {ExtensionSyntax})");
+			}
+			names.Add(name);
+		}
+		return names;
+	}
 
 	/// <summary>The form of the choices for vector types, for help texts and error messages.</summary>
 	public const string VectorChoiceSyntax = "<type>=<set>[,<type>=<set>...], with the types vector64, vector128, vector256, vector512 and vector, and the sets software, sse, avx2, avx512 and neon";
@@ -305,6 +358,20 @@ public sealed class SimdDescription
 	/// is missing.
 	/// </summary>
 	public static SimdDescription Parse(string text, TargetArchitecture architecture, IReadOnlyList<KeyValuePair<VectorType, VectorSet>> vectorChoices)
+	{
+		return Parse(text, architecture, vectorChoices, []);
+	}
+
+	/// <summary>
+	/// The build of a level and its vector choices with the extensions of <paramref name="extensionNames"/>
+	/// (names <see cref="ParseExtensions"/> read) on top. An extension adds its instruction sets to the build and
+	/// changes nothing else: no vector type runs on other instructions because of it, and the build level stays.
+	///
+	/// Throws <see cref="FormatException"/> for an extension that is named twice, one of another architecture,
+	/// and one whose level the build does not have: an extension never raises the build level, because the
+	/// level is the larger decision and is not made in passing.
+	/// </summary>
+	public static SimdDescription Parse(string text, TargetArchitecture architecture, IReadOnlyList<KeyValuePair<VectorType, VectorSet>> vectorChoices, IReadOnlyList<string> extensionNames)
 	{
 		string name = text.Trim().ToLowerInvariant();
 		int index = -1;
@@ -373,6 +440,29 @@ public sealed class SimdDescription
 			}
 			buildIndex = Math.Max(buildIndex, needed);
 		}
+
+		// The extensions, in the order of the table. Each needs its level in the build level.
+		var givenExtensions = new SortedSet<int>();
+		foreach (string extensionName in extensionNames)
+		{
+			int extension = Array.FindIndex(extensions, entry => entry.Name == extensionName && entry.Architectures.Contains(architecture));
+			if (extension < 0)
+			{
+				var others = extensions.Where(entry => entry.Name == extensionName).SelectMany(entry => entry.Architectures).Distinct().Select(ArchitectureName).ToArray();
+				throw new FormatException(others.Length == 0
+					? $"Unknown SIMD extension '{extensionName}' (expected {ExtensionSyntax})"
+					: $"'{extensionName}' is a SIMD extension of {string.Join(" and ", others)}, but the target architecture is {ArchitectureName(architecture)}");
+			}
+			if (!givenExtensions.Add(extension)) throw new FormatException($"The SIMD extension '{extensionName}' is named more than once");
+
+			int needed = Array.FindIndex(levels, level => level.Name == extensions[extension].Level && level.Architectures.Contains(architecture));
+			bool has = buildIndex >= needed && levels[buildIndex].Architectures == levels[needed].Architectures;
+			if (!has)
+			{
+				string buildLevel = buildIndex < 0 ? "none" : levels[buildIndex].Name;
+				throw new FormatException($"The SIMD extension '{extensionName}' needs the level {extensions[extension].Level}, and the build is for {buildLevel}: name the level with --simd");
+			}
+		}
 		if (buildIndex < 0) return None;
 
 		var sets = new List<InstructionSet>();
@@ -380,6 +470,7 @@ public sealed class SimdDescription
 		{
 			if (levels[i].Architectures == levels[buildIndex].Architectures) sets.AddRange(levels[i].Adds);
 		}
+		foreach (int extension in givenExtensions) sets.AddRange(extensions[extension].Adds);
 
 		// What the level asked for gives each type, narrowest first: a type without instructions of its own width
 		// goes with the next narrower one, so a choice for that one reaches it too.
@@ -437,7 +528,8 @@ public sealed class SimdDescription
 		}
 
 		string givenText = string.Join(",", given.Select(choice => ChoiceText(choice.Key, choice.Value)));
-		return new SimdDescription(name, givenText, levels[buildIndex].Name, architecture, sets, choices);
+		string extensionText = string.Join("+", givenExtensions.Select(extension => extensions[extension].Name));
+		return new SimdDescription(name, givenText, extensionText, levels[buildIndex].Name, architecture, sets, choices);
 	}
 
 	private static string ArchitectureName(TargetArchitecture architecture) => architecture.ToString().ToLowerInvariant();

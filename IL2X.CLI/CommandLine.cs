@@ -47,6 +47,7 @@ internal sealed class SimdOptions
 	private readonly List<string> given = new();
 	private readonly List<string> levels = new();
 	private readonly List<string> vectorChoices = new();
+	private readonly List<string> extensions = new();
 	private bool off;
 
 	/// <summary>Takes <paramref name="option"/> when it is one of the SIMD options. Returns false when it is not.</summary>
@@ -65,6 +66,13 @@ internal sealed class SimdOptions
 			{
 				string value = reader.Value(option);
 				vectorChoices.Add(value);
+				given.Add($"{option} {value}");
+				return true;
+			}
+			case "--simd-extension":
+			{
+				string value = reader.Value(option);
+				extensions.Add(value);
 				given.Add($"{option} {value}");
 				return true;
 			}
@@ -91,8 +99,9 @@ internal sealed class SimdOptions
 			given.Clear();
 			levels.Clear();
 			vectorChoices.Clear();
+			extensions.Clear();
 		}
-		return CommandLine.ParseSimd(levels, vectorChoices, architecture);
+		return CommandLine.ParseSimd(levels, vectorChoices, extensions, architecture);
 	}
 }
 
@@ -288,9 +297,10 @@ internal static class CommandLine
 	/// (<paramref name="values"/> and <paramref name="vectorChoices"/>, one entry each time the option was
 	/// there; no level means none, which has no intrinsics). A run makes one build, so a list of levels is an
 	/// error, and so is <c>--simd</c> given a second time. <c>--simd-vector</c> may be there more than once: the
-	/// choices add up, and a type named twice is an error wherever it stands.
+	/// choices add up, and a type named twice is an error wherever it stands. The same holds for
+	/// <c>--simd-extension</c> (<paramref name="extensions"/>) and an extension named twice.
 	/// </summary>
-	public static SimdDescription ParseSimd(IReadOnlyList<string> values, IReadOnlyList<string> vectorChoices, TargetArchitecture architecture)
+	public static SimdDescription ParseSimd(IReadOnlyList<string> values, IReadOnlyList<string> vectorChoices, IReadOnlyList<string> extensions, TargetArchitecture architecture)
 	{
 		const string oneOnly = "A run makes one build; run once for each level.";
 		if (values.Count > 1) throw new UsageException($"--simd was given more than once. {oneOnly}");
@@ -301,7 +311,9 @@ internal static class CommandLine
 		{
 			var choices = new List<KeyValuePair<VectorType, VectorSet>>();
 			foreach (string text in vectorChoices) choices.AddRange(SimdDescription.ParseVectorChoices(text));
-			return SimdDescription.Parse(value, architecture, choices);
+			var names = new List<string>();
+			foreach (string text in extensions) names.AddRange(SimdDescription.ParseExtensions(text));
+			return SimdDescription.Parse(value, architecture, choices, names);
 		}
 		catch (FormatException exception)
 		{

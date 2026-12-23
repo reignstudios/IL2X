@@ -44,7 +44,8 @@ namespace IL2X
 		Avx512CD,
 		Avx512DQ,
 
-		/// <summary>AVX-512 VBMI. It is part of no level of --simd, so its classes are never supported.</summary>
+		// ---- x86 and x64, extensions: in no level of --simd, supported when --simd-extension names them ----
+		/// <summary>AVX-512 VBMI (--simd-extension avx512vbmi, on top of x86-64-v4).</summary>
 		Avx512Vbmi,
 
 		// ---- ARM ----

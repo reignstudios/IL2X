@@ -52,7 +52,7 @@ internal static class TestCommand
 		                           is built with the Clang it finds on its own (the one of the Visual Studio
 		                           LLVM toolset on Windows, the one on the PATH on Linux and macOS), in one layout. With it the options of a run are --tests,
 		                           --filter, --gc (portable, none), --gc-stress, --gc-roots, --platform, --configuration,
-		                           --no-build-tests, --timeout, --3rdparty, --simd, --simd-vector, --no-simd,
+		                           --no-build-tests, --timeout, --3rdparty, --simd, --simd-vector, --simd-extension, --no-simd,
 		                           --jit, the pipeline options and --verbose: every other one is an error,
 		                           --compiler too.
 		  --jit                    LLVM target, release builds: build every test with --jit and start it
@@ -93,9 +93,12 @@ internal static class TestCommand
 		  --simd-vector <type>=<set>[,...]
 		                           Puts single vector types on other instructions, see 'help publish'. The CPU
 		                           of this machine has to have the level this raises the build to.
+		  --simd-extension <name>[,...]
+		                           Instruction sets on top of the level, see 'help publish'. The CPU of this
+		                           machine has to have each of them.
 		  --no-simd                Build the tests without intrinsics, whatever else the command line says:
-		                           --simd and --simd-vector are dropped unread, with a note. The run is the
-		                           default one.
+		                           --simd, --simd-vector and --simd-extension are dropped unread, with a
+		                           note. The run is the default one.
 		                           Always on for the hosted compilers, which have no intrinsics.
 		  --configuration <cfg>    debug or release (default: release).
 		  --ide <vs>               Also generate IDE projects for every test.
@@ -207,7 +210,7 @@ internal static class TestCommand
 	private static readonly HashSet<string> llvmOptions =
 	[
 		"--tests", "--filter", "--target", "--gc", "--gc-stress", "--gc-roots", "--platform", "--configuration", "--no-build-tests", "--timeout", "--3rdparty",
-		"--simd", "--simd-vector", "--no-simd", "--jit", "--arch", "--package",
+		"--simd", "--simd-vector", "--simd-extension", "--no-simd", "--jit", "--arch", "--package",
 		"--remove-bounds-checks", "--remove-null-checks", "--no-stack-nulling", "--no-inline", "--no-optimize", "-v", "--verbose"
 	];
 

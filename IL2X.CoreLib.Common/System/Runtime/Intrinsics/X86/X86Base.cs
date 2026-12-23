@@ -17,7 +17,8 @@ namespace System.Runtime.Intrinsics.X86
 	//  - Not every method of .NET exists: gather, masked moves, string comparison (SSE4.2), prefetching and
 	//    the overloads taking pointers where a vector overload does the same are missing, as are the
 	//    instruction sets without a class here.
-	//  - AVX-512 (Avx512F, Avx512BW, Avx512CD, Avx512DQ, Avx512Vbmi) is one unit, see IL2X.InstructionSet.Avx512F.
+	//  - AVX-512 (Avx512F, Avx512BW, Avx512CD, Avx512DQ) is one unit, see IL2X.InstructionSet.Avx512F.
+	//    Avx512Vbmi is an extension on top of it (--simd-extension avx512vbmi).
 	//    Its classes have the instructions on whole vectors. Missing are the forms with a mask register, with
 	//    embedded rounding and on scalars, compress and expand, and TernaryLogic on floating point vectors.
 

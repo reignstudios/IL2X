@@ -43,7 +43,10 @@ internal static class LlvmSimd
 		(InstructionSet.Avx512F, "-mavx512f -mavx512vl", ["avx512f", "avx512vl", "f16c"], ["__AVX512F__", "__AVX512VL__"]),
 		(InstructionSet.Avx512BW, "-mavx512bw", ["avx512bw"], ["__AVX512BW__"]),
 		(InstructionSet.Avx512CD, "-mavx512cd", ["avx512cd"], ["__AVX512CD__"]),
-		(InstructionSet.Avx512DQ, "-mavx512dq", ["avx512dq"], ["__AVX512DQ__"])
+		(InstructionSet.Avx512DQ, "-mavx512dq", ["avx512dq"], ["__AVX512DQ__"]),
+
+		// the extensions (--simd-extension)
+		(InstructionSet.Avx512Vbmi, "-mavx512vbmi", ["avx512vbmi"], ["__AVX512VBMI__"])
 	];
 
 	/// <summary>The options Clang compiles the C files of a program of the level with, each with a space before it.</summary>

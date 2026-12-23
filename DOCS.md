@@ -77,6 +77,7 @@ A run compiles the program for **one target and one C compiler**. Building it fo
 | `--no-build` | flag | off | Only generate C; do not invoke a C toolchain. With `--compiler` the code is the one for that compiler (the hosted compilers get different code than the desktop ones), and its tools need not be installed; without it, the code is for the desktop compilers. |
 | `--simd` | one level, see below | `none` | The SIMD level of the build: the instruction sets the program is compiled for. One per run: a list, or the option given twice, is an error. |
 | `--simd-vector` | `<type>=<set>[,<type>=<set>...]` | what the level gives each type | Puts single vector types on other instructions than the level gives them, below or above the level. See [`--simd-vector`](#--simd-vector). |
+| `--simd-extension` | `<name>[,<name>...]` (repeatable) | none | Instruction sets on top of the level, which are in no level. See [`--simd-extension`](#--simd-extension). |
 | `--no-simd` | flag | off; always on for `wasm`, `asmjs`, `nacl`, `pnacl` | Builds without intrinsics, whatever else the command line says. See [`--no-simd`](#--no-simd). |
 | `--arch` | `x64` (`amd64`, `x86-64`, `x86_64`), `x86` (`i386`, `i686`, `win32`), `arm64` (`aarch64`), `arm` (`arm32`), `riscv64` (`rv64`) | this machine | The processor the program is built for. A desktop compiler builds for another processor than the one of this machine where it has the tools for it, see **Building for another processor** below; a compiler that does not is an error that says what is missing. Without `--compiler` the first compiler that builds for the processor is taken, and when none does, the C code is generated and not built, with a note. The program runs only on that processor, see **Native architecture** below. |
 | `--gc` | `portable` (`portablegc`), `boehm`, `none` | `portable` | Garbage collector. **Boehm** is allow-listed only for PC platforms **Windows, macOS, and Linux**; `--gc boehm` on wasm, asm.js, NaCl, PNaCl, or any other C target fails at compile time naming that list. Hosted targets use PortableGC (or `none`). |
@@ -162,7 +163,7 @@ One value. A level stands for the instruction sets the program is compiled for, 
 | `arm64-v1` | `arm64` | `ArmBase`, `AdvSimd` (NEON; ARMv8.0-A, which every ARM64 CPU has) | `Vector128` on NEON; `Vector<T>` has 128 bits; `Vector256` and `Vector512` are halves on NEON, as in .NET |
 | `arm-v1` | `arm` | `ArmBase`, `AdvSimd` (ARMv7-A with NEON) | the same, with portable code where NEON of 32 bit ARM has no instruction (everything with `double`, comparisons of 64 bit integers, division, square roots, rounding) |
 
-- The x86-64 levels are those of the x86-64 psABI, limited to what IL2X has classes for. `Avx512Vbmi` is in no level: its `IsSupported` is always false.
+- The x86-64 levels are those of the x86-64 psABI, limited to what IL2X has classes for. An instruction set that is in no level, such as `Avx512Vbmi`, is an extension: its `IsSupported` is false unless `--simd-extension` names it (see below).
 - `Vector64<T>` runs its portable code at every level, and `Vector64.IsHardwareAccelerated` is always false. That is what .NET does on x86 and x64 too; on ARM, where .NET uses the 64 bit forms of NEON, the results are the same.
 - On ARM `Vector256.IsHardwareAccelerated` and `Vector512.IsHardwareAccelerated` are false, as in .NET: ARM has no instructions of those widths in these levels, and the two types run as halves on `Vector128`.
 - `arm64-v2`, `arm64-v3` and `arm-v2` are reserved names for later ARM versions and are an error for now. `arm64-v1` is tested on Linux (Clang, GCC), Windows (MSVC, Clang) and macOS (Clang). **`arm-v1` is untested**: no test machine has a 32 bit ARM processor.
@@ -221,9 +222,30 @@ An error, before anything is written, is what cannot be built:
 | `--simd x86-64-v3 --simd-vector vector256=sse` | needs `vector=sse` | the level gives `Vector<T>` 256 bits, which needs `Vector256` on AVX2 |
 | `--simd x86-64-v1 --simd-vector vector=software` | needs `vector128=software` | `Vector<T>` with 128 bits is `Vector128` |
 
+#### `--simd-extension`
+
+`--simd-extension <name>[,<name>...]` adds instruction sets to the build that are in no level, because the CPUs of a level have them or not, one by one. The option may be given more than once; a name given twice is an error.
+
+| Extension | Architecture (`--arch`) | Class whose `IsSupported` turns true | Level it needs |
+|---|---|---|---|
+| `avx512vbmi` | `x64`, `x86` | `Avx512Vbmi` (AVX-512 VBMI: permutations of bytes) | `x86-64-v4` |
+
+- **An extension changes what the intrinsics classes report and nothing else.** No vector type runs on other instructions because of it, and the size of `Vector<T>` stays.
+- **An extension never raises the level.** The build level (the level, or what `--simd-vector` raised it to) has to be the level the extension needs or one above it; otherwise the error names the level to ask for with `--simd`.
+- **The CPU has to have every extension named**, besides the level. Nothing checks this, as for the level: on a CPU without it the program ends with an illegal instruction where it uses the extension. AVX-512 VBMI is in Intel CPUs from Ice Lake on and AMD CPUs from Zen 4 on; the first Intel CPUs with AVX-512 (Skylake-X, Cascade Lake) do not have it.
+- An error, before anything is written: a name that is no extension, an extension of another architecture, and an extension whose level the build does not have.
+- The C compiler is told about each extension (`-mavx512vbmi` for Clang and GCC; MSVC compiles every intrinsic at any setting), and on the LLVM target the functions of the program name it as a feature.
+
+```text
+IL2X.CLI publish App.dll --simd x86-64-v4 --simd-extension avx512vbmi           Avx512Vbmi.IsSupported is true
+IL2X.CLI publish App.dll --simd x86-64-v3 --simd-extension avx512vbmi           error: needs the level x86-64-v4
+```
+
+`publish` names the extensions in its last line, after the level and the vector choices: `c [simd x86-64-v4+avx512vbmi]: ...`. A test finds its expected output for such a run under that name (`ExpectedOutput.x86-64-v4+avx512vbmi.txt`).
+
 #### `--no-simd`
 
-The master switch: the build has no intrinsics, as the default build. It wins over `--simd` and `--simd-vector` wherever it stands on the command line. The other SIMD options are dropped as the texts they are, right after the command line is read and before anything parses or checks them, so a level or a choice that does not exist is no error next to it. One note says what was dropped:
+The master switch: the build has no intrinsics, as the default build. It wins over `--simd`, `--simd-vector` and `--simd-extension` wherever it stands on the command line. The other SIMD options are dropped as the texts they are, right after the command line is read and before anything parses or checks them, so a level or a choice that does not exist is no error next to it. One note says what was dropped:
 
 ```text
 note: --no-simd: ignoring --simd x86-64-v3, --simd-vector vector256=avx2
@@ -269,7 +291,8 @@ note: wasm has no SIMD support: ignoring --simd x86-64-v3
 | `--native-library` | file (repeatable) | — | Static library that becomes part of the executable, as on the C target. See [A native library inside the executable](#a-native-library-inside-the-executable). |
 | `--simd` | `none`, `x86-64-v1` to `x86-64-v4` | `none` | The SIMD level of the build, with the meaning it has on the C target ([`--simd` levels](#--simd-levels)). See **SIMD levels on this target** below. |
 | `--simd-vector` | `<type>=<set>[,...]` (repeatable) | — | Puts single vector types on other instructions than the level gives them, as on the C target ([`--simd-vector`](#--simd-vector)). |
-| `--no-simd` | flag | off | Build without intrinsics, whatever else the command line says: `--simd` and `--simd-vector` are dropped unread, and a note names what was dropped. |
+| `--simd-extension` | `<name>[,...]` (repeatable) | — | Instruction sets on top of the level, as on the C target ([`--simd-extension`](#--simd-extension)). |
+| `--no-simd` | flag | off | Build without intrinsics, whatever else the command line says: `--simd`, `--simd-vector` and `--simd-extension` are dropped unread, and a note names what was dropped. |
 | `--jit` | flag | off | The program is compiled again on the PC it runs on, for the processor found there, and every start runs that code. Writes the program as LLVM bitcode, the LLVM of the toolset and the compile step next to the executable, and the executable itself holds a loader in place of the program. Windows on x64 only: an error for a program for any other system or processor. See **The package of `--jit`** below. |
 
 The [general options](#general-options), `--target-output` and `--platform` apply as on the C target. **Every other option is an error with `--target llvm`**, so that none is given and then has no effect: `--compiler`, the tool locations (`--clang` among them), `--gc-unsafe-per-thread`, `--single-file`, `--ide` and `--max-identifier-length`. `--jit` and `--gc-roots` are the other way round: options of this target only, and errors without `--target llvm`.
@@ -705,7 +728,8 @@ Each test is a console project under the tests directory. Project metadata can s
 | `--layout` | `types`, `single` (list) | `types` | Output layouts to test. |
 | `--simd` | same as publish | `none` | The SIMD level every test of the run is built for. One value. The CPU of this machine has to have the level: nothing checks that, and a test built for more ends with an illegal instruction. A run with a level writes to the same `Tests/out/<Test>/<gc>-<layout>` as a run without. |
 | `--simd-vector` | same as publish | what the level gives each type | The instructions single vector types run on in every test of the run. The CPU of this machine has to have the build level. |
-| `--no-simd` | flag | off; always on for the hosted compilers | As for publish: `--simd` and `--simd-vector` are dropped with a note, and the run is the default one, checked against the plain `ExpectedOutput.txt`. |
+| `--simd-extension` | same as publish | none | Instruction sets on top of the level in every test of the run. The CPU of this machine has to have each of them. |
+| `--no-simd` | flag | off; always on for the hosted compilers | As for publish: `--simd`, `--simd-vector` and `--simd-extension` are dropped with a note, and the run is the default one, checked against the plain `ExpectedOutput.txt`. |
 | `--configuration` | `debug`, `release` | `release` | Build configuration. |
 | `--ide` | `vs` | none | Also generate IDE projects for every test. |
 | `--no-build-tests` | flag | off | Do not rebuild test programs with `dotnet` first. |
@@ -753,7 +777,7 @@ results/<test>.<configuration>/output, error, exit-code
 
 `test --target llvm` compiles every test for the [LLVM target](#llvm-target-options) and runs it. The target has one toolchain (the Clang of the LLVM toolset of Visual Studio on Windows, the `clang` on the `PATH` on Linux and macOS) and one layout, so a run has one configuration for each collector: `--gc portable` (the default) and `none`. The results are listed as `[llvm, portable-types]`, and a test is written to `Tests/out/<Test>/<gc>-types/llvm`, next to the `c` directory of the C target. When that Clang is not installed, the run ends with an error before any test is built.
 
-The options of such a run are `--tests`, `--filter`, `--gc`, `--gc-stress`, `--gc-roots`, `--platform`, `--configuration`, `--no-build-tests`, `--timeout`, `--3rdparty`, `--simd`, `--simd-vector`, `--no-simd`, `--jit`, the IL pipeline options and `--verbose`. **Every other option is an error**, as for publish: `--compiler`, `--layout`, `--ide`, `--host` and the tool locations. A run with `--simd` builds every test for that level and compares with the expected output of the level, as on the C target; the CPU of this machine has to have the level.
+The options of such a run are `--tests`, `--filter`, `--gc`, `--gc-stress`, `--gc-roots`, `--platform`, `--configuration`, `--no-build-tests`, `--timeout`, `--3rdparty`, `--simd`, `--simd-vector`, `--simd-extension`, `--no-simd`, `--jit`, the IL pipeline options and `--verbose`. **Every other option is an error**, as for publish: `--compiler`, `--layout`, `--ide`, `--host` and the tool locations. A run with `--simd` builds every test for that level and compares with the expected output of the level, as on the C target; the CPU of this machine has to have the level.
 
 A test passes on the same terms as on the C target: its exit code and its output are the expected ones, from the same `ExpectedOutput.txt`. Where the target differs from the C target on purpose, the test has `ExpectedOutput.llvm.txt` next to it, and a run of this target reads that file instead (`ExceptionEdges`, for the order of exception filters and `finally` blocks); under `--gc-stress` `ExpectedOutput.stress.txt` comes first, as on the C target. A test that uses something the target cannot generate yet fails with the error of the compiler (`... not supported by the LLVM target yet`); no test of the suite does today. `LiveSlots` is skipped: it checks that a local that is no longer used does not keep its object alive, and the target scans its stacks conservatively. With `--gc-roots precise` every test is built with precise roots: `LiveSlots` runs and passes, and `GcConservativeHazards` is skipped in its place. A test whose program the option could not build would be skipped with the error of the compiler (`... is not supported with --gc-roots precise yet`); none is today. With `--gc-stress` such a run is up to three times slower than without the option (the stress build checks every frame it reads), so tests that measure time need a longer `--timeout`, and `AsyncIO` fails one line that expects 40 requests to finish within 1.6 seconds in a debug build. `GcConservativeHazards` is skipped with the option, as `LiveSlots` is without it: it keeps an array alive through a number alone (an `IntPtr` one past its end), which only the conservative scan honours ([`SPEC.md`](SPEC.md#precise-roots-on-the-llvm-target), "A number that looks like an address keeps nothing alive"). What holds either way, an object that lives only as a parameter across a collection, is `GcParameterRoots`. Every other test passes with PortableGC, in release and debug builds and with `--gc-stress`. With `--gc none` the tests that wait for a collection fail (finalizers, weak references, what a thread leaves behind), as they do on the C target: that collector frees nothing.
 

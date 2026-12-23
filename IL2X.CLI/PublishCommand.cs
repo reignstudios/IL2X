@@ -107,9 +107,15 @@ internal static class PublishCommand
 		                               which is printed): the CPU has to have that level. A type below its own
 		                               width runs on the next narrower type and has to be on what that one is on;
 		                               the error names the choice that is missing. See DOCS.md.
-		  --no-simd                    Build without intrinsics, whatever else the command line says: --simd and
-		                               --simd-vector are dropped unread, wherever they stand, and a note names
-		                               what was dropped.
+		  --simd-extension <name>[,<name>...]
+		                               Instruction sets on top of the level, which are in no level because the
+		                               CPUs of a level have them or not, one by one. Repeatable.
+		                                 avx512vbmi  AVX-512 VBMI (Avx512Vbmi); needs x86-64-v4
+		                               The level an extension needs has to be the level of the build: an
+		                               extension never raises it. The CPU has to have every extension named.
+		  --no-simd                    Build without intrinsics, whatever else the command line says: --simd,
+		                               --simd-vector and --simd-extension are dropped unread, wherever they
+		                               stand, and a note names what was dropped.
 		                               The hosted compilers (wasm, asmjs, pnacl, nacl) have no intrinsics and
 		                               always build this way.
 		  --arch <x64|x86|arm64|arm|riscv64>
@@ -178,6 +184,8 @@ internal static class PublishCommand
 		                               x86-64-v1 to x86-64-v4. The CPU has to have the level.
 		  --simd-vector <type>=<set>[,<type>=<set>...]
 		                               Puts single vector types on other instructions, as on the C target.
+		  --simd-extension <name>[,<name>...]
+		                               Instruction sets on top of the level, as on the C target.
 		  --no-simd                    Build without intrinsics, whatever else the command line says.
 		  --jit                        Also write, next to the executable, the program as LLVM
 		                               bitcode (<name>.il2x-ir), the LLVM of the toolset (LLVM-C.dll) and the
@@ -202,7 +210,7 @@ internal static class PublishCommand
 		"--remove-bounds-checks", "--remove-null-checks", "--no-stack-nulling", "--no-inline", "--no-optimize", "--strict", "-v", "--verbose",
 		"--target", "--target-output", "--platform",
 		"--no-build", "--arch", "--gc", "--gc-stress", "--gc-roots", "--configuration", "--strip-type-names", "--embed-resources", "--define", "--include-dir", "--source", "--lib",
-		"--native-library", "--simd", "--simd-vector", "--no-simd", "--jit"
+		"--native-library", "--simd", "--simd-vector", "--simd-extension", "--no-simd", "--jit"
 	];
 
 	/// <summary>
