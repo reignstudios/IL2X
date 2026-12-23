@@ -417,6 +417,8 @@ A program that does not use `AppDomain` carries nothing of it. The list of assem
 
 Errors are those of Windows on every system, as their numbers are in .NET. One case is told apart by the runtime and not by the system: joining or leaving a multicast group with an address that is no group (`224.0.0.0` to `239.255.255.255`) is `AddressNotAvailable` everywhere, where .NET on Linux says `InvalidArgument`. On macOS, interface 0 as the multicast interface of an IPv6 socket is accepted and changes nothing: the system has no number for "the interface it chooses", which is what 0 means on Windows and Linux, so a socket that was given an interface before keeps it.
 
+On Linux and macOS a program raises its limit of open files and sockets to the most the system allows it when it starts, as .NET does (the limit a program is started with is 256 on macOS for one a service starts, 1024 on Linux; on macOS it is raised to 10240 at most). A process the program starts gets the raised limit.
+
 ## Program arguments
 
 `Main(string[] args)` gets the arguments the program was started with, and `Environment.GetCommandLineArgs()` gets the program as element 0 and the same arguments after it, as in .NET. On Windows the arguments are read as UTF-16 (the entry point of the generated C is `wmain`), so every character arrives; on the hosted targets they are UTF-8.
