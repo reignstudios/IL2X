@@ -401,6 +401,11 @@ internal sealed class GnuToolchain : CToolchain
 				InstructionSet.AvxVnni => "-mavxvnni",
 				InstructionSet.Avx512Vbmi2 => "-mavx512vbmi2",
 				InstructionSet.Avx512Vnni => "-mavx512vnni",
+				// Clang has the first from 16 on and the second from 17 on, GCC from 13 and from 14 on; an
+				// older compiler refuses the option
+				InstructionSet.AvxVnniInt8 => "-mavxvnniint8",
+				InstructionSet.AvxVnniInt16 => "-mavxvnniint16",
+				InstructionSet.X86Serialize => "-mserialize",
 				// one option for every width: the wider forms (GfniV256, PclmulqdqV512, ...) come with the level
 				InstructionSet.Gfni => "-mgfni",
 				InstructionSet.PclmulqdqV256 => "-mvpclmulqdq",

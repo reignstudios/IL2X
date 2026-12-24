@@ -143,6 +143,15 @@ public sealed class LlvmTargetDescription : TargetDescription
 			reason = $"The LLVM target needs LLVM {LlvmVersion.Oldest} or newer, and the Clang it found is older: {Llvm.Text} ({FindClang()})";
 			return false;
 		}
+		if (!GenerateOnly)
+		{
+			foreach (InstructionSet set in Simd.InstructionSets)
+			{
+				if (Llvm.Major >= LlvmVersion.FirstWith(set)) continue;
+				reason = $"The instruction set {set} needs LLVM {LlvmVersion.FirstWith(set)} or newer, and the Clang the LLVM target found is older: {Llvm.Text} ({FindClang()})";
+				return false;
+			}
+		}
 		if (Jit && (!ForWindows || Architecture != TargetArchitecture.X64))
 		{
 			reason = "--jit is only for Windows on x64 so far: the loader it puts into the executable is one for that system";

@@ -122,6 +122,14 @@ public sealed class SimdDescription
 		("avx512vbmi2", x86, "x86-64-v4", [InstructionSet.Avx512Vbmi, InstructionSet.Avx512Vbmi2]),
 		("avx512vnni", x86, "x86-64-v4", [InstructionSet.Avx512Vnni]),
 
+		// AVX-VNNI-INT8 and AVX-VNNI-INT16 are the sums of products of AVX-VNNI for the signs it does not have
+		// (Intel CPUs from Arrow Lake and Lunar Lake on, and INT8 in the E-core Xeons from Sierra Forest on;
+		// no AMD CPU so far). Their forms on 512 bit vectors are part of AVX10.2 and of no build. SERIALIZE
+		// is one instruction that waits for everything before it (Intel CPUs from the 12th generation on).
+		("avxvnniint8", x86, "x86-64-v3", [InstructionSet.AvxVnniInt8]),
+		("avxvnniint16", x86, "x86-64-v3", [InstructionSet.AvxVnniInt16]),
+		("serialize", x86, "x86-64-v1", [InstructionSet.X86Serialize]),
+
 		// ARMv8-A has these as options of the CPU: the cryptography instructions (a CPU without them is the
 		// one of the Raspberry Pi 4), CRC32 (in every CPU from ARMv8.1 on) and the dot product (ARMv8.2, in
 		// every CPU from ARMv8.4 on). SHA-1 and SHA-256 are one extension, because a CPU has both or none.

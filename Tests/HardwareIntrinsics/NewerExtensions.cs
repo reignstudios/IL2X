@@ -2,9 +2,10 @@ using System;
 using System.Runtime.Intrinsics;
 using System.Runtime.Intrinsics.X86;
 
-// The extensions of x64 that came after AVX-512 VBMI: GFNI, VPCLMULQDQ, AVX-512 VBMI2 and AVX-512 VNNI
-// (--simd-extension gfni, vpclmulqdq, avx512vbmi2, avx512vnni). As everywhere in this test, plain code computes
-// each result and prints it, and the intrinsic has to agree where the build has its extension.
+// The extensions of x64 that came after AVX-512 VBMI: GFNI, VPCLMULQDQ, AVX-512 VBMI2, AVX-512 VNNI,
+// AVX-VNNI-INT8, AVX-VNNI-INT16 and SERIALIZE (--simd-extension gfni, vpclmulqdq, avx512vbmi2, avx512vnni,
+// avxvnniint8, avxvnniint16, serialize). As everywhere in this test, plain code computes each result and prints
+// it, and the intrinsic has to agree where the build has its extension.
 internal static unsafe partial class Program
 {
 	// ---- GFNI, as plain code ----
@@ -371,11 +372,116 @@ internal static unsafe partial class Program
 		}
 	}
 
+	// ---- AVX-VNNI-INT8 and AVX-VNNI-INT16: the sums of products of AVX-VNNI for the signs it does not have ----
+
+	private static uint SaturateUnsigned(long value) => value > uint.MaxValue ? uint.MaxValue : (uint)value;
+
+	private static void TestOtherProductSums()
+	{
+		Console.WriteLine("---- sums of products, other signs ----");
+		sbyte[] signedA = Each(32, i => (sbyte)ba[i]), signedB = Each(32, i => (sbyte)bb[i]);
+		ushort[] unsignedA = Each(16, i => (ushort)sa[i]), unsignedB = Each(16, i => (ushort)sb[i]);
+		int[] ends = Each(8, i => i % 2 == 0 ? int.MaxValue - 1000 : int.MinValue + 1000);
+		uint[] addends = Each(8, i => (uint)ia[i]);
+		uint[] high = Each(8, i => i % 2 == 0 ? uint.MaxValue - 1000 : 1000u);
+		long SS(int i) => (long)signedA[4 * i] * signedB[4 * i] + (long)signedA[4 * i + 1] * signedB[4 * i + 1] + (long)signedA[4 * i + 2] * signedB[4 * i + 2] + (long)signedA[4 * i + 3] * signedB[4 * i + 3];
+		long SU(int i) => (long)signedA[4 * i] * bb[4 * i] + (long)signedA[4 * i + 1] * bb[4 * i + 1] + (long)signedA[4 * i + 2] * bb[4 * i + 2] + (long)signedA[4 * i + 3] * bb[4 * i + 3];
+		long UU(int i) => (long)ba[4 * i] * bb[4 * i] + (long)ba[4 * i + 1] * bb[4 * i + 1] + (long)ba[4 * i + 2] * bb[4 * i + 2] + (long)ba[4 * i + 3] * bb[4 * i + 3];
+		long WSU(int i) => (long)sa[2 * i] * unsignedB[2 * i] + (long)sa[2 * i + 1] * unsignedB[2 * i + 1];
+		long WUS(int i) => (long)unsignedA[2 * i] * sb[2 * i] + (long)unsignedA[2 * i + 1] * sb[2 * i + 1];
+		long WUU(int i) => (long)unsignedA[2 * i] * unsignedB[2 * i] + (long)unsignedA[2 * i + 1] * unsignedB[2 * i + 1];
+
+		int[] ss = Expect("signed bytes times signed bytes", Each(8, i => (int)(ia[i] + SS(i))));
+		int[] ssAtEnds = Expect("signed bytes times signed bytes, at the ends", Each(8, i => (int)(ends[i] + SS(i))));
+		int[] ssStopped = Expect("signed bytes times signed bytes, stopped at the ends", Each(8, i => Saturate(ends[i] + SS(i))));
+		int[] su = Expect("signed bytes times unsigned bytes", Each(8, i => (int)(ia[i] + SU(i))));
+		int[] suAtEnds = Expect("signed bytes times unsigned bytes, at the ends", Each(8, i => (int)(ends[i] + SU(i))));
+		int[] suStopped = Expect("signed bytes times unsigned bytes, stopped at the ends", Each(8, i => Saturate(ends[i] + SU(i))));
+		uint[] uu = Expect("unsigned bytes times unsigned bytes", Each(8, i => (uint)(addends[i] + UU(i))));
+		uint[] uuAtEnds = Expect("unsigned bytes times unsigned bytes, at the end", Each(8, i => (uint)(high[i] + UU(i))));
+		uint[] uuStopped = Expect("unsigned bytes times unsigned bytes, stopped at the end", Each(8, i => SaturateUnsigned(high[i] + UU(i))));
+		int[] wsu = Expect("signed times unsigned 16 bit numbers", Each(8, i => (int)(ia[i] + WSU(i))));
+		int[] wsuAtEnds = Expect("signed times unsigned 16 bit numbers, at the ends", Each(8, i => (int)(ends[i] + WSU(i))));
+		int[] wsuStopped = Expect("signed times unsigned 16 bit numbers, stopped at the ends", Each(8, i => Saturate(ends[i] + WSU(i))));
+		int[] wus = Expect("unsigned times signed 16 bit numbers", Each(8, i => (int)(ia[i] + WUS(i))));
+		int[] wusAtEnds = Expect("unsigned times signed 16 bit numbers, at the ends", Each(8, i => (int)(ends[i] + WUS(i))));
+		int[] wusStopped = Expect("unsigned times signed 16 bit numbers, stopped at the ends", Each(8, i => Saturate(ends[i] + WUS(i))));
+		uint[] wuu = Expect("unsigned times unsigned 16 bit numbers", Each(8, i => (uint)(addends[i] + WUU(i))));
+		uint[] wuuAtEnds = Expect("unsigned times unsigned 16 bit numbers, at the end", Each(8, i => (uint)(high[i] + WUU(i))));
+		uint[] wuuStopped = Expect("unsigned times unsigned 16 bit numbers, stopped at the end", Each(8, i => SaturateUnsigned(high[i] + WUU(i))));
+
+		if (AvxVnniInt8.IsSupported)
+		{
+			Vector256<int> addend = Vector256.Create(ia), atEnds = Vector256.Create(ends);
+			Vector256<uint> unsignedAddend = Vector256.Create(addends), atHigh = Vector256.Create(high);
+			Check("AvxVnniInt8.MultiplyWideningAndAdd, signed bytes times signed bytes", ss, AvxVnniInt8.MultiplyWideningAndAdd(addend, Vector256.Create(signedA), Vector256.Create(signedB)));
+			Check("AvxVnniInt8.MultiplyWideningAndAdd, signed bytes times signed bytes, at the ends", ssAtEnds, AvxVnniInt8.MultiplyWideningAndAdd(atEnds, Vector256.Create(signedA), Vector256.Create(signedB)));
+			Check("AvxVnniInt8.MultiplyWideningAndAddSaturate, signed bytes times signed bytes", ssStopped, AvxVnniInt8.MultiplyWideningAndAddSaturate(atEnds, Vector256.Create(signedA), Vector256.Create(signedB)));
+			Check("AvxVnniInt8.MultiplyWideningAndAdd, signed bytes times unsigned bytes", su, AvxVnniInt8.MultiplyWideningAndAdd(addend, Vector256.Create(signedA), Vector256.Create(bb)));
+			Check("AvxVnniInt8.MultiplyWideningAndAdd, signed bytes times unsigned bytes, at the ends", suAtEnds, AvxVnniInt8.MultiplyWideningAndAdd(atEnds, Vector256.Create(signedA), Vector256.Create(bb)));
+			Check("AvxVnniInt8.MultiplyWideningAndAddSaturate, signed bytes times unsigned bytes", suStopped, AvxVnniInt8.MultiplyWideningAndAddSaturate(atEnds, Vector256.Create(signedA), Vector256.Create(bb)));
+			Check("AvxVnniInt8.MultiplyWideningAndAdd, unsigned bytes times unsigned bytes", uu, AvxVnniInt8.MultiplyWideningAndAdd(unsignedAddend, Vector256.Create(ba), Vector256.Create(bb)));
+			Check("AvxVnniInt8.MultiplyWideningAndAdd, unsigned bytes times unsigned bytes, at the ends", uuAtEnds, AvxVnniInt8.MultiplyWideningAndAdd(atHigh, Vector256.Create(ba), Vector256.Create(bb)));
+			Check("AvxVnniInt8.MultiplyWideningAndAddSaturate, unsigned bytes times unsigned bytes", uuStopped, AvxVnniInt8.MultiplyWideningAndAddSaturate(atHigh, Vector256.Create(ba), Vector256.Create(bb)));
+
+			// the 128 bit forms: the lower half of each
+			Check("AvxVnniInt8.MultiplyWideningAndAdd, signed bytes times signed bytes, 128", Each(4, i => ss[i]), AvxVnniInt8.MultiplyWideningAndAdd(addend.GetLower(), Vector256.Create(signedA).GetLower(), Vector256.Create(signedB).GetLower()));
+			Check("AvxVnniInt8.MultiplyWideningAndAdd, signed bytes times signed bytes, at the ends, 128", Each(4, i => ssAtEnds[i]), AvxVnniInt8.MultiplyWideningAndAdd(atEnds.GetLower(), Vector256.Create(signedA).GetLower(), Vector256.Create(signedB).GetLower()));
+			Check("AvxVnniInt8.MultiplyWideningAndAddSaturate, signed bytes times signed bytes, 128", Each(4, i => ssStopped[i]), AvxVnniInt8.MultiplyWideningAndAddSaturate(atEnds.GetLower(), Vector256.Create(signedA).GetLower(), Vector256.Create(signedB).GetLower()));
+			Check("AvxVnniInt8.MultiplyWideningAndAdd, signed bytes times unsigned bytes, 128", Each(4, i => su[i]), AvxVnniInt8.MultiplyWideningAndAdd(addend.GetLower(), Vector256.Create(signedA).GetLower(), Vector256.Create(bb).GetLower()));
+			Check("AvxVnniInt8.MultiplyWideningAndAdd, signed bytes times unsigned bytes, at the ends, 128", Each(4, i => suAtEnds[i]), AvxVnniInt8.MultiplyWideningAndAdd(atEnds.GetLower(), Vector256.Create(signedA).GetLower(), Vector256.Create(bb).GetLower()));
+			Check("AvxVnniInt8.MultiplyWideningAndAddSaturate, signed bytes times unsigned bytes, 128", Each(4, i => suStopped[i]), AvxVnniInt8.MultiplyWideningAndAddSaturate(atEnds.GetLower(), Vector256.Create(signedA).GetLower(), Vector256.Create(bb).GetLower()));
+			Check("AvxVnniInt8.MultiplyWideningAndAdd, unsigned bytes times unsigned bytes, 128", Each(4, i => uu[i]), AvxVnniInt8.MultiplyWideningAndAdd(unsignedAddend.GetLower(), Vector256.Create(ba).GetLower(), Vector256.Create(bb).GetLower()));
+			Check("AvxVnniInt8.MultiplyWideningAndAdd, unsigned bytes times unsigned bytes, at the ends, 128", Each(4, i => uuAtEnds[i]), AvxVnniInt8.MultiplyWideningAndAdd(atHigh.GetLower(), Vector256.Create(ba).GetLower(), Vector256.Create(bb).GetLower()));
+			Check("AvxVnniInt8.MultiplyWideningAndAddSaturate, unsigned bytes times unsigned bytes, 128", Each(4, i => uuStopped[i]), AvxVnniInt8.MultiplyWideningAndAddSaturate(atHigh.GetLower(), Vector256.Create(ba).GetLower(), Vector256.Create(bb).GetLower()));
+		}
+
+		if (AvxVnniInt16.IsSupported)
+		{
+			Vector256<int> addend = Vector256.Create(ia), atEnds = Vector256.Create(ends);
+			Vector256<uint> unsignedAddend = Vector256.Create(addends), atHigh = Vector256.Create(high);
+			Check("AvxVnniInt16.MultiplyWideningAndAdd, signed times unsigned 16 bit numbers", wsu, AvxVnniInt16.MultiplyWideningAndAdd(addend, Vector256.Create(sa), Vector256.Create(unsignedB)));
+			Check("AvxVnniInt16.MultiplyWideningAndAdd, signed times unsigned 16 bit numbers, at the ends", wsuAtEnds, AvxVnniInt16.MultiplyWideningAndAdd(atEnds, Vector256.Create(sa), Vector256.Create(unsignedB)));
+			Check("AvxVnniInt16.MultiplyWideningAndAddSaturate, signed times unsigned 16 bit numbers", wsuStopped, AvxVnniInt16.MultiplyWideningAndAddSaturate(atEnds, Vector256.Create(sa), Vector256.Create(unsignedB)));
+			Check("AvxVnniInt16.MultiplyWideningAndAdd, unsigned times signed 16 bit numbers", wus, AvxVnniInt16.MultiplyWideningAndAdd(addend, Vector256.Create(unsignedA), Vector256.Create(sb)));
+			Check("AvxVnniInt16.MultiplyWideningAndAdd, unsigned times signed 16 bit numbers, at the ends", wusAtEnds, AvxVnniInt16.MultiplyWideningAndAdd(atEnds, Vector256.Create(unsignedA), Vector256.Create(sb)));
+			Check("AvxVnniInt16.MultiplyWideningAndAddSaturate, unsigned times signed 16 bit numbers", wusStopped, AvxVnniInt16.MultiplyWideningAndAddSaturate(atEnds, Vector256.Create(unsignedA), Vector256.Create(sb)));
+			Check("AvxVnniInt16.MultiplyWideningAndAdd, unsigned times unsigned 16 bit numbers", wuu, AvxVnniInt16.MultiplyWideningAndAdd(unsignedAddend, Vector256.Create(unsignedA), Vector256.Create(unsignedB)));
+			Check("AvxVnniInt16.MultiplyWideningAndAdd, unsigned times unsigned 16 bit numbers, at the ends", wuuAtEnds, AvxVnniInt16.MultiplyWideningAndAdd(atHigh, Vector256.Create(unsignedA), Vector256.Create(unsignedB)));
+			Check("AvxVnniInt16.MultiplyWideningAndAddSaturate, unsigned times unsigned 16 bit numbers", wuuStopped, AvxVnniInt16.MultiplyWideningAndAddSaturate(atHigh, Vector256.Create(unsignedA), Vector256.Create(unsignedB)));
+
+			// the 128 bit forms: the lower half of each
+			Check("AvxVnniInt16.MultiplyWideningAndAdd, signed times unsigned 16 bit numbers, 128", Each(4, i => wsu[i]), AvxVnniInt16.MultiplyWideningAndAdd(addend.GetLower(), Vector256.Create(sa).GetLower(), Vector256.Create(unsignedB).GetLower()));
+			Check("AvxVnniInt16.MultiplyWideningAndAdd, signed times unsigned 16 bit numbers, at the ends, 128", Each(4, i => wsuAtEnds[i]), AvxVnniInt16.MultiplyWideningAndAdd(atEnds.GetLower(), Vector256.Create(sa).GetLower(), Vector256.Create(unsignedB).GetLower()));
+			Check("AvxVnniInt16.MultiplyWideningAndAddSaturate, signed times unsigned 16 bit numbers, 128", Each(4, i => wsuStopped[i]), AvxVnniInt16.MultiplyWideningAndAddSaturate(atEnds.GetLower(), Vector256.Create(sa).GetLower(), Vector256.Create(unsignedB).GetLower()));
+			Check("AvxVnniInt16.MultiplyWideningAndAdd, unsigned times signed 16 bit numbers, 128", Each(4, i => wus[i]), AvxVnniInt16.MultiplyWideningAndAdd(addend.GetLower(), Vector256.Create(unsignedA).GetLower(), Vector256.Create(sb).GetLower()));
+			Check("AvxVnniInt16.MultiplyWideningAndAdd, unsigned times signed 16 bit numbers, at the ends, 128", Each(4, i => wusAtEnds[i]), AvxVnniInt16.MultiplyWideningAndAdd(atEnds.GetLower(), Vector256.Create(unsignedA).GetLower(), Vector256.Create(sb).GetLower()));
+			Check("AvxVnniInt16.MultiplyWideningAndAddSaturate, unsigned times signed 16 bit numbers, 128", Each(4, i => wusStopped[i]), AvxVnniInt16.MultiplyWideningAndAddSaturate(atEnds.GetLower(), Vector256.Create(unsignedA).GetLower(), Vector256.Create(sb).GetLower()));
+			Check("AvxVnniInt16.MultiplyWideningAndAdd, unsigned times unsigned 16 bit numbers, 128", Each(4, i => wuu[i]), AvxVnniInt16.MultiplyWideningAndAdd(unsignedAddend.GetLower(), Vector256.Create(unsignedA).GetLower(), Vector256.Create(unsignedB).GetLower()));
+			Check("AvxVnniInt16.MultiplyWideningAndAdd, unsigned times unsigned 16 bit numbers, at the ends, 128", Each(4, i => wuuAtEnds[i]), AvxVnniInt16.MultiplyWideningAndAdd(atHigh.GetLower(), Vector256.Create(unsignedA).GetLower(), Vector256.Create(unsignedB).GetLower()));
+			Check("AvxVnniInt16.MultiplyWideningAndAddSaturate, unsigned times unsigned 16 bit numbers, 128", Each(4, i => wuuStopped[i]), AvxVnniInt16.MultiplyWideningAndAddSaturate(atHigh.GetLower(), Vector256.Create(unsignedA).GetLower(), Vector256.Create(unsignedB).GetLower()));
+		}
+	}
+
+	// ---- SERIALIZE: an instruction with no result; the numbers around it are what they are without it ----
+
+	private static void TestSerialize()
+	{
+		Console.WriteLine("---- serialize ----");
+		long before = 0, after = 0;
+		for (int i = 0; i < ia.Length; i++) before += ia[i];
+		if (X86Serialize.IsSupported) X86Serialize.Serialize();
+		for (int i = 0; i < ib.Length; i++) after += ib[i];
+		Expect("a sum before the instruction and one after it", before * 1000003 + after);
+	}
+
 	private static void TestNewerExtensions()
 	{
 		TestGaloisField();
 		TestWidePolynomials();
 		TestCompress();
 		TestWideProductSums();
+		TestOtherProductSums();
+		TestSerialize();
 	}
 }

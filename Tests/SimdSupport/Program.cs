@@ -174,6 +174,14 @@ internal static class Program
 		bool avx512vbmi2 = Report("X86.Avx512Vbmi2", Avx512Vbmi2.IsSupported);
 		bool avx512vbmi2vl = Report("X86.Avx512Vbmi2.VL", Avx512Vbmi2.VL.IsSupported);
 		bool avx512vnni = Report("X86.AvxVnni.V512", AvxVnni.V512.IsSupported);
+		bool avxVnniInt8 = Report("X86.AvxVnniInt8", AvxVnniInt8.IsSupported);
+		bool avxVnniInt8v512 = Report("X86.AvxVnniInt8.V512", AvxVnniInt8.V512.IsSupported);
+		bool avxVnniInt864 = Report("X86.AvxVnniInt8.X64", AvxVnniInt8.X64.IsSupported);
+		bool avxVnniInt16 = Report("X86.AvxVnniInt16", AvxVnniInt16.IsSupported);
+		bool avxVnniInt16v512 = Report("X86.AvxVnniInt16.V512", AvxVnniInt16.V512.IsSupported);
+		bool avxVnniInt1664 = Report("X86.AvxVnniInt16.X64", AvxVnniInt16.X64.IsSupported);
+		bool serialize = Report("X86.X86Serialize", X86Serialize.IsSupported);
+		bool serialize64 = Report("X86.X86Serialize.X64", X86Serialize.X64.IsSupported);
 
 		Console.WriteLine("---- extensions of ARM ----");
 		bool armAes = Report("Arm.Aes", ArmAes.IsSupported);
@@ -234,6 +242,13 @@ internal static class Program
 		Implies("X86.Avx512Vbmi2", avx512vbmi2, avx512vbmi);
 		Implies("X86.Avx512Vbmi2.VL", avx512vbmi2vl, avx512vbmi2 && avx512vbmivl);
 		Implies("X86.AvxVnni.V512", avx512vnni, avx512f);
+		Implies("X86.AvxVnniInt8", avxVnniInt8, avx2);
+		Implies("X86.AvxVnniInt8.V512", avxVnniInt8v512, avx512f);
+		Implies("X86.AvxVnniInt8.X64", avxVnniInt864, avxVnniInt8 && x64);
+		Implies("X86.AvxVnniInt16", avxVnniInt16, avx2);
+		Implies("X86.AvxVnniInt16.V512", avxVnniInt16v512, avx512f);
+		Implies("X86.AvxVnniInt16.X64", avxVnniInt1664, avxVnniInt16 && x64);
+		Implies("X86.X86Serialize.X64", serialize64, serialize && x64);
 		Implies("Avx512F.VL", avx512fvl, avx512f);
 		Implies("Avx512BW.VL", avx512bwvl, avx512bw && avx512fvl);
 		Implies("Avx512CD.VL", avx512cdvl, avx512cd && avx512fvl);
@@ -388,6 +403,11 @@ internal static class Program
 		Call("X86.Avx512Vbmi2", avx512vbmi2, () => Avx512Vbmi2.Compress(Vector512.Create((byte)1), Vector512.Create((byte)0x80), Vector512.Create((byte)3)).ToScalar());
 		Call("X86.Avx512Vbmi2.VL", avx512vbmi2vl, () => Avx512Vbmi2.VL.Compress(Vector128.Create((byte)1), Vector128.Create((byte)0x80), Vector128.Create((byte)3)).ToScalar());
 		Call("X86.AvxVnni.V512", avx512vnni, () => AvxVnni.V512.MultiplyWideningAndAdd(Vector512.Create(-1), Vector512.Create((byte)1), Vector512.Create((sbyte)1)).ToScalar());
+		Call("X86.AvxVnniInt8", avxVnniInt8, () => AvxVnniInt8.MultiplyWideningAndAdd(Vector128.Create(-1), Vector128.Create((sbyte)1), Vector128.Create((sbyte)1)).ToScalar());
+		Call("X86.AvxVnniInt8.V512", avxVnniInt8v512, () => AvxVnniInt8.V512.MultiplyWideningAndAdd(Vector512.Create(-1), Vector512.Create((sbyte)1), Vector512.Create((sbyte)1)).ToScalar());
+		Call("X86.AvxVnniInt16", avxVnniInt16, () => AvxVnniInt16.MultiplyWideningAndAdd(Vector128.Create(1), Vector128.Create((short)1), Vector128.Create((ushort)1)).ToScalar());
+		Call("X86.AvxVnniInt16.V512", avxVnniInt16v512, () => AvxVnniInt16.V512.MultiplyWideningAndAdd(Vector512.Create(1), Vector512.Create((short)1), Vector512.Create((ushort)1)).ToScalar());
+		Call("X86.X86Serialize", serialize, () => { X86Serialize.Serialize(); return 3; });
 
 		Console.WriteLine("---- the path a program takes ----");
 		float[] values = new float[19];

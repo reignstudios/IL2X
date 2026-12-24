@@ -64,6 +64,19 @@ internal sealed class LlvmVersion
 	/// </summary>
 	public bool VectorsOfCByAddress => Major >= 16;
 
+	/// <summary>
+	/// The first LLVM that knows an instruction set, for the sets LLVM 15 does not know: AVX-VNNI-INT8 came
+	/// with LLVM 16 and AVX-VNNI-INT16 with LLVM 17. An older Clang refuses the option and an older LLVM
+	/// ignores the feature, so a build with such a set is refused there
+	/// (<see cref="LlvmTargetDescription.CanBuild"/>). <see cref="Oldest"/> for every other set.
+	/// </summary>
+	public static int FirstWith(InstructionSet set) => set switch
+	{
+		InstructionSet.AvxVnniInt8 => 16,
+		InstructionSet.AvxVnniInt16 => 17,
+		_ => Oldest
+	};
+
 	// ---- which LLVM a Clang is ----
 
 	/// <summary>The LLVM of a Clang, asked once for each path. A Clang that does not say goes as the newest.</summary>

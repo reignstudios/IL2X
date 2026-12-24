@@ -70,6 +70,18 @@ namespace IL2X
 		PclmulqdqV256,
 		/// <summary>VPCLMULQDQ on 512 bit vectors, the class Pclmulqdq.V512: there in a build with vpclmulqdq for x86-64-v4.</summary>
 		PclmulqdqV512,
+		/// <summary>AVX-VNNI-INT8: the sums of products of AVX-VNNI for the other signs of bytes (--simd-extension avxvnniint8, on top of x86-64-v3).</summary>
+		AvxVnniInt8,
+		/// <summary>AVX-VNNI-INT16: the same for 16 bit numbers with an unsigned side (--simd-extension avxvnniint16, on top of x86-64-v3).</summary>
+		AvxVnniInt16,
+		/// <summary>
+		/// AVX10.2, of which IL2X has only the classes AvxVnniInt8.V512 and AvxVnniInt16.V512: the instructions of
+		/// those two sets on 512 bit vectors exist in no other form. No option names it and no build has it, so
+		/// the two classes report false and their methods throw.
+		/// </summary>
+		Avx10v2,
+		/// <summary>SERIALIZE, the class X86Serialize (--simd-extension serialize, on top of x86-64-v1).</summary>
+		X86Serialize,
 
 		// ---- ARM ----
 		/// <summary>Instructions every ARM CPU has; supported whenever intrinsics are compiled for ARM.</summary>

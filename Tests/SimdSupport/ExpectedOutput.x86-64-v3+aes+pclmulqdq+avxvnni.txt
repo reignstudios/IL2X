@@ -53,6 +53,14 @@ X86.Pclmulqdq.V512: no
 X86.Avx512Vbmi2: no
 X86.Avx512Vbmi2.VL: no
 X86.AvxVnni.V512: no
+X86.AvxVnniInt8: no
+X86.AvxVnniInt8.V512: no
+X86.AvxVnniInt8.X64: no
+X86.AvxVnniInt16: no
+X86.AvxVnniInt16.V512: no
+X86.AvxVnniInt16.X64: no
+X86.X86Serialize: no
+X86.X86Serialize.X64: no
 ---- extensions of ARM ----
 Arm.Aes: no
 Arm.Crc32: no
@@ -153,5 +161,10 @@ X86.Pclmulqdq.V512: PlatformNotSupportedException
 X86.Avx512Vbmi2: PlatformNotSupportedException
 X86.Avx512Vbmi2.VL: PlatformNotSupportedException
 X86.AvxVnni.V512: PlatformNotSupportedException
+X86.AvxVnniInt8: PlatformNotSupportedException
+X86.AvxVnniInt8.V512: PlatformNotSupportedException
+X86.AvxVnniInt16: PlatformNotSupportedException
+X86.AvxVnniInt16.V512: PlatformNotSupportedException
+X86.X86Serialize: PlatformNotSupportedException
 ---- the path a program takes ----
 sum: 190 (avx)
