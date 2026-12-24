@@ -1,0 +1,282 @@
+using System.Diagnostics;
+using System.Text;
+using IL2X.Core;
+using IL2X.Emitter.Java;
+using IL2X.Emitter.Java.Toolchains;
+
+namespace IL2X.CLI;
+
+// The tests on the Java target: every test is compiled to a jar and run with a Java of this machine.
+//
+// The target is a subset of IL2X, so a run has two kinds of tests it leaves out, each with its reason:
+//   * not for this target: tests of what a program of this target does not have (native code, the
+//     collector of IL2X, the instruction sets of a processor), by name, and tests with unsafe code, which
+//     the compiler says of the program;
+//   * not yet: tests that need something the target does not have so far, by what the compiler says. A
+//     test of that kind that runs and passes all the same counts as passed.
+// What is left has to pass.
+internal static partial class TestCommand
+{
+	/// <summary>The options of a test run on the Java target: it has none of the options of the C target.</summary>
+	private static readonly HashSet<string> javaTestOptions =
+	[
+		"--tests", "--filter", "--target", "--platform", "--no-build-tests", "--timeout", "--3rdparty", "--java-home",
+		"--no-inline", "--no-optimize", "-v", "--verbose"
+	];
+
+	private const string NoNativeCode = "calls native code, which a program of the Java target does not have";
+	private const string OwnCollector = "tests the collector of IL2X; the collector of a program of the Java target is the one of the JVM";
+	private const string ProcessorInstructions = "tests the instruction sets of a processor; the JVM compiles for the one it runs on";
+
+	/// <summary>The tests of what a program of the Java target does not have, with the reason.</summary>
+	private static readonly Dictionary<string, string> NotForJava = new(StringComparer.Ordinal)
+	{
+		["BStrStrings"] = NoNativeCode,
+		["BuiltInComMethods"] = NoNativeCode,
+		["CallbackException"] = NoNativeCode,
+		["CallbackThreads"] = NoNativeCode,
+		["ComDataTypes"] = NoNativeCode,
+		["ComDetails"] = NoNativeCode,
+		["ComStrategies"] = NoNativeCode,
+		["ComWrappersNative"] = NoNativeCode,
+		["ComWrappersObjects"] = NoNativeCode,
+		["DirectPInvoke"] = NoNativeCode,
+		["DirectPInvokeMissing"] = NoNativeCode,
+		["DllImportResolvers"] = NoNativeCode,
+		["GeneratedCom"] = NoNativeCode,
+		["GeneratedInteropHelpers"] = NoNativeCode,
+		["HResultImports"] = NoNativeCode,
+		["Interop"] = NoNativeCode,
+		["InteropMemory"] = NoNativeCode,
+		["LibraryImport"] = NoNativeCode,
+		["MarshalEnums"] = NoNativeCode,
+		["MarshalObjectTypes"] = NoNativeCode,
+		["NativeCallRoots"] = NoNativeCode,
+		["NativeInterop"] = NoNativeCode,
+		["NativeLibrary"] = NoNativeCode,
+		["NativeMethodPointers"] = NoNativeCode,
+		["NativeThreadDetach"] = NoNativeCode,
+		["NativeThreadDetachNoThreads"] = NoNativeCode,
+		["PInvoke"] = NoNativeCode,
+
+		["GcCells"] = OwnCollector,
+		["GcConservativeHazards"] = OwnCollector,
+		["GcDirectoryOutOfMemory"] = OwnCollector,
+		["GcMutatorBench"] = OwnCollector,
+		["GcNativeHeapBusy"] = OwnCollector,
+		["GcPageTableGrowth"] = OwnCollector,
+		["GcTransitions"] = OwnCollector,
+		["LiveSlots"] = OwnCollector,
+
+		["HardwareIntrinsics"] = ProcessorInstructions,
+		["Neon"] = ProcessorInstructions,
+		["Sve"] = ProcessorInstructions,
+		["Sve2"] = ProcessorInstructions,
+		["VectorBench"] = ProcessorInstructions
+	};
+
+	/// <summary>
+	/// What the compiler says of a program that needs something the Java target does not have yet: the
+	/// messages of its emitter, and those for a member or a type its core library does not have.
+	/// </summary>
+	private static string? NotYetOnJava(DiagnosticBag diagnostics)
+	{
+		static bool Fits(Diagnostic diagnostic) =>
+			!diagnostic.Message.Contains(JavaDiagnostics.Unsafe, StringComparison.Ordinal)
+			&& (diagnostic.Message.Contains(JavaDiagnostics.NotYet, StringComparison.Ordinal)
+				|| diagnostic.Message.Contains("throws NotSupportedException when reached)", StringComparison.Ordinal)
+				|| diagnostic.Message.Contains(" is named as reflectable, but ", StringComparison.Ordinal)
+				|| diagnostic.Message.StartsWith("The core library does not define ", StringComparison.Ordinal)
+				|| diagnostic.Message.StartsWith("The core library has no ", StringComparison.Ordinal));
+
+		// an error says why nothing was built; without one, the first place that was left out
+		var found = diagnostics.All.FirstOrDefault(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error && Fits(diagnostic))
+			?? diagnostics.All.FirstOrDefault(diagnostic => !diagnostic.Summary && diagnostic.Severity != DiagnosticSeverity.Info && Fits(diagnostic));
+		if (found == null) return null;
+
+		string message = found.Message.Replace(" (throws NotSupportedException when reached)", "").Replace(" (code that uses the type throws NotSupportedException when reached)", "");
+		const int most = 160;
+		return message.Length <= most ? message : message[..most] + "...";
+	}
+
+	/// <summary>The program has unsafe code, which the Java target never compiles.</summary>
+	private static bool HasUnsafeCode(DiagnosticBag diagnostics)
+	{
+		return diagnostics.All.Any(diagnostic => diagnostic.Message.Contains(JavaDiagnostics.Unsafe, StringComparison.Ordinal));
+	}
+
+	private static int RunJavaTests(string? testsDirectory, List<string> filters, List<string> given, PlatformDescription? platform, string? javaHome,
+		bool buildTests, bool verbose, int timeoutSeconds, string? thirdParty, OptimizationDescription optimization)
+	{
+		CommandLine.RequireJavaOptions(given, javaTestOptions);
+
+		var probe = new JavaTargetDescription();
+		if (platform != null) probe.Platform = platform;
+		if (!probe.CanBuild(out string cannotBuild))
+		{
+			Console.Error.WriteLine("error: " + cannotBuild);
+			return 1;
+		}
+
+		// without a Java no test can run: an error of the run, before anything is built, not of every test
+		var java = JavaRuntime.Find(javaHome, out string noJava);
+		if (java == null)
+		{
+			Console.Error.WriteLine("error: " + noJava + ". The tests of the Java target run each program with a Java of this machine; --java-home <dir> names one.");
+			return 1;
+		}
+		if (java.Version.Release < probe.Version.Release)
+		{
+			Console.Error.WriteLine($"error: The programs are compiled for {probe.Version} ({probe.Platform.Id}), and {java.Executable} is {java.Version}, which does not run them.");
+			return 1;
+		}
+
+		testsDirectory = testsDirectory != null ? Path.GetFullPath(testsDirectory) : FindTestsDirectory();
+		if (testsDirectory == null || !Directory.Exists(testsDirectory))
+		{
+			Console.Error.WriteLine("error: The tests directory was not found. Pass it with --tests <dir>.");
+			return 1;
+		}
+		if (buildTests && !BuildTestPrograms(testsDirectory, verbose)) return 1;
+
+		var tests = FindTests(testsDirectory, filters);
+		if (tests.Count == 0)
+		{
+			Console.Error.WriteLine($"error: No tests were found in {testsDirectory}" + (filters.Count != 0 ? " that match the filter" : ""));
+			return 1;
+		}
+
+		string toolchain = probe.TargetName;
+		Console.WriteLine($"Running {tests.Count} tests with {toolchain} for {probe.Platform.Id}");
+		Console.WriteLine($"The programs run on {java.VersionText}: {java.Executable}");
+		Console.WriteLine();
+
+		int passed = 0;
+		int notForTarget = 0;
+		int notYet = 0;
+		var failures = new List<string>();
+		var skipReasons = new Dictionary<string, int>(StringComparer.Ordinal);
+		var stopwatch = Stopwatch.StartNew();
+
+		void Skip(string label, string kind, string reason, ref int count)
+		{
+			++count;
+			string text = kind + ": " + reason;
+			skipReasons[text] = skipReasons.GetValueOrDefault(text) + 1;
+			Console.WriteLine($"SKIP  {label}: {text}");
+		}
+
+		foreach (var test in tests)
+		{
+			string label = $"{test.Name} [{toolchain}]";
+			if (NotForJava.TryGetValue(test.Name, out string? never))
+			{
+				Skip(label, "not for this target", never, ref notForTarget);
+				continue;
+			}
+			if (test.ExpectedErrors.Length != 0)
+			{
+				Skip(label, "not for this target", "a program the C target has to refuse", ref notForTarget);
+				continue;
+			}
+
+			var description = new CompilerDescription
+			{
+				InputAssemblyPath = test.ProgramPath,
+				OutputDirectory = Path.Combine(testsDirectory, "out", test.Name),
+				ThirdPartyDirectory = thirdParty
+			};
+			description.Optimization.OptimizeIL = optimization.OptimizeIL;
+			description.Optimization.InlineMethods = optimization.InlineMethods;
+			description.Reflectable.AddRange(test.Reflectable);
+
+			var target = new JavaTargetDescription();
+			if (platform != null) target.Platform = platform;
+			description.Target = target;
+
+			CompilationResult result;
+			try
+			{
+				result = new Compiler().Compile(description);
+			}
+			catch (Exception exception)
+			{
+				// a crash of the compiler is a failure of this test, not of the test run
+				result = new CompilationResult();
+				result.Diagnostics.Error("Internal compiler error: " + exception);
+			}
+
+			string? jar = result.Output?.Executable?.Path;
+			string? failure;
+			if (jar != null)
+			{
+				string? expected = null;
+				string ownOutput = Path.Combine(test.ProjectDirectory, "ExpectedOutput.java.txt");
+				if (test.ExpectedOutput != null) expected = File.Exists(ownOutput) ? Normalize(File.ReadAllText(ownOutput)) : test.ExpectedOutput;
+				failure = RunJavaTest(test, java, jar, expected, timeoutSeconds);
+			}
+			else
+			{
+				failure = "did not compile\n" + DescribeErrors(result.Diagnostics, verbose);
+			}
+
+			if (failure == null)
+			{
+				++passed;
+				Console.WriteLine($"PASS  {label}");
+			}
+			else if (NotYetOnJava(result.Diagnostics) is { } missing)
+			{
+				// before unsafe code: a number in place of a reference is also what is left of a type the core library does not have
+				Skip(label, "not yet", missing, ref notYet);
+			}
+			else if (HasUnsafeCode(result.Diagnostics))
+			{
+				Skip(label, "not for this target", "has unsafe code", ref notForTarget);
+			}
+			else
+			{
+				failures.Add(label);
+				Console.WriteLine($"FAIL  {label}: {Indent(failure)}");
+			}
+
+			if (verbose)
+			{
+				foreach (var diagnostic in result.Diagnostics.All.Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Warning))
+				{
+					Console.WriteLine("      " + Indent(diagnostic.ToString()));
+				}
+			}
+		}
+
+		Console.WriteLine();
+		Console.WriteLine($"{passed} passed, {failures.Count} failed, {notYet} not yet, {notForTarget} not for this target in {stopwatch.Elapsed.TotalSeconds:F1}s");
+		foreach (var pair in skipReasons.OrderByDescending(pair => pair.Value).ThenBy(pair => pair.Key, StringComparer.Ordinal)) Console.WriteLine($"  skipped ({pair.Value}): {pair.Key}");
+		foreach (string failure in failures) Console.WriteLine($"  failed: {failure}");
+		return failures.Count == 0 ? 0 : 1;
+	}
+
+	/// <summary>Runs the jar of one test with <c>java -jar</c>. Returns null when it behaved as expected, otherwise what went wrong.</summary>
+	private static string? RunJavaTest(TestCase test, JavaRuntime java, string jar, string? expectedOutput, int timeoutSeconds)
+	{
+		var startInfo = new ProcessStartInfo(java.Executable)
+		{
+			WorkingDirectory = Path.GetDirectoryName(jar)!,
+			UseShellExecute = false,
+			CreateNoWindow = true,
+			RedirectStandardInput = true,
+			RedirectStandardOutput = true,
+			RedirectStandardError = true,
+			StandardOutputEncoding = Encoding.UTF8,
+			StandardErrorEncoding = Encoding.UTF8
+		};
+
+		// every class is verified, also where a JVM would trust it: a class file the emitter got wrong fails here
+		startInfo.ArgumentList.Add("-Xverify:all");
+		startInfo.ArgumentList.Add("-jar");
+		startInfo.ArgumentList.Add(jar);
+		foreach (string argument in test.Arguments) startInfo.ArgumentList.Add(argument);
+
+		return RunProcess(test, startInfo, expectedOutput, timeoutSeconds, out _);
+	}
+}

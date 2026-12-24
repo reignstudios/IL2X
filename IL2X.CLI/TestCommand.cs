@@ -14,7 +14,7 @@ namespace IL2X.CLI;
 /// target with one C compiler, or the LLVM target) in every requested configuration, runs the result and
 /// compares its exit code and output with what the test expects.
 /// </summary>
-internal static class TestCommand
+internal static partial class TestCommand
 {
 	public const string Help = """
 		il2x test [options]
@@ -30,7 +30,8 @@ internal static class TestCommand
 		a file Input.txt what the program reads from its standard input (empty when there is no file).
 		A test whose output depends on the SIMD level can have a file for a run with that level
 		next to it, named after the level: ExpectedOutput.x86-64-v1.txt, ...
-		A test whose output differs on the LLVM target has ExpectedOutput.llvm.txt for it.
+		A test whose output differs on the LLVM target has ExpectedOutput.llvm.txt for it, and one
+		whose output differs on the Java target ExpectedOutput.java.txt.
 		The compiler is given the assembly of a test; with <IL2XInput> in the project file it is given
 		the executable of the program instead ('launcher') or the program published as a single file
 		('single-file', which the project publishes to the directory 'single' of its output).
@@ -48,13 +49,25 @@ internal static class TestCommand
 		Options:
 		  --tests <dir>            Directory with the test projects (default: 'Tests', found automatically).
 		  --filter <text>          Only run tests whose name contains the text. Repeatable.
-		  --target <name>          The target to test: c (the default) or llvm. One per run. The LLVM target
+		  --target <name>          The target to test: c (the default), llvm or java. One per run. The LLVM target
 		                           is built with the Clang it finds on its own (the one of the Visual Studio
 		                           LLVM toolset on Windows, the one on the PATH on Linux and macOS), in one layout. With it the options of a run are --tests,
 		                           --filter, --gc (portable, none), --gc-stress, --gc-roots, --platform, --configuration,
 		                           --no-build-tests, --timeout, --3rdparty, --simd, --simd-vector, --simd-extension, --no-simd,
 		                           --jit, the pipeline options and --verbose: every other one is an error,
 		                           --compiler too.
+		                           The Java target compiles every test to a jar and runs it with a Java of
+		                           this machine (--java-home). Its tests are in one of four groups: passed,
+		                           failed, not yet (the test needs something the target does not have so
+		                           far, by what the compiler says) and not for this target (native code, the
+		                           collector of IL2X, instruction sets of a processor, unsafe code). With it
+		                           the options of a run are --tests, --filter, --platform (a release of
+		                           Java: javase-17), --java-home, --no-build-tests, --timeout, --3rdparty,
+		                           --no-inline, --no-optimize and --verbose: every other one is an error.
+		  --java-home <dir>        Java target: the Java that runs the programs, by the directory its bin
+		                           directory is in (default: the environment variable IL2X_JAVA_HOME, then
+		                           java on the PATH, then JAVA_HOME). It has to be the release of the
+		                           platform or a newer one. One per run: another Java is another run.
 		  --jit                    LLVM target, release builds: build every test with --jit and start it
 		                           three times. The first start has to compile the program, the second and
 		                           third have to run it from the cache without compiling. The cache of the
@@ -222,6 +235,8 @@ internal static class TestCommand
 		var filters = new List<string>();
 		var given = new List<string>();
 		bool llvm = false;
+		bool java = false;
+		string? javaHome = null;
 		bool targetNamed = false;
 		CCompiler? named = null;
 		var collectors = new List<CGarbageCollector>();
@@ -259,14 +274,14 @@ internal static class TestCommand
 				case "--tests": testsDirectory = reader.Value(option); break;
 				case "--filter": filters.Add(reader.Value(option)); break;
 				case "--target":
-					llvm = CommandLine.ParseTarget(reader.Value(option), targetNamed) switch
-					{
-						EmitTarget.C => false,
-						EmitTarget.Llvm => true,
-						_ => throw new UsageException("The tests cannot run on the Java target yet: it is under construction")
-					};
+				{
+					var target = CommandLine.ParseTarget(reader.Value(option), targetNamed);
+					llvm = target == EmitTarget.Llvm;
+					java = target == EmitTarget.Java;
 					targetNamed = true;
 					break;
+				}
+				case "--java-home": javaHome = reader.Value(option); break;
 				case "--compiler": named = CommandLine.ParseCompiler(reader.Value(option), named); break;
 				case "--configuration": configuration = CommandLine.ParseConfiguration(reader.Value(option)); break;
 				case "--3rdparty": thirdParty = reader.Value(option); break;
@@ -336,6 +351,8 @@ internal static class TestCommand
 			if (given.Count != 1) throw new UsageException("--package-results reads the results of a package and builds nothing: it takes no other option");
 			return CheckPackage(packageResults);
 		}
+		if (javaHome != null && !java) throw new UsageException("--java-home is an option of the Java target and needs --target java");
+		if (java) return RunJavaTests(testsDirectory, filters, given, platform, javaHome, buildTests, verbose, timeoutSeconds, thirdParty, optimization);
 		if (jit && !llvm) throw new UsageException("--jit is an option of the LLVM target and needs --target llvm");
 		if (preciseRootsNamed != null && !llvm) throw new UsageException(CommandLine.GcRootsNeedsLlvm);
 		bool preciseRoots = preciseRootsNamed == true;
@@ -933,7 +950,16 @@ internal static class TestCommand
 		{
 			foreach (string argument in test.Arguments) startInfo.ArgumentList.Add(argument);
 		}
+		return RunProcess(test, startInfo, expectedOutput, timeoutSeconds, out standardError);
+	}
 
+	/// <summary>
+	/// Starts the process of one test, gives it the input of the test and compares its exit code and its
+	/// output with what the test expects. Returns null when both are right, otherwise what went wrong.
+	/// </summary>
+	private static string? RunProcess(TestCase test, ProcessStartInfo startInfo, string? expectedOutput, int timeoutSeconds, out string standardError)
+	{
+		standardError = "";
 		using var process = new Process { StartInfo = startInfo };
 		try
 		{

@@ -1,0 +1,51 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    IL2X.CoreLib.Java is the core library of the Java target. It shares no file with the core libraries of
+    the native targets but the attributes the compiler itself reads (IL2X.CoreLib.Common/IL2X/*.cs, which
+    IL2X.Core compiles too): every other file is its own, so that it can be changed for the JVM without a
+    thought for the other targets. It has no unsafe code and no native half: what a native target has in C
+    is here a call of a class of Java ([NativeExtern(NativeTarget.Java, ...)], see IL2X/JavaClassAttribute.cs).
+
+    A core library is a standalone assembly: it defines System.Object and friends itself and references no
+    other assembly. The framework references the SDK adds are stripped below.
+  -->
+  <PropertyGroup>
+    <AssemblyName>IL2X.CoreLib.Java</AssemblyName>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>false</AllowUnsafeBlocks>
+    <RootNamespace />
+
+    <NoStdLib>true</NoStdLib>
+    <NoConfig>true</NoConfig>
+    <DisableImplicitFrameworkReferences>true</DisableImplicitFrameworkReferences>
+    <RuntimeMetadataVersion>v4.0.30319</RuntimeMetadataVersion>
+    <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
+    <GenerateTargetFrameworkAttribute>false</GenerateTargetFrameworkAttribute>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <ProduceReferenceAssembly>false</ProduceReferenceAssembly>
+    <Deterministic>true</Deterministic>
+    <DebugType>portable</DebugType>
+
+    <!-- The IL of the core library ends up in every compiled program, so it is always built optimized. -->
+    <Optimize>true</Optimize>
+
+    <!-- CS0626/CS0824: extern members are implemented by the emitter or mapped with [NativeExtern]. -->
+    <NoWarn>$(NoWarn);CS0626;CS0824;CS0169;CS0649;CA1050</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- The attributes the compiler reads, shared as source so both sides agree on names and values. -->
+    <Compile Include="..\IL2X.CoreLib.Common\IL2X\*.cs" Link="IL2X\%(Filename)%(Extension)" />
+  </ItemGroup>
+
+  <Target Name="IL2XRemoveFrameworkReferences" BeforeTargets="BeforeCompile" AfterTargets="FindReferenceAssembliesForReferences">
+    <ItemGroup>
+      <ReferencePathWithRefAssemblies Remove="@(ReferencePathWithRefAssemblies)" />
+      <ReferencePath Remove="@(ReferencePath)" />
+    </ItemGroup>
+  </Target>
+
+</Project>

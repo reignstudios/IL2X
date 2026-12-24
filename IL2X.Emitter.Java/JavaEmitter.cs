@@ -1,22 +1,124 @@
+using IL2X.Core.TypeSystem;
+using IL2X.Emitter.Java.ClassFile;
+
 namespace IL2X.Emitter.Java;
 
 /// <summary>
-/// Writes a compiled program as class files of the JVM, packed into one jar.
-///
-/// So far only what writes class files and jars is there (<see cref="ClassFile"/>); the code that turns
-/// the methods of a program into them is the next step, so every program is an error for now.
+/// Writes a compiled program as class files of the JVM, packed into one jar that <c>java -jar</c> runs:
+/// a class for each type (<see cref="JavaTypeEmitter"/>), with the code of its methods
+/// (<see cref="JavaMethodEmitter"/>), and one class with the <c>main</c> Java starts.
 /// </summary>
 public sealed class JavaEmitter : IEmitter
 {
 	public EmitResult Emit(EmitContext context)
 	{
-		context.Diagnostics.Error("The Java target cannot compile a program yet: it is under construction");
-		return new EmitResult
+		var target = (JavaTargetDescription)context.Target;
+		var program = context.Program;
+		var diagnostics = context.Diagnostics;
+		var result = new EmitResult { TargetName = target.TargetName, Simd = context.Simd, OutputDirectory = context.OutputDirectory };
+		var state = new JavaEmitState(program, target.Version, diagnostics, context.Compiler.TreatUnsupportedCodeAsError);
+
+		try
 		{
-			TargetName = context.Target.TargetName,
-			Simd = context.Simd,
-			OutputDirectory = context.OutputDirectory,
-			Success = false
-		};
+			// ---- the classes: every type the program uses, and every type a method of the program is in
+			var withClass = new List<ResolvedType>();
+			var seen = new HashSet<ResolvedType>();
+			void Add(ResolvedType type)
+			{
+				if (!seen.Add(type) || !JavaTypeEmitter.HasClass(state, type)) return;
+
+				// a base class is written before the classes derived from it, so the names do not depend on who is used first
+				if (type.BaseType is { } baseType) Add(baseType);
+				withClass.Add(type);
+			}
+			foreach (var type in program.UsedTypes) Add(type);
+			foreach (var method in program.Methods) Add(method.DeclaringType);
+
+			foreach (var type in withClass) state.AddClass(type, JavaTypeEmitter.Create(state, type));
+			foreach (var type in withClass) JavaTypeEmitter.Emit(state, type, state.ClassOf(type)!);
+
+			var main = EmitMain(state);
+			if (diagnostics.HasErrors) return result;
+
+			if (state.NotCompiled != 0)
+			{
+				diagnostics.SummaryWarning($"{state.NotCompiled} method(s) use something the Java target does not have yet and throw when they are called");
+			}
+
+			// ---- the jar
+			var jar = new JarWriter { MainClass = main.Name };
+			foreach (var writer in state.Classes) AddClass(jar, writer, diagnostics);
+			AddClass(jar, main, diagnostics);
+			if (diagnostics.HasErrors) return result;
+
+			string directory = Path.Combine(context.OutputDirectory, "bin");
+			Directory.CreateDirectory(directory);
+			string file = Path.Combine(directory, program.Name + ".jar");
+			jar.Write(file);
+
+			result.GeneratedFiles.Add(Path.GetRelativePath(context.OutputDirectory, file));
+			result.Executable = new BuiltExecutable("java", file);
+			result.Success = true;
+		}
+		catch (CompilationException exception)
+		{
+			diagnostics.Error(exception.Message);
+		}
+		return result;
+	}
+
+	private static void AddClass(JarWriter jar, ClassWriter writer, DiagnosticBag diagnostics)
+	{
+		try
+		{
+			jar.AddClass(writer);
+		}
+		catch (ClassFileLimitException exception)
+		{
+			diagnostics.Error($"A class file of the JVM has no room for the class {writer.Name}: {exception.Message}");
+		}
+		catch (InvalidOperationException exception)
+		{
+			diagnostics.Error($"Internal error of the Java emitter in the class {writer.Name}: {exception.Message}");
+		}
+	}
+
+	/// <summary>
+	/// The class Java starts: its <c>main</c> runs the module initializers, calls the entry point of the
+	/// program with the arguments Java was given, and ends the JVM with the number an entry point returns.
+	/// </summary>
+	private static ClassWriter EmitMain(JavaEmitState state)
+	{
+		var program = state.Program;
+		var names = state.Names;
+		var entry = program.EntryPoint;
+
+		var writer = new ClassWriter(state.Version, Access.Public | Access.Final | Access.Super, JavaNames.MainClass, "java/lang/Object");
+		var code = writer.AddMethod(Access.Public | Access.Static, "main", "([Ljava/lang/String;)V");
+
+		// module initializers run before any other code of their assembly
+		foreach (var initialized in program.ModuleInitializers)
+		{
+			if (state.ClassOf(initialized) != null) code.InvokeStatic(names.HomeClass(initialized), JavaTypeEmitter.InitMethod, "()V");
+		}
+
+		if (entry.ParameterTypes.Count != 0)
+		{
+			// Java passes the arguments without the name of the program, as .NET does
+			code.Load(code.Parameter(0));
+			if (program.CreateArguments is { } create)
+			{
+				if (names.MethodDescriptor(create) != "([Ljava/lang/String;)[Ljava/lang/String;")
+				{
+					throw new CompilationException($"{create.FullName} of the core library has to take the arguments of Java, a string[], and return the string[] the entry point gets");
+				}
+				code.InvokeStatic(names.HomeClass(create.DeclaringType), names.MethodName(create), names.MethodDescriptor(create));
+			}
+		}
+		code.InvokeStatic(names.HomeClass(entry.DeclaringType), names.MethodName(entry), names.MethodDescriptor(entry));
+
+		if (entry.ReturnType.Kind != ResolvedTypeKind.Void) code.InvokeStatic("java/lang/System", "exit", "(I)V");
+		code.Return();
+		return writer;
 	}
 }

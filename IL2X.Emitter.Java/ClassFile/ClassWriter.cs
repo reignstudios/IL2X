@@ -62,6 +62,17 @@ public sealed class ClassWriter
 		return code;
 	}
 
+	/// <summary>
+	/// Throws away what was written of the code of a method and returns a builder to write it anew. What
+	/// the first attempt added to the constants of the class stays there.
+	/// </summary>
+	public CodeBuilder RestartMethod(CodeBuilder code, string name, string descriptor)
+	{
+		var method = methods.Find(candidate => candidate.Code == code) ?? throw new ArgumentException("the code is not the code of a method of this class", nameof(code));
+		method.Code = new CodeBuilder(Constants, Name, (method.Access & Access.Static) != 0, name, descriptor, version.HasStackMapFrames);
+		return method.Code;
+	}
+
 	/// <summary>A method without code: an abstract method, or one of an interface.</summary>
 	public void AddAbstractMethod(int access, string name, string descriptor)
 	{

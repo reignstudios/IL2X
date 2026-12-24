@@ -50,7 +50,7 @@ A run compiles the program for **one target and one C compiler**. Building it fo
 
 | Option | Values | Default | Meaning |
 |--------|--------|---------|---------|
-| `--target` | `c`, `llvm`, `java` | `c` | The emit target (backend). Only one per run. `c` generates C and builds it with a C compiler ([C target options](#c-target-options)); `llvm` generates LLVM IR and builds it with the Clang of Visual Studio ([LLVM target options](#llvm-target-options)); `java` writes class files of the JVM in a jar ([Java target options](#java-target-options), under construction). |
+| `--target` | `c`, `llvm`, `java` | `c` | The emit target (backend). Only one per run. `c` generates C and builds it with a C compiler ([C target options](#c-target-options)); `llvm` generates LLVM IR and builds it with the Clang of Visual Studio ([LLVM target options](#llvm-target-options)); `java` writes class files of the JVM in a jar that `java -jar` runs ([Java target options](#java-target-options), under construction). |
 | `--target-output` | directory | the target name | Output subdirectory under `--output` for the target. |
 | `--platform` | `win-11`, `win-10`, `win-7`, `linux`, `macos` | inferred from the host OS (Windows 11 build ≥22000 → `win-11`, else `win-10` / `win-7`; macOS → `macos`; Linux → `linux`) | OS / API floor for every emitter. Orthogonal to `--target` (emit backend), `--compiler`, and `--arch`. See **What `--platform` decides** below. The Java target has platforms of its own, which name a release of Java and no system: `javase-17`, its default ([Java target options](#java-target-options)). Such a platform is an error with any other target, and any other platform is an error with `--target java`. |
 
@@ -472,11 +472,18 @@ A program that throws as a matter of course and has few `finally` blocks on the 
 
 `--target java` writes the program as class files of the JVM, packed into one jar that `java -jar` runs on any system and any processor. The compiler writes the class files itself: it writes no Java source and runs no Java compiler, so **publishing needs no Java on the machine**. Only running the program does.
 
-**The target is under construction and compiles no program yet.** What is there is the part that writes class files and jars; a publish ends with an error until the next step is in.
+**The target is under construction.** It compiles programs of classes, interfaces, arrays, strings, numbers and control flow. What it does not compile yet (structs, `try` blocks, delegates, generics of the core library, most of the library) does not stop a publish: each method that uses such a thing becomes a method that throws when it is reached, with a warning that names it, and the run ends with their count. With `--strict` each is an error and no jar is written. [SPEC.md](SPEC.md#programs-of-the-java-target) says how a program of this target behaves.
 
 ```
-il2x publish App.dll --target java
+il2x publish App.dll --target java -o out
+java -jar out/java/bin/App.jar
 ```
+
+```
+warning: Exception handlers (try, catch, finally): not supported by the Java target yet (throws NotSupportedException when reached) [Program::Main()]
+```
+
+The jar is `<output>/java/bin/<Program>.jar`, and it is the whole program: its classes, those of the core library it uses, and a manifest that names the class to start (`IL2X/Main`). The same program gives the same jar, byte for byte.
 
 | Option | Values | Default | Meaning |
 |--------|--------|---------|---------|
@@ -493,7 +500,8 @@ Besides it the options of a run are `--output`, `--corelib`, `--reference-path`,
 error: --gc cannot be used with --target java: the collector of the program is the one of the JVM
 ```
 
-- **The target is a subset of IL2X.** Unsafe code (pointers, `stackalloc` outside a span, P/Invoke) is not compiled for it, and its core library (`IL2X.CoreLib.Java.dll`) is one of its own with fewer types than the one of the C target.
+- **The target is a subset of IL2X.** Unsafe code (pointers, `stackalloc` outside a span, P/Invoke) is not compiled for it, now or later: a method with such code becomes one that throws, with the warning `Unsafe code is not compiled for the Java target: ...`. Its core library (`IL2X.CoreLib.Java.dll`) is one of its own with fewer types than the one of the C target.
+- **Running the program needs a Java of the platform or a newer one** (`java -jar`). The tests run on Eclipse Temurin 25 and Oracle JDK 27 ([Testing the Java target](#testing-the-java-target)).
 - **Older JVMs.** The class files use nothing the JVM got after Java 8 (no `invokedynamic`, no method handles, no dynamic constants), so a platform for an older Java is a matter of the class library the core library calls, not of the code. There is none yet.
 
 ### Direct P/Invoke
@@ -802,7 +810,8 @@ Each test is a console project under the tests directory. Project metadata can s
 |--------|--------|---------|---------|
 | `--tests` | directory | `Tests` (found automatically) | Directory of test projects. |
 | `--filter` | text (repeatable) | all tests | Only tests whose name contains the text. |
-| `--target` | `c`, `llvm` | `c` | The target to test. One per run: the option given twice is an error; testing another target is another run. See [Testing the LLVM target](#testing-the-llvm-target). |
+| `--target` | `c`, `llvm`, `java` | `c` | The target to test. One per run: the option given twice is an error; testing another target is another run. See [Testing the LLVM target](#testing-the-llvm-target) and [Testing the Java target](#testing-the-java-target). |
+| `--java-home` | directory | `IL2X_JAVA_HOME`, then `java` on the `PATH`, then `JAVA_HOME` | Java target only: the Java that runs the programs, by the directory its `bin` directory is in. See [Testing the Java target](#testing-the-java-target). |
 | `--compiler` | same names as publish | first installed **desktop** compiler, as publish | The compiler to test. One per run: a list, or the option given twice, is an error; testing another compiler is another run. Hosted ones only when named. |
 | `--gc` | `portable`, `boehm`, `none` (list) | `portable` | GCs to test. Boehm only on Windows, macOS, and Linux (same allow-list as publish). |
 | `--gc-stress` | flag | off | PortableGC stress collects (compile-time). |
@@ -865,6 +874,32 @@ The options of such a run are `--tests`, `--filter`, `--gc`, `--gc-stress`, `--g
 A test passes on the same terms as on the C target: its exit code and its output are the expected ones, from the same `ExpectedOutput.txt`. Where the target differs from the C target on purpose, the test has `ExpectedOutput.llvm.txt` next to it, and a run of this target reads that file instead (`ExceptionEdges`, for the order of exception filters and `finally` blocks); under `--gc-stress` `ExpectedOutput.stress.txt` comes first, as on the C target. A test that uses something the target cannot generate yet fails with the error of the compiler (`... not supported by the LLVM target yet`); no test of the suite does today. `LiveSlots` is skipped: it checks that a local that is no longer used does not keep its object alive, and the target scans its stacks conservatively. With `--gc-roots precise` every test is built with precise roots: `LiveSlots` runs and passes, and `GcConservativeHazards` is skipped in its place. A test whose program the option could not build would be skipped with the error of the compiler (`... is not supported with --gc-roots precise yet`); none is today. With `--gc-stress` such a run is up to three times slower than without the option (the stress build checks every frame it reads), so tests that measure time need a longer `--timeout`, and `AsyncIO` fails one line that expects 40 requests to finish within 1.6 seconds in a debug build. `GcConservativeHazards` is skipped with the option, as `LiveSlots` is without it: it keeps an array alive through a number alone (an `IntPtr` one past its end), which only the conservative scan honours ([`SPEC.md`](SPEC.md#precise-roots-on-the-llvm-target), "A number that looks like an address keeps nothing alive"). What holds either way, an object that lives only as a parameter across a collection, is `GcParameterRoots`. Every other test passes with PortableGC, in release and debug builds and with `--gc-stress`. With `--gc none` the tests that wait for a collection fail (finalizers, weak references, what a thread leaves behind), as they do on the C target: that collector frees nothing.
 
 **`test --target llvm --jit`** builds every test with [`--jit`](#llvm-target-options) and starts it three times. The first start has to compile the program and run it; the second and the third have to run it from the cache without compiling. Each start has to give the expected exit code and output, within the time limit of `--timeout`, which for the first start includes the compile. The programs get `IL2X_JIT_LOG=1`, and the run reads from what the loader says whether it compiled. The cache of the run is `Tests/out/jit/cache` (`IL2X_JIT_CACHE`), emptied when the run starts; the cache of the user is never used. The packages share one `LLVM-C.dll`: `Tests/out/jit/LLVM-C.dll`, of which the file next to each executable is a hard link, so the 71 MB are on the disk once. With the first test that passes, the run also checks the cache itself, listed as a test of its own (`the cache of --jit, with <test>`): an entry with one bit changed is made again and the program runs, the start after it does not compile, and with the program file of another build next to the executable and no entry the program ends with exit code 125, its message and nothing on standard output. Release builds only: `--jit` with `--configuration debug` is an error, as for publish, and so is `--jit` without `--target llvm`. A test is written to the directory of a run without the option, and its executable there is then the one of `--jit`.
+
+### Testing the Java target
+
+`test --target java` compiles every test for the [Java target](#java-target-options) and runs its jar with a Java of this machine (`java -Xverify:all -jar`, so every class is verified, also where a JVM would trust it). The target has no compiler, collector or layout to choose, so a run has one configuration, listed as `[java]`, and the output of a test is in `Tests/out/<Test>/java`.
+
+**The run needs a Java, publishing does not.** Without `--java-home` it is the one of the environment variable `IL2X_JAVA_HOME`, then `java` on the `PATH`, then the one of `JAVA_HOME`; the run prints which one it uses and its version. It has to be the release of the platform (`--platform`, `javase-17` by default) or a newer one. A run without a Java is an error before any test. One Java per run: testing another one is another run.
+
+```
+il2x test --target java
+il2x test --target java --java-home C:\Java\jdk-27
+```
+
+The options of such a run are `--tests`, `--filter`, `--platform`, `--java-home`, `--no-build-tests`, `--timeout`, `--3rdparty`, `--no-inline`, `--no-optimize` and `--verbose`. **Every other option is an error**, as for publish.
+
+A test passes on the same terms as on the C target: its exit code and its output are the expected ones, from the same `ExpectedOutput.txt`. Where the target differs on purpose, the test has `ExpectedOutput.java.txt` next to it. The target is a subset of IL2X, so besides passed and failed a test can be in one of two more groups, each printed with its reason and counted on its own in the last line:
+
+- **not for this target**: the test is about something a program of this target does not have. Native code, the collector of IL2X and the instruction sets of a processor are a list of tests by name (`NotForJava` in `TestCommand.Java.cs`); a test with unsafe code is found by what the compiler says of it.
+- **not yet**: the test did not pass, and the compiler said of its program that it uses something the target or its core library does not have so far (a warning that ends in `throws NotSupportedException when reached`, or an error of that kind). The reason is the first such message. A test of that kind that passes all the same counts as passed.
+
+A test that fails without such a message is a failure. The run ends with exit code 1 when a test failed, and with 0 otherwise.
+
+```
+8 passed, 0 failed, 170 not yet, 40 not for this target in 20.0s
+```
+
+Its runs write into `Tests/out` like the runs of the other targets, so it is never run at the same time as one of them.
 
 ---
 

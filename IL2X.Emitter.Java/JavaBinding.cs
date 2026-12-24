@@ -1,0 +1,148 @@
+using System.Text;
+using IL2X.Core.TypeSystem;
+
+namespace IL2X.Emitter.Java;
+
+internal enum JavaBindingKind
+{
+	/// <summary>A static method. An instance member passes its object as the first argument.</summary>
+	Static,
+
+	/// <summary>A method of a class, called on the object: the object of an instance member, the first argument otherwise.</summary>
+	Virtual,
+
+	/// <summary>The same for a method of an interface.</summary>
+	Interface,
+
+	/// <summary>A constructor: the object is created and is the result.</summary>
+	New,
+	GetStatic,
+	PutStatic,
+	GetField,
+	PutField
+}
+
+/// <summary>
+/// What a method of the core library marked <c>[NativeExtern(NativeTarget.Java, "...")]</c> is to the JVM
+/// (IL2X/JavaClassAttribute.cs of IL2X.CoreLib.Java says how the text is read).
+/// </summary>
+internal sealed class JavaBinding
+{
+	private JavaBinding(JavaBindingKind kind, string owner, string name, string descriptor, bool takesObject)
+	{
+		Kind = kind;
+		Owner = owner;
+		Name = name;
+		Descriptor = descriptor;
+		TakesObject = takesObject;
+	}
+
+	public JavaBindingKind Kind { get; }
+
+	/// <summary>The class of Java.</summary>
+	public string Owner { get; }
+
+	/// <summary>The method or the field.</summary>
+	public string Name { get; }
+
+	/// <summary>
+	/// The method descriptor, or the field descriptor of a field. Where the text of the attribute has none,
+	/// it is made of the types of the method as they are stored (a byte is the byte of Java).
+	/// </summary>
+	public string Descriptor { get; }
+
+	/// <summary>The first argument of the call is the object the JVM instruction works on; the descriptor does not name it.</summary>
+	public bool TakesObject { get; }
+
+	public static JavaBinding Parse(JavaNames names, ResolvedMethod method, string text)
+	{
+		Exception Wrong(string why) => new CompilationException($"[NativeExtern(NativeTarget.Java, \"{text}\")] of {method.FullName}: {why}");
+
+		string rest = text.Trim();
+		string? verb = null;
+		int space = rest.IndexOf(' ');
+		if (space >= 0)
+		{
+			verb = rest[..space];
+			rest = rest[(space + 1)..].Trim();
+		}
+
+		string? descriptor = null;
+		int parenthesis = rest.IndexOf('(');
+		if (parenthesis >= 0)
+		{
+			descriptor = rest[parenthesis..];
+			rest = rest[..parenthesis];
+		}
+
+		string? owner = null;
+		string member = rest;
+		if (verb == "new")
+		{
+			owner = rest;
+			member = "<init>";
+		}
+		else
+		{
+			int dot = rest.LastIndexOf('.');
+			if (dot >= 0)
+			{
+				owner = rest[..dot];
+				member = rest[(dot + 1)..];
+			}
+		}
+		if (member.Length == 0 || owner is { Length: 0 }) throw Wrong("the text names no member");
+
+		string? ownClass = names.JavaClassOf(method.DeclaringType);
+		bool instance = !method.IsStatic;
+
+		// the types of the arguments, the object of an instance member first
+		var arguments = new List<ResolvedType>();
+		if (instance) arguments.Add(method.DeclaringType);
+		arguments.AddRange(method.ParameterTypes);
+
+		string Signature(int first, ResolvedType result)
+		{
+			var signature = new StringBuilder("(");
+			for (int i = first; i < arguments.Count; ++i) signature.Append(names.FieldDescriptor(arguments[i]));
+			return signature.Append(')').Append(names.FieldDescriptor(result)).ToString();
+		}
+
+		switch (verb)
+		{
+			case null:
+				if (owner != null) return new JavaBinding(JavaBindingKind.Static, owner, member, descriptor ?? Signature(0, method.ReturnType), false);
+				if (ownClass == null) throw Wrong("the text names no class, and the type of the method is no class of Java ([JavaClass])");
+				if (!instance) return new JavaBinding(JavaBindingKind.Static, ownClass, member, descriptor ?? Signature(0, method.ReturnType), false);
+				return new JavaBinding(method.DeclaringType.IsInterface ? JavaBindingKind.Interface : JavaBindingKind.Virtual, ownClass, member, descriptor ?? Signature(1, method.ReturnType), true);
+
+			case "virtual" or "interface":
+				if (arguments.Count == 0) throw Wrong("there is no argument to call the method on");
+				return new JavaBinding(verb == "virtual" ? JavaBindingKind.Virtual : JavaBindingKind.Interface, owner ?? ownClass ?? throw Wrong("the text names no class"), member,
+					descriptor ?? Signature(1, method.ReturnType), true);
+
+			case "new":
+				if (instance) throw Wrong("a constructor of Java is declared as a static method that returns the object");
+				return new JavaBinding(JavaBindingKind.New, owner!, member, descriptor ?? Signature(0, method.DeclaringType.Context.Void), false);
+
+			case "getstatic":
+				if (arguments.Count != 0) throw Wrong("a static field is read without arguments");
+				return new JavaBinding(JavaBindingKind.GetStatic, owner ?? ownClass ?? throw Wrong("the text names no class"), member, descriptor ?? names.FieldDescriptor(method.ReturnType), false);
+
+			case "putstatic":
+				if (arguments.Count != 1) throw Wrong("a static field is written with one argument");
+				return new JavaBinding(JavaBindingKind.PutStatic, owner ?? ownClass ?? throw Wrong("the text names no class"), member, descriptor ?? names.FieldDescriptor(arguments[0]), false);
+
+			case "getfield":
+				if (arguments.Count != 1) throw Wrong("a field is read from one object");
+				return new JavaBinding(JavaBindingKind.GetField, owner ?? ownClass ?? throw Wrong("the text names no class"), member, descriptor ?? names.FieldDescriptor(method.ReturnType), true);
+
+			case "putfield":
+				if (arguments.Count != 2) throw Wrong("a field is written with an object and a value");
+				return new JavaBinding(JavaBindingKind.PutField, owner ?? ownClass ?? throw Wrong("the text names no class"), member, descriptor ?? names.FieldDescriptor(arguments[1]), true);
+
+			default:
+				throw Wrong($"'{verb}' is not known");
+		}
+	}
+}

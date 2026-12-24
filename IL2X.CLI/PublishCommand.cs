@@ -224,7 +224,9 @@ internal static class PublishCommand
 		Options of the Java target (--target java). It writes the program as class files of the JVM, packed
 		into one jar that 'java -jar' runs on any system and processor. The compiler writes the class files
 		itself: publishing needs no Java and no Java compiler. Unsafe code is not compiled for this target.
-		The target is under construction and compiles no program yet.
+		The target is under construction: what it does not compile yet becomes code that throws when it is
+		reached, with a warning for each such method (an error with --strict). The jar is written to
+		<output>/java/bin/<Program>.jar.
 		  --platform <name>            The oldest release of Java the program runs on: javase-17 (the default
 		                               and the only one so far). Every newer Java runs it too.
 		                               Besides it the options of a run are --output, --corelib, --reference-path,
