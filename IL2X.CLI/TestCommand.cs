@@ -17,7 +17,7 @@ namespace IL2X.CLI;
 internal static class TestCommand
 {
 	public const string Help = """
-		IL2X.CLI test [options]
+		il2x test [options]
 
 		Builds the test programs, compiles them with IL2X, runs them and checks exit code and output.
 		A test is a console project in the tests directory. Its project file states the expected exit
@@ -793,7 +793,7 @@ internal static class TestCommand
 		{
 			Console.WriteLine($"{packaged} built, {passed} passed here, {failures.Count} failed, {skipped} skipped in {stopwatch.Elapsed.TotalSeconds:F1}s");
 			Console.WriteLine($"  the package: {Path.GetFullPath(packageDirectory!)}");
-			Console.WriteLine($"  run it where the programs run (sh {TestPackage.ScriptName}), then: IL2X.CLI test --package-results <the directory, copied back>");
+			Console.WriteLine($"  run it where the programs run (sh {TestPackage.ScriptName}), then: il2x test --package-results <the directory, copied back>");
 		}
 		else Console.WriteLine($"{passed} passed, {failures.Count} failed, {skipped} skipped in {stopwatch.Elapsed.TotalSeconds:F1}s");
 		foreach (var pair in skipReasons.OrderByDescending(pair => pair.Value)) Console.WriteLine($"  skipped ({pair.Value}): {pair.Key}");

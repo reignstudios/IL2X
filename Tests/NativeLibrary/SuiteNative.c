@@ -1,7 +1,7 @@
 /*
  * The native code of the NativeLibrary test.
  *
- * 'IL2X.CLI test' builds this file into a static library with the compiler of the run and links it into the
+ * 'il2x test' builds this file into a static library with the compiler of the run and links it into the
  * program (the NativeLibrary item of the project), where the P/Invoke methods of the test are bound to these
  * functions by the linker (the DirectPInvoke item).
  *

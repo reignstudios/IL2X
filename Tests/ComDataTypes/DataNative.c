@@ -2,7 +2,7 @@
  * The native code of the ComDataTypes test: it plays the part of OLE data transfer (the clipboard, drag and
  * drop), which hands out data in the structures FORMATETC and STGMEDIUM and describes files with FILETIME.
  *
- * 'IL2X.CLI test' builds this file into a static library with the compiler of the run and links it into the
+ * 'il2x test' builds this file into a static library with the compiler of the run and links it into the
  * program (the NativeLibrary item of the project), so the test runs on targets that cannot load a library
  * too. For the expected output the same file is built as a DLL, which the program loads when it runs on .NET:
  *   cl /LD /DDATA_NATIVE_DLL DataNative.c

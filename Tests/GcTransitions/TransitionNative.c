@@ -1,7 +1,7 @@
 /*
  * The native code of the GcTransitions test: functions that take their time, call back, and start a thread.
  *
- * 'IL2X.CLI test' builds this file into a static library with the compiler of the run and links it into the
+ * 'il2x test' builds this file into a static library with the compiler of the run and links it into the
  * program (the NativeLibrary item of the project). For the expected output the same file is built as a DLL,
  * which the program loads when it runs on .NET:
  *   cl /LD /DTRANSITION_NATIVE_DLL TransitionNative.c

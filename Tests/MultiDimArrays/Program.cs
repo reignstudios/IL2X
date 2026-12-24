@@ -968,7 +968,7 @@ internal static unsafe class Program
 		Console.WriteLine(Try(() => Array.Clear(grid, 4, 3)) + " " + Try(() => Array.Clear(grid, 4, 2)) + " " + Try(() => Array.Clear(missing!)));
 
 		// An index that is out of range in its dimension but still inside of the array tells whether the program
-		// was compiled with bounds checks ('IL2X.CLI test --remove-bounds-checks' removes them); without them
+		// was compiled with bounds checks ('il2x test --remove-bounds-checks' removes them); without them
 		// the accesses further below would read and write memory that does not belong to the arrays, so they
 		// are skipped then.
 		var probe = new int[2, 2];

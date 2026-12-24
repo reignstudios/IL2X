@@ -171,9 +171,9 @@ internal sealed class TestPackage
 	/// </summary>
 	private const string Script = """
 		#!/bin/sh
-		# Runs the tests of an IL2X test package (IL2X.CLI test --package) on this machine and keeps what
+		# Runs the tests of an IL2X test package (il2x test --package) on this machine and keeps what
 		# each program wrote under results/. Copy the directory back and let the machine that built it
-		# give the verdict: IL2X.CLI test --package-results <directory>.
+		# give the verdict: il2x test --package-results <directory>.
 		#
 		#   sh run-tests.sh [text ...]     only the tests whose name contains one of the texts
 
@@ -256,7 +256,7 @@ internal sealed class TestPackage
 		done
 
 		echo
-		echo "$passed passed, $failed failed on $(uname -sm) (first verdict of this machine; IL2X.CLI test --package-results gives the one that counts)"
+		echo "$passed passed, $failed failed on $(uname -sm) (first verdict of this machine; il2x test --package-results gives the one that counts)"
 		printf '%s' "$failures"
 		[ $failed -eq 0 ]
 		""";

@@ -2,7 +2,7 @@
  * The native code of the BStrStrings test: it makes, reads and releases BSTR text the way native code of
  * the platform does.
  *
- * 'IL2X.CLI test' builds this file into a static library with the compiler of the run and links it into the
+ * 'il2x test' builds this file into a static library with the compiler of the run and links it into the
  * program (the NativeLibrary item of the project). For the expected output the same file is built as a DLL,
  * which the program loads when it runs on .NET:
  *   cl /LD /DBSTR_NATIVE_DLL BStrNative.c

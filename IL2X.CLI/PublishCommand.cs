@@ -9,7 +9,7 @@ namespace IL2X.CLI;
 internal static class PublishCommand
 {
 	public const string Help = """
-		IL2X.CLI publish <program> [options]
+		il2x publish <program> [options]
 
 		Compiles a .NET program ahead of time. The program is given as the assembly with the entry point
 		(App.dll), as its executable (App.exe on Windows, App elsewhere), which starts the assembly next

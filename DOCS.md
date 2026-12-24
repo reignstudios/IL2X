@@ -5,23 +5,23 @@ How to invoke the compiler and what each option means. Values and defaults are t
 ## Commands
 
 ```text
-IL2X.CLI publish <program> [options]
-IL2X.CLI test [options]
-IL2X.CLI help [command]
+il2x publish <program> [options]
+il2x test [options]
+il2x help [command]
 ```
 
 - **publish** — Compile a .NET program ahead of time. The program is an assembly with an entry point (`.dll`), its launcher executable (`.exe` / native name), or a single-file app. The core library of IL2X (`IL2X.CoreLib.C`, or `IL2X.CoreLib.LLVM` on the LLVM target) replaces the .NET runtime a self-contained app may carry.
 - **test** — Build the console projects under `Tests/`, compile each with IL2X, run it, and check exit code and stdout against the test’s expectations.
 - **help** — Show the top-level help, or `help publish` / `help test` for that command.
 
-Run the built CLI (for example `dotnet IL2X.CLI/bin/Release/net10.0/IL2X.CLI.dll …`, or the published executable).
+`il2x` is what the project `IL2X.CLI` builds: `dotnet build IL2X.CLI -c Release` writes `IL2X.CLI/bin/Release/net10.0/il2x.exe` on Windows and `IL2X.CLI/bin/Release/net10.0/il2x` on Linux and macOS. Start that file, or put its directory on the `PATH` and write `il2x`. `dotnet IL2X.CLI/bin/Release/net10.0/il2x.dll …` runs the same compiler.
 
 ---
 
 ## `publish`
 
 ```text
-IL2X.CLI publish <program> [options]
+il2x publish <program> [options]
 ```
 
 A run compiles the program for **one target and one C compiler**. Building it for another compiler (or another target) is another run with its own `--output`; `--compiler msvc,clang`, a second `--compiler` and a second `--target` are errors. The LLVM target has one compiler of its own and takes no `--compiler` (see [LLVM target options](#llvm-target-options)).
@@ -198,13 +198,13 @@ Without `--simd` the program uses no intrinsics and runs on any CPU of the archi
 - `none` is a level like the others, the one with nothing on, and it is the default: choices given without `--simd` add to it. With only `software` choices the build is the default one.
 
 ```text
-IL2X.CLI publish App.dll --simd-vector vector128=sse                            the same build as --simd x86-64-v1
-IL2X.CLI publish App.dll --simd-vector vector256=avx2                           build level x86-64-v3; Vector256 on AVX2, Vector128 and Vector<T> portable code
-IL2X.CLI publish App.dll --simd x86-64-v1 --simd-vector vector256=avx2          build level x86-64-v3; Vector128 on SSE, Vector<T> 128 bits, Vector256 on AVX2
-IL2X.CLI publish App.dll --simd x86-64-v3 --simd-vector vector256=sse,vector=sse  Vector256 as two SSE halves, Vector<T> 128 bits, Avx2.IsSupported still true
-IL2X.CLI publish App.dll --simd x86-64-v4 --simd-vector vector512=avx2          Vector512 as two AVX2 halves
-IL2X.CLI publish App.dll --simd x86-64-v3 --simd-vector vector128=software      Vector128 portable code, Vector256 and Vector<T> on AVX2
-IL2X.CLI publish App.dll --arch arm64 --simd arm64-v1 --simd-vector vector128=software   every vector type portable code, AdvSimd.IsSupported still true
+il2x publish App.dll --simd-vector vector128=sse                            the same build as --simd x86-64-v1
+il2x publish App.dll --simd-vector vector256=avx2                           build level x86-64-v3; Vector256 on AVX2, Vector128 and Vector<T> portable code
+il2x publish App.dll --simd x86-64-v1 --simd-vector vector256=avx2          build level x86-64-v3; Vector128 on SSE, Vector<T> 128 bits, Vector256 on AVX2
+il2x publish App.dll --simd x86-64-v3 --simd-vector vector256=sse,vector=sse  Vector256 as two SSE halves, Vector<T> 128 bits, Avx2.IsSupported still true
+il2x publish App.dll --simd x86-64-v4 --simd-vector vector512=avx2          Vector512 as two AVX2 halves
+il2x publish App.dll --simd x86-64-v3 --simd-vector vector128=software      Vector128 portable code, Vector256 and Vector<T> on AVX2
+il2x publish App.dll --arch arm64 --simd arm64-v1 --simd-vector vector128=software   every vector type portable code, AdvSimd.IsSupported still true
 ```
 
 `publish` names the build in its last line, with the build level where it is not the level asked for:
@@ -284,16 +284,16 @@ An error, before anything is written, is what cannot be built:
 - **Where each was run on a CPU that has it**, with every compiler of its system (Linux: Clang, GCC, the LLVM target; Windows: MSVC, Clang, the LLVM target; macOS: Clang, the LLVM target): `aes` and `pclmulqdq` of x64 on Linux, Windows and macOS; `avxvnni` on Windows (Intel and AMD CPUs); `avx512vbmi` on Windows; `gfni`, `vpclmulqdq`, `avx512vbmi2` and `avx512vnni` on Windows (an AMD Zen 5 CPU; `gfni` and `vpclmulqdq` also on an Intel Core Ultra 200), `vpclmulqdq` on Linux too, and `avx512vnni` on macOS (a Cascade Lake Xeon); the four ARM64 extensions on Linux (the LLVM target with LLVM 22 and 15), Windows and macOS; `sve` on Linux, on a CPU with registers of 128 bits (Cortex-A720 and A520), with GCC 12, Clang 22 and 15 and the LLVM target on LLVM 22 and 15, and on Windows (an Nvidia N1X, registers of 128 bits) with Clang 22 and the LLVM target; `sve2`, `svesha3` and `svesm4` on the same two machines with the same compilers; `avxvnniint8`, `avxvnniint16` and `serialize` on Windows (an Intel Core Ultra 200) with MSVC, Clang 22 and the LLVM target. Not yet: `avxvnni`, `avx512vbmi`, `gfni`, `avx512vbmi2` and `avx512vnni` on Linux, and all of those but `avx512vnni` on macOS, where no test machine has them (on Linux the programs with all of them were built with GCC 16, Clang 23 and the LLVM target on LLVM 23 and 15, and not run; the same for `avxvnniint8`, `avxvnniint16` and `serialize`, which no Linux or macOS test machine has, built on Linux with GCC 16, Clang 23 and the LLVM target on LLVM 23), and `sve` on a CPU with wider registers, where a Linux program has to ask the system for the width of 128 bits and a Windows program has to end.
 
 ```text
-IL2X.CLI publish App.dll --simd x86-64-v4 --simd-extension avx512vbmi           Avx512Vbmi.IsSupported is true
-IL2X.CLI publish App.dll --simd x86-64-v3 --simd-extension avx512vbmi           error: needs the level x86-64-v4
-IL2X.CLI publish App.dll --simd x86-64-v3 --simd-extension aes,pclmulqdq        AES-NI and PCLMULQDQ on top of AVX2
-IL2X.CLI publish App.dll --simd x86-64-v3 --simd-extension gfni,vpclmulqdq      Gfni, Gfni.V256, Pclmulqdq and Pclmulqdq.V256
-IL2X.CLI publish App.dll --simd x86-64-v4 --simd-extension avx512vbmi2,avx512vnni   Avx512Vbmi2, Avx512Vbmi and AvxVnni.V512
-IL2X.CLI publish App.dll --simd x86-64-v3 --simd-extension avxvnni,avxvnniint8,avxvnniint16   every sum of products of an Intel Core Ultra 200
-IL2X.CLI publish App.dll --arch arm64 --simd arm64-v1 --simd-extension aes,crc32,dp,sha   the four ARM64 extensions of ARMv8.0 to 8.2 that nearly every CPU has
-IL2X.CLI publish App.dll --arch arm64 --simd arm64-v1 --simd-extension rdm,sha3 Arm.Rdm and Arm.Sha3, for an ARMv8.2 CPU with SHA-3 (Apple, Cortex-A720)
-IL2X.CLI publish App.dll --arch arm64 --simd arm64-v1 --simd-extension sve      Arm.Sve.IsSupported is true (Linux, Windows)
-IL2X.CLI publish App.dll --arch arm64 --simd arm64-v1 --simd-extension sve2,svesha3   Arm.Sve, Arm.Sve2 and Arm.SveSha3 (Linux, Windows)
+il2x publish App.dll --simd x86-64-v4 --simd-extension avx512vbmi           Avx512Vbmi.IsSupported is true
+il2x publish App.dll --simd x86-64-v3 --simd-extension avx512vbmi           error: needs the level x86-64-v4
+il2x publish App.dll --simd x86-64-v3 --simd-extension aes,pclmulqdq        AES-NI and PCLMULQDQ on top of AVX2
+il2x publish App.dll --simd x86-64-v3 --simd-extension gfni,vpclmulqdq      Gfni, Gfni.V256, Pclmulqdq and Pclmulqdq.V256
+il2x publish App.dll --simd x86-64-v4 --simd-extension avx512vbmi2,avx512vnni   Avx512Vbmi2, Avx512Vbmi and AvxVnni.V512
+il2x publish App.dll --simd x86-64-v3 --simd-extension avxvnni,avxvnniint8,avxvnniint16   every sum of products of an Intel Core Ultra 200
+il2x publish App.dll --arch arm64 --simd arm64-v1 --simd-extension aes,crc32,dp,sha   the four ARM64 extensions of ARMv8.0 to 8.2 that nearly every CPU has
+il2x publish App.dll --arch arm64 --simd arm64-v1 --simd-extension rdm,sha3 Arm.Rdm and Arm.Sha3, for an ARMv8.2 CPU with SHA-3 (Apple, Cortex-A720)
+il2x publish App.dll --arch arm64 --simd arm64-v1 --simd-extension sve      Arm.Sve.IsSupported is true (Linux, Windows)
+il2x publish App.dll --arch arm64 --simd arm64-v1 --simd-extension sve2,svesha3   Arm.Sve, Arm.Sve2 and Arm.SveSha3 (Linux, Windows)
 ```
 
 `publish` names the extensions in its last line, after the level and the vector choices, in the order of the table above whatever order they were given in: `c [simd x86-64-v4+avx512vbmi]: ...`, `c [simd x86-64-v3+aes+pclmulqdq+avxvnni]: ...`, `c [simd arm64-v1+aes+crc32+dp+sha]: ...`. A test finds its expected output for such a run under that name (`ExpectedOutput.x86-64-v4+avx512vbmi.txt`).
@@ -320,7 +320,7 @@ note: wasm has no SIMD support: ignoring --simd x86-64-v3
 
 **LLVM 15 is the oldest LLVM the target builds with.** The target asks the Clang for its version and writes the IR that version reads. The form it writes is the one of the newest LLVM, and an older one gets another spelling only where it needs it: LLVM 15 names a thread-local variable directly, where LLVM 16 and later ask `llvm.threadlocal.address` for its address, and an LLVM before 19 knows `llvm.eh.typeid.for` only under that name. With a Clang below LLVM 15 publish ends with an error that names the Clang and its version (the Clang 14 of Debian 12 is one: it does not read the pointers of the IR). The Clang of Xcode counts its own versions, and the target knows which LLVM each is made of (Apple Clang 17 of Xcode 26 is LLVM 19). `--no-build` asks no Clang and writes the newest form. It is tested with LLVM 22 (Visual Studio 2026), with LLVM 23 (Fedora) and LLVM 15.0.6 (the release of the LLVM project) on Linux, and with Apple Clang 17 on macOS.
 
-**Another Clang on Linux** is used by putting its directory in front of the `PATH` for the run (`PATH=/opt/llvm-15/bin:$PATH dotnet IL2X.CLI.dll publish ...`): the target takes the first `clang` there, and the tools that come with it (`ld.lld`, `llvm-ar`). A release build links with `ld.lld` when it is on the `PATH`, and with the linker of the system and the LLVM plugin of Clang (`LLVMgold.so`) otherwise. On macOS the linker of Xcode reads the IR itself.
+**Another Clang on Linux** is used by putting its directory in front of the `PATH` for the run (`PATH=/opt/llvm-15/bin:$PATH il2x publish ...`): the target takes the first `clang` there, and the tools that come with it (`ld.lld`, `llvm-ar`). A release build links with `ld.lld` when it is on the `PATH`, and with the linker of the system and the LLVM plugin of Clang (`LLVMgold.so`) otherwise. On macOS the linker of Xcode reads the IR itself.
 
 **The target is under construction.** It builds for Windows on x64 and ARM64, for Linux on x64, ARM64 and RISC-V (`riscv64`) and for macOS on x64 and ARM64, each on its own system. Windows builds for the processor of the machine only. A Mac builds for both processors (`--arch arm64` on a Mac with an Intel processor, `--arch x64` on the others), since Xcode has the tools and the libraries of both. Linux builds for another processor than the machine's where the GCC for that processor is installed (`riscv64-linux-gnu-gcc` on the `PATH`): Clang generates the code, and the C library, its headers and the unwinder are the ones of that GCC, as with [`--compiler clang --arch`](#building-for-another-processor) of the C target. The program runs only on a machine with the processor it was built for. `--no-build` generates the code of any of them anywhere, with `--platform` and `--arch`. It passes the test suite ([Testing the LLVM target](#testing-the-llvm-target)); what it does not generate yet is in the table below. A program that uses something of that is not built: publish fails, and each error names what is missing (`... not supported by the LLVM target yet`). No program is built that would behave differently from the C target's, with the two exceptions [SPEC.md](SPEC.md) names: a floating point number that is converted to an integer type that cannot hold it, and an exception filter (`catch ... when`), which runs before the `finally` blocks between the throw and its handler, as it does in .NET.
 
@@ -484,7 +484,7 @@ A **direct** P/Invoke method is bound by the linker instead, as with `DirectPInv
 `publish` takes an assembly, not a project, so it does not read the project file: pass the options. Several entries are written as one value with `;` between them or by repeating the option. The files of `--direct-pinvoke-list` are read first, then the entries of `--direct-pinvoke`; naming a library as a whole wins over naming functions of it, in either order. The tests name them as project items (see [`test`](#test)).
 
 ```text
-IL2X.CLI publish App.dll --direct-pinvoke "sqlite3;user32!MessageBoxW" --lib sqlite3.lib --lib user32.lib
+il2x publish App.dll --direct-pinvoke "sqlite3;user32!MessageBoxW" --lib sqlite3.lib --lib user32.lib
 ```
 
 What applies, as in .NET:
@@ -535,7 +535,7 @@ static extern int native_add(int left, int right);   // or [LibraryImport("nativ
 ```text
 cl /nologo /c /O2 native.c
 lib /nologo /OUT:native.lib native.obj
-IL2X.CLI publish App.dll --compiler msvc --direct-pinvoke native --native-library native.lib
+il2x publish App.dll --compiler msvc --direct-pinvoke native --native-library native.lib
 ```
 
 The same in a project for .NET Native AOT, for comparison:
@@ -631,7 +631,7 @@ A published program contains only the types and methods it can reach; everything
 Code that finds things at run time (plug-ins that are looked up by name, serializers) reaches types nothing in the program names. IL2X does not guess what such code needs: the program is published with the names of what has to stay reflectable. The one thing that is read from the code is the name of an assembly that is loaded by name (see [Assemblies that are loaded by name](#assemblies-that-are-loaded-by-name)).
 
 ```text
-IL2X.CLI publish App.dll --reflect Plugin.Windows,Plugin.Linux --reflect App.Settings
+il2x publish App.dll --reflect Plugin.Windows,Plugin.Linux --reflect App.Settings
 ```
 
 A name is the simple name of an assembly (its file name without the extension), the full name of a type of the program (`Namespace.Name`, nested types as `Outer+Inner`), an instantiation of a generic type (see [Instantiations of generic types](#instantiations-of-generic-types)), an instantiation of a generic method (see [Instantiations of generic methods](#instantiations-of-generic-methods)), or an array type (see [Array types](#array-types)). A name that is none of these is an error. Everything that is not named is compiled exactly as without the option.
@@ -667,7 +667,7 @@ A generic type without type arguments (`typeof(List<>)`) is only a name in a pub
 A published program contains the instantiations of generic types it uses somewhere. Code that puts one together at run time (a serializer that reads a `List<int>` property makes the list with `typeof(List<>).MakeGenericType(typeof(int))`, creates it and calls its members) needs it to be there with its constructors and members, so such an instantiation is named:
 
 ```text
-IL2X.CLI publish App.dll --reflect "System.Collections.Generic.List<System.Int32>;System.Collections.Generic.Dictionary<System.String,App.Item[]>"
+il2x publish App.dll --reflect "System.Collections.Generic.List<System.Int32>;System.Collections.Generic.Dictionary<System.String,App.Item[]>"
 ```
 
 The generic type and every type argument are written with their full names (`System.Int32`, not `int`). A type argument can be an instantiation again or an array (`App.Item[]`); a nested type is written `Outer<A>+Inner<B>`. The spelling `Type.ToString()` prints means the same: ``System.Collections.Generic.List`1[System.Int32]``. Either spelling goes in quotes on a command line. In a project file `<` is written `&lt;` (`<IL2XReflect>System.Collections.Generic.List&lt;System.Int32&gt;</IL2XReflect>`). A `,` between type arguments does not end a name.
@@ -690,7 +690,7 @@ What a named instantiation costs depends on what the program does with types it 
 A published program contains the instantiations of generic methods it calls. Code that makes one at run time (`typeof(Util).GetMethod("Convert").MakeGenericMethod(type).Invoke(...)`) finds an instantiation when two things hold: the type that declares the method is reflectable, and the instantiation is part of the program. It is part of the program when the code of the program calls it somewhere (`Util.Convert<int>(...)`), or when the program is published with it:
 
 ```text
-IL2X.CLI publish App.dll --reflect "App.Util::Convert<System.Int32>;App.Util::Pair<System.String,App.Item[]>"
+il2x publish App.dll --reflect "App.Util::Convert<System.Int32>;App.Util::Pair<System.String,App.Item[]>"
 ```
 
 The name is the type that declares the method, `::`, the name of the method and its type arguments, all types written as for [instantiations of generic types](#instantiations-of-generic-types): full names, `<...>` or `[...]` around the type arguments, `&lt;` for `<` in a project file. A method of a generic type is named with the type arguments of the type (`App.Box<System.Int32>::Combine<System.String>`). The name stands for every generic method of that type with that name and that many type parameters. Naming a method names its type as well: the type is reflectable without being named on its own. A type or method that does not exist is an error.
@@ -710,7 +710,7 @@ What a generic method that is found this way does not tell, and what is never li
 `Array.CreateInstance(elementType, length)` and `elementType.MakeArrayType()` make an array type out of an element type at run time. A published program contains the array types it uses somewhere: the ones it creates arrays of, and the ones it names in a `typeof` or a cast. Those are found. An array type the program never mentions (a serializer that fills an `Item[]` property the program only ever reads) is named:
 
 ```text
-IL2X.CLI publish App.dll --reflect "App.Item[];App.Item[][];System.Int32[,]"
+il2x publish App.dll --reflect "App.Item[];App.Item[][];System.Int32[,]"
 ```
 
 The element type is written with its full name, followed by `[]`, or by `[,]`, `[,,]`, ... for an array of more dimensions. Several of them are read as `Type.ToString()` prints them: `App.Item[][,]` is a two-dimensional array of `App.Item[]`. The element type can be an instantiation of a generic type (`System.Collections.Generic.List<App.Item>[]`); naming the array does not make that instantiation reflectable.
@@ -732,7 +732,7 @@ Listed types are the ones `Assembly.GetTypes()` returns, in metadata order, nest
 `Type.GetType("App.Item")` with a name that is written where the method is called is answered when the program is compiled, and makes the type part of the program. A name that is only known when the program runs (it is read from a file, or put together) is looked up among the types the program has a runtime description of: the ones it uses in a way that needs one, and the ones it was published with. A type the program never mentions is not there to be found, so code that finds types by name (a serializer that reads the name of a type from its input) needs them named:
 
 ```text
-IL2X.CLI publish App.dll --reflect App.Item --reflect "App.Item[]"
+il2x publish App.dll --reflect App.Item --reflect "App.Item[]"
 ```
 
 Names are written like .NET writes them: `Namespace.Name`, nested types as `Outer+Inner`, arrays with `[]` or `[,]` behind the element type, instantiations of generic types with their type arguments in brackets (``System.Collections.Generic.List`1[System.Int32]`` or ``System.Collections.Generic.List`1[[System.Int32, System.Private.CoreLib]]``), and the name of the assembly behind a comma (`App.Item, App`, also with `Version=...` behind it). As in .NET, a name without an assembly is looked for in the assembly of the code that calls `Type.GetType` and then in the core library, and `Assembly.GetType` looks in that assembly only.
@@ -765,7 +765,7 @@ Only the assemblies that refer to `Assembly.Load`, or to a method that passes a 
 ## `test`
 
 ```text
-IL2X.CLI test [options]
+il2x test [options]
 ```
 
 Each test is a console project under the tests directory. Project metadata can set expected exit code (`IL2XExpectedExitCode`), arguments (`IL2XArguments`), embed limit (`IL2XEmbedResources`), reflectable assemblies and types (`IL2XReflect`, see `--reflect`), messages the compiler has to give for the program (`IL2XExpectedDiagnostics`, one per line as printed), errors the compiler has to refuse the program with (`IL2XExpectedErrors`, one per line as printed: such a test passes when no executable is built and every one of them was given), input kind (`IL2XInput`: assembly / `launcher` / `single-file`), and preprocessor definitions the program is compiled with as `--define` gives them (`IL2XDefines`, separated by `;`), for a test of something only a special build of the runtime can show. The P/Invoke methods the linker binds are project items under the names of .NET Native AOT, `<DirectPInvoke Include="library" />`, `<DirectPInvoke Include="library!function" />` and `<DirectPInvokeList Include="file" />` (the file relative to the project; see [Direct P/Invoke](#direct-pinvoke)), and so is a static library that becomes part of the program, `<NativeLibrary Include="file" />`. A test cannot carry a library for every compiler, so it names a C source there (`<NativeLibrary Include="SuiteNative.c" />`): the runner builds it into a static library with the compiler of the run (`Tests/out/<test>/native/<compiler>`; with the Clang of the LLVM target in a run of that target, `native/llvm`) and passes that as `--native-library`. The project file is read as it is written, without evaluating properties or conditions. `ExpectedOutput.txt` / `Input.txt` sit next to the project; A run with a SIMD level uses `ExpectedOutput.<level>.txt` (for example `ExpectedOutput.x86-64-v3.txt`) where the test has it, and `ExpectedOutput.txt` otherwise. A run with `--simd-vector` looks for `ExpectedOutput.<level>+<choices>.txt` instead, the level as it was given (`none` without one) and the choices in the order `vector64`, `vector128`, `vector256`, `vector512`, `vector`: `ExpectedOutput.x86-64-v3+vector256=sse,vector=sse.txt`. No other name is tried. A run of a desktop compiler for Linux or macOS reads `ExpectedOutput.linux.txt` or `ExpectedOutput.macos.txt`, then `ExpectedOutput.unix.txt`, where the test has one: for a test whose output is different there on purpose (`LineEnds`: the line end of the system; `Uris`: a path that begins with `/` is a file). A hosted compiler reads the file of its own name (`ExpectedOutput.wasm.txt`, ...), then `ExpectedOutput.hosted.txt`, then `ExpectedOutput.unix.txt`. A test that is written against Windows itself is skipped on the other desktop systems, with the reason (`LibraryImport`, which calls `msvcrt.dll`).
@@ -808,9 +808,9 @@ A run tests one target and one compiler, and only **one run at a time**: runs sh
 A program runs only on the processor it was built for, and never under emulation ([Native architecture](#native-architecture)). So the tests for a machine that cannot build them, because it is slow or has no compiler, are built on another one and run there:
 
 ```text
-IL2X.CLI test --compiler gcc --arch riscv64 --package out/riscv64      on the machine that builds
+il2x test --compiler gcc --arch riscv64 --package out/riscv64      on the machine that builds
 sh run-tests.sh                                                        on the machine the programs are for, in the copied directory
-IL2X.CLI test --package-results out/riscv64                            on the machine that built, with the directory copied back
+il2x test --package-results out/riscv64                            on the machine that built, with the directory copied back
 ```
 
 `--package <dir>` builds every test as a run does and, in place of running it, copies the directory of its executable into the package, with its arguments, its standard input, the expected output of the run and the expected exit code. A test the compiler has to refuse (`IL2XExpectedErrors`) and the messages a test expects of the compiler are checked while building; such a line reads `PASS` or `FAIL`, a packaged test `BUILT`. The directory is emptied first, and only when it is empty or holds a package. `--arch` is not needed for a package: the tests of this machine's processor can be packaged for another machine of the same kind.

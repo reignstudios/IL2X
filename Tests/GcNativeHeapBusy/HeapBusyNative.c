@@ -2,7 +2,7 @@
  * The native code of the GcNativeHeapBusy test: a function that does nothing but take memory from the heap of
  * the C library and give it back.
  *
- * 'IL2X.CLI test' builds this file into a static library with the compiler of the run and links it into the
+ * 'il2x test' builds this file into a static library with the compiler of the run and links it into the
  * program (the NativeLibrary item of the project), so its malloc and free are the ones the collector uses.
  */
 #include <stddef.h>

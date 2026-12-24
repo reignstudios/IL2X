@@ -2,7 +2,7 @@
  * The native code of the HResultImports test: functions that return an HRESULT, and what they produce
  * through the address they are given as their last argument.
  *
- * 'IL2X.CLI test' builds this file into a static library with the compiler of the run and links it into the
+ * 'il2x test' builds this file into a static library with the compiler of the run and links it into the
  * program (the NativeLibrary item of the project). For the expected output the same file is built as a DLL,
  * which the program loads when it runs on .NET:
  *   cl /LD /DHRESULT_NATIVE_DLL HResultNative.c

@@ -1,7 +1,7 @@
 <Project DefaultTargets="Build">
 
   <!--
-    Builds every test program below this directory. Used by 'IL2X.CLI test':
+    Builds every test program below this directory. Used by 'il2x test':
       dotnet msbuild Tests.proj
   -->
   <ItemGroup>

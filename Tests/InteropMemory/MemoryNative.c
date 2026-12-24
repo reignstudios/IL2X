@@ -11,7 +11,7 @@
  * Everywhere else there is one allocator (malloc / free) and nothing to watch: the questions about blocks
  * are answered as they are answered on Windows when everything is right.
  *
- * 'IL2X.CLI test' builds this file into a static library with the compiler of the run and links it into the
+ * 'il2x test' builds this file into a static library with the compiler of the run and links it into the
  * program. For the expected output the same file is built as a DLL, which the program loads when it runs on
  * .NET:
  *   cl /LD /MD /DMEMORY_NATIVE_DLL MemoryNative.c

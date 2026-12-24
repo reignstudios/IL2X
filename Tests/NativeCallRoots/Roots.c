@@ -3,7 +3,7 @@
  * keeps writing over the part of the stack below it, where functions that have returned leave what they
  * had. A collector that looks there for the registers of the code that called this function finds nothing.
  *
- * 'IL2X.CLI test' builds this file into a static library with the compiler of the run and links it into the
+ * 'il2x test' builds this file into a static library with the compiler of the run and links it into the
  * program (the NativeLibrary item of the project). For the expected output the same file is built as a DLL,
  * which the program loads when it runs on .NET:
  *   cl /LD /DROOTS_DLL Roots.c
