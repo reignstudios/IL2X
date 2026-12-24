@@ -103,6 +103,9 @@ public sealed class CodeBuilder
 	private readonly int[] parameterSlots;
 	private readonly int firstLocalSlot;
 
+	/// <summary>The local variables that begin with an object of their own (<see cref="DeclareInstance"/>), and its class.</summary>
+	private Dictionary<int, string>? instances;
+
 	private readonly List<Instruction> instructions = [];
 	private readonly List<Label> labels = [];
 	private readonly List<Handler> handlers = [];
@@ -163,6 +166,17 @@ public sealed class CodeBuilder
 
 	/// <summary>A new local variable for values with this field descriptor.</summary>
 	public int DeclareLocal(string fieldDescriptor) => DeclareLocal(Descriptors.TypeOf(fieldDescriptor));
+
+	/// <summary>
+	/// A new local variable that holds an object of its own when the method begins: one of the class, made
+	/// with the constructor without parameters. It is what a variable of a value type is.
+	/// </summary>
+	public int DeclareInstance(string className)
+	{
+		int slot = DeclareLocal(VerificationType.Object(className));
+		(instances ??= []).Add(slot, className);
+		return slot;
+	}
 
 	public VerificationType TypeOfLocal(int slot) => slots[slot];
 
@@ -943,7 +957,17 @@ public sealed class CodeBuilder
 		{
 			var type = slots[slot];
 			if (type.Kind == VerificationKind.Top) continue;
-			code.U1(type.Kind switch
+			if (instances != null && instances.TryGetValue(slot, out string? made))
+			{
+				// new, dup, the constructor: the object, and under it the uninitialized one the constructor takes
+				code.U1(Opcode.New);
+				code.U2(constants.Class(made));
+				code.U1(Opcode.Dup);
+				code.U1(Opcode.Invokespecial);
+				code.U2(constants.Method(made, "<init>", "()V"));
+				prologueDepth = Math.Max(prologueDepth, 2);
+			}
+			else code.U1(type.Kind switch
 			{
 				VerificationKind.Integer => Opcode.Iconst0,
 				VerificationKind.Long => Opcode.Lconst0,

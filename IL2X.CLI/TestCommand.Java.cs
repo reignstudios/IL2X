@@ -213,7 +213,11 @@ internal static partial class TestCommand
 				string? expected = null;
 				string ownOutput = Path.Combine(test.ProjectDirectory, "ExpectedOutput.java.txt");
 				if (test.ExpectedOutput != null) expected = File.Exists(ownOutput) ? Normalize(File.ReadAllText(ownOutput)) : test.ExpectedOutput;
-				failure = RunJavaTest(test, java, jar, expected, timeoutSeconds);
+				failure = RunJavaTest(test, java, jar, expected, timeoutSeconds, out string standardError);
+
+				// a program that ended as expected because it ran into code that was left out has not passed
+				// (a test that expects an unhandled exception gets one from the code that stands in, too)
+				if (failure == null && LeftOutCodeIn(standardError) is { } reached) failure = "ran into code the target does not compile: " + reached;
 			}
 			else
 			{
@@ -257,7 +261,7 @@ internal static partial class TestCommand
 	}
 
 	/// <summary>Runs the jar of one test with <c>java -jar</c>. Returns null when it behaved as expected, otherwise what went wrong.</summary>
-	private static string? RunJavaTest(TestCase test, JavaRuntime java, string jar, string? expectedOutput, int timeoutSeconds)
+	private static string? RunJavaTest(TestCase test, JavaRuntime java, string jar, string? expectedOutput, int timeoutSeconds, out string standardError)
 	{
 		var startInfo = new ProcessStartInfo(java.Executable)
 		{
@@ -277,6 +281,23 @@ internal static partial class TestCommand
 		startInfo.ArgumentList.Add(jar);
 		foreach (string argument in test.Arguments) startInfo.ArgumentList.Add(argument);
 
-		return RunProcess(test, startInfo, expectedOutput, timeoutSeconds, out _);
+		return RunProcess(test, startInfo, expectedOutput, timeoutSeconds, out standardError);
+	}
+
+	/// <summary>
+	/// The line of what a program wrote to standard error that names code the compiler left out: the message
+	/// of the exception such code throws, which is there when nothing of the program caught it.
+	/// </summary>
+	private static string? LeftOutCodeIn(string standardError)
+	{
+		foreach (string line in standardError.Split('\n'))
+		{
+			if (line.Contains("Method not found: ", StringComparison.Ordinal) || line.Contains("Type not found: ", StringComparison.Ordinal)
+				|| line.Contains(JavaDiagnostics.NotYet, StringComparison.Ordinal) || line.Contains(JavaDiagnostics.Unsafe, StringComparison.Ordinal))
+			{
+				return line.Trim();
+			}
+		}
+		return null;
 	}
 }

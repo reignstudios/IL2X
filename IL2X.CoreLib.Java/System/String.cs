@@ -1,4 +1,5 @@
 using IL2X;
+using IL2X.Java.Lang;
 using System.Runtime.CompilerServices;
 
 namespace System
@@ -9,11 +10,44 @@ namespace System
 	/// of Java here; everything else is written with those.
 	/// </summary>
 	[JavaClass("java/lang/String")]
-	public sealed class String
+	public sealed class String : IComparable, IComparable<string?>, IEquatable<string?>
 	{
 		public static readonly string Empty = "";
 
-		private String() { }
+		// String constructors are never called: 'newobj' on them is redirected to the matching Ctor method.
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		public extern String(char[]? value);
+
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		public extern String(char[] value, int startIndex, int length);
+
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		public extern String(char c, int count);
+
+		private static string Ctor(char[]? value) => value is null || value.Length == 0 ? Empty : FromChars(value);
+
+		private static string Ctor(char[] value, int startIndex, int length)
+		{
+			if (value is null) throw new ArgumentNullException(nameof(value));
+			if (startIndex < 0) throw new ArgumentOutOfRangeException(nameof(startIndex));
+			if (length < 0 || startIndex > value.Length - length) throw new ArgumentOutOfRangeException(nameof(length));
+			return length == 0 ? Empty : FromChars(value, startIndex, length);
+		}
+
+		private static string Ctor(char c, int count)
+		{
+			if (count < 0) throw new ArgumentOutOfRangeException(nameof(count));
+			if (count == 0) return Empty;
+			char[] chars = new char[count];
+			for (int i = 0; i < chars.Length; i++) chars[i] = c;
+			return FromChars(chars);
+		}
+
+		[NativeExtern(NativeTarget.Java, "new java/lang/String")]
+		private static extern string FromChars(char[] value);
+
+		[NativeExtern(NativeTarget.Java, "new java/lang/String")]
+		private static extern string FromChars(char[] value, int offset, int count);
 
 		public extern int Length
 		{
@@ -40,7 +74,79 @@ namespace System
 		[NativeExtern(NativeTarget.Java, "concat")]
 		private extern string Append(string other);
 
+		[NativeExtern(NativeTarget.Java, "toCharArray")]
+		public extern char[] ToCharArray();
+
+		public char[] ToCharArray(int startIndex, int length)
+		{
+			if ((uint)startIndex > (uint)Length || (uint)length > (uint)(Length - startIndex)) throw new ArgumentOutOfRangeException(nameof(startIndex));
+			char[] chars = new char[length];
+			if (length != 0) GetChars(startIndex, startIndex + length, chars, 0);
+			return chars;
+		}
+
+		[NativeExtern(NativeTarget.Java, "getChars")]
+		private extern void GetChars(int sourceBegin, int sourceEnd, char[] destination, int destinationBegin);
+
+		/// <summary>The characters of the string as a span: a copy of them, since a string of Java is no array.</summary>
+		public static implicit operator ReadOnlySpan<char>(string? value) => value == null ? default : new ReadOnlySpan<char>(value.ToCharArray());
+
+		public void CopyTo(Span<char> destination)
+		{
+			if (Length > destination.Length) throw new ArgumentException("Destination is too short.", nameof(destination));
+			if (Length != 0) GetChars(0, Length, destination._array!, destination._start);
+		}
+
+		public static string Concat(ReadOnlySpan<char> str0, ReadOnlySpan<char> str1)
+		{
+			return JavaStringBuilder.Create().Append(str0).Append(str1).ToString();
+		}
+
+		public static string Concat(ReadOnlySpan<char> str0, ReadOnlySpan<char> str1, ReadOnlySpan<char> str2)
+		{
+			return JavaStringBuilder.Create().Append(str0).Append(str1).Append(str2).ToString();
+		}
+
+		public static string Concat(ReadOnlySpan<char> str0, ReadOnlySpan<char> str1, ReadOnlySpan<char> str2, ReadOnlySpan<char> str3)
+		{
+			return JavaStringBuilder.Create().Append(str0).Append(str1).Append(str2).Append(str3).ToString();
+		}
+
+		/// <summary>The difference of the first two units that differ, or of the lengths: what .NET returns too.</summary>
+		[NativeExtern(NativeTarget.Java, "compareTo")]
+		private extern int CompareToOrdinal(string other);
+
+		public static int CompareOrdinal(string? strA, string? strB)
+		{
+			if ((object?)strA == (object?)strB) return 0;
+			if (strA is null) return -1;
+			if (strB is null) return 1;
+			return strA.CompareToOrdinal(strB);
+		}
+
 		public bool Equals(string? value) => Equals((object?)value);
+
+		/// <summary>
+		/// The order of two strings. Deviation from .NET: the order is the one of the UTF-16 units (ordinal),
+		/// on every target of IL2X; .NET orders by the rules of the current culture here.
+		/// </summary>
+		public int CompareTo(string? strB) => strB is null ? 1 : Sign(CompareToOrdinal(strB));
+
+		public int CompareTo(object? value)
+		{
+			if (value == null) return 1;
+			if (value is string other) return CompareTo(other);
+			throw new ArgumentException("Object must be of type String.");
+		}
+
+		public static int Compare(string? strA, string? strB)
+		{
+			if ((object?)strA == strB) return 0;
+			if (strA is null) return -1;
+			return strA.CompareTo(strB);
+		}
+
+		private static int Sign(int value) => value < 0 ? -1 : value > 0 ? 1 : 0;
 
 		public static bool Equals(string? a, string? b)
 		{
@@ -64,5 +170,17 @@ namespace System
 		public static string Concat(string? str0, string? str1, string? str2) => Concat(Concat(str0, str1), str2);
 
 		public static string Concat(string? str0, string? str1, string? str2, string? str3) => Concat(Concat(Concat(str0, str1), str2), str3);
+
+		public static string Concat(params string?[] values)
+		{
+			if (values is null) throw new ArgumentNullException(nameof(values));
+			var builder = JavaStringBuilder.Create();
+			for (int i = 0; i < values.Length; i++)
+			{
+				string? value = values[i];
+				if (value is not null) builder.Append(value);
+			}
+			return builder.ToString();
+		}
 	}
 }

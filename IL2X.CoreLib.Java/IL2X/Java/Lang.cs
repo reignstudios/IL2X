@@ -8,6 +8,13 @@ namespace IL2X.Java.Lang
 		[NativeExtern(NativeTarget.Java, "java/lang/System.exit")]
 		internal static extern void Exit(int status);
 
+		/// <summary>The standard error stream of the JVM, in the encoding of the system.</summary>
+		internal static extern IL2X.Java.IO.PrintStream Error
+		{
+			[NativeExtern(NativeTarget.Java, "getstatic java/lang/System.err")]
+			get;
+		}
+
 		[NativeExtern(NativeTarget.Java, "java/lang/System.lineSeparator")]
 		internal static extern string LineSeparator();
 
@@ -16,6 +23,47 @@ namespace IL2X.Java.Lang
 
 		[NativeExtern(NativeTarget.Java, "java/lang/System.currentTimeMillis")]
 		internal static extern long CurrentTimeMillis();
+
+		/// <summary>Copies elements between two arrays of the JVM, which may be one array; the ranges may overlap.</summary>
+		[NativeExtern(NativeTarget.Java, "java/lang/System.arraycopy")]
+		internal static extern void ArrayCopy(object source, int sourceIndex, object destination, int destinationIndex, int length);
+
+		/// <summary>The hash code <c>Object.hashCode</c> gives an object whose class does not override it; 0 for null.</summary>
+		[NativeExtern(NativeTarget.Java, "java/lang/System.identityHashCode")]
+		internal static extern int IdentityHashCode(object? value);
+	}
+
+	/// <summary><c>java.lang.StringBuilder</c>: text that is put together piece by piece.</summary>
+	[JavaClass("java/lang/StringBuilder")]
+	internal sealed class JavaStringBuilder
+	{
+		private JavaStringBuilder() { }
+
+		[NativeExtern(NativeTarget.Java, "new java/lang/StringBuilder")]
+		internal static extern JavaStringBuilder Create();
+
+		[NativeExtern(NativeTarget.Java, "append")]
+		internal extern JavaStringBuilder Append(string value);
+
+		[NativeExtern(NativeTarget.Java, "append")]
+		internal extern JavaStringBuilder Append(char value);
+
+		[NativeExtern(NativeTarget.Java, "append")]
+		private extern JavaStringBuilder Append(char[] characters, int offset, int length);
+
+		internal JavaStringBuilder Append(System.ReadOnlySpan<char> span)
+		{
+			return span.Length == 0 ? this : Append(span._array!, span._start, span.Length);
+		}
+
+		internal extern int Length
+		{
+			[NativeExtern(NativeTarget.Java, "length")]
+			get;
+		}
+
+		[NativeExtern(NativeTarget.Java, "toString")]
+		public extern override string ToString();
 	}
 
 	/// <summary><c>java.lang.Class</c>: what the JVM knows of the class of an object.</summary>
@@ -30,6 +78,80 @@ namespace IL2X.Java.Lang
 		/// <summary>The name with dots (<c>System.Exception</c>): for a type that is not generic and not nested, its .NET name.</summary>
 		[NativeExtern(NativeTarget.Java, "getName")]
 		internal extern string GetName();
+
+		/// <summary>The class of the elements of an array class.</summary>
+		[NativeExtern(NativeTarget.Java, "getComponentType")]
+		internal extern Class GetComponentType();
+	}
+
+	/// <summary><c>java.lang.Throwable</c>: everything the JVM throws. A System.Exception is one (a RuntimeException).</summary>
+	[JavaClass("java/lang/Throwable")]
+	internal class Throwable
+	{
+		private protected Throwable() { }
+
+		/// <summary>The name of the class and the message, as Java prints them.</summary>
+		[NativeExtern(NativeTarget.Java, "toString")]
+		public extern override string ToString();
+
+		[NativeExtern(NativeTarget.Java, "getMessage")]
+		internal extern string? GetMessage();
+
+		[NativeExtern(NativeTarget.Java, "getCause")]
+		internal extern Throwable? GetCause();
+
+		[NativeExtern(NativeTarget.Java, "getStackTrace")]
+		internal extern StackTraceElement[] GetStackTrace();
+
+		[NativeExtern(NativeTarget.Java, "setStackTrace")]
+		internal extern void SetStackTrace(StackTraceElement[] trace);
+
+		/// <summary>Writes the exception and where it was thrown to standard error.</summary>
+		[NativeExtern(NativeTarget.Java, "printStackTrace()V")]
+		internal extern void PrintStackTrace();
+	}
+
+	[JavaClass("java/lang/StackTraceElement")]
+	internal sealed class StackTraceElement
+	{
+		private StackTraceElement() { }
+	}
+
+	// The classes of what the JVM throws by itself, for the test which one an object is (IL2X.Runtime.JavaExceptions).
+
+	[JavaClass("java/lang/NullPointerException")]
+	internal sealed class NullPointerException { private NullPointerException() { } }
+
+	[JavaClass("java/lang/ArithmeticException")]
+	internal sealed class JavaArithmeticException { private JavaArithmeticException() { } }
+
+	[JavaClass("java/lang/IndexOutOfBoundsException")]
+	internal sealed class IndexOutOfBoundsException { private IndexOutOfBoundsException() { } }
+
+	[JavaClass("java/lang/ClassCastException")]
+	internal sealed class ClassCastException { private ClassCastException() { } }
+
+	[JavaClass("java/lang/NegativeArraySizeException")]
+	internal sealed class NegativeArraySizeException { private NegativeArraySizeException() { } }
+
+	[JavaClass("java/lang/ArrayStoreException")]
+	internal sealed class ArrayStoreException { private ArrayStoreException() { } }
+
+	[JavaClass("java/lang/OutOfMemoryError")]
+	internal sealed class OutOfMemoryError { private OutOfMemoryError() { } }
+
+	[JavaClass("java/lang/UnsupportedOperationException")]
+	internal sealed class UnsupportedOperationException { private UnsupportedOperationException() { } }
+
+	[JavaClass("java/lang/Exception")]
+	internal sealed class JavaException { private JavaException() { } }
+
+	/// <summary><c>java.lang.reflect.Array</c>: arrays whose element type is known only when the program runs.</summary>
+	internal static class JavaArray
+	{
+		/// <summary>A new array with elements of this class, all zero or null.</summary>
+		[NativeExtern(NativeTarget.Java, "java/lang/reflect/Array.newInstance(Ljava/lang/Class;I)Ljava/lang/Object;")]
+		internal static extern object NewInstance(Class elementClass, int length);
 	}
 
 	/// <summary><c>java.lang.Float</c> and <c>java.lang.Double</c>: the bits of floating point numbers.</summary>

@@ -472,7 +472,7 @@ A program that throws as a matter of course and has few `finally` blocks on the 
 
 `--target java` writes the program as class files of the JVM, packed into one jar that `java -jar` runs on any system and any processor. The compiler writes the class files itself: it writes no Java source and runs no Java compiler, so **publishing needs no Java on the machine**. Only running the program does.
 
-**The target is under construction.** It compiles programs of classes, interfaces, arrays, strings, numbers and control flow. What it does not compile yet (structs, `try` blocks, delegates, generics of the core library, most of the library) does not stop a publish: each method that uses such a thing becomes a method that throws when it is reached, with a warning that names it, and the run ends with their count. With `--strict` each is an error and no jar is written. [SPEC.md](SPEC.md#programs-of-the-java-target) says how a program of this target behaves.
+**The target is under construction.** It compiles programs of classes, interfaces, structs, enums, arrays, strings and numbers, with boxing, `ref`, `out` and `in`, exception handling (`try`, `catch`, `finally`, `when`) and checked arithmetic. What it does not compile yet (delegates, `typeof` and reflection, generic virtual methods, arrays of more than one dimension, thread static fields, and most of the library: its core library has few types so far) does not stop a publish: each method that uses such a thing becomes a method that throws when it is reached, with a warning that names it, and the run ends with their count. With `--strict` each is an error and no jar is written. [SPEC.md](SPEC.md#programs-of-the-java-target) says how a program of this target behaves.
 
 ```
 il2x publish App.dll --target java -o out
@@ -480,7 +480,7 @@ java -jar out/java/bin/App.jar
 ```
 
 ```
-warning: Exception handlers (try, catch, finally): not supported by the Java target yet (throws NotSupportedException when reached) [Program::Main()]
+warning: Delegates and function pointers: not supported by the Java target yet (throws NotSupportedException when reached) [Program::Main()]
 ```
 
 The jar is `<output>/java/bin/<Program>.jar`, and it is the whole program: its classes, those of the core library it uses, and a manifest that names the class to start (`IL2X/Main`). The same program gives the same jar, byte for byte.
@@ -891,12 +891,12 @@ The options of such a run are `--tests`, `--filter`, `--platform`, `--java-home`
 A test passes on the same terms as on the C target: its exit code and its output are the expected ones, from the same `ExpectedOutput.txt`. Where the target differs on purpose, the test has `ExpectedOutput.java.txt` next to it. The target is a subset of IL2X, so besides passed and failed a test can be in one of two more groups, each printed with its reason and counted on its own in the last line:
 
 - **not for this target**: the test is about something a program of this target does not have. Native code, the collector of IL2X and the instruction sets of a processor are a list of tests by name (`NotForJava` in `TestCommand.Java.cs`); a test with unsafe code is found by what the compiler says of it.
-- **not yet**: the test did not pass, and the compiler said of its program that it uses something the target or its core library does not have so far (a warning that ends in `throws NotSupportedException when reached`, or an error of that kind). The reason is the first such message. A test of that kind that passes all the same counts as passed.
+- **not yet**: the test did not pass, and the compiler said of its program that it uses something the target or its core library does not have so far (a warning that ends in `throws NotSupportedException when reached`, or an error of that kind). The reason is the first such message. A test of that kind that passes all the same counts as passed, unless its program ended as expected by running into code that was left out (the message of such code on its standard error): a test that expects an unhandled exception would pass with any.
 
 A test that fails without such a message is a failure. The run ends with exit code 1 when a test failed, and with 0 otherwise.
 
 ```
-8 passed, 0 failed, 170 not yet, 40 not for this target in 20.0s
+14 passed, 0 failed, 164 not yet, 40 not for this target in 34.0s
 ```
 
 Its runs write into `Tests/out` like the runs of the other targets, so it is never run at the same time as one of them.

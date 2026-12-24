@@ -10,5 +10,8 @@ namespace System.Runtime.CompilerServices
 		/// </summary>
 		[RuntimeIntrinsic(RuntimeIntrinsics.InitializeArray)]
 		public static extern void InitializeArray(Array array, RuntimeFieldHandle fldHandle);
+
+		/// <summary>The hash code of the object itself, whatever its class makes of GetHashCode; 0 for null.</summary>
+		public static int GetHashCode(object? o) => IL2X.Java.Lang.JavaSystem.IdentityHashCode(o);
 	}
 }

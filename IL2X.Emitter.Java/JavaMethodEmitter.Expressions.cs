@@ -151,6 +151,9 @@ internal sealed partial class JavaMethodEmitter
 	private bool NeedsCast(ResolvedType from, ResolvedType to, IRExpression? expression)
 	{
 		if (expression is IRConstNull) return false;
+		from = JavaNames.Referent(from);
+		to = JavaNames.Referent(to);
+		if (from.Kind == ResolvedTypeKind.ByRef || to.Kind == ResolvedTypeKind.ByRef) return ClassForCast(from) != ClassForCast(to);
 		if (to.IsInterface) return false;
 		string target = ClassForCast(to);
 		if (target == "java/lang/Object") return false;
@@ -166,7 +169,14 @@ internal sealed partial class JavaMethodEmitter
 	/// <summary>The class or the array type a reference of the type is cast to.</summary>
 	private string ClassForCast(ResolvedType type)
 	{
-		return type.Kind == ResolvedTypeKind.Array ? names.FieldDescriptor(type) : names.ClassName(type);
+		if (type.Kind == ResolvedTypeKind.Array) return names.FieldDescriptor(type);
+		type = JavaNames.Referent(type);
+		if (type.Kind == ResolvedTypeKind.ByRef) return JavaRefs.ClassOf(JavaNames.KindOf(type.ElementType!));
+
+		// a number is an object only in its box, which is of the class of its type
+		if (!type.IsValueType || !JavaTypeEmitter.IsValueClass(state, type)) return names.ClassName(type);
+		if (type.Kind != ResolvedTypeKind.Struct) state.Boxes.Add(type);
+		return names.HomeClass(type);
 	}
 
 	// ------------------------------------------------------------------ expressions
@@ -198,7 +208,8 @@ internal sealed partial class JavaMethodEmitter
 				break;
 
 			case IRVariableRef variable:
-				code.Load(SlotOf(variable.Variable));
+				if (IsThisValue(expression)) EmitThisCell();
+				else EmitLoadVariable(variable.Variable);
 				break;
 
 			case IRUnary unary:
@@ -243,6 +254,27 @@ internal sealed partial class JavaMethodEmitter
 				EmitValueAt(load.Address, load.Type);
 				break;
 
+			// ---- the address of a place of a struct type is the object the place holds
+			case IRVariableAddress address when IsStruct(address.Variable.Type):
+				code.Load(SlotOf(address.Variable));
+				break;
+			case IRFieldAddress address when IsStruct(address.Field.FieldType):
+				EmitLoadField(address.Target, address.Field);
+				break;
+			case IRStaticFieldAddress address when IsStruct(address.Field.FieldType):
+				EmitStaticFieldAccess(address.Field, write: false);
+				break;
+			case IRElementAddress address when IsStruct(address.ElementType):
+				EmitLoadElement(address.Array, address.Index, address.ElementType);
+				break;
+			case IRUnbox unbox when IsStruct(unbox.ValueType):
+				EmitUnboxed(unbox);
+				break;
+
+			case IRBox box:
+				EmitBox(box);
+				break;
+
 			case IRArrayLength length:
 				Emit(length.Array);
 				if (length.Array.Type.Kind == ResolvedTypeKind.Array) code.Op(Opcode.Arraylength);
@@ -254,12 +286,19 @@ internal sealed partial class JavaMethodEmitter
 				if (!create.Type.IsSZArray) throw NotYet("Multi-dimensional arrays");
 				Kind(create.Type.ElementType!);
 				EmitOperand(create.Length, JavaKind.Int);
+				if (IsStruct(create.Type.ElementType!))
+				{
+					// every element holds its object from the start
+					code.InvokeStatic(names.HomeClass(create.Type.ElementType!), JavaTypeEmitter.ArrayMethod, "(I)" + names.FieldDescriptor(create.Type));
+					break;
+				}
 				code.NewArray(names.FieldDescriptor(create.Type.ElementType!));
 				break;
 
 			case IRAllocateObject:
 			{
-				string made = names.ClassName(expression.Type);
+				// 'new object()' is an object of the class of System.Object, which says what .NET says of it
+				string made = expression.Type == types.Object ? names.HomeClass(expression.Type) : names.ClassName(expression.Type);
 				code.New(made);
 				code.Op(Opcode.Dup);
 				code.InvokeSpecial(made, "<init>", "()V");
@@ -293,18 +332,32 @@ internal sealed partial class JavaMethodEmitter
 
 			case IRLoadToken or IRTypeObject:
 				throw NotYet("typeof and the handles of types, fields and methods");
-			case IRBox or IRUnbox:
-				throw NotYet("Boxing");
+			// ---- the address of any other place is an object that reads and writes it
+			case IRVariableAddress address:
+				if (!cells.Contains(address.Variable)) throw new InvalidOperationException($"the address of the variable {address.Variable.Name ?? address.Variable.Index.ToString()} is handed on, which the emitter did not foresee");
+				code.Load(SlotOf(address.Variable));
+				break;
+			case IRFieldAddress address:
+				EmitFieldRef(address.Target, address.Field);
+				break;
+			case IRStaticFieldAddress address:
+				EmitFieldRef(null, address.Field);
+				break;
+			case IRElementAddress address:
+				EmitElementRef(address);
+				break;
+			case IRUnbox unbox:
+				EmitBoxRef(unbox);
+				break;
 			case IRFunctionPointer or IRVirtualFunctionPointer or IRCallIndirect:
 				throw NotYet("Delegates and function pointers");
-			case IRCaughtException:
-				throw NotYet("Exception handlers (try, catch, finally)");
+			case IRCaughtException caught:
+				EmitCaughtException(caught);
+				break;
 			case IRSizeOf:
 				throw JavaNotSupportedException.Unsafe("sizeof");
 			case IRLocalAlloc:
 				throw JavaNotSupportedException.Unsafe("stackalloc");
-			case IRVariableAddress or IRFieldAddress or IRStaticFieldAddress or IRElementAddress:
-				throw NotYet("References to variables (ref, out, in)");
 
 			default:
 				throw new InvalidOperationException($"the expression {expression.GetType().Name} is not known to the Java emitter");
@@ -315,7 +368,7 @@ internal sealed partial class JavaMethodEmitter
 	private string CastTarget(ResolvedType type)
 	{
 		Kind(type);
-		if (type.IsValueType) throw NotYet("Boxing");
+		if (type.IsValueType && !JavaTypeEmitter.IsValueClass(state, type)) throw NotYet($"A test for a boxed {type.FullName}");
 		return ClassForCast(type);
 	}
 
@@ -354,8 +407,34 @@ internal sealed partial class JavaMethodEmitter
 	private void EmitBinary(IRBinary binary, JavaKind kind)
 	{
 		if (kind is not (JavaKind.Int or JavaKind.Long or JavaKind.Float or JavaKind.Double)) throw JavaNotSupportedException.Unsafe("arithmetic with references");
-		if (binary.IsChecked) throw NotYet("Checked arithmetic");
 		bool integer = kind is JavaKind.Int or JavaKind.Long;
+		if (binary.IsChecked)
+		{
+			if (!integer) throw Mismatch(binary.Left.Type, binary.Type);
+			EmitOperand(binary.Left, kind);
+			EmitOperand(binary.Right, kind);
+			CallExport("checked." + binary.Op switch
+			{
+				IRBinaryOp.AddChecked => "add.i",
+				IRBinaryOp.AddCheckedUnsigned => "add.u",
+				IRBinaryOp.SubtractChecked => "sub.i",
+				IRBinaryOp.SubtractCheckedUnsigned => "sub.u",
+				IRBinaryOp.MultiplyChecked => "mul.i",
+				_ => "mul.u"
+			} + (kind == JavaKind.Int ? "4" : "8"));
+			return;
+		}
+
+		// int.MinValue / -1 throws in .NET, and the JVM gives int.MinValue: the core library has the check. Not for
+		// a divisor that is a constant other than -1, and not in the methods of the core library that are the check.
+		if (integer && binary.Op is IRBinaryOp.Divide or IRBinaryOp.Remainder && binary.Right is not IRConstInt { Value: not -1 }
+			&& method.GetNativeExport(NativeTarget.Java) is not { } ownName)
+		{
+			EmitOperand(binary.Left, kind);
+			EmitOperand(binary.Right, kind);
+			CallExport((binary.Op == IRBinaryOp.Divide ? "divide.i" : "remainder.i") + (kind == JavaKind.Int ? "4" : "8"));
+			return;
+		}
 
 		// the instructions of an operation lie in the order int, long, float, double
 		byte Of(byte forInt) => (byte)(forInt + (kind == JavaKind.Int ? 0 : kind == JavaKind.Long ? 1 : kind == JavaKind.Float ? 2 : 3));
@@ -409,7 +488,11 @@ internal sealed partial class JavaMethodEmitter
 		var from = Kind(convert.Operand.Type);
 		var to = Kind(target);
 		if (from == JavaKind.Reference || to == JavaKind.Reference || target.IsPointerLike) throw JavaNotSupportedException.Unsafe("a reference that is converted to a number");
-		if (convert.Checked) throw NotYet("Checked conversions");
+		if (convert.Checked && to is JavaKind.Int or JavaKind.Long)
+		{
+			EmitCheckedConvert(convert, target, from);
+			return;
+		}
 
 		Emit(convert.Operand);
 		bool unsignedTarget = target.Kind is ResolvedTypeKind.UInt32 or ResolvedTypeKind.UInt64 or ResolvedTypeKind.UIntPtr;
@@ -484,6 +567,47 @@ internal sealed partial class JavaMethodEmitter
 
 		if (from == JavaKind.Long) code.Op(Opcode.L2i);
 		if (!IsWithin(from == JavaKind.Int ? convert.Operand.Type : types.Int32, target, convert.Operand)) Narrow(target);
+	}
+
+	/// <summary>A conversion that throws OverflowException when the type has no such value: a method of the core library.</summary>
+	private void EmitCheckedConvert(IRConvert convert, ResolvedType target, JavaKind from)
+	{
+		Emit(convert.Operand);
+		string source;
+		switch (from)
+		{
+			case JavaKind.Int:
+				// an unsigned integer of 32 bits is itself as a long
+				if (convert.SourceUnsigned) ZeroExtend();
+				else code.Op(Opcode.I2l);
+				source = "i8";
+				break;
+			case JavaKind.Long:
+				source = convert.SourceUnsigned ? "u8" : "i8";
+				break;
+			case JavaKind.Float:
+				code.Op(Opcode.F2d);
+				source = "r8";
+				break;
+			default:
+				source = "r8";
+				break;
+		}
+
+		string to = target.Kind switch
+		{
+			ResolvedTypeKind.SByte => "i1",
+			ResolvedTypeKind.Byte => "u1",
+			ResolvedTypeKind.Int16 => "i2",
+			ResolvedTypeKind.UInt16 or ResolvedTypeKind.Char => "u2",
+			ResolvedTypeKind.Int32 => "i4",
+			ResolvedTypeKind.UInt32 => "u4",
+			ResolvedTypeKind.Int64 or ResolvedTypeKind.IntPtr => "i8",
+			ResolvedTypeKind.UInt64 or ResolvedTypeKind.UIntPtr => "u8",
+			_ => throw Mismatch(convert.Operand.Type, target)
+		};
+		if (source == to) return;
+		CallExport("checked." + source + "." + to);
 	}
 
 	/// <summary>The int on the stack as a long with its 32 bits and nothing above them.</summary>
@@ -562,6 +686,8 @@ internal sealed partial class JavaMethodEmitter
 		// ---- references: equal or not; "above null" is how IL writes "not null"
 		if (leftKind == JavaKind.Reference || rightKind == JavaKind.Reference)
 		{
+			// two references to one place are two objects here
+			if (IsPlaceRef(left.Type) || IsPlaceRef(right.Type)) throw NotYet("References to places (ref) that are compared");
 			if (leftKind != rightKind) throw JavaNotSupportedException.Unsafe("a reference that is compared with a number");
 			bool equal;
 			if (op == IRCompareOp.Equal) equal = true;

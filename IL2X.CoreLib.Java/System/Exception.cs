@@ -36,7 +36,11 @@ namespace System
 		public override string ToString()
 		{
 			string text = TypeName + ": " + Message;
-			if (_innerException != null) text = text + " ---> " + _innerException.ToString();
+			if (_innerException != null)
+			{
+				// as .NET writes it, without the stack traces
+				text = text + Environment.NewLine + " ---> " + _innerException.ToString() + Environment.NewLine + "   --- End of inner exception stack trace ---";
+			}
 			return text;
 		}
 	}
@@ -157,6 +161,20 @@ namespace System
 		public ArgumentOutOfRangeException(string? paramName) : base("Specified argument was out of the range of valid values.", paramName) { }
 		public ArgumentOutOfRangeException(string? paramName, string? message) : base(message, paramName) { }
 		public ArgumentOutOfRangeException(string? message, Exception? innerException) : base(message, innerException) { }
+	}
+
+	public class ArrayTypeMismatchException : SystemException
+	{
+		public ArrayTypeMismatchException() : base("Attempted to access an element as a type incompatible with the array.") { }
+		public ArrayTypeMismatchException(string? message) : base(message) { }
+		public ArrayTypeMismatchException(string? message, Exception? innerException) : base(message, innerException) { }
+	}
+
+	public class OutOfMemoryException : SystemException
+	{
+		public OutOfMemoryException() : base("Insufficient memory to continue the execution of the program.") { }
+		public OutOfMemoryException(string? message) : base(message) { }
+		public OutOfMemoryException(string? message, Exception? innerException) : base(message, innerException) { }
 	}
 
 	public class FormatException : SystemException

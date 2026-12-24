@@ -98,14 +98,17 @@ internal sealed partial class JavaMethodEmitter
 
 	private void EmitBody()
 	{
-		if (body.Regions.Count != 0) throw NotYet("Exception handlers (try, catch, finally)");
-
 		for (int i = 0; i < body.Parameters.Count; ++i) slots.Add(body.Parameters[i], code.Parameter(i));
 		foreach (var block in body.Blocks) labels.Add(block, code.NewBlockLabel());
+
+		FindStructUses();
+		EmitStructEntry();
+		if (HasHandlers) PrepareRegions();
 
 		for (int i = 0; i < body.Blocks.Count; ++i)
 		{
 			var block = body.Blocks[i];
+			if (HasHandlers) BeginItem();
 			code.Mark(labels[block]);
 
 			foreach (var temp in tempsOfBlock) slots.Remove(temp);
@@ -113,8 +116,9 @@ internal sealed partial class JavaMethodEmitter
 			tempsInUse.Clear();
 
 			foreach (var statement in block.Statements) EmitStatement(statement);
-			EmitTerminator(block.Terminator, i + 1 < body.Blocks.Count ? body.Blocks[i + 1] : null);
+			EmitTerminator(block, i + 1 < body.Blocks.Count ? body.Blocks[i + 1] : null);
 		}
+		if (HasHandlers) EmitPads();
 	}
 
 	// ------------------------------------------------------------------ types and variables
@@ -124,8 +128,8 @@ internal sealed partial class JavaMethodEmitter
 	{
 		switch (type.Kind)
 		{
-			case ResolvedTypeKind.Struct: throw NotYet("Structs");
-			case ResolvedTypeKind.ByRef: throw NotYet("References to variables (ref, out, in)");
+			case ResolvedTypeKind.ByRef when type.ElementType is { IsPointerLike: false }: return JavaKind.Reference;
+			case ResolvedTypeKind.ByRef: throw JavaNotSupportedException.Unsafe("a reference to a reference or to a pointer");
 			case ResolvedTypeKind.FunctionPointer: throw NotYet("Delegates and function pointers");
 			case ResolvedTypeKind.Pointer: throw JavaNotSupportedException.Unsafe("pointers");
 			case ResolvedTypeKind.Array when !type.IsSZArray: throw NotYet("Multi-dimensional arrays");
@@ -139,18 +143,28 @@ internal sealed partial class JavaMethodEmitter
 
 		Kind(variable.Type);
 		string descriptor = names.Descriptor(variable.Type);
+
+		// a variable of a struct type holds an object of its own; one that is a reference to a struct holds what it is
+		// given; one whose address goes somewhere is the object such a reference is (JavaRefs)
+		bool owns = IsStruct(variable.Type);
+		bool cell = cells.Contains(variable);
+		int Declare() => owns ? code.DeclareInstance(names.HomeClass(variable.Type))
+			: cell ? code.DeclareInstance(JavaRefs.Require(state, Kind(variable.Type)))
+			: code.DeclareLocal(descriptor);
+
 		if (variable.Kind == IRVariableKind.Temp)
 		{
-			if (!tempPool.TryGetValue(descriptor, out var pool)) tempPool.Add(descriptor, pool = []);
-			int used = tempsInUse.GetValueOrDefault(descriptor);
-			if (used == pool.Count) pool.Add(code.DeclareLocal(descriptor));
+			string key = owns ? "own " + descriptor : cell ? "cell " + Kind(variable.Type) : descriptor;
+			if (!tempPool.TryGetValue(key, out var pool)) tempPool.Add(key, pool = []);
+			int used = tempsInUse.GetValueOrDefault(key);
+			if (used == pool.Count) pool.Add(Declare());
 			slot = pool[used];
-			tempsInUse[descriptor] = used + 1;
+			tempsInUse[key] = used + 1;
 			tempsOfBlock.Add(variable);
 		}
 		else
 		{
-			slot = code.DeclareLocal(descriptor);
+			slot = Declare();
 		}
 		slots.Add(variable, slot);
 		return slot;
@@ -168,9 +182,21 @@ internal sealed partial class JavaMethodEmitter
 		switch (statement)
 		{
 			case IRAssign assign:
+				if (cells.Contains(assign.Target))
+				{
+					EmitStoreVariable(assign.Target, assign.Value);
+					break;
+				}
 				if (IsIncrement(assign, out int amount))
 				{
 					code.Increment(SlotOf(assign.Target), amount);
+					break;
+				}
+				if (IsStruct(assign.Target.Type))
+				{
+					code.Load(SlotOf(assign.Target));
+					EmitAs(assign.Value, assign.Target.Type);
+					EmitSet(assign.Target.Type);
 					break;
 				}
 				EmitAs(assign.Value, assign.Target.Type);
@@ -178,14 +204,19 @@ internal sealed partial class JavaMethodEmitter
 				break;
 
 			case IRStoreStaticField store:
+				if (IsStruct(store.Field.FieldType))
+				{
+					EmitStaticFieldAccess(store.Field, write: false);
+					EmitAs(store.Value, store.Field.FieldType);
+					EmitSet(store.Field.FieldType);
+					break;
+				}
 				EmitAs(store.Value, store.Field.FieldType, narrow: false);
 				EmitStaticFieldAccess(store.Field, write: true);
 				break;
 
 			case IRStoreField store:
-				EmitFieldTarget(store.Target, store.Field);
-				EmitAs(store.Value, store.Field.FieldType, narrow: false);
-				code.PutField(names.ClassName(store.Field.DeclaringType), names.FieldName(store.Field), names.FieldDescriptor(store.Field.FieldType));
+				EmitStoreField(store.Target, store.Field, store.Value);
 				break;
 
 			case IRStoreElement store:
@@ -207,6 +238,12 @@ internal sealed partial class JavaMethodEmitter
 				break;
 
 			case IRInitObject init:
+				if (IsStruct(init.ValueType))
+				{
+					Emit(init.Address);
+					if (code.IsReachable) code.InvokeVirtual(names.HomeClass(init.ValueType), JavaTypeEmitter.ClearMethod, "()V");
+					break;
+				}
 				EmitStoreAt(init.Address, Zero(init.ValueType), init.ValueType);
 				break;
 
@@ -308,8 +345,9 @@ internal sealed partial class JavaMethodEmitter
 
 	// ------------------------------------------------------------------ terminators
 
-	private void EmitTerminator(IRTerminator terminator, IRBlock? next)
+	private void EmitTerminator(IRBlock block, IRBlock? next)
 	{
+		var terminator = block.Terminator;
 		switch (terminator)
 		{
 			case IRJump jump:
@@ -354,8 +392,22 @@ internal sealed partial class JavaMethodEmitter
 				code.Throw();
 				break;
 
-			case IRRethrow or IRLeave or IREndFinally or IREndFilter:
-				throw NotYet("Exception handlers (try, catch, finally)");
+			case IRRethrow rethrow:
+				code.Load(regionCode[rethrow.Handler.Region].Exception);
+				code.Throw();
+				break;
+
+			case IRLeave leave:
+				EmitLeave(block, leave, next);
+				break;
+
+			case IREndFinally end:
+				EmitEndFinally(end);
+				break;
+
+			case IREndFilter end:
+				EmitEndFilter(end);
+				break;
 
 			default:
 				throw new InvalidOperationException($"the terminator {terminator.GetType().Name} is not known to the Java emitter");
@@ -388,13 +440,48 @@ internal sealed partial class JavaMethodEmitter
 	private void EmitFieldTarget(IRExpression target, ResolvedField field)
 	{
 		var owner = field.DeclaringType;
-		if (owner.IsValueType) throw NotYet("Structs");
 		if (names.IsJavaClass(owner)) throw new CompilationException($"{field.FullName}: a type that is a class of Java cannot have instance fields");
+		if (IsStruct(owner))
+		{
+			// the struct itself or a reference to it: both are the object
+			if (JavaNames.Referent(target.Type) != owner) throw JavaNotSupportedException.Unsafe("a field that is reached through a pointer");
+			Emit(target);
+			return;
+		}
+		if (owner.IsValueType) throw new InvalidOperationException($"the field {field.FullName} of a number is reached like one of an object");
 		EmitAs(target, owner);
+	}
+
+	private void EmitStoreField(IRExpression target, ResolvedField field, IRExpression value)
+	{
+		if (JavaNames.PassesThisByValue(field.DeclaringType))
+		{
+			// the one field of a number is the number
+			EmitStoreAt(target, value, field.DeclaringType);
+			return;
+		}
+
+		EmitFieldTarget(target, field);
+		string owner = names.ClassName(field.DeclaringType);
+		if (IsStruct(field.FieldType))
+		{
+			if (code.IsReachable) code.GetField(owner, names.FieldName(field), names.FieldDescriptor(field.FieldType));
+			EmitAs(value, field.FieldType);
+			EmitSet(field.FieldType);
+			return;
+		}
+		EmitAs(value, field.FieldType, narrow: false);
+		code.PutField(owner, names.FieldName(field), names.FieldDescriptor(field.FieldType));
 	}
 
 	private void EmitLoadField(IRExpression target, ResolvedField field)
 	{
+		if (JavaNames.PassesThisByValue(field.DeclaringType))
+		{
+			// the one field of a number is the number
+			EmitValueAt(target, field.DeclaringType);
+			return;
+		}
 		EmitFieldTarget(target, field);
 		Kind(field.FieldType);
 		code.GetField(names.ClassName(field.DeclaringType), names.FieldName(field), names.FieldDescriptor(field.FieldType));
@@ -451,6 +538,14 @@ internal sealed partial class JavaMethodEmitter
 	{
 		char element = EmitArray(array, elementType);
 		EmitOperand(index, JavaKind.Int);
+		if (IsStruct(elementType))
+		{
+			// the element keeps its object and takes the value
+			code.Op(Opcode.Aaload);
+			EmitAs(value, elementType);
+			EmitSet(elementType);
+			return;
+		}
 		EmitAs(value, array.Type.IsSZArray ? array.Type.ElementType! : elementType, narrow: false);
 		code.Op(element switch
 		{
@@ -472,15 +567,26 @@ internal sealed partial class JavaMethodEmitter
 	/// </summary>
 	private void EmitValueAt(IRExpression address, ResolvedType valueType)
 	{
+		if (IsStruct(valueType))
+		{
+			// the address of a struct is its object, and so is its value
+			EmitAs(address, valueType);
+			return;
+		}
+
 		switch (address)
 		{
+			case IRUnbox unbox:
+				EmitNumberIn(unbox);
+				Fit(unbox.ValueType, valueType, null, narrow: true);
+				break;
 			case IRVariableAddress variable:
 				Kind(variable.Variable.Type);
-				code.Load(SlotOf(variable.Variable));
+				EmitLoadVariable(variable.Variable);
 				Fit(variable.Variable.Type, valueType, null, narrow: true);
 				break;
 			case IRVariableRef when IsThisValue(address):
-				code.Load(slots[body.Parameters[0]]);
+				EmitLoadVariable(body.Parameters[0]);
 				break;
 			case IRStaticFieldAddress field:
 				EmitStaticFieldAccess(field.Field, write: false);
@@ -498,17 +604,75 @@ internal sealed partial class JavaMethodEmitter
 					EmitAs(address, valueType);
 					break;
 				}
-				throw NotYet("References to variables (ref, out, in)");
+
+				// a reference that came from somewhere else: an object that reads the place
+				var kind = Kind(valueType);
+				Emit(address);
+				if (!code.IsReachable) break;
+				code.InvokeVirtual(JavaRefs.Require(state, kind), JavaRefs.Get, JavaRefs.GetDescriptor(kind));
+				if (kind == JavaKind.Reference) CastFromObject(valueType);
+				else MaskLoaded(valueType);
+				break;
 		}
+	}
+
+	/// <summary>The reference on the stack is declared as an object and is one of the type: says so to the JVM.</summary>
+	private void CastFromObject(ResolvedType type)
+	{
+		if (!code.IsReachable || type.IsInterface) return;
+		string wanted = ClassForCast(type);
+		if (wanted != "java/lang/Object") code.CheckCast(wanted);
+	}
+
+	/// <summary>Pushes the value of a variable.</summary>
+	private void EmitLoadVariable(IRVariable variable)
+	{
+		code.Load(SlotOf(variable));
+		if (!cells.Contains(variable)) return;
+
+		var kind = Kind(variable.Type);
+		code.GetField(JavaRefs.ClassOf(kind), JavaRefs.ValueField, JavaRefs.ValueDescriptor(kind));
+		if (kind == JavaKind.Reference) CastFromObject(variable.Type);
+	}
+
+	/// <summary>Gives a variable that is no struct a value.</summary>
+	private void EmitStoreVariable(IRVariable variable, IRExpression value)
+	{
+		if (!cells.Contains(variable))
+		{
+			EmitAs(value, variable.Type);
+			code.Store(SlotOf(variable));
+			return;
+		}
+
+		var kind = Kind(variable.Type);
+		code.Load(SlotOf(variable));
+		EmitAs(value, variable.Type);
+		code.PutField(JavaRefs.ClassOf(kind), JavaRefs.ValueField, JavaRefs.ValueDescriptor(kind));
 	}
 
 	private void EmitStoreAt(IRExpression address, IRExpression value, ResolvedType valueType)
 	{
+		if (IsStruct(valueType))
+		{
+			EmitAs(address, valueType);
+			EmitAs(value, valueType);
+			EmitSet(valueType);
+			return;
+		}
+
 		switch (address)
 		{
+			case IRUnbox unbox:
+			{
+				// the number in a box is written where it lies
+				EmitUnboxed(unbox);
+				EmitAs(value, unbox.ValueType, narrow: false);
+				code.PutField(names.HomeClass(unbox.ValueType), JavaTypeEmitter.ValueField, names.FieldDescriptor(unbox.ValueType));
+				break;
+			}
 			case IRVariableAddress variable:
-				EmitAs(value, variable.Variable.Type);
-				code.Store(SlotOf(variable.Variable));
+				EmitStoreVariable(variable.Variable, value);
 				break;
 			case IRVariableRef when IsThisValue(address):
 				throw new CompilationException($"{method.FullName} assigns to the value it was called on, which a method of a primitive type cannot do on the Java target");
@@ -517,15 +681,20 @@ internal sealed partial class JavaMethodEmitter
 				EmitStaticFieldAccess(field.Field, write: true);
 				break;
 			case IRFieldAddress field:
-				EmitFieldTarget(field.Target, field.Field);
-				EmitAs(value, field.Field.FieldType, narrow: false);
-				code.PutField(names.ClassName(field.Field.DeclaringType), names.FieldName(field.Field), names.FieldDescriptor(field.Field.FieldType));
+				EmitStoreField(field.Target, field.Field, value);
 				break;
 			case IRElementAddress element:
 				EmitStoreElement(element.Array, element.Index, value, element.ElementType);
 				break;
 			default:
-				throw NotYet("References to variables (ref, out, in)");
+			{
+				// a reference that came from somewhere else: an object that writes the place
+				var kind = Kind(valueType);
+				Emit(address);
+				EmitAs(value, valueType);
+				if (code.IsReachable) code.InvokeVirtual(JavaRefs.Require(state, kind), JavaRefs.Set, JavaRefs.SetDescriptor(kind));
+				break;
+			}
 		}
 	}
 }

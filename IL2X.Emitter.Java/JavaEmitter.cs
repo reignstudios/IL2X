@@ -25,7 +25,9 @@ public sealed class JavaEmitter : IEmitter
 			var seen = new HashSet<ResolvedType>();
 			void Add(ResolvedType type)
 			{
-				if (!seen.Add(type) || !JavaTypeEmitter.HasClass(state, type)) return;
+				// a type that has no class now can get one later, when the code names its box
+				if (seen.Contains(type) || !JavaTypeEmitter.HasClass(state, type)) return;
+				seen.Add(type);
 
 				// a base class is written before the classes derived from it, so the names do not depend on who is used first
 				if (type.BaseType is { } baseType) Add(baseType);
@@ -36,6 +38,17 @@ public sealed class JavaEmitter : IEmitter
 
 			foreach (var type in withClass) state.AddClass(type, JavaTypeEmitter.Create(state, type));
 			foreach (var type in withClass) JavaTypeEmitter.Emit(state, type, state.ClassOf(type)!);
+
+			// a class the code names that was not on the list (a struct only a field has, the base of a box)
+			for (;;)
+			{
+				withClass.Clear();
+				foreach (var type in state.Names.NamedTypes) Add(type);
+				if (withClass.Count == 0) break;
+				var added = withClass.ToArray();
+				foreach (var type in added) state.AddClass(type, JavaTypeEmitter.Create(state, type));
+				foreach (var type in added) JavaTypeEmitter.Emit(state, type, state.ClassOf(type)!);
+			}
 
 			var main = EmitMain(state);
 			if (diagnostics.HasErrors) return result;
@@ -48,6 +61,7 @@ public sealed class JavaEmitter : IEmitter
 			// ---- the jar
 			var jar = new JarWriter { MainClass = main.Name };
 			foreach (var writer in state.Classes) AddClass(jar, writer, diagnostics);
+			foreach (var writer in state.Helpers) AddClass(jar, writer, diagnostics);
 			AddClass(jar, main, diagnostics);
 			if (diagnostics.HasErrors) return result;
 
@@ -95,6 +109,8 @@ public sealed class JavaEmitter : IEmitter
 
 		var writer = new ClassWriter(state.Version, Access.Public | Access.Final | Access.Super, JavaNames.MainClass, "java/lang/Object");
 		var code = writer.AddMethod(Access.Public | Access.Static, "main", "([Ljava/lang/String;)V");
+		Label start = code.NewLabel(), end = code.NewLabel(), unhandled = code.NewLabel();
+		code.Mark(start);
 
 		// module initializers run before any other code of their assembly
 		foreach (var initialized in program.ModuleInitializers)
@@ -119,6 +135,18 @@ public sealed class JavaEmitter : IEmitter
 
 		if (entry.ReturnType.Kind != ResolvedTypeKind.Void) code.InvokeStatic("java/lang/System", "exit", "(I)V");
 		code.Return();
+		code.Mark(end);
+
+		// an exception nothing took: the core library reports it and ends the JVM with the exit code of the other targets
+		var report = state.Export("exception.unhandled");
+		if (names.MethodDescriptor(report) != "(Ljava/lang/Object;)V")
+		{
+			throw new CompilationException($"{report.FullName} of the core library has to take what was thrown as an object and return nothing");
+		}
+		code.MarkHandler(unhandled, null);
+		code.InvokeStatic(names.HomeClass(report.DeclaringType), names.MethodName(report), names.MethodDescriptor(report));
+		code.Return();
+		code.AddHandler(start, end, unhandled, null);
 		return writer;
 	}
 }

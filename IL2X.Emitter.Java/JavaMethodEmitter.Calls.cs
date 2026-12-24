@@ -37,6 +37,11 @@ internal sealed partial class JavaMethodEmitter
 			{
 				EmitValueAt(call.Operands[0], owner);
 			}
+			else if (IsStruct(owner))
+			{
+				// the object of the place the method is called on, which is never null
+				EmitAs(call.Operands[0], owner);
+			}
 			else
 			{
 				EmitAs(call.Operands[0], owner);
@@ -44,7 +49,11 @@ internal sealed partial class JavaMethodEmitter
 			}
 			first = 1;
 		}
-		for (int i = 0; i < called.ParameterTypes.Count; ++i) EmitAs(call.Operands[first + i], called.ParameterTypes[i]);
+		for (int i = 0; i < called.ParameterTypes.Count; ++i)
+		{
+			if (IsStruct(called.ParameterTypes[i])) EmitStructArgument(call, first + i, called.ParameterTypes[i]);
+			else EmitAs(call.Operands[first + i], called.ParameterTypes[i]);
+		}
 
 		switch (call.Kind)
 		{
@@ -73,18 +82,43 @@ internal sealed partial class JavaMethodEmitter
 	{
 		var called = call.Method;
 		var owner = called.DeclaringType;
+		int count = called.ParameterTypes.Count + (called.IsStatic ? 0 : 1);
+		if (call.Operands.Length != count) throw new InvalidOperationException($"a call of {called.FullName} has {call.Operands.Length} arguments");
+		if (binding.Kind is JavaBindingKind.Virtual or JavaBindingKind.Interface && IsCallOfBase(call)) throw NotYet("Calls of a method of a base class that is a class of Java (base.ToString())");
+
+		EmitBound(called, binding, (index, type) =>
+		{
+			if (index == 0 && !called.IsStatic && JavaNames.PassesThisByValue(owner)) EmitValueAt(call.Operands[0], owner);
+			else EmitAs(call.Operands[index], type);
+		});
+	}
+
+	/// <summary>
+	/// Adds a static method with the name and the descriptor a method with code would have, for a method
+	/// that is a member of Java: what a slot of a box calls (the <c>ToString</c> of a boxed int).
+	/// </summary>
+	public static void EmitBoundWrapper(JavaEmitState state, ClassWriter writer, ResolvedMethod method, JavaBinding binding)
+	{
+		var code = writer.AddMethod(Access.Public | Access.Static, state.Names.MethodName(method), state.Names.MethodDescriptor(method));
+		var emitter = new JavaMethodEmitter(state, method, code);
+		emitter.EmitBound(method, binding, (index, _) => code.Load(code.Parameter(index)));
+		code.Return();
+	}
+
+	/// <param name="push">Pushes the argument with this number, the object of an instance member first, as a value of the type.</param>
+	private void EmitBound(ResolvedMethod called, JavaBinding binding, Action<int, ResolvedType> push)
+	{
+		var owner = called.DeclaringType;
 
 		// the types of the arguments, the object of an instance member first
 		var argumentTypes = new List<ResolvedType>(called.ParameterTypes.Count + 1);
 		if (!called.IsStatic) argumentTypes.Add(owner);
 		argumentTypes.AddRange(called.ParameterTypes);
-		if (call.Operands.Length != argumentTypes.Count) throw new InvalidOperationException($"a call of {called.FullName} has {call.Operands.Length} arguments");
 
 		void Argument(int index, string javaType)
 		{
 			var type = argumentTypes[index];
-			if (index == 0 && !called.IsStatic && JavaNames.PassesThisByValue(owner)) EmitValueAt(call.Operands[0], owner);
-			else EmitAs(call.Operands[index], type);
+			push(index, type);
 			ToJava(type, javaType);
 		}
 
@@ -104,7 +138,6 @@ internal sealed partial class JavaMethodEmitter
 				break;
 
 			case JavaBindingKind.Virtual or JavaBindingKind.Interface:
-				if (IsCallOfBase(call)) throw NotYet("Calls of a method of a base class that is a class of Java (base.ToString())");
 				Argument(0, "L" + binding.Owner + ";");
 				for (int i = 0; i < parameters.Count; ++i) Argument(i + 1, parameters[i]);
 				if (binding.Kind == JavaBindingKind.Virtual) code.InvokeVirtual(binding.Owner, binding.Name, binding.Descriptor);

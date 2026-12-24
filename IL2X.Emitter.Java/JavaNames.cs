@@ -83,6 +83,12 @@ internal sealed class JavaNames
 	/// <summary>The class of the program's <c>main</c>, which no type of a program may be.</summary>
 	public const string MainClass = "IL2X/Main";
 
+	/// <summary>A name for a class of the jar that stands for no type, made of the name asked for.</summary>
+	public string HelperClass(string name) => Unique(name, takenClasses);
+
+	/// <summary>The types whose class has been named so far.</summary>
+	public List<ResolvedType> NamedTypes => [.. homeClasses.Keys];
+
 	public JavaNames()
 	{
 		takenClasses.Add(MainClass);
@@ -118,7 +124,20 @@ internal sealed class JavaNames
 	}
 
 	/// <summary>The class a variable of the type is declared as: the class of Java for a <c>[JavaClass]</c> type, the class of the type otherwise.</summary>
-	public string ClassName(ResolvedType type) => JavaClassOf(type) ?? HomeClass(type);
+	public string ClassName(ResolvedType type)
+	{
+		type = Referent(type);
+		return JavaClassOf(type) ?? HomeClass(type);
+	}
+
+	/// <summary>
+	/// The struct a reference to a struct names, and any other type itself. A reference to a place of a
+	/// struct type (<c>ref S</c>, the <c>this</c> of a method of a struct) is the object that place holds.
+	/// </summary>
+	public static ResolvedType Referent(ResolvedType type)
+	{
+		return type.Kind == ResolvedTypeKind.ByRef && type.ElementType is { Kind: ResolvedTypeKind.Struct } named ? named : type;
+	}
 
 	/// <summary>The class that holds the static fields of a type and the code of its methods.</summary>
 	public string HomeClass(ResolvedType type)
@@ -243,6 +262,8 @@ internal sealed class JavaNames
 			case ResolvedTypeKind.Enum: return FieldDescriptor(type.ElementType!);
 			case ResolvedTypeKind.Class or ResolvedTypeKind.Interface or ResolvedTypeKind.Struct: return "L" + ClassName(type) + ";";
 			case ResolvedTypeKind.Array when type.IsSZArray: return "[" + FieldDescriptor(type.ElementType!);
+			case ResolvedTypeKind.ByRef when type.ElementType is { Kind: ResolvedTypeKind.Struct } named: return FieldDescriptor(named);
+			case ResolvedTypeKind.ByRef when type.ElementType is { IsPointerLike: false } named: return "L" + JavaRefs.ClassOf(KindOf(named)) + ";";
 
 			// what the target has no values of yet; code that uses one is refused where it is written
 			case ResolvedTypeKind.Pointer: return "J";

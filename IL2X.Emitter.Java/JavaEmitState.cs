@@ -42,6 +42,26 @@ internal sealed class JavaEmitState
 
 	public void AddClass(ResolvedType type, ClassWriter writer) => classes.Add(type, writer);
 
+	private readonly Dictionary<string, ClassWriter> helpers = new(StringComparer.Ordinal);
+
+	/// <summary>The classes of the jar that stand for no type of the program (<see cref="JavaRefs"/>).</summary>
+	public IReadOnlyCollection<ClassWriter> Helpers => helpers.Values;
+
+	public bool HasHelper(string name) => helpers.ContainsKey(name);
+	public void AddHelper(ClassWriter writer) => helpers.Add(writer.Name, writer);
+
+	/// <summary>
+	/// The primitive types and enums whose box the code names: one the program never boxes is among them when
+	/// the program tests an object for it or unboxes it (which then always fails).
+	/// </summary>
+	public HashSet<ResolvedType> Boxes { get; } = [];
+
+	/// <summary>The members of Java that got a static method to be called through (JavaMethodEmitter.EmitBoundWrapper).</summary>
+	public HashSet<ResolvedMethod> Wrapped { get; } = [];
+
+	/// <summary>The class of the references to a field, by the class of the field and its name.</summary>
+	public Dictionary<string, string> FieldRefs { get; } = new(StringComparer.Ordinal);
+
 	/// <summary>The class file that is written for a type, or null when the type has none.</summary>
 	public ClassWriter? ClassOf(ResolvedType type) => classes.GetValueOrDefault(type);
 

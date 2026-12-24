@@ -35,21 +35,49 @@ internal static class JavaTypeEmitter
 	public static bool HasClass(JavaEmitState state, ResolvedType type)
 	{
 		if (type.Definition == null) return false;
+		if (type == state.Types.Object && type.IsConstructed) return true;
 		switch (type.Kind)
 		{
 			case ResolvedTypeKind.Class or ResolvedTypeKind.Interface:
 				// a static class is only a place for static members too
 				if (!state.Names.IsJavaClass(type) && !(type.IsAbstract && type.IsSealed)) return true;
 				break;
-			case ResolvedTypeKind.Struct or ResolvedTypeKind.Enum:
+			case ResolvedTypeKind.Struct:
+				// every value of a struct is an object of its class
+				return true;
+			case ResolvedTypeKind.Enum:
+				if (type.IsBoxed || state.Boxes.Contains(type)) return true;
 				break;
 			default:
 				if (!type.IsPrimitive) return false;
+				if (type.IsBoxed || state.Boxes.Contains(type)) return true;
 				break;
 		}
 
 		// only a place for static members: there when there are any
 		return state.Program.MethodsOf(type).Any(method => method.Body != null) || type.StaticFields.Any(field => field.IsUsed);
+	}
+
+	/// <summary>
+	/// A value type whose class has objects. A struct is one always: a variable of it holds an object of its
+	/// own. A primitive type and an enum are numbers, and their class is the box of one.
+	/// </summary>
+	public static bool IsValueClass(JavaEmitState state, ResolvedType type)
+	{
+		return !state.Names.IsJavaClass(type) && (type.Kind is ResolvedTypeKind.Struct or ResolvedTypeKind.Enum || type.IsPrimitive && type.Kind != ResolvedTypeKind.Void);
+	}
+
+	/// <summary>
+	/// The field of the box of a primitive type or an enum that holds the number. The field the type has
+	/// in .NET for it (<c>m_value</c>, <c>value__</c>) is no field to the compiler: it is the number.
+	/// </summary>
+	public const string ValueField = "$value";
+
+	public const string SetMethod = "$set", CopyMethod = "$copy", ClearMethod = "$clear", ArrayMethod = "$array", BoxMethod = "$box";
+
+	private static string SuperclassOf(JavaEmitState state, ResolvedType type)
+	{
+		return JavaNames.JavaSuperclassOf(type) ?? (type.BaseType is { } baseType ? state.Names.ClassName(baseType) : "java/lang/Object");
 	}
 
 	public static ClassWriter Create(JavaEmitState state, ResolvedType type)
@@ -68,10 +96,16 @@ internal static class JavaTypeEmitter
 		if (type.Kind == ResolvedTypeKind.Class && !ofJava)
 		{
 			if (type.IsAbstract && !type.IsSealed) access |= Access.Abstract;
-			super = JavaNames.JavaSuperclassOf(type) ?? (type.BaseType is { } baseType ? names.ClassName(baseType) : "java/lang/Object");
+			super = SuperclassOf(state, type);
 		}
-		else
+		else if (IsValueClass(state, type))
 		{
+			access |= Access.Final;
+			super = SuperclassOf(state, type);
+		}
+		else if (type != state.Types.Object)
+		{
+			// System.Object is java.lang.Object, and 'new object()' is an object of this class
 			access |= Access.Final;
 		}
 		return new ClassWriter(state.Version, access, name, super);
@@ -83,9 +117,12 @@ internal static class JavaTypeEmitter
 		bool ofJava = names.IsJavaClass(type);
 		bool isInterface = type.IsInterface && !ofJava;
 		bool isClass = type.Kind == ResolvedTypeKind.Class && !ofJava;
+		bool isValue = IsValueClass(state, type);
+		bool hasObjects = isClass || isValue;
+		string name = names.HomeClass(type);
 
 		// ---- what the class is
-		if (isInterface || isClass)
+		if (isInterface || hasObjects)
 		{
 			foreach (var implemented in type.Interfaces)
 			{
@@ -95,9 +132,10 @@ internal static class JavaTypeEmitter
 		}
 
 		// ---- fields
-		if (isClass)
+		if (hasObjects)
 		{
 			foreach (var field in type.InstanceFields) writer.AddField(Access.Public, names.FieldName(field), names.FieldDescriptor(field.FieldType));
+			if (isValue && type.Kind != ResolvedTypeKind.Struct) writer.AddField(Access.Public, ValueField, names.FieldDescriptor(type));
 		}
 		if (!isInterface)
 		{
@@ -109,24 +147,57 @@ internal static class JavaTypeEmitter
 		}
 
 		// ---- the constructor of the JVM
-		if (isClass)
+		if (hasObjects || type == state.Types.Object)
 		{
 			var init = writer.AddMethod(Access.Public, "<init>", "()V");
 			init.Load(init.This);
-			init.InvokeSpecial(JavaNames.JavaSuperclassOf(type) ?? (type.BaseType is { } baseType ? names.ClassName(baseType) : "java/lang/Object"), "<init>", "()V");
+			init.InvokeSpecial(hasObjects ? SuperclassOf(state, type) : "java/lang/Object", "<init>", "()V");
+
+			// a field of a struct type holds an object of its own from the start
+			if (hasObjects)
+			{
+				foreach (var field in type.InstanceFields)
+				{
+					if (field.FieldType.Kind != ResolvedTypeKind.Struct) continue;
+					init.Load(init.This);
+					NewInstance(state, init, field.FieldType);
+					init.PutField(name, names.FieldName(field), names.FieldDescriptor(field.FieldType));
+				}
+			}
 			init.Return();
+		}
+		if (type == state.Types.Object)
+		{
+			// what .NET says of an object that is nothing more
+			var text = writer.AddMethod(Access.Public, "toString", "()Ljava/lang/String;");
+			text.PushString(type.FullName);
+			text.Return();
 		}
 
 		// ---- the code of the methods
+		bool initialized = false;
 		foreach (var method in state.Program.MethodsOf(type))
 		{
-			if (method.Body != null) JavaMethodEmitter.Emit(state, writer, method);
+			if (method.Body == null) continue;
+			JavaMethodEmitter.Emit(state, writer, method);
+			initialized |= method.IsStaticConstructor;
+		}
+		if (!initialized && !isInterface && StaticInstances(type).Any())
+		{
+			var code = writer.AddMethod(Access.Static, "<clinit>", "()V");
+			EmitStaticInstances(state, type, code);
+			code.Return();
 		}
 
 		if (state.Program.ModuleInitializers.Contains(type))
 		{
 			writer.AddMethod(Access.Public | Access.Static | Access.Synthetic, InitMethod, "()V").Return();
 		}
+
+		// ---- what a value of a value type needs
+		if (isValue && type.Kind == ResolvedTypeKind.Struct) EmitStructMethods(state, type, writer);
+		else if (isValue) EmitBoxMethod(state, type, writer);
+		if (type == state.Types.ValueType) EmitValueTypeMethods(state, writer);
 
 		// ---- what is called on an object
 		if (isInterface)
@@ -137,14 +208,267 @@ internal static class JavaTypeEmitter
 				writer.AddAbstractMethod(Access.Public, names.SlotName(method), names.SlotDescriptor(method));
 			}
 		}
-		if (isClass)
+		if (hasObjects)
 		{
 			EmitSlots(state, type, writer);
 			EmitInterfaceMethods(state, type, writer);
 		}
 	}
 
+	/// <summary>Pushes a new object of a struct type: its default value.</summary>
+	public static void NewInstance(JavaEmitState state, CodeBuilder code, ResolvedType type)
+	{
+		string made = state.Names.HomeClass(type);
+		code.New(made);
+		code.Op(Opcode.Dup);
+		code.InvokeSpecial(made, "<init>", "()V");
+	}
+
+	private static IEnumerable<ResolvedField> StaticInstances(ResolvedType type)
+	{
+		return type.StaticFields.Where(field => field.FieldType.Kind == ResolvedTypeKind.Struct && field.InitialValue == null && !field.IsThreadStatic);
+	}
+
+	/// <summary>
+	/// What the static constructor of the JVM does before any code of the type runs: every static field of
+	/// a struct type gets the object it holds.
+	/// </summary>
+	public static void EmitStaticInstances(JavaEmitState state, ResolvedType type, CodeBuilder code)
+	{
+		if (type.IsInterface) return;
+		foreach (var field in StaticInstances(type))
+		{
+			NewInstance(state, code, field.FieldType);
+			code.PutStatic(state.Names.HomeClass(type), state.Names.FieldName(field), state.Names.FieldDescriptor(field.FieldType));
+		}
+	}
+
+	/// <summary>
+	/// The methods every struct class has. A variable, a field and an element of a struct type hold an
+	/// object of their own for as long as they exist, and a value is copied into it:
+	/// <c>$set</c> takes the fields of another object, <c>$copy</c> makes a new object with the same fields,
+	/// <c>$clear</c> makes the object the default value, and <c>$array</c> makes an array whose elements
+	/// all hold their object.
+	/// </summary>
+	private static void EmitStructMethods(JavaEmitState state, ResolvedType type, ClassWriter writer)
+	{
+		var names = state.Names;
+		string name = names.HomeClass(type);
+		string descriptor = "L" + name + ";";
+
+		var set = writer.AddMethod(Access.Public | Access.Final, SetMethod, "(" + descriptor + ")V");
+		foreach (var field in type.InstanceFields)
+		{
+			string fieldName = names.FieldName(field);
+			string fieldDescriptor = names.FieldDescriptor(field.FieldType);
+			set.Load(set.This);
+			if (field.FieldType.Kind == ResolvedTypeKind.Struct)
+			{
+				set.GetField(name, fieldName, fieldDescriptor);
+				set.Load(set.Parameter(0));
+				set.GetField(name, fieldName, fieldDescriptor);
+				set.InvokeVirtual(names.HomeClass(field.FieldType), SetMethod, "(" + fieldDescriptor + ")V");
+			}
+			else
+			{
+				set.Load(set.Parameter(0));
+				set.GetField(name, fieldName, fieldDescriptor);
+				set.PutField(name, fieldName, fieldDescriptor);
+			}
+		}
+		set.Return();
+
+		var copy = writer.AddMethod(Access.Public | Access.Final, CopyMethod, "()" + descriptor);
+		NewInstance(state, copy, type);
+		copy.Op(Opcode.Dup);
+		copy.Load(copy.This);
+		copy.InvokeVirtual(name, SetMethod, "(" + descriptor + ")V");
+		copy.Return();
+
+		var clear = writer.AddMethod(Access.Public | Access.Final, ClearMethod, "()V");
+		foreach (var field in type.InstanceFields)
+		{
+			string fieldName = names.FieldName(field);
+			string fieldDescriptor = names.FieldDescriptor(field.FieldType);
+			clear.Load(clear.This);
+			if (field.FieldType.Kind == ResolvedTypeKind.Struct)
+			{
+				clear.GetField(name, fieldName, fieldDescriptor);
+				clear.InvokeVirtual(names.HomeClass(field.FieldType), ClearMethod, "()V");
+				continue;
+			}
+			switch (fieldDescriptor[0])
+			{
+				case 'J': clear.PushLong(0); break;
+				case 'F': clear.PushFloat(0); break;
+				case 'D': clear.PushDouble(0); break;
+				case 'L' or '[': clear.PushNull(); break;
+				default: clear.PushInt(0); break;
+			}
+			clear.PutField(name, fieldName, fieldDescriptor);
+		}
+		clear.Return();
+
+		// the array of a length, every element with its object
+		var array = writer.AddMethod(Access.Public | Access.Static, ArrayMethod, "(I)[" + descriptor);
+		int made = array.DeclareLocal("[" + descriptor);
+		int index = array.DeclareLocal("I");
+		var next = array.NewBlockLabel();
+		var done = array.NewBlockLabel();
+		array.Load(array.Parameter(0));
+		array.NewArray(descriptor);
+		array.Store(made);
+		array.Mark(next);
+		array.Load(index);
+		array.Load(array.Parameter(0));
+		array.Branch(Opcode.IfIcmpge, done);
+		array.Load(made);
+		array.Load(index);
+		NewInstance(state, array, type);
+		array.Op(Opcode.Aastore);
+		array.Increment(index, 1);
+		array.Jump(next);
+		array.Mark(done);
+		array.Load(made);
+		array.Return();
+
+		if (SuperclassOf(state, type) == names.HomeClass(state.Types.ValueType)) EmitStructValueMethods(state, type, writer);
+	}
+
+	public const string CopyValueMethod = "$copyValue", PutMethod = "$put", ResetMethod = "$reset";
+
+	/// <summary>
+	/// What the class of System.ValueType has for code that handles the elements of an array without knowing
+	/// their type (Array.Copy, Array.Clear, Clone): the core library calls these by name. As they are here,
+	/// they are right for a box, which is an object like any other; a struct class has its own.
+	///   * <c>$copyValue()</c>: the value as an object nothing else holds.
+	///   * <c>$put(array, index)</c>: the element takes this value.
+	///   * <c>$reset(array, index)</c>: the element, which holds this object, becomes the default value.
+	///   * <c>$isArray(object)</c>: the object is an array of structs.
+	///   * <c>$values(object)</c>: that array.
+	/// </summary>
+	private static void EmitValueTypeMethods(JavaEmitState state, ClassWriter writer)
+	{
+		string name = state.Names.HomeClass(state.Types.ValueType);
+		string array = "[L" + name + ";";
+
+		var copy = writer.AddMethod(Access.Public, CopyValueMethod, "()L" + name + ";");
+		copy.Load(copy.This);
+		copy.Return();
+
+		var put = writer.AddMethod(Access.Public, PutMethod, "(" + array + "I)V");
+		put.Load(put.Parameter(0));
+		put.Load(put.Parameter(1));
+		put.Load(put.This);
+		put.Op(Opcode.Aastore);
+		put.Return();
+
+		var reset = writer.AddMethod(Access.Public, ResetMethod, "(" + array + "I)V");
+		reset.Load(reset.Parameter(0));
+		reset.Load(reset.Parameter(1));
+		reset.PushNull();
+		reset.Op(Opcode.Aastore);
+		reset.Return();
+
+		// an array of a class derived from this one that nothing derives from: the class of a struct. (The classes
+		// of the boxes are such classes too, but an array of numbers is an array of numbers.)
+		var isArray = writer.AddMethod(Access.Public | Access.Static, "$isArray", "(Ljava/lang/Object;)Z");
+		var no = isArray.NewLabel();
+		isArray.Load(isArray.Parameter(0));
+		isArray.InstanceOf(array);
+		isArray.Branch(Opcode.Ifeq, no);
+		isArray.Load(isArray.Parameter(0));
+		isArray.InvokeVirtual("java/lang/Object", "getClass", "()Ljava/lang/Class;");
+		isArray.InvokeVirtual("java/lang/Class", "getComponentType", "()Ljava/lang/Class;");
+		isArray.InvokeVirtual("java/lang/Class", "getModifiers", "()I");
+		isArray.PushInt(Access.Final);
+		isArray.Op(Opcode.Iand);
+		isArray.PushInt(4);
+		isArray.Op(Opcode.Ishr);
+		isArray.Return();
+		isArray.Mark(no);
+		isArray.PushInt(0);
+		isArray.Return();
+
+		var values = writer.AddMethod(Access.Public | Access.Static, "$values", "(Ljava/lang/Object;)" + array);
+		values.Load(values.Parameter(0));
+		values.CheckCast(array);
+		values.Return();
+	}
+
+	/// <summary>The methods of <see cref="EmitValueTypeMethods"/> as a struct class has them: an element keeps its object.</summary>
+	private static void EmitStructValueMethods(JavaEmitState state, ResolvedType type, ClassWriter writer)
+	{
+		string name = state.Names.HomeClass(type);
+		string descriptor = "L" + name + ";";
+		string valueType = state.Names.HomeClass(state.Types.ValueType);
+		string array = "[L" + valueType + ";";
+
+		var copy = writer.AddMethod(Access.Public, CopyValueMethod, "()L" + valueType + ";");
+		copy.Load(copy.This);
+		copy.InvokeVirtual(name, CopyMethod, "()" + descriptor);
+		copy.Return();
+
+		var put = writer.AddMethod(Access.Public, PutMethod, "(" + array + "I)V");
+		put.Load(put.Parameter(0));
+		put.Load(put.Parameter(1));
+		put.Op(Opcode.Aaload);
+		put.CheckCast(name);
+		put.Load(put.This);
+		put.InvokeVirtual(name, SetMethod, "(" + descriptor + ")V");
+		put.Return();
+
+		var reset = writer.AddMethod(Access.Public, ResetMethod, "(" + array + "I)V");
+		reset.Load(reset.This);
+		reset.InvokeVirtual(name, ClearMethod, "()V");
+		reset.Return();
+	}
+
+	/// <summary><c>$box</c> of a primitive type or an enum: the object that holds a number of the type.</summary>
+	private static void EmitBoxMethod(JavaEmitState state, ResolvedType type, ClassWriter writer)
+	{
+		var names = state.Names;
+		string name = names.HomeClass(type);
+
+		var box = writer.AddMethod(Access.Public | Access.Static, BoxMethod, "(" + names.Descriptor(type) + ")L" + name + ";");
+		NewInstance(state, box, type);
+		box.Op(Opcode.Dup);
+		box.Load(box.Parameter(0));
+		box.PutField(name, ValueField, names.FieldDescriptor(type));
+		box.Return();
+	}
+
+	/// <summary>
+	/// Pushes what the method with the code of an instance method takes as its object, in an instance
+	/// method of the class: the object, or for a primitive type and an enum the number in the box.
+	/// </summary>
+	private static void PushReceiver(JavaEmitState state, ResolvedType type, ResolvedMethod implementation, CodeBuilder code)
+	{
+		code.Load(code.This);
+		if (implementation.DeclaringType != type || !JavaNames.PassesThisByValue(type)) return;
+
+		code.GetField(state.Names.HomeClass(type), ValueField, state.Names.FieldDescriptor(type));
+		if (JavaNames.Underlying(type).Kind == ResolvedTypeKind.Byte)
+		{
+			code.PushInt(255);
+			code.Op(Opcode.Iand);
+		}
+	}
+
 	private static bool HasCode(JavaEmitState state, ResolvedMethod method) => method.Body != null && state.ClassOf(method.DeclaringType) != null;
+
+	/// <summary>
+	/// The method can be called as a static method of the class of its type: it has code, or it is a member
+	/// of Java declared by a type with a class of its own, which then gets a static method that calls it.
+	/// </summary>
+	private static bool IsCallable(JavaEmitState state, ResolvedMethod method)
+	{
+		if (HasCode(state, method)) return true;
+		if (method.Body != null || state.Names.IsJavaClass(method.DeclaringType)) return false;
+		if (state.ClassOf(method.DeclaringType) is not { } home || state.BindingOf(method) is not { } binding) return false;
+		if (state.Wrapped.Add(method)) JavaMethodEmitter.EmitBoundWrapper(state, home, method, binding);
+		return true;
+	}
 
 	/// <summary>The methods of the virtual table the class implements itself.</summary>
 	private static void EmitSlots(JavaEmitState state, ResolvedType type, ClassWriter writer)
@@ -174,17 +498,17 @@ internal static class JavaTypeEmitter
 				if (type.IsAbstract) writer.AddAbstractMethod(Access.Public, name, descriptor);
 				continue;
 			}
-			if (!HasCode(state, implementation)) continue;
+			if (!IsCallable(state, implementation)) continue;
 
 			var code = writer.AddMethod(Access.Public, name, descriptor);
-			code.Load(code.This);
+			PushReceiver(state, type, implementation, code);
 			for (int i = 0; i < implementation.ParameterTypes.Count; ++i) code.Load(code.Parameter(i));
 			code.InvokeStatic(names.HomeClass(type), names.MethodName(implementation), names.MethodDescriptor(implementation));
 			code.Return();
 		}
 
 		// Java would answer with the name of the class and a number; .NET answers with the name of the type
-		if (namesItself && type.IsConstructed && written.Add("toString()Ljava/lang/String;"))
+		if (namesItself && (type.IsConstructed || type.IsBoxed) && written.Add("toString()Ljava/lang/String;"))
 		{
 			var code = writer.AddMethod(Access.Public, "toString", "()Ljava/lang/String;");
 			code.PushString(type.FullName.Replace('/', '+'));
@@ -221,10 +545,10 @@ internal static class JavaTypeEmitter
 					// an abstract class leaves it to the classes derived from it, which get this method themselves
 					continue;
 				}
-				if (!HasCode(state, implementation)) continue;
+				if (!IsCallable(state, implementation)) continue;
 
 				var code = writer.AddMethod(Access.Public, name, descriptor);
-				code.Load(code.This);
+				PushReceiver(state, type, implementation, code);
 				for (int i = 0; i < method.ParameterTypes.Count; ++i) code.Load(code.Parameter(i));
 				code.InvokeStatic(names.HomeClass(implementation.DeclaringType), names.MethodName(implementation), names.MethodDescriptor(implementation), implementation.DeclaringType.IsInterface);
 				code.Return();
