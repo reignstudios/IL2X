@@ -134,6 +134,22 @@ internal sealed partial class JavaMethodEmitter
 			Emit(new IRUnbox(call.Operands[0], called.GenericArguments[0], call.Type));
 			return;
 		}
+		if (binding.Kind is JavaBindingKind.RefArray or JavaBindingKind.RefIndex)
+		{
+			// what the object of a reference says about its place (a reference to a struct is the struct, and says nothing)
+			bool array = binding.Kind == JavaBindingKind.RefArray;
+			var place = called.ParameterTypes[0].ElementType!;
+			if (IsStruct(place))
+			{
+				if (array) code.PushNull();
+				else code.PushInt(0);
+				return;
+			}
+			Emit(call.Operands[0]);
+			if (!code.IsReachable) return;
+			code.InvokeVirtual(JavaRefs.Require(state, Kind(place)), array ? JavaRefs.ArrayMethod : JavaRefs.IndexMethod, array ? "()Ljava/lang/Object;" : "()I");
+			return;
+		}
 		if (binding.Kind is JavaBindingKind.Virtual or JavaBindingKind.Interface && IsCallOfBase(call)) throw NotYet("Calls of a method of a base class that is a class of Java (base.ToString())");
 
 		if (binding.Kind is JavaBindingKind.MonitorEnter or JavaBindingKind.MonitorExit)
@@ -364,6 +380,7 @@ internal sealed partial class JavaMethodEmitter
 	{
 		var owner = called.DeclaringType;
 		if (binding.Kind == JavaBindingKind.Unbox) throw NotYet("A delegate of Unsafe.Unbox");
+		if (binding.Kind is JavaBindingKind.RefArray or JavaBindingKind.RefIndex) throw NotYet("A delegate of a method that asks a reference for its array");
 		if (binding.Kind == JavaBindingKind.Unsafe)
 		{
 			// reached through a delegate: the method that made the delegate is still compiled

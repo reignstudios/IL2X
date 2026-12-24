@@ -22,6 +22,9 @@ namespace IL2X
 	///                                          a call of it is unsafe code, which the target does not compile
 	///   <c>"unbox"</c>                           no member of Java: the unbox instruction of IL as a method
 	///                                          (Unsafe.Unbox), written as that instruction where it is called
+	///   <c>"refarray"</c>, <c>"refindex"</c>       no member of Java: the array a reference leads into and the
+	///                                          index of its element (null and 0 for a reference to anything
+	///                                          but an element of an array); IL2X.Runtime.ElementRefs
 	///
 	/// The types the JVM is told are those of the declaration (a <c>string</c> is a <c>java.lang.String</c>, an
 	/// <c>int[]</c> an <c>int[]</c>). Where Java declares other types, they follow the name:

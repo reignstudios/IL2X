@@ -88,7 +88,6 @@ internal static partial class TestCommand
 		["VectorBench"] = ProcessorInstructions
 	};
 
-	private const string LaterVectors = "the vector types (Vector<T>, Vector64 to Vector512, the vectors of System.Numerics)";
 	private const string LaterNetwork = "sockets, HTTP and WebSockets";
 	private const string LaterProcesses = "processes, named pipes and serial ports";
 
@@ -98,14 +97,6 @@ internal static partial class TestCommand
 	/// </summary>
 	private static readonly Dictionary<string, string> LaterOnJava = new(StringComparer.Ordinal)
 	{
-		["InlineLocalZero"] = LaterVectors,
-		["Numerics"] = LaterVectors,
-		["SimdSupport"] = LaterVectors,
-		["Unaligned"] = LaterVectors,
-		["Vector64"] = LaterVectors,
-		["VectorMethods"] = LaterVectors,
-		["Vectors"] = LaterVectors,
-
 		["AsyncIO"] = LaterNetwork,
 		["HttpListener"] = LaterNetwork,
 		["HttpServer"] = LaterNetwork,

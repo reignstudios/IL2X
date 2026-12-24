@@ -41,7 +41,16 @@ internal enum JavaBindingKind
 	/// The unbox instruction of IL as a method (Unsafe.Unbox): a reference to the value in the box, which
 	/// the instruction gives a program of this target too. The type argument of the method is the type of the value.
 	/// </summary>
-	Unbox
+	Unbox,
+
+	/// <summary>
+	/// The array a reference leads into (JavaRefs.ArrayMethod of the object of the reference): null for a
+	/// reference to anything but an element of an array, and for a reference to a struct, which is the object of the struct.
+	/// </summary>
+	RefArray,
+
+	/// <summary>The index of the element such a reference leads to, 0 where <see cref="RefArray"/> gives null.</summary>
+	RefIndex
 }
 
 /// <summary>
@@ -86,6 +95,11 @@ internal sealed class JavaBinding
 		{
 			if (method.GenericArguments.Count != 1 || method.ParameterTypes.Count != 1 || !method.IsStatic) throw Wrong("the method takes an object and has the type of the value as its one type argument");
 			return new JavaBinding(JavaBindingKind.Unbox, "", "", "", false);
+		}
+		if (rest is "refarray" or "refindex")
+		{
+			if (!method.IsStatic || method.ParameterTypes.Count != 1 || method.ParameterTypes[0].Kind != ResolvedTypeKind.ByRef) throw Wrong("the method is static and takes one reference");
+			return new JavaBinding(rest == "refarray" ? JavaBindingKind.RefArray : JavaBindingKind.RefIndex, "", "", "", false);
 		}
 		string? verb = null;
 		int space = rest.IndexOf(' ');

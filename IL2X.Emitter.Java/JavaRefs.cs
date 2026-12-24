@@ -20,6 +20,12 @@ internal static class JavaRefs
 {
 	public const string ValueField = "value", Get = "get", Set = "set";
 
+	/// <summary>
+	/// The methods of a reference that say which array it leads into and at which index: null and 0, but for
+	/// a reference to an element of an array (the bindings "refarray" and "refindex").
+	/// </summary>
+	public const string ArrayMethod = "array", IndexMethod = "index";
+
 	private static char Letter(JavaKind kind) => kind switch
 	{
 		JavaKind.Int => 'I',
@@ -142,6 +148,15 @@ internal static class JavaRefs
 		set.Load(set.Parameter(0));
 		set.PutField(name, ValueField, value);
 		set.Return();
+
+		// what only a reference to an element of an array answers (the bindings "refarray" and "refindex")
+		var array = writer.AddMethod(Access.Public, ArrayMethod, "()Ljava/lang/Object;");
+		array.PushNull();
+		array.Return();
+
+		var index = writer.AddMethod(Access.Public, IndexMethod, "()I");
+		index.PushInt(0);
+		index.Return();
 		return name;
 	}
 
@@ -215,6 +230,16 @@ internal static class JavaRefs
 		set.Load(set.Parameter(0));
 		set.Op(store);
 		set.Return();
+
+		var whole = writer.AddMethod(Access.Public, ArrayMethod, "()Ljava/lang/Object;");
+		whole.Load(whole.This);
+		whole.GetField(name, "array", array);
+		whole.Return();
+
+		var place = writer.AddMethod(Access.Public, IndexMethod, "()I");
+		place.Load(place.This);
+		place.GetField(name, "index", "I");
+		place.Return();
 		return name;
 	}
 

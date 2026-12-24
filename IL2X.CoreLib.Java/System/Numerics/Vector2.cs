@@ -1,3 +1,5 @@
+using IL2X;
+using IL2X.Runtime;
 using System.Diagnostics.CodeAnalysis;
 using System.Runtime.CompilerServices;
 
@@ -18,8 +20,8 @@ namespace System.Numerics
 	///  - MultiplyAddEstimate is always fused, see <see cref="VectorElement.MultiplyAddEstimate"/>.
 	///  - LoadAligned and the aligned Store methods do not check the alignment of the address.
 	///
-	/// The Java target: the methods that read a vector from an address (Load, LoadAligned, LoadUnsafe) are
-	/// left out.
+	/// The Java target: the methods that read a vector from a pointer (Load, LoadAligned) are unsafe code where
+	/// they are called, and LoadUnsafe takes a reference to an element of an array.
 	/// </summary>
 	public struct Vector2 : IEquatable<Vector2>
 	{
@@ -548,6 +550,26 @@ namespace System.Numerics
 		private static float ShuffleElement(Vector2 vector, byte index) => index < ElementCount ? vector[index] : 0f;
 
 		// ---- memory ----
+
+		/// <summary>Reads a vector from memory. The Java target: declared, and unsafe code where it is called, like every member with a pointer.</summary>
+		[NativeExtern(NativeTarget.Java, "unsafe")]
+		public static extern unsafe Vector2 Load(float* source);
+
+		[NativeExtern(NativeTarget.Java, "unsafe")]
+		public static extern unsafe Vector2 LoadAligned(float* source);
+
+		[NativeExtern(NativeTarget.Java, "unsafe")]
+		public static extern unsafe Vector2 LoadAlignedNonTemporal(float* source);
+
+		/// <summary>The Java target: the reference has to lead to an element of an array, and the bounds of the array are checked.</summary>
+		public static Vector2 LoadUnsafe(ref readonly float source) => LoadUnsafe(in source, 0);
+
+		public static Vector2 LoadUnsafe(ref readonly float source, nuint elementOffset)
+		{
+			float[] elements = ElementRefs.Elements(in source);
+			int index = ElementRefs.IndexOf(in source) + (int)elementOffset;
+			return new Vector2(elements[index], elements[index + 1]);
+		}
 
 		/// <summary>Copies the elements to the start of an array. Like in .NET a null array throws a NullReferenceException.</summary>
 		public readonly void CopyTo(float[] array)
