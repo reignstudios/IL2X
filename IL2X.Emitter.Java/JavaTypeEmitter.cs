@@ -131,10 +131,13 @@ internal static class JavaTypeEmitter
 			}
 		}
 
+		// ---- what Object.MemberwiseClone copies an object with
+		if (hasObjects && state.Clones) EmitClone(state, type, writer);
+
 		// ---- fields
 		if (hasObjects)
 		{
-			foreach (var field in type.InstanceFields) writer.AddField(Access.Public, names.FieldName(field), names.FieldDescriptor(field.FieldType));
+			foreach (var field in type.InstanceFields) writer.AddField(Access.Public, names.FieldName(field), names.StoredDescriptor(field));
 			if (isValue && type.Kind != ResolvedTypeKind.Struct) writer.AddField(Access.Public, ValueField, names.FieldDescriptor(type));
 		}
 		if (!isInterface)
@@ -158,6 +161,17 @@ internal static class JavaTypeEmitter
 			{
 				foreach (var field in type.InstanceFields)
 				{
+					if (type.InlineArrayLength > 0)
+					{
+						// the elements of an inline array: an array of their number, which the object keeps
+						string items = names.StoredDescriptor(field);
+						init.Load(init.This);
+						init.PushInt(type.InlineArrayLength);
+						if (field.FieldType.Kind == ResolvedTypeKind.Struct) init.InvokeStatic(names.HomeClass(field.FieldType), ArrayMethod, "(I)" + items);
+						else init.NewArray(items.Substring(1));
+						init.PutField(name, names.FieldName(field), items);
+						continue;
+					}
 					if (field.FieldType.Kind != ResolvedTypeKind.Struct) continue;
 					init.Load(init.This);
 					NewInstance(state, init, field.FieldType);
@@ -234,6 +248,53 @@ internal static class JavaTypeEmitter
 		}
 	}
 
+	/// <summary>
+	/// The method Object.MemberwiseClone calls (<see cref="JavaEmitState.CloneMethod"/>), in a program that
+	/// uses it. The first class of the jar in a line of base classes has Java copy the object
+	/// (<c>Object.clone</c>, for which it is <c>Cloneable</c>); a class with fields of struct types gives the
+	/// copy objects of its own for them, since a place of a struct type shares its object with no other;
+	/// and the copy of a struct is what <c>$copy</c> makes.
+	/// </summary>
+	private static void EmitClone(JavaEmitState state, ResolvedType type, ClassWriter writer)
+	{
+		var names = state.Names;
+		string name = names.HomeClass(type);
+		const string descriptor = "()Ljava/lang/Object;";
+
+		if (type.Kind == ResolvedTypeKind.Struct)
+		{
+			var copy = writer.AddMethod(Access.Public, JavaEmitState.CloneMethod, descriptor);
+			copy.Load(copy.This);
+			copy.InvokeVirtual(name, CopyMethod, "()L" + name + ";");
+			copy.Return();
+			return;
+		}
+
+		bool first = JavaNames.JavaSuperclassOf(type) != null || type.BaseType == null || names.IsJavaClass(type.BaseType);
+		var structs = type.InstanceFields.Where(field => field.DeclaringType == type && field.FieldType.Kind == ResolvedTypeKind.Struct).ToList();
+		if (first) writer.AddInterface(JavaEmitState.ClonedInterface);
+		else if (structs.Count == 0) return;
+
+		var code = writer.AddMethod(Access.Public, JavaEmitState.CloneMethod, descriptor);
+		code.Load(code.This);
+		if (first) code.InvokeSpecial("java/lang/Object", "clone", descriptor);
+		else code.InvokeSpecial(SuperclassOf(state, type), JavaEmitState.CloneMethod, descriptor);
+		if (structs.Count != 0)
+		{
+			code.CheckCast(name);
+			foreach (var field in structs)
+			{
+				string fieldDescriptor = names.FieldDescriptor(field.FieldType);
+				code.Op(Opcode.Dup);
+				code.Load(code.This);
+				code.GetField(name, names.FieldName(field), fieldDescriptor);
+				code.InvokeVirtual(names.HomeClass(field.FieldType), CopyMethod, "()" + fieldDescriptor);
+				code.PutField(name, names.FieldName(field), fieldDescriptor);
+			}
+		}
+		code.Return();
+	}
+
 	/// <summary>Pushes a new object of a struct type: its default value.</summary>
 	public static void NewInstance(JavaEmitState state, CodeBuilder code, ResolvedType type)
 	{
@@ -302,11 +363,18 @@ internal static class JavaTypeEmitter
 			foreach (var field in type.InstanceFields)
 			{
 				string fieldName = names.FieldName(field);
-				string fieldDescriptor = names.FieldDescriptor(field.FieldType);
+				string fieldDescriptor = names.StoredDescriptor(field);
 				code.Load(code.This);
 				code.GetField(name, fieldName, fieldDescriptor);
 				code.Load(other);
 				code.GetField(name, fieldName, fieldDescriptor);
+				if (type.InlineArrayLength > 0)
+				{
+					string items = ItemsOfArrays(fieldDescriptor);
+					code.InvokeStatic("java/util/Arrays", "equals", "(" + items + items + ")Z");
+					code.Branch(Opcode.Ifeq, differs);
+					continue;
+				}
 				switch (fieldDescriptor[0])
 				{
 					case 'J':
@@ -355,11 +423,17 @@ internal static class JavaTypeEmitter
 			code.PushInt(0);
 			foreach (var field in type.InstanceFields)
 			{
-				string fieldDescriptor = names.FieldDescriptor(field.FieldType);
+				string fieldDescriptor = names.StoredDescriptor(field);
 				code.PushInt(31);
 				code.Op(Opcode.Imul);
 				code.Load(code.This);
 				code.GetField(name, names.FieldName(field), fieldDescriptor);
+				if (type.InlineArrayLength > 0)
+				{
+					code.InvokeStatic("java/util/Arrays", "hashCode", "(" + ItemsOfArrays(fieldDescriptor) + ")I");
+					code.Op(Opcode.Iadd);
+					continue;
+				}
 				switch (fieldDescriptor[0])
 				{
 					case 'J': code.InvokeStatic("java/lang/Long", "hashCode", "(J)I"); break;
@@ -400,6 +474,37 @@ internal static class JavaTypeEmitter
 		{
 			string fieldName = names.FieldName(field);
 			string fieldDescriptor = names.FieldDescriptor(field.FieldType);
+			if (type.InlineArrayLength > 0)
+			{
+				string items = names.StoredDescriptor(field);
+				if (field.FieldType.Kind == ResolvedTypeKind.Struct)
+				{
+					ForEachItem(set, type.InlineArrayLength, index =>
+					{
+						set.Load(set.This);
+						set.GetField(name, fieldName, items);
+						set.Load(index);
+						set.Op(Opcode.Aaload);
+						set.Load(set.Parameter(0));
+						set.GetField(name, fieldName, items);
+						set.Load(index);
+						set.Op(Opcode.Aaload);
+						set.InvokeVirtual(names.HomeClass(field.FieldType), SetMethod, "(" + fieldDescriptor + ")V");
+					});
+				}
+				else
+				{
+					set.Load(set.Parameter(0));
+					set.GetField(name, fieldName, items);
+					set.PushInt(0);
+					set.Load(set.This);
+					set.GetField(name, fieldName, items);
+					set.PushInt(0);
+					set.PushInt(type.InlineArrayLength);
+					set.InvokeStatic("java/lang/System", "arraycopy", "(Ljava/lang/Object;ILjava/lang/Object;II)V");
+				}
+				continue;
+			}
 			set.Load(set.This);
 			if (field.FieldType.Kind == ResolvedTypeKind.Struct)
 			{
@@ -431,6 +536,36 @@ internal static class JavaTypeEmitter
 		{
 			string fieldName = names.FieldName(field);
 			string fieldDescriptor = names.FieldDescriptor(field.FieldType);
+			if (type.InlineArrayLength > 0)
+			{
+				string items = names.StoredDescriptor(field);
+				if (field.FieldType.Kind == ResolvedTypeKind.Struct)
+				{
+					ForEachItem(clear, type.InlineArrayLength, index =>
+					{
+						clear.Load(clear.This);
+						clear.GetField(name, fieldName, items);
+						clear.Load(index);
+						clear.Op(Opcode.Aaload);
+						clear.InvokeVirtual(names.HomeClass(field.FieldType), ClearMethod, "()V");
+					});
+					continue;
+				}
+
+				string filled = ItemsOfArrays(items);
+				clear.Load(clear.This);
+				clear.GetField(name, fieldName, items);
+				switch (filled[1])
+				{
+					case 'J': clear.PushLong(0); break;
+					case 'F': clear.PushFloat(0); break;
+					case 'D': clear.PushDouble(0); break;
+					case 'L': clear.PushNull(); break;
+					default: clear.PushInt(0); break;
+				}
+				clear.InvokeStatic("java/util/Arrays", "fill", "(" + filled + (filled[1] == 'L' ? "Ljava/lang/Object;" : filled.Substring(1)) + ")V");
+				continue;
+			}
 			clear.Load(clear.This);
 			if (field.FieldType.Kind == ResolvedTypeKind.Struct)
 			{
@@ -474,6 +609,25 @@ internal static class JavaTypeEmitter
 		array.Return();
 
 		if (SuperclassOf(state, type) == names.HomeClass(state.Types.ValueType)) EmitStructValueMethods(state, type, writer);
+	}
+
+	/// <summary>The parameter type of the method of java/util/Arrays that takes an array of this descriptor: every array of references is one of objects there.</summary>
+	private static string ItemsOfArrays(string arrayDescriptor) => arrayDescriptor[1] is 'L' or '[' ? "[Ljava/lang/Object;" : arrayDescriptor;
+
+	/// <summary>Writes a loop over the elements of an inline array; <paramref name="body"/> gets the variable with the index.</summary>
+	private static void ForEachItem(CodeBuilder code, int length, Action<int> body)
+	{
+		int index = code.DeclareLocal("I");
+		var next = code.NewBlockLabel();
+		var done = code.NewBlockLabel();
+		code.Mark(next);
+		code.Load(index);
+		code.PushInt(length);
+		code.Branch(Opcode.IfIcmpge, done);
+		body(index);
+		code.Increment(index, 1);
+		code.Jump(next);
+		code.Mark(done);
 	}
 
 	public const string CopyValueMethod = "$copyValue", PutMethod = "$put", ResetMethod = "$reset";
@@ -747,7 +901,18 @@ internal static class JavaTypeEmitter
 				if (type.IsAbstract) writer.AddAbstractMethod(Access.Public, name, descriptor);
 				continue;
 			}
-			if (!IsCallable(state, implementation)) continue;
+			if (!IsCallable(state, implementation))
+			{
+				// The compiler left the method out: every object the program makes of this type is of a type
+				// that overrides it. A call names the slot on the class that declares it, and the JVM looks
+				// for the method there before it looks at the object, so the class needs one all the same.
+				var missing = writer.AddMethod(Access.Public, name, descriptor);
+				missing.New("java/lang/AbstractMethodError");
+				missing.Op(Opcode.Dup);
+				missing.InvokeSpecial("java/lang/AbstractMethodError", "<init>", "()V");
+				missing.Throw();
+				continue;
+			}
 
 			var code = writer.AddMethod(Access.Public, name, descriptor);
 			PushReceiver(state, type, implementation, code);

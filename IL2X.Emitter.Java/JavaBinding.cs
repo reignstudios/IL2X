@@ -137,6 +137,15 @@ internal sealed class JavaBinding
 				if (arguments.Count != 1) throw Wrong("a field is read from one object");
 				return new JavaBinding(JavaBindingKind.GetField, owner ?? ownClass ?? throw Wrong("the text names no class"), member, descriptor ?? names.FieldDescriptor(method.ReturnType), true);
 
+			case "inlinearray":
+			{
+				// the elements of an inline array: the array the class of the struct holds in place of its one field
+				var buffer = method.ParameterTypes.Count == 1 ? method.ParameterTypes[0].ElementType : null;
+				var items = buffer is { InlineArrayLength: > 0 } ? buffer.InstanceFields.FirstOrDefault() : null;
+				if (buffer == null || items == null) throw Wrong("'inlinearray' takes a reference to an inline array");
+				return new JavaBinding(JavaBindingKind.GetField, names.HomeClass(buffer), names.FieldName(items), names.StoredDescriptor(items), true);
+			}
+
 			case "putfield":
 				if (arguments.Count != 2) throw Wrong("a field is written with an object and a value");
 				return new JavaBinding(JavaBindingKind.PutField, owner ?? ownClass ?? throw Wrong("the text names no class"), member, descriptor ?? names.FieldDescriptor(arguments[1]), true);

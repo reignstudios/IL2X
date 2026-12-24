@@ -141,6 +141,33 @@ namespace System
 
 		public object Clone() => this;
 
+		public CharEnumerator GetEnumerator() => new CharEnumerator(this);
+
+		System.Collections.Generic.IEnumerator<char> System.Collections.Generic.IEnumerable<char>.GetEnumerator() => new CharEnumerator(this);
+
+		System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => new CharEnumerator(this);
+
+		/// <summary>The Unicode scalar values of the string, one after the other; a char is one or half of one.</summary>
+		public System.Text.StringRuneEnumerator EnumerateRunes() => new System.Text.StringRuneEnumerator(this);
+
+		/// <summary>The hash code a string with these characters has: the one of java.lang.String.</summary>
+		public static int GetHashCode(ReadOnlySpan<char> value)
+		{
+			int hash = 0;
+			for (int i = 0; i != value.Length; ++i) hash = unchecked(31 * hash + value[i]);
+			return hash;
+		}
+
+		public static string Create(IFormatProvider? provider, [System.Runtime.CompilerServices.InterpolatedStringHandlerArgument("provider")] ref System.Runtime.CompilerServices.DefaultInterpolatedStringHandler handler)
+		{
+			return handler.ToStringAndClear();
+		}
+
+		public static string Create(IFormatProvider? provider, Span<char> initialBuffer, [System.Runtime.CompilerServices.InterpolatedStringHandlerArgument("provider", "initialBuffer")] ref System.Runtime.CompilerServices.DefaultInterpolatedStringHandler handler)
+		{
+			return handler.ToStringAndClear();
+		}
+
 		/// <summary>A new string of the given length; the action writes its characters before anything else sees it.</summary>
 		public static string Create<TState>(int length, TState state, System.Buffers.SpanAction<char, TState> action)
 		{
@@ -737,6 +764,14 @@ namespace System
 		}
 
 		public static string Join(char separator, params string?[] value) => Join(separator.ToString(), value);
+		public static string Join(string? separator, params ReadOnlySpan<string?> value) => Join(separator, value.ToArray());
+		public static string Join(char separator, params ReadOnlySpan<string?> value) => Join(separator.ToString(), value.ToArray());
+		public static string Join(string? separator, params ReadOnlySpan<object?> values) => Join(separator, values.ToArray());
+		public static string Join(char separator, params ReadOnlySpan<object?> values) => Join(separator.ToString(), values.ToArray());
+		public static string Concat(params ReadOnlySpan<string?> values) => Concat(values.ToArray());
+		public static string Concat(params ReadOnlySpan<object?> args) => Concat(args.ToArray());
+		public static string Format(string format, params ReadOnlySpan<object?> args) => Format(format, args.ToArray());
+		public static string Format(IFormatProvider? provider, string format, params ReadOnlySpan<object?> args) => Format(provider, format, args.ToArray());
 		public static string Join(char separator, params object?[] values) => Join(separator.ToString(), values);
 		public static string Join(char separator, string?[] value, int startIndex, int count) => Join(separator.ToString(), value, startIndex, count);
 

@@ -27,6 +27,12 @@ internal sealed partial class JavaMethodEmitter
 	/// </summary>
 	private void EmitAs(IRExpression expression, ResolvedType type, bool narrow = true)
 	{
+		if (expression is IRStaticFieldAddress { Field: { InitialValue: not null } dataField } && type.IsSZArray)
+		{
+			// constant data where the core library takes an array (RuntimeHelpers.CreateSpanOfData)
+			EmitDataArray(dataField, type);
+			return;
+		}
 		Emit(expression);
 		Fit(expression.Type, type, expression, narrow);
 	}
@@ -35,6 +41,7 @@ internal sealed partial class JavaMethodEmitter
 	private void Fit(ResolvedType from, ResolvedType to, IRExpression? expression, bool narrow)
 	{
 		if (!code.IsReachable) return;
+		if (expression is IRVariableRef { Variable: var read } && merged.TryGetValue(read, out var wider)) from = wider;
 		var target = Kind(to);
 		var source = Kind(from);
 
@@ -175,7 +182,7 @@ internal sealed partial class JavaMethodEmitter
 	/// <summary>The class or the array type a reference of the type is cast to.</summary>
 	private string ClassForCast(ResolvedType type)
 	{
-		if (type.Kind == ResolvedTypeKind.Array) return names.FieldDescriptor(type);
+		if (type.Kind == ResolvedTypeKind.Array) return names.ObjectClass(type);
 		if (type.Kind == ResolvedTypeKind.FunctionPointer) return FunctionClass;
 		type = JavaNames.Referent(type);
 		if (type.Kind == ResolvedTypeKind.ByRef) return JavaRefs.ClassOf(JavaNames.KindOf(type.ElementType!));
@@ -274,6 +281,9 @@ internal sealed partial class JavaMethodEmitter
 			case IRElementAddress address when IsStruct(address.ElementType):
 				EmitLoadElement(address.Array, address.Index, address.ElementType);
 				break;
+			case IRMultiDimElementAddress address when IsStruct(address.ElementType):
+				EmitLoadElement(new MultiData(address, types.GetArrayType(address.ElementType)), new MultiIndex(address, types.Int32), address.ElementType);
+				break;
 			case IRUnbox unbox when IsStruct(unbox.ValueType):
 				EmitUnboxed(unbox);
 				break;
@@ -283,9 +293,10 @@ internal sealed partial class JavaMethodEmitter
 				break;
 
 			case IRArrayLength length:
+				// an array whose type is not known here can be one of several dimensions, which the core library asks
 				Emit(length.Array);
-				if (length.Array.Type.Kind == ResolvedTypeKind.Array) code.Op(Opcode.Arraylength);
-				else code.InvokeStatic("java/lang/reflect/Array", "getLength", "(Ljava/lang/Object;)I");
+				if (length.Array.Type.IsSZArray) code.Op(Opcode.Arraylength);
+				else CallExport("array.length");
 				if (kind == JavaKind.Long) code.Op(Opcode.I2l);
 				break;
 
@@ -301,6 +312,58 @@ internal sealed partial class JavaMethodEmitter
 				}
 				code.NewArray(names.FieldDescriptor(create.Type).Substring(1));
 				break;
+
+			case IRNewMultiDimArray create:
+			{
+				// the lengths, the array of the JVM with all elements, and the object that holds both
+				var element = create.Type.ElementType!;
+				Kind(element);
+				code.PushInt(create.Rank);
+				code.NewArray("I");
+				for (int dimension = 0; dimension < create.Rank; ++dimension)
+				{
+					code.Op(Opcode.Dup);
+					code.PushInt(dimension);
+					EmitOperand(create.Length(dimension), JavaKind.Int);
+					code.Op(Opcode.Iastore);
+				}
+				code.Op(Opcode.Dup);
+				CallExport("multiarray.count");
+				string data = names.DataDescriptor(create.Type);
+				if (IsStruct(element)) code.InvokeStatic(names.HomeClass(element), JavaTypeEmitter.ArrayMethod, "(I)" + data);
+				else code.NewArray(data.Substring(1));
+				CallExport("multiarray.new");
+				break;
+			}
+
+			case MultiData data:
+				EmitMultiArray(data.Address.Array);
+				code.GetField(JavaNames.MultiArrayClass, names.FieldName(MultiArrayField("Data")), "Ljava/lang/Object;");
+				code.CheckCast(names.FieldDescriptor(data.Type));
+				break;
+
+			case MultiIndex index:
+			{
+				var address = index.Address;
+				EmitMultiArray(address.Array);
+				if (address.Rank <= 3)
+				{
+					for (int dimension = 0; dimension < address.Rank; ++dimension) EmitOperand(address.Index(dimension), JavaKind.Int);
+					CallExport("multiarray.index." + address.Rank);
+					break;
+				}
+				code.PushInt(address.Rank);
+				code.NewArray("I");
+				for (int dimension = 0; dimension < address.Rank; ++dimension)
+				{
+					code.Op(Opcode.Dup);
+					code.PushInt(dimension);
+					EmitOperand(address.Index(dimension), JavaKind.Int);
+					code.Op(Opcode.Iastore);
+				}
+				CallExport("multiarray.index.n");
+				break;
+			}
 
 			case IRAllocateObject:
 			{
@@ -330,6 +393,21 @@ internal sealed partial class JavaMethodEmitter
 					code.CheckCast(interfaceClass);
 					code.Op(Opcode.Pop);
 					code.Mark(passed);
+				}
+				else if (cast.TargetType == types.Array)
+				{
+					// System.Array is java.lang.Object to the JVM, so the core library looks at the object
+					CallExport("array.cast");
+				}
+				else if (cast.TargetType is { IsArray: true, IsSZArray: false } multi)
+				{
+					// of that many dimensions, and with elements of the type: the core library looks at the first, the JVM at the second
+					code.Op(Opcode.Dup);
+					code.PushInt(multi.ArrayRank);
+					CallExport("multiarray.cast");
+					code.CheckCast(names.DataDescriptor(multi));
+					code.Op(Opcode.Pop);
+					code.CheckCast(JavaNames.MultiArrayClass);
 				}
 				else if (ClassForCast(cast.TargetType) != "java/lang/Object" || cast.TargetType.IsInterface) code.CheckCast(CastTarget(cast.TargetType));
 				break;
@@ -372,7 +450,10 @@ internal sealed partial class JavaMethodEmitter
 				EmitFieldRef(null, address.Field);
 				break;
 			case IRElementAddress address:
-				EmitElementRef(address);
+				EmitElementRef(address.Array, address.Index, address.ElementType);
+				break;
+			case IRMultiDimElementAddress address:
+				EmitElementRef(new MultiData(address, types.GetArrayType(address.ElementType)), new MultiIndex(address, types.Int32), address.ElementType);
 				break;
 			case IRUnbox unbox:
 				EmitBoxRef(unbox);
@@ -650,6 +731,32 @@ internal sealed partial class JavaMethodEmitter
 		code.Op(Opcode.I2l);
 		code.PushLong(uint.MaxValue);
 		code.Op(Opcode.Land);
+	}
+
+	// An element of an array of several dimensions is an element of the array of the JVM that holds all of
+	// them (IL2X.Runtime.MultiArray). These two stand for that array and for the position in it, so that an
+	// access is written by the code that writes the access of an element of T[].
+	private sealed class MultiData(IRMultiDimElementAddress address, ResolvedType type) : IRExpression(type)
+	{
+		public IRMultiDimElementAddress Address => address;
+	}
+
+	private sealed class MultiIndex(IRMultiDimElementAddress address, ResolvedType type) : IRExpression(type)
+	{
+		public IRMultiDimElementAddress Address => address;
+	}
+
+	private ResolvedField MultiArrayField(string name)
+	{
+		return types.GetCoreType("IL2X.Runtime", "MultiArray").FindField(name)
+			?? throw new CompilationException($"The core library does not define IL2X.Runtime.MultiArray.{name}");
+	}
+
+	/// <summary>Pushes an array of several dimensions as the object of the class it is.</summary>
+	private void EmitMultiArray(IRExpression array)
+	{
+		Emit(array);
+		if (code.IsReachable && ClassForCast(array.Type) != JavaNames.MultiArrayClass) code.CheckCast(JavaNames.MultiArrayClass);
 	}
 
 	/// <summary>Calls a method of the core library the emitter needs for an operation the JVM has no instruction for.</summary>

@@ -21,6 +21,12 @@ internal sealed partial class JavaMethodEmitter
 			return;
 		}
 
+		if (IsSpanOverMemory(called))
+		{
+			EmitSpanOverMemory(call);
+			return;
+		}
+
 		if (state.BindingOf(called) is { } binding)
 		{
 			EmitBoundCall(call, binding);
@@ -30,6 +36,10 @@ internal sealed partial class JavaMethodEmitter
 		if (!called.HasILBody && !called.IsAbstract && !IsDelegateInvoke(called))
 		{
 			if (called.DeclaringType.IsDelegate) throw NotYet("Asynchronous calls of delegates (BeginInvoke, EndInvoke)");
+
+			// a member the core library declares for pointers and has no code for (IntPtr.ToPointer)
+			static bool IsPointer(ResolvedType type) => type.Kind is ResolvedTypeKind.Pointer or ResolvedTypeKind.FunctionPointer;
+			if (IsPointer(called.ReturnType) || called.ParameterTypes.Any(IsPointer)) throw JavaNotSupportedException.Unsafe("pointers");
 			throw NotYet($"A method without code that is no member of a class of Java ({called.FullName})");
 		}
 
@@ -206,7 +216,7 @@ internal sealed partial class JavaMethodEmitter
 			var seen = new HashSet<string>(StringComparer.Ordinal);
 			foreach (var array in arrays)
 			{
-				string arrayClass = names.FieldDescriptor(array);
+				string arrayClass = names.ObjectClass(array);
 				var implementation = array.FindInterfaceImplementation(method);
 				if (implementation == null || !JavaTypeEmitter.IsCallable(state, implementation) || !seen.Add(arrayClass)) continue;
 
@@ -215,6 +225,9 @@ internal sealed partial class JavaMethodEmitter
 				made.InstanceOf(arrayClass);
 				made.Branch(Opcode.Ifeq, next);
 				made.Load(made.Parameter(0));
+
+				// the methods for arrays take any object, the methods of System.String a string
+				if (!array.IsArray) made.CheckCast(arrayClass);
 				for (int i = 0; i < method.ParameterTypes.Count; ++i) made.Load(made.Parameter(i + 1));
 				made.InvokeStatic(names.HomeClass(implementation.DeclaringType), names.MethodName(implementation), names.MethodDescriptor(implementation));
 				made.Return();
@@ -239,6 +252,23 @@ internal sealed partial class JavaMethodEmitter
 	/// </summary>
 	public static void EmitTypeTest(JavaEmitState state, CodeBuilder code, ResolvedType target, string targetClass)
 	{
+		if (target == state.Types.Array)
+		{
+			// System.Array is java.lang.Object to the JVM, which every object is
+			var asked = state.Export("array.is");
+			code.InvokeStatic(state.Names.HomeClass(asked.DeclaringType), state.Names.MethodName(asked), state.Names.MethodDescriptor(asked));
+			return;
+		}
+		if (target is { IsArray: true, IsSZArray: false })
+		{
+			// an array of several dimensions: of that many, and with elements of the type
+			var data = state.Export("multiarray.data");
+			code.PushInt(target.ArrayRank);
+			code.InvokeStatic(state.Names.HomeClass(data.DeclaringType), state.Names.MethodName(data), state.Names.MethodDescriptor(data));
+			code.InstanceOf(state.Names.DataDescriptor(target));
+			return;
+		}
+
 		var arrays = target.IsInterface ? state.ArraysOf(target) : [];
 		if (arrays.Count == 0)
 		{
@@ -254,7 +284,7 @@ internal sealed partial class JavaMethodEmitter
 			var classes = new List<string> { home };
 			foreach (var array in arrays)
 			{
-				string arrayClass = names.FieldDescriptor(array);
+				string arrayClass = names.ObjectClass(array);
 				if (!classes.Contains(arrayClass)) classes.Add(arrayClass);
 			}
 			foreach (string tested in classes)

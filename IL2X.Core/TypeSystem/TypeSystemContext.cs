@@ -570,6 +570,36 @@ public sealed partial class TypeSystemContext
 		return definition != null ? GetDefinitionType(definition, [elementType]) : null;
 	}
 
+	/// <summary>
+	/// The method of the core library that stands in for a helper the C# compiler writes into the program
+	/// to reach the elements of an inline array (<c>&lt;PrivateImplementationDetails&gt;.InlineArrayAsSpan</c>,
+	/// <c>InlineArrayElementRef</c>, ...), or null. Those helpers reinterpret the address of the struct
+	/// (Unsafe.As, Unsafe.Add), which a target without addresses cannot compile: its core library has the
+	/// class IL2X.Runtime.InlineArrays with a method of the same name and shape for each, and every call of
+	/// a helper is a call of that method. A core library without the class (C, LLVM) compiles the helpers
+	/// as they are.
+	/// </summary>
+	private MethodDefinition? InlineArrayHelper(MethodDefinition definition)
+	{
+		if (!definition.Name.StartsWith("InlineArray", StringComparison.Ordinal) || definition.DeclaringType.Name != "<PrivateImplementationDetails>") return null;
+		if (!inlineArrayHelpersKnown)
+		{
+			inlineArrayHelpers = CoreLibModule.GetType("IL2X.Runtime", "InlineArrays");
+			inlineArrayHelpersKnown = true;
+		}
+		if (inlineArrayHelpers == null) return null;
+
+		foreach (var candidate in inlineArrayHelpers.Methods)
+		{
+			if (candidate.Name == definition.Name && candidate.GenericParameters.Count == definition.GenericParameters.Count
+				&& candidate.Parameters.Count == definition.Parameters.Count) return candidate;
+		}
+		return null;
+	}
+
+	private TypeDefinition? inlineArrayHelpers;
+	private bool inlineArrayHelpersKnown;
+
 	/// <summary>The class of the core library that compares the values of a Nullable&lt;T&gt; of the given T.</summary>
 	public ResolvedType GetNullableComparer(ResolvedType valueType)
 	{
@@ -829,6 +859,11 @@ public sealed partial class TypeSystemContext
 			throw new CompilationException($"Cannot resolve '{reference.FullName}': {exception.Message}");
 		}
 		if (definition == null) throw new CompilationException($"Method not found: {reference.FullName}");
+		if (InlineArrayHelper(definition) is { } helper)
+		{
+			definition = helper;
+			declaringType = ResolveType(helper.DeclaringType, GenericContext.Empty);
+		}
 		if (definition.HasGenericParameters && methodArguments.Count == 0) throw new CompilationException($"Open generic method '{reference.FullName}' cannot be compiled ahead of time");
 
 		// the reference may name a derived type for an inherited method

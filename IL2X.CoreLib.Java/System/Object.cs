@@ -24,6 +24,16 @@ namespace System
 		/// <summary>The type of the object. See <see cref="Type"/> for what a type knows on this target.</summary>
 		public Type GetType() => RuntimeType.Of(this);
 
+		/// <summary>
+		/// A new object of the same type with the same field values. Every class of a program that calls
+		/// this can make such a copy of its objects (the method <c>$clone</c> the compiler writes); a field of
+		/// a struct type gets a value of its own.
+		/// </summary>
+		protected object MemberwiseClone() => Cloned(this);
+
+		[NativeExtern(NativeTarget.Java, "interface IL2X/Cloned.$clone()Ljava/lang/Object;")]
+		private static extern object Cloned(object value);
+
 		[NativeExtern(NativeTarget.Java, "toString")]
 		public extern virtual string? ToString();
 

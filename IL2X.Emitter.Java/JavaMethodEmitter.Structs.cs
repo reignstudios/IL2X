@@ -37,6 +37,111 @@ internal sealed partial class JavaMethodEmitter
 	/// </summary>
 	private readonly HashSet<IRVariable> cells = [];
 
+	/// <summary>
+	/// The variables of the evaluation stack that are given references of classes their own type is no base
+	/// of, with the nearest class all of them derive from. The compiler gives such a variable the type of the
+	/// first value it sees (<c>a ? new A() : new B()</c> where both are an <c>I</c>: the variable is an
+	/// <c>A</c>), which is all the same to a target where every reference is an address. To the verifier of
+	/// the JVM the variable is of the class it is declared with.
+	/// </summary>
+	private readonly Dictionary<IRVariable, ResolvedType> merged = [];
+
+	/// <summary>
+	/// The variables that hold the address of memory a span is made over: what <c>stackalloc</c> gave, or the
+	/// constant data of a field. The value is what the variable was given, null when the variable is given
+	/// something a second time. Such a variable is no variable of the JVM: where the span is made, an array
+	/// is made in place of the memory (<see cref="EmitSpanOverMemory"/>), and any other use of the variable
+	/// is unsafe code.
+	/// </summary>
+	private readonly Dictionary<IRVariable, IRExpression?> memory = [];
+
+	private void NoteMemory(IRAssign assign)
+	{
+		bool first = !memory.ContainsKey(assign.Target);
+		memory[assign.Target] = first && assign.Value is IRLocalAlloc or IRStaticFieldAddress { Field.InitialValue: not null } ? assign.Value : null;
+	}
+
+	/// <summary>The constructor of Span or ReadOnlySpan that takes a pointer and a length.</summary>
+	private static bool IsSpanOverMemory(ResolvedMethod called)
+	{
+		return called.Name == ".ctor" && called.ParameterTypes.Count == 2 && called.ParameterTypes[0].Kind == ResolvedTypeKind.Pointer
+			&& called.DeclaringType.Definition is { Namespace: "System", Name: "Span`1" or "ReadOnlySpan`1" } && called.DeclaringType.GenericArguments.Count == 1;
+	}
+
+	/// <summary>
+	/// A span over memory of the stack (<c>Span&lt;T&gt; s = stackalloc T[n]</c>) or over constant data
+	/// (<c>ReadOnlySpan&lt;byte&gt; s = [1, 2, 3]</c>): a span over a new array of that length, which the JVM
+	/// clears as .NET clears the memory, or over the array with the data (<see cref="EmitDataArray"/>).
+	/// </summary>
+	private void EmitSpanOverMemory(IRCall call)
+	{
+		var owner = call.Method.DeclaringType;
+		var elementType = owner.GenericArguments[0];
+		var arrayType = types.GetArrayType(elementType);
+		var source = call.Operands[1];
+		if (source is IRVariableRef { Variable: var variable }) source = memory.GetValueOrDefault(variable);
+
+		ResolvedField Field(string name) => owner.InstanceFields.FirstOrDefault(field => field.Name == name)
+			?? throw new CompilationException($"{owner.FullName} of the core library has no field {name}");
+		var array = Field("_array");
+		var start = Field("_start");
+		var length = Field("_length");
+		string home = names.ClassName(owner);
+		void Put(ResolvedField field) => code.PutField(home, names.FieldName(field), names.FieldDescriptor(field.FieldType));
+
+		switch (source)
+		{
+			case IRLocalAlloc:
+				Kind(elementType);
+				EmitAs(call.Operands[0], owner);
+				code.Op(Opcode.Dup);
+				code.Op(Opcode.Dup);
+				EmitOperand(call.Operands[2], JavaKind.Int);
+				if (IsStruct(elementType)) code.InvokeStatic(names.HomeClass(elementType), JavaTypeEmitter.ArrayMethod, "(I)" + names.FieldDescriptor(arrayType));
+				else code.NewArray(names.FieldDescriptor(arrayType).Substring(1));
+				Put(array);
+				code.PushInt(0);
+				Put(start);
+				code.Op(Opcode.Dup);
+				code.GetField(home, names.FieldName(array), names.FieldDescriptor(array.FieldType));
+				code.Op(Opcode.Arraylength);
+				Put(length);
+				break;
+
+			case IRStaticFieldAddress data:
+				EmitAs(call.Operands[0], owner);
+				code.Op(Opcode.Dup);
+				code.Op(Opcode.Dup);
+				EmitDataArray(data.Field, arrayType);
+				Put(array);
+				code.PushInt(0);
+				Put(start);
+				EmitOperand(call.Operands[2], JavaKind.Int);
+				Put(length);
+				break;
+
+			default:
+				throw JavaNotSupportedException.Unsafe("pointers");
+		}
+	}
+
+	/// <summary>The type a variable has to the JVM.</summary>
+	private ResolvedType TypeOf(IRVariable variable) => merged.GetValueOrDefault(variable, variable.Type);
+
+	private void Merge(IRVariable variable, IRExpression value)
+	{
+		if (variable.Kind != IRVariableKind.StackSlot || value is IRConstNull) return;
+		var declared = TypeOf(variable);
+		var given = value is IRVariableRef { Variable: var from } ? TypeOf(from) : value.Type;
+		if (declared.IsValueType || declared.IsInterface || declared.Kind is ResolvedTypeKind.ByRef or ResolvedTypeKind.Pointer or ResolvedTypeKind.FunctionPointer) return;
+		if (given.IsValueType || given.Kind is ResolvedTypeKind.ByRef or ResolvedTypeKind.Pointer or ResolvedTypeKind.FunctionPointer) return;
+		if (declared == given || given.IsAssignableTo(declared)) return;
+
+		var common = declared.IsArray || given.IsArray || given.IsInterface ? null : declared.BaseType;
+		while (common != null && !given.IsAssignableTo(common)) common = common.BaseType;
+		merged[variable] = common ?? state.Types.Object;
+	}
+
 	/// <summary>A reference to a place that is no struct: an object of one of the classes of <see cref="JavaRefs"/>.</summary>
 	private static bool IsPlaceRef(ResolvedType type) => type.Kind == ResolvedTypeKind.ByRef && !IsStruct(type.ElementType!);
 
@@ -65,6 +170,8 @@ internal sealed partial class JavaMethodEmitter
 				{
 					case IRAssign assign:
 						if (IsStruct(assign.Target.Type)) changed.Add(assign.Target);
+						Merge(assign.Target, assign.Value);
+						if (assign.Target.Type.Kind == ResolvedTypeKind.Pointer) NoteMemory(assign);
 						Look(assign.Value, AddressUse.HandedOn);
 						break;
 					case IRStoreField store:
@@ -210,6 +317,7 @@ internal sealed partial class JavaMethodEmitter
 	{
 		var owner = field.DeclaringType;
 		if (JavaNames.PassesThisByValue(owner)) throw NotYet("A reference to the number a method of a primitive type is called on");
+		if (target != null && owner.InlineArrayLength > 0) throw NotYet("The field of an inline array that is used by its name");
 		if (target == null)
 		{
 			if (field.IsThreadStatic) throw NotYet("Thread static fields");
@@ -232,17 +340,17 @@ internal sealed partial class JavaMethodEmitter
 		code.InvokeSpecial(made, "<init>", "(L" + home + ";)V");
 	}
 
-	private void EmitElementRef(IRElementAddress address)
+	private void EmitElementRef(IRExpression elements, IRExpression index, ResolvedType elementType)
 	{
-		Kind(address.ElementType);
-		char element = names.FieldDescriptor(address.ElementType)[0];
+		Kind(elementType);
+		char element = names.FieldDescriptor(elementType)[0];
 		string made = JavaRefs.RequireElement(state, element);
 		string array = element is 'L' or '[' ? "[Ljava/lang/Object;" : "[" + element;
 
 		code.New(made);
 		code.Op(Opcode.Dup);
-		EmitArray(address.Array, address.ElementType);
-		EmitOperand(address.Index, JavaKind.Int);
+		EmitArray(elements, elementType);
+		EmitOperand(index, JavaKind.Int);
 		code.InvokeSpecial(made, "<init>", "(" + array + "I)V");
 	}
 

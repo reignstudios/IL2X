@@ -10,7 +10,7 @@ namespace System
 	/// of Java here; everything else is written with those.
 	/// </summary>
 	[JavaClass("java/lang/String")]
-	public sealed partial class String : IComparable, IComparable<string?>, IEquatable<string?>
+	public sealed partial class String : IComparable, IComparable<string?>, IEquatable<string?>, System.Collections.Generic.IEnumerable<char>, ICloneable
 	{
 		public static readonly string Empty = "";
 
@@ -24,7 +24,34 @@ namespace System
 		[MethodImpl(MethodImplOptions.InternalCall)]
 		public extern String(char c, int count);
 
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		public extern String(ReadOnlySpan<char> value);
+
+		// The constructors that take pointers are declared so that a program that uses them is told it has
+		// unsafe code, which the Java target does not compile.
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		public extern unsafe String(char* value);
+
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		public extern unsafe String(char* value, int startIndex, int length);
+
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		public extern unsafe String(sbyte* value);
+
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		public extern unsafe String(sbyte* value, int startIndex, int length);
+
+		private static unsafe string Ctor(sbyte* value) => throw new NotSupportedException();
+
+		private static unsafe string Ctor(sbyte* value, int startIndex, int length) => throw new NotSupportedException();
+
+		private static unsafe string Ctor(char* value) => throw new NotSupportedException();
+
+		private static unsafe string Ctor(char* value, int startIndex, int length) => throw new NotSupportedException();
+
 		private static string Ctor(char[]? value) => value is null || value.Length == 0 ? Empty : FromChars(value);
+
+		private static string Ctor(ReadOnlySpan<char> value) => value.Length == 0 ? Empty : FromChars(value._array!, value._start, value.Length);
 
 		private static string Ctor(char[] value, int startIndex, int length)
 		{

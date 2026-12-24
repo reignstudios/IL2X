@@ -14,4 +14,21 @@ namespace IL2X.Java.Util
 		[NativeExtern(NativeTarget.Java, "get")]
 		internal extern object? Get(object key);
 	}
+
+	/// <summary><c>java.util.TimeZone</c>: the time zone of the system.</summary>
+	[JavaClass("java/util/TimeZone")]
+	internal sealed class TimeZone
+	{
+		private TimeZone() { }
+
+		[NativeExtern(NativeTarget.Java, "java/util/TimeZone.getDefault")]
+		internal static extern TimeZone GetDefault();
+
+		/// <summary>The milliseconds local time is ahead of UTC at a time given in milliseconds since 1970.</summary>
+		[NativeExtern(NativeTarget.Java, "getOffset(J)I")]
+		internal extern int GetOffset(long milliseconds);
+
+		[NativeExtern(NativeTarget.Java, "getID")]
+		internal extern string GetId();
+	}
 }

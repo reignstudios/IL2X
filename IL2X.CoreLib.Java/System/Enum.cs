@@ -6,7 +6,7 @@ namespace System
 	/// The base of the enums. An enum as an object is an object of the class of its type, which holds the
 	/// number; the names of its members come from the Type of the enum.
 	/// </summary>
-	public abstract class Enum : ValueType, IComparable, IFormattable
+	public abstract partial class Enum : ValueType, IComparable, IFormattable
 	{
 		// What the class of every enum has, written by the compiler (JavaTypeEmitter.EmitEnumMethods).
 

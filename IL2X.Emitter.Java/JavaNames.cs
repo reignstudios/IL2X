@@ -248,6 +248,9 @@ internal sealed class JavaNames
 	/// the interface, a type test and a cast ask for that (JavaMethodEmitter.InvokeInterface), and an array
 	/// with elements of such an interface is an array of <c>java.lang.Object</c> to the JVM, which would
 	/// refuse to store an array in any other.
+	///
+	/// The same holds for the interfaces System.String implements: a string is an object of
+	/// <c>java.lang.String</c>, which implements no interface of the jar either.
 	/// </summary>
 	public static bool IsArrayInterface(ResolvedType type)
 	{
@@ -256,7 +259,7 @@ internal sealed class JavaNames
 		{
 			"System.Collections.Generic" => definition.Name is "IEnumerable`1" or "ICollection`1" or "IList`1" or "IReadOnlyCollection`1" or "IReadOnlyList`1",
 			"System.Collections" => definition.Name is "IEnumerable" or "ICollection" or "IList" or "IStructuralComparable" or "IStructuralEquatable",
-			"System" => definition.Name is "ICloneable",
+			"System" => definition.Name is "ICloneable" or "IComparable" or "IComparable`1" or "IEquatable`1" or "IConvertible",
 			_ => false
 		};
 	}
@@ -281,6 +284,9 @@ internal sealed class JavaNames
 			case ResolvedTypeKind.Enum: return FieldDescriptor(type.ElementType!);
 			case ResolvedTypeKind.Class or ResolvedTypeKind.Interface or ResolvedTypeKind.Struct: return "L" + ClassName(type) + ";";
 			case ResolvedTypeKind.Array when type.IsSZArray: return IsArrayInterface(type.ElementType!) ? "[Ljava/lang/Object;" : "[" + FieldDescriptor(type.ElementType!);
+
+			// an array of several dimensions is an object of one class of the core library, whatever its elements are
+			case ResolvedTypeKind.Array: return "L" + MultiArrayClass + ";";
 			case ResolvedTypeKind.ByRef when type.ElementType is { Kind: ResolvedTypeKind.Struct } named: return FieldDescriptor(named);
 			case ResolvedTypeKind.ByRef when type.ElementType is { IsPointerLike: false } named: return "L" + JavaRefs.ClassOf(KindOf(named)) + ";";
 
@@ -291,6 +297,25 @@ internal sealed class JavaNames
 			case ResolvedTypeKind.Pointer: return "J";
 			default: return "Ljava/lang/Object;";
 		}
+	}
+
+	/// <summary>
+	/// The class of the core library an array of more than one dimension is an object of
+	/// (IL2X.Runtime.MultiArray): the JVM has arrays of one dimension only.
+	/// </summary>
+	public const string MultiArrayClass = "IL2X/Runtime/MultiArray";
+
+	/// <summary>The array of the JVM that holds the elements of an array type: the type itself for T[], the row of all elements for T[,].</summary>
+	public string DataDescriptor(ResolvedType arrayType)
+	{
+		return IsArrayInterface(arrayType.ElementType!) ? "[Ljava/lang/Object;" : "[" + FieldDescriptor(arrayType.ElementType!);
+	}
+
+	/// <summary>What <c>instanceof</c> and <c>checkcast</c> name for the objects of an array type or a class.</summary>
+	public string ObjectClass(ResolvedType type)
+	{
+		if (!type.IsArray) return ClassName(type);
+		return type.IsSZArray ? FieldDescriptor(type) : MultiArrayClass;
 	}
 
 	/// <summary>The type an enum is stored as; any other type itself.</summary>
@@ -403,6 +428,17 @@ internal sealed class JavaNames
 	}
 
 	// ------------------------------------------------------------------ fields
+
+	/// <summary>
+	/// The descriptor of the field of the JVM that holds an instance field. It is that of the type of the
+	/// field, but for the one field of an inline array ([InlineArray(N)]), which is an array of N of them.
+	/// </summary>
+	public string StoredDescriptor(ResolvedField field)
+	{
+		return field.DeclaringType.InlineArrayLength > 0 && !field.IsStatic
+			? FieldDescriptor(field.DeclaringType.Context.GetArrayType(field.FieldType))
+			: FieldDescriptor(field.FieldType);
+	}
 
 	public string FieldName(ResolvedField field)
 	{

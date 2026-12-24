@@ -128,7 +128,8 @@ namespace System
 		public bool IsGenericType => (Flags & RuntimeType.FlagGeneric) != 0;
 		public bool IsConstructedGenericType => (Flags & RuntimeType.FlagGeneric) != 0;
 		public bool IsGenericTypeDefinition => false;
-		public bool IsSZArray => IsArray;
+		public bool IsSZArray => IsArray && GetArrayRank() == 1;
+		public bool IsVariableBoundArray => IsArray && GetArrayRank() != 1;
 		public bool IsByRef => false;
 		public bool IsPointer => false;
 		public bool HasElementType => IsArray;
@@ -154,7 +155,12 @@ namespace System
 		public int GetArrayRank()
 		{
 			if (!IsArray) throw new ArgumentException("Must be an array type.");
-			return 1;
+
+			// the name of an array type ends in its dimensions: [] or [,]
+			string name = FullName ?? string.Empty;
+			int rank = 1;
+			for (int i = name.Length - 2; i > 0 && name[i] == ','; --i) ++rank;
+			return rank;
 		}
 
 		public bool IsSubclassOf(Type c)
@@ -178,6 +184,7 @@ namespace System
 			if (IsInterface) return c.Implements(this);
 			if (IsArray && c.IsArray)
 			{
+				if (GetArrayRank() != c.GetArrayRank()) return false;
 				Type from = c.GetElementType()!, to = GetElementType()!;
 				return !from.IsValueType && !to.IsValueType && to.IsAssignableFrom(from);
 			}
@@ -187,6 +194,31 @@ namespace System
 		public bool IsAssignableTo(Type? targetType) => targetType is not null && targetType.IsAssignableFrom(this);
 
 		public bool IsInstanceOfType(object? o) => o is not null && IsAssignableFrom(o.GetType());
+
+		/// <summary>The type code of a type: the one of the underlying type for an enum, Object for a type that is none of the base types.</summary>
+		public static TypeCode GetTypeCode(Type? type)
+		{
+			if (type is null) return TypeCode.Empty;
+			if (type.IsEnum) type = Enum.GetUnderlyingType(type);
+
+			if (type == typeof(bool)) return TypeCode.Boolean;
+			if (type == typeof(char)) return TypeCode.Char;
+			if (type == typeof(sbyte)) return TypeCode.SByte;
+			if (type == typeof(byte)) return TypeCode.Byte;
+			if (type == typeof(short)) return TypeCode.Int16;
+			if (type == typeof(ushort)) return TypeCode.UInt16;
+			if (type == typeof(int)) return TypeCode.Int32;
+			if (type == typeof(uint)) return TypeCode.UInt32;
+			if (type == typeof(long)) return TypeCode.Int64;
+			if (type == typeof(ulong)) return TypeCode.UInt64;
+			if (type == typeof(float)) return TypeCode.Single;
+			if (type == typeof(double)) return TypeCode.Double;
+			if (type == typeof(decimal)) return TypeCode.Decimal;
+			if (type == typeof(DateTime)) return TypeCode.DateTime;
+			if (type == typeof(string)) return TypeCode.String;
+			if (type == typeof(DBNull)) return TypeCode.DBNull;
+			return TypeCode.Object;
+		}
 
 		public Type GetEnumUnderlyingType() => EnumUnderlyingTypeCore();
 		public string[] GetEnumNames() => EnumNamesCore();
@@ -286,7 +318,8 @@ namespace System
 		internal static Type Of(object value)
 		{
 			if (s_lines == null) Load();
-			string name = Class.Of(value).GetName();
+			// an array of several dimensions is named by the array with its elements and their number (JavaTypeTable)
+			string name = value is IL2X.Runtime.MultiArray multi ? Class.Of(multi.Data).GetName() + "," + multi.Lengths.Length.ToString() : Class.Of(value).GetName();
 			object? number = s_numbers!.Get(name);
 			if (number != null) return FromHandle((int)number);
 

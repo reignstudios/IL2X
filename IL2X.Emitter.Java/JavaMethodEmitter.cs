@@ -161,7 +161,6 @@ internal sealed partial class JavaMethodEmitter
 			case ResolvedTypeKind.ByRef when type.ElementType is { IsPointerLike: false }: return JavaKind.Reference;
 			case ResolvedTypeKind.ByRef: throw JavaNotSupportedException.Unsafe("a reference to a reference or to a pointer");
 			case ResolvedTypeKind.Pointer: throw JavaNotSupportedException.Unsafe("pointers");
-			case ResolvedTypeKind.Array when !type.IsSZArray: throw NotYet("Multi-dimensional arrays");
 		}
 		return JavaNames.KindOf(type);
 	}
@@ -171,7 +170,7 @@ internal sealed partial class JavaMethodEmitter
 		if (slots.TryGetValue(variable, out int slot)) return slot;
 
 		Kind(variable.Type);
-		string descriptor = names.Descriptor(variable.Type);
+		string descriptor = names.Descriptor(TypeOf(variable));
 
 		// a variable of a struct type holds an object of its own; one that is a reference to a struct holds what it is
 		// given; one whose address goes somewhere is the object such a reference is (JavaRefs)
@@ -211,6 +210,7 @@ internal sealed partial class JavaMethodEmitter
 		switch (statement)
 		{
 			case IRAssign assign:
+				if (memory.GetValueOrDefault(assign.Target) != null) break;
 				if (cells.Contains(assign.Target))
 				{
 					EmitStoreVariable(assign.Target, assign.Value);
@@ -228,7 +228,7 @@ internal sealed partial class JavaMethodEmitter
 					EmitSet(assign.Target.Type);
 					break;
 				}
-				EmitAs(assign.Value, assign.Target.Type);
+				EmitAs(assign.Value, TypeOf(assign.Target));
 				code.Store(SlotOf(assign.Target));
 				break;
 
@@ -331,20 +331,48 @@ internal sealed partial class JavaMethodEmitter
 	/// </summary>
 	private void EmitInitArray(IRInitArray init)
 	{
-		if (init.Array.Type is not { IsSZArray: true } arrayType) throw NotYet("Initializers of multi-dimensional arrays");
+		if (init.Array.Type is not { IsArray: true } arrayType) throw NotYet("An array initializer for a value that is not declared as an array");
 		Kind(arrayType.ElementType!);
-		char element = names.FieldDescriptor(arrayType.ElementType!)[0];
-		int size = element switch
+		byte[] data = init.DataField.InitialValue ?? throw new CompilationException($"The field {init.DataField.FullName} has no constant data");
+		var filler = state.Export("array.fill." + names.FieldDescriptor(arrayType.ElementType!)[0]);
+		if (arrayType.IsSZArray)
+		{
+			EmitFill(state, code, arrayType.ElementType!, data, () => EmitAs(init.Array, filler.ParameterTypes[0]));
+			return;
+		}
+
+		// several dimensions: the constant data is in the order of the array that holds all elements
+		EmitFill(state, code, arrayType.ElementType!, data, () =>
+		{
+			EmitMultiArray(init.Array);
+			code.GetField(JavaNames.MultiArrayClass, names.FieldName(MultiArrayField("Data")), "Ljava/lang/Object;");
+			code.CheckCast(names.FieldDescriptor(filler.ParameterTypes[0]));
+		});
+	}
+
+	/// <summary>The bytes one element of an array takes in the constant data of the program.</summary>
+	private static int DataSize(JavaEmitState state, ResolvedType elementType)
+	{
+		return state.Names.FieldDescriptor(elementType)[0] switch
 		{
 			'Z' or 'B' => 1,
 			'C' or 'S' => 2,
 			'I' or 'F' => 4,
 			'J' or 'D' => 8,
-			_ => throw new CompilationException($"An array of {arrayType.ElementType!.FullName} cannot be filled from constant data")
+			_ => throw new CompilationException($"An array of {elementType.FullName} cannot be filled from constant data")
 		};
+	}
 
+	/// <summary>
+	/// Writes the code that fills an array from constant data: the data is text constants of the class, as
+	/// many elements in each as a text of a class file holds, and a method of the core library reads them.
+	/// </summary>
+	private static void EmitFill(JavaEmitState state, CodeBuilder code, ResolvedType elementType, byte[] data, Action pushArray)
+	{
+		var names = state.Names;
+		char element = names.FieldDescriptor(elementType)[0];
+		int size = DataSize(state, elementType);
 		var filler = state.Export("array.fill." + element);
-		byte[] data = init.DataField.InitialValue ?? throw new CompilationException($"The field {init.DataField.FullName} has no constant data");
 		int length = data.Length - data.Length % size;
 
 		int start = 0;
@@ -364,12 +392,54 @@ internal sealed partial class JavaMethodEmitter
 			var text = new char[end - start];
 			for (int i = 0; i < text.Length; ++i) text[i] = (char)data[start + i];
 
-			EmitAs(init.Array, filler.ParameterTypes[0]);
+			pushArray();
 			code.PushString(new string(text));
 			code.PushInt(start / size);
 			code.InvokeStatic(names.HomeClass(filler.DeclaringType), names.MethodName(filler), names.MethodDescriptor(filler));
 			start = end;
 		}
+	}
+
+	/// <summary>
+	/// Pushes an array with the constant data of a field, for a span over data of the program
+	/// (RuntimeHelpers.CreateSpan, which is what the C# compiler writes for a ReadOnlySpan of constants).
+	/// The data is no memory to this target: the class of the method gets a static method that makes the
+	/// array at its first call and keeps it. A span over it cannot be written to, so every call may share it.
+	/// </summary>
+	private void EmitDataArray(ResolvedField dataField, ResolvedType arrayType)
+	{
+		var elementType = arrayType.ElementType!;
+		Kind(elementType);
+		string descriptor = names.FieldDescriptor(arrayType);
+		string home = names.HomeClass(method.DeclaringType);
+		if (!state.DataArrays.TryGetValue((home, dataField, descriptor), out string? name))
+		{
+			var writer = state.ClassOf(method.DeclaringType) ?? throw new CompilationException($"{method.FullName}: the type of the method has no class");
+			name = "$data$" + state.DataArrays.Count.ToString(System.Globalization.CultureInfo.InvariantCulture);
+			state.DataArrays.Add((home, dataField, descriptor), name);
+
+			byte[] data = dataField.InitialValue!;
+			writer.AddField(Access.Private | Access.Static, name, descriptor);
+			var made = writer.AddMethod(Access.Private | Access.Static, name, "()" + descriptor);
+			int array = made.DeclareLocal(descriptor);
+			var make = made.NewBlockLabel();
+			made.GetStatic(home, name, descriptor);
+			made.Store(array);
+			made.Load(array);
+			made.Branch(Opcode.Ifnull, make);
+			made.Load(array);
+			made.Return();
+			made.Mark(make);
+			made.PushInt(data.Length / DataSize(state, elementType));
+			made.NewArray(descriptor.Substring(1));
+			made.Store(array);
+			EmitFill(state, made, elementType, data, () => made.Load(array));
+			made.Load(array);
+			made.PutStatic(home, name, descriptor);
+			made.Load(array);
+			made.Return();
+		}
+		code.InvokeStatic(home, name, "()" + descriptor, method.DeclaringType.IsInterface);
 	}
 
 	// ------------------------------------------------------------------ terminators
@@ -470,6 +540,7 @@ internal sealed partial class JavaMethodEmitter
 	{
 		var owner = field.DeclaringType;
 		if (names.IsJavaClass(owner)) throw new CompilationException($"{field.FullName}: a type that is a class of Java cannot have instance fields");
+		if (owner.InlineArrayLength > 0) throw NotYet("The field of an inline array that is used by its name");
 		if (IsStruct(owner))
 		{
 			// the struct itself or a reference to it: both are the object
@@ -626,6 +697,9 @@ internal sealed partial class JavaMethodEmitter
 			case IRElementAddress element:
 				EmitLoadElement(element.Array, element.Index, element.ElementType);
 				break;
+			case IRMultiDimElementAddress element:
+				EmitLoadElement(new MultiData(element, types.GetArrayType(element.ElementType)), new MultiIndex(element, types.Int32), element.ElementType);
+				break;
 			default:
 				if (!address.Type.IsPointerLike)
 				{
@@ -661,7 +735,7 @@ internal sealed partial class JavaMethodEmitter
 
 		var kind = Kind(variable.Type);
 		code.GetField(JavaRefs.ClassOf(kind), JavaRefs.ValueField, JavaRefs.ValueDescriptor(kind));
-		if (kind == JavaKind.Reference) CastFromObject(variable.Type);
+		if (kind == JavaKind.Reference) CastFromObject(TypeOf(variable));
 	}
 
 	/// <summary>Gives a variable that is no struct a value.</summary>
@@ -669,15 +743,26 @@ internal sealed partial class JavaMethodEmitter
 	{
 		if (!cells.Contains(variable))
 		{
-			EmitAs(value, variable.Type);
+			EmitAs(value, TypeOf(variable));
 			code.Store(SlotOf(variable));
 			return;
 		}
 
 		var kind = Kind(variable.Type);
 		code.Load(SlotOf(variable));
-		EmitAs(value, variable.Type);
+		EmitAs(value, TypeOf(variable));
 		code.PutField(JavaRefs.ClassOf(kind), JavaRefs.ValueField, JavaRefs.ValueDescriptor(kind));
+	}
+
+	/// <summary>The bytes of an integer type below 32 bits; 0 for any other type.</summary>
+	private static int SizeBelowInt(ResolvedType type)
+	{
+		return JavaNames.Underlying(type).Kind switch
+		{
+			ResolvedTypeKind.Boolean or ResolvedTypeKind.SByte or ResolvedTypeKind.Byte => 1,
+			ResolvedTypeKind.Int16 or ResolvedTypeKind.UInt16 or ResolvedTypeKind.Char => 2,
+			_ => 0
+		};
 	}
 
 	private void EmitStoreAt(IRExpression address, IRExpression value, ResolvedType valueType)
@@ -715,10 +800,19 @@ internal sealed partial class JavaMethodEmitter
 			case IRElementAddress element:
 				EmitStoreElement(element.Array, element.Index, value, element.ElementType);
 				break;
+			case IRMultiDimElementAddress element:
+				EmitStoreElement(new MultiData(element, types.GetArrayType(element.ElementType)), new MultiIndex(element, types.Int32), value, element.ElementType);
+				break;
 			default:
 			{
-				// a reference that came from somewhere else: an object that writes the place
+				// a reference that came from somewhere else: an object that writes the place. IL has one store
+				// for both integer types of a size (stind.i2 for short and ushort), and the place can be a
+				// variable, which keeps all 32 bits: the number is cut to the type of the place
 				var kind = Kind(valueType);
+				if (address.Type is { Kind: ResolvedTypeKind.ByRef, ElementType: { } place } && SizeBelowInt(place) is int size && size != 0 && size == SizeBelowInt(valueType))
+				{
+					valueType = place;
+				}
 				Emit(address);
 				EmitAs(value, valueType);
 				if (code.IsReachable) code.InvokeVirtual(JavaRefs.Require(state, kind), JavaRefs.Set, JavaRefs.SetDescriptor(kind));

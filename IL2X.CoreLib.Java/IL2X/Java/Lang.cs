@@ -79,6 +79,19 @@ namespace IL2X.Java.Lang
 		[NativeExtern(NativeTarget.Java, "getName")]
 		internal extern string GetName();
 
+		[NativeExtern(NativeTarget.Java, "isArray")]
+		internal extern bool IsArray();
+
+		[NativeExtern(NativeTarget.Java, "isPrimitive")]
+		internal extern bool IsPrimitive();
+
+		[NativeExtern(NativeTarget.Java, "isInterface")]
+		internal extern bool IsInterface();
+
+		/// <summary>An object of the other class is one of this class.</summary>
+		[NativeExtern(NativeTarget.Java, "isAssignableFrom")]
+		internal extern bool IsAssignableFrom(Class other);
+
 		/// <summary>The class of the elements of an array class.</summary>
 		[NativeExtern(NativeTarget.Java, "getComponentType")]
 		internal extern Class GetComponentType();
@@ -163,6 +176,10 @@ namespace IL2X.Java.Lang
 		[NativeExtern(NativeTarget.Java, "java/lang/reflect/Array.set(Ljava/lang/Object;ILjava/lang/Object;)V")]
 		internal static extern void Set(object array, int index, object? value);
 
+		/// <summary>The number of elements of any array of the JVM.</summary>
+		[NativeExtern(NativeTarget.Java, "java/lang/reflect/Array.getLength(Ljava/lang/Object;)I")]
+		internal static extern int GetLength(object array);
+
 		[NativeExtern(NativeTarget.Java, "java/lang/reflect/Array.newInstance(Ljava/lang/Class;I)Ljava/lang/Object;")]
 		internal static extern object NewInstance(Class elementClass, int length);
 	}
@@ -181,5 +198,39 @@ namespace IL2X.Java.Lang
 
 		[NativeExtern(NativeTarget.Java, "java/lang/Double.doubleToRawLongBits")]
 		internal static extern long DoubleToInt64Bits(double value);
+	}
+
+	/// <summary><c>java.lang.Thread</c>.</summary>
+	[JavaClass("java/lang/Thread")]
+	internal sealed class JavaThread
+	{
+		private JavaThread() { }
+
+		[NativeExtern(NativeTarget.Java, "java/lang/Thread.yield")]
+		internal static extern void Yield();
+	}
+
+	/// <summary><c>java.lang.Runtime</c>.</summary>
+	[JavaClass("java/lang/Runtime")]
+	internal sealed class JavaRuntime
+	{
+		private JavaRuntime() { }
+
+		[NativeExtern(NativeTarget.Java, "java/lang/Runtime.getRuntime()Ljava/lang/Runtime;")]
+		internal static extern JavaRuntime Current();
+
+		[NativeExtern(NativeTarget.Java, "availableProcessors")]
+		internal extern int AvailableProcessors();
+	}
+
+	internal static class JavaProperties
+	{
+		/// <summary>An environment variable of the process; null when there is none of the name.</summary>
+		[NativeExtern(NativeTarget.Java, "java/lang/System.getenv(Ljava/lang/String;)Ljava/lang/String;")]
+		internal static extern string? Variable(string name);
+
+		/// <summary>A property of the JVM, like "user.dir" (the directory the program was started in); null when there is none of the name.</summary>
+		[NativeExtern(NativeTarget.Java, "java/lang/System.getProperty(Ljava/lang/String;)Ljava/lang/String;")]
+		internal static extern string? Get(string name);
 	}
 }

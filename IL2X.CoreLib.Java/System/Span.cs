@@ -15,6 +15,16 @@ namespace System
 		internal readonly int _start;
 		private readonly int _length;
 
+		/// <summary>
+		/// What the C# compiler names for <c>Span&lt;T&gt; s = stackalloc T[n]</c>, which is safe code. The JVM has no memory
+		/// to point into, so this constructor has no code: the compiler of IL2X makes an array where the
+		/// memory of the stack or the constant data would be, and the span is one over that array
+		/// (JavaMethodEmitter.EmitSpanOverMemory). A call with any other pointer is unsafe code, which the
+		/// target does not compile.
+		/// </summary>
+		[System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.InternalCall)]
+		public extern unsafe Span(void* pointer, int length);
+
 		public Span(T[]? array)
 		{
 			_array = array;
@@ -106,12 +116,17 @@ namespace System
 		public static bool operator ==(Span<T> left, Span<T> right) => left._length == right._length && (left._length == 0 || ((object?)left._array == right._array && left._start == right._start));
 		public static bool operator !=(Span<T> left, Span<T> right) => !(left == right);
 
+		public static implicit operator Span<T>(ArraySegment<T> segment) => new Span<T>(segment.Array, segment.Offset, segment.Count);
+
 		public static implicit operator Span<T>(T[]? array) => new Span<T>(array);
 		public static implicit operator ReadOnlySpan<T>(Span<T> span) => new ReadOnlySpan<T>(span._array, span._start, span._length);
 
 		public override string ToString()
 		{
 			if (_array is char[] chars) return new string(chars, _start, _length);
+
+			// an empty span has no array to tell by
+			if (_length == 0 && typeof(T) == typeof(char)) return string.Empty;
 			return "System.Span[" + _length.ToString() + "]";
 		}
 
@@ -149,6 +164,16 @@ namespace System
 		internal readonly T[]? _array;
 		internal readonly int _start;
 		private readonly int _length;
+
+		/// <summary>
+		/// What the C# compiler names for <c>ReadOnlySpan&lt;T&gt; s = stackalloc T[n]</c> and for a <c>ReadOnlySpan&lt;byte&gt;</c> of constants</c>, which is safe code. The JVM has no memory
+		/// to point into, so this constructor has no code: the compiler of IL2X makes an array where the
+		/// memory of the stack or the constant data would be, and the span is one over that array
+		/// (JavaMethodEmitter.EmitSpanOverMemory). A call with any other pointer is unsafe code, which the
+		/// target does not compile.
+		/// </summary>
+		[System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.InternalCall)]
+		public extern unsafe ReadOnlySpan(void* pointer, int length);
 
 		public ReadOnlySpan(T[]? array)
 		{
@@ -231,11 +256,16 @@ namespace System
 		public static bool operator ==(ReadOnlySpan<T> left, ReadOnlySpan<T> right) => left._length == right._length && (left._length == 0 || ((object?)left._array == right._array && left._start == right._start));
 		public static bool operator !=(ReadOnlySpan<T> left, ReadOnlySpan<T> right) => !(left == right);
 
+		public static implicit operator ReadOnlySpan<T>(ArraySegment<T> segment) => new ReadOnlySpan<T>(segment.Array, segment.Offset, segment.Count);
+
 		public static implicit operator ReadOnlySpan<T>(T[]? array) => new ReadOnlySpan<T>(array);
 
 		public override string ToString()
 		{
 			if (_array is char[] chars) return new string(chars, _start, _length);
+
+			// an empty span has no array to tell by
+			if (_length == 0 && typeof(T) == typeof(char)) return string.Empty;
 			return "System.ReadOnlySpan[" + _length.ToString() + "]";
 		}
 
@@ -267,7 +297,7 @@ namespace System
 		}
 	}
 
-	public static class MemoryExtensions
+	public static partial class MemoryExtensions
 	{
 		/// <summary>Turns the order of the elements around.</summary>
 		public static void Reverse<T>(this Span<T> span)
@@ -331,6 +361,52 @@ namespace System
 
 		public static Span<T> AsSpan<T>(this T[]? array, int start, int length) => new Span<T>(array, start, length);
 
+		public static Span<T> AsSpan<T>(this T[]? array, Index startIndex)
+		{
+			if (array == null)
+			{
+				if (!startIndex.Equals(Index.Start)) throw new ArgumentNullException("array");
+				return default;
+			}
+			int start = startIndex.GetOffset(array.Length);
+			if ((uint)start > (uint)array.Length) throw new ArgumentOutOfRangeException("startIndex");
+			return new Span<T>(array, start, array.Length - start);
+		}
+
+		public static Span<T> AsSpan<T>(this T[]? array, Range range)
+		{
+			if (array == null)
+			{
+				if (!range.Start.Equals(Index.Start) || !range.End.Equals(Index.Start)) throw new ArgumentNullException("array");
+				return default;
+			}
+			(int start, int length) = range.GetOffsetAndLength(array.Length);
+			return new Span<T>(array, start, length);
+		}
+
+		public static ReadOnlySpan<char> AsSpan(this string? text, Index startIndex)
+		{
+			if (text == null)
+			{
+				if (!startIndex.Equals(Index.Start)) throw new ArgumentOutOfRangeException("startIndex");
+				return default;
+			}
+			int start = startIndex.GetOffset(text.Length);
+			if ((uint)start > (uint)text.Length) throw new ArgumentOutOfRangeException("startIndex");
+			return text.AsSpan(start, text.Length - start);
+		}
+
+		public static ReadOnlySpan<char> AsSpan(this string? text, Range range)
+		{
+			if (text == null)
+			{
+				if (!range.Start.Equals(Index.Start) || !range.End.Equals(Index.Start)) throw new ArgumentNullException("text");
+				return default;
+			}
+			(int start, int length) = range.GetOffsetAndLength(text.Length);
+			return text.AsSpan(start, length);
+		}
+
 		/// <summary>The characters of the string as a span: a copy of them, since a string of Java is no array.</summary>
 		public static ReadOnlySpan<char> AsSpan(this string? text) => text == null ? default : new ReadOnlySpan<char>(text.ToCharArray());
 
@@ -385,5 +461,67 @@ namespace System
 
 		public static bool Contains<T>(this ReadOnlySpan<T> span, T value) where T : IEquatable<T>? => IndexOf(span, value) >= 0;
 		public static bool Contains<T>(this Span<T> span, T value) where T : IEquatable<T>? => IndexOf((ReadOnlySpan<T>)span, value) >= 0;
+
+		// ---- text ----
+
+		/// <summary>The span without white space at its start and end.</summary>
+		public static ReadOnlySpan<char> Trim(this ReadOnlySpan<char> span) => span.TrimStart().TrimEnd();
+
+		public static ReadOnlySpan<char> TrimStart(this ReadOnlySpan<char> span)
+		{
+			int start = 0;
+			while (start != span.Length && char.IsWhiteSpace(span[start])) ++start;
+			return span.Slice(start);
+		}
+
+		public static ReadOnlySpan<char> TrimEnd(this ReadOnlySpan<char> span)
+		{
+			int end = span.Length;
+			while (end != 0 && char.IsWhiteSpace(span[end - 1])) --end;
+			return span.Slice(0, end);
+		}
+
+		/// <summary>The span without the given character at its start and end.</summary>
+		public static ReadOnlySpan<char> Trim(this ReadOnlySpan<char> span, char trimChar) => span.TrimStart(trimChar).TrimEnd(trimChar);
+
+		public static ReadOnlySpan<char> TrimStart(this ReadOnlySpan<char> span, char trimChar)
+		{
+			int start = 0;
+			while (start != span.Length && span[start] == trimChar) ++start;
+			return span.Slice(start);
+		}
+
+		public static ReadOnlySpan<char> TrimEnd(this ReadOnlySpan<char> span, char trimChar)
+		{
+			int end = span.Length;
+			while (end != 0 && span[end - 1] == trimChar) --end;
+			return span.Slice(0, end);
+		}
+
+		public static Span<char> Trim(this Span<char> span) => span.TrimStart().TrimEnd();
+
+		public static Span<char> TrimStart(this Span<char> span)
+		{
+			int start = 0;
+			while (start != span.Length && char.IsWhiteSpace(span[start])) ++start;
+			return span.Slice(start);
+		}
+
+		public static Span<char> TrimEnd(this Span<char> span)
+		{
+			int end = span.Length;
+			while (end != 0 && char.IsWhiteSpace(span[end - 1])) --end;
+			return span.Slice(0, end);
+		}
+
+		/// <summary>The span is empty or holds nothing but white space.</summary>
+		public static bool IsWhiteSpace(this ReadOnlySpan<char> span)
+		{
+			for (int i = 0; i != span.Length; ++i)
+			{
+				if (!char.IsWhiteSpace(span[i])) return false;
+			}
+			return true;
+		}
 	}
 }

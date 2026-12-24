@@ -55,7 +55,7 @@ internal static class JavaTypeTable
 		// every type an object can be of, and what the described types name
 		foreach (var type in state.Program.UsedTypes)
 		{
-			if (HasObjects(type) && (!type.IsArray || type.IsSZArray)) NumberOf(state, type);
+			if (HasObjects(type)) NumberOf(state, type);
 		}
 		var described = state.DescribedTypes;
 		for (int i = 0; i < described.Count; ++i)
@@ -182,7 +182,15 @@ internal static class JavaTypeTable
 	/// <summary>The name <c>Class.getName</c> gives the class of the objects of a type, or null for a type without objects.</summary>
 	private static string? JavaNameOf(JavaEmitState state, ResolvedType type)
 	{
-		if (type.IsArray) return type.IsSZArray && !type.ElementType!.IsPointerLike ? state.Names.FieldDescriptor(type).Replace('/', '.') : null;
+		if (type.IsArray)
+		{
+			if (type.ElementType!.IsPointerLike) return null;
+			if (type.IsSZArray) return state.Names.FieldDescriptor(type).Replace('/', '.');
+
+			// several dimensions: all such arrays are objects of one class, so the name is the class of the
+			// array with the elements and the number of dimensions, which RuntimeType.Of puts together
+			return state.Names.DataDescriptor(type).Replace('/', '.') + "," + type.ArrayRank;
+		}
 		if (type.IsInterface || type.IsPointerLike || type.IsGenericDefinition || type.Definition == null) return null;
 		if (type.Kind is not (ResolvedTypeKind.Class or ResolvedTypeKind.Struct or ResolvedTypeKind.Enum) && !type.IsPrimitive) return null;
 		if (type.Kind == ResolvedTypeKind.Void) return null;

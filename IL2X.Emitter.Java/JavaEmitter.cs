@@ -114,6 +114,13 @@ public sealed class JavaEmitter : IEmitter
 		Label start = code.NewLabel(), end = code.NewLabel(), unhandled = code.NewLabel();
 		code.Mark(start);
 
+		// what Java was given, for Environment.GetCommandLineArgs, in a program that reads it
+		if (state.Types.GetCoreType("IL2X.Runtime", "Startup").FindField("s_arguments") is { IsUsed: true } argumentsField)
+		{
+			code.Load(code.Parameter(0));
+			code.PutStatic(names.HomeClass(argumentsField.DeclaringType), names.FieldName(argumentsField), names.FieldDescriptor(argumentsField.FieldType));
+		}
+
 		// module initializers run before any other code of their assembly
 		foreach (var initialized in program.ModuleInitializers)
 		{
@@ -135,7 +142,16 @@ public sealed class JavaEmitter : IEmitter
 		}
 		code.InvokeStatic(names.HomeClass(entry.DeclaringType), names.MethodName(entry), names.MethodDescriptor(entry));
 
-		if (entry.ReturnType.Kind != ResolvedTypeKind.Void) code.InvokeStatic("java/lang/System", "exit", "(I)V");
+		if (entry.ReturnType.Kind != ResolvedTypeKind.Void)
+		{
+			code.InvokeStatic("java/lang/System", "exit", "(I)V");
+		}
+		else if (state.Types.GetCoreType("System", "Environment").FindField("s_exitCode") is { IsUsed: true } exitCodeField)
+		{
+			// a Main that returns nothing ends the program with Environment.ExitCode, in a program that sets it
+			code.GetStatic(names.HomeClass(exitCodeField.DeclaringType), names.FieldName(exitCodeField), names.FieldDescriptor(exitCodeField.FieldType));
+			code.InvokeStatic("java/lang/System", "exit", "(I)V");
+		}
 		code.Return();
 		code.Mark(end);
 

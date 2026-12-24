@@ -109,4 +109,23 @@ namespace System.Runtime.CompilerServices
 
 		public MethodImplOptions Value { get; }
 	}
+
+	/// <summary>The value of a decimal constant, which metadata has no form for; only compilers read it.</summary>
+	[AttributeUsage(AttributeTargets.Field | AttributeTargets.Parameter, Inherited = false)]
+	public sealed class DecimalConstantAttribute : Attribute
+	{
+		private readonly decimal _value;
+
+		public DecimalConstantAttribute(byte scale, byte sign, uint hi, uint mid, uint low)
+		{
+			_value = new decimal((int)low, (int)mid, (int)hi, sign != 0, scale);
+		}
+
+		public DecimalConstantAttribute(byte scale, byte sign, int hi, int mid, int low)
+		{
+			_value = new decimal(low, mid, hi, sign != 0, scale);
+		}
+
+		public decimal Value => _value;
+	}
 }

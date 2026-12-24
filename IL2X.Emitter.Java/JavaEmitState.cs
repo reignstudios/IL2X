@@ -7,6 +7,9 @@ namespace IL2X.Emitter.Java;
 /// <summary>What the parts of the Java emitter share while one program is written.</summary>
 internal sealed class JavaEmitState
 {
+	/// <summary>The static methods that make an array of the constant data of a field, by the class that has them, the field and the type of the array.</summary>
+	public Dictionary<(string Home, ResolvedField Field, string Descriptor), string> DataArrays { get; } = [];
+
 	private readonly Dictionary<ResolvedType, ClassWriter> classes = [];
 	private readonly Dictionary<ResolvedMethod, JavaBinding?> bindings = [];
 	private readonly Dictionary<string, ResolvedMethod> exports = new(StringComparer.Ordinal);
@@ -59,6 +62,38 @@ internal sealed class JavaEmitState
 	/// <summary>The members of Java that got a static method to be called through (JavaMethodEmitter.EmitBoundWrapper).</summary>
 	public HashSet<ResolvedMethod> Wrapped { get; } = [];
 
+	/// <summary>The interface of the jar every class implements whose objects Object.MemberwiseClone copies.</summary>
+	public const string ClonedInterface = "IL2X/Cloned";
+
+	/// <summary>The method of <see cref="ClonedInterface"/>: a new object with the same fields.</summary>
+	public const string CloneMethod = "$clone";
+
+	private bool? clones;
+
+	/// <summary>
+	/// The program calls Object.MemberwiseClone, so every class with objects can copy one
+	/// (<see cref="CloneMethod"/>), and the jar has <see cref="ClonedInterface"/>.
+	/// </summary>
+	public bool Clones
+	{
+		get
+		{
+			if (clones is { } known) return known;
+			// the method that names the interface: MemberwiseClone itself is copied into its callers
+			bool used = Program.MethodsOf(Types.Object).Any(method => method.Name == "Cloned");
+			if (used)
+			{
+				// java.lang.Cloneable is what lets Object.clone copy an object of the class
+				var writer = new ClassWriter(Version, Access.Public | Access.Interface | Access.Abstract, ClonedInterface, "java/lang/Object");
+				writer.AddInterface("java/lang/Cloneable");
+				writer.AddAbstractMethod(Access.Public, CloneMethod, "()Ljava/lang/Object;");
+				AddHelper(writer);
+			}
+			clones = used;
+			return used;
+		}
+	}
+
 	/// <summary>The classes that stand for a method in a delegate, by the method and whether the object it is called on picks the implementation (JavaMethodEmitter.RequireFunction).</summary>
 	public Dictionary<(ResolvedMethod Method, bool Dispatched), string> Functions { get; } = [];
 
@@ -105,7 +140,8 @@ internal sealed class JavaEmitState
 
 	/// <summary>
 	/// The array types of the program whose objects can be used through the interface
-	/// (<see cref="JavaNames.IsArrayInterface"/>); empty for an interface no array of the program implements.
+	/// (<see cref="JavaNames.IsArrayInterface"/>), and System.String when it implements the interface; empty
+	/// for an interface none of them implements.
 	/// </summary>
 	public List<ResolvedType> ArraysOf(ResolvedType interfaceType)
 	{
@@ -113,12 +149,14 @@ internal sealed class JavaEmitState
 		result = [];
 		if (JavaNames.IsArrayInterface(interfaceType) && ClassOf(interfaceType) != null)
 		{
-			arrayTypes ??= [.. Program.UsedTypes.Where(type => type.IsSZArray && type.ElementType is { IsPointerLike: false, Kind: not ResolvedTypeKind.Void } element
-				&& (!element.IsArray || element.IsSZArray))];
+			arrayTypes ??= [.. Program.UsedTypes.Where(type => type.IsArray && type.ElementType is { IsPointerLike: false, Kind: not ResolvedTypeKind.Void })];
 			foreach (var array in arrayTypes)
 			{
 				if (array.Implements(interfaceType)) result.Add(array);
 			}
+
+			// a string is an object of a class of Java too
+			if (Types.String.Implements(interfaceType)) result.Add(Types.String);
 		}
 		arraysOf.Add(interfaceType, result);
 		return result;

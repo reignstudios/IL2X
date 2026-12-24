@@ -8,6 +8,12 @@ namespace System
 	public abstract class Attribute
 	{
 		protected Attribute() { }
+
+		public virtual object TypeId => GetType();
+
+		public virtual bool Match(object? obj) => Equals(obj);
+
+		public virtual bool IsDefaultAttribute() => false;
 	}
 
 	[Flags]

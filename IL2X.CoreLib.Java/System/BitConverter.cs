@@ -78,5 +78,63 @@ namespace System
 		public static byte[] GetBytes(ulong value) => Write((long)value, 8);
 		public static byte[] GetBytes(float value) => Write(SingleToInt32Bits(value), 4);
 		public static byte[] GetBytes(double value) => Write(DoubleToInt64Bits(value), 8);
+
+		private static bool TryWrite(Span<byte> destination, long bits, int count)
+		{
+			if (destination.Length < count) return false;
+			for (int i = 0; i != count; ++i)
+			{
+				destination[i] = (byte)bits;
+				bits >>= 8;
+			}
+			return true;
+		}
+
+		public static bool TryWriteBytes(Span<byte> destination, bool value) => TryWrite(destination, value ? 1 : 0, 1);
+		public static bool TryWriteBytes(Span<byte> destination, char value) => TryWrite(destination, value, 2);
+		public static bool TryWriteBytes(Span<byte> destination, short value) => TryWrite(destination, value, 2);
+		public static bool TryWriteBytes(Span<byte> destination, ushort value) => TryWrite(destination, value, 2);
+		public static bool TryWriteBytes(Span<byte> destination, int value) => TryWrite(destination, value, 4);
+		public static bool TryWriteBytes(Span<byte> destination, uint value) => TryWrite(destination, value, 4);
+		public static bool TryWriteBytes(Span<byte> destination, long value) => TryWrite(destination, value, 8);
+		public static bool TryWriteBytes(Span<byte> destination, ulong value) => TryWrite(destination, (long)value, 8);
+		public static bool TryWriteBytes(Span<byte> destination, float value) => TryWrite(destination, SingleToInt32Bits(value), 4);
+		public static bool TryWriteBytes(Span<byte> destination, double value) => TryWrite(destination, DoubleToInt64Bits(value), 8);
+
+		// ---- bytes as text ----
+
+		public static string ToString(byte[] value)
+		{
+			if (value == null) throw new ArgumentNullException("value");
+			return ToString(value, 0, value.Length);
+		}
+
+		public static string ToString(byte[] value, int startIndex)
+		{
+			if (value == null) throw new ArgumentNullException("value");
+			return ToString(value, startIndex, value.Length - startIndex);
+		}
+
+		public static string ToString(byte[] value, int startIndex, int length)
+		{
+			if (value == null) throw new ArgumentNullException("value");
+			if (startIndex < 0 || (startIndex >= value.Length && startIndex > 0)) throw new ArgumentOutOfRangeException("startIndex", "Index was out of range. Must be non-negative and less than the size of the collection.");
+			if (length < 0) throw new ArgumentOutOfRangeException("length", "Value must be positive.");
+			if (startIndex > value.Length - length) throw new ArgumentException("Destination array is not long enough to copy all the items in the collection. Check array index and length.", "value");
+			if (length == 0) return string.Empty;
+			if (length > int.MaxValue / 3) throw new ArgumentOutOfRangeException("length", "The specified length exceeds the maximum value of " + (int.MaxValue / 3).ToString() + ".");
+
+			const string Digits = "0123456789ABCDEF";
+			char[] result = new char[length * 3 - 1];
+			int target = 0;
+			for (int i = 0; i != length; ++i)
+			{
+				int b = value[startIndex + i];
+				if (i != 0) result[target++] = '-';
+				result[target++] = Digits[b >> 4];
+				result[target++] = Digits[b & 0xF];
+			}
+			return new string(result);
+		}
 	}
 }

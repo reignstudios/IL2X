@@ -68,11 +68,23 @@ internal static partial class TestCommand
 		["GcTransitions"] = OwnCollector,
 		["LiveSlots"] = OwnCollector,
 
+		["ArrayValues"] = "tests Array.GetValue and SetValue on arrays of enums and of Nullable<T>; an array of an enum is the array of its integer type to the JVM",
+
 		["HardwareIntrinsics"] = ProcessorInstructions,
 		["Neon"] = ProcessorInstructions,
 		["Sve"] = ProcessorInstructions,
 		["Sve2"] = ProcessorInstructions,
 		["VectorBench"] = ProcessorInstructions
+	};
+
+	/// <summary>
+	/// The tests of what a program of the Java target does not have on Windows only. The <c>java</c> of
+	/// Windows reads its command line in the code page of the system, so a character outside that code page
+	/// is a question mark before any code of the program runs.
+	/// </summary>
+	private static readonly Dictionary<string, string> NotForJavaOnWindows = new(StringComparer.Ordinal)
+	{
+		["CommandLineUnicode"] = "the java launcher of Windows gives a program its arguments in the code page of the system"
 	};
 
 	/// <summary>
@@ -169,7 +181,7 @@ internal static partial class TestCommand
 		foreach (var test in tests)
 		{
 			string label = $"{test.Name} [{toolchain}]";
-			if (NotForJava.TryGetValue(test.Name, out string? never))
+			if (NotForJava.TryGetValue(test.Name, out string? never) || (OperatingSystem.IsWindows() && NotForJavaOnWindows.TryGetValue(test.Name, out never)))
 			{
 				Skip(label, "not for this target", never, ref notForTarget);
 				continue;
