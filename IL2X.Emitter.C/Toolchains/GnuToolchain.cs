@@ -469,10 +469,14 @@ internal sealed class GnuToolchain : CToolchain
 		// and Clang 22; GCC 12 and Clang 22 turn SHA-3 or SM4 on with the option of SVE2 for it, Clang 15 does
 		// not)
 		if (simd.IsSupported(InstructionSet.ArmSve2)) parts.Add("+sve2");
-		if (simd.IsSupported(InstructionSet.ArmSveSha3)) parts.Add("+sve2-sha3");
+		bool sveSha3 = simd.IsSupported(InstructionSet.ArmSveSha3);
+		if (sveSha3) parts.Add("+sve2-sha3");
 		if (simd.IsSupported(InstructionSet.ArmSveSm4)) parts.Add("+sve2-sm4");
 		if (parts.Count == 0 && !rdm) return "";
-		string architecture = gcc ? (dotProduct || sha3 || sm4 ? "armv8.2-a" : "armv8-a") : (rdm ? "armv8.1-a" : "armv8-a");
+		// With +sve2-sha3 GCC 12 joins two XORs of NEON vectors into EOR3 of SHA-3 on its own, and for ARMv8.0
+		// its assembler then refuses the instruction (binutils 2.40: "selected processor does not support
+		// `eor3 ...'", Tests/VectorMethods did not compile). So that is a build for ARMv8.2 with GCC too.
+		string architecture = gcc ? (dotProduct || sha3 || sm4 || sveSha3 ? "armv8.2-a" : "armv8-a") : (rdm ? "armv8.1-a" : "armv8-a");
 		return " -march=" + architecture + string.Concat(parts.Distinct()) + (sve ? " -msve-vector-bits=128" : "");
 	}
 
