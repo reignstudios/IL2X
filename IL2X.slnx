@@ -45,5 +45,6 @@
   <Project Path="IL2X.CoreLib.C/IL2X.CoreLib.C.csproj" />
   <Project Path="IL2X.CoreLib.LLVM/IL2X.CoreLib.LLVM.csproj" />
   <Project Path="IL2X.Emitter.C/IL2X.Emitter.C.csproj" />
+  <Project Path="IL2X.Emitter.Java/IL2X.Emitter.Java.csproj" />
   <Project Path="IL2X.Emitter.LLVM/IL2X.Emitter.LLVM.csproj" />
 </Solution>

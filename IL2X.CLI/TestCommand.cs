@@ -259,7 +259,12 @@ internal static class TestCommand
 				case "--tests": testsDirectory = reader.Value(option); break;
 				case "--filter": filters.Add(reader.Value(option)); break;
 				case "--target":
-					llvm = CommandLine.ParseLlvmTarget(reader.Value(option), targetNamed);
+					llvm = CommandLine.ParseTarget(reader.Value(option), targetNamed) switch
+					{
+						EmitTarget.C => false,
+						EmitTarget.Llvm => true,
+						_ => throw new UsageException("The tests cannot run on the Java target yet: it is under construction")
+					};
 					targetNamed = true;
 					break;
 				case "--compiler": named = CommandLine.ParseCompiler(reader.Value(option), named); break;

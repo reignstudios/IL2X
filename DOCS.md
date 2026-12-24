@@ -24,7 +24,7 @@ il2x help [command]
 il2x publish <program> [options]
 ```
 
-A run compiles the program for **one target and one C compiler**. Building it for another compiler (or another target) is another run with its own `--output`; `--compiler msvc,clang`, a second `--compiler` and a second `--target` are errors. The LLVM target has one compiler of its own and takes no `--compiler` (see [LLVM target options](#llvm-target-options)).
+A run compiles the program for **one target and one C compiler**. Building it for another compiler (or another target) is another run with its own `--output`; `--compiler msvc,clang`, a second `--compiler` and a second `--target` are errors. The LLVM target has one compiler of its own and takes no `--compiler` (see [LLVM target options](#llvm-target-options)). The Java target runs no compiler at all (see [Java target options](#java-target-options)).
 
 ### General options
 
@@ -50,9 +50,9 @@ A run compiles the program for **one target and one C compiler**. Building it fo
 
 | Option | Values | Default | Meaning |
 |--------|--------|---------|---------|
-| `--target` | `c`, `llvm` | `c` | The emit target (backend). Only one per run. `c` generates C and builds it with a C compiler ([C target options](#c-target-options)); `llvm` generates LLVM IR and builds it with the Clang of Visual Studio ([LLVM target options](#llvm-target-options)). |
+| `--target` | `c`, `llvm`, `java` | `c` | The emit target (backend). Only one per run. `c` generates C and builds it with a C compiler ([C target options](#c-target-options)); `llvm` generates LLVM IR and builds it with the Clang of Visual Studio ([LLVM target options](#llvm-target-options)); `java` writes class files of the JVM in a jar ([Java target options](#java-target-options), under construction). |
 | `--target-output` | directory | the target name | Output subdirectory under `--output` for the target. |
-| `--platform` | `win-11`, `win-10`, `win-7`, `linux`, `macos` | inferred from the host OS (Windows 11 build ≥22000 → `win-11`, else `win-10` / `win-7`; macOS → `macos`; Linux → `linux`) | OS / API floor for every emitter. Orthogonal to `--target` (emit backend), `--compiler`, and `--arch`. See **What `--platform` decides** below. |
+| `--platform` | `win-11`, `win-10`, `win-7`, `linux`, `macos` | inferred from the host OS (Windows 11 build ≥22000 → `win-11`, else `win-10` / `win-7`; macOS → `macos`; Linux → `linux`) | OS / API floor for every emitter. Orthogonal to `--target` (emit backend), `--compiler`, and `--arch`. See **What `--platform` decides** below. The Java target has platforms of its own, which name a release of Java and no system: `javase-17`, its default ([Java target options](#java-target-options)). Such a platform is an error with any other target, and any other platform is an error with `--target java`. |
 
 **What `--platform` decides (C target, desktop compilers).** Every platform-dependent choice hangs off this option; none of them is a separate option.
 
@@ -467,6 +467,34 @@ A program that throws as a matter of course and has few `finally` blocks on the 
 - Clang compiles the C files with the options the C target gives it for the level (`-msse4.2`, `-mavx2`, ...), and every function of the IR names the CPU features Clang gives a C function for those options. Only then LLVM makes the functions of the two part of each other; `il2x_layout_check.c` fails to compile when the C files are compiled for another level than the IR.
 - A hardware intrinsic is a function of `il2x_bridge.c` like every other native function. A vector (`Vector128<T>`, `Vector256<T>`, `Vector512<T>`) is passed to it as its bytes (on ARM64 as the address of its bytes), and the bridge converts it to the vector type of the compiler and back with the functions of `il2x_simd.h`, as the generated C of the C target does. In a release build nothing of that is left: the bridge function and the conversions become part of the caller, and the intrinsic is its instruction there.
 - **An immediate operand has to be a constant**, as on the C target (`Sse2.Shuffle(value, 27)`): a value that is none is an error when the program is published. The bridge has one function for each constant a method is called with. A method with an immediate operand can only be called, not turned into a function pointer.
+
+### Java target options
+
+`--target java` writes the program as class files of the JVM, packed into one jar that `java -jar` runs on any system and any processor. The compiler writes the class files itself: it writes no Java source and runs no Java compiler, so **publishing needs no Java on the machine**. Only running the program does.
+
+**The target is under construction and compiles no program yet.** What is there is the part that writes class files and jars; a publish ends with an error until the next step is in.
+
+```
+il2x publish App.dll --target java
+```
+
+| Option | Values | Default | Meaning |
+|--------|--------|---------|---------|
+| `--platform` | `javase-17` | `javase-17` | The oldest release of Java the program runs on. The class files have the version of that release (61 for Java 17), which every newer Java loads too. A platform of the other targets (`win-11`, `linux`, ...) is an error here. |
+
+Besides it the options of a run are `--output`, `--corelib`, `--reference-path`, `--target-output`, `--no-inline`, `--no-optimize`, `--strict` and `--verbose`. **Every other option is an error with `--target java`**, so that none is given and then has no effect. The target has none of the options of the C target, because what they choose is not the compiler's to choose here:
+
+- No compiler runs, so `--compiler`, the tool locations and `--no-build` are errors.
+- A jar runs on every processor and the JVM compiles for the one it runs on, so `--arch`, `--simd`, `--simd-vector`, `--simd-extension` and `--no-simd` are errors.
+- The collector is the one of the JVM, so `--gc`, `--gc-stress` and `--gc-roots` are errors.
+- The JVM checks every array index and every reference itself and accepts no variable without a value, so `--remove-bounds-checks`, `--remove-null-checks` and `--no-stack-nulling` are errors.
+
+```
+error: --gc cannot be used with --target java: the collector of the program is the one of the JVM
+```
+
+- **The target is a subset of IL2X.** Unsafe code (pointers, `stackalloc` outside a span, P/Invoke) is not compiled for it, and its core library (`IL2X.CoreLib.Java.dll`) is one of its own with fewer types than the one of the C target.
+- **Older JVMs.** The class files use nothing the JVM got after Java 8 (no `invokedynamic`, no method handles, no dynamic constants), so a platform for an older Java is a matter of the class library the core library calls, not of the code. There is none yet.
 
 ### Direct P/Invoke
 

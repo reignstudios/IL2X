@@ -13,6 +13,7 @@
   <ItemGroup>
     <ProjectReference Include="..\IL2X.Core\IL2X.Core.csproj" />
     <ProjectReference Include="..\IL2X.Emitter.C\IL2X.Emitter.C.csproj" />
+    <ProjectReference Include="..\IL2X.Emitter.Java\IL2X.Emitter.Java.csproj" />
     <ProjectReference Include="..\IL2X.Emitter.LLVM\IL2X.Emitter.LLVM.csproj" />
 
     <!-- The core libraries are not referenced as code: each is the core library of the programs one target compiles and ships next to the compiler. -->

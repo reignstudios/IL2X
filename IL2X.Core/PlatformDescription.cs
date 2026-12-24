@@ -14,11 +14,12 @@ public enum CLanguageStandard
 /// </summary>
 public sealed class PlatformDescription : IEquatable<PlatformDescription>
 {
-	private PlatformDescription(string id, string defineSuffix, string? windowsVersion)
+	private PlatformDescription(string id, string defineSuffix, string? windowsVersion, int? javaRelease = null)
 	{
 		Id = id;
 		DefineSuffix = defineSuffix;
 		WindowsVersion = windowsVersion;
+		JavaRelease = javaRelease;
 	}
 
 	/// <summary>Canonical id, for example <c>win-11</c>.</summary>
@@ -35,6 +36,13 @@ public sealed class PlatformDescription : IEquatable<PlatformDescription>
 	/// has no value of its own and shares Windows 10's.
 	/// </summary>
 	public string? WindowsVersion { get; }
+
+	/// <summary>
+	/// The release of Java of a Java platform (17 for <c>javase-17</c>), null elsewhere. A program for such a
+	/// platform runs on the JVM of that release and of every newer one, on any system and processor, so the
+	/// platform names no system. Only the Java target compiles for it, and for nothing else.
+	/// </summary>
+	public int? JavaRelease { get; }
 
 	/// <summary>
 	/// The C standard the generated code is compiled as. C89 on every platform today; a platform that needs
@@ -61,11 +69,12 @@ public sealed class PlatformDescription : IEquatable<PlatformDescription>
 	public static PlatformDescription Win7 { get; } = new("win-7", "WIN_7", windowsVersion: "0x0601");
 	public static PlatformDescription Linux { get; } = new("linux", "LINUX", windowsVersion: null);
 	public static PlatformDescription MacOs { get; } = new("macos", "MACOS", windowsVersion: null);
+	public static PlatformDescription JavaSe17 { get; } = new("javase-17", "JAVASE_17", windowsVersion: null, javaRelease: 17);
 
 	/// <summary>Known platforms accepted by <c>--platform</c> today.</summary>
 	public static IReadOnlyList<PlatformDescription> All { get; } =
 	[
-		Win11, Win10, Win7, Linux, MacOs
+		Win11, Win10, Win7, Linux, MacOs, JavaSe17
 	];
 
 	/// <summary>
@@ -100,7 +109,7 @@ public sealed class PlatformDescription : IEquatable<PlatformDescription>
 			if (platform.Id.Replace('_', '-').Equals(key, StringComparison.OrdinalIgnoreCase)) return platform;
 		}
 		throw new FormatException(
-			$"Unknown platform '{value}' (expected win-11, win-10, win-7, linux, or macos)");
+			$"Unknown platform '{value}' (expected win-11, win-10, win-7, linux, macos, or javase-17)");
 	}
 
 	public bool Equals(PlatformDescription? other) => other != null && Id == other.Id;
