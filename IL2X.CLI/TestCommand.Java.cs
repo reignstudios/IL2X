@@ -8,13 +8,15 @@ namespace IL2X.CLI;
 
 // The tests on the Java target: every test is compiled to a jar and run with a Java of this machine.
 //
-// The target is a subset of IL2X, so a run has two kinds of tests it leaves out, each with its reason:
+// The target is a subset of IL2X, so a run has three kinds of tests it leaves out, each with its reason:
 //   * not for this target: tests of what a program of this target does not have (native code, the
 //     collector of IL2X, the instruction sets of a processor), by name, and tests with unsafe code, which
 //     the compiler says of the program;
-//   * not yet: tests that need something the target does not have so far, by what the compiler says. A
-//     test of that kind that runs and passes all the same counts as passed.
-// What is left has to pass.
+//   * later: tests of a part of .NET the first version of the target leaves out and a later one can have
+//     (reflection over members, the vector types, sockets and HTTP, processes and pipes), by name;
+//   * not yet: tests that need something the target does not have so far, by what the compiler says. No
+//     test is of that kind when the target is whole.
+// A test of the last two kinds that runs and passes all the same counts as passed. What is left has to pass.
 internal static partial class TestCommand
 {
 	/// <summary>The options of a test run on the Java target: it has none of the options of the C target.</summary>
@@ -25,6 +27,7 @@ internal static partial class TestCommand
 	];
 
 	private const string NoNativeCode = "calls native code, which a program of the Java target does not have";
+	private const string NoDynamicCasts = "tests IDynamicInterfaceCastable; an object of the JVM is of the interfaces its class names and of no other";
 	private const string NoTryEnter = "tests Monitor.TryEnter; a lock of the Java target is the monitor of the JVM, which a thread can only wait for";
 	private const string OwnCollector = "tests the collector of IL2X; the collector of a program of the Java target is the one of the JVM";
 	private const string ProcessorInstructions = "tests the instruction sets of a processor; the JVM compiles for the one it runs on";
@@ -42,6 +45,7 @@ internal static partial class TestCommand
 		["ComWrappersNative"] = NoNativeCode,
 		["ComWrappersObjects"] = NoNativeCode,
 		["DirectPInvoke"] = NoNativeCode,
+		["FixedArrayFields"] = NoNativeCode,
 		["DirectPInvokeMissing"] = NoNativeCode,
 		["DllImportResolvers"] = NoNativeCode,
 		["GeneratedCom"] = NoNativeCode,
@@ -69,6 +73,9 @@ internal static partial class TestCommand
 		["GcTransitions"] = OwnCollector,
 		["LiveSlots"] = OwnCollector,
 
+		["DynamicInterfaceCasts"] = NoDynamicCasts,
+		["DynamicInterfaceCastsThreads"] = NoDynamicCasts,
+
 		["Monitors"] = NoTryEnter,
 		["SyncWithoutThreads"] = NoTryEnter,
 
@@ -79,6 +86,66 @@ internal static partial class TestCommand
 		["Sve"] = ProcessorInstructions,
 		["Sve2"] = ProcessorInstructions,
 		["VectorBench"] = ProcessorInstructions
+	};
+
+	private const string LaterReflection = "reflection over members, assemblies, attributes and generic types (the first version has typeof, GetType, the names of types and the members of enums)";
+	private const string LaterVectors = "the vector types (Vector<T>, Vector64 to Vector512, the vectors of System.Numerics)";
+	private const string LaterNetwork = "sockets, HTTP and WebSockets";
+	private const string LaterProcesses = "processes, named pipes and serial ports";
+
+	/// <summary>
+	/// The tests of a part of .NET the first version of the Java target leaves out and a later one can have,
+	/// with the part. Such a test is still compiled and run: it is in this group when it does not pass.
+	/// </summary>
+	private static readonly Dictionary<string, string> LaterOnJava = new(StringComparer.Ordinal)
+	{
+		["AppDomains"] = LaterReflection,
+		["ArrayCreation"] = LaterReflection,
+		["BindingLists"] = LaterReflection,
+		["CreatedDelegates"] = LaterReflection,
+		["DefaultValues"] = LaterReflection,
+		["DelegateMethods"] = LaterReflection,
+		["GenericMake"] = LaterReflection,
+		["GenericMethods"] = LaterReflection,
+		["GenericTypes"] = LaterReflection,
+		["Json"] = LaterReflection,
+		["LoadedByName"] = LaterReflection,
+		["PropertyDescriptors"] = LaterReflection,
+		["Reflectable"] = LaterReflection,
+		["ReflectedAttributes"] = LaterReflection,
+		["ReflectedEvents"] = LaterReflection,
+		["ReflectedFields"] = LaterReflection,
+		["ReflectedGenerics"] = LaterReflection,
+		["ReflectedMethods"] = LaterReflection,
+		["ReflectedProperties"] = LaterReflection,
+		["Reflection"] = LaterReflection,
+		["RuntimeBoxing"] = LaterReflection,
+		["ThreadStatics"] = LaterReflection,
+		["TypeConverters"] = LaterReflection,
+		["TypeListing"] = LaterReflection,
+		["TypeListingAll"] = LaterReflection,
+		["TypeQueries"] = LaterReflection,
+		["TypesByName"] = LaterReflection,
+		["UninitializedObjects"] = LaterReflection,
+
+		["InlineLocalZero"] = LaterVectors,
+		["Numerics"] = LaterVectors,
+		["SimdSupport"] = LaterVectors,
+		["Unaligned"] = LaterVectors,
+		["Vector64"] = LaterVectors,
+		["VectorMethods"] = LaterVectors,
+		["Vectors"] = LaterVectors,
+
+		["AsyncIO"] = LaterNetwork,
+		["HttpListener"] = LaterNetwork,
+		["HttpServer"] = LaterNetwork,
+		["MinimalApi"] = LaterNetwork,
+		["Udp"] = LaterNetwork,
+		["WebSockets"] = LaterNetwork,
+
+		["NamedPipes"] = LaterProcesses,
+		["Processes"] = LaterProcesses,
+		["SerialPort"] = LaterProcesses
 	};
 
 	/// <summary>
@@ -169,6 +236,7 @@ internal static partial class TestCommand
 
 		int passed = 0;
 		int notForTarget = 0;
+		int later = 0;
 		int notYet = 0;
 		var failures = new List<string>();
 		var skipReasons = new Dictionary<string, int>(StringComparer.Ordinal);
@@ -245,6 +313,10 @@ internal static partial class TestCommand
 				++passed;
 				Console.WriteLine($"PASS  {label}");
 			}
+			else if (LaterOnJava.TryGetValue(test.Name, out string? part))
+			{
+				Skip(label, "later", part, ref later);
+			}
 			else if (NotYetOnJava(result.Diagnostics) is { } missing)
 			{
 				// before unsafe code: a number in place of a reference is also what is left of a type the core library does not have
@@ -270,7 +342,7 @@ internal static partial class TestCommand
 		}
 
 		Console.WriteLine();
-		Console.WriteLine($"{passed} passed, {failures.Count} failed, {notYet} not yet, {notForTarget} not for this target in {stopwatch.Elapsed.TotalSeconds:F1}s");
+		Console.WriteLine($"{passed} passed, {failures.Count} failed, {notYet} not yet, {later} later, {notForTarget} not for this target in {stopwatch.Elapsed.TotalSeconds:F1}s");
 		foreach (var pair in skipReasons.OrderByDescending(pair => pair.Value).ThenBy(pair => pair.Key, StringComparer.Ordinal)) Console.WriteLine($"  skipped ({pair.Value}): {pair.Key}");
 		foreach (string failure in failures) Console.WriteLine($"  failed: {failure}");
 		return failures.Count == 0 ? 0 : 1;

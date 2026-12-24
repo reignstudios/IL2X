@@ -153,7 +153,7 @@ namespace System
 			{
 				// structs into an array of references: each one is boxed
 				object?[] to = (object?[])destinationArray;
-				for (int i = 0; i != length; ++i) to[destinationIndex + i] = ValueType.CopyValue((ValueType)from[sourceIndex + i]!);
+				for (int i = 0; i != length; ++i) to[destinationIndex + i] = IL2X.Runtime.ReflectionNative.ArrayGetValue((ValueType)from[sourceIndex + i]!);
 			}
 		}
 

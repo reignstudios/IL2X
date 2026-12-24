@@ -40,5 +40,17 @@ namespace System.Runtime.CompilerServices
 
 		/// <summary>The hash code of the object itself, whatever its class makes of GetHashCode; 0 for null.</summary>
 		public static int GetHashCode(object? o) => IL2X.Java.Lang.JavaSystem.IdentityHashCode(o);
+
+		/// <summary>
+		/// In .NET, throws when the stack is nearly used up, for code that calls itself deeply.
+		/// Deviation from .NET: does nothing. The JVM does not say how much stack is left; a stack that
+		/// overflows is a StackOverflowException the program can catch.
+		/// </summary>
+		public static void EnsureSufficientExecutionStack()
+		{
+		}
+
+		/// <summary>Always true; see <see cref="EnsureSufficientExecutionStack"/>.</summary>
+		public static bool TryEnsureSufficientExecutionStack() => true;
 	}
 }

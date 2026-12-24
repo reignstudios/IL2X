@@ -29,7 +29,13 @@ internal enum JavaBindingKind
 	MonitorEnter,
 
 	/// <summary>The instruction that gives the monitor of the argument back.</summary>
-	MonitorExit
+	MonitorExit,
+
+	/// <summary>
+	/// No member of Java: a member of .NET that only unsafe code has a use for (the methods of Unsafe and
+	/// Marshal, native memory). A program that calls one has unsafe code, which the target does not compile.
+	/// </summary>
+	Unsafe
 }
 
 /// <summary>
@@ -69,6 +75,7 @@ internal sealed class JavaBinding
 		Exception Wrong(string why) => new CompilationException($"[NativeExtern(NativeTarget.Java, \"{text}\")] of {method.FullName}: {why}");
 
 		string rest = text.Trim();
+		if (rest == "unsafe") return new JavaBinding(JavaBindingKind.Unsafe, "", "", "", false);
 		string? verb = null;
 		int space = rest.IndexOf(' ');
 		if (space >= 0)

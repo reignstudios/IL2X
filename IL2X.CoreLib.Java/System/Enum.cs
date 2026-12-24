@@ -285,6 +285,74 @@ namespace System
 			throw new ArgumentException("Requested value '" + value + "' was not found.");
 		}
 
+		/// <summary>
+		/// The value of an enum that is only known as a Type, in a box. Deviation from .NET: only for an enum
+		/// the program names (typeof) or boxes a value of; the jar has the class of the boxes of no other
+		/// enum, and NotSupportedException is thrown.
+		/// </summary>
+		private static object Box(RuntimeType type, long bits)
+		{
+			object? like = IL2X.Runtime.ReflectionNative.BoxBytesOrNull(type);
+			if (like == null)
+			{
+				throw new NotSupportedException("A value of the enum " + type.ToString() + " can only be made from its Type in a program that names the type (typeof) or boxes a value of it.");
+			}
+			return With((Enum)like, bits);
+		}
+
+		public static object ToObject(Type enumType, long value) => Box(Require(enumType), value);
+		public static object ToObject(Type enumType, int value) => Box(Require(enumType), value);
+		public static object ToObject(Type enumType, ulong value) => Box(Require(enumType), (long)value);
+
+		/// <summary>The value of an enum for an integer or for a value of an enum, in a box.</summary>
+		public static object ToObject(Type enumType, object value)
+		{
+			RuntimeType type = Require(enumType);
+			if (value == null) throw new ArgumentNullException("value");
+
+			switch (value)
+			{
+				case int i: return Box(type, i);
+				case uint u: return Box(type, u);
+				case long l: return Box(type, l);
+				case ulong ul: return Box(type, (long)ul);
+				case short s: return Box(type, s);
+				case ushort us: return Box(type, us);
+				case byte b: return Box(type, b);
+				case sbyte sb: return Box(type, sb);
+				case char c: return Box(type, c);
+				case bool flag: return Box(type, flag ? 1 : 0);
+				case Enum e: return Box(type, Bits(e));
+				default: throw new ArgumentException("The value passed in must be an enum base or an underlying type for an enum, such as an Int32.", "value");
+			}
+		}
+
+		public static object Parse(Type enumType, string value) => Parse(enumType, value, false);
+
+		public static object Parse(Type enumType, string value, bool ignoreCase)
+		{
+			RuntimeType type = Require(enumType);
+			return Box(type, ParseBits(type, value, ignoreCase));
+		}
+
+		public static bool TryParse(Type enumType, string? value, out object? result) => TryParse(enumType, value, false, out result);
+
+		public static bool TryParse(Type enumType, string? value, bool ignoreCase, out object? result)
+		{
+			RuntimeType type = Require(enumType);
+			if (!TryParseBits(type, value, ignoreCase, out long bits, out _))
+			{
+				result = null;
+				return false;
+			}
+			result = Box(type, bits);
+			return true;
+		}
+
+		public static bool TryParse(Type enumType, ReadOnlySpan<char> value, out object? result) => TryParse(enumType, value.ToString(), false, out result);
+
+		public static bool TryParse(Type enumType, ReadOnlySpan<char> value, bool ignoreCase, out object? result) => TryParse(enumType, value.ToString(), ignoreCase, out result);
+
 		public static TEnum Parse<TEnum>(string value) where TEnum : struct => Parse<TEnum>(value, false);
 
 		public static TEnum Parse<TEnum>(string value, bool ignoreCase) where TEnum : struct
@@ -294,6 +362,10 @@ namespace System
 		}
 
 		public static bool TryParse<TEnum>(string? value, out TEnum result) where TEnum : struct => TryParse(value, false, out result);
+
+		public static bool TryParse<TEnum>(ReadOnlySpan<char> value, out TEnum result) where TEnum : struct => TryParse(value.ToString(), false, out result);
+
+		public static bool TryParse<TEnum>(ReadOnlySpan<char> value, bool ignoreCase, out TEnum result) where TEnum : struct => TryParse(value.ToString(), ignoreCase, out result);
 
 		public static bool TryParse<TEnum>(string? value, bool ignoreCase, out TEnum result) where TEnum : struct
 		{

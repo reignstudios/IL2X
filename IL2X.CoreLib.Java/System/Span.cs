@@ -22,8 +22,12 @@ namespace System
 		/// (JavaMethodEmitter.EmitSpanOverMemory). A call with any other pointer is unsafe code, which the
 		/// target does not compile.
 		/// </summary>
-		[System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.InternalCall)]
-		public extern unsafe Span(void* pointer, int length);
+		[System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+		public unsafe Span(void* pointer, int length)
+		{
+			// never run: the compiler writes every call of this constructor itself, and no code for it
+			throw new PlatformNotSupportedException();
+		}
 
 		public Span(T[]? array)
 		{
@@ -61,6 +65,10 @@ namespace System
 
 		public int Length => _length;
 		public bool IsEmpty => _length == 0;
+
+		/// <summary>What a fixed statement asks a span for. A span of this target has no address: unsafe code.</summary>
+		[IL2X.NativeExtern(IL2X.NativeTarget.Java, "unsafe")]
+		public extern ref T GetPinnableReference();
 
 		public ref T this[int index]
 		{
@@ -172,8 +180,12 @@ namespace System
 		/// (JavaMethodEmitter.EmitSpanOverMemory). A call with any other pointer is unsafe code, which the
 		/// target does not compile.
 		/// </summary>
-		[System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.InternalCall)]
-		public extern unsafe ReadOnlySpan(void* pointer, int length);
+		[System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+		public unsafe ReadOnlySpan(void* pointer, int length)
+		{
+			// never run: the compiler writes every call of this constructor itself, and no code for it
+			throw new PlatformNotSupportedException();
+		}
 
 		public ReadOnlySpan(T[]? array)
 		{
@@ -211,6 +223,10 @@ namespace System
 
 		public int Length => _length;
 		public bool IsEmpty => _length == 0;
+
+		/// <summary>What a fixed statement asks a span for. A span of this target has no address: unsafe code.</summary>
+		[IL2X.NativeExtern(IL2X.NativeTarget.Java, "unsafe")]
+		public extern ref readonly T GetPinnableReference();
 
 		public ref readonly T this[int index]
 		{

@@ -27,6 +27,10 @@ namespace System
 		[MethodImpl(MethodImplOptions.InternalCall)]
 		public extern String(ReadOnlySpan<char> value);
 
+		/// <summary>What a fixed statement asks a string for. A string of Java has no address: unsafe code.</summary>
+		[NativeExtern(NativeTarget.Java, "unsafe")]
+		public extern ref readonly char GetPinnableReference();
+
 		// The constructors that take pointers are declared so that a program that uses them is told it has
 		// unsafe code, which the Java target does not compile.
 		[MethodImpl(MethodImplOptions.InternalCall)]

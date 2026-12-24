@@ -62,6 +62,15 @@ internal sealed partial class JavaMethodEmitter
 		bool synchronized = method.Definition.IsSynchronized;
 		if (synchronized && method.IsStatic) access |= Access.Synchronized;
 		var code = writer.AddMethod(access, name, descriptor);
+		if (IsSpanOverMemory(method))
+		{
+			// every call of it is written by EmitSpanOverMemory, or is unsafe code where it stands
+			code.New("java/lang/UnsupportedOperationException");
+			code.Op(Opcode.Dup);
+			code.InvokeSpecial("java/lang/UnsupportedOperationException", "<init>", "()V");
+			code.Throw();
+			return;
+		}
 
 		try
 		{

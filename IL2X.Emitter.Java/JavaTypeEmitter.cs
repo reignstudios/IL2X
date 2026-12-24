@@ -46,11 +46,12 @@ internal static class JavaTypeEmitter
 				// every value of a struct is an object of its class
 				return true;
 			case ResolvedTypeKind.Enum:
-				if (type.IsBoxed || state.Boxes.Contains(type)) return true;
+				// constructed without a box instruction: the core library makes boxes of it (ReflectionNative)
+				if (type.IsBoxed || type.IsConstructed || state.Boxes.Contains(type)) return true;
 				break;
 			default:
 				if (!type.IsPrimitive) return false;
-				if (type.IsBoxed || state.Boxes.Contains(type)) return true;
+				if (type.IsBoxed || type.IsConstructed || state.Boxes.Contains(type)) return true;
 				break;
 		}
 

@@ -11,6 +11,25 @@ namespace System.Runtime.InteropServices
 			return list == null ? default : new Span<T>(list._items, 0, list._size);
 		}
 
+		/// <summary>
+		/// A reference to the value of <paramref name="key"/> in the dictionary. When the key was missing,
+		/// it is added with the default value and <paramref name="exists"/> is false.
+		/// </summary>
+		public static ref TValue GetValueRefOrAddDefault<TKey, TValue>(Dictionary<TKey, TValue> dictionary, TKey key, out bool exists)
+			where TKey : notnull
+		{
+			if (dictionary == null) throw new ArgumentNullException("dictionary");
+			return ref dictionary.GetValueRefOrAddDefault(key, out exists);
+		}
+
+		/// <summary>
+		/// In .NET, a reference to the value of the key, or a null reference when the dictionary does not
+		/// have the key. A reference of this target is never null, so a program that calls this has unsafe code.
+		/// </summary>
+		[IL2X.NativeExtern(IL2X.NativeTarget.Java, "unsafe")]
+		public static extern ref TValue GetValueRefOrNullRef<TKey, TValue>(Dictionary<TKey, TValue> dictionary, TKey key)
+			where TKey : notnull;
+
 		public static void SetCount<T>(List<T> list, int count)
 		{
 			if (list == null) throw new ArgumentNullException("list");

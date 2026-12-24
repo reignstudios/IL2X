@@ -26,6 +26,17 @@ namespace System.Buffers
 			_pinnable = pinnable;
 		}
 
+		/// <summary>The constructor of .NET. A program that calls it has unsafe code.</summary>
+		[System.CLSCompliant(false)]
+		public unsafe MemoryHandle(void* pointer, System.Runtime.InteropServices.GCHandle handle = default, IPinnable? pinnable = default)
+		{
+			_pinnable = pinnable;
+		}
+
+		/// <summary>The address of the memory in .NET. A program that reads it has unsafe code.</summary>
+		[System.CLSCompliant(false)]
+		public unsafe void* Pointer => throw new PlatformNotSupportedException();
+
 		public void Dispose()
 		{
 			IPinnable? pinnable = _pinnable;

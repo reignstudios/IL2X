@@ -41,8 +41,93 @@ namespace System
 		/// <summary>Deviation from .NET: empty. Where an exception was thrown is known to the JVM, which prints it for one nobody catches.</summary>
 		public virtual string? StackTrace => null;
 
-		public int HResult { get; set; }
+		/// <summary>
+		/// The code of the exception as COM knows it. Until the program sets one, it is the code .NET gives
+		/// the class of the exception, or the nearest class of .NET it derives from.
+		/// </summary>
+		public int HResult
+		{
+			get => _hasHResult ? _hResult : ClassHResult(this);
+			set
+			{
+				_hResult = value;
+				_hasHResult = true;
+			}
+		}
+
+		private int _hResult;
+		private bool _hasHResult;
+
+		/// <summary>The codes of the exception classes of .NET: a class is asked for before its base class.</summary>
+		private static int ClassHResult(Exception e)
+		{
+			if (e is ArgumentException)
+			{
+				if (e is ArgumentNullException) return unchecked((int)0x80004003);
+				if (e is ArgumentOutOfRangeException) return unchecked((int)0x80131502);
+				return unchecked((int)0x80070057);
+			}
+			if (e is ArithmeticException)
+			{
+				if (e is DivideByZeroException) return unchecked((int)0x80020012);
+				if (e is OverflowException) return unchecked((int)0x80131516);
+				return unchecked((int)0x80070216);
+			}
+			if (e is InvalidOperationException) return e is ObjectDisposedException ? unchecked((int)0x80131622) : unchecked((int)0x80131509);
+			if (e is NotSupportedException) return e is PlatformNotSupportedException ? unchecked((int)0x80131539) : unchecked((int)0x80131515);
+			if (e is NullReferenceException) return unchecked((int)0x80004003);
+			if (e is InvalidCastException) return unchecked((int)0x80004002);
+			if (e is IndexOutOfRangeException) return unchecked((int)0x80131508);
+			if (e is NotImplementedException) return unchecked((int)0x80004001);
+			if (e is FormatException) return unchecked((int)0x80131537);
+			if (e is OutOfMemoryException) return unchecked((int)0x8007000E);
+			if (e is OperationCanceledException) return unchecked((int)0x8013153B);
+			if (e is System.Collections.Generic.KeyNotFoundException) return unchecked((int)0x80131577);
+			if (e is System.IO.IOException)
+			{
+				if (e is System.IO.FileNotFoundException) return unchecked((int)0x80070002);
+				if (e is System.IO.DirectoryNotFoundException) return unchecked((int)0x80070003);
+				if (e is System.IO.EndOfStreamException) return unchecked((int)0x80070026);
+				return unchecked((int)0x80131620);
+			}
+			if (e is UnauthorizedAccessException) return unchecked((int)0x80070005);
+			if (e is TimeoutException) return unchecked((int)0x80131505);
+			if (e is ArrayTypeMismatchException) return unchecked((int)0x80131503);
+			if (e is RankException) return unchecked((int)0x80131517);
+			if (e is MemberAccessException)
+			{
+				if (e is MissingMethodException) return unchecked((int)0x80131513);
+				if (e is MissingMemberException) return unchecked((int)0x80131512);
+				if (e is FieldAccessException) return unchecked((int)0x80131507);
+				return unchecked((int)0x8013151A);
+			}
+			if (e is TypeLoadException)
+			{
+				if (e is DllNotFoundException) return unchecked((int)0x80131524);
+				if (e is EntryPointNotFoundException) return unchecked((int)0x80131523);
+				return unchecked((int)0x80131522);
+			}
+			if (e is System.Runtime.InteropServices.MarshalDirectiveException) return unchecked((int)0x80131535);
+			if (e is System.Threading.SynchronizationLockException) return unchecked((int)0x80131518);
+			if (e is System.Threading.ThreadStateException) return unchecked((int)0x80131520);
+			if (e is System.Threading.ThreadAbortException) return unchecked((int)0x80131530);
+			if (e is System.Threading.AbandonedMutexException) return unchecked((int)0x8013152D);
+			if (e is System.Reflection.AmbiguousMatchException) return unchecked((int)0x8000211D);
+			if (e is System.Reflection.TargetException) return unchecked((int)0x80131603);
+			if (e is System.Reflection.TargetInvocationException) return unchecked((int)0x80131604);
+			if (e is System.Reflection.TargetParameterCountException) return unchecked((int)0x8002000E);
+			if (e is System.Runtime.Serialization.SerializationException) return unchecked((int)0x8013150C);
+			if (e is CannotUnloadAppDomainException) return unchecked((int)0x80131015);
+			if (e is ApplicationException) return unchecked((int)0x80131600);
+			if (e is SystemException) return unchecked((int)0x80131501);
+			return unchecked((int)0x80131500);
+		}
 		public virtual string? Source { get; set; }
+
+		private System.Collections.IDictionary? _data;
+
+		/// <summary>What the program wants to say about the exception besides its message; made at the first use.</summary>
+		public virtual System.Collections.IDictionary Data => _data ??= new System.Collections.Hashtable();
 
 		// the name of the class, which is the name of the type for one that is not generic and not nested
 		private string TypeName => Class.Of(this).GetName();
@@ -194,6 +279,11 @@ namespace System
 		{
 			if (argument == null) throw new ArgumentNullException(paramName);
 		}
+
+		/// <summary>Declared so that a program that calls it is told that it has unsafe code.</summary>
+		[IL2X.NativeExtern(IL2X.NativeTarget.Java, "unsafe")]
+		public static extern unsafe void ThrowIfNull(void* argument,
+			[System.Runtime.CompilerServices.CallerArgumentExpression("argument")] string? paramName = null);
 	}
 
 	public class ArgumentOutOfRangeException : ArgumentException

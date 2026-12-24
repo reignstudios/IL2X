@@ -127,6 +127,7 @@ internal sealed partial class JavaMethodEmitter
 		var owner = called.DeclaringType;
 		int count = called.ParameterTypes.Count + (called.IsStatic ? 0 : 1);
 		if (call.Operands.Length != count) throw new InvalidOperationException($"a call of {called.FullName} has {call.Operands.Length} arguments");
+		if (binding.Kind == JavaBindingKind.Unsafe) throw JavaNotSupportedException.Unsafe($"a call of {called.DeclaringType.FullName}.{called.Name}");
 		if (binding.Kind is JavaBindingKind.Virtual or JavaBindingKind.Interface && IsCallOfBase(call)) throw NotYet("Calls of a method of a base class that is a class of Java (base.ToString())");
 
 		if (binding.Kind is JavaBindingKind.MonitorEnter or JavaBindingKind.MonitorExit)
@@ -356,6 +357,16 @@ internal sealed partial class JavaMethodEmitter
 	private void EmitBound(ResolvedMethod called, JavaBinding binding, Action<int, ResolvedType> push)
 	{
 		var owner = called.DeclaringType;
+		if (binding.Kind == JavaBindingKind.Unsafe)
+		{
+			// reached through a delegate: the method that made the delegate is still compiled
+			code.New("java/lang/UnsupportedOperationException");
+			code.Op(Opcode.Dup);
+			code.PushString($"{JavaDiagnostics.Unsafe}: a call of {owner.FullName}.{called.Name}");
+			code.InvokeSpecial("java/lang/UnsupportedOperationException", "<init>", "(Ljava/lang/String;)V");
+			code.Throw();
+			return;
+		}
 
 		// the types of the arguments, the object of an instance member first
 		var argumentTypes = new List<ResolvedType>(called.ParameterTypes.Count + 1);

@@ -298,6 +298,60 @@ namespace System
 		}
 
 		// ---- sorting ----
+		public static void Sort(Array array)
+		{
+			if (array == null) throw new ArgumentNullException("array");
+			Sort(array, 0, array.Length, null);
+		}
+
+		public static void Sort(Array array, System.Collections.IComparer? comparer)
+		{
+			if (array == null) throw new ArgumentNullException("array");
+			Sort(array, 0, array.Length, comparer);
+		}
+
+		public static void Sort(Array array, int index, int length)
+		{
+			Sort(array, index, length, null);
+		}
+
+		/// <summary>Sorts a part of a one-dimensional array in the order of the comparer; without one, in the order of IComparable.</summary>
+		public static void Sort(Array array, int index, int length, System.Collections.IComparer? comparer)
+		{
+			if (array == null) throw new ArgumentNullException("array");
+			if (array.Rank != 1) throw new RankException("Only single dimension arrays are supported here.");
+			if (index < 0) throw new ArgumentOutOfRangeException("index");
+			if (length < 0) throw new ArgumentOutOfRangeException("length");
+			if (array.Length - index < length) throw new ArgumentException("Offset and length were out of bounds for the array or count is greater than the number of elements from index to the end of the source collection.");
+			if (length < 2) return;
+
+			var values = new object?[length];
+			for (int i = 0; i != length; ++i) values[i] = array.GetValue(index + i);
+			ArraySortHelper<object?>.Sort(new Span<object?>(values), new ObjectComparer(comparer));
+			for (int i = 0; i != length; ++i) array.SetValue(values[i], index + i);
+		}
+
+		/// <summary>Compares objects with a comparer that is not generic, or as IComparable without one; null comes first.</summary>
+		private sealed class ObjectComparer : IComparer<object?>
+		{
+			private readonly System.Collections.IComparer? _comparer;
+
+			internal ObjectComparer(System.Collections.IComparer? comparer)
+			{
+				_comparer = comparer;
+			}
+
+			public int Compare(object? x, object? y)
+			{
+				if (_comparer != null) return _comparer.Compare(x, y);
+				if (x == y) return 0;
+				if (x == null) return -1;
+				if (y == null) return 1;
+				if (x is IComparable comparable) return comparable.CompareTo(y);
+				throw new InvalidOperationException("Failed to compare two elements in the array.", new ArgumentException("At least one object must implement IComparable."));
+			}
+		}
+
 		// The sort is not stable; see ArraySortHelper for how its results relate to those of .NET.
 
 		public static void Sort<T>(T[] array)

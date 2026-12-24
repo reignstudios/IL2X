@@ -112,4 +112,17 @@ namespace IL2X.Java.Util
 		[NativeExtern(NativeTarget.Java, "decrementAndGet")]
 		internal extern int DecrementAndGet();
 	}
+
+	/// <summary><c>java.security.SecureRandom</c>: random numbers nobody can guess.</summary>
+	[JavaClass("java/security/SecureRandom")]
+	internal sealed class SecureRandom
+	{
+		private SecureRandom() { }
+
+		[NativeExtern(NativeTarget.Java, "new java/security/SecureRandom")]
+		internal static extern SecureRandom Create();
+
+		[NativeExtern(NativeTarget.Java, "nextBytes")]
+		internal extern void NextBytes(byte[] bytes);
+	}
 }

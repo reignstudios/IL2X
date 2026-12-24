@@ -128,6 +128,12 @@ namespace System
 		/// <summary>Always 0: there are no generations the program can name (see <see cref="Collect(int)"/>).</summary>
 		public static int MaxGeneration => 0;
 
+		/// <summary>The collections the program asked for, as the collector of IL2X counts its own.</summary>
+		public static ulong CollectionCount() => (ulong)Interlocked.Read(ref s_collections);
+
+		/// <summary>False: the stress builds are builds of the collector of IL2X, and the collector here is the one of the JVM.</summary>
+		public static bool StressActive => false;
+
 		/// <summary>The collections the program asked for. Deviation from .NET: the ones the JVM began itself are not counted.</summary>
 		public static int CollectionCount(int generation)
 		{

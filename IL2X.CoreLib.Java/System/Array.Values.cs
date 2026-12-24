@@ -17,7 +17,7 @@ namespace System
 			if (array is MultiArray) throw new ArgumentException("Only single dimensional arrays are supported for the requested action.");
 			// Deviation from .NET: an element of a Nullable<T>[] is returned as a Nullable<T>, not as a T or null,
 			// and SetValue does not store a T there: this code does not know the T.
-			if (ValueType.IsArray(array)) return ValueType.CopyValue(ValueType.Values(array)[index]);
+			if (ValueType.IsArray(array)) return IL2X.Runtime.ReflectionNative.ArrayGetValue(ValueType.Values(array)[index]);
 			if (array is int[] ints) return ints[index];
 			if (array is byte[] bytes) return bytes[index];
 			if (array is char[] chars) return chars[index];

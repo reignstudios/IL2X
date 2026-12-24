@@ -380,6 +380,25 @@ namespace System
 
 		internal override string FullNameCore => _fullName;
 		internal override int Flags => _flags;
+
+		/// <summary>
+		/// A new object of the class of Java the objects of the type have, with every field zero: for a value
+		/// type, a box. Null when the jar has no such class, which is so for a type the program neither
+		/// creates objects of nor boxes or unboxes.
+		/// </summary>
+		internal object? NewObject()
+		{
+			string name = _fields[JavaNameField];
+			if (name.Length == 0 || name[0] == '[') return null;
+			try
+			{
+				return Class.ForName(name).NewInstance();
+			}
+			catch (Exception)
+			{
+				return null;
+			}
+		}
 		internal bool IsFlagsEnum => (_flags & FlagEnumFlags) != 0;
 
 		internal override Type? BaseTypeCore => Named(BaseField);

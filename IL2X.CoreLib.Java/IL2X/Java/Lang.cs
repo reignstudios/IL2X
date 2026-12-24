@@ -75,6 +75,14 @@ namespace IL2X.Java.Lang
 		[NativeExtern(NativeTarget.Java, "virtual java/lang/Object.getClass")]
 		internal static extern Class Of(object value);
 
+		/// <summary>The class with a name as <see cref="GetName"/> gives it. Throws when the jar has no such class.</summary>
+		[NativeExtern(NativeTarget.Java, "java/lang/Class.forName(Ljava/lang/String;)Ljava/lang/Class;")]
+		internal static extern Class ForName(string name);
+
+		/// <summary>A new object of the class, made with the constructor of Java that takes nothing.</summary>
+		[NativeExtern(NativeTarget.Java, "newInstance()Ljava/lang/Object;")]
+		internal extern object NewInstance();
+
 		/// <summary>The name with dots (<c>System.Exception</c>): for a type that is not generic and not nested, its .NET name.</summary>
 		[NativeExtern(NativeTarget.Java, "getName")]
 		internal extern string GetName();
@@ -318,6 +326,14 @@ namespace IL2X.Java.Lang
 		/// <summary>An environment variable of the process; null when there is none of the name.</summary>
 		[NativeExtern(NativeTarget.Java, "java/lang/System.getenv(Ljava/lang/String;)Ljava/lang/String;")]
 		internal static extern string? Variable(string name);
+
+		/// <summary>What the JVM is asked about itself (<c>java.lang.management.RuntimeMXBean</c>).</summary>
+		[NativeExtern(NativeTarget.Java, "java/lang/management/ManagementFactory.getRuntimeMXBean()Ljava/lang/management/RuntimeMXBean;")]
+		internal static extern object Machine();
+
+		/// <summary>The name of the running JVM, which HotSpot makes of the number of the process, an @ and the name of the machine.</summary>
+		[NativeExtern(NativeTarget.Java, "interface java/lang/management/RuntimeMXBean.getName()Ljava/lang/String;")]
+		internal static extern string MachineName(object machine);
 
 		/// <summary>A property of the JVM, like "user.dir" (the directory the program was started in); null when there is none of the name.</summary>
 		[NativeExtern(NativeTarget.Java, "java/lang/System.getProperty(Ljava/lang/String;)Ljava/lang/String;")]
