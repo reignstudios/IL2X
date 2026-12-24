@@ -27,6 +27,13 @@ internal sealed partial class JavaMethodEmitter
 			return;
 		}
 
+		if (IsVolatileRead(call))
+		{
+			// the field is a volatile field of the JVM: reading it is the volatile read
+			EmitValueAt(call.Operands[0], called.ReturnType);
+			return;
+		}
+
 		if (state.BindingOf(called) is { } binding)
 		{
 			EmitBoundCall(call, binding);
@@ -94,6 +101,24 @@ internal sealed partial class JavaMethodEmitter
 		}
 	}
 
+	/// <summary>
+	/// A call of Volatile.Read with the address of a field that is declared volatile, which is what the
+	/// compiler makes of every read of such a field. (A write stays a call: Interlocked works under a lock on
+	/// this target, and a write beside it could be lost.)
+	/// </summary>
+	private static bool IsVolatileRead(IRCall call)
+	{
+		var called = call.Method;
+		if (!called.IsStatic || call.Operands.Length != 1 || called.Name is not ("Read" or "ReadObject")) return false;
+		if (called.DeclaringType.FullName != "System.Threading.Volatile") return false;
+		return call.Operands[0] switch
+		{
+			IRFieldAddress address => JavaNames.IsVolatile(address.Field),
+			IRStaticFieldAddress address => JavaNames.IsVolatile(address.Field) && !address.Field.IsThreadStatic,
+			_ => false
+		};
+	}
+
 	// ------------------------------------------------------------------ members of classes of Java
 
 	private void EmitBoundCall(IRCall call, JavaBinding binding)
@@ -103,6 +128,19 @@ internal sealed partial class JavaMethodEmitter
 		int count = called.ParameterTypes.Count + (called.IsStatic ? 0 : 1);
 		if (call.Operands.Length != count) throw new InvalidOperationException($"a call of {called.FullName} has {call.Operands.Length} arguments");
 		if (binding.Kind is JavaBindingKind.Virtual or JavaBindingKind.Interface && IsCallOfBase(call)) throw NotYet("Calls of a method of a base class that is a class of Java (base.ToString())");
+
+		if (binding.Kind is JavaBindingKind.MonitorEnter or JavaBindingKind.MonitorExit)
+		{
+			// the instruction stands where the call stands: a monitor belongs to the method that took it
+			// (the object is the one the instruction gets, not a result of the check: the JVM compiles a
+			// method with monitors only when it can see that each is given back, and it follows the object)
+			EmitAs(call.Operands[0], types.Object);
+			code.Op(Opcode.Dup);
+			CallExport("monitor.object");
+			code.Op(binding.Kind == JavaBindingKind.MonitorEnter ? Opcode.Monitorenter : Opcode.Monitorexit);
+			if (call.Operands.Length == 2) EmitStoreAt(call.Operands[1], new IRConstInt(1, types.Boolean), types.Boolean);
+			return;
+		}
 
 		EmitBound(called, binding, (index, type) =>
 		{
@@ -329,6 +367,11 @@ internal sealed partial class JavaMethodEmitter
 			var type = argumentTypes[index];
 			push(index, type);
 			ToJava(type, javaType);
+		}
+
+		if (binding.Kind is JavaBindingKind.MonitorEnter or JavaBindingKind.MonitorExit)
+		{
+			throw new CompilationException($"{called.FullName} takes or gives back a monitor of the JVM where it is called, so it cannot be called through a delegate or a box");
 		}
 
 		bool field = binding.Kind is JavaBindingKind.GetStatic or JavaBindingKind.PutStatic or JavaBindingKind.GetField or JavaBindingKind.PutField;

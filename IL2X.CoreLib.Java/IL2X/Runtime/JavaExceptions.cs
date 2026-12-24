@@ -66,6 +66,7 @@ namespace IL2X.Runtime
 			else if (thrown is NegativeArraySizeException) made = new OverflowException();
 			else if (thrown is ArrayStoreException) made = new ArrayTypeMismatchException();
 			else if (thrown is OutOfMemoryError) made = new OutOfMemoryException();
+			else if (thrown is IllegalMonitorStateException) made = new System.Threading.SynchronizationLockException();
 			else if (thrown is UnsupportedOperationException) made = new NotSupportedException(((Throwable)thrown).GetMessage());
 			else if (thrown is JavaException) made = new JavaRuntimeException(((Throwable)thrown).ToString());
 			if (made == null) return thrown;

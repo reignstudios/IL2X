@@ -19,7 +19,17 @@ internal enum JavaBindingKind
 	GetStatic,
 	PutStatic,
 	GetField,
-	PutField
+	PutField,
+
+	/// <summary>
+	/// The instruction that takes the monitor of the first argument, where the call stands: the JVM gives a
+	/// monitor back when the method that took it returns. A second argument is a <c>ref bool</c> that is set
+	/// to true behind it.
+	/// </summary>
+	MonitorEnter,
+
+	/// <summary>The instruction that gives the monitor of the argument back.</summary>
+	MonitorExit
 }
 
 /// <summary>
@@ -110,6 +120,10 @@ internal sealed class JavaBinding
 
 		switch (verb)
 		{
+			case null when member is "monitorenter" or "monitorexit" && owner == null:
+				if (instance || arguments.Count is 0 or > 2 || member == "monitorexit" && arguments.Count != 1) throw Wrong("a monitor is taken or given back by a static method with the object as its argument");
+				return new JavaBinding(member == "monitorenter" ? JavaBindingKind.MonitorEnter : JavaBindingKind.MonitorExit, "java/lang/Object", member, "", false);
+
 			case null:
 				if (owner != null) return new JavaBinding(JavaBindingKind.Static, owner, member, descriptor ?? Signature(0, method.ReturnType), false);
 				if (ownClass == null) throw Wrong("the text names no class, and the type of the method is no class of Java ([JavaClass])");

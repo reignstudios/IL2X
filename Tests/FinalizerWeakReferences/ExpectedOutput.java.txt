@@ -1,0 +1,16 @@
+finalized: most
+in the finalizer:
+  weak gone: True, True, True
+  tracking there: False, False, False
+  table there: False
+after the finalizers:
+  weak: few or none, few or none, few or none
+  tracking: 0, 0, 0
+  table: 0
+came back: about 100, found again: False
+after letting go:
+  weak: few or none, few or none, few or none
+  tracking: about 0, about 0, about 0
+  table: about 0
+finalizers ran: most
+done

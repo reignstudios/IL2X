@@ -18,6 +18,9 @@ namespace IL2X.Emitter.Java;
 //     again when there is one and goes on otherwise.
 //   * An exception thrown in a pad (the one no handler took) has to arrive at the regions around it, so the
 //     pad of a region is covered by the entries of those.
+//   * A lock statement is written as a Java compiler writes a synchronized statement (FindLocks): the JVM
+//     compiles a method with monitors to machine code only when it can see that each monitor is given back
+//     on every way out of the method, and it only interprets the method otherwise.
 internal sealed partial class JavaMethodEmitter
 {
 	private sealed class RegionCode
@@ -30,8 +33,8 @@ internal sealed partial class JavaMethodEmitter
 
 		public Label Pad = null!;
 
-		/// <summary>The blocks a finally handler goes on with when it ends, each once.</summary>
-		public readonly List<IRBlock> Continuations = [];
+		/// <summary>Where a finally handler goes on when it ends, each place once.</summary>
+		public readonly List<Label> Continuations = [];
 
 		/// <summary>For each handler with a filter: where the pad goes on when the filter says no.</summary>
 		public readonly Dictionary<IRHandler, Label> AfterFilter = [];
@@ -42,8 +45,202 @@ internal sealed partial class JavaMethodEmitter
 
 	private readonly Dictionary<IRProtectedRegion, RegionCode> regionCode = [];
 
-	// what stands in front of each block and each pad, in the order they are written, and behind the last one
-	private readonly List<Label> itemStarts = [];
+	/// <summary>
+	/// A stretch of the code and what protects it: the region whose protected part it counts as being in
+	/// (with <paramref name="Handler"/> null), or the handler it is in.
+	/// </summary>
+	private readonly record struct Item(Label Start, IRProtectedRegion? Region, IRHandler? Handler, IRBlock? Block);
+
+	// the stretches of the code in the order they are written: the blocks, what is written for locks, the pads
+	private readonly List<Item> items = [];
+
+	/// <summary>What is written for a lock statement (<see cref="FindLocks"/>).</summary>
+	private sealed class LockCode
+	{
+		/// <summary>The variable of the JVM with the object whose monitor the method holds.</summary>
+		public int Object;
+
+		/// <summary>The statement that calls Monitor.Enter.</summary>
+		public IRStatement Enter = null!;
+
+		public IRExpression Locked = null!;
+	}
+
+	private readonly Dictionary<IRProtectedRegion, LockCode> lockCode = [];
+
+	// the first block of the protected part of each lock statement
+	private readonly Dictionary<IRBlock, IRProtectedRegion> lockEntries = [];
+
+	// the blocks of the finally handlers of lock statements, which are not written
+	private readonly HashSet<IRBlock> lockHandlerBlocks = [];
+
+	// what gives monitors back between a finally handler and where the code goes on: by the innermost lock and that place
+	private readonly Dictionary<(IRProtectedRegion First, IRBlock Next), (Label Start, List<IRProtectedRegion> Locks)> lockExits = [];
+
+	private bool IsMonitorCall(IRStatement? statement, JavaBindingKind kind, out IRCall call)
+	{
+		call = null!;
+		if (statement is not IREvaluate { Expression: IRCall found }) return false;
+		if (state.BindingOf(found.Method) is not { } binding || binding.Kind != kind) return false;
+		call = found;
+		return true;
+	}
+
+	private static int CountUses(IRNode node, IRVariable variable)
+	{
+		int count = node is IRVariableRef read && read.Variable == variable || node is IRVariableAddress address && address.Variable == variable ? 1 : 0;
+		foreach (var operand in node.Operands) count += CountUses(operand, variable);
+		return count;
+	}
+
+	/// <summary>
+	/// Finds the lock statements of the method: what the C# compiler writes for <c>lock (x) { ... }</c>,
+	/// <code>
+	/// taken = false;
+	/// try { Monitor.Enter(x, ref taken); ... } finally { if (taken) Monitor.Exit(x); }
+	/// </code>
+	/// with a flag that is used for nothing else. Such a region is written as a Java compiler writes
+	/// <c>synchronized (x) { ... }</c>: the monitor is taken in front of the protected range, the object is
+	/// kept in a variable of its own, every way out of the range gives the monitor back with an instruction
+	/// of its own, and so does the pad, without a test. The handler of the IR is not written. A program
+	/// cannot tell the two forms apart: the flag is true exactly while the code is in the range.
+	///
+	/// Why: HotSpot compiles a method to machine code only when its monitors are balanced, which it decides by
+	/// following the object from each monitorenter to a monitorexit on every path, exceptions included
+	/// (GenerateOopMap; "COMPILE SKIPPED: not compilable (unbalanced monitors)" with -XX:+PrintCompilation).
+	/// With the handler of the IR, an exception of the call that checks the object arrives at the handler
+	/// without the monitor, and the handler gives it back behind a test, and such a method stays interpreted.
+	/// A use of Monitor.Enter and Monitor.Exit that is no such statement is written where it stands.
+	/// </summary>
+	private void FindLocks()
+	{
+		foreach (var region in body.Regions)
+		{
+			if (region.Kind != IRRegionKind.Finally || region.Handlers.Count != 1) continue;
+			var handler = region.Handlers[0];
+			var entry = region.TryEntry;
+			if (entry.Region != region || entry.Handler != null) continue;
+
+			var first = entry.Statements.FirstOrDefault(statement => statement is not IREnsureStaticInit);
+			if (!IsMonitorCall(first, JavaBindingKind.MonitorEnter, out var enter) || enter.Operands.Length != 2) continue;
+			if (enter.Operands[0] is not IRVariableRef { Variable: var locked } || enter.Operands[1] is not IRVariableAddress { Variable: var taken }) continue;
+			if (locked.IsAddressTaken || locked == taken) continue;
+
+			// ---- the handler: if (taken) Monitor.Exit(locked);
+			var test = handler.Entry;
+			if (test.Statements.Count != 0 || test.Terminator is not IRBranch branch) continue;
+			IRBlock exit, end;
+			switch (branch.Condition)
+			{
+				case IRVariableRef read when read.Variable == taken:
+					(exit, end) = (branch.IfTrue, branch.IfFalse);
+					break;
+				case IRCompare { Op: IRCompareOp.NotEqual, Left: IRVariableRef read, Right: IRConstInt { Value: 0 } } when read.Variable == taken:
+					(exit, end) = (branch.IfTrue, branch.IfFalse);
+					break;
+				case IRCompare { Op: IRCompareOp.Equal, Left: IRVariableRef read, Right: IRConstInt { Value: 0 } } when read.Variable == taken:
+					(exit, end) = (branch.IfFalse, branch.IfTrue);
+					break;
+				default:
+					continue;
+			}
+			if (exit == end || exit == test || end == test) continue;
+			if (exit.Statements.Count != 1 || !IsMonitorCall(exit.Statements[0], JavaBindingKind.MonitorExit, out var leave)) continue;
+			if (leave.Operands[0] is not IRVariableRef given || given.Variable != locked) continue;
+			if (exit.Terminator is not IRJump { Target: var behind } || behind != end) continue;
+			if (end.Statements.Count != 0 || end.Terminator is not IREndFinally) continue;
+
+			bool fits = true;
+			int uses = 0;
+			foreach (var block in body.Blocks)
+			{
+				bool inHandler = block == test || block == exit || block == end;
+				bool inside = IsProtectedBy(block.Region, block.Handler, region);
+
+				// the handler is these three blocks, and nothing else leads into them
+				if (!inHandler && block.Region == region && block.Handler == handler) fits = false;
+				if (!inHandler && block.Terminator is not IRLeave && block.Terminator.Successors.Any(next => next == test || next == exit || next == end)) fits = false;
+
+				// the monitor is taken once: nothing in the protected part leads back to its start
+				if (inside && block.Terminator.Successors.Contains(entry)) fits = false;
+
+				foreach (var statement in block.Statements)
+				{
+					uses += CountUses(statement, taken);
+					if (statement is not IRAssign assign) continue;
+
+					// the flag is only ever set to false by the method itself, and the object stays the same while it is locked
+					if (assign.Target == taken && assign.Value is not IRConstInt { Value: 0 }) fits = false;
+					if (assign.Target == locked && inside) fits = false;
+				}
+				uses += CountUses(block.Terminator, taken);
+			}
+
+			// the flag is named by the call that takes the monitor and by the test of the handler, and nowhere else
+			if (!fits || uses != 2 || cells.Contains(taken) || cells.Contains(locked)) continue;
+
+			lockCode.Add(region, new LockCode { Object = code.DeclareLocal("Ljava/lang/Object;"), Enter = first!, Locked = enter.Operands[0] });
+			lockEntries.Add(entry, region);
+			lockHandlerBlocks.Add(test);
+			lockHandlerBlocks.Add(exit);
+			lockHandlerBlocks.Add(end);
+		}
+	}
+
+	/// <summary>Takes the monitor of a lock statement. What follows is the protected range.</summary>
+	private void EmitLockEnter(IRProtectedRegion region, IRBlock block)
+	{
+		var made = lockCode[region];
+		EmitAs(made.Locked, types.Object);
+		code.Op(Opcode.Dup);
+		code.Store(made.Object);
+		code.Op(Opcode.Dup);
+		CallExport("monitor.object");
+		code.Op(Opcode.Monitorenter);
+		BeginItem(block.Region, block.Handler, block);
+	}
+
+	private void EmitLockExit(IRProtectedRegion region)
+	{
+		code.Load(lockCode[region].Object);
+		code.Op(Opcode.Monitorexit);
+	}
+
+	/// <summary>
+	/// Where a finally handler goes on when code left it on its way to <paramref name="target"/>:
+	/// <paramref name="left"/> are the finally regions that are left, the innermost first, and
+	/// <paramref name="index"/> names the handler. That is the next handler, the target, or code that first
+	/// gives back the monitors of the lock statements in between.
+	/// </summary>
+	private Label ContinuationAfter(List<IRProtectedRegion> left, int index, IRBlock target)
+	{
+		int next = index + 1;
+		while (next < left.Count && lockCode.ContainsKey(left[next])) ++next;
+		var goal = next < left.Count ? left[next].Handlers[0].Entry : target;
+		if (next == index + 1) return labels[goal];
+
+		var key = (left[index + 1], goal);
+		if (!lockExits.TryGetValue(key, out var exits))
+		{
+			exits = (code.NewBlockLabel(), left.GetRange(index + 1, next - index - 1));
+			lockExits.Add(key, exits);
+		}
+		return exits.Start;
+	}
+
+	private void EmitLockExits()
+	{
+		foreach (var (key, exits) in lockExits)
+		{
+			// (no instruction of this can throw in a program whose monitors are balanced; what the JVM throws
+			// otherwise belongs to what is around the outermost of these locks)
+			var outermost = exits.Locks[^1];
+			BeginItem(outermost.Parent, outermost.ParentHandler);
+			code.Mark(exits.Start);
+			foreach (var held in exits.Locks) EmitLockExit(held);
+			code.Jump(labels[key.Next]);
+		}
+	}
 
 	private bool HasHandlers => body.Regions.Count != 0;
 
@@ -100,6 +297,7 @@ internal sealed partial class JavaMethodEmitter
 
 	private void PrepareRegions()
 	{
+		FindLocks();
 		foreach (var region in body.Regions)
 		{
 			var made = new RegionCode
@@ -119,11 +317,12 @@ internal sealed partial class JavaMethodEmitter
 		// where the finally handlers go on: the next handler on the way out, or the block that is left for
 		foreach (var block in body.Blocks)
 		{
-			if (block.Terminator is not IRLeave leave) continue;
+			if (block.Terminator is not IRLeave leave || lockHandlerBlocks.Contains(block)) continue;
 			var left = FinallyRegionsLeft(block, leave.Target);
 			for (int i = 0; i < left.Count; ++i)
 			{
-				var next = i + 1 < left.Count ? left[i + 1].Handlers[0].Entry : leave.Target;
+				if (lockCode.ContainsKey(left[i])) continue;
+				var next = ContinuationAfter(left, i, leave.Target);
 				var continuations = regionCode[left[i]].Continuations;
 				if (!continuations.Contains(next)) continuations.Add(next);
 			}
@@ -134,23 +333,34 @@ internal sealed partial class JavaMethodEmitter
 		}
 	}
 
-	/// <summary>Called in front of each block and each pad.</summary>
-	private void BeginItem()
+	/// <summary>Called in front of each stretch of the code that has its own answer to what protects it.</summary>
+	private void BeginItem(IRProtectedRegion? region, IRHandler? handler, IRBlock? block = null)
 	{
 		var start = code.NewLabel();
 		code.Mark(start);
-		itemStarts.Add(start);
+		items.Add(new Item(start, region, handler, block));
 	}
 
 	/// <summary>The pads, behind the last block, and the exception table.</summary>
 	private void EmitPads()
 	{
-		int blockCount = body.Blocks.Count;
+		EmitLockExits();
 		foreach (var region in body.Regions)
 		{
+			// a pad is where the region around its own region is
 			var made = regionCode[region];
-			BeginItem();
+			BeginItem(region.Parent, region.ParentHandler);
 			code.MarkHandler(made.Pad, null);
+
+			if (lockCode.ContainsKey(region))
+			{
+				// every instruction of the range holds the monitor, so there is nothing to ask
+				code.Store(made.Exception);
+				EmitLockExit(region);
+				code.Load(made.Exception);
+				code.Throw();
+				continue;
+			}
 
 			if (region.Kind != IRRegionKind.Catch)
 			{
@@ -197,18 +407,16 @@ internal sealed partial class JavaMethodEmitter
 
 		var end = code.NewLabel();
 		code.Mark(end);
-		itemStarts.Add(end);
 
 		// ---- the exception table: the JVM takes the first entry that fits, so what lies further in comes first
-		void Cover(Func<int, bool> covered, Label pad)
+		void Cover(Func<Item, bool> covered, Label pad)
 		{
-			int count = itemStarts.Count - 1;
-			for (int i = 0; i < count; ++i)
+			for (int i = 0; i < items.Count; ++i)
 			{
-				if (!covered(i)) continue;
+				if (!covered(items[i])) continue;
 				int first = i;
-				while (i + 1 < count && covered(i + 1)) ++i;
-				code.AddHandler(itemStarts[first], itemStarts[i + 1], pad, null);
+				while (i + 1 < items.Count && covered(items[i + 1])) ++i;
+				code.AddHandler(items[first].Start, i + 1 < items.Count ? items[i + 1].Start : end, pad, null);
 			}
 		}
 
@@ -218,7 +426,7 @@ internal sealed partial class JavaMethodEmitter
 			{
 				if (handler.Filter == null) continue;
 				var blocks = FilterBlocks(handler);
-				Cover(i => i < blockCount && blocks.Contains(body.Blocks[i]), regionCode[region].FilterGuard[handler]);
+				Cover(item => item.Block != null && blocks.Contains(item.Block), regionCode[region].FilterGuard[handler]);
 			}
 		}
 
@@ -226,36 +434,32 @@ internal sealed partial class JavaMethodEmitter
 		ordered.Sort((a, b) => DepthOf(b).CompareTo(DepthOf(a)));
 		foreach (var region in ordered)
 		{
-			Cover(i =>
-			{
-				if (i < blockCount) return IsProtectedBy(body.Blocks[i].Region, body.Blocks[i].Handler, region);
-				var inner = body.Regions[i - blockCount];
-				return inner != region && IsProtectedBy(inner.Parent, inner.ParentHandler, region);
-			}, regionCode[region].Pad);
+			Cover(item => IsProtectedBy(item.Region, item.Handler, region), regionCode[region].Pad);
 		}
 	}
 
 	private void EmitLeave(IRBlock from, IRLeave leave, IRBlock? next)
 	{
 		var left = FinallyRegionsLeft(from, leave.Target);
-		if (left.Count == 0)
-		{
-			if (leave.Target != next) code.Jump(labels[leave.Target]);
-			return;
-		}
 
+		// what each finally handler on the way needs to know
 		for (int i = 0; i < left.Count; ++i)
 		{
+			if (lockCode.ContainsKey(left[i])) continue;
 			var made = regionCode[left[i]];
 			code.PushNull();
 			code.Store(made.Exception);
 			if (made.Selector < 0) continue;
-			var goesOn = i + 1 < left.Count ? left[i + 1].Handlers[0].Entry : leave.Target;
-			code.PushInt(made.Continuations.IndexOf(goesOn));
+			code.PushInt(made.Continuations.IndexOf(ContinuationAfter(left, i, leave.Target)));
 			code.Store(made.Selector);
 		}
-		var first = left[0].Handlers[0].Entry;
-		if (first != next) code.Jump(labels[first]);
+
+		// the monitors of the lock statements that are left before the first handler runs
+		int first = 0;
+		for (; first < left.Count && lockCode.ContainsKey(left[first]); ++first) EmitLockExit(left[first]);
+
+		var goal = first < left.Count ? left[first].Handlers[0].Entry : leave.Target;
+		if (goal != next) code.Jump(labels[goal]);
 	}
 
 	private void EmitEndFinally(IREndFinally end)
@@ -274,7 +478,7 @@ internal sealed partial class JavaMethodEmitter
 		code.Load(made.Exception);
 		if (made.Continuations.Count == 1)
 		{
-			code.Branch(Opcode.Ifnull, labels[made.Continuations[0]]);
+			code.Branch(Opcode.Ifnull, made.Continuations[0]);
 		}
 		else
 		{
@@ -282,8 +486,8 @@ internal sealed partial class JavaMethodEmitter
 			code.Branch(Opcode.Ifnonnull, thrown);
 			code.Load(made.Selector);
 			var cases = new List<KeyValuePair<int, Label>>(made.Continuations.Count - 1);
-			for (int i = 0; i + 1 < made.Continuations.Count; ++i) cases.Add(new KeyValuePair<int, Label>(i, labels[made.Continuations[i]]));
-			code.Switch(cases, labels[made.Continuations[^1]]);
+			for (int i = 0; i + 1 < made.Continuations.Count; ++i) cases.Add(new KeyValuePair<int, Label>(i, made.Continuations[i]));
+			code.Switch(cases, made.Continuations[^1]);
 			code.Mark(thrown);
 		}
 		code.Load(made.Exception);

@@ -137,15 +137,18 @@ internal static class JavaTypeEmitter
 		// ---- fields
 		if (hasObjects)
 		{
-			foreach (var field in type.InstanceFields) writer.AddField(Access.Public, names.FieldName(field), names.StoredDescriptor(field));
+			foreach (var field in type.InstanceFields) writer.AddField(Access.Public | (JavaNames.IsVolatile(field) ? Access.Volatile : 0), names.FieldName(field), names.StoredDescriptor(field));
 			if (isValue && type.Kind != ResolvedTypeKind.Struct) writer.AddField(Access.Public, ValueField, names.FieldDescriptor(type));
 		}
+
+		// ---- what the JVM calls for an object nothing refers to: in the first class of a line of classes that has a finalizer
+		if (isClass && !ofJava && FirstFinalized(state, type) == type && state.Finalizers) EmitFinalized(name, writer);
 		if (!isInterface)
 		{
 			foreach (var field in type.StaticFields)
 			{
 				if (field.InitialValue != null || field.IsThreadStatic) continue;
-				writer.AddField(Access.Public | Access.Static, names.FieldName(field), names.FieldDescriptor(field.FieldType));
+				writer.AddField(Access.Public | Access.Static | (JavaNames.IsVolatile(field) ? Access.Volatile : 0), names.FieldName(field), names.FieldDescriptor(field.FieldType));
 			}
 		}
 
@@ -201,6 +204,11 @@ internal static class JavaTypeEmitter
 			var code = writer.AddMethod(Access.Static, "<clinit>", "()V");
 			EmitStaticInstances(state, type, code);
 			code.Return();
+		}
+
+		if (JavaRefs.HasTouchMethod(state, type))
+		{
+			writer.AddMethod(Access.Public | Access.Static | Access.Synthetic, JavaRefs.TouchMethod, "()V").Return();
 		}
 
 		if (state.Program.ModuleInitializers.Contains(type))
@@ -272,13 +280,29 @@ internal static class JavaTypeEmitter
 
 		bool first = JavaNames.JavaSuperclassOf(type) != null || type.BaseType == null || names.IsJavaClass(type.BaseType);
 		var structs = type.InstanceFields.Where(field => field.DeclaringType == type && field.FieldType.Kind == ResolvedTypeKind.Struct).ToList();
+		bool finalized = FirstFinalized(state, type) == type && state.Finalizers;
 		if (first) writer.AddInterface(JavaEmitState.ClonedInterface);
-		else if (structs.Count == 0) return;
+		else if (structs.Count == 0 && !finalized) return;
 
 		var code = writer.AddMethod(Access.Public, JavaEmitState.CloneMethod, descriptor);
 		code.Load(code.This);
 		if (first) code.InvokeSpecial("java/lang/Object", "clone", descriptor);
 		else code.InvokeSpecial(SuperclassOf(state, type), JavaEmitState.CloneMethod, descriptor);
+		if (finalized)
+		{
+			// the copy is an object of its own to the JVM, which calls its finalize() too: it is neither
+			// suppressed nor finalized, whatever the object it was copied from is
+			code.CheckCast(name);
+			code.Op(Opcode.Dup);
+			code.PushInt(0);
+			code.PutField(name, JavaEmitState.SuppressedField, "Z");
+			code.Op(Opcode.Dup);
+			code.PushInt(0);
+			code.PutField(name, JavaEmitState.FiredField, "Z");
+			code.Op(Opcode.Dup);
+			code.PushNull();
+			code.PutField(name, JavaEmitState.GuardianField, "Ljava/lang/Object;");
+		}
 		if (structs.Count != 0)
 		{
 			code.CheckCast(name);
@@ -874,6 +898,103 @@ internal static class JavaTypeEmitter
 	}
 
 	/// <summary>The methods of the virtual table the class implements itself.</summary>
+	/// <summary>The finalizer of the objects of a class; null when no class up to System.Object has one.</summary>
+	private static ResolvedMethod? FinalizerOf(JavaEmitState state, ResolvedType type)
+	{
+		foreach (var slot in type.VTable)
+		{
+			if (!JavaNames.IsFinalize(slot.Declaration)) continue;
+			return state.Names.IsJavaClass(slot.Implementation.DeclaringType) ? null : slot.Implementation;
+		}
+		return null;
+	}
+
+	/// <summary>The first class with a finalizer among the class and its base classes; null when none has one.</summary>
+	private static ResolvedType? FirstFinalized(JavaEmitState state, ResolvedType type)
+	{
+		if (type.IsInterface || type.IsValueType || FinalizerOf(state, type) == null) return null;
+		var first = type;
+		while (first.BaseType is { } baseType && !state.Names.IsJavaClass(baseType) && FinalizerOf(state, baseType) != null) first = baseType;
+		return first;
+	}
+
+	/// <summary>
+	/// What the first class with a finalizer in a line of classes has for it (JavaEmitState.Finalizers): the
+	/// <c>finalize</c> the JVM calls, the three fields, and the methods of the interface but the one that
+	/// runs the finalizer, which every class with a finalizer has as the method of its slot.
+	/// </summary>
+	private static void EmitFinalized(string name, ClassWriter writer)
+	{
+		const string Suppressed = JavaEmitState.SuppressedField, Fired = JavaEmitState.FiredField, Guardian = JavaEmitState.GuardianField;
+		writer.AddInterface(JavaEmitState.FinalizedInterface);
+		writer.AddField(Access.Public | Access.Volatile, Suppressed, "Z");
+		writer.AddField(Access.Public | Access.Volatile, Fired, "Z");
+		writer.AddField(Access.Public | Access.Volatile, Guardian, "Ljava/lang/Object;");
+
+		void Due(CodeBuilder code)
+		{
+			code.Load(code.This);
+			code.InvokeStatic(JavaEmitState.FinalizersClass, JavaEmitState.DueMethod, "(Ljava/lang/Object;)V");
+		}
+
+		// the JVM calls this once
+		var code = writer.AddMethod(Access.Protected, "finalize", "()V");
+		var done = code.NewLabel();
+		code.Load(code.This);
+		code.PushInt(1);
+		code.PutField(name, Fired, "Z");
+		code.Load(code.This);
+		code.GetField(name, Suppressed, "Z");
+		code.Branch(Opcode.Ifne, done);
+		Due(code);
+		code.Mark(done);
+		code.Return();
+
+		code = writer.AddMethod(Access.Public, JavaEmitState.SuppressMethod, "()V");
+		code.Load(code.This);
+		code.PushInt(1);
+		code.PutField(name, Suppressed, "Z");
+		code.Load(code.This);
+		code.PushNull();
+		code.PutField(name, Guardian, "Ljava/lang/Object;");
+		code.Return();
+
+		// the finalizer runs (again): the JVM does not call finalize() a second time, so a guardian does
+		code = writer.AddMethod(Access.Public, JavaEmitState.RegisterMethod, "()V");
+		done = code.NewLabel();
+		code.Load(code.This);
+		code.PushInt(0);
+		code.PutField(name, Suppressed, "Z");
+		code.Load(code.This);
+		code.GetField(name, Fired, "Z");
+		code.Branch(Opcode.Ifeq, done);
+		code.Load(code.This);
+		code.New(JavaEmitState.GuardianClass);
+		code.Op(Opcode.Dup);
+		code.Load(code.This);
+		code.InvokeSpecial(JavaEmitState.GuardianClass, "<init>", "(L" + JavaEmitState.FinalizedInterface + ";)V");
+		code.PutField(name, Guardian, "Ljava/lang/Object;");
+		code.Mark(done);
+		code.Return();
+
+		// called by the finalize() of a guardian: it counts only while it is the guardian of the object
+		code = writer.AddMethod(Access.Public, JavaEmitState.GuardedMethod, "(Ljava/lang/Object;)V");
+		done = code.NewLabel();
+		code.Load(code.This);
+		code.GetField(name, Guardian, "Ljava/lang/Object;");
+		code.Load(code.Parameter(0));
+		code.Branch(Opcode.IfAcmpne, done);
+		code.Load(code.This);
+		code.PushNull();
+		code.PutField(name, Guardian, "Ljava/lang/Object;");
+		code.Load(code.This);
+		code.GetField(name, Suppressed, "Z");
+		code.Branch(Opcode.Ifne, done);
+		Due(code);
+		code.Mark(done);
+		code.Return();
+	}
+
 	private static void EmitSlots(JavaEmitState state, ResolvedType type, ClassWriter writer)
 	{
 		var names = state.Names;
@@ -891,7 +1012,6 @@ internal static class JavaTypeEmitter
 			}
 			if (implementation.DeclaringType != type) continue;
 			if (implementation.GenericArguments.Count != 0 || implementation.Definition.HasGenericParameters) continue;
-
 			string name = names.SlotName(slot.Declaration);
 			string descriptor = names.SlotDescriptor(slot.Declaration);
 			if (!written.Add(name + descriptor)) continue;
@@ -938,7 +1058,9 @@ internal static class JavaTypeEmitter
 
 		foreach (var implemented in state.InterfacesOf(type))
 		{
-			if (names.IsJavaClass(implemented) || state.ClassOf(implemented) == null) continue;
+			// (an interface of Java has its methods under the names Java gives them: a class of the program
+			// that implements java.lang.Runnable has a run() Java can call)
+			if (!names.IsJavaClass(implemented) && state.ClassOf(implemented) == null) continue;
 			bool inherited = type.BaseType is { } baseType && baseType.Implements(implemented) && !names.IsJavaClass(baseType);
 
 			foreach (var method in implemented.InterfaceMethods)

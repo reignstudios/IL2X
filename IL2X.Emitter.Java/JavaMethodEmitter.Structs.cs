@@ -228,6 +228,10 @@ internal sealed partial class JavaMethodEmitter
 					// a method of a value type cannot keep the address it is called on
 					if (i == 0 && !call.Method.IsStatic && call.Method.DeclaringType.IsValueType)
 						Look(call.Operands[0], IsReadOnly(call.Method) || call.Method.DeclaringType.Kind != ResolvedTypeKind.Struct ? AddressUse.Read : AddressUse.Written);
+					else if (i == 0 && IsVolatileRead(call))
+						Look(call.Operands[0], AddressUse.Read);
+					else if (i == 1 && state.BindingOf(call.Method) is { Kind: JavaBindingKind.MonitorEnter })
+						Look(call.Operands[1], AddressUse.Written);   // the flag of Monitor.Enter(object, ref bool), set where the call stands
 					else Look(call.Operands[i], AddressUse.HandedOn);
 				}
 				return;
@@ -320,12 +324,24 @@ internal sealed partial class JavaMethodEmitter
 		if (target != null && owner.InlineArrayLength > 0) throw NotYet("The field of an inline array that is used by its name");
 		if (target == null)
 		{
-			if (field.IsThreadStatic) throw NotYet("Thread static fields");
 			if (field.InitialValue != null) throw NotYet("Constant data that is read where it lies");
 			if (owner.IsInterface) throw NotYet("Static fields of interfaces");
 		}
 
 		var kind = Kind(field.FieldType);
+		if (target == null && field.IsThreadStatic)
+		{
+			// a reference to the field of the object the calling thread has: it stays a reference to the
+			// field of that thread, whoever uses it
+			string holder = JavaRefs.RequireThreadStatics(state, owner);
+			string reference = JavaRefs.RequireField(state, holder, names.FieldName(field), names.FieldDescriptor(field.FieldType), kind, "L" + holder + ";");
+			code.New(reference);
+			code.Op(Opcode.Dup);
+			code.InvokeStatic(holder, JavaRefs.ThreadStaticsGet, "()L" + holder + ";");
+			code.InvokeSpecial(reference, "<init>", "(L" + holder + ";)V");
+			return;
+		}
+
 		string home = target == null ? names.HomeClass(owner) : names.ClassName(owner);
 		string made = JavaRefs.RequireField(state, home, names.FieldName(field), names.FieldDescriptor(field.FieldType), kind, target == null ? null : "L" + home + ";");
 

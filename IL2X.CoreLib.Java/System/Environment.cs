@@ -10,7 +10,7 @@ namespace System
 		public static void Exit(int exitCode) => JavaSystem.Exit(exitCode);
 
 		/// <summary>The number of the thread that runs. A program of this target has one thread so far.</summary>
-		public static int CurrentManagedThreadId => 1;
+		public static int CurrentManagedThreadId => System.Threading.Thread.CurrentThread.ManagedThreadId;
 
 		/// <summary>
 		/// The directory relative paths start from: the one the JVM was started in, until the program sets

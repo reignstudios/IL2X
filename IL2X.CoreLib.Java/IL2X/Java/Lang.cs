@@ -162,6 +162,9 @@ namespace IL2X.Java.Lang
 	[JavaClass("java/lang/UnsupportedOperationException")]
 	internal sealed class UnsupportedOperationException { private UnsupportedOperationException() { } }
 
+	[JavaClass("java/lang/IllegalMonitorStateException")]
+	internal sealed class IllegalMonitorStateException { private IllegalMonitorStateException() { } }
+
 	[JavaClass("java/lang/Exception")]
 	internal sealed class JavaException { private JavaException() { } }
 
@@ -200,14 +203,87 @@ namespace IL2X.Java.Lang
 		internal static extern long DoubleToInt64Bits(double value);
 	}
 
+	/// <summary><c>java.lang.Runnable</c>: what a thread of Java runs. A class of the program that implements it is one to Java.</summary>
+	[JavaClass("java/lang/Runnable")]
+	internal interface Runnable
+	{
+		[NativeExtern(NativeTarget.Java, "run")]
+		void Run();
+	}
+
 	/// <summary><c>java.lang.Thread</c>.</summary>
 	[JavaClass("java/lang/Thread")]
 	internal sealed class JavaThread
 	{
 		private JavaThread() { }
 
+		/// <summary>A thread that runs the object when it is started. A stack size of 0 leaves the size to the JVM.</summary>
+		[NativeExtern(NativeTarget.Java, "new java/lang/Thread(Ljava/lang/ThreadGroup;Ljava/lang/Runnable;Ljava/lang/String;J)V")]
+		internal static extern JavaThread Create(object? group, Runnable run, string name, long stackSize);
+
+		[NativeExtern(NativeTarget.Java, "java/lang/Thread.currentThread")]
+		internal static extern JavaThread Current();
+
 		[NativeExtern(NativeTarget.Java, "java/lang/Thread.yield")]
 		internal static extern void Yield();
+
+		/// <summary>0 does not wait at all here (the sleep of Java takes it that way too).</summary>
+		[NativeExtern(NativeTarget.Java, "java/lang/Thread.sleep(J)V")]
+		internal static extern void Sleep(long milliseconds);
+
+		/// <summary>The calling thread holds the monitor of the object.</summary>
+		[NativeExtern(NativeTarget.Java, "java/lang/Thread.holdsLock(Ljava/lang/Object;)Z")]
+		internal static extern bool HoldsLock(object value);
+
+		[NativeExtern(NativeTarget.Java, "start")]
+		internal extern void Start();
+
+		/// <summary>Waits until the thread has ended; 0 waits without a limit.</summary>
+		[NativeExtern(NativeTarget.Java, "join(J)V")]
+		internal extern void Join(long milliseconds);
+
+		[NativeExtern(NativeTarget.Java, "isAlive")]
+		internal extern bool IsAlive();
+
+		/// <summary>A daemon thread does not keep the JVM running. Only before the thread is started.</summary>
+		[NativeExtern(NativeTarget.Java, "setDaemon")]
+		internal extern void SetDaemon(bool daemon);
+
+		[NativeExtern(NativeTarget.Java, "setName")]
+		internal extern void SetName(string name);
+	}
+
+	/// <summary><c>java.lang.ThreadLocal</c>: a value every thread has its own of; null until a thread sets it.</summary>
+	[JavaClass("java/lang/ThreadLocal")]
+	internal sealed class JavaThreadLocal
+	{
+		private JavaThreadLocal() { }
+
+		[NativeExtern(NativeTarget.Java, "new java/lang/ThreadLocal")]
+		internal static extern JavaThreadLocal Create();
+
+		[NativeExtern(NativeTarget.Java, "get()Ljava/lang/Object;")]
+		internal extern object? Get();
+
+		[NativeExtern(NativeTarget.Java, "set(Ljava/lang/Object;)V")]
+		internal extern void Set(object? value);
+
+		[NativeExtern(NativeTarget.Java, "remove")]
+		internal extern void Remove();
+	}
+
+	/// <summary>The monitor every object of Java has, beyond taking it and giving it back (System.Threading.Monitor).</summary>
+	internal static class JavaMonitor
+	{
+		/// <summary>Gives the monitor up and waits until the object is notified or the time is over; 0 waits without a limit.</summary>
+		[NativeExtern(NativeTarget.Java, "virtual java/lang/Object.wait(J)V")]
+		internal static extern void Wait(object value, long milliseconds);
+
+		[NativeExtern(NativeTarget.Java, "virtual java/lang/Object.notify")]
+		internal static extern void Notify(object value);
+
+		[NativeExtern(NativeTarget.Java, "virtual java/lang/Object.notifyAll")]
+		internal static extern void NotifyAll(object value);
 	}
 
 	/// <summary><c>java.lang.Runtime</c>.</summary>
@@ -221,6 +297,20 @@ namespace IL2X.Java.Lang
 
 		[NativeExtern(NativeTarget.Java, "availableProcessors")]
 		internal extern int AvailableProcessors();
+
+		/// <summary>Asks the JVM to collect. With HotSpot the collection is done when the call returns, unless the JVM was told to ignore the call.</summary>
+		[NativeExtern(NativeTarget.Java, "gc")]
+		internal extern void Collect();
+
+		/// <summary>Runs the <c>finalize</c> methods that are due.</summary>
+		[NativeExtern(NativeTarget.Java, "runFinalization")]
+		internal extern void RunFinalization();
+
+		[NativeExtern(NativeTarget.Java, "totalMemory")]
+		internal extern long TotalMemory();
+
+		[NativeExtern(NativeTarget.Java, "freeMemory")]
+		internal extern long FreeMemory();
 	}
 
 	internal static class JavaProperties

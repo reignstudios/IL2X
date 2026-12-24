@@ -402,6 +402,13 @@ internal sealed class JavaNames
 	/// Every class that implements the slot has a method of that name which calls its implementation. A
 	/// method of a class of Java has the name Java gives it (<c>toString</c>).
 	/// </summary>
+	/// <summary>The method of a class with a finalizer that runs the finalizer of the object.</summary>
+	public const string FinalizeMethod = "$finalize";
+
+	/// <summary>The method is System.Object.Finalize, which a finalizer (~T) overrides.</summary>
+	public static bool IsFinalize(ResolvedMethod declaration) =>
+		declaration.Name == "Finalize" && declaration.ParameterTypes.Count == 0 && declaration.DeclaringType.FullName == "System.Object";
+
 	public string SlotName(ResolvedMethod declaration)
 	{
 		if (slotNames.TryGetValue(declaration, out string? name)) return name;
@@ -409,6 +416,11 @@ internal sealed class JavaNames
 		if (declaration.GetNativeExtern(NativeTarget.Java) is { } native && IsJavaClass(declaration.DeclaringType))
 		{
 			name = native.Name;
+		}
+		else if (IsFinalize(declaration))
+		{
+			// the one method of the interface every class with a finalizer implements (JavaEmitState.Finalizers)
+			name = FinalizeMethod;
 		}
 		else if (declaration.DeclaringType.IsInterface)
 		{
@@ -428,6 +440,12 @@ internal sealed class JavaNames
 	}
 
 	// ------------------------------------------------------------------ fields
+
+	/// <summary>The field is declared <c>volatile</c>, and is a volatile field of the JVM.</summary>
+	public static bool IsVolatile(ResolvedField field)
+	{
+		return field.Definition.FieldType is Mono.Cecil.RequiredModifierType { ModifierType.FullName: "System.Runtime.CompilerServices.IsVolatile" };
+	}
 
 	/// <summary>
 	/// The descriptor of the field of the JVM that holds an instance field. It is that of the type of the

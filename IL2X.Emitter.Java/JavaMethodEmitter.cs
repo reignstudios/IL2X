@@ -56,11 +56,17 @@ internal sealed partial class JavaMethodEmitter
 		string name = state.Names.MethodName(method);
 		string descriptor = state.Names.MethodDescriptor(method);
 		int access = method.IsStaticConstructor ? Access.Static : Access.Public | Access.Static;
+
+		// [MethodImpl(MethodImplOptions.Synchronized)] on a static method: the lock is the one of the class,
+		// which is the lock a synchronized static method of Java takes
+		bool synchronized = method.Definition.IsSynchronized;
+		if (synchronized && method.IsStatic) access |= Access.Synchronized;
 		var code = writer.AddMethod(access, name, descriptor);
 
 		try
 		{
 			var emitter = new JavaMethodEmitter(state, method, code);
+			if (synchronized && !method.IsStatic) throw NotYet("Instance methods marked MethodImplOptions.Synchronized");
 			if (method.Body == null) emitter.EmitDelegateInvoke();
 			else emitter.EmitBody();
 		}
@@ -114,18 +120,33 @@ internal sealed partial class JavaMethodEmitter
 		EmitStructEntry();
 		if (HasHandlers) PrepareRegions();
 
-		for (int i = 0; i < body.Blocks.Count; ++i)
+		// (the handler of a lock statement is not written: FindLocks)
+		var written = lockHandlerBlocks.Count == 0 ? body.Blocks : body.Blocks.Where(block => !lockHandlerBlocks.Contains(block)).ToList();
+		for (int i = 0; i < written.Count; ++i)
 		{
-			var block = body.Blocks[i];
-			if (HasHandlers) BeginItem();
+			var block = written[i];
+			var entered = lockEntries.GetValueOrDefault(block);
+			if (entered != null)
+			{
+				// what stands in front of the instruction that takes the monitor is not yet in the lock
+				BeginItem(entered.Parent, entered.ParentHandler);
+			}
+			else if (HasHandlers)
+			{
+				BeginItem(block.Region, block.Handler, block);
+			}
 			code.Mark(labels[block]);
 
 			foreach (var temp in tempsOfBlock) slots.Remove(temp);
 			tempsOfBlock.Clear();
 			tempsInUse.Clear();
 
-			foreach (var statement in block.Statements) EmitStatement(statement);
-			EmitTerminator(block, i + 1 < body.Blocks.Count ? body.Blocks[i + 1] : null);
+			foreach (var statement in block.Statements)
+			{
+				if (entered != null && statement == lockCode[entered].Enter) EmitLockEnter(entered, block);
+				else EmitStatement(statement);
+			}
+			EmitTerminator(block, i + 1 < written.Count ? written[i + 1] : null);
 		}
 		if (HasHandlers) EmitPads();
 		if (guarded != null) EmitStaticConstructorGuard(guarded);
@@ -517,12 +538,38 @@ internal sealed partial class JavaMethodEmitter
 
 	private void EmitStaticFieldAccess(ResolvedField field, bool write)
 	{
-		if (field.IsThreadStatic) throw NotYet("Thread static fields");
 		if (field.InitialValue != null) throw NotYet("Constant data that is read where it lies");
 		var owner = field.DeclaringType;
 		if (owner.IsInterface) throw NotYet("Static fields of interfaces");
 
 		string descriptor = names.FieldDescriptor(field.FieldType);
+		if (field.IsThreadStatic)
+		{
+			// a field of the object the calling thread has for the thread static fields of the type
+			string holder = JavaRefs.RequireThreadStatics(state, owner);
+			code.InvokeStatic(holder, JavaRefs.ThreadStaticsGet, "()L" + holder + ";");
+			if (write)
+			{
+				// the value is on the stack already, and the object belongs under it
+				if (descriptor is "J" or "D")
+				{
+					code.Op(Opcode.DupX2);
+					code.Op(Opcode.Pop);
+				}
+				else
+				{
+					code.Op(Opcode.Swap);
+				}
+				code.PutField(holder, names.FieldName(field), descriptor);
+			}
+			else
+			{
+				Kind(field.FieldType);
+				code.GetField(holder, names.FieldName(field), descriptor);
+				MaskLoaded(field.FieldType);
+			}
+			return;
+		}
 		if (write)
 		{
 			code.PutStatic(names.HomeClass(owner), names.FieldName(field), descriptor);

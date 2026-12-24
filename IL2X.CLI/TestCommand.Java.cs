@@ -25,6 +25,7 @@ internal static partial class TestCommand
 	];
 
 	private const string NoNativeCode = "calls native code, which a program of the Java target does not have";
+	private const string NoTryEnter = "tests Monitor.TryEnter; a lock of the Java target is the monitor of the JVM, which a thread can only wait for";
 	private const string OwnCollector = "tests the collector of IL2X; the collector of a program of the Java target is the one of the JVM";
 	private const string ProcessorInstructions = "tests the instruction sets of a processor; the JVM compiles for the one it runs on";
 
@@ -67,6 +68,9 @@ internal static partial class TestCommand
 		["GcPageTableGrowth"] = OwnCollector,
 		["GcTransitions"] = OwnCollector,
 		["LiveSlots"] = OwnCollector,
+
+		["Monitors"] = NoTryEnter,
+		["SyncWithoutThreads"] = NoTryEnter,
 
 		["ArrayValues"] = "tests Array.GetValue and SetValue on arrays of enums and of Nullable<T>; an array of an enum is the array of its integer type to the JVM",
 

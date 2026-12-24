@@ -68,6 +68,122 @@ internal sealed class JavaEmitState
 	/// <summary>The method of <see cref="ClonedInterface"/>: a new object with the same fields.</summary>
 	public const string CloneMethod = "$clone";
 
+	// ---- finalizers
+	//
+	// A finalizer (~T) runs because the JVM calls finalize() for an object nothing refers to, once, on a
+	// thread of its own. The finalize() the compiler writes does not run the finalizer: it puts the object
+	// into a queue (FinalizersClass.due), and one thread of the core library takes the objects out and runs
+	// their finalizers (IL2X.Runtime.FinalizerNative.Work), so finalizers run on one thread, as in .NET, and
+	// an exception that leaves one ends the program, where the JVM would drop it. The number of objects
+	// that are in the queue or being finalized is counted (pending), which GC.WaitForPendingFinalizers reads.
+	//
+	// The first class with a finalizer in a line of classes has three fields: whether the finalizer is not
+	// to run (GC.SuppressFinalize), whether the JVM has called finalize(), and a guardian. The JVM calls
+	// finalize() once for an object, so an object that is registered again after that
+	// (GC.ReRegisterForFinalize) gets a guardian: an object only it refers to, whose own finalize() is
+	// called when nothing refers to the two any more, and which then puts its object into the queue.
+
+	/// <summary>The interface of the jar every class with a finalizer implements.</summary>
+	public const string FinalizedInterface = "IL2X/Finalized";
+
+	/// <summary>The methods of <see cref="FinalizedInterface"/> besides JavaNames.FinalizeMethod.</summary>
+	public const string SuppressMethod = "$suppress", RegisterMethod = "$register", GuardedMethod = "$guarded";
+
+	public const string SuppressedField = "$suppressed", FiredField = "$fired", GuardianField = "$guardian";
+
+	/// <summary>The class of the jar with the queue of the objects whose finalizer is due, and with what GC.SuppressFinalize and GC.ReRegisterForFinalize call.</summary>
+	public const string FinalizersClass = "IL2X/Finalizers";
+
+	/// <summary>The method of <see cref="FinalizersClass"/> that puts an object into the queue.</summary>
+	public const string DueMethod = "due";
+
+	public const string GuardianClass = "IL2X/Guardian";
+
+	private bool? finalizers;
+
+	/// <summary>
+	/// The program has objects with finalizers, or calls what handles them (the methods of the class GC), so
+	/// the jar has <see cref="FinalizedInterface"/>, <see cref="FinalizersClass"/> and <see cref="GuardianClass"/>.
+	/// </summary>
+	public bool Finalizers
+	{
+		get
+		{
+			if (finalizers is { } known) return known;
+			bool used = Program.FinalizerStarter != null || Program.MethodsOf(Types.GetCoreType("IL2X.Runtime", "FinalizerNative")).Any();
+			finalizers = used;
+			if (!used) return false;
+
+			const string Queue = "java/util/concurrent/LinkedBlockingQueue", Counter = "java/util/concurrent/atomic/AtomicInteger";
+			var writer = new ClassWriter(Version, Access.Public | Access.Interface | Access.Abstract, FinalizedInterface, "java/lang/Object");
+			writer.AddAbstractMethod(Access.Public, JavaNames.FinalizeMethod, "()V");
+			writer.AddAbstractMethod(Access.Public, SuppressMethod, "()V");
+			writer.AddAbstractMethod(Access.Public, RegisterMethod, "()V");
+			writer.AddAbstractMethod(Access.Public, GuardedMethod, "(Ljava/lang/Object;)V");
+			AddHelper(writer);
+
+			writer = new ClassWriter(Version, Access.Public | Access.Final | Access.Super, FinalizersClass, "java/lang/Object");
+			writer.AddField(Access.Public | Access.Static | Access.Final, "due", "L" + Queue + ";");
+			writer.AddField(Access.Public | Access.Static | Access.Final, "pending", "L" + Counter + ";");
+
+			var code = writer.AddMethod(Access.Static, "<clinit>", "()V");
+			code.New(Queue);
+			code.Op(Opcode.Dup);
+			code.InvokeSpecial(Queue, "<init>", "()V");
+			code.PutStatic(FinalizersClass, "due", "L" + Queue + ";");
+			code.New(Counter);
+			code.Op(Opcode.Dup);
+			code.InvokeSpecial(Counter, "<init>", "()V");
+			code.PutStatic(FinalizersClass, "pending", "L" + Counter + ";");
+			code.Return();
+
+			code = writer.AddMethod(Access.Public | Access.Static, DueMethod, "(Ljava/lang/Object;)V");
+			code.GetStatic(FinalizersClass, "pending", "L" + Counter + ";");
+			code.InvokeVirtual(Counter, "incrementAndGet", "()I");
+			code.Op(Opcode.Pop);
+			code.GetStatic(FinalizersClass, "due", "L" + Queue + ";");
+			code.Load(code.Parameter(0));
+			code.InvokeVirtual(Queue, "add", "(Ljava/lang/Object;)Z");
+			code.Op(Opcode.Pop);
+			code.Return();
+
+			// an object of a class without a finalizer has nothing to suppress or to register
+			foreach (var (name, method) in new[] { ("suppress", SuppressMethod), ("register", RegisterMethod) })
+			{
+				code = writer.AddMethod(Access.Public | Access.Static, name, "(Ljava/lang/Object;)V");
+				var end = code.NewLabel();
+				code.Load(code.Parameter(0));
+				code.InstanceOf(FinalizedInterface);
+				code.Branch(Opcode.Ifeq, end);
+				code.Load(code.Parameter(0));
+				code.CheckCast(FinalizedInterface);
+				code.InvokeInterface(FinalizedInterface, method, "()V");
+				code.Mark(end);
+				code.Return();
+			}
+			AddHelper(writer);
+
+			string guarded = "L" + FinalizedInterface + ";";
+			writer = new ClassWriter(Version, Access.Public | Access.Final | Access.Super, GuardianClass, "java/lang/Object");
+			writer.AddField(Access.Private | Access.Final, "guarded", guarded);
+			code = writer.AddMethod(Access.Public, "<init>", "(" + guarded + ")V");
+			code.Load(code.This);
+			code.InvokeSpecial("java/lang/Object", "<init>", "()V");
+			code.Load(code.This);
+			code.Load(code.Parameter(0));
+			code.PutField(GuardianClass, "guarded", guarded);
+			code.Return();
+			code = writer.AddMethod(Access.Protected, "finalize", "()V");
+			code.Load(code.This);
+			code.GetField(GuardianClass, "guarded", guarded);
+			code.Load(code.This);
+			code.InvokeInterface(FinalizedInterface, GuardedMethod, "(Ljava/lang/Object;)V");
+			code.Return();
+			AddHelper(writer);
+			return true;
+		}
+	}
+
 	private bool? clones;
 
 	/// <summary>

@@ -51,6 +51,9 @@ public sealed class JavaEmitter : IEmitter
 			}
 
 			var main = EmitMain(state);
+
+			// the classes behind finalizers, also in a program that only calls what handles them
+			_ = state.Finalizers;
 			if (diagnostics.HasErrors) return result;
 
 			if (state.NotCompiled != 0)
@@ -121,6 +124,29 @@ public sealed class JavaEmitter : IEmitter
 			code.PutStatic(names.HomeClass(argumentsField.DeclaringType), names.FieldName(argumentsField), names.FieldDescriptor(argumentsField.FieldType));
 		}
 
+		// the thread that runs main, for Thread.CurrentThread, in a program that asks
+		if (state.Types.GetCoreType("IL2X.Runtime", "Startup").FindField("s_mainThread") is { IsUsed: true } mainThreadField)
+		{
+			code.InvokeStatic("java/lang/Thread", "currentThread", "()Ljava/lang/Thread;");
+			code.PutStatic(names.HomeClass(mainThreadField.DeclaringType), names.FieldName(mainThreadField), names.FieldDescriptor(mainThreadField.FieldType));
+		}
+
+		// Thread.GetApartmentState of the main thread reads what Main declares
+		if (state.Types.GetCoreType("IL2X.Runtime", "Startup").FindField("s_mainSingleThreaded") is { IsUsed: true } singleThreadedField
+			&& entry.Definition.CustomAttributes.Any(attribute => attribute.AttributeType.FullName == "System.STAThreadAttribute"))
+		{
+			code.PushInt(1);
+			code.PutStatic(names.HomeClass(singleThreadedField.DeclaringType), names.FieldName(singleThreadedField), names.FieldDescriptor(singleThreadedField.FieldType));
+		}
+
+		// the thread that runs finalizers, in a program with objects that have one
+		if (program.FinalizerStarter != null)
+		{
+			var finalizers = program.MethodsOf(state.Types.GetCoreType("IL2X.Runtime", "FinalizerNative")).FirstOrDefault(method => method.Name == "Start" && method.IsStatic && method.ParameterTypes.Count == 0)
+				?? throw new CompilationException("The core library has no IL2X.Runtime.FinalizerNative.Start, which a program with finalizers begins with");
+			code.InvokeStatic(names.HomeClass(finalizers.DeclaringType), names.MethodName(finalizers), names.MethodDescriptor(finalizers));
+		}
+
 		// module initializers run before any other code of their assembly
 		foreach (var initialized in program.ModuleInitializers)
 		{
@@ -142,13 +168,25 @@ public sealed class JavaEmitter : IEmitter
 		}
 		code.InvokeStatic(names.HomeClass(entry.DeclaringType), names.MethodName(entry), names.MethodDescriptor(entry));
 
+		// System.exit ends the threads that still run, and .NET waits for those that are no background threads
+		void WaitForThreads()
+		{
+			var wait = state.Export("threads.wait");
+			code.InvokeStatic(names.HomeClass(wait.DeclaringType), names.MethodName(wait), names.MethodDescriptor(wait));
+		}
+
 		if (entry.ReturnType.Kind != ResolvedTypeKind.Void)
 		{
+			int result = code.DeclareLocal("I");
+			code.Store(result);
+			WaitForThreads();
+			code.Load(result);
 			code.InvokeStatic("java/lang/System", "exit", "(I)V");
 		}
 		else if (state.Types.GetCoreType("System", "Environment").FindField("s_exitCode") is { IsUsed: true } exitCodeField)
 		{
 			// a Main that returns nothing ends the program with Environment.ExitCode, in a program that sets it
+			WaitForThreads();
 			code.GetStatic(names.HomeClass(exitCodeField.DeclaringType), names.FieldName(exitCodeField), names.FieldDescriptor(exitCodeField.FieldType));
 			code.InvokeStatic("java/lang/System", "exit", "(I)V");
 		}

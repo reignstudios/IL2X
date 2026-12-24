@@ -38,6 +38,84 @@ internal static class JavaRefs
 	public static string GetDescriptor(JavaKind kind) => "()" + ValueDescriptor(kind);
 	public static string SetDescriptor(JavaKind kind) => "(" + ValueDescriptor(kind) + ")V";
 
+	/// <summary>The method of the class of <see cref="RequireThreadStatics"/> that returns the object of the calling thread.</summary>
+	public const string ThreadStaticsGet = "get";
+
+	/// <summary>
+	/// The class that holds the thread static fields of a type, which the jar then has: an object of it has
+	/// the fields as instance fields, every thread has one object (a <c>java.lang.ThreadLocal</c> holds
+	/// them), and the static method <see cref="ThreadStaticsGet"/> returns the one of the calling thread,
+	/// made at the first call. So a field is zero or null for every thread that did not write it, as in .NET.
+	/// </summary>
+	/// <summary>
+	/// The method of the class of a type with thread static fields and a static constructor that does
+	/// nothing. Reading a thread static field touches no member of that class, so the JVM would not run the
+	/// static constructor before it: <see cref="ThreadStaticsGet"/> calls this method first.
+	/// </summary>
+	public const string TouchMethod = "$touch";
+
+	/// <summary>The class of the type has <see cref="TouchMethod"/>.</summary>
+	public static bool HasTouchMethod(JavaEmitState state, ResolvedType type) =>
+		type.StaticFields.Any(field => field.IsThreadStatic) && state.Program.MethodsOf(type).Any(method => method.IsStaticConstructor && method.Body != null);
+
+	public static string RequireThreadStatics(JavaEmitState state, ResolvedType type)
+	{
+		var names = state.Names;
+		string name = names.HomeClass(type) + "$threadstatic";
+		if (state.HasHelper(name)) return name;
+
+		const string Local = "local", LocalType = "Ljava/lang/ThreadLocal;";
+		string self = "L" + name + ";";
+		var writer = new ClassWriter(state.Version, Access.Public | Access.Final | Access.Super, name, "java/lang/Object");
+		state.AddHelper(writer);
+		writer.AddField(Access.Public | Access.Static | Access.Final, Local, LocalType);
+
+		var init = writer.AddMethod(Access.Public, "<init>", "()V");
+		init.Load(init.This);
+		init.InvokeSpecial("java/lang/Object", "<init>", "()V");
+		foreach (var field in type.StaticFields)
+		{
+			if (!field.IsThreadStatic) continue;
+			writer.AddField(Access.Public, names.FieldName(field), names.FieldDescriptor(field.FieldType));
+			if (field.FieldType.Kind != ResolvedTypeKind.Struct) continue;
+
+			// a place of a struct type owns an object
+			init.Load(init.This);
+			JavaTypeEmitter.NewInstance(state, init, field.FieldType);
+			init.PutField(name, names.FieldName(field), names.FieldDescriptor(field.FieldType));
+		}
+		init.Return();
+
+		var setup = writer.AddMethod(Access.Static, "<clinit>", "()V");
+		setup.New("java/lang/ThreadLocal");
+		setup.Op(Opcode.Dup);
+		setup.InvokeSpecial("java/lang/ThreadLocal", "<init>", "()V");
+		setup.PutStatic(name, Local, LocalType);
+		setup.Return();
+
+		var get = writer.AddMethod(Access.Public | Access.Static, ThreadStaticsGet, "()" + self);
+		int own = get.DeclareLocal(self);
+		var known = get.NewBlockLabel();
+		if (HasTouchMethod(state, type)) get.InvokeStatic(names.HomeClass(type), TouchMethod, "()V");
+		get.GetStatic(name, Local, LocalType);
+		get.InvokeVirtual("java/lang/ThreadLocal", "get", "()Ljava/lang/Object;");
+		get.CheckCast(name);
+		get.Store(own);
+		get.Load(own);
+		get.Branch(Opcode.Ifnonnull, known);
+		get.New(name);
+		get.Op(Opcode.Dup);
+		get.InvokeSpecial(name, "<init>", "()V");
+		get.Store(own);
+		get.GetStatic(name, Local, LocalType);
+		get.Load(own);
+		get.InvokeVirtual("java/lang/ThreadLocal", "set", "(Ljava/lang/Object;)V");
+		get.Mark(known);
+		get.Load(own);
+		get.Return();
+		return name;
+	}
+
 	/// <summary>The class of the references to values of this kind, which the jar then has.</summary>
 	public static string Require(JavaEmitState state, JavaKind kind)
 	{
