@@ -21,6 +21,9 @@ namespace System
 		/// </summary>
 		~Object() { }
 
+		/// <summary>The type of the object. See <see cref="Type"/> for what a type knows on this target.</summary>
+		public Type GetType() => RuntimeType.Of(this);
+
 		[NativeExtern(NativeTarget.Java, "toString")]
 		public extern virtual string? ToString();
 

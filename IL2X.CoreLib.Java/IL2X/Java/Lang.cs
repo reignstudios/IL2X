@@ -137,6 +137,12 @@ namespace IL2X.Java.Lang
 	[JavaClass("java/lang/ArrayStoreException")]
 	internal sealed class ArrayStoreException { private ArrayStoreException() { } }
 
+	[JavaClass("java/lang/ExceptionInInitializerError")]
+	internal sealed class ExceptionInInitializerError { private ExceptionInInitializerError() { } }
+
+	[JavaClass("java/lang/NoClassDefFoundError")]
+	internal sealed class NoClassDefFoundError { private NoClassDefFoundError() { } }
+
 	[JavaClass("java/lang/OutOfMemoryError")]
 	internal sealed class OutOfMemoryError { private OutOfMemoryError() { } }
 
@@ -150,6 +156,13 @@ namespace IL2X.Java.Lang
 	internal static class JavaArray
 	{
 		/// <summary>A new array with elements of this class, all zero or null.</summary>
+		/// <summary>An element as an object of Java (a number in the box Java has for it).</summary>
+		[NativeExtern(NativeTarget.Java, "java/lang/reflect/Array.get(Ljava/lang/Object;I)Ljava/lang/Object;")]
+		internal static extern object? Get(object array, int index);
+
+		[NativeExtern(NativeTarget.Java, "java/lang/reflect/Array.set(Ljava/lang/Object;ILjava/lang/Object;)V")]
+		internal static extern void Set(object array, int index, object? value);
+
 		[NativeExtern(NativeTarget.Java, "java/lang/reflect/Array.newInstance(Ljava/lang/Class;I)Ljava/lang/Object;")]
 		internal static extern object NewInstance(Class elementClass, int length);
 	}

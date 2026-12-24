@@ -62,6 +62,8 @@ public sealed class JavaEmitter : IEmitter
 			var jar = new JarWriter { MainClass = main.Name };
 			foreach (var writer in state.Classes) AddClass(jar, writer, diagnostics);
 			foreach (var writer in state.Helpers) AddClass(jar, writer, diagnostics);
+			if (state.ClassOf(state.Types.Delegate) != null) AddClass(jar, JavaMethodEmitter.EmitFunctionClass(state), diagnostics);
+			if (state.ClassOf(state.Types.TypeObjectFactory.DeclaringType) != null) AddClass(jar, JavaTypeTable.Emit(state), diagnostics);
 			AddClass(jar, main, diagnostics);
 			if (diagnostics.HasErrors) return result;
 

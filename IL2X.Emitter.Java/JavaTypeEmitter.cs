@@ -124,7 +124,7 @@ internal static class JavaTypeEmitter
 		// ---- what the class is
 		if (isInterface || hasObjects)
 		{
-			foreach (var implemented in type.Interfaces)
+			foreach (var implemented in hasObjects ? state.InterfacesOf(type) : [.. type.Interfaces])
 			{
 				if (names.JavaClassOf(implemented) is { } javaInterface) writer.AddInterface(javaInterface);
 				else if (state.ClassOf(implemented) != null) writer.AddInterface(names.HomeClass(implemented));
@@ -178,7 +178,7 @@ internal static class JavaTypeEmitter
 		bool initialized = false;
 		foreach (var method in state.Program.MethodsOf(type))
 		{
-			if (method.Body == null) continue;
+			if (method.Body == null && !JavaMethodEmitter.IsDelegateInvoke(method)) continue;
 			JavaMethodEmitter.Emit(state, writer, method);
 			initialized |= method.IsStaticConstructor;
 		}
@@ -198,6 +198,25 @@ internal static class JavaTypeEmitter
 		if (isValue && type.Kind == ResolvedTypeKind.Struct) EmitStructMethods(state, type, writer);
 		else if (isValue) EmitBoxMethod(state, type, writer);
 		if (type == state.Types.ValueType) EmitValueTypeMethods(state, writer);
+		if (type == state.Types.Enum || isValue && type.Kind == ResolvedTypeKind.Enum) EmitEnumMethods(state, type, writer);
+
+		// ---- what Delegate.Combine makes a delegate of the same type with
+		if (isClass && (type == state.Types.Delegate || type.IsDelegate))
+		{
+			string made = "()L" + names.HomeClass(state.Types.Delegate) + ";";
+			if (type.IsAbstract)
+			{
+				if (type == state.Types.Delegate) writer.AddAbstractMethod(Access.Public, JavaMethodEmitter.NewDelegateMethod, made);
+			}
+			else
+			{
+				var create = writer.AddMethod(Access.Public, JavaMethodEmitter.NewDelegateMethod, made);
+				create.New(name);
+				create.Op(Opcode.Dup);
+				create.InvokeSpecial(name, "<init>", "()V");
+				create.Return();
+			}
+		}
 
 		// ---- what is called on an object
 		if (isInterface)
@@ -244,6 +263,126 @@ internal static class JavaTypeEmitter
 	}
 
 	/// <summary>
+	/// What ValueType.Equals and ValueType.GetHashCode are in .NET, for a struct that does not say itself what
+	/// they are: <c>equals</c> compares field by field with an object of the same struct, and <c>hashCode</c>
+	/// is made of the hash codes of all fields. A field that is a reference is asked with its own
+	/// <c>equals</c> and <c>hashCode</c>; a floating point field is equal when its bits are, as .NET has it
+	/// for a struct without references.
+	/// </summary>
+	private static void EmitStructEquality(JavaEmitState state, ResolvedType type, ClassWriter writer)
+	{
+		var names = state.Names;
+		string name = names.HomeClass(type);
+		var objectType = state.Types.Object;
+		var equals = objectType.FindMethod("Equals", [objectType]);
+		var hashCode = objectType.FindMethod("GetHashCode", []);
+
+		bool Inherited(ResolvedMethod? declaration)
+		{
+			if (declaration == null) return false;
+			foreach (var slot in type.VTable)
+			{
+				if (slot.Declaration == declaration) return slot.Implementation.DeclaringType.Kind != ResolvedTypeKind.Struct;
+			}
+			return false;
+		}
+
+		if (Inherited(equals))
+		{
+			var code = writer.AddMethod(Access.Public, "equals", "(Ljava/lang/Object;)Z");
+			var differs = code.NewLabel();
+			code.Load(code.Parameter(0));
+			code.InstanceOf(name);
+			code.Branch(Opcode.Ifeq, differs);
+
+			int other = code.DeclareLocal("L" + name + ";");
+			code.Load(code.Parameter(0));
+			code.CheckCast(name);
+			code.Store(other);
+			foreach (var field in type.InstanceFields)
+			{
+				string fieldName = names.FieldName(field);
+				string fieldDescriptor = names.FieldDescriptor(field.FieldType);
+				code.Load(code.This);
+				code.GetField(name, fieldName, fieldDescriptor);
+				code.Load(other);
+				code.GetField(name, fieldName, fieldDescriptor);
+				switch (fieldDescriptor[0])
+				{
+					case 'J':
+						code.Op(Opcode.Lcmp);
+						code.Branch(Opcode.Ifne, differs);
+						break;
+					case 'F' or 'D':
+					{
+						// as float.Equals and double.Equals have it: the same number (0 and -0 are), or both no number
+						byte compare = fieldDescriptor[0] == 'F' ? Opcode.Fcmpl : Opcode.Dcmpl;
+						var same = code.NewLabel();
+						code.Op(compare);
+						code.Branch(Opcode.Ifeq, same);
+						foreach (int side in new[] { code.This, other })
+						{
+							for (int twice = 0; twice != 2; ++twice)
+							{
+								code.Load(side);
+								code.GetField(name, fieldName, fieldDescriptor);
+							}
+							code.Op(compare);
+							code.Branch(Opcode.Ifeq, differs);
+						}
+						code.Mark(same);
+						break;
+					}
+					case 'L' or '[':
+						code.InvokeStatic("java/util/Objects", "equals", "(Ljava/lang/Object;Ljava/lang/Object;)Z");
+						code.Branch(Opcode.Ifeq, differs);
+						break;
+					default:
+						code.Branch(Opcode.IfIcmpne, differs);
+						break;
+				}
+			}
+			code.PushInt(1);
+			code.Return();
+			code.Mark(differs);
+			code.PushInt(0);
+			code.Return();
+		}
+
+		if (Inherited(hashCode))
+		{
+			var code = writer.AddMethod(Access.Public, "hashCode", "()I");
+			code.PushInt(0);
+			foreach (var field in type.InstanceFields)
+			{
+				string fieldDescriptor = names.FieldDescriptor(field.FieldType);
+				code.PushInt(31);
+				code.Op(Opcode.Imul);
+				code.Load(code.This);
+				code.GetField(name, names.FieldName(field), fieldDescriptor);
+				switch (fieldDescriptor[0])
+				{
+					case 'J': code.InvokeStatic("java/lang/Long", "hashCode", "(J)I"); break;
+					// 0 added makes -0 the 0 it is equal to
+					case 'F':
+						code.PushFloat(0);
+						code.Op(Opcode.Fadd);
+						code.InvokeStatic("java/lang/Float", "hashCode", "(F)I");
+						break;
+					case 'D':
+						code.PushDouble(0);
+						code.Op(Opcode.Dadd);
+						code.InvokeStatic("java/lang/Double", "hashCode", "(D)I");
+						break;
+					case 'L' or '[': code.InvokeStatic("java/util/Objects", "hashCode", "(Ljava/lang/Object;)I"); break;
+				}
+				code.Op(Opcode.Iadd);
+			}
+			code.Return();
+		}
+	}
+
+	/// <summary>
 	/// The methods every struct class has. A variable, a field and an element of a struct type hold an
 	/// object of their own for as long as they exist, and a value is copied into it:
 	/// <c>$set</c> takes the fields of another object, <c>$copy</c> makes a new object with the same fields,
@@ -277,6 +416,8 @@ internal static class JavaTypeEmitter
 			}
 		}
 		set.Return();
+
+		EmitStructEquality(state, type, writer);
 
 		var copy = writer.AddMethod(Access.Public | Access.Final, CopyMethod, "()" + descriptor);
 		NewInstance(state, copy, type);
@@ -424,6 +565,63 @@ internal static class JavaTypeEmitter
 		reset.Return();
 	}
 
+	public const string BitsMethod = "$bits", WithMethod = "$with";
+
+	/// <summary>
+	/// What the class of an enum has for System.Enum, which does not know the type of the number:
+	/// <c>$bits</c> is the number as 64 bits (a signed one with its sign, an unsigned one without), and
+	/// <c>$with</c> makes an object of the same enum with another number. The class of System.Enum declares
+	/// the two.
+	/// </summary>
+	private static void EmitEnumMethods(JavaEmitState state, ResolvedType type, ClassWriter writer)
+	{
+		var names = state.Names;
+		string made = "(J)L" + names.HomeClass(state.Types.Enum) + ";";
+		if (type == state.Types.Enum)
+		{
+			writer.AddAbstractMethod(Access.Public, BitsMethod, "()J");
+			writer.AddAbstractMethod(Access.Public, WithMethod, made);
+			return;
+		}
+
+		string name = names.HomeClass(type);
+		string stored = names.FieldDescriptor(type);
+		var kind = type.ElementType!.Kind;
+
+		var bits = writer.AddMethod(Access.Public, BitsMethod, "()J");
+		bits.Load(bits.This);
+		bits.GetField(name, ValueField, stored);
+		if (stored != "J")
+		{
+			if (kind == ResolvedTypeKind.Byte)
+			{
+				bits.PushInt(255);
+				bits.Op(Opcode.Iand);
+			}
+			bits.Op(Opcode.I2l);
+			if (kind == ResolvedTypeKind.UInt32)
+			{
+				bits.PushLong(0xFFFFFFFFL);
+				bits.Op(Opcode.Land);
+			}
+		}
+		bits.Return();
+
+		var with = writer.AddMethod(Access.Public, WithMethod, made);
+		NewInstance(state, with, type);
+		with.Op(Opcode.Dup);
+		with.Load(with.Parameter(0));
+		if (stored != "J")
+		{
+			with.Op(Opcode.L2i);
+			if (stored == "B") with.Op(Opcode.I2b);
+			else if (stored == "S") with.Op(Opcode.I2s);
+			else if (stored == "C") with.Op(Opcode.I2c);
+		}
+		with.PutField(name, ValueField, stored);
+		with.Return();
+	}
+
 	/// <summary><c>$box</c> of a primitive type or an enum: the object that holds a number of the type.</summary>
 	private static void EmitBoxMethod(JavaEmitState state, ResolvedType type, ClassWriter writer)
 	{
@@ -436,6 +634,54 @@ internal static class JavaTypeEmitter
 		box.Load(box.Parameter(0));
 		box.PutField(name, ValueField, names.FieldDescriptor(type));
 		box.Return();
+
+		if (!UnboxesLoosely(type)) return;
+
+		// $unbox: the number in a box of this type, or of a type .NET takes for it
+		string stored = names.FieldDescriptor(type);
+		var kind = JavaNames.Underlying(type).Kind;
+		var unbox = writer.AddMethod(Access.Public | Access.Static, UnboxMethod, "(Ljava/lang/Object;)" + names.Descriptor(type));
+		var classes = new List<string> { name };
+		foreach (var other in state.Program.UsedTypes)
+		{
+			if (other != type && other.IsBoxed && UnboxesLoosely(other) && JavaNames.Underlying(other).Kind == kind && IsValueClass(state, other)) classes.Add(names.HomeClass(other));
+		}
+		classes.Add(name);
+		for (int i = 0; i < classes.Count; ++i)
+		{
+			// the last one takes every object: the JVM throws for null and for an object of another class
+			Label? next = null;
+			if (i + 1 < classes.Count)
+			{
+				next = unbox.NewLabel();
+				unbox.Load(unbox.Parameter(0));
+				unbox.InstanceOf(classes[i]);
+				unbox.Branch(Opcode.Ifeq, next);
+			}
+			unbox.Load(unbox.Parameter(0));
+			unbox.CheckCast(classes[i]);
+			unbox.GetField(classes[i], ValueField, stored);
+			if (kind == ResolvedTypeKind.Byte)
+			{
+				unbox.PushInt(255);
+				unbox.Op(Opcode.Iand);
+			}
+			unbox.Return();
+			if (next != null) unbox.Mark(next);
+		}
+	}
+
+	public const string UnboxMethod = "$unbox";
+
+	/// <summary>
+	/// Unboxing takes the box of another type for the type, as .NET does: an enum and the integer type it
+	/// is stored as are unboxed as each other, and so are two enums that are stored as the same type.
+	/// (A type test is exact: a boxed enum is no <c>int</c> to <c>is</c>.)
+	/// </summary>
+	public static bool UnboxesLoosely(ResolvedType type)
+	{
+		return JavaNames.Underlying(type).Kind is ResolvedTypeKind.SByte or ResolvedTypeKind.Byte or ResolvedTypeKind.Int16 or ResolvedTypeKind.UInt16
+			or ResolvedTypeKind.Int32 or ResolvedTypeKind.UInt32 or ResolvedTypeKind.Int64 or ResolvedTypeKind.UInt64;
 	}
 
 	/// <summary>
@@ -455,13 +701,16 @@ internal static class JavaTypeEmitter
 		}
 	}
 
-	private static bool HasCode(JavaEmitState state, ResolvedMethod method) => method.Body != null && state.ClassOf(method.DeclaringType) != null;
+	private static bool HasCode(JavaEmitState state, ResolvedMethod method)
+	{
+		return (method.Body != null || JavaMethodEmitter.IsDelegateInvoke(method)) && state.ClassOf(method.DeclaringType) != null;
+	}
 
 	/// <summary>
 	/// The method can be called as a static method of the class of its type: it has code, or it is a member
 	/// of Java declared by a type with a class of its own, which then gets a static method that calls it.
 	/// </summary>
-	private static bool IsCallable(JavaEmitState state, ResolvedMethod method)
+	public static bool IsCallable(JavaEmitState state, ResolvedMethod method)
 	{
 		if (HasCode(state, method)) return true;
 		if (method.Body != null || state.Names.IsJavaClass(method.DeclaringType)) return false;
@@ -522,7 +771,7 @@ internal static class JavaTypeEmitter
 		var names = state.Names;
 		var written = new HashSet<string>(StringComparer.Ordinal);
 
-		foreach (var implemented in type.Interfaces)
+		foreach (var implemented in state.InterfacesOf(type))
 		{
 			if (names.IsJavaClass(implemented) || state.ClassOf(implemented) == null) continue;
 			bool inherited = type.BaseType is { } baseType && baseType.Implements(implemented) && !names.IsJavaClass(baseType);

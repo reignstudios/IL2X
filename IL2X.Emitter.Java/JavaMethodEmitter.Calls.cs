@@ -15,7 +15,11 @@ internal sealed partial class JavaMethodEmitter
 	private void EmitCall(IRCall call)
 	{
 		var called = call.Method;
-		if (call.Kind == IRCallKind.GenericVirtual) throw NotYet("Generic virtual methods");
+		if (IsDelegateConstructor(called))
+		{
+			EmitDelegateConstructor(call);
+			return;
+		}
 
 		if (state.BindingOf(called) is { } binding)
 		{
@@ -23,9 +27,9 @@ internal sealed partial class JavaMethodEmitter
 			return;
 		}
 
-		if (!called.HasILBody && !called.IsAbstract)
+		if (!called.HasILBody && !called.IsAbstract && !IsDelegateInvoke(called))
 		{
-			if (called.DeclaringType.IsDelegate) throw NotYet("Delegates and function pointers");
+			if (called.DeclaringType.IsDelegate) throw NotYet("Asynchronous calls of delegates (BeginInvoke, EndInvoke)");
 			throw NotYet($"A method without code that is no member of a class of Java ({called.FullName})");
 		}
 
@@ -67,7 +71,11 @@ internal sealed partial class JavaMethodEmitter
 			}
 
 			case IRCallKind.Interface or IRCallKind.Virtual when owner.IsInterface && !called.IsStatic:
-				code.InvokeInterface(names.HomeClass(owner), names.SlotName(called), names.SlotDescriptor(called));
+				InvokeInterface(state, code, called);
+				break;
+
+			case IRCallKind.GenericVirtual:
+				InvokeGenericVirtual(state, code, called);
 				break;
 
 			default:
@@ -97,6 +105,177 @@ internal sealed partial class JavaMethodEmitter
 	/// Adds a static method with the name and the descriptor a method with code would have, for a method
 	/// that is a member of Java: what a slot of a box calls (the <c>ToString</c> of a boxed int).
 	/// </summary>
+	// ------------------------------------------------------------------ generic virtual methods
+
+	/// <summary>
+	/// Calls a generic virtual method, with the object and the arguments on the stack: through a static
+	/// method of the type that declares it, <c>&lt;method&gt;$d</c>, which compares the class of the object
+	/// with the class of every type of the program the object can be of and calls what that type implements
+	/// the method with. (A class cannot have a method for every instantiation of a generic method in
+	/// advance, but the whole program is known, so the set of types is closed.) An object of no listed
+	/// class is not reached; the method throws InvalidCastException for one, as the other targets do.
+	/// </summary>
+	public static void InvokeGenericVirtual(JavaEmitState state, CodeBuilder code, ResolvedMethod declaration)
+	{
+		var names = state.Names;
+		var owner = declaration.DeclaringType;
+		string home = names.HomeClass(owner), name = names.MethodName(declaration) + "$d", descriptor = names.MethodDescriptor(declaration);
+
+		if (state.ArrayDispatchers.Add(("generic", declaration)))
+		{
+			var writer = state.ClassOf(owner) ?? throw new CompilationException($"{declaration.FullName}: the type of a generic virtual method has no class");
+			var made = writer.AddMethod(Access.Public | Access.Static, name, descriptor);
+			int classOf = made.DeclareLocal("Ljava/lang/Class;");
+			made.Load(made.Parameter(0));
+			made.InvokeVirtual("java/lang/Object", "getClass", "()Ljava/lang/Class;");
+			made.Store(classOf);
+
+			foreach (var candidate in state.Program.UsedTypes)
+			{
+				if (!(candidate.IsConstructed || candidate.IsBoxed) || candidate.IsArray || !candidate.IsAssignableTo(owner)) continue;
+				var implementation = candidate.FindGenericVirtualImplementation(declaration);
+				if (implementation == null || !JavaTypeEmitter.IsCallable(state, implementation)) continue;
+
+				bool value = candidate.IsValueType;
+				if (value && !JavaTypeEmitter.IsValueClass(state, candidate)) continue;
+				string candidateClass = value ? names.HomeClass(candidate) : names.ClassName(candidate);
+
+				var next = made.NewLabel();
+				made.Load(classOf);
+				made.PushClass(candidateClass);
+				made.Branch(Opcode.IfAcmpne, next);
+
+				made.Load(made.Parameter(0));
+				made.CheckCast(candidateClass);
+				if (value && implementation.DeclaringType == candidate && JavaNames.PassesThisByValue(candidate))
+				{
+					made.GetField(candidateClass, JavaTypeEmitter.ValueField, names.FieldDescriptor(candidate));
+					if (JavaNames.Underlying(candidate).Kind == ResolvedTypeKind.Byte)
+					{
+						made.PushInt(255);
+						made.Op(Opcode.Iand);
+					}
+				}
+				for (int i = 0; i < declaration.ParameterTypes.Count; ++i) made.Load(made.Parameter(i + 1));
+				made.InvokeStatic(names.HomeClass(implementation.DeclaringType), names.MethodName(implementation), names.MethodDescriptor(implementation), implementation.DeclaringType.IsInterface);
+				made.Return();
+				made.Mark(next);
+			}
+
+			made.New("java/lang/ClassCastException");
+			made.Op(Opcode.Dup);
+			made.InvokeSpecial("java/lang/ClassCastException", "<init>", "()V");
+			made.Throw();
+		}
+		code.InvokeStatic(home, name, descriptor, owner.IsInterface);
+	}
+
+	// ------------------------------------------------------------------ arrays behind interfaces
+
+	public const string IsMethod = "$is", ArrayCallSuffix = "$a";
+
+	/// <summary>
+	/// Calls a method of an interface, with the object and the arguments on the stack. An interface arrays
+	/// implement in .NET (<see cref="JavaNames.IsArrayInterface"/>) is called through a static method of
+	/// the interface, <c>&lt;method&gt;$a</c>: it calls the method of the interface when the object is of
+	/// a class that implements it, and for an array the method of the core library that implements the
+	/// interface for arrays (IL2X.Runtime.SZArrayHelper&lt;T&gt;, whose methods run with the array as their
+	/// object). An interface no array type of the program implements is called directly.
+	/// </summary>
+	public static void InvokeInterface(JavaEmitState state, CodeBuilder code, ResolvedMethod method)
+	{
+		var names = state.Names;
+		var owner = method.DeclaringType;
+		string home = names.HomeClass(owner), name = names.SlotName(method), descriptor = names.SlotDescriptor(method);
+		var arrays = state.ArraysOf(owner);
+		if (arrays.Count == 0)
+		{
+			code.InvokeInterface(home, name, descriptor);
+			return;
+		}
+
+		string taken = "(Ljava/lang/Object;" + descriptor.Substring(1);
+		if (state.ArrayDispatchers.Add(method))
+		{
+			var made = state.ClassOf(owner)!.AddMethod(Access.Public | Access.Static, name + ArrayCallSuffix, taken);
+			var direct = made.NewLabel();
+			made.Load(made.Parameter(0));
+			made.InstanceOf(home);
+			made.Branch(Opcode.Ifne, direct);
+
+			var seen = new HashSet<string>(StringComparer.Ordinal);
+			foreach (var array in arrays)
+			{
+				string arrayClass = names.FieldDescriptor(array);
+				var implementation = array.FindInterfaceImplementation(method);
+				if (implementation == null || !JavaTypeEmitter.IsCallable(state, implementation) || !seen.Add(arrayClass)) continue;
+
+				var next = made.NewLabel();
+				made.Load(made.Parameter(0));
+				made.InstanceOf(arrayClass);
+				made.Branch(Opcode.Ifeq, next);
+				made.Load(made.Parameter(0));
+				for (int i = 0; i < method.ParameterTypes.Count; ++i) made.Load(made.Parameter(i + 1));
+				made.InvokeStatic(names.HomeClass(implementation.DeclaringType), names.MethodName(implementation), names.MethodDescriptor(implementation));
+				made.Return();
+				made.Mark(next);
+			}
+
+			// an object of a class, null (the JVM throws as for every call) or an object that is neither (the cast throws)
+			made.Mark(direct);
+			made.Load(made.Parameter(0));
+			made.CheckCast(home);
+			for (int i = 0; i < method.ParameterTypes.Count; ++i) made.Load(made.Parameter(i + 1));
+			made.InvokeInterface(home, name, descriptor);
+			made.Return();
+		}
+		code.InvokeStatic(home, name + ArrayCallSuffix, taken, true);
+	}
+
+	/// <summary>
+	/// With a reference on the stack: 1 when it is an object of the type, else 0. For an interface arrays
+	/// implement that is the static method <c>$is</c> of the interface, which knows the array types of the
+	/// program that do.
+	/// </summary>
+	public static void EmitTypeTest(JavaEmitState state, CodeBuilder code, ResolvedType target, string targetClass)
+	{
+		var arrays = target.IsInterface ? state.ArraysOf(target) : [];
+		if (arrays.Count == 0)
+		{
+			code.InstanceOf(targetClass);
+			return;
+		}
+
+		var names = state.Names;
+		string home = names.HomeClass(target);
+		if (state.ArrayDispatchers.Add(target))
+		{
+			var made = state.ClassOf(target)!.AddMethod(Access.Public | Access.Static, IsMethod, "(Ljava/lang/Object;)Z");
+			var classes = new List<string> { home };
+			foreach (var array in arrays)
+			{
+				string arrayClass = names.FieldDescriptor(array);
+				if (!classes.Contains(arrayClass)) classes.Add(arrayClass);
+			}
+			foreach (string tested in classes)
+			{
+				var next = made.NewLabel();
+				made.Load(made.Parameter(0));
+				made.InstanceOf(tested);
+				made.Branch(Opcode.Ifeq, next);
+				made.PushInt(1);
+				made.Return();
+				made.Mark(next);
+			}
+			made.PushInt(0);
+			made.Return();
+		}
+		code.InvokeStatic(home, IsMethod, "(Ljava/lang/Object;)Z", true);
+	}
+
+	/// <summary>The interface is one a value of which can be an array of the program.</summary>
+	private bool CanBeArray(ResolvedType target) => target.IsInterface && state.ArraysOf(target).Count != 0;
+
 	public static void EmitBoundWrapper(JavaEmitState state, ClassWriter writer, ResolvedMethod method, JavaBinding binding)
 	{
 		var code = writer.AddMethod(Access.Public | Access.Static, state.Names.MethodName(method), state.Names.MethodDescriptor(method));

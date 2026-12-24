@@ -59,6 +59,80 @@ internal sealed class JavaEmitState
 	/// <summary>The members of Java that got a static method to be called through (JavaMethodEmitter.EmitBoundWrapper).</summary>
 	public HashSet<ResolvedMethod> Wrapped { get; } = [];
 
+	/// <summary>The classes that stand for a method in a delegate, by the method and whether the object it is called on picks the implementation (JavaMethodEmitter.RequireFunction).</summary>
+	public Dictionary<(ResolvedMethod Method, bool Dispatched), string> Functions { get; } = [];
+
+	/// <summary>The descriptors of the methods of IL2X/Function: one for each form of call the delegates of the program have.</summary>
+	public HashSet<string> FunctionShapes { get; } = new(StringComparer.Ordinal);
+
+	private Dictionary<Mono.Cecil.TypeDefinition, List<ResolvedType>>? variantInterfaces;
+
+	/// <summary>
+	/// The interfaces of the class and, behind them, the ones its objects are used through by variance
+	/// without the type implementing them (a List&lt;Dog&gt; as an IEnumerable&lt;Animal&gt;): the interfaces
+	/// with variant type parameters the program casts to or calls through, where one of the interfaces of
+	/// the type can stand for them. The class of Java implements them all, since the JVM knows no variance.
+	/// </summary>
+	public List<ResolvedType> InterfacesOf(ResolvedType type)
+	{
+		if (variantInterfaces == null)
+		{
+			variantInterfaces = [];
+			foreach (var used in Program.UsedTypes)
+			{
+				if (!used.IsVariantTarget || !used.IsVariantInterface) continue;
+				if (!variantInterfaces.TryGetValue(used.Definition!, out var list)) variantInterfaces.Add(used.Definition!, list = []);
+				list.Add(used);
+			}
+		}
+
+		var result = new List<ResolvedType>(type.Interfaces);
+		if (variantInterfaces.Count == 0) return result;
+		foreach (var implemented in type.Interfaces)
+		{
+			if (!implemented.IsVariantInterface || !variantInterfaces.TryGetValue(implemented.Definition!, out var candidates)) continue;
+			foreach (var candidate in candidates)
+			{
+				if (candidate == type || result.Contains(candidate) || type.FindVariantOf(candidate) == null) continue;
+				result.Add(candidate);
+			}
+		}
+		return result;
+	}
+
+	private readonly Dictionary<ResolvedType, List<ResolvedType>> arraysOf = [];
+	private List<ResolvedType>? arrayTypes;
+
+	/// <summary>
+	/// The array types of the program whose objects can be used through the interface
+	/// (<see cref="JavaNames.IsArrayInterface"/>); empty for an interface no array of the program implements.
+	/// </summary>
+	public List<ResolvedType> ArraysOf(ResolvedType interfaceType)
+	{
+		if (arraysOf.TryGetValue(interfaceType, out var result)) return result;
+		result = [];
+		if (JavaNames.IsArrayInterface(interfaceType) && ClassOf(interfaceType) != null)
+		{
+			arrayTypes ??= [.. Program.UsedTypes.Where(type => type.IsSZArray && type.ElementType is { IsPointerLike: false, Kind: not ResolvedTypeKind.Void } element
+				&& (!element.IsArray || element.IsSZArray))];
+			foreach (var array in arrayTypes)
+			{
+				if (array.Implements(interfaceType)) result.Add(array);
+			}
+		}
+		arraysOf.Add(interfaceType, result);
+		return result;
+	}
+
+	/// <summary>The interface methods and the interfaces that got a static method that asks whether the object is an array (JavaMethodEmitter.InvokeInterface).</summary>
+	public HashSet<object> ArrayDispatchers { get; } = [];
+
+	/// <summary>The number of each type the program has a System.Type of (<see cref="JavaTypeTable"/>).</summary>
+	public Dictionary<ResolvedType, int> TypeNumbers { get; } = [];
+
+	/// <summary>The types with a number, in the order of their numbers.</summary>
+	public List<ResolvedType> DescribedTypes { get; } = [];
+
 	/// <summary>The class of the references to a field, by the class of the field and its name.</summary>
 	public Dictionary<string, string> FieldRefs { get; } = new(StringComparer.Ordinal);
 

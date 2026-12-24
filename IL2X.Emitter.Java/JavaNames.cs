@@ -243,6 +243,25 @@ internal sealed class JavaNames
 	}
 
 	/// <summary>
+	/// An interface arrays implement in .NET (IEnumerable&lt;T&gt;, IList&lt;T&gt; and their like). An array
+	/// of the JVM implements none of them, so a value of such an interface can be an array: a call through
+	/// the interface, a type test and a cast ask for that (JavaMethodEmitter.InvokeInterface), and an array
+	/// with elements of such an interface is an array of <c>java.lang.Object</c> to the JVM, which would
+	/// refuse to store an array in any other.
+	/// </summary>
+	public static bool IsArrayInterface(ResolvedType type)
+	{
+		if (!type.IsInterface || type.Definition is not { } definition) return false;
+		return definition.Namespace switch
+		{
+			"System.Collections.Generic" => definition.Name is "IEnumerable`1" or "ICollection`1" or "IList`1" or "IReadOnlyCollection`1" or "IReadOnlyList`1",
+			"System.Collections" => definition.Name is "IEnumerable" or "ICollection" or "IList" or "IStructuralComparable" or "IStructuralEquatable",
+			"System" => definition.Name is "ICloneable",
+			_ => false
+		};
+	}
+
+	/// <summary>
 	/// The descriptor of a value of the type where it is stored: a field, an element of an array. A byte is
 	/// the signed byte of the JVM there, with the same bits, and whoever reads it makes it 0 to 255 again.
 	/// </summary>
@@ -261,9 +280,12 @@ internal sealed class JavaNames
 			case ResolvedTypeKind.Double: return "D";
 			case ResolvedTypeKind.Enum: return FieldDescriptor(type.ElementType!);
 			case ResolvedTypeKind.Class or ResolvedTypeKind.Interface or ResolvedTypeKind.Struct: return "L" + ClassName(type) + ";";
-			case ResolvedTypeKind.Array when type.IsSZArray: return "[" + FieldDescriptor(type.ElementType!);
+			case ResolvedTypeKind.Array when type.IsSZArray: return IsArrayInterface(type.ElementType!) ? "[Ljava/lang/Object;" : "[" + FieldDescriptor(type.ElementType!);
 			case ResolvedTypeKind.ByRef when type.ElementType is { Kind: ResolvedTypeKind.Struct } named: return FieldDescriptor(named);
 			case ResolvedTypeKind.ByRef when type.ElementType is { IsPointerLike: false } named: return "L" + JavaRefs.ClassOf(KindOf(named)) + ";";
+
+			// the address of a method is an object that calls it (JavaMethodEmitter.RequireFunction)
+			case ResolvedTypeKind.FunctionPointer: return "LIL2X/Function;";
 
 			// what the target has no values of yet; code that uses one is refused where it is written
 			case ResolvedTypeKind.Pointer: return "J";

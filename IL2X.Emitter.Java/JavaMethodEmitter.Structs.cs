@@ -326,6 +326,15 @@ internal sealed partial class JavaMethodEmitter
 	private void EmitNumberIn(IRUnbox unbox)
 	{
 		var type = unbox.ValueType;
+		if (JavaTypeEmitter.UnboxesLoosely(type) && JavaTypeEmitter.IsValueClass(state, type))
+		{
+			// the box can be one of an enum for its integer type and the other way round
+			Kind(type);
+			Emit(unbox.Value);
+			state.Boxes.Add(type);
+			code.InvokeStatic(names.HomeClass(type), JavaTypeEmitter.UnboxMethod, "(Ljava/lang/Object;)" + names.Descriptor(type));
+			return;
+		}
 		EmitUnboxed(unbox);
 		code.GetField(names.HomeClass(type), JavaTypeEmitter.ValueField, names.FieldDescriptor(type));
 		MaskLoaded(type);

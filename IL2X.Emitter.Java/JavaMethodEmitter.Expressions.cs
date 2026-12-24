@@ -46,6 +46,12 @@ internal sealed partial class JavaMethodEmitter
 			case JavaKind.Reference:
 				if (source != JavaKind.Reference) throw JavaNotSupportedException.Unsafe("a number that is used as a reference");
 				if (NeedsCast(from, to, expression)) code.CheckCast(ClassForCast(to));
+				else if (from.IsArray && JavaNames.Referent(to).IsInterface && expression is not IRConstNull)
+				{
+					// an array where an interface is declared (a T[] as an IEnumerable<T>): to the verifier an array is
+					// of no interface but the two Java gives it, so it is told to forget what the reference is
+					code.CheckCast("java/lang/Object");
+				}
 				return;
 
 			case JavaKind.Int:
@@ -170,6 +176,7 @@ internal sealed partial class JavaMethodEmitter
 	private string ClassForCast(ResolvedType type)
 	{
 		if (type.Kind == ResolvedTypeKind.Array) return names.FieldDescriptor(type);
+		if (type.Kind == ResolvedTypeKind.FunctionPointer) return FunctionClass;
 		type = JavaNames.Referent(type);
 		if (type.Kind == ResolvedTypeKind.ByRef) return JavaRefs.ClassOf(JavaNames.KindOf(type.ElementType!));
 
@@ -292,7 +299,7 @@ internal sealed partial class JavaMethodEmitter
 					code.InvokeStatic(names.HomeClass(create.Type.ElementType!), JavaTypeEmitter.ArrayMethod, "(I)" + names.FieldDescriptor(create.Type));
 					break;
 				}
-				code.NewArray(names.FieldDescriptor(create.Type.ElementType!));
+				code.NewArray(names.FieldDescriptor(create.Type).Substring(1));
 				break;
 
 			case IRAllocateObject:
@@ -311,7 +318,20 @@ internal sealed partial class JavaMethodEmitter
 
 			case IRCastClass cast:
 				Emit(cast.Value);
-				if (ClassForCast(cast.TargetType) != "java/lang/Object" || cast.TargetType.IsInterface) code.CheckCast(CastTarget(cast.TargetType));
+				if (CanBeArray(cast.TargetType))
+				{
+					// an array of the program that implements the interface passes; for anything else the cast decides
+					var passed = code.NewLabel();
+					string interfaceClass = CastTarget(cast.TargetType);
+					code.Op(Opcode.Dup);
+					EmitTypeTest(state, code, cast.TargetType, interfaceClass);
+					code.Branch(Opcode.Ifne, passed);
+					code.Op(Opcode.Dup);
+					code.CheckCast(interfaceClass);
+					code.Op(Opcode.Pop);
+					code.Mark(passed);
+				}
+				else if (ClassForCast(cast.TargetType) != "java/lang/Object" || cast.TargetType.IsInterface) code.CheckCast(CastTarget(cast.TargetType));
 				break;
 
 			case IRIsInstance test:
@@ -321,17 +341,25 @@ internal sealed partial class JavaMethodEmitter
 				var done = code.NewLabel();
 				Emit(test.Value);
 				code.Op(Opcode.Dup);
-				code.InstanceOf(target);
+				EmitTypeTest(state, code, test.TargetType, target);
 				code.Branch(Opcode.Ifne, done);
 				code.Op(Opcode.Pop);
 				code.PushNull();
 				code.Mark(done);
-				code.CheckCast(target);
+				if (!CanBeArray(test.TargetType)) code.CheckCast(target);
 				break;
 			}
 
-			case IRLoadToken or IRTypeObject:
-				throw NotYet("typeof and the handles of types, fields and methods");
+			case IRTypeObject typeObject:
+			{
+				// the Type with the number of the type (JavaTypeTable)
+				var factory = state.Types.TypeObjectFactory;
+				code.PushInt(JavaTypeTable.NumberOf(state, typeObject.Described));
+				code.InvokeStatic(names.HomeClass(factory.DeclaringType), names.MethodName(factory), names.MethodDescriptor(factory));
+				break;
+			}
+			case IRLoadToken:
+				throw NotYet("The handles of types, fields and methods");
 			// ---- the address of any other place is an object that reads and writes it
 			case IRVariableAddress address:
 				if (!cells.Contains(address.Variable)) throw new InvalidOperationException($"the address of the variable {address.Variable.Name ?? address.Variable.Index.ToString()} is handed on, which the emitter did not foresee");
@@ -349,8 +377,14 @@ internal sealed partial class JavaMethodEmitter
 			case IRUnbox unbox:
 				EmitBoxRef(unbox);
 				break;
-			case IRFunctionPointer or IRVirtualFunctionPointer or IRCallIndirect:
-				throw NotYet("Delegates and function pointers");
+			case IRFunctionPointer pointer:
+				EmitFunction(pointer);
+				break;
+			case IRVirtualFunctionPointer pointer:
+				EmitFunction(pointer);
+				break;
+			case IRCallIndirect:
+				throw JavaNotSupportedException.Unsafe("a call through a function pointer");
 			case IRCaughtException caught:
 				EmitCaughtException(caught);
 				break;
@@ -639,7 +673,7 @@ internal sealed partial class JavaMethodEmitter
 		if (condition is IRIsInstance test)
 		{
 			Emit(test.Value);
-			code.InstanceOf(CastTarget(test.TargetType));
+			EmitTypeTest(state, code, test.TargetType, CastTarget(test.TargetType));
 			code.Branch(whenTrue ? Opcode.Ifne : Opcode.Ifeq, target);
 			return;
 		}
@@ -705,7 +739,7 @@ internal sealed partial class JavaMethodEmitter
 				if (value is IRIsInstance test)
 				{
 					Emit(test.Value);
-					code.InstanceOf(CastTarget(test.TargetType));
+					EmitTypeTest(state, code, test.TargetType, CastTarget(test.TargetType));
 					code.Branch(jumpWhenEqual ? Opcode.Ifeq : Opcode.Ifne, target);
 					return;
 				}

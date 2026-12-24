@@ -472,7 +472,7 @@ A program that throws as a matter of course and has few `finally` blocks on the 
 
 `--target java` writes the program as class files of the JVM, packed into one jar that `java -jar` runs on any system and any processor. The compiler writes the class files itself: it writes no Java source and runs no Java compiler, so **publishing needs no Java on the machine**. Only running the program does.
 
-**The target is under construction.** It compiles programs of classes, interfaces, structs, enums, arrays, strings and numbers, with boxing, `ref`, `out` and `in`, exception handling (`try`, `catch`, `finally`, `when`) and checked arithmetic. What it does not compile yet (delegates, `typeof` and reflection, generic virtual methods, arrays of more than one dimension, thread static fields, and most of the library: its core library has few types so far) does not stop a publish: each method that uses such a thing becomes a method that throws when it is reached, with a warning that names it, and the run ends with their count. With `--strict` each is an error and no jar is written. [SPEC.md](SPEC.md#programs-of-the-java-target) says how a program of this target behaves.
+**The target is under construction.** It compiles programs of classes, interfaces, structs, enums, arrays, strings and numbers, with generics, delegates and lambdas, boxing, `ref`, `out` and `in`, spans over arrays, exception handling (`try`, `catch`, `finally`, `when`), checked arithmetic, `typeof` and `GetType`, and its core library has the collections (`List<T>`, `Dictionary<TKey, TValue>`, `HashSet<T>`, `Queue<T>`, `Stack<T>`, ...), `StringBuilder`, tuples, `Nullable<T>` and LINQ over objects. What it does not compile yet (arrays of more than one dimension, thread static fields, a `params` parameter that is a span, reflection over members, formats of numbers (`ToString("X")`), threads, tasks, files, dates, `decimal` and much else of the library) does not stop a publish: each method that uses such a thing becomes a method that throws when it is reached, with a warning that names it, and the run ends with their count. With `--strict` each is an error and no jar is written. [SPEC.md](SPEC.md#programs-of-the-java-target) says how a program of this target behaves.
 
 ```
 il2x publish App.dll --target java -o out
@@ -480,7 +480,7 @@ java -jar out/java/bin/App.jar
 ```
 
 ```
-warning: Delegates and function pointers: not supported by the Java target yet (throws NotSupportedException when reached) [Program::Main()]
+warning: Multi-dimensional arrays: not supported by the Java target yet (throws NotSupportedException when reached) [Program::Main()]
 ```
 
 The jar is `<output>/java/bin/<Program>.jar`, and it is the whole program: its classes, those of the core library it uses, and a manifest that names the class to start (`IL2X/Main`). The same program gives the same jar, byte for byte.

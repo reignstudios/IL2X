@@ -10,7 +10,7 @@ namespace System
 	/// of Java here; everything else is written with those.
 	/// </summary>
 	[JavaClass("java/lang/String")]
-	public sealed class String : IComparable, IComparable<string?>, IEquatable<string?>
+	public sealed partial class String : IComparable, IComparable<string?>, IEquatable<string?>
 	{
 		public static readonly string Empty = "";
 

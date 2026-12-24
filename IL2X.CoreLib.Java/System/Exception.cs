@@ -30,6 +30,20 @@ namespace System
 
 		public Exception? InnerException => _innerException;
 
+		/// <summary>The exception at the end of the chain of inner exceptions; the exception itself when it has none.</summary>
+		public virtual Exception GetBaseException()
+		{
+			Exception current = this;
+			while (current._innerException != null) current = current._innerException;
+			return current;
+		}
+
+		/// <summary>Deviation from .NET: empty. Where an exception was thrown is known to the JVM, which prints it for one nobody catches.</summary>
+		public virtual string? StackTrace => null;
+
+		public int HResult { get; set; }
+		public virtual string? Source { get; set; }
+
 		// the name of the class, which is the name of the type for one that is not generic and not nested
 		private string TypeName => Class.Of(this).GetName();
 
@@ -161,6 +175,25 @@ namespace System
 		public ArgumentOutOfRangeException(string? paramName) : base("Specified argument was out of the range of valid values.", paramName) { }
 		public ArgumentOutOfRangeException(string? paramName, string? message) : base(message, paramName) { }
 		public ArgumentOutOfRangeException(string? message, Exception? innerException) : base(message, innerException) { }
+	}
+
+	/// <summary>
+	/// A static constructor has thrown. The access that ran the constructor throws this, and so does every
+	/// later access to the type, with the exception of the constructor as <see cref="Exception.InnerException"/>.
+	/// </summary>
+	public sealed class TypeInitializationException : SystemException
+	{
+		private readonly string _typeName;
+
+		public TypeInitializationException(string? fullTypeName, Exception? innerException)
+			: base(null, innerException)
+		{
+			_typeName = fullTypeName ?? "";
+		}
+
+		public string TypeName => _typeName;
+
+		public override string Message => "The type initializer for '" + TypeName + "' threw an exception.";
 	}
 
 	public class ArrayTypeMismatchException : SystemException

@@ -269,6 +269,53 @@ namespace System
 
 	public static class MemoryExtensions
 	{
+		/// <summary>Turns the order of the elements around.</summary>
+		public static void Reverse<T>(this Span<T> span)
+		{
+			if (span.Length > 1) Array.Reverse(span._array!, span._start, span.Length);
+		}
+
+		public static bool StartsWith<T>(this ReadOnlySpan<T> span, ReadOnlySpan<T> value) where T : IEquatable<T>?
+		{
+			return value.Length <= span.Length && SequenceEqual(span.Slice(0, value.Length), value);
+		}
+
+		public static bool StartsWith<T>(this Span<T> span, ReadOnlySpan<T> value) where T : IEquatable<T>? => StartsWith((ReadOnlySpan<T>)span, value);
+
+		public static bool EndsWith<T>(this ReadOnlySpan<T> span, ReadOnlySpan<T> value) where T : IEquatable<T>?
+		{
+			return value.Length <= span.Length && SequenceEqual(span.Slice(span.Length - value.Length), value);
+		}
+
+		public static bool EndsWith<T>(this Span<T> span, ReadOnlySpan<T> value) where T : IEquatable<T>? => EndsWith((ReadOnlySpan<T>)span, value);
+
+		public static bool StartsWith(this ReadOnlySpan<char> span, ReadOnlySpan<char> value, StringComparison comparisonType)
+		{
+			return span.ToString().StartsWith(value.ToString(), comparisonType);
+		}
+
+		public static bool EndsWith(this ReadOnlySpan<char> span, ReadOnlySpan<char> value, StringComparison comparisonType)
+		{
+			return span.ToString().EndsWith(value.ToString(), comparisonType);
+		}
+
+		public static bool Equals(this ReadOnlySpan<char> span, ReadOnlySpan<char> other, StringComparison comparisonType)
+		{
+			return string.Equals(span.ToString(), other.ToString(), comparisonType);
+		}
+
+		public static int LastIndexOf<T>(this ReadOnlySpan<T> span, T value) where T : IEquatable<T>?
+		{
+			for (int i = span.Length - 1; i >= 0; --i)
+			{
+				T item = span[i];
+				if (item is null ? value is null : item.Equals(value)) return i;
+			}
+			return -1;
+		}
+
+		public static int LastIndexOf<T>(this Span<T> span, T value) where T : IEquatable<T>? => LastIndexOf((ReadOnlySpan<T>)span, value);
+
 		public static Span<T> AsSpan<T>(this T[]? array) => new Span<T>(array);
 
 		public static Span<T> AsSpan<T>(this T[]? array, int start)

@@ -11,7 +11,7 @@ namespace System
 	/// an array goes element by element, so that no two elements ever share an object.
 	/// </summary>
 	[JavaClass("java/lang/Object")]
-	public abstract class Array
+	public abstract partial class Array
 	{
 		internal Array() { }
 
@@ -29,6 +29,28 @@ namespace System
 		{
 			if (dimension != 0) throw new IndexOutOfRangeException();
 			return Length;
+		}
+
+		/// <summary>Turns the order of the elements around. The elements of an array of structs change places as they are.</summary>
+		public static void Reverse(Array array)
+		{
+			if (array is null) throw new ArgumentNullException("array");
+			Reverse(array, 0, array.Length);
+		}
+
+		public static void Reverse(Array array, int index, int length)
+		{
+			if (array is null) throw new ArgumentNullException("array");
+			if (index < 0) throw new ArgumentOutOfRangeException("index");
+			if (length < 0) throw new ArgumentOutOfRangeException("length");
+			if (array.Length - index < length) throw new ArgumentException("Offset and length were out of bounds for the array.");
+
+			for (int low = index, high = index + length - 1; low < high; ++low, --high)
+			{
+				object? kept = JavaArray.Get(array, low);
+				JavaArray.Set(array, low, JavaArray.Get(array, high));
+				JavaArray.Set(array, high, kept);
+			}
 		}
 
 		/// <summary>A new array of the same type with the same elements.</summary>
@@ -49,6 +71,13 @@ namespace System
 		}
 
 		public static void Copy(Array sourceArray, Array destinationArray, int length) => Copy(sourceArray, 0, destinationArray, 0, length);
+
+		public static void Copy(Array sourceArray, Array destinationArray, long length) => Copy(sourceArray, 0, destinationArray, 0, checked((int)length));
+
+		public static void Copy(Array sourceArray, long sourceIndex, Array destinationArray, long destinationIndex, long length)
+		{
+			Copy(sourceArray, checked((int)sourceIndex), destinationArray, checked((int)destinationIndex), checked((int)length));
+		}
 
 		public static void Copy(Array sourceArray, int sourceIndex, Array destinationArray, int destinationIndex, int length)
 		{
@@ -88,6 +117,31 @@ namespace System
 			}
 		}
 
+		/// <summary>Deviation from .NET: the same as Copy. Nothing is taken back when the copy stops at an element that does not fit.</summary>
+		public static void ConstrainedCopy(Array sourceArray, int sourceIndex, Array destinationArray, int destinationIndex, int length)
+		{
+			Copy(sourceArray, sourceIndex, destinationArray, destinationIndex, length);
+		}
+
+		public void CopyTo(Array array, int index) => Copy(this, 0, array, index, Length);
+
+		public int GetLowerBound(int dimension)
+		{
+			if (dimension != 0) throw new IndexOutOfRangeException();
+			return 0;
+		}
+
+		public int GetUpperBound(int dimension)
+		{
+			if (dimension != 0) throw new IndexOutOfRangeException();
+			return Length - 1;
+		}
+
+		public bool IsFixedSize => true;
+		public bool IsReadOnly => false;
+		public bool IsSynchronized => false;
+		public object SyncRoot => this;
+
 		public static void Clear(Array array)
 		{
 			if (array == null) throw new ArgumentNullException(nameof(array));
@@ -125,41 +179,6 @@ namespace System
 			T[] resized = new T[newSize];
 			Copy(old, 0, resized, 0, old.Length < newSize ? old.Length : newSize);
 			array = resized;
-		}
-
-		public static T[] Empty<T>() => EmptyArray<T>.Value;
-
-		private static class EmptyArray<T>
-		{
-			internal static readonly T[] Value = new T[0];
-		}
-
-		public static int IndexOf<T>(T[] array, T value)
-		{
-			if (array == null) throw new ArgumentNullException(nameof(array));
-			for (int i = 0; i != array.Length; ++i)
-			{
-				T element = array[i];
-				if (element == null ? value == null : element.Equals(value)) return i;
-			}
-			return -1;
-		}
-
-		public static void Reverse<T>(T[] array)
-		{
-			if (array == null) throw new ArgumentNullException(nameof(array));
-			for (int low = 0, high = array.Length - 1; low < high; ++low, --high)
-			{
-				T kept = array[low];
-				array[low] = array[high];
-				array[high] = kept;
-			}
-		}
-
-		public static void Fill<T>(T[] array, T value)
-		{
-			if (array == null) throw new ArgumentNullException(nameof(array));
-			for (int i = 0; i != array.Length; ++i) array[i] = value;
 		}
 	}
 }

@@ -31,10 +31,6 @@ namespace System
 		internal static extern void Reset(ValueType value, ValueType[] array, int index);
 	}
 
-	public abstract class Enum : ValueType
-	{
-	}
-
 	public struct Void
 	{
 	}

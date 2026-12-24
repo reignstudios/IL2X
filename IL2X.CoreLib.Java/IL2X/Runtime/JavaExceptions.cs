@@ -10,6 +10,28 @@ namespace IL2X.Runtime
 	/// </summary>
 	internal static class JavaExceptions
 	{
+		/// <summary>The exception of each type whose static constructor has thrown, by the name of the class of the type.</summary>
+		private static IL2X.Java.Util.HashMap? s_failedTypes;
+
+		/// <summary>
+		/// Called where the static constructor of a type ends with an exception. The result is what the
+		/// constructor of the class throws in its place: the TypeInitializationException of the type, which
+		/// the JVM hands on inside its own error and <see cref="Caught"/> takes out again. The JVM remembers
+		/// that the class has failed and says so at every later access, with the name of the class only, so
+		/// the exception is kept here.
+		/// </summary>
+		[NativeExport(NativeTarget.Java, "exception.cctor")]
+		internal static object FailedStaticConstructor(object thrown, string typeName, string className)
+		{
+			object caught = Caught(thrown);
+			if (caught is not Exception inner) return caught;
+
+			var failed = new TypeInitializationException(typeName, inner);
+			s_failedTypes ??= new IL2X.Java.Util.HashMap();
+			s_failedTypes.Put(className, failed);
+			return failed;
+		}
+
 		/// <summary>
 		/// Called where a catch handler of the program begins to look at what was thrown. The result is the
 		/// exception the handlers see: the object itself when it is an exception of the program, the .NET
@@ -20,6 +42,21 @@ namespace IL2X.Runtime
 		internal static object Caught(object thrown)
 		{
 			if (thrown is Exception) return thrown;
+
+			// a static constructor that threw: the exception FailedStaticConstructor made, at the first access
+			// to the type and at every later one
+			if (thrown is ExceptionInInitializerError)
+			{
+				if ((object?)((Throwable)thrown).GetCause() is TypeInitializationException failed) return failed;
+				return thrown;
+			}
+			if (thrown is NoClassDefFoundError)
+			{
+				string? message = ((Throwable)thrown).GetMessage();
+				const string CouldNot = "Could not initialize class ";
+				if (message != null && message.StartsWith(CouldNot) && s_failedTypes != null && s_failedTypes.Get(message.Substring(CouldNot.Length)) is TypeInitializationException failed) return failed;
+				return thrown;
+			}
 
 			Exception? made = null;
 			if (thrown is NullPointerException) made = new NullReferenceException();

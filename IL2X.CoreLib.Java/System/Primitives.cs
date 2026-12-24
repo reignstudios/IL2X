@@ -30,7 +30,7 @@ namespace System
 		public bool Equals(bool obj) => m_value == obj;
 	}
 
-	public readonly struct Char : IComparable, IComparable<char>, IEquatable<char>
+	public readonly partial struct Char : IComparable, IComparable<char>, IEquatable<char>
 	{
 		public int CompareTo(char value) => m_value - value;
 
@@ -336,6 +336,8 @@ namespace System
 
 		public bool Equals(float obj) => m_value == obj || (IsNaN(m_value) && IsNaN(obj));
 
+		public override string ToString() => Number.Format(m_value);
+
 		public override int GetHashCode()
 		{
 			// 0 and -0 are equal, and so are all NaNs
@@ -374,6 +376,8 @@ namespace System
 		public static bool IsFinite(double d) => d - d == 0;
 
 		public bool Equals(double obj) => m_value == obj || (IsNaN(m_value) && IsNaN(obj));
+
+		public override string ToString() => Number.Format(m_value);
 
 		public override int GetHashCode()
 		{

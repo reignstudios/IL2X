@@ -60,7 +60,9 @@ internal sealed partial class JavaMethodEmitter
 
 		try
 		{
-			new JavaMethodEmitter(state, method, code).EmitBody();
+			var emitter = new JavaMethodEmitter(state, method, code);
+			if (method.Body == null) emitter.EmitDelegateInvoke();
+			else emitter.EmitBody();
 		}
 		catch (JavaNotSupportedException exception)
 		{
@@ -101,6 +103,13 @@ internal sealed partial class JavaMethodEmitter
 		for (int i = 0; i < body.Parameters.Count; ++i) slots.Add(body.Parameters[i], code.Parameter(i));
 		foreach (var block in body.Blocks) labels.Add(block, code.NewBlockLabel());
 
+		Label? guarded = null;
+		if (method.IsStaticConstructor)
+		{
+			guarded = code.NewLabel();
+			code.Mark(guarded);
+		}
+
 		FindStructUses();
 		EmitStructEntry();
 		if (HasHandlers) PrepareRegions();
@@ -119,6 +128,27 @@ internal sealed partial class JavaMethodEmitter
 			EmitTerminator(block, i + 1 < body.Blocks.Count ? body.Blocks[i + 1] : null);
 		}
 		if (HasHandlers) EmitPads();
+		if (guarded != null) EmitStaticConstructorGuard(guarded);
+	}
+
+	/// <summary>
+	/// What a static constructor does with an exception that leaves it: it throws the
+	/// TypeInitializationException of its type, which the core library makes and keeps
+	/// (<c>exception.cctor</c>). The entry is the last of the table: every handler of the constructor itself
+	/// comes first.
+	/// </summary>
+	private void EmitStaticConstructorGuard(Label start)
+	{
+		var end = code.NewLabel();
+		code.Mark(end);
+		var handler = code.NewLabel();
+		code.MarkHandler(handler, null);
+		code.PushString(method.DeclaringType.FullName);
+		code.PushString(names.HomeClass(method.DeclaringType).Replace('/', '.'));
+		CallExport("exception.cctor");
+		code.CheckCast("java/lang/Throwable");
+		code.Throw();
+		code.AddHandler(start, end, handler, null);
 	}
 
 	// ------------------------------------------------------------------ types and variables
@@ -130,7 +160,6 @@ internal sealed partial class JavaMethodEmitter
 		{
 			case ResolvedTypeKind.ByRef when type.ElementType is { IsPointerLike: false }: return JavaKind.Reference;
 			case ResolvedTypeKind.ByRef: throw JavaNotSupportedException.Unsafe("a reference to a reference or to a pointer");
-			case ResolvedTypeKind.FunctionPointer: throw NotYet("Delegates and function pointers");
 			case ResolvedTypeKind.Pointer: throw JavaNotSupportedException.Unsafe("pointers");
 			case ResolvedTypeKind.Array when !type.IsSZArray: throw NotYet("Multi-dimensional arrays");
 		}
@@ -508,7 +537,7 @@ internal sealed partial class JavaMethodEmitter
 
 		// typed as System.Array or as an object: the instruction says what the elements are
 		Kind(elementType);
-		string descriptor = "[" + names.FieldDescriptor(elementType);
+		string descriptor = JavaNames.IsArrayInterface(elementType) ? "[Ljava/lang/Object;" : "[" + names.FieldDescriptor(elementType);
 		code.CheckCast(descriptor);
 		return descriptor[1];
 	}
