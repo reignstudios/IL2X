@@ -95,6 +95,22 @@ internal sealed partial class JavaMethodEmitter
 		code.GetStatic(function, FunctionInstance, "L" + function + ";");
 	}
 
+	/// <summary>
+	/// The class whose object stands for a method no code of the program takes the address of: a delegate of
+	/// it is made at run time (<see cref="JavaReflection"/>). Null for a method that cannot be called that way.
+	/// </summary>
+	public static string? FunctionOf(JavaEmitState state, ResolvedMethod target)
+	{
+		try
+		{
+			return new JavaMethodEmitter(state, target, null!).RequireFunction(target, dispatched: false);
+		}
+		catch (JavaNotSupportedException)
+		{
+			return null;
+		}
+	}
+
 	/// <summary>The class whose object stands for the method.</summary>
 	private string RequireFunction(ResolvedMethod target, bool dispatched)
 	{
@@ -126,6 +142,14 @@ internal sealed partial class JavaMethodEmitter
 		{
 			var body = writer.AddMethod(Access.Public, FunctionInvoke, FunctionDescriptor(parameters, target.ReturnType));
 			new JavaMethodEmitter(state, target, body).EmitFunctionBody(bound: true, dispatched);
+
+			// A delegate that is made at run time (MethodInfo.CreateDelegate) can have no target and take the
+			// object as its first argument, which no delegate the C# compiler writes does.
+			if (state.BindsDelegates && !dispatched && !target.DeclaringType.IsValueType && !target.DeclaringType.IsInterface)
+			{
+				body = writer.AddMethod(Access.Public, FunctionInvoke, FunctionDescriptor(parameters.Prepend(target.DeclaringType), target.ReturnType));
+				new JavaMethodEmitter(state, target, body).EmitFunctionBody(bound: false, dispatched);
+			}
 		}
 		else
 		{

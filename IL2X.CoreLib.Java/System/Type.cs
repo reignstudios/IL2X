@@ -17,9 +17,12 @@ namespace System
 	/// expressions, where both types are known even in generic code. The same is true for
 	/// <c>typeof(T).IsValueType</c>.
 	/// </summary>
-	public abstract class Type : System.Reflection.MemberInfo
+	public abstract partial class Type : System.Reflection.MemberInfo
 	{
 		public static readonly Type[] EmptyTypes = new Type[0];
+
+		/// <summary>The number of the type: the number of its line in the type table of the jar. -1 for a class of Java the program has no type for.</summary>
+		internal int _handle = -1;
 
 		internal Type() { }
 
@@ -125,9 +128,6 @@ namespace System
 		public bool IsClass => (Flags & (RuntimeType.FlagValueType | RuntimeType.FlagInterface)) == 0;
 		public bool IsSealed => (Flags & RuntimeType.FlagSealed) != 0;
 		public bool IsPrimitive => (Flags & RuntimeType.FlagPrimitive) != 0;
-		public bool IsGenericType => (Flags & RuntimeType.FlagGeneric) != 0;
-		public bool IsConstructedGenericType => (Flags & RuntimeType.FlagGeneric) != 0;
-		public bool IsGenericTypeDefinition => false;
 		public bool IsSZArray => IsArray && GetArrayRank() == 1;
 		public bool IsVariableBoundArray => IsArray && GetArrayRank() != 1;
 		public bool IsByRef => false;
@@ -241,14 +241,24 @@ namespace System
 	/// type (the class <c>IL2X/Types</c> of the jar), read when the first Type is asked for. The number of a
 	/// type is the number of its line.
 	/// </summary>
-	internal sealed class RuntimeType : Type
+	internal sealed class RuntimeType : System.Reflection.TypeInfo
 	{
 		// the flags of a type, as the compiler writes them (JavaTypeTable)
 		internal const int FlagEnumFlags = 0x1, FlagValueType = 0x2, FlagInterface = 0x4, FlagArray = 0x8, FlagEnum = 0x10, FlagAbstract = 0x20,
-			FlagGeneric = 0x40, FlagPrimitive = 0x80, FlagNullable = 0x100, FlagSealed = 0x400;
+			FlagGeneric = 0x40, FlagPrimitive = 0x80, FlagNullable = 0x100, FlagSealed = 0x400, FlagGenericDefinition = 0x800;
 
-		// the fields of a line, which are separated by tabs
-		private const int JavaNameField = 0, FullNameField = 1, FlagsField = 2, BaseField = 3, ElementField = 4, InterfacesField = 5, EnumNamesField = 6, EnumValuesField = 7, VariantsField = 8, FieldCount = 9;
+		// What only a program that finds types and members at run time is told. Described: the type is found by
+		// a name, as an instantiation of a generic type or as an array type. The others: the class
+		// IL2X/Reflection of the jar has code for the type (see the classes of IL2X.Runtime that read them).
+		internal const int FlagDescribed = 0x1000, FlagActivator = 0x2000, FlagInitializer = 0x4000, FlagMembers = 0x8000, FlagFieldGetter = 0x10000,
+			FlagFieldSetter = 0x20000, FlagAttributes = 0x40000, FlagCreated = 0x80000;
+
+		// The fields of a line, which are separated by tabs. A line ends with its last field that is not empty,
+		// and only a program that asks for them at run time has the ones behind the variants: the generic
+		// parts, the assembly, the fields, the methods, the properties, the events, the GUID and the class
+		// of Java with the static constructor (JavaTypeTable of the compiler says what each holds).
+		internal const int JavaNameField = 0, FullNameField = 1, FlagsField = 2, BaseField = 3, ElementField = 4, InterfacesField = 5, EnumNamesField = 6, EnumValuesField = 7, VariantsField = 8,
+			GenericField = 9, AssemblyField = 10, FieldsField = 11, MethodsField = 12, PropertiesField = 13, EventsField = 14, GuidField = 15, HomeField = 16, FieldCount = 17;
 
 		private static string[]? s_lines;
 		private static RuntimeType?[]? s_types;
@@ -326,18 +336,25 @@ namespace System
 			// an object of a class of Java the program has no type for: a class of that name
 			object? known = s_others!.Get(name);
 			if (known != null) return (Type)known;
-			var other = new RuntimeType(new string[] { name, name, "0", "-1", "-1", "", "", "", "" }, -1);
+			var other = new RuntimeType(Split(name + "\t" + name + "\t0\t-1\t-1"), -1);
 			s_others.Put(name, other);
 			return other;
 		}
 
 		private static string[] Split(string line)
 		{
+			// the fields a line does not have are empty
 			string[] fields = new string[FieldCount];
 			int start = 0;
 			for (int i = 0; i != fields.Length; ++i)
 			{
-				int end = i == fields.Length - 1 ? line.Length : line.IndexOf('\t', start);
+				if (start > line.Length)
+				{
+					fields[i] = string.Empty;
+					continue;
+				}
+				int end = line.IndexOf('\t', start);
+				if (end < 0) end = line.Length;
 				fields[i] = line.Substring(start, end - start);
 				start = end + 1;
 			}
@@ -367,6 +384,7 @@ namespace System
 		{
 			_fields = fields;
 			_number = number;
+			_handle = number;
 			_fullName = fields[FullNameField];
 			_flags = (int)Number(fields[FlagsField], 0, fields[FlagsField].Length);
 		}
@@ -380,6 +398,59 @@ namespace System
 
 		internal override string FullNameCore => _fullName;
 		internal override int Flags => _flags;
+
+		/// <summary>The number of types the table has.</summary>
+		internal static int TypeCount
+		{
+			get
+			{
+				if (s_lines == null) Load();
+				return s_lines!.Length;
+			}
+		}
+
+		/// <summary>A field of the line of the type, as the compiler wrote it.</summary>
+		internal string Cell(int field) => _fields[field];
+
+		private int[]?[]? _numbers;
+		private string[][]?[]? _rows;
+
+		/// <summary>The numbers of a field that is a list of numbers with commas.</summary>
+		internal int[] Numbers(int field)
+		{
+			int[]?[] all = _numbers ??= new int[FieldCount][];
+			return all[field] ??= IL2X.Runtime.TableText.Ints(_fields[field]);
+		}
+
+		/// <summary>The two numbers of a field of the form <c>first:count</c>; none for an empty field.</summary>
+		internal int[] Pair(int field)
+		{
+			int[]?[] all = _numbers ??= new int[FieldCount][];
+			int[]? pair = all[field];
+			if (pair == null)
+			{
+				string[] parts = IL2X.Runtime.TableText.Split(_fields[field], ':');
+				pair = new int[parts.Length];
+				for (int i = 0; i != parts.Length; ++i) pair[i] = IL2X.Runtime.TableText.Int(parts[i]);
+				all[field] = pair;
+			}
+			return pair;
+		}
+
+		/// <summary>The members of a field that is a list of members with commas, each with its parts, which colons separate.</summary>
+		internal string[][] Rows(int field)
+		{
+			string[][]?[] all = _rows ??= new string[FieldCount][][];
+			string[][]? rows = all[field];
+			if (rows == null)
+			{
+				string[] members = IL2X.Runtime.TableText.Split(_fields[field], ',');
+				rows = new string[members.Length][];
+				for (int i = 0; i != members.Length; ++i) rows[i] = IL2X.Runtime.TableText.Split(members[i], ':');
+				all[field] = rows;
+			}
+			return rows;
+		}
 
 		/// <summary>
 		/// A new object of the class of Java the objects of the type have, with every field zero: for a value

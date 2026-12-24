@@ -20,6 +20,13 @@ public sealed class JavaEmitter : IEmitter
 
 		try
 		{
+			// an object of the JVM is of the interfaces its class names and of no other
+			if (program.DynamicCastStarter != null)
+			{
+				throw new CompilationException("The program creates objects of a class that implements IDynamicInterfaceCastable, "
+					+ "which the Java target does not have: an object of the JVM is of the interfaces its class names and of no other");
+			}
+
 			// ---- the classes: every type the program uses, and every type a method of the program is in
 			var withClass = new List<ResolvedType>();
 			var seen = new HashSet<ResolvedType>();
@@ -48,6 +55,21 @@ public sealed class JavaEmitter : IEmitter
 				var added = withClass.ToArray();
 				foreach (var type in added) state.AddClass(type, JavaTypeEmitter.Create(state, type));
 				foreach (var type in added) JavaTypeEmitter.Emit(state, type, state.ClassOf(type)!);
+			}
+
+			// what the program asks about its members at run time; the code it calls can name more types
+			if (state.UsesReflectionClass)
+			{
+				state.AddHelper(JavaReflection.Emit(state));
+				for (;;)
+				{
+					withClass.Clear();
+					foreach (var type in state.Names.NamedTypes) Add(type);
+					if (withClass.Count == 0) break;
+					var added = withClass.ToArray();
+					foreach (var type in added) state.AddClass(type, JavaTypeEmitter.Create(state, type));
+					foreach (var type in added) JavaTypeEmitter.Emit(state, type, state.ClassOf(type)!);
+				}
 			}
 
 			var main = EmitMain(state);

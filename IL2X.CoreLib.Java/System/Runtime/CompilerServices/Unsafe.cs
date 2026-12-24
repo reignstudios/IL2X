@@ -106,7 +106,11 @@ namespace System.Runtime.CompilerServices
 		[NativeExtern(NativeTarget.Java, "unsafe")]
 		public static extern bool IsAddressLessThan<T>(ref readonly T left, ref readonly T right);
 
-		[NativeExtern(NativeTarget.Java, "unsafe")]
+		/// <summary>
+		/// A reference to the value in a box. That is the unbox instruction of IL, which C# cannot write,
+		/// and safe: the compiler writes what it writes for the instruction.
+		/// </summary>
+		[NativeExtern(NativeTarget.Java, "unbox")]
 		public static extern ref T Unbox<T>(object box) where T : struct;
 
 		[NativeExtern(NativeTarget.Java, "unsafe")]

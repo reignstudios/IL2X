@@ -104,6 +104,20 @@ internal sealed class TypeListingGenerator
 
 		var il = runner.Body.GetILProcessor();
 		il.Emit(OpCodes.Ldtoken, definition);
+
+		// A core library has the compiler replace the call (the method is marked as that intrinsic), which
+		// takes the token as it is. Where the method is one like any other, a handle is a value the program
+		// can only get from a Type, so the code is that of 'typeof(X).TypeHandle'.
+		if (!run.CustomAttributes.Any(attribute => attribute.AttributeType.FullName == typeof(IL2X.RuntimeIntrinsicAttribute).FullName))
+		{
+			var typeType = coreLib.GetType("System", "Type") ?? throw new CompilationException("The core library does not define System.Type");
+			var fromHandle = typeType.Methods.FirstOrDefault(method => method.Name == "GetTypeFromHandle")
+				?? throw new CompilationException("The core library does not define System.Type.GetTypeFromHandle");
+			var handleOf = typeType.Methods.FirstOrDefault(method => method.Name == "get_TypeHandle")
+				?? throw new CompilationException("The core library does not define System.Type.TypeHandle");
+			il.Emit(OpCodes.Call, fromHandle);
+			il.Emit(handleOf.IsVirtual ? OpCodes.Callvirt : OpCodes.Call, handleOf);
+		}
 		il.Emit(OpCodes.Call, run);
 		il.Emit(OpCodes.Ret);
 		SyntheticCode.Finish(runner);

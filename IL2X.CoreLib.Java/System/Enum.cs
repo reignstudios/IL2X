@@ -12,13 +12,16 @@ namespace System
 
 		/// <summary>The number of the enum as 64 bits: a signed one with its sign, an unsigned one without.</summary>
 		[NativeExtern(NativeTarget.Java, "virtual System/Enum.$bits()J")]
-		private static extern long Bits(Enum value);
+		internal static extern long Bits(Enum value);
 
 		/// <summary>A new object of the same enum type with another number.</summary>
 		[NativeExtern(NativeTarget.Java, "virtual System/Enum.$with(J)LSystem/Enum;")]
 		private static extern Enum With(Enum like, long bits);
 
 		private RuntimeType Described => (RuntimeType)GetType();
+
+		/// <summary>The enum is marked [Flags].</summary>
+		internal static bool IsFlags(Type enumType) => Require(enumType).IsFlagsEnum;
 
 		private static RuntimeType Require(Type enumType)
 		{

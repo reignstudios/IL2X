@@ -84,7 +84,19 @@ namespace System.ComponentModel
 	{
 		public ListChangedEventArgs(ListChangedType listChangedType, int newIndex) : this(listChangedType, newIndex, -1) { }
 
-		// The constructors and the property with a PropertyDescriptor come with reflection over members.
+		/// <summary>An item changed in one of its properties.</summary>
+		public ListChangedEventArgs(ListChangedType listChangedType, int newIndex, PropertyDescriptor? propDesc) : this(listChangedType, newIndex)
+		{
+			PropertyDescriptor = propDesc;
+			OldIndex = newIndex;
+		}
+
+		/// <summary>The properties of the items changed: one was added, removed or is another now.</summary>
+		public ListChangedEventArgs(ListChangedType listChangedType, PropertyDescriptor? propDesc)
+		{
+			ListChangedType = listChangedType;
+			PropertyDescriptor = propDesc;
+		}
 
 		public ListChangedEventArgs(ListChangedType listChangedType, int newIndex, int oldIndex)
 		{
@@ -100,6 +112,9 @@ namespace System.ComponentModel
 
 		/// <summary>The index a moved item had before; -1 for every other change.</summary>
 		public int OldIndex { get; }
+
+		/// <summary>The property that changed, or null.</summary>
+		public PropertyDescriptor? PropertyDescriptor { get; }
 	}
 
 	public delegate void ListChangedEventHandler(object? sender, ListChangedEventArgs e);

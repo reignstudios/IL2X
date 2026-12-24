@@ -393,6 +393,9 @@ internal sealed partial class JavaMethodEmitter
 					code.CheckCast(interfaceClass);
 					code.Op(Opcode.Pop);
 					code.Mark(passed);
+
+					// a value the verifier knows as an array is of no interface to it (see Fit)
+					if (cast.Value.Type.IsArray) code.CheckCast("java/lang/Object");
 				}
 				else if (cast.TargetType == types.Array)
 				{

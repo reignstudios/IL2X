@@ -86,8 +86,22 @@ internal sealed class JavaNames
 	/// <summary>A name for a class of the jar that stands for no type, made of the name asked for.</summary>
 	public string HelperClass(string name) => Unique(name, takenClasses);
 
-	/// <summary>The types whose class has been named so far.</summary>
-	public List<ResolvedType> NamedTypes => [.. homeClasses.Keys];
+	/// <summary>
+	/// The types whose class has been named so far by something that needs the class: code, a field, a base
+	/// class. A type that only the declaration of a slot names (<see cref="Declaring"/>) is not among them.
+	/// </summary>
+	public List<ResolvedType> NamedTypes => declaredOnly.Count == 0 ? [.. homeClasses.Keys] : [.. homeClasses.Keys.Where(type => !declaredOnly.Contains(type))];
+
+	/// <summary>
+	/// Set while the slots of a class are declared (JavaTypeEmitter.EmitSlots). The JVM loads no class
+	/// because the descriptor of a method names it, and a slot somebody calls has its types among the used
+	/// ones of the program. So a type that is named only here is one of a slot nobody calls, and it gets no
+	/// class: without that, the virtual members of System.Type alone bring Assembly, FieldInfo, Stream and
+	/// what their own slots name into every jar.
+	/// </summary>
+	public bool Declaring { get; set; }
+
+	private readonly HashSet<ResolvedType> declaredOnly = [];
 
 	public JavaNames()
 	{
@@ -142,8 +156,13 @@ internal sealed class JavaNames
 	/// <summary>The class that holds the static fields of a type and the code of its methods.</summary>
 	public string HomeClass(ResolvedType type)
 	{
-		if (homeClasses.TryGetValue(type, out string? name)) return name;
+		if (homeClasses.TryGetValue(type, out string? name))
+		{
+			if (!Declaring && declaredOnly.Count != 0) declaredOnly.Remove(type);
+			return name;
+		}
 		if ((type.Definition ?? type.GenericDefinition) is not { } definition) throw new InvalidOperationException($"'{type.FullName}' has no class");
+		if (Declaring) declaredOnly.Add(type);
 
 		// the namespace is the one of the outermost type; a nested type is Outer$Inner, as Java names its own
 		var chain = new List<TypeDefinition>();

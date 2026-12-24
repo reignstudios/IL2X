@@ -1014,7 +1014,11 @@ internal static class JavaTypeEmitter
 			if (implementation.DeclaringType != type) continue;
 			if (implementation.GenericArguments.Count != 0 || implementation.Definition.HasGenericParameters) continue;
 			string name = names.SlotName(slot.Declaration);
+
+			// (a type only the declaration of a slot names needs no class: JavaNames.Declaring)
+			names.Declaring = true;
 			string descriptor = names.SlotDescriptor(slot.Declaration);
+			names.Declaring = false;
 			if (!written.Add(name + descriptor)) continue;
 
 			if (implementation.IsAbstract)

@@ -128,6 +128,12 @@ internal sealed partial class JavaMethodEmitter
 		int count = called.ParameterTypes.Count + (called.IsStatic ? 0 : 1);
 		if (call.Operands.Length != count) throw new InvalidOperationException($"a call of {called.FullName} has {call.Operands.Length} arguments");
 		if (binding.Kind == JavaBindingKind.Unsafe) throw JavaNotSupportedException.Unsafe($"a call of {called.DeclaringType.FullName}.{called.Name}");
+		if (binding.Kind == JavaBindingKind.Unbox)
+		{
+			// what the instruction of IL is: the object of a struct, a reference to the number of any other box
+			Emit(new IRUnbox(call.Operands[0], called.GenericArguments[0], call.Type));
+			return;
+		}
 		if (binding.Kind is JavaBindingKind.Virtual or JavaBindingKind.Interface && IsCallOfBase(call)) throw NotYet("Calls of a method of a base class that is a class of Java (base.ToString())");
 
 		if (binding.Kind is JavaBindingKind.MonitorEnter or JavaBindingKind.MonitorExit)
@@ -357,6 +363,7 @@ internal sealed partial class JavaMethodEmitter
 	private void EmitBound(ResolvedMethod called, JavaBinding binding, Action<int, ResolvedType> push)
 	{
 		var owner = called.DeclaringType;
+		if (binding.Kind == JavaBindingKind.Unbox) throw NotYet("A delegate of Unsafe.Unbox");
 		if (binding.Kind == JavaBindingKind.Unsafe)
 		{
 			// reached through a delegate: the method that made the delegate is still compiled

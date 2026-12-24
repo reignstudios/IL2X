@@ -35,7 +35,13 @@ internal enum JavaBindingKind
 	/// No member of Java: a member of .NET that only unsafe code has a use for (the methods of Unsafe and
 	/// Marshal, native memory). A program that calls one has unsafe code, which the target does not compile.
 	/// </summary>
-	Unsafe
+	Unsafe,
+
+	/// <summary>
+	/// The unbox instruction of IL as a method (Unsafe.Unbox): a reference to the value in the box, which
+	/// the instruction gives a program of this target too. The type argument of the method is the type of the value.
+	/// </summary>
+	Unbox
 }
 
 /// <summary>
@@ -76,6 +82,11 @@ internal sealed class JavaBinding
 
 		string rest = text.Trim();
 		if (rest == "unsafe") return new JavaBinding(JavaBindingKind.Unsafe, "", "", "", false);
+		if (rest == "unbox")
+		{
+			if (method.GenericArguments.Count != 1 || method.ParameterTypes.Count != 1 || !method.IsStatic) throw Wrong("the method takes an object and has the type of the value as its one type argument");
+			return new JavaBinding(JavaBindingKind.Unbox, "", "", "", false);
+		}
 		string? verb = null;
 		int space = rest.IndexOf(' ');
 		if (space >= 0)

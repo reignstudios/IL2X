@@ -18,6 +18,10 @@ namespace IL2X
 	///   <c>"interface java/util/List.size"</c>   the same for a method of an interface
 	///   <c>"new java/lang/StringBuilder"</c>     a constructor: the object is created and returned
 	///   <c>"getstatic java/lang/System.out"</c>  a static field (also <c>putstatic</c>, <c>getfield</c>, <c>putfield</c>)
+	///   <c>"unsafe"</c>                          no member of Java: a member of .NET that only works on memory;
+	///                                          a call of it is unsafe code, which the target does not compile
+	///   <c>"unbox"</c>                           no member of Java: the unbox instruction of IL as a method
+	///                                          (Unsafe.Unbox), written as that instruction where it is called
 	///
 	/// The types the JVM is told are those of the declaration (a <c>string</c> is a <c>java.lang.String</c>, an
 	/// <c>int[]</c> an <c>int[]</c>). Where Java declares other types, they follow the name:

@@ -230,8 +230,8 @@ internal static class PublishCommand
 		  --platform <name>            The oldest release of Java the program runs on: javase-17 (the default
 		                               and the only one so far). Every newer Java runs it too.
 		                               Besides it the options of a run are --output, --corelib, --reference-path,
-		                               --target-output, --no-inline, --no-optimize, --strict and --verbose:
-		                               every other one is an error with this target.
+		                               --reflect, --target-output, --no-inline, --no-optimize, --strict and
+		                               --verbose: every other one is an error with this target.
 		""";
 
 	/// <summary>
@@ -253,7 +253,7 @@ internal static class PublishCommand
 	/// </summary>
 	private static readonly HashSet<string> javaOptions =
 	[
-		"-o", "--output", "--corelib", "--reference-path", "--no-inline", "--no-optimize", "--strict", "-v", "--verbose",
+		"-o", "--output", "--corelib", "--reference-path", "--reflect", "--no-inline", "--no-optimize", "--strict", "-v", "--verbose",
 		"--target", "--target-output", "--platform"
 	];
 

@@ -13,7 +13,7 @@ namespace IL2X.CLI;
 //     collector of IL2X, the instruction sets of a processor), by name, and tests with unsafe code, which
 //     the compiler says of the program;
 //   * later: tests of a part of .NET the first version of the target leaves out and a later one can have
-//     (reflection over members, the vector types, sockets and HTTP, processes and pipes), by name;
+//     (the vector types, sockets and HTTP, processes and pipes), by name;
 //   * not yet: tests that need something the target does not have so far, by what the compiler says. No
 //     test is of that kind when the target is whole.
 // A test of the last two kinds that runs and passes all the same counts as passed. What is left has to pass.
@@ -88,7 +88,6 @@ internal static partial class TestCommand
 		["VectorBench"] = ProcessorInstructions
 	};
 
-	private const string LaterReflection = "reflection over members, assemblies, attributes and generic types (the first version has typeof, GetType, the names of types and the members of enums)";
 	private const string LaterVectors = "the vector types (Vector<T>, Vector64 to Vector512, the vectors of System.Numerics)";
 	private const string LaterNetwork = "sockets, HTTP and WebSockets";
 	private const string LaterProcesses = "processes, named pipes and serial ports";
@@ -99,35 +98,6 @@ internal static partial class TestCommand
 	/// </summary>
 	private static readonly Dictionary<string, string> LaterOnJava = new(StringComparer.Ordinal)
 	{
-		["AppDomains"] = LaterReflection,
-		["ArrayCreation"] = LaterReflection,
-		["BindingLists"] = LaterReflection,
-		["CreatedDelegates"] = LaterReflection,
-		["DefaultValues"] = LaterReflection,
-		["DelegateMethods"] = LaterReflection,
-		["GenericMake"] = LaterReflection,
-		["GenericMethods"] = LaterReflection,
-		["GenericTypes"] = LaterReflection,
-		["Json"] = LaterReflection,
-		["LoadedByName"] = LaterReflection,
-		["PropertyDescriptors"] = LaterReflection,
-		["Reflectable"] = LaterReflection,
-		["ReflectedAttributes"] = LaterReflection,
-		["ReflectedEvents"] = LaterReflection,
-		["ReflectedFields"] = LaterReflection,
-		["ReflectedGenerics"] = LaterReflection,
-		["ReflectedMethods"] = LaterReflection,
-		["ReflectedProperties"] = LaterReflection,
-		["Reflection"] = LaterReflection,
-		["RuntimeBoxing"] = LaterReflection,
-		["ThreadStatics"] = LaterReflection,
-		["TypeConverters"] = LaterReflection,
-		["TypeListing"] = LaterReflection,
-		["TypeListingAll"] = LaterReflection,
-		["TypeQueries"] = LaterReflection,
-		["TypesByName"] = LaterReflection,
-		["UninitializedObjects"] = LaterReflection,
-
 		["InlineLocalZero"] = LaterVectors,
 		["Numerics"] = LaterVectors,
 		["SimdSupport"] = LaterVectors,

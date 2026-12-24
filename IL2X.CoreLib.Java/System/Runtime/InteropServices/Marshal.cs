@@ -276,6 +276,15 @@ namespace System.Runtime.InteropServices
 		public static extern Delegate GetDelegateForFunctionPointer(IntPtr ptr, Type t);
 
 		[NativeExtern(NativeTarget.Java, "unsafe")]
+		public static extern TDelegate GetDelegateForFunctionPointer<TDelegate>(IntPtr ptr);
+
+		[NativeExtern(NativeTarget.Java, "unsafe")]
+		public static extern IntPtr GetFunctionPointerForDelegate(Delegate d);
+
+		[NativeExtern(NativeTarget.Java, "unsafe")]
+		public static extern IntPtr GetFunctionPointerForDelegate<TDelegate>(TDelegate d) where TDelegate : notnull;
+
+		[NativeExtern(NativeTarget.Java, "unsafe")]
 		public static extern int AddRef(IntPtr pUnk);
 
 		[NativeExtern(NativeTarget.Java, "unsafe")]

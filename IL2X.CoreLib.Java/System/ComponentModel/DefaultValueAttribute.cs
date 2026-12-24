@@ -1,3 +1,5 @@
+using System.Globalization;
+
 namespace System.ComponentModel
 {
 	/// <summary>The value a property, field or parameter has when nothing else is said.</summary>
@@ -7,12 +9,48 @@ namespace System.ComponentModel
 		private object? _value;
 
 		/// <summary>
-		/// The value the text is as the type. Deviation from .NET: this target has no type converters, so only
-		/// a text stays a value; for every other type the value is null.
+		/// The value that the converter of the type makes of the text; null when the text cannot be converted.
 		/// </summary>
 		public DefaultValueAttribute(Type type, string? value)
 		{
-			if (type == typeof(string)) _value = value;
+			if (type == null) return;
+
+			try
+			{
+				if (TryConvert(type, value, out object? converted))
+				{
+					_value = converted;
+				}
+				else if (type.IsSubclassOf(typeof(Enum)) && value != null)
+				{
+					_value = Enum.Parse(type, value, true);
+				}
+				else if (type == typeof(TimeSpan) && value != null)
+				{
+					_value = TimeSpan.Parse(value);
+				}
+				else
+				{
+					_value = Convert.ChangeType(value, type, CultureInfo.InvariantCulture);
+				}
+			}
+			catch
+			{
+			}
+		}
+
+		private static bool TryConvert(Type type, string? value, out object? converted)
+		{
+			converted = null;
+			try
+			{
+				converted = TypeDescriptor.GetConverter(type).ConvertFromInvariantString(value!);
+			}
+			catch
+			{
+				return false;
+			}
+			return true;
 		}
 
 		public DefaultValueAttribute(char value) { _value = value; }
@@ -53,7 +91,7 @@ namespace System.ComponentModel
 			return Value.Equals(other.Value);
 		}
 
-		public override int GetHashCode() => base.GetHashCode();
+		public override int GetHashCode() => System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(this);
 
 		protected void SetValue(object? value)
 		{

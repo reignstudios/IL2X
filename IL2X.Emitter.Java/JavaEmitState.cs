@@ -287,6 +287,107 @@ internal sealed class JavaEmitState
 	/// <summary>The types with a number, in the order of their numbers.</summary>
 	public List<ResolvedType> DescribedTypes { get; } = [];
 
+	// ---- what the program asks at run time about types, members and assemblies ----
+	//
+	// A table is part of a program whose code can reach the method of the core library that reads it
+	// (TypeSystemContext names those). The questions are the ones the C and LLVM emitters ask.
+
+	private HashSet<ResolvedMethod>? compiled;
+	private List<Mono.Cecil.AssemblyDefinition>? assemblies;
+	private bool? usesAssemblies, usesReflectionClass, readsGuids, runsStaticConstructors;
+
+	/// <summary>The methods of the program as a set.</summary>
+	public HashSet<ResolvedMethod> Compiled => compiled ??= [.. Program.Methods];
+
+	private bool Reaches(ResolvedMethod? lookup) => lookup != null && Compiled.Contains(lookup);
+
+	/// <summary>The method is part of the program and has code the emitter writes a static method for.</summary>
+	public bool HasCode(ResolvedMethod? method) => method is { IsReachable: true, HasILBody: true } && Compiled.Contains(method);
+
+	/// <summary>The program lists the fields of types (System.Type.GetFields).</summary>
+	public bool ListsFields => Reaches(Types.FieldTableLookup);
+
+	/// <summary>The program asks delegates for their methods (System.Delegate.Method).</summary>
+	public bool DescribesMethods => Reaches(Types.MethodTableLookup);
+
+	/// <summary>The program asks types it only knows at run time for their members.</summary>
+	public bool ReflectsMembers => Reaches(Types.MemberTableLookup);
+
+	public bool ReflectsProperties => Reaches(Types.MemberPropertiesLookup);
+	public bool ReflectsEvents => Reaches(Types.MemberEventsLookup);
+
+	/// <summary>The program asks types it only knows at run time for their methods and constructors, or for properties or events, which name methods.</summary>
+	public bool ReflectsMethods => Reaches(Types.MemberMethodsLookup) || ReflectsProperties || ReflectsEvents;
+
+	public bool ReflectsAttributes => Reaches(Types.MemberAttributesLookup);
+
+	/// <summary>The program asks types what generic type they were made of, or makes instantiations of generic types.</summary>
+	public bool DescribesGenerics => Reaches(Types.GenericTableLookup) || Reaches(Types.GenericTableMaker);
+
+	public bool FindsArrayTypes => Reaches(Types.ArrayTypeTableLookup);
+	public bool FindsTypesByName => Reaches(Types.TypeNameTableLookup);
+
+	/// <summary>The program makes delegates of methods and of delegate types it only knows at run time (MethodInfo.CreateDelegate).</summary>
+	public bool BindsDelegates => Reaches(Types.DelegateTypeLookup);
+
+	/// <summary>The program makes instantiations of generic methods at run time (MethodInfo.MakeGenericMethod).</summary>
+	public bool MakesGenericMethods => Reaches(Types.GenericMethodLookup);
+
+	/// <summary>The program creates objects of types it only knows at run time.</summary>
+	public bool ActivatesTypes => Reaches(Types.TypeActivatorLookup);
+
+	/// <summary>The program runs static constructors by reflection.</summary>
+	public bool RunsTypeInitializers => Reaches(Types.TypeInitializerLookup);
+
+	/// <summary>The program uses System.Reflection.Assembly, so the types say which assembly defined them.</summary>
+	public bool UsesAssemblies => usesAssemblies ??= Program.Methods.Any(method => method.DeclaringType.Definition is { Namespace: "IL2X.Runtime", Name: "AssemblyNative" });
+
+	/// <summary>The program asks types for their GUID (System.Type.GUID).</summary>
+	public bool ReadsGuids => readsGuids ??= Program.Methods.Any(method => method.Name == "TypeGuid" && method.DeclaringType.Definition is { Namespace: "IL2X.Runtime", Name: "ReflectionNative" });
+
+	/// <summary>The program runs static constructors of types it only has a Type of (RuntimeHelpers.RunClassConstructor, ConstructorInfo.Invoke of a type initializer).</summary>
+	public bool RunsStaticConstructors => runsStaticConstructors ??= Program.Methods.Any(method => method.Name == "RunTypeInitializer" && method.DeclaringType.Definition is { Namespace: "IL2X.Runtime", Name: "ReflectionNative" });
+
+	/// <summary>Code of the program calls the class of the jar that answers what it asks about members (<see cref="JavaReflection"/>).</summary>
+	public bool UsesReflectionClass => usesReflectionClass ??= Program.Methods.Any(method => BindingOf(method)?.Owner == JavaReflection.ClassName);
+
+	/// <summary>
+	/// The program finds types it does not name: by a name, by the generic type and its type arguments, by
+	/// the element type of an array, or as the types of an assembly or of members. Every type the compiler
+	/// counts as described then has a number.
+	/// </summary>
+	public bool FindsTypes => FindsTypesByName || DescribesGenerics || FindsArrayTypes || UsesAssemblies || ReflectsMembers || ListsFields || DescribesMethods || BindsDelegates;
+
+	/// <summary>The assemblies of the program in the order of their numbers: the core library first, the others by name.</summary>
+	public IReadOnlyList<Mono.Cecil.AssemblyDefinition> Assemblies
+	{
+		get
+		{
+			if (assemblies == null)
+			{
+				var loader = Types.Loader;
+				assemblies = [loader.CoreLib];
+				assemblies.AddRange(loader.Assemblies.Where(assembly => assembly != loader.CoreLib).OrderBy(assembly => assembly.Name.Name, StringComparer.Ordinal));
+			}
+			return assemblies;
+		}
+	}
+
+	/// <summary>The number of the assembly that defined a type; an array belongs to the assembly of its elements, a type the compiler made up to the core library.</summary>
+	public int AssemblyIndex(ResolvedType type)
+	{
+		while (type.Definition == null && type.ElementType != null) type = type.ElementType;
+		var assembly = (type.Definition ?? type.GenericDefinition)?.Module?.Assembly;
+		for (int i = 0; assembly != null && i != Assemblies.Count; ++i)
+		{
+			if (Assemblies[i] == assembly) return i;
+		}
+		return 0;
+	}
+
+	/// <summary>What the class <see cref="JavaReflection.ClassName"/> of the jar holds; null in a program without it.</summary>
+	public JavaReflection? Reflection { get; set; }
+
 	/// <summary>The class of the references to a field, by the class of the field and its name.</summary>
 	public Dictionary<string, string> FieldRefs { get; } = new(StringComparer.Ordinal);
 
