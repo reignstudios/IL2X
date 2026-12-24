@@ -12,8 +12,8 @@ namespace IL2X.CLI;
 //   * not for this target: tests of what a program of this target does not have (native code, the
 //     collector of IL2X, the instruction sets of a processor), by name, and tests with unsafe code, which
 //     the compiler says of the program;
-//   * later: tests of a part of .NET the first version of the target leaves out and a later one can have
-//     (the vector types, sockets and HTTP, processes and pipes), by name;
+//   * later: tests of a part of .NET the target leaves out for now and a later version can have, by name
+//     (none today: the vector types, sockets and HTTP, and processes and pipes were of that kind);
 //   * not yet: tests that need something the target does not have so far, by what the compiler says. No
 //     test is of that kind when the target is whole.
 // A test of the last two kinds that runs and passes all the same counts as passed. What is left has to pass.
@@ -88,18 +88,12 @@ internal static partial class TestCommand
 		["VectorBench"] = ProcessorInstructions
 	};
 
-	private const string LaterProcesses = "processes, named pipes and serial ports";
-
 	/// <summary>
-	/// The tests of a part of .NET the first version of the Java target leaves out and a later one can have,
-	/// with the part. Such a test is still compiled and run: it is in this group when it does not pass.
+	/// The tests of a part of .NET the Java target leaves out for now and a later version can have, with the
+	/// part. Such a test is still compiled and run: it is in this group when it does not pass. The table is
+	/// empty today, and a test is added to it only when the owner agreed to put its part off.
 	/// </summary>
-	private static readonly Dictionary<string, string> LaterOnJava = new(StringComparer.Ordinal)
-	{
-		["NamedPipes"] = LaterProcesses,
-		["Processes"] = LaterProcesses,
-		["SerialPort"] = LaterProcesses
-	};
+	private static readonly Dictionary<string, string> LaterOnJava = new(StringComparer.Ordinal);
 
 	/// <summary>
 	/// The tests of what a program of the Java target does not have on Windows only. The <c>java</c> of

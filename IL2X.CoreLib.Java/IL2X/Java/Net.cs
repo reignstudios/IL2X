@@ -2,7 +2,8 @@ namespace IL2X.Java.Net
 {
 	// Classes of java.net and java.nio, as far as the core library uses them (see JavaClassAttribute).
 	// Nothing here is newer than Java 7, but for the two methods that open a channel of a connection for
-	// one version of the internet protocol (Java 15).
+	// one version of the internet protocol (Java 15), and the sockets that are files of the machine, which
+	// the named pipes are made of (Java 16).
 
 	/// <summary><c>java.net.InetAddress</c>: an address of the internet protocol, 4 or 16 bytes.</summary>
 	[JavaClass("java/net/InetAddress")]
@@ -59,6 +60,16 @@ namespace IL2X.Java.Net
 
 		[NativeExtern(NativeTarget.Java, "getPort")]
 		internal extern int GetPort();
+	}
+
+	/// <summary><c>java.net.UnixDomainSocketAddress</c>: the file of a socket of the machine (Java 16).</summary>
+	[JavaClass("java/net/UnixDomainSocketAddress")]
+	internal sealed class UnixDomainSocketAddress : JavaSocketAddress
+	{
+		private UnixDomainSocketAddress() { }
+
+		[NativeExtern(NativeTarget.Java, "java/net/UnixDomainSocketAddress.of(Ljava/lang/String;)Ljava/net/UnixDomainSocketAddress;")]
+		internal static extern UnixDomainSocketAddress Of(string path);
 	}
 
 	/// <summary><c>java.net.NetworkInterface</c>: a network interface of the machine.</summary>
@@ -152,6 +163,9 @@ namespace IL2X.Java.Net
 
 		internal static extern ProtocolFamily IPv4 { [NativeExtern(NativeTarget.Java, "getstatic java/net/StandardProtocolFamily.INET")] get; }
 		internal static extern ProtocolFamily IPv6 { [NativeExtern(NativeTarget.Java, "getstatic java/net/StandardProtocolFamily.INET6")] get; }
+
+		/// <summary>Sockets that are files of the machine (Java 16).</summary>
+		internal static extern ProtocolFamily Unix { [NativeExtern(NativeTarget.Java, "getstatic java/net/StandardProtocolFamily.UNIX")] get; }
 	}
 
 	/// <summary><c>java.net.Socket</c>, which a socket channel has for what the channel itself does not say.</summary>
