@@ -34,6 +34,10 @@ namespace IL2X.Java.IO
 		/// <summary>The next byte, 0 to 255, or -1 at the end of the stream.</summary>
 		[NativeExtern(NativeTarget.Java, "read()I")]
 		internal extern int Read();
+
+		/// <summary>The number of bytes that can be read without waiting, as far as the stream knows.</summary>
+		[NativeExtern(NativeTarget.Java, "available")]
+		internal extern int Available();
 	}
 
 	[JavaClass("java/io/FileInputStream")]

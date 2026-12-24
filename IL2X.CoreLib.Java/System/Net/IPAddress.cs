@@ -10,8 +10,6 @@ namespace System.Net
 	/// - The scope of an IPv6 address in text has to be a number ("fe80::1%4"); .NET also looks up the names
 	///   of network interfaces on systems that name scopes that way.
 	/// - The static addresses (Any, Loopback, ...) are ordinary objects; .NET makes theirs read only.
-	/// - The Java target has no sockets yet: where .NET throws a SocketException for a member of the other
-	///   address family, a NotSupportedException with the same message is thrown.
 	/// </summary>
 	public class IPAddress
 	{
@@ -80,12 +78,12 @@ namespace System.Net
 		{
 			get
 			{
-				if (IsIPv4) throw new NotSupportedException("The attempted operation is not supported for the type of object referenced.");
+				if (IsIPv4) throw new SocketException(SocketError.OperationNotSupported);
 				return _scopeId;
 			}
 			set
 			{
-				if (IsIPv4) throw new NotSupportedException("The attempted operation is not supported for the type of object referenced.");
+				if (IsIPv4) throw new SocketException(SocketError.OperationNotSupported);
 				if (value < 0 || value > 0x00000000FFFFFFFFL) throw new ArgumentOutOfRangeException("value");
 				_scopeId = (uint)value;
 				_text = null;
@@ -98,7 +96,7 @@ namespace System.Net
 		{
 			get
 			{
-				if (!IsIPv4) throw new NotSupportedException("The attempted operation is not supported for the type of object referenced.");
+				if (!IsIPv4) throw new SocketException(SocketError.OperationNotSupported);
 				return (long)((uint)_bytes[0] | ((uint)_bytes[1] << 8) | ((uint)_bytes[2] << 16) | ((uint)_bytes[3] << 24));
 			}
 		}

@@ -88,7 +88,6 @@ internal static partial class TestCommand
 		["VectorBench"] = ProcessorInstructions
 	};
 
-	private const string LaterNetwork = "sockets, HTTP and WebSockets";
 	private const string LaterProcesses = "processes, named pipes and serial ports";
 
 	/// <summary>
@@ -97,13 +96,6 @@ internal static partial class TestCommand
 	/// </summary>
 	private static readonly Dictionary<string, string> LaterOnJava = new(StringComparer.Ordinal)
 	{
-		["AsyncIO"] = LaterNetwork,
-		["HttpListener"] = LaterNetwork,
-		["HttpServer"] = LaterNetwork,
-		["MinimalApi"] = LaterNetwork,
-		["Udp"] = LaterNetwork,
-		["WebSockets"] = LaterNetwork,
-
 		["NamedPipes"] = LaterProcesses,
 		["Processes"] = LaterProcesses,
 		["SerialPort"] = LaterProcesses

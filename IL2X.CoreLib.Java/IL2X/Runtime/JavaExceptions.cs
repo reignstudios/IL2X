@@ -68,7 +68,7 @@ namespace IL2X.Runtime
 			else if (thrown is OutOfMemoryError) made = new OutOfMemoryException();
 			else if (thrown is IllegalMonitorStateException) made = new System.Threading.SynchronizationLockException();
 			else if (thrown is UnsupportedOperationException) made = new NotSupportedException(((Throwable)thrown).GetMessage());
-			else if (thrown is JavaException) made = new JavaRuntimeException(((Throwable)thrown).ToString());
+			else if (thrown is JavaException) made = new JavaRuntimeException(((Throwable)thrown).ToString(), thrown);
 			if (made == null) return thrown;
 
 			// where it was thrown is where the JVM threw
@@ -95,9 +95,22 @@ namespace IL2X.Runtime
 		}
 	}
 
-	/// <summary>An exception of Java that .NET has no exception for. Its message is the name of the class of Java and its message.</summary>
+	/// <summary>
+	/// An exception of Java that .NET has no exception for. Its message is the name of the class of Java and its
+	/// message. The library catches it where it calls Java and makes the exception .NET has for the failure
+	/// (a SocketException for what a channel throws); <see cref="Thrown"/> is what it asks which failure it was.
+	/// </summary>
 	internal sealed class JavaRuntimeException : SystemException
 	{
-		internal JavaRuntimeException(string message) : base(message) { }
+		/// <summary>The exception of Java itself.</summary>
+		internal readonly object Thrown;
+
+		internal JavaRuntimeException(string message, object thrown) : base(message)
+		{
+			Thrown = thrown;
+		}
+
+		/// <summary>The message of the exception of Java alone, without the name of its class; an empty text when it has none.</summary>
+		internal string JavaMessage => ((Throwable)Thrown).GetMessage() ?? "";
 	}
 }
