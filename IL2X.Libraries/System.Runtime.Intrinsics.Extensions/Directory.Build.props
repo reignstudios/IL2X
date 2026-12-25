@@ -1,0 +1,3 @@
+<Project>
+  <!-- Stops the settings of the folder above: this library is compiled against .NET, not against a core library of IL2X. -->
+</Project>

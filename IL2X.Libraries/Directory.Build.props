@@ -8,6 +8,9 @@
 
     They are separate assemblies because tools of the .NET SDK look for them by name: the JSON source
     generator only reads attributes like [JsonPropertyName] when they are defined in "System.Text.Json".
+
+    System.Runtime.Intrinsics.Extensions is the one library here that is none of these: it is compiled
+    against .NET, for programs on .NET, and has a Directory.Build.props of its own that stops this file.
   -->
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>

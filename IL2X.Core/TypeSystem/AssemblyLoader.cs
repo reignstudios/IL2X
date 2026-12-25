@@ -27,6 +27,14 @@ public sealed class AssemblyLoader : IAssemblyResolver
 {
 	private static readonly string[] frameworkAssemblyNames = ["mscorlib", "netstandard", "System", "System.Private.CoreLib", "Microsoft.Win32.Primitives"];
 
+	/// <summary>
+	/// Assemblies that exist for programs on .NET and whose types are in the core library of IL2X: a reference
+	/// to one means the core library, also when its file lies next to the program, where the build of a
+	/// program against .NET puts it. System.Runtime.Intrinsics.Extensions has the intrinsics classes of IL2X
+	/// that .NET does not have, with methods that throw (IL2X.Libraries/System.Runtime.Intrinsics.Extensions).
+	/// </summary>
+	private static readonly string[] coreLibStandIns = ["System.Runtime.Intrinsics.Extensions"];
+
 	private readonly Dictionary<string, AssemblyDefinition> assemblies = new(StringComparer.OrdinalIgnoreCase);
 	private readonly List<string> searchDirectories = [];
 	private readonly List<string> libraryDirectories = [];
@@ -143,7 +151,7 @@ public sealed class AssemblyLoader : IAssemblyResolver
 	public AssemblyDefinition Resolve(AssemblyNameReference name)
 	{
 		if (assemblies.TryGetValue(name.Name, out var assembly)) return assembly;
-		if (IsCoreLibName(name.Name)) return CoreLib;
+		if (IsCoreLibName(name.Name) || IsCoreLibStandIn(name.Name)) return CoreLib;
 		if (FindLibrary(name.Name) is { } library) return Load(library);
 		if (runtimeAssemblies.Contains(name.Name)) return CoreLib;
 		if (bundle?.FindAssembly(name.Name) is { } file) return Load(file);
@@ -172,7 +180,7 @@ public sealed class AssemblyLoader : IAssemblyResolver
 		if (IsCoreLibName(name)) return CoreLib;
 		if (name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0) return null;
 		if (FindLibrary(name) is { } library) return Load(library);
-		if (runtimeAssemblies.Contains(name)) return null;
+		if (runtimeAssemblies.Contains(name) || IsCoreLibStandIn(name)) return null;
 		if (bundle?.FindAssembly(name) is { } file) return Load(file);
 
 		foreach (string directory in searchDirectories)
@@ -224,6 +232,8 @@ public sealed class AssemblyLoader : IAssemblyResolver
 	public static bool IsCoreLibName(string name) => name.StartsWith(CoreLibNamePrefix, StringComparison.OrdinalIgnoreCase);
 
 	private const string CoreLibNamePrefix = "IL2X.CoreLib.";
+
+	private static bool IsCoreLibStandIn(string name) => coreLibStandIns.Contains(name, StringComparer.OrdinalIgnoreCase);
 
 	/// <summary>Whether a name is one of the assemblies of the .NET base class library, which all resolve to the core library.</summary>
 	public bool IsFrameworkAssemblyName(string name) => IsFrameworkAssembly(name) || runtimeAssemblies.Contains(name);

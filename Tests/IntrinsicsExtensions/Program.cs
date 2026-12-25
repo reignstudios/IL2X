@@ -155,11 +155,15 @@ internal static partial class Program
 
 	private static T[] Part<T>(T[] values, int start, int count) => Each(count, i => values[start + i]);
 
+	// The test is a program of .NET too, built with the library System.Runtime.Intrinsics.Extensions, which stands
+	// in for the classes of IL2X there: every one of them says no, also where a class of .NET they go by says yes.
+	private static bool CompiledByIL2X => System.Runtime.InteropServices.RuntimeInformation.FrameworkDescription == "IL2X";
+
 	private static int Main()
 	{
 		// the classes without an extension of their own
-		Console.WriteLine("Sha512 goes by Sha3: " + (Sha512.IsSupported == Sha3.IsSupported ? "true" : "false"));
-		Console.WriteLine("Sm3 goes by Sm4: " + (Sm3.IsSupported == Sm4.IsSupported ? "true" : "false"));
+		Console.WriteLine("Sha512 goes by Sha3: " + (Sha512.IsSupported == (CompiledByIL2X && Sha3.IsSupported) ? "true" : "false"));
+		Console.WriteLine("Sm3 goes by Sm4: " + (Sm3.IsSupported == (CompiledByIL2X && Sm4.IsSupported) ? "true" : "false"));
 
 		// what differs between builds goes to standard error
 		string extensions = "";

@@ -54,7 +54,7 @@ internal static partial class Program
 		if (AvxNeConvert.IsSupported) classes += " avxneconvert";
 
 		// F16C is part of the level that has AVX2, and Vaes never comes without the class Aes
-		Check("F16c goes by Avx2", Avx2.IsSupported, F16c.IsSupported);
+		Check("F16c goes by Avx2", CompiledByIL2X && Avx2.IsSupported, F16c.IsSupported);
 		Check("Vaes has Aes", Vaes.IsSupported, Vaes.IsSupported && Aes.IsSupported);
 		Check("Vaes.V512 goes by Vaes and Avx512F", Vaes.IsSupported && Avx512F.IsSupported, Vaes.V512.IsSupported);
 		// the classes for 128 and 256 bit vectors and for 64 bit processes say what their outer class says

@@ -1,0 +1,3 @@
+<Project>
+  <!-- Stops the targets of the folder above, which take the references to .NET away. -->
+</Project>

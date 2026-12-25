@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    The intrinsics classes of IL2X that .NET does not have (System.Runtime.Intrinsics.Extensions.Arm and .X86),
+    for a program that also runs on .NET: the same classes, where IsSupported is false and every method throws
+    PlatformNotSupportedException. Unlike the other libraries of this folder it is compiled against .NET and
+    not against a core library of IL2X (see Directory.Build.props here): a program on .NET references it, and
+    the same program compiled with IL2X gets the classes of the core library, where the instructions are.
+    The compiler takes a reference to this assembly for one to the core library (AssemblyLoader).
+
+    The files of Arm and X86 are written by a generator from the classes of the core library
+    (IL2X.CoreLib.Common/System/Runtime/Intrinsics/Extensions) and are written again when those change.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <RootNamespace />
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <Deterministic>true</Deterministic>
+    <IsAotCompatible>true</IsAotCompatible>
+  </PropertyGroup>
+
+</Project>

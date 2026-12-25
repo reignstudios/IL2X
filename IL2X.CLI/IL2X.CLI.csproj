@@ -30,6 +30,13 @@
     <IL2XLibrary Include="..\IL2X.Libraries\Microsoft.IdentityModel.Tokens\Microsoft.IdentityModel.Tokens.csproj" />
     <IL2XLibrary Include="..\IL2X.Libraries\Microsoft.AspNetCore\Microsoft.AspNetCore.csproj" />
     <ProjectReference Include="@(IL2XLibrary)" ReferenceOutputAssembly="false" Private="false" />
+
+    <!--
+      A library for programs on .NET, compiled against .NET: the intrinsics classes of IL2X that .NET does not
+      have, with methods that throw. It ships in "dotnet" next to the compiler, for a program to reference.
+    -->
+    <IL2XDotNetLibrary Include="..\IL2X.Libraries\System.Runtime.Intrinsics.Extensions\System.Runtime.Intrinsics.Extensions.csproj" />
+    <ProjectReference Include="@(IL2XDotNetLibrary)" ReferenceOutputAssembly="false" Private="false" />
   </ItemGroup>
 
   <!--
@@ -42,6 +49,7 @@
       <_IL2XLibraryFile Include="@(IL2XLibrary->'%(RootDir)%(Directory)bin\$(Configuration)\$(TargetFramework)\%(Filename).pdb')" />
     </ItemGroup>
     <Copy SourceFiles="@(_IL2XLibraryFile)" DestinationFolder="$(OutDir)libraries" SkipUnchangedFiles="true" />
+    <Copy SourceFiles="@(IL2XDotNetLibrary->'%(RootDir)%(Directory)bin\$(Configuration)\$(TargetFramework)\%(Filename).dll')" DestinationFolder="$(OutDir)dotnet" SkipUnchangedFiles="true" />
   </Target>
 
 </Project>
