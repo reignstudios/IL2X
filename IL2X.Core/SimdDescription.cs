@@ -39,7 +39,7 @@ public enum VectorSet
 	Avx2,
 	/// <summary>512 bit instructions. Needs x86-64-v4.</summary>
 	Avx512,
-	/// <summary>128 bit instructions of ARM (NEON). Needs armv8-a or armv7-a.</summary>
+	/// <summary>128 bit instructions of ARM (NEON). Needs armv8-a, or armv7-a with the extension neon.</summary>
 	Neon,
 	/// <summary>The vector extension of RISC-V, on 128 bits (every CPU with the extension has registers that wide). Needs rv64gcv.</summary>
 	Rvv
@@ -82,8 +82,19 @@ public sealed class SimdDescription
 	/// exists as the unit x86-64-v4 defines (F, BW, CD, DQ and VL, which has no member of its own).
 	/// What a CPU can have on top of a level is an extension (<see cref="extensions"/>).
 	///
-	/// ARM has no such standard: the levels follow the versions of the architecture. Only the first of each
-	/// exists so far (ARMv8.0-A for arm64, ARMv7-A with NEON for arm).
+	/// ARM has no such standard: the levels follow the versions of the architecture (ARMv8.0-A and ARMv9.0-A
+	/// for arm64, ARMv7-A for arm).
+	///
+	/// A level has only what its specification requires of every CPU (a decision of the owner). Anything a CPU
+	/// of the level may lack is off until the user names it with --simd-extension, also where the C compilers
+	/// would switch it on with the name of the level:
+	///  - armv9-a is ARMv9.0-A, which is ARMv8.5-A and so has CRC32, the rounding doubling multiplies, the dot
+	///    product, the complex number instructions, the conversion of JavaScript and the rounding to a whole
+	///    number of 32 or 64 bits. SVE and SVE2 are options of it (no CPU of Apple has them), but Clang and
+	///    GCC switch both on for -march=armv9-a and then make SVE code of ordinary loops: the build is told
+	///    '+nosve', and 'sve' and 'sve2' are the extensions they are for armv8-a.
+	///  - armv7-a has no NEON: it is an option of ARMv7-A (NVIDIA Tegra 2 has none), and the extension 'neon'.
+	///  - armv8-a has NEON although ARMv8.0-A allows a CPU without it: no system IL2X builds for runs on one.
 	///
 	/// RISC-V: rv64gcv is RV64GC with the vector extension (V 1.0), which is what a CPU has to have for
 	/// vector code at all. The profiles of RISC-V (RVA22, RVA23) are not levels here: the vector extension is
@@ -97,7 +108,8 @@ public sealed class SimdDescription
 		("x86-64-v3", x86, [InstructionSet.Avx, InstructionSet.Avx2, InstructionSet.Fma, InstructionSet.Bmi1, InstructionSet.Bmi2, InstructionSet.Lzcnt]),
 		("x86-64-v4", x86, [InstructionSet.Avx512F, InstructionSet.Avx512BW, InstructionSet.Avx512CD, InstructionSet.Avx512DQ]),
 		("armv8-a", arm64, [InstructionSet.ArmBase, InstructionSet.AdvSimd]),
-		("armv7-a", arm, [InstructionSet.ArmBase, InstructionSet.AdvSimd]),
+		("armv9-a", arm64, [InstructionSet.ArmCrc32, InstructionSet.ArmRdm, InstructionSet.ArmDp, InstructionSet.ArmFcma, InstructionSet.ArmJscvt, InstructionSet.ArmFrintts]),
+		("armv7-a", arm, [InstructionSet.ArmBase]),
 		("rv64gcv", riscv64, [InstructionSet.RiscVVector]),
 	];
 
@@ -136,6 +148,9 @@ public sealed class SimdDescription
 		// one of the Raspberry Pi 4), CRC32 (in every CPU from ARMv8.1 on) and the dot product (ARMv8.2, in
 		// every CPU from ARMv8.4 on). SHA-1 and SHA-256 are one extension, because a CPU has both or none.
 		// Only for 64 bit so far: on 32 bit ARM they need the options of ARMv8, which no build has there.
+		// 32 bit ARM: NEON is an option of ARMv7-A, so it is in no level there. It is the one extension that
+		// changes what the vector types run on: with it Vector128 is on NEON unless --simd-vector says otherwise.
+		("neon", arm, "armv7-a", [InstructionSet.AdvSimd]),
 		("aes", arm64, "armv8-a", [InstructionSet.ArmAes]),
 		("crc32", arm64, "armv8-a", [InstructionSet.ArmCrc32]),
 		("dp", arm64, "armv8-a", [InstructionSet.ArmDp]),
@@ -220,15 +235,11 @@ public sealed class SimdDescription
 	];
 
 	/// <summary>
-	/// Names kept for levels IL2X has no code for yet: RISC-V with vector registers of at least 256 bits, on
-	/// which Vector256 would run. ARM64 has one level and no reserved name: what came
-	/// after ARMv8.0-A is an extension, SVE included, because the CPUs have those parts one by one (a level
-	/// 'armv9-a' would let the compilers use SVE, which the CPUs of Apple do not have).
+	/// Names kept for extensions IL2X has no code for yet, each with what it will be: RISC-V with vector
+	/// registers of at least 256 bits, on which Vector256 would run. A width of the registers is an option of
+	/// the vector extension and so an extension here, not a level.
 	/// </summary>
-	private static readonly string[] reservedLevels = ["rv64gcv_zvl256b"];
-
-	/// <summary>The names levels and sets had before they were renamed, each with what it is now, for the error that names an old one.</summary>
-	private static readonly (string Old, string Now)[] formerLevels = [("arm64-v1", "armv8-a"), ("arm-v1", "armv7-a"), ("riscv64-v1", "rv64gcv")];
+	private static readonly (string Name, string What)[] reservedExtensions = [("zvl256b", "RISC-V with vector registers of at least 256 bits")];
 
 	/// <summary>The level a set of <see cref="VectorSet"/> of x86 needs, as an index into the x86 rows of <see cref="levels"/>; -1 for none.</summary>
 	private static int LevelIndex(VectorSet set) => set switch
@@ -295,6 +306,12 @@ public sealed class SimdDescription
 	/// sets and those of the extensions that were given.
 	/// </summary>
 	public string BuildLevel { get; }
+
+	/// <summary>
+	/// The build is one for ARMv9.0-A (the level armv9-a): the C compilers are told that architecture, and
+	/// with it that SVE and SVE2 are off unless an extension has them.
+	/// </summary>
+	public bool IsArmV9 => BuildLevel == "armv9-a";
 
 	/// <summary>The CPU family the intrinsics are for; <see cref="TargetArchitecture.Unknown"/> when there are none.</summary>
 	public TargetArchitecture Architecture { get; }
@@ -410,7 +427,7 @@ public sealed class SimdDescription
 	};
 
 	/// <summary>The accepted levels, for help texts and error messages.</summary>
-	public const string Syntax = "none, x86-64-v1, x86-64-v2, x86-64-v3, x86-64-v4, armv8-a, armv7-a or rv64gcv";
+	public const string Syntax = "none, x86-64-v1, x86-64-v2, x86-64-v3, x86-64-v4, armv8-a, armv9-a, armv7-a or rv64gcv";
 
 	/// <summary>
 	/// The level of a name (see <see cref="Syntax"/>) for an architecture. A level has the instruction sets of the
@@ -459,6 +476,11 @@ public sealed class SimdDescription
 		{
 			string name = part.Trim().ToLowerInvariant();
 			if (name.Length == 0) throw new FormatException($"'{text.Trim()}' has an empty name in it (expected {ExtensionSyntax})");
+			int reserved = Array.FindIndex(reservedExtensions, entry => entry.Name == name);
+			if (reserved >= 0)
+			{
+				throw new FormatException($"The SIMD extension '{name}' ({reservedExtensions[reserved].What}) is reserved for later: IL2X has no code for it yet (expected {ExtensionSyntax})");
+			}
 			if (!Array.Exists(extensions, extension => extension.Name == name))
 			{
 				string hint = Array.Exists(levels, level => level.Name == name) || name == "none" ? $": '{name}' is a SIMD level, which --simd-level takes" : "";
@@ -496,8 +518,7 @@ public sealed class SimdDescription
 			int set = Array.IndexOf(vectorSetNames, setName);
 			if (set < 0)
 			{
-				string hint = setName == "sse" ? ": 'sse' is now 'sse2' (the 128 bit instructions of x86-64-v1) or 'sse4.2' (those up to x86-64-v2)" : "";
-				throw new FormatException($"Unknown set '{setName}' for a vector type{hint} (expected {string.Join(", ", vectorSetNames[..^1])} or {vectorSetNames[^1]})");
+				throw new FormatException($"Unknown set '{setName}' for a vector type (expected {string.Join(", ", vectorSetNames[..^1])} or {vectorSetNames[^1]})");
 			}
 			choices.Add(new((VectorType)type, (VectorSet)set));
 		}
@@ -545,17 +566,10 @@ public sealed class SimdDescription
 		int index = -1;
 		if (name != "none")
 		{
-			if (reservedLevels.Contains(name))
-			{
-				throw new FormatException($"The SIMD level '{name}' is reserved for later: IL2X has no instruction sets for it yet (expected {Syntax})");
-			}
-
 			index = Array.FindIndex(levels, level => level.Name == name);
 			if (index < 0)
 			{
-				int former = Array.FindIndex(formerLevels, entry => entry.Old == name);
-				string hint = former < 0 ? "" : $": '{name}' is now '{formerLevels[former].Now}'";
-				throw new FormatException($"Unknown SIMD level '{text.Trim()}'{hint} (expected {Syntax})");
+				throw new FormatException($"Unknown SIMD level '{text.Trim()}' (expected {Syntax})");
 			}
 
 			var architectures = levels[index].Architectures;
@@ -639,6 +653,19 @@ public sealed class SimdDescription
 		}
 		if (buildIndex < 0) return None;
 
+		// 32 bit ARM: a vector type runs on NEON only in a build that names the extension
+		bool neonNamed = givenExtensions.Any(extension => extensions[extension].Adds.Contains(InstructionSet.AdvSimd));
+		if (architecture == TargetArchitecture.Arm && !neonNamed)
+		{
+			foreach (var choice in given)
+			{
+				if (choice.Value == VectorSet.Neon)
+				{
+					throw new FormatException($"'{ChoiceText(choice.Key, choice.Value)}' needs --simd-extension neon: NEON is an option of ARMv7-A and in no level of 32 bit ARM");
+				}
+			}
+		}
+
 		var sets = new List<InstructionSet>();
 		for (int i = 0; i <= buildIndex; ++i)
 		{
@@ -661,6 +688,8 @@ public sealed class SimdDescription
 		{
 			if (levels[i].Architectures == levels[index].Architectures) levelSets.UnionWith(levels[i].Adds);
 		}
+		// the one extension that gives the vector types instructions (32 bit ARM)
+		if (neonNamed) levelSets.Add(InstructionSet.AdvSimd);
 
 		var choices = new VectorSet[5];
 		VectorSet Choose(VectorType type, bool levelHasOwnWidth, VectorSet ownWidth, VectorType narrower)

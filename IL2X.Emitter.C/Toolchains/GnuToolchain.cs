@@ -449,6 +449,19 @@ internal sealed class GnuToolchain : CToolchain
 	/// On macOS nothing is named for what the first CPU of Apple has, which is the one Clang compiles for
 	/// there: all of the above but four. Those four are added to that CPU by name
 	/// (-mcpu=apple-m1+i8mm+bf16+lut+faminmax, tried with Apple Clang 21).
+	///
+	/// The level armv9-a is -march=armv9-a on every system, macOS included (Apple Clang then compiles for the
+	/// architecture and no longer for what its first CPU has, so every extension is named there too). Both
+	/// compilers switch SVE and SVE2 on with that name, which are options of ARMv9.0-A: the build ends in
+	/// '+nosve', or in '+nosve2' when it has SVE without SVE2. What is taken away stands behind what is
+	/// added: the assembler of GCC refuses '+nosve+sve' ("must specify extensions to add before specifying
+	/// those to remove", binutils 2.40). Tried with GCC 12, Clang 15 and 22 and Apple Clang 21: a loop the
+	/// compilers make SVE code of at -march=armv9-a has none with it.
+	/// Half precision numbers are the third thing the compilers switch on with the name, and they stay on:
+	/// GCC ties the widening products of such numbers to ARMv8.4 and has the intrinsics of ARMv8.5 (the
+	/// rounding of 'frintts') only in a build that has them ('+nofp16': "inlining failed in call to
+	/// 'always_inline' 'vrnd32xq_f32': target specific option mismatch", GCC 12). No compiler makes such an
+	/// instruction of code without half precision types, IL2X has none, and no class reports them.
 	/// </summary>
 	private static string ArmExtensionOptions(SimdDescription simd, CCompiler compiler)
 	{
@@ -461,7 +474,8 @@ internal sealed class GnuToolchain : CToolchain
 		if (bf16) later.Add("+bf16");
 		if (simd.IsSupported(InstructionSet.ArmLut)) later.Add("+lut");
 		if (simd.IsSupported(InstructionSet.ArmFaminmax)) later.Add("+faminmax");
-		if (OperatingSystem.IsMacOS()) return later.Count == 0 ? "" : " -mcpu=apple-m1" + string.Concat(later);
+		bool v9 = simd.IsArmV9;
+		if (OperatingSystem.IsMacOS() && !v9) return later.Count == 0 ? "" : " -mcpu=apple-m1" + string.Concat(later);
 
 		bool gcc = compiler == CCompiler.Gcc;
 		var parts = new List<string>();
@@ -499,6 +513,11 @@ internal sealed class GnuToolchain : CToolchain
 
 		// The architecture: the one the newest part of the build belongs to
 		bool v83 = simd.IsSupported(InstructionSet.ArmFcma) || simd.IsSupported(InstructionSet.ArmJscvt), v85 = simd.IsSupported(InstructionSet.ArmFrintts);
+		if (v9)
+		{
+			string off = !sve ? "+nosve" : simd.IsSupported(InstructionSet.ArmSve2) ? "" : "+nosve2";
+			return " -march=armv9-a" + string.Concat(parts.Distinct()) + off + (sve ? " -msve-vector-bits=128" : "");
+		}
 		if (parts.Count == 0 && !rdm && !v83 && !v85) return "";
 		// With +sve2-sha3 GCC 12 joins two XORs of NEON vectors into EOR3 of SHA-3 on its own, and for ARMv8.0
 		// its assembler then refuses the instruction (binutils 2.40: "selected processor does not support

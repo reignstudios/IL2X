@@ -161,6 +161,14 @@ internal static class LlvmSimd
 	{
 		if (simd.Architecture == TargetArchitecture.Arm64)
 		{
+			if (simd.IsArmV9)
+			{
+				// ARMv9.0-A on every system, with every extension by its name and, behind them, the options of
+				// the architecture Clang switches on with its name taken away (GnuToolchain.ArmExtensionOptions)
+				bool sve = simd.IsSupported(InstructionSet.ArmSve);
+				string off = !sve ? "+nosve" : simd.IsSupported(InstructionSet.ArmSve2) ? "" : "+nosve2";
+				return " -march=armv9-a" + string.Concat(armExtensions.Where(entry => simd.IsSupported(entry.Set)).Select(entry => entry.Option).Distinct()) + off + (sve ? SveWidthOption : "");
+			}
 			if (mac)
 			{
 				var later = armExtensions.Where(entry => simd.IsSupported(entry.Set) && afterFirstOfApple.Contains(entry.Set)).Select(entry => entry.Option).ToArray();
@@ -261,8 +269,20 @@ internal static class LlvmSimd
 			// function of C into the functions of a program with 'frintts' and SVE: every intrinsic, and every
 			// function of the runtime, stayed a call (Tests/IntrinsicsExtensions on the Cortex-A720: 129 calls of
 			// bridge functions, none with either extension alone).
-			if (simd.IsSupported(InstructionSet.ArmSve) && features.Contains("v8.4a")) features.Add("fp16fml");
-			return (simd.IsSupported(InstructionSet.ArmSve) ? SveWidthAttribute : "") + "\"target-cpu\"=\"generic\" \"target-features\"=\"" + string.Join(",", features.Select(feature => "+" + feature)) + "\"";
+			bool sve = simd.IsSupported(InstructionSet.ArmSve), v9 = simd.IsArmV9;
+			if (sve && !v9 && features.Contains("v8.4a")) features.Add("fp16fml");
+			// ARMv9.0-A: ARMv8.5-A under its own name. Clang takes the options of the architecture away by
+			// name behind it (ClangOptions), and the functions of the IR have to say the same: to LLVM 15
+			// 'v9a' is a CPU with SVE2, and without the names it would make SVE code of the loops of a program.
+			string off = "";
+			if (v9)
+			{
+				features.UnionWith(armV85);
+				features.Add("v9a");
+				features.Add("fullfp16");
+				off = !sve ? ",-sve,-sve2" : simd.IsSupported(InstructionSet.ArmSve2) ? "" : ",-sve2";
+			}
+			return (sve ? SveWidthAttribute : "") + "\"target-cpu\"=\"generic\" \"target-features\"=\"" + string.Join(",", features.Select(feature => "+" + feature)) + off + "\"";
 		}
 		return "\"target-cpu\"=\"x86-64\" \"target-features\"=\"" + Features(simd) + "\" \"tune-cpu\"=\"generic\"";
 	}

@@ -198,6 +198,16 @@ internal static partial class TestCommand
 			{
 				string path = Path.Combine(ProjectDirectory, "ExpectedOutput." + simd.FullName + ".txt");
 				if (File.Exists(path)) return Normalize(File.ReadAllText(path));
+
+				// armv9-a is armv8-a with six instruction sets more: a test that has no file for such a build
+				// has the output of the same build at armv8-a (the tests of an extension, whose output does
+				// not depend on the level; SimdSupport, which prints the sets of the level, has its own file)
+				const string newer = "armv9-a", older = "armv8-a";
+				if (simd.Name == newer)
+				{
+					path = Path.Combine(ProjectDirectory, "ExpectedOutput." + older + simd.FullName[newer.Length..] + ".txt");
+					if (File.Exists(path)) return Normalize(File.ReadAllText(path));
+				}
 			}
 			if (!(compiler is CCompiler ofRun && HostedPlatform.IsHosted(ofRun)) && platform.WindowsVersion == null)
 			{

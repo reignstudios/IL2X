@@ -1464,6 +1464,70 @@ IL2X_NEON_TABLES(s8, int8x8, int8x16, vreinterpret_u8_s8, vreinterpretq_u8_s8)
 #define il2x_vcvtq_low_f32_bf16(value) vcvtq_low_f32_bf16(vreinterpretq_bf16_u16(value))
 #define il2x_vcvtq_high_f32_bf16(value) vcvtq_high_f32_bf16(vreinterpretq_bf16_u16(value))
 
+#if defined(IL2X_COMPILER_MSVC)
+/*
+ * The C compiler of Microsoft has no function for the rounding to a whole number of 32 or 64 bits (FRINT32X,
+ * FRINT32Z, FRINT64X, FRINT64Z) and none for the conversion of JavaScript (FJCVTZS; arm64_neon.h of 14.52),
+ * and no way to write an instruction by its number. Both are in the level armv9-a, which every compiler has
+ * to build, so with this compiler they are C code that computes what the instructions compute:
+ *  - the rounding is the rounding of ARMv8.0 (FRINTX in the mode of the thread, FRINTZ toward zero), and a
+ *    result that is no number of the integer type (too large, an infinity, a NaN) is the lowest number of
+ *    that type, which is what the instruction returns;
+ *  - the conversion cuts the fraction off and takes the result modulo 2^32, 0 for an infinity and a NaN.
+ * Tests/IntrinsicsExtensions holds them to the same plain code as the instructions.
+ */
+#define IL2X_MSVC_ROUNDS(NAME, ROUNDQ, ROUND, LIMIT_F32, LIMIT_F64) \
+IL2X_MSVC_ROUND_OF(NAME##q, float32x4_t, uint32x4_t, q, f32, 32, ROUNDQ, LIMIT_F32) \
+IL2X_MSVC_ROUND_OF(NAME##q, float64x2_t, uint64x2_t, q, f64, 64, ROUNDQ, LIMIT_F64) \
+IL2X_MSVC_ROUND_OF(NAME, float32x2_t, uint32x2_t, , f32, 32, ROUND, LIMIT_F32)
+#define IL2X_MSVC_ROUND_OF(NAME, TYPE, MASK, Q, S, BITS, ROUND, LIMIT) \
+IL2X_SIMD_INLINE TYPE il2x_msvc_##NAME##_##S(TYPE value) \
+{ \
+	TYPE rounded = ROUND##_##S(value); \
+	MASK fits = vand##Q##_u##BITS(vcge##Q##_##S(rounded, vdup##Q##_n_##S(-LIMIT)), vclt##Q##_##S(rounded, vdup##Q##_n_##S(LIMIT))); \
+	return vbsl##Q##_##S(fits, rounded, vdup##Q##_n_##S(-LIMIT)); \
+}
+IL2X_MSVC_ROUNDS(vrnd32x, vrndxq, vrndx, 2147483648.0f, 2147483648.0)
+IL2X_MSVC_ROUNDS(vrnd32z, vrndq, vrnd, 2147483648.0f, 2147483648.0)
+IL2X_MSVC_ROUNDS(vrnd64x, vrndxq, vrndx, 9223372036854775808.0f, 9223372036854775808.0)
+IL2X_MSVC_ROUNDS(vrnd64z, vrndq, vrnd, 9223372036854775808.0f, 9223372036854775808.0)
+#define vrnd32xq_f32(value) il2x_msvc_vrnd32xq_f32(value)
+#define vrnd32zq_f32(value) il2x_msvc_vrnd32zq_f32(value)
+#define vrnd64xq_f32(value) il2x_msvc_vrnd64xq_f32(value)
+#define vrnd64zq_f32(value) il2x_msvc_vrnd64zq_f32(value)
+#define vrnd32x_f32(value) il2x_msvc_vrnd32x_f32(value)
+#define vrnd32z_f32(value) il2x_msvc_vrnd32z_f32(value)
+#define vrnd64x_f32(value) il2x_msvc_vrnd64x_f32(value)
+#define vrnd64z_f32(value) il2x_msvc_vrnd64z_f32(value)
+#define il2x_vrnd32xq_f64(value) il2x_msvc_vrnd32xq_f64(value)
+#define il2x_vrnd32zq_f64(value) il2x_msvc_vrnd32zq_f64(value)
+#define il2x_vrnd64xq_f64(value) il2x_msvc_vrnd64xq_f64(value)
+#define il2x_vrnd64zq_f64(value) il2x_msvc_vrnd64zq_f64(value)
+#define il2x_rint32xf(value) vgetq_lane_f32(il2x_msvc_vrnd32xq_f32(vdupq_n_f32(value)), 0)
+#define il2x_rint32zf(value) vgetq_lane_f32(il2x_msvc_vrnd32zq_f32(vdupq_n_f32(value)), 0)
+#define il2x_rint64xf(value) vgetq_lane_f32(il2x_msvc_vrnd64xq_f32(vdupq_n_f32(value)), 0)
+#define il2x_rint64zf(value) vgetq_lane_f32(il2x_msvc_vrnd64zq_f32(vdupq_n_f32(value)), 0)
+#define il2x_rint32x(value) vgetq_lane_f64(il2x_msvc_vrnd32xq_f64(vdupq_n_f64(value)), 0)
+#define il2x_rint32z(value) vgetq_lane_f64(il2x_msvc_vrnd32zq_f64(vdupq_n_f64(value)), 0)
+#define il2x_rint64x(value) vgetq_lane_f64(il2x_msvc_vrnd64xq_f64(vdupq_n_f64(value)), 0)
+#define il2x_rint64z(value) vgetq_lane_f64(il2x_msvc_vrnd64zq_f64(vdupq_n_f64(value)), 0)
+
+IL2X_SIMD_INLINE int il2x_msvc_jcvt(double value)
+{
+	union { double number; unsigned __int64 bits; } parts;
+	unsigned __int64 mantissa;
+	unsigned int result;
+	int exponent;
+	parts.number = value;
+	exponent = (int)((parts.bits >> 52) & 0x7FF) - 1023;
+	/* below 1, an infinity or a NaN, or a multiple of 2^32 */
+	if (exponent < 0 || exponent > 83) return 0;
+	mantissa = (parts.bits & 0xFFFFFFFFFFFFFui64) | 0x10000000000000ui64;
+	result = exponent >= 52 ? (unsigned int)(mantissa << (exponent - 52)) : (unsigned int)(mantissa >> (52 - exponent));
+	return (int)((parts.bits >> 63) != 0 ? 0u - result : result);
+}
+#define __jcvt(value) il2x_msvc_jcvt(value)
+#else
 #if defined(__clang__) && !__has_builtin(__builtin_arm_rint32x)
 #define il2x_rint32x(value) __frint32x(value)
 #define il2x_rint32z(value) __frint32z(value)
@@ -1496,6 +1560,7 @@ IL2X_NEON_ROUND_F64(vrnd64zq, il2x_rint64z)
 #define il2x_vrnd32zq_f64(value) vrnd32zq_f64(value)
 #define il2x_vrnd64xq_f64(value) vrnd64xq_f64(value)
 #define il2x_vrnd64zq_f64(value) vrnd64zq_f64(value)
+#endif
 #endif
 
 IL2X_SIMD_INLINE uint16x8x2_t il2x_neon_pair_u16(uint16x8_t first, uint16x8_t second) { uint16x8x2_t pair; pair.val[0] = first; pair.val[1] = second; return pair; }

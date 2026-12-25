@@ -87,9 +87,13 @@ internal static class PublishCommand
 		                                 x86-64-v3  + AVX, AVX2, FMA, BMI1, BMI2, LZCNT
 		                                 x86-64-v4  + AVX-512 F, BW, CD, DQ, VL
 		                                 armv8-a    NEON (--arch arm64)
-		                                 armv7-a    NEON (--arch arm)
+		                                 armv9-a    + CRC32, RDM, dot product, FCMA, JSCVT, FRINTTS (--arch arm64);
+		                                            built without SVE and SVE2: name sve or sve2 as an extension
+		                                 armv7-a    no NEON, which is the extension neon there (--arch arm)
 		                                 rv64gcv    RV64GC with the vector extension (--arch riscv64)
 		                               The x86-64 levels are those of x64 and x86. As in .NET Native AOT,
+		                               A level has only what its specification requires of every CPU: anything
+		                               optional is off until --simd-extension names it.
 		                               IsSupported checks are constants of the build. Nothing is checked at run time
 		                               or at launch: a program built for a level needs a CPU that has it and ends
 		                               with an illegal instruction on one that does not.
@@ -106,7 +110,8 @@ internal static class PublishCommand
 		                                                   needs x86-64-v3
 		                                        avx512     512 bit instructions (vector512); needs x86-64-v4
 		                                        neon       128 bit instructions of ARM (vector128, vector256,
-		                                                   vector512, vector); needs armv8-a or armv7-a
+		                                                   vector512, vector); needs armv8-a, or armv7-a
+		                                                   with --simd-extension neon
 		                                        rvv        the vector extension of RISC-V, on 128 bits (vector128,
 		                                                   vector256, vector512, vector); needs rv64gcv
 		                               The types not named keep what the level gives them. A set above the level
@@ -128,6 +133,7 @@ internal static class PublishCommand
 		                                 avx512vbmi2 AVX-512 VBMI2 (Avx512Vbmi2; brings avx512vbmi);
 		                                             needs x86-64-v4
 		                                 avx512vnni  AVX-512 VNNI (AvxVnni.V512); needs x86-64-v4
+		                                 neon        arm: NEON (AdvSimd, and Vector128 on it); needs armv7-a
 		                                 aes         arm64: AES and PMULL of ARMv8 (Arm.Aes); needs armv8-a
 		                                 crc32       CRC32 of ARMv8 (Arm.Crc32); needs armv8-a
 		                                 dp          dot products of ARMv8.2 (Arm.Dp); needs armv8-a

@@ -135,9 +135,12 @@ internal sealed class MsvcToolchain : CToolchain
 	/// <summary>
 	/// cl compiles every intrinsic regardless of options. /arch only decides what ordinary code may use, and with
 	/// AVX it makes the 128 bit intrinsics use the VEX encoding too, which avoids the cost of mixing encodings.
+	/// The level armv9-a is /arch:armv9.0: cl has no option for SVE and makes no SVE code of a loop with it
+	/// (tried with cl 19.52 on the Nvidia N1X).
 	/// </summary>
 	private static string SimdOptions(SimdDescription simd)
 	{
+		if (simd.IsArmV9) return " /arch:armv9.0";
 		if (simd.IsSupported(InstructionSet.Avx512F)) return " /arch:AVX512";
 		if (simd.IsSupported(InstructionSet.Avx2)) return " /arch:AVX2";
 		if (simd.IsSupported(InstructionSet.Avx)) return " /arch:AVX";

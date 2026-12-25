@@ -85,8 +85,6 @@ internal sealed class SimdOptions
 				return true;
 			}
 			case "--no-simd": off = true; return true;
-			// the name the option had before it was renamed
-			case "--simd": throw new UsageException("--simd is now --simd-level");
 			default: return false;
 		}
 	}
