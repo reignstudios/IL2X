@@ -1437,7 +1437,7 @@ IL2X_NEON_TABLES(s8, int8x8, int8x16, vreinterpret_u8_s8, vreinterpretq_u8_s8)
 /* ---- end of generated: more of NEON ---- */
 
 /*
- * The instructions .NET has no class for (IL2X.Intrinsics.Arm; each is an extension of --simd-extension, and a
+ * The instructions .NET has no class for (System.Runtime.Intrinsics.Extensions.Arm; each is an extension of --simd-extension, and a
  * macro here is only used in a build that has it). Most methods there name their function of arm_neon.h or
  * arm_acle.h directly. What is here is what has other types in a method:
  *
@@ -4028,6 +4028,72 @@ IL2X_SIMD_INLINE il2x_sve_neon_u64 il2x_sv2_rax1_u64(il2x_sve_neon_u64 a0, il2x_
 IL2X_SIMD_INLINE il2x_sve_neon_u32 il2x_sv2_sm4e_u32(il2x_sve_neon_u32 a0, il2x_sve_neon_u32 a1) { return il2x_sve_out_u32(svsm4e_u32(il2x_sve_in_u32(a0), il2x_sve_in_u32(a1))); }
 IL2X_SIMD_INLINE il2x_sve_neon_u32 il2x_sv2_sm4ekey_u32(il2x_sve_neon_u32 a0, il2x_sve_neon_u32 a1) { return il2x_sve_out_u32(svsm4ekey_u32(il2x_sve_in_u32(a0), il2x_sve_in_u32(a1))); }
 #endif
+
+/*
+ * The options of SVE2 that .NET has no class for (System.Runtime.Intrinsics.Extensions.Arm): the AES instructions with the
+ * product of polynomials of 64 bits (SveAes, SvePmull128: one option of the compilers) and the bit
+ * permutations (SveBitperm).
+ */
+#if defined(__ARM_FEATURE_SVE2_AES)
+IL2X_SIMD_INLINE il2x_sve_neon_u8 il2x_svo_aesd_u8(il2x_sve_neon_u8 a0, il2x_sve_neon_u8 a1) { return il2x_sve_out_u8(svaesd_u8(il2x_sve_in_u8(a0), il2x_sve_in_u8(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u8 il2x_svo_aese_u8(il2x_sve_neon_u8 a0, il2x_sve_neon_u8 a1) { return il2x_sve_out_u8(svaese_u8(il2x_sve_in_u8(a0), il2x_sve_in_u8(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u8 il2x_svo_aesimc_u8(il2x_sve_neon_u8 a0) { return il2x_sve_out_u8(svaesimc_u8(il2x_sve_in_u8(a0))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u8 il2x_svo_aesmc_u8(il2x_sve_neon_u8 a0) { return il2x_sve_out_u8(svaesmc_u8(il2x_sve_in_u8(a0))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u64 il2x_svo_pmullb_pair_u64(il2x_sve_neon_u64 a0, il2x_sve_neon_u64 a1) { return il2x_sve_out_u64(svpmullb_pair_u64(il2x_sve_in_u64(a0), il2x_sve_in_u64(a1))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u64 il2x_svo_pmullt_pair_u64(il2x_sve_neon_u64 a0, il2x_sve_neon_u64 a1) { return il2x_sve_out_u64(svpmullt_pair_u64(il2x_sve_in_u64(a0), il2x_sve_in_u64(a1))); }
+#endif
+#if defined(__ARM_FEATURE_SVE2_BITPERM)
+#define IL2X_SVO_BITS(s) \
+IL2X_SIMD_INLINE il2x_sve_neon_##s il2x_svo_bdep_##s(il2x_sve_neon_##s a0, il2x_sve_neon_##s a1) { return il2x_sve_out_##s(svbdep_##s(il2x_sve_in_##s(a0), il2x_sve_in_##s(a1))); } \
+IL2X_SIMD_INLINE il2x_sve_neon_##s il2x_svo_bext_##s(il2x_sve_neon_##s a0, il2x_sve_neon_##s a1) { return il2x_sve_out_##s(svbext_##s(il2x_sve_in_##s(a0), il2x_sve_in_##s(a1))); } \
+IL2X_SIMD_INLINE il2x_sve_neon_##s il2x_svo_bgrp_##s(il2x_sve_neon_##s a0, il2x_sve_neon_##s a1) { return il2x_sve_out_##s(svbgrp_##s(il2x_sve_in_##s(a0), il2x_sve_in_##s(a1))); }
+IL2X_SVO_BITS(u8)
+IL2X_SVO_BITS(u16)
+IL2X_SVO_BITS(u32)
+IL2X_SVO_BITS(u64)
+#endif
+#endif
+
+/*
+ * The options of SVE that .NET has no class for (System.Runtime.Intrinsics.Extensions.Arm): the products of bytes of mixed signs
+ * (SveI8mm) and BFloat16 (SveBf16), which need SVE and not SVE2. A BFloat16 number is 16 bits in a vector of
+ * ushort to a method. GCC 12 has the BFloat16 functions and does not define __ARM_FEATURE_SVE_BF16, so the
+ * macros of SVE and of BFloat16 are asked for. An index is one case for each value, as in the generated
+ * blocks. The sum with the signed bytes on the left is written as the instruction it is, USDOT with its
+ * operands exchanged: GCC 12.2 exchanges nothing for svsudot_s32 and so multiplies the wrong way round.
+ */
+#define IL2X_SVO_CASES_0_3(F) case 0: return F(0); case 1: return F(1); case 2: return F(2); default: return F(3);
+#define IL2X_SVO_CASES_0_7(F) case 0: return F(0); case 1: return F(1); case 2: return F(2); case 3: return F(3); case 4: return F(4); case 5: return F(5); case 6: return F(6); default: return F(7);
+#if defined(__ARM_FEATURE_SVE_MATMUL_INT8)
+IL2X_SIMD_INLINE il2x_sve_neon_s32 il2x_svo_usdot_s32(il2x_sve_neon_s32 a0, il2x_sve_neon_u8 a1, il2x_sve_neon_s8 a2) { return il2x_sve_out_s32(svusdot_s32(il2x_sve_in_s32(a0), il2x_sve_in_u8(a1), il2x_sve_in_s8(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s32 il2x_svo_sudot_s32(il2x_sve_neon_s32 a0, il2x_sve_neon_s8 a1, il2x_sve_neon_u8 a2) { return il2x_sve_out_s32(svusdot_s32(il2x_sve_in_s32(a0), il2x_sve_in_u8(a2), il2x_sve_in_s8(a1))); }
+#define IL2X_SVO_OF(n_) il2x_sve_out_s32(svusdot_lane_s32(il2x_sve_in_s32(a0), il2x_sve_in_u8(a1), il2x_sve_in_s8(a2), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_s32 il2x_svo_usdot_lane_s32(il2x_sve_neon_s32 a0, il2x_sve_neon_u8 a1, il2x_sve_neon_s8 a2, int a3) { switch (a3) { IL2X_SVO_CASES_0_3(IL2X_SVO_OF) } }
+#undef IL2X_SVO_OF
+#define IL2X_SVO_OF(n_) il2x_sve_out_s32(svsudot_lane_s32(il2x_sve_in_s32(a0), il2x_sve_in_s8(a1), il2x_sve_in_u8(a2), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_s32 il2x_svo_sudot_lane_s32(il2x_sve_neon_s32 a0, il2x_sve_neon_s8 a1, il2x_sve_neon_u8 a2, int a3) { switch (a3) { IL2X_SVO_CASES_0_3(IL2X_SVO_OF) } }
+#undef IL2X_SVO_OF
+IL2X_SIMD_INLINE il2x_sve_neon_s32 il2x_svo_mmla_s32(il2x_sve_neon_s32 a0, il2x_sve_neon_s8 a1, il2x_sve_neon_s8 a2) { return il2x_sve_out_s32(svmmla_s32(il2x_sve_in_s32(a0), il2x_sve_in_s8(a1), il2x_sve_in_s8(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u32 il2x_svo_mmla_u32(il2x_sve_neon_u32 a0, il2x_sve_neon_u8 a1, il2x_sve_neon_u8 a2) { return il2x_sve_out_u32(svmmla_u32(il2x_sve_in_u32(a0), il2x_sve_in_u8(a1), il2x_sve_in_u8(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_s32 il2x_svo_usmmla_s32(il2x_sve_neon_s32 a0, il2x_sve_neon_u8 a1, il2x_sve_neon_s8 a2) { return il2x_sve_out_s32(svusmmla_s32(il2x_sve_in_s32(a0), il2x_sve_in_u8(a1), il2x_sve_in_s8(a2))); }
+#endif
+#if defined(__ARM_FEATURE_BF16_VECTOR_ARITHMETIC)
+#define IL2X_SVO_BF(value) svreinterpret_bf16_u16(il2x_sve_in_u16(value))
+IL2X_SIMD_INLINE il2x_sve_neon_f32 il2x_svo_bfdot_f32(il2x_sve_neon_f32 a0, il2x_sve_neon_u16 a1, il2x_sve_neon_u16 a2) { return il2x_sve_out_f32(svbfdot_f32(il2x_sve_in_f32(a0), IL2X_SVO_BF(a1), IL2X_SVO_BF(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_f32 il2x_svo_bfmmla_f32(il2x_sve_neon_f32 a0, il2x_sve_neon_u16 a1, il2x_sve_neon_u16 a2) { return il2x_sve_out_f32(svbfmmla_f32(il2x_sve_in_f32(a0), IL2X_SVO_BF(a1), IL2X_SVO_BF(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_f32 il2x_svo_bfmlalb_f32(il2x_sve_neon_f32 a0, il2x_sve_neon_u16 a1, il2x_sve_neon_u16 a2) { return il2x_sve_out_f32(svbfmlalb_f32(il2x_sve_in_f32(a0), IL2X_SVO_BF(a1), IL2X_SVO_BF(a2))); }
+IL2X_SIMD_INLINE il2x_sve_neon_f32 il2x_svo_bfmlalt_f32(il2x_sve_neon_f32 a0, il2x_sve_neon_u16 a1, il2x_sve_neon_u16 a2) { return il2x_sve_out_f32(svbfmlalt_f32(il2x_sve_in_f32(a0), IL2X_SVO_BF(a1), IL2X_SVO_BF(a2))); }
+#define IL2X_SVO_OF(n_) il2x_sve_out_f32(svbfdot_lane_f32(il2x_sve_in_f32(a0), IL2X_SVO_BF(a1), IL2X_SVO_BF(a2), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_f32 il2x_svo_bfdot_lane_f32(il2x_sve_neon_f32 a0, il2x_sve_neon_u16 a1, il2x_sve_neon_u16 a2, int a3) { switch (a3) { IL2X_SVO_CASES_0_3(IL2X_SVO_OF) } }
+#undef IL2X_SVO_OF
+#define IL2X_SVO_OF(n_) il2x_sve_out_f32(svbfmlalb_lane_f32(il2x_sve_in_f32(a0), IL2X_SVO_BF(a1), IL2X_SVO_BF(a2), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_f32 il2x_svo_bfmlalb_lane_f32(il2x_sve_neon_f32 a0, il2x_sve_neon_u16 a1, il2x_sve_neon_u16 a2, int a3) { switch (a3) { IL2X_SVO_CASES_0_7(IL2X_SVO_OF) } }
+#undef IL2X_SVO_OF
+#define IL2X_SVO_OF(n_) il2x_sve_out_f32(svbfmlalt_lane_f32(il2x_sve_in_f32(a0), IL2X_SVO_BF(a1), IL2X_SVO_BF(a2), n_))
+IL2X_SIMD_INLINE il2x_sve_neon_f32 il2x_svo_bfmlalt_lane_f32(il2x_sve_neon_f32 a0, il2x_sve_neon_u16 a1, il2x_sve_neon_u16 a2, int a3) { switch (a3) { IL2X_SVO_CASES_0_7(IL2X_SVO_OF) } }
+#undef IL2X_SVO_OF
+IL2X_SIMD_INLINE il2x_sve_neon_u16 il2x_svo_cvt_bf16_f32(il2x_sve_neon_f32 a0) { return il2x_sve_out_u16(svreinterpret_u16_bf16(svcvt_bf16_f32_z(svptrue_b32(), il2x_sve_in_f32(a0)))); }
+IL2X_SIMD_INLINE il2x_sve_neon_u16 il2x_svo_cvtnt_bf16_f32(il2x_sve_neon_u16 a0, il2x_sve_neon_f32 a1) { return il2x_sve_out_u16(svreinterpret_u16_bf16(svcvtnt_bf16_f32_m(IL2X_SVO_BF(a0), svptrue_b32(), il2x_sve_in_f32(a1)))); }
 #endif
 #endif
 

@@ -165,7 +165,7 @@ public sealed class SimdDescription
 		("svesha3", arm64, "armv8-a", [InstructionSet.ArmSve, InstructionSet.ArmSve2, InstructionSet.ArmSveSha3]),
 		("svesm4", arm64, "armv8-a", [InstructionSet.ArmSve, InstructionSet.ArmSve2, InstructionSet.ArmSveSm4]),
 
-		// What .NET has no class for: the classes of these are IL2X's own (IL2X.Intrinsics.Arm). The sums of
+		// What .NET has no class for: the classes of these are IL2X's own (System.Runtime.Intrinsics.Extensions.Arm). The sums of
 		// products of bytes with mixed signs and the BFloat16 instructions are options of ARMv8.2 and part of
 		// ARMv8.6: the CPUs of Apple from the M2 on have them, and so do those of ARMv9 (the Cortex-A510 and
 		// A710 and everything later, the Nvidia N1X). The complex number instructions and the conversion of
@@ -182,6 +182,16 @@ public sealed class SimdDescription
 		("frintts", arm64, "armv8-a", [InstructionSet.ArmFrintts]),
 		("lut", arm64, "armv8-a", [InstructionSet.ArmLut]),
 		("faminmax", arm64, "armv8-a", [InstructionSet.ArmFaminmax]),
+
+		// Three options of SVE2 .NET has no class for (System.Runtime.Intrinsics.Extensions.Arm): the AES instructions on SVE
+		// registers, the product of polynomials of 64 bits, and the bit permutations. Each is an option of a
+		// CPU with SVE2 and brings SVE2 with it, as 'svesha3' and 'svesm4' do. A CPU can have the AES
+		// instructions without the product of 64 bits (the Nvidia N1X), never the other way round, and the
+		// compilers have one option for the two, so 'svepmull128' is 'sveaes' and its own set. The Cortex-A720
+		// has all three.
+		("sveaes", arm64, "armv8-a", [InstructionSet.ArmSve, InstructionSet.ArmSve2, InstructionSet.ArmSveAes]),
+		("svepmull128", arm64, "armv8-a", [InstructionSet.ArmSve, InstructionSet.ArmSve2, InstructionSet.ArmSveAes, InstructionSet.ArmSvePmull128]),
+		("svebitperm", arm64, "armv8-a", [InstructionSet.ArmSve, InstructionSet.ArmSve2, InstructionSet.ArmSveBitperm]),
 	];
 
 	/// <summary>
@@ -195,6 +205,18 @@ public sealed class SimdDescription
 		(InstructionSet.GfniV256, InstructionSet.Gfni, "x86-64-v3"),
 		(InstructionSet.GfniV512, InstructionSet.Gfni, "x86-64-v4"),
 		(InstructionSet.PclmulqdqV512, InstructionSet.PclmulqdqV256, "x86-64-v4"),
+	];
+
+	/// <summary>
+	/// The forms of an extension on SVE registers (System.Runtime.Intrinsics.Extensions.Arm.SveI8mm, SveBf16): a build has
+	/// <c>Set</c> when it has <c>Of</c> and SVE. They have no name of their own on the command line: a CPU
+	/// with the extension and with SVE has the instructions on SVE registers too, and the compilers have
+	/// them with the two options.
+	/// </summary>
+	private static readonly (InstructionSet Set, InstructionSet Of)[] sveForms =
+	[
+		(InstructionSet.ArmSveI8mm, InstructionSet.ArmI8mm),
+		(InstructionSet.ArmSveBf16, InstructionSet.ArmBf16),
 	];
 
 	/// <summary>
@@ -411,7 +433,7 @@ public sealed class SimdDescription
 	{
 		if (IsSupported(InstructionSet.ArmSve) && !platform.Equals(PlatformDescription.Linux) && platform.WindowsVersion == null)
 		{
-			return $"SVE (the SIMD extensions 'sve', 'sve2', 'svesha3' and 'svesm4') is for Linux and Windows, not for {platform.Id}";
+			return $"SVE (the SIMD extensions 'sve', 'sve2', 'svesha3', 'svesm4', 'sveaes', 'svepmull128' and 'svebitperm') is for Linux and Windows, not for {platform.Id}";
 		}
 		if (IsSupported(InstructionSet.ArmSm4) && platform.Equals(PlatformDescription.MacOs))
 		{
@@ -626,6 +648,10 @@ public sealed class SimdDescription
 		foreach (var form in widerForms)
 		{
 			if (sets.Contains(form.Of) && buildIndex >= Array.FindIndex(levels, level => level.Name == form.Level)) sets.Add(form.Set);
+		}
+		foreach (var form in sveForms)
+		{
+			if (sets.Contains(form.Of) && sets.Contains(InstructionSet.ArmSve)) sets.Add(form.Set);
 		}
 
 		// What the level asked for gives each type, narrowest first: a type without instructions of its own width

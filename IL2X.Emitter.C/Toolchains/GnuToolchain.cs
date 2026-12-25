@@ -438,7 +438,7 @@ internal sealed class GnuToolchain : CToolchain
 	///    the functions of il2x_simd.h cast between a NEON vector and an SVE vector, which a compiler only
 	///    allows when it knows that the two have the same size. The extension is for Linux and Windows
 	///    (SimdDescription.ProblemOn), so the line about macOS below never meets it.
-	///  - The extensions .NET has no class for (IL2X.Intrinsics.Arm; tried with Clang 15 and 22 and with
+	///  - The extensions .NET has no class for (System.Runtime.Intrinsics.Extensions.Arm; tried with Clang 15 and 22 and with
 	///    GCC 12): both have a name for the sums of products of bytes with mixed signs (+i8mm) and for
 	///    BFloat16 (+bf16), GCC for ARMv8.2 only. Neither has a name for the complex number instructions, the
 	///    conversion of JavaScript or the rounding to a whole number of 32 or 64 bits: their intrinsics are
@@ -491,6 +491,10 @@ internal sealed class GnuToolchain : CToolchain
 		bool sveSha3 = simd.IsSupported(InstructionSet.ArmSveSha3);
 		if (sveSha3) parts.Add("+sve2-sha3");
 		if (simd.IsSupported(InstructionSet.ArmSveSm4)) parts.Add("+sve2-sm4");
+		// the options of SVE2 only IL2X has classes for; '+sve2-aes' is the AES instructions and the product of
+		// polynomials of 64 bits together, in both compilers
+		if (simd.IsSupported(InstructionSet.ArmSveAes)) parts.Add("+sve2-aes");
+		if (simd.IsSupported(InstructionSet.ArmSveBitperm)) parts.Add("+sve2-bitperm");
 		parts.AddRange(later);
 
 		// The architecture: the one the newest part of the build belongs to

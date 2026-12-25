@@ -87,12 +87,19 @@ internal static class LlvmSimd
 	/// 'sha2' for '+sve2-sha3', 'sve-sm4' and 'sm4' for '+sve2-sm4'), all of which LLVM takes as part of the
 	/// one feature named here, in both versions.
 	///
-	/// The extensions .NET has no class for (IL2X.Intrinsics.Arm): 'i8mm' and 'bf16' are parts of -march and
+	/// The extensions .NET has no class for (System.Runtime.Intrinsics.Extensions.Arm): 'i8mm' and 'bf16' are parts of -march and
 	/// features of their own. The complex number instructions and the conversion of JavaScript have no part
 	/// of -march: Clang has their intrinsics when it compiles for ARMv8.3, and the rounding to a whole number
 	/// of 32 or 64 bits when it compiles for ARMv8.5 (<see cref="ArmArchitecture"/>); the features are the
 	/// ones Clang 22 writes for that architecture, where Clang 15 writes 'v8.3a' or 'v8.5a' alone. 'lut' and
 	/// 'faminmax' are known to Clang from version 20 on, which defines no macro for them.
+	///
+	/// The options of SVE2 only IL2X has classes for: '+sve2-aes' is the AES instructions on SVE registers and
+	/// the product of polynomials of 64 bits together (SvePmull128 has no row of its own), and Clang 22
+	/// writes more for it and for '+sve2-bitperm' than Clang 15 ('aes' and 'sve-aes', 'sve-bitperm'), which
+	/// LLVM takes as part of the one feature named here. The forms of 'i8mm' and 'bf16' on SVE registers
+	/// have no option and no feature of their own: Clang has them with '+sve' and the option of the
+	/// extension, and their rows are only the macros that hold the C files to it.
 	/// </summary>
 	private static readonly (InstructionSet Set, string Option, string[] Features, string Macro)[] armExtensions =
 	[
@@ -113,7 +120,11 @@ internal static class LlvmSimd
 		(InstructionSet.ArmJscvt, "", armV83, "__ARM_FEATURE_JCVT"),
 		(InstructionSet.ArmFrintts, "", armV85, "__ARM_FEATURE_FRINT"),
 		(InstructionSet.ArmLut, "+lut", ["lut"], ""),
-		(InstructionSet.ArmFaminmax, "+faminmax", ["faminmax"], "")
+		(InstructionSet.ArmFaminmax, "+faminmax", ["faminmax"], ""),
+		(InstructionSet.ArmSveAes, "+sve2-aes", ["sve2-aes"], "__ARM_FEATURE_SVE2_AES"),
+		(InstructionSet.ArmSveBitperm, "+sve2-bitperm", ["sve2-bitperm"], "__ARM_FEATURE_SVE2_BITPERM"),
+		(InstructionSet.ArmSveI8mm, "", [], "__ARM_FEATURE_SVE_MATMUL_INT8"),
+		(InstructionSet.ArmSveBf16, "", [], "__ARM_FEATURE_SVE_BF16")
 	];
 
 	/// <summary>
@@ -245,6 +256,12 @@ internal static class LlvmSimd
 		{
 			var features = new SortedSet<string>(windows ? ["neon", "v8a"] : ["neon", "outline-atomics", "v8a"], StringComparer.Ordinal);
 			features.UnionWith(armExtensions.Where(entry => simd.IsSupported(entry.Set)).SelectMany(entry => entry.Features));
+			// From ARMv8.4 on Clang takes a CPU with half precision numbers, which SVE brings, to have their
+			// widening products too, and writes that feature on a function of C. Without it here LLVM copied no
+			// function of C into the functions of a program with 'frintts' and SVE: every intrinsic, and every
+			// function of the runtime, stayed a call (Tests/IntrinsicsExtensions on the Cortex-A720: 129 calls of
+			// bridge functions, none with either extension alone).
+			if (simd.IsSupported(InstructionSet.ArmSve) && features.Contains("v8.4a")) features.Add("fp16fml");
 			return (simd.IsSupported(InstructionSet.ArmSve) ? SveWidthAttribute : "") + "\"target-cpu\"=\"generic\" \"target-features\"=\"" + string.Join(",", features.Select(feature => "+" + feature)) + "\"";
 		}
 		return "\"target-cpu\"=\"x86-64\" \"target-features\"=\"" + Features(simd) + "\" \"tune-cpu\"=\"generic\"";

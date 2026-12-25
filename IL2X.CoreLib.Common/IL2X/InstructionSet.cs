@@ -111,13 +111,13 @@ namespace IL2X
 		/// <summary>
 		/// The SHA-3 instructions of ARMv8.2: EOR3, BCAX, RAX1 and XAR (--simd-extension sha3): the class Arm.Sha3.
 		/// A CPU has them together with the SHA-512 instructions, and the compilers switch both on with one
-		/// option, so the class IL2X.Intrinsics.Arm.Sha512 goes by this set too.
+		/// option, so the class System.Runtime.Intrinsics.Extensions.Arm.Sha512 goes by this set too.
 		/// </summary>
 		ArmSha3,
 		/// <summary>
 		/// The SM4 instructions of ARMv8.2 (--simd-extension sm4): the class Arm.Sm4. A CPU has them together with
 		/// the SM3 instructions, and the compilers switch both on with one option, so the class
-		/// IL2X.Intrinsics.Arm.Sm3 goes by this set too.
+		/// System.Runtime.Intrinsics.Extensions.Arm.Sm3 goes by this set too.
 		/// </summary>
 		ArmSm4,
 		/// <summary>
@@ -130,21 +130,43 @@ namespace IL2X
 		/// <summary>The SM4 instructions of SVE2 (--simd-extension svesm4, which brings <see cref="ArmSve2"/> with it): the class Arm.SveSm4.</summary>
 		ArmSveSm4,
 
-		// ---- ARM, extensions .NET has no class for: their classes are in IL2X.Intrinsics.Arm ----
-		/// <summary>The 8 bit integer matrix multiply instructions of ARMv8.6: USDOT, SUDOT, SMMLA, UMMLA and USMMLA (--simd-extension i8mm): the class IL2X.Intrinsics.Arm.I8mm.</summary>
+		// ---- ARM, extensions .NET has no class for: their classes are in System.Runtime.Intrinsics.Extensions.Arm ----
+		/// <summary>The 8 bit integer matrix multiply instructions of ARMv8.6: USDOT, SUDOT, SMMLA, UMMLA and USMMLA (--simd-extension i8mm): the class System.Runtime.Intrinsics.Extensions.Arm.I8mm.</summary>
 		ArmI8mm,
-		/// <summary>The BFloat16 instructions of ARMv8.6: BFDOT, BFMMLA, BFMLALB, BFMLALT and BFCVT (--simd-extension bf16): the class IL2X.Intrinsics.Arm.Bf16.</summary>
+		/// <summary>The BFloat16 instructions of ARMv8.6: BFDOT, BFMMLA, BFMLALB, BFMLALT and BFCVT (--simd-extension bf16): the class System.Runtime.Intrinsics.Extensions.Arm.Bf16.</summary>
 		ArmBf16,
-		/// <summary>The complex number instructions of ARMv8.3: FCADD and FCMLA (--simd-extension fcma): the class IL2X.Intrinsics.Arm.Fcma.</summary>
+		/// <summary>The complex number instructions of ARMv8.3: FCADD and FCMLA (--simd-extension fcma): the class System.Runtime.Intrinsics.Extensions.Arm.Fcma.</summary>
 		ArmFcma,
-		/// <summary>The conversion of JavaScript of ARMv8.3, FJCVTZS (--simd-extension jscvt): the class IL2X.Intrinsics.Arm.Jscvt.</summary>
+		/// <summary>The conversion of JavaScript of ARMv8.3, FJCVTZS (--simd-extension jscvt): the class System.Runtime.Intrinsics.Extensions.Arm.Jscvt.</summary>
 		ArmJscvt,
-		/// <summary>The rounding to a whole number of 32 or 64 bits of ARMv8.5: FRINT32X, FRINT32Z, FRINT64X and FRINT64Z (--simd-extension frintts): the class IL2X.Intrinsics.Arm.Frintts.</summary>
+		/// <summary>The rounding to a whole number of 32 or 64 bits of ARMv8.5: FRINT32X, FRINT32Z, FRINT64X and FRINT64Z (--simd-extension frintts): the class System.Runtime.Intrinsics.Extensions.Arm.Frintts.</summary>
 		ArmFrintts,
-		/// <summary>The table lookups with indices of 2 and 4 bits of ARMv9.5: LUTI2 and LUTI4 (--simd-extension lut): the class IL2X.Intrinsics.Arm.Lut.</summary>
+		/// <summary>The table lookups with indices of 2 and 4 bits of ARMv9.5: LUTI2 and LUTI4 (--simd-extension lut): the class System.Runtime.Intrinsics.Extensions.Arm.Lut.</summary>
 		ArmLut,
-		/// <summary>The minimum and maximum of absolute values of ARMv9.5: FAMIN and FAMAX (--simd-extension faminmax): the class IL2X.Intrinsics.Arm.Faminmax.</summary>
+		/// <summary>The minimum and maximum of absolute values of ARMv9.5: FAMIN and FAMAX (--simd-extension faminmax): the class System.Runtime.Intrinsics.Extensions.Arm.Faminmax.</summary>
 		ArmFaminmax,
+		/// <summary>The AES instructions of SVE2: AESE, AESD, AESMC and AESIMC on SVE registers (--simd-extension sveaes, which brings <see cref="ArmSve2"/> with it): the class System.Runtime.Intrinsics.Extensions.Arm.SveAes.</summary>
+		ArmSveAes,
+		/// <summary>
+		/// The products of polynomials of 64 bits of SVE2, PMULLB and PMULLT with a result of 128 bits
+		/// (--simd-extension svepmull128, which brings <see cref="ArmSveAes"/> with it): the class
+		/// System.Runtime.Intrinsics.Extensions.Arm.SvePmull128.
+		/// </summary>
+		ArmSvePmull128,
+		/// <summary>The bit permutation instructions of SVE2: BDEP, BEXT and BGRP (--simd-extension svebitperm, which brings <see cref="ArmSve2"/> with it): the class System.Runtime.Intrinsics.Extensions.Arm.SveBitperm.</summary>
+		ArmSveBitperm,
+		/// <summary>
+		/// The instructions of <see cref="ArmI8mm"/> on SVE registers. No name on the command line: a build has
+		/// it when it has the extensions i8mm and sve, as a CPU with both has them. The class
+		/// System.Runtime.Intrinsics.Extensions.Arm.SveI8mm.
+		/// </summary>
+		ArmSveI8mm,
+		/// <summary>
+		/// The instructions of <see cref="ArmBf16"/> on SVE registers. No name on the command line: a build has
+		/// it when it has the extensions bf16 and sve, as a CPU with both has them. The class
+		/// System.Runtime.Intrinsics.Extensions.Arm.SveBf16.
+		/// </summary>
+		ArmSveBf16,
 
 		// ---- RISC-V ----
 		/// <summary>

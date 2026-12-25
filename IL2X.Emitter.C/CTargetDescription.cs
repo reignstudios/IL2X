@@ -186,7 +186,7 @@ public sealed class CTargetDescription : TargetDescription
 		// SVE types of a fixed width (arm_sve_vector_bits of Clang and GCC). The C compiler of Microsoft has none.
 		if (Compiler == CCompiler.Msvc && Simd.IsSupported(InstructionSet.ArmSve))
 		{
-			reason = "SVE (the SIMD extensions 'sve', 'sve2', 'svesha3' and 'svesm4') is not for the compiler msvc, which has no SVE vectors of a fixed width: use --compiler clang or --target llvm";
+			reason = "SVE (the SIMD extensions 'sve', 'sve2', 'svesha3', 'svesm4', 'sveaes', 'svepmull128' and 'svebitperm') is not for the compiler msvc, which has no SVE vectors of a fixed width: use --compiler clang or --target llvm";
 			return false;
 		}
 		// arm64_neon.h of the C compiler of Microsoft (14.52) has no function for these three
