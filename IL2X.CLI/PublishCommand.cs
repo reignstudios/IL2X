@@ -87,7 +87,7 @@ internal static class PublishCommand
 		                                 x86-64-v3  + AVX, AVX2, FMA, BMI1, BMI2, LZCNT
 		                                 x86-64-v4  + AVX-512 F, BW, CD, DQ, VL
 		                                 armv8-a    NEON (--arch arm64)
-		                                 arm-v1     NEON (--arch arm)
+		                                 armv7-a    NEON (--arch arm)
 		                                 rv64gcv    RV64GC with the vector extension (--arch riscv64)
 		                               The x86-64 levels are those of x64 and x86. As in .NET Native AOT,
 		                               IsSupported checks are constants of the build. Nothing is checked at run time
@@ -106,7 +106,7 @@ internal static class PublishCommand
 		                                                   needs x86-64-v3
 		                                        avx512     512 bit instructions (vector512); needs x86-64-v4
 		                                        neon       128 bit instructions of ARM (vector128, vector256,
-		                                                   vector512, vector); needs armv8-a or arm-v1
+		                                                   vector512, vector); needs armv8-a or armv7-a
 		                                        rvv        the vector extension of RISC-V, on 128 bits (vector128,
 		                                                   vector256, vector512, vector); needs rv64gcv
 		                               The types not named keep what the level gives them. A set above the level

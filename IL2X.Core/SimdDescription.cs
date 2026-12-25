@@ -39,7 +39,7 @@ public enum VectorSet
 	Avx2,
 	/// <summary>512 bit instructions. Needs x86-64-v4.</summary>
 	Avx512,
-	/// <summary>128 bit instructions of ARM (NEON). Needs armv8-a or arm-v1.</summary>
+	/// <summary>128 bit instructions of ARM (NEON). Needs armv8-a or armv7-a.</summary>
 	Neon,
 	/// <summary>The vector extension of RISC-V, on 128 bits (every CPU with the extension has registers that wide). Needs rv64gcv.</summary>
 	Rvv
@@ -97,7 +97,7 @@ public sealed class SimdDescription
 		("x86-64-v3", x86, [InstructionSet.Avx, InstructionSet.Avx2, InstructionSet.Fma, InstructionSet.Bmi1, InstructionSet.Bmi2, InstructionSet.Lzcnt]),
 		("x86-64-v4", x86, [InstructionSet.Avx512F, InstructionSet.Avx512BW, InstructionSet.Avx512CD, InstructionSet.Avx512DQ]),
 		("armv8-a", arm64, [InstructionSet.ArmBase, InstructionSet.AdvSimd]),
-		("arm-v1", arm, [InstructionSet.ArmBase, InstructionSet.AdvSimd]),
+		("armv7-a", arm, [InstructionSet.ArmBase, InstructionSet.AdvSimd]),
 		("rv64gcv", riscv64, [InstructionSet.RiscVVector]),
 	];
 
@@ -180,15 +180,15 @@ public sealed class SimdDescription
 	];
 
 	/// <summary>
-	/// Names kept for levels IL2X has no code for yet: ARMv8 in 32 bit mode, and RISC-V with vector registers of
-	/// at least 256 bits, on which Vector256 would run. ARM64 has one level and no reserved name: what came
+	/// Names kept for levels IL2X has no code for yet: RISC-V with vector registers of at least 256 bits, on
+	/// which Vector256 would run. ARM64 has one level and no reserved name: what came
 	/// after ARMv8.0-A is an extension, SVE included, because the CPUs have those parts one by one (a level
 	/// 'armv9-a' would let the compilers use SVE, which the CPUs of Apple do not have).
 	/// </summary>
-	private static readonly string[] reservedLevels = ["arm-v2", "rv64gcv_zvl256b"];
+	private static readonly string[] reservedLevels = ["rv64gcv_zvl256b"];
 
 	/// <summary>The names levels and sets had before they were renamed, each with what it is now, for the error that names an old one.</summary>
-	private static readonly (string Old, string Now)[] formerLevels = [("arm64-v1", "armv8-a"), ("riscv64-v1", "rv64gcv")];
+	private static readonly (string Old, string Now)[] formerLevels = [("arm64-v1", "armv8-a"), ("arm-v1", "armv7-a"), ("riscv64-v1", "rv64gcv")];
 
 	/// <summary>The level a set of <see cref="VectorSet"/> of x86 needs, as an index into the x86 rows of <see cref="levels"/>; -1 for none.</summary>
 	private static int LevelIndex(VectorSet set) => set switch
@@ -370,7 +370,7 @@ public sealed class SimdDescription
 	};
 
 	/// <summary>The accepted levels, for help texts and error messages.</summary>
-	public const string Syntax = "none, x86-64-v1, x86-64-v2, x86-64-v3, x86-64-v4, armv8-a, arm-v1 or rv64gcv";
+	public const string Syntax = "none, x86-64-v1, x86-64-v2, x86-64-v3, x86-64-v4, armv8-a, armv7-a or rv64gcv";
 
 	/// <summary>
 	/// The level of a name (see <see cref="Syntax"/>) for an architecture. A level has the instruction sets of the
