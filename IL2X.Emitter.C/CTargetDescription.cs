@@ -177,6 +177,11 @@ public sealed class CTargetDescription : TargetDescription
 	public override bool CanBuild(out string reason)
 	{
 		reason = "";
+		if (Platform.JavaRelease != null)
+		{
+			reason = $"The platform {Platform.Id} is one of the Java target: use --target java with it";
+			return false;
+		}
 		// The functions of SVE in il2x_simd.h take a vector of NEON for one of SVE of the same size, which needs
 		// SVE types of a fixed width (arm_sve_vector_bits of Clang and GCC). The C compiler of Microsoft has none.
 		if (Compiler == CCompiler.Msvc && Simd.IsSupported(InstructionSet.ArmSve))

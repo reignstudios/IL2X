@@ -11,6 +11,14 @@ internal sealed class UsageException : Exception
 	public UsageException(string message) : base(message) { }
 }
 
+/// <summary>The emit backends <c>--target</c> can name.</summary>
+internal enum EmitTarget
+{
+	C,
+	Llvm,
+	Java
+}
+
 /// <summary>Reads command line arguments one option at a time.</summary>
 internal sealed class ArgumentReader
 {
@@ -189,19 +197,44 @@ internal static class CommandLine
 	}
 
 	/// <summary>
-	/// The value of <c>--target</c>, the emit backend of the run: true for the LLVM target, false for the C
-	/// target. A run compiles for one target, so the option given a second time is an error
-	/// (<paramref name="given"/> says whether an earlier one was read).
+	/// The value of <c>--target</c>, the emit backend of the run. A run compiles for one target, so the option
+	/// given a second time is an error (<paramref name="given"/> says whether an earlier one was read).
 	/// </summary>
-	public static bool ParseLlvmTarget(string value, bool given)
+	public static EmitTarget ParseTarget(string value, bool given)
 	{
 		if (given) throw new UsageException("--target was given more than once. A run compiles for one target; run once for each target.");
 		return value.ToLowerInvariant() switch
 		{
-			"c" => false,
-			"llvm" => true,
-			_ => throw new UsageException($"Unknown target '{value}' (expected c or llvm)")
+			"c" => EmitTarget.C,
+			"llvm" => EmitTarget.Llvm,
+			"java" => EmitTarget.Java,
+			_ => throw new UsageException($"Unknown target '{value}' (expected c, llvm or java)")
 		};
+	}
+
+	/// <summary>
+	/// Refuses the options of a run for the Java target that are not in <paramref name="allowed"/>. The commands
+	/// read the options of the C target whatever the target is, and the Java target has next to none of them:
+	/// the compiler writes the jar itself, and the JVM that runs it brings the collector, the checks and the
+	/// code for the processor.
+	/// </summary>
+	public static void RequireJavaOptions(IEnumerable<string> given, HashSet<string> allowed)
+	{
+		foreach (string option in given)
+		{
+			if (allowed.Contains(option)) continue;
+			throw new UsageException(option switch
+			{
+				"--compiler" or "--clang" or "--gcc" => $"{option} cannot be used with --target java: the compiler writes the class files itself, and no other compiler runs",
+				"--no-build" => "--no-build cannot be used with --target java: there is nothing to build, the compiler writes the jar itself",
+				"--arch" or "--simd" or "--simd-vector" or "--simd-extension" or "--no-simd" =>
+					$"{option} cannot be used with --target java: a jar runs on every processor, and the JVM compiles for the one it runs on",
+				"--gc" or "--gc-stress" or "--gc-roots" or "--gc-unsafe-per-thread" => $"{option} cannot be used with --target java: the collector of the program is the one of the JVM",
+				"--remove-bounds-checks" or "--remove-null-checks" => $"{option} cannot be used with --target java: the JVM checks every array index and every reference itself",
+				"--no-stack-nulling" => "--no-stack-nulling cannot be used with --target java: the JVM accepts no variable without a value",
+				_ => $"{option} is not an option of the Java target and cannot be used with --target java"
+			});
+		}
 	}
 
 	/// <summary>

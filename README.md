@@ -28,10 +28,12 @@ This projects focus is on translating .NET IL for non-supported .NET targets & p
 * IL2X.Core: .NET IL compiler lib shared by every emitter
 * IL2X.Emitter.C: The C emitter and its C toolchains
 * IL2X.Emitter.LLVM: The LLVM emitter (`--target llvm`, under construction) and its toolchain
+* IL2X.Emitter.Java: The Java emitter (`--target java`, under construction): class files of the JVM in a jar
 * IL2X.CLI: CLI interface for IL2X.Core and the emitters (builds `il2x.exe` on Windows, `il2x` on Linux and macOS)
 * IL2X.CoreLib.Common: The CoreLib & runtime files the targets share (a folder of files, not a library)
 * IL2X.CoreLib.C: The IL2X CoreLib & runtime base of the C target (builds `IL2X.CoreLib.C.dll` from the shared files and its own)
 * IL2X.CoreLib.LLVM: The IL2X CoreLib & runtime base of the LLVM target (builds `IL2X.CoreLib.LLVM.dll` from the shared files and its own)
+* IL2X.CoreLib.Java: The IL2X CoreLib of the Java target (builds `IL2X.CoreLib.Java.dll` from files of its own: a subset without unsafe code, on top of the class library of Java)
 
 ## What IL2X aims to provide CoreCLR / .NET-Native / Mono / Mono-AOT doesn't
 * Higher portability. IL2X output will compile to C89+ along with a PortableGC and BoehmGC.

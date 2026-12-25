@@ -226,7 +226,7 @@ public sealed partial class TypeSystemContext
 	/// IL2X.Runtime.ReflectionNative.FieldCount(void*): a program that calls it lists the fields of types
 	/// (System.Type.GetFields) and needs the field tables of its types. Null when the core library has no such method.
 	/// </summary>
-	public ResolvedMethod? FieldTableLookup => fieldTableLookup ??= GetCoreType("IL2X.Runtime", "ReflectionNative").FindMethod("FieldCount");
+	public ResolvedMethod? FieldTableLookup => fieldTableLookup ??= FindOptionalCoreMethod("IL2X.Runtime", "ReflectionNative", "FieldCount");
 
 	private ResolvedMethod? arrayElementBoxer;
 
@@ -235,7 +235,7 @@ public sealed partial class TypeSystemContext
 	/// as objects (System.Array.GetValue), and the runtime boxes those that are values. Null when the core
 	/// library has no such method.
 	/// </summary>
-	public ResolvedMethod? ArrayElementBoxer => arrayElementBoxer ??= GetCoreType("IL2X.Runtime", "ReflectionNative").FindMethod("ArrayGetValue");
+	public ResolvedMethod? ArrayElementBoxer => arrayElementBoxer ??= FindOptionalCoreMethod("IL2X.Runtime", "ReflectionNative", "ArrayGetValue");
 
 	private ResolvedMethod? valueBoxer;
 
@@ -244,7 +244,7 @@ public sealed partial class TypeSystemContext
 	/// types it only knows at run time (Enum.ToObject, Marshal.PtrToStructure with a Type, ...). Null when the
 	/// core library has no such method.
 	/// </summary>
-	public ResolvedMethod? ValueBoxer => valueBoxer ??= GetCoreType("IL2X.Runtime", "ReflectionNative").FindMethod("BoxBytesOrNull");
+	public ResolvedMethod? ValueBoxer => valueBoxer ??= FindOptionalCoreMethod("IL2X.Runtime", "ReflectionNative", "BoxBytesOrNull");
 
 	private ResolvedMethod? sealedLookup;
 
@@ -253,7 +253,7 @@ public sealed partial class TypeSystemContext
 	/// they are sealed (System.Type.IsSealed) and needs that in the descriptions of its types. Null when the
 	/// core library has no such method.
 	/// </summary>
-	public ResolvedMethod? SealedLookup => sealedLookup ??= GetCoreType("IL2X.Runtime", "ReflectionNative").FindMethod("TypeFlagsWithSealed");
+	public ResolvedMethod? SealedLookup => sealedLookup ??= FindOptionalCoreMethod("IL2X.Runtime", "ReflectionNative", "TypeFlagsWithSealed");
 
 	private ResolvedMethod? interfaceTableLookup;
 
@@ -262,7 +262,7 @@ public sealed partial class TypeSystemContext
 	/// types (System.Type.GetInterfaces) and needs every interface of every described type. Null when the
 	/// core library has no such method.
 	/// </summary>
-	public ResolvedMethod? InterfaceTableLookup => interfaceTableLookup ??= GetCoreType("IL2X.Runtime", "ReflectionNative").FindMethod("InterfaceCount");
+	public ResolvedMethod? InterfaceTableLookup => interfaceTableLookup ??= FindOptionalCoreMethod("IL2X.Runtime", "ReflectionNative", "InterfaceCount");
 
 	private ResolvedMethod? typeAssignableLookup;
 
@@ -271,7 +271,7 @@ public sealed partial class TypeSystemContext
 	/// (System.Type.IsAssignableFrom), also ones it has no objects of, so those name the interfaces they
 	/// implement as well. Null when the core library has no such method.
 	/// </summary>
-	public ResolvedMethod? TypeAssignableLookup => typeAssignableLookup ??= GetCoreType("IL2X.Runtime", "ReflectionNative").FindMethod("TypeIsAssignable");
+	public ResolvedMethod? TypeAssignableLookup => typeAssignableLookup ??= FindOptionalCoreMethod("IL2X.Runtime", "ReflectionNative", "TypeIsAssignable");
 
 	private ResolvedMethod? delegateFactoryLookup;
 
@@ -280,7 +280,7 @@ public sealed partial class TypeSystemContext
 	/// given as an object from a native function. A program that calls it needs those functions for the
 	/// delegate types it creates type objects of. Null when the core library has no such method.
 	/// </summary>
-	public ResolvedMethod? DelegateFactoryLookup => delegateFactoryLookup ??= GetCoreType("IL2X.Runtime", "ReflectionNative").FindMethod("DelegateFactory");
+	public ResolvedMethod? DelegateFactoryLookup => delegateFactoryLookup ??= FindOptionalCoreMethod("IL2X.Runtime", "ReflectionNative", "DelegateFactory");
 
 	private ResolvedMethod? methodTableLookup;
 	private bool methodTableLookupSearched;
@@ -347,7 +347,7 @@ public sealed partial class TypeSystemContext
 	/// of a type given as an object. A program that calls it keeps the static constructors of the types it
 	/// lists. Null when the core library has no such method.
 	/// </summary>
-	public ResolvedMethod? TypeInitializerLookup => typeInitializerLookup ??= GetCoreType("IL2X.Runtime", "ReflectionNative").FindMethod("TypeInitializer");
+	public ResolvedMethod? TypeInitializerLookup => typeInitializerLookup ??= FindOptionalCoreMethod("IL2X.Runtime", "ReflectionNative", "TypeInitializer");
 
 	private ResolvedMethod? typeActivatorLookup;
 
@@ -356,7 +356,7 @@ public sealed partial class TypeSystemContext
 	/// given as an object. A program that calls it keeps the constructors of its reflectable types (see
 	/// <see cref="ReflectableSet"/>). Null when the core library has no such method.
 	/// </summary>
-	public ResolvedMethod? TypeActivatorLookup => typeActivatorLookup ??= GetCoreType("IL2X.Runtime", "ReflectionNative").FindMethod("TypeActivator");
+	public ResolvedMethod? TypeActivatorLookup => typeActivatorLookup ??= FindOptionalCoreMethod("IL2X.Runtime", "ReflectionNative", "TypeActivator");
 
 	private ResolvedMethod? objectFinalize;
 
@@ -377,7 +377,7 @@ public sealed partial class TypeSystemContext
 	/// IL2X.Runtime.CallbackTransition.Enter(void*): the first thing every function does that native code
 	/// can call. A program that has it can be called by native code, also on threads native code started.
 	/// </summary>
-	public ResolvedMethod? CallbackEnter => callbackEnter ??= GetCoreType("IL2X.Runtime", "CallbackTransition").FindMethod("Enter");
+	public ResolvedMethod? CallbackEnter => callbackEnter ??= FindOptionalCoreMethod("IL2X.Runtime", "CallbackTransition", "Enter");
 
 	/// <summary>
 	/// IL2X.Runtime.NativeThreads: its static constructor runs before Main in a program that native code can
@@ -407,7 +407,7 @@ public sealed partial class TypeSystemContext
 	/// <see cref="ReflectableSet"/>) and the descriptions of types say which of them the program has objects
 	/// of. Null when the core library has no such method.
 	/// </summary>
-	public ResolvedMethod? UninitializedLookup => uninitializedLookup ??= GetCoreType("IL2X.Runtime", "ReflectionNative").FindMethod("NewUninitialized");
+	public ResolvedMethod? UninitializedLookup => uninitializedLookup ??= FindOptionalCoreMethod("IL2X.Runtime", "ReflectionNative", "NewUninitialized");
 
 	private ResolvedMethod? memberTableLookup;
 	private bool memberTableLookupSearched;
@@ -506,6 +506,16 @@ public sealed partial class TypeSystemContext
 	public IReadOnlyList<ResolvedType> AllTypes => allTypes;
 
 	/// <summary>Returns a non generic type of the core library.</summary>
+	/// <summary>
+	/// A method of a type a core library may leave out, by its name: null when the core library of the
+	/// target has no such type or the type no such method (a target without reflection tables, or one
+	/// native code cannot call).
+	/// </summary>
+	private ResolvedMethod? FindOptionalCoreMethod(string @namespace, string typeName, string methodName)
+	{
+		return CoreLibModule.GetType(@namespace, typeName) is { } definition ? GetDefinitionType(definition, []).FindMethod(methodName) : null;
+	}
+
 	public ResolvedType GetCoreType(string @namespace, string name)
 	{
 		var definition = CoreLibModule.GetType(@namespace, name)
@@ -559,6 +569,36 @@ public sealed partial class TypeSystemContext
 		var definition = CoreLibModule.GetType("IL2X.Runtime", "SZArrayHelper`1");
 		return definition != null ? GetDefinitionType(definition, [elementType]) : null;
 	}
+
+	/// <summary>
+	/// The method of the core library that stands in for a helper the C# compiler writes into the program
+	/// to reach the elements of an inline array (<c>&lt;PrivateImplementationDetails&gt;.InlineArrayAsSpan</c>,
+	/// <c>InlineArrayElementRef</c>, ...), or null. Those helpers reinterpret the address of the struct
+	/// (Unsafe.As, Unsafe.Add), which a target without addresses cannot compile: its core library has the
+	/// class IL2X.Runtime.InlineArrays with a method of the same name and shape for each, and every call of
+	/// a helper is a call of that method. A core library without the class (C, LLVM) compiles the helpers
+	/// as they are.
+	/// </summary>
+	private MethodDefinition? InlineArrayHelper(MethodDefinition definition)
+	{
+		if (!definition.Name.StartsWith("InlineArray", StringComparison.Ordinal) || definition.DeclaringType.Name != "<PrivateImplementationDetails>") return null;
+		if (!inlineArrayHelpersKnown)
+		{
+			inlineArrayHelpers = CoreLibModule.GetType("IL2X.Runtime", "InlineArrays");
+			inlineArrayHelpersKnown = true;
+		}
+		if (inlineArrayHelpers == null) return null;
+
+		foreach (var candidate in inlineArrayHelpers.Methods)
+		{
+			if (candidate.Name == definition.Name && candidate.GenericParameters.Count == definition.GenericParameters.Count
+				&& candidate.Parameters.Count == definition.Parameters.Count) return candidate;
+		}
+		return null;
+	}
+
+	private TypeDefinition? inlineArrayHelpers;
+	private bool inlineArrayHelpersKnown;
 
 	/// <summary>The class of the core library that compares the values of a Nullable&lt;T&gt; of the given T.</summary>
 	public ResolvedType GetNullableComparer(ResolvedType valueType)
@@ -819,6 +859,11 @@ public sealed partial class TypeSystemContext
 			throw new CompilationException($"Cannot resolve '{reference.FullName}': {exception.Message}");
 		}
 		if (definition == null) throw new CompilationException($"Method not found: {reference.FullName}");
+		if (InlineArrayHelper(definition) is { } helper)
+		{
+			definition = helper;
+			declaringType = ResolveType(helper.DeclaringType, GenericContext.Empty);
+		}
 		if (definition.HasGenericParameters && methodArguments.Count == 0) throw new CompilationException($"Open generic method '{reference.FullName}' cannot be compiled ahead of time");
 
 		// the reference may name a derived type for an inherited method

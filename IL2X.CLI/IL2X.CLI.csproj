@@ -13,12 +13,15 @@
   <ItemGroup>
     <ProjectReference Include="..\IL2X.Core\IL2X.Core.csproj" />
     <ProjectReference Include="..\IL2X.Emitter.C\IL2X.Emitter.C.csproj" />
+    <ProjectReference Include="..\IL2X.Emitter.Java\IL2X.Emitter.Java.csproj" />
     <ProjectReference Include="..\IL2X.Emitter.LLVM\IL2X.Emitter.LLVM.csproj" />
 
     <!-- The core libraries are not referenced as code: each is the core library of the programs one target compiles and ships next to the compiler. -->
     <ProjectReference Include="..\IL2X.CoreLib.C\IL2X.CoreLib.C.csproj" ReferenceOutputAssembly="false" Private="false"
                       OutputItemType="Content" CopyToOutputDirectory="PreserveNewest" />
     <ProjectReference Include="..\IL2X.CoreLib.LLVM\IL2X.CoreLib.LLVM.csproj" ReferenceOutputAssembly="false" Private="false"
+                      OutputItemType="Content" CopyToOutputDirectory="PreserveNewest" />
+    <ProjectReference Include="..\IL2X.CoreLib.Java\IL2X.CoreLib.Java.csproj" ReferenceOutputAssembly="false" Private="false"
                       OutputItemType="Content" CopyToOutputDirectory="PreserveNewest" />
 
     <!-- The IL2X libraries are not referenced as code either; they ship in "libraries" next to the compiler (see the target below). -->

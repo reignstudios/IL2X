@@ -1,6 +1,7 @@
 using IL2X.Core;
 using IL2X.Emitter.C;
 using IL2X.Emitter.C.Toolchains;
+using IL2X.Emitter.Java;
 using IL2X.Emitter.LLVM;
 
 namespace IL2X.CLI;
@@ -66,10 +67,11 @@ internal static class PublishCommand
 		  --chrome <file>              A Chrome with Native Client for 'test --host chrome' (IL2X_CHROME).
 
 		Target:
-		  --target <name>              The emit target. Supported: c (the default), llvm. Only one per run.
+		  --target <name>              The emit target. Supported: c (the default), llvm, java. Only one per run.
 		  --target-output <dir>        Output directory of the target, relative to --output (default: target name).
 		  --platform <name>            OS / API floor for the target: win-11, win-10, win-7, linux,
 		                               macos (default: inferred from the host OS). Orthogonal to --target.
+		                               The platforms of the Java target are releases of Java (see below).
 
 		Options of the C target:
 		  --compiler <name>            C compiler to build with, one of: msvc, clang, gcc, wasm, asmjs, pnacl, nacl
@@ -218,6 +220,18 @@ internal static class PublishCommand
 		                               Release builds only: an error with --configuration debug and
 		                               with --no-build.
 		                               Every other option of the C target is an error with this target.
+
+		Options of the Java target (--target java). It writes the program as class files of the JVM, packed
+		into one jar that 'java -jar' runs on any system and processor. The compiler writes the class files
+		itself: publishing needs no Java and no Java compiler. Unsafe code is not compiled for this target.
+		The target is under construction: what it does not compile yet becomes code that throws when it is
+		reached, with a warning for each such method (an error with --strict). The jar is written to
+		<output>/java/bin/<Program>.jar.
+		  --platform <name>            The oldest release of Java the program runs on: javase-17 (the default
+		                               and the only one so far). Every newer Java runs it too.
+		                               Besides it the options of a run are --output, --corelib, --reference-path,
+		                               --reflect, --target-output, --no-inline, --no-optimize, --strict and
+		                               --verbose: every other one is an error with this target.
 		""";
 
 	/// <summary>
@@ -232,6 +246,26 @@ internal static class PublishCommand
 		"--no-build", "--arch", "--gc", "--gc-stress", "--gc-roots", "--configuration", "--strip-type-names", "--embed-resources", "--define", "--include-dir", "--source", "--lib",
 		"--native-library", "--simd", "--simd-vector", "--simd-extension", "--no-simd", "--jit"
 	];
+
+	/// <summary>
+	/// The options that can be used with the Java target. It has none of the C target: no compiler runs, and
+	/// the collector, the checks and the code for the processor are those of the JVM that runs the program.
+	/// </summary>
+	private static readonly HashSet<string> javaOptions =
+	[
+		"-o", "--output", "--corelib", "--reference-path", "--reflect", "--no-inline", "--no-optimize", "--strict", "-v", "--verbose",
+		"--target", "--target-output", "--platform"
+	];
+
+	/// <summary>The description of the Java target from the options of the run, of which it has only the output directory and the platform.</summary>
+	private static JavaTargetDescription CreateJavaTarget(CTargetDescription parsed, IReadOnlyList<string> given)
+	{
+		CommandLine.RequireJavaOptions(given, javaOptions);
+		var target = new JavaTargetDescription { OutputDirectory = parsed.OutputDirectory };
+		// without the option the platform that was read is the system of this machine, which is none of Java
+		if (given.Contains("--platform")) target.Platform = parsed.Platform;
+		return target;
+	}
 
 	/// <summary>
 	/// The description of the LLVM target from the options of the run. They were read as those of the C target,
@@ -283,7 +317,7 @@ internal static class PublishCommand
 		var tools = new CToolLocations();
 		var target = new CTargetDescription();
 		bool targetNamed = false;
-		bool llvm = false;
+		var emit = EmitTarget.C;
 		bool noBuild = false;
 		bool jit = false;
 		bool? preciseRoots = null;
@@ -311,7 +345,7 @@ internal static class PublishCommand
 				case "--strict": strict = true; break;
 
 				case "--target":
-					llvm = CommandLine.ParseLlvmTarget(reader.Value(option), targetNamed);
+					emit = CommandLine.ParseTarget(reader.Value(option), targetNamed);
 					targetNamed = true;
 					break;
 				case "--target-output": target.OutputDirectory = reader.Value(option); break;
@@ -381,11 +415,15 @@ internal static class PublishCommand
 		}
 
 		TargetDescription emitTarget = target;
-		if (llvm)
+		if (emit == EmitTarget.Llvm)
 		{
 			var llvmTarget = CreateLlvmTarget(target, given, simd, noBuild, preciseRoots == true);
 			llvmTarget.Jit = jit;
 			emitTarget = llvmTarget;
+		}
+		else if (emit == EmitTarget.Java)
+		{
+			emitTarget = CreateJavaTarget(target, given);
 		}
 		else
 		{

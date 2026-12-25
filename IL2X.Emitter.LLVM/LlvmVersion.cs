@@ -114,7 +114,8 @@ internal sealed class LlvmVersion
 	/// of, as far as a difference above depends on them: Apple 14.0.3 (Xcode 14.3) is LLVM 15, Apple 15
 	/// (Xcode 15) is LLVM 16, Apple 16 (Xcode 16) is LLVM 17, and Apple 17 (Xcode 16.3 and Xcode 26) is
 	/// LLVM 19, which reads the newest form (the whole suite passes with it). A later one counts as that
-	/// until a difference above LLVM 19 needs its row here. Older ones are below <see cref="Oldest"/>.
+	/// until a difference above LLVM 19 needs its row here; Apple 21 (Xcode 27.3) is such a one, and the
+	/// whole suite passes with it on an M6. Older ones are below <see cref="Oldest"/>.
 	/// </summary>
 	private static int OfApple(int major, int minor, int patch) => major switch
 	{
