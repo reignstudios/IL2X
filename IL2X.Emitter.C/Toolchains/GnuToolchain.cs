@@ -438,11 +438,30 @@ internal sealed class GnuToolchain : CToolchain
 	///    the functions of il2x_simd.h cast between a NEON vector and an SVE vector, which a compiler only
 	///    allows when it knows that the two have the same size. The extension is for Linux and Windows
 	///    (SimdDescription.ProblemOn), so the line about macOS below never meets it.
-	/// Nothing is named on macOS: the CPU Clang compiles for there, the first of Apple, has all of them.
+	///  - The extensions .NET has no class for (IL2X.Intrinsics.Arm; tried with Clang 15 and 22 and with
+	///    GCC 12): both have a name for the sums of products of bytes with mixed signs (+i8mm) and for
+	///    BFloat16 (+bf16), GCC for ARMv8.2 only. Neither has a name for the complex number instructions, the
+	///    conversion of JavaScript or the rounding to a whole number of 32 or 64 bits: their intrinsics are
+	///    there when the compiler compiles for the architecture they are a part of (ARMv8.3, ARMv8.3 and
+	///    ARMv8.5), which also lets it use everything else of that architecture, as with 'rdm'. The table
+	///    lookups (+lut) and the minimum and maximum of absolute values (+faminmax) are known to Clang from
+	///    version 20 on and to GCC from version 15 on; an older compiler refuses the option.
+	/// On macOS nothing is named for what the first CPU of Apple has, which is the one Clang compiles for
+	/// there: all of the above but four. Those four are added to that CPU by name
+	/// (-mcpu=apple-m1+i8mm+bf16+lut+faminmax, tried with Apple Clang 21).
 	/// </summary>
 	private static string ArmExtensionOptions(SimdDescription simd, CCompiler compiler)
 	{
-		if (simd.Architecture != TargetArchitecture.Arm64 || OperatingSystem.IsMacOS()) return "";
+		if (simd.Architecture != TargetArchitecture.Arm64) return "";
+
+		// what came after the first CPU of Apple, under the names both compilers have
+		var later = new List<string>();
+		bool i8mm = simd.IsSupported(InstructionSet.ArmI8mm), bf16 = simd.IsSupported(InstructionSet.ArmBf16);
+		if (i8mm) later.Add("+i8mm");
+		if (bf16) later.Add("+bf16");
+		if (simd.IsSupported(InstructionSet.ArmLut)) later.Add("+lut");
+		if (simd.IsSupported(InstructionSet.ArmFaminmax)) later.Add("+faminmax");
+		if (OperatingSystem.IsMacOS()) return later.Count == 0 ? "" : " -mcpu=apple-m1" + string.Concat(later);
 
 		bool gcc = compiler == CCompiler.Gcc;
 		var parts = new List<string>();
@@ -472,11 +491,16 @@ internal sealed class GnuToolchain : CToolchain
 		bool sveSha3 = simd.IsSupported(InstructionSet.ArmSveSha3);
 		if (sveSha3) parts.Add("+sve2-sha3");
 		if (simd.IsSupported(InstructionSet.ArmSveSm4)) parts.Add("+sve2-sm4");
-		if (parts.Count == 0 && !rdm) return "";
+		parts.AddRange(later);
+
+		// The architecture: the one the newest part of the build belongs to
+		bool v83 = simd.IsSupported(InstructionSet.ArmFcma) || simd.IsSupported(InstructionSet.ArmJscvt), v85 = simd.IsSupported(InstructionSet.ArmFrintts);
+		if (parts.Count == 0 && !rdm && !v83 && !v85) return "";
 		// With +sve2-sha3 GCC 12 joins two XORs of NEON vectors into EOR3 of SHA-3 on its own, and for ARMv8.0
 		// its assembler then refuses the instruction (binutils 2.40: "selected processor does not support
 		// `eor3 ...'", Tests/VectorMethods did not compile). So that is a build for ARMv8.2 with GCC too.
-		string architecture = gcc ? (dotProduct || sha3 || sm4 || sveSha3 ? "armv8.2-a" : "armv8-a") : (rdm ? "armv8.1-a" : "armv8-a");
+		string architecture = v85 ? "armv8.5-a" : v83 ? "armv8.3-a"
+			: gcc ? (dotProduct || sha3 || sm4 || sveSha3 || i8mm || bf16 ? "armv8.2-a" : "armv8-a") : (rdm ? "armv8.1-a" : "armv8-a");
 		return " -march=" + architecture + string.Concat(parts.Distinct()) + (sve ? " -msve-vector-bits=128" : "");
 	}
 

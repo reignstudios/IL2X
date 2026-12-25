@@ -102,6 +102,15 @@ What .NET does was read from .NET 11.0.0 on a Cortex-A720, whose registers are 1
 
 What .NET does was read from .NET 11.0.0 on a Cortex-A720: `Tests/Sve2` prints every method for every element type, and its expected output is what .NET printed for the same file, but for the eight lines of the additions with carry, where the test prints which of the two orders the result has.
 
+### The classes of `IL2X.Intrinsics`
+
+IL2X has intrinsics classes .NET does not have, for instructions of ARM64 that came after the ones .NET knows: `IL2X.Intrinsics.Arm.Sha512`, `Sm3`, `I8mm`, `Bf16`, `Fcma`, `Jscvt`, `Frintts`, `Lut` and `Faminmax` ([`--simd-extension`](DOCS.md#--simd-extension) in `DOCS.md` says which option turns each on and which CPUs have it). They behave as the classes of .NET do here: `IsSupported` is a constant of the build and says nothing about the CPU the program runs on, a method called in a build without the extension throws PlatformNotSupportedException, and an operand that selects an element or a part has to be a constant at the call. A program that uses them does not compile against .NET.
+
+- **A method is its instruction**, with the results the CPU gives: a NaN keeps the bits the instruction gives it, and nothing is rounded another way than the instruction rounds.
+- **A BFloat16 number is a `ushort`** (the upper 16 bits of a `float`), and a vector of them is a `Vector128<ushort>` or `Vector64<ushort>`: there is no type for it. The sums of products of `Bf16` are computed as the CPU computes them with the settings a process starts with (`FPCR.EBF` 0).
+- **`Frintts` returns floating point numbers**, as its instructions do: the whole number that fits, or the lowest integer of the width (-2^31 or -2^63) for a number that does not fit, an infinity and a NaN. A zero keeps the sign of the number.
+- **On the Java target** every `IsSupported` is false and every method throws.
+
 ## Garbage collection
 
 Three collectors: **PortableGC** (the default; IL2X's own, a non-moving mark and sweep collector that knows exactly where the references inside objects are), **BoehmGC** (the conservative collector of Boehm, Demers and Weiser; desktop compilers only) and **none** (nothing is ever freed). Objects never move with any of them.

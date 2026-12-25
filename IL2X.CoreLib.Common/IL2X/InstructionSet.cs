@@ -108,9 +108,17 @@ namespace IL2X
 		ArmSve,
 		/// <summary>The rounding doubling multiply accumulate instructions of ARMv8.1 (--simd-extension rdm): the class Arm.Rdm.</summary>
 		ArmRdm,
-		/// <summary>The SHA-3 instructions of ARMv8.2: EOR3, BCAX, RAX1 and XAR (--simd-extension sha3): the class Arm.Sha3.</summary>
+		/// <summary>
+		/// The SHA-3 instructions of ARMv8.2: EOR3, BCAX, RAX1 and XAR (--simd-extension sha3): the class Arm.Sha3.
+		/// A CPU has them together with the SHA-512 instructions, and the compilers switch both on with one
+		/// option, so the class IL2X.Intrinsics.Arm.Sha512 goes by this set too.
+		/// </summary>
 		ArmSha3,
-		/// <summary>The SM4 instructions of ARMv8.2 (--simd-extension sm4): the class Arm.Sm4.</summary>
+		/// <summary>
+		/// The SM4 instructions of ARMv8.2 (--simd-extension sm4): the class Arm.Sm4. A CPU has them together with
+		/// the SM3 instructions, and the compilers switch both on with one option, so the class
+		/// IL2X.Intrinsics.Arm.Sm3 goes by this set too.
+		/// </summary>
 		ArmSm4,
 		/// <summary>
 		/// SVE2 with registers of 128 bits (--simd-extension sve2, which is this and <see cref="ArmSve"/>: a CPU
@@ -121,6 +129,22 @@ namespace IL2X
 		ArmSveSha3,
 		/// <summary>The SM4 instructions of SVE2 (--simd-extension svesm4, which brings <see cref="ArmSve2"/> with it): the class Arm.SveSm4.</summary>
 		ArmSveSm4,
+
+		// ---- ARM, extensions .NET has no class for: their classes are in IL2X.Intrinsics.Arm ----
+		/// <summary>The 8 bit integer matrix multiply instructions of ARMv8.6: USDOT, SUDOT, SMMLA, UMMLA and USMMLA (--simd-extension i8mm): the class IL2X.Intrinsics.Arm.I8mm.</summary>
+		ArmI8mm,
+		/// <summary>The BFloat16 instructions of ARMv8.6: BFDOT, BFMMLA, BFMLALB, BFMLALT and BFCVT (--simd-extension bf16): the class IL2X.Intrinsics.Arm.Bf16.</summary>
+		ArmBf16,
+		/// <summary>The complex number instructions of ARMv8.3: FCADD and FCMLA (--simd-extension fcma): the class IL2X.Intrinsics.Arm.Fcma.</summary>
+		ArmFcma,
+		/// <summary>The conversion of JavaScript of ARMv8.3, FJCVTZS (--simd-extension jscvt): the class IL2X.Intrinsics.Arm.Jscvt.</summary>
+		ArmJscvt,
+		/// <summary>The rounding to a whole number of 32 or 64 bits of ARMv8.5: FRINT32X, FRINT32Z, FRINT64X and FRINT64Z (--simd-extension frintts): the class IL2X.Intrinsics.Arm.Frintts.</summary>
+		ArmFrintts,
+		/// <summary>The table lookups with indices of 2 and 4 bits of ARMv9.5: LUTI2 and LUTI4 (--simd-extension lut): the class IL2X.Intrinsics.Arm.Lut.</summary>
+		ArmLut,
+		/// <summary>The minimum and maximum of absolute values of ARMv9.5: FAMIN and FAMAX (--simd-extension faminmax): the class IL2X.Intrinsics.Arm.Faminmax.</summary>
+		ArmFaminmax,
 
 		// ---- RISC-V ----
 		/// <summary>

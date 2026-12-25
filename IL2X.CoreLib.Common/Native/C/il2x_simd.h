@@ -1437,6 +1437,74 @@ IL2X_NEON_TABLES(s8, int8x8, int8x16, vreinterpret_u8_s8, vreinterpretq_u8_s8)
 /* ---- end of generated: more of NEON ---- */
 
 /*
+ * The instructions .NET has no class for (IL2X.Intrinsics.Arm; each is an extension of --simd-extension, and a
+ * macro here is only used in a build that has it). Most methods there name their function of arm_neon.h or
+ * arm_acle.h directly. What is here is what has other types in a method:
+ *
+ *  - A BFloat16 number is 16 bits in a vector of ushort to a method and a type of its own to the compiler.
+ *  - The rounding to a whole number of 32 or 64 bits has no form on vectors of double in Clang before
+ *    version 18 or so (Clang 15 has none, Clang 22 has it; asked through the name of its builtin function),
+ *    where each element is rounded by the form on one number. And that form is __frint32x in the arm_acle.h
+ *    of such a Clang (Clang 15) where the documents of ARM, GCC and a later Clang say __rint32x.
+ *  - LUTI4 on numbers of 16 bits takes its table of two vectors as one struct, and a method has each as a
+ *    parameter of its own.
+ */
+#if defined(IL2X_SIMD_ARM64)
+#define il2x_vbfdotq_f32(addend, left, right) vbfdotq_f32(addend, vreinterpretq_bf16_u16(left), vreinterpretq_bf16_u16(right))
+#define il2x_vbfdotq_laneq_f32(addend, left, right, index) vbfdotq_laneq_f32(addend, vreinterpretq_bf16_u16(left), vreinterpretq_bf16_u16(right), index)
+#define il2x_vbfmmlaq_f32(addend, left, right) vbfmmlaq_f32(addend, vreinterpretq_bf16_u16(left), vreinterpretq_bf16_u16(right))
+#define il2x_vbfmlalbq_f32(addend, left, right) vbfmlalbq_f32(addend, vreinterpretq_bf16_u16(left), vreinterpretq_bf16_u16(right))
+#define il2x_vbfmlaltq_f32(addend, left, right) vbfmlaltq_f32(addend, vreinterpretq_bf16_u16(left), vreinterpretq_bf16_u16(right))
+#define il2x_vbfmlalbq_laneq_f32(addend, left, right, index) vbfmlalbq_laneq_f32(addend, vreinterpretq_bf16_u16(left), vreinterpretq_bf16_u16(right), index)
+#define il2x_vbfmlaltq_laneq_f32(addend, left, right, index) vbfmlaltq_laneq_f32(addend, vreinterpretq_bf16_u16(left), vreinterpretq_bf16_u16(right), index)
+#define il2x_vcvt_bf16_f32(value) vreinterpret_u16_bf16(vcvt_bf16_f32(value))
+#define il2x_vcvtq_low_bf16_f32(value) vreinterpretq_u16_bf16(vcvtq_low_bf16_f32(value))
+#define il2x_vcvtq_high_bf16_f32(lower, value) vreinterpretq_u16_bf16(vcvtq_high_bf16_f32(vreinterpretq_bf16_u16(lower), value))
+#define il2x_vcvt_f32_bf16(value) vcvt_f32_bf16(vreinterpret_bf16_u16(value))
+#define il2x_vcvtq_low_f32_bf16(value) vcvtq_low_f32_bf16(vreinterpretq_bf16_u16(value))
+#define il2x_vcvtq_high_f32_bf16(value) vcvtq_high_f32_bf16(vreinterpretq_bf16_u16(value))
+
+#if defined(__clang__) && !__has_builtin(__builtin_arm_rint32x)
+#define il2x_rint32x(value) __frint32x(value)
+#define il2x_rint32z(value) __frint32z(value)
+#define il2x_rint64x(value) __frint64x(value)
+#define il2x_rint64z(value) __frint64z(value)
+#define il2x_rint32xf(value) __frint32xf(value)
+#define il2x_rint32zf(value) __frint32zf(value)
+#define il2x_rint64xf(value) __frint64xf(value)
+#define il2x_rint64zf(value) __frint64zf(value)
+#else
+#define il2x_rint32x(value) __rint32x(value)
+#define il2x_rint32z(value) __rint32z(value)
+#define il2x_rint64x(value) __rint64x(value)
+#define il2x_rint64z(value) __rint64z(value)
+#define il2x_rint32xf(value) __rint32xf(value)
+#define il2x_rint32zf(value) __rint32zf(value)
+#define il2x_rint64xf(value) __rint64xf(value)
+#define il2x_rint64zf(value) __rint64zf(value)
+#endif
+
+#if defined(__clang__) && defined(__ARM_FEATURE_FRINT) && !__has_builtin(__builtin_neon_vrnd32xq_f64)
+#define IL2X_NEON_ROUND_F64(NAME, ONE) \
+IL2X_SIMD_INLINE float64x2_t il2x_##NAME##_f64(float64x2_t value) { return vsetq_lane_f64(ONE(vgetq_lane_f64(value, 1)), vdupq_n_f64(ONE(vgetq_lane_f64(value, 0))), 1); }
+IL2X_NEON_ROUND_F64(vrnd32xq, il2x_rint32x)
+IL2X_NEON_ROUND_F64(vrnd32zq, il2x_rint32z)
+IL2X_NEON_ROUND_F64(vrnd64xq, il2x_rint64x)
+IL2X_NEON_ROUND_F64(vrnd64zq, il2x_rint64z)
+#else
+#define il2x_vrnd32xq_f64(value) vrnd32xq_f64(value)
+#define il2x_vrnd32zq_f64(value) vrnd32zq_f64(value)
+#define il2x_vrnd64xq_f64(value) vrnd64xq_f64(value)
+#define il2x_vrnd64zq_f64(value) vrnd64zq_f64(value)
+#endif
+
+IL2X_SIMD_INLINE uint16x8x2_t il2x_neon_pair_u16(uint16x8_t first, uint16x8_t second) { uint16x8x2_t pair; pair.val[0] = first; pair.val[1] = second; return pair; }
+IL2X_SIMD_INLINE int16x8x2_t il2x_neon_pair_s16(int16x8_t first, int16x8_t second) { int16x8x2_t pair; pair.val[0] = first; pair.val[1] = second; return pair; }
+#define il2x_vluti4q_laneq_u16_x2(table0, table1, indices, index) vluti4q_laneq_u16_x2(il2x_neon_pair_u16(table0, table1), indices, index)
+#define il2x_vluti4q_laneq_s16_x2(table0, table1, indices, index) vluti4q_laneq_s16_x2(il2x_neon_pair_s16(table0, table1), indices, index)
+#endif
+
+/*
  * SVE: the functions of System.Runtime.Intrinsics.Arm.Sve (--simd-extension sve).
  *
  * The vectors of that class are Vector<T>, which has 128 bits on ARM and is the struct of Vector128<T>, so a

@@ -164,6 +164,24 @@ public sealed class SimdDescription
 		("sve2", arm64, "armv8-a", [InstructionSet.ArmSve, InstructionSet.ArmSve2]),
 		("svesha3", arm64, "armv8-a", [InstructionSet.ArmSve, InstructionSet.ArmSve2, InstructionSet.ArmSveSha3]),
 		("svesm4", arm64, "armv8-a", [InstructionSet.ArmSve, InstructionSet.ArmSve2, InstructionSet.ArmSveSm4]),
+
+		// What .NET has no class for: the classes of these are IL2X's own (IL2X.Intrinsics.Arm). The sums of
+		// products of bytes with mixed signs and the BFloat16 instructions are options of ARMv8.2 and part of
+		// ARMv8.6: the CPUs of Apple from the M2 on have them, and so do those of ARMv9 (the Cortex-A510 and
+		// A710 and everything later, the Nvidia N1X). The complex number instructions and the conversion of
+		// JavaScript are part of ARMv8.3, the rounding to a whole number of 32 or 64 bits is part of ARMv8.5:
+		// a build with one of them is one for that architecture. The table lookups with small indices and the
+		// minimum and maximum of absolute values are options of ARMv9.2 and part of ARMv9.5 (the Apple M6;
+		// Clang has them from version 20 on, GCC from 15 on, and no test machine with Linux or Windows has them).
+		// Two more classes need no name here: Sha512 goes by 'sha3' and Sm3 by 'sm4', because a CPU has each
+		// pair together and the compilers switch each pair on with one option.
+		("i8mm", arm64, "armv8-a", [InstructionSet.ArmI8mm]),
+		("bf16", arm64, "armv8-a", [InstructionSet.ArmBf16]),
+		("fcma", arm64, "armv8-a", [InstructionSet.ArmFcma]),
+		("jscvt", arm64, "armv8-a", [InstructionSet.ArmJscvt]),
+		("frintts", arm64, "armv8-a", [InstructionSet.ArmFrintts]),
+		("lut", arm64, "armv8-a", [InstructionSet.ArmLut]),
+		("faminmax", arm64, "armv8-a", [InstructionSet.ArmFaminmax]),
 	];
 
 	/// <summary>

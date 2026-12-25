@@ -189,6 +189,16 @@ public sealed class CTargetDescription : TargetDescription
 			reason = "SVE (the SIMD extensions 'sve', 'sve2', 'svesha3' and 'svesm4') is not for the compiler msvc, which has no SVE vectors of a fixed width: use --compiler clang or --target llvm";
 			return false;
 		}
+		// arm64_neon.h of the C compiler of Microsoft (14.52) has no function for these three
+		if (Compiler == CCompiler.Msvc)
+		{
+			foreach (var (set, name) in new[] { (InstructionSet.ArmBf16, "bf16"), (InstructionSet.ArmJscvt, "jscvt"), (InstructionSet.ArmFrintts, "frintts") })
+			{
+				if (!Simd.IsSupported(set)) continue;
+				reason = $"The SIMD extension '{name}' is not for the compiler msvc, which has no functions for its instructions: use --compiler clang or --target llvm";
+				return false;
+			}
+		}
 		return Compiler is not { } compiler || Toolchains.HostedPlatform.CanUseCompiler(compiler, out reason);
 	}
 

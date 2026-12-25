@@ -63,6 +63,12 @@ internal static class LlvmSimd
 		(InstructionSet.PclmulqdqV256, "-mvpclmulqdq", ["vpclmulqdq"], ["__VPCLMULQDQ__"])
 	];
 
+	/// <summary>What Clang 22 writes on a function of C for -march=armv8.3-a, on top of NEON. (Declared before the table that uses it.)</summary>
+	private static readonly string[] armV83 = ["ccidx", "complxnum", "crc", "jsconv", "lse", "pauth", "ras", "rcpc", "rdm", "v8.1a", "v8.2a", "v8.3a"];
+
+	/// <summary>The same for -march=armv8.5-a.</summary>
+	private static readonly string[] armV85 = [.. armV83, "bti", "dit", "dotprod", "flagm", "predres", "sb", "ssbs", "v8.4a", "v8.5a"];
+
 	/// <summary>
 	/// The extensions of ARM64 (--simd-extension): the part of -march that switches one on in Clang, the feature
 	/// Clang then gives a function, and the macro it defines. Clang 15 and Clang 22 have the same names for
@@ -80,6 +86,13 @@ internal static class LlvmSimd
 	/// two options of SVE2 likewise. Clang 22 writes more for those two than Clang 15 ('sve-sha3', 'sha3' and
 	/// 'sha2' for '+sve2-sha3', 'sve-sm4' and 'sm4' for '+sve2-sm4'), all of which LLVM takes as part of the
 	/// one feature named here, in both versions.
+	///
+	/// The extensions .NET has no class for (IL2X.Intrinsics.Arm): 'i8mm' and 'bf16' are parts of -march and
+	/// features of their own. The complex number instructions and the conversion of JavaScript have no part
+	/// of -march: Clang has their intrinsics when it compiles for ARMv8.3, and the rounding to a whole number
+	/// of 32 or 64 bits when it compiles for ARMv8.5 (<see cref="ArmArchitecture"/>); the features are the
+	/// ones Clang 22 writes for that architecture, where Clang 15 writes 'v8.3a' or 'v8.5a' alone. 'lut' and
+	/// 'faminmax' are known to Clang from version 20 on, which defines no macro for them.
 	/// </summary>
 	private static readonly (InstructionSet Set, string Option, string[] Features, string Macro)[] armExtensions =
 	[
@@ -93,11 +106,30 @@ internal static class LlvmSimd
 		(InstructionSet.ArmSm4, "+sm4", ["sm4"], "__ARM_FEATURE_SM4"),
 		(InstructionSet.ArmSve2, "+sve2", ["sve2"], "__ARM_FEATURE_SVE2"),
 		(InstructionSet.ArmSveSha3, "+sve2-sha3", ["sve2-sha3"], "__ARM_FEATURE_SVE2_SHA3"),
-		(InstructionSet.ArmSveSm4, "+sve2-sm4", ["sve2-sm4"], "__ARM_FEATURE_SVE2_SM4")
+		(InstructionSet.ArmSveSm4, "+sve2-sm4", ["sve2-sm4"], "__ARM_FEATURE_SVE2_SM4"),
+		(InstructionSet.ArmI8mm, "+i8mm", ["i8mm"], "__ARM_FEATURE_MATMUL_INT8"),
+		(InstructionSet.ArmBf16, "+bf16", ["bf16"], "__ARM_FEATURE_BF16_VECTOR_ARITHMETIC"),
+		(InstructionSet.ArmFcma, "", armV83, "__ARM_FEATURE_COMPLEX"),
+		(InstructionSet.ArmJscvt, "", armV83, "__ARM_FEATURE_JCVT"),
+		(InstructionSet.ArmFrintts, "", armV85, "__ARM_FEATURE_FRINT"),
+		(InstructionSet.ArmLut, "+lut", ["lut"], ""),
+		(InstructionSet.ArmFaminmax, "+faminmax", ["faminmax"], "")
 	];
 
-	/// <summary>The architecture Clang is told for a build with extensions: ARMv8.1 when it has 'rdm', ARMv8.0 otherwise.</summary>
-	private static string ArmArchitecture(SimdDescription simd) => simd.IsSupported(InstructionSet.ArmRdm) ? "armv8.1-a" : "armv8-a";
+	/// <summary>
+	/// The extensions that came after the first CPU of Apple, which is the one Clang compiles for on macOS:
+	/// there they are added to that CPU by name (-mcpu=apple-m1+i8mm), where every other extension is part of
+	/// it and needs no option.
+	/// </summary>
+	private static readonly InstructionSet[] afterFirstOfApple = [InstructionSet.ArmI8mm, InstructionSet.ArmBf16, InstructionSet.ArmLut, InstructionSet.ArmFaminmax];
+
+	/// <summary>
+	/// The architecture Clang is told for a build with extensions: the one the newest of them is a part of
+	/// (ARMv8.5 for 'frintts', ARMv8.3 for 'fcma' and 'jscvt', ARMv8.1 for 'rdm'), ARMv8.0 otherwise.
+	/// </summary>
+	private static string ArmArchitecture(SimdDescription simd) => simd.IsSupported(InstructionSet.ArmFrintts) ? "armv8.5-a"
+		: simd.IsSupported(InstructionSet.ArmFcma) || simd.IsSupported(InstructionSet.ArmJscvt) ? "armv8.3-a"
+		: simd.IsSupported(InstructionSet.ArmRdm) ? "armv8.1-a" : "armv8-a";
 
 	/// <summary>
 	/// A build with SVE is one for registers of 128 bits: only with a width the compiler knows does Clang
@@ -111,14 +143,20 @@ internal static class LlvmSimd
 	/// <summary>
 	/// The options Clang compiles the C files of a program of the level with, each with a space before it.
 	/// On ARM64 the extensions are parts of -march, on top of the ARMv8-A Clang compiles for anyway. On macOS
-	/// nothing is named: the CPU Clang compiles for there, the first of Apple, has every extension.
+	/// nothing is named for what the CPU Clang compiles for there has, the first of Apple; what came after it
+	/// is added to that CPU by name.
 	/// </summary>
 	public static string ClangOptions(SimdDescription simd, bool mac)
 	{
 		if (simd.Architecture == TargetArchitecture.Arm64)
 		{
+			if (mac)
+			{
+				var later = armExtensions.Where(entry => simd.IsSupported(entry.Set) && afterFirstOfApple.Contains(entry.Set)).Select(entry => entry.Option).ToArray();
+				return later.Length == 0 ? "" : " -mcpu=apple-m1" + string.Concat(later);
+			}
 			var parts = armExtensions.Where(entry => simd.IsSupported(entry.Set)).Select(entry => entry.Option).ToArray();
-			return parts.Length == 0 || mac ? "" : " -march=" + ArmArchitecture(simd) + string.Concat(parts) + (simd.IsSupported(InstructionSet.ArmSve) ? SveWidthOption : "");
+			return parts.Length == 0 ? "" : " -march=" + ArmArchitecture(simd) + string.Concat(parts) + (simd.IsSupported(InstructionSet.ArmSve) ? SveWidthOption : "");
 		}
 		if (simd.IsSupported(InstructionSet.RiscVVector)) return RiscVectorOption;
 		return string.Concat(sets.Where(entry => simd.IsSupported(entry.Set)).Select(entry => " " + entry.Options));
@@ -302,7 +340,7 @@ internal static class LlvmSimd
 		// macOS the C files have all of them at every level, as the functions of the IR do there.
 		foreach (var entry in armExtensions)
 		{
-			if (simd.IsSupported(entry.Set)) yield return ("!defined(" + entry.Macro + ")", "the IR of the program was generated with the SIMD extension of " + entry.Set + ", but this file is compiled without it");
+			if (simd.IsSupported(entry.Set) && entry.Macro.Length != 0) yield return ("!defined(" + entry.Macro + ")", "the IR of the program was generated with the SIMD extension of " + entry.Set + ", but this file is compiled without it");
 		}
 
 		if (simd.IsSupported(InstructionSet.ArmSve))
