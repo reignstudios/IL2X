@@ -6,8 +6,9 @@ namespace System.IO.Pipes
 	/// <summary>
 	/// The server end of a named pipe: creates the pipe, waits for a client, then reads and writes.
 	/// Deviations from .NET: see <see cref="PipeStream"/>. Remote clients of another machine are not
-	/// supported. The pipe is a Unix domain socket: on POSIX systems at "/tmp/CoreFxPipe_&lt;name&gt;"
-	/// (or the absolute path when the name starts with '/'), like .NET Core, and on Windows in the
+	/// supported. The pipe is a Unix domain socket: on POSIX systems "CoreFxPipe_&lt;name&gt;" in the
+	/// directory TMPDIR names, "/tmp" without it (or the absolute path when the name starts with '/'),
+	/// like .NET Core, and on Windows in the
 	/// directory for temporary files (see PipeNative.cs). The number of server instances is not
 	/// enforced: a second server of the same name takes the name from the first.
 	/// </summary>

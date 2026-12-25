@@ -368,7 +368,9 @@ void il2x_pipe_close(il2x_pipe* pipe)
  *
  * Named pipes of .NET Core are Unix domain sockets, not FIFOs: a FIFO has no connection and no
  * duplex wait that matches WaitForConnection. The path is the name when it starts with '/', otherwise
- * "/tmp/CoreFxPipe_<name>" (the prefix .NET uses).
+ * "CoreFxPipe_<name>" in the directory for temporary files as .NET has it (Path.GetTempPath: what the
+ * variable TMPDIR names, "/tmp" without it), which is the path .NET uses. macOS sets TMPDIR for every
+ * user, so the path is not in "/tmp" there.
  */
 #include <errno.h>
 #include <fcntl.h>
@@ -393,8 +395,10 @@ struct il2x_pipe
 /* The path as UTF-8, zero terminated; released with free. */
 static char* il2x_pipe_posix_path(const il2x_char* name, il2x_i32 nameLength)
 {
-	static const char prefix[] = "/tmp/CoreFxPipe_";
-	const size_t prefixLength = sizeof(prefix) - 1;
+	static const char stem[] = "CoreFxPipe_";
+	const size_t stemLength = sizeof(stem) - 1;
+	const char* directory = getenv("TMPDIR");
+	size_t directoryLength;
 	unsigned char* result;
 	size_t size = 0;
 	size_t capacity;
@@ -402,15 +406,20 @@ static char* il2x_pipe_posix_path(const il2x_char* name, il2x_i32 nameLength)
 	int absolute;
 
 	if (nameLength <= 0) return 0;
+	if (directory == 0 || directory[0] == 0) directory = "/tmp/";
+	directoryLength = strlen(directory);
 	absolute = name[0] == (il2x_char)'/';
-	capacity = (absolute ? 0 : prefixLength) + (size_t)nameLength * 3 + 1;
+	capacity = (absolute ? 0 : directoryLength + 1 + stemLength) + (size_t)nameLength * 3 + 1;
 	result = (unsigned char*)malloc(capacity);
 	if (result == 0) return 0;
 
 	if (!absolute)
 	{
-		memcpy(result, prefix, prefixLength);
-		size = prefixLength;
+		memcpy(result, directory, directoryLength);
+		size = directoryLength;
+		if (result[size - 1] != '/') result[size++] = '/';
+		memcpy(result + size, stem, stemLength);
+		size += stemLength;
 	}
 
 	while (i < nameLength)

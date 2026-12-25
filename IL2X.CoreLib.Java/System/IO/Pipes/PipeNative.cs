@@ -8,8 +8,9 @@ using IL2X.Runtime;
 // for the functions of its runtime (il2x_pipe.c), written over the channels of java.nio.
 //
 // A named pipe is a Unix domain socket (java.net.UnixDomainSocketAddress, Java 16) on every system, as it is
-// for .NET and for the C library of IL2X on POSIX systems: "/tmp/CoreFxPipe_<name>" there, or the name itself
-// when it starts with '/', so a program of this target and one of those meet under the same name. On Windows
+// for .NET and for the C library of IL2X on POSIX systems: "CoreFxPipe_<name>" there, in the directory the
+// variable TMPDIR names ("/tmp" without it), or the name itself when it starts with '/', so a program of this
+// target and one of those meet under the same name. On Windows
 // the socket is the file "CoreFxPipe_<name>" in the directory for temporary files, and only programs of this
 // target find it there: a named pipe of Windows itself is something Java cannot make.
 
@@ -54,7 +55,15 @@ namespace System.IO.Pipes
 		private static string PathOf(string name)
 		{
 			if (name[0] == '/') return name;
-			if (!OperatingSystem.IsWindows()) return "/tmp/CoreFxPipe_" + name;
+			if (!OperatingSystem.IsWindows())
+			{
+				// the directory for temporary files as .NET has it there (Path.GetTempPath), not the one of
+				// Java, which is "/tmp" on Linux whatever TMPDIR says
+				string? temporary = Environment.GetEnvironmentVariable("TMPDIR");
+				if (string.IsNullOrEmpty(temporary)) temporary = "/tmp/";
+				if (temporary![temporary.Length - 1] != '/') temporary += "/";
+				return temporary + "CoreFxPipe_" + name;
+			}
 
 			string directory = JavaProperties.Get("java.io.tmpdir") ?? "";
 			if (directory.Length != 0 && directory[directory.Length - 1] != '\\' && directory[directory.Length - 1] != '/') directory += "\\";
