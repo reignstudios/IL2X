@@ -1544,6 +1544,124 @@ IL2X_NEON_TABLES(s8, int8x8, int8x16, vreinterpret_u8_s8, vreinterpretq_u8_s8)
  *    parameter of its own.
  */
 #if defined(IL2X_SIMD_ARM64)
+/*
+ * Half precision numbers (the classes HalfConvert, Fp16 and Fp16Fml of System.Runtime.Intrinsics.Extensions.Arm).
+ * Such a number is its 16 bits in a vector of ushort to a method and float16_t to the compiler. The
+ * conversions to and from float are instructions of every ARM64 CPU (HalfConvert); the arithmetic is the
+ * extension 'fp16' and the widening products are 'fp16fml', and a macro of those is only used in a build
+ * that has its extension. (Written by a generator.)
+ */
+#define IL2X_HD(value) vreinterpret_f16_u16(value)
+#define IL2X_HQ(value) vreinterpretq_f16_u16(value)
+#define il2x_vcvt_f32_f16(value) vcvt_f32_f16(IL2X_HD(value))
+#define il2x_vcvt_high_f32_f16(value) vcvt_high_f32_f16(IL2X_HQ(value))
+#define il2x_vcvt_f16_f32(value) vreinterpret_u16_f16(vcvt_f16_f32(value))
+#define il2x_vcvt_high_f16_f32(lower, value) vreinterpretq_u16_f16(vcvt_high_f16_f32(IL2X_HD(lower), value))
+#define il2x_vaddq_f16(a, b) vreinterpretq_u16_f16(vaddq_f16(IL2X_HQ(a), IL2X_HQ(b)))
+#define il2x_vsubq_f16(a, b) vreinterpretq_u16_f16(vsubq_f16(IL2X_HQ(a), IL2X_HQ(b)))
+#define il2x_vmulq_f16(a, b) vreinterpretq_u16_f16(vmulq_f16(IL2X_HQ(a), IL2X_HQ(b)))
+#define il2x_vdivq_f16(a, b) vreinterpretq_u16_f16(vdivq_f16(IL2X_HQ(a), IL2X_HQ(b)))
+#define il2x_vmaxq_f16(a, b) vreinterpretq_u16_f16(vmaxq_f16(IL2X_HQ(a), IL2X_HQ(b)))
+#define il2x_vminq_f16(a, b) vreinterpretq_u16_f16(vminq_f16(IL2X_HQ(a), IL2X_HQ(b)))
+#define il2x_vmaxnmq_f16(a, b) vreinterpretq_u16_f16(vmaxnmq_f16(IL2X_HQ(a), IL2X_HQ(b)))
+#define il2x_vminnmq_f16(a, b) vreinterpretq_u16_f16(vminnmq_f16(IL2X_HQ(a), IL2X_HQ(b)))
+#define il2x_vabdq_f16(a, b) vreinterpretq_u16_f16(vabdq_f16(IL2X_HQ(a), IL2X_HQ(b)))
+#define il2x_vmulxq_f16(a, b) vreinterpretq_u16_f16(vmulxq_f16(IL2X_HQ(a), IL2X_HQ(b)))
+#define il2x_vpaddq_f16(a, b) vreinterpretq_u16_f16(vpaddq_f16(IL2X_HQ(a), IL2X_HQ(b)))
+#define il2x_vpmaxq_f16(a, b) vreinterpretq_u16_f16(vpmaxq_f16(IL2X_HQ(a), IL2X_HQ(b)))
+#define il2x_vpminq_f16(a, b) vreinterpretq_u16_f16(vpminq_f16(IL2X_HQ(a), IL2X_HQ(b)))
+#define il2x_vpmaxnmq_f16(a, b) vreinterpretq_u16_f16(vpmaxnmq_f16(IL2X_HQ(a), IL2X_HQ(b)))
+#define il2x_vpminnmq_f16(a, b) vreinterpretq_u16_f16(vpminnmq_f16(IL2X_HQ(a), IL2X_HQ(b)))
+#define il2x_vabsq_f16(a) vreinterpretq_u16_f16(vabsq_f16(IL2X_HQ(a)))
+#define il2x_vnegq_f16(a) vreinterpretq_u16_f16(vnegq_f16(IL2X_HQ(a)))
+#define il2x_vsqrtq_f16(a) vreinterpretq_u16_f16(vsqrtq_f16(IL2X_HQ(a)))
+#define il2x_vrndnq_f16(a) vreinterpretq_u16_f16(vrndnq_f16(IL2X_HQ(a)))
+#define il2x_vrndaq_f16(a) vreinterpretq_u16_f16(vrndaq_f16(IL2X_HQ(a)))
+#define il2x_vrndmq_f16(a) vreinterpretq_u16_f16(vrndmq_f16(IL2X_HQ(a)))
+#define il2x_vrndpq_f16(a) vreinterpretq_u16_f16(vrndpq_f16(IL2X_HQ(a)))
+#define il2x_vrndq_f16(a) vreinterpretq_u16_f16(vrndq_f16(IL2X_HQ(a)))
+#define il2x_vfmaq_f16(a, b, c) vreinterpretq_u16_f16(vfmaq_f16(IL2X_HQ(a), IL2X_HQ(b), IL2X_HQ(c)))
+#define il2x_vfmsq_f16(a, b, c) vreinterpretq_u16_f16(vfmsq_f16(IL2X_HQ(a), IL2X_HQ(b), IL2X_HQ(c)))
+#define il2x_vceqq_f16(a, b) vceqq_f16(IL2X_HQ(a), IL2X_HQ(b))
+#define il2x_vcgtq_f16(a, b) vcgtq_f16(IL2X_HQ(a), IL2X_HQ(b))
+#define il2x_vcgeq_f16(a, b) vcgeq_f16(IL2X_HQ(a), IL2X_HQ(b))
+#define il2x_vcltq_f16(a, b) vcltq_f16(IL2X_HQ(a), IL2X_HQ(b))
+#define il2x_vcleq_f16(a, b) vcleq_f16(IL2X_HQ(a), IL2X_HQ(b))
+#define il2x_vcagtq_f16(a, b) vcagtq_f16(IL2X_HQ(a), IL2X_HQ(b))
+#define il2x_vcageq_f16(a, b) vcageq_f16(IL2X_HQ(a), IL2X_HQ(b))
+#define il2x_vcaltq_f16(a, b) vcaltq_f16(IL2X_HQ(a), IL2X_HQ(b))
+#define il2x_vcaleq_f16(a, b) vcaleq_f16(IL2X_HQ(a), IL2X_HQ(b))
+#define il2x_vcvtq_s16_f16(a) vcvtq_s16_f16(IL2X_HQ(a))
+#define il2x_vcvtq_u16_f16(a) vcvtq_u16_f16(IL2X_HQ(a))
+#define il2x_vcvtnq_s16_f16(a) vcvtnq_s16_f16(IL2X_HQ(a))
+#define il2x_vcvtnq_u16_f16(a) vcvtnq_u16_f16(IL2X_HQ(a))
+#define il2x_vcvtaq_s16_f16(a) vcvtaq_s16_f16(IL2X_HQ(a))
+#define il2x_vcvtaq_u16_f16(a) vcvtaq_u16_f16(IL2X_HQ(a))
+#define il2x_vcvtmq_s16_f16(a) vcvtmq_s16_f16(IL2X_HQ(a))
+#define il2x_vcvtmq_u16_f16(a) vcvtmq_u16_f16(IL2X_HQ(a))
+#define il2x_vcvtpq_s16_f16(a) vcvtpq_s16_f16(IL2X_HQ(a))
+#define il2x_vcvtpq_u16_f16(a) vcvtpq_u16_f16(IL2X_HQ(a))
+#define il2x_vcvtq_f16_s16(a) vreinterpretq_u16_f16(vcvtq_f16_s16(a))
+#define il2x_vcvtq_f16_u16(a) vreinterpretq_u16_f16(vcvtq_f16_u16(a))
+#define il2x_vadd_f16(a, b) vreinterpret_u16_f16(vadd_f16(IL2X_HD(a), IL2X_HD(b)))
+#define il2x_vsub_f16(a, b) vreinterpret_u16_f16(vsub_f16(IL2X_HD(a), IL2X_HD(b)))
+#define il2x_vmul_f16(a, b) vreinterpret_u16_f16(vmul_f16(IL2X_HD(a), IL2X_HD(b)))
+#define il2x_vdiv_f16(a, b) vreinterpret_u16_f16(vdiv_f16(IL2X_HD(a), IL2X_HD(b)))
+#define il2x_vmax_f16(a, b) vreinterpret_u16_f16(vmax_f16(IL2X_HD(a), IL2X_HD(b)))
+#define il2x_vmin_f16(a, b) vreinterpret_u16_f16(vmin_f16(IL2X_HD(a), IL2X_HD(b)))
+#define il2x_vmaxnm_f16(a, b) vreinterpret_u16_f16(vmaxnm_f16(IL2X_HD(a), IL2X_HD(b)))
+#define il2x_vminnm_f16(a, b) vreinterpret_u16_f16(vminnm_f16(IL2X_HD(a), IL2X_HD(b)))
+#define il2x_vabd_f16(a, b) vreinterpret_u16_f16(vabd_f16(IL2X_HD(a), IL2X_HD(b)))
+#define il2x_vmulx_f16(a, b) vreinterpret_u16_f16(vmulx_f16(IL2X_HD(a), IL2X_HD(b)))
+#define il2x_vpadd_f16(a, b) vreinterpret_u16_f16(vpadd_f16(IL2X_HD(a), IL2X_HD(b)))
+#define il2x_vpmax_f16(a, b) vreinterpret_u16_f16(vpmax_f16(IL2X_HD(a), IL2X_HD(b)))
+#define il2x_vpmin_f16(a, b) vreinterpret_u16_f16(vpmin_f16(IL2X_HD(a), IL2X_HD(b)))
+#define il2x_vpmaxnm_f16(a, b) vreinterpret_u16_f16(vpmaxnm_f16(IL2X_HD(a), IL2X_HD(b)))
+#define il2x_vpminnm_f16(a, b) vreinterpret_u16_f16(vpminnm_f16(IL2X_HD(a), IL2X_HD(b)))
+#define il2x_vabs_f16(a) vreinterpret_u16_f16(vabs_f16(IL2X_HD(a)))
+#define il2x_vneg_f16(a) vreinterpret_u16_f16(vneg_f16(IL2X_HD(a)))
+#define il2x_vsqrt_f16(a) vreinterpret_u16_f16(vsqrt_f16(IL2X_HD(a)))
+#define il2x_vrndn_f16(a) vreinterpret_u16_f16(vrndn_f16(IL2X_HD(a)))
+#define il2x_vrnda_f16(a) vreinterpret_u16_f16(vrnda_f16(IL2X_HD(a)))
+#define il2x_vrndm_f16(a) vreinterpret_u16_f16(vrndm_f16(IL2X_HD(a)))
+#define il2x_vrndp_f16(a) vreinterpret_u16_f16(vrndp_f16(IL2X_HD(a)))
+#define il2x_vrnd_f16(a) vreinterpret_u16_f16(vrnd_f16(IL2X_HD(a)))
+#define il2x_vfma_f16(a, b, c) vreinterpret_u16_f16(vfma_f16(IL2X_HD(a), IL2X_HD(b), IL2X_HD(c)))
+#define il2x_vfms_f16(a, b, c) vreinterpret_u16_f16(vfms_f16(IL2X_HD(a), IL2X_HD(b), IL2X_HD(c)))
+#define il2x_vceq_f16(a, b) vceq_f16(IL2X_HD(a), IL2X_HD(b))
+#define il2x_vcgt_f16(a, b) vcgt_f16(IL2X_HD(a), IL2X_HD(b))
+#define il2x_vcge_f16(a, b) vcge_f16(IL2X_HD(a), IL2X_HD(b))
+#define il2x_vclt_f16(a, b) vclt_f16(IL2X_HD(a), IL2X_HD(b))
+#define il2x_vcle_f16(a, b) vcle_f16(IL2X_HD(a), IL2X_HD(b))
+#define il2x_vcagt_f16(a, b) vcagt_f16(IL2X_HD(a), IL2X_HD(b))
+#define il2x_vcage_f16(a, b) vcage_f16(IL2X_HD(a), IL2X_HD(b))
+#define il2x_vcalt_f16(a, b) vcalt_f16(IL2X_HD(a), IL2X_HD(b))
+#define il2x_vcale_f16(a, b) vcale_f16(IL2X_HD(a), IL2X_HD(b))
+#define il2x_vcvt_s16_f16(a) vcvt_s16_f16(IL2X_HD(a))
+#define il2x_vcvt_u16_f16(a) vcvt_u16_f16(IL2X_HD(a))
+#define il2x_vcvtn_s16_f16(a) vcvtn_s16_f16(IL2X_HD(a))
+#define il2x_vcvtn_u16_f16(a) vcvtn_u16_f16(IL2X_HD(a))
+#define il2x_vcvta_s16_f16(a) vcvta_s16_f16(IL2X_HD(a))
+#define il2x_vcvta_u16_f16(a) vcvta_u16_f16(IL2X_HD(a))
+#define il2x_vcvtm_s16_f16(a) vcvtm_s16_f16(IL2X_HD(a))
+#define il2x_vcvtm_u16_f16(a) vcvtm_u16_f16(IL2X_HD(a))
+#define il2x_vcvtp_s16_f16(a) vcvtp_s16_f16(IL2X_HD(a))
+#define il2x_vcvtp_u16_f16(a) vcvtp_u16_f16(IL2X_HD(a))
+#define il2x_vcvt_f16_s16(a) vreinterpret_u16_f16(vcvt_f16_s16(a))
+#define il2x_vcvt_f16_u16(a) vreinterpret_u16_f16(vcvt_f16_u16(a))
+#define il2x_vfmlalq_low_f16(a, b, c) vfmlalq_low_f16(a, IL2X_HQ(b), IL2X_HQ(c))
+#define il2x_vfmlslq_low_f16(a, b, c) vfmlslq_low_f16(a, IL2X_HQ(b), IL2X_HQ(c))
+#define il2x_vfmlalq_high_f16(a, b, c) vfmlalq_high_f16(a, IL2X_HQ(b), IL2X_HQ(c))
+#define il2x_vfmlslq_high_f16(a, b, c) vfmlslq_high_f16(a, IL2X_HQ(b), IL2X_HQ(c))
+#define il2x_vfmlal_low_f16(a, b, c) vfmlal_low_f16(a, IL2X_HD(b), IL2X_HD(c))
+#define il2x_vfmlsl_low_f16(a, b, c) vfmlsl_low_f16(a, IL2X_HD(b), IL2X_HD(c))
+#define il2x_vfmlal_high_f16(a, b, c) vfmlal_high_f16(a, IL2X_HD(b), IL2X_HD(c))
+#define il2x_vfmlsl_high_f16(a, b, c) vfmlsl_high_f16(a, IL2X_HD(b), IL2X_HD(c))
+#define il2x_vfmlalq_laneq_low_f16(a, b, c, index) vfmlalq_laneq_low_f16(a, IL2X_HQ(b), IL2X_HQ(c), index)
+#define il2x_vfmlslq_laneq_low_f16(a, b, c, index) vfmlslq_laneq_low_f16(a, IL2X_HQ(b), IL2X_HQ(c), index)
+#define il2x_vfmlalq_laneq_high_f16(a, b, c, index) vfmlalq_laneq_high_f16(a, IL2X_HQ(b), IL2X_HQ(c), index)
+#define il2x_vfmlslq_laneq_high_f16(a, b, c, index) vfmlslq_laneq_high_f16(a, IL2X_HQ(b), IL2X_HQ(c), index)
+
 #define il2x_vbfdotq_f32(addend, left, right) vbfdotq_f32(addend, vreinterpretq_bf16_u16(left), vreinterpretq_bf16_u16(right))
 #define il2x_vbfdotq_laneq_f32(addend, left, right, index) vbfdotq_laneq_f32(addend, vreinterpretq_bf16_u16(left), vreinterpretq_bf16_u16(right), index)
 #define il2x_vbfmmlaq_f32(addend, left, right) vbfmmlaq_f32(addend, vreinterpretq_bf16_u16(left), vreinterpretq_bf16_u16(right))
@@ -4698,6 +4816,267 @@ IL2X_SIMD_INLINE il2x_rvv_u64 il2x_rvv_f64_to_u64(il2x_rvv_f64 value)
 #define il2x_rvv_s64_to_f64(value) __builtin_convertvector(value, il2x_rvv_f64)
 #define il2x_rvv_u64_to_f64(value) __builtin_convertvector(value, il2x_rvv_f64)
 
+/*
+ * The same on vectors of 32 bytes, in a build for a CPU whose registers have at least 256 bits
+ * (--simd-extension zvl256b): the functions of the internal class IL2X.Runtime.RiscVVector256, which Vector256
+ * and Vector<T> run on there. The compilers make instructions on one register of them, with a length of 32
+ * bytes. On a CPU with narrower registers that length is cut to what a register holds without a word, so the
+ * program asks the CPU at its start (il2x_require_rvv_width in il2x_runtime.c). Everything else is as above.
+ */
+#if defined(__riscv_zvl256b)
+typedef il2x_i8 il2x_rvv256_s8 __attribute__((__vector_size__(32)));
+typedef il2x_u8 il2x_rvv256_u8 __attribute__((__vector_size__(32)));
+typedef il2x_i16 il2x_rvv256_s16 __attribute__((__vector_size__(32)));
+typedef il2x_u16 il2x_rvv256_u16 __attribute__((__vector_size__(32)));
+typedef il2x_i32 il2x_rvv256_s32 __attribute__((__vector_size__(32)));
+typedef il2x_u32 il2x_rvv256_u32 __attribute__((__vector_size__(32)));
+typedef il2x_i64 il2x_rvv256_s64 __attribute__((__vector_size__(32)));
+typedef il2x_u64 il2x_rvv256_u64 __attribute__((__vector_size__(32)));
+typedef il2x_f32 il2x_rvv256_f32 __attribute__((__vector_size__(32)));
+typedef il2x_f64 il2x_rvv256_f64 __attribute__((__vector_size__(32)));
+#define IL2X_SIMD_VECTOR_RVV256(TYPE, NATIVE) IL2X_SIMD_VECTOR(TYPE, NATIVE, \
+	(__extension__ ({ NATIVE il2x_rvv256_loaded; __builtin_memcpy(&il2x_rvv256_loaded, at, 32); il2x_rvv256_loaded; })), \
+	__builtin_memcpy(at, &native, 32))
+#define IL2X_SIMD_VECTOR_S8X32(TYPE) IL2X_SIMD_VECTOR_RVV256(TYPE, il2x_rvv256_s8)
+#define IL2X_SIMD_VECTOR_U8X32(TYPE) IL2X_SIMD_VECTOR_RVV256(TYPE, il2x_rvv256_u8)
+#define IL2X_SIMD_VECTOR_S16X16(TYPE) IL2X_SIMD_VECTOR_RVV256(TYPE, il2x_rvv256_s16)
+#define IL2X_SIMD_VECTOR_U16X16(TYPE) IL2X_SIMD_VECTOR_RVV256(TYPE, il2x_rvv256_u16)
+#define IL2X_SIMD_VECTOR_S32X8(TYPE) IL2X_SIMD_VECTOR_RVV256(TYPE, il2x_rvv256_s32)
+#define IL2X_SIMD_VECTOR_U32X8(TYPE) IL2X_SIMD_VECTOR_RVV256(TYPE, il2x_rvv256_u32)
+#define IL2X_SIMD_VECTOR_S64X4(TYPE) IL2X_SIMD_VECTOR_RVV256(TYPE, il2x_rvv256_s64)
+#define IL2X_SIMD_VECTOR_U64X4(TYPE) IL2X_SIMD_VECTOR_RVV256(TYPE, il2x_rvv256_u64)
+#define IL2X_SIMD_VECTOR_F32X8(TYPE) IL2X_SIMD_VECTOR_RVV256(TYPE, il2x_rvv256_f32)
+#define IL2X_SIMD_VECTOR_F64X4(TYPE) IL2X_SIMD_VECTOR_RVV256(TYPE, il2x_rvv256_f64)
+IL2X_SIMD_INLINE il2x_rvv256_u8 il2x_rvv256_load_u8(const void* address) { il2x_rvv256_u8 value; __builtin_memcpy(&value, address, 32); return value; }
+IL2X_SIMD_INLINE void il2x_rvv256_store_u8(void* address, il2x_rvv256_u8 value) { __builtin_memcpy(address, &value, 32); }
+IL2X_SIMD_INLINE il2x_rvv256_s8 il2x_rvv256_dup_s8(il2x_i8 value) { return __extension__ (il2x_rvv256_s8){ value, value, value, value, value, value, value, value, value, value, value, value, value, value, value, value, value, value, value, value, value, value, value, value, value, value, value, value, value, value, value, value }; }
+IL2X_SIMD_INLINE il2x_rvv256_u8 il2x_rvv256_dup_u8(il2x_u8 value) { return __extension__ (il2x_rvv256_u8){ value, value, value, value, value, value, value, value, value, value, value, value, value, value, value, value, value, value, value, value, value, value, value, value, value, value, value, value, value, value, value, value }; }
+IL2X_SIMD_INLINE il2x_rvv256_s16 il2x_rvv256_dup_s16(il2x_i16 value) { return __extension__ (il2x_rvv256_s16){ value, value, value, value, value, value, value, value, value, value, value, value, value, value, value, value }; }
+IL2X_SIMD_INLINE il2x_rvv256_u16 il2x_rvv256_dup_u16(il2x_u16 value) { return __extension__ (il2x_rvv256_u16){ value, value, value, value, value, value, value, value, value, value, value, value, value, value, value, value }; }
+IL2X_SIMD_INLINE il2x_rvv256_s32 il2x_rvv256_dup_s32(il2x_i32 value) { return __extension__ (il2x_rvv256_s32){ value, value, value, value, value, value, value, value }; }
+IL2X_SIMD_INLINE il2x_rvv256_u32 il2x_rvv256_dup_u32(il2x_u32 value) { return __extension__ (il2x_rvv256_u32){ value, value, value, value, value, value, value, value }; }
+IL2X_SIMD_INLINE il2x_rvv256_s64 il2x_rvv256_dup_s64(il2x_i64 value) { return __extension__ (il2x_rvv256_s64){ value, value, value, value }; }
+IL2X_SIMD_INLINE il2x_rvv256_u64 il2x_rvv256_dup_u64(il2x_u64 value) { return __extension__ (il2x_rvv256_u64){ value, value, value, value }; }
+IL2X_SIMD_INLINE il2x_rvv256_f32 il2x_rvv256_dup_f32(il2x_f32 value) { return __extension__ (il2x_rvv256_f32){ value, value, value, value, value, value, value, value }; }
+IL2X_SIMD_INLINE il2x_rvv256_f64 il2x_rvv256_dup_f64(il2x_f64 value) { return __extension__ (il2x_rvv256_f64){ value, value, value, value }; }
+#define il2x_rvv256_add_u8(left, right) ((left) + (right))
+#define il2x_rvv256_add_u16(left, right) ((left) + (right))
+#define il2x_rvv256_add_u32(left, right) ((left) + (right))
+#define il2x_rvv256_add_u64(left, right) ((left) + (right))
+#define il2x_rvv256_add_f32(left, right) ((left) + (right))
+#define il2x_rvv256_add_f64(left, right) ((left) + (right))
+#define il2x_rvv256_sub_u8(left, right) ((left) - (right))
+#define il2x_rvv256_sub_u16(left, right) ((left) - (right))
+#define il2x_rvv256_sub_u32(left, right) ((left) - (right))
+#define il2x_rvv256_sub_u64(left, right) ((left) - (right))
+#define il2x_rvv256_sub_f32(left, right) ((left) - (right))
+#define il2x_rvv256_sub_f64(left, right) ((left) - (right))
+#define il2x_rvv256_mul_u8(left, right) ((left) * (right))
+#define il2x_rvv256_mul_u16(left, right) ((left) * (right))
+#define il2x_rvv256_mul_u32(left, right) ((left) * (right))
+#define il2x_rvv256_mul_u64(left, right) ((left) * (right))
+#define il2x_rvv256_mul_f32(left, right) ((left) * (right))
+#define il2x_rvv256_mul_f64(left, right) ((left) * (right))
+#define il2x_rvv256_div_f32(left, right) ((left) / (right))
+#define il2x_rvv256_div_f64(left, right) ((left) / (right))
+#define il2x_rvv256_neg_f32(value) (-(value))
+#define il2x_rvv256_neg_f64(value) (-(value))
+IL2X_SIMD_INLINE il2x_rvv256_s8 il2x_rvv256_abs_s8(il2x_rvv256_s8 value) { il2x_rvv256_u8 sign = (il2x_rvv256_u8)(value >> 7); return (il2x_rvv256_s8)((((il2x_rvv256_u8)value) ^ sign) - sign); }
+IL2X_SIMD_INLINE il2x_rvv256_s16 il2x_rvv256_abs_s16(il2x_rvv256_s16 value) { il2x_rvv256_u16 sign = (il2x_rvv256_u16)(value >> 15); return (il2x_rvv256_s16)((((il2x_rvv256_u16)value) ^ sign) - sign); }
+IL2X_SIMD_INLINE il2x_rvv256_s32 il2x_rvv256_abs_s32(il2x_rvv256_s32 value) { il2x_rvv256_u32 sign = (il2x_rvv256_u32)(value >> 31); return (il2x_rvv256_s32)((((il2x_rvv256_u32)value) ^ sign) - sign); }
+IL2X_SIMD_INLINE il2x_rvv256_s64 il2x_rvv256_abs_s64(il2x_rvv256_s64 value) { il2x_rvv256_u64 sign = (il2x_rvv256_u64)(value >> 63); return (il2x_rvv256_s64)((((il2x_rvv256_u64)value) ^ sign) - sign); }
+#define il2x_rvv256_abs_f32(value) ((il2x_rvv256_f32)((il2x_rvv256_u32)(value) & 0x7fffffffu))
+#define il2x_rvv256_abs_f64(value) ((il2x_rvv256_f64)((il2x_rvv256_u64)(value) & (il2x_u64)0x7fffffffffffffff))
+#if defined(__clang__)
+#define il2x_rvv256_sqrt_f32(value) __builtin_elementwise_sqrt(value)
+#define il2x_rvv256_sqrt_f64(value) __builtin_elementwise_sqrt(value)
+#else
+IL2X_SIMD_INLINE il2x_rvv256_f32 il2x_rvv256_sqrt_f32(il2x_rvv256_f32 value) { int i; for (i = 0; i < 8; i++) value[i] = __builtin_sqrtf(value[i]); return value; }
+IL2X_SIMD_INLINE il2x_rvv256_f64 il2x_rvv256_sqrt_f64(il2x_rvv256_f64 value) { int i; for (i = 0; i < 4; i++) value[i] = __builtin_sqrt(value[i]); return value; }
+#endif
+IL2X_SIMD_INLINE il2x_rvv256_s8 il2x_rvv256_min_s8(il2x_rvv256_s8 left, il2x_rvv256_s8 right) { il2x_rvv256_s8 mask = (il2x_rvv256_s8)(left < right); return (left & mask) | (right & ~mask); }
+IL2X_SIMD_INLINE il2x_rvv256_u8 il2x_rvv256_min_u8(il2x_rvv256_u8 left, il2x_rvv256_u8 right) { il2x_rvv256_u8 mask = (il2x_rvv256_u8)(left < right); return (left & mask) | (right & ~mask); }
+IL2X_SIMD_INLINE il2x_rvv256_s16 il2x_rvv256_min_s16(il2x_rvv256_s16 left, il2x_rvv256_s16 right) { il2x_rvv256_s16 mask = (il2x_rvv256_s16)(left < right); return (left & mask) | (right & ~mask); }
+IL2X_SIMD_INLINE il2x_rvv256_u16 il2x_rvv256_min_u16(il2x_rvv256_u16 left, il2x_rvv256_u16 right) { il2x_rvv256_u16 mask = (il2x_rvv256_u16)(left < right); return (left & mask) | (right & ~mask); }
+IL2X_SIMD_INLINE il2x_rvv256_s32 il2x_rvv256_min_s32(il2x_rvv256_s32 left, il2x_rvv256_s32 right) { il2x_rvv256_s32 mask = (il2x_rvv256_s32)(left < right); return (left & mask) | (right & ~mask); }
+IL2X_SIMD_INLINE il2x_rvv256_u32 il2x_rvv256_min_u32(il2x_rvv256_u32 left, il2x_rvv256_u32 right) { il2x_rvv256_u32 mask = (il2x_rvv256_u32)(left < right); return (left & mask) | (right & ~mask); }
+IL2X_SIMD_INLINE il2x_rvv256_s64 il2x_rvv256_min_s64(il2x_rvv256_s64 left, il2x_rvv256_s64 right) { il2x_rvv256_s64 mask = (il2x_rvv256_s64)(left < right); return (left & mask) | (right & ~mask); }
+IL2X_SIMD_INLINE il2x_rvv256_u64 il2x_rvv256_min_u64(il2x_rvv256_u64 left, il2x_rvv256_u64 right) { il2x_rvv256_u64 mask = (il2x_rvv256_u64)(left < right); return (left & mask) | (right & ~mask); }
+IL2X_SIMD_INLINE il2x_rvv256_s8 il2x_rvv256_max_s8(il2x_rvv256_s8 left, il2x_rvv256_s8 right) { il2x_rvv256_s8 mask = (il2x_rvv256_s8)(left > right); return (left & mask) | (right & ~mask); }
+IL2X_SIMD_INLINE il2x_rvv256_u8 il2x_rvv256_max_u8(il2x_rvv256_u8 left, il2x_rvv256_u8 right) { il2x_rvv256_u8 mask = (il2x_rvv256_u8)(left > right); return (left & mask) | (right & ~mask); }
+IL2X_SIMD_INLINE il2x_rvv256_s16 il2x_rvv256_max_s16(il2x_rvv256_s16 left, il2x_rvv256_s16 right) { il2x_rvv256_s16 mask = (il2x_rvv256_s16)(left > right); return (left & mask) | (right & ~mask); }
+IL2X_SIMD_INLINE il2x_rvv256_u16 il2x_rvv256_max_u16(il2x_rvv256_u16 left, il2x_rvv256_u16 right) { il2x_rvv256_u16 mask = (il2x_rvv256_u16)(left > right); return (left & mask) | (right & ~mask); }
+IL2X_SIMD_INLINE il2x_rvv256_s32 il2x_rvv256_max_s32(il2x_rvv256_s32 left, il2x_rvv256_s32 right) { il2x_rvv256_s32 mask = (il2x_rvv256_s32)(left > right); return (left & mask) | (right & ~mask); }
+IL2X_SIMD_INLINE il2x_rvv256_u32 il2x_rvv256_max_u32(il2x_rvv256_u32 left, il2x_rvv256_u32 right) { il2x_rvv256_u32 mask = (il2x_rvv256_u32)(left > right); return (left & mask) | (right & ~mask); }
+IL2X_SIMD_INLINE il2x_rvv256_s64 il2x_rvv256_max_s64(il2x_rvv256_s64 left, il2x_rvv256_s64 right) { il2x_rvv256_s64 mask = (il2x_rvv256_s64)(left > right); return (left & mask) | (right & ~mask); }
+IL2X_SIMD_INLINE il2x_rvv256_u64 il2x_rvv256_max_u64(il2x_rvv256_u64 left, il2x_rvv256_u64 right) { il2x_rvv256_u64 mask = (il2x_rvv256_u64)(left > right); return (left & mask) | (right & ~mask); }
+#if defined(IL2X_RVV_HAS_MINIMUM)
+#define il2x_rvv256_min_f32(left, right) __builtin_elementwise_minimum(left, right)
+#define il2x_rvv256_min_f64(left, right) __builtin_elementwise_minimum(left, right)
+#define il2x_rvv256_max_f32(left, right) __builtin_elementwise_maximum(left, right)
+#define il2x_rvv256_max_f64(left, right) __builtin_elementwise_maximum(left, right)
+#else
+IL2X_SIMD_INLINE il2x_rvv256_f32 il2x_rvv256_min_f32(il2x_rvv256_f32 left, il2x_rvv256_f32 right)
+{
+	il2x_rvv256_s32 pick = (il2x_rvv256_s32)(left < right) | (il2x_rvv256_s32)(left != left) | ((il2x_rvv256_s32)(left == right) & (il2x_rvv256_s32)((il2x_rvv256_s32)left < 0));
+	return (il2x_rvv256_f32)(((il2x_rvv256_s32)left & pick) | ((il2x_rvv256_s32)right & ~pick));
+}
+IL2X_SIMD_INLINE il2x_rvv256_f64 il2x_rvv256_min_f64(il2x_rvv256_f64 left, il2x_rvv256_f64 right)
+{
+	il2x_rvv256_s64 pick = (il2x_rvv256_s64)(left < right) | (il2x_rvv256_s64)(left != left) | ((il2x_rvv256_s64)(left == right) & (il2x_rvv256_s64)((il2x_rvv256_s64)left < 0));
+	return (il2x_rvv256_f64)(((il2x_rvv256_s64)left & pick) | ((il2x_rvv256_s64)right & ~pick));
+}
+IL2X_SIMD_INLINE il2x_rvv256_f32 il2x_rvv256_max_f32(il2x_rvv256_f32 left, il2x_rvv256_f32 right)
+{
+	il2x_rvv256_s32 pick = (il2x_rvv256_s32)(right < left) | (il2x_rvv256_s32)(left != left) | ((il2x_rvv256_s32)(left == right) & (il2x_rvv256_s32)((il2x_rvv256_s32)right < 0));
+	return (il2x_rvv256_f32)(((il2x_rvv256_s32)left & pick) | ((il2x_rvv256_s32)right & ~pick));
+}
+IL2X_SIMD_INLINE il2x_rvv256_f64 il2x_rvv256_max_f64(il2x_rvv256_f64 left, il2x_rvv256_f64 right)
+{
+	il2x_rvv256_s64 pick = (il2x_rvv256_s64)(right < left) | (il2x_rvv256_s64)(left != left) | ((il2x_rvv256_s64)(left == right) & (il2x_rvv256_s64)((il2x_rvv256_s64)right < 0));
+	return (il2x_rvv256_f64)(((il2x_rvv256_s64)left & pick) | ((il2x_rvv256_s64)right & ~pick));
+}
+#endif
+#define il2x_rvv256_and_u64(left, right) ((left) & (right))
+#define il2x_rvv256_or_u64(left, right) ((left) | (right))
+#define il2x_rvv256_xor_u64(left, right) ((left) ^ (right))
+#define il2x_rvv256_andnot_u64(left, right) ((left) & ~(right))
+#define il2x_rvv256_not_u64(value) (~(value))
+IL2X_SIMD_INLINE il2x_rvv256_u64 il2x_rvv256_select_u64(il2x_rvv256_u64 mask, il2x_rvv256_u64 left, il2x_rvv256_u64 right) { return (left & mask) | (right & ~mask); }
+#define il2x_rvv256_shl_u8(value, count) ((value) << (count))
+#define il2x_rvv256_shl_u16(value, count) ((value) << (count))
+#define il2x_rvv256_shl_u32(value, count) ((value) << (count))
+#define il2x_rvv256_shl_u64(value, count) ((value) << (count))
+#define il2x_rvv256_shr_u8(value, count) ((value) >> (count))
+#define il2x_rvv256_shr_u16(value, count) ((value) >> (count))
+#define il2x_rvv256_shr_u32(value, count) ((value) >> (count))
+#define il2x_rvv256_shr_u64(value, count) ((value) >> (count))
+#define il2x_rvv256_shr_s8(value, count) ((value) >> (count))
+#define il2x_rvv256_shr_s16(value, count) ((value) >> (count))
+#define il2x_rvv256_shr_s32(value, count) ((value) >> (count))
+#define il2x_rvv256_shr_s64(value, count) ((value) >> (count))
+#define il2x_rvv256_eq_u8(left, right) ((il2x_rvv256_u8)((left) == (right)))
+#define il2x_rvv256_eq_u16(left, right) ((il2x_rvv256_u16)((left) == (right)))
+#define il2x_rvv256_eq_u32(left, right) ((il2x_rvv256_u32)((left) == (right)))
+#define il2x_rvv256_eq_u64(left, right) ((il2x_rvv256_u64)((left) == (right)))
+#define il2x_rvv256_eq_f32(left, right) ((il2x_rvv256_f32)((left) == (right)))
+#define il2x_rvv256_eq_f64(left, right) ((il2x_rvv256_f64)((left) == (right)))
+#define il2x_rvv256_gt_s8(left, right) ((il2x_rvv256_s8)((left) > (right)))
+#define il2x_rvv256_gt_u8(left, right) ((il2x_rvv256_u8)((left) > (right)))
+#define il2x_rvv256_gt_s16(left, right) ((il2x_rvv256_s16)((left) > (right)))
+#define il2x_rvv256_gt_u16(left, right) ((il2x_rvv256_u16)((left) > (right)))
+#define il2x_rvv256_gt_s32(left, right) ((il2x_rvv256_s32)((left) > (right)))
+#define il2x_rvv256_gt_u32(left, right) ((il2x_rvv256_u32)((left) > (right)))
+#define il2x_rvv256_gt_s64(left, right) ((il2x_rvv256_s64)((left) > (right)))
+#define il2x_rvv256_gt_u64(left, right) ((il2x_rvv256_u64)((left) > (right)))
+#define il2x_rvv256_gt_f32(left, right) ((il2x_rvv256_f32)((left) > (right)))
+#define il2x_rvv256_gt_f64(left, right) ((il2x_rvv256_f64)((left) > (right)))
+#define il2x_rvv256_ge_s8(left, right) ((il2x_rvv256_s8)((left) >= (right)))
+#define il2x_rvv256_ge_u8(left, right) ((il2x_rvv256_u8)((left) >= (right)))
+#define il2x_rvv256_ge_s16(left, right) ((il2x_rvv256_s16)((left) >= (right)))
+#define il2x_rvv256_ge_u16(left, right) ((il2x_rvv256_u16)((left) >= (right)))
+#define il2x_rvv256_ge_s32(left, right) ((il2x_rvv256_s32)((left) >= (right)))
+#define il2x_rvv256_ge_u32(left, right) ((il2x_rvv256_u32)((left) >= (right)))
+#define il2x_rvv256_ge_s64(left, right) ((il2x_rvv256_s64)((left) >= (right)))
+#define il2x_rvv256_ge_u64(left, right) ((il2x_rvv256_u64)((left) >= (right)))
+#define il2x_rvv256_ge_f32(left, right) ((il2x_rvv256_f32)((left) >= (right)))
+#define il2x_rvv256_ge_f64(left, right) ((il2x_rvv256_f64)((left) >= (right)))
+IL2X_SIMD_INLINE il2x_rvv256_s32 il2x_rvv256_f32_to_s32(il2x_rvv256_f32 value)
+{
+	il2x_rvv256_s32 high = (il2x_rvv256_s32)(value >= 2147483648.0f), low = (il2x_rvv256_s32)(value < -2147483648.0f);
+	il2x_rvv256_s32 inRange = (il2x_rvv256_s32)(value >= -2147483648.0f) & ~high;
+	il2x_rvv256_s32 result = __builtin_convertvector((il2x_rvv256_f32)((il2x_rvv256_s32)value & inRange), il2x_rvv256_s32);
+	return result | (high & 0x7fffffff) | (low & (-0x7fffffff - 1));
+}
+IL2X_SIMD_INLINE il2x_rvv256_u32 il2x_rvv256_f32_to_u32(il2x_rvv256_f32 value)
+{
+	il2x_rvv256_s32 high = (il2x_rvv256_s32)(value >= 4294967296.0f);
+	il2x_rvv256_s32 inRange = (il2x_rvv256_s32)(value >= 0.0f) & ~high;
+	il2x_rvv256_u32 result = __builtin_convertvector((il2x_rvv256_f32)((il2x_rvv256_s32)value & inRange), il2x_rvv256_u32);
+	return result | (il2x_rvv256_u32)high;
+}
+IL2X_SIMD_INLINE il2x_rvv256_s64 il2x_rvv256_f64_to_s64(il2x_rvv256_f64 value)
+{
+	il2x_rvv256_s64 high = (il2x_rvv256_s64)(value >= 9223372036854775808.0), low = (il2x_rvv256_s64)(value < -9223372036854775808.0);
+	il2x_rvv256_s64 inRange = (il2x_rvv256_s64)(value >= -9223372036854775808.0) & ~high;
+	il2x_rvv256_s64 result = __builtin_convertvector((il2x_rvv256_f64)((il2x_rvv256_s64)value & inRange), il2x_rvv256_s64);
+	return result | (high & (il2x_i64)0x7fffffffffffffff) | (low & (-(il2x_i64)0x7fffffffffffffff - 1));
+}
+IL2X_SIMD_INLINE il2x_rvv256_u64 il2x_rvv256_f64_to_u64(il2x_rvv256_f64 value)
+{
+	il2x_rvv256_s64 high = (il2x_rvv256_s64)(value >= 18446744073709551616.0);
+	il2x_rvv256_s64 inRange = (il2x_rvv256_s64)(value >= 0.0) & ~high;
+	il2x_rvv256_u64 result = __builtin_convertvector((il2x_rvv256_f64)((il2x_rvv256_s64)value & inRange), il2x_rvv256_u64);
+	return result | (il2x_rvv256_u64)high;
+}
+#define il2x_rvv256_s32_to_f32(value) __builtin_convertvector(value, il2x_rvv256_f32)
+#define il2x_rvv256_u32_to_f32(value) __builtin_convertvector(value, il2x_rvv256_f32)
+#define il2x_rvv256_s64_to_f64(value) __builtin_convertvector(value, il2x_rvv256_f64)
+#define il2x_rvv256_u64_to_f64(value) __builtin_convertvector(value, il2x_rvv256_f64)
+#endif
+
+#endif
+
+/*
+ * The bit manipulation extensions of RISC-V: Zba, Zbb, Zbc and Zbs (--simd-extension; the classes of
+ * System.Runtime.Intrinsics.Extensions.RiscV). They work on the integer registers, and a method there is
+ * one instruction. Most have no function in a header: each is the expression of C that Clang and GCC make
+ * the instruction of in a build that has the extension (tried with GCC 16 and Clang 23: every function here
+ * is its one instruction, but for 'bclr', which GCC writes as 'bset' and 'andn'). The three products of Zbc
+ * and 'orc.b' are the functions of riscv_bitmanip.h (GCC 14, Clang 18). A count is taken modulo the width
+ * of the register, as the instructions take it.
+ */
+#if defined(__riscv) && defined(IL2X_GNU_EXTENSIONS) && (defined(__riscv_zba) || defined(__riscv_zbb) || defined(__riscv_zbc) || defined(__riscv_zbs))
+#include <riscv_bitmanip.h>
+
+/* Zba */
+IL2X_SIMD_INLINE il2x_u64 il2x_rv_sh1add(il2x_u64 value, il2x_u64 addend) { return addend + (value << 1); }
+IL2X_SIMD_INLINE il2x_u64 il2x_rv_sh2add(il2x_u64 value, il2x_u64 addend) { return addend + (value << 2); }
+IL2X_SIMD_INLINE il2x_u64 il2x_rv_sh3add(il2x_u64 value, il2x_u64 addend) { return addend + (value << 3); }
+IL2X_SIMD_INLINE il2x_u64 il2x_rv_add_uw(il2x_u32 value, il2x_u64 addend) { return addend + (il2x_u64)value; }
+IL2X_SIMD_INLINE il2x_u64 il2x_rv_sh1add_uw(il2x_u32 value, il2x_u64 addend) { return addend + ((il2x_u64)value << 1); }
+IL2X_SIMD_INLINE il2x_u64 il2x_rv_sh2add_uw(il2x_u32 value, il2x_u64 addend) { return addend + ((il2x_u64)value << 2); }
+IL2X_SIMD_INLINE il2x_u64 il2x_rv_sh3add_uw(il2x_u32 value, il2x_u64 addend) { return addend + ((il2x_u64)value << 3); }
+IL2X_SIMD_INLINE il2x_u64 il2x_rv_slli_uw(il2x_u32 value, il2x_i32 count) { return (il2x_u64)value << (count & 63); }
+
+/* Zbb */
+IL2X_SIMD_INLINE il2x_u64 il2x_rv_andn(il2x_u64 value, il2x_u64 mask) { return value & ~mask; }
+IL2X_SIMD_INLINE il2x_u64 il2x_rv_orn(il2x_u64 value, il2x_u64 mask) { return value | ~mask; }
+IL2X_SIMD_INLINE il2x_u64 il2x_rv_xnor(il2x_u64 left, il2x_u64 right) { return ~(left ^ right); }
+IL2X_SIMD_INLINE il2x_i32 il2x_rv_clz(il2x_u64 value) { return value ? __builtin_clzll(value) : 64; }
+IL2X_SIMD_INLINE il2x_i32 il2x_rv_clzw(il2x_u32 value) { return value ? __builtin_clz(value) : 32; }
+IL2X_SIMD_INLINE il2x_i32 il2x_rv_ctz(il2x_u64 value) { return value ? __builtin_ctzll(value) : 64; }
+IL2X_SIMD_INLINE il2x_i32 il2x_rv_ctzw(il2x_u32 value) { return value ? __builtin_ctz(value) : 32; }
+IL2X_SIMD_INLINE il2x_i32 il2x_rv_cpop(il2x_u64 value) { return __builtin_popcountll(value); }
+IL2X_SIMD_INLINE il2x_i32 il2x_rv_cpopw(il2x_u32 value) { return __builtin_popcount(value); }
+IL2X_SIMD_INLINE il2x_i64 il2x_rv_max(il2x_i64 left, il2x_i64 right) { return left > right ? left : right; }
+IL2X_SIMD_INLINE il2x_u64 il2x_rv_maxu(il2x_u64 left, il2x_u64 right) { return left > right ? left : right; }
+IL2X_SIMD_INLINE il2x_i64 il2x_rv_min(il2x_i64 left, il2x_i64 right) { return left < right ? left : right; }
+IL2X_SIMD_INLINE il2x_u64 il2x_rv_minu(il2x_u64 left, il2x_u64 right) { return left < right ? left : right; }
+IL2X_SIMD_INLINE il2x_i64 il2x_rv_sext_b(il2x_u64 value) { return (signed char)value; }
+IL2X_SIMD_INLINE il2x_i64 il2x_rv_sext_h(il2x_u64 value) { return (short)value; }
+IL2X_SIMD_INLINE il2x_u64 il2x_rv_zext_h(il2x_u64 value) { return (unsigned short)value; }
+IL2X_SIMD_INLINE il2x_u64 il2x_rv_rol(il2x_u64 value, il2x_i32 count) { return (value << (count & 63)) | (value >> (-count & 63)); }
+IL2X_SIMD_INLINE il2x_u32 il2x_rv_rolw(il2x_u32 value, il2x_i32 count) { return (value << (count & 31)) | (value >> (-count & 31)); }
+IL2X_SIMD_INLINE il2x_u64 il2x_rv_ror(il2x_u64 value, il2x_i32 count) { return (value >> (count & 63)) | (value << (-count & 63)); }
+IL2X_SIMD_INLINE il2x_u32 il2x_rv_rorw(il2x_u32 value, il2x_i32 count) { return (value >> (count & 31)) | (value << (-count & 31)); }
+IL2X_SIMD_INLINE il2x_u64 il2x_rv_rev8(il2x_u64 value) { return __builtin_bswap64(value); }
+#if defined(__riscv_zbb)
+#define il2x_rv_orc_b(value) ((il2x_u64)__riscv_orc_b_64(value))
+#endif
+
+/* Zbc */
+#if defined(__riscv_zbc)
+#define il2x_rv_clmul(left, right) ((il2x_u64)__riscv_clmul_64(left, right))
+#define il2x_rv_clmulh(left, right) ((il2x_u64)__riscv_clmulh_64(left, right))
+#define il2x_rv_clmulr(left, right) ((il2x_u64)__riscv_clmulr_64(left, right))
+#endif
+
+/* Zbs */
+IL2X_SIMD_INLINE il2x_u64 il2x_rv_bclr(il2x_u64 value, il2x_i32 index) { return value & ~((il2x_u64)1 << (index & 63)); }
+IL2X_SIMD_INLINE il2x_u64 il2x_rv_bext(il2x_u64 value, il2x_i32 index) { return (value >> (index & 63)) & 1; }
+IL2X_SIMD_INLINE il2x_u64 il2x_rv_binv(il2x_u64 value, il2x_i32 index) { return value ^ ((il2x_u64)1 << (index & 63)); }
+IL2X_SIMD_INLINE il2x_u64 il2x_rv_bset(il2x_u64 value, il2x_i32 index) { return value | ((il2x_u64)1 << (index & 63)); }
 #endif
 
 #endif

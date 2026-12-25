@@ -275,4 +275,93 @@ dot products of 257: 4a007559 423057a278900a2d 117138 4146578 9961433895 2975557
 dot products of 1000: ca3a6839 42668eb6925f4144 -76951 16407913 8928277887 1108157248895
 dot products of 4099: 4a80d82b c229347b1b5d6100 221215 67041567 17140558937 4311450070105
 the largest products: 49152000000 195075000000 3221225472000000 12884508675000000
+HalfConvert.ConvertToSingle: 99962f240569c825
+HalfConvert.ConvertToHalf: 2b28af33041c5133
+Fp16.Add: 82ee4e5fa81b8e71
+Fp16.Subtract: abbeb7c585ca5d35
+Fp16.Multiply: 0b0a0f357f274d68
+Fp16.Divide: 21d7febf3f39debd
+Fp16.Max: c27d41f10ce22ca0
+Fp16.Min: 8d59415efb9b6c16
+Fp16.MaxNumber: dd5c4b9338abe0f2
+Fp16.MinNumber: 4152ef0a57404a5c
+Fp16.AbsoluteDifference: d5df130589ea5d35
+Fp16.MultiplyExtended: 5ec587d50f167968
+Fp16.AddPairwise: ba2de50824803c55
+Fp16.MaxPairwise: 4b09f901b07f4671
+Fp16.MinPairwise: ebe32ffc58af7ded
+Fp16.MaxNumberPairwise: 45de4b692435e271
+Fp16.MinNumberPairwise: 206815af656971ed
+Fp16.Abs: 3bc682de929119ae
+Fp16.Negate: 491969a78b4199ae
+Fp16.Sqrt: 94790011bea38540
+Fp16.RoundToNearest: 6a21fbe50af0ba84
+Fp16.RoundAwayFromZero: d933f727e9d6b2ca
+Fp16.RoundToNegativeInfinity: 278e81b64862cfe2
+Fp16.RoundToPositiveInfinity: c24e68d52af04806
+Fp16.RoundToZero: 01e2a9684d924e26
+Fp16.FusedMultiplyAdd: b4683bd3a2702c7c
+Fp16.FusedMultiplySubtract: cfd8fa0b64ee2479
+Fp16.CompareEqual: f7e6a8ee4dd26d25
+Fp16.CompareGreaterThan: 349fb6a3fbf0b525
+Fp16.CompareGreaterThanOrEqual: 30f694b935d03325
+Fp16.CompareLessThan: 9292481c018e6b25
+Fp16.CompareLessThanOrEqual: 3ddc792bf1912525
+Fp16.AbsoluteCompareGreaterThan: 7127898a30f18b25
+Fp16.AbsoluteCompareGreaterThanOrEqual: c0784c98eb8b3325
+Fp16.AbsoluteCompareLessThan: 3021a26d8db0eb25
+Fp16.AbsoluteCompareLessThanOrEqual: 4527a506063b5b25
+Fp16.ConvertToInt16RoundToZero: baa7a0ef17d2d87c
+Fp16.ConvertToUInt16RoundToZero: bdbfa3ec4572283c
+Fp16.ConvertToInt16RoundToEven: ec6fa3732d5da2b8
+Fp16.ConvertToUInt16RoundToEven: 2cf5759d73f0ec78
+Fp16.ConvertToInt16RoundAwayFromZero: ac3a3bd3fa309233
+Fp16.ConvertToUInt16RoundAwayFromZero: 8ca806df3d2bc033
+Fp16.ConvertToInt16RoundToNegativeInfinity: 181f9e3f6436767c
+Fp16.ConvertToUInt16RoundToNegativeInfinity: bdbfa3ec4572283c
+Fp16.ConvertToInt16RoundToPositiveInfinity: f13051333e8fc2cb
+Fp16.ConvertToUInt16RoundToPositiveInfinity: 31c39a805807550b
+Fp16.ConvertToHalf: 86ac2c4f3c2bb04e
+Fp16.ConvertToHalfUnsigned: fdd40eb50fa7d768
+Fp16Fml.MultiplyWideningLowerAndAdd: 4c503f78c82566f5
+Fp16Fml.MultiplyWideningLowerAndSubtract: 7799960dd3db54d7
+Fp16Fml.MultiplyWideningUpperAndAdd: 7170644590d39d9d
+Fp16Fml.MultiplyWideningUpperAndSubtract: 66e28d2d151208a8
+Zba.ShiftLeft1Add: cfc54b821d704b05
+Zba.ShiftLeft2Add: 9d4b4d6da96b5325
+Zba.ShiftLeft3Add: fda27c97a6a56705
+Zba.AddUnsignedWord: b3b486268182a84d
+Zba.ShiftLeft1AddUnsignedWord: 2e104eca1d704b05
+Zba.ShiftLeft2AddUnsignedWord: 54d772d5a96b5325
+Zba.ShiftLeft3AddUnsignedWord: e1933d77a6a56705
+Zba.ShiftLeftUnsignedWord: 22de6373360e34fd
+Zbb.AndNot: c1a742fa25e4ac19
+Zbb.OrNot: 158de700890996bd
+Zbb.XorNot: 9a179d30a08bb5ad
+Zbb.LeadingZeroCount 64: 81212eb9425a0c71
+Zbb.LeadingZeroCount 32: afb45b81a6c2413b
+Zbb.TrailingZeroCount 64: 1096a140f74e2dc1
+Zbb.TrailingZeroCount 32: 902960ee3f561128
+Zbb.PopCount 64: acc5538df2f2fcf4
+Zbb.PopCount 32: 6d6ccf975236931c
+Zbb.Max signed: 0c5105347700a61b
+Zbb.Max unsigned: ae00b6fa720a8c3f
+Zbb.Min signed: 42192d154c12fcf3
+Zbb.Min unsigned: 2c4bb7f91830ac77
+Zbb.SignExtendByte: 7fce93a6acc3d4b9
+Zbb.SignExtendHalfword: d798ea268f9096b9
+Zbb.ZeroExtendHalfword: 3bf971c3714296b9
+Zbb.RotateLeft 64: a8b58e36000018fc
+Zbb.RotateLeft 32: ba82eeb3688d491e
+Zbb.RotateRight 64: a01a20056b261a75
+Zbb.RotateRight 32: 4cec36922ecf2f9d
+Zbb.OrCombineBytes: a88723cd7f8605b2
+Zbb.ReverseBytes: 114e675b8d9d6264
+Zbc.CarrylessMultiplyLow: 7a20ba930452dd0d
+Zbc.CarrylessMultiplyHigh: dbb0cc29e7fa7ac4
+Zbc.CarrylessMultiplyReversed: acba651e861133b7
+Zbs.BitClear: 23ca540ad97de6ad
+Zbs.BitExtract: 3ef81c0339193c25
+Zbs.BitInvert: dd548b4bb2d63b91
+Zbs.BitSet: f4c5cdab42814135
 all intrinsics agree with the plain code

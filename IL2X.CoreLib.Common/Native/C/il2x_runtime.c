@@ -446,10 +446,32 @@ static void il2x_require_sve_width(void)
 #define il2x_require_sve_width() ((void)0)
 #endif
 
+/*
+ * A program built with --simd-extension zvl256b has vector code for registers of at least 256 bits: the
+ * compiler sets the length of a vector of 32 bytes without asking, and a CPU with narrower registers cuts that
+ * length to what a register holds and computes with the first half of each vector, without a fault. So the
+ * program asks the CPU for the width of its registers (the register vlenb, in bytes) before anything else
+ * runs, and ends where it is too small.
+ */
+#if defined(__riscv) && defined(__riscv_zvl256b) && defined(IL2X_GNU_EXTENSIONS)
+static void il2x_require_rvv_width(void)
+{
+	unsigned long width = 0;
+	__asm__ volatile("csrr %0, vlenb" : "=r"(width));
+	if (width >= 32) return;
+	fprintf(stderr, "IL2X: this program was built with the SIMD extension zvl256b, for vector registers of at least 256 bits, and this CPU has registers of %lu bits.\n", width * 8);
+	fflush(stderr);
+	exit(1);
+}
+#else
+#define il2x_require_rvv_width() ((void)0)
+#endif
+
 void il2x_runtime_init(void)
 {
 	il2x_require_native_architecture();
 	il2x_require_sve_width();
+	il2x_require_rvv_width();
 	il2x_raise_open_file_limit();
 	il2x_gc_init();
 #if defined(IL2X_THREADS)

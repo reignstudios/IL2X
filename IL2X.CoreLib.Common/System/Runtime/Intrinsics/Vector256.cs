@@ -72,6 +72,19 @@ namespace System.Runtime.Intrinsics
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		public static Vector256<T> Create<T>(T value)
 		{
+			if (RiscVVector256.IsSupported)
+			{
+				if (typeof(T) == typeof(sbyte)) return RiscVVector256.Duplicate((sbyte)(object)value!).As<sbyte, T>();
+				if (typeof(T) == typeof(byte)) return RiscVVector256.Duplicate((byte)(object)value!).As<byte, T>();
+				if (typeof(T) == typeof(short)) return RiscVVector256.Duplicate((short)(object)value!).As<short, T>();
+				if (typeof(T) == typeof(ushort)) return RiscVVector256.Duplicate((ushort)(object)value!).As<ushort, T>();
+				if (typeof(T) == typeof(int)) return RiscVVector256.Duplicate((int)(object)value!).As<int, T>();
+				if (typeof(T) == typeof(uint)) return RiscVVector256.Duplicate((uint)(object)value!).As<uint, T>();
+				if (typeof(T) == typeof(long)) return RiscVVector256.Duplicate((long)(object)value!).As<long, T>();
+				if (typeof(T) == typeof(ulong)) return RiscVVector256.Duplicate((ulong)(object)value!).As<ulong, T>();
+				if (typeof(T) == typeof(float)) return RiscVVector256.Duplicate((float)(object)value!).As<float, T>();
+				if (typeof(T) == typeof(double)) return RiscVVector256.Duplicate((double)(object)value!).As<double, T>();
+			}
 			if (Avx.IsSupported)
 			{
 				if (typeof(T) == typeof(sbyte)) return Avx.SetAllVector256((sbyte)(object)value!).As<sbyte, T>();
@@ -251,7 +264,9 @@ namespace System.Runtime.Intrinsics
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		public static Vector256<T> Load<T>(T* source)
 		{
-			// RISC-V: the halves are read and written as Vector128 does it, 16 bytes with one instruction
+			// RISC-V: 32 bytes with one instruction where the registers are that wide; else the halves are read and
+			// written as Vector128 does it, 16 bytes with one instruction
+			if (RiscVVector256.IsSupported) return RiscVVector256.Load((byte*)source).As<byte, T>();
 			if (RiscVVector.IsSupported) return Create(Vector128.Load(source), Vector128.Load(source + Vector128<T>.Count));
 			return Unsafe.ReadUnaligned<Vector256<T>>(source);
 		}
@@ -263,6 +278,10 @@ namespace System.Runtime.Intrinsics
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		public static Vector256<T> LoadUnsafe<T>(ref readonly T source)
 		{
+			if (RiscVVector256.IsSupported)
+			{
+				fixed (T* address = &source) return RiscVVector256.Load((byte*)address).As<byte, T>();
+			}
 			if (RiscVVector.IsSupported) return Create(Vector128.LoadUnsafe(in source), Vector128.LoadUnsafe(in source, (nuint)Vector128<T>.Count));
 			fixed (T* pointer = &source) return Unsafe.ReadUnaligned<Vector256<T>>(pointer);
 		}
@@ -270,6 +289,10 @@ namespace System.Runtime.Intrinsics
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		public static Vector256<T> LoadUnsafe<T>(ref readonly T source, nuint elementOffset)
 		{
+			if (RiscVVector256.IsSupported)
+			{
+				fixed (T* address = &source) return RiscVVector256.Load((byte*)(address + elementOffset)).As<byte, T>();
+			}
 			if (RiscVVector.IsSupported) return Create(Vector128.LoadUnsafe(in source, elementOffset), Vector128.LoadUnsafe(in source, elementOffset + (nuint)Vector128<T>.Count));
 			fixed (T* pointer = &source) return Unsafe.ReadUnaligned<Vector256<T>>(pointer + elementOffset);
 		}
@@ -277,6 +300,11 @@ namespace System.Runtime.Intrinsics
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		public static void Store<T>(this Vector256<T> source, T* destination)
 		{
+			if (RiscVVector256.IsSupported)
+			{
+				RiscVVector256.Store((byte*)destination, source.AsByte());
+				return;
+			}
 			if (RiscVVector.IsSupported)
 			{
 				source._lower.Store(destination);
@@ -295,6 +323,11 @@ namespace System.Runtime.Intrinsics
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		public static void StoreUnsafe<T>(this Vector256<T> source, ref T destination)
 		{
+			if (RiscVVector256.IsSupported)
+			{
+				fixed (T* address = &destination) RiscVVector256.Store((byte*)address, source.AsByte());
+				return;
+			}
 			if (RiscVVector.IsSupported)
 			{
 				source._lower.StoreUnsafe(ref destination);
@@ -307,6 +340,11 @@ namespace System.Runtime.Intrinsics
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		public static void StoreUnsafe<T>(this Vector256<T> source, ref T destination, nuint elementOffset)
 		{
+			if (RiscVVector256.IsSupported)
+			{
+				fixed (T* address = &destination) RiscVVector256.Store((byte*)(address + elementOffset), source.AsByte());
+				return;
+			}
 			if (RiscVVector.IsSupported)
 			{
 				source._lower.StoreUnsafe(ref destination, elementOffset);
@@ -351,6 +389,15 @@ namespace System.Runtime.Intrinsics
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		public static Vector256<T> Add<T>(Vector256<T> left, Vector256<T> right)
 		{
+			if (RiscVVector256.IsSupported)
+			{
+				if (typeof(T) == typeof(float)) return RiscVVector256.Add(left.AsSingle(), right.AsSingle()).As<float, T>();
+				if (typeof(T) == typeof(double)) return RiscVVector256.Add(left.AsDouble(), right.AsDouble()).As<double, T>();
+				if (typeof(T) == typeof(sbyte) || typeof(T) == typeof(byte)) return RiscVVector256.Add(left.AsByte(), right.AsByte()).As<byte, T>();
+				if (typeof(T) == typeof(short) || typeof(T) == typeof(ushort)) return RiscVVector256.Add(left.AsUInt16(), right.AsUInt16()).As<ushort, T>();
+				if (typeof(T) == typeof(int) || typeof(T) == typeof(uint)) return RiscVVector256.Add(left.AsUInt32(), right.AsUInt32()).As<uint, T>();
+				if (typeof(T) == typeof(long) || typeof(T) == typeof(ulong)) return RiscVVector256.Add(left.AsUInt64(), right.AsUInt64()).As<ulong, T>();
+			}
 			if (Avx.IsSupported)
 			{
 				if (typeof(T) == typeof(float)) return Avx.Add(left.AsSingle(), right.AsSingle()).As<float, T>();
@@ -369,6 +416,15 @@ namespace System.Runtime.Intrinsics
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		public static Vector256<T> Subtract<T>(Vector256<T> left, Vector256<T> right)
 		{
+			if (RiscVVector256.IsSupported)
+			{
+				if (typeof(T) == typeof(float)) return RiscVVector256.Subtract(left.AsSingle(), right.AsSingle()).As<float, T>();
+				if (typeof(T) == typeof(double)) return RiscVVector256.Subtract(left.AsDouble(), right.AsDouble()).As<double, T>();
+				if (typeof(T) == typeof(sbyte) || typeof(T) == typeof(byte)) return RiscVVector256.Subtract(left.AsByte(), right.AsByte()).As<byte, T>();
+				if (typeof(T) == typeof(short) || typeof(T) == typeof(ushort)) return RiscVVector256.Subtract(left.AsUInt16(), right.AsUInt16()).As<ushort, T>();
+				if (typeof(T) == typeof(int) || typeof(T) == typeof(uint)) return RiscVVector256.Subtract(left.AsUInt32(), right.AsUInt32()).As<uint, T>();
+				if (typeof(T) == typeof(long) || typeof(T) == typeof(ulong)) return RiscVVector256.Subtract(left.AsUInt64(), right.AsUInt64()).As<ulong, T>();
+			}
 			if (Avx.IsSupported)
 			{
 				if (typeof(T) == typeof(float)) return Avx.Subtract(left.AsSingle(), right.AsSingle()).As<float, T>();
@@ -387,6 +443,15 @@ namespace System.Runtime.Intrinsics
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		public static Vector256<T> Multiply<T>(Vector256<T> left, Vector256<T> right)
 		{
+			if (RiscVVector256.IsSupported)
+			{
+				if (typeof(T) == typeof(float)) return RiscVVector256.Multiply(left.AsSingle(), right.AsSingle()).As<float, T>();
+				if (typeof(T) == typeof(double)) return RiscVVector256.Multiply(left.AsDouble(), right.AsDouble()).As<double, T>();
+				if (typeof(T) == typeof(sbyte) || typeof(T) == typeof(byte)) return RiscVVector256.Multiply(left.AsByte(), right.AsByte()).As<byte, T>();
+				if (typeof(T) == typeof(short) || typeof(T) == typeof(ushort)) return RiscVVector256.Multiply(left.AsUInt16(), right.AsUInt16()).As<ushort, T>();
+				if (typeof(T) == typeof(int) || typeof(T) == typeof(uint)) return RiscVVector256.Multiply(left.AsUInt32(), right.AsUInt32()).As<uint, T>();
+				if (typeof(T) == typeof(long) || typeof(T) == typeof(ulong)) return RiscVVector256.Multiply(left.AsUInt64(), right.AsUInt64()).As<ulong, T>();
+			}
 			if (Avx.IsSupported)
 			{
 				if (typeof(T) == typeof(float)) return Avx.Multiply(left.AsSingle(), right.AsSingle()).As<float, T>();
@@ -409,6 +474,11 @@ namespace System.Runtime.Intrinsics
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		public static Vector256<T> Divide<T>(Vector256<T> left, Vector256<T> right)
 		{
+			if (RiscVVector256.IsSupported)
+			{
+				if (typeof(T) == typeof(float)) return RiscVVector256.Divide(left.AsSingle(), right.AsSingle()).As<float, T>();
+				if (typeof(T) == typeof(double)) return RiscVVector256.Divide(left.AsDouble(), right.AsDouble()).As<double, T>();
+			}
 			if (Avx.IsSupported)
 			{
 				if (typeof(T) == typeof(float)) return Avx.Divide(left.AsSingle(), right.AsSingle()).As<float, T>();
@@ -423,6 +493,12 @@ namespace System.Runtime.Intrinsics
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		public static Vector256<T> Negate<T>(Vector256<T> value)
 		{
+			if (RiscVVector256.IsSupported)
+			{
+				if (typeof(T) == typeof(float)) return RiscVVector256.Negate(value.AsSingle()).As<float, T>();
+				if (typeof(T) == typeof(double)) return RiscVVector256.Negate(value.AsDouble()).As<double, T>();
+				return Subtract(default, value);
+			}
 			if (Avx.IsSupported)
 			{
 				if (typeof(T) == typeof(float)) return Avx.Xor(value.AsSingle(), Vector256.Create(-0.0f)).As<float, T>();
@@ -440,6 +516,15 @@ namespace System.Runtime.Intrinsics
 		public static Vector256<T> Abs<T>(Vector256<T> value)
 		{
 			if (typeof(T) == typeof(byte) || typeof(T) == typeof(ushort) || typeof(T) == typeof(uint) || typeof(T) == typeof(ulong)) return value;
+			if (RiscVVector256.IsSupported)
+			{
+				if (typeof(T) == typeof(float)) return RiscVVector256.Abs(value.AsSingle()).As<float, T>();
+				if (typeof(T) == typeof(double)) return RiscVVector256.Abs(value.AsDouble()).As<double, T>();
+				if (typeof(T) == typeof(sbyte)) return RiscVVector256.Abs(value.AsSByte()).As<sbyte, T>();
+				if (typeof(T) == typeof(short)) return RiscVVector256.Abs(value.AsInt16()).As<short, T>();
+				if (typeof(T) == typeof(int)) return RiscVVector256.Abs(value.AsInt32()).As<int, T>();
+				if (typeof(T) == typeof(long)) return RiscVVector256.Abs(value.AsInt64()).As<long, T>();
+			}
 			if (Avx.IsSupported)
 			{
 				if (typeof(T) == typeof(float)) return Avx.And(value.AsSingle(), Vector256.Create(0x7FFFFFFF).AsSingle()).As<float, T>();
@@ -457,6 +542,11 @@ namespace System.Runtime.Intrinsics
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		public static Vector256<T> Sqrt<T>(Vector256<T> value)
 		{
+			if (RiscVVector256.IsSupported)
+			{
+				if (typeof(T) == typeof(float)) return RiscVVector256.Sqrt(value.AsSingle()).As<float, T>();
+				if (typeof(T) == typeof(double)) return RiscVVector256.Sqrt(value.AsDouble()).As<double, T>();
+			}
 			if (Avx.IsSupported)
 			{
 				if (typeof(T) == typeof(float)) return Avx.Sqrt(value.AsSingle()).As<float, T>();
@@ -479,6 +569,19 @@ namespace System.Runtime.Intrinsics
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		public static Vector256<T> Min<T>(Vector256<T> left, Vector256<T> right)
 		{
+			if (RiscVVector256.IsSupported)
+			{
+				if (typeof(T) == typeof(sbyte)) return RiscVVector256.Min(left.AsSByte(), right.AsSByte()).As<sbyte, T>();
+				if (typeof(T) == typeof(byte)) return RiscVVector256.Min(left.AsByte(), right.AsByte()).As<byte, T>();
+				if (typeof(T) == typeof(short)) return RiscVVector256.Min(left.AsInt16(), right.AsInt16()).As<short, T>();
+				if (typeof(T) == typeof(ushort)) return RiscVVector256.Min(left.AsUInt16(), right.AsUInt16()).As<ushort, T>();
+				if (typeof(T) == typeof(int)) return RiscVVector256.Min(left.AsInt32(), right.AsInt32()).As<int, T>();
+				if (typeof(T) == typeof(uint)) return RiscVVector256.Min(left.AsUInt32(), right.AsUInt32()).As<uint, T>();
+				if (typeof(T) == typeof(long)) return RiscVVector256.Min(left.AsInt64(), right.AsInt64()).As<long, T>();
+				if (typeof(T) == typeof(ulong)) return RiscVVector256.Min(left.AsUInt64(), right.AsUInt64()).As<ulong, T>();
+				if (typeof(T) == typeof(float)) return RiscVVector256.Min(left.AsSingle(), right.AsSingle()).As<float, T>();
+				if (typeof(T) == typeof(double)) return RiscVVector256.Min(left.AsDouble(), right.AsDouble()).As<double, T>();
+			}
 			if (Avx2.IsSupported)
 			{
 				if (typeof(T) == typeof(short)) return Avx2.Min(left.AsInt16(), right.AsInt16()).As<short, T>();
@@ -497,6 +600,19 @@ namespace System.Runtime.Intrinsics
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		public static Vector256<T> Max<T>(Vector256<T> left, Vector256<T> right)
 		{
+			if (RiscVVector256.IsSupported)
+			{
+				if (typeof(T) == typeof(sbyte)) return RiscVVector256.Max(left.AsSByte(), right.AsSByte()).As<sbyte, T>();
+				if (typeof(T) == typeof(byte)) return RiscVVector256.Max(left.AsByte(), right.AsByte()).As<byte, T>();
+				if (typeof(T) == typeof(short)) return RiscVVector256.Max(left.AsInt16(), right.AsInt16()).As<short, T>();
+				if (typeof(T) == typeof(ushort)) return RiscVVector256.Max(left.AsUInt16(), right.AsUInt16()).As<ushort, T>();
+				if (typeof(T) == typeof(int)) return RiscVVector256.Max(left.AsInt32(), right.AsInt32()).As<int, T>();
+				if (typeof(T) == typeof(uint)) return RiscVVector256.Max(left.AsUInt32(), right.AsUInt32()).As<uint, T>();
+				if (typeof(T) == typeof(long)) return RiscVVector256.Max(left.AsInt64(), right.AsInt64()).As<long, T>();
+				if (typeof(T) == typeof(ulong)) return RiscVVector256.Max(left.AsUInt64(), right.AsUInt64()).As<ulong, T>();
+				if (typeof(T) == typeof(float)) return RiscVVector256.Max(left.AsSingle(), right.AsSingle()).As<float, T>();
+				if (typeof(T) == typeof(double)) return RiscVVector256.Max(left.AsDouble(), right.AsDouble()).As<double, T>();
+			}
 			if (Avx2.IsSupported)
 			{
 				if (typeof(T) == typeof(short)) return Avx2.Max(left.AsInt16(), right.AsInt16()).As<short, T>();
@@ -543,6 +659,7 @@ namespace System.Runtime.Intrinsics
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		public static Vector256<T> BitwiseAnd<T>(Vector256<T> left, Vector256<T> right)
 		{
+			if (RiscVVector256.IsSupported) return RiscVVector256.And(left.AsUInt64(), right.AsUInt64()).As<ulong, T>();
 			if (Avx.IsSupported) return Avx.And(left.AsDouble(), right.AsDouble()).As<double, T>();
 			return Create(Vector128.BitwiseAnd(left._lower, right._lower), Vector128.BitwiseAnd(left._upper, right._upper));
 		}
@@ -550,6 +667,7 @@ namespace System.Runtime.Intrinsics
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		public static Vector256<T> BitwiseOr<T>(Vector256<T> left, Vector256<T> right)
 		{
+			if (RiscVVector256.IsSupported) return RiscVVector256.Or(left.AsUInt64(), right.AsUInt64()).As<ulong, T>();
 			if (Avx.IsSupported) return Avx.Or(left.AsDouble(), right.AsDouble()).As<double, T>();
 			return Create(Vector128.BitwiseOr(left._lower, right._lower), Vector128.BitwiseOr(left._upper, right._upper));
 		}
@@ -557,6 +675,7 @@ namespace System.Runtime.Intrinsics
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		public static Vector256<T> Xor<T>(Vector256<T> left, Vector256<T> right)
 		{
+			if (RiscVVector256.IsSupported) return RiscVVector256.Xor(left.AsUInt64(), right.AsUInt64()).As<ulong, T>();
 			if (Avx.IsSupported) return Avx.Xor(left.AsDouble(), right.AsDouble()).As<double, T>();
 			return Create(Vector128.Xor(left._lower, right._lower), Vector128.Xor(left._upper, right._upper));
 		}
@@ -565,6 +684,7 @@ namespace System.Runtime.Intrinsics
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		public static Vector256<T> AndNot<T>(Vector256<T> left, Vector256<T> right)
 		{
+			if (RiscVVector256.IsSupported) return RiscVVector256.AndNot(left.AsUInt64(), right.AsUInt64()).As<ulong, T>();
 			if (Avx.IsSupported) return Avx.AndNot(right.AsDouble(), left.AsDouble()).As<double, T>();
 			return Create(Vector128.AndNot(left._lower, right._lower), Vector128.AndNot(left._upper, right._upper));
 		}
@@ -572,6 +692,7 @@ namespace System.Runtime.Intrinsics
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		public static Vector256<T> OnesComplement<T>(Vector256<T> vector)
 		{
+			if (RiscVVector256.IsSupported) return RiscVVector256.Not(vector.AsUInt64()).As<ulong, T>();
 			if (Avx.IsSupported) return Avx.Xor(vector.AsDouble(), Vector256.Create(ulong.MaxValue).AsDouble()).As<double, T>();
 			return Create(Vector128.OnesComplement(vector._lower), Vector128.OnesComplement(vector._upper));
 		}
@@ -585,6 +706,13 @@ namespace System.Runtime.Intrinsics
 		public static Vector256<T> ShiftLeft<T>(Vector256<T> value, int shiftCount)
 		{
 			shiftCount &= sizeof(T) * 8 - 1;
+			if (RiscVVector256.IsSupported)
+			{
+				if (typeof(T) == typeof(sbyte) || typeof(T) == typeof(byte)) return RiscVVector256.ShiftLeft(value.AsByte(), shiftCount).As<byte, T>();
+				if (typeof(T) == typeof(short) || typeof(T) == typeof(ushort)) return RiscVVector256.ShiftLeft(value.AsUInt16(), shiftCount).As<ushort, T>();
+				if (typeof(T) == typeof(int) || typeof(T) == typeof(uint) || typeof(T) == typeof(float)) return RiscVVector256.ShiftLeft(value.AsUInt32(), shiftCount).As<uint, T>();
+				if (typeof(T) == typeof(long) || typeof(T) == typeof(ulong) || typeof(T) == typeof(double)) return RiscVVector256.ShiftLeft(value.AsUInt64(), shiftCount).As<ulong, T>();
+			}
 			if (Avx2.IsSupported)
 			{
 				if (typeof(T) == typeof(short) || typeof(T) == typeof(ushort)) return Avx2.ShiftLeftLogical(value.AsUInt16(), (byte)shiftCount).As<ushort, T>();
@@ -599,6 +727,17 @@ namespace System.Runtime.Intrinsics
 		public static Vector256<T> ShiftRightArithmetic<T>(Vector256<T> value, int shiftCount)
 		{
 			shiftCount &= sizeof(T) * 8 - 1;
+			if (RiscVVector256.IsSupported)
+			{
+				if (typeof(T) == typeof(sbyte)) return RiscVVector256.ShiftRightArithmetic(value.AsSByte(), shiftCount).As<sbyte, T>();
+				if (typeof(T) == typeof(short)) return RiscVVector256.ShiftRightArithmetic(value.AsInt16(), shiftCount).As<short, T>();
+				if (typeof(T) == typeof(int) || typeof(T) == typeof(float)) return RiscVVector256.ShiftRightArithmetic(value.AsInt32(), shiftCount).As<int, T>();
+				if (typeof(T) == typeof(long) || typeof(T) == typeof(double)) return RiscVVector256.ShiftRightArithmetic(value.AsInt64(), shiftCount).As<long, T>();
+				if (typeof(T) == typeof(byte)) return RiscVVector256.ShiftRightLogical(value.AsByte(), shiftCount).As<byte, T>();
+				if (typeof(T) == typeof(ushort)) return RiscVVector256.ShiftRightLogical(value.AsUInt16(), shiftCount).As<ushort, T>();
+				if (typeof(T) == typeof(uint)) return RiscVVector256.ShiftRightLogical(value.AsUInt32(), shiftCount).As<uint, T>();
+				if (typeof(T) == typeof(ulong)) return RiscVVector256.ShiftRightLogical(value.AsUInt64(), shiftCount).As<ulong, T>();
+			}
 			if (Avx2.IsSupported)
 			{
 				if (typeof(T) == typeof(short)) return Avx2.ShiftRightArithmetic(value.AsInt16(), (byte)shiftCount).As<short, T>();
@@ -614,6 +753,13 @@ namespace System.Runtime.Intrinsics
 		public static Vector256<T> ShiftRightLogical<T>(Vector256<T> value, int shiftCount)
 		{
 			shiftCount &= sizeof(T) * 8 - 1;
+			if (RiscVVector256.IsSupported)
+			{
+				if (typeof(T) == typeof(sbyte) || typeof(T) == typeof(byte)) return RiscVVector256.ShiftRightLogical(value.AsByte(), shiftCount).As<byte, T>();
+				if (typeof(T) == typeof(short) || typeof(T) == typeof(ushort)) return RiscVVector256.ShiftRightLogical(value.AsUInt16(), shiftCount).As<ushort, T>();
+				if (typeof(T) == typeof(int) || typeof(T) == typeof(uint) || typeof(T) == typeof(float)) return RiscVVector256.ShiftRightLogical(value.AsUInt32(), shiftCount).As<uint, T>();
+				if (typeof(T) == typeof(long) || typeof(T) == typeof(ulong) || typeof(T) == typeof(double)) return RiscVVector256.ShiftRightLogical(value.AsUInt64(), shiftCount).As<ulong, T>();
+			}
 			if (Avx2.IsSupported)
 			{
 				if (typeof(T) == typeof(short) || typeof(T) == typeof(ushort)) return Avx2.ShiftRightLogical(value.AsUInt16(), (byte)shiftCount).As<ushort, T>();
@@ -645,6 +791,15 @@ namespace System.Runtime.Intrinsics
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		public static Vector256<T> Equals<T>(Vector256<T> left, Vector256<T> right)
 		{
+			if (RiscVVector256.IsSupported)
+			{
+				if (typeof(T) == typeof(float)) return RiscVVector256.CompareEqual(left.AsSingle(), right.AsSingle()).As<float, T>();
+				if (typeof(T) == typeof(double)) return RiscVVector256.CompareEqual(left.AsDouble(), right.AsDouble()).As<double, T>();
+				if (typeof(T) == typeof(sbyte) || typeof(T) == typeof(byte)) return RiscVVector256.CompareEqual(left.AsByte(), right.AsByte()).As<byte, T>();
+				if (typeof(T) == typeof(short) || typeof(T) == typeof(ushort)) return RiscVVector256.CompareEqual(left.AsUInt16(), right.AsUInt16()).As<ushort, T>();
+				if (typeof(T) == typeof(int) || typeof(T) == typeof(uint)) return RiscVVector256.CompareEqual(left.AsUInt32(), right.AsUInt32()).As<uint, T>();
+				if (typeof(T) == typeof(long) || typeof(T) == typeof(ulong)) return RiscVVector256.CompareEqual(left.AsUInt64(), right.AsUInt64()).As<ulong, T>();
+			}
 			if (Avx.IsSupported)
 			{
 				if (typeof(T) == typeof(float)) return Avx.CompareEqual(left.AsSingle(), right.AsSingle()).As<float, T>();
@@ -663,6 +818,19 @@ namespace System.Runtime.Intrinsics
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		public static Vector256<T> GreaterThan<T>(Vector256<T> left, Vector256<T> right)
 		{
+			if (RiscVVector256.IsSupported)
+			{
+				if (typeof(T) == typeof(sbyte)) return RiscVVector256.CompareGreaterThan(left.AsSByte(), right.AsSByte()).As<sbyte, T>();
+				if (typeof(T) == typeof(byte)) return RiscVVector256.CompareGreaterThan(left.AsByte(), right.AsByte()).As<byte, T>();
+				if (typeof(T) == typeof(short)) return RiscVVector256.CompareGreaterThan(left.AsInt16(), right.AsInt16()).As<short, T>();
+				if (typeof(T) == typeof(ushort)) return RiscVVector256.CompareGreaterThan(left.AsUInt16(), right.AsUInt16()).As<ushort, T>();
+				if (typeof(T) == typeof(int)) return RiscVVector256.CompareGreaterThan(left.AsInt32(), right.AsInt32()).As<int, T>();
+				if (typeof(T) == typeof(uint)) return RiscVVector256.CompareGreaterThan(left.AsUInt32(), right.AsUInt32()).As<uint, T>();
+				if (typeof(T) == typeof(long)) return RiscVVector256.CompareGreaterThan(left.AsInt64(), right.AsInt64()).As<long, T>();
+				if (typeof(T) == typeof(ulong)) return RiscVVector256.CompareGreaterThan(left.AsUInt64(), right.AsUInt64()).As<ulong, T>();
+				if (typeof(T) == typeof(float)) return RiscVVector256.CompareGreaterThan(left.AsSingle(), right.AsSingle()).As<float, T>();
+				if (typeof(T) == typeof(double)) return RiscVVector256.CompareGreaterThan(left.AsDouble(), right.AsDouble()).As<double, T>();
+			}
 			if (Avx.IsSupported)
 			{
 				if (typeof(T) == typeof(float)) return Avx.CompareGreaterThan(left.AsSingle(), right.AsSingle()).As<float, T>();
@@ -685,6 +853,19 @@ namespace System.Runtime.Intrinsics
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		public static Vector256<T> GreaterThanOrEqual<T>(Vector256<T> left, Vector256<T> right)
 		{
+			if (RiscVVector256.IsSupported)
+			{
+				if (typeof(T) == typeof(sbyte)) return RiscVVector256.CompareGreaterThanOrEqual(left.AsSByte(), right.AsSByte()).As<sbyte, T>();
+				if (typeof(T) == typeof(byte)) return RiscVVector256.CompareGreaterThanOrEqual(left.AsByte(), right.AsByte()).As<byte, T>();
+				if (typeof(T) == typeof(short)) return RiscVVector256.CompareGreaterThanOrEqual(left.AsInt16(), right.AsInt16()).As<short, T>();
+				if (typeof(T) == typeof(ushort)) return RiscVVector256.CompareGreaterThanOrEqual(left.AsUInt16(), right.AsUInt16()).As<ushort, T>();
+				if (typeof(T) == typeof(int)) return RiscVVector256.CompareGreaterThanOrEqual(left.AsInt32(), right.AsInt32()).As<int, T>();
+				if (typeof(T) == typeof(uint)) return RiscVVector256.CompareGreaterThanOrEqual(left.AsUInt32(), right.AsUInt32()).As<uint, T>();
+				if (typeof(T) == typeof(long)) return RiscVVector256.CompareGreaterThanOrEqual(left.AsInt64(), right.AsInt64()).As<long, T>();
+				if (typeof(T) == typeof(ulong)) return RiscVVector256.CompareGreaterThanOrEqual(left.AsUInt64(), right.AsUInt64()).As<ulong, T>();
+				if (typeof(T) == typeof(float)) return RiscVVector256.CompareGreaterThanOrEqual(left.AsSingle(), right.AsSingle()).As<float, T>();
+				if (typeof(T) == typeof(double)) return RiscVVector256.CompareGreaterThanOrEqual(left.AsDouble(), right.AsDouble()).As<double, T>();
+			}
 			if (Avx.IsSupported)
 			{
 				if (typeof(T) == typeof(float)) return Avx.CompareGreaterThanOrEqual(left.AsSingle(), right.AsSingle()).As<float, T>();
@@ -700,6 +881,19 @@ namespace System.Runtime.Intrinsics
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		public static Vector256<T> LessThan<T>(Vector256<T> left, Vector256<T> right)
 		{
+			if (RiscVVector256.IsSupported)
+			{
+				if (typeof(T) == typeof(sbyte)) return RiscVVector256.CompareGreaterThan(right.AsSByte(), left.AsSByte()).As<sbyte, T>();
+				if (typeof(T) == typeof(byte)) return RiscVVector256.CompareGreaterThan(right.AsByte(), left.AsByte()).As<byte, T>();
+				if (typeof(T) == typeof(short)) return RiscVVector256.CompareGreaterThan(right.AsInt16(), left.AsInt16()).As<short, T>();
+				if (typeof(T) == typeof(ushort)) return RiscVVector256.CompareGreaterThan(right.AsUInt16(), left.AsUInt16()).As<ushort, T>();
+				if (typeof(T) == typeof(int)) return RiscVVector256.CompareGreaterThan(right.AsInt32(), left.AsInt32()).As<int, T>();
+				if (typeof(T) == typeof(uint)) return RiscVVector256.CompareGreaterThan(right.AsUInt32(), left.AsUInt32()).As<uint, T>();
+				if (typeof(T) == typeof(long)) return RiscVVector256.CompareGreaterThan(right.AsInt64(), left.AsInt64()).As<long, T>();
+				if (typeof(T) == typeof(ulong)) return RiscVVector256.CompareGreaterThan(right.AsUInt64(), left.AsUInt64()).As<ulong, T>();
+				if (typeof(T) == typeof(float)) return RiscVVector256.CompareGreaterThan(right.AsSingle(), left.AsSingle()).As<float, T>();
+				if (typeof(T) == typeof(double)) return RiscVVector256.CompareGreaterThan(right.AsDouble(), left.AsDouble()).As<double, T>();
+			}
 			if (Avx.IsSupported)
 			{
 				if (typeof(T) == typeof(float)) return Avx.CompareLessThan(left.AsSingle(), right.AsSingle()).As<float, T>();
@@ -715,6 +909,19 @@ namespace System.Runtime.Intrinsics
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		public static Vector256<T> LessThanOrEqual<T>(Vector256<T> left, Vector256<T> right)
 		{
+			if (RiscVVector256.IsSupported)
+			{
+				if (typeof(T) == typeof(sbyte)) return RiscVVector256.CompareGreaterThanOrEqual(right.AsSByte(), left.AsSByte()).As<sbyte, T>();
+				if (typeof(T) == typeof(byte)) return RiscVVector256.CompareGreaterThanOrEqual(right.AsByte(), left.AsByte()).As<byte, T>();
+				if (typeof(T) == typeof(short)) return RiscVVector256.CompareGreaterThanOrEqual(right.AsInt16(), left.AsInt16()).As<short, T>();
+				if (typeof(T) == typeof(ushort)) return RiscVVector256.CompareGreaterThanOrEqual(right.AsUInt16(), left.AsUInt16()).As<ushort, T>();
+				if (typeof(T) == typeof(int)) return RiscVVector256.CompareGreaterThanOrEqual(right.AsInt32(), left.AsInt32()).As<int, T>();
+				if (typeof(T) == typeof(uint)) return RiscVVector256.CompareGreaterThanOrEqual(right.AsUInt32(), left.AsUInt32()).As<uint, T>();
+				if (typeof(T) == typeof(long)) return RiscVVector256.CompareGreaterThanOrEqual(right.AsInt64(), left.AsInt64()).As<long, T>();
+				if (typeof(T) == typeof(ulong)) return RiscVVector256.CompareGreaterThanOrEqual(right.AsUInt64(), left.AsUInt64()).As<ulong, T>();
+				if (typeof(T) == typeof(float)) return RiscVVector256.CompareGreaterThanOrEqual(right.AsSingle(), left.AsSingle()).As<float, T>();
+				if (typeof(T) == typeof(double)) return RiscVVector256.CompareGreaterThanOrEqual(right.AsDouble(), left.AsDouble()).As<double, T>();
+			}
 			if (Avx.IsSupported)
 			{
 				if (typeof(T) == typeof(float)) return Avx.CompareLessThanOrEqual(left.AsSingle(), right.AsSingle()).As<float, T>();
@@ -845,6 +1052,7 @@ namespace System.Runtime.Intrinsics
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		public static Vector256<int> ConvertToInt32(Vector256<float> vector)
 		{
+			if (RiscVVector256.IsSupported) return RiscVVector256.ConvertToInt32(vector);
 			if (Avx.IsSupported)
 			{
 				// as Vector128.ConvertToInt32 with SSE2: int.MaxValue above the range and 0 for NaN, where the instruction gives int.MinValue
@@ -860,37 +1068,68 @@ namespace System.Runtime.Intrinsics
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		public static Vector256<int> ConvertToInt32Native(Vector256<float> vector)
 		{
+			if (RiscVVector256.IsSupported)
+			{
+				// int.MinValue, which x86 gives, is put in the place of values out of range and NaN
+				Vector256<float> inRange = BitwiseAnd(GreaterThanOrEqual(vector, Vector256.Create(-2147483648f)), LessThan(vector, Vector256.Create(2147483648f)));
+				return ConditionalSelect(inRange.AsInt32(), RiscVVector256.ConvertToInt32(vector), Vector256.Create(int.MinValue));
+			}
 			if (Avx.IsSupported) return Avx.ConvertToVector256Int32WithTruncation(vector);
 			return Create(Vector128.ConvertToInt32Native(vector._lower), Vector128.ConvertToInt32Native(vector._upper));
 		}
 
 		/// <summary>Converts like a cast does in .NET: values out of range become the closest value of the type and NaN becomes 0.</summary>
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
-		public static Vector256<uint> ConvertToUInt32(Vector256<float> vector) => Create(Vector128.ConvertToUInt32(vector._lower), Vector128.ConvertToUInt32(vector._upper));
+		public static Vector256<uint> ConvertToUInt32(Vector256<float> vector)
+		{
+			if (RiscVVector256.IsSupported) return RiscVVector256.ConvertToUInt32(vector);
+			return Create(Vector128.ConvertToUInt32(vector._lower), Vector128.ConvertToUInt32(vector._upper));
+		}
 
 		/// <summary>Converts like a cast does in .NET: values out of range become the closest value of the type and NaN becomes 0.</summary>
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
-		public static Vector256<long> ConvertToInt64(Vector256<double> vector) => Create(Vector128.ConvertToInt64(vector._lower), Vector128.ConvertToInt64(vector._upper));
+		public static Vector256<long> ConvertToInt64(Vector256<double> vector)
+		{
+			if (RiscVVector256.IsSupported) return RiscVVector256.ConvertToInt64(vector);
+			return Create(Vector128.ConvertToInt64(vector._lower), Vector128.ConvertToInt64(vector._upper));
+		}
 
 		/// <summary>Converts like a cast does in .NET: values out of range become the closest value of the type and NaN becomes 0.</summary>
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
-		public static Vector256<ulong> ConvertToUInt64(Vector256<double> vector) => Create(Vector128.ConvertToUInt64(vector._lower), Vector128.ConvertToUInt64(vector._upper));
+		public static Vector256<ulong> ConvertToUInt64(Vector256<double> vector)
+		{
+			if (RiscVVector256.IsSupported) return RiscVVector256.ConvertToUInt64(vector);
+			return Create(Vector128.ConvertToUInt64(vector._lower), Vector128.ConvertToUInt64(vector._upper));
+		}
 
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		public static Vector256<float> ConvertToSingle(Vector256<int> vector)
 		{
+			if (RiscVVector256.IsSupported) return RiscVVector256.ConvertToSingle(vector);
 			if (Avx.IsSupported) return Avx.ConvertToVector256Single(vector);
 			return Create(Vector128.ConvertToSingle(vector._lower), Vector128.ConvertToSingle(vector._upper));
 		}
 
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
-		public static Vector256<float> ConvertToSingle(Vector256<uint> vector) => Create(Vector128.ConvertToSingle(vector._lower), Vector128.ConvertToSingle(vector._upper));
+		public static Vector256<float> ConvertToSingle(Vector256<uint> vector)
+		{
+			if (RiscVVector256.IsSupported) return RiscVVector256.ConvertToSingle(vector);
+			return Create(Vector128.ConvertToSingle(vector._lower), Vector128.ConvertToSingle(vector._upper));
+		}
 
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
-		public static Vector256<double> ConvertToDouble(Vector256<long> vector) => Create(Vector128.ConvertToDouble(vector._lower), Vector128.ConvertToDouble(vector._upper));
+		public static Vector256<double> ConvertToDouble(Vector256<long> vector)
+		{
+			if (RiscVVector256.IsSupported) return RiscVVector256.ConvertToDouble(vector);
+			return Create(Vector128.ConvertToDouble(vector._lower), Vector128.ConvertToDouble(vector._upper));
+		}
 
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
-		public static Vector256<double> ConvertToDouble(Vector256<ulong> vector) => Create(Vector128.ConvertToDouble(vector._lower), Vector128.ConvertToDouble(vector._upper));
+		public static Vector256<double> ConvertToDouble(Vector256<ulong> vector)
+		{
+			if (RiscVVector256.IsSupported) return RiscVVector256.ConvertToDouble(vector);
+			return Create(Vector128.ConvertToDouble(vector._lower), Vector128.ConvertToDouble(vector._upper));
+		}
 
 		// ---- shuffle ----
 

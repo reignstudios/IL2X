@@ -108,6 +108,25 @@ internal sealed class CEmitState
 			};
 		}
 
+		// RISC-V with registers of 256 bits has the same for twice the width
+		if (bits == 256 && simd.IsRiscV && simd.IsSupported(InstructionSet.RiscVVector256))
+		{
+			return element switch
+			{
+				ResolvedTypeKind.SByte => "S8X32",
+				ResolvedTypeKind.Byte => "U8X32",
+				ResolvedTypeKind.Int16 => "S16X16",
+				ResolvedTypeKind.UInt16 => "U16X16",
+				ResolvedTypeKind.Int32 => "S32X8",
+				ResolvedTypeKind.UInt32 => "U32X8",
+				ResolvedTypeKind.Int64 or ResolvedTypeKind.IntPtr => "S64X4",
+				ResolvedTypeKind.UInt64 or ResolvedTypeKind.UIntPtr => "U64X4",
+				ResolvedTypeKind.Single => "F32X8",
+				ResolvedTypeKind.Double => "F64X4",
+				_ => null
+			};
+		}
+
 		// NEON has the same for half the width, which is Vector64<T>: the methods of the ARM classes take and return it
 		if (bits == 64 && simd.IsArm && simd.IsSupported(InstructionSet.AdvSimd))
 		{

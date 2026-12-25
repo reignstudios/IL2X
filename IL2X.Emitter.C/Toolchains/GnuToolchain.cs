@@ -427,12 +427,28 @@ internal sealed class GnuToolchain : CToolchain
 
 				// NEON is always there on ARM64 and an option of the floating point unit on 32 bit ARM
 				InstructionSet.AdvSimd when simd.Architecture == TargetArchitecture.Arm => "-mfpu=neon",
-				// RV64GC, which the compilers build for anyway, with the vector extension
-				InstructionSet.RiscVVector => "-march=rv64gcv",
+				// RV64GC, which the compilers build for anyway, with the vector extension and, behind it,
+				// the extensions of the build by their names (rv64gcv_zba_zbb)
+				InstructionSet.RiscVVector => "-march=rv64gcv" + RiscExtensions(simd),
 				_ => null
 			};
 			if (option != null) builder.Append(' ').Append(option);
 		}
+		return builder.ToString();
+	}
+
+	/// <summary>
+	/// The extensions of RISC-V (--simd-extension) as -march of Clang and GCC names them, each with '_' in
+	/// front of it, in the order the compilers ask for (the 'z' names by their second letter, then by name).
+	/// </summary>
+	public static string RiscExtensions(SimdDescription simd)
+	{
+		var builder = new StringBuilder();
+		if (simd.IsSupported(InstructionSet.RiscVZba)) builder.Append("_zba");
+		if (simd.IsSupported(InstructionSet.RiscVZbb)) builder.Append("_zbb");
+		if (simd.IsSupported(InstructionSet.RiscVZbc)) builder.Append("_zbc");
+		if (simd.IsSupported(InstructionSet.RiscVZbs)) builder.Append("_zbs");
+		if (simd.IsSupported(InstructionSet.RiscVVector256)) builder.Append("_zvl256b");
 		return builder.ToString();
 	}
 
@@ -528,6 +544,12 @@ internal sealed class GnuToolchain : CToolchain
 		// polynomials of 64 bits together, in both compilers
 		if (simd.IsSupported(InstructionSet.ArmSveAes)) parts.Add("+sve2-aes");
 		if (simd.IsSupported(InstructionSet.ArmSveBitperm)) parts.Add("+sve2-bitperm");
+		// Half precision arithmetic and the widening products, under the names both compilers have (tried with
+		// GCC 12, Clang 15 and Clang 22). GCC has the intrinsics only for ARMv8.2. Nothing is named on macOS:
+		// the first CPU of Apple has both.
+		bool fp16 = simd.IsSupported(InstructionSet.ArmFp16);
+		if (fp16) parts.Add("+fp16");
+		if (simd.IsSupported(InstructionSet.ArmFp16Fml)) parts.Add("+fp16fml");
 		parts.AddRange(later);
 
 		// The architecture: the one the newest part of the build belongs to
@@ -542,7 +564,7 @@ internal sealed class GnuToolchain : CToolchain
 		// its assembler then refuses the instruction (binutils 2.40: "selected processor does not support
 		// `eor3 ...'", Tests/VectorMethods did not compile). So that is a build for ARMv8.2 with GCC too.
 		string architecture = v85 ? "armv8.5-a" : v83 ? "armv8.3-a"
-			: gcc ? (dotProduct || sha3 || sm4 || sveSha3 || i8mm || bf16 ? "armv8.2-a" : "armv8-a") : (rdm ? "armv8.1-a" : "armv8-a");
+			: gcc ? (dotProduct || sha3 || sm4 || sveSha3 || i8mm || bf16 || fp16 ? "armv8.2-a" : "armv8-a") : (rdm ? "armv8.1-a" : "armv8-a");
 		return " -march=" + architecture + string.Concat(parts.Distinct()) + (sve ? " -msve-vector-bits=128" : "");
 	}
 

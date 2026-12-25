@@ -129,8 +129,10 @@ namespace System.Numerics
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		public static Vector<T> Load<T>(T* source)
 		{
-			// RISC-V: Vector<T> is Vector128 there, which reads and writes its bytes with one instruction
-			if (RiscVVector.IsSupported) return Vector128.Load(source).AsVector();
+			// RISC-V: Vector<T> is Vector128 there, or Vector256 where it has 256 bits (the extension zvl256b), which
+			// read and write their bytes with one instruction. By the size of Vector<T>, not by what the build has:
+			// --simd-vector can leave it at 128 bits in a build with registers of 256.
+			if (RiscVVector.IsSupported) return Vector<byte>.Count == 32 ? Vector256.Load(source).AsVector() : Vector128.Load(source).AsVector();
 			return Unsafe.ReadUnaligned<Vector<T>>(source);
 		}
 
@@ -145,14 +147,14 @@ namespace System.Numerics
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		public static Vector<T> LoadUnsafe<T>(ref readonly T source)
 		{
-			if (RiscVVector.IsSupported) return Vector128.LoadUnsafe(in source).AsVector();
+			if (RiscVVector.IsSupported) return Vector<byte>.Count == 32 ? Vector256.LoadUnsafe(in source).AsVector() : Vector128.LoadUnsafe(in source).AsVector();
 			fixed (T* pointer = &source) return Unsafe.ReadUnaligned<Vector<T>>(pointer);
 		}
 
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		public static Vector<T> LoadUnsafe<T>(ref readonly T source, nuint elementOffset)
 		{
-			if (RiscVVector.IsSupported) return Vector128.LoadUnsafe(in source, elementOffset).AsVector();
+			if (RiscVVector.IsSupported) return Vector<byte>.Count == 32 ? Vector256.LoadUnsafe(in source, elementOffset).AsVector() : Vector128.LoadUnsafe(in source, elementOffset).AsVector();
 			fixed (T* pointer = &source) return Unsafe.ReadUnaligned<Vector<T>>(pointer + elementOffset);
 		}
 
@@ -161,7 +163,8 @@ namespace System.Numerics
 		{
 			if (RiscVVector.IsSupported)
 			{
-				source.AsVector128().Store(destination);
+				if (Vector<byte>.Count == 32) source.AsVector256().Store(destination);
+				else source.AsVector128().Store(destination);
 				return;
 			}
 			Unsafe.WriteUnaligned(destination, source);
@@ -185,7 +188,8 @@ namespace System.Numerics
 		{
 			if (RiscVVector.IsSupported)
 			{
-				source.AsVector128().StoreUnsafe(ref destination);
+				if (Vector<byte>.Count == 32) source.AsVector256().StoreUnsafe(ref destination);
+				else source.AsVector128().StoreUnsafe(ref destination);
 				return;
 			}
 			fixed (T* pointer = &destination) Unsafe.WriteUnaligned(pointer, source);
@@ -196,7 +200,8 @@ namespace System.Numerics
 		{
 			if (RiscVVector.IsSupported)
 			{
-				source.AsVector128().StoreUnsafe(ref destination, elementOffset);
+				if (Vector<byte>.Count == 32) source.AsVector256().StoreUnsafe(ref destination, elementOffset);
+				else source.AsVector128().StoreUnsafe(ref destination, elementOffset);
 				return;
 			}
 			fixed (T* pointer = &destination) Unsafe.WriteUnaligned(pointer + elementOffset, source);

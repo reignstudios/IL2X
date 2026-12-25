@@ -316,7 +316,8 @@ internal static class Program
 		// RISC-V has no intrinsics classes: the vector extension is there when Vector128 says so
 		bool riscv = System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture == System.Runtime.InteropServices.Architecture.RiscV64;
 		Implies("Vector128", vector128, sse2 || neon || riscv);
-		Implies("Vector256", vector256, avx2);
+		// and registers of 256 bits (the extension zvl256b) when Vector256 says so
+		Implies("Vector256", vector256, avx2 || riscv);
 		Implies("Vector512", vector512, avx512f && avx512bw && avx512cd && avx512dq && avx512fvl);
 
 		// Vector<T> is Vector256 where it has 256 bits and Vector128 where it has 128

@@ -143,7 +143,12 @@ internal static class LlvmSimd
 		// what Clang 22 writes for '+sme2' on top of ARMv8.0, and for '+sme-f64f64' on top of that; it defines
 		// no macro for the second
 		(InstructionSet.ArmSme2, "+sme2", ["bf16", "fullfp16", "sme", "sme2"], "__ARM_FEATURE_SME2"),
-		(InstructionSet.ArmSmeF64f64, "+sme-f64f64", ["sme-f64f64"], "")
+		(InstructionSet.ArmSmeF64f64, "+sme-f64f64", ["sme-f64f64"], ""),
+		// Half precision arithmetic and the widening products (Clang 15 and 22 write the same). No macro: the
+		// compilers have half precision arithmetic in a build for ARMv9 or with SVE or SME too, where no class
+		// reports it. Not after the first CPU of Apple, which has both.
+		(InstructionSet.ArmFp16, "+fp16", ["fullfp16"], ""),
+		(InstructionSet.ArmFp16Fml, "+fp16fml", ["fp16fml", "fullfp16"], "")
 	];
 
 	/// <summary>
@@ -194,9 +199,13 @@ internal static class LlvmSimd
 				return later.Length == 0 ? "" : " -mcpu=apple-m1" + string.Concat(later);
 			}
 			var parts = armExtensions.Where(entry => simd.IsSupported(entry.Set)).Select(entry => entry.Option).ToArray();
-			return parts.Length == 0 ? "" : " -march=" + ArmArchitecture(simd) + string.Concat(parts) + (simd.IsSupported(InstructionSet.ArmSve) ? SveWidthOption : "");
+			// Clang switches the widening products of half precision numbers on with '+fp16' from ARMv8.4 on
+			// (Clang 15 and 22: -march=armv8.5-a+fp16 has 'fp16fml'), and a function of the IR has them only
+			// with their own extension, so they are taken away again, behind everything that is added
+			string noWidening = ArmArchitecture(simd) == "armv8.5-a" && simd.IsSupported(InstructionSet.ArmFp16) && !simd.IsSupported(InstructionSet.ArmFp16Fml) ? "+nofp16fml" : "";
+			return parts.Length == 0 ? "" : " -march=" + ArmArchitecture(simd) + string.Concat(parts) + noWidening + (simd.IsSupported(InstructionSet.ArmSve) ? SveWidthOption : "");
 		}
-		if (simd.IsSupported(InstructionSet.RiscVVector)) return RiscVectorOption;
+		if (simd.IsSupported(InstructionSet.RiscVVector)) return RiscVectorOption + string.Concat(riscExtensions.Where(entry => simd.IsSupported(entry.Set)).Select(entry => entry.Option));
 		return string.Concat(sets.Where(entry => simd.IsSupported(entry.Set)).Select(entry => " " + entry.Options));
 	}
 
@@ -228,6 +237,32 @@ internal static class LlvmSimd
 	/// </summary>
 	private const string RiscVectorOption = " -march=rv64gcv";
 	private const string RiscVectorFeatures = "+64bit,+a,+c,+d,+f,+i,+m,+relax,+v,+zaamo,+zalrsc,+zca,+zcd,+zicsr,+zifencei,+zmmul,+zve32f,+zve32x,+zve64d,+zve64f,+zve64x,+zvl128b,+zvl32b,+zvl64b";
+
+	/// <summary>
+	/// The extensions of RISC-V (--simd-extension): the part of -march Clang takes for each, behind the
+	/// architecture and with '_' in front of it, the features Clang 23 then gives a function of C, and the
+	/// macro both compilers define for it. Zbc brings 'zbkc' with it, the two products of it that the
+	/// cryptography extensions have too. And Clang names one feature more, 'b', for a function that has Zba,
+	/// Zbb and Zbs together (<see cref="RiscFeaturesOf"/>). Zvl256b is the width of the vector registers, which
+	/// the compilers take as the length of a vector that fits one register.
+	/// </summary>
+	private static readonly (InstructionSet Set, string Option, string Features, string Macro)[] riscExtensions =
+	[
+		(InstructionSet.RiscVZba, "_zba", ",+zba", "__riscv_zba"),
+		(InstructionSet.RiscVZbb, "_zbb", ",+zbb", "__riscv_zbb"),
+		(InstructionSet.RiscVZbc, "_zbc", ",+zbc,+zbkc", "__riscv_zbc"),
+		(InstructionSet.RiscVZbs, "_zbs", ",+zbs", "__riscv_zbs"),
+		(InstructionSet.RiscVVector256, "_zvl256b", ",+zvl256b", "__riscv_zvl256b")
+	];
+
+	/// <summary>The features of a function of a build for RISC-V, as Clang writes them for the options of <see cref="ClangOptions"/>.</summary>
+	private static string RiscFeaturesOf(SimdDescription simd)
+	{
+		if (!simd.IsSupported(InstructionSet.RiscVVector)) return RiscFeatures;
+		string extensions = string.Concat(riscExtensions.Where(entry => simd.IsSupported(entry.Set)).Select(entry => entry.Features));
+		bool all = simd.IsSupported(InstructionSet.RiscVZba) && simd.IsSupported(InstructionSet.RiscVZbb) && simd.IsSupported(InstructionSet.RiscVZbs);
+		return RiscVectorFeatures + extensions + (all ? ",+b" : "");
+	}
 
 	/// <summary>
 	/// What a module says about the whole of itself, as the last lines of its file; empty for most. RISC-V:
@@ -275,7 +310,7 @@ internal static class LlvmSimd
 		if (architecture == TargetArchitecture.Arm64 && mac) return "uwtable(sync) \"frame-pointer\"=\"non-leaf\" " + (ofClang ?? "\"target-cpu\"=\"apple-m1\"");
 
 		// RISC-V: RV64GC, the processor Linux distributions are built for, as Clang 23 names its features
-		if (architecture == TargetArchitecture.RiscV64) return "\"target-cpu\"=\"generic-rv64\" \"target-features\"=\"" + (simd.IsSupported(InstructionSet.RiscVVector) ? RiscVectorFeatures : RiscFeatures) + RiscUnalignedReads + "\"";
+		if (architecture == TargetArchitecture.RiscV64) return "\"target-cpu\"=\"generic-rv64\" \"target-features\"=\"" + RiscFeaturesOf(simd) + RiscUnalignedReads + "\"";
 		// Windows: the same processor without the atomic operations of the C library, which Clang does not ask for there
 		// The extensions (--simd-extension) are features of their own, which Clang writes for the parts of
 		// -march of ClangOptions.
@@ -408,6 +443,13 @@ internal static class LlvmSimd
 		if (simd.IsSupported(InstructionSet.RiscVVector))
 		{
 			yield return ("!defined(__riscv_vector)", "the IR of the program was generated for the SIMD level " + simd.BuildLevel + ", which has the vector extension of RISC-V, but this file is compiled without it");
+			foreach (var entry in riscExtensions)
+			{
+				string name = entry.Option.Substring(1);
+				yield return simd.IsSupported(entry.Set)
+					? ("!defined(" + entry.Macro + ")", "the IR of the program was generated with the SIMD extension " + name + ", but this file is compiled without it")
+					: ("defined(" + entry.Macro + ")", "this file is compiled with the extension " + name + " of RISC-V, but the IR of the program was generated without it");
+			}
 		}
 	}
 
@@ -439,6 +481,24 @@ internal static class LlvmSimd
 					ResolvedTypeKind.UInt64 => "U64X1",
 					ResolvedTypeKind.Single => "F32X2",
 					ResolvedTypeKind.Double => simd.Is64Bit ? "F64X1" : null,
+					_ => null
+				};
+			}
+			// RISC-V with registers of 256 bits has a type of twice the width for each element type
+			if (type.VectorBits == 256 && simd.IsRiscV && simd.IsSupported(InstructionSet.RiscVVector256))
+			{
+				return type.GenericArguments[0].Kind switch
+				{
+					ResolvedTypeKind.SByte => "S8X32",
+					ResolvedTypeKind.Byte => "U8X32",
+					ResolvedTypeKind.Int16 => "S16X16",
+					ResolvedTypeKind.UInt16 => "U16X16",
+					ResolvedTypeKind.Int32 => "S32X8",
+					ResolvedTypeKind.UInt32 => "U32X8",
+					ResolvedTypeKind.Int64 or ResolvedTypeKind.IntPtr => "S64X4",
+					ResolvedTypeKind.UInt64 or ResolvedTypeKind.UIntPtr => "U64X4",
+					ResolvedTypeKind.Single => "F32X8",
+					ResolvedTypeKind.Double => "F64X4",
 					_ => null
 				};
 			}

@@ -223,6 +223,8 @@ internal static partial class Program
 		TestSveBitperm();
 		TestX86();
 		TestSme();
+		TestHalf();
+		TestRiscV();
 
 		Console.WriteLine(failures == 0 ? "all intrinsics agree with the plain code" : failures.ToString() + " mismatches");
 		return failures;

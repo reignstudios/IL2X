@@ -221,7 +221,23 @@ namespace IL2X
 		/// classes for RISC-V: the set is what the vector types of a build for rv64gcv run on, through the
 		/// internal class IL2X.Runtime.RiscVVector.
 		/// </summary>
-		RiscVVector = 96
+		RiscVVector = 96,
+		/// <summary>The conversions between half precision numbers and floats in the vector registers of ARM64 (FCVTL, FCVTN), which every CPU of the level armv8-a has: the class System.Runtime.Intrinsics.Extensions.Arm.HalfConvert.</summary>
+		ArmHalfConvert,
+		/// <summary>FEAT_FP16 of ARM64, arithmetic on half precision numbers (--simd-extension fp16): the class System.Runtime.Intrinsics.Extensions.Arm.Fp16.</summary>
+		ArmFp16,
+		/// <summary>FEAT_FHM of ARM64, products of half precision numbers added to floats (--simd-extension fp16fml): the class System.Runtime.Intrinsics.Extensions.Arm.Fp16Fml.</summary>
+		ArmFp16Fml,
+		/// <summary>Zba of RISC-V, a number shifted by 1 to 3 bits and added (--simd-extension zba): the class System.Runtime.Intrinsics.Extensions.RiscV.Zba.</summary>
+		RiscVZba,
+		/// <summary>Zbb of RISC-V, the basic bit manipulation: counts of bits, minimum and maximum, rotations, bytes reversed (--simd-extension zbb): the class System.Runtime.Intrinsics.Extensions.RiscV.Zbb.</summary>
+		RiscVZbb,
+		/// <summary>Zbc of RISC-V, the product of two polynomials (--simd-extension zbc): the class System.Runtime.Intrinsics.Extensions.RiscV.Zbc.</summary>
+		RiscVZbc,
+		/// <summary>Zbs of RISC-V, one bit of a number cleared, read, inverted or set (--simd-extension zbs): the class System.Runtime.Intrinsics.Extensions.RiscV.Zbs.</summary>
+		RiscVZbs,
+		/// <summary>The vector extension of RISC-V on registers of at least 256 bits (Zvl256b; --simd-extension zvl256b). The set is what Vector256 and Vector&lt;T&gt; run on in such a build, through the internal class IL2X.Runtime.RiscVVector256.</summary>
+		RiscVVector256
 	}
 
 	/// <summary>

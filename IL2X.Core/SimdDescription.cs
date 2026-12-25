@@ -42,7 +42,9 @@ public enum VectorSet
 	/// <summary>128 bit instructions of ARM (NEON). Needs armv8-a, or armv7-a with the extension neon.</summary>
 	Neon,
 	/// <summary>The vector extension of RISC-V, on 128 bits (every CPU with the extension has registers that wide). Needs rv64gcv.</summary>
-	Rvv
+	Rvv,
+	/// <summary>The vector extension of RISC-V on 256 bits, for a CPU with registers that wide. Needs rv64gcv with the extension zvl256b.</summary>
+	Rvv256
 }
 
 /// <summary>
@@ -107,7 +109,7 @@ public sealed class SimdDescription
 		("x86-64-v2", x86, [InstructionSet.Sse3, InstructionSet.Ssse3, InstructionSet.Sse41, InstructionSet.Sse42, InstructionSet.Popcnt]),
 		("x86-64-v3", x86, [InstructionSet.Avx, InstructionSet.Avx2, InstructionSet.Fma, InstructionSet.Bmi1, InstructionSet.Bmi2, InstructionSet.Lzcnt, InstructionSet.F16c]),
 		("x86-64-v4", x86, [InstructionSet.Avx512F, InstructionSet.Avx512BW, InstructionSet.Avx512CD, InstructionSet.Avx512DQ]),
-		("armv8-a", arm64, [InstructionSet.ArmBase, InstructionSet.AdvSimd]),
+		("armv8-a", arm64, [InstructionSet.ArmBase, InstructionSet.AdvSimd, InstructionSet.ArmHalfConvert]),
 		("armv9-a", arm64, [InstructionSet.ArmCrc32, InstructionSet.ArmRdm, InstructionSet.ArmDp, InstructionSet.ArmFcma, InstructionSet.ArmJscvt, InstructionSet.ArmFrintts]),
 		("armv7-a", arm, [InstructionSet.ArmBase]),
 		("rv64gcv", riscv64, [InstructionSet.RiscVVector]),
@@ -234,6 +236,23 @@ public sealed class SimdDescription
 		// Apple have them). Run on the Apple M6 only: no test machine with Linux has SME.
 		("sme2", arm64, "armv8-a", [InstructionSet.ArmSme2]),
 		("smef64f64", arm64, "armv8-a", [InstructionSet.ArmSme2, InstructionSet.ArmSmeF64f64]),
+		// Half precision numbers (the classes Fp16 and Fp16Fml of System.Runtime.Intrinsics.Extensions.Arm): the
+		// arithmetic is an option of ARMv8.2 and of every later architecture, ARMv9 included, and the widening
+		// products need it, as in both compilers. The conversions to and from float are in the level.
+		("fp16", arm64, "armv8-a", [InstructionSet.ArmFp16]),
+		("fp16fml", arm64, "armv8-a", [InstructionSet.ArmFp16, InstructionSet.ArmFp16Fml]),
+
+		// The bit manipulation extensions of RISC-V (the classes Zba, Zbb, Zbc and Zbs of
+		// System.Runtime.Intrinsics.Extensions.RiscV). They work on the integer registers and have nothing to
+		// do with vectors, but an extension needs a level and RISC-V has the one. RVA22 requires Zba, Zbb and
+		// Zbs and leaves Zbc open; the SpacemiT X60 has all four.
+		("zba", riscv64, "rv64gcv", [InstructionSet.RiscVZba]),
+		("zbb", riscv64, "rv64gcv", [InstructionSet.RiscVZbb]),
+		("zbc", riscv64, "rv64gcv", [InstructionSet.RiscVZbc]),
+		("zbs", riscv64, "rv64gcv", [InstructionSet.RiscVZbs]),
+		// The width of the registers is an option of the vector extension and so an extension here, not a level.
+		// It is one of the two that give vector types other instructions (see Parse): Vector256 and Vector<T>.
+		("zvl256b", riscv64, "rv64gcv", [InstructionSet.RiscVVector256]),
 	];
 
 	/// <summary>
@@ -261,13 +280,6 @@ public sealed class SimdDescription
 		(InstructionSet.ArmSveI8mm, InstructionSet.ArmI8mm),
 		(InstructionSet.ArmSveBf16, InstructionSet.ArmBf16),
 	];
-
-	/// <summary>
-	/// Names kept for extensions IL2X has no code for yet, each with what it will be: RISC-V with vector
-	/// registers of at least 256 bits, on which Vector256 would run. A width of the registers is an option of
-	/// the vector extension and so an extension here, not a level.
-	/// </summary>
-	private static readonly (string Name, string What)[] reservedExtensions = [("zvl256b", "RISC-V with vector registers of at least 256 bits")];
 
 	/// <summary>The level a set of <see cref="VectorSet"/> of x86 needs, as an index into the x86 rows of <see cref="levels"/>; -1 for none.</summary>
 	private static int LevelIndex(VectorSet set) => set switch
@@ -375,7 +387,9 @@ public sealed class SimdDescription
 	///
 	/// On RISC-V the level gives Vector128 the vector extension (<see cref="VectorSet.Rvv"/>), on 128 bits
 	/// whatever the width of the registers of the CPU, and the wider types and Vector&lt;T&gt; run on it as on
-	/// ARM. .NET itself has no vector code for RISC-V.
+	/// ARM. .NET itself has no vector code for RISC-V. The extension zvl256b says that the registers have at
+	/// least 256 bits and gives Vector256 and Vector&lt;T&gt; those (<see cref="VectorSet.Rvv256"/>), as
+	/// x86-64-v3 gives them AVX2; Vector512 is two Vector256 halves then.
 	/// </summary>
 	public VectorSet VectorChoice(VectorType type) => vectorChoices[(int)type];
 
@@ -393,7 +407,8 @@ public sealed class SimdDescription
 	{
 		if (!IsSupported(instructionSet)) return false;
 		if (IsArm) return VectorChoice(type) == VectorSet.Neon;
-		if (IsRiscV) return VectorChoice(type) == VectorSet.Rvv;
+		// a type on the 256 bit form uses the 128 bit form too (its halves, and what Vector128 does for it)
+		if (IsRiscV) return instructionSet == InstructionSet.RiscVVector256 ? VectorChoice(type) == VectorSet.Rvv256 : VectorChoice(type) is VectorSet.Rvv or VectorSet.Rvv256;
 
 		// the x86 levels are the first rows of the table, so an index is a level there
 		int highest = VectorChoice(type) switch
@@ -421,7 +436,7 @@ public sealed class SimdDescription
 	public bool IsVector128Accelerated => VectorChoice(VectorType.Vector128) is VectorSet.Sse2 or VectorSet.Sse42 or VectorSet.Neon or VectorSet.Rvv;
 
 	/// <summary>Vector256 operations run on 256 bit instructions. As in .NET this needs AVX2 (AVX alone has no integer operations).</summary>
-	public bool IsVector256Accelerated => VectorChoice(VectorType.Vector256) == VectorSet.Avx2;
+	public bool IsVector256Accelerated => VectorChoice(VectorType.Vector256) is VectorSet.Avx2 or VectorSet.Rvv256;
 
 	/// <summary>
 	/// Vector512 operations run on 512 bit instructions. As in .NET this needs x86-64-v4 (AVX-512 F, BW, CD, DQ
@@ -437,7 +452,7 @@ public sealed class SimdDescription
 	/// Size of System.Numerics.Vector&lt;T&gt;: 256 bits on AVX2 and 128 bits otherwise. As in .NET it stays at
 	/// 256 bits with AVX-512; programs that want 512 bit vectors use Vector512.
 	/// </summary>
-	public int VectorBits => VectorChoice(VectorType.Vector) == VectorSet.Avx2 ? 256 : 128;
+	public int VectorBits => VectorChoice(VectorType.Vector) is VectorSet.Avx2 or VectorSet.Rvv256 ? 256 : 128;
 
 	/// <summary>
 	/// The processor of this machine: the one its system runs on, not the one this process was built for. They
@@ -512,11 +527,6 @@ public sealed class SimdDescription
 		{
 			string name = part.Trim().ToLowerInvariant();
 			if (name.Length == 0) throw new FormatException($"'{text.Trim()}' has an empty name in it (expected {ExtensionSyntax})");
-			int reserved = Array.FindIndex(reservedExtensions, entry => entry.Name == name);
-			if (reserved >= 0)
-			{
-				throw new FormatException($"The SIMD extension '{name}' ({reservedExtensions[reserved].What}) is reserved for later: IL2X has no code for it yet (expected {ExtensionSyntax})");
-			}
 			if (!Array.Exists(extensions, extension => extension.Name == name))
 			{
 				string hint = Array.Exists(levels, level => level.Name == name) || name == "none" ? $": '{name}' is a SIMD level, which --simd-level takes" : "";
@@ -563,7 +573,7 @@ public sealed class SimdDescription
 
 	/// <summary>The names of <see cref="VectorType"/> and <see cref="VectorSet"/> on the command line, in the order of their values.</summary>
 	private static readonly string[] vectorTypeNames = ["vector64", "vector128", "vector256", "vector512", "vector"];
-	private static readonly string[] vectorSetNames = ["software", "sse2", "sse4.2", "avx2", "avx512", "neon", "rvv"];
+	private static readonly string[] vectorSetNames = ["software", "sse2", "sse4.2", "avx2", "avx512", "neon", "rvv", "rvv256"];
 
 	/// <summary>What the documentation calls a vector type.</summary>
 	private static readonly string[] vectorTypeTitles = ["Vector64", "Vector128", "Vector256", "Vector512", "Vector<T>"];
@@ -628,10 +638,10 @@ public sealed class SimdDescription
 
 			if (set == VectorSet.Software) continue;
 			string title = vectorTypeTitles[(int)type];
-			if (set is VectorSet.Neon or VectorSet.Rvv)
+			if (set is VectorSet.Neon or VectorSet.Rvv or VectorSet.Rvv256)
 			{
 				int neon = OneSetLevelIndex(architecture);
-				if (neon < 0 || OneSet(architecture) != set)
+				if (neon < 0 || OneSet(architecture) != (set == VectorSet.Rvv256 ? VectorSet.Rvv : set))
 				{
 					var family = set == VectorSet.Neon ? arm64.Concat(arm) : riscv64;
 					throw new FormatException($"'{choiceText}': {vectorSetNames[(int)set]} is an instruction set of {string.Join(" and ", family.Select(ArchitectureName))}, but the target architecture is {ArchitectureName(architecture)}");
@@ -639,6 +649,10 @@ public sealed class SimdDescription
 				if (type == VectorType.Vector64)
 				{
 					throw new FormatException($"'{choiceText}': {title} has no code for an instruction set yet and only takes software");
+				}
+				if (set == VectorSet.Rvv256 && type == VectorType.Vector128)
+				{
+					throw new FormatException($"'{choiceText}': {vectorSetNames[(int)set]} is wider than {title}, which takes software or rvv");
 				}
 				buildIndex = Math.Max(buildIndex, neon);
 				continue;
@@ -702,6 +716,19 @@ public sealed class SimdDescription
 			}
 		}
 
+		// RISC-V: a vector type runs on 256 bits only in a build that names the width of the registers
+		bool wideNamed = givenExtensions.Any(extension => extensions[extension].Adds.Contains(InstructionSet.RiscVVector256));
+		if (!wideNamed)
+		{
+			foreach (var choice in given)
+			{
+				if (choice.Value == VectorSet.Rvv256)
+				{
+					throw new FormatException($"'{ChoiceText(choice.Key, choice.Value)}' needs --simd-extension zvl256b: registers of 256 bits are an option of the vector extension");
+				}
+			}
+		}
+
 		var sets = new List<InstructionSet>();
 		for (int i = 0; i <= buildIndex; ++i)
 		{
@@ -739,9 +766,13 @@ public sealed class SimdDescription
 		var widest128 = sets.Contains(InstructionSet.Sse42) ? VectorSet.Sse42 : VectorSet.Sse2;
 		choices[(int)VectorType.Vector128] = given.GetValueOrDefault(VectorType.Vector128, levelSets.Contains(InstructionSet.Sse2) ? widest128 : levelSets.Contains(InstructionSet.AdvSimd) ? VectorSet.Neon
 			: levelSets.Contains(InstructionSet.RiscVVector) ? VectorSet.Rvv : VectorSet.Software);
-		choices[(int)VectorType.Vector256] = Choose(VectorType.Vector256, levelSets.Contains(InstructionSet.Avx2), VectorSet.Avx2, VectorType.Vector128);
+		// the 256 bit instructions of the build: AVX2 of the level, or those of RISC-V the extension zvl256b names
+		var wide = wideNamed ? VectorSet.Rvv256 : VectorSet.Avx2;
+		string wideTitle = wideNamed ? "the 256 bit form of the vector extension" : "AVX2";
+		bool hasWide = wideNamed || levelSets.Contains(InstructionSet.Avx2);
+		choices[(int)VectorType.Vector256] = Choose(VectorType.Vector256, hasWide, wide, VectorType.Vector128);
 		choices[(int)VectorType.Vector512] = Choose(VectorType.Vector512, levelSets.Contains(InstructionSet.Avx512F), VectorSet.Avx512, VectorType.Vector256);
-		choices[(int)VectorType.Vector] = Choose(VectorType.Vector, levelSets.Contains(InstructionSet.Avx2), VectorSet.Avx2, VectorType.Vector128);
+		choices[(int)VectorType.Vector] = Choose(VectorType.Vector, hasWide, wide, VectorType.Vector128);
 
 		// A type below its own width runs on the next narrower type: it cannot be on anything but what that type
 		// is on. A type nobody named follows by itself above, unless the level gives it its own width.
@@ -752,21 +783,21 @@ public sealed class SimdDescription
 			if (set == ownWidth || set == needed) return;
 			throw new FormatException($"'{ChoiceText(type, set)}' needs '{ChoiceText(narrower, set)}': {vectorTypeTitles[(int)type]} {how} {vectorTypeTitles[(int)narrower]}, which is on {vectorSetNames[(int)needed]}");
 		}
-		RunsOn(VectorType.Vector256, VectorSet.Avx2, VectorType.Vector128, "without AVX2 is two halves of");
+		RunsOn(VectorType.Vector256, wide, VectorType.Vector128, $"without {wideTitle} is two halves of");
 		RunsOn(VectorType.Vector512, VectorSet.Avx512, VectorType.Vector256, "without AVX-512 is two halves of");
 
 		// Vector<T> has no code of its own: with 256 bits it is Vector256 and has to find that on AVX2, with 128
 		// bits it is Vector128.
 		var vector = choices[(int)VectorType.Vector];
-		if (vector == VectorSet.Avx2)
+		if (vector == wide)
 		{
 			var vector256 = choices[(int)VectorType.Vector256];
-			if (vector256 != VectorSet.Avx2)
+			if (vector256 != wide)
 			{
 				// who has to give way is the one that was not named: Vector<T> when the level gave it 256 bits
 				throw new FormatException(given.ContainsKey(VectorType.Vector)
-					? $"'{ChoiceText(VectorType.Vector, vector)}' needs '{ChoiceText(VectorType.Vector256, VectorSet.Avx2)}': Vector<T> with 256 bits runs on Vector256, which is on {vectorSetNames[(int)vector256]}"
-					: $"'{ChoiceText(VectorType.Vector256, vector256)}' needs '{ChoiceText(VectorType.Vector, choices[(int)VectorType.Vector128])}': Vector<T> has 256 bits in {name} and runs on Vector256, which would not be on AVX2");
+					? $"'{ChoiceText(VectorType.Vector, vector)}' needs '{ChoiceText(VectorType.Vector256, wide)}': Vector<T> with 256 bits runs on Vector256, which is on {vectorSetNames[(int)vector256]}"
+					: $"'{ChoiceText(VectorType.Vector256, vector256)}' needs '{ChoiceText(VectorType.Vector, choices[(int)VectorType.Vector128])}': Vector<T> has 256 bits in this build and runs on Vector256, which would not be on {wideTitle}");
 			}
 		}
 		else
