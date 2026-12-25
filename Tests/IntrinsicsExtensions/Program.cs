@@ -5,7 +5,7 @@ using System.Runtime.Intrinsics.Extensions.Arm;
 
 // The intrinsics classes of IL2X's own, for instructions .NET has no class for (System.Runtime.Intrinsics.Extensions.Arm): Sha512,
 // Sm3, I8mm, Bf16, Fcma, Frintts, Jscvt, Lut and Faminmax, and for SVE registers SveAes, SvePmull128, SveBitperm,
-// SveI8mm and SveBf16.
+// SveI8mm and SveBf16, and the whole operations of SME2 in Sme and SmeF64f64 (Sme.cs).
 //
 // As in the test HardwareIntrinsics, every operation is computed twice: by plain code, whose result is printed,
 // and by the intrinsic, when the build has its extension (--simd-extension). The two must agree; the exit
@@ -181,6 +181,8 @@ internal static partial class Program
 		if (SveBitperm.IsSupported) extensions += " svebitperm";
 		if (SveI8mm.IsSupported) extensions += " svei8mm";
 		if (SveBf16.IsSupported) extensions += " svebf16";
+		if (Sme.IsSupported) extensions += " sme2";
+		if (SmeF64f64.IsSupported) extensions += " smef64f64";
 		extensions += X86Classes();
 		Console.Error.WriteLine("extension classes this build has:" + (extensions.Length == 0 ? " none" : extensions));
 
@@ -220,6 +222,7 @@ internal static partial class Program
 		TestSvePmull128();
 		TestSveBitperm();
 		TestX86();
+		TestSme();
 
 		Console.WriteLine(failures == 0 ? "all intrinsics agree with the plain code" : failures.ToString() + " mismatches");
 		return failures;

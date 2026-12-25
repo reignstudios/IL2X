@@ -227,6 +227,13 @@ public sealed class SimdDescription
 		("sveaes", arm64, "armv8-a", [InstructionSet.ArmSve, InstructionSet.ArmSve2, InstructionSet.ArmSveAes]),
 		("svepmull128", arm64, "armv8-a", [InstructionSet.ArmSve, InstructionSet.ArmSve2, InstructionSet.ArmSveAes, InstructionSet.ArmSvePmull128]),
 		("svebitperm", arm64, "armv8-a", [InstructionSet.ArmSve, InstructionSet.ArmSve2, InstructionSet.ArmSveBitperm]),
+
+		// SME2: the matrix extension, with the streaming mode and the ZA array (the class Sme of
+		// System.Runtime.Intrinsics.Extensions.Arm; the CPUs of Apple from the M4 on). The outer products of
+		// double precision numbers are an option of a CPU with SME and bring SME2 with them here (the CPUs of
+		// Apple have them). Run on the Apple M6 only: no test machine with Linux has SME.
+		("sme2", arm64, "armv8-a", [InstructionSet.ArmSme2]),
+		("smef64f64", arm64, "armv8-a", [InstructionSet.ArmSme2, InstructionSet.ArmSmeF64f64]),
 	];
 
 	/// <summary>
@@ -476,6 +483,14 @@ public sealed class SimdDescription
 		if (IsSupported(InstructionSet.ArmSm4) && platform.Equals(PlatformDescription.MacOs))
 		{
 			return "The SIMD extension 'sm4' is not for macos: no CPU of Apple has the SM4 instructions";
+		}
+		if (IsSupported(InstructionSet.ArmSme2))
+		{
+			// Windows keeps no ZA array for a thread that IL2X knows of, and no C compiler of it was tried
+			if (platform.WindowsVersion != null) return $"SME (the SIMD extensions 'sme2' and 'smef64f64') is for macOS and Linux, not for {platform.Id}";
+			// a build with SVE is one for registers of 128 bits, and the compilers would take the registers of
+			// the streaming mode for that wide too
+			if (IsSupported(InstructionSet.ArmSve)) return "SME (the SIMD extensions 'sme2' and 'smef64f64') is not for a build with SVE yet: the registers of the streaming mode have a width of their own";
 		}
 		return null;
 	}

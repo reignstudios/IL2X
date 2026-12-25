@@ -1664,6 +1664,200 @@ IL2X_SIMD_INLINE int16x8x2_t il2x_neon_pair_s16(int16x8_t first, int16x8_t secon
 #endif
 
 /*
+ * SME2 (--simd-extension sme2; the class System.Runtime.Intrinsics.Extensions.Arm.Sme). The instructions run in
+ * the streaming mode of the CPU, which has registers of its own width (512 bits on the CPUs of Apple) and, on
+ * those CPUs, none of the NEON instructions the rest of a program is made of. So no method of the class is an
+ * instruction: each function here is a whole operation over memory, which enters the mode, works and leaves
+ * it (__arm_locally_streaming), with the ZA array as its own (__arm_new("za")) where it uses it. A function
+ * calls nothing, so nothing of the program runs in the mode.
+ *
+ * The results do not depend on the width of the registers: a sum of products is added up in the order of
+ * its terms, each term with one rounding (FMOPA and FMLA are fused), and the dot product of floating point
+ * numbers keeps a fixed number of running sums (16 of float, 8 of double), which it adds in pairs at the
+ * end. With registers below 512 bits those sums go through memory; that path was not run (no test machine).
+ */
+#if defined(IL2X_SIMD_ARM64) && defined(__ARM_FEATURE_SME2)
+#include <arm_sme.h>
+
+/*
+ * Never part of its caller: what the compiler keeps in a vector register across the end of the mode it
+ * reads back with an instruction of the mode (see the dot product below), and code of a caller that was
+ * mixed into such a function could be kept that way too.
+ */
+#define IL2X_SME_OPERATION __arm_locally_streaming __arm_new("za") static __attribute__((__noinline__, __unused__))
+#define IL2X_SME_STREAMING __arm_locally_streaming static __attribute__((__noinline__, __unused__))
+/*
+ * The outer products of double precision numbers are an option of SME (FEAT_SME_F64F64, --simd-extension
+ * smef64f64), and neither compiler defines a macro for it: the functions with them say so themselves, and
+ * are only called in a build that has the option.
+ */
+#define IL2X_SME_SINGLE
+#define IL2X_SME_DOUBLE __attribute__((target("+sme-f64f64")))
+
+/* the width of the registers in streaming mode, in bits; RDSVL needs no mode */
+IL2X_SIMD_INLINE int32_t il2x_sme_vector_bits(void) { return (int32_t)(svcntsb() * 8); }
+
+/*
+ * destination[row, column] = left[row] * right[column] + destination[row, column], or the same with the
+ * product negated: one FMOPA or FMOPS for each block of the ZA tile 0, whose lines are read from the
+ * destination and written back.
+ */
+#define IL2X_SME_OUTER(option_, name_, type_, vector_, bits_, suffix_, count_, tileMask_) \
+	option_ IL2X_SME_OPERATION void name_(const type_* left, int32_t rowCount, const type_* right, int32_t columnCount, type_* destination, int32_t subtract) \
+	{ \
+		uint64_t width = count_(), rows = (uint64_t)rowCount, columns = (uint64_t)columnCount, row, column, line; \
+		for (row = 0; row < rows; row += width) \
+		{ \
+			svbool_t rowMask = svwhilelt_b##bits_##_u64(row, rows); \
+			uint64_t lines = rows - row < width ? rows - row : width; \
+			vector_ leftPart = svld1_##suffix_(rowMask, left + row); \
+			for (column = 0; column < columns; column += width) \
+			{ \
+				svbool_t columnMask = svwhilelt_b##bits_##_u64(column, columns); \
+				type_* block = destination + row * columns + column; \
+				for (line = 0; line < lines; line++) svld1_hor_za##bits_(0, (uint32_t)line, columnMask, block + line * columns); \
+				if (subtract) svmops_za##bits_##_##suffix_##_m(0, rowMask, columnMask, leftPart, svld1_##suffix_(columnMask, right + column)); \
+				else svmopa_za##bits_##_##suffix_##_m(0, rowMask, columnMask, leftPart, svld1_##suffix_(columnMask, right + column)); \
+				for (line = 0; line < lines; line++) svst1_hor_za##bits_(0, (uint32_t)line, columnMask, block + line * columns); \
+			} \
+		} \
+	}
+IL2X_SME_OUTER(IL2X_SME_SINGLE, il2x_sme_outer_f32, float, svfloat32_t, 32, f32, svcntw, 0x11)
+IL2X_SME_OUTER(IL2X_SME_DOUBLE, il2x_sme_outer_f64, double, svfloat64_t, 64, f64, svcntd, 0x01)
+
+/*
+ * destination (rows x columns) = left (rows x inner) * right (inner x columns), or that added to the
+ * destination, all three row by row in memory. A block of the destination is tile 0. The rows of left that
+ * belong to it are read into the lines of tile 1, so that a column of tile 1 is a column of left (streaming
+ * mode has no instruction that gathers), and one FMOPA adds the products of such a column and a row of right.
+ */
+#define IL2X_SME_MULTIPLY(option_, name_, type_, vector_, bits_, suffix_, count_, accumulator_) \
+	option_ IL2X_SME_OPERATION void name_(const type_* left, const type_* right, type_* destination, int32_t rowCount, int32_t innerCount, int32_t columnCount, int32_t add) \
+	{ \
+		uint64_t width = count_(), rows = (uint64_t)rowCount, inner = (uint64_t)innerCount, columns = (uint64_t)columnCount, row, column, at, line, k; \
+		for (row = 0; row < rows; row += width) \
+		{ \
+			svbool_t rowMask = svwhilelt_b##bits_##_u64(row, rows); \
+			uint64_t lines = rows - row < width ? rows - row : width; \
+			for (column = 0; column < columns; column += width) \
+			{ \
+				svbool_t columnMask = svwhilelt_b##bits_##_u64(column, columns); \
+				type_* block = destination + row * columns + column; \
+				if (add) { for (line = 0; line < lines; line++) svld1_hor_za##bits_(0, (uint32_t)line, columnMask, block + line * columns); } \
+				else svzero_mask_za(accumulator_); \
+				for (at = 0; at < inner; at += width) \
+				{ \
+					svbool_t innerMask = svwhilelt_b##bits_##_u64(at, inner); \
+					uint64_t count = inner - at < width ? inner - at : width; \
+					for (line = 0; line < lines; line++) svld1_hor_za##bits_(1, (uint32_t)line, innerMask, left + (row + line) * inner + at); \
+					for (k = 0; k < count; k++) \
+					{ \
+						svmopa_za##bits_##_##suffix_##_m(0, rowMask, columnMask, \
+							svread_ver_za##bits_##_##suffix_##_m(svdup_##suffix_(0), rowMask, 1, (uint32_t)k), \
+							svld1_##suffix_(columnMask, right + (at + k) * columns + column)); \
+					} \
+				} \
+				for (line = 0; line < lines; line++) svst1_hor_za##bits_(0, (uint32_t)line, columnMask, block + line * columns); \
+			} \
+		} \
+	}
+IL2X_SME_MULTIPLY(IL2X_SME_SINGLE, il2x_sme_multiply_f32, float, svfloat32_t, 32, f32, svcntw, 0x11)
+IL2X_SME_MULTIPLY(IL2X_SME_DOUBLE, il2x_sme_multiply_f64, double, svfloat64_t, 64, f64, svcntd, 0x01)
+
+/*
+ * The dot product of floating point numbers: element i is added to running sum i modulo 16 (8 for double)
+ * as left[i] * right[i] with one rounding, and the sums are then added in pairs (0+1, 2+3, ..., then those
+ * in pairs, and so on). The result is written to memory and not returned: Apple Clang 21 computes a
+ * floating point number such a function returns after it has left streaming mode, with instructions that
+ * exist only in that mode on a CPU of Apple (the program ends with an illegal instruction at -O2).
+ */
+#define IL2X_SME_DOT_FLOAT(name_, type_, vector_, bits_, suffix_, count_, sums_) \
+	IL2X_SME_STREAMING void name_(const type_* left, const type_* right, int64_t length, type_* result) \
+	{ \
+		type_ sums[sums_]; \
+		uint64_t lanes = count_(), total = (uint64_t)length, at; \
+		int i, step; \
+		for (i = 0; i < sums_; i++) sums[i] = 0; \
+		if (lanes >= sums_) \
+		{ \
+			svbool_t all = svwhilelt_b##bits_##_u64(0, sums_); \
+			vector_ running = svdup_##suffix_(0); \
+			for (at = 0; at < total; at += sums_) \
+			{ \
+				svbool_t mask = svand_b_z(all, all, svwhilelt_b##bits_##_u64(at, total)); \
+				running = svmla_##suffix_##_m(mask, running, svld1_##suffix_(mask, left + at), svld1_##suffix_(mask, right + at)); \
+			} \
+			svst1_##suffix_(all, sums, running); \
+		} \
+		else \
+		{ \
+			svbool_t all = svptrue_b##bits_(); \
+			for (at = 0; at < total; at += lanes) \
+			{ \
+				svbool_t mask = svwhilelt_b##bits_##_u64(at, total); \
+				type_* part = sums + (at & (sums_ - 1)); \
+				svst1_##suffix_(all, part, svmla_##suffix_##_m(mask, svld1_##suffix_(all, part), svld1_##suffix_(mask, left + at), svld1_##suffix_(mask, right + at))); \
+			} \
+		} \
+		for (step = 1; step < sums_; step *= 2) \
+		{ \
+			for (i = 0; i < sums_; i += 2 * step) sums[i] += sums[i + step]; \
+		} \
+		*result = sums[0]; \
+	}
+IL2X_SME_DOT_FLOAT(il2x_sme_dot_f32, float, svfloat32_t, 32, f32, svcntw, 16)
+IL2X_SME_DOT_FLOAT(il2x_sme_dot_f64, double, svfloat64_t, 64, f64, svcntd, 8)
+
+/*
+ * The dot product of bytes, as a 64 bit number: SME2 adds the products of four vectors at once to four
+ * lines of the ZA array, four products for each element of 32 bits. Such an element holds 8192 rounds of
+ * them, so the lines are added up and cleared in time.
+ */
+#define IL2X_SME_DOT_BYTES(name_, type_, result_, vector_, suffix_, sum_) \
+	IL2X_SME_OPERATION result_ name_(const type_* left, const type_* right, int64_t length) \
+	{ \
+		uint64_t total = (uint64_t)length, at = 0, step = svcntb() * 4; \
+		uint32_t rounds = 0; \
+		result_ result = 0; \
+		svzero_za(); \
+		while (at < total) \
+		{ \
+			svcount_t mask = svwhilelt_c8_u64(at, total, 4); \
+			svdot_za32_##suffix_##_vg1x4(0, svld1_##suffix_##_x4(mask, left + at), svld1_##suffix_##_x4(mask, right + at)); \
+			at += step; \
+			if (++rounds == 8192 || at >= total) \
+			{ \
+				vector_ lines = svread_za32_##sum_##_vg1x4(0); \
+				svbool_t all = svptrue_b32(); \
+				result += (result_)svaddv_##sum_(all, svget4_##sum_(lines, 0)) + (result_)svaddv_##sum_(all, svget4_##sum_(lines, 1)) \
+					+ (result_)svaddv_##sum_(all, svget4_##sum_(lines, 2)) + (result_)svaddv_##sum_(all, svget4_##sum_(lines, 3)); \
+				svzero_za(); \
+				rounds = 0; \
+			} \
+		} \
+		return result; \
+	}
+IL2X_SME_DOT_BYTES(il2x_sme_dot_s8, int8_t, int64_t, svint32x4_t, s8, s32)
+IL2X_SME_DOT_BYTES(il2x_sme_dot_u8, uint8_t, uint64_t, svuint32x4_t, u8, u32)
+
+/* The dot product of 16 bit numbers, as a 64 bit number: four products for each element of 64 bits (SDOT, UDOT). */
+#define IL2X_SME_DOT_WORDS(name_, type_, result_, vector_, suffix_, sum_) \
+	IL2X_SME_STREAMING result_ name_(const type_* left, const type_* right, int64_t length) \
+	{ \
+		uint64_t total = (uint64_t)length, at, step = svcnth(); \
+		vector_ running = svdup_##sum_(0); \
+		for (at = 0; at < total; at += step) \
+		{ \
+			svbool_t mask = svwhilelt_b16_u64(at, total); \
+			running = svdot_##sum_(running, svld1_##suffix_(mask, left + at), svld1_##suffix_(mask, right + at)); \
+		} \
+		return (result_)svaddv_##sum_(svptrue_b64(), running); \
+	}
+IL2X_SME_DOT_WORDS(il2x_sme_dot_s16, int16_t, int64_t, svint64_t, s16, s64)
+IL2X_SME_DOT_WORDS(il2x_sme_dot_u16, uint16_t, uint64_t, svuint64_t, u16, u64)
+#endif
+
+/*
  * SVE: the functions of System.Runtime.Intrinsics.Arm.Sve (--simd-extension sve).
  *
  * The vectors of that class are Vector<T>, which has 128 bits on ARM and is the struct of Vector128<T>, so a

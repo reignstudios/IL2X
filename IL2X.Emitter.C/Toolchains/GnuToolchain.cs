@@ -489,6 +489,10 @@ internal sealed class GnuToolchain : CToolchain
 		if (bf16) later.Add("+bf16");
 		if (simd.IsSupported(InstructionSet.ArmLut)) later.Add("+lut");
 		if (simd.IsSupported(InstructionSet.ArmFaminmax)) later.Add("+faminmax");
+		// SME2 and the outer products of double precision numbers, under the names both compilers have (Clang
+		// from version 18 on, GCC from 14 on; tried with Apple Clang 21 only)
+		if (simd.IsSupported(InstructionSet.ArmSme2)) later.Add("+sme2");
+		if (simd.IsSupported(InstructionSet.ArmSmeF64f64)) later.Add("+sme-f64f64");
 		bool v9 = simd.IsArmV9;
 		if (OperatingSystem.IsMacOS() && !v9) return later.Count == 0 ? "" : " -mcpu=apple-m1" + string.Concat(later);
 

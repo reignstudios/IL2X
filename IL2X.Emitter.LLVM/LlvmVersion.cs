@@ -80,6 +80,8 @@ internal sealed class LlvmVersion
 		InstructionSet.X86Sha512 => 17,
 		InstructionSet.X86Sm3 => 17,
 		InstructionSet.X86Sm4 => 17,
+		InstructionSet.ArmSme2 => 18,
+		InstructionSet.ArmSmeF64f64 => 18,
 		_ => Oldest
 	};
 

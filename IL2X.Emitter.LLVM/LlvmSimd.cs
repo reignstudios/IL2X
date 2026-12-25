@@ -139,7 +139,11 @@ internal static class LlvmSimd
 		(InstructionSet.ArmSveAes, "+sve2-aes", ["sve2-aes"], "__ARM_FEATURE_SVE2_AES"),
 		(InstructionSet.ArmSveBitperm, "+sve2-bitperm", ["sve2-bitperm"], "__ARM_FEATURE_SVE2_BITPERM"),
 		(InstructionSet.ArmSveI8mm, "", [], "__ARM_FEATURE_SVE_MATMUL_INT8"),
-		(InstructionSet.ArmSveBf16, "", [], "__ARM_FEATURE_SVE_BF16")
+		(InstructionSet.ArmSveBf16, "", [], "__ARM_FEATURE_SVE_BF16"),
+		// what Clang 22 writes for '+sme2' on top of ARMv8.0, and for '+sme-f64f64' on top of that; it defines
+		// no macro for the second
+		(InstructionSet.ArmSme2, "+sme2", ["bf16", "fullfp16", "sme", "sme2"], "__ARM_FEATURE_SME2"),
+		(InstructionSet.ArmSmeF64f64, "+sme-f64f64", ["sme-f64f64"], "")
 	];
 
 	/// <summary>
@@ -147,7 +151,7 @@ internal static class LlvmSimd
 	/// there they are added to that CPU by name (-mcpu=apple-m1+i8mm), where every other extension is part of
 	/// it and needs no option.
 	/// </summary>
-	private static readonly InstructionSet[] afterFirstOfApple = [InstructionSet.ArmI8mm, InstructionSet.ArmBf16, InstructionSet.ArmLut, InstructionSet.ArmFaminmax];
+	private static readonly InstructionSet[] afterFirstOfApple = [InstructionSet.ArmI8mm, InstructionSet.ArmBf16, InstructionSet.ArmLut, InstructionSet.ArmFaminmax, InstructionSet.ArmSme2, InstructionSet.ArmSmeF64f64];
 
 	/// <summary>
 	/// The architecture Clang is told for a build with extensions: the one the newest of them is a part of

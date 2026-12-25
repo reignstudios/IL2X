@@ -203,6 +203,17 @@ namespace IL2X
 		/// System.Runtime.Intrinsics.Extensions.Arm.SveBf16.
 		/// </summary>
 		ArmSveBf16,
+		/// <summary>
+		/// SME2, the matrix extension of ARMv9.2 with its second version (--simd-extension sme2): the instructions
+		/// of the streaming mode and of the ZA array. No class has them as methods, since no other code can run
+		/// in that mode: the class System.Runtime.Intrinsics.Extensions.Arm.Sme has whole operations made of them.
+		/// </summary>
+		ArmSme2,
+		/// <summary>
+		/// The outer products of double precision numbers of SME (FEAT_SME_F64F64; --simd-extension smef64f64,
+		/// which brings <see cref="ArmSme2"/> with it): the class System.Runtime.Intrinsics.Extensions.Arm.SmeF64f64.
+		/// </summary>
+		ArmSmeF64f64,
 
 		// ---- RISC-V ----
 		/// <summary>
