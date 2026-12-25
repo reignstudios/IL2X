@@ -10,7 +10,7 @@ using System.Runtime.Intrinsics.Arm;
 /// The methods of System.Runtime.Intrinsics.Arm.Sve that IL2X has, for each element type they exist for.
 /// Every result is printed as the bits of its elements, so that nothing depends on how a number is written.
 ///
-/// The expected output of a build with --simd-extension sve (ExpectedOutput.arm64-v1+sve.txt) is what .NET
+/// The expected output of a build with --simd-extension sve (ExpectedOutput.armv8-a+sve.txt) is what .NET
 /// itself printed for this file on a CPU with SVE registers of 128 bits (.NET 11 on a Cortex-A720): the file
 /// builds as a .NET program as it is. A build without the extension prints one line.
 ///

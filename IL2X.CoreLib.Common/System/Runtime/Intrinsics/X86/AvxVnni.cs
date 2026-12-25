@@ -4,7 +4,7 @@ namespace System.Runtime.Intrinsics.X86
 {
 	/// <summary>
 	/// AVX-VNNI: products of bytes or of 16 bit numbers, added up into 32 bit numbers in one instruction. It is
-	/// part of no level of --simd (x86-64-v3 does not have it): IsSupported is true in a build with
+	/// part of no level of --simd-level (x86-64-v3 does not have it): IsSupported is true in a build with
 	/// --simd-extension avxvnni, and without it the methods throw PlatformNotSupportedException.
 	/// </summary>
 	[InstructionSet(InstructionSet.AvxVnni)]

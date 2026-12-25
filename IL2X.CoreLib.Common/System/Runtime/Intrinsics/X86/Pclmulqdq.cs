@@ -4,7 +4,7 @@ using IL2X;
 namespace System.Runtime.Intrinsics.X86
 {
 	/// <summary>
-	/// PCLMULQDQ: the product of two polynomials of 64 bits. It is part of no level of --simd: IsSupported is
+	/// PCLMULQDQ: the product of two polynomials of 64 bits. It is part of no level of --simd-level: IsSupported is
 	/// true in a build with --simd-extension pclmulqdq, and without it the methods throw
 	/// PlatformNotSupportedException. The forms on 256 and 512 bit vectors (VPCLMULQDQ, the classes V256 and
 	/// V512) are an extension of their own, --simd-extension vpclmulqdq: a build with it has this class and

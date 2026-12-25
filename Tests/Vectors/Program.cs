@@ -4,7 +4,7 @@ using System.Runtime.Intrinsics;
 
 // The vector types every program can use: Vector128<T>, Vector256<T>, Vector512<T> and System.Numerics.Vector<T>.
 //
-// The output is the same in every SIMD level (--simd none, x86-64-v1, x86-64-v3, ...) and the same as on .NET:
+// The output is the same in every SIMD level (--simd-level none, x86-64-v1, x86-64-v3, ...) and the same as on .NET:
 // ExpectedOutput.txt is what this file prints when it runs on .NET itself. Whether an operation is one
 // instruction or a loop over the elements must not show.
 internal static unsafe class Program

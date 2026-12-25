@@ -8,7 +8,7 @@ namespace System.Numerics
 {
 	/// <summary>
 	/// A vector of the widest size the SIMD level of the build has fast instructions for: 256 bits with
-	/// AVX2 and 128 bits otherwise (also with --simd none, where the operations are plain code).
+	/// AVX2 and 128 bits otherwise (also with --simd-level none, where the operations are plain code).
 	/// As in .NET Native AOT the size is a constant of the compiled program, not of the CPU it runs on.
 	///
 	/// Deviation from .NET: nint and nuint are not supported as element types.

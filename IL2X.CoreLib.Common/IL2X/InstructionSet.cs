@@ -35,7 +35,7 @@ namespace IL2X
 		/// <summary>
 		/// AVX-512 Foundation. IL2X only knows AVX-512 as the unit every CPU with 512 bit vectors has: F, BW, CD,
 		/// DQ and VL together, on top of AVX2 with FMA, BMI1, BMI2 and LZCNT (the level
-		/// x86-64-v4 of --simd). So the nested VL classes are supported exactly when their outer class is, and there is
+		/// x86-64-v4 of --simd-level). So the nested VL classes are supported exactly when their outer class is, and there is
 		/// no member for VL here. Deviation from the .NET versions that accept any combination of the AVX-512
 		/// instruction sets (.NET 10 treats them as one unit as well).
 		/// </summary>
@@ -44,7 +44,7 @@ namespace IL2X
 		Avx512CD,
 		Avx512DQ,
 
-		// ---- x86 and x64, extensions: in no level of --simd, supported when --simd-extension names them ----
+		// ---- x86 and x64, extensions: in no level of --simd-level, supported when --simd-extension names them ----
 		/// <summary>AVX-512 VBMI (--simd-extension avx512vbmi, on top of x86-64-v4).</summary>
 		Avx512Vbmi,
 		/// <summary>AES-NI (--simd-extension aes, on top of x86-64-v1).</summary>
@@ -90,7 +90,7 @@ namespace IL2X
 		/// <summary>NEON.</summary>
 		AdvSimd,
 
-		// ---- ARM, extensions: in no level of --simd, supported when --simd-extension names them ----
+		// ---- ARM, extensions: in no level of --simd-level, supported when --simd-extension names them ----
 		/// <summary>AES and PMULL (--simd-extension aes): the class Arm.Aes.</summary>
 		ArmAes,
 		/// <summary>CRC32 (--simd-extension crc32): the class Arm.Crc32.</summary>
@@ -125,7 +125,7 @@ namespace IL2X
 		// ---- RISC-V ----
 		/// <summary>
 		/// The vector extension of RISC-V (V 1.0, with registers of at least 128 bits). .NET has no intrinsics
-		/// classes for RISC-V: the set is what the vector types of a build for riscv64-v1 run on, through the
+		/// classes for RISC-V: the set is what the vector types of a build for rv64gcv run on, through the
 		/// internal class IL2X.Runtime.RiscVVector.
 		/// </summary>
 		RiscVVector = 96

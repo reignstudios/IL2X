@@ -17,10 +17,10 @@ namespace System.Numerics
 	/// How vector code is compiled (the model of .NET Native AOT):
 	///  - <c>IsHardwareAccelerated</c>, the <c>IsSupported</c> of the hardware intrinsics classes, <c>Count</c> and
 	///    'typeof(T) == typeof(float)' are constants of the SIMD level a program is compiled for
-	///    (--simd on the command line). The compiler evaluates them while it lowers IL, and the side of a
+	///    (--simd-level on the command line). The compiler evaluates them while it lowers IL, and the side of a
 	///    branch that is not taken is never compiled. Nothing is tested when the program runs.
 	///  - What is left of a method is the one path for its element type and level: a hardware intrinsic
-	///    where the level has one, and plain element by element code otherwise (always with --simd none).
+	///    where the level has one, and plain element by element code otherwise (always with --simd-level none).
 	///  - The results are the same in every level; where .NET leaves a result to the CPU, the documentation
 	///    of the member says what it is here.
 	/// </summary>

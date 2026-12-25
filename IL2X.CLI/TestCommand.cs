@@ -53,7 +53,7 @@ internal static partial class TestCommand
 		                           is built with the Clang it finds on its own (the one of the Visual Studio
 		                           LLVM toolset on Windows, the one on the PATH on Linux and macOS), in one layout. With it the options of a run are --tests,
 		                           --filter, --gc (portable, none), --gc-stress, --gc-roots, --platform, --configuration,
-		                           --no-build-tests, --timeout, --3rdparty, --simd, --simd-vector, --simd-extension, --no-simd,
+		                           --no-build-tests, --timeout, --3rdparty, --simd-level, --simd-vector, --simd-extension, --no-simd,
 		                           --jit, the pipeline options and --verbose: every other one is an error,
 		                           --compiler too.
 		                           The Java target compiles every test to a jar and runs it with a Java of
@@ -100,7 +100,7 @@ internal static partial class TestCommand
 		  --package-results <dir>  Nothing is built: reads what run-tests.sh left in the directory of a package
 		                           and says for every test whether it passed, as a test run does.
 		  --layout <list>          Output layouts to test: types, single (default: types).
-		  --simd <level>           The SIMD level the tests are built for, see 'help publish' (default: none).
+		  --simd-level <level>     The SIMD level the tests are built for, see 'help publish' (default: none).
 		                           One value. The CPU of this machine has to have the level: nothing checks
 		                           that, and a program built for more ends with an illegal instruction.
 		  --simd-vector <type>=<set>[,...]
@@ -110,7 +110,7 @@ internal static partial class TestCommand
 		                           Instruction sets on top of the level, see 'help publish'. The CPU of this
 		                           machine has to have each of them.
 		  --no-simd                Build the tests without intrinsics, whatever else the command line says:
-		                           --simd, --simd-vector and --simd-extension are dropped unread, with a
+		                           --simd-level, --simd-vector and --simd-extension are dropped unread, with a
 		                           note. The run is the default one.
 		                           Always on for the hosted compilers, which have no intrinsics.
 		  --configuration <cfg>    debug or release (default: release).
@@ -169,7 +169,7 @@ internal static partial class TestCommand
 		/// on the LLVM target (where it differs from the C target on purpose, see SPEC.md), for a hosted compiler
 		/// ExpectedOutput.wasm.txt / .hosted.txt / .unix.txt, for a SIMD level ExpectedOutput.&lt;level&gt;.txt
 		/// (with choices for vector types ExpectedOutput.&lt;level&gt;+&lt;choices&gt;.txt, the choices in the order
-		/// vector64, vector128, vector256, vector512, vector: ExpectedOutput.x86-64-v3+vector256=sse,vector=sse.txt),
+		/// vector64, vector128, vector256, vector512, vector: ExpectedOutput.x86-64-v3+vector256=sse4.2,vector=sse4.2.txt),
 		/// and for a desktop program of Linux or macOS ExpectedOutput.linux.txt / .macos.txt, then .unix.txt
 		/// (line ends, paths and what else those systems do differently, see SPEC.md),
 		/// each when the test has it; otherwise the common file.
@@ -223,7 +223,7 @@ internal static partial class TestCommand
 	private static readonly HashSet<string> llvmOptions =
 	[
 		"--tests", "--filter", "--target", "--gc", "--gc-stress", "--gc-roots", "--platform", "--configuration", "--no-build-tests", "--timeout", "--3rdparty",
-		"--simd", "--simd-vector", "--simd-extension", "--no-simd", "--jit", "--arch", "--package",
+		"--simd-level", "--simd-vector", "--simd-extension", "--no-simd", "--jit", "--arch", "--package",
 		"--remove-bounds-checks", "--remove-null-checks", "--no-stack-nulling", "--no-inline", "--no-optimize", "-v", "--verbose"
 	];
 

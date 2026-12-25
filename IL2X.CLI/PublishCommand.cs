@@ -79,16 +79,16 @@ internal static class PublishCommand
 		                               Only one per run: a list is an error.
 		                               gcc is not supported on Windows and is an error there: use msvc or clang.
 		  --no-build                   Only generate C code. With --compiler it is the code for that compiler.
-		  --simd <level>               The SIMD level of the build: the instruction sets the program is compiled
+		  --simd-level <level>         The SIMD level of the build: the instruction sets the program is compiled
 		                               for. One value; a list is an error, because a run makes one build.
 		                                 none       no intrinsics: portable code that runs on any CPU (default)
 		                                 x86-64-v1  SSE, SSE2
 		                                 x86-64-v2  + SSE3, SSSE3, SSE4.1, SSE4.2, POPCNT
 		                                 x86-64-v3  + AVX, AVX2, FMA, BMI1, BMI2, LZCNT
 		                                 x86-64-v4  + AVX-512 F, BW, CD, DQ, VL
-		                                 arm64-v1   NEON (--arch arm64)
+		                                 armv8-a    NEON (--arch arm64)
 		                                 arm-v1     NEON (--arch arm)
-		                                 riscv64-v1 RV64GC with the vector extension (--arch riscv64)
+		                                 rv64gcv    RV64GC with the vector extension (--arch riscv64)
 		                               The x86-64 levels are those of x64 and x86. As in .NET Native AOT,
 		                               IsSupported checks are constants of the build. Nothing is checked at run time
 		                               or at launch: a program built for a level needs a CPU that has it and ends
@@ -98,15 +98,17 @@ internal static class PublishCommand
 		                               Puts single vector types on other instructions than the level gives them.
 		                                 types: vector64, vector128, vector256, vector512, vector (Vector<T>)
 		                                 sets:  software   portable code (every type)
-		                                        sse        128 bit instructions (vector128, vector256, vector512,
-		                                                   vector); needs x86-64-v1
+		                                        sse2       128 bit instructions of x86-64-v1 (vector128,
+		                                                   vector256, vector512, vector); needs x86-64-v1
+		                                        sse4.2     128 bit instructions up to x86-64-v2 (the same
+		                                                   types); needs x86-64-v2
 		                                        avx2       256 bit instructions (vector256, vector512, vector);
 		                                                   needs x86-64-v3
 		                                        avx512     512 bit instructions (vector512); needs x86-64-v4
 		                                        neon       128 bit instructions of ARM (vector128, vector256,
-		                                                   vector512, vector); needs arm64-v1 or arm-v1
+		                                                   vector512, vector); needs armv8-a or arm-v1
 		                                        rvv        the vector extension of RISC-V, on 128 bits (vector128,
-		                                                   vector256, vector512, vector); needs riscv64-v1
+		                                                   vector256, vector512, vector); needs rv64gcv
 		                               The types not named keep what the level gives them. A set above the level
 		                               raises the whole build to the lowest level that has it (the build level,
 		                               which is printed): the CPU has to have that level. A type below its own
@@ -126,16 +128,16 @@ internal static class PublishCommand
 		                                 avx512vbmi2 AVX-512 VBMI2 (Avx512Vbmi2; brings avx512vbmi);
 		                                             needs x86-64-v4
 		                                 avx512vnni  AVX-512 VNNI (AvxVnni.V512); needs x86-64-v4
-		                                 aes         arm64: AES and PMULL of ARMv8 (Arm.Aes); needs arm64-v1
-		                                 crc32       CRC32 of ARMv8 (Arm.Crc32); needs arm64-v1
-		                                 dp          dot products of ARMv8.2 (Arm.Dp); needs arm64-v1
+		                                 aes         arm64: AES and PMULL of ARMv8 (Arm.Aes); needs armv8-a
+		                                 crc32       CRC32 of ARMv8 (Arm.Crc32); needs armv8-a
+		                                 dp          dot products of ARMv8.2 (Arm.Dp); needs armv8-a
 		                                 sha         SHA-1 and SHA-256 of ARMv8 (Arm.Sha1, Arm.Sha256);
-		                                             needs arm64-v1
+		                                             needs armv8-a
 		                                 sve         SVE with registers of 128 bits (Arm.Sve), Linux only;
-		                                             needs arm64-v1
+		                                             needs armv8-a
 		                               The level an extension needs has to be the level of the build: an
 		                               extension never raises it. The CPU has to have every extension named.
-		  --no-simd                    Build without intrinsics, whatever else the command line says: --simd,
+		  --no-simd                    Build without intrinsics, whatever else the command line says: --simd-level,
 		                               --simd-vector and --simd-extension are dropped unread, wherever they
 		                               stand, and a note names what was dropped.
 		                               The hosted compilers (wasm, asmjs, pnacl, nacl) have no intrinsics and
@@ -202,8 +204,8 @@ internal static class PublishCommand
 		                               option of Clang when it begins with '-' (-luser32). Repeatable.
 		  --native-library <file>      Static library that becomes part of the executable, as on the C target:
 		                               one the linker of LLVM reads. Repeatable.
-		  --simd <level>               The SIMD level of the build, as on the C target: none (the default) or
-		                               x86-64-v1 to x86-64-v4. The CPU has to have the level.
+		  --simd-level <level>         The SIMD level of the build, as on the C target: none (the default),
+		                               x86-64-v1 to x86-64-v4, armv8-a or rv64gcv. The CPU has to have the level.
 		  --simd-vector <type>=<set>[,<type>=<set>...]
 		                               Puts single vector types on other instructions, as on the C target.
 		  --simd-extension <name>[,<name>...]
@@ -244,7 +246,7 @@ internal static class PublishCommand
 		"--remove-bounds-checks", "--remove-null-checks", "--no-stack-nulling", "--no-inline", "--no-optimize", "--strict", "-v", "--verbose",
 		"--target", "--target-output", "--platform",
 		"--no-build", "--arch", "--gc", "--gc-stress", "--gc-roots", "--configuration", "--strip-type-names", "--embed-resources", "--define", "--include-dir", "--source", "--lib",
-		"--native-library", "--simd", "--simd-vector", "--simd-extension", "--no-simd", "--jit"
+		"--native-library", "--simd-level", "--simd-vector", "--simd-extension", "--no-simd", "--jit"
 	];
 
 	/// <summary>

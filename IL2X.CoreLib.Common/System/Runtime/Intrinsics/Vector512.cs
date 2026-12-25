@@ -17,7 +17,7 @@ namespace System.Runtime.Intrinsics
 	{
 		/// <summary>
 		/// Operations on 512 bit vectors use 512 bit vector instructions in the SIMD level of the build:
-		/// AVX-512 on x86 (--simd x86-64-v4: AVX-512 F, BW, CD, DQ and VL as in .NET).
+		/// AVX-512 on x86 (--simd-level x86-64-v4: AVX-512 F, BW, CD, DQ and VL as in .NET).
 		/// Deviation from .NET, which reports false on the CPUs that lower their clock rate for 512 bit instructions
 		/// even though they have AVX-512: a program is compiled for AVX-512 on request, so it is true there too.
 		/// </summary>

@@ -4,7 +4,7 @@ namespace System.Runtime.Intrinsics.X86
 {
 	/// <summary>
 	/// SERIALIZE: one instruction that lets everything before it finish, which is what a measurement or code
-	/// that has just been written needs. It is part of no level of --simd: IsSupported is true in a build with
+	/// that has just been written needs. It is part of no level of --simd-level: IsSupported is true in a build with
 	/// --simd-extension serialize, and without it the method throws PlatformNotSupportedException.
 	/// </summary>
 	[InstructionSet(InstructionSet.X86Serialize)]

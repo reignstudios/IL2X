@@ -5,7 +5,7 @@ namespace System.Runtime.Intrinsics.X86
 {
 	/// <summary>
 	/// GFNI: arithmetic on bytes as elements of the field of 256 elements that AES uses, and a product of each
-	/// byte with a matrix of bits. It is part of no level of --simd: IsSupported is true in a build with
+	/// byte with a matrix of bits. It is part of no level of --simd-level: IsSupported is true in a build with
 	/// --simd-extension gfni, and without it the methods throw PlatformNotSupportedException. The classes V256
 	/// and V512 are the same instructions on wider vectors: a build with the extension has V256 when it is for
 	/// x86-64-v3 and V512 when it is for x86-64-v4.

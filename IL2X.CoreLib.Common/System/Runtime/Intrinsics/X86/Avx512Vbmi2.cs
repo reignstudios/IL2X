@@ -5,7 +5,7 @@ namespace System.Runtime.Intrinsics.X86
 	/// <summary>
 	/// AVX-512 VBMI2: the bytes and the 16 bit numbers of a vector that a mask picks, moved together to its low
 	/// end (compress) or spread from there to the places the mask picks (expand). It is part of no level of
-	/// --simd: IsSupported is true in a build with --simd-extension avx512vbmi2, and without it the methods
+	/// --simd-level: IsSupported is true in a build with --simd-extension avx512vbmi2, and without it the methods
 	/// throw PlatformNotSupportedException.
 	///
 	/// A mask is a vector, as in .NET, and an element of it counts by its top bit: the instruction takes the

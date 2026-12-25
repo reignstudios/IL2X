@@ -3,7 +3,7 @@ using IL2X;
 
 namespace System.Runtime.Intrinsics.X86
 {
-	/// <summary>AVX-512 VBMI: permutations of bytes. It is part of no level of --simd (x86-64-v4 does not have it): IsSupported is true in a build with --simd-extension avx512vbmi, and without it the methods throw.</summary>
+	/// <summary>AVX-512 VBMI: permutations of bytes. It is part of no level of --simd-level (x86-64-v4 does not have it): IsSupported is true in a build with --simd-extension avx512vbmi, and without it the methods throw.</summary>
 	[InstructionSet(InstructionSet.Avx512Vbmi)]
 	public abstract unsafe class Avx512Vbmi : Avx512BW
 	{

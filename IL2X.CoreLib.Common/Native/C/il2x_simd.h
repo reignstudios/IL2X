@@ -2,7 +2,7 @@
  * IL2X SIMD support: the vector types and intrinsics of the C compiler.
  *
  * This header is only part of programs published for a SIMD level with hardware intrinsics. Such code
- * is specific to a CPU family by design; programs published with '--simd none' never include it and stay
+ * is specific to a CPU family by design; programs published with '--simd-level none' never include it and stay
  * portable C89.
  *
  * The methods of the hardware intrinsic classes of IL2X.CoreLib.C (System.Runtime.Intrinsics.X86.Sse2, ...) are
@@ -39,7 +39,7 @@
 /* the vector extension of RISC-V: no header, the vectors are the vector types of Clang and GCC (see below) */
 #define IL2X_SIMD_RISCV 1
 #else
-#error "IL2X: this program was generated with hardware intrinsics, which are not known for this compiler or CPU. Publish it with '--simd none' for portable code."
+#error "IL2X: this program was generated with hardware intrinsics, which are not known for this compiler or CPU. Publish it with '--simd-level none' for portable code."
 #endif
 
 /* the conversions must disappear into their callers, also in builds without optimization of calls */
@@ -3967,7 +3967,7 @@ IL2X_SIMD_INLINE il2x_sve_neon_u32 il2x_sv2_sm4ekey_u32(il2x_sve_neon_u32 a0, il
 
 /*
  * The vector extension of RISC-V (V 1.0). .NET has no intrinsics classes for it, so these are the functions of
- * the internal class IL2X.Runtime.RiscVVector, which Vector128 runs on in a build for riscv64-v1.
+ * the internal class IL2X.Runtime.RiscVVector, which Vector128 runs on in a build for rv64gcv.
  *
  * A vector is a vector type of the C compiler with 16 bytes ('vector_size' of Clang and GCC), one for each
  * element type, and an operation is an operator or a builtin function on it. The compilers turn that into

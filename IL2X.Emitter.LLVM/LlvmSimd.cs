@@ -3,7 +3,7 @@ using IL2X.Core.TypeSystem;
 namespace IL2X.Emitter.LLVM;
 
 /// <summary>
-/// What a SIMD level (--simd, --simd-vector) means to the LLVM target: the options Clang compiles the C files
+/// What a SIMD level (--simd-level, --simd-vector) means to the LLVM target: the options Clang compiles the C files
 /// with, the features every function of IR names, and the vector type of C a vector struct is passed to an
 /// intrinsic as.
 ///
@@ -145,7 +145,7 @@ internal static class LlvmSimd
 	private const string RiscUnalignedReads = ",+unaligned-scalar-mem";
 
 	/// <summary>
-	/// The option Clang compiles the C files of a program for riscv64-v1 with, and the features it then gives a
+	/// The option Clang compiles the C files of a program for rv64gcv with, and the features it then gives a
 	/// function (Clang 23, the positive ones again): RV64GC with the vector extension, which brings its parts
 	/// with it (the 'zve' and 'zvl' names). Naming the architecture also brings 'zifencei', which Clang leaves
 	/// out when it is told nothing.
@@ -174,7 +174,7 @@ internal static class LlvmSimd
 	/// more features, '+fp-armv8', which NEON brings with it, and '-fmv', which switches off what is off;
 	/// Clang 15 does not know the second. The three here are what every LLVM from 15 on reads, and they are
 	/// the same set of features to LLVM as what either Clang writes, which is what counts when LLVM makes a
-	/// function part of another one. The SIMD levels add nothing there: arm64-v1 is NEON.
+	/// function part of another one. The SIMD levels add nothing there: armv8-a is NEON.
 	/// </summary>
 	/// <param name="ofClang">
 	/// The processor and the features the Clang of the run gives a function of C (<see cref="OfClang"/>), for

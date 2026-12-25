@@ -51,7 +51,7 @@ internal sealed class ArgumentReader
 /// </summary>
 internal sealed class SimdOptions
 {
-	/// <summary>The options as they were given, each with its value ("--simd x86-64-v3"), in their order.</summary>
+	/// <summary>The options as they were given, each with its value ("--simd-level x86-64-v3"), in their order.</summary>
 	private readonly List<string> given = new();
 	private readonly List<string> levels = new();
 	private readonly List<string> vectorChoices = new();
@@ -63,7 +63,7 @@ internal sealed class SimdOptions
 	{
 		switch (option)
 		{
-			case "--simd":
+			case "--simd-level":
 			{
 				string value = reader.Value(option);
 				levels.Add(value);
@@ -85,6 +85,8 @@ internal sealed class SimdOptions
 				return true;
 			}
 			case "--no-simd": off = true; return true;
+			// the name the option had before it was renamed
+			case "--simd": throw new UsageException("--simd is now --simd-level");
 			default: return false;
 		}
 	}
@@ -227,7 +229,7 @@ internal static class CommandLine
 			{
 				"--compiler" or "--clang" or "--gcc" => $"{option} cannot be used with --target java: the compiler writes the class files itself, and no other compiler runs",
 				"--no-build" => "--no-build cannot be used with --target java: there is nothing to build, the compiler writes the jar itself",
-				"--arch" or "--simd" or "--simd-vector" or "--simd-extension" or "--no-simd" =>
+				"--arch" or "--simd-level" or "--simd-vector" or "--simd-extension" or "--no-simd" =>
 					$"{option} cannot be used with --target java: a jar runs on every processor, and the JVM compiles for the one it runs on",
 				"--gc" or "--gc-stress" or "--gc-roots" or "--gc-unsafe-per-thread" => $"{option} cannot be used with --target java: the collector of the program is the one of the JVM",
 				"--remove-bounds-checks" or "--remove-null-checks" => $"{option} cannot be used with --target java: the JVM checks every array index and every reference itself",
@@ -326,20 +328,20 @@ internal static class CommandLine
 	}
 
 	/// <summary>
-	/// The SIMD side of the build from what <c>--simd</c> and <c>--simd-vector</c> were given
+	/// The SIMD side of the build from what <c>--simd-level</c> and <c>--simd-vector</c> were given
 	/// (<paramref name="values"/> and <paramref name="vectorChoices"/>, one entry each time the option was
 	/// there; no level means none, which has no intrinsics). A run makes one build, so a list of levels is an
-	/// error, and so is <c>--simd</c> given a second time. <c>--simd-vector</c> may be there more than once: the
+	/// error, and so is <c>--simd-level</c> given a second time. <c>--simd-vector</c> may be there more than once: the
 	/// choices add up, and a type named twice is an error wherever it stands. The same holds for
 	/// <c>--simd-extension</c> (<paramref name="extensions"/>) and an extension named twice.
 	/// </summary>
 	public static SimdDescription ParseSimd(IReadOnlyList<string> values, IReadOnlyList<string> vectorChoices, IReadOnlyList<string> extensions, TargetArchitecture architecture)
 	{
 		const string oneOnly = "A run makes one build; run once for each level.";
-		if (values.Count > 1) throw new UsageException($"--simd was given more than once. {oneOnly}");
+		if (values.Count > 1) throw new UsageException($"--simd-level was given more than once. {oneOnly}");
 
 		string value = values.Count == 0 ? SimdDescription.None.Name : values[0];
-		if (value.Contains(',') || value.Contains(';')) throw new UsageException($"'--simd {value}' names more than one SIMD level. {oneOnly}");
+		if (value.Contains(',') || value.Contains(';')) throw new UsageException($"'--simd-level {value}' names more than one SIMD level. {oneOnly}");
 		try
 		{
 			var choices = new List<KeyValuePair<VectorType, VectorSet>>();

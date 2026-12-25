@@ -3,7 +3,7 @@ using IL2X;
 
 namespace System.Runtime.Intrinsics.X86
 {
-	/// <summary>AES-NI: the rounds of AES. It is part of no level of --simd (a CPU of any level has it or not): IsSupported is true in a build with --simd-extension aes, and without it the methods throw PlatformNotSupportedException.</summary>
+	/// <summary>AES-NI: the rounds of AES. It is part of no level of --simd-level (a CPU of any level has it or not): IsSupported is true in a build with --simd-extension aes, and without it the methods throw PlatformNotSupportedException.</summary>
 	[InstructionSet(InstructionSet.X86Aes)]
 	public abstract unsafe class Aes : Sse2
 	{

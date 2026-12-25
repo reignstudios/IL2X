@@ -57,7 +57,7 @@ internal sealed class LlvmVersion
 	/// <summary>
 	/// On ARM64 a call of an intrinsic by name gives the bridge function the address of each vector
 	/// (<see cref="LlvmCallRules.VectorsOfCByAddress"/>). The link of LLVM 15.0.6 ends in its own vectorizer
-	/// on that code (a segmentation fault in BoUpSLP::setInsertPointAfterBundle; Tests/Vectors at arm64-v1,
+	/// on that code (a segmentation fault in BoUpSLP::setInsertPointAfterBundle; Tests/Vectors at armv8-a,
 	/// release builds only), so with LLVM 15 the vectors travel in the registers of the platform, which is
 	/// slower where a vector lives across the rounds of a loop. LLVM 19 (Xcode) and 22 build it; nothing
 	/// between 15 and 19 was tried.

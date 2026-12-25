@@ -9,7 +9,7 @@ using System.Runtime.Intrinsics;
 // picoseconds for one element; the test run does not compare them (there is no ExpectedOutput.txt). A loop
 // whose result differs from its plain form is named, and the program ends with exit code 1.
 //
-// The program is also the measure of a SIMD level: publish it with --simd <level>, and once more with
+// The program is also the measure of a SIMD level: publish it with --simd-level <level>, and once more with
 // --simd-vector vector128=software added, to see what the instructions of the level are worth.
 internal static class Program
 {

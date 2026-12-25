@@ -31,15 +31,17 @@ public enum VectorSet
 {
 	/// <summary>Portable code, element by element.</summary>
 	Software,
-	/// <summary>128 bit instructions (SSE2 and what the build level has above it). Needs x86-64-v1.</summary>
-	Sse,
+	/// <summary>128 bit instructions of x86-64-v1 (SSE and SSE2), and none above them. Needs x86-64-v1.</summary>
+	Sse2,
+	/// <summary>128 bit instructions up to x86-64-v2 (SSE2 and the forms SSE3, SSSE3, SSE4.1 and SSE4.2 add). Needs x86-64-v2.</summary>
+	Sse42,
 	/// <summary>256 bit instructions. Needs x86-64-v3.</summary>
 	Avx2,
 	/// <summary>512 bit instructions. Needs x86-64-v4.</summary>
 	Avx512,
-	/// <summary>128 bit instructions of ARM (NEON). Needs arm64-v1 or arm-v1.</summary>
+	/// <summary>128 bit instructions of ARM (NEON). Needs armv8-a or arm-v1.</summary>
 	Neon,
-	/// <summary>The vector extension of RISC-V, on 128 bits (every CPU with the extension has registers that wide). Needs riscv64-v1.</summary>
+	/// <summary>The vector extension of RISC-V, on 128 bits (every CPU with the extension has registers that wide). Needs rv64gcv.</summary>
 	Rvv
 }
 
@@ -83,7 +85,7 @@ public sealed class SimdDescription
 	/// ARM has no such standard: the levels follow the versions of the architecture. Only the first of each
 	/// exists so far (ARMv8.0-A for arm64, ARMv7-A with NEON for arm).
 	///
-	/// RISC-V: riscv64-v1 is RV64GC with the vector extension (V 1.0), which is what a CPU has to have for
+	/// RISC-V: rv64gcv is RV64GC with the vector extension (V 1.0), which is what a CPU has to have for
 	/// vector code at all. The profiles of RISC-V (RVA22, RVA23) are not levels here: the vector extension is
 	/// an option of RVA22, and nearly no CPU has RVA23 yet. .NET has no intrinsics classes for RISC-V, so the
 	/// level changes what the vector types run on and nothing a program can ask an IsSupported for.
@@ -94,9 +96,9 @@ public sealed class SimdDescription
 		("x86-64-v2", x86, [InstructionSet.Sse3, InstructionSet.Ssse3, InstructionSet.Sse41, InstructionSet.Sse42, InstructionSet.Popcnt]),
 		("x86-64-v3", x86, [InstructionSet.Avx, InstructionSet.Avx2, InstructionSet.Fma, InstructionSet.Bmi1, InstructionSet.Bmi2, InstructionSet.Lzcnt]),
 		("x86-64-v4", x86, [InstructionSet.Avx512F, InstructionSet.Avx512BW, InstructionSet.Avx512CD, InstructionSet.Avx512DQ]),
-		("arm64-v1", arm64, [InstructionSet.ArmBase, InstructionSet.AdvSimd]),
+		("armv8-a", arm64, [InstructionSet.ArmBase, InstructionSet.AdvSimd]),
 		("arm-v1", arm, [InstructionSet.ArmBase, InstructionSet.AdvSimd]),
-		("riscv64-v1", riscv64, [InstructionSet.RiscVVector]),
+		("rv64gcv", riscv64, [InstructionSet.RiscVVector]),
 	];
 
 	/// <summary>
@@ -134,34 +136,34 @@ public sealed class SimdDescription
 		// one of the Raspberry Pi 4), CRC32 (in every CPU from ARMv8.1 on) and the dot product (ARMv8.2, in
 		// every CPU from ARMv8.4 on). SHA-1 and SHA-256 are one extension, because a CPU has both or none.
 		// Only for 64 bit so far: on 32 bit ARM they need the options of ARMv8, which no build has there.
-		("aes", arm64, "arm64-v1", [InstructionSet.ArmAes]),
-		("crc32", arm64, "arm64-v1", [InstructionSet.ArmCrc32]),
-		("dp", arm64, "arm64-v1", [InstructionSet.ArmDp]),
-		("sha", arm64, "arm64-v1", [InstructionSet.ArmSha1, InstructionSet.ArmSha256]),
+		("aes", arm64, "armv8-a", [InstructionSet.ArmAes]),
+		("crc32", arm64, "armv8-a", [InstructionSet.ArmCrc32]),
+		("dp", arm64, "armv8-a", [InstructionSet.ArmDp]),
+		("sha", arm64, "armv8-a", [InstructionSet.ArmSha1, InstructionSet.ArmSha256]),
 
 		// What came after ARMv8.0 and is in no level either. The rounding doubling multiply accumulate
 		// instructions are part of ARMv8.1, so every CPU from then on has them (the Cortex-A55 and A75 and
 		// everything later, every CPU of Apple and of Qualcomm's PCs); a build with them is one for ARMv8.1.
 		// The SHA-3 and SM4 instructions are options of ARMv8.2: the CPUs of Apple have SHA-3 and no SM4, the
 		// Cortex-A720 has both, the Snapdragon 8cx has neither.
-		("rdm", arm64, "arm64-v1", [InstructionSet.ArmRdm]),
-		("sha3", arm64, "arm64-v1", [InstructionSet.ArmSha3]),
-		("sm4", arm64, "arm64-v1", [InstructionSet.ArmSm4]),
+		("rdm", arm64, "armv8-a", [InstructionSet.ArmRdm]),
+		("sha3", arm64, "armv8-a", [InstructionSet.ArmSha3]),
+		("sm4", arm64, "armv8-a", [InstructionSet.ArmSm4]),
 
 		// SVE (an option of ARMv8.2-A, part of ARMv9.0-A): the CPUs of servers since 2020 and those of ARMv9
 		// phones and boards have it, the CPUs of Apple and of Qualcomm's PCs do not. The registers have the
 		// width the CPU gives them, from 128 bits up; a build is for 128 bits, which every CPU with SVE can
 		// run at (the program asks the system for that width when it starts).
-		("sve", arm64, "arm64-v1", [InstructionSet.ArmSve]),
+		("sve", arm64, "armv8-a", [InstructionSet.ArmSve]),
 
 		// SVE2 (part of ARMv9.0-A): every CPU of ARMv9 has it (the Cortex-A510, A710 and X2 and everything
 		// later, the Nvidia N1X), the first CPUs with SVE do not (the A64FX, the Neoverse V1). A CPU with SVE2
 		// has SVE, and the class Sve2 derives from Sve, so the extension is both. The SHA-3 and SM4
 		// instructions of SVE2 are options of such a CPU; the compilers turn SVE2 on with either, so these
 		// two bring it with them.
-		("sve2", arm64, "arm64-v1", [InstructionSet.ArmSve, InstructionSet.ArmSve2]),
-		("svesha3", arm64, "arm64-v1", [InstructionSet.ArmSve, InstructionSet.ArmSve2, InstructionSet.ArmSveSha3]),
-		("svesm4", arm64, "arm64-v1", [InstructionSet.ArmSve, InstructionSet.ArmSve2, InstructionSet.ArmSveSm4]),
+		("sve2", arm64, "armv8-a", [InstructionSet.ArmSve, InstructionSet.ArmSve2]),
+		("svesha3", arm64, "armv8-a", [InstructionSet.ArmSve, InstructionSet.ArmSve2, InstructionSet.ArmSveSha3]),
+		("svesm4", arm64, "armv8-a", [InstructionSet.ArmSve, InstructionSet.ArmSve2, InstructionSet.ArmSveSm4]),
 	];
 
 	/// <summary>
@@ -177,13 +179,22 @@ public sealed class SimdDescription
 		(InstructionSet.PclmulqdqV512, InstructionSet.PclmulqdqV256, "x86-64-v4"),
 	];
 
-	/// <summary>Names kept for levels IL2X has no classes for yet (ARMv8.2-A, ARMv9.0-A, ARMv8 in 32 bit mode).</summary>
-	private static readonly string[] reservedLevels = ["arm64-v2", "arm64-v3", "arm-v2"];
+	/// <summary>
+	/// Names kept for levels IL2X has no code for yet: ARMv8 in 32 bit mode, and RISC-V with vector registers of
+	/// at least 256 bits, on which Vector256 would run. ARM64 has one level and no reserved name: what came
+	/// after ARMv8.0-A is an extension, SVE included, because the CPUs have those parts one by one (a level
+	/// 'armv9-a' would let the compilers use SVE, which the CPUs of Apple do not have).
+	/// </summary>
+	private static readonly string[] reservedLevels = ["arm-v2", "rv64gcv_zvl256b"];
+
+	/// <summary>The names levels and sets had before they were renamed, each with what it is now, for the error that names an old one.</summary>
+	private static readonly (string Old, string Now)[] formerLevels = [("arm64-v1", "armv8-a"), ("riscv64-v1", "rv64gcv")];
 
 	/// <summary>The level a set of <see cref="VectorSet"/> of x86 needs, as an index into the x86 rows of <see cref="levels"/>; -1 for none.</summary>
 	private static int LevelIndex(VectorSet set) => set switch
 	{
-		VectorSet.Sse => 0,
+		VectorSet.Sse2 => 0,
+		VectorSet.Sse42 => 1,
 		VectorSet.Avx2 => 2,
 		VectorSet.Avx512 => 3,
 		_ => -1
@@ -221,7 +232,7 @@ public sealed class SimdDescription
 
 	/// <summary>
 	/// The choices that were given for single vector types, as the command line takes them and in the order of
-	/// <see cref="VectorType"/> ("vector256=sse,vector=sse"); empty when there are none.
+	/// <see cref="VectorType"/> ("vector256=sse4.2,vector=sse4.2"); empty when there are none.
 	/// </summary>
 	public string GivenVectorChoices { get; }
 
@@ -233,7 +244,7 @@ public sealed class SimdDescription
 
 	/// <summary>
 	/// What was asked for in one name: the level, after a '+' the choices given for vector types, and after
-	/// another '+' each extension ("x86-64-v3", "x86-64-v3+vector256=sse,vector=sse", "x86-64-v4+avx512vbmi").
+	/// another '+' each extension ("x86-64-v3", "x86-64-v3+vector256=sse4.2,vector=sse4.2", "x86-64-v4+avx512vbmi").
 	/// The test command looks for the expected output of a SIMD run under this name.
 	/// </summary>
 	public string FullName => Name + (GivenVectorChoices.Length == 0 ? "" : "+" + GivenVectorChoices) + (GivenExtensions.Length == 0 ? "" : "+" + GivenExtensions);
@@ -263,7 +274,7 @@ public sealed class SimdDescription
 
 	/// <summary>
 	/// What the operations of a vector type run on. A type that is not on the instructions of its own width runs
-	/// on the next narrower type and has that type's choice: Vector256 on <see cref="VectorSet.Sse"/> is two
+	/// on the next narrower type and has that type's choice: Vector256 on <see cref="VectorSet.Sse42"/> is two
 	/// Vector128 halves, Vector512 on <see cref="VectorSet.Avx2"/> two Vector256 halves.
 	///
 	/// A level gives every type the widest instructions it has for it: Vector128 SSE from x86-64-v1, Vector256
@@ -286,9 +297,9 @@ public sealed class SimdDescription
 	/// <summary>
 	/// Whether the code of a vector type may use an instruction set: the build level has it, and it is not above
 	/// what the type runs on. The build level alone would not do: with Vector256 put on
-	/// <see cref="VectorSet.Sse"/> in a build for x86-64-v3, <c>Avx2.IsSupported</c> is true for the program, but
-	/// the code of Vector256 has to take the path of the two halves. <see cref="VectorSet.Sse"/> covers the sets
-	/// up to x86-64-v2, <see cref="VectorSet.Avx2"/> up to x86-64-v3 and <see cref="VectorSet.Avx512"/> all of
+	/// <see cref="VectorSet.Sse42"/> in a build for x86-64-v3, <c>Avx2.IsSupported</c> is true for the program, but
+	/// the code of Vector256 has to take the path of the two halves. <see cref="VectorSet.Sse2"/> covers the sets
+	/// of x86-64-v1, <see cref="VectorSet.Sse42"/> those up to x86-64-v2, <see cref="VectorSet.Avx2"/> up to x86-64-v3 and <see cref="VectorSet.Avx512"/> all of
 	/// them; a type on <see cref="VectorSet.Software"/> uses none. On ARM there is one set of instructions so
 	/// far, and a type on <see cref="VectorSet.Neon"/> uses all the build level has. The set of an extension
 	/// counts as one of the level the extension builds on.
@@ -302,7 +313,8 @@ public sealed class SimdDescription
 		// the x86 levels are the first rows of the table, so an index is a level there
 		int highest = VectorChoice(type) switch
 		{
-			VectorSet.Sse => 1,
+			VectorSet.Sse2 => 0,
+			VectorSet.Sse42 => 1,
 			VectorSet.Avx2 => 2,
 			VectorSet.Avx512 => 3,
 			_ => -1
@@ -321,7 +333,7 @@ public sealed class SimdDescription
 	public bool IsVectorAccelerated => VectorChoice(VectorType.Vector) != VectorSet.Software;
 
 	/// <summary>Vector128 operations run on SIMD instructions. As in .NET this needs SSE2 on x86 and NEON on ARM.</summary>
-	public bool IsVector128Accelerated => VectorChoice(VectorType.Vector128) is VectorSet.Sse or VectorSet.Neon or VectorSet.Rvv;
+	public bool IsVector128Accelerated => VectorChoice(VectorType.Vector128) is VectorSet.Sse2 or VectorSet.Sse42 or VectorSet.Neon or VectorSet.Rvv;
 
 	/// <summary>Vector256 operations run on 256 bit instructions. As in .NET this needs AVX2 (AVX alone has no integer operations).</summary>
 	public bool IsVector256Accelerated => VectorChoice(VectorType.Vector256) == VectorSet.Avx2;
@@ -358,7 +370,7 @@ public sealed class SimdDescription
 	};
 
 	/// <summary>The accepted levels, for help texts and error messages.</summary>
-	public const string Syntax = "none, x86-64-v1, x86-64-v2, x86-64-v3, x86-64-v4, arm64-v1, arm-v1 or riscv64-v1";
+	public const string Syntax = "none, x86-64-v1, x86-64-v2, x86-64-v3, x86-64-v4, armv8-a, arm-v1 or rv64gcv";
 
 	/// <summary>
 	/// The level of a name (see <see cref="Syntax"/>) for an architecture. A level has the instruction sets of the
@@ -409,7 +421,7 @@ public sealed class SimdDescription
 			if (name.Length == 0) throw new FormatException($"'{text.Trim()}' has an empty name in it (expected {ExtensionSyntax})");
 			if (!Array.Exists(extensions, extension => extension.Name == name))
 			{
-				string hint = Array.Exists(levels, level => level.Name == name) || name == "none" ? $": '{name}' is a SIMD level, which --simd takes" : "";
+				string hint = Array.Exists(levels, level => level.Name == name) || name == "none" ? $": '{name}' is a SIMD level, which --simd-level takes" : "";
 				throw new FormatException($"Unknown SIMD extension '{part.Trim()}'{hint} (expected {ExtensionSyntax})");
 			}
 			names.Add(name);
@@ -418,7 +430,7 @@ public sealed class SimdDescription
 	}
 
 	/// <summary>The form of the choices for vector types, for help texts and error messages.</summary>
-	public const string VectorChoiceSyntax = "<type>=<set>[,<type>=<set>...], with the types vector64, vector128, vector256, vector512 and vector, and the sets software, sse, avx2, avx512, neon and rvv";
+	public const string VectorChoiceSyntax = "<type>=<set>[,<type>=<set>...], with the types vector64, vector128, vector256, vector512 and vector, and the sets software, sse2, sse4.2, avx2, avx512, neon and rvv";
 
 	/// <summary>
 	/// Reads choices for vector types (see <see cref="VectorChoiceSyntax"/>). Throws <see cref="FormatException"/>
@@ -442,7 +454,11 @@ public sealed class SimdDescription
 			int type = Array.IndexOf(vectorTypeNames, typeName);
 			if (type < 0) throw new FormatException($"Unknown vector type '{typeName}' (expected {string.Join(", ", vectorTypeNames[..^1])} or {vectorTypeNames[^1]})");
 			int set = Array.IndexOf(vectorSetNames, setName);
-			if (set < 0) throw new FormatException($"Unknown set '{setName}' for a vector type (expected {string.Join(", ", vectorSetNames[..^1])} or {vectorSetNames[^1]})");
+			if (set < 0)
+			{
+				string hint = setName == "sse" ? ": 'sse' is now 'sse2' (the 128 bit instructions of x86-64-v1) or 'sse4.2' (those up to x86-64-v2)" : "";
+				throw new FormatException($"Unknown set '{setName}' for a vector type{hint} (expected {string.Join(", ", vectorSetNames[..^1])} or {vectorSetNames[^1]})");
+			}
 			choices.Add(new((VectorType)type, (VectorSet)set));
 		}
 		return choices;
@@ -450,7 +466,7 @@ public sealed class SimdDescription
 
 	/// <summary>The names of <see cref="VectorType"/> and <see cref="VectorSet"/> on the command line, in the order of their values.</summary>
 	private static readonly string[] vectorTypeNames = ["vector64", "vector128", "vector256", "vector512", "vector"];
-	private static readonly string[] vectorSetNames = ["software", "sse", "avx2", "avx512", "neon", "rvv"];
+	private static readonly string[] vectorSetNames = ["software", "sse2", "sse4.2", "avx2", "avx512", "neon", "rvv"];
 
 	/// <summary>What the documentation calls a vector type.</summary>
 	private static readonly string[] vectorTypeTitles = ["Vector64", "Vector128", "Vector256", "Vector512", "Vector<T>"];
@@ -495,7 +511,12 @@ public sealed class SimdDescription
 			}
 
 			index = Array.FindIndex(levels, level => level.Name == name);
-			if (index < 0) throw new FormatException($"Unknown SIMD level '{text.Trim()}' (expected {Syntax})");
+			if (index < 0)
+			{
+				int former = Array.FindIndex(formerLevels, entry => entry.Old == name);
+				string hint = former < 0 ? "" : $": '{name}' is now '{formerLevels[former].Now}'";
+				throw new FormatException($"Unknown SIMD level '{text.Trim()}'{hint} (expected {Syntax})");
+			}
 
 			var architectures = levels[index].Architectures;
 			if (!architectures.Contains(architecture))
@@ -544,12 +565,12 @@ public sealed class SimdDescription
 			{
 				case VectorType.Vector64:
 					throw new FormatException($"'{choiceText}': {title} has no code for an instruction set yet and only takes software");
-				case VectorType.Vector128 when set > VectorSet.Sse:
-					throw new FormatException($"'{choiceText}': {vectorSetNames[(int)set]} is wider than {title}, which takes software or sse");
+				case VectorType.Vector128 when set > VectorSet.Sse42:
+					throw new FormatException($"'{choiceText}': {vectorSetNames[(int)set]} is wider than {title}, which takes software, sse2 or sse4.2");
 				case VectorType.Vector256 when set > VectorSet.Avx2:
-					throw new FormatException($"'{choiceText}': {vectorSetNames[(int)set]} is wider than {title}, which takes software, sse or avx2");
+					throw new FormatException($"'{choiceText}': {vectorSetNames[(int)set]} is wider than {title}, which takes software, sse2, sse4.2 or avx2");
 				case VectorType.Vector when set > VectorSet.Avx2:
-					throw new FormatException($"'{choiceText}': {title} has at most 256 bits and takes software, sse or avx2");
+					throw new FormatException($"'{choiceText}': {title} has at most 256 bits and takes software, sse2, sse4.2 or avx2");
 			}
 			buildIndex = Math.Max(buildIndex, needed);
 		}
@@ -573,7 +594,7 @@ public sealed class SimdDescription
 			if (!has)
 			{
 				string buildLevel = buildIndex < 0 ? "none" : levels[buildIndex].Name;
-				throw new FormatException($"The SIMD extension '{extensionName}' needs the level {extensions[extension].Level}, and the build is for {buildLevel}: name the level with --simd");
+				throw new FormatException($"The SIMD extension '{extensionName}' needs the level {extensions[extension].Level}, and the build is for {buildLevel}: name the level with --simd-level");
 			}
 		}
 		if (buildIndex < 0) return None;
@@ -604,7 +625,10 @@ public sealed class SimdDescription
 			return levelHasOwnWidth ? ownWidth : choices[(int)narrower];
 		}
 		choices[(int)VectorType.Vector64] = given.GetValueOrDefault(VectorType.Vector64, VectorSet.Software);
-		choices[(int)VectorType.Vector128] = given.GetValueOrDefault(VectorType.Vector128, levelSets.Contains(InstructionSet.Sse2) ? VectorSet.Sse : levelSets.Contains(InstructionSet.AdvSimd) ? VectorSet.Neon
+		// The 128 bit instructions of x86 are the ones the build level has, which a set named for a wider type may
+		// have raised above the level that was asked for: nothing is held back from Vector128 unless it is named.
+		var widest128 = sets.Contains(InstructionSet.Sse42) ? VectorSet.Sse42 : VectorSet.Sse2;
+		choices[(int)VectorType.Vector128] = given.GetValueOrDefault(VectorType.Vector128, levelSets.Contains(InstructionSet.Sse2) ? widest128 : levelSets.Contains(InstructionSet.AdvSimd) ? VectorSet.Neon
 			: levelSets.Contains(InstructionSet.RiscVVector) ? VectorSet.Rvv : VectorSet.Software);
 		choices[(int)VectorType.Vector256] = Choose(VectorType.Vector256, levelSets.Contains(InstructionSet.Avx2), VectorSet.Avx2, VectorType.Vector128);
 		choices[(int)VectorType.Vector512] = Choose(VectorType.Vector512, levelSets.Contains(InstructionSet.Avx512F), VectorSet.Avx512, VectorType.Vector256);

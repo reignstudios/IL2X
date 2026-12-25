@@ -4,7 +4,7 @@ namespace IL2X.Runtime
 {
 	/// <summary>
 	/// The vector extension of RISC-V (V 1.0), on vectors of 128 bits: what <see cref="Vector128"/> runs on in a
-	/// build for the SIMD level riscv64-v1. Vector&lt;T&gt; is Vector128 there, and Vector256 and Vector512 are halves
+	/// build for the SIMD level rv64gcv. Vector&lt;T&gt; is Vector128 there, and Vector256 and Vector512 are halves
 	/// of it, as on ARM.
 	///
 	/// .NET has no intrinsics classes for RISC-V, so this class is internal: a program cannot name it, and what it

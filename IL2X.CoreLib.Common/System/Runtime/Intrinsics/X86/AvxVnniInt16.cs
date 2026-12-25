@@ -5,7 +5,7 @@ namespace System.Runtime.Intrinsics.X86
 	/// <summary>
 	/// AVX-VNNI-INT16: products of 16 bit numbers added up into 32 bit numbers in one instruction, for the signs
 	/// AVX-VNNI does not have (signed times unsigned, unsigned times signed, unsigned times unsigned).
-	/// It is part of no level of --simd: IsSupported is true in a build with --simd-extension avxvnniint16, and
+	/// It is part of no level of --simd-level: IsSupported is true in a build with --simd-extension avxvnniint16, and
 	/// without it the methods throw PlatformNotSupportedException.
 	/// </summary>
 	[InstructionSet(InstructionSet.AvxVnniInt16)]
