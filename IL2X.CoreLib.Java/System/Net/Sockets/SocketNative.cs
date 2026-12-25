@@ -351,9 +351,28 @@ namespace System.Net.Sockets
 			if (waiters != null)
 			{
 				for (int i = 0; i < waiters.Length; ++i) waiters[i].Wakeup();
+
+				// And Java gives the socket back to the system only when the last selector that waited for it
+				// has forgotten it, which the waiting thread does when its wait ends (RemoveWaiter). Until
+				// then a listener still takes connections: a program that closed one and connected to its
+				// port at once got a connection that was then reset, and not the refusal. So the close is
+				// over when those waits are, as it is for the program on the other targets.
+				long started = Environment.TickCount64;
+				lock (socket)
+				{
+					while (socket.Waiters != null && socket.Waiters.Count != 0)
+					{
+						long left = CloseWaitsFor - (Environment.TickCount64 - started);
+						if (left <= 0) break;
+						Monitor.Wait(socket, (int)left);
+					}
+				}
 			}
 			return 0;
 		}
+
+		/// <summary>How long a close waits for the threads that wait for the socket, in milliseconds. They are woken, so this is a limit for a thread that does not come back.</summary>
+		private const int CloseWaitsFor = 2000;
 
 		// ---- waiting ----
 
@@ -473,6 +492,7 @@ namespace System.Net.Sockets
 			lock (handle)
 			{
 				if (handle.Waiters != null) handle.Waiters.Remove(selector);
+				if (handle.Closed) Monitor.PulseAll(handle);
 			}
 		}
 
@@ -623,9 +643,22 @@ namespace System.Net.Sockets
 			{
 				for (int i = 0; i < count; ++i)
 				{
-					if (first[i] == i && sockets[i] != null) RemoveWaiter(sockets[i]!, selector);
 					SelectionKey? key = keys[i];
 					if (key != null) key.Cancel();
+				}
+
+				// the selector forgets the keys, and Java closes a channel that was closed meanwhile, before
+				// the close of the socket is told that this wait is over
+				try
+				{
+					selector.SelectNow();
+				}
+				catch (JavaRuntimeException)
+				{
+				}
+				for (int i = 0; i < count; ++i)
+				{
+					if (first[i] == i && sockets[i] != null) RemoveWaiter(sockets[i]!, selector);
 				}
 				GiveBack(selector);
 			}
