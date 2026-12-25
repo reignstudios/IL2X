@@ -33,6 +33,7 @@ bld/
 
 # Not a build result: the x86 hardware intrinsic classes of the core library (System.Runtime.Intrinsics.X86)
 !/IL2X.CoreLib.*/System/Runtime/Intrinsics/X86/
+!/IL2X.CoreLib.*/System/Runtime/Intrinsics/Extensions/X86/
 
 # IL2X test runner output (emitted C, objects and executables)
 /Tests/out/

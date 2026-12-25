@@ -406,6 +406,21 @@ internal sealed class GnuToolchain : CToolchain
 				InstructionSet.AvxVnniInt8 => "-mavxvnniint8",
 				InstructionSet.AvxVnniInt16 => "-mavxvnniint16",
 				InstructionSet.X86Serialize => "-mserialize",
+				// the sets of System.Runtime.Intrinsics.Extensions.X86. Clang has -mavxifma and -mavxneconvert from 16
+				// on and -msha512, -msm3 and -msm4 from 17 on, GCC from 13 and from 14 on.
+				InstructionSet.F16c => "-mf16c",
+				InstructionSet.X86Sha => "-msha",
+				InstructionSet.Vaes => "-mvaes",
+				InstructionSet.Avx512Ifma => "-mavx512ifma",
+				InstructionSet.Avx512Bitalg => "-mavx512bitalg",
+				InstructionSet.Avx512Vpopcntdq => "-mavx512vpopcntdq",
+				InstructionSet.Avx512Vp2intersect => "-mavx512vp2intersect",
+				InstructionSet.Avx512Bf16 => "-mavx512bf16",
+				InstructionSet.AvxIfma => "-mavxifma",
+				InstructionSet.AvxNeConvert => "-mavxneconvert",
+				InstructionSet.X86Sha512 => "-msha512",
+				InstructionSet.X86Sm3 => "-msm3",
+				InstructionSet.X86Sm4 => "-msm4",
 				// one option for every width: the wider forms (GfniV256, PclmulqdqV512, ...) come with the level
 				InstructionSet.Gfni => "-mgfni",
 				InstructionSet.PclmulqdqV256 => "-mvpclmulqdq",

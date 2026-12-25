@@ -13,6 +13,8 @@ using System.Runtime.Intrinsics.Extensions.Arm;
 // Which of the classes the build has is a line on standard error, which no test compares: whoever runs the
 // test on a new machine reads it there. Sha512 and Sm3 have no extension of their own: they go by 'sha3' and
 // 'sm4', and SveI8mm and SveBf16 are there in a build with 'sve' and with 'i8mm' or 'bf16'.
+//
+// The classes of x86 (System.Runtime.Intrinsics.Extensions.X86) are in X86.cs, under the same rule.
 internal static partial class Program
 {
 	private static int failures;
@@ -175,6 +177,7 @@ internal static partial class Program
 		if (SveBitperm.IsSupported) extensions += " svebitperm";
 		if (SveI8mm.IsSupported) extensions += " svei8mm";
 		if (SveBf16.IsSupported) extensions += " svebf16";
+		extensions += X86Classes();
 		Console.Error.WriteLine("extension classes this build has:" + (extensions.Length == 0 ? " none" : extensions));
 
 		// a class for 64 bit processes says what its outer class says: every one of these is for ARM64 only
@@ -212,6 +215,7 @@ internal static partial class Program
 		TestSveAes();
 		TestSvePmull128();
 		TestSveBitperm();
+		TestX86();
 
 		Console.WriteLine(failures == 0 ? "all intrinsics agree with the plain code" : failures.ToString() + " mismatches");
 		return failures;

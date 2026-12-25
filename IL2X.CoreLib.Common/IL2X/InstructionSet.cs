@@ -83,6 +83,42 @@ namespace IL2X
 		/// <summary>SERIALIZE, the class X86Serialize (--simd-extension serialize, on top of x86-64-v1).</summary>
 		X86Serialize,
 
+		// ---- x86 and x64: the sets .NET has no class for (the classes of System.Runtime.Intrinsics.Extensions.X86) ----
+		/// <summary>
+		/// F16C, the conversions between numbers of 16 and of 32 bits (half precision): the class F16c. It is part
+		/// of the level x86-64-v3, which the psABI defines with it, so no extension names it.
+		/// </summary>
+		F16c,
+		/// <summary>The SHA instructions, for SHA-1 and SHA-256 (--simd-extension sha, on top of x86-64-v1): the class Sha.</summary>
+		X86Sha,
+		/// <summary>
+		/// VAES, the rounds of AES on every 128 bits of a 256 bit vector (--simd-extension vaes, on top of
+		/// x86-64-v3; it brings <see cref="X86Aes"/> with it): the class Vaes.
+		/// </summary>
+		Vaes,
+		/// <summary>VAES on 512 bit vectors, the class Vaes.V512: there in a build with vaes for x86-64-v4.</summary>
+		VaesV512,
+		/// <summary>AVX-512 IFMA, products of 52 bit numbers (--simd-extension avx512ifma, on top of x86-64-v4): the class Avx512Ifma.</summary>
+		Avx512Ifma,
+		/// <summary>AVX-IFMA, the same on 128 and 256 bit vectors without AVX-512 (--simd-extension avxifma, on top of x86-64-v3): the class AvxIfma.</summary>
+		AvxIfma,
+		/// <summary>AVX-512 BITALG, bit counts of bytes and 16 bit numbers and the bit shuffle (--simd-extension avx512bitalg, on top of x86-64-v4): the class Avx512Bitalg.</summary>
+		Avx512Bitalg,
+		/// <summary>AVX-512 VPOPCNTDQ, bit counts of 32 and 64 bit numbers (--simd-extension avx512vpopcntdq, on top of x86-64-v4): the class Avx512Vpopcntdq.</summary>
+		Avx512Vpopcntdq,
+		/// <summary>AVX-512 VP2INTERSECT, which elements of two vectors are in the other one (--simd-extension avx512vp2intersect, on top of x86-64-v4): the class Avx512Vp2intersect.</summary>
+		Avx512Vp2intersect,
+		/// <summary>AVX-512 BF16, BFloat16 numbers (--simd-extension avx512bf16, on top of x86-64-v4): the class Avx512Bf16.</summary>
+		Avx512Bf16,
+		/// <summary>The SHA-512 instructions (--simd-extension sha512, on top of x86-64-v3): the class Sha512 of the X86 namespace.</summary>
+		X86Sha512,
+		/// <summary>The SM3 instructions (--simd-extension sm3, on top of x86-64-v3): the class Sm3 of the X86 namespace.</summary>
+		X86Sm3,
+		/// <summary>The SM4 instructions (--simd-extension sm4, on top of x86-64-v3): the class Sm4 of the X86 namespace.</summary>
+		X86Sm4,
+		/// <summary>AVX-NE-CONVERT, conversions of half precision and BFloat16 numbers in memory (--simd-extension avxneconvert, on top of x86-64-v3): the class AvxNeConvert.</summary>
+		AvxNeConvert,
+
 		// ---- ARM ----
 		/// <summary>Instructions every ARM CPU has; supported whenever intrinsics are compiled for ARM.</summary>
 		ArmBase = 64,

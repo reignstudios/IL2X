@@ -105,7 +105,7 @@ public sealed class SimdDescription
 	[
 		("x86-64-v1", x86, [InstructionSet.X86Base, InstructionSet.Sse, InstructionSet.Sse2]),
 		("x86-64-v2", x86, [InstructionSet.Sse3, InstructionSet.Ssse3, InstructionSet.Sse41, InstructionSet.Sse42, InstructionSet.Popcnt]),
-		("x86-64-v3", x86, [InstructionSet.Avx, InstructionSet.Avx2, InstructionSet.Fma, InstructionSet.Bmi1, InstructionSet.Bmi2, InstructionSet.Lzcnt]),
+		("x86-64-v3", x86, [InstructionSet.Avx, InstructionSet.Avx2, InstructionSet.Fma, InstructionSet.Bmi1, InstructionSet.Bmi2, InstructionSet.Lzcnt, InstructionSet.F16c]),
 		("x86-64-v4", x86, [InstructionSet.Avx512F, InstructionSet.Avx512BW, InstructionSet.Avx512CD, InstructionSet.Avx512DQ]),
 		("armv8-a", arm64, [InstructionSet.ArmBase, InstructionSet.AdvSimd]),
 		("armv9-a", arm64, [InstructionSet.ArmCrc32, InstructionSet.ArmRdm, InstructionSet.ArmDp, InstructionSet.ArmFcma, InstructionSet.ArmJscvt, InstructionSet.ArmFrintts]),
@@ -143,6 +143,26 @@ public sealed class SimdDescription
 		("avxvnniint8", x86, "x86-64-v3", [InstructionSet.AvxVnniInt8]),
 		("avxvnniint16", x86, "x86-64-v3", [InstructionSet.AvxVnniInt16]),
 		("serialize", x86, "x86-64-v1", [InstructionSet.X86Serialize]),
+
+		// The sets .NET has no class for (System.Runtime.Intrinsics.Extensions.X86). The SHA instructions are
+		// in the Intel CPUs from Ice Lake on and in every Ryzen; VAES came with Ice Lake and Zen 3 and is in
+		// the Intel CPUs without AVX-512 from the 12th generation on, and a CPU with it has AES-NI, so it
+		// brings that set with it. The four of AVX-512 are in Ice Lake and later and in Zen 4 and later
+		// (VP2INTERSECT only in Tiger Lake and Zen 5, BF16 in Cooper Lake, Sapphire Rapids and Zen 4). The
+		// last five came with Arrow Lake and Lunar Lake (AVX-IFMA and AVX-NE-CONVERT also with Sierra
+		// Forest); no CPU of AMD has them so far.
+		("sha", x86, "x86-64-v1", [InstructionSet.X86Sha]),
+		("vaes", x86, "x86-64-v3", [InstructionSet.X86Aes, InstructionSet.Vaes]),
+		("avx512ifma", x86, "x86-64-v4", [InstructionSet.Avx512Ifma]),
+		("avx512bitalg", x86, "x86-64-v4", [InstructionSet.Avx512Bitalg]),
+		("avx512vpopcntdq", x86, "x86-64-v4", [InstructionSet.Avx512Vpopcntdq]),
+		("avx512vp2intersect", x86, "x86-64-v4", [InstructionSet.Avx512Vp2intersect]),
+		("avx512bf16", x86, "x86-64-v4", [InstructionSet.Avx512Bf16]),
+		("avxifma", x86, "x86-64-v3", [InstructionSet.AvxIfma]),
+		("avxneconvert", x86, "x86-64-v3", [InstructionSet.AvxNeConvert]),
+		("sha512", x86, "x86-64-v3", [InstructionSet.X86Sha512]),
+		("sm3", x86, "x86-64-v3", [InstructionSet.X86Sm3]),
+		("sm4", x86, "x86-64-v3", [InstructionSet.X86Sm4]),
 
 		// ARMv8-A has these as options of the CPU: the cryptography instructions (a CPU without them is the
 		// one of the Raspberry Pi 4), CRC32 (in every CPU from ARMv8.1 on) and the dot product (ARMv8.2, in
@@ -220,6 +240,7 @@ public sealed class SimdDescription
 		(InstructionSet.GfniV256, InstructionSet.Gfni, "x86-64-v3"),
 		(InstructionSet.GfniV512, InstructionSet.Gfni, "x86-64-v4"),
 		(InstructionSet.PclmulqdqV512, InstructionSet.PclmulqdqV256, "x86-64-v4"),
+		(InstructionSet.VaesV512, InstructionSet.Vaes, "x86-64-v4"),
 	];
 
 	/// <summary>

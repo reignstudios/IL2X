@@ -638,6 +638,100 @@ IL2X_SIMD_INLINE void il2x_x86_cpuid(void* registers, il2x_i32 function, il2x_i3
 #endif
 }
 
+/*
+ * The instruction sets .NET has no class for (System.Runtime.Intrinsics.Extensions.X86; each but F16C is an
+ * extension of --simd-extension, and a macro here is only used in a build that has it). Most methods there
+ * name their intrinsic directly. What is here is what has other types in a method:
+ *
+ *  - The bit shuffle of AVX-512 BITALG gives a mask register, and a method a vector with all bits of the true
+ *    bytes.
+ *  - VP2INTERSECT gives two mask registers, and a method has each written to an address as such a vector.
+ *    These are functions, which Clang and GCC only take in a build with the instructions; the C compiler of
+ *    Microsoft takes every intrinsic in every build.
+ *  - A BFloat16 number is 16 bits in a vector of ushort to a method. To Clang and GCC a vector of such numbers
+ *    is a type of its own (a cast between vector types of one size changes no bit); to the C compiler of
+ *    Microsoft it is the vector of whole numbers.
+ *  - The conversions of AVX-NE-CONVERT read their numbers from an address, which the intrinsics take as the
+ *    address of a vector, and the two parts of VCVTNE2PS2BF16 are named the other way round.
+ */
+#define il2x_mm512_bitshuffle_epi64(value, indices) _mm512_movm_epi8(_mm512_bitshuffle_epi64_mask(value, indices))
+#define il2x_mm256_bitshuffle_epi64(value, indices) _mm256_movm_epi8(_mm256_bitshuffle_epi64_mask(value, indices))
+#define il2x_mm_bitshuffle_epi64(value, indices) _mm_movm_epi8(_mm_bitshuffle_epi64_mask(value, indices))
+
+#if defined(__AVX512VP2INTERSECT__) || defined(IL2X_COMPILER_MSVC)
+#define IL2X_X86_INTERSECT(PREFIX, VECTOR, BITS, MASK, STORE) \
+IL2X_SIMD_INLINE void il2x##PREFIX##_2intersect_epi##BITS(VECTOR left, VECTOR right, void* left_found, void* right_found) \
+{ \
+	MASK left_mask, right_mask; \
+	PREFIX##_2intersect_epi##BITS(left, right, &left_mask, &right_mask); \
+	STORE(left_found, PREFIX##_movm_epi##BITS(left_mask)); \
+	STORE(right_found, PREFIX##_movm_epi##BITS(right_mask)); \
+}
+#define IL2X_X86_STORE512(at, value) _mm512_storeu_si512((void*)(at), value)
+#define IL2X_X86_STORE256(at, value) _mm256_storeu_si256((__m256i*)(at), value)
+#define IL2X_X86_STORE128(at, value) _mm_storeu_si128((__m128i*)(at), value)
+IL2X_X86_INTERSECT(_mm512, __m512i, 32, __mmask16, IL2X_X86_STORE512)
+IL2X_X86_INTERSECT(_mm512, __m512i, 64, __mmask8, IL2X_X86_STORE512)
+IL2X_X86_INTERSECT(_mm256, __m256i, 32, __mmask8, IL2X_X86_STORE256)
+IL2X_X86_INTERSECT(_mm256, __m256i, 64, __mmask8, IL2X_X86_STORE256)
+IL2X_X86_INTERSECT(_mm, __m128i, 32, __mmask8, IL2X_X86_STORE128)
+IL2X_X86_INTERSECT(_mm, __m128i, 64, __mmask8, IL2X_X86_STORE128)
+#endif
+
+#if defined(IL2X_COMPILER_MSVC)
+#define IL2X_X86_AS(TYPE, value) (value)
+#else
+#define IL2X_X86_AS(TYPE, value) ((TYPE)(value))
+#endif
+#define il2x_mm512_cvtneps_pbh(value) IL2X_X86_AS(__m256i, _mm512_cvtneps_pbh(value))
+#define il2x_mm256_cvtneps_pbh(value) IL2X_X86_AS(__m128i, _mm256_cvtneps_pbh(value))
+#define il2x_mm_cvtneps_pbh(value) IL2X_X86_AS(__m128i, _mm_cvtneps_pbh(value))
+#define il2x_mm512_cvtne2ps_pbh(lower, upper) IL2X_X86_AS(__m512i, _mm512_cvtne2ps_pbh(upper, lower))
+#define il2x_mm256_cvtne2ps_pbh(lower, upper) IL2X_X86_AS(__m256i, _mm256_cvtne2ps_pbh(upper, lower))
+#define il2x_mm_cvtne2ps_pbh(lower, upper) IL2X_X86_AS(__m128i, _mm_cvtne2ps_pbh(upper, lower))
+#define il2x_mm512_dpbf16_ps(addend, left, right) _mm512_dpbf16_ps(addend, IL2X_X86_AS(__m512bh, left), IL2X_X86_AS(__m512bh, right))
+#define il2x_mm256_dpbf16_ps(addend, left, right) _mm256_dpbf16_ps(addend, IL2X_X86_AS(__m256bh, left), IL2X_X86_AS(__m256bh, right))
+#define il2x_mm_dpbf16_ps(addend, left, right) _mm_dpbf16_ps(addend, IL2X_X86_AS(__m128bh, left), IL2X_X86_AS(__m128bh, right))
+
+#define il2x_mm_cvtneebf16_ps(address) _mm_cvtneebf16_ps((const __m128bh*)(address))
+#define il2x_mm256_cvtneebf16_ps(address) _mm256_cvtneebf16_ps((const __m256bh*)(address))
+#define il2x_mm_cvtneobf16_ps(address) _mm_cvtneobf16_ps((const __m128bh*)(address))
+#define il2x_mm256_cvtneobf16_ps(address) _mm256_cvtneobf16_ps((const __m256bh*)(address))
+#define il2x_mm_cvtneeph_ps(address) _mm_cvtneeph_ps((const __m128h*)(address))
+#define il2x_mm256_cvtneeph_ps(address) _mm256_cvtneeph_ps((const __m256h*)(address))
+#define il2x_mm_cvtneoph_ps(address) _mm_cvtneoph_ps((const __m128h*)(address))
+#define il2x_mm256_cvtneoph_ps(address) _mm256_cvtneoph_ps((const __m256h*)(address))
+#define il2x_mm_cvtneps_avx_pbh(value) IL2X_X86_AS(__m128i, _mm_cvtneps_avx_pbh(value))
+#define il2x_mm256_cvtneps_avx_pbh(value) IL2X_X86_AS(__m128i, _mm256_cvtneps_avx_pbh(value))
+
+/*
+ * The two instructions of SM3 that make the words of the message. The C compiler of Microsoft (14.52) writes
+ * VSM3MSG1 and VSM3MSG2 with the first two operands of the intrinsic alone: the register that is the first
+ * operand of the instruction, and its result, is never loaded, and the third vector is not used (seen in the
+ * assembly it writes, and in results that differ between a debug and a release build). So with that compiler
+ * the two are the instructions of SSE2 that compute the same; VSM3RNDS2 is right there.
+ */
+#if defined(IL2X_COMPILER_MSVC)
+#define IL2X_X86_ROL32(value, count) _mm_or_si128(_mm_slli_epi32(value, count), _mm_srli_epi32(value, 32 - (count)))
+IL2X_SIMD_INLINE __m128i il2x_mm_sm3msg1_epi32(__m128i first, __m128i second, __m128i third)
+{
+	/* the three low numbers of the second vector are turned, the highest is not used */
+	__m128i low = _mm_srli_si128(_mm_slli_si128(second, 4), 4);
+	__m128i mixed = _mm_xor_si128(_mm_xor_si128(first, third), IL2X_X86_ROL32(low, 15));
+	return _mm_xor_si128(mixed, _mm_xor_si128(IL2X_X86_ROL32(mixed, 15), IL2X_X86_ROL32(mixed, 23)));
+}
+IL2X_SIMD_INLINE __m128i il2x_mm_sm3msg2_epi32(__m128i first, __m128i second, __m128i third)
+{
+	__m128i words = _mm_xor_si128(_mm_xor_si128(IL2X_X86_ROL32(second, 7), third), first);
+	/* the lowest word, in the place of the highest one, which it is mixed into */
+	__m128i lowest = _mm_slli_si128(words, 12);
+	return _mm_xor_si128(words, _mm_xor_si128(IL2X_X86_ROL32(lowest, 6), _mm_xor_si128(IL2X_X86_ROL32(lowest, 15), IL2X_X86_ROL32(lowest, 30))));
+}
+#else
+#define il2x_mm_sm3msg1_epi32(first, second, third) _mm_sm3msg1_epi32(first, second, third)
+#define il2x_mm_sm3msg2_epi32(first, second, third) _mm_sm3msg2_epi32(first, second, third)
+#endif
+
 #elif defined(IL2X_SIMD_ARM)
 
 /* NEON has one vector type per element type */

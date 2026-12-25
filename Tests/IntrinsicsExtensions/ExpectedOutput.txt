@@ -165,4 +165,80 @@ numbers of 64 bits grouped: 230bd277f05fed7c e5dc27793a65ddd6
 numbers of 64 bits deposited: 4201438041602681 1063621143480010
 numbers of 64 bits extracted: 000000003bb2b6b5 000000003a6d9b81
 numbers of 64 bits grouped: 9409d2273bb2b6b5 a521f9f83a6d9b81
+---- half precision (F16C) ----
+half precision numbers as floats: 00000000 80000000 3f800000 c0000000 477fe000 33800000 387fc000 38800000 7f800000 ff800000 7fc00000 3eaaa000 b3800000 7fc00000 bf19a000 40490000
+floats as half precision numbers, to the nearest: 0000 8000 3c00 c000 7bff 7c00 7bff 0000 0001 0000 0001 3c01 3c00 3c02 bc00 4248 7c00 fc00 7c00 fc00 7e00 fe00 7e00 2e66 ae66 0000 0400 03ff 0400 0002 7c00 8000
+floats as half precision numbers, down: 0000 8000 3c00 c000 7bff 7bff 7bff 0000 0001 0000 0000 3c01 3c00 3c01 bc01 4248 7bff fc00 7c00 fc00 7e00 fe00 7e00 2e66 ae67 0000 0400 03ff 03ff 0001 7bff 8001
+floats as half precision numbers, up: 0000 8000 3c00 c000 7bff 7c00 7c00 0001 0001 0001 0001 3c01 3c01 3c02 bc00 4249 7c00 fbff 7c00 fc00 7e00 fe00 7e00 2e67 ae66 0001 0400 03ff 0400 0002 7c00 8000
+floats as half precision numbers, toward zero: 0000 8000 3c00 c000 7bff 7bff 7bff 0000 0001 0000 0000 3c01 3c00 3c01 bc00 4248 7bff fbff 7c00 fc00 7e00 fe00 7e00 2e66 ae66 0000 0400 03ff 03ff 0001 7bff 8000
+floats as half precision numbers, in the mode of the thread: 0000 8000 3c00 c000 7bff 7c00 7bff 0000 0001 0000 0001 3c01 3c00 3c02 bc00 4248 7c00 fc00 7c00 fc00 7e00 fe00 7e00 2e66 ae66 0000 0400 03ff 0400 0002 7c00 8000
+there and back: 0000 8000 3c00 c000 7bff 0001 03ff 0400 7c00 fc00 7e00 3555 8001 7e01 b8cd 4248
+---- SHA-1 and SHA-256 (x86) ----
+SHA-1 message, first step: f3c4ca1f fec4244b e0e57cf3 1271eaca
+SHA-1 message, last step: 1e90c677 c41f7d1c d42784e7 b62e326e
+SHA-1 next E: e1cbd639 3390efd5 caa29b4a e16dad9b
+SHA-1 four rounds, function 0: ac05e3cf 7cf78e3e b40431c2 175ab460
+SHA-1 four rounds, function 1: e16ae724 f319e314 0ac7060b a9475a8c
+SHA-1 four rounds, function 2: 7724b0d0 ee58770c 670d5f28 7e5a341d
+SHA-1 four rounds, function 3: 384d1cb2 2642ca4d d6571a33 f29dff0b
+SHA-256 message, first step: 9eb9368b 21af3e46 630deccc 2c2a1796
+SHA-256 message, last step: 5864e5f8 b3c359ea c7d86bad 599a81cc
+SHA-256 two rounds: b98b13ce c94ba15d 33387b6d 2900ae20
+---- AES on wider vectors (VAES) ----
+round of encryption: 8abd93f0805975a8 9d12d92461f10f71 5562299f121c820a 1b216b3d253a08d5 93a77586660ac1e6 a40c85caf9a4f810 6d409611147ff1f0 929a124cc2527445
+last round of encryption: 3f33144cbb83063a 353e1168cc4badc4 31590be24f821f54 8d36c017a7411034 90c8138c9803e838 1a1b55b37a33778b 741237fbacf195a2 3c94ca34c2578abe
+round of decryption: 13bcbb72addbdffa 53769a4bd492efa0 340fcd8b9833d869 fbe0fe49e67db511 58104f75444c6bdc 1071cacab173cd5f 1ed2025a9a864711 5ca964ea5b8e59be
+last round of decryption: b05d4ec576cae20d f78049ca665687be 746e284f96fd3544 fd6c5e6351017916 8cea8f9b3e8c3538 ce206de2e90c48fd b4f16cbd13aa52a1 b830ac5fe198206b
+---- products of 52 bits (IFMA) ----
+low 52 bits of the products, added: 93fa851f4932355f b3cc247281dcea40 09e2cb5d9182553e be5410003f69192c 7f42a61a502f540c f5a698d9ee6a596f f430906a70beaf3c 0000000000000000
+high 52 bits of the products, added: 93f3c855f29dc44f b3d633fff500ccb7 09ea1fa59fad9618 be55ce428c6e7427 7f35efcbe8f87e22 f5a527d0047e01f5 f4298804f895abb7 000ffffffffffffd
+---- bit counts of bytes and 16 bit numbers, bit shuffle (AVX-512 BITALG) ----
+bits set in bytes: 0 8 3 3 3 3 4 4 5 1 5 5 3 4 5 5 3 5 5 4 5 5 4 6 6 3 4 5 2 4 5 4 6 6 5 3 4 4 5 4 4 4 6 4 5 3 5 6 3 2 3 0 5 4 4 4 3 5 4 3 2 4 4 2
+bits set in 16 bit numbers: 0 16 9 6 11 7 11 4 6 7 7 5 6 4 8 8 8 6 6 8 9 8 6 9 6 10 11 8 14 8 10 7
+bits picked, as a mask: 00ff00ff00ffffff ffff000000ff00ff ff00ff00ffffff00 00ff00ff00ffffff ffffff00ffff0000 00000000ffffff00 00ff00ffff00ff00 ff00ff00ff000000
+---- bit counts of 32 and 64 bit numbers (AVX-512 VPOPCNTDQ) ----
+bits set in 32 bit numbers: 0 32 18 18 17 16 16 19 16 22 13 17 14 12 19 16
+bits set in 64 bit numbers: 0 64 35 31 33 27 38 33
+---- elements two vectors share (AVX-512 VP2INTERSECT) ----
+left: 16 11 14 1 11 10 10 11 14 -4 10 -2 2 12 12 -2
+right: 14 10 9 16 -4 17 2 5 -1 16 17 17 16 -3 -1 16
+of the first 16, left ones the right has: -1 0 -1 0 0 -1 -1 0 -1 -1 -1 0 -1 0 0 0
+of the first 16, right ones the left has: -1 -1 0 -1 -1 0 -1 0 0 -1 0 0 -1 0 0 -1
+of the first 8, left ones the right has: -1 0 -1 0 0 -1 -1 0
+of the first 8, right ones the left has: -1 -1 0 -1 0 0 0 0
+of the first 4, left ones the right has: -1 0 -1 0
+of the first 4, right ones the left has: -1 0 0 -1
+left of 64 bits: 0 1 0 5 5 2 -1 5
+right of 64 bits: -1 -1 5 3 2 5 6 -2
+of the first 8, left ones the right has: 0 0 0 -1 -1 -1 -1 -1
+of the first 8, right ones the left has: -1 -1 -1 0 -1 -1 0 0
+of the first 4, left ones the right has: 0 0 0 -1
+of the first 4, right ones the left has: 0 0 -1 0
+of the first 2, left ones the right has: 0 0
+of the first 2, right ones the left has: 0 0
+---- BFloat16 (x86) ----
+floats as BFloat16: 0000 8000 3f80 c000 3f80 3f82 3f81 3f80 4049 c049 7f80 7f80 7f7f ff80 7f80 ff80 7fc0 ffc0 7fc0 ffc1 0000 0000 8000 0080 0080 0081 3dcd bdcd 5015 2edc 3eab 42f7
+dot products of pairs, added: 40300000 c0880000 c0600000 c0500000 c0600000 c0880000 c0800000 c0300000 c0000000 bfe00000 c0000000 c0300000 40880000 c0280000 bff00000 3f600000
+---- SHA-512 (x86) ----
+message, first step: fe3dc6229c636350 41c729efc557510a 4466b00d8135b970 27321b0561844cba
+message, last step: 0de9673688377633 c01b2297e217390e 5c8ac3ebaa599cbb acb4fae6ea947e5b
+two rounds: 6f83603508ec4598 69422ad2985ab6de 08edde6f4280c7c7 e09b790feea51bcb
+---- SM3 (x86) ----
+message, first step: 566cc72c 4e4cadae 1687d1ae 12e75e3b
+message, last step: c16c0579 01092029 d7ebbb69 d9a2c67b
+two rounds from round 0: f7ff016e 8f5b15cf 59f59565 601c4c32
+two rounds from round 14: 8809ad52 40b8b1e8 17313a00 73c7bdc6
+two rounds from round 16: 697f761b 29ec43d7 cae126a5 d553e387
+two rounds from round 34: f5a20eb5 22fa5579 10e2f797 b99a6e04
+two rounds from round 62: 631f8a66 81ad5cde 172a8c25 71a9b268
+---- SM4 (x86) ----
+substitution of 00, 01, 02, 03 and 53: 000000d6 00000090 000000e9 000000fe 000000b2
+the example of the standard: 681edf34 d206965e 86b3e94f 536e4246
+four round keys: c25eb6c5 475596bb 27cf8127 8e274540 840d4aac 976362d7 80c2af33 8e8eeda6
+four rounds: b0d2557d 2aac7840 7bf01f8f d4c15801 63b22412 ad7979af 9dea0549 d7bd30b1
+---- half precision and BFloat16 in memory (AVX-NE-CONVERT) ----
+BFloat16 at even places: 00000000 3f800000 40490000 7f7f0000 7fc00000 00000000 00800000 50150000
+BFloat16 at odd places: 3f800000 3f800000 7f7f0000 7f800000 7f800000 80000000 3dcc0000 3eaa0000
+half precision at even places: 00000000 3f800000 477fe000 387fc000 7f800000 7fc00000 b3800000 bf19a000
+half precision at odd places: 80000000 c0000000 33800000 38800000 ff800000 3eaaa000 7fc00000 40490000
 all intrinsics agree with the plain code

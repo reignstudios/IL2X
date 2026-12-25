@@ -57,6 +57,21 @@ internal static class LlvmSimd
 		(InstructionSet.AvxVnniInt16, "-mavxvnniint16", ["avxvnniint16"], ["__AVXVNNIINT16__"]),
 		(InstructionSet.X86Serialize, "-mserialize", ["serialize"], ["__SERIALIZE__"]),
 
+		// the sets of System.Runtime.Intrinsics.Extensions.X86 (LLVM knows the last five from 16 or 17 on: LlvmVersion.FirstWith)
+		(InstructionSet.F16c, "-mf16c", ["f16c"], ["__F16C__"]),
+		(InstructionSet.X86Sha, "-msha", ["sha"], ["__SHA__"]),
+		(InstructionSet.Vaes, "-mvaes", ["vaes"], ["__VAES__"]),
+		(InstructionSet.Avx512Ifma, "-mavx512ifma", ["avx512ifma"], ["__AVX512IFMA__"]),
+		(InstructionSet.Avx512Bitalg, "-mavx512bitalg", ["avx512bitalg"], ["__AVX512BITALG__"]),
+		(InstructionSet.Avx512Vpopcntdq, "-mavx512vpopcntdq", ["avx512vpopcntdq"], ["__AVX512VPOPCNTDQ__"]),
+		(InstructionSet.Avx512Vp2intersect, "-mavx512vp2intersect", ["avx512vp2intersect"], ["__AVX512VP2INTERSECT__"]),
+		(InstructionSet.Avx512Bf16, "-mavx512bf16", ["avx512bf16"], ["__AVX512BF16__"]),
+		(InstructionSet.AvxIfma, "-mavxifma", ["avxifma"], ["__AVXIFMA__"]),
+		(InstructionSet.AvxNeConvert, "-mavxneconvert", ["avxneconvert"], ["__AVXNECONVERT__"]),
+		(InstructionSet.X86Sha512, "-msha512", ["sha512"], ["__SHA512__"]),
+		(InstructionSet.X86Sm3, "-msm3", ["sm3"], ["__SM3__"]),
+		(InstructionSet.X86Sm4, "-msm4", ["sm4"], ["__SM4__"]),
+
 		// One option for every width: the wider forms (GfniV256, PclmulqdqV512, ...) are the same feature with
 		// the registers of the level. -mvpclmulqdq brings pclmul with it, as the extension brings Pclmulqdq.
 		(InstructionSet.Gfni, "-mgfni", ["gfni"], ["__GFNI__"]),
