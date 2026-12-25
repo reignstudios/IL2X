@@ -1365,6 +1365,10 @@ namespace System.Net.Sockets
 						object found = GetJava(socket.Channel!, option);
 						if (found is JavaBoolean flag) value = flag.BooleanValue() ? 1 : 0;
 						else value = ((JavaInteger)found).IntValue();
+
+						// Linux keeps twice the size it is asked for and reports that; Java halves what the
+						// system says there, and a program of .NET reads the number of the system
+						if (level == LevelSocket && (name == (int)SocketOptionName.ReceiveBuffer || name == (int)SocketOptionName.SendBuffer) && OperatingSystem.IsLinux() && value <= int.MaxValue / 2) value *= 2;
 						return 0;
 					}
 					catch (NotSupportedException)

@@ -13,7 +13,9 @@
     IL2X.Libraries): it writes the metadata the serializer needs into the JsonSerializerContext classes of
     the program, which is the only way the serializer of IL2X learns about types (there is no reflection).
     The SDK adds the generator with the framework reference the tests do not have, so it is taken from the
-    targeting pack here.
+    targeting pack here. The pack is the one the SDK names for the framework of the tests: in its own
+    folder of packs or, where that folder has another version (the SDK packages of a Linux distribution
+    after an update of the older .NET), among the NuGet packages, where the build of the compiler put it.
   -->
   <Target Name="IL2XAddJsonSourceGenerator" BeforeTargets="CoreCompile" DependsOnTargets="IL2XRemoveFrameworkReferences">
     <ItemGroup>
@@ -23,7 +25,9 @@
     <PropertyGroup>
       <_IL2XTargetingPackVersion>@(_IL2XCoreFramework->'%(TargetingPackVersion)')</_IL2XTargetingPackVersion>
       <_IL2XTargetingPackVersion Condition="'$(_IL2XTargetingPackVersion)' == ''">$(BundledNETCoreAppPackageVersion)</_IL2XTargetingPackVersion>
-      <_IL2XJsonGenerator>$(NetCoreTargetingPackRoot)\Microsoft.NETCore.App.Ref\$(_IL2XTargetingPackVersion)\analyzers\dotnet\cs\System.Text.Json.SourceGeneration.dll</_IL2XJsonGenerator>
+      <_IL2XTargetingPack>$(NetCoreTargetingPackRoot)\Microsoft.NETCore.App.Ref\$(_IL2XTargetingPackVersion)</_IL2XTargetingPack>
+      <_IL2XTargetingPack Condition="!Exists('$(_IL2XTargetingPack)') and '$(NuGetPackageRoot)' != '' and Exists('$(NuGetPackageRoot)microsoft.netcore.app.ref\$(_IL2XTargetingPackVersion)')">$(NuGetPackageRoot)microsoft.netcore.app.ref\$(_IL2XTargetingPackVersion)</_IL2XTargetingPack>
+      <_IL2XJsonGenerator>$(_IL2XTargetingPack)\analyzers\dotnet\cs\System.Text.Json.SourceGeneration.dll</_IL2XJsonGenerator>
     </PropertyGroup>
     <Error Condition="'@(_IL2XJsonReference)' != '' and !Exists('$(_IL2XJsonGenerator)')" Text="The JSON source generator was not found at '$(_IL2XJsonGenerator)'." />
     <ItemGroup Condition="'@(_IL2XJsonReference)' != ''">
@@ -41,7 +45,7 @@
   -->
   <Target Name="IL2XAddLibraryImportGenerator" BeforeTargets="CoreCompile" DependsOnTargets="IL2XAddJsonSourceGenerator">
     <PropertyGroup>
-      <_IL2XInteropGenerators>$(NetCoreTargetingPackRoot)\Microsoft.NETCore.App.Ref\$(_IL2XTargetingPackVersion)\analyzers\dotnet\cs</_IL2XInteropGenerators>
+      <_IL2XInteropGenerators>$(_IL2XTargetingPack)\analyzers\dotnet\cs</_IL2XInteropGenerators>
     </PropertyGroup>
     <Error Condition="!Exists('$(_IL2XInteropGenerators)\Microsoft.Interop.LibraryImportGenerator.dll')" Text="The LibraryImport source generator was not found in '$(_IL2XInteropGenerators)'." />
     <Error Condition="!Exists('$(_IL2XInteropGenerators)\Microsoft.Interop.ComInterfaceGenerator.dll')" Text="The COM source generator was not found in '$(_IL2XInteropGenerators)'." />

@@ -208,8 +208,8 @@ namespace System.IO
 			switch (status)
 			{
 				case FileStatus.NotFound:
-					// like .NET on Windows, which is told that the name is no directory
-					if (IsWindows && File.Exists(path)) return new IOException("The directory name is invalid. : '" + FullPathOrGiven(path) + "'");
+					// the path names a file: an error of its own in .NET, not a directory that is missing
+					if (File.Exists(path)) return new IOException((IsWindows ? "The directory name is invalid. : '" : "Not a directory : '") + FullPathOrGiven(path) + "'");
 					return new DirectoryNotFoundException("Could not find a part of the path '" + FullPathOrGiven(path) + "'.");
 				case FileStatus.AccessDenied: return new UnauthorizedAccessException("Access to the path '" + FullPathOrGiven(path) + "' is denied.");
 				case FileStatus.Exists: return new IOException("Cannot create '" + FullPathOrGiven(path) + "' because a file or directory with the same name already exists.");

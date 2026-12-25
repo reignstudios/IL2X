@@ -241,9 +241,7 @@ internal static partial class TestCommand
 			string? failure;
 			if (jar != null)
 			{
-				string? expected = null;
-				string ownOutput = Path.Combine(test.ProjectDirectory, "ExpectedOutput.java.txt");
-				if (test.ExpectedOutput != null) expected = File.Exists(ownOutput) ? Normalize(File.ReadAllText(ownOutput)) : test.ExpectedOutput;
+				string? expected = test.ExpectedOutput != null ? JavaExpectedOutput(test) : null;
 				failure = RunJavaTest(test, java, jar, expected, timeoutSeconds, out string standardError);
 
 				// a program that ended as expected because it ran into code that was left out has not passed
@@ -296,6 +294,26 @@ internal static partial class TestCommand
 	}
 
 	/// <summary>Runs the jar of one test with <c>java -jar</c>. Returns null when it behaved as expected, otherwise what went wrong.</summary>
+	/// <summary>
+	/// The output expected of a test on this target: ExpectedOutput.java.txt where the test has one; else, on
+	/// a machine that is not Windows, ExpectedOutput.linux.txt / .macos.txt and then ExpectedOutput.unix.txt,
+	/// the files a desktop program of those systems has (line ends, paths and what else they do differently:
+	/// a jar is the same everywhere, the system it runs on is not); else the common file.
+	/// </summary>
+	private static string JavaExpectedOutput(TestCase test)
+	{
+		var names = new List<string> { "java" };
+		if (OperatingSystem.IsLinux()) names.Add(PlatformDescription.Linux.Id);
+		if (OperatingSystem.IsMacOS()) names.Add(PlatformDescription.MacOs.Id);
+		if (!OperatingSystem.IsWindows()) names.Add("unix");
+		foreach (string name in names)
+		{
+			string path = Path.Combine(test.ProjectDirectory, "ExpectedOutput." + name + ".txt");
+			if (File.Exists(path)) return Normalize(File.ReadAllText(path));
+		}
+		return test.ExpectedOutput!;
+	}
+
 	private static string? RunJavaTest(TestCase test, JavaRuntime java, string jar, string? expectedOutput, int timeoutSeconds, out string standardError)
 	{
 		var startInfo = new ProcessStartInfo(java.Executable)
