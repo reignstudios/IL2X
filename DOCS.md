@@ -502,7 +502,7 @@ error: --gc cannot be used with --target java: the collector of the program is t
 ```
 
 - **The target is a subset of IL2X.** Unsafe code (pointers, `stackalloc` outside a span, P/Invoke) is not compiled for it, now or later: a method with such code becomes one that throws, with the warning `Unsafe code is not compiled for the Java target: ...`. Its core library (`IL2X.CoreLib.Java.dll`) is one of its own with fewer types than the one of the C target, and a serial port cannot be opened ([SPEC.md](SPEC.md#programs-of-the-java-target) has the list).
-- **Running the program needs a Java of the platform or a newer one** (`java -jar`). The tests run on Eclipse Temurin 25 and Oracle JDK 27 ([Testing the Java target](#testing-the-java-target)).
+- **Running the program needs a Java of the platform or a newer one** (`java -jar`). The tests were run on Java 17, 21, 25 and 27 (OpenJDK as Eclipse Temurin, Microsoft, Red Hat, Debian and Ubuntu build it, and Oracle JDK), on Windows (x64 and ARM64), Linux (x64, ARM64 and RISC-V) and macOS (x64 and ARM64): [Testing the Java target](#testing-the-java-target).
 - **Older JVMs.** The class files use nothing the JVM got after Java 8 (no `invokedynamic`, no method handles, no dynamic constants), so a platform for an older Java is a matter of the class library the core library calls, not of the code. There is none yet.
 
 ### Direct P/Invoke
@@ -885,6 +885,12 @@ A test passes on the same terms as on the C target: its exit code and its output
 ```
 il2x test --target java
 il2x test --target java --java-home C:\Java\jdk-27
+```
+
+**A machine that cannot build the compiler and the test programs, or is too slow to, builds nothing.** Both are IL and the same on every system and processor, so they are copied from a machine that built them: the directory of `il2x.dll` with everything in it (the file `il2x` / `il2x.exe` beside it is a program of the machine that built it and is not used), and `Tests/bin` into the checkout (without the `IL2X.CoreLib.C.dll` each of its directories has: the compiler takes the core library beside itself). The two tests that hand the compiler a launcher of .NET (`ProgramLauncher`, `ProgramSingleFile`) are copied from a machine with the same system, whatever its processor: the compiler only reads a launcher, and the name of the file has no `.exe` there. The run is then started through `dotnet`, in a checkout of the same commit, which has the expected outputs. The RISC-V laptop is run that way, with the launchers of the Linux x64 PC: its own build of the compiler stood still after the restore with the parallel build of `dotnet build`, and on one node (`-m:1 --disable-build-servers`) it takes a multiple of the test run itself. `DOTNET_ROLL_FORWARD=Major` lets a machine that has only a newer .NET than the one the compiler was built for run it.
+
+```
+DOTNET_ROLL_FORWARD=Major dotnet <copied directory>/il2x.dll test --target java --no-build-tests
 ```
 
 The options of such a run are `--tests`, `--filter`, `--platform`, `--java-home`, `--no-build-tests`, `--timeout`, `--3rdparty`, `--no-inline`, `--no-optimize` and `--verbose`. **Every other option is an error**, as for publish.
