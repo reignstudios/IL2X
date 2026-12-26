@@ -191,7 +191,8 @@ public sealed partial class CEmitter : IEmitter
 			OutputDirectory = Path.Combine(context.OutputDirectory, "bin", toolchain.Name),
 			Configuration = request.Configuration,
 			Simd = request.Simd,
-			CStandard = request.CStandard
+			CStandard = request.CStandard,
+			OptimizationLevel = request.OptimizationLevel
 		}.CopyFrom(request));
 
 		// printed without --verbose: the program then has the C library of a newer compiler than its platform
