@@ -29,7 +29,7 @@ internal static class LlvmJitPackage
 	public const string ProgramExtension = ".il2x-ir";
 
 	/// <summary>The number of the file format; a change of the header or of what the bitcode means to its reader raises it.</summary>
-	public const uint FormatVersion = 1;
+	public const uint FormatVersion = 2;
 
 	/// <summary>Bytes in front of the bitcode.</summary>
 	public const int HeaderSize = 80;
@@ -41,7 +41,7 @@ internal static class LlvmJitPackage
 	/// are the bitcode files of the build, in the order the linker got them, and <paramref name="libraries"/>
 	/// what the executable is linked with besides, as the linker is given it.
 	/// </summary>
-	public static (List<string> Files, string LinkArguments) Write(string name, string outputDirectory, string objectDirectory, IReadOnlyList<string> objects, IReadOnlyList<string> libraries)
+	public static (List<string> Files, string LinkArguments) Write(string name, string outputDirectory, string objectDirectory, IReadOnlyList<string> objects, IReadOnlyList<string> libraries, int optimizationLevel = 2)
 	{
 		string libraryFile = LlvmLibrary.Find() ?? throw new CompilationException("--jit needs the LLVM of the toolset as a library: " + LlvmLibrary.NotFound);
 
@@ -65,7 +65,8 @@ internal static class LlvmJitPackage
 		//   16  8 bytes  the length of the bitcode
 		//   24 32 bytes  SHA-256 of the bitcode
 		//   56 12 bytes  the version of the LLVM that wrote the bitcode: major, minor, patch
-		//   68 12 bytes  zero
+		//   68  4 bytes  the level the compile step optimizes at: 2 or 3 (--optimization-level)
+		//   72  8 bytes  zero
 		byte[] header = new byte[HeaderSize];
 		magic.CopyTo(header, 0);
 		BinaryPrimitives.WriteUInt32LittleEndian(header.AsSpan(8), FormatVersion);
@@ -75,6 +76,7 @@ internal static class LlvmJitPackage
 		BinaryPrimitives.WriteUInt32LittleEndian(header.AsSpan(56), version.Major);
 		BinaryPrimitives.WriteUInt32LittleEndian(header.AsSpan(60), version.Minor);
 		BinaryPrimitives.WriteUInt32LittleEndian(header.AsSpan(64), version.Patch);
+		BinaryPrimitives.WriteUInt32LittleEndian(header.AsSpan(68), (uint)optimizationLevel);
 
 		// under another name first: a file with the final name is always a whole one
 		string programFile = Path.Combine(outputDirectory, name + ProgramExtension);
@@ -104,7 +106,7 @@ internal static class LlvmJitPackage
 		// it uses, the functions of Windows, and what it uses of the libraries of --lib.
 		string directory = Path.Combine(objectDirectory, "jit");
 		string loader = BuildObject(directory, LoaderSource, Resource(LoaderSource), "-Wall");
-		string facts = BuildObject(directory, FactsSource, ProgramFacts(name, hash, version, outside, inside), "-w");
+		string facts = BuildObject(directory, FactsSource, ProgramFacts(name, hash, version, optimizationLevel, outside, inside), "-w");
 		string linkArguments = "\"" + loader.Replace('\\', '/') + "\" \"" + facts.Replace('\\', '/') + "\"";
 
 		return ([programFile, libraryCopy, compileStep], linkArguments);
@@ -220,7 +222,7 @@ internal static class LlvmJitPackage
 	/// </summary>
 	/// <paramref name="inside"/> are the functions of the program the libraries of the executable call by name:
 	/// the executable gets a function of that name which jumps to where the loader says the function is.
-	private static string ProgramFacts(string name, byte[] hash, (uint Major, uint Minor, uint Patch) version, List<(string Name, bool IsFunction)> outside, List<string> inside)
+	private static string ProgramFacts(string name, byte[] hash, (uint Major, uint Minor, uint Patch) version, int optimizationLevel, List<(string Name, bool IsFunction)> outside, List<string> inside)
 	{
 		var names = new SortedDictionary<string, bool>(StringComparer.Ordinal);
 		foreach (var (outsideName, isFunction) in outside)
@@ -249,6 +251,7 @@ internal static class LlvmJitPackage
 		}
 		text.Append("\nconst unsigned char il2x_jit_program_hash[32] = { ").Append(string.Join(", ", hash)).Append(" };\n");
 		text.Append("const unsigned il2x_jit_llvm_version[3] = { ").Append(version.Major).Append(", ").Append(version.Minor).Append(", ").Append(version.Patch).Append(" };\n");
+		text.Append("const unsigned il2x_jit_optimization_level = ").Append(optimizationLevel).Append(";\n");
 		text.Append("const wchar_t il2x_jit_program_name[] = { ").Append(string.Concat(name.Select(character => (int)character + ", "))).Append("0 };\n");
 		text.Append("const unsigned il2x_jit_name_count = ").Append(names.Count).Append(";\n");
 		text.Append("const il2x_jit_name il2x_jit_names[] =\n{\n");

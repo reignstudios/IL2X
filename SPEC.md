@@ -21,9 +21,9 @@ How to run the compiler (commands, options, targets, toolchains) is in [DOCS.md]
 
 ## Targets
 
-A program is built for one C compiler. What the runtime does depends on it:
+A program is built for one platform and one compiler. What the runtime does depends on them:
 
-| | `msvc`, `clang`, `gcc` (desktop) | `wasm` | `asmjs` | `nacl`, `pnacl` |
+| | Windows, Linux, macOS (`msvc`, `clang`, `gcc`) | `wasm` | `asmjs` | `nacl`, `pnacl` |
 |---|---|---|---|---|
 | Collectors (`--gc`) | PortableGC, BoehmGC, none | PortableGC, none | PortableGC, none | PortableGC, none |
 | How PortableGC finds the references on a stack | conservative scan of stack and registers | shadow stack | shadow stack | conservative scan of stack and registers |
@@ -39,8 +39,28 @@ A program is built for one C compiler. What the runtime does depends on it:
 - **The Java target** (`--target java`) is not in this table: its program is a jar, and its collector, its threads and its checks are those of the JVM that runs it. It is a subset of IL2X and has a section of its own, [Programs of the Java target](#programs-of-the-java-target). The rest of this document is about the C and LLVM targets unless it says otherwise.
 - **Tested:** `msvc`, `clang` and the LLVM target on Windows (x64 and ARM64); `clang`, `gcc` and the LLVM target on Linux (x64, ARM64 and RISC-V); `clang` and the LLVM target on macOS (x64 and ARM64); and the four hosted compilers. 32 bit ARM is written for and has not been built or run yet.
 - **`gcc` on Windows** is refused, see [DOCS.md](DOCS.md#c-target-options).
+- **The version of the system** is an option of the build too (`--platform win-7`, `linux-standard-6`, `macos-26`): see [The system a program was built for](#the-system-a-program-was-built-for).
 - **The CPU architecture check** and the SIMD levels are options of the build: see [Native architecture](DOCS.md#native-architecture) and [`--simd-level` levels](DOCS.md#--simd-level-levels) in `DOCS.md`. What they mean at run time: `IsSupported` and `IsHardwareAccelerated` are constants of the build, and nothing checks at launch that the CPU has the level the program was built for.
 - **Vectors on RISC-V.** .NET has no vector code for RISC-V: there `Vector128.IsHardwareAccelerated` and `Vector.IsHardwareAccelerated` are false on every CPU and `Vector<T>` is not accelerated. A program built with `--simd-level rv64gcv` reports both as true and runs `Vector128`, `Vector<T>` (128 bits), `Vector256` and `Vector512` on the vector extension, with the results of the portable code (`Min` and `Max` with NaN and with the two zeros, conversions of numbers the target type cannot hold). A vector is read and written at any address, as in .NET. With `--simd-extension zvl256b` `Vector256.IsHardwareAccelerated` is true as well and `Vector<T>` has 256 bits (`Vector<int>.Count` is 8), with the same results; such a program ends at its start, with a message on standard error and exit code 1, on a CPU whose vector registers have fewer than 256 bits.
+
+### The system a program was built for
+
+A program is built for a system in one of its versions ([`--platform`](DOCS.md#platforms)) and uses only what that version has. **Which calls of the system the runtime makes is decided when the program is compiled and never when it runs**: a program for Windows 7 makes the calls of Windows 7 on Windows 11 too, and no program asks the system whether a newer call exists. .NET itself supports only the newer versions of each system and asks at run time where versions differ.
+
+- **A program does not run on an older version than its platform.** Windows refuses to start it, with its own message (the version is written into the program file). On Linux and macOS the program compares the version of the system with its platform before anything of it runs, and ends with a line on standard error and exit code 1; macOS itself also refuses a program for a newer macOS.
+
+  ```text
+  IL2X: this program was built for Linux with kernel 7 or later (--platform linux-standard-7) and this system has kernel 6.6.63
+  IL2X: this program was built for macOS 26 or later (--platform macos-26) and this system is macOS 15.7
+  ```
+
+  Linux is asked for the release of its kernel (`uname`), macOS for its product version (`kern.osproductversion`). A macOS that answers `10.16` (the answer macOS 11 and later give a program built with old tools) is not judged.
+- **It runs on every later version**, with the calls of its platform.
+- **What differs on Windows today**, and nothing of it changes what a program computes:
+  - `win-xp` and `win-vista`: the locks inside the runtime (which `lock`, `Monitor` and the wait handles are built on) are critical sections of Windows, where a program for `win-7` and later has slim reader/writer locks. On `win-xp` a thread that waits (`Monitor.Wait`, a wait handle, `Thread.Join`) waits on an event of its own, because Windows XP has no condition variables.
+  - `win-xp` and `win-vista`: the random numbers of `System.Security.Cryptography` (`RandomNumberGenerator`) come from `RtlGenRandom` of the system, later ones from `BCryptGenRandom`. Both are the generator of the system for keys.
+  - `Environment.OSVersion` and `RuntimeInformation.OSDescription` say what the system is, not what the program was built for.
+- **Tested** on Windows 11 for x64, where every Windows platform from `win-xp` to `win-11` is built with the Visual Studio of its time and run, and on the Linux and macOS versions of the test machines. No test machine has an older Windows, so that a program for `win-xp` starts on Windows XP is held by what the program imports and by the version in its file, and was not seen.
 
 ### The vector types
 
@@ -660,3 +680,4 @@ A list of the larger areas, each described where it belongs above or in `DOCS.md
 - **`gcc` on Windows**, see [DOCS.md](DOCS.md#c-target-options).
 - **On the Java target:** unsafe code and native code (P/Invoke, COM, function pointers to native code), and for now everything [its section](#programs-of-the-java-target) and [DOCS.md](DOCS.md#java-target-options) name as not there yet.
 - **Running on another processor than the program was built for, emulation included.** The program prints the mismatch and exits with 1 before anything of it runs: an x64 program on Windows ARM64, an x64 program under Rosetta, a 32-bit program on a 64-bit system, a program started by QEMU's user mode emulator on Linux. See [Native architecture](DOCS.md#native-architecture) for how each system is asked and for what cannot be found (a whole emulated machine).
+- **Running on an older version of the system than the program was built for**, see [The system a program was built for](#the-system-a-program-was-built-for).

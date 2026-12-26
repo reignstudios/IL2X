@@ -24,7 +24,7 @@ il2x help [command]
 il2x publish <program> [options]
 ```
 
-A run compiles the program for **one target and one C compiler**. Building it for another compiler (or another target) is another run with its own `--output`; `--compiler msvc,clang`, a second `--compiler` and a second `--target` are errors. The LLVM target has one compiler of its own and takes no `--compiler` (see [LLVM target options](#llvm-target-options)). The Java target runs no compiler at all (see [Java target options](#java-target-options)).
+A run compiles the program for **one target, one platform and one compiler**. Building it for another one is another run with its own `--output`; `--compiler msvc,clang`, a second `--compiler`, a second `--platform` and a second `--target` are errors. `--platform`, `--compiler` and `--arch` are options of every target ([Targets](#targets)).
 
 ### General options
 
@@ -52,38 +52,98 @@ A run compiles the program for **one target and one C compiler**. Building it fo
 |--------|--------|---------|---------|
 | `--target` | `c`, `llvm`, `java` | `c` | The emit target (backend). Only one per run. `c` generates C and builds it with a C compiler ([C target options](#c-target-options)); `llvm` generates LLVM IR and builds it with the Clang of Visual Studio ([LLVM target options](#llvm-target-options)); `java` writes class files of the JVM in a jar that `java -jar` runs ([Java target options](#java-target-options), under construction). |
 | `--target-output` | directory | the target name | Output subdirectory under `--output` for the target. |
-| `--platform` | `win-11`, `win-10`, `win-7`, `linux`, `macos` | inferred from the host OS (Windows 11 build ≥22000 → `win-11`, else `win-10` / `win-7`; macOS → `macos`; Linux → `linux`) | OS / API floor for every emitter. Orthogonal to `--target` (emit backend), `--compiler`, and `--arch`. See **What `--platform` decides** below. The Java target has platforms of its own, which name a release of Java and no system: `javase-17`, its default ([Java target options](#java-target-options)). Such a platform is an error with any other target, and any other platform is an error with `--target java`. |
+| `--platform` | `auto`, a system with its version, or a hosted platform: see [Platforms](#platforms) | `auto` | The system the program is for, with its version. The same for every target (`--target`). |
+| `--compiler` | by target: `msvc`, `clang`, `gcc` and the compilers of the hosted platforms (`c`); `clang` (`llvm`); `javac`, `javac-17` (`java`) | by target | What compiles the output. One per run. See the options of each target. |
+| `--arch` | `x64`, `x86`, `arm64`, `arm`, `riscv64`, `none` | the processor of this machine; the processor of a platform that has only one (`nacl`: `x64`, `macos-27`: `arm64`); `none` for a platform without a processor | The processor the program is for. Each platform has its processors ([Platforms](#platforms)); `none` is the value of a platform that has none (`wasm`, `asmjs`, `pnacl`) and an error with every other one. |
 
-**What `--platform` decides (C target, desktop compilers).** Every platform-dependent choice hangs off this option; none of them is a separate option.
+The three options mean the same for every target: `--platform` is the system, `--compiler` what compiles the output, `--arch` the processor. A combination that does not exist is an error before anything is compiled, and the message names what does not fit:
 
-| Platform | `IL2X_PLATFORM_*` | Windows API floor (`_WIN32_WINNT`, `WINVER`) | C standard |
-|----------|-------------------|----------------------------------------------|------------|
-| `win-11` | `IL2X_PLATFORM_WIN_11` | `0x0A00` (Windows 11 has no value of its own) | C89 |
-| `win-10` | `IL2X_PLATFORM_WIN_10` | `0x0A00` | C89 |
-| `win-7` | `IL2X_PLATFORM_WIN_7` | `0x0601` | C89 |
-| `linux` | `IL2X_PLATFORM_LINUX` | — | C89 |
-| `macos` | `IL2X_PLATFORM_MACOS` | — | C89 |
+```text
+error: There is no win-11 for x86: the processors of the platform are x64, arm64 (--arch)
+error: The compiler msvc builds for Windows, not for linux-standard-7
+error: The platform wasm is built with its own compiler (emcc), not with clang
+error: The platform wasm has no processor: --arch is none with it, or left out
+```
 
-- The defines reach the generated code, the runtime and generated IDE projects (third-party Boehm sources keep their own defines). The Windows API floor makes the Windows SDK headers hide anything newer than that version, so the runtime cannot call it by accident; newer functions (such as `IsWow64Process2`) are looked up at run time.
-- The C standard is C89 on every platform today (clang/gcc `-std=c89 -pedantic`, MSVC `/TC`). A platform that needs C99 gets it in this table, not through an option.
-- Hosted compilers (`wasm`, `asmjs`, `nacl`, `pnacl`) imply their own platform; `--platform` does not change them.
-- The desktop compilers build for the OS of this machine. A `--platform` of another OS is not checked against it.
+#### Platforms
+
+A platform is a system in one of its versions. **A program uses only what that version of the system has**: which calls of the system the runtime makes is decided when the program is compiled, by the platform, and a program never looks for a newer call when it runs. It runs on the version it was built for and on every later one.
+
+| Platform | System | Processors (`--arch`) |
+|----------|--------|-----------------------|
+| `win-xp` | Windows XP (for x64 that is Windows XP x64 Edition and Windows Server 2003, version 5.2; for x86 version 5.1) | `x64`, `x86` |
+| `win-vista` | Windows Vista | `x64`, `x86` |
+| `win-7` | Windows 7 | `x64`, `x86` |
+| `win-8` | Windows 8 | `x64`, `x86` |
+| `win-10` | Windows 10 | `x64`, `x86`, `arm64`, `arm` |
+| `win-11` | Windows 11 | `x64`, `arm64` |
+| `linux-standard-6` | Linux with a kernel 6.x | `x64`, `x86`, `arm64`, `arm`, `riscv64` |
+| `linux-standard-7` | Linux with a kernel 7.x | the same |
+| `macos-11`, `macos-12`, `macos-13`, `macos-14`, `macos-15`, `macos-26` | macOS of that version | `x64`, `arm64` |
+| `macos-27` | macOS 27, which has no Intel Macs any more | `arm64` |
+| `wasm` | WebAssembly (C target; built with Emscripten) | none: `--arch none` |
+| `asmjs` | asm.js (C target; built with the fastcomp Emscripten) | none |
+| `pnacl` | Portable Native Client (C target) | none |
+| `nacl` | Native Client (C target) | `x64` |
+
+- **`auto`, the default, is the system of this machine in its version**: the newest platform of the list that is not newer than the system and has the processor of the build. On Windows 11 that is `win-11`, on Windows 10 `win-10`, on a Linux with kernel 6.6 `linux-standard-6`, on macOS 26 `macos-26`. `--platform auto` and no `--platform` are the same. A program built that way is one for this machine and for newer systems; name an older platform for a program that has to run on older ones.
+- **Where the system cannot be told, `--platform` has to be named**: on a machine whose system IL2X has no platform for, on one that is older than every platform of its system (a Linux with kernel 5), and for a processor no platform of the machine has (`--arch x86` on Windows 11). The error says which it is and lists the platforms.
+- **A program for a system is built on that system.** For another one the code can still be generated (`--no-build`): `publish App.dll --platform linux-standard-7 --no-build` on Windows writes the C code of the Linux program. The hosted platforms are built wherever their SDK is.
+- **Linux is counted by the major version of its kernel.** A platform is added when a test machine has that kernel, which is why the list begins at 6.
+- A hosted platform has no versions.
+
+**What a platform decides.** Every choice that depends on the system hangs off this option; none of them is a separate option.
+
+| Platform | `IL2X_PLATFORM_*` | Version given to the C files | Oldest system that starts the program |
+|----------|-------------------|-------------------------------|----------------------------------------|
+| `win-xp` | `IL2X_PLATFORM_WIN_XP` | `_WIN32_WINNT=0x0502` (`0x0501` for x86) | Windows XP: subsystem version 5.02 (5.01 for x86) |
+| `win-vista` | `IL2X_PLATFORM_WIN_VISTA` | `_WIN32_WINNT=0x0600` | Windows Vista: 6.00 |
+| `win-7` | `IL2X_PLATFORM_WIN_7` | `_WIN32_WINNT=0x0601` | Windows 7: 6.01 |
+| `win-8` | `IL2X_PLATFORM_WIN_8` | `_WIN32_WINNT=0x0602` | Windows 8: 6.02 |
+| `win-10` | `IL2X_PLATFORM_WIN_10` | `_WIN32_WINNT=0x0A00`, `NTDDI_VERSION=0x0A000000` | Windows 10: 10.00 |
+| `win-11` | `IL2X_PLATFORM_WIN_11` | `_WIN32_WINNT=0x0A00`, `NTDDI_VERSION=0x0A00000B` | Windows 10: 10.00 (Windows has no number of its own for 11) |
+| `linux-standard-N` | `IL2X_PLATFORM_LINUX_STANDARD_N` | `IL2X_LINUX_KERNEL=N` | a kernel N.x: the program checks at its start |
+| `macos-N` | `IL2X_PLATFORM_MACOS_N` | `IL2X_MACOS_VERSION=N`, and `-mmacosx-version-min=N.0` | macOS N: the system refuses the program on an older one, and the program checks at its start |
+
+- **Windows: the calls of the system.** The runtime is compiled with the version of the platform (`_WIN32_WINNT`, `WINVER`, `NTDDI_VERSION`) and takes the calls that version has. What differs between the versions today: the locks of the runtime are the critical sections of Windows on `win-xp` and `win-vista` and slim reader/writer locks from `win-7` on; its condition variables are those of Windows from `win-vista` on and events on `win-xp`; random numbers for `System.Security.Cryptography` come from `BCryptGenRandom` from `win-7` on and from `RtlGenRandom` before; the processor of the machine is asked with `IsWow64Process2` on `win-11` and with `GetNativeSystemInfo` and the registry before ([Native architecture](#native-architecture)). Nothing is looked up by name when the program runs to find out whether a newer call exists. (A function of a library the program may never use, such as a socket function of `ws2_32.dll`, is still loaded by its name at its first use; every such function is one the platform has.)
+- **Windows: the version in the program file.** The linker writes the version of the platform into the program as the oldest Windows that starts it (`/SUBSYSTEM:CONSOLE,6.01`). An older Windows refuses the program with its own message ("is not a valid Win32 application").
+- **Windows: the Visual Studio that builds.** A platform is built with the compiler and the C library of its time, because the newer ones no longer build for it:
+
+  | Platforms | Built with | What has to be installed |
+  |-----------|------------|--------------------------|
+  | `win-xp`, `win-vista` | Visual Studio 2017 (Visual C++ 14.1x) | Its C++ tools. For `win-xp` also its Windows XP setup: the component "C++ Windows XP Support for VS 2017 (v141) tools" (the Windows SDK 7.1A) and a Universal CRT up to 10.0.19041 (the Windows 10 SDK 10.0.19041 or older), since a newer one imports functions Windows XP does not have. The program is then compiled with `_USING_V110_SDK71_`. |
+  | `win-7`, `win-8` | Visual Studio 2019 (Visual C++ 14.2x) | Its C++ tools. |
+  | `win-10`, `win-11` | the newest Visual Studio | Its C++ tools. |
+
+  With `--compiler msvc` that is the compiler. With `--compiler clang` and with `--target llvm` the Clang is the one of the newest Visual Studio, and the headers and libraries are those of the Visual Studio of the platform. Any edition counts, the Build Tools too, and the installations are found through the Visual Studio Installer (`vswhere`). **Where the Visual Studio of the platform is not installed, the newest one builds the program, with a warning that says so** (printed without `--verbose`, and once for a test run): the program then has the calls and the version number of the platform and the C library of the newer compiler, which may need a newer Windows than the platform.
+
+  ```text
+  warning: win-7 is built with Visual Studio 2019 (Visual C++ 14.2x), which this machine does not have for x64: the newest Visual C++ of the machine builds it, with the C library of its own time
+  ```
+- **Linux and macOS: the check at the start.** A program started on an older kernel or macOS than its platform ends before anything of it runs, with a message and exit code 1; on macOS the linker also writes the version into the program (`-mmacosx-version-min`), so the system itself refuses it first. The messages and what else a program may notice of its platform are in [SPEC.md](SPEC.md#the-system-a-program-was-built-for). Nothing else differs between the Linux platforms and between the macOS platforms today: the runtime makes the same calls for all of them.
+- The defines reach the generated code, the runtime and generated IDE projects (third-party Boehm sources keep their own defines).
+- The C standard is C89 on every platform today (clang/gcc `-std=c89 -pedantic`, MSVC `/TC`). A platform that needs C99 gets it there, not through an option.
+
+**Known issue: the C compilers of Visual Studio 2017 and 2019 fold a comparison with NaN wrongly.** In a release build with `--compiler msvc` for `win-xp`, `win-vista`, `win-7` or `win-8`, a comparison `!(x >= 1.0)` whose `x` the compiler can see is NaN when it compiles (a constant divided by itself) is computed as false. A NaN that is only known when the program runs compares correctly, and so does a debug build. The test `Arithmetic` fails with it at the line `!(nan >= 1) = True`. It is a bug of those compilers (14.16 and 14.29; `/fp:strict` does not change it) and not of the C that IL2X writes: one C file of six lines shows it. What avoids it: `--compiler clang` or `--target llvm` for the same platform, which use the headers and libraries of that Visual Studio and not its compiler. IL2X does not work around it.
+
+**Known issue: the C compiler of Visual Studio 2019 loses a value a function wrote through an address.** In a release build with `--compiler msvc` for `win-7` or `win-8`, a struct that is set to zero, then given to a function by its address, and then copied, can be copied as zero: the compiler takes the zero it stored for what the struct still holds and ignores that the function wrote to it. Generated code has that shape where a method with an `out` parameter of a struct type was inlined next to the call that fills it (`(BigInteger Quotient, BigInteger Remainder) DivRem(a, b)` returns a remainder of 0; the test `BigIntegers` fails with it at that line). It is a bug of that compiler (cl 19.29.30159 of Visual C++ 14.29, at `/O2`; `/O1`, a debug build and `/O2 /Oi-` are right, and so are the compilers of Visual Studio 2017, 2022 and 2026) and not of the C that IL2X writes: one C file of thirty lines shows it. What avoids it: `--compiler clang` or `--target llvm` for the same platform, or a debug build. IL2X does not work around it.
 
 ### C target options
 
 | Option | Values | Default | Meaning |
 |--------|--------|---------|---------|
-| `--compiler` | one of `msvc` (`vc`, `vc++`, `cl`), `clang`, `gcc`, `wasm` (`emcc`, `emscripten`), `asmjs` (`asm.js`), `pnacl`, `nacl` | first installed **desktop** compiler (on Windows `msvc`, then `clang`; on macOS `clang`, then `gcc`; elsewhere `gcc`, then `clang`) | The compiler to build with. One per run: a list, or the option given twice, is an error. Hosted compilers (`wasm`, `asmjs`, `pnacl`, `nacl`) are used only when named. `gcc` is not supported on Windows and is an error there (see below the table). |
-| `--no-build` | flag | off | Only generate C; do not invoke a C toolchain. With `--compiler` the code is the one for that compiler (the hosted compilers get different code than the desktop ones), and its tools need not be installed; without it, the code is for the desktop compilers. |
+| `--compiler` | `msvc` (`vc`, `vc++`, `cl`), `clang` or `gcc`; for a hosted platform the name of its own compiler: `emcc` (`wasm`), `emcc-fastcomp` (`asmjs`), `nacl-clang` (`nacl`), `pnacl-clang` (`pnacl`) | first installed compiler (on Windows `msvc`, then `clang`; on macOS `clang`, then `gcc`; elsewhere `gcc`, then `clang`); for a hosted platform its own compiler | The compiler to build with. One per run: a list, or the option given twice, is an error. A hosted platform is built with its own compiler and no other, so `--platform wasm` needs no `--compiler`; naming another compiler with it, or its compiler without it, is an error. `gcc` is not supported on Windows and is an error there (see below the table). On Windows the platform decides which Visual Studio builds ([Platforms](#platforms)). |
+| `--no-build` | flag | off | Only generate C; do not invoke a C toolchain. The code is the one for the platform and the compiler of the run (a hosted platform gets different code than a system of a machine), and their tools need not be installed. The one way to get the code of a program for another system than the one of this machine. |
 | `--simd-level` | one level, see below | `none` | The SIMD level of the build: the instruction sets the program is compiled for. One per run: a list, or the option given twice, is an error. |
 | `--simd-vector` | `<type>=<set>[,<type>=<set>...]` | what the level gives each type | Puts single vector types on other instructions than the level gives them, below or above the level. See [`--simd-vector`](#--simd-vector). |
 | `--simd-extension` | `<name>[,<name>...]` (repeatable) | none | Instruction sets on top of the level, which are in no level. See [`--simd-extension`](#--simd-extension). |
 | `--no-simd` | flag | off; always on for `wasm`, `asmjs`, `nacl`, `pnacl` | Builds without intrinsics, whatever else the command line says. See [`--no-simd`](#--no-simd). |
-| `--arch` | `x64` (`amd64`, `x86-64`, `x86_64`), `x86` (`i386`, `i686`, `win32`), `arm64` (`aarch64`), `arm` (`arm32`), `riscv64` (`rv64`) | this machine | The processor the program is built for. A desktop compiler builds for another processor than the one of this machine where it has the tools for it, see **Building for another processor** below; a compiler that does not is an error that says what is missing. Without `--compiler` the first compiler that builds for the processor is taken, and when none does, the C code is generated and not built, with a note. The program runs only on that processor, see **Native architecture** below. |
+| `--arch` | `x64` (`amd64`, `x86-64`, `x86_64`), `x86` (`i386`, `i686`, `win32`), `arm64` (`aarch64`), `arm` (`arm32`), `riscv64` (`rv64`), `none` | this machine; `none` for `wasm`, `asmjs` and `pnacl` | The processor the program is built for, one the platform has ([Platforms](#platforms)); `none` for a platform without a processor. A compiler builds for another processor than the one of this machine where it has the tools for it, see **Building for another processor** below; a compiler that does not is an error that says what is missing. Without `--compiler` the first compiler that builds for the processor is taken, and when none does, the C code is generated and not built, with a note. The program runs only on that processor, see **Native architecture** below. |
 | `--gc` | `portable` (`portablegc`), `boehm`, `none` | `portable` | Garbage collector. **Boehm** is allow-listed only for PC platforms **Windows, macOS, and Linux**; `--gc boehm` on wasm, asm.js, NaCl, PNaCl, or any other C target fails at compile time naming that list. Hosted targets use PortableGC (or `none`). |
 | `--gc-stress` | flag | off | PortableGC: collect on every managed allocation (`IL2X_GC_STRESS`). |
 | `--gc-unsafe-per-thread` | flag | off | PortableGC: per-thread heaps without a global STW (unsafe). |
 | `--configuration` | `debug`, `release` | `release` | Build configuration. |
+| `--optimization-level` | `2`, `3` | `2` | How far the C compiler optimizes a release build: `-O2` or `-O3` of `clang` and `gcc`. `3` is an error with `msvc`, whose highest level is the `/O2` of the default, with a hosted platform, and with `--configuration debug`. The tests are run at `2`; `3` is the compiler's own trade of size and compile time for speed, and what it finds in a program is not covered by the test runs of IL2X. |
 | `--single-file` | flag | off (per-type files) | Emit one `.c` file instead of headers + a `.c` per type. |
 | `--ide` | `vs` (`visualstudio`) | none | Also generate IDE projects (Visual Studio). |
 | `--strip-type-names` | flag | off | Leave type names out of the binary. Types then have empty names, and none is found by a name at run time (`Type.GetType`, `Assembly.GetType`). |
@@ -98,11 +158,11 @@ A run compiles the program for **one target and one C compiler**. Building it fo
 **What the collectors do when the program runs** (`GC.Collect()`, weak references, finalizers, thread static fields, and where each differs from .NET) is in [SPEC.md](SPEC.md#garbage-collection). What matters for choosing the options:
 
 - **`--gc none` frees nothing.** No finalizer runs, every weak reference keeps its target, and `GC.Collect()` does nothing.
-- **`--gc boehm` is for the desktop compilers.** The hosted compilers use PortableGC (or `none`).
+- **`--gc boehm` is for Windows, macOS and Linux.** The hosted platforms use PortableGC (or `none`).
 - **How PortableGC finds the references on a stack is not an option.** `wasm` and `asmjs` use a shadow stack. Every other compiler scans the stack conservatively, and there, and with BoehmGC always, a stale value on a stack can keep an object alive for longer than in .NET: its finalizer runs later and a weak reference keeps its target for longer. There is no `--portable-gc-rooting` / `--verify-gc-rooting` on publish.
 - **A program only carries what it can use.** Weak references, finalizers, thread static fields and threads are compiled into a program that can reach them, and cost nothing in one that cannot.
 
-**What a program for a hosted compiler cannot do.** A program for `wasm`, `asmjs`, `nacl` or `pnacl` cannot load native libraries when it runs ([direct P/Invoke](#the-hosted-targets) only), has no sockets and no HTTP, cannot start processes or open named pipes and serial ports, uses no SIMD instructions, and is collected by PortableGC. The table of what each target has is in [SPEC.md](SPEC.md#targets).
+**What a program for a hosted platform cannot do.** A program for `wasm`, `asmjs`, `nacl` or `pnacl` cannot load native libraries when it runs ([direct P/Invoke](#the-hosted-targets) only), has no sockets and no HTTP, cannot start processes or open named pipes and serial ports, uses no SIMD instructions, and is collected by PortableGC. The table of what each target has is in [SPEC.md](SPEC.md#targets).
 
 **`gcc` is not supported on Windows.** Naming it there is an error before anything is compiled:
 
@@ -124,7 +184,7 @@ IL2X: app is x86 but OS native architecture is x64; native architecture required
 
 | OS | Native architecture from | Verified |
 |----|--------------------------|----------|
-| Windows | `IsWow64Process2` native machine; `GetNativeSystemInfo` fallback (sees WOW64, not x64-on-ARM64 emulation) | x64 and ARM64 run; an x86 build on x64 Windows and an x64 build on Windows ARM64 exit 1 with the message above |
+| Windows | `win-11`: the native machine of `IsWow64Process2`. Every older platform: `GetNativeSystemInfo`, which sees an x86 program on x64 Windows, and the processor the system names in its registry (`PROCESSOR_ARCHITECTURE` under `HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\Environment`), which says `ARM64` where the system tells an emulated x64 program that the machine is x64. Which of the two a program uses is decided by its platform when it is compiled, never when it runs | x64 and ARM64 run; an x86 build on x64 Windows and an x64 build on Windows ARM64 exit 1 with the message above |
 | Linux | `uname` machine (kernel architecture, so 32-bit on a 64-bit kernel fails) | x64, ARM64 and RISC-V run; a RISC-V build started with `qemu-riscv64-static` on x64 exits 1 with the message below |
 | macOS | `uname` machine, corrected to `arm64` when `sysctl.proc_translated` is 1 (Rosetta) | x64 and ARM64 run; the refusal under Rosetta not yet seen (on a Mac without Rosetta the system itself does not start an x64 build: `Bad CPU type in executable`) |
 | other / hosted | no check: hosted guests (wasm, asm.js, NaCl, PNaCl) are native to their VM or sandbox | — |
@@ -387,7 +447,7 @@ note: --no-simd: ignoring --simd-level x86-64-v3, --simd-vector vector256=avx2
 
 `--simd-level none` is a level, the one with nothing on; `--no-simd` is a switch that ends the discussion. Alone, both make the default build. With choices they differ: `--simd-level none --simd-vector vector128=sse2` builds for `x86-64-v1`, and `--no-simd --simd-vector vector128=sse2` builds without intrinsics.
 
-**The hosted compilers (`wasm`, `asmjs`, `nacl`, `pnacl`) have no SIMD support** and use this same switch: naming one of them turns it on. Their build is the default one, and a level or a choice given for them is dropped with a note of the same kind, on `publish` (with `--no-build` too) and on `test`:
+**The hosted platforms (`wasm`, `asmjs`, `nacl`, `pnacl`) have no SIMD support** and use this same switch: naming one of them turns it on. Their build is the default one, and a level or a choice given for them is dropped with a note of the same kind, on `publish` (with `--no-build` too) and on `test`:
 
 ```text
 note: wasm has no SIMD support: ignoring --simd-level x86-64-v3
@@ -411,11 +471,13 @@ note: wasm has no SIMD support: ignoring --simd-level x86-64-v3
 | Option | Values | Default | Meaning |
 |--------|--------|---------|---------|
 | `--no-build` | flag | off | Only generate the code: the IR of the program and the C files of the runtime. Clang need not be installed. The code is written for the newest LLVM. For macOS on ARM64 it names the processor (`apple-m1`) without the list of features a build asks its Clang for, so a program compiled from it by hand runs but is slower: LLVM then copies no function of the C files into the functions of the program. |
+| `--compiler` | `clang` | `clang` | The compiler of the target. It has one, the Clang it finds on its own, so the option only says what is the case; any other value is an error. |
 | `--arch` | `x64`, `arm64`, `riscv64` | this machine | The processor the program is for. `riscv64` for Linux only. Windows builds for the processor of the machine, a Mac for both of its processors, Linux for another one with the GCC for it installed (see above). Anything else is an error. |
 | `--gc` | `portable` (`portablegc`), `none` | `portable` | Garbage collector. PortableGC scans stacks conservatively, as it does for the desktop C compilers. `boehm` is an error. |
 | `--gc-stress` | flag | off | PortableGC: collect on every managed allocation (`IL2X_GC_STRESS`), as on the C target. |
 | `--gc-roots` | `conservative`, `precise` | `conservative` | How PortableGC finds the references the methods of the program hold. `conservative` reads the stacks, as the desktop C compilers do. `precise` has every method tell the collector which references it still uses. See **Precise roots** below. |
 | `--configuration` | `debug`, `release` | `release` | Build configuration: `release` is `-O2` with the program optimized as a whole when it is linked (ThinLTO, see below), `debug` is `-O0 -g`. |
+| `--optimization-level` | `2`, `3` | `2` | How far a release build is optimized: the `-O2` or `-O3` of Clang for the C files of the runtime, for the IR of the program and for the link, which optimizes the program as a whole. With `--jit` it is also the level the compile step optimizes at on the PC the program runs on. An error with `--configuration debug`. The tests are run at `2`. |
 | `--strip-type-names` | flag | off | Leave type names out of the binary. |
 | `--embed-resources` | bytes, `all`, `none` | `1048576` | Manifest resources up to this size are embedded; larger ones go beside the executable, as on the C target. |
 | `--define` | `NAME[=VALUE]` (repeatable) | — | C preprocessor definition for the C files of the runtime. |
@@ -427,12 +489,12 @@ note: wasm has no SIMD support: ignoring --simd-level x86-64-v3
 | `--simd-vector` | `<type>=<set>[,...]` (repeatable) | — | Puts single vector types on other instructions than the level gives them, as on the C target ([`--simd-vector`](#--simd-vector)). |
 | `--simd-extension` | `<name>[,...]` (repeatable) | — | Instruction sets on top of the level, as on the C target ([`--simd-extension`](#--simd-extension)). |
 | `--no-simd` | flag | off | Build without intrinsics, whatever else the command line says: `--simd-level`, `--simd-vector` and `--simd-extension` are dropped unread, and a note names what was dropped. |
-| `--jit` | flag | off | The program is compiled again on the PC it runs on, for the processor found there, and every start runs that code. Writes the program as LLVM bitcode, the LLVM of the toolset and the compile step next to the executable, and the executable itself holds a loader in place of the program. Windows on x64 only: an error for a program for any other system or processor. See **The package of `--jit`** below. |
+| `--jit` | flag | off | The program is compiled again on the PC it runs on, for the processor found there, and every start runs that code. Writes the program as LLVM bitcode, the LLVM of the toolset and the compile step next to the executable, and the executable itself holds a loader in place of the program. Windows 10 and later on x64 only (`win-10`, `win-11`): an error for a program for any other system, version or processor. See **The package of `--jit`** below. |
 
-The [general options](#general-options), `--target-output` and `--platform` apply as on the C target. **Every other option is an error with `--target llvm`**, so that none is given and then has no effect: `--compiler`, the tool locations (`--clang` among them), `--gc-unsafe-per-thread`, `--single-file`, `--ide` and `--max-identifier-length`. `--jit` and `--gc-roots` are the other way round: options of this target only, and errors without `--target llvm`.
+The [general options](#general-options), `--target-output`, `--platform` and `--arch` apply as on the C target, and `--compiler` takes one value, `clang`, which is also what the target builds with when the option is left out. **Every other option is an error with `--target llvm`**, so that none is given and then has no effect: the tool locations (`--clang` among them), `--gc-unsafe-per-thread`, `--single-file`, `--ide` and `--max-identifier-length`. `--jit` and `--gc-roots` are the other way round: options of this target only, and errors without `--target llvm`.
 
 ```text
-error: --compiler cannot be used with --target llvm: the LLVM target builds with a Clang it finds on its own: the one of the Visual Studio LLVM toolset on Windows, the one on the PATH on Linux
+error: The compiler of the LLVM target is clang, not 'gcc': the LLVM target builds with a Clang it finds on its own: the one of the Visual Studio LLVM toolset on Windows, the one on the PATH on Linux and macOS
 ```
 
 **The core library** of the target is `IL2X.CoreLib.LLVM.dll`, which ships next to the compiler like `IL2X.CoreLib.C.dll`. A program needs no rebuild for it: whichever of the two its assemblies were built against, the program is compiled with the core library of the target of the run.
@@ -477,7 +539,7 @@ error: --compiler cannot be used with --target llvm: the LLVM target builds with
 | `LLVM-C.dll` | The LLVM of the toolset that built the program, copied from the Visual Studio installation. | 71 MB (LLVM 22) |
 | `il2x-jit.exe` | The compile step: a program of its own that reads `<Program>.il2x-ir` and writes the code of the program for the processor of the PC it is run on. Built by the Clang of the toolset from a C file the compiler carries (`obj/jit`). The same for every program. | 170 KB |
 
-- `<Program>.il2x-ir` begins with a header of 80 bytes, all numbers little-endian: the text `IL2X-IR` and a zero byte; the number of the format (1) as 4 bytes; the size of the header as 4 bytes; the length of the bitcode as 8 bytes; the SHA-256 of the bitcode as 32 bytes; the version of the LLVM that wrote it as three numbers of 4 bytes (major, minor, patch); 12 bytes of zero. The bitcode follows. The same program published again into the same directory gives the same file.
+- `<Program>.il2x-ir` begins with a header of 80 bytes, all numbers little-endian: the text `IL2X-IR` and a zero byte; the number of the format (2) as 4 bytes; the size of the header as 4 bytes; the length of the bitcode as 8 bytes; the SHA-256 of the bitcode as 32 bytes; the version of the LLVM that wrote it as three numbers of 4 bytes (major, minor, patch); the level the compile step optimizes at (2 or 3, `--optimization-level`) as 4 bytes; 8 bytes of zero. The bitcode follows. The same program published again into the same directory gives the same file.
 - **Only release builds**, which are the builds whose object files hold IR: `--jit` with `--configuration debug` is an error, and so is `--jit` with `--no-build`. `--single-file` is an error with this target as it is. `--jit` without `--target llvm` is an error too.
 - **Publishing takes longer**: the bitcode files are made one module by LLVM itself, loaded from that DLL. For the web server above that is 5 seconds on top of 13.
 - **`LLVM-C.dll` is a file of Visual Studio.** LLVM's own license (Apache 2.0 with the LLVM exception) allows shipping LLVM; whether the terms of Visual Studio allow shipping the copy that came with it is for whoever ships a program to check. The DLL of the LLVM project's own release of the same version is the alternative.
@@ -493,7 +555,7 @@ error: --compiler cannot be used with --target llvm: the LLVM target builds with
 | `IL2X_JIT_CACHE=<folder>` | The folder of the cache, in place of `%LOCALAPPDATA%\IL2X\cache`. The folder and the one above it are made when they are missing. |
 | `IL2X_JIT_LOG=1` | The loader says on standard error what it did and why: which entry it ran, how long it took to place, why an entry was made again and how long that took. |
 
-- **The cache** holds one file for each program and each place it is installed in: `<Program>.<hash of the path of the executable>.<key>.il2x-jit`. The key is a hash of the bitcode of the program, the version of LLVM, the processor (who made it, family, model and stepping, its instruction sets and which of them Windows keeps the registers of) and the two file formats. A program that was built again, a new processor, or another LLVM give another key; when the new entry is made, the old ones of the same program in the same place are removed. While an entry is made, `<entry>.lock` and `<entry>.<process id>.tmp` lie next to it. The folder can be emptied at any time; the next start of each program then compiles again.
+- **The cache** holds one file for each program and each place it is installed in: `<Program>.<hash of the path of the executable>.<key>.il2x-jit`. The key is a hash of the bitcode of the program, the version of LLVM, the processor (who made it, family, model and stepping, its instruction sets and which of them Windows keeps the registers of), the two file formats and the optimization level. A program that was built again, a new processor, or another LLVM give another key; when the new entry is made, the old ones of the same program in the same place are removed. While an entry is made, `<entry>.lock` and `<entry>.<process id>.tmp` lie next to it. The folder can be emptied at any time; the next start of each program then compiles again.
 - **A start without an entry** runs `il2x-jit.exe <Program>.il2x-ir <entry>`, without a window, waits for it, and then runs the entry: the program starts later by the times given below (0.1 s for a program that prints a line, 9 s for the web server above), once. The same happens when the entry is damaged or was made of another build, by another LLVM or in another format: it is made again, and that is no error. When several starts of a program find no entry at the same time, one of them compiles and the others wait for it.
 - **A start that cannot run the compiled code is an error**: one line on standard error, `<Program>: cannot start: <what happened>`, which names the file or folder concerned, nothing on standard output, and **exit code 125**. The cases: `LLVM-C.dll`, `il2x-jit.exe` or `<Program>.il2x-ir` is missing next to the executable when an entry has to be made; `<Program>.il2x-ir` is of another build than the executable; the compile step failed (the line gives its exit code and its message; a processor below the level of `--simd-level` the program was built for is exit code 5); the folder of the cache cannot be made or written, or neither `IL2X_JIT_CACHE` nor `LOCALAPPDATA` is set; the entry is whole and cannot be placed in memory. For example:
 
@@ -505,7 +567,7 @@ HelloWorld: cannot start: the program could not be compiled for this processor: 
 - **A process that runs elevated (as administrator) or in session 0 (a service)** does not use the cache: a file that any process of the user can write would otherwise be run with more rights. It has the program compiled at every start (`il2x-jit.exe <Program>.il2x-ir -`) and takes the code through a pipe, so it reads nothing but the files next to the executable, and writes nothing. Every such start costs the compile time. A service that should start quickly is published without `--jit`.
 - **Start time with an entry**: the loader takes 0.9 ms for a program that prints a line and 4.6 ms for the web server above (reading the 3.9 MB entry, checking its hash, placing it). The whole run of the test programs took the same time as a build without the option, within what the measurements differ by.
 
-**The compile step, `il2x-jit.exe`.** `il2x-jit.exe <Program>.il2x-ir <output file>` compiles the program for the processor it finds and writes the result to the output file: by hand, or run by the loader of the program for its cache. It loads the `LLVM-C.dll` next to itself, checks the program file against the hash in its header, sets every function to the processor of the PC, keeps only `wmain` visible from outside, runs LLVM's standard optimization of `-O2` on the whole program and generates one object file. With `-` as the output file, the output goes to standard output and nothing is written to a disk.
+**The compile step, `il2x-jit.exe`.** `il2x-jit.exe <Program>.il2x-ir <output file>` compiles the program for the processor it finds and writes the result to the output file: by hand, or run by the loader of the program for its cache. It loads the `LLVM-C.dll` next to itself, checks the program file against the hash in its header, sets every function to the processor of the PC, keeps only `wmain` visible from outside, runs LLVM's standard optimization on the whole program, at the level the program was published with (`-O2`, or `-O3` with `--optimization-level 3`), and generates one object file. With `-` as the output file, the output goes to standard output and nothing is written to a disk.
 
 - **The output is whole or not there.** It is written under another name in the same folder (`<output file>.<process id>.tmp`) and takes its name only when it is complete. A run that fails, or is ended from outside, leaves no file with the name of the output, and an output that was there before stays as it was. What an ended run leaves under the other name is removed by the next run onto the same output. Several runs onto the same output at the same time all end well, and the same program on the same PC always gives the same bytes.
 - **It takes a second process on purpose**: LLVM ends the process it runs in on some errors, and a compile that takes seconds can be ended without harm. Times on a 12th generation Core i7, one thread: 0.07 s for a program that prints a line, 0.5 s for a test with threads, 9 s for the web server above (output 3.9 MB), about half of it optimization and half code generation.
@@ -566,12 +628,16 @@ The jar is `<output>/java/bin/<Program>.jar`, and it is the whole program: its c
 
 | Option | Values | Default | Meaning |
 |--------|--------|---------|---------|
-| `--platform` | `javase-17` | `javase-17` | The oldest release of Java the program runs on. The class files have the version of that release (61 for Java 17), which every newer Java loads too. A platform of the other targets (`win-11`, `linux`, ...) is an error here. |
+| `--compiler` | `javac`, `javac-17` | `javac-17` | The Java the class files are written for: the oldest release the program runs on. `javac` is the newest one the target has, which is `javac-17` today. The class files have the version of that release (61 for Java 17), which every newer Java loads too. **No Java compiler runs**: the compiler of IL2X writes the class files itself, and the name says which release it holds them to. |
+| `--platform` | as for the other targets ([Platforms](#platforms)), without the hosted ones | `auto` | The system the program is for. |
+| `--arch` | a processor of the platform | this machine | The processor the program is for. |
 
-Besides it the options of a run are `--output`, `--corelib`, `--reference-path`, `--reflect`, `--target-output`, `--no-inline`, `--no-optimize`, `--strict` and `--verbose`. `--reflect` means what it means on the C target: the names it takes, what it keeps and which calls keep a table without it are in [Reflection and program size](#reflection-and-program-size); the sizes given there are those of the C target, and in a jar the descriptions are text of the classes `IL2X/Types` and `IL2X/Reflection`. **Every other option is an error with `--target java`**, so that none is given and then has no effect. The target has none of the options of the C target, because what they choose is not the compiler's to choose here:
+A jar runs on every system and processor that has a Java of the release, whatever `--platform` and `--arch` say: nothing in a jar depends on them so far. They are there so that the three options mean the same for every target, and for the parts of the core library that will call the system the program runs on.
 
-- No compiler runs, so `--compiler`, the tool locations and `--no-build` are errors.
-- A jar runs on every processor and the JVM compiles for the one it runs on, so `--arch`, `--simd-level`, `--simd-vector`, `--simd-extension` and `--no-simd` are errors.
+Besides them the options of a run are `--output`, `--corelib`, `--reference-path`, `--reflect`, `--target-output`, `--no-inline`, `--no-optimize`, `--strict` and `--verbose`. `--reflect` means what it means on the C target: the names it takes, what it keeps and which calls keep a table without it are in [Reflection and program size](#reflection-and-program-size); the sizes given there are those of the C target, and in a jar the descriptions are text of the classes `IL2X/Types` and `IL2X/Reflection`. **Every other option is an error with `--target java`**, so that none is given and then has no effect. The target has none of the other options of the C target, because what they choose is not the compiler's to choose here:
+
+- No compiler runs, so the tool locations, `--no-build` and `--optimization-level` are errors.
+- The JVM compiles for the processor it runs on, so `--simd-level`, `--simd-vector`, `--simd-extension` and `--no-simd` are errors.
 - The collector is the one of the JVM, so `--gc`, `--gc-stress` and `--gc-roots` are errors.
 - The JVM checks every array index and every reference itself and accepts no variable without a value, so `--remove-bounds-checks`, `--remove-null-checks` and `--no-stack-nulling` are errors.
 
@@ -891,7 +957,7 @@ Each test is a console project under the tests directory. Project metadata can s
 | `--filter` | text (repeatable) | all tests | Only tests whose name contains the text. |
 | `--target` | `c`, `llvm`, `java` | `c` | The target to test. One per run: the option given twice is an error; testing another target is another run. See [Testing the LLVM target](#testing-the-llvm-target) and [Testing the Java target](#testing-the-java-target). |
 | `--java-home` | directory | `IL2X_JAVA_HOME`, then `java` on the `PATH`, then `JAVA_HOME` | Java target only: the Java that runs the programs, by the directory its `bin` directory is in. See [Testing the Java target](#testing-the-java-target). |
-| `--compiler` | same names as publish | first installed **desktop** compiler, as publish | The compiler to test. One per run: a list, or the option given twice, is an error; testing another compiler is another run. Hosted ones only when named. |
+| `--compiler` | same names as publish | as publish | The compiler to test. One per run: a list, or the option given twice, is an error; testing another compiler is another run. A hosted platform is tested with `--platform wasm` (`asmjs`, `nacl`, `pnacl`), which brings its compiler. |
 | `--gc` | `portable`, `boehm`, `none` (list) | `portable` | GCs to test. Boehm only on Windows, macOS, and Linux (same allow-list as publish). |
 | `--gc-stress` | flag | off | PortableGC stress collects (compile-time). |
 | `--gc-roots` | `conservative`, `precise` | `conservative` | LLVM target only: every test is built with that way of finding roots, see [Testing the LLVM target](#testing-the-llvm-target). |
@@ -902,15 +968,16 @@ Each test is a console project under the tests directory. Project metadata can s
 | `--simd-extension` | same as publish | none | Instruction sets on top of the level in every test of the run. The CPU of this machine has to have each of them. |
 | `--no-simd` | flag | off; always on for the hosted compilers | As for publish: `--simd-level`, `--simd-vector` and `--simd-extension` are dropped with a note, and the run is the default one, checked against the plain `ExpectedOutput.txt`. |
 | `--configuration` | `debug`, `release` | `release` | Build configuration. |
+| `--optimization-level` | `2`, `3` | `2` | As for publish (C and LLVM targets). |
 | `--ide` | `vs` | none | Also generate IDE projects for every test. |
 | `--no-build-tests` | flag | off | Do not rebuild test programs with `dotnet` first. |
 | `--timeout` | seconds | `60` | Time limit for one test run. |
-| `--host` | `node`, `firefox`, `chrome` | the default of the compiler | Where the programs run. The defaults are `node` for `wasm` and `firefox` for `asmjs`, and **asm.js has no other host**: its programs run in a page of the Firefox named with `--firefox` (see [asm.js](#asmjs)). `chrome`: **NaCl** and **PNaCl** in a page of a Chrome that still has Native Client instead of `sel_ldr` (needs `--compiler nacl` or `--compiler pnacl`); `--chrome` (or `IL2X_CHROME`) names its `chrome.exe`. See [NaCl and PNaCl in Chrome](#nacl-and-pnacl-in-chrome). |
+| `--host` | `node`, `firefox`, `chrome` | the default of the compiler | Where the programs run. The defaults are `node` for `wasm` and `firefox` for `asmjs`, and **asm.js has no other host**: its programs run in a page of the Firefox named with `--firefox` (see [asm.js](#asmjs)). `chrome`: **NaCl** and **PNaCl** in a page of a Chrome that still has Native Client instead of `sel_ldr` (needs `--platform nacl` or `--platform pnacl`); `--chrome` (or `IL2X_CHROME`) names its `chrome.exe`. See [NaCl and PNaCl in Chrome](#nacl-and-pnacl-in-chrome). |
 | `--3rdparty` | directory | found automatically | Native third-party libraries. |
 | `--gcc`, `--clang`, `--emsdk`, `--emsdk-node`, `--asmjs-emsdk`, `--nacl-sdk`, `--nacl-sel-ldr`, `--python27`, `--firefox`, `--chrome` | path | environment variable of the tool, then PATH | Same as publish. See [Tool locations](#tool-locations). |
 | `--remove-bounds-checks`, `--remove-null-checks`, `--no-stack-nulling`, `--no-inline`, `--no-optimize` | flags | off | Same IL pipeline options as publish. |
 | `-v`, `--verbose` | flag | off | Print compiler warnings and full failed-build output. |
-| `--platform` | same as publish | host-inferred | OS / API floor (see publish). |
+| `--platform` | same as publish | `auto` | The system the tests are built for, with its version (see [Platforms](#platforms)). The tests of a system are built on that system, and a run for an older version of it (`--platform win-7` on Windows 11) builds every test for that version and runs it here. A test with an expected output of its own for a system is found by the system, not by the version (`ExpectedOutput.linux.txt`). |
 | `--arch` | same as publish | this machine | The processor the tests are built for. The compiler of the run has to build for it here; one that does not is an error before any test. Tests of another processor than the one of this machine are built and not run: they are skipped with that reason, or packaged with `--package`. Desktop compilers of the C target only. |
 | `--package` | directory | none | Do not run the tests: make a [test package](#tests-for-another-machine) of the programs that were built. Desktop compilers of the C target and the LLVM target, Linux and macOS only. |
 | `--package-results` | directory | none | Build nothing: give the verdict for a test package that was run on another machine. No other option goes with it. |
@@ -948,7 +1015,7 @@ results/<test>.<configuration>/output, error, exit-code
 
 `test --target llvm` compiles every test for the [LLVM target](#llvm-target-options) and runs it. The target has one toolchain (the Clang of the LLVM toolset of Visual Studio on Windows, the `clang` on the `PATH` on Linux and macOS) and one layout, so a run has one configuration for each collector: `--gc portable` (the default) and `none`. The results are listed as `[llvm, portable-types]`, and a test is written to `Tests/out/<Test>/<gc>-types/llvm`, next to the `c` directory of the C target. When that Clang is not installed, the run ends with an error before any test is built.
 
-The options of such a run are `--tests`, `--filter`, `--gc`, `--gc-stress`, `--gc-roots`, `--platform`, `--configuration`, `--no-build-tests`, `--timeout`, `--3rdparty`, `--simd-level`, `--simd-vector`, `--simd-extension`, `--no-simd`, `--jit`, the IL pipeline options and `--verbose`. **Every other option is an error**, as for publish: `--compiler`, `--layout`, `--ide`, `--host` and the tool locations. A run with `--simd-level` builds every test for that level and compares with the expected output of the level, as on the C target; the CPU of this machine has to have the level.
+The options of such a run are `--tests`, `--filter`, `--gc`, `--gc-stress`, `--gc-roots`, `--platform`, `--compiler` (`clang`), `--arch`, `--configuration`, `--optimization-level`, `--no-build-tests`, `--timeout`, `--3rdparty`, `--simd-level`, `--simd-vector`, `--simd-extension`, `--no-simd`, `--jit`, the IL pipeline options and `--verbose`. **Every other option is an error**, as for publish: `--layout`, `--ide`, `--host` and the tool locations. A run with `--simd-level` builds every test for that level and compares with the expected output of the level, as on the C target; the CPU of this machine has to have the level.
 
 A test passes on the same terms as on the C target: its exit code and its output are the expected ones, from the same `ExpectedOutput.txt`. Where the target differs from the C target on purpose, the test has `ExpectedOutput.llvm.txt` next to it, and a run of this target reads that file instead (`ExceptionEdges`, for the order of exception filters and `finally` blocks); under `--gc-stress` `ExpectedOutput.stress.txt` comes first, as on the C target. A test that uses something the target cannot generate yet fails with the error of the compiler (`... not supported by the LLVM target yet`); no test of the suite does today. `LiveSlots` is skipped: it checks that a local that is no longer used does not keep its object alive, and the target scans its stacks conservatively. With `--gc-roots precise` every test is built with precise roots: `LiveSlots` runs and passes, and `GcConservativeHazards` is skipped in its place. A test whose program the option could not build would be skipped with the error of the compiler (`... is not supported with --gc-roots precise yet`); none is today. With `--gc-stress` such a run is up to three times slower than without the option (the stress build checks every frame it reads), so tests that measure time need a longer `--timeout`, and `AsyncIO` fails one line that expects 40 requests to finish within 1.6 seconds in a debug build. `GcConservativeHazards` is skipped with the option, as `LiveSlots` is without it: it keeps an array alive through a number alone (an `IntPtr` one past its end), which only the conservative scan honours ([`SPEC.md`](SPEC.md#precise-roots-on-the-llvm-target), "A number that looks like an address keeps nothing alive"). What holds either way, an object that lives only as a parameter across a collection, is `GcParameterRoots`. Every other test passes with PortableGC, in release and debug builds and with `--gc-stress`. With `--gc none` the tests that wait for a collection fail (finalizers, weak references, what a thread leaves behind), as they do on the C target: that collector frees nothing.
 
@@ -958,7 +1025,7 @@ A test passes on the same terms as on the C target: its exit code and its output
 
 `test --target java` compiles every test for the [Java target](#java-target-options) and runs its jar with a Java of this machine (`java -Xverify:all -jar`, so every class is verified, also where a JVM would trust it). The target has no compiler, collector or layout to choose, so a run has one configuration, listed as `[java]`, and the output of a test is in `Tests/out/<Test>/java`.
 
-**The run needs a Java, publishing does not.** Without `--java-home` it is the one of the environment variable `IL2X_JAVA_HOME`, then `java` on the `PATH`, then the one of `JAVA_HOME`; the run prints which one it uses and its version. It has to be the release of the platform (`--platform`, `javase-17` by default) or a newer one. A run without a Java is an error before any test. One Java per run: testing another one is another run.
+**The run needs a Java, publishing does not.** Without `--java-home` it is the one of the environment variable `IL2X_JAVA_HOME`, then `java` on the `PATH`, then the one of `JAVA_HOME`; the run prints which one it uses and its version. It has to be the release `--compiler` names (`javac-17` by default) or a newer one. A run without a Java is an error before any test. One Java per run: testing another one is another run.
 
 ```
 il2x test --target java
@@ -971,7 +1038,7 @@ il2x test --target java --java-home C:\Java\jdk-27
 DOTNET_ROLL_FORWARD=Major dotnet <copied directory>/il2x.dll test --target java --no-build-tests
 ```
 
-The options of such a run are `--tests`, `--filter`, `--platform`, `--java-home`, `--no-build-tests`, `--timeout`, `--3rdparty`, `--no-inline`, `--no-optimize` and `--verbose`. **Every other option is an error**, as for publish.
+The options of such a run are `--tests`, `--filter`, `--platform`, `--compiler` (`javac-17`), `--arch`, `--java-home`, `--no-build-tests`, `--timeout`, `--3rdparty`, `--no-inline`, `--no-optimize` and `--verbose`. **Every other option is an error**, as for publish.
 
 A test passes on the same terms as on the C target: its exit code and its output are the expected ones, from the same `ExpectedOutput.txt`. Where the target differs on purpose, the test has `ExpectedOutput.java.txt` next to it. On Linux and macOS a test that has `ExpectedOutput.linux.txt` / `ExpectedOutput.macos.txt` or `ExpectedOutput.unix.txt` for the desktop programs of those systems is held to that file when it has no `ExpectedOutput.java.txt`: a jar is the same everywhere, but line ends and paths are those of the system it runs on. The target is a subset of IL2X, so besides passed and failed a test can be in one of three more groups, each printed with its reason and counted on its own in the last line:
 
@@ -991,9 +1058,9 @@ Its runs write into `Tests/out` like the runs of the other targets, so it is nev
 
 ## Hosted compilers and SDK environment
 
-Desktop compilers are discovered on their own: `msvc` and `clang` on Windows, `gcc` where it is supported (not on Windows). Hosted compilers need an SDK.
+The compilers of Windows, Linux and macOS are discovered on their own: `msvc` and `clang` on Windows, `gcc` where it is supported (not on Windows). The compiler of a hosted platform (`--platform wasm`, `asmjs`, `nacl`, `pnacl`) needs its SDK.
 
-**On Windows the desktop compilers are the ones Microsoft provides.** `msvc` is the compiler of the newest Visual Studio with the C++ tools, and `clang` is the Clang of that Visual Studio: its optional component "C++ Clang tools for Windows" (`VC\Tools\Llvm\x64\bin\clang.exe`). IL2X is tested with these. No other Clang is looked for, not on PATH either, so one that happens to be installed (MSYS2, a stand-alone LLVM) is never picked up by accident. Another Clang is used only when it is named: with `--clang <file>`, `IL2X_CLANG`, or `CC` when it names a clang. When the component is not installed and no Clang is named, `--compiler clang` is an error that says so.
+**On Windows the desktop compilers are the ones Microsoft provides.** `msvc` is the compiler of the Visual Studio of the platform ([Platforms](#platforms): the newest one with the C++ tools for `win-10` and `win-11`), and `clang` is the Clang of the newest Visual Studio: its optional component "C++ Clang tools for Windows" (`VC\Tools\Llvm\x64\bin\clang.exe`). IL2X is tested with these. No other Clang is looked for, not on PATH either, so one that happens to be installed (MSYS2, a stand-alone LLVM) is never picked up by accident. Another Clang is used only when it is named: with `--clang <file>`, `IL2X_CLANG`, or `CC` when it names a clang. When the component is not installed and no Clang is named, `--compiler clang` is an error that says so.
 
 ### Tool locations
 
@@ -1007,7 +1074,7 @@ Desktop compilers are discovered on their own: `msvc` and `clang` on Windows, `g
 | `--nacl-sdk <dir>` | `NACL_SDK_ROOT`, `IL2X_NACL_SDK` | `pnacl`, `nacl` | Pepper SDK root (`…/pepper_63`). | — |
 | `--nacl-sel-ldr <file>` | `IL2X_NACL_SEL_LDR` | `pnacl`, `nacl` | `sel_ldr` that runs the output (needed when the SDK’s tool is not a Windows PE). The IRT next to it is used. | `tools/` of the Pepper SDK root and of the `pepper_*` trees under `IL2X_NACL_HOME` |
 | `--python27 <file>` | `IL2X_PYTHON27` | `pnacl` | Python 2.7 interpreter for the Pepper `pnacl-*.bat` drivers. | a `python` on PATH that reports 2.7, then `C:\Python27\python.exe` |
-| `--firefox <file>` | `IL2X_FIREFOX` | `asmjs` (`test`) | `firefox.exe` of the Firefox that runs the asm.js programs. `test --compiler asmjs` needs it. See [asm.js](#asmjs). | None: it is not looked for |
+| `--firefox <file>` | `IL2X_FIREFOX` | `asmjs` (`test`) | `firefox.exe` of the Firefox that runs the asm.js programs. `test --platform asmjs` needs it. See [asm.js](#asmjs). | None: it is not looked for |
 | `--chrome <file>` | `IL2X_CHROME` | `nacl`, `pnacl` (`test --host chrome`) | `chrome.exe` of a Chrome build with Native Client, for NaCl and PNaCl runs in a page. | None: it is not looked for |
 | `--gcc <file>` | `IL2X_GCC`, then `CC` when it names gcc | `gcc` (not on Windows) | The gcc executable. | `gcc` on PATH |
 | `--clang <file>` | `IL2X_CLANG`, then `CC` when it names clang | `clang` | A clang executable to use in place of the default one. | On Windows the Clang of Visual Studio and nothing else; elsewhere `clang` on PATH |
@@ -1025,7 +1092,7 @@ Environment variables without an option:
 
 - Built with the **fastcomp** Emscripten SDK (`1.40.1-fastcomp`), not the upstream WASM backend. A growable heap becomes "almost asm", so the heap is fixed at 256 MiB and there are **no pthreads**.
 - **Threads are emulated** on one OS thread when the program can start one: nothing runs in parallel, a thread that computes for long holds up the others, and in a browser the page does not respond until `Main` returns. See [Thread emulation on asm.js](SPEC.md#thread-emulation-on-asmjs).
-- **The tests run in Firefox, and nowhere else.** `il2x test --compiler asmjs --firefox <firefox.exe>` (or `IL2X_FIREFOX`) runs each program in a page of that Firefox, headless, which fetches it from a local server on `127.0.0.1`. The target is there for the browser engine that compiles asm.js ahead of time, so a run on Node, whose V8 runs the same file as ordinary JavaScript, says nothing about it; the Node inside the fastcomp SDK is only what the build runs on.
+- **The tests run in Firefox, and nowhere else.** `il2x test --platform asmjs --firefox <firefox.exe>` (or `IL2X_FIREFOX`) runs each program in a page of that Firefox, headless, which fetches it from a local server on `127.0.0.1`. The target is there for the browser engine that compiles asm.js ahead of time, so a run on Node, whose V8 runs the same file as ordinary JavaScript, says nothing about it; the Node inside the fastcomp SDK is only what the build runs on.
   - **The Firefox has to be named.** No installed Firefox is looked for, not in the program files folder and not on PATH: without `--firefox` or `IL2X_FIREFOX`, or when the file is not there, the run ends with an error before any test. The run prints the Firefox and its version, read from the `application.ini` next to it.
   - **Its own profile.** Every program runs in a new Firefox with a temporary profile that is deleted afterwards, so your profiles and a Firefox that is open are not touched. The profile switches off first-run pages, telemetry and update checks.
   - **Firefox connects to this machine only.** A browser contacts its maker's servers on its own: settings it syncs, experiments, updates of media plugins and built-in add-ons, push, its region, lists of unsafe sites. The profile switches these off, and it sends every request that is not for `127.0.0.1` to a proxy that is the local server of the run, which turns it down, so nothing leaves the machine whatever that Firefox would like to fetch. A test page can therefore load nothing from another machine either.
@@ -1061,7 +1128,7 @@ Environment variables without an option:
 
 ### NaCl and PNaCl in Chrome
 
-`il2x test --compiler nacl --host chrome --chrome <chrome.exe>` (and the same with `--compiler pnacl`) runs each test in a page instead of under `sel_ldr`. Chrome fetches the program from a local server on `127.0.0.1`: the x86-64 `.nexe` of NaCl, which it runs as it is, or the `.pexe` of PNaCl, which it translates with its own PNaCl translator first.
+`il2x test --platform nacl --host chrome --chrome <chrome.exe>` (and the same with `--platform pnacl`) runs each test in a page instead of under `sel_ldr`. Chrome fetches the program from a local server on `127.0.0.1`: the x86-64 `.nexe` of NaCl, which it runs as it is, or the `.pexe` of PNaCl, which it translates with its own PNaCl translator first.
 
 - **Which Chrome:** a build that still has Native Client and PNaCl (tested with Chromium 103.0.5048.0, snapshot `Win_x64_1000627`). It is only taken from `--chrome` or `IL2X_CHROME`; IL2X does not look for one, since an installed Chrome has no Native Client any more.
 - **Native Client for all pages:** Chrome runs a `.nexe` of an ordinary page only when the entry `enable-nacl` of `chrome://flags` is on ("Support Native Client for all web applications, even those that were not installed from the Chrome Web Store"). A test does not use or change the profile that flag is stored in: it runs on a new profile and passes the switch `--enable-nacl`, which is the same setting.

@@ -194,6 +194,8 @@ public sealed partial class CEmitter : IEmitter
 			CStandard = request.CStandard
 		}.CopyFrom(request));
 
+		// printed without --verbose: the program then has the C library of a newer compiler than its platform
+		if (toolchain.PlatformNote is { } platformNote) context.Diagnostics.SummaryWarning(platformNote);
 		if (build.Success)
 		{
 			CopyDataFiles(request, Path.GetDirectoryName(build.ExecutablePath!)!);
@@ -1516,7 +1518,8 @@ public sealed partial class CEmitter : IEmitter
 			OutputDirectory = Path.Combine(context.OutputDirectory, "bin"),
 			Configuration = target.Configuration,
 			Simd = context.Simd,
-			CStandard = target.Platform.CStandard
+			CStandard = target.Platform.CStandard,
+			OptimizationLevel = target.OptimizationLevel
 		};
 
 		request.Sources.AddRange(files.Where(file => file.EndsWith(".c", StringComparison.Ordinal)).Order(StringComparer.Ordinal).Select(file => Path.Combine(sourceDirectory, file)));
@@ -1531,7 +1534,7 @@ public sealed partial class CEmitter : IEmitter
 			if (!File.Exists(library)) buildProblem ??= $"The native library was not found: {library}";
 			request.Libraries.Add(library);
 		}
-		foreach (string define in target.Platform.Defines)
+		foreach (string define in target.Platform.DefinesFor(target.Architecture))
 		{
 			if (!request.Defines.Contains(define)) request.Defines.Add(define);
 		}

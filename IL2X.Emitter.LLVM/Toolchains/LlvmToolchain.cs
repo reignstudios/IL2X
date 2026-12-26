@@ -33,6 +33,15 @@ internal sealed class LlvmBuildRequest
 	/// <summary>The processor the program is for. The Clang is told when it is not the one of this machine (<see cref="LlvmCross"/>).</summary>
 	public TargetArchitecture Architecture { get; init; } = SimdDescription.HostArchitecture;
 
+	/// <summary>
+	/// The platform the program is for: on Windows the Visual Studio whose headers and libraries it is built
+	/// with and the Windows version of the program file, on macOS the oldest macOS it runs on.
+	/// </summary>
+	public PlatformDescription Platform { get; init; } = PlatformDescription.HostDefault;
+
+	/// <summary>How far a release build is optimized: 2 or 3, the number behind -O.</summary>
+	public int OptimizationLevel { get; init; } = 2;
+
 	/// <summary>Where the C files find headers, besides <see cref="SourceDirectory"/>.</summary>
 	public List<string> IncludeDirectories { get; } = [];
 
@@ -78,8 +87,12 @@ internal sealed class LlvmToolchain
 		if (!IsAvailable(out string problem)) return new LlvmBuildResult(false, null, problem);
 
 		string tool = clang!;
-		var environment = LlvmTargetDescription.ToolEnvironment;
+		var visualStudio = LlvmTargetDescription.VisualStudioFor(request.Platform, out _);
+		var environment = visualStudio?.Variables;
 		bool windows = OperatingSystem.IsWindows(), mac = OperatingSystem.IsMacOS();
+		// the oldest macOS the program runs on: Clang gives it to the headers, and the linker writes it into the program
+		string macVersion = mac && request.Platform.IsMacOs ? " -mmacosx-version-min=" + request.Platform.MacDeploymentTarget : "";
+		string level = "-O" + request.OptimizationLevel;
 		var cross = LlvmCross.For(request.Architecture);
 		if (cross.Problem != null) return new LlvmBuildResult(false, null, cross.Problem);
 		string architecture = cross.Compile;
@@ -118,13 +131,13 @@ internal sealed class LlvmToolchain
 			// function of C says of itself that it throws nothing (-fexceptions): LLVM would drop the
 			// handlers around its calls.
 			string standard = request.CStandard == CLanguageStandard.C99 ? "c99" : "c89";
-			var options = new StringBuilder("-c -std=" + standard + " -pedantic -Wall " + (release ? "-O2 -DNDEBUG" : "-O0 -g")
-				+ " -fno-strict-aliasing -ffp-contract=off" + (windows ? " -fno-ms-volatile" : "") + " -fexceptions" + threads + macProcessor + architecture + request.SimdOptions);
+			var options = new StringBuilder("-c -std=" + standard + " -pedantic -Wall " + (release ? level + " -DNDEBUG" : "-O0 -g")
+				+ " -fno-strict-aliasing -ffp-contract=off" + (windows ? " -fno-ms-volatile" : "") + " -fexceptions" + threads + macProcessor + macVersion + architecture + request.SimdOptions);
 			foreach (string directory in request.IncludeDirectories.Prepend(request.SourceDirectory))
 			{
 				options.Append(" -I\"").Append(directory.TrimEnd('\\', '/').Replace('\\', '/')).Append('"');
 			}
-			foreach (string define in request.Defines) options.Append(" -D").Append(define);
+			foreach (string define in request.Defines.Concat(visualStudio?.Defines ?? [])) options.Append(" -D").Append(define);
 
 			options.Append(wholeProgram);
 			if (!Compile(tool, options.ToString(), request.Sources, sourceObjects, environment, output)) return new LlvmBuildResult(false, null, output.ToString());
@@ -135,7 +148,7 @@ internal sealed class LlvmToolchain
 		{
 			// A module carries no target triple: it is compiled for the one this Clang compiles C for, which is
 			// what the runtime is compiled for. Clang says so for every file.
-			string options = "-c " + (release ? "-O2" : "-O0") + " -Wno-override-module" + wholeProgram + architecture + (mac && !release ? " -f" + MacUnwindTables : "");
+			string options = "-c " + (release ? level : "-O0") + " -Wno-override-module" + wholeProgram + macVersion + architecture + (mac && !release ? " -f" + MacUnwindTables : "");
 			if (!Compile(tool, options, request.Modules, moduleObjects, environment, output)) return new LlvmBuildResult(false, null, output.ToString());
 			objects.AddRange(request.Modules.Select(module => Path.Combine(moduleObjects, Path.GetFileNameWithoutExtension(module) + ".o")));
 		}
@@ -155,7 +168,9 @@ internal sealed class LlvmToolchain
 				if (!success) return new LlvmBuildResult(false, null, output.Append(instead).ToString());
 				inputs = instead;
 			}
-			string arguments = inputs + " -o \"" + executablePath + "\"" + (release ? "" : " -g") + threads + cross.Link
+			// the Windows the program file is for: an older one refuses to start it
+			string subsystem = windows && request.Platform.IsWindows ? " -Xlinker /SUBSYSTEM:CONSOLE," + request.Platform.SubsystemVersionFor(request.Architecture) : "";
+			string arguments = inputs + " -o \"" + executablePath + "\"" + (release ? "" : " -g") + threads + macVersion + subsystem + cross.Link
 				+ string.Concat(request.Libraries.Select(library => library.StartsWith('-') ? " " + library : windows ? " -Xlinker \"" + library + "\"" : " \"" + library + "\""));
 
 			// the mathematics of C, and dlopen of il2x_interop.c, which was a library of its own before glibc 2.34
@@ -164,12 +179,14 @@ internal sealed class LlvmToolchain
 			{
 				string cache = Path.Combine(request.ObjectDirectory, "lto");
 				Directory.CreateDirectory(cache);
-				arguments += " -O2" + wholeProgram;
+				arguments += " " + level + wholeProgram;
 				if (windows)
 				{
 					// The linker of LLVM, which reads IR; the one of Visual Studio does not. It keeps the code it
 					// generated for a module, so that a program that is built again only pays for what changed.
-					arguments += " -fuse-ld=lld \"-Wl,/lldltocache:" + cache.Replace('\\', '/') + "\"";
+					// Clang hands it no level, and its own is 2.
+					arguments += " -fuse-ld=lld \"-Wl,/lldltocache:" + cache.Replace('\\', '/') + "\""
+						+ (request.OptimizationLevel != 2 ? " -Wl,/opt:lldlto=" + request.OptimizationLevel : "");
 				}
 				else if (mac)
 				{

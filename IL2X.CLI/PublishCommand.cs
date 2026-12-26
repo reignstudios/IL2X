@@ -69,15 +69,34 @@ internal static class PublishCommand
 		Target:
 		  --target <name>              The emit target. Supported: c (the default), llvm, java. Only one per run.
 		  --target-output <dir>        Output directory of the target, relative to --output (default: target name).
-		  --platform <name>            OS / API floor for the target: win-11, win-10, win-7, linux,
-		                               macos (default: inferred from the host OS). Orthogonal to --target.
-		                               The platforms of the Java target are releases of Java (see below).
+		  --platform <name>            The system the program is for, with its version: the program uses only
+		                               what that version has, and nothing newer is looked for when it runs.
+		                                 auto                 the system of this machine in its version
+		                                                      (the default)
+		                                 win-xp, win-vista, win-7, win-8, win-10, win-11
+		                                 linux-standard-6, linux-standard-7   Linux by the major version of
+		                                                      its kernel
+		                                 macos-11, macos-12, macos-13, macos-14, macos-15, macos-26, macos-27
+		                                 wasm, asmjs, nacl, pnacl             the hosted platforms (C target)
+		                               A program runs on its version and every later one. An older Windows
+		                               refuses to start it, and on an older Linux kernel or macOS it ends at
+		                               its start with a message. auto needs a system IL2X builds for; on any
+		                               other machine --platform has to be named. A program for a system is
+		                               built on that system: for another one only the code is generated
+		                               (--no-build). The same for every target (--target).
 
 		Options of the C target:
-		  --compiler <name>            C compiler to build with, one of: msvc, clang, gcc, wasm, asmjs, pnacl, nacl
-		                               (default: first desktop one installed). Hosted compilers are only used when named.
-		                               Only one per run: a list is an error.
+		  --compiler <name>            C compiler to build with: msvc, clang or gcc (default: the first one
+		                               installed). Only one per run: a list is an error.
 		                               gcc is not supported on Windows and is an error there: use msvc or clang.
+		                               A hosted platform has its own compiler and needs no name; the names are
+		                               emcc (wasm), emcc-fastcomp (asmjs), nacl-clang (nacl) and pnacl-clang (pnacl),
+		                               and any other compiler is an error with such a platform.
+		                               On Windows the platform picks the Visual Studio whose compiler (msvc) or
+		                               headers and libraries (clang) build the program: Visual Studio 2017 for
+		                               win-xp and win-vista, 2019 for win-7 and win-8, the newest one for
+		                               win-10 and win-11. Where the one of the platform is not installed the
+		                               newest one builds, with a note that says so.
 		  --no-build                   Only generate C code. With --compiler it is the code for that compiler.
 		  --simd-level <level>         The SIMD level of the build: the instruction sets the program is compiled
 		                               for. One value; a list is an error, because a run makes one build.
@@ -146,10 +165,15 @@ internal static class PublishCommand
 		  --no-simd                    Build without intrinsics, whatever else the command line says: --simd-level,
 		                               --simd-vector and --simd-extension are dropped unread, wherever they
 		                               stand, and a note names what was dropped.
-		                               The hosted compilers (wasm, asmjs, pnacl, nacl) have no intrinsics and
+		                               The hosted platforms (wasm, asmjs, pnacl, nacl) have no intrinsics and
 		                               always build this way.
-		  --arch <x64|x86|arm64|arm|riscv64>
+		  --arch <x64|x86|arm64|arm|riscv64|none>
 		                               The processor the program is built for (default: the one of this machine).
+		                               none is the value of a platform without a processor (wasm, asmjs, pnacl),
+		                               where it is also the default; a processor is an error there, and none is
+		                               an error everywhere else. A platform has its processors: win-11 has x64
+		                               and arm64, win-10 also x86 and arm, the Windows versions before it x64
+		                               and x86, macos-27 arm64 only, nacl x64 only.
 		                               A compiler builds for another processor where it has the tools for it: msvc
 		                               and clang on Windows with the tools of Visual Studio for it, clang on macOS
 		                               (x64, arm64), gcc on Linux as <triple>-gcc (riscv64-linux-gnu-gcc, ...),
@@ -161,6 +185,9 @@ internal static class PublishCommand
 		  --gc-stress                  PortableGC: collect on every managed allocation (compile-time).
 		  --gc-unsafe-per-thread       PortableGC: per-thread heaps without a global STW (unsafe).
 		  --configuration <cfg>        debug or release (default: release).
+		  --optimization-level <2|3>   How far the C compiler optimizes a release build (default: 2): -O2 or -O3
+		                               of clang and gcc. 3 is an error with msvc, whose highest level is /O2,
+		                               with the hosted platforms and with a debug build.
 		  --single-file                Emit one .c file instead of headers and a .c file per type.
 		  --ide <vs>                   Also generate IDE projects: vs (Visual Studio solution and project).
 		  --strip-type-names           Leave type names out of the binary.
@@ -183,14 +210,17 @@ internal static class PublishCommand
 		Options of the LLVM target (--target llvm). It generates LLVM IR and builds it with a Clang it finds on
 		its own: on Windows the one of the LLVM toolset of Visual Studio (its component 'C++ Clang tools for
 		Windows'), on Linux and macOS the one on the PATH (LLVM 15 or newer). There is no option for another
-		one, and --compiler and the tool locations are errors with this target. Windows, Linux and macOS on
+		one, --compiler takes only clang, and the tool locations are errors with this target. Windows, Linux and macOS on
 		x64 and ARM64, Linux on RISC-V. The target is under
 		construction: a program that uses what it cannot generate yet is not built, and the errors name what
 		is missing.
 		  --no-build                   Only generate the code: the IR of the program and the C files of the runtime.
+		  --compiler clang             The compiler of the target, and the only value: the same as leaving it out.
 		  --arch <x64|arm64|riscv64>   CPU family of the output (default: this machine). riscv64 for Linux only.
 		                               Windows builds for the processor of the machine, a Mac for both of its
 		                               processors, Linux for another one with the GCC for it installed.
+		                               A program for a Windows before win-10 is built with the headers and
+		                               libraries of the Visual Studio of that platform (see --platform).
 		  --gc <portable|none>         Garbage collector (default: portable).
 		  --gc-stress                  PortableGC: collect on every managed allocation (compile-time).
 		  --gc-roots <conservative|precise>
@@ -200,6 +230,10 @@ internal static class PublishCommand
 		                               freed as soon as no method uses it any more. Programs that start
 		                               threads or are called by native code are an error with precise so far.
 		  --configuration <cfg>        debug or release (default: release).
+		  --optimization-level <2|3>   How far a release build is optimized (default: 2): the level of the C
+		                               files, of the IR and of the link, which optimizes the program as a whole.
+		                               With --jit it is also the level the compile step optimizes at on the
+		                               machine the program runs on.
 		  --strip-type-names           Leave type names out of the binary.
 		  --embed-resources <limit>    Manifest resources up to this many bytes become part of the executable; larger
 		                               ones are files next to it, as on the C target. 'all', 'none' (default: 1048576).
@@ -235,8 +269,13 @@ internal static class PublishCommand
 		The target is under construction: what it does not compile yet becomes code that throws when it is
 		reached, with a warning for each such method (an error with --strict). The jar is written to
 		<output>/java/bin/<Program>.jar.
-		  --platform <name>            The oldest release of Java the program runs on: javase-17 (the default
-		                               and the only one so far). Every newer Java runs it too.
+		  --compiler <name>            The Java the class files are for: javac-17 (the same as javac, the default
+		                               and the only one so far). Every newer Java runs the program too. No
+		                               Java compiler runs: the name says which release the program is held to.
+		  --platform <name>            The system the program is for (default: auto), as for the other targets.
+		  --arch <name>                The processor the program is for (default: the one of this machine).
+		                               A jar runs on every system and processor with a Java: the two say what
+		                               the program may rely on, and nothing does so far.
 		                               Besides it the options of a run are --output, --corelib, --reference-path,
 		                               --reflect, --target-output, --no-inline, --no-optimize, --strict and
 		                               --verbose: every other one is an error with this target.
@@ -250,8 +289,8 @@ internal static class PublishCommand
 	[
 		"-o", "--output", "--corelib", "--reference-path", "--3rdparty", "--reflect", "--direct-pinvoke", "--direct-pinvoke-list",
 		"--remove-bounds-checks", "--remove-null-checks", "--no-stack-nulling", "--no-inline", "--no-optimize", "--strict", "-v", "--verbose",
-		"--target", "--target-output", "--platform",
-		"--no-build", "--arch", "--gc", "--gc-stress", "--gc-roots", "--configuration", "--strip-type-names", "--embed-resources", "--define", "--include-dir", "--source", "--lib",
+		"--target", "--target-output", "--platform", "--compiler",
+		"--no-build", "--arch", "--gc", "--gc-stress", "--gc-roots", "--configuration", "--optimization-level", "--strip-type-names", "--embed-resources", "--define", "--include-dir", "--source", "--lib",
 		"--native-library", "--simd-level", "--simd-vector", "--simd-extension", "--no-simd", "--jit"
 	];
 
@@ -262,17 +301,23 @@ internal static class PublishCommand
 	private static readonly HashSet<string> javaOptions =
 	[
 		"-o", "--output", "--corelib", "--reference-path", "--reflect", "--no-inline", "--no-optimize", "--strict", "-v", "--verbose",
-		"--target", "--target-output", "--platform"
+		"--target", "--target-output", "--platform", "--compiler", "--arch"
 	];
 
-	/// <summary>The description of the Java target from the options of the run, of which it has only the output directory and the platform.</summary>
-	private static JavaTargetDescription CreateJavaTarget(CTargetDescription parsed, IReadOnlyList<string> given)
+	/// <summary>
+	/// The description of the Java target from the options of the run, of which it has only the output
+	/// directory and what the program is for: the platform, the processor and the release of Java.
+	/// </summary>
+	private static JavaTargetDescription CreateJavaTarget(CTargetDescription parsed, IReadOnlyList<string> given, SystemChoice system)
 	{
 		CommandLine.RequireJavaOptions(given, javaOptions);
-		var target = new JavaTargetDescription { OutputDirectory = parsed.OutputDirectory };
-		// without the option the platform that was read is the system of this machine, which is none of Java
-		if (given.Contains("--platform")) target.Platform = parsed.Platform;
-		return target;
+		return new JavaTargetDescription
+		{
+			OutputDirectory = parsed.OutputDirectory,
+			Platform = system.Platform,
+			Architecture = system.Architecture,
+			Version = system.Java
+		};
 	}
 
 	/// <summary>
@@ -292,6 +337,7 @@ internal static class PublishCommand
 			GcStress = parsed.GcStress,
 			PreciseRoots = preciseRoots,
 			Configuration = parsed.Configuration == CBuildConfiguration.Debug ? LlvmBuildConfiguration.Debug : LlvmBuildConfiguration.Release,
+			OptimizationLevel = parsed.OptimizationLevel,
 			GenerateOnly = noBuild,
 			StripTypeNames = parsed.StripTypeNames,
 			MaxEmbeddedResourceSize = parsed.MaxEmbeddedResourceSize,
@@ -330,6 +376,7 @@ internal static class PublishCommand
 		bool jit = false;
 		bool? preciseRoots = null;
 		var simd = new SimdOptions();
+		var systemOptions = new SystemOptions();
 		var given = new List<string>();
 
 		while (reader.HasMore)
@@ -339,6 +386,7 @@ internal static class PublishCommand
 			if (CommandLine.TryParseOptimizationOption(option, optimization)) continue;
 			if (CommandLine.TryParseToolLocation(option, reader, tools)) continue;
 			if (simd.TryRead(option, reader)) continue;
+			if (systemOptions.TryRead(option, reader)) continue;
 
 			switch (option)
 			{
@@ -357,12 +405,9 @@ internal static class PublishCommand
 					targetNamed = true;
 					break;
 				case "--target-output": target.OutputDirectory = reader.Value(option); break;
-				case "--platform": target.Platform = CommandLine.ParsePlatform(reader.Value(option)); break;
 
-				case "--compiler": target.Compiler = CommandLine.ParseCompiler(reader.Value(option), target.Compiler); break;
 				case "--no-build": noBuild = true; break;
 				case "--jit": jit = true; break;
-				case "--arch": target.Architecture = CommandLine.ParseArchitecture(reader.Value(option)); break;
 				case "--gc": target.GarbageCollector = CommandLine.ParseGarbageCollector(reader.Value(option)); break;
 				case "--gc-stress": target.GcStress = true; break;
 				case "--gc-roots": preciseRoots = CommandLine.ParseGcRoots(reader.Value(option)); break;
@@ -375,6 +420,7 @@ internal static class PublishCommand
 				case "--verify-gc-rooting": target.VerifyGcRooting = true; break;
 				case "--no-verify-gc-rooting": target.VerifyGcRooting = false; break;
 				case "--configuration": target.Configuration = CommandLine.ParseConfiguration(reader.Value(option)); break;
+				case "--optimization-level": target.OptimizationLevel = CommandLine.ParseOptimizationLevel(reader.Value(option)); break;
 				case "--single-file": target.SingleFile = true; break;
 				case "--strip-type-names": target.StripTypeNames = true; break;
 				case "--embed-resources":
@@ -422,6 +468,12 @@ internal static class PublishCommand
 			return 1;
 		}
 
+		// what the program is for: read together, since each of the three depends on the others
+		var system = systemOptions.Resolve(emit);
+		target.Platform = system.Platform;
+		target.Architecture = system.Architecture;
+		target.Compiler = system.Compiler;
+
 		TargetDescription emitTarget = target;
 		if (emit == EmitTarget.Llvm)
 		{
@@ -431,7 +483,7 @@ internal static class PublishCommand
 		}
 		else if (emit == EmitTarget.Java)
 		{
-			emitTarget = CreateJavaTarget(target, given);
+			emitTarget = CreateJavaTarget(target, given, system);
 		}
 		else
 		{
@@ -496,6 +548,12 @@ internal static class PublishCommand
 		{
 			// the code is still the one for the compiler that was named: what it is like depends on the compiler
 			target.GenerateOnly = true;
+		}
+		else if (target.Compiler == null && !target.Platform.IsOfThisMachine)
+		{
+			// the compilers of this machine build for its own system
+			Console.Error.WriteLine("error: " + CTargetDescription.BuiltOnItsSystem(target.Platform));
+			return false;
 		}
 		else if (target.Compiler == null)
 		{

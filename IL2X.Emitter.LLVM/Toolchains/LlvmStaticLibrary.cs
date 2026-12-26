@@ -21,6 +21,9 @@ public sealed class LlvmStaticLibraryRequest
 
 	/// <summary>The processor the library is for (see <see cref="LlvmBuildRequest.Architecture"/>).</summary>
 	public TargetArchitecture Architecture { get; init; } = SimdDescription.HostArchitecture;
+
+	/// <summary>The platform the library is for (see <see cref="LlvmBuildRequest.Platform"/>).</summary>
+	public PlatformDescription Platform { get; init; } = PlatformDescription.HostDefault;
 }
 
 /// <summary>The library that was built, or what the tools said when it was not.</summary>
@@ -46,15 +49,17 @@ public static class LlvmStaticLibrary
 				: "No archiver was found (llvm-ar or ar on the PATH)");
 		}
 
-		var environment = LlvmTargetDescription.ToolEnvironment;
+		var visualStudio = LlvmTargetDescription.VisualStudioFor(request.Platform, out _);
+		var environment = visualStudio?.Variables;
+		string macVersion = OperatingSystem.IsMacOS() && request.Platform.IsMacOs ? " -mmacosx-version-min=" + request.Platform.MacDeploymentTarget : "";
 		Directory.CreateDirectory(request.ObjectDirectory);
 		Directory.CreateDirectory(request.OutputDirectory);
 		var output = new StringBuilder();
 
 		var cross = LlvmCross.For(request.Architecture);
 		if (cross.Problem != null) return new LlvmStaticLibraryResult(false, null, cross.Problem);
-		var options = new StringBuilder("-c -Wall -O2 -DNDEBUG" + cross.Compile);
-		foreach (string define in request.Defines) options.Append(" -D").Append(define);
+		var options = new StringBuilder("-c -Wall -O2 -DNDEBUG" + macVersion + cross.Compile);
+		foreach (string define in request.Defines.Concat(request.Platform.DefinesFor(request.Architecture)).Concat(visualStudio?.Defines ?? [])) options.Append(" -D").Append(define);
 		string sources = ToolRunner.WriteResponseFile(Path.Combine(request.ObjectDirectory, "sources.rsp"), request.Sources);
 		var (compileExit, compileText) = ToolRunner.Run(clang, options + " @\"" + sources + "\"", request.ObjectDirectory, environment);
 		output.Append(compileText);

@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Text;
 using System.Xml.Linq;
 using IL2X.Core;
+using IL2X.Core.Toolchains;
 using IL2X.Emitter.C;
 using IL2X.Emitter.C.Toolchains;
 using IL2X.Emitter.LLVM;
@@ -52,30 +53,31 @@ internal static partial class TestCommand
 		  --target <name>          The target to test: c (the default), llvm or java. One per run. The LLVM target
 		                           is built with the Clang it finds on its own (the one of the Visual Studio
 		                           LLVM toolset on Windows, the one on the PATH on Linux and macOS), in one layout. With it the options of a run are --tests,
-		                           --filter, --gc (portable, none), --gc-stress, --gc-roots, --platform, --configuration,
+		                           --filter, --gc (portable, none), --gc-stress, --gc-roots, --platform, --compiler (clang, its
+		                           only value), --arch, --configuration, --optimization-level,
 		                           --no-build-tests, --timeout, --3rdparty, --simd-level, --simd-vector, --simd-extension, --no-simd,
-		                           --jit, the pipeline options and --verbose: every other one is an error,
-		                           --compiler too.
+		                           --jit, the pipeline options and --verbose: every other one is an error.
 		                           The Java target compiles every test to a jar and runs it with a Java of
 		                           this machine (--java-home). Its tests are in one of four groups: passed,
 		                           failed, not yet (the test needs something the target does not have so
 		                           far, by what the compiler says) and not for this target (native code, the
 		                           collector of IL2X, instruction sets of a processor, unsafe code). With it
-		                           the options of a run are --tests, --filter, --platform (a release of
-		                           Java: javase-17), --java-home, --no-build-tests, --timeout, --3rdparty,
-		                           --no-inline, --no-optimize and --verbose: every other one is an error.
+		                           the options of a run are --tests, --filter, --platform, --compiler (the
+		                           release of Java: javac-17), --arch, --java-home, --no-build-tests,
+		                           --timeout, --3rdparty, --no-inline, --no-optimize and --verbose: every
+		                           other one is an error.
 		  --java-home <dir>        Java target: the Java that runs the programs, by the directory its bin
 		                           directory is in (default: the environment variable IL2X_JAVA_HOME, then
-		                           java on the PATH, then JAVA_HOME). It has to be the release of the
-		                           platform or a newer one. One per run: another Java is another run.
+		                           java on the PATH, then JAVA_HOME). It has to be the release --compiler
+		                           names or a newer one. One per run: another Java is another run.
 		  --jit                    LLVM target, release builds: build every test with --jit and start it
 		                           three times. The first start has to compile the program, the second and
 		                           third have to run it from the cache without compiling. The cache of the
 		                           run is Tests/out/jit/cache, emptied when the run starts.
-		  --compiler <name>        C compiler to test, one of: msvc, clang, gcc, wasm, asmjs, pnacl, nacl
-		                           (default: first desktop one installed). Hosted compilers are only used when named.
+		  --compiler <name>        C compiler to test: msvc, clang or gcc (default: the first one installed).
 		                           Only one per run: a list is an error. gcc is not supported on Windows and is
-		                           an error there.
+		                           an error there. A hosted platform (--platform wasm, asmjs, nacl, pnacl) is
+		                           tested with its own compiler and needs no name.
 		  --gc <list>              Garbage collectors to test: portable, boehm, none
 		                           (default: portable). Boehm only on Windows, macOS, and Linux.
 		  --gc-stress              PortableGC: collect on every managed allocation (compile-time).
@@ -83,10 +85,17 @@ internal static partial class TestCommand
 		                           'help publish'. With precise, a test whose program starts threads or is
 		                           called by native code is skipped, since such a program is not built yet,
 		                           and LiveSlots runs. It writes into the directories of a run without it.
-		  --platform <name>        OS / API floor: win-11, win-10, win-7, linux, macos
-		                           (default: inferred from the host OS). Same meaning as publish --platform.
-		  --arch <name>            The processor the tests are built for: x64, x86, arm64, arm, riscv64 (default:
-		                           the one of this machine). The compiler of the run has to build for it here
+		  --platform <name>        The system the tests are built for, with its version: auto (the default: the
+		                           system of this machine in its version), win-xp to win-11, linux-standard-6,
+		                           linux-standard-7, macos-11 to macos-27, or a hosted platform (wasm, asmjs,
+		                           nacl, pnacl). Same meaning as publish --platform. The tests of a system are
+		                           built on that system, and they run on this machine when its system is of
+		                           the version or a later one.
+		  --optimization-level <2|3>
+		                           How far a release build is optimized, see 'help publish' (default: 2).
+		  --arch <name>            The processor the tests are built for: x64, x86, arm64, arm, riscv64, or none
+		                           for a platform without a processor (wasm, asmjs, pnacl) (default: the one
+		                           of this machine, none for such a platform). The compiler of the run has to build for it here
 		                           (see --arch of 'help publish'). A program only runs on the processor it was
 		                           built for, so the tests of another one are built and not run: they are
 		                           skipped, or with --package made ready for a machine that can run them.
@@ -112,7 +121,7 @@ internal static partial class TestCommand
 		  --no-simd                Build the tests without intrinsics, whatever else the command line says:
 		                           --simd-level, --simd-vector and --simd-extension are dropped unread, with a
 		                           note. The run is the default one.
-		                           Always on for the hosted compilers, which have no intrinsics.
+		                           Always on for the hosted platforms, which have no intrinsics.
 		  --configuration <cfg>    debug or release (default: release).
 		  --ide <vs>               Also generate IDE projects for every test.
 		  --no-build-tests         Do not rebuild the test programs with dotnet first.
@@ -120,14 +129,14 @@ internal static partial class TestCommand
 		  --host <name>            Where the programs run instead of the default of their compiler:
 		                           chrome: NaCl and PNaCl in a page of a Chrome that still has Native Client
 		                           instead of sel_ldr (--chrome or IL2X_CHROME names its chrome.exe). Only with
-		                           --compiler nacl or pnacl. Tests that need arguments or standard input are
+		                           --platform nacl or pnacl. Tests that need arguments or standard input are
 		                           skipped.
 		                           The defaults can be named too: node (wasm), firefox (asmjs). asm.js has no
 		                           other host.
 		  --3rdparty <dir>         The 3rdParty directory with native libraries (default: found automatically).
 		  --firefox <file>         The Firefox that runs the asm.js programs (IL2X_FIREFOX): they run in a page of
 		                           it, headless, on a temporary profile, and nowhere else. It has to be named:
-		                           no installed Firefox is looked for, and a run of --compiler asmjs without
+		                           no installed Firefox is looked for, and a run of --platform asmjs without
 		                           one is an error before any test. The run prints which Firefox it uses and
 		                           its version. A program that Firefox does not compile as asm.js fails, with
 		                           what Firefox said.
@@ -209,9 +218,9 @@ internal static partial class TestCommand
 					if (File.Exists(path)) return Normalize(File.ReadAllText(path));
 				}
 			}
-			if (!(compiler is CCompiler ofRun && HostedPlatform.IsHosted(ofRun)) && platform.WindowsVersion == null)
+			if (!(compiler is CCompiler ofRun && HostedPlatform.IsHosted(ofRun)) && !platform.IsWindows)
 			{
-				foreach (string suffix in new[] { platform.Id, "unix" })
+				foreach (string suffix in new[] { platform.SystemName, "unix" })
 				{
 					string unixPath = Path.Combine(ProjectDirectory, "ExpectedOutput." + suffix + ".txt");
 					if (File.Exists(unixPath)) return Normalize(File.ReadAllText(unixPath));
@@ -232,7 +241,7 @@ internal static partial class TestCommand
 	/// </summary>
 	private static readonly HashSet<string> llvmOptions =
 	[
-		"--tests", "--filter", "--target", "--gc", "--gc-stress", "--gc-roots", "--platform", "--configuration", "--no-build-tests", "--timeout", "--3rdparty",
+		"--tests", "--filter", "--target", "--gc", "--gc-stress", "--gc-roots", "--platform", "--compiler", "--configuration", "--optimization-level", "--no-build-tests", "--timeout", "--3rdparty",
 		"--simd-level", "--simd-vector", "--simd-extension", "--no-simd", "--jit", "--arch", "--package",
 		"--remove-bounds-checks", "--remove-null-checks", "--no-stack-nulling", "--no-inline", "--no-optimize", "-v", "--verbose"
 	];
@@ -248,7 +257,8 @@ internal static partial class TestCommand
 		bool java = false;
 		string? javaHome = null;
 		bool targetNamed = false;
-		CCompiler? named = null;
+		var systemOptions = new SystemOptions();
+		int optimizationLevel = 2;
 		var collectors = new List<CGarbageCollector>();
 		var layouts = new List<bool>();
 		var simdOptions = new SimdOptions();
@@ -261,13 +271,10 @@ internal static partial class TestCommand
 		bool gcStress = false;
 		bool jit = false;
 		bool? preciseRootsNamed = null;
-		PlatformDescription? platform = null;
 		PortableGcRootingMode? portableGcRootingOverride = null;
 		bool? verifyGcRooting = null;
 		int timeoutSeconds = 60;
 		string? host = null;
-		TargetArchitecture architecture = SimdDescription.HostArchitecture;
-		bool architectureNamed = false;
 		string? packageDirectory = null;
 		string? packageResults = null;
 
@@ -278,6 +285,7 @@ internal static partial class TestCommand
 			if (CommandLine.TryParseOptimizationOption(option, optimization)) continue;
 			if (CommandLine.TryParseToolLocation(option, reader, tools)) continue;
 			if (simdOptions.TryRead(option, reader)) continue;
+			if (systemOptions.TryRead(option, reader)) continue;
 
 			switch (option)
 			{
@@ -292,16 +300,11 @@ internal static partial class TestCommand
 					break;
 				}
 				case "--java-home": javaHome = reader.Value(option); break;
-				case "--compiler": named = CommandLine.ParseCompiler(reader.Value(option), named); break;
 				case "--configuration": configuration = CommandLine.ParseConfiguration(reader.Value(option)); break;
+				case "--optimization-level": optimizationLevel = CommandLine.ParseOptimizationLevel(reader.Value(option)); break;
 				case "--3rdparty": thirdParty = reader.Value(option); break;
 				case "--no-build-tests": buildTests = false; break;
 				case "-v" or "--verbose": verbose = true; break;
-				case "--platform": platform = CommandLine.ParsePlatform(reader.Value(option)); break;
-				case "--arch":
-					architecture = CommandLine.ParseArchitecture(reader.Value(option));
-					architectureNamed = true;
-					break;
 				case "--package": packageDirectory = reader.Value(option); break;
 				case "--package-results": packageResults = reader.Value(option); break;
 
@@ -362,7 +365,14 @@ internal static partial class TestCommand
 			return CheckPackage(packageResults);
 		}
 		if (javaHome != null && !java) throw new UsageException("--java-home is an option of the Java target and needs --target java");
-		if (java) return RunJavaTests(testsDirectory, filters, given, platform, javaHome, buildTests, verbose, timeoutSeconds, thirdParty, optimization);
+
+		// what the tests are built for: read together, since each of the three depends on the others
+		var system = systemOptions.Resolve(java ? EmitTarget.Java : llvm ? EmitTarget.Llvm : EmitTarget.C);
+		var platform = system.Platform;
+		var architecture = system.Architecture;
+		CCompiler? named = system.Compiler;
+
+		if (java) return RunJavaTests(testsDirectory, filters, given, system, javaHome, buildTests, verbose, timeoutSeconds, thirdParty, optimization);
 		if (jit && !llvm) throw new UsageException("--jit is an option of the LLVM target and needs --target llvm");
 		if (preciseRootsNamed != null && !llvm) throw new UsageException(CommandLine.GcRootsNeedsLlvm);
 		bool preciseRoots = preciseRootsNamed == true;
@@ -377,18 +387,17 @@ internal static partial class TestCommand
 		bool firefox = named == CCompiler.AsmJs;
 		bool chrome = host == "chrome";
 		if (host == "firefox" && !firefox)
-			throw new UsageException("--host firefox runs asm.js programs only; use it with --compiler asmjs");
+			throw new UsageException("--host firefox runs asm.js programs only; use it with --platform asmjs");
 		if (firefox && host != null && host != "firefox")
-			throw new UsageException($"asm.js programs run in Firefox only; --host {host} cannot be used with --compiler asmjs");
+			throw new UsageException($"asm.js programs run in Firefox only; --host {host} cannot be used with --platform asmjs");
 		if (chrome && named != CCompiler.PNaCl && named != CCompiler.NaCl)
-			throw new UsageException("--host chrome runs NaCl and PNaCl programs only; use it with --compiler nacl or --compiler pnacl");
+			throw new UsageException("--host chrome runs NaCl and PNaCl programs only; use it with --platform nacl or --platform pnacl");
 
-		if (named is CCompiler hostedCompiler && HostedPlatform.IsHosted(hostedCompiler))
-		{
-			if (architectureNamed) throw new UsageException("--arch names the processor of a desktop compiler; a hosted compiler builds for its own machine");
-			if (packageDirectory != null) throw new UsageException("--package is for the programs of a desktop compiler; the programs of a hosted compiler run on this machine");
-		}
-		if (packageDirectory != null && (platform ?? PlatformDescription.HostDefault).WindowsVersion != null)
+		if (!java && !platform.IsHosted && !platform.IsOfThisMachine)
+			throw new UsageException($"The tests of {platform.Id} are built on that system: a compiler of this machine builds for its own system");
+		if (platform.IsHosted && packageDirectory != null)
+			throw new UsageException("--package is for the programs of a system of a machine; the programs of a hosted platform run on this machine");
+		if (packageDirectory != null && platform.IsWindows)
 			throw new UsageException("--package makes a package for Linux and macOS: its script is a POSIX shell script");
 
 		// every test is built once, for this level (a hosted compiler is only used when it is named)
@@ -403,7 +412,7 @@ internal static partial class TestCommand
 		}
 
 		// the options that decide how a compiler builds (and what its results are listed as)
-		var options = new CTargetDescription { GcStress = gcStress, Tools = tools, Architecture = architecture };
+		var options = new CTargetDescription { GcStress = gcStress, Tools = tools, Architecture = architecture, Platform = platform };
 		string ToolchainName(CCompiler compiler) => CToolchain.Create(compiler, options).Name;
 
 		// The C compiler of the run, null in a run for the LLVM target, which has one toolchain and none to choose.
@@ -417,7 +426,8 @@ internal static partial class TestCommand
 			{
 				Jit = jit,
 				Configuration = configuration == CBuildConfiguration.Debug ? LlvmBuildConfiguration.Debug : LlvmBuildConfiguration.Release,
-				Platform = platform ?? PlatformDescription.HostDefault,
+				OptimizationLevel = optimizationLevel,
+				Platform = platform,
 				Architecture = architecture
 			};
 			if (!probe.CanBuild(out string cannotBuild))
@@ -452,6 +462,12 @@ internal static partial class TestCommand
 			if (!HostedPlatform.CanUseCompiler(named.Value, out string unusable))
 			{
 				Console.Error.WriteLine("error: " + unusable);
+				return 1;
+			}
+			// a level the compiler does not have is an error of the run, not of every test
+			if (new CTargetDescription { Compiler = named.Value, Platform = platform, Configuration = configuration, OptimizationLevel = optimizationLevel }.OptimizationProblem() is { } noLevel)
+			{
+				Console.Error.WriteLine("error: " + noLevel);
 				return 1;
 			}
 			// no Firefox for the asm.js programs is an error of the run, before anything is built, not of every test
@@ -503,6 +519,13 @@ internal static partial class TestCommand
 			}
 		}
 
+		// said once for the run, not for every test: the machine does not have the Visual Studio of the platform
+		if (OperatingSystem.IsWindows() && platform.IsWindows && compiler != CCompiler.Gcc)
+		{
+			VisualStudioEnvironment.For(compiler == null ? SimdDescription.HostArchitecture : architecture, platform, out string? platformNote);
+			if (platformNote != null) Console.WriteLine("warning: " + platformNote);
+		}
+
 		// ---- compile and run ----
 		Console.WriteLine($"{(package != null ? "Building" : "Running")} {tests.Count} tests with {toolchain}{(chrome ? " in Chrome" : "")} in {variants.Count} configuration(s): {string.Join(", ", variants.Select(variant => variant.Name))}{(preciseRoots ? ", precise roots" : "")}{(simd.IsEnabled ? ", simd " + simd.FullName + (simd.BuildLevel == simd.Name ? "" : " (build level " + simd.BuildLevel + ")") : "")}");
 		if (firefoxPath != null)
@@ -543,7 +566,7 @@ internal static partial class TestCommand
 				bool runnable = compiler is CCompiler tested
 					? HostedPlatform.CanRunTest(test.Name, tested, variant.GarbageCollector, portableGcRootingOverride ?? CTargetDescription.PortableGcRootingForCompiler(tested), out unrunnable)
 					: CanRunLlvmTest(test.Name, variant.GarbageCollector, preciseRoots, out unrunnable);
-				if (runnable && (platform ?? PlatformDescription.HostDefault).WindowsVersion == null && !(compiler is CCompiler ofHost && HostedPlatform.IsHosted(ofHost))
+				if (runnable && !platform.IsWindows && !(compiler is CCompiler ofHost && HostedPlatform.IsHosted(ofHost))
 					&& WindowsOnlyTests.TryGetValue(test.Name, out string? windowsOnly))
 				{
 					runnable = false;
@@ -584,11 +607,12 @@ internal static partial class TestCommand
 						GarbageCollector = variant.GarbageCollector,
 						SingleFile = variant.SingleFile,
 						Configuration = configuration,
+						OptimizationLevel = optimizationLevel,
 						GcStress = options.GcStress,
 						Tools = tools,
 						Architecture = architecture,
 						VerifyGcRooting = verifyGcRooting ?? true,
-						Platform = platform ?? PlatformDescription.HostDefault
+						Platform = platform
 					};
 					target.Compiler = ofRun;
 					if (portableGcRootingOverride is { } rootingOverride)
@@ -636,7 +660,8 @@ internal static partial class TestCommand
 						GcStress = options.GcStress,
 						PreciseRoots = preciseRoots,
 						Configuration = configuration == CBuildConfiguration.Debug ? LlvmBuildConfiguration.Debug : LlvmBuildConfiguration.Release,
-						Platform = platform ?? PlatformDescription.HostDefault,
+						OptimizationLevel = optimizationLevel,
+						Platform = platform,
 						Architecture = architecture,
 						Simd = simd,
 						Jit = jit
@@ -660,7 +685,8 @@ internal static partial class TestCommand
 								Name = Path.GetFileNameWithoutExtension(library),
 								ObjectDirectory = Path.Combine(directory, "obj"),
 								OutputDirectory = directory,
-								Architecture = architecture
+								Architecture = architecture,
+								Platform = platform
 							};
 							request.Sources.Add(library);
 							llvmNativeLibraries[library] = built = LlvmStaticLibrary.Build(request);
@@ -712,7 +738,7 @@ internal static partial class TestCommand
 				}
 				else if (executable != null)
 				{
-					string? expectedOfRun = test.ExpectedOutputFor(simd, compiler, platform ?? PlatformDescription.HostDefault, variant.SingleFile, options.GcStress, llvm);
+					string? expectedOfRun = test.ExpectedOutputFor(simd, compiler, platform, variant.SingleFile, options.GcStress, llvm);
 					if (package != null)
 					{
 						// built for a machine that runs it later: what the compiler had to say is checked here, the rest there

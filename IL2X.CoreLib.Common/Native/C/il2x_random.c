@@ -3,9 +3,12 @@
  *
  * C has no source of numbers nobody can guess, so each platform has its own code:
  *
- *   Windows        BCryptGenRandom of bcrypt.dll with the generator the system prefers; RtlGenRandom
- *                  (SystemFunction036 of advapi32.dll) on systems without it. Like the other libraries of
- *                  Windows the runtime uses, they are loaded when they are first needed and not linked.
+ *   Windows        Windows 7 and later: BCryptGenRandom of bcrypt.dll with the generator the system prefers.
+ *                  Windows XP and Vista: RtlGenRandom (SystemFunction036 of advapi32.dll); Vista has
+ *                  bcrypt.dll, but not the choice of the generator the system prefers. Which of the two a
+ *                  program has is decided by its platform when it is compiled (IL2X_WINDOWS_HAS); neither
+ *                  is tried when the other is missing. Like the other libraries of Windows the runtime
+ *                  uses, the library is loaded when it is first needed and not linked.
  *   POSIX systems  the device /dev/urandom
  *   anything else  none: il2x_random_bytes returns 0. Platforms with a source add their own block below.
  *
@@ -39,13 +42,13 @@ static il2x_bool il2x_random_loaded = 0;
 
 static void il2x_random_load(void)
 {
+#if IL2X_WINDOWS_HAS(0x0601)
 	void* library = (void*)LoadLibraryW(L"bcrypt.dll");
 	if (library != 0) il2x_random_bcrypt_function = (il2x_random_bcrypt)GetProcAddress(IL2X_RANDOM_MODULE(library), "BCryptGenRandom");
-	if (il2x_random_bcrypt_function == 0)
-	{
-		library = (void*)LoadLibraryW(L"advapi32.dll");
-		if (library != 0) il2x_random_rtl_function = (il2x_random_rtl)GetProcAddress(IL2X_RANDOM_MODULE(library), "SystemFunction036");
-	}
+#else
+	void* library = (void*)LoadLibraryW(L"advapi32.dll");
+	if (library != 0) il2x_random_rtl_function = (il2x_random_rtl)GetProcAddress(IL2X_RANDOM_MODULE(library), "SystemFunction036");
+#endif
 	il2x_random_loaded = 1;
 }
 

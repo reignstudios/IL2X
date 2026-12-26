@@ -3,7 +3,12 @@ using IL2X.Core.Toolchains;
 
 namespace IL2X.Emitter.C.Toolchains;
 
-/// <summary>Microsoft Visual C++. MSVC has no strict C89 mode that works with its own headers, so sources are compiled as C (/TC).</summary>
+/// <summary>
+/// Microsoft Visual C++. MSVC has no strict C89 mode that works with its own headers, so sources are compiled as C (/TC).
+/// The Visual Studio is the one of the platform (<see cref="VisualStudioEnvironment"/>: 2017 for win-xp and
+/// win-vista, 2019 for win-7 and win-8, the newest for win-10 and win-11), and the program file says which
+/// Windows it is for (the subsystem version), so an older Windows refuses to start it.
+/// </summary>
 internal sealed class MsvcToolchain : CToolchain
 {
 	/// <summary>
@@ -32,7 +37,7 @@ internal sealed class MsvcToolchain : CToolchain
 			return false;
 		}
 
-		var environment = VisualStudioEnvironment.For(Architecture);
+		var environment = Environment(out _);
 		if (environment == null || FindOnPath("cl", environment.Path) == null)
 		{
 			problem = Architecture is TargetArchitecture.X64 or TargetArchitecture.X86
@@ -45,11 +50,31 @@ internal sealed class MsvcToolchain : CToolchain
 		return true;
 	}
 
+	/// <summary>The Visual Studio of the platform, set up for the processor; <paramref name="note"/> says when it is another one because the machine does not have it.</summary>
+	private VisualStudioEnvironment? Environment(out string? note) => VisualStudioEnvironment.For(Architecture, Platform, out note);
+
+	public override string? PlatformNote
+	{
+		get
+		{
+			Environment(out string? note);
+			return note;
+		}
+	}
+
+	protected override string ToolsKey => Environment(out _)?.ToolsVersion ?? "";
+
+	/// <summary>The definitions of the platform and of the headers of its Visual Studio.</summary>
+	private IEnumerable<string> SystemDefines(VisualStudioEnvironment environment) => PlatformDefines.Concat(environment.Defines);
+
+	/// <summary>The Windows the program file is for, as the linker takes it; empty for a platform that is no Windows (only generated code).</summary>
+	private string Subsystem => Platform.IsWindows ? " /SUBSYSTEM:CONSOLE," + Platform.SubsystemVersionFor(Architecture) : "";
+
 	public override CBuildResult Build(CBuildRequest request)
 	{
 		if (!IsAvailable(out string problem)) return new CBuildResult(false, null, problem);
 
-		var environment = VisualStudioEnvironment.For(Architecture)!;
+		var environment = Environment(out _)!;
 		string compiler = FindOnPath("cl", environment.Path)!;
 		var output = new StringBuilder();
 		var objects = new List<string>();
@@ -64,7 +89,7 @@ internal sealed class MsvcToolchain : CToolchain
 			string? directory = GetThirdPartyObjects(thirdParty, optimization, ".obj", out string thirdPartyOutput, cache =>
 			{
 				string responseFile = WriteResponseFile(Path.Combine(cache, "sources.rsp"), thirdParty.Sources);
-				string arguments = "/nologo /c /MP /W0 " + optimization + Options(thirdParty.IncludeDirectoriesFor(Compiler), thirdParty.DefinesFor(Compiler))
+				string arguments = "/nologo /c /MP /W0 " + optimization + Options(thirdParty.IncludeDirectoriesFor(Compiler), thirdParty.DefinesFor(Compiler).Concat(SystemDefines(environment)))
 					+ " /Fo\"" + cache + "\\\\\" /Fd\"" + Path.Combine(cache, "thirdparty.pdb") + "\" @\"" + responseFile + "\"";
 				var (exitCode, text) = Run(compiler, arguments, cache, environment.Variables);
 				return new CBuildResult(exitCode == 0, null, text);
@@ -83,7 +108,7 @@ internal sealed class MsvcToolchain : CToolchain
 			string standard = request.CStandard == CLanguageStandard.C99 ? " /std:c11" : "";
 			string arguments = "/nologo /c /TC /MP /W3 /wd4723 /D_CRT_SECURE_NO_WARNINGS" + standard + " " + BigObjects + " " + optimization
 				+ (request.Configuration == CBuildConfiguration.Release ? " " + OptimizeHugeFunctions : "")
-				+ SimdOptions(request.Simd) + Options(includeDirectories, request.Defines)
+				+ SimdOptions(request.Simd) + Options(includeDirectories, request.Defines.Concat(environment.Defines))
 				+ " /Fo\"" + request.ObjectDirectory + "\\\\\" /Fd\"" + Path.Combine(request.ObjectDirectory, request.Name + ".pdb") + "\" @\"" + responseFile + "\"";
 			var (exitCode, text) = Run(compiler, arguments, request.ObjectDirectory, environment.Variables);
 			output.Append(FilterCompilerOutput(text, request.Sources));
@@ -97,7 +122,7 @@ internal sealed class MsvcToolchain : CToolchain
 			string responseFile = WriteResponseFile(Path.Combine(request.ObjectDirectory, "objects.rsp"), objects);
 			string arguments = "/nologo " + (request.Configuration == CBuildConfiguration.Release ? "" : "/Zi ") + "/Fe\"" + executable + "\" @\"" + responseFile + "\""
 				+ string.Concat(request.Libraries.Select(library => " \"" + library + "\""))
-				+ " /link /INCREMENTAL:NO" + (request.Configuration == CBuildConfiguration.Release ? " /OPT:REF /OPT:ICF" : " /DEBUG");
+				+ " /link /INCREMENTAL:NO" + Subsystem + (request.Configuration == CBuildConfiguration.Release ? " /OPT:REF /OPT:ICF" : " /DEBUG");
 			var (exitCode, text) = Run(compiler, arguments, request.ObjectDirectory, environment.Variables);
 			output.Append(text);
 			return new CBuildResult(exitCode == 0, exitCode == 0 ? executable : null, output.ToString());
@@ -108,7 +133,7 @@ internal sealed class MsvcToolchain : CToolchain
 	{
 		if (!IsAvailable(out string problem)) return new CBuildResult(false, null, problem);
 
-		var environment = VisualStudioEnvironment.For(Architecture)!;
+		var environment = Environment(out _)!;
 		string compiler = FindOnPath("cl", environment.Path)!;
 		string? librarian = FindOnPath("lib", environment.Path);
 		if (librarian == null) return new CBuildResult(false, null, "lib.exe of Visual Studio was not found");
@@ -119,7 +144,7 @@ internal sealed class MsvcToolchain : CToolchain
 
 		// the C runtime library is the one programs are linked with: the default of cl, as for generated code
 		string sources = WriteResponseFile(Path.Combine(request.ObjectDirectory, "sources.rsp"), request.Sources);
-		var (compileExit, compileText) = Run(compiler, "/nologo /c /TC /MP /W3 /O2 /DNDEBUG" + Options([], request.Defines)
+		var (compileExit, compileText) = Run(compiler, "/nologo /c /TC /MP /W3 /O2 /DNDEBUG" + Options([], request.Defines.Concat(SystemDefines(environment)))
 			+ " /Fo\"" + request.ObjectDirectory + "\\\\\" @\"" + sources + "\"", request.ObjectDirectory, environment.Variables);
 		output.Append(FilterCompilerOutput(compileText, request.Sources));
 		if (compileExit != 0) return new CBuildResult(false, null, output.ToString());

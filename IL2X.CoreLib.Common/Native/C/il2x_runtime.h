@@ -380,9 +380,25 @@ void il2x_thread_statics_release(void);
  * Locks and conditions the runtime itself is built on. Variables with static storage are initialized with
  * IL2X_MUTEX_INIT and IL2X_CONDITION_INIT and never destroyed. A mutex cannot be locked twice by one thread.
  */
-#if defined(_WIN32)
+#if defined(_WIN32) && IL2X_WINDOWS_HAS(0x0601)
 typedef struct il2x_mutex { void* state; } il2x_mutex;         /* a slim reader/writer lock */
 typedef struct il2x_condition { void* state; } il2x_condition; /* a condition variable */
+#define IL2X_MUTEX_INIT { 0 }
+#define IL2X_CONDITION_INIT { 0 }
+#elif defined(_WIN32)
+/*
+ * Windows XP and Vista have no slim lock that can be tried (TryAcquireSRWLockExclusive is of Windows 7), and
+ * Windows XP has none at all: the lock is a critical section there. It has no value a variable with static
+ * storage can start with, so it is made when the lock is first taken (ready: 0 not made, 1 being made,
+ * 2 made). The members of section are those of CRITICAL_SECTION, which the runtime does not include.
+ */
+typedef struct il2x_mutex
+{
+	il2x_i32 ready;
+	struct { void* debug; long lock_count; long recursion_count; void* owner; void* semaphore; size_t spin_count; } section;
+} il2x_mutex;
+/* Vista: a condition variable. Windows XP: the threads that wait, see il2x_runtime.c. */
+typedef struct il2x_condition { void* state; } il2x_condition;
 #define IL2X_MUTEX_INIT { 0 }
 #define IL2X_CONDITION_INIT { 0 }
 #elif defined(IL2X_THREAD_EMULATION)

@@ -2,7 +2,7 @@ namespace IL2X.Emitter.Java;
 
 /// <summary>
 /// Options of the Java target: the program becomes class files of the JVM in one jar, which any Java of
-/// the release the platform names, or a newer one, runs with <c>java -jar</c>. The compiler writes the class
+/// the release the compiler names (<c>--compiler javac-17</c>), or a newer one, runs with <c>java -jar</c>. The compiler writes the class
 /// files itself: no Java source, no Java compiler, and publishing needs no Java on the machine.
 ///
 /// The target is a subset of IL2X: unsafe code is not compiled, and the core library is one of its own
@@ -10,25 +10,30 @@ namespace IL2X.Emitter.Java;
 /// </summary>
 public sealed class JavaTargetDescription : TargetDescription
 {
-	public JavaTargetDescription()
-	{
-		// the platform of this target is a release of Java, never the system of the machine
-		Platform = PlatformDescription.JavaSe17;
-	}
-
 	public override string TargetName => "java";
 
 	public override string CoreLibFileName => "IL2X.CoreLib.Java.dll";
 
-	/// <summary>The release of Java the class files are written for.</summary>
-	public JavaVersion Version => JavaVersion.Of(Platform) ?? JavaVersion.Default;
+	/// <summary>The release of Java the class files are written for (<c>--compiler javac-17</c>).</summary>
+	public JavaVersion Version { get; set; } = JavaVersion.Default;
+
+	/// <summary>
+	/// The processor of the system the program is for (<c>--arch</c>). The class files are the same for every
+	/// processor; it is checked against the platform, and it is there for the day the program calls the system.
+	/// </summary>
+	public TargetArchitecture Architecture { get; set; } = SimdDescription.HostArchitecture;
 
 	public override bool CanBuild(out string reason)
 	{
 		reason = "";
-		if (JavaVersion.Of(Platform) == null)
+		if (Platform.IsHosted)
 		{
-			reason = $"The Java target compiles for a release of Java, not for {Platform.Id}: the platforms of this target are {string.Join(", ", PlatformDescription.All.Where(platform => platform.JavaRelease != null).Select(platform => platform.Id))}";
+			reason = $"The Java target writes a program for a JVM of Windows, Linux or macOS, not for {Platform.Id}";
+			return false;
+		}
+		if (Platform.ProblemWith(Architecture) is { } noSuchSystem)
+		{
+			reason = noSuchSystem;
 			return false;
 		}
 		if (Simd.InstructionSets.Count != 0)

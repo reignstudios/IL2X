@@ -3,8 +3,8 @@ using System.Text.RegularExpressions;
 namespace IL2X.Emitter.Java;
 
 /// <summary>
-/// The release of Java a program is written for (the floor <c>--platform</c> names: 17 for
-/// <c>javase-17</c>), and the one place that knows what a release has. The emitter writes what the newest
+/// The release of Java a program is written for (the one <c>--compiler</c> names: 17 for <c>javac</c> and
+/// <c>javac-17</c>), and the one place that knows what a release has. The emitter writes what the newest
 /// JVM runs best. Where an older one needs something else, this gets a member that names the first release
 /// with the newer form, and the place that writes the class asks that member: no release number is compared
 /// anywhere else.
@@ -18,8 +18,26 @@ public readonly partial record struct JavaVersion(int Release)
 	/// <summary>The release the Java target is written for today, and the oldest it accepts.</summary>
 	public static JavaVersion Default => new(17);
 
-	/// <summary>The release a platform names, or null when the platform is not one of Java.</summary>
-	public static JavaVersion? Of(PlatformDescription platform) => platform.JavaRelease is int release ? new JavaVersion(release) : null;
+	/// <summary>The releases the Java target writes class files for, the oldest first.</summary>
+	public static IReadOnlyList<JavaVersion> All { get; } = [new(17)];
+
+	/// <summary>
+	/// The names <c>--compiler</c> takes for the Java target: <c>javac</c> for the default release and
+	/// <c>javac-&lt;release&gt;</c> for each one. No Java compiler runs: the name says which Java the class
+	/// files are written for, as the name of a C compiler says whose C the files are.
+	/// </summary>
+	public static string CompilerNames => "javac, " + string.Join(", ", All.Select(version => "javac-" + version.Release));
+
+	/// <summary>The release a value of <c>--compiler</c> names, or null when it names none.</summary>
+	public static JavaVersion? OfCompiler(string name)
+	{
+		if (name.Equals("javac", StringComparison.OrdinalIgnoreCase)) return Default;
+		foreach (var version in All)
+		{
+			if (name.Equals("javac-" + version.Release, StringComparison.OrdinalIgnoreCase)) return version;
+		}
+		return null;
+	}
 
 	/// <summary>
 	/// The major version of the class files: 45 for Java 1.1, one more with each release since (52 for

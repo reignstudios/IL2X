@@ -1,6 +1,7 @@
 using IL2X.Core;
 using IL2X.Emitter.C;
 using IL2X.Emitter.C.Toolchains;
+using IL2X.Emitter.Java;
 using IL2X.Emitter.LLVM;
 
 namespace IL2X.CLI;
@@ -90,8 +91,8 @@ internal sealed class SimdOptions
 	}
 
 	/// <summary>
-	/// What the build is compiled for. SIMD is off with <c>--no-simd</c> and for the hosted compilers (wasm,
-	/// asmjs, nacl, pnacl; <paramref name="compiler"/> is the one that was named), which have no intrinsics.
+	/// What the build is compiled for. SIMD is off with <c>--no-simd</c> and for the hosted platforms (wasm,
+	/// asmjs, nacl, pnacl; <paramref name="compiler"/> is the compiler of the run), which have no intrinsics.
 	/// The other options are then dropped as the texts they are, wherever they stand and whatever they say
 	/// (a level that does not exist is no error then), and a note names them so that nobody is left thinking
 	/// they applied.
@@ -99,7 +100,7 @@ internal sealed class SimdOptions
 	public SimdDescription Resolve(TargetArchitecture architecture, CCompiler? compiler)
 	{
 		string? reason = off ? "--no-simd"
-			: compiler is { } named && HostedPlatform.IsHosted(named) ? $"{named.ToString().ToLowerInvariant()} has no SIMD support"
+			: compiler is { } named && HostedPlatform.IsHosted(named) ? $"the platform {HostedPlatform.PlatformOf(named).Id} has no SIMD support"
 			: null;
 		if (reason != null)
 		{
@@ -113,13 +114,116 @@ internal sealed class SimdOptions
 	}
 }
 
+/// <summary>
+/// What a run compiles for, from <see cref="SystemOptions"/>: the platform, the processor, and what
+/// <c>--compiler</c> named for the target of the run.
+/// </summary>
+/// <param name="Architecture">The processor. For a platform without one (wasm, asmjs, pnacl) it is the one of this machine, which nothing reads.</param>
+/// <param name="ArchitectureNamed">Whether <c>--arch</c> named a processor.</param>
+/// <param name="Compiler">C target: the compiler that was named, or the one of a hosted platform; null when the run looks for one.</param>
+/// <param name="Java">Java target: the release of Java the class files are written for.</param>
+internal sealed record SystemChoice(PlatformDescription Platform, TargetArchitecture Architecture, bool ArchitectureNamed, CCompiler? Compiler, JavaVersion Java);
+
+/// <summary>
+/// The three options that say what a program is built for and with, which mean the same for every target:
+/// <c>--platform</c> (the system: win-11, macos-26, wasm; auto is this machine), <c>--compiler</c> (msvc,
+/// clang, gcc, javac) and <c>--arch</c> (the processor: x64, arm64; none for a platform without one). They
+/// are kept as the texts the command line has until <see cref="Resolve"/> reads them together, since each
+/// depends on the others wherever it stands. A run compiles for one of each: a list or a second one is an error.
+/// </summary>
+internal sealed class SystemOptions
+{
+	private string? platform;
+	private string? compiler;
+	private string? architecture;
+
+	/// <summary>Takes <paramref name="option"/> when it is one of the three. Returns false when it is not.</summary>
+	public bool TryRead(string option, ArgumentReader reader)
+	{
+		switch (option)
+		{
+			case "--platform": platform = One(option, platform, reader.Value(option), "platform"); return true;
+			case "--compiler": compiler = One(option, compiler, reader.Value(option), "compiler"); return true;
+			case "--arch": architecture = One(option, architecture, reader.Value(option), "processor"); return true;
+			default: return false;
+		}
+	}
+
+	private static string One(string option, string? given, string value, string what)
+	{
+		string oneOnly = $"A run compiles for one {what}; run once for each {what}.";
+		if (value.Contains(',') || value.Contains(';')) throw new UsageException($"'{option} {value}' names more than one {what}. {oneOnly}");
+		if (given != null) throw new UsageException($"{option} was given more than once. {oneOnly}");
+		return value.Trim();
+	}
+
+	/// <summary>
+	/// Reads the three options for a target. Without <c>--platform</c>, or with <c>--platform auto</c>, the
+	/// platform is the one of this machine, and an error where the machine has none. Without <c>--arch</c> the
+	/// processor is the one of this machine, or the one processor of a platform that has only one. A platform
+	/// and a processor that do not exist together, and a compiler that does not build for the platform, are errors.
+	/// </summary>
+	public SystemChoice Resolve(EmitTarget target)
+	{
+		bool noProcessor = architecture != null && architecture.Equals("none", StringComparison.OrdinalIgnoreCase);
+		TargetArchitecture? named = architecture == null || noProcessor ? null : CommandLine.ParseArchitecture(architecture);
+		var machine = SimdDescription.HostArchitecture;
+
+		PlatformDescription resolved;
+		if (platform == null || platform.Equals(PlatformDescription.AutoName, StringComparison.OrdinalIgnoreCase))
+		{
+			if (noProcessor) throw new UsageException("--arch none is for a platform without a processor (wasm, asmjs, pnacl), and the platform of this machine has one: name the platform with --platform");
+			resolved = PlatformDescription.Auto(named ?? machine, out string problem)
+				?? throw new UsageException(char.ToUpperInvariant(problem[0]) + problem[1..]);
+		}
+		else resolved = CommandLine.ParsePlatform(platform);
+
+		TargetArchitecture processor;
+		if (!resolved.HasProcessor)
+		{
+			if (named != null) throw new UsageException($"The platform {resolved.Id} has no processor: --arch is none with it, or left out");
+			processor = machine;
+		}
+		else
+		{
+			if (noProcessor) throw new UsageException($"--arch none is for a platform without a processor, and {resolved.Id} has one: {resolved.ArchitectureNames}");
+			processor = named ?? (resolved.Architectures.Contains(machine) || resolved.Architectures.Count != 1 ? machine : resolved.Architectures[0]);
+			if (resolved.ProblemWith(processor) is { } noSuchSystem) throw new UsageException(noSuchSystem);
+		}
+
+		CCompiler? cCompiler = null;
+		var java = JavaVersion.Default;
+		switch (target)
+		{
+			case EmitTarget.C:
+				cCompiler = compiler != null ? CommandLine.ParseCompiler(compiler) : HostedPlatform.CompilerOf(resolved);
+				// what does not go together is an error of the command line, before anything is read or built
+				if (new CTargetDescription { Platform = resolved, Architecture = processor, Compiler = cCompiler, GenerateOnly = true }.PlatformProblem() is { } mismatch)
+					throw new UsageException(mismatch);
+				break;
+			case EmitTarget.Llvm:
+				if (compiler != null && !compiler.Equals("clang", StringComparison.OrdinalIgnoreCase))
+					throw new UsageException($"The compiler of the LLVM target is clang, not '{compiler}': {CommandLine.OwnClang}");
+				break;
+			case EmitTarget.Java:
+				if (compiler != null)
+				{
+					java = JavaVersion.OfCompiler(compiler)
+						?? throw new UsageException($"Unknown compiler '{compiler}' of the Java target (expected one of {JavaVersion.CompilerNames}). It names the Java the class files are written for; no Java compiler runs.");
+				}
+				break;
+		}
+		return new SystemChoice(resolved, processor, named != null, cCompiler, java);
+	}
+}
+
 /// <summary>Parsing of the options that are shared by the publish and test commands.</summary>
 internal static class CommandLine
 {
 	/// <summary>
 	/// The desktop compilers this machine can build with (no GCC on Windows), the native one of the system
-	/// first: the order they are looked for in when <c>--compiler</c> is omitted. Hosted compilers (wasm,
-	/// asmjs, pnacl, nacl) are only used when named.
+	/// first: the order they are looked for in when <c>--compiler</c> is omitted. A hosted platform (wasm,
+	/// asmjs, pnacl, nacl) has its own compiler.
 	/// </summary>
 	public static readonly CCompiler[] DesktopCompilers =
 		(OperatingSystem.IsWindows() ? new[] { CCompiler.Msvc, CCompiler.Clang }
@@ -127,7 +231,7 @@ internal static class CommandLine
 		.Where(compiler => HostedPlatform.CanUseCompiler(compiler, out _)).ToArray();
 
 	/// <summary>The names of <see cref="DesktopCompilers"/> for the error that none of them was found.</summary>
-	public static string DesktopCompilerNames => string.Join(" and ", DesktopCompilers.Select(compiler => compiler.ToString().ToLowerInvariant()));
+	public static string DesktopCompilerNames => string.Join(" and ", DesktopCompilers.Select(HostedPlatform.CompilerName));
 
 	/// <summary>The first of <see cref="DesktopCompilers"/> that is installed, or null when none is.</summary>
 	public static CCompiler? FindDefaultCompiler(CTargetDescription options)
@@ -173,28 +277,28 @@ internal static class CommandLine
 	}
 
 	/// <summary>
-	/// The value of <c>--compiler</c>: one compiler. A run compiles for one compiler, so a list is an error,
-	/// and so is the option given a second time (<paramref name="given"/> is what an earlier one named).
+	/// The value of <c>--compiler</c> for the C target: msvc, clang or gcc for a system of a machine, and the
+	/// compiler of a hosted platform by the name its SDK has for it. A hosted platform needs no naming of its
+	/// compiler: it has one.
 	/// </summary>
-	public static CCompiler ParseCompiler(string value, CCompiler? given)
+	public static CCompiler ParseCompiler(string value)
 	{
-		const string oneOnly = "A run compiles for one C compiler; run once for each compiler.";
-		if (value.Contains(',') || value.Contains(';')) throw new UsageException($"'--compiler {value}' names more than one compiler. {oneOnly}");
-		if (given != null) throw new UsageException($"--compiler was given more than once. {oneOnly}");
-
 		string name = value.Trim();
 		return name.ToLowerInvariant() switch
 		{
 			"msvc" or "vc" or "vc++" or "cl" => CCompiler.Msvc,
 			"clang" => CCompiler.Clang,
 			"gcc" => CCompiler.Gcc,
-			"wasm" or "emcc" or "emscripten" => CCompiler.Wasm,
-			"asmjs" or "asm.js" => CCompiler.AsmJs,
-			"pnacl" => CCompiler.PNaCl,
-			"nacl" => CCompiler.NaCl,
-			_ => throw new UsageException($"Unknown C compiler '{name}' (expected msvc, clang, gcc, wasm, asmjs, pnacl or nacl)")
+			"emcc" => CCompiler.Wasm,
+			"emcc-fastcomp" => CCompiler.AsmJs,
+			"pnacl-clang" => CCompiler.PNaCl,
+			"nacl-clang" => CCompiler.NaCl,
+			_ => throw new UsageException($"Unknown C compiler '{name}' (expected msvc, clang or gcc; a hosted platform has its own: emcc for wasm, emcc-fastcomp for asmjs, nacl-clang for nacl, pnacl-clang for pnacl)")
 		};
 	}
+
+	/// <summary>Where the Clang of the LLVM target comes from, for messages.</summary>
+	public const string OwnClang = "the LLVM target builds with a Clang it finds on its own: the one of the Visual Studio LLVM toolset on Windows, the one on the PATH on Linux and macOS";
 
 	/// <summary>
 	/// The value of <c>--target</c>, the emit backend of the run. A run compiles for one target, so the option
@@ -225,10 +329,10 @@ internal static class CommandLine
 			if (allowed.Contains(option)) continue;
 			throw new UsageException(option switch
 			{
-				"--compiler" or "--clang" or "--gcc" => $"{option} cannot be used with --target java: the compiler writes the class files itself, and no other compiler runs",
+				"--clang" or "--gcc" => $"{option} cannot be used with --target java: the compiler writes the class files itself, and no other compiler runs",
 				"--no-build" => "--no-build cannot be used with --target java: there is nothing to build, the compiler writes the jar itself",
-				"--arch" or "--simd-level" or "--simd-vector" or "--simd-extension" or "--no-simd" =>
-					$"{option} cannot be used with --target java: a jar runs on every processor, and the JVM compiles for the one it runs on",
+				"--simd-level" or "--simd-vector" or "--simd-extension" or "--no-simd" =>
+					$"{option} cannot be used with --target java: the JVM compiles for the processor it runs on",
 				"--gc" or "--gc-stress" or "--gc-roots" or "--gc-unsafe-per-thread" => $"{option} cannot be used with --target java: the collector of the program is the one of the JVM",
 				"--remove-bounds-checks" or "--remove-null-checks" => $"{option} cannot be used with --target java: the JVM checks every array index and every reference itself",
 				"--no-stack-nulling" => "--no-stack-nulling cannot be used with --target java: the JVM accepts no variable without a value",
@@ -244,14 +348,12 @@ internal static class CommandLine
 	/// </summary>
 	public static void RequireLlvmOptions(IEnumerable<string> given, HashSet<string> allowed)
 	{
-		const string ownClang = "the LLVM target builds with a Clang it finds on its own: the one of the Visual Studio LLVM toolset on Windows, the one on the PATH on Linux and macOS";
 		foreach (string option in given)
 		{
 			if (allowed.Contains(option)) continue;
 			throw new UsageException(option switch
 			{
-				"--compiler" => $"--compiler cannot be used with --target llvm: {ownClang}",
-				"--clang" => $"--clang cannot be used with --target llvm: {ownClang}; it has no option for another one",
+				"--clang" => $"--clang cannot be used with --target llvm: {OwnClang}; it has no option for another one",
 				"--layout" => "--layout cannot be used with --target llvm: the LLVM target has one layout, a module for every type",
 				_ => $"{option} is an option of the C target and cannot be used with --target llvm"
 			});
@@ -303,6 +405,14 @@ internal static class CommandLine
 		_ => throw new UsageException($"Unknown configuration '{value}' (expected debug or release)")
 	};
 
+	/// <summary>The value of <c>--optimization-level</c>: 2 or 3, the number behind -O of the C compilers.</summary>
+	public static int ParseOptimizationLevel(string value) => value.Trim() switch
+	{
+		"2" => 2,
+		"3" => 3,
+		_ => throw new UsageException($"Unknown optimization level '{value}' (expected 2 or 3: the level of a release build, 2 unless it is named)")
+	};
+
 	public static TargetArchitecture ParseArchitecture(string value) => value.ToLowerInvariant() switch
 	{
 		"x64" or "amd64" or "x86-64" or "x86_64" => TargetArchitecture.X64,
@@ -310,7 +420,7 @@ internal static class CommandLine
 		"arm64" or "aarch64" => TargetArchitecture.Arm64,
 		"arm" or "arm32" => TargetArchitecture.Arm,
 		"riscv64" or "rv64" => TargetArchitecture.RiscV64,
-		_ => throw new UsageException($"Unknown architecture '{value}' (expected x64, x86, arm64, arm or riscv64)")
+		_ => throw new UsageException($"Unknown architecture '{value}' (expected x64, x86, arm64, arm or riscv64, or none for a platform without a processor)")
 	};
 
 	public static PlatformDescription ParsePlatform(string value)

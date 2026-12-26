@@ -177,9 +177,9 @@ public sealed class CTargetDescription : TargetDescription
 	public override bool CanBuild(out string reason)
 	{
 		reason = "";
-		if (Platform.JavaRelease != null)
+		if (PlatformProblem() is { } platformProblem)
 		{
-			reason = $"The platform {Platform.Id} is one of the Java target: use --target java with it";
+			reason = platformProblem;
 			return false;
 		}
 		// The functions of SVE in il2x_simd.h take a vector of NEON for one of SVE of the same size, which needs
@@ -196,7 +196,38 @@ public sealed class CTargetDescription : TargetDescription
 			reason = "The SIMD extension 'bf16' is not for the compiler msvc, which has no functions for its instructions: use --compiler clang or --target llvm";
 			return false;
 		}
-		return Compiler is not { } compiler || Toolchains.HostedPlatform.CanUseCompiler(compiler, out reason);
+		if (Compiler is { } compiler && !Toolchains.HostedPlatform.CanUseCompiler(compiler, out reason)) return false;
+		if (OptimizationProblem() is { } optimizationProblem)
+		{
+			reason = optimizationProblem;
+			return false;
+		}
+		return true;
+	}
+
+	/// <summary>
+	/// What keeps the platform, the compiler and the processor of the target from going together, or null: a
+	/// hosted platform has its own compiler and no other, msvc builds for Windows only, a platform exists for
+	/// its processors only, and a program is built on the system it is for (generating the code is not).
+	/// The version of a platform refuses no compiler.
+	/// </summary>
+	public string? PlatformProblem()
+	{
+		var ofPlatform = Toolchains.HostedPlatform.CompilerOf(Platform);
+		if (Compiler is { } compiler)
+		{
+			string name = Toolchains.HostedPlatform.CompilerName(compiler);
+			if (ofPlatform is { } hosted && compiler != hosted)
+				return $"The platform {Platform.Id} is built with its own compiler ({Toolchains.HostedPlatform.CompilerName(hosted)}), not with {name}";
+			if (ofPlatform == null && Toolchains.HostedPlatform.IsHosted(compiler))
+				return $"The compiler {name} builds for the platform {Toolchains.HostedPlatform.PlatformOf(compiler).Id}, not for {Platform.Id}";
+			if (compiler == CCompiler.Msvc && !Platform.IsWindows) return $"The compiler msvc builds for Windows, not for {Platform.Id}";
+		}
+		if (ofPlatform != null) return null;
+
+		if (Platform.ProblemWith(Architecture) is { } noSuchSystem) return noSuchSystem;
+		if (!GenerateOnly && Compiler != null && !Platform.IsOfThisMachine) return BuiltOnItsSystem(Platform);
+		return null;
 	}
 
 	/// <summary>
@@ -220,7 +251,29 @@ public sealed class CTargetDescription : TargetDescription
 		PortableGcRooting = Compiler is { } compiler ? PortableGcRootingForCompiler(compiler) : PortableGcRootingMode.Conservative;
 	}
 
+	/// <summary>The error for a build of a program for a system this machine does not run.</summary>
+	public static string BuiltOnItsSystem(PlatformDescription platform) =>
+		$"The C target builds a program for {platform.Id} on that system only; pass --no-build to only generate the code";
+
 	public CBuildConfiguration Configuration { get; set; } = CBuildConfiguration.Release;
+
+	/// <summary>
+	/// How far the C compiler optimizes a release build (<c>--optimization-level</c>): 2, the default, or 3,
+	/// the number behind -O of Clang and GCC. Level 3 is for those two: the C compiler of Microsoft has no
+	/// level above /O2, and the compilers of the hosted platforms are kept at the level their programs were
+	/// tested at.
+	/// </summary>
+	public int OptimizationLevel { get; set; } = 2;
+
+	/// <summary>What keeps <see cref="OptimizationLevel"/> from being used for this build, or null.</summary>
+	public string? OptimizationProblem()
+	{
+		if (OptimizationLevel == 2) return null;
+		if (Configuration == CBuildConfiguration.Debug) return "--optimization-level is for release builds: a debug build is not optimized";
+		if (Compiler == CCompiler.Msvc) return $"--optimization-level {OptimizationLevel} is not for the compiler msvc, whose highest level is the one of the default (/O2): use --compiler clang or --target llvm";
+		if (Compiler is { } compiler && Toolchains.HostedPlatform.IsHosted(compiler)) return $"--optimization-level {OptimizationLevel} is not for the platform {Platform.Id}, whose programs are built at level 2";
+		return null;
+	}
 
 	/// <summary>
 	/// Emit all generated code and the IL2X runtime into one .c file instead of a header pair and a .c file per type.

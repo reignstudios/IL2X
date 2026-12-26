@@ -56,7 +56,7 @@ public sealed partial class LlvmEmitter : IEmitter
 		foreach (string stale in Directory.EnumerateFiles(sourceDirectory).Where(file => Path.GetExtension(file) is ".ll" or ".c" or ".h")) File.Delete(stale);
 
 		var files = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-		string processor = LlvmSimd.Processor(context.Simd, target.Architecture, target.Platform.Equals(PlatformDescription.MacOs), target.ForWindows, target.ProcessorOfClang);
+		string processor = LlvmSimd.Processor(context.Simd, target.Architecture, target.Platform.IsMacOs, target.ForWindows, target.ProcessorOfClang);
 		string moduleFlags = LlvmSimd.ModuleFlags(target.Architecture);
 		foreach (var module in modules)
 		{
@@ -95,8 +95,10 @@ public sealed partial class LlvmEmitter : IEmitter
 			OutputDirectory = Path.Combine(context.OutputDirectory, "bin"),
 			Configuration = target.Configuration,
 			CStandard = target.Platform.CStandard,
-			SimdOptions = LlvmSimd.ClangOptions(context.Simd, target.Platform.Equals(PlatformDescription.MacOs)),
+			SimdOptions = LlvmSimd.ClangOptions(context.Simd, target.Platform.IsMacOs),
 			Architecture = target.Architecture,
+			Platform = target.Platform,
+			OptimizationLevel = target.OptimizationLevel,
 			Threads = state.Threads
 		};
 		request.Modules.AddRange(files.Keys.Where(file => file.EndsWith(".ll", StringComparison.Ordinal)).Order(StringComparer.Ordinal).Select(file => Path.Combine(sourceDirectory, file)));
@@ -127,7 +129,7 @@ public sealed partial class LlvmEmitter : IEmitter
 			{
 				try
 				{
-					var (packageFiles, linkArguments) = LlvmJitPackage.Write(request.Name, request.OutputDirectory, request.ObjectDirectory, objects, request.Libraries);
+					var (packageFiles, linkArguments) = LlvmJitPackage.Write(request.Name, request.OutputDirectory, request.ObjectDirectory, objects, request.Libraries, request.OptimizationLevel);
 					package.AddRange(packageFiles);
 					return (true, linkArguments);
 				}
@@ -139,6 +141,9 @@ public sealed partial class LlvmEmitter : IEmitter
 		}
 
 		var build = toolchain.Build(request);
+		// printed without --verbose: the program then has the C library of a newer compiler than its platform
+		LlvmTargetDescription.VisualStudioFor(target.Platform, out string? platformNote);
+		if (platformNote != null) context.Diagnostics.SummaryWarning(platformNote);
 		if (build.Success)
 		{
 			CopyDataFiles(data, Path.GetDirectoryName(build.ExecutablePath!)!);
@@ -505,7 +510,7 @@ public sealed partial class LlvmEmitter : IEmitter
 			if (!defines.Contains(define)) defines.Add(define);
 		}
 
-		foreach (string define in target.Platform.Defines) Add(define);
+		foreach (string define in target.Platform.DefinesFor(target.Architecture)) Add(define);
 		Add(target.Architecture switch
 		{
 			TargetArchitecture.Arm64 => "IL2X_TARGET_ARCH_ARM64",

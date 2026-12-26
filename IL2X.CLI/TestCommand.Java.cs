@@ -22,7 +22,7 @@ internal static partial class TestCommand
 	/// <summary>The options of a test run on the Java target: it has none of the options of the C target.</summary>
 	private static readonly HashSet<string> javaTestOptions =
 	[
-		"--tests", "--filter", "--target", "--platform", "--no-build-tests", "--timeout", "--3rdparty", "--java-home",
+		"--tests", "--filter", "--target", "--platform", "--compiler", "--arch", "--no-build-tests", "--timeout", "--3rdparty", "--java-home",
 		"--no-inline", "--no-optimize", "-v", "--verbose"
 	];
 
@@ -135,13 +135,12 @@ internal static partial class TestCommand
 		return diagnostics.All.Any(diagnostic => diagnostic.Message.Contains(JavaDiagnostics.Unsafe, StringComparison.Ordinal));
 	}
 
-	private static int RunJavaTests(string? testsDirectory, List<string> filters, List<string> given, PlatformDescription? platform, string? javaHome,
+	private static int RunJavaTests(string? testsDirectory, List<string> filters, List<string> given, SystemChoice system, string? javaHome,
 		bool buildTests, bool verbose, int timeoutSeconds, string? thirdParty, OptimizationDescription optimization)
 	{
 		CommandLine.RequireJavaOptions(given, javaTestOptions);
 
-		var probe = new JavaTargetDescription();
-		if (platform != null) probe.Platform = platform;
+		var probe = new JavaTargetDescription { Platform = system.Platform, Architecture = system.Architecture, Version = system.Java };
 		if (!probe.CanBuild(out string cannotBuild))
 		{
 			Console.Error.WriteLine("error: " + cannotBuild);
@@ -157,7 +156,7 @@ internal static partial class TestCommand
 		}
 		if (java.Version.Release < probe.Version.Release)
 		{
-			Console.Error.WriteLine($"error: The programs are compiled for {probe.Version} ({probe.Platform.Id}), and {java.Executable} is {java.Version}, which does not run them.");
+			Console.Error.WriteLine($"error: The programs are compiled for {probe.Version}, and {java.Executable} is {java.Version}, which does not run them.");
 			return 1;
 		}
 
@@ -177,7 +176,7 @@ internal static partial class TestCommand
 		}
 
 		string toolchain = probe.TargetName;
-		Console.WriteLine($"Running {tests.Count} tests with {toolchain} for {probe.Platform.Id}");
+		Console.WriteLine($"Running {tests.Count} tests with {toolchain} for {probe.Version} on {probe.Platform.Id}");
 		Console.WriteLine($"The programs run on {java.VersionText}: {java.Executable}");
 		Console.WriteLine();
 
@@ -221,8 +220,7 @@ internal static partial class TestCommand
 			description.Optimization.InlineMethods = optimization.InlineMethods;
 			description.Reflectable.AddRange(test.Reflectable);
 
-			var target = new JavaTargetDescription();
-			if (platform != null) target.Platform = platform;
+			var target = new JavaTargetDescription { Platform = system.Platform, Architecture = system.Architecture, Version = system.Java };
 			description.Target = target;
 
 			CompilationResult result;
@@ -303,8 +301,8 @@ internal static partial class TestCommand
 	private static string JavaExpectedOutput(TestCase test)
 	{
 		var names = new List<string> { "java" };
-		if (OperatingSystem.IsLinux()) names.Add(PlatformDescription.Linux.Id);
-		if (OperatingSystem.IsMacOS()) names.Add(PlatformDescription.MacOs.Id);
+		if (OperatingSystem.IsLinux()) names.Add("linux");
+		if (OperatingSystem.IsMacOS()) names.Add("macos");
 		if (!OperatingSystem.IsWindows()) names.Add("unix");
 		foreach (string name in names)
 		{

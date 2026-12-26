@@ -54,6 +54,14 @@ public sealed class LlvmTargetDescription : TargetDescription
 
 	public LlvmBuildConfiguration Configuration { get; set; } = LlvmBuildConfiguration.Release;
 
+	/// <summary>
+	/// How far a release build is optimized (<c>--optimization-level</c>): 2, the default, or 3, the number
+	/// behind -O of Clang. It is the level of the C files, of the modules of IR and of the link, which
+	/// optimizes the program as a whole, and with <see cref="Jit"/> the level the compile step optimizes at
+	/// on the machine the program runs on.
+	/// </summary>
+	public int OptimizationLevel { get; set; } = 2;
+
 	/// <summary>Write the IR and the runtime, build nothing.</summary>
 	public bool GenerateOnly { get; set; }
 
@@ -99,7 +107,7 @@ public sealed class LlvmTargetDescription : TargetDescription
 	public List<string> NativeLibraries { get; } = [];
 
 	/// <summary>The program is for Windows: its calls, its exceptions and its entry point are those of Windows.</summary>
-	public bool ForWindows => Platform.WindowsVersion != null;
+	public bool ForWindows => Platform.IsWindows;
 
 	/// <summary>
 	/// The layout of objects, the calls and the exceptions are those of Windows, of Linux or of macOS on x64,
@@ -111,19 +119,28 @@ public sealed class LlvmTargetDescription : TargetDescription
 	{
 		reason = "";
 		bool known = Architecture is TargetArchitecture.X64 or TargetArchitecture.Arm64
-			|| (Architecture == TargetArchitecture.RiscV64 && Platform.Equals(PlatformDescription.Linux));
+			|| (Architecture == TargetArchitecture.RiscV64 && Platform.IsLinux);
 		if (!known)
 		{
 			reason = $"The LLVM target only generates code for x64 and ARM64, and for RISC-V on Linux, so far, not for {Architecture.ToString().ToLowerInvariant()} on {Platform.Id}";
 			return false;
 		}
-		if (!ForWindows && !Platform.Equals(PlatformDescription.Linux) && !Platform.Equals(PlatformDescription.MacOs))
+		if (!ForWindows && !Platform.IsLinux && !Platform.IsMacOs)
 		{
 			reason = $"The LLVM target only generates code for Windows, Linux and macOS so far, not for {Platform.Id}";
 			return false;
 		}
-		bool onItsSystem = ForWindows ? OperatingSystem.IsWindows() : Platform.Equals(PlatformDescription.MacOs) ? OperatingSystem.IsMacOS() : OperatingSystem.IsLinux();
-		if (!GenerateOnly && !onItsSystem)
+		if (OptimizationLevel != 2 && Configuration == LlvmBuildConfiguration.Debug)
+		{
+			reason = "--optimization-level is for release builds: a debug build is not optimized";
+			return false;
+		}
+		if (Jit && Platform.IsWindows && Platform.Version < 0x0A00)
+		{
+			reason = $"--jit is for Windows 10 and later (--platform win-10, win-11), not for {Platform.Id}: the loader and the LLVM it loads need that Windows";
+			return false;
+		}
+		if (!GenerateOnly && !Platform.IsOfThisMachine)
 		{
 			reason = $"The LLVM target builds a program for {Platform.Id} on that system only; pass --no-build to only generate the code";
 			return false;
@@ -184,7 +201,7 @@ public sealed class LlvmTargetDescription : TargetDescription
 	/// program take them from it: macOS on ARM64 (<see cref="LlvmSimd.Processor"/>). Null everywhere else, and
 	/// when the run only generates code.
 	/// </summary>
-	internal string? ProcessorOfClang => !GenerateOnly && Architecture == TargetArchitecture.Arm64 && Platform.Equals(PlatformDescription.MacOs) && FindClang() is string clang
+	internal string? ProcessorOfClang => !GenerateOnly && Architecture == TargetArchitecture.Arm64 && Platform.IsMacOs && FindClang() is string clang
 		? LlvmSimd.OfClang(clang, Toolchains.LlvmCross.For(Architecture).Compile + LlvmSimd.ClangOptions(Simd, mac: true))
 		: null;
 
@@ -205,6 +222,18 @@ public sealed class LlvmTargetDescription : TargetDescription
 
 	/// <summary>The environment the tools run in: the one of Visual Studio on Windows, the one of this process elsewhere.</summary>
 	internal static IReadOnlyDictionary<string, string>? ToolEnvironment => OperatingSystem.IsWindows() ? VisualStudioEnvironment.Current?.Variables : null;
+
+	/// <summary>
+	/// The Visual Studio whose headers and libraries a program for a Windows platform is built with, by the
+	/// Clang of the newest one (<see cref="VisualStudioEnvironment"/>: 2017 for win-xp and win-vista, 2019 for
+	/// win-7 and win-8). Null where the machine is no Windows; <paramref name="note"/> says when the machine
+	/// does not have the Visual Studio of the platform and the newest one builds it.
+	/// </summary>
+	internal static VisualStudioEnvironment? VisualStudioFor(PlatformDescription platform, out string? note)
+	{
+		note = null;
+		return OperatingSystem.IsWindows() ? VisualStudioEnvironment.For(SimdDescription.HostArchitecture, platform, out note) : null;
+	}
 
 	public override IEmitter CreateEmitter() => new LlvmEmitter();
 }

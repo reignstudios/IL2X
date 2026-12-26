@@ -74,9 +74,44 @@ internal sealed class GnuToolchain : CToolchain
 		return executable;
 	}
 
-	/// <summary>On Windows, Clang uses the headers and libraries of Visual Studio, those of the processor it builds for.</summary>
-	private IReadOnlyDictionary<string, string>? ToolEnvironment =>
-		compiler == CCompiler.Clang && OperatingSystem.IsWindows() ? VisualStudioEnvironment.For(Architecture)?.Variables : null;
+	/// <summary>
+	/// On Windows, Clang uses the headers and libraries of Visual Studio, those of the processor it builds for
+	/// and of the Visual Studio of the platform. The Clang itself is the newest one of the machine.
+	/// </summary>
+	public override string? PlatformNote
+	{
+		get
+		{
+			VisualStudio(out string? note);
+			return note;
+		}
+	}
+
+	private VisualStudioEnvironment? VisualStudio(out string? note)
+	{
+		note = null;
+		return compiler == CCompiler.Clang && OperatingSystem.IsWindows() ? VisualStudioEnvironment.For(Architecture, Platform, out note) : null;
+	}
+
+	private IReadOnlyDictionary<string, string>? ToolEnvironment => VisualStudio(out _)?.Variables;
+
+	protected override string ToolsKey => VisualStudio(out _)?.ToolsVersion ?? "";
+
+	/// <summary>The definitions of the platform, and on Windows those the headers of its Visual Studio need.</summary>
+	private IEnumerable<string> SystemDefines => PlatformDefines.Concat(VisualStudio(out _)?.Defines ?? []);
+
+	/// <summary>
+	/// What makes the program one for the version of the system the platform names, with a leading space:
+	/// on macOS the oldest version it runs on, which Clang gives the headers and the linker writes into the
+	/// program, so that an older macOS refuses to start it. On Windows the linker gets its part
+	/// (<see cref="WindowsSubsystem"/>), and Linux has nothing of the kind: the runtime checks the kernel
+	/// when the program starts.
+	/// </summary>
+	private string PlatformOptions => Platform.IsMacOs && OperatingSystem.IsMacOS() ? " -mmacosx-version-min=" + Platform.MacDeploymentTarget : "";
+
+	/// <summary>The Windows the program file is for, as the linker of Visual Studio takes it.</summary>
+	private string WindowsSubsystem => Platform.IsWindows && OperatingSystem.IsWindows() && compiler == CCompiler.Clang
+		? " -Xlinker /SUBSYSTEM:CONSOLE," + Platform.SubsystemVersionFor(Architecture) : "";
 
 	/// <summary>The name Linux distributions give the tools that build for a processor (<c>&lt;name&gt;-gcc</c>, <c>&lt;name&gt;-ar</c>).</summary>
 	private string? LinuxTriple => Architecture switch
@@ -223,15 +258,15 @@ internal sealed class GnuToolchain : CToolchain
 		if (!IsAvailable(out string problem)) return new CBuildResult(false, null, problem);
 
 		string tool = Locate()!;
-		var environment = ToolEnvironment;
+		var environment = VisualStudio(out _)?.Variables;
 		var output = new StringBuilder();
 		var objects = new List<string>();
 
-		string optimization = request.Configuration == CBuildConfiguration.Release ? "-O2 -DNDEBUG" : "-O0 -g";
+		string optimization = request.Configuration == CBuildConfiguration.Release ? "-O" + request.OptimizationLevel + " -DNDEBUG" : "-O0 -g";
 
 		// Managed code may reinterpret memory through pointers of another type, which C compilers are allowed
 		// to assume never happens unless told otherwise.
-		string common = TargetOptions + CrossLibraries.Compile + " -fno-strict-aliasing";
+		string common = TargetOptions + PlatformOptions + CrossLibraries.Compile + " -fno-strict-aliasing";
 		// Diagnostic / experiment hook (Vectors GCC probe, etc.): space-separated flags from the environment.
 		string? extraCFlags = Environment.GetEnvironmentVariable("IL2X_EXTRA_CFLAGS");
 		if (!string.IsNullOrWhiteSpace(extraCFlags)) common += " " + extraCFlags.Trim();
@@ -264,7 +299,7 @@ internal sealed class GnuToolchain : CToolchain
 		// ---- third party ----
 		foreach (var thirdParty in request.ThirdParty)
 		{
-			var defines = thirdParty.DefinesFor(compiler).ToList();
+			var defines = thirdParty.DefinesFor(compiler).Concat(SystemDefines).ToList();
 			string settings = optimization;
 			string? directory = GetThirdPartyObjects(thirdParty, settings, objectExtension, out string thirdPartyOutput, cache =>
 			{
@@ -283,7 +318,7 @@ internal sealed class GnuToolchain : CToolchain
 		{
 			string standard = request.CStandard == CLanguageStandard.C99 ? "c99" : "c89";
 			string options = compile + " -std=" + standard + " -pedantic -Wall " + optimization + common + SimdOptions(request.Simd, compiler) + (request.Threads ? threadOption : "")
-				+ Options(request.IncludeDirectories, request.Defines);
+				+ Options(request.IncludeDirectories, request.Defines.Concat(VisualStudio(out _)?.Defines ?? []));
 			foreach (string directory in request.ThirdParty.SelectMany(thirdParty => thirdParty.PublicIncludeDirectories))
 			{
 				options += " -isystem \"" + directory.TrimEnd('\\', '/').Replace('\\', '/') + "\"";
@@ -318,7 +353,7 @@ internal sealed class GnuToolchain : CToolchain
 				+ (request.Configuration == CBuildConfiguration.Release ? "" : " -g")
 				+ (request.Threads ? threadOption : "")
 				+ string.Concat(request.Libraries.Select(library => linkerNames && !library.StartsWith('-') ? " -Xlinker \"" + library + "\"" : " \"" + library + "\""))
-				+ TargetOptions + CrossLibraries.Link + AtomicLibraryOption(tool)
+				+ TargetOptions + PlatformOptions + WindowsSubsystem + CrossLibraries.Link + AtomicLibraryOption(tool)
 				+ (OperatingSystem.IsWindows() ? "" : " -lm")
 				// dlopen of il2x_interop.c: a library of its own before glibc 2.34, an empty one since
 				+ (OperatingSystem.IsLinux() ? " -ldl" : "");
@@ -353,7 +388,7 @@ internal sealed class GnuToolchain : CToolchain
 		var output = new StringBuilder();
 
 		string sources = WriteResponseFile(Path.Combine(request.ObjectDirectory, "sources.rsp"), request.Sources);
-		var (compileExit, compileText) = Run(tool, "-c -Wall -O2 -DNDEBUG" + TargetOptions + CrossLibraries.Compile + Options([], request.Defines) + " @\"" + sources + "\"", request.ObjectDirectory, environment);
+		var (compileExit, compileText) = Run(tool, "-c -Wall -O2 -DNDEBUG" + TargetOptions + PlatformOptions + CrossLibraries.Compile + Options([], request.Defines.Concat(SystemDefines)) + " @\"" + sources + "\"", request.ObjectDirectory, environment);
 		output.Append(compileText);
 		if (compileExit != 0) return new CBuildResult(false, null, output.ToString());
 

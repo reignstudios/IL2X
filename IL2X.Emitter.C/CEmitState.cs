@@ -541,6 +541,12 @@ internal sealed class CEmitState
 
 		bool negative = text.StartsWith('-');
 		if (negative) text = text[1..];
+		// The largest float: its shortest text (3.4028235E+38) names a number above it, which rounds to it. The
+		// C compilers of Visual Studio 2017 and 2019, which build the programs for the Windows versions before
+		// win-10, refuse a constant above the largest float before they round it ("constant too big"). This
+		// is the text of FLT_MAX in their float.h, a number below it that rounds to it too. No other float
+		// has a shortest text above the largest one.
+		if (single && Math.Abs((float)value) == float.MaxValue) text = "3.402823466E+38";
 		if (!text.Contains('.') && !text.Contains('E')) text += ".0";
 		if (single) text += "f";
 		return negative ? "(-" + text + ")" : text;

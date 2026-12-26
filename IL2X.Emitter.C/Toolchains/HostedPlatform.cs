@@ -45,6 +45,42 @@ public static class HostedPlatform
 {
 	public static bool IsHosted(CCompiler compiler) => compiler is CCompiler.Wasm or CCompiler.AsmJs or CCompiler.PNaCl or CCompiler.NaCl;
 
+	/// <summary>
+	/// The compiler of a hosted platform (<c>--platform wasm</c>): each has one, which the platform brings
+	/// with it. Null for a platform that is a system of a machine, whose compilers are msvc, clang and gcc.
+	/// </summary>
+	public static CCompiler? CompilerOf(PlatformDescription platform) => platform.System switch
+	{
+		PlatformSystem.Wasm => CCompiler.Wasm,
+		PlatformSystem.AsmJs => CCompiler.AsmJs,
+		PlatformSystem.NaCl => CCompiler.NaCl,
+		PlatformSystem.PNaCl => CCompiler.PNaCl,
+		_ => null
+	};
+
+	/// <summary>The platform a hosted compiler builds for.</summary>
+	public static PlatformDescription PlatformOf(CCompiler compiler) => compiler switch
+	{
+		CCompiler.Wasm => PlatformDescription.Wasm,
+		CCompiler.AsmJs => PlatformDescription.AsmJs,
+		CCompiler.NaCl => PlatformDescription.NaCl,
+		CCompiler.PNaCl => PlatformDescription.PNaCl,
+		_ => throw new ArgumentOutOfRangeException(nameof(compiler))
+	};
+
+	/// <summary>
+	/// The name <c>--compiler</c> has for a compiler: msvc, clang and gcc, and for a hosted platform the
+	/// program its SDK calls the compiler (emcc, the emcc of the fastcomp SDK, nacl-clang, pnacl-clang).
+	/// </summary>
+	public static string CompilerName(CCompiler compiler) => compiler switch
+	{
+		CCompiler.Wasm => "emcc",
+		CCompiler.AsmJs => "emcc-fastcomp",
+		CCompiler.NaCl => "nacl-clang",
+		CCompiler.PNaCl => "pnacl-clang",
+		_ => compiler.ToString().ToLowerInvariant()
+	};
+
 	/// <summary>Capabilities of a hosted compiler when the program is run the way IL2X drives it (Node for WASM, a page in Firefox for asm.js, sel_ldr for NaCl).</summary>
 	public static HostedCapabilities Capabilities(CCompiler compiler) => compiler switch
 	{

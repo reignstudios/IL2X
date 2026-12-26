@@ -55,7 +55,7 @@ NOTE: To clone repo you will need the <a href=https://git-lfs.github.com>Git Lar
 * Build the compiler: `dotnet build IL2X.CLI -c Release` writes `il2x` (`il2x.exe` on Windows) to `IL2X.CLI/bin/Release/net10.0`
 * Look at DOCS.md for more commands
 ```sh
-il2x publish App.dll|App.exe          # default: C, PortableGC, first desktop compiler
+il2x publish App.dll|App.exe          # default: C, PortableGC, first compiler installed, for this system (--platform auto)
 il2x publish App.dll                                          # default, no SIMD
 il2x publish App.dll --simd-level x86-64-v3                   # AVX2
 il2x publish App.dll --simd-level x86-64-v4                   # AVX-512
@@ -66,8 +66,9 @@ il2x publish App.dll --target llvm --simd-level x86-64-v3
 il2x publish App.dll --no-simd                                # no intrinsics, even if other SIMD flags are set
 il2x publish App.dll --compiler clang # use Clang (msvc or clang on Windows; gcc is an error there)
 il2x publish App.dll --gc boehm|portable|none  # Boehm is desktop only; portable is the default; none frees nothing
-il2x publish App.dll --target llvm    # LLVM IR, built with Clang; do not pass --compiler
-il2x publish App.dll --compiler wasm  # WebAssembly; must be named, and needs the Emscripten SDK
+il2x publish App.dll --target llvm    # LLVM IR, built with Clang
+il2x publish App.dll --platform wasm  # WebAssembly; needs the Emscripten SDK
+il2x publish App.dll --platform win-7 # a program for Windows 7 and later, with the calls of Windows 7
 il2x help publish                     # show the publish options
 il2x publish App.dll --output out     # write to out instead of il2x next to the program
 ```

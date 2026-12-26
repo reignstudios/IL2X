@@ -43,8 +43,9 @@ typedef unsigned long long u64;
 
 /* <program>.il2x-ir, written by the compiler (LlvmJitPackage):
      0  8  "IL2X-IR", zero      8  4  format      12  4  size of the header      16  8  length of the bitcode
-    24 32  SHA-256 of the bitcode      56 12  version of the LLVM that wrote it      68 12  zero */
-#define PROGRAM_FORMAT 1u
+    24 32  SHA-256 of the bitcode      56 12  version of the LLVM that wrote it
+    68  4  the level to optimize at, 2 or 3 (--optimization-level)      72  8  zero */
+#define PROGRAM_FORMAT 2u
 #define PROGRAM_HEADER_SIZE 80u
 
 /* The output:
@@ -483,7 +484,7 @@ int wmain(int argc, wchar_t** argv)
 	outside_name* names;
 	wchar_t* outputPath = 0;
 	double start = clock_ms(), read, optimized, generated;
-	int toStream;
+	int toStream, level;
 
 	if (argc != 3)
 	{
@@ -557,11 +558,13 @@ int wmain(int argc, wchar_t** argv)
 	for (value = LLVMGetFirstGlobal(module); value != 0; value = LLVMGetNextGlobal(value)) make_internal(value, 0);
 	for (value = LLVMGetFirstGlobalAlias(module); value != 0; value = LLVMGetNextGlobalAlias(value)) make_internal(value, 0);
 
-	/* code generation at the level of -O2, relocation model and code model as Clang has them for Windows */
-	machine = LLVMCreateTargetMachine(target, triple, processor, features, 2, 0, 0);
+	/* optimization and code generation at the level the program was published with (-O2, or -O3 with
+	   --optimization-level 3), relocation model and code model as Clang has them for Windows */
+	level = read32(program + 68) == 3 ? 3 : 2;
+	machine = LLVMCreateTargetMachine(target, triple, processor, features, level, 0, 0);
 	if (machine == 0) fail(EXIT_LLVM, "LLVM has no code generator for %s", triple);
 
-	error = LLVMRunPasses(module, "default<O2>", machine, LLVMCreatePassBuilderOptions());
+	error = LLVMRunPasses(module, level == 3 ? "default<O3>" : "default<O2>", machine, LLVMCreatePassBuilderOptions());
 	if (error != 0) fail(EXIT_LLVM, "LLVM could not optimize the program: %s", LLVMGetErrorMessage(error));
 	optimized = clock_ms();
 

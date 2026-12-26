@@ -70,6 +70,12 @@ public sealed class CBuildRequest
 
 	/// <summary>The C standard of the generated and runtime sources, from the platform (<c>--platform</c>).</summary>
 	public CLanguageStandard CStandard { get; init; } = CLanguageStandard.C89;
+
+	/// <summary>
+	/// How far a release build is optimized (<c>--optimization-level</c>): 2 or 3, the number behind -O. A
+	/// debug build is not optimized, whatever this says.
+	/// </summary>
+	public int OptimizationLevel { get; init; } = 2;
 }
 
 public sealed record CBuildResult(bool Success, string? ExecutablePath, string Output)
@@ -121,6 +127,19 @@ public abstract class CToolchain
 	/// </summary>
 	public TargetArchitecture Architecture { get; init; } = SimdDescription.HostArchitecture;
 
+	/// <summary>
+	/// The platform the toolchain builds for (<c>--platform</c>): the version of the system whose calls the
+	/// program may use. It names the Visual Studio of a Windows platform, the Windows version of the headers
+	/// and of the program file, and the oldest macOS the program runs on.
+	/// </summary>
+	public PlatformDescription Platform { get; init; } = PlatformDescription.HostDefault;
+
+	/// <summary>
+	/// What the platform has every C file compiled with, third party code and native libraries too, so that
+	/// the headers of the system declare what that version of it has and nothing newer.
+	/// </summary>
+	protected IEnumerable<string> PlatformDefines => Platform.DefinesFor(Architecture);
+
 	/// <summary>Whether the toolchain builds for another processor than the one of this machine.</summary>
 	protected bool IsCross => Architecture != SimdDescription.HostArchitecture;
 
@@ -133,6 +152,13 @@ public abstract class CToolchain
 	/// </summary>
 	public abstract bool IsAvailable(out string problem);
 
+	/// <summary>
+	/// What the user has to know about the tools the platform is built with, or null: the machine does not have
+	/// the Visual Studio of the platform and the newest one builds (<see cref="VisualStudioEnvironment"/>). It is
+	/// printed without --verbose, since such a program can need a newer Windows than its platform.
+	/// </summary>
+	public virtual string? PlatformNote => null;
+
 	public abstract CBuildResult Build(CBuildRequest request);
 
 	/// <summary>
@@ -144,9 +170,9 @@ public abstract class CToolchain
 	/// <summary>The toolchain of a compiler; with a target, the one for the options of the target that are specific to the compiler.</summary>
 	public static CToolchain Create(CCompiler compiler, CTargetDescription? target = null) => compiler switch
 	{
-		CCompiler.Msvc => new MsvcToolchain { Architecture = target?.Architecture ?? SimdDescription.HostArchitecture },
-		CCompiler.Clang => new GnuToolchain(CCompiler.Clang, target?.Tools) { Architecture = target?.Architecture ?? SimdDescription.HostArchitecture },
-		CCompiler.Gcc => new GnuToolchain(CCompiler.Gcc, target?.Tools) { Architecture = target?.Architecture ?? SimdDescription.HostArchitecture },
+		CCompiler.Msvc => new MsvcToolchain { Architecture = target?.Architecture ?? SimdDescription.HostArchitecture, Platform = target?.Platform ?? PlatformDescription.HostDefault },
+		CCompiler.Clang => new GnuToolchain(CCompiler.Clang, target?.Tools) { Architecture = target?.Architecture ?? SimdDescription.HostArchitecture, Platform = target?.Platform ?? PlatformDescription.HostDefault },
+		CCompiler.Gcc => new GnuToolchain(CCompiler.Gcc, target?.Tools) { Architecture = target?.Architecture ?? SimdDescription.HostArchitecture, Platform = target?.Platform ?? PlatformDescription.HostDefault },
 		CCompiler.Wasm or CCompiler.AsmJs or CCompiler.PNaCl or CCompiler.NaCl => new HostedToolchain(compiler, target?.Tools),
 		_ => throw new ArgumentOutOfRangeException(nameof(compiler))
 	};
@@ -163,7 +189,8 @@ public abstract class CToolchain
 	/// </summary>
 	protected string? GetThirdPartyObjects(CThirdPartySources sources, string settingsKey, string objectExtension, out string output, Func<string, CBuildResult> compile)
 	{
-		var key = new StringBuilder(Name).Append('|').Append(Architecture).Append('|').Append(settingsKey);
+		// the platform is part of the key: it decides the headers and, on Windows, the compiler
+		var key = new StringBuilder(Name).Append('|').Append(Architecture).Append('|').Append(Platform.Id).Append('|').Append(ToolsKey).Append('|').Append(settingsKey);
 		foreach (string source in sources.Sources) key.Append('|').Append(source).Append('|').Append(File.GetLastWriteTimeUtc(source).Ticks);
 		foreach (string define in sources.DefinesFor(Compiler)) key.Append('|').Append(define);
 		string hash = System.Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(key.ToString())))[..16];
@@ -192,6 +219,9 @@ public abstract class CToolchain
 			return null;
 		}
 	}
+
+	/// <summary>What tells two versions of the compiler apart where a toolchain picks one by the platform; part of the key of cached object files.</summary>
+	protected virtual string ToolsKey => "";
 
 	/// <summary>Looks for an executable on the process PATH (and the usual Windows extensions).</summary>
 	public static string? FindExecutableOnPath(string fileName) =>

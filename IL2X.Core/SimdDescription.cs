@@ -491,18 +491,18 @@ public sealed class SimdDescription
 	/// </summary>
 	public string? ProblemOn(PlatformDescription platform)
 	{
-		if (IsSupported(InstructionSet.ArmSve) && !platform.Equals(PlatformDescription.Linux) && platform.WindowsVersion == null)
+		if (IsSupported(InstructionSet.ArmSve) && !platform.IsLinux && !platform.IsWindows)
 		{
 			return $"SVE (the SIMD extensions 'sve', 'sve2', 'svesha3', 'svesm4', 'sveaes', 'svepmull128' and 'svebitperm') is for Linux and Windows, not for {platform.Id}";
 		}
-		if (IsSupported(InstructionSet.ArmSm4) && platform.Equals(PlatformDescription.MacOs))
+		if (IsSupported(InstructionSet.ArmSm4) && platform.IsMacOs)
 		{
-			return "The SIMD extension 'sm4' is not for macos: no CPU of Apple has the SM4 instructions";
+			return "The SIMD extension 'sm4' is not for macOS: no CPU of Apple has the SM4 instructions";
 		}
 		if (IsSupported(InstructionSet.ArmSme2))
 		{
 			// Windows keeps no ZA array for a thread that IL2X knows of, and no C compiler of it was tried
-			if (platform.WindowsVersion != null) return $"SME (the SIMD extensions 'sme2' and 'smef64f64') is for macOS and Linux, not for {platform.Id}";
+			if (platform.IsWindows) return $"SME (the SIMD extensions 'sme2' and 'smef64f64') is for macOS and Linux, not for {platform.Id}";
 			// a build with SVE is one for registers of 128 bits, and the compilers would take the registers of
 			// the streaming mode for that wide too
 			if (IsSupported(InstructionSet.ArmSve)) return "SME (the SIMD extensions 'sme2' and 'smef64f64') is not for a build with SVE yet: the registers of the streaming mode have a width of their own";

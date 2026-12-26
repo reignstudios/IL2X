@@ -42,6 +42,40 @@
 #include <stddef.h>
 #include <limits.h>
 
+/*
+ * ---- the version of the system the program is built for ----
+ * A platform (--platform win-7, linux-standard-6, macos-14) is a version of a system, and the program may
+ * use what that version has and nothing newer. The choice is made here, when the program is compiled, and
+ * never by asking the system whether it has a newer function when the program runs. The compiler of IL2X
+ * defines the version: _WIN32_WINNT and NTDDI_VERSION in the numbers of the Windows headers (0x0502 Windows
+ * XP for x64, 0x0600 Vista, 0x0601 Windows 7, 0x0602 Windows 8, 0x0A00 Windows 10; NTDDI_VERSION 0x0A00000B
+ * Windows 11), IL2X_LINUX_KERNEL (the major version of the kernel) and IL2X_MACOS_VERSION.
+ *
+ *   IL2X_WINDOWS_HAS(0x0601)   true in a program for that Windows or a later one
+ *   IL2X_WINDOWS_11            true in a program for Windows 11
+ *
+ * The runtime declares the functions of Windows itself (see il2x_time.c), so the headers of Windows do not
+ * hide a newer function from it: every use of a function that is newer than Windows XP is behind one of
+ * the two. A program that is compiled without the definitions (by hand, from the generated files) is one
+ * for Windows 10.
+ */
+#if defined(_WIN32)
+#if defined(_WIN32_WINNT)
+#define IL2X_WINDOWS_VERSION _WIN32_WINNT
+#else
+#define IL2X_WINDOWS_VERSION 0x0A00
+#endif
+#define IL2X_WINDOWS_HAS(version) (IL2X_WINDOWS_VERSION >= (version))
+#if defined(NTDDI_VERSION) && IL2X_WINDOWS_VERSION >= 0x0A00
+#define IL2X_WINDOWS_11 (NTDDI_VERSION >= 0x0A00000B)
+#else
+#define IL2X_WINDOWS_11 0
+#endif
+#else
+#define IL2X_WINDOWS_HAS(version) 0
+#define IL2X_WINDOWS_11 0
+#endif
+
 /* ---- compiler detection ---- */
 #if defined(__clang__)
 #define IL2X_COMPILER_CLANG 1

@@ -34,6 +34,7 @@
 typedef struct { const char* name; void* address; unsigned char kind; } il2x_jit_name;   /* kind: 1 a function, 2 data */
 extern const unsigned char il2x_jit_program_hash[32];
 extern const unsigned il2x_jit_llvm_version[3];
+extern const unsigned il2x_jit_optimization_level;   /* 2 or 3: the level the compile step optimizes at */
 extern const wchar_t il2x_jit_program_name[];
 extern const unsigned il2x_jit_name_count;
 extern const il2x_jit_name il2x_jit_names[];    /* sorted by name */
@@ -916,7 +917,8 @@ static void compile(const wchar_t* directory, const wchar_t* output, uint8_t** t
 	if (file == INVALID_HANDLE_VALUE) die("%ls cannot be read (Windows error %lu)", program, GetLastError());
 	if (!ReadFile(file, header, sizeof(header), &read, 0)) read = 0;
 	CloseHandle(file);
-	if (read != sizeof(header) || memcmp(header, "IL2X-IR\0", 8) != 0 || memcmp(header + 24, il2x_jit_program_hash, 32) != 0)
+	if (read != sizeof(header) || memcmp(header, "IL2X-IR\0", 8) != 0 || memcmp(header + 24, il2x_jit_program_hash, 32) != 0
+		|| read32(header + 68) != il2x_jit_optimization_level)
 		die("%ls is not the program this executable was built with (it is of another build, or damaged)", program);
 
 	/* The compile step gets three streams and no other handle that matters: nothing to read, a pipe for what
@@ -1023,7 +1025,7 @@ static program_entry compiled_program(void)
 {
 	wchar_t value[8], executable[PATH_SIZE], directory[PATH_SIZE], cache[PATH_SIZE], prefix[PATH_SIZE], entryName[PATH_SIZE], entryPath[PATH_SIZE], lockPath[PATH_SIZE];
 	wchar_t pathText[17], keyText[33];
-	uint32_t identity[24], versions[2];
+	uint32_t identity[24], versions[3];
 	uint8_t hash[32];
 	DWORD length;
 	size_t at, size = 0, objectSize = 0;
@@ -1072,13 +1074,14 @@ static program_entry compiled_program(void)
 
 		/* ---- the name of the entry: the program, where it is installed, and the key ----
 		   The key is the hash of all that the code depends on: the bitcode, the LLVM that compiles it, the
-		   processor, and the two formats. */
+		   processor, the two formats, and the level the compile step optimizes at. */
 		for (at = 0; executable[at] != 0; at++) if (executable[at] >= L'A' && executable[at] <= L'Z') executable[at] += L'a' - L'A';
 		if (!sha256(executable, at * sizeof(wchar_t), 0, 0, 0, 0, hash)) die("Windows gave no SHA-256");
 		hex(hash, 8, pathText);
 		processor_identity(identity);
 		versions[0] = ENTRY_FORMAT;
 		versions[1] = LOADER_VERSION;
+		versions[2] = il2x_jit_optimization_level;
 		if (!sha256(il2x_jit_program_hash, 32, il2x_jit_llvm_version, 3 * sizeof(unsigned), identity, sizeof(identity), hash)
 			|| !sha256(hash, 32, versions, sizeof(versions), 0, 0, hash)) die("Windows gave no SHA-256");
 		hex(hash, 16, keyText);

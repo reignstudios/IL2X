@@ -119,11 +119,19 @@ void il2x_thread_shutdown(void); /* il2x_thread.c, which is part of every progra
 #if defined(_WIN32) && !defined(__EMSCRIPTEN__) && !defined(__native_client__)
 /* Declared here instead of including <windows.h> (see other runtime files). */
 #if !defined(_WINDOWS_) && !defined(_WINDOWS_H)
-typedef il2x_native_int (__stdcall *il2x_runtime_farproc)(void);
-__declspec(dllimport) void* __stdcall GetModuleHandleA(const char* name);
-__declspec(dllimport) il2x_runtime_farproc __stdcall GetProcAddress(void* module, const char* name);
 __declspec(dllimport) void* __stdcall GetCurrentProcess(void);
-__declspec(dllimport) void __stdcall GetSystemInfo(void* info);
+#if IL2X_WINDOWS_11
+__declspec(dllimport) int __stdcall IsWow64Process2(void* process, unsigned short* processMachine, unsigned short* nativeMachine);
+#else
+__declspec(dllimport) void __stdcall GetNativeSystemInfo(void* info);
+__declspec(dllimport) long __stdcall RegOpenKeyExA(void* key, const char* subKey, unsigned long options, unsigned long access, void** result);
+__declspec(dllimport) long __stdcall RegQueryValueExA(void* key, const char* name, unsigned long* reserved, unsigned long* type, unsigned char* data, unsigned long* size);
+__declspec(dllimport) long __stdcall RegCloseKey(void* key);
+#endif
+#endif
+#if !IL2X_WINDOWS_11 && (defined(_MSC_VER) || defined(__clang__))
+/* the registry functions of the check below; the program starts with it, so the library is linked and not loaded later */
+#pragma comment(lib, "advapi32.lib")
 #endif
 #endif
 
@@ -182,8 +190,20 @@ static void il2x_require_native_architecture(void)
 	return;
 #elif defined(_WIN32)
 	{
-		typedef int (__stdcall *il2x_is_wow64_process2_fn)(void* process, unsigned short* processMachine, unsigned short* nativeMachine);
-		typedef void (__stdcall *il2x_get_native_system_info_fn)(void* info);
+		/*
+		 * Which processor the machine has is asked with what the Windows of the platform has, chosen when the
+		 * program is compiled:
+		 *
+		 *   Windows 11       IsWow64Process2, which names the processor of the machine whatever the process is.
+		 *   older platforms  GetNativeSystemInfo (Windows XP and later), which does the same for a 32 bit
+		 *                    program on a 64 bit Windows. Such a program can still be started on a later
+		 *                    Windows for ARM64, which emulates x86 and x64 and tells an emulated program that
+		 *                    the machine has its processor. What the machine has is then read where Windows
+		 *                    itself keeps it, with the registry functions every Windows has: the value
+		 *                    PROCESSOR_ARCHITECTURE of the key below is the one of the system ("ARM64"),
+		 *                    while the environment of an emulated process is given another.
+		 */
+#if !IL2X_WINDOWS_11
 		typedef struct il2x_system_info
 		{
 			unsigned short wProcessorArchitecture;
@@ -198,15 +218,13 @@ static void il2x_require_native_architecture(void)
 			unsigned short wProcessorLevel;
 			unsigned short wProcessorRevision;
 		} il2x_system_info;
-		il2x_is_wow64_process2_fn is_wow64_process2;
-		il2x_get_native_system_info_fn get_native;
 		il2x_system_info info;
+#else
 		unsigned short process_machine = 0;
+#endif
 		unsigned short native_machine = 0;
 		const char* app_arch;
 		const char* os_arch;
-		void* kernel32;
-		void* process;
 
 		/* IMAGE_FILE_MACHINE_* */
 		enum { IL2X_IMAGE_FILE_MACHINE_I386 = 0x014c, IL2X_IMAGE_FILE_MACHINE_AMD64 = 0x8664,
@@ -225,34 +243,37 @@ static void il2x_require_native_architecture(void)
 		return;
 #endif
 
-		kernel32 = GetModuleHandleA("kernel32.dll");
-		process = GetCurrentProcess();
-		is_wow64_process2 = 0;
-		if (kernel32 != 0)
-			is_wow64_process2 = (il2x_is_wow64_process2_fn)GetProcAddress(kernel32, "IsWow64Process2");
-		if (is_wow64_process2 != 0 && is_wow64_process2(process, &process_machine, &native_machine))
+#if IL2X_WINDOWS_11
+		if (!IsWow64Process2(GetCurrentProcess(), &process_machine, &native_machine)) native_machine = 0;
+#else
+		memset(&info, 0, sizeof(info));
+		info.wProcessorArchitecture = 0xffff;
+		GetNativeSystemInfo(&info);
+		/* PROCESSOR_ARCHITECTURE_* */
+		if (info.wProcessorArchitecture == 9) native_machine = (unsigned short)IL2X_IMAGE_FILE_MACHINE_AMD64;
+		else if (info.wProcessorArchitecture == 0) native_machine = (unsigned short)IL2X_IMAGE_FILE_MACHINE_I386;
+		else if (info.wProcessorArchitecture == 12) native_machine = (unsigned short)IL2X_IMAGE_FILE_MACHINE_ARM64;
+		else if (info.wProcessorArchitecture == 5) native_machine = (unsigned short)IL2X_IMAGE_FILE_MACHINE_ARMNT;
+		else native_machine = 0;
+#if !defined(IL2X_COMPILED_ARCH_ARM64)
 		{
-			(void)process_machine;
+			/* HKEY_LOCAL_MACHINE, KEY_QUERY_VALUE; an ARM64 program is emulated nowhere and needs no second question */
+			void* key = 0;
+			char text[32];
+			unsigned long size = (unsigned long)sizeof(text) - 1;
+			unsigned long type = 0;
+			if (RegOpenKeyExA((void*)(size_t)0x80000002UL, "SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Environment", 0, 0x0001, &key) == 0)
+			{
+				if (RegQueryValueExA(key, "PROCESSOR_ARCHITECTURE", 0, &type, (unsigned char*)text, &size) == 0 && (type == 1 || type == 2))
+				{
+					text[size < sizeof(text) ? size : sizeof(text) - 1] = 0;
+					if (strcmp(text, "ARM64") == 0) native_machine = (unsigned short)IL2X_IMAGE_FILE_MACHINE_ARM64;
+				}
+				RegCloseKey(key);
+			}
 		}
-		else
-		{
-			/*
-			 * Pre-IsWow64Process2: GetNativeSystemInfo reports the host machine under WOW64.
-			 * Emulated x64-on-ARM64 is not covered here (API missing); prefer the Win10+ path above.
-			 */
-			memset(&info, 0, sizeof(info));
-			get_native = 0;
-			if (kernel32 != 0)
-				get_native = (il2x_get_native_system_info_fn)GetProcAddress(kernel32, "GetNativeSystemInfo");
-			if (get_native != 0) get_native(&info);
-			else GetSystemInfo(&info);
-			/* PROCESSOR_ARCHITECTURE_* */
-			if (info.wProcessorArchitecture == 9) native_machine = (unsigned short)IL2X_IMAGE_FILE_MACHINE_AMD64;
-			else if (info.wProcessorArchitecture == 0) native_machine = (unsigned short)IL2X_IMAGE_FILE_MACHINE_I386;
-			else if (info.wProcessorArchitecture == 12) native_machine = (unsigned short)IL2X_IMAGE_FILE_MACHINE_ARM64;
-			else if (info.wProcessorArchitecture == 5) native_machine = (unsigned short)IL2X_IMAGE_FILE_MACHINE_ARMNT;
-			else native_machine = 0;
-		}
+#endif
+#endif
 
 		if (native_machine == IL2X_IMAGE_FILE_MACHINE_AMD64) os_arch = "x64";
 		else if (native_machine == IL2X_IMAGE_FILE_MACHINE_I386) os_arch = "x86";
@@ -365,6 +386,59 @@ static void il2x_require_native_architecture(void)
 }
 
 /*
+ * A program is built for a version of its system (--platform) and may use what that version has. Windows
+ * refuses to start a program made for a newer Windows itself: the linker wrote the version into the program
+ * file. Linux and macOS start it, so the program asks, before the collector is set up: the release of the
+ * kernel on Linux ("6.6.36-generic", of which the platform names the number in front of the first point),
+ * and the version of macOS ("26.7"). An answer that does not begin with a number is not judged, and neither
+ * is the "10.16" a macOS from 11 on gives a program made with tools from before it.
+ */
+#if (defined(__linux__) && defined(IL2X_LINUX_KERNEL)) || (defined(__APPLE__) && defined(IL2X_MACOS_VERSION))
+#if !defined(__EMSCRIPTEN__) && !defined(__native_client__)
+#define IL2X_CHECKS_SYSTEM_VERSION 1
+#define IL2X_VERSION_TEXT_OF(number) #number
+#define IL2X_VERSION_TEXT(number) IL2X_VERSION_TEXT_OF(number)
+static void il2x_require_system_version(void)
+{
+	char said[256];
+	const char* text = said;
+	int major = 0;
+#if defined(__linux__)
+	struct utsname name;
+	if (uname(&name) != 0) return;
+	strncpy(said, name.release, sizeof(said) - 1);
+	said[sizeof(said) - 1] = 0;
+#else
+	size_t length = sizeof(said) - 1;
+	if (sysctlbyname("kern.osproductversion", said, &length, 0, 0) != 0 || length == 0) return;
+	said[length < sizeof(said) ? length : sizeof(said) - 1] = 0;
+#endif
+	while (*text >= '0' && *text <= '9' && major < 10000) major = major * 10 + (*text++ - '0');
+	if (text == said) return;
+#if defined(__linux__)
+	if (major >= IL2X_LINUX_KERNEL) return;
+#ifndef IL2X_NO_STDIO
+	fprintf(stderr, "IL2X: this program was built for Linux with kernel " IL2X_VERSION_TEXT(IL2X_LINUX_KERNEL)
+		" or later (--platform linux-standard-" IL2X_VERSION_TEXT(IL2X_LINUX_KERNEL) ") and this system has kernel %s\n", said);
+	fflush(stderr);
+#endif
+#else
+	if (major >= IL2X_MACOS_VERSION || major == 10) return;
+#ifndef IL2X_NO_STDIO
+	fprintf(stderr, "IL2X: this program was built for macOS " IL2X_VERSION_TEXT(IL2X_MACOS_VERSION)
+		" or later (--platform macos-" IL2X_VERSION_TEXT(IL2X_MACOS_VERSION) ") and this system is macOS %s\n", said);
+	fflush(stderr);
+#endif
+#endif
+	exit(1);
+}
+#endif
+#endif
+#if !defined(IL2X_CHECKS_SYSTEM_VERSION)
+#define il2x_require_system_version() ((void)0)
+#endif
+
+/*
  * Linux and macOS start a program with a low limit of open files and sockets that it may raise itself (256 on
  * macOS for a program a service started, 1024 on Linux), and .NET raises it to what the system allows when a
  * program starts. A server with a few hundred connections needs that. macOS refuses more than OPEN_MAX even
@@ -470,6 +544,7 @@ static void il2x_require_rvv_width(void)
 void il2x_runtime_init(void)
 {
 	il2x_require_native_architecture();
+	il2x_require_system_version();
 	il2x_require_sve_width();
 	il2x_require_rvv_width();
 	il2x_raise_open_file_limit();
@@ -492,7 +567,13 @@ void il2x_runtime_shutdown(void)
 #if defined(IL2X_THREADS)
 #if defined(_WIN32)
 
-/* Declared here instead of including <windows.h>, see il2x_time.c. Slim locks need Windows Vista or later. */
+#if IL2X_WINDOWS_HAS(0x0601)
+
+/*
+ * Windows 7 and later: slim reader/writer locks and condition variables. Windows Vista has both, but not
+ * TryAcquireSRWLockExclusive, so a program for it has the locks of the part below.
+ * Declared here instead of including <windows.h>, see il2x_time.c.
+ */
 #if !defined(_WINDOWS_) && !defined(_WINDOWS_H)
 __declspec(dllimport) void __stdcall AcquireSRWLockExclusive(void* lock);
 __declspec(dllimport) int __stdcall TryAcquireSRWLockExclusive(void* lock);
@@ -548,6 +629,197 @@ void il2x_condition_notify_all(il2x_condition* condition)
 {
 	WakeAllConditionVariable((void*)condition);
 }
+
+#else /* Windows XP and Vista */
+
+#include "il2x_atomic.h"
+
+/*
+ * The lock is a critical section (every Windows has them), made when it is first taken: see il2x_mutex in
+ * il2x_runtime.h. The condition is the condition variable of Windows on Vista, and on Windows XP, which has
+ * none, the list of the threads that wait, each with an event of its own.
+ */
+#if !defined(_WINDOWS_) && !defined(_WINDOWS_H)
+__declspec(dllimport) void __stdcall InitializeCriticalSection(void* section);
+__declspec(dllimport) void __stdcall EnterCriticalSection(void* section);
+__declspec(dllimport) int __stdcall TryEnterCriticalSection(void* section);
+__declspec(dllimport) void __stdcall LeaveCriticalSection(void* section);
+__declspec(dllimport) int __stdcall SwitchToThread(void);
+#if IL2X_WINDOWS_HAS(0x0600)
+__declspec(dllimport) int __stdcall SleepConditionVariableCS(void* condition, void* section, unsigned long milliseconds);
+__declspec(dllimport) void __stdcall WakeAllConditionVariable(void* condition);
+#else
+__declspec(dllimport) void* __stdcall CreateEventW(void* attributes, int manualReset, int initialState, const wchar_t* name);
+__declspec(dllimport) int __stdcall SetEvent(void* event);
+__declspec(dllimport) int __stdcall CloseHandle(void* handle);
+__declspec(dllimport) unsigned long __stdcall WaitForSingleObject(void* handle, unsigned long milliseconds);
+__declspec(dllimport) void __stdcall Sleep(unsigned long milliseconds);
+#endif
+#endif
+
+static void* il2x_mutex_section(il2x_mutex* mutex)
+{
+	if (*(volatile il2x_i32*)&mutex->ready != 2)
+	{
+		if (il2x_atomic_compare_exchange_i32(&mutex->ready, 1, 0) == 0)
+		{
+			InitializeCriticalSection((void*)&mutex->section);
+			il2x_atomic_exchange_i32(&mutex->ready, 2);
+		}
+		else
+		{
+			/* another thread is making it, which takes no time */
+			while (*(volatile il2x_i32*)&mutex->ready != 2) SwitchToThread();
+		}
+	}
+	return (void*)&mutex->section;
+}
+
+void il2x_raw_mutex_lock(il2x_raw_mutex* mutex)
+{
+	EnterCriticalSection(il2x_mutex_section(mutex));
+}
+
+void il2x_raw_mutex_unlock(il2x_raw_mutex* mutex)
+{
+	LeaveCriticalSection((void*)&mutex->section);
+}
+
+int il2x_raw_mutex_try_lock(il2x_raw_mutex* mutex)
+{
+	return TryEnterCriticalSection(il2x_mutex_section(mutex)) != 0;
+}
+
+void il2x_mutex_lock(il2x_mutex* mutex)
+{
+	/* see the comment of the slim lock above */
+	void* section = il2x_mutex_section(mutex);
+	int block = il2x_gc_mutex_block_enter();
+	EnterCriticalSection(section);
+	il2x_gc_mutex_block_leave(block);
+}
+
+void il2x_mutex_unlock(il2x_mutex* mutex)
+{
+	LeaveCriticalSection((void*)&mutex->section);
+}
+
+#if IL2X_WINDOWS_HAS(0x0600)
+
+il2x_bool il2x_condition_wait(il2x_condition* condition, il2x_mutex* mutex, il2x_i32 timeoutMilliseconds)
+{
+	/* 0xFFFFFFFF is INFINITE */
+	unsigned long timeout = timeoutMilliseconds < 0 ? 0xFFFFFFFFUL : (unsigned long)timeoutMilliseconds;
+	il2x_bool ok;
+	il2x_gc_blocking_enter();
+	ok = (il2x_bool)(SleepConditionVariableCS((void*)condition, (void*)&mutex->section, timeout) != 0);
+	il2x_gc_blocking_leave();
+	return ok;
+}
+
+void il2x_condition_notify_all(il2x_condition* condition)
+{
+	WakeAllConditionVariable((void*)condition);
+}
+
+#else
+
+/*
+ * Windows XP. A condition is the list of the threads that wait for it. Each has a record in its own frame
+ * with an event; a notification takes the whole list, marks every record and sets its event. A thread whose
+ * time ran out takes its record out of the list itself, unless a notification got there first. The lists of
+ * all conditions are changed under one lock that is held for a few instructions and never while a thread
+ * waits (il2x_condition_busy: 0 free, 1 taken).
+ */
+typedef struct il2x_condition_waiter
+{
+	struct il2x_condition_waiter* next;
+	void* event;
+	il2x_bool notified;
+} il2x_condition_waiter;
+
+static il2x_i32 il2x_condition_busy;
+
+static void il2x_condition_lists_enter(void)
+{
+	while (il2x_atomic_exchange_i32(&il2x_condition_busy, 1) != 0) SwitchToThread();
+}
+
+static void il2x_condition_lists_leave(void)
+{
+	il2x_atomic_exchange_i32(&il2x_condition_busy, 0);
+}
+
+il2x_bool il2x_condition_wait(il2x_condition* condition, il2x_mutex* mutex, il2x_i32 timeoutMilliseconds)
+{
+	unsigned long timeout = timeoutMilliseconds < 0 ? 0xFFFFFFFFUL : (unsigned long)timeoutMilliseconds;
+	il2x_condition_waiter waiter;
+	il2x_condition_waiter** link;
+	il2x_bool ok;
+
+	il2x_gc_blocking_enter();
+	waiter.notified = 0;
+	waiter.event = CreateEventW(0, 1, 0, 0);
+	if (waiter.event == 0)
+	{
+		/* the system has no handle left: a wait may end without a notification, and this one does, a moment later */
+		LeaveCriticalSection((void*)&mutex->section);
+		Sleep(1);
+		EnterCriticalSection((void*)&mutex->section);
+		il2x_gc_blocking_leave();
+		return 1;
+	}
+
+	il2x_condition_lists_enter();
+	waiter.next = (il2x_condition_waiter*)condition->state;
+	condition->state = &waiter;
+	il2x_condition_lists_leave();
+
+	LeaveCriticalSection((void*)&mutex->section);
+	WaitForSingleObject(waiter.event, timeout);
+
+	il2x_condition_lists_enter();
+	ok = waiter.notified;
+	if (!ok)
+	{
+		/* the time ran out and no notification has taken the list: the record is still in it */
+		for (link = (il2x_condition_waiter**)&condition->state; *link != 0; link = &(*link)->next)
+		{
+			if (*link == &waiter)
+			{
+				*link = waiter.next;
+				break;
+			}
+		}
+	}
+	il2x_condition_lists_leave();
+	CloseHandle(waiter.event);
+
+	EnterCriticalSection((void*)&mutex->section);
+	il2x_gc_blocking_leave();
+	return ok;
+}
+
+void il2x_condition_notify_all(il2x_condition* condition)
+{
+	il2x_condition_waiter* waiter;
+	il2x_condition_waiter* next;
+
+	il2x_condition_lists_enter();
+	waiter = (il2x_condition_waiter*)condition->state;
+	condition->state = 0;
+	for (; waiter != 0; waiter = next)
+	{
+		/* the record is gone once its thread runs again, which it does not before this lock is free */
+		next = waiter->next;
+		waiter->notified = 1;
+		SetEvent(waiter->event);
+	}
+	il2x_condition_lists_leave();
+}
+
+#endif
+#endif
 
 #elif defined(IL2X_THREAD_EMULATION)
 
