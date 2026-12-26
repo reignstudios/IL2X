@@ -51,24 +51,40 @@ NOTE: To clone repo you will need the <a href=https://git-lfs.github.com>Git Lar
 	* .NET 10
 
 ### How to use
-* All dependencies must be avaliable
+* All dependencies must be available
 * Build the compiler: `dotnet build IL2X.CLI -c Release` writes `il2x` (`il2x.exe` on Windows) to `IL2X.CLI/bin/Release/net10.0`
-* Look at DOCS.md for more commands
+* Look at DOCS.md for every command and option
 ```sh
-il2x publish App.dll|App.exe          # default: C, PortableGC, first compiler installed, for this system (--platform auto)
-il2x publish App.dll                                          # default, no SIMD
-il2x publish App.dll --simd-level x86-64-v3                   # AVX2
-il2x publish App.dll --simd-level x86-64-v4                   # AVX-512
-il2x publish App.dll --simd-vector vector128=sse2             # same build as --simd-level x86-64-v1
+# The basics
+il2x publish App.dll                          # C, built with the first C compiler installed, for this system
+il2x publish App.dll --output out             # write to out instead of il2x next to the program
+il2x publish App.dll --configuration debug    # not optimized, with debug information
+il2x help publish                             # every option of publish (il2x help test for the tests)
+
+# Targets and compilers
+il2x publish App.dll --compiler clang         # C built with Clang (msvc or clang on Windows, gcc or clang elsewhere)
+il2x publish App.dll --target llvm            # LLVM IR, built with Clang
+il2x publish App.dll --target llvm --optimization-level 3    # -O3 (2 is the default; also for C with clang and gcc)
+il2x publish App.dll --target java            # a jar for the JVM (java -jar), a subset without unsafe code
+il2x publish App.dll --no-build               # only generate the code and compile it yourself
+il2x publish App.dll --ide vs                 # also write Visual Studio projects for the generated C
+
+# Platforms and processors
+il2x publish App.dll --platform win-7         # a program for Windows 7 and later, with the calls of Windows 7
+il2x publish App.dll --platform wasm          # WebAssembly; needs the Emscripten SDK
+il2x publish App.dll --platform linux-standard-7 --no-build  # the code of a program for another system
+il2x publish App.dll --arch arm64             # another processor, where the compiler builds for it
+
+# SIMD (without an option a program has no intrinsics)
+il2x publish App.dll --simd-level x86-64-v3   # AVX2; x86-64-v4 is AVX-512
 il2x publish App.dll --simd-level x86-64-v3 --simd-extension aes,pclmulqdq
-il2x publish App.dll --arch arm64 --simd-level armv8-a        # NEON
-il2x publish App.dll --target llvm --simd-level x86-64-v3
-il2x publish App.dll --no-simd                                # no intrinsics, even if other SIMD flags are set
-il2x publish App.dll --compiler clang # use Clang (msvc or clang on Windows; gcc is an error there)
-il2x publish App.dll --gc boehm|portable|none  # Boehm is desktop only; portable is the default; none frees nothing
-il2x publish App.dll --target llvm    # LLVM IR, built with Clang
-il2x publish App.dll --platform wasm  # WebAssembly; needs the Emscripten SDK
-il2x publish App.dll --platform win-7 # a program for Windows 7 and later, with the calls of Windows 7
-il2x help publish                     # show the publish options
-il2x publish App.dll --output out     # write to out instead of il2x next to the program
+il2x publish App.dll --arch arm64 --simd-level armv8-a       # NEON
+
+# Garbage collector
+il2x publish App.dll --gc boehm               # Boehm in place of PortableGC (Windows, Linux, macOS)
+il2x publish App.dll --gc none                # no collector: nothing is freed
+
+# The tests of the compiler
+il2x test                                     # compile and run every test with the first compiler installed
+il2x test --compiler clang --filter Arithmetic   # one compiler, the tests with that text in their name
 ```
