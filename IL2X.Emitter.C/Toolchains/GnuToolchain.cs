@@ -79,17 +79,50 @@ internal sealed class GnuToolchain : CToolchain
 	/// and of the Visual Studio of the platform. The Clang itself is the newest one of the machine.
 	/// </summary>
 	/// <summary>
-	/// GCC 15 and 16 for x64 count wrongly in one kind of loop over vectors of ints in a build below SSE4.1
-	/// (DOCS.md, "Known issue: GCC 15 and 16 on x64"; Tests/Vectors fails with it). A bug of GCC's code
-	/// generator at -O2, seen with 15.2.0 and 16.2.1; 14.2.0 is right, and so is the test at -O3.
+	/// The confirmed bugs of GCC and Clang that a build can meet (DOCS.md has each with the versions it was
+	/// seen with; none is worked around). The compiler is asked for its version only when the build is of
+	/// a kind that has one.
 	/// </summary>
 	public override IReadOnlyList<string> KnownIssues(CBuildConfiguration configuration, SimdDescription simd, int optimizationLevel)
 	{
-		if (compiler != CCompiler.Gcc || configuration != CBuildConfiguration.Release || optimizationLevel != 2 || Architecture != TargetArchitecture.X64 || simd.IsSupported(InstructionSet.Sse41)) return [];
+		bool release = configuration == CBuildConfiguration.Release;
+		bool gcc = compiler == CCompiler.Gcc;
+		// GCC 15 and 16 for x64 count wrongly in one kind of loop over vectors of ints below SSE4.1, at -O2 (Tests/Vectors)
+		bool loopOfX64 = gcc && release && optimizationLevel == 2 && Architecture == TargetArchitecture.X64 && !simd.IsSupported(InstructionSet.Sse41);
+		// GCC 14 to 16 for RISC-V with the vector extension: unaligned reads of vectors, and vfmadd in spite of -ffp-contract=off
+		bool vectorsOfRisc = gcc && release && simd.IsSupported(InstructionSet.RiscVVector);
+		// SVE: GCC 12 folds svwhilele of two constants wrongly (at every level), LLVM 22 computes sveorv as 0 (optimized builds)
+		bool sve = simd.IsSupported(InstructionSet.ArmSve) && (gcc || release);
+		if (!loopOfX64 && !vectorsOfRisc && !sve) return [];
+
 		if (Locate() is not { } tool) return [];
-		string version = Run(tool, "-dumpfullversion", Directory.GetCurrentDirectory(), null).Output.Trim();
-		if (!Version.TryParse(version, out Version? parsed) || parsed.Major is not (15 or 16)) return [];
-		return [$"GCC {version}, which builds this program, has a known bug for x64 in release builds at level 2 below SSE4.1: a loop over Vector<int> or Vector512<int> values can count wrongly. --compiler clang and --simd-level x86-64-v2 or higher do not have it (DOCS.md, C target options)."];
+		string version = Run(tool, gcc ? "-dumpfullversion" : "-dumpversion", Directory.GetCurrentDirectory(), null).Output.Trim();
+		if (!Version.TryParse(version, out Version? parsed)) return [];
+
+		var issues = new List<string>();
+		if (gcc)
+		{
+			string name = $"GCC {version}, which builds this program,";
+			if (loopOfX64 && parsed.Major is 15 or 16)
+			{
+				issues.Add($"{name} has a known bug for x64 in release builds at level 2 below SSE4.1: a loop over Vector<int> or Vector512<int> values can count wrongly. --compiler clang and --simd-level x86-64-v2 or higher do not have it (DOCS.md, C target options).");
+			}
+			if (vectorsOfRisc && parsed.Major is >= 14 and <= 16)
+			{
+				const string avoided = " --compiler clang, --target llvm and a debug build do not have it (DOCS.md, --simd-level levels).";
+				issues.Add($"{name} has a known bug for RISC-V in release builds with the vector extension: it reads and writes a vector at an address that is no multiple of 8 with an instruction that needs an aligned one, and the program can end with a bus error there.{avoided}");
+				issues.Add($"{name} has a known bug for RISC-V in release builds with the vector extension: it joins a multiplication and an addition of float or double vectors into one instruction, so a result can differ from .NET in its last bit.{avoided}");
+			}
+			if (sve && parsed.Major == 12)
+			{
+				issues.Add($"{name} has a known bug with SVE: a mask of Sve.CreateWhileLessThanOrEqualMask* whose two numbers are constants is computed wrongly where the counter passes the largest number of its type. --compiler clang and --target llvm do not have it (DOCS.md, --simd-extension).");
+			}
+		}
+		else if (sve && release && parsed.Major == 22)
+		{
+			issues.Add($"Clang {version}, which builds this program, has a known bug in release builds with SVE: the XOR of all elements of a vector (Sve.XorAcross) can come out as 0. Clang 15 and 23 and a debug build do not have it (DOCS.md, --simd-extension).");
+		}
+		return issues;
 	}
 
 	public override string? PlatformNote

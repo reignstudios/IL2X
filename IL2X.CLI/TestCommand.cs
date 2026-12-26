@@ -527,6 +527,14 @@ internal static partial class TestCommand
 				VisualStudioEnvironment.For(SimdDescription.HostArchitecture, platform, out string? platformNote);
 				if (platformNote != null) Console.WriteLine("warning: " + platformNote);
 			}
+			var ofRun = new LlvmTargetDescription
+			{
+				Configuration = configuration == CBuildConfiguration.Debug ? LlvmBuildConfiguration.Debug : LlvmBuildConfiguration.Release,
+				Platform = platform,
+				Architecture = architecture,
+				Simd = simd
+			};
+			foreach (string issue in ofRun.KnownIssues()) Console.WriteLine("warning: " + issue);
 		}
 		else
 		{

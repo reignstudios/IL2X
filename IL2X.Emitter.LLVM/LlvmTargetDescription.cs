@@ -191,6 +191,26 @@ public sealed class LlvmTargetDescription : TargetDescription
 	}
 
 	/// <summary>
+	/// The confirmed bugs of the LLVM of the run that this build can meet, each as the text of a warning
+	/// (DOCS.md has them with the versions they were seen with; none is worked around).
+	/// </summary>
+	public IReadOnlyList<string> KnownIssues()
+	{
+		if (GenerateOnly || Configuration != LlvmBuildConfiguration.Release || !Simd.IsSupported(InstructionSet.ArmSve)) return [];
+		LlvmVersion llvm = Llvm;
+		var issues = new List<string>();
+		if (llvm.Major == 22)
+		{
+			issues.Add($"LLVM 22 ({llvm.Text}), which builds this program, has a known bug in release builds with SVE: the XOR of all elements of a vector (Sve.XorAcross) can come out as 0. LLVM 15 and 23 and a debug build do not have it (DOCS.md, --simd-extension).");
+		}
+		if (ForWindows && Architecture == TargetArchitecture.Arm64 && llvm.Major is 22 or 23)
+		{
+			issues.Add($"LLVM {llvm.Major} ({llvm.Text}), which builds this program, has a known bug for Windows on ARM64 in release builds with SVE: an exception that passes a function with stack memory of a size known only at run time (stackalloc) can end the program (exit code 0xC00000AA). The C target with --compiler clang and a debug build do not have it (DOCS.md, --simd-extension).");
+		}
+		return issues;
+	}
+
+	/// <summary>
 	/// The LLVM the IR of the run is written for: the one of the Clang that builds it, or the newest form
 	/// when the run only generates code.
 	/// </summary>
