@@ -53,7 +53,7 @@ internal sealed class MsvcToolchain : CToolchain
 	/// <summary>The Visual Studio of the platform, set up for the processor; <paramref name="note"/> says when it is another one because the machine does not have it.</summary>
 	private VisualStudioEnvironment? Environment(out string? note) => VisualStudioEnvironment.For(Architecture, Platform, out note);
 
-	public override IReadOnlyList<string> KnownIssues(CBuildConfiguration configuration) =>
+	public override IReadOnlyList<string> KnownIssues(CBuildConfiguration configuration, SimdDescription simd, int optimizationLevel) =>
 		Environment(out _)?.KnownCompilerIssues(configuration == CBuildConfiguration.Release) ?? [];
 
 	public override string? PlatformNote

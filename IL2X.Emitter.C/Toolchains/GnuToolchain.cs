@@ -78,6 +78,20 @@ internal sealed class GnuToolchain : CToolchain
 	/// On Windows, Clang uses the headers and libraries of Visual Studio, those of the processor it builds for
 	/// and of the Visual Studio of the platform. The Clang itself is the newest one of the machine.
 	/// </summary>
+	/// <summary>
+	/// GCC 15 and 16 for x64 count wrongly in one kind of loop over vectors of ints in a build below SSE4.1
+	/// (DOCS.md, "Known issue: GCC 15 and 16 on x64"; Tests/Vectors fails with it). A bug of GCC's code
+	/// generator at -O2, seen with 15.2.0 and 16.2.1; 14.2.0 is right, and so is the test at -O3.
+	/// </summary>
+	public override IReadOnlyList<string> KnownIssues(CBuildConfiguration configuration, SimdDescription simd, int optimizationLevel)
+	{
+		if (compiler != CCompiler.Gcc || configuration != CBuildConfiguration.Release || optimizationLevel != 2 || Architecture != TargetArchitecture.X64 || simd.IsSupported(InstructionSet.Sse41)) return [];
+		if (Locate() is not { } tool) return [];
+		string version = Run(tool, "-dumpfullversion", Directory.GetCurrentDirectory(), null).Output.Trim();
+		if (!Version.TryParse(version, out Version? parsed) || parsed.Major is not (15 or 16)) return [];
+		return [$"GCC {version}, which builds this program, has a known bug for x64 in release builds at level 2 below SSE4.1: a loop over Vector<int> or Vector512<int> values can count wrongly. --compiler clang and --simd-level x86-64-v2 or higher do not have it (DOCS.md, C target options)."];
+	}
+
 	public override string? PlatformNote
 	{
 		get

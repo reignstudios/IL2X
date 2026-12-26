@@ -520,15 +520,20 @@ internal static partial class TestCommand
 		}
 
 		// said once for the run, not for every test: the machine does not have the Visual Studio of the platform
-		if (OperatingSystem.IsWindows() && platform.IsWindows && compiler != CCompiler.Gcc)
+		if (compiler == null)
 		{
-			var ofPlatform = VisualStudioEnvironment.For(compiler == null ? SimdDescription.HostArchitecture : architecture, platform, out string? platformNote);
-			if (platformNote != null) Console.WriteLine("warning: " + platformNote);
-			// and the known bugs of an old compiler of Microsoft, which the tests that meet them fail with
-			if (compiler == CCompiler.Msvc)
+			if (OperatingSystem.IsWindows() && platform.IsWindows)
 			{
-				foreach (string issue in ofPlatform?.KnownCompilerIssues(configuration == CBuildConfiguration.Release) ?? []) Console.WriteLine("warning: " + issue);
+				VisualStudioEnvironment.For(SimdDescription.HostArchitecture, platform, out string? platformNote);
+				if (platformNote != null) Console.WriteLine("warning: " + platformNote);
 			}
+		}
+		else
+		{
+			// and the known bugs of the compiler of the run, which the tests that meet them fail with
+			var ofRun = CToolchain.Create(compiler.Value, options);
+			if (ofRun.PlatformNote is { } platformNote) Console.WriteLine("warning: " + platformNote);
+			foreach (string issue in ofRun.KnownIssues(configuration, simd, optimizationLevel)) Console.WriteLine("warning: " + issue);
 		}
 
 		// ---- compile and run ----

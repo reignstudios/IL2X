@@ -164,7 +164,7 @@ public abstract class CToolchain
 	/// a warning that is printed without --verbose. The build goes on all the same (a decision of the owner):
 	/// such a bug is documented in DOCS.md and not worked around.
 	/// </summary>
-	public virtual IReadOnlyList<string> KnownIssues(CBuildConfiguration configuration) => [];
+	public virtual IReadOnlyList<string> KnownIssues(CBuildConfiguration configuration, SimdDescription simd, int optimizationLevel) => [];
 
 	public abstract CBuildResult Build(CBuildRequest request);
 
