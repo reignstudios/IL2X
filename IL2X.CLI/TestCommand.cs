@@ -522,8 +522,13 @@ internal static partial class TestCommand
 		// said once for the run, not for every test: the machine does not have the Visual Studio of the platform
 		if (OperatingSystem.IsWindows() && platform.IsWindows && compiler != CCompiler.Gcc)
 		{
-			VisualStudioEnvironment.For(compiler == null ? SimdDescription.HostArchitecture : architecture, platform, out string? platformNote);
+			var ofPlatform = VisualStudioEnvironment.For(compiler == null ? SimdDescription.HostArchitecture : architecture, platform, out string? platformNote);
 			if (platformNote != null) Console.WriteLine("warning: " + platformNote);
+			// and the known bugs of an old compiler of Microsoft, which the tests that meet them fail with
+			if (compiler == CCompiler.Msvc)
+			{
+				foreach (string issue in ofPlatform?.KnownCompilerIssues(configuration == CBuildConfiguration.Release) ?? []) Console.WriteLine("warning: " + issue);
+			}
 		}
 
 		// ---- compile and run ----

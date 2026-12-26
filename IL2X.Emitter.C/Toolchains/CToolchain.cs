@@ -159,6 +159,13 @@ public abstract class CToolchain
 	/// </summary>
 	public virtual string? PlatformNote => null;
 
+	/// <summary>
+	/// The known bugs of the compiler of this build that can change what a program computes, one text each, for
+	/// a warning that is printed without --verbose. The build goes on all the same (a decision of the owner):
+	/// such a bug is documented in DOCS.md and not worked around.
+	/// </summary>
+	public virtual IReadOnlyList<string> KnownIssues(CBuildConfiguration configuration) => [];
+
 	public abstract CBuildResult Build(CBuildRequest request);
 
 	/// <summary>
