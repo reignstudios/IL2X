@@ -426,7 +426,7 @@ static void il2x_require_system_version(void)
 	if (major >= IL2X_MACOS_VERSION || major == 10) return;
 #ifndef IL2X_NO_STDIO
 	fprintf(stderr, "IL2X: this program was built for macOS " IL2X_VERSION_TEXT(IL2X_MACOS_VERSION)
-		" or later (--platform macos-" IL2X_VERSION_TEXT(IL2X_MACOS_VERSION) ") and this system is macOS %s\n", said);
+		" or later (--platform mac-" IL2X_VERSION_TEXT(IL2X_MACOS_VERSION) ") and this system is macOS %s\n", said);
 	fflush(stderr);
 #endif
 #endif

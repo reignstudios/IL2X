@@ -27,8 +27,8 @@ This projects focus is on translating .NET IL for non-supported .NET targets & p
 ## Project libraries
 * IL2X.Core: .NET IL compiler lib shared by every emitter
 * IL2X.Emitter.C: The C emitter and its C toolchains
-* IL2X.Emitter.LLVM: The LLVM emitter (`--target llvm`, under construction) and its toolchain
-* IL2X.Emitter.Java: The Java emitter (`--target java`, under construction): class files of the JVM in a jar
+* IL2X.Emitter.LLVM: The LLVM emitter (`--compiler llvm`, under construction) and its toolchain
+* IL2X.Emitter.Java: The Java emitter (`--compiler javac`, under construction): class files of the JVM in a jar
 * IL2X.CLI: CLI interface for IL2X.Core and the emitters (builds `il2x.exe` on Windows, `il2x` on Linux and macOS)
 * IL2X.CoreLib.Common: The CoreLib & runtime files the targets share (a folder of files, not a library)
 * IL2X.CoreLib.C: The IL2X CoreLib & runtime base of the C target (builds `IL2X.CoreLib.C.dll` from the shared files and its own)
@@ -61,18 +61,20 @@ il2x publish App.dll --output out             # write to out instead of il2x nex
 il2x publish App.dll --configuration debug    # not optimized, with debug information
 il2x help publish                             # every option of publish (il2x help test for the tests)
 
-# Targets and compilers
+# Compilers: the compiler says what is generated
 il2x publish App.dll --compiler clang         # C built with Clang (msvc or clang on Windows, gcc or clang elsewhere)
-il2x publish App.dll --target llvm            # LLVM IR, built with Clang
-il2x publish App.dll --target llvm --optimization-level 3    # -O3 (2 is the default; also for C with clang and gcc)
-il2x publish App.dll --target java            # a jar for the JVM (java -jar), a subset without unsafe code
+il2x publish App.dll --compiler msvc-14.29    # C built with that Visual C++ (clang-22 and gcc-16 work the same way)
+il2x publish App.dll --compiler llvm          # LLVM IR, built with the Clang of an LLVM
+il2x publish App.dll --compiler llvm --optimization-level 3  # -O3 (2 is the default; also for C with clang and gcc)
+il2x publish App.dll --compiler javac         # a jar for the JVM (java -jar), a subset without unsafe code
+il2x publish App.dll --compiler javac --target jvm-17        # the Java the jar is for (17 is the default)
 il2x publish App.dll --no-build               # only generate the code and compile it yourself
 il2x publish App.dll --ide vs                 # also write Visual Studio projects for the generated C
 
 # Platforms and processors
 il2x publish App.dll --platform win-7         # a program for Windows 7 and later, with the calls of Windows 7
-il2x publish App.dll --platform wasm          # WebAssembly; needs the Emscripten SDK
-il2x publish App.dll --platform linux-standard-7 --no-build  # the code of a program for another system
+il2x publish App.dll --platform wasm-2.0 --arch none         # WebAssembly; needs the Emscripten SDK
+il2x publish App.dll --platform mac-26 --no-build            # the code of a program for another system
 il2x publish App.dll --arch arm64             # another processor, where the compiler builds for it
 
 # SIMD (without an option a program has no intrinsics)
@@ -87,4 +89,5 @@ il2x publish App.dll --gc none                # no collector: nothing is freed
 # The tests of the compiler
 il2x test                                     # compile and run every test with the first compiler installed
 il2x test --compiler clang --filter Arithmetic   # one compiler, the tests with that text in their name
+il2x test --compiler llvm                     # the tests as LLVM IR (--compiler javac: as jars, run by a Java)
 ```

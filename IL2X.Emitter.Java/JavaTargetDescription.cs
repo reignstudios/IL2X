@@ -2,7 +2,7 @@ namespace IL2X.Emitter.Java;
 
 /// <summary>
 /// Options of the Java target: the program becomes class files of the JVM in one jar, which any Java of
-/// the release the compiler names (<c>--compiler javac-17</c>), or a newer one, runs with <c>java -jar</c>. The compiler writes the class
+/// the release the run names (<c>--target jvm-17</c>), or a newer one, runs with <c>java -jar</c>. The compiler writes the class
 /// files itself: no Java source, no Java compiler, and publishing needs no Java on the machine.
 ///
 /// The target is a subset of IL2X: unsafe code is not compiled, and the core library is one of its own
@@ -14,7 +14,7 @@ public sealed class JavaTargetDescription : TargetDescription
 
 	public override string CoreLibFileName => "IL2X.CoreLib.Java.dll";
 
-	/// <summary>The release of Java the class files are written for (<c>--compiler javac-17</c>).</summary>
+	/// <summary>The release of Java the class files are written for (<c>--target jvm-17</c>).</summary>
 	public JavaVersion Version { get; set; } = JavaVersion.Default;
 
 	/// <summary>

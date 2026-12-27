@@ -3,8 +3,8 @@ using System.Text.RegularExpressions;
 namespace IL2X.Emitter.Java;
 
 /// <summary>
-/// The release of Java a program is written for (the one <c>--compiler</c> names: 17 for <c>javac</c> and
-/// <c>javac-17</c>), and the one place that knows what a release has. The emitter writes what the newest
+/// The release of Java a program is written for (the one <c>--target</c> names: 17 for <c>jvm-17</c>, and
+/// the newest one without the option), and the one place that knows what a release has. The emitter writes what the newest
 /// JVM runs best. Where an older one needs something else, this gets a member that names the first release
 /// with the newer form, and the place that writes the class asks that member: no release number is compared
 /// anywhere else.
@@ -15,26 +15,25 @@ namespace IL2X.Emitter.Java;
 /// </summary>
 public readonly partial record struct JavaVersion(int Release)
 {
-	/// <summary>The release the Java target is written for today, and the oldest it accepts.</summary>
+	/// <summary>The release the Java target is written for without <c>--target</c>: the newest it has, which is also the oldest today.</summary>
 	public static JavaVersion Default => new(17);
 
 	/// <summary>The releases the Java target writes class files for, the oldest first.</summary>
 	public static IReadOnlyList<JavaVersion> All { get; } = [new(17)];
 
 	/// <summary>
-	/// The names <c>--compiler</c> takes for the Java target: <c>javac</c> for the default release and
-	/// <c>javac-&lt;release&gt;</c> for each one. No Java compiler runs: the name says which Java the class
-	/// files are written for, as the name of a C compiler says whose C the files are.
+	/// The values <c>--target</c> takes: <c>jvm-&lt;release&gt;</c> for each release. The option names the
+	/// runtime of a program whose compiler (<c>--compiler javac</c>) has one apart from itself: the JVM the
+	/// class files are written for. No Java compiler runs. Without the option it is <see cref="Default"/>.
 	/// </summary>
-	public static string CompilerNames => "javac, " + string.Join(", ", All.Select(version => "javac-" + version.Release));
+	public static string TargetNames => string.Join(", ", All.Select(version => "jvm-" + version.Release));
 
-	/// <summary>The release a value of <c>--compiler</c> names, or null when it names none.</summary>
-	public static JavaVersion? OfCompiler(string name)
+	/// <summary>The release a value of <c>--target</c> names, or null when it names none.</summary>
+	public static JavaVersion? OfTarget(string name)
 	{
-		if (name.Equals("javac", StringComparison.OrdinalIgnoreCase)) return Default;
 		foreach (var version in All)
 		{
-			if (name.Equals("javac-" + version.Release, StringComparison.OrdinalIgnoreCase)) return version;
+			if (name.Equals("jvm-" + version.Release, StringComparison.OrdinalIgnoreCase)) return version;
 		}
 		return null;
 	}

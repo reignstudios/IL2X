@@ -22,8 +22,9 @@ public enum LlvmBuildConfiguration
 /// Options of the LLVM target: the program becomes LLVM IR (text, one module per type) that Clang compiles
 /// and links, together with the runtime, which is C for this target too.
 ///
-/// The Clang is found, not named, and the target has no option for another: on Windows the one of the LLVM
-/// toolset of Visual Studio, on Linux the one on the PATH.
+/// The Clang is found, not named with its file: on Windows the one of the LLVM toolset of Visual Studio, on
+/// Linux and macOS the one on the PATH. A version behind the name of the compiler (<c>--compiler llvm-22</c>,
+/// <see cref="ClangVersion"/>) picks among the Clangs that are found there.
 /// </summary>
 public sealed class LlvmTargetDescription : TargetDescription
 {
@@ -205,7 +206,7 @@ public sealed class LlvmTargetDescription : TargetDescription
 		}
 		if (ForWindows && Architecture == TargetArchitecture.Arm64 && llvm.Major is 22 or 23)
 		{
-			issues.Add($"LLVM {llvm.Major} ({llvm.Text}), which builds this program, has a known bug for Windows on ARM64 in release builds with SVE: an exception that passes a function with stack memory of a size known only at run time (stackalloc) can end the program (exit code 0xC00000AA). The C target with --compiler clang and a debug build do not have it (DOCS.md, --simd-extension).");
+			issues.Add($"LLVM {llvm.Major} ({llvm.Text}), which builds this program, has a known bug for Windows on ARM64 in release builds with SVE: an exception that passes a function with stack memory of a size known only at run time (stackalloc) can end the program (exit code 0xC00000AA). --compiler clang and a debug build do not have it (DOCS.md, --simd-extension).");
 		}
 		return issues;
 	}
@@ -225,28 +226,101 @@ public sealed class LlvmTargetDescription : TargetDescription
 		? LlvmSimd.OfClang(clang, Toolchains.LlvmCross.For(Architecture).Compile + LlvmSimd.ClangOptions(Simd, mac: true))
 		: null;
 
+	private static CompilerVersion? clangVersion;
+	private static (string? Clang, string? Problem)? picked;
+
+	/// <summary>
+	/// The version that was named behind the name of the compiler (<c>--compiler llvm-22</c>, <c>llvm-22.1</c>):
+	/// the newest Clang of the machine whose version begins with it builds, and a machine without one is an
+	/// error that lists what it has. The version is the one the Clang reports, so on macOS it is the number
+	/// Apple gives its Clang. Null for the Clang the target finds without it. A run has one compiler, so this
+	/// is one value for the process, which every place that looks for the Clang or a tool beside it reads.
+	/// </summary>
+	public static CompilerVersion? ClangVersion
+	{
+		get => clangVersion;
+		set
+		{
+			clangVersion = value;
+			picked = null;
+		}
+	}
+
+	/// <summary>
+	/// The Clang of <see cref="ClangVersion"/>: among the Clangs of all Visual Studio installations on Windows,
+	/// and elsewhere among what the PATH has as clang or clang-&lt;version&gt;. Without one, what the machine has.
+	/// On Linux and macOS also the Clang of a run that named no version: the newest of the PATH.
+	/// </summary>
+	private static (string? Clang, string? Problem) Picked
+	{
+		get
+		{
+			if (picked is { } known) return known;
+			if (clangVersion == null)
+			{
+				picked = (InstalledCompilers.NewestOnPath("clang", file => InstalledCompilers.VersionOfClang(file)), null);
+				return picked.Value;
+			}
+			var version = clangVersion;
+			var installed = new List<InstalledCompiler>();
+			foreach (string file in OperatingSystem.IsWindows() ? VisualStudioEnvironment.LlvmToolsOfInstallations("clang") : InstalledCompilers.OnPath("clang"))
+			{
+				if (InstalledCompilers.VersionOfClang(file) is { } reported) installed.Add(new InstalledCompiler(file, reported));
+			}
+			string? clang = InstalledCompilers.Newest(installed, version)?.Path;
+			string? problem = clang != null ? null
+				: $"Clang {version} (--compiler llvm-{version}), which was not found: "
+					+ (OperatingSystem.IsWindows() ? $"the Visual Studio installations of this machine have Clang {InstalledCompilers.Versions(installed)}"
+						: $"the PATH has Clang {InstalledCompilers.Versions(installed)} (clang, clang-<version>)");
+			picked = (clang, problem);
+			return (clang, problem);
+		}
+	}
+
 	/// <summary>What to say when <see cref="FindClang"/> finds nothing.</summary>
-	internal static string ClangNotFound => OperatingSystem.IsWindows()
-		? "the Clang of Visual Studio, which was not found: install its component 'C++ Clang tools for Windows'"
-		: "Clang, which was not found on the PATH";
+	internal static string ClangNotFound => clangVersion != null ? Picked.Problem ?? ""
+		: OperatingSystem.IsWindows()
+			? "the Clang of Visual Studio, which was not found: install its component 'C++ Clang tools for Windows'"
+			: "Clang, which was not found on the PATH";
 
-	/// <summary>The Clang of this machine: the clang.exe of the LLVM toolset of Visual Studio on Windows, the one on the PATH elsewhere. Null when there is none.</summary>
-	internal static string? FindClang() => OperatingSystem.IsWindows()
+	/// <summary>
+	/// The Clang of this machine: the clang.exe of the LLVM toolset of the newest Visual Studio on Windows,
+	/// the newest of the PATH elsewhere (clang, clang-&lt;version&gt;), or the newest one of the version that
+	/// was named (<see cref="ClangVersion"/>). Null when there is none.
+	/// </summary>
+	internal static string? FindClang() => clangVersion == null && OperatingSystem.IsWindows()
 		? VisualStudioEnvironment.Current?.FindLlvmTool("clang")
-		: ToolRunner.FindOnPath("clang", Environment.GetEnvironmentVariable("PATH"));
+		: Picked.Clang;
 
-	/// <summary>A tool that comes with <see cref="FindClang"/> (llvm-ar, ld.lld), or null.</summary>
-	internal static string? FindLlvmTool(string name) => OperatingSystem.IsWindows()
-		? VisualStudioEnvironment.Current?.FindLlvmTool(name)
-		: ToolRunner.FindOnPath(name, Environment.GetEnvironmentVariable("PATH"));
+	/// <summary>
+	/// A tool that comes with <see cref="FindClang"/> (llvm-ar, ld.lld), or null. A tool of an LLVM reads only
+	/// what its own LLVM wrote (the linker of LLVM 15 refuses the IR of Clang 23), so on a machine with more
+	/// than one Clang it is taken from beside the Clang of the run and from nowhere else.
+	/// </summary>
+	internal static string? FindLlvmTool(string name)
+	{
+		if ((clangVersion != null || !OperatingSystem.IsWindows()) && FindClang() is string clang)
+		{
+			// the tools of a Clang lie beside it, or beside the file its name leads to
+			foreach (string file in new[] { clang, InstalledCompilers.RealPath(clang) })
+			{
+				if (ToolRunner.FindOnPath(name, Path.GetDirectoryName(file)) is string beside) return beside;
+			}
+			bool ofLlvm = name.StartsWith("llvm-", StringComparison.Ordinal) || name == "ld.lld";
+			if (OperatingSystem.IsWindows() || (ofLlvm && InstalledCompilers.OnPath("clang").Count > 1)) return null;
+		}
+		return OperatingSystem.IsWindows()
+			? VisualStudioEnvironment.Current?.FindLlvmTool(name)
+			: ToolRunner.FindOnPath(name, Environment.GetEnvironmentVariable("PATH"));
+	}
 
 	/// <summary>The environment the tools run in: the one of Visual Studio on Windows, the one of this process elsewhere.</summary>
 	internal static IReadOnlyDictionary<string, string>? ToolEnvironment => OperatingSystem.IsWindows() ? VisualStudioEnvironment.Current?.Variables : null;
 
 	/// <summary>
 	/// The Visual Studio whose headers and libraries a program for a Windows platform is built with, by the
-	/// Clang of the newest one (<see cref="VisualStudioEnvironment"/>: 2017 for win-xp and win-vista, 2019 for
-	/// win-7 and win-8). Null where the machine is no Windows; <paramref name="note"/> says when the machine
+	/// Clang of the run (<see cref="VisualStudioEnvironment"/>: Visual C++ up to 14.1x, of 2017, for win-xp
+	/// and win-vista, up to 14.2x, of 2019, for win-7 and win-8). Null where the machine is no Windows; <paramref name="note"/> says when the machine
 	/// does not have the Visual Studio of the platform and the newest one builds it.
 	/// </summary>
 	internal static VisualStudioEnvironment? VisualStudioFor(PlatformDescription platform, out string? note)

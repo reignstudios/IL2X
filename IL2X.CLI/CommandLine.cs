@@ -1,4 +1,5 @@
 using IL2X.Core;
+using IL2X.Core.Toolchains;
 using IL2X.Emitter.C;
 using IL2X.Emitter.C.Toolchains;
 using IL2X.Emitter.Java;
@@ -12,7 +13,7 @@ internal sealed class UsageException : Exception
 	public UsageException(string message) : base(message) { }
 }
 
-/// <summary>The emit backends <c>--target</c> can name.</summary>
+/// <summary>What a run generates. The compiler of the run says which (<c>--compiler</c>): a C compiler, <c>llvm</c> or <c>javac</c>.</summary>
 internal enum EmitTarget
 {
 	C,
@@ -115,29 +116,34 @@ internal sealed class SimdOptions
 }
 
 /// <summary>
-/// What a run compiles for, from <see cref="SystemOptions"/>: the platform, the processor, and what
-/// <c>--compiler</c> named for the target of the run.
+/// What a run compiles for and with, from <see cref="SystemOptions"/>: what is generated, the platform, the
+/// processor, and what <c>--compiler</c> and <c>--target</c> named.
 /// </summary>
+/// <param name="Target">What the run generates, which the compiler says: C for a C compiler, LLVM IR for <c>llvm</c>, class files for <c>javac</c>.</param>
 /// <param name="Architecture">The processor. For a platform without one (wasm, asmjs, pnacl) it is the one of this machine, which nothing reads.</param>
 /// <param name="ArchitectureNamed">Whether <c>--arch</c> named a processor.</param>
-/// <param name="Compiler">C target: the compiler that was named, or the one of a hosted platform; null when the run looks for one.</param>
-/// <param name="Java">Java target: the release of Java the class files are written for.</param>
-internal sealed record SystemChoice(PlatformDescription Platform, TargetArchitecture Architecture, bool ArchitectureNamed, CCompiler? Compiler, JavaVersion Java);
+/// <param name="Compiler">C: the compiler that was named, or the one of a hosted platform; null when the run looks for one.</param>
+/// <param name="CompilerVersion">The version behind the name of the compiler (<c>msvc-14.29</c>, <c>llvm-22</c>), or null for the newest.</param>
+/// <param name="Java">Java: the release of Java the class files are written for (<c>--target jvm-17</c>).</param>
+internal sealed record SystemChoice(EmitTarget Target, PlatformDescription Platform, TargetArchitecture Architecture, bool ArchitectureNamed, CCompiler? Compiler, CompilerVersion? CompilerVersion, JavaVersion Java);
 
 /// <summary>
-/// The three options that say what a program is built for and with, which mean the same for every target:
-/// <c>--platform</c> (the system: win-11, macos-26, wasm; auto is this machine), <c>--compiler</c> (msvc,
-/// clang, gcc, javac) and <c>--arch</c> (the processor: x64, arm64; none for a platform without one). They
-/// are kept as the texts the command line has until <see cref="Resolve"/> reads them together, since each
-/// depends on the others wherever it stands. A run compiles for one of each: a list or a second one is an error.
+/// The options that say what a program is built for and with, which mean the same whatever is generated:
+/// <c>--platform</c> (the system: win-11, mac-26, wasm-2.0; auto is this machine), <c>--compiler</c> (the
+/// tool, which also says what is generated: msvc, clang and gcc write C, llvm LLVM IR, javac class files;
+/// msvc-14.29 or clang-22 names its version), <c>--arch</c> (the processor: x64, arm64; none for a platform
+/// without one) and <c>--target</c> (the runtime where it is apart from the compiler: jvm-17 for javac).
+/// They are kept as the texts the command line has until <see cref="Resolve"/> reads them together, since
+/// each depends on the others wherever it stands. A run compiles for one of each: a list or a second one is an error.
 /// </summary>
 internal sealed class SystemOptions
 {
 	private string? platform;
 	private string? compiler;
 	private string? architecture;
+	private string? runtime;
 
-	/// <summary>Takes <paramref name="option"/> when it is one of the three. Returns false when it is not.</summary>
+	/// <summary>Takes <paramref name="option"/> when it is one of the four. Returns false when it is not.</summary>
 	public bool TryRead(string option, ArgumentReader reader)
 	{
 		switch (option)
@@ -145,6 +151,7 @@ internal sealed class SystemOptions
 			case "--platform": platform = One(option, platform, reader.Value(option), "platform"); return true;
 			case "--compiler": compiler = One(option, compiler, reader.Value(option), "compiler"); return true;
 			case "--arch": architecture = One(option, architecture, reader.Value(option), "processor"); return true;
+			case "--target": runtime = One(option, runtime, reader.Value(option), "runtime"); return true;
 			default: return false;
 		}
 	}
@@ -158,13 +165,16 @@ internal sealed class SystemOptions
 	}
 
 	/// <summary>
-	/// Reads the three options for a target. Without <c>--platform</c>, or with <c>--platform auto</c>, the
-	/// platform is the one of this machine, and an error where the machine has none. Without <c>--arch</c> the
-	/// processor is the one of this machine, or the one processor of a platform that has only one. A platform
-	/// and a processor that do not exist together, and a compiler that does not build for the platform, are errors.
+	/// Reads the options together. The compiler says what is generated, and C without one. Without
+	/// <c>--platform</c>, or with <c>--platform auto</c>, the platform is the one of this machine, and an error
+	/// where the machine has none. Without <c>--arch</c> the processor is the one of this machine, or the one
+	/// processor of a platform that has only one. A platform and a processor that do not exist together, a
+	/// compiler that does not build for the platform, and a runtime for a compiler that has none apart from
+	/// itself are errors.
 	/// </summary>
-	public SystemChoice Resolve(EmitTarget target)
+	public SystemChoice Resolve()
 	{
+		var (target, namedCompiler, version) = CommandLine.ParseCompiler(compiler);
 		bool noProcessor = architecture != null && architecture.Equals("none", StringComparison.OrdinalIgnoreCase);
 		TargetArchitecture? named = architecture == null || noProcessor ? null : CommandLine.ParseArchitecture(architecture);
 		var machine = SimdDescription.HostArchitecture;
@@ -172,7 +182,7 @@ internal sealed class SystemOptions
 		PlatformDescription resolved;
 		if (platform == null || platform.Equals(PlatformDescription.AutoName, StringComparison.OrdinalIgnoreCase))
 		{
-			if (noProcessor) throw new UsageException("--arch none is for a platform without a processor (wasm, asmjs, pnacl), and the platform of this machine has one: name the platform with --platform");
+			if (noProcessor) throw new UsageException("--arch none is for a platform without a processor (wasm-2.0, asmjs, pnacl), and the platform of this machine has one: name the platform with --platform");
 			resolved = PlatformDescription.Auto(named ?? machine, out string problem)
 				?? throw new UsageException(char.ToUpperInvariant(problem[0]) + problem[1..]);
 		}
@@ -193,27 +203,28 @@ internal sealed class SystemOptions
 
 		CCompiler? cCompiler = null;
 		var java = JavaVersion.Default;
-		switch (target)
+		if (target == EmitTarget.Java)
 		{
-			case EmitTarget.C:
-				cCompiler = compiler != null ? CommandLine.ParseCompiler(compiler) : HostedPlatform.CompilerOf(resolved);
-				// what does not go together is an error of the command line, before anything is read or built
-				if (new CTargetDescription { Platform = resolved, Architecture = processor, Compiler = cCompiler, GenerateOnly = true }.PlatformProblem() is { } mismatch)
-					throw new UsageException(mismatch);
-				break;
-			case EmitTarget.Llvm:
-				if (compiler != null && !compiler.Equals("clang", StringComparison.OrdinalIgnoreCase))
-					throw new UsageException($"The compiler of the LLVM target is clang, not '{compiler}': {CommandLine.OwnClang}");
-				break;
-			case EmitTarget.Java:
-				if (compiler != null)
-				{
-					java = JavaVersion.OfCompiler(compiler)
-						?? throw new UsageException($"Unknown compiler '{compiler}' of the Java target (expected one of {JavaVersion.CompilerNames}). It names the Java the class files are written for; no Java compiler runs.");
-				}
-				break;
+			if (runtime != null)
+			{
+				java = JavaVersion.OfTarget(runtime)
+					?? throw new UsageException($"Unknown target '{runtime}' (expected {JavaVersion.TargetNames}). It names the Java the class files of --compiler javac are written for; without it that is the newest one IL2X has.");
+			}
 		}
-		return new SystemChoice(resolved, processor, named != null, cCompiler, java);
+		else if (runtime != null)
+		{
+			string with = compiler != null ? "--compiler " + compiler : "a run without --compiler, which writes C";
+			throw new UsageException($"--target names the runtime of a program whose compiler has one apart from itself: the JVM of --compiler javac ({JavaVersion.TargetNames}). It cannot be used with {with}: what a C compiler or llvm builds runs without one");
+		}
+
+		if (target == EmitTarget.C)
+		{
+			cCompiler = namedCompiler ?? HostedPlatform.CompilerOf(resolved);
+			// what does not go together is an error of the command line, before anything is read or built
+			if (new CTargetDescription { Platform = resolved, Architecture = processor, Compiler = cCompiler, CompilerVersion = version, GenerateOnly = true }.PlatformProblem() is { } mismatch)
+				throw new UsageException(mismatch);
+		}
+		return new SystemChoice(target, resolved, processor, named != null, cCompiler, version, java);
 	}
 }
 
@@ -277,44 +288,49 @@ internal static class CommandLine
 	}
 
 	/// <summary>
-	/// The value of <c>--compiler</c> for the C target: msvc, clang or gcc for a system of a machine, and the
-	/// compiler of a hosted platform by the name its SDK has for it. A hosted platform needs no naming of its
-	/// compiler: it has one.
+	/// The value of <c>--compiler</c>, which says what a run generates and what builds it: msvc, clang or gcc
+	/// for C; the compiler of a hosted platform by the name its SDK has for it (such a platform needs no
+	/// naming of its compiler: it has one); llvm for LLVM IR, which the Clang of an LLVM builds; javac for
+	/// the class files of a JVM. msvc, clang, gcc and llvm can have a version behind them (msvc-14.29,
+	/// clang-22), which is matched against the compilers of the machine when the program is built. Without
+	/// the option (null) the run generates C and looks for a compiler itself.
 	/// </summary>
-	public static CCompiler ParseCompiler(string value)
+	public static (EmitTarget Target, CCompiler? Compiler, CompilerVersion? Version) ParseCompiler(string? value)
 	{
-		string name = value.Trim();
-		return name.ToLowerInvariant() switch
+		if (value == null) return (EmitTarget.C, null, null);
+		string name = value.Trim().ToLowerInvariant();
+		switch (name)
 		{
-			"msvc" or "vc" or "vc++" or "cl" => CCompiler.Msvc,
-			"clang" => CCompiler.Clang,
-			"gcc" => CCompiler.Gcc,
-			"emcc" => CCompiler.Wasm,
-			"emcc-fastcomp" => CCompiler.AsmJs,
-			"pnacl-clang" => CCompiler.PNaCl,
-			"nacl-clang" => CCompiler.NaCl,
-			_ => throw new UsageException($"Unknown C compiler '{name}' (expected msvc, clang or gcc; a hosted platform has its own: emcc for wasm, emcc-fastcomp for asmjs, nacl-clang for nacl, pnacl-clang for pnacl)")
+			case "emcc": return (EmitTarget.C, CCompiler.Wasm, null);
+			case "emcc-fastcomp": return (EmitTarget.C, CCompiler.AsmJs, null);
+			case "pnacl-clang": return (EmitTarget.C, CCompiler.PNaCl, null);
+			case "nacl-clang": return (EmitTarget.C, CCompiler.NaCl, null);
+			case "javac": return (EmitTarget.Java, null, null);
+		}
+
+		int dash = name.IndexOf('-');
+		string tool = dash < 0 ? name : name[..dash];
+		(EmitTarget Target, CCompiler? Compiler)? known = tool switch
+		{
+			"msvc" or "vc" or "vc++" or "cl" => (EmitTarget.C, CCompiler.Msvc),
+			"clang" => (EmitTarget.C, CCompiler.Clang),
+			"gcc" => (EmitTarget.C, CCompiler.Gcc),
+			"llvm" => (EmitTarget.Llvm, null),
+			_ => null
 		};
+		if (known is not { } found)
+		{
+			throw new UsageException($"Unknown compiler '{value.Trim()}' (expected msvc, clang or gcc, which write C; llvm, which writes LLVM IR; or javac, which writes the class files of a JVM. "
+				+ "msvc, clang, gcc and llvm can name their version: msvc-14.29, clang-22. A hosted platform has its own compiler: emcc for wasm-2.0, emcc-fastcomp for asmjs, nacl-clang for nacl, pnacl-clang for pnacl)");
+		}
+		if (dash < 0) return (found.Target, found.Compiler, null);
+		var version = CompilerVersion.Parse(name[(dash + 1)..])
+			?? throw new UsageException($"Unknown version '{name[(dash + 1)..]}' of the compiler {tool} (expected one to three numbers, as in {tool}-14 or {tool}-14.29: the newest compiler of the machine whose version begins with them builds)");
+		return (found.Target, found.Compiler, version);
 	}
 
 	/// <summary>Where the Clang of the LLVM target comes from, for messages.</summary>
-	public const string OwnClang = "the LLVM target builds with a Clang it finds on its own: the one of the Visual Studio LLVM toolset on Windows, the one on the PATH on Linux and macOS";
-
-	/// <summary>
-	/// The value of <c>--target</c>, the emit backend of the run. A run compiles for one target, so the option
-	/// given a second time is an error (<paramref name="given"/> says whether an earlier one was read).
-	/// </summary>
-	public static EmitTarget ParseTarget(string value, bool given)
-	{
-		if (given) throw new UsageException("--target was given more than once. A run compiles for one target; run once for each target.");
-		return value.ToLowerInvariant() switch
-		{
-			"c" => EmitTarget.C,
-			"llvm" => EmitTarget.Llvm,
-			"java" => EmitTarget.Java,
-			_ => throw new UsageException($"Unknown target '{value}' (expected c, llvm or java)")
-		};
-	}
+	public const string OwnClang = "--compiler llvm builds with a Clang it finds on its own: the one of the Visual Studio LLVM toolset on Windows, the one on the PATH on Linux and macOS";
 
 	/// <summary>
 	/// Refuses the options of a run for the Java target that are not in <paramref name="allowed"/>. The commands
@@ -329,14 +345,14 @@ internal static class CommandLine
 			if (allowed.Contains(option)) continue;
 			throw new UsageException(option switch
 			{
-				"--clang" or "--gcc" => $"{option} cannot be used with --target java: the compiler writes the class files itself, and no other compiler runs",
-				"--no-build" => "--no-build cannot be used with --target java: there is nothing to build, the compiler writes the jar itself",
+				"--clang" or "--gcc" => $"{option} cannot be used with --compiler javac: the compiler writes the class files itself, and no other compiler runs",
+				"--no-build" => "--no-build cannot be used with --compiler javac: there is nothing to build, the compiler writes the jar itself",
 				"--simd-level" or "--simd-vector" or "--simd-extension" or "--no-simd" =>
-					$"{option} cannot be used with --target java: the JVM compiles for the processor it runs on",
-				"--gc" or "--gc-stress" or "--gc-roots" or "--gc-unsafe-per-thread" => $"{option} cannot be used with --target java: the collector of the program is the one of the JVM",
-				"--remove-bounds-checks" or "--remove-null-checks" => $"{option} cannot be used with --target java: the JVM checks every array index and every reference itself",
-				"--no-stack-nulling" => "--no-stack-nulling cannot be used with --target java: the JVM accepts no variable without a value",
-				_ => $"{option} is not an option of the Java target and cannot be used with --target java"
+					$"{option} cannot be used with --compiler javac: the JVM compiles for the processor it runs on",
+				"--gc" or "--gc-stress" or "--gc-roots" or "--gc-unsafe-per-thread" => $"{option} cannot be used with --compiler javac: the collector of the program is the one of the JVM",
+				"--remove-bounds-checks" or "--remove-null-checks" => $"{option} cannot be used with --compiler javac: the JVM checks every array index and every reference itself",
+				"--no-stack-nulling" => "--no-stack-nulling cannot be used with --compiler javac: the JVM accepts no variable without a value",
+				_ => $"{option} is not an option of the Java target and cannot be used with --compiler javac"
 			});
 		}
 	}
@@ -353,9 +369,9 @@ internal static class CommandLine
 			if (allowed.Contains(option)) continue;
 			throw new UsageException(option switch
 			{
-				"--clang" => $"--clang cannot be used with --target llvm: {OwnClang}; it has no option for another one",
-				"--layout" => "--layout cannot be used with --target llvm: the LLVM target has one layout, a module for every type",
-				_ => $"{option} is an option of the C target and cannot be used with --target llvm"
+				"--clang" => $"--clang cannot be used with --compiler llvm: {OwnClang}; a version behind the name picks among those (llvm-22)",
+				"--layout" => "--layout cannot be used with --compiler llvm: the LLVM target has one layout, a module for every type",
+				_ => $"{option} is an option of the C target and cannot be used with --compiler llvm"
 			});
 		}
 	}
@@ -365,7 +381,7 @@ internal static class CommandLine
 	{
 		CGarbageCollector.Portable => LlvmGarbageCollector.Portable,
 		CGarbageCollector.None => LlvmGarbageCollector.None,
-		_ => throw new UsageException("--gc boehm cannot be used with --target llvm: the collectors of the LLVM target are portable and none")
+		_ => throw new UsageException("--gc boehm cannot be used with --compiler llvm: the collectors of the LLVM target are portable and none")
 	};
 
 	/// <summary>The value of <c>--gc-roots</c>: whether the methods of the program keep lists of their references (precise).</summary>
@@ -376,7 +392,7 @@ internal static class CommandLine
 		_ => throw new UsageException($"Unknown value '{value}' of --gc-roots (expected conservative or precise)")
 	};
 
-	public const string GcRootsNeedsLlvm = "--gc-roots is an option of the LLVM target and needs --target llvm";
+	public const string GcRootsNeedsLlvm = "--gc-roots is an option of the LLVM target and needs --compiler llvm";
 	public const string GcRootsNeedsPortable = "--gc-roots precise is an option of the collector of IL2X and needs --gc portable";
 
 	public static CGarbageCollector ParseGarbageCollector(string value) => value.ToLowerInvariant() switch

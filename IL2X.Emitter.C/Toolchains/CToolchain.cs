@@ -135,6 +135,13 @@ public abstract class CToolchain
 	public PlatformDescription Platform { get; init; } = PlatformDescription.HostDefault;
 
 	/// <summary>
+	/// The version of the compiler that was named (<c>--compiler msvc-14.29</c>), or null for the newest one
+	/// of the machine that builds for the platform. <see cref="IsAvailable"/> says when the machine has none
+	/// of that version, with the versions it has.
+	/// </summary>
+	public CompilerVersion? CompilerVersion { get; init; }
+
+	/// <summary>
 	/// What the platform has every C file compiled with, third party code and native libraries too, so that
 	/// the headers of the system declare what that version of it has and nothing newer.
 	/// </summary>
@@ -177,9 +184,9 @@ public abstract class CToolchain
 	/// <summary>The toolchain of a compiler; with a target, the one for the options of the target that are specific to the compiler.</summary>
 	public static CToolchain Create(CCompiler compiler, CTargetDescription? target = null) => compiler switch
 	{
-		CCompiler.Msvc => new MsvcToolchain { Architecture = target?.Architecture ?? SimdDescription.HostArchitecture, Platform = target?.Platform ?? PlatformDescription.HostDefault },
-		CCompiler.Clang => new GnuToolchain(CCompiler.Clang, target?.Tools) { Architecture = target?.Architecture ?? SimdDescription.HostArchitecture, Platform = target?.Platform ?? PlatformDescription.HostDefault },
-		CCompiler.Gcc => new GnuToolchain(CCompiler.Gcc, target?.Tools) { Architecture = target?.Architecture ?? SimdDescription.HostArchitecture, Platform = target?.Platform ?? PlatformDescription.HostDefault },
+		CCompiler.Msvc => new MsvcToolchain { Architecture = target?.Architecture ?? SimdDescription.HostArchitecture, Platform = target?.Platform ?? PlatformDescription.HostDefault, CompilerVersion = target?.CompilerVersion },
+		CCompiler.Clang => new GnuToolchain(CCompiler.Clang, target?.Tools) { Architecture = target?.Architecture ?? SimdDescription.HostArchitecture, Platform = target?.Platform ?? PlatformDescription.HostDefault, CompilerVersion = target?.CompilerVersion },
+		CCompiler.Gcc => new GnuToolchain(CCompiler.Gcc, target?.Tools) { Architecture = target?.Architecture ?? SimdDescription.HostArchitecture, Platform = target?.Platform ?? PlatformDescription.HostDefault, CompilerVersion = target?.CompilerVersion },
 		CCompiler.Wasm or CCompiler.AsmJs or CCompiler.PNaCl or CCompiler.NaCl => new HostedToolchain(compiler, target?.Tools),
 		_ => throw new ArgumentOutOfRangeException(nameof(compiler))
 	};

@@ -44,7 +44,7 @@
 
 /*
  * ---- the version of the system the program is built for ----
- * A platform (--platform win-7, linux-standard-6, macos-14) is a version of a system, and the program may
+ * A platform (--platform win-7, linux-standard-6, mac-14) is a version of a system, and the program may
  * use what that version has and nothing newer. The choice is made here, when the program is compiled, and
  * never by asking the system whether it has a newer function when the program runs. The compiler of IL2X
  * defines the version: _WIN32_WINNT and NTDDI_VERSION in the numbers of the Windows headers (0x0502 Windows

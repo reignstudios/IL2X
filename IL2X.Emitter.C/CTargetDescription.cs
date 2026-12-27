@@ -89,6 +89,14 @@ public sealed class CTargetDescription : TargetDescription
 	public CCompiler? Compiler { get; set; }
 
 	/// <summary>
+	/// The version of <see cref="Compiler"/> that was named behind its name (<c>--compiler msvc-14.29</c>,
+	/// <c>clang-22</c>, <c>gcc-16</c>): the newest compiler of the machine whose version begins with it builds,
+	/// and a machine without one is an error that lists what it has. Null for the newest compiler of the
+	/// machine that builds for the platform. The compilers of the hosted platforms have none.
+	/// </summary>
+	public IL2X.Core.Toolchains.CompilerVersion? CompilerVersion { get; set; }
+
+	/// <summary>
 	/// The code is written for <see cref="Compiler"/> and not built. What depends on the compiler (how
 	/// PortableGC finds roots, thread emulation on asm.js, the inlining preference) is as in a build, so the
 	/// code can be built with that compiler by hand.
@@ -186,14 +194,14 @@ public sealed class CTargetDescription : TargetDescription
 		// SVE types of a fixed width (arm_sve_vector_bits of Clang and GCC). The C compiler of Microsoft has none.
 		if (Compiler == CCompiler.Msvc && Simd.IsSupported(InstructionSet.ArmSve))
 		{
-			reason = "SVE (the SIMD extensions 'sve', 'sve2', 'svesha3', 'svesm4', 'sveaes', 'svepmull128' and 'svebitperm') is not for the compiler msvc, which has no SVE vectors of a fixed width: use --compiler clang or --target llvm";
+			reason = "SVE (the SIMD extensions 'sve', 'sve2', 'svesha3', 'svesm4', 'sveaes', 'svepmull128' and 'svebitperm') is not for the compiler msvc, which has no SVE vectors of a fixed width: use --compiler clang or --compiler llvm";
 			return false;
 		}
 		// arm64_neon.h of the C compiler of Microsoft (14.52) has no function for BFloat16. It has none for
 		// 'jscvt' and 'frintts' either, which the level armv9-a has: those are C code with it (il2x_simd.h).
 		if (Compiler == CCompiler.Msvc && Simd.IsSupported(InstructionSet.ArmBf16))
 		{
-			reason = "The SIMD extension 'bf16' is not for the compiler msvc, which has no functions for its instructions: use --compiler clang or --target llvm";
+			reason = "The SIMD extension 'bf16' is not for the compiler msvc, which has no functions for its instructions: use --compiler clang or --compiler llvm";
 			return false;
 		}
 		if (Compiler is { } compiler && !Toolchains.HostedPlatform.CanUseCompiler(compiler, out reason)) return false;
@@ -222,6 +230,8 @@ public sealed class CTargetDescription : TargetDescription
 			if (ofPlatform == null && Toolchains.HostedPlatform.IsHosted(compiler))
 				return $"The compiler {name} builds for the platform {Toolchains.HostedPlatform.PlatformOf(compiler).Id}, not for {Platform.Id}";
 			if (compiler == CCompiler.Msvc && !Platform.IsWindows) return $"The compiler msvc builds for Windows, not for {Platform.Id}";
+			// a Visual C++ that is newer than the platform takes, whether this machine has it or not
+			if (compiler == CCompiler.Msvc && CompilerVersion != null && IL2X.Core.Toolchains.VisualStudioEnvironment.ProblemWith(Platform, CompilerVersion) is { } tooNew) return tooNew;
 		}
 		if (ofPlatform != null) return null;
 
@@ -270,7 +280,7 @@ public sealed class CTargetDescription : TargetDescription
 	{
 		if (OptimizationLevel == 2) return null;
 		if (Configuration == CBuildConfiguration.Debug) return "--optimization-level is for release builds: a debug build is not optimized";
-		if (Compiler == CCompiler.Msvc) return $"--optimization-level {OptimizationLevel} is not for the compiler msvc, whose highest level is the one of the default (/O2): use --compiler clang or --target llvm";
+		if (Compiler == CCompiler.Msvc) return $"--optimization-level {OptimizationLevel} is not for the compiler msvc, whose highest level is the one of the default (/O2): use --compiler clang or --compiler llvm";
 		if (Compiler is { } compiler && Toolchains.HostedPlatform.IsHosted(compiler)) return $"--optimization-level {OptimizationLevel} is not for the platform {Platform.Id}, whose programs are built at level 2";
 		return null;
 	}

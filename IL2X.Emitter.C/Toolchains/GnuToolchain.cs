@@ -20,6 +20,9 @@ internal sealed class GnuToolchain : CToolchain
 	private string? executable;
 	private bool located;
 
+	/// <summary>Why <see cref="Locate"/> found no compiler of the version that was named, with the versions the machine has; null when that is not the reason.</summary>
+	private string? noSuchVersion;
+
 	public GnuToolchain(CCompiler compiler, CToolLocations? tools = null)
 	{
 		this.compiler = compiler;
@@ -35,49 +38,75 @@ internal sealed class GnuToolchain : CToolchain
 
 		string name = compiler == CCompiler.Clang ? "clang" : CrossGccName ?? "gcc";
 
-		// --gcc, --clang: the compiler that was named is the only one tried
+		// --gcc, --clang: the compiler that was named with its file is the only one tried
+		string? file = null;
+		bool byFile = false;
 		if ((compiler == CCompiler.Gcc ? tools?.Gcc : tools?.Clang) is string given)
 		{
-			executable = File.Exists(given) ? Path.GetFullPath(given) : null;
-			return executable;
+			file = File.Exists(given) ? Path.GetFullPath(given) : null;
+			byFile = true;
 		}
-
-		// Explicit override: IL2X_GCC / IL2X_CLANG, then CC when it names this tool.
-		string? fromEnv = Environment.GetEnvironmentVariable(compiler == CCompiler.Clang ? "IL2X_CLANG" : "IL2X_GCC");
-		if (!string.IsNullOrWhiteSpace(fromEnv) && File.Exists(fromEnv))
+		else
 		{
-			executable = fromEnv;
-			return executable;
-		}
-		string? cc = Environment.GetEnvironmentVariable("CC");
-		if (!string.IsNullOrWhiteSpace(cc)
-			&& Path.GetFileNameWithoutExtension(cc).Equals(name, StringComparison.OrdinalIgnoreCase)
-			&& File.Exists(cc))
-		{
-			executable = cc;
-			return executable;
+			// Explicit override: IL2X_GCC / IL2X_CLANG, then CC when it names this tool.
+			string? fromEnv = Environment.GetEnvironmentVariable(compiler == CCompiler.Clang ? "IL2X_CLANG" : "IL2X_GCC");
+			string? cc = Environment.GetEnvironmentVariable("CC");
+			if (!string.IsNullOrWhiteSpace(fromEnv) && File.Exists(fromEnv))
+			{
+				file = fromEnv;
+				byFile = true;
+			}
+			else if (!string.IsNullOrWhiteSpace(cc)
+				&& Path.GetFileNameWithoutExtension(cc).Equals(name, StringComparison.OrdinalIgnoreCase)
+				&& File.Exists(cc))
+			{
+				file = cc;
+				byFile = true;
+			}
 		}
 
 		// On Windows the Clang is the one Microsoft provides: an optional component of Visual Studio. No other
 		// one is looked for, so a Clang that happens to be on PATH (MSYS2, a stand-alone LLVM) is never picked
 		// up; it is used when it is named, with --clang or one of the variables above.
-		if (compiler == CCompiler.Clang && OperatingSystem.IsWindows())
+		bool ofVisualStudio = compiler == CCompiler.Clang && OperatingSystem.IsWindows();
+		// a GCC for another processor is not looked for on other systems: only Linux has packages of them under one name
+		bool noCrossGcc = compiler == CCompiler.Gcc && IsCross && CrossGccName == null;
+
+		if (CompilerVersion == null)
 		{
-			executable = VisualStudioEnvironment.For(Architecture)?.FindLlvmTool("clang");
+			executable = byFile ? file
+				: ofVisualStudio ? VisualStudioEnvironment.For(Architecture)?.FindLlvmTool("clang")
+				: noCrossGcc ? null
+				// the newest of what the PATH has as gcc or gcc-<version> (clang, clang-<version>)
+				: InstalledCompilers.NewestOnPath(name, candidate => compiler == CCompiler.Gcc ? InstalledCompilers.VersionOfGcc(candidate) : InstalledCompilers.VersionOfClang(candidate));
 			return executable;
 		}
 
-		// a GCC for another processor is not looked for on other systems: only Linux has packages of them under one name
-		if (compiler == CCompiler.Gcc && IsCross && CrossGccName == null) return null;
-
-		executable = FindOnPath(name, Environment.GetEnvironmentVariable("PATH"));
+		// a version was named (--compiler clang-22): the newest compiler of that version among those of the
+		// machine, which on Windows are the Clangs of all its Visual Studio installations and elsewhere what
+		// the PATH has under the name of the compiler, with or without a version behind it (gcc, gcc-14)
+		IEnumerable<string> files = byFile ? (file != null ? [file] : [])
+			: ofVisualStudio ? VisualStudioEnvironment.LlvmToolsOfInstallations("clang")
+			: noCrossGcc ? []
+			: InstalledCompilers.OnPath(name);
+		var installed = new List<InstalledCompiler>();
+		foreach (string candidate in files)
+		{
+			if ((compiler == CCompiler.Gcc ? InstalledCompilers.VersionOfGcc(candidate) : InstalledCompilers.VersionOfClang(candidate)) is { } version)
+				installed.Add(new InstalledCompiler(candidate, version));
+		}
+		executable = InstalledCompilers.Newest(installed, CompilerVersion)?.Path;
+		if (executable == null && (file != null || !byFile) && !noCrossGcc)
+		{
+			string label = compiler == CCompiler.Gcc ? "GCC" : "Clang";
+			string where = byFile ? $"the {name} that was named ({file}) is {label} {InstalledCompilers.Versions(installed)}"
+				: ofVisualStudio ? $"the Visual Studio installations of this machine have {label} {InstalledCompilers.Versions(installed)}"
+				: $"the PATH has {label} {InstalledCompilers.Versions(installed)} ({name}, {name}-<version>)";
+			noSuchVersion = $"{label} {CompilerVersion} (--compiler {(compiler == CCompiler.Gcc ? "gcc" : "clang")}-{CompilerVersion}) was not found: {where}";
+		}
 		return executable;
 	}
 
-	/// <summary>
-	/// On Windows, Clang uses the headers and libraries of Visual Studio, those of the processor it builds for
-	/// and of the Visual Studio of the platform. The Clang itself is the newest one of the machine.
-	/// </summary>
 	/// <summary>
 	/// The confirmed bugs of GCC and Clang that a build can meet (DOCS.md has each with the versions it was
 	/// seen with; none is worked around). The compiler is asked for its version only when the build is of
@@ -109,13 +138,13 @@ internal sealed class GnuToolchain : CToolchain
 			}
 			if (vectorsOfRisc && parsed.Major is >= 14 and <= 16)
 			{
-				const string avoided = " --compiler clang, --target llvm and a debug build do not have it (DOCS.md, --simd-level levels).";
+				const string avoided = " --compiler clang, --compiler llvm and a debug build do not have it (DOCS.md, --simd-level levels).";
 				issues.Add($"{name} has a known bug for RISC-V in release builds with the vector extension: it reads and writes a vector at an address that is no multiple of 8 with an instruction that needs an aligned one, and the program can end with a bus error there.{avoided}");
 				issues.Add($"{name} has a known bug for RISC-V in release builds with the vector extension: it joins a multiplication and an addition of float or double vectors into one instruction, so a result can differ from .NET in its last bit.{avoided}");
 			}
 			if (sve && parsed.Major == 12)
 			{
-				issues.Add($"{name} has a known bug with SVE: a mask of Sve.CreateWhileLessThanOrEqualMask* whose two numbers are constants is computed wrongly where the counter passes the largest number of its type. --compiler clang and --target llvm do not have it (DOCS.md, --simd-extension).");
+				issues.Add($"{name} has a known bug with SVE: a mask of Sve.CreateWhileLessThanOrEqualMask* whose two numbers are constants is computed wrongly where the counter passes the largest number of its type. --compiler clang and --compiler llvm do not have it (DOCS.md, --simd-extension).");
 			}
 		}
 		else if (sve && release && parsed.Major == 22)
@@ -134,6 +163,11 @@ internal sealed class GnuToolchain : CToolchain
 		}
 	}
 
+	/// <summary>
+	/// On Windows, Clang uses the headers and libraries of Visual Studio, those of the processor it builds for
+	/// and of the Visual C++ of the platform. The Clang itself is the newest one of the machine, or the newest
+	/// of the version that was named.
+	/// </summary>
 	private VisualStudioEnvironment? VisualStudio(out string? note)
 	{
 		note = null;
@@ -287,6 +321,7 @@ internal sealed class GnuToolchain : CToolchain
 					? $"a gcc for {architecture} is only looked for on Linux; build for it on a machine of that architecture, or name the compiler for it with --gcc <file>"
 					: $"clang is not driven for {architecture} on this system"
 			: Locate() != null ? ""
+			: noSuchVersion != null ? noSuchVersion
 			: CrossGccName is string crossGcc && tools?.Gcc == null
 				? $"'{crossGcc}', the gcc for {architecture}, was not found (install it, pass --gcc <file>, or set IL2X_GCC)"
 			: compiler == CCompiler.Clang && OperatingSystem.IsWindows() && IsCross && VisualStudioEnvironment.For(Architecture) == null

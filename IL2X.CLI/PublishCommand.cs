@@ -6,7 +6,7 @@ using IL2X.Emitter.LLVM;
 
 namespace IL2X.CLI;
 
-/// <summary>The publish command: compiles one .NET program for one emit target and, on the C target, one C compiler.</summary>
+/// <summary>The publish command: compiles one .NET program with one compiler, which says what is generated (C, LLVM IR or class files of a JVM).</summary>
 internal static class PublishCommand
 {
 	public const string Help = """
@@ -16,12 +16,14 @@ internal static class PublishCommand
 		(App.dll), as its executable (App.exe on Windows, App elsewhere), which starts the assembly next
 		to it, or as a single-file app, which has its assemblies inside. The .NET runtime a self-contained
 		program carries with it is not compiled: the core library of IL2X takes its place.
-		A run has one target and, on the C target, one C compiler; another target or compiler is another run.
+		A run has one compiler (--compiler), which says what is generated: C, LLVM IR or the class files of a
+		JVM. Another compiler is another run.
 
 		General options:
 		  -o, --output <dir>           Output directory (default: 'il2x' next to the program).
-		  --corelib <path>             The core library to use in place of the one of the target (IL2X.CoreLib.C.dll,
-		                               IL2X.CoreLib.LLVM.dll; default: next to the program, then next to the compiler).
+		  --corelib <path>             The core library to use in place of the one of what is generated (IL2X.CoreLib.C.dll,
+		                               IL2X.CoreLib.LLVM.dll, IL2X.CoreLib.Java.dll; default: next to the program, then
+		                               next to the compiler).
 		  --reference-path <dir>       Additional directory to search for referenced assemblies. Repeatable.
 		  --3rdparty <dir>             The 3rdParty directory with native libraries (default: found automatically).
 		  --reflect <names>            Assemblies and types that stay reflectable, separated by ',' or ';'. Repeatable.
@@ -66,9 +68,33 @@ internal static class PublishCommand
 		                               Firefox is looked for.
 		  --chrome <file>              A Chrome with Native Client for 'test --host chrome' (IL2X_CHROME).
 
-		Target:
-		  --target <name>              The emit target. Supported: c (the default), llvm, java. Only one per run.
-		  --target-output <dir>        Output directory of the target, relative to --output (default: target name).
+		What is generated, and what for:
+		  --compiler <name>[-<version>]
+		                               The compiler of the run, which also says what is generated:
+		                                 msvc, clang, gcc     C, built by that C compiler
+		                                 llvm                 LLVM IR, built by the Clang of an LLVM
+		                                 javac                the class files of a JVM, in one jar
+		                               Without it the run generates C and builds it with the first C compiler
+		                               that is installed: msvc then clang on Windows, clang then gcc on macOS,
+		                               gcc then clang on Linux. Only one per run: a list is an error.
+		                               A version behind msvc, clang, gcc or llvm names the compiler of this
+		                               machine that builds: one to three numbers, and the newest compiler
+		                               whose own version begins with them is taken.
+		                                 msvc-14              the newest Visual C++ 14
+		                                 msvc-14.29           the newest Visual C++ 14.29
+		                                 clang-22, gcc-16, llvm-22, gcc-16.2.1
+		                               Without a version it is the newest one that builds for the platform.
+		                               The versions are those the compilers report (Visual C++ as its folder
+		                               in VC\Tools\MSVC is named, Clang on macOS as Apple counts it), and a
+		                               machine without one of the version is an error that lists what it has.
+		                               See 'Options of the C target' for the C compilers and the hosted
+		                               platforms, and the two sections behind it for llvm and javac.
+		  --target <name>              The runtime the program is for, where the compiler has one apart from
+		                               itself: jvm-17 with --compiler javac (the default, and the only one so
+		                               far). An error with every other compiler: what a C compiler or llvm
+		                               builds is machine code, which needs none.
+		  --target-output <dir>        Directory of what is generated, relative to --output (default: c, llvm
+		                               or java, by the compiler).
 		  --platform <name>            The system the program is for, with its version: the program uses only
 		                               what that version has, and nothing newer is looked for when it runs.
 		                                 auto                 the system of this machine in its version
@@ -76,27 +102,35 @@ internal static class PublishCommand
 		                                 win-xp, win-vista, win-7, win-8, win-10, win-11
 		                                 linux-standard-6, linux-standard-7   Linux by the major version of
 		                                                      its kernel
-		                                 macos-11, macos-12, macos-13, macos-14, macos-15, macos-26, macos-27
-		                                 wasm, asmjs, nacl, pnacl             the hosted platforms (C target)
+		                                 mac-11, mac-12, mac-13, mac-14, mac-15, mac-26, mac-27
+		                                 wasm-2.0, asmjs, nacl, pnacl         the hosted platforms (C only);
+		                                                      wasm is the newest wasm
 		                               A program runs on its version and every later one. An older Windows
 		                               refuses to start it, and on an older Linux kernel or macOS it ends at
 		                               its start with a message. auto needs a system IL2X builds for; on any
 		                               other machine --platform has to be named. A program for a system is
 		                               built on that system: for another one only the code is generated
-		                               (--no-build). The same for every target (--target).
+		                               (--no-build). The same whatever is generated.
 
 		Options of the C target:
-		  --compiler <name>            C compiler to build with: msvc, clang or gcc (default: the first one
-		                               installed). Only one per run: a list is an error.
+		  --compiler <name>[-<version>]
+		                               C compiler to build with: msvc, clang or gcc (default: the first one
+		                               installed), with or without its version (msvc-14.29, clang-22, gcc-16).
 		                               gcc is not supported on Windows and is an error there: use msvc or clang.
 		                               A hosted platform has its own compiler and needs no name; the names are
-		                               emcc (wasm), emcc-fastcomp (asmjs), nacl-clang (nacl) and pnacl-clang (pnacl),
-		                               and any other compiler is an error with such a platform.
-		                               On Windows the platform picks the Visual Studio whose compiler (msvc) or
-		                               headers and libraries (clang) build the program: Visual Studio 2017 for
-		                               win-xp and win-vista, 2019 for win-7 and win-8, the newest one for
-		                               win-10 and win-11. Where the one of the platform is not installed the
-		                               newest one builds, with a note that says so.
+		                               emcc (wasm-2.0), emcc-fastcomp (asmjs), nacl-clang (nacl) and pnacl-clang
+		                               (pnacl), without a version, and any other compiler is an error with
+		                               such a platform.
+		                               On Windows msvc without a version is the newest Visual C++ of the
+		                               machine that builds for the platform: up to 14.1x (Visual Studio 2017)
+		                               for win-xp and win-vista, up to 14.2x (2019) for win-7 and win-8, any
+		                               for win-10 and win-11. A named version that is newer than the platform
+		                               takes is an error. clang builds with the headers and libraries of that
+		                               Visual C++. Where a machine has none that is old enough and no version
+		                               was named, the newest one builds, with a warning that says so.
+		                               clang and gcc with a version are looked for where they are without
+		                               one: clang on Windows among the Visual Studio installations, both
+		                               elsewhere on the PATH, as clang and gcc and as clang-<n> and gcc-<n>.
 		  --no-build                   Only generate C code. With --compiler it is the code for that compiler.
 		  --simd-level <level>         The SIMD level of the build: the instruction sets the program is compiled
 		                               for. One value; a list is an error, because a run makes one build.
@@ -169,11 +203,11 @@ internal static class PublishCommand
 		                               always build this way.
 		  --arch <x64|x86|arm64|arm|riscv64|none>
 		                               The processor the program is built for (default: the one of this machine).
-		                               none is the value of a platform without a processor (wasm, asmjs, pnacl),
+		                               none is the value of a platform without a processor (wasm-2.0, asmjs, pnacl),
 		                               where it is also the default; a processor is an error there, and none is
 		                               an error everywhere else. A platform has its processors: win-11 has x64
 		                               and arm64, win-10 also x86 and arm, the Windows versions before it x64
-		                               and x86, macos-27 arm64 only, nacl x64 only.
+		                               and x86, mac-27 arm64 only, nacl x64 only.
 		                               A compiler builds for another processor where it has the tools for it: msvc
 		                               and clang on Windows with the tools of Visual Studio for it, clang on macOS
 		                               (x64, arm64), gcc on Linux as <triple>-gcc (riscv64-linux-gnu-gcc, ...),
@@ -207,20 +241,24 @@ internal static class PublishCommand
 		                               for its native code. The file is one built for the compiler of the run.
 		                               Repeatable.
 
-		Options of the LLVM target (--target llvm). It generates LLVM IR and builds it with a Clang it finds on
+		Options of the LLVM target (--compiler llvm). It generates LLVM IR and builds it with a Clang it finds on
 		its own: on Windows the one of the LLVM toolset of Visual Studio (its component 'C++ Clang tools for
-		Windows'), on Linux and macOS the one on the PATH (LLVM 15 or newer). There is no option for another
-		one, --compiler takes only clang, and the tool locations are errors with this target. Windows, Linux and macOS on
+		Windows'), on Linux and macOS the one on the PATH (LLVM 15 or newer). The tool locations are errors
+		with it. Windows, Linux and macOS on
 		x64 and ARM64, Linux on RISC-V. The target is under
 		construction: a program that uses what it cannot generate yet is not built, and the errors name what
 		is missing.
 		  --no-build                   Only generate the code: the IR of the program and the C files of the runtime.
-		  --compiler clang             The compiler of the target, and the only value: the same as leaving it out.
+		  --compiler llvm[-<version>]  llvm is the newest Clang found there. With a version (llvm-22, llvm-22.1)
+		                               it is the newest Clang of that version: on Windows among the Visual
+		                               Studio installations, elsewhere among clang and clang-<n> on the PATH.
+		                               The version is the one the Clang reports.
 		  --arch <x64|arm64|riscv64>   CPU family of the output (default: this machine). riscv64 for Linux only.
 		                               Windows builds for the processor of the machine, a Mac for both of its
 		                               processors, Linux for another one with the GCC for it installed.
 		                               A program for a Windows before win-10 is built with the headers and
-		                               libraries of the Visual Studio of that platform (see --platform).
+		                               libraries of a Visual C++ of that platform (see --compiler of the C
+		                               target).
 		  --gc <portable|none>         Garbage collector (default: portable).
 		  --gc-stress                  PortableGC: collect on every managed allocation (compile-time).
 		  --gc-roots <conservative|precise>
@@ -263,20 +301,21 @@ internal static class PublishCommand
 		                               with --no-build.
 		                               Every other option of the C target is an error with this target.
 
-		Options of the Java target (--target java). It writes the program as class files of the JVM, packed
+		Options of the Java target (--compiler javac). It writes the program as class files of the JVM, packed
 		into one jar that 'java -jar' runs on any system and processor. The compiler writes the class files
 		itself: publishing needs no Java and no Java compiler. Unsafe code is not compiled for this target.
 		The target is under construction: what it does not compile yet becomes code that throws when it is
 		reached, with a warning for each such method (an error with --strict). The jar is written to
 		<output>/java/bin/<Program>.jar.
-		  --compiler <name>            The Java the class files are for: javac-17 (the same as javac, the default
-		                               and the only one so far). Every newer Java runs the program too. No
-		                               Java compiler runs: the name says which release the program is held to.
+		  --compiler javac             What makes the run write class files. It has no version: no Java
+		                               compiler runs.
+		  --target <name>              The Java the class files are for: jvm-17 (the default and the only one
+		                               so far). Every newer Java runs the program too.
 		  --platform <name>            The system the program is for (default: auto), as for the other targets.
 		  --arch <name>                The processor the program is for (default: the one of this machine).
 		                               A jar runs on every system and processor with a Java: the two say what
 		                               the program may rely on, and nothing does so far.
-		                               Besides it the options of a run are --output, --corelib, --reference-path,
+		                               Besides them the options of a run are --output, --corelib, --reference-path,
 		                               --reflect, --target-output, --no-inline, --no-optimize, --strict and
 		                               --verbose: every other one is an error with this target.
 		""";
@@ -289,7 +328,7 @@ internal static class PublishCommand
 	[
 		"-o", "--output", "--corelib", "--reference-path", "--3rdparty", "--reflect", "--direct-pinvoke", "--direct-pinvoke-list",
 		"--remove-bounds-checks", "--remove-null-checks", "--no-stack-nulling", "--no-inline", "--no-optimize", "--strict", "-v", "--verbose",
-		"--target", "--target-output", "--platform", "--compiler",
+		"--target-output", "--platform", "--compiler",
 		"--no-build", "--arch", "--gc", "--gc-stress", "--gc-roots", "--configuration", "--optimization-level", "--strip-type-names", "--embed-resources", "--define", "--include-dir", "--source", "--lib",
 		"--native-library", "--simd-level", "--simd-vector", "--simd-extension", "--no-simd", "--jit"
 	];
@@ -370,8 +409,6 @@ internal static class PublishCommand
 		var optimization = new OptimizationDescription();
 		var tools = new CToolLocations();
 		var target = new CTargetDescription();
-		bool targetNamed = false;
-		var emit = EmitTarget.C;
 		bool noBuild = false;
 		bool jit = false;
 		bool? preciseRoots = null;
@@ -400,10 +437,6 @@ internal static class PublishCommand
 				case "-v" or "--verbose": verbose = true; break;
 				case "--strict": strict = true; break;
 
-				case "--target":
-					emit = CommandLine.ParseTarget(reader.Value(option), targetNamed);
-					targetNamed = true;
-					break;
 				case "--target-output": target.OutputDirectory = reader.Value(option); break;
 
 				case "--no-build": noBuild = true; break;
@@ -468,11 +501,14 @@ internal static class PublishCommand
 			return 1;
 		}
 
-		// what the program is for: read together, since each of the three depends on the others
-		var system = systemOptions.Resolve(emit);
+		// what is generated and what the program is for: read together, since each of the options depends on the others
+		var system = systemOptions.Resolve();
+		var emit = system.Target;
 		target.Platform = system.Platform;
 		target.Architecture = system.Architecture;
 		target.Compiler = system.Compiler;
+		target.CompilerVersion = emit == EmitTarget.C ? system.CompilerVersion : null;
+		LlvmTargetDescription.ClangVersion = emit == EmitTarget.Llvm ? system.CompilerVersion : null;
 
 		TargetDescription emitTarget = target;
 		if (emit == EmitTarget.Llvm)
@@ -487,7 +523,7 @@ internal static class PublishCommand
 		}
 		else
 		{
-			if (jit) throw new UsageException("--jit is an option of the LLVM target and needs --target llvm");
+			if (jit) throw new UsageException("--jit is an option of the LLVM target and needs --compiler llvm");
 			if (preciseRoots != null) throw new UsageException(CommandLine.GcRootsNeedsLlvm);
 			if (!PrepareCTarget(target, tools, simd, noBuild)) return 1;
 		}

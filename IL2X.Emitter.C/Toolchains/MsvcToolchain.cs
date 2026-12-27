@@ -5,9 +5,10 @@ namespace IL2X.Emitter.C.Toolchains;
 
 /// <summary>
 /// Microsoft Visual C++. MSVC has no strict C89 mode that works with its own headers, so sources are compiled as C (/TC).
-/// The Visual Studio is the one of the platform (<see cref="VisualStudioEnvironment"/>: 2017 for win-xp and
-/// win-vista, 2019 for win-7 and win-8, the newest for win-10 and win-11), and the program file says which
-/// Windows it is for (the subsystem version), so an older Windows refuses to start it.
+/// The Visual C++ is the newest one of the machine that builds for the platform (<see cref="VisualStudioEnvironment"/>:
+/// up to 14.1x, of Visual Studio 2017, for win-xp and win-vista, up to 14.2x, of 2019, for win-7 and win-8,
+/// any for win-10 and win-11), or the newest of the version that was named (<c>--compiler msvc-14.29</c>).
+/// The program file says which Windows it is for (the subsystem version), so an older Windows refuses to start it.
 /// </summary>
 internal sealed class MsvcToolchain : CToolchain
 {
@@ -37,7 +38,12 @@ internal sealed class MsvcToolchain : CToolchain
 			return false;
 		}
 
-		var environment = Environment(out _);
+		var environment = Environment(out _, out string? noSuchVersion);
+		if (environment == null && noSuchVersion != null)
+		{
+			problem = noSuchVersion;
+			return false;
+		}
 		if (environment == null || FindOnPath("cl", environment.Path) == null)
 		{
 			problem = Architecture is TargetArchitecture.X64 or TargetArchitecture.X86
@@ -50,8 +56,13 @@ internal sealed class MsvcToolchain : CToolchain
 		return true;
 	}
 
-	/// <summary>The Visual Studio of the platform, set up for the processor; <paramref name="note"/> says when it is another one because the machine does not have it.</summary>
-	private VisualStudioEnvironment? Environment(out string? note) => VisualStudioEnvironment.For(Architecture, Platform, out note);
+	/// <summary>
+	/// The Visual Studio of the platform or of the version that was named, set up for the processor;
+	/// <paramref name="note"/> says when it is another one because the machine has none for the platform.
+	/// </summary>
+	private VisualStudioEnvironment? Environment(out string? note) => Environment(out note, out _);
+
+	private VisualStudioEnvironment? Environment(out string? note, out string? problem) => VisualStudioEnvironment.For(Architecture, Platform, CompilerVersion, out note, out problem);
 
 	public override IReadOnlyList<string> KnownIssues(CBuildConfiguration configuration, SimdDescription simd, int optimizationLevel) =>
 		Environment(out _)?.KnownCompilerIssues(configuration == CBuildConfiguration.Release) ?? [];

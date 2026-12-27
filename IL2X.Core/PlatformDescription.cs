@@ -29,8 +29,8 @@ public enum PlatformSystem
 
 /// <summary>
 /// The system a program is built for (<c>--platform</c>): a version of Windows, of macOS or of the Linux kernel,
-/// or a host without a system of its own (wasm, asmjs, nacl, pnacl). The same for every emit target
-/// (<c>--target</c>); the compiler (<c>--compiler</c>) and the processor (<c>--arch</c>) are named apart from it.
+/// or a host without a system of its own (wasm-2.0, asmjs, nacl, pnacl). The same for every compiler
+/// (<c>--compiler</c>, which also says what is generated); the processor (<c>--arch</c>) is named apart from it.
 ///
 /// A platform is the oldest system the program runs on, and a program uses the system calls of that version:
 /// what a newer system added is not looked for when the program runs. Every choice that depends on the
@@ -50,7 +50,7 @@ public sealed class PlatformDescription : IEquatable<PlatformDescription>
 		Architectures = architectures;
 	}
 
-	/// <summary>The name of the platform, as <c>--platform</c> takes it: <c>win-11</c>, <c>linux-standard-7</c>, <c>macos-26</c>, <c>wasm</c>.</summary>
+	/// <summary>The name of the platform, as <c>--platform</c> takes it: <c>win-11</c>, <c>linux-standard-7</c>, <c>mac-26</c>, <c>wasm-2.0</c>.</summary>
 	public string Id { get; }
 
 	public PlatformSystem System { get; }
@@ -58,7 +58,8 @@ public sealed class PlatformDescription : IEquatable<PlatformDescription>
 	/// <summary>
 	/// The version the name carries: of Windows as <c>_WIN32_WINNT</c> counts it (0x0601 for Windows 7; 0x0A00
 	/// for Windows 10 and 11, which differ in <see cref="WindowsBuild"/>), the major version of the Linux
-	/// kernel, the major version of macOS. 0 for a platform without versions.
+	/// kernel, the major version of macOS. 0 for a hosted platform, whose version, where it has one, is part
+	/// of its name only (<c>wasm-2.0</c>).
 	/// </summary>
 	public int Version { get; }
 
@@ -94,13 +95,15 @@ public sealed class PlatformDescription : IEquatable<PlatformDescription>
 
 	/// <summary>
 	/// The name of the system without a version: <c>windows</c>, <c>linux</c>, <c>macos</c>, and the name of a
-	/// hosted platform. The tests name the expected output of a system with it (ExpectedOutput.linux.txt).
+	/// hosted platform (<c>wasm</c>). The tests name the expected output of a system with it
+	/// (ExpectedOutput.linux.txt), and <c>--platform</c> takes the one of a hosted platform for its newest version.
 	/// </summary>
 	public string SystemName => System switch
 	{
 		PlatformSystem.Windows => "windows",
 		PlatformSystem.Linux => "linux",
 		PlatformSystem.MacOs => "macos",
+		PlatformSystem.Wasm => "wasm",
 		_ => Id
 	};
 
@@ -175,15 +178,16 @@ public sealed class PlatformDescription : IEquatable<PlatformDescription>
 	public static PlatformDescription LinuxStandard7 { get; } = new("linux-standard-7", PlatformSystem.Linux, 7, linux);
 
 	/// <summary>macOS by its version. Apple went from 15 to 26; 26 is the last for Intel Macs.</summary>
-	public static PlatformDescription MacOs11 { get; } = new("macos-11", PlatformSystem.MacOs, 11, mac);
-	public static PlatformDescription MacOs12 { get; } = new("macos-12", PlatformSystem.MacOs, 12, mac);
-	public static PlatformDescription MacOs13 { get; } = new("macos-13", PlatformSystem.MacOs, 13, mac);
-	public static PlatformDescription MacOs14 { get; } = new("macos-14", PlatformSystem.MacOs, 14, mac);
-	public static PlatformDescription MacOs15 { get; } = new("macos-15", PlatformSystem.MacOs, 15, mac);
-	public static PlatformDescription MacOs26 { get; } = new("macos-26", PlatformSystem.MacOs, 26, mac);
-	public static PlatformDescription MacOs27 { get; } = new("macos-27", PlatformSystem.MacOs, 27, [TargetArchitecture.Arm64]);
+	public static PlatformDescription MacOs11 { get; } = new("mac-11", PlatformSystem.MacOs, 11, mac);
+	public static PlatformDescription MacOs12 { get; } = new("mac-12", PlatformSystem.MacOs, 12, mac);
+	public static PlatformDescription MacOs13 { get; } = new("mac-13", PlatformSystem.MacOs, 13, mac);
+	public static PlatformDescription MacOs14 { get; } = new("mac-14", PlatformSystem.MacOs, 14, mac);
+	public static PlatformDescription MacOs15 { get; } = new("mac-15", PlatformSystem.MacOs, 15, mac);
+	public static PlatformDescription MacOs26 { get; } = new("mac-26", PlatformSystem.MacOs, 26, mac);
+	public static PlatformDescription MacOs27 { get; } = new("mac-27", PlatformSystem.MacOs, 27, [TargetArchitecture.Arm64]);
 
-	public static PlatformDescription Wasm { get; } = new("wasm", PlatformSystem.Wasm, 0, none);
+	/// <summary>WebAssembly by the version of its specification (2.0: what the Emscripten of the platform writes).</summary>
+	public static PlatformDescription Wasm { get; } = new("wasm-2.0", PlatformSystem.Wasm, 0, none);
 	public static PlatformDescription AsmJs { get; } = new("asmjs", PlatformSystem.AsmJs, 0, none);
 	public static PlatformDescription NaCl { get; } = new("nacl", PlatformSystem.NaCl, 0, [TargetArchitecture.X64]);
 	public static PlatformDescription PNaCl { get; } = new("pnacl", PlatformSystem.PNaCl, 0, none);
@@ -276,7 +280,11 @@ public sealed class PlatformDescription : IEquatable<PlatformDescription>
 	/// </summary>
 	public static PlatformDescription HostDefault { get; } = Auto(SimdDescription.HostArchitecture, out _) ?? LinuxStandard7;
 
-	/// <summary>The platform of a name. <c>auto</c> is none of them: see <see cref="Auto"/>.</summary>
+	/// <summary>
+	/// The platform of a name. A hosted platform that has versions can be named without one (<c>wasm</c>) and
+	/// is then the newest of them, as a compiler named without its version is the newest one.
+	/// <c>auto</c> is none of them: see <see cref="Auto"/>.
+	/// </summary>
 	public static PlatformDescription Parse(string value)
 	{
 		string key = value.Trim();
@@ -284,6 +292,7 @@ public sealed class PlatformDescription : IEquatable<PlatformDescription>
 		{
 			if (platform.Id.Equals(key, StringComparison.OrdinalIgnoreCase)) return platform;
 		}
+		if (All.LastOrDefault(platform => platform.IsHosted && platform.SystemName.Equals(key, StringComparison.OrdinalIgnoreCase)) is { } newest) return newest;
 		throw new FormatException($"Unknown platform '{value}' (expected {AutoName} or one of {Names})");
 	}
 

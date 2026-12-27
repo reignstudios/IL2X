@@ -50,34 +50,41 @@ internal static partial class TestCommand
 		Options:
 		  --tests <dir>            Directory with the test projects (default: 'Tests', found automatically).
 		  --filter <text>          Only run tests whose name contains the text. Repeatable.
-		  --target <name>          The target to test: c (the default), llvm or java. One per run. The LLVM target
-		                           is built with the Clang it finds on its own (the one of the Visual Studio
-		                           LLVM toolset on Windows, the one on the PATH on Linux and macOS), in one layout. With it the options of a run are --tests,
-		                           --filter, --gc (portable, none), --gc-stress, --gc-roots, --platform, --compiler (clang, its
-		                           only value), --arch, --configuration, --optimization-level,
-		                           --no-build-tests, --timeout, --3rdparty, --simd-level, --simd-vector, --simd-extension, --no-simd,
-		                           --jit, the pipeline options and --verbose: every other one is an error.
-		                           The Java target compiles every test to a jar and runs it with a Java of
-		                           this machine (--java-home). Its tests are in one of four groups: passed,
+		  --compiler <name>[-<version>]
+		                           The compiler to test, which says what the tests are compiled to, as for
+		                           publish: msvc, clang or gcc for C (default: the first one installed),
+		                           llvm for LLVM IR, javac for the class files of a JVM. One per run: a list
+		                           is an error. A version behind msvc, clang, gcc or llvm names the compiler
+		                           of this machine that builds (msvc-14.29, clang-22, llvm-22), see 'help
+		                           publish'. gcc is not supported on Windows and is an error there. A hosted
+		                           platform (--platform wasm-2.0, asmjs, nacl, pnacl) is tested with its own
+		                           compiler and needs no name.
+		                           llvm is built with the Clang it finds on its own (the one of the Visual
+		                           Studio LLVM toolset on Windows, the one on the PATH on Linux and macOS),
+		                           in one layout. With it the options of a run are --tests, --filter, --gc
+		                           (portable, none), --gc-stress, --gc-roots, --platform, --arch,
+		                           --configuration, --optimization-level, --no-build-tests, --timeout,
+		                           --3rdparty, --simd-level, --simd-vector, --simd-extension, --no-simd,
+		                           --jit, --package, the pipeline options and --verbose: every other one is
+		                           an error.
+		                           javac compiles every test to a jar and runs it with a Java of this
+		                           machine (--java-home). Its tests are in one of four groups: passed,
 		                           failed, not yet (the test needs something the target does not have so
 		                           far, by what the compiler says) and not for this target (native code, the
 		                           collector of IL2X, instruction sets of a processor, unsafe code). With it
-		                           the options of a run are --tests, --filter, --platform, --compiler (the
-		                           release of Java: javac-17), --arch, --java-home, --no-build-tests,
-		                           --timeout, --3rdparty, --no-inline, --no-optimize and --verbose: every
-		                           other one is an error.
+		                           the options of a run are --tests, --filter, --platform, --target, --arch,
+		                           --java-home, --no-build-tests, --timeout, --3rdparty, --no-inline,
+		                           --no-optimize and --verbose: every other one is an error.
+		  --target <name>          With --compiler javac: the Java the programs are written for, jvm-17 (the
+		                           default and the only one so far). An error with every other compiler.
 		  --java-home <dir>        Java target: the Java that runs the programs, by the directory its bin
 		                           directory is in (default: the environment variable IL2X_JAVA_HOME, then
-		                           java on the PATH, then JAVA_HOME). It has to be the release --compiler
+		                           java on the PATH, then JAVA_HOME). It has to be the release --target
 		                           names or a newer one. One per run: another Java is another run.
 		  --jit                    LLVM target, release builds: build every test with --jit and start it
 		                           three times. The first start has to compile the program, the second and
 		                           third have to run it from the cache without compiling. The cache of the
 		                           run is Tests/out/jit/cache, emptied when the run starts.
-		  --compiler <name>        C compiler to test: msvc, clang or gcc (default: the first one installed).
-		                           Only one per run: a list is an error. gcc is not supported on Windows and is
-		                           an error there. A hosted platform (--platform wasm, asmjs, nacl, pnacl) is
-		                           tested with its own compiler and needs no name.
 		  --gc <list>              Garbage collectors to test: portable, boehm, none
 		                           (default: portable). Boehm only on Windows, macOS, and Linux.
 		  --gc-stress              PortableGC: collect on every managed allocation (compile-time).
@@ -87,14 +94,14 @@ internal static partial class TestCommand
 		                           and LiveSlots runs. It writes into the directories of a run without it.
 		  --platform <name>        The system the tests are built for, with its version: auto (the default: the
 		                           system of this machine in its version), win-xp to win-11, linux-standard-6,
-		                           linux-standard-7, macos-11 to macos-27, or a hosted platform (wasm, asmjs,
+		                           linux-standard-7, mac-11 to mac-27, or a hosted platform (wasm-2.0, asmjs,
 		                           nacl, pnacl). Same meaning as publish --platform. The tests of a system are
 		                           built on that system, and they run on this machine when its system is of
 		                           the version or a later one.
 		  --optimization-level <2|3>
 		                           How far a release build is optimized, see 'help publish' (default: 2).
 		  --arch <name>            The processor the tests are built for: x64, x86, arm64, arm, riscv64, or none
-		                           for a platform without a processor (wasm, asmjs, pnacl) (default: the one
+		                           for a platform without a processor (wasm-2.0, asmjs, pnacl) (default: the one
 		                           of this machine, none for such a platform). The compiler of the run has to build for it here
 		                           (see --arch of 'help publish'). A program only runs on the processor it was
 		                           built for, so the tests of another one are built and not run: they are
@@ -241,7 +248,7 @@ internal static partial class TestCommand
 	/// </summary>
 	private static readonly HashSet<string> llvmOptions =
 	[
-		"--tests", "--filter", "--target", "--gc", "--gc-stress", "--gc-roots", "--platform", "--compiler", "--configuration", "--optimization-level", "--no-build-tests", "--timeout", "--3rdparty",
+		"--tests", "--filter", "--gc", "--gc-stress", "--gc-roots", "--platform", "--compiler", "--configuration", "--optimization-level", "--no-build-tests", "--timeout", "--3rdparty",
 		"--simd-level", "--simd-vector", "--simd-extension", "--no-simd", "--jit", "--arch", "--package",
 		"--remove-bounds-checks", "--remove-null-checks", "--no-stack-nulling", "--no-inline", "--no-optimize", "-v", "--verbose"
 	];
@@ -253,10 +260,7 @@ internal static partial class TestCommand
 		string? thirdParty = null;
 		var filters = new List<string>();
 		var given = new List<string>();
-		bool llvm = false;
-		bool java = false;
 		string? javaHome = null;
-		bool targetNamed = false;
 		var systemOptions = new SystemOptions();
 		int optimizationLevel = 2;
 		var collectors = new List<CGarbageCollector>();
@@ -291,14 +295,6 @@ internal static partial class TestCommand
 			{
 				case "--tests": testsDirectory = reader.Value(option); break;
 				case "--filter": filters.Add(reader.Value(option)); break;
-				case "--target":
-				{
-					var target = CommandLine.ParseTarget(reader.Value(option), targetNamed);
-					llvm = target == EmitTarget.Llvm;
-					java = target == EmitTarget.Java;
-					targetNamed = true;
-					break;
-				}
 				case "--java-home": javaHome = reader.Value(option); break;
 				case "--configuration": configuration = CommandLine.ParseConfiguration(reader.Value(option)); break;
 				case "--optimization-level": optimizationLevel = CommandLine.ParseOptimizationLevel(reader.Value(option)); break;
@@ -364,16 +360,19 @@ internal static partial class TestCommand
 			if (given.Count != 1) throw new UsageException("--package-results reads the results of a package and builds nothing: it takes no other option");
 			return CheckPackage(packageResults);
 		}
-		if (javaHome != null && !java) throw new UsageException("--java-home is an option of the Java target and needs --target java");
 
-		// what the tests are built for: read together, since each of the three depends on the others
-		var system = systemOptions.Resolve(java ? EmitTarget.Java : llvm ? EmitTarget.Llvm : EmitTarget.C);
+		// what the tests are compiled to and built for: read together, since each of the options depends on the others
+		var system = systemOptions.Resolve();
+		bool llvm = system.Target == EmitTarget.Llvm;
+		bool java = system.Target == EmitTarget.Java;
 		var platform = system.Platform;
 		var architecture = system.Architecture;
 		CCompiler? named = system.Compiler;
+		LlvmTargetDescription.ClangVersion = llvm ? system.CompilerVersion : null;
 
+		if (javaHome != null && !java) throw new UsageException("--java-home is an option of the Java target and needs --compiler javac");
 		if (java) return RunJavaTests(testsDirectory, filters, given, system, javaHome, buildTests, verbose, timeoutSeconds, thirdParty, optimization);
-		if (jit && !llvm) throw new UsageException("--jit is an option of the LLVM target and needs --target llvm");
+		if (jit && !llvm) throw new UsageException("--jit is an option of the LLVM target and needs --compiler llvm");
 		if (preciseRootsNamed != null && !llvm) throw new UsageException(CommandLine.GcRootsNeedsLlvm);
 		bool preciseRoots = preciseRootsNamed == true;
 		if (llvm)
@@ -412,7 +411,7 @@ internal static partial class TestCommand
 		}
 
 		// the options that decide how a compiler builds (and what its results are listed as)
-		var options = new CTargetDescription { GcStress = gcStress, Tools = tools, Architecture = architecture, Platform = platform };
+		var options = new CTargetDescription { GcStress = gcStress, Tools = tools, Architecture = architecture, Platform = platform, CompilerVersion = llvm ? null : system.CompilerVersion };
 		string ToolchainName(CCompiler compiler) => CToolchain.Create(compiler, options).Name;
 
 		// The C compiler of the run, null in a run for the LLVM target, which has one toolchain and none to choose.
@@ -451,10 +450,10 @@ internal static partial class TestCommand
 					return 1;
 				}
 			}
-			else if (!HostedPlatform.IsHosted(named.Value) && architecture != SimdDescription.HostArchitecture
+			else if (!HostedPlatform.IsHosted(named.Value) && (architecture != SimdDescription.HostArchitecture || options.CompilerVersion != null)
 				&& !CToolchain.Create(named.Value, options).IsAvailable(out string cannotCross))
 			{
-				// a compiler that does not build for the processor is an error of the run, not of every test
+				// a compiler that does not build for the processor, or is not there in the version that was named, is an error of the run, not of every test
 				Console.Error.WriteLine("error: " + cannotCross);
 				return 1;
 			}
@@ -519,7 +518,7 @@ internal static partial class TestCommand
 			}
 		}
 
-		// said once for the run, not for every test: the machine does not have the Visual Studio of the platform
+		// said once for the run, not for every test: the machine has no Visual C++ that is old enough for the platform
 		if (compiler == null)
 		{
 			if (OperatingSystem.IsWindows() && platform.IsWindows)
@@ -633,6 +632,7 @@ internal static partial class TestCommand
 						Platform = platform
 					};
 					target.Compiler = ofRun;
+					target.CompilerVersion = options.CompilerVersion;
 					if (portableGcRootingOverride is { } rootingOverride)
 					{
 						target.PortableGcRooting = rootingOverride;

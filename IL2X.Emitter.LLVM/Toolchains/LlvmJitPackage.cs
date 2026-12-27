@@ -125,7 +125,7 @@ internal static class LlvmJitPackage
 		var names = new HashSet<string>(StringComparer.Ordinal);
 		var files = libraries.Where(library => !library.StartsWith('-') && File.Exists(library)).ToList();
 		if (files.Count == 0) return names;
-		string tool = VisualStudioEnvironment.Current?.FindLlvmTool("llvm-nm")
+		string tool = LlvmTargetDescription.FindLlvmTool("llvm-nm")
 			?? throw new CompilationException("--jit with a static library needs llvm-nm of the LLVM toolset of Visual Studio, which was not found next to its Clang");
 		foreach (string file in files)
 		{
