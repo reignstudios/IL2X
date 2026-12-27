@@ -1121,9 +1121,22 @@ Environment variables without an option:
 | Variable | Used for | Meaning |
 |----------|----------|---------|
 | `EM_CONFIG` | `wasm`, `asmjs` | If already set (e.g. by `emsdk_env`), the wasm toolchain inherits it and does not rewrite EMSDK env, unless `--emsdk` names the SDK. asm.js always uses the config of its own SDK. |
+| `EMCC_TEMP_DIR` | `wasm`, `asmjs` | Where `emcc` writes its temporary files. When it is not set, they go into the folder `tmp` of the object directory of the build. See [The temporary files of `emcc`](#the-temporary-files-of-emcc). |
 | `IL2X_NACL_HOME` | `pnacl`, `nacl` | Extra directory searched for `pepper_*` trees that have a `sel_ldr`. |
 | `IL2X_WASM_BROWSER` | `wasm` | Truthy: prefer browser/`emrun` paths where applicable. |
 | `IL2X_WASM_BROWSER_SMOKE` | `wasm` | Optional browser smoke helper path. |
+
+### The temporary files of `emcc`
+
+The `emcc` of both Emscripten SDKs writes temporary files while it compiles and links. For asm.js these include the script of the program cut into pieces of JavaScript, which its optimizer reads and writes again. IL2X has them written into the folder `tmp` of the object directory of the build (`c/obj/wasm/tmp`, `c/obj/asmjs/tmp`), which `emcc` leaves empty, and not into the temporary folder of the user. To have them somewhere else, set `EMCC_TEMP_DIR`: IL2X leaves a value that is set as it is.
+
+The reason is antivirus software. On the Windows PC the tests are built on, Microsoft Defender took such pieces of an asm.js program in the temporary folder of the user for a threat (`Trojan:Script/ObfusScript.A!ml`, a verdict of its machine learning and not a known file; seen in December 2026 at every build of `Tests/DelegateMethods` and once for `Tests/Cryptography`) and removed them while the optimizer worked on them. The build then ended with
+
+```
+emcc: error: '.../fastcomp/bin/optimizer.exe C:\Users\...\Temp\emscripten_temp\tmpf0k3_r7s.jsfunc_11.js asmPreciseF32 asm eliminate ...' failed (3221226505)
+```
+
+or with an error of Python about a `.jo.js` file. A copy of the same piece in the temporary folder was removed within seconds, and one in a folder of the project was left alone, as the builds there are now. Where a build of yours ends like that, the protection history of the antivirus says whether it was the cause (for Defender also `Get-MpThreatDetection` in PowerShell, which names each file and the time). IL2X changes no setting of an antivirus and asks for no exclusion: that is a decision for whoever owns the machine.
 
 ### asm.js
 
@@ -1176,7 +1189,9 @@ Environment variables without an option:
 
 ### WASM under Node
 
-- **Large modules and `Fatal process out of memory: Zone`:** plain `node` can abort a large WASM build with `Fatal process out of memory: Zone` (exit code `0x80000003` on Windows) when V8's optimizing compiler tiers up a very large function. `Tests/Vectors` does this on Node 24: each `Vector512<T>` test method compiles to about 1.5–1.75 MB of wasm. Run such builds with `node --liftoff-only` (V8's baseline compiler only), which runs them correctly. `il2x test` passes `--liftoff-only` for every WASM test.
+- **Large modules and `Fatal process out of memory: Zone`:** plain `node` can abort a large WASM build with `Fatal process out of memory: Zone` (exit code `0x80000003` on Windows) when V8's optimizing compiler tiers up a very large function. `Tests/Vectors` did this on Node 24 while each of its `Vector512<T>` test methods compiled to about 1.5–1.75 MB of wasm. Such a build runs correctly with `node --liftoff-only` (V8's baseline compiler only), and what removes the cause is to split the method.
+- **`il2x test` starts Node as you would, without an option.** The tests have no function of that size any more, and with `--liftoff-only` a program that computes for long takes about two and a half times as long (`Tests/GcMutatorBench`: 101 seconds against 39, with 60 for a test).
+- **A very large method may never finish compiling.** The Clang of the Emscripten SDK (LLVM 24) did not finish a C file whose largest functions were up to 53,000 lines each: not in 40 minutes at the default level, and not in 10 minutes without any optimization (`-O0`), where `msvc` and the compilers of NaCl and PNaCl built the program in under a minute. The same code in methods of a few hundred lines compiled in well under a minute (`Tests/VectorMethods`, whose nine check methods were split into 358). When the build of a program for `wasm` does not come to an end, look for a method of that size in the generated C and split it.
 
 ### Other toolchain environment variables
 

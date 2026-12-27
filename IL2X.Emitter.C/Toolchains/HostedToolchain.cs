@@ -145,7 +145,7 @@ internal sealed class HostedToolchain : CToolchain
 				string responseFile = WriteResponseFile(Path.Combine(cache, "sources.rsp"), thirdParty.Sources);
 				string arguments = compile + " -w " + optimization + common
 					+ Options(thirdParty.IncludeDirectoriesFor(compiler), defines) + " @\"" + responseFile + "\"";
-				var (exitCode, text) = Run(tool, arguments, cache, ToolEnvironment());
+				var (exitCode, text) = Run(tool, arguments, cache, ToolEnvironment(cache));
 				return new CBuildResult(exitCode == 0, null, text);
 			});
 			output.Append(thirdPartyOutput);
@@ -173,7 +173,7 @@ internal sealed class HostedToolchain : CToolchain
 			Parallel.For(0, batchCount, batch =>
 			{
 				string responseFile = WriteResponseFile(Path.Combine(request.ObjectDirectory, "sources" + batch + ".rsp"), batches[batch]);
-				results[batch] = Run(tool, options + " @\"" + responseFile + "\"", request.ObjectDirectory, ToolEnvironment());
+				results[batch] = Run(tool, options + " @\"" + responseFile + "\"", request.ObjectDirectory, ToolEnvironment(request.ObjectDirectory));
 			});
 
 			foreach (var result in results) output.Append(result.Output);
@@ -256,7 +256,7 @@ internal sealed class HostedToolchain : CToolchain
 				+ debug
 				+ commonLink + preloads + jsLibrary + (compiler == CCompiler.AsmJs ? " -sENVIRONMENT=web,node" : " -sENVIRONMENT=node");
 
-			var (exitCode, text) = Run(tool, link, request.ObjectDirectory, ToolEnvironment());
+			var (exitCode, text) = Run(tool, link, request.ObjectDirectory, ToolEnvironment(request.ObjectDirectory));
 			string symbolMap = jsPath + ".symbols";
 			if (compiler == CCompiler.AsmJs)
 			{
@@ -292,13 +292,13 @@ internal sealed class HostedToolchain : CToolchain
 			string bitcode = Path.Combine(request.ObjectDirectory, request.Name + ".bc");
 			string pexe = Path.Combine(request.OutputDirectory, request.Name + ".pexe");
 			var (linkExit, linkText) = Run(tool, "@\"" + responseFile + "\" -o \"" + bitcode + "\""
-				+ string.Concat(request.Libraries.Select(library => " \"" + library + "\"")) + " -lpthread", request.ObjectDirectory, ToolEnvironment());
+				+ string.Concat(request.Libraries.Select(library => " \"" + library + "\"")) + " -lpthread", request.ObjectDirectory, ToolEnvironment(request.ObjectDirectory));
 			output.Append(linkText);
 			if (linkExit != 0) return new CBuildResult(false, null, output.ToString());
 
 			string? finalize = FindSiblingTool(tool, "pnacl-finalize");
 			if (finalize == null) return new CBuildResult(false, null, output + "\npnacl-finalize was not found next to pnacl-clang");
-			var (finExit, finText) = Run(finalize, "\"" + bitcode + "\" -o \"" + pexe + "\"", request.ObjectDirectory, ToolEnvironment());
+			var (finExit, finText) = Run(finalize, "\"" + bitcode + "\" -o \"" + pexe + "\"", request.ObjectDirectory, ToolEnvironment(request.ObjectDirectory));
 			output.Append(finText);
 			if (finExit != 0) return new CBuildResult(false, null, output.ToString());
 
@@ -307,7 +307,7 @@ internal sealed class HostedToolchain : CToolchain
 			string nexe = Path.Combine(request.OutputDirectory, request.Name + ".nexe");
 			if (translate != null)
 			{
-				var (trExit, trText) = Run(translate, "-arch x86-64 \"" + pexe + "\" -o \"" + nexe + "\"", request.ObjectDirectory, ToolEnvironment());
+				var (trExit, trText) = Run(translate, "-arch x86-64 \"" + pexe + "\" -o \"" + nexe + "\"", request.ObjectDirectory, ToolEnvironment(request.ObjectDirectory));
 				output.Append(trText);
 				if (trExit == 0) return new CBuildResult(true, nexe, output.ToString()) { Note = "PNaCl portable: " + pexe + "; sel_ldr runs: " + nexe };
 			}
@@ -320,7 +320,7 @@ internal sealed class HostedToolchain : CToolchain
 			string nexe = Path.Combine(request.OutputDirectory, request.Name + ".nexe");
 			string libs = string.Concat(request.Libraries.Select(library => " \"" + library + "\""))
 				+ " -lm -lnacl -lpthread";
-			var (exitCode, text) = Run(tool, "@\"" + responseFile + "\" -o \"" + nexe + "\"" + libs, request.ObjectDirectory, ToolEnvironment());
+			var (exitCode, text) = Run(tool, "@\"" + responseFile + "\" -o \"" + nexe + "\"" + libs, request.ObjectDirectory, ToolEnvironment(request.ObjectDirectory));
 			output.Append(text);
 			return new CBuildResult(exitCode == 0, exitCode == 0 ? nexe : null, output.ToString());
 		}
@@ -347,13 +347,13 @@ internal sealed class HostedToolchain : CToolchain
 		var output = new StringBuilder();
 
 		string sources = WriteResponseFile(Path.Combine(request.ObjectDirectory, "sources.rsp"), request.Sources);
-		var (compileExit, compileText) = Run(tool, "-c -Wall -O2 -DNDEBUG" + Options([], request.Defines) + " @\"" + sources + "\"", request.ObjectDirectory, ToolEnvironment());
+		var (compileExit, compileText) = Run(tool, "-c -Wall -O2 -DNDEBUG" + Options([], request.Defines) + " @\"" + sources + "\"", request.ObjectDirectory, ToolEnvironment(request.ObjectDirectory));
 		output.Append(compileText);
 		if (compileExit != 0) return new CBuildResult(false, null, output.ToString());
 
 		string library = Path.Combine(request.OutputDirectory, "lib" + request.Name + ".a");
 		var (exitCode, text) = Archive(archiver, library,
-			request.Sources.Select(source => Path.Combine(request.ObjectDirectory, Path.GetFileNameWithoutExtension(source) + ".o")), request.ObjectDirectory, ToolEnvironment());
+			request.Sources.Select(source => Path.Combine(request.ObjectDirectory, Path.GetFileNameWithoutExtension(source) + ".o")), request.ObjectDirectory, ToolEnvironment(request.ObjectDirectory));
 		output.Append(text);
 		return new CBuildResult(exitCode == 0, exitCode == 0 ? library : null, output.ToString());
 	}
@@ -372,12 +372,28 @@ internal sealed class HostedToolchain : CToolchain
 			yield return CRuntimeFiles.ThreadEmulationDefine;
 	}
 
-	private IReadOnlyDictionary<string, string>? ToolEnvironment()
+	/// <summary>
+	/// The environment of a tool that runs in <paramref name="directory"/>, the object directory of the build.
+	/// emcc writes its temporary files into a directory of that one (<c>EMCC_TEMP_DIR</c>, unless the user set
+	/// it) and not into the temporary directory of the user: the parts of the program it writes for its
+	/// JavaScript optimizer are scripts without line breaks or names, and in the temporary directory Windows
+	/// Defender took some for obfuscated malware and removed them while the optimizer read them, which ended
+	/// the build with <c>optimizer.exe ... failed (3221226505)</c> (DelegateMethods, every time; Cryptography,
+	/// once in a run of all tests). The same files in the directory of the build were left alone.
+	/// </summary>
+	private IReadOnlyDictionary<string, string>? ToolEnvironment(string directory)
 	{
 		var env = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 		foreach (System.Collections.DictionaryEntry entry in Environment.GetEnvironmentVariables())
 		{
 			env[(string)entry.Key!] = (string)entry.Value!;
+		}
+
+		if (compiler is CCompiler.Wasm or CCompiler.AsmJs && !env.ContainsKey("EMCC_TEMP_DIR"))
+		{
+			string temporary = Path.Combine(directory, "tmp");
+			Directory.CreateDirectory(temporary);
+			env["EMCC_TEMP_DIR"] = temporary;
 		}
 
 		if (compiler == CCompiler.AsmJs)
@@ -424,7 +440,7 @@ internal sealed class HostedToolchain : CToolchain
 				foreach (string key in new[] { "EM_CONFIG", "EM_CACHE", "EMSDK_PYTHON", "EMSCRIPTEN", "EM_LLVM_ROOT" })
 					env.Remove(key);
 			}
-			else if (!string.IsNullOrEmpty(Environment.GetEnvironmentVariable("EM_CONFIG"))) return null;
+			else if (!string.IsNullOrEmpty(Environment.GetEnvironmentVariable("EM_CONFIG"))) return env;
 
 			env["EMSDK"] = root.Replace('\\', '/');
 			string emscripten = Path.Combine(root, "upstream", "emscripten");

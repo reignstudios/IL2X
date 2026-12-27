@@ -711,9 +711,10 @@ public static class HostedPlatform
 				RedirectStandardOutput = true,
 				RedirectStandardError = true
 			};
-			// V8's optimizing wasm tier aborts with "Fatal process out of memory: Zone" on very large functions
-			// (Vectors' Vector512 tests are ~1.7 MB each); the baseline tier runs them.
-			start.ArgumentList.Add("--liftoff-only");
+			// Node as a user starts it, with both compilers of V8. Until the tests had no function of more than a
+			// megabyte, they were run with --liftoff-only (the optimizing compiler ends the process with "Fatal
+			// process out of memory: Zone" on such a function), which made a test that computes for long take
+			// two and a half times as long (GcMutatorBench: 101 seconds against 39).
 			start.ArgumentList.Add(builtPath);
 			foreach (string argument in arguments) start.ArgumentList.Add(argument);
 			return start;

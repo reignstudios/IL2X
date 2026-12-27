@@ -1716,13 +1716,27 @@ il2x_f64 il2x_rem_f64(il2x_f64 left, il2x_f64 right)
 /* volatile keeps compilers from folding (and rejecting) the divisions by zero */
 static volatile il2x_f64 il2x_f64_zero = 0.0;
 
+/*
+ * The bits of the two NaN constants. asm.js has no way to write a NaN with a sign: a constant the compiler
+ * knows becomes the NaN of JavaScript in the script, and an engine reads that without the sign (Firefox:
+ * 7FF8000000000000 for double.NaN). Bits the compiler cannot know are read from memory when the program runs,
+ * and memory and the compiled module keep them. So there, and only there, they are in volatile variables.
+ */
+#if defined(__asmjs__)
+static volatile il2x_u64 il2x_f64_nan_bits = IL2X_U64_C(0xFFF8000000000000);
+static volatile il2x_u32 il2x_f32_nan_bits = 0xFFC00000u;
+#define IL2X_NAN_BITS(variable_, constant_) (variable_)
+#else
+#define IL2X_NAN_BITS(variable_, constant_) (constant_)
+#endif
+
 il2x_f64 il2x_f64_nan(void)
 {
 	/*
 	 * double.NaN of .NET, bit for bit on every processor: the quiet NaN with the sign set. Dividing zero by
 	 * zero gives that one on x86 only; ARM and RISC-V give the quiet NaN without the sign.
 	 */
-	il2x_u64 bits = IL2X_U64_C(0xFFF8000000000000);
+	il2x_u64 bits = IL2X_NAN_BITS(il2x_f64_nan_bits, IL2X_U64_C(0xFFF8000000000000));
 	il2x_f64 value;
 	memcpy(&value, &bits, sizeof(value));
 	return value;
@@ -1734,7 +1748,7 @@ il2x_f32 il2x_f32_nan(void)
 	 * float.NaN of .NET (FFC00000). Not the double converted: RISC-V gives the quiet NaN without the sign
 	 * for every operation that has a NaN as its result, the conversion included.
 	 */
-	il2x_u32 bits = 0xFFC00000u;
+	il2x_u32 bits = IL2X_NAN_BITS(il2x_f32_nan_bits, 0xFFC00000u);
 	il2x_f32 value;
 	memcpy(&value, &bits, sizeof(value));
 	return value;
