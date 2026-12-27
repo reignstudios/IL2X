@@ -154,24 +154,16 @@ internal sealed class GnuToolchain : CToolchain
 		return issues;
 	}
 
-	public override string? PlatformNote
-	{
-		get
-		{
-			VisualStudio(out string? note);
-			return note;
-		}
-	}
-
 	/// <summary>
 	/// On Windows, Clang uses the headers and libraries of Visual Studio, those of the processor it builds for
 	/// and of the Visual C++ of the platform. The Clang itself is the newest one of the machine, or the newest
-	/// of the version that was named.
+	/// of the version that was named. <paramref name="problem"/> says what is missing where the machine has
+	/// no Visual C++ that builds for the platform.
 	/// </summary>
-	private VisualStudioEnvironment? VisualStudio(out string? note)
+	private VisualStudioEnvironment? VisualStudio(out string? problem)
 	{
-		note = null;
-		return compiler == CCompiler.Clang && OperatingSystem.IsWindows() ? VisualStudioEnvironment.For(Architecture, Platform, out note) : null;
+		problem = null;
+		return compiler == CCompiler.Clang && OperatingSystem.IsWindows() ? VisualStudioEnvironment.For(Architecture, Platform, out problem) : null;
 	}
 
 	private IReadOnlyDictionary<string, string>? ToolEnvironment => VisualStudio(out _)?.Variables;
@@ -316,11 +308,13 @@ internal sealed class GnuToolchain : CToolchain
 	public override bool IsAvailable(out string problem)
 	{
 		string architecture = Architecture.ToString().ToLowerInvariant();
+		VisualStudio(out string? noVisualStudio);
 		problem = !KnowsArchitecture
 				? compiler == CCompiler.Gcc
 					? $"a gcc for {architecture} is only looked for on Linux; build for it on a machine of that architecture, or name the compiler for it with --gcc <file>"
 					: $"clang is not driven for {architecture} on this system"
-			: Locate() != null ? ""
+			// Clang builds with the headers and libraries of the Visual C++ of the platform
+			: Locate() != null ? noVisualStudio ?? ""
 			: noSuchVersion != null ? noSuchVersion
 			: CrossGccName is string crossGcc && tools?.Gcc == null
 				? $"'{crossGcc}', the gcc for {architecture}, was not found (install it, pass --gcc <file>, or set IL2X_GCC)"

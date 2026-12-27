@@ -160,13 +160,6 @@ public abstract class CToolchain
 	public abstract bool IsAvailable(out string problem);
 
 	/// <summary>
-	/// What the user has to know about the tools the platform is built with, or null: the machine does not have
-	/// the Visual Studio of the platform and the newest one builds (<see cref="VisualStudioEnvironment"/>). It is
-	/// printed without --verbose, since such a program can need a newer Windows than its platform.
-	/// </summary>
-	public virtual string? PlatformNote => null;
-
-	/// <summary>
 	/// The known bugs of the compiler of this build that can change what a program computes, one text each, for
 	/// a warning that is printed without --verbose. The build goes on all the same (a decision of the owner):
 	/// such a bug is documented in DOCS.md and not worked around.

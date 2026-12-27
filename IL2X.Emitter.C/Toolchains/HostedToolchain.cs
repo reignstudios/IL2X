@@ -123,7 +123,7 @@ internal sealed class HostedToolchain : CToolchain
 		var objects = new List<string>();
 		// fastcomp emits "use asm" only from -O1 up, so the asm.js debug build is -O1.
 		string debugOptimization = compiler == CCompiler.AsmJs ? "-O1 -g" : "-O0 -g";
-		string optimization = request.Configuration == CBuildConfiguration.Release ? "-O2 -DNDEBUG" : debugOptimization;
+		string optimization = request.Configuration == CBuildConfiguration.Release ? "-O" + request.OptimizationLevel + " -DNDEBUG" : debugOptimization;
 		// Portable C flags. NaCl's GCC 4.4 does not know -ffp-contract=off (Clang/emcc do).
 		string common = " -fno-strict-aliasing";
 		if (compiler is CCompiler.Wasm or CCompiler.AsmJs) common += " -ffp-contract=off";
@@ -224,7 +224,7 @@ internal sealed class HostedToolchain : CToolchain
 			 * --emit-symbol-map: the optimizer shortens the names of the functions; the map is read for the
 			 * names of the functions that are too large and then deleted. */
 			string asmJs = compiler == CCompiler.AsmJs
-				? (request.Configuration == CBuildConfiguration.Release ? " -O2" : " -O1")
+				? (request.Configuration == CBuildConfiguration.Release ? " -O" + request.OptimizationLevel : " -O1")
 					+ " -sWASM=0 -sPRECISE_F32=1 -sALIASING_FUNCTION_POINTERS=0 --emit-symbol-map"
 				: "";
 			string commonLink = " -sEXIT_RUNTIME=1" + memory + threads + asmJs

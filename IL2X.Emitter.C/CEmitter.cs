@@ -195,8 +195,6 @@ public sealed partial class CEmitter : IEmitter
 			OptimizationLevel = request.OptimizationLevel
 		}.CopyFrom(request));
 
-		// printed without --verbose: the program then has the C library of a newer compiler than its platform
-		if (toolchain.PlatformNote is { } platformNote) context.Diagnostics.SummaryWarning(platformNote);
 		foreach (string issue in toolchain.KnownIssues(request.Configuration, request.Simd, request.OptimizationLevel)) context.Diagnostics.SummaryWarning(issue);
 		if (build.Success)
 		{

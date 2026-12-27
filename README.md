@@ -65,7 +65,7 @@ il2x help publish                             # every option of publish (il2x he
 il2x publish App.dll --compiler clang         # C built with Clang (msvc or clang on Windows, gcc or clang elsewhere)
 il2x publish App.dll --compiler msvc-14.29    # C built with that Visual C++ (clang-22 and gcc-16 work the same way)
 il2x publish App.dll --compiler llvm          # LLVM IR, built with the Clang of an LLVM
-il2x publish App.dll --compiler llvm --optimization-level 3  # -O3 (2 is the default; also for C with clang and gcc)
+il2x publish App.dll --compiler llvm --optimization-level 3  # -O3 (2 is the default; also for C, but not with msvc)
 il2x publish App.dll --compiler javac         # a jar for the JVM (java -jar), a subset without unsafe code
 il2x publish App.dll --compiler javac --target jvm-17        # the Java the jar is for (17 is the default)
 il2x publish App.dll --no-build               # only generate the code and compile it yourself

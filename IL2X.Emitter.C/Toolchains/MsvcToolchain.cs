@@ -38,10 +38,10 @@ internal sealed class MsvcToolchain : CToolchain
 			return false;
 		}
 
-		var environment = Environment(out _, out string? noSuchVersion);
-		if (environment == null && noSuchVersion != null)
+		var environment = Environment(out string? missing);
+		if (environment == null && missing != null)
 		{
-			problem = noSuchVersion;
+			problem = missing;
 			return false;
 		}
 		if (environment == null || FindOnPath("cl", environment.Path) == null)
@@ -57,24 +57,13 @@ internal sealed class MsvcToolchain : CToolchain
 	}
 
 	/// <summary>
-	/// The Visual Studio of the platform or of the version that was named, set up for the processor;
-	/// <paramref name="note"/> says when it is another one because the machine has none for the platform.
+	/// The Visual Studio of the platform or of the version that was named, set up for the processor; null
+	/// with the reason in <paramref name="problem"/> where the machine has none that builds for the platform.
 	/// </summary>
-	private VisualStudioEnvironment? Environment(out string? note) => Environment(out note, out _);
-
-	private VisualStudioEnvironment? Environment(out string? note, out string? problem) => VisualStudioEnvironment.For(Architecture, Platform, CompilerVersion, out note, out problem);
+	private VisualStudioEnvironment? Environment(out string? problem) => VisualStudioEnvironment.For(Architecture, Platform, CompilerVersion, out problem);
 
 	public override IReadOnlyList<string> KnownIssues(CBuildConfiguration configuration, SimdDescription simd, int optimizationLevel) =>
 		Environment(out _)?.KnownCompilerIssues(configuration == CBuildConfiguration.Release) ?? [];
-
-	public override string? PlatformNote
-	{
-		get
-		{
-			Environment(out string? note);
-			return note;
-		}
-	}
 
 	protected override string ToolsKey => Environment(out _)?.ToolsVersion ?? "";
 

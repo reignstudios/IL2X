@@ -444,9 +444,7 @@ internal static partial class TestCommand
 				named = CommandLine.FindDefaultCompiler(options);
 				if (named == null)
 				{
-					Console.Error.WriteLine(architecture == SimdDescription.HostArchitecture
-						? $"error: No C compiler was found (looked for {CommandLine.DesktopCompilerNames})."
-						: $"error: No C compiler of this machine builds for {architecture.ToString().ToLowerInvariant()} (looked for {CommandLine.DesktopCompilerNames}).");
+					Console.Error.WriteLine($"error: No C compiler that builds the tests for {platform.Id} and {architecture.ToString().ToLowerInvariant()} was found ({CommandLine.DesktopCompilerProblems(options)}).");
 					return 1;
 				}
 			}
@@ -539,7 +537,6 @@ internal static partial class TestCommand
 		{
 			// and the known bugs of the compiler of the run, which the tests that meet them fail with
 			var ofRun = CToolchain.Create(compiler.Value, options);
-			if (ofRun.PlatformNote is { } platformNote) Console.WriteLine("warning: " + platformNote);
 			foreach (string issue in ofRun.KnownIssues(configuration, simd, optimizationLevel)) Console.WriteLine("warning: " + issue);
 		}
 

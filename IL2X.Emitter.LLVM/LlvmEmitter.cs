@@ -141,9 +141,6 @@ public sealed partial class LlvmEmitter : IEmitter
 		}
 
 		var build = toolchain.Build(request);
-		// printed without --verbose: the program then has the C library of a newer compiler than its platform
-		LlvmTargetDescription.VisualStudioFor(target.Platform, out string? platformNote);
-		if (platformNote != null) context.Diagnostics.SummaryWarning(platformNote);
 		// and the confirmed bugs of the LLVM of the run that this build can meet
 		foreach (string issue in target.KnownIssues()) context.Diagnostics.SummaryWarning(issue);
 		if (build.Success)

@@ -241,9 +241,6 @@ internal static class CommandLine
 			: OperatingSystem.IsMacOS() ? new[] { CCompiler.Clang, CCompiler.Gcc } : new[] { CCompiler.Gcc, CCompiler.Clang })
 		.Where(compiler => HostedPlatform.CanUseCompiler(compiler, out _)).ToArray();
 
-	/// <summary>The names of <see cref="DesktopCompilers"/> for the error that none of them was found.</summary>
-	public static string DesktopCompilerNames => string.Join(" and ", DesktopCompilers.Select(HostedPlatform.CompilerName));
-
 	/// <summary>The first of <see cref="DesktopCompilers"/> that is installed, or null when none is.</summary>
 	public static CCompiler? FindDefaultCompiler(CTargetDescription options)
 	{
@@ -252,6 +249,37 @@ internal static class CommandLine
 			if (CToolchain.Create(compiler, options).IsAvailable(out _)) return compiler;
 		}
 		return null;
+	}
+
+	/// <summary>
+	/// Whether a desktop compiler of this machine builds for the processor at all, which it is asked for the
+	/// newest platform of the machine: then a run that found none lacks a compiler for its platform (a Visual
+	/// C++ old enough for win-7), not one for the processor.
+	/// </summary>
+	public static bool HasCompilerForProcessor(CTargetDescription options)
+	{
+		if (PlatformDescription.Auto(options.Architecture, out _) is not { } newest || newest.Id == options.Platform.Id) return false;
+		var platform = options.Platform;
+		options.Platform = newest;
+		try
+		{
+			return FindDefaultCompiler(options) != null;
+		}
+		finally
+		{
+			options.Platform = platform;
+		}
+	}
+
+	/// <summary>What keeps each of <see cref="DesktopCompilers"/> from building, for the error of a run that found none.</summary>
+	public static string DesktopCompilerProblems(CTargetDescription options)
+	{
+		var problems = new List<string>();
+		foreach (var compiler in DesktopCompilers)
+		{
+			if (!CToolchain.Create(compiler, options).IsAvailable(out string problem)) problems.Add(HostedPlatform.CompilerName(compiler) + ": " + problem);
+		}
+		return string.Join("; ", problems);
 	}
 
 	/// <summary>Handles an option of the shared IL pipeline. Returns false when the option is not one of them.</summary>

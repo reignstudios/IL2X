@@ -156,6 +156,16 @@ public sealed class LlvmTargetDescription : TargetDescription
 			reason = "The LLVM target builds with " + ClangNotFound + ", or pass --no-build to only generate the code";
 			return false;
 		}
+		if (!GenerateOnly)
+		{
+			// Clang builds with the headers and libraries of the Visual C++ of the platform, and no newer one stands in
+			VisualStudioFor(Platform, out string? noVisualStudio);
+			if (noVisualStudio != null)
+			{
+				reason = "The LLVM target cannot build for " + Platform.Id + " here: " + noVisualStudio + "; pass --no-build to only generate the code";
+				return false;
+			}
+		}
 		if (!GenerateOnly && Llvm.Major < LlvmVersion.Oldest)
 		{
 			reason = $"The LLVM target needs LLVM {LlvmVersion.Oldest} or newer, and the Clang it found is older: {Llvm.Text} ({FindClang()})";
@@ -320,13 +330,13 @@ public sealed class LlvmTargetDescription : TargetDescription
 	/// <summary>
 	/// The Visual Studio whose headers and libraries a program for a Windows platform is built with, by the
 	/// Clang of the run (<see cref="VisualStudioEnvironment"/>: Visual C++ up to 14.1x, of 2017, for win-xp
-	/// and win-vista, up to 14.2x, of 2019, for win-7 and win-8). Null where the machine is no Windows; <paramref name="note"/> says when the machine
-	/// does not have the Visual Studio of the platform and the newest one builds it.
+	/// and win-vista, up to 14.2x, of 2019, for win-7 and win-8). Null where the machine is no Windows, and where it
+	/// does not have a Visual C++ that builds for the platform, with what is missing in <paramref name="problem"/>.
 	/// </summary>
-	internal static VisualStudioEnvironment? VisualStudioFor(PlatformDescription platform, out string? note)
+	internal static VisualStudioEnvironment? VisualStudioFor(PlatformDescription platform, out string? problem)
 	{
-		note = null;
-		return OperatingSystem.IsWindows() ? VisualStudioEnvironment.For(SimdDescription.HostArchitecture, platform, out note) : null;
+		problem = null;
+		return OperatingSystem.IsWindows() ? VisualStudioEnvironment.For(SimdDescription.HostArchitecture, platform, out problem) : null;
 	}
 
 	public override IEmitter CreateEmitter() => new LlvmEmitter();

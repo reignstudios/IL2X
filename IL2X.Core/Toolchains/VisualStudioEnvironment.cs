@@ -31,7 +31,7 @@ namespace IL2X.Core.Toolchains;
 public sealed class VisualStudioEnvironment
 {
 	private static readonly System.Collections.Concurrent.ConcurrentDictionary<TargetArchitecture, Lazy<VisualStudioEnvironment?>> environments = new();
-	private static readonly System.Collections.Concurrent.ConcurrentDictionary<(TargetArchitecture, string, string), Lazy<(VisualStudioEnvironment?, string?, string?)>> ofPlatforms = new();
+	private static readonly System.Collections.Concurrent.ConcurrentDictionary<(TargetArchitecture, string, string), Lazy<(VisualStudioEnvironment?, string?)>> ofPlatforms = new();
 
 	private VisualStudioEnvironment(string installationPath, TargetArchitecture architecture, Dictionary<string, string> variables)
 	{
@@ -42,30 +42,29 @@ public sealed class VisualStudioEnvironment
 
 	/// <summary>
 	/// The Visual Studio a Windows platform is built with when no version of Visual C++ was named, set up to
-	/// build for an architecture: the newest Visual C++ of the table above, and where this machine does not
-	/// have one, the newest one of all, with what is missing in <paramref name="note"/>. Null when the machine
-	/// has no Visual Studio that builds for the architecture. A platform that is no Windows, and Windows 10
-	/// and 11, are built with the newest one.
+	/// build for an architecture: the newest Visual C++ of the table above. Null when the machine has no
+	/// Visual Studio that builds for the platform and the architecture, with what is missing in
+	/// <paramref name="problem"/> where it is a Visual C++ old enough for the platform: no newer one stands
+	/// in, since its programs can need a newer Windows than the platform. A platform that is no Windows, and
+	/// Windows 10 and 11, are built with the newest one.
 	/// </summary>
-	public static VisualStudioEnvironment? For(TargetArchitecture architecture, PlatformDescription platform, out string? note) =>
-		For(architecture, platform, null, out note, out _);
+	public static VisualStudioEnvironment? For(TargetArchitecture architecture, PlatformDescription platform, out string? problem) =>
+		For(architecture, platform, null, out problem);
 
 	/// <summary>
 	/// The Visual Studio a Windows platform is built with, set up to build for an architecture with the
 	/// Visual C++ <paramref name="version"/> names (<c>--compiler msvc-14.29</c>), or with the newest one for
-	/// the platform when it is null. Null with the reason in <paramref name="problem"/> when a version was
-	/// named and the machine has no Visual C++ of it that builds for the platform and the architecture; the
-	/// reason lists what the machine has.
+	/// the platform when it is null. Null with the reason in <paramref name="problem"/> when the machine has
+	/// no Visual C++ that builds for the platform and the architecture, of the version that was named or of
+	/// any; the reason lists what the machine has.
 	/// </summary>
-	public static VisualStudioEnvironment? For(TargetArchitecture architecture, PlatformDescription platform, CompilerVersion? version, out string? note, out string? problem)
+	public static VisualStudioEnvironment? For(TargetArchitecture architecture, PlatformDescription platform, CompilerVersion? version, out string? problem)
 	{
-		note = null;
 		problem = null;
 		if (version == null && NewestMinorFor(platform) == null) return For(architecture);
 		var found = ofPlatforms.GetOrAdd((architecture, platform.Id, version?.ToString() ?? ""),
-			key => new Lazy<(VisualStudioEnvironment?, string?, string?)>(() => CaptureFor(key.Item1, platform, version))).Value;
-		note = found.Item2;
-		problem = found.Item3;
+			key => new Lazy<(VisualStudioEnvironment?, string?)>(() => CaptureFor(key.Item1, platform, version))).Value;
+		problem = found.Item2;
 		return found.Item1;
 	}
 
@@ -119,37 +118,31 @@ public sealed class VisualStudioEnvironment
 	private static readonly Version xpUniversalCrtFirst = new(10, 0, 10240, 0);
 	private static readonly Version xpUniversalCrtLast = new(10, 0, 19041, 0);
 
-	private static (VisualStudioEnvironment?, string?, string?) CaptureFor(TargetArchitecture architecture, PlatformDescription platform, CompilerVersion? named)
+	private static (VisualStudioEnvironment?, string?) CaptureFor(TargetArchitecture architecture, PlatformDescription platform, CompilerVersion? named)
 	{
 		int? newestMinor = NewestMinorFor(platform);
 		bool xp = platform.IsWindows && platform.Version < 0x0600;
 		string processor = PlatformDescription.NameOf(architecture);
-		if (!OperatingSystem.IsWindows() || NamesOf(architecture) is not { } target || NamesOf(SimdDescription.HostArchitecture) is not { } host) return (null, null, null);
+		if (!OperatingSystem.IsWindows() || NamesOf(architecture) is not { } target || NamesOf(SimdDescription.HostArchitecture) is not { } host) return (null, null);
 
 		var installed = Toolsets(processor);
 		string has = installed.Count == 0 ? $"this machine has no Visual C++ for {processor}"
 			: $"this machine has Visual C++ {string.Join(", ", installed.Select(toolset => toolset.Tools).Distinct().OrderByDescending(version => version))} for {processor}";
 		string limit = newestMinor is { } minor ? $"{platform.Id} is built with Visual C++ up to 14.{minor} ({ProductOf(minor)})" : "";
 
-		// without a named version the newest Visual C++ of the machine builds a platform the machine has no compiler for, and says so
-		(VisualStudioEnvironment?, string?, string?) NewestOr(string why)
-		{
-			if (named != null) return (null, null, why);
-			return (For(architecture), For(architecture) == null ? null : why + ": the newest Visual C++ of the machine builds it, with the C library of its own time", null);
-		}
-
 		var candidates = installed;
 		if (named != null)
 		{
 			candidates = installed.Where(toolset => named.Matches(toolset.Tools)).ToList();
-			if (candidates.Count == 0) return (null, null, $"Visual C++ {named} (--compiler msvc-{named}) was not found: {has}");
+			if (candidates.Count == 0) return (null, $"Visual C++ {named} (--compiler msvc-{named}) was not found: {has}");
 		}
 		var fitting = candidates.Where(toolset => BuildsFor(newestMinor, toolset.Tools.Major, toolset.Tools.Minor)).ToList();
 		if (fitting.Count == 0)
 		{
-			return named != null
-				? (null, null, $"Visual C++ {named} is too new for {platform.Id}: {limit}, and {has}")
-				: NewestOr(limit + (xp ? " and its Windows XP setup (the component 'C++ Windows XP Support for VS 2017 (v141) tools')" : "") + $", which this machine does not have for {processor}");
+			// no newer Visual C++ stands in: the newest that can build for the platform builds it, or none
+			return (null, named != null
+				? $"Visual C++ {named} is too new for {platform.Id}: {limit}, and {has}"
+				: $"{limit}, which was not found: {has}");
 		}
 		var best = fitting.MaxBy(toolset => toolset.Tools);
 		string product = best.Tools.Major == 14 ? ProductOf(best.Tools.Minor) : "Visual Studio";
@@ -161,12 +154,11 @@ public sealed class VisualStudioEnvironment
 		if (variables == null || !variables.TryGetValue("VCToolsInstallDir", out string? toolsDirectory)
 			|| !System.IO.Path.GetFileName(toolsDirectory.TrimEnd('\\')).Equals(best.Tools.ToString(), StringComparison.OrdinalIgnoreCase))
 		{
-			return NewestOr($"the setup of Visual C++ {best.Tools} ({product}) for {processor} failed on this machine (vcvarsall.bat {argument}{toolsOption})"
-				+ (named == null ? $", and {limit}" : ""));
+			return (null, $"the setup of Visual C++ {best.Tools} ({product}) for {processor} failed on this machine (vcvarsall.bat {argument}{toolsOption})");
 		}
 
 		var environment = new VisualStudioEnvironment(best.Installation, architecture, variables) { Product = product };
-		if (!xp) return (environment, null, null);
+		if (!xp) return (environment, null);
 
 		// the Windows XP setup: the include and library directories as the platform toolset v141_xp has them
 		string? sdk = WindowsSdk71A();
@@ -174,8 +166,8 @@ public sealed class VisualStudioEnvironment
 		string? universal = XpUniversalCrt(kits, processor);
 		if (sdk == null || universal == null)
 		{
-			return NewestOr(limit + " and its Windows XP setup (the component 'C++ Windows XP Support for VS 2017 (v141) tools')" + $", which this machine does not have for {processor}"
-				+ (sdk == null ? " (Windows SDK 7.1A was not found)" : $" (no Universal CRT from {xpUniversalCrtFirst} to {xpUniversalCrtLast} was found: Windows 10 SDK 10.0.19041 has one)"));
+			return (null, limit + " and its Windows XP setup (the component 'C++ Windows XP Support for VS 2017 (v141) tools'), which was not found for " + processor
+				+ (sdk == null ? ": Windows SDK 7.1A is missing" : $": no Universal CRT from {xpUniversalCrtFirst} to {xpUniversalCrtLast} was found (Windows 10 SDK 10.0.19041 has one)"));
 		}
 
 		string toolset = toolsDirectory.TrimEnd('\\');
@@ -185,7 +177,7 @@ public sealed class VisualStudioEnvironment
 		// the tools of that SDK (rc.exe) are not needed; its headers say with this macro that they are the old ones
 		environment.Defines = ["_USING_V110_SDK71_"];
 		environment.WindowsXp = true;
-		return (environment, null, null);
+		return (environment, null);
 	}
 
 	/// <summary>

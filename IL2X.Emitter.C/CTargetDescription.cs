@@ -269,9 +269,8 @@ public sealed class CTargetDescription : TargetDescription
 
 	/// <summary>
 	/// How far the C compiler optimizes a release build (<c>--optimization-level</c>): 2, the default, or 3,
-	/// the number behind -O of Clang and GCC. Level 3 is for those two: the C compiler of Microsoft has no
-	/// level above /O2, and the compilers of the hosted platforms are kept at the level their programs were
-	/// tested at.
+	/// the number behind -O of Clang and GCC and of the compilers of the hosted platforms. The C compiler of
+	/// Microsoft has no level above /O2.
 	/// </summary>
 	public int OptimizationLevel { get; set; } = 2;
 
@@ -281,7 +280,6 @@ public sealed class CTargetDescription : TargetDescription
 		if (OptimizationLevel == 2) return null;
 		if (Configuration == CBuildConfiguration.Debug) return "--optimization-level is for release builds: a debug build is not optimized";
 		if (Compiler == CCompiler.Msvc) return $"--optimization-level {OptimizationLevel} is not for the compiler msvc, whose highest level is the one of the default (/O2): use --compiler clang or --compiler llvm";
-		if (Compiler is { } compiler && Toolchains.HostedPlatform.IsHosted(compiler)) return $"--optimization-level {OptimizationLevel} is not for the platform {Platform.Id}, whose programs are built at level 2";
 		return null;
 	}
 

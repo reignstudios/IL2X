@@ -126,8 +126,8 @@ internal static class PublishCommand
 		                               for win-xp and win-vista, up to 14.2x (2019) for win-7 and win-8, any
 		                               for win-10 and win-11. A named version that is newer than the platform
 		                               takes is an error. clang builds with the headers and libraries of that
-		                               Visual C++. Where a machine has none that is old enough and no version
-		                               was named, the newest one builds, with a warning that says so.
+		                               Visual C++. Where a machine has none that is old enough, the build is
+		                               an error: no newer Visual C++ stands in.
 		                               clang and gcc with a version are looked for where they are without
 		                               one: clang on Windows among the Visual Studio installations, both
 		                               elsewhere on the PATH, as clang and gcc and as clang-<n> and gcc-<n>.
@@ -220,8 +220,8 @@ internal static class PublishCommand
 		  --gc-unsafe-per-thread       PortableGC: per-thread heaps without a global STW (unsafe).
 		  --configuration <cfg>        debug or release (default: release).
 		  --optimization-level <2|3>   How far the C compiler optimizes a release build (default: 2): -O2 or -O3
-		                               of clang and gcc. 3 is an error with msvc, whose highest level is /O2,
-		                               with the hosted platforms and with a debug build.
+		                               of clang, gcc and the compilers of the hosted platforms. 3 is an error
+		                               with msvc, whose highest level is /O2, and with a debug build.
 		  --single-file                Emit one .c file instead of headers and a .c file per type.
 		  --ide <vs>                   Also generate IDE projects: vs (Visual Studio solution and project).
 		  --strip-type-names           Leave type names out of the binary.
@@ -595,15 +595,15 @@ internal static class PublishCommand
 		{
 			// the first compiler of this machine that builds for the architecture
 			target.Compiler = CommandLine.FindDefaultCompiler(target);
-			if (target.Compiler == null && target.Architecture != SimdDescription.HostArchitecture)
+			if (target.Compiler == null && target.Architecture != SimdDescription.HostArchitecture && !CommandLine.HasCompilerForProcessor(target))
 			{
 				// none of them builds for that processor here
 				Console.WriteLine($"note: C code for {target.Architecture} is generated but not built here: no compiler of this machine builds for it "
-					+ $"(looked for {CommandLine.DesktopCompilerNames}). Build it on the target or from an IDE project (--ide vs), or name the compiler with --compiler to see what it lacks.");
+					+ $"({CommandLine.DesktopCompilerProblems(target)}). Build it on the target or from an IDE project (--ide vs).");
 			}
 			else if (target.Compiler == null)
 			{
-				Console.Error.WriteLine($"error: No C compiler was found (looked for {CommandLine.DesktopCompilerNames}). Install one or pass --no-build to only generate C code.");
+				Console.Error.WriteLine($"error: No C compiler that builds this program was found ({CommandLine.DesktopCompilerProblems(target)}). Install one or pass --no-build to only generate C code.");
 				return false;
 			}
 		}
