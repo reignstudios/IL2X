@@ -4,4 +4,13 @@
     <IL2XExpectedExitCode>63</IL2XExpectedExitCode>
   </PropertyGroup>
 
+  <!--
+    The C compilers of Visual Studio 2017 and 2019 compute this comparison with a NaN wrongly in a release
+    build (DOCS.md, "Platforms": the Windows platforms before win-10 are built with them). A run whose
+    compiler has that bug reports this output as a known compiler bug and not as a failure.
+  -->
+  <ItemGroup>
+    <KnownCompilerBug Include="msvc-nan-comparison" Expected="!(nan &gt;= 1) = True" Actual="!(nan &gt;= 1) = False" />
+  </ItemGroup>
+
 </Project>

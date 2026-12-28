@@ -1,3 +1,12 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
+  <!--
+    The C compiler of Visual Studio 2019 copies the remainder BigInteger.DivRem returns in a tuple as zero
+    in a release build (DOCS.md, "Platforms": win-7 and win-8 are built with it). A run whose compiler has
+    that bug reports this output as a known compiler bug and not as a failure.
+  -->
+  <ItemGroup>
+    <KnownCompilerBug Include="msvc-struct-copy" Expected="-800000007290000066339 -74529098772885009877288500 True 18446744073709551675 3481" Actual="-800000007290000066339 -74529098772885009877288500 True 18446744073709551675 0" />
+  </ItemGroup>
+
 </Project>
