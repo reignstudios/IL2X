@@ -53,7 +53,7 @@ A run compiles the program with **one compiler, for one platform**. The compiler
 | `--compiler` | `msvc`, `clang`, `gcc`, `llvm`, each with or without a version (`msvc-14.29`, `clang-22`); `javac`; the compilers of the hosted platforms | C, built with the first C compiler that is installed | The compiler of the run, **which also says what is generated**. One per run. `msvc`, `clang` and `gcc` generate C and build it with that C compiler ([C target options](#c-target-options)); `llvm` generates LLVM IR and builds it with the Clang of an LLVM ([LLVM target options](#llvm-target-options)); `javac` writes class files of the JVM in a jar that `java -jar` runs ([Java target options](#java-target-options), under construction). A version names the compiler of this machine that builds ([Compiler versions](#compiler-versions)). |
 | `--target` | `jvm-17` | with `javac`: `jvm-17`, the newest IL2X has | The runtime the program is for, where the compiler has one apart from itself: the Java of `--compiler javac`. An error with every other compiler: what a C compiler or `llvm` builds is machine code, which needs none. |
 | `--target-output` | directory | `c`, `llvm` or `java`, by the compiler | Output subdirectory under `--output` for what is generated. |
-| `--output-type` | `exe`, `library` | `exe` | What is written of the program: `exe` is a program that starts itself, `library` a library a host application loads. **Under construction: so far a library is written with `msvc`, `clang`, `gcc`, `llvm` and the compilers of the hosted platforms**, and a run with `library` and `--compiler javac` ends with an error that says so. See [Executable or library](#executable-or-library). |
+| `--output-type` | `exe`, `library` | `exe` | What is written of the program: `exe` is a program that starts itself, `library` a library a host application loads. With `msvc`, `clang`, `gcc`, `llvm` and the compilers of the hosted platforms it is a library of the system with the header `il2x_library.h`, with `javac` the jar without a class to start. See [Executable or library](#executable-or-library). |
 | `--output-library` | `dynamic`, `static` | `dynamic`; `static` for a hosted platform | The kind of a library. An error without `--output-type library`, with `--compiler javac`, and as `dynamic` for a hosted platform (`wasm-2.0`, `asmjs`, `nacl`, `pnacl`), where a library is static only. See [Executable or library](#executable-or-library). |
 | `--platform` | `auto`, a system with its version, or a hosted platform: see [Platforms](#platforms) | `auto` | The system the program is for, with its version. The same whatever is generated. |
 | `--arch` | `x64`, `x86`, `arm64`, `arm`, `riscv64`, `none` | the processor of this machine; the processor of a platform that has only one (`nacl`: `x64`, `mac-27`: `arm64`); `none` for a platform without a processor | The processor the program is for. Each platform has its processors ([Platforms](#platforms)); `none` is the value of a platform that has none (`wasm-2.0`, `asmjs`, `pnacl`) and an error with every other one. |
@@ -170,13 +170,9 @@ warning: The C compiler of Visual Studio 2019 (Visual C++ 14.29), which builds t
 
 `--output-type` says what a run writes of the program, whatever is generated. `exe`, the default, is what `publish` writes without the option: a program that starts itself. `library` is the same program as a library that a host application loads: the project is still a program with a `Main`, and the host runs it by calling the function `IL2X_Main`, which takes the place of the entry point of the executable.
 
-**Library output is under construction.** What is built today are the libraries of the C target: with `msvc`, `clang` and `gcc`, for Windows, Linux and macOS, dynamic and static ([A library of the C target](#a-library-of-the-c-target)), and with the compilers of the hosted platforms, static ([A library for a hosted platform](#a-library-for-a-hosted-platform)); and the libraries of the LLVM target, for Windows, Linux and macOS, dynamic and static ([A library of the LLVM target](#a-library-of-the-llvm-target)). With `javac` a run for a library ends with an error before anything is read or written:
+Every compiler writes a library: the C target with `msvc`, `clang` and `gcc`, for Windows, Linux and macOS, dynamic and static ([A library of the C target](#a-library-of-the-c-target)), and with the compilers of the hosted platforms, static ([A library for a hosted platform](#a-library-for-a-hosted-platform)); the LLVM target, for Windows, Linux and macOS, dynamic and static ([A library of the LLVM target](#a-library-of-the-llvm-target)); and the Java target, as a jar ([A library of the Java target](#a-library-of-the-java-target)).
 
-```text
-error: Library output (--output-type library) is not there yet for --compiler javac: it is under construction, and so far a library is written with msvc, clang, gcc, llvm and the compilers of the hosted platforms
-```
-
-`--output-library` names the kind of the library: `dynamic`, which the host loads when it runs, or `static`, which the host is linked with. Without the option a library is dynamic, and static for a hosted platform, where it is static only. What each kind is, or will be:
+`--output-library` names the kind of the library: `dynamic`, which the host loads when it runs, or `static`, which the host is linked with. Without the option a library is dynamic, and static for a hosted platform, where it is static only. What each kind is:
 
 | What the program is for | `dynamic` | `static` |
 |---|---|---|
@@ -480,6 +476,105 @@ node host.js
 - **A wasm library whose program starts no thread and exports nothing is compiled without `-pthread`**, like its executable. A host without threads is linked with it as it is. A host with threads was linked with it too and ran `IL2X_Main` on a thread of its own, with the Emscripten the tests use (7.0.3), and the tests build their hosts that way. Emscripten itself asks that every file of a program with threads is compiled with `-pthread`, so this is nothing its documentation promises.
 - **`asmjs`: a library with an exported method is built with emulated threads**, as a program that starts threads is: every method of it is a function that can be resumed, which is larger and slower code ([SPEC.md](SPEC.md#thread-emulation-on-asmjs)).
 - `-sEXIT_RUNTIME=1`, which an executable of IL2X is linked with so that the streams of C are written out and the program ends when `main` returns, is the host's own choice, as is `-sENVIRONMENT`.
+
+##### A library of the Java target
+
+```text
+il2x publish App.dll --compiler javac --output-type library -o out
+```
+
+A library of the Java target is the jar of the program without a class to start: `out/java/bin/App.jar`, whose manifest names no `Main-Class`. There is no header file and nothing to link. A host application is a program of Java (or of any language of the JVM) that has the jar on its class path and calls public static methods of the class `IL2X.Main` (the class `Main` of the package `IL2X`), which in a program that starts itself is the class with `main`:
+
+```java
+public static int  IL2X_Main(String[] arguments)   // runs the program; returns what Main returned
+public static void IL2X_Shutdown()                 // asks the program to end
+```
+
+and one more for each exported method of the program. The run says where the jar is:
+
+```text
+java [simd none]: 1 files written to out/java
+  java: out/java/bin/App.jar
+  a host application has the jar on its class path and calls the public static methods of the class IL2X.Main
+```
+
+- **`IL2X_Main` does what the `main` of the jar of a program does**: it runs the module initializers and `Main` with the arguments it was given (the arguments of the program, without its name, as `java -jar` passes them; `null` is an empty array) and waits for the threads of the program that are no background threads. Then it returns what `Main` returned, or `Environment.ExitCode` for a `Main` that returns nothing, where `main` ends the JVM with that number. It is called once, and a host normally calls it on a thread of its own.
+- **`IL2X_Shutdown` only sets the request `Environment.HasShutdownStarted` reads.** It runs no code of the program, and any thread may call it, any number of times, before `IL2X_Main` is called and after it has returned. The program decides how it ends, as in a library of the other targets.
+- **An exported method is a static method of the program's own assembly marked `[UnmanagedCallersOnly(EntryPoint = "name")]`**, as for the other targets, and it is a public static method `name` of `IL2X.Main`, kept although no code of the program calls it. Its types are those the method has to the JVM:
+
+| C# | Java | |
+|---|---|---|
+| `bool` | `boolean` | |
+| `sbyte` | `byte` | |
+| `byte` | `int` | 0 to 255. Of a number outside that range the low eight bits count. |
+| `short` | `short` | |
+| `ushort`, `char` | `char` | |
+| `int`, `uint` | `int` | A `uint` is its 32 bits: 4294967295 is -1 to the host, and the program computes with it as unsigned. |
+| `long`, `ulong` | `long` | A `ulong` is its 64 bits. |
+| `nint`, `nuint` | `long` | A native integer has 64 bits on this target. |
+| `float`, `double` | `float`, `double` | |
+| an enum | the type of its numbers | |
+| a struct | its class | By value, see below. |
+| a pointer, a function pointer | | An error: a host of Java has none to pass. |
+
+- **A struct is an object of the class the jar has for it**: `Shapes.Vec2` for a struct `Vec2` of the namespace `Shapes`, `Program$Pair` for a struct `Pair` nested in a class `Program`. The class is public and has a public constructor without parameters and the fields of the struct as public fields under their names, in the types of the table (but a `byte` field, which is a `byte` of Java there: `packed.C & 0xFF` is its value). The host makes one with `new`, sets its fields and passes it; the method does not keep the object and does not change it. What a method returns is an object of the host's own. A struct of structs has an object for each of them from the start (`segment.To.X = 3`). As for the other targets, a struct with a reference to an object cannot be passed.
+- **The names that are refused**: one that is no name of letters of ASCII, digits and `_` (the names every target takes, so that one program is a library with each), a word of the Java language, `IL2X_Main`, `IL2X_Shutdown` and `main`, a name that begins with `il2x` in either case, and a name every class of Java has a method of (`toString`, `hashCode`, `equals`, `getClass`, `clone`, `notify`, `notifyAll`, `wait`, `finalize`). Each is an error before anything is compiled:
+
+```text
+error: [UnmanagedCallersOnly] method 'Program::Describe(System.Byte*,System.Int32)' cannot be exported as 'describe': its parameter 'buffer' is a pointer, which a program of the Java target does not have: a host of Java has no pointer to pass
+error: [UnmanagedCallersOnly] method 'Program::Next()' cannot be exported as 'class': that is a word of the Java language
+error: [UnmanagedCallersOnly] method 'Program::Run()' cannot be exported as 'main': the class IL2X.Main of every library has a method of that name
+error: [UnmanagedCallersOnly] method 'Program::Text()' cannot be exported as 'toString': every class of Java has a method of that name
+error: [UnmanagedCallersOnly] method 'Program::Init()' cannot be exported as 'il2x_init': the names that begin with 'il2x' or 'IL2X' are those of IL2X
+error: [UnmanagedCallersOnly] method 'Program::Get()' cannot be exported as 'get-value': that is not a name an exported method can have (letters of ASCII, digits and '_', and no digit first)
+```
+
+- **A host calls exported methods only while `Main` runs**, as for the other targets: not before `Main` has begun and not after `IL2X_Main` has returned (`IL2X_Shutdown` is the one exception). `Main` tells the host that it runs by calling a static method of the host, which the program declares as a method of Java, the way the core library of the target declares what it calls of Java: `[NativeExtern(NativeTarget.Java, "<class>.<method>")]` on a static `extern` method, with `/` between the parts of a package (`"com/example/Host.ready"`). The class has to be on the class path when the program runs.
+
+```csharp
+using IL2X;
+
+[NativeExtern(NativeTarget.Java, "Host.ready")]     // public static void ready() of the class Host
+private static extern void Ready();
+
+private static int Main(string[] arguments)
+{
+    Ready();
+    while (!Environment.HasShutdownStarted) Thread.Sleep(50);
+    return 0;
+}
+
+[UnmanagedCallersOnly(EntryPoint = "app_add")]
+public static int Add(int left, int right) => left + right;
+```
+
+```java
+public final class Host {
+    private static final java.util.concurrent.CountDownLatch running = new java.util.concurrent.CountDownLatch(1);
+    private static volatile int result;
+
+    public static void ready() { running.countDown(); }             // called by Main
+
+    public static void main(String[] arguments) throws Exception {
+        Thread program = new Thread(() -> result = IL2X.Main.IL2X_Main(new String[] { "first", "second" }));
+        program.start();
+        running.await();                                            // Main runs: the exported methods may be called
+        System.out.println(IL2X.Main.app_add(40, 2));
+        IL2X.Main.IL2X_Shutdown();
+        program.join();
+        System.exit(result);
+    }
+}
+```
+
+```text
+javac -cp out/java/bin/App.jar -d host Host.java
+java -cp out/java/bin/App.jar:host Host          (on Windows: App.jar;host)
+```
+
+- **Every thread of the host may call an exported method, and several at once**: a program of this target is always one with threads, since the JVM has them, and `lock` is the monitor of the JVM. What the methods do to each other's data without a lock is the program's own matter.
+- **What ends the program ends the JVM, and the host with it**: an exception no handler takes, in `Main`, on a thread of the program or in an exported method (the report on standard error, exit code 255), and `Environment.Exit`. [SPEC.md](SPEC.md#programs-built-as-a-library) has what a program of this target does differently as a library.
+- `--output-library` is an error with `javac`: a jar is one kind. The options of a run are those of a program of the target.
 
 ### C target options
 
@@ -992,7 +1087,7 @@ A jar runs on every system and processor that has a Java of the release, whateve
 Besides them the options of a run are `--output`, `--corelib`, `--reference-path`, `--reflect`, `--target-output`, `--output-type`, `--no-inline`, `--no-optimize`, `--strict` and `--verbose`. `--reflect` means what it means on the C target: the names it takes, what it keeps and which calls keep a table without it are in [Reflection and program size](#reflection-and-program-size); the sizes given there are those of the C target, and in a jar the descriptions are text of the classes `IL2X/Types` and `IL2X/Reflection`. **Every other option is an error with `--compiler javac`**, so that none is given and then has no effect. The target has none of the other options of the C target, because what they choose is not the compiler's to choose here:
 
 - No compiler runs, so the tool locations, `--no-build` and `--optimization-level` are errors.
-- A library of this target is a jar, which is one kind, so `--output-library` is an error ([Executable or library](#executable-or-library)).
+- A library of this target (`--output-type library`) is the jar without a class to start, whose class `IL2X.Main` has what a host of Java calls ([A library of the Java target](#a-library-of-the-java-target)). A jar is one kind, so `--output-library` is an error.
 - The JVM compiles for the processor it runs on, so `--simd-level`, `--simd-vector`, `--simd-extension` and `--no-simd` are errors.
 - The collector is the one of the JVM, so `--gc`, `--gc-stress` and `--gc-roots` are errors.
 - The JVM checks every array index and every reference itself and accepts no variable without a value, so `--remove-bounds-checks`, `--remove-null-checks` and `--no-stack-nulling` are errors.
@@ -1305,7 +1400,7 @@ Only the assemblies that refer to `Assembly.Load`, or to a method that passes a 
 il2x test [options]
 ```
 
-Each test is a console project under the tests directory. Project metadata can set expected exit code (`IL2XExpectedExitCode`), arguments (`IL2XArguments`), embed limit (`IL2XEmbedResources`), reflectable assemblies and types (`IL2XReflect`, see `--reflect`), messages the compiler has to give for the program (`IL2XExpectedDiagnostics`, one per line as printed), errors the compiler has to refuse the program with (`IL2XExpectedErrors`, one per line as printed: such a test passes when no executable is built and every one of them was given), input kind (`IL2XInput`: assembly / `launcher` / `single-file`), and preprocessor definitions the program is compiled with as `--define` gives them (`IL2XDefines`, separated by `;`), for a test of something only a special build of the runtime can show. The P/Invoke methods the linker binds are project items under the names of .NET Native AOT, `<DirectPInvoke Include="library" />`, `<DirectPInvoke Include="library!function" />` and `<DirectPInvokeList Include="file" />` (the file relative to the project; see [Direct P/Invoke](#direct-pinvoke)), and so is a static library that becomes part of the program, `<NativeLibrary Include="file" />`. A test cannot carry a library for every compiler, so it names a C source there (`<NativeLibrary Include="SuiteNative.c" />`): the runner builds it into a static library with the compiler of the run (`Tests/out/<test>/native/<compiler>`; with the Clang of the LLVM target in a run of that target, `native/llvm`) and passes that as `--native-library`. A test of library output says what its program is built as, with the values of the options of `publish` (`IL2XOutputType`: `library`; `IL2XOutputLibrary`: `static` or `dynamic`, and without it the kind `publish` writes when none is named: dynamic, and static for a hosted platform), and names the C file of the application that hosts it, `<LibraryHost Include="Host.c" />`: the runner builds that file with the compiler of the run (with `--compiler llvm`: with Clang as the C target uses it), links it with the library and with what the library names for its host (`bin/<compiler>/host` next to the library), and the host is what is run and compared. A dynamic library is copied next to the host, which looks for it there (on Linux and macOS by a run path that names its own directory). `LibraryHost` is the test of the static kind, and `LibraryHostDynamic` is the same program and the same host with the dynamic kind: its project names the two source files of the other. `LibraryShutdown` and `LibraryShutdownDynamic` are a pair of the same form, with a program that runs until its host calls `IL2X_Shutdown`, and `LibraryShutdownThreads` is that host with a program of two threads, with `LibraryShutdownThreadsStatic` for the static kind. `LibraryExports` and `LibraryExportsDynamic` are a pair too: the program exports methods, and its host, which declares each of them itself, calls them with every kind of value (structs by value among them) and from five threads at once. A run whose compiler writes no library yet skips the tests with the error of the compiler, and a run of the Java target skips them as not for the target. On the hosted platforms every one of them is a static library (none of the tests of the dynamic kind names its kind), and the hosts are built and run as they are for `wasm-2.0`, `nacl` and `pnacl`. An asm.js program has one thread: there the hosts of `LibraryHost` and `LibraryExports` call `IL2X_Main` on it, the host of `LibraryExports` makes its calls inside the function `Main` of the program calls (`HOST_ONE_THREAD` in the two files, `ExpectedOutput.asmjs.txt`), and the shutdown tests are skipped, because their host has no thread to call `IL2X_Shutdown` on while `Main` runs. The project file is read as it is written, without evaluating properties or conditions. `ExpectedOutput.txt` / `Input.txt` sit next to the project; A run with a SIMD level uses `ExpectedOutput.<level>.txt` (for example `ExpectedOutput.x86-64-v3.txt`) where the test has it, and `ExpectedOutput.txt` otherwise. A run with `--simd-vector` looks for `ExpectedOutput.<level>+<choices>.txt` instead, the level as it was given (`none` without one) and the choices in the order `vector64`, `vector128`, `vector256`, `vector512`, `vector`: `ExpectedOutput.x86-64-v3+vector256=sse4.2,vector=sse4.2.txt`. No other name is tried. A run of a desktop compiler for Linux or macOS reads `ExpectedOutput.linux.txt` or `ExpectedOutput.macos.txt`, then `ExpectedOutput.unix.txt`, where the test has one: for a test whose output is different there on purpose (`LineEnds`: the line end of the system; `Uris`: a path that begins with `/` is a file). A hosted compiler reads the file of its own name (`ExpectedOutput.wasm.txt`, ...), then `ExpectedOutput.hosted.txt`, then `ExpectedOutput.unix.txt`. A test that is written against Windows itself is skipped on the other desktop systems, with the reason (`LibraryImport`, which calls `msvcrt.dll`).
+Each test is a console project under the tests directory. Project metadata can set expected exit code (`IL2XExpectedExitCode`), arguments (`IL2XArguments`), embed limit (`IL2XEmbedResources`), reflectable assemblies and types (`IL2XReflect`, see `--reflect`), messages the compiler has to give for the program (`IL2XExpectedDiagnostics`, one per line as printed), errors the compiler has to refuse the program with (`IL2XExpectedErrors`, one per line as printed: such a test passes when no executable is built and every one of them was given), input kind (`IL2XInput`: assembly / `launcher` / `single-file`), and preprocessor definitions the program is compiled with as `--define` gives them (`IL2XDefines`, separated by `;`), for a test of something only a special build of the runtime can show. The P/Invoke methods the linker binds are project items under the names of .NET Native AOT, `<DirectPInvoke Include="library" />`, `<DirectPInvoke Include="library!function" />` and `<DirectPInvokeList Include="file" />` (the file relative to the project; see [Direct P/Invoke](#direct-pinvoke)), and so is a static library that becomes part of the program, `<NativeLibrary Include="file" />`. A test cannot carry a library for every compiler, so it names a C source there (`<NativeLibrary Include="SuiteNative.c" />`): the runner builds it into a static library with the compiler of the run (`Tests/out/<test>/native/<compiler>`; with the Clang of the LLVM target in a run of that target, `native/llvm`) and passes that as `--native-library`. A test of library output says what its program is built as, with the values of the options of `publish` (`IL2XOutputType`: `library`; `IL2XOutputLibrary`: `static` or `dynamic`, and without it the kind `publish` writes when none is named: dynamic, and static for a hosted platform), and names the C file of the application that hosts it, `<LibraryHost Include="Host.c" />`: the runner builds that file with the compiler of the run (with `--compiler llvm`: with Clang as the C target uses it), links it with the library and with what the library names for its host (`bin/<compiler>/host` next to the library), and the host is what is run and compared. A dynamic library is copied next to the host, which looks for it there (on Linux and macOS by a run path that names its own directory). A library test of the Java target names a Java file instead, `<LibraryHost Include="Host.java" />`, with a class `Host` without a package: a run with `--compiler javac` compiles it against the jar with the `javac` that lies beside the Java of the run (`javac --release 17 -cp <jar> -d host Host.java`, so such a test needs a JDK) and starts its `main` with the jar on the class path; `LibraryExportsJava` and `LibraryShutdownJava` are those tests. A test with a host in Java is skipped with every other compiler, and one with a host in C with `javac`. `LibraryHost` is the test of the static kind, and `LibraryHostDynamic` is the same program and the same host with the dynamic kind: its project names the two source files of the other. `LibraryShutdown` and `LibraryShutdownDynamic` are a pair of the same form, with a program that runs until its host calls `IL2X_Shutdown`, and `LibraryShutdownThreads` is that host with a program of two threads, with `LibraryShutdownThreadsStatic` for the static kind. `LibraryExports` and `LibraryExportsDynamic` are a pair too: the program exports methods, and its host, which declares each of them itself, calls them with every kind of value (structs by value among them) and from five threads at once. A run whose compiler writes no library yet skips the tests with the error of the compiler, and a run of the Java target skips them as not for the target. On the hosted platforms every one of them is a static library (none of the tests of the dynamic kind names its kind), and the hosts are built and run as they are for `wasm-2.0`, `nacl` and `pnacl`. An asm.js program has one thread: there the hosts of `LibraryHost` and `LibraryExports` call `IL2X_Main` on it, the host of `LibraryExports` makes its calls inside the function `Main` of the program calls (`HOST_ONE_THREAD` in the two files, `ExpectedOutput.asmjs.txt`), and the shutdown tests are skipped, because their host has no thread to call `IL2X_Shutdown` on while `Main` runs. The project file is read as it is written, without evaluating properties or conditions. `ExpectedOutput.txt` / `Input.txt` sit next to the project; A run with a SIMD level uses `ExpectedOutput.<level>.txt` (for example `ExpectedOutput.x86-64-v3.txt`) where the test has it, and `ExpectedOutput.txt` otherwise. A run with `--simd-vector` looks for `ExpectedOutput.<level>+<choices>.txt` instead, the level as it was given (`none` without one) and the choices in the order `vector64`, `vector128`, `vector256`, `vector512`, `vector`: `ExpectedOutput.x86-64-v3+vector256=sse4.2,vector=sse4.2.txt`. No other name is tried. A run of a desktop compiler for Linux or macOS reads `ExpectedOutput.linux.txt` or `ExpectedOutput.macos.txt`, then `ExpectedOutput.unix.txt`, where the test has one: for a test whose output is different there on purpose (`LineEnds`: the line end of the system; `Uris`: a path that begins with `/` is a file). A hosted compiler reads the file of its own name (`ExpectedOutput.wasm.txt`, ...), then `ExpectedOutput.hosted.txt`, then `ExpectedOutput.unix.txt`. A test that is written against Windows itself is skipped on the other desktop systems, with the reason (`LibraryImport`, which calls `msvcrt.dll`).
 
 | Option | Values | Default | Meaning |
 |--------|--------|---------|---------|

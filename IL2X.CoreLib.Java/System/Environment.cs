@@ -41,8 +41,12 @@ namespace System
 			set => s_exitCode = value;
 		}
 
-		/// <summary>Always false: a program ends without a phase in which it is being shut down.</summary>
-		public static bool HasShutdownStarted => false;
+		/// <summary>
+		/// In a program that starts itself always false: it ends without a phase in which it is being shut
+		/// down. In a library (--output-type library) whether the host has asked the program to end
+		/// (IL2X_Shutdown of the class IL2X.Main): the request stays, and Main is what ends the program.
+		/// </summary>
+		public static bool HasShutdownStarted => IL2X.Runtime.RuntimeNative.IsLibrary && IL2X.Runtime.LibraryShutdown.s_requested;
 
 		/// <summary>The number of processors the JVM can use.</summary>
 		public static int ProcessorCount => JavaRuntime.Current().AvailableProcessors();

@@ -51,6 +51,10 @@ internal static partial class TestCommand
 		the host. A project that names no kind is built as the kind publish writes when none is named
 		(static for the hosted platforms). A run whose compiler writes no library yet skips the test,
 		and so does a run for a platform that has no library of the kind the project names.
+		A library test of the Java target names a Java file (<LibraryHost Include="Host.java" />, a
+		class Host without a package): a run with --compiler javac compiles it against the jar with the
+		javac of the Java that runs the tests and starts its main with the jar on the class path. Such a
+		test is skipped with every other compiler, and a test with a host in C is skipped with javac.
 		A test for a program the compiler has to refuse lists the errors (<IL2XExpectedErrors>, one per
 		line as printed): it passes when no executable is built and every one of them was given.
 		A test of something only a special build of the runtime can show names the preprocessor
@@ -208,9 +212,13 @@ internal static partial class TestCommand
 
 		/// <summary>
 		/// The C source of the application that hosts a test built as a library (the LibraryHost item). It is
-		/// built with the compiler of the run and linked with the library, and it is what the test runs.
+		/// built with the compiler of the run and linked with the library, and it is what the test runs. A
+		/// test of the Java target names a Java source (<see cref="HostIsJava"/>).
 		/// </summary>
 		public string? LibraryHost { get; init; }
+
+		/// <summary>The host application is written in Java: the test is one of the Java target, and of no other.</summary>
+		public bool HostIsJava => LibraryHost != null && LibraryHost.EndsWith(".java", StringComparison.OrdinalIgnoreCase);
 
 		/// <summary>
 		/// The output expected from a run: ExpectedOutput.stress.txt under --gc-stress, ExpectedOutput.llvm.txt
@@ -629,6 +637,12 @@ internal static partial class TestCommand
 				{
 					runnable = false;
 					unrunnable = "--jit is for executables: a library is not built with it";
+				}
+				// a library of the Java target has a host written in Java
+				if (runnable && test.HostIsJava)
+				{
+					runnable = false;
+					unrunnable = "a library with a host application written in Java (--compiler javac)";
 				}
 				if (runnable && test.Output != OutputKind.Executable && compiler is CCompiler ofLibrary
 					&& HostedPlatform.LibraryHostProblem(test.Name, ofLibrary) is { } noHost)
@@ -1542,7 +1556,7 @@ internal static partial class TestCommand
 			string? libraryHost = Items("LibraryHost").Select(file => ProjectPath(file, directory)).FirstOrDefault();
 			if ((outputType == "library") != (libraryHost != null))
 			{
-				throw new UsageException($"{project}: a test that is built as a library (IL2XOutputType) names the C file of the application that hosts it (a LibraryHost item), and no other test does");
+				throw new UsageException($"{project}: a test that is built as a library (IL2XOutputType) names the C or Java file of the application that hosts it (a LibraryHost item), and no other test does");
 			}
 
 			tests.Add(new TestCase(name, directory, program, expectedExitCode, expectedOutput, input, programArguments)

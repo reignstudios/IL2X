@@ -41,13 +41,41 @@ public sealed class JavaTargetDescription : TargetDescription
 			reason = "The Java target has no SIMD levels: the JVM compiles for the processor it runs on";
 			return false;
 		}
-		// the target writes no library yet
-		if (IsLibrary)
-		{
-			reason = LibraryNotYet("--compiler javac");
-			return false;
-		}
 		return true;
+	}
+
+	/// <summary>A host of a library of this target is a program of Java: it calls the exported method, and no function for native code.</summary>
+	public override bool ExportsAreNativeEntries => false;
+
+	public override string ExportPointerProblem => "which a program of the Java target does not have: a host of Java has no pointer to pass";
+
+	private static readonly HashSet<string> javaWords = new(StringComparer.Ordinal)
+	{
+		"abstract", "assert", "boolean", "break", "byte", "case", "catch", "char", "class", "const", "continue", "default", "do", "double",
+		"else", "enum", "extends", "final", "finally", "float", "for", "goto", "if", "implements", "import", "instanceof", "int", "interface",
+		"long", "native", "new", "package", "private", "protected", "public", "return", "short", "static", "strictfp", "super", "switch",
+		"synchronized", "this", "throw", "throws", "transient", "try", "void", "volatile", "while", "true", "false", "null", "_"
+	};
+
+	private static readonly HashSet<string> objectMethods = new(StringComparer.Ordinal)
+	{
+		"getClass", "hashCode", "equals", "toString", "clone", "notify", "notifyAll", "wait", "finalize"
+	};
+
+	/// <summary>
+	/// An exported method is a public static method of that name of the class <c>IL2X.Main</c>
+	/// (<see cref="JavaEmitter"/>), so the name has to be one a method of Java can have and one the class does
+	/// not have already. The letters are those the other targets take (ASCII), so that one program is a
+	/// library with every compiler.
+	/// </summary>
+	public override string? ExportNameProblem(string name)
+	{
+		if (!LibraryHeader.IsCName(name)) return "that is not a name an exported method can have (letters of ASCII, digits and '_', and no digit first)";
+		if (javaWords.Contains(name)) return "that is a word of the Java language";
+		if (name is "IL2X_Main" or "IL2X_Shutdown" or "main") return "the class IL2X.Main of every library has a method of that name";
+		if (name.StartsWith("il2x", StringComparison.OrdinalIgnoreCase)) return "the names that begin with 'il2x' or 'IL2X' are those of IL2X";
+		if (objectMethods.Contains(name)) return "every class of Java has a method of that name";
+		return null;
 	}
 
 	public override IEmitter CreateEmitter() => new JavaEmitter();

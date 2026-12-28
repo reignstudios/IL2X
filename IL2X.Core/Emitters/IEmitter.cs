@@ -32,12 +32,18 @@ public sealed record BuiltExecutable(string Toolchain, string Path);
 
 /// <summary>
 /// A library built from emitted code (<c>--output-type library</c>): its file, the header with what a host
-/// application calls of it, and what a host that is linked with it has to link besides, each as a linker is
+/// application calls of it (null where the target has none: a jar), and what a host that is linked with it has to link besides, each as a linker is
 /// given it (the file of another library, the name of one of the system, an option). A static library cannot
 /// carry those itself; a dynamic one is linked with them and names none.
 /// </summary>
-public sealed record BuiltLibrary(string Toolchain, string Path, string Header, IReadOnlyList<string> HostLibraries)
+public sealed record BuiltLibrary(string Toolchain, string Path, string? Header, IReadOnlyList<string> HostLibraries)
 {
+	/// <summary>
+	/// What a host does with the library, as one sentence, where that is not linking it: a library of a
+	/// target without a linker (a jar) has no header and names nothing to link, and says here how it is used.
+	/// </summary>
+	public string? Usage { get; init; }
+
 	/// <summary>
 	/// Options the files of a host that is linked with the library are compiled with as well, because the
 	/// library was. Only a platform whose compiler asks for an option in every file of a program has one

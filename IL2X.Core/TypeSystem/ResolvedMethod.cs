@@ -66,8 +66,8 @@ public sealed class ResolvedMethod
 
 	/// <summary>
 	/// The name a host of the library calls this function by, where it is the function native code calls for an
-	/// exported method (<see cref="Analysis.LibraryExport.Entry"/>); null for every other method, and for
-	/// every method of an executable.
+	/// exported method (<see cref="Analysis.LibraryExport.Entry"/>, which is the exported method itself for
+	/// a target without native code); null for every other method, and for every method of an executable.
 	/// </summary>
 	public string? ExportName { get; set; }
 

@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    A library of the Java target (a jar without a class to start) and Host.java, the application that calls
+    the methods the program exports: a run with javac compiles the host against the jar and starts its main.
+    What is run and compared is that application. A run with any other compiler skips the test.
+  -->
+  <PropertyGroup>
+    <IL2XOutputType>library</IL2XOutputType>
+    <IL2XExpectedExitCode>31</IL2XExpectedExitCode>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <LibraryHost Include="Host.java" />
+  </ItemGroup>
+
+</Project>

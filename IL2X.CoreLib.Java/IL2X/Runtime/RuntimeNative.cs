@@ -8,6 +8,12 @@ namespace IL2X.Runtime
 	/// </summary>
 	internal static class RuntimeNative
 	{
+		/// <summary>
+		/// Whether the program is built as a library a host application loads (--output-type library). The
+		/// compiler puts the answer in where this is read, so the code behind a false answer is not part of a program.
+		/// </summary>
+		internal static extern bool IsLibrary { [RuntimeIntrinsic(RuntimeIntrinsics.ProgramIsLibrary)] get; }
+
 		/// <summary>A clock that never goes backwards, in units of 100 nanoseconds.</summary>
 		internal static long TimeTicks() => JavaSystem.NanoTime() / 100;
 

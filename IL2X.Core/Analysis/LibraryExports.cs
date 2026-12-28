@@ -25,7 +25,9 @@ public sealed class LibraryExport
 
 	/// <summary>
 	/// The function native code calls for it (InteropStubGenerator.GetUnmanagedCallersOnlyEntry): it has the
-	/// signature and the calling convention of the method and calls it as a call from native code.
+	/// signature and the calling convention of the method and calls it as a call from native code. For a
+	/// target whose host is no native code (<see cref="TargetDescription.ExportsAreNativeEntries"/>) it is
+	/// the method itself.
 	/// </summary>
 	public ResolvedMethod Entry { get; }
 }
@@ -74,7 +76,7 @@ public static class LibraryExports
 				// what .NET asks of such a method, said here because a generic method has no one function
 				string? problem = !method.IsStatic ? "it is not static"
 					: generic ? "it is generic or a method of a generic type"
-					: SignatureProblem(method, types);
+					: SignatureProblem(method, types, target.ExportPointerProblem);
 				if (problem != null)
 				{
 					diagnostics.Error(cannot + problem);
@@ -85,7 +87,7 @@ public static class LibraryExports
 				try
 				{
 					var resolved = types.ResolveMethod(method, GenericContext.Empty);
-					var entry = types.Interop.GetUnmanagedCallersOnlyEntry(resolved);
+					var entry = target.ExportsAreNativeEntries ? types.Interop.GetUnmanagedCallersOnlyEntry(resolved) : resolved;
 					entry.ExportName = name;
 					exports.Add(new LibraryExport(name, resolved, entry));
 				}
@@ -126,21 +128,24 @@ public static class LibraryExports
 	/// <summary>
 	/// Null, or why native code cannot call the method: it takes and returns numbers, enums, pointers, function
 	/// pointers and structs of those, which a host has types of C for. The host declares the function itself,
-	/// from the signature of the method; no file of IL2X declares it.
+	/// from the signature of the method; no file of IL2X declares it. <paramref name="noPointers"/> is why the
+	/// target has no pointers in such a signature (<see cref="TargetDescription.ExportPointerProblem"/>), or null.
 	/// </summary>
-	private static string? SignatureProblem(MethodDefinition method, TypeSystemContext types)
+	private static string? SignatureProblem(MethodDefinition method, TypeSystemContext types, string? noPointers)
 	{
-		if (TypeProblem(method.ReturnType, types, result: true) is { } resultProblem) return "its result " + resultProblem;
+		if (TypeProblem(method.ReturnType, types, result: true, noPointers) is { } resultProblem) return "its result " + resultProblem;
 		foreach (var parameter in method.Parameters)
 		{
-			if (TypeProblem(parameter.ParameterType, types, result: false) is { } problem) return $"its parameter '{parameter.Name}' " + problem;
+			if (TypeProblem(parameter.ParameterType, types, result: false, noPointers) is { } problem) return $"its parameter '{parameter.Name}' " + problem;
 		}
 		return null;
 	}
 
-	private static string? TypeProblem(TypeReference type, TypeSystemContext types, bool result)
+	private static string? TypeProblem(TypeReference type, TypeSystemContext types, bool result, string? noPointers = null)
 	{
 		type = WithoutModifiers(type);
+		if (noPointers != null && type is FunctionPointerType) return "is a function pointer, " + noPointers;
+		if (noPointers != null && type is PointerType) return "is a pointer, " + noPointers;
 		if (type is FunctionPointerType function)
 		{
 			if (ConventionOf(function) == MethodCallingConvention.Default)

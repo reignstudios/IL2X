@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    A library of the Java target whose program has two threads and runs until its host, Host.java, asks it to
+    end. A run with javac compiles the host against the jar and starts its main; a run with any other
+    compiler skips the test.
+  -->
+  <PropertyGroup>
+    <IL2XOutputType>library</IL2XOutputType>
+    <IL2XExpectedExitCode>23</IL2XExpectedExitCode>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <LibraryHost Include="Host.java" />
+  </ItemGroup>
+
+</Project>

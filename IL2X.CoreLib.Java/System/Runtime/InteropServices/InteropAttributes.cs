@@ -20,6 +20,23 @@ namespace System.Runtime.InteropServices
 		Auto = 4
 	}
 
+	/// <summary>
+	/// Marks a static method the host of a library calls by name (--output-type library): with an EntryPoint
+	/// it is a public static method of that name of the class IL2X.Main of the jar. There is no native code,
+	/// so the calling convention means nothing here, and in a program that starts itself the attribute changes nothing.
+	/// </summary>
+	[AttributeUsage(AttributeTargets.Method, Inherited = false)]
+	public sealed class UnmanagedCallersOnlyAttribute : Attribute
+	{
+		public UnmanagedCallersOnlyAttribute() { }
+
+		/// <summary>The calling convention as types of System.Runtime.CompilerServices (CallConvCdecl, ...); not looked at.</summary>
+		public Type[]? CallConvs;
+
+		/// <summary>The name the method is exported with.</summary>
+		public string? EntryPoint;
+	}
+
 	[AttributeUsage(AttributeTargets.Class | AttributeTargets.Struct, Inherited = false)]
 	public sealed class StructLayoutAttribute : Attribute
 	{

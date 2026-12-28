@@ -54,13 +54,6 @@ internal static partial class TestCommand
 		["HResultImports"] = NoNativeCode,
 		["Interop"] = NoNativeCode,
 		["InteropMemory"] = NoNativeCode,
-		["LibraryExports"] = HostInC,
-		["LibraryExportsDynamic"] = HostInC,
-		["LibraryHost"] = HostInC,
-		["LibraryHostDynamic"] = HostInC,
-		["LibraryShutdown"] = HostInC,
-		["LibraryShutdownDynamic"] = HostInC,
-		["LibraryShutdownThreads"] = HostInC,
 		["LibraryImport"] = NoNativeCode,
 		["MarshalEnums"] = NoNativeCode,
 		["MarshalObjectTypes"] = NoNativeCode,
@@ -217,6 +210,12 @@ internal static partial class TestCommand
 				Skip(label, "not for this target", "a program the C target has to refuse", ref notForTarget);
 				continue;
 			}
+			// a library is tested through its host, and a host written in C is no program of Java
+			if (test.LibraryHost != null && !test.HostIsJava)
+			{
+				Skip(label, "not for this target", HostInC, ref notForTarget);
+				continue;
+			}
 
 			var description = new CompilerDescription
 			{
@@ -229,6 +228,7 @@ internal static partial class TestCommand
 			description.Reflectable.AddRange(test.Reflectable);
 
 			var target = new JavaTargetDescription { Platform = system.Platform, Architecture = system.Architecture, Version = system.Java };
+			if (test.Output != OutputKind.Executable) target.Output = test.OutputFor(system.Platform);
 			description.Target = target;
 
 			CompilationResult result;
@@ -243,12 +243,16 @@ internal static partial class TestCommand
 				result.Diagnostics.Error("Internal compiler error: " + exception);
 			}
 
-			string? jar = result.Output?.Executable?.Path;
+			// a library is a jar too, run through the application that hosts it
+			string? jar = result.Output?.Executable?.Path ?? result.Output?.Library?.Path;
 			string? failure;
 			if (jar != null)
 			{
 				string? expected = test.ExpectedOutput != null ? JavaExpectedOutput(test) : null;
-				failure = RunJavaTest(test, java, jar, expected, timeoutSeconds, out string standardError);
+				string? hostClasses = null;
+				string standardError = "";
+				failure = test.HostIsJava ? BuildJavaHost(test, java, probe.Version, jar, out hostClasses) : null;
+				failure ??= RunJavaTest(test, java, jar, hostClasses, expected, timeoutSeconds, out standardError);
 
 				// a program that ended as expected because it ran into code that was left out has not passed
 				// (a test that expects an unhandled exception gets one from the code that stands in, too)
@@ -299,7 +303,6 @@ internal static partial class TestCommand
 		return failures.Count == 0 ? 0 : 1;
 	}
 
-	/// <summary>Runs the jar of one test with <c>java -jar</c>. Returns null when it behaved as expected, otherwise what went wrong.</summary>
 	/// <summary>
 	/// The output expected of a test on this target: ExpectedOutput.java.txt where the test has one; else, on
 	/// a machine that is not Windows, ExpectedOutput.linux.txt / .macos.txt and then ExpectedOutput.unix.txt,
@@ -320,7 +323,61 @@ internal static partial class TestCommand
 		return test.ExpectedOutput!;
 	}
 
-	private static string? RunJavaTest(TestCase test, JavaRuntime java, string jar, string? expectedOutput, int timeoutSeconds, out string standardError)
+	/// <summary>The class of the Java file that hosts a library test: its <c>main</c> is what the test runs.</summary>
+	private const string JavaHostClass = "Host";
+
+	/// <summary>
+	/// Compiles the Java file of the application that hosts a library test against the jar, into the
+	/// directory 'host' next to it, with the <c>javac</c> that lies beside the Java of the run, for the
+	/// release the jar is for. Returns null and the directory, or what went wrong.
+	/// </summary>
+	private static string? BuildJavaHost(TestCase test, JavaRuntime java, JavaVersion version, string jar, out string? classes)
+	{
+		classes = null;
+		string compiler = Path.Combine(Path.GetDirectoryName(java.Executable)!, OperatingSystem.IsWindows() ? "javac.exe" : "javac");
+		if (!File.Exists(compiler))
+		{
+			return $"the host application of the library ({Path.GetFileName(test.LibraryHost)}) was not built: no javac lies beside {java.Executable} (a library test needs a JDK; --java-home <dir> names one)";
+		}
+
+		string directory = Path.Combine(Path.GetDirectoryName(jar)!, "host");
+		if (Directory.Exists(directory)) Directory.Delete(directory, recursive: true);
+		Directory.CreateDirectory(directory);
+
+		var startInfo = new ProcessStartInfo(compiler)
+		{
+			WorkingDirectory = directory,
+			UseShellExecute = false,
+			CreateNoWindow = true,
+			RedirectStandardOutput = true,
+			RedirectStandardError = true
+		};
+		foreach (string argument in new[] { "--release", version.Release.ToString(System.Globalization.CultureInfo.InvariantCulture), "-nowarn", "-encoding", "UTF-8", "-cp", jar, "-d", directory, test.LibraryHost! })
+		{
+			startInfo.ArgumentList.Add(argument);
+		}
+
+		using var process = Process.Start(startInfo)!;
+		var output = process.StandardOutput.ReadToEndAsync();
+		var errors = process.StandardError.ReadToEndAsync();
+		process.WaitForExit();
+		if (process.ExitCode != 0)
+		{
+			return $"the host application of the library ({Path.GetFileName(test.LibraryHost)}) was not built:\n{(output.Result + errors.Result).Trim()}";
+		}
+		if (!File.Exists(Path.Combine(directory, JavaHostClass + ".class")))
+		{
+			return $"the host application of the library ({Path.GetFileName(test.LibraryHost)}) has no class {JavaHostClass}, whose main the test runs";
+		}
+		classes = directory;
+		return null;
+	}
+
+	/// <summary>
+	/// Runs one test: the jar with <c>java -jar</c>, or, for a library, the main of the application that hosts
+	/// it (<paramref name="hostClasses"/>, the directory of its classes) with the jar on the class path.
+	/// </summary>
+	private static string? RunJavaTest(TestCase test, JavaRuntime java, string jar, string? hostClasses, string? expectedOutput, int timeoutSeconds, out string standardError)
 	{
 		var startInfo = new ProcessStartInfo(java.Executable)
 		{
@@ -336,8 +393,17 @@ internal static partial class TestCommand
 
 		// every class is verified, also where a JVM would trust it: a class file the emitter got wrong fails here
 		startInfo.ArgumentList.Add("-Xverify:all");
-		startInfo.ArgumentList.Add("-jar");
-		startInfo.ArgumentList.Add(jar);
+		if (hostClasses != null)
+		{
+			startInfo.ArgumentList.Add("-cp");
+			startInfo.ArgumentList.Add(jar + Path.PathSeparator + hostClasses);
+			startInfo.ArgumentList.Add(JavaHostClass);
+		}
+		else
+		{
+			startInfo.ArgumentList.Add("-jar");
+			startInfo.ArgumentList.Add(jar);
+		}
 		foreach (string argument in test.Arguments) startInfo.ArgumentList.Add(argument);
 
 		return RunProcess(test, startInfo, expectedOutput, timeoutSeconds, out standardError);

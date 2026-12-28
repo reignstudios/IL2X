@@ -99,11 +99,11 @@ internal static class PublishCommand
 		                                 exe                  a program that starts itself
 		                                 library              a library a host application loads, which
 		                                                      runs the program by calling IL2X_Main
-		                               Under construction: so far a library is written with msvc, clang,
-		                               gcc, llvm and the compilers of the hosted platforms, next to its
-		                               header il2x_library.h, and the run says what the host application
-		                               is linked with. With --compiler javac --output-type library ends
-		                               with an error that says so.
+		                               A library of msvc, clang, gcc, llvm and the compilers of the hosted
+		                               platforms is written next to its header il2x_library.h, and the run
+		                               says what the host application is linked with. With --compiler javac
+		                               the library is the jar without a class to start: a host has it on
+		                               its class path and calls IL2X.Main.IL2X_Main(String[]).
 		  --output-library <dynamic|static>
 		                               The kind of a library (default: dynamic; static for the hosted
 		                               platforms wasm-2.0, asmjs, nacl and pnacl, where a library is static
@@ -578,7 +578,13 @@ internal static class PublishCommand
 			string buildLevel = emitted.Simd.BuildLevel == emitted.Simd.Name ? "" : ", build level " + emitted.Simd.BuildLevel;
 			Console.WriteLine($"{emitted.TargetName} [simd {emitted.Simd.FullName}{buildLevel}]: {emitted.GeneratedFiles.Count} files written to {emitted.OutputDirectory}");
 			if (emitted.Executable is { } executable) Console.WriteLine($"  {executable.Toolchain}: {executable.Path}");
-			if (emitted.Library is { } library)
+			if (emitted.Library is { Usage: { } usage } used)
+			{
+				// a library nothing is linked with (a jar)
+				Console.WriteLine($"  {used.Toolchain}: {used.Path}");
+				Console.WriteLine("  " + usage);
+			}
+			else if (emitted.Library is { } library)
 			{
 				// a static library cannot carry what it needs at link time: the host is told
 				Console.WriteLine($"  {library.Toolchain}: {library.Path}");

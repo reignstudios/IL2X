@@ -174,6 +174,21 @@ public abstract class TargetDescription
 	/// </summary>
 	public virtual string? ExportNameProblem(string name) => null;
 
+	/// <summary>
+	/// Whether the host of a library reaches an exported method through a function for native code
+	/// (InteropStubGenerator.GetUnmanagedCallersOnlyEntry): one with the calling convention of the platform
+	/// that tells the collector where the thread is. False for a target without native code, whose host
+	/// calls the method itself (the Java target: a host of Java calls a method of Java).
+	/// </summary>
+	public virtual bool ExportsAreNativeEntries => true;
+
+	/// <summary>
+	/// Null, or why an exported method of this target can have no pointer and no function pointer in its
+	/// signature: the text that follows "its parameter 'name' is a pointer, ". A target whose host has no
+	/// pointers says so here.
+	/// </summary>
+	public virtual string? ExportPointerProblem => null;
+
 	private const string libraryNotYet = "Library output (--output-type library) is not there yet for";
 
 	/// <summary>
@@ -188,7 +203,7 @@ public abstract class TargetDescription
 	/// commit that makes the target write libraries.
 	/// </summary>
 	public static string LibraryNotYet(string what) =>
-		$"{libraryNotYet} {what}: it is under construction, and so far a library is written with msvc, clang, gcc, llvm and the compilers of the hosted platforms";
+		$"{libraryNotYet} {what}: it is under construction, and so far a library is written with msvc, clang, gcc, llvm, javac and the compilers of the hosted platforms";
 
 	/// <summary>
 	/// The SIMD level of the build: the instruction sets the program is compiled for. One publish makes one

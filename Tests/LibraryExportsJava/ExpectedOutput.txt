@@ -1,0 +1,40 @@
+host: IL2X.Main has public static Program$Pair exports_swap(Program$Pair)
+host: IL2X.Main has public static Shapes.Packed exports_packed(Shapes.Packed)
+host: IL2X.Main has public static Shapes.Vec2 exports_flip(Shapes.Vec2)
+host: IL2X.Main has public static Shapes.Vec2 exports_grow(Shapes.Vec2, float)
+host: IL2X.Main has public static Shapes.Vec2 exports_origin()
+host: IL2X.Main has public static boolean exports_bool(boolean)
+host: IL2X.Main has public static byte exports_sbyte(byte)
+host: IL2X.Main has public static char exports_char(char)
+host: IL2X.Main has public static char exports_ushort(char)
+host: IL2X.Main has public static double exports_scale(double, float)
+host: IL2X.Main has public static float exports_float(float)
+host: IL2X.Main has public static float exports_length(Shapes.Segment)
+host: IL2X.Main has public static int IL2X_Main(java.lang.String[])
+host: IL2X.Main has public static int exports_add(int, int)
+host: IL2X.Main has public static int exports_apply(int, int, int)
+host: IL2X.Main has public static int exports_build(int)
+host: IL2X.Main has public static int exports_byte(int)
+host: IL2X.Main has public static int exports_half(int)
+host: IL2X.Main has public static int exports_operation(int)
+host: IL2X.Main has public static int exports_switch(int)
+host: IL2X.Main has public static int exports_uint(int)
+host: IL2X.Main has public static long exports_count(int)
+host: IL2X.Main has public static long exports_long(long)
+host: IL2X.Main has public static long exports_nint(long)
+host: IL2X.Main has public static long exports_nuint(long)
+host: IL2X.Main has public static long exports_ulong(long)
+host: IL2X.Main has public static short exports_short(short)
+host: IL2X.Main has public static void IL2X_Shutdown()
+host: IL2X.Main has public static void exports_note(int)
+host: calls IL2X_Main on a thread of its own
+program: started with 2 arguments: first, second
+host: exports_add(40, 2) = 42
+host: exports_scale(1.5, 4) = 6.0
+host: exports_apply(Multiply, 6, 7) = 42
+host: 0 of the other types of values came back wrong
+host: 0 of the calls with structs by value came back wrong
+host: exports_build(20) = 661456, and 0 of 100 calls on 5 threads gave something else
+host: exports_count says 100000 after 20000 calls on each of 5 threads
+program: counted 100000 in 100001 calls, noted 42, and its origin is 1, 2
+host: IL2X_Main returned 31
