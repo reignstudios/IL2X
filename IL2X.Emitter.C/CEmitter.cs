@@ -1702,11 +1702,16 @@ public sealed partial class CEmitter : IEmitter
 				return request;
 			}
 
-			// static build; interior pointers are needed for references into objects and arrays
+			// static build; interior pointers are needed for references into objects and arrays.
+			// NO_EXECUTE_PERMISSION: the memory of the collector is asked for as memory to read and write. Without
+			// it the collector asks for memory that can also be executed (os_dep.c), which no program of IL2X
+			// needs, since nothing of one is code made at run time, and which macOS on ARM64 refuses: the
+			// collector then ends the program at its first allocation ("Cannot allocate executable pages").
+			// The collector's own build files (configure, CMake) define it too.
 			var sources = new CThirdPartySources { Name = "bdwgc" };
 			sources.Sources.Add(Path.Combine(collector, "extra", "gc.c"));
 			sources.IncludeDirectories.Add(Path.Combine(collector, "include"));
-			sources.Defines.AddRange(["GC_NOT_DLL", "ALL_INTERIOR_POINTERS", "DONT_USE_USER32_DLL", "NO_DEBUGGING"]);
+			sources.Defines.AddRange(["GC_NOT_DLL", "ALL_INTERIOR_POINTERS", "DONT_USE_USER32_DLL", "NO_DEBUGGING", "NO_EXECUTE_PERMISSION"]);
 
 			// A library runs on the thread of its host that calls IL2X_Main. Built without threads, the collector
 			// takes the stack of the first thread of the process for the stack of the program on Linux, and with
