@@ -547,7 +547,7 @@ Deviations from .NET:
 
 ## Programs built as a library
 
-A program published with `--output-type library` (`DOCS.md`, "Executable or library") is the same program with the same runtime, as a dynamic library and as a static one: nothing in the runtime is different because a host application runs it. What follows from that:
+A program published with `--output-type library` (`DOCS.md`, "Executable or library") is the same program with the same runtime, as a dynamic library, as a static one and as a jar of the Java target: nothing in the runtime is different because a host application runs it. What follows from that:
 
 - **The host calls `IL2X_Main` where the system calls the entry point of an executable**, and it does what that entry point does: it starts the runtime, runs `Main`, waits for the foreground threads of the program, runs the last collection and returns what `Main` returned (`Environment.ExitCode` for a `Main` that returns nothing, in a program that uses it). The arguments are those of the `main` of C: element 0 is the name of the program, which `Environment.GetCommandLineArgs()` returns as its element 0, and the texts are UTF-8 on every system (`IL2X_MainW` on Windows: UTF-16).
 - **It is called once.** A second call, and any call into the library after `IL2X_Main` has returned, is undefined: nothing checks for it. The one exception is `IL2X_Shutdown`, which only writes a number.

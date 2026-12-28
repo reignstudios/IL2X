@@ -77,6 +77,11 @@ il2x publish App.dll --platform wasm-2.0 --arch none         # WebAssembly; need
 il2x publish App.dll --platform mac-26 --no-build            # the code of a program for another system
 il2x publish App.dll --arch arm64             # another processor, where the compiler builds for it
 
+# A library a host application loads (the program keeps its Main; the host calls IL2X_Main)
+il2x publish App.dll --output-type library    # App.dll / libApp.so / libApp.dylib and il2x_library.h
+il2x publish App.dll --output-type library --output-library static   # App.lib / libApp.a
+il2x publish App.dll --compiler javac --output-type library  # a jar whose class IL2X.Main a Java host calls
+
 # SIMD (without an option a program has no intrinsics)
 il2x publish App.dll --simd-level x86-64-v3   # AVX2; x86-64-v4 is AVX-512
 il2x publish App.dll --simd-level x86-64-v3 --simd-extension aes,pclmulqdq
@@ -90,4 +95,14 @@ il2x publish App.dll --gc none                # no collector: nothing is freed
 il2x test                                     # compile and run every test with the first compiler installed
 il2x test --compiler clang --filter Arithmetic   # one compiler, the tests with that text in their name
 il2x test --compiler llvm                     # the tests as LLVM IR (--compiler javac: as jars, run by a Java)
+```
+
+The host of a library, in C (DOCS.md, "Executable or library"):
+```c
+#include "il2x_library.h"
+
+int main(int argc, char** argv)
+{
+	return IL2X_Main(argc, argv);   /* runs Main of the program and returns what it returned */
+}
 ```
