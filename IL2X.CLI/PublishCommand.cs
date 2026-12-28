@@ -99,8 +99,11 @@ internal static class PublishCommand
 		                                 exe                  a program that starts itself
 		                                 library              a library a host application loads, which
 		                                                      runs the program by calling IL2X_Main
-		                               Under construction: no compiler writes a library yet, and a run with
-		                               --output-type library ends with an error that says so.
+		                               Under construction: so far msvc, clang and gcc write a library, the
+		                               static one (--output-library static), next to its header
+		                               il2x_embed.h, and the run says what the host application has to link
+		                               besides. Every other run with --output-type library ends with an
+		                               error that says so.
 		  --output-library <dynamic|static>
 		                               The kind of a library (default: dynamic; static for nacl and pnacl,
 		                               which have no dynamic libraries, where dynamic is an error). An error
@@ -574,6 +577,15 @@ internal static class PublishCommand
 			string buildLevel = emitted.Simd.BuildLevel == emitted.Simd.Name ? "" : ", build level " + emitted.Simd.BuildLevel;
 			Console.WriteLine($"{emitted.TargetName} [simd {emitted.Simd.FullName}{buildLevel}]: {emitted.GeneratedFiles.Count} files written to {emitted.OutputDirectory}");
 			if (emitted.Executable is { } executable) Console.WriteLine($"  {executable.Toolchain}: {executable.Path}");
+			if (emitted.Library is { } library)
+			{
+				// a static library cannot carry what it needs at link time: the host is told
+				Console.WriteLine($"  {library.Toolchain}: {library.Path}");
+				Console.WriteLine($"  its header: {library.Header}");
+				Console.WriteLine(library.HostLibraries.Count == 0
+					? "  a host application links the library and nothing more for it"
+					: "  a host application links the library and, behind it: " + string.Join(' ', library.HostLibraries.Select(entry => entry.Contains(' ') ? "\"" + entry + "\"" : entry)));
+			}
 			foreach (string file in emitted.PackageFiles) Console.WriteLine($"  with it: {file} ({new FileInfo(file).Length} bytes)");
 		}
 

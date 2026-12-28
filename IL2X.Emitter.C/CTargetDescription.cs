@@ -195,11 +195,21 @@ public sealed class CTargetDescription : TargetDescription
 			reason = outputProblem;
 			return false;
 		}
-		// no C compiler writes a library yet: each gets it in a step of its own
+		// The compilers of the systems of a machine write a static library. The dynamic one and the libraries
+		// of the hosted platforms are steps of their own.
 		if (IsLibrary)
 		{
-			reason = LibraryNotYet(Compiler is { } building ? "--compiler " + Toolchains.HostedPlatform.CompilerName(building) : "the C target");
-			return false;
+			string building = Compiler is { } named ? "--compiler " + Toolchains.HostedPlatform.CompilerName(named) : "the C target";
+			if (Compiler is not (null or CCompiler.Msvc or CCompiler.Clang or CCompiler.Gcc))
+			{
+				reason = LibraryNotYet(building);
+				return false;
+			}
+			if (Output == OutputKind.DynamicLibrary)
+			{
+				reason = DynamicLibraryNotYet(building);
+				return false;
+			}
 		}
 		// The functions of SVE in il2x_simd.h take a vector of NEON for one of SVE of the same size, which needs
 		// SVE types of a fixed width (arm_sve_vector_bits of Clang and GCC). The C compiler of Microsoft has none.

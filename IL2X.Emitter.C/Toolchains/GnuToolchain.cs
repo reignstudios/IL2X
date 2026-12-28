@@ -337,6 +337,8 @@ internal sealed class GnuToolchain : CToolchain
 		var environment = VisualStudio(out _)?.Variables;
 		var output = new StringBuilder();
 		var objects = new List<string>();
+		var thirdPartyObjects = new List<(string Name, List<string> Objects)>();
+		var programObjects = new List<string>();
 
 		string optimization = request.Configuration == CBuildConfiguration.Release ? "-O" + request.OptimizationLevel + " -DNDEBUG" : "-O0 -g";
 
@@ -387,7 +389,8 @@ internal sealed class GnuToolchain : CToolchain
 			});
 			output.Append(thirdPartyOutput);
 			if (directory == null) return new CBuildResult(false, null, output.ToString());
-			objects.AddRange(thirdParty.Sources.Select(source => Path.Combine(directory, Path.GetFileNameWithoutExtension(source) + objectExtension)));
+			thirdPartyObjects.Add((thirdParty.Name, thirdParty.Sources.Select(source => Path.Combine(directory, Path.GetFileNameWithoutExtension(source) + objectExtension)).ToList()));
+			objects.AddRange(thirdPartyObjects[^1].Objects);
 		}
 
 		// ---- generated code: one compiler process per batch of files, batches in parallel ----
@@ -413,7 +416,37 @@ internal sealed class GnuToolchain : CToolchain
 
 			foreach (var result in results) output.Append(result.Output);
 			if (results.Any(result => result.ExitCode != 0)) return new CBuildResult(false, null, output.ToString());
-			objects.AddRange(request.Sources.Select(source => Path.Combine(request.ObjectDirectory, Path.GetFileNameWithoutExtension(source) + objectExtension)));
+			programObjects.AddRange(request.Sources.Select(source => Path.Combine(request.ObjectDirectory, Path.GetFileNameWithoutExtension(source) + objectExtension)));
+			objects.AddRange(programObjects);
+		}
+
+		// ---- a static library: the object files in an archive, in place of the link ----
+		if (request.Output == OutputKind.StaticLibrary)
+		{
+			string? archiver = FindArchiver(tool, out string noArchiver);
+			if (archiver == null) return new CBuildResult(false, null, output.Append(noArchiver).ToString());
+
+			// third party code is a library of its own next to it, which the host is linked with as well
+			var hostLibraries = new List<string>();
+			foreach (var (name, members) in thirdPartyObjects)
+			{
+				string thirdPartyLibrary = Path.Combine(request.OutputDirectory, StaticLibraryFileName(name));
+				var (thirdPartyExit, thirdPartyText) = Archive(archiver, thirdPartyLibrary, members, request.ObjectDirectory, environment);
+				output.Append(thirdPartyText);
+				if (thirdPartyExit != 0) return new CBuildResult(false, null, output.ToString());
+				hostLibraries.Add(thirdPartyLibrary);
+			}
+
+			string library = Path.Combine(request.OutputDirectory, StaticLibraryFileName(request.Name));
+			var (exitCode, text) = Archive(archiver, library, programObjects, request.ObjectDirectory, environment);
+			output.Append(text);
+
+			// what the link below names for an executable, the host has to name for the library
+			if (request.Threads && threadOption.Length != 0) hostLibraries.Add(threadOption.Trim());
+			hostLibraries.AddRange(request.Libraries);
+			if (!OperatingSystem.IsWindows()) hostLibraries.Add("-lm");
+			if (OperatingSystem.IsLinux()) hostLibraries.Add("-ldl");
+			return new CBuildResult(exitCode == 0, exitCode == 0 ? library : null, output.ToString()) { HostLibraries = hostLibraries };
 		}
 
 		// ---- link ----
@@ -439,6 +472,22 @@ internal sealed class GnuToolchain : CToolchain
 		}
 	}
 
+	/// <summary>
+	/// The archiver that comes with the compiler, then the one of the system; on Windows only the first,
+	/// like the compiler itself is not looked for on PATH there. Null with what was looked for when there is none.
+	/// </summary>
+	private string? FindArchiver(string tool, out string problem)
+	{
+		string? archiver = FindOnPath("llvm-ar", Path.GetDirectoryName(tool))
+			?? (OperatingSystem.IsWindows() ? null
+				: (CrossGccName != null && LinuxTriple is string triple ? FindOnPath(triple + "-ar", Environment.GetEnvironmentVariable("PATH")) : null)
+					?? FindOnPath("ar", Environment.GetEnvironmentVariable("PATH")));
+		problem = archiver != null ? ""
+			: OperatingSystem.IsWindows() ? $"No archiver was found (llvm-ar next to {Path.GetFileName(tool)})"
+			: $"No archiver was found (llvm-ar next to {Path.GetFileName(tool)}, or ar on PATH)";
+		return archiver;
+	}
+
 	public override CBuildResult BuildStaticLibrary(CStaticLibraryRequest request)
 	{
 		if (!IsAvailable(out string problem)) return new CBuildResult(false, null, problem);
@@ -446,18 +495,8 @@ internal sealed class GnuToolchain : CToolchain
 		string tool = Locate()!;
 		var environment = ToolEnvironment;
 
-		// the archiver that comes with the compiler, then the one of the system; on Windows only the first,
-		// like the compiler itself is not looked for on PATH there
-		string? archiver = FindOnPath("llvm-ar", Path.GetDirectoryName(tool))
-			?? (OperatingSystem.IsWindows() ? null
-				: (CrossGccName != null && LinuxTriple is string triple ? FindOnPath(triple + "-ar", Environment.GetEnvironmentVariable("PATH")) : null)
-					?? FindOnPath("ar", Environment.GetEnvironmentVariable("PATH")));
-		if (archiver == null)
-		{
-			return new CBuildResult(false, null, OperatingSystem.IsWindows()
-				? $"No archiver was found (llvm-ar next to {Path.GetFileName(tool)})"
-				: $"No archiver was found (llvm-ar next to {Path.GetFileName(tool)}, or ar on PATH)");
-		}
+		string? archiver = FindArchiver(tool, out string noArchiver);
+		if (archiver == null) return new CBuildResult(false, null, noArchiver);
 
 		Directory.CreateDirectory(request.ObjectDirectory);
 		Directory.CreateDirectory(request.OutputDirectory);
@@ -468,7 +507,7 @@ internal sealed class GnuToolchain : CToolchain
 		output.Append(compileText);
 		if (compileExit != 0) return new CBuildResult(false, null, output.ToString());
 
-		string library = Path.Combine(request.OutputDirectory, OperatingSystem.IsWindows() ? request.Name + ".lib" : "lib" + request.Name + ".a");
+		string library = Path.Combine(request.OutputDirectory, StaticLibraryFileName(request.Name));
 		var (exitCode, text) = Archive(archiver, library,
 			request.Sources.Select(source => Path.Combine(request.ObjectDirectory, Path.GetFileNameWithoutExtension(source) + ".o")), request.ObjectDirectory, environment);
 		output.Append(text);

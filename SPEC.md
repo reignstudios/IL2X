@@ -544,6 +544,16 @@ Deviations from .NET:
 - **Started with `dotnet App.dll`, .NET gives the path of `App.dll`** as element 0. A program published with .NET Native AOT gives what IL2X gives.
 - **Under `sel_ldr` on Windows, characters outside ASCII are lost** before the program gets them: `sel_ldr` reads its own arguments in the code page of the system.
 
+## Programs built as a library
+
+A program published with `--output-type library` (`DOCS.md`, "Executable or library") is the same program with the same runtime: nothing in the runtime is different because a host application runs it. What follows from that:
+
+- **The host calls `IL2X_Main` where the system calls the entry point of an executable**, and it does what that entry point does: it starts the runtime, runs `Main`, waits for the foreground threads of the program, runs the last collection and returns what `Main` returned (`Environment.ExitCode` for a `Main` that returns nothing, in a program that uses it). The arguments are those of the `main` of C: element 0 is the name of the program, which `Environment.GetCommandLineArgs()` returns as its element 0, and the texts are UTF-8 on every system (`IL2X_MainW` on Windows: UTF-16).
+- **It is called once.** A second call, and any call into the library after `IL2X_Main` has returned, is undefined: nothing checks for it.
+- **The thread that calls `IL2X_Main` is the main thread of the program**, whichever thread of the host it is: the collector takes the stack of that thread. The exception is `--gc boehm` on Linux in a program that starts no threads, where the Boehm collector takes the stack of the first thread of the process and `IL2X_Main` only works on that thread (a known problem, `DOCS.md`).
+- **What ends a program ends the host**, since it ends the process: an exception no handler takes (the report on standard error, exit code 255) and the checks at the start (a processor or a system the program was not built for; exit code 1).
+- **What the runtime changes of its process, it changes of the host's**: the limit of open files it raises on Linux and macOS, and in a build with an SVE extension on Linux the width of the SVE registers, which is set for the thread that calls and for the threads started from it.
+
 ## Programs built with `--jit`
 
 A program of the LLVM target that was published with `--jit` (the files and the environment variables are in `DOCS.md`, "The package of `--jit`") has no code of its own in its executable. Its code is what LLVM compiles from the IR next to the executable, on the PC and for the processor of that PC, kept in a cache.

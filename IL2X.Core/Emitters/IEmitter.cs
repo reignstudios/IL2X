@@ -30,6 +30,14 @@ public sealed class EmitContext
 /// <summary>An executable built from emitted code.</summary>
 public sealed record BuiltExecutable(string Toolchain, string Path);
 
+/// <summary>
+/// A library built from emitted code (<c>--output-type library</c>): its file, the header with what a host
+/// application calls of it, and what a host that is linked with it has to link besides, each as a linker is
+/// given it (the file of another library, the name of one of the system, an option). A static library cannot
+/// carry those itself.
+/// </summary>
+public sealed record BuiltLibrary(string Toolchain, string Path, string Header, IReadOnlyList<string> HostLibraries);
+
 public sealed class EmitResult
 {
 	public required string TargetName { get; init; }
@@ -45,6 +53,9 @@ public sealed class EmitResult
 
 	/// <summary>What the compiler of the target built from the output; null when it was not built.</summary>
 	public BuiltExecutable? Executable { get; set; }
+
+	/// <summary>The library the compiler of the target built from the output, in a run that writes one; null otherwise.</summary>
+	public BuiltLibrary? Library { get; set; }
 
 	/// <summary>Files a build wrote next to the executable that are shipped with it, besides the data files of the program; as full paths.</summary>
 	public List<string> PackageFiles { get; } = [];

@@ -27,6 +27,7 @@ internal static partial class TestCommand
 	];
 
 	private const string NoNativeCode = "calls native code, which a program of the Java target does not have";
+	private const string HostInC = "a library with a host application written in C";
 	private const string NoDynamicCasts = "tests IDynamicInterfaceCastable; an object of the JVM is of the interfaces its class names and of no other";
 	private const string NoTryEnter = "tests Monitor.TryEnter; a lock of the Java target is the monitor of the JVM, which a thread can only wait for";
 	private const string OwnCollector = "tests the collector of IL2X; the collector of a program of the Java target is the one of the JVM";
@@ -53,6 +54,7 @@ internal static partial class TestCommand
 		["HResultImports"] = NoNativeCode,
 		["Interop"] = NoNativeCode,
 		["InteropMemory"] = NoNativeCode,
+		["LibraryHost"] = HostInC,
 		["LibraryImport"] = NoNativeCode,
 		["MarshalEnums"] = NoNativeCode,
 		["MarshalObjectTypes"] = NoNativeCode,

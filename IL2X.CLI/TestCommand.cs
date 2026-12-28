@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Text;
 using System.Xml.Linq;
 using IL2X.Core;
+using IL2X.Core.Emitters;
 using IL2X.Core.Toolchains;
 using IL2X.Emitter.C;
 using IL2X.Emitter.C.Toolchains;
@@ -42,6 +43,11 @@ internal static partial class TestCommand
 		that becomes part of the program is the item <NativeLibrary Include="file" /> (--native-library).
 		A test has no library for every compiler, so it names a C source there instead (Native.c), which
 		is built into a static library with the compiler of the run before the program is linked.
+		A test of library output says what its program is built as (<IL2XOutputType>library and
+		<IL2XOutputLibrary>static, the values of --output-type and --output-library of 'help publish')
+		and names the C file of the application that hosts it (<LibraryHost Include="Host.c" />): that
+		file is built with the compiler of the run and linked with the library, and the host is what
+		is run and compared. A run whose compiler writes no such library yet skips the test.
 		A test for a program the compiler has to refuse lists the errors (<IL2XExpectedErrors>, one per
 		line as printed): it passes when no executable is built and every one of them was given.
 		A test of something only a special build of the runtime can show names the preprocessor
@@ -179,6 +185,18 @@ internal static partial class TestCommand
 
 		/// <summary>Preprocessor definitions the program is compiled with (IL2XDefines), as --define of publish gives them.</summary>
 		public string[] Defines { get; init; } = [];
+
+		/// <summary>
+		/// What the program is built as (IL2XOutputType and IL2XOutputLibrary, as --output-type and --output-library
+		/// of publish give them). A library is tested through the application that hosts it: <see cref="LibraryHost"/>.
+		/// </summary>
+		public OutputKind Output { get; init; } = OutputKind.Executable;
+
+		/// <summary>
+		/// The C source of the application that hosts a test built as a library (the LibraryHost item). It is
+		/// built with the compiler of the run and linked with the library, and it is what the test runs.
+		/// </summary>
+		public string? LibraryHost { get; init; }
 
 		/// <summary>
 		/// The output expected from a run: ExpectedOutput.stress.txt under --gc-stress, ExpectedOutput.llvm.txt
@@ -712,6 +730,8 @@ internal static partial class TestCommand
 					if (test.MaxEmbeddedResourceSize is long resourceLimit) llvmTarget.MaxEmbeddedResourceSize = resourceLimit;
 				}
 
+				description.Target.Output = test.Output;
+
 				CompilationResult result;
 				try
 				{
@@ -731,6 +751,24 @@ internal static partial class TestCommand
 
 				string? executable = result.Output?.Executable?.Path;
 				string? failure;
+
+				// a library the compiler of the run does not write yet
+				if (test.Output != OutputKind.Executable && result.Output?.Library == null
+					&& result.Diagnostics.All.Select(diagnostic => diagnostic.Message).FirstOrDefault(TargetDescription.IsLibraryNotYet) is { } noLibrary)
+				{
+					++skipped;
+					skipReasons[noLibrary] = skipReasons.GetValueOrDefault(noLibrary) + 1;
+					Console.WriteLine($"SKIP  {label}: {noLibrary}");
+					continue;
+				}
+
+				// a library is tested through the application that hosts it, which is what is run from here on
+				if (result.Output?.Library is { } builtLibrary && cTarget != null && compiler is CCompiler hostCompiler)
+				{
+					var hostBuild = BuildLibraryHost(test, builtLibrary, CToolchain.Create(hostCompiler, cTarget), configuration, platform, architecture);
+					if (hostBuild.Success) executable = hostBuild.ExecutablePath;
+					else result.Diagnostics.Error($"The host application of the library ({Path.GetFileName(test.LibraryHost)}) was not built:\n{hostBuild.Output.Trim()}");
+				}
 
 				// --gc-roots precise: a program that starts threads or is called by native code is not built so far
 				if (preciseRoots && executable == null
@@ -1288,6 +1326,31 @@ internal static partial class TestCommand
 
 	private static bool IsCSource(string file) => Path.GetExtension(file).Equals(".c", StringComparison.OrdinalIgnoreCase);
 
+	/// <summary>
+	/// Builds the application that hosts a test built as a static library: the C file of the test, compiled
+	/// with the compiler of the run and linked with the library and with what the library says a host has to
+	/// link besides. The header of the library is found where the compiler wrote it, next to the library.
+	/// </summary>
+	private static CBuildResult BuildLibraryHost(TestCase test, BuiltLibrary library, CToolchain toolchain, CBuildConfiguration configuration, PlatformDescription platform, TargetArchitecture architecture)
+	{
+		string directory = Path.Combine(Path.GetDirectoryName(library.Path)!, "host");
+		var request = new CBuildRequest
+		{
+			Name = test.Name,
+			ObjectDirectory = Path.Combine(directory, "obj"),
+			OutputDirectory = directory,
+			Configuration = configuration,
+			// the host starts a thread of its own
+			Threads = true
+		};
+		request.Sources.Add(test.LibraryHost!);
+		request.IncludeDirectories.Add(Path.GetDirectoryName(library.Header)!);
+		request.Defines.AddRange(platform.DefinesFor(architecture));
+		request.Libraries.Add(library.Path);
+		request.Libraries.AddRange(library.HostLibraries);
+		return toolchain.Build(request);
+	}
+
 	internal static string Normalize(string text) => text.Replace("\r\n", "\n").Replace('\r', '\n');
 
 	private static string Indent(string text) => text.Replace("\n", "\n      ");
@@ -1423,8 +1486,22 @@ internal static partial class TestCommand
 				else throw new UsageException($"{project}: IL2XEmbedResources '{resourceLimitText}' is not a number of bytes, all or none");
 			}
 
+			// the program as a library, with the application that hosts it
+			string outputType = (Property("IL2XOutputType") ?? "").ToLowerInvariant();
+			string outputLibrary = (Property("IL2XOutputLibrary") ?? "").ToLowerInvariant();
+			if (outputType is not ("" or "exe" or "library")) throw new UsageException($"{project}: IL2XOutputType '{Property("IL2XOutputType")}' is not exe or library");
+			if (outputLibrary is not ("" or "dynamic" or "static")) throw new UsageException($"{project}: IL2XOutputLibrary '{Property("IL2XOutputLibrary")}' is not dynamic or static");
+			if (outputLibrary.Length != 0 && outputType != "library") throw new UsageException($"{project}: IL2XOutputLibrary needs IL2XOutputType library");
+			string? libraryHost = Items("LibraryHost").Select(file => ProjectPath(file, directory)).FirstOrDefault();
+			if ((outputType == "library") != (libraryHost != null))
+			{
+				throw new UsageException($"{project}: a test that is built as a library (IL2XOutputType) names the C file of the application that hosts it (a LibraryHost item), and no other test does");
+			}
+
 			tests.Add(new TestCase(name, directory, program, expectedExitCode, expectedOutput, input, programArguments)
 			{
+				Output = outputType != "library" ? OutputKind.Executable : outputLibrary == "static" ? OutputKind.StaticLibrary : OutputKind.DynamicLibrary,
+				LibraryHost = libraryHost,
 				MaxEmbeddedResourceSize = resourceLimit,
 				Reflectable = CommandLine.SplitNames(Property("IL2XReflect") ?? ""),
 				ExpectedDiagnostics = (Property("IL2XExpectedDiagnostics") ?? "").Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries),

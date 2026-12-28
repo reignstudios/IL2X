@@ -8,6 +8,9 @@ namespace IL2X.Emitter.C;
 /// <summary>
 /// Writes a Visual Studio solution and C++ project for emitted C code, so it can be built, browsed and debugged
 /// in the IDE. The project uses the default platform toolset of whichever Visual Studio version opens it.
+/// A program that is published as a static library (<c>--output-type library --output-library static</c>) is
+/// a static library project: its library has the third party code of the program in it, which the project
+/// compiles as its own files, and the libraries the program names are for the host application to link.
 /// </summary>
 internal static class VisualStudioProjectGenerator
 {
@@ -41,6 +44,7 @@ internal static class VisualStudioProjectGenerator
 	private static string CreateProject(string directory, CBuildRequest request, IEnumerable<string> headers, string projectGuid, string[] platforms)
 	{
 		string Relative(string path) => SecurityElement.Escape(Path.GetRelativePath(directory, path));
+		bool library = request.Output == OutputKind.StaticLibrary;
 		string List(IEnumerable<string> values, string inherited) => string.Join(";", values.Select(SecurityElement.Escape).Append("%(" + inherited + ")"));
 
 		var xml = new StringBuilder();
@@ -78,10 +82,12 @@ internal static class VisualStudioProjectGenerator
 		{
 			bool debug = configuration == "Debug";
 			xml.AppendLine($"  <PropertyGroup Condition=\"'$(Configuration)'=='{configuration}'\" Label=\"Configuration\">");
-			xml.AppendLine("    <ConfigurationType>Application</ConfigurationType>");
+			xml.AppendLine($"    <ConfigurationType>{(library ? "StaticLibrary" : "Application")}</ConfigurationType>");
 			xml.AppendLine($"    <UseDebugLibraries>{(debug ? "true" : "false")}</UseDebugLibraries>");
 			xml.AppendLine("    <PlatformToolset>$(DefaultPlatformToolset)</PlatformToolset>");
-			if (!debug) xml.AppendLine("    <WholeProgramOptimization>true</WholeProgramOptimization>");
+			// the object files of a library are code: with whole program optimization only the compiler that
+			// built them could link a host application with it
+			if (!debug && !library) xml.AppendLine("    <WholeProgramOptimization>true</WholeProgramOptimization>");
 			xml.AppendLine("    <CharacterSet>MultiByte</CharacterSet>");
 			xml.AppendLine("  </PropertyGroup>");
 		}

@@ -32,11 +32,19 @@ public sealed class CThirdPartySources
 	public List<string> PublicIncludeDirectories { get; } = [];
 }
 
-/// <summary>Everything a toolchain needs to turn emitted C code into an executable.</summary>
+/// <summary>Everything a toolchain needs to turn emitted C code into an executable, or into a library.</summary>
 public sealed class CBuildRequest
 {
-	/// <summary>Name of the executable without extension.</summary>
+	/// <summary>Name of the executable without extension; of a library without prefix and extension.</summary>
 	public required string Name { get; init; }
+
+	/// <summary>
+	/// What is built (<c>--output-type</c>, <c>--output-library</c>). For a static library the objects of the
+	/// program and the runtime are collected in an archive in place of the link: <see cref="Libraries"/> and
+	/// what the link of an executable names besides are then what the host application has to link
+	/// (<see cref="CBuildResult.HostLibraries"/>), and third party code is a library of its own next to it.
+	/// </summary>
+	public OutputKind Output { get; init; } = OutputKind.Executable;
 
 	/// <summary>Generated and runtime sources, compiled as strict C89 where the compiler can enforce it.</summary>
 	public List<string> Sources { get; } = [];
@@ -80,6 +88,14 @@ public sealed class CBuildRequest
 
 public sealed record CBuildResult(bool Success, string? ExecutablePath, string Output)
 {
+	/// <summary>
+	/// Of a static library (<see cref="ExecutablePath"/> then names the library): what a host application
+	/// that is linked with it has to link besides, in the order and the form its linker is given them: the
+	/// libraries of third party code that were written next to it, the libraries the program was to be linked
+	/// with, and the libraries of the system the link of an executable names.
+	/// </summary>
+	public IReadOnlyList<string> HostLibraries { get; init; } = [];
+
 	/// <summary>What was built when it is more than the one executable (the files of a package), for the user to read.</summary>
 	public string? Note { get; init; }
 
@@ -185,6 +201,9 @@ public abstract class CToolchain
 	};
 
 	public static string ExecutableExtension => OperatingSystem.IsWindows() ? ".exe" : "";
+
+	/// <summary>The file name of a static library on this system: NAME.lib on Windows, libNAME.a everywhere else.</summary>
+	public static string StaticLibraryFileName(string name) => OperatingSystem.IsWindows() ? name + ".lib" : "lib" + name + ".a";
 
 	// ---- helpers shared by toolchains ----
 

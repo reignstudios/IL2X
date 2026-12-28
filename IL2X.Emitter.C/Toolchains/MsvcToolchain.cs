@@ -81,6 +81,8 @@ internal sealed class MsvcToolchain : CToolchain
 		string compiler = FindOnPath("cl", environment.Path)!;
 		var output = new StringBuilder();
 		var objects = new List<string>();
+		var thirdPartyObjects = new List<(string Name, List<string> Objects)>();
+		var programObjects = new List<string>();
 
 		string optimization = request.Configuration == CBuildConfiguration.Release ? "/O2 /DNDEBUG" : "/Od /Zi /FS";
 		Directory.CreateDirectory(request.ObjectDirectory);
@@ -99,7 +101,8 @@ internal sealed class MsvcToolchain : CToolchain
 			});
 			output.Append(FilterCompilerOutput(thirdPartyOutput, thirdParty.Sources));
 			if (directory == null) return new CBuildResult(false, null, output.ToString());
-			objects.AddRange(thirdParty.Sources.Select(source => Path.Combine(directory, Path.GetFileNameWithoutExtension(source) + ".obj")));
+			thirdPartyObjects.Add((thirdParty.Name, thirdParty.Sources.Select(source => Path.Combine(directory, Path.GetFileNameWithoutExtension(source) + ".obj")).ToList()));
+			objects.AddRange(thirdPartyObjects[^1].Objects);
 		}
 
 		// ---- generated code ----
@@ -116,7 +119,40 @@ internal sealed class MsvcToolchain : CToolchain
 			var (exitCode, text) = Run(compiler, arguments, request.ObjectDirectory, environment.Variables);
 			output.Append(FilterCompilerOutput(text, request.Sources));
 			if (exitCode != 0) return new CBuildResult(false, null, output.ToString());
-			objects.AddRange(request.Sources.Select(source => Path.Combine(request.ObjectDirectory, Path.GetFileNameWithoutExtension(source) + ".obj")));
+			programObjects.AddRange(request.Sources.Select(source => Path.Combine(request.ObjectDirectory, Path.GetFileNameWithoutExtension(source) + ".obj")));
+			objects.AddRange(programObjects);
+		}
+
+		// ---- a static library: the object files in an archive, in place of the link ----
+		if (request.Output == OutputKind.StaticLibrary)
+		{
+			string? librarian = FindOnPath("lib", environment.Path);
+			if (librarian == null) return new CBuildResult(false, null, output.Append("lib.exe of Visual Studio was not found").ToString());
+
+			(int ExitCode, string Output) Collect(string file, IEnumerable<string> members, string listName)
+			{
+				string responseFile = WriteResponseFile(Path.Combine(request.ObjectDirectory, listName), members);
+				return Run(librarian, "/NOLOGO /OUT:\"" + file + "\" @\"" + responseFile + "\"", request.ObjectDirectory, environment.Variables);
+			}
+
+			// third party code is a library of its own next to it, which the host is linked with as well
+			var hostLibraries = new List<string>();
+			foreach (var (name, members) in thirdPartyObjects)
+			{
+				string thirdPartyLibrary = Path.Combine(request.OutputDirectory, name + ".lib");
+				var (thirdPartyExit, thirdPartyText) = Collect(thirdPartyLibrary, members, name + ".rsp");
+				output.Append(thirdPartyText);
+				if (thirdPartyExit != 0) return new CBuildResult(false, null, output.ToString());
+				hostLibraries.Add(thirdPartyLibrary);
+			}
+
+			string library = Path.Combine(request.OutputDirectory, request.Name + ".lib");
+			var (exitCode, text) = Collect(library, programObjects, "objects.rsp");
+			output.Append(text);
+
+			// the libraries of Windows the runtime needs are named by its object files, so the host names none
+			hostLibraries.AddRange(request.Libraries);
+			return new CBuildResult(exitCode == 0, exitCode == 0 ? library : null, output.ToString()) { HostLibraries = hostLibraries };
 		}
 
 		// ---- link ----
