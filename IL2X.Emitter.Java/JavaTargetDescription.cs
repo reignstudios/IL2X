@@ -41,6 +41,12 @@ public sealed class JavaTargetDescription : TargetDescription
 			reason = "The Java target has no SIMD levels: the JVM compiles for the processor it runs on";
 			return false;
 		}
+		// the target writes no library yet
+		if (IsLibrary)
+		{
+			reason = LibraryNotYet("--compiler javac");
+			return false;
+		}
 		return true;
 	}
 

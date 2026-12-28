@@ -95,6 +95,17 @@ internal static class PublishCommand
 		                               builds is machine code, which needs none.
 		  --target-output <dir>        Directory of what is generated, relative to --output (default: c, llvm
 		                               or java, by the compiler).
+		  --output-type <exe|library>  What is written of the program (default: exe).
+		                                 exe                  a program that starts itself
+		                                 library              a library a host application loads, which
+		                                                      runs the program by calling IL2X_Main
+		                               Under construction: no compiler writes a library yet, and a run with
+		                               --output-type library ends with an error that says so.
+		  --output-library <dynamic|static>
+		                               The kind of a library (default: dynamic; static for nacl and pnacl,
+		                               which have no dynamic libraries, where dynamic is an error). An error
+		                               without --output-type library, and with --compiler javac, whose
+		                               library is a jar.
 		  --platform <name>            The system the program is for, with its version: the program uses only
 		                               what that version has, and nothing newer is looked for when it runs.
 		                                 auto                 the system of this machine in its version
@@ -298,7 +309,8 @@ internal static class PublishCommand
 		                               and exit code 125. IL2X_JIT_CACHE names the folder of the cache,
 		                               IL2X_JIT_LOG=1 says what was done.
 		                               Release builds only: an error with --configuration debug and
-		                               with --no-build.
+		                               with --no-build. An error with --output-type library too: the
+		                               package is an executable that loads the program.
 		                               Every other option of the C target is an error with this target.
 
 		Options of the Java target (--compiler javac). It writes the program as class files of the JVM, packed
@@ -316,8 +328,8 @@ internal static class PublishCommand
 		                               A jar runs on every system and processor with a Java: the two say what
 		                               the program may rely on, and nothing does so far.
 		                               Besides them the options of a run are --output, --corelib, --reference-path,
-		                               --reflect, --target-output, --no-inline, --no-optimize, --strict and
-		                               --verbose: every other one is an error with this target.
+		                               --reflect, --target-output, --output-type, --no-inline, --no-optimize,
+		                               --strict and --verbose: every other one is an error with this target.
 		""";
 
 	/// <summary>
@@ -328,7 +340,7 @@ internal static class PublishCommand
 	[
 		"-o", "--output", "--corelib", "--reference-path", "--3rdparty", "--reflect", "--direct-pinvoke", "--direct-pinvoke-list",
 		"--remove-bounds-checks", "--remove-null-checks", "--no-stack-nulling", "--no-inline", "--no-optimize", "--strict", "-v", "--verbose",
-		"--target-output", "--platform", "--compiler",
+		"--target-output", "--output-type", "--output-library", "--platform", "--compiler",
 		"--no-build", "--arch", "--gc", "--gc-stress", "--gc-roots", "--configuration", "--optimization-level", "--strip-type-names", "--embed-resources", "--define", "--include-dir", "--source", "--lib",
 		"--native-library", "--simd-level", "--simd-vector", "--simd-extension", "--no-simd", "--jit"
 	];
@@ -340,7 +352,7 @@ internal static class PublishCommand
 	private static readonly HashSet<string> javaOptions =
 	[
 		"-o", "--output", "--corelib", "--reference-path", "--reflect", "--no-inline", "--no-optimize", "--strict", "-v", "--verbose",
-		"--target", "--target-output", "--platform", "--compiler", "--arch"
+		"--target", "--target-output", "--output-type", "--platform", "--compiler", "--arch"
 	];
 
 	/// <summary>
@@ -353,6 +365,7 @@ internal static class PublishCommand
 		return new JavaTargetDescription
 		{
 			OutputDirectory = parsed.OutputDirectory,
+			Output = parsed.Output,
 			Platform = system.Platform,
 			Architecture = system.Architecture,
 			Version = system.Java
@@ -381,6 +394,7 @@ internal static class PublishCommand
 			StripTypeNames = parsed.StripTypeNames,
 			MaxEmbeddedResourceSize = parsed.MaxEmbeddedResourceSize,
 			OutputDirectory = parsed.OutputDirectory,
+			Output = parsed.Output,
 			Platform = parsed.Platform,
 			// read last, as for the C target: --no-simd counts wherever it stands, and the levels depend on the architecture
 			Simd = simd.Resolve(parsed.Architecture, null)
@@ -414,6 +428,7 @@ internal static class PublishCommand
 		bool? preciseRoots = null;
 		var simd = new SimdOptions();
 		var systemOptions = new SystemOptions();
+		var outputOptions = new OutputOptions();
 		var given = new List<string>();
 
 		while (reader.HasMore)
@@ -424,6 +439,7 @@ internal static class PublishCommand
 			if (CommandLine.TryParseToolLocation(option, reader, tools)) continue;
 			if (simd.TryRead(option, reader)) continue;
 			if (systemOptions.TryRead(option, reader)) continue;
+			if (outputOptions.TryRead(option, reader)) continue;
 
 			switch (option)
 			{
@@ -509,6 +525,8 @@ internal static class PublishCommand
 		target.Compiler = system.Compiler;
 		target.CompilerVersion = emit == EmitTarget.C ? system.CompilerVersion : null;
 		LlvmTargetDescription.ClangVersion = emit == EmitTarget.Llvm ? system.CompilerVersion : null;
+		// an executable or a library, and which kind of library: the platform says what exists
+		target.Output = outputOptions.Resolve(system);
 
 		TargetDescription emitTarget = target;
 		if (emit == EmitTarget.Llvm)

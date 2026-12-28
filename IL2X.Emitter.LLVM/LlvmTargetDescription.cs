@@ -131,6 +131,17 @@ public sealed class LlvmTargetDescription : TargetDescription
 			reason = $"The LLVM target only generates code for Windows, Linux and macOS so far, not for {Platform.Id}";
 			return false;
 		}
+		if (Jit && IsLibrary)
+		{
+			reason = "--jit cannot be used with --output-type library: its package is an executable that loads the program";
+			return false;
+		}
+		// the target writes no library yet
+		if (IsLibrary)
+		{
+			reason = LibraryNotYet("--compiler llvm");
+			return false;
+		}
 		if (OptimizationLevel != 2 && Configuration == LlvmBuildConfiguration.Debug)
 		{
 			reason = "--optimization-level is for release builds: a debug build is not optimized";

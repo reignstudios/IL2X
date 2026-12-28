@@ -228,6 +228,68 @@ internal sealed class SystemOptions
 	}
 }
 
+/// <summary>
+/// The options that say what a run writes of the program: <c>--output-type</c> (exe, the default: a program
+/// that starts itself; library: one a host application loads) and <c>--output-library</c> (the kind of a
+/// library: dynamic or static). They are kept as the texts the command line has until <see cref="Resolve"/>
+/// reads them together with what the program is for, since the platform says which kinds of library exist.
+/// A run writes one output: a list or a second one is an error.
+/// </summary>
+internal sealed class OutputOptions
+{
+	private string? type;
+	private string? library;
+
+	/// <summary>Takes <paramref name="option"/> when it is one of the two. Returns false when it is not.</summary>
+	public bool TryRead(string option, ArgumentReader reader)
+	{
+		switch (option)
+		{
+			case "--output-type": type = One(option, type, reader.Value(option)); return true;
+			case "--output-library": library = One(option, library, reader.Value(option)); return true;
+			default: return false;
+		}
+	}
+
+	private static string One(string option, string? given, string value)
+	{
+		const string oneOnly = "A run writes one output; run once for each.";
+		if (value.Contains(',') || value.Contains(';')) throw new UsageException($"'{option} {value}' names more than one output. {oneOnly}");
+		if (given != null) throw new UsageException($"{option} was given more than once. {oneOnly}");
+		return value.Trim();
+	}
+
+	/// <summary>
+	/// Reads the two together. Without <c>--output-type</c> the output is an executable. A library is dynamic
+	/// unless <c>--output-library</c> says otherwise, and static for a platform that has no dynamic ones (nacl,
+	/// pnacl). <c>--output-library</c> without a library, with the Java target, whose library is a jar, and as
+	/// dynamic for a platform without dynamic libraries are errors.
+	/// </summary>
+	public OutputKind Resolve(SystemChoice system)
+	{
+		bool isLibrary = type?.ToLowerInvariant() switch
+		{
+			null or "exe" => false,
+			"library" => true,
+			_ => throw new UsageException($"Unknown output type '{type}' (expected exe, a program that starts itself, or library, which a host application loads)")
+		};
+		OutputKind? kind = library?.ToLowerInvariant() switch
+		{
+			null => null,
+			"dynamic" => OutputKind.DynamicLibrary,
+			"static" => OutputKind.StaticLibrary,
+			_ => throw new UsageException($"Unknown kind of library '{library}' (expected dynamic or static)")
+		};
+		if (kind != null && !isLibrary) throw new UsageException("--output-library names the kind of a library and needs --output-type library");
+		if (kind != null && system.Target == EmitTarget.Java) throw new UsageException("--output-library cannot be used with --compiler javac: a library of the Java target is a jar, which is one kind");
+		if (!isLibrary) return OutputKind.Executable;
+
+		var output = kind ?? (system.Platform.HasDynamicLibraries ? OutputKind.DynamicLibrary : OutputKind.StaticLibrary);
+		if (system.Platform.ProblemWith(output) is { } noSuchKind) throw new UsageException(noSuchKind);
+		return output;
+	}
+}
+
 /// <summary>Parsing of the options that are shared by the publish and test commands.</summary>
 internal static class CommandLine
 {

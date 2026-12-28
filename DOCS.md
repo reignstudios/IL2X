@@ -53,6 +53,8 @@ A run compiles the program with **one compiler, for one platform**. The compiler
 | `--compiler` | `msvc`, `clang`, `gcc`, `llvm`, each with or without a version (`msvc-14.29`, `clang-22`); `javac`; the compilers of the hosted platforms | C, built with the first C compiler that is installed | The compiler of the run, **which also says what is generated**. One per run. `msvc`, `clang` and `gcc` generate C and build it with that C compiler ([C target options](#c-target-options)); `llvm` generates LLVM IR and builds it with the Clang of an LLVM ([LLVM target options](#llvm-target-options)); `javac` writes class files of the JVM in a jar that `java -jar` runs ([Java target options](#java-target-options), under construction). A version names the compiler of this machine that builds ([Compiler versions](#compiler-versions)). |
 | `--target` | `jvm-17` | with `javac`: `jvm-17`, the newest IL2X has | The runtime the program is for, where the compiler has one apart from itself: the Java of `--compiler javac`. An error with every other compiler: what a C compiler or `llvm` builds is machine code, which needs none. |
 | `--target-output` | directory | `c`, `llvm` or `java`, by the compiler | Output subdirectory under `--output` for what is generated. |
+| `--output-type` | `exe`, `library` | `exe` | What is written of the program: `exe` is a program that starts itself, `library` a library a host application loads. **Under construction: no compiler writes a library yet**, and a run with `library` ends with an error that says so. See [Executable or library](#executable-or-library). |
+| `--output-library` | `dynamic`, `static` | `dynamic`; `static` for `nacl` and `pnacl` | The kind of a library. An error without `--output-type library`, with `--compiler javac`, and as `dynamic` for `nacl` and `pnacl`. See [Executable or library](#executable-or-library). |
 | `--platform` | `auto`, a system with its version, or a hosted platform: see [Platforms](#platforms) | `auto` | The system the program is for, with its version. The same whatever is generated. |
 | `--arch` | `x64`, `x86`, `arm64`, `arm`, `riscv64`, `none` | the processor of this machine; the processor of a platform that has only one (`nacl`: `x64`, `mac-27`: `arm64`); `none` for a platform without a processor | The processor the program is for. Each platform has its processors ([Platforms](#platforms)); `none` is the value of a platform that has none (`wasm-2.0`, `asmjs`, `pnacl`) and an error with every other one. |
 
@@ -163,6 +165,41 @@ warning: The C compiler of Visual Studio 2019 (Visual C++ 14.29), which builds t
 **Known issue: the C compilers of Visual Studio 2017 and 2019 fold a comparison with NaN wrongly.** In a release build with `--compiler msvc` for `win-xp`, `win-vista`, `win-7` or `win-8`, a comparison `!(x >= 1.0)` whose `x` the compiler can see is NaN when it compiles (a constant divided by itself) is computed as false. A NaN that is only known when the program runs compares correctly, and so does a debug build. The test `Arithmetic` fails with it at the line `!(nan >= 1) = True`. It is a bug of those compilers (14.16 and 14.29; `/fp:strict` does not change it) and not of the C that IL2X writes: one C file of six lines shows it. What avoids it: `--compiler clang` or `--compiler llvm` for the same platform, which use the headers and libraries of that Visual Studio and not its compiler. IL2X does not work around it.
 
 **Known issue: the C compiler of Visual Studio 2019 loses a value a function wrote through an address.** In a release build with `--compiler msvc` for `win-7` or `win-8`, a struct that is set to zero, then given to a function by its address, and then copied, can be copied as zero: the compiler takes the zero it stored for what the struct still holds and ignores that the function wrote to it. Generated code has that shape where a method with an `out` parameter of a struct type was inlined next to the call that fills it (`(BigInteger Quotient, BigInteger Remainder) DivRem(a, b)` returns a remainder of 0; the test `BigIntegers` fails with it at that line). It is a bug of that compiler (cl 19.29.30159 of Visual C++ 14.29, at `/O2`; `/O1`, a debug build and `/O2 /Oi-` are right, and so are the compilers of Visual Studio 2017, 2022 and 2026) and not of the C that IL2X writes: one C file of thirty lines shows it. What avoids it: `--compiler clang` or `--compiler llvm` for the same platform, or a debug build. IL2X does not work around it.
+
+#### Executable or library
+
+`--output-type` says what a run writes of the program, whatever is generated. `exe`, the default, is what `publish` writes without the option: a program that starts itself. `library` is the same program as a library that a host application loads: the project is still a program with a `Main`, and the host runs it by calling the function `IL2X_Main`, which takes the place of the entry point of the executable.
+
+**Library output is under construction, and nothing of it is built today.** The two options are read and checked, and a run with `--output-type library` then ends before anything is read or written:
+
+```text
+error: Library output (--output-type library) is not there yet for --compiler msvc: it is under construction, and so far no compiler writes a library
+```
+
+`--output-library` names the kind of the library: `dynamic` (the default), which the host loads when it runs, or `static`, which the host is linked with. What each kind will be:
+
+| What the program is for | `dynamic` | `static` |
+|---|---|---|
+| Windows (`msvc`, `clang`, `llvm`) | `.dll` with its import library | `.lib` |
+| Linux (`gcc`, `clang`, `llvm`) | `.so` | `.a` |
+| macOS (`clang`, `gcc`, `llvm`) | `.dylib` | `.a` |
+| `wasm-2.0`, `asmjs` | a `.js` module that does not start by itself | an archive |
+| `nacl`, `pnacl` | none: an error | an archive, and the default there |
+| a JVM (`javac`) | a jar without a class to start; `--output-library` is an error, since a jar is one kind | |
+
+What does not go together is an error of the command line, before anything is compiled:
+
+```text
+error: Unknown output type 'dll' (expected exe, a program that starts itself, or library, which a host application loads)
+error: Unknown kind of library 'shared' (expected dynamic or static)
+error: --output-type was given more than once. A run writes one output; run once for each.
+error: --output-library names the kind of a library and needs --output-type library
+error: --output-library dynamic is not for the platform nacl, which has no dynamic libraries: a library is static there, also without --output-library
+error: --output-library cannot be used with --compiler javac: a library of the Java target is a jar, which is one kind
+error: --jit cannot be used with --output-type library: its package is an executable that loads the program
+```
+
+`test` builds programs and has neither option.
 
 ### C target options
 
@@ -527,7 +564,7 @@ note: wasm has no SIMD support: ignoring --simd-level x86-64-v3
 | `--no-simd` | flag | off | Build without intrinsics, whatever else the command line says: `--simd-level`, `--simd-vector` and `--simd-extension` are dropped unread, and a note names what was dropped. |
 | `--jit` | flag | off | The program is compiled again on the PC it runs on, for the processor found there, and every start runs that code. Writes the program as LLVM bitcode, the LLVM of the toolset and the compile step next to the executable, and the executable itself holds a loader in place of the program. Windows 10 and later on x64 only (`win-10`, `win-11`): an error for a program for any other system, version or processor. See **The package of `--jit`** below. |
 
-The [general options](#general-options), `--target-output`, `--platform` and `--arch` apply as on the C target. **Every other option is an error with `--compiler llvm`**, so that none is given and then has no effect: `--target` (machine code has no runtime to name), the tool locations (`--clang` among them), `--gc-unsafe-per-thread`, `--single-file`, `--ide` and `--max-identifier-length`. `--jit` and `--gc-roots` are the other way round: options of this target only, and errors without `--compiler llvm`.
+The [general options](#general-options), `--target-output`, `--output-type`, `--output-library`, `--platform` and `--arch` apply as on the C target. **Every other option is an error with `--compiler llvm`**, so that none is given and then has no effect: `--target` (machine code has no runtime to name), the tool locations (`--clang` among them), `--gc-unsafe-per-thread`, `--single-file`, `--ide` and `--max-identifier-length`. `--jit` and `--gc-roots` are the other way round: options of this target only, and errors without `--compiler llvm`.
 
 ```text
 error: The compiler of the LLVM target is clang, not 'gcc': the LLVM target builds with a Clang it finds on its own: the one of the Visual Studio LLVM toolset on Windows, the one on the PATH on Linux and macOS
@@ -563,6 +600,7 @@ error: The compiler of the LLVM target is clang, not 'gcc': the LLVM target buil
 
 - Windows on x64 only.
 - Release builds only: an error with `--configuration debug` and with `--no-build`. Not with `--single-file`, which the target does not have.
+- Not with `--output-type library`: the package is an executable that loads the program.
 - The program can have 1,024 bytes of thread-local variables of native code (the runtime uses 64 in a program with threads); with more it does not start.
 - A static library (`--native-library`, `--lib` with a file) can call functions of the program by name, but cannot use a variable of the program by name: an error at publish.
 - A process that runs elevated or as a service compiles the program at every start.
@@ -671,9 +709,10 @@ The jar is `<output>/java/bin/<Program>.jar`, and it is the whole program: its c
 
 A jar runs on every system and processor that has a Java of the release, whatever `--platform` and `--arch` say: nothing in a jar depends on them so far. They are there so that the options mean the same whatever is generated, and for the parts of the core library that will call the system the program runs on.
 
-Besides them the options of a run are `--output`, `--corelib`, `--reference-path`, `--reflect`, `--target-output`, `--no-inline`, `--no-optimize`, `--strict` and `--verbose`. `--reflect` means what it means on the C target: the names it takes, what it keeps and which calls keep a table without it are in [Reflection and program size](#reflection-and-program-size); the sizes given there are those of the C target, and in a jar the descriptions are text of the classes `IL2X/Types` and `IL2X/Reflection`. **Every other option is an error with `--compiler javac`**, so that none is given and then has no effect. The target has none of the other options of the C target, because what they choose is not the compiler's to choose here:
+Besides them the options of a run are `--output`, `--corelib`, `--reference-path`, `--reflect`, `--target-output`, `--output-type`, `--no-inline`, `--no-optimize`, `--strict` and `--verbose`. `--reflect` means what it means on the C target: the names it takes, what it keeps and which calls keep a table without it are in [Reflection and program size](#reflection-and-program-size); the sizes given there are those of the C target, and in a jar the descriptions are text of the classes `IL2X/Types` and `IL2X/Reflection`. **Every other option is an error with `--compiler javac`**, so that none is given and then has no effect. The target has none of the other options of the C target, because what they choose is not the compiler's to choose here:
 
 - No compiler runs, so the tool locations, `--no-build` and `--optimization-level` are errors.
+- A library of this target is a jar, which is one kind, so `--output-library` is an error ([Executable or library](#executable-or-library)).
 - The JVM compiles for the processor it runs on, so `--simd-level`, `--simd-vector`, `--simd-extension` and `--no-simd` are errors.
 - The collector is the one of the JVM, so `--gc`, `--gc-stress` and `--gc-roots` are errors.
 - The JVM checks every array index and every reference itself and accepts no variable without a value, so `--remove-bounds-checks`, `--remove-null-checks` and `--no-stack-nulling` are errors.

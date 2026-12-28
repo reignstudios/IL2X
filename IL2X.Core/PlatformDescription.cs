@@ -82,6 +82,12 @@ public sealed class PlatformDescription : IEquatable<PlatformDescription>
 	public bool IsHosted => System is PlatformSystem.Wasm or PlatformSystem.AsmJs or PlatformSystem.NaCl or PlatformSystem.PNaCl;
 
 	/// <summary>
+	/// A program for the platform can be a library its host loads when it runs (<see cref="OutputKind.DynamicLibrary"/>).
+	/// Where it cannot (nacl, pnacl), a library is static, and that is the kind it has when none is named.
+	/// </summary>
+	public bool HasDynamicLibraries => System is not (PlatformSystem.NaCl or PlatformSystem.PNaCl);
+
+	/// <summary>
 	/// Whether the platform is a version of the system this machine runs. A program for a system of a machine
 	/// is built on that system (its code can be generated anywhere); a hosted platform is built wherever its SDK is.
 	/// </summary>
@@ -303,6 +309,15 @@ public sealed class PlatformDescription : IEquatable<PlatformDescription>
 	public string? ProblemWith(TargetArchitecture architecture) =>
 		!HasProcessor || Architectures.Contains(architecture) ? null
 			: $"There is no {Id} for {NameOf(architecture)}: the processors of the platform are {ArchitectureNames} (--arch)";
+
+	/// <summary>
+	/// What keeps a program for this platform from being written as <paramref name="output"/>
+	/// (<c>--output-type</c>, <c>--output-library</c>), or null when there is nothing: a library a host loads
+	/// when it runs, for a platform that has none.
+	/// </summary>
+	public string? ProblemWith(OutputKind output) =>
+		output != OutputKind.DynamicLibrary || HasDynamicLibraries ? null
+			: $"--output-library dynamic is not for the platform {Id}, which has no dynamic libraries: a library is static there, also without --output-library";
 
 	public bool Equals(PlatformDescription? other) => other != null && Id == other.Id;
 	public override bool Equals(object? obj) => Equals(obj as PlatformDescription);

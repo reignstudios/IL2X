@@ -119,6 +119,23 @@ public enum InliningPreference
 	Size,
 }
 
+/// <summary>What a run writes of the program (<c>--output-type</c>, <c>--output-library</c>).</summary>
+public enum OutputKind
+{
+	/// <summary>A program that starts itself: an executable, or a jar with a class to start. The default.</summary>
+	Executable,
+
+	/// <summary>
+	/// A library a host application loads when it runs: a .dll, .so or .dylib, a .js module that does not
+	/// start by itself, a jar without a class to start. The kind a library has unless the static one is asked
+	/// for, on every platform that has it (<see cref="PlatformDescription.HasDynamicLibraries"/>).
+	/// </summary>
+	DynamicLibrary,
+
+	/// <summary>A library a host application is linked with: a .lib or .a.</summary>
+	StaticLibrary
+}
+
 /// <summary>Base of the per target option sets (C, LLVM, later Java, JS, ...).</summary>
 public abstract class TargetDescription
 {
@@ -140,6 +157,24 @@ public abstract class TargetDescription
 	/// commands need no flag. Orthogonal to the emit backend name and to <c>--arch</c> / <c>--compiler</c>.
 	/// </summary>
 	public PlatformDescription Platform { get; set; } = PlatformDescription.HostDefault;
+
+	/// <summary>
+	/// What is written of the program: an executable, which is the default and starts itself, or a library a
+	/// host application loads or is linked with. The same question whatever is generated; each target says in
+	/// <see cref="CanBuild"/> what it does not write.
+	/// </summary>
+	public OutputKind Output { get; set; } = OutputKind.Executable;
+
+	/// <summary>The program is written as a library (<see cref="Output"/>), not as an executable.</summary>
+	public bool IsLibrary => Output != OutputKind.Executable;
+
+	/// <summary>
+	/// The error of a target that writes no library yet, for its <see cref="CanBuild"/>. <paramref name="what"/>
+	/// names what the run generates with (<c>--compiler msvc</c>). The check of a target goes away in the
+	/// commit that makes the target write libraries.
+	/// </summary>
+	public static string LibraryNotYet(string what) =>
+		$"Library output (--output-type library) is not there yet for {what}: it is under construction, and so far no compiler writes a library";
 
 	/// <summary>
 	/// The SIMD level of the build: the instruction sets the program is compiled for. One publish makes one
