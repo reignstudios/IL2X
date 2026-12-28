@@ -300,40 +300,56 @@ result = IL2X_Main(1, arguments);
 IL2X_Shutdown();
 ```
 
-**Exported methods.** In a library, a static method of the program's own assembly (the one with `Main`) that is marked `[UnmanagedCallersOnly(EntryPoint = "name")]` is a C function of exactly that name: the compiler keeps it although no code of the program calls it, `il2x_embed.h` declares it, and a dynamic library shows it next to `IL2X_Main` and `IL2X_Shutdown`. A method with the attribute and no `EntryPoint` is not exported, and neither is a method of another assembly. In an executable `EntryPoint` means nothing, as before, and a program with such methods is built as it always was.
+**Exported methods.** In a library, a static method of the program's own assembly (the one with `Main`) that is marked `[UnmanagedCallersOnly(EntryPoint = "name")]` is a C function of exactly that name: the compiler keeps it although no code of the program calls it, and a dynamic library shows it next to `IL2X_Main` and `IL2X_Shutdown`. A method with the attribute and no `EntryPoint` is not exported, and neither is a method of another assembly. In an executable `EntryPoint` means nothing, as before, and a program with such methods is built as it always was.
+
+**No file declares an exported method for the host.** `il2x_embed.h` is for the functions every library has: `IL2X_Main`, `IL2X_MainW` on Windows, `IL2X_Shutdown`, and `il2x_thread_detach` in a library with exported methods. The host declares each exported method itself, from the signature the method has in C#:
 
 ```csharp
 [UnmanagedCallersOnly(EntryPoint = "app_add")]
 public static int Add(int left, int right) => left + right;
 
-[UnmanagedCallersOnly(EntryPoint = "app_describe", CallConvs = [typeof(CallConvCdecl)])]
+[UnmanagedCallersOnly(EntryPoint = "app_describe")]
 public static unsafe int Describe(byte* buffer, int size, long number) { ... }
 ```
 
 ```c
-/* il2x_embed.h */
-int IL2X_EMBED_STDCALL app_add(int left, int right);
-int IL2X_EMBED_CALL app_describe(unsigned char *buffer, int size, long long number);
-void IL2X_EMBED_CALL il2x_thread_detach(void);
+/* in the host */
+int app_add(int left, int right);
+int app_describe(unsigned char* buffer, int size, long long number);
 ```
 
-- **The header needs no other file of IL2X.** Every parameter and result is declared with a type of C:
+- **The type of C for each type of C#:**
 
-  | In the method | In the header |
+  | In the method | In the host |
   |---|---|
   | `sbyte`, `short`, `int`, `long` | `signed char`, `short`, `int`, `long long` |
   | `byte`, `ushort`, `uint`, `ulong` | `unsigned char`, `unsigned short`, `unsigned int`, `unsigned long long` |
   | `bool`, `char` | `unsigned char` (0 or 1), `unsigned short` (one UTF-16 unit) |
   | `nint`, `nuint` | `ptrdiff_t`, `size_t` |
   | `float`, `double` | `float`, `double` |
-  | an enum | the type of its numbers |
-  | a pointer to one of the above, or to a pointer | a pointer to that type (`int*` is `int *`) |
-  | `void*`, a pointer to a struct | `void *` |
+  | an enum | the type of its numbers (`int` unless the enum names another) |
+  | a pointer | a pointer to the type of C of what it points to; `void*` is `void*` |
   | `delegate* unmanaged[...]<...>` | a function pointer of C with those types and that calling convention |
+  | a struct | a struct of the host with the same fields in the same order (next point) |
 
-  A parameter has the name it has in the method, or `p<number>` where a C or C++ compiler could not read that name.
-- **A struct by value is not supported in an exported method yet**, as a parameter or as a result: the run ends with an error that names the method. A pointer to the struct is.
-- **The calling convention** is the one of `CallConvs`, and the convention of the platform without it. Only Windows on x86 has more than one: there a method without `CallConvs` is `__stdcall`, which is what `IL2X_EMBED_STDCALL` is in the header (`IL2X_EMBED_CALL` is `__cdecl`), and the linker decorates the name of such a function in a DLL (`_app_add@8`). Everywhere else the macros are empty. No x86 build of a library was run.
+  A host written in C++ declares the functions inside `extern "C"`.
+- **A struct is passed and returned by value as the platform passes a struct of C**, whatever its size. The compiler writes no declaration of the struct for the host: the host declares a struct of its own with the same fields in the same order, each with the type of the table, and the function with it. A struct that holds a reference to an object (a `string`, an array, a class) cannot be exported, which the C# compiler says before IL2X does.
+
+  ```csharp
+  public struct Size { public int Count; public double Scale; }
+
+  [UnmanagedCallersOnly(EntryPoint = "app_grow")]
+  public static Size Grow(Size size, float factor) => new Size { Count = size.Count + 1, Scale = size.Scale * factor };
+  ```
+
+  ```c
+  /* in the host */
+  typedef struct size { int count; double scale; } size;
+  size app_grow(size value, float factor);
+  ```
+
+  A struct of the program with `[StructLayout]` (a pack size, explicit offsets) needs the same layout in the host.
+- **The calling convention** is the one of `CallConvs`, and the convention of the platform without it. Only Windows on x86 has more than one: there a method without `CallConvs` is `__stdcall` and one with `CallConvCdecl` is `__cdecl`, the host writes that into its declaration (`int __stdcall app_add(int left, int right);`), and the linker decorates the name of a `__stdcall` function in a DLL (`_app_add@8`, which is the name `GetProcAddress` is asked for). Everywhere else there is one convention and nothing to write. No x86 build of a library was run.
 - **A library with an exported method is built as a program with threads**, whatever its own code starts: `lock` and everything else that guards against other threads works, and the host may call the exported methods from any of its threads, also from several at once. On Linux and macOS a host of the static kind therefore links `-pthread`, as the run says.
 - **A host calls an exported method only while `Main` of the program is running**: not before `IL2X_Main` has started the program and `Main` has begun, and not after `Main` has returned. Both are undefined, and nothing checks for them.
 - **A thread of the host that has called the program may simply end.** What the program keeps for it (its thread static fields, its `Thread` object) then stays until the program ends. A host with many short threads calls `il2x_thread_detach()` on a thread that is done calling, when no function of the program runs on it, and the program lets go of that. It is the function of the runtime that native code inside a program has for the same ([SPEC.md](SPEC.md#threads-that-native-code-starts)); the header declares it in a library with exported methods, and a dynamic library of that kind shows it too.
@@ -371,6 +387,7 @@ static void run_program(void)
 }
 
 /* any other thread, once host_ready was called */
+int app_add(int left, int right);   /* declared by the host, from the method */
 sum = app_add(40, 2);
 il2x_thread_detach();   /* when this thread is done calling and ends */
 IL2X_Shutdown();        /* when the host wants the program to end; then it waits for run_program to return */
@@ -1218,7 +1235,7 @@ Only the assemblies that refer to `Assembly.Load`, or to a method that passes a 
 il2x test [options]
 ```
 
-Each test is a console project under the tests directory. Project metadata can set expected exit code (`IL2XExpectedExitCode`), arguments (`IL2XArguments`), embed limit (`IL2XEmbedResources`), reflectable assemblies and types (`IL2XReflect`, see `--reflect`), messages the compiler has to give for the program (`IL2XExpectedDiagnostics`, one per line as printed), errors the compiler has to refuse the program with (`IL2XExpectedErrors`, one per line as printed: such a test passes when no executable is built and every one of them was given), input kind (`IL2XInput`: assembly / `launcher` / `single-file`), and preprocessor definitions the program is compiled with as `--define` gives them (`IL2XDefines`, separated by `;`), for a test of something only a special build of the runtime can show. The P/Invoke methods the linker binds are project items under the names of .NET Native AOT, `<DirectPInvoke Include="library" />`, `<DirectPInvoke Include="library!function" />` and `<DirectPInvokeList Include="file" />` (the file relative to the project; see [Direct P/Invoke](#direct-pinvoke)), and so is a static library that becomes part of the program, `<NativeLibrary Include="file" />`. A test cannot carry a library for every compiler, so it names a C source there (`<NativeLibrary Include="SuiteNative.c" />`): the runner builds it into a static library with the compiler of the run (`Tests/out/<test>/native/<compiler>`; with the Clang of the LLVM target in a run of that target, `native/llvm`) and passes that as `--native-library`. A test of library output says what its program is built as, with the values of the options of `publish` (`IL2XOutputType`: `library`; `IL2XOutputLibrary`: `static` or `dynamic`, and dynamic without it), and names the C file of the application that hosts it, `<LibraryHost Include="Host.c" />`: the runner builds that file with the compiler of the run, links it with the library and with what the library names for its host (`bin/<compiler>/host` next to the library), and the host is what is run and compared. A dynamic library is copied next to the host, which looks for it there (on Linux and macOS by a run path that names its own directory). `LibraryHost` is the test of the static kind, and `LibraryHostDynamic` is the same program and the same host with the dynamic kind: its project names the two source files of the other. `LibraryShutdown` and `LibraryShutdownDynamic` are a pair of the same form, with a program that runs until its host calls `IL2X_Shutdown`, and `LibraryShutdownThreads` is that host with a program of two threads. `LibraryExports` and `LibraryExportsDynamic` are a pair too: the program exports methods, and its host calls them from five threads at once. A run whose compiler writes no library yet skips the tests with the error of the compiler, and a run of the Java target skips them as not for the target. The project file is read as it is written, without evaluating properties or conditions. `ExpectedOutput.txt` / `Input.txt` sit next to the project; A run with a SIMD level uses `ExpectedOutput.<level>.txt` (for example `ExpectedOutput.x86-64-v3.txt`) where the test has it, and `ExpectedOutput.txt` otherwise. A run with `--simd-vector` looks for `ExpectedOutput.<level>+<choices>.txt` instead, the level as it was given (`none` without one) and the choices in the order `vector64`, `vector128`, `vector256`, `vector512`, `vector`: `ExpectedOutput.x86-64-v3+vector256=sse4.2,vector=sse4.2.txt`. No other name is tried. A run of a desktop compiler for Linux or macOS reads `ExpectedOutput.linux.txt` or `ExpectedOutput.macos.txt`, then `ExpectedOutput.unix.txt`, where the test has one: for a test whose output is different there on purpose (`LineEnds`: the line end of the system; `Uris`: a path that begins with `/` is a file). A hosted compiler reads the file of its own name (`ExpectedOutput.wasm.txt`, ...), then `ExpectedOutput.hosted.txt`, then `ExpectedOutput.unix.txt`. A test that is written against Windows itself is skipped on the other desktop systems, with the reason (`LibraryImport`, which calls `msvcrt.dll`).
+Each test is a console project under the tests directory. Project metadata can set expected exit code (`IL2XExpectedExitCode`), arguments (`IL2XArguments`), embed limit (`IL2XEmbedResources`), reflectable assemblies and types (`IL2XReflect`, see `--reflect`), messages the compiler has to give for the program (`IL2XExpectedDiagnostics`, one per line as printed), errors the compiler has to refuse the program with (`IL2XExpectedErrors`, one per line as printed: such a test passes when no executable is built and every one of them was given), input kind (`IL2XInput`: assembly / `launcher` / `single-file`), and preprocessor definitions the program is compiled with as `--define` gives them (`IL2XDefines`, separated by `;`), for a test of something only a special build of the runtime can show. The P/Invoke methods the linker binds are project items under the names of .NET Native AOT, `<DirectPInvoke Include="library" />`, `<DirectPInvoke Include="library!function" />` and `<DirectPInvokeList Include="file" />` (the file relative to the project; see [Direct P/Invoke](#direct-pinvoke)), and so is a static library that becomes part of the program, `<NativeLibrary Include="file" />`. A test cannot carry a library for every compiler, so it names a C source there (`<NativeLibrary Include="SuiteNative.c" />`): the runner builds it into a static library with the compiler of the run (`Tests/out/<test>/native/<compiler>`; with the Clang of the LLVM target in a run of that target, `native/llvm`) and passes that as `--native-library`. A test of library output says what its program is built as, with the values of the options of `publish` (`IL2XOutputType`: `library`; `IL2XOutputLibrary`: `static` or `dynamic`, and dynamic without it), and names the C file of the application that hosts it, `<LibraryHost Include="Host.c" />`: the runner builds that file with the compiler of the run, links it with the library and with what the library names for its host (`bin/<compiler>/host` next to the library), and the host is what is run and compared. A dynamic library is copied next to the host, which looks for it there (on Linux and macOS by a run path that names its own directory). `LibraryHost` is the test of the static kind, and `LibraryHostDynamic` is the same program and the same host with the dynamic kind: its project names the two source files of the other. `LibraryShutdown` and `LibraryShutdownDynamic` are a pair of the same form, with a program that runs until its host calls `IL2X_Shutdown`, and `LibraryShutdownThreads` is that host with a program of two threads. `LibraryExports` and `LibraryExportsDynamic` are a pair too: the program exports methods, and its host, which declares each of them itself, calls them with every kind of value (structs by value among them) and from five threads at once. A run whose compiler writes no library yet skips the tests with the error of the compiler, and a run of the Java target skips them as not for the target. The project file is read as it is written, without evaluating properties or conditions. `ExpectedOutput.txt` / `Input.txt` sit next to the project; A run with a SIMD level uses `ExpectedOutput.<level>.txt` (for example `ExpectedOutput.x86-64-v3.txt`) where the test has it, and `ExpectedOutput.txt` otherwise. A run with `--simd-vector` looks for `ExpectedOutput.<level>+<choices>.txt` instead, the level as it was given (`none` without one) and the choices in the order `vector64`, `vector128`, `vector256`, `vector512`, `vector`: `ExpectedOutput.x86-64-v3+vector256=sse4.2,vector=sse4.2.txt`. No other name is tried. A run of a desktop compiler for Linux or macOS reads `ExpectedOutput.linux.txt` or `ExpectedOutput.macos.txt`, then `ExpectedOutput.unix.txt`, where the test has one: for a test whose output is different there on purpose (`LineEnds`: the line end of the system; `Uris`: a path that begins with `/` is a file). A hosted compiler reads the file of its own name (`ExpectedOutput.wasm.txt`, ...), then `ExpectedOutput.hosted.txt`, then `ExpectedOutput.unix.txt`. A test that is written against Windows itself is skipped on the other desktop systems, with the reason (`LibraryImport`, which calls `msvcrt.dll`).
 
 | Option | Values | Default | Meaning |
 |--------|--------|---------|---------|

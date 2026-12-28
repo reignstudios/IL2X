@@ -124,8 +124,9 @@ public static class LibraryExports
 	}
 
 	/// <summary>
-	/// Null, or why the host cannot be told the signature: a function of the header takes and returns numbers,
-	/// enums, pointers and function pointers, which C has types for that need no file of IL2X.
+	/// Null, or why native code cannot call the method: it takes and returns numbers, enums, pointers, function
+	/// pointers and structs of those, which a host has types of C for. The host declares the function itself,
+	/// from the signature of the method; no file of IL2X declares it.
 	/// </summary>
 	private static string? SignatureProblem(MethodDefinition method, TypeSystemContext types)
 	{
@@ -169,7 +170,10 @@ public static class LibraryExports
 			case ResolvedTypeKind.Enum:
 				return null;
 			case ResolvedTypeKind.Struct:
-				return $"is the struct '{resolved.FullName}', and a struct by value is not supported in an exported method yet (pass a pointer to it)";
+				// by value, as the C compiler passes a struct with the same fields in the same order
+				return resolved.ContainsReferences
+					? $"is the struct '{resolved.FullName}', which holds a reference to an object and cannot be passed to or from native code"
+					: null;
 			default:
 				return resolved.IsPrimitive ? null : $"is of the type '{resolved.FullName}', which cannot be passed to or from native code";
 		}

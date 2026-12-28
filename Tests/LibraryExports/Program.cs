@@ -7,10 +7,11 @@ using System.Text;
 using System.Threading;
 
 // A program that is built as a library and whose host calls methods of it by name: the methods marked
-// [UnmanagedCallersOnly(EntryPoint = "...")] are functions of those names in the library, declared in
-// il2x_embed.h. Host.c of this directory starts the program on a thread of its own, waits until Main says
-// that it runs, calls the functions from its first thread and from four more at once, and then asks the
-// program to end.
+// [UnmanagedCallersOnly(EntryPoint = "...")] are functions of those names in the library. No file declares
+// them for the host: Host.c of this directory declares each one itself, from the signature of its method. It
+// starts the program on a thread of its own, waits until Main says that it runs, calls the functions from its
+// first thread and from four more at once, and then asks the program to end. The methods that take and return
+// structs by value are in Structs.cs.
 //
 // The program starts no thread itself. The host's threads are what makes it a program with threads: the
 // counter below is only right because 'lock' works, and the methods that create objects run while other
@@ -20,7 +21,7 @@ using System.Threading;
 // program, and Main calls that function. Before that call, and after Main has returned, the host calls
 // nothing.
 
-internal static unsafe class Program
+internal static unsafe partial class Program
 {
 	public enum Operation
 	{
@@ -170,7 +171,7 @@ internal static unsafe class Program
 		return value + 1;
 	}
 
-	// a pointer to a struct, which the header declares as void*
+	// a pointer to a struct
 	[UnmanagedCallersOnly(EntryPoint = "exports_pair")]
 	public static Pair* OfStructPointer(Pair* value)
 	{

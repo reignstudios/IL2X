@@ -12,6 +12,7 @@
 
   <ItemGroup>
     <Compile Include="..\LibraryExports\Program.cs" Link="Program.cs" />
+    <Compile Include="..\LibraryExports\Structs.cs" Link="Structs.cs" />
     <LibraryHost Include="..\LibraryExports\Host.c" />
   </ItemGroup>
 

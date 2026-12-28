@@ -302,21 +302,13 @@ public sealed partial class CEmitter : IEmitter
 			+ " */\n"
 			+ "#ifndef IL2X_EMBED_H\n#define IL2X_EMBED_H\n\n"
 			+ "#if defined(_WIN32)\n#include <stddef.h>\n#define IL2X_EMBED_CALL __cdecl\n#else\n#define IL2X_EMBED_CALL\n#endif\n\n"
-			+ ExportHeaderPart(functions: false)
 			+ "#ifdef __cplusplus\nextern \"C\" {\n#endif\n\n"
 			+ "int IL2X_EMBED_CALL IL2X_Main(int argc, char** argv);\n"
 			+ "#if defined(_WIN32)\nint IL2X_EMBED_CALL IL2X_MainW(int argc, wchar_t** argv);\n#endif\n"
 			+ "void IL2X_EMBED_CALL IL2X_Shutdown(void);\n\n"
-			+ ExportHeaderPart(functions: true)
+			+ (Exports.Count != 0 ? "void IL2X_EMBED_CALL il2x_thread_detach(void);\n\n" : "")
 			+ "#ifdef __cplusplus\n}\n#endif\n\n"
 			+ "#endif\n";
-	}
-
-	private string ExportHeaderPart(bool functions)
-	{
-		var part = new StringBuilder();
-		AppendExportDeclarations(part, functions);
-		return part.ToString();
 	}
 
 	// ---- generation ----
@@ -1165,7 +1157,6 @@ public sealed partial class CEmitter : IEmitter
 				code.Append("__declspec(dllexport) void __cdecl IL2X_Shutdown(void);\n");
 				code.Append("#else\n__attribute__((visibility(\"default\"))) int IL2X_Main(int argc, char** argv);\n");
 				code.Append("__attribute__((visibility(\"default\"))) void IL2X_Shutdown(void);\n#endif\n");
-				AppendExportMarks(code);
 			}
 			// the request IL2X_Shutdown makes, which Environment.HasShutdownStarted reads where the program asks
 			unit.NativeHeaders.Add(CRuntimeFiles.ShutdownHeader);
