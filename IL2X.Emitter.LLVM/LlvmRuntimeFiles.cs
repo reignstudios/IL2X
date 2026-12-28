@@ -47,6 +47,9 @@ internal static class LlvmRuntimeFiles
 	/// <summary>Preprocessor definition that selects the thread safe variant of the runtime.</summary>
 	public const string ThreadsDefine = "IL2X_THREADS";
 
+	/// <summary>Header of the functions that start threads. Only a program that is built with <see cref="ThreadsDefine"/> has it.</summary>
+	public const string ThreadHeader = "il2x_thread.h";
+
 	/// <summary>Defined for a program with thread static fields: the runtime then gives every thread a block of memory for them.</summary>
 	public const string ThreadStaticsDefine = "IL2X_THREAD_STATICS";
 

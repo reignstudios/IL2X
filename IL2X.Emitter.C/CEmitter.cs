@@ -1545,6 +1545,14 @@ public sealed partial class CEmitter : IEmitter
 	}
 
 	/// <summary>
+	/// The program is built with the thread safe runtime (IL2X_THREADS): it can reach Thread.Start
+	/// (il2x_thread_start), matching CoreLib; CurrentThread / Sleep alone do not count. Also err towards on if
+	/// emit pulled in il2x_thread.h (a start call was generated) even when the early scan missed it.
+	/// </summary>
+	private bool BuiltWithThreads => CEmitState.ProgramCanStartThreads(state.Program)
+		|| units.Any(unit => unit.NativeHeaders.Contains(CRuntimeFiles.ThreadHeader));
+
+	/// <summary>
 	/// Adds the runtime files the program needs: the core runtime, the selected GC backend, and the files behind
 	/// runtime headers named by NativeExtern attributes (a header NAME.h brings NAME.c along when it exists).
 	/// </summary>
@@ -1597,6 +1605,10 @@ public sealed partial class CEmitter : IEmitter
 				{
 					continue;
 				}
+				// The header of threads is named behind #if IL2X_THREADS (il2x_finalizer.c) and is no part of a
+				// program that is built without threads: it refuses to be compiled there, which the one file
+				// of the single file layout, where every header of the program is written out, then did.
+				if (included == CRuntimeFiles.ThreadHeader && !BuiltWithThreads) continue;
 				if (!needed.Contains(included) && CRuntimeFiles.Exists(included)) needed.Add(included);
 			}
 		}
@@ -1653,11 +1665,7 @@ public sealed partial class CEmitter : IEmitter
 		if (archDefine.Length != 0 && !request.Defines.Contains(archDefine))
 			request.Defines.Add(archDefine);
 
-		// Thread-safe runtime when the program can reach Thread.Start (il2x_thread_start), matching CoreLib:
-		// CurrentThread / Sleep alone do not count. Also err towards on if emit pulled in il2x_thread.h
-		// (a start call was generated) even when the early scan missed it.
-		bool threads = CEmitState.ProgramCanStartThreads(state.Program)
-			|| units.Any(unit => unit.NativeHeaders.Contains(CRuntimeFiles.ThreadHeader));
+		bool threads = BuiltWithThreads;
 		if (threads)
 		{
 			request.Threads = true;

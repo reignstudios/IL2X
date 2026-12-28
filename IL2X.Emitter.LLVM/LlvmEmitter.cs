@@ -485,6 +485,8 @@ public sealed partial class LlvmEmitter : IEmitter
 			foreach (string included in LlvmRuntimeFiles.RuntimeIncludes(needed[i]))
 			{
 				if (included == LlvmRuntimeFiles.PortableGCHeader && !state.PortableGc) continue;
+				// named behind #if IL2X_THREADS (il2x_finalizer.c): no part of a program that is built without threads
+				if (included == LlvmRuntimeFiles.ThreadHeader && !state.Threads) continue;
 				if (!needed.Contains(included) && LlvmRuntimeFiles.Exists(included)) needed.Add(included);
 			}
 		}
