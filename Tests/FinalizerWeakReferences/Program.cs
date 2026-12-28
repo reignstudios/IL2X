@@ -8,7 +8,12 @@ using System.Runtime.InteropServices;
 // it when the finalizer makes the object reachable again, and so does the entry of a ConditionalWeakTable.
 //
 // A collector may find a stale pointer to a dead object on the stack, so the tests use many objects and
-// ask for most of them, not all.
+// ask for most of them, not all. One stale pointer can also lead to all of them: walking the table makes an
+// array of its live keys, and the address of that array stays in the part of the stack the methods here
+// have used. A collector that reads the stack word by word, from deep inside its own code, finds it there
+// (the Boehm collector on Linux did, and kept every object that came back). So the part that walks the
+// table runs further down the stack, and the unused stack is overwritten before the collection that
+// expects the objects to be gone.
 internal sealed class Tag
 {
 	public int Id;
@@ -71,6 +76,42 @@ internal static class Program
 	{
 		GC.Collect();
 		GC.WaitForPendingFinalizers();
+	}
+
+	// overwrites what the methods here left on the stack, where a collector reads it word by word
+	[MethodImpl(MethodImplOptions.NoInlining)]
+	private static long Scrub()
+	{
+		Span<long> words = stackalloc long[4096];
+		Fill(words);
+		return Sum(words);
+	}
+
+	[MethodImpl(MethodImplOptions.NoInlining)]
+	private static void Fill(Span<long> words)
+	{
+		for (int i = 0; i < words.Length; ++i) words[i] = i;
+	}
+
+	[MethodImpl(MethodImplOptions.NoInlining)]
+	private static long Sum(Span<long> words)
+	{
+		long sum = 0;
+		for (int i = 0; i < words.Length; ++i) sum += words[i];
+		return sum;
+	}
+
+	// Runs the part that walks the table two kilobytes down the stack. Scrub overwrites the words below its
+	// own frame, but not every word of that frame, which lies where the frames of a method Main calls lie:
+	// a reference such a method left there would keep its objects for good.
+	[MethodImpl(MethodImplOptions.NoInlining)]
+	private static long Below()
+	{
+		Span<long> room = stackalloc long[256];
+		room[255] = Count;
+		Report("after the finalizers", Count / 2);
+		CheckKept();
+		return room[255] - Count;
 	}
 
 	[MethodImpl(MethodImplOptions.NoInlining)]
@@ -143,9 +184,8 @@ internal static class Program
 
 		// the ones that came back are still tracked; their finalizers do not run again
 		Collect();
-		Report("after the finalizers", Count / 2);
-		CheckKept();
-
+		Below();
+		Scrub();
 		Collect();
 		Report("after letting go", 0);
 		Console.WriteLine("finalizers ran: " + Most(Item.Ran, Count));
