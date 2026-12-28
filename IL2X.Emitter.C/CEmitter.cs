@@ -202,7 +202,7 @@ public sealed partial class CEmitter : IEmitter
 			Output = request.Output
 		}.CopyFrom(request));
 
-		foreach (string issue in toolchain.KnownIssues(request.Configuration, request.Simd, request.OptimizationLevel)) context.Diagnostics.SummaryWarning(issue);
+		foreach (var issue in toolchain.KnownIssues(request.Configuration, request.Simd, request.OptimizationLevel)) context.Diagnostics.SummaryWarning(issue.Text);
 		if (build.Success)
 		{
 			CopyDataFiles(request, Path.GetDirectoryName(build.ExecutablePath!)!);

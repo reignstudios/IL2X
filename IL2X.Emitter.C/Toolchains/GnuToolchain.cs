@@ -108,11 +108,16 @@ internal sealed class GnuToolchain : CToolchain
 	}
 
 	/// <summary>
+	/// The name of the bug of GCC 15 and 16 for x64 in a loop over vectors of ints (<see cref="CompilerIssue.Name"/>).
+	/// </summary>
+	public const string VectorLoopOfX64 = "gcc-x64-vector-loop";
+
+	/// <summary>
 	/// The confirmed bugs of GCC and Clang that a build can meet (DOCS.md has each with the versions it was
 	/// seen with; none is worked around). The compiler is asked for its version only when the build is of
 	/// a kind that has one.
 	/// </summary>
-	public override IReadOnlyList<string> KnownIssues(CBuildConfiguration configuration, SimdDescription simd, int optimizationLevel)
+	public override IReadOnlyList<CompilerIssue> KnownIssues(CBuildConfiguration configuration, SimdDescription simd, int optimizationLevel)
 	{
 		bool release = configuration == CBuildConfiguration.Release;
 		bool gcc = compiler == CCompiler.Gcc;
@@ -128,28 +133,28 @@ internal sealed class GnuToolchain : CToolchain
 		string version = Run(tool, gcc ? "-dumpfullversion" : "-dumpversion", Directory.GetCurrentDirectory(), null).Output.Trim();
 		if (!Version.TryParse(version, out Version? parsed)) return [];
 
-		var issues = new List<string>();
+		var issues = new List<CompilerIssue>();
 		if (gcc)
 		{
 			string name = $"GCC {version}, which builds this program,";
 			if (loopOfX64 && parsed.Major is 15 or 16)
 			{
-				issues.Add($"{name} has a known bug for x64 in release builds at level 2 below SSE4.1: a loop over Vector<int> or Vector512<int> values can count wrongly. --compiler clang and --simd-level x86-64-v2 or higher do not have it (DOCS.md, C target options).");
+				issues.Add(new(VectorLoopOfX64, $"{name} has a known bug for x64 in release builds at level 2 below SSE4.1: a loop over Vector<int> or Vector512<int> values can count wrongly. --compiler clang and --simd-level x86-64-v2 or higher do not have it (DOCS.md, C target options)."));
 			}
 			if (vectorsOfRisc && parsed.Major is >= 14 and <= 16)
 			{
 				const string avoided = " --compiler clang, --compiler llvm and a debug build do not have it (DOCS.md, --simd-level levels).";
-				issues.Add($"{name} has a known bug for RISC-V in release builds with the vector extension: it reads and writes a vector at an address that is no multiple of 8 with an instruction that needs an aligned one, and the program can end with a bus error there.{avoided}");
-				issues.Add($"{name} has a known bug for RISC-V in release builds with the vector extension: it joins a multiplication and an addition of float or double vectors into one instruction, so a result can differ from .NET in its last bit.{avoided}");
+				issues.Add(new("gcc-riscv-unaligned-vectors", $"{name} has a known bug for RISC-V in release builds with the vector extension: it reads and writes a vector at an address that is no multiple of 8 with an instruction that needs an aligned one, and the program can end with a bus error there.{avoided}"));
+				issues.Add(new("gcc-riscv-fused-multiply", $"{name} has a known bug for RISC-V in release builds with the vector extension: it joins a multiplication and an addition of float or double vectors into one instruction, so a result can differ from .NET in its last bit.{avoided}"));
 			}
 			if (sve && parsed.Major == 12)
 			{
-				issues.Add($"{name} has a known bug with SVE: a mask of Sve.CreateWhileLessThanOrEqualMask* whose two numbers are constants is computed wrongly where the counter passes the largest number of its type. --compiler clang and --compiler llvm do not have it (DOCS.md, --simd-extension).");
+				issues.Add(new("gcc-sve-whilele", $"{name} has a known bug with SVE: a mask of Sve.CreateWhileLessThanOrEqualMask* whose two numbers are constants is computed wrongly where the counter passes the largest number of its type. --compiler clang and --compiler llvm do not have it (DOCS.md, --simd-extension)."));
 			}
 		}
 		else if (sve && release && parsed.Major == 22)
 		{
-			issues.Add($"Clang {version}, which builds this program, has a known bug in release builds with SVE: the XOR of all elements of a vector (Sve.XorAcross) can come out as 0. Clang 15 and 23 and a debug build do not have it (DOCS.md, --simd-extension).");
+			issues.Add(new("clang-sve-eorv", $"Clang {version}, which builds this program, has a known bug in release builds with SVE: the XOR of all elements of a vector (Sve.XorAcross) can come out as 0. Clang 15 and 23 and a debug build do not have it (DOCS.md, --simd-extension)."));
 		}
 		return issues;
 	}

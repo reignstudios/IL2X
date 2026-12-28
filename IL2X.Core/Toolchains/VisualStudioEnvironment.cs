@@ -283,21 +283,21 @@ public sealed class VisualStudioEnvironment
 
 	/// <summary>
 	/// The known bugs of the C compiler (cl) of this Visual Studio that change what a release build computes,
-	/// one text each, for a warning of the build; the build goes on all the same (a decision of the owner).
+	/// each with the text of the warning of the build; the build goes on all the same (a decision of the owner).
 	/// DOCS.md (Platforms) has both with the small C files that show them: Visual C++ 14.1x and 14.2x (Visual
 	/// Studio 2017 and 2019, the compilers of the Windows platforms before win-10) compute a comparison with a
 	/// NaN they can see wrongly, and 14.2x also copies a struct as zero that a function wrote through its
 	/// address. The Clang that builds with the headers and libraries of such a Visual Studio has neither.
 	/// </summary>
-	public IReadOnlyList<string> KnownCompilerIssues(bool release)
+	public IReadOnlyList<CompilerIssue> KnownCompilerIssues(bool release)
 	{
 		if (!release || !Version.TryParse(ToolsVersion, out Version? tools) || tools.Major != 14 || tools.Minor < 10 || tools.Minor > 29) return [];
 		string compiler = $"The C compiler of Visual Studio {(tools.Minor < 20 ? "2017" : "2019")} (Visual C++ {tools.ToString(2)}), which builds this program, has a known bug in release builds: ";
 		const string avoided = " --compiler clang, --compiler llvm and a debug build do not have it (DOCS.md, Platforms).";
-		var issues = new List<string> { compiler + "a comparison with a NaN that it can see when it compiles (!(x >= 1.0)) can come out wrong." + avoided };
+		var issues = new List<CompilerIssue> { new("msvc-nan-comparison", compiler + "a comparison with a NaN that it can see when it compiles (!(x >= 1.0)) can come out wrong." + avoided) };
 		if (tools.Minor >= 20)
 		{
-			issues.Add(compiler + "a struct that is set to zero, given to a function by its address and then copied can be copied as zero (an out parameter of a struct type next to inlined code)." + avoided);
+			issues.Add(new("msvc-struct-copy", compiler + "a struct that is set to zero, given to a function by its address and then copied can be copied as zero (an out parameter of a struct type next to inlined code)." + avoided));
 		}
 		return issues;
 	}

@@ -62,7 +62,7 @@ internal sealed class MsvcToolchain : CToolchain
 	/// </summary>
 	private VisualStudioEnvironment? Environment(out string? problem) => VisualStudioEnvironment.For(Architecture, Platform, CompilerVersion, out problem);
 
-	public override IReadOnlyList<string> KnownIssues(CBuildConfiguration configuration, SimdDescription simd, int optimizationLevel) =>
+	public override IReadOnlyList<CompilerIssue> KnownIssues(CBuildConfiguration configuration, SimdDescription simd, int optimizationLevel) =>
 		Environment(out _)?.KnownCompilerIssues(configuration == CBuildConfiguration.Release) ?? [];
 
 	protected override string ToolsKey => Environment(out _)?.ToolsVersion ?? "";

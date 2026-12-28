@@ -146,7 +146,7 @@ public sealed partial class LlvmEmitter : IEmitter
 
 		var build = toolchain.Build(request);
 		// and the confirmed bugs of the LLVM of the run that this build can meet
-		foreach (string issue in target.KnownIssues()) context.Diagnostics.SummaryWarning(issue);
+		foreach (var issue in target.KnownIssues()) context.Diagnostics.SummaryWarning(issue.Text);
 		if (build.Success)
 		{
 			CopyDataFiles(data, Path.GetDirectoryName(build.ExecutablePath!)!);

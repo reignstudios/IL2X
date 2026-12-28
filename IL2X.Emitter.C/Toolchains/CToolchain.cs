@@ -189,11 +189,11 @@ public abstract class CToolchain
 	public abstract bool IsAvailable(out string problem);
 
 	/// <summary>
-	/// The known bugs of the compiler of this build that can change what a program computes, one text each, for
-	/// a warning that is printed without --verbose. The build goes on all the same (a decision of the owner):
+	/// The known bugs of the compiler of this build that can change what a program computes, each with the text
+	/// of a warning that is printed without --verbose. The build goes on all the same (a decision of the owner):
 	/// such a bug is documented in DOCS.md and not worked around.
 	/// </summary>
-	public virtual IReadOnlyList<string> KnownIssues(CBuildConfiguration configuration, SimdDescription simd, int optimizationLevel) => [];
+	public virtual IReadOnlyList<CompilerIssue> KnownIssues(CBuildConfiguration configuration, SimdDescription simd, int optimizationLevel) => [];
 
 	public abstract CBuildResult Build(CBuildRequest request);
 

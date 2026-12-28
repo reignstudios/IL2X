@@ -34,6 +34,10 @@ internal static partial class TestCommand
 		next to it, named after the level: ExpectedOutput.x86-64-v1.txt, ...
 		A test whose output differs on the LLVM target has ExpectedOutput.llvm.txt for it, and one
 		whose output differs on the Java target ExpectedOutput.java.txt.
+		A test that a known bug of a compiler fails names the bug, the line of its expected output the
+		bug changes and what that line then reads (<KnownCompilerBug Include="name" Expected="line"
+		Actual="line" />). A run whose compiler has that bug reports exactly that output as a known
+		compiler bug, with a count of its own, and not as a failure.
 		The compiler is given the assembly of a test; with <IL2XInput> in the project file it is given
 		the executable of the program instead ('launcher') or the program published as a single file
 		('single-file', which the project publishes to the directory 'single' of its output).
@@ -193,6 +197,14 @@ internal static partial class TestCommand
 
 		/// <summary>Preprocessor definitions the program is compiled with (IL2XDefines), as --define of publish gives them.</summary>
 		public string[] Defines { get; init; } = [];
+
+		/// <summary>
+		/// What known bugs of compilers do to the output of the test (KnownCompilerBug items): the name of the bug
+		/// as its toolchain reports it (<see cref="CompilerIssue.Name"/>), the line of the expected output it
+		/// changes and what that line reads with the bug. A run whose toolchain reported the bug counts exactly
+		/// that output as a known compiler bug and not as a failure.
+		/// </summary>
+		public (string Issue, string Expected, string Actual)[] KnownCompilerBugs { get; init; } = [];
 
 		/// <summary>
 		/// What the program is built as (IL2XOutputType and IL2XOutputLibrary, as --output-type and --output-library
@@ -564,6 +576,7 @@ internal static partial class TestCommand
 		}
 
 		// said once for the run, not for every test: the machine has no Visual C++ that is old enough for the platform
+		IReadOnlyList<CompilerIssue> issuesOfRun;
 		if (compiler == null)
 		{
 			if (OperatingSystem.IsWindows() && platform.IsWindows)
@@ -578,14 +591,15 @@ internal static partial class TestCommand
 				Architecture = architecture,
 				Simd = simd
 			};
-			foreach (string issue in ofRun.KnownIssues()) Console.WriteLine("warning: " + issue);
+			issuesOfRun = ofRun.KnownIssues();
 		}
 		else
 		{
 			// and the known bugs of the compiler of the run, which the tests that meet them fail with
 			var ofRun = CToolchain.Create(compiler.Value, options);
-			foreach (string issue in ofRun.KnownIssues(configuration, simd, optimizationLevel)) Console.WriteLine("warning: " + issue);
+			issuesOfRun = ofRun.KnownIssues(configuration, simd, optimizationLevel);
 		}
+		foreach (var issue in issuesOfRun) Console.WriteLine("warning: " + issue.Text);
 
 		// ---- compile and run ----
 		Console.WriteLine($"{(package != null ? "Building" : "Running")} {tests.Count} tests with {toolchain}{(chrome ? " in Chrome" : "")} in {variants.Count} configuration(s): {string.Join(", ", variants.Select(variant => variant.Name))}{(preciseRoots ? ", precise roots" : "")}{(simd.IsEnabled ? ", simd " + simd.FullName + (simd.BuildLevel == simd.Name ? "" : " (build level " + simd.BuildLevel + ")") : "")}");
@@ -598,6 +612,8 @@ internal static partial class TestCommand
 		int packaged = 0;
 		var failures = new List<string>();
 		var skipReasons = new Dictionary<string, int>(StringComparer.Ordinal);
+		// tests whose output was the one a known bug of the compiler of the run gives them, by the warning of that bug
+		var knownBugs = new Dictionary<string, int>(StringComparer.Ordinal);
 		var stopwatch = Stopwatch.StartNew();
 
 		// the native libraries of the tests that are built from C source, by the compiler of the run
@@ -809,6 +825,7 @@ internal static partial class TestCommand
 
 				string? executable = result.Output?.Executable?.Path;
 				string? failure;
+				CompilerIssue? knownBug = null;
 
 				// a library is tested through the application that hosts it, which is what is run from here on
 				if (result.Output?.Library is { } builtLibrary)
@@ -895,7 +912,7 @@ internal static partial class TestCommand
 					}
 					else failure = firefox ? RunTestInFirefox(test, executable, expected, timeoutSeconds, tools, verbose)
 						: chrome ? RunTestInChrome(test, compiler!.Value, executable, expected, timeoutSeconds, tools)
-						: RunTest(test, compiler, executable, expected, timeoutSeconds, tools);
+						: RunTest(test, compiler, executable, expected, timeoutSeconds, tools, issuesOfRun, out knownBug);
 				}
 				else
 				{
@@ -917,6 +934,12 @@ internal static partial class TestCommand
 				{
 					++passed;
 					Console.WriteLine($"PASS  {label}");
+				}
+				else if (knownBug != null)
+				{
+					// neither passed nor failed: the program is right, and the compiler of the run is known to get it wrong
+					knownBugs[knownBug.Text] = knownBugs.GetValueOrDefault(knownBug.Text) + 1;
+					Console.WriteLine($"KNOWN {label}: {Indent(failure)}");
 				}
 				else
 				{
@@ -952,14 +975,18 @@ internal static partial class TestCommand
 		}
 
 		Console.WriteLine();
+		// a count of its own, and only in a run that has such a test
+		int known = knownBugs.Values.Sum();
+		string knownCount = known == 0 ? "" : $", {known} with a known compiler bug";
 		if (package != null)
 		{
-			Console.WriteLine($"{packaged} built, {passed} passed here, {failures.Count} failed, {skipped} skipped in {stopwatch.Elapsed.TotalSeconds:F1}s");
+			Console.WriteLine($"{packaged} built, {passed} passed here, {failures.Count} failed, {skipped} skipped{knownCount} in {stopwatch.Elapsed.TotalSeconds:F1}s");
 			Console.WriteLine($"  the package: {Path.GetFullPath(packageDirectory!)}");
 			Console.WriteLine($"  run it where the programs run (sh {TestPackage.ScriptName}), then: il2x test --package-results <the directory, copied back>");
 		}
-		else Console.WriteLine($"{passed} passed, {failures.Count} failed, {skipped} skipped in {stopwatch.Elapsed.TotalSeconds:F1}s");
+		else Console.WriteLine($"{passed} passed, {failures.Count} failed, {skipped} skipped{knownCount} in {stopwatch.Elapsed.TotalSeconds:F1}s");
 		foreach (var pair in skipReasons.OrderByDescending(pair => pair.Value)) Console.WriteLine($"  skipped ({pair.Value}): {pair.Key}");
+		foreach (var pair in knownBugs.OrderByDescending(pair => pair.Value)) Console.WriteLine($"  known compiler bug ({pair.Value}): {pair.Key}");
 		foreach (string failure in failures) Console.WriteLine($"  failed: {failure}");
 		return failures.Count == 0 ? 0 : 1;
 	}
@@ -1066,15 +1093,54 @@ internal static partial class TestCommand
 	/// <paramref name="compiler"/> is null for a program of the LLVM target, which is an executable of this machine.
 	/// </summary>
 	private static string? RunTest(TestCase test, CCompiler? compiler, string executable, string? expectedOutput, int timeoutSeconds, CToolLocations tools)
-		=> RunTest(test, compiler, executable, expectedOutput, timeoutSeconds, tools, null, out _);
+		=> RunTest(test, compiler, executable, expectedOutput, timeoutSeconds, tools, null, out _, out _, out _);
+
+	/// <summary>
+	/// As above for a test that did not pass, with the known bug of the compiler of the run that explains it
+	/// (<paramref name="knownBug"/>), when there is one: the test names that bug in its project
+	/// (<see cref="TestCase.KnownCompilerBugs"/>), the toolchain reported it for this build
+	/// (<paramref name="issuesOfRun"/>), the exit code is the expected one, and the output is the expected output
+	/// but for the one line the test names, which reads as the test says the bug makes it read. Anything else
+	/// that differs is a failure like any other, and so is that difference in a build without the bug.
+	/// </summary>
+	private static string? RunTest(TestCase test, CCompiler? compiler, string executable, string? expectedOutput, int timeoutSeconds, CToolLocations tools,
+		IReadOnlyList<CompilerIssue> issuesOfRun, out CompilerIssue? knownBug)
+	{
+		knownBug = null;
+		string? failure = RunTest(test, compiler, executable, expectedOutput, timeoutSeconds, tools, null, out _, out string? output, out int? exitCode);
+		if (failure == null || expectedOutput == null || output == null || exitCode != test.ExpectedExitCode) return failure;
+
+		foreach (var bug in test.KnownCompilerBugs)
+		{
+			if (issuesOfRun.FirstOrDefault(issue => issue.Name == bug.Issue) is not { } issue) continue;
+			string[] lines = expectedOutput.Split('\n');
+			int line = Array.IndexOf(lines, bug.Expected);
+			if (line < 0 || Array.IndexOf(lines, bug.Expected, line + 1) >= 0) continue;
+			lines[line] = bug.Actual;
+			if (string.Join('\n', lines) != output) continue;
+
+			knownBug = issue;
+			return $"line {line + 1} of the output is \"{bug.Actual}\" where \"{bug.Expected}\" is right, which is what the known bug {issue.Name} of the compiler of this run does to this test";
+		}
+		return failure;
+	}
 
 	/// <summary>
 	/// As above, with variables added to the environment of the program, and with what it wrote to standard error.
 	/// </summary>
 	private static string? RunTest(TestCase test, CCompiler? compiler, string executable, string? expectedOutput, int timeoutSeconds, CToolLocations tools,
 		IReadOnlyDictionary<string, string>? environment, out string standardError)
+		=> RunTest(test, compiler, executable, expectedOutput, timeoutSeconds, tools, environment, out standardError, out _, out _);
+
+	/// <summary>
+	/// As above, with what the program wrote to standard output and its exit code, where it started and ended in time.
+	/// </summary>
+	private static string? RunTest(TestCase test, CCompiler? compiler, string executable, string? expectedOutput, int timeoutSeconds, CToolLocations tools,
+		IReadOnlyDictionary<string, string>? environment, out string standardError, out string? standardOutput, out int? exitCode)
 	{
 		standardError = "";
+		standardOutput = null;
+		exitCode = null;
 		bool hosted = compiler is CCompiler ofRun && HostedPlatform.IsHosted(ofRun);
 		ProcessStartInfo startInfo = (compiler is CCompiler started ? HostedPlatform.CreateStartInfo(started, executable, test.Arguments, tools) : null)
 			?? new ProcessStartInfo(executable)
@@ -1101,16 +1167,22 @@ internal static partial class TestCommand
 		{
 			foreach (string argument in test.Arguments) startInfo.ArgumentList.Add(argument);
 		}
-		return RunProcess(test, startInfo, expectedOutput, timeoutSeconds, out standardError);
+		return RunProcess(test, startInfo, expectedOutput, timeoutSeconds, out standardError, out standardOutput, out exitCode);
 	}
+
+	private static string? RunProcess(TestCase test, ProcessStartInfo startInfo, string? expectedOutput, int timeoutSeconds, out string standardError)
+		=> RunProcess(test, startInfo, expectedOutput, timeoutSeconds, out standardError, out _, out _);
 
 	/// <summary>
 	/// Starts the process of one test, gives it the input of the test and compares its exit code and its
 	/// output with what the test expects. Returns null when both are right, otherwise what went wrong.
 	/// </summary>
-	private static string? RunProcess(TestCase test, ProcessStartInfo startInfo, string? expectedOutput, int timeoutSeconds, out string standardError)
+	private static string? RunProcess(TestCase test, ProcessStartInfo startInfo, string? expectedOutput, int timeoutSeconds, out string standardError,
+		out string? standardOutput, out int? exitCode)
 	{
 		standardError = "";
+		standardOutput = null;
+		exitCode = null;
 		using var process = new Process { StartInfo = startInfo };
 		try
 		{
@@ -1145,6 +1217,8 @@ internal static partial class TestCommand
 		string output = Normalize(outputTask.Result);
 		string error = Normalize(errorTask.Result);
 		standardError = error;
+		standardOutput = output;
+		exitCode = process.ExitCode;
 		var problems = new StringBuilder();
 
 		if (process.ExitCode != test.ExpectedExitCode)
@@ -1579,6 +1653,13 @@ internal static partial class TestCommand
 				throw new UsageException($"{project}: a test that is built as a library (IL2XOutputType) names the C or Java file of the application that hosts it (a LibraryHost item), and no other test does");
 			}
 
+			var knownCompilerBugs = items.Where(element => element.Name.LocalName == "KnownCompilerBug")
+				.Select(element => (Issue: element.Attribute("Include")?.Value ?? "", Expected: element.Attribute("Expected")?.Value ?? "", Actual: element.Attribute("Actual")?.Value ?? "")).ToArray();
+			if (knownCompilerBugs.Any(bug => bug.Issue.Length == 0 || bug.Expected.Length == 0 || bug.Actual.Length == 0 || bug.Expected == bug.Actual))
+			{
+				throw new UsageException($"{project}: a KnownCompilerBug item names the bug (Include), the line of the expected output it changes (Expected) and what that line reads with the bug (Actual)");
+			}
+
 			bool hostLoads = string.Equals(Property("IL2XLibraryHostLoads"), "true", StringComparison.OrdinalIgnoreCase);
 			if (hostLoads && outputLibrary != "dynamic") throw new UsageException($"{project}: IL2XLibraryHostLoads is for a library the host loads when it runs, and needs IL2XOutputLibrary dynamic");
 
@@ -1595,7 +1676,8 @@ internal static partial class TestCommand
 				DirectPInvokes = Items("DirectPInvoke"),
 				DirectPInvokeLists = Items("DirectPInvokeList").Select(file => ProjectPath(file, directory)).ToArray(),
 				NativeLibraries = Items("NativeLibrary").Select(file => ProjectPath(file, directory)).ToArray(),
-				Defines = (Property("IL2XDefines") ?? "").Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+				Defines = (Property("IL2XDefines") ?? "").Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries),
+				KnownCompilerBugs = knownCompilerBugs
 			});
 		}
 		return tests;
