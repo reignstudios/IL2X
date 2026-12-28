@@ -483,9 +483,18 @@ internal sealed class CEmitState
 	public string Prototype(ResolvedMethod method)
 	{
 		if (UsesResumableAbi(method))
-			return "int " + CallingConvention(method) + Names.Method(method) + "(il2x_resumable_frame* bf)";
-		return Names.CType(method.ReturnType) + " " + CallingConvention(method) + Names.Method(method) + "(" + ParameterTypes(method) + ")";
+			return NoInlining(method) + "int " + CallingConvention(method) + Names.Method(method) + "(il2x_resumable_frame* bf)";
+		return NoInlining(method) + Names.CType(method.ReturnType) + " " + CallingConvention(method) + Names.Method(method) + "(" + ParameterTypes(method) + ")";
 	}
+
+	/// <summary>
+	/// What stands in front of the function of a method marked [MethodImpl(MethodImplOptions.NoInlining)], in
+	/// its declaration and in its definition: IL2X_NOINLINE of il2x_platform.h, which keeps the C compiler
+	/// from copying the function into its callers. The inliner of IL2X leaves such a method alone already;
+	/// the C compiler sees the callers too where the program is one C file or is optimized when it is linked.
+	/// Empty for every other method.
+	/// </summary>
+	public static string NoInlining(ResolvedMethod method) => method.Definition.NoInlining ? "IL2X_NOINLINE " : "";
 
 	/// <summary>
 	/// The calling convention keyword of a function native code calls (the entry points generated for delegates

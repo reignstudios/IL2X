@@ -41,7 +41,7 @@ A run compiles the program with **one compiler, for one platform**. The compiler
 | `--remove-bounds-checks` | flag | off | Do not check array indices. |
 | `--remove-null-checks` | flag | off | Do not check references for null. |
 | `--no-stack-nulling` | flag | off | Never zero locals, regardless of assembly settings. |
-| `--no-inline` | flag | off (inlining on) | Do not copy small / `AggressiveInlining` methods into callers. |
+| `--no-inline` | flag | off (inlining on) | Do not copy small / `AggressiveInlining` methods into callers. A method marked `[MethodImpl(MethodImplOptions.NoInlining)]` is never copied, with or without the option: not by IL2X, and not by the compiler that builds the program (in generated C its function carries `IL2X_NOINLINE`, in LLVM IR `noinline`). |
 | `--no-optimize` | flag | off (IL optimizer on) | Skip the IL optimizer. |
 | `--strict` | flag | off | Places IL2X cannot compile are errors (otherwise `NotSupportedException` at run time + warning). |
 | `-v`, `--verbose` | flag | off | Print warnings, including from C compilers. The warning about [libraries that are not marked AOT compatible](#libraries-that-are-marked-aot-compatible) is printed without it. |

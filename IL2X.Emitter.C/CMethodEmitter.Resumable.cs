@@ -201,7 +201,7 @@ internal sealed partial class CMethodEmitter
 	}
 
 	private string ResumableDefinitionSignature() =>
-		"int " + CEmitState.CallingConvention(method) + names.Method(method) + "(il2x_resumable_frame* bf)";
+		CEmitState.NoInlining(method) + "int " + CEmitState.CallingConvention(method) + names.Method(method) + "(il2x_resumable_frame* bf)";
 
 	private void EmitResumableDeclarations(StringBuilder output, StringBuilder zeroing)
 	{

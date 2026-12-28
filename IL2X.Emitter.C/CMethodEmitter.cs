@@ -713,7 +713,7 @@ internal sealed partial class CMethodEmitter
 	private string DefinitionSignature()
 	{
 		var builder = new StringBuilder();
-		builder.Append(names.CType(method.ReturnType)).Append(' ').Append(CEmitState.CallingConvention(method)).Append(names.Method(method)).Append('(');
+		builder.Append(CEmitState.NoInlining(method)).Append(names.CType(method.ReturnType)).Append(' ').Append(CEmitState.CallingConvention(method)).Append(names.Method(method)).Append('(');
 		for (int i = 0; i != body.Parameters.Count; ++i)
 		{
 			var parameter = body.Parameters[i];

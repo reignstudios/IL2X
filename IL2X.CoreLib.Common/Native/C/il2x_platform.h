@@ -104,6 +104,19 @@
 #endif
 
 /*
+ * For a method marked [MethodImpl(MethodImplOptions.NoInlining)]: its function stays a function of its
+ * own, also where the compiler sees its callers (the program as one C file, a program that is optimized
+ * when it is linked). Nothing for a compiler that has no word for it.
+ */
+#if defined(IL2X_COMPILER_MSVC)
+#define IL2X_NOINLINE __declspec(noinline)
+#elif defined(IL2X_GNU_EXTENSIONS)
+#define IL2X_NOINLINE __attribute__((noinline))
+#else
+#define IL2X_NOINLINE
+#endif
+
+/*
  * ---- calling conventions of native code ----
  * Only 32 bit x86 Windows has more than one; everywhere else these are empty and all calls look the same.
  * IL2X_CALL_UNMANAGED is the convention of the platform's own interfaces (what P/Invoke uses by default).
