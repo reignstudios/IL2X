@@ -29,6 +29,18 @@ internal static unsafe class Program
 		Largest
 	}
 
+	public enum Switch : byte
+	{
+		Off,
+		On = 200
+	}
+
+	public struct Pair
+	{
+		public int First;
+		public int Second;
+	}
+
 	private static readonly object gate = new();
 	private static long counted;
 	private static long calls;
@@ -105,6 +117,69 @@ internal static unsafe class Program
 		};
 		return change != null ? change(result) : result;
 	}
+
+	// every other type an exported method can take and return, by value: each returns what it got, changed in
+	// a way the host knows, so a value that did not arrive whole or did not come back whole shows there
+	[UnmanagedCallersOnly(EntryPoint = "exports_sbyte")]
+	public static sbyte OfSByte(sbyte value) => (sbyte)(value + 1);
+
+	[UnmanagedCallersOnly(EntryPoint = "exports_byte")]
+	public static byte OfByte(byte value) => (byte)(value + 1);
+
+	[UnmanagedCallersOnly(EntryPoint = "exports_short")]
+	public static short OfInt16(short value) => (short)(value + 1);
+
+	[UnmanagedCallersOnly(EntryPoint = "exports_ushort")]
+	public static ushort OfUInt16(ushort value) => (ushort)(value + 1);
+
+	[UnmanagedCallersOnly(EntryPoint = "exports_uint")]
+	public static uint OfUInt32(uint value) => value + 1;
+
+	[UnmanagedCallersOnly(EntryPoint = "exports_long")]
+	public static long OfInt64(long value) => value + 1;
+
+	[UnmanagedCallersOnly(EntryPoint = "exports_ulong")]
+	public static ulong OfUInt64(ulong value) => value + 1;
+
+	[UnmanagedCallersOnly(EntryPoint = "exports_float")]
+	public static float OfSingle(float value) => value * 2;
+
+	[UnmanagedCallersOnly(EntryPoint = "exports_nint")]
+	public static nint OfIntPtr(nint value) => value + 1;
+
+	[UnmanagedCallersOnly(EntryPoint = "exports_nuint")]
+	public static nuint OfUIntPtr(nuint value) => value + 1;
+
+	[UnmanagedCallersOnly(EntryPoint = "exports_bool")]
+	public static bool OfBoolean(bool value) => !value;
+
+	[UnmanagedCallersOnly(EntryPoint = "exports_char")]
+	public static char OfChar(char value) => (char)(value + 1);
+
+	[UnmanagedCallersOnly(EntryPoint = "exports_operation")]
+	public static Operation OfEnum(Operation value) => value == Operation.Largest ? Operation.Add : value + 1;
+
+	[UnmanagedCallersOnly(EntryPoint = "exports_switch")]
+	public static Switch OfSmallEnum(Switch value) => value == Switch.On ? Switch.Off : Switch.On;
+
+	// a pointer to a number: adds one to the number and returns the pointer to the number behind it
+	[UnmanagedCallersOnly(EntryPoint = "exports_next")]
+	public static int* OfPointer(int* value)
+	{
+		*value += 1;
+		return value + 1;
+	}
+
+	// a pointer to a struct, which the header declares as void*
+	[UnmanagedCallersOnly(EntryPoint = "exports_pair")]
+	public static Pair* OfStructPointer(Pair* value)
+	{
+		value->First += value->Second;
+		return value;
+	}
+
+	[UnmanagedCallersOnly(EntryPoint = "exports_skip")]
+	public static void* OfVoidPointer(void* value) => (byte*)value + 4;
 
 	// has the attribute and no entry point: no function of the library, as in an executable
 	[UnmanagedCallersOnly]

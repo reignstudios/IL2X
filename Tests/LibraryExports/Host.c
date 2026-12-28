@@ -146,6 +146,59 @@ static int IL2X_EMBED_CALL host_change(int value)
 	return value + 1;
 }
 
+/* what the program reads through the pointer of exports_pair: two ints */
+typedef struct host_pair
+{
+	int first;
+	int second;
+} host_pair;
+
+static int host_wrong = 0;
+
+static void host_expect(const char* type, int right)
+{
+	if (right) return;
+	++host_wrong;
+	printf("host: a value of the type %s did not come back right\n", type);
+}
+
+/*
+ * One exported function for each type a parameter and a result can have besides the ones above. Each returns
+ * its argument changed in a known way, and the arguments are the values that are lost first when a type is
+ * passed as another one: the lowest and the highest, a negative one, one with bits in every byte.
+ */
+static void host_values(void)
+{
+	int numbers[2];
+	host_pair pair;
+	char bytes[8];
+
+	host_expect("sbyte", exports_sbyte(-128) == -127);
+	host_expect("byte", exports_byte(254) == 255);
+	host_expect("short", exports_short(-32768) == -32767);
+	host_expect("ushort", exports_ushort(65534) == 65535);
+	host_expect("uint", exports_uint(4294967294u) == 4294967295u);
+	host_expect("long", exports_long(-9007199254740993LL) == -9007199254740992LL);
+	host_expect("ulong", exports_ulong(18446744073709551614ULL) == 18446744073709551615ULL);
+	host_expect("float", exports_float(1.25f) == 2.5f);
+	host_expect("nint", exports_nint((ptrdiff_t)-123456789) == (ptrdiff_t)-123456788);
+	host_expect("nuint", exports_nuint((size_t)4000000000u) == (size_t)4000000001u);
+	host_expect("bool", exports_bool(1) == 0 && exports_bool(0) == 1);
+	host_expect("char", exports_char(0x20AC) == 0x20AD);
+	host_expect("enum", exports_operation(1 /* Operation.Multiply */) == 2 && exports_operation(2 /* Operation.Largest */) == 0);
+	host_expect("enum of bytes", exports_switch(200 /* Switch.On */) == 0 && exports_switch(0) == 200);
+
+	numbers[0] = 41;
+	numbers[1] = 7;
+	host_expect("pointer to an int", exports_next(numbers) == numbers + 1 && numbers[0] == 42 && numbers[1] == 7);
+
+	pair.first = 40;
+	pair.second = 2;
+	host_expect("pointer to a struct", exports_pair(&pair) == (void*)&pair && pair.first == 42 && pair.second == 2);
+
+	host_expect("void*", exports_skip(bytes) == (void*)(bytes + 4));
+}
+
 int main(void)
 {
 	host_thread_id program;
@@ -176,6 +229,7 @@ int main(void)
 	written = exports_describe((unsigned char*)text, (int)sizeof(text), 1234567890123LL);
 	applied = exports_apply(1 /* Operation.Multiply */, 6, 7, host_change);
 	built = exports_build(HOST_BUILD_COUNT);
+	host_values();
 
 	/* and two of them from five threads at once */
 	for (index = 0; index != HOST_THREADS + 1; ++index)
@@ -214,6 +268,7 @@ int main(void)
 	printf("host: exports_scale(1.5, 4) = %.1f\n", scaled);
 	printf("host: exports_describe wrote %d bytes: %s\n", written, text);
 	printf("host: exports_apply(Multiply, 6, 7) and host_change = %d\n", applied);
+	printf("host: %d of the other types of values came back wrong\n", host_wrong);
 	printf("host: exports_build(%d) = %d, and %d of %d calls on %d threads gave something else\n", HOST_BUILD_COUNT, built, differed, builds, HOST_THREADS + 1);
 	printf("host: exports_count says %d after %d calls on each of %d threads\n", (int)counted, HOST_CALLS, HOST_THREADS + 1);
 	printf("host: IL2X_Main returned %d\n", host_result);
