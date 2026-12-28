@@ -1,0 +1,8 @@
+host: calls the entry point with 5 arguments
+program: 5 arguments
+program: argument 0 has 5 units: U+0070 U+006C U+0061 U+0069 U+006E
+program: argument 1 has 4 units: U+0063 U+0061 U+0066 U+00E9
+program: argument 2 has 3 units: U+20AC U+0020 U+0035
+program: argument 3 has 9 units: U+0073 U+006D U+0069 U+006C U+0065 U+0020 U+1F600 U+0021
+program: argument 4 has 0 units:
+host: the entry point returned 53

@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    The program of LibraryArguments with a host that calls IL2X_MainW, the entry point of a library for
+    Windows that takes its arguments as UTF-16. The arguments are the same texts, so the expected output is
+    the same. Only a library for Windows has the function: every other platform skips the test.
+  -->
+  <PropertyGroup>
+    <IL2XOutputType>library</IL2XOutputType>
+    <IL2XExpectedExitCode>53</IL2XExpectedExitCode>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="..\LibraryArguments\Program.cs" Link="Program.cs" />
+    <LibraryHost Include="HostWide.c" />
+  </ItemGroup>
+
+</Project>

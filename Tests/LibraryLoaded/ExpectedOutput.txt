@@ -1,0 +1,9 @@
+host: loading the library
+host: the library is loaded, and every function was found by its name
+program: started with 2 arguments, the second is 'second'
+program: counted 100000 in 100001 calls
+host: loaded_add(40, 2) returned 42
+host: 5 threads counted to 100000
+host: 0 of 100000 calls of loaded_mine returned a number of another thread
+host: 0 of 100 calls of loaded_build returned another number
+host: IL2X_Main returned 37

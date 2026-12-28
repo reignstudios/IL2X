@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    The arguments a host gives IL2X_Main as UTF-8, with characters outside ASCII and one outside the basic
+    plane: the program prints each argument as numbers, so the output does not depend on a console.
+    LibraryArgumentsWide is the same program with a host that calls IL2X_MainW with UTF-16 on Windows.
+  -->
+  <PropertyGroup>
+    <IL2XOutputType>library</IL2XOutputType>
+    <IL2XExpectedExitCode>53</IL2XExpectedExitCode>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <LibraryHost Include="Host.c" />
+  </ItemGroup>
+
+</Project>

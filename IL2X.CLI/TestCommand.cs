@@ -48,7 +48,8 @@ internal static partial class TestCommand
 		'help publish') and names the C file of the application that hosts it
 		(<LibraryHost Include="Host.c" />): that file is built with the compiler of the run and linked
 		with the library, and the host is what is run and compared. A dynamic library is copied next to
-		the host. A project that names no kind is built as the kind publish writes when none is named
+		the host. With <IL2XLibraryHostLoads>true the host is built without the library and loads it
+		itself when it runs (LoadLibrary, dlopen). A project that names no kind is built as the kind publish writes when none is named
 		(static for the hosted platforms). A run for a platform that has no library of the kind the
 		project names skips the test.
 		A library test of the Java target names a Java file (<LibraryHost Include="Host.java" />, a
@@ -219,6 +220,12 @@ internal static partial class TestCommand
 
 		/// <summary>The host application is written in Java: the test is one of the Java target, and of no other.</summary>
 		public bool HostIsJava => LibraryHost != null && LibraryHost.EndsWith(".java", StringComparison.OrdinalIgnoreCase);
+
+		/// <summary>
+		/// The host application loads the library itself when it runs (IL2XLibraryHostLoads; LoadLibrary, dlopen):
+		/// it is built without the library, which is put next to it. Only for a dynamic library.
+		/// </summary>
+		public bool HostLoadsLibrary { get; init; }
 
 		/// <summary>
 		/// The output expected from a run: ExpectedOutput.stress.txt under --gc-stress, ExpectedOutput.llvm.txt
@@ -626,6 +633,11 @@ internal static partial class TestCommand
 					runnable = false;
 					unrunnable = windowsOnly;
 				}
+				if (runnable && !platform.IsWindows && WindowsLibraryTests.TryGetValue(test.Name, out string? windowsLibrary))
+				{
+					runnable = false;
+					unrunnable = windowsLibrary;
+				}
 				// a kind of library the platform does not have
 				if (runnable && platform.ProblemWith(test.OutputFor(platform)) is { } noSuchKind)
 				{
@@ -996,6 +1008,15 @@ internal static partial class TestCommand
 	private static readonly Dictionary<string, string> WindowsOnlyTests = new(StringComparer.Ordinal)
 	{
 		["LibraryImport"] = "LibraryImport calls functions of the C runtime of Windows (msvcrt.dll) and of kernel32.dll"
+	};
+
+	/// <summary>
+	/// Library tests whose host calls what only a library for Windows has, with the reason they are skipped for
+	/// on every other platform, the hosted ones included.
+	/// </summary>
+	private static readonly Dictionary<string, string> WindowsLibraryTests = new(StringComparer.Ordinal)
+	{
+		["LibraryArgumentsWide"] = "the host calls IL2X_MainW, which only a library for Windows has"
 	};
 
 	/// <summary>
@@ -1393,9 +1414,17 @@ internal static partial class TestCommand
 			string beside = Path.Combine(directory, Path.GetFileName(library.Path));
 			Directory.CreateDirectory(directory);
 			File.Copy(library.Path, beside, overwrite: true);
-			request.Libraries.Add(library.ImportLibrary ?? beside);
-			if (OperatingSystem.IsLinux()) request.Libraries.Add("-Wl,-rpath,$ORIGIN");
-			else if (OperatingSystem.IsMacOS()) request.Libraries.Add("-Wl,-rpath,@loader_path");
+			if (test.HostLoadsLibrary)
+			{
+				// the host is not linked with the library: it loads the file next to itself (dlopen is in libdl on an older Linux)
+				if (OperatingSystem.IsLinux()) request.Libraries.Add("-ldl");
+			}
+			else
+			{
+				request.Libraries.Add(library.ImportLibrary ?? beside);
+				if (OperatingSystem.IsLinux()) request.Libraries.Add("-Wl,-rpath,$ORIGIN");
+				else if (OperatingSystem.IsMacOS()) request.Libraries.Add("-Wl,-rpath,@loader_path");
+			}
 		}
 		else request.Libraries.Add(library.Path);
 		request.Libraries.AddRange(library.HostLibraries);
@@ -1549,8 +1578,12 @@ internal static partial class TestCommand
 				throw new UsageException($"{project}: a test that is built as a library (IL2XOutputType) names the C or Java file of the application that hosts it (a LibraryHost item), and no other test does");
 			}
 
+			bool hostLoads = string.Equals(Property("IL2XLibraryHostLoads"), "true", StringComparison.OrdinalIgnoreCase);
+			if (hostLoads && outputLibrary != "dynamic") throw new UsageException($"{project}: IL2XLibraryHostLoads is for a library the host loads when it runs, and needs IL2XOutputLibrary dynamic");
+
 			tests.Add(new TestCase(name, directory, program, expectedExitCode, expectedOutput, input, programArguments)
 			{
+				HostLoadsLibrary = hostLoads,
 				Output = outputType != "library" ? OutputKind.Executable : outputLibrary == "static" ? OutputKind.StaticLibrary : OutputKind.DynamicLibrary,
 				LibraryHost = libraryHost,
 				NamesLibraryKind = outputLibrary.Length != 0,

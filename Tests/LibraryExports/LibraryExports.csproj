@@ -3,7 +3,7 @@
   <!--
     The program is built as a static library, and the test runner builds Host.c, the application that calls
     the methods the program exports, with the compiler of the run and links the two. What is run and
-    compared is that application. A run that builds no such library yet skips the test.
+    compared is that application.
   -->
   <PropertyGroup>
     <IL2XOutputType>library</IL2XOutputType>

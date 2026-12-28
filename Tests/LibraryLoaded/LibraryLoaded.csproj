@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    A program built as a dynamic library that its host is not linked with: the host loads the library when
+    it runs (LoadLibrary, dlopen), finds the entry points and the exported methods by their names and calls
+    them. IL2XLibraryHostLoads tells the test command to build the host without the library and to put the
+    library next to it. The kind is named, so a platform without dynamic libraries skips the test.
+  -->
+  <PropertyGroup>
+    <IL2XOutputType>library</IL2XOutputType>
+    <IL2XOutputLibrary>dynamic</IL2XOutputLibrary>
+    <IL2XLibraryHostLoads>true</IL2XLibraryHostLoads>
+    <IL2XExpectedExitCode>37</IL2XExpectedExitCode>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <LibraryHost Include="Host.c" />
+  </ItemGroup>
+
+</Project>
