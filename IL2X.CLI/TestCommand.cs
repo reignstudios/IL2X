@@ -49,8 +49,8 @@ internal static partial class TestCommand
 		(<LibraryHost Include="Host.c" />): that file is built with the compiler of the run and linked
 		with the library, and the host is what is run and compared. A dynamic library is copied next to
 		the host. A project that names no kind is built as the kind publish writes when none is named
-		(static for the hosted platforms). A run whose compiler writes no library yet skips the test,
-		and so does a run for a platform that has no library of the kind the project names.
+		(static for the hosted platforms). A run for a platform that has no library of the kind the
+		project names skips the test.
 		A library test of the Java target names a Java file (<LibraryHost Include="Host.java" />, a
 		class Host without a package): a run with --compiler javac compiles it against the jar with the
 		javac of the Java that runs the tests and starts its main with the jar on the class path. Such a
@@ -797,16 +797,6 @@ internal static partial class TestCommand
 
 				string? executable = result.Output?.Executable?.Path;
 				string? failure;
-
-				// a library the compiler of the run does not write yet
-				if (test.Output != OutputKind.Executable && result.Output?.Library == null
-					&& result.Diagnostics.All.Select(diagnostic => diagnostic.Message).FirstOrDefault(TargetDescription.IsLibraryNotYet) is { } noLibrary)
-				{
-					++skipped;
-					skipReasons[noLibrary] = skipReasons.GetValueOrDefault(noLibrary) + 1;
-					Console.WriteLine($"SKIP  {label}: {noLibrary}");
-					continue;
-				}
 
 				// a library is tested through the application that hosts it, which is what is run from here on
 				if (result.Output?.Library is { } builtLibrary)

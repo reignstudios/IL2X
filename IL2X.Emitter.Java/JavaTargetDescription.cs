@@ -49,6 +49,9 @@ public sealed class JavaTargetDescription : TargetDescription
 
 	public override string ExportPointerProblem => "which a program of the Java target does not have: a host of Java has no pointer to pass";
 
+	/// <summary>What calls an exported method of this target is a program of Java, not native code.</summary>
+	public override string ExportCaller => "a host of Java";
+
 	private static readonly HashSet<string> javaWords = new(StringComparer.Ordinal)
 	{
 		"abstract", "assert", "boolean", "break", "byte", "case", "catch", "char", "class", "const", "continue", "default", "do", "double",

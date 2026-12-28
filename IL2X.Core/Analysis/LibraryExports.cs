@@ -76,7 +76,7 @@ public static class LibraryExports
 				// what .NET asks of such a method, said here because a generic method has no one function
 				string? problem = !method.IsStatic ? "it is not static"
 					: generic ? "it is generic or a method of a generic type"
-					: SignatureProblem(method, types, target.ExportPointerProblem);
+					: SignatureProblem(method, types, target.ExportPointerProblem, target.ExportCaller);
 				if (problem != null)
 				{
 					diagnostics.Error(cannot + problem);
@@ -129,19 +129,20 @@ public static class LibraryExports
 	/// Null, or why native code cannot call the method: it takes and returns numbers, enums, pointers, function
 	/// pointers and structs of those, which a host has types of C for. The host declares the function itself,
 	/// from the signature of the method; no file of IL2X declares it. <paramref name="noPointers"/> is why the
-	/// target has no pointers in such a signature (<see cref="TargetDescription.ExportPointerProblem"/>), or null.
+	/// target has no pointers in such a signature (<see cref="TargetDescription.ExportPointerProblem"/>), or null,
+	/// and <paramref name="caller"/> is who calls the method (<see cref="TargetDescription.ExportCaller"/>).
 	/// </summary>
-	private static string? SignatureProblem(MethodDefinition method, TypeSystemContext types, string? noPointers)
+	private static string? SignatureProblem(MethodDefinition method, TypeSystemContext types, string? noPointers, string caller)
 	{
-		if (TypeProblem(method.ReturnType, types, result: true, noPointers) is { } resultProblem) return "its result " + resultProblem;
+		if (TypeProblem(method.ReturnType, types, result: true, caller, noPointers) is { } resultProblem) return "its result " + resultProblem;
 		foreach (var parameter in method.Parameters)
 		{
-			if (TypeProblem(parameter.ParameterType, types, result: false, noPointers) is { } problem) return $"its parameter '{parameter.Name}' " + problem;
+			if (TypeProblem(parameter.ParameterType, types, result: false, caller, noPointers) is { } problem) return $"its parameter '{parameter.Name}' " + problem;
 		}
 		return null;
 	}
 
-	private static string? TypeProblem(TypeReference type, TypeSystemContext types, bool result, string? noPointers = null)
+	private static string? TypeProblem(TypeReference type, TypeSystemContext types, bool result, string caller, string? noPointers = null)
 	{
 		type = WithoutModifiers(type);
 		if (noPointers != null && type is FunctionPointerType) return "is a function pointer, " + noPointers;
@@ -152,10 +153,10 @@ public static class LibraryExports
 			{
 				return "is a function pointer with the calling convention of managed code (delegate*<...>), which native code can neither make nor call";
 			}
-			if (TypeProblem(function.ReturnType, types, result: true) is { } resultProblem) return "is a function pointer whose result " + resultProblem;
+			if (TypeProblem(function.ReturnType, types, result: true, caller) is { } resultProblem) return "is a function pointer whose result " + resultProblem;
 			for (int index = 0; index != function.Parameters.Count; ++index)
 			{
-				if (TypeProblem(function.Parameters[index].ParameterType, types, result: false) is { } problem) return $"is a function pointer whose parameter {index + 1} " + problem;
+				if (TypeProblem(function.Parameters[index].ParameterType, types, result: false, caller) is { } problem) return $"is a function pointer whose parameter {index + 1} " + problem;
 			}
 			return null;
 		}
@@ -163,7 +164,7 @@ public static class LibraryExports
 		{
 			// a pointer to anything is a pointer to the host; only what a function pointer behind it says is looked at
 			var element = WithoutModifiers(pointer.ElementType);
-			return element is PointerType or FunctionPointerType ? TypeProblem(element, types, result: false) : null;
+			return element is PointerType or FunctionPointerType ? TypeProblem(element, types, result: false, caller) : null;
 		}
 		if (type is ByReferenceType) return "is passed by reference, which .NET does not allow for such a method";
 
@@ -177,10 +178,10 @@ public static class LibraryExports
 			case ResolvedTypeKind.Struct:
 				// by value, as the C compiler passes a struct with the same fields in the same order
 				return resolved.ContainsReferences
-					? $"is the struct '{resolved.FullName}', which holds a reference to an object and cannot be passed to or from native code"
+					? $"is the struct '{resolved.FullName}', which holds a reference to an object and cannot be passed to or from {caller}"
 					: null;
 			default:
-				return resolved.IsPrimitive ? null : $"is of the type '{resolved.FullName}', which cannot be passed to or from native code";
+				return resolved.IsPrimitive ? null : $"is of the type '{resolved.FullName}', which cannot be passed to or from {caller}";
 		}
 	}
 

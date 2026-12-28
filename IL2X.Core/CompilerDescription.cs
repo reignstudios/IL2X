@@ -189,21 +189,12 @@ public abstract class TargetDescription
 	/// </summary>
 	public virtual string? ExportPointerProblem => null;
 
-	private const string libraryNotYet = "Library output (--output-type library) is not there yet for";
-
 	/// <summary>
-	/// Whether a message is the error below: the run asked for a library its compiler does not write yet.
-	/// A test of library output is skipped for it.
+	/// Who calls an exported method of this target, in the errors about a type such a method cannot take or
+	/// return: the text that follows "... cannot be passed to or from ". Native code, unless the target says
+	/// otherwise.
 	/// </summary>
-	public static bool IsLibraryNotYet(string message) => message.StartsWith(libraryNotYet, StringComparison.Ordinal);
-
-	/// <summary>
-	/// The error of a target that writes no library yet, for its <see cref="CanBuild"/>. <paramref name="what"/>
-	/// names what the run generates with (<c>--compiler msvc</c>). The check of a target goes away in the
-	/// commit that makes the target write libraries.
-	/// </summary>
-	public static string LibraryNotYet(string what) =>
-		$"{libraryNotYet} {what}: it is under construction, and so far a library is written with msvc, clang, gcc, llvm, javac and the compilers of the hosted platforms";
+	public virtual string ExportCaller => "native code";
 
 	/// <summary>
 	/// The SIMD level of the build: the instruction sets the program is compiled for. One publish makes one
