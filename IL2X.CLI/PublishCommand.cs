@@ -99,10 +99,10 @@ internal static class PublishCommand
 		                                 exe                  a program that starts itself
 		                                 library              a library a host application loads, which
 		                                                      runs the program by calling IL2X_Main
-		                               Under construction: so far the C compilers write a library (msvc,
-		                               clang, gcc and the compilers of the hosted platforms), next to its
+		                               Under construction: so far a library is written with msvc, clang,
+		                               gcc, llvm and the compilers of the hosted platforms, next to its
 		                               header il2x_library.h, and the run says what the host application
-		                               is linked with. With every other compiler --output-type library ends
+		                               is linked with. With --compiler javac --output-type library ends
 		                               with an error that says so.
 		  --output-library <dynamic|static>
 		                               The kind of a library (default: dynamic; static for the hosted

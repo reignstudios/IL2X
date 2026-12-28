@@ -65,6 +65,8 @@ public sealed partial class LlvmEmitter : IEmitter
 		if (state.Bridge.IsUsed) files.Add(LlvmBridge.FileName, state.Bridge.Generate());
 		files.Add(LlvmRuntime.LayoutCheckFile, state.Runtime.GenerateLayoutCheck());
 		AddRuntimeFiles(files);
+		// the header of a library: what a host calls of it, the same file whichever target wrote the library
+		if (target.IsLibrary) files.Add(LibraryHeader.FileName, LibraryHeader.Text(LlvmNames.Sanitize(state.Program.Name), state.Program.Exports.Count != 0));
 
 		foreach (var file in files.OrderBy(file => file.Key, StringComparer.Ordinal))
 		{
@@ -99,8 +101,10 @@ public sealed partial class LlvmEmitter : IEmitter
 			Architecture = target.Architecture,
 			Platform = target.Platform,
 			OptimizationLevel = target.OptimizationLevel,
-			Threads = state.Threads
+			Threads = state.Threads,
+			Output = target.Output
 		};
+		if (target.Output == OutputKind.DynamicLibrary) request.Shown.AddRange(ShownNames());
 		request.Modules.AddRange(files.Keys.Where(file => file.EndsWith(".ll", StringComparison.Ordinal)).Order(StringComparer.Ordinal).Select(file => Path.Combine(sourceDirectory, file)));
 		request.Sources.AddRange(files.Keys.Where(file => file.EndsWith(".c", StringComparison.Ordinal)).Order(StringComparer.Ordinal).Select(file => Path.Combine(sourceDirectory, file)));
 		request.Sources.AddRange(target.AdditionalSourceFiles.Select(Path.GetFullPath));
@@ -146,7 +150,22 @@ public sealed partial class LlvmEmitter : IEmitter
 		if (build.Success)
 		{
 			CopyDataFiles(data, Path.GetDirectoryName(build.ExecutablePath!)!);
-			result.Executable = new BuiltExecutable(toolchain.Name, build.ExecutablePath!);
+			if (target.IsLibrary)
+			{
+				// the header a host includes lies next to the library it is linked with
+				string header = Path.Combine(Path.GetDirectoryName(build.ExecutablePath!)!, LibraryHeader.FileName);
+				File.Copy(Path.Combine(sourceDirectory, LibraryHeader.FileName), header, overwrite: true);
+				result.Library = new BuiltLibrary(toolchain.Name, build.ExecutablePath!, header, build.HostLibraries)
+				{
+					Dynamic = target.Output == OutputKind.DynamicLibrary,
+					ImportLibrary = build.ImportLibrary
+				};
+				if (data.Count != 0)
+				{
+					context.Diagnostics.Info("The data files of the program were written next to the library. The program looks for them next to the executable it runs in, which is the host application.");
+				}
+			}
+			else result.Executable = new BuiltExecutable(toolchain.Name, build.ExecutablePath!);
 			result.PackageFiles.AddRange(package);
 			string warnings = build.Output.Trim();
 			if (warnings.Length != 0) context.Diagnostics.Warning($"{toolchain.Name} reported:\n{warnings}");
@@ -223,7 +242,11 @@ public sealed partial class LlvmEmitter : IEmitter
 
 	// ---- the entry point ----
 
-	/// <summary>The entry point of the executable: starts the runtime, registers static fields as GC roots and calls the managed Main.</summary>
+	/// <summary>
+	/// The entry point of the executable: starts the runtime, registers static fields as GC roots and calls the managed Main.
+	/// In a library (<c>--output-type library</c>) it is not main: the same code is what IL2X_Main and, on
+	/// Windows, IL2X_MainW run, which a host application calls (<see cref="LibraryHeader"/>).
+	/// </summary>
 	private LlvmModule GenerateMain()
 	{
 		var program = state.Program;
@@ -239,6 +262,12 @@ public sealed partial class LlvmEmitter : IEmitter
 
 		bool returnsValue = entryPoint.ReturnType.Kind != ResolvedTypeKind.Void;
 		bool takesArguments = entryPoint.ParameterTypes.Count != 0;
+
+		// Which form the texts of the arguments have: the system says in an executable (UTF-16 on Windows), and
+		// the host of a library says with the function it calls, on every system.
+		bool library = target.IsLibrary;
+		string utf16Type = state.ValueType(state.Types.Boolean);
+		string utf16 = library ? "%utf16" : target.ForWindows ? "1" : "0";
 
 		Line("call void " + runtime.Function(module, "il2x_runtime_init") + "()");
 
@@ -260,7 +289,7 @@ public sealed partial class LlvmEmitter : IEmitter
 		{
 			StoreStatic(argumentCountField, "%argc", "i32");
 			StoreStatic(argumentsField, "%argv", "ptr");
-			StoreStatic(argumentsUtf16Field, target.ForWindows ? "1" : "0", state.ValueType(argumentsUtf16Field.FieldType));
+			StoreStatic(argumentsUtf16Field, utf16, state.ValueType(argumentsUtf16Field.FieldType));
 		}
 
 		// Thread.GetApartmentState of the main thread reads what Main declares
@@ -342,7 +371,7 @@ public sealed partial class LlvmEmitter : IEmitter
 			var create = program.CreateArguments!;
 			string created = NewValue();
 			Line(created + " = call ptr " + state.Function(module, create) + "(i32 %argc, ptr %argv, " + state.ValueType(create.ParameterTypes[2])
-				+ state.Calls.Extension(create.ParameterTypes[2]) + (target.ForWindows ? " 1)" : " 0)"));
+				+ state.Calls.Extension(create.ParameterTypes[2]) + " " + utf16 + ")");
 			arguments = "ptr " + created;
 		}
 
@@ -371,18 +400,47 @@ public sealed partial class LlvmEmitter : IEmitter
 		const string run = "il2x_main_run";
 		module.Define(run);
 		module.Functions.Append("\n; What the entry point does: starts the runtime and calls Main.\n");
-		module.Functions.Append("define internal ").Append(state.Calls.Int32Result).Append(" @").Append(run).Append("(i32 %argc, ptr %argv) #0 {\nentry:\n").Append(code).Append("}\n");
+		module.Functions.Append("define internal ").Append(state.Calls.Int32Result).Append(" @").Append(run).Append("(i32 %argc, ptr %argv")
+			.Append(library ? ", " + utf16Type + " %utf16" : "").Append(") #0 {\nentry:\n").Append(code).Append("}\n");
+
+		if (library)
+		{
+			if (state.ValueType(startupType.FindField("s_argumentsUtf16")?.FieldType ?? state.Types.Boolean) != utf16Type
+				|| (takesArguments && state.ValueType(program.CreateArguments!.ParameterTypes[2]) != utf16Type))
+			{
+				throw new CompilationException("Internal error: what says that the arguments are texts of UTF-16 is not a bool in IL2X.Runtime.Startup");
+			}
+
+			// A library has no main. Its host says with the function it calls which form its texts have, and
+			// Startup converts either form on every system, so the function of UTF-8 is there on Windows too.
+			Entry("IL2X_Main", "What a host application calls to run the program (" + LibraryHeader.FileName + "). The arguments are texts of UTF-8.", utf16Type + " 0");
+			if (target.ForWindows) Entry("IL2X_MainW", "The same with texts of UTF-16.", utf16Type + " 1");
+
+			// It writes one number and nothing else: no lock, no code of the program, no call of the runtime.
+			// So it is right from any thread at any time, before the runtime has started and after it has ended.
+			// The store is volatile as the variable is in C (il2x_shutdown.h): it is never left out or moved.
+			const string shutdown = "IL2X_Shutdown";
+			module.Define(shutdown);
+			module.Functions.Append("\n; What a host application calls to ask the program to end: Environment.HasShutdownStarted reads the request.\n");
+			module.Functions.Append("define void @").Append(shutdown).Append("() #0 {\nentry:\n");
+			module.Functions.Append("  store volatile i32 1, ptr ").Append(runtime.Global(module, LlvmRuntime.ShutdownRequest)).Append(", align 4\n  ret void\n}\n");
+			return module;
+		}
+
+		Entry(target.ForWindows ? "wmain" : "main", "The entry point of the executable. The arguments are texts of " + (target.ForWindows ? "UTF-16" : "UTF-8") + ".", null);
+		return module;
 
 		// an exception that nothing of the program catches arrives here, when its finally blocks have run
-		string entryName = target.ForWindows ? "wmain" : "main";
-		module.Define(entryName);
-		module.Functions.Append("\n; The entry point of the executable. The arguments are texts of ").Append(target.ForWindows ? "UTF-16" : "UTF-8").Append(".\n");
-		module.Functions.Append("define ").Append(state.Calls.Int32Result).Append(" @").Append(entryName).Append("(i32 %argc, ptr %argv) #0 ").Append(state.Personality(module)).Append(" {\nentry:\n");
-		module.Functions.Append("  %result = invoke i32 @").Append(run).Append("(i32 %argc, ptr %argv)\n          to label %done unwind label %unhandled\n");
-		module.Functions.Append("done:\n  ret i32 %result\n");
-		module.Functions.Append(state.CatchAll(module, "unhandled"));
-		module.Functions.Append("  call void ").Append(runtime.Function(module, "il2x_unwind_unhandled")).Append("() #1\n  unreachable\n}\n");
-		return module;
+		void Entry(string entryName, string comment, string? form)
+		{
+			module.Define(entryName);
+			module.Functions.Append("\n; ").Append(comment).Append('\n');
+			module.Functions.Append("define ").Append(state.Calls.Int32Result).Append(" @").Append(entryName).Append("(i32 %argc, ptr %argv) #0 ").Append(state.Personality(module)).Append(" {\nentry:\n");
+			module.Functions.Append("  %result = invoke i32 @").Append(run).Append("(i32 %argc, ptr %argv").Append(form != null ? ", " + form : "").Append(")\n          to label %done unwind label %unhandled\n");
+			module.Functions.Append("done:\n  ret i32 %result\n");
+			module.Functions.Append(state.CatchAll(module, "unhandled"));
+			module.Functions.Append("  call void ").Append(runtime.Function(module, "il2x_unwind_unhandled")).Append("() #1\n  unreachable\n}\n");
+		}
 
 		void StoreStatic(ResolvedField field, string value, string valueType)
 		{
@@ -492,6 +550,22 @@ public sealed partial class LlvmEmitter : IEmitter
 		}
 
 		foreach (string file in needed.Distinct()) files[file] = LlvmRuntimeFiles.Read(file);
+	}
+
+	/// <summary>
+	/// The names a dynamic library shows its host, and nothing else of it is visible: the entry points every
+	/// library has, the exported methods, and with those il2x_thread_detach of the runtime, which a thread of
+	/// the host that has called the program says with that it ends (il2x_native_thread.h). The linker is given
+	/// the list (<see cref="LlvmToolchain"/>), so no symbol of the IR or of the runtime carries a mark for it.
+	/// </summary>
+	private List<string> ShownNames()
+	{
+		var names = new List<string> { "IL2X_Main" };
+		if (target.ForWindows) names.Add("IL2X_MainW");
+		names.Add("IL2X_Shutdown");
+		names.AddRange(state.Program.Exports.Select(export => export.Name));
+		if (state.Program.Exports.Count != 0) names.Add("il2x_thread_detach");
+		return names;
 	}
 
 	/// <summary>The thread static fields of the program, in the order of its types.</summary>

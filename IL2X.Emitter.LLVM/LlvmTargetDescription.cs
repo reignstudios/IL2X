@@ -136,12 +136,6 @@ public sealed class LlvmTargetDescription : TargetDescription
 			reason = "--jit cannot be used with --output-type library: its package is an executable that loads the program";
 			return false;
 		}
-		// the target writes no library yet
-		if (IsLibrary)
-		{
-			reason = LibraryNotYet("--compiler llvm");
-			return false;
-		}
 		if (OptimizationLevel != 2 && Configuration == LlvmBuildConfiguration.Debug)
 		{
 			reason = "--optimization-level is for release builds: a debug build is not optimized";
@@ -351,4 +345,10 @@ public sealed class LlvmTargetDescription : TargetDescription
 	}
 
 	public override IEmitter CreateEmitter() => new LlvmEmitter();
+
+	/// <summary>
+	/// A method is exported as a function of exactly that name, which a host declares in C: the rules every
+	/// library of IL2X has (<see cref="LibraryHeader.ExportNameProblem"/>), the same as on the C target.
+	/// </summary>
+	public override string? ExportNameProblem(string name) => LibraryHeader.ExportNameProblem(name);
 }

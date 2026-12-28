@@ -28,6 +28,12 @@ internal sealed class LlvmRuntime
 
 	public const string MultiDimArrayHeader = "il2x_mdarray.h";
 
+	/// <summary>Header of the request a host application makes with IL2X_Shutdown; part of every library and of no executable.</summary>
+	public const string ShutdownHeader = "il2x_shutdown.h";
+
+	/// <summary>The variable of <see cref="ShutdownHeader"/>: not 0 once the host has asked.</summary>
+	public const string ShutdownRequest = "il2x_shutdown_request";
+
 	/// <summary>Header of the exceptions of this target, which the unwinder of the system carries (il2x_unwind.h of IL2X.CoreLib.LLVM).</summary>
 	public const string UnwindHeader = "il2x_unwind.h";
 
@@ -315,6 +321,9 @@ internal sealed class LlvmRuntime
 		Function("il2x_runtime_init", "void", "", "void (*{0})(void)");
 		Function("il2x_runtime_shutdown", "void", "", "void (*{0})(void)");
 		Global("il2x_exception_message", "ptr", "il2x_exception_message_function* {0}");
+
+		// ---- a library: what IL2X_Shutdown writes and Environment.HasShutdownStarted reads (il2x_shutdown.h) ----
+		Global(ShutdownRequest, "i32", "volatile int* {0}", header: ShutdownHeader);
 
 		// ---- exceptions: through the unwinder of the system (il2x_unwind.h) ----
 		foreach (string helper in new[] { "null_reference", "index_out_of_range", "invalid_cast", "divide_by_zero", "overflow", "out_of_memory" })

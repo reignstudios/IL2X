@@ -22,10 +22,12 @@ internal sealed class LlvmNames
 
 	public LlvmNames(CompiledProgram program)
 	{
-		// fixed symbol names first, so no generated name can take them
+		// fixed symbol names first, so no generated name can take them. In a library the function native code
+		// calls for an exported method is the function of the name the host calls (ResolvedMethod.ExportName):
+		// it has the types and the calling rules of C already (LlvmCallRules), so nothing stands in between.
 		foreach (var method in program.Methods)
 		{
-			string? exported = method.GetNativeExport(NativeTarget.C);
+			string? exported = method.ExportName ?? method.GetNativeExport(NativeTarget.C);
 			if (exported == null) continue;
 			globals.Add(exported);
 			methodNames.Add(method, exported);

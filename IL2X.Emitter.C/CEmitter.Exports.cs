@@ -80,15 +80,4 @@ public sealed partial class CEmitter
 
 	/// <summary>A name nothing else in the file of the entry points has.</summary>
 	private static string ExportArgumentName(int index) => "il2x_argument" + index.ToString(System.Globalization.CultureInfo.InvariantCulture);
-
-	/// <summary>What the header says in a library with exported methods, as lines of its comment.</summary>
-	private const string ExportHeaderComment = " *\n"
-		+ " * The methods of the program marked [UnmanagedCallersOnly(EntryPoint = ...)] are functions of the library under\n"
-		+ " * those names. This file does not declare them: a host declares each one itself, from the signature of its method.\n"
-		+ " * A host calls them while Main of the program is running: not before IL2X_Main has started the program, and not\n"
-		+ " * after Main has returned. Any thread of the host may call them, also several threads at once.\n"
-		+ " *\n"
-		+ " * il2x_thread_detach is for a thread of the host that has called one of them and is about to end: called on that\n"
-		+ " * thread, when no function of the program is running on it, it lets the program let go of what it keeps for the\n"
-		+ " * thread. Without the call that stays until the program ends.\n";
 }

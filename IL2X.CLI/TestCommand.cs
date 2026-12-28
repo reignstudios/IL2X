@@ -624,6 +624,12 @@ internal static partial class TestCommand
 					runnable = false;
 					unrunnable = noSuchKind;
 				}
+				// the package of --jit is an executable: publish refuses a library with it
+				if (runnable && jit && test.Output != OutputKind.Executable)
+				{
+					runnable = false;
+					unrunnable = "--jit is for executables: a library is not built with it";
+				}
 				if (runnable && test.Output != OutputKind.Executable && compiler is CCompiler ofLibrary
 					&& HostedPlatform.LibraryHostProblem(test.Name, ofLibrary) is { } noHost)
 				{
@@ -789,9 +795,13 @@ internal static partial class TestCommand
 				}
 
 				// a library is tested through the application that hosts it, which is what is run from here on
-				if (result.Output?.Library is { } builtLibrary && cTarget != null && compiler is CCompiler hostCompiler)
+				if (result.Output?.Library is { } builtLibrary)
 				{
-					var hostBuild = BuildLibraryHost(test, builtLibrary, CToolchain.Create(hostCompiler, cTarget), configuration, platform, architecture);
+					// The host is a program of C whatever wrote the library: it is built with the C compiler of the
+					// run, and for a library of the LLVM target with Clang, which is what builds that target.
+					var hostToolchain = cTarget != null && compiler is CCompiler hostCompiler ? CToolchain.Create(hostCompiler, cTarget)
+						: CToolchain.Create(CCompiler.Clang, new CTargetDescription { Tools = tools, Architecture = architecture, Platform = platform });
+					var hostBuild = BuildLibraryHost(test, builtLibrary, hostToolchain, configuration, platform, architecture);
 					if (hostBuild.Success) executable = hostBuild.ExecutablePath;
 					else result.Diagnostics.Error($"The host application of the library ({Path.GetFileName(test.LibraryHost)}) was not built:\n{hostBuild.Output.Trim()}");
 				}

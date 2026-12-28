@@ -51,6 +51,15 @@ internal sealed class LlvmBuildRequest
 	/// <summary>The program can start threads: on the systems where threads are an option of the compiler and the linker, it is given.</summary>
 	public bool Threads { get; init; }
 
+	/// <summary>What is built: an executable, or a library a host application is linked with or loads (<c>--output-type library</c>).</summary>
+	public OutputKind Output { get; init; } = OutputKind.Executable;
+
+	/// <summary>
+	/// Of a dynamic library: the names it shows its host. The linker is given the list, and every other name
+	/// of the program, of the runtime and of the libraries that are linked in stays inside.
+	/// </summary>
+	public List<string> Shown { get; } = [];
+
 	/// <summary>
 	/// Called between compiling and linking with the object files of the program, in the order the linker would
 	/// get them (--jit: <see cref="LlvmJitPackage"/>). It returns the files the executable is linked of in
@@ -60,8 +69,16 @@ internal sealed class LlvmBuildRequest
 	public Func<IReadOnlyList<string>, (bool Success, string Text)>? LinkedInstead { get; set; }
 }
 
+/// <param name="ExecutablePath">The executable, or the library of a build that writes one.</param>
 /// <param name="Objects">What the linker was given of the program itself, in its order: the object files of the C files and of the modules. In a release build they hold IR.</param>
-internal sealed record LlvmBuildResult(bool Success, string? ExecutablePath, string Output, IReadOnlyList<string>? Objects = null);
+internal sealed record LlvmBuildResult(bool Success, string? ExecutablePath, string Output, IReadOnlyList<string>? Objects = null)
+{
+	/// <summary>Of a static library: what a host that is linked with it has to link besides, each as a linker is given it.</summary>
+	public IReadOnlyList<string> HostLibraries { get; init; } = [];
+
+	/// <summary>Of a dynamic library on Windows: the import library, which is what a host is linked with there.</summary>
+	public string? ImportLibrary { get; init; }
+}
 
 /// <summary>
 /// Builds a program of the LLVM target with the Clang of this machine (the one of the LLVM toolset of Visual
@@ -109,8 +126,15 @@ internal sealed class LlvmToolchain
 		// cost nothing: the function behind it, C that was compiled to IR as well, is inlined into its
 		// caller, and so is what the runtime keeps in its own files, the collector among them: the functions
 		// of PortableGC that must stay functions of their own say so themselves (IL2X_GC_STOP_FRAME). A debug
-		// build stays as it is written.
-		string wholeProgram = release ? " -flto=thin" : "";
+		// build stays as it is written. Neither does a static library: its object files hold machine code,
+		// so that a host can be linked with it by any linker, also one that reads no IR of this LLVM. Each
+		// file of it is optimized on its own.
+		bool staticLibrary = request.Output == OutputKind.StaticLibrary, dynamicLibrary = request.Output == OutputKind.DynamicLibrary;
+		string wholeProgram = release && !staticLibrary ? " -flto=thin" : "";
+
+		// The code of a dynamic library runs wherever the system loads it. Linux asks for that when a file is
+		// compiled; on Windows and macOS all code is of that kind.
+		string libraryCode = dynamicLibrary && !windows && !mac ? " -fPIC" : "";
 
 		// A module and a file of the runtime can have the same name; their object files cannot
 		string moduleObjects = Path.Combine(request.ObjectDirectory, "ir");
@@ -132,7 +156,7 @@ internal sealed class LlvmToolchain
 			// handlers around its calls.
 			string standard = request.CStandard == CLanguageStandard.C99 ? "c99" : "c89";
 			var options = new StringBuilder("-c -std=" + standard + " -pedantic -Wall " + (release ? level + " -DNDEBUG" : "-O0 -g")
-				+ " -fno-strict-aliasing -ffp-contract=off" + (windows ? " -fno-ms-volatile" : "") + " -fexceptions" + threads + macProcessor + macVersion + architecture + request.SimdOptions);
+				+ " -fno-strict-aliasing -ffp-contract=off" + (windows ? " -fno-ms-volatile" : "") + " -fexceptions" + threads + libraryCode + macProcessor + macVersion + architecture + request.SimdOptions);
 			foreach (string directory in request.IncludeDirectories.Prepend(request.SourceDirectory))
 			{
 				options.Append(" -I\"").Append(directory.TrimEnd('\\', '/').Replace('\\', '/')).Append('"');
@@ -148,14 +172,48 @@ internal sealed class LlvmToolchain
 		{
 			// A module carries no target triple: it is compiled for the one this Clang compiles C for, which is
 			// what the runtime is compiled for. Clang says so for every file.
-			string options = "-c " + (release ? level : "-O0") + " -Wno-override-module" + wholeProgram + macVersion + architecture + (mac && !release ? " -f" + MacUnwindTables : "");
+			// the unwind tables of macOS are written by whoever generates the code: Clang here, unless the linker does (MacUnwindTables)
+			string options = "-c " + (release ? level : "-O0") + " -Wno-override-module" + wholeProgram + libraryCode + macVersion + architecture + (mac && wholeProgram.Length == 0 ? " -f" + MacUnwindTables : "");
 			if (!Compile(tool, options, request.Modules, moduleObjects, environment, output)) return new LlvmBuildResult(false, null, output.ToString());
 			objects.AddRange(request.Modules.Select(module => Path.Combine(moduleObjects, Path.GetFileNameWithoutExtension(module) + ".o")));
 		}
 
+		// ---- a static library: the object files in an archive, in place of the link ----
+		if (staticLibrary)
+		{
+			string? archiver = LlvmTargetDescription.FindLlvmTool("llvm-ar") ?? (windows ? null : LlvmTargetDescription.FindLlvmTool("ar"));
+			if (archiver == null)
+			{
+				return new LlvmBuildResult(false, null, output.Append(windows ? $"No archiver was found (llvm-ar next to {Path.GetFileName(tool)})" : "No archiver was found (llvm-ar or ar on the PATH)").ToString());
+			}
+
+			// the archiver adds to a library that exists
+			string library = Path.Combine(request.OutputDirectory, windows ? request.Name + ".lib" : "lib" + request.Name + ".a");
+			if (File.Exists(library)) File.Delete(library);
+			// llvm-ar reads the names of the files from a file, which a Windows command line needs for a program
+			// of many types. The ar of macOS does not, and gets the names themselves, relative to the directory
+			// it runs in.
+			string members = Path.GetFileName(archiver).StartsWith("llvm-ar", StringComparison.OrdinalIgnoreCase)
+				? " @\"" + ToolRunner.WriteResponseFile(Path.Combine(request.ObjectDirectory, "objects.rsp"), objects) + "\""
+				: string.Concat(objects.Select(file => " \"" + Path.GetRelativePath(request.ObjectDirectory, file).Replace('\\', '/') + "\""));
+			var (archiveExit, archiveText) = ToolRunner.Run(archiver, "rcs \"" + library.Replace('\\', '/') + "\"" + members, request.ObjectDirectory, environment);
+			output.Append(archiveText);
+
+			// what the link below names for an executable, the host has to name for the library
+			var hostLibraries = new List<string>();
+			if (threads.Length != 0) hostLibraries.Add(threads.Trim());
+			hostLibraries.AddRange(request.Libraries);
+			if (!windows) hostLibraries.Add("-lm");
+			if (!windows && !mac) hostLibraries.Add("-ldl");
+			return new LlvmBuildResult(archiveExit == 0, archiveExit == 0 ? library : null, output.ToString(), objects) { HostLibraries = hostLibraries };
+		}
+
 		// ---- link ----
 		{
-			string executablePath = Path.Combine(request.OutputDirectory, request.Name + (windows ? ".exe" : ""));
+			// A dynamic library is linked like an executable, with all it needs, so a host links nothing but it.
+			string fileName = !dynamicLibrary ? request.Name + (windows ? ".exe" : "")
+				: windows ? request.Name + ".dll" : mac ? "lib" + request.Name + ".dylib" : "lib" + request.Name + ".so";
+			string executablePath = Path.Combine(request.OutputDirectory, fileName);
 			string responseFile = ToolRunner.WriteResponseFile(Path.Combine(request.ObjectDirectory, "objects.rsp"), objects);
 			// A library is given to the linker as it is named, so that the linker looks it up where it looks
 			// for libraries (user32.lib): Clang would take the name for a file and look for it itself. What
@@ -170,7 +228,7 @@ internal sealed class LlvmToolchain
 			}
 			// the Windows the program file is for: an older one refuses to start it
 			string subsystem = windows && request.Platform.IsWindows ? " -Xlinker /SUBSYSTEM:CONSOLE," + request.Platform.SubsystemVersionFor(request.Architecture) : "";
-			string arguments = inputs + " -o \"" + executablePath + "\"" + (release ? "" : " -g") + threads + macVersion + subsystem + cross.Link
+			string arguments = inputs + " -o \"" + executablePath + "\"" + (dynamicLibrary ? DynamicLibraryOptions(request, fileName) : "") + (release ? "" : " -g") + threads + macVersion + subsystem + cross.Link
 				+ string.Concat(request.Libraries.Select(library => library.StartsWith('-') ? " " + library : windows ? " -Xlinker \"" + library + "\"" : " \"" + library + "\""));
 
 			// the mathematics of C, and dlopen of il2x_interop.c, which was a library of its own before glibc 2.34
@@ -203,8 +261,68 @@ internal sealed class LlvmToolchain
 			}
 			var (exitCode, text) = ToolRunner.Run(tool, arguments, request.ObjectDirectory, environment);
 			output.Append(text);
-			return new LlvmBuildResult(exitCode == 0, exitCode == 0 ? executablePath : null, output.ToString(), objects);
+
+			// the linker writes the import library of a DLL next to it, under its name, and an export file nothing reads
+			string? importLibrary = dynamicLibrary && windows && exitCode == 0 ? Path.ChangeExtension(executablePath, ".lib") : null;
+			if (importLibrary != null)
+			{
+				try
+				{
+					File.Delete(Path.ChangeExtension(importLibrary, ".exp"));
+				}
+				catch (IOException)
+				{
+					// a file that stays is of no consequence
+				}
+			}
+			return new LlvmBuildResult(exitCode == 0, exitCode == 0 ? executablePath : null, output.ToString(), objects) { ImportLibrary = importLibrary };
 		}
+	}
+
+	/// <summary>
+	/// What makes the link one of a dynamic library, with a leading space: the name a host that was linked
+	/// with the library looks for when it runs, as on the C target, and the names the library shows.
+	/// <list type="bullet">
+	/// <item>Linux: the name is the file name (the soname), which the host finds in a directory of its run path
+	/// or of the system, and a name the library does not define itself is an error of this link and not of the
+	/// start of the host (<c>-z defs</c>).</item>
+	/// <item>macOS: the name is <c>@rpath/</c> and the file name, so the host says with its run paths where the
+	/// library is.</item>
+	/// <item>Windows: the name of a DLL is its file name anyway.</item>
+	/// </list>
+	/// What a host sees of the library is a list the linker is given, in the form of each system: a module
+	/// definition file on Windows, a version script on Linux, where every other name becomes a local one, and
+	/// a list of exported symbols on macOS. So nothing of the IR or of the runtime is marked, the code is
+	/// what it is in an executable, and the linker that generates the code of a release build knows that
+	/// nothing but the listed functions is called from outside.
+	/// </summary>
+	private static string DynamicLibraryOptions(LlvmBuildRequest request, string fileName)
+	{
+		bool windows = OperatingSystem.IsWindows(), mac = OperatingSystem.IsMacOS();
+		string list = Path.Combine(request.ObjectDirectory, windows ? "shown.def" : mac ? "shown.txt" : "shown.map");
+		var text = new StringBuilder();
+		if (windows)
+		{
+			text.Append("EXPORTS\n");
+			foreach (string name in request.Shown) text.Append("  ").Append(name).Append('\n');
+		}
+		else if (mac)
+		{
+			// the names of C have an underscore in front of them there
+			foreach (string name in request.Shown) text.Append('_').Append(name).Append('\n');
+		}
+		else
+		{
+			text.Append("{\n  global:\n");
+			foreach (string name in request.Shown) text.Append("    ").Append(name).Append(";\n");
+			text.Append("  local:\n    *;\n};\n");
+		}
+		File.WriteAllText(list, text.ToString());
+
+		string path = list.Replace('\\', '/');
+		return mac ? " -dynamiclib -install_name \"@rpath/" + fileName + "\" \"-Wl,-exported_symbols_list," + path + "\""
+			: windows ? " -shared -Xlinker \"/DEF:" + path + "\""
+			: " -shared \"-Wl,-soname," + fileName + "\" -Wl,-z,defs \"-Wl,--version-script=" + path + "\"";
 	}
 
 	/// <summary>

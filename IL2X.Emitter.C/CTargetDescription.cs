@@ -337,50 +337,6 @@ public sealed class CTargetDescription : TargetDescription
 
 	public override IEmitter CreateEmitter() => new CEmitter();
 
-	/// <summary>Whether the text can be the name of something in C: ASCII letters, digits and '_', and no digit first.</summary>
-	public static bool IsCName(string name)
-	{
-		return name.Length != 0 && !char.IsAsciiDigit(name[0]) && name.All(c => char.IsAsciiLetterOrDigit(c) || c == '_');
-	}
-
-	/// <summary>Whether a C or a C++ compiler reads the name as a word of the language (the header of a library is for both).</summary>
-	public static bool IsCKeyword(string name) => keywords.Contains(name);
-
-	private static readonly HashSet<string> keywords = new(StringComparer.Ordinal)
-	{
-		// C
-		"auto", "break", "case", "char", "const", "continue", "default", "do", "double", "else", "enum", "extern", "float", "for", "goto",
-		"if", "inline", "int", "long", "register", "restrict", "return", "short", "signed", "sizeof", "static", "struct", "switch", "typedef",
-		"union", "unsigned", "void", "volatile", "while", "alignas", "alignof", "bool", "constexpr", "false", "nullptr", "static_assert",
-		"thread_local", "true", "typeof", "typeof_unqual",
-		// C++
-		"and", "and_eq", "asm", "bitand", "bitor", "catch", "char8_t", "char16_t", "char32_t", "class", "compl", "concept", "consteval",
-		"constinit", "const_cast", "co_await", "co_return", "co_yield", "decltype", "delete", "dynamic_cast", "explicit", "export", "friend",
-		"mutable", "namespace", "new", "noexcept", "not", "not_eq", "operator", "or", "or_eq", "private", "protected", "public",
-		"reinterpret_cast", "requires", "static_cast", "template", "this", "throw", "try", "typeid", "typename", "using", "virtual", "wchar_t",
-		"xor", "xor_eq"
-	};
-
-	/// <summary>
-	/// A method is exported as a C function of exactly that name, so the name has to be one C can declare and
-	/// one that is free. The names of the program's own code cannot collide (CNames gives the name to the
-	/// exported function first). The names that are refused are the ones IL2X knows to be taken in every
-	/// library: its entry points, everything of its runtime, which begins with il2x in either case, and the
-	/// Boehm collector, whose names begin with GC_ and are part of a library built with it. A name of the C
-	/// library or of a file of --source is not known here: the C compiler or the linker says so.
-	/// </summary>
-	public override string? ExportNameProblem(string name)
-	{
-		if (!IsCName(name)) return "that is not a name a C function can have (letters of ASCII, digits and '_', and no digit first)";
-		if (IsCKeyword(name)) return "that is a word of the C or C++ language";
-		if (name is "IL2X_Main" or "IL2X_MainW" or "IL2X_Shutdown") return "every library of IL2X has a function of that name";
-		if (name.StartsWith("il2x", StringComparison.OrdinalIgnoreCase)) return "the names that begin with 'il2x' or 'IL2X' are those of the IL2X runtime";
-		if (name.StartsWith("GC_", StringComparison.Ordinal)) return "the names that begin with 'GC_' are those of the Boehm collector";
-		if (name.StartsWith("__", StringComparison.Ordinal) || (name.Length > 1 && name[0] == '_' && char.IsAsciiLetterUpper(name[1])))
-		{
-			return "C keeps the names that begin with '__' or with '_' and a capital letter for the compiler and its library";
-		}
-		if (name is "main" or "wmain" or "WinMain" or "wWinMain" or "DllMain") return "that is the name of an entry point of C";
-		return null;
-	}
+	/// <summary>A method is exported as a C function of exactly that name: the rules every library of IL2X has (<see cref="LibraryHeader.ExportNameProblem"/>).</summary>
+	public override string? ExportNameProblem(string name) => LibraryHeader.ExportNameProblem(name);
 }
