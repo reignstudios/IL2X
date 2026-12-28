@@ -1669,6 +1669,12 @@ public sealed partial class CEmitter : IEmitter
 			sources.IncludeDirectories.Add(Path.Combine(collector, "include"));
 			sources.Defines.AddRange(["GC_NOT_DLL", "ALL_INTERIOR_POINTERS", "DONT_USE_USER32_DLL", "NO_DEBUGGING"]);
 
+			// A library runs on the thread of its host that calls IL2X_Main. Built without threads, the collector
+			// takes the stack of the first thread of the process for the stack of the program on Linux, and with
+			// this option of its own the stack of the thread that starts it. An executable is started on the
+			// first thread and is built as before.
+			if (target.IsLibrary && target.Platform.IsLinux) sources.Defines.Add("USE_GET_STACKBASE_FOR_MAIN");
+
 			// with threads: the collector stops all threads to collect, and every thread allocates from lists of its own.
 			// Boehm is allow-listed for desktop PC only (Windows/macOS/Linux); hosted targets never reach here.
 			if (threads)

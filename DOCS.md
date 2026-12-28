@@ -254,7 +254,6 @@ cc host.c -I out/c/bin/clang out/c/bin/clang/libApp.a -lm -ldl
 - `--single-file`, `--no-build` and every other option of the C target mean what they mean for an executable.
 - `--ide vs` writes a static library project. The library Visual Studio builds of it has the Boehm collector in it, because the project compiles those files itself, and it is built with the C runtime library the project names, which is the DLL one unless that is changed (a host built with `cl` then needs `/MD`).
 - The data files of a program (manifest resources above the limit of `--embed-resources`) are written next to the library. The program looks for them next to the executable it runs in, which is the host.
-- **Known problem, `--gc boehm` on Linux:** in a program that starts no threads, the Boehm collector takes the stack of the first thread of the process for the stack of the program. `IL2X_Main` called on another thread ends with a segmentation fault at the first collection; called on the first thread it works. PortableGC, the default, takes the stack of the thread that calls.
 
 ### C target options
 
