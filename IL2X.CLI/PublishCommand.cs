@@ -100,7 +100,7 @@ internal static class PublishCommand
 		                                 library              a library a host application loads, which
 		                                                      runs the program by calling IL2X_Main
 		                               Under construction: so far msvc, clang and gcc write a library, next
-		                               to its header il2x_embed.h, and the run says what the host application
+		                               to its header il2x_library.h, and the run says what the host application
 		                               is linked with. With every other compiler --output-type library ends
 		                               with an error that says so.
 		  --output-library <dynamic|static>

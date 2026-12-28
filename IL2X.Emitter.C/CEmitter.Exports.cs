@@ -11,7 +11,7 @@ namespace IL2X.Emitter.C;
 /// Each is a C function of exactly that name in the file of the entry points, which calls the function the
 /// compiler made for a call of the method from native code (InteropStubGenerator). It has the types and the
 /// calling convention of that function, so the C compiler passes every value as the platform passes a value
-/// of that type of C, a struct by value included. No file declares the functions for the host: il2x_embed.h
+/// of that type of C, a struct by value included. No file declares the functions for the host: il2x_library.h
 /// has the functions every library has, and a host declares an exported method from the signature of the
 /// method, with types of its own (DOCS.md has the table).
 /// </summary>
@@ -33,7 +33,7 @@ public sealed partial class CEmitter
 	/// stands at the head of il2x_native_thread.c, and at the head of the one file of the single file layout.
 	/// The file of the runtime itself is the same for every program.
 	/// </summary>
-	private const string ThreadDetachMarks = "/* a host of the library calls this function too (il2x_embed.h) */\n"
+	private const string ThreadDetachMarks = "/* a host of the library calls this function too (il2x_library.h) */\n"
 		+ "#if defined(_WIN32)\n__declspec(dllexport) void __cdecl il2x_thread_detach(void);\n"
 		+ "#else\n__attribute__((visibility(\"default\"))) void il2x_thread_detach(void);\n#endif\n\n";
 

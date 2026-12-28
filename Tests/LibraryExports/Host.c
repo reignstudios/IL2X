@@ -1,6 +1,6 @@
 /*
  * The host application of the LibraryExports tests: a C program that is linked with the test program, which
- * IL2X built as a library, and calls the methods the program exports. il2x_embed.h declares the functions
+ * IL2X built as a library, and calls the methods the program exports. il2x_library.h declares the functions
  * every library has (IL2X_Main, IL2X_Shutdown, il2x_thread_detach). The exported methods are declared below,
  * by this file itself, from the signatures the methods have in Program.cs and Structs.cs.
  *
@@ -18,7 +18,7 @@
  */
 #include <stdio.h>
 #include <stddef.h>
-#include "il2x_embed.h"
+#include "il2x_library.h"
 
 #if defined(_WIN32)
 __declspec(dllimport) void* __stdcall CreateThread(void* security, size_t stackSize, unsigned long (__stdcall *start)(void*), void* parameter, unsigned long flags, unsigned long* id);

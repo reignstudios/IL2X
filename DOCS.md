@@ -208,7 +208,7 @@ il2x publish App.dll --compiler clang --output-type library -o out
 il2x publish App.dll --compiler clang --output-type library --output-library static -o out
 ```
 
-Either run writes its library into `out/c/bin/<compiler>`, with the header `il2x_embed.h`, which is the same for both kinds: what a host application calls of the library. The header is also in `out/c/src`, where `--no-build` leaves it with the C files.
+Either run writes its library into `out/c/bin/<compiler>`, with the header `il2x_library.h`, which is the same for both kinds: what a host application calls of the library. The header is also in `out/c/src`, where `--no-build` leaves it with the C files.
 
 | | Windows | Linux | macOS |
 |---|---|---|---|
@@ -238,7 +238,7 @@ with `App.dll`, `libApp.so` or `libApp.dylib` copied next to the host. The run s
 ```text
   msvc: C:\out\c\bin\msvc\App.dll
   its import library: C:\out\c\bin\msvc\App.lib
-  its header: C:\out\c\bin\msvc\il2x_embed.h
+  its header: C:\out\c\bin\msvc\il2x_library.h
   a host application links the import library and nothing more for it, and has the library next to itself when it runs
 ```
 
@@ -246,7 +246,7 @@ with `App.dll`, `libApp.so` or `libApp.dylib` copied next to the host. The run s
 
 ```text
   clang: /home/me/out/c/bin/clang/libApp.a
-  its header: /home/me/out/c/bin/clang/il2x_embed.h
+  its header: /home/me/out/c/bin/clang/il2x_library.h
   a host application links the library and, behind it: -pthread -lm -ldl
 ```
 
@@ -261,7 +261,7 @@ The line also has the library of the Boehm collector (`--gc boehm`) and every `-
 The host calls `IL2X_Main` with the arguments `main` of C gets: `argv[0]` is the name of the program, the arguments of `Main` follow, and every text is UTF-8, on every system. On Windows `IL2X_MainW` is the same with texts of UTF-16.
 
 ```c
-#include "il2x_embed.h"
+#include "il2x_library.h"
 
 int main(void)
 {
@@ -291,7 +291,7 @@ static int Main()
 ```
 
 ```c
-#include "il2x_embed.h"
+#include "il2x_library.h"
 
 /* on a thread of the host's own */
 result = IL2X_Main(1, arguments);
@@ -302,7 +302,7 @@ IL2X_Shutdown();
 
 **Exported methods.** In a library, a static method of the program's own assembly (the one with `Main`) that is marked `[UnmanagedCallersOnly(EntryPoint = "name")]` is a C function of exactly that name: the compiler keeps it although no code of the program calls it, and a dynamic library shows it next to `IL2X_Main` and `IL2X_Shutdown`. A method with the attribute and no `EntryPoint` is not exported, and neither is a method of another assembly. In an executable `EntryPoint` means nothing, as before, and a program with such methods is built as it always was.
 
-**No file declares an exported method for the host.** `il2x_embed.h` is for the functions every library has: `IL2X_Main`, `IL2X_MainW` on Windows, `IL2X_Shutdown`, and `il2x_thread_detach` in a library with exported methods. The host declares each exported method itself, from the signature the method has in C#:
+**No file declares an exported method for the host.** `il2x_library.h` is for the functions every library has: `IL2X_Main`, `IL2X_MainW` on Windows, `IL2X_Shutdown`, and `il2x_thread_detach` in a library with exported methods. The host declares each exported method itself, from the signature the method has in C#:
 
 ```csharp
 [UnmanagedCallersOnly(EntryPoint = "app_add")]
@@ -370,9 +370,9 @@ static unsafe int Main(string[] arguments)
 
 ```c
 #include <stdio.h>
-#include "il2x_embed.h"
+#include "il2x_library.h"
 
-static void IL2X_EMBED_CALL host_ready(void)
+static void IL2X_LIBRARY_CALL host_ready(void)
 {
 	/* called by Main, on the thread IL2X_Main was called on: wake the thread that waits (an event, a condition variable) */
 }

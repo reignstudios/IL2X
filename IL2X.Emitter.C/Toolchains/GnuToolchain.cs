@@ -369,7 +369,7 @@ internal sealed class GnuToolchain : CToolchain
 		if (compiler == CCompiler.Clang && OperatingSystem.IsWindows()) common += " -fno-ms-volatile";
 
 		// A dynamic library shows a host only what the generated code marks for it (the functions of
-		// il2x_embed.h), and on Linux its code has to run at whatever address it is loaded at; on macOS all
+		// il2x_library.h), and on Linux its code has to run at whatever address it is loaded at; on macOS all
 		// code does. On Windows a library exports what is marked and nothing else anyway. Third party code is
 		// compiled the same way, so its object files are other ones than those of an executable.
 		bool dynamicLibrary = request.Output == OutputKind.DynamicLibrary;

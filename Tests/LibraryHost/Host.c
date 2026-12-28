@@ -1,6 +1,6 @@
 /*
  * The host application of the LibraryHost test: a C program that is linked with the test program, which
- * IL2X built as a static library, and calls it through il2x_embed.h, the header IL2X wrote next to the library.
+ * IL2X built as a static library, and calls it through il2x_library.h, the header IL2X wrote next to the library.
  *
  * It starts a thread of its own and calls IL2X_Main on it, as a host application usually does, with the name
  * of the program and two arguments. The second argument has characters outside ASCII, as UTF-8. The host
@@ -9,7 +9,7 @@
  * 'il2x test' builds this file with the compiler of the run (the LibraryHost item of the project).
  */
 #include <stdio.h>
-#include "il2x_embed.h"
+#include "il2x_library.h"
 
 #if defined(_WIN32)
 __declspec(dllimport) void* __stdcall CreateThread(void* security, size_t stackSize, unsigned long (__stdcall *start)(void*), void* parameter, unsigned long flags, unsigned long* id);

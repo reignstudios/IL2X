@@ -1,6 +1,6 @@
 /*
  * The host application of the LibraryShutdown tests: a C program that is linked with the test program,
- * which IL2X built as a library, and asks it to end with IL2X_Shutdown of il2x_embed.h.
+ * which IL2X built as a library, and asks it to end with IL2X_Shutdown of il2x_library.h.
  *
  * It starts a thread of its own and calls IL2X_Main on it. The program then runs until it is asked to end:
  * the host waits a short moment, calls IL2X_Shutdown from its first thread and waits for the other thread,
@@ -17,7 +17,7 @@
 #define _POSIX_C_SOURCE 199309L /* nanosleep */
 #endif
 #include <stdio.h>
-#include "il2x_embed.h"
+#include "il2x_library.h"
 
 #if defined(_WIN32)
 __declspec(dllimport) void* __stdcall CreateThread(void* security, size_t stackSize, unsigned long (__stdcall *start)(void*), void* parameter, unsigned long flags, unsigned long* id);

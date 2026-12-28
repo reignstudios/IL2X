@@ -244,7 +244,7 @@ It is the same function on every system and with every compiler, like `mono_thre
 - **Where the call does nothing:** on the main thread and on a thread the program started with `Thread.Start`, which end on their own; while a function of the program is still running on the thread, that is inside a call from native code; on a thread that never called the program, or a second time; in a program that never starts a thread, which has its main thread only; on asm.js, where native code has no threads of its own; with `--gc none`.
 - **A thread that ends without the call** behaves as before: what it had stays until the program ends. That is no error, only memory that is not given back, and it matters for a program whose native code starts many threads over its run.
 - **Native code in a library that is loaded when the program runs** (a DLL or a shared library) cannot reach the function: the executable does not export it. Such code ends its threads without the call.
-- **The host of a program that is built as a library** calls it for its own threads, where the library exports methods ([Programs built as a library](#programs-built-as-a-library)): `il2x_embed.h` declares the function there.
+- **The host of a program that is built as a library** calls it for its own threads, where the library exports methods ([Programs built as a library](#programs-built-as-a-library)): `il2x_library.h` declares the function there.
 - **What it costs.** The function is part of a program that native code can call or that is linked with native code of its own; other programs do not have it.
 
 ### `Interlocked`
