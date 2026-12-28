@@ -111,6 +111,19 @@ namespace IL2X.Runtime
 		[NativeExtern(NativeTarget.C, "il2x_environment_processor_count", Header = "il2x_environment.h")]
 		internal static extern int EnvironmentProcessorCount();
 
+		/// <summary>
+		/// Whether the program is built as a library a host application runs. The compiler puts the answer in
+		/// place of the call, so what stands behind a test of it is no part of a program that starts itself.
+		/// </summary>
+		internal static extern bool IsLibrary { [RuntimeIntrinsic(RuntimeIntrinsics.ProgramIsLibrary)] get; }
+
+		/// <summary>
+		/// Whether the host application has asked the program to end (IL2X_Shutdown). Every call reads the
+		/// memory the host writes. Only a library has it: called behind a test of <see cref="IsLibrary"/>.
+		/// </summary>
+		[NativeExtern(NativeTarget.C, "il2x_shutdown_requested", Header = "il2x_shutdown.h")]
+		internal static extern bool ShutdownRequested();
+
 		/// <summary>The number the system gave this process; 42 where there are no processes.</summary>
 		[NativeExtern(NativeTarget.C, "il2x_process_id", Header = "il2x_process.h")]
 		internal static extern int ProcessId();

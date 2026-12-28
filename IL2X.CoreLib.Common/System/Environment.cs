@@ -24,8 +24,14 @@ namespace System
 			set => s_exitCode = value;
 		}
 
-		/// <summary>Always false: a program ends without a phase in which it is being shut down.</summary>
-		public static bool HasShutdownStarted => false;
+		/// <summary>
+		/// Whether the program has been asked to end. In a program that is built as a library it is true from
+		/// the moment its host application calls IL2X_Shutdown: the program then finishes its work and returns
+		/// from Main. Nothing else follows from the request, so a program that does not look is not ended.
+		/// In a program that starts itself it is always false: such a program ends without a phase in which
+		/// it is being shut down.
+		/// </summary>
+		public static bool HasShutdownStarted => RuntimeNative.IsLibrary && RuntimeNative.ShutdownRequested();
 
 		/// <summary>The number of processors the program can use; 1 on platforms that cannot tell.</summary>
 		public static int ProcessorCount => RuntimeNative.EnvironmentProcessorCount();

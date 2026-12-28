@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    A program with two threads that is built as a dynamic library, with the host application of the
+    LibraryShutdown test: both threads run until the host asks the program to end.
+  -->
+  <PropertyGroup>
+    <IL2XOutputType>library</IL2XOutputType>
+    <IL2XExpectedExitCode>23</IL2XExpectedExitCode>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <LibraryHost Include="..\LibraryShutdown\Host.c" />
+  </ItemGroup>
+
+</Project>

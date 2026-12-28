@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    The program and the host application of the LibraryShutdown test, with the program built as a dynamic
+    library, which is the kind of a library that names none.
+  -->
+  <PropertyGroup>
+    <IL2XOutputType>library</IL2XOutputType>
+    <IL2XExpectedExitCode>23</IL2XExpectedExitCode>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="..\LibraryShutdown\Program.cs" Link="Program.cs" />
+    <LibraryHost Include="..\LibraryShutdown\Host.c" />
+  </ItemGroup>
+
+</Project>

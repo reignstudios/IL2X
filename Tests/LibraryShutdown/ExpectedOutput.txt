@@ -1,0 +1,4 @@
+host: calls IL2X_Main on a thread of its own
+program: started
+program: saw the request
+host: asked the program to end, and IL2X_Main returned 23

@@ -125,6 +125,12 @@ internal static class CRuntimeFiles
 	/// <summary>Header of the multi-dimensional arrays (T[,]); generated code that creates or accesses one includes it.</summary>
 	public const string MultiDimArrayHeader = "il2x_mdarray.h";
 
+	/// <summary>
+	/// Header of the request of a host application that the program ends (IL2X_Shutdown). Every library
+	/// has it and its source file; an executable has neither.
+	/// </summary>
+	public const string ShutdownHeader = "il2x_shutdown.h";
+
 	/// <summary>Header of the access to a value at an unaligned address; generated code includes it where a target needs it (asm.js, RISC-V with the vector extension).</summary>
 	public const string UnalignedHeader = "il2x_unaligned.h";
 

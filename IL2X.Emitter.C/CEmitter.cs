@@ -293,12 +293,18 @@ public sealed partial class CEmitter : IEmitter
 			+ " * ended. After it has returned nothing of the library may be called any more.\n"
 			+ " *\n"
 			+ " * On Windows IL2X_MainW is the same with texts of UTF-16. One of the two is called, not both.\n"
+			+ " *\n"
+			+ " * IL2X_Shutdown asks the program to end: from then on Environment.HasShutdownStarted is true in the program,\n"
+			+ " * which is expected to look at it, finish its work and return from Main. The call only makes the request and\n"
+			+ " * returns at once. Any thread may call it, any number of times, also before IL2X_Main is called and after it\n"
+			+ " * has returned.\n"
 			+ " */\n"
 			+ "#ifndef IL2X_EMBED_H\n#define IL2X_EMBED_H\n\n"
 			+ "#if defined(_WIN32)\n#include <stddef.h>\n#define IL2X_EMBED_CALL __cdecl\n#else\n#define IL2X_EMBED_CALL\n#endif\n\n"
 			+ "#ifdef __cplusplus\nextern \"C\" {\n#endif\n\n"
 			+ "int IL2X_EMBED_CALL IL2X_Main(int argc, char** argv);\n"
-			+ "#if defined(_WIN32)\nint IL2X_EMBED_CALL IL2X_MainW(int argc, wchar_t** argv);\n#endif\n\n"
+			+ "#if defined(_WIN32)\nint IL2X_EMBED_CALL IL2X_MainW(int argc, wchar_t** argv);\n#endif\n"
+			+ "void IL2X_EMBED_CALL IL2X_Shutdown(void);\n\n"
 			+ "#ifdef __cplusplus\n}\n#endif\n\n"
 			+ "#endif\n";
 	}
@@ -1146,8 +1152,12 @@ public sealed partial class CEmitter : IEmitter
 				code.Append("#if defined(_WIN32)\n#include <stddef.h>\n");
 				code.Append("__declspec(dllexport) int __cdecl IL2X_Main(int argc, char** argv);\n");
 				code.Append("__declspec(dllexport) int __cdecl IL2X_MainW(int argc, wchar_t** argv);\n");
-				code.Append("#else\n__attribute__((visibility(\"default\"))) int IL2X_Main(int argc, char** argv);\n#endif\n");
+				code.Append("__declspec(dllexport) void __cdecl IL2X_Shutdown(void);\n");
+				code.Append("#else\n__attribute__((visibility(\"default\"))) int IL2X_Main(int argc, char** argv);\n");
+				code.Append("__attribute__((visibility(\"default\"))) void IL2X_Shutdown(void);\n#endif\n");
 			}
+			// the request IL2X_Shutdown makes, which Environment.HasShutdownStarted reads where the program asks
+			unit.NativeHeaders.Add(CRuntimeFiles.ShutdownHeader);
 			code.Append("#include \"").Append(EmbedHeaderName).Append("\"\n\n");
 			code.Append("#define IL2X_MAIN_UTF16 utf16\nstatic int il2x_library_main(int argc, void** argv, il2x_i32 utf16)\n{\n");
 		}
@@ -1321,6 +1331,10 @@ public sealed partial class CEmitter : IEmitter
 		{
 			code.Append("\nint IL2X_EMBED_CALL IL2X_Main(int argc, char** argv)\n{\n\treturn il2x_library_main(argc, (void**)argv, 0);\n}\n");
 			code.Append("\n#if defined(_WIN32)\nint IL2X_EMBED_CALL IL2X_MainW(int argc, wchar_t** argv)\n{\n\treturn il2x_library_main(argc, (void**)argv, 1);\n}\n#endif\n");
+
+			// It writes one number and nothing else: no lock, no code of the program, no call of the runtime.
+			// So it is right from any thread at any time, before the runtime has started and after it has ended.
+			code.Append("\nvoid IL2X_EMBED_CALL IL2X_Shutdown(void)\n{\n\til2x_shutdown_request = 1;\n}\n");
 		}
 
 		names.Uses = null;

@@ -215,5 +215,11 @@ namespace IL2X
 
 		/// <summary><c>void Marshal.DestroyStructure&lt;T&gt;(IntPtr)</c> and <c>(IntPtr, Type)</c>.</summary>
 		public const string MarshalDestroyStructure = "Marshal.DestroyStructure";
+
+		/// <summary>
+		/// <c>bool RuntimeNative.IsLibrary</c>: whether the program is built as a library a host application
+		/// runs (<c>--output-type library</c>). A constant of the build.
+		/// </summary>
+		public const string ProgramIsLibrary = "Program.IsLibrary";
 	}
 }

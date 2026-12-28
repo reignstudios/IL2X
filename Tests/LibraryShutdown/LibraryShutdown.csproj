@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    The program is built as a static library, and the test runner builds Host.c, the application that calls
+    it and then asks it to end (IL2X_Shutdown), with the compiler of the run and links the two. What is run
+    and compared is that application. A run that builds no such library yet skips the test.
+  -->
+  <PropertyGroup>
+    <IL2XOutputType>library</IL2XOutputType>
+    <IL2XOutputLibrary>static</IL2XOutputLibrary>
+    <IL2XExpectedExitCode>23</IL2XExpectedExitCode>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <LibraryHost Include="Host.c" />
+  </ItemGroup>
+
+</Project>
