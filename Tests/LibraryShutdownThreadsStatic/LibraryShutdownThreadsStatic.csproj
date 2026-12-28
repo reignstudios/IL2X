@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    The program of the LibraryShutdownThreads test (two threads that run until the host asks the program to
+    end) and the host application of the LibraryShutdown test, with the program built as a static library,
+    the one kind every compiler writes.
+  -->
+  <PropertyGroup>
+    <IL2XOutputType>library</IL2XOutputType>
+    <IL2XOutputLibrary>static</IL2XOutputLibrary>
+    <IL2XExpectedExitCode>23</IL2XExpectedExitCode>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="..\LibraryShutdownThreads\Program.cs" Link="Program.cs" />
+    <LibraryHost Include="..\LibraryShutdown\Host.c" />
+  </ItemGroup>
+
+</Project>

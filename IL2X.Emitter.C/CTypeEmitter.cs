@@ -325,9 +325,17 @@ internal sealed class CTypeEmitter
 		for (int i = 0; i != method.ParameterTypes.Count; ++i)
 			output.Append("\tentry_frame->p").Append(i).Append(" = p").Append(i).Append(";\n");
 		/* Thread.Start bootstrap: only push; the scheduler enters the frame later. */
-		output.Append("\tif (il2x_emulation_bootstrap_push()) return");
-		if (returnsValue) output.Append(" ((").Append(names.CType(method.ReturnType)).Append(")0)");
-		output.Append(";\n");
+		if (method.ReturnType.Kind == ResolvedTypeKind.Struct)
+		{
+			// a struct has no cast from 0 (a method native code calls that returns a struct by value)
+			output.Append("\tif (il2x_emulation_bootstrap_push())\n\t{\n\t\tmemset((void*)&result, 0, sizeof(result));\n\t\treturn result;\n\t}\n");
+		}
+		else
+		{
+			output.Append("\tif (il2x_emulation_bootstrap_push()) return");
+			if (returnsValue) output.Append(" ((").Append(names.CType(method.ReturnType)).Append(")0)");
+			output.Append(";\n");
+		}
 		output.Append("\til2x_entry_r = il2x_resumable_invoke(&entry_frame->base);\n");
 		output.Append("\tif (il2x_entry_r == IL2X_RESUMABLE_EXCEPTION)\n");
 		output.Append("\t{\n\t\til2x_resumable_pop();\n");

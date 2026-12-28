@@ -101,8 +101,9 @@ internal static class PublishCommand
 		                                                      runs the program by calling IL2X_Main
 		                               Under construction: so far msvc, clang and gcc write a library, next
 		                               to its header il2x_library.h, and the run says what the host application
-		                               is linked with. With every other compiler --output-type library ends
-		                               with an error that says so.
+		                               is linked with. The compilers of the hosted platforms write the
+		                               static kind (--output-library static). Every other run with
+		                               --output-type library ends with an error that says so.
 		  --output-library <dynamic|static>
 		                               The kind of a library (default: dynamic; static for nacl and pnacl,
 		                               which have no dynamic libraries, where dynamic is an error). An error
@@ -590,6 +591,10 @@ internal static class PublishCommand
 					: library.HostLibraries.Count == 0
 						? "  a host application links the library and nothing more for it"
 						: "  a host application links the library and, behind it: " + string.Join(' ', library.HostLibraries.Select(entry => entry.Contains(' ') ? "\"" + entry + "\"" : entry)));
+				if (library.HostCompileOptions.Count != 0)
+				{
+					Console.WriteLine("  and every file of the host is compiled with: " + string.Join(' ', library.HostCompileOptions));
+				}
 			}
 			foreach (string file in emitted.PackageFiles) Console.WriteLine($"  with it: {file} ({new FileInfo(file).Length} bytes)");
 		}

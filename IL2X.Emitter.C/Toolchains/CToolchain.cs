@@ -97,6 +97,13 @@ public sealed record CBuildResult(bool Success, string? ExecutablePath, string O
 	public IReadOnlyList<string> HostLibraries { get; init; } = [];
 
 	/// <summary>
+	/// Of a static library of a hosted platform: the options the files of a host application are compiled
+	/// with as well, because the library was (the thread option of Emscripten, which asks for it in every
+	/// file of a program with threads).
+	/// </summary>
+	public IReadOnlyList<string> HostCompileOptions { get; init; } = [];
+
+	/// <summary>
 	/// Of a dynamic library on Windows (<see cref="ExecutablePath"/> then names the DLL): the import library
 	/// the linker wrote next to it, which a host application is linked with.
 	/// </summary>

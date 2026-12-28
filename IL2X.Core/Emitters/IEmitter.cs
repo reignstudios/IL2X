@@ -38,6 +38,13 @@ public sealed record BuiltExecutable(string Toolchain, string Path);
 /// </summary>
 public sealed record BuiltLibrary(string Toolchain, string Path, string Header, IReadOnlyList<string> HostLibraries)
 {
+	/// <summary>
+	/// Options the files of a host that is linked with the library are compiled with as well, because the
+	/// library was. Only a platform whose compiler asks for an option in every file of a program has one
+	/// (wasm: <c>-pthread</c> in a program with threads).
+	/// </summary>
+	public IReadOnlyList<string> HostCompileOptions { get; init; } = [];
+
 	/// <summary>The library is one a host loads when it runs (<c>--output-library dynamic</c>), not one it is linked with.</summary>
 	public bool Dynamic { get; init; }
 

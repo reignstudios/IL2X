@@ -189,7 +189,7 @@ public abstract class TargetDescription
 	/// commit that makes the target write libraries.
 	/// </summary>
 	public static string LibraryNotYet(string what) =>
-		$"{libraryNotYet} {what}: it is under construction, and so far only the C compilers msvc, clang and gcc write a library";
+		$"{libraryNotYet} {what}: it is under construction, and so far the C compilers msvc, clang and gcc write a library and the compilers of the hosted platforms a static one (--output-library static)";
 
 	/// <summary>
 	/// The SIMD level of the build: the instruction sets the program is compiled for. One publish makes one

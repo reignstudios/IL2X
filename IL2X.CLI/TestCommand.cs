@@ -48,7 +48,9 @@ internal static partial class TestCommand
 		'help publish') and names the C file of the application that hosts it
 		(<LibraryHost Include="Host.c" />): that file is built with the compiler of the run and linked
 		with the library, and the host is what is run and compared. A dynamic library is copied next to
-		the host. A run whose compiler writes no library yet skips the test.
+		the host. A project that names no kind is built as the kind publish writes when none is named
+		(static for nacl and pnacl). A run whose compiler writes no library yet, or not that kind, skips
+		the test.
 		A test for a program the compiler has to refuse lists the errors (<IL2XExpectedErrors>, one per
 		line as printed): it passes when no executable is built and every one of them was given.
 		A test of something only a special build of the runtime can show names the preprocessor
@@ -192,6 +194,17 @@ internal static partial class TestCommand
 		/// of publish give them). A library is tested through the application that hosts it: <see cref="LibraryHost"/>.
 		/// </summary>
 		public OutputKind Output { get; init; } = OutputKind.Executable;
+
+		/// <summary>
+		/// What the program is built as for a platform: <see cref="Output"/>, but for a library whose project
+		/// names no kind (no IL2XOutputLibrary), which is the kind the platform has when none is named, as in
+		/// publish: a static one where there are no dynamic libraries (nacl, pnacl).
+		/// </summary>
+		public OutputKind OutputFor(PlatformDescription platform) =>
+			Output == OutputKind.DynamicLibrary && !NamesLibraryKind && !platform.HasDynamicLibraries ? OutputKind.StaticLibrary : Output;
+
+		/// <summary>The project says which kind of library the program is built as (IL2XOutputLibrary).</summary>
+		public bool NamesLibraryKind { get; init; }
 
 		/// <summary>
 		/// The C source of the application that hosts a test built as a library (the LibraryHost item). It is
@@ -605,6 +618,18 @@ internal static partial class TestCommand
 					runnable = false;
 					unrunnable = windowsOnly;
 				}
+				// a kind of library the platform does not have
+				if (runnable && platform.ProblemWith(test.OutputFor(platform)) is { } noSuchKind)
+				{
+					runnable = false;
+					unrunnable = noSuchKind;
+				}
+				if (runnable && test.Output != OutputKind.Executable && compiler is CCompiler ofLibrary
+					&& HostedPlatform.LibraryHostProblem(test.Name, ofLibrary) is { } noHost)
+				{
+					runnable = false;
+					unrunnable = noHost;
+				}
 				if (!runnable)
 				{
 					++skipped;
@@ -731,7 +756,7 @@ internal static partial class TestCommand
 					if (test.MaxEmbeddedResourceSize is long resourceLimit) llvmTarget.MaxEmbeddedResourceSize = resourceLimit;
 				}
 
-				description.Target.Output = test.Output;
+				description.Target.Output = test.OutputFor(platform);
 
 				CompilationResult result;
 				try
@@ -1343,7 +1368,7 @@ internal static partial class TestCommand
 			ObjectDirectory = Path.Combine(directory, "obj"),
 			OutputDirectory = directory,
 			Configuration = configuration,
-			// the host starts a thread of its own
+			// the host starts a thread of its own (but as asm.js, which has none: there the option does nothing)
 			Threads = true
 		};
 		request.Sources.Add(test.LibraryHost!);
@@ -1514,6 +1539,7 @@ internal static partial class TestCommand
 			{
 				Output = outputType != "library" ? OutputKind.Executable : outputLibrary == "static" ? OutputKind.StaticLibrary : OutputKind.DynamicLibrary,
 				LibraryHost = libraryHost,
+				NamesLibraryKind = outputLibrary.Length != 0,
 				MaxEmbeddedResourceSize = resourceLimit,
 				Reflectable = CommandLine.SplitNames(Property("IL2XReflect") ?? ""),
 				ExpectedDiagnostics = (Property("IL2XExpectedDiagnostics") ?? "").Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries),

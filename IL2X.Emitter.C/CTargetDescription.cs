@@ -195,11 +195,12 @@ public sealed class CTargetDescription : TargetDescription
 			reason = outputProblem;
 			return false;
 		}
-		// The compilers of the systems of a machine write a library of either kind. The libraries of the
-		// hosted platforms are a step of their own.
-		if (IsLibrary && Compiler is { } named && named is not (CCompiler.Msvc or CCompiler.Clang or CCompiler.Gcc))
+		// The compilers of the systems of a machine write a library of either kind, and the compilers of the
+		// hosted platforms a static one. The dynamic kind of wasm and asm.js, a module a page or a script
+		// loads, is not there yet (nacl and pnacl have no dynamic kind: Platform.ProblemWith above).
+		if (Output == OutputKind.DynamicLibrary && Compiler is { } named && Toolchains.HostedPlatform.IsHosted(named))
 		{
-			reason = LibraryNotYet("--compiler " + Toolchains.HostedPlatform.CompilerName(named));
+			reason = LibraryNotYet("the dynamic kind with --compiler " + Toolchains.HostedPlatform.CompilerName(named));
 			return false;
 		}
 		// The functions of SVE in il2x_simd.h take a vector of NEON for one of SVE of the same size, which needs
