@@ -181,113 +181,7 @@ internal sealed class HostedToolchain : CToolchain
 			objects.AddRange(request.Sources.Select(source => Path.Combine(request.ObjectDirectory, Path.GetFileNameWithoutExtension(source) + objectExtension)));
 		}
 
-		if (request.Output == OutputKind.StaticLibrary) return ArchiveProgram(request, tool, objects, output);
 		return Link(request, tool, objects, output);
-	}
-
-	// What the link of a program of Emscripten names besides its files (see Link for the reasons). A host that
-	// is linked with a static library names the same, since they are settings of the whole program.
-	private const string wasmMemory = " -sINITIAL_MEMORY=67108864 -sALLOW_MEMORY_GROWTH=1 -sSTACK_SIZE=1048576";
-	private static readonly string asmJsMemory = " -sINITIAL_MEMORY=" + AsmJsMemory + " -sTOTAL_STACK=1048576";
-	private const string wasmThreads = " -pthread -sPTHREAD_POOL_SIZE=8 -sDEFAULT_PTHREAD_STACK_SIZE=1048576";
-	private const string asmJsSettings = " -sWASM=0 -sPRECISE_F32=1 -sALIASING_FUNCTION_POINTERS=0";
-	private const string asmJsRandomFileName = "il2x_random_emscripten.js";
-
-	/// <summary>The archiver of the SDK, which stands next to its compiler.</summary>
-	private static string? FindArchiver(CCompiler compiler, string tool, out string archiverName)
-	{
-		string driverName = Path.GetFileNameWithoutExtension(tool);
-		archiverName = compiler switch
-		{
-			CCompiler.Wasm or CCompiler.AsmJs => "emar",
-			CCompiler.PNaCl => "pnacl-ar",
-			// x86_64-nacl-clang or x86_64-nacl-gcc: the archiver has the prefix of the driver
-			_ => driverName[..(driverName.LastIndexOf('-') + 1)] + "ar"
-		};
-		return FindSiblingTool(tool, archiverName);
-	}
-
-	/// <summary>
-	/// A static library: the objects of the program in one archive, lib&lt;Name&gt;.a, which a host application
-	/// is linked with by the same compiler. An archive carries none of what the link of a program names, so
-	/// the result says what the link of the host names behind the library: the libraries the program was to
-	/// be linked with, and the settings and libraries the link of an executable has (<see cref="Link"/>).
-	/// </summary>
-	private CBuildResult ArchiveProgram(CBuildRequest request, string tool, List<string> objects, StringBuilder output)
-	{
-		string? archiver = FindArchiver(compiler, tool, out string archiverName);
-		if (archiver == null) return new CBuildResult(false, null, output + $"\n{archiverName} was not found next to {Path.GetFileName(tool)}");
-
-		string library = Path.Combine(request.OutputDirectory, "lib" + request.Name + ".a");
-		// ar adds to an archive that exists
-		if (File.Exists(library)) File.Delete(library);
-
-		// A program has an object for every type, and the command line of a process on Windows ends at 32767
-		// characters: the archive is filled a part of the objects at a time.
-		const int Most = 16000;
-		var part = new StringBuilder();
-		var parts = new List<string>();
-		foreach (string file in objects)
-		{
-			string quoted = " \"" + file.Replace('\\', '/') + "\"";
-			if (part.Length != 0 && part.Length + quoted.Length > Most)
-			{
-				parts.Add(part.ToString());
-				part.Clear();
-			}
-			part.Append(quoted);
-		}
-		if (part.Length != 0) parts.Add(part.ToString());
-		foreach (string files in parts)
-		{
-			var (exitCode, text) = Run(archiver, "rcs \"" + library.Replace('\\', '/') + "\"" + files, request.ObjectDirectory, ToolEnvironment(request.ObjectDirectory));
-			output.Append(text);
-			if (exitCode != 0) return new CBuildResult(false, null, output.ToString());
-		}
-
-		var hostLibraries = new List<string>(request.Libraries);
-		var hostCompileOptions = new List<string>();
-		static IEnumerable<string> Each(string options) => options.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-		// The data files of a program of Emscripten are part of its link (see Link): the link of the host names
-		// them, where they lie after the build, next to the library.
-		if (compiler is CCompiler.Wasm or CCompiler.AsmJs)
-		{
-			foreach (var (_, relativePath) in request.DataFiles)
-			{
-				hostLibraries.Add(compiler == CCompiler.AsmJs ? "--embed-file" : "--preload-file");
-				hostLibraries.Add(Path.Combine(request.OutputDirectory, relativePath).Replace('\\', '/') + "@/il2x/" + relativePath.Replace('\\', '/'));
-			}
-		}
-		switch (compiler)
-		{
-			case CCompiler.Wasm:
-				hostLibraries.AddRange(Each(wasmMemory));
-				if (request.Threads)
-				{
-					// Emscripten asks that every file of a program with threads is compiled with -pthread
-					hostLibraries.AddRange(Each(wasmThreads));
-					hostCompileOptions.Add("-pthread");
-				}
-				break;
-			case CCompiler.AsmJs:
-			{
-				// the source of random numbers of the runtime is a function of JavaScript, which the link of the host names
-				string random = Path.Combine(request.OutputDirectory, asmJsRandomFileName);
-				File.WriteAllText(random, AsmJsRandomJsLibrary);
-				hostLibraries.AddRange(Each(asmJsSettings));
-				hostLibraries.AddRange(Each(asmJsMemory));
-				hostLibraries.Add("--js-library");
-				hostLibraries.Add(random.Replace('\\', '/'));
-				break;
-			}
-			case CCompiler.PNaCl:
-				hostLibraries.Add("-lpthread");
-				break;
-			default:
-				hostLibraries.AddRange(["-lm", "-lnacl", "-lpthread"]);
-				break;
-		}
-		return new CBuildResult(true, library, output.ToString()) { HostLibraries = hostLibraries, HostCompileOptions = hostCompileOptions };
 	}
 
 	private CBuildResult Link(CBuildRequest request, string tool, List<string> objects, StringBuilder output)
@@ -305,9 +199,11 @@ internal sealed class HostedToolchain : CToolchain
 			// recursion such as System.Text.Json's cycle check overflowed the main stack.
 			// asm.js: a growable heap turns the output into "almost asm" (no "use asm", not validated), so its
 			// heap is fixed (AsmJsMemory); fastcomp names the stack size TOTAL_STACK.
-			string memory = compiler == CCompiler.AsmJs ? asmJsMemory : wasmMemory;
+			string memory = compiler == CCompiler.AsmJs
+				? " -sINITIAL_MEMORY=" + AsmJsMemory + " -sTOTAL_STACK=1048576"
+				: " -sINITIAL_MEMORY=67108864 -sALLOW_MEMORY_GROWTH=1 -sSTACK_SIZE=1048576";
 			// Real OS threads: -pthread (SharedArrayBuffer), Wasm only. Asm.js uses IL2X_THREAD_EMULATION (no -pthread).
-			string threads = request.Threads && compiler == CCompiler.Wasm ? wasmThreads : "";
+			string threads = request.Threads && compiler == CCompiler.Wasm ? " -pthread -sPTHREAD_POOL_SIZE=8 -sDEFAULT_PTHREAD_STACK_SIZE=1048576" : "";
 			// The asm.js optimizer and "use asm" emission run at link time, so the link gets the -O level too.
 			// The asm.js artifact is tested in a page of Firefox (see HostedBrowserRunner); -sENVIRONMENT=web,node
 			// lets it start under Node as well, which no test does.
@@ -329,7 +225,7 @@ internal sealed class HostedToolchain : CToolchain
 			 * names of the functions that are too large and then deleted. */
 			string asmJs = compiler == CCompiler.AsmJs
 				? (request.Configuration == CBuildConfiguration.Release ? " -O" + request.OptimizationLevel : " -O1")
-					+ asmJsSettings + " --emit-symbol-map"
+					+ " -sWASM=0 -sPRECISE_F32=1 -sALIASING_FUNCTION_POINTERS=0 --emit-symbol-map"
 				: "";
 			string commonLink = " -sEXIT_RUNTIME=1" + memory + threads + asmJs
 				+ string.Concat(request.Libraries.Select(library => " \"" + library + "\""));
@@ -352,7 +248,7 @@ internal sealed class HostedToolchain : CToolchain
 			string jsLibrary = "";
 			if (compiler == CCompiler.AsmJs)
 			{
-				string libraryPath = Path.Combine(request.ObjectDirectory, asmJsRandomFileName);
+				string libraryPath = Path.Combine(request.ObjectDirectory, "il2x_random_emscripten.js");
 				File.WriteAllText(libraryPath, AsmJsRandomJsLibrary);
 				jsLibrary = " --js-library \"" + libraryPath.Replace('\\', '/') + "\"";
 			}
@@ -435,7 +331,15 @@ internal sealed class HostedToolchain : CToolchain
 		if (!IsAvailable(out string problem)) return new CBuildResult(false, null, problem);
 
 		string tool = LocateDriver()!;
-		string? archiver = FindArchiver(compiler, tool, out string archiverName);
+		string driverName = Path.GetFileNameWithoutExtension(tool);
+		string archiverName = compiler switch
+		{
+			CCompiler.Wasm or CCompiler.AsmJs => "emar",
+			CCompiler.PNaCl => "pnacl-ar",
+			// x86_64-nacl-clang or x86_64-nacl-gcc: the archiver has the prefix of the driver
+			_ => driverName[..(driverName.LastIndexOf('-') + 1)] + "ar"
+		};
+		string? archiver = FindSiblingTool(tool, archiverName);
 		if (archiver == null) return new CBuildResult(false, null, $"{archiverName} was not found next to {Path.GetFileName(tool)}");
 
 		Directory.CreateDirectory(request.ObjectDirectory);

@@ -2,8 +2,8 @@
 
   <!--
     The program of the LibraryShutdownThreads test (two threads that run until the host asks the program to
-    end) and the host application of the LibraryShutdown test, with the program built as a static library,
-    the one kind every compiler writes.
+    end) and the host application of the LibraryShutdown test, with the program built as a static library:
+    the program, its threads and the runtime are then part of the host application itself.
   -->
   <PropertyGroup>
     <IL2XOutputType>library</IL2XOutputType>

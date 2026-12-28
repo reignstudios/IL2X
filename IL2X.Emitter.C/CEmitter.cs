@@ -214,8 +214,7 @@ public sealed partial class CEmitter : IEmitter
 				result.Library = new BuiltLibrary(toolchain.Name, build.ExecutablePath!, header, build.HostLibraries)
 				{
 					Dynamic = target.Output == OutputKind.DynamicLibrary,
-					ImportLibrary = build.ImportLibrary,
-					HostCompileOptions = build.HostCompileOptions
+					ImportLibrary = build.ImportLibrary
 				};
 				if (request.DataFiles.Count != 0)
 				{

@@ -127,7 +127,7 @@ public enum OutputKind
 
 	/// <summary>
 	/// A library a host application loads when it runs: a .dll, .so or .dylib, a jar without a class to start. The kind a library has unless the static one is asked
-	/// for, on every platform that has it (<see cref="PlatformDescription.HasDynamicLibraries"/>).
+	/// for.
 	/// </summary>
 	DynamicLibrary,
 

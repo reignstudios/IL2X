@@ -6,20 +6,12 @@
  * of the program and two arguments. The second argument has characters outside ASCII, as UTF-8. The host
  * returns what IL2X_Main returned, which is what Main of the program returned.
  *
- * A program of Emscripten that is built without threads has none to start (asm.js): there the host calls
- * IL2X_Main on its only thread (HOST_ONE_THREAD).
- *
  * 'il2x test' builds this file with the compiler of the run (the LibraryHost item of the project).
  */
 #include <stdio.h>
 #include "il2x_library.h"
 
-#if defined(__EMSCRIPTEN__) && !defined(__EMSCRIPTEN_PTHREADS__)
-#define HOST_ONE_THREAD
-#endif
-
-#if defined(HOST_ONE_THREAD)
-#elif defined(_WIN32)
+#if defined(_WIN32)
 __declspec(dllimport) void* __stdcall CreateThread(void* security, size_t stackSize, unsigned long (__stdcall *start)(void*), void* parameter, unsigned long flags, unsigned long* id);
 __declspec(dllimport) unsigned long __stdcall WaitForSingleObject(void* handle, unsigned long milliseconds);
 __declspec(dllimport) int __stdcall CloseHandle(void* handle);
@@ -44,8 +36,7 @@ static void host_run(void)
 	host_result = IL2X_Main(3, arguments);
 }
 
-#if defined(HOST_ONE_THREAD)
-#elif defined(_WIN32)
+#if defined(_WIN32)
 static unsigned long __stdcall host_thread(void* parameter)
 {
 	(void)parameter;
@@ -63,11 +54,6 @@ static void* host_thread(void* parameter)
 
 int main(void)
 {
-#if defined(HOST_ONE_THREAD)
-	printf("host: calls IL2X_Main on its only thread\n");
-	fflush(stdout);
-	host_run();
-#else
 #if defined(_WIN32)
 	void* thread;
 #else
@@ -93,7 +79,6 @@ int main(void)
 		return 1;
 	}
 	pthread_join(thread, 0);
-#endif
 #endif
 
 	printf("host: IL2X_Main returned %d\n", host_result);

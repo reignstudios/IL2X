@@ -99,17 +99,16 @@ internal static class PublishCommand
 		                                 exe                  a program that starts itself
 		                                 library              a library a host application loads, which
 		                                                      runs the program by calling IL2X_Main
-		                               A library of msvc, clang, gcc, llvm and the compilers of the hosted
-		                               platforms is written next to its header il2x_library.h, and the run
-		                               says what the host application is linked with. With --compiler javac
-		                               the library is the jar without a class to start: a host has it on
-		                               its class path and calls IL2X.Main.IL2X_Main(String[]).
+		                               A library of msvc, clang, gcc and llvm is written next to its header
+		                               il2x_library.h, and the run says what the host application is linked
+		                               with. With --compiler javac the library is the jar without a class
+		                               to start: a host has it on its class path and calls
+		                               IL2X.Main.IL2X_Main(String[]). An error for the hosted platforms
+		                               (wasm, asmjs, nacl, pnacl), which build executables only.
 		  --output-library <dynamic|static>
-		                               The kind of a library (default: dynamic; static for the hosted
-		                               platforms wasm-2.0, asmjs, nacl and pnacl, where a library is static
-		                               only and dynamic is an error). An error
-		                               without --output-type library, and with --compiler javac, whose
-		                               library is a jar.
+		                               The kind of a library (default: dynamic). An error without
+		                               --output-type library, and with --compiler javac, whose library is a
+		                               jar.
 		  --platform <name>            The system the program is for, with its version: the program uses only
 		                               what that version has, and nothing newer is looked for when it runs.
 		                                 auto                 the system of this machine in its version
@@ -598,10 +597,6 @@ internal static class PublishCommand
 					: library.HostLibraries.Count == 0
 						? "  a host application links the library and nothing more for it"
 						: "  a host application links the library and, behind it: " + string.Join(' ', library.HostLibraries.Select(entry => entry.Contains(' ') ? "\"" + entry + "\"" : entry)));
-				if (library.HostCompileOptions.Count != 0)
-				{
-					Console.WriteLine("  and every file of the host is compiled with: " + string.Join(' ', library.HostCompileOptions));
-				}
 			}
 			foreach (string file in emitted.PackageFiles) Console.WriteLine($"  with it: {file} ({new FileInfo(file).Length} bytes)");
 		}

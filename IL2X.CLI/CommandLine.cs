@@ -261,9 +261,9 @@ internal sealed class OutputOptions
 
 	/// <summary>
 	/// Reads the two together. Without <c>--output-type</c> the output is an executable. A library is dynamic
-	/// unless <c>--output-library</c> says otherwise, and static for a platform that has no dynamic ones (nacl,
-	/// pnacl). <c>--output-library</c> without a library, with the Java target, whose library is a jar, and as
-	/// dynamic for a platform without dynamic libraries are errors.
+	/// unless <c>--output-library</c> says otherwise. <c>--output-library</c> without a library and with the
+	/// Java target, whose library is a jar, are errors, and so is a library of either kind for a platform that
+	/// builds none (the hosted platforms).
 	/// </summary>
 	public OutputKind Resolve(SystemChoice system)
 	{
@@ -284,8 +284,8 @@ internal sealed class OutputOptions
 		if (kind != null && system.Target == EmitTarget.Java) throw new UsageException("--output-library cannot be used with --compiler javac: a library of the Java target is a jar, which is one kind");
 		if (!isLibrary) return OutputKind.Executable;
 
-		var output = kind ?? (system.Platform.HasDynamicLibraries ? OutputKind.DynamicLibrary : OutputKind.StaticLibrary);
-		if (system.Platform.ProblemWith(output) is { } noSuchKind) throw new UsageException(noSuchKind);
+		var output = kind ?? OutputKind.DynamicLibrary;
+		if (system.Platform.ProblemWith(output) is { } noLibrary) throw new UsageException(noLibrary);
 		return output;
 	}
 }

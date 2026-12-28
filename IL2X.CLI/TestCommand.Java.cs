@@ -229,7 +229,7 @@ internal static partial class TestCommand
 			description.Reflectable.AddRange(test.Reflectable);
 
 			var target = new JavaTargetDescription { Platform = system.Platform, Architecture = system.Architecture, Version = system.Java };
-			if (test.Output != OutputKind.Executable) target.Output = test.OutputFor(system.Platform);
+			if (test.Output != OutputKind.Executable) target.Output = test.Output;
 			description.Target = target;
 
 			CompilationResult result;

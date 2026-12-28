@@ -67,8 +67,7 @@ public sealed partial class CEmitter
 			if (entry.ParameterTypes.Count == 0) code.Append("void");
 			code.Append(")\n{\n\t");
 			if (entry.ReturnType.Kind != ResolvedTypeKind.Void) code.Append("return ");
-			// with emulated threads (asm.js) a method takes a frame, and native code reaches it through a function with the parameters of C
-			code.Append(entry.NeedsManagedEntryStub ? names.ManagedEntryStub(entry) : names.Method(entry)).Append('(');
+			code.Append(names.Method(entry)).Append('(');
 			for (int index = 0; index != entry.ParameterTypes.Count; ++index)
 			{
 				if (index != 0) code.Append(", ");

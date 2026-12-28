@@ -1,7 +1,0 @@
-host: calls IL2X_Main on its only thread
-program: 2 arguments
-program: argument 0 is 'first'
-program: argument 1 is 'second \u00E4\u20AC'
-program: kept the newest 1000 of its nodes
-program: the kept nodes are intact
-host: IL2X_Main returned 42

@@ -82,12 +82,10 @@ public sealed class PlatformDescription : IEquatable<PlatformDescription>
 	public bool IsHosted => System is PlatformSystem.Wasm or PlatformSystem.AsmJs or PlatformSystem.NaCl or PlatformSystem.PNaCl;
 
 	/// <summary>
-	/// A program for the platform can be a library its host loads when it runs (<see cref="OutputKind.DynamicLibrary"/>).
-	/// Where it cannot (the hosted platforms), a library is static, and that is the kind it has when none is
-	/// named. Native Client has no dynamic libraries. For wasm and asm.js IL2X writes none: what a page loads
-	/// there is the script of a host application that is linked with the library.
+	/// A program for the platform can be built as a library a host application runs (<c>--output-type library</c>),
+	/// of either kind. The hosted platforms build executables only (a decision of the owner, 2026-12-28).
 	/// </summary>
-	public bool HasDynamicLibraries => !IsHosted;
+	public bool BuildsLibraries => !IsHosted;
 
 	/// <summary>
 	/// Whether the platform is a version of the system this machine runs. A program for a system of a machine
@@ -314,14 +312,12 @@ public sealed class PlatformDescription : IEquatable<PlatformDescription>
 
 	/// <summary>
 	/// What keeps a program for this platform from being written as <paramref name="output"/>
-	/// (<c>--output-type</c>, <c>--output-library</c>), or null when there is nothing: a library a host loads
-	/// when it runs, for a platform that has none.
+	/// (<c>--output-type</c>, <c>--output-library</c>), or null when there is nothing: a library of either
+	/// kind, for a platform that builds none (<see cref="BuildsLibraries"/>).
 	/// </summary>
 	public string? ProblemWith(OutputKind output) =>
-		output != OutputKind.DynamicLibrary || HasDynamicLibraries ? null
-			: System is PlatformSystem.Wasm or PlatformSystem.AsmJs
-				? $"--output-library dynamic is not for the platform {Id}: a library is static there, also without --output-library, and what a page loads is the script of a host application that is linked with it"
-				: $"--output-library dynamic is not for the platform {Id}, which has no dynamic libraries: a library is static there, also without --output-library";
+		output == OutputKind.Executable || BuildsLibraries ? null
+			: $"--output-type library is not for the platform {Id}: the hosted platforms ({string.Join(", ", All.Where(platform => platform.IsHosted).Select(platform => platform.SystemName).Distinct())}) build executables only. A library is for Windows, Linux and macOS (the C compilers and --compiler llvm) and for the Java target (--compiler javac)";
 
 	public bool Equals(PlatformDescription? other) => other != null && Id == other.Id;
 	public override bool Equals(object? obj) => Equals(obj as PlatformDescription);

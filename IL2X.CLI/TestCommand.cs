@@ -53,9 +53,9 @@ internal static partial class TestCommand
 		(<LibraryHost Include="Host.c" />): that file is built with the compiler of the run and linked
 		with the library, and the host is what is run and compared. A dynamic library is copied next to
 		the host. With <IL2XLibraryHostLoads>true the host is built without the library and loads it
-		itself when it runs (LoadLibrary, dlopen). A project that names no kind is built as the kind publish writes when none is named
-		(static for the hosted platforms). A run for a platform that has no library of the kind the
-		project names skips the test.
+		itself when it runs (LoadLibrary, dlopen). A project that names no kind is built as the kind
+		publish writes when none is named, the dynamic one. A run for a hosted platform skips the test:
+		those platforms build executables only.
 		A library test of the Java target names a Java file (<LibraryHost Include="Host.java" />, a
 		class Host without a package): a run with --compiler javac compiles it against the jar with the
 		javac of the Java that runs the tests and starts its main with the jar on the class path. Such a
@@ -211,17 +211,6 @@ internal static partial class TestCommand
 		/// of publish give them). A library is tested through the application that hosts it: <see cref="LibraryHost"/>.
 		/// </summary>
 		public OutputKind Output { get; init; } = OutputKind.Executable;
-
-		/// <summary>
-		/// What the program is built as for a platform: <see cref="Output"/>, but for a library whose project
-		/// names no kind (no IL2XOutputLibrary), which is the kind the platform has when none is named, as in
-		/// publish: a static one where there are no dynamic libraries (the hosted platforms).
-		/// </summary>
-		public OutputKind OutputFor(PlatformDescription platform) =>
-			Output == OutputKind.DynamicLibrary && !NamesLibraryKind && !platform.HasDynamicLibraries ? OutputKind.StaticLibrary : Output;
-
-		/// <summary>The project says which kind of library the program is built as (IL2XOutputLibrary).</summary>
-		public bool NamesLibraryKind { get; init; }
 
 		/// <summary>
 		/// The C source of the application that hosts a test built as a library (the LibraryHost item). It is
@@ -639,10 +628,12 @@ internal static partial class TestCommand
 				string label = $"{test.Name} [{toolchain}{(chrome ? "/chrome" : "")}, {variant.Name}]";
 
 				// skip before compiling when the test cannot run in this configuration
-				string unrunnable;
-				bool runnable = compiler is CCompiler tested
-					? HostedPlatform.CanRunTest(test.Name, tested, variant.GarbageCollector, portableGcRootingOverride ?? CTargetDescription.PortableGcRootingForCompiler(tested), out unrunnable)
-					: CanRunLlvmTest(test.Name, variant.GarbageCollector, preciseRoots, out unrunnable);
+				string unrunnable = NoLibraries;
+				// a library, for a platform that builds none: one reason for every such test, whatever else it needs
+				bool runnable = (test.Output == OutputKind.Executable || platform.BuildsLibraries)
+					&& (compiler is CCompiler tested
+						? HostedPlatform.CanRunTest(test.Name, tested, variant.GarbageCollector, portableGcRootingOverride ?? CTargetDescription.PortableGcRootingForCompiler(tested), out unrunnable)
+						: CanRunLlvmTest(test.Name, variant.GarbageCollector, preciseRoots, out unrunnable));
 				if (runnable && !platform.IsWindows && !(compiler is CCompiler ofHost && HostedPlatform.IsHosted(ofHost))
 					&& WindowsOnlyTests.TryGetValue(test.Name, out string? windowsOnly))
 				{
@@ -653,12 +644,6 @@ internal static partial class TestCommand
 				{
 					runnable = false;
 					unrunnable = windowsLibrary;
-				}
-				// a kind of library the platform does not have
-				if (runnable && platform.ProblemWith(test.OutputFor(platform)) is { } noSuchKind)
-				{
-					runnable = false;
-					unrunnable = noSuchKind;
 				}
 				// the package of --jit is an executable: publish refuses a library with it
 				if (runnable && jit && test.Output != OutputKind.Executable)
@@ -671,12 +656,6 @@ internal static partial class TestCommand
 				{
 					runnable = false;
 					unrunnable = "a library with a host application written in Java (--compiler javac)";
-				}
-				if (runnable && test.Output != OutputKind.Executable && compiler is CCompiler ofLibrary
-					&& HostedPlatform.LibraryHostProblem(test.Name, ofLibrary) is { } noHost)
-				{
-					runnable = false;
-					unrunnable = noHost;
 				}
 				if (!runnable)
 				{
@@ -804,7 +783,7 @@ internal static partial class TestCommand
 					if (test.MaxEmbeddedResourceSize is long resourceLimit) llvmTarget.MaxEmbeddedResourceSize = resourceLimit;
 				}
 
-				description.Target.Output = test.OutputFor(platform);
+				description.Target.Output = test.Output;
 
 				CompilationResult result;
 				try
@@ -1036,6 +1015,9 @@ internal static partial class TestCommand
 	{
 		["LibraryImport"] = "LibraryImport calls functions of the C runtime of Windows (msvcrt.dll) and of kernel32.dll"
 	};
+
+	/// <summary>Why a test of library output is skipped in a run for a hosted platform.</summary>
+	private const string NoLibraries = "not for this platform: a library, and the hosted platforms (wasm, asmjs, nacl, pnacl) build executables only";
 
 	/// <summary>
 	/// Library tests whose host calls what only a library for Windows has, with the reason they are skipped for
@@ -1478,7 +1460,7 @@ internal static partial class TestCommand
 			ObjectDirectory = Path.Combine(directory, "obj"),
 			OutputDirectory = directory,
 			Configuration = configuration,
-			// the host starts a thread of its own (but as asm.js, which has none: there the option does nothing)
+			// the host starts a thread of its own
 			Threads = true
 		};
 		request.Sources.Add(test.LibraryHost!);
@@ -1668,7 +1650,6 @@ internal static partial class TestCommand
 				HostLoadsLibrary = hostLoads,
 				Output = outputType != "library" ? OutputKind.Executable : outputLibrary == "static" ? OutputKind.StaticLibrary : OutputKind.DynamicLibrary,
 				LibraryHost = libraryHost,
-				NamesLibraryKind = outputLibrary.Length != 0,
 				MaxEmbeddedResourceSize = resourceLimit,
 				Reflectable = CommandLine.SplitNames(Property("IL2XReflect") ?? ""),
 				ExpectedDiagnostics = (Property("IL2XExpectedDiagnostics") ?? "").Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries),

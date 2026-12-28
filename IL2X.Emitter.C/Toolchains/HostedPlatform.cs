@@ -232,20 +232,6 @@ public static class HostedPlatform
 		return false;
 	}
 
-	/// <summary>
-	/// Null, or why the application that hosts a library test cannot do on a hosted platform what the test is
-	/// about. The hosts of the shutdown tests ask the program to end from a second thread while Main runs,
-	/// and an asm.js program has one thread.
-	/// </summary>
-	public static string? LibraryHostProblem(string testName, CCompiler compiler)
-	{
-		if (compiler == CCompiler.AsmJs && testName.StartsWith("LibraryShutdown", StringComparison.Ordinal))
-		{
-			return "an asm.js program has one thread, so the host has none to call IL2X_Shutdown on while Main of the program runs";
-		}
-		return null;
-	}
-
 	/// <summary>Maps internal test project names to the host features they need beyond portable C.</summary>
 	public static HostedCapabilities RequiredCapabilities(string testName) => testName switch
 	{

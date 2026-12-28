@@ -14,21 +14,11 @@
  * The host prints nothing between the start and the end, and every number it prints is the same in every
  * run: the output does not depend on which thread ran when.
  *
- * A program of Emscripten that is built without threads has one thread (asm.js): there the host calls
- * IL2X_Main on it, and makes all its calls inside host_ready, the function Main of the program calls, since
- * that is the only time the host runs while Main does (HOST_ONE_THREAD). The first thread is then the thread
- * of the program and does not say that it is done calling.
- *
  * 'il2x test' builds this file with the compiler of the run (the LibraryHost item of the project).
  */
 #include <stdio.h>
-#include <stdlib.h>
 #include <stddef.h>
 #include "il2x_library.h"
-
-#if defined(__EMSCRIPTEN__) && !defined(__EMSCRIPTEN_PTHREADS__)
-#define HOST_ONE_THREAD
-#endif
 
 #if defined(_WIN32)
 __declspec(dllimport) void* __stdcall CreateThread(void* security, size_t stackSize, unsigned long (__stdcall *start)(void*), void* parameter, unsigned long flags, unsigned long* id);
@@ -159,11 +149,7 @@ double HOST_CDECL exports_weigh(int before, host_vec2 point, long long between, 
 host_vec3 HOST_EXPORT exports_transform(host_vec3 (HOST_CDECL *function)(host_vec3, int), host_vec3 value);
 host_large HOST_EXPORT exports_relay(host_large (HOST_CDECL *function)(host_large, host_mixed), host_large value, host_mixed other);
 
-#if defined(HOST_ONE_THREAD)
-#define HOST_THREADS 0
-#else
 #define HOST_THREADS 4       /* besides the first one */
-#endif
 #define HOST_CALLS 20000     /* of exports_count on each thread */
 #define HOST_BUILD_EVERY 1000
 #define HOST_BUILD_COUNT 20
@@ -174,10 +160,7 @@ static int host_result = -1;
 
 /* ---- the program says that Main runs ---- */
 
-static void host_calls(void);
-
-#if defined(HOST_ONE_THREAD)
-#elif defined(_WIN32)
+#if defined(_WIN32)
 static void* host_ready_event;
 #else
 static pthread_mutex_t host_ready_lock = PTHREAD_MUTEX_INITIALIZER;
@@ -188,9 +171,7 @@ static int host_is_ready = 0;
 /* called by Main of the program, on the thread IL2X_Main was called on */
 static void HOST_CDECL host_ready(void)
 {
-#if defined(HOST_ONE_THREAD)
-	host_calls();
-#elif defined(_WIN32)
+#if defined(_WIN32)
 	SetEvent(host_ready_event);
 #else
 	pthread_mutex_lock(&host_ready_lock);
@@ -200,7 +181,6 @@ static void HOST_CDECL host_ready(void)
 #endif
 }
 
-#if !defined(HOST_ONE_THREAD)
 static void host_wait_until_ready(void)
 {
 #if defined(_WIN32)
@@ -211,7 +191,6 @@ static void host_wait_until_ready(void)
 	pthread_mutex_unlock(&host_ready_lock);
 #endif
 }
-#endif
 
 static HOST_THREAD_RESULT host_program_thread(void* parameter)
 {
@@ -468,35 +447,43 @@ static void host_structs(void)
 		&& largeBack.weight == 8.5f && largeBack.tag == 1LL, arrived);
 }
 
-/* what the calls returned, for main to print when the program has ended */
-static char host_text[64];
-static int host_sum, host_written, host_applied, host_built, host_builds, host_differed;
-static double host_scaled;
-static long long host_counted;
-
-/*
- * Every call of the host, made while Main of the program runs: on the first thread while the program runs
- * on its own, or inside host_ready where the host has one thread. At the end it asks the program to end.
- */
-static void host_calls(void)
+int main(void)
 {
-	host_thread_id threads[HOST_THREADS + 1];
+	host_thread_id program;
+	host_thread_id threads[HOST_THREADS];
 	host_work work[HOST_THREADS + 1];
-	int index;
+	char text[64];
+	int sum, written, applied, built, builds, differed, index;
+	double scaled;
+	long long counted;
+
+	printf("host: calls IL2X_Main on a thread of its own\n");
+	fflush(stdout);
+
+#if defined(_WIN32)
+	host_ready_event = CreateEventA(0, 1, 0, 0);
+#endif
+	sprintf(host_ready_address, "%llu", (unsigned long long)(size_t)host_ready);
+	if (!host_start(&program, host_program_thread, 0))
+	{
+		printf("host: the thread of the program was not started\n");
+		return 1;
+	}
+	host_wait_until_ready();
 
 	/* every exported function once, from the first thread */
-	host_sum = exports_add(40, 2);
-	host_scaled = exports_scale(1.5, 4.0f);
-	host_written = exports_describe((unsigned char*)host_text, (int)sizeof(host_text), 1234567890123LL);
-	host_applied = exports_apply(1 /* Operation.Multiply */, 6, 7, host_change);
-	host_built = exports_build(HOST_BUILD_COUNT);
+	sum = exports_add(40, 2);
+	scaled = exports_scale(1.5, 4.0f);
+	written = exports_describe((unsigned char*)text, (int)sizeof(text), 1234567890123LL);
+	applied = exports_apply(1 /* Operation.Multiply */, 6, 7, host_change);
+	built = exports_build(HOST_BUILD_COUNT);
 	host_values();
 	host_structs();
 
 	/* and two of them from five threads at once */
 	for (index = 0; index != HOST_THREADS + 1; ++index)
 	{
-		work[index].built = host_built;
+		work[index].built = built;
 		work[index].builds = 0;
 		work[index].differed = 0;
 	}
@@ -505,68 +492,35 @@ static void host_calls(void)
 		if (!host_start(&threads[index], host_calling_thread, &work[index + 1]))
 		{
 			printf("host: a calling thread was not started\n");
-			exit(1);
+			return 1;
 		}
 	}
 	host_call(&work[0]);
 	for (index = 0; index != HOST_THREADS; ++index) host_join(threads[index]);
 
-	host_counted = exports_count(0);
-	host_builds = 0;
-	host_differed = 0;
+	counted = exports_count(0);
+	builds = 0;
+	differed = 0;
 	for (index = 0; index != HOST_THREADS + 1; ++index)
 	{
-		host_builds += work[index].builds;
-		host_differed += work[index].differed;
+		builds += work[index].builds;
+		differed += work[index].differed;
 	}
 
-#if !defined(HOST_ONE_THREAD)
 	/* the first thread is done calling too */
 	il2x_thread_detach();
-#endif
 
 	IL2X_Shutdown();
-}
-
-int main(void)
-{
-#if !defined(HOST_ONE_THREAD)
-	host_thread_id program;
-#endif
-
-#if defined(HOST_ONE_THREAD)
-	printf("host: calls IL2X_Main on its only thread\n");
-#else
-	printf("host: calls IL2X_Main on a thread of its own\n");
-#endif
-	fflush(stdout);
-
-#if defined(_WIN32)
-	host_ready_event = CreateEventA(0, 1, 0, 0);
-#endif
-	sprintf(host_ready_address, "%llu", (unsigned long long)(size_t)host_ready);
-#if defined(HOST_ONE_THREAD)
-	/* Main of the program calls host_ready, which makes the calls and asks the program to end */
-	host_program_thread(0);
-#else
-	if (!host_start(&program, host_program_thread, 0))
-	{
-		printf("host: the thread of the program was not started\n");
-		return 1;
-	}
-	host_wait_until_ready();
-	host_calls();
 	host_join(program);
-#endif
 
-	printf("host: exports_add(40, 2) = %d\n", host_sum);
-	printf("host: exports_scale(1.5, 4) = %.1f\n", host_scaled);
-	printf("host: exports_describe wrote %d bytes: %s\n", host_written, host_text);
-	printf("host: exports_apply(Multiply, 6, 7) and host_change = %d\n", host_applied);
+	printf("host: exports_add(40, 2) = %d\n", sum);
+	printf("host: exports_scale(1.5, 4) = %.1f\n", scaled);
+	printf("host: exports_describe wrote %d bytes: %s\n", written, text);
+	printf("host: exports_apply(Multiply, 6, 7) and host_change = %d\n", applied);
 	printf("host: %d of the other types of values came back wrong\n", host_wrong);
 	printf("host: %d of the calls with structs by value came back wrong\n", host_structs_wrong);
-	printf("host: exports_build(%d) = %d, and %d of %d calls on %d threads gave something else\n", HOST_BUILD_COUNT, host_built, host_differed, host_builds, HOST_THREADS + 1);
-	printf("host: exports_count says %d after %d calls on each of %d threads\n", (int)host_counted, HOST_CALLS, HOST_THREADS + 1);
+	printf("host: exports_build(%d) = %d, and %d of %d calls on %d threads gave something else\n", HOST_BUILD_COUNT, built, differed, builds, HOST_THREADS + 1);
+	printf("host: exports_count says %d after %d calls on each of %d threads\n", (int)counted, HOST_CALLS, HOST_THREADS + 1);
 	printf("host: IL2X_Main returned %d\n", host_result);
 	fflush(stdout);
 	return host_result;
