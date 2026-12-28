@@ -168,6 +168,13 @@ public abstract class TargetDescription
 	/// <summary>The program is written as a library (<see cref="Output"/>), not as an executable.</summary>
 	public bool IsLibrary => Output != OutputKind.Executable;
 
+	/// <summary>
+	/// Null, or why a method of a library cannot be exported under the name (the EntryPoint of
+	/// [UnmanagedCallersOnly]): the text that follows "... cannot be exported as 'name': ". Each target knows
+	/// what a name of its output can be and which names are its own.
+	/// </summary>
+	public virtual string? ExportNameProblem(string name) => null;
+
 	private const string libraryNotYet = "Library output (--output-type library) is not there yet for";
 
 	/// <summary>

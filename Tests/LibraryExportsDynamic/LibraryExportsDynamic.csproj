@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    The program and the host application of the LibraryExports test, with the program built as a dynamic
+    library, which is the kind of a library that names none: the exported methods are then the functions
+    the library shows, next to its entry points.
+  -->
+  <PropertyGroup>
+    <IL2XOutputType>library</IL2XOutputType>
+    <IL2XExpectedExitCode>31</IL2XExpectedExitCode>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="..\LibraryExports\Program.cs" Link="Program.cs" />
+    <LibraryHost Include="..\LibraryExports\Host.c" />
+  </ItemGroup>
+
+</Project>

@@ -18,7 +18,9 @@ public static class ThreadStarts
 	/// Whether one of the methods starts a thread: what makes a program one with threads. That is a call of
 	/// <see cref="ThreadStartNativeName"/> via <c>Thread.Start</c> / <c>UnsafeStart</c>, including the
 	/// ThreadPool/Task/Timer paths that call them. Merely using <c>Thread</c> (<c>CurrentThread</c>,
-	/// <c>Sleep</c>, …) does not count.
+	/// <c>Sleep</c>, …) does not count. A library with a method its host calls by name
+	/// (<see cref="ResolvedMethod.ExportName"/>) is a program with threads as well, whatever its own code
+	/// starts: the host may call such a method from any of its threads, and from several at once.
 	/// </summary>
 	public static bool CanStartThreads(IEnumerable<ResolvedMethod> methods)
 	{
@@ -30,6 +32,10 @@ public static class ThreadStarts
 
 			// Managed Thread.Start / UnsafeStart (they call the native above).
 			if (IsManagedThreadStart(method))
+				return true;
+
+			// the threads of a host
+			if (method.ExportName != null)
 				return true;
 		}
 		return false;

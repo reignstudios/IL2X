@@ -298,15 +298,25 @@ public sealed partial class CEmitter : IEmitter
 			+ " * which is expected to look at it, finish its work and return from Main. The call only makes the request and\n"
 			+ " * returns at once. Any thread may call it, any number of times, also before IL2X_Main is called and after it\n"
 			+ " * has returned.\n"
+			+ (Exports.Count != 0 ? ExportHeaderComment : "")
 			+ " */\n"
 			+ "#ifndef IL2X_EMBED_H\n#define IL2X_EMBED_H\n\n"
 			+ "#if defined(_WIN32)\n#include <stddef.h>\n#define IL2X_EMBED_CALL __cdecl\n#else\n#define IL2X_EMBED_CALL\n#endif\n\n"
+			+ ExportHeaderPart(functions: false)
 			+ "#ifdef __cplusplus\nextern \"C\" {\n#endif\n\n"
 			+ "int IL2X_EMBED_CALL IL2X_Main(int argc, char** argv);\n"
 			+ "#if defined(_WIN32)\nint IL2X_EMBED_CALL IL2X_MainW(int argc, wchar_t** argv);\n#endif\n"
 			+ "void IL2X_EMBED_CALL IL2X_Shutdown(void);\n\n"
+			+ ExportHeaderPart(functions: true)
 			+ "#ifdef __cplusplus\n}\n#endif\n\n"
 			+ "#endif\n";
+	}
+
+	private string ExportHeaderPart(bool functions)
+	{
+		var part = new StringBuilder();
+		AppendExportDeclarations(part, functions);
+		return part.ToString();
 	}
 
 	// ---- generation ----
@@ -1155,6 +1165,7 @@ public sealed partial class CEmitter : IEmitter
 				code.Append("__declspec(dllexport) void __cdecl IL2X_Shutdown(void);\n");
 				code.Append("#else\n__attribute__((visibility(\"default\"))) int IL2X_Main(int argc, char** argv);\n");
 				code.Append("__attribute__((visibility(\"default\"))) void IL2X_Shutdown(void);\n#endif\n");
+				AppendExportMarks(code);
 			}
 			// the request IL2X_Shutdown makes, which Environment.HasShutdownStarted reads where the program asks
 			unit.NativeHeaders.Add(CRuntimeFiles.ShutdownHeader);
@@ -1335,6 +1346,7 @@ public sealed partial class CEmitter : IEmitter
 			// It writes one number and nothing else: no lock, no code of the program, no call of the runtime.
 			// So it is right from any thread at any time, before the runtime has started and after it has ended.
 			code.Append("\nvoid IL2X_EMBED_CALL IL2X_Shutdown(void)\n{\n\til2x_shutdown_request = 1;\n}\n");
+			AppendExportFunctions(code);
 		}
 
 		names.Uses = null;
@@ -1480,6 +1492,7 @@ public sealed partial class CEmitter : IEmitter
 	private void WriteSingleFile(Dictionary<string, string> files)
 	{
 		var output = new StringBuilder(Banner);
+		if (ShowsThreadDetach) output.Append('\n').Append(ThreadDetachMarks);
 		var runtimeFiles = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 		AddRuntimeFiles(runtimeFiles);
 
@@ -1597,6 +1610,10 @@ public sealed partial class CEmitter : IEmitter
 		}
 
 		foreach (string file in needed.Distinct()) files[file] = CRuntimeFiles.Read(file);
+
+		// a host of a dynamic library with exported methods calls il2x_thread_detach, which is marked where it is defined
+		string nativeThreadSource = Path.ChangeExtension(CRuntimeFiles.NativeThreadHeader, ".c");
+		if (ShowsThreadDetach && files.TryGetValue(nativeThreadSource, out string? nativeThreads)) files[nativeThreadSource] = ThreadDetachMarks + nativeThreads;
 	}
 
 	// ---- build ----

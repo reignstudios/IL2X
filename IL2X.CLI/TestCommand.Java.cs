@@ -54,6 +54,8 @@ internal static partial class TestCommand
 		["HResultImports"] = NoNativeCode,
 		["Interop"] = NoNativeCode,
 		["InteropMemory"] = NoNativeCode,
+		["LibraryExports"] = HostInC,
+		["LibraryExportsDynamic"] = HostInC,
 		["LibraryHost"] = HostInC,
 		["LibraryHostDynamic"] = HostInC,
 		["LibraryShutdown"] = HostInC,

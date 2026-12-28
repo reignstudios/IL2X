@@ -106,6 +106,12 @@ public sealed class CompiledProgram
 	/// </summary>
 	public IReadOnlySet<ResolvedType> DynamicInterfaces { get; init; } = new HashSet<ResolvedType>();
 
+	/// <summary>
+	/// The methods a host of the library calls by name, in a run that writes a library; none in an executable
+	/// (see <see cref="LibraryExports.Find"/>).
+	/// </summary>
+	public IReadOnlyList<LibraryExport> Exports { get; init; } = [];
+
 	public OptimizationDescription Optimization { get; }
 
 	/// <summary>Reachable methods declared by a type.</summary>

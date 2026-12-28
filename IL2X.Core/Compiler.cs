@@ -213,6 +213,16 @@ public sealed class Compiler
 		// methods native code calls by name
 		roots.AddRange(FindNativeExports(loader, types));
 
+		// methods the host of a library calls by name: kept although no code of the program calls them. An
+		// executable has none, whatever its methods are marked with.
+		IReadOnlyList<LibraryExport> exports = [];
+		if (target.IsLibrary)
+		{
+			if (LibraryExports.Find(input, types, target, diagnostics) is not { } found) return null;
+			exports = found;
+			roots.AddRange(exports.Select(export => export.Entry));
+		}
+
 		// ---- lower and analyze ----
 		// Code that cannot be compiled does not stop the build unless asked to: like .NET Native AOT, the place
 		// is replaced by code that throws when it is reached, and reported as a warning. Programs carry code
@@ -292,6 +302,7 @@ public sealed class Compiler
 			ModuleInitializers = analyzer.ModuleInitializers,
 			FinalizerStarter = analyzer.FinalizerStarter,
 			NativeThreadStarter = analyzer.NativeThreadStarter,
+			Exports = exports,
 			DynamicCastStarter = analyzer.DynamicCastStarter,
 			DynamicInterfaces = analyzer.DynamicInterfaces
 		};

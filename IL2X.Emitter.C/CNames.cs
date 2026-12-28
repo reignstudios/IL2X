@@ -37,6 +37,9 @@ internal sealed class CNames
 			methodNames.Add(method, exported);
 		}
 
+		// and the functions a host of the library calls, which the file of the entry points defines
+		foreach (var export in program.Exports) globals.Add(export.Name);
+
 		// assign names in program order so output is the same on every run
 		foreach (var type in program.UsedTypes) Type(type);
 		foreach (var method in program.Methods) Method(method);

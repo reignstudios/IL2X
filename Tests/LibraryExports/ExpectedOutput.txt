@@ -1,0 +1,10 @@
+host: calls IL2X_Main on a thread of its own
+program: started
+program: counted 100000 in 100001 calls
+host: exports_add(40, 2) = 42
+host: exports_scale(1.5, 4) = 6.0
+host: exports_describe wrote 20 bytes: number 1234567890123
+host: exports_apply(Multiply, 6, 7) and host_change = 43
+host: exports_build(20) = 661456, and 0 of 100 calls on 5 threads gave something else
+host: exports_count says 100000 after 20000 calls on each of 5 threads
+host: IL2X_Main returned 31
