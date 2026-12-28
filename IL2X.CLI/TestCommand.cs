@@ -49,8 +49,8 @@ internal static partial class TestCommand
 		(<LibraryHost Include="Host.c" />): that file is built with the compiler of the run and linked
 		with the library, and the host is what is run and compared. A dynamic library is copied next to
 		the host. A project that names no kind is built as the kind publish writes when none is named
-		(static for nacl and pnacl). A run whose compiler writes no library yet, or not that kind, skips
-		the test.
+		(static for the hosted platforms). A run whose compiler writes no library yet skips the test,
+		and so does a run for a platform that has no library of the kind the project names.
 		A test for a program the compiler has to refuse lists the errors (<IL2XExpectedErrors>, one per
 		line as printed): it passes when no executable is built and every one of them was given.
 		A test of something only a special build of the runtime can show names the preprocessor
@@ -198,7 +198,7 @@ internal static partial class TestCommand
 		/// <summary>
 		/// What the program is built as for a platform: <see cref="Output"/>, but for a library whose project
 		/// names no kind (no IL2XOutputLibrary), which is the kind the platform has when none is named, as in
-		/// publish: a static one where there are no dynamic libraries (nacl, pnacl).
+		/// publish: a static one where there are no dynamic libraries (the hosted platforms).
 		/// </summary>
 		public OutputKind OutputFor(PlatformDescription platform) =>
 			Output == OutputKind.DynamicLibrary && !NamesLibraryKind && !platform.HasDynamicLibraries ? OutputKind.StaticLibrary : Output;

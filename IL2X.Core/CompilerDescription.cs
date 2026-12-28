@@ -126,8 +126,7 @@ public enum OutputKind
 	Executable,
 
 	/// <summary>
-	/// A library a host application loads when it runs: a .dll, .so or .dylib, a .js module that does not
-	/// start by itself, a jar without a class to start. The kind a library has unless the static one is asked
+	/// A library a host application loads when it runs: a .dll, .so or .dylib, a jar without a class to start. The kind a library has unless the static one is asked
 	/// for, on every platform that has it (<see cref="PlatformDescription.HasDynamicLibraries"/>).
 	/// </summary>
 	DynamicLibrary,
@@ -189,7 +188,7 @@ public abstract class TargetDescription
 	/// commit that makes the target write libraries.
 	/// </summary>
 	public static string LibraryNotYet(string what) =>
-		$"{libraryNotYet} {what}: it is under construction, and so far the C compilers msvc, clang and gcc write a library and the compilers of the hosted platforms a static one (--output-library static)";
+		$"{libraryNotYet} {what}: it is under construction, and so far the C compilers write a library (msvc, clang, gcc and the compilers of the hosted platforms)";
 
 	/// <summary>
 	/// The SIMD level of the build: the instruction sets the program is compiled for. One publish makes one

@@ -99,14 +99,15 @@ internal static class PublishCommand
 		                                 exe                  a program that starts itself
 		                                 library              a library a host application loads, which
 		                                                      runs the program by calling IL2X_Main
-		                               Under construction: so far msvc, clang and gcc write a library, next
-		                               to its header il2x_library.h, and the run says what the host application
-		                               is linked with. The compilers of the hosted platforms write the
-		                               static kind (--output-library static). Every other run with
-		                               --output-type library ends with an error that says so.
+		                               Under construction: so far the C compilers write a library (msvc,
+		                               clang, gcc and the compilers of the hosted platforms), next to its
+		                               header il2x_library.h, and the run says what the host application
+		                               is linked with. With every other compiler --output-type library ends
+		                               with an error that says so.
 		  --output-library <dynamic|static>
-		                               The kind of a library (default: dynamic; static for nacl and pnacl,
-		                               which have no dynamic libraries, where dynamic is an error). An error
+		                               The kind of a library (default: dynamic; static for the hosted
+		                               platforms wasm-2.0, asmjs, nacl and pnacl, where a library is static
+		                               only and dynamic is an error). An error
 		                               without --output-type library, and with --compiler javac, whose
 		                               library is a jar.
 		  --platform <name>            The system the program is for, with its version: the program uses only
