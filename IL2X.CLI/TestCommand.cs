@@ -1056,6 +1056,7 @@ internal static partial class TestCommand
 			: testName == "GcDirectoryOutOfMemory" && gc != CGarbageCollector.Portable ? "GcDirectoryOutOfMemory tests the page directory of PortableGC"
 			: testName == "GcPageTableGrowth" && gc != CGarbageCollector.Portable ? "GcPageTableGrowth tests the page directory of PortableGC"
 			: testName == "GcCells" && gc != CGarbageCollector.Portable ? "GcCells tests the blocks of cells of PortableGC"
+			: testName == "GcThreadPools" && gc != CGarbageCollector.Portable ? "GcThreadPools tests the blocks of cells the threads of PortableGC have"
 			: "";
 		return reason.Length == 0;
 	}

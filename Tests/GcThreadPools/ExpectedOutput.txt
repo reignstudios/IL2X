@@ -1,0 +1,7 @@
+threads that end leave the cells of their blocks to the next: True
+their objects are what they wrote: True
+new objects of threads that allocate at once are cleared: True
+the objects they kept are what they wrote: True
+collections come while threads allocate: True
+a thread that waits through collections finds its objects: True
+the heap counts what a thread that has ended made: True

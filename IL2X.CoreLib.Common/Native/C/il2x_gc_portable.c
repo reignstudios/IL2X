@@ -309,6 +309,16 @@ typedef struct il2x_gc_parked
 } il2x_gc_parked;
 #endif
 
+/*
+ * A small object is one of at most IL2X_GC_CELL_MOST bytes, header and trailing pad included, and there is
+ * a class of cells for every 16 bytes up to that: see "Small objects lie in blocks of cells". Here because
+ * a thread has a block of its own for each class.
+ */
+#define IL2X_GC_CELL_MOST ((size_t)512) /* il2x_gc_cell_find relies on at most 512 */
+#define IL2X_GC_CELL_CLASSES (IL2X_GC_CELL_MOST / 16 + 1)
+
+struct il2x_gc_block;
+
 typedef struct il2x_gc_thread
 {
 	il2x_gc_frame* shadow;
@@ -324,6 +334,15 @@ typedef struct il2x_gc_thread
 	void* blocking_root;             /* hazard 3: managed object kept across blocking native calls */
 	int foreign;                     /* attached by a call from native code: a thread the program did not start */
 	int foreign_idle;                /* such a thread between two calls: no compiled code is on its stack */
+	/*
+	 * The blocks of cells the thread takes its small objects from without the heap lock, one for each
+	 * class it has used since the last collection, and what it has taken from them since it last told
+	 * the heap. See "The pools of a thread".
+	 */
+	struct il2x_gc_block* pool[IL2X_GC_CELL_CLASSES];
+	size_t pool_bytes;               /* bytes its new small objects count for, not yet in il2x_gc_allocated */
+	size_t pool_count;               /* those objects, not yet in il2x_gc_small_count */
+	size_t pool_allowance;           /* pool_bytes may reach this before the thread has to ask again */
 #if defined(IL2X_GC_HAS_STACK_SCAN)
 	void* stack_lo;                  /* lowest address of the stack reservation */
 	void* stack_hi;                  /* one past the highest stack address */
@@ -369,6 +388,7 @@ static il2x_gc_page* il2x_gc_page_free;       /* recycled page directory nodes *
 static il2x_gc_page_ref* il2x_gc_ref_free;    /* recycled page→object links */
 static il2x_gc_root_range* il2x_gc_roots;
 static il2x_gc_thread* il2x_gc_threads;
+static size_t il2x_gc_thread_count;           /* how many are in that list; changed under the heap lock */
 static IL2X_THREAD_LOCAL il2x_gc_thread* il2x_gc_self;
 /* Public TLS mirror for IL2X_GC_RETAIN_RESET fast path (see il2x_gc_portable.h). */
 IL2X_THREAD_LOCAL unsigned il2x_gc_tls_retain_count;
@@ -744,6 +764,11 @@ static void il2x_gc_cooperate_after(int ran)
 		if (ran && self->state == IL2X_GC_STATE_RUNNING) il2x_gc_park_capture(self, &frame);
 #endif
 		ran = 0;
+		/*
+		 * As il2x_gc_set_blocking: whoever reads that this thread has stopped also reads all it wrote
+		 * before, the objects it made in its own blocks and the bits of their cells among it.
+		 */
+		IL2X_GC_FULL_BARRIER();
 		self->state = IL2X_GC_STATE_SAFEPOINT;
 		while (il2x_gc_stop_requested)
 			il2x_gc_yield();
@@ -1789,14 +1814,17 @@ static il2x_gc_page_ref* il2x_gc_ref_acquire(int fresh)
  * class first needs it, and nothing of a chunk is written before that: with the head of every block of a
  * new chunk written at once, a small object in memory that was never used took 44 ns in place of 33 on
  * Windows, with the same number of page faults. A block that was cut is in the table of blocks for as
- * long as the chunk is there, and it is in one of three states:
+ * long as the chunk is there, and it is in one of four states:
  *   - in the pool (cell 0): it belongs to no class and holds nothing. `count` is 0, so the lookup finds
  *     no cell in it and reads none of its bits.
- *   - in the list of its class: it has a cell that is not taken.
- *   - full: in no list.
- * A cell that is not taken is handed out for the next object of its class, from the block at the head of
- * the list of the class, the cell with the lowest address first. Nothing is cleared when a cell becomes
- * free: an allocation clears what it hands out, as before.
+ *   - in the list of its class: it has a cell that is not taken, and no thread has it.
+ *   - in the hand of a thread (il2x_gc_thread.pool): it has a cell that is not taken, it is in no list,
+ *     and that thread alone takes cells from it. See "The pools of a thread" below.
+ *   - full: in no list, and no thread has it.
+ * A cell that is not taken is handed out for the next object of its class, the cell with the lowest
+ * address of the block first, from the block the thread has for the class, which it took from the head
+ * of the list of the class. Nothing is cleared when a cell becomes free: an allocation clears what it
+ * hands out, as before.
  *
  * A block whose last object has died goes to the pool, and a class that needs a block takes one from
  * there before one is cut or a new chunk is asked for: the block is made anew for the size of that class,
@@ -1825,8 +1853,6 @@ static il2x_gc_page_ref* il2x_gc_ref_acquire(int fresh)
 #define IL2X_GC_BLOCK_SHIFT 16
 #define IL2X_GC_BLOCK_SIZE ((size_t)1 << IL2X_GC_BLOCK_SHIFT)
 #define IL2X_GC_BLOCK_BIT_WORDS 64u /* 32 bits each: a block has at most 2048 cells, of 32 bytes */
-#define IL2X_GC_CELL_MOST ((size_t)512) /* il2x_gc_cell_find relies on at most 512 */
-#define IL2X_GC_CELL_CLASSES (IL2X_GC_CELL_MOST / 16 + 1)
 #define IL2X_GC_CHUNK_BLOCKS_FIRST 4   /* blocks of memory asked for at once while the heap is small */
 #define IL2X_GC_CHUNK_BLOCKS 16        /* and later */
 #define IL2X_GC_CHUNK_EMPTY_COLLECTIONS 2u /* a chunk is given back when it was empty at the end of that many collections in a row */
@@ -2174,75 +2200,254 @@ static void il2x_gc_chunks_give_back(void)
 }
 
 /*
- * A cell for an object of that many bytes, header and pad included, or 0. Under the heap lock; the
- * caller writes the header before it gives the lock up, because the cell counts as holding an object
- * from here on: its bit is set, and the lookup reads the header of every cell whose bit is set.
+ * A block of that class with a cell to hand out, or 0 when there is no memory for a new one: the block
+ * at the head of the list of the class, then one of the pool, then one that was never used. It is in no
+ * list from here on, and whoever asked has it: a thread, until it gives it back
+ * (il2x_gc_pool_give_back) or has filled it. Under the heap lock.
  */
-static il2x_gc_object* il2x_gc_cell_take(size_t bytes)
+static il2x_gc_block* il2x_gc_block_for(size_t cls)
 {
-	size_t cls = (bytes + 15) >> 4;
 	il2x_gc_block* block = il2x_gc_cell_blocks[cls];
-	size_t index;
-	if (block == 0)
+	size_t cell;
+	if (block != 0)
 	{
-		/* a block of the pool, or one that was never used, made anew for this class: none of its cells is taken */
-		size_t cell = cls << 4;
-		block = il2x_gc_block_pool;
-		if (block != 0)
-		{
-			il2x_gc_block_unlink(&il2x_gc_block_pool, block);
-			block->chunk->pooled -= 1;
-		}
-		else
-		{
-			block = il2x_gc_block_cut();
-			if (block == 0) return 0;
-		}
-		block->chunk->empty = 0;
-		/* the bits first: whatever the block was before, no cell of it holds an object or is marked */
-		memset(block->marks, 0, sizeof(block->marks));
-		memset(block->taken, 0, sizeof(block->taken));
-		block->cell = (il2x_u32)cell;
-		block->count = (il2x_u32)(IL2X_GC_BLOCK_SIZE / cell);
-		if (block->count > IL2X_GC_BLOCK_BIT_WORDS * 32u) block->count = IL2X_GC_BLOCK_BIT_WORDS * 32u;
-		block->cursor = 0;
-		block->live = 0;
-		block->shares = (il2x_u32)((((size_t)1 << 20) + (cell >> 4) - 1) / (cell >> 4));
-		il2x_gc_block_link(&il2x_gc_cell_blocks[cls], block);
+		il2x_gc_block_unlink(&il2x_gc_cell_blocks[cls], block);
+		return block;
 	}
+	/* a block of the pool, or one that was never used, made anew for this class: none of its cells is taken */
+	cell = cls << 4;
+	block = il2x_gc_block_pool;
+	if (block != 0)
+	{
+		il2x_gc_block_unlink(&il2x_gc_block_pool, block);
+		block->chunk->pooled -= 1;
+	}
+	else
+	{
+		block = il2x_gc_block_cut();
+		if (block == 0) return 0;
+	}
+	block->chunk->empty = 0;
+	/* the bits first: whatever the block was before, no cell of it holds an object or is marked */
+	memset(block->marks, 0, sizeof(block->marks));
+	memset(block->taken, 0, sizeof(block->taken));
+	block->cell = (il2x_u32)cell;
+	block->count = (il2x_u32)(IL2X_GC_BLOCK_SIZE / cell);
+	if (block->count > IL2X_GC_BLOCK_BIT_WORDS * 32u) block->count = IL2X_GC_BLOCK_BIT_WORDS * 32u;
+	block->cursor = 0;
+	block->live = 0;
+	block->shares = (il2x_u32)((((size_t)1 << 20) + (cell >> 4) - 1) / (cell >> 4));
+	return block;
+}
+
+/* Whether the block has no cell left to hand out. A stress build never hands a cell out twice. */
+#if defined(IL2X_GC_STRESS)
+#define IL2X_GC_BLOCK_FULL(block) ((block)->cursor == (block)->count)
+#else
+#define IL2X_GC_BLOCK_FULL(block) ((block)->live == (block)->count)
+#endif
+
+static void il2x_gc_object_begin(il2x_gc_object* object, size_t size, il2x_u32 flags, const il2x_u32* ref_offsets, il2x_u32 ref_count);
+
+/*
+ * A new object in a cell of the block, which is not full and which the caller has. The header and the
+ * cleared payload come first and the bit of the cell after them: the cell counts as holding an object
+ * from that bit on, and the lookup reads the header of every cell whose bit is set. Nothing in here stops
+ * the thread, so a collection, which begins only when every other thread has stopped itself, sees the
+ * object whole or not at all.
+ *
+ * Part of every function that calls it (IL2X_GC_INLINED): GCC keeps it a call otherwise, and a program
+ * without threads then needed 986 ms for 100 million small objects where it needed 867 before a thread
+ * had blocks of its own, and needs 770 with it inlined (GCC 16 on a Ryzen 7 7735HS). Clang inlines it
+ * either way.
+ */
+#if defined(IL2X_COMPILER_MSVC)
+#define IL2X_GC_INLINED static __forceinline
+#elif defined(IL2X_GNU_EXTENSIONS)
+#define IL2X_GC_INLINED static __inline__ __attribute__((__always_inline__))
+#else
+#define IL2X_GC_INLINED static
+#endif
+IL2X_GC_INLINED il2x_gc_object* il2x_gc_block_take(il2x_gc_block* block, size_t size, il2x_u32 flags, const il2x_u32* ref_offsets, il2x_u32 ref_count)
+{
+	il2x_gc_object* object;
+	size_t index;
+	il2x_u32 word;
+	il2x_u32 bit;
 #if defined(IL2X_GC_STRESS)
 	/* the next cell that was never used: a cell whose object died is in quarantine for good */
 	index = block->cursor;
 	block->cursor += 1;
-	block->taken[index >> 5] |= (il2x_u32)1 << (index & 31);
-	block->live += 1;
-	if (block->cursor == block->count) il2x_gc_block_unlink(&il2x_gc_cell_blocks[cls], block);
+	word = (il2x_u32)(index >> 5);
+	bit = (il2x_u32)1 << (index & 31);
 #else
 	{
 		/*
-		 * The cell with the lowest address that is not taken. A block of the list has one below count, and
-		 * the words in front of the cursor have none, so the first word with a clear bit has it: a clear
-		 * bit behind the last cell can only be met in a block that is full, which is in no list.
+		 * The cell with the lowest address that is not taken. The block has one below count, and the
+		 * words in front of the cursor have none, so the first word with a clear bit has it: a clear
+		 * bit behind the last cell can only be met in a block that is full.
 		 */
-		il2x_u32 word = block->cursor;
 		il2x_u32 open;
-		il2x_u32 bit;
+		word = block->cursor;
 		while ((open = ~block->taken[word]) == 0) word += 1;
 		block->cursor = word;
 		bit = open & (0u - open);
-		block->taken[word] |= bit;
 		index = (size_t)word * 32u + il2x_gc_bits_count(bit - 1u);
-		block->live += 1;
-		if (block->live == block->count) il2x_gc_block_unlink(&il2x_gc_cell_blocks[cls], block);
 	}
 #endif
-	il2x_gc_small_count += 1;
-	il2x_gc_cell_bytes_taken += block->cell;
-	return (il2x_gc_object*)(block->cells + IL2X_GC_SMALL_FRONT + index * block->cell);
+	object = (il2x_gc_object*)(block->cells + IL2X_GC_SMALL_FRONT + index * block->cell);
+	il2x_gc_object_begin(object, size, flags | IL2X_GC_SMALL, ref_offsets, ref_count);
+	block->taken[word] |= bit;
+	block->live += 1;
+	return object;
 }
 
 /* The bytes an object in a cell of that size counts for: what the cell can hold. */
 #define IL2X_GC_CELL_HOLDS(cell) ((size_t)(cell) - IL2X_GC_SMALL_FRONT - IL2X_GC_OBJECT_SIZE - IL2X_GC_ALLOC_PAD)
+
+/*
+ * The pools of a thread.
+ *
+ * A thread takes its small objects from blocks of its own, one for each class of cells
+ * (il2x_gc_thread.pool), and for that it needs no lock: il2x_gc_alloc_common finds the block, the cell
+ * and the room in the record of the thread. With the heap lock for every object, a program that can
+ * start threads spent most of an allocation on the lock, which is more than a mutex here: a thread that
+ * waits for it has to count as stopped, so it first leaves its registers and the end of its stack for
+ * the collector (il2x_gc_heap_lock_for). One thread made 25 million small objects in a second that way
+ * where a program without threads made 140 million, and eight threads that allocated at once made fewer
+ * objects together than one of them alone.
+ * With blocks of its own that thread makes 140 million as well, and eight threads together 420 million
+ * (msvc on a Core i7-12700K; 100 million objects of one thread 3930 -> 707 ms, 10 million of each of
+ * eight threads 9859 -> 190 ms).
+ *
+ * What makes that sound:
+ *
+ *   - A thread is stopped by nobody but itself (il2x_gc_cooperate, the heap lock, a blocking region),
+ *     and between the first byte it writes into a cell and the bit that says the cell holds an object
+ *     it does not stop (il2x_gc_block_take). The collector reads the bits and the cells of a block only
+ *     while every other thread counts as stopped, so it never meets a cell that is half made.
+ *   - A thread has its blocks only until the next collection. With the other threads stopped, the
+ *     collection takes the blocks of every thread back into the lists of their classes and adds up what
+ *     each thread has taken (il2x_gc_pools_take_back). So the sweep, which runs when the threads run
+ *     again and with the heap lock, changes no bit a thread could be writing: a thread has no block
+ *     until it has asked for one with the heap lock, which the collection holds to its end. So, too, a
+ *     thread that ended without a word, one of the host that is between two calls, and one that waits
+ *     for hours keep nothing: there is nothing to remember about them.
+ *   - A thread that detaches gives its blocks back itself (il2x_gc_pool_give_back), with the heap lock.
+ *
+ * What a thread has taken is counted in its own record (pool_bytes, pool_count) and added to the counts
+ * of the heap whenever the thread has the heap lock anyway (il2x_gc_pool_settle): when it needs a block,
+ * when its allowance is used up, when it makes a large object, and at a collection. The allowance
+ * (pool_allowance) is what keeps the collections where they were: a thread may take that many bytes
+ * before it has to ask, and asking is where a collection begins when one is due.
+ *
+ *   - While the program has one thread, the allowance is all that is left up to the threshold. The
+ *     thread then asks at exactly the object at which il2x_gc_allocated used to pass the threshold, and
+ *     since a block that is taken back goes to the head of the list of its class, where the thread
+ *     takes it again, a program with one thread gets the same cells in the same order as it did when
+ *     every object was taken from the lists: the same collections, the same addresses.
+ *   - With more threads it is at most IL2X_GC_POOL_SLICE, and what the other threads have not told yet
+ *     is not counted: a collection can come later than the threshold says, by a slice for each other
+ *     thread at most. il2x_gc_heap_size leaves those bytes out for the same reason.
+ *
+ * A stress build collects at every allocation, so its allowance is always 0 and every object goes the
+ * long way: the collection takes the blocks back, the thread asks for one again, and takes its cell
+ * with the lock still held (il2x_gc_alloc_slow says why). Before each mark it counts the bits of every
+ * block against what the block and the heap say, and it ends the program when a thread still has a
+ * block or a block with a cell to hand out is in no list (il2x_gc_cells_selfcheck).
+ *
+ * Negative controls, each published by hand with --define, as the others of this file:
+ *   IL2X_GC_NEG_POOL_KEPT    a collection leaves the threads their blocks. The check before the mark
+ *                            ends the program where there is one; where there is none, the sweep
+ *                            changes the bits of a block a thread is filling.
+ *   IL2X_GC_NEG_POOL_COUNTS  a collection forgets what the threads have taken since they last told.
+ *                            The check ends the program; without it the mark has no room.
+ *   IL2X_GC_NEG_POOL_DETACH  a thread that ends keeps its blocks. GcThreadPools must fail: every
+ *                            thread that ends takes a block of each class it used with it.
+ */
+#define IL2X_GC_POOL_SLICE ((size_t)256 * 1024)
+
+/* Under the heap lock: what the thread has taken from its blocks since it last told is counted. */
+static void il2x_gc_pool_flush(il2x_gc_thread* thread)
+{
+	il2x_gc_allocated += thread->pool_bytes;
+	il2x_gc_small_count += thread->pool_count;
+	/* the cells themselves: what each holds, and the header and the pad of its object */
+	il2x_gc_cell_bytes_taken += thread->pool_bytes + thread->pool_count * (IL2X_GC_SMALL_FRONT + IL2X_GC_OBJECT_SIZE + IL2X_GC_ALLOC_PAD);
+	thread->pool_bytes = 0;
+	thread->pool_count = 0;
+}
+
+/*
+ * Under the heap lock, by the thread itself: its counts are added to those of the heap, and it is told
+ * how many bytes of small objects it may take before it asks again.
+ */
+static void il2x_gc_pool_settle(il2x_gc_thread* thread)
+{
+	size_t room = 0;
+	il2x_gc_pool_flush(thread);
+#if !defined(IL2X_GC_STRESS)
+	/* up to where il2x_gc_alloc_common would collect: the threshold, or the end of a back-off behind it */
+	if (il2x_gc_threshold > il2x_gc_allocated) room = il2x_gc_threshold - il2x_gc_allocated;
+	if (il2x_gc_stw_backoff_until > il2x_gc_allocated && il2x_gc_stw_backoff_until - il2x_gc_allocated > room)
+		room = il2x_gc_stw_backoff_until - il2x_gc_allocated;
+	/* no collection begins while they are suspended, however often the thread asks */
+	if (room == 0 && il2x_gc_suspended) room = IL2X_GC_POOL_SLICE;
+	if (il2x_gc_thread_count > 1 && room > IL2X_GC_POOL_SLICE) room = IL2X_GC_POOL_SLICE;
+#endif
+	thread->pool_allowance = room;
+}
+
+/*
+ * Under the heap lock, by the thread itself or while it is stopped: the thread has no block afterwards,
+ * and all it has taken is counted. A block a thread has is never full, so each has a cell to hand out
+ * and goes to the head of the list of its class.
+ */
+static void il2x_gc_pool_give_back(il2x_gc_thread* thread)
+{
+	size_t cls;
+	il2x_gc_pool_flush(thread);
+	thread->pool_allowance = 0;
+	for (cls = 0; cls != IL2X_GC_CELL_CLASSES; ++cls)
+	{
+		il2x_gc_block* block = thread->pool[cls];
+		if (block == 0) continue;
+		thread->pool[cls] = 0;
+		il2x_gc_block_link(&il2x_gc_cell_blocks[cls], block);
+	}
+}
+
+/* Under the heap lock, by a thread that ends: its record is freed next. */
+static void il2x_gc_pool_leave(il2x_gc_thread* thread)
+{
+#if defined(IL2X_GC_NEG_POOL_DETACH)
+	/* Negative control: the blocks of the thread stay out of the lists, with the cells they have left. GcThreadPools must fail. */
+	il2x_gc_pool_flush(thread);
+#else
+	il2x_gc_pool_give_back(thread);
+#endif
+}
+
+/* At the beginning of a collection, under the heap lock, when the other threads have stopped. */
+static void il2x_gc_pools_take_back(void)
+{
+	il2x_gc_thread* thread;
+	for (thread = il2x_gc_threads; thread != 0; thread = thread->next)
+	{
+#if defined(IL2X_GC_NEG_POOL_COUNTS)
+		/* Negative control: what the threads have taken since they last told is forgotten. The tests must fail. */
+		thread->pool_bytes = 0;
+		thread->pool_count = 0;
+#endif
+#if defined(IL2X_GC_NEG_POOL_KEPT)
+		/* Negative control: the threads keep their blocks through the collection. The tests must fail. */
+		il2x_gc_pool_flush(thread);
+		thread->pool_allowance = 0;
+#else
+		il2x_gc_pool_give_back(thread);
+#endif
+	}
+}
 
 #if defined(IL2X_GC_STRESS)
 static void il2x_gc_diag_quarantine(il2x_gc_object* object);
@@ -2347,10 +2552,23 @@ static void il2x_gc_cells_selfcheck_failed(const char* what)
 static void il2x_gc_cells_selfcheck(void)
 {
 	il2x_gc_chunk* chunk;
+	il2x_gc_thread* thread;
 	size_t number = 0;
+	size_t objects = 0;
 #if defined(IL2X_GC_STRESS)
 	size_t turn = il2x_gc_block_count != 0 ? (size_t)(il2x_gc_collect_serial % il2x_gc_block_count) : 0;
 #endif
+	/* the collection has taken the blocks of the threads back, and has counted what they took (il2x_gc_pools_take_back) */
+	for (thread = il2x_gc_threads; thread != 0; thread = thread->next)
+	{
+		size_t cls;
+		if (thread->pool_bytes != 0 || thread->pool_count != 0)
+			il2x_gc_cells_selfcheck_failed("a thread has taken small objects the heap has not counted, and a collection runs");
+		for (cls = 0; cls != IL2X_GC_CELL_CLASSES; ++cls)
+		{
+			if (thread->pool[cls] != 0) il2x_gc_cells_selfcheck_failed("a thread has a block of cells of its own while a collection runs");
+		}
+	}
 	for (chunk = il2x_gc_chunks; chunk != 0; chunk = chunk->next)
 	{
 		il2x_u32 i;
@@ -2359,7 +2577,11 @@ static void il2x_gc_cells_selfcheck(void)
 			il2x_gc_block* block = IL2X_GC_CHUNK_BLOCK(chunk, i);
 			il2x_u32 word;
 			il2x_u32 index;
+			il2x_u32 held = 0;
 			if (block->cell == 0) continue;
+			/* no thread has a block now, so one with a cell to hand out is in the list of its class and a full one is not */
+			if ((block->listed != 0) == (IL2X_GC_BLOCK_FULL(block) ? 1 : 0))
+				il2x_gc_cells_selfcheck_failed(block->listed != 0 ? "a block that is full is in the list of its class" : "a block with a cell to hand out is in no list, and no thread has it");
 			for (word = 0; word != IL2X_GC_BLOCK_BIT_WORDS; ++word)
 			{
 				il2x_u32 taken = block->taken[word];
@@ -2370,6 +2592,7 @@ static void il2x_gc_cells_selfcheck(void)
 					il2x_gc_object* object;
 					il2x_u8* payload;
 					taken ^= bit;
+					held += 1;
 					index = word * 32u + il2x_gc_bits_count(bit - 1u);
 #if defined(IL2X_GC_STRESS)
 					if (index >= block->cursor) il2x_gc_cells_selfcheck_failed("a cell that was never handed out counts as holding an object");
@@ -2395,6 +2618,9 @@ static void il2x_gc_cells_selfcheck(void)
 #endif
 				}
 			}
+			/* counted in the walk above, which a stress build makes at every allocation: nothing more is read for it */
+			if (held != block->live) il2x_gc_cells_selfcheck_failed("a block does not hold as many objects as it has counted");
+			objects += held;
 #if defined(IL2X_GC_STRESS)
 			if (number != turn) continue;
 			for (index = 0; index != block->cursor; ++index)
@@ -2416,6 +2642,7 @@ static void il2x_gc_cells_selfcheck(void)
 #endif
 		}
 	}
+	if (objects != il2x_gc_small_count) il2x_gc_cells_selfcheck_failed("the blocks do not hold as many small objects as the heap has counted");
 	(void)number;
 }
 #endif
@@ -4149,9 +4376,14 @@ static void il2x_gc_collect_back_off(void)
  *   - a message is kept and printed afterwards (il2x_gc_stop_message_text).
  *
  * What is left are the messages in front of abort(), and the reports of IL2X_GC_STRESS.
+ *
+ * due_for: 0 for a collection that was asked for. Otherwise the collection is one the heap is due for,
+ * and that many bytes are what the thread is about to allocate: it has read the counts of the heap
+ * without the lock and found them past the threshold, and when it has the lock it reads them again
+ * (see below).
  */
 IL2X_GC_STOP_FRAME
-static void il2x_gc_collect_world(void)
+static void il2x_gc_collect_world_for(size_t due_for)
 {
 	il2x_gc_object* object;
 	il2x_u32 previous_state = IL2X_GC_STATE_RUNNING;
@@ -4178,6 +4410,23 @@ static void il2x_gc_collect_world(void)
 		IL2X_GC_HEAP_UNLOCK();
 		il2x_gc_cooperate();
 		return;
+	}
+	if (due_for != 0)
+	{
+		/*
+		 * The test of il2x_gc_alloc_slow once more, with the lock. A thread that stopped for a
+		 * collection runs again while that collection still sweeps: the heap then still counts its
+		 * dead objects, the thread finds it past the threshold and waits here for the lock, and
+		 * without this every thread that allocates would collect once more behind each collection,
+		 * one after the other, with nothing to free. With one thread the answer is the one it had.
+		 */
+		size_t allocated = il2x_gc_allocated;
+		if (il2x_gc_self != 0) allocated += il2x_gc_self->pool_bytes;
+		if (!(allocated + due_for > il2x_gc_threshold && allocated >= il2x_gc_stw_backoff_until))
+		{
+			IL2X_GC_HEAP_UNLOCK();
+			return;
+		}
 	}
 	il2x_gc_collecting = 1;
 	il2x_gc_stw_owner = il2x_gc_self; /* cooperate/heap_lock: only this thread skips the park path */
@@ -4259,6 +4508,13 @@ static void il2x_gc_collect_world(void)
 #endif
 
 	IL2X_GC_HEAP_LOCK();
+
+	/*
+	 * Every other thread has stopped, none of them in the middle of an object: the blocks they took
+	 * their small objects from go back to the lists, and what they took is counted, before anything
+	 * here reads a count or a list. From here to the end of the sweep no thread has a block.
+	 */
+	il2x_gc_pools_take_back();
 
 #if defined(IL2X_GC_STRESS)
 	il2x_gc_stress_collect_begin_ms = il2x_gc_now_ms();
@@ -4457,6 +4713,8 @@ static void il2x_gc_collect_world(void)
 #endif
 }
 
+#define il2x_gc_collect_world() il2x_gc_collect_world_for(0)
+
 /* The header of a new object, and its payload cleared. */
 static void il2x_gc_object_begin(il2x_gc_object* object, size_t size, il2x_u32 flags, const il2x_u32* ref_offsets, il2x_u32 ref_count)
 {
@@ -4476,25 +4734,38 @@ static void il2x_gc_object_begin(il2x_gc_object* object, size_t size, il2x_u32 f
 
 #if defined(IL2X_GC_STRESS)
 /* in il2x_gc_alloc_common itself, so that the frames are the ones of its callers */
-#define IL2X_GC_OBJECT_DIAG(object) \
+#define IL2X_GC_OBJECT_DIAG(object, serial) \
 	do \
 	{ \
-		il2x_gc_alloc_serial += 1u; \
-		IL2X_GC_LONG(object)->alloc_serial = il2x_gc_alloc_serial; \
+		IL2X_GC_LONG(object)->alloc_serial = (serial); \
 		IL2X_GC_LONG(object)->type_name = 0; \
 		il2x_gc_diag_capture_frames(IL2X_GC_LONG(object)->alloc_frames, &IL2X_GC_LONG(object)->alloc_frame_count, IL2X_GC_DIAG_FRAMES, 2u); \
 		IL2X_GC_LONG(object)->alloc_site = IL2X_GC_LONG(object)->alloc_frame_count != 0 ? IL2X_GC_LONG(object)->alloc_frames[0] : 0; \
 	} while (0)
 #else
-#define IL2X_GC_OBJECT_DIAG(object) ((void)0)
+#define IL2X_GC_OBJECT_DIAG(object, serial) ((void)0)
 #endif
 
+/*
+ * The long way of an allocation: every large object, and a small one when the thread has to ask first,
+ * for a block or for more bytes, or has to stop (see "The pools of a thread"). A stress build collects at
+ * every allocation and has no other way, so there this is il2x_gc_alloc_common itself, and the frames
+ * its reports name are counted from it as before.
+ */
+#if defined(IL2X_GC_STRESS)
 static void* il2x_gc_alloc_common(size_t size, il2x_u32 kind, const il2x_u32* ref_offsets, il2x_u32 ref_count)
+#else
+IL2X_NOINLINE
+static void* il2x_gc_alloc_slow(size_t size, il2x_u32 kind, const il2x_u32* ref_offsets, il2x_u32 ref_count)
+#endif
 {
+	il2x_gc_thread* self;
 	il2x_gc_object* object = 0;
+	void* payload;
 	size_t bytes;
 #if defined(IL2X_GC_STRESS)
 	volatile char diag_probe;
+	unsigned long serial;
 #endif
 
 	if (size == 0) size = 1;
@@ -4511,37 +4782,93 @@ static void* il2x_gc_alloc_common(size_t size, il2x_u32 kind, const il2x_u32* re
 	il2x_gc_collect_world();
 	if (il2x_gc_self != 0) il2x_gc_self->diag_above = 0;
 #else
-	if (il2x_gc_allocated + size > il2x_gc_threshold
-		&& il2x_gc_allocated >= il2x_gc_stw_backoff_until)
-		il2x_gc_collect_world();
+	{
+		/* with what this thread has taken and not told yet; what the others have not told is not counted */
+		size_t allocated = il2x_gc_allocated;
+		if (il2x_gc_self != 0) allocated += il2x_gc_self->pool_bytes;
+		if (allocated + size > il2x_gc_threshold && allocated >= il2x_gc_stw_backoff_until)
+			il2x_gc_collect_world_for(size);
+	}
 #endif
 
 	if (bytes <= IL2X_GC_CELL_MOST)
 	{
-		/* a cell: its header is written with the lock held, since the lookup reads the header of every cell that was handed out */
+		size_t cls = (bytes + 15) >> 4;
+		il2x_gc_block* block;
 		IL2X_GC_HEAP_LOCK();
-		object = il2x_gc_cell_take(bytes);
-		if (object == 0)
+		/* read with the lock: a collection this thread stopped for on its way here has taken its blocks back */
+		self = il2x_gc_self;
+		block = self != 0 ? self->pool[cls] : 0;
+		if (block == 0)
 		{
-			/*
-			 * No memory for a new block. As with a large object: a collection, which sets cells free,
-			 * and once more. Then the allocation has failed, and the caller throws OutOfMemoryException.
-			 */
-			IL2X_GC_HEAP_UNLOCK();
-			il2x_gc_collect_world();
-			IL2X_GC_HEAP_LOCK();
-			object = il2x_gc_cell_take(bytes);
-			if (object == 0)
+			block = il2x_gc_block_for(cls);
+			if (block == 0)
 			{
-#if defined(IL2X_GC_TEST_DIRECTORY_OOM)
-				il2x_gc_test_blocks_refused = 0;
-#endif
+				/*
+				 * No memory for a new block. As with a large object: a collection, which sets cells free,
+				 * and once more. Then the allocation has failed, and the caller throws OutOfMemoryException.
+				 */
 				IL2X_GC_HEAP_UNLOCK();
-				return 0;
+				il2x_gc_collect_world();
+				IL2X_GC_HEAP_LOCK();
+				block = il2x_gc_block_for(cls);
+				if (block == 0)
+				{
+#if defined(IL2X_GC_TEST_DIRECTORY_OOM)
+					il2x_gc_test_blocks_refused = 0;
+#endif
+					if (self != 0) il2x_gc_pool_settle(self);
+					IL2X_GC_HEAP_UNLOCK();
+					return 0;
+				}
 			}
 		}
-		il2x_gc_object_begin(object, size, kind | IL2X_GC_SMALL, ref_offsets, ref_count);
-		IL2X_GC_OBJECT_DIAG(object);
+#if defined(IL2X_GC_STRESS)
+		il2x_gc_alloc_serial += 1u;
+		serial = il2x_gc_alloc_serial;
+#endif
+		if (self != 0)
+		{
+			self->pool[cls] = block;
+			il2x_gc_pool_settle(self);
+			/*
+			 * The block is this thread's own from here on, and the thread runs: the cell is taken without
+			 * the lock, as on the short way, and nothing stops the thread before the object is whole.
+			 *
+			 * A stress build keeps the lock until the object and its notes are written, as every build
+			 * did when the cells were taken from the lists. It collects at every allocation, so a thread
+			 * that allocates in a loop is at its next collection a moment after it has given the lock
+			 * up, and with the lock given up here a thread that waited for the collection before found
+			 * the next one begun nearly every time: GcThreadAttachStress took 30 seconds to more than
+			 * ten minutes on a Cortex-A720 with Linux 6.6 where it takes 3 seconds (a million
+			 * collections in place of 25 thousand), and nothing of the kind on x64 or on a CPU of Apple.
+			 */
+#if !defined(IL2X_GC_STRESS)
+			IL2X_GC_HEAP_UNLOCK();
+#endif
+			object = il2x_gc_block_take(block, size, kind, ref_offsets, ref_count);
+			if (IL2X_GC_BLOCK_FULL(block)) self->pool[cls] = 0;
+			self->pool_bytes += IL2X_GC_CELL_HOLDS(block->cell);
+			self->pool_count += 1;
+		}
+		else
+		{
+			/* a thread the collector does not know has no blocks of its own: all of it with the lock */
+			object = il2x_gc_block_take(block, size, kind, ref_offsets, ref_count);
+			if (!IL2X_GC_BLOCK_FULL(block)) il2x_gc_block_link(&il2x_gc_cell_blocks[cls], block);
+			/* in no list; it counts for what its cell can hold, because the sweep reads no cell and cannot ask an object for its size */
+			il2x_gc_allocated += IL2X_GC_CELL_HOLDS(block->cell);
+			il2x_gc_small_count += 1;
+			il2x_gc_cell_bytes_taken += block->cell;
+#if !defined(IL2X_GC_STRESS)
+			IL2X_GC_HEAP_UNLOCK();
+#endif
+		}
+		IL2X_GC_OBJECT_DIAG(object, serial);
+		payload = il2x_gc_payload(object);
+#if defined(IL2X_GC_STRESS)
+		IL2X_GC_HEAP_UNLOCK();
+#endif
 	}
 	else
 	{
@@ -4557,7 +4884,6 @@ static void* il2x_gc_alloc_common(size_t size, il2x_u32 kind, const il2x_u32* re
 		}
 		object = (il2x_gc_object*)(memory + IL2X_GC_LONG_SIZE);
 		il2x_gc_object_begin(object, size, kind, ref_offsets, ref_count);
-		IL2X_GC_OBJECT_DIAG(object);
 		IL2X_GC_HEAP_LOCK();
 		/* a bucket for every page the directory has, with the ones this object can add */
 		if (il2x_gc_page_count + (bytes >> IL2X_GC_PAGE_SHIFT) + 2 > il2x_gc_page_buckets)
@@ -4586,36 +4912,70 @@ static void* il2x_gc_alloc_common(size_t size, il2x_u32 kind, const il2x_u32* re
 			il2x_gc_test_directory_retried += 1;
 #endif
 		}
+#if defined(IL2X_GC_STRESS)
+		il2x_gc_alloc_serial += 1u;
+		serial = il2x_gc_alloc_serial;
+#endif
+		IL2X_GC_OBJECT_DIAG(object, serial);
 		il2x_gc_object_count += 1;
+		IL2X_GC_LONG(object)->next_all = il2x_gc_all;
+		il2x_gc_all = object;
+		il2x_gc_allocated += size;
+		/* the heap has changed under this thread: its small objects are counted, and it is told anew how far it may go */
+		if (il2x_gc_self != 0) il2x_gc_pool_settle(il2x_gc_self);
+		payload = il2x_gc_payload(object);
+		IL2X_GC_HEAP_UNLOCK();
 	}
 
-	/* with the heap lock */
-	{
-		void* payload = il2x_gc_payload(object);
-		if (bytes <= IL2X_GC_CELL_MOST)
-		{
-			/* in no list; it counts for what its cell can hold, because the sweep reads no cell and cannot ask an object for its size */
-			il2x_gc_allocated += IL2X_GC_CELL_HOLDS(((bytes + 15) >> 4) << 4);
-		}
-		else
-		{
-			IL2X_GC_LONG(object)->next_all = il2x_gc_all;
-			il2x_gc_all = object;
-			il2x_gc_allocated += size;
-		}
 #if !defined(IL2X_GC_CONSERVATIVE)
-		/*
-		 * Shadow only: retained root covers alloc→publish. Strings are ATOMIC
-		 * (il2x_allocate(..., noReferences=1)); without this, a collect between
-		 * allocate and the caller's IL2X_GC_STORE/field store sweeps the object —
-		 * C locals are not roots under shadow. Conservative scans the return path.
-		 */
-		il2x_gc_retain_push(il2x_gc_self, payload);
+	/*
+	 * Shadow only: retained root covers alloc→publish. Strings are ATOMIC
+	 * (il2x_allocate(..., noReferences=1)); without this, a collect between
+	 * allocate and the caller's IL2X_GC_STORE/field store sweeps the object —
+	 * C locals are not roots under shadow. Conservative scans the return path.
+	 * The list is the thread's own, and nothing stops the thread between the object and this.
+	 */
+	il2x_gc_retain_push(il2x_gc_self, payload);
 #endif
-		IL2X_GC_HEAP_UNLOCK();
-		return payload;
-	}
+	return payload;
 }
+
+#if !defined(IL2X_GC_STRESS)
+/*
+ * The short way of a small object: a cell of the block the thread has for the class, with no lock and
+ * no call but the one that clears the cell. See "The pools of a thread".
+ */
+static void* il2x_gc_alloc_common(size_t size, il2x_u32 kind, const il2x_u32* ref_offsets, il2x_u32 ref_count)
+{
+	il2x_gc_thread* self = il2x_gc_self;
+	size_t wanted = size != 0 ? size : 1;
+	size_t bytes = IL2X_GC_SMALL_FRONT + IL2X_GC_OBJECT_SIZE + wanted + IL2X_GC_ALLOC_PAD;
+	if (bytes <= IL2X_GC_CELL_MOST && self != 0
+#if defined(IL2X_THREADS)
+		/* an allocation is a place where a thread stops for a collection, and only a thread that counts as running goes on without the lock */
+		&& !il2x_gc_stop_requested && self->state == IL2X_GC_STATE_RUNNING
+#endif
+		)
+	{
+		size_t cls = (bytes + 15) >> 4;
+		il2x_gc_block* block = self->pool[cls];
+		/* the test of il2x_gc_alloc_slow for a collection, with the threshold as this thread was told it */
+		if (block != 0 && self->pool_bytes + wanted <= self->pool_allowance)
+		{
+			il2x_gc_object* object = il2x_gc_block_take(block, wanted, kind, ref_offsets, ref_count);
+			void* payload = il2x_gc_payload(object);
+			if (IL2X_GC_BLOCK_FULL(block)) self->pool[cls] = 0;
+			self->pool_bytes += IL2X_GC_CELL_HOLDS(block->cell);
+			self->pool_count += 1;
+#if !defined(IL2X_GC_CONSERVATIVE)
+			il2x_gc_retain_push(self, payload); /* see il2x_gc_alloc_slow */
+#endif
+			return payload;
+		}
+	}
+	return il2x_gc_alloc_slow(size, kind, ref_offsets, ref_count);
+}
+#endif
 
 IL2X_GC_NOINLINE
 void il2x_gc_publish(void** local, void** slot, void* value)
@@ -4757,6 +5117,8 @@ size_t il2x_gc_heap_size(void)
 {
 	size_t size;
 	IL2X_GC_HEAP_LOCK();
+	/* with all this thread has taken; what the other threads have taken since they last told is not in it */
+	if (il2x_gc_self != 0) il2x_gc_pool_settle(il2x_gc_self);
 	size = il2x_gc_allocated;
 	IL2X_GC_HEAP_UNLOCK();
 	return size;
@@ -4841,6 +5203,7 @@ il2x_bool il2x_gc_thread_attach_below(const volatile void* stack_marker)
 					thread->state = IL2X_GC_STATE_SAFEPOINT;
 				thread->next = il2x_gc_threads;
 				il2x_gc_threads = thread;
+				il2x_gc_thread_count += 1;
 				il2x_gc_self = thread;
 				il2x_gc_tls_retain_count = 0;
 				il2x_raw_mutex_unlock(&il2x_gc_heap_mutex);
@@ -4875,6 +5238,7 @@ il2x_bool il2x_gc_thread_attach_below(const volatile void* stack_marker)
 		thread->state = IL2X_GC_STATE_SAFEPOINT;
 	thread->next = il2x_gc_threads;
 	il2x_gc_threads = thread;
+	il2x_gc_thread_count += 1;
 	il2x_gc_self = thread;
 	il2x_gc_tls_retain_count = 0;
 	IL2X_GC_HEAP_UNLOCK();
@@ -4890,12 +5254,14 @@ void il2x_gc_thread_detach(void)
 	if (il2x_gc_self == 0) return;
 	il2x_gc_cooperate();
 	IL2X_GC_HEAP_LOCK();
+	il2x_gc_pool_leave(il2x_gc_self);
 	link = &il2x_gc_threads;
 	while (*link != 0)
 	{
 		if (*link == il2x_gc_self)
 		{
 			*link = il2x_gc_self->next;
+			il2x_gc_thread_count -= 1;
 			break;
 		}
 		link = &(*link)->next;
@@ -5325,6 +5691,7 @@ void* il2x_gc_emulation_create_mutator(void)
 	IL2X_GC_HEAP_LOCK();
 	thread->next = il2x_gc_threads;
 	il2x_gc_threads = thread;
+	il2x_gc_thread_count += 1;
 	IL2X_GC_HEAP_UNLOCK();
 	return (void*)thread;
 #endif
@@ -5405,12 +5772,14 @@ void il2x_gc_emulation_detach(void* handle)
 
 	il2x_gc_cooperate();
 	IL2X_GC_HEAP_LOCK();
+	il2x_gc_pool_leave(thread);
 	link = &il2x_gc_threads;
 	while (*link != 0)
 	{
 		if (*link == thread)
 		{
 			*link = thread->next;
+			il2x_gc_thread_count -= 1;
 			break;
 		}
 		link = &(*link)->next;

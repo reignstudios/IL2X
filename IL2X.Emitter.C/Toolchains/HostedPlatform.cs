@@ -211,7 +211,7 @@ public static class HostedPlatform
 			return false;
 		}
 		// The program is built with a define of il2x_gc_portable.c and calls what that define adds.
-		if ((testName == "GcDirectoryOutOfMemory" || testName == "GcPageTableGrowth" || testName == "GcCells") && gc != CGarbageCollector.Portable)
+		if ((testName == "GcDirectoryOutOfMemory" || testName == "GcPageTableGrowth" || testName == "GcCells" || testName == "GcThreadPools") && gc != CGarbageCollector.Portable)
 		{
 			reason = testName + " tests the page directory and the blocks of cells of PortableGC";
 			return false;
@@ -251,7 +251,7 @@ public static class HostedPlatform
 	{
 		// SyncWithoutThreads starts no thread: it checks the runtime built without IL2X_THREADS.
 		"Threading" or "UnhandledThreadException" or "WaitHandles" or "Monitors" or "Tasks" or "Async"
-			or "GcStackReuse" or "GcThreadAttachStress" or "GcRetainDepth"
+			or "GcStackReuse" or "GcThreadAttachStress" or "GcRetainDepth" or "GcThreadPools"
 			=> HostedCapabilities.Threads,
 
 		// AsyncIO exercises Memory/stream async and also TCP AcceptAsync / TcpListener — needs host sockets.
@@ -289,7 +289,7 @@ public static class HostedPlatform
 	/// <summary>Tests that create OS threads (need a GC that can see every thread's stack).</summary>
 	public static bool StartsOsThreads(string testName) => testName is
 		"Threading" or "UnhandledThreadException" or "WaitHandles" or "Monitors" or "Tasks" or "Async" or "AsyncIO"
-			or "GcStackReuse" or "GcThreadAttachStress" or "GcRetainDepth";
+			or "GcStackReuse" or "GcThreadAttachStress" or "GcRetainDepth" or "GcThreadPools";
 
 	/// <summary>File names to try for hosted ExpectedOutput (before the desktop ExpectedOutput.txt).</summary>
 	public static IEnumerable<string> ExpectedOutputSuffixes(CCompiler compiler, bool singleFile = false)

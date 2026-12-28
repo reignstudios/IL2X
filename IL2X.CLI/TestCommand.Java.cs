@@ -71,6 +71,7 @@ internal static partial class TestCommand
 		["GcMutatorBench"] = OwnCollector,
 		["GcNativeHeapBusy"] = OwnCollector,
 		["GcPageTableGrowth"] = OwnCollector,
+		["GcThreadPools"] = OwnCollector,
 		["GcTransitions"] = OwnCollector,
 		["LiveSlots"] = OwnCollector,
 
