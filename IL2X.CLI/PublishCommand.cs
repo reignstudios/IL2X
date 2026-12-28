@@ -99,11 +99,10 @@ internal static class PublishCommand
 		                                 exe                  a program that starts itself
 		                                 library              a library a host application loads, which
 		                                                      runs the program by calling IL2X_Main
-		                               Under construction: so far msvc, clang and gcc write a library, the
-		                               static one (--output-library static), next to its header
-		                               il2x_embed.h, and the run says what the host application has to link
-		                               besides. Every other run with --output-type library ends with an
-		                               error that says so.
+		                               Under construction: so far msvc, clang and gcc write a library, next
+		                               to its header il2x_embed.h, and the run says what the host application
+		                               is linked with. With every other compiler --output-type library ends
+		                               with an error that says so.
 		  --output-library <dynamic|static>
 		                               The kind of a library (default: dynamic; static for nacl and pnacl,
 		                               which have no dynamic libraries, where dynamic is an error). An error
@@ -581,10 +580,16 @@ internal static class PublishCommand
 			{
 				// a static library cannot carry what it needs at link time: the host is told
 				Console.WriteLine($"  {library.Toolchain}: {library.Path}");
+				if (library.ImportLibrary != null) Console.WriteLine($"  its import library: {library.ImportLibrary}");
 				Console.WriteLine($"  its header: {library.Header}");
-				Console.WriteLine(library.HostLibraries.Count == 0
-					? "  a host application links the library and nothing more for it"
-					: "  a host application links the library and, behind it: " + string.Join(' ', library.HostLibraries.Select(entry => entry.Contains(' ') ? "\"" + entry + "\"" : entry)));
+				Console.WriteLine(library.Dynamic
+					// a dynamic library is linked with all it needs; the host has to find it when it runs
+					? library.ImportLibrary != null
+						? "  a host application links the import library and nothing more for it, and has the library next to itself when it runs"
+						: "  a host application links the library and nothing more for it, and finds it when it runs by a run path (-Wl,-rpath) or where the system looks for libraries"
+					: library.HostLibraries.Count == 0
+						? "  a host application links the library and nothing more for it"
+						: "  a host application links the library and, behind it: " + string.Join(' ', library.HostLibraries.Select(entry => entry.Contains(' ') ? "\"" + entry + "\"" : entry)));
 			}
 			foreach (string file in emitted.PackageFiles) Console.WriteLine($"  with it: {file} ({new FileInfo(file).Length} bytes)");
 		}

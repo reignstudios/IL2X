@@ -209,7 +209,11 @@ public sealed partial class CEmitter : IEmitter
 				// the header a host includes lies next to the library it is linked with
 				string header = Path.Combine(Path.GetDirectoryName(build.ExecutablePath!)!, EmbedHeaderName);
 				File.Copy(Path.Combine(sourceDirectory, EmbedHeaderName), header, overwrite: true);
-				result.Library = new BuiltLibrary(toolchain.Name, build.ExecutablePath!, header, build.HostLibraries);
+				result.Library = new BuiltLibrary(toolchain.Name, build.ExecutablePath!, header, build.HostLibraries)
+				{
+					Dynamic = target.Output == OutputKind.DynamicLibrary,
+					ImportLibrary = build.ImportLibrary
+				};
 				if (request.DataFiles.Count != 0)
 				{
 					context.Diagnostics.Info("The data files of the program were written next to the library. The program looks for them next to the executable it runs in, which is the host application.");
@@ -1132,6 +1136,18 @@ public sealed partial class CEmitter : IEmitter
 			// A library has no main. Its host says with the function it calls which form its texts have, and
 			// Startup converts either form on every system, so the function of UTF-8 needs no code of its own
 			// on Windows.
+			if (target.Output == OutputKind.DynamicLibrary)
+			{
+				// A dynamic library shows a host the functions of the header and nothing else: on Windows what
+				// is marked is exported, and everywhere else the files are compiled with every name hidden
+				// that is not marked (GnuToolchain). The marks stand here, in front of the header, which
+				// declares the functions again without them: so the header is one for both kinds of library,
+				// and a host needs no mark to call a function of a library it is linked with.
+				code.Append("#if defined(_WIN32)\n#include <stddef.h>\n");
+				code.Append("__declspec(dllexport) int __cdecl IL2X_Main(int argc, char** argv);\n");
+				code.Append("__declspec(dllexport) int __cdecl IL2X_MainW(int argc, wchar_t** argv);\n");
+				code.Append("#else\n__attribute__((visibility(\"default\"))) int IL2X_Main(int argc, char** argv);\n#endif\n");
+			}
 			code.Append("#include \"").Append(EmbedHeaderName).Append("\"\n\n");
 			code.Append("#define IL2X_MAIN_UTF16 utf16\nstatic int il2x_library_main(int argc, void** argv, il2x_i32 utf16)\n{\n");
 		}

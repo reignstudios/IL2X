@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    The program and the host application of the LibraryHost test, with the program built as a dynamic
+    library, which is the kind of a library that names none. The test runner copies the library next to the
+    host, which is linked with it and looks for it there when it runs.
+  -->
+  <PropertyGroup>
+    <IL2XOutputType>library</IL2XOutputType>
+    <IL2XExpectedExitCode>42</IL2XExpectedExitCode>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="..\LibraryHost\Program.cs" Link="Program.cs" />
+    <LibraryHost Include="..\LibraryHost\Host.c" />
+  </ItemGroup>
+
+</Project>

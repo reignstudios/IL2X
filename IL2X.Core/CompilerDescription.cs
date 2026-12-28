@@ -169,14 +169,12 @@ public abstract class TargetDescription
 	public bool IsLibrary => Output != OutputKind.Executable;
 
 	private const string libraryNotYet = "Library output (--output-type library) is not there yet for";
-	private const string dynamicLibraryNotYet = "A dynamic library (--output-type library without --output-library, or with --output-library dynamic) is not there yet for";
 
 	/// <summary>
-	/// Whether a message is one of the two errors below: the run asked for a library its compiler does not
-	/// write yet. A test of library output is skipped for it.
+	/// Whether a message is the error below: the run asked for a library its compiler does not write yet.
+	/// A test of library output is skipped for it.
 	/// </summary>
-	public static bool IsLibraryNotYet(string message) =>
-		message.StartsWith(libraryNotYet, StringComparison.Ordinal) || message.StartsWith(dynamicLibraryNotYet, StringComparison.Ordinal);
+	public static bool IsLibraryNotYet(string message) => message.StartsWith(libraryNotYet, StringComparison.Ordinal);
 
 	/// <summary>
 	/// The error of a target that writes no library yet, for its <see cref="CanBuild"/>. <paramref name="what"/>
@@ -184,14 +182,7 @@ public abstract class TargetDescription
 	/// commit that makes the target write libraries.
 	/// </summary>
 	public static string LibraryNotYet(string what) =>
-		$"{libraryNotYet} {what}: it is under construction, and so far only the C compilers msvc, clang and gcc write a library, a static one (--output-library static)";
-
-	/// <summary>
-	/// The error of a run that asks for a dynamic library of a compiler that writes the static one already;
-	/// <paramref name="what"/> names the compiler.
-	/// </summary>
-	public static string DynamicLibraryNotYet(string what) =>
-		$"{dynamicLibraryNotYet} {what}: it is under construction. A static library is written already: add --output-library static";
+		$"{libraryNotYet} {what}: it is under construction, and so far only the C compilers msvc, clang and gcc write a library";
 
 	/// <summary>
 	/// The SIMD level of the build: the instruction sets the program is compiled for. One publish makes one

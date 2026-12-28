@@ -44,10 +44,11 @@ internal static partial class TestCommand
 		A test has no library for every compiler, so it names a C source there instead (Native.c), which
 		is built into a static library with the compiler of the run before the program is linked.
 		A test of library output says what its program is built as (<IL2XOutputType>library and
-		<IL2XOutputLibrary>static, the values of --output-type and --output-library of 'help publish')
-		and names the C file of the application that hosts it (<LibraryHost Include="Host.c" />): that
-		file is built with the compiler of the run and linked with the library, and the host is what
-		is run and compared. A run whose compiler writes no such library yet skips the test.
+		<IL2XOutputLibrary>static or dynamic, the values of --output-type and --output-library of
+		'help publish') and names the C file of the application that hosts it
+		(<LibraryHost Include="Host.c" />): that file is built with the compiler of the run and linked
+		with the library, and the host is what is run and compared. A dynamic library is copied next to
+		the host. A run whose compiler writes no library yet skips the test.
 		A test for a program the compiler has to refuse lists the errors (<IL2XExpectedErrors>, one per
 		line as printed): it passes when no executable is built and every one of them was given.
 		A test of something only a special build of the runtime can show names the preprocessor
@@ -1327,9 +1328,11 @@ internal static partial class TestCommand
 	private static bool IsCSource(string file) => Path.GetExtension(file).Equals(".c", StringComparison.OrdinalIgnoreCase);
 
 	/// <summary>
-	/// Builds the application that hosts a test built as a static library: the C file of the test, compiled
-	/// with the compiler of the run and linked with the library and with what the library says a host has to
-	/// link besides. The header of the library is found where the compiler wrote it, next to the library.
+	/// Builds the application that hosts a test built as a library: the C file of the test, compiled with the
+	/// compiler of the run and linked with the library and with what the library says a host has to link
+	/// besides. The header of the library is found where the compiler wrote it, next to the library. A dynamic
+	/// library is copied next to the host, which looks for it there when it runs: Windows does that by
+	/// itself, and on Linux and macOS the host is given a run path that names its own directory.
 	/// </summary>
 	private static CBuildResult BuildLibraryHost(TestCase test, BuiltLibrary library, CToolchain toolchain, CBuildConfiguration configuration, PlatformDescription platform, TargetArchitecture architecture)
 	{
@@ -1346,7 +1349,16 @@ internal static partial class TestCommand
 		request.Sources.Add(test.LibraryHost!);
 		request.IncludeDirectories.Add(Path.GetDirectoryName(library.Header)!);
 		request.Defines.AddRange(platform.DefinesFor(architecture));
-		request.Libraries.Add(library.Path);
+		if (library.Dynamic)
+		{
+			string beside = Path.Combine(directory, Path.GetFileName(library.Path));
+			Directory.CreateDirectory(directory);
+			File.Copy(library.Path, beside, overwrite: true);
+			request.Libraries.Add(library.ImportLibrary ?? beside);
+			if (OperatingSystem.IsLinux()) request.Libraries.Add("-Wl,-rpath,$ORIGIN");
+			else if (OperatingSystem.IsMacOS()) request.Libraries.Add("-Wl,-rpath,@loader_path");
+		}
+		else request.Libraries.Add(library.Path);
 		request.Libraries.AddRange(library.HostLibraries);
 		return toolchain.Build(request);
 	}

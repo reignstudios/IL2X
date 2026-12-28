@@ -157,16 +157,30 @@ internal sealed class MsvcToolchain : CToolchain
 
 		// ---- link ----
 		{
-			string executable = Path.Combine(request.OutputDirectory, request.Name + ".exe");
+			// A dynamic library is linked like an executable, with all it needs: the C runtime library is the
+			// static one in both, so a host may use any. What it exports is marked in the generated code, and
+			// a host is linked with the import library the linker writes next to it.
+			bool dynamicLibrary = request.Output == OutputKind.DynamicLibrary;
+			string executable = Path.Combine(request.OutputDirectory, request.Name + (dynamicLibrary ? ".dll" : ".exe"));
+			string importLibrary = Path.Combine(request.OutputDirectory, request.Name + ".lib");
 			string responseFile = WriteResponseFile(Path.Combine(request.ObjectDirectory, "objects.rsp"), objects);
-			string arguments = "/nologo " + (request.Configuration == CBuildConfiguration.Release ? "" : "/Zi ") + "/Fe\"" + executable + "\" @\"" + responseFile + "\""
+			string arguments = "/nologo " + (request.Configuration == CBuildConfiguration.Release ? "" : "/Zi ") + (dynamicLibrary ? "/LD " : "") + "/Fe\"" + executable + "\" @\"" + responseFile + "\""
 				+ string.Concat(request.Libraries.Select(library => " \"" + library + "\""))
-				+ " /link /INCREMENTAL:NO" + Subsystem + (request.Configuration == CBuildConfiguration.Release ? " /OPT:REF /OPT:ICF" : " /DEBUG");
+				+ " /link /INCREMENTAL:NO" + Subsystem + (dynamicLibrary ? " /IMPLIB:\"" + importLibrary + "\"" : "")
+				+ (request.Configuration == CBuildConfiguration.Release ? " /OPT:REF /OPT:ICF" : " /DEBUG");
 			var (exitCode, text) = Run(compiler, arguments, request.ObjectDirectory, environment.Variables);
-			output.Append(text);
-			return new CBuildResult(exitCode == 0, exitCode == 0 ? executable : null, output.ToString());
+			output.Append(dynamicLibrary ? WithoutLibraryNote(text) : text);
+			if (dynamicLibrary && exitCode == 0) DeleteExportFile(importLibrary);
+			return new CBuildResult(exitCode == 0, exitCode == 0 ? executable : null, output.ToString())
+			{
+				ImportLibrary = dynamicLibrary && exitCode == 0 ? importLibrary : null
+			};
 		}
 	}
+
+	/// <summary>The linker says that it wrote the import library of a DLL, which is no warning of the build.</summary>
+	private static string WithoutLibraryNote(string text) =>
+		string.Join('\n', text.Split('\n').Where(line => !line.TrimStart().StartsWith("Creating library ", StringComparison.Ordinal)));
 
 	public override CBuildResult BuildStaticLibrary(CStaticLibraryRequest request)
 	{

@@ -11,6 +11,7 @@ namespace IL2X.Emitter.C;
 /// A program that is published as a static library (<c>--output-type library --output-library static</c>) is
 /// a static library project: its library has the third party code of the program in it, which the project
 /// compiles as its own files, and the libraries the program names are for the host application to link.
+/// A program that is published as a dynamic library is a DLL project, linked with all a program is linked with.
 /// </summary>
 internal static class VisualStudioProjectGenerator
 {
@@ -45,6 +46,7 @@ internal static class VisualStudioProjectGenerator
 	{
 		string Relative(string path) => SecurityElement.Escape(Path.GetRelativePath(directory, path));
 		bool library = request.Output == OutputKind.StaticLibrary;
+		string configurationType = library ? "StaticLibrary" : request.Output == OutputKind.DynamicLibrary ? "DynamicLibrary" : "Application";
 		string List(IEnumerable<string> values, string inherited) => string.Join(";", values.Select(SecurityElement.Escape).Append("%(" + inherited + ")"));
 
 		var xml = new StringBuilder();
@@ -82,7 +84,7 @@ internal static class VisualStudioProjectGenerator
 		{
 			bool debug = configuration == "Debug";
 			xml.AppendLine($"  <PropertyGroup Condition=\"'$(Configuration)'=='{configuration}'\" Label=\"Configuration\">");
-			xml.AppendLine($"    <ConfigurationType>{(library ? "StaticLibrary" : "Application")}</ConfigurationType>");
+			xml.AppendLine($"    <ConfigurationType>{configurationType}</ConfigurationType>");
 			xml.AppendLine($"    <UseDebugLibraries>{(debug ? "true" : "false")}</UseDebugLibraries>");
 			xml.AppendLine("    <PlatformToolset>$(DefaultPlatformToolset)</PlatformToolset>");
 			// the object files of a library are code: with whole program optimization only the compiler that

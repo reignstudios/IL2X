@@ -34,9 +34,19 @@ public sealed record BuiltExecutable(string Toolchain, string Path);
 /// A library built from emitted code (<c>--output-type library</c>): its file, the header with what a host
 /// application calls of it, and what a host that is linked with it has to link besides, each as a linker is
 /// given it (the file of another library, the name of one of the system, an option). A static library cannot
-/// carry those itself.
+/// carry those itself; a dynamic one is linked with them and names none.
 /// </summary>
-public sealed record BuiltLibrary(string Toolchain, string Path, string Header, IReadOnlyList<string> HostLibraries);
+public sealed record BuiltLibrary(string Toolchain, string Path, string Header, IReadOnlyList<string> HostLibraries)
+{
+	/// <summary>The library is one a host loads when it runs (<c>--output-library dynamic</c>), not one it is linked with.</summary>
+	public bool Dynamic { get; init; }
+
+	/// <summary>
+	/// Of a dynamic library on Windows: the import library, which is what a host is linked with there. Null
+	/// everywhere else, where a host is linked with the library itself.
+	/// </summary>
+	public string? ImportLibrary { get; init; }
+}
 
 public sealed class EmitResult
 {

@@ -53,7 +53,7 @@ A run compiles the program with **one compiler, for one platform**. The compiler
 | `--compiler` | `msvc`, `clang`, `gcc`, `llvm`, each with or without a version (`msvc-14.29`, `clang-22`); `javac`; the compilers of the hosted platforms | C, built with the first C compiler that is installed | The compiler of the run, **which also says what is generated**. One per run. `msvc`, `clang` and `gcc` generate C and build it with that C compiler ([C target options](#c-target-options)); `llvm` generates LLVM IR and builds it with the Clang of an LLVM ([LLVM target options](#llvm-target-options)); `javac` writes class files of the JVM in a jar that `java -jar` runs ([Java target options](#java-target-options), under construction). A version names the compiler of this machine that builds ([Compiler versions](#compiler-versions)). |
 | `--target` | `jvm-17` | with `javac`: `jvm-17`, the newest IL2X has | The runtime the program is for, where the compiler has one apart from itself: the Java of `--compiler javac`. An error with every other compiler: what a C compiler or `llvm` builds is machine code, which needs none. |
 | `--target-output` | directory | `c`, `llvm` or `java`, by the compiler | Output subdirectory under `--output` for what is generated. |
-| `--output-type` | `exe`, `library` | `exe` | What is written of the program: `exe` is a program that starts itself, `library` a library a host application loads. **Under construction: so far `msvc`, `clang` and `gcc` write a library, the static one** (`--output-library static`), and every other run with `library` ends with an error that says so. See [Executable or library](#executable-or-library). |
+| `--output-type` | `exe`, `library` | `exe` | What is written of the program: `exe` is a program that starts itself, `library` a library a host application loads. **Under construction: so far `msvc`, `clang` and `gcc` write a library**, of either kind, and a run with `library` and another compiler ends with an error that says so. See [Executable or library](#executable-or-library). |
 | `--output-library` | `dynamic`, `static` | `dynamic`; `static` for `nacl` and `pnacl` | The kind of a library. An error without `--output-type library`, with `--compiler javac`, and as `dynamic` for `nacl` and `pnacl`. See [Executable or library](#executable-or-library). |
 | `--platform` | `auto`, a system with its version, or a hosted platform: see [Platforms](#platforms) | `auto` | The system the program is for, with its version. The same whatever is generated. |
 | `--arch` | `x64`, `x86`, `arm64`, `arm`, `riscv64`, `none` | the processor of this machine; the processor of a platform that has only one (`nacl`: `x64`, `mac-27`: `arm64`); `none` for a platform without a processor | The processor the program is for. Each platform has its processors ([Platforms](#platforms)); `none` is the value of a platform that has none (`wasm-2.0`, `asmjs`, `pnacl`) and an error with every other one. |
@@ -170,11 +170,10 @@ warning: The C compiler of Visual Studio 2019 (Visual C++ 14.29), which builds t
 
 `--output-type` says what a run writes of the program, whatever is generated. `exe`, the default, is what `publish` writes without the option: a program that starts itself. `library` is the same program as a library that a host application loads: the project is still a program with a `Main`, and the host runs it by calling the function `IL2X_Main`, which takes the place of the entry point of the executable.
 
-**Library output is under construction.** What is built today is the static library of the C target with `msvc`, `clang` and `gcc`, for Windows, Linux and macOS: `--output-type library --output-library static` ([A static library of the C target](#a-static-library-of-the-c-target)). Every other library ends with an error before anything is read or written. That includes the dynamic one, which is the default kind, so a run that leaves `--output-library` out ends with the first of these:
+**Library output is under construction.** What is built today are the libraries of the C target with `msvc`, `clang` and `gcc`, for Windows, Linux and macOS, dynamic and static ([A library of the C target](#a-library-of-the-c-target)). With every other compiler (`llvm`, `javac`, and the compilers of the hosted platforms) a run for a library ends with an error before anything is read or written:
 
 ```text
-error: A dynamic library (--output-type library without --output-library, or with --output-library dynamic) is not there yet for --compiler msvc: it is under construction. A static library is written already: add --output-library static
-error: Library output (--output-type library) is not there yet for --compiler llvm: it is under construction, and so far only the C compilers msvc, clang and gcc write a library, a static one (--output-library static)
+error: Library output (--output-type library) is not there yet for --compiler llvm: it is under construction, and so far only the C compilers msvc, clang and gcc write a library
 ```
 
 `--output-library` names the kind of the library: `dynamic` (the default), which the host loads when it runs, or `static`, which the host is linked with. What each kind is, or will be:
@@ -202,21 +201,48 @@ error: --jit cannot be used with --output-type library: its package is an execut
 
 `test` has neither option: a test says in its project what it is built as ([`test`](#test)).
 
-##### A static library of the C target
+##### A library of the C target
 
 ```text
+il2x publish App.dll --compiler clang --output-type library -o out
 il2x publish App.dll --compiler clang --output-type library --output-library static -o out
 ```
 
-writes into `out/c/bin/<compiler>`:
+Either run writes its library into `out/c/bin/<compiler>`, with the header `il2x_embed.h`, which is the same for both kinds: what a host application calls of the library. The header is also in `out/c/src`, where `--no-build` leaves it with the C files.
 
-| File | What it is |
-|---|---|
-| `App.lib` on Windows, `libApp.a` on Linux and macOS | The program and the runtime of IL2X. |
-| `il2x_embed.h` | What a host application calls of the library. It is also in `out/c/src`, where `--no-build` leaves it with the C files. |
-| `bdwgc.lib`, `libbdwgc.a` | Only with `--gc boehm`: the collector, as a library of its own that the host is linked with too. |
+| | Windows | Linux | macOS |
+|---|---|---|---|
+| `dynamic` | `App.dll`, with its import library `App.lib` (and `App.pdb` in a debug build) | `libApp.so` | `libApp.dylib` |
+| `static` | `App.lib` | `libApp.a` | `libApp.a` |
+| `static` with `--gc boehm`, besides | `bdwgc.lib` | `libbdwgc.a` | `libbdwgc.a` |
 
-A static library cannot carry what it needs at link time, so the run says what the host has to link besides, in the order a linker wants it:
+A run writes one kind, and both kinds are written to the same directory. On Windows the import library of the dynamic kind has the name of the static library (`App.lib`): a run of one kind after a run of the other writes over it and leaves the other files of the earlier run where they are (the `.dll`, or `bdwgc.lib`).
+
+**A dynamic library** is linked like an executable, with all it needs: the libraries of the system, the Boehm collector with `--gc boehm`, and every `--lib` and `--native-library` of the run. A host links the library and nothing more for it.
+
+- **Only `IL2X_Main` is visible** (and `IL2X_MainW` on Windows): every other name of the program and of the runtime stays inside the library. So do the names of the static libraries that are linked in (`--native-library`), on Windows and Linux; on macOS a name such a library marks as visible is visible in the library too. With `--gc boehm` a few names more are visible, which the collector needs to be: on Linux one or two names of the linker for where the data of the library lies (`_end`, `end`, `__data_start`, by the processor), on macOS the three functions `catch_exception_raise...` the system calls.
+- **Windows**: the host is linked with the import library and has the DLL next to itself when it runs, or where Windows looks for DLLs. The DLL has the static C runtime library in it, as an executable of IL2X does, so the host may use any C runtime library (`/MT` or `/MD`).
+- **Linux**: the name the library is looked for by (its soname) is its file name, `libApp.so`. The host is linked with the file and finds it when it runs in a directory of its run path (`-Wl,-rpath,'$ORIGIN'` for its own directory) or where the system looks for libraries.
+- **macOS**: the name of the library (its install name) is `@rpath/libApp.dylib`, so the host says with a run path where it is (`-Wl,-rpath,@loader_path` for its own directory).
+- **A host does not unload the library** (`FreeLibrary`, `dlclose`): nothing of the runtime is written for that. Its threads, its memory and the data it keeps for each thread stay where they are.
+- **`win-xp`: the host is linked with the DLL when it is built, and does not load it with `LoadLibrary`.** A program that starts threads keeps what each thread has of its own in thread-local variables of the C compiler, and Windows before Vista sets those up only for a DLL that is loaded with the process. From `win-vista` on a DLL may be loaded either way.
+
+```text
+cl host.c /I out\c\bin\msvc out\c\bin\msvc\App.lib
+cc host.c -I out/c/bin/gcc out/c/bin/gcc/libApp.so -Wl,-rpath,'$ORIGIN'
+cc host.c -I out/c/bin/clang out/c/bin/clang/libApp.dylib -Wl,-rpath,@loader_path
+```
+
+with `App.dll`, `libApp.so` or `libApp.dylib` copied next to the host. The run says the same in short:
+
+```text
+  msvc: C:\out\c\bin\msvc\App.dll
+  its import library: C:\out\c\bin\msvc\App.lib
+  its header: C:\out\c\bin\msvc\il2x_embed.h
+  a host application links the import library and nothing more for it, and has the library next to itself when it runs
+```
+
+**A static library** is the program and the runtime of IL2X in one archive. It cannot carry what it needs at link time, so the run says what the host has to link besides, in the order a linker wants it:
 
 ```text
   clang: /home/me/out/c/bin/clang/libApp.a
@@ -252,7 +278,7 @@ cc host.c -I out/c/bin/clang out/c/bin/clang/libApp.a -lm -ldl
 `IL2X_Main` starts the runtime, runs `Main`, and returns what `Main` returned when `Main` has returned and the foreground threads of the program have ended. It is called once, usually on a thread of the host's own, and nothing of the library may be called after it has returned. What a program built this way does differently from an executable is in [SPEC.md](SPEC.md#programs-built-as-a-library).
 
 - `--single-file`, `--no-build` and every other option of the C target mean what they mean for an executable.
-- `--ide vs` writes a static library project. The library Visual Studio builds of it has the Boehm collector in it, because the project compiles those files itself, and it is built with the C runtime library the project names, which is the DLL one unless that is changed (a host built with `cl` then needs `/MD`).
+- `--ide vs` writes a project of the kind of the run: a DLL project or a static library project. Either is built with the C runtime library the project names, which is the DLL one unless that is changed: the DLL of the project then needs that runtime library on the machine it runs on, and a host that is linked with the static library of the project is built with `/MD`. The static library Visual Studio builds has the Boehm collector in it, because the project compiles those files itself.
 - The data files of a program (manifest resources above the limit of `--embed-resources`) are written next to the library. The program looks for them next to the executable it runs in, which is the host.
 
 ### C target options
@@ -1079,7 +1105,7 @@ Only the assemblies that refer to `Assembly.Load`, or to a method that passes a 
 il2x test [options]
 ```
 
-Each test is a console project under the tests directory. Project metadata can set expected exit code (`IL2XExpectedExitCode`), arguments (`IL2XArguments`), embed limit (`IL2XEmbedResources`), reflectable assemblies and types (`IL2XReflect`, see `--reflect`), messages the compiler has to give for the program (`IL2XExpectedDiagnostics`, one per line as printed), errors the compiler has to refuse the program with (`IL2XExpectedErrors`, one per line as printed: such a test passes when no executable is built and every one of them was given), input kind (`IL2XInput`: assembly / `launcher` / `single-file`), and preprocessor definitions the program is compiled with as `--define` gives them (`IL2XDefines`, separated by `;`), for a test of something only a special build of the runtime can show. The P/Invoke methods the linker binds are project items under the names of .NET Native AOT, `<DirectPInvoke Include="library" />`, `<DirectPInvoke Include="library!function" />` and `<DirectPInvokeList Include="file" />` (the file relative to the project; see [Direct P/Invoke](#direct-pinvoke)), and so is a static library that becomes part of the program, `<NativeLibrary Include="file" />`. A test cannot carry a library for every compiler, so it names a C source there (`<NativeLibrary Include="SuiteNative.c" />`): the runner builds it into a static library with the compiler of the run (`Tests/out/<test>/native/<compiler>`; with the Clang of the LLVM target in a run of that target, `native/llvm`) and passes that as `--native-library`. A test of library output says what its program is built as, with the values of the options of `publish` (`IL2XOutputType`: `library`; `IL2XOutputLibrary`: `static`), and names the C file of the application that hosts it, `<LibraryHost Include="Host.c" />`: the runner builds that file with the compiler of the run, links it with the library and with what the library names for its host (`bin/<compiler>/host` next to the library), and the host is what is run and compared (`LibraryHost`). A run whose compiler writes no such library yet skips the test with the error of the compiler, and a run of the Java target skips it as not for the target. The project file is read as it is written, without evaluating properties or conditions. `ExpectedOutput.txt` / `Input.txt` sit next to the project; A run with a SIMD level uses `ExpectedOutput.<level>.txt` (for example `ExpectedOutput.x86-64-v3.txt`) where the test has it, and `ExpectedOutput.txt` otherwise. A run with `--simd-vector` looks for `ExpectedOutput.<level>+<choices>.txt` instead, the level as it was given (`none` without one) and the choices in the order `vector64`, `vector128`, `vector256`, `vector512`, `vector`: `ExpectedOutput.x86-64-v3+vector256=sse4.2,vector=sse4.2.txt`. No other name is tried. A run of a desktop compiler for Linux or macOS reads `ExpectedOutput.linux.txt` or `ExpectedOutput.macos.txt`, then `ExpectedOutput.unix.txt`, where the test has one: for a test whose output is different there on purpose (`LineEnds`: the line end of the system; `Uris`: a path that begins with `/` is a file). A hosted compiler reads the file of its own name (`ExpectedOutput.wasm.txt`, ...), then `ExpectedOutput.hosted.txt`, then `ExpectedOutput.unix.txt`. A test that is written against Windows itself is skipped on the other desktop systems, with the reason (`LibraryImport`, which calls `msvcrt.dll`).
+Each test is a console project under the tests directory. Project metadata can set expected exit code (`IL2XExpectedExitCode`), arguments (`IL2XArguments`), embed limit (`IL2XEmbedResources`), reflectable assemblies and types (`IL2XReflect`, see `--reflect`), messages the compiler has to give for the program (`IL2XExpectedDiagnostics`, one per line as printed), errors the compiler has to refuse the program with (`IL2XExpectedErrors`, one per line as printed: such a test passes when no executable is built and every one of them was given), input kind (`IL2XInput`: assembly / `launcher` / `single-file`), and preprocessor definitions the program is compiled with as `--define` gives them (`IL2XDefines`, separated by `;`), for a test of something only a special build of the runtime can show. The P/Invoke methods the linker binds are project items under the names of .NET Native AOT, `<DirectPInvoke Include="library" />`, `<DirectPInvoke Include="library!function" />` and `<DirectPInvokeList Include="file" />` (the file relative to the project; see [Direct P/Invoke](#direct-pinvoke)), and so is a static library that becomes part of the program, `<NativeLibrary Include="file" />`. A test cannot carry a library for every compiler, so it names a C source there (`<NativeLibrary Include="SuiteNative.c" />`): the runner builds it into a static library with the compiler of the run (`Tests/out/<test>/native/<compiler>`; with the Clang of the LLVM target in a run of that target, `native/llvm`) and passes that as `--native-library`. A test of library output says what its program is built as, with the values of the options of `publish` (`IL2XOutputType`: `library`; `IL2XOutputLibrary`: `static` or `dynamic`, and dynamic without it), and names the C file of the application that hosts it, `<LibraryHost Include="Host.c" />`: the runner builds that file with the compiler of the run, links it with the library and with what the library names for its host (`bin/<compiler>/host` next to the library), and the host is what is run and compared. A dynamic library is copied next to the host, which looks for it there (on Linux and macOS by a run path that names its own directory). `LibraryHost` is the test of the static kind, and `LibraryHostDynamic` is the same program and the same host with the dynamic kind: its project names the two source files of the other. A run whose compiler writes no library yet skips the tests with the error of the compiler, and a run of the Java target skips them as not for the target. The project file is read as it is written, without evaluating properties or conditions. `ExpectedOutput.txt` / `Input.txt` sit next to the project; A run with a SIMD level uses `ExpectedOutput.<level>.txt` (for example `ExpectedOutput.x86-64-v3.txt`) where the test has it, and `ExpectedOutput.txt` otherwise. A run with `--simd-vector` looks for `ExpectedOutput.<level>+<choices>.txt` instead, the level as it was given (`none` without one) and the choices in the order `vector64`, `vector128`, `vector256`, `vector512`, `vector`: `ExpectedOutput.x86-64-v3+vector256=sse4.2,vector=sse4.2.txt`. No other name is tried. A run of a desktop compiler for Linux or macOS reads `ExpectedOutput.linux.txt` or `ExpectedOutput.macos.txt`, then `ExpectedOutput.unix.txt`, where the test has one: for a test whose output is different there on purpose (`LineEnds`: the line end of the system; `Uris`: a path that begins with `/` is a file). A hosted compiler reads the file of its own name (`ExpectedOutput.wasm.txt`, ...), then `ExpectedOutput.hosted.txt`, then `ExpectedOutput.unix.txt`. A test that is written against Windows itself is skipped on the other desktop systems, with the reason (`LibraryImport`, which calls `msvcrt.dll`).
 
 | Option | Values | Default | Meaning |
 |--------|--------|---------|---------|

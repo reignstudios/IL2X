@@ -96,6 +96,12 @@ public sealed record CBuildResult(bool Success, string? ExecutablePath, string O
 	/// </summary>
 	public IReadOnlyList<string> HostLibraries { get; init; } = [];
 
+	/// <summary>
+	/// Of a dynamic library on Windows (<see cref="ExecutablePath"/> then names the DLL): the import library
+	/// the linker wrote next to it, which a host application is linked with.
+	/// </summary>
+	public string? ImportLibrary { get; init; }
+
 	/// <summary>What was built when it is more than the one executable (the files of a package), for the user to read.</summary>
 	public string? Note { get; init; }
 
@@ -205,7 +211,27 @@ public abstract class CToolchain
 	/// <summary>The file name of a static library on this system: NAME.lib on Windows, libNAME.a everywhere else.</summary>
 	public static string StaticLibraryFileName(string name) => OperatingSystem.IsWindows() ? name + ".lib" : "lib" + name + ".a";
 
+	/// <summary>The file name of a dynamic library on this system: NAME.dll on Windows, libNAME.dylib on macOS, libNAME.so everywhere else.</summary>
+	public static string DynamicLibraryFileName(string name) =>
+		OperatingSystem.IsWindows() ? name + ".dll" : OperatingSystem.IsMacOS() ? "lib" + name + ".dylib" : "lib" + name + ".so";
+
 	// ---- helpers shared by toolchains ----
+
+	/// <summary>
+	/// The linker of Visual Studio writes an export file next to the import library of a DLL (NAME.exp), which
+	/// only a link of a second file with the same exports would read. Nothing of a build is one, so it goes.
+	/// </summary>
+	protected static void DeleteExportFile(string importLibrary)
+	{
+		try
+		{
+			File.Delete(Path.ChangeExtension(importLibrary, ".exp"));
+		}
+		catch (IOException)
+		{
+			// a file that stays is of no consequence
+		}
+	}
 
 	private static readonly object thirdPartyLock = new();
 

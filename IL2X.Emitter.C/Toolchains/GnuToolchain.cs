@@ -368,6 +368,14 @@ internal sealed class GnuToolchain : CToolchain
 		// which no library provides there. Only the ISO C meaning of volatile is needed.
 		if (compiler == CCompiler.Clang && OperatingSystem.IsWindows()) common += " -fno-ms-volatile";
 
+		// A dynamic library shows a host only what the generated code marks for it (the functions of
+		// il2x_embed.h), and on Linux its code has to run at whatever address it is loaded at; on macOS all
+		// code does. On Windows a library exports what is marked and nothing else anyway. Third party code is
+		// compiled the same way, so its object files are other ones than those of an executable.
+		bool dynamicLibrary = request.Output == OutputKind.DynamicLibrary;
+		string libraryCode = !dynamicLibrary || OperatingSystem.IsWindows() ? "" : " -fvisibility=hidden" + (OperatingSystem.IsLinux() ? " -fPIC" : "");
+		common += libraryCode;
+
 		string objectExtension = ".o";
 		string compile = "-c";
 
@@ -378,7 +386,7 @@ internal sealed class GnuToolchain : CToolchain
 		foreach (var thirdParty in request.ThirdParty)
 		{
 			var defines = thirdParty.DefinesFor(compiler).Concat(SystemDefines).ToList();
-			string settings = optimization;
+			string settings = optimization + libraryCode;
 			string? directory = GetThirdPartyObjects(thirdParty, settings, objectExtension, out string thirdPartyOutput, cache =>
 			{
 				string responseFile = WriteResponseFile(Path.Combine(cache, "sources.rsp"), thirdParty.Sources);
@@ -451,7 +459,9 @@ internal sealed class GnuToolchain : CToolchain
 
 		// ---- link ----
 		{
-			string executablePath = Path.Combine(request.OutputDirectory, request.Name + ExecutableExtension);
+			// A dynamic library is linked like an executable, with all it needs, so a host links nothing but it.
+			string fileName = dynamicLibrary ? DynamicLibraryFileName(request.Name) : request.Name + ExecutableExtension;
+			string executablePath = Path.Combine(request.OutputDirectory, fileName);
 			string responseFile = WriteResponseFile(Path.Combine(request.ObjectDirectory, "objects.rsp"), objects);
 			// The Clang of Windows links with the linker of Visual Studio, and a library is given to that
 			// linker as it is named, so that it looks the library up where it looks for libraries
@@ -459,6 +469,7 @@ internal sealed class GnuToolchain : CToolchain
 			// begins with '-' is an option of Clang (-luser32). Everywhere else the compiler gets the value.
 			bool linkerNames = compiler == CCompiler.Clang && OperatingSystem.IsWindows();
 			string arguments = "@\"" + responseFile + "\" -o \"" + executablePath + "\""
+				+ (dynamicLibrary ? DynamicLibraryOptions(fileName) : "")
 				+ (request.Configuration == CBuildConfiguration.Release ? "" : " -g")
 				+ (request.Threads ? threadOption : "")
 				+ string.Concat(request.Libraries.Select(library => linkerNames && !library.StartsWith('-') ? " -Xlinker \"" + library + "\"" : " \"" + library + "\""))
@@ -468,9 +479,31 @@ internal sealed class GnuToolchain : CToolchain
 				+ (OperatingSystem.IsLinux() ? " -ldl" : "");
 			var (exitCode, text) = Run(tool, arguments, request.ObjectDirectory, environment);
 			output.Append(text);
-			return new CBuildResult(exitCode == 0, exitCode == 0 ? executablePath : null, output.ToString());
+
+			// the linker of Visual Studio writes the import library of a DLL next to it, under its name
+			string? importLibrary = dynamicLibrary && OperatingSystem.IsWindows() && exitCode == 0 ? Path.ChangeExtension(executablePath, ".lib") : null;
+			if (importLibrary != null) DeleteExportFile(importLibrary);
+			return new CBuildResult(exitCode == 0, exitCode == 0 ? executablePath : null, output.ToString()) { ImportLibrary = importLibrary };
 		}
 	}
+
+	/// <summary>
+	/// What makes the link one of a dynamic library, with a leading space, and gives the library the name a
+	/// host that was linked with it looks for when it runs.
+	/// <list type="bullet">
+	/// <item>Linux: the name is the file name (the soname), which the host finds in a directory of its run path
+	/// or of the system. A name the library does not define itself is an error of this link and not of the
+	/// start of the host (<c>-z defs</c>), and the names of the static libraries that are linked in
+	/// (<c>--native-library</c>) stay inside (<c>--exclude-libs</c>), as the names of the program do.</item>
+	/// <item>macOS: the name is <c>@rpath/</c> and the file name, so the host says with its run paths where the
+	/// library is.</item>
+	/// <item>Windows: the name of a DLL is its file name anyway.</item>
+	/// </list>
+	/// </summary>
+	private static string DynamicLibraryOptions(string fileName) =>
+		OperatingSystem.IsMacOS() ? " -dynamiclib -install_name \"@rpath/" + fileName + "\""
+		: OperatingSystem.IsWindows() ? " -shared"
+		: " -shared \"-Wl,-soname," + fileName + "\" -Wl,-z,defs -Wl,--exclude-libs,ALL";
 
 	/// <summary>
 	/// The archiver that comes with the compiler, then the one of the system; on Windows only the first,
