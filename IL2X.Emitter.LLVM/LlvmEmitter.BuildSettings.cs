@@ -36,7 +36,7 @@ public sealed partial class LlvmEmitter
 		file.Value("Processor", PlatformDescription.NameOf(target.Architecture));
 		file.Value("Compiler", $"llvm: the code is LLVM IR as text, in its newest form, which LLVM {LlvmVersion.NewestFormSince} and newer read. A build of IL2X writes the form of the Clang of its machine, from LLVM {LlvmVersion.Oldest} on.");
 		file.Value("Target triple", (triple ?? "none") + ". The modules name none: Clang compiles a module for the target it compiles C for.");
-		file.Value("Configuration", "release, optimization level " + target.OptimizationLevel + (target.DebugInformation ? ", with debug information" : ""));
+		file.Value("Optimization", "level " + target.OptimizationLevel + (target.DebugInformation ? ", with debug information" : ""));
 		file.Value("C standard", (request.CStandard == CLanguageStandard.C99 ? "C99" : "C89") + ", of the C files");
 		file.Value("SIMD level", context.Simd.FullName);
 		file.Value("Collector", target.GarbageCollector switch

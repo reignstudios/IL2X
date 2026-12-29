@@ -16,11 +16,22 @@ internal static class PublishCommand
 		(App.dll), as its executable (App.exe on Windows, App elsewhere), which starts the assembly next
 		to it, or as a single-file app, which has its assemblies inside. The .NET runtime a self-contained
 		program carries with it is not compiled: the core library of IL2X takes its place.
+		The program can also be given as its C# project (App.csproj): the project is then built with
+		dotnet first, in the configuration --configuration names, and the assembly msbuild names for it is
+		compiled as if it had been given.
 		A run has one compiler (--compiler), which says what is generated: C, LLVM IR or the class files of a
 		JVM. Another compiler is another run.
 
 		General options:
-		  -o, --output <dir>           Output directory (default: 'il2x' next to the program).
+		  -o, --output <dir>           Output directory (default: 'il2x' next to the program, for a project next
+		                               to the assembly it builds).
+		  --configuration <name>       With a project: the configuration dotnet builds it in (default: release).
+		                               debug and release in any case are Debug and Release; any other name is
+		                               passed on as it is, for a configuration the project defines. It is the
+		                               configuration of the C# build and of nothing else: what IL2X generates
+		                               and compiles is the same whatever it says (--optimization-level and
+		                               --debug say how that is built). An error with a program that is given
+		                               as its assembly, which is built already.
 		  --corelib <path>             The core library to use in place of the one of what is generated (IL2X.CoreLib.C.dll,
 		                               IL2X.CoreLib.LLVM.dll, IL2X.CoreLib.Java.dll; default: next to the program, then
 		                               next to the compiler).
@@ -245,8 +256,6 @@ internal static class PublishCommand
 		                               Boehm is only allowed on Windows, macOS, and Linux.
 		  --gc-stress                  PortableGC: collect on every managed allocation (compile-time).
 		  --gc-unsafe-per-thread       PortableGC: per-thread heaps without a global STW (unsafe).
-		  --configuration <cfg>        debug or release (default: release). debug is --debug
-		                               --optimization-level 0.
 		  --optimization-level <0|1|2|3>
 		                               How far the C compiler optimizes (default: 2): -O0 to -O3 of clang, gcc
 		                               and the compilers of the hosted platforms, /Od, /O1 and /O2 of msvc. 3 is
@@ -255,7 +264,8 @@ internal static class PublishCommand
 		                               compiler writes asm.js only from there up.
 		  --debug                      Write debug information for the generated code and the runtime: -g, and
 		                               with msvc /Zi and a .pdb beside the program. Nothing else of the build
-		                               changes, and it goes with every optimization level.
+		                               changes, and it goes with every optimization level: the build that is
+		                               not optimized and has debug information is --debug --optimization-level 0.
 		  --single-file                Emit one .c file instead of headers and a .c file per type.
 		  --ide <vs>                   Also generate IDE projects: vs (Visual Studio solution and project).
 		  --strip-type-names           Leave type names out of the binary.
@@ -300,8 +310,6 @@ internal static class PublishCommand
 		                               reads a list each method keeps of its references, so an object can be
 		                               freed as soon as no method uses it any more. Programs that start
 		                               threads or are called by native code are an error with precise so far.
-		  --configuration <cfg>        debug or release (default: release). debug is --debug
-		                               --optimization-level 0.
 		  --optimization-level <0|1|2|3>
 		                               How far the build is optimized (default: 2): the level of the C files,
 		                               of the IR and, from 1 up, of the link, which then optimizes the program
@@ -356,8 +364,8 @@ internal static class PublishCommand
 		  --arch <name>                The processor the program is for (default: the one of this machine).
 		                               A jar runs on every system and processor with a Java: the two say what
 		                               the program may rely on, and nothing does so far.
-		                               Besides them the options of a run are --output, --corelib, --reference-path,
-		                               --reflect, --target-output, --output-type, --no-inline, --no-optimize,
+		                               Besides them the options of a run are --output, --configuration, --corelib,
+		                               --reference-path, --reflect, --target-output, --output-type, --no-inline, --no-optimize,
 		                               --strict and --verbose: every other one is an error with this target.
 		""";
 
@@ -381,7 +389,7 @@ internal static class PublishCommand
 	private static readonly HashSet<string> javaOptions =
 	[
 		"-o", "--output", "--corelib", "--reference-path", "--reflect", "--no-inline", "--no-optimize", "--strict", "-v", "--verbose",
-		"--target", "--target-output", "--output-type", "--platform", "-c", "--compiler", "--arch"
+		"--target", "--target-output", "--output-type", "--platform", "-c", "--compiler", "--arch", "--configuration"
 	];
 
 	/// <summary>
@@ -545,6 +553,19 @@ internal static class PublishCommand
 			Console.Error.WriteLine($"error: File not found: {Path.GetFullPath(input)}");
 			return 1;
 		}
+		if (DotNetProject.IsOtherBuildFile(input))
+		{
+			throw new UsageException($"{Path.GetFileName(input)} is not a program and not a C# project: publish builds a C# project (.csproj) with dotnet, "
+				+ "and no solution and no other kind of project. Build it with dotnet and give publish the assembly with the entry point");
+		}
+		// the configuration is one of the C# build, which a program that is given as its assembly has behind it
+		bool project = DotNetProject.IsProject(input);
+		if (!project && buildOptions.Configuration != null)
+		{
+			throw new UsageException($"--configuration is the configuration of the C# build, and {Path.GetFileName(input)} is built already: "
+				+ "the configuration is chosen where the program is built, or by giving publish the project (il2x publish App.csproj --configuration debug). "
+				+ "What IL2X generates and compiles does not depend on it: --optimization-level and --debug say how that is built");
+		}
 
 		// what is generated and what the program is for: read together, since each of the options depends on the others
 		var system = systemOptions.Resolve();
@@ -575,6 +596,13 @@ internal static class PublishCommand
 			if (jit) throw new UsageException("--jit is an option of the LLVM target and needs --compiler llvm");
 			if (preciseRoots != null) throw new UsageException(CommandLine.GcRootsNeedsLlvm);
 			if (!PrepareCTarget(target, tools, simd)) return 1;
+		}
+
+		// every option is read and checked: now the C# is built, and what msbuild names as its assembly is the program
+		if (project)
+		{
+			if (DotNetProject.Build(input, DotNetProject.ConfigurationOf(buildOptions.Configuration), verbose) is not { } built) return 1;
+			input = built;
 		}
 
 		var description = new CompilerDescription

@@ -14,7 +14,13 @@
     <Nullable>enable</Nullable>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <RootNamespace />
-    <Optimize>true</Optimize>
+    <!--
+      A test is a release build unless a configuration is named ('il2x test' with the option of that name,
+      'dotnet build -c Debug' of one project): a build of one project that names none is the same program
+      'il2x test' builds, in the same directory. Optimized unless the configuration is the debug one.
+    -->
+    <Configuration Condition="'$(Configuration)' == ''">Release</Configuration>
+    <Optimize Condition="'$(Configuration)' != 'Debug'">true</Optimize>
     <DebugType>none</DebugType>
 
     <!-- no framework: IL2X.CoreLib.C is the core library -->
@@ -31,10 +37,16 @@
     <GenerateRuntimeConfigurationFiles>false</GenerateRuntimeConfigurationFiles>
     <GenerateDependencyFile>false</GenerateDependencyFile>
 
-    <!-- the test runner looks for Tests/bin/<Name>/<Name>.dll -->
+    <!--
+      The test runner looks for Tests/bin/<Name>/<Name>.dll, and for a configuration that is not the release
+      one for Tests/bin/<Configuration>/<Name>/<Name>.dll: the programs of a default run are never replaced
+      by those of another configuration.
+    -->
     <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
     <AppendRuntimeIdentifierToOutputPath>false</AppendRuntimeIdentifierToOutputPath>
-    <OutputPath>$(MSBuildThisFileDirectory)bin\$(MSBuildProjectName)\</OutputPath>
+    <IL2XTestOutput>$(MSBuildThisFileDirectory)bin\</IL2XTestOutput>
+    <IL2XTestOutput Condition="'$(Configuration)' != '' and '$(Configuration)' != 'Release'">$(MSBuildThisFileDirectory)bin\$(Configuration)\</IL2XTestOutput>
+    <OutputPath>$(IL2XTestOutput)$(MSBuildProjectName)\</OutputPath>
     <BaseIntermediateOutputPath>$(MSBuildThisFileDirectory)obj\$(MSBuildProjectName)\</BaseIntermediateOutputPath>
 
     <IL2XExpectedExitCode>0</IL2XExpectedExitCode>

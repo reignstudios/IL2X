@@ -91,7 +91,7 @@ internal static partial class TestCommand
 		                           far, by what the compiler says) and not for this target (native code, the
 		                           collector of IL2X, instruction sets of a processor, unsafe code). With it
 		                           the options of a run are --tests, --filter, --platform, --target, --arch,
-		                           --java-home, --no-build-tests, --timeout, --3rdparty, --no-inline,
+		                           --configuration, --java-home, --no-build-tests, --timeout, --3rdparty, --no-inline,
 		                           --no-optimize and --verbose: every other one is an error.
 		  --target <name>          With --compiler javac: the Java the programs are written for, jvm-17 (the
 		                           default and the only one so far). An error with every other compiler.
@@ -148,8 +148,12 @@ internal static partial class TestCommand
 		                           --simd-level, --simd-vector and --simd-extension are dropped unread, with a
 		                           note. The run is the default one.
 		                           Always on for the hosted platforms, which have no intrinsics.
-		  --configuration <cfg>    debug or release (default: release). debug is --debug
-		                           --optimization-level 0.
+		  --configuration <name>   The configuration dotnet builds the test programs in (default: release).
+		                           Any other one is written to Tests/bin/<Configuration>, so the programs of a
+		                           default run stay what they are. It is the configuration of the C# build
+		                           and of nothing else: the tests are compiled and run as without it. A run
+		                           that is not optimized is --optimization-level 0, with --debug for debug
+		                           information.
 		  --ide <vs>               Also generate IDE projects for every test.
 		  --no-build-tests         Do not rebuild the test programs with dotnet first.
 		  --timeout <seconds>      Time limit for one test run (default: 60).
@@ -410,6 +414,8 @@ internal static partial class TestCommand
 		}
 
 		var (optimizationLevel, debugInformation) = buildOptions.Resolve();
+		// the configuration of the C# build of the test programs, and of nothing that is generated from them
+		string configuration = DotNetProject.ConfigurationOf(buildOptions.Configuration);
 
 		// what the tests are compiled to and built for: read together, since each of the options depends on the others
 		var system = systemOptions.Resolve();
@@ -421,7 +427,7 @@ internal static partial class TestCommand
 		LlvmTargetDescription.ClangVersion = llvm ? system.CompilerVersion : null;
 
 		if (javaHome != null && !java) throw new UsageException("--java-home is an option of the Java target and needs --compiler javac");
-		if (java) return RunJavaTests(testsDirectory, filters, given, system, javaHome, buildTests, verbose, timeoutSeconds, thirdParty, optimization);
+		if (java) return RunJavaTests(testsDirectory, filters, given, system, configuration, javaHome, buildTests, verbose, timeoutSeconds, thirdParty, optimization);
 		if (jit && !llvm) throw new UsageException("--jit is an option of the LLVM target and needs --compiler llvm");
 		if (preciseRootsNamed != null && !llvm) throw new UsageException(CommandLine.GcRootsNeedsLlvm);
 		bool preciseRoots = preciseRootsNamed == true;
@@ -539,9 +545,9 @@ internal static partial class TestCommand
 		}
 
 		// ---- build the test programs ----
-		if (buildTests && !BuildTestPrograms(testsDirectory, verbose)) return 1;
+		if (buildTests && !BuildTestPrograms(testsDirectory, configuration, verbose)) return 1;
 
-		var tests = FindTests(testsDirectory, filters);
+		var tests = FindTests(testsDirectory, filters, configuration);
 		if (tests.Count == 0)
 		{
 			Console.Error.WriteLine($"error: No tests were found in {testsDirectory}" + (filters.Count != 0 ? " that match the filter" : ""));
@@ -1514,7 +1520,12 @@ internal static partial class TestCommand
 	private const string TestsProjectFileName = "Tests.proj";
 
 	/// <summary>Builds every test program with one msbuild invocation (Tests.proj builds all projects below it).</summary>
-	private static bool BuildTestPrograms(string testsDirectory, bool verbose)
+	/// <summary>
+	/// Builds the test programs with dotnet in <paramref name="configuration"/>. The projects write a build
+	/// that is not the release one into a directory of its own (<see cref="BuiltTests"/>), so the programs of
+	/// a default run are never those of another configuration.
+	/// </summary>
+	private static bool BuildTestPrograms(string testsDirectory, string configuration, bool verbose)
 	{
 		string project = Path.Combine(testsDirectory, TestsProjectFileName);
 		if (!File.Exists(project))
@@ -1523,48 +1534,38 @@ internal static partial class TestCommand
 			return false;
 		}
 
-		Console.WriteLine("Building the test programs...");
-		var startInfo = new ProcessStartInfo("dotnet")
-		{
-			WorkingDirectory = testsDirectory,
-			UseShellExecute = false,
-			CreateNoWindow = true,
-			RedirectStandardOutput = true,
-			RedirectStandardError = true
-		};
-		foreach (string argument in new[] { "msbuild", project, "-nologo", "-v:quiet", "-m" }) startInfo.ArgumentList.Add(argument);
+		bool release = configuration == DotNetProject.DefaultConfiguration;
+		Console.WriteLine(release ? "Building the test programs..." : $"Building the test programs ({configuration})...");
+		// the project file builds the release configuration when it is told none, which is the command of a default run
+		var arguments = new List<string> { "msbuild", project, "-nologo", "-v:quiet", "-m" };
+		if (!release) arguments.Add("-p:Configuration=" + configuration);
 
-		// the SDK that runs this tool must not be forced onto the child build
-		startInfo.Environment.Remove("MSBuildSDKsPath");
-		startInfo.Environment.Remove("MSBUILD_EXE_PATH");
-		startInfo.Environment.Remove("MSBuildExtensionsPath");
-
-		try
+		if (DotNetProject.Run(testsDirectory, arguments, out string notStarted) is not { } build)
 		{
-			using var process = Process.Start(startInfo)!;
-			var outputTask = process.StandardOutput.ReadToEndAsync();
-			var errorTask = process.StandardError.ReadToEndAsync();
-			process.WaitForExit();
-
-			string output = (outputTask.Result + errorTask.Result).Trim();
-			if (process.ExitCode != 0)
-			{
-				Console.Error.WriteLine(output);
-				Console.Error.WriteLine("error: Building the test programs failed.");
-				return false;
-			}
-			if (verbose && output.Length != 0) Console.WriteLine(output);
-			return true;
-		}
-		catch (Exception exception) when (exception is System.ComponentModel.Win32Exception or IOException)
-		{
-			Console.Error.WriteLine($"error: Could not run 'dotnet' to build the test programs: {exception.Message}");
+			Console.Error.WriteLine($"error: Could not run 'dotnet' to build the test programs: {notStarted}");
 			return false;
 		}
+		if (build.ExitCode != 0)
+		{
+			Console.Error.WriteLine(build.Output);
+			Console.Error.WriteLine("error: Building the test programs failed.");
+			return false;
+		}
+		if (verbose && build.Output.Length != 0) Console.WriteLine(build.Output);
+		return true;
 	}
 
-	private static List<TestCase> FindTests(string testsDirectory, List<string> filters)
+	/// <summary>
+	/// Where the built test programs of a configuration are: Tests/bin for the release configuration, and
+	/// Tests/bin/&lt;configuration&gt; for any other (Tests/Directory.Build.props writes them there).
+	/// </summary>
+	private static string BuiltTests(string testsDirectory, string configuration) => configuration == DotNetProject.DefaultConfiguration
+		? Path.Combine(testsDirectory, "bin")
+		: Path.Combine(testsDirectory, "bin", configuration);
+
+	private static List<TestCase> FindTests(string testsDirectory, List<string> filters, string configuration)
 	{
+		string built = BuiltTests(testsDirectory, configuration);
 		var tests = new List<TestCase>();
 		foreach (string directory in Directory.EnumerateDirectories(testsDirectory).Order(StringComparer.OrdinalIgnoreCase))
 		{
@@ -1573,7 +1574,7 @@ internal static partial class TestCommand
 			if (!File.Exists(project)) continue;
 			if (filters.Count != 0 && !filters.Any(filter => name.Contains(filter, StringComparison.OrdinalIgnoreCase))) continue;
 
-			string assembly = Path.Combine(testsDirectory, "bin", name, name + ".dll");
+			string assembly = Path.Combine(built, name, name + ".dll");
 			if (!File.Exists(assembly))
 			{
 				Console.Error.WriteLine($"warning: Test '{name}' is skipped because it has not been built ({assembly} is missing)");
@@ -1601,8 +1602,8 @@ internal static partial class TestCommand
 			string program = (Property("IL2XInput") ?? "").ToLowerInvariant() switch
 			{
 				"" or "assembly" => assembly,
-				"launcher" => Path.Combine(testsDirectory, "bin", name, executableName),
-				"single-file" => Path.Combine(testsDirectory, "bin", name, "single", executableName),
+				"launcher" => Path.Combine(built, name, executableName),
+				"single-file" => Path.Combine(built, name, "single", executableName),
 				_ => throw new UsageException($"{project}: IL2XInput '{Property("IL2XInput")}' is not assembly, launcher or single-file")
 			};
 			if (!File.Exists(program))

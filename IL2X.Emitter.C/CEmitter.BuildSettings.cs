@@ -89,7 +89,7 @@ public sealed partial class CEmitter
 		file.Value("Compiler", target.Compiler is { } only
 			? CompilerName(only) + (target.CompilerVersion != null ? "-" + target.CompilerVersion : "")
 			: "none was named: the code is for every C compiler of the platform (" + string.Join(", ", compilers.Select(CompilerName)) + "), and each is described below");
-		file.Value("Configuration", "release, optimization level " + target.OptimizationLevel + (target.DebugInformation ? ", with debug information" : ""));
+		file.Value("Optimization", "level " + target.OptimizationLevel + (target.DebugInformation ? ", with debug information" : ""));
 		file.Value("C standard", request.CStandard == CLanguageStandard.C99 ? "C99" : "C89");
 		file.Value("SIMD level", request.Simd.FullName);
 		file.Value("Collector", target.GarbageCollector switch

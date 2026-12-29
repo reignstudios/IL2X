@@ -22,7 +22,7 @@ internal static partial class TestCommand
 	/// <summary>The options of a test run on the Java target: it has none of the options of the C target.</summary>
 	private static readonly HashSet<string> javaTestOptions =
 	[
-		"--tests", "--filter", "--target", "--platform", "-c", "--compiler", "--arch", "--no-build-tests", "--timeout", "--3rdparty", "--java-home",
+		"--tests", "--filter", "--target", "--platform", "-c", "--compiler", "--arch", "--configuration", "--no-build-tests", "--timeout", "--3rdparty", "--java-home",
 		"--no-inline", "--no-optimize", "-v", "--verbose"
 	];
 
@@ -137,7 +137,7 @@ internal static partial class TestCommand
 		return diagnostics.All.Any(diagnostic => diagnostic.Message.Contains(JavaDiagnostics.Unsafe, StringComparison.Ordinal));
 	}
 
-	private static int RunJavaTests(string? testsDirectory, List<string> filters, List<string> given, SystemChoice system, string? javaHome,
+	private static int RunJavaTests(string? testsDirectory, List<string> filters, List<string> given, SystemChoice system, string configuration, string? javaHome,
 		bool buildTests, bool verbose, int timeoutSeconds, string? thirdParty, OptimizationDescription optimization)
 	{
 		CommandLine.RequireJavaOptions(given, javaTestOptions);
@@ -168,9 +168,9 @@ internal static partial class TestCommand
 			Console.Error.WriteLine("error: The tests directory was not found. Pass it with --tests <dir>.");
 			return 1;
 		}
-		if (buildTests && !BuildTestPrograms(testsDirectory, verbose)) return 1;
+		if (buildTests && !BuildTestPrograms(testsDirectory, configuration, verbose)) return 1;
 
-		var tests = FindTests(testsDirectory, filters);
+		var tests = FindTests(testsDirectory, filters, configuration);
 		if (tests.Count == 0)
 		{
 			Console.Error.WriteLine($"error: No tests were found in {testsDirectory}" + (filters.Count != 0 ? " that match the filter" : ""));

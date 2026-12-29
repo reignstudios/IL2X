@@ -129,16 +129,18 @@ internal sealed record SystemChoice(EmitTarget Target, PlatformDescription Platf
 
 /// <summary>
 /// The options that say how the generated code is built: <c>--optimization-level</c> (0 to 3, 2 without
-/// it), <c>--debug</c> (the build writes debug information and is the same otherwise) and
-/// <c>--configuration</c>, whose value debug is the two together: <c>--debug --optimization-level 0</c>.
-/// Both commands hand their options to <see cref="TryRead"/> and ask for the result once the whole command
-/// line is read, since the options depend on each other wherever they stand.
+/// it) and <c>--debug</c> (the build writes debug information and is the same otherwise), and the one that
+/// says how the C# in front of it is built: <c>--configuration</c>, which is handed to dotnet and changes
+/// nothing of what IL2X generates and compiles (<see cref="DotNetProject"/>). The build that is not
+/// optimized and has debug information is <c>--debug --optimization-level 0</c>.
 /// </summary>
 internal sealed class BuildOptions
 {
 	private int? level;
 	private bool debug;
-	private bool configurationDebug;
+
+	/// <summary>The value of <c>--configuration</c> as it was written, or null without the option.</summary>
+	public string? Configuration { get; private set; }
 
 	/// <summary>Takes <paramref name="option"/> when it is one of the three. Returns false when it is not.</summary>
 	public bool TryRead(string option, ArgumentReader reader)
@@ -147,21 +149,19 @@ internal sealed class BuildOptions
 		{
 			case "--optimization-level": level = CommandLine.ParseOptimizationLevel(reader.Value(option)); return true;
 			case "--debug": debug = true; return true;
-			case "--configuration": configurationDebug = CommandLine.ParseConfiguration(reader.Value(option)); return true;
+			case "--configuration":
+			{
+				string value = reader.Value(option);
+				if (value.Trim().Length == 0) throw new UsageException("--configuration needs the name of a configuration of the C# project (debug, release, or one the project defines)");
+				Configuration = value.Trim();
+				return true;
+			}
 			default: return false;
 		}
 	}
 
 	/// <summary>The level of the build and whether it writes debug information.</summary>
-	public (int OptimizationLevel, bool DebugInformation) Resolve()
-	{
-		if (!configurationDebug) return (level ?? 2, debug);
-		if (level is { } named && named != 0)
-		{
-			throw new UsageException($"--optimization-level {named} cannot be used with --configuration debug, which is --debug --optimization-level 0: name --debug and the level without --configuration");
-		}
-		return (0, true);
-	}
+	public (int OptimizationLevel, bool DebugInformation) Resolve() => (level ?? 2, debug);
 }
 
 /// <summary>
@@ -465,7 +465,7 @@ internal static class CommandLine
 		{
 			// -c is the configuration in the commands of dotnet, so the one who wrote "-c Release" is told where that is
 			string configuration = name is "debug" or "release"
-				? ". debug and release are chosen with --configuration (--configuration debug|release): -c is the short form of --compiler, where the commands of dotnet have it for the configuration"
+				? ". debug and release are configurations of the C# build and are named with --configuration (--configuration debug): -c is the short form of --compiler, where the commands of dotnet have it for the configuration"
 				: "";
 			throw new UsageException($"Unknown compiler '{value.Trim()}' (expected msvc, clang or gcc, which write C; llvm, which writes LLVM IR; or javac, which writes the class files of a JVM. "
 				+ "msvc, clang, gcc and llvm can name their version: msvc-14.29, clang-22. A hosted platform has its own compiler: emcc for wasm-2.0, emcc-fastcomp for asmjs, nacl-clang for nacl, pnacl-clang for pnacl)"
@@ -562,13 +562,6 @@ internal static class CommandLine
 		_ => throw new UsageException($"Unknown PortableGC rooting mode '{value}' (suite override: baseline, optimized, or conservative)")
 	};
 
-	/// <summary>The value of <c>--configuration</c>: whether it is debug.</summary>
-	public static bool ParseConfiguration(string value) => value.ToLowerInvariant() switch
-	{
-		"debug" => true,
-		"release" => false,
-		_ => throw new UsageException($"Unknown configuration '{value}' (expected debug or release)")
-	};
 
 	/// <summary>The value of <c>--optimization-level</c>: 0 to 3, the number behind -O of the C compilers.</summary>
 	public static int ParseOptimizationLevel(string value) => value.Trim() switch

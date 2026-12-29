@@ -12,7 +12,7 @@
     <RuntimeIdentifier>$(NETCoreSdkRuntimeIdentifier)</RuntimeIdentifier>
     <SelfContained>false</SelfContained>
     <PublishSingleFile>true</PublishSingleFile>
-    <PublishDir>$(MSBuildThisFileDirectory)..\bin\$(MSBuildProjectName)\single\</PublishDir>
+    <PublishDir>$(OutputPath)single\</PublishDir>
     <IL2XInput>single-file</IL2XInput>
     <IL2XArguments>one;two</IL2XArguments>
     <IL2XExpectedExitCode>9</IL2XExpectedExitCode>

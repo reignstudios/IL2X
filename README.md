@@ -58,7 +58,9 @@ NOTE: To clone repo you will need the <a href=https://git-lfs.github.com>Git Lar
 # The basics
 il2x publish App.dll                          # C, built with the first C compiler installed, for this system
 il2x publish App.dll --output out             # write to out instead of il2x next to the program
-il2x publish App.dll --configuration debug    # not optimized, with debug information
+il2x publish App.dll --debug --optimization-level 0   # not optimized, with debug information
+il2x publish App.csproj                       # build the C# project with dotnet (Release), then compile it
+il2x publish App.csproj --configuration debug # the same with the Debug configuration of the C# build
 il2x help publish                             # every option of publish (il2x help test for the tests)
 
 # Compilers: the compiler says what is generated
