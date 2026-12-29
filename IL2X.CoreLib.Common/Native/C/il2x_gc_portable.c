@@ -340,6 +340,7 @@ typedef struct il2x_gc_thread
 	 * the heap. See "The pools of a thread".
 	 */
 	struct il2x_gc_block* pool[IL2X_GC_CELL_CLASSES];
+	il2x_u64 allocated_before;       /* bytes of all objects it has created, without pool_bytes (il2x_gc_thread_allocated) */
 	size_t pool_bytes;               /* bytes its new small objects count for, not yet in il2x_gc_allocated */
 	size_t pool_count;               /* those objects, not yet in il2x_gc_small_count */
 	size_t pool_allowance;           /* pool_bytes may reach this before the thread has to ask again */
@@ -2372,6 +2373,7 @@ static void il2x_gc_pool_flush(il2x_gc_thread* thread)
 {
 	il2x_gc_allocated += thread->pool_bytes;
 	il2x_gc_small_count += thread->pool_count;
+	thread->allocated_before += thread->pool_bytes;
 	/* the cells themselves: what each holds, and the header and the pad of its object */
 	il2x_gc_cell_bytes_taken += thread->pool_bytes + thread->pool_count * (IL2X_GC_SMALL_FRONT + IL2X_GC_OBJECT_SIZE + IL2X_GC_ALLOC_PAD);
 	thread->pool_bytes = 0;
@@ -4922,7 +4924,11 @@ static void* il2x_gc_alloc_slow(size_t size, il2x_u32 kind, const il2x_u32* ref_
 		il2x_gc_all = object;
 		il2x_gc_allocated += size;
 		/* the heap has changed under this thread: its small objects are counted, and it is told anew how far it may go */
-		if (il2x_gc_self != 0) il2x_gc_pool_settle(il2x_gc_self);
+		if (il2x_gc_self != 0)
+		{
+			il2x_gc_self->allocated_before += size;
+			il2x_gc_pool_settle(il2x_gc_self);
+		}
 		payload = il2x_gc_payload(object);
 		IL2X_GC_HEAP_UNLOCK();
 	}
@@ -5122,6 +5128,18 @@ size_t il2x_gc_heap_size(void)
 	size = il2x_gc_allocated;
 	IL2X_GC_HEAP_UNLOCK();
 	return size;
+}
+
+/*
+ * Without the heap lock: the two counts are the thread's own. A collection adds one to the other
+ * (il2x_gc_pool_flush), and it does that while this thread is stopped, which it is not in here.
+ * A small object counts for what its cell can hold, as it does for il2x_gc_heap_size.
+ */
+il2x_u64 il2x_gc_thread_allocated(void)
+{
+	il2x_gc_thread* self = il2x_gc_self;
+	if (self == 0) return 0;
+	return self->allocated_before + self->pool_bytes;
 }
 
 unsigned long il2x_gc_collection_count(void)

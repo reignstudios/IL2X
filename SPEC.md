@@ -193,6 +193,15 @@ What a program can notice, all of it in the direction of .NET:
 - **The address of a local variable as a number keeps nothing alive either, while an exception leaves the method of the variable.** A local variable with references in it (a struct with reference fields, a reference passed with `ref`) whose address the program has turned into a pointer and put aside (`Unsafe.AsPointer`, `&local` stored in a field) is read correctly by other code for as long as its method runs normally. From the moment an exception is made that leaves that method, the objects the variable names can be collected, although filters and `finally` blocks of the callers still run on top of its stack: code that reads the variable through such a pointer then (a filter, a finalizer, the constructor of the exception) can find references to collected objects. In .NET and in a build without the option the variable stays valid until the stack is unwound. A `ref` that is passed on as a `ref` is not affected.
 - An object a method no longer uses can still be kept for a while: a value a statement held when an exception left it stays until its method returns, and the last exception a thread threw stays until the next one is caught.
 
+### `GC.GetAllocatedBytesForCurrentThread`
+
+**`GC.GetAllocatedBytesForCurrentThread()`** is the bytes of all objects the calling thread has created since it began. The number only grows: what a collection frees is not taken off, and what other threads create is not in it. Deviation from .NET: how many bytes one object counts for is the collector's own number, so two runtimes give different numbers for the same program.
+
+- **PortableGC** counts an object as `GC.GetTotalMemory` does: a small object for what its cell can hold (its size rounded up to the next cell size, at most 15 bytes more), a larger object for its size, and neither with what the collector keeps in front of it. The number is exact at any moment, also while other threads run. On asm.js, where threads are emulated, each `Thread` has its own count.
+- **BoehmGC and `--gc none`** count the bytes the program asked for.
+- **The Java target** returns what the JVM counts for the thread (`com.sun.management.ThreadMXBean`, which HotSpot and the JVMs made of it have; 0 where the JVM says that it does not count). That includes objects the classes of Java create for the thread.
+- `GC.GetTotalAllocatedBytes` is not there.
+
 ### `GC.Collect()`
 
 **`GC.Collect()`** runs a full collection every time it is called, with PortableGC and BoehmGC, whether or not the program has started threads. With `--gc none` it does nothing.

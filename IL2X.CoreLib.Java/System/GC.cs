@@ -150,6 +150,21 @@ namespace System
 		}
 
 		/// <summary>
+		/// The bytes of all objects the calling thread has created since it began, as the JVM counts them
+		/// (<c>com.sun.management.ThreadMXBean</c>, which HotSpot and the JVMs made of it have; see SPEC.md,
+		/// "GC.GetAllocatedBytesForCurrentThread"). The JVM answers -1 where it does not count, which is 0 here.
+		/// </summary>
+		public static long GetAllocatedBytesForCurrentThread()
+		{
+			// asked for once: the JVM makes objects each time it is asked for the bean, which would be counted
+			object threads = s_threads ??= JavaManagement.Threads();
+			long bytes = JavaManagement.AllocatedByCurrentThread(threads);
+			return bytes < 0 ? 0 : bytes;
+		}
+
+		private static object? s_threads;
+
+		/// <summary>
 		/// In .NET, tells the collector about memory an object holds outside the managed heap, so that it
 		/// collects sooner. Deviation from .NET: checked and otherwise ignored.
 		/// </summary>

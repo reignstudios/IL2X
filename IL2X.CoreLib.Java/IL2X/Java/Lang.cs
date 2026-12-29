@@ -321,6 +321,20 @@ namespace IL2X.Java.Lang
 		internal extern long FreeMemory();
 	}
 
+	/// <summary>What the JVM says about its threads (<c>java.lang.management.ThreadMXBean</c>).</summary>
+	internal static class JavaManagement
+	{
+		[NativeExtern(NativeTarget.Java, "java/lang/management/ManagementFactory.getThreadMXBean()Ljava/lang/management/ThreadMXBean;")]
+		internal static extern object Threads();
+
+		/// <summary>
+		/// The bytes the calling thread has allocated, or -1 where the JVM does not count them. A method of
+		/// the interface HotSpot adds to the one of Java (Java 14), so no object of another JVM is one of it.
+		/// </summary>
+		[NativeExtern(NativeTarget.Java, "interface com/sun/management/ThreadMXBean.getCurrentThreadAllocatedBytes()J")]
+		internal static extern long AllocatedByCurrentThread(object threads);
+	}
+
 	internal static class JavaProperties
 	{
 		/// <summary>An environment variable of the process; null when there is none of the name.</summary>

@@ -583,8 +583,15 @@ void il2x_gc_shutdown(void)
 {
 }
 
+/*
+ * What the calling thread has asked for so far (il2x_gc_thread_allocated). The collector counts for the
+ * process only, so each thread counts for itself here, by the sizes it asked for.
+ */
+static IL2X_THREAD_LOCAL il2x_u64 il2x_gc_boehm_thread_allocated;
+
 void* il2x_gc_alloc(size_t size)
 {
+	il2x_gc_boehm_thread_allocated += size;
 	return GC_MALLOC(size);
 }
 
@@ -592,12 +599,14 @@ void* il2x_gc_alloc_atomic(size_t size)
 {
 	/* atomic memory is not cleared by the collector */
 	void* memory = GC_MALLOC_ATOMIC(size);
+	il2x_gc_boehm_thread_allocated += size;
 	if (memory != 0) memset(memory, 0, size);
 	return memory;
 }
 
 void* il2x_gc_alloc_refs(size_t size)
 {
+	il2x_gc_boehm_thread_allocated += size;
 	return GC_MALLOC(size);
 }
 
@@ -605,6 +614,7 @@ void* il2x_gc_alloc_raw(size_t size, const il2x_u32* ref_offsets, il2x_u32 ref_c
 {
 	(void)ref_offsets;
 	(void)ref_count;
+	il2x_gc_boehm_thread_allocated += size;
 	return GC_MALLOC(size);
 }
 
@@ -646,6 +656,11 @@ int il2x_gc_stress_active(void)
 size_t il2x_gc_heap_size(void)
 {
 	return GC_get_heap_size();
+}
+
+il2x_u64 il2x_gc_thread_allocated(void)
+{
+	return il2x_gc_boehm_thread_allocated;
 }
 
 il2x_bool il2x_gc_thread_attach(void)

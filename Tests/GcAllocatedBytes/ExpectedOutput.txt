@@ -1,0 +1,9 @@
+at the start: True
+1000 arrays of 100 bytes: True True
+one object: True True
+4 arrays of a megabyte: True True
+nothing created: 0 0
+after a collection: True
+the thread: True, it began below what this thread had: True
+this thread meanwhile: True
+100 arrays of 100 bytes: True

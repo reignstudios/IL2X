@@ -60,6 +60,12 @@ void il2x_gc_collect(void);
 /* Bytes currently reserved for the managed heap. */
 size_t il2x_gc_heap_size(void);
 
+/*
+ * The bytes of all objects the calling thread has created so far (GC.GetAllocatedBytesForCurrentThread):
+ * a count that only grows, whatever a collection has freed. 0 for a thread the collector does not know.
+ */
+il2x_u64 il2x_gc_thread_allocated(void);
+
 /* Number of full collections completed since process start (PortableGC; 0 on other backends). */
 unsigned long il2x_gc_collection_count(void);
 

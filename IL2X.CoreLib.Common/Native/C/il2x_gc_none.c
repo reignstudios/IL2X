@@ -13,6 +13,8 @@ static il2x_mutex il2x_gc_none_mutex = IL2X_MUTEX_INIT;
 #endif
 
 static size_t il2x_gc_none_allocated;
+/* what the calling thread has asked for so far (il2x_gc_thread_allocated) */
+static IL2X_THREAD_LOCAL il2x_u64 il2x_gc_none_thread_allocated;
 
 void il2x_gc_init(void)
 {
@@ -27,6 +29,7 @@ void* il2x_gc_alloc(size_t size)
 	void* memory = calloc(1, size != 0 ? size : 1);
 	if (memory != 0)
 	{
+		il2x_gc_none_thread_allocated += size;
 #if defined(IL2X_THREADS)
 		il2x_mutex_lock(&il2x_gc_none_mutex);
 		il2x_gc_none_allocated += size;
@@ -85,6 +88,11 @@ unsigned long il2x_gc_collection_count(void)
 int il2x_gc_stress_active(void)
 {
 	return 0;
+}
+
+il2x_u64 il2x_gc_thread_allocated(void)
+{
+	return il2x_gc_none_thread_allocated;
 }
 
 size_t il2x_gc_heap_size(void)

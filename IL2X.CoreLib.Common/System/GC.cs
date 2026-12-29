@@ -75,6 +75,17 @@ namespace System
 		}
 
 		/// <summary>
+		/// The bytes of all objects the calling thread has created since it began. The number only grows:
+		/// what a collection frees is not taken off. Deviation from .NET: the collector counts an object by
+		/// the bytes it keeps for it (see SPEC.md, "GC.GetAllocatedBytesForCurrentThread"), so the number for
+		/// one object is not the one .NET gives.
+		/// </summary>
+		public static long GetAllocatedBytesForCurrentThread() => (long)ThreadAllocated();
+
+		[NativeExtern(NativeTarget.C, "il2x_gc_thread_allocated", Header = "il2x_gc.h")]
+		private static extern ulong ThreadAllocated();
+
+		/// <summary>
 		/// In .NET, tells the collector about memory an object holds outside the managed heap, so that it
 		/// collects sooner. Deviation from .NET: checked and otherwise ignored; when the collector runs only
 		/// depends on the managed heap.
