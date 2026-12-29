@@ -88,7 +88,20 @@ internal sealed record LlvmBuildResult(bool Success, string? ExecutablePath, str
 /// </summary>
 internal sealed class LlvmToolchain
 {
-	private readonly string? clang = LlvmTargetDescription.FindClang();
+	private readonly string? clang;
+
+	/// <summary>
+	/// True for a toolchain that only says how it builds (<see cref="Describe"/>): it looks for no Clang, and
+	/// decides by the system of the platform where a build decides by the system of this machine. The two
+	/// are the same in a build, since a program is built on its system.
+	/// </summary>
+	public bool Describes { get; }
+
+	public LlvmToolchain(bool describes = false)
+	{
+		Describes = describes;
+		clang = describes ? null : LlvmTargetDescription.FindClang();
+	}
 
 	/// <summary>The name builds are reported under.</summary>
 	public string Name => "clang";
@@ -106,35 +119,14 @@ internal sealed class LlvmToolchain
 		string tool = clang!;
 		var visualStudio = LlvmTargetDescription.VisualStudioFor(request.Platform, out _);
 		var environment = visualStudio?.Variables;
-		bool windows = OperatingSystem.IsWindows(), mac = OperatingSystem.IsMacOS();
-		// the oldest macOS the program runs on: Clang gives it to the headers, and the linker writes it into the program
-		string macVersion = mac && request.Platform.IsMacOs ? " -mmacosx-version-min=" + request.Platform.MacDeploymentTarget : "";
-		string level = "-O" + request.OptimizationLevel;
+		var parts = PartsOf(request);
+		bool windows = parts.Windows;
 		var cross = LlvmCross.For(request.Architecture);
 		if (cross.Problem != null) return new LlvmBuildResult(false, null, cross.Problem);
 		string architecture = cross.Compile;
-		string macProcessor = mac && request.Architecture == TargetArchitecture.X64 ? MacProcessor : "";
 
-		// POSIX threads are an option of the compiler and the linker
-		string threads = request.Threads && !windows ? " -pthread" : "";
 		var output = new StringBuilder();
 		var objects = new List<string>();
-		bool release = request.Configuration == LlvmBuildConfiguration.Release;
-
-		// A release build is optimized as one program when it is linked (ThinLTO): what Clang writes for a
-		// file is its IR, and the linker of LLVM generates the code. That is what makes a call of the bridge
-		// cost nothing: the function behind it, C that was compiled to IR as well, is inlined into its
-		// caller, and so is what the runtime keeps in its own files, the collector among them: the functions
-		// of PortableGC that must stay functions of their own say so themselves (IL2X_GC_STOP_FRAME). A debug
-		// build stays as it is written. Neither does a static library: its object files hold machine code,
-		// so that a host can be linked with it by any linker, also one that reads no IR of this LLVM. Each
-		// file of it is optimized on its own.
-		bool staticLibrary = request.Output == OutputKind.StaticLibrary, dynamicLibrary = request.Output == OutputKind.DynamicLibrary;
-		string wholeProgram = release && !staticLibrary ? " -flto=thin" : "";
-
-		// The code of a dynamic library runs wherever the system loads it. Linux asks for that when a file is
-		// compiled; on Windows and macOS all code is of that kind.
-		string libraryCode = dynamicLibrary && !windows && !mac ? " -fPIC" : "";
 
 		// A module and a file of the runtime can have the same name; their object files cannot
 		string moduleObjects = Path.Combine(request.ObjectDirectory, "ir");
@@ -148,38 +140,18 @@ internal sealed class LlvmToolchain
 
 		// ---- the runtime and the bridge: C, with the options the C target compiles it with ----
 		{
-			// Managed code may reinterpret memory through pointers of another type; a multiplication followed by
-			// an addition stays two operations that are each rounded; volatile has the meaning of ISO C and not
-			// the atomic one cl gives it (see GnuToolchain of the C target). Exceptions of the program pass
-			// through functions of the runtime (a division that throws, a method the runtime calls), so no
-			// function of C says of itself that it throws nothing (-fexceptions): LLVM would drop the
-			// handlers around its calls.
-			string standard = request.CStandard == CLanguageStandard.C99 ? "c99" : "c89";
-			var options = new StringBuilder("-c -std=" + standard + " -pedantic -Wall " + (release ? level + " -DNDEBUG" : "-O0 -g")
-				+ " -fno-strict-aliasing -ffp-contract=off" + (windows ? " -fno-ms-volatile" : "") + " -fexceptions" + threads + libraryCode + macProcessor + macVersion + architecture + request.SimdOptions);
-			foreach (string directory in request.IncludeDirectories.Prepend(request.SourceDirectory))
-			{
-				options.Append(" -I\"").Append(directory.TrimEnd('\\', '/').Replace('\\', '/')).Append('"');
-			}
-			foreach (string define in request.Defines.Concat(visualStudio?.Defines ?? [])) options.Append(" -D").Append(define);
-
-			options.Append(wholeProgram);
-			if (!Compile(tool, options.ToString(), request.Sources, sourceObjects, environment, output)) return new LlvmBuildResult(false, null, output.ToString());
+			if (!Compile(tool, CSourceOptions(request, parts, architecture, visualStudio?.Defines ?? []), request.Sources, sourceObjects, environment, output)) return new LlvmBuildResult(false, null, output.ToString());
 			objects.AddRange(request.Sources.Select(source => Path.Combine(sourceObjects, Path.GetFileNameWithoutExtension(source) + ".o")));
 		}
 
 		// ---- the program: IR ----
 		{
-			// A module carries no target triple: it is compiled for the one this Clang compiles C for, which is
-			// what the runtime is compiled for. Clang says so for every file.
-			// the unwind tables of macOS are written by whoever generates the code: Clang here, unless the linker does (MacUnwindTables)
-			string options = "-c " + (release ? level : "-O0") + " -Wno-override-module" + wholeProgram + libraryCode + macVersion + architecture + (mac && wholeProgram.Length == 0 ? " -f" + MacUnwindTables : "");
-			if (!Compile(tool, options, request.Modules, moduleObjects, environment, output)) return new LlvmBuildResult(false, null, output.ToString());
+			if (!Compile(tool, ModuleOptions(parts, architecture), request.Modules, moduleObjects, environment, output)) return new LlvmBuildResult(false, null, output.ToString());
 			objects.AddRange(request.Modules.Select(module => Path.Combine(moduleObjects, Path.GetFileNameWithoutExtension(module) + ".o")));
 		}
 
 		// ---- a static library: the object files in an archive, in place of the link ----
-		if (staticLibrary)
+		if (parts.StaticLibrary)
 		{
 			string? archiver = LlvmTargetDescription.FindLlvmTool("llvm-ar") ?? (windows ? null : LlvmTargetDescription.FindLlvmTool("ar"));
 			if (archiver == null)
@@ -188,7 +160,7 @@ internal sealed class LlvmToolchain
 			}
 
 			// the archiver adds to a library that exists
-			string library = Path.Combine(request.OutputDirectory, windows ? request.Name + ".lib" : "lib" + request.Name + ".a");
+			string library = Path.Combine(request.OutputDirectory, OutputFileName(request, parts));
 			if (File.Exists(library)) File.Delete(library);
 			// llvm-ar reads the names of the files from a file, which a Windows command line needs for a program
 			// of many types. The ar of macOS does not, and gets the names themselves, relative to the directory
@@ -196,28 +168,18 @@ internal sealed class LlvmToolchain
 			string members = Path.GetFileName(archiver).StartsWith("llvm-ar", StringComparison.OrdinalIgnoreCase)
 				? " @\"" + ToolRunner.WriteResponseFile(Path.Combine(request.ObjectDirectory, "objects.rsp"), objects) + "\""
 				: string.Concat(objects.Select(file => " \"" + Path.GetRelativePath(request.ObjectDirectory, file).Replace('\\', '/') + "\""));
-			var (archiveExit, archiveText) = ToolRunner.Run(archiver, "rcs \"" + library.Replace('\\', '/') + "\"" + members, request.ObjectDirectory, environment);
+			var (archiveExit, archiveText) = ToolRunner.Run(archiver, ArchiveOptions + " \"" + library.Replace('\\', '/') + "\"" + members, request.ObjectDirectory, environment);
 			output.Append(archiveText);
 
-			// what the link below names for an executable, the host has to name for the library
-			var hostLibraries = new List<string>();
-			if (threads.Length != 0) hostLibraries.Add(threads.Trim());
-			hostLibraries.AddRange(request.Libraries);
-			if (!windows) hostLibraries.Add("-lm");
-			if (!windows && !mac) hostLibraries.Add("-ldl");
-			return new LlvmBuildResult(archiveExit == 0, archiveExit == 0 ? library : null, output.ToString(), objects) { HostLibraries = hostLibraries };
+			return new LlvmBuildResult(archiveExit == 0, archiveExit == 0 ? library : null, output.ToString(), objects) { HostLibraries = HostLibraries(request, parts) };
 		}
 
 		// ---- link ----
 		{
 			// A dynamic library is linked like an executable, with all it needs, so a host links nothing but it.
-			string fileName = !dynamicLibrary ? request.Name + (windows ? ".exe" : "")
-				: windows ? request.Name + ".dll" : mac ? "lib" + request.Name + ".dylib" : "lib" + request.Name + ".so";
+			string fileName = OutputFileName(request, parts);
 			string executablePath = Path.Combine(request.OutputDirectory, fileName);
 			string responseFile = ToolRunner.WriteResponseFile(Path.Combine(request.ObjectDirectory, "objects.rsp"), objects);
-			// A library is given to the linker as it is named, so that the linker looks it up where it looks
-			// for libraries (user32.lib): Clang would take the name for a file and look for it itself. What
-			// begins with '-' is an option of Clang (-luser32).
 			string inputs = "@\"" + responseFile + "\"";
 			if (request.LinkedInstead != null)
 			{
@@ -226,44 +188,28 @@ internal sealed class LlvmToolchain
 				if (!success) return new LlvmBuildResult(false, null, output.Append(instead).ToString());
 				inputs = instead;
 			}
-			// the Windows the program file is for: an older one refuses to start it
-			string subsystem = windows && request.Platform.IsWindows ? " -Xlinker /SUBSYSTEM:CONSOLE," + request.Platform.SubsystemVersionFor(request.Architecture) : "";
-			string arguments = inputs + " -o \"" + executablePath + "\"" + (dynamicLibrary ? DynamicLibraryOptions(request, fileName) : "") + (release ? "" : " -g") + threads + macVersion + subsystem + cross.Link
-				+ string.Concat(request.Libraries.Select(library => library.StartsWith('-') ? " " + library : windows ? " -Xlinker \"" + library + "\"" : " \"" + library + "\""));
 
-			// the mathematics of C, and dlopen of il2x_interop.c, which was a library of its own before glibc 2.34
-			if (!windows) arguments += " -lm -ldl";
-			if (release)
+			// what a dynamic library shows: a list the linker is given, as a file of the object directory
+			string dynamicLibrary = "";
+			if (parts.DynamicLibrary)
 			{
-				string cache = Path.Combine(request.ObjectDirectory, "lto");
-				Directory.CreateDirectory(cache);
-				arguments += " " + level + wholeProgram;
-				if (windows)
-				{
-					// The linker of LLVM, which reads IR; the one of Visual Studio does not. It keeps the code it
-					// generated for a module, so that a program that is built again only pays for what changed.
-					// Clang hands it no level, and its own is 2.
-					arguments += " -fuse-ld=lld \"-Wl,/lldltocache:" + cache.Replace('\\', '/') + "\""
-						+ (request.OptimizationLevel != 2 ? " -Wl,/opt:lldlto=" + request.OptimizationLevel : "");
-				}
-				else if (mac)
-				{
-					// the linker of Xcode reads IR itself (libLTO) and has a cache of its own; it generates the code,
-					// so the option about the unwind tables goes to it
-					arguments += " \"-Wl,-cache_path_lto," + cache + "\" -Wl,-mllvm,-" + MacUnwindTables + "=true";
-				}
-				else if (LlvmTargetDescription.FindLlvmTool("ld.lld") != null)
-				{
-					// The same where the linker of LLVM is installed. Without it the linker of the system reads
-					// the IR through the plugin of LLVM, and generates all the code at every build.
-					arguments += " -fuse-ld=lld \"-Wl,--thinlto-cache-dir=" + cache + "\"";
-				}
+				var (listName, listText) = ShownList(request, parts);
+				string list = Path.Combine(request.ObjectDirectory, listName);
+				File.WriteAllText(list, listText);
+				dynamicLibrary = DynamicLibraryOptions(fileName, list.Replace('\\', '/'), parts);
 			}
+
+			string cache = Path.Combine(request.ObjectDirectory, "lto");
+			if (parts.Release) Directory.CreateDirectory(cache);
+			// The linker of LLVM where it is installed. Without it the linker of the system reads the IR through
+			// the plugin of LLVM, and generates all the code at every build.
+			bool lld = parts.Release && !windows && !parts.Mac && LlvmTargetDescription.FindLlvmTool("ld.lld") != null;
+			string arguments = inputs + " -o \"" + executablePath + "\"" + LinkOptions(request, parts, dynamicLibrary, cross.Link, cache, lld);
 			var (exitCode, text) = ToolRunner.Run(tool, arguments, request.ObjectDirectory, environment);
 			output.Append(text);
 
 			// the linker writes the import library of a DLL next to it, under its name, and an export file nothing reads
-			string? importLibrary = dynamicLibrary && windows && exitCode == 0 ? Path.ChangeExtension(executablePath, ".lib") : null;
+			string? importLibrary = parts.DynamicLibrary && windows && exitCode == 0 ? Path.ChangeExtension(executablePath, ".lib") : null;
 			if (importLibrary != null)
 			{
 				try
@@ -280,33 +226,162 @@ internal sealed class LlvmToolchain
 	}
 
 	/// <summary>
-	/// What makes the link one of a dynamic library, with a leading space: the name a host that was linked
-	/// with the library looks for when it runs, as on the C target, and the names the library shows.
-	/// <list type="bullet">
-	/// <item>Linux: the name is the file name (the soname), which the host finds in a directory of its run path
-	/// or of the system, and a name the library does not define itself is an error of this link and not of the
-	/// start of the host (<c>-z defs</c>).</item>
-	/// <item>macOS: the name is <c>@rpath/</c> and the file name, so the host says with its run paths where the
-	/// library is.</item>
-	/// <item>Windows: the name of a DLL is its file name anyway.</item>
-	/// </list>
-	/// What a host sees of the library is a list the linker is given, in the form of each system: a module
-	/// definition file on Windows, a version script on Linux, where every other name becomes a local one, and
-	/// a list of exported symbols on macOS. So nothing of the IR or of the runtime is marked, the code is
-	/// what it is in an executable, and the linker that generates the code of a release build knows that
-	/// nothing but the listed functions is called from outside.
+	/// What the command lines of a build are put together of. <see cref="Build"/> and <see cref="Describe"/>
+	/// both take every option from the functions below, so the file with the build settings says what a
+	/// build does: a new option goes into one of those functions, never into <see cref="Build"/> alone.
 	/// </summary>
-	private static string DynamicLibraryOptions(LlvmBuildRequest request, string fileName)
+	/// <param name="Windows">The system is Windows: the one of this machine in a build, the one of the platform in a description.</param>
+	/// <param name="Mac">The system is macOS, on the same terms.</param>
+	/// <param name="Level">The optimization level of a release build, as the option (-O2).</param>
+	/// <param name="Threads">POSIX threads are an option of the compiler and the linker; with a leading space, or empty.</param>
+	/// <param name="MacVersion">The oldest macOS the program runs on: Clang gives it to the headers, and the linker writes it into the program.</param>
+	/// <param name="MacProcessor"><see cref="LlvmToolchain.MacProcessor"/> for the C files of an x64 program on macOS.</param>
+	/// <param name="WholeProgram">
+	/// A release build is optimized as one program when it is linked (ThinLTO): what Clang writes for a file
+	/// is its IR, and the linker of LLVM generates the code. That is what makes a call of the bridge cost
+	/// nothing: the function behind it, C that was compiled to IR as well, is inlined into its caller, and so
+	/// is what the runtime keeps in its own files, the collector among them: the functions of PortableGC that
+	/// must stay functions of their own say so themselves (IL2X_GC_STOP_FRAME). A debug build stays as it is
+	/// written. Neither does a static library: its object files hold machine code, so that a host can be
+	/// linked with it by any linker, also one that reads no IR of this LLVM. Each file of it is optimized on
+	/// its own.
+	/// </param>
+	/// <param name="LibraryCode">
+	/// The code of a dynamic library runs wherever the system loads it. Linux asks for that when a file is
+	/// compiled; on Windows and macOS all code is of that kind.
+	/// </param>
+	private sealed record Parts(bool Windows, bool Mac, bool Release, bool StaticLibrary, bool DynamicLibrary, string Level, string Threads, string MacVersion, string MacProcessor, string WholeProgram, string LibraryCode);
+
+	private Parts PartsOf(LlvmBuildRequest request)
 	{
-		bool windows = OperatingSystem.IsWindows(), mac = OperatingSystem.IsMacOS();
-		string list = Path.Combine(request.ObjectDirectory, windows ? "shown.def" : mac ? "shown.txt" : "shown.map");
+		bool windows = Describes ? request.Platform.IsWindows : OperatingSystem.IsWindows();
+		bool mac = Describes ? request.Platform.IsMacOs : OperatingSystem.IsMacOS();
+		bool release = request.Configuration == LlvmBuildConfiguration.Release;
+		bool staticLibrary = request.Output == OutputKind.StaticLibrary, dynamicLibrary = request.Output == OutputKind.DynamicLibrary;
+		return new Parts(windows, mac, release, staticLibrary, dynamicLibrary,
+			Level: "-O" + request.OptimizationLevel,
+			Threads: request.Threads && !windows ? " -pthread" : "",
+			MacVersion: mac && request.Platform.IsMacOs ? " -mmacosx-version-min=" + request.Platform.MacDeploymentTarget : "",
+			MacProcessor: mac && request.Architecture == TargetArchitecture.X64 ? MacProcessor : "",
+			WholeProgram: release && !staticLibrary ? " -flto=thin" : "",
+			LibraryCode: dynamicLibrary && !windows && !mac ? " -fPIC" : "");
+	}
+
+	/// <summary>
+	/// The options of the C files: the runtime and the bridge, with the options the C target compiles them
+	/// with. Managed code may reinterpret memory through pointers of another type; a multiplication followed
+	/// by an addition stays two operations that are each rounded; volatile has the meaning of ISO C and not
+	/// the atomic one cl gives it (see GnuToolchain of the C target). Exceptions of the program pass through
+	/// functions of the runtime (a division that throws, a method the runtime calls), so no function of C
+	/// says of itself that it throws nothing (-fexceptions): LLVM would drop the handlers around its calls.
+	/// </summary>
+	/// <param name="architecture">What tells the Clang the processor, where it is not the one of its machine (<see cref="LlvmCross.Compile"/>).</param>
+	/// <param name="systemDefines">The definitions the headers of the system need (those of the Visual Studio of the platform).</param>
+	private static string CSourceOptions(LlvmBuildRequest request, Parts parts, string architecture, IEnumerable<string> systemDefines)
+	{
+		string standard = request.CStandard == CLanguageStandard.C99 ? "c99" : "c89";
+		var options = new StringBuilder("-c -std=" + standard + " -pedantic -Wall " + (parts.Release ? parts.Level + " -DNDEBUG" : "-O0 -g")
+			+ " -fno-strict-aliasing -ffp-contract=off" + (parts.Windows ? " -fno-ms-volatile" : "") + " -fexceptions" + parts.Threads + parts.LibraryCode + parts.MacProcessor + parts.MacVersion + architecture + request.SimdOptions);
+		foreach (string directory in request.IncludeDirectories.Prepend(request.SourceDirectory))
+		{
+			options.Append(" -I\"").Append(directory.TrimEnd('\\', '/').Replace('\\', '/')).Append('"');
+		}
+		foreach (string define in request.Defines.Concat(systemDefines)) options.Append(" -D").Append(define);
+
+		options.Append(parts.WholeProgram);
+		return options.ToString();
+	}
+
+	/// <summary>
+	/// The options of the modules of IR. A module carries no target triple: it is compiled for the one this
+	/// Clang compiles C for, which is what the runtime is compiled for. Clang says so for every file
+	/// (-Wno-override-module). The unwind tables of macOS are written by whoever generates the code: Clang
+	/// here, unless the linker does (<see cref="MacUnwindTables"/>).
+	/// </summary>
+	private static string ModuleOptions(Parts parts, string architecture) =>
+		"-c " + (parts.Release ? parts.Level : "-O0") + " -Wno-override-module" + parts.WholeProgram + parts.LibraryCode + parts.MacVersion + architecture + (parts.Mac && parts.WholeProgram.Length == 0 ? " -f" + MacUnwindTables : "");
+
+	/// <summary>How the archiver is told to make a static library of object files.</summary>
+	private const string ArchiveOptions = "rcs";
+
+	/// <summary>The file a build writes: the program, or the library of either kind.</summary>
+	private static string OutputFileName(LlvmBuildRequest request, Parts parts) =>
+		parts.StaticLibrary ? parts.Windows ? request.Name + ".lib" : "lib" + request.Name + ".a"
+		: !parts.DynamicLibrary ? request.Name + (parts.Windows ? ".exe" : "")
+		: parts.Windows ? request.Name + ".dll" : parts.Mac ? "lib" + request.Name + ".dylib" : "lib" + request.Name + ".so";
+
+	/// <summary>Of a static library: what the link of an executable names, the host has to name for the library.</summary>
+	private static List<string> HostLibraries(LlvmBuildRequest request, Parts parts)
+	{
+		var hostLibraries = new List<string>();
+		if (parts.Threads.Length != 0) hostLibraries.Add(parts.Threads.Trim());
+		hostLibraries.AddRange(request.Libraries);
+		if (!parts.Windows) hostLibraries.Add("-lm");
+		if (!parts.Windows && !parts.Mac) hostLibraries.Add("-ldl");
+		return hostLibraries;
+	}
+
+	/// <summary>
+	/// The options of the link behind its files and the name of its output, with a leading space.
+	/// </summary>
+	/// <param name="dynamicLibrary">What makes the link one of a dynamic library (<see cref="DynamicLibraryOptions"/>), or empty.</param>
+	/// <param name="crossLink">What tells the Clang the processor, where it is not the one of its machine (<see cref="LlvmCross.Link"/>).</param>
+	/// <param name="cache">The directory the linker keeps the code of a release build in.</param>
+	/// <param name="lld">Linux: the linker of LLVM is installed and links a release build.</param>
+	private static string LinkOptions(LlvmBuildRequest request, Parts parts, string dynamicLibrary, string crossLink, string cache, bool lld)
+	{
+		bool windows = parts.Windows;
+		// the Windows the program file is for: an older one refuses to start it
+		string subsystem = windows && request.Platform.IsWindows ? " -Xlinker /SUBSYSTEM:CONSOLE," + request.Platform.SubsystemVersionFor(request.Architecture) : "";
+		// A library is given to the linker as it is named, so that the linker looks it up where it looks
+		// for libraries (user32.lib): Clang would take the name for a file and look for it itself. What
+		// begins with '-' is an option of Clang (-luser32).
+		string arguments = dynamicLibrary + (parts.Release ? "" : " -g") + parts.Threads + parts.MacVersion + subsystem + crossLink
+			+ string.Concat(request.Libraries.Select(library => library.StartsWith('-') ? " " + library : windows ? " -Xlinker \"" + library + "\"" : " \"" + library + "\""));
+
+		// the mathematics of C, and dlopen of il2x_interop.c, which was a library of its own before glibc 2.34
+		if (!windows) arguments += " -lm -ldl";
+		if (parts.Release)
+		{
+			arguments += " " + parts.Level + parts.WholeProgram;
+			if (windows)
+			{
+				// The linker of LLVM, which reads IR; the one of Visual Studio does not. It keeps the code it
+				// generated for a module, so that a program that is built again only pays for what changed.
+				// Clang hands it no level, and its own is 2.
+				arguments += " -fuse-ld=lld \"-Wl,/lldltocache:" + cache.Replace('\\', '/') + "\""
+					+ (request.OptimizationLevel != 2 ? " -Wl,/opt:lldlto=" + request.OptimizationLevel : "");
+			}
+			else if (parts.Mac)
+			{
+				// the linker of Xcode reads IR itself (libLTO) and has a cache of its own; it generates the code,
+				// so the option about the unwind tables goes to it
+				arguments += " \"-Wl,-cache_path_lto," + cache + "\" -Wl,-mllvm,-" + MacUnwindTables + "=true";
+			}
+			else if (lld)
+			{
+				arguments += " -fuse-ld=lld \"-Wl,--thinlto-cache-dir=" + cache + "\"";
+			}
+		}
+		return arguments;
+	}
+
+	/// <summary>
+	/// What a host sees of a dynamic library is a list the linker is given, in the form of each system: a
+	/// module definition file on Windows, a version script on Linux, where every other name becomes a local
+	/// one, and a list of exported symbols on macOS. So nothing of the IR or of the runtime is marked, the
+	/// code is what it is in an executable, and the linker that generates the code of a release build knows
+	/// that nothing but the listed functions is called from outside. Returns the name of the file and its text.
+	/// </summary>
+	private static (string FileName, string Text) ShownList(LlvmBuildRequest request, Parts parts)
+	{
 		var text = new StringBuilder();
-		if (windows)
+		if (parts.Windows)
 		{
 			text.Append("EXPORTS\n");
 			foreach (string name in request.Shown) text.Append("  ").Append(name).Append('\n');
 		}
-		else if (mac)
+		else if (parts.Mac)
 		{
 			// the names of C have an underscore in front of them there
 			foreach (string name in request.Shown) text.Append('_').Append(name).Append('\n');
@@ -317,12 +392,102 @@ internal sealed class LlvmToolchain
 			foreach (string name in request.Shown) text.Append("    ").Append(name).Append(";\n");
 			text.Append("  local:\n    *;\n};\n");
 		}
-		File.WriteAllText(list, text.ToString());
+		return (parts.Windows ? "shown.def" : parts.Mac ? "shown.txt" : "shown.map", text.ToString());
+	}
 
-		string path = list.Replace('\\', '/');
-		return mac ? " -dynamiclib -install_name \"@rpath/" + fileName + "\" \"-Wl,-exported_symbols_list," + path + "\""
-			: windows ? " -shared -Xlinker \"/DEF:" + path + "\""
-			: " -shared \"-Wl,-soname," + fileName + "\" -Wl,-z,defs \"-Wl,--version-script=" + path + "\"";
+	/// <summary>
+	/// What makes the link one of a dynamic library, with a leading space: the name a host that was linked
+	/// with the library looks for when it runs, as on the C target, and the list of the names the library
+	/// shows (<see cref="ShownList"/>, <paramref name="list"/>).
+	/// <list type="bullet">
+	/// <item>Linux: the name is the file name (the soname), which the host finds in a directory of its run path
+	/// or of the system, and a name the library does not define itself is an error of this link and not of the
+	/// start of the host (<c>-z defs</c>).</item>
+	/// <item>macOS: the name is <c>@rpath/</c> and the file name, so the host says with its run paths where the
+	/// library is.</item>
+	/// <item>Windows: the name of a DLL is its file name anyway.</item>
+	/// </list>
+	/// </summary>
+	private static string DynamicLibraryOptions(string fileName, string list, Parts parts) =>
+		parts.Mac ? " -dynamiclib -install_name \"@rpath/" + fileName + "\" \"-Wl,-exported_symbols_list," + list + "\""
+			: parts.Windows ? " -shared -Xlinker \"/DEF:" + list + "\""
+			: " -shared \"-Wl,-soname," + fileName + "\" -Wl,-z,defs \"-Wl,--version-script=" + list + "\"";
+
+	/// <summary>
+	/// Writes how a build of IL2X compiles and links the code of <paramref name="request"/> into the file a
+	/// run writes that builds nothing (<c>--output-type exe-source</c>, <c>library-source</c>). The request
+	/// is the one of a build with the paths of this machine replaced, and the toolchain is one that describes
+	/// (<see cref="Describes"/>).
+	/// </summary>
+	public void Describe(LlvmBuildRequest request, BuildSettingsFile file)
+	{
+		var parts = PartsOf(request);
+		string fileName = OutputFileName(request, parts);
+		string? triple = LlvmCross.TripleOf(request.Platform, request.Architecture);
+		IEnumerable<string> systemDefines = parts.Windows ? VisualStudioEnvironment.DefinesFor(request.Platform) : [];
+
+		file.Section("Build with clang");
+		file.Line("One Clang builds all of it, the C files and the modules of LLVM IR.");
+		file.Line("Compile each C file, which are the runtime, the bridge and the check of the layout (the object files are <file>.o):");
+		file.Item("clang " + BuildSettingsFile.Flags(CSourceOptions(request, parts, "", systemDefines)) + " <file>.c");
+		file.Line("Compile each module of LLVM IR (a module and a C file can have the same name, so IL2X keeps the object files of the two in folders of their own):");
+		file.Item("clang " + BuildSettingsFile.Flags(ModuleOptions(parts, "")) + " <file>.ll");
+		if (parts.WholeProgram.Length != 0)
+		{
+			file.Line("With -flto=thin an object file holds LLVM IR, and the link generates the code of the whole program: that is what makes the functions of the runtime part of the code that calls them. Without it, in both commands and in the link, the program is the same and slower.");
+		}
+
+		if (parts.StaticLibrary)
+		{
+			file.Line("Collect the object files in the library (llvm-ar beside the Clang" + (parts.Windows ? "" : ", or the ar of the system") + "):");
+			file.Item("llvm-ar " + ArchiveOptions + " " + fileName + " <object files>");
+			var hostLibraries = HostLibraries(request, parts);
+			file.Line(hostLibraries.Count == 0 ? "A host application links the library and nothing more for it." : "A host application links the library and, behind it:");
+			if (hostLibraries.Count != 0) file.Item(string.Join(' ', hostLibraries));
+			file.Line("The object files of a static library hold machine code, also in a release build, so any linker links a host application with it.");
+		}
+		else
+		{
+			string dynamicLibrary = "";
+			if (parts.DynamicLibrary)
+			{
+				var (listName, listText) = ShownList(request, parts);
+				file.Line($"What the library shows a host application is a list the linker is given. IL2X writes it as the file {listName}:");
+				file.Items(listText.TrimEnd('\n').Split('\n'));
+				dynamicLibrary = DynamicLibraryOptions(fileName, listName, parts);
+			}
+			file.Line("Link the object files to the " + (parts.DynamicLibrary ? "library:" : "program:"));
+			file.Item("clang <object files> -o " + fileName + " " + BuildSettingsFile.Flags(LinkOptions(request, parts, dynamicLibrary, "", "lto-cache", lld: true)));
+			if (parts.Release)
+			{
+				file.Line("lto-cache is a folder the linker keeps the code of the modules in, so that a second build generates only what changed"
+					+ (parts.Windows || parts.Mac ? "." : "; -fuse-ld=lld and the cache are given where the linker of LLVM (ld.lld) is installed, and left out where it is not: the linker of the system then reads the IR through the plugin of LLVM."));
+			}
+			if (parts.DynamicLibrary)
+			{
+				file.Line(parts.Windows
+					? "The linker writes the import library " + request.Name + ".lib next to the DLL: a host application links that and nothing more, and has the DLL next to itself when it runs."
+					: "A host application links the library and nothing more for it, and finds it when it runs by a run path (-Wl,-rpath) or where the system looks for libraries.");
+			}
+		}
+
+		file.Line("What a build of IL2X takes from the machine it runs on:");
+		if (parts.Windows)
+		{
+			string limit = VisualStudioEnvironment.LimitFor(request.Platform);
+			file.Item("The Clang is clang.exe of the LLVM toolset of Visual Studio (its component 'C++ Clang tools for Windows'), the newest or the one --compiler llvm-<n> names, run in the environment of vcvarsall.bat, with the headers and libraries of "
+				+ (limit.Length != 0 ? "a Visual C++ the platform takes: " + limit + "." : "the newest Visual C++ of the machine."));
+			if (VisualStudioEnvironment.NeedsXpSetup(request.Platform))
+				file.Item("For this platform that is the Windows XP setup of Visual Studio 2017: the Windows SDK 7.1A and a Universal CRT up to 10.0.19041 as the include and library directories.");
+			file.Item("The processor is the one of the machine: IL2X builds a program of this target on Windows for no other.");
+		}
+		else
+		{
+			file.Item("The Clang is the newest clang or clang-<n> on the PATH (macOS: the Clang of Xcode), or the one --compiler llvm-<n> names; llvm-ar and ld.lld are the ones beside it.");
+			file.Item(parts.Mac
+				? "A Clang on a Mac with the other processor is told the processor, when it compiles and when it links: " + (request.Architecture == TargetArchitecture.X64 ? "-arch x86_64" : "-arch arm64")
+				: "A Clang on a machine with another processor is told the target, when it compiles and when it links: --target=" + triple + ". The C library, its headers and the unwinder are then those of " + triple + "-gcc (where they are no system root, the folders that GCC names: -isystem, -L, -B, -Wl,-rpath-link; where its shared runtime has no name the linker looks for: --unwindlib=none -l:libgcc_s.so.1).");
+		}
 	}
 
 	/// <summary>

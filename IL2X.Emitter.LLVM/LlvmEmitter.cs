@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text;
 using IL2X.Core.Analysis;
 using IL2X.Core.Interop;
+using IL2X.Core.Toolchains;
 using IL2X.Core.TypeSystem;
 using IL2X.Emitter.LLVM.Toolchains;
 
@@ -53,7 +54,7 @@ public sealed partial class LlvmEmitter : IEmitter
 		// ---- write ----
 		string sourceDirectory = Path.Combine(context.OutputDirectory, "src");
 		Directory.CreateDirectory(sourceDirectory);
-		foreach (string stale in Directory.EnumerateFiles(sourceDirectory).Where(file => Path.GetExtension(file) is ".ll" or ".c" or ".h")) File.Delete(stale);
+		foreach (string stale in Directory.EnumerateFiles(sourceDirectory).Where(file => Path.GetExtension(file) is ".ll" or ".c" or ".h" || Path.GetFileName(file) == BuildSettingsFile.FileName)) File.Delete(stale);
 
 		var files = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 		string processor = LlvmSimd.Processor(context.Simd, target.Architecture, target.Platform.IsMacOs, target.ForWindows, target.ProcessorOfClang);
@@ -78,7 +79,13 @@ public sealed partial class LlvmEmitter : IEmitter
 		var data = WriteDataFiles(context.OutputDirectory, result);
 
 		result.Success = true;
-		if (target.SourceOnly) return result;
+		if (target.SourceOnly)
+		{
+			// what a build of IL2X does with this code, for whoever builds it with tools of their own
+			WriteBuildSettings(context, sourceDirectory, files.Keys, data);
+			result.GeneratedFiles.Add(Path.Combine("src", BuildSettingsFile.FileName));
+			return result;
+		}
 
 		// ---- build ----
 		var toolchain = new LlvmToolchain();
@@ -89,28 +96,7 @@ public sealed partial class LlvmEmitter : IEmitter
 			return result;
 		}
 
-		var request = new LlvmBuildRequest
-		{
-			Name = LlvmNames.Sanitize(state.Program.Name),
-			SourceDirectory = sourceDirectory,
-			ObjectDirectory = Path.Combine(context.OutputDirectory, "obj"),
-			OutputDirectory = Path.Combine(context.OutputDirectory, "bin"),
-			Configuration = target.Configuration,
-			CStandard = target.Platform.CStandard,
-			SimdOptions = LlvmSimd.ClangOptions(context.Simd, target.Platform.IsMacOs),
-			Architecture = target.Architecture,
-			Platform = target.Platform,
-			OptimizationLevel = target.OptimizationLevel,
-			Threads = state.Threads,
-			Output = target.Output
-		};
-		if (target.Output == OutputKind.DynamicLibrary) request.Shown.AddRange(ShownNames());
-		request.Modules.AddRange(files.Keys.Where(file => file.EndsWith(".ll", StringComparison.Ordinal)).Order(StringComparer.Ordinal).Select(file => Path.Combine(sourceDirectory, file)));
-		request.Sources.AddRange(files.Keys.Where(file => file.EndsWith(".c", StringComparison.Ordinal)).Order(StringComparer.Ordinal).Select(file => Path.Combine(sourceDirectory, file)));
-		request.Sources.AddRange(target.AdditionalSourceFiles.Select(Path.GetFullPath));
-		request.IncludeDirectories.AddRange(target.IncludeDirectories.Select(Path.GetFullPath));
-		request.Defines.AddRange(Defines());
-		request.Libraries.AddRange(target.Libraries);
+		var request = CreateBuildRequest(context, sourceDirectory, Path.Combine(context.OutputDirectory, "obj"), Path.Combine(context.OutputDirectory, "bin"), files.Keys, Path.GetFullPath);
 		foreach (string library in target.NativeLibraries.Select(Path.GetFullPath))
 		{
 			// the linker would name the file too, among the messages for every function the library was to define
@@ -120,7 +106,6 @@ public sealed partial class LlvmEmitter : IEmitter
 				result.Success = false;
 				return result;
 			}
-			request.Libraries.Add(library);
 		}
 
 
@@ -178,6 +163,40 @@ public sealed partial class LlvmEmitter : IEmitter
 			result.Success = false;
 		}
 		return result;
+	}
+
+	/// <summary>
+	/// The request a build is made with: what the toolchain compiles and links, and with which settings.
+	/// <paramref name="path"/> makes the path of a file the user named (--source, --include-dir,
+	/// --native-library) what the request holds: the full path in a build, and one relative to the code in
+	/// the file with the build settings (<see cref="WriteBuildSettings"/>), which describes this request.
+	/// </summary>
+	private LlvmBuildRequest CreateBuildRequest(EmitContext context, string sourceDirectory, string objectDirectory, string outputDirectory, IEnumerable<string> files, Func<string, string> path)
+	{
+		var request = new LlvmBuildRequest
+		{
+			Name = LlvmNames.Sanitize(state.Program.Name),
+			SourceDirectory = sourceDirectory,
+			ObjectDirectory = objectDirectory,
+			OutputDirectory = outputDirectory,
+			Configuration = target.Configuration,
+			CStandard = target.Platform.CStandard,
+			SimdOptions = LlvmSimd.ClangOptions(context.Simd, target.Platform.IsMacOs),
+			Architecture = target.Architecture,
+			Platform = target.Platform,
+			OptimizationLevel = target.OptimizationLevel,
+			Threads = state.Threads,
+			Output = target.Output
+		};
+		if (target.Output == OutputKind.DynamicLibrary) request.Shown.AddRange(ShownNames());
+		request.Modules.AddRange(files.Where(file => file.EndsWith(".ll", StringComparison.Ordinal)).Order(StringComparer.Ordinal).Select(file => Path.Combine(sourceDirectory, file)));
+		request.Sources.AddRange(files.Where(file => file.EndsWith(".c", StringComparison.Ordinal)).Order(StringComparer.Ordinal).Select(file => Path.Combine(sourceDirectory, file)));
+		request.Sources.AddRange(target.AdditionalSourceFiles.Select(path));
+		request.IncludeDirectories.AddRange(target.IncludeDirectories.Select(path));
+		request.Defines.AddRange(Defines());
+		request.Libraries.AddRange(target.Libraries);
+		request.Libraries.AddRange(target.NativeLibraries.Select(path));
+		return request;
 	}
 
 	private void GenerateModules()

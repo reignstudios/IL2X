@@ -22,6 +22,13 @@ internal sealed class LlvmVersion
 	/// <summary>The oldest LLVM the IR can be written for.</summary>
 	public const int Oldest = 15;
 
+	/// <summary>
+	/// The first LLVM that reads the newest form of the IR, which is what a run writes that only generates
+	/// code: the newest of the versions the members below compare with. A member that is added for a newer
+	/// LLVM raises it.
+	/// </summary>
+	public const int NewestFormSince = 19;
+
 	/// <summary>The form the emitter writes when it knows of no Clang, and the one of every LLVM from the last difference on.</summary>
 	public static readonly LlvmVersion Newest = new(int.MaxValue, "the newest LLVM");
 

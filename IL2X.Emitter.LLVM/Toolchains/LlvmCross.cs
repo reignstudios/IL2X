@@ -37,6 +37,36 @@ internal sealed record LlvmCross(string Compile, string Link, string? Problem)
 		}
 	}
 
+	/// <summary>The target triple of a Linux program for a processor, as Clang and the cross compilers of GCC name it; null where the target builds none.</summary>
+	private static string? LinuxTriple(TargetArchitecture architecture) => architecture switch
+	{
+		TargetArchitecture.X64 => "x86_64-linux-gnu",
+		TargetArchitecture.Arm64 => "aarch64-linux-gnu",
+		TargetArchitecture.RiscV64 => "riscv64-linux-gnu",
+		_ => null
+	};
+
+	/// <summary>
+	/// The target triple of a program for a platform and a processor, as a Clang that is not one of that
+	/// machine is told it (<c>--target</c>); null where the target builds none. No build of IL2X names it
+	/// but the cross build on Linux: a Clang compiles for its own machine, and the Clang of Xcode is told
+	/// the processor alone. It is what the file with the build settings says the code is for.
+	/// </summary>
+	public static string? TripleOf(PlatformDescription platform, TargetArchitecture architecture) =>
+		platform.IsWindows ? architecture switch
+		{
+			TargetArchitecture.X64 => "x86_64-pc-windows-msvc",
+			TargetArchitecture.Arm64 => "aarch64-pc-windows-msvc",
+			_ => null
+		}
+		: platform.IsMacOs ? architecture switch
+		{
+			TargetArchitecture.X64 => "x86_64-apple-macosx" + platform.MacDeploymentTarget,
+			TargetArchitecture.Arm64 => "arm64-apple-macosx" + platform.MacDeploymentTarget,
+			_ => null
+		}
+		: LinuxTriple(architecture);
+
 	private static LlvmCross Find(TargetArchitecture architecture)
 	{
 		string name = architecture.ToString().ToLowerInvariant();
@@ -56,13 +86,7 @@ internal sealed record LlvmCross(string Compile, string Link, string? Problem)
 			return option != null ? new LlvmCross(option, option, null) : new LlvmCross("", "", $"The Clang of Xcode does not build for {name}");
 		}
 
-		string? triple = architecture switch
-		{
-			TargetArchitecture.X64 => "x86_64-linux-gnu",
-			TargetArchitecture.Arm64 => "aarch64-linux-gnu",
-			TargetArchitecture.RiscV64 => "riscv64-linux-gnu",
-			_ => null
-		};
+		string? triple = LinuxTriple(architecture);
 		if (triple == null) return new LlvmCross("", "", $"The LLVM target does not build for {name} on Linux");
 
 		string needs = $"The LLVM target builds for {name} on this machine with the C library and the unwinder of the GCC for that processor: {triple}-gcc was ";
