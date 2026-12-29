@@ -221,7 +221,7 @@ internal sealed class SystemOptions
 		{
 			cCompiler = namedCompiler ?? HostedPlatform.CompilerOf(resolved);
 			// what does not go together is an error of the command line, before anything is read or built
-			if (new CTargetDescription { Platform = resolved, Architecture = processor, Compiler = cCompiler, CompilerVersion = version, GenerateOnly = true }.PlatformProblem() is { } mismatch)
+			if (new CTargetDescription { Platform = resolved, Architecture = processor, Compiler = cCompiler, CompilerVersion = version, SourceOnly = true }.PlatformProblem() is { } mismatch)
 				throw new UsageException(mismatch);
 		}
 		return new SystemChoice(target, resolved, processor, named != null, cCompiler, version, java);
@@ -239,6 +239,12 @@ internal sealed class OutputOptions
 {
 	private string? type;
 	private string? library;
+
+	/// <summary>
+	/// The run writes the source of what <see cref="Resolve"/> returned and builds nothing
+	/// (<c>--output-type exe-source</c>, <c>library-source</c>). Set by <see cref="Resolve"/>.
+	/// </summary>
+	public bool SourceOnly { get; private set; }
 
 	/// <summary>Takes <paramref name="option"/> when it is one of the two. Returns false when it is not.</summary>
 	public bool TryRead(string option, ArgumentReader reader)
@@ -261,18 +267,26 @@ internal sealed class OutputOptions
 
 	/// <summary>
 	/// Reads the two together. Without <c>--output-type</c> the output is an executable. A library is dynamic
-	/// unless <c>--output-library</c> says otherwise. <c>--output-library</c> without a library and with the
-	/// Java target, whose library is a jar, are errors, and so is a library of either kind for a platform that
-	/// builds none (the hosted platforms).
+	/// unless <c>--output-library</c> says otherwise. The two source values write the code of either and
+	/// build nothing (<see cref="SourceOnly"/>); they are errors with the Java target, which has no step
+	/// between its code and the jar. <c>--output-library</c> without a library and with the Java target,
+	/// whose library is a jar, are errors, and so is a library of either kind for a platform that builds none
+	/// (the hosted platforms).
 	/// </summary>
 	public OutputKind Resolve(SystemChoice system)
 	{
-		bool isLibrary = type?.ToLowerInvariant() switch
+		string? value = type?.ToLowerInvariant();
+		bool isLibrary = value switch
 		{
-			null or "exe" => false,
-			"library" => true,
-			_ => throw new UsageException($"Unknown output type '{type}' (expected exe, a program that starts itself, or library, which a host application loads)")
+			null or "exe" or "exe-source" => false,
+			"library" or "library-source" => true,
+			_ => throw new UsageException($"Unknown output type '{type}' (expected exe, a program that starts itself, library, which a host application loads, or exe-source or library-source, the source code of either to build with tools of your own)")
 		};
+		SourceOnly = value is "exe-source" or "library-source";
+		if (SourceOnly && system.Target == EmitTarget.Java)
+		{
+			throw new UsageException($"--output-type {value} cannot be used with --compiler javac: the Java target has no separate build step, the compiler writes the jar itself (use --output-type {(isLibrary ? "library" : "exe")})");
+		}
 		OutputKind? kind = library?.ToLowerInvariant() switch
 		{
 			null => null,
@@ -280,7 +294,7 @@ internal sealed class OutputOptions
 			"static" => OutputKind.StaticLibrary,
 			_ => throw new UsageException($"Unknown kind of library '{library}' (expected dynamic or static)")
 		};
-		if (kind != null && !isLibrary) throw new UsageException("--output-library names the kind of a library and needs --output-type library");
+		if (kind != null && !isLibrary) throw new UsageException("--output-library names the kind of a library and needs --output-type library or library-source");
 		if (kind != null && system.Target == EmitTarget.Java) throw new UsageException("--output-library cannot be used with --compiler javac: a library of the Java target is a jar, which is one kind");
 		if (!isLibrary) return OutputKind.Executable;
 
@@ -436,7 +450,6 @@ internal static class CommandLine
 			throw new UsageException(option switch
 			{
 				"--clang" or "--gcc" => $"{option} cannot be used with --compiler javac: the compiler writes the class files itself, and no other compiler runs",
-				"--no-build" => "--no-build cannot be used with --compiler javac: there is nothing to build, the compiler writes the jar itself",
 				"--simd-level" or "--simd-vector" or "--simd-extension" or "--no-simd" =>
 					$"{option} cannot be used with --compiler javac: the JVM compiles for the processor it runs on",
 				"--gc" or "--gc-stress" or "--gc-roots" or "--gc-unsafe-per-thread" => $"{option} cannot be used with --compiler javac: the collector of the program is the one of the JVM",

@@ -63,9 +63,6 @@ public sealed class LlvmTargetDescription : TargetDescription
 	/// </summary>
 	public int OptimizationLevel { get; set; } = 2;
 
-	/// <summary>Write the IR and the runtime, build nothing.</summary>
-	public bool GenerateOnly { get; set; }
-
 	/// <summary>
 	/// Write the package of <c>--jit</c> next to the executable (<see cref="Toolchains.LlvmJitPackage"/>): the
 	/// program as LLVM bitcode and the LLVM of the toolset, for compiling the program again on the machine it
@@ -133,7 +130,7 @@ public sealed class LlvmTargetDescription : TargetDescription
 		}
 		if (Jit && IsLibrary)
 		{
-			reason = "--jit cannot be used with --output-type library: its package is an executable that loads the program";
+			reason = "--jit cannot be used with --output-type " + (SourceOnly ? "library-source" : "library") + ": its package is an executable that loads the program";
 			return false;
 		}
 		if (OptimizationLevel != 2 && Configuration == LlvmBuildConfiguration.Debug)
@@ -146,37 +143,37 @@ public sealed class LlvmTargetDescription : TargetDescription
 			reason = $"--jit is for Windows 10 and later (--platform win-10, win-11), not for {Platform.Id}: the loader and the LLVM it loads need that Windows";
 			return false;
 		}
-		if (!GenerateOnly && !Platform.IsOfThisMachine)
+		if (!SourceOnly && !Platform.IsOfThisMachine)
 		{
-			reason = $"The LLVM target builds a program for {Platform.Id} on that system only; pass --no-build to only generate the code";
+			reason = $"The LLVM target builds a program for {Platform.Id} on that system only; use --output-type {SourceOutputType} to only write the code";
 			return false;
 		}
-		if (!GenerateOnly && Toolchains.LlvmCross.For(Architecture).Problem is string cannotCross)
+		if (!SourceOnly && Toolchains.LlvmCross.For(Architecture).Problem is string cannotCross)
 		{
-			reason = cannotCross + "; pass --no-build to only generate the code";
+			reason = cannotCross + "; use --output-type " + SourceOutputType + " to only write the code";
 			return false;
 		}
-		if (!GenerateOnly && FindClang() == null)
+		if (!SourceOnly && FindClang() == null)
 		{
-			reason = "The LLVM target builds with " + ClangNotFound + ", or pass --no-build to only generate the code";
+			reason = "The LLVM target builds with " + ClangNotFound + ", or use --output-type " + SourceOutputType + " to only write the code";
 			return false;
 		}
-		if (!GenerateOnly)
+		if (!SourceOnly)
 		{
 			// Clang builds with the headers and libraries of the Visual C++ of the platform, and no newer one stands in
 			VisualStudioFor(Platform, out string? noVisualStudio);
 			if (noVisualStudio != null)
 			{
-				reason = "The LLVM target cannot build for " + Platform.Id + " here: " + noVisualStudio + "; pass --no-build to only generate the code";
+				reason = "The LLVM target cannot build for " + Platform.Id + " here: " + noVisualStudio + "; use --output-type " + SourceOutputType + " to only write the code";
 				return false;
 			}
 		}
-		if (!GenerateOnly && Llvm.Major < LlvmVersion.Oldest)
+		if (!SourceOnly && Llvm.Major < LlvmVersion.Oldest)
 		{
 			reason = $"The LLVM target needs LLVM {LlvmVersion.Oldest} or newer, and the Clang it found is older: {Llvm.Text} ({FindClang()})";
 			return false;
 		}
-		if (!GenerateOnly)
+		if (!SourceOnly)
 		{
 			foreach (InstructionSet set in Simd.InstructionSets)
 			{
@@ -199,7 +196,7 @@ public sealed class LlvmTargetDescription : TargetDescription
 		{
 			// the package is made of what a release build gives the linker, and its code is not for a debugger
 			if (Configuration == LlvmBuildConfiguration.Debug) reason = "--jit cannot be used with --configuration debug: the package is made from a release build";
-			else if (GenerateOnly) reason = "--jit cannot be used with --no-build: the package is made from what the build compiles";
+			else if (SourceOnly) reason = "--jit cannot be used with --output-type " + SourceOutputType + ": the package is made from what the build compiles";
 			else if (Toolchains.LlvmLibrary.Find() == null) reason = "--jit puts the LLVM of the toolset into the package, but " + Toolchains.LlvmLibrary.NotFound;
 			if (reason.Length != 0) return false;
 		}
@@ -212,7 +209,7 @@ public sealed class LlvmTargetDescription : TargetDescription
 	/// </summary>
 	public IReadOnlyList<CompilerIssue> KnownIssues()
 	{
-		if (GenerateOnly || Configuration != LlvmBuildConfiguration.Release || !Simd.IsSupported(InstructionSet.ArmSve)) return [];
+		if (SourceOnly || Configuration != LlvmBuildConfiguration.Release || !Simd.IsSupported(InstructionSet.ArmSve)) return [];
 		LlvmVersion llvm = Llvm;
 		var issues = new List<CompilerIssue>();
 		if (llvm.Major == 22)
@@ -230,14 +227,14 @@ public sealed class LlvmTargetDescription : TargetDescription
 	/// The LLVM the IR of the run is written for: the one of the Clang that builds it, or the newest form
 	/// when the run only generates code.
 	/// </summary>
-	internal LlvmVersion Llvm => !GenerateOnly && FindClang() is string clang ? LlvmVersion.Of(clang) : LlvmVersion.Newest;
+	internal LlvmVersion Llvm => !SourceOnly && FindClang() is string clang ? LlvmVersion.Of(clang) : LlvmVersion.Newest;
 
 	/// <summary>
 	/// The processor and the features the Clang of the run gives the C files, where the functions of the
 	/// program take them from it: macOS on ARM64 (<see cref="LlvmSimd.Processor"/>). Null everywhere else, and
 	/// when the run only generates code.
 	/// </summary>
-	internal string? ProcessorOfClang => !GenerateOnly && Architecture == TargetArchitecture.Arm64 && Platform.IsMacOs && FindClang() is string clang
+	internal string? ProcessorOfClang => !SourceOnly && Architecture == TargetArchitecture.Arm64 && Platform.IsMacOs && FindClang() is string clang
 		? LlvmSimd.OfClang(clang, Toolchains.LlvmCross.For(Architecture).Compile + LlvmSimd.ClangOptions(Simd, mac: true))
 		: null;
 

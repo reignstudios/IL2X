@@ -12,7 +12,7 @@ namespace IL2X.Emitter.LLVM;
 /// The newest form is the one the emitter writes, and every difference is a member here that names the
 /// first version with the newer form: nothing else in the emitter compares version numbers. A form for an
 /// older LLVM may be slower; the newest one is never changed for it. A run that only generates code
-/// (--no-build) has no Clang to ask and writes the newest form.
+/// (--output-type exe-source, library-source) has no Clang to ask and writes the newest form.
 ///
 /// LLVM 15 is the oldest (<see cref="Oldest"/>): the first whose pointers are 'ptr' without an option.
 /// LLVM 14 refuses the IR at the first 'ptr', with and without its option for opaque pointers.

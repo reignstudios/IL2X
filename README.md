@@ -68,13 +68,13 @@ il2x publish App.dll --compiler llvm          # LLVM IR, built with the Clang of
 il2x publish App.dll --compiler llvm --optimization-level 3  # -O3 (2 is the default; also for C, but not with msvc)
 il2x publish App.dll --compiler javac         # a jar for the JVM (java -jar), a subset without unsafe code
 il2x publish App.dll --compiler javac --target jvm-17        # the Java the jar is for (17 is the default)
-il2x publish App.dll --no-build               # only generate the code and compile it yourself
+il2x publish App.dll --output-type exe-source # only write the source code and compile it yourself
 il2x publish App.dll --ide vs                 # also write Visual Studio projects for the generated C
 
 # Platforms and processors
 il2x publish App.dll --platform win-7         # a program for Windows 7 and later, with the calls of Windows 7
 il2x publish App.dll --platform wasm-2.0 --arch none         # WebAssembly; needs the Emscripten SDK
-il2x publish App.dll --platform mac-26 --no-build            # the code of a program for another system
+il2x publish App.dll --platform mac-26 --output-type exe-source  # the code of a program for another system
 il2x publish App.dll --arch arm64             # another processor, where the compiler builds for it
 
 # A library a host application loads (the program keeps its Main; the host calls IL2X_Main)

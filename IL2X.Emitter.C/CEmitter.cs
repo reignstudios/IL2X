@@ -172,7 +172,7 @@ public sealed partial class CEmitter : IEmitter
 			result.Success = false;
 			return result;
 		}
-		if (target.GenerateOnly) return result;
+		if (target.SourceOnly) return result;
 
 		if (buildProblem != null)
 		{

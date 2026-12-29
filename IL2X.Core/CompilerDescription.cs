@@ -168,6 +168,17 @@ public abstract class TargetDescription
 	public bool IsLibrary => Output != OutputKind.Executable;
 
 	/// <summary>
+	/// The run writes the source of the program and builds nothing (<c>--output-type exe-source</c>,
+	/// <c>library-source</c>): the C files, or the modules of IR, with the runtime, for someone to build with
+	/// tools of their own. <see cref="Output"/> says what the source is of. What depends on the compiler of
+	/// the run is as in a build, so the code can be built with that compiler by hand.
+	/// </summary>
+	public bool SourceOnly { get; set; }
+
+	/// <summary>The value of <c>--output-type</c> that writes the source of what this run is to build, for messages.</summary>
+	public string SourceOutputType => IsLibrary ? "library-source" : "exe-source";
+
+	/// <summary>
 	/// Null, or why a method of a library cannot be exported under the name (the EntryPoint of
 	/// [UnmanagedCallersOnly]): the text that follows "... cannot be exported as 'name': ". Each target knows
 	/// what a name of its output can be and which names are its own.

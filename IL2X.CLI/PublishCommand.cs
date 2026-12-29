@@ -95,10 +95,23 @@ internal static class PublishCommand
 		                               builds is machine code, which needs none.
 		  --target-output <dir>        Directory of what is generated, relative to --output (default: c, llvm
 		                               or java, by the compiler).
-		  --output-type <exe|library>  What is written of the program (default: exe).
+		  --output-type <exe|library|exe-source|library-source>
+		                               What is written of the program (default: exe).
 		                                 exe                  a program that starts itself
 		                                 library              a library a host application loads, which
 		                                                      runs the program by calling IL2X_Main
+		                                 exe-source           the source code of the program and nothing
+		                                                      built: C files, or LLVM IR with --compiler
+		                                                      llvm, with the runtime, to build with tools
+		                                                      of your own. With --compiler it is the code
+		                                                      for that compiler, whose tools need not be
+		                                                      installed.
+		                                 library-source       the same for a library: the source with
+		                                                      IL2X_Main, IL2X_Shutdown, the exported
+		                                                      methods and il2x_library.h
+		                               The two source values are the way to get the code of a program for
+		                               another system than the one of this machine. They are errors with
+		                               --compiler javac, which has no step between its code and the jar.
 		                               A library of msvc, clang, gcc and llvm is written next to its header
 		                               il2x_library.h, and the run says what the host application is linked
 		                               with. With --compiler javac the library is the jar without a class
@@ -106,9 +119,9 @@ internal static class PublishCommand
 		                               IL2X.Main.IL2X_Main(String[]). An error for the hosted platforms
 		                               (wasm, asmjs, nacl, pnacl), which build executables only.
 		  --output-library <dynamic|static>
-		                               The kind of a library (default: dynamic). An error without
-		                               --output-type library, and with --compiler javac, whose library is a
-		                               jar.
+		                               The kind of a library (default: dynamic), also the kind its source is
+		                               written for (library-source). An error without --output-type library
+		                               or library-source, and with --compiler javac, whose library is a jar.
 		  --platform <name>            The system the program is for, with its version: the program uses only
 		                               what that version has, and nothing newer is looked for when it runs.
 		                                 auto                 the system of this machine in its version
@@ -123,8 +136,9 @@ internal static class PublishCommand
 		                               refuses to start it, and on an older Linux kernel or macOS it ends at
 		                               its start with a message. auto needs a system IL2X builds for; on any
 		                               other machine --platform has to be named. A program for a system is
-		                               built on that system: for another one only the code is generated
-		                               (--no-build). The same whatever is generated.
+		                               built on that system: for another one only the code is written
+		                               (--output-type exe-source, library-source). The same whatever is
+		                               generated.
 
 		Options of the C target:
 		  --compiler <name>[-<version>]
@@ -145,7 +159,6 @@ internal static class PublishCommand
 		                               clang and gcc with a version are looked for where they are without
 		                               one: clang on Windows among the Visual Studio installations, both
 		                               elsewhere on the PATH, as clang and gcc and as clang-<n> and gcc-<n>.
-		  --no-build                   Only generate C code. With --compiler it is the code for that compiler.
 		  --simd-level <level>         The SIMD level of the build: the instruction sets the program is compiled
 		                               for. One value; a list is an error, because a run makes one build.
 		                                 none       no intrinsics: portable code that runs on any CPU (default)
@@ -262,7 +275,6 @@ internal static class PublishCommand
 		x64 and ARM64, Linux on RISC-V. The target is under
 		construction: a program that uses what it cannot generate yet is not built, and the errors name what
 		is missing.
-		  --no-build                   Only generate the code: the IR of the program and the C files of the runtime.
 		  --compiler llvm[-<version>]  llvm is the newest Clang found there. With a version (llvm-22, llvm-22.1)
 		                               it is the newest Clang of that version: on Windows among the Visual
 		                               Studio installations, elsewhere among clang and clang-<n> on the PATH.
@@ -311,9 +323,10 @@ internal static class PublishCommand
 		                               a cache. When that is not possible the program ends with a message
 		                               and exit code 125. IL2X_JIT_CACHE names the folder of the cache,
 		                               IL2X_JIT_LOG=1 says what was done.
-		                               Release builds only: an error with --configuration debug and
-		                               with --no-build. An error with --output-type library too: the
-		                               package is an executable that loads the program.
+		                               Release builds only: an error with --configuration debug and with
+		                               --output-type exe-source. An error with --output-type library and
+		                               library-source too: the package is an executable that loads the
+		                               program.
 		                               Every other option of the C target is an error with this target.
 
 		Options of the Java target (--compiler javac). It writes the program as class files of the JVM, packed
@@ -344,7 +357,7 @@ internal static class PublishCommand
 		"-o", "--output", "--corelib", "--reference-path", "--3rdparty", "--reflect", "--direct-pinvoke", "--direct-pinvoke-list",
 		"--remove-bounds-checks", "--remove-null-checks", "--no-stack-nulling", "--no-inline", "--no-optimize", "--strict", "-v", "--verbose",
 		"--target-output", "--output-type", "--output-library", "--platform", "--compiler",
-		"--no-build", "--arch", "--gc", "--gc-stress", "--gc-roots", "--configuration", "--optimization-level", "--strip-type-names", "--embed-resources", "--define", "--include-dir", "--source", "--lib",
+		"--arch", "--gc", "--gc-stress", "--gc-roots", "--configuration", "--optimization-level", "--strip-type-names", "--embed-resources", "--define", "--include-dir", "--source", "--lib",
 		"--native-library", "--simd-level", "--simd-vector", "--simd-extension", "--no-simd", "--jit"
 	];
 
@@ -380,7 +393,7 @@ internal static class PublishCommand
 	/// which has every option the LLVM target has: <paramref name="parsed"/> holds their values and
 	/// <paramref name="given"/> names the options that were on the command line.
 	/// </summary>
-	private static LlvmTargetDescription CreateLlvmTarget(CTargetDescription parsed, IReadOnlyList<string> given, SimdOptions simd, bool noBuild, bool preciseRoots)
+	private static LlvmTargetDescription CreateLlvmTarget(CTargetDescription parsed, IReadOnlyList<string> given, SimdOptions simd, bool preciseRoots)
 	{
 		CommandLine.RequireLlvmOptions(given, llvmOptions);
 		if (preciseRoots && parsed.GarbageCollector != CGarbageCollector.Portable) throw new UsageException(CommandLine.GcRootsNeedsPortable);
@@ -393,7 +406,7 @@ internal static class PublishCommand
 			PreciseRoots = preciseRoots,
 			Configuration = parsed.Configuration == CBuildConfiguration.Debug ? LlvmBuildConfiguration.Debug : LlvmBuildConfiguration.Release,
 			OptimizationLevel = parsed.OptimizationLevel,
-			GenerateOnly = noBuild,
+			SourceOnly = parsed.SourceOnly,
 			StripTypeNames = parsed.StripTypeNames,
 			MaxEmbeddedResourceSize = parsed.MaxEmbeddedResourceSize,
 			OutputDirectory = parsed.OutputDirectory,
@@ -426,7 +439,6 @@ internal static class PublishCommand
 		var optimization = new OptimizationDescription();
 		var tools = new CToolLocations();
 		var target = new CTargetDescription();
-		bool noBuild = false;
 		bool jit = false;
 		bool? preciseRoots = null;
 		var simd = new SimdOptions();
@@ -458,7 +470,8 @@ internal static class PublishCommand
 
 				case "--target-output": target.OutputDirectory = reader.Value(option); break;
 
-				case "--no-build": noBuild = true; break;
+				// the option this was before --output-type had the two source values (a decision of the owner: the error names them)
+				case "--no-build": throw new UsageException("--no-build is no option any more: use --output-type exe-source for the source code of a program, or --output-type library-source for the source code of a library");
 				case "--jit": jit = true; break;
 				case "--gc": target.GarbageCollector = CommandLine.ParseGarbageCollector(reader.Value(option)); break;
 				case "--gc-stress": target.GcStress = true; break;
@@ -530,11 +543,12 @@ internal static class PublishCommand
 		LlvmTargetDescription.ClangVersion = emit == EmitTarget.Llvm ? system.CompilerVersion : null;
 		// an executable or a library, and which kind of library: the platform says what exists
 		target.Output = outputOptions.Resolve(system);
+		target.SourceOnly = outputOptions.SourceOnly;
 
 		TargetDescription emitTarget = target;
 		if (emit == EmitTarget.Llvm)
 		{
-			var llvmTarget = CreateLlvmTarget(target, given, simd, noBuild, preciseRoots == true);
+			var llvmTarget = CreateLlvmTarget(target, given, simd, preciseRoots == true);
 			llvmTarget.Jit = jit;
 			emitTarget = llvmTarget;
 		}
@@ -546,7 +560,7 @@ internal static class PublishCommand
 		{
 			if (jit) throw new UsageException("--jit is an option of the LLVM target and needs --compiler llvm");
 			if (preciseRoots != null) throw new UsageException(CommandLine.GcRootsNeedsLlvm);
-			if (!PrepareCTarget(target, tools, simd, noBuild)) return 1;
+			if (!PrepareCTarget(target, tools, simd)) return 1;
 		}
 
 		var description = new CompilerDescription
@@ -614,7 +628,7 @@ internal static class PublishCommand
 	/// are, the SIMD level, and the compiler of the run when none was named. Returns false when the run
 	/// cannot go on, after it said why.
 	/// </summary>
-	private static bool PrepareCTarget(CTargetDescription target, CToolLocations tools, SimdOptions simd, bool noBuild)
+	private static bool PrepareCTarget(CTargetDescription target, CToolLocations tools, SimdOptions simd)
 	{
 		// where tools are is a fact of this machine, not of the target
 		target.Tools = tools;
@@ -622,15 +636,15 @@ internal static class PublishCommand
 		// read last: --no-simd counts wherever it stands, and the levels depend on the architecture, which may be given after them
 		target.Simd = simd.Resolve(target.Architecture, target.Compiler);
 
-		if (noBuild)
+		if (target.SourceOnly)
 		{
-			// the code is still the one for the compiler that was named: what it is like depends on the compiler
-			target.GenerateOnly = true;
+			// The code is still the one for the compiler that was named: what it is like depends on the compiler.
+			// Without a name it is the code for no compiler in particular, and none is looked for.
 		}
 		else if (target.Compiler == null && !target.Platform.IsOfThisMachine)
 		{
 			// the compilers of this machine build for its own system
-			Console.Error.WriteLine("error: " + CTargetDescription.BuiltOnItsSystem(target.Platform));
+			Console.Error.WriteLine("error: " + CTargetDescription.BuiltOnItsSystem(target.Platform, target.SourceOutputType));
 			return false;
 		}
 		else if (target.Compiler == null)
@@ -645,7 +659,7 @@ internal static class PublishCommand
 			}
 			else if (target.Compiler == null)
 			{
-				Console.Error.WriteLine($"error: No C compiler that builds this program was found ({CommandLine.DesktopCompilerProblems(target)}). Install one or pass --no-build to only generate C code.");
+				Console.Error.WriteLine($"error: No C compiler that builds this program was found ({CommandLine.DesktopCompilerProblems(target)}). Install one, or use --output-type {target.SourceOutputType} to only write the C code.");
 				return false;
 			}
 		}

@@ -300,7 +300,7 @@ internal static class LlvmSimd
 		// processor alone gets no function of the runtime and no intrinsic copied into it (VectorBench on
 		// the M6: 931 ps for each float of a sum, 144 with the C target). The names of the features are
 		// those of the LLVM of an Xcode, so the list is not written here: the Clang of the run is asked for
-		// it. Code that is only generated (--no-build) names the processor alone.
+		// it. Code that is only written (--output-type exe-source, library-source) names the processor alone.
 		// Its unwind tables are for calls only and it keeps the frame pointer, both as Clang writes it for C
 		// there. The compact unwind tables of macOS describe an ARM64 function only when it has a frame
 		// pointer and nothing is said about the instructions that end it; LLVM writes the DWARF form for any

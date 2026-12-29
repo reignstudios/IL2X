@@ -96,13 +96,6 @@ public sealed class CTargetDescription : TargetDescription
 	/// </summary>
 	public IL2X.Core.Toolchains.CompilerVersion? CompilerVersion { get; set; }
 
-	/// <summary>
-	/// The code is written for <see cref="Compiler"/> and not built. What depends on the compiler (how
-	/// PortableGC finds roots, thread emulation on asm.js, the inlining preference) is as in a build, so the
-	/// code can be built with that compiler by hand.
-	/// </summary>
-	public bool GenerateOnly { get; set; }
-
 	/// <summary>Where compilers, their SDKs and the tools that run their output are, when named explicitly.</summary>
 	public CToolLocations Tools { get; set; } = new();
 
@@ -241,7 +234,7 @@ public sealed class CTargetDescription : TargetDescription
 		if (ofPlatform != null) return null;
 
 		if (Platform.ProblemWith(Architecture) is { } noSuchSystem) return noSuchSystem;
-		if (!GenerateOnly && Compiler != null && !Platform.IsOfThisMachine) return BuiltOnItsSystem(Platform);
+		if (!SourceOnly && Compiler != null && !Platform.IsOfThisMachine) return BuiltOnItsSystem(Platform, SourceOutputType);
 		return null;
 	}
 
@@ -266,9 +259,12 @@ public sealed class CTargetDescription : TargetDescription
 		PortableGcRooting = Compiler is { } compiler ? PortableGcRootingForCompiler(compiler) : PortableGcRootingMode.Conservative;
 	}
 
-	/// <summary>The error for a build of a program for a system this machine does not run.</summary>
-	public static string BuiltOnItsSystem(PlatformDescription platform) =>
-		$"The C target builds a program for {platform.Id} on that system only; pass --no-build to only generate the code";
+	/// <summary>
+	/// The error for a build of a program for a system this machine does not run. <paramref name="sourceType"/>
+	/// is the value of <c>--output-type</c> that writes the code of it (<see cref="TargetDescription.SourceOutputType"/>).
+	/// </summary>
+	public static string BuiltOnItsSystem(PlatformDescription platform, string sourceType) =>
+		$"The C target builds a program for {platform.Id} on that system only; use --output-type {sourceType} to only write the code";
 
 	public CBuildConfiguration Configuration { get; set; } = CBuildConfiguration.Release;
 

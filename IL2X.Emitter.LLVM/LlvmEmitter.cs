@@ -78,7 +78,7 @@ public sealed partial class LlvmEmitter : IEmitter
 		var data = WriteDataFiles(context.OutputDirectory, result);
 
 		result.Success = true;
-		if (target.GenerateOnly) return result;
+		if (target.SourceOnly) return result;
 
 		// ---- build ----
 		var toolchain = new LlvmToolchain();
