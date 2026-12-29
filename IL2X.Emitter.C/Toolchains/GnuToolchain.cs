@@ -175,8 +175,15 @@ internal sealed class GnuToolchain : CToolchain
 
 	protected override string ToolsKey => VisualStudio(out _)?.ToolsVersion ?? "";
 
+	/// <summary>
+	/// The definitions the headers of the Visual Studio of the platform need, which Clang builds with on
+	/// Windows. A toolchain that only describes takes them from the platform, without a Visual Studio.
+	/// </summary>
+	private IEnumerable<string> VisualStudioDefines => compiler != CCompiler.Clang || !ForWindows ? []
+		: Describes ? VisualStudioEnvironment.DefinesFor(Platform) : VisualStudio(out _)?.Defines ?? [];
+
 	/// <summary>The definitions of the platform, and on Windows those the headers of its Visual Studio need.</summary>
-	private IEnumerable<string> SystemDefines => PlatformDefines.Concat(VisualStudio(out _)?.Defines ?? []);
+	private IEnumerable<string> SystemDefines => PlatformDefines.Concat(VisualStudioDefines);
 
 	/// <summary>
 	/// What makes the program one for the version of the system the platform names, with a leading space:
@@ -185,10 +192,10 @@ internal sealed class GnuToolchain : CToolchain
 	/// (<see cref="WindowsSubsystem"/>), and Linux has nothing of the kind: the runtime checks the kernel
 	/// when the program starts.
 	/// </summary>
-	private string PlatformOptions => Platform.IsMacOs && OperatingSystem.IsMacOS() ? " -mmacosx-version-min=" + Platform.MacDeploymentTarget : "";
+	private string PlatformOptions => Platform.IsMacOs && ForMacOs ? " -mmacosx-version-min=" + Platform.MacDeploymentTarget : "";
 
 	/// <summary>The Windows the program file is for, as the linker of Visual Studio takes it.</summary>
-	private string WindowsSubsystem => Platform.IsWindows && OperatingSystem.IsWindows() && compiler == CCompiler.Clang
+	private string WindowsSubsystem => Platform.IsWindows && ForWindows && compiler == CCompiler.Clang
 		? " -Xlinker /SUBSYSTEM:CONSOLE," + Platform.SubsystemVersionFor(Architecture) : "";
 
 	/// <summary>The name Linux distributions give the tools that build for a processor (<c>&lt;name&gt;-gcc</c>, <c>&lt;name&gt;-ar</c>).</summary>
@@ -210,35 +217,35 @@ internal sealed class GnuToolchain : CToolchain
 	/// and for a Clang that builds for this machine. On Windows the Clang of Visual Studio is told always,
 	/// except on x64 for x64: its x64 and ARM64 programs each build for their own processor when nothing is said.
 	/// </summary>
-	private string TargetOptions
+	private string TargetOptions => TargetOptionsFor(IsCross);
+
+	/// <summary><see cref="TargetOptions"/> of a Clang whose machine has the processor of the program, or another one (<paramref name="cross"/>).</summary>
+	private string TargetOptionsFor(bool cross)
 	{
-		get
+		if (compiler != CCompiler.Clang) return "";
+		if (ForWindows)
 		{
-			if (compiler != CCompiler.Clang) return "";
-			if (OperatingSystem.IsWindows())
+			if (!cross && Architecture == TargetArchitecture.X64) return "";
+			return Architecture switch
 			{
-				if (!IsCross && Architecture == TargetArchitecture.X64) return "";
-				return Architecture switch
-				{
-					TargetArchitecture.X64 => " --target=x86_64-pc-windows-msvc",
-					TargetArchitecture.X86 => " --target=i686-pc-windows-msvc",
-					TargetArchitecture.Arm64 => " --target=aarch64-pc-windows-msvc",
-					TargetArchitecture.Arm => " --target=thumbv7-pc-windows-msvc",
-					_ => ""
-				};
-			}
-			if (!IsCross) return "";
-			if (OperatingSystem.IsMacOS())
-			{
-				return Architecture switch
-				{
-					TargetArchitecture.X64 => " -arch x86_64",
-					TargetArchitecture.Arm64 => " -arch arm64",
-					_ => ""
-				};
-			}
-			return LinuxTriple is string triple ? " --target=" + triple : "";
+				TargetArchitecture.X64 => " --target=x86_64-pc-windows-msvc",
+				TargetArchitecture.X86 => " --target=i686-pc-windows-msvc",
+				TargetArchitecture.Arm64 => " --target=aarch64-pc-windows-msvc",
+				TargetArchitecture.Arm => " --target=thumbv7-pc-windows-msvc",
+				_ => ""
+			};
 		}
+		if (!cross) return "";
+		if (ForMacOs)
+		{
+			return Architecture switch
+			{
+				TargetArchitecture.X64 => " -arch x86_64",
+				TargetArchitecture.Arm64 => " -arch arm64",
+				_ => ""
+			};
+		}
+		return LinuxTriple is string triple ? " --target=" + triple : "";
 	}
 
 	private (string Compile, string Link)? crossLibraries;
@@ -345,44 +352,10 @@ internal sealed class GnuToolchain : CToolchain
 		var thirdPartyObjects = new List<(string Name, List<string> Objects)>();
 		var programObjects = new List<string>();
 
-		string optimization = request.Configuration == CBuildConfiguration.Release ? "-O" + request.OptimizationLevel + " -DNDEBUG" : "-O0 -g";
-
-		// Managed code may reinterpret memory through pointers of another type, which C compilers are allowed
-		// to assume never happens unless told otherwise.
-		string common = TargetOptions + PlatformOptions + CrossLibraries.Compile + " -fno-strict-aliasing";
-		// Diagnostic / experiment hook (Vectors GCC probe, etc.): space-separated flags from the environment.
-		string? extraCFlags = Environment.GetEnvironmentVariable("IL2X_EXTRA_CFLAGS");
-		if (!string.IsNullOrWhiteSpace(extraCFlags)) common += " " + extraCFlags.Trim();
-
-		// GCC only, shadow-stack PortableGC: disable interprocedural register allocation across dense
-		// same-TU il2x_gc_retain_reset barriers (Vectors Clamp). Not needed for conservative roots
-		// (no retain_reset call density from shadow frames). Clang rejects this flag.
-		bool conservativeGc = request.Defines.Any(d => d == "IL2X_GC_CONSERVATIVE" || d.StartsWith("IL2X_GC_CONSERVATIVE=", StringComparison.Ordinal));
-		if (compiler == CCompiler.Gcc && !conservativeGc) common += " -fno-ipa-ra";
-
-		// A multiplication followed by an addition stays two operations that are each rounded, like in .NET. On
-		// processors with a combined instruction (ARM64, x86 with FMA) the compilers would use it otherwise,
-		// and floating point results would differ from those of other targets in the last bit.
-		common += " -ffp-contract=off";
-
-		// POSIX threads are an option of the compiler and the linker
-		string threadOption = OperatingSystem.IsWindows() ? "" : " -pthread";
-
-		// When targeting the Microsoft ABI, Clang gives volatile accesses atomic semantics like cl does. For the
-		// volatile structs of methods with exception handling that means calls to __atomic_load/__atomic_store,
-		// which no library provides there. Only the ISO C meaning of volatile is needed.
-		if (compiler == CCompiler.Clang && OperatingSystem.IsWindows()) common += " -fno-ms-volatile";
-
-		// A dynamic library shows a host only what the generated code marks for it (the functions of
-		// il2x_library.h), and on Linux its code has to run at whatever address it is loaded at; on macOS all
-		// code does. On Windows a library exports what is marked and nothing else anyway. Third party code is
-		// compiled the same way, so its object files are other ones than those of an executable.
+		var (optimization, common, threadOption, libraryCode) = CompileParts(request);
 		bool dynamicLibrary = request.Output == OutputKind.DynamicLibrary;
-		string libraryCode = !dynamicLibrary || OperatingSystem.IsWindows() ? "" : " -fvisibility=hidden" + (OperatingSystem.IsLinux() ? " -fPIC" : "");
-		common += libraryCode;
 
 		string objectExtension = ".o";
-		string compile = "-c";
 
 		Directory.CreateDirectory(request.ObjectDirectory);
 		Directory.CreateDirectory(request.OutputDirectory);
@@ -395,7 +368,7 @@ internal sealed class GnuToolchain : CToolchain
 			string? directory = GetThirdPartyObjects(thirdParty, settings, objectExtension, out string thirdPartyOutput, cache =>
 			{
 				string responseFile = WriteResponseFile(Path.Combine(cache, "sources.rsp"), thirdParty.Sources);
-				string arguments = compile + " -w " + optimization + common + (thirdParty.Threads ? threadOption : "")
+				string arguments = ThirdPartyOptions(thirdParty, optimization, common, threadOption)
 					+ Options(thirdParty.IncludeDirectoriesFor(compiler), defines) + " @\"" + responseFile + "\"";
 				var (exitCode, text) = Run(tool, arguments, cache, environment);
 				return new CBuildResult(exitCode == 0, null, text);
@@ -408,13 +381,8 @@ internal sealed class GnuToolchain : CToolchain
 
 		// ---- generated code: one compiler process per batch of files, batches in parallel ----
 		{
-			string standard = request.CStandard == CLanguageStandard.C99 ? "c99" : "c89";
-			string options = compile + " -std=" + standard + " -pedantic -Wall " + optimization + common + SimdOptions(request.Simd, compiler) + (request.Threads ? threadOption : "")
-				+ Options(request.IncludeDirectories, request.Defines.Concat(VisualStudio(out _)?.Defines ?? []));
-			foreach (string directory in request.ThirdParty.SelectMany(thirdParty => thirdParty.PublicIncludeDirectories))
-			{
-				options += " -isystem \"" + directory.TrimEnd('\\', '/').Replace('\\', '/') + "\"";
-			}
+			string options = GeneratedCodeOptions(request, optimization, common, threadOption)
+				+ Options(request.IncludeDirectories, request.Defines.Concat(VisualStudioDefines)) + SystemIncludeOptions(request);
 			int batchCount = Math.Clamp(Environment.ProcessorCount, 1, Math.Max(1, request.Sources.Count));
 			var batches = Enumerable.Range(0, batchCount)
 				.Select(batch => request.Sources.Where((_, index) => index % batchCount == batch).ToList())
@@ -450,43 +418,26 @@ internal sealed class GnuToolchain : CToolchain
 				hostLibraries.Add(thirdPartyLibrary);
 			}
 
-			string library = Path.Combine(request.OutputDirectory, StaticLibraryFileName(request.Name));
+			string library = Path.Combine(request.OutputDirectory, OutputFileName(request));
 			var (exitCode, text) = Archive(archiver, library, programObjects, request.ObjectDirectory, environment);
 			output.Append(text);
 
-			// what the link below names for an executable, the host has to name for the library
-			if (request.Threads && threadOption.Length != 0) hostLibraries.Add(threadOption.Trim());
-			hostLibraries.AddRange(request.Libraries);
-			if (!OperatingSystem.IsWindows()) hostLibraries.Add("-lm");
-			if (OperatingSystem.IsLinux()) hostLibraries.Add("-ldl");
+			hostLibraries.AddRange(HostLibraries(request, threadOption));
 			return new CBuildResult(exitCode == 0, exitCode == 0 ? library : null, output.ToString()) { HostLibraries = hostLibraries };
 		}
 
 		// ---- link ----
 		{
 			// A dynamic library is linked like an executable, with all it needs, so a host links nothing but it.
-			string fileName = dynamicLibrary ? DynamicLibraryFileName(request.Name) : request.Name + ExecutableExtension;
+			string fileName = OutputFileName(request);
 			string executablePath = Path.Combine(request.OutputDirectory, fileName);
 			string responseFile = WriteResponseFile(Path.Combine(request.ObjectDirectory, "objects.rsp"), objects);
-			// The Clang of Windows links with the linker of Visual Studio, and a library is given to that
-			// linker as it is named, so that it looks the library up where it looks for libraries
-			// (user32.lib), as with cl: Clang would take the name for a file and look for it itself. What
-			// begins with '-' is an option of Clang (-luser32). Everywhere else the compiler gets the value.
-			bool linkerNames = compiler == CCompiler.Clang && OperatingSystem.IsWindows();
-			string arguments = "@\"" + responseFile + "\" -o \"" + executablePath + "\""
-				+ (dynamicLibrary ? DynamicLibraryOptions(fileName) : "")
-				+ (request.Configuration == CBuildConfiguration.Release ? "" : " -g")
-				+ (request.Threads ? threadOption : "")
-				+ string.Concat(request.Libraries.Select(library => linkerNames && !library.StartsWith('-') ? " -Xlinker \"" + library + "\"" : " \"" + library + "\""))
-				+ TargetOptions + PlatformOptions + WindowsSubsystem + CrossLibraries.Link + AtomicLibraryOption(tool)
-				+ (OperatingSystem.IsWindows() ? "" : " -lm")
-				// dlopen of il2x_interop.c: a library of its own before glibc 2.34, an empty one since
-				+ (OperatingSystem.IsLinux() ? " -ldl" : "");
+			string arguments = "@\"" + responseFile + "\" -o \"" + executablePath + "\"" + LinkOptions(request, fileName, threadOption, tool);
 			var (exitCode, text) = Run(tool, arguments, request.ObjectDirectory, environment);
 			output.Append(text);
 
 			// the linker of Visual Studio writes the import library of a DLL next to it, under its name
-			string? importLibrary = dynamicLibrary && OperatingSystem.IsWindows() && exitCode == 0 ? Path.ChangeExtension(executablePath, ".lib") : null;
+			string? importLibrary = dynamicLibrary && ForWindows && exitCode == 0 ? Path.ChangeExtension(executablePath, ".lib") : null;
 			if (importLibrary != null) DeleteExportFile(importLibrary);
 			return new CBuildResult(exitCode == 0, exitCode == 0 ? executablePath : null, output.ToString()) { ImportLibrary = importLibrary };
 		}
@@ -505,10 +456,193 @@ internal sealed class GnuToolchain : CToolchain
 	/// <item>Windows: the name of a DLL is its file name anyway.</item>
 	/// </list>
 	/// </summary>
-	private static string DynamicLibraryOptions(string fileName) =>
-		OperatingSystem.IsMacOS() ? " -dynamiclib -install_name \"@rpath/" + fileName + "\""
-		: OperatingSystem.IsWindows() ? " -shared"
+	private string DynamicLibraryOptions(string fileName) =>
+		ForMacOs ? " -dynamiclib -install_name \"@rpath/" + fileName + "\""
+		: ForWindows ? " -shared"
 		: " -shared \"-Wl,-soname," + fileName + "\" -Wl,-z,defs -Wl,--exclude-libs,ALL";
+
+	public override IEnumerable<string> DescribedDefines(CBuildRequest request) => VisualStudioDefines;
+
+	public override void Describe(CBuildRequest request, BuildSettingsFile file)
+	{
+		string name = compiler == CCompiler.Clang ? "clang" : "gcc";
+		var (optimization, common, threadOption, _) = CompileParts(request);
+		string fileName = OutputFileName(request);
+
+		file.Section("Build with " + name);
+		file.Line("Compile each C file (several in one command work too; the object files are <file>.o):");
+		file.Item(name + " " + BuildSettingsFile.Flags(GeneratedCodeOptions(request, optimization, common, threadOption)
+			+ Options(request.IncludeDirectories, request.Defines.Concat(VisualStudioDefines)) + SystemIncludeOptions(request)) + " <file>.c");
+		foreach (var thirdParty in request.ThirdParty)
+		{
+			file.Line($"Compile the third party code {thirdParty.Name}, which is not held to the checks of the code above:");
+			file.Item(name + " " + BuildSettingsFile.Flags(ThirdPartyOptions(thirdParty, optimization, common, threadOption)
+				+ Options(thirdParty.IncludeDirectoriesFor(compiler), thirdParty.DefinesFor(compiler).Concat(SystemDefines))) + " " + string.Join(' ', thirdParty.Sources));
+		}
+
+		if (request.Output == OutputKind.StaticLibrary)
+		{
+			file.Line("Collect the object files of the C files in the library (llvm-ar where the compiler has one beside it, else ar):");
+			file.Item("ar rcs " + fileName + " <object files>");
+			var hostLibraries = new List<string>();
+			foreach (var thirdParty in request.ThirdParty)
+			{
+				string library = ForWindows ? thirdParty.Name + ".lib" : "lib" + thirdParty.Name + ".a";
+				file.Line($"The object files of {thirdParty.Name} are a library of their own:");
+				file.Item("ar rcs " + library + " <object files of " + thirdParty.Name + ">");
+				hostLibraries.Add(library);
+			}
+			hostLibraries.AddRange(HostLibraries(request, threadOption));
+			file.Line(hostLibraries.Count == 0 ? "A host application links the library and nothing more for it." : "A host application links the library and, behind it:");
+			if (hostLibraries.Count != 0) file.Item(string.Join(' ', hostLibraries));
+		}
+		else
+		{
+			file.Line((request.ThirdParty.Count != 0 ? "Link all object files, those of the third party code too, to the " : "Link the object files to the ")
+				+ (request.Output == OutputKind.DynamicLibrary ? "library:" : "program:"));
+			file.Item(name + " <object files> -o " + fileName + " " + BuildSettingsFile.Flags(LinkOptions(request, fileName, threadOption, null)));
+			if (request.Output == OutputKind.DynamicLibrary)
+			{
+				file.Line(ForWindows
+					? "The linker writes the import library " + request.Name + ".lib next to the DLL: a host application links that and nothing more, and has the DLL next to itself when it runs."
+					: "A host application links the library and nothing more for it, and finds it when it runs by a run path (-Wl,-rpath) or where the system looks for libraries.");
+			}
+		}
+
+		file.Line("What a build of IL2X takes from the machine it runs on:");
+		if (compiler == CCompiler.Clang && ForWindows)
+		{
+			string limit = VisualStudioEnvironment.LimitFor(Platform);
+			file.Item("The Clang is the one of Visual Studio (its component 'C++ Clang tools for Windows'), run in the environment of vcvarsall.bat, with the headers and libraries of "
+				+ (limit.Length != 0 ? "a Visual C++ the platform takes: " + limit + "." : "the newest Visual C++ of the machine."));
+			if (VisualStudioEnvironment.NeedsXpSetup(Platform))
+				file.Item("For this platform that is the Windows XP setup of Visual Studio 2017: the Windows SDK 7.1A and a Universal CRT up to 10.0.19041 as the include and library directories.");
+		}
+		else if (ForWindows) file.Item("Nothing: GCC is not a compiler IL2X builds with on Windows.");
+		else
+		{
+			file.Item(compiler == CCompiler.Clang
+				? "The compiler is the newest clang or clang-<n> on the PATH (macOS: the Clang of Xcode), or the one named with --clang."
+				: "The compiler is the newest gcc or gcc-<n> on the PATH, or the one named with --gcc.");
+		}
+		string otherProcessor = TargetOptionsFor(cross: true);
+		if (compiler == CCompiler.Clang && otherProcessor != TargetOptionsFor(cross: false))
+		{
+			file.Item("A Clang on a machine with another processor is told the processor, when it compiles and when it links:" + otherProcessor
+				+ (ForLinux ? " (and where the libraries of that processor are those of its GCC and no system root, the folders that GCC names: -isystem, -L, -B, -Wl,-rpath-link)" : ""));
+		}
+		if (compiler == CCompiler.Gcc && ForLinux && LinuxTriple is string triple)
+		{
+			file.Item("On a machine with another processor the compiler is " + triple + "-gcc and the archiver " + triple + "-ar; such a GCC gets -fno-link-libatomic where it links libatomic by itself and that library is not installed.");
+		}
+	}
+
+	// ---- the options of a build, which Build runs and Describe writes down ----
+
+	/// <summary>
+	/// The parts the options of every compile are put together of: how far the code is optimized, what all
+	/// files are compiled with, the option of POSIX threads (given to the files and the link of a program
+	/// with threads) and, already part of the second, what the code of a dynamic library is compiled with.
+	/// The first three have a space in front of each option but the first.
+	/// </summary>
+	private (string Optimization, string Common, string ThreadOption, string LibraryCode) CompileParts(CBuildRequest request)
+	{
+		string optimization = request.Configuration == CBuildConfiguration.Release ? "-O" + request.OptimizationLevel + " -DNDEBUG" : "-O0 -g";
+
+		// Managed code may reinterpret memory through pointers of another type, which C compilers are allowed
+		// to assume never happens unless told otherwise.
+		string common = TargetOptions + PlatformOptions + CrossLibraries.Compile + " -fno-strict-aliasing";
+		// Diagnostic / experiment hook (Vectors GCC probe, etc.): space-separated flags from the environment.
+		// It belongs to the machine and the run, so a description of a build has none.
+		string? extraCFlags = Describes ? null : Environment.GetEnvironmentVariable("IL2X_EXTRA_CFLAGS");
+		if (!string.IsNullOrWhiteSpace(extraCFlags)) common += " " + extraCFlags.Trim();
+
+		// GCC only, shadow-stack PortableGC: disable interprocedural register allocation across dense
+		// same-TU il2x_gc_retain_reset barriers (Vectors Clamp). Not needed for conservative roots
+		// (no retain_reset call density from shadow frames). Clang rejects this flag.
+		bool conservativeGc = request.Defines.Any(d => d == "IL2X_GC_CONSERVATIVE" || d.StartsWith("IL2X_GC_CONSERVATIVE=", StringComparison.Ordinal));
+		if (compiler == CCompiler.Gcc && !conservativeGc) common += " -fno-ipa-ra";
+
+		// A multiplication followed by an addition stays two operations that are each rounded, like in .NET. On
+		// processors with a combined instruction (ARM64, x86 with FMA) the compilers would use it otherwise,
+		// and floating point results would differ from those of other targets in the last bit.
+		common += " -ffp-contract=off";
+
+		// POSIX threads are an option of the compiler and the linker
+		string threadOption = ForWindows ? "" : " -pthread";
+
+		// When targeting the Microsoft ABI, Clang gives volatile accesses atomic semantics like cl does. For the
+		// volatile structs of methods with exception handling that means calls to __atomic_load/__atomic_store,
+		// which no library provides there. Only the ISO C meaning of volatile is needed.
+		if (compiler == CCompiler.Clang && ForWindows) common += " -fno-ms-volatile";
+
+		// A dynamic library shows a host only what the generated code marks for it (the functions of
+		// il2x_library.h), and on Linux its code has to run at whatever address it is loaded at; on macOS all
+		// code does. On Windows a library exports what is marked and nothing else anyway. Third party code is
+		// compiled the same way, so its object files are other ones than those of an executable.
+		bool dynamicLibrary = request.Output == OutputKind.DynamicLibrary;
+		string libraryCode = !dynamicLibrary || ForWindows ? "" : " -fvisibility=hidden" + (ForLinux ? " -fPIC" : "");
+		common += libraryCode;
+		return (optimization, common, threadOption, libraryCode);
+	}
+
+	/// <summary>What the generated code and the runtime are compiled with, up to the include directories and the definitions.</summary>
+	private string GeneratedCodeOptions(CBuildRequest request, string optimization, string common, string threadOption)
+	{
+		string standard = request.CStandard == CLanguageStandard.C99 ? "c99" : "c89";
+		return "-c -std=" + standard + " -pedantic -Wall " + optimization + common + SimdOptions(request.Simd, compiler, ForMacOs) + (request.Threads ? threadOption : "");
+	}
+
+	/// <summary>The headers of third party code generated code includes, as headers of the system: they are not held to the strict checks.</summary>
+	private static string SystemIncludeOptions(CBuildRequest request)
+	{
+		string options = "";
+		foreach (string directory in request.ThirdParty.SelectMany(thirdParty => thirdParty.PublicIncludeDirectories))
+		{
+			options += " -isystem \"" + directory.TrimEnd('\\', '/').Replace('\\', '/') + "\"";
+		}
+		return options;
+	}
+
+	/// <summary>What third party code is compiled with, up to its include directories and definitions.</summary>
+	private static string ThirdPartyOptions(CThirdPartySources thirdParty, string optimization, string common, string threadOption) =>
+		"-c -w " + optimization + common + (thirdParty.Threads ? threadOption : "");
+
+	/// <summary>
+	/// What the link is given behind the object files and the name of its output, with a leading space.
+	/// <paramref name="tool"/> is the compiler, which a GCC for another processor is asked about its
+	/// library for atomic operations; null when the link is only described.
+	/// </summary>
+	private string LinkOptions(CBuildRequest request, string fileName, string threadOption, string? tool)
+	{
+		// The Clang of Windows links with the linker of Visual Studio, and a library is given to that
+		// linker as it is named, so that it looks the library up where it looks for libraries
+		// (user32.lib), as with cl: Clang would take the name for a file and look for it itself. What
+		// begins with '-' is an option of Clang (-luser32). Everywhere else the compiler gets the value.
+		bool linkerNames = compiler == CCompiler.Clang && ForWindows;
+		return (request.Output == OutputKind.DynamicLibrary ? DynamicLibraryOptions(fileName) : "")
+			+ (request.Configuration == CBuildConfiguration.Release ? "" : " -g")
+			+ (request.Threads ? threadOption : "")
+			+ string.Concat(request.Libraries.Select(library => linkerNames && !library.StartsWith('-') ? " -Xlinker \"" + library + "\"" : " \"" + library + "\""))
+			+ TargetOptions + PlatformOptions + WindowsSubsystem + CrossLibraries.Link + (tool != null ? AtomicLibraryOption(tool) : "")
+			+ (ForWindows ? "" : " -lm")
+			// dlopen of il2x_interop.c: a library of its own before glibc 2.34, an empty one since
+			+ (ForLinux ? " -ldl" : "");
+	}
+
+	/// <summary>
+	/// What a host that is linked with the static library of a program links behind it, besides the libraries
+	/// of third party code: what the link names for an executable.
+	/// </summary>
+	private List<string> HostLibraries(CBuildRequest request, string threadOption)
+	{
+		var hostLibraries = new List<string>();
+		if (request.Threads && threadOption.Length != 0) hostLibraries.Add(threadOption.Trim());
+		hostLibraries.AddRange(request.Libraries);
+		if (!ForWindows) hostLibraries.Add("-lm");
+		if (ForLinux) hostLibraries.Add("-ldl");
+		return hostLibraries;
+	}
 
 	/// <summary>
 	/// The archiver that comes with the compiler, then the one of the system; on Windows only the first,
@@ -556,10 +690,10 @@ internal sealed class GnuToolchain : CToolchain
 	/// Clang and GCC only compile an intrinsic when its instruction set is switched on, and then also use the
 	/// instruction set for ordinary code. The level therefore has to match the CPUs the program runs on.
 	/// </summary>
-	internal static string SimdOptions(SimdDescription simd, CCompiler compiler)
+	internal static string SimdOptions(SimdDescription simd, CCompiler compiler, bool macOs)
 	{
 		var builder = new StringBuilder();
-		builder.Append(ArmExtensionOptions(simd, compiler));
+		builder.Append(ArmExtensionOptions(simd, compiler, macOs));
 		foreach (var instructionSet in simd.InstructionSets)
 		{
 			string? option = instructionSet switch
@@ -682,7 +816,7 @@ internal sealed class GnuToolchain : CToolchain
 	/// 'always_inline' 'vrnd32xq_f32': target specific option mismatch", GCC 12). No compiler makes such an
 	/// instruction of code without half precision types, IL2X has none, and no class reports them.
 	/// </summary>
-	private static string ArmExtensionOptions(SimdDescription simd, CCompiler compiler)
+	private static string ArmExtensionOptions(SimdDescription simd, CCompiler compiler, bool macOs)
 	{
 		if (simd.Architecture != TargetArchitecture.Arm64) return "";
 
@@ -698,7 +832,7 @@ internal sealed class GnuToolchain : CToolchain
 		if (simd.IsSupported(InstructionSet.ArmSme2)) later.Add("+sme2");
 		if (simd.IsSupported(InstructionSet.ArmSmeF64f64)) later.Add("+sme-f64f64");
 		bool v9 = simd.IsArmV9;
-		if (OperatingSystem.IsMacOS() && !v9) return later.Count == 0 ? "" : " -mcpu=apple-m1" + string.Concat(later);
+		if (macOs && !v9) return later.Count == 0 ? "" : " -mcpu=apple-m1" + string.Concat(later);
 
 		bool gcc = compiler == CCompiler.Gcc;
 		var parts = new List<string>();

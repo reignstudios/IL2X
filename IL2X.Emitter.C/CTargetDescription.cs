@@ -188,18 +188,9 @@ public sealed class CTargetDescription : TargetDescription
 			reason = outputProblem;
 			return false;
 		}
-		// The functions of SVE in il2x_simd.h take a vector of NEON for one of SVE of the same size, which needs
-		// SVE types of a fixed width (arm_sve_vector_bits of Clang and GCC). The C compiler of Microsoft has none.
-		if (Compiler == CCompiler.Msvc && Simd.IsSupported(InstructionSet.ArmSve))
+		if (Compiler is { } ofRun && SimdProblemOf(ofRun) is { } simdProblem)
 		{
-			reason = "SVE (the SIMD extensions 'sve', 'sve2', 'svesha3', 'svesm4', 'sveaes', 'svepmull128' and 'svebitperm') is not for the compiler msvc, which has no SVE vectors of a fixed width: use --compiler clang or --compiler llvm";
-			return false;
-		}
-		// arm64_neon.h of the C compiler of Microsoft (14.52) has no function for BFloat16. It has none for
-		// 'jscvt' and 'frintts' either, which the level armv9-a has: those are C code with it (il2x_simd.h).
-		if (Compiler == CCompiler.Msvc && Simd.IsSupported(InstructionSet.ArmBf16))
-		{
-			reason = "The SIMD extension 'bf16' is not for the compiler msvc, which has no functions for its instructions: use --compiler clang or --compiler llvm";
+			reason = simdProblem;
 			return false;
 		}
 		if (Compiler is { } compiler && !Toolchains.HostedPlatform.CanUseCompiler(compiler, out reason)) return false;
@@ -209,6 +200,31 @@ public sealed class CTargetDescription : TargetDescription
 			return false;
 		}
 		return true;
+	}
+
+	/// <summary>
+	/// What keeps a C compiler of the platform from building this target, or null: the reasons of
+	/// <see cref="CanBuild"/> that are about the compiler and not about the machine. A run that names no
+	/// compiler writes code for every compiler of the platform and says of each whether it builds it.
+	/// </summary>
+	public string? ProblemOf(CCompiler compiler) => SimdProblemOf(compiler) ?? OptimizationProblemOf(compiler);
+
+	/// <summary>The instruction sets of the build a compiler has no functions for, as an error, or null.</summary>
+	private string? SimdProblemOf(CCompiler compiler)
+	{
+		// The functions of SVE in il2x_simd.h take a vector of NEON for one of SVE of the same size, which needs
+		// SVE types of a fixed width (arm_sve_vector_bits of Clang and GCC). The C compiler of Microsoft has none.
+		if (compiler == CCompiler.Msvc && Simd.IsSupported(InstructionSet.ArmSve))
+		{
+			return "SVE (the SIMD extensions 'sve', 'sve2', 'svesha3', 'svesm4', 'sveaes', 'svepmull128' and 'svebitperm') is not for the compiler msvc, which has no SVE vectors of a fixed width: use --compiler clang or --compiler llvm";
+		}
+		// arm64_neon.h of the C compiler of Microsoft (14.52) has no function for BFloat16. It has none for
+		// 'jscvt' and 'frintts' either, which the level armv9-a has: those are C code with it (il2x_simd.h).
+		if (compiler == CCompiler.Msvc && Simd.IsSupported(InstructionSet.ArmBf16))
+		{
+			return "The SIMD extension 'bf16' is not for the compiler msvc, which has no functions for its instructions: use --compiler clang or --compiler llvm";
+		}
+		return null;
 	}
 
 	/// <summary>
@@ -276,11 +292,13 @@ public sealed class CTargetDescription : TargetDescription
 	public int OptimizationLevel { get; set; } = 2;
 
 	/// <summary>What keeps <see cref="OptimizationLevel"/> from being used for this build, or null.</summary>
-	public string? OptimizationProblem()
+	public string? OptimizationProblem() => OptimizationProblemOf(Compiler);
+
+	private string? OptimizationProblemOf(CCompiler? compiler)
 	{
 		if (OptimizationLevel == 2) return null;
 		if (Configuration == CBuildConfiguration.Debug) return "--optimization-level is for release builds: a debug build is not optimized";
-		if (Compiler == CCompiler.Msvc) return $"--optimization-level {OptimizationLevel} is not for the compiler msvc, whose highest level is the one of the default (/O2): use --compiler clang or --compiler llvm";
+		if (compiler == CCompiler.Msvc) return $"--optimization-level {OptimizationLevel} is not for the compiler msvc, whose highest level is the one of the default (/O2): use --compiler clang or --compiler llvm";
 		return null;
 	}
 

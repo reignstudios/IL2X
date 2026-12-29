@@ -1,4 +1,5 @@
 using System.Text;
+using IL2X.Core.Toolchains;
 using IL2X.Emitter.C.Toolchains;
 using IL2X.Core.Interop;
 using IL2X.Core.TypeSystem;
@@ -121,6 +122,9 @@ public sealed partial class CEmitter : IEmitter
 		string sourceDirectory = Path.Combine(context.OutputDirectory, "src");
 		Directory.CreateDirectory(sourceDirectory);
 		foreach (string stale in Directory.EnumerateFiles(sourceDirectory).Where(file => Path.GetExtension(file) is ".c" or ".h")) File.Delete(stale);
+		// what only a run writes that builds nothing (see below)
+		File.Delete(Path.Combine(sourceDirectory, BuildSettingsFile.FileName));
+		File.Delete(Path.Combine(sourceDirectory, HostedToolchain.AsmJsRandomJsLibraryName));
 
 		var files = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 		if (target.SingleFile) WriteSingleFile(files);
@@ -164,15 +168,27 @@ public sealed partial class CEmitter : IEmitter
 		}
 
 		result.Success = true;
-		if (target.Compiler is not { } compiler) return result;
-
-		if (!HostedPlatform.CanUseGarbageCollector(compiler, target.GarbageCollector, out string gcReason))
+		if (target.Compiler is { } hosted && !HostedPlatform.CanUseGarbageCollector(hosted, target.GarbageCollector, out string gcReason))
 		{
 			context.Diagnostics.Error(gcReason);
 			result.Success = false;
 			return result;
 		}
-		if (target.SourceOnly) return result;
+		if (target.SourceOnly)
+		{
+			// The code is all a run of exe-source or library-source gives, so what a build of IL2X would do
+			// with it is written next to it, with the one file a build writes itself: the JavaScript library
+			// an asm.js program is linked with.
+			if (target.Compiler == CCompiler.AsmJs)
+			{
+				File.WriteAllText(Path.Combine(sourceDirectory, HostedToolchain.AsmJsRandomJsLibraryName), HostedToolchain.AsmJsRandomJsLibrary);
+				result.GeneratedFiles.Add(Path.Combine("src", HostedToolchain.AsmJsRandomJsLibraryName));
+			}
+			WriteBuildSettings(context, sourceDirectory, files.Keys, request, buildProblem);
+			result.GeneratedFiles.Add(Path.Combine("src", BuildSettingsFile.FileName));
+			return result;
+		}
+		if (target.Compiler is not { } compiler) return result;
 
 		if (buildProblem != null)
 		{
@@ -1698,7 +1714,9 @@ public sealed partial class CEmitter : IEmitter
 			if (threads)
 			{
 				sources.Defines.AddRange(["GC_THREADS", "THREAD_LOCAL_ALLOC"]);
-				if (!OperatingSystem.IsWindows()) sources.Defines.Add("_REENTRANT");
+				// by the system of the program, which is the one of this machine in every build (a program is
+				// built on its system); the settings file of a run that only writes code is for any system
+				if (!target.Platform.IsWindows) sources.Defines.Add("_REENTRANT");
 				sources.Threads = true;
 
 				// The collector needs atomic operations for that. Clang and GCC have them built in; for other

@@ -169,8 +169,21 @@ public abstract class CToolchain
 	/// </summary>
 	protected IEnumerable<string> PlatformDefines => Platform.DefinesFor(Architecture);
 
+	/// <summary>
+	/// The toolchain only says what a build does (<see cref="Describe"/>, for the settings file of a run that
+	/// writes code and builds nothing): every option is then the one for the system of <see cref="Platform"/>
+	/// and for a compiler that builds for the processor of its own machine, and no tool is looked for or
+	/// asked. In a build the system is the one of this machine, where a program for a system is built.
+	/// </summary>
+	public bool Describes { get; init; }
+
+	/// <summary>The system the options are for (see <see cref="Describes"/>).</summary>
+	protected bool ForWindows => Describes ? Platform.IsWindows : OperatingSystem.IsWindows();
+	protected bool ForLinux => Describes ? Platform.IsLinux : OperatingSystem.IsLinux();
+	protected bool ForMacOs => Describes ? Platform.IsMacOs : OperatingSystem.IsMacOS();
+
 	/// <summary>Whether the toolchain builds for another processor than the one of this machine.</summary>
-	protected bool IsCross => Architecture != SimdDescription.HostArchitecture;
+	protected bool IsCross => !Describes && Architecture != SimdDescription.HostArchitecture;
 
 	/// <summary>Short lower case name, used for output directories. Differs from the compiler when a compiler has more than one way to build.</summary>
 	public virtual string Name => Compiler.ToString().ToLowerInvariant() + (IsCross ? "-" + Architecture.ToString().ToLowerInvariant() : "");
@@ -191,18 +204,44 @@ public abstract class CToolchain
 	public abstract CBuildResult Build(CBuildRequest request);
 
 	/// <summary>
+	/// Writes what <see cref="Build"/> does with a request into the settings file of a run that builds
+	/// nothing: the compiler, its options, what is linked. The toolchain is one that
+	/// <see cref="Describes"/>, and the paths of the request are relative to the directory of the code. The
+	/// options come from the functions <see cref="Build"/> puts its command lines together with, so the two
+	/// cannot differ; what a build takes from the tools of its machine is said in words.
+	/// </summary>
+	public abstract void Describe(CBuildRequest request, BuildSettingsFile file);
+
+	/// <summary>
+	/// The definitions the toolchain adds to those of a request when it compiles the generated code, for the
+	/// settings file: those of the headers it builds with, or of its platform.
+	/// </summary>
+	public virtual IEnumerable<string> DescribedDefines(CBuildRequest request) => [];
+
+	/// <summary>
+	/// The file a build of the desktop compilers writes for a request: NAME.exe, NAME.dll and NAME.lib on
+	/// Windows; NAME, libNAME.so (libNAME.dylib on macOS) and libNAME.a elsewhere.
+	/// </summary>
+	protected string OutputFileName(CBuildRequest request) => request.Output switch
+	{
+		OutputKind.DynamicLibrary => ForWindows ? request.Name + ".dll" : ForMacOs ? "lib" + request.Name + ".dylib" : "lib" + request.Name + ".so",
+		OutputKind.StaticLibrary => ForWindows ? request.Name + ".lib" : "lib" + request.Name + ".a",
+		_ => request.Name + (ForWindows ? ".exe" : "")
+	};
+
+	/// <summary>
 	/// Builds a static library this compiler can link into a program. The result names the library where it
 	/// names the executable of a program.
 	/// </summary>
 	public abstract CBuildResult BuildStaticLibrary(CStaticLibraryRequest request);
 
 	/// <summary>The toolchain of a compiler; with a target, the one for the options of the target that are specific to the compiler.</summary>
-	public static CToolchain Create(CCompiler compiler, CTargetDescription? target = null) => compiler switch
+	public static CToolchain Create(CCompiler compiler, CTargetDescription? target = null, bool describes = false) => compiler switch
 	{
-		CCompiler.Msvc => new MsvcToolchain { Architecture = target?.Architecture ?? SimdDescription.HostArchitecture, Platform = target?.Platform ?? PlatformDescription.HostDefault, CompilerVersion = target?.CompilerVersion },
-		CCompiler.Clang => new GnuToolchain(CCompiler.Clang, target?.Tools) { Architecture = target?.Architecture ?? SimdDescription.HostArchitecture, Platform = target?.Platform ?? PlatformDescription.HostDefault, CompilerVersion = target?.CompilerVersion },
-		CCompiler.Gcc => new GnuToolchain(CCompiler.Gcc, target?.Tools) { Architecture = target?.Architecture ?? SimdDescription.HostArchitecture, Platform = target?.Platform ?? PlatformDescription.HostDefault, CompilerVersion = target?.CompilerVersion },
-		CCompiler.Wasm or CCompiler.AsmJs or CCompiler.PNaCl or CCompiler.NaCl => new HostedToolchain(compiler, target?.Tools),
+		CCompiler.Msvc => new MsvcToolchain { Architecture = target?.Architecture ?? SimdDescription.HostArchitecture, Platform = target?.Platform ?? PlatformDescription.HostDefault, CompilerVersion = target?.CompilerVersion, Describes = describes },
+		CCompiler.Clang => new GnuToolchain(CCompiler.Clang, target?.Tools) { Architecture = target?.Architecture ?? SimdDescription.HostArchitecture, Platform = target?.Platform ?? PlatformDescription.HostDefault, CompilerVersion = target?.CompilerVersion, Describes = describes },
+		CCompiler.Gcc => new GnuToolchain(CCompiler.Gcc, target?.Tools) { Architecture = target?.Architecture ?? SimdDescription.HostArchitecture, Platform = target?.Platform ?? PlatformDescription.HostDefault, CompilerVersion = target?.CompilerVersion, Describes = describes },
+		CCompiler.Wasm or CCompiler.AsmJs or CCompiler.PNaCl or CCompiler.NaCl => new HostedToolchain(compiler, target?.Tools) { Describes = describes },
 		_ => throw new ArgumentOutOfRangeException(nameof(compiler))
 	};
 

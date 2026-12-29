@@ -1,4 +1,5 @@
 using System.Text;
+using IL2X.Core.Toolchains;
 
 namespace IL2X.Emitter.C.Toolchains;
 
@@ -12,7 +13,7 @@ internal sealed class HostedToolchain : CToolchain
 	public const int AsmJsMemory = 256 * 1024 * 1024;
 
 	/// <summary>JS library that implements <c>il2x_em_getentropy</c> for fastcomp (no libc getentropy, no EM_ASM under -std=c89).</summary>
-	private const string AsmJsRandomJsLibrary =
+	public const string AsmJsRandomJsLibrary =
 		"""
 		mergeInto(LibraryManager.library, {
 		  il2x_em_getentropy: function (buf, len) {
@@ -121,16 +122,8 @@ internal sealed class HostedToolchain : CToolchain
 		string tool = LocateDriver()!;
 		var output = new StringBuilder();
 		var objects = new List<string>();
-		// fastcomp emits "use asm" only from -O1 up, so the asm.js debug build is -O1.
-		string debugOptimization = compiler == CCompiler.AsmJs ? "-O1 -g" : "-O0 -g";
-		string optimization = request.Configuration == CBuildConfiguration.Release ? "-O" + request.OptimizationLevel + " -DNDEBUG" : debugOptimization;
-		// Portable C flags. NaCl's GCC 4.4 does not know -ffp-contract=off (Clang/emcc do).
-		string common = " -fno-strict-aliasing";
-		if (compiler is CCompiler.Wasm or CCompiler.AsmJs) common += " -ffp-contract=off";
-		// Real pthreads: Wasm (-pthread) and NaCl (-lpthread at link). Asm.js (wasm2js) cannot lower 64-bit atomics.
-		if (request.Threads && compiler == CCompiler.Wasm) common += " -pthread";
+		var (optimization, common) = CompileParts(request);
 		string objectExtension = ".o";
-		const string compile = "-c";
 
 		Directory.CreateDirectory(request.ObjectDirectory);
 		Directory.CreateDirectory(request.OutputDirectory);
@@ -143,7 +136,7 @@ internal sealed class HostedToolchain : CToolchain
 			string? directory = GetThirdPartyObjects(thirdParty, settings, objectExtension, out string thirdPartyOutput, cache =>
 			{
 				string responseFile = WriteResponseFile(Path.Combine(cache, "sources.rsp"), thirdParty.Sources);
-				string arguments = compile + " -w " + optimization + common
+				string arguments = "-c -w " + optimization + common
 					+ Options(thirdParty.IncludeDirectoriesFor(compiler), defines) + " @\"" + responseFile + "\"";
 				var (exitCode, text) = Run(tool, arguments, cache, ToolEnvironment(cache));
 				return new CBuildResult(exitCode == 0, null, text);
@@ -154,15 +147,7 @@ internal sealed class HostedToolchain : CToolchain
 		}
 
 		{
-			// Hosted targets stay on portable code: no SIMD -march flags.
-			// -iquote (not -I): on Windows, generated Signal.h would otherwise shadow <signal.h> when
-			// pthread/time include it (case-insensitive FS), breaking pthread types on NaCl.
-			string options = compile + " -std=c89 -pedantic -Wall " + optimization + common
-				+ QuoteIncludeOptions(request.IncludeDirectories, request.Defines.Concat(PlatformDefines(request)));
-			foreach (string directory in request.ThirdParty.SelectMany(thirdParty => thirdParty.PublicIncludeDirectories))
-			{
-				options += " -isystem \"" + directory.TrimEnd('\\', '/').Replace('\\', '/') + "\"";
-			}
+			string options = GeneratedCodeOptions(request, optimization, common);
 
 			int batchCount = Math.Clamp(Environment.ProcessorCount, 1, Math.Max(1, request.Sources.Count));
 			var batches = Enumerable.Range(0, batchCount)
@@ -193,68 +178,14 @@ internal sealed class HostedToolchain : CToolchain
 			// Primary artifact is a .js: the suite runs the one of WASM under Node and the one of asm.js in a page of Firefox.
 			// Boehm is not allow-listed for Emscripten; PortableGC / none use growable memory.
 			string jsPath = Path.Combine(request.OutputDirectory, request.Name + ".js");
-			// 64 MiB initial: Vectors and similar single-file wasm modules OOMed Node's Zone at 16 MiB
-			// even with growth enabled; growth still allowed for larger heaps.
-			// 1 MiB stacks (the Windows main-thread default) instead of Emscripten's 64 KiB: deep
-			// recursion such as System.Text.Json's cycle check overflowed the main stack.
-			// asm.js: a growable heap turns the output into "almost asm" (no "use asm", not validated), so its
-			// heap is fixed (AsmJsMemory); fastcomp names the stack size TOTAL_STACK.
-			string memory = compiler == CCompiler.AsmJs
-				? " -sINITIAL_MEMORY=" + AsmJsMemory + " -sTOTAL_STACK=1048576"
-				: " -sINITIAL_MEMORY=67108864 -sALLOW_MEMORY_GROWTH=1 -sSTACK_SIZE=1048576";
-			// Real OS threads: -pthread (SharedArrayBuffer), Wasm only. Asm.js uses IL2X_THREAD_EMULATION (no -pthread).
-			string threads = request.Threads && compiler == CCompiler.Wasm ? " -pthread -sPTHREAD_POOL_SIZE=8 -sDEFAULT_PTHREAD_STACK_SIZE=1048576" : "";
-			// The asm.js optimizer and "use asm" emission run at link time, so the link gets the -O level too.
-			// The asm.js artifact is tested in a page of Firefox (see HostedBrowserRunner); -sENVIRONMENT=web,node
-			// lets it start under Node as well, which no test does.
-			/* The JavaScript optimizer of fastcomp stays on (no --js-opts 0): it is what merges the local
-			 * variables of a function and makes the output a quarter of the size. Without it every value
-			 * has a variable of its own, a long method has more than the 50,000 Firefox compiles, and
-			 * Firefox then runs the whole program as ordinary JavaScript without saying so (see AsmJsModule).
-			 * ALIASING_FUNCTION_POINTERS=0: at -O2 functions of different signatures share table indices;
-			 * MethodNative.Find compares function pointers and needs distinct values (otherwise
-			 * Delegate.Method can resolve to the wrong described method).
-			 * No EMULATED_FUNCTION_POINTERS: with it every call through a function pointer leaves the module
-			 * for a JavaScript function and comes back, and fastcomp no longer wraps the C library functions
-			 * that are JavaScript's own (abs, sqrtf, ...) where one lands in a function table, which is not
-			 * valid asm.js (direct P/Invoke of abs; any call of sqrtf in a method with a try block).
-			 * PRECISE_F32=1: every float operation is rounded to a float (Math.fround). Without it fastcomp
-			 * computes floats as doubles and only rounds what is stored to memory, so 16777216f + 1f is
-			 * 16777217, float comparisons differ from .NET and MathF.Round(2.5f, AwayFromZero) is 2.
-			 * --emit-symbol-map: the optimizer shortens the names of the functions; the map is read for the
-			 * names of the functions that are too large and then deleted. */
-			string asmJs = compiler == CCompiler.AsmJs
-				? (request.Configuration == CBuildConfiguration.Release ? " -O" + request.OptimizationLevel : " -O1")
-					+ " -sWASM=0 -sPRECISE_F32=1 -sALIASING_FUNCTION_POINTERS=0 --emit-symbol-map"
-				: "";
-			string commonLink = " -sEXIT_RUNTIME=1" + memory + threads + asmJs
-				+ string.Concat(request.Libraries.Select(library => " \"" + library + "\""));
-			// MEMFS (not NODERAWFS): Node on Windows would otherwise return host "D:\..." paths while the
-			// runtime uses Unix separators, which breaks Path.Combine / GetFullPath. Relative FileIO and
-			// FileSystem tests run in the virtual FS.
-			string debug = request.Configuration != CBuildConfiguration.Release ? " -g" : "";
-			// Pack large manifest resources into MEMFS. Runtime opens AppContext.BaseDirectory + relativePath;
-			// BaseDirectory under MEMFS is "/il2x/" (see il2x_osinfo.c), so preload under that prefix.
-			/* WASM Node understands --preload-file (.data + FS). Fastcomp's preload loader only runs in a
-			 * browser/worker, so asm.js embeds the bytes in the JS (works in Node and in a page). */
-			string preloads = "";
-			string fileFlag = compiler == CCompiler.AsmJs ? " --embed-file " : " --preload-file ";
-			foreach (var (source, relativePath) in request.DataFiles)
-			{
-				string dest = "/il2x/" + relativePath.Replace('\\', '/');
-				preloads += fileFlag + "\"" + source.Replace('\\', '/') + "@" + dest + "\"";
-			}
 			/* Fastcomp has no getentropy; keep -std=c89 and supply the CSPRNG as a JS library. */
-			string jsLibrary = "";
+			string? libraryPath = null;
 			if (compiler == CCompiler.AsmJs)
 			{
-				string libraryPath = Path.Combine(request.ObjectDirectory, "il2x_random_emscripten.js");
+				libraryPath = Path.Combine(request.ObjectDirectory, AsmJsRandomJsLibraryName);
 				File.WriteAllText(libraryPath, AsmJsRandomJsLibrary);
-				jsLibrary = " --js-library \"" + libraryPath.Replace('\\', '/') + "\"";
 			}
-			string link = "@\"" + responseFile + "\" -o \"" + jsPath + "\""
-				+ debug
-				+ commonLink + preloads + jsLibrary + (compiler == CCompiler.AsmJs ? " -sENVIRONMENT=web,node" : " -sENVIRONMENT=node");
+			string link = "@\"" + responseFile + "\" -o \"" + jsPath + "\"" + EmscriptenLinkOptions(request, libraryPath);
 
 			var (exitCode, text) = Run(tool, link, request.ObjectDirectory, ToolEnvironment(request.ObjectDirectory));
 			string symbolMap = jsPath + ".symbols";
@@ -291,8 +222,7 @@ internal sealed class HostedToolchain : CToolchain
 		{
 			string bitcode = Path.Combine(request.ObjectDirectory, request.Name + ".bc");
 			string pexe = Path.Combine(request.OutputDirectory, request.Name + ".pexe");
-			var (linkExit, linkText) = Run(tool, "@\"" + responseFile + "\" -o \"" + bitcode + "\""
-				+ string.Concat(request.Libraries.Select(library => " \"" + library + "\"")) + " -lpthread", request.ObjectDirectory, ToolEnvironment(request.ObjectDirectory));
+			var (linkExit, linkText) = Run(tool, "@\"" + responseFile + "\" -o \"" + bitcode + "\"" + NaClLinkOptions(request), request.ObjectDirectory, ToolEnvironment(request.ObjectDirectory));
 			output.Append(linkText);
 			if (linkExit != 0) return new CBuildResult(false, null, output.ToString());
 
@@ -307,23 +237,207 @@ internal sealed class HostedToolchain : CToolchain
 			string nexe = Path.Combine(request.OutputDirectory, request.Name + ".nexe");
 			if (translate != null)
 			{
-				var (trExit, trText) = Run(translate, "-arch x86-64 \"" + pexe + "\" -o \"" + nexe + "\"", request.ObjectDirectory, ToolEnvironment(request.ObjectDirectory));
+				var (trExit, trText) = Run(translate, PNaClTranslateOptions + " \"" + pexe + "\" -o \"" + nexe + "\"", request.ObjectDirectory, ToolEnvironment(request.ObjectDirectory));
 				output.Append(trText);
 				if (trExit == 0) return new CBuildResult(true, nexe, output.ToString()) { Note = "PNaCl portable: " + pexe + "; sel_ldr runs: " + nexe };
 			}
 			return new CBuildResult(true, pexe, output.ToString()) { Note = "PNaCl portable executable: " + pexe };
 		}
 
-		// NaCl: link to .nexe (-lm; -lnacl for nacl_secure_random / IRT helpers; -lpthread always, since
-		// PortableGC takes the stack end from pthread_get_stack_end_np in single-threaded programs too).
+		// NaCl: link to .nexe
 		{
 			string nexe = Path.Combine(request.OutputDirectory, request.Name + ".nexe");
-			string libs = string.Concat(request.Libraries.Select(library => " \"" + library + "\""))
-				+ " -lm -lnacl -lpthread";
-			var (exitCode, text) = Run(tool, "@\"" + responseFile + "\" -o \"" + nexe + "\"" + libs, request.ObjectDirectory, ToolEnvironment(request.ObjectDirectory));
+			var (exitCode, text) = Run(tool, "@\"" + responseFile + "\" -o \"" + nexe + "\"" + NaClLinkOptions(request), request.ObjectDirectory, ToolEnvironment(request.ObjectDirectory));
 			output.Append(text);
 			return new CBuildResult(exitCode == 0, exitCode == 0 ? nexe : null, output.ToString());
 		}
+	}
+
+	public override IEnumerable<string> DescribedDefines(CBuildRequest request) => PlatformDefines(request);
+
+	public override void Describe(CBuildRequest request, BuildSettingsFile file)
+	{
+		var (optimization, common) = CompileParts(request);
+		string name = compiler switch
+		{
+			CCompiler.Wasm or CCompiler.AsmJs => "emcc",
+			CCompiler.PNaCl => "pnacl-clang",
+			_ => "x86_64-nacl-clang"
+		};
+		string archiver = compiler switch
+		{
+			CCompiler.Wasm or CCompiler.AsmJs => "emar",
+			CCompiler.PNaCl => "pnacl-ar",
+			_ => "x86_64-nacl-ar"
+		};
+		bool emscripten = compiler is CCompiler.Wasm or CCompiler.AsmJs;
+		string programFile = request.Name + (emscripten ? ".js" : compiler == CCompiler.PNaCl ? ".bc" : ".nexe");
+		string linkOptions = emscripten
+			? EmscriptenLinkOptions(request, compiler == CCompiler.AsmJs ? AsmJsRandomJsLibraryName : null)
+			: NaClLinkOptions(request);
+
+		file.Section("Build with " + HostedPlatform.CompilerName(compiler));
+		file.Line("Compile each C file (several in one command work too; the object files are <file>.o):");
+		file.Item(name + " " + BuildSettingsFile.Flags(GeneratedCodeOptions(request, optimization, common)) + " <file>.c");
+		foreach (var thirdParty in request.ThirdParty)
+		{
+			file.Line($"Compile the third party code {thirdParty.Name}, which is not held to the checks of the code above:");
+			file.Item(name + " " + BuildSettingsFile.Flags("-c -w " + optimization + common + Options(thirdParty.IncludeDirectoriesFor(compiler), thirdParty.DefinesFor(compiler)))
+				+ " " + string.Join(' ', thirdParty.Sources));
+		}
+
+		if (request.Output == OutputKind.StaticLibrary)
+		{
+			file.Line("Collect the object files in the library:");
+			file.Item(archiver + " rcs lib" + request.Name + ".a <object files>");
+			file.Line("A host application is a program of the platform, compiled with the options above where it includes il2x_library.h. Its link is given the library and, behind it:");
+			file.Item(BuildSettingsFile.Flags(linkOptions));
+		}
+		else
+		{
+			file.Line(request.ThirdParty.Count != 0 ? "Link all object files to the program:" : "Link the object files to the program:");
+			file.Item(name + " <object files> -o " + programFile + " " + BuildSettingsFile.Flags(linkOptions));
+		}
+		if (compiler == CCompiler.AsmJs)
+		{
+			file.Line(AsmJsRandomJsLibraryName + " is in this folder: the random numbers of the runtime, as a JavaScript library of emcc.");
+		}
+		if (compiler == CCompiler.PNaCl)
+		{
+			file.Line("The linked file is bitcode. Make the portable executable of it, and of that the program for sel_ldr:");
+			file.Item("pnacl-finalize " + request.Name + ".bc -o " + request.Name + ".pexe");
+			file.Item("pnacl-translate " + PNaClTranslateOptions + " " + request.Name + ".pexe -o " + request.Name + ".nexe");
+		}
+		if (emscripten && request.DataFiles.Count != 0)
+		{
+			file.Line(compiler == CCompiler.AsmJs
+				? "The files the program reads when it runs are part of the script (--embed-file): the program finds them under /il2x/."
+				: "The files the program reads when it runs are packed into <program>.data, which lies next to the script (--preload-file): the program finds them under /il2x/.");
+		}
+
+		file.Line("What a build of IL2X takes from the machine it runs on:");
+		switch (compiler)
+		{
+			case CCompiler.Wasm:
+				file.Item("emcc is the one of an Emscripten SDK (--emsdk, EMSDK or the PATH), and it writes its temporary files into the object directory (EMCC_TEMP_DIR).");
+				break;
+			case CCompiler.AsmJs:
+				file.Item("emcc is the one of the fastcomp Emscripten SDK (1.40.1-fastcomp; --asmjs-emsdk), which writes asm.js; the Emscripten of today cannot. It writes its temporary files into the object directory (EMCC_TEMP_DIR).");
+				break;
+			case CCompiler.PNaCl:
+				file.Item("pnacl-clang, pnacl-finalize and pnacl-translate are those of a Native Client SDK (pepper_*, --nacl-sdk).");
+				break;
+			default:
+				file.Item("The compiler is x86_64-nacl-clang of a Native Client SDK (pepper_*, --nacl-sdk), or x86_64-nacl-gcc where the SDK has no Clang.");
+				break;
+		}
+	}
+
+	// ---- the options of a build, which Build runs and Describe writes down ----
+
+	/// <summary>The file of the JavaScript library an asm.js program is linked with (<see cref="AsmJsRandomJsLibrary"/>).</summary>
+	public const string AsmJsRandomJsLibraryName = "il2x_random_emscripten.js";
+
+	/// <summary>The processor pnacl-translate makes the program for sel_ldr of.</summary>
+	private const string PNaClTranslateOptions = "-arch x86-64";
+
+	/// <summary>How far the code is optimized, and what all files are compiled with (a space in front of each option).</summary>
+	private (string Optimization, string Common) CompileParts(CBuildRequest request)
+	{
+		// fastcomp emits "use asm" only from -O1 up, so the asm.js debug build is -O1.
+		string debugOptimization = compiler == CCompiler.AsmJs ? "-O1 -g" : "-O0 -g";
+		string optimization = request.Configuration == CBuildConfiguration.Release ? "-O" + request.OptimizationLevel + " -DNDEBUG" : debugOptimization;
+		// Portable C flags. NaCl's GCC 4.4 does not know -ffp-contract=off (Clang/emcc do).
+		string common = " -fno-strict-aliasing";
+		if (compiler is CCompiler.Wasm or CCompiler.AsmJs) common += " -ffp-contract=off";
+		// Real pthreads: Wasm (-pthread) and NaCl (-lpthread at link). Asm.js (wasm2js) cannot lower 64-bit atomics.
+		if (request.Threads && compiler == CCompiler.Wasm) common += " -pthread";
+		return (optimization, common);
+	}
+
+	/// <summary>What the generated code and the runtime are compiled with.</summary>
+	private string GeneratedCodeOptions(CBuildRequest request, string optimization, string common)
+	{
+		// Hosted targets stay on portable code: no SIMD -march flags.
+		// -iquote (not -I): on Windows, generated Signal.h would otherwise shadow <signal.h> when
+		// pthread/time include it (case-insensitive FS), breaking pthread types on NaCl.
+		string options = "-c -std=c89 -pedantic -Wall " + optimization + common
+			+ QuoteIncludeOptions(request.IncludeDirectories, request.Defines.Concat(PlatformDefines(request)));
+		foreach (string directory in request.ThirdParty.SelectMany(thirdParty => thirdParty.PublicIncludeDirectories))
+		{
+			options += " -isystem \"" + directory.TrimEnd('\\', '/').Replace('\\', '/') + "\"";
+		}
+		return options;
+	}
+
+	/// <summary>
+	/// What the link of NaCl and PNaCl is given behind the object files and the name of its output: -lm;
+	/// -lnacl for nacl_secure_random / IRT helpers; -lpthread always, since PortableGC takes the stack end
+	/// from pthread_get_stack_end_np in single-threaded programs too. PNaCl names -lpthread alone.
+	/// </summary>
+	private string NaClLinkOptions(CBuildRequest request) =>
+		string.Concat(request.Libraries.Select(library => " \"" + library + "\"")) + (compiler == CCompiler.PNaCl ? " -lpthread" : " -lm -lnacl -lpthread");
+
+	/// <summary>
+	/// What the link of emcc (wasm and asm.js) is given behind the object files and the name of its output.
+	/// <paramref name="jsLibrary"/> is the file of <see cref="AsmJsRandomJsLibrary"/> for asm.js.
+	/// </summary>
+	private string EmscriptenLinkOptions(CBuildRequest request, string? jsLibrary)
+	{
+		// 64 MiB initial: Vectors and similar single-file wasm modules OOMed Node's Zone at 16 MiB
+		// even with growth enabled; growth still allowed for larger heaps.
+		// 1 MiB stacks (the Windows main-thread default) instead of Emscripten's 64 KiB: deep
+		// recursion such as System.Text.Json's cycle check overflowed the main stack.
+		// asm.js: a growable heap turns the output into "almost asm" (no "use asm", not validated), so its
+		// heap is fixed (AsmJsMemory); fastcomp names the stack size TOTAL_STACK.
+		string memory = compiler == CCompiler.AsmJs
+			? " -sINITIAL_MEMORY=" + AsmJsMemory + " -sTOTAL_STACK=1048576"
+			: " -sINITIAL_MEMORY=67108864 -sALLOW_MEMORY_GROWTH=1 -sSTACK_SIZE=1048576";
+		// Real OS threads: -pthread (SharedArrayBuffer), Wasm only. Asm.js uses IL2X_THREAD_EMULATION (no -pthread).
+		string threads = request.Threads && compiler == CCompiler.Wasm ? " -pthread -sPTHREAD_POOL_SIZE=8 -sDEFAULT_PTHREAD_STACK_SIZE=1048576" : "";
+		// The asm.js optimizer and "use asm" emission run at link time, so the link gets the -O level too.
+		// The asm.js artifact is tested in a page of Firefox (see HostedBrowserRunner); -sENVIRONMENT=web,node
+		// lets it start under Node as well, which no test does.
+		/* The JavaScript optimizer of fastcomp stays on (no --js-opts 0): it is what merges the local
+		 * variables of a function and makes the output a quarter of the size. Without it every value
+		 * has a variable of its own, a long method has more than the 50,000 Firefox compiles, and
+		 * Firefox then runs the whole program as ordinary JavaScript without saying so (see AsmJsModule).
+		 * ALIASING_FUNCTION_POINTERS=0: at -O2 functions of different signatures share table indices;
+		 * MethodNative.Find compares function pointers and needs distinct values (otherwise
+		 * Delegate.Method can resolve to the wrong described method).
+		 * No EMULATED_FUNCTION_POINTERS: with it every call through a function pointer leaves the module
+		 * for a JavaScript function and comes back, and fastcomp no longer wraps the C library functions
+		 * that are JavaScript's own (abs, sqrtf, ...) where one lands in a function table, which is not
+		 * valid asm.js (direct P/Invoke of abs; any call of sqrtf in a method with a try block).
+		 * PRECISE_F32=1: every float operation is rounded to a float (Math.fround). Without it fastcomp
+		 * computes floats as doubles and only rounds what is stored to memory, so 16777216f + 1f is
+		 * 16777217, float comparisons differ from .NET and MathF.Round(2.5f, AwayFromZero) is 2.
+		 * --emit-symbol-map: the optimizer shortens the names of the functions; the map is read for the
+		 * names of the functions that are too large and then deleted. */
+		string asmJs = compiler == CCompiler.AsmJs
+			? (request.Configuration == CBuildConfiguration.Release ? " -O" + request.OptimizationLevel : " -O1")
+				+ " -sWASM=0 -sPRECISE_F32=1 -sALIASING_FUNCTION_POINTERS=0 --emit-symbol-map"
+			: "";
+		string commonLink = " -sEXIT_RUNTIME=1" + memory + threads + asmJs
+			+ string.Concat(request.Libraries.Select(library => " \"" + library + "\""));
+		// MEMFS (not NODERAWFS): Node on Windows would otherwise return host "D:\..." paths while the
+		// runtime uses Unix separators, which breaks Path.Combine / GetFullPath. Relative FileIO and
+		// FileSystem tests run in the virtual FS.
+		string debug = request.Configuration != CBuildConfiguration.Release ? " -g" : "";
+		// Pack large manifest resources into MEMFS. Runtime opens AppContext.BaseDirectory + relativePath;
+		// BaseDirectory under MEMFS is "/il2x/" (see il2x_osinfo.c), so preload under that prefix.
+		/* WASM Node understands --preload-file (.data + FS). Fastcomp's preload loader only runs in a
+		 * browser/worker, so asm.js embeds the bytes in the JS (works in Node and in a page). */
+		string preloads = "";
+		string fileFlag = compiler == CCompiler.AsmJs ? " --embed-file " : " --preload-file ";
+		foreach (var (source, relativePath) in request.DataFiles)
+		{
+			string dest = "/il2x/" + relativePath.Replace('\\', '/');
+			preloads += fileFlag + "\"" + source.Replace('\\', '/') + "@" + dest + "\"";
+		}
+		return debug + commonLink + preloads
+			+ (jsLibrary != null ? " --js-library \"" + jsLibrary.Replace('\\', '/') + "\"" : "")
+			+ (compiler == CCompiler.AsmJs ? " -sENVIRONMENT=web,node" : " -sENVIRONMENT=node");
 	}
 
 	public override CBuildResult BuildStaticLibrary(CStaticLibraryRequest request)

@@ -84,7 +84,7 @@ internal sealed class MsvcToolchain : CToolchain
 		var thirdPartyObjects = new List<(string Name, List<string> Objects)>();
 		var programObjects = new List<string>();
 
-		string optimization = request.Configuration == CBuildConfiguration.Release ? "/O2 /DNDEBUG" : "/Od /Zi /FS";
+		string optimization = Optimization(request);
 		Directory.CreateDirectory(request.ObjectDirectory);
 		Directory.CreateDirectory(request.OutputDirectory);
 
@@ -94,7 +94,7 @@ internal sealed class MsvcToolchain : CToolchain
 			string? directory = GetThirdPartyObjects(thirdParty, optimization, ".obj", out string thirdPartyOutput, cache =>
 			{
 				string responseFile = WriteResponseFile(Path.Combine(cache, "sources.rsp"), thirdParty.Sources);
-				string arguments = "/nologo /c /MP /W0 " + optimization + Options(thirdParty.IncludeDirectoriesFor(Compiler), thirdParty.DefinesFor(Compiler).Concat(SystemDefines(environment)))
+				string arguments = ThirdPartyOptions(optimization) + Options(thirdParty.IncludeDirectoriesFor(Compiler), thirdParty.DefinesFor(Compiler).Concat(SystemDefines(environment)))
 					+ " /Fo\"" + cache + "\\\\\" /Fd\"" + Path.Combine(cache, "thirdparty.pdb") + "\" @\"" + responseFile + "\"";
 				var (exitCode, text) = Run(compiler, arguments, cache, environment.Variables);
 				return new CBuildResult(exitCode == 0, null, text);
@@ -108,13 +108,7 @@ internal sealed class MsvcToolchain : CToolchain
 		// ---- generated code ----
 		{
 			string responseFile = WriteResponseFile(Path.Combine(request.ObjectDirectory, "sources.rsp"), request.Sources);
-			// C4723 (potential divide by 0) is switched off: managed floating point division by zero is well defined
-			var includeDirectories = request.IncludeDirectories.Concat(request.ThirdParty.SelectMany(thirdParty => thirdParty.PublicIncludeDirectories));
-			// MSVC has no C89 or C99 switch: C89 is its default C, and /std:c11 is the first that includes C99.
-			string standard = request.CStandard == CLanguageStandard.C99 ? " /std:c11" : "";
-			string arguments = "/nologo /c /TC /MP /W3 /wd4723 /D_CRT_SECURE_NO_WARNINGS" + standard + " " + BigObjects + " " + optimization
-				+ (request.Configuration == CBuildConfiguration.Release ? " " + OptimizeHugeFunctions : "")
-				+ SimdOptions(request.Simd) + Options(includeDirectories, request.Defines.Concat(environment.Defines))
+			string arguments = GeneratedCodeOptions(request, optimization) + Options(IncludeDirectories(request), request.Defines.Concat(environment.Defines))
 				+ " /Fo\"" + request.ObjectDirectory + "\\\\\" /Fd\"" + Path.Combine(request.ObjectDirectory, request.Name + ".pdb") + "\" @\"" + responseFile + "\"";
 			var (exitCode, text) = Run(compiler, arguments, request.ObjectDirectory, environment.Variables);
 			output.Append(FilterCompilerOutput(text, request.Sources));
@@ -164,10 +158,9 @@ internal sealed class MsvcToolchain : CToolchain
 			string executable = Path.Combine(request.OutputDirectory, request.Name + (dynamicLibrary ? ".dll" : ".exe"));
 			string importLibrary = Path.Combine(request.OutputDirectory, request.Name + ".lib");
 			string responseFile = WriteResponseFile(Path.Combine(request.ObjectDirectory, "objects.rsp"), objects);
-			string arguments = "/nologo " + (request.Configuration == CBuildConfiguration.Release ? "" : "/Zi ") + (dynamicLibrary ? "/LD " : "") + "/Fe\"" + executable + "\" @\"" + responseFile + "\""
+			string arguments = LinkOptions(request) + "/Fe\"" + executable + "\" @\"" + responseFile + "\""
 				+ string.Concat(request.Libraries.Select(library => " \"" + library + "\""))
-				+ " /link /INCREMENTAL:NO" + Subsystem + (dynamicLibrary ? " /IMPLIB:\"" + importLibrary + "\"" : "")
-				+ (request.Configuration == CBuildConfiguration.Release ? " /OPT:REF /OPT:ICF" : " /DEBUG");
+				+ LinkerOptions(request, importLibrary);
 			var (exitCode, text) = Run(compiler, arguments, request.ObjectDirectory, environment.Variables);
 			output.Append(dynamicLibrary ? WithoutLibraryNote(text) : text);
 			if (dynamicLibrary && exitCode == 0) DeleteExportFile(importLibrary);
@@ -176,6 +169,95 @@ internal sealed class MsvcToolchain : CToolchain
 				ImportLibrary = dynamicLibrary && exitCode == 0 ? importLibrary : null
 			};
 		}
+	}
+
+	// ---- the options of a build, which Build runs and Describe writes down ----
+
+	/// <summary>How far the code is optimized.</summary>
+	private static string Optimization(CBuildRequest request) => request.Configuration == CBuildConfiguration.Release ? "/O2 /DNDEBUG" : "/Od /Zi /FS";
+
+	/// <summary>What third party code is compiled with, up to its include directories and definitions.</summary>
+	private static string ThirdPartyOptions(string optimization) => "/nologo /c /MP /W0 " + optimization;
+
+	/// <summary>What the generated code and the runtime are compiled with, up to the include directories and the definitions.</summary>
+	private static string GeneratedCodeOptions(CBuildRequest request, string optimization)
+	{
+		// C4723 (potential divide by 0) is switched off: managed floating point division by zero is well defined
+		// MSVC has no C89 or C99 switch: C89 is its default C, and /std:c11 is the first that includes C99.
+		string standard = request.CStandard == CLanguageStandard.C99 ? " /std:c11" : "";
+		return "/nologo /c /TC /MP /W3 /wd4723 /D_CRT_SECURE_NO_WARNINGS" + standard + " " + BigObjects + " " + optimization
+			+ (request.Configuration == CBuildConfiguration.Release ? " " + OptimizeHugeFunctions : "")
+			+ SimdOptions(request.Simd);
+	}
+
+	/// <summary>The include directories of generated code: its own and those third party code has for it.</summary>
+	private static IEnumerable<string> IncludeDirectories(CBuildRequest request) =>
+		request.IncludeDirectories.Concat(request.ThirdParty.SelectMany(thirdParty => thirdParty.PublicIncludeDirectories));
+
+	/// <summary>What cl is given for the link in front of the name of its output, with a space behind it.</summary>
+	private static string LinkOptions(CBuildRequest request) =>
+		"/nologo " + (request.Configuration == CBuildConfiguration.Release ? "" : "/Zi ") + (request.Output == OutputKind.DynamicLibrary ? "/LD " : "");
+
+	/// <summary>What the linker is given, behind the object files and the libraries; <paramref name="importLibrary"/> is the file of the import library of a DLL.</summary>
+	private string LinkerOptions(CBuildRequest request, string importLibrary) =>
+		" /link /INCREMENTAL:NO" + Subsystem + (request.Output == OutputKind.DynamicLibrary ? " /IMPLIB:\"" + importLibrary + "\"" : "")
+		+ (request.Configuration == CBuildConfiguration.Release ? " /OPT:REF /OPT:ICF" : " /DEBUG");
+
+	public override IEnumerable<string> DescribedDefines(CBuildRequest request) => VisualStudioEnvironment.DefinesFor(Platform);
+
+	public override void Describe(CBuildRequest request, BuildSettingsFile file)
+	{
+		string optimization = Optimization(request);
+		var headerDefines = VisualStudioEnvironment.DefinesFor(Platform);
+		string fileName = OutputFileName(request);
+
+		file.Section("Build with msvc");
+		file.Line("Compile each C file (several in one command work too; the object files are <file>.obj):");
+		file.Item("cl " + BuildSettingsFile.Flags(GeneratedCodeOptions(request, optimization) + Options(IncludeDirectories(request), request.Defines.Concat(headerDefines))) + " <file>.c");
+		foreach (var thirdParty in request.ThirdParty)
+		{
+			file.Line($"Compile the third party code {thirdParty.Name}, which is not held to the checks of the code above:");
+			file.Item("cl " + BuildSettingsFile.Flags(ThirdPartyOptions(optimization) + Options(thirdParty.IncludeDirectoriesFor(Compiler), thirdParty.DefinesFor(Compiler).Concat(PlatformDefines).Concat(headerDefines)))
+				+ " " + string.Join(' ', thirdParty.Sources));
+		}
+
+		if (request.Output == OutputKind.StaticLibrary)
+		{
+			file.Line("Collect the object files of the C files in the library:");
+			file.Item("lib /NOLOGO /OUT:" + fileName + " <object files>");
+			var hostLibraries = new List<string>();
+			foreach (var thirdParty in request.ThirdParty)
+			{
+				file.Line($"The object files of {thirdParty.Name} are a library of their own:");
+				file.Item("lib /NOLOGO /OUT:" + thirdParty.Name + ".lib <object files of " + thirdParty.Name + ">");
+				hostLibraries.Add(thirdParty.Name + ".lib");
+			}
+			hostLibraries.AddRange(request.Libraries);
+			file.Line(hostLibraries.Count == 0
+				? "A host application links the library and nothing more for it: the libraries of Windows the runtime needs are named by its object files."
+				: "A host application links the library and, behind it (the libraries of Windows the runtime needs are named by its object files):");
+			if (hostLibraries.Count != 0) file.Item(string.Join(' ', hostLibraries));
+		}
+		else
+		{
+			bool dynamicLibrary = request.Output == OutputKind.DynamicLibrary;
+			file.Line((request.ThirdParty.Count != 0 ? "Link all object files, those of the third party code too, to the " : "Link the object files to the ")
+				+ (dynamicLibrary ? "library:" : "program:"));
+			file.Item("cl " + LinkOptions(request) + "/Fe" + fileName + " <object files>" + string.Concat(request.Libraries.Select(library => " \"" + library + "\""))
+				+ BuildSettingsFile.Flags(LinkerOptions(request, request.Name + ".lib")).Insert(0, " ").Replace("\"", ""));
+			if (dynamicLibrary)
+			{
+				file.Line("The linker writes the import library " + request.Name + ".lib next to the DLL: a host application links that and nothing more, and has the DLL next to itself when it runs.");
+				file.Line("The C runtime library is the static one (the default of cl), so a host application may use any.");
+			}
+		}
+
+		file.Line("What a build of IL2X takes from the machine it runs on:");
+		string limit = VisualStudioEnvironment.LimitFor(Platform);
+		file.Item("cl, lib and the linker are those of a Visual C++ of the machine, run in the environment of vcvarsall.bat for the processor: "
+			+ (limit.Length != 0 ? "the newest the platform takes (" + limit + ")" : "the newest one") + ", or the version named with --compiler msvc-<version>.");
+		if (VisualStudioEnvironment.NeedsXpSetup(Platform))
+			file.Item("For this platform that is the Windows XP setup of Visual Studio 2017: the Windows SDK 7.1A and a Universal CRT up to 10.0.19041 as the include and library directories.");
 	}
 
 	/// <summary>The linker says that it wrote the import library of a DLL, which is no warning of the build.</summary>

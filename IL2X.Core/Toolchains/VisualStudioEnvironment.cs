@@ -78,6 +78,20 @@ public sealed class VisualStudioEnvironment
 	}
 
 	/// <summary>The Visual Studio a Visual C++ 14 came with, by the number behind "14.".</summary>
+	/// <summary>The Visual C++ a platform is built with at most, as a sentence part ("win-7 is built with Visual C++ up to 14.29 (...)"); empty for a platform any Visual C++ builds.</summary>
+	public static string LimitFor(PlatformDescription platform) =>
+		NewestMinorFor(platform) is { } minor ? $"{platform.Id} is built with Visual C++ up to 14.{minor} ({ProductOf(minor)})" : "";
+
+	/// <summary>The platform is built with the Windows XP setup of Visual Studio 2017: the Windows SDK 7.1A and an older Universal CRT.</summary>
+	public static bool NeedsXpSetup(PlatformDescription platform) => platform.IsWindows && platform.Version < 0x0600;
+
+	/// <summary>
+	/// The definitions the headers a platform is built with need besides those of the platform itself, which
+	/// is what <see cref="Defines"/> of the environment of that platform has: the headers of the Windows XP
+	/// setup say with a macro that they are the old ones. Known without a Visual Studio on the machine.
+	/// </summary>
+	public static IReadOnlyList<string> DefinesFor(PlatformDescription platform) => NeedsXpSetup(platform) ? ["_USING_V110_SDK71_"] : [];
+
 	private static string ProductOf(int minor) => "Visual Studio " + (minor < 20 ? "2017" : minor < 30 ? "2019" : minor < 50 ? "2022" : "2026");
 
 	private static bool BuildsFor(int? newestMinor, int major, int minor) => newestMinor is not { } newest || major < 14 || (major == 14 && minor <= newest);
@@ -121,14 +135,14 @@ public sealed class VisualStudioEnvironment
 	private static (VisualStudioEnvironment?, string?) CaptureFor(TargetArchitecture architecture, PlatformDescription platform, CompilerVersion? named)
 	{
 		int? newestMinor = NewestMinorFor(platform);
-		bool xp = platform.IsWindows && platform.Version < 0x0600;
+		bool xp = NeedsXpSetup(platform);
 		string processor = PlatformDescription.NameOf(architecture);
 		if (!OperatingSystem.IsWindows() || NamesOf(architecture) is not { } target || NamesOf(SimdDescription.HostArchitecture) is not { } host) return (null, null);
 
 		var installed = Toolsets(processor);
 		string has = installed.Count == 0 ? $"this machine has no Visual C++ for {processor}"
 			: $"this machine has Visual C++ {string.Join(", ", installed.Select(toolset => toolset.Tools).Distinct().OrderByDescending(version => version))} for {processor}";
-		string limit = newestMinor is { } minor ? $"{platform.Id} is built with Visual C++ up to 14.{minor} ({ProductOf(minor)})" : "";
+		string limit = LimitFor(platform);
 
 		var candidates = installed;
 		if (named != null)
@@ -175,7 +189,7 @@ public sealed class VisualStudioEnvironment
 		variables["LIB"] = string.Join(";", System.IO.Path.Combine(toolset, "lib", processor), System.IO.Path.Combine(kits, "Lib", universal, "ucrt", processor),
 			architecture == TargetArchitecture.X86 ? System.IO.Path.Combine(sdk, "Lib") : System.IO.Path.Combine(sdk, "Lib", "x64"));
 		// the tools of that SDK (rc.exe) are not needed; its headers say with this macro that they are the old ones
-		environment.Defines = ["_USING_V110_SDK71_"];
+		environment.Defines = DefinesFor(platform);
 		environment.WindowsXp = true;
 		return (environment, null);
 	}
