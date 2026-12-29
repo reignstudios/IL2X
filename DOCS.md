@@ -170,9 +170,14 @@ warning: The C compiler of Visual Studio 2019 (Visual C++ 14.29), which builds t
 
 `--output-type` says what a run writes of the program, whatever is generated. `exe`, the default, is what `publish` writes without the option: a program that starts itself. `library` is the same program as a library that a host application loads: the project is still a program with a `Main`, and the host runs it by calling the function `IL2X_Main`, which takes the place of the entry point of the executable.
 
-`exe-source` and `library-source` write the source code of the program, or of the library, and build nothing: the C files with the files of the runtime the program needs, or the modules of LLVM IR with `--compiler llvm`, in `out/c/src` or `out/llvm/src`, to build with tools of your own. The code is the one for the platform and the compiler of the run (a hosted platform gets different code than a system of a machine, and each compiler its own where it matters), and the tools of neither need to be installed: these two values are the way to get the code of a program for another system than the one of this machine. Without `--compiler` the C code is the one for no compiler in particular. `library-source` writes the source with `IL2X_Main`, `IL2X_Shutdown`, the exported methods and the header `il2x_library.h`, for the kind `--output-library` names (dynamic without it). Both are errors with `--compiler javac`, which writes the jar itself and has no step in between.
+| `--output-type` | What a run writes | `wasm-2.0`, `asmjs`, `nacl`, `pnacl` | `--compiler javac` |
+|---|---|---|---|
+| `exe` (the default) | a built program | yes | yes, a jar that starts |
+| `library` | a built library | no: an error | yes, a jar without a class to start |
+| `exe-source` | the source code of the program, and nothing built | yes | no: an error |
+| `library-source` | the source code of the library, with `IL2X_Main`, `IL2X_Shutdown`, the exported methods and `il2x_library.h`, and nothing built | yes, in the static form | no: an error |
 
-**With the code a run writes `il2x_build_settings.txt` into the same folder** (C, and LLVM IR with `--compiler llvm`): a text file that says how a build of IL2X compiles and links that code. It names what the code was generated for (platform, processor, compiler, configuration, collector, whether the program can start threads, the kind of output), the files to compile and the include directories, the definitions, and for each compiler the command lines of a build: the compile of the C files, the link or the archive, what a host application links behind a static library, the third party code of `--gc boehm` with its own definitions, and what a build takes from the machine it runs on (the Visual C++ of the platform, the SDK of a hosted platform), which the file can only name. For a library it lists the names the library shows its host. File names in it are relative to the folder of the code, and `<3rdParty>` stands for the folder `3rdParty` of IL2X. The file is for people, to read and to copy from into a build of their own: IL2X never reads it. Its command lines are put together by the same code a build runs its tools with, so they are what a build of that IL2X does. Without `--compiler` the code is for every C compiler of the platform, and the file describes each (`msvc` and `clang` for Windows, `gcc` and `clang` for Linux, `clang` and `gcc` for macOS). For `asmjs` the folder also has `il2x_random_emscripten.js`, the JavaScript library the link of such a program names. With `--compiler llvm` the file has the two compile commands of Clang, one for the C files of the runtime and one for the modules of IR, the link, and the target triple the code is for; for a dynamic library it has the list of names the linker is given (a `.def` file for Windows, a version script for Linux, a list of exported symbols for macOS). Such code is the newest form of the IR, which LLVM 19 and newer read: a build of IL2X writes the form of the Clang of its machine, and a run that only writes code asks no Clang.
+`exe-source` and `library-source` write the code and `il2x_build_settings.txt`, a text file that says how that code is built: [The source code and its build settings](#the-source-code-and-its-build-settings).
 
 **What a host has of a library is the same whatever is generated:**
 
@@ -210,6 +215,93 @@ error: --jit cannot be used with --output-type exe-source: the package is made f
 ```
 
 `test` has neither option: a test says in its project what it is built as ([`test`](#test)).
+
+##### The source code and its build settings
+
+```text
+il2x publish App.dll --output-type exe-source -o out
+il2x publish App.dll --output-type library-source --platform wasm-2.0 --arch none -o out
+il2x publish App.dll --output-type library-source --output-library static --platform linux-standard-7 --compiler clang -o out
+```
+
+`exe-source` and `library-source` write the source code of the program, or of the library, and build nothing: the C files with the files of the runtime the program needs, or the modules of LLVM IR with `--compiler llvm`, in `out/c/src` or `out/llvm/src`, to build with tools of your own. The code is the one for the platform and the compiler of the run (a hosted platform gets different code than a system of a machine, and each compiler its own where it matters), and the tools of neither need to be installed: these two values are the way to get the code of a program for another system than the one of this machine. Without `--compiler` the C code is the one for no compiler in particular. `library-source` writes the source with `IL2X_Main`, `IL2X_Shutdown`, the exported methods and the header `il2x_library.h`, for the kind `--output-library` names (dynamic without it). Both are errors with `--compiler javac`, which writes the jar itself and has no step in between.
+
+**With the code a run writes `il2x_build_settings.txt` into the same folder** (C, and LLVM IR with `--compiler llvm`): a text file that says how a build of IL2X compiles and links that code. It names what the code was generated for (platform, processor, compiler, configuration, collector, whether the program can start threads, the kind of output), the files to compile and the include directories, the definitions, and for each compiler the command lines of a build: the compile of the C files, the link or the archive, what a host application links behind a static library, the third party code of `--gc boehm` with its own definitions, and what a build takes from the machine it runs on (the Visual C++ of the platform, the SDK of a hosted platform), which the file can only name. For a library it lists the names the library shows its host. File names in it are relative to the folder of the code, and `<3rdParty>` stands for the folder `3rdParty` of IL2X. The file is for people, to read and to copy from into a build of their own: IL2X never reads it. Its command lines are put together by the same code a build runs its tools with, so they are what a build of that IL2X does. Without `--compiler` the code is for every C compiler of the platform, and the file describes each (`msvc` and `clang` for Windows, `gcc` and `clang` for Linux, `clang` and `gcc` for macOS). For `asmjs` the folder also has `il2x_random_emscripten.js`, the JavaScript library the link of such a program names. With `--compiler llvm` the file has the two compile commands of Clang, one for the C files of the runtime and one for the modules of IR, the link, and the target triple the code is for; for a dynamic library it has the list of names the linker is given (a `.def` file for Windows, a version script for Linux, a list of exported symbols for macOS). Such code is the newest form of the IR, which LLVM 19 and newer read: a build of IL2X writes the form of the Clang of its machine, and a run that only writes code asks no Clang.
+
+This is the file of the test `LibraryLoaded`, written on a Windows PC with `--output-type library-source --platform linux-standard-7 --compiler clang`:
+
+```text
+IL2X build settings
+===================
+How the code in this folder is built: what a build of IL2X compiles and links it with.
+This file is for people to read and to copy from. IL2X does not read it.
+File names are relative to this folder. A name in <...> stands for what its line says.
+
+Generated for
+-------------
+Program:        LibraryLoaded
+Output:         a dynamic library, which a host application loads (--output-type library-source --output-library dynamic)
+Platform:       linux-standard-7
+Processor:      x64
+Compiler:       clang
+Configuration:  release, optimization level 2
+C standard:     C89
+SIMD level:     none
+Collector:      PortableGC, roots by a scan of the stacks
+Threads:        yes: the program can start threads, or is a library whose exported methods a host may call from several
+Layout:         a C file and its headers for each type, and the files of the runtime
+
+Files
+-----
+Compile every .c file of this folder (57 files).
+The include directories (in the command lines below):
+  .
+il2x_library.h is the header a host application includes.
+
+Definitions
+-----------
+Every C file is compiled with these (they are part of the command lines below):
+  IL2X_PLATFORM_LINUX_STANDARD_7
+  IL2X_LINUX_KERNEL=7
+  IL2X_TARGET_ARCH_X64
+  IL2X_THREADS
+  IL2X_THREAD_STATICS
+  IL2X_PORTABLE_GC
+  IL2X_GC_CONSERVATIVE
+
+What the library shows a host application
+-----------------------------------------
+  IL2X_Main
+  IL2X_Shutdown
+  loaded_add
+  loaded_count
+  loaded_mine
+  loaded_build
+  il2x_thread_detach
+il2x_library.h declares IL2X_Main and IL2X_Shutdown. A host application declares an exported method itself, from the signature of the method.
+The code marks these names itself (__declspec(dllexport) on Windows, visibility("default") elsewhere) and is compiled with every other name hidden, so no list is given to a linker.
+
+Build with clang
+----------------
+Compile each C file (several in one command work too; the object files are <file>.o):
+  clang -c -std=c89 -pedantic -Wall -O2 -DNDEBUG -fno-strict-aliasing -ffp-contract=off -fvisibility=hidden -fPIC -pthread -I"." -DIL2X_PLATFORM_LINUX_STANDARD_7 -DIL2X_LINUX_KERNEL=7 -DIL2X_TARGET_ARCH_X64 -DIL2X_THREADS -DIL2X_THREAD_STATICS -DIL2X_PORTABLE_GC -DIL2X_GC_CONSERVATIVE <file>.c
+Link the object files to the library:
+  clang <object files> -o libLibraryLoaded.so -shared "-Wl,-soname,libLibraryLoaded.so" -Wl,-z,defs -Wl,--exclude-libs,ALL -pthread -lm -ldl
+A host application links the library and nothing more for it, and finds it when it runs by a run path (-Wl,-rpath) or where the system looks for libraries.
+What a build of IL2X takes from the machine it runs on:
+  The compiler is the newest clang or clang-<n> on the PATH (macOS: the Clang of Xcode), or the one named with --clang.
+  A Clang on a machine with another processor is told the processor, when it compiles and when it links: --target=x86_64-linux-gnu (and where the libraries of that processor are those of its GCC and no system root, the folders that GCC names: -isystem, -L, -B, -Wl,-rpath-link)
+```
+
+**The code of `exe-source` is a program**: compile every C file of the folder (or every `.ll` file, and the C files beside them) with the compile commands of the file and link the object files with its link command. The result is the program a build of IL2X writes.
+
+**The code of `library-source` is used by a host application in one of two ways.** It builds the library with the commands of the file and links it, as it would link the library a run with `--output-type library` builds. Or it adds the files of the folder to its own build, next to its own files, with the definitions and the options of the compile command of the file, and gives its link what the file says a host links. Either way the host includes `il2x_library.h`, calls `IL2X_Main` where the program is to run and `IL2X_Shutdown` when it is to end, and declares each exported method itself from the signature of the method; everything under [A library of the C target](#a-library-of-the-c-target) about `IL2X_Main`, `IL2X_Shutdown`, exported methods and threads holds for it.
+
+**On a hosted platform the second way is the usual one**, since IL2X builds no library there: the host application is a program of the platform (a page with its script, a `.nexe`), its build compiles the C files of the folder with its own, and its link gets the options the file names for a host (the sizes of memory and stack, `-pthread` for wasm where the code is built with threads, the JavaScript library `il2x_random_emscripten.js` for asm.js, the libraries of Native Client). The file says for each platform what the code asks of its host. Two things to know before picking that way: a host with one thread (asm.js, wasm without threads) runs the program only while `IL2X_Main` runs, so a `Main` that loops holds the page; and on asm.js a library has the thread emulation only when the code of the program itself starts threads or tasks. Both are in [SPEC.md](SPEC.md#programs-built-as-a-library).
+
+What was built from such a file, with nothing but its commands, and run: a program and a library with a host in C for Windows with `msvc`, `clang` and `--compiler llvm`, for Linux x64 with `gcc`, `clang` and `--compiler llvm`, for macOS x64 with `clang` and `--compiler llvm`, and for `wasm-2.0` (Node), `asmjs` (Firefox), `nacl` and `pnacl` (`sel_ldr`), each with a program that starts threads and one that does not. Not built that way: code for ARM64 and RISC-V, for the Windows platforms before `win-11`, and macOS with `gcc`.
+
+`--ide vs` goes with both values and does what it does with `exe` and `library`: it writes the Visual Studio project beside the folder of the code (`out/c/App.sln`), a program project or a library project of the kind of the run, which Visual Studio or `msbuild` builds without the settings file.
 
 ##### A library of the C target
 
@@ -556,7 +648,7 @@ java -cp out/java/bin/App.jar:host Host          (on Windows: App.jar;host)
 | `--configuration` | `debug`, `release` | `release` | Build configuration. |
 | `--optimization-level` | `2`, `3` | `2` | How far the C compiler optimizes a release build: `-O2` or `-O3` of `clang`, `gcc` and the compilers of the hosted platforms (for `asmjs` it is also the level of the link, where the asm.js is written). `3` is an error with `msvc`, whose highest level is the `/O2` of the default, and with `--configuration debug`. The tests are run at `2`. The whole suite passed at `3` when the option was added (GCC 16 and Clang on Linux x64, GCC 12 on Linux ARM64, Clang on macOS ARM64 and on Windows x64, and the LLVM target on Linux x64, macOS ARM64 and Windows x64; `wasm`, `nacl` and `pnacl` gave the results of level `2` when they got the level). **The C target is not tested at `3` any further**: the level is there to use, and the test runs at `3` are those of the LLVM target, where a problem of the level can be corrected in what is generated. A bug of a compiler that shows only at `3` is documented here with a warning of the build, and `3` stays allowed. |
 | `--single-file` | flag | off (per-type files) | Emit one `.c` file instead of headers + a `.c` per type. |
-| `--ide` | `vs` (`visualstudio`) | none | Also generate IDE projects (Visual Studio). |
+| `--ide` | `vs` (`visualstudio`) | none | Also generate IDE projects (Visual Studio). With `--output-type exe-source` or `library-source` the project is written and nothing is built. |
 | `--strip-type-names` | flag | off | Leave type names out of the binary. Types then have empty names, and none is found by a name at run time (`Type.GetType`, `Assembly.GetType`). |
 | `--max-identifier-length` | non-negative integer | unlimited (`0`) | Cap generated identifier length (raised to at least 24 when set below 24). |
 | `--embed-resources` | bytes, `all`, `none` | `1048576` | Manifest resources up to this size are embedded; larger ones go beside the executable. |

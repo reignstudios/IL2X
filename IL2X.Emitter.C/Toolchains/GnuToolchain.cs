@@ -482,14 +482,17 @@ internal sealed class GnuToolchain : CToolchain
 
 		if (request.Output == OutputKind.StaticLibrary)
 		{
-			file.Line("Collect the object files of the C files in the library (llvm-ar where the compiler has one beside it, else ar):");
-			file.Item("ar rcs " + fileName + " <object files>");
+			// Windows has no ar of its own: there the archiver is the llvm-ar beside the Clang
+			string archiver = ForWindows ? "llvm-ar" : "ar";
+			file.Line(ForWindows ? "Collect the object files of the C files in the library (llvm-ar is beside the Clang):"
+				: "Collect the object files of the C files in the library (IL2X takes llvm-ar where the compiler has one beside it, else ar):");
+			file.Item(archiver + " rcs " + fileName + " <object files>");
 			var hostLibraries = new List<string>();
 			foreach (var thirdParty in request.ThirdParty)
 			{
 				string library = ForWindows ? thirdParty.Name + ".lib" : "lib" + thirdParty.Name + ".a";
 				file.Line($"The object files of {thirdParty.Name} are a library of their own:");
-				file.Item("ar rcs " + library + " <object files of " + thirdParty.Name + ">");
+				file.Item(archiver + " rcs " + library + " <object files of " + thirdParty.Name + ">");
 				hostLibraries.Add(library);
 			}
 			hostLibraries.AddRange(HostLibraries(request, threadOption));

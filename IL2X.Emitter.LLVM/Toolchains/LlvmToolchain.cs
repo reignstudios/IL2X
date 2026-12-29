@@ -439,8 +439,10 @@ internal sealed class LlvmToolchain
 
 		if (parts.StaticLibrary)
 		{
-			file.Line("Collect the object files in the library (llvm-ar beside the Clang" + (parts.Windows ? "" : ", or the ar of the system") + "):");
-			file.Item("llvm-ar " + ArchiveOptions + " " + fileName + " <object files>");
+			// Windows has no ar of its own: there the archiver is the llvm-ar beside the Clang
+			file.Line(parts.Windows ? "Collect the object files in the library (llvm-ar is beside the Clang):"
+				: "Collect the object files in the library (IL2X takes llvm-ar where the Clang has one beside it, else the ar of the system):");
+			file.Item((parts.Windows ? "llvm-ar " : "ar ") + ArchiveOptions + " " + fileName + " <object files>");
 			var hostLibraries = HostLibraries(request, parts);
 			file.Line(hostLibraries.Count == 0 ? "A host application links the library and nothing more for it." : "A host application links the library and, behind it:");
 			if (hostLibraries.Count != 0) file.Item(string.Join(' ', hostLibraries));
