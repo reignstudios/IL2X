@@ -149,7 +149,8 @@ internal sealed class SystemOptions
 		switch (option)
 		{
 			case "--platform": platform = One(option, platform, reader.Value(option), "platform"); return true;
-			case "--compiler": compiler = One(option, compiler, reader.Value(option), "compiler"); return true;
+			// -c is the short form, and every message names the long one, so the two give the same errors
+			case "-c" or "--compiler": compiler = One("--compiler", compiler, reader.Value("--compiler"), "compiler"); return true;
 			case "--arch": architecture = One(option, architecture, reader.Value(option), "processor"); return true;
 			case "--target": runtime = One(option, runtime, reader.Value(option), "runtime"); return true;
 			default: return false;
@@ -425,8 +426,13 @@ internal static class CommandLine
 		};
 		if (known is not { } found)
 		{
+			// -c is the configuration in the commands of dotnet, so the one who wrote "-c Release" is told where that is
+			string configuration = name is "debug" or "release"
+				? ". debug and release are chosen with --configuration (--configuration debug|release): -c is the short form of --compiler, where the commands of dotnet have it for the configuration"
+				: "";
 			throw new UsageException($"Unknown compiler '{value.Trim()}' (expected msvc, clang or gcc, which write C; llvm, which writes LLVM IR; or javac, which writes the class files of a JVM. "
-				+ "msvc, clang, gcc and llvm can name their version: msvc-14.29, clang-22. A hosted platform has its own compiler: emcc for wasm-2.0, emcc-fastcomp for asmjs, nacl-clang for nacl, pnacl-clang for pnacl)");
+				+ "msvc, clang, gcc and llvm can name their version: msvc-14.29, clang-22. A hosted platform has its own compiler: emcc for wasm-2.0, emcc-fastcomp for asmjs, nacl-clang for nacl, pnacl-clang for pnacl)"
+				+ configuration);
 		}
 		if (dash < 0) return (found.Target, found.Compiler, null);
 		var version = CompilerVersion.Parse(name[(dash + 1)..])

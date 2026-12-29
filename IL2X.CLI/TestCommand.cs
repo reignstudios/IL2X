@@ -68,7 +68,7 @@ internal static partial class TestCommand
 		Options:
 		  --tests <dir>            Directory with the test projects (default: 'Tests', found automatically).
 		  --filter <text>          Only run tests whose name contains the text. Repeatable.
-		  --compiler <name>[-<version>]
+		  -c, --compiler <name>[-<version>]
 		                           The compiler to test, which says what the tests are compiled to, as for
 		                           publish: msvc, clang or gcc for C (default: the first one installed),
 		                           llvm for LLVM IR, javac for the class files of a JVM. One per run: a list
@@ -296,7 +296,7 @@ internal static partial class TestCommand
 	/// </summary>
 	private static readonly HashSet<string> llvmOptions =
 	[
-		"--tests", "--filter", "--gc", "--gc-stress", "--gc-roots", "--platform", "--compiler", "--configuration", "--optimization-level", "--no-build-tests", "--timeout", "--3rdparty",
+		"--tests", "--filter", "--gc", "--gc-stress", "--gc-roots", "--platform", "-c", "--compiler", "--configuration", "--optimization-level", "--no-build-tests", "--timeout", "--3rdparty",
 		"--simd-level", "--simd-vector", "--simd-extension", "--no-simd", "--jit", "--arch", "--package",
 		"--remove-bounds-checks", "--remove-null-checks", "--no-stack-nulling", "--no-inline", "--no-optimize", "-v", "--verbose"
 	];

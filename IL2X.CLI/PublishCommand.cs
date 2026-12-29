@@ -69,7 +69,7 @@ internal static class PublishCommand
 		  --chrome <file>              A Chrome with Native Client for 'test --host chrome' (IL2X_CHROME).
 
 		What is generated, and what for:
-		  --compiler <name>[-<version>]
+		  -c, --compiler <name>[-<version>]
 		                               The compiler of the run, which also says what is generated:
 		                                 msvc, clang, gcc     C, built by that C compiler
 		                                 llvm                 LLVM IR, built by the Clang of an LLVM
@@ -141,7 +141,7 @@ internal static class PublishCommand
 		                               generated.
 
 		Options of the C target:
-		  --compiler <name>[-<version>]
+		  -c, --compiler <name>[-<version>]
 		                               C compiler to build with: msvc, clang or gcc (default: the first one
 		                               installed), with or without its version (msvc-14.29, clang-22, gcc-16).
 		                               gcc is not supported on Windows and is an error there: use msvc or clang.
@@ -356,7 +356,7 @@ internal static class PublishCommand
 	[
 		"-o", "--output", "--corelib", "--reference-path", "--3rdparty", "--reflect", "--direct-pinvoke", "--direct-pinvoke-list",
 		"--remove-bounds-checks", "--remove-null-checks", "--no-stack-nulling", "--no-inline", "--no-optimize", "--strict", "-v", "--verbose",
-		"--target-output", "--output-type", "--output-library", "--platform", "--compiler",
+		"--target-output", "--output-type", "--output-library", "--platform", "-c", "--compiler",
 		"--arch", "--gc", "--gc-stress", "--gc-roots", "--configuration", "--optimization-level", "--strip-type-names", "--embed-resources", "--define", "--include-dir", "--source", "--lib",
 		"--native-library", "--simd-level", "--simd-vector", "--simd-extension", "--no-simd", "--jit"
 	];
@@ -368,7 +368,7 @@ internal static class PublishCommand
 	private static readonly HashSet<string> javaOptions =
 	[
 		"-o", "--output", "--corelib", "--reference-path", "--reflect", "--no-inline", "--no-optimize", "--strict", "-v", "--verbose",
-		"--target", "--target-output", "--output-type", "--platform", "--compiler", "--arch"
+		"--target", "--target-output", "--output-type", "--platform", "-c", "--compiler", "--arch"
 	];
 
 	/// <summary>

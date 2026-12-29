@@ -62,7 +62,7 @@ il2x publish App.dll --configuration debug    # not optimized, with debug inform
 il2x help publish                             # every option of publish (il2x help test for the tests)
 
 # Compilers: the compiler says what is generated
-il2x publish App.dll --compiler clang         # C built with Clang (msvc or clang on Windows, gcc or clang elsewhere)
+il2x publish App.dll --compiler clang         # C built with Clang (msvc or clang on Windows, gcc or clang elsewhere); -c clang for short
 il2x publish App.dll --compiler msvc-14.29    # C built with that Visual C++ (clang-22 and gcc-16 work the same way)
 il2x publish App.dll --compiler llvm          # LLVM IR, built with the Clang of an LLVM
 il2x publish App.dll --compiler llvm --optimization-level 3  # -O3 (2 is the default; also for C, but not with msvc)

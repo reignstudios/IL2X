@@ -22,7 +22,7 @@ internal static partial class TestCommand
 	/// <summary>The options of a test run on the Java target: it has none of the options of the C target.</summary>
 	private static readonly HashSet<string> javaTestOptions =
 	[
-		"--tests", "--filter", "--target", "--platform", "--compiler", "--arch", "--no-build-tests", "--timeout", "--3rdparty", "--java-home",
+		"--tests", "--filter", "--target", "--platform", "-c", "--compiler", "--arch", "--no-build-tests", "--timeout", "--3rdparty", "--java-home",
 		"--no-inline", "--no-optimize", "-v", "--verbose"
 	];
 
