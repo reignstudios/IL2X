@@ -34,6 +34,12 @@
 
     <!-- The IL of a library ends up in the compiled programs that use it, so it is always built optimized. -->
     <Optimize>true</Optimize>
+
+    <!--
+      The symbol every C# build that IL2X starts has (IL2X.CLI/IL2X.targets). Defined here too, so that a
+      library is the same whether the build of the compiler or such a build compiles it.
+    -->
+    <DefineConstants>$(DefineConstants);IL2X</DefineConstants>
   </PropertyGroup>
 
   <ItemGroup>

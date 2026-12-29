@@ -35,6 +35,9 @@
       A library for programs on .NET, compiled against .NET: the intrinsics classes of IL2X that .NET does not
       have, with methods that throw. It ships in "dotnet" next to the compiler, for a program to reference.
     -->
+    <!-- What a C# build that IL2X starts is given on top of the project: the symbol IL2X (DotNetProject.SymbolArguments). -->
+    <Content Include="IL2X.targets" CopyToOutputDirectory="PreserveNewest" />
+
     <IL2XDotNetLibrary Include="..\IL2X.Libraries\System.Runtime.Intrinsics.Extensions\System.Runtime.Intrinsics.Extensions.csproj" />
     <ProjectReference Include="@(IL2XDotNetLibrary)" ReferenceOutputAssembly="false" Private="false" />
   </ItemGroup>

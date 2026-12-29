@@ -22,6 +22,7 @@ internal static partial class TestCommand
 		il2x test [options]
 
 		Builds the test programs, compiles them with IL2X, runs them and checks exit code and output.
+		The build of the test programs defines the symbol IL2X, as the build of a project publish is given.
 		A test is a console project in the tests directory. Its project file states the expected exit
 		code (<IL2XExpectedExitCode>, default 0), optional program arguments (<IL2XArguments>,
 		separated by ';'), an optional size limit for manifest resources that become part of the
@@ -1539,6 +1540,13 @@ internal static partial class TestCommand
 		// the project file builds the release configuration when it is told none, which is the command of a default run
 		var arguments = new List<string> { "msbuild", project, "-nologo", "-v:quiet", "-m" };
 		if (!release) arguments.Add("-p:Configuration=" + configuration);
+		// the symbol IL2X, as for a project publish builds
+		if (DotNetProject.SymbolArguments(out string noSymbol) is not { } symbol)
+		{
+			Console.Error.WriteLine("error: " + noSymbol);
+			return false;
+		}
+		arguments.AddRange(symbol);
 
 		if (DotNetProject.Run(testsDirectory, arguments, out string notStarted) is not { } build)
 		{

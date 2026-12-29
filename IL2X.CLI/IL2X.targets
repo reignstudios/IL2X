@@ -1,0 +1,21 @@
+<Project>
+
+  <!--
+    What a C# build that IL2X starts is given on top of the project ('il2x publish <project>.csproj', and the
+    build of the test programs): the symbol IL2X, so that a file can say '#if IL2X'. The build also has the
+    property IL2X with the value true, for conditions in a project file; that one is set on the command line
+    (DotNetProject.SymbolArguments), because a project file is read before this file is.
+
+    msbuild reads this file at the end of every project of the build, the projects a project references
+    included: its path is the property CustomAfterMicrosoftCommonTargets. The file that property names when
+    nobody sets it is read here, so a machine that has one loses nothing.
+  -->
+  <Import Project="$(MSBuildExtensionsPath)\v$(MSBuildToolsVersion)\Custom.After.Microsoft.Common.targets"
+          Condition="Exists('$(MSBuildExtensionsPath)\v$(MSBuildToolsVersion)\Custom.After.Microsoft.Common.targets')" />
+
+  <!-- Not twice: a project that defines the symbol itself is then built as it is without this file. -->
+  <PropertyGroup Condition="'$(Language)' != 'VB' and !$([System.String]::Copy(';$(DefineConstants);').Contains(';IL2X;'))">
+    <DefineConstants>$(DefineConstants);IL2X</DefineConstants>
+  </PropertyGroup>
+
+</Project>

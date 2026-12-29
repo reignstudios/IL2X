@@ -37,6 +37,12 @@
     <!-- The IL of the core library ends up in every compiled program, so it is always built optimized. -->
     <Optimize>true</Optimize>
 
+    <!--
+      The symbol every C# build that IL2X starts has (IL2X.CLI/IL2X.targets). Defined here too, so that the
+      library is the same whether the build of the compiler or such a build compiles it.
+    -->
+    <DefineConstants>$(DefineConstants);IL2X</DefineConstants>
+
     <!-- CS0626/CS0824: extern members are implemented by the emitter or mapped with [NativeExtern]. -->
     <NoWarn>$(NoWarn);CS0626;CS0824;CS0169;CS0649;CA1050</NoWarn>
   </PropertyGroup>

@@ -18,7 +18,8 @@ internal static class PublishCommand
 		program carries with it is not compiled: the core library of IL2X takes its place.
 		The program can also be given as its C# project (App.csproj): the project is then built with
 		dotnet first, in the configuration --configuration names, and the assembly msbuild names for it is
-		compiled as if it had been given.
+		compiled as if it had been given. That build defines the symbol IL2X (#if IL2X in a C# file) and
+		the msbuild property IL2X with the value true (a condition in a project file).
 		A run has one compiler (--compiler), which says what is generated: C, LLVM IR or the class files of a
 		JVM. Another compiler is another run.
 

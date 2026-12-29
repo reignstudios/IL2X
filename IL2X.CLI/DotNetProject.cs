@@ -35,6 +35,30 @@ internal static class DotNetProject
 		_ => named
 	};
 
+	/// <summary>The file next to the compiler that defines the symbol <c>IL2X</c> in a C# build (IL2X.targets of this project).</summary>
+	private const string SymbolTargetsFileName = "IL2X.targets";
+
+	/// <summary>
+	/// What every C# build that IL2X starts is given, so that the code can tell: the symbol <c>IL2X</c> for
+	/// <c>#if IL2X</c> in a file, and the property <c>IL2X</c> with the value true for a condition in a
+	/// project file. The symbol is added by a file msbuild reads at the end of each project of the build
+	/// (the property <c>CustomAfterMicrosoftCommonTargets</c>): a property of the command line cannot add
+	/// to the symbols a project defines, it could only replace them. Both reach the projects a project
+	/// references too. Null with the reason in <paramref name="problem"/> when the file is not there.
+	/// </summary>
+	public static string[]? SymbolArguments(out string problem)
+	{
+		problem = "";
+		string targets = Path.Combine(AppContext.BaseDirectory, SymbolTargetsFileName);
+		if (!File.Exists(targets))
+		{
+			problem = $"{targets} was not found: it is part of the compiler and defines the symbol IL2X for the C# build.";
+			return null;
+		}
+		// msbuild reads a semicolon in the value of a property as the end of the value
+		return ["-p:IL2X=true", "-p:CustomAfterMicrosoftCommonTargets=" + targets.Replace("%", "%25").Replace(";", "%3B")];
+	}
+
 	/// <summary>
 	/// Builds <paramref name="project"/> in <paramref name="configuration"/> and returns the assembly msbuild
 	/// names for it (its target path), never a path put together from folder names. Null when there is none:
@@ -43,7 +67,12 @@ internal static class DotNetProject
 	public static string? Build(string project, string configuration, bool verbose)
 	{
 		project = Path.GetFullPath(project);
-		if (Evaluate(project, configuration, null) is not { } properties) return null;
+		if (SymbolArguments(out string noSymbol) is not { } symbol)
+		{
+			Console.Error.WriteLine("error: " + noSymbol);
+			return null;
+		}
+		if (Evaluate(project, configuration, null, symbol) is not { } properties) return null;
 
 		// a project with a list of frameworks builds an assembly for each: one framework is no choice, more are
 		string? framework = null;
@@ -58,7 +87,7 @@ internal static class DotNetProject
 		if (properties.TargetFramework.Length == 0 && frameworks.Length == 1)
 		{
 			framework = frameworks[0];
-			if (Evaluate(project, configuration, framework) is not { } ofFramework) return null;
+			if (Evaluate(project, configuration, framework, symbol) is not { } ofFramework) return null;
 			properties = ofFramework;
 		}
 		if (properties.TargetPath.Length == 0)
@@ -70,6 +99,7 @@ internal static class DotNetProject
 		Console.WriteLine($"Building {Path.GetFileName(project)} with dotnet ({configuration})...");
 		var arguments = new List<string> { "build", project, "-nologo", "-v:quiet", "-c", configuration };
 		if (framework != null) arguments.AddRange(["-f", framework]);
+		arguments.AddRange(symbol);
 		if (Run(Path.GetDirectoryName(project)!, arguments, out string notStarted) is not { } build)
 		{
 			Console.Error.WriteLine($"error: Could not run 'dotnet' to build {project}: {notStarted}");
@@ -79,7 +109,7 @@ internal static class DotNetProject
 		{
 			// what dotnet said is the message: an unknown configuration and an error of the C# compiler alike
 			Console.Error.WriteLine(build.Output);
-			Console.Error.WriteLine($"error: Building {project} with dotnet failed (dotnet {string.Join(' ', arguments.Skip(2).Prepend("build <project>"))}).");
+			Console.Error.WriteLine($"error: Building {project} with dotnet failed (dotnet {string.Join(' ', arguments.Skip(2).Prepend("build <project>").Select(argument => argument.Contains(' ') ? '"' + argument + '"' : argument))}).");
 			return null;
 		}
 		if (verbose && build.Output.Length != 0) Console.WriteLine(build.Output);
@@ -105,7 +135,7 @@ internal static class DotNetProject
 	private sealed record Properties(string TargetPath, string TargetFramework, string TargetFrameworks);
 
 	/// <summary>What msbuild says of the project without building it; null after the error was printed.</summary>
-	private static Properties? Evaluate(string project, string configuration, string? framework)
+	private static Properties? Evaluate(string project, string configuration, string? framework, string[] symbol)
 	{
 		var arguments = new List<string>
 		{
@@ -113,6 +143,8 @@ internal static class DotNetProject
 			"-getProperty:TargetPath", "-getProperty:TargetFramework", "-getProperty:TargetFrameworks"
 		};
 		if (framework != null) arguments.Add("-p:TargetFramework=" + framework);
+		// a project may name another assembly for a build of IL2X
+		arguments.AddRange(symbol);
 		if (RunApart(Path.GetDirectoryName(project)!, arguments, out string notStarted) is not { } asked)
 		{
 			Console.Error.WriteLine($"error: Could not run 'dotnet' to build {project}: {notStarted}");
