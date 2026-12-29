@@ -128,6 +128,43 @@ internal sealed class SimdOptions
 internal sealed record SystemChoice(EmitTarget Target, PlatformDescription Platform, TargetArchitecture Architecture, bool ArchitectureNamed, CCompiler? Compiler, CompilerVersion? CompilerVersion, JavaVersion Java);
 
 /// <summary>
+/// The options that say how the generated code is built: <c>--optimization-level</c> (0 to 3, 2 without
+/// it), <c>--debug</c> (the build writes debug information and is the same otherwise) and
+/// <c>--configuration</c>, whose value debug is the two together: <c>--debug --optimization-level 0</c>.
+/// Both commands hand their options to <see cref="TryRead"/> and ask for the result once the whole command
+/// line is read, since the options depend on each other wherever they stand.
+/// </summary>
+internal sealed class BuildOptions
+{
+	private int? level;
+	private bool debug;
+	private bool configurationDebug;
+
+	/// <summary>Takes <paramref name="option"/> when it is one of the three. Returns false when it is not.</summary>
+	public bool TryRead(string option, ArgumentReader reader)
+	{
+		switch (option)
+		{
+			case "--optimization-level": level = CommandLine.ParseOptimizationLevel(reader.Value(option)); return true;
+			case "--debug": debug = true; return true;
+			case "--configuration": configurationDebug = CommandLine.ParseConfiguration(reader.Value(option)); return true;
+			default: return false;
+		}
+	}
+
+	/// <summary>The level of the build and whether it writes debug information.</summary>
+	public (int OptimizationLevel, bool DebugInformation) Resolve()
+	{
+		if (!configurationDebug) return (level ?? 2, debug);
+		if (level is { } named && named != 0)
+		{
+			throw new UsageException($"--optimization-level {named} cannot be used with --configuration debug, which is --debug --optimization-level 0: name --debug and the level without --configuration");
+		}
+		return (0, true);
+	}
+}
+
+/// <summary>
 /// The options that say what a program is built for and with, which mean the same whatever is generated:
 /// <c>--platform</c> (the system: win-11, mac-26, wasm-2.0; auto is this machine), <c>--compiler</c> (the
 /// tool, which also says what is generated: msvc, clang and gcc write C, llvm LLVM IR, javac class files;
@@ -462,6 +499,7 @@ internal static class CommandLine
 				"--gc" or "--gc-stress" or "--gc-roots" or "--gc-unsafe-per-thread" => $"{option} cannot be used with --compiler javac: the collector of the program is the one of the JVM",
 				"--remove-bounds-checks" or "--remove-null-checks" => $"{option} cannot be used with --compiler javac: the JVM checks every array index and every reference itself",
 				"--no-stack-nulling" => "--no-stack-nulling cannot be used with --compiler javac: the JVM accepts no variable without a value",
+				"--debug" => "--debug cannot be used with --compiler javac: it is the debug information a C compiler or an LLVM writes, and the class files of the Java target carry none",
 				_ => $"{option} is not an option of the Java target and cannot be used with --compiler javac"
 			});
 		}
@@ -524,19 +562,22 @@ internal static class CommandLine
 		_ => throw new UsageException($"Unknown PortableGC rooting mode '{value}' (suite override: baseline, optimized, or conservative)")
 	};
 
-	public static CBuildConfiguration ParseConfiguration(string value) => value.ToLowerInvariant() switch
+	/// <summary>The value of <c>--configuration</c>: whether it is debug.</summary>
+	public static bool ParseConfiguration(string value) => value.ToLowerInvariant() switch
 	{
-		"debug" => CBuildConfiguration.Debug,
-		"release" => CBuildConfiguration.Release,
+		"debug" => true,
+		"release" => false,
 		_ => throw new UsageException($"Unknown configuration '{value}' (expected debug or release)")
 	};
 
-	/// <summary>The value of <c>--optimization-level</c>: 2 or 3, the number behind -O of the C compilers.</summary>
+	/// <summary>The value of <c>--optimization-level</c>: 0 to 3, the number behind -O of the C compilers.</summary>
 	public static int ParseOptimizationLevel(string value) => value.Trim() switch
 	{
+		"0" => 0,
+		"1" => 1,
 		"2" => 2,
 		"3" => 3,
-		_ => throw new UsageException($"Unknown optimization level '{value}' (expected 2 or 3: the level of a release build, 2 unless it is named)")
+		_ => throw new UsageException($"Unknown optimization level '{value}' (expected 0, 1, 2 or 3: how far the generated code is optimized, 2 unless it is named)")
 	};
 
 	public static TargetArchitecture ParseArchitecture(string value) => value.ToLowerInvariant() switch

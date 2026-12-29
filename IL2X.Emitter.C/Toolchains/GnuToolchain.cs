@@ -115,18 +115,21 @@ internal sealed class GnuToolchain : CToolchain
 	/// <summary>
 	/// The confirmed bugs of GCC and Clang that a build can meet (DOCS.md has each with the versions it was
 	/// seen with; none is worked around). The compiler is asked for its version only when the build is of
-	/// a kind that has one.
+	/// a kind that has one. The levels are the ones each bug was seen at when the levels 0 and 1 were added:
+	/// GCC 16.2 for x64 counts wrongly at -O2 and at no other level, GCC 16.2 for RISC-V is right at -O0 and
+	/// -O1 (Vectors, Unaligned and Numerics on the SpacemiT X60), and Clang 22.1.3 computes sveorv as 0 at
+	/// -O1 and -O2 (Tests/Sve on the Cortex-A720).
 	/// </summary>
-	public override IReadOnlyList<CompilerIssue> KnownIssues(CBuildConfiguration configuration, SimdDescription simd, int optimizationLevel)
+	public override IReadOnlyList<CompilerIssue> KnownIssues(SimdDescription simd, int optimizationLevel)
 	{
-		bool release = configuration == CBuildConfiguration.Release;
 		bool gcc = compiler == CCompiler.Gcc;
 		// GCC 15 and 16 for x64 count wrongly in one kind of loop over vectors of ints below SSE4.1, at -O2 (Tests/Vectors)
-		bool loopOfX64 = gcc && release && optimizationLevel == 2 && Architecture == TargetArchitecture.X64 && !simd.IsSupported(InstructionSet.Sse41);
+		bool loopOfX64 = gcc && optimizationLevel == 2 && Architecture == TargetArchitecture.X64 && !simd.IsSupported(InstructionSet.Sse41);
 		// GCC 14 to 16 for RISC-V with the vector extension: unaligned reads of vectors, and vfmadd in spite of -ffp-contract=off
-		bool vectorsOfRisc = gcc && release && simd.IsSupported(InstructionSet.RiscVVector);
-		// SVE: GCC 12 folds svwhilele of two constants wrongly (at every level), LLVM 22 computes sveorv as 0 (optimized builds)
-		bool sve = simd.IsSupported(InstructionSet.ArmSve) && (gcc || release);
+		bool vectorsOfRisc = gcc && optimizationLevel >= 2 && simd.IsSupported(InstructionSet.RiscVVector);
+		// SVE: GCC 12 folds svwhilele of two constants wrongly (at every level), LLVM 22 computes sveorv as 0 (from -O1 up)
+		bool optimized = optimizationLevel >= 1;
+		bool sve = simd.IsSupported(InstructionSet.ArmSve) && (gcc || optimized);
 		if (!loopOfX64 && !vectorsOfRisc && !sve) return [];
 
 		if (Locate() is not { } tool) return [];
@@ -139,22 +142,22 @@ internal sealed class GnuToolchain : CToolchain
 			string name = $"GCC {version}, which builds this program,";
 			if (loopOfX64 && parsed.Major is 15 or 16)
 			{
-				issues.Add(new(VectorLoopOfX64, $"{name} has a known bug for x64 in release builds at level 2 below SSE4.1: a loop over Vector<int> or Vector512<int> values can count wrongly. --compiler clang and --simd-level x86-64-v2 or higher do not have it (DOCS.md, C target options)."));
+				issues.Add(new(VectorLoopOfX64, $"{name} has a known bug for x64 at --optimization-level 2 below SSE4.1: a loop over Vector<int> or Vector512<int> values can count wrongly. --compiler clang, --simd-level x86-64-v2 or higher and the optimization levels 0, 1 and 3 do not have it (DOCS.md, C target options)."));
 			}
 			if (vectorsOfRisc && parsed.Major is >= 14 and <= 16)
 			{
-				const string avoided = " --compiler clang, --compiler llvm and a debug build do not have it (DOCS.md, --simd-level levels).";
-				issues.Add(new("gcc-riscv-unaligned-vectors", $"{name} has a known bug for RISC-V in release builds with the vector extension: it reads and writes a vector at an address that is no multiple of 8 with an instruction that needs an aligned one, and the program can end with a bus error there.{avoided}"));
-				issues.Add(new("gcc-riscv-fused-multiply", $"{name} has a known bug for RISC-V in release builds with the vector extension: it joins a multiplication and an addition of float or double vectors into one instruction, so a result can differ from .NET in its last bit.{avoided}"));
+				const string avoided = " --compiler clang, --compiler llvm and --optimization-level 0 and 1 do not have it (DOCS.md, --simd-level levels).";
+				issues.Add(new("gcc-riscv-unaligned-vectors", $"{name} has a known bug for RISC-V at --optimization-level 2 and 3 with the vector extension: it reads and writes a vector at an address that is no multiple of 8 with an instruction that needs an aligned one, and the program can end with a bus error there.{avoided}"));
+				issues.Add(new("gcc-riscv-fused-multiply", $"{name} has a known bug for RISC-V at --optimization-level 2 and 3 with the vector extension: it joins a multiplication and an addition of float or double vectors into one instruction, so a result can differ from .NET in its last bit.{avoided}"));
 			}
 			if (sve && parsed.Major == 12)
 			{
 				issues.Add(new("gcc-sve-whilele", $"{name} has a known bug with SVE: a mask of Sve.CreateWhileLessThanOrEqualMask* whose two numbers are constants is computed wrongly where the counter passes the largest number of its type. --compiler clang and --compiler llvm do not have it (DOCS.md, --simd-extension)."));
 			}
 		}
-		else if (sve && release && parsed.Major == 22)
+		else if (sve && optimized && parsed.Major == 22)
 		{
-			issues.Add(new("clang-sve-eorv", $"Clang {version}, which builds this program, has a known bug in release builds with SVE: the XOR of all elements of a vector (Sve.XorAcross) can come out as 0. Clang 15 and 23 and a debug build do not have it (DOCS.md, --simd-extension)."));
+			issues.Add(new("clang-sve-eorv", $"Clang {version}, which builds this program, has a known bug in optimized builds (--optimization-level 1 and higher) with SVE: the XOR of all elements of a vector (Sve.XorAcross) can come out as 0. Clang 15 and 23 and --optimization-level 0 do not have it (DOCS.md, --simd-extension)."));
 		}
 		return issues;
 	}
@@ -550,7 +553,7 @@ internal sealed class GnuToolchain : CToolchain
 	/// </summary>
 	private (string Optimization, string Common, string ThreadOption, string LibraryCode) CompileParts(CBuildRequest request)
 	{
-		string optimization = request.Configuration == CBuildConfiguration.Release ? "-O" + request.OptimizationLevel + " -DNDEBUG" : "-O0 -g";
+		string optimization = (request.OptimizationLevel >= 1 ? "-O" + request.OptimizationLevel + " -DNDEBUG" : "-O0") + (request.DebugInformation ? " -g" : "");
 
 		// Managed code may reinterpret memory through pointers of another type, which C compilers are allowed
 		// to assume never happens unless told otherwise.
@@ -624,7 +627,7 @@ internal sealed class GnuToolchain : CToolchain
 		// begins with '-' is an option of Clang (-luser32). Everywhere else the compiler gets the value.
 		bool linkerNames = compiler == CCompiler.Clang && ForWindows;
 		return (request.Output == OutputKind.DynamicLibrary ? DynamicLibraryOptions(fileName) : "")
-			+ (request.Configuration == CBuildConfiguration.Release ? "" : " -g")
+			+ (request.DebugInformation ? " -g" : "")
 			+ (request.Threads ? threadOption : "")
 			+ string.Concat(request.Libraries.Select(library => linkerNames && !library.StartsWith('-') ? " -Xlinker \"" + library + "\"" : " \"" + library + "\""))
 			+ TargetOptions + PlatformOptions + WindowsSubsystem + CrossLibraries.Link + (tool != null ? AtomicLibraryOption(tool) : "")

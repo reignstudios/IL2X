@@ -14,7 +14,9 @@ internal sealed class LlvmBuildRequest
 
 	public required string ObjectDirectory { get; init; }
 	public required string OutputDirectory { get; init; }
-	public required LlvmBuildConfiguration Configuration { get; init; }
+
+	/// <summary>Whether the build writes debug information (<c>--debug</c>); it changes nothing else of the build.</summary>
+	public bool DebugInformation { get; init; }
 	public required CLanguageStandard CStandard { get; init; }
 
 	/// <summary>The modules of IR (.ll), as paths.</summary>
@@ -39,7 +41,10 @@ internal sealed class LlvmBuildRequest
 	/// </summary>
 	public PlatformDescription Platform { get; init; } = PlatformDescription.HostDefault;
 
-	/// <summary>How far a release build is optimized: 2 or 3, the number behind -O.</summary>
+	/// <summary>
+	/// How far the build is optimized: 0 to 3, the number behind -O. From level 1 up the program is optimized
+	/// as a whole when it is linked and the C files are compiled with NDEBUG.
+	/// </summary>
 	public int OptimizationLevel { get; init; } = 2;
 
 	/// <summary>Where the C files find headers, besides <see cref="SourceDirectory"/>.</summary>
@@ -200,10 +205,10 @@ internal sealed class LlvmToolchain
 			}
 
 			string cache = Path.Combine(request.ObjectDirectory, "lto");
-			if (parts.Release) Directory.CreateDirectory(cache);
+			if (parts.Optimized) Directory.CreateDirectory(cache);
 			// The linker of LLVM where it is installed. Without it the linker of the system reads the IR through
 			// the plugin of LLVM, and generates all the code at every build.
-			bool lld = parts.Release && !windows && !parts.Mac && LlvmTargetDescription.FindLlvmTool("ld.lld") != null;
+			bool lld = parts.Optimized && !windows && !parts.Mac && LlvmTargetDescription.FindLlvmTool("ld.lld") != null;
 			string arguments = inputs + " -o \"" + executablePath + "\"" + LinkOptions(request, parts, dynamicLibrary, cross.Link, cache, lld);
 			var (exitCode, text) = ToolRunner.Run(tool, arguments, request.ObjectDirectory, environment);
 			output.Append(text);
@@ -232,17 +237,19 @@ internal sealed class LlvmToolchain
 	/// </summary>
 	/// <param name="Windows">The system is Windows: the one of this machine in a build, the one of the platform in a description.</param>
 	/// <param name="Mac">The system is macOS, on the same terms.</param>
-	/// <param name="Level">The optimization level of a release build, as the option (-O2).</param>
+	/// <param name="Optimized">The level is 1 or higher: the build is optimized as a whole when it is linked, and its C files are compiled with NDEBUG.</param>
+	/// <param name="Debug">The build writes debug information (-g for the C files and the link).</param>
+	/// <param name="Level">The optimization level, as the option (-O2).</param>
 	/// <param name="Threads">POSIX threads are an option of the compiler and the linker; with a leading space, or empty.</param>
 	/// <param name="MacVersion">The oldest macOS the program runs on: Clang gives it to the headers, and the linker writes it into the program.</param>
 	/// <param name="MacProcessor"><see cref="LlvmToolchain.MacProcessor"/> for the C files of an x64 program on macOS.</param>
 	/// <param name="WholeProgram">
-	/// A release build is optimized as one program when it is linked (ThinLTO): what Clang writes for a file
+	/// A build from level 1 up is optimized as one program when it is linked (ThinLTO): what Clang writes for a file
 	/// is its IR, and the linker of LLVM generates the code. That is what makes a call of the bridge cost
 	/// nothing: the function behind it, C that was compiled to IR as well, is inlined into its caller, and so
 	/// is what the runtime keeps in its own files, the collector among them: the functions of PortableGC that
-	/// must stay functions of their own say so themselves (IL2X_GC_STOP_FRAME). A debug build stays as it is
-	/// written. Neither does a static library: its object files hold machine code, so that a host can be
+	/// must stay functions of their own say so themselves (IL2X_GC_STOP_FRAME). A build at level 0 stays as it
+	/// is written. Neither does a static library: its object files hold machine code, so that a host can be
 	/// linked with it by any linker, also one that reads no IR of this LLVM. Each file of it is optimized on
 	/// its own.
 	/// </param>
@@ -250,20 +257,20 @@ internal sealed class LlvmToolchain
 	/// The code of a dynamic library runs wherever the system loads it. Linux asks for that when a file is
 	/// compiled; on Windows and macOS all code is of that kind.
 	/// </param>
-	private sealed record Parts(bool Windows, bool Mac, bool Release, bool StaticLibrary, bool DynamicLibrary, string Level, string Threads, string MacVersion, string MacProcessor, string WholeProgram, string LibraryCode);
+	private sealed record Parts(bool Windows, bool Mac, bool Optimized, bool Debug, bool StaticLibrary, bool DynamicLibrary, string Level, string Threads, string MacVersion, string MacProcessor, string WholeProgram, string LibraryCode);
 
 	private Parts PartsOf(LlvmBuildRequest request)
 	{
 		bool windows = Describes ? request.Platform.IsWindows : OperatingSystem.IsWindows();
 		bool mac = Describes ? request.Platform.IsMacOs : OperatingSystem.IsMacOS();
-		bool release = request.Configuration == LlvmBuildConfiguration.Release;
+		bool optimized = request.OptimizationLevel >= 1;
 		bool staticLibrary = request.Output == OutputKind.StaticLibrary, dynamicLibrary = request.Output == OutputKind.DynamicLibrary;
-		return new Parts(windows, mac, release, staticLibrary, dynamicLibrary,
+		return new Parts(windows, mac, optimized, request.DebugInformation, staticLibrary, dynamicLibrary,
 			Level: "-O" + request.OptimizationLevel,
 			Threads: request.Threads && !windows ? " -pthread" : "",
 			MacVersion: mac && request.Platform.IsMacOs ? " -mmacosx-version-min=" + request.Platform.MacDeploymentTarget : "",
 			MacProcessor: mac && request.Architecture == TargetArchitecture.X64 ? MacProcessor : "",
-			WholeProgram: release && !staticLibrary ? " -flto=thin" : "",
+			WholeProgram: optimized && !staticLibrary ? " -flto=thin" : "",
 			LibraryCode: dynamicLibrary && !windows && !mac ? " -fPIC" : "");
 	}
 
@@ -280,7 +287,7 @@ internal sealed class LlvmToolchain
 	private static string CSourceOptions(LlvmBuildRequest request, Parts parts, string architecture, IEnumerable<string> systemDefines)
 	{
 		string standard = request.CStandard == CLanguageStandard.C99 ? "c99" : "c89";
-		var options = new StringBuilder("-c -std=" + standard + " -pedantic -Wall " + (parts.Release ? parts.Level + " -DNDEBUG" : "-O0 -g")
+		var options = new StringBuilder("-c -std=" + standard + " -pedantic -Wall " + (parts.Optimized ? parts.Level + " -DNDEBUG" : "-O0") + (parts.Debug ? " -g" : "")
 			+ " -fno-strict-aliasing -ffp-contract=off" + (parts.Windows ? " -fno-ms-volatile" : "") + " -fexceptions" + parts.Threads + parts.LibraryCode + parts.MacProcessor + parts.MacVersion + architecture + request.SimdOptions);
 		foreach (string directory in request.IncludeDirectories.Prepend(request.SourceDirectory))
 		{
@@ -299,7 +306,7 @@ internal sealed class LlvmToolchain
 	/// here, unless the linker does (<see cref="MacUnwindTables"/>).
 	/// </summary>
 	private static string ModuleOptions(Parts parts, string architecture) =>
-		"-c " + (parts.Release ? parts.Level : "-O0") + " -Wno-override-module" + parts.WholeProgram + parts.LibraryCode + parts.MacVersion + architecture + (parts.Mac && parts.WholeProgram.Length == 0 ? " -f" + MacUnwindTables : "");
+		"-c " + parts.Level + " -Wno-override-module" + parts.WholeProgram + parts.LibraryCode + parts.MacVersion + architecture + (parts.Mac && parts.WholeProgram.Length == 0 ? " -f" + MacUnwindTables : "");
 
 	/// <summary>How the archiver is told to make a static library of object files.</summary>
 	private const string ArchiveOptions = "rcs";
@@ -336,12 +343,12 @@ internal sealed class LlvmToolchain
 		// A library is given to the linker as it is named, so that the linker looks it up where it looks
 		// for libraries (user32.lib): Clang would take the name for a file and look for it itself. What
 		// begins with '-' is an option of Clang (-luser32).
-		string arguments = dynamicLibrary + (parts.Release ? "" : " -g") + parts.Threads + parts.MacVersion + subsystem + crossLink
+		string arguments = dynamicLibrary + (parts.Debug ? " -g" : "") + parts.Threads + parts.MacVersion + subsystem + crossLink
 			+ string.Concat(request.Libraries.Select(library => library.StartsWith('-') ? " " + library : windows ? " -Xlinker \"" + library + "\"" : " \"" + library + "\""));
 
 		// the mathematics of C, and dlopen of il2x_interop.c, which was a library of its own before glibc 2.34
 		if (!windows) arguments += " -lm -ldl";
-		if (parts.Release)
+		if (parts.Optimized)
 		{
 			arguments += " " + parts.Level + parts.WholeProgram;
 			if (windows)
@@ -460,7 +467,7 @@ internal sealed class LlvmToolchain
 			}
 			file.Line("Link the object files to the " + (parts.DynamicLibrary ? "library:" : "program:"));
 			file.Item("clang <object files> -o " + fileName + " " + BuildSettingsFile.Flags(LinkOptions(request, parts, dynamicLibrary, "", "lto-cache", lld: true)));
-			if (parts.Release)
+			if (parts.Optimized)
 			{
 				file.Line("lto-cache is a folder the linker keeps the code of the modules in, so that a second build generates only what changed"
 					+ (parts.Windows || parts.Mac ? "." : "; -fuse-ld=lld and the cache are given where the linker of LLVM (ld.lld) is installed, and left out where it is not: the linker of the system then reads the IR through the plugin of LLVM."));

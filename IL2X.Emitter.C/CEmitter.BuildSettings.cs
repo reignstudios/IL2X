@@ -47,7 +47,7 @@ public sealed partial class CEmitter
 			Name = request.Name,
 			ObjectDirectory = "obj",
 			OutputDirectory = "bin",
-			Configuration = request.Configuration,
+			DebugInformation = request.DebugInformation,
 			Simd = request.Simd,
 			CStandard = request.CStandard,
 			OptimizationLevel = request.OptimizationLevel,
@@ -89,7 +89,7 @@ public sealed partial class CEmitter
 		file.Value("Compiler", target.Compiler is { } only
 			? CompilerName(only) + (target.CompilerVersion != null ? "-" + target.CompilerVersion : "")
 			: "none was named: the code is for every C compiler of the platform (" + string.Join(", ", compilers.Select(CompilerName)) + "), and each is described below");
-		file.Value("Configuration", target.Configuration == CBuildConfiguration.Release ? "release, optimization level " + target.OptimizationLevel : "debug");
+		file.Value("Configuration", "release, optimization level " + target.OptimizationLevel + (target.DebugInformation ? ", with debug information" : ""));
 		file.Value("C standard", request.CStandard == CLanguageStandard.C99 ? "C99" : "C89");
 		file.Value("SIMD level", request.Simd.FullName);
 		file.Value("Collector", target.GarbageCollector switch

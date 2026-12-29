@@ -179,7 +179,7 @@ public sealed partial class LlvmEmitter : IEmitter
 			SourceDirectory = sourceDirectory,
 			ObjectDirectory = objectDirectory,
 			OutputDirectory = outputDirectory,
-			Configuration = target.Configuration,
+			DebugInformation = target.DebugInformation,
 			CStandard = target.Platform.CStandard,
 			SimdOptions = LlvmSimd.ClangOptions(context.Simd, target.Platform.IsMacOs),
 			Architecture = target.Architecture,

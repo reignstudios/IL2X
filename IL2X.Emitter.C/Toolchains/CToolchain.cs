@@ -68,7 +68,9 @@ public sealed class CBuildRequest
 
 	public required string ObjectDirectory { get; init; }
 	public required string OutputDirectory { get; init; }
-	public CBuildConfiguration Configuration { get; init; } = CBuildConfiguration.Release;
+
+	/// <summary>Whether the build writes debug information (<c>--debug</c>); it changes nothing else of the build.</summary>
+	public bool DebugInformation { get; init; }
 
 	/// <summary>
 	/// The SIMD level the sources were generated for. Compilers are allowed to use its instruction sets
@@ -80,8 +82,9 @@ public sealed class CBuildRequest
 	public CLanguageStandard CStandard { get; init; } = CLanguageStandard.C89;
 
 	/// <summary>
-	/// How far a release build is optimized (<c>--optimization-level</c>): 2 or 3, the number behind -O. A
-	/// debug build is not optimized, whatever this says.
+	/// How far the build is optimized (<c>--optimization-level</c>): 0 to 3, the number behind -O. Level 0 is
+	/// also the build without NDEBUG; whole program optimization and what else belongs to optimized code go
+	/// with the levels from 1 up.
 	/// </summary>
 	public int OptimizationLevel { get; init; } = 2;
 }
@@ -199,7 +202,7 @@ public abstract class CToolchain
 	/// of a warning that is printed without --verbose. The build goes on all the same (a decision of the owner):
 	/// such a bug is documented in DOCS.md and not worked around.
 	/// </summary>
-	public virtual IReadOnlyList<CompilerIssue> KnownIssues(CBuildConfiguration configuration, SimdDescription simd, int optimizationLevel) => [];
+	public virtual IReadOnlyList<CompilerIssue> KnownIssues(SimdDescription simd, int optimizationLevel) => [];
 
 	public abstract CBuildResult Build(CBuildRequest request);
 

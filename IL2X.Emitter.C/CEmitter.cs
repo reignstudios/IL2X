@@ -211,14 +211,14 @@ public sealed partial class CEmitter : IEmitter
 			Name = request.Name,
 			ObjectDirectory = Path.Combine(context.OutputDirectory, "obj", toolchain.Name),
 			OutputDirectory = Path.Combine(context.OutputDirectory, "bin", toolchain.Name),
-			Configuration = request.Configuration,
+			DebugInformation = request.DebugInformation,
 			Simd = request.Simd,
 			CStandard = request.CStandard,
 			OptimizationLevel = request.OptimizationLevel,
 			Output = request.Output
 		}.CopyFrom(request));
 
-		foreach (var issue in toolchain.KnownIssues(request.Configuration, request.Simd, request.OptimizationLevel)) context.Diagnostics.SummaryWarning(issue.Text);
+		foreach (var issue in toolchain.KnownIssues(request.Simd, request.OptimizationLevel)) context.Diagnostics.SummaryWarning(issue.Text);
 		if (build.Success)
 		{
 			CopyDataFiles(request, Path.GetDirectoryName(build.ExecutablePath!)!);
@@ -1612,7 +1612,7 @@ public sealed partial class CEmitter : IEmitter
 			Name = CNames.Sanitize(state.Program.Name),
 			ObjectDirectory = Path.Combine(context.OutputDirectory, "obj"),
 			OutputDirectory = Path.Combine(context.OutputDirectory, "bin"),
-			Configuration = target.Configuration,
+			DebugInformation = target.DebugInformation,
 			Simd = context.Simd,
 			CStandard = target.Platform.CStandard,
 			OptimizationLevel = target.OptimizationLevel,

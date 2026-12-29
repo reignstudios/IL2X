@@ -245,10 +245,17 @@ internal static class PublishCommand
 		                               Boehm is only allowed on Windows, macOS, and Linux.
 		  --gc-stress                  PortableGC: collect on every managed allocation (compile-time).
 		  --gc-unsafe-per-thread       PortableGC: per-thread heaps without a global STW (unsafe).
-		  --configuration <cfg>        debug or release (default: release).
-		  --optimization-level <2|3>   How far the C compiler optimizes a release build (default: 2): -O2 or -O3
-		                               of clang, gcc and the compilers of the hosted platforms. 3 is an error
-		                               with msvc, whose highest level is /O2, and with a debug build.
+		  --configuration <cfg>        debug or release (default: release). debug is --debug
+		                               --optimization-level 0.
+		  --optimization-level <0|1|2|3>
+		                               How far the C compiler optimizes (default: 2): -O0 to -O3 of clang, gcc
+		                               and the compilers of the hosted platforms, /Od, /O1 and /O2 of msvc. 3 is
+		                               an error with msvc, whose highest level is /O2. Level 0 is also the
+		                               build without NDEBUG. For asmjs level 0 is compiled with -O1: its
+		                               compiler writes asm.js only from there up.
+		  --debug                      Write debug information for the generated code and the runtime: -g, and
+		                               with msvc /Zi and a .pdb beside the program. Nothing else of the build
+		                               changes, and it goes with every optimization level.
 		  --single-file                Emit one .c file instead of headers and a .c file per type.
 		  --ide <vs>                   Also generate IDE projects: vs (Visual Studio solution and project).
 		  --strip-type-names           Leave type names out of the binary.
@@ -293,11 +300,17 @@ internal static class PublishCommand
 		                               reads a list each method keeps of its references, so an object can be
 		                               freed as soon as no method uses it any more. Programs that start
 		                               threads or are called by native code are an error with precise so far.
-		  --configuration <cfg>        debug or release (default: release).
-		  --optimization-level <2|3>   How far a release build is optimized (default: 2): the level of the C
-		                               files, of the IR and of the link, which optimizes the program as a whole.
-		                               With --jit it is also the level the compile step optimizes at on the
-		                               machine the program runs on.
+		  --configuration <cfg>        debug or release (default: release). debug is --debug
+		                               --optimization-level 0.
+		  --optimization-level <0|1|2|3>
+		                               How far the build is optimized (default: 2): the level of the C files,
+		                               of the IR and, from 1 up, of the link, which then optimizes the program
+		                               as a whole. Level 0 has no such link and no NDEBUG. With --jit it is
+		                               also the level the compile step optimizes at on the machine the
+		                               program runs on, which is 2 or 3.
+		  --debug                      Write debug information for the C files of the runtime and the program
+		                               file (-g; a .pdb beside the program on Windows). Nothing else of the
+		                               build changes, and it goes with every optimization level.
 		  --strip-type-names           Leave type names out of the binary.
 		  --embed-resources <limit>    Manifest resources up to this many bytes become part of the executable; larger
 		                               ones are files next to it, as on the C target. 'all', 'none' (default: 1048576).
@@ -323,7 +336,7 @@ internal static class PublishCommand
 		                               a cache. When that is not possible the program ends with a message
 		                               and exit code 125. IL2X_JIT_CACHE names the folder of the cache,
 		                               IL2X_JIT_LOG=1 says what was done.
-		                               Release builds only: an error with --configuration debug and with
+		                               An error with --optimization-level 0 and 1, with --debug and with
 		                               --output-type exe-source. An error with --output-type library and
 		                               library-source too: the package is an executable that loads the
 		                               program.
@@ -357,7 +370,7 @@ internal static class PublishCommand
 		"-o", "--output", "--corelib", "--reference-path", "--3rdparty", "--reflect", "--direct-pinvoke", "--direct-pinvoke-list",
 		"--remove-bounds-checks", "--remove-null-checks", "--no-stack-nulling", "--no-inline", "--no-optimize", "--strict", "-v", "--verbose",
 		"--target-output", "--output-type", "--output-library", "--platform", "-c", "--compiler",
-		"--arch", "--gc", "--gc-stress", "--gc-roots", "--configuration", "--optimization-level", "--strip-type-names", "--embed-resources", "--define", "--include-dir", "--source", "--lib",
+		"--arch", "--gc", "--gc-stress", "--gc-roots", "--configuration", "--optimization-level", "--debug", "--strip-type-names", "--embed-resources", "--define", "--include-dir", "--source", "--lib",
 		"--native-library", "--simd-level", "--simd-vector", "--simd-extension", "--no-simd", "--jit"
 	];
 
@@ -404,8 +417,8 @@ internal static class PublishCommand
 			GarbageCollector = CommandLine.ToLlvmGarbageCollector(parsed.GarbageCollector),
 			GcStress = parsed.GcStress,
 			PreciseRoots = preciseRoots,
-			Configuration = parsed.Configuration == CBuildConfiguration.Debug ? LlvmBuildConfiguration.Debug : LlvmBuildConfiguration.Release,
 			OptimizationLevel = parsed.OptimizationLevel,
+			DebugInformation = parsed.DebugInformation,
 			SourceOnly = parsed.SourceOnly,
 			StripTypeNames = parsed.StripTypeNames,
 			MaxEmbeddedResourceSize = parsed.MaxEmbeddedResourceSize,
@@ -444,6 +457,7 @@ internal static class PublishCommand
 		var simd = new SimdOptions();
 		var systemOptions = new SystemOptions();
 		var outputOptions = new OutputOptions();
+		var buildOptions = new BuildOptions();
 		var given = new List<string>();
 
 		while (reader.HasMore)
@@ -455,6 +469,7 @@ internal static class PublishCommand
 			if (simd.TryRead(option, reader)) continue;
 			if (systemOptions.TryRead(option, reader)) continue;
 			if (outputOptions.TryRead(option, reader)) continue;
+			if (buildOptions.TryRead(option, reader)) continue;
 
 			switch (option)
 			{
@@ -484,8 +499,6 @@ internal static class PublishCommand
 					break;
 				case "--verify-gc-rooting": target.VerifyGcRooting = true; break;
 				case "--no-verify-gc-rooting": target.VerifyGcRooting = false; break;
-				case "--configuration": target.Configuration = CommandLine.ParseConfiguration(reader.Value(option)); break;
-				case "--optimization-level": target.OptimizationLevel = CommandLine.ParseOptimizationLevel(reader.Value(option)); break;
 				case "--single-file": target.SingleFile = true; break;
 				case "--strip-type-names": target.StripTypeNames = true; break;
 				case "--embed-resources":
@@ -544,6 +557,7 @@ internal static class PublishCommand
 		// an executable or a library, and which kind of library: the platform says what exists
 		target.Output = outputOptions.Resolve(system);
 		target.SourceOnly = outputOptions.SourceOnly;
+		(target.OptimizationLevel, target.DebugInformation) = buildOptions.Resolve();
 
 		TargetDescription emitTarget = target;
 		if (emit == EmitTarget.Llvm)

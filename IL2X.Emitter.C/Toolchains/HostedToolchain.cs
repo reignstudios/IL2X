@@ -371,9 +371,10 @@ internal sealed class HostedToolchain : CToolchain
 	/// <summary>How far the code is optimized, and what all files are compiled with (a space in front of each option).</summary>
 	private (string Optimization, string Common) CompileParts(CBuildRequest request)
 	{
-		// fastcomp emits "use asm" only from -O1 up, so the asm.js debug build is -O1.
-		string debugOptimization = compiler == CCompiler.AsmJs ? "-O1 -g" : "-O0 -g";
-		string optimization = request.Configuration == CBuildConfiguration.Release ? "-O" + request.OptimizationLevel + " -DNDEBUG" : debugOptimization;
+		// fastcomp emits "use asm" only from -O1 up, so level 0 of asm.js is compiled and linked with -O1
+		// (still without NDEBUG, which belongs to the levels from 1 up).
+		string unoptimized = compiler == CCompiler.AsmJs ? "-O1" : "-O0";
+		string optimization = (request.OptimizationLevel >= 1 ? "-O" + request.OptimizationLevel + " -DNDEBUG" : unoptimized) + (request.DebugInformation ? " -g" : "");
 		// Portable C flags. NaCl's GCC 4.4 does not know -ffp-contract=off (Clang/emcc do).
 		string common = " -fno-strict-aliasing";
 		if (compiler is CCompiler.Wasm or CCompiler.AsmJs) common += " -ffp-contract=off";
@@ -442,7 +443,7 @@ internal sealed class HostedToolchain : CToolchain
 		 * --emit-symbol-map: the optimizer shortens the names of the functions; the map is read for the
 		 * names of the functions that are too large and then deleted. */
 		string asmJs = compiler == CCompiler.AsmJs
-			? (request.Configuration == CBuildConfiguration.Release ? " -O" + request.OptimizationLevel : " -O1")
+			? (request.OptimizationLevel >= 1 ? " -O" + request.OptimizationLevel : " -O1")
 				+ " -sWASM=0 -sPRECISE_F32=1 -sALIASING_FUNCTION_POINTERS=0 --emit-symbol-map"
 			: "";
 		string commonLink = " -sEXIT_RUNTIME=1" + memory + threads + asmJs
@@ -450,7 +451,7 @@ internal sealed class HostedToolchain : CToolchain
 		// MEMFS (not NODERAWFS): Node on Windows would otherwise return host "D:\..." paths while the
 		// runtime uses Unix separators, which breaks Path.Combine / GetFullPath. Relative FileIO and
 		// FileSystem tests run in the virtual FS.
-		string debug = request.Configuration != CBuildConfiguration.Release ? " -g" : "";
+		string debug = request.DebugInformation ? " -g" : "";
 		// Pack large manifest resources into MEMFS. Runtime opens AppContext.BaseDirectory + relativePath;
 		// BaseDirectory under MEMFS is "/il2x/" (see il2x_osinfo.c), so preload under that prefix.
 		/* WASM Node understands --preload-file (.data + FS). Fastcomp's preload loader only runs in a

@@ -12,12 +12,6 @@ public enum LlvmGarbageCollector
 	None
 }
 
-public enum LlvmBuildConfiguration
-{
-	Debug,
-	Release
-}
-
 /// <summary>
 /// Options of the LLVM target: the program becomes LLVM IR (text, one module per type) that Clang compiles
 /// and links, together with the runtime, which is C for this target too.
@@ -53,7 +47,12 @@ public sealed class LlvmTargetDescription : TargetDescription
 	/// <summary>How the message of the error ends that a program gets which <see cref="PreciseRoots"/> cannot build yet.</summary>
 	public const string PreciseRootsNotYet = "is not supported with --gc-roots precise yet";
 
-	public LlvmBuildConfiguration Configuration { get; set; } = LlvmBuildConfiguration.Release;
+	/// <summary>
+	/// Whether the build writes debug information for the C files of the runtime and the program file
+	/// (<c>--debug</c>): -g, which is a .pdb beside the program on Windows. It changes nothing else and goes
+	/// with every <see cref="OptimizationLevel"/>. The modules of IR carry no debug information.
+	/// </summary>
+	public bool DebugInformation { get; set; }
 
 	/// <summary>
 	/// How far a release build is optimized (<c>--optimization-level</c>): 2, the default, or 3, the number
@@ -133,11 +132,6 @@ public sealed class LlvmTargetDescription : TargetDescription
 			reason = "--jit cannot be used with --output-type " + (SourceOnly ? "library-source" : "library") + ": its package is an executable that loads the program";
 			return false;
 		}
-		if (OptimizationLevel != 2 && Configuration == LlvmBuildConfiguration.Debug)
-		{
-			reason = "--optimization-level is for release builds: a debug build is not optimized";
-			return false;
-		}
 		if (Jit && Platform.IsWindows && Platform.Version < 0x0A00)
 		{
 			reason = $"--jit is for Windows 10 and later (--platform win-10, win-11), not for {Platform.Id}: the loader and the LLVM it loads need that Windows";
@@ -194,8 +188,10 @@ public sealed class LlvmTargetDescription : TargetDescription
 		}
 		if (Jit)
 		{
-			// the package is made of what a release build gives the linker, and its code is not for a debugger
-			if (Configuration == LlvmBuildConfiguration.Debug) reason = "--jit cannot be used with --configuration debug: the package is made from a release build";
+			// the package is made of what an optimized build gives the linker (object files that hold IR), the
+			// compile step optimizes at level 2 or 3, and the code it makes is not for a debugger
+			if (OptimizationLevel < 2) reason = $"--jit cannot be used with --optimization-level {OptimizationLevel}: the compile step on the machine of the program optimizes at level 2 or 3";
+			else if (DebugInformation) reason = "--jit cannot be used with --debug: the code of the program is compiled on the machine it runs on, where no debug information is written for it";
 			else if (SourceOnly) reason = "--jit cannot be used with --output-type " + SourceOutputType + ": the package is made from what the build compiles";
 			else if (Toolchains.LlvmLibrary.Find() == null) reason = "--jit puts the LLVM of the toolset into the package, but " + Toolchains.LlvmLibrary.NotFound;
 			if (reason.Length != 0) return false;
@@ -205,20 +201,25 @@ public sealed class LlvmTargetDescription : TargetDescription
 
 	/// <summary>
 	/// The confirmed bugs of the LLVM of the run that this build can meet, each with the text of a warning
-	/// (DOCS.md has them with the versions they were seen with; none is worked around).
+	/// (DOCS.md has them with the versions they were seen with; none is worked around). Both are of the
+	/// levels from 1 up: LLVM 22.1.3 computes sveorv as 0 at -O1 and -O2 (Tests/Sve on the Cortex-A720), and
+	/// the funclet of Windows is written wrongly at every level (the C file of DOCS.md), which a program of
+	/// this target meets where LLVM has copied code with SVE values into a function with handlers: seen at
+	/// level 2 (Tests/Cryptography on the Nvidia N1X, which passes at 0 and 1), and level 1 is linked as one
+	/// program too.
 	/// </summary>
 	public IReadOnlyList<CompilerIssue> KnownIssues()
 	{
-		if (SourceOnly || Configuration != LlvmBuildConfiguration.Release || !Simd.IsSupported(InstructionSet.ArmSve)) return [];
+		if (SourceOnly || OptimizationLevel == 0 || !Simd.IsSupported(InstructionSet.ArmSve)) return [];
 		LlvmVersion llvm = Llvm;
 		var issues = new List<CompilerIssue>();
 		if (llvm.Major == 22)
 		{
-			issues.Add(new("llvm-sve-eorv", $"LLVM 22 ({llvm.Text}), which builds this program, has a known bug in release builds with SVE: the XOR of all elements of a vector (Sve.XorAcross) can come out as 0. LLVM 15 and 23 and a debug build do not have it (DOCS.md, --simd-extension)."));
+			issues.Add(new("llvm-sve-eorv", $"LLVM 22 ({llvm.Text}), which builds this program, has a known bug in optimized builds (--optimization-level 1 and higher) with SVE: the XOR of all elements of a vector (Sve.XorAcross) can come out as 0. LLVM 15 and 23 and --optimization-level 0 do not have it (DOCS.md, --simd-extension)."));
 		}
 		if (ForWindows && Architecture == TargetArchitecture.Arm64 && llvm.Major is 22 or 23)
 		{
-			issues.Add(new("llvm-sve-windows-funclet", $"LLVM {llvm.Major} ({llvm.Text}), which builds this program, has a known bug for Windows on ARM64 in release builds with SVE: an exception that passes a function with stack memory of a size known only at run time (stackalloc) can end the program (exit code 0xC00000AA). --compiler clang and a debug build do not have it (DOCS.md, --simd-extension)."));
+			issues.Add(new("llvm-sve-windows-funclet", $"LLVM {llvm.Major} ({llvm.Text}), which builds this program, has a known bug for Windows on ARM64 in optimized builds (--optimization-level 1 and higher) with SVE: an exception that passes a function with stack memory of a size known only at run time (stackalloc) can end the program (exit code 0xC00000AA). --compiler clang and --optimization-level 0 do not have it (DOCS.md, --simd-extension)."));
 		}
 		return issues;
 	}

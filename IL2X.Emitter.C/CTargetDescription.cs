@@ -62,12 +62,6 @@ public enum PortableGcRootingMode
 	Conservative
 }
 
-public enum CBuildConfiguration
-{
-	Debug,
-	Release
-}
-
 /// <summary>IDE project formats that can be generated next to the C code.</summary>
 public enum CIdeProject
 {
@@ -285,23 +279,26 @@ public sealed class CTargetDescription : TargetDescription
 	public static string BuiltOnItsSystem(PlatformDescription platform, string sourceType) =>
 		$"The C target builds a program for {platform.Id} on that system only; use --output-type {sourceType} to only write the code";
 
-	public CBuildConfiguration Configuration { get; set; } = CBuildConfiguration.Release;
-
 	/// <summary>
-	/// How far the C compiler optimizes a release build (<c>--optimization-level</c>): 2, the default, or 3,
-	/// the number behind -O of Clang and GCC and of the compilers of the hosted platforms. The C compiler of
-	/// Microsoft has no level above /O2.
+	/// How far the C compiler optimizes (<c>--optimization-level</c>): 0 to 3, 2 unless it is named, the number
+	/// behind -O of Clang and GCC and of the compilers of the hosted platforms (/Od, /O1 and /O2 of the C
+	/// compiler of Microsoft, which has no level above /O2). Level 0 is also the build without NDEBUG.
 	/// </summary>
 	public int OptimizationLevel { get; set; } = 2;
+
+	/// <summary>
+	/// Whether the build writes debug information for the generated code and the runtime (<c>--debug</c>):
+	/// -g, or /Zi and a .pdb beside the program with the C compiler of Microsoft. It changes nothing else
+	/// and goes with every <see cref="OptimizationLevel"/>.
+	/// </summary>
+	public bool DebugInformation { get; set; }
 
 	/// <summary>What keeps <see cref="OptimizationLevel"/> from being used for this build, or null.</summary>
 	public string? OptimizationProblem() => OptimizationProblemOf(Compiler);
 
 	private string? OptimizationProblemOf(CCompiler? compiler)
 	{
-		if (OptimizationLevel == 2) return null;
-		if (Configuration == CBuildConfiguration.Debug) return "--optimization-level is for release builds: a debug build is not optimized";
-		if (compiler == CCompiler.Msvc) return $"--optimization-level {OptimizationLevel} is not for the compiler msvc, whose highest level is the one of the default (/O2): use --compiler clang or --compiler llvm";
+		if (OptimizationLevel == 3 && compiler == CCompiler.Msvc) return $"--optimization-level {OptimizationLevel} is not for the compiler msvc, whose highest level is the one of the default (/O2): use --compiler clang or --compiler llvm";
 		return null;
 	}
 

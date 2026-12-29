@@ -81,7 +81,7 @@ internal static partial class TestCommand
 		                           Studio LLVM toolset on Windows, the one on the PATH on Linux and macOS),
 		                           in one layout. With it the options of a run are --tests, --filter, --gc
 		                           (portable, none), --gc-stress, --gc-roots, --platform, --arch,
-		                           --configuration, --optimization-level, --no-build-tests, --timeout,
+		                           --configuration, --optimization-level, --debug, --no-build-tests, --timeout,
 		                           --3rdparty, --simd-level, --simd-vector, --simd-extension, --no-simd,
 		                           --jit, --package, the pipeline options and --verbose: every other one is
 		                           an error.
@@ -99,7 +99,7 @@ internal static partial class TestCommand
 		                           directory is in (default: the environment variable IL2X_JAVA_HOME, then
 		                           java on the PATH, then JAVA_HOME). It has to be the release --target
 		                           names or a newer one. One per run: another Java is another run.
-		  --jit                    LLVM target, release builds: build every test with --jit and start it
+		  --jit                    LLVM target, optimization levels 2 and 3: build every test with --jit and start it
 		                           three times. The first start has to compile the program, the second and
 		                           third have to run it from the cache without compiling. The cache of the
 		                           run is Tests/out/jit/cache, emptied when the run starts.
@@ -116,8 +116,9 @@ internal static partial class TestCommand
 		                           nacl, pnacl). Same meaning as publish --platform. The tests of a system are
 		                           built on that system, and they run on this machine when its system is of
 		                           the version or a later one.
-		  --optimization-level <2|3>
-		                           How far a release build is optimized, see 'help publish' (default: 2).
+		  --optimization-level <0|1|2|3>
+		                           How far the tests are optimized, see 'help publish' (default: 2).
+		  --debug                  Build the tests with debug information, see 'help publish'.
 		  --arch <name>            The processor the tests are built for: x64, x86, arm64, arm, riscv64, or none
 		                           for a platform without a processor (wasm-2.0, asmjs, pnacl) (default: the one
 		                           of this machine, none for such a platform). The compiler of the run has to build for it here
@@ -147,7 +148,8 @@ internal static partial class TestCommand
 		                           --simd-level, --simd-vector and --simd-extension are dropped unread, with a
 		                           note. The run is the default one.
 		                           Always on for the hosted platforms, which have no intrinsics.
-		  --configuration <cfg>    debug or release (default: release).
+		  --configuration <cfg>    debug or release (default: release). debug is --debug
+		                           --optimization-level 0.
 		  --ide <vs>               Also generate IDE projects for every test.
 		  --no-build-tests         Do not rebuild the test programs with dotnet first.
 		  --timeout <seconds>      Time limit for one test run (default: 60).
@@ -296,7 +298,7 @@ internal static partial class TestCommand
 	/// </summary>
 	private static readonly HashSet<string> llvmOptions =
 	[
-		"--tests", "--filter", "--gc", "--gc-stress", "--gc-roots", "--platform", "-c", "--compiler", "--configuration", "--optimization-level", "--no-build-tests", "--timeout", "--3rdparty",
+		"--tests", "--filter", "--gc", "--gc-stress", "--gc-roots", "--platform", "-c", "--compiler", "--configuration", "--optimization-level", "--debug", "--no-build-tests", "--timeout", "--3rdparty",
 		"--simd-level", "--simd-vector", "--simd-extension", "--no-simd", "--jit", "--arch", "--package",
 		"--remove-bounds-checks", "--remove-null-checks", "--no-stack-nulling", "--no-inline", "--no-optimize", "-v", "--verbose"
 	];
@@ -310,11 +312,10 @@ internal static partial class TestCommand
 		var given = new List<string>();
 		string? javaHome = null;
 		var systemOptions = new SystemOptions();
-		int optimizationLevel = 2;
+		var buildOptions = new BuildOptions();
 		var collectors = new List<CGarbageCollector>();
 		var layouts = new List<bool>();
 		var simdOptions = new SimdOptions();
-		var configuration = CBuildConfiguration.Release;
 		var optimization = new OptimizationDescription();
 		var tools = new CToolLocations();
 		bool visualStudio = false;
@@ -338,14 +339,13 @@ internal static partial class TestCommand
 			if (CommandLine.TryParseToolLocation(option, reader, tools)) continue;
 			if (simdOptions.TryRead(option, reader)) continue;
 			if (systemOptions.TryRead(option, reader)) continue;
+			if (buildOptions.TryRead(option, reader)) continue;
 
 			switch (option)
 			{
 				case "--tests": testsDirectory = reader.Value(option); break;
 				case "--filter": filters.Add(reader.Value(option)); break;
 				case "--java-home": javaHome = reader.Value(option); break;
-				case "--configuration": configuration = CommandLine.ParseConfiguration(reader.Value(option)); break;
-				case "--optimization-level": optimizationLevel = CommandLine.ParseOptimizationLevel(reader.Value(option)); break;
 				case "--3rdparty": thirdParty = reader.Value(option); break;
 				case "--no-build-tests": buildTests = false; break;
 				case "-v" or "--verbose": verbose = true; break;
@@ -408,6 +408,8 @@ internal static partial class TestCommand
 			if (given.Count != 1) throw new UsageException("--package-results reads the results of a package and builds nothing: it takes no other option");
 			return CheckPackage(packageResults);
 		}
+
+		var (optimizationLevel, debugInformation) = buildOptions.Resolve();
 
 		// what the tests are compiled to and built for: read together, since each of the options depends on the others
 		var system = systemOptions.Resolve();
@@ -472,8 +474,8 @@ internal static partial class TestCommand
 			var probe = new LlvmTargetDescription
 			{
 				Jit = jit,
-				Configuration = configuration == CBuildConfiguration.Debug ? LlvmBuildConfiguration.Debug : LlvmBuildConfiguration.Release,
 				OptimizationLevel = optimizationLevel,
+				DebugInformation = debugInformation,
 				Platform = platform,
 				Architecture = architecture
 			};
@@ -510,7 +512,7 @@ internal static partial class TestCommand
 				return 1;
 			}
 			// a level the compiler does not have is an error of the run, not of every test
-			if (new CTargetDescription { Compiler = named.Value, Platform = platform, Configuration = configuration, OptimizationLevel = optimizationLevel }.OptimizationProblem() is { } noLevel)
+			if (new CTargetDescription { Compiler = named.Value, Platform = platform, OptimizationLevel = optimizationLevel }.OptimizationProblem() is { } noLevel)
 			{
 				Console.Error.WriteLine("error: " + noLevel);
 				return 1;
@@ -575,7 +577,7 @@ internal static partial class TestCommand
 			}
 			var ofRun = new LlvmTargetDescription
 			{
-				Configuration = configuration == CBuildConfiguration.Debug ? LlvmBuildConfiguration.Debug : LlvmBuildConfiguration.Release,
+				OptimizationLevel = optimizationLevel,
 				Platform = platform,
 				Architecture = architecture,
 				Simd = simd
@@ -586,7 +588,7 @@ internal static partial class TestCommand
 		{
 			// and the known bugs of the compiler of the run, which the tests that meet them fail with
 			var ofRun = CToolchain.Create(compiler.Value, options);
-			issuesOfRun = ofRun.KnownIssues(configuration, simd, optimizationLevel);
+			issuesOfRun = ofRun.KnownIssues(simd, optimizationLevel);
 		}
 		foreach (var issue in issuesOfRun) Console.WriteLine("warning: " + issue.Text);
 
@@ -691,8 +693,8 @@ internal static partial class TestCommand
 					{
 						GarbageCollector = variant.GarbageCollector,
 						SingleFile = variant.SingleFile,
-						Configuration = configuration,
 						OptimizationLevel = optimizationLevel,
+						DebugInformation = debugInformation,
 						GcStress = options.GcStress,
 						Tools = tools,
 						Architecture = architecture,
@@ -745,8 +747,8 @@ internal static partial class TestCommand
 						GarbageCollector = CommandLine.ToLlvmGarbageCollector(variant.GarbageCollector),
 						GcStress = options.GcStress,
 						PreciseRoots = preciseRoots,
-						Configuration = configuration == CBuildConfiguration.Debug ? LlvmBuildConfiguration.Debug : LlvmBuildConfiguration.Release,
 						OptimizationLevel = optimizationLevel,
+						DebugInformation = debugInformation,
 						Platform = platform,
 						Architecture = architecture,
 						Simd = simd,
@@ -813,7 +815,7 @@ internal static partial class TestCommand
 					// run, and for a library of the LLVM target with Clang, which is what builds that target.
 					var hostToolchain = cTarget != null && compiler is CCompiler hostCompiler ? CToolchain.Create(hostCompiler, cTarget)
 						: CToolchain.Create(CCompiler.Clang, new CTargetDescription { Tools = tools, Architecture = architecture, Platform = platform });
-					var hostBuild = BuildLibraryHost(test, builtLibrary, hostToolchain, configuration, platform, architecture);
+					var hostBuild = BuildLibraryHost(test, builtLibrary, hostToolchain, optimizationLevel, debugInformation, platform, architecture);
 					if (hostBuild.Success) executable = hostBuild.ExecutablePath;
 					else result.Diagnostics.Error($"The host application of the library ({Path.GetFileName(test.LibraryHost)}) was not built:\n{hostBuild.Output.Trim()}");
 				}
@@ -1451,7 +1453,7 @@ internal static partial class TestCommand
 	/// library is copied next to the host, which looks for it there when it runs: Windows does that by
 	/// itself, and on Linux and macOS the host is given a run path that names its own directory.
 	/// </summary>
-	private static CBuildResult BuildLibraryHost(TestCase test, BuiltLibrary library, CToolchain toolchain, CBuildConfiguration configuration, PlatformDescription platform, TargetArchitecture architecture)
+	private static CBuildResult BuildLibraryHost(TestCase test, BuiltLibrary library, CToolchain toolchain, int optimizationLevel, bool debugInformation, PlatformDescription platform, TargetArchitecture architecture)
 	{
 		string directory = Path.Combine(Path.GetDirectoryName(library.Path)!, "host");
 		var request = new CBuildRequest
@@ -1459,7 +1461,9 @@ internal static partial class TestCommand
 			Name = test.Name,
 			ObjectDirectory = Path.Combine(directory, "obj"),
 			OutputDirectory = directory,
-			Configuration = configuration,
+			// the level of the run up to 2, which every compiler has
+			OptimizationLevel = Math.Min(optimizationLevel, 2),
+			DebugInformation = debugInformation,
 			// the host starts a thread of its own
 			Threads = true
 		};

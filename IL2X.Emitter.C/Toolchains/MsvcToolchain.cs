@@ -62,8 +62,8 @@ internal sealed class MsvcToolchain : CToolchain
 	/// </summary>
 	private VisualStudioEnvironment? Environment(out string? problem) => VisualStudioEnvironment.For(Architecture, Platform, CompilerVersion, out problem);
 
-	public override IReadOnlyList<CompilerIssue> KnownIssues(CBuildConfiguration configuration, SimdDescription simd, int optimizationLevel) =>
-		Environment(out _)?.KnownCompilerIssues(configuration == CBuildConfiguration.Release) ?? [];
+	public override IReadOnlyList<CompilerIssue> KnownIssues(SimdDescription simd, int optimizationLevel) =>
+		Environment(out _)?.KnownCompilerIssues(optimizationLevel) ?? [];
 
 	protected override string ToolsKey => Environment(out _)?.ToolsVersion ?? "";
 
@@ -173,8 +173,13 @@ internal sealed class MsvcToolchain : CToolchain
 
 	// ---- the options of a build, which Build runs and Describe writes down ----
 
-	/// <summary>How far the code is optimized.</summary>
-	private static string Optimization(CBuildRequest request) => request.Configuration == CBuildConfiguration.Release ? "/O2 /DNDEBUG" : "/Od /Zi /FS";
+	/// <summary>
+	/// How far the code is optimized, and the debug information: /Od, /O1 or /O2 for the levels 0 to 2 (cl has
+	/// none above), NDEBUG from level 1 up, and for debug information /Zi with /FS, which lets the compilers
+	/// that /MP starts write one .pdb.
+	/// </summary>
+	private static string Optimization(CBuildRequest request) =>
+		(request.OptimizationLevel switch { 0 => "/Od", 1 => "/O1 /DNDEBUG", _ => "/O2 /DNDEBUG" }) + (request.DebugInformation ? " /Zi /FS" : "");
 
 	/// <summary>What third party code is compiled with, up to its include directories and definitions.</summary>
 	private static string ThirdPartyOptions(string optimization) => "/nologo /c /MP /W0 " + optimization;
@@ -186,7 +191,7 @@ internal sealed class MsvcToolchain : CToolchain
 		// MSVC has no C89 or C99 switch: C89 is its default C, and /std:c11 is the first that includes C99.
 		string standard = request.CStandard == CLanguageStandard.C99 ? " /std:c11" : "";
 		return "/nologo /c /TC /MP /W3 /wd4723 /D_CRT_SECURE_NO_WARNINGS" + standard + " " + BigObjects + " " + optimization
-			+ (request.Configuration == CBuildConfiguration.Release ? " " + OptimizeHugeFunctions : "")
+			+ (request.OptimizationLevel >= 1 ? " " + OptimizeHugeFunctions : "")
 			+ SimdOptions(request.Simd);
 	}
 
@@ -196,12 +201,12 @@ internal sealed class MsvcToolchain : CToolchain
 
 	/// <summary>What cl is given for the link in front of the name of its output, with a space behind it.</summary>
 	private static string LinkOptions(CBuildRequest request) =>
-		"/nologo " + (request.Configuration == CBuildConfiguration.Release ? "" : "/Zi ") + (request.Output == OutputKind.DynamicLibrary ? "/LD " : "");
+		"/nologo " + (request.DebugInformation ? "/Zi " : "") + (request.Output == OutputKind.DynamicLibrary ? "/LD " : "");
 
 	/// <summary>What the linker is given, behind the object files and the libraries; <paramref name="importLibrary"/> is the file of the import library of a DLL.</summary>
 	private string LinkerOptions(CBuildRequest request, string importLibrary) =>
 		" /link /INCREMENTAL:NO" + Subsystem + (request.Output == OutputKind.DynamicLibrary ? " /IMPLIB:\"" + importLibrary + "\"" : "")
-		+ (request.Configuration == CBuildConfiguration.Release ? " /OPT:REF /OPT:ICF" : " /DEBUG");
+		+ (request.OptimizationLevel >= 1 ? " /OPT:REF /OPT:ICF" : "") + (request.DebugInformation ? " /DEBUG" : "");
 
 	public override IEnumerable<string> DescribedDefines(CBuildRequest request) => VisualStudioEnvironment.DefinesFor(Platform);
 
