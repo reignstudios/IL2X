@@ -237,6 +237,26 @@ namespace System.Threading.Tasks
 			return copy;
 		}
 
+		private static Task[] Copy(ReadOnlySpan<Task> tasks)
+		{
+			var copy = new Task[tasks.Length];
+			for (int i = 0; i != tasks.Length; ++i)
+			{
+				copy[i] = tasks[i] ?? throw new ArgumentException("The tasks argument included a null value.", "tasks");
+			}
+			return copy;
+		}
+
+		private static Task<TResult>[] Copy<TResult>(ReadOnlySpan<Task<TResult>> tasks)
+		{
+			var copy = new Task<TResult>[tasks.Length];
+			for (int i = 0; i != tasks.Length; ++i)
+			{
+				copy[i] = tasks[i] ?? throw new ArgumentException("The tasks argument included a null value.", "tasks");
+			}
+			return copy;
+		}
+
 		private static Task[] Copy(IEnumerable<Task> tasks)
 		{
 			if (tasks == null) throw new ArgumentNullException("tasks");
@@ -255,6 +275,12 @@ namespace System.Threading.Tasks
 		/// and runs to completion otherwise.
 		/// </summary>
 		public static Task WhenAll(params Task[] tasks) => WhenAllCore(Copy(tasks));
+
+		/// <summary>
+		/// Like <see cref="WhenAll(Task[])"/>. The form a call with the tasks written out is compiled to since
+		/// C# 13 (<c>Task.WhenAll(first, second)</c>), which needs no array for them.
+		/// </summary>
+		public static Task WhenAll(params ReadOnlySpan<Task> tasks) => WhenAllCore(Copy(tasks));
 
 		public static Task WhenAll(IEnumerable<Task> tasks)
 		{
@@ -282,6 +308,8 @@ namespace System.Threading.Tasks
 			}
 			return WhenAllCore(copy);
 		}
+
+		public static Task<TResult[]> WhenAll<TResult>(params ReadOnlySpan<Task<TResult>> tasks) => WhenAllCore(Copy(tasks));
 
 		public static Task<TResult[]> WhenAll<TResult>(IEnumerable<Task<TResult>> tasks)
 		{
@@ -370,6 +398,9 @@ namespace System.Threading.Tasks
 		/// </summary>
 		public static Task<Task> WhenAny(params Task[] tasks) => WhenAnyCore(Copy(tasks));
 
+		/// <summary>Like <see cref="WhenAny(Task[])"/>; see <see cref="WhenAll(ReadOnlySpan{Task})"/>.</summary>
+		public static Task<Task> WhenAny(params ReadOnlySpan<Task> tasks) => WhenAnyCore(Copy(tasks));
+
 		public static Task<Task> WhenAny(Task task1, Task task2)
 		{
 			if (task1 == null) throw new ArgumentNullException("task1");
@@ -393,6 +424,8 @@ namespace System.Threading.Tasks
 			}
 			return WhenAnyCore(copy);
 		}
+
+		public static Task<Task<TResult>> WhenAny<TResult>(params ReadOnlySpan<Task<TResult>> tasks) => WhenAnyCore(Copy(tasks));
 
 		public static Task<Task<TResult>> WhenAny<TResult>(Task<TResult> task1, Task<TResult> task2)
 		{

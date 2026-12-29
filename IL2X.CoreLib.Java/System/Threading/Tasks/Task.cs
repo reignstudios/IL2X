@@ -575,6 +575,21 @@ namespace System.Threading.Tasks
 			WaitAll(tasks, Timeout.Infinite, CancellationToken.None);
 		}
 
+		/// <summary>
+		/// Like <see cref="WaitAll(Task[])"/>. The form a call with the tasks written out is compiled to since
+		/// C# 13 (<c>Task.WaitAll(first, second)</c>).
+		/// </summary>
+		public static void WaitAll(params ReadOnlySpan<Task> tasks)
+		{
+			WaitAll(tasks.ToArray(), Timeout.Infinite, CancellationToken.None);
+		}
+
+		public static void WaitAll(IEnumerable<Task> tasks, CancellationToken cancellationToken = default)
+		{
+			if (tasks == null) throw new ArgumentNullException("tasks");
+			WaitAll(new List<Task>(tasks).ToArray(), Timeout.Infinite, cancellationToken);
+		}
+
 		public static bool WaitAll(Task[] tasks, TimeSpan timeout)
 		{
 			return WaitAll(tasks, SyncNative.ToMilliseconds(timeout, "timeout"), CancellationToken.None);

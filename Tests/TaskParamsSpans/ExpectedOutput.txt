@@ -1,0 +1,17 @@
+WaitAll: 3
+WaitAll of a list: True
+WaitAll failed: 1 in a task
+WhenAll: True True True
+WhenAll<int>: 10,20,30
+WhenAll of a span: 5,6
+WhenAll of none: True
+WhenAll<int> of none: 0
+WhenAll failed: first, 2 exceptions, Faulted
+WhenAny<int>: True 42
+WhenAny: True
+WhenAny of a span: True
+WhenAll with null: ArgumentException tasks
+WhenAny with null: ArgumentException tasks
+WhenAny of none: ArgumentException tasks
+WhenAll of a list: 100,200
+WhenAll of an array: 100,200
