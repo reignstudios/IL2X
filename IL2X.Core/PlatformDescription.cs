@@ -313,11 +313,16 @@ public sealed class PlatformDescription : IEquatable<PlatformDescription>
 	/// <summary>
 	/// What keeps a program for this platform from being written as <paramref name="output"/>
 	/// (<c>--output-type</c>, <c>--output-library</c>), or null when there is nothing: a library of either
-	/// kind, for a platform that builds none (<see cref="BuildsLibraries"/>).
+	/// kind, for a platform that builds none (<see cref="BuildsLibraries"/>). The code of a library is
+	/// written for such a platform all the same (<paramref name="sourceOnly"/>, <c>--output-type
+	/// library-source</c>), in the static form: a host application of the platform is compiled and linked
+	/// with it, and nothing there loads a library when it runs.
 	/// </summary>
-	public string? ProblemWith(OutputKind output) =>
+	public string? ProblemWith(OutputKind output, bool sourceOnly = false) =>
 		output == OutputKind.Executable || BuildsLibraries ? null
-			: $"--output-type library is not for the platform {Id}: the hosted platforms ({string.Join(", ", All.Where(platform => platform.IsHosted).Select(platform => platform.SystemName).Distinct())}) build executables only. A library is for Windows, Linux and macOS (the C compilers and --compiler llvm) and for the Java target (--compiler javac)";
+			: sourceOnly ? output == OutputKind.StaticLibrary ? null
+				: $"--output-library dynamic is not for the platform {Id}: the source code of a library for a hosted platform ({string.Join(", ", All.Where(platform => platform.IsHosted).Select(platform => platform.SystemName).Distinct())}) is the static form, which a host application is compiled and linked with, also without --output-library"
+			: $"--output-type library is not for the platform {Id}: the hosted platforms ({string.Join(", ", All.Where(platform => platform.IsHosted).Select(platform => platform.SystemName).Distinct())}) build executables only. A library is for Windows, Linux and macOS (the C compilers and --compiler llvm) and for the Java target (--compiler javac). For a hosted platform the source code of a library can be written: --output-type library-source";
 
 	public bool Equals(PlatformDescription? other) => other != null && Id == other.Id;
 	public override bool Equals(object? obj) => Equals(obj as PlatformDescription);

@@ -175,6 +175,15 @@ public abstract class TargetDescription
 	/// </summary>
 	public bool SourceOnly { get; set; }
 
+	/// <summary>
+	/// Whether the host application of a library of this target can call it from several threads, which is
+	/// what makes a library with an exported method a program with threads whatever its own code starts
+	/// (<see cref="Analysis.ThreadStarts.CanStartThreads"/>). False where the platform has one thread and
+	/// the threads of a program are emulated (asm.js): a host there calls from that one thread, and only a
+	/// program that starts threads itself is built with the emulation (a decision of the owner, 2026-12-28).
+	/// </summary>
+	public virtual bool HostHasThreads => true;
+
 	/// <summary>The value of <c>--output-type</c> that writes the source of what this run is to build, for messages.</summary>
 	public string SourceOutputType => IsLibrary ? "library-source" : "exe-source";
 

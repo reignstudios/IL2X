@@ -47,7 +47,7 @@ public sealed partial class CEmitter : IEmitter
 
 		// Asm.js + reachable Thread.Start (il2x_thread_start): logical-thread emulation (no pthreads)
 		// and resumable method emit. Programs that never start threads stay on today's emit/runtime.
-		bool canStartThreads = CEmitState.ProgramCanStartThreads(context.Program);
+		bool canStartThreads = CEmitState.ProgramCanStartThreads(context.Program, target);
 		if (target.Compiler == CCompiler.AsmJs && canStartThreads)
 			target.ThreadEmulation = true;
 
@@ -1531,7 +1531,7 @@ public sealed partial class CEmitter : IEmitter
 	/// (il2x_thread_start), matching CoreLib; CurrentThread / Sleep alone do not count. Also err towards on if
 	/// emit pulled in il2x_thread.h (a start call was generated) even when the early scan missed it.
 	/// </summary>
-	private bool BuiltWithThreads => CEmitState.ProgramCanStartThreads(state.Program)
+	private bool BuiltWithThreads => CEmitState.ProgramCanStartThreads(state.Program, target)
 		|| units.Any(unit => unit.NativeHeaders.Contains(CRuntimeFiles.ThreadHeader));
 
 	/// <summary>

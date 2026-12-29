@@ -290,8 +290,33 @@ internal sealed class HostedToolchain : CToolchain
 		{
 			file.Line("Collect the object files in the library:");
 			file.Item(archiver + " rcs lib" + request.Name + ".a <object files>");
-			file.Line("A host application is a program of the platform, compiled with the options above where it includes il2x_library.h. Its link is given the library and, behind it:");
+			file.Line("IL2X builds no library for this platform: these two steps are what its tools do with the code, and a host application can as well compile the C files with its own.");
+			file.Line("A host application is a program of the platform. Its link is given the library, or the object files, and behind them what the link of a program of IL2X gets:");
 			file.Item(BuildSettingsFile.Flags(linkOptions));
+			if (emscripten)
+			{
+				file.Line("-sENVIRONMENT names where the script runs, and the sizes of memory and stack are those IL2X gives a program: a host application sets its own.");
+			}
+			if (compiler == CCompiler.Wasm && request.Threads)
+			{
+				file.Line("The code is built with threads, so every C file of the host application is compiled with -pthread too, and its memory is shared: a browser allows that only on a page that is cross-origin isolated.");
+			}
+			if (compiler == CCompiler.AsmJs)
+			{
+				file.Line(request.ThreadEmulation
+					? "The program starts threads, and asm.js has one: its threads are emulated, and they run inside IL2X_Main and the exported methods, on the thread that calls those."
+					: "asm.js has one thread, and the code is built without threads: the host application calls it from that thread.");
+			}
+			if (compiler != CCompiler.Wasm || !request.Threads)
+			{
+				file.Line(compiler is CCompiler.NaCl or CCompiler.PNaCl
+					? "IL2X_Main returns when Main has returned. A host application that goes on meanwhile calls it on a thread of its own."
+					: "IL2X_Main returns when Main has returned, and nothing else of the script runs until then: on the one thread a host application can call IL2X_Shutdown or an exported method only from a function of its own that the program calls.");
+			}
+			else
+			{
+				file.Line("IL2X_Main returns when Main has returned. A host application that goes on meanwhile calls it on a thread of its own (a pthread, which is a worker).");
+			}
 		}
 		else
 		{
@@ -304,9 +329,11 @@ internal sealed class HostedToolchain : CToolchain
 		}
 		if (compiler == CCompiler.PNaCl)
 		{
-			file.Line("The linked file is bitcode. Make the portable executable of it, and of that the program for sel_ldr:");
-			file.Item("pnacl-finalize " + request.Name + ".bc -o " + request.Name + ".pexe");
-			file.Item("pnacl-translate " + PNaClTranslateOptions + " " + request.Name + ".pexe -o " + request.Name + ".nexe");
+			// of a library the linked file is the one of the host application
+			string linked = request.Output == OutputKind.Executable ? request.Name : "<host application>";
+			file.Line((request.Output == OutputKind.Executable ? "The linked file is bitcode." : "The linked file of the host application is bitcode.") + " Make the portable executable of it, and of that the program for sel_ldr:");
+			file.Item("pnacl-finalize " + linked + ".bc -o " + linked + ".pexe");
+			file.Item("pnacl-translate " + PNaClTranslateOptions + " " + linked + ".pexe -o " + linked + ".nexe");
 		}
 		if (emscripten && request.DataFiles.Count != 0)
 		{

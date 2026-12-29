@@ -298,8 +298,9 @@ internal sealed class OutputOptions
 		if (kind != null && system.Target == EmitTarget.Java) throw new UsageException("--output-library cannot be used with --compiler javac: a library of the Java target is a jar, which is one kind");
 		if (!isLibrary) return OutputKind.Executable;
 
-		var output = kind ?? OutputKind.DynamicLibrary;
-		if (system.Platform.ProblemWith(output) is { } noLibrary) throw new UsageException(noLibrary);
+		// the code of a library for a platform that builds none is the static form, the one a host of such a platform can use
+		var output = kind ?? (SourceOnly && !system.Platform.BuildsLibraries ? OutputKind.StaticLibrary : OutputKind.DynamicLibrary);
+		if (system.Platform.ProblemWith(output, SourceOnly) is { } noLibrary) throw new UsageException(noLibrary);
 		return output;
 	}
 }

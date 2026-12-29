@@ -183,7 +183,7 @@ public sealed class CTargetDescription : TargetDescription
 			reason = platformProblem;
 			return false;
 		}
-		if (Platform.ProblemWith(Output) is { } outputProblem)
+		if (Platform.ProblemWith(Output, SourceOnly) is { } outputProblem)
 		{
 			reason = outputProblem;
 			return false;
@@ -264,6 +264,9 @@ public sealed class CTargetDescription : TargetDescription
 	/// compiler has a setjmp that costs the same wherever it is called, and keeps one per entry of a region.
 	/// </summary>
 	public bool SetjmpPerCall => Compiler == CCompiler.AsmJs;
+
+	/// <summary>asm.js has one thread, and the threads of a program are emulated there: the exported methods of a library do not make it a program with threads.</summary>
+	public override bool HostHasThreads => Compiler != CCompiler.AsmJs;
 
 	/// <summary>
 	/// Sets <see cref="PortableGcRooting"/> from <see cref="PortableGcRootingForCompiler"/> unless

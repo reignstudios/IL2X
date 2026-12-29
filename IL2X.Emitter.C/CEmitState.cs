@@ -53,7 +53,7 @@ internal sealed class CEmitState
 	/// <c>Sleep</c>, …) does not count. When uncertain, callers should treat a positive
 	/// <see cref="CUnit"/> <c>il2x_thread.h</c> include from a start call as on as well.
 	/// </summary>
-	public static bool ProgramCanStartThreads(CompiledProgram program) => ThreadStarts.CanStartThreads(program.Methods);
+	public static bool ProgramCanStartThreads(CompiledProgram program, CTargetDescription target) => ThreadStarts.CanStartThreads(program.Methods, target.HostHasThreads);
 
 	// ---- SIMD vectors ----
 

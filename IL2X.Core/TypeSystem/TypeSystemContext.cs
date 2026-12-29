@@ -139,6 +139,9 @@ public sealed partial class TypeSystemContext
 	/// <summary>Whether the program is built as a library a host application runs (<see cref="TargetDescription.IsLibrary"/>).</summary>
 	public bool IsLibrary { get; init; }
 
+	/// <summary>Whether the host of a library can call it from several threads (<see cref="TargetDescription.HostHasThreads"/>).</summary>
+	public bool HostHasThreads { get; init; } = true;
+
 	private InteropStubGenerator? interop;
 
 	/// <summary>Generates the methods that call native functions and the entry points native code calls (P/Invoke, delegates as function pointers).</summary>

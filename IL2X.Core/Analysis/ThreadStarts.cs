@@ -20,9 +20,11 @@ public static class ThreadStarts
 	/// ThreadPool/Task/Timer paths that call them. Merely using <c>Thread</c> (<c>CurrentThread</c>,
 	/// <c>Sleep</c>, …) does not count. A library with a method its host calls by name
 	/// (<see cref="ResolvedMethod.ExportName"/>) is a program with threads as well, whatever its own code
-	/// starts: the host may call such a method from any of its threads, and from several at once.
+	/// starts: the host may call such a method from any of its threads, and from several at once. Not where
+	/// a host has one thread (<paramref name="hostHasThreads"/>, <see cref="TargetDescription.HostHasThreads"/>):
+	/// there only the code of the program makes it one with threads.
 	/// </summary>
-	public static bool CanStartThreads(IEnumerable<ResolvedMethod> methods)
+	public static bool CanStartThreads(IEnumerable<ResolvedMethod> methods, bool hostHasThreads = true)
 	{
 		foreach (var method in methods)
 		{
@@ -35,7 +37,7 @@ public static class ThreadStarts
 				return true;
 
 			// the threads of a host
-			if (method.ExportName != null)
+			if (hostHasThreads && method.ExportName != null)
 				return true;
 		}
 		return false;
