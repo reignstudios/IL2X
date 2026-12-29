@@ -41,6 +41,14 @@ internal sealed class LlvmEmitState
 	public bool PreciseRoots => PortableGc && Target.PreciseRoots;
 
 	/// <summary>
+	/// A thread that leaves for native code saves its registers through a function without a frame, which
+	/// the method itself calls (<c>IL2X_GC_NATIVE_CAPTURE</c> of il2x_gc.h): where the collector reads the
+	/// stacks, on every processor this target builds for. <c>--define IL2X_GC_NO_NATIVE_CAPTURE</c> builds
+	/// the runtime without it, and il2x_layout_check.c does not compile when the two disagree.
+	/// </summary>
+	public bool NativeCapture => !PreciseRoots && !Target.Defines.Contains("IL2X_GC_NO_NATIVE_CAPTURE");
+
+	/// <summary>
 	/// Negative control of <see cref="PreciseRoots"/> (<c>--define IL2X_GC_NEG_NO_ROOT_SLOTS</c>): every frame
 	/// says that it has no slots, so a collection frees what only a variable of a method refers to.
 	/// </summary>

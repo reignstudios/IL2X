@@ -1,0 +1,4 @@
+collections while 4 threads came back from native code: 2000
+threads that moved nothing: 0
+objects that were lost: 0
+threads that ended: 4

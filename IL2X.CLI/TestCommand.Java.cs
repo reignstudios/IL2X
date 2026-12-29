@@ -70,6 +70,7 @@ internal static partial class TestCommand
 		["GcDirectoryOutOfMemory"] = OwnCollector,
 		["GcMutatorBench"] = OwnCollector,
 		["GcNativeHeapBusy"] = OwnCollector,
+		["GcNativeReturns"] = OwnCollector,
 		["GcPageTableGrowth"] = OwnCollector,
 		["GcThreadPools"] = OwnCollector,
 		["GcTransitions"] = OwnCollector,

@@ -127,6 +127,67 @@ __declspec(dllimport) unsigned long __stdcall GetTickCount(void);
 #define IL2X_GC_FULL_BARRIER() ((void)0)
 #endif
 
+/*
+ * ---- Who pays for that barrier ----
+ *
+ * A thread that says it runs again (il2x_gc_set_running) stores its state and then reads whether a
+ * collection asks it to stop; the collector stores its request and then reads the states. One of the two
+ * has to see the other's store, which a processor promises only with a full barrier between the store
+ * and the read. At the thread that is one slow instruction every time it comes back from native code
+ * (4 to 8 ns on x64), at the collector it is once in a collection.
+ *
+ * IL2X_GC_COLLECTOR_FLUSHES: the collector pays, as in .NET. After it has stored its request it asks the
+ * system to run a barrier on every processor that runs a thread of this process (il2x_gc_flush_others),
+ * and the threads have none. For each other thread there is then a moment, after the request was stored,
+ * at which all it had stored was visible: a store of "running" before that moment is one the collector
+ * reads, and a read of the request after it finds the request.
+ *
+ *   Windows from Vista on   FlushProcessWriteBuffers. Windows XP has no such call, so a program for
+ *                           win-xp keeps the barrier at the thread (the platform decides, il2x_platform.h).
+ *   Linux on x64 and ARM64  membarrier (private, expedited), which a process has to register for. A
+ *                           system that refuses the registration (a sandbox that filters the call, a
+ *                           kernel built without it) leaves the barrier at the thread:
+ *                           il2x_gc_barrier_here, set once before the program has a second thread.
+ *   everything else         the barrier at the thread. RISC-V: the kernel's membarrier lacked a barrier
+ *                           there when a processor changed address spaces, before a fix of late 2023.
+ *                           macOS has no call that promises it.
+ *
+ * --define IL2X_GC_NO_COLLECTOR_FLUSH puts the barrier back at the threads everywhere (to compare).
+ * Negative control: --define IL2X_GC_NEG_NO_FLUSH leaves the flush out and the threads without a
+ * barrier, so nothing holds the two apart. A processor then shows the fault once in very many
+ * collections (none in 200,000 on a Core i7-12700K), so the control also makes it long enough to be
+ * seen: a thread that comes back from native code reads the request, waits, and only then stores that
+ * it runs (il2x_gc_native_leave), which is the order a processor may give the two without a barrier.
+ */
+#if defined(IL2X_THREADS) && !defined(IL2X_GC_NO_COLLECTOR_FLUSH)
+#if defined(_WIN32) && IL2X_WINDOWS_HAS(0x0600)
+#define IL2X_GC_COLLECTOR_FLUSHES 1
+#define IL2X_GC_FLUSH_WINDOWS 1
+#elif defined(__linux__) && (defined(__x86_64__) || defined(__aarch64__)) && !defined(__EMSCRIPTEN__) && !defined(__native_client__)
+#define IL2X_GC_COLLECTOR_FLUSHES 1
+#define IL2X_GC_FLUSH_LINUX 1
+#endif
+#endif
+#if defined(IL2X_GC_FLUSH_WINDOWS)
+#define IL2X_GC_RUNS_BARRIER() ((void)0)
+#elif defined(IL2X_GC_FLUSH_LINUX)
+static int il2x_gc_barrier_here = 1;
+#define IL2X_GC_RUNS_BARRIER() do { if (il2x_gc_barrier_here) IL2X_GC_FULL_BARRIER(); } while (0)
+#else
+#define IL2X_GC_RUNS_BARRIER() IL2X_GC_FULL_BARRIER()
+#endif
+
+/*
+ * In front of the store that says a thread has stopped: whoever reads that state also reads everything
+ * the thread stored before it. x86 keeps the stores of a processor in their order, so nothing is needed
+ * there; elsewhere this is the full barrier.
+ */
+#if defined(__x86_64__) || defined(_M_X64) || defined(__i386__) || defined(_M_IX86)
+#define IL2X_GC_STOPS_BARRIER() ((void)0)
+#else
+#define IL2X_GC_STOPS_BARRIER() IL2X_GC_FULL_BARRIER()
+#endif
+
 #define IL2X_GC_PAGE_SHIFT 12
 #define IL2X_GC_PAGE_SIZE ((size_t)1 << IL2X_GC_PAGE_SHIFT)
 #define IL2X_GC_PAGE_BUCKETS_AT_START 1024 /* a power of two, as every size of the table is */
@@ -280,6 +341,27 @@ typedef struct il2x_gc_root_range
  * stopped: the collector reads it then. A thread that comes out of a stop and has to stop again before
  * it ran any code of the program keeps what it left: nothing has changed for the code that stopped,
  * and the collector it stops for may have begun to read.
+ *
+ * ---- Leaving for native code ----
+ *
+ * A call of native code is a stop like the others, and the one that has to be cheap: a program that
+ * draws with a native library makes thousands of them in a frame. setjmp and the copy of the words above
+ * sp cost 15 to 25 ns for each call. Where the runtime has il2x_gc_native_capture for the processor and
+ * the compiler (IL2X_GC_NATIVE_CAPTURE, il2x_gc.h), the thread leaves in their place
+ *
+ *   registers  every register a called function has to keep, as it is in the function that makes the
+ *              native call (native: 1), and sp is the stack pointer of that function.
+ *
+ * Nothing has to be copied then, because nothing stands between that function and the capture:
+ * il2x_gc_native_capture has no frame and is called by the code that makes the native call itself, so
+ * a register it stores is either a value of that function, or one of a caller further out that no
+ * function on the way has saved, and what the functions on the way have saved lies in their frames,
+ * which are above sp and live for the whole call. The native function saves what it changes of these
+ * registers somewhere below sp, where nobody looks, and that is why they have to be left here.
+ * il2x_gc_native_capture is machine code, not C: a C function may use a register before it stores it.
+ *
+ * Negative control: --define IL2X_GC_NEG_NATIVE_REGISTERS has the collector not read them
+ * (NativeCallRoots then loses objects).
  */
 #define IL2X_GC_PARK_KEPT_WORDS 256
 /*
@@ -306,6 +388,10 @@ typedef struct il2x_gc_parked
 	jmp_buf jmp;
 	unsigned kept_count;
 	void* kept[IL2X_GC_PARK_KEPT_WORDS];
+#if defined(IL2X_GC_NATIVE_CAPTURE)
+	int native;
+	void* registers[IL2X_GC_NATIVE_REGISTERS];
+#endif
 } il2x_gc_parked;
 #endif
 
@@ -347,7 +433,18 @@ typedef struct il2x_gc_thread
 #if defined(IL2X_GC_HAS_STACK_SCAN)
 	void* stack_lo;                  /* lowest address of the stack reservation */
 	void* stack_hi;                  /* one past the highest stack address */
-	void* parked_sp;                 /* SP from deeper non-inlined callee after setjmp */
+#if defined(IL2X_GC_NATIVE_CAPTURE)
+	/*
+	 * native_state, parked_sp and parked_registers are what il2x_gc_native_capture is given and writes,
+	 * in this order and with nothing in between (il2x_gc_native_layout_* below hold the compiler to it).
+	 */
+	void* native_state;              /* the address of state */
+#endif
+	void* parked_sp;                 /* SP from deeper non-inlined callee after setjmp, or of the function that left for native code */
+#if defined(IL2X_GC_NATIVE_CAPTURE)
+	void* parked_registers[IL2X_GC_NATIVE_REGISTERS];
+	int parked_native;               /* the thread left parked_registers: parked_jmp and parked_kept are of an older stop */
+#endif
 	void* diag_above;                /* collector: only scan stack strictly above this */
 	jmp_buf parked_jmp;              /* register spills only — never longjmp'd */
 	unsigned parked_kept_count;      /* see il2x_gc_parked */
@@ -370,6 +467,13 @@ typedef struct il2x_gc_thread
 	unsigned parked_frame_count;
 #endif
 } il2x_gc_thread;
+
+#if defined(IL2X_GC_NATIVE_CAPTURE)
+/* what the machine code of il2x_gc_native_capture relies on: a compiler that lays it out otherwise does not compile this */
+typedef char il2x_gc_native_layout_sp[offsetof(il2x_gc_thread, parked_sp) == offsetof(il2x_gc_thread, native_state) + sizeof(void*) ? 1 : -1];
+typedef char il2x_gc_native_layout_registers[offsetof(il2x_gc_thread, parked_registers) == offsetof(il2x_gc_thread, native_state) + 2 * sizeof(void*) ? 1 : -1];
+typedef char il2x_gc_native_layout_state[IL2X_GC_STATE_BLOCKING == 2u && sizeof(il2x_u32) == 4 && sizeof(void*) == 8 ? 1 : -1];
+#endif
 
 /* Peak retain_count observed on any thread (reported at shutdown). */
 static unsigned il2x_gc_retain_high_water;
@@ -492,6 +596,53 @@ static unsigned long il2x_gc_native_thread_id(void) { return (unsigned long)pthr
 static unsigned long il2x_gc_native_thread_id(void) { return 0; }
 #endif
 static void il2x_gc_yield(void) { sched_yield(); }
+#endif
+
+/* ---- the barrier the collector has every other thread run: see "Who pays for that barrier" ---- */
+#if defined(IL2X_GC_FLUSH_WINDOWS)
+#if !defined(_WINDOWS_) && !defined(_WINDOWS_H)
+__declspec(dllimport) void __stdcall FlushProcessWriteBuffers(void);
+#endif
+static void il2x_gc_flush_init(void) { }
+static void il2x_gc_flush_others(void)
+{
+#if !defined(IL2X_GC_NEG_NO_FLUSH)
+	FlushProcessWriteBuffers();
+#endif
+}
+#elif defined(IL2X_GC_FLUSH_LINUX)
+/* of <linux/membarrier.h>, which not every system has */
+#define IL2X_GC_MEMBARRIER_PRIVATE_EXPEDITED 8
+#define IL2X_GC_MEMBARRIER_REGISTER_PRIVATE_EXPEDITED 16
+#if defined(SYS_membarrier)
+#define IL2X_GC_SYS_MEMBARRIER SYS_membarrier
+#elif defined(__x86_64__)
+#define IL2X_GC_SYS_MEMBARRIER 324
+#else
+#define IL2X_GC_SYS_MEMBARRIER 283
+#endif
+/* Once, before the program has a second thread: until then every thread has its own barrier. */
+static void il2x_gc_flush_init(void)
+{
+	if (syscall(IL2X_GC_SYS_MEMBARRIER, IL2X_GC_MEMBARRIER_REGISTER_PRIVATE_EXPEDITED, 0, 0) == 0)
+		il2x_gc_barrier_here = 0;
+}
+static void il2x_gc_flush_others(void)
+{
+	if (il2x_gc_barrier_here) return;
+#if !defined(IL2X_GC_NEG_NO_FLUSH)
+	if (syscall(IL2X_GC_SYS_MEMBARRIER, IL2X_GC_MEMBARRIER_PRIVATE_EXPEDITED, 0, 0) != 0)
+	{
+		/* the system took the registration and now refuses the call: no thread has a barrier, so nothing can be collected */
+		fprintf(stderr, "PortableGC: membarrier failed (%d)\n", errno);
+		fflush(stderr);
+		abort();
+	}
+#endif
+}
+#else
+static void il2x_gc_flush_init(void) { }
+static void il2x_gc_flush_others(void) { }
 #endif
 
 #if defined(IL2X_GC_STRESS_LEAVE_RACE_HOOK)
@@ -663,20 +814,23 @@ static int il2x_gc_all_mutators_stopped(void)
 	return 1;
 }
 
-/* RUNNING flip outside the heap lock: store then full barrier before any load of stop_requested. */
+/*
+ * RUNNING flip outside the heap lock: store then full barrier before any load of stop_requested, at this
+ * thread or, where the collector flushes, at the collector (see "Who pays for that barrier").
+ */
 static void il2x_gc_set_running(il2x_gc_thread* self)
 {
 	self->state = IL2X_GC_STATE_RUNNING;
-	IL2X_GC_FULL_BARRIER();
+	IL2X_GC_RUNS_BARRIER();
 }
 
 /*
  * Enter stopped: prior shadow/frame publishes must be visible before BLOCKING is observed.
- * Full barrier before the state store (release of prior writes).
+ * Barrier before the state store (release of prior writes).
  */
 static void il2x_gc_set_blocking(il2x_gc_thread* self)
 {
-	IL2X_GC_FULL_BARRIER();
+	IL2X_GC_STOPS_BARRIER();
 	self->state = IL2X_GC_STATE_BLOCKING;
 }
 
@@ -1056,6 +1210,10 @@ static void il2x_gc_park_outer_push(il2x_gc_thread* self)
 	memcpy((void*)&entry->jmp, (void*)&self->parked_jmp, sizeof(entry->jmp));
 	entry->kept_count = self->parked_kept_count;
 	memcpy((void*)entry->kept, (void*)self->parked_kept, (size_t)entry->kept_count * sizeof(void*));
+#if defined(IL2X_GC_NATIVE_CAPTURE)
+	entry->native = self->parked_native;
+	memcpy((void*)entry->registers, (void*)self->parked_registers, sizeof(entry->registers));
+#endif
 	self->outer_count += 1u;
 }
 
@@ -1066,6 +1224,10 @@ static void il2x_gc_park_outer_pop(il2x_gc_thread* self)
 	memcpy((void*)&self->parked_jmp, (void*)&entry->jmp, sizeof(entry->jmp));
 	self->parked_kept_count = entry->kept_count;
 	memcpy((void*)self->parked_kept, (void*)entry->kept, (size_t)entry->kept_count * sizeof(void*));
+#if defined(IL2X_GC_NATIVE_CAPTURE)
+	self->parked_native = entry->native;
+	memcpy((void*)self->parked_registers, (void*)entry->registers, sizeof(entry->registers));
+#endif
 	self->outer_count -= 1u;
 }
 #endif
@@ -1101,6 +1263,9 @@ static void il2x_gc_park_capture(il2x_gc_thread* self, const volatile void* fram
 		il2x_gc_stack_bounds(&self->stack_lo, &self->stack_hi);
 #if defined(IL2X_THREADS)
 	while (self->outer_count < self->outer_wanted) il2x_gc_park_outer_push(self);
+#endif
+#if defined(IL2X_GC_NATIVE_CAPTURE)
+	self->parked_native = 0;
 #endif
 #if defined(IL2X_GC_SAVES_REGISTERS_IN_FRAME)
 	/*
@@ -1405,6 +1570,12 @@ static void il2x_gc_diag_conservative_report(void)
 			void* hot = (size_t)((il2x_u8*)hi - (il2x_u8*)lo) > (size_t)128 * 1024 ? (void*)((il2x_u8*)lo + 128 * 1024) : hi;
 			il2x_gc_diag_scan_words(lo, hot, thread, &reported);
 		}
+		/* what the mark read of it: the registers of a thread that left for native code, parked_jmp of any other */
+#if defined(IL2X_GC_NATIVE_CAPTURE)
+		if (thread->parked_native)
+			il2x_gc_diag_scan_words((void*)thread->parked_registers, (void*)(thread->parked_registers + IL2X_GC_NATIVE_REGISTERS), thread, &reported);
+		else
+#endif
 		il2x_gc_diag_scan_words((void*)&thread->parked_jmp,
 			(il2x_u8*)&thread->parked_jmp + sizeof(thread->parked_jmp),
 			thread, &reported);
@@ -3323,22 +3494,43 @@ static void il2x_gc_mark_thread_conservative(il2x_gc_thread* thread)
 		fflush(stderr);
 		abort();
 	}
-	il2x_gc_mark_conservative_words((void*)&thread->parked_jmp,
-		(il2x_u8*)&thread->parked_jmp + sizeof(thread->parked_jmp));
+#if defined(IL2X_GC_NATIVE_CAPTURE)
+	if (thread->parked_native)
+	{
+		/* it left for native code: its registers as they were, and nothing of an older stop */
+#if !defined(IL2X_GC_NEG_NATIVE_REGISTERS)
+		il2x_gc_mark_conservative_words((void*)thread->parked_registers, (void*)(thread->parked_registers + IL2X_GC_NATIVE_REGISTERS));
+#endif
+	}
+	else
+#endif
+	{
+		il2x_gc_mark_conservative_words((void*)&thread->parked_jmp,
+			(il2x_u8*)&thread->parked_jmp + sizeof(thread->parked_jmp));
 #if !defined(IL2X_GC_NEG_NO_PARK_KEPT)
-	/* Negative control: without these ComWrappersObjects under stress loses an object that only a register holds across a native call (NaCl). */
-	il2x_gc_mark_conservative_words((void*)thread->parked_kept, (void*)(thread->parked_kept + thread->parked_kept_count));
-#if defined(IL2X_THREADS)
+		/* Negative control: without these ComWrappersObjects under stress loses an object that only a register holds across a native call (NaCl). */
+		il2x_gc_mark_conservative_words((void*)thread->parked_kept, (void*)(thread->parked_kept + thread->parked_kept_count));
+#endif
+	}
+#if defined(IL2X_THREADS) && !defined(IL2X_GC_NEG_NO_PARK_KEPT)
 	{
 		unsigned i;
 		for (i = 0; i < thread->outer_count; i++)
 		{
 			il2x_gc_parked* outer = &thread->outer[i];
+#if defined(IL2X_GC_NATIVE_CAPTURE)
+			if (outer->native)
+			{
+#if !defined(IL2X_GC_NEG_NATIVE_REGISTERS)
+				il2x_gc_mark_conservative_words((void*)outer->registers, (void*)(outer->registers + IL2X_GC_NATIVE_REGISTERS));
+#endif
+				continue;
+			}
+#endif
 			il2x_gc_mark_conservative_words((void*)&outer->jmp, (il2x_u8*)&outer->jmp + sizeof(outer->jmp));
 			il2x_gc_mark_conservative_words((void*)outer->kept, (void*)(outer->kept + outer->kept_count));
 		}
 	}
-#endif
 #endif
 }
 #endif
@@ -4443,6 +4635,8 @@ static void il2x_gc_collect_world_for(size_t due_for)
 	il2x_gc_stop_requested = 1;
 	/* Stop must be globally visible before any load of mutator state (Dekker with set_running). */
 	IL2X_GC_FULL_BARRIER();
+	/* and where the threads have no barrier of their own, each of them gets one now */
+	il2x_gc_flush_others();
 	if (il2x_gc_self != 0)
 	{
 		previous_state = il2x_gc_self->state;
@@ -4584,6 +4778,8 @@ static void il2x_gc_collect_world_for(size_t due_for)
 	il2x_gc_collections_completed += 1u;
 #if defined(IL2X_GC_STRESS)
 	il2x_gc_collect_serial = il2x_gc_collections_completed;
+	/* what the threads stored before they said that they stopped is read from here on */
+	IL2X_GC_FULL_BARRIER();
 	il2x_gc_stress_progress("collect_begin");
 #endif
 
@@ -5000,6 +5196,9 @@ void il2x_gc_publish(void** local, void** slot, void* value)
 
 void il2x_gc_init(void)
 {
+#if defined(IL2X_THREADS)
+	il2x_gc_flush_init();
+#endif
 	il2x_gc_thread_attach();
 #if defined(IL2X_GC_STRESS)
 	il2x_gc_diag_install_fault_handler();
@@ -5168,6 +5367,9 @@ il2x_bool il2x_gc_thread_attach_below(const volatile void* stack_marker)
 	thread = (il2x_gc_thread*)calloc(1, sizeof(il2x_gc_thread));
 	if (thread == 0) return 0;
 	thread->state = IL2X_GC_STATE_RUNNING;
+#if defined(IL2X_GC_NATIVE_CAPTURE)
+	thread->native_state = (void*)&thread->state;
+#endif
 #if defined(IL2X_GC_STRESS) && defined(IL2X_THREADS)
 	thread->native_id = il2x_gc_native_thread_id();
 #endif
@@ -5478,14 +5680,245 @@ void il2x_gc_mutex_block_leave(int entered)
 }
 
 #if defined(IL2X_THREADS)
+#if defined(IL2X_GC_NATIVE_CAPTURE)
+/*
+ * ---- il2x_gc_native_capture ----
+ *
+ * void il2x_gc_native_capture(void** left): see "Leaving for native code". left is what
+ * il2x_gc_native_begin returned, and the function writes
+ *
+ *   left[1]       the stack pointer of its caller
+ *   left[2] on    the registers a called function has to keep (IL2X_GC_NATIVE_REGISTERS words)
+ *   *left[0]      IL2X_GC_STATE_BLOCKING, a number of 32 bits, last: whoever reads that state reads the
+ *                 words above (x64 keeps the stores in order, ARM64 has the store that releases, RISC-V
+ *                 the barrier in front of it)
+ *
+ * and nothing else: no frame, no other register but ones a call may change, no flag a caller relies on.
+ * It is assembly for Clang and GCC and the same instructions as bytes for the C compiler of Microsoft,
+ * which has no assembly in a C file. The bytes are what Clang's assembler makes of the text beside them
+ * (clang --target=x86_64-pc-windows-msvc -c, llvm-objdump -d); a change is made in both.
+ */
+#if defined(IL2X_COMPILER_MSVC)
+#pragma section(".text$il2x", read, execute)
+#if defined(_M_X64)
+__declspec(allocate(".text$il2x")) const unsigned char il2x_gc_native_capture_code[] =
+{
+	0x48, 0x89, 0x59, 0x10,                         /* mov [rcx+16], rbx */
+	0x48, 0x89, 0x69, 0x18,                         /* mov [rcx+24], rbp */
+	0x48, 0x89, 0x71, 0x20,                         /* mov [rcx+32], rsi */
+	0x48, 0x89, 0x79, 0x28,                         /* mov [rcx+40], rdi */
+	0x4C, 0x89, 0x61, 0x30,                         /* mov [rcx+48], r12 */
+	0x4C, 0x89, 0x69, 0x38,                         /* mov [rcx+56], r13 */
+	0x4C, 0x89, 0x71, 0x40,                         /* mov [rcx+64], r14 */
+	0x4C, 0x89, 0x79, 0x48,                         /* mov [rcx+72], r15 */
+	0x0F, 0x11, 0x71, 0x50,                         /* movups [rcx+80], xmm6 */
+	0x0F, 0x11, 0x79, 0x60,                         /* movups [rcx+96], xmm7 */
+	0x44, 0x0F, 0x11, 0x41, 0x70,                   /* movups [rcx+112], xmm8 */
+	0x44, 0x0F, 0x11, 0x89, 0x80, 0x00, 0x00, 0x00, /* movups [rcx+128], xmm9 */
+	0x44, 0x0F, 0x11, 0x91, 0x90, 0x00, 0x00, 0x00, /* movups [rcx+144], xmm10 */
+	0x44, 0x0F, 0x11, 0x99, 0xA0, 0x00, 0x00, 0x00, /* movups [rcx+160], xmm11 */
+	0x44, 0x0F, 0x11, 0xA1, 0xB0, 0x00, 0x00, 0x00, /* movups [rcx+176], xmm12 */
+	0x44, 0x0F, 0x11, 0xA9, 0xC0, 0x00, 0x00, 0x00, /* movups [rcx+192], xmm13 */
+	0x44, 0x0F, 0x11, 0xB1, 0xD0, 0x00, 0x00, 0x00, /* movups [rcx+208], xmm14 */
+	0x44, 0x0F, 0x11, 0xB9, 0xE0, 0x00, 0x00, 0x00, /* movups [rcx+224], xmm15 */
+	0x48, 0x8D, 0x44, 0x24, 0x08,                   /* lea rax, [rsp+8] */
+	0x48, 0x89, 0x41, 0x08,                         /* mov [rcx+8], rax */
+	0x48, 0x8B, 0x01,                               /* mov rax, [rcx] */
+	0xC7, 0x00, 0x02, 0x00, 0x00, 0x00,             /* mov dword ptr [rax], 2 */
+	0xC3                                            /* ret */
+};
+#else
+__declspec(allocate(".text$il2x")) const unsigned int il2x_gc_native_capture_code[] =
+{
+	0xA9015013u, /* stp x19, x20, [x0, #16] */
+	0xA9025815u, /* stp x21, x22, [x0, #32] */
+	0xA9036017u, /* stp x23, x24, [x0, #48] */
+	0xA9046819u, /* stp x25, x26, [x0, #64] */
+	0xA905701Bu, /* stp x27, x28, [x0, #80] */
+	0xF900301Du, /* str x29, [x0, #96] */
+	0x6D06A408u, /* stp d8, d9, [x0, #104] */
+	0x6D07AC0Au, /* stp d10, d11, [x0, #120] */
+	0x6D08B40Cu, /* stp d12, d13, [x0, #136] */
+	0x6D09BC0Eu, /* stp d14, d15, [x0, #152] */
+	0x910003E9u, /* mov x9, sp */
+	0xF9000409u, /* str x9, [x0, #8] */
+	0xF9400009u, /* ldr x9, [x0] */
+	0x5280004Au, /* mov w10, #2 */
+	0x889FFD2Au, /* stlr w10, [x9] */
+	0xD65F03C0u  /* ret */
+};
+#endif
+/* the name the callers know it by: they declare a function, and this file cannot define data of that name */
+#pragma comment(linker, "/alternatename:il2x_gc_native_capture=il2x_gc_native_capture_code")
+#else
+/* how a function begins and ends in the assembly of each kind of object file */
+#if defined(__APPLE__)
+#define IL2X_GC_ASM_BEGIN(name) ".text\n.private_extern _" name "\n.globl _" name "\n.p2align 4\n_" name ":\n"
+#define IL2X_GC_ASM_END(name) ""
+#elif defined(_WIN32)
+#define IL2X_GC_ASM_BEGIN(name) ".text\n.def " name ";\n.scl 2;\n.type 32;\n.endef\n.globl " name "\n.p2align 4\n" name ":\n"
+#define IL2X_GC_ASM_END(name) ""
+#else
+#define IL2X_GC_ASM_BEGIN(name) ".pushsection .text\n.hidden " name "\n.globl " name "\n.type " name ", %function\n.p2align 4\n" name ":\n"
+#define IL2X_GC_ASM_END(name) ".size " name ", .-" name "\n.popsection\n"
+#endif
+/* the text of a function is one string, longer than the 509 characters C89 promises a string may have */
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Woverlength-strings"
+#if defined(__x86_64__) && defined(_WIN32)
+__asm__(
+	IL2X_GC_ASM_BEGIN("il2x_gc_native_capture")
+	"	movq %rbx, 16(%rcx)\n"
+	"	movq %rbp, 24(%rcx)\n"
+	"	movq %rsi, 32(%rcx)\n"
+	"	movq %rdi, 40(%rcx)\n"
+	"	movq %r12, 48(%rcx)\n"
+	"	movq %r13, 56(%rcx)\n"
+	"	movq %r14, 64(%rcx)\n"
+	"	movq %r15, 72(%rcx)\n"
+	"	movups %xmm6, 80(%rcx)\n"
+	"	movups %xmm7, 96(%rcx)\n"
+	"	movups %xmm8, 112(%rcx)\n"
+	"	movups %xmm9, 128(%rcx)\n"
+	"	movups %xmm10, 144(%rcx)\n"
+	"	movups %xmm11, 160(%rcx)\n"
+	"	movups %xmm12, 176(%rcx)\n"
+	"	movups %xmm13, 192(%rcx)\n"
+	"	movups %xmm14, 208(%rcx)\n"
+	"	movups %xmm15, 224(%rcx)\n"
+	"	leaq 8(%rsp), %rax\n"
+	"	movq %rax, 8(%rcx)\n"
+	"	movq (%rcx), %rax\n"
+	"	movl $2, (%rax)\n"
+	"	ret\n"
+	IL2X_GC_ASM_END("il2x_gc_native_capture")
+);
+#elif defined(__x86_64__)
+__asm__(
+	IL2X_GC_ASM_BEGIN("il2x_gc_native_capture")
+	"	movq %rbx, 16(%rdi)\n"
+	"	movq %rbp, 24(%rdi)\n"
+	"	movq %r12, 32(%rdi)\n"
+	"	movq %r13, 40(%rdi)\n"
+	"	movq %r14, 48(%rdi)\n"
+	"	movq %r15, 56(%rdi)\n"
+	"	leaq 8(%rsp), %rax\n"
+	"	movq %rax, 8(%rdi)\n"
+	"	movq (%rdi), %rax\n"
+	"	movl $2, (%rax)\n"
+	"	ret\n"
+	IL2X_GC_ASM_END("il2x_gc_native_capture")
+);
+#elif defined(__aarch64__)
+__asm__(
+	IL2X_GC_ASM_BEGIN("il2x_gc_native_capture")
+	"	stp x19, x20, [x0, #16]\n"
+	"	stp x21, x22, [x0, #32]\n"
+	"	stp x23, x24, [x0, #48]\n"
+	"	stp x25, x26, [x0, #64]\n"
+	"	stp x27, x28, [x0, #80]\n"
+	"	str x29, [x0, #96]\n"
+	"	stp d8, d9, [x0, #104]\n"
+	"	stp d10, d11, [x0, #120]\n"
+	"	stp d12, d13, [x0, #136]\n"
+	"	stp d14, d15, [x0, #152]\n"
+	"	mov x9, sp\n"
+	"	str x9, [x0, #8]\n"
+	"	ldr x9, [x0]\n"
+	"	mov w10, #2\n"
+	"	stlr w10, [x9]\n"
+	"	ret\n"
+	IL2X_GC_ASM_END("il2x_gc_native_capture")
+);
+#else
+__asm__(
+	IL2X_GC_ASM_BEGIN("il2x_gc_native_capture")
+	"	sd s0, 16(a0)\n"
+	"	sd s1, 24(a0)\n"
+	"	sd s2, 32(a0)\n"
+	"	sd s3, 40(a0)\n"
+	"	sd s4, 48(a0)\n"
+	"	sd s5, 56(a0)\n"
+	"	sd s6, 64(a0)\n"
+	"	sd s7, 72(a0)\n"
+	"	sd s8, 80(a0)\n"
+	"	sd s9, 88(a0)\n"
+	"	sd s10, 96(a0)\n"
+	"	sd s11, 104(a0)\n"
+	"	fsd fs0, 112(a0)\n"
+	"	fsd fs1, 120(a0)\n"
+	"	fsd fs2, 128(a0)\n"
+	"	fsd fs3, 136(a0)\n"
+	"	fsd fs4, 144(a0)\n"
+	"	fsd fs5, 152(a0)\n"
+	"	fsd fs6, 160(a0)\n"
+	"	fsd fs7, 168(a0)\n"
+	"	fsd fs8, 176(a0)\n"
+	"	fsd fs9, 184(a0)\n"
+	"	fsd fs10, 192(a0)\n"
+	"	fsd fs11, 200(a0)\n"
+	"	sd sp, 8(a0)\n"
+	"	ld t0, 0(a0)\n"
+	"	li t1, 2\n"
+	"	fence rw, rw\n"
+	"	sw t1, 0(t0)\n"
+	"	ret\n"
+	IL2X_GC_ASM_END("il2x_gc_native_capture")
+);
+#endif
+#pragma GCC diagnostic pop
+#endif
+
+/*
+ * For a thread il2x_gc_native_capture has nothing to write for: one the collector does not know, one
+ * that is inside a blocking region already, or one that does not count as running. The words are
+ * written by any such thread at any time and read by nobody.
+ */
+static volatile il2x_u32 il2x_gc_native_nobody_state;
+static void* il2x_gc_native_nobody[2 + IL2X_GC_NATIVE_REGISTERS] = { (void*)&il2x_gc_native_nobody_state };
+
+/* Where the thread puts aside what it left further out: it is inside a call from native code and stops for the first time there. */
+IL2X_GC_PARK_NOINLINE
+static void il2x_gc_native_begin_inside(il2x_gc_thread* self)
+{
+	if (self->stack_hi == 0) il2x_gc_stack_bounds(&self->stack_lo, &self->stack_hi);
+	while (self->outer_count < self->outer_wanted) il2x_gc_park_outer_push(self);
+}
+
+/*
+ * The first half of il2x_gc_native_enter: all of il2x_gc_blocking_enter but what the thread leaves and
+ * the state, which il2x_gc_native_capture writes when this has returned.
+ */
+void** il2x_gc_native_begin(void)
+{
+	il2x_gc_thread* self = il2x_gc_self;
+	if (self == 0) return il2x_gc_native_nobody;
+	self->blocking_depth += 1u;
+	if (self->blocking_depth != 1u) return il2x_gc_native_nobody;
+	if (self->state != IL2X_GC_STATE_RUNNING)
+	{
+		il2x_gc_set_blocking(self);
+		return il2x_gc_native_nobody;
+	}
+	if (self->outer_count != self->outer_wanted || self->stack_hi == 0) il2x_gc_native_begin_inside(self);
+	self->parked_native = 1;
+#if defined(IL2X_GC_STRESS)
+	il2x_gc_diag_capture_frames(self->parked_frames, &self->parked_frame_count, IL2X_GC_DIAG_FRAMES, 1u);
+#endif
+	return &self->native_state;
+}
+#else
 IL2X_GC_STOP_FRAME
 void il2x_gc_native_enter(void)
 {
 	volatile char frame = 0;
 	il2x_gc_blocking_enter_from(&frame);
 }
+#endif
 
-void il2x_gc_native_leave(void)
+/* The thread has to wait for a collection, or is inside more than one blocking region. */
+IL2X_NOINLINE
+static void il2x_gc_native_leave_slow(void)
 {
 	/* waiting out a collection calls into the system, and the caller may be about to read the error code */
 #if defined(_WIN32)
@@ -5496,6 +5929,59 @@ void il2x_gc_native_leave(void)
 	int error = errno;
 	il2x_gc_blocking_leave();
 	errno = error;
+#endif
+}
+
+/*
+ * il2x_gc_blocking_leave for the one region of a native call. As long as no collection asks the thread
+ * to stop, this is the end of that function alone: the thread says that it runs and looks once more
+ * (il2x_gc_set_running, il2x_gc_cooperate_after). Nothing calls the system then, so the error code the
+ * native function left is as it was. A thread that reads the request before it has said anything takes
+ * the whole function, which keeps it stopped until the collection is over.
+ */
+void il2x_gc_native_leave(void)
+{
+#if defined(IL2X_GC_STRESS_LEAVE_RACE) || defined(IL2X_GC_STRESS_LEAVE_RACE_OLD)
+	il2x_gc_native_leave_slow();
+#else
+	il2x_gc_thread* self = il2x_gc_self;
+	if (self == 0) return;
+	if (self->blocking_depth == 1u && !il2x_gc_stop_requested)
+	{
+#if defined(IL2X_GC_NEG_NO_FLUSH)
+		/* the read of the request is done, and the store below is on its way for a while */
+		{
+			volatile unsigned spins = 20000u;
+			while (spins != 0u)
+				spins -= 1u;
+		}
+		self->blocking_depth = 0u;
+		self->blocking_root = 0;
+		il2x_gc_set_running(self);
+		return;
+#else
+		self->blocking_depth = 0u;
+		self->blocking_root = 0;
+		il2x_gc_set_running(self);
+		if (!il2x_gc_stop_requested) return;
+#endif
+		/* a collection asked in between: stop again, with what the thread left when it went into native code */
+#if defined(_WIN32)
+		{
+			unsigned long error = GetLastError();
+			il2x_gc_cooperate_after(0);
+			SetLastError(error);
+		}
+#else
+		{
+			int error = errno;
+			il2x_gc_cooperate_after(0);
+			errno = error;
+		}
+#endif
+		return;
+	}
+	il2x_gc_native_leave_slow();
 #endif
 }
 #endif
@@ -5591,6 +6077,9 @@ void il2x_gc_callback_leave(il2x_gc_callback* saved)
 		self->parked_sp = 0;
 		memset((void*)&self->parked_jmp, 0, sizeof(self->parked_jmp));
 		self->parked_kept_count = 0;
+#if defined(IL2X_GC_NATIVE_CAPTURE)
+		self->parked_native = 0;
+#endif
 #endif
 		self->blocking_root = 0;
 		self->blocking_depth = 1u;
@@ -5699,6 +6188,9 @@ void* il2x_gc_emulation_create_mutator(void)
 	if (thread == 0) return 0;
 	/* Not yet scheduled: STW must see it stopped until the scheduler activates it. */
 	thread->state = IL2X_GC_STATE_BLOCKING;
+#if defined(IL2X_GC_NATIVE_CAPTURE)
+	thread->native_state = (void*)&thread->state;
+#endif
 #if defined(IL2X_GC_STRESS)
 	thread->native_id = il2x_gc_native_thread_id();
 #endif

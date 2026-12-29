@@ -1368,7 +1368,15 @@ internal sealed partial class LlvmMethodEmitter
 		// The function is native code: a collection does not wait for it to return. Only a program with
 		// threads has anyone to collect meanwhile, and only then the runtime has the two functions.
 		bool transition = call.GcTransition && state.Threads && state.PortableGc;
-		if (transition) Line("call void " + state.Runtime.Function(module, "il2x_gc_native_enter") + "()");
+		if (transition && state.NativeCapture)
+		{
+			// il2x_gc_native_enter of il2x_gc.h, which is a macro there: the function that saves the
+			// registers has no frame and has to be called by this function itself
+			string left = NewValue();
+			Line(left + " = call ptr " + state.Runtime.Function(module, "il2x_gc_native_begin") + "()");
+			Line("call void " + state.Runtime.Function(module, "il2x_gc_native_capture") + "(ptr " + left + ")");
+		}
+		else if (transition) Line("call void " + state.Runtime.Function(module, "il2x_gc_native_enter") + "()");
 		var result = CallWith(function, list, call.Type);
 		if (transition) Line("call void " + state.Runtime.Function(module, "il2x_gc_native_leave") + "()");
 		return result;

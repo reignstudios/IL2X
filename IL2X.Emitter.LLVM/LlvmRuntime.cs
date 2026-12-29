@@ -362,7 +362,11 @@ internal sealed class LlvmRuntime
 		Function("il2x_gc_stress_check_entry_frame", "void", "ptr", "void (*{0})(const volatile void*)");
 
 		// functions of a runtime with threads and the portable collector only; macros that do nothing otherwise
+		// il2x_gc_native_enter is one function where the collector reads the frames of the methods, and the
+		// two calls it is a macro of where the collector reads the stacks (LlvmEmitState.NativeCapture)
 		Function("il2x_gc_native_enter", "void", "", "void (*{0})(void)");
+		Function("il2x_gc_native_begin", "ptr", "", "void** (*{0})(void)");
+		Function("il2x_gc_native_capture", "void", "ptr", "void (*{0})(void**)");
 		Function("il2x_gc_native_leave", "void", "", "void (*{0})(void)");
 		Global("il2x_gc_stop_requested", "i32", "volatile int* {0}");
 

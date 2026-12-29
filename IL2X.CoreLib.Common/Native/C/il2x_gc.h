@@ -206,9 +206,45 @@ void il2x_gc_set_blocking_root(void* object);
  *
  * Only PortableGC in a program with threads needs this: BoehmGC stops threads from the outside, and a
  * program without threads has nobody to wait for. Everywhere else both are nothing at all.
+ *
+ * IL2X_GC_NATIVE_CAPTURE: where the collector reads the stacks and the registers of the threads and the
+ * processor and the compiler are ones the runtime has il2x_gc_native_capture for, il2x_gc_native_enter is
+ * two calls. il2x_gc_native_begin returns where the thread leaves its registers, and
+ * il2x_gc_native_capture, a function without a frame, stores there the stack pointer and every register
+ * a called function has to keep, as they are in the function that makes the native call, and then says
+ * that the thread has stopped. That function has to be called by the code that makes the native call
+ * itself: any function in between has saved registers of its caller in a frame that is gone when the
+ * native function runs. See "Leaving for native code" in il2x_gc_portable.c.
+ * --define IL2X_GC_NO_NATIVE_CAPTURE takes the one function of every other platform, which copies the
+ * registers and the end of the stack (not for the LLVM target, whose code makes the two calls itself).
  */
 #if defined(IL2X_THREADS) && defined(IL2X_PORTABLE_GC)
+#if defined(IL2X_GC_CONSERVATIVE) && !defined(IL2X_GC_NO_NATIVE_CAPTURE) && !defined(__native_client__) && !defined(__EMSCRIPTEN__)
+#if (defined(IL2X_COMPILER_MSVC) && defined(_M_X64) && !defined(_M_ARM64EC)) \
+	|| (defined(IL2X_GNU_EXTENSIONS) && defined(__x86_64__) && !defined(__ILP32__))
+#define IL2X_GC_NATIVE_CAPTURE 1
+#if defined(_WIN32)
+#define IL2X_GC_NATIVE_REGISTERS 28 /* rbx rbp rsi rdi r12 to r15, xmm6 to xmm15 */
+#else
+#define IL2X_GC_NATIVE_REGISTERS 6 /* rbx rbp r12 to r15 */
+#endif
+#elif (defined(IL2X_COMPILER_MSVC) && defined(_M_ARM64)) \
+	|| (defined(IL2X_GNU_EXTENSIONS) && defined(__aarch64__) && !defined(__ILP32__))
+#define IL2X_GC_NATIVE_CAPTURE 1
+#define IL2X_GC_NATIVE_REGISTERS 19 /* x19 to x29, d8 to d15 */
+#elif defined(IL2X_GNU_EXTENSIONS) && defined(__riscv) && defined(__riscv_xlen) && __riscv_xlen == 64 \
+	&& defined(__riscv_flen) && __riscv_flen == 64
+#define IL2X_GC_NATIVE_CAPTURE 1
+#define IL2X_GC_NATIVE_REGISTERS 24 /* s0 to s11, fs0 to fs11 */
+#endif
+#endif
+#if defined(IL2X_GC_NATIVE_CAPTURE)
+void** il2x_gc_native_begin(void);
+void il2x_gc_native_capture(void** left);
+#define il2x_gc_native_enter() il2x_gc_native_capture(il2x_gc_native_begin())
+#else
 void il2x_gc_native_enter(void);
+#endif
 void il2x_gc_native_leave(void);
 #else
 #define il2x_gc_native_enter() ((void)0)

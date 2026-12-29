@@ -57,7 +57,7 @@ internal sealed class LlvmLibrary : IDisposable
 	private readonly GetSeverityFunction isDeclaration, getDllStorageClass, getLinkage;
 	private readonly CreateStringAttributeFunction createStringAttribute;
 	private readonly AddAttributeFunction addAttribute;
-	private readonly GetNameFunction getValueName;
+	private readonly GetNameFunction getValueName, getModuleInlineAsm;
 
 	// the handler LLVM reports problems to, kept so that it is not collected while LLVM holds its address
 	private readonly DiagnosticHandler diagnosticHandler;
@@ -91,6 +91,7 @@ internal sealed class LlvmLibrary : IDisposable
 		isDeclaration = Function<GetSeverityFunction>("LLVMIsDeclaration");
 		getDllStorageClass = Function<GetSeverityFunction>("LLVMGetDLLStorageClass");
 		getValueName = Function<GetNameFunction>("LLVMGetValueName2");
+		getModuleInlineAsm = Function<GetNameFunction>("LLVMGetModuleInlineAsm");
 		getLinkage = Function<GetSeverityFunction>("LLVMGetLinkage");
 		createStringAttribute = Function<CreateStringAttributeFunction>("LLVMCreateStringAttribute");
 		addAttribute = Function<AddAttributeFunction>("LLVMAddAttributeAtIndex");
@@ -182,6 +183,20 @@ internal sealed class LlvmLibrary : IDisposable
 				}
 			}
 
+			// A function the runtime writes as assembly (il2x_gc_native_capture) is only declared to the IR, and
+			// the assembly of the module is what defines it: it is part of the compiled program, not of the
+			// executable. Such a function says its name with .globl.
+			var assembled = new HashSet<string>(StringComparer.Ordinal);
+			IntPtr assembly = getModuleInlineAsm(program, out nuint assemblyLength);
+			if (assembly != IntPtr.Zero && assemblyLength != 0)
+			{
+				foreach (string line in Marshal.PtrToStringUTF8(assembly, checked((int)assemblyLength)).Split('\n'))
+				{
+					string trimmed = line.Trim();
+					if (trimmed.StartsWith(".globl", StringComparison.Ordinal) && trimmed.Length > 6 && char.IsWhiteSpace(trimmed[6])) assembled.Add(trimmed.Substring(7).Trim());
+				}
+			}
+
 			for (IntPtr function = getFirstFunction(program); function != IntPtr.Zero; function = getNextFunction(function)) AddOutside(function, true);
 			for (IntPtr global = getFirstGlobal(program); global != IntPtr.Zero; global = getNextGlobal(global)) AddOutside(global, false);
 
@@ -190,7 +205,9 @@ internal sealed class LlvmLibrary : IDisposable
 				if (isDeclaration(value) == 0 || getFirstUse(value) == IntPtr.Zero) return;
 				if (!isFunction && getDllStorageClass(value) == 1) return;   // 1: dllimport
 				IntPtr text = getValueName(value, out nuint length);
-				outside.Add((Marshal.PtrToStringUTF8(text, checked((int)length)), isFunction));
+				string valueName = Marshal.PtrToStringUTF8(text, checked((int)length));
+				if (assembled.Contains(valueName)) return;
+				outside.Add((valueName, isFunction));
 			}
 
 			IntPtr written = writeBitcodeToMemoryBuffer(program);
